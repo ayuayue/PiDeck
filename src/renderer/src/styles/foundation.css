@@ -1252,7 +1252,7 @@ input[type="range"] {
 }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--color-text-tertiary) 28%, transparent);
 }
 input[type="range"]::-webkit-slider-thumb {
@@ -1261,7 +1261,7 @@ input[type="range"]::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   margin-top: -5px;
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   background: var(--color-accent);
   border: 2px solid var(--color-bg-panel);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
@@ -1300,7 +1300,7 @@ select:focus-visible {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   color: var(--color-text-primary);
   background: var(--color-bg-app);
 }
@@ -1639,7 +1639,7 @@ select:focus-visible {
   min-height: var(--window-drag-height);
   min-width: 0;
   max-width: 100%;
-  padding-right: 8px;
+  padding-right: var(--space-2);
   overflow: hidden;
   -webkit-app-region: drag;
 }
@@ -1726,7 +1726,7 @@ select:focus-visible {
 }
 .toolbar-actions {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   align-items: center;
 }
 
@@ -1847,7 +1847,7 @@ select:focus-visible {
      避免内容贴住侧栏边缘，也为展开后的层级关系保留呼吸感。 */
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 12px 12px 56px;
+  padding: var(--space-3) var(--space-3) var(--space-12);
 }
 /* 侧栏滚动条开关（settings.sidebarShowScrollbar）：默认跟随全局 thin 滚动条，
    长列表能直接拖动；关掉后回到旧观感（无拖动条，只能滚轮）。
@@ -1941,7 +1941,7 @@ select:focus-visible {
 }
 .conversation-title {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: space-between;
   align-items: center;
   min-width: 0;
@@ -1995,7 +1995,7 @@ select:focus-visible {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
-  margin-left: 4px;
+  margin-left: var(--space-1);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
   color: var(--color-text-tertiary);
@@ -2136,7 +2136,7 @@ select:focus-visible {
 
 .worktree-create-dialog {
   position: relative;
-  width: min(380px, calc(100vw - 48px));
+  width: min(380px, calc(100vw - var(--space-12)));
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -2181,7 +2181,7 @@ select:focus-visible {
 }
 /* 分支名预览：提示用户输入经 slugify 后的实际分支名 */
 .worktree-create-preview {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-md);
   background: color-mix(
@@ -2420,7 +2420,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-2) var(--space-3) var(--space-1) 40px;
+  margin: var(--space-2) var(--space-3) var(--space-1) var(--space-10);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
@@ -2775,7 +2775,7 @@ select:focus-visible {
   min-width: 0;
   max-width: 100%;
   /* 与 SessionHeader Tailwind h-7 对齐，避免 CSS 再把行高撑回 30px */
-  height: 28px;
+  height: var(--control-height-sm);
 }
 .chat-title-row > strong {
   min-width: 0;
@@ -3086,7 +3086,7 @@ select:focus-visible {
   position: relative;
   min-height: 0;
   overflow: auto;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-control);
   line-height: 1.6;
@@ -3116,7 +3116,7 @@ select:focus-visible {
   align-items: flex-start;
   justify-content: center;
   gap: var(--space-2);
-  padding: 20px 40px;
+  padding: var(--space-5) var(--space-10);
   color: var(--color-text-tertiary);
   background: var(--color-bg-panel);
   font-size: var(--font-size-body);
@@ -3137,7 +3137,7 @@ select:focus-visible {
 .history-loading-placeholder {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   animation: skeletonPulse 1.5s ease-in-out infinite;
 }
 .history-loading-placeholder:nth-child(2) {

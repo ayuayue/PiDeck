@@ -333,7 +333,7 @@
   gap: var(--space-2);
   overflow: hidden;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   /* 运行占位卡走白卡语言（2026-10 去阴影/渐变）：运行身份只留在边框的一缕 accent
      与图标 pulse 上，卡片本体与折叠条/代码块同档，过程层整体退后。 */
   border: 1px solid color-mix(in srgb, var(--color-accent) 22%, var(--color-border-subtle));
@@ -391,7 +391,7 @@
   display: block;
   width: 4px;
   height: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-accent);
   animation: tool-activity-dot 1.1s ease-in-out infinite;
 }
@@ -585,7 +585,7 @@
   /* 数字是重点，不参与收缩：窄面板下让右侧功能提示先截断（它有 truncate） */
   flex: 0 0 auto;
   white-space: nowrap;
-  margin-left: 4px;
+  margin-left: var(--space-1);
   padding-left: var(--space-2);
   border-left: 1px solid var(--color-border-subtle);
 }
@@ -621,11 +621,11 @@
 .session-delivery-notice {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border-subtle));
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 8%, var(--color-bg-muted));
   font-size: var(--font-size-body);
@@ -692,7 +692,7 @@
 
 /* 用户操作栏：hover 显隐，保留 24px 占位 */
 .user-turn-actions {
-  min-height: 24px;
+  min-height: var(--control-height-xs);
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -778,7 +778,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
   font-size: var(--font-size-sm);
   font-weight: 600;
   line-height: var(--line-height-sm);
@@ -799,7 +799,7 @@
   display: flex;
   min-width: 0;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
@@ -837,7 +837,7 @@
 .ask-question-card-result-answer {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-chat-detail);
   line-height: var(--line-height-chat-detail);
@@ -1031,9 +1031,9 @@
   line-height: var(--line-height-chat-detail);
 }
 .ask-inline-bar input {
-  height: 32px;
-  min-height: 32px;
-  padding: 0 8px;
+  height: var(--control-height-md);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-2);
   font-size: var(--font-size-chat-detail);
 }
 .ask-inline-bar textarea {
@@ -1041,8 +1041,8 @@
   line-height: var(--line-height-chat-detail);
 }
 .ask-inline-bar .ask-inline-bar-submit-btn {
-  min-height: 32px;
-  height: 32px;
+  min-height: var(--control-height-md);
+  height: var(--control-height-md);
   padding: 0 var(--space-2);
   font-size: var(--font-size-chat-detail);
 }
@@ -1112,8 +1112,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -1329,7 +1329,7 @@
   min-width: 0;
   height: 100%;
   /* composer 可缩小时，文本区保留可用但更小的最小高度。 */
-  min-height: 48px;
+  min-height: var(--list-item-rich);
   resize: none;
   overflow-x: hidden;
   overflow-y: auto;
@@ -1355,7 +1355,7 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  min-height: 48px;
+  min-height: var(--list-item-rich);
   flex: 1 1 auto;
   overflow-x: hidden;
   overflow-y: auto;
@@ -1520,7 +1520,7 @@
   gap: 2px;
   max-width: min(100%, 280px);
   overflow: hidden;
-  padding: 1px 4px 1px 2px;
+  padding: 1px var(--space-1) 1px 2px;
   margin: 0 1px;
   border: none;
   border-radius: var(--radius-xs);
@@ -1710,7 +1710,7 @@
 .extension-widget-card-trigger {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: min(100%, 56ch);
   min-height: 28px;
@@ -1785,7 +1785,7 @@
 .extension-widget-card-content {
   /* 扩展内容按“可见行数”限高：Todo 项一多时只展示前 N 行，剩余内容在卡片内部滚动，避免遮挡输入区。 */
   --extension-widget-visible-lines: 8;
-  --extension-widget-line-height: 20px;
+  --extension-widget-line-height: var(--line-height-control);
   padding: 0 var(--space-2) var(--space-1);
   display: flex;
   flex-direction: column;
@@ -2161,7 +2161,7 @@
 .session-card-display {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   padding: var(--space-2) var(--space-3);
 }
@@ -2181,7 +2181,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
 .session-card-title > small {
@@ -2191,7 +2191,7 @@
   display: flex;
   flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--space-1);
   white-space: nowrap;
 }
 .session-rename-button {
@@ -2289,7 +2289,7 @@
 .session-rename-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-2);
 }
 .session-rename-row input {

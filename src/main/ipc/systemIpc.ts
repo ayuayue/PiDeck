@@ -22,6 +22,7 @@ import { registerPiResourcePackageIpc } from "./piResourcePackageIpc";
 
 import { isValidWebTokenShape, WEB_TOKEN_EXPIRES_IN_CHOICES, type WebServiceStatusInfo } from "../../shared/types";
 import { registerMobileHostIpc } from "./mobileHostIpc";
+import { registerRemoteComputerIpc } from "./remoteComputerIpc";
 import type { AppSettings, CreatePiSkillInput, ModelListReport, SessionCommandResult, SessionRuntimeTarget } from "../../shared/types";
 import { invalidatePiInstallationCache, type PiLocator } from "../pi/PiLocator";
 
@@ -1000,6 +1001,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 
 	ipcMain.handle(ipcChannels.webServiceStatus, () => webServiceManager?.getStatus() ?? { running: false, host: "", port: 0, token: "", requiresAuth: false, tokenExpiresAt: null });
 	registerMobileHostIpc(getMainWindow, webServiceManager);
+	registerRemoteComputerIpc();
 
 	ipcMain.handle(ipcChannels.webServiceRotateToken, () => {
 		if (!webServiceManager) throw new Error("web service not available");

@@ -204,6 +204,25 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 			},
 			restartWebService: async () => undefined,
 			mobilePairing: async () => ({ state: "disabled" as const, devices: [] }),
+			remoteComputers: async () => [],
+			pairRemoteComputer: async () => {
+				throw new Error("preview");
+			},
+			removeRemoteComputer: async () => false,
+			remoteComputerState: async () => {
+				throw new Error("preview");
+			},
+			remoteComputerMessages: async () => {
+				throw new Error("preview");
+			},
+			remoteComputerPrompt: async () => {
+				throw new Error("preview");
+			},
+			openRemoteComputerStream: async () => {
+				throw new Error("preview");
+			},
+			closeRemoteComputerStream: async () => false,
+			onRemoteComputerStream: () => () => undefined,
 			mobileApk: async () => ({ ready: false }),
 			pendingMobilePairingApproval: async () => null,
 			answerMobilePairingApproval: async () => false,

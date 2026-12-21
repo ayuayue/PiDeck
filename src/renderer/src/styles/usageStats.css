@@ -10,7 +10,7 @@
 .usage-stats-card {
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border-default);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: var(--space-3);
 }
 .usage-stats-card-label {
@@ -48,9 +48,9 @@
   font-family: var(--font-family-business);
   background: var(--color-bg-muted);
   border: 1px solid var(--color-border-default);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: var(--space-1) var(--space-2);
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 .usage-stats-not-installed p {
   margin: var(--space-2) 0;
@@ -64,11 +64,11 @@
   text-align: left;
   color: var(--color-text-secondary);
   font-weight: 500;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--color-border-default);
 }
 .usage-stats-table td {
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--color-border-subtle);
   font-variant-numeric: tabular-nums;
   max-width: 320px;
@@ -77,7 +77,7 @@
   white-space: nowrap;
 }
 .usage-stats-chart {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .usage-stats-chart-toolbar {
   display: flex;
@@ -95,7 +95,7 @@
 .usage-stats-install-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
   flex-wrap: wrap;
 }

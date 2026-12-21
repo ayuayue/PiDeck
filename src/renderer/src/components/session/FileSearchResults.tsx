@@ -227,7 +227,7 @@ function FileContentRow(props: { hit: FileContentSearchHit; onViewFile?: (path: 
 				<span className="truncate text-xs">{hit.relativePath}</span>
 				<span className="ml-auto shrink-0 text-micro tabular-nums text-muted-foreground">{hit.line}</span>
 			</span>
-			<span className="w-full shrink-0 truncate pl-[19px] text-micro text-muted-foreground">{hit.snippet}</span>
+			<span className="w-full shrink-0 truncate pl-5 text-micro text-muted-foreground">{hit.snippet}</span>
 		</button>
 	);
 }

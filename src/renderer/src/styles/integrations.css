@@ -130,7 +130,7 @@
   width: min(420px, calc(100vw - 24px));
   min-width: 0;
   max-width: min(520px, calc(100vw - 24px));
-  padding: 8px;
+  padding: var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
@@ -150,7 +150,7 @@
 .feishu-link-popover-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .feishu-link-popover-heading-text {
@@ -197,8 +197,8 @@
 }
 
 .feishu-link-popover-error {
-  padding: 4px 8px;
-  margin-bottom: 4px;
+  padding: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-1);
   font-size: var(--font-size-micro);
   color: var(--color-danger);
   background: color-mix(in srgb, var(--color-danger) 8%, transparent);
@@ -208,7 +208,7 @@
 .feishu-link-popover-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-height: 240px;
   overflow-y: auto;
   padding-right: var(--space-1);
@@ -220,7 +220,7 @@
   gap: var(--space-2);
   height: auto;
   min-width: 0;
-  padding: 8px;
+  padding: var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
@@ -292,7 +292,7 @@
   border-radius: 50%;
   color: var(--color-accent);
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--font-size-control);
   opacity: 0;
 }
 .feishu-link-bot-check.visible {
@@ -310,29 +310,29 @@
   font-size: var(--font-size-micro);
   color: var(--color-text-tertiary);
   text-align: center;
-  padding: 4px 0;
+  padding: var(--space-1) 0;
 }
 
 /* ── 外部链接配置 Tab ────────────────────── */
 .config-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .config-im-tab {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 8px 0;
+  gap: var(--space-5);
+  padding: var(--space-2) 0;
 }
 
 /* 连接状态栏 */
 .config-im-status-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
@@ -395,12 +395,12 @@
 .config-im-status-error {
   font-size: var(--font-size-caption);
   color: var(--color-danger);
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 
 /* 提示消息 */
 .config-im-message {
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-caption);
 }
@@ -418,7 +418,7 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--color-danger-soft);
   color: var(--color-danger);
@@ -429,12 +429,12 @@
 .config-im-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--space-3);
+  padding: var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 
 .config-field label {
@@ -442,7 +442,7 @@
   font-size: var(--font-size-caption);
   font-weight: 600;
   color: var(--color-text-primary);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 
 .config-field-optional {
@@ -476,7 +476,7 @@
 }
 
 .config-im-test-result {
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-caption);
 }
@@ -503,11 +503,11 @@
 .config-im-openid-hint {
   font-size: var(--font-size-micro);
   color: var(--color-text-secondary);
-  margin-top: 4px;
+  margin-top: var(--space-1);
   line-height: 1.5;
 }
 .config-im-connected-info {
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--color-accent-soft);
   color: var(--color-accent);
@@ -518,7 +518,7 @@
 
 .config-im-form-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .config-im-form-hint {
@@ -538,8 +538,8 @@
   font-weight: 500;
   color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 10%, transparent);
-  padding: 1px 8px;
-  border-radius: 999px;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-pill);
   margin-left: var(--space-2);
   line-height: var(--line-height-micro);
   vertical-align: middle;
@@ -600,8 +600,7 @@
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 12px 40px
-    color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+  box-shadow: var(--shadow-modal);
   animation: config-im-guide-slide-in 0.18s ease-out;
 }
 .config-im-guide-overlay.closing .config-im-guide-modal {
@@ -649,8 +648,8 @@
 }
 .config-im-guide-modal-body ol,
 .config-im-guide-modal-body ul {
-  padding-left: 20px;
-  margin: 4px 0;
+  padding-left: var(--space-5);
+  margin: var(--space-1) 0;
 }
 .config-im-guide-modal-body a {
   color: var(--color-accent);
@@ -661,7 +660,7 @@
 }
 .config-im-guide-perms {
   list-style: disc;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 
 .config-im-code-block {
@@ -677,12 +676,12 @@
   white-space: pre;
   max-height: 280px;
   overflow-y: auto;
-  margin: 8px 0;
+  margin: var(--space-2) 0;
 }
 
 .config-im-guide-note {
-  margin-top: 12px;
-  padding: 8px 12px;
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-warning) 12%, transparent);
   color: var(--color-warning);
@@ -727,7 +726,7 @@
   font-size: var(--font-size-caption);
   color: var(--color-text-secondary);
   line-height: 1.5;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 
 .extensions-recommended-action {
@@ -783,7 +782,7 @@
 .config-im-bot-detail-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .config-im-section-title {
@@ -795,13 +794,13 @@
 .config-im-credential-grid {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .config-im-credential-card {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
@@ -832,7 +831,7 @@
 .config-im-openid-line {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -850,8 +849,8 @@
 .config-im-binding-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px;
+  gap: var(--space-2);
+  padding: var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-bg-muted);

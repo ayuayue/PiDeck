@@ -141,7 +141,7 @@
   border-right-color: var(--color-border-subtle);
 }
 
-/* foundation 的 .conversation-list 自带 12px 内边距 + 56px 底部留白（桌面遗留）。
+/* foundation 的 .conversation-list 自带 12px 内边距 + 48px 底部留白（桌面遗留）。
    在 Web 侧栏里它会让项目行比顶部搜索框缩进 12px、右缘也短一截，并吞掉
    列表底部空间。侧栏外缘只由 .sidebar-body 的 px-3 决定，列表自身归零。 */
 .web-app .conversation-list {
@@ -308,7 +308,7 @@
 }
 .web-app ::-webkit-scrollbar-thumb {
   background: var(--color-border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 2px solid transparent;
   background-clip: content-box;
 }
@@ -457,12 +457,12 @@
   max-width: calc(100% - 2rem);
   padding: 0.45rem 0.8rem;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-bg-panel);
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-control);
   line-height: 1;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  box-shadow: var(--shadow-lg);
   transform: translateX(-50%);
 }
 
@@ -550,9 +550,9 @@
     opacity: 1;
   }
   .app.wechat-shell .composer {
-    padding-right: 8px;
-    padding-left: 8px;
-    padding-bottom: 8px;
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+    padding-bottom: var(--space-2);
   }
   .app.wechat-shell .composer-box {
     min-height: 0;

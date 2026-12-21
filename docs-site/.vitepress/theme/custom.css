@@ -1074,7 +1074,7 @@ a.doc-screenshot:hover {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: 0 24px 60px rgba(20, 20, 19, 0.22);
+  box-shadow: var(--elev-raised);
 }
 
 .VPLocalSearchBox .search-bar {

@@ -276,7 +276,7 @@ export function SkillHubStorePanel(props: { projectId?: string }) {
 						{t("config.promptStoreBack")}
 					</Button>
 				</div>
-				<div className="py-12 text-center text-control text-text-tertiary" style={{ marginTop: 24 }}>
+				<div className="py-12 text-center text-control text-text-tertiary" style={{ marginTop: "var(--space-6)" }}>
 					<p>{t("config.skillHubDetailNotAvailable")}</p>
 				</div>
 			</div>

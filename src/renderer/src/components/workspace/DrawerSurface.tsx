@@ -208,7 +208,7 @@ export function DrawerSurface(props: DrawerSurfaceProps) {
 								gap: "8px",
 								height: "100%",
 								color: "var(--text-secondary)",
-								fontSize: "14px",
+								fontSize: "var(--font-size-body)",
 							}}
 						>
 							<LoaderCircle size={14} className="animate-pideck-spin" aria-hidden="true" />

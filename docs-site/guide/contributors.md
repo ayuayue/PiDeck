@@ -227,16 +227,16 @@ title: 贡献者
 .contributors-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  margin: 20px 0;
+  gap: var(--space-4);
+  margin: var(--space-5) 0;
 }
 .contributor-card {
   display: flex;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: flex-start;
-  padding: 16px;
+  padding: var(--space-4);
   border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--vp-c-bg-soft);
 }
 .contributor-avatar {
@@ -266,7 +266,7 @@ title: 贡献者
   font-size: 14px;
 }
 .contributor-info p {
-  margin: 4px 0;
+  margin: var(--space-1) 0;
   color: var(--vp-c-text-2);
   font-size: 14px;
   line-height: 1.5;
