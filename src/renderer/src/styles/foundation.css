@@ -1375,8 +1375,8 @@ select:focus-visible {
 }
 .env-success-icon {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   color: var(--color-text-inverse);
@@ -1869,8 +1869,8 @@ select:focus-visible {
   display: none;
 }
 .conversation-avatar {
-  width: 24px;
-  height: 24px;
+  width: var(--control-h-xs);
+  height: var(--control-h-xs);
   border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
@@ -1880,8 +1880,8 @@ select:focus-visible {
 }
 .project-avatar {
   /* 项目节点是树根卡片的视觉锚点，比历史会话略大一档，避免图标与文字挤在一起。 */
-  width: 28px;
-  height: 28px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   border-radius: var(--radius-md);
   background: color-mix(
     in srgb,
