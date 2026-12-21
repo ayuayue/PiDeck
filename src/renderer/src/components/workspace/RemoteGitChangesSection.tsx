@@ -124,7 +124,7 @@ export function RemoteGitChangesSection(props: RemoteGitChangesSectionProps) {
 										</span>
 										<span className="min-w-0 flex-1 truncate text-control font-semibold tracking-normal text-[var(--git-panel-fg)]">{t(GROUP_LABELS[group])}</span>
 									</button>
-									<span className="ml-1 min-w-[14px] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{snapshot.groups[group].length}</span>
+									<span className="ml-1 min-w-[var(--font-size-body)] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{snapshot.groups[group].length}</span>
 								</div>
 								{(props.openGroups[group] ?? EMPTY_GROUP_FLAGS[group]) ? (
 									<FileTree

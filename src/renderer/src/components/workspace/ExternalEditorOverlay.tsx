@@ -60,7 +60,7 @@ function LinuxFileManagerLogo() {
  */
 function FileManagerLogo({ info }: { info: FileManagerInfo }) {
 	if (info.iconDataUrl) {
-		return <img src={info.iconDataUrl} alt="" className="size-[14px] object-contain" />;
+		return <img src={info.iconDataUrl} alt="" className="size-[var(--font-size-body)] object-contain" />;
 	}
 	return info.id === "windows-explorer" ? <WindowsExplorerLogo /> : <LinuxFileManagerLogo />;
 }

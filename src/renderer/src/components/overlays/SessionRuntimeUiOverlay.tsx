@@ -333,7 +333,7 @@ function BatchAskInlineBar(props: {
 								disabled={props.responding}
 								onClick={() => changeBatch((current) => ({ ...current, currentTab: index }))}
 							>
-								<span className="min-w-[14px] text-center font-mono font-semibold">{index + 1}</span>
+								<span className="min-w-[var(--font-size-body)] text-center font-mono font-semibold">{index + 1}</span>
 								{/* 标签仍只占一行；整颗按钮悬停/聚焦都能看全文，不只文字区域生效。 */}
 								<span className="max-w-[14ch] min-w-0 truncate text-left">{question.question}</span>
 								{answered ? <Check size={11} className="shrink-0 text-[var(--color-success)]" aria-hidden="true" /> : skipped ? <SkipForward size={11} className="shrink-0 text-text-tertiary" aria-label={t("ask.batchSkipped")} /> : null}
