@@ -716,7 +716,7 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(8px);
+    transform: scale(0.97) translateY(var(--space-2));
   }
   to {
     opacity: 1;

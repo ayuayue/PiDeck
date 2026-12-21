@@ -90,7 +90,7 @@
 @keyframes prompts-editor-modal-in {
   from {
     opacity: 0;
-    transform: scale(0.98) translateY(6px);
+    transform: scale(0.98) translateY(var(--space-1));
   }
   to {
     /* transform: none 收尾避免 fill-mode 保留非 none transform 创建 stacking context */
