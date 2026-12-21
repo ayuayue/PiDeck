@@ -1587,8 +1587,8 @@ select:focus-visible {
   place-items: center;
   line-height: 1;
   transition:
-    background-color 0.12s ease,
-    color 0.12s ease;
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 .window-control svg {
   display: block;
@@ -2918,7 +2918,7 @@ select:focus-visible {
   /* 不要写 min-height：顶栏已是 h-7（28px），36px 会把整栏顶高一截造成抖动。 */
   opacity: 0.5;
   pointer-events: none;
-  transition: opacity 0.2s;
+  transition: opacity var(--duration-base);
 }
 
 .message-timeline {
@@ -3120,7 +3120,7 @@ select:focus-visible {
   color: var(--color-text-tertiary);
   background: var(--color-bg-panel);
   font-size: var(--font-size-body);
-  animation: historyLoadingIn 0.2s ease;
+  animation: historyLoadingIn var(--duration-base) ease;
 }
 .history-loading .loader {
   display: none;
