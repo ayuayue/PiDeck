@@ -129,6 +129,10 @@
      禁止散落裸时长/裸缓动；布局动画只动 transform/opacity。 */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  /* CSS 里引用时长用这三档；utility 只给 class，不生成变量。 */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
 
   /* 字号 token → Tailwind text-* 工具类：默认值与旧版一致，
      但随 data-ui-font-size / data-chat-font-size 设置缩放（全局统一字号规范） */
@@ -217,13 +221,13 @@
    不用 --duration-* 主题 token：v4 的 duration utility 只接受数字 bare value，
    命名值不会生成类；@utility 显式注册让类名稳定且值集中一处。 */
 @utility duration-fast {
-  transition-duration: 120ms;
+  transition-duration: var(--duration-fast);
 }
 @utility duration-base {
-  transition-duration: 200ms;
+  transition-duration: var(--duration-base);
 }
 @utility duration-slow {
-  transition-duration: 320ms;
+  transition-duration: var(--duration-slow);
 }
 
 /* Spinner 统一走此 animation token：显式拥有 keyframe，避免依赖 Tailwind

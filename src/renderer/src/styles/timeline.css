@@ -431,7 +431,7 @@
 }
 .tool-card--running {
   /* 仅淡入：无 translateY，避免与 stick-to-bottom 打架；减轻工具行「咔」一下出现 */
-  animation: timeline-step-enter 200ms ease-out both;
+  animation: timeline-step-enter var(--duration-base) ease-out both;
 }
 .tool-card-icon {
   /* 默认主题下 text-tertiary 太灰；工具 logo 走 --color-tool（默认=info 蓝，与思考靛紫成对），

@@ -797,7 +797,7 @@ html[data-theme="dark"] .scratch-pad-md mark {
   height: 1px;
   content: "";
   background: var(--git-panel-border);
-  transition: background-color 120ms ease, height 120ms ease;
+  transition: background-color var(--duration-fast) ease, height var(--duration-fast) ease;
 }
 .git-pane-sash:hover::before,
 .git-pane-sash:focus-visible::before,

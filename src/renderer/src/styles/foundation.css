@@ -1483,10 +1483,10 @@ select:focus-visible {
    恢复默认样式（fill 默认 none），不留 transform——Windows 静止态 transform
    会触发长期合成层 + ClearType 子像素抗锯齿降级。抽屉在右滑入、侧栏在左滑入。 */
 .drawer-content-enter {
-  animation: drawer-content-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: drawer-content-enter var(--duration-base) var(--ease-out-quint);
 }
 .list-content-enter {
-  animation: list-content-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: list-content-enter var(--duration-base) var(--ease-out-quint);
 }
 @keyframes drawer-content-enter {
   from {

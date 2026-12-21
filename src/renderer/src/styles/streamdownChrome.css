@@ -593,7 +593,7 @@
 }
 
 .markdown-body [data-md-format-in="inline"] {
-  transition: color 200ms ease-out, background-color 200ms ease-out;
+  transition: color var(--duration-base) ease-out, background-color var(--duration-base) ease-out;
 }
 
 .markdown-body [data-md-syntax-out] {
