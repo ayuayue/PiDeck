@@ -600,8 +600,7 @@
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 12px 40px
-    color-mix(in srgb, var(--color-text-primary) 15%, transparent);
+  box-shadow: var(--shadow-modal);
   animation: config-im-guide-slide-in 0.18s ease-out;
 }
 .config-im-guide-overlay.closing .config-im-guide-modal {
