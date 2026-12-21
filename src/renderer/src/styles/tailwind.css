@@ -318,7 +318,7 @@
   @keyframes pideck-tree-in {
     from {
       opacity: 0;
-      transform: translateY(-4px);
+      transform: translateY(calc(var(--space-1) * -1));
     }
     to {
       opacity: 1;
@@ -438,12 +438,12 @@
     transition: transform 280ms var(--ease-out-quint);
   }
   .collapse-motion-inner[data-state="closed"] {
-    transform: translateY(-4px);
+    transform: translateY(calc(var(--space-1) * -1));
     transition: transform 240ms var(--ease-out-quint);
   }
   .collapse-motion-inner[data-animate="true"][data-state="open"] {
     @starting-style {
-      transform: translateY(-4px);
+      transform: translateY(calc(var(--space-1) * -1));
     }
   }
   /* 超长消息 line-clamp 展开/收起高度过渡：与 CollapseMotion 共用同一拍时长与缓动。 */
