@@ -2608,7 +2608,7 @@ div.fixed.inset-0.z-50 {
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  background: repeating-conic-gradient(var(--color-bg-muted) 0% 25%, var(--color-bg-panel) 0% 50%) 50% / 24px 24px;
+  background: repeating-conic-gradient(var(--color-bg-muted) 0% 25%, var(--color-bg-panel) 0% 50%) 50% / var(--space-6) var(--space-6);
   overflow: auto;
 }
 .file-diff-media-preview img {
