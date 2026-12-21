@@ -286,11 +286,11 @@
    * 但低于 1000 旧式浮层，避免反被旧浮层盖住。 */
   --z-drawer: 980;
   /* shadcn new-york 默认 radius 约 0.5rem，整体略圆一点更接近官方 */
-  --radius-xs: 4px;
+  --radius-xs: var(--space-1);
   --radius-sm: 6px;
-  --radius-md: 8px;
+  --radius-md: var(--space-2);
   --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-xl: var(--space-3);
   --radius-pill: 999px;
   --control-height-xs: 24px;
   --control-height-sm: 28px;
