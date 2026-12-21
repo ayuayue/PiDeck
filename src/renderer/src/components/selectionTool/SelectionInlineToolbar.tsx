@@ -55,7 +55,7 @@ function TargetLanguagePicker({ value, onChange }: { value: AgentTranslateTarget
 				</button>
 			</DropdownMenuTrigger>
 			{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
-			<DropdownMenuContent align="start" sideOffset={6} data-selection-tool-ui className="max-h-[min(320px,50vh)] w-[170px] overflow-y-auto">
+			<DropdownMenuContent align="start" sideOffset={6} data-selection-tool-ui className="max-h-[min(var(--drawer-width),50vh)] w-[170px] overflow-y-auto">
 				<DropdownMenuLabel>{t("agentInvoke.targetLabel")}</DropdownMenuLabel>
 				<DropdownMenuSeparator />
 				{AGENT_TRANSLATE_TARGETS.map((target) => (

@@ -84,7 +84,7 @@ export function LogsDateRangePicker(props: { from: string; to: string; onChange:
 					<span className="max-w-56 truncate">{label}</span>
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-[320px] p-0" align="start">
+			<PopoverContent className="w-[var(--drawer-width)] p-0" align="start">
 				<Calendar
 					mode="range"
 					locale={locale}

@@ -696,7 +696,7 @@ function EnabledModelsInput(props: {
 			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-var(--space-12)))] p-0">
 				<Command shouldFilter={false}>
 					<CommandInput value={filter} onValueChange={setFilter} placeholder={t("config.settings.enabledModelsSearchPlaceholder")} autoFocus />
-					<CommandList className="max-h-[min(320px,45vh)]">
+					<CommandList className="max-h-[min(var(--drawer-width),45vh)]">
 						{/* glob 模式行：输入含 * 或 ? 时显示，可勾选为自定义模式 */}
 						{filter && isGlob && (
 							<CommandItem

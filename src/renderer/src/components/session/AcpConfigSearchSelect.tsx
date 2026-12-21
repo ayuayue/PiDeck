@@ -67,7 +67,7 @@ export function AcpConfigSearchSelect(props: { option: { id: string; name: strin
 				>
 					<CommandInput placeholder={t("app.modelPickerSearch")} autoFocus />
 					<div ref={listRef}>
-						<CommandList className="max-h-[min(320px,50vh)]">
+						<CommandList className="max-h-[min(var(--drawer-width),50vh)]">
 							<CommandEmpty>{t("app.modelPickerEmpty")}</CommandEmpty>
 							{props.select.values.map((value) => (
 								<CommandItem
