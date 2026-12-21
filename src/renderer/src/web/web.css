@@ -308,7 +308,7 @@
 }
 .web-app ::-webkit-scrollbar-thumb {
   background: var(--color-border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 2px solid transparent;
   background-clip: content-box;
 }

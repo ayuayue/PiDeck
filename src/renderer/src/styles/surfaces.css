@@ -350,7 +350,7 @@
   background: transparent;
   color: var(--color-text-secondary);
   /* 圆形命中区：与会话/文件 Tab 的关闭钮统一（见 utils/tabCloseButton.ts） */
-  border-radius: 9999px;
+  border-radius: var(--radius-pill);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -2500,7 +2500,7 @@ div.fixed.inset-0.z-50 {
 }
 .session-split-drop-label {
   padding: var(--space-1) var(--space-3);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--color-bg-panel) 88%, transparent);
   color: var(--color-text-primary);
   font-size: var(--font-size-caption);
@@ -2695,7 +2695,7 @@ div.fixed.inset-0.z-50 {
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   margin-bottom: var(--space-3);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--font-size-caption);
   font-weight: 500;
   color: var(--color-danger);

@@ -539,7 +539,7 @@
   color: var(--color-accent);
   background: color-mix(in srgb, var(--color-accent) 10%, transparent);
   padding: 1px var(--space-2);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   margin-left: var(--space-2);
   line-height: var(--line-height-micro);
   vertical-align: middle;

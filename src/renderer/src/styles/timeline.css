@@ -391,7 +391,7 @@
   display: block;
   width: 4px;
   height: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-accent);
   animation: tool-activity-dot 1.1s ease-in-out infinite;
 }
