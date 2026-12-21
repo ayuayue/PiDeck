@@ -983,7 +983,7 @@ a.doc-screenshot:hover {
 /* ---------- 8. 贡献者 ---------- */
 .contributors-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--drawer-width), 1fr));
   gap: var(--space-4);
   margin: var(--space-6) 0 var(--space-8);
 }
