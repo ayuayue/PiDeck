@@ -10,7 +10,7 @@ async function openDirectoryImport(sessions) {
 	const host = quickMessageHookHost();
 	const calls = [];
 	const directorySessions = {
-		listSources: async () => [],
+		listSources: async () => ({ sources: [], ompRoot: null }),
 		scan: async () => ({ kind: "group", sessions }),
 		import: async (projectId, directory, paths) => {
 			calls.push({ projectId, directory, paths: [...paths] });

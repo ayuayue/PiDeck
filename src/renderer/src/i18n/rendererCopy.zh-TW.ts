@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 3b57d713c1100c1f84026d98d55fea5ce5bb4599ef8030453dd9e7a669a63195（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 4dff16ad07559db507e169a7bbf16effb76b15238e670985b6df4237e224e441（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2111,7 +2111,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"directoryImport.scanning": "正在掃描該目錄下的會話…",
 	"directoryImport.selectNone": "取消全選",
 	"directoryImport.emptyTitle": "該目錄下沒有找到會話",
-	"directoryImport.emptyDesc": "可以選 Pi 的 sessions 目錄（~/.pi/agent/sessions）、其中一個分組目錄（形如 --D--work-old--），或專案目錄本身。",
+	"directoryImport.emptyDesc": "可以選 Pi 的 sessions 目錄（~/.pi/agent/sessions）、omp 的會話目錄（~/.omp/agent/sessions）、其中一個分組目錄（形如 --D--work-old--），或專案目錄本身。",
 	"directoryImport.status.new": "未匯入",
 	"directoryImport.status.current": "已在列表",
 	"directoryImport.chooseDirectory": "選擇目錄",
@@ -2132,13 +2132,14 @@ export const zhTW: Record<TranslationKey, string> = {
 	"directoryImport.sourceListDesc": "點選一個即可列出其中的會話；列表只含真有會話的目錄",
 	"directoryImport.searchPlaceholder": "搜尋專案路徑 / 分組目錄",
 	"directoryImport.searchLabel": "搜尋會話目錄",
-	"directoryImport.sourceListEmpty": "沒有找到 Pi 的會話目錄",
-	"directoryImport.sourceListEmptyDesc": "Pi 的會話目錄形如 ~/.pi/agent/sessions/--D--work-old--。也可以直接手動選一個目錄。",
+	"directoryImport.sourceListEmpty": "沒有找到 Pi 或 omp 的會話目錄",
+	"directoryImport.sourceListEmptyDesc": "會話目錄形如 ~/.pi/agent/sessions/--D--work-old--，omp 的在 ~/.omp/agent/sessions 下。也可以直接手動選一個目錄。",
 	"directoryImport.sourceMeta": "{count} 個會話 · 使用於 {time}",
 	"directoryImport.sourcesFailed": "讀取會話目錄列表失敗：{error}",
 	"directoryImport.ancestorTitle": "這是「會話樹的上級目錄」，掃不出會話",
 	"directoryImport.ancestorDesc": "{path} 位於所有會話目錄之上。請從「現有會話目錄」裡選一個具體目錄。",
 	"directoryImport.backToSourceList": "返回會話目錄列表",
+	"directoryImport.ompMissing": "沒有找到 omp 會話目錄（~/.omp/agent/sessions）",
 	"opencode.emptyDesc": "只會掃描 `~/.local/share/opencode/opencode.db` 中 worktree 與當前專案一致的會話。",
 	"opencode.emptyTitle": "沒有找到當前專案的 OpenCode 會話",
 	"opencode.importCount": "{count} 個可匯入會話",
@@ -4652,6 +4653,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"menu.importKimiWork": "匯入 Kimi Work 會話",
 	"menu.importMinimax": "匯入 MinimaxCode 會話",
 	"menu.importDirectorySessions": "匯入其他目錄的會話",
+	"menu.importOmp": "匯入 omp 會話",
 	"menu.filterSessions": "過濾歷史記錄",
 	"menu.manageSessions": "會話管理",
 	"menu.filterSourceAll": "全部顯示",
