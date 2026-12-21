@@ -46,7 +46,7 @@
 :root[data-appearance="terminal"] [data-streamdown="table-wrapper"] th {
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
 }
 
 /* 代码块头部（语言名）：终端里就是等宽小标签，不用无衬线。 */

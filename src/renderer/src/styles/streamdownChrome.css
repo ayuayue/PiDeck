@@ -322,8 +322,8 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  padding: 0.75rem 0.9rem;
-  font-size: 0.8125rem;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-control);
   line-height: 1.6;
   box-shadow: none;
 }
@@ -527,7 +527,7 @@
   margin: 0;
   border-collapse: collapse;
   background: var(--color-chat-table-bg, var(--color-bg-panel));
-  font-size: 0.8125rem;
+  font-size: var(--font-size-control);
 }
 
 [data-streamdown="table-wrapper"] thead {
@@ -536,7 +536,7 @@
 
 [data-streamdown="table-wrapper"] th,
 [data-streamdown="table-wrapper"] td {
-  padding: 0.45rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-md-table-border);
   text-align: left;
   vertical-align: top;
