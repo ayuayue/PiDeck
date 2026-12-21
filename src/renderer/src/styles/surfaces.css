@@ -2353,8 +2353,8 @@ div.fixed.inset-0.z-50 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;

@@ -2426,8 +2426,8 @@ select:focus-visible {
   line-height: var(--line-height-caption);
 }
 .project-session-loading .loader {
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   border-width: 2px;
   flex-shrink: 0;
 }
@@ -3153,7 +3153,7 @@ select:focus-visible {
   background: var(--color-bg-hover);
 }
 .skeleton-line {
-  height: 14px;
+  height: var(--font-size-body);
   border-radius: var(--radius-sm);
   background: var(--color-bg-hover);
 }
