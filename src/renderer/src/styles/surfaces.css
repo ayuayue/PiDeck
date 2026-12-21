@@ -2675,10 +2675,10 @@ div.fixed.inset-0.z-50 {
   max-width: 520px;
   padding: var(--space-12) var(--space-10) var(--space-8);
   text-align: center;
-  border-radius: var(--radius-lg, 10px);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
-  border: 1px solid var(--color-border-default, rgba(13, 13, 13, 0.13));
-  box-shadow: var(--shadow-modal, 0 10px 15px -3px rgba(9, 9, 11, 0.1));
+  border: 1px solid var(--color-border-default);
+  box-shadow: var(--shadow-modal);
   animation: error-boundary-rise 0.25s ease-out both;
 }
 
@@ -2735,7 +2735,7 @@ div.fixed.inset-0.z-50 {
   text-align: left;
   border-radius: var(--radius-sm, 6px);
   background: var(--color-bg-muted);
-  border: 1px solid var(--color-border-subtle, rgba(13, 13, 13, 0.1));
+  border: 1px solid var(--color-border-subtle);
 }
 .app-error-boundary-stack summary {
   padding: var(--space-2) var(--space-3);
@@ -2767,7 +2767,7 @@ div.fixed.inset-0.z-50 {
   margin: 0;
   padding: var(--space-3) var(--space-4);
   overflow: auto;
-  border-top: 1px solid var(--color-border-subtle, rgba(13, 13, 13, 0.1));
+  border-top: 1px solid var(--color-border-subtle);
   font-size: var(--font-size-micro);
   line-height: 1.6;
   color: var(--color-danger);

@@ -324,7 +324,7 @@
 .scratch-pad-md {
   color: var(--color-text-primary);
   font-family: var(--font-family-base);
-  font-size: var(--font-size-sm, 14px);
+  font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed, 1.7);
   letter-spacing: 0.01em;
   word-break: break-word;
