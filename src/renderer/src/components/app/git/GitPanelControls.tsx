@@ -70,7 +70,7 @@ export function GitCompactFilter(props: { value: string; options: { value: strin
 					<span className="min-w-0 truncate">{selected?.label ?? props.value}</span>
 				</SelectValue>
 			</SelectTrigger>
-			<SelectContent position="popper" align="end" className="max-w-[min(20rem,calc(100vw-16px))]">
+			<SelectContent position="popper" align="end" className="max-w-[min(20rem,calc(100vw-var(--space-4)))]">
 				{props.options.map((option) => (
 					<SelectItem key={option.value || EMPTY_FILTER_VALUE} value={toSelectValue(option.value)}>
 						<span className="min-w-0 [overflow-wrap:anywhere]">{option.label}</span>
