@@ -998,9 +998,9 @@ a.doc-screenshot:hover {
 }
 
 .contributor-avatar {
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 var(--space-10);
+  width: var(--space-10);
+  height: var(--space-10);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-soft);
   object-fit: cover;
@@ -1034,8 +1034,8 @@ a.doc-screenshot:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-h-xs);
+  height: var(--control-h-xs);
   margin-left: var(--space-1);
   padding: 0;
   border: 1px solid var(--border-soft);
