@@ -1031,8 +1031,8 @@
   line-height: var(--line-height-chat-detail);
 }
 .ask-inline-bar input {
-  height: 32px;
-  min-height: 32px;
+  height: var(--control-height-md);
+  min-height: var(--control-height-md);
   padding: 0 var(--space-2);
   font-size: var(--font-size-chat-detail);
 }
@@ -1041,8 +1041,8 @@
   line-height: var(--line-height-chat-detail);
 }
 .ask-inline-bar .ask-inline-bar-submit-btn {
-  min-height: 32px;
-  height: 32px;
+  min-height: var(--control-height-md);
+  height: var(--control-height-md);
   padding: 0 var(--space-2);
   font-size: var(--font-size-chat-detail);
 }
