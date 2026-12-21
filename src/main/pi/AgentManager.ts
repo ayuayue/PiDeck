@@ -3768,10 +3768,10 @@ export class AgentManager {
 				// agent_settled 是 Pi 的最终稳定点：没有自动重试、自动压缩、压缩 retry
 				// 或 queued follow-up 会继续执行，此时才允许恢复 idle 并通知用户完成。
 				runtime.tab.status = "idle";
-				// 若 message_end 未到（边缘路径），仍先落盘再清 live；settled 同时
-				// 重算 renderer 的尾部 9 轮窗口，并在必要时裁剪主进程缓存。
+				// 本地文件重载会全量校准；message_end 已发完时不要在通知前重复推整窗。
 				this.finalizeThinkingIntoMessage(agentId);
-				this.flushMessageEmit(agentId);
+				if (!runtime.tab.sessionPath || this.isRemoteRuntime(runtime.tab.projectId) || this.messageEmit.hasPendingChanges(agentId)) this.flushMessageEmit(agentId);
+				else this.emitStreamingStatePatch(agentId);
 				this.trimRuntimeCache(agentId);
 				this.liveStream.finishThinkingChannel(agentId);
 				this.activeAssistantMessageIds.delete(agentId);
@@ -3786,10 +3786,8 @@ export class AgentManager {
 
 				// 终态重投影（2026-11）：本轮消息流式期间是 live 身份（randomUUID、无 entryId），
 				// 编辑/删除/重发需要 meta.entryId 才能在 JSONL 里定位（live id 无法匹配文件条目，
-				// 删除会 no-op、编辑/重发报 Message not found）。settled 是最终稳定点，重读一次
-				// 文件把消息绑定到 entryId 并 flush（loadMessages 尾部 immediate flush 覆盖上面的
-				// 手动 flush）；preserveMessagesAfter 保住附加期间新轮次的乐观消息。
-				// 不阻塞事件循环：新 turn 事件到达时旧投影可能未完成，由 preserve 路径兜底。
+				// 删除会 no-op、编辑/重发报 Message not found）。重读文件绑定 entryId 并全量推送，
+				// preserveMessagesAfter 保住重载期间新轮次的乐观消息。
 				void this.loadMessages(agentId, false, undefined, { preserveMessagesAfter: Date.now() }).catch(() => undefined);
 
 				const messages = this.messages.get(agentId) ?? [];

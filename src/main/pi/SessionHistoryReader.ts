@@ -1182,7 +1182,7 @@ export class SessionHistoryReader {
 	 * 字符串与解析对象就是堆上限级别的尖峰）。字节预算让峰值内存与「一页有多大」
 	 * 解耦，只与预算有关；单条自身超预算时独占一批（不拆行，保正确性）。
 	 */
-	private static readonly INDEXED_READ_BATCH_BYTES = 16 * 1024 * 1024;
+	private static readonly INDEXED_READ_BATCH_BYTES = 2 * 1024 * 1024;
 
 	/**
 	 * 按 entry 的 offset/byteLength 精确定向读行（不整文件读）。
@@ -1191,9 +1191,12 @@ export class SessionHistoryReader {
 	 * 这里是分配点：不得因搜索例外按 byteLength 分配，否则等于把拒绝进内存的巨型行又搬回来。
 	 * 普通读取的默认上限等于扫描器的 64MiB；搜索传入更小的上限。
 	 */
-	private async readIndexedLines(hostPath: string, entries: SessionDisplayEntry[], maxLineBytes = MAX_JSONL_LINE_BYTES): Promise<string[]> {
-		const lines = new Array<string>(entries.length).fill("");
-		if (entries.length === 0) return lines;
+	private readIndexedLines(hostPath: string, entries: SessionDisplayEntry[], maxLineBytes = MAX_JSONL_LINE_BYTES): Promise<string[]> {
+		return this.readIndexedValues(hostPath, entries, (line) => line, maxLineBytes);
+	}
+
+	private async readIndexedValues<T>(hostPath: string, entries: SessionDisplayEntry[], decode: (line: string) => T, maxLineBytes = MAX_JSONL_LINE_BYTES): Promise<T[]> {
+		const values: T[] = [];
 		// fork 链合并索引里，祖先条目的 offset 属于祖先文件（chainHostPath）：
 		// 按连续段分组、各自开句柄读，段内沿用并发+字节预算，段序 = 条目序。
 		let cursor = 0;
@@ -1201,21 +1204,20 @@ export class SessionHistoryReader {
 			const sourcePath = entries[cursor].chainHostPath ?? hostPath;
 			let end = cursor + 1;
 			while (end < entries.length && (entries[end].chainHostPath ?? hostPath) === sourcePath) end += 1;
-			await this.readIndexedLinesFrom(sourcePath, entries, cursor, end, lines, maxLineBytes);
+			await this.readIndexedLinesFrom(sourcePath, entries, cursor, end, (line) => values.push(decode(line)), maxLineBytes);
 			cursor = end;
 		}
-		return lines;
+		return values;
 	}
 
-	/** 读取 [start, end) 区间的条目字节（同一源文件）；结果按原下标写回 lines。 */
-	private async readIndexedLinesFrom(sourcePath: string, entries: SessionDisplayEntry[], start: number, end: number, lines: string[], maxLineBytes: number): Promise<void> {
+	private async readIndexedLinesFrom(sourcePath: string, entries: SessionDisplayEntry[], start: number, end: number, consume: (line: string) => void, maxLineBytes: number): Promise<void> {
 		const handle = await open(sourcePath, "r");
-		const readOne = async (index: number): Promise<void> => {
+		const readOne = async (index: number): Promise<string> => {
 			const entry = entries[index];
-			if (entry.oversized || entry.byteLength > maxLineBytes) return;
+			if (entry.oversized || entry.byteLength > maxLineBytes) return "";
 			const buffer = Buffer.allocUnsafe(entry.byteLength);
 			const { bytesRead } = await handle.read(buffer, 0, buffer.length, entry.offset);
-			lines[index] = buffer.subarray(0, bytesRead).toString("utf8").replace(/\r$/, "");
+			return buffer.subarray(0, bytesRead).toString("utf8").replace(/\r$/, "");
 		};
 		try {
 			let cursor = start;
@@ -1229,7 +1231,9 @@ export class SessionHistoryReader {
 					batchBytes += entry.byteLength;
 					batch.push(cursor + batch.length);
 				}
-				await Promise.all(batch.map((index) => readOne(index)));
+				// settled 与桌面通知同时发生：按原序解析本批，下一批文件 IO 让出主线程，
+				// 不再囤整窗字符串后同步 JSON.parse 数十 MiB。
+				for (const line of await Promise.all(batch.map(readOne))) consume(line);
 				cursor += batch.length;
 			}
 		} finally {
@@ -1237,17 +1241,12 @@ export class SessionHistoryReader {
 		}
 	}
 
-	private async readIndexedSessionMessages(hostPath: string, entries: SessionDisplayEntry[]): Promise<unknown[]> {
-		const lines = await this.readIndexedLines(hostPath, entries);
-		return lines.map((line) => (JSON.parse(line) as { message?: unknown }).message);
+	private readIndexedSessionMessages(hostPath: string, entries: SessionDisplayEntry[]): Promise<unknown[]> {
+		return this.readIndexedValues(hostPath, entries, (line) => (JSON.parse(line) as { message?: unknown }).message);
 	}
-	/**
-	 * 与 readIndexedSessionMessages 同 IO 模式，但返回整行解析后的 JSON 对象
-	 *（而非仅 .message）。供 readSubagentRecords 等需要完整自定义条目的读者使用。
-	 */
-	private async readIndexedRawLines(hostPath: string, entries: SessionDisplayEntry[]): Promise<unknown[]> {
-		const lines = await this.readIndexedLines(hostPath, entries);
-		return lines.map((line) => JSON.parse(line));
+
+	private readIndexedRawLines(hostPath: string, entries: SessionDisplayEntry[]): Promise<unknown[]> {
+		return this.readIndexedValues(hostPath, entries, (line): unknown => JSON.parse(line));
 	}
 
 	/**
