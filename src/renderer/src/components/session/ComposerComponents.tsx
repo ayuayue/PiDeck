@@ -1043,7 +1043,7 @@ export function ModelPicker(props: {
 		<CommandPickerDialog
 			title={t("app.modelPickerTitle")}
 			onClose={props.onClose}
-			className="model-picker sm:max-w-[min(720px,calc(100vw-32px))]"
+			className="model-picker sm:max-w-[min(720px,calc(100vw-var(--space-8)))]"
 			searchPlaceholder={t("app.modelPickerSearch")}
 			emptyLabel={t("app.modelPickerEmpty")}
 			value={currentModelKey}

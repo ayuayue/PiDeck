@@ -121,7 +121,7 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 					</Button>
 				</PopoverTrigger>
 				{/* scroll-ok: transient — bounded details popup; fixed metrics, not a growing session list. */}
-				<PopoverContent align="end" side="top" className="max-h-[min(70vh,32rem)] w-80 max-w-[calc(100vw-32px)] overflow-y-auto p-3" aria-label={t("composerStats.details")} data-testid="composer-stats-details">
+				<PopoverContent align="end" side="top" className="max-h-[min(70vh,32rem)] w-80 max-w-[calc(100vw-var(--space-8))] overflow-y-auto p-3" aria-label={t("composerStats.details")} data-testid="composer-stats-details">
 					<h3 className="mb-2 text-sm font-medium text-foreground">{t("composerStats.details")}</h3>
 					<p className="mb-3 text-caption text-muted-foreground">{t("composerStats.summaryHint")}</p>
 					<div className="flex flex-col gap-3">
