@@ -2963,8 +2963,7 @@ select:focus-visible {
   border-radius: 50%;
   background: var(--color-bg-panel);
   color: var(--color-text-secondary);
-  box-shadow: 0 2px 8px
-    color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+  box-shadow: var(--shadow-md);
   cursor: pointer;
   transition:
     bottom var(--duration-fast) var(--ease-out-quint),
@@ -2978,13 +2977,12 @@ select:focus-visible {
   background: var(--color-bg-hover);
   color: var(--color-accent);
   border-color: var(--color-accent);
-  box-shadow: 0 4px 12px
-    color-mix(in srgb, var(--color-accent) 20%, transparent);
+  box-shadow: var(--shadow-lg);
   transform: translate(-50%, -2px);
 }
 .scroll-to-bottom-btn:active {
   transform: translate(-50%, 0);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 
 .multi-select-image-export {
