@@ -71,7 +71,7 @@
   --space-16: 64px;
   --space-18: 72px;
 
-  --elev-raised: rgba(0, 0, 0, 0.05) 0px 4px 24px;
+  --elev-raised: rgba(0, 0, 0, 0.05) 0px var(--space-1) var(--space-6);
   --focus-ring: 0 0 0 3px rgba(56, 152, 236, 0.3);
 
   --code-bg: #141413;
@@ -156,7 +156,7 @@
   --warn: #fbbf24;
   --danger: #f87171;
 
-  --elev-raised: rgba(0, 0, 0, 0.35) 0px 4px 24px;
+  --elev-raised: rgba(0, 0, 0, 0.35) 0px var(--space-1) var(--space-6);
 
   --vp-c-bg: var(--bg);
   --vp-c-bg-alt: var(--surface);
