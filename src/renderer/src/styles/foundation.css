@@ -1264,7 +1264,7 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   border: 2px solid var(--color-bg-panel);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-sm);
 }
 input[type="range"]:focus-visible {
   outline: 2px solid var(--focus-ring-color);
@@ -2912,7 +2912,7 @@ select:focus-visible {
   background: transparent;
   border-color: var(--color-accent);
   color: var(--color-accent);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 .chat-header-actions.loading {
   /* 不要写 min-height：顶栏已是 h-7（28px），36px 会把整栏顶高一截造成抖动。 */
