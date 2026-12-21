@@ -697,7 +697,7 @@ a:hover {
 .VPHero .name {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(48px, 7vw, 64px) !important;
+  font-size: clamp(var(--space-12), 7vw, var(--space-16)) !important;
   line-height: 1.02;
   letter-spacing: -0.02em;
   color: var(--fg);
