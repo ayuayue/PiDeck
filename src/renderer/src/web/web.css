@@ -318,8 +318,8 @@
    （移动走查 #5；类来自 timeline.css 的 .code-copy，只在 Web 作用域放大）。 */
 @media (pointer: coarse) {
   .web-app .code-copy {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: var(--control-h-lg);
+    min-height: var(--control-h-lg);
   }
   /* markdown 正文内渲染器自带的图标钮（streamdown 表格复制/下载/全屏、mermaid 工具条）：
      库内按钮 26px 无触屏变体，统一在此放大。sanitize 保证正文里不会出现用户注入的
