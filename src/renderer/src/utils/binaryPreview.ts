@@ -4,8 +4,10 @@
  * 只做扩展名分类，不读盘；文件大小上限由预览器自己按类型取，避免大文件
  * 一次性把 base64 拉进渲染进程。
  */
-export type BinaryFilePreviewKind = "docx" | "spreadsheet" | "archive" | "audio" | "video";
+export type BinaryFilePreviewKind = "doc" | "docx" | "spreadsheet" | "archive" | "audio" | "video";
 
+/** 旧版 Word 97-2003 二进制（OLE 复合文档），走只读文本/排版预览。 */
+const DOC_EXTENSIONS = new Set(["doc"]);
 const DOCX_EXTENSIONS = new Set(["docx", "docm"]);
 const SPREADSHEET_EXTENSIONS = new Set(["xlsx", "xlsm", "xls"]);
 const ARCHIVE_EXTENSIONS = new Set(["zip"]);
@@ -32,7 +34,8 @@ const VIDEO_MIME_BY_EXT: Record<string, string> = {
 	avi: "video/x-msvideo",
 };
 
-export const BINARY_PREVIEW_MAX_BYTES: Record<"docx" | "spreadsheet" | "archive", number> = {
+export const BINARY_PREVIEW_MAX_BYTES: Record<"doc" | "docx" | "spreadsheet" | "archive", number> = {
+	doc: 32 * 1024 * 1024,
 	docx: 32 * 1024 * 1024,
 	spreadsheet: 32 * 1024 * 1024,
 	archive: 64 * 1024 * 1024,
@@ -46,6 +49,7 @@ export function fileExtensionOf(filePath: string): string {
 
 export function getBinaryPreviewKind(filePath: string): BinaryFilePreviewKind | null {
 	const ext = fileExtensionOf(filePath);
+	if (DOC_EXTENSIONS.has(ext)) return "doc";
 	if (DOCX_EXTENSIONS.has(ext)) return "docx";
 	if (SPREADSHEET_EXTENSIONS.has(ext)) return "spreadsheet";
 	if (ARCHIVE_EXTENSIONS.has(ext)) return "archive";

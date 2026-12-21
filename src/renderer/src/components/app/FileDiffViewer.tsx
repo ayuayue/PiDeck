@@ -201,7 +201,7 @@ export function FileDiffViewer(props: {
 	// Office/zip 交给 BinaryFilePreview 自己读盘（按类型懒加载解析库，不进首屏 chunk）。
 	const binaryPreviewKind = isDiffMode ? null : getBinaryPreviewKind(props.filePath);
 	// 音视频走 Blob URL（CSP media-src 已允许），Office/zip 交给 BinaryFilePreview 自己读盘。
-	const officePreviewKind = binaryPreviewKind === "docx" || binaryPreviewKind === "spreadsheet" || binaryPreviewKind === "archive" ? binaryPreviewKind : null;
+	const officePreviewKind = binaryPreviewKind === "doc" || binaryPreviewKind === "docx" || binaryPreviewKind === "spreadsheet" || binaryPreviewKind === "archive" ? binaryPreviewKind : null;
 	const isAudio = binaryPreviewKind === "audio";
 	const isVideo = binaryPreviewKind === "video";
 	const defaultPreview = !isDiffMode && (isMarkdown || isHtml || isSvg || isCsv);
@@ -213,8 +213,8 @@ export function FileDiffViewer(props: {
 	useEffect(() => {
 		if (searchable && viewerRef.current) return registerFileFind(viewerRef.current, () => setPreview(false));
 	}, [searchable, props.activeTabId, props.filePath, props.displayMode]);
-	// docx/xlsx 只能在 Word/WPS 里编辑。
-	const officeEditHint = officePreviewKind === "docx" || officePreviewKind === "spreadsheet";
+	// doc/docx/xlsx 只能在 Word/WPS 里编辑。
+	const officeEditHint = officePreviewKind === "doc" || officePreviewKind === "docx" || officePreviewKind === "spreadsheet";
 
 	useEffect(() => {
 		// 每个 tab 重置编辑状态：view 可编辑（源码即编辑），diff 只读对比无编辑态。
