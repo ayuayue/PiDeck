@@ -692,7 +692,7 @@
 
 /* 用户操作栏：hover 显隐，保留 24px 占位 */
 .user-turn-actions {
-  min-height: 24px;
+  min-height: var(--control-height-xs);
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1329,7 +1329,7 @@
   min-width: 0;
   height: 100%;
   /* composer 可缩小时，文本区保留可用但更小的最小高度。 */
-  min-height: 48px;
+  min-height: var(--list-item-rich);
   resize: none;
   overflow-x: hidden;
   overflow-y: auto;
@@ -1355,7 +1355,7 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  min-height: 48px;
+  min-height: var(--list-item-rich);
   flex: 1 1 auto;
   overflow-x: hidden;
   overflow-y: auto;
