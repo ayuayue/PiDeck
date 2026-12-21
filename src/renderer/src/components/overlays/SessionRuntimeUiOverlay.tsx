@@ -329,7 +329,7 @@ function BatchAskInlineBar(props: {
 								variant="ghost"
 								role="tab"
 								aria-selected={active}
-								className={`ask-batch-tab inline-flex h-[24px] flex-none items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1 font-sans text-micro whitespace-nowrap text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-[var(--space-1)] disabled:cursor-not-allowed disabled:opacity-55${answered ? ` ${ASK_TAB_ANSWERED_CLASS}` : ""}${skipped ? ` ${ASK_TAB_SKIPPED_CLASS}` : ""}${active ? ` ${ASK_TAB_ACTIVE_CLASS}` : ""}`}
+								className={`ask-batch-tab inline-flex h-[var(--control-h-xs)] flex-none items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1 font-sans text-micro whitespace-nowrap text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-[var(--space-1)] disabled:cursor-not-allowed disabled:opacity-55${answered ? ` ${ASK_TAB_ANSWERED_CLASS}` : ""}${skipped ? ` ${ASK_TAB_SKIPPED_CLASS}` : ""}${active ? ` ${ASK_TAB_ACTIVE_CLASS}` : ""}`}
 								disabled={props.responding}
 								onClick={() => changeBatch((current) => ({ ...current, currentTab: index }))}
 							>
@@ -346,7 +346,7 @@ function BatchAskInlineBar(props: {
 						variant="ghost"
 						role="tab"
 						aria-selected={reviewTab}
-						className={`ask-batch-tab ask-batch-tab--review border-[var(--color-warning)] text-[var(--color-warning)] inline-flex h-[24px] flex-none items-center gap-1 rounded-md px-1 font-sans text-micro whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55${reviewTab ? " active" : ""}`}
+						className={`ask-batch-tab ask-batch-tab--review border-[var(--color-warning)] text-[var(--color-warning)] inline-flex h-[var(--control-h-xs)] flex-none items-center gap-1 rounded-md px-1 font-sans text-micro whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55${reviewTab ? " active" : ""}`}
 						disabled={props.responding}
 						onClick={() => changeBatch((current) => ({ ...current, currentTab: total }))}
 					>
@@ -553,7 +553,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[var(--control-h-md)] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {
@@ -610,7 +610,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[var(--control-h-md)] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {

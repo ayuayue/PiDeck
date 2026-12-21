@@ -25,7 +25,7 @@ export function ConfigNavSidebar({ resourceOnly, items, dirtyTabs, showSecurityP
 	return (
 		// scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。
 		<TabsList
-			className="config-sidebar flex min-h-0 shrink-0 flex-col items-stretch gap-2 overflow-auto border-0 border-r border-border rounded-none bg-transparent p-3 data-[orientation=vertical]:w-[160px] max-[820px]:flex-row max-[820px]:gap-3 max-[820px]:overflow-x-auto max-[820px]:overflow-y-hidden max-[820px]:border-r-0 max-[820px]:border-b"
+			className="config-sidebar flex min-h-0 shrink-0 flex-col items-stretch gap-2 overflow-auto border-0 border-r border-border rounded-none bg-transparent p-3 data-[orientation=vertical]:w-[var(--sidebar-width-collapsed)] max-[820px]:flex-row max-[820px]:gap-3 max-[820px]:overflow-x-auto max-[820px]:overflow-y-hidden max-[820px]:border-r-0 max-[820px]:border-b"
 			aria-label={t("config.title")}
 		>
 			{!resourceOnly && (
