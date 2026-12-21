@@ -344,8 +344,8 @@
 
 /* 标签栏：tab 自身外观走 Tailwind（对齐中间栏文件 tab），此处只保留原生关闭钮 */
 .browser-tab-close {
-  width: 16px;
-  height: 16px;
+  width: var(--space-4);
+  height: var(--space-4);
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
@@ -1575,8 +1575,8 @@
 }
 
 .config-checkbox-label input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+  width: var(--space-4);
+  height: var(--space-4);
   accent-color: var(--color-accent);
 }
 
@@ -1769,8 +1769,8 @@
 }
 
 .config-trust-toggle input {
-  width: 16px;
-  height: 16px;
+  width: var(--space-4);
+  height: var(--space-4);
   margin: 0;
   accent-color: var(--color-accent);
 }
