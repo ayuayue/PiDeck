@@ -196,7 +196,7 @@
   display: flex;
   width: 100%;
   flex-direction: column;
-  margin: 0.85rem 0;
+  margin: var(--space-4) 0;
   gap: 0;
   padding: 0;
   overflow: hidden;
@@ -213,7 +213,7 @@
   min-height: var(--control-height-lg);
   max-height: var(--control-height-lg);
   align-items: center;
-  padding: 0 4.75rem 0 0.85rem;
+  padding: 0 4.75rem 0 var(--space-4);
   border: 0;
   border-bottom: 1px solid var(--color-border-subtle);
   border-radius: 0;
@@ -253,7 +253,7 @@
   margin: 0;
   align-items: center;
   justify-content: flex-end;
-  padding: 0 0.45rem;
+  padding: 0 var(--space-2);
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -358,7 +358,7 @@
    下载按钮的格式菜单是 absolute 下拉，圆角裁剪交给头部条与画布各自负责。 */
 [data-streamdown="mermaid-block"] {
   gap: 0;
-  margin: 0.85rem 0;
+  margin: var(--space-4) 0;
   padding: 0;
   border: 1px solid var(--color-md-frame);
   border-radius: var(--radius-xl);
@@ -368,7 +368,7 @@
 [data-streamdown="mermaid-block"] > div:first-child {
   box-sizing: border-box;
   height: var(--control-height-lg);
-  padding: 0 0.85rem;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--color-border-subtle);
   border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
   background: var(--color-surface-ink-subtle);
@@ -386,7 +386,7 @@
 [data-streamdown="mermaid-block"] > div:has(> [data-streamdown="mermaid-block-actions"]) {
   height: var(--control-height-lg);
   margin-top: calc(var(--control-height-lg) * -1);
-  padding: 0 0.45rem;
+  padding: 0 var(--space-2);
 }
 
 [data-streamdown="mermaid-block-actions"] {
@@ -430,7 +430,7 @@
 /* ── 表格（与代码块同属「单卡片」皮） ───────────────────── */
 [data-streamdown="table-wrapper"] {
   position: relative;
-  margin: 0.85rem 0;
+  margin: var(--space-4) 0;
   padding: 0;
   gap: 0;
   /* 不能用 overflow:hidden 收圆角：顶栏里复制/下载按钮的下拉菜单（复制为
