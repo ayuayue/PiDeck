@@ -738,7 +738,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 														<Twistie open={expanded} />
 														<span className="min-w-0 flex-1 truncate">{commit.message}</span>
 													</span>
-													<span className="min-w-[48px] flex-[0_1_78px] truncate text-xs text-[var(--git-desc-fg)]">{commit.authorName}</span>
+													<span className="min-w-[var(--space-12)] flex-[0_1_78px] truncate text-xs text-[var(--git-desc-fg)]">{commit.authorName}</span>
 												</span>
 												{ref && <span className={`max-w-[108px] truncate rounded-full border border-current px-2 text-xs font-medium leading-[var(--line-height-caption)]${ref.kind === "branch" ? " text-[var(--git-modified)]" : " text-[var(--git-conflict)]"}`}>{ref.label}</span>}
 											</button>
