@@ -325,8 +325,8 @@
      库内按钮 26px 无触屏变体，统一在此放大。sanitize 保证正文里不会出现用户注入的
      原生 button，命中面只有渲染器 chrome。 */
   .web-app .markdown-body button {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: var(--control-h-lg);
+    min-height: var(--control-h-lg);
   }
   /* 横滚条在触屏上渲染成代码块底部的「假分割线」且吃行高：直接隐藏，
      手势横滑仍在（2026-10 评审 P3）。 */
@@ -539,7 +539,7 @@
      媒体探测（桌面窄窗口同样适用）。项目行与会话行同高 36px。 */
   .web-app .project-row > button,
   .web-app .session-row {
-    height: 36px;
+    height: var(--control-h-lg);
   }
   .web-app .project-row-actions,
   .web-app .session-more-button {
