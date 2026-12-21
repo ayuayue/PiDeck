@@ -2094,7 +2094,7 @@ select:focus-visible {
 .project-group.worktree-enabled > .conversation.session-row,
 .project-group.worktree-enabled > .session-more-row,
 .project-group.worktree-enabled > .project-session-loading {
-  margin-left: 30px;
+  margin-left: var(--space-8);
   /* 开启/关闭工作区时 margin 会变化，加过渡避免行位置突变跳动 */
   transition: margin-left 0.18s ease;
 }

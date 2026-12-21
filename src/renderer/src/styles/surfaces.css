@@ -2780,7 +2780,7 @@ div.fixed.inset-0.z-50 {
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-2);
-  margin-top: 26px;
+  margin-top: var(--space-6);
 }
 
 .app-error-boundary-help {

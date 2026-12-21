@@ -1106,8 +1106,8 @@
 /* 代码块复制按钮：与 session CopyMenu 统一的图标风格 */
 .code-copy {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: var(--space-2);
+  right: var(--space-2);
   z-index: 1;
   display: flex;
   align-items: center;
@@ -1395,9 +1395,9 @@
 .composer .rich-input.is-editor-empty::before {
   content: attr(data-placeholder);
   position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 10px;
+  left: var(--space-3);
+  right: var(--space-3);
+  top: var(--space-2);
   color: var(--color-text-secondary);
   font-size: var(--font-size-input);
   line-height: var(--line-height-input);
@@ -2120,7 +2120,7 @@
   margin-bottom: 0;
 }
 .session-card-children-header {
-  padding: var(--space-1) var(--space-2) var(--space-1) 28px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-6);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border-subtle);
   border-top: none;
@@ -2152,7 +2152,7 @@
   border-radius: 0;
 }
 .session-card.session-card-child .session-card-display {
-  padding: var(--space-1) var(--space-2) var(--space-1) 28px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-6);
 }
 .session-card.session-card-child .session-card-title strong {
   font-size: var(--font-size-caption);
