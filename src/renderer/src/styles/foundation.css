@@ -2104,7 +2104,7 @@ select:focus-visible {
    指针失效防止动画期间误点；由 removingWorktreePaths 状态驱动（WorktreeTree 接线）。 */
 .workspace-tree-row.worktree-removing {
   opacity: 0;
-  transform: translateX(-12px);
+  transform: translateX(calc(var(--space-3) * -1));
   transition:
     opacity 0.25s ease,
     transform 0.25s ease;
