@@ -1115,7 +1115,7 @@
   min-height: 2rem; /* 32px = h-8 */
   height: 2rem;
   font-family: var(--font-family-sans, ui-sans-serif, system-ui, sans-serif) !important;
-  font-size: 14px !important;
+  font-size: var(--font-size-body) !important;
   line-height: var(--line-height-control);
   letter-spacing: 0;
   font-weight: 500;
