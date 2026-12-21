@@ -81,15 +81,15 @@
   --font-size-title: 16px;
   --font-size-brand: 18px;
   --font-size-heading: 20px;
-  --font-size-logo: 36px;
+  --font-size-logo: var(--control-height-lg);
   --line-height-micro: 16px;
   --line-height-tab: 16px;
   --line-height-caption: 18px;
   --line-height-control: 20px;
   --line-height-body: 22px;
   --line-height-input: 22px;
-  --line-height-title: 24px;
-  --line-height-heading: 28px;
+  --line-height-title: var(--space-6);
+  --line-height-heading: var(--control-height-sm);
   /*
    * 主题色板：纯白基底（浅色下大面积背景为中性白/灰，不带色相），accent 为可切换主题色。
    * 默认 accent=neutral（黑白灰）；绿色等主题由 :root[data-accent="…"] 覆盖，
@@ -296,9 +296,9 @@
   --control-height-sm: 28px;
   --control-height-md: 32px;
   --control-height-lg: 36px;
-  --list-item-compact: 32px;
-  --list-item-default: 36px;
-  --list-item-rich: 48px;
+  --list-item-compact: var(--control-height-md);
+  --list-item-default: var(--control-height-lg);
+  --list-item-rich: var(--space-12);
   --shadow-border: 0 0 0 1px rgba(9, 9, 11, 0.06);
   --shadow-popover: 0 4px 6px -1px rgba(9, 9, 11, 0.1), 0 2px 4px -2px rgba(9, 9, 11, 0.1);
   --shadow-modal: 0 10px 15px -3px rgba(9, 9, 11, 0.1), 0 4px 6px -4px rgba(9, 9, 11, 0.1);
@@ -515,9 +515,9 @@
   --line-height-micro: 19px;
   --line-height-caption: 21px;
   --line-height-control: 23px;
-  --line-height-body: 24px;
-  --line-height-title: 28px;
-  --line-height-heading: 32px;
+  --line-height-body: var(--space-6);
+  --line-height-title: var(--control-height-sm);
+  --line-height-heading: var(--control-height-md);
 }
 :root[data-ui-font-size="xlarge"] {
   --font-size-micro: 14px;
@@ -530,7 +530,7 @@
   --font-size-logo: 45px;
   --line-height-micro: 20px;
   --line-height-caption: 22px;
-  --line-height-control: 24px;
+  --line-height-control: var(--space-6);
   --line-height-body: 27px;
   --line-height-title: 31px;
   --line-height-heading: 36px;
@@ -585,7 +585,7 @@
 }
 :root[data-input-font-size="large"] {
   --font-size-input: 16px;
-  --line-height-input: 24px;
+  --line-height-input: var(--space-6);
 }
 :root[data-input-font-size="xlarge"] {
   --font-size-input: 18px;
@@ -2354,10 +2354,10 @@ select:focus-visible {
   text-overflow: clip;
   -webkit-mask-image: linear-gradient(
     90deg,
-    #000 calc(100% - 28px),
+    #000 calc(100% - var(--control-height-sm)),
     transparent
   );
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - var(--control-height-sm)), transparent);
 }
 .session-row:hover .conversation-title strong,
 .session-row.active .conversation-title strong {
