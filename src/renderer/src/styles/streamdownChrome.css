@@ -209,9 +209,9 @@
 [data-streamdown="code-block-header"] {
   display: flex;
   box-sizing: border-box;
-  height: 34px;
-  min-height: 34px;
-  max-height: 34px;
+  height: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  max-height: var(--control-height-lg);
   align-items: center;
   padding: 0 4.75rem 0 0.85rem;
   border: 0;
@@ -247,9 +247,9 @@
   display: flex;
   box-sizing: border-box;
   width: auto;
-  height: 34px;
-  min-height: 34px;
-  max-height: 34px;
+  height: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  max-height: var(--control-height-lg);
   margin: 0;
   align-items: center;
   justify-content: flex-end;
@@ -367,7 +367,7 @@
 
 [data-streamdown="mermaid-block"] > div:first-child {
   box-sizing: border-box;
-  height: 34px;
+  height: var(--control-height-lg);
   padding: 0 0.85rem;
   border-bottom: 1px solid var(--color-border-subtle);
   border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
@@ -384,8 +384,8 @@
 
 /* 工具条官方用 -mt-10 对齐「h-8 标题 + gap-2」；改成 34px 头部条、gap 0 后对应收成 -34px。 */
 [data-streamdown="mermaid-block"] > div:has(> [data-streamdown="mermaid-block-actions"]) {
-  height: 34px;
-  margin-top: -34px;
+  height: var(--control-height-lg);
+  margin-top: calc(var(--control-height-lg) * -1);
   padding: 0 0.45rem;
 }
 
