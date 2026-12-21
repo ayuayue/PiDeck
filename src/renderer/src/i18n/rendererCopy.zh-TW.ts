@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 11644da51e6f79e0a2c2b724d5b11336d1ee50cf4f05dccf07ec2235dd993254（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 8e8e660eb6b1470b834d63ce1417227777c671cd65c75ad9ec1450e9ccb8684e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -984,6 +984,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"git.dropCommit": "刪除此提交",
 	"git.dropCommitConfirmTitle": "刪除提交？",
 	"git.dropCommitConfirmMessage": "將從當前分支刪除提交 {hash}。此操作會改寫歷史，請謹慎操作。",
+	"git.historyError.dropNotOnBranch": "該提交不在當前分支上，只能刪除當前分支歷史中的提交。",
+	"git.historyError.dropRootCommit": "不能刪除倉庫的第一個提交。",
+	"git.historyError.dropMerges": "該提交是合併提交，或它之後還有合併提交；刪除會壓平或丟失合併歷史，已取消。",
+	"git.historyError.sequencerInProgress": "倉庫中有未完成的 rebase / cherry-pick / revert，請先在終端完成或中止後再操作。",
+	"git.historyError.aborted": "操作遇到衝突未能完成，已自動撤銷，倉庫保持操作前的狀態。",
 	"git.contextMenuSuccess": "操作成功",
 	"git.contextMenuFailed": "操作失敗：{error}",
 	"git.loadMore": "載入更多",
