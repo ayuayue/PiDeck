@@ -44,7 +44,7 @@ export function AgentIconPicker({ value, onChange, id }: AgentIconPickerProps) {
 					<span className="flex items-center justify-center text-base leading-none">
 						<AgentIcon icon={value} />
 					</span>
-					<ChevronDown className="absolute right-1.5 size-3 text-muted-foreground" aria-hidden="true" />
+					<ChevronDown className="absolute right-1 size-3 text-muted-foreground" aria-hidden="true" />
 				</Button>
 			</PopoverTrigger>
 			{/* 宽度按 8 列 × size-7 + gap-1 反推：280 - p-3×2 = 256 ≥ 8*28 + 7*4 = 252，再窄会横向溢出。 */}

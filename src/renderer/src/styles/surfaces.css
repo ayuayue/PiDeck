@@ -2181,7 +2181,7 @@
 
 .session-file-summary-list {
   display: grid;
-  gap: 1px;
+  gap: var(--space-1);
   margin: 0;
   padding: var(--space-1) var(--space-3) var(--space-2);
   list-style: none;

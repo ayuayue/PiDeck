@@ -165,7 +165,7 @@ function AnnouncementDetailDrawer(props: { item: AnnouncementItem | null; onClos
 								})}
 							</p>
 						</div>
-						<Button type="button" variant="ghost" size="icon" className="-mr-1.5 shrink-0 text-muted-foreground hover:text-foreground" onClick={onClose} aria-label={t("announcements.closeDetail")}>
+						<Button type="button" variant="ghost" size="icon" className="-mr-1 shrink-0 text-muted-foreground hover:text-foreground" onClick={onClose} aria-label={t("announcements.closeDetail")}>
 							<X className="size-4" />
 						</Button>
 					</header>

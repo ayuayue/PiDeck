@@ -41,10 +41,10 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 			title={props.expanded ? t("common.collapse") : t("common.expand")}
 		>
 			<span aria-hidden="true" className="h-px min-w-4 flex-1 bg-border-subtle transition-colors group-hover:bg-border-strong" />
-			<span className={cn("inline-flex min-w-0 items-center gap-1.5 overflow-hidden", props.expanded ? "text-text-primary" : "text-text-secondary")}>
+			<span className={cn("inline-flex min-w-0 items-center gap-1 overflow-hidden", props.expanded ? "text-text-primary" : "text-text-secondary")}>
 				<ChevronRight size={13} aria-hidden="true" className={cn("shrink-0 text-text-faint transition-transform duration-base ease-out-quint group-hover:text-text-tertiary", props.expanded && "rotate-90")} />
 				<span className="execution-summary-title shrink-0 whitespace-nowrap">{t("activity.executionTitle")}</span>
-				<span className="execution-summary-stats inline-flex min-w-0 items-center gap-1.5">
+				<span className="execution-summary-stats inline-flex min-w-0 items-center gap-1">
 					{stats.map((stat) => (
 						<Fragment key={stat.key}>
 							<span aria-hidden="true" className="shrink-0 text-text-faint">

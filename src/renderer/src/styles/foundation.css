@@ -1967,7 +1967,7 @@ select:focus-visible {
   color: var(--color-danger);
 }
 .conversation p {
-  margin: 1px 0 0;
+  margin: 0;
   color: var(--color-text-tertiary);
   font-size: var(--font-size-micro);
   overflow: hidden;
@@ -2057,7 +2057,7 @@ select:focus-visible {
 /* ── Worktree 工作区 ── */
 .worktree-children {
   /* 工作区只通过缩进和柔和底色表达归属，移除容易被误读为分隔线的左侧连接线。 */
-  margin: var(--space-1) var(--space-1) var(--space-1) 26px;
+  margin: var(--space-1) var(--space-1) var(--space-1) var(--space-6);
   border-left: 0;
   padding: 0 0 0 var(--space-2);
   border-radius: var(--radius-md);

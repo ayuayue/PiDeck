@@ -145,7 +145,7 @@ export function SideChatSplitPane(props: { controller: SideChatController; paneS
 	const insertTooltipWithOrigin = originRecord ? t("sideChat.originActionTooltip", { action: insertTooltip, origin: originRecord.title || t("app.chatProject") }) : insertTooltip;
 
 	const emptyState = (
-		<div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2.5 px-6 text-center select-none">
+		<div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2 px-6 text-center select-none">
 			<MessageSquarePlus size={22} className="text-muted-foreground/70" aria-hidden="true" />
 			<p className="max-w-72 text-xs text-muted-foreground">{t("sideChat.emptyHint")}</p>
 		</div>

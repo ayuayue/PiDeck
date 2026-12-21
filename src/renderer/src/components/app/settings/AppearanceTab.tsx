@@ -557,7 +557,7 @@ const AppearanceStylePicker = memo(function AppearanceStylePicker(props: { value
 							)}
 						</span>
 						<span className="text-control leading-tight text-foreground">{t(preset.labelKey)}</span>
-						{selected && <Check className="absolute right-1.5 top-1.5 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
+						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
 					</button>
 				);
 			})}
@@ -603,7 +603,7 @@ const AppearancePalettePicker = memo(function AppearancePalettePicker(props: { v
 							</span>
 						</span>
 						<span className="text-control leading-tight text-foreground">{t(preset.labelKey)}</span>
-						{selected && <Check className="absolute right-1.5 top-1.5 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
+						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
 					</button>
 				);
 			})}
