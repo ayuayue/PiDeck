@@ -611,7 +611,7 @@ a:hover {
 .VPDocAsideOutline .outline-link {
   font-size: var(--text-sm);
   color: var(--muted);
-  line-height: 24px;
+  line-height: var(--control-h-xs);
   padding: var(--space-1) 0;
 }
 
@@ -816,7 +816,7 @@ a:hover {
   border-radius: var(--radius-sm);
   width: var(--control-h-md);
   height: var(--control-h-md);
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 
 /* 首页里的自定义区块 */
@@ -1112,7 +1112,7 @@ a.doc-screenshot:hover {
 .VPLocalSearchBox mark {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   color: inherit;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   padding: 0 var(--space-1);
 }
 
