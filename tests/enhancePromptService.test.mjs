@@ -96,9 +96,12 @@ test("受理：下发 complete 指令并转发 started/delta/done", async () => 
 	assert.equal(command.provider, "kimi-coding");
 	assert.equal(command.modelId, "kimi-k2");
 	assert.equal(command.userText, "帮我写个爬虫");
-	// 内置模板必须随指令下发（workbuddy 风格增强提示词，含语言一致硬约束）。
+	// 内置模板必须随指令下发（重构提示词，含语言一致、原话锚点与逐字附原话约束）。
 	assert.ok(command.systemPrompt.includes("提示词工程专家"));
 	assert.ok(command.systemPrompt.includes("语言一致"));
+	assert.ok(command.systemPrompt.includes("用户原话是唯一锚点"));
+	assert.ok(command.systemPrompt.includes("## 原话"));
+	assert.ok(command.systemPrompt.includes("3000 字"));
 
 	latest().emitLine({ type: "delta", id: result.runId, text: "增强后" });
 	latest().emitLine({ type: "delta", id: result.runId, text: "的提示词" });
