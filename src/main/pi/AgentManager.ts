@@ -68,6 +68,7 @@ import { resolveLoadableExtensionPaths } from "../extensions/enabledExtensionRes
 import { collectEntryRendererTypes } from "./extensionEntryRendererScan";
 import { resolveBuiltInExtensionsOverlayDir } from "../extensions/builtInExtensions";
 import { getModelTraceServer } from "./modelTrace/ModelTraceServer";
+import { getModelListGeneration } from "./modelListCache";
 import { StandbyAgentPool, STANDBY_TTL_MS } from "./StandbyAgentPool";
 import { computeStandbyFingerprint } from "./standbyFingerprint";
 import { STANDBY_CLAIM_WAIT_MS, StandbyWarmupTracker } from "./standbyWarmup";
@@ -1596,6 +1597,7 @@ export class AgentManager {
 			modelTraceAvailable: modelTrace.ready,
 			modelTracePort: modelTrace.ready ? String(modelTrace.listeningPort) : "",
 			autoSessionTitle: Boolean(settings.autoSessionTitle),
+			modelListGeneration: getModelListGeneration(),
 		});
 	}
 

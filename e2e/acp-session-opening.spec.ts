@@ -38,7 +38,7 @@ test.use({
 });
 
 // 真实 Electron/React/布局，IPC 边界固定恢复时序；不连接外部 CLI 或网络。
-test("ACP opening keeps discovered titles and places feedback inside its transcript through history, empty and failure outcomes", async ({ app, window }, testInfo) => {
+test("ACP opening keeps discovered titles and places feedback above the composer through history, empty and failure outcomes", async ({ app, window }, testInfo) => {
 	const diagnostics: string[] = [];
 	window.on("pageerror", (error) => diagnostics.push(error.stack ?? error.message));
 	window.on("console", (message) => {
@@ -77,24 +77,22 @@ test("ACP opening keeps discovered titles and places feedback inside its transcr
 		const tab = window.locator('[role="tab"][aria-selected="true"][data-session-id]');
 		await expect(tab).toContainText(`CodeBuddy ${outcome}`);
 		const opening = window.getByTestId("session-timeline-opening");
+		const indicator = window.locator(".session-v-composer .responding-indicator");
 		try {
-			await expect(opening).toBeVisible();
+			await expect(indicator).toBeVisible();
 		} catch (error) {
 			const activations = await app.evaluate(() => (globalThis as typeof globalThis & { openingActivations: string[] }).openingActivations);
 			throw new Error(`Opening feedback missing for ${outcome}; activations=${JSON.stringify(activations)}; rendererErrors=${JSON.stringify(diagnostics)}; cause=${String(error)}`);
 		}
-		const indicator = opening.locator(".responding-indicator");
-		await expect(indicator).toBeVisible();
-		const geometry = await indicator.evaluate((element) => {
-			const viewport = element.closest(".message-timeline")!.getBoundingClientRect();
-			const bounds = element.getBoundingClientRect();
-			return { center: bounds.top + bounds.height / 2, viewportCenter: viewport.top + viewport.height / 2, top: viewport.top, bottom: viewport.bottom };
-		});
-		expect(geometry.center).toBeGreaterThan(geometry.top);
-		expect(geometry.center).toBeLessThan(geometry.bottom);
-		expect(Math.abs(geometry.center - geometry.viewportCenter)).toBeLessThan(40);
+		await expect(opening).toHaveCount(0);
 		const composer = await window.locator(".composer .rich-input").elementHandle();
 		expect(composer).not.toBeNull();
+		const geometry = await indicator.evaluate((element) => {
+			const bounds = element.getBoundingClientRect();
+			const composerBounds = element.closest(".session-v-composer")!.querySelector(".composer")!.getBoundingClientRect();
+			return { indicatorBottom: bounds.bottom, composerTop: composerBounds.top };
+		});
+		expect(geometry.indicatorBottom).toBeLessThanOrEqual(geometry.composerTop);
 		if (outcome === "history") await window.screenshot({ path: testInfo.outputPath("acp-opening.png") });
 		if (outcome === "unbound-failure") {
 			// Spawn/handshake failure never binds an agent or supplies a message snapshot.
@@ -127,7 +125,7 @@ test("ACP opening keeps discovered titles and places feedback inside its transcr
 		}, outcome);
 		await expect(window.locator("html")).toHaveAttribute("data-opening-handoff", outcome);
 		expect(await composer!.evaluate((element) => element.isConnected)).toBe(true);
-		await expect(opening).toBeVisible();
+		await expect(indicator).toBeVisible();
 		await app.evaluate(({ BrowserWindow }, outcome) => {
 			const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.webContents.getURL().includes("selection-tool"));
 			const sessionId = `opening-${outcome}`;

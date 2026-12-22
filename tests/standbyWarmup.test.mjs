@@ -19,6 +19,7 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { STANDBY_CLAIM_WAIT_MS, StandbyWarmupTracker } = loadTsCommonJs("src/main/pi/standbyWarmup.ts");
+const { getModelListGeneration, invalidateModelListCache } = loadTsCommonJs("src/main/pi/modelListCache.ts");
 const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts");
 const standbyWarmupSource = readFileSync("src/main/pi/standbyWarmup.ts", "utf8");
 
@@ -189,7 +190,7 @@ const PROJECTS = new Map([
  * 极简 harness：只有 standby 链路需要的方法面被替换（指纹/信任/停止/spawn），
  * 池与 tracker 都用真实实现（AgencyManager 自己构造）。
  */
-function createStandbyManager() {
+function createStandbyManager(useModelListFingerprint = false) {
 	const logs = { info: [], warn: [] };
 	const stopped = [];
 	const spawns = [];
@@ -202,7 +203,8 @@ function createStandbyManager() {
 		undefined,
 		{ info: (...args) => logs.info.push(args), warn: (...args) => logs.warn.push(args) },
 	);
-	manager.computeStandbyFingerprintFor = () => fingerprint;
+	if (useModelListFingerprint) manager.computeStandbyFingerprintFor = () => `${fingerprint}:${getModelListGeneration()}`;
+	else manager.computeStandbyFingerprintFor = () => fingerprint;
 	manager.projectTrust.resolveTrustWithoutPrompt = async () => undefined;
 	manager.stop = async (agentId) => {
 		stopped.push(agentId);
@@ -244,6 +246,36 @@ test("create：历史会话去重不得复用 list 不可见的 standby 进程",
 		manager.list().some((tab) => tab.id === "agent-standby"),
 		false,
 	);
+});
+
+test("claimStandbyAgent：模型列表保存后不得认领使用旧模型快照的预热进程", async () => {
+	const { manager, spawns, stopped } = createStandbyManager(true);
+	manager.ensureStandbyAgent("project-1");
+	await flush();
+	assert.equal(spawns.length, 1);
+
+	const claimPromise = manager.claimStandbyAgent({ projectId: "project-1", sessionId: "session-new-model" });
+	// configSaveModels 在权威配置写盘成功后失效缓存；预热进程无法热更新启动时的模型快照。
+	invalidateModelListCache();
+	const staleTab = standbyTab("agent-old-models", "project-1");
+	registerRuntime(manager, staleTab);
+	spawns[0].gate.resolve(staleTab);
+
+	assert.equal(await claimPromise, null, "旧快照预热必须被拒绝，交普通 create 启动新进程");
+	assert.ok(stopped.includes("agent-old-models"), "被拒绝的旧预热进程必须停止，不能留在池里");
+	assert.equal(manager.standbyPool.has("project-1"), false);
+	assert.ok(getModelListGeneration() > 0);
+	assert.match(agentManagerSource, /modelListGeneration:\s*getModelListGeneration\(\)/, "真实预热指纹必须使用模型列表代际");
+
+	// 下一次预热读取新代际，可正常认领；防止修复退化成永久禁用 standby。
+	manager.ensureStandbyAgent("project-1");
+	await flush();
+	const freshTab = standbyTab("agent-new-models", "project-1");
+	registerRuntime(manager, freshTab);
+	spawns[1].gate.resolve(freshTab);
+	await flush();
+	const freshClaim = await manager.claimStandbyAgent({ projectId: "project-1", sessionId: "session-new-model" });
+	assert.equal(freshClaim?.id, "agent-new-models");
 });
 
 test("claimStandbyAgent：匹配的进行中预热存在时等待并认领，绝不再并行 spawn 第二个 pi", async () => {

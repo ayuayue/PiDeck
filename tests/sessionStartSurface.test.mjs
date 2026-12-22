@@ -54,7 +54,7 @@ test("bottom composer is hidden while the start surface is showing", () => {
 test("empty active sessions render the start surface with the session id", () => {
 	// 时间线把「空会话」收口成一个派生布尔（未开始对话，或已加载但当前页为空）。
 	assert.match(timeline, /const showSurfaceEmptyState = !hasActiveConversation \|\| \(!isConversationLoading && paginatedMessages\.length === 0\)/);
-	assert.match(timeline, /<SessionStartSurface sessionId=\{sessionId\} \/>/);
+	assert.match(timeline, /<SessionStartSurface sessionId=\{sessionId\} sessionTimeline=\{controller\} \/>/);
 });
 
 // ACP 的历史存在 agent CLI 侧：激活重放之前时间线必然为空，但历史一定会填进来。
@@ -69,7 +69,7 @@ test("ACP history restore window mounts the bottom composer instead of the cente
 	assert.match(view, /useAcpHistoryRestorePending\(sessionId\)/);
 	assert.match(view, /isHistoryRestorePending: acpRestorePending/);
 	// 起始页同时退场，避免同屏两个输入框 + 重放落地时换宿主
-	assert.match(timeline, /!acpRestorePending && <SessionStartSurface/);
+	assert.match(timeline, /!acpRestorePending && \(props\.emptyStateOverride \?\? <SessionStartSurface/);
 	// 恢复提示条跟着搬到列底输入框上方（原位置在起始页里）
 	assert.match(view, /<SessionAcpRestoreStrip sessionId=\{sessionId\} \/>/);
 });
