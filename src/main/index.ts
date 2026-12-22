@@ -368,6 +368,7 @@ import { SessionCatalog, canAttachRuntimeMetadata } from "./sessions/SessionCata
 import { waitForSessionRunEnd } from "./sessions/sessionRunWaiter";
 import { aggregateDshProxyMode, buildHostProxyEnvPatch, resolveAcpProxySettings, resolveDshHostProxyMode, resolveEffectiveSessionProxyMode } from "./sessions/sessionProxyPolicy";
 import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "./sessions/SessionRuntimeCoordinator";
+import { runtimeEventBacklog } from "./sessions/runtimeEventBacklog";
 import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "./sessions/runtime/activationRuntimeEvents";
 import { emitReplacementSnapshot } from "./sessions/runtime/replacementRuntimeSnapshot";
 import { migrateMergedSessionPinnedIds } from "./sessions/sessionPinnedIdsMigration";
@@ -1346,7 +1347,7 @@ function setupLinkedSessions(): void {
 
 function emitSessionRuntimeEvent(agentId: string, sourceChannel: string, payload: unknown): boolean {
 	const runtimeBinding = sessionRuntimeCoordinator.getRuntimeBinding(agentId);
-	if (!runtimeBinding) return false;
+	if (!runtimeBinding) return runtimeEventBacklog.buffer(agentId, sourceChannel, payload);
 	const event: SessionRuntimeEvent = {
 		kind: "event",
 		sessionId: runtimeBinding.sessionId,
@@ -1397,6 +1398,11 @@ function emitSessionRuntimeEvent(agentId: string, sourceChannel: string, payload
 	}
 	return true;
 }
+
+// #775：bind() 建立绑定后把缓冲的无绑定事件按新绑定重投。
+runtimeEventBacklog.setReplayer((agentId) => {
+	for (const buffered of runtimeEventBacklog.take(agentId)) emitSessionRuntimeEvent(agentId, buffered.sourceChannel, buffered.payload);
+});
 
 function emitSessionRuntimeDetach(binding: SessionRuntimeBinding): void {
 	sendSessionRuntimeEnvelope({
