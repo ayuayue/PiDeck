@@ -41,6 +41,9 @@ export function searchDirEntries(): Array<{ dir: string; source: PiInstallationS
 	const home = app.getPath("home");
 	const appData = process.env.APPDATA ?? join(home, "AppData", "Roaming");
 	const localAppData = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
+	// oh-my-pi 官方安装脚本的独立二进制目录：Windows 默认 %LOCALAPPDATA%\omp\omp.exe（脚本追加用户 PATH），
+	// POSIX 默认 ~/.local/bin/omp（上面已扫）；PI_INSTALL_DIR 可覆盖。独立二进制不依赖 npm/bun。
+	const ompStandaloneDir = process.env.PI_INSTALL_DIR || (process.platform === "win32" ? join(localAppData, "omp") : "");
 	// mise 数据目录可被 MISE_DATA_DIR 覆盖（安装目录可再被 MISE_INSTALL_PATH 覆盖）。
 	// 只扫硬编码默认目录会漏掉自定义安装（如 D:\mise-data），且非 Windows 默认是
 	// ~/.local/share/mise 而非 AppData；npm 全局 bin（pi.cmd）默认就装在
@@ -109,7 +112,22 @@ export function searchDirEntries(): Array<{ dir: string; source: PiInstallationS
 		// 避免静默改掉已有用户实际启动的 pi（换装走设置页/安装列表让用户自己选）。
 		// 来源不在这里标 managed：只有 managed-install.json 校验通过才算官方安装
 		// （见 classifyInstallationSource），残留/半删的目录不应被宣称成官方安装。
+		// pi 官方安装器（install.sh；Windows 下 install.ps1 需 PI_EXPERIMENTAL=1）的启动器落点。
+		//
+		// 为什么必须扫：安装器只把 PATH 写进当前 shell 的 rc（bash → ~/.bashrc），
+		// 非交互登录 shell 读不到，GUI 启动的 PiDeck 不扫这里就会把「终端里明明有 pi」
+		// 判成没装，进而引导用户又装一份 npm 全局副本。入口也可能是 ~/.local/bin 里
+		// 指向该启动器的软链（安装器 select_managed_path_bin_dir），那条已在上面扫到。
+		//
+		// 为什么排在版本管理器目录之后：它只在其他候选都没命中时才生效，
+		// 避免静默改掉已有用户实际启动的 pi（换装走设置页/安装列表让用户自己选）。
+		// 来源不在这里标 managed：只有 managed-install.json 校验通过才算官方安装
+		// （见 classifyInstallationSource），残留/半删的目录不应被宣称成官方安装。
 		plain(join(home, ".pi", "agent", "bin")),
+		// oh-my-pi 官方安装脚本（默认装预编译独立二进制，不依赖 npm/bun）的落点：
+		// 见 ompStandaloneDir。放在 bun 全局 bin 之后：脚本本身也是把目录**追加**到用户 PATH，
+		// 已有 bun/npm 的 omp 在前时继续优先，与安装脚本的提示一致。
+		...(ompStandaloneDir ? [plain(ompStandaloneDir)] : []),
 		// Linux 常见全局 bin，同样覆盖“桌面启动 PATH 不完整”的场景。
 		...(process.platform === "linux" ? ["/usr/local/bin", "/usr/bin"].map(plain) : []),
 		// PiDeck 自带引导装的便携 Node/pi 全局目录（<userData>/pi-runtime）：
@@ -129,8 +147,13 @@ export function getCandidates() {
 	// Windows 不再自动检测 pi.ps1：PowerShell shim 与 .cmd 指向同一入口，但执行策略/编码/引号规则更复杂。
 	// Linux 另追加 pi.js/pi.mjs/pi.cjs：部分用户通过 alias "node /path/pi.js" 直接运行 JS 源文件而非
 	// npm 装出的 shim（#169）；pi 排在前，存在标准 shim 时仍优先命中，不会被同名 JS 误拦。
-	const names = process.platform === "win32" ? ["pi.cmd", "pi.exe", "pi"] : ["pi", "pi.js", "pi.mjs", "pi.cjs"];
-	return getSearchDirs().flatMap((dir) => names.map((name) => join(dir, name)));
+	const piNames = process.platform === "win32" ? ["pi.cmd", "pi.exe", "pi"] : ["pi", "pi.js", "pi.mjs", "pi.cjs"];
+	// oh-my-pi（omp）装在已有扫描目录里（PATH / npm / bun 全局 bin 等），名字是 omp / omp.cmd / omp.exe。
+	// 全部 pi 候选之后才轮到 omp：装了 pi 的用户不能因为 PATH 里恰好有 omp 就被静默换掉运行时，
+	// 只有没装 pi 时才由自动发现兜底到 omp（想主动优先 omp 可设 customPiPath）。
+	const ompNames = process.platform === "win32" ? ["omp.cmd", "omp.exe", "omp"] : ["omp"];
+	const dirs = getSearchDirs();
+	return [...dirs.flatMap((dir) => piNames.map((name) => join(dir, name))), ...dirs.flatMap((dir) => ompNames.map((name) => join(dir, name)))];
 }
 
 function pathDirs() {

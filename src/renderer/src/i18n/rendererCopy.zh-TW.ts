@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 9a7f659563532c987576990fc3b5a476175c4a431ff8d2be4c544a61e0bfb428（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 608f01d828032254cc30730c74b827a502dbb9318b5cf572dcbf8e76f83dd62d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -485,6 +485,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"model.priceFree": "免費",
 	"model.priceDiscount": "{value}折",
 	"acp.presetDesc.qoder-cn": "Qoder CLI CN（qoderclicn --acp，國內版官網指令碼安裝；帳號與令牌獨立，先在終端登入或配置 QODERCN_PERSONAL_ACCESS_TOKEN）",
+	"acp.presetDesc.omp": "oh-my-pi（omp --mode acp；官網指令碼安裝獨立二進位制，不依賴 npm/bun，使用 ~/.omp 的登入與配置）",
 	"app.anonymousChat": "新建匿名聊天（不儲存會話記錄）",
 	"sidebar.moreActions": "更多操作",
 	"sidebar.sessionGroups": "分組",

@@ -481,6 +481,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"model.priceFree": "Free",
 	"model.priceDiscount": "{value}% off",
 	"acp.presetDesc.qoder-cn": "Qoder CLI CN (qoderclicn --acp; mainland build with its own account, sign in in a terminal or set QODERCN_PERSONAL_ACCESS_TOKEN)",
+	"acp.presetDesc.omp": "oh-my-pi (omp --mode acp; standalone binary via the official install script, no npm/bun required; uses ~/.omp sign-in and config)",
 	"app.anonymousChat": "Anonymous chat (no session saved)",
 	"sidebar.moreActions": "More actions",
 	"sidebar.sessionGroups": "Groups",

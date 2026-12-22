@@ -66,7 +66,7 @@ const SOURCE_TONES: Record<SessionSource, string> = {
  * 避免同一品牌（codex/claude/opencode/kimi/cursor/minimax）在两处各画一份而逐渐失真。
  * 尺寸由调用方 className 控制，缺省 14px（徽标/下拉项用）。
  */
-type BrandKey = SessionSource | Extract<AcpToolBrand, "gemini" | "antigravity" | "qwen" | "codebuddy" | "mimo" | "copilot" | "kilo" | "cline">;
+type BrandKey = SessionSource | Extract<AcpToolBrand, "gemini" | "antigravity" | "qwen" | "codebuddy" | "mimo" | "copilot" | "kilo" | "cline" | "omp">;
 
 function BrandMark(props: { brand: BrandKey; className?: string }) {
 	const cls = props.className ?? "size-3.5";

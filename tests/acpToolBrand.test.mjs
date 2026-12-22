@@ -32,6 +32,7 @@ const EXPECTED_BY_PRESET = {
 	cline: "cline",
 	qoder: "qoder",
 	"qoder-cn": "qoder",
+	omp: "omp",
 };
 
 test("每个内置预设都能推断出品牌（不会退化成通用终端图标）", () => {
@@ -65,6 +66,13 @@ test("Antigravity 按 agy 命令识别，支持改名、绝对路径与 Windows 
 	}
 	assert.equal(resolveAcpToolBrand({ command: "wrapper", args: ["acp"], name: "Google Antigravity" }), "antigravity");
 	assert.equal(resolveAcpToolBrand({ command: "my-agy", args: ["acp"], name: "我的工具" }), "generic");
+});
+
+test("omp 按命令名或显示名/包名识别，不误伤含 omp 子串的其它命令", () => {
+	assert.equal(resolveAcpToolBrand({ command: "omp", args: ["--mode", "acp"], name: "我的工具" }), "omp");
+	assert.equal(resolveAcpToolBrand({ command: "C:\\Tools\\omp.cmd", args: ["--mode", "acp"], name: "我的工具" }), "omp");
+	assert.equal(resolveAcpToolBrand({ command: "wrapper", args: ["--mode", "acp"], name: "oh-my-pi" }), "omp");
+	assert.equal(resolveAcpToolBrand({ command: "component-acp", args: ["acp"], name: "我的工具" }), "generic");
 });
 
 test("自定义工具回退 generic（不假装成某个品牌）", () => {

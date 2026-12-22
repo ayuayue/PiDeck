@@ -478,6 +478,7 @@ export const zhCN = {
 	"model.priceFree": "免费",
 	"model.priceDiscount": "{value}折",
 	"acp.presetDesc.qoder-cn": "Qoder CLI CN（qoderclicn --acp，国内版官网脚本安装；账号与令牌独立，先在终端登录或配置 QODERCN_PERSONAL_ACCESS_TOKEN）",
+	"acp.presetDesc.omp": "oh-my-pi（omp --mode acp；官网脚本安装独立二进制，不依赖 npm/bun，使用 ~/.omp 的登录与配置）",
 	"app.anonymousChat": "新建匿名聊天（不保存会话记录）",
 	"sidebar.moreActions": "更多操作",
 	"sidebar.sessionGroups": "分组",
