@@ -23,6 +23,7 @@ export {
 	toCheckpointSummary,
 } from "./checkpointCore.ts";
 export type { CheckpointData, CreateCheckpointOpts } from "./checkpointCore.ts";
+export { restoreCheckpointWithBackup } from "./checkpointSafeRestore.ts";
 export {
 	ZEROS,
 	REF_BASE,

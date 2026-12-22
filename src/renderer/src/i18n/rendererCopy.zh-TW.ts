@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 4dff16ad07559db507e169a7bbf16effb76b15238e670985b6df4237e224e441（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 1cb1fc8800eb08cedef5cdcc6e102725651ed6d95d6348aca1752b34051f8146（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -742,7 +742,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"rewind.restore": "回退到此處",
 	"rewind.restoreTitle": "將工作區檔案恢復到該檢查點",
 	"rewind.restoreConfirmTitle": "確認回退檔案",
-	"rewind.restoreConfirmMessage": "將把工作區檔案恢復到檢查點 {id}（{time}）的狀態：未跟蹤的新增檔案會被清理，node_modules 等忽略目錄不受影響。此操作會覆蓋當前檔案改動，且不可撤銷。",
+	"rewind.restoreConfirmMessage": "將把工作區檔案恢復到檢查點 {id}（{time}）的狀態：未跟蹤的新增檔案會被清理（過大而無法備份的會保留），node_modules 等忽略目錄不受影響。已有的 git 提交不會被撤銷。當前改動會先備份為「回退前」檢查點，備份失敗則不會回退。",
 	"rewind.restoreConfirmRestore": "回退檔案",
 	"rewind.restoring": "正在回退…",
 	"rewind.restoreDone": "檔案已回退到檢查點 {id}",
@@ -767,7 +767,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"rewind.restoreConfirmConversation": "回退對話",
 	"rewind.restoreConfirmAll": "全部回退",
 	"rewind.restoreConfirmMessageConversation": "將把會話 fork 到檢查點 {id}（{time}）時刻，原會話保留；不會修改工作區檔案。",
-	"rewind.restoreConfirmMessageAll": "將把工作區檔案恢復到檢查點 {id}（{time}）的狀態，並把會話 fork 到該時刻。未跟蹤的新增檔案會被清理，node_modules 等忽略目錄不受影響。原會話保留。此操作會覆蓋當前檔案改動，且不可撤銷。",
+	"rewind.restoreConfirmMessageAll": "將把工作區檔案恢復到檢查點 {id}（{time}）的狀態，並把會話 fork 到該時刻，原會話保留。未跟蹤的新增檔案會被清理（過大而無法備份的會保留），node_modules 等忽略目錄不受影響。已有的 git 提交不會被撤銷。當前改動會先備份為「回退前」檢查點，備份失敗則不會回退。",
 	"rewind.restoreDoneForked": "已回退到檢查點 {id}，會話已 fork：{forked}",
 	"rewind.conversationForked": "會話已 fork 到檢查點 {id}：新會話 {forked}",
 	"rewind.health.failed": "檢查點自動備份失敗（{time}）：{error}。失敗期間不會有新的檢查點，檔案回退可能沒有可用的恢復點。",
