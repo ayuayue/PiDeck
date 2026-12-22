@@ -54,6 +54,7 @@ import { RuntimeBinding } from "./runtime/runtimeBinding";
 import { buildRuntimeInfo } from "./runtime/runtimeInfo";
 import { SessionRuntimeCommandError } from "./runtime/sessionRuntimeCommandError";
 import { RuntimeStopReclaim, type StopReservation } from "./runtime/runtimeStopReclaim";
+import { runtimeEventBacklog } from "./runtimeEventBacklog";
 
 import { PromptDelivery, pruneDeliveryCache } from "./runtime/promptDelivery";
 
@@ -1791,6 +1792,7 @@ export class SessionRuntimeCoordinator {
 		this.generationBySession.set(sessionId, runtimeGeneration);
 		this.agentIdBySession.set(sessionId, agentId);
 		this.sessionIdByAgent.set(agentId, sessionId);
+		runtimeEventBacklog.replay(agentId);
 		const tab = this.agents.list().find((candidate) => candidate.id === agentId);
 		if (tab) tab.runtimeGeneration = runtimeGeneration;
 		return runtimeGeneration;
@@ -1859,6 +1861,7 @@ export class SessionRuntimeCoordinator {
 	private failClosedRuntimeReplacement(replacement: RuntimeReplacement): void {
 		this.requireCurrentReplacement(replacement);
 		this.releaseRuntimeReplacement(replacement);
+		runtimeEventBacklog.discard(replacement.agentId);
 	}
 
 	private releaseRuntimeReplacement(replacement: RuntimeReplacement): void {
