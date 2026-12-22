@@ -785,3 +785,66 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ── 原生 View Transitions（主题 / 设置页签 / 会话切换）──────────────
+ * 根过渡标记由 lib/viewTransition.ts 维护：
+ * - 默认（主题/配色）：根快照 200ms 淡变；
+ * - 局部切换：根快照时长 0s 即时交换，只动带 view-transition-name 的局部面板，
+ *   避免整窗一起闪；--vt-*-duration 从 :root 继承到 view-transition 伪元素。 */
+:root {
+  --vt-root-duration: 200ms;
+  --vt-panel-duration: 180ms;
+}
+:root[data-vt-local="1"] {
+  --vt-root-duration: 0s;
+}
+:root[data-motion="reduced"] {
+  --vt-root-duration: 0s;
+  --vt-panel-duration: 0s;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--vt-root-duration, 200ms);
+  animation-timing-function: var(--ease-out-quint);
+}
+::view-transition-old(settings-panel) {
+  animation: vt-out-up calc(var(--vt-panel-duration, 180ms) * 0.78) var(--ease-out-quint) both;
+}
+::view-transition-new(settings-panel) {
+  animation: vt-in-up var(--vt-panel-duration, 180ms) var(--ease-out-quint) both;
+}
+::view-transition-old(session-pane) {
+  animation: vt-out-up calc(var(--vt-panel-duration, 180ms) * 0.8) var(--ease-out-quint) both;
+}
+::view-transition-new(session-pane) {
+  animation: vt-in-up calc(var(--vt-panel-duration, 180ms) * 1.1) var(--ease-out-quint) both;
+}
+@keyframes vt-out-up {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes vt-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@layer utilities {
+  /* 设置页签面板交给 View Transition 接管进出场，避免旧 CSS 入场动画在新快照里从透明起步。
+     只给顶层 TabsContent 命名：ShortcutsTab 等内部也可能复用 .settings-panel，重名会让浏览器放弃过渡。 */
+  .settings-panel[data-slot="tabs-content"]:not([hidden]) {
+    view-transition-name: settings-panel;
+  }
+  .settings-panel {
+    animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
+  }
+}

@@ -29,6 +29,7 @@ import { formatSettingsUnsavedMessage, summarizeSettingsUnsavedChanges } from ".
 import { UpdateInstallUnsavedDialog } from "./settings/UpdateInstallUnsavedDialog.tsx";
 import type { AppSettings, AppInfo, AvailableModel, PiInstallation, PiInstallStatus, PiUpdateCheckResult, PiCliUpdateResult, Project } from "../../../../shared/types";
 import { applyLiteMode } from "../../../../shared/liteMode";
+import { runViewTransition } from "../../lib/viewTransition";
 
 // ── 各 tab 内容 lazy 加载：首开只下载壳 + 当前 tab 的 chunk（qrcode/表格/日志查看器等
 //    重依赖随各自 tab 拆包），切换到某 tab 时才加载其 chunk（本地文件，秒级以内）。──
@@ -327,7 +328,11 @@ function SettingsModalContent(props: SettingsModalProps) {
 			setConfigFocus({ configTab: focusPaneTarget.configTab, provider: focusPaneTarget.provider, backendPane: focusPaneTarget.backendPane });
 		}
 	}, [focusPaneTarget]);
-	useSettingsFocus(activeTab, setActiveTab, persistTab);
+	/** 设置页签切换：局部 View Transition 只过渡当前面板，根快照即时交换。 */
+	const transitionToTab = useCallback((tab: SettingsTabId) => {
+		runViewTransition(() => setActiveTab(tab), "local");
+	}, []);
+	useSettingsFocus(activeTab, transitionToTab, persistTab);
 	// ── 全局设置草稿：进入弹框时快照 props.settings，所有修改在 draft 上操作，保存时统一提交 ──
 	const [draftSettings, setDraftSettings] = useState<AppSettings>(() => deepClone(props.settings));
 	/** 打开弹框时的原始设置快照（磁盘基准），用于取消回退与脏检测对比。 */
@@ -696,11 +701,11 @@ function SettingsModalContent(props: SettingsModalProps) {
 				setPane("settings");
 				persistPane("settings");
 			}
-			setActiveTab(entry.tab);
+			transitionToTab(entry.tab);
 			persistTab(entry.tab);
 			getDefaultStore().set(settingsFocusAtom, { tab: entry.tab, section: entry.section });
 		},
-		[pane, persistPane, persistTab],
+		[pane, persistPane, persistTab, transitionToTab],
 	);
 
 	// 侧栏 tab 项：抽成变量而不是内联 map —— 它现在嵌在「搜索框 → TabsList」两层容器里，内联会形成 7 层缩进。
@@ -850,7 +855,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 						onValueChange={(v) => {
 							const match = tabs.find((t) => t.id === v);
 							if (!match) return;
-							setActiveTab(match.id);
+							transitionToTab(match.id);
 							persistTab(match.id);
 							// 点侧栏 tab = 明确要离开搜索直达那个 tab，顺手清掉搜索词让内容区回来
 							setSettingsSearchQuery("");

@@ -1,6 +1,7 @@
 import type { MutableRefObject } from "react";
 import { useSetAtom } from "jotai";
 import { sessionExportRequestAtom } from "../atoms/session-export-atoms";
+import { runViewTransition } from "../lib/viewTransition";
 import type { AgentBackend, ArchivedPiSession, CreateAnonymousSessionResult, Project, SessionRecord, SessionLaunchPreferences, SessionSummary } from "../../../shared/types";
 import { collectSessionSubtreeIds, getSessionEnvironment } from "../../../shared/sessionIdentity";
 import { isSameSessionPath } from "../agentListDisplay";
@@ -73,8 +74,10 @@ export function useSessionActions(options: UseSessionActionsOptions) {
 	const { openSessionRequestRef, creatingSessionDraftRef, activeProjectId, sessionsProjectId, projects, setActiveProjectId, setCurrentSessionId, getSessionRecord, getProjectSessionRecords, upsertSession, removeSessionState, removeSessionComposerState, closeTabs, refreshProjectSessions, api, showToast } = options;
 
 	function commitSessionSelection(projectId: string, sessionId: string | undefined, scrollToEnd: boolean) {
-		setActiveProjectId(projectId);
-		setCurrentSessionId(sessionId);
+		runViewTransition(() => {
+			setActiveProjectId(projectId);
+			setCurrentSessionId(sessionId);
+		}, "local");
 		void scrollToEnd;
 	}
 
