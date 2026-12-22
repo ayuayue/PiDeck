@@ -471,15 +471,17 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 			</div>
 			<Tabs defaultValue="phone" className="min-w-0">
 				<TabsList variant="line" aria-label={t("settings.connections.title")}>
-					<TabsTrigger value="phone">{t("settings.connections.tabs.phone")}</TabsTrigger>
-					<TabsTrigger value="ssh">{t("settings.connections.tabs.ssh")}</TabsTrigger>
-					<TabsTrigger value="computers">{t("settings.connections.tabs.computers")}</TabsTrigger>
+					<TabsTrigger variant="line" value="phone">
+						{t("settings.connections.tabs.phone")}
+					</TabsTrigger>
+					<TabsTrigger variant="line" value="ssh">
+						{t("settings.connections.tabs.ssh")}
+					</TabsTrigger>
+					<TabsTrigger variant="line" value="computers">
+						{t("settings.connections.tabs.computers")}
+					</TabsTrigger>
 				</TabsList>
-				<TabsContent value="phone" className="min-w-0 pt-3">
-					<div className="mb-3 flex min-w-0 flex-col gap-1">
-						<h3 className="text-body font-medium text-foreground">{t("settings.connections.phone.title")}</h3>
-						<p className="text-label text-muted-foreground">{t("settings.connections.phone.description")}</p>
-					</div>
+				<TabsContent value="phone" className="min-w-0 pt-2">
 					<MobilePairingSection {...props.phone} />
 				</TabsContent>
 				<TabsContent value="computers" className="min-w-0 pt-3">

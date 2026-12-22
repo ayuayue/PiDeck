@@ -2,17 +2,17 @@ import { useEffect, useState } from "react";
 import { useAtomValue } from "jotai";
 import { settingsFocusAtom } from "../../../atoms";
 import type { WebNetworkAddress, WebServiceStatusInfo } from "../../../../../shared/types";
-import type { MobileApkInfo, MobileInstallCatalog } from "../../../../../shared/types/mobilePairing";
+import type { MobileApkInfo } from "../../../../../shared/types/mobilePairing";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
-import { cn } from "../../../lib/utils";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui-shadcn/tabs";
 import { Button } from "../../ui-shadcn/button";
 import { mobileApkDownloadUrl } from "./mobileApkUrl";
 import { useQrDataUrl } from "./useQrDataUrl";
 import { RETIRED_SETTINGS_TAB_ALIASES } from "./settingsTabLayout";
 import { WebTab, type WebTabProps } from "./WebTab";
 
-type InstallPlatform = "android" | "browser";
+type PackageAction = "prepare" | "save" | "catalog";
 
 /**
  * 安装手机端 / 用手机浏览器访问。iOS 商店入口暂不开放（上架流程处理中）。
@@ -21,20 +21,17 @@ type InstallPlatform = "android" | "browser";
  */
 export function MobileApkInstall({ remoteBaseUrl, webSettings }: { remoteBaseUrl?: string; webSettings: WebTabProps }) {
 	const focus = useAtomValue(settingsFocusAtom);
-	const [platform, setPlatform] = useState<InstallPlatform>("android");
+	const [platform, setPlatform] = useState("android");
 
 	// Web 配置锚点只在浏览器页挂载。搜索或旧「Web 服务」深链落到这些 slug 时先切过去，否则 2 秒内滚不到。
 	useEffect(() => {
 		const section = focus?.section;
 		const tab = focus ? (RETIRED_SETTINGS_TAB_ALIASES[focus.tab] ?? focus.tab) : undefined;
-		if (tab === "phone" && section?.startsWith("web-")) setPlatform("browser");
+		if (tab === "connections" && section?.startsWith("web-")) setPlatform("browser");
 	}, [focus]);
 	const [info, setInfo] = useState<MobileApkInfo>();
-	const [catalog, setCatalog] = useState<MobileInstallCatalog>();
-	const [catalogChecked, setCatalogChecked] = useState(false);
-	const [busy, setBusy] = useState<"save" | "prepare" | "catalog">();
-	const [failed, setFailed] = useState<"android" | null>(null);
-	const [savedPath, setSavedPath] = useState("");
+	const [busy, setBusy] = useState<PackageAction>();
+	const [failed, setFailed] = useState(false);
 	const [web, setWeb] = useState<WebServiceStatusInfo | null>(null);
 	const [addresses, setAddresses] = useState<WebNetworkAddress[]>([]);
 
@@ -46,14 +43,8 @@ export function MobileApkInstall({ remoteBaseUrl, webSettings }: { remoteBaseUrl
 				if (active) setInfo(next);
 			})
 			.catch(() => {
-				if (active) setFailed("android");
+				if (active) setFailed(true);
 			});
-		void desktopApi.settings
-			.webServiceStatus()
-			.then((next) => {
-				if (active) setWeb(next);
-			})
-			.catch(() => undefined);
 		const loadAddresses = desktopApi.app.networkAddresses;
 		if (typeof loadAddresses === "function") {
 			void loadAddresses()
@@ -68,7 +59,7 @@ export function MobileApkInstall({ remoteBaseUrl, webSettings }: { remoteBaseUrl
 	}, []);
 
 	useEffect(() => {
-		if (!info?.ready || remoteBaseUrl) return;
+		if (platform !== "android" || !info?.ready || remoteBaseUrl) return;
 		let active = true;
 		void desktopApi.settings
 			.webServiceStatus()
@@ -79,87 +70,95 @@ export function MobileApkInstall({ remoteBaseUrl, webSettings }: { remoteBaseUrl
 		return () => {
 			active = false;
 		};
-	}, [info?.ready, remoteBaseUrl]);
+	}, [info?.ready, remoteBaseUrl, platform]);
 
 	const url = info?.ready ? (mobileApkDownloadUrl({ remoteBaseUrl, web, addresses }) ?? "") : "";
 	const qr = useQrDataUrl(url);
 
-	async function run(action: "prepare" | "save") {
+	async function run(action: PackageAction) {
 		setBusy(action);
-		setFailed(null);
+		setFailed(false);
 		try {
 			const next = await desktopApi.settings.mobileApk({ action });
 			setInfo(next);
-			if (next.savedPath) setSavedPath(next.savedPath);
 		} catch {
-			setFailed("android");
-		} finally {
-			setBusy(undefined);
-		}
-	}
-
-	async function lookupCatalog() {
-		setBusy("catalog");
-		setFailed(null);
-		try {
-			const next = await desktopApi.settings.mobileApk({ action: "catalog" });
-			setCatalog(next.catalog ?? {});
-			setCatalogChecked(true);
-			if (next.ready) setInfo((current) => ({ ...current, ready: true, version: next.version ?? current?.version }));
-		} catch {
-			setFailed("android");
+			setFailed(true);
 		} finally {
 			setBusy(undefined);
 		}
 	}
 
 	return (
-		<div className={cn("grid gap-3", platform === "android" && "rounded-md border border-border-subtle p-3")}>
-			<div className="grid gap-1">
-				<h3 className="text-sm font-semibold">{t("settings.mobile.apkTitle")}</h3>
-				<p className="text-caption text-text-secondary">{t("settings.mobile.apkHint")}</p>
+		<Tabs value={platform} onValueChange={setPlatform} className="min-w-0 gap-3 border-b border-border-subtle pb-4">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+				<TabsList className="w-fit" aria-label={t("settings.connections.phone.title")}>
+					<TabsTrigger value="android">{t("settings.mobile.apkAndroid")}</TabsTrigger>
+					<TabsTrigger value="browser">{t("settings.mobile.apkBrowser")}</TabsTrigger>
+				</TabsList>
+				{platform === "android" && <p className="text-caption text-muted-foreground">{t("settings.mobile.apkIosNote")}</p>}
 			</div>
-			<div className="flex gap-2" role="tablist" aria-label={t("settings.mobile.apkTitle")}>
-				{(["android", "browser"] as const).map((item) => (
-					<Button key={item} size="sm" variant={platform === item ? "default" : "outline"} role="tab" aria-selected={platform === item} onClick={() => setPlatform(item)}>
-						{t(item === "android" ? "settings.mobile.apkAndroid" : "settings.mobile.apkBrowser")}
-					</Button>
-				))}
-			</div>
-			{platform === "android" ? (
-				<>
-					<p className="text-caption text-text-tertiary">{t("settings.mobile.apkIosNote")}</p>
-					{info?.ready && info.version ? <p className="text-caption text-text-secondary">{t("settings.mobile.apkReady", { version: info.version })}</p> : null}
-					{catalogChecked && catalog?.android && !info?.ready ? <p className="text-caption text-text-secondary">{t("settings.mobile.apkCatalogVersion", { version: catalog.android.version })}</p> : null}
-					{catalogChecked && !catalog?.android && !info?.ready ? <p className="text-caption text-text-secondary">{t("settings.mobile.apkCatalogMissing")}</p> : null}
-					<div className="flex flex-wrap gap-2">
-						<Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void lookupCatalog()}>
-							{busy === "catalog" ? t("settings.mobile.apkChecking") : t("settings.mobile.apkCheck")}
-						</Button>
-						<Button size="sm" disabled={Boolean(busy)} onClick={() => void run("prepare")}>
-							{busy === "prepare" ? t("settings.mobile.apkPreparing") : t("settings.mobile.apkPrepare")}
-						</Button>
-						<Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void run("save")}>
-							{busy === "save" ? t("settings.mobile.apkPreparing") : t("settings.mobile.apkDownload")}
-						</Button>
-					</div>
-					{failed === "android" ? (
-						<p role="alert" className="text-caption text-warning">
-							{t("settings.mobile.apkFailed")}
-						</p>
-					) : null}
-					{savedPath ? <p className="truncate text-caption text-text-secondary">{t("settings.mobile.apkSaved", { path: savedPath })}</p> : null}
-					{info?.ready && url && qr ? (
-						<div className="flex flex-col items-center gap-2">
-							<img className="rounded-md bg-white p-3" src={qr} width={192} height={192} alt={t("settings.mobile.apkScan")} />
-							<p className="text-caption text-text-secondary">{t("settings.mobile.apkScan")}</p>
-						</div>
-					) : null}
-					{info?.ready && !url ? <p className="text-caption text-text-tertiary">{t("settings.mobile.apkNeedWeb")}</p> : null}
-				</>
-			) : (
+			<TabsContent value="android" className="min-w-0">
+				<AndroidPackage info={info} busy={busy} failed={failed} qr={url ? qr : ""} onAction={run} />
+			</TabsContent>
+			<TabsContent value="browser" className="min-w-0">
 				<WebTab {...webSettings} />
-			)}
+			</TabsContent>
+		</Tabs>
+	);
+}
+
+type AndroidPackageProps = {
+	info?: MobileApkInfo;
+	busy?: PackageAction;
+	failed: boolean;
+	qr: string;
+	onAction: (action: PackageAction) => void;
+};
+
+export function AndroidPackage({ info, busy, failed, qr, onAction }: AndroidPackageProps) {
+	const version = info?.catalog?.android?.version;
+	const canPrepare = !info?.ready || (version !== undefined && version !== info.version);
+	const disabled = Boolean(busy) || (!info && !failed);
+	const status = (() => {
+		if (info?.catalog && !version) return t("settings.mobile.apkCatalogMissing");
+		if (version && canPrepare) return t("settings.mobile.apkCatalogVersion", { version });
+		if (version) return t("settings.mobile.apkCurrent");
+		if (!info?.ready) return t("settings.mobile.apkHint");
+		return t(qr ? "settings.mobile.apkScan" : "settings.mobile.apkNeedWeb");
+	})();
+
+	return (
+		<div className="flex min-w-0 flex-wrap items-center gap-4">
+			<div className="grid min-w-0 flex-1 basis-64 grid-cols-1 gap-2">
+				<div className="grid gap-1" role="status">
+					<h3 className="text-sm font-semibold">{info?.ready && info.version ? t("settings.mobile.apkReady", { version: info.version }) : t("settings.mobile.apkTitle")}</h3>
+					<p className="text-caption text-muted-foreground">{status}</p>
+				</div>
+				<div className="flex flex-wrap gap-1.5">
+					{canPrepare && (
+						<Button size="sm" loading={busy === "prepare"} disabled={disabled} onClick={() => onAction("prepare")}>
+							{t(info?.ready ? "settings.mobile.apkUpdate" : "settings.mobile.apkPrepare")}
+						</Button>
+					)}
+					<Button size="sm" variant="outline" loading={busy === "save"} disabled={disabled} onClick={() => onAction("save")}>
+						{t("settings.mobile.apkDownload")}
+					</Button>
+					<Button size="sm" variant="ghost" loading={busy === "catalog"} disabled={disabled} onClick={() => onAction("catalog")}>
+						{t("settings.mobile.apkCheck")}
+					</Button>
+				</div>
+				{failed && (
+					<p role="alert" className="text-caption text-warning">
+						{t("settings.mobile.apkFailed")}
+					</p>
+				)}
+				{info?.savedPath && (
+					<p className="truncate text-caption text-muted-foreground" title={info.savedPath}>
+						{t("settings.mobile.apkSaved", { path: info.savedPath })}
+					</p>
+				)}
+			</div>
+			{qr && <img className="mx-auto rounded-md bg-white p-2" src={qr} width={144} height={144} alt={t("settings.mobile.apkScan")} />}
 		</div>
 	);
 }
