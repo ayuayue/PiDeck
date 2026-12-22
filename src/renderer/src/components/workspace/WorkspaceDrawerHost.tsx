@@ -103,7 +103,7 @@ export function WorkspaceDrawerHost(props: WorkspaceDrawerHostProps) {
 							    只把这一小块退出拖拽区，顶栏其余部分仍可拖窗。
 							    原生标题栏下本行高度为 0，按钮由活动栏左端的 .drawer-rail-close 兜底显示。 */}
 							{props.onClose && (
-								<div className="absolute top-1/2 left-0 z-[905] hidden -translate-y-1/2 workspace-titlebar:block">
+								<div className="absolute top-1/2 left-2 z-[905] hidden -translate-y-1/2 workspace-titlebar:block">
 									<Button
 										data-close-action={!props.pinned ? "true" : undefined}
 										type="button"

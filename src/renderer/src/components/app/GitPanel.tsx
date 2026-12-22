@@ -597,8 +597,8 @@ export function GitPanel(props: GitPanelProps) {
 	// 面板操作按功能分两组：一列 6 个混排图标（视图切换 / 收起 / 展开 / 刷新 / 推送 / 拉取）看上去就是「一堆按钮」。
 	// - 视图组（树形切换、全部收起/展开）只作用于下方变更列表，留在「更改」标题栏；
 	// - 同步组（刷新、推送、拉取）作用在仓库/分支上（角标也是相对上游的差距），升到顶部仓库/分支栏与分支同一行。
-	// 按钮统一 size-6（24px）：顶部栏 py-1.5 + 24px = 36px，与 BRANCH_BAR_HEIGHT 的高度预算一致；
-	// 用 size-7 会把顶部栏撑到 40px，fitPaneHeights 少算 4px 后最后一个 pane 底部会被 overflow 裁掉。
+	// 按钮统一 size-6（24px）：顶部栏 py-1 + 24px = 32px，与 BRANCH_BAR_HEIGHT / PaneHeader 同行高；
+	// 用 size-7 会把顶部栏撑到 40px，fitPaneHeights 少算 8px 后最后一个 pane 底部会被 overflow 裁掉。
 	const changesViewToolbar = (
 		<div role="group" aria-label={t("git.changesViewActions")} className="flex shrink-0 items-center gap-1">
 			<Button
@@ -700,11 +700,11 @@ export function GitPanel(props: GitPanelProps) {
 			{layout !== "historyOnly" && (
 				<>
 					{/* 当前分支 + 切换下拉：无边框、宽度收窄，把空间留给仓库名和提交区。 */}
-					<div className={`flex shrink-0 items-center gap-1 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-2${layout === "changesOnly" ? " py-1" : " py-1.5"}`} ref={branchBarRef}>
+					<div className="flex shrink-0 items-center gap-1 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-2 py-1" ref={branchBarRef}>
 						{props.branchBarExtra}
 						{layout === "changesOnly" && props.repositoryLabel && (
-							<div className="flex min-w-0 flex-1 items-center gap-1 text-xs font-semibold text-[var(--git-panel-fg)]" title={props.repositoryLabel}>
-								<FolderGit2 size={13} className="shrink-0 text-muted-foreground" />
+							<div className="flex min-w-0 flex-1 items-center gap-1 pl-2 text-control font-semibold text-[var(--git-panel-fg)]" title={props.repositoryLabel}>
+								<FolderGit2 size={14} className="shrink-0 text-muted-foreground" />
 								<span className="min-w-0 truncate">{props.repositoryLabel}</span>
 							</div>
 						)}
@@ -713,7 +713,7 @@ export function GitPanel(props: GitPanelProps) {
 							type="button"
 							variant="ghost"
 							size="xs"
-							className={`inline-flex h-6 items-center gap-0.5 rounded-sm border-0 bg-transparent px-1 text-left text-micro text-[var(--git-panel-fg)] shadow-none hover:bg-[var(--git-panel-hover)]${layout === "changesOnly" ? " max-w-[26%] shrink min-w-0" : " max-w-[9rem] min-w-0"}`}
+							className={`inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-2 text-left text-control text-[var(--git-panel-fg)] shadow-none hover:bg-[var(--git-panel-hover)]${layout === "changesOnly" ? " max-w-[26%] shrink min-w-0" : " max-w-[9rem] min-w-0"}`}
 							onClick={() => {
 								// 分支切换是写：能力关闭时连下拉都不打开（列表本身也需要 refs 读）。
 								if (!gitCapabilitiesRef.current.branchWrite) return;
@@ -729,11 +729,11 @@ export function GitPanel(props: GitPanelProps) {
 									: undefined
 							}
 						>
-							<GitBranch size={12} className="shrink-0 text-muted-foreground" />
+							<GitBranch size={14} className="shrink-0 text-muted-foreground" />
 							<span className="git-branch-label min-w-0 flex-1 truncate">{props.currentBranch || t("app.branchNone")}</span>
 							{/* 多仓变更行已经很挤，数字角标会把按钮撑回宽胶囊；单仓仍显示分支数。 */}
-							{layout !== "changesOnly" && props.branches.length > 0 && <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 text-micro font-medium tabular-nums text-muted-foreground">{props.branches.length}</span>}
-							<ChevronDown size={12} className={`shrink-0 text-muted-foreground transition-transform duration-fast${branchOpen ? " rotate-180" : ""}`} />
+							{layout !== "changesOnly" && props.branches.length > 0 && <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-micro font-medium tabular-nums text-muted-foreground">{props.branches.length}</span>}
+							<ChevronDown size={14} className={`shrink-0 text-muted-foreground transition-transform duration-fast${branchOpen ? " rotate-180" : ""}`} />
 						</Button>
 						{notAGitRepo && (
 							<Button type="button" variant="ghost" size="icon-sm" className="inline-grid size-6 place-items-center rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground" title={t("git.initInBranchBar")} disabled={initializing} onClick={() => void doInitRepo()}>

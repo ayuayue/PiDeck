@@ -240,8 +240,9 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(branchBar, /repoSyncToolbar/);
 		// 多仓没有「更改」标题栏：视图组并进顶部栏，并用 1px 竖线与同步组分隔
 		assert.match(branchBar, /layout\s*===\s*"changesOnly"\s*&&[\s\S]{0,200}?changesViewToolbar[\s\S]{0,200}?h-4 w-px/);
-		// 顶部栏几何：py-1.5 + 24px 图标按钮 = 36px（BRANCH_BAR_HEIGHT）；size-7 会撑到 40px、顶穿 pane 高度预算
-		assert.match(panel, /const BRANCH_BAR_HEIGHT = 36/);
+		// 顶部栏几何：py-1 + 24px 图标按钮 = 32px（BRANCH_BAR_HEIGHT），与 PaneHeader 同行高；size-7 会撑到 40px、顶穿 pane 高度预算
+		assert.match(panel, /const BRANCH_BAR_HEIGHT = 32/);
+		assert.match(panel, /className="flex shrink-0 items-center gap-1 border-b[^"]*px-2 py-1" ref=\{branchBarRef\}/);
 		assert.doesNotMatch(`${viewGroup}${syncGroup}`, /className="size-7"/);
 		assert.match(viewGroup, /className="size-6"/);
 		// 分组语义：role="group" 必须带 i18n 名字，否则读屏只念「组」
