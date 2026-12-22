@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 import { createCheckpoint } from "../src/main/rewind/checkpointCore.ts";
+import { runGitCommand } from "../src/main/git/gitRun.ts";
 // coordinator 用构造函数参数属性（private readonly host），Node 的 TS 剥离不支持，走 tsc 转换
 const { RewindCheckpointCoordinator } = loadTsCommonJs("src/main/pi/RewindCheckpointCoordinator.ts");
 
@@ -210,4 +211,55 @@ test("#372 多次 checkpoint 后用户暂存内容保持不变", async (t) => {
 	// status 可能刷新 index 字节；比较树和 blob 内容，不把缓存更新误判为暂存区改动。
 	assert.equal(git(["write-tree"]).toString().trim(), stagedTreeBefore);
 	assert.equal(git(["show", ":b.txt"]).toString(), "staged\n");
+});
+
+/** 只让 git status 失败，其余命令走真实 git；超时与输出超限在 runGit 里都表现为 reject。 */
+const failingStatusStub = (message) => ({
+	"../git/gitRun.ts": {
+		runGitCommand: async (args, opts) => {
+			if (args[0] === "status") throw new Error(message);
+			return runGitCommand(args, opts);
+		},
+	},
+});
+
+for (const message of ["git command timed out after 30000ms", "Command output exceeded 16777216 bytes: git status"]) {
+	test(`git status 失败（${message.slice(0, 22)}…）：拒绝发布不完整的检查点`, async (t) => {
+		const { dir, git } = makeRepo();
+		t.after(() => rmRepoRetry(dir));
+		writeFileSync(join(dir, "a.txt"), "v1\n");
+		commitAll(git, "init");
+		writeFileSync(join(dir, "a.txt"), "user edit\n");
+		writeFileSync(join(dir, "notes.txt"), "user untracked file\n");
+
+		// 发布出去的话，它会声称当时没有改动也没有未跟踪文件，恢复时两者都会丢。
+		const core = loadTsCommonJs("src/main/rewind/checkpointCore.ts", { stubs: failingStatusStub(message) });
+		await assert.rejects(core.createCheckpoint({ root: dir, id: cpId(1), sessionId: UUID, trigger: "tool", turnIndex: 1 }), { message });
+		assert.equal(git(["for-each-ref", "refs/pi-checkpoints"]).toString(), "", "失败时不得留下 ref");
+	});
+}
+
+test("git status 失败会进入打点健康状态，界面能提示用户", async (t) => {
+	const { dir, git } = makeRepo();
+	t.after(() => rmRepoRetry(dir));
+	writeFileSync(join(dir, "a.txt"), "v1\n");
+	commitAll(git, "init");
+
+	const message = "git command timed out after 30000ms";
+	const { RewindCheckpointCoordinator: Coordinator } = loadTsCommonJs("src/main/pi/RewindCheckpointCoordinator.ts", { stubs: failingStatusStub(message) });
+	const warns = [];
+	const coordinator = new Coordinator({
+		getSessionInfo: () => ({ cwd: dir, sessionId: UUID }),
+		hostRoot: (value) => value,
+		listAgentSessions: () => [],
+		logInfo: () => {},
+		logWarn: (text) => warns.push(text),
+	});
+	await coordinator.runCheckpoint("a1", freshState(), "bash", 1);
+
+	const health = coordinator.healthForRoot(dir);
+	assert.equal(health?.consecutiveFailures, 1);
+	assert.equal(health?.lastErrorKind, "other");
+	assert.equal(health?.lastError, message);
+	assert.deepEqual(warns, ["checkpoint creation failed"]);
 });

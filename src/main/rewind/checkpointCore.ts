@@ -93,7 +93,7 @@ interface StatusSnapshot {
 }
 
 /**
- * 用 `status --porcelain=2 -z --untracked-files=all` 枚举仓库状态。
+ * 用 `status --porcelain=2 -z --untracked-files=all` 枚举仓库状态；失败必须上抛，否则会发布缺内容、缺保护名单的检查点，恢复时误删用户文件。
  * -z 模式下记录以 NUL 分隔、路径原样输出（不转义），所以路径里的空格安全：
  * 除重命名记录外路径都是记录最后一个字段，取「第 N 个空格之后」即可完整拿到。
  */
@@ -107,7 +107,7 @@ async function captureStatusSnapshot(root: string): Promise<StatusSnapshot> {
 		skippedLargeFiles: [],
 	};
 
-	const output = await gitOp(root, ["status", "--porcelain=2", "-z", "--untracked-files=all"]).catch(() => "");
+	const output = await gitOp(root, ["status", "--porcelain=2", "-z", "--untracked-files=all"]);
 	if (!output) return snap;
 
 	const entries = output.split("\0").filter(Boolean);
