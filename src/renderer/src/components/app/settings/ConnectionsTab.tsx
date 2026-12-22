@@ -482,10 +482,11 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 					</TabsTrigger>
 				</TabsList>
 				<TabsContent value="phone" className="min-w-0 pt-2">
-					<MobilePairingSection {...props.phone} />
+					<MobilePairingSection mode="phone" webSettings={props.phone} />
 				</TabsContent>
 				<TabsContent value="computers" className="min-w-0 pt-3">
-					<div className="mb-3 flex min-w-0 flex-col gap-1">
+					<MobilePairingSection mode="computer" />
+					<div className="mt-5 mb-3 flex min-w-0 flex-col gap-1 border-t border-border-subtle pt-4">
 						<h3 className="text-body font-medium text-foreground">{t("settings.connections.computers.title")}</h3>
 						<p className="text-label text-muted-foreground">{t("settings.connections.computers.description")}</p>
 					</div>
