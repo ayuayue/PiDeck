@@ -2413,33 +2413,3 @@
     animation: none;
   }
 }
-
-/* ── 会话滚动提示（纯 CSS 滚动驱动）──
- * 向上滚动后，在视口顶端浮现一条从面板底色渐隐的窄带，提示上方仍有内容。
- * 用 sticky 零净高伪元素参与滚动，不占布局高度、不改 MessageScroller 内部虚拟栈；
- * 不支持 animation-timeline 的内核整块跳过（不会退化成常亮遮罩）。 */
-@supports (animation-timeline: scroll()) {
-  .message-timeline::before {
-    content: "";
-    position: sticky;
-    top: 0;
-    z-index: 4;
-    display: block;
-    height: 12px;
-    margin-bottom: -12px;
-    pointer-events: none;
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--color-bg-panel) 94%, transparent), transparent);
-    opacity: 0;
-    animation: message-timeline-top-hint linear both;
-    animation-timeline: scroll(nearest block);
-    animation-range: 0 48px;
-  }
-}
-@keyframes message-timeline-top-hint {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
