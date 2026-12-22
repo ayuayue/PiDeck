@@ -639,13 +639,118 @@
   }
 }
 
-/* ── 思考强度滑条（ZCode 渐变强度条同构，ModelThinkingChip）──────────────
- * 冷→暖隐喻左弱右强：success（绿）起步、info（蓝）到顶，语义 token 随皮肤/明暗。
- * 填充只走到 thumb（未选段保持中性灰轨），与 ZCode 一致：颜色即进度。
- * 渐变铺在 Range 上但按轨道全宽计算（background-size 跟随 --thinking-progress），
- * 同一档位无论轨道多宽都取到同一段色标，拖动时颜色随填充展开而不被压缩。
- * 工具类 bg-muted/bg-primary 与本类同层（utilities），
- * 双类选择器特异性 (0,2,0) > (0,1,0) 恒胜出。 */
+/* ── 思考强度条（dsh-claude-style effort slider 移植，ModelThinkingChip）──────
+ * 凹槽/填充/刻度/滑块/爆发层的几何与颜色都走 Tailwind utility + 组件内联样式，
+ * 这里只注册关键帧与 animate token（仓库约定：动画统一在 @theme 里定义）。
+ * 各档位的时长/延迟差异由组件用内联 animation-duration / animation-delay 覆盖。 */
+@theme {
+  --animate-thinking-effort-pulse: thinking-effort-pulse 2.4s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  --animate-thinking-effort-surge: thinking-effort-surge 4s ease infinite;
+  --animate-thinking-fx-rest-in: thinking-fx-rest-in 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  --animate-thinking-fx-flash: thinking-fx-flash 300ms ease-out forwards;
+  --animate-thinking-fx-beam: thinking-fx-beam 400ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  --animate-thinking-fx-ring-sm: thinking-fx-ring-sm 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  --animate-thinking-fx-ring-md: thinking-fx-ring-md 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  --animate-thinking-fx-ring-lg: thinking-fx-ring-lg 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  --animate-thinking-fx-spark: thinking-fx-spark 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+
+  @keyframes thinking-effort-pulse {
+    0%,
+    100% {
+      filter: brightness(0.95);
+    }
+    50% {
+      filter: brightness(1.16);
+    }
+  }
+  @keyframes thinking-effort-surge {
+    0% {
+      background-position: 100% 50%;
+    }
+    100% {
+      background-position: -100% 50%;
+    }
+  }
+  @keyframes thinking-fx-rest-in {
+    0% {
+      opacity: 0.72;
+      transform: scale(1.65);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(0.45);
+    }
+  }
+  @keyframes thinking-fx-flash {
+    0% {
+      opacity: 0;
+    }
+    18% {
+      opacity: 0.85;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes thinking-fx-beam {
+    0% {
+      opacity: 0;
+      transform: translate3d(-25%, 0, 0) skewX(-18deg);
+    }
+    22% {
+      opacity: 0.95;
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(280%, 0, 0) skewX(-18deg);
+    }
+  }
+  @keyframes thinking-fx-ring-sm {
+    0% {
+      opacity: 0.95;
+      transform: scale(0.45);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1.9);
+    }
+  }
+  @keyframes thinking-fx-ring-md {
+    0% {
+      opacity: 0.98;
+      transform: scale(0.42);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(2.35);
+    }
+  }
+  @keyframes thinking-fx-ring-lg {
+    0% {
+      opacity: 1;
+      transform: scale(0.4);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(2.9);
+    }
+  }
+  @keyframes thinking-fx-spark {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scale(0.5);
+    }
+    20% {
+      opacity: 1;
+      transform: translate3d(calc(var(--dx) * 0.35), calc(var(--dy) * 0.35), 0) scale(1.3);
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(var(--dx), var(--dy), 0) scale(0.25);
+    }
+  }
+}
+
 /* ── 侧栏「查看更多/收起」行去白底 ────────────────────────────
  * beUI Button 在侧栏上会呈现 panel 白底（来源未经 styles/ 静态规则，疑似组件层默认皮），
  * 在 #f0f0f0 侧栏上是 Δ15 的亮白 pill；侧栏行的纪律是裸行 + hover 才 bg-bg-hover。
@@ -655,32 +760,6 @@
   .chat-list-pane .session-more-row,
   .chat-list-pane .agent-more-row {
     background-color: transparent;
-  }
-}
-
-@layer utilities {
-  .thinking-intensity-slider [data-slot="slider-track"] {
-    /* 未选段用「选中层」中性灰而不是 bg-muted：浅色下 muted(#f4f4f4) 浮在白弹层上几乎不可见，
-       灰轨必须能读出「还剩多少」，否则填充色失去对比对象。 */
-    background-color: var(--color-bg-active);
-    background-image: none;
-  }
-  .thinking-intensity-slider [data-slot="slider-range"] {
-    background-color: var(--color-success);
-    background-image: linear-gradient(90deg, var(--color-success), var(--color-info));
-    /* 渐变按「整条轨道」铺色：宽度放大到 100% / 进度，可见窗口始终对应
-       [0, 当前值] 这段真实色标；progress 由组件用内联变量给出。
-       max() 兜底 progress=0（除零会使整条声明失效）。 */
-    background-size: calc(100% / max(var(--thinking-progress, 1), 0.001)) 100%;
-    background-position: left center;
-    background-repeat: no-repeat;
-  }
-  .thinking-intensity-slider [data-slot="slider-thumb"] {
-    /* 白填充 + accent 描边：off 档（未填充段）时白 thumb 浮在白弹层上原本只剩阴影几乎看不见；
-       描边用 accent，浅色（#18181b）与暗色（#fafafa）都读得出来。 */
-    border: 2px solid var(--color-accent);
-    background-color: var(--color-bg-panel);
-    box-shadow: var(--shadow-sm);
   }
 }
 
