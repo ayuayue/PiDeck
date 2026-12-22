@@ -2957,9 +2957,7 @@ export class AgentManager {
 		const health = this.rewindCheckpoints.healthForRoot(root);
 		// 未传 limit（如 rewind-to-message 需要全量最近检查点）时返回全部；
 		// 否则按 limit 截取一页，并据此判断是否还有更早的检查点。
-		if (params?.limit === undefined) {
-			return { items: filtered, hasMore: false, health };
-		}
+		if (params?.limit === undefined) return { items: filtered, hasMore: false, health };
 		return {
 			items: filtered.slice(0, limit),
 			hasMore: filtered.length > limit,
@@ -3962,9 +3960,13 @@ export class AgentManager {
 		this.projectTrust.respondTrustRequest(requestId, choice);
 	}
 
-	/** 渲染层提问回答（IPC 入口）：转发给 UI 请求闸直写 pi stdin 并结算等待时长。 */
+	/** 提问 IPC 入口：sendUIResponse 转发作答（直写 pi stdin 并结算等待时长）；touchUIRequest 只续期兜底超时。 */
 	sendUIResponse(agentId: string, requestId: string, response: { value?: string | boolean; cancelled?: boolean; confirmed?: boolean }) {
 		this.uiGate.sendUIResponse(agentId, requestId, response);
+	}
+
+	touchUIRequest(agentId: string, requestId: string) {
+		return this.uiGate.touchUIRequestTimeout(agentId, requestId);
 	}
 
 	private handleAssistantMessageEvent(agentId: string, event: unknown) {

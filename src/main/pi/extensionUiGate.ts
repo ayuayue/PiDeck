@@ -30,6 +30,8 @@ type PendingUiRequest = {
 	title: string;
 	raisedAt: number;
 	timer?: ReturnType<typeof setTimeout>;
+	/** 本请求实际生效的超时时长（续期时沿用同一间隔）。 */
+	timeoutMs?: number;
 };
 
 /**
@@ -343,7 +345,26 @@ export class ExtensionUiGate {
 			this.sendUIResponse(agentId, requestId, { cancelled: true });
 		}, effectiveTimeout);
 		pending.timer = timer;
+		pending.timeoutMs = effectiveTimeout;
 		timer.unref?.();
+	}
+
+	/**
+	 * 用户仍在作答：把兜底超时重新计时。
+	 *
+	 * 兜底超时只该吃掉「用户一直没动」的情况。用户正在自定义输入框里写答案时（长回答、
+	 * 追问多题），到点直接 `cancelled` 会把已写内容丢掉、并让模型收到空答案（用户反馈）。
+	 * 渲染层在草稿/选择变化时调这里，语义就是「人还在答，重新计时」；不改请求状态、
+	 * 不消耗等待累计，所以不影响 `consumeAskWaitMs` 的思考时间扣除。
+	 *
+	 * 返回是否命中未回答的请求：已作答/已取消/已被替换时无需续期。
+	 */
+	touchUIRequestTimeout(agentId: string, requestId: string): boolean {
+		const pending = this.pendingUIRequests.get(agentId)?.get(requestId);
+		if (!pending) return false;
+		this.clearUIRequestTimeout(pending);
+		this.scheduleUIRequestTimeout(agentId, requestId, pending.timeoutMs);
+		return true;
 	}
 
 	// ---- AgentManager 编排面的窄访问器 ----

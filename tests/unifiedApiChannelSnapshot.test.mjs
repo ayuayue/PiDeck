@@ -98,9 +98,11 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // Merge refresh: dev's acp:tool-usage plus mobile's web:mobile-pairing (872→874).
 // 2026-12-16 #737 原生 ACP 按需扫描与接入：新增 acp:sessions-scan / acp:sessions-import（874→876，前缀数仍 96）。
 // 2026-12-18：web:mobile-apk 与 pi-resources:set-package-resource（876→878，前缀数仍 96）。
-const CHANNEL_TOTAL = 878;
-const PREFIX_COUNT = 96;
-const CHANNEL_DIGEST = "537431f4d11a2fe54b20416637d7ecebf313e219d35315ceed9c2ce7d56aa815";
+// 2026-12-19：sessionsUiTouch（提问卡在用户继续作答时续期 30 分钟兜底超时）入场（878→879，前缀数不变）。
+// dev 另增远程电脑连接/会话流 9 条、豆包工作会话导入 2 条；#748 仅在 dev 的 889 条上增加 ui-touch。
+const CHANNEL_TOTAL = 890;
+const PREFIX_COUNT = 98;
+const CHANNEL_DIGEST = "a45a6fe95032043509db8fd8361a67c2fdb5d4b0d4a49f48f5dd1c987c7876f6";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -137,14 +139,40 @@ test("F3-4 key=value 排序串联 sha256 与快照摘要一致", () => {
 	assert.equal(sortedDigest(entries), CHANNEL_DIGEST);
 });
 
-test("F3-8 desktop usage, mobile pairing, and ACP on-demand import channels preserve the prior baseline", () => {
+test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => {
 	assert.equal(ipcChannels.acpToolUsage, "acp:tool-usage");
 	assert.equal(ipcChannels.webMobilePairing, "web:mobile-pairing");
 	assert.equal(ipcChannels.acpSessionsScan, "acp:sessions-scan");
 	assert.equal(ipcChannels.acpSessionsImport, "acp:sessions-import");
+	assert.equal(ipcChannels.sessionsUiTouch, "sessions:ui-touch");
+	const dev = entries.filter(([key]) => key !== "sessionsUiTouch");
+	assert.equal(dev.length, 889);
+	assert.equal(sortedDigest(dev), "a9d92f84609040241d9c5d26b43cfd8a3f17066018c7fcaa1f4dfe46c0090386");
+
+	const devAdditions = {
+		list: "remote-computers:list",
+		pair: "remote-computers:pair",
+		remove: "remote-computers:remove",
+		state: "remote-computers:state",
+		messages: "remote-computers:messages",
+		prompt: "remote-computers:prompt",
+		streamOpen: "remote-computers:stream-open",
+		streamClose: "remote-computers:stream-close",
+		streamEvent: "remote-computers:stream-event",
+		doubaoworkSessionsScan: "doubaowork-sessions:scan",
+		doubaoworkSessionsImport: "doubaowork-sessions:import",
+	};
+	for (const [key, value] of Object.entries(devAdditions)) assert.equal(ipcChannels[key], value, key);
+	const pr = entries.filter(([key]) => !Object.hasOwn(devAdditions, key));
+	assert.equal(pr.length, 879);
+	assert.equal(new Set(pr.map(([, value]) => value.split(":")[0])).size, 96);
+	assert.equal(sortedDigest(pr), "cab77c5ec7cec6239bdaa8c48f23fe5fb19f310b5361230a4db4368d3c9959ea");
+	const withoutUiTouch = pr.filter(([key]) => key !== "sessionsUiTouch");
+	assert.equal(withoutUiTouch.length, 878);
+	assert.equal(sortedDigest(withoutUiTouch), "537431f4d11a2fe54b20416637d7ecebf313e219d35315ceed9c2ce7d56aa815");
 	assert.equal(ipcChannels.webMobileApk, "web:mobile-apk");
 	assert.equal(ipcChannels.piResourcesSetPackageResource, "pi-resources:set-package-resource");
-	const withoutNew = entries.filter(([key]) => key !== "webMobileApk" && key !== "piResourcesSetPackageResource");
+	const withoutNew = withoutUiTouch.filter(([key]) => key !== "webMobileApk" && key !== "piResourcesSetPackageResource");
 	assert.equal(withoutNew.length, 876);
 	assert.equal(sortedDigest(withoutNew), "f9c68e34b2aefb7d5dcf0c2215d2849699ba9d8a2aa65842867dc3a9df0a8ece");
 	const withoutAcpImport = withoutNew.filter(([key]) => key !== "acpSessionsScan" && key !== "acpSessionsImport");
@@ -175,7 +203,7 @@ test("F3-5 锚点抽查：appGetChannel=update:get-channel、sessionsRuntimeEven
 	assert.equal(countByPrefix("enhance"), 3);
 });
 
-test("F3-6 通道域前缀种类 === 96", () => {
+test(`F3-6 通道域前缀种类 === ${PREFIX_COUNT}`, () => {
 	const prefixes = new Set(values.map((value) => value.split(":")[0]));
 	assert.equal(prefixes.size, PREFIX_COUNT);
 });
