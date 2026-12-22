@@ -108,6 +108,20 @@ export class AbortStreamGateController {
 		return isStreamGateSealed(this.getGate(agentId));
 	}
 
+	/**
+	 * abort 是否在飞（已发 abort RPC、还在等 pi 回 agent_settled）。
+	 *
+	 * 供 prompt 派发判定「此刻不能以 streamingBehavior=steer 塞给 pi」：
+	 * abort 收尾时 pi 会清空自己的 steer 队列（RPC 已回 success，但消息随之丢弃），
+	 * 所以中止期间的新发送必须先留在渲染层队列，等 settled 后再投递。
+	 */
+	isAborting(agentId: string): boolean {
+		// 两个条件都要算：fallback 定时器（1.5s）会在 pi 还没 settle 时先解除 waiting，
+		// 然后才去做升级检查；若只看 waiting，「真实还在流式」的中止会被误判成已结束，
+		// 新发送就又变成 steered 塞进那个即将被清空的队列（实测就是这个形态）。
+		return this.getGate(agentId).waitingForAbortSettled || this.isEscalationPending(agentId);
+	}
+
 	/** settled 兜底定时器是否在等（agent_settled 判定用，见 AgentManager settled 分支）。 */
 	hasSettledFallback(agentId: string): boolean {
 		return this.settledFallbackTimers.has(agentId);

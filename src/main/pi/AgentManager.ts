@@ -809,6 +809,7 @@ export class AgentManager {
 			requireRuntime: (agentId) => this.requireRuntime(agentId),
 			piMightStillBeStreaming: (agentId) => this.piMightStillBeStreaming(agentId),
 			isCompacting: (agentId) => this.compaction.isCompacting(agentId),
+			isAborting: (agentId) => this.abortGate.isAborting(agentId),
 			settleAcceptedPrompt: (agentId, runtime, agentMessage, responseData, alreadyBusy) => this.settleAcceptedPrompt(agentId, runtime, agentMessage, responseData, alreadyBusy),
 			addMessage: (agentId, role, text, meta, images) => this.addMessage(agentId, role, text, meta, images),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),

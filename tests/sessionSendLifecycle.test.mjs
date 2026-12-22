@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SESSION_ID, createDeferred, createSendHarness } from "./helpers/sessionSendHarness.mjs";
+import { BOOTSTRAP_ID, SESSION_ID, createDeferred, createSendHarness } from "./helpers/sessionSendHarness.mjs";
 
 test("乐观发送和运行时确认保留历史分页位置", async () => {
 	const harness = createSendHarness({ sessionId: SESSION_ID, sendPrompt: async () => ({ accepted: true }) });
@@ -226,4 +226,73 @@ test("switching focus does not cancel a valid send on its original Session", asy
 	assert.equal(store.get(atoms.sessionRecordsAtom)[SESSION_ID].filePath, "/current.jsonl");
 	assert.deepEqual(harness.history, [{ sessionId: SESSION_ID, message: "read &reference" }]);
 	assert.equal(store.get(atoms.sessionDraftByIdAtom)["unrelated-session"], "leave this draft alone");
+});
+
+test("旧 abort 回包不能在 A 已结束、B 已开始后复位 B", async () => {
+	const first = createDeferred();
+	const second = createDeferred();
+	const firstStarted = createDeferred();
+	const secondStarted = createDeferred();
+	let submission = 0;
+	const harness = createSendHarness({
+		sessionId: SESSION_ID,
+		sendPrompt: () => {
+			if (submission++ === 0) {
+				firstStarted.resolve();
+				return first.promise;
+			}
+			secondStarted.resolve();
+			return second.promise;
+		},
+	});
+
+	const pendingA = harness.send();
+	await firstStarted.promise;
+	const tokenA = harness.send.getActiveSendRequestId(SESSION_ID);
+	first.resolve({ accepted: true });
+	await pendingA;
+
+	harness.store.set(harness.atoms.setSessionDraftAtom, { sessionId: SESSION_ID, value: "second question" });
+	const pendingB = harness.send();
+	await secondStarted.promise;
+	harness.send.resetActiveSend(SESSION_ID, tokenA);
+	assert.notEqual(harness.store.get(harness.atoms.sessionSendStateByIdAtom)[SESSION_ID]?.status, "idle");
+	const duplicateB = harness.send();
+	second.resolve({ accepted: true });
+	await Promise.all([pendingB, duplicateB]);
+	assert.equal(harness.submissions.length, 2, "stale abort reset must not release B's lock");
+});
+
+test("A 未结束时 reset 放行 B，A 的迟到 finally 也不能释放 B", async () => {
+	const first = createDeferred();
+	const second = createDeferred();
+	const firstStarted = createDeferred();
+	const secondStarted = createDeferred();
+	let submission = 0;
+	const harness = createSendHarness({
+		sessionId: SESSION_ID,
+		sendPrompt: () => {
+			if (submission++ === 0) {
+				firstStarted.resolve();
+				return first.promise;
+			}
+			secondStarted.resolve();
+			return second.promise;
+		},
+	});
+
+	const pendingA = harness.send();
+	await firstStarted.promise;
+	const tokenA = harness.send.getActiveSendRequestId(SESSION_ID);
+	harness.send.resetActiveSend(SESSION_ID, tokenA);
+	harness.store.set(harness.atoms.setSessionDraftAtom, { sessionId: SESSION_ID, value: "second question" });
+	const pendingB = harness.send();
+	await secondStarted.promise;
+	first.resolve({ accepted: true });
+	await pendingA;
+	assert.notEqual(harness.store.get(harness.atoms.sessionSendStateByIdAtom)[SESSION_ID]?.status, "idle");
+	const duplicateB = harness.send();
+	second.resolve({ accepted: true });
+	await Promise.all([pendingB, duplicateB]);
+	assert.equal(harness.submissions.length, 2, "A's late finally must not release B's lock");
 });

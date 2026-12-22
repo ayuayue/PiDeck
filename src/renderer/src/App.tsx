@@ -955,18 +955,21 @@ export function App() {
 	const activeQueuedPrompts = currentSessionId ? (queue.queuedPrompts[currentSessionId] ?? []) : [];
 
 	const enqueueSessionPrompt = useCallback(
-		(sessionId: string, snapshot: { displayText: string; message: string; images?: ImageContent[]; agentMode: string; behavior?: "steer" | "followUp" }) => {
+		(sessionId: string, snapshot: { displayText: string; message: string; images?: ImageContent[]; agentMode: string; behavior?: "steer" | "followUp"; atFront?: boolean }) => {
 			if (!store.get(sessionRuntimeBySessionIdAtomFamily(sessionId))?.agentId) return false;
-			return queue.enqueueQueuedPrompt(sessionId, {
-				id: crypto.randomUUID(),
-				message: snapshot.message,
-				displayText: snapshot.displayText,
-				images: snapshot.images,
-				// 未指定行为时按「忙碌时投递行为」设置兜底（pi/dsh 统一，不再按后端分叉）。
-				behavior: snapshot.behavior ?? store.get(busySendDeliveryAtom),
-				agentMode: snapshot.agentMode as ComposerAgentMode,
-				timestamp: Date.now(),
-			});
+			return queue.enqueueQueuedPrompt(
+				sessionId,
+				{
+					id: crypto.randomUUID(),
+					message: snapshot.message,
+					displayText: snapshot.displayText,
+					images: snapshot.images,
+					behavior: snapshot.behavior ?? store.get(busySendDeliveryAtom), // pi/dsh 共用忙碌时投递设置。
+					agentMode: snapshot.agentMode as ComposerAgentMode,
+					timestamp: Date.now(),
+				},
+				snapshot.atFront === true,
+			);
 		},
 		[store, queue.enqueueQueuedPrompt],
 	);
