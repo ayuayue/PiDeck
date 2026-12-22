@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils";
 /** 展开过渡时长（ms），与 tailwind.css `.collapse-motion` 同值。 */
 export const COLLAPSE_OPEN_MS = 280;
 /** 收起过渡时长（ms），与 tailwind.css `.collapse-motion[data-state="closed"]` 同值。 */
-export const COLLAPSE_CLOSE_MS = 240;
+export const COLLAPSE_CLOSE_MS = 200;
 /** 兜底收尾余量（ms）：隐藏标签页或无真实过渡的测试环境不会发 transitionend，超时后仍可靠卸载。 */
 const SETTLE_FALLBACK_PAD_MS = 80;
 
@@ -24,13 +24,14 @@ export interface CollapsePresenceState {
 /**
  * 折叠展开存在性状态机（CSS Grid 0fr ↔ 1fr 配套）：
  * - 初始关闭不挂 DOM，初始展开跳过多余入场动画；
- * - 收起时保留子节点播放 240ms 收缩过渡，动画结束（或超时兜底）再卸载；
+ * - 收起时保留子节点播放 200ms 收缩过渡，动画结束（或超时兜底）再卸载；
  * - 收起中途再次展开立即取消卸载并从当前中间高度平滑折返；
  * - 兼容 React 19 StrictMode 与单遍测试沙箱宿主。
  */
-export function useCollapsePresence(open: boolean, options: { openMs?: number; closeMs?: number } = {}): CollapsePresenceState {
+export function useCollapsePresence(open: boolean, options: { openMs?: number; closeMs?: number; disabled?: boolean } = {}): CollapsePresenceState {
 	const openMs = options.openMs ?? COLLAPSE_OPEN_MS;
 	const closeMs = options.closeMs ?? COLLAPSE_CLOSE_MS;
+	const disabled = Boolean(options.disabled);
 
 	const [prevOpen, setPrevOpen] = useState(open);
 	const [closing, setClosing] = useState(false);
@@ -41,7 +42,7 @@ export function useCollapsePresence(open: boolean, options: { openMs?: number; c
 	let nextEntering = entering;
 	let nextAnimateEntry = animateEntry;
 
-	if (open !== prevOpen) {
+	if (!disabled && open !== prevOpen) {
 		setPrevOpen(open);
 		if (open) {
 			nextAnimateEntry = !closing;
@@ -62,25 +63,25 @@ export function useCollapsePresence(open: boolean, options: { openMs?: number; c
 	const settledOpen = open && !nextEntering;
 
 	useEffect(() => {
-		if (!nextEntering) return;
+		if (disabled || !nextEntering) return;
 		const timer = setTimeout(() => {
 			setEntering(false);
 			setAnimateEntry(false);
 		}, openMs + SETTLE_FALLBACK_PAD_MS);
 		return () => clearTimeout(timer);
-	}, [nextEntering, openMs]);
+	}, [disabled, nextEntering, openMs]);
 
 	useEffect(() => {
-		if (!nextClosing) return;
+		if (disabled || !nextClosing) return;
 		const timer = setTimeout(() => {
 			setClosing(false);
 		}, closeMs + SETTLE_FALLBACK_PAD_MS);
 		return () => clearTimeout(timer);
-	}, [nextClosing, closeMs]);
+	}, [disabled, nextClosing, closeMs]);
 
 	const handleTransitionEnd = useCallback(
 		(event: TransitionEvent<HTMLDivElement>) => {
-			if (event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") return;
+			if (disabled || event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") return;
 			if (open) {
 				setEntering(false);
 				setAnimateEntry(false);
@@ -88,7 +89,7 @@ export function useCollapsePresence(open: boolean, options: { openMs?: number; c
 				setClosing(false);
 			}
 		},
-		[open],
+		[disabled, open],
 	);
 
 	return {
@@ -120,7 +121,7 @@ export interface CollapseMotionProps {
  * 未打开零挂载、收起播完再卸载、流式增高免 ResizeObserver 抖动。
  */
 export function CollapseMotion(props: CollapseMotionProps) {
-	const internalPresence = useCollapsePresence(props.open);
+	const internalPresence = useCollapsePresence(props.open, { disabled: Boolean(props.presence) });
 	const presence = props.presence ?? internalPresence;
 	if (!presence.mounted) return null;
 
@@ -139,8 +140,10 @@ export function CollapseMotion(props: CollapseMotionProps) {
 			onTransitionEnd={presence.handleTransitionEnd}
 			className={cn("collapse-motion min-w-0 shrink-0", isClosed && "pointer-events-none", props.className)}
 		>
-			<div data-state={presence.state} data-animate={presence.animateEntry ? "true" : "false"} className={cn("collapse-motion-inner", innerOverflow, props.contentClassName)}>
-				{props.children}
+			{/* .collapse-motion-inner 是 grid item，必须保持零 margin/padding/border 才能随 0fr 严格缩到 0px；
+			    调用方传入的 contentClassName（常带外边距/内边距/边框）包在内部 flow-root 内容盒里，彻底消除卸载末帧跳动。 */}
+			<div data-state={presence.state} data-animate={presence.animateEntry ? "true" : "false"} className={cn("collapse-motion-inner", innerOverflow)}>
+				{props.contentClassName ? <div className={props.contentClassName}>{props.children}</div> : props.children}
 			</div>
 		</div>
 	);
@@ -150,13 +153,15 @@ export function CollapseMotion(props: CollapseMotionProps) {
 function estimateClampedPx(el: HTMLElement, lines: number, fallback: number | null): number | null {
 	if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
 		const computed = window.getComputedStyle(el);
+		const padTop = Number.parseFloat(computed.paddingTop) || 0;
+		const padBottom = Number.parseFloat(computed.paddingBottom) || 0;
 		const lineHeight = Number.parseFloat(computed.lineHeight);
 		if (Number.isFinite(lineHeight) && lineHeight > 0) {
-			return Math.round(lineHeight * lines);
+			return Math.round(lineHeight * lines + padTop + padBottom);
 		}
 		const fontSize = Number.parseFloat(computed.fontSize);
 		if (Number.isFinite(fontSize) && fontSize > 0) {
-			return Math.round(fontSize * 1.5 * lines);
+			return Math.round(fontSize * 1.5 * lines + padTop + padBottom);
 		}
 	}
 	return fallback;
@@ -221,7 +226,8 @@ export function useClampedHeightTransition(options: { expanded: boolean; lines: 
 				if (anim.phase === "idle") collapsedHeightRef.current = currentHeight;
 				setAnim({ phase: "expanding", maxHeight: currentHeight, targetHeight: undefined, active: false });
 			} else {
-				const target = estimateClampedPx(el, lines, collapsedHeightRef.current);
+				// 优先使用展开前在折叠稳态实测的像素高度，确保 transitionend 恢复 line-clamp 时 0 像素跳变。
+				const target = collapsedHeightRef.current ?? estimateClampedPx(el, lines, null);
 				if (target === null || currentHeight <= target + 1) {
 					setAnim(CLAMP_IDLE);
 					return;

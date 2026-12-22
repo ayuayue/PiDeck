@@ -268,3 +268,33 @@ test("useFreshEntryIds 运行时：起步少量条目直接滑入、大历史组
 	assert.deepEqual(arrival, ["d"], "只有新到达的 d 播放底部滑入");
 	host.unmount();
 });
+
+test("ThinkingStep 运行时：空文本不提前挂出入场动画，首次有文本时挂载 0fr→1fr 底部剪裁滑入（虚拟化组切纯合成层剪裁）", () => {
+	const host = quickMessageHookHost();
+	let liveValue = { text: "", startedAt: 1000, endedAt: 0, streaming: true };
+	const load = createTsSandbox({
+		stubs: {
+			react: { ...host.react, memo: (fn) => fn },
+			"react/jsx-runtime": makeJsxRuntime(),
+			"../../../atoms/session-atoms": { streamingThinkingEntryByIdAtomFamily: () => "atom" },
+			"../TimelineEventCards": { ThinkingBlock: "thinking-block" },
+			"../sessionPaneActive": { usePacedAtomValue: () => liveValue, useSessionPaneRenderMode: () => "active" },
+		},
+	});
+	const { ThinkingStep } = load("src/renderer/src/components/session/turn/ThinkingStep.tsx");
+	const group = { kind: "thinking-group", id: "t-1", text: "", startedAt: 1000, endedAt: 0 };
+
+	const emptyTree = host.render(() => ThinkingStep({ group, hidden: false, stopped: false, showThinking: true, fresh: true, onOpenExternal: () => {} }));
+	assert.equal(emptyTree, null, "空思考文本不得提前挂出动画节点");
+
+	liveValue = { text: "开始分析代码", startedAt: 1000, endedAt: 0, streaming: true };
+	const gridTree = host.render(() => ThinkingStep({ group, hidden: false, stopped: false, showThinking: true, fresh: true, clipOnly: false, onOpenExternal: () => {} }));
+	assert.match(gridTree.props.className, /\bstep-enter\b/);
+	assert.match(gridTree.props.className, /animate-pideck-step-enter/);
+	assert.match(gridTree.props.children.props.className, /\bstep-enter-inner\b/);
+	assert.match(gridTree.props.children.props.className, /animate-pideck-step-enter-inner/);
+
+	const clipTree = host.render(() => ThinkingStep({ group, hidden: false, stopped: false, showThinking: true, fresh: true, clipOnly: true, onOpenExternal: () => {} }));
+	assert.match(clipTree.props.className, /animate-pideck-step-clip-in/);
+	host.unmount();
+});

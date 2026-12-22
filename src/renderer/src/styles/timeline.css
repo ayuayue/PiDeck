@@ -204,7 +204,9 @@
  * 这条不一致是刻意的取舍，不是两条代码路径走偏。删本节之前先证明虚拟行的高度动画
  * 不再进入 measure 回路。
  */
-.message-list [data-virtual-run-id] [data-slot="collapsible-content"] {
+.message-list [data-virtual-run-id] [data-slot="collapsible-content"],
+.message-list [data-virtual-run-id] .step-enter,
+.message-list [data-virtual-run-id] .step-enter-inner {
   animation: none !important;
 }
 .message-list [data-virtual-run-id] .collapse-motion,

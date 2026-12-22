@@ -283,9 +283,17 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		if (stepsVisible) setProcessMounted(true);
 	}, [stepsVisible]);
 	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, run.id);
+	const stepsVisibleRef = useRef(stepsVisible);
+	stepsVisibleRef.current = stepsVisible;
+	// 大折叠栏收起动画播完卸载 ProcessFold 时再清空过程组开合态：
+	// - 收起期间内部过程组保持静止，避免外层 CollapsibleContent 与内层 CollapseMotion 同步双重收起卡顿；
+	// - 展开态切会话导致的整体卸载（stepsVisibleRef.current === true）不清空跨挂载记忆。
+	const handleProcessFoldUnmount = useCallback(() => {
+		if (!stepsVisibleRef.current) resetProcessGroups();
+	}, [resetProcessGroups]);
 	useEffect(() => {
 		if (!stepsVisible) {
-			resetProcessGroups();
+			if (!processMounted) resetProcessGroups();
 			return;
 		}
 		// 关闭自动展开：只清掉自动槽（已亲手点开的组保持打开），之后新组也不再自动弹开。
@@ -294,7 +302,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 			return;
 		}
 		syncLatestProcessGroup(latestProcessGroupId);
-	}, [flowSettings.expandLatestProcessGroup, stepsVisible, latestProcessGroupId, clearAutoProcessGroup, resetProcessGroups, syncLatestProcessGroup]);
+	}, [flowSettings.expandLatestProcessGroup, stepsVisible, processMounted, latestProcessGroupId, clearAutoProcessGroup, resetProcessGroups, syncLatestProcessGroup]);
 
 	// 收集本轮所有 assistant 消息（按 run.items 的时序保持原始顺序）
 	const { assistantMessages, allImages, mergedText, containsImageGen, editableMessage, turnModel } = useMemo(() => {
@@ -408,6 +416,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 									onOpenFile={props.onOpenFile}
 									onOpenExternal={props.onOpenExternal}
 									onCollapse={toggleSteps}
+									onUnmount={handleProcessFoldUnmount}
 								/>
 							</CollapsibleContent>
 						)}

@@ -10,10 +10,11 @@ function CollapsibleTrigger({ ...props }: React.ComponentProps<typeof Collapsibl
 }
 
 /**
- * 折叠内容：高度 + 透明度平滑过渡（展开 280ms / 收起 240ms，ease-out-quint，
- * 走 --radix-collapsible-content-height），Radix Presence 会等 exit 动画结束再卸载，
- * 开合是平滑渐变而非 display:none 突变。overflow-hidden 是高度动画的裁剪前提；
- * 消费方若把 CollapsibleContent 放进限高 flex 滚动列，须自行补 shrink-0（排版事故纪律）。
+ * 折叠内容：高度 + 透明度平滑过渡（展开 280ms / 收起 200ms，
+ * 走 --radix-collapsible-content-height，收起带 forwards 且同步归零外占间距），
+ * Radix Presence 会等 exit 动画结束再卸载，开合是平滑渐变而非 display:none 突变。
+ * overflow-hidden 是高度动画的裁剪前提；消费方若把 CollapsibleContent 放进限高 flex
+ * 滚动列，须自行补 shrink-0（排版事故纪律）。
  * reduced-motion 下由全局 0.001ms 规则退回瞬时开合且保留 animationend。
  */
 function CollapsibleContent({ className, ...props }: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleContent>) {
