@@ -572,20 +572,19 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 		if (Array.isArray(messages)) {
 			const current = get(sessionMessagesCacheAtom)[event.sessionId];
 			if (upsertFrom !== undefined && totalLength !== undefined) {
-				// 增量合并：upsertFrom 为 runtime 数组绝对下标；本地数组 = [系统卡片(c), 窗口段]，
-				// 窗口段首条对应 runtime 下标 W（windowStart），因此本地下标 = upsertFrom − W + c。
-				// c（卡片数）由上一次全量 flush 推导并缓存（cardCount，见全量分支）；偏移无效
-				// （缓存缺失/磁盘来源/漏事件）则丢弃，等终态窗口化全量校准——中间态滞后至多
-				// 为本轮回答内的显示延迟，终态到达后完全纠正。
+				// 宿主绝对下标换成本地坐标：upsertFrom − windowStart + 系统卡片数。
+				// 非连续增量等下一次全量校准；乐观气泡不占宿主序列的位置。
 				const W = current?.windowStart ?? 0;
 				const cardCount = current?.cardCount ?? 0;
 				const offset = upsertFrom - W + cardCount;
-				if (current?.source === "runtime" && offset >= 0 && current.messages.length >= offset) {
+				if (current?.source === "runtime" && offset >= 0) {
+					// 宿主偏移不计客户端的乐观气泡；先在宿主序列上合并，再接回未确认气泡。
+					const hostMessages = current.messages.some(isPendingUserMessage) ? current.messages.filter((message) => !isPendingUserMessage(message)) : current.messages;
 					const incoming = stabilizeRuntimeMessageIds(current, messages as ChatMessage[]);
-					const merged = [...current.messages.slice(0, offset), ...incoming];
-					const outlineChanged = shouldRefreshOutlineForRuntimeUpsert(current.messages, current.outlineLastUserIndex, offset, incoming);
+					const merged = [...hostMessages.slice(0, offset), ...incoming];
+					const outlineChanged = shouldRefreshOutlineForRuntimeUpsert(hostMessages, hostMessages === current.messages ? current.outlineLastUserIndex : undefined, offset, incoming);
 					// 长度不匹配说明漏事件或窗口失序，等待全量校准。
-					if (merged.length === totalLength - W + cardCount) {
+					if (offset <= hostMessages.length && merged.length === totalLength - W + cardCount) {
 						// 分页与流式片段重叠时保留实时记录；未落盘的乐观气泡仍接回原位。
 						const history = reconcileHistoryPrefix(current.history, incoming);
 						set(cacheSessionMessagesAtom, {

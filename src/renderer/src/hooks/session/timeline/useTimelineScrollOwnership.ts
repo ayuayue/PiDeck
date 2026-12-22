@@ -109,6 +109,20 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		setSendPinAnimating,
 	} = options;
 
+	const reserveRef = useRef(0);
+	const setPageReserve = useCallback(
+		(height: number) => {
+			if (height === reserveRef.current) return;
+			const reserve = timelineRef.current?.querySelector<HTMLElement>("[data-history-scroll-reserve]");
+			if (!reserve) return;
+			reserve.style.height = height + "px";
+			reserveRef.current = height;
+		},
+		[timelineRef],
+	);
+	useLayoutEffect(() => {
+		setPageReserve(0);
+	}, [ownerKey, setPageReserve]);
 	const scrollToBottom = useCallback(() => {
 		const requestOwnerKey = ownerKey;
 		if (ownerKeyRef.current !== requestOwnerKey) return;
@@ -117,6 +131,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 触发一次大幅 scrollTop clamp 并派发 scroll；若此刻仍有在途 rAF 扩窗或
 		// 待消费批次，会把刚收回的窗口又扩回去（「回底按钮连点无效」的直接根因）。
 		invalidateHistoryBrowsing();
+		setPageReserve(0);
 		// 显式点击「回到底部」必须清掉发送定位残留垫片（cancel() 为防上滚 clamp 会保留留白，
 		// 但点回底按钮就是要看对话真实末尾，不该滚进一片空白垫片里）。
 		sendScrollRef.current.reset();
@@ -141,7 +156,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			top: timeline.scrollHeight,
 			behavior: reduceMotion ? "instant" : "smooth",
 		});
-	}, [invalidateHistoryBrowsing, markProgrammaticScroll, ownerKey]);
+	}, [invalidateHistoryBrowsing, markProgrammaticScroll, ownerKey, setPageReserve]);
 
 	/**
 	 * The outline rail is a sibling of the scroll viewport, so its wheel event
@@ -220,6 +235,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			}
 		}
 		next.expectedViewportTop -= wheelDelta;
+		if (!freeze && timeline) next.contentTop = timeline.scrollTop + next.expectedViewportTop;
 		browsePinRef.current = next;
 		if (freeze) browsePinFrozenRef.current = true;
 	}, []);
@@ -251,6 +267,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			}
 			pagePins.current = [];
 			if (direction && currentTop === null) {
+				setPageReserve(0);
 				if (direction === "newer") pinViewportAfterPrepend(0);
 				// 无重叠时旧锚已离开数据窗，不能在将来重新出现时反拉视口。
 				browsePinRef.current = null;
@@ -279,11 +296,18 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			pinFallbackHeightRef.current = nextHeight;
 			const expectedViewportTop = browsePinTarget(pin, timeline.scrollTop, expanding || browsePinFrozenRef.current);
 			if (!shouldCompensateBrowsePin({ following: autoScrollRef.current, currentViewportTop: currentTop, expectedViewportTop })) return;
-			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, expectedViewportTop));
+			const targetTop = browsePinScrollTop(timeline.scrollTop, currentTop, expectedViewportTop);
+			if (direction) {
+				// Chromium 截断超出物理底部的 scrollTop。只补本次短页所欠的距离，不让已有正文追着页面跳。
+				const naturalHeight = timeline.scrollHeight - reserveRef.current;
+				const needed = Math.max(0, Math.ceil(targetTop - Math.max(0, naturalHeight - timeline.clientHeight)));
+				setPageReserve(Math.min(timeline.clientHeight, needed));
+			}
+			pinViewportAfterPrepend(targetTop);
 			if (pin.contentTop !== undefined) pin.contentTop = timeline.scrollTop + expectedViewportTop;
 			// 临时高度不足导致的位置截断不应改写用户选定的偏移。
 		},
-		[pinViewportAfterPrepend],
+		[pinViewportAfterPrepend, setPageReserve],
 	);
 
 	const setAutoScrollFromScroller = useCallback(
@@ -294,12 +318,15 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			if (sendScrollRef.current.isAnimating) return;
 			// 从历史浏览回到跟随时，先同步关闭旧浏览事务；不能等 autoScroll effect，
 			// 否则同一帧内的扩窗 rAF 或迟到分页仍可覆盖这次重锁。
-			if (following && !autoScrollRef.current) invalidateHistoryBrowsing();
+			if (following && !autoScrollRef.current) {
+				invalidateHistoryBrowsing();
+				setPageReserve(0);
+			}
 			autoScrollRef.current = following;
 			setAutoScroll(following);
 			setShowScrollToBottom(!following);
 		},
-		[invalidateHistoryBrowsing],
+		[invalidateHistoryBrowsing, setPageReserve],
 	);
 
 	const sendMessage = latestUserMessage(messages);

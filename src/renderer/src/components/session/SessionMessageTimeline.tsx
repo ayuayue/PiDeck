@@ -909,6 +909,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 			{/* 发送定位垫片：让长历史下的新消息即使尚未有足够自然内容，也能平滑到视口顶部。 */}
 			<div aria-hidden="true" data-send-scroll-spacer="true" className="shrink-0" />
+			<div aria-hidden="true" data-history-scroll-reserve className="shrink-0" />
 			{controller.hasNewerMessages && (
 				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
 					{t("timeline.loadNewer")}

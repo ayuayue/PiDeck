@@ -8,11 +8,22 @@ function setupPins() {
 	const browsePinRef = { current: { messageId: "reading", expectedViewportTop: 16 } };
 	const browsePinFrozenRef = { current: true };
 	const writes = [];
-	const timeline = { scrollTop: 0, scrollHeight: 6485, clientHeight: 728, getClientRects: () => [{}] };
+	const reserve = { style: { height: "0px" } };
+	const timeline = {
+		scrollTop: 0,
+		contentHeight: 6485,
+		clientHeight: 728,
+		get scrollHeight() {
+			return this.contentHeight + Number.parseFloat(reserve.style.height);
+		},
+		getClientRects: () => [{}],
+		querySelector: (selector) => (selector === "[data-history-scroll-reserve]" ? reserve : null),
+	};
 	let rowTop = null;
 	const hooks = useTimelineScrollOwnership({
 		messages: [],
 		timelineRef: { current: timeline },
+		readVisibleRowsRef: { current: () => [{ id: "reading", top: 16, bottom: 300, isRootRow: true }] },
 		autoScrollRef: { current: false },
 		skipBrowsePinRef: { current: false },
 		sendScrollRef: { current: { isAnimating: false } },
@@ -24,7 +35,7 @@ function setupPins() {
 		markProgrammaticScroll() {},
 		scrollerScrollApiRef: { current: { restoreAt: (top) => writes.push(top) } },
 	});
-	return { hooks, writes, browsePinRef, browsePinFrozenRef, setTop: (top) => (rowTop = top) };
+	return { hooks, writes, browsePinRef, browsePinFrozenRef, timeline, reserve, setTop: (top) => (rowTop = top) };
 }
 
 test("prepending without overlap expires the evicted reading pin before it can pull back a later frame", () => {
@@ -43,4 +54,25 @@ test("prepending with overlap still compensates the surviving pin", () => {
 	h.hooks.pinBrowseRow("older");
 	assert.deepEqual(h.writes, [277]);
 	assert.equal(h.browsePinFrozenRef.current, true);
+});
+
+test("a short history page keeps the reading row reachable without jumping a whole page", () => {
+	const h = setupPins();
+	h.timeline.contentHeight = 938;
+	h.setTop(449);
+	h.hooks.pinBrowseRow("older");
+	assert.equal(h.reserve.style.height, "223px");
+	assert.equal(h.timeline.scrollHeight - h.timeline.clientHeight, 433);
+	assert.deepEqual(h.writes, [433]);
+});
+
+test("an unfrozen reader pin follows content coordinates rather than undoing the next wheel step", () => {
+	const h = setupPins();
+	h.browsePinFrozenRef.current = false;
+	h.timeline.scrollTop = 723;
+	h.hooks.captureBrowsePin(false);
+	h.timeline.scrollTop = 254;
+	h.setTop(485);
+	h.hooks.pinBrowseRow();
+	assert.deepEqual(h.writes, []);
 });

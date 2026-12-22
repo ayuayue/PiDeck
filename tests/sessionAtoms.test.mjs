@@ -787,6 +787,22 @@ test("incremental message flush merges tail upserts and discards non-contiguous 
 	assert.deepEqual([...readMessages().map((m) => m.text)], ["q", "final"]);
 });
 
+test("absolute runtime upserts do not count or duplicate client-only pending users", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-a";
+	const emit = (payload) => store.set(atoms.applySessionRuntimeEventAtom, { sessionId, agentId: "agent-a", runtimeGeneration: 1, sourceChannel: "agents:message", payload });
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const before = chatMessage("old", "user", "Earlier question");
+	const later = chatMessage("checkpoint", "user", "Runtime continuation");
+	const optimistic = { ...chatMessage("request-1", "user", "Local submission"), meta: { pendingUserMessage: true, requestId: "request-1" } };
+	emit({ agentId: "agent-a", windowStart: 5, totalLength: 6, messages: [before] });
+	store.set(atoms.cacheSessionMessagesAtom, { ...entry(), sessionId, messages: [before, optimistic] });
+	emit({ agentId: "agent-a", upsertFrom: 6, totalLength: 7, messages: [later] });
+	assert.deepEqual([...entry().messages.map((m) => m.id)], ["old", "request-1", "checkpoint"]);
+	emit({ agentId: "agent-a", upsertFrom: 7, totalLength: 8, messages: [chatMessage("answer", "assistant", "Answer")] });
+	assert.deepEqual([...entry().messages.map((m) => m.id)], ["old", "request-1", "checkpoint", "answer"]);
+});
 test("runtime assistant tail upserts preserve the outline revision", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
