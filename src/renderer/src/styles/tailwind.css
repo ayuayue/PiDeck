@@ -807,29 +807,19 @@
   animation-duration: var(--vt-root-duration, 200ms);
   animation-timing-function: var(--ease-out-quint);
 }
-::view-transition-old(settings-panel) {
-  animation: vt-out-up calc(var(--vt-panel-duration, 180ms) * 0.78) var(--ease-out-quint) both;
+/* 透明面板不能交叉淡变，否则会透出上一页的字。只在局部切换时隐藏旧快照。 */
+:root[data-vt-local="1"]::view-transition-old(settings-panel),
+:root[data-vt-local="1"]::view-transition-old(session-pane) {
+  animation: none;
+  opacity: 0;
 }
-::view-transition-new(settings-panel) {
-  animation: vt-in-up var(--vt-panel-duration, 180ms) var(--ease-out-quint) both;
+:root[data-vt-local="1"]::view-transition-new(settings-panel),
+:root[data-vt-local="1"]::view-transition-new(session-pane) {
+  /* @theme inline reference 不输出运行时缓动变量，避免整个 animation 简写失效。 */
+  animation: vt-panel-in var(--vt-panel-duration, 180ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-::view-transition-old(session-pane) {
-  animation: vt-out-up calc(var(--vt-panel-duration, 180ms) * 0.8) var(--ease-out-quint) both;
-}
-::view-transition-new(session-pane) {
-  animation: vt-in-up calc(var(--vt-panel-duration, 180ms) * 1.1) var(--ease-out-quint) both;
-}
-@keyframes vt-out-up {
-  to {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-@keyframes vt-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
+@keyframes vt-panel-in {
+  from { opacity: 0.8; }
 }
 @layer utilities {
   /* 设置页签面板交给 View Transition 接管进出场，避免旧 CSS 入场动画在新快照里从透明起步。
