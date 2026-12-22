@@ -738,7 +738,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"rewind.restore": "Restore to here",
 	"rewind.restoreTitle": "Restore workspace files to this checkpoint",
 	"rewind.restoreConfirmTitle": "Confirm file restore",
-	"rewind.restoreConfirmMessage": "Workspace files will be restored to checkpoint {id} ({time}): untracked new files are cleaned up; ignored directories such as node_modules are untouched. This overwrites current file changes and cannot be undone.",
+	"rewind.restoreConfirmMessage":
+		"Workspace files will be restored to checkpoint {id} ({time}): untracked new files are cleaned up (files too large to back up are kept); ignored directories such as node_modules are untouched. Existing git commits are not undone. Current changes are first backed up as a pre-restore checkpoint; if the backup fails, nothing is restored.",
 	"rewind.restoreConfirmRestore": "Restore files",
 	"rewind.restoring": "Restoring…",
 	"rewind.restoreDone": "Files restored to checkpoint {id}",
@@ -764,7 +765,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"rewind.restoreConfirmAll": "Restore all",
 	"rewind.restoreConfirmMessageConversation": "The conversation will be forked at checkpoint {id} ({time}); the original session is kept. Workspace files are not modified.",
 	"rewind.restoreConfirmMessageAll":
-		"Workspace files will be restored to checkpoint {id} ({time}) and the conversation forked at that moment. Untracked new files are cleaned up; ignored directories such as node_modules are untouched. The original session is kept. This overwrites current file changes and cannot be undone.",
+		"Workspace files will be restored to checkpoint {id} ({time}) and the conversation forked at that moment. The original session is kept. Untracked new files are cleaned up (files too large to back up are kept); ignored directories such as node_modules are untouched. Existing git commits are not undone. Current changes are first backed up as a pre-restore checkpoint; if the backup fails, nothing is restored.",
 	"rewind.restoreDoneForked": "Restored to checkpoint {id}; forked session {forked}",
 	"rewind.conversationForked": "Conversation forked at checkpoint {id}: session {forked}",
 	"rewind.health.failed": "Automatic checkpoint backup failed ({time}): {error}. No new checkpoints will be created while failing; file rewind may have no usable restore point.",

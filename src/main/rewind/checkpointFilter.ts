@@ -8,7 +8,7 @@
 
 import { join } from "node:path";
 
-import { IGNORED_DIR_NAMES } from "./checkpointConstants.ts";
+import { BEFORE_RESTORE_RETENTION_MS, IGNORED_DIR_NAMES } from "./checkpointConstants.ts";
 
 /** 路径任意段命中忽略目录名即忽略（跨平台匹配 / 与 \）。 */
 export function shouldIgnoreForSnapshot(path: string): boolean {
@@ -80,6 +80,16 @@ export function detectLargeDirs(files: string[], dirs: string[], threshold: numb
 
 /** 校验 checkpoint id 只含安全字符（与 shared/types/rewind.ts 的 isRewindCheckpointId 同规则）。 */
 export const isSafeId = (id: string) => /^[\w-]+$/.test(id);
+
+/**
+ * 是否为保留期内的 before-restore 备份（ref 名末段是创建时间戳）。
+ * 「文件 + 会话」回退会切到 fork 出的新会话，原会话随即不再活跃；不留保留期的话，
+ * 新会话的首轮 run 就会把刚做的备份清掉。
+ */
+export function isRecentSafetyRef(ref: string, now: number = Date.now()): boolean {
+	const createdAt = /^before-restore-.*-(\d+)$/.exec(ref)?.[1];
+	return createdAt !== undefined && now - Number(createdAt) < BEFORE_RESTORE_RETENTION_MS;
+}
 
 /** 字符串清洗为可用的 git ref 片段（非字母数字连字符替换为 _）。 */
 export function sanitizeForRef(s: string): string {

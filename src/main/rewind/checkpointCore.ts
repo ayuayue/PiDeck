@@ -11,8 +11,8 @@
  *
  * 安全恢复：分支守卫（不在创建时的分支上拒绝恢复）+ safeClean（只删「快照时
  * 不存在、现在新出现」的未跟踪文件；快照时已存在的、被忽略的、大文件/大目录
- * 全部受保护）。恢复前应先由调用方创建 before-restore 快照（redo 栈），本模块
- * 只保证「恢复本身不破坏工作区」。
+ * 全部受保护）。恢复会覆盖未提交的改动，用户触发的回退必须走
+ * checkpointSafeRestore（先留 before-restore 备份），不要直接调用这里。
  *
  * git 执行复用 src/main/git/gitRun.ts 的 runGitCommand（spawn + 进程树 kill + 超时
  * 兜底，并按 cwd 分派宿主 git / WSL 发行版内 git），比 pi-rewind 自带的字符串拼接
@@ -27,7 +27,7 @@ import type { RewindCheckpointSummary } from "../../shared/types/rewind.ts";
 import { runGitCommand } from "../git/gitRun.ts";
 import { resolveWslGitTarget, toHostGitOutputPath } from "../git/gitWsl.ts";
 import { DEFAULT_MAX_CHECKPOINTS, MAX_UNTRACKED_DIR_FILES, MAX_UNTRACKED_FILE_SIZE, MAX_UNTRACKED_TOTAL_BYTES, REF_BASE, ZEROS } from "./checkpointConstants.ts";
-import { detectLargeDirs, isPathWithinAny, normalizeGitPath, shouldIgnoreForSnapshot } from "./checkpointFilter.ts";
+import { detectLargeDirs, isPathWithinAny, isRecentSafetyRef, normalizeGitPath, shouldIgnoreForSnapshot } from "./checkpointFilter.ts";
 
 /** 会话 ref 名里嵌入的 UUID 形态（5 段，用于 pruneOldSessions 从 ref 名解析会话 id）。 */
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -445,7 +445,7 @@ export async function createCheckpoint(opts: CreateCheckpointOpts): Promise<Chec
  *
  * 安全保证：
  * 1. 分支守卫——不在创建时的分支上直接抛错，防止把别的分支工作区覆盖掉；
- * 2. reset --hard 回 HEAD（空仓库跳过）；
+ * 2. reset --hard 到**当前** HEAD（空仓库跳过）：只清改动和未完成的合并，不移动分支、不丢之后的提交；
  * 3. read-tree --reset -u 用快照的 worktree 树铺工作区（含未跟踪文件）；
  * 4. safeClean 只删「快照时没有、现在新出现」的未跟踪文件；
  * 5. read-tree --reset 恢复暂存区态（不碰工作区文件）。
@@ -459,7 +459,7 @@ export async function restoreCheckpoint(root: string, cp: CheckpointData): Promi
 	}
 
 	if (cp.headSha !== ZEROS) {
-		await gitOp(root, ["reset", "--hard", cp.headSha]);
+		await gitOp(root, ["reset", "--hard"]);
 	}
 
 	await gitOp(root, ["read-tree", "--reset", "-u", cp.worktreeTreeSha]);
@@ -692,7 +692,7 @@ export async function pruneCheckpoints(root: string, sessionId: string, max: num
 }
 
 /**
- * 清理非当前活跃会话的 checkpoint（每旧会话保留 keepPerOldSession 个，默认全清）。
+ * 清理非当前活跃会话的 checkpoint（每旧会话保留 keepPerOldSession 个，默认全清；近期 before-restore 备份除外）。
  * keepSessionIds 传「同仓库仍活跃的会话 id 集合」（字符串或数组均可），并发会话
  * 互不误删。从 ref 名解析会话 id（ref 名格式 <trigger>-<sessionUuid>-<turn>-<ts>，
  * UUID 本身含连字符，所以按「第 i 段起连续 5 段拼出合法 UUID」来定位），避免为
@@ -714,7 +714,7 @@ export async function pruneOldSessions(root: string, keepSessionIds: string | re
 				break;
 			}
 		}
-		if (!sessionId || keep.has(sessionId)) continue;
+		if (!sessionId || keep.has(sessionId) || isRecentSafetyRef(ref)) continue;
 
 		if (!bySession.has(sessionId)) bySession.set(sessionId, []);
 		bySession.get(sessionId)!.push(ref);

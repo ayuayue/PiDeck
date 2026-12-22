@@ -61,6 +61,9 @@ export const PRUNE_CURRENT_MIN_INTERVAL_MS = 60_000;
  */
 export const PRUNE_OLD_SESSIONS_MIN_INTERVAL_MS = 10 * 60_000;
 
+/** 非活跃会话的 before-restore 备份保留时长：够用户发现回退错了，又不会无限累积 ref。 */
+export const BEFORE_RESTORE_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
 /**
  * 快照忽略目录（匹配路径任意段）。
  * 前半部分与 pi-rewind 同源（node_modules/env/dist 等），保证两边创建的快照
