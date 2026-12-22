@@ -1299,6 +1299,25 @@ test("full flush merges trim slide-out turns into the history prefix (H2 regress
 	assert.deepEqual([...entry().history.messages.map((m) => m.meta.entryId)], ["n1"]);
 });
 
+test("streaming upsert does not reinsert a user message already present in the paged prefix", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	const emit = (payload) => store.set(atoms.applySessionRuntimeEventAtom, { sessionId: "session-a", agentId: "agent-a", runtimeGeneration: 1, sourceChannel: "agents:message", payload });
+	const message = (id, role, entryId, text = id) => ({ id, role, text, meta: { entryId } });
+	const live = message("running", "assistant", "e3");
+	emit({ windowStart: 2, totalLength: 3, messages: [live] });
+	const earlier = message("older", "user", "e1", "same text");
+	const paged = message("page", "user", "e2", "same text");
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId: "session-a", expectedRevision: entry().revision, page: { messages: [earlier, paged], total: 3, nextBefore: null } }), true);
+	emit({ upsertFrom: 2, totalLength: 4, messages: [live, message("live-user", "user", "e2", "same text")] });
+	assert.deepEqual(
+		[...entry().history.messages, ...entry().messages].map((m) => m.meta.entryId),
+		["e1", "e3", "e2"],
+	);
+	assert.equal(entry().messages.at(-1).id, "page");
+});
+
 test("空历史页到文件头后保留终止游标，不因后续 flush 或回底清理反复出现加载入口", () => {
 	const atoms = loadAtoms();
 	const store = createStore();

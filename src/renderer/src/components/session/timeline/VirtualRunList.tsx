@@ -358,8 +358,8 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 
 	const virtualizer = useVirtualizer({
 		directDomUpdates: true,
-		// 小页前插由控制器按旧锚点和剩余滚动量一次定位，不让虚拟器先按估高滚动。
-		anchorTo: headIndex ? "start" : "end",
+		// 时间线控制器负责分页锚点，跟底引擎负责真实末尾。虚拟前缀的末尾不是会话末尾。
+		anchorTo: "start",
 		followOnAppend: false,
 		// solid 期虚拟器不应工作：否则它按 scrollTop 变化 flushSync 重渲染整表（#401 终审 P2）。
 		count: solid || !virtualize ? 0 : virtualEntries.length,

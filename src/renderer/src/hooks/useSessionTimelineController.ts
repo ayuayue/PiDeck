@@ -872,8 +872,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 					return;
 				}
 
-				// 目录定位期间和程序化滚动不发起自动翻页。
-				if (timeline.scrollTop <= expandThreshold && hasMore && !isLoadingMessagePage && !loadMoreError && !pendingJumpRef.current && !autoScrollRef.current) {
+				// 短尾页没有滚动空间；引擎报告真实上滚意图后，由分页入口解除跟随。
+				const canBrowse = !autoScrollRef.current || (source === "input" && timeline.scrollHeight <= timeline.clientHeight);
+				if (timeline.scrollTop <= expandThreshold && hasMore && !isLoadingMessagePage && !loadMoreError && !pendingJumpRef.current && canBrowse) {
 					if (now - lastHistoryLoadAtRef.current < HISTORY_AUTO_LOAD_COOLDOWN_MS) return;
 					lastHistoryLoadAtRef.current = now;
 					escapeAutoScroll();

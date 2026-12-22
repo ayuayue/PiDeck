@@ -584,11 +584,10 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 					const incoming = stabilizeRuntimeMessageIds(current, messages as ChatMessage[]);
 					const merged = [...current.messages.slice(0, offset), ...incoming];
 					const outlineChanged = shouldRefreshOutlineForRuntimeUpsert(current.messages, current.outlineLastUserIndex, offset, incoming);
-					// 长度校验：合并后本地长度 = 卡片 + (totalLength − W)；不满足说明增量已失序
-					// （漏事件/trim 未校准），丢弃等待全量
+					// 长度不匹配说明漏事件或窗口失序，等待全量校准。
 					if (merged.length === totalLength - W + cardCount) {
-						// 宿主快照不含「尚未写进会话日志的乐观用户消息」（模型解析失败等），
-						// 增量替换会把气泡挤掉——按公共前缀接回原位（见 pendingUserMessage）。
+						// 分页与流式片段重叠时保留实时记录；未落盘的乐观气泡仍接回原位。
+						const history = reconcileHistoryPrefix(current.history, incoming);
 						set(cacheSessionMessagesAtom, {
 							sessionId: event.sessionId,
 							messages: carryPendingUserMessages(current.messages, merged),
@@ -596,8 +595,8 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 							windowStart: W,
 							windowStartFilePos: payloadWindowStartFilePos ?? current.windowStartFilePos,
 							outlineChanged,
-							historyBoundary: runtimeHistoryBoundary(current, event, merged, W, payloadWindowStartFilePos ?? current.windowStartFilePos, current.history, fileVersion),
-							history: current.history,
+							historyBoundary: runtimeHistoryBoundary(current, event, merged, W, payloadWindowStartFilePos ?? current.windowStartFilePos, history, fileVersion),
+							history,
 							cardCount,
 						});
 					}
