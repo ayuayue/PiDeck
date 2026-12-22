@@ -247,7 +247,8 @@ export class PiLocator {
 		return sanitizePiChildEnv(env);
 	}
 
-	createInvocation(command: string, args: string[], options: { wslCwd?: string } = {}): PiCommandInvocation {
+	/** nodeArgs 仅在明确由 Node 直启时放在脚本前，其他通道不能当作 CLI 参数转发。 */
+	createInvocation(command: string, args: string[], options: { wslCwd?: string; nodeArgs?: readonly string[] } = {}): PiCommandInvocation {
 		// WSL 模式：command 为 "wsl://<distro>/<user>/<pi 绝对路径>" 形式的标记
 		if (command.startsWith("wsl://")) {
 			const parsed = this.parseWslUrl(command);
@@ -278,7 +279,7 @@ export class PiLocator {
 			const nodeBin = process.platform === "win32" ? "node.exe" : "node";
 			return {
 				command: nodeBin,
-				args: [command, ...args],
+				args: [...(options.nodeArgs ?? []), command, ...args],
 				shell: false,
 				// JS 文件同目录一般没有 node；靠 createProcessEnv 的搜索目录解析 node。
 				pathPrefix: getCommandBinDir(command),
@@ -301,7 +302,7 @@ export class PiLocator {
 		// 还原出 node + JS 入口即可同时消除这三点：参数由 spawn 按 CreateProcess 规则转义，
 		// 不再需要手工维护 cmd 引号。垫片形态不符预期时返回 null，回退下面的 cmd 路径。
 		const shimEntry = resolveWindowsCmdShimDetailed(command);
-		const direct = windowsDirectInvocation(command, args, shimEntry, getCommandBinDir);
+		const direct = windowsDirectInvocation(command, args, shimEntry, getCommandBinDir, options.nodeArgs);
 		if (direct) return { ...direct, shell: false };
 
 		// Windows 仅支持 .cmd/.exe/裸命令，不再走 PowerShell .ps1。

@@ -22,12 +22,12 @@ export type WindowsDirectInvocation = {
 };
 
 /** .cmd 垫片能直启时返回 node/bun 形态；不能直启时返回 null，由调用方回退 cmd.exe。 */
-export function windowsDirectInvocation(command: string, args: string[], shim: CmdShimResolution, pathPrefix: (command: string) => string | undefined): WindowsDirectInvocation | null {
+export function windowsDirectInvocation(command: string, args: string[], shim: CmdShimResolution, pathPrefix: (command: string) => string | undefined, nodeArgs: readonly string[] = []): WindowsDirectInvocation | null {
 	if (shim.kind === "entry") {
 		const siblingNode = join(dirname(command), "node.exe");
 		return {
 			command: existsSync(siblingNode) ? siblingNode : "node.exe",
-			args: [shim.entry, ...args],
+			args: [...nodeArgs, shim.entry, ...args],
 			pathPrefix: pathPrefix(command),
 			windowsLaunch: { channel: "node-direct", entry: shim.entry },
 		};

@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { PI_RPC_NODE_ARGS } from "../v8HeapLimits";
 import { PiRpcClient } from "./PiRpcClient";
 import { basePiRpcArgs, cachedCliFlavor, supportsProjectTrustFlags, type PiCliFlavor } from "./piRpcArgs";
 import { LocalPiRuntimeLauncher } from "./LocalPiRuntimeLauncher";
@@ -440,7 +441,8 @@ export class PiProcess extends EventEmitter {
 					return arg;
 				});
 			}
-			const invocation = this.locator.createInvocation(command, finalPiArgs, wslCwd ? { wslCwd } : undefined);
+			// 只给本地 RPC 的 Node 入口传 argv，不用会被工具子进程继承的 NODE_OPTIONS。
+			const invocation = this.locator.createInvocation(command, finalPiArgs, wslCwd ? { wslCwd } : { nodeArgs: PI_RPC_NODE_ARGS });
 			const finalArgs = invocation.args;
 
 			// 初始化诊断信息。信任场景的版本检测已在上方同步完成。

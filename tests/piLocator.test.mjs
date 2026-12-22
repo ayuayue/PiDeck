@@ -875,6 +875,26 @@ test("Windows npm .cmd shim is launched via node + entry instead of cmd.exe", ()
 	}
 });
 
+test("nodeArgs precede direct JS and npm shim entries but never reach other launch channels", () => {
+	const { root, piCmd, entry, nodeExe } = makeNpmShimInstall();
+	try {
+		const { PiLocator } = loadPiLocatorModule("win32", {}, root);
+		const locator = new PiLocator();
+		const args = ["--mode", "rpc"];
+		const nodeArgs = ["--optimize-for-size", "--max-semi-space-size=1"];
+		for (const command of [entry, piCmd]) {
+			eqDeep(locator.createInvocation(command, args, { nodeArgs }).args, [...nodeArgs, entry, ...args]);
+			eqDeep(locator.createInvocation(command, args).args, [entry, ...args]);
+		}
+		rmSync(entry);
+		for (const command of [piCmd, nodeExe, "wsl://Ubuntu-24.04/root/pi"]) {
+			eqDeep(locator.createInvocation(command, args, { nodeArgs }), locator.createInvocation(command, args));
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("Windows omp.cmd is launched via bun, not node", () => {
 	const shim = [
 		"@ECHO off",
@@ -900,7 +920,7 @@ test("Windows omp.cmd is launched via bun, not node", () => {
 	writeFileSync(bunExe, "", "utf8");
 	try {
 		const { PiLocator } = loadPiLocatorModule("win32", { APPDATA: join(root, "Roaming") }, root);
-		const invocation = new PiLocator().createInvocation(piCmd, ["--mode", "rpc", "--offline"]);
+		const invocation = new PiLocator().createInvocation(piCmd, ["--mode", "rpc", "--offline"], { nodeArgs: ["--optimize-for-size"] });
 		assert.equal(invocation.command, bunExe);
 		eqDeep(invocation.args, [entry, "--mode", "rpc", "--offline"]);
 		assert.equal(invocation.windowsLaunch?.channel, "bun-direct");
