@@ -281,6 +281,51 @@ test("版本更高的那份被标 isNewest；同版本时都不标", async () =>
 	}
 });
 
+test("版本提示不跨 pi / omp 比较，omp/19.8.6 归一为 19.8.6，同版本不标较旧", async () => {
+	const harness = createHarness({ shellPi: "" });
+	try {
+		const managed = writeManagedInstall(harness.home, "1.11.0");
+		const nvm = writeEntry(join(harness.home, ".nvm", "versions", "node", "v24.0.0", "bin", "pi"));
+		const omp = writeEntry(join(harness.home, ".local", "bin", "omp"));
+		harness.options.versions[managed] = "1.11.0";
+		harness.options.versions[nvm] = "1.11.0";
+		harness.options.versions[omp] = "omp/19.8.6";
+
+		const { PiLocator } = harness.locatorModule;
+		const installations = await new PiLocator().listInstallations("", false, "", "", { forceShellProbe: true });
+		const byPath = new Map(installations.map((item) => [item.path, item]));
+		assert.equal(byPath.get(managed)?.version, "1.11.0");
+		assert.equal(byPath.get(omp)?.version, "19.8.6", "omp 前缀应归一化，不能显示 vomp/19.8.6");
+		assert.equal(byPath.get(omp)?.flavor, "omp");
+		assert.equal(byPath.get(managed)?.flavor, "pi");
+		// pi 两份同版本：不互相标较新/较旧；omp 版本号体系不同：不因 19 > 1 被标较旧或抢走较新
+		for (const item of installations) {
+			assert.equal(item.isNewest, undefined, `${item.path} 不应被标较新`);
+			assert.equal(item.isOlder, undefined, `${item.path} 不应被标较旧`);
+		}
+
+		// 同一运行时内严格较低才标 isOlder
+		harness.options.versions[nvm] = "1.0.0";
+		const fresh = createHarness({ shellPi: "" });
+		try {
+			const newer = writeManagedInstall(fresh.home, "2.0.0");
+			const older = writeEntry(join(fresh.home, ".nvm", "versions", "node", "v24.0.0", "bin", "pi"));
+			fresh.options.versions[newer] = "2.0.0";
+			fresh.options.versions[older] = "1.0.0";
+			const list = await new fresh.locatorModule.PiLocator().listInstallations("", false, "", "", { forceShellProbe: true });
+			const map = new Map(list.map((item) => [item.path, item]));
+			assert.equal(map.get(newer)?.isNewest, true);
+			assert.equal(map.get(newer)?.isOlder, undefined);
+			assert.equal(map.get(older)?.isOlder, true);
+			assert.equal(map.get(older)?.isNewest, undefined);
+		} finally {
+			fresh.cleanup();
+		}
+	} finally {
+		harness.cleanup();
+	}
+});
+
 test("目录扫描已命中时不启动交互式 shell；一份都没扫到才跑一次兜底反查", async () => {
 	// 登录 shell 探测是 posix 语义（读 rc 文件；Windows 合并环境不走 rc，生产代码直接短路），
 	// 且候选 shell 要真实存在（existsSync 过滤）——用宿主 node 可执行文件充当 $SHELL。

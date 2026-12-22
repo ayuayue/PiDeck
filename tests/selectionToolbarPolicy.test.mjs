@@ -140,4 +140,8 @@ test("引用浮层的让位信号在 pointerup 当帧发出，不再等浮层挂
 	// 浮层组件不再自己上报（挂载后上报晚一帧就是这次闪烁）；注释里提到 atom 名不算。
 	assert.doesNotMatch(toolbar, /import\s*\{[^}]*quoteToolbarVisibleAtom/);
 	assert.doesNotMatch(toolbar, /setQuoteToolbarVisible\(/);
+	// 复制是第一项：先于引用并提问按钮出现，且点击后走统一剪贴板提示 helper。
+	assert.ok(toolbar.indexOf('data-quote-action="copy"') > 0);
+	assert.ok(toolbar.indexOf('data-quote-action="copy"') < toolbar.indexOf('data-quote-action="quote"'));
+	assert.match(toolbar, /copyTextWithCopiedNotice\(quote\.text\)/);
 });

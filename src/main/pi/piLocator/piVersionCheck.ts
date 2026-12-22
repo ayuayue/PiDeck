@@ -36,6 +36,18 @@ export type PiVersionCheckHost = {
  */
 export type PiVersionProbe = { ok: boolean; version: string | null; flavor: PiCliFlavor };
 
+/**
+ * `--version` 输出归一化到可展示/比较的版本号：
+ * pi 直接输出 `1.11.0`，oh-my-pi（omp）输出带工具前缀的 `omp/19.8.6`；
+ * 统一抽取末尾 semver 并去掉前导 v，避免界面出现 `vomp/19.8.6` 与跨工具版本误判。
+ * 抽不到数字段时只去前导 v，原样保留（不臆造版本）。
+ */
+export function normalizeReportedPiVersion(raw: string): string {
+	const trimmed = raw.trim();
+	const match = trimmed.match(/(\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)\s*$/);
+	return match?.[1] ?? trimmed.replace(/^v/i, "");
+}
+
 /** `--version` 的结果：失败也要带 flavor，后面拼 RPC 参数不能等第二次探测。 */
 export function finishPiVersionProbe(input: { command: string; error: unknown; stdout: string; stderr: string; parseVersion: (stdout: string) => string | null }): PiVersionProbe {
 	const ok = !input.error;
@@ -117,7 +129,7 @@ export async function runPiVersionCheck(host: PiVersionCheckHost, translate: Tra
 					return;
 				}
 
-				const version = decodeBuffer(stdout).trim();
+				const version = normalizeReportedPiVersion(decodeBuffer(stdout).trim());
 				// --version 的 stderr 是唯一能区分 pi 与 omp 的地方：omp 把不认识的旗标打到 stderr 后仍 exit 0。
 				resolve({ installed: true, command, searchedDirs, version, stderr: decodeBuffer(stderr).trim() || undefined });
 			},

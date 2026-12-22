@@ -50,7 +50,6 @@ export function PiCommandSourcePanel(props: PiCommandSourcePanelProps) {
 	const [editingPath, setEditingPath] = useState<string | null>(null);
 	const [editingDraft, setEditingDraft] = useState("");
 	const { detected, userAdded } = groupInstallations(installations);
-	const hasNewest = installations.some((item) => item.isNewest);
 	// 设置页里安装可能有十几份（nvm/mise/pnpm 各自的 shim 都算）：限高滚动，别把整页顶下去。
 	// 子项带 shrink-0：限高 flex 列里子项默认会被压缩。
 	// 类名内联在 <ul> 上、不抽常量：scrollContainerGuard 只认元素行里的 overflow-* 字面量，
@@ -130,7 +129,7 @@ export function PiCommandSourcePanel(props: PiCommandSourcePanelProps) {
 			{/* scroll-ok: bounded —— 检测到的安装来源是固定枚举（nvm/mise/pnpm 的 shim），条数有硬上限。 */}
 			<ul className={variant === "settings" ? "m-0 flex max-h-64 list-none flex-col gap-1 overflow-y-auto p-0 pr-1" : "m-0 flex list-none flex-col gap-1 p-0"}>
 				{detected.map((installation) => (
-					<InstallationRow key={installation.path} installation={installation} applyingPath={props.applyingPath} onChoose={props.onChoose} onUpdateCustomPath={props.onUpdateCustomPath} onRemoveCustomPath={props.onRemoveCustomPath} variant={variant} hasNewest={hasNewest} />
+					<InstallationRow key={installation.path} installation={installation} applyingPath={props.applyingPath} onChoose={props.onChoose} onUpdateCustomPath={props.onUpdateCustomPath} onRemoveCustomPath={props.onRemoveCustomPath} variant={variant} />
 				))}
 			</ul>
 
@@ -147,7 +146,6 @@ export function PiCommandSourcePanel(props: PiCommandSourcePanelProps) {
 						onUpdateCustomPath={props.onUpdateCustomPath}
 						onRemoveCustomPath={props.onRemoveCustomPath}
 						variant={variant}
-						hasNewest={hasNewest}
 						editing={editingPath === installation.path}
 						editingDraft={editingDraft}
 						onEditingDraftChange={setEditingDraft}
@@ -190,7 +188,6 @@ type InstallationRowProps = {
 	onUpdateCustomPath?: (previousPath: string, nextPath: string) => Promise<void> | void;
 	onRemoveCustomPath?: (path: string) => Promise<void> | void;
 	variant: "dialog" | "settings";
-	hasNewest: boolean;
 	editing?: boolean;
 	editingDraft?: string;
 	onEditingDraftChange?: (value: string) => void;
@@ -204,7 +201,7 @@ function InstallationRow(props: InstallationRowProps) {
 	const actions = installationRowActions(installation);
 	const badge = piInstallationBadge(installation);
 	const badgeKey = piInstallationBadgeKey(badge);
-	const versionNoteKey = badge ? null : piInstallationVersionNoteKey(installation, props.hasNewest);
+	const versionNoteKey = badge ? null : piInstallationVersionNoteKey(installation);
 	const versionKey = piInstallationVersionKey(installation);
 	const applying = props.applyingPath === installation.path;
 	const compact = variant === "dialog";

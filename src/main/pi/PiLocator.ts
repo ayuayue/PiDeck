@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { app } from "electron";
 import type { PiInstallation, PiInstallationSource, PiInstallStatus } from "../../shared/types";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
@@ -12,7 +12,7 @@ import { describeCmdShimFallback, isExistingWindowsExe, needsCmdQuote, quoteCmdA
 import { isDrivelessLinuxPathOnWindows, isUnsupportedPowerShellShim, normalizeCustomPath, toWslCustomPath } from "./piLocator/piCustomPath";
 import { createPiProcessEnv, getCommandBinDir, sanitizePiChildEnv, type PiProxySettings } from "./piLocator/piLaunchEnv";
 import { getCandidates, getSearchDirs, searchDirEntries, warmLoginShellPath } from "./piLocator/piSearchDirs";
-import { cleanExecError, composeCheckFailure, runPiVersionCheck } from "./piLocator/piVersionCheck";
+import { cleanExecError, composeCheckFailure, normalizeReportedPiVersion, runPiVersionCheck } from "./piLocator/piVersionCheck";
 
 // 拆分后的域符号仍从本文件导出：下游只认 PiLocator.ts，不追 piLocator/ 子模块。
 export { describeCmdShimFallback } from "./piLocator/piWindowsShim";
@@ -88,15 +88,42 @@ function safeRealpath(path: string): string {
 }
 
 /**
- * 标记版本最高的那份安装（用于列表里的「较新」徒章）。
- * 只在确实比其他人高时才标记：全部同版本时不标记，避免把「一样新」说成「更新」。
+ * 标记版本关系：
+ * - 只在同一种运行时内比较版本（pi 与 omp 的版本号体系不同，不能互相判新旧）；
+ * - 相同版本不标「较新」也不标「较旧」；
+ * - 只有严格低于同组最高版本才标 isOlder（渲染层据此决定是否显示「版本较旧」）；
+ * - 单份安装或唯一最高版本才打 isNewest 徽章，避免把「一样新」说成「更新」。
  */
 function markNewestInstallation(installations: PiInstallation[]): void {
-	const versioned = installations.filter((item) => item.version);
-	if (versioned.length < 2) return;
-	const newest = versioned.reduce((best, current) => (compareVersions(current.version ?? "0.0.0", best.version ?? "0.0.0") > 0 ? current : best));
-	const higher = versioned.some((item) => item !== newest && compareVersions(newest.version ?? "0.0.0", item.version ?? "0.0.0") > 0);
-	if (higher) newest.isNewest = true;
+	const groups = new Map<string, PiInstallation[]>();
+	for (const item of installations) {
+		if (!item.version) continue;
+		const flavor = item.flavor ?? "pi";
+		const group = groups.get(flavor) ?? [];
+		group.push(item);
+		groups.set(flavor, group);
+	}
+	for (const group of groups.values()) {
+		if (group.length < 2) continue;
+		let maxVersion = group[0]?.version ?? "0.0.0";
+		for (const item of group) {
+			if (compareVersions(item.version ?? "0.0.0", maxVersion) > 0) maxVersion = item.version ?? maxVersion;
+		}
+		const topCount = group.filter((item) => compareVersions(item.version ?? "0.0.0", maxVersion) === 0).length;
+		for (const item of group) {
+			const cmp = compareVersions(item.version ?? "0.0.0", maxVersion);
+			if (cmp < 0) item.isOlder = true;
+			else if (cmp === 0 && topCount === 1) item.isNewest = true;
+		}
+	}
+}
+
+/** 同名可执行文件 omp / omp.cmd / omp.exe 归为 omp 运行时，其余按 pi。 */
+function classifyInstallationFlavor(commandPath: string): NonNullable<PiInstallation["flavor"]> {
+	const name = basename(commandPath)
+		.toLowerCase()
+		.replace(/\.(?:cmd|exe|bat|ps1)$/, "");
+	return name === "omp" ? "omp" : "pi";
 }
 
 /**
@@ -520,12 +547,15 @@ export class PiLocator {
 		const installations: PiInstallation[] = candidates.map((candidate, index) => {
 			// 路径不存在的条目不能拿去判 managed/portable（目录都没有），直接归为自定义路径。
 			const { source, managedRoot } = candidate.missing ? { source: "custom" as PiInstallationSource, managedRoot: undefined } : this.classifyInstallationSource(candidate.path);
+			const rawVersion = probes[index].version;
+			const version = rawVersion ? normalizeReportedPiVersion(rawVersion) : undefined;
 			return {
 				path: candidate.path,
 				realPath: candidate.realPath,
-				...(probes[index].version ? { version: probes[index].version } : {}),
+				...(version ? { version } : {}),
 				...(probes[index].error ? { versionError: probes[index].error } : {}),
 				source,
+				flavor: classifyInstallationFlavor(candidate.path),
 				...(managedRoot ? { managedRoot } : {}),
 				isActive: Boolean(activeRealPath) && candidate.realPath === activeRealPath,
 				...(candidate.userAdded ? { userAdded: true } : {}),

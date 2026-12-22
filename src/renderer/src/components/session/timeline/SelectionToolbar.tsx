@@ -1,29 +1,33 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useMemo, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Languages, MessageSquarePlus, Quote, Star } from "lucide-react";
+import { Copy, Languages, MessageSquarePlus, Quote, Star } from "lucide-react";
 import { openSideChatAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily, setSessionDraftAtom, setSessionQuotesAtom } from "../../../atoms";
 import { useFavorites } from "../../../hooks/useFavorites";
 import { openSelectionInlineAtom } from "../../../atoms/agent-atoms";
 import { buildDraftWithAppendedQuote, buildQuoteToken, createQuoteId, extractQuoteTokens, pruneUnreferencedQuotes, type QuoteSnippet } from "../composer/quoteChip";
 import { computeToolbarPosition } from "./selectionToolbarPolicy";
 import type { TimelineSelectionQuote } from "../../../hooks/useTimelineSelection";
+import { copyTextWithCopiedNotice } from "../../../utils/clipboardNotice";
 import { t } from "../../../i18n";
 
 /**
  * 浮层尺寸估算（与 computeToolbarPosition 入参一致；真实宽度由 useTimelineSelection 的跟随循环
- * 逐帧读 offsetWidth 覆盖）。phase-2 增加「翻译」按钮后从 104 提到 200；收藏作为第三个动作
- * 再加约 70px（中文「引用并提问 / 翻译 / 收藏所选」约 270px，英文更宽），取 300 避免首帧贴边溢出。
+ * 逐帧读 offsetWidth 覆盖）。五个动作（复制 / 引用并提问 / 侧边提问 / 翻译 / 收藏所选）
+ * 中文约 350px+，英文更宽，取 440 避免首帧贴边溢出。
  */
-const TOOLBAR_WIDTH = 380;
+const TOOLBAR_WIDTH = 440;
 const TOOLBAR_HEIGHT = 28;
 
 /**
- * 时间线划选浮层：一个 pill 三个动作（phase-2 合并，解决「划词菜单与引用浮层冲突」；收藏为第三项）。
+ * 时间线划选浮层：一个 pill 五个动作（复制 / 引用并提问 / 侧边提问 / 翻译 / 收藏所选）。
+ * 0. 复制：把选区文本写入剪贴板并提示已复制，收起浮层与选区。
  * 1. 引用并提问：快照登记进 session 域 atom，草稿末尾追加 #q<id> token（composer 内渲染为 ❝ 引用 chip），
  *    清除浏览器选区并聚焦本栏 composer。
- * 2. 翻译：把 { 原文, 选区矩形 } 写进 selectionInlineRequestAtom，由全局 SelectionToolHost 打开
+ * 2. 侧边提问：以选中片段为上下文打开侧边对话栏。
+ * 3. 翻译：把 { 原文, 选区矩形 } 写进 selectionInlineRequestAtom，由全局 SelectionToolHost 打开
  *    原地工具栏（结果直接流式输出在工具栏上）；这里只负责清选区、收起引用浮层，绝不另开浮层。
+ * 4. 收藏所选：快照写本机收藏。
  * 让位信号（quoteToolbarVisibleAtom）由 useTimelineSelection 在 pointerup 当帧置位，
  * 本组件只负责渲染——挂载后再上报会晚一帧，用户看到「先闪一个智能体按钮、再换成浮层」。
  */
@@ -53,6 +57,12 @@ export function SelectionToolbar(props: { quote: TimelineSelectionQuote | null; 
 	);
 
 	if (!quote || !position) return null;
+
+	const handleCopy = () => {
+		void copyTextWithCopiedNotice(quote.text).catch(() => undefined);
+		window.getSelection()?.removeAllRanges();
+		props.onConsume();
+	};
 
 	const handleInsert = () => {
 		const snippet: QuoteSnippet = {
@@ -126,6 +136,11 @@ export function SelectionToolbar(props: { quote: TimelineSelectionQuote | null; 
 				if (event.target === event.currentTarget) handleInsert();
 			}}
 		>
+			<button type="button" data-quote-action="copy" onClick={handleCopy} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">
+				<Copy size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
+				<span className="whitespace-nowrap">{t("selectionTool.copy")}</span>
+			</button>
+			<span className="h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" />
 			<button type="button" data-quote-action="quote" onClick={handleInsert} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">
 				<Quote size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
 				<span className="whitespace-nowrap">{t("app.quoteAddToPrompt")}</span>
