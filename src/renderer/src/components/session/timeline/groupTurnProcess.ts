@@ -73,11 +73,12 @@ function flushGroup(members: TurnProcessEntry[], nodes: TurnProcessNode[]): void
 		else if (member.kind === "extension-entry") extensionCount += member.messages.length;
 		else toolNames.push(...toolNamesOfEntry(member));
 	}
+	const first = members[0];
+	const origin = first.kind === "thinking-entry" || first.kind === "tool-entry" ? first.group.messages[0]?.meta?.historyGroupId : undefined;
 	nodes.push({
 		kind: "group",
-		// 组 id 用首成员 id：只要该组内容不变，流式增量重算时 id 稳定
-		// （组开合状态、React key、滚动锚点都挂在它上面，必须稳定）。
-		id: `grp:${members[0].id}`,
+		// 同一组跨页时首成员会换；没有历史索引的实时消息仍按首成员标识。
+		id: typeof origin === "string" ? "history-group:" + origin : "grp:" + first.id,
 		members,
 		counts: activityCountsFromToolNames(toolNames),
 		toolCount: toolNames.length,

@@ -29,6 +29,7 @@ import {
 	liveThinkingStreamingBySessionAtom,
 	newTurnCollapseTickBySessionIdAtomFamily,
 	processGroupOpenBySessionIdAtomFamily,
+	readingStateBySessionAtomFamily,
 	runStepsVisibleMemoryBySessionIdAtomFamily,
 	sendPinAnimatingByIdAtom,
 	sendPinAnimatingBySessionIdAtomFamily,
@@ -52,7 +53,6 @@ import {
  * - `session-runtime-ui-atoms`：运行时 UI 请求状态机（审批/提问/通知/widget）
  * - `session-message-cache-atoms`：消息缓存写入路径（revision 守卫 / LRU / 字节预算）
  * - `session-history-atoms`：历史分页与前缀调和（disk 页 / runtime 窗口前缀）
- * - `session-timeline-atoms`：时间线运行期状态（改写遮罩 / 滚动锚点 / live 通道 / 折叠信号）
  *
  * `export *` 原样转出，所有既有 `@/atoms` / `./session-atoms` import 与调用方零改动。
  */
@@ -772,6 +772,7 @@ export const removeSessionStateAtom = atom(null, (get, set, sessionId: string) =
 	newTurnCollapseTickBySessionIdAtomFamily.remove(sessionId);
 	sendPinAnimatingBySessionIdAtomFamily.remove(sessionId);
 	runStepsVisibleMemoryBySessionIdAtomFamily.remove(sessionId);
+	readingStateBySessionAtomFamily.remove(sessionId);
 	processGroupOpenBySessionIdAtomFamily.remove(sessionId);
 	streamingTextBySessionIdAtomFamily.remove(sessionId);
 	sessionMessageCacheBySessionIdAtomFamily.remove(sessionId);
