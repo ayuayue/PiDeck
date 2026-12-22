@@ -26,6 +26,8 @@ test("responding indicator never exceeds the chat column and truncates trailing 
 	assert.match(status, /min-width:\s*0/);
 	assert.match(suffix, /min-width:\s*0/);
 	assert.match(tips, /min-width:\s*0/);
+	assert.match(tips, /margin-left:\s*auto/, "功能提示靠右对齐");
+	assert.match(timelineStyles, /\.message-list > \.responding-indicator\s*\{[^}]*width:\s*100%/, "消息流状态条铺满内容列，提示才能靠右");
 	// 收缩优先级：提示（省略号截断）→ 后缀 → 主状态文案最后才收窄
 	const shrink = (block) => Number(block.match(/flex-shrink:\s*([\d.]+)/)?.[1] ?? 1);
 	assert.ok(shrink(tips) > shrink(suffix) && shrink(suffix) > shrink(status), "提示必须先让位，主状态文案最后缩");

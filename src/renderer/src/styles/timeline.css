@@ -534,6 +534,12 @@
   line-height: 1.2;
 }
 
+/* 消息流里的状态条占满内容列：左侧留给状态与耗时事实，功能提示靠右对齐，
+   避免提示紧贴在「当前阶段」后面显得拥挤（开场/空态仍按内容收缩居中）。 */
+.message-list > .responding-indicator {
+  width: 100%;
+}
+
 /* ── 状态变体：只差异颜色，容器尺寸不变，避免布局跳动 ──
    starting / executing / compacting / retrying 用警告色（后台在忙、等待时长不确定；
    retrying 还表示本次请求已失败，需要与“正常推进”区分开）；
@@ -564,6 +570,8 @@
   flex: 0 1 auto;
   min-width: 0;
   flex-shrink: 1000;
+  /* 靠右侧对齐：占满行的状态条里用 auto margin 推到内容列右缘，窄时仍先截断。 */
+  margin-left: auto;
 }
 
 /* 尾部事实后缀（已运行时长 / 重试倒计时 / 上下文压力）：
