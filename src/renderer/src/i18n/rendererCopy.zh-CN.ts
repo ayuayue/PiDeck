@@ -2067,8 +2067,8 @@ export const zhCN = {
 	"minimax.status.outdated": "可覆盖更新",
 	"minimax.title": "导入 MinimaxCode 会话",
 	// 豆包工作（DoubaoWork）：数据目录固定在应用 User Data 下，会话按全局工作区存放。
-	"doubaowork.emptyDesc": "只会扫描豆包工作本地工作区中已落盘的会话，导入后归属当前项目。",
-	"doubaowork.emptyTitle": "没有找到豆包工作会话",
+	"doubaowork.emptyDesc": "只会扫描豆包工作本地工作区中项目目录与当前项目路径匹配的会话。",
+	"doubaowork.emptyTitle": "没有找到当前项目的豆包工作会话",
 	"doubaowork.importCount": "{count} 个可导入会话",
 	"doubaowork.importDone": "导入完成：{imported} 成功，{failed} 失败",
 	"doubaowork.importFailed": "导入豆包工作会话失败：{error}",

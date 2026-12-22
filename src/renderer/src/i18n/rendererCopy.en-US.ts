@@ -2074,8 +2074,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"minimax.status.outdated": "Update available",
 	"minimax.title": "Import MinimaxCode Sessions",
 	// Doubao Work: fixed data dir under Electron user data, global workspace sessions.
-	"doubaowork.emptyDesc": "Scans sessions saved in the local Doubao Work workspace; imported sessions belong to this project.",
-	"doubaowork.emptyTitle": "No Doubao Work sessions found",
+	"doubaowork.emptyDesc": "Only Doubao Work sessions whose project directory matches this project path are listed.",
+	"doubaowork.emptyTitle": "No Doubao Work sessions found for this project",
 	"doubaowork.importCount": "{count} importable sessions",
 	"doubaowork.importDone": "Import finished: {imported} succeeded, {failed} failed",
 	"doubaowork.importFailed": "Failed to import Doubao Work sessions: {error}",

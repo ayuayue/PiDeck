@@ -1,19 +1,21 @@
 import { app } from "electron";
 import { randomUUID } from "node:crypto";
 import { open, rm, utimes } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { DoubaoWorkImportReport, DoubaoWorkImportResult, DoubaoWorkImportStatus, DoubaoWorkSessionSummary } from "../../shared/types";
 import { convertDoubaoWorkSession, convertDoubaoWorkSessionTo } from "./doubaoWorkSessionConvert";
-import { collectDoubaoWorkTrajectories, getDoubaoWorkTargetPath, readDoubaoWorkImportMeta, readDoubaoWorkSession, readDoubaoWorkTrajectoryRecords, resolveDoubaoWorkSessionsRoot, type ParsedDoubaoWorkSession } from "./doubaoWorkSessionSource";
-import { ensureProjectSessionDir } from "./importShared";
+import { collectDoubaoWorkTrajectories, getDoubaoWorkTargetPath, parseDoubaoWorkSourcePath, readDoubaoWorkImportMeta, readDoubaoWorkSession, readDoubaoWorkTrajectoryRecords, resolveDoubaoWorkSessionsRoot, type ParsedDoubaoWorkSession } from "./doubaoWorkSessionSource";
+import { readDoubaoWorkProjectMap } from "./doubaoWorkProjectMap";
+import { ensureProjectSessionDir, normalizePath } from "./importShared";
 import { defaultSessionImportCopy, type SessionImportCopy } from "./SessionImportCopy";
 import { createBufferedLineSink, mapWithConcurrency, renameWithRetry, SESSION_SCAN_CONCURRENCY } from "./sessionSourceHead";
 
 /**
  * 导入豆包工作（DoubaoWork）会话为 pi 原生会话文件。
  *
- * 数据目录固定在应用 User Data 下（见 doubaoWorkSessionSource.resolveDoubaoWorkSessionsRoot），
- * 且会话按全局工作区存放、不按项目路径分目录：扫描列出全部本地会话，导入写入当前项目。
+ * 数据目录固定在应用 User Data 下（见 doubaoWorkSessionSource.resolveDoubaoWorkSessionsRoot）；
+ * 会话文件本身不按项目分目录，项目归属从豆包工作 IndexedDB 项目缓存（doubaoWorkProjectMap）读取，
+ * 扫描只返回 workspace 与当前项目路径匹配的会话，导入写入当前项目。
  * 解析、转换、编排分别落在 doubaoWorkSessionSource / Convert / 本文件。
  */
 export class DoubaoWorkSessionImporter {
@@ -29,7 +31,22 @@ export class DoubaoWorkSessionImporter {
 
 	async scan(projectPath: string): Promise<DoubaoWorkSessionSummary[]> {
 		const files = await collectDoubaoWorkTrajectories(this.sessionsRoot).catch(() => []);
-		const sessions = await mapWithConcurrency(files, SESSION_SCAN_CONCURRENCY, (file) => readDoubaoWorkSession(this.sessionsRoot, file).catch(() => null));
+		if (files.length === 0) return [];
+		// 会话文件不记录项目归属：读豆包工作 IndexedDB 项目缓存（Default/IndexedDB）按 workspace 匹配当前项目。
+		const indexedDbDir = resolve(this.sessionsRoot, "..", "..", "..", "..", "IndexedDB");
+		const workspaceBySession = await readDoubaoWorkProjectMap(indexedDbDir).catch(() => new Map<string, string>());
+		const targetProject = normalizePath(projectPath);
+		const matched = files.filter((file) => {
+			try {
+				const { sessionId } = parseDoubaoWorkSourcePath(this.sessionsRoot, file);
+				const workspace = workspaceBySession.get(sessionId);
+				return Boolean(workspace) && normalizePath(workspace) === targetProject;
+			} catch {
+				return false;
+			}
+		});
+		if (matched.length === 0) return [];
+		const sessions = await mapWithConcurrency(matched, SESSION_SCAN_CONCURRENCY, (file) => readDoubaoWorkSession(this.sessionsRoot, file).catch(() => null));
 		const summaries = await Promise.all(
 			sessions
 				.filter((session): session is ParsedDoubaoWorkSession => Boolean(session))

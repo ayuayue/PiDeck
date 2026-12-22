@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: b022939cb5ee3106f3313376a63989e602a2310fb1d464d66ecf10af73c1da5f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: a0fa444f444861b887e8ce09d808dba6c66f872f04716625c8095f16386f6156（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2074,8 +2074,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"minimax.status.outdated": "可覆蓋更新",
 	"minimax.title": "匯入 MinimaxCode 會話",
 	// 豆包工作（DoubaoWork）：数据目录固定在应用 User Data 下，会话按全局工作区存放。
-	"doubaowork.emptyDesc": "只會掃描豆包工作本地工作區中已落盤的會話，匯入後歸屬當前專案。",
-	"doubaowork.emptyTitle": "沒有找到豆包工作會話",
+	"doubaowork.emptyDesc": "只會掃描豆包工作本地工作區中專案目錄與當前專案路徑匹配的會話。",
+	"doubaowork.emptyTitle": "沒有找到當前專案的豆包工作會話",
 	"doubaowork.importCount": "{count} 個可匯入會話",
 	"doubaowork.importDone": "匯入完成：{imported} 成功，{failed} 失敗",
 	"doubaowork.importFailed": "匯入豆包工作會話失敗：{error}",

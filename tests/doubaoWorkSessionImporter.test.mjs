@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { serialize } from "node:v8";
 
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
@@ -10,7 +11,8 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
  * DoubaoWorkSessionImporter 单测。
  *
  * 豆包工作会话目录 fixture：<root>/<sessionId>/agents/<agentId>/system/{assignment.md,trajectory.jsonl}，
- * 与真实安装一致（不触达用户 AppData）。通过 createTsSandbox 转译 TS 并 mock electron.app.getPath("home")。
+ * 与真实安装一致（不触达用户 AppData）。项目归属来自 IndexedDB 项目缓存，用最小 `.log`
+ * WriteBatch 夹具（V8 序列化快照）覆盖真实读取链路。
  */
 
 function loadImporter(homePath) {
@@ -71,6 +73,50 @@ function writeSession(sessionsRoot, { sessionId = SESSION_ID, agentId = MAIN_AGE
 	return join(systemDir, "trajectory.jsonl");
 }
 
+function encodeVarint(value) {
+	const bytes = [];
+	let n = value;
+	while (n >= 0x80) {
+		bytes.push((n & 0x7f) | 0x80);
+		n = Math.floor(n / 128);
+	}
+	bytes.push(n);
+	return Buffer.from(bytes);
+}
+
+/** 在真实相对路径放一份最小 LevelDB `.log` 项目缓存，供 scan 的 workspace 过滤读取。 */
+function writeProjectCache(home, projects) {
+	const dbDir = join(home, "User Data", "Default", "IndexedDB", "chrome_doubaowork-chat_0.indexeddb.leveldb");
+	mkdirSync(dbDir, { recursive: true });
+	const snapshot = {
+		uid: "test",
+		schema: "conversation-list-data-project-v4",
+		data: {
+			projects: projects.map((project) => ({
+				projectId: project.projectId,
+				name: project.name,
+				conversations: project.conversations.map((conversation) => ({
+					conversation_id: conversation.id,
+					thread_id: conversation.id,
+					extra: JSON.stringify({ agent_task_param: JSON.stringify({ workspace: conversation.workspace, folder_name: project.name }) }),
+				})),
+			})),
+		},
+	};
+	// IndexedDB 值带包装头；扫描器会找 0xFF+version 的 V8 载荷起点。
+	const payload = Buffer.concat([Buffer.alloc(17), serialize(snapshot)]);
+	const key = Buffer.from("project-cache-key");
+	const batchHeader = Buffer.alloc(12);
+	batchHeader.writeBigUInt64LE(1n, 0);
+	batchHeader.writeUInt32LE(1, 8);
+	const entry = Buffer.concat([Buffer.from([1]), encodeVarint(key.length), key, encodeVarint(payload.length), payload]);
+	const batch = Buffer.concat([batchHeader, entry]);
+	const header = Buffer.alloc(7);
+	header.writeUInt16LE(batch.length, 4);
+	header[6] = 1;
+	writeFileSync(join(dbDir, "000001.log"), Buffer.concat([header, batch]));
+}
+
 function readJsonl(file) {
 	return readFileSync(file, "utf8")
 		.split(/\r?\n/)
@@ -90,27 +136,75 @@ test("resolveDoubaoWorkSessionsRoot: 各平台固定目录", () => {
 	assert.ok(linux.startsWith("/home/me/.config-custom/DoubaoWork/"));
 });
 
-test("scan + import: 补首条用户消息、对回时间戳、聚合 toolCall / toolResult 并写头尾行", async () => {
+test("scan + import: 按项目 workspace 过滤、补首条用户消息、对回时间戳、聚合 toolCall / toolResult 并写头尾行", async () => {
 	const home = mkdtempSync(join(tmpdir(), "doubaowork-home-"));
 	try {
 		const sessionsRoot = join(home, "User Data", "Default", ".doubaowork", "agent_mode", "workspace", ".sessions");
 		const trajectoryPath = writeSession(sessionsRoot);
 		// 子代理目录：scan 必须只取 main agent，不重复列出
-		writeSession(sessionsRoot, { agentId: "m_sub", role: "sub_agent", assignment: "## [2026-12-16T08:06:00.000Z] 需求\n子任务", trajectory: [{ role: "assistant", content: "sub" }] });
+		writeSession(sessionsRoot, {
+			agentId: "m_sub",
+			assignment: "# Assignment\n- Agent ID: m_sub\n- Role: sub_agent\n\n## [2026-12-16T08:06:00.000Z] 需求\n子任务",
+			trajectory: [{ role: "assistant", content: "sub" }],
+		});
+		// 同项目下 workspace 残留旧默认聊天目录的会话：应沿用项目真实 workspace 归属
+		const staleId = "38458356401990146";
+		writeSession(sessionsRoot, {
+			sessionId: staleId,
+			agentId: "m_stale",
+			assignment: "# Assignment\n- Agent ID: m_stale\n- Role: main\n\n## [2026-12-04T02:58:47.000Z] 需求\n旧任务",
+			trajectory: [{ role: "assistant", content: "旧任务答复" }],
+		});
+		// 其他项目的会话 + 不属于任何项目的独立聊天
+		const otherProject = "D:\\work\\other";
+		const otherId = "38458373708457474";
+		writeSession(sessionsRoot, {
+			sessionId: otherId,
+			agentId: "m_other",
+			assignment: "# Assignment\n- Agent ID: m_other\n- Role: main\n\n## [2026-12-05T02:00:00.000Z] 需求\n别的项目",
+			trajectory: [{ role: "assistant", content: "别的项目答复" }],
+		});
+		writeSession(sessionsRoot, {
+			sessionId: "38460670149483599",
+			agentId: "m_unmapped",
+			assignment: "# Assignment\n- Agent ID: m_unmapped\n- Role: main\n\n## [2026-12-06T02:00:00.000Z] 需求\n独立聊天",
+			trajectory: [{ role: "assistant", content: "独立聊天答复" }],
+		});
+		writeProjectCache(home, [
+			{
+				projectId: "p1",
+				name: "demo",
+				conversations: [
+					{ id: SESSION_ID, workspace: PROJECT_PATH },
+					{ id: staleId, workspace: "C:\\Users\\me\\DoubaoWork\\chats\\2026-12-04\\new-chat-1" },
+				],
+			},
+			{ projectId: "p2", name: "other", conversations: [{ id: otherId, workspace: otherProject }] },
+		]);
 
 		const { importer, source } = loadImporter(home);
 		const instance = new importer(undefined, sessionsRoot);
 		const sessions = await instance.scan(PROJECT_PATH);
 
-		assert.equal(sessions.length, 1);
-		assert.equal(sessions[0].id, SESSION_ID);
-		assert.equal(sessions[0].sourcePath, trajectoryPath);
-		assert.equal(sessions[0].title, "帮我整理 SQL");
-		assert.equal(sessions[0].preview, "帮我整理 SQL");
-		assert.equal(sessions[0].status, "new");
-		assert.equal(sessions[0].createdAt, T0);
-		assert.equal(sessions[0].updatedAt, T1);
-		assert.ok(sessions[0].messageCount > 0);
+		// 只列出当前项目 workspace 的会话；子代理、其他项目、无项目归属的独立聊天都不出现
+		assert.deepEqual(Array.from(sessions, (session) => session.id).sort(), [SESSION_ID, staleId].sort());
+		const mainSession = sessions.find((session) => session.id === SESSION_ID);
+		assert.ok(mainSession);
+		assert.equal(mainSession.sourcePath, trajectoryPath);
+		assert.equal(mainSession.title, "帮我整理 SQL");
+		assert.equal(mainSession.preview, "帮我整理 SQL");
+		assert.equal(mainSession.status, "new");
+		assert.equal(mainSession.createdAt, T0);
+		assert.equal(mainSession.updatedAt, T1);
+		assert.ok(mainSession.messageCount > 0);
+
+		// 不同项目只看到自己的会话；没有项目归属的会话不会出现在任何项目
+		const otherSessions = await instance.scan(otherProject);
+		assert.deepEqual(
+			Array.from(otherSessions, (session) => session.id),
+			[otherId],
+		);
+		assert.equal((await instance.scan("D:\\work\\empty")).length, 0);
 
 		const report = await instance.import(PROJECT_PATH, [trajectoryPath]);
 		assert.equal(report.imported, 1);
@@ -164,10 +258,10 @@ test("scan + import: 补首条用户消息、对回时间戳、聚合 toolCall /
 
 		// 增量状态：刚导入完成 → current；源文件追加后 → outdated
 		const afterImport = await instance.scan(PROJECT_PATH);
-		assert.equal(afterImport[0].status, "current");
+		assert.equal(afterImport.find((session) => session.id === SESSION_ID).status, "current");
 		writeFileSync(join(sessionsRoot, SESSION_ID, "agents", MAIN_AGENT, "system", "assignment.md"), assignmentText() + "\n## [2026-12-16T09:00:00.000Z] 需求\n再补一条\n", "utf8");
 		const outdated = await instance.scan(PROJECT_PATH);
-		assert.equal(outdated[0].status, "outdated");
+		assert.equal(outdated.find((session) => session.id === SESSION_ID).status, "outdated");
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
