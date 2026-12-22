@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom, useStore } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { AgentBackend, ChatMessage, ComposerAgentMode, FileTreeNode, ImageContent, PiCommand, ResolvedLaunchDefaults, SessionRuntimeTarget, SessionSummary } from "../../../shared/types";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../../shared/imageGenParams";
 import { resolveBusySendDelivery } from "../../../shared/busySendDelivery";
@@ -22,6 +22,7 @@ import {
 	effectiveAgentBackendAtom,
 	enhanceModelAtom,
 	enhanceIncludeContextAtom,
+	hydrateSessionDraftAtom,
 	promptSuggestionEnabledAtom,
 	promptSuggestionModelAtom,
 	imageGenConfigAtom,
@@ -298,6 +299,10 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	const ensureSessionIdRef = useRef(ensureSessionId);
 	ensureSessionIdRef.current = ensureSessionId;
 	const store = useStore();
+	// 跨重启草稿：在首帧绘制前按会话补拉上次退出前的未发送文本，避免输入框先空后跳。
+	useLayoutEffect(() => {
+		if (sessionId) store.set(hydrateSessionDraftAtom, sessionId);
+	}, [sessionId, store]);
 	const record = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const enhanceModelConfig = useAtomValue(enhanceModelAtom);
 	const enhanceIncludeContext = useAtomValue(enhanceIncludeContextAtom);

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 1cb1fc8800eb08cedef5cdcc6e102725651ed6d95d6348aca1752b34051f8146（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 9a7f659563532c987576990fc3b5a476175c4a431ff8d2be4c544a61e0bfb428（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -542,6 +542,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"browser.closeLoadingBody": "關閉此標籤頁會中斷當前網頁的載入。",
 	"tabs.closeDraftTitle": "關閉有草稿的會話？",
 	"tabs.closeDraftBody": "此會話有未傳送的草稿。重新開啟會話即可繼續編輯。",
+	"tabs.hasDraft": "有未傳送的草稿",
 	"tabs.minimizeTitle": "收起 PiDeck 視窗？",
 	"tabs.minimizeConfirm": "收起視窗",
 	"tabs.minimizeDirtyFiles": "{count} 個檔案有未儲存的修改。",
@@ -584,6 +585,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.sessionResourcesReloaded": "重載成功",
 	"app.sessionReloadFailed": "重新載入會話失敗：{error}",
 	"app.scrollToBottom": "移動到最新",
+	"app.scrollToBottomNew": "有新內容，移動到最新",
 	"app.search": "搜尋",
 	"app.searchSessions": "搜尋會話",
 	"app.searchSessionContentUnavailable": "正文搜尋暫不可用，當前僅匹配專案和會話列表。",

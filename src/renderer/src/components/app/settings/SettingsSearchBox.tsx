@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject, type UIEventHandler } from "react";
 import { Search, X } from "lucide-react";
 import type { SettingsSectionId, SettingsTabId } from "../../../atoms";
 import { t } from "../../../i18n";
@@ -23,7 +23,16 @@ type SettingsSearchEntryItem = ReturnType<typeof buildSettingsSearchEntries>[num
  * 查询态由调用方持有（受控）：弹窗壳要在 Esc 时先清搜索再关弹窗，见 DialogContent
  * 的 onEscapeKeyDown。
  */
-export function SettingsSearchBox(props: { entries: readonly SettingsSearchEntryItem[]; tabOrder: readonly SettingsTabId[]; query: string; onQueryChange: (query: string) => void; onPick: (entry: SettingsSearchEntryItem) => void; children: ReactNode }) {
+export function SettingsSearchBox(props: {
+	entries: readonly SettingsSearchEntryItem[];
+	tabOrder: readonly SettingsTabId[];
+	query: string;
+	onQueryChange: (query: string) => void;
+	onPick: (entry: SettingsSearchEntryItem) => void;
+	containerRef?: RefObject<HTMLDivElement | null>;
+	onScrollCapture?: UIEventHandler<HTMLDivElement>;
+	children: ReactNode;
+}) {
 	const [activeIndex, setActiveIndex] = useState(0);
 	const listRef = useRef<HTMLUListElement | null>(null);
 	const query = props.query;
@@ -81,7 +90,7 @@ export function SettingsSearchBox(props: { entries: readonly SettingsSearchEntry
 	};
 
 	return (
-		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+		<div ref={props.containerRef} onScrollCapture={props.onScrollCapture} className="flex min-h-0 min-w-0 flex-1 flex-col">
 			{/* 搜索工具条：内容列顶部，宽度足够让提示文案单行放下（truncate 兜底更窄的窗口）；
 			    完整说明与键盘操作复用 settings.searchHint（也是输入框的 title 悬停提示）。 */}
 			<div className="flex shrink-0 items-center gap-3 border-b border-border-subtle px-4 py-2 max-[820px]:px-3">

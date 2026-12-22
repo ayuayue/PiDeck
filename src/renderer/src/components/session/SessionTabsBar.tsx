@@ -1,8 +1,8 @@
-import { useAtomValue } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { groupAcpTools } from "../../../../shared/acpToolPresets";
 import { Check, ChevronDown, ChevronRight, CircleStop, CircleX, Copy, FileDown, FileText, Fingerprint, Folder, Globe, Link2, ListChecks, MessagesSquare, Pencil, PanelLeft, PanelRight, Pin, PinOff, ListRestart, Play, Plus, RefreshCcw, RotateCw, Star, StarOff, Target, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRecordsAtom, projectInventoryByIdAtom, projectByIdAtomFamily, acpEnabledAtom, acpToolsAtom } from "../../atoms";
+import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRecordsAtom, projectInventoryByIdAtom, projectByIdAtomFamily, acpEnabledAtom, acpToolsAtom, sessionDraftBySessionIdAtomFamily, hydrateSessionDraftAtom } from "../../atoms";
 import { t } from "../../i18n";
 import { displayProjectDirectoryName } from "../../rendererUtils";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
@@ -1029,6 +1029,11 @@ function SessionTab(props: {
 	runControl?: SessionRunControlView;
 }) {
 	const { sessionId, active, pinned, preview, dragging } = props;
+	const store = useStore();
+	// 跨重启草稿：每个打开的 Tab 挂载时就水合本会话草稿，后台 Tab 的草稿点不必等输入框挂载。
+	useEffect(() => {
+		store.set(hydrateSessionDraftAtom, sessionId);
+	}, [sessionId, store]);
 	const record = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const runtime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(sessionId));
 	// 收藏态与收藏页共用同一 atom；每个 Tab 只读一个 Set，写入走同一条 toggle 链路。
@@ -1047,6 +1052,10 @@ function SessionTab(props: {
 		isReloading: props.isReloading,
 	});
 	const title = sessionDisplayName(record?.title, record?.forked) || t("common.untitled");
+	// 未发送草稿标记：订阅本会话草稿切片，只在本 Tab 有草稿时显示一个小圆点。
+	const draft = useAtomValue(sessionDraftBySessionIdAtomFamily(sessionId));
+	const hasDraft = draft.trim().length > 0;
+	const ariaLabel = `${workspaceName ? `${title} — ${workspaceName}` : title}${hasDraft ? ` · ${t("tabs.hasDraft")}` : ""}`;
 	// DSH/生图徽标与计划/目标模式 chip 都是不可压缩的固定宽度内容。
 	// 上限收窄史：峰值 208/256 → 176/224（用户反馈「Tab 变长了」）→ 116/148（再收 1/3）
 	// → 104/132px（视觉上再小一档）。固定开销约 54px（px-2 16 + 状态点 10 + 关闭按钮 16 +
@@ -1062,10 +1071,11 @@ function SessionTab(props: {
 
 	if (props.simple)
 		return (
-			<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" aria-label={workspaceName ? `${title} — ${workspaceName}` : title}>
+			<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" aria-label={ariaLabel}>
 				<SessionActivityIndicator status={status} sessionId={sessionId} busy={props.isRestarting || props.isStopping || props.isReloading} />
 				{pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				<span className="min-w-0 flex-1 truncate font-bold">{title}</span>
+				{hasDraft && <span aria-hidden="true" title={t("tabs.hasDraft")} className="size-1.5 shrink-0 rounded-full bg-warning" />}
 				{record?.backend === "acp" ? (
 					// ACP 会话用工具品牌图标（Claude/Codex/CodeBuddy…），与消息区作者标同源；
 					// 通用「Agent CLI」文字徽标认不出具体 CLI（用户反馈 tab logo 不对）。
@@ -1098,7 +1108,7 @@ function SessionTab(props: {
 					data-close-id={sessionId}
 					aria-selected={active}
 					data-session-id={sessionId}
-					aria-label={workspaceName ? `${title} — ${workspaceName}` : title}
+					aria-label={ariaLabel}
 					draggable
 					onDragStart={props.onDragStart}
 					onDragEnd={props.onDragEnd}
@@ -1170,6 +1180,7 @@ function SessionTab(props: {
 							</span>
 						)}
 						<span className={cn("min-w-0 flex-1 truncate", active ? "font-medium" : "font-normal", preview && "italic")}>{title}</span>
+						{hasDraft && <span aria-hidden="true" title={t("tabs.hasDraft")} className="size-1.5 shrink-0 rounded-full bg-warning" />}
 						{!pinned && (
 							<button
 								type="button"
