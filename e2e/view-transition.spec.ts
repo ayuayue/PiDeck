@@ -3,13 +3,13 @@ import { dirname, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { compile } from "@tailwindcss/node";
 
-test("会话和设置切换时旧快照立即退场，新面板单独淡入", async ({ page }) => {
+test("设置页签切换时旧快照立即退场，新面板单独淡入", async ({ page }) => {
 	// 必须编译后再测：@theme inline reference 不会把缓动变量输出到运行时。
 	const file = resolve("src/renderer/src/styles/tailwind.css");
 	const compiler = await compile(await readFile(file, "utf8"), { base: dirname(file), onDependency() {} });
-	const sessionClass = "[view-transition-name:session-pane]";
-	await page.setContent(`<div class="${sessionClass}">旧会话</div><div class="settings-panel" data-slot="tabs-content">旧设置</div>`);
-	await page.addStyleTag({ content: compiler.build([sessionClass]) });
+	const panelClass = "settings-panel";
+	await page.setContent(`<div class="${panelClass}" data-slot="tabs-content">旧设置</div>`);
+	await page.addStyleTag({ content: compiler.build(["[view-transition-name:settings-panel]"]) });
 	const frames = await page.evaluate(async () => {
 		const root = document.documentElement;
 		root.dataset.vtLocal = "1";
@@ -24,7 +24,7 @@ test("会话和设置切换时旧快照立即退场，新面板单独淡入", as
 				animation.pause();
 				animation.currentTime = ms;
 			}
-			return ["root", "session-pane", "settings-panel"].map((name) => ({
+			return ["root", "settings-panel"].map((name) => ({
 				name,
 				old: Number(getComputedStyle(root, `::view-transition-old(${name})`).opacity),
 				current: Number(getComputedStyle(root, `::view-transition-new(${name})`).opacity),

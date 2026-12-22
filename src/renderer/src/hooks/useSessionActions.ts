@@ -1,7 +1,6 @@
 import type { MutableRefObject } from "react";
 import { useSetAtom } from "jotai";
 import { sessionExportRequestAtom } from "../atoms/session-export-atoms";
-import { runViewTransition } from "../lib/viewTransition";
 import type { AgentBackend, ArchivedPiSession, CreateAnonymousSessionResult, Project, SessionRecord, SessionLaunchPreferences, SessionSummary } from "../../../shared/types";
 import { collectSessionSubtreeIds, getSessionEnvironment } from "../../../shared/sessionIdentity";
 import { isSameSessionPath } from "../agentListDisplay";
@@ -74,10 +73,9 @@ export function useSessionActions(options: UseSessionActionsOptions) {
 	const { openSessionRequestRef, creatingSessionDraftRef, activeProjectId, sessionsProjectId, projects, setActiveProjectId, setCurrentSessionId, getSessionRecord, getProjectSessionRecords, upsertSession, removeSessionState, removeSessionComposerState, closeTabs, refreshProjectSessions, api, showToast } = options;
 
 	function commitSessionSelection(projectId: string, sessionId: string | undefined, scrollToEnd: boolean) {
-		runViewTransition(() => {
-			setActiveProjectId(projectId);
-			setCurrentSessionId(sessionId);
-		}, "local");
+		// 不走原生 View Transition：过渡期会拦截页面点击，双击 Tab/侧栏固定常驻时第二下会被吞掉。
+		setActiveProjectId(projectId);
+		setCurrentSessionId(sessionId);
 		void scrollToEnd;
 	}
 
