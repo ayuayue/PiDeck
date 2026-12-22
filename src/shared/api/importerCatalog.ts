@@ -1,7 +1,7 @@
 /**
  * 统一接口聚合层 · 外部会话导入器清单（IMPORTER_CATALOG）。
  *
- * 12 个导入器（RESEARCH 域盘点）：scan（列举外部源会话）→ import（导入两段式）；
+ * 13 个导入器（RESEARCH 域盘点）：scan（列举外部源会话）→ import（导入两段式）；
  * kimi-work 额外 describe、directory-sessions 额外 listSources。导入器不进 DOMAIN_CATALOG
  * （沉默清单 S4：导入域不占域清单行，由本表承载），通道走 sessions:import* 入口，
  * handler 统一注册在 ipc/sessionIpc.ts。
@@ -22,6 +22,7 @@ export const IMPORTER_CATALOG = [
 	{ id: "kimi", manager: "KimiSessionImporter", ipcFile: ["ipc/sessionIpc.ts"], preloadNamespaces: ["kimiSessions"], channelPrefix: ["kimi-sessions"], capabilities: ["scan", "import"] },
 	{ id: "kimi-work", manager: "KimiWorkSessionImporter", ipcFile: ["ipc/sessionIpc.ts"], preloadNamespaces: ["kimiWorkSessions"], channelPrefix: ["kimi-work-sessions"], capabilities: ["scan", "import", "describe"] },
 	{ id: "minimax", manager: "MiniMaxSessionImporter", ipcFile: ["ipc/sessionIpc.ts"], preloadNamespaces: ["minimaxSessions"], channelPrefix: ["minimax-sessions"], capabilities: ["scan", "import"] },
+	{ id: "doubaowork", manager: "DoubaoWorkSessionImporter", ipcFile: ["ipc/sessionIpc.ts"], preloadNamespaces: ["doubaoworkSessions"], channelPrefix: ["doubaowork-sessions"], capabilities: ["scan", "import"] },
 	{ id: "directory-sessions", manager: "DirectorySessionImporter", ipcFile: ["ipc/sessionIpc.ts"], preloadNamespaces: ["directorySessions"], channelPrefix: ["directory-sessions"], capabilities: ["scan", "import", "listSources"] },
 ] as const satisfies readonly ImporterCatalogEntry[];
 
@@ -43,6 +44,7 @@ export const IMPORTER_FACADE_METHODS = {
 	kimi: ["scan", "import"],
 	"kimi-work": ["scan", "import", "describe"],
 	minimax: ["scan", "import"],
+	doubaowork: ["scan", "import"],
 	"directory-sessions": ["scan", "import", "listSources"],
 } as const satisfies Record<ImporterId, readonly string[]>;
 
@@ -59,5 +61,6 @@ export const IMPORTER_NAMESPACES = {
 	kimi: "kimiSessions",
 	"kimi-work": "kimiWorkSessions",
 	minimax: "minimaxSessions",
+	doubaowork: "doubaoworkSessions",
 	"directory-sessions": "directorySessions",
 } as const satisfies Record<ImporterId, string>;

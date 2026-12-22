@@ -554,12 +554,14 @@ export function App() {
 		importKimiWorkSessionsApi: api.kimiWorkSessions.import,
 		scanMinimaxSessions: api.minimaxSessions.scan,
 		importMinimaxSessionsApi: api.minimaxSessions.import,
+		scanDoubaoWorkSessions: api.doubaoworkSessions.scan,
+		importDoubaoWorkSessionsApi: api.doubaoworkSessions.import,
 		getSettings: api.settings.get,
 		updateSettings: api.settings.update,
 		t,
 	});
 	// 这里只取侧栏/空态要用的打开命令；弹窗本身挂在 AppOverlays，直接吃 importFlow 整组。
-	const { openCodexImport, openClaudeImport, openQoderImport, openOpenCodeImport, openZCodeImport, openWorkBuddyImport, openCodeBuddyImport, openCursorImport, openKimiImport, openKimiWorkImport, openMinimaxImport } = importFlow;
+	const { openCodexImport, openClaudeImport, openQoderImport, openOpenCodeImport, openZCodeImport, openWorkBuddyImport, openCodeBuddyImport, openCursorImport, openKimiImport, openKimiWorkImport, openMinimaxImport, openDoubaoWorkImport } = importFlow;
 
 	// === 外置目录会话导入（目录移动/改名后找回历史）===
 	const directoryImport = useDirectoryImport({

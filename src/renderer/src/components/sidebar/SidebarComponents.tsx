@@ -692,6 +692,8 @@ export function ProjectContextMenu(props: {
 	onImportKimiWorkSessions: () => void;
 	/** 导入 MinimaxCode（CLI）会话；数据目录固定 ~/.minimax/v2/sessions。 */
 	onImportMinimaxSessions: () => void;
+	/** 导入豆包工作（DoubaoWork）会话；数据目录固定在应用 User Data 下。 */
+	onImportDoubaoWorkSessions: () => void;
 	/** 导入其他目录的会话（项目目录被移动/改名后找回历史） */
 	onImportDirectorySessions: () => void;
 	onImportOmpSessions?: () => void;

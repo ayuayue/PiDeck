@@ -394,7 +394,7 @@ type ImportResultLike = {
  * 通用会话导入弹窗：除 Codex（需子代理分组）外的导入源 UI 完全一致，
  * 只有文案前缀与状态文案不同，收敛成一个泛型组件避免逐源复制。
  */
-function SessionImportModal<T extends ImportSessionLike>(props: {
+export function SessionImportModal<T extends ImportSessionLike>(props: {
 	copyPrefix: string;
 	formatStatus: (status: ImportStatusValue) => string;
 	project: Project;

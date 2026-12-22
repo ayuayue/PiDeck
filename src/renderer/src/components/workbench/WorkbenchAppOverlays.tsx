@@ -111,6 +111,8 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 		setKimiWorkImportProject,
 		minimaxImportProject,
 		setMinimaxImportProject,
+		doubaoWorkImportProject,
+		setDoubaoWorkImportProject,
 		codexImportController,
 		claudeImportController,
 		qoderImportController,
@@ -122,6 +124,7 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 		kimiImportController,
 		kimiWorkImportController,
 		minimaxImportController,
+		doubaoWorkImportController,
 	} = importFlow;
 	const { project: directoryImportProject, setProject: setDirectoryImportProject, controller: directoryImportController } = directoryImport;
 	const { overlays, handleFeedbackCreateSession, previewImage, setPreviewImage, externalPathOpenDialog, proxyDialogSessionId, setProxyDialogSessionId, activeProject, currentSessionId, handleAgentSendToSession, editorsOpen, externalEditors, editorsAnchor, editorsTargetPath, workspace } = session;
@@ -274,6 +277,7 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 			{kimiImportProject && <ImportOverlayHost kind="kimi" project={kimiImportProject} controller={kimiImportController} onClose={() => setKimiImportProject(null)} />}
 			{kimiWorkImportProject && <ImportOverlayHost kind="kimiwork" project={kimiWorkImportProject} controller={kimiWorkImportController} onClose={() => setKimiWorkImportProject(null)} />}
 			{minimaxImportProject && <ImportOverlayHost kind="minimax" project={minimaxImportProject} controller={minimaxImportController} onClose={() => setMinimaxImportProject(null)} />}
+			{doubaoWorkImportProject && <ImportOverlayHost kind="doubaowork" project={doubaoWorkImportProject} controller={doubaoWorkImportController} onClose={() => setDoubaoWorkImportProject(null)} />}
 			{directoryImportProject && <ImportOverlayHost kind="directory" project={directoryImportProject} controller={directoryImportController} onClose={() => setDirectoryImportProject(null)} />}
 			<AcpImportModal showToast={events.showToast} />
 

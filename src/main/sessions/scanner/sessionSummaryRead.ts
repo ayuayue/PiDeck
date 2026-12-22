@@ -189,6 +189,7 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 			} else if (entry.type === "cursor_import") source = "cursor";
 			else if (entry.type === "kimi_import") source = "kimi";
 			else if (entry.type === "minimax_import") source = "minimax";
+			else if (entry.type === "doubaowork_import") source = "doubaowork";
 		}
 
 		projectPath ||= entry.cwd || entry.projectPath || entry.header?.cwd || entry.data?.cwd || entry.session?.cwd || entry.data?.session?.cwd;
@@ -368,7 +369,7 @@ export async function listPathSummary(host: SessionSummaryReadHost, filePath: st
 	};
 }
 
-/** 导入器约定文件名：codex_<id>.jsonl / claude_<id>.jsonl / qoder_<id>.jsonl / opencode_<id>.jsonl / zcode_<id>.jsonl / workbuddy_<id>.jsonl / codebuddy_<id>.jsonl / cursor_<id>.jsonl / kimi_<id>.jsonl / kimiwork_<id>.jsonl / minimax_<id>.jsonl。 */
+/** 导入器约定文件名：codex_<id>.jsonl / claude_<id>.jsonl / qoder_<id>.jsonl / opencode_<id>.jsonl / zcode_<id>.jsonl / workbuddy_<id>.jsonl / codebuddy_<id>.jsonl / cursor_<id>.jsonl / kimi_<id>.jsonl / kimiwork_<id>.jsonl / minimax_<id>.jsonl / doubaowork_<id>.jsonl。 */
 function inferSourceFromFileName(filePath: string): NonNullable<SessionSummary["source"]> {
 	const base = basename(filePath).toLowerCase();
 	if (base.startsWith("codex_")) return "codex";
@@ -382,6 +383,7 @@ function inferSourceFromFileName(filePath: string): NonNullable<SessionSummary["
 	if (base.startsWith("kimi_")) return "kimi";
 	if (base.startsWith("kimiwork_")) return "kimiwork";
 	if (base.startsWith("minimax_")) return "minimax";
+	if (base.startsWith("doubaowork_")) return "doubaowork";
 	return "pi";
 }
 

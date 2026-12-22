@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 608f01d828032254cc30730c74b827a502dbb9318b5cf572dcbf8e76f83dd62d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: ad7c30e5f1044db33978b5e44ab0fd28d8bb8637a082eea198aa7e83ece3a2b7（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1883,6 +1883,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionSource.kimi": "Kimi Code",
 	"sessionSource.kimiwork": "Kimi Work",
 	"sessionSource.minimax": "MinimaxCode",
+	"sessionSource.doubaowork": "豆包工作",
 	"sessionBackend.pi": "Pi",
 	"sessionBackend.dsh": "DSH",
 	"sessionBackend.imagegen": "生圖",
@@ -2072,6 +2073,21 @@ export const zhTW: Record<TranslationKey, string> = {
 	"minimax.status.new": "未匯入",
 	"minimax.status.outdated": "可覆蓋更新",
 	"minimax.title": "匯入 MinimaxCode 會話",
+	// 豆包工作（DoubaoWork）：数据目录固定在应用 User Data 下，会话按全局工作区存放。
+	"doubaowork.emptyDesc": "只會掃描豆包工作本地工作區中已落盤的會話，匯入後歸屬當前專案。",
+	"doubaowork.emptyTitle": "沒有找到豆包工作會話",
+	"doubaowork.importCount": "{count} 個可匯入會話",
+	"doubaowork.importDone": "匯入完成：{imported} 成功，{failed} 失敗",
+	"doubaowork.importFailed": "匯入豆包工作會話失敗：{error}",
+	"doubaowork.importSelected": "匯入 {count}",
+	"doubaowork.importing": "匯入中…",
+	"doubaowork.scanFailed": "掃描豆包工作會話失敗：{error}",
+	"doubaowork.scanning": "正在掃描豆包工作會話…",
+	"doubaowork.selectNone": "取消全選",
+	"doubaowork.status.current": "已是最新",
+	"doubaowork.status.new": "未匯入",
+	"doubaowork.status.outdated": "可覆蓋更新",
+	"doubaowork.title": "匯入豆包工作會話",
 	// Kimi Work（kimi-desktop 桌面版）：数据目录不固定，弹窗头部展示探测结果并支持手动指定。
 	"kimiwork.title": "匯入 Kimi Work 會話",
 	"kimiwork.sourceLabel": "資料目錄：",
@@ -4655,6 +4671,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"menu.importKimi": "匯入 Kimi Code 會話",
 	"menu.importKimiWork": "匯入 Kimi Work 會話",
 	"menu.importMinimax": "匯入 MinimaxCode 會話",
+	"menu.importDoubaoWork": "匯入豆包工作會話",
 	"menu.importDirectorySessions": "匯入其他目錄的會話",
 	"menu.importOmp": "匯入 omp 會話",
 	"menu.filterSessions": "過濾歷史記錄",

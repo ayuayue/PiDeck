@@ -27,6 +27,7 @@ export type SessionImportersIpcDeps = Pick<
 	| "kimiSessionImporter"
 	| "kimiWorkSessionImporter"
 	| "minimaxSessionImporter"
+	| "doubaoWorkSessionImporter"
 	| "directorySessionImporter"
 	| "appLogger"
 	| "getMainWindow"
@@ -47,6 +48,7 @@ export function registerSessionImportersIpc(deps: SessionImportersIpcDeps): void
 		kimiSessionImporter,
 		kimiWorkSessionImporter,
 		minimaxSessionImporter,
+		doubaoWorkSessionImporter,
 		directorySessionImporter,
 		appLogger,
 		getMainWindow,
@@ -272,6 +274,29 @@ export function registerSessionImportersIpc(deps: SessionImportersIpcDeps): void
 		if (!isLocalProject(project)) throw new Error("UNSUPPORTED_PROJECT_LOCATION");
 		const result = await minimaxSessionImporter.import(project.path, sourcePaths);
 		void appLogger.info("session", "MinimaxCode sessions imported", {
+			projectId,
+			sourceCount: sourcePaths.length,
+			imported: result.imported,
+		});
+		return result;
+	});
+	// ── 豆包工作（DoubaoWork）会话导入 ──────────────────────────────────
+	// 数据目录固定在应用 User Data 下（Windows：%LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/...）；
+	// 会话按全局工作区存放，不按项目路径分目录，扫描列出全部本地会话。
+	ipcMain.handle(ipcChannels.doubaoworkSessionsScan, async (_event, projectId: string) => {
+		const project = projectStore.get(projectId);
+		if (!project) throw new Error(`Project not found: ${projectId}`);
+		if (!isLocalProject(project)) throw new Error("UNSUPPORTED_PROJECT_LOCATION");
+		const result = await doubaoWorkSessionImporter.scan(project.path);
+		void appLogger.debug("session", "DoubaoWork sessions scanned", { projectId, count: result.length });
+		return result;
+	});
+	ipcMain.handle(ipcChannels.doubaoworkSessionsImport, async (_event, projectId: string, sourcePaths: string[]) => {
+		const project = projectStore.get(projectId);
+		if (!project) throw new Error(`Project not found: ${projectId}`);
+		if (!isLocalProject(project)) throw new Error("UNSUPPORTED_PROJECT_LOCATION");
+		const result = await doubaoWorkSessionImporter.import(project.path, sourcePaths);
+		void appLogger.info("session", "DoubaoWork sessions imported", {
 			projectId,
 			sourceCount: sourcePaths.length,
 			imported: result.imported,

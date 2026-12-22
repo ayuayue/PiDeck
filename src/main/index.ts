@@ -392,6 +392,7 @@ import { CursorSessionImporter } from "./sessions/CursorSessionImporter";
 import { KimiSessionImporter } from "./sessions/KimiSessionImporter";
 import { KimiWorkSessionImporter } from "./sessions/KimiWorkSessionImporter";
 import { MinimaxSessionImporter } from "./sessions/MinimaxSessionImporter";
+import { DoubaoWorkSessionImporter } from "./sessions/DoubaoWorkSessionImporter";
 import { DirectorySessionImporter } from "./sessions/DirectorySessionImporter";
 import { normalizeSessionPathKey } from "./sessions/directorySessionImport";
 import { SettingsStore } from "./settings/SettingsStore";
@@ -779,6 +780,8 @@ let kimiSessionImporter: KimiSessionImporter;
 let kimiWorkSessionImporter: KimiWorkSessionImporter;
 /** MinimaxCode（CLI）会话导入；数据目录固定 ~/.minimax，无探测链。 */
 let minimaxSessionImporter: MinimaxSessionImporter;
+/** 豆包工作（DoubaoWork）会话导入；数据目录固定在应用 User Data 下。 */
+let doubaoWorkSessionImporter: DoubaoWorkSessionImporter;
 /** 外置目录会话导入（项目目录移动/改名后找回历史）；只建 catalog 引用，不复制文件。 */
 let directorySessionImporter: DirectorySessionImporter;
 let settingsStore: SettingsStore;
@@ -3159,6 +3162,7 @@ function registerIpc() {
 		kimiWorkSessionImporter,
 		mainCopy: mainCopy as (key: string, params?: Record<string, string | number>) => string,
 		minimaxSessionImporter,
+		doubaoWorkSessionImporter,
 		notifyCatalogRefreshed,
 		openCodeSessionImporter,
 		projectPathsForContentSearch,
@@ -3469,6 +3473,7 @@ app
 			kimiSessionImporter,
 			kimiWorkSessionImporter,
 			minimaxSessionImporter,
+			doubaoWorkSessionImporter,
 			directorySessionImporter,
 			settingsStore,
 			securityStore,

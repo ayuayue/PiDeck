@@ -397,6 +397,47 @@ export type MinimaxImportReport = {
 	imported: number;
 	failed: number;
 };
+
+// ── DoubaoWork Session Import Types ─────────────────────────────────
+// 豆包工作（DoubaoWork）：会话位于应用 User Data 下
+//   %LOCALAPPDATA%/DoubaoWork/User Data/Default/.doubaowork/agent_mode/workspace/.sessions/<id>/
+// 每个会话的 agents/<agentId>/system 下含 assignment.md（用户需求 + 时间戳）与
+// trajectory.jsonl（OpenAI 风格消息流）；会话按全局工作区存放，不按项目路径分目录。
+
+/** 豆包工作会话导入状态：未导入 / 已是最新 / 源更新后可覆盖。 */
+export type DoubaoWorkImportStatus = "new" | "current" | "outdated";
+
+export type DoubaoWorkSessionSummary = {
+	id: string;
+	sourcePath: string;
+	targetPath: string;
+	cwd: string;
+	title: string;
+	preview: string;
+	createdAt: number;
+	updatedAt: number;
+	messageCount: number;
+	status: DoubaoWorkImportStatus;
+	sourceSize: number;
+	importedSourceMtime?: number;
+};
+
+export type DoubaoWorkImportResult = {
+	id: string;
+	sourcePath: string;
+	targetPath?: string;
+	title?: string;
+	success: boolean;
+	overwritten?: boolean;
+	messageCount?: number;
+	error?: string;
+};
+
+export type DoubaoWorkImportReport = {
+	results: DoubaoWorkImportResult[];
+	imported: number;
+	failed: number;
+};
 //
 // 场景：项目目录被移动/改名后，pi 会话仍按「旧 cwd 的 encoded 分组目录」留在
 // ~/.pi/agent/sessions 下，与新项目的路径不再匹配 → 侧栏看不到历史。

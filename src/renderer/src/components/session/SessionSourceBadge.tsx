@@ -35,6 +35,7 @@ const SOURCE_LABELS: Record<SessionSource, string> = {
 	kimi: t("sessionSource.kimi"),
 	kimiwork: t("sessionSource.kimiwork"),
 	minimax: t("sessionSource.minimax"),
+	doubaowork: t("sessionSource.doubaowork"),
 };
 
 const SOURCE_TONES: Record<SessionSource, string> = {
@@ -59,6 +60,8 @@ const SOURCE_TONES: Record<SessionSource, string> = {
 	kimiwork: "border-muted-foreground/40 text-muted-foreground",
 	// MinimaxCode（CLI）采用官方声波渐变标，徽标框走中性色
 	minimax: "border-muted-foreground/40 text-muted-foreground",
+	// 豆包工作无公开品牌 SVG，用中性色 + 自绘「D」字形标记（与 zcode / workbuddy 同一惯例）
+	doubaowork: "border-muted-foreground/40 text-muted-foreground",
 };
 
 /**
@@ -77,6 +80,15 @@ function BrandMark(props: { brand: BrandKey; className?: string }) {
 		return (
 			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
 				<path fill="currentColor" d="M4 3h16v3.2L10.8 16H20v5H4v-3.2L13.2 8H4z" />
+			</svg>
+		);
+	}
+
+	if (props.brand === "doubaowork") {
+		// 豆包工作无随包品牌 SVG：中性色 + 自绘「D」字形标记，与 zcode / workbuddy 同惯例。
+		return (
+			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
+				<path fill="currentColor" d="M4 3h7c4.4 0 8 3.6 8 8s-3.6 8-8 8H4V3zm3.4 3.2v9.6H11c2.8 0 4.8-2 4.8-4.8S13.8 6.2 11 6.2H7.4z" />
 			</svg>
 		);
 	}

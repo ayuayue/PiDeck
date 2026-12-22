@@ -1,6 +1,6 @@
 import type { Project } from "../../../../shared/types";
 
-type ImportSource = "codex" | "claude" | "qoder" | "opencode" | "zcode" | "workbuddy" | "codebuddy" | "cursor" | "kimi" | "kimiwork" | "minimax";
+type ImportSource = "codex" | "claude" | "qoder" | "opencode" | "zcode" | "workbuddy" | "codebuddy" | "cursor" | "kimi" | "kimiwork" | "minimax" | "doubaowork";
 
 type ProjectMenuHost = {
 	projects: {
@@ -37,6 +37,7 @@ export function projectImportHandlers(project: Project, host: ProjectMenuHost) {
 		onImportKimiSessions: importSource("kimi"),
 		onImportKimiWorkSessions: importSource("kimiwork"),
 		onImportMinimaxSessions: importSource("minimax"),
+		onImportDoubaoWorkSessions: importSource("doubaowork"),
 		onImportDirectorySessions: run(() => host.projects.importDirectorySessions(project)),
 		onImportOmpSessions: run(() => host.projects.importOmpSessions(project)),
 	};

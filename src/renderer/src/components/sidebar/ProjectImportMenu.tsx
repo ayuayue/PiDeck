@@ -18,6 +18,7 @@ type ProjectImportActions = {
 	onImportKimiSessions: () => void;
 	onImportKimiWorkSessions: () => void;
 	onImportMinimaxSessions: () => void;
+	onImportDoubaoWorkSessions: () => void;
 	onImportDirectorySessions: () => void;
 	onImportOmpSessions?: () => void;
 };
@@ -43,6 +44,7 @@ export function ProjectImportMenu(props: ProjectImportActions) {
 				<DropdownMenuItem onSelect={props.onImportKimiSessions}>{t("menu.importKimi")}</DropdownMenuItem>
 				<DropdownMenuItem onSelect={props.onImportKimiWorkSessions}>{t("menu.importKimiWork")}</DropdownMenuItem>
 				<DropdownMenuItem onSelect={props.onImportMinimaxSessions}>{t("menu.importMinimax")}</DropdownMenuItem>
+				<DropdownMenuItem onSelect={props.onImportDoubaoWorkSessions}>{t("menu.importDoubaoWork")}</DropdownMenuItem>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem onSelect={props.onImportDirectorySessions}>{t("menu.importDirectorySessions")}</DropdownMenuItem>
 				<OmpImportMenuEntry onImport={props.onImportOmpSessions} />
