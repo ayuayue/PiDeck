@@ -65,6 +65,13 @@ function isMessageShape(value: unknown): value is ChatMessage {
 	return value !== null && typeof value === "object" && typeof Reflect.get(value, "id") === "string" && typeof Reflect.get(value, "role") === "string";
 }
 
+/** 独立历史没有 pi 条目表，消息自身 id 就是稳定的窗口身份；旧文件读取时也按同一规则补全。 */
+function withEntryIdentity(message: ChatMessage): ChatMessage {
+	const entryId = message.meta?.entryId;
+	if (typeof entryId === "string" && entryId.length > 0) return message;
+	return { ...message, meta: { ...message.meta, entryId: message.id } };
+}
+
 /** 读文件头部窗口（不存在/不可读返回 null）。 */
 async function readHead(file: string, bytes: number): Promise<string | null> {
 	let handle;
@@ -193,6 +200,7 @@ export class ImageSessionStore {
 
 	/** 把待落盘消息里的内联图片换成 blob 引用；图片落盘失败时该条被丢弃（不回退写 base64）。 */
 	private async toStoredMessage(message: ChatMessage): Promise<ChatMessage> {
+		message = withEntryIdentity(message);
 		const images = message.images;
 		if (!images || images.length === 0) return message;
 		const stored: ImageContent[] = [];
@@ -259,7 +267,7 @@ export class ImageSessionStore {
 			for (const line of lines) {
 				try {
 					const parsed: unknown = JSON.parse(line);
-					if (isMessageShape(parsed)) messages.push(parsed);
+					if (isMessageShape(parsed)) messages.push(withEntryIdentity(parsed));
 				} catch {
 					// 单行损坏不应阻断整段历史
 				}
