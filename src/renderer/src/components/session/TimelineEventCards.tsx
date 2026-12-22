@@ -144,20 +144,21 @@ export const ThinkingBlock = memo(
 				    预览嵌在同一行里，不再给 SingleLinePreview 第二道光带，避免叠扫。 */}
 							{props.isStreaming && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[300px] animate-thinking-sweep motion-reduce:animate-none bg-[linear-gradient(90deg,transparent,color-mix(in_srgb,var(--color-bg-app)_55%,transparent),transparent)]" />}
 							<Brain size={16} className="thinking-row-icon shrink-0" aria-hidden="true" />
-							{/* 文本段：「思考了 Xs」（14px）与折叠预览（12px 等宽）必须共基线，否则预览
-						    比左侧文本高约 3px（原理解释见 RowText）。chevron 是盒子，self-center。 */}
+							{/* 文本段：「思考了」（14px 标题档）与耗时（12px 详情档）、折叠预览（12px 等宽）必须共基线，
+						    否则预览比左侧文本高约 3px（原理解释见 RowText）。chevron 是盒子，self-center。
+						    耗时与工具行的耗时同档同色（详情档 + tertiary），避免两行同类信息一粗一细。 */}
 							<RowText className="flex-[1_1_auto]">
 								{(hasEnded || props.isStreaming) && props.startedAt ? (
-									<small className="shrink-0 text-chat-row tabular-nums text-text-faint">
+									<small className="shrink-0 whitespace-nowrap text-chat-row tabular-nums text-text-faint">
+										{t("thinking.durationPrefix")}
 										{hasEnded ? (
-											t("thinking.duration", { duration: durationText })
+											<span className="text-chat-detail tabular-nums text-text-tertiary">{durationText}</span>
 										) : (
-											// 流式中：思考未结束，用同一「思考了 Xs」文案 + LiveDuration 实时跳动，
+											// 流式中：思考未结束，用同一「思考了 + 耗时」结构 + LiveDuration 实时跳动，
 											// 思考结束只是数字冻结，不会出现前缀/文案整体蹦出。
-											<>
-												{t("thinking.durationPrefix")}
+											<span className="text-chat-detail tabular-nums text-text-tertiary">
 												<LiveDuration startedAt={props.startedAt} isStreaming />
-											</>
+											</span>
 										)}
 									</small>
 								) : null}

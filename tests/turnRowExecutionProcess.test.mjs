@@ -81,6 +81,7 @@ test("execution summary aligns with the answer and wraps whole stats before a si
 	assert.doesNotMatch(html, /rounded-/);
 	assert.equal(html.match(/h-px flex-1 bg-border-subtle/g)?.length, 1);
 	assert.match(html, /execution-summary-stats[^"]*flex-wrap/);
+	assert.match(html, /execution-summary-title[^"]*text-chat-row/, "摘要标题必须与下级组头同档（text-chat-row），不能比它小一档");
 	assert.ok(html.indexOf("execution-summary-title") < html.indexOf("h-px flex-1"));
 	assert.match(html, /animate-pideck-spin/);
 	assert.match(html, /timeline.processGroup.running.read/);

@@ -55,9 +55,9 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 			title={props.expanded ? t("common.collapse") : t("common.expand")}
 		>
 			<ChevronRight size={14} aria-hidden="true" className={cn("mt-[3px] shrink-0 text-text-tertiary transition-transform duration-base ease-out-quint motion-reduce:transition-none", props.expanded && "rotate-90")} />
-			<span className="execution-summary-stats flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-				<span className={cn("execution-summary-title inline-flex items-center gap-1.5 font-medium group-hover:text-text-primary", (activity || props.expanded) && "text-text-primary")}>
-					{activity && <LoaderCircle size={13} aria-hidden="true" className="shrink-0 text-[var(--color-tool)] animate-pideck-spin" />}
+			<span className="execution-summary-stats flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
+				<span className={cn("execution-summary-title inline-flex items-baseline gap-1.5 text-chat-row font-medium group-hover:text-text-primary", (activity || props.expanded) && "text-text-primary")}>
+					{activity && <LoaderCircle size={13} aria-hidden="true" className="shrink-0 self-center text-[var(--color-tool)] animate-pideck-spin" />}
 					{title}
 				</span>
 				{stats.map((stat) => (
