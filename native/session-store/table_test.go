@@ -19,6 +19,24 @@ func mustParse(t *testing.T, line string) displayEntry {
 	return entry
 }
 
+func TestProcessBoundaries(t *testing.T) {
+	for _, tc := range []struct{ fields, want string }{
+		{`"stopReason":"stop"`, "stop"},
+		{`"stopReason":"toolUse","content":[{"type":"text","text":"step"},{"type":"toolCall"}]`, "text"},
+		{`"stopReason":"toolUse","content":[{"type":"toolCall"}]`, ""},
+		{`"stopReason":"toolUse","content":"done"`, "stop"},
+	} {
+		e := mustParse(t, `{"type":"message","id":"m","message":{"role":"assistant",`+tc.fields+`}}`)
+		got := ""
+		if e.ProcessBoundary != nil {
+			got = *e.ProcessBoundary
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.fields, got, tc.want)
+		}
+	}
+}
+
 func TestParseIndexEntryReadsNestedMessageFields(t *testing.T) {
 	entry := mustParse(t, `{"id":"a1","parentId":"root","type":"message","message":{"role":"assistant","provider":"anthropic","model":"claude-3","toolName":"read","id":"m-1","timestamp":1735689600000}}`)
 	if entry.ID != "a1" || entry.ParentID == nil || *entry.ParentID != "root" || entry.Type != "message" {

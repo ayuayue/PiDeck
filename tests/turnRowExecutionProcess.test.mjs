@@ -103,7 +103,7 @@ test("execution fold renders thinking as collapsed CoT steps", () => {
 
 	const cards = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
 	assert.match(cards, /defaultExpanded\?: boolean/);
-	assert.match(cards, /useState\(props\.defaultExpanded \?\? false\)/);
+	assert.ok(cards.includes('expanded = props.defaultExpanded ?? false, setExpanded] = useReadingState("expanded", props.messageId)'));
 	assert.doesNotMatch(cards, /if \(props\.isStreaming\) setExpanded\(true\)/);
 	// 折叠预览与「思考了 Xs」同一行，不再落到下方虚线框
 	assert.match(cards, /!expanded && \(?/);

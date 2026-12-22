@@ -16,9 +16,13 @@ class PromptDeliveryUnknownError extends Error {
  * 这条是「确定没送到」，必须留着等可投递时再发。
  */
 class PromptDeferralError extends Error {
-	constructor(message: string) {
+	/** 为什么不可投递（宿主给的 kind）：abort 在飞时与压缩期的后续处理不同（如 retry 节奏）。 */
+	readonly kind: string | undefined;
+
+	constructor(message: string, kind?: string) {
 		super(message);
 		this.name = "PromptDeferralError";
+		this.kind = kind;
 	}
 }
 

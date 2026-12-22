@@ -24,6 +24,7 @@ function loadRespondingIndicator() {
 		stubs: {
 			react: { memo: (component) => component, useCallback: (callback) => callback, useEffect: () => {}, useMemo: (factory) => factory(), useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
 			"../../lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
+			"./timeline/useReadingState": { useReadingState: () => [undefined, () => {}] },
 			"./turn/ProcessEntryReturnToStart": { ProcessEntryReturnToStart: () => null },
 			"./turn/useProcessEntryStickyHeader": { useProcessEntryStickyHeader: () => {} },
 			"lucide-react": { AlertTriangle: () => null, Brain: () => null, ChevronDown: () => null, ChevronRight: () => null, ChevronUp: () => null, RefreshCw: () => null },
@@ -164,7 +165,7 @@ test("ThinkingBlock 折叠态把耗时和预览放在同一行，流式默认单
 	const block = cardsSource.match(/function ThinkingBlock[\s\S]*?\n\t\},\n/)?.[0] ?? "";
 	assert.ok(block, "ThinkingBlock must exist");
 	// 对齐 dsh-web：默认永远收起；流式不 setExpanded(true)，点开才展开正文
-	assert.match(block, /useState\(props\.defaultExpanded \?\? false\)/);
+	assert.ok(block.includes('expanded = props.defaultExpanded ?? false, setExpanded] = useReadingState("expanded", props.messageId)'));
 	assert.doesNotMatch(block, /defaultExpanded \?\? Boolean\(props\.isStreaming\)/);
 	assert.doesNotMatch(block, /if \(props\.isStreaming\) setExpanded\(true\)/);
 	assert.doesNotMatch(block, /if \(props\.endedAt\)/);

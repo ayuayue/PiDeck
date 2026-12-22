@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 784e6d675f552e1e35eae4a5ea3c55853a353a4b0feadd008b1a0135f599106f（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 82c7af6fc138367d1ff38670340a17e2118e5e9ebb248e2067b15d289d5c1d7e（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import type { MainProcessTranslationKey } from "./mainProcessCopy";
 
@@ -40,6 +40,8 @@ export const mainProcessZhTW: Record<MainProcessTranslationKey, string> = {
 	// 压缩期间的投递：不是失败，消息会留在本地队列等压缩结束（见 shared/types/session.ts 的 PromptDeferral）。
 	// 桌面端不会直接把这条弹给用户（它有自己的排队提示），保留给 Web / 飞书这类只拿稳定文案的调用方。
 	"diagnostic.compactionInProgress": "會話正在壓縮上下文，本次訊息未傳送，壓縮結束後請重試。",
+	// abort 在飞期间的投递：同压缩期，留在本地队列表等停止落定后自动补发。
+	"diagnostic.abortInProgress": "會話正在停止，本次訊息尚未傳送，停止完成後會重新投遞。",
 	"diagnostic.promptModelMismatch": "會話選擇的模型 {expected} 當前不可用，已阻止本次傳送（執行時實際使用 {actual}）。請先在模型選擇器裡重新選擇該會話的模型。",
 	"diagnostic.promptDeliveryUnknown": "訊息接收結果未知。請先檢查當前會話，避免重複傳送；必要時重啟 Agent。",
 	"diagnostic.commandFailed": "命令執行失敗。",
@@ -61,6 +63,8 @@ export const mainProcessZhTW: Record<MainProcessTranslationKey, string> = {
 	"sessionCommand.runtimeUnavailable": "當前會話沒有可用的執行例項，請重新開啟會話。",
 	"sessionCommand.runtimeChanged": "會話執行例項已發生變化，請重試剛才的操作。",
 	"sessionCommand.runtimeBusy": "會話正在處理其他操作，請稍後重試。",
+	// abort RPC 要等 pi 真的空闲才回包；工具（bash / 脚本）卡住时可能十几秒，这段告知用户在等什么。
+	"sessionCommand.abortTakingLong": "正在停止：當前工具仍在執行或收尾，停下來可能還需幾秒。",
 	"sessionCommand.reloadResourcesBusy": "請先停止當前回答或等待壓縮完成，再重新載入擴充套件與技能。",
 	"sessionCommand.reloadResourcesUnsupported": "當前會話不支援熱重載擴充套件與技能。",
 	"sessionCommand.commandFailed": "會話操作失敗，請重試。",

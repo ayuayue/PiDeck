@@ -91,6 +91,7 @@ import { PASTE_TO_FILE_MIN_CHARS } from "../rendererUtils";
 import { resolveBackendSwitchDefaults } from "../utils/backendSwitchDefaults";
 import { GUIDE_BOOTSTRAP_SESSION_ID, readWelcomeDshModelPreference, readWelcomeModelPreference, resolveGuidePageBackend, resolveNewSessionTarget, type NewSessionBackendTarget } from "../utils/chatSessionBootstrap";
 import { expandSessionReferences } from "../sending/outgoingExpansion";
+import { armAbortSlowNotice } from "../utils/abortSlowNotice";
 import { showNotice } from "../utils/notice";
 import { requireSessionCommand, toSessionRuntimeTarget } from "../utils/sessionCommands";
 import { collectReservedCommandNames, needsTemplateRefetch } from "../utils/reservedCommandNames";
@@ -1162,7 +1163,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		[sessionId, store],
 	);
 
-	const send = useSessionSend({
+	const { send, resetActiveSend, getActiveSendRequestId } = useSessionSend({
 		sessionId,
 		sendPrompt: (input) => desktopApi.sessions.sendPrompt(input),
 		// 引导页首次发送：把本页当前后端选择（含 ACP 工具）带给创建链路，
@@ -1347,14 +1348,22 @@ export function useSessionComposerController(options: UseSessionComposerControll
 			// 用户意图先落地（先于 IPC）：与 useSessionRunControl.abortAgent 同口径——
 			// abort 结算后队列不得自动续发；会话再次变忙时由 useQueuedPrompt 自动解除。
 			suppressQueuedDrain?.(sessionId);
-			requireSessionCommand(await desktopApi.sessions.abortRuntime(target));
+			const activeSendRequestId = getActiveSendRequestId(sessionId);
+			const clearSlowNotice = armAbortSlowNotice(showNotice);
+			try {
+				requireSessionCommand(await desktopApi.sessions.abortRuntime(target));
+			} finally {
+				clearSlowNotice();
+			}
+			// 只复位停止开始时捕获的那条发送；旧发送或 abort 回包不能覆盖后来开始的发送。
+			resetActiveSend(sessionId, activeSendRequestId);
 		} catch (error) {
 			// abort 失败必须可见：之前这里直接 throw 变成未处理 rejection，
 			// 用户点停止后毫无反馈、agent 继续运行，表现为「停止不了」。
 			// 异常常驻提示，直到用户手动关闭。
 			showNotice(error instanceof Error ? error.message : String(error), Number.POSITIVE_INFINITY);
 		}
-	}, [runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
+	}, [getActiveSendRequestId, resetActiveSend, runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
 
 	const acknowledgeUnknownDelivery = useCallback(() => {
 		setSendStateAtom({ sessionId, state: { status: "idle" } });

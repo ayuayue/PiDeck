@@ -2,8 +2,8 @@
  * F8 · preload 暴露面快照守卫（TEST-PLAN §F8，6 例=4 正+2 负）。
  *
  * 捕获 src/preload/index.ts 经 contextBridge 实际暴露的 piDesktop API，对
- * 86 命名空间清单与每命名空间方法清单做 sha256 快照（A10：暴露面零变化），
- * 并核对数量锚点（sessions 122 / config 55 / git 71 / app 34）与订阅形态。
+ * 87 命名空间清单与每命名空间方法清单做 sha256 快照（A10：暴露面零变化），
+ * 并核对数量锚点（sessions 124 / config 56 / git 71 / app 34）与订阅形态。
  * 摘要来源：T7 只读探针实测（2026-10-14；2026-10-16 合并刷新随 dev 演进重算：
  * yaoPrompts 方法与 sessions.searchContent、skillHub.onInstallProgress 入场，命名空间数不变；
  * 2026-10-17 再刷新：files.searchContent（file-index 工作区文件内容检索）入场，命名空间/方法数锚点不变；
@@ -73,7 +73,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const NS_LIST_SHA256 = "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79ab4f5a77";
+const NS_LIST_SHA256 = "4cb7a495d756a7cf7de98bc515297847398c5cfdf52dae9b8c73aadd6bd608fa";
 // #520：sessions 新增安全分享 prepare/save/release 三个方法，其他命名空间不变。
 // #546：sessions 新增 gtdState / gtdPatch（GTD 分诊账本），其他命名空间不变。
 // Cmd/Ctrl+W 新增 terminal.liveCount，统计当前工作区实例的存活终端；其余暴露面不变。
@@ -82,8 +82,11 @@ const NS_LIST_SHA256 = "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79
 // Merge refresh: dev's acp.fetchToolUsage plus mobile settings.mobilePairing and sessions.countDiscoveredAcp.
 // 2026-12-16 #737：acp 新增 scanProjectSessions / importSessions（原生 ACP 外部会话按需扫描与接入），其余命名空间不变。
 // 2026-12-18：config 新增 piResourcesSetPackageResource。剔除后摘要回到上一快照。
-const FULL_METHODS_SHA256 = "830ccf68c728a641bd24bdd12b9e1ebc4d692c29bf5f675e1a030a08f4280304";
-const NAMESPACE_COUNT = 86;
+// 2026-12-19：sessions.touchUiRequest（提问卡输入时续期兜底超时）入场，sessions 123→124。
+// 2026-12-19 dev 对齐：合入 countDiscoveredAcp（归 catalog），此处回溯摘要同时刷新，方法数锚点维持 124。
+// dev 新增 doubaoworkSessions（扫描/导入）和 settings 的原始配置读取、远程电脑连接与会话流。
+const FULL_METHODS_SHA256 = "c9f46226d54458b26b1023ecda137ff6d7a90f3e1987a6a5f0346428b591f10a";
+const NAMESPACE_COUNT = 87;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
 function assertValidCapture(capture) {
@@ -124,41 +127,59 @@ const sortedKeys = (obj) => Object.keys(obj).sort();
 
 const api = capturePreloadApi();
 const namespaces = sortedKeys(api);
-const methodLines = namespaces.map((ns) => `${ns}=${sortedKeys(api[ns]).join(",")}`);
+const priorNamespaces = namespaces.filter((ns) => ns !== "doubaoworkSessions");
 
-test("F8-1 preload 顶层命名空间数 === 86 且排序清单摘要零漂移", () => {
+/** 全量与历史快照共用排序规则，只按完整方法名剔除已核对的新增项。 */
+function snapshotLines(names, exclude = []) {
+	return names.map((ns) => {
+		const methods = sortedKeys(api[ns]).filter((method) => !exclude.includes(`${ns}.${method}`));
+		return `${ns}=${methods.join(",")}`;
+	});
+}
+const methodLines = snapshotLines(namespaces);
+
+test(`F8-1 preload 顶层命名空间数 === ${NAMESPACE_COUNT} 且排序清单摘要零漂移`, () => {
 	assert.equal(namespaces.length, NAMESPACE_COUNT, `命名空间数 ${namespaces.length} ≠ ${NAMESPACE_COUNT}`);
 	assert.equal(sha256(namespaces.join(",")), NS_LIST_SHA256, "命名空间清单摘要漂移：preload 暴露面发生变化（A10 红线）");
+	assert.equal(priorNamespaces.length, 86);
+	assert.equal(sha256(priorNamespaces.join(",")), "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79ab4f5a77");
 });
 
-test("F8-2 每命名空间排序方法清单摘要零漂移", () => {
+test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => {
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
+	assert.equal(typeof api.sessions.touchUiRequest, "function");
+	const touch = "sessions.touchUiRequest";
+	assert.equal(sha256(snapshotLines(namespaces, [touch]).join(";")), "20da39c2804b34e31af6a04e6e5a013933c3c534fc409caf4aeab6b8604e09f2", "仅剔除 touch 后必须回到 dev 暴露面");
+	assert.deepEqual(sortedKeys(api.doubaoworkSessions), ["import", "scan"]);
+	assert.equal(typeof api.doubaoworkSessions.scan, "function");
+	assert.equal(typeof api.doubaoworkSessions.import, "function");
+	const settingsAdded = ["getRaw", "remoteComputers", "pairRemoteComputer", "removeRemoteComputer", "remoteComputerState", "remoteComputerMessages", "remoteComputerPrompt", "openRemoteComputerStream", "closeRemoteComputerStream", "onRemoteComputerStream"];
+	for (const method of settingsAdded) assert.equal(typeof api.settings[method], "function", `settings.${method}`);
+	const devMethods = settingsAdded.map((method) => `settings.${method}`);
+	const previousDigest = (exclude) => sha256(snapshotLines(priorNamespaces, [...devMethods, ...exclude]).join(";"));
 	assert.equal(typeof api.acp.fetchToolUsage, "function");
 	assert.equal(typeof api.acp.scanProjectSessions, "function");
 	assert.equal(typeof api.acp.importSessions, "function");
 	assert.equal(typeof api.settings.mobilePairing, "function");
-	const previousDigest = (exclude) =>
-		sha256(
-			namespaces
-				.map(
-					(ns) =>
-						`${ns}=${sortedKeys(api[ns])
-							.filter((method) => !exclude.includes(`${ns}.${method}`))
-							.join(",")}`,
-				)
-				.join(";"),
-		);
 	const added = ["config.piResourcesSetPackageResource", "settings.mobileApk", "settings.pendingMobilePairingApproval", "settings.answerMobilePairingApproval", "settings.onMobilePairingApproval", "settings.onMobilePairingApprovalDismiss"];
 	assert.equal(typeof api.config.piResourcesSetPackageResource, "function");
 	assert.equal(typeof api.settings.mobileApk, "function");
-	assert.equal(previousDigest(added), "2b300fce71c257e878a4b3fd94a2a8104d8cf1807d410327cd6f9a3f25c82512");
-	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", ...added]), "06a3c604a49570da13dc01eb5a1ceee11226f07e915cbf762932fe098660ae59");
-	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", "settings.mobilePairing", ...added]), "9e1905242dcaf409c33bc76a55fc4a298b6e5d2416cf1b81a37f8c0c11f4f67f");
-	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", "settings.mobilePairing", "acp.fetchToolUsage", ...added]), "f7e3f67023d4b640dfef2e572b1310940fa0634615f44cda1c664de0f6e175bf");
+	// 每一代都同时验证 #748 带 touch 的快照和 dev 原有的不带 touch 的快照。
+	const checkBaseline = (exclude, withTouch, withoutTouch) => {
+		assert.equal(previousDigest(exclude), withTouch);
+		assert.equal(previousDigest([...exclude, touch]), withoutTouch);
+	};
+	checkBaseline([], "b5413cd37897c6a0d4ab022c56c91cd9ad370441434566f39c0251f6c36caccf", "830ccf68c728a641bd24bdd12b9e1ebc4d692c29bf5f675e1a030a08f4280304");
+	checkBaseline(added, "5093b88ea70c2c4c4be920a7c9f8112fe0fcffe8e751ff6bd54818a52ababf42", "2b300fce71c257e878a4b3fd94a2a8104d8cf1807d410327cd6f9a3f25c82512");
+	const acpImport = [...added, "acp.scanProjectSessions", "acp.importSessions"];
+	checkBaseline(acpImport, "985b3fa71ceb1a26943be747a9b769f4498135f2db19055e78995399ad23c747", "06a3c604a49570da13dc01eb5a1ceee11226f07e915cbf762932fe098660ae59");
+	const mobile = [...acpImport, "settings.mobilePairing"];
+	checkBaseline(mobile, "c8a629d183ae5e98fbed96d1014c9c6aabc64cfe6287b462c095edc0646fbfab", "9e1905242dcaf409c33bc76a55fc4a298b6e5d2416cf1b81a37f8c0c11f4f67f");
+	checkBaseline([...mobile, "acp.fetchToolUsage"], "919a40a6e389c3881073153758523d8e89a6762156e9863141c5fe3795fa4ba8", "f7e3f67023d4b640dfef2e572b1310940fa0634615f44cda1c664de0f6e175bf");
 });
 
-test("F8-3 数量锚点：sessions 123 / config 56 / git 71 / app 34", () => {
-	assert.equal(Object.keys(api.sessions).length, 123, "sessions 方法数漂移");
+test("F8-3 数量锚点：sessions 124 / config 56 / git 71 / app 34", () => {
+	assert.equal(Object.keys(api.sessions).length, 124, "sessions 方法数漂移");
 	assert.equal(Object.keys(api.config).length, 56, "config 方法数漂移");
 	assert.equal(Object.keys(api.git).length, 71, "git 方法数漂移");
 	assert.equal(Object.keys(api.app).length, 34, "app 方法数漂移");

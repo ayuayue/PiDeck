@@ -42,6 +42,7 @@ type displayEntry struct {
 	CustomType          *string         `json:"customType,omitempty"`
 	CustomDisplay       *bool           `json:"customDisplay,omitempty"`
 	Role                *string         `json:"role,omitempty"`
+	ProcessBoundary     *string         `json:"processBoundary,omitempty"`
 	ToolName            *string         `json:"toolName,omitempty"`
 	MessageID           *string         `json:"messageId,omitempty"`
 	MessageTimestamp    *float64        `json:"messageTimestamp,omitempty"`
@@ -224,6 +225,37 @@ func jsonlMessageText(raw json.RawMessage) string {
 	return out.String()
 }
 
+// 同 sessionEntryParsing.processBoundaryOf，只保留分隔信息，不把助手正文写入索引。
+func processBoundary(message map[string]json.RawMessage) *string {
+	reason, _ := rawString(message, "stopReason")
+	if reason == "stop" {
+		return optionalString("stop")
+	}
+	var text string
+	hasText, hasCall := false, false
+	if json.Unmarshal(message["content"], &text) == nil {
+		hasText = strings.TrimSpace(text) != ""
+	} else {
+		var blocks []struct {
+			Type string
+			Text string
+		}
+		_ = json.Unmarshal(message["content"], &blocks)
+		for _, block := range blocks {
+			hasText = hasText || (block.Type == "text" && strings.TrimSpace(block.Text) != "")
+			hasCall = hasCall || block.Type == "toolCall"
+		}
+	}
+	api, _ := rawString(message, "api")
+	if reason == "toolUse" && (!hasCall || (api == "kimi-import" && hasText)) {
+		return optionalString("stop")
+	}
+	if hasText {
+		return optionalString("text")
+	}
+	return nil
+}
+
 // parseIndexEntry 解析单行 JSONL；损坏行 / 缺 id 返回 false（TS 的 null）。
 func parseIndexEntry(line string, offset int64, byteLength int64) (displayEntry, bool) {
 	trimmed := strings.TrimSuffix(line, "\r")
@@ -308,6 +340,7 @@ func parseIndexEntry(line string, offset int64, byteLength int64) (displayEntry,
 		if role, ok := rawString(message, "role"); ok {
 			entry.Role = optionalString(role)
 			if role == "assistant" {
+				entry.ProcessBoundary = processBoundary(message)
 				provider, hasProvider := rawString(message, "provider")
 				modelID, hasModel := rawString(message, "model")
 				if hasProvider && hasModel && provider != "" && modelID != "" {

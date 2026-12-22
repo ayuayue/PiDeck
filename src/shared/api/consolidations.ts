@@ -124,6 +124,7 @@ export const SESSIONS_SUBDOMAINS = {
 		"searchDshPluginMarket",
 		"sendPrompt",
 		"sendUiResponse",
+		"touchUiRequest",
 		"setDshCredential",
 		"setRuntimeModel",
 		"setRuntimePermission",

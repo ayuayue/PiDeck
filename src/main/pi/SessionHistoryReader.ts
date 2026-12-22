@@ -13,7 +13,7 @@ import { stoppedMessageFingerprint, type StoppedMessageIdentity } from "./stoppe
 import { isRoleMessageRole } from "./sessionEntryIds";
 import { applySessionContextEdits, collectSessionContextEdits, deriveSessionHistoryMetadata, extractResendContent, messageIndexFromEntryOffset, type SessionContextEditsDetail, type SessionContextEditsSummary, syntheticHistoryEntryId } from "./sessionReader/sessionMessageProjection";
 import { OUTLINE_DIRECTORY_LIMIT, OUTLINE_SEARCH_MAX_LINE_BYTES, hydrateOutlineText } from "./sessionReader/sessionOutlineText";
-import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extractMessagePreviewFromLine, indexPreviewOf, isDisplayableCustomEntryType, isRecord, parseIndexTableRows, readString, type SessionDisplayReadOptions, stripLeadingRefBlocks } from "./sessionReader/sessionEntryParsing";
+import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extractMessagePreviewFromLine, indexPreviewOf, isDisplayableCustomEntryType, isRecord, parseIndexTableRows, processBoundaryOf, readString, type SessionDisplayReadOptions, stripLeadingRefBlocks } from "./sessionReader/sessionEntryParsing";
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
@@ -66,8 +66,9 @@ export type SessionDisplayEntry = {
 	customType?: string;
 	/** custom_message 条目的 display 标志：false = 内部上下文注入（不画卡片，但仍是回合边界） */
 	customDisplay?: boolean;
-	/** 消息角色（user/assistant/…）：轮次分页按 user 消息切轮次边界，建索引时顺手捕获 */
 	role?: string;
+	/** 回复或过程组的分界，独立于当前页。 */
+	processBoundary?: "text" | "stop";
 	/** 消息条目的 message.toolName：文件汇总按「是否文件类工具」预判前先过滤掉大体量非文件工具结果 */
 	toolName?: string;
 	/** 子代理推导候选行：保留消息体定向读取，不按 activeBranch 过滤。 */
@@ -1006,8 +1007,7 @@ export class SessionHistoryReader {
 				assistantModel,
 				thinkingLevel,
 				role: typeof message?.role === "string" ? message.role : undefined,
-				// toolName 同样在建索引时顺手捕获：文件汇总只需要 write/edit/create/patch
-				// 的工具结果，有了它就不必把 read/bash 的大体积结果读进内存再丢弃。
+				processBoundary: processBoundaryOf(message),
 				toolName: readString(message, "toolName"),
 				messageId: typeof message?.id === "string" ? message.id : undefined,
 				messageTimestamp: typeof message?.timestamp === "number" ? message.timestamp : typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : undefined,

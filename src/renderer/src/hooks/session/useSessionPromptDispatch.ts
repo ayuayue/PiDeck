@@ -104,7 +104,7 @@ export function useSessionPromptDispatch({ store, setSessionDraft, currentSessio
 				// 宿主判定「此刻不可投递」（压缩上下文）：消息确定没送到，不能当失败，
 				// 也不能当未知——调用方据此把快照留在队列里等下一次投递机会。
 				if (result.deferral) {
-					throw new PromptDeferralError(localizedError);
+					throw new PromptDeferralError(localizedError, result.deferral);
 				}
 				throw new Error(localizedError);
 			}
