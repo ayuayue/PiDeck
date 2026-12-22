@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { applyLiteMode, liteModeHiddenModulesAreKnown, LITE_MODE_HIDDEN_MODULES, LITE_MODE_IDLE_KEEP_COUNT, LITE_MODE_IDLE_TIMEOUT_MIN, normalizeLiteMode } = loadTsCommonJs("src/shared/liteMode.ts");
+const { applyLiteMode, filterLiteModeOverriddenPatch, liteModeHiddenModulesAreKnown, LITE_MODE_HIDDEN_MODULES, LITE_MODE_IDLE_KEEP_COUNT, LITE_MODE_IDLE_TIMEOUT_MIN, normalizeLiteMode, pickLiteModeOverriddenFields, restoreLiteModeOverriddenFields } = loadTsCommonJs("src/shared/liteMode.ts");
 const { createDefaultAppSettings } = loadTsCommonJs("src/shared/types/settings.ts");
 const { planIdleAgentRelease } = loadTsCommonJs("src/main/sessions/IdleAgentReleaser.ts");
 
@@ -149,4 +149,99 @@ test("非法开关不落盘", async (t) => {
 	await store.load();
 	await store.update({ liteMode: "yes" });
 	assert.equal(store.get().liteMode, false);
+});
+
+test("极简开启时保存草稿覆盖值不会污染磁盘，关掉后原值回来", async (t) => {
+	const { SettingsStore, filePath } = makeStore(t);
+	writeFileSync(
+		filePath,
+		JSON.stringify({
+			standbyRuntimeEnabled: true,
+			promptSuggestionEnabled: true,
+			autoSessionTitle: true,
+			announcementNotificationEnabled: true,
+			idleAgentAutoRelease: false,
+			idleAgentKeepCount: 4,
+			idleAgentTimeoutMin: 10,
+			hiddenModules: ["git"],
+		}),
+	);
+	const store = new SettingsStore();
+	await store.load();
+	// 模拟设置页草稿：打开极简后 applyLiteMode 叠出的整份覆盖值随保存一起提交
+	const overlaidDraft = applyLiteMode({ ...store.get(), liteMode: true });
+	await store.update(overlaidDraft);
+	const onDisk = JSON.parse(readFileSync(filePath, "utf8"));
+	assert.equal(onDisk.liteMode, true);
+	assert.equal(onDisk.standbyRuntimeEnabled, true);
+	assert.equal(onDisk.promptSuggestionEnabled, true);
+	assert.equal(onDisk.autoSessionTitle, true);
+	assert.equal(onDisk.announcementNotificationEnabled, true);
+	assert.equal(onDisk.idleAgentAutoRelease, false);
+	assert.equal(onDisk.idleAgentKeepCount, 4);
+	assert.equal(onDisk.idleAgentTimeoutMin, 10);
+	assert.deepEqual(onDisk.hiddenModules, ["git"], "用户原本隐藏的项保留，极简并入项不落盘");
+
+	await store.update({ liteMode: false });
+	const restored = store.get();
+	assert.equal(restored.standbyRuntimeEnabled, true);
+	assert.equal(restored.promptSuggestionEnabled, true);
+	assert.equal(restored.autoSessionTitle, true);
+	assert.equal(restored.announcementNotificationEnabled, true);
+	assert.equal(restored.idleAgentAutoRelease, false);
+	assert.equal(restored.idleAgentKeepCount, 4);
+	assert.equal(restored.idleAgentTimeoutMin, 10);
+	assert.deepEqual(JSON.parse(JSON.stringify(restored.hiddenModules)), ["git"]);
+});
+
+test("极简开启时仍可调整非极简模块的隐藏项", async (t) => {
+	const { SettingsStore, filePath } = makeStore(t);
+	writeFileSync(filePath, JSON.stringify({ hiddenModules: ["pet"] }));
+	const store = new SettingsStore();
+	await store.load();
+	await store.update({ liteMode: true });
+	const overlaid = store.get();
+	assert.ok(overlaid.hiddenModules.includes("respondingTips") === false);
+	await store.update({ hiddenModules: [...overlaid.hiddenModules, "respondingTips"] });
+	const onDisk = JSON.parse(readFileSync(filePath, "utf8"));
+	assert.deepEqual([...onDisk.hiddenModules].sort(), ["pet", "respondingTips"]);
+});
+
+test("取原值 / 恢复覆盖字段：关掉开关回到开启前快照", () => {
+	const raw = { ...base(), liteMode: false, hiddenModules: ["pet"] };
+	const snapshot = pickLiteModeOverriddenFields(raw);
+	const overlaid = applyLiteMode({ ...raw, liteMode: true });
+	const restored = restoreLiteModeOverriddenFields({ ...overlaid, liteMode: false }, snapshot);
+	assert.equal(restored.liteMode, false);
+	assert.equal(restored.standbyRuntimeEnabled, true);
+	assert.equal(restored.promptSuggestionEnabled, true);
+	assert.equal(restored.autoSessionTitle, true);
+	assert.equal(restored.announcementNotificationEnabled, true);
+	assert.equal(restored.idleAgentAutoRelease, false);
+	assert.equal(restored.idleAgentKeepCount, 3);
+	assert.equal(restored.idleAgentTimeoutMin, 10);
+	assert.deepEqual(JSON.parse(JSON.stringify(restored.hiddenModules)), ["pet"]);
+});
+
+test("filterLiteModeOverriddenPatch 仅在极简生效时剥离覆盖字段", () => {
+	const current = { ...base(), liteMode: false };
+	const patch = { liteMode: true, standbyRuntimeEnabled: false, autoSessionTitle: false, hiddenModules: ["git", "pet", "respondingTips"] };
+	const filtered = filterLiteModeOverriddenPatch(patch, current);
+	assert.deepEqual(Object.keys(filtered).sort(), ["hiddenModules", "liteMode"]);
+	assert.deepEqual(JSON.parse(JSON.stringify(filtered.hiddenModules)), ["git", "respondingTips"], "只保留磁盘原本隐藏的 git 与非极简的 respondingTips");
+
+	const offPatch = { liteMode: false, standbyRuntimeEnabled: true, hiddenModules: ["git"] };
+	assert.equal(filterLiteModeOverriddenPatch(offPatch, { ...base(), liteMode: true }), offPatch);
+});
+
+test("getRaw 返回磁盘原值，get 叠加极简覆盖", async (t) => {
+	const { SettingsStore, filePath } = makeStore(t);
+	writeFileSync(filePath, JSON.stringify({ autoSessionTitle: true, hiddenModules: ["git"] }));
+	const store = new SettingsStore();
+	await store.load();
+	await store.update({ liteMode: true });
+	assert.equal(store.getRaw().autoSessionTitle, true);
+	assert.equal(store.get().autoSessionTitle, false);
+	assert.deepEqual(JSON.parse(JSON.stringify(store.getRaw().hiddenModules)), ["git"]);
+	assert.ok(store.get().hiddenModules.includes("pet"));
 });

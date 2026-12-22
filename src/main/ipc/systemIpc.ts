@@ -878,7 +878,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 
-	ipcMain.handle(ipcChannels.settingsGet, () => settingsStore.get());
+	ipcMain.handle(ipcChannels.settingsGet, (_event, raw?: boolean) => (raw ? settingsStore.getRaw() : settingsStore.get()));
 
 	const applySettingsUpdate = async (patch: Partial<AppSettings>, prevSettings: AppSettings, settings: AppSettings) => {
 		// 全局快捷键覆盖：保存后立即刷新主进程生效绑定，无需重启即可用新键（见 appShortcuts.ts）

@@ -28,7 +28,7 @@ import { useGitModels } from "./settings/gitModels.ts";
 import { formatSettingsUnsavedMessage, summarizeSettingsUnsavedChanges } from "./settings/unsavedChangesSummary.ts";
 import { UpdateInstallUnsavedDialog } from "./settings/UpdateInstallUnsavedDialog.tsx";
 import type { AppSettings, AppInfo, AvailableModel, PiInstallation, PiInstallStatus, PiUpdateCheckResult, PiCliUpdateResult, Project } from "../../../../shared/types";
-import { applyLiteMode } from "../../../../shared/liteMode";
+import { useLiteModeDraft } from "./settings/useLiteModeDraft";
 import { useSettingsTabMemory } from "./settings/useSettingsTabMemory";
 
 // ── 各 tab 内容 lazy 加载：首开只下载壳 + 当前 tab 的 chunk（qrcode/表格/日志查看器等
@@ -334,6 +334,9 @@ function SettingsModalContent(props: SettingsModalProps) {
 	useSettingsFocus(activeTab, transitionToTab, persistTab);
 	// ── 全局设置草稿：进入弹框时快照 props.settings，所有修改在 draft 上操作，保存时统一提交 ──
 	const [draftSettings, setDraftSettings] = useState<AppSettings>(() => deepClone(props.settings));
+	/** 与 draftSettings 同步的 ref：updateDraft 里同步计算极简开关切换后的草稿，避免闭包读到旧值。 */
+	const draftRef = useRef(draftSettings);
+	const { applyDraft, resetDraft, resolveLiteToggle } = useLiteModeDraft(draftRef, setDraftSettings, props.settings.liteMode === true);
 	/** 打开弹框时的原始设置快照（磁盘基准），用于取消回退与脏检测对比。 */
 	const baseSnapshotRef = useRef<AppSettings>(deepClone(props.settings));
 	// baseSnapshotRef 是 ref（lint 规范不入 useMemo 依赖），saveAll 推进基准后 draftSettings
@@ -376,15 +379,14 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const [petTabResetKey, setPetTabResetKey] = useState(0);
 
 	/** 更新草稿；脏字段由 useMemo 按真实差异推导，无需手动登记（改回原值自动变干净）。 */
-	const updateDraft = useCallback((patch: Partial<AppSettings>) => {
-		setDraftSettings((prev) => {
+	const updateDraft = useCallback(
+		(patch: Partial<AppSettings>) => {
+			const prev = draftRef.current;
 			const next = { ...prev, ...patch };
-			// 极简开关一拨，草案立刻叠上覆盖值，被接管的行显示生效值而不是磁盘原值。
-			// 关掉开关只清 liteMode；被覆盖字段的磁盘原值要等保存后主进程 get() 不再叠加才回来。
-			if ("liteMode" in patch) return applyLiteMode(next);
-			return next;
-		});
-	}, []);
+			applyDraft(resolveLiteToggle(prev, next, patch) ?? next);
+		},
+		[applyDraft, resolveLiteToggle],
+	);
 
 	/**
 	 * 把 WSL 相关字段的草稿差异先落盘（检测环境前必须调用）。
@@ -503,7 +505,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 
 	/** 取消全部修改：将草稿回退到初始快照，丢弃所有未保存变更（含视觉桥/生图草稿与各 tab 局部编辑态） */
 	const cancelAll = () => {
-		setDraftSettings(deepClone(baseSnapshotRef.current));
+		resetDraft(deepClone(baseSnapshotRef.current));
 		restoreAppearanceFromSnapshot();
 		visionDraft.reset();
 		setPerAreaFontSize(baseSnapshotRef.current.uiFontSize !== null || baseSnapshotRef.current.tabBarFontSize !== null || baseSnapshotRef.current.chatFontSize !== null || baseSnapshotRef.current.inputFontSize !== null);

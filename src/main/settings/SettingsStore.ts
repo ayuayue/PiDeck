@@ -31,7 +31,7 @@ import { sanitizeAcpToolConfigDefaults, sanitizeAcpTools } from "../acp/acpToolC
 import { normalizeFontSizeMode, normalizeOptionalFontSizeMode } from "../../shared/fontSize";
 import { normalizeChatLineHeightMode } from "../../shared/chatLineHeight";
 import { clampSessionTabMaxWidth, SESSION_TAB_MAX_WIDTH_DEFAULT } from "../../shared/sessionTabWidth";
-import { applyLiteMode, normalizeLiteMode } from "../../shared/liteMode";
+import { applyLiteMode, filterLiteModeOverriddenPatch, normalizeLiteMode } from "../../shared/liteMode";
 import { getAppLogger } from "../logging/sharedLogger";
 import { normalizeRemoteProjectTrustRecords } from "../remote/RemoteProjectTrust";
 import { setConfiguredGitPath } from "../git/gitExecutable";
@@ -858,12 +858,15 @@ export class SettingsStore {
 		void this.save().catch(() => undefined);
 	}
 
+	/** 磁盘原值（不叠加极简模式覆盖）：设置草稿恢复用户原值用。 */
+	getRaw() {
+		const computed = readPiAgentShowThinking();
+		return computed !== undefined ? { ...this.settings, showThinking: computed } : { ...this.settings };
+	}
 	get() {
 		// showThinking 由 pi agent 的 hideThinkingBlock 动态决定，每次 get() 都重新读取。
 		// 极简模式同在读取边界叠加：磁盘仍是用户原值，关掉开关后下一轮 get() 不再覆盖。
-		const computed = readPiAgentShowThinking();
-		const base = computed !== undefined ? { ...this.settings, showThinking: computed } : { ...this.settings };
-		return applyLiteMode(base);
+		return applyLiteMode(this.getRaw());
 	}
 
 	async update(patch: SettingsPatch | SettingsChange) {
@@ -1250,8 +1253,9 @@ export class SettingsStore {
 			safePatch.themeScheduleLightStart = schedule.lightStart;
 			safePatch.themeScheduleDarkStart = schedule.darkStart;
 		}
-		// 所有字段都被去重剔除后没有可写内容，整批为空时跳过写盘。
-		return Object.keys(safePatch).length ? safePatch : undefined;
+		// 极简模式生效时草稿覆盖值不落盘；所有字段被剔除后整批为空则跳过写盘。
+		const normalized = filterLiteModeOverriddenPatch(safePatch, current);
+		return Object.keys(normalized).length ? normalized : undefined;
 	}
 
 	/**

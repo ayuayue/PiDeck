@@ -200,6 +200,7 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 
 		settings: {
 			get: async (): Promise<AppSettings> => ({ ...previewSettings }),
+			getRaw: async (): Promise<AppSettings> => ({ ...previewSettings }),
 			update: async (patch): Promise<AppSettings> => {
 				previewSettings = { ...previewSettings, ...patch };
 				return { ...previewSettings };

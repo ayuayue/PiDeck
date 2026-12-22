@@ -14,7 +14,7 @@
  * 时读这份覆盖后的值（与它们原本的生效时机一致）；闲置释放、公告、入口隐藏
  * 读的就是同一份，下一轮即生效。
  */
-import { HIDEABLE_MODULE_IDS, type HideableModuleId } from "./hiddenModules";
+import { HIDEABLE_MODULE_IDS, normalizeHiddenModules, type HideableModuleId } from "./hiddenModules";
 
 /**
  * 极简模式并入隐藏的模块。不含 `respondingTips`：那只是几行文案，藏了不省内存。
@@ -80,4 +80,61 @@ export function isLiteModeOverridden(settings: { liteMode?: boolean }, field: Li
 export function liteModeHiddenModulesAreKnown(): boolean {
 	const known = new Set<string>(HIDEABLE_MODULE_IDS);
 	return LITE_MODE_HIDDEN_MODULES.every((id) => known.has(id));
+}
+
+/** 极简模式覆盖字段的用户原值快照（隐藏模块拷贝一份，避免引用共享）。 */
+export type LiteModeOverriddenValues = {
+	standbyRuntimeEnabled?: boolean;
+	promptSuggestionEnabled?: boolean;
+	autoSessionTitle: boolean;
+	announcementNotificationEnabled: boolean;
+	idleAgentAutoRelease: boolean;
+	idleAgentKeepCount: number;
+	idleAgentTimeoutMin: number;
+	hiddenModules: string[];
+};
+
+/** 取出极简模式覆盖字段的当前值，供草稿在开关切换时恢复用户原值。 */
+export function pickLiteModeOverriddenFields(settings: LiteModeSettings): LiteModeOverriddenValues {
+	const values: LiteModeOverriddenValues = {
+		autoSessionTitle: settings.autoSessionTitle,
+		announcementNotificationEnabled: settings.announcementNotificationEnabled,
+		idleAgentAutoRelease: settings.idleAgentAutoRelease,
+		idleAgentKeepCount: settings.idleAgentKeepCount,
+		idleAgentTimeoutMin: settings.idleAgentTimeoutMin,
+		hiddenModules: [...(settings.hiddenModules ?? [])],
+	};
+	if (settings.standbyRuntimeEnabled !== undefined) values.standbyRuntimeEnabled = settings.standbyRuntimeEnabled;
+	if (settings.promptSuggestionEnabled !== undefined) values.promptSuggestionEnabled = settings.promptSuggestionEnabled;
+	return values;
+}
+
+/** 把极简模式覆盖字段恢复成给定快照；未出现在快照里的可选字段回落为未设置。 */
+export function restoreLiteModeOverriddenFields<T extends LiteModeSettings>(settings: T, values: LiteModeOverriddenValues | null | undefined): T {
+	if (!values) return settings;
+	const restored: T = { ...settings, ...values, hiddenModules: [...values.hiddenModules] };
+	if (!("standbyRuntimeEnabled" in values)) delete restored.standbyRuntimeEnabled;
+	if (!("promptSuggestionEnabled" in values)) delete restored.promptSuggestionEnabled;
+	return restored;
+}
+
+/**
+ * 写入边界过滤：极简模式生效时，渲染层草稿里的覆盖值不能落盘。
+ * 标量覆盖字段直接丢弃；`hiddenModules` 只保留用户自己的改动——
+ * 磁盘上原本已隐藏的项继续保留，只剥离极简模式并入的项。
+ */
+export function filterLiteModeOverriddenPatch<T extends Partial<LiteModeSettings>>(patch: T, current: LiteModeSettings): T {
+	const nextLite = "liteMode" in patch ? patch.liteMode === true : current.liteMode === true;
+	if (!nextLite) return patch;
+	const next: Record<string, unknown> = { ...patch };
+	for (const field of LITE_MODE_OVERRIDDEN_FIELDS) {
+		if (field === "hiddenModules") continue;
+		delete next[field];
+	}
+	if ("hiddenModules" in next) {
+		const raw = new Set(current.hiddenModules ?? []);
+		const lite = new Set<string>(LITE_MODE_HIDDEN_MODULES);
+		next.hiddenModules = normalizeHiddenModules(next.hiddenModules).filter((id) => !lite.has(id) || raw.has(id));
+	}
+	return next as T;
 }
