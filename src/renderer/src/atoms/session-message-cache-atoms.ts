@@ -83,10 +83,17 @@ export const cacheSessionMessagesAtom = atom(
 			return false;
 		}
 
-		// 防止空/较少 disk 响应清空或退化已有 runtime 缓存（匿名会话切回场景）：
-		// 当 disk 来源的消息数 ≤ cache 中已有消息数时，视为 stale 空读或退化读，直接跳过；
-		// 仅当 disk 携带严格更多的消息（如补齐窗口前的历史）时才允许写入。
+		// 防止迟到的 disk 响应清空/覆盖已有 runtime 缓存：
+		// - runtime 缓存非空时一律拒绝非 force 的 disk 写入。fork 换代后时间线挂载与首个
+		//   runtime 快照存在竞态：磁盘页若晚一步返回（页长可能大于尾部窗口），会把 source
+		//   切回 disk，之后所有增量 agents:message flush 都因 source!=="runtime" 被丢弃，
+		//   直到回合结束的整窗重载才一次性补齐——表现为「正在执行但会话流不加载」。
+		//   历史前缀需要靠翻页/prepend 加载，不能靠整页覆盖运行时窗口。
+		// - 其它非 disk 来源仍按旧规则拒绝空/退化 disk 读（匿名会话切回场景）。
 		// force：用户刚改过 JSONL（编辑/删除/重发），disk 才是权威，必须覆盖 runtime。
+		if (!input.force && input.source === "disk" && current?.source === "runtime" && current.messages.length > 0) {
+			return false;
+		}
 		if (!input.force && input.source === "disk" && current?.source !== "disk" && current?.messages?.length >= input.messages.length) {
 			return false;
 		}

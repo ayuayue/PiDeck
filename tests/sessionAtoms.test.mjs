@@ -363,15 +363,18 @@ test("force disk write replaces a live runtime cache after history mutation", ()
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].messages[0].text, "edited");
 });
 
-test("allows a richer disk write to replace a leaner runtime cache", () => {
-	// If disk has strictly more messages than the runtime cache, the overwrite is
-	// real progress (e.g. runtime missed early windowed messages), so allow it.
+test("a late disk page cannot replace a non-empty runtime cache (fork mount race)", () => {
+	// fork 换代后时间线挂载会发起初始磁盘读；若首个 runtime 快照已先到，迟到的磁盘页
+	// 即使条数更多也不能把 source 切回 disk——否则后续增量 agents:message flush 全部
+	// 被丢弃，界面表现为「正在执行但会话流不加载」，直到回合结束整窗重载才补齐。
 	const atoms = loadAtoms();
 	const store = createStore();
 	store.set(atoms.cacheSessionMessagesAtom, {
 		sessionId: "session-b",
 		messages: [{ id: "r1", role: "assistant", text: "live" }],
 		source: "runtime",
+		windowStart: 2,
+		cardCount: 1,
 	});
 	const applied = store.set(atoms.cacheSessionMessagesAtom, {
 		sessionId: "session-b",
@@ -381,9 +384,14 @@ test("allows a richer disk write to replace a leaner runtime cache", () => {
 		],
 		source: "disk",
 		expectedRevision: 0,
+		page: { total: 20, nextBefore: 0 },
 	});
-	assert.equal(applied, true);
-	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-b"].messages.length, 2);
+	assert.equal(applied, false);
+	const entry = store.get(atoms.sessionMessagesCacheAtom)["session-b"];
+	assert.equal(entry.source, "runtime");
+	assert.equal(entry.messages.length, 1);
+	assert.equal(entry.windowStart, 2);
+	assert.equal(entry.cardCount, 1);
 });
 
 test("rejects a late disk page continuation whose revision does not match", () => {

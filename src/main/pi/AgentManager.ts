@@ -1692,7 +1692,19 @@ export class AgentManager {
 		windowStartFilePos?: number;
 	} {
 		const all = this.messages.get(agentId) ?? [];
-		const windowStart = Math.min(Math.max(0, this.messageEmit.windowStart(agentId)), all.length);
+		let windowStart = Math.min(Math.max(0, this.messageEmit.windowStart(agentId)), all.length);
+		// 与 MessageEmitBatcher.flush 同一道越界兜底：替换/换绑快照直接读游标，若游标恰好
+		// 落在数组末尾（截断/换代后长度回缩）会 slice 出空快照——时间线只剩「正在执行」。
+		if (all.length > 0 && windowStart >= all.length) {
+			const staleWindowStart = windowStart;
+			windowStart = this.computeDisplayWindowStart(all);
+			if (windowStart >= all.length) windowStart = 0;
+			void this.appLogger?.warn("agent", "Stale display window cursor in replacement snapshot; recomputed", {
+				agentId,
+				windowStart: staleWindowStart,
+				length: all.length,
+			});
+		}
 		const fileVersion = this.sessionFileVersionByAgent.get(agentId);
 		// 窗口前若存在系统摘要卡片（压缩/分支），prepend 回来——压缩卡片插在数组最前，
 		// 不 prepend 会被窗口 slice 切掉（与 buildMessageFlushPayload 全量分支同一约定）。
