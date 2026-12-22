@@ -5482,7 +5482,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.liteMode.section": "Lite mode",
 	"settings.liteMode.sectionDesc": "For low-memory machines or chat-only use: one switch cuts the always-on cost without deleting settings or stopping a running session.",
 	"settings.liteMode.title": "Enable lite mode",
-	"settings.liteMode.desc": "Turns off the standby process, input suggestions, automatic titles and announcement popups, releases idle sessions after 1 minute with none kept in the background, and hides entries such as Feishu, the pet and image generation. Turning it off restores your previous values; modules you hid yourself stay hidden. Titles and standby follow the new state after you create or restart a session.",
+	"settings.liteMode.desc":
+		"Turns off the standby process, input suggestions, automatic titles and announcement popups, releases idle sessions after 1 minute with none kept in the background, and hides entries such as Feishu, the pet and image generation. Turning it off restores your previous values; modules you hid yourself stay hidden. Titles and standby follow the new state after you create or restart a session.",
 	"settings.liteMode.locked": "Lite mode controls this. Turn lite mode off to change it on its own.",
 	"settings.navigationMode": "Navigation mode",
 	"settings.navigationTabs": "Tabs",
