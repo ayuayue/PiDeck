@@ -29,10 +29,39 @@ import type { ChatMessage, SessionRuntimeEvent } from "../../shared/types";
 
 export type SessionRunOutcome = { kind: "ended"; failed: boolean; errorMessage?: string } | { kind: "timeout" };
 
+/**
+ * 「本轮从哪里开始」的锚点：提交 prompt 前时间线的最后一条消息。
+ *
+ * 不能用条数（下标）当锚点：pi 回合收口时会先裁剪缓存、再用会话文件的最近窗口整体替换
+ * 消息数组（AgentManager 的 agent_settled），数组可能变短。旧下标随即越过末尾，
+ * 切片恒为空，明明有正文也会被当成「没有可回复的文本」。
+ */
+export interface TurnAnchor {
+	messageId: string;
+	timestamp: number;
+}
+
+/** 必须在提交 prompt 之前取；空时间线没有锚点（之后的消息都算本轮）。 */
+export function captureTurnAnchor(messages: readonly ChatMessage[]): TurnAnchor | undefined {
+	const last = messages[messages.length - 1];
+	return last ? { messageId: last.id, timestamp: last.timestamp } : undefined;
+}
+
+/**
+ * 取锚点之后的消息。重载会尽量保留原消息 id，所以先按 id 定位；锚点本身可能已被裁掉
+ * 或没有落盘（例如上一次失败留下的错误消息），这时退回时间戳。
+ */
+export function messagesAfterAnchor(messages: readonly ChatMessage[], anchor: TurnAnchor | undefined): ChatMessage[] {
+	if (!anchor) return [...messages];
+	const index = messages.findIndex((message) => message.id === anchor.messageId);
+	if (index >= 0) return messages.slice(index + 1);
+	return messages.filter((message) => message.timestamp > anchor.timestamp);
+}
+
 export interface SessionRunWaitInput {
 	sessionId: string;
-	/** 本轮开始前时间线的条数：收口时只扫这个下标之后的新消息（DSH 失败检测）。 */
-	sinceIndex: number;
+	/** 本轮开始前时间线的锚点：收口时只扫它之后的新消息（DSH 失败检测）。 */
+	anchor: TurnAnchor | undefined;
 	timeoutMs: number;
 }
 
@@ -86,14 +115,14 @@ export function waitForSessionRunEnd(deps: SessionRunWaiterDeps, input: SessionR
 			};
 			let messages: ChatMessage[] = [];
 			try {
-				messages = deps.getMessages(input.sessionId);
+				messages = messagesAfterAnchor(deps.getMessages(input.sessionId), input.anchor);
 			} catch {
 				// 读消息失败不该让等待器悬挂：按状态收口（交付阶段会再读一次）。
 				if (statusFailed) finishFailed(statusErrorMessage);
 				else finish({ kind: "ended", failed: false });
 				return;
 			}
-			for (let index = messages.length - 1; index >= input.sinceIndex && index >= 0; index -= 1) {
+			for (let index = messages.length - 1; index >= 0; index -= 1) {
 				const message = messages[index];
 				if (!message) continue;
 				if (message.role === "error") {

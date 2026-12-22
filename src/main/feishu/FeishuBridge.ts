@@ -35,8 +35,8 @@ import { FeishuSessionSync } from "./bridge/sessionSync";
 import { FeishuActions } from "./bridge/actions";
 import { FeishuRuntimeAuth } from "./bridge/runtimeAuth";
 import type { AgentManager } from "../pi/AgentManager";
-
 import type { SessionRuntimeBindingGateway } from "../sessions/sessionRuntimeBinding";
+import { captureTurnAnchor } from "../sessions/sessionRunWaiter";
 
 export type { SessionRuntimeBindingGateway };
 
@@ -854,11 +854,11 @@ export class FeishuBridge {
 		// 卡片创建窗口内结束，注册晚于事件会错过 → 等满 300s 超时，期间
 		// processingChats 持有 chatId，该聊天的后续消息被静默丢弃 5 分钟。
 		// pi 用 agent_end 本地事件；其它后端统一走网关的回合等待器（agents:state 快照 + 时间线错误）。
-		const sinceIndex = this.runtimeBindings.getRuntimeMessages(binding.sessionId).length;
+		const anchor = captureTurnAnchor(this.runtimeBindings.getRuntimeMessages(binding.sessionId));
 		const runEndPromise: Promise<{ timedOut: boolean; failed: boolean; errorMessage?: string }> =
 			backend === "pi"
 				? this.waitForAgentEnd(agentId, 300_000).then((timedOut) => ({ timedOut, failed: false }))
-				: this.runtimeBindings.waitForRunEnd({ sessionId: binding.sessionId, sinceIndex, timeoutMs: 300_000 }).then((outcome) => (outcome.kind === "timeout" ? { timedOut: true, failed: false } : { timedOut: false, failed: outcome.failed, ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}) }));
+				: this.runtimeBindings.waitForRunEnd({ sessionId: binding.sessionId, anchor, timeoutMs: 300_000 }).then((outcome) => (outcome.kind === "timeout" ? { timedOut: true, failed: false } : { timedOut: false, failed: outcome.failed, ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}) }));
 
 		this.feishuDrivenRuns.add(agentId);
 		try {
