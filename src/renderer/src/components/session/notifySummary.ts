@@ -31,59 +31,60 @@ export function isNotifiableCustomType(customType: unknown): boolean {
 	return typeof customType === "string" && NOTIFY_CUSTOM_TYPES.has(customType);
 }
 
-/** 通知语义状态；解析不出来时为 unknown（卡片退化成原文展示）。 */
 export type NotifySummaryStatus = "completed" | "failed" | "paused" | "stopped" | "unknown";
 
 export type NotifySummary = {
+	kind: "extension" | "subagent";
 	status: NotifySummaryStatus;
-	/** 首行中 `**名称**` 标记的子代理名（分组通知会有多个）。 */
 	agents: string[];
-	/** 首个非空行（原文，不截断）：折叠行解析失败时展示它，保证信息不丢。 */
 	headline: string;
-	/** 首行之后的正文（session/任务明细），仅展开时展示。 */
 	body: string;
+	durationMs?: number;
+	toolUses?: number;
 };
 
-// 状态词表：顺序即优先级。中英双写——插件当前是英文模板
-// （`Background task completed: **agent**`），但上下游都可能本地化，多认一种成本极低。
-const STATUS_PATTERNS: ReadonlyArray<{ status: NotifySummaryStatus; pattern: RegExp }> = [
-	{ status: "completed", pattern: /完成|completed?\b/i },
-	{ status: "failed", pattern: /失败|failed?\b/i },
-	{ status: "paused", pattern: /暂停|paused?\b/i },
-	{ status: "stopped", pattern: /停止|中止|stopped?\b/i },
-];
+function taskStatus(value: string): NotifySummaryStatus {
+	if (/^(?:done|completed?|success|已?完成)$/i.test(value)) return "completed";
+	if (/^(?:fail(?:ed)?|error|失败)$/i.test(value)) return "failed";
+	if (/^(?:paused?|已?暂停)$/i.test(value)) return "paused";
+	if (/^(?:stop(?:ped)?|cancelled|canceled|已?(?:停止|中止|取消))$/i.test(value)) return "stopped";
+	return "unknown";
+}
 
-/**
- * 解析通知文案。
- *
- * 状态只从首行「冒号之前」的前缀段里找（`Background tasks completed (2): ...`），
- * 避免正文里的 completed/failed 把本次通知的状态带偏；前缀段没命中才回退整行搜索。
- */
-export function parseNotifySummary(text: string): NotifySummary {
-	const rawLines = (text ?? "").split("\n");
-	const headlineIndex = rawLines.findIndex((line) => line.trim().length > 0);
-	const headline = headlineIndex >= 0 ? rawLines[headlineIndex].trim() : "";
-	const body =
-		headlineIndex >= 0
-			? rawLines
-					.slice(headlineIndex + 1)
-					.join("\n")
-					.trim()
-			: "";
+function count(value: string | undefined): number | undefined {
+	return value && Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
+}
 
-	const colonIndex = headline.search(/[:：]/);
-	const prefix = colonIndex > 0 ? headline.slice(0, colonIndex) : headline;
-	let status: NotifySummaryStatus = "unknown";
-	const matchIn = (scope: string) => {
-		for (const candidate of STATUS_PATTERNS) {
-			if (candidate.pattern.test(scope)) return candidate.status;
-		}
-		return "unknown" as const;
+// result 是未转义的自由文本（可含代码、标签和 &），不是合法 XML。
+// 分别从结果前后读取元数据，避免结果里的示例覆盖真实状态或用量。
+function parseTaskNotification(text: string): NotifySummary {
+	const start = text.indexOf("<result>");
+	const end = text.lastIndexOf("</result>");
+	const header = start < 0 ? text : text.slice(0, start);
+	const usage = start < 0 ? text : end > start ? text.slice(end + "</result>".length) : "";
+	const headline = header.match(/<summary>([\s\S]*?)<\/summary>/)?.[1].trim() ?? "";
+	const name = headline.match(/^Agent\s+"(.+)"(?:\s|$)/i)?.[1].trim();
+	return {
+		kind: "subagent",
+		status: taskStatus(header.match(/<status>([^<]*)<\/status>/)?.[1].trim() ?? ""),
+		agents: name ? [name] : [],
+		headline,
+		body: start >= 0 && end > start ? text.slice(start + "<result>".length, end).trim() : "",
+		durationMs: count(usage.match(/<duration_ms>(\d+)<\/duration_ms>/)?.[1]),
+		toolUses: count(usage.match(/<tool_uses>(\d+)<\/tool_uses>/)?.[1]),
 	};
-	status = matchIn(prefix);
-	if (status === "unknown") status = matchIn(headline);
+}
 
-	const agents = [...headline.matchAll(/\*\*(.+?)\*\*/g)].map((match) => match[1].trim()).filter((name) => name.length > 0);
+export function parseNotifySummary(text: string): NotifySummary {
+	const raw = (text ?? "").trim();
+	if (raw.startsWith("<task-notification>")) return parseTaskNotification(raw);
 
-	return { status, agents, headline, body };
+	const split = raw.indexOf("\n");
+	const headline = split < 0 ? raw : raw.slice(0, split).trim();
+	const body = split < 0 ? "" : raw.slice(split + 1).trim();
+	// 旧版任务模板只看状态槽位，不从普通通知、代理名称或正文猜测执行结果。
+	const legacy = headline.match(/^(?:(?:detached )?(?:background|foreground) tasks?\s+([a-z]+)|(?:后台任务|子代理)([^：:（(\s]+))/i);
+	if (!legacy) return { kind: "extension", status: "unknown", agents: [], headline, body };
+	const agents = [...headline.matchAll(/\*\*(.+?)\*\*/g)].map((match) => match[1].trim()).filter(Boolean);
+	return { kind: "subagent", status: taskStatus(legacy[1] ?? legacy[2]), agents, headline, body };
 }

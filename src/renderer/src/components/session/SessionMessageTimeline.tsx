@@ -728,7 +728,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			// 才渲染成卡片（如子代理后台任务完成），其余（display:false 的内部上下文
 			// 注入）保持不可见——但它们仍是回合边界（见 AppUtils 的 customMessage 分支）。
 			if (meta?.type === "customMessage") {
-				return shouldRenderNotifyCard(message) ? <NotifyMessageCard key={message.id} message={message} /> : null;
+				return shouldRenderNotifyCard(message) ? <NotifyMessageCard key={message.id} message={message} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} /> : null;
 			}
 			// 压缩摘要卡片已按产品决策下线（与 dsh 后端行为对齐）：
 			// 压缩进行态由 RespondingIndicator「正在压缩」承担，压缩完成后
