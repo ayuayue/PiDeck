@@ -26,14 +26,8 @@ export function ComputerSwitcher() {
 	const current = records?.find((record) => computerScopeForRemote(record.id) === scope);
 	const label = current?.label ?? t("sidebar.computer.local");
 
-	if (!records || records.length === 0) {
-		return (
-			<div className="flex h-8 min-w-0 items-center gap-2 px-2 text-left text-control text-text-secondary">
-				<Monitor className="size-4 shrink-0" />
-				<span className="min-w-0 flex-1 truncate">{label}</span>
-			</div>
-		);
-	}
+	// 只有本机一台时没有可切换的目标：整行不渲染，避免品牌下方挂一个无意义的「本机」。
+	if (!records || records.length === 0) return null;
 
 	return (
 		<DropdownMenu>

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import type { AgentBackend, AgentTab, AppThemeMode, ArchivedDshSession, ArchivedPiSession, Project, SessionRecord, SessionSummary, WorktreeEntry } from "../../../../shared/types";
 import { AgentContextMenu, DraftSessionContextMenu, ProjectContextMenu, SessionContextMenu, SessionManagerModal, SessionSourceFilterMenu, WorktreeCreateDialog } from "./SidebarParts";
 import { automationModuleHiddenAtom, pendingMessageJumpAtom, sessionRecordToSummary, sessionRecordsAtom, sidebarRevealProjectRequestAtom } from "../../atoms";
+import { announcementNotificationEnabledAtom } from "../../atoms/announcement-atoms";
 import { hasPendingUpdateAtom, pendingAppUpdateAtom, pendingCatalogUpdateAtom, pendingPiUpdateAtom, updateStatusAtom } from "../../atoms/update-atoms";
 import { useAtomValue, useSetAtom } from "jotai";
 import { isManagerSessionSummary, worktreeFamilyProjects } from "../../sessionManagerModel";
@@ -202,6 +203,8 @@ export function SidebarContent(props: SidebarContentProps) {
 	const updateStatus = useAtomValue(updateStatusAtom);
 	// 功能模块隐藏「定时任务」时，项目菜单里的入口一并收起（侧栏入口见 AutomationDockButton）
 	const automationHidden = useAtomValue(automationModuleHiddenAtom);
+	// 公告通知关闭（含极简模式覆盖）时整个入口不渲染：不能留空 DockItem 占位，否则 dock 少一格很难看。
+	const announcementEntryEnabled = useAtomValue(announcementNotificationEnabledAtom);
 	// tooltip 清单条目：按「哪一类有更新」组装，让用户不用猜圆点指的是什么。
 	const updateItems = [
 		hasPendingAppUpdate && updateStatus?.app?.latestVersion ? t("update.dotMenuApp", { version: updateStatus.app.latestVersion }) : null,
@@ -556,10 +559,12 @@ export function SidebarContent(props: SidebarContentProps) {
 								{hasPendingUpdate && <span className="pointer-events-none absolute right-1 top-1 size-2 rounded-full bg-[var(--color-accent)] ring-2 ring-[var(--color-bg-sidebar)]" aria-hidden="true" />}
 							</div>
 						</DockItem>
-						{/* 公告中心入口：未读红点在组件内部按 atom 派生（单一 owner） */}
-						<DockItem>
-							<AnnouncementCenter />
-						</DockItem>
+						{/* 公告中心入口：未读红点在组件内部按 atom 派生（单一 owner）；关闭公告通知时连 DockItem 一起不渲染 */}
+						{announcementEntryEnabled && (
+							<DockItem>
+								<AnnouncementCenter />
+							</DockItem>
+						)}
 						<DockItem>
 							{/* 反馈入口：与设置/公告统一 styled Tooltip（原生 title 移除，防双弹）；aria-label 保留读屏契约 */}
 							<Tooltip delayDuration={300}>
