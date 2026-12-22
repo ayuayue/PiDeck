@@ -6,8 +6,8 @@ import type { MessageScrollerScrollApi } from "../../../components/agents/messag
 import { browsePinScrollTop, browsePinTarget, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
 import { latestConfirmedUserMessageId, latestUserMessage, resolveSendBaselineTransition, type SendMessageBaseline, type SendScrollPositioner } from "../../timeline/sendScroll";
 import { shouldIgnoreFollowReport } from "../../timelineJumpGuard";
-import type { VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
-import { findBrowsePin } from "./timelineSurfacePolicy";
+import { ROOT_ROW_SELECTOR, type VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
+import { findBrowsePin, timelineViewportTop } from "./timelineSurfacePolicy";
 
 /** 只需读能力的 jotai store（与 useStore() 的返回值结构兼容）。 */
 export type TimelineAtomStore = { get: <Value>(atom: Atom<Value>) => Value };
@@ -58,8 +58,9 @@ export interface TimelineScrollOwnership {
 	scrollToBottom: () => void;
 	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
-	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => void;
+	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }, direction?: "newer") => void;
 	pinBrowseRow: (direction?: "newer") => void;
+	readPinnedMessageIds: () => readonly string[];
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
 }
 
@@ -148,6 +149,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 */
 	const remainder = useRef<{ owner: string; pixels: number; request?: object } | null>(null);
 	const pendingOlder = useRef<object | undefined>(undefined);
+	const pagePins = useRef<BrowsePin[]>([]);
 	const scrollTimelineBy = useCallback(
 		(deltaY: number, precise?: boolean) => {
 			const requestOwnerKey = ownerKey;
@@ -188,7 +190,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[markProgrammaticScroll],
 	);
 
-	const captureBrowsePin = useCallback((freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => {
+	const captureBrowsePin: TimelineScrollOwnership["captureBrowsePin"] = useCallback((freeze, older, direction) => {
 		if (older?.phase === "begin") {
 			pendingOlder.current = older.request;
 			if (remainder.current && !remainder.current.request) remainder.current.request = older.request;
@@ -200,10 +202,24 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			if (pendingOlder.current === older.request) pendingOlder.current = undefined;
 			return;
 		}
+		pagePins.current = [];
 		if (skipBrowsePinRef.current || autoScrollRef.current) return;
-		const next = findBrowsePin(timelineRef.current, freeze ? undefined : readVisibleRowsRef.current());
+		const timeline = timelineRef.current;
+		const next = findBrowsePin(timeline, freeze ? undefined : readVisibleRowsRef.current());
 		if (!next) return;
-		if (carry && carry.owner === ownerKeyRef.current && (timelineRef.current?.scrollTop ?? Infinity) <= 1) next.expectedViewportTop -= carry.pixels;
+		const wheelDelta = carry && carry.owner === ownerKeyRef.current && (timeline?.scrollTop ?? Infinity) <= 1 ? carry.pixels : 0;
+		if ((direction === "newer" || older?.phase === "apply") && timeline) {
+			// 裁窗可能移除主锚；为同帧其它可见轮保留位置。候选只活到本次提交。
+			const viewportTop = timelineViewportTop(timeline);
+			for (const row of timeline.querySelectorAll<HTMLElement>(ROOT_ROW_SELECTOR)) {
+				const id = row.dataset.messageId;
+				if (!id || id === next.messageId) continue;
+				const { top, bottom } = row.getBoundingClientRect();
+				if (top >= viewportTop + timeline.clientHeight) break;
+				if (bottom > viewportTop) pagePins.current.push({ messageId: id, expectedViewportTop: top - viewportTop - wheelDelta });
+			}
+		}
+		next.expectedViewportTop -= wheelDelta;
 		browsePinRef.current = next;
 		if (freeze) browsePinFrozenRef.current = true;
 	}, []);
@@ -224,10 +240,16 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			const expanding = expandInsertedRef.current;
 			expandInsertedRef.current = false;
 			if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
-			const pin = browsePinRef.current;
+			let pin = browsePinRef.current;
 			const timeline = timelineRef.current;
 			if (!timeline || !timeline.getClientRects().length) return;
-			const currentTop = pin ? measurePinnedRowTop(timeline, pin.messageId) : null;
+			let currentTop = pin ? measurePinnedRowTop(timeline, pin.messageId) : null;
+			for (const candidate of pagePins.current) {
+				if (currentTop !== null) break;
+				currentTop = measurePinnedRowTop(timeline, candidate.messageId);
+				if (currentTop !== null) browsePinRef.current = pin = candidate;
+			}
+			pagePins.current = [];
 			if (direction === "newer" && currentTop === null) {
 				pinViewportAfterPrepend(0);
 				browsePinRef.current = findBrowsePin(timeline);
@@ -404,5 +426,6 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[],
 	);
 
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, setAutoScrollFromScroller };
+	const readPinnedMessageIds = () => [browsePinRef.current?.messageId, ...pagePins.current.map((pin) => pin.messageId)].filter((id): id is string => Boolean(id));
+	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, readPinnedMessageIds, setAutoScrollFromScroller };
 }

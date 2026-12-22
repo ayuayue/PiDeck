@@ -595,15 +595,14 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// 交给 VirtualRunList 的 solid 模式（同一组件内整表真实渲染），不换组件类型 ——
 	// 换类型会整棵卸载，heightsRef 的高度缓存丢失，恢复完成后按估值重排会跳位。
 	const navBlocked = props.controller.navBlockingVirtualization;
-	// 渲染期现算（不用 useMemo）：读的是 ref，pin 变化不会触发渲染；扩窗每帧
-	// setScrolledWindowTurns 会重渲染，这里跟着重算。O(轮数) 的一次 find。
-	const pinnedRunKeys: readonly string[] = (() => {
-		const pinnedId = props.controller.readPinnedMessageId?.();
-		if (!pinnedId) return [];
-		const pinnedIndex = readPinnedIndex(pinnedId);
-		const hit = pinnedIndex >= 0 ? displayRuns[pinnedIndex] : undefined;
-		return hit ? [virtualRunId(hit)] : [];
-	})();
+	// 布局提交前挂载仍在新窗口内的浏览锚，避免虚拟区裁掉了可用的备选轮。
+	const pinnedRunKeys: string[] = [];
+	for (const id of props.controller.readPinnedMessageIds?.() ?? []) {
+		const hit = displayRuns[readPinnedIndex(id)];
+		if (!hit) continue;
+		const key = virtualRunId(hit);
+		if (!pinnedRunKeys.includes(key)) pinnedRunKeys.push(key);
+	}
 	// 宿主插件按 entryId 导航：目标轮可能在虚拟区外（没有 DOM）。hook 派发渲染层事件，
 	// 这里转给 controller.jumpToMessage——它会挂起 pendingJump 并整表真实渲染后精确落位。
 	// 事件带 sessionId：插件刚 selectSession 时本组件可能还挂在旧会话，先存下来等切到位再跳。
@@ -897,7 +896,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						isAgentRun={isAgentRunItem}
 						isRenderable={isRenderableItem}
 						solidTailCount={controller.hasNewerMessages ? 0 : undefined}
-						solid={navBlocked || multiSelectExporting}
+						solid={navBlocked || multiSelectExporting || surfaceCachedEntry?.source === "disk"}
 						pinnedRunKeys={pinnedRunKeys}
 						onBeforeScrollCorrection={controller.markProgrammaticScroll}
 						onLayout={controller.settleFrozenRow}

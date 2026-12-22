@@ -58,7 +58,7 @@ export interface TimelineHistoryPagingOptions {
 	loadMoreAnchorRef: RefObject<TaggedTimelinePrependAnchor | undefined>;
 	windowExpandableRef: RefObject<boolean>;
 	escapeAutoScroll: () => void;
-	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => void;
+	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }, direction?: "newer") => void;
 	expandWindowBatched: (turns?: number) => void;
 	allocateLoadSequence: () => number;
 	trackLatestLoad: (sessionId: string, sequence: number) => void;
@@ -342,7 +342,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				const previousAnchor = loadMoreAnchorRef.current;
 				if (page.messages.length > 0) {
 					escapeAutoScroll();
-					captureBrowsePin(true);
+					captureBrowsePin(true, undefined, "newer");
 					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
 				}
 				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, afterEntryId: newerEntryId, expectedRevision, page, traceCapture }))) {
