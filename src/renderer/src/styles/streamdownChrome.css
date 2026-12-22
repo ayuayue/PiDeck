@@ -68,8 +68,8 @@
 }
 .markdown-body [data-streamdown="unordered-list"] {
   list-style-position: outside;
-  /* 列表上下边距加大、缩进放宽（1.35→1.5em），多条列表更易逐条扫读（beui pl-5 + my-3）。 */
-  margin: 0.55em 0 0.75em;
+  /* 列表上下边距与正文段距同档，缩进放宽到 1.5em 便于扫读。 */
+  margin: 0.5em 0 0.65em;
   padding-left: 1.5em;
 }
 /*
@@ -85,7 +85,7 @@
  */
 .markdown-body [data-streamdown="ordered-list"] {
   list-style-position: outside;
-  margin: 0.55em 0 0.75em;
+  margin: 0.5em 0 0.65em;
   padding-left: 2.2em;
 }
 .markdown-body [data-streamdown="ordered-list"]:not([start]) {
@@ -109,6 +109,12 @@
   /* 列表项行间留白略增（0.12em→0.2em）。 */
   margin: 0.2em 0;
   padding-block: 0;
+}
+/* 嵌套列表收紧：默认与外层列表共用 0.5em/0.65em 上下边距会让二级条目像另起一段。 */
+.markdown-body [data-streamdown="list-item"] > [data-streamdown="unordered-list"],
+.markdown-body [data-streamdown="list-item"] > [data-streamdown="ordered-list"] {
+  margin: 0.2em 0 0.15em;
+  padding-left: 1.4em;
 }
 .markdown-body [data-streamdown="horizontal-rule"] {
   margin-block: 1.1em;
@@ -135,11 +141,21 @@
   color: var(--color-accent);
   text-decoration-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
 }
-/* 行内代码：streamdown 只给了背景/间距 utility，文字色无冲突，这里显式写出
-   以免将来 streamdown 加 text-* class 时静默失联。 */
+/* 行内代码：统一为「无边框、弱底、相对字号」标准 chip。
+   streamdown 自带 utility（bg-muted / px-1.5 py-0.5 / text-sm 固定14px）会压过 legacy，
+   与 legacy 的 border 叠加成又厚又大的灰盒子；这里同层收口：字号 0.875em 随会话正文缩放、
+   行内上下留白压到几乎为零避免撑高行盒子，保留皮肤可换的 --color-md-inline-code-bg。 */
 .markdown-body [data-streamdown="inline-code"] {
   color: var(--color-md-code);
   background-color: var(--color-md-inline-code-bg);
+  border: 0;
+  border-radius: var(--radius-xs);
+  padding: 0.08em 0.38em;
+  font-family: var(--font-family-mono);
+  font-size: 0.875em;
+  line-height: 1.45;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 /* 加粗/斜体/删除线：CSS 默认继承正文色，皮肤要单独提色时用 md 语义色接管。
    strong 在 streamdown 里只带 font-semibold（无 color class），放在 utilities 层

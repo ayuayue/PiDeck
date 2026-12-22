@@ -26,7 +26,8 @@ export function SessionReplyActions(props: { sessionId: string; messages: readon
 					type="button"
 					variant="ghost"
 					size="xs"
-					className="h-auto min-h-7 max-w-full rounded-md border border-border-subtle px-2.5 py-1 text-caption font-medium whitespace-normal text-text-secondary hover:border-border-strong hover:bg-bg-muted hover:text-text-primary dark:hover:bg-bg-muted"
+					className="h-auto min-h-7 max-w-full rounded-md border border-border-default bg-bg-panel px-2.5 py-0.5 font-medium whitespace-normal text-text-secondary shadow-xs hover:border-border-strong hover:bg-bg-hover hover:text-text-primary dark:hover:bg-bg-hover"
+					style={{ fontSize: "var(--font-size-caption)", lineHeight: "var(--line-height-caption)" }}
 					disabled={props.sendDisabled}
 					title={text}
 					onClick={() => props.onSend(text)}
