@@ -5,7 +5,8 @@ import { selectAtom } from "jotai/utils";
 import type { SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import type { SessionMessageTimelineProps } from "./SessionMessageTimeline";
 import { SessionMessageTimeline } from "./SessionMessageTimeline";
-import { liveThinkingStreamingBySessionAtom, liveTextStreamingBySessionAtom, outlineItemsBySessionIdAtomFamily, sessionHistoryMutationOverlayBySessionIdAtomFamily } from "../../atoms";
+import { outlineItemsBySessionIdAtomFamily, sessionHistoryMutationOverlayBySessionIdAtomFamily } from "../../atoms";
+import { useNewOutputHint } from "../../hooks/session/useNewOutputHint";
 import { ReadingSession } from "./timeline/useReadingState";
 import { isPendingRailItemId, mergeOutlineRailItems, pendingEntryIdOf } from "./timeline/outlineRailTicks";
 import type { SessionOutlineEntry } from "../../../../shared/types/outline";
@@ -87,28 +88,11 @@ export function SessionSurfaceStage(props: {
 		[sessionTimeline],
 	);
 	const mutationKind = useAtomValue(sessionHistoryMutationOverlayBySessionIdAtomFamily(sessionId));
-	// 「回到底部」上的新内容提示：用户上滚阅读时，流式文本/思考继续产出或尾部新增了消息 → 亮小圆点；
-	// 回到最新（showScrollToBottom 变 false）即清除。只做布尔提示，不显示跳动的计数。
-	const liveTextStreaming = useAtomValue(liveTextStreamingBySessionAtom(sessionId));
-	const liveThinkingStreaming = useAtomValue(liveThinkingStreamingBySessionAtom(sessionId));
-	// 盯尾部消息对象本身，而不是 totalMessageCount：上滚触发的历史 prepend 也会让总数变多，
-	// 那不是「新内容」；真正的追加/更新会替换尾部消息引用。
+	// 「回到底部」上的新内容提示：以离开底部瞬间的尾部消息指纹 + live 正文/思考文本为基线，
+	// 只有之后真的出现新输出才亮；回到最新（showScrollToBottom 变 false）即清除。
 	const tailMessage = sessionTimeline.visibleMessages[sessionTimeline.visibleMessages.length - 1];
 	const showScrollToBottom = sessionTimeline.showScrollToBottom;
-	const [hasNewOutput, setHasNewOutput] = useState(false);
-	// 首次/切会话：以当前尾部消息为基线，不在刚打开会话时误报「新内容」。
-	const newOutputBaselineRef = useRef<{ sessionId: string; tail: typeof tailMessage }>({ sessionId, tail: tailMessage });
-	if (newOutputBaselineRef.current.sessionId !== sessionId) newOutputBaselineRef.current = { sessionId, tail: tailMessage };
-	useEffect(() => {
-		if (!showScrollToBottom) {
-			newOutputBaselineRef.current = { sessionId, tail: tailMessage };
-			setHasNewOutput(false);
-			return;
-		}
-		const tailChanged = tailMessage !== newOutputBaselineRef.current.tail;
-		newOutputBaselineRef.current = { sessionId, tail: tailMessage };
-		if (tailChanged || liveTextStreaming || liveThinkingStreaming) setHasNewOutput(true);
-	}, [sessionId, showScrollToBottom, tailMessage, liveTextStreaming, liveThinkingStreaming]);
+	const hasNewOutput = useNewOutputHint({ sessionId, showScrollToBottom, tailMessage });
 	// 热重载（扩展/技能）不重启进程、也不改会话文件，但它会重建扩展运行时；
 	// 只转小按钮时用户看不出会话侧有任何变化，所以同样落一层「正在重载」遮罩。
 	const liveOverlayVisible = isRestarting || isReloading || Boolean(mutationKind);
