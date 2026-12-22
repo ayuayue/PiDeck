@@ -19,15 +19,15 @@ test("responding indicator never exceeds the chat column and truncates trailing 
 	const indicator = timelineStyles.match(/\.responding-indicator\s*\{[^}]*\}/)?.[0] ?? "";
 	assert.match(indicator, /max-width:\s*100%/, "容器限宽到所在内容列（与消息列/输入框同宽）");
 	assert.match(indicator, /min-width:\s*0/, "容器允许收缩，不把父级撑宽");
-	// 每个 flex 子项都要能收缩到内容以下，否则 min-content 会把整行撑出列宽
+	assert.doesNotMatch(indicator, /flex-direction:\s*column/, "状态与提示同行，不额外占一行高度");
+	// 每个参与收缩的 flex 子项都要能收缩到内容以下，否则 min-content 会把整行撑出列宽
 	const status = timelineStyles.match(/\.responding-status\s*\{[^}]*\}/)?.[0] ?? "";
 	const suffix = timelineStyles.match(/\.responding-suffix\s*\{[^}]*\}/)?.[0] ?? "";
 	const tips = timelineStyles.match(/\.responding-tips\s*\{[^}]*\}/)?.[0] ?? "";
 	assert.match(status, /min-width:\s*0/);
 	assert.match(suffix, /min-width:\s*0/);
 	assert.match(tips, /min-width:\s*0/);
-	assert.match(tips, /margin-left:\s*auto/, "功能提示靠右对齐");
-	assert.match(timelineStyles, /\.message-list > \.responding-indicator\s*\{[^}]*width:\s*100%/, "消息流状态条铺满内容列，提示才能靠右");
+	assert.doesNotMatch(tips, /margin-left:\s*auto|padding-left:|align-self:/, "提示不右对齐、不缩进成第二行，只作为事实后的轻旁注");
 	// 收缩优先级：提示（省略号截断）→ 后缀 → 主状态文案最后才收窄
 	const shrink = (block) => Number(block.match(/flex-shrink:\s*([\d.]+)/)?.[1] ?? 1);
 	assert.ok(shrink(tips) > shrink(suffix) && shrink(suffix) > shrink(status), "提示必须先让位，主状态文案最后缩");
@@ -35,6 +35,7 @@ test("responding indicator never exceeds the chat column and truncates trailing 
 	assert.match(events, /<ReasoningText[\s\S]{0,700}?className="responding-status"/);
 	const respondingTips = readFileSync("src/renderer/src/components/session/RespondingTips.tsx", "utf8");
 	assert.match(respondingTips, /className="responding-tips /);
+	assert.doesNotMatch(respondingTips, /border-l/, "提示不再和状态事实共用竖线分隔，避免挤成第四个事实");
 });
 
 test("starting state has a distinct indicator before response states", () => {
