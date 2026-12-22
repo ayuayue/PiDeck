@@ -220,6 +220,21 @@ test("mergePiProvider writes the api key inline into models.json (ModelsTab-comp
 	assert.equal(merged.auth.weishiair, undefined);
 });
 
+test("pi 1.11.0 model types：迁移到 DSH 只搬 chat 模型；回写 pi 保留已有 image/classifier 条目", () => {
+	const converted = mapping.dshModelsFromPi([{ id: "chat-1" }, { type: "image", id: "img-1", api: "pi-image", output: ["image"] }, { type: "classifier", id: "cls-1", api: "typesafe-system-one", contextWindow: 32768 }]);
+	assert.deepEqual(JSON.parse(JSON.stringify(converted.map((model) => model.id))), ["chat-1"]);
+	const base = {
+		providers: {
+			relay: {
+				models: [{ id: "old-chat" }, { type: "image", id: "img-1", api: "pi-image", output: ["image"] }, { type: "classifier", id: "cls-1", api: "typesafe-system-one", contextWindow: 32768 }],
+			},
+		},
+	};
+	const merged = mapping.mergePiProvider(base, {}, { name: "relay", baseUrl: "https://relay.example/v1", api: "openai-completions", models: [{ id: "chat-1" }] });
+	const models = merged.models.providers.relay.models;
+	assert.deepEqual(JSON.parse(JSON.stringify(models.map((model) => `${model.type ?? "chat"}:${model.id}`))), ["chat:chat-1", "image:img-1", "classifier:cls-1"]);
+});
+
 test("unsafe provider names are rejected", () => {
 	assert.equal(mapping.isSafeProviderName("../etc"), false);
 	assert.equal(mapping.isSafeProviderName("weishiair"), true);

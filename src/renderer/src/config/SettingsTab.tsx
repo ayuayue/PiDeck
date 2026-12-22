@@ -17,39 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui-shadcn
 import { Slider } from "../components/ui-shadcn/slider";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui-shadcn/command";
 import { useConfigEditor } from "./useConfigEditorApi";
-
-interface ModelRecord {
-	id: string;
-	provider: string;
-	name?: string;
-	/** 唯一 key：provider/id 格式，避免同名模型不同供应商互相冲突 */
-	fullKey: string;
-}
-
-function collectModels(modelsData?: ModelsFile, discoveredModels?: Record<string, Array<{ id: string; name?: string }>>): ModelRecord[] {
-	const map = new Map<string, ModelRecord>();
-	if (modelsData) {
-		for (const [provider, cfg] of Object.entries(modelsData.providers)) {
-			for (const m of cfg.models) {
-				const key = `${provider}/${m.id}`;
-				if (!map.has(key)) {
-					map.set(key, { id: m.id, provider, name: m.name, fullKey: key });
-				}
-			}
-		}
-	}
-	if (discoveredModels) {
-		for (const [provider, models] of Object.entries(discoveredModels)) {
-			for (const m of models) {
-				const key = `${provider}/${m.id}`;
-				if (!map.has(key)) {
-					map.set(key, { id: m.id, provider, name: m.name, fullKey: key });
-				}
-			}
-		}
-	}
-	return [...map.values()];
-}
+import { chatModels, collectChatModelRecords, type ModelRecord } from "./settingsModelCandidates";
 
 // ── Settings Tab ────────────────────────────────────────
 
@@ -359,7 +327,7 @@ export function SettingsTab(props: {
 			{/* ── 模型切换列表（enabledModels）：单行分区，行标题即一级标题（同「常用设置」语言分区） ── */}
 			<SettingBox>
 				<SettingRow level={1} title={<span>{configLabel("enabledModels")}</span>} description={t("config.settings.enabledModelsHint")} stacked>
-					<EnabledModelsInput value={Array.isArray(data.enabledModels) ? data.enabledModels : undefined} models={collectModels(props.modelsData, props.discoveredModels)} onChange={(v) => props.onChange({ ...data, enabledModels: v })} />
+					<EnabledModelsInput value={Array.isArray(data.enabledModels) ? data.enabledModels : undefined} models={collectChatModelRecords(props.modelsData, props.discoveredModels)} onChange={(v) => props.onChange({ ...data, enabledModels: v })} />
 				</SettingRow>
 				{!hasEnabledModels && (
 					<div className="flex justify-start px-1 pb-2">
@@ -789,7 +757,7 @@ function SettingsValueInput(props: { value: unknown; fieldKey: string; modelsDat
 			// 优先从模型配置中取该供应商的模型
 			const provider = modelsData?.providers[selectedProviderName];
 			if (provider) {
-				for (const model of provider.models) {
+				for (const model of chatModels(provider.models)) {
 					if (!seen.has(model.id)) {
 						seen.add(model.id);
 						const label = model.name && model.name !== model.id ? `${model.name} (${selectedProviderName})` : `${model.id} (${selectedProviderName})`;
@@ -820,7 +788,7 @@ function SettingsValueInput(props: { value: unknown; fieldKey: string; modelsDat
 			// 未选择供应商时，展示全部模型的精简列表供参考
 			if (modelsData) {
 				for (const [pName, provider] of Object.entries(modelsData.providers)) {
-					for (const model of provider.models) {
+					for (const model of chatModels(provider.models)) {
 						if (!seen.has(model.id)) {
 							seen.add(model.id);
 							const label = model.name && model.name !== model.id ? `${model.name} (${pName})` : `${model.id} (${pName})`;

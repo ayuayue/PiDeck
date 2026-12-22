@@ -17,6 +17,8 @@ export type ModelCost = {
 	cacheRead?: number;
 	/** 缓存写 token 单价（$/M tokens） */
 	cacheWrite?: number;
+	/** 生图模型的图像输出单价（$/M tokens，pi 1.11.0 可选字段） */
+	imageOutput?: number;
 	/** 分档计费：输入 token 超过阈值后整次请求按该档费率（pi cost.tiers） */
 	tiers?: ModelCostTier[];
 };
@@ -74,6 +76,10 @@ export type ProviderCompat = {
 export type ModelItem = {
 	id: string;
 	name?: string;
+	/** 模型类型（pi 1.11.0 models.json）：缺省 = chat，image = 生图，classifier = 决策。 */
+	type?: "chat" | "image" | "classifier";
+	/** 生图模型的输出模态（image 模型必须含 "image"）。 */
+	output?: string[];
 	reasoning?: boolean;
 	thinkingLevelMap?: ThinkingLevelMap;
 	input?: string[];
@@ -94,6 +100,10 @@ export type ProviderConfig = {
 	apiKey?: string;
 	compat?: ProviderCompat;
 	models: ModelItem[];
+	/** 逐模型覆盖：chat 用 modelOverrides，image / classifier 各有独立映射（pi 1.11.0）。 */
+	modelOverrides?: Record<string, Record<string, unknown>>;
+	imageModelOverrides?: Record<string, Record<string, unknown>>;
+	classifierModelOverrides?: Record<string, Record<string, unknown>>;
 	[key: string]: unknown;
 };
 

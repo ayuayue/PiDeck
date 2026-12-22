@@ -11,12 +11,17 @@
 import type { AvailableModel } from "../../shared/types";
 import type { ThinkingLevelMap } from "../../shared/types/modelSpecs";
 import { enabledModelThinkingLevels } from "../../shared/modelThinkingLevels";
+import { normalizeModelType } from "../../shared/modelType";
 
 /** 形状不合法（无 id / 非对象）返回 undefined，由调用方跳过该条目。 */
 export function modelFromPiConfigEntry(provider: string, item: unknown): AvailableModel | undefined {
 	if (!item || typeof item !== "object" || Array.isArray(item)) return undefined;
 	const record = item as Record<string, unknown>;
 	if (typeof record.id !== "string" || !record.id) return undefined;
+	// 1.11.0 起 models 可声明 type: "image" | "classifier"：它们不是聊天模型，
+	// pi 的 --list-models / RPC get_available_models 只列 chat（getModels() 过滤），
+	// 这里的 CLI 失败兜底必须同口径，否则选择器会把图像/决策模型当聊天模型可选。
+	if (normalizeModelType(record.type) !== "chat") return undefined;
 	const reasoning = record.reasoning === true;
 	const rawMap = record.thinkingLevelMap;
 	const thinkingLevelMap = rawMap && typeof rawMap === "object" && !Array.isArray(rawMap) ? (rawMap as ThinkingLevelMap) : undefined;

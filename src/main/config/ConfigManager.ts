@@ -16,7 +16,7 @@ import { stripBom, writePiConfigFile } from "./piConfigFileStore";
 import { mergeSettingsFormPayload } from "./settingsFormPayload";
 import { ensureTokendanceAttribution } from "./tokendanceAttribution";
 import { getAppLogger } from "../logging/sharedLogger";
-import { getPiAiCatalogIndex, lookupPiAiCatalogProviderApi } from "../pi/piAiBuiltinCatalog";
+import { getPiAiCatalogIndex, lookupPiAiCatalogProviderApi, piAiCatalogEntryType } from "../pi/piAiBuiltinCatalog";
 import type { ConfigProxyTarget } from "../sessions/sessionProxyPolicy";
 import type { WslEnvironment } from "../wsl/WslPaths";
 import { ProviderUsageQueries } from "./providerUsageQueries";
@@ -47,13 +47,15 @@ function hasControlChar(value: string): boolean {
  * 四键全备（Number 非 Optional），部分对象（如只有 input）会让 pi 整文件 schema 校验失败。
  * 语义：缺的费率补 0（与计费弹框「打开即补 0」一致）；四键全无的空对象 → undefined（删键，
  * 缺省合法）；tiers 是数组则逐档同样补齐（每档还需 inputTokensAbove，缺失则丢档）。
- * 非对象输入由调用方规避（cost !== undefined 才进入）。纯函数便于 vm 测试替身直接调用。
+ * imageOutput 是 1.11.0 起合法的可选字段（生图模型图像输出费率）：有有限数值就原样保留，
+ * 不能因为只重建四费率的骨架把它静默删掉。纯函数便于 vm 测试替身直接调用。
  */
 function normalizeModelCostForPi(cost: NonNullable<PiModelItem["cost"]> & { tiers?: unknown }): NonNullable<PiModelItem["cost"]> | undefined {
 	const RATE_KEYS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 	if (!RATE_KEYS.some((key) => typeof cost[key] === "number")) return undefined;
 	const rates = Object.fromEntries(RATE_KEYS.map((key) => [key, typeof cost[key] === "number" ? (cost[key] as number) : 0])) as Record<(typeof RATE_KEYS)[number], number>;
 	const normalized: NonNullable<PiModelItem["cost"]> & { tiers?: unknown } = { ...rates };
+	if (typeof cost.imageOutput === "number" && Number.isFinite(cost.imageOutput)) normalized.imageOutput = cost.imageOutput;
 	if (Array.isArray(cost.tiers)) {
 		const tiers = cost.tiers
 			.filter((tier): tier is Record<string, unknown> => typeof tier === "object" && tier !== null)
@@ -319,7 +321,8 @@ export class ConfigManager {
 			// 内置 provider 允许省略 api：pi 会从内置 base 模型继承默认协议。
 			// 自定义 provider 没有这层兜底，provider/models 都没写 api 时 pi 会丢掉整个 provider，
 			// 模型列表里直接看不到它（pi 的 provider-composer modelFromJson 在 api 为空时抛错）。
-			const defaultApi = providerApi || lookupPiAiCatalogProviderApi(getPiAiCatalogIndex(), providerName);
+			const catalogIndex = getPiAiCatalogIndex();
+			const defaultApi = providerApi || lookupPiAiCatalogProviderApi(catalogIndex, providerName);
 			for (let i = 0; i < config.models.length; i++) {
 				const m = config.models[i];
 				if (!m.id || typeof m.id !== "string") {
@@ -335,7 +338,35 @@ export class ConfigManager {
 						error: this.translate("mainConfig.modelIdInvalid", { provider: providerName, index: i + 1 }),
 					};
 				}
+				// 1.11.0 models.json 允许 type: "chat" | "image" | "classifier"（缺省 chat）；
+				// 其它值会让 pi 整份 models.json schema 校验失败（所有自定义供应商消失），提前拦住。
+				const modelType = m.type;
+				if (modelType !== undefined && modelType !== "chat" && modelType !== "image" && modelType !== "classifier") {
+					return {
+						valid: false,
+						error: this.translate("mainConfig.modelTypeInvalid", { provider: providerName, model: m.id, type: String(modelType) }),
+					};
+				}
 				const modelApi = typeof m.api === "string" ? m.api.trim() : "";
+				if (modelType === "image" || modelType === "classifier") {
+					// pi 1.11.0：provider 级 api 只适用于聊天模型，image/classifier 必须自带 api；
+					// 唯一例外是替换内置 provider 同类型同 id 的模型（沿用原模型的 api）。
+					const replacesBuiltin = catalogIndex.entries.some((entry) => entry.provider === providerName && entry.id === m.id && piAiCatalogEntryType(entry) === modelType);
+					if (!modelApi && !replacesBuiltin) {
+						return {
+							valid: false,
+							error: this.translate("mainConfig.modelApiRequiredNonChat", { provider: providerName, model: m.id, type: modelType }),
+						};
+					}
+					// classifier 的 contextWindow 是 schema 必填（无默认值），缺失时 pi 会拒绝整份 models.json。
+					if (modelType === "classifier" && !(typeof m.contextWindow === "number" && Number.isFinite(m.contextWindow) && m.contextWindow > 0)) {
+						return {
+							valid: false,
+							error: this.translate("mainConfig.modelClassifierContextWindowRequired", { provider: providerName, model: m.id }),
+						};
+					}
+					continue;
+				}
 				if (!modelApi && !defaultApi) {
 					return {
 						valid: false,

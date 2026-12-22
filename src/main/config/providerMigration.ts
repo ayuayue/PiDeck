@@ -9,6 +9,7 @@
  */
 import { dump, load } from "js-yaml";
 import { credentialRefFor } from "../../shared/dshCredentialRef";
+import { isChatModel, mergeModelsKeepingNonChat } from "../../shared/modelType";
 import type { PiAuthItem, PiModelItem, PiProviderConfig } from "./ConfigManager";
 
 export { credentialRefFor } from "../../shared/dshCredentialRef";
@@ -183,7 +184,7 @@ function expandNullEffortWireValues(efforts: Record<string, string | null>): Rec
 export function dshModelsFromPi(models: PiModelItem[] | undefined): DshProviderProfile["models"] {
 	if (!Array.isArray(models) || models.length === 0) return undefined;
 	const rows: NonNullable<DshProviderProfile["models"]> = [];
-	for (const model of models) {
+	for (const model of models.filter(isChatModel)) {
 		if (typeof model?.id !== "string" || !model.id.trim()) continue;
 		const row: NonNullable<DshProviderProfile["models"]>[number] = { id: model.id.trim() };
 		if (typeof model.name === "string" && model.name.trim()) row.name = model.name.trim();
@@ -329,7 +330,7 @@ function shouldUseDirectDeepseekAdapter(source: PiProviderSnapshot): boolean {
 function dshDeepseekModelsFromPi(models: PiModelItem[] | undefined): DshProviderProfile["models"] {
 	if (!Array.isArray(models) || models.length === 0) return undefined;
 	const rows: NonNullable<DshProviderProfile["models"]> = [];
-	for (const model of models) {
+	for (const model of models.filter(isChatModel)) {
 		if (typeof model?.id !== "string" || !model.id.trim()) continue;
 		const row: NonNullable<DshProviderProfile["models"]>[number] = { id: model.id.trim() };
 		if (typeof model.name === "string" && model.name.trim()) row.name = model.name.trim();
@@ -577,7 +578,7 @@ export function mergePiProvider(
 				...(existing ?? { models: [] }),
 				baseUrl: snapshot.baseUrl,
 				api: snapshot.api,
-				models: snapshot.models,
+				models: mergeModelsKeepingNonChat(snapshot.models, existing?.models),
 				...(snapshot.headers ? { headers: snapshot.headers } : {}),
 				...(mergedCompat ? { compat: mergedCompat } : {}),
 			},

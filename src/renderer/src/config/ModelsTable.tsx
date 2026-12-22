@@ -5,11 +5,12 @@ import { MODEL_THINKING_LEVELS, enabledModelThinkingLevels, formatModelThinkingL
 import type { ModelThinkingLevel } from "../../../shared/modelThinkingLevels";
 import type { ModelItem } from "./configTypes";
 import { ConfigComboboxInput, ConfigSelect, openDocsInSystemBrowser } from "./ConfigShared";
-import { ModelCompatPanel } from "./ModelCompatPanel";
+import { ModelCompatDialog } from "./ModelCompatDialog";
+import { ModelTypeBadge, NonChatModelCell } from "./ModelTypeBadge";
 import { hasModelCompat, summarizeModelCompat, type ModelCompatSuggestion } from "./modelCompatFields";
 import { getUserAgentOptions } from "./userAgentPresets";
 import { emptyTierDraft, normalizeTiers, toTierDrafts, type CostTierDraft } from "./modelCostTiers";
-import { MODEL_TABLE_INITIAL_VISIBLE_ROWS, MODEL_TABLE_LOAD_MORE_STEP, resolveModelTableVisibleRowCount } from "./modelsUtils";
+import { isChatModel, MODEL_TABLE_INITIAL_VISIBLE_ROWS, MODEL_TABLE_LOAD_MORE_STEP, resolveModelTableVisibleRowCount } from "./modelsUtils";
 import { countSelectedModelIndexes, getModelSelectionState } from "./modelBatchSelection";
 import { Button } from "../components/ui-shadcn/button";
 import { Checkbox } from "../components/ui-shadcn/checkbox";
@@ -20,7 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui-shadcn/popover";
 
 /** 模型已知字段（除未知字段外的受管字段），用于计费弹框里提示「高级字段将被保留」。 */
-const KNOWN_MODEL_FIELDS = new Set(["id", "name", "api", "baseUrl", "reasoning", "thinkingLevelMap", "input", "cost", "contextWindow", "maxTokens", "headers", "compat"]);
+const KNOWN_MODEL_FIELDS = new Set(["id", "name", "type", "output", "api", "baseUrl", "reasoning", "thinkingLevelMap", "input", "cost", "contextWindow", "maxTokens", "headers", "compat"]);
 
 export type ModelsTableProps = {
 	models: ModelItem[];
@@ -223,6 +224,7 @@ export function ModelsTable(props: ModelsTableProps) {
 				<TableBody>
 					{visibleModels.map((m, i) => {
 						const rowKey = getRowKey(i);
+						const isNonChatModel = !isChatModel(m);
 						const updateCost = (field: "input" | "output" | "cacheRead" | "cacheWrite", rawValue: string) => {
 							const nextCost = { ...(m.cost ?? {}) };
 							// 清空输入 = 落 0 而非删除字段：cost 字段缺失会导致 pi 启动会话失败，
@@ -293,18 +295,21 @@ export function ModelsTable(props: ModelsTableProps) {
 										</TableCell>
 									)}
 									<TableCell className="min-w-0 p-2 pl-3">
-										{/* 模型 ID 是可编辑字段，不能作为 key；否则每次输入都会重建行并导致输入框失焦。 */}
-										<Input
-											ref={(element) => {
-												modelIdInputRefs.current[rowKey] = element;
-											}}
-											value={m.id}
-											onChange={(e) => props.onUpdateModel(i, "id", e.target.value)}
-											// 失焦按 pi-ai 目录填充空字段（未命中留空）
-											onBlur={(e) => props.onBlurAutoFill?.(i, e.target.value)}
-											placeholder="model-id"
-											className="h-8 min-w-0"
-										/>
+										<div className="flex min-w-0 items-center gap-1">
+											{/* 模型 ID 是可编辑字段，不能作为 key；否则每次输入都会重建行并导致输入框失焦。 */}
+											<Input
+												ref={(element) => {
+													modelIdInputRefs.current[rowKey] = element;
+												}}
+												value={m.id}
+												onChange={(e) => props.onUpdateModel(i, "id", e.target.value)}
+												// 失焦按 pi-ai 目录填充空字段（未命中留空）
+												onBlur={(e) => props.onBlurAutoFill?.(i, e.target.value)}
+												placeholder="model-id"
+												className="h-8 min-w-0"
+											/>
+											<ModelTypeBadge type={m.type} />
+										</div>
 									</TableCell>
 									<TableCell className="min-w-0 p-2">
 										<Input value={m.name ?? ""} onChange={(e) => props.onUpdateModel(i, "name", e.target.value)} onBlur={() => props.onBlurAutoFill?.(i, m.id)} placeholder={t("config.modelDisplayName")} className="h-8 min-w-0" />
@@ -331,59 +336,63 @@ export function ModelsTable(props: ModelsTableProps) {
 									{/* 思考级别列：一个按钮弹出 Popover，内含档位勾选（写 thinkingLevelMap）+ 每模型默认档位（写 settings.json），
 									    避免行高被多行控件撑高 */}
 									<TableCell className="min-w-0 p-2">
-										<Popover>
-											<PopoverTrigger asChild>
-												<Button variant="outline" size="sm" className="h-7 w-full justify-between gap-1 px-2 font-mono text-micro" title={thinkingSummaryTitle}>
-													<span className="min-w-0 truncate">{thinkingSummary}</span>
-													<Brain className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
-												</Button>
-											</PopoverTrigger>
-											<PopoverContent align="start" className="w-64 p-2">
-												{/* 档位勾选：勾上 = 该档位对该模型可用（写 models.json 的 thinkingLevelMap），取消 = 写 null / 删条目 */}
-												<div className="text-micro font-semibold text-text-secondary">{t("config.thinkingLevelsPick")}</div>
-												<div className="mt-1 flex flex-col">
-													{thinkingLevelOptions.map(({ level, state }) => (
-														<Label key={level} className="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1 font-normal hover:bg-bg-hover">
-															<Checkbox
-																checked={state.enabled}
-																onCheckedChange={(checked) => {
-																	const enabled = checked === true;
-																	props.onUpdateModelThinkingLevel(i, level, enabled);
-																	// 取消的档位正好是每模型默认档位时一并清掉：否则默认档位指向不可用档位，pi 只能 clamp，
-																	// 用户看到的是「配了但不生效」（与 CC Switch 的档位编辑器一致）。
-																	if (!enabled && canEditThinkingDefault && thinkingDefaultValue === level) props.onUpdateModelThinkingLevelDefault!(i, "");
-																}}
-															/>
-															<span className="flex-1 font-mono text-control">{level}</span>
-															{/* 非恒等上游值（来自目录补全或手改配置）：展示出来，用户才知道实际发出去的是什么 */}
-															{state.wireValue && (
-																<span className="shrink-0 font-mono text-micro text-text-tertiary" title={t("config.thinkingLevelsWireValue")}>
-																	→ {state.wireValue}
-																</span>
-															)}
-														</Label>
-													))}
-												</div>
-												<div className="mt-1 text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelsPickHint")}</div>
-												{m.reasoning !== true && <div className="mt-1 text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelsReasoningHint")}</div>}
-												{canEditThinkingDefault && (
-													<div className="mt-1 border-t border-border-subtle pt-1">
-														{/* 说明跟在标题右侧（不另起一行）；下面是 Pi 对「已保存配置」的只读探测结果 */}
-														<div className="mb-1 flex items-baseline justify-between gap-2">
-															<span className="shrink-0 text-micro font-semibold text-text-secondary">{t("config.thinkingLevelDefault")}</span>
-															<span className="min-w-0 text-right text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelDefaultHint")}</span>
-														</div>
-														<ConfigSelect value={thinkingDefaultValue} options={thinkingDefaultOptions} onChange={(v) => props.onUpdateModelThinkingLevelDefault!(i, v)} disabled={thinkingDefaultDisabled} />
-														<div className="mt-1 text-micro leading-relaxed text-text-tertiary">{thinkingAvailabilityText}</div>
+										{isNonChatModel ? (
+											<NonChatModelCell />
+										) : (
+											<Popover>
+												<PopoverTrigger asChild>
+													<Button variant="outline" size="sm" className="h-7 w-full justify-between gap-1 px-2 font-mono text-micro" title={thinkingSummaryTitle}>
+														<span className="min-w-0 truncate">{thinkingSummary}</span>
+														<Brain className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+													</Button>
+												</PopoverTrigger>
+												<PopoverContent align="start" className="w-64 p-2">
+													{/* 档位勾选：勾上 = 该档位对该模型可用（写 models.json 的 thinkingLevelMap），取消 = 写 null / 删条目 */}
+													<div className="text-micro font-semibold text-text-secondary">{t("config.thinkingLevelsPick")}</div>
+													<div className="mt-1 flex flex-col">
+														{thinkingLevelOptions.map(({ level, state }) => (
+															<Label key={level} className="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1 font-normal hover:bg-bg-hover">
+																<Checkbox
+																	checked={state.enabled}
+																	onCheckedChange={(checked) => {
+																		const enabled = checked === true;
+																		props.onUpdateModelThinkingLevel(i, level, enabled);
+																		// 取消的档位正好是每模型默认档位时一并清掉：否则默认档位指向不可用档位，pi 只能 clamp，
+																		// 用户看到的是「配了但不生效」（与 CC Switch 的档位编辑器一致）。
+																		if (!enabled && canEditThinkingDefault && thinkingDefaultValue === level) props.onUpdateModelThinkingLevelDefault!(i, "");
+																	}}
+																/>
+																<span className="flex-1 font-mono text-control">{level}</span>
+																{/* 非恒等上游值（来自目录补全或手改配置）：展示出来，用户才知道实际发出去的是什么 */}
+																{state.wireValue && (
+																	<span className="shrink-0 font-mono text-micro text-text-tertiary" title={t("config.thinkingLevelsWireValue")}>
+																		→ {state.wireValue}
+																	</span>
+																)}
+															</Label>
+														))}
 													</div>
-												)}
-											</PopoverContent>
-										</Popover>
+													<div className="mt-1 text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelsPickHint")}</div>
+													{m.reasoning !== true && <div className="mt-1 text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelsReasoningHint")}</div>}
+													{canEditThinkingDefault && (
+														<div className="mt-1 border-t border-border-subtle pt-1">
+															{/* 说明跟在标题右侧（不另起一行）；下面是 Pi 对「已保存配置」的只读探测结果 */}
+															<div className="mb-1 flex items-baseline justify-between gap-2">
+																<span className="shrink-0 text-micro font-semibold text-text-secondary">{t("config.thinkingLevelDefault")}</span>
+																<span className="min-w-0 text-right text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelDefaultHint")}</span>
+															</div>
+															<ConfigSelect value={thinkingDefaultValue} options={thinkingDefaultOptions} onChange={(v) => props.onUpdateModelThinkingLevelDefault!(i, v)} disabled={thinkingDefaultDisabled} />
+															<div className="mt-1 text-micro leading-relaxed text-text-tertiary">{thinkingAvailabilityText}</div>
+														</div>
+													)}
+												</PopoverContent>
+											</Popover>
+										)}
 									</TableCell>
 									{/* 能力列：推理 / 图片两个勾选同列堆叠 */}
 									<TableCell className="p-2">
 										<div className="flex flex-col gap-1">
-											<Label className="config-input-option">
+											<Label className={isNonChatModel ? "hidden" : "config-input-option"}>
 												<Checkbox checked={m.reasoning ?? false} onCheckedChange={(checked) => props.onUpdateModel(i, "reasoning", checked)} />
 												<span>{t("config.reasoning")}</span>
 											</Label>
@@ -413,7 +422,7 @@ export function ModelsTable(props: ModelsTableProps) {
 													</Button>
 												</>
 											)}
-											{props.onHideModel && (
+											{props.onHideModel && !isNonChatModel && (
 												<Button
 													variant="ghost"
 													size="icon-sm"
@@ -425,13 +434,13 @@ export function ModelsTable(props: ModelsTableProps) {
 													{props.getModelHidden?.(i) ? <Eye className="size-3.5" aria-hidden="true" /> : <EyeOff className="size-3.5" aria-hidden="true" />}
 												</Button>
 											)}
-											{props.onResetModel && (
+											{props.onResetModel && !isNonChatModel && (
 												<Button variant="ghost" size="icon-sm" className="size-7" onClick={() => props.onResetModel!(i)} disabled={props.resettingModelKey === rowKey} title={t("config.modelResetAdaptive")}>
 													<RotateCcw className="size-3.5" aria-hidden="true" />
 												</Button>
 											)}
 											{/* 已配置覆盖时图标高亮，并在 tooltip 里直接带出当前 UA（代替独立列的「一眼可见」） */}
-											{hasUserAgentOverride && (
+											{hasUserAgentOverride && !isNonChatModel && (
 												<Button variant="ghost" size="icon-sm" className={userAgentOverride ? "size-7 text-[color:var(--color-accent)]" : "size-7"} onClick={() => setUaDialogIndex(i)} title={userAgentOverride ? `${t("config.modelUserAgent")}: ${userAgentOverride}` : t("config.modelUserAgent")}>
 													<Fingerprint className="size-3.5" aria-hidden="true" />
 												</Button>
@@ -439,8 +448,9 @@ export function ModelsTable(props: ModelsTableProps) {
 											<Button variant="ghost" size="icon-sm" className="size-7" onClick={() => setCostDialogIndex(i)} title={t("config.modelCost")}>
 												<Coins className="size-3.5" aria-hidden="true" />
 											</Button>
-											{/* 兼容性：已配置 compat 时高亮（含非布尔键），tooltip 直接列出现有布尔键（与 UA 按钮同一套「回显」逻辑） */}
+											{/* 兼容性：已配置 compat 时高亮（含非布尔键），tooltip 直接列出现有布尔键（与 UA 按钮同一套「回显」逻辑）；image/classifier 只读 System One compat，不走聊天兼容开关。 */}
 											{(() => {
+												if (isNonChatModel) return null;
 												const compatSummary = summarizeModelCompat(m.compat);
 												const compatConfigured = hasModelCompat(m.compat);
 												return (
@@ -580,33 +590,20 @@ export function ModelsTable(props: ModelsTableProps) {
 									</DialogContent>
 								</Dialog>
 
-								{/* 逐模型兼容性弹框：与计费/UA 同模式（每行一个受控 Dialog，改动即保存）。
-									面板管理的键见 modelCompatFields；compat 里手写的非布尔/非管理键原样保留。 */}
-								<Dialog
+								{/* 逐模型兼容性弹框：与计费/UA 同模式（每行一个受控 Dialog，改动即保存）。 */}
+								<ModelCompatDialog
 									open={compatDialogIndex === i}
 									onOpenChange={(open) => {
-										if (!open) {
-											// 丢弃迟到的目录建议回包，避免下一次打开时闪出上一行的建议。
-											compatRequestId.current += 1;
-											setCompatDialogIndex(null);
-											setCompatSuggestion(null);
-										}
+										if (open) return;
+										// 丢弃迟到的目录建议回包，避免下一次打开时闪出上一行的建议。
+										compatRequestId.current += 1;
+										setCompatDialogIndex(null);
+										setCompatSuggestion(null);
 									}}
-								>
-									{/* scroll-ok: bounded —— 面板字段集固定（兼容开关枚举），不随数据行数增长；视口只是给窄窗口兜底。 */}
-									<DialogContent className="max-h-[calc(100vh-4rem)] overflow-y-auto sm:max-w-xl">
-										<DialogHeader>
-											<DialogTitle>{t("config.modelCompat")}</DialogTitle>
-											<DialogDescription>{t("config.modelCompatDialogDesc")}</DialogDescription>
-										</DialogHeader>
-										<ModelCompatPanel value={m.compat} suggestion={compatSuggestion} onChange={(next) => props.onUpdateModel(i, "compat", next)} />
-										<DialogFooter>
-											<Button variant="default" size="sm" onClick={() => setCompatDialogIndex(null)}>
-												{t("common.done")}
-											</Button>
-										</DialogFooter>
-									</DialogContent>
-								</Dialog>
+									compat={m.compat}
+									suggestion={compatSuggestion}
+									onChange={(next) => props.onUpdateModel(i, "compat", next)}
+								/>
 							</Fragment>
 						);
 					})}

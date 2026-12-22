@@ -1,6 +1,7 @@
 // 模型配置 base64 导入/导出的纯函数层：信封编解码、可选密码加密（WebCrypto）、同名供应商 diff 与合并。
 // 注意：crypto/btoa/atob/TextEncoder/TextDecoder 一律在函数体内惰性引用（loadTsCommonJs 的 vm 不注入这些全局）。
 import type { ModelItem, ProviderConfig, ModelsFile } from "./configTypes";
+import { modelIdentityKey } from "../../../shared/modelType";
 
 export const MODELS_TRANSFER_KIND = "pideck-models-export";
 export const MODELS_TRANSFER_SCHEMA_VERSION = 1;
@@ -171,6 +172,8 @@ export interface ProviderFieldDiff {
 }
 export interface ModelFieldDiff {
 	modelId: string;
+	/** (type,id) 身份键：chat 沿用 id，image/classifier 为 `type:id`（1.11.0 起同一 id 可同时有多种类型）。 */
+	modelKey: string;
 	field: string;
 	local: unknown;
 	imported: unknown;
@@ -179,7 +182,7 @@ export interface ProviderMergePlan {
 	/** 供应商级不一致字段（含 modelOverrides 整字段与自定义字段；models 除外） */
 	providerFields: ProviderFieldDiff[];
 	/** 仅导入侧有的模型，合并时自动并入、不询问 */
-	newModels: { modelId: string; entry: ModelItem }[];
+	newModels: { modelId: string; modelKey: string; entry: ModelItem }[];
 	/** 同名模型的不一致字段（id 除外，含自定义字段） */
 	modelFieldDiffs: ModelFieldDiff[];
 }
@@ -194,13 +197,14 @@ export function planProviderMerge(local: ProviderConfig, imported: ProviderConfi
 		if (importedVal === undefined) continue;
 		if (!deepEqual(local[field], importedVal)) providerFields.push({ field, local: local[field], imported: importedVal });
 	}
-	const localModels = new Map(local.models.map((m) => [m.id, m]));
+	const localModels = new Map(local.models.map((model) => [modelIdentityKey(model), model]));
 	const newModels: ProviderMergePlan["newModels"] = [];
 	const modelFieldDiffs: ModelFieldDiff[] = [];
 	for (const importedModel of imported.models ?? []) {
-		const localModel = localModels.get(importedModel.id);
+		const modelKey = modelIdentityKey(importedModel);
+		const localModel = localModels.get(modelKey);
 		if (!localModel) {
-			newModels.push({ modelId: importedModel.id, entry: importedModel });
+			newModels.push({ modelId: importedModel.id, modelKey, entry: importedModel });
 			continue;
 		}
 		const fields = new Set([...Object.keys(localModel), ...Object.keys(importedModel)]);
@@ -212,7 +216,7 @@ export function planProviderMerge(local: ProviderConfig, imported: ProviderConfi
 			if (importedVal === undefined) continue;
 			if (localVal === undefined) continue;
 			if (!deepEqual(localVal, importedVal)) {
-				modelFieldDiffs.push({ modelId: importedModel.id, field, local: localVal, imported: importedVal });
+				modelFieldDiffs.push({ modelId: importedModel.id, modelKey, field, local: localVal, imported: importedVal });
 			}
 		}
 	}
@@ -235,9 +239,10 @@ export function applyProviderMerge(local: ProviderConfig, imported: ProviderConf
 	}
 	const localModels = local.models;
 	const importedModels = imported.models;
-	const importedById = new Map(importedModels.map((m) => [m.id, m]));
+	const importedByKey = new Map(importedModels.map((m) => [modelIdentityKey(m), m]));
 	const models: ModelItem[] = localModels.map((localModel) => {
-		const importedModel = importedById.get(localModel.id);
+		const modelKey = modelIdentityKey(localModel);
+		const importedModel = importedByKey.get(modelKey);
 		if (!importedModel) return structuredClone(localModel);
 		const mergedModel: ModelItem = { ...localModel };
 		const fields = new Set([...Object.keys(localModel), ...Object.keys(importedModel)]);
@@ -248,13 +253,13 @@ export function applyProviderMerge(local: ProviderConfig, imported: ProviderConf
 			// 导入侧未指定 → 保持本地
 			if (importedVal === undefined) continue;
 			if (deepEqual(localVal, importedVal)) continue;
-			if (localVal === undefined || modelChoices[`${localModel.id}::${field}`] === "imported") mergedModel[field] = importedVal;
+			if (localVal === undefined || modelChoices[`${modelKey}::${field}`] === "imported") mergedModel[field] = importedVal;
 		}
 		return mergedModel;
 	});
-	const localIds = new Set(localModels.map((m) => m.id));
+	const localKeys = new Set(localModels.map(modelIdentityKey));
 	for (const importedModel of importedModels) {
-		if (!localIds.has(importedModel.id)) models.push(structuredClone(importedModel));
+		if (!localKeys.has(modelIdentityKey(importedModel))) models.push(structuredClone(importedModel));
 	}
 	merged.models = models;
 	return merged;

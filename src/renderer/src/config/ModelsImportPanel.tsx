@@ -97,7 +97,7 @@ export function ModelsImportPanel(props: ModelsImportPanelProps) {
 			nextField[id] = {};
 			for (const d of plan.providerFields) nextField[id][d.field] = choice;
 			nextModel[id] = {};
-			for (const d of plan.modelFieldDiffs) nextModel[id][`${d.modelId}::${d.field}`] = choice;
+			for (const d of plan.modelFieldDiffs) nextModel[id][`${d.modelKey}::${d.field}`] = choice;
 		}
 		setFieldChoices(nextField);
 		setModelChoices(nextModel);
@@ -231,11 +231,11 @@ export function ModelsImportPanel(props: ModelsImportPanelProps) {
 														<div>
 															<p className="mb-1 text-xs text-text-tertiary">{t("config.models.transfer.modelFields")}</p>
 															{plan.modelFieldDiffs.map((d) => {
-																const key = `${d.modelId}::${d.field}`;
+																const key = `${d.modelKey}::${d.field}`;
 																return (
 																	<div key={key} className="flex items-center justify-between gap-2 py-1">
 																		<span className="w-44 shrink-0 truncate">
-																			{d.modelId} · {d.field}
+																			{d.modelKey} · {d.field}
 																		</span>
 																		<span className="min-w-0 flex-1 truncate">{displayValue(d.field, d.local)}</span>
 																		<Button variant="outline" size="sm" onClick={() => setModelChoices(toggleChoice(modelChoices, id, key))}>
@@ -247,7 +247,7 @@ export function ModelsImportPanel(props: ModelsImportPanelProps) {
 															})}
 														</div>
 													)}
-													{plan.newModels.length > 0 && <p className="text-xs text-text-tertiary">{t("config.models.transfer.newModels", { ids: plan.newModels.map((n) => n.modelId).join(", ") })}</p>}
+													{plan.newModels.length > 0 && <p className="text-xs text-text-tertiary">{t("config.models.transfer.newModels", { ids: plan.newModels.map((n) => n.modelKey).join(", ") })}</p>}
 												</div>
 											)}
 										</div>

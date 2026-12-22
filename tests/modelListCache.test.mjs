@@ -158,6 +158,17 @@ test("modelsFromPiConfig flattens settings-page models.json", () => {
 	assert.equal(modelsFromPiConfig({ providers: {} }).length, 0);
 });
 
+test("modelsFromPiConfig 跳过 type: image / classifier 条目（与 pi --list-models 的 chat-only 同口径）", () => {
+	const models = modelsFromPiConfig({
+		providers: {
+			home: {
+				models: [{ id: "shared" }, { id: "shared", type: "classifier", api: "typesafe-system-one", contextWindow: 32768 }, { id: "img-1", type: "image", api: "pi-image", output: ["image"] }, { id: "chat-explicit", type: "chat" }],
+			},
+		},
+	});
+	assert.deepEqual([...models.map((model) => model.id)], ["shared", "chat-explicit"]);
+});
+
 test("modelsFromPiConfig derives thinking levels from thinkingLevelMap (#545)", () => {
 	// CLI 失败时这份兜底列表是唯一来源：没有 thinkingLevels，选择器就不裁剪，
 	// 旧档位（xhigh/max）会一路写进会话记录，底栏显示与 pi 收敛后的实际档位不一致。

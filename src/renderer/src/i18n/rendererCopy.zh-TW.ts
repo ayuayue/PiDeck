@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: ad7c30e5f1044db33978b5e44ab0fd28d8bb8637a082eea198aa7e83ece3a2b7（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: b022939cb5ee3106f3313376a63989e602a2310fb1d464d66ecf10af73c1da5f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -3865,6 +3865,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.modelDisplayName": "名稱",
 	"config.modelId": "ID",
 	"config.modelList": "模型列表",
+	"config.modelType.image": "影像",
+	"config.modelType.classifier": "決策",
+	"config.modelTypeHint": "非聊天模型（models.json 的 type 為 image/classifier）：不進會話模型選擇器；聊天專用的思考檔位、逐模型 UA（modelOverrides）等控制元件已隱藏，請用原始檔編輯修改 imageModelOverrides / classifierModelOverrides 等高階欄位。",
 	"config.modelsTable.loadMore": "繼續載入（已顯示 {shown} / {total}）",
 	"config.modelsTable.showAll": "顯示全部 {count} 條",
 	"config.modelSpecAutoFilled": "已按模型能力目錄填充 {model} 的規格",

@@ -97,7 +97,7 @@ test("planProviderMerge：字段不一致检出、一致不检出、undefined≡
 	// baseUrl 不一致；apiKey 一侧 undefined 一侧缺失 → 视为相等不检出；modelOverrides 整字段 diff
 	assert.deepEqual(structuredClone(plan.providerFields.map((d) => d.field).sort()), ["baseUrl", "modelOverrides"]);
 	assert.deepEqual(structuredClone(plan.newModels.map((n) => n.modelId)), ["m-2"]);
-	assert.deepEqual(structuredClone(plan.modelFieldDiffs), [{ modelId: "m-1", field: "maxTokens", local: 8192, imported: 4000 }]);
+	assert.deepEqual(structuredClone(plan.modelFieldDiffs), [{ modelId: "m-1", modelKey: "m-1", field: "maxTokens", local: 8192, imported: 4000 }]);
 });
 
 test("planProviderMerge：自定义字段参与 diff", () => {
@@ -124,6 +124,27 @@ test("applyProviderMerge：选择生效、默认 local、新模型并入、入�
 	assert.deepEqual(structuredClone(merged2.models.map((x) => x.id).sort()), ["local-only", "m-1", "m-2"]);
 	assert.equal(JSON.stringify(local), localSnap);
 	assert.equal(JSON.stringify(imported), importedSnap);
+});
+
+test("planProviderMerge / applyProviderMerge：同 id 的 chat 与 classifier/image 按 (type,id) 分别合并（pi 1.11.0）", () => {
+	const local = provider({ models: [model("shared"), model("shared", { type: "classifier", api: "typesafe-system-one", contextWindow: 32768 })] });
+	const imported = provider({
+		models: [model("shared", { maxTokens: 4000 }), model("shared", { type: "classifier", api: "typesafe-system-one", contextWindow: 65536 }), model("shared", { type: "image", api: "pi-image" })],
+	});
+	const plan = m.planProviderMerge(local, imported);
+	assert.deepEqual(structuredClone(plan.modelFieldDiffs.map((d) => [d.modelKey, d.field])), [
+		["shared", "maxTokens"],
+		["classifier:shared", "contextWindow"],
+	]);
+	assert.deepEqual(structuredClone(plan.newModels.map((n) => n.modelKey)), ["image:shared"]);
+	const merged = m.applyProviderMerge(local, imported, {}, { "shared::maxTokens": "imported", "classifier:shared::contextWindow": "imported" });
+	assert.equal(merged.models.length, 3, "chat + classifier 同 id 都保留，再并入 image");
+	assert.equal(merged.models.find((x) => x.id === "shared" && (x.type ?? "chat") === "chat").maxTokens, 4000);
+	assert.equal(merged.models.find((x) => x.type === "classifier").contextWindow, 65536);
+	assert.equal(merged.models.find((x) => x.type === "image").api, "pi-image");
+	// 只选 chat 字段 imported 时，classifier 同名 id 的字段不被连带改动
+	const partial = m.applyProviderMerge(local, imported, {}, { "shared::maxTokens": "imported" });
+	assert.equal(partial.models.find((x) => x.type === "classifier").contextWindow, 32768);
 });
 
 test("applyTransferToDraft：覆盖/合并/跳过/新增 + 顶层默认不动 + 入参不可变", () => {

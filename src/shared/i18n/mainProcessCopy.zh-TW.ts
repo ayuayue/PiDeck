@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 65983cf0f6a2da6e4e5e798a5ff0664a11481c24d0564628b0bb044a3f905aa4（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 784e6d675f552e1e35eae4a5ea3c55853a353a4b0feadd008b1a0135f599106f（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import type { MainProcessTranslationKey } from "./mainProcessCopy";
 
@@ -201,6 +201,9 @@ export const mainProcessZhTW: Record<MainProcessTranslationKey, string> = {
 	"mainConfig.modelIdRequired": "provider“{provider}”的模型 #{index} 缺少有效 id。",
 	"mainConfig.modelIdInvalid": "provider“{provider}”的模型 #{index} 的 id 不合法：不能包含換行等控制字元或超過長度上限。",
 	"mainConfig.modelApiRequired": "provider“{provider}”的模型“{model}”缺少 API 型別（api）：請在供應商或該模型上填寫，否則 pi 會跳過整個供應商，模型列表裡看不到它。",
+	"mainConfig.modelTypeInvalid": "provider“{provider}”的模型“{model}”的 type 不合法（{type}）：只允許 chat / image / classifier，否則 pi 會拒絕整份 models.json。",
+	"mainConfig.modelApiRequiredNonChat": "provider“{provider}”的 {type} 模型“{model}”缺少 API 型別（api）：影像/決策模型不使用供應商級 api，請在該模型上填寫，否則 pi 會拒絕整份 models.json。",
+	"mainConfig.modelClassifierContextWindowRequired": "provider“{provider}”的 classifier 模型“{model}”缺少有效的 contextWindow（正數）：決策模型的 contextWindow 是必填項，否則 pi 會拒絕整份 models.json。",
 	"mainConfig.baseUrlInvalid": "provider“{provider}”的 Base URL 不合法：不能包含換行等控制字元。",
 	"mainConfig.emptyModelList": "介面返回了空的模型列表。",
 	"mainConfig.fetchTimeout": "請求超時，請檢查網路或 baseUrl。",

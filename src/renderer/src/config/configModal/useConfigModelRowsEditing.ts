@@ -11,6 +11,7 @@ import { applyAdaptiveTemplateReset, collectModelSpecPatches, deriveProviderComp
 import { getProviderHeaders, pruneModelOverrides, readModelOverrides, setModelUserAgentOverride } from "../providerHeaders";
 import { pruneHiddenModelOrphans, sameHiddenModelEntries } from "../hiddenModels";
 import { withModelThinkingLevelDefault, withModelThinkingLevelEnabled } from "../../../../shared/modelThinkingLevels";
+import { isChatModel } from "../../../../shared/modelType";
 import { removeSelectedModelIndexes } from "../modelBatchSelection";
 import { modelIdIndex } from "./modelIdIndex";
 
@@ -108,7 +109,7 @@ export function useConfigModelRowsEditing(deps: ConfigModelRowsEditingDeps) {
 	const handleResetModelToAdaptive = async (providerName: string, index: number) => {
 		const provider = modelsData.providers[providerName];
 		const model = provider?.models[index];
-		if (!provider || !model) return;
+		if (!provider || !model || !isChatModel(model)) return;
 		setResettingModelKey(`${providerName}\u0000${index}`);
 		try {
 			let listing: FetchedModel | undefined;
@@ -172,7 +173,7 @@ export function useConfigModelRowsEditing(deps: ConfigModelRowsEditingDeps) {
 	const handleUpdateModelThinkingLevel = (providerName: string, index: number, level: ModelThinkingLevel, enabled: boolean) => {
 		const provider = modelsData.providers[providerName];
 		const currentModel = provider?.models[index];
-		if (!provider || !currentModel) return;
+		if (!provider || !currentModel || !isChatModel(currentModel)) return;
 		const models = [...provider.models];
 		const nextThinkingLevelMap = withModelThinkingLevelEnabled(currentModel.thinkingLevelMap, level, enabled);
 		const nextModel = {
@@ -307,7 +308,10 @@ export function useConfigModelRowsEditing(deps: ConfigModelRowsEditingDeps) {
 					if (!current) return [name, provider];
 					const pruned = pruneModelOverrides(
 						current,
-						provider.models.map((model) => model.id),
+						// modelOverrides 只作用于 chat 模型（1.11.0 起 image/classifier 各有独立覆盖映射）。
+						provider.models
+							.filter(isChatModel)
+							.map((model) => model.id),
 					);
 					if (pruned === current) return [name, provider];
 					const nextProvider = { ...provider };

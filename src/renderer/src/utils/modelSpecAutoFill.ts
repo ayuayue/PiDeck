@@ -13,6 +13,8 @@ import type { ThinkingLevelMap } from "../../../shared/types/modelSpecs";
 import type { ModelSpec } from "../../../shared/types/modelSpecs";
 import type { FetchedModel } from "../../../shared/types/fetchedModel";
 import type { ModelItem, ModelsFile, ProviderCompat, ProviderConfig } from "../config/configTypes";
+import { isChatModel } from "../../../shared/modelType";
+export { isChatModel };
 
 /** 自适应未匹配到任何档位声明时的默认开放映射。
  *
@@ -75,7 +77,7 @@ export function looksDeepSeekBacked(provider: ProviderConfig, providerName?: str
  * providerName 不传时只按 baseUrl/模型 ID 判定（旧调用点的兼容路径）。
  */
 export function deriveProviderCompat(provider: ProviderConfig, providerName?: string): ProviderCompat {
-	const anyThinking = (provider.models ?? []).some((model) => model.thinkingLevelMap != null && Object.keys(model.thinkingLevelMap).length > 0 && model.reasoning !== false);
+	const anyThinking = (provider.models ?? []).some((model) => isChatModel(model) && model.thinkingLevelMap != null && Object.keys(model.thinkingLevelMap).length > 0 && model.reasoning !== false);
 	const compat: ProviderCompat = { ...(provider.compat ?? {}) };
 	if (compat.supportsDeveloperRole !== true) compat.supportsDeveloperRole = false;
 	compat.supportsReasoningEffort = compat.supportsReasoningEffort === true || anyThinking;
@@ -87,6 +89,9 @@ export function deriveProviderCompat(provider: ProviderConfig, providerName?: st
 
 /** 单模型补全 patch：返回 [字段, 值] 列表，无可补字段时为空数组 */
 export function computeModelSpecPatches(model: ModelItem, spec: ModelSpec | null | undefined): Array<[string, unknown]> {
+	// 1.11.0 起 models 可声明 type: "image" | "classifier"：聊天能力目录/模板不适用于它们，
+	// 写入 reasoning / thinkingLevelMap / contextWindow 等聊天字段只会污染条目。
+	if (!isChatModel(model)) return [];
 	const updates: Array<[string, unknown]> = [];
 	if (spec) {
 		if (model.contextWindow == null && spec.contextWindow != null) {
@@ -169,7 +174,7 @@ export async function collectModelSpecPatches(models: ModelsFile, lookup: ModelS
 		providers[providerName] = { ...provider, models: [...provider.models] };
 	}
 	let filledCount = 0;
-	const entries = Object.entries(models.providers).flatMap(([providerName, provider]) => provider.models.map((model, index) => ({ providerName, model, index })));
+	const entries = Object.entries(models.providers).flatMap(([providerName, provider]) => provider.models.map((model, index) => ({ providerName, model, index })).filter(({ model }) => isChatModel(model)));
 	const results = await lookupModelSpecs(entries, lookup);
 	for (let i = 0; i < entries.length; i++) {
 		const { providerName, model, index } = entries[i];
@@ -258,6 +263,7 @@ export function mergeAdaptiveModelTemplate(listing: FetchedModel | undefined, sp
  *   始终按模板重置，模板没有映射时清空（如 reasoning:false 的纯文本模型）。
  */
 export function applyAdaptiveTemplateReset(model: ModelItem, template: AdaptiveModelTemplate): ModelItem {
+	if (!isChatModel(model)) return model;
 	const next: ModelItem = { ...model };
 	if (template.contextWindow != null) next.contextWindow = template.contextWindow;
 	if (template.maxTokens != null) next.maxTokens = template.maxTokens;

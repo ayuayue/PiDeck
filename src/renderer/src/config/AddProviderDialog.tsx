@@ -13,7 +13,7 @@ import type { ModelItem, ProviderCompat } from "./configTypes";
 import { ModelsTable } from "./ModelsTable";
 import { ProviderConnectionForm, type ProviderTestResult } from "./ProviderConnectionForm";
 import { buildProviderConfigFromDraft, providerDialogResetKey, resolveFetchedBaseUrl, resolveInitialReasoningContentReplay, type AddProviderDraft } from "./addProviderDraft";
-import { applyModelPatches, applyAdaptiveTemplateReset, computeModelSpecPatches, mergeAdaptiveModelTemplate } from "../utils/modelSpecAutoFill";
+import { applyModelPatches, applyAdaptiveTemplateReset, computeModelSpecPatches, isChatModel, mergeAdaptiveModelTemplate } from "../utils/modelSpecAutoFill";
 import { pickManagedCompatFlags } from "./modelCompatFields";
 import { countSelectedModelIndexes, invertModelIndexes, removeSelectedModelIndexes, selectAllModelIndexes, toggleAllModelIndexes, toggleModelIndex } from "./modelBatchSelection";
 import { withModelThinkingLevelEnabled } from "../../../shared/modelThinkingLevels";
@@ -239,7 +239,7 @@ export function AddProviderDialog(props: {
 	 */
 	const handleResetModelToAdaptive = async (index: number) => {
 		const model = models[index];
-		if (!model) return;
+		if (!model || !isChatModel(model)) return;
 		setResettingModelKey(String(index));
 		try {
 			let listing: FetchedModel | undefined;
@@ -264,7 +264,7 @@ export function AddProviderDialog(props: {
 		const trimmed = modelId.trim();
 		if (!trimmed) return;
 		const model = models[index];
-		if (!model) return;
+		if (!model || !isChatModel(model)) return;
 		const spec = await desktopApi.projects.getModelSpec(name.trim() || "draft", trimmed, model.name);
 		const updates = computeModelSpecPatches(model, spec);
 		if (updates.length === 0) return;
