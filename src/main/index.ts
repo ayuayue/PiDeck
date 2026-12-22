@@ -368,7 +368,7 @@ import { SessionCatalog, canAttachRuntimeMetadata } from "./sessions/SessionCata
 import { waitForSessionRunEnd } from "./sessions/sessionRunWaiter";
 import { aggregateDshProxyMode, buildHostProxyEnvPatch, resolveAcpProxySettings, resolveDshHostProxyMode, resolveEffectiveSessionProxyMode } from "./sessions/sessionProxyPolicy";
 import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "./sessions/SessionRuntimeCoordinator";
-import { runtimeEventBacklog } from "./sessions/runtimeEventBacklog";
+import { attachRuntimeEventBacklogEmitter, runtimeEventBacklog } from "./sessions/runtimeEventBacklog";
 import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "./sessions/runtime/activationRuntimeEvents";
 import { emitReplacementSnapshot } from "./sessions/runtime/replacementRuntimeSnapshot";
 import { migrateMergedSessionPinnedIds } from "./sessions/sessionPinnedIdsMigration";
@@ -1400,10 +1400,7 @@ function emitSessionRuntimeEvent(agentId: string, sourceChannel: string, payload
 }
 
 // #775：bind() 建立绑定后把缓冲的无绑定事件按新绑定重投。
-runtimeEventBacklog.setReplayer((agentId) => {
-	for (const buffered of runtimeEventBacklog.take(agentId)) emitSessionRuntimeEvent(agentId, buffered.sourceChannel, buffered.payload);
-});
-
+attachRuntimeEventBacklogEmitter((agentId, sourceChannel, payload) => emitSessionRuntimeEvent(agentId, sourceChannel, payload));
 function emitSessionRuntimeDetach(binding: SessionRuntimeBinding): void {
 	sendSessionRuntimeEnvelope({
 		kind: "detach",

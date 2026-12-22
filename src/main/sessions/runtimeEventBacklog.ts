@@ -86,3 +86,10 @@ export class RuntimeEventBacklog {
 
 /** 进程级单例：绑定窗口只有一份，coordinator 与 index 共用。 */
 export const runtimeEventBacklog = new RuntimeEventBacklog();
+
+/** 接线：绑定建立后把缓冲事件按新绑定重投（index.ts 保持一行入口，避免主文件行数膨胀）。 */
+export function attachRuntimeEventBacklogEmitter(emit: (agentId: string, sourceChannel: string, payload: unknown) => boolean): void {
+	runtimeEventBacklog.setReplayer((agentId) => {
+		for (const buffered of runtimeEventBacklog.take(agentId)) emit(agentId, buffered.sourceChannel, buffered.payload);
+	});
+}

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { app } from "electron";
 import type { PiInstallation, PiInstallationSource, PiInstallStatus } from "../../shared/types";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
@@ -13,6 +13,7 @@ import { isDrivelessLinuxPathOnWindows, isUnsupportedPowerShellShim, normalizeCu
 import { createPiProcessEnv, getCommandBinDir, sanitizePiChildEnv, type PiProxySettings } from "./piLocator/piLaunchEnv";
 import { getCandidates, getSearchDirs, searchDirEntries, warmLoginShellPath } from "./piLocator/piSearchDirs";
 import { cleanExecError, composeCheckFailure, normalizeReportedPiVersion, runPiVersionCheck } from "./piLocator/piVersionCheck";
+import { classifyInstallationFlavor, markInstallationVersionNotes } from "./piLocator/piInstallationVersionNotes";
 
 // 拆分后的域符号仍从本文件导出：下游只认 PiLocator.ts，不追 piLocator/ 子模块。
 export { describeCmdShimFallback } from "./piLocator/piWindowsShim";
@@ -85,45 +86,6 @@ function safeRealpath(path: string): string {
 	} catch {
 		return path;
 	}
-}
-
-/**
- * 标记版本关系：
- * - 只在同一种运行时内比较版本（pi 与 omp 的版本号体系不同，不能互相判新旧）；
- * - 相同版本不标「较新」也不标「较旧」；
- * - 只有严格低于同组最高版本才标 isOlder（渲染层据此决定是否显示「版本较旧」）；
- * - 单份安装或唯一最高版本才打 isNewest 徽章，避免把「一样新」说成「更新」。
- */
-function markNewestInstallation(installations: PiInstallation[]): void {
-	const groups = new Map<string, PiInstallation[]>();
-	for (const item of installations) {
-		if (!item.version) continue;
-		const flavor = item.flavor ?? "pi";
-		const group = groups.get(flavor) ?? [];
-		group.push(item);
-		groups.set(flavor, group);
-	}
-	for (const group of groups.values()) {
-		if (group.length < 2) continue;
-		let maxVersion = group[0]?.version ?? "0.0.0";
-		for (const item of group) {
-			if (compareVersions(item.version ?? "0.0.0", maxVersion) > 0) maxVersion = item.version ?? maxVersion;
-		}
-		const topCount = group.filter((item) => compareVersions(item.version ?? "0.0.0", maxVersion) === 0).length;
-		for (const item of group) {
-			const cmp = compareVersions(item.version ?? "0.0.0", maxVersion);
-			if (cmp < 0) item.isOlder = true;
-			else if (cmp === 0 && topCount === 1) item.isNewest = true;
-		}
-	}
-}
-
-/** 同名可执行文件 omp / omp.cmd / omp.exe 归为 omp 运行时，其余按 pi。 */
-function classifyInstallationFlavor(commandPath: string): NonNullable<PiInstallation["flavor"]> {
-	const name = basename(commandPath)
-		.toLowerCase()
-		.replace(/\.(?:cmd|exe|bat|ps1)$/, "");
-	return name === "omp" ? "omp" : "pi";
 }
 
 /**
@@ -564,7 +526,7 @@ export class PiLocator {
 			};
 		});
 
-		markNewestInstallation(installations);
+		markInstallationVersionNotes(installations);
 		installations.sort(compareInstallations);
 		installationListCache = { key: cacheKey, at: Date.now(), value: installations };
 		return installations;
