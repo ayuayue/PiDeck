@@ -20,10 +20,8 @@ export const ThinkingStep = memo(function ThinkingStep(props: {
 	hidden: boolean;
 	stopped?: boolean;
 	showThinking?: boolean;
-	/** 是否为运行中刚到达的新思考步骤：仅在真正有可见文本挂载时播放底部渐入滑入，避免空文本提前消耗动画。 */
+	/** 是否为运行中刚到达的新思考步骤：仅在真正有可见文本挂载时播放底部剪裁滑入，避免空文本提前消耗动画。 */
 	fresh?: boolean;
-	/** 虚拟化超长组内改走纯合成层底部剪裁滑入，避免逐帧改高扰动 VirtualStack 测量。 */
-	clipOnly?: boolean;
 	onOpenExternal: (url: string) => void;
 	onOpenFile?: (path: string) => void;
 }) {
@@ -54,16 +52,10 @@ export const ThinkingStep = memo(function ThinkingStep(props: {
 		/>
 	);
 
-	if (props.fresh && !props.hidden) {
-		if (props.clipOnly) {
-			return <div className="motion-safe:animate-pideck-step-clip-in">{content}</div>;
-		}
-		return (
-			<div className="step-enter motion-safe:animate-pideck-step-enter">
-				<div className="step-enter-inner motion-safe:animate-pideck-step-enter-inner">{content}</div>
-			</div>
-		);
-	}
-
-	return <div style={{ display: props.hidden ? "none" : undefined }}>{content}</div>;
+	// 保持单一稳定外层 div（仅切换纯合成层剪裁滑入类），避免 fresh true→false 时改变层级导致 ThinkingBlock 卸载重挂。
+	return (
+		<div className={props.fresh && !props.hidden ? "motion-safe:animate-pideck-step-clip-in" : undefined} style={{ display: props.hidden ? "none" : undefined }}>
+			{content}
+		</div>
+	);
 });

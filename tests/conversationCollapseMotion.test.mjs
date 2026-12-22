@@ -237,12 +237,9 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	assert.match(css, /\.collapse-motion[\s\S]*?grid-template-rows 280ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
 	assert.match(css, /\.collapse-motion\[data-state="closed"\][\s\S]*?grid-template-rows var\(--duration-base\) cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
 	assert.match(css, /\.clamp-height-motion-close[\s\S]*?max-height var\(--duration-base\) cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
-	assert.match(css, /--animate-pideck-step-enter:\s*pideck-step-enter 280ms cubic-bezier\(0\.22, 1, 0\.36, 1\) backwards/);
-	assert.match(css, /--animate-pideck-step-enter-inner:\s*pideck-step-enter-inner 280ms cubic-bezier\(0\.22, 1, 0\.36, 1\) backwards/);
 	assert.match(css, /--animate-pideck-step-clip-in:\s*pideck-step-clip-in 260ms cubic-bezier\(0\.22, 1, 0\.36, 1\) backwards/);
-	assert.match(css, /@keyframes pideck-step-enter[\s\S]*?grid-template-rows:\s*0fr;[\s\S]*?grid-template-rows:\s*1fr;/);
-	assert.match(css, /@keyframes pideck-step-enter-inner[\s\S]*?overflow:\s*hidden;[\s\S]*?translateY\(var\(--space-3\)\)[\s\S]*?overflow:\s*visible;/);
 	assert.match(css, /@keyframes pideck-step-clip-in[\s\S]*?clip-path:\s*inset\(0 0 100% 0\)/);
+	assert.doesNotMatch(css, /--animate-pideck-step-enter\b/, "过程行入场不得走改高动画，以免污染 VirtualStack 行高缓存");
 	assert.match(css, /@starting-style/);
 
 	// 1) 运行时渲染 CollapsibleContent，校验动画类切换为柔和舒展的 pideck-collapsible-down/up
@@ -291,8 +288,8 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	assert.match(expandedChevron.props.className, /\brotate-90\b/);
 	toggleHost.unmount();
 
-	// 3) 虚拟行内必须压制折叠高度与新动作入场高度动画/过渡，避免逐帧改高进入 VirtualRunList measure 回路
+	// 3) 虚拟行内必须压制折叠高度动画/过渡，避免逐帧改高进入 VirtualRunList measure 回路
 	const timelineCss = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
-	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \[data-slot="collapsible-content"\],[\s\S]*?\.message-list \[data-virtual-run-id\] \.step-enter,[\s\S]*?\.message-list \[data-virtual-run-id\] \.step-enter-inner\s*\{[\s\S]*?animation:\s*none\s*!important;/);
+	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \[data-slot="collapsible-content"\]\s*\{[\s\S]*?animation:\s*none\s*!important;/);
 	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \.collapse-motion,[\s\S]*?\.clamp-height-motion-close\s*\{[\s\S]*?transition-duration:\s*0\.001ms\s*!important;/);
 });

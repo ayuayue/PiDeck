@@ -268,3 +268,28 @@ test("组体把让位标记与自身几何交给组内行（吸顶 / 回到开�
 	assert.ok(descendants(geometryContext).includes(content));
 	h.unmount();
 });
+
+test("新增工具行统一走单层纯合成层底部剪裁滑入，不改布局高度也不在结束或跨 20 行时换包裹层", () => {
+	const h = stepHarness();
+	const runningShort = h.render({ ...baseProps, group: groupOf(2), running: true, open: true, autoOpen: true });
+	const shortRows = descendants(runningShort).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
+	assert.equal(shortRows.length, 2);
+	for (const row of shortRows) {
+		assert.match(row.props.className, /animate-pideck-step-clip-in/);
+		assert.doesNotMatch(row.props.className, /\bstep-enter\b/, "VirtualStack 测量行内禁止 0fr→1fr 改高动画");
+		assert.equal(row.props.children.type, "tool", "不得在工具行外多包一层条件 div");
+	}
+
+	// 增长跨过 20 行进入虚拟化，以及运行结束 running=false 时，外层仍保持单层 div 直挂 tool，避免卸载重挂图片预览与展开态
+	const runningLong = h.render({ ...baseProps, group: groupOf(25), running: true, open: true, autoOpen: true });
+	const longRows = descendants(runningLong).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
+	assert.equal(longRows.length, 25);
+	assert.equal(longRows[0].props.children.type, "tool");
+	assert.match(longRows[24].props.className, /animate-pideck-step-clip-in/);
+
+	const finished = h.render({ ...baseProps, group: groupOf(25), running: false, open: true, autoOpen: false });
+	const doneRows = descendants(finished).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
+	assert.equal(doneRows[0].props.className, "shrink-0");
+	assert.equal(doneRows[0].props.children.type, "tool", "运行结束后不得改变包裹层深度");
+	h.unmount();
+});

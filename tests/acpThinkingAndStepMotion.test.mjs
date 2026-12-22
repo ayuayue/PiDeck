@@ -269,7 +269,7 @@ test("useFreshEntryIds 运行时：起步少量条目直接滑入、大历史组
 	host.unmount();
 });
 
-test("ThinkingStep 运行时：空文本不提前挂出入场动画，首次有文本时挂载 0fr→1fr 底部剪裁滑入（虚拟化组切纯合成层剪裁）", () => {
+test("ThinkingStep 运行时：空文本不提前挂出入场动画，首次有文本时走单层纯合成层底部剪裁滑入且 fresh 结束不改层级", () => {
 	const host = quickMessageHookHost();
 	let liveValue = { text: "", startedAt: 1000, endedAt: 0, streaming: true };
 	const load = createTsSandbox({
@@ -288,13 +288,14 @@ test("ThinkingStep 运行时：空文本不提前挂出入场动画，首次有�
 	assert.equal(emptyTree, null, "空思考文本不得提前挂出动画节点");
 
 	liveValue = { text: "开始分析代码", startedAt: 1000, endedAt: 0, streaming: true };
-	const gridTree = host.render(() => ThinkingStep({ group, hidden: false, stopped: false, showThinking: true, fresh: true, clipOnly: false, onOpenExternal: () => {} }));
-	assert.match(gridTree.props.className, /\bstep-enter\b/);
-	assert.match(gridTree.props.className, /animate-pideck-step-enter/);
-	assert.match(gridTree.props.children.props.className, /\bstep-enter-inner\b/);
-	assert.match(gridTree.props.children.props.className, /animate-pideck-step-enter-inner/);
+	const freshTree = host.render(() => ThinkingStep({ group, hidden: false, stopped: false, showThinking: true, fresh: true, onOpenExternal: () => {} }));
+	assert.equal(freshTree.type, "div");
+	assert.match(freshTree.props.className, /animate-pideck-step-clip-in/);
+	assert.equal(freshTree.props.children.type, "thinking-block", "单层包裹，避免改高动画与层级切换重挂");
 
-	const clipTree = host.render(() => ThinkingStep({ group, hidden: false, stopped: false, showThinking: true, fresh: true, clipOnly: true, onOpenExternal: () => {} }));
-	assert.match(clipTree.props.className, /animate-pideck-step-clip-in/);
+	const settledTree = host.render(() => ThinkingStep({ group, hidden: false, stopped: true, showThinking: true, fresh: false, onOpenExternal: () => {} }));
+	assert.equal(settledTree.type, "div");
+	assert.equal(settledTree.props.className, undefined);
+	assert.equal(settledTree.props.children.type, "thinking-block", "fresh true→false 必须保持同一 DOM 层级，不卸载 ThinkingBlock");
 	host.unmount();
 });
