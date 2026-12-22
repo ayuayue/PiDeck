@@ -238,7 +238,7 @@ test("mac custom titlebar uses system traffic lights and insets collapsed tabs",
 	assert.match(settingsStore, /trafficLightPosition: \{ x: 14, y: 14 \}/);
 	assert.match(foundation, /\.wechat-shell\.custom-titlebar-enabled\.mac-custom-titlebar \{[\s\S]*--window-controls-width:\s*0px;/);
 	assert.match(foundation, /\.wechat-shell\.custom-titlebar-enabled\.mac-custom-titlebar\.list-collapsed \{[\s\S]*--session-tabs-left-inset:/);
-	assert.match(sidebar, /pl-\[max\(0\.625rem,var\(--traffic-lights-width/);
+	assert.match(sidebar, /pl-\[max\(0\.9375rem,var\(--traffic-lights-width/);
 });
 
 test("collapsed sidebar keeps 14px gutter; restore lives in tab bar", () => {

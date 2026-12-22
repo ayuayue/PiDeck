@@ -458,16 +458,16 @@ export function SidebarContent(props: SidebarContentProps) {
 						variant="pill"
 					>
 						<TabsList className="w-full rounded-full bg-muted/70 p-1 [&>div]:min-w-0 [&>div]:flex-1">
-							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
-								<Activity className="size-3.5 shrink-0" aria-hidden="true" />
+							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-1.5 py-1 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
+								<Activity className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarActive")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
-								<MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
+							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-1.5 py-1 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
+								<MessageSquare className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarChats")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
-								<Folder className="size-3.5 shrink-0" aria-hidden="true" />
+							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-1.5 py-1 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
+								<Folder className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarProjects")}</span>
 							</TabsTrigger>
 						</TabsList>
