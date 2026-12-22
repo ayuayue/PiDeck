@@ -59,7 +59,7 @@ export interface TimelineScrollOwnership {
 	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
 	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }, direction?: "newer") => void;
-	pinBrowseRow: (direction?: "newer") => void;
+	pinBrowseRow: (direction?: "older" | "newer") => void;
 	readPinnedMessageIds: () => readonly string[];
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
 }
@@ -229,7 +229,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * 必须走 restoreAt。人手滚动不走这里（只更新 expected，见 handleTimelineScroll）。
 	 */
 	const pinBrowseRow = useCallback(
-		(direction?: "newer") => {
+		(direction?: "older" | "newer") => {
 			// 消费式读取放在最前面：本函数任何一条出口都算结算了这一帧的插入标记。
 			// 标记由 consumeExpandBatch 每帧置 true（只要有 pending），所以这里清掉不会
 			// 永久丢信号 —— 下一帧还在扩窗就会重新置上。
@@ -250,10 +250,11 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				if (currentTop !== null) browsePinRef.current = pin = candidate;
 			}
 			pagePins.current = [];
-			if (direction === "newer" && currentTop === null) {
-				pinViewportAfterPrepend(0);
-				browsePinRef.current = findBrowsePin(timeline);
-				browsePinFrozenRef.current = browsePinRef.current !== null;
+			if (direction && currentTop === null) {
+				if (direction === "newer") pinViewportAfterPrepend(0);
+				// 无重叠时旧锚已离开数据窗，不能在将来重新出现时反拉视口。
+				browsePinRef.current = null;
+				browsePinFrozenRef.current = false;
 				pinFallbackHeightRef.current = timeline.scrollHeight;
 				return;
 			}

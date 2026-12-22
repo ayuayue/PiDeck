@@ -818,11 +818,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				setPendingJump(undefined);
 				pendingJumpRef.current = undefined;
 				setJumpAnchorMessageId(null);
-				// 数据已到达而 DOM 还没提交时，连续输入不得清掉换页锚点。
-				if (!loadMoreAnchorRef.current) {
-					browsePinRef.current = null;
-					browsePinFrozenRef.current = false;
-				}
+				// 翻页提交会重新取锚；请求在途时，旧锚不能盖过新的手势。
+				browsePinRef.current = null;
+				browsePinFrozenRef.current = false;
 				sendScrollRef.current.cancel();
 				settleScrollCancelRef.current?.();
 				settleScrollCancelRef.current = undefined;
@@ -898,7 +896,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			return;
 		}
 		if (anchor.value.preserveAtTop) {
-			pinBrowseRow();
+			pinBrowseRow("older");
 			return;
 		}
 		const heightDelta = timeline.scrollHeight - anchor.value.height;

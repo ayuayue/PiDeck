@@ -183,7 +183,7 @@ test("prepend scroll compensation is skipped while following bottom and pins the
 	// 过期页可以写入缓存，但不得恢复上一会话的视口。
 	assert.match(source, /loadMoreAnchorRef\.current = undefined;\n\s*if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) return;/);
 	assert.doesNotMatch(source, /endPrependSolid/);
-	assert.match(source, /if \(anchor\.value\.preserveAtTop\) \{\n\s*pinBrowseRow\(\);/);
+	assert.match(source, /if \(anchor\.value\.preserveAtTop\) \{\n\s*pinBrowseRow\("older"\);/);
 	assert.doesNotMatch(source, /timeline\.scrollTop = nextScrollTop/);
 	// 顶部不补偿路径仍需抑制本帧 scroll；守卫由代数化 rAF 清理，不能再用会
 	// 被定时窗口永久锁住的独立 boolean。
@@ -207,7 +207,7 @@ test("prepend pin uses restoreAt so ResizeObserver cannot re-lock to the bottom"
 test("history expand pins the visible turn row instead of container height delta", () => {
 	// 上滑跳到更早 1~2 轮的根因：整页 scrollHeight 差把后排版也算进去，且只补一次。
 	assert.match(source, /browsePinScrollTop\(timeline\.scrollTop, currentTop, expectedViewportTop\)/);
-	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "newer"\) =>/);
+	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "older" \| "newer"\) =>/);
 	assert.match(source, /new ResizeObserver\(\(\) => \{/);
 	assert.match(source, /browsePinFrozenRef/);
 	assert.doesNotMatch(source, /restoreTimelineAnchor\(timeline\.scrollTop, heightDelta\)/);
@@ -248,6 +248,6 @@ test("翻页过期的重试提示覆盖所有语言", () => {
 test("top-pinned history insert keeps the current browse row stable", () => {
 	const branch = source.match(/if \(anchor\.value\.preserveAtTop\) \{[\s\S]*?\n\t\t\}/);
 	assert.ok(branch, "missing top-pinned prepend branch");
-	assert.match(branch[0], /pinBrowseRow\(\)/);
+	assert.match(branch[0], /pinBrowseRow\("older"\)/);
 	assert.doesNotMatch(branch[0], /scrollTop\s*=/);
 });
