@@ -113,7 +113,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run e2e -- e2e/smoke.spec.ts e2e/release-core.spec.ts e2e/timeline-dense-history.spec.ts e2e/timeline-newer-cursor-layout.spec.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run e2e -- e2e/process-layout.spec.ts --grep "closing and reopening the execution fold resets its nested groups and tool details"
+          npm run e2e -- e2e/process-layout.spec.ts --grep "closing and reopening the execution fold resets its nested groups and tool details|closing and reopening a middle process group resets its inner tool details"
           exit $LASTEXITCODE
 
       - name: Upload installed smoke logs on failure
