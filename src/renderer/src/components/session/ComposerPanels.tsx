@@ -46,7 +46,9 @@ export function ComposerAttachmentBar(props: {
 				if (!src) return null;
 				return (
 					<div key={index} className="image-preview-item animate-pideck-pop-in">
-						<img src={src} alt={t("app.imageAlt", { index: index + 1 })} onClick={() => props.onPreview(image)} style={{ cursor: "pointer" }} />
+						<button type="button" className="block size-full cursor-pointer" aria-label={t("app.imageAlt", { index: index + 1 })} onClick={() => props.onPreview(image)}>
+							<img src={src} alt={t("app.imageAlt", { index: index + 1 })} />
+						</button>
 						{/* 缩略图只有 64px：删除钮用 20px 圆点（size-5 + 12px 字形），
 						   size="icon" 的 size-9 会盖掉 legacy 宽度，必须在这里用 utility 收窄 */}
 						<Button variant="ghost" size="icon" className="image-remove-btn size-5 rounded-full" aria-label={t("app.imageRemove")} title={t("app.imageRemove")} onClick={() => props.onRemove(index)}>
@@ -68,7 +70,13 @@ export function ComposerAttachmentBar(props: {
 						aria-label={t("menu.defaultOpen")}
 						title={t("menu.defaultOpen")}
 						onClick={() => {
-							void desktopApi.files.open(file.path).catch((error) => showNotice(t("app.openFileFailed", { error: error instanceof Error ? error.message : String(error) })));
+							void desktopApi.files.open(file.path).catch((error) =>
+								showNotice(
+									t("app.openFileFailed", {
+										error: error instanceof Error ? error.message : String(error),
+									}),
+								),
+							);
 						}}
 					>
 						<FolderOpen size={12} strokeWidth={2.4} aria-hidden="true" />
@@ -192,7 +200,13 @@ function QueuedPromptRow(props: {
 		<RowTag role={RowTag === "div" ? "listitem" : undefined} className={`queued-row flex h-9 min-h-9 shrink-0 items-center gap-2 border-transparent px-3 transition-[border-color,background-color] duration-fast ${status} queued-behavior-${props.prompt.behavior}`} title={rowTitle}>
 			{props.showQueueGlyph ? <ListOrdered size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" /> : <QueueStatusGlyph status={status} />}
 			<span className="min-w-0 flex-1 truncate text-control leading-5 text-text-secondary">{previewText}</span>
-			{props.prompt.images?.length ? <span className="shrink-0 font-mono text-micro leading-none text-text-tertiary">{t("app.queuedImageCount", { count: String(props.prompt.images.length) })}</span> : null}
+			{props.prompt.images?.length ? (
+				<span className="shrink-0 font-mono text-micro leading-none text-text-tertiary">
+					{t("app.queuedImageCount", {
+						count: String(props.prompt.images.length),
+					})}
+				</span>
+			) : null}
 			{status === "sending" ? (
 				<span className="shrink-0 font-mono text-micro leading-none text-text-tertiary">{t("app.queuedSending")}</span>
 			) : status === "failed" ? (

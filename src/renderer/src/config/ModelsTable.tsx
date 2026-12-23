@@ -459,7 +459,7 @@ export function ModelsTable(props: ModelsTableProps) {
 													</Button>
 												);
 											})()}
-											<Button variant="ghost" size="icon-sm" className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => props.onDeleteModel(i)} title={t("config.deleteModel")}>
+											<Button variant="ghost" size="icon-sm" className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => props.onDeleteModel(i)} title={t("config.deleteModel")} aria-label={t("config.deleteModel")}>
 												<Trash2 size={14} />
 											</Button>
 										</div>
@@ -472,87 +472,89 @@ export function ModelsTable(props: ModelsTableProps) {
 										if (!open) setCostDialogIndex(null);
 									}}
 								>
-									<DialogContent className="sm:max-w-3xl">
-										<DialogHeader>
+									<DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-3xl">
+										<DialogHeader className="shrink-0">
 											<DialogTitle>{t("config.modelCost")}</DialogTitle>
 										</DialogHeader>
-										<div className="grid grid-cols-2 gap-2">
-											{(
-												[
-													["input", "config.costInput"],
-													["output", "config.costOutput"],
-													["cacheRead", "config.costCacheRead"],
-													["cacheWrite", "config.costCacheWrite"],
-												] as const
-											).map(([field, label]) => (
-												<label key={field} className="config-model-cost-field">
-													<span>{t(label)}</span>
-													{/* 默认 0：cost 字段缺失会让 pi 启动会话失败，未配置时也显示 0 而非占位符 - */}
-													<Input type="number" min="0" step="any" value={m.cost?.[field] ?? 0} onChange={(e) => updateCost(field, e.target.value)} />
-												</label>
-											))}
-										</div>
-										<div className="mt-3 border-t pt-3">
-											<div className="mb-1 flex items-start justify-between gap-2">
-												<div>
-													<div className="text-xs font-medium text-text-primary">{t("config.costTiersTitle")}</div>
-													<div className="text-micro leading-relaxed text-text-tertiary">{t("config.costTiersHint")}</div>
-												</div>
-												<Button variant="outline" size="sm" onClick={() => applyTiers([...(tierEditor?.drafts ?? []), emptyTierDraft()])}>
-													<Plus className="size-3.5" />
-													{t("config.costTiersAdd")}
-												</Button>
+										<div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+											<div className="grid grid-cols-2 gap-2">
+												{(
+													[
+														["input", "config.costInput"],
+														["output", "config.costOutput"],
+														["cacheRead", "config.costCacheRead"],
+														["cacheWrite", "config.costCacheWrite"],
+													] as const
+												).map(([field, label]) => (
+													<label key={field} className="config-model-cost-field">
+														<span>{t(label)}</span>
+														{/* 默认 0：cost 字段缺失会让 pi 启动会话失败，未配置时也显示 0 而非占位符 - */}
+														<Input type="number" min="0" step="any" value={m.cost?.[field] ?? 0} onChange={(e) => updateCost(field, e.target.value)} />
+													</label>
+												))}
 											</div>
-											{(tierEditor?.drafts.length ?? 0) > 0 ? (
-												<Table>
-													<TableHeader>
-														<TableRow>
-															<TableHead className="w-28">{t("config.costTierThreshold")}</TableHead>
-															<TableHead>{t("config.costInput")}</TableHead>
-															<TableHead>{t("config.costOutput")}</TableHead>
-															<TableHead>{t("config.costCacheRead")}</TableHead>
-															<TableHead>{t("config.costCacheWrite")}</TableHead>
-															<TableHead className="w-10" />
-														</TableRow>
-													</TableHeader>
-													<TableBody>
-														{tierEditor?.drafts.map((draft, tierIndex) => (
-															<TableRow key={tierIndex}>
-																<TableCell>
-																	<div className="flex items-center gap-1">
-																		<span className="text-text-tertiary">&gt;</span>
-																		<Input type="number" min="0" step="any" size="sm" placeholder="272000" value={draft.inputTokensAbove} onChange={(e) => applyTiers(tierEditor.drafts.map((d, j) => (j === tierIndex ? { ...d, inputTokensAbove: e.target.value } : d)))} />
-																	</div>
-																</TableCell>
-																{(["input", "output", "cacheRead", "cacheWrite"] as const).map((field) => (
-																	<TableCell key={field}>
-																		<Input type="number" min="0" step="any" size="sm" placeholder="-" value={draft[field]} onChange={(e) => applyTiers(tierEditor.drafts.map((d, j) => (j === tierIndex ? { ...d, [field]: e.target.value } : d)))} />
-																	</TableCell>
-																))}
-																<TableCell>
-																	<Button variant="ghost" size="icon-sm" className="size-7 text-text-tertiary hover:text-destructive" onClick={() => applyTiers(tierEditor.drafts.filter((_, j) => j !== tierIndex))}>
-																		<Trash2 className="size-3.5" />
-																	</Button>
-																</TableCell>
+											<div className="mt-3 border-t pt-3">
+												<div className="mb-1 flex items-start justify-between gap-2">
+													<div>
+														<div className="text-xs font-medium text-text-primary">{t("config.costTiersTitle")}</div>
+														<div className="text-micro leading-relaxed text-text-tertiary">{t("config.costTiersHint")}</div>
+													</div>
+													<Button variant="outline" size="sm" onClick={() => applyTiers([...(tierEditor?.drafts ?? []), emptyTierDraft()])}>
+														<Plus className="size-3.5" />
+														{t("config.costTiersAdd")}
+													</Button>
+												</div>
+												{(tierEditor?.drafts.length ?? 0) > 0 ? (
+													<Table>
+														<TableHeader>
+															<TableRow>
+																<TableHead className="w-28">{t("config.costTierThreshold")}</TableHead>
+																<TableHead>{t("config.costInput")}</TableHead>
+																<TableHead>{t("config.costOutput")}</TableHead>
+																<TableHead>{t("config.costCacheRead")}</TableHead>
+																<TableHead>{t("config.costCacheWrite")}</TableHead>
+																<TableHead className="w-10" />
 															</TableRow>
-														))}
-													</TableBody>
-												</Table>
-											) : (
-												<div className="rounded-sm bg-bg-muted px-2 py-1 text-micro text-text-secondary">{t("config.costTiersEmpty")}</div>
+														</TableHeader>
+														<TableBody>
+															{tierEditor?.drafts.map((draft, tierIndex) => (
+																<TableRow key={tierIndex}>
+																	<TableCell>
+																		<div className="flex items-center gap-1">
+																			<span className="text-text-tertiary">&gt;</span>
+																			<Input type="number" min="0" step="any" size="sm" placeholder="272000" value={draft.inputTokensAbove} onChange={(e) => applyTiers(tierEditor.drafts.map((d, j) => (j === tierIndex ? { ...d, inputTokensAbove: e.target.value } : d)))} />
+																		</div>
+																	</TableCell>
+																	{(["input", "output", "cacheRead", "cacheWrite"] as const).map((field) => (
+																		<TableCell key={field}>
+																			<Input type="number" min="0" step="any" size="sm" placeholder="-" value={draft[field]} onChange={(e) => applyTiers(tierEditor.drafts.map((d, j) => (j === tierIndex ? { ...d, [field]: e.target.value } : d)))} />
+																		</TableCell>
+																	))}
+																	<TableCell>
+																		<Button variant="ghost" size="icon-sm" className="size-7 text-text-tertiary hover:text-destructive" aria-label={t("common.delete")} title={t("common.delete")} onClick={() => applyTiers(tierEditor.drafts.filter((_, j) => j !== tierIndex))}>
+																			<Trash2 className="size-3.5" />
+																		</Button>
+																	</TableCell>
+																</TableRow>
+															))}
+														</TableBody>
+													</Table>
+												) : (
+													<div className="rounded-sm bg-bg-muted px-2 py-1 text-micro text-text-secondary">{t("config.costTiersEmpty")}</div>
+												)}
+											</div>
+											{(modelComplexFields.length > 0 || modelAdvancedFields.length > 0) && (
+												<div className="mt-1 rounded-sm bg-bg-muted px-2 py-1 text-micro leading-relaxed text-text-secondary">
+													{t("config.advancedPreservedModel", {
+														fields: [...modelComplexFields, ...modelAdvancedFields].join(", "),
+													})}
+													<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-1 text-[color:var(--color-accent)] no-underline">
+														{t("config.docsModels")}
+													</a>
+												</div>
 											)}
 										</div>
-										{(modelComplexFields.length > 0 || modelAdvancedFields.length > 0) && (
-											<div className="mt-1 rounded-sm bg-bg-muted px-2 py-1 text-micro leading-relaxed text-text-secondary">
-												{t("config.advancedPreservedModel", {
-													fields: [...modelComplexFields, ...modelAdvancedFields].join(", "),
-												})}
-												<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-1 text-[color:var(--color-accent)] no-underline">
-													{t("config.docsModels")}
-												</a>
-											</div>
-										)}
-										<DialogFooter>
+										<DialogFooter className="shrink-0 border-t pt-4">
 											<Button variant="default" size="sm" onClick={() => setCostDialogIndex(null)}>
 												{t("common.done")}
 											</Button>

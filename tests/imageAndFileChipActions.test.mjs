@@ -46,9 +46,15 @@ test("user bubble file chips open a coordinate context menu with open/reveal/cop
 	assert.match(surface, /writeClipboard\(fileChipMenu\.path\)/);
 });
 
+test("composer image thumbnails expose a named native preview button", () => {
+	// 原生 button 直接继承 Enter / Space 键盘激活；卡片语义不能只靠缩略图上的 onClick。
+	assert.match(panels, /<button\s+type="button"\s+className="block size-full cursor-pointer"\s+aria-label=\{t\("app\.imageAlt", \{ index: index \+ 1 \}\)\}\s+onClick=\{\(\) => props\.onPreview\(image\)\}>/);
+	assert.doesNotMatch(panels, /<img src=\{src\}[^>]+onClick=\{\(\) => props\.onPreview\(image\)\}/);
+});
+
 test("paste-file chips expose system open and copy-path alongside remove", () => {
 	// 打开/复制按钮与删除按钮同款 hover 显隐（复用 image-remove-btn 锚点类，不新增手写 CSS）
-	assert.match(panels, /desktopApi\.files\.open\(file\.path\)[\s\S]{0,300}<FolderOpen/);
+	assert.match(panels, /desktopApi\.files\s*\.open\(file\.path\)[\s\S]{0,300}<FolderOpen/);
 	assert.match(panels, /writeClipboard\(file\.path\)[\s\S]{0,300}<Copy/);
 	assert.match(panels, /paste-file-remove-btn/);
 });

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 738b0c8bbbb01cf79bb7733b834f973beef2d18999f5897f1827e2e9cdaa441f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 831f4ef151dda3ae87c014e3d510bf7631f7a091b1b219e21a220728f74333d4（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6366,6 +6366,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.quickMessagesConfigHint": "當前使用個人清單 quick-messages.json；內建清單來自 resources/quick-messages.default.json，更新後不會自動合併。「補充內建條目」只在末尾追加缺項，保留個人內容和順序；「恢復預設」會整體替換。",
 	"settings.quickMessagesEmpty": "還沒有快捷訊息：點「新增」新增，或「補充內建條目」加入內建清單。",
 	"settings.quickMessagesPlaceholder": "例如：繼續",
+	"settings.quickMessagesEntry": "快捷訊息 {index}",
 	"settings.quickMessagesAdd": "新增",
 	"settings.quickMessagesMergeDefaults": "補充內建條目",
 	"settings.quickMessagesMergeDefaultsHint": "重新讀取內建清單，只追加個人清單缺少的條目，不改變已有順序（受條數上限約束）",
@@ -6737,6 +6738,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"terminal.new": "新建終端",
 	"terminal.resize": "拖動調整終端高度",
 	"terminal.starting": "正在啟動終端…",
+	"terminal.loadFailed": "終端載入失敗",
 	"terminal.remoteDisconnected": "遠端終端已斷開。命令不會自動重放；請先明確連線主機，再新建終端。",
 	"terminal.remoteBufferLimit": "遠端終端已達到輸入或輸出緩衝上限。請暫停輸出或新建終端，不會自動重放命令。",
 	"terminal.remoteLimit": "遠端終端數量已達上限，請先關閉不再使用的終端。",
