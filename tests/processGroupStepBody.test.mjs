@@ -53,7 +53,7 @@ function stepHarness(options = {}) {
 	const load = createTsSandbox({
 		stubs: {
 			react: { ...host.react, memo: (component) => component },
-			"../timeline/useReadingState": { useReadingState: () => host.react.useState(undefined) },
+			"../timeline/useReadingState": { useReadingState: () => host.react.useState(undefined), ReadingScope: { _currentValue: undefined, Provider: "reading-scope-provider" }, nestedReadingScope: (parent, namespace, id) => [...(parent ?? []), namespace, id], useResetReadingScope: () => () => {} },
 			"react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
 			"lucide-react": Object.fromEntries(LUCIDE_ICONS.map((name) => [name, name])),
 			"../../../../../shared/fileChanges": { getToolName: () => "bash" },

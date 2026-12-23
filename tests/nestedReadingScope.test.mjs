@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const React = require("react");
 const { renderToString } = require("react-dom/server");
 const { Provider, createStore } = require("jotai");
-const { ReadingSession, ReadingScope, useReadingState, useResetReadingScope } = loadTsCommonJs("src/renderer/src/components/session/timeline/useReadingState.ts");
+const { ReadingSession, ReadingScope, nestedReadingScope, useReadingState, useResetReadingScope } = loadTsCommonJs("src/renderer/src/components/session/timeline/useReadingState.ts");
 
 function readOrWrite(store, session, scope, field, id, action) {
 	let value;
@@ -26,11 +26,13 @@ function readOrWrite(store, session, scope, field, id, action) {
 
 test("collapse clears only the descendant disclosure state of its own turn and session", () => {
 	const store = createStore();
-	const target = ["session", "reply", "expanded", "tool"];
-	const nestedSteps = ["session", "reply", "steps", "more-tools"];
+	const outerScope = ["reply"];
+	const innerScope = nestedReadingScope(outerScope, "process-group", "middle");
+	const target = ["session", outerScope, "expanded", "tool"];
+	const nestedSteps = ["session", innerScope, "steps", "more-tools"];
 	const unrelated = [
-		["session", "reply:other", "expanded", "tool"],
-		["another", "reply", "expanded", "tool"],
+		["session", ["reply-other"], "expanded", "tool"],
+		["another", outerScope, "expanded", "tool"],
 		["session", undefined, "expanded", "tool"],
 	];
 	readOrWrite(store, ...target, true);
@@ -40,6 +42,19 @@ test("collapse clears only the descendant disclosure state of its own turn and s
 	assert.deepEqual(readOrWrite(store, ...nestedSteps), { anchor: 7, batches: 1 });
 	readOrWrite(store, ...target, "reset");
 	assert.equal(readOrWrite(store, ...target), undefined);
-	assert.equal(readOrWrite(store, ...nestedSteps), undefined);
+	assert.equal(readOrWrite(store, ...nestedSteps), undefined, "outer reset clears nested group state");
 	for (const args of unrelated) assert.equal(readOrWrite(store, ...args), true);
+});
+
+test("middle group reset clears its nested folds without touching sibling groups", () => {
+	const store = createStore();
+	const toolsScope = nestedReadingScope(["reply"], "process-group", "tool-group");
+	const thinkingScope = nestedReadingScope(["reply"], "process-group", "thinking-group");
+	const tool = ["session", nestedReadingScope(toolsScope, "tool", "call-1"), "expanded", "call-1"];
+	const sibling = ["session", nestedReadingScope(thinkingScope, "tool", "call-2"), "expanded", "call-2"];
+	readOrWrite(store, ...tool, true);
+	readOrWrite(store, ...sibling, true);
+	readOrWrite(store, "session", toolsScope, "expanded", "call-1", "reset");
+	assert.equal(readOrWrite(store, ...tool), undefined);
+	assert.equal(readOrWrite(store, ...sibling), true);
 });

@@ -23,7 +23,7 @@ import { sameAgentRunForRender } from "../../app/AppUtils";
 import { runContainsMessage } from "../timeline/runMessageLookup";
 import { FinalAnswer } from "./FinalAnswer";
 import { InterimAnswer } from "./InterimAnswer";
-import { ReadingScope, useResetReadingScope } from "../timeline/useReadingState";
+import { ReadingScope, useResetReadingScope, type ReadingScopePath } from "../timeline/useReadingState";
 import { ProcessFold } from "./ProcessFold";
 import { ProcessSummaryToggle } from "./ProcessSummaryToggle";
 import { TurnRowActions } from "./TurnRowActions";
@@ -287,7 +287,8 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		if (stepsVisible) setProcessMounted(true);
 	}, [stepsVisible]);
 	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, disclosureId);
-	const resetNestedReading = useResetReadingScope(disclosureId);
+	const readingScope = useMemo<ReadingScopePath>(() => [disclosureId], [disclosureId]);
+	const resetNestedReading = useResetReadingScope(readingScope);
 	// Let only the outer fold animate. A quick reopen applies the pending reset before showing the subtree.
 	const pendingNestedReset = useRef<{ latestGroupId: string | undefined } | undefined>(undefined);
 	const suppressAutoOnOuterOpenRef = useRef(false);
@@ -421,7 +422,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 						{(stepsVisible || processMounted) && (
 							<CollapsibleContent inert={!stepsVisible} className="execution-summary-details data-[state=open]:overflow-visible">
 								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
-								<ReadingScope.Provider value={disclosureId}>
+								<ReadingScope.Provider value={readingScope}>
 									<ProcessFold
 										nodes={processNodes}
 										readingId={disclosureId}

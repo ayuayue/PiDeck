@@ -59,6 +59,20 @@ test("opening the outer fold keeps the latest inner group collapsed", async ({ w
 	await expect(groupHead).toHaveAttribute("aria-expanded", "false");
 });
 
+test("closing and reopening a middle process group resets its inner tool details", async ({ window }) => {
+	const { timeline, group } = await openGroup(window);
+	const groupHead = timeline.locator("[data-process-group-head]").first();
+	const member = group.locator(".tool-card button[aria-expanded]").first();
+	await expect(groupHead).toHaveAttribute("aria-expanded", "true");
+	if ((await member.getAttribute("aria-expanded")) === "false") await member.click();
+	await expect(member).toHaveAttribute("aria-expanded", "true");
+	await groupHead.click();
+	await expect(groupHead).toHaveAttribute("aria-expanded", "false");
+	await groupHead.click();
+	await expect(groupHead).toHaveAttribute("aria-expanded", "true");
+	await expect(member).toHaveAttribute("aria-expanded", "false");
+});
+
 test("closing and reopening the execution fold resets its nested groups and tool details", async ({ window }) => {
 	const { timeline, group } = await openGroup(window);
 	const outer = timeline.locator(".execution-summary-toggle").first();

@@ -4,10 +4,15 @@ import { selectAtom } from "jotai/utils";
 import { readingStateBySessionAtomFamily, type ReadingState } from "../../../atoms/session-timeline-atoms";
 
 export const ReadingSession = createContext<string | undefined>(undefined);
-export const ReadingScope = createContext<string | undefined>(undefined);
-const scopePrefix = (scope: string) => "scope:" + JSON.stringify(scope) + ":";
+export type ReadingScopePath = readonly string[];
+export const ReadingScope = createContext<ReadingScopePath | undefined>(undefined);
+const scopePrefix = (scope: ReadingScopePath) => "scope:" + scope.map(encodeURIComponent).join(":") + ":";
 
-export function clearReadingScope<T>(map: Record<string, T>, scope: string): Record<string, T> {
+export function nestedReadingScope(parent: ReadingScopePath | undefined, namespace: string, id: string): ReadingScopePath {
+	return [...(parent ?? []), namespace, id];
+}
+
+export function clearReadingScope<T>(map: Record<string, T>, scope: ReadingScopePath): Record<string, T> {
 	const prefix = scopePrefix(scope);
 	const keys = Object.keys(map).filter((key) => key.startsWith(prefix));
 	if (keys.length === 0) return map;
@@ -16,7 +21,7 @@ export function clearReadingScope<T>(map: Record<string, T>, scope: string): Rec
 	return next;
 }
 
-export function useResetReadingScope(scope: string): () => void {
+export function useResetReadingScope(scope: ReadingScopePath): () => void {
 	const sessionId = useContext(ReadingSession);
 	const update = useSetAtom(readingStateBySessionAtomFamily(sessionId ?? ""));
 	return useCallback(() => {
@@ -26,9 +31,10 @@ export function useResetReadingScope(scope: string): () => void {
 const noMemory = atom(undefined);
 
 // 仅记录实际交互过的条目。卸载释放正文和 DOM，关会话时释放阅读状态。
-export function useReadingState<K extends keyof ReadingState>(field: K, id?: string): [ReadingState[K], Dispatch<SetStateAction<ReadingState[K]>>] {
+export function useReadingState<K extends keyof ReadingState>(field: K, id?: string, scopeOverride?: ReadingScopePath): [ReadingState[K], Dispatch<SetStateAction<ReadingState[K]>>] {
 	const sessionId = useContext(ReadingSession);
-	const scope = useContext(ReadingScope);
+	const parentScope = useContext(ReadingScope);
+	const scope = scopeOverride ?? parentScope;
 	const key = id && sessionId ? (scope ? scopePrefix(scope) : "") + field + ":" + id : undefined;
 	const store = readingStateBySessionAtomFamily(sessionId ?? "");
 	const selected = useMemo(() => (key ? selectAtom(store, (map) => map[key]?.[field]) : noMemory), [store, key, field]);
