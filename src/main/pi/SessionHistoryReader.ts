@@ -17,6 +17,7 @@ import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extrac
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
+import { readIndexedLineBatch } from "./sessionReader/readIndexedLineBatch";
 import { SessionDisplayPaging, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 
 export {
@@ -1233,7 +1234,7 @@ export class SessionHistoryReader {
 				}
 				// settled 与桌面通知同时发生：按原序解析本批，下一批文件 IO 让出主线程，
 				// 不再囤整窗字符串后同步 JSON.parse 数十 MiB。
-				for (const line of await Promise.all(batch.map(readOne))) consume(line);
+				for (const line of await readIndexedLineBatch({ handle, entries: batch.map((i) => entries[i]), maxLineBytes, maxBatchBytes: SessionHistoryReader.INDEXED_READ_BATCH_BYTES, fallback: () => Promise.all(batch.map(readOne)) })) consume(line);
 				cursor += batch.length;
 			}
 		} finally {

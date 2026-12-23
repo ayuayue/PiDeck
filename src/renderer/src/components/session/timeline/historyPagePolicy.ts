@@ -22,6 +22,9 @@ export const HISTORY_TURN_PAGE_SIZE = 10;
 /** 自动翻页每次取两轮：大段正文分批排版，短消息仍有足够的滚动余量。 */
 export const HISTORY_SCROLL_TURN_PAGE_SIZE = 2;
 
+/** 顺读保留较长缓冲；宿主仍按条目和字节双重截断。 */
+export const HISTORY_FORWARD_SCROLL_TURN_PAGE_SIZE = 4;
+
 /** 跳转补页（backfill）的单页轮数：取 host 上限，一次给足 10 轮。
  *
  *  这个 source 只有一个用途 —— 用户点右缘刻度跳还没加载的历史。两个调用方

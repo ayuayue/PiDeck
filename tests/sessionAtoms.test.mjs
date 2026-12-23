@@ -2227,6 +2227,28 @@ test("disk history sliding window preserves requested pages and both recovery ed
 	assert.ok(entry().page.nextBeforeEntryId);
 });
 
+test("a clipped forward page exposes an unmounted suffix without skipping its entries", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-remainder";
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const row = (i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", text: "x".repeat(96_000), meta: { entryId: "e" + i } });
+	const all = Array.from({ length: 33 }, (_, i) => row(i));
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, messages: all.slice(0, 1), source: "disk", page: { total: all.length, nextBefore: null, nextAfterEntryId: "e0", indexVersion: "1:20000" } });
+	const remainder = {};
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId, afterEntryId: "e0", expectedRevision: entry().revision, scrolling: true, page: { messages: all.slice(1), total: all.length, nextBefore: 1, indexVersion: "1:20000" }, remainder }), true);
+	assert.ok(remainder.value);
+	assert.equal(remainder.value.cursor, entry().page.nextAfterEntryId);
+	assert.equal(remainder.value.revision, entry().revision);
+	const start = Number(remainder.value.cursor.slice(1)) + 1;
+	assert.deepEqual(
+		Array.from(remainder.value.page.messages, (m) => m.id),
+		all.slice(start).map((m) => m.id),
+	);
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId, afterEntryId: remainder.value.cursor, expectedRevision: remainder.value.revision, scrolling: true, page: remainder.value.page }), true);
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+	assert.equal(entry().messages.at(-1).id, "m32");
+});
 test("bidirectional disk page merge advances only the entry anchor and preserves the older cursor", () => {
 	const atoms = loadAtoms();
 	const store = createStore();

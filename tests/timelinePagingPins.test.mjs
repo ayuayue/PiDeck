@@ -53,7 +53,7 @@ test("prepending with overlap still compensates the surviving pin", () => {
 	h.setTop(293);
 	h.hooks.pinBrowseRow("older");
 	assert.deepEqual(h.writes, [277]);
-	assert.equal(h.browsePinFrozenRef.current, true);
+	assert.equal(h.browsePinFrozenRef.current, false);
 });
 
 test("a short history page keeps the reading row reachable without jumping a whole page", () => {
@@ -64,6 +64,21 @@ test("a short history page keeps the reading row reachable without jumping a who
 	assert.equal(h.reserve.style.height, "223px");
 	assert.equal(h.timeline.scrollHeight - h.timeline.clientHeight, 433);
 	assert.deepEqual(h.writes, [433]);
+});
+
+test("a clipped forward page does not replay a negative pin on later layout", () => {
+	const h = setupPins();
+	h.timeline.contentHeight = 938;
+	h.browsePinRef.current.expectedViewportTop = 600;
+	h.setTop(20);
+	h.hooks.pinBrowseRow("newer");
+	assert.deepEqual(h.writes, []);
+	assert.equal(h.browsePinRef.current.expectedViewportTop, 20);
+	assert.equal(h.browsePinFrozenRef.current, false);
+	h.timeline.scrollTop = 30;
+	h.setTop(-10);
+	h.hooks.pinBrowseRow();
+	assert.deepEqual(h.writes, []);
 });
 
 test("an unfrozen reader pin follows content coordinates rather than undoing the next wheel step", () => {

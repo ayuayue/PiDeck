@@ -118,45 +118,56 @@ function advancePage(current: SessionMessageCacheEntry) {
 	return current.historyBoundary ? { revision, historyBoundary: { ...current.historyBoundary, since: revision } } : { revision };
 }
 
-export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => {
-	const current = get(sessionMessagesCacheAtom)[input.sessionId];
-	const history = current?.source === "runtime" ? current.history : undefined;
-	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
-	if (!current || !acceptsHistoryPage(current, input.expectedRevision) || cursor !== input.afterEntryId) return false;
-	const version = history?.version ?? current.page?.indexVersion;
-	if (version && input.page.indexVersion && !isSameSessionFileGeneration(version, input.page.indexVersion)) return false;
-	if (input.page.nextAfterEntryId === input.afterEntryId) return false;
-	const base = history?.messages ?? current.messages;
-	const seen = new Set(base.map(messageEntryKey));
-	const freshMessages = input.page.messages.filter((message) => {
-		const key = messageEntryKey(message);
-		if (seen.has(key)) return false;
-		seen.add(key);
+export const appendSessionMessagePageAtom = atom(
+	null,
+	(get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace }; remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } } }) => {
+		const current = get(sessionMessagesCacheAtom)[input.sessionId];
+		const history = current?.source === "runtime" ? current.history : undefined;
+		const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
+		if (!current || !acceptsHistoryPage(current, input.expectedRevision) || cursor !== input.afterEntryId) return false;
+		const version = history?.version ?? current.page?.indexVersion;
+		if (version && input.page.indexVersion && !isSameSessionFileGeneration(version, input.page.indexVersion)) return false;
+		if (input.page.nextAfterEntryId === input.afterEntryId) return false;
+		const base = history?.messages ?? current.messages;
+		const seen = new Set(base.map(messageEntryKey));
+		const freshMessages = input.page.messages.filter((message) => {
+			const key = messageEntryKey(message);
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+		const nextPage = boundHistoryWindow(freshMessages, input.page, "older", undefined, base.length > 0, Infinity);
+		const bounded = boundHistoryWindow(
+			[...base, ...nextPage.messages],
+			{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: nextPage.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
+			"newer",
+			undefined,
+			false,
+			current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
+		);
+		const runtimeKeys = new Set(current.messages.map(messageEntryKey));
+		const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
+		const updatedHistory = history
+			? { messages: bounded.messages.filter((message) => !joined || !runtimeKeys.has(messageEntryKey(message))), nextBefore: bounded.page.nextBefore, nextBeforeEntryId: bounded.page.nextBeforeEntryId, nextAfterEntryId: joined ? undefined : bounded.page.nextAfterEntryId, version: bounded.page.indexVersion }
+			: undefined;
+		releaseSessionOutlineProjection(input.sessionId);
+		const messages = history ? current.messages : bounded.messages;
+		set(sessionMessagesCacheAtom, {
+			...get(sessionMessagesCacheAtom),
+			[input.sessionId]: { ...current, ...advancePage(current), bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
+		});
+		// A forward read is bounded twice: by the host's I/O budget, then by the
+		// renderer's resident-history budget. Reuse the unmounted suffix only when
+		// the committed continuation still points into that same host response.
+		const nextCursor = (updatedHistory ?? bounded.page).nextAfterEntryId;
+		if (input.remainder && nextCursor && nextCursor !== input.page.nextAfterEntryId) {
+			const offset = freshMessages.findIndex((message) => entryIdOf(message) === nextCursor);
+			if (offset >= 0 && offset < freshMessages.length - 1) input.remainder.value = { cursor: nextCursor, revision: current.revision + 1, page: { ...input.page, messages: freshMessages.slice(offset + 1) } };
+		}
+		if (input.traceCapture) input.traceCapture.commit = describeHistoryPageCommit(current, base, updatedHistory?.messages ?? messages, updatedHistory ?? bounded.page);
 		return true;
-	});
-	const nextPage = boundHistoryWindow(freshMessages, input.page, "older", undefined, base.length > 0, Infinity);
-	const bounded = boundHistoryWindow(
-		[...base, ...nextPage.messages],
-		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: nextPage.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
-		"newer",
-		undefined,
-		false,
-		current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
-	);
-	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
-	const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
-	const updatedHistory = history
-		? { messages: bounded.messages.filter((message) => !joined || !runtimeKeys.has(messageEntryKey(message))), nextBefore: bounded.page.nextBefore, nextBeforeEntryId: bounded.page.nextBeforeEntryId, nextAfterEntryId: joined ? undefined : bounded.page.nextAfterEntryId, version: bounded.page.indexVersion }
-		: undefined;
-	releaseSessionOutlineProjection(input.sessionId);
-	const messages = history ? current.messages : bounded.messages;
-	set(sessionMessagesCacheAtom, {
-		...get(sessionMessagesCacheAtom),
-		[input.sessionId]: { ...current, ...advancePage(current), bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
-	});
-	if (input.traceCapture) input.traceCapture.commit = describeHistoryPageCommit(current, base, updatedHistory?.messages ?? messages, updatedHistory ?? bounded.page);
-	return true;
-});
+	},
+);
 
 function describeHistoryPageCommit(current: SessionMessageCacheEntry, before: ChatMessage[], after: ChatMessage[], page: { nextBefore?: number | null; nextBeforeEntryId?: string; nextAfterEntryId?: string }): HistoryPageCommitTrace {
 	const seen = new Set(before.map(messageEntryKey));

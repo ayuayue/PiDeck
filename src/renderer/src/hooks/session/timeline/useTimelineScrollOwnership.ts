@@ -294,18 +294,26 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				return;
 			}
 			pinFallbackHeightRef.current = nextHeight;
-			const expectedViewportTop = browsePinTarget(pin, timeline.scrollTop, expanding || browsePinFrozenRef.current);
-			if (!shouldCompensateBrowsePin({ following: autoScrollRef.current, currentViewportTop: currentTop, expectedViewportTop })) return;
-			const targetTop = browsePinScrollTop(timeline.scrollTop, currentTop, expectedViewportTop);
+			const scrollTop = timeline.scrollTop;
+			const expectedViewportTop = browsePinTarget(pin, scrollTop, expanding || browsePinFrozenRef.current);
+			if (!direction && !shouldCompensateBrowsePin({ following: autoScrollRef.current, currentViewportTop: currentTop, expectedViewportTop })) return;
+			const targetTop = browsePinScrollTop(scrollTop, currentTop, expectedViewportTop);
 			if (direction) {
-				// Chromium 截断超出物理底部的 scrollTop。只补本次短页所欠的距离，不让已有正文追着页面跳。
+				// Chromium 截断超出物理底部的 scrollTop。只补本次短页所欠的距离。
 				const naturalHeight = timeline.scrollHeight - reserveRef.current;
-				const needed = Math.max(0, Math.ceil(targetTop - Math.max(0, naturalHeight - timeline.clientHeight)));
+				const needed = Math.max(0, Math.ceil(targetTop + timeline.clientHeight - naturalHeight));
 				setPageReserve(Math.min(timeline.clientHeight, needed));
 			}
-			pinViewportAfterPrepend(targetTop);
-			if (pin.contentTop !== undefined) pin.contentTop = timeline.scrollTop + expectedViewportTop;
-			// 临时高度不足导致的位置截断不应改写用户选定的偏移。
+			const reachableTop = Math.max(0, Math.min(targetTop, timeline.scrollHeight - timeline.clientHeight));
+			// Rebase from the row's actual content coordinate, not the old viewport offset;
+			// an unfrozen reader may already have scrolled past that original offset.
+			const contentTop = currentTop + scrollTop;
+			if (Math.abs(timeline.scrollTop - reachableTop) > 1) pinViewportAfterPrepend(reachableTop);
+			if (direction) {
+				pin.expectedViewportTop = contentTop - reachableTop;
+				browsePinFrozenRef.current = false;
+			}
+			if (direction || pin.contentTop !== undefined) pin.contentTop = contentTop;
 		},
 		[pinViewportAfterPrepend, setPageReserve],
 	);

@@ -288,6 +288,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	 * scrollbar/touch 的回调晚于 scroll；统一到一帧后读取位置，避免事件顺序竞态。
 	 */
 	const userScrollIntentFrameRef = useRef<number | undefined>(undefined);
+	const forwardIntentRef = useRef<{ ownerKey: string; generation: number; until: number } | null>(null);
 	const settleScrollCancelRef = useRef<(() => void) | undefined>(undefined);
 	/** 发送定位只比较 user 身份变化；首帧/切会话取基线，不重播历史消息。
 	 * entryId 随基线记录：预热重投影把同一消息换 id 时，靠它判等避免误触发定位。 */
@@ -626,7 +627,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	});
 
 	// ── 历史窗口加载与分页（子 hook：请求编排 + 游标 + 失败文案）──
-	const { diskPage, historyHasMore, hasEarlierPages, hasNewerPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, returnToLatest, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
+	const { diskPage, historyHasMore, hasEarlierPages, hasNewerPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, checkForwardBoundary, returnToLatest, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
 		sessionId: options.sessionId,
 		controllerEnabled,
 		messages,
@@ -640,6 +641,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		autoScroll,
 		autoScrollRef,
 		historyBrowseGenerationRef,
+		forwardIntentRef,
 		loadMoreAnchorRef,
 		windowExpandableRef,
 		escapeAutoScroll,
@@ -805,6 +807,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// ResizeObserver、动画和程序化定位因此不能借 scrollTop 变化触发历史呈现。
 	const setUserScrollIntent = useCallback<SessionTimelineController["setUserScrollIntent"]>(
 		(intent, source) => {
+			if (source === "input") {
+				forwardIntentRef.current = intent === "up" || !hasNewerPages ? null : { ownerKey, generation: historyBrowseGenerationRef.current, until: performance.now() + 350 };
+			}
 			if (userScrollIntentFrameRef.current !== undefined) {
 				window.cancelAnimationFrame(userScrollIntentFrameRef.current);
 				userScrollIntentFrameRef.current = undefined;
@@ -830,16 +835,12 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				// 读者主动回底时，浏览钉不能再拦住跟随状态更新。
 				if (intent === "relock" && controllerEnabled && ownerKeyRef.current === ownerKey && !autoScrollRef.current) setAutoScrollFromScroller(true, true);
 			}
-			if (intent !== "up") {
-				const timeline = timelineRef.current;
-				if (timeline && hasNewerPages && !loadMoreError && (intent === "relock" || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight <= historyPageLead(timeline.clientHeight, timeline.scrollHeight, "newer"))) loadNewerMessages();
-				return;
-			}
-
+			// Measure after the browser has consumed the wheel input.
 			const requestOwnerKey = ownerKey;
 			userScrollIntentFrameRef.current = window.requestAnimationFrame(() => {
 				userScrollIntentFrameRef.current = undefined;
 				if (!controllerEnabled || ownerKeyRef.current !== requestOwnerKey) return;
+				if (intent !== "up") return checkForwardBoundary(true);
 				if (isProgrammaticScrollActive(programmaticScrollGuardRef.current, performance.now())) return;
 				const timeline = timelineRef.current;
 				if (!timeline) return;
@@ -881,7 +882,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				}
 			});
 		},
-		[captureBrowsePin, controllerEnabled, escapeAutoScroll, expandWindowBatched, hasEarlierPages, hasNewerPages, isLoadingMessagePage, loadMoreError, loadMoreMessages, loadNewerMessages, ownerKey, setAutoScrollFromScroller],
+		[captureBrowsePin, controllerEnabled, escapeAutoScroll, expandWindowBatched, hasEarlierPages, hasNewerPages, isLoadingMessagePage, loadMoreError, loadMoreMessages, checkForwardBoundary, ownerKey, setAutoScrollFromScroller],
 	);
 
 	useLayoutEffect(() => {
@@ -893,10 +894,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		if (autoScrollRef.current || anchor.value.generation !== historyBrowseGenerationRef.current) return;
 		if ("direction" in anchor.value) {
 			pinBrowseRow(anchor.value.direction);
-			return;
-		}
-		if (anchor.value.preserveAtTop) {
-			pinBrowseRow("older");
 			return;
 		}
 		const heightDelta = timeline.scrollHeight - anchor.value.height;

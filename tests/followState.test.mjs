@@ -20,6 +20,12 @@ function assertDecision(actual, action, report) {
 	assert.equal(actual.report, report);
 }
 
+test("downward input at an unloaded page edge must not lock to live output", () => {
+	const input = { direction: "down", readerDisplacementPx: 0, distanceFromBottom: 0 };
+	assertDecision(follow.decideFollowFromUserInput({ ...input, allowRelock: false }), "intent", "down");
+	assertDecision(follow.decideFollowFromUserInput(input), "relock", "relock");
+});
+
 test("up escape uses reader displacement, not spring-lag distance from bottom", () => {
 	// 贴底、无自身位移：不算浏览
 	assertDecision(

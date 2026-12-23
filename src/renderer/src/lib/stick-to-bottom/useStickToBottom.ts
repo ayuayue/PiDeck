@@ -114,6 +114,8 @@ export interface StickToBottomOptions extends SpringAnimation {
 	 * 修复 clamp scrollTop 被误判为上滑导致运行中脱离吸底的问题。
 	 */
 	onUserIntent?: (intent: ScrollUserIntent, source: ScrollIntentSource) => void;
+	/** A history page edge is not the live edge even when no more DOM can scroll. */
+	allowRelock?: boolean;
 }
 
 export type ScrollToBottomOptions =
@@ -497,6 +499,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 				distanceFromBottom,
 				ignoreEscapes: Boolean(state.animation?.ignoreEscapes),
 				canScroll,
+				allowRelock: optionsRef.current?.allowRelock,
 			});
 			if (decision.action === "none") return;
 			reportUserIntent(decision.report, "input");

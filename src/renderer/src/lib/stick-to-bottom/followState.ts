@@ -166,7 +166,7 @@ export function readerDisplacementFromKey(key: string, clientHeight: number): nu
  * 上滚：近底带内只看 readerDisplacementPx；明确离底后任意上滚即逃逸。
  * 下滚：只看 distanceFromBottom（是否已经回到物理底）。
  */
-export function decideFollowFromUserInput(input: { direction: FollowDirection; readerDisplacementPx: number; distanceFromBottom: number; ignoreEscapes?: boolean; canScroll?: boolean }): FollowDecision {
+export function decideFollowFromUserInput(input: { direction: FollowDirection; readerDisplacementPx: number; distanceFromBottom: number; ignoreEscapes?: boolean; canScroll?: boolean; allowRelock?: boolean }): FollowDecision {
 	if (input.ignoreEscapes) {
 		return { action: "none" };
 	}
@@ -182,7 +182,7 @@ export function decideFollowFromUserInput(input: { direction: FollowDirection; r
 		}
 		return { action: "none" };
 	}
-	if (shouldRelockFromDownInput(input.distanceFromBottom)) {
+	if (input.allowRelock !== false && shouldRelockFromDownInput(input.distanceFromBottom)) {
 		return { action: "relock", report: "relock" };
 	}
 	return { action: "intent", report: "down" };

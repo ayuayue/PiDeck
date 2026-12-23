@@ -786,6 +786,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			viewportRef={props.viewportRef ?? timelineRef}
 			scrollApiRef={controller.scrollerScrollApiRef}
 			followOutput={controller.autoScroll}
+			allowRelock={!controller.hasNewerMessages}
 			followThreshold={56}
 			// 历史页测量修正需要同步贴底，只有流式增高使用弹簧动画。
 			smooth={isRuntimeBusy || isAwaitingAssistant}
