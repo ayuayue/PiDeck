@@ -34,6 +34,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.supabase"
 	| "config.mcp.catalog.linear"
 	| "config.mcp.catalog.notion"
+	| "config.mcp.catalog.taskade"
 	| "config.mcp.catalog.baizhi"
 	| "config.mcp.catalog.baizhiHint"
 	| "config.mcp.catalog.baizhiKey"
@@ -55,6 +56,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.supabaseHint"
 	| "config.mcp.catalog.linearHint"
 	| "config.mcp.catalog.notionHint"
+	| "config.mcp.catalog.taskadeHint"
 	| "config.mcp.catalog.braveSearchHint"
 	| "config.mcp.catalog.firecrawlHint"
 	| "config.mcp.catalog.figmaHint"
@@ -246,6 +248,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://developers.notion.com/docs/mcp",
 		auth: "oauth",
 		base: { url: "https://mcp.notion.com/mcp" },
+	},
+	{
+		id: "taskade",
+		defaultName: "taskade",
+		titleKey: "config.mcp.catalog.taskade",
+		hintKey: "config.mcp.catalog.taskadeHint",
+		category: "work",
+		endpointDisplay: "https://www.taskade.com/mcp",
+		docsUrl: "https://www.taskade.com/docs/mcp",
+		auth: "oauth",
+		base: { url: "https://www.taskade.com/mcp" },
 	},
 	{
 		id: "lark",

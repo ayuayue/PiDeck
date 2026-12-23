@@ -2620,6 +2620,8 @@ export const zhCN = {
 	"config.mcp.catalog.linearHint": "Linear 官方远程服务：Issue、项目与评论的读写。保存后在状态区点「登录」完成授权。",
 	"config.mcp.catalog.notion": "Notion",
 	"config.mcp.catalog.notionHint": "Notion 官方远程服务：语义搜索工作区、用 Markdown 读写页面。OAuth 授权后自动沿用账号权限。",
+	"config.mcp.catalog.taskade": "Taskade",
+	"config.mcp.catalog.taskadeHint": "Taskade 官方远程服务：项目、任务、AI 智能体与自动化的读写。保存后在状态区点「登录」完成授权。",
 	"config.mcp.catalog.baizhi": "百智云 Agent 工具包",
 	"config.mcp.catalog.baizhiHint": "托管联网搜索、网页读取与结构化提取。需要百智云账号、API Key 和服务积分；工具调用会发送输入并可能扣减积分。",
 	"config.mcp.catalog.baizhiKey": "百智云 API Key（原值，不含 Bearer 前缀）",
