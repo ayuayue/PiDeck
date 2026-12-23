@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { CloudSyncManager } from "../src/main/cloudSync/CloudSyncManager.ts";
 import { CloudSyncScanner } from "../src/main/cloudSync/CloudSyncScanner.ts";
 import { createDefaultExternalEditorSettings } from "../src/shared/types/project.ts";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -205,6 +207,44 @@ test("scanner groups DSH sessions into projects by cwd with real titles; no __ds
 		assert.equal(noTitle.title, "把这段代码重构一下谢谢");
 
 		assert.ok(snapshot.tree.roots.some((root) => root.kind === "dsh-sessions" && root.ok));
+	});
+});
+
+test("DSH 扫描异步读取投影和遍历工作区，只折叠未命中的日志", async () => {
+	await withTemp(async (base) => {
+		const dshHome = join(base, "dshHome");
+		await makeZstdSession(dshHome, "ws", "warm", sessionText("warm", { title: "旧标题" }));
+		await makePlainSession(dshHome, "ws", "cold", sessionText("cold", { title: "日志标题" }));
+		await makeProjectionCache(dshHome, { warm: " 缓存标题 ", cold: " " });
+		const syncReads = [];
+		let decompressions = 0;
+		const { CloudSyncScanner: Scanner } = loadTsCommonJs("src/main/cloudSync/CloudSyncScanner.ts", {
+			stubs: {
+				"node:fs": {
+					...fs,
+					readFileSync(path, ...args) {
+						if (path === join(dshHome, "storages", "session_projcache.json")) syncReads.push(path);
+						return fs.readFileSync(path, ...args);
+					},
+					readdirSync(path, ...args) {
+						if (path === join(dshHome, "sessions", "ws")) syncReads.push(path);
+						return fs.readdirSync(path, ...args);
+					},
+				},
+				"node:zlib": {
+					zstdDecompressSync(...args) {
+						decompressions++;
+						return zstdDecompressSync(...args);
+					},
+				},
+			},
+		});
+		const scanner = new Scanner({ homeDir: join(base, "home"), dshHomeDir: dshHome, listProjects: () => [], listSessionRecords: () => [] });
+		const { sessions } = await scanner.scan(DEFAULT_PREFERENCES);
+		const titles = Object.fromEntries(Array.from(sessions.values(), ({ candidate }) => [candidate.sessionId, candidate.title]));
+		assert.deepEqual(titles, { warm: "缓存标题", cold: "日志标题" });
+		assert.equal(decompressions, 1, "命中缓存的压缩会话只解 header");
+		assert.deepEqual(syncReads, []);
 	});
 });
 

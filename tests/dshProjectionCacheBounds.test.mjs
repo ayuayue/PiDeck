@@ -14,13 +14,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { readSessionProjectionTitles, parseProjectionTitles, DSH_PROJECTION_CACHE_RELATIVE, DSH_PROJECTION_CACHE_MAX_BYTES } = loadTsCommonJs("src/main/dsh/dshProjectionCache.ts");
+const { readSessionProjectionTitles, readSessionProjectionTitlesAsync, parseProjectionTitles, DSH_PROJECTION_CACHE_RELATIVE, DSH_PROJECTION_CACHE_MAX_BYTES } = loadTsCommonJs("src/main/dsh/dshProjectionCache.ts");
 
 function makeDshHome() {
 	return mkdtempSync(join(tmpdir(), "dsh-projcache-bounds-"));
 }
 
-test("readSessionProjectionTitles: 超限文件整体跳过（空表），不整读内存", () => {
+test("readSessionProjectionTitles: 超限文件整体跳过（空表），不整读内存", async () => {
 	const home = makeDshHome();
 	try {
 		const filePath = join(home, DSH_PROJECTION_CACHE_RELATIVE);
@@ -28,6 +28,7 @@ test("readSessionProjectionTitles: 超限文件整体跳过（空表），不整
 		writeFileSync(filePath, "{}", "utf8");
 		// truncate 扩展成逻辑大文件（不真实占盘）：stat.size 超上界即应拒绝读取。
 		truncateSync(filePath, DSH_PROJECTION_CACHE_MAX_BYTES + 1);
+		assert.equal((await readSessionProjectionTitlesAsync(home)).size, 0);
 		const titles = readSessionProjectionTitles(home);
 		assert.equal(titles.size, 0, "超限的投影缓存必须整体跳过（标题降级到日志折叠），不得整读");
 	} finally {
@@ -35,7 +36,7 @@ test("readSessionProjectionTitles: 超限文件整体跳过（空表），不整
 	}
 });
 
-test("readSessionProjectionTitles: 上界内的正常缓存照常解析", () => {
+test("readSessionProjectionTitles: 上界内的正常缓存照常解析", async () => {
 	const home = makeDshHome();
 	try {
 		const filePath = join(home, DSH_PROJECTION_CACHE_RELATIVE);
@@ -43,6 +44,7 @@ test("readSessionProjectionTitles: 上界内的正常缓存照常解析", () => 
 		writeFileSync(filePath, JSON.stringify({ tables: { sessions: { "s-1": { rows: { title: { val: "正常标题" } } } } } }), "utf8");
 		const titles = readSessionProjectionTitles(home);
 		assert.equal(titles.get("s-1"), "正常标题");
+		assert.equal((await readSessionProjectionTitlesAsync(home)).get("s-1"), "正常标题");
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
