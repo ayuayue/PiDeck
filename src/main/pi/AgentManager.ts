@@ -2212,7 +2212,7 @@ export class AgentManager {
 		try {
 			const project = projectId ? this.getProject(projectId) : undefined;
 			if (!project?.path) return AgentManager.NO_ENTRY_RENDERER_TYPES;
-			return collectEntryRendererTypes(
+			return await collectEntryRendererTypes(
 				await resolveLoadableExtensionPaths({
 					cwd: project.path,
 					includeProjectResources: true,

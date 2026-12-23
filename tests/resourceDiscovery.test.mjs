@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fsp from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -9,6 +10,58 @@ function put(path, content) {
 	mkdirSync(join(path, ".."), { recursive: true });
 	writeFileSync(path, content, "utf8");
 }
+
+test("显式目录异步遍历、跟随有效链接且截断环，每份技能只读一次", async () => {
+	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-loop-"));
+	try {
+		const dir = join(root, "resources");
+		const target = join(root, "target");
+		put(join(root, ".pi", "agent", "settings.json"), JSON.stringify({ skills: [dir], prompts: [dir] }));
+		put(join(target, "SKILL.md"), "---\nname: linked\ndescription: sample\ndisable-model-invocation: true\n---");
+		mkdirSync(dir);
+		symlinkSync(target, join(dir, "linked"), "junction");
+		symlinkSync(dir, join(dir, "back"), "junction");
+		let sync = 0,
+			reads = 0,
+			visits = 0;
+		const { discoverSkills, discoverPrompts } = loadTsCommonJs("src/main/resourceDiscovery.ts", {
+			stubs: {
+				"node:fs": {
+					...fs,
+					readdirSync() {
+						sync++;
+						throw new Error("no sync scan");
+					},
+				},
+				"node:fs/promises": {
+					...fsp,
+					async readdir(...args) {
+						if (++visits > 6) throw new Error("loop");
+						return fsp.readdir(...args);
+					},
+					async readFile(path, ...rest) {
+						if (path.endsWith("SKILL.md")) reads++;
+						return fsp.readFile(path, ...rest);
+					},
+				},
+			},
+		});
+		const options = { agentHomeDir: root, cwd: root, includeProjectResources: false };
+		const skills = await discoverSkills(options);
+		assert.equal(sync, 0);
+		assert.equal(reads, 1);
+		assert.equal(skills.length, 1);
+		assert.equal(skills[0].name, "linked");
+		assert.equal(skills[0].description, "sample");
+		assert.equal(skills[0].userOnly, true);
+		const prompts = await discoverPrompts(options);
+		assert.equal(prompts.length, 1);
+		assert.equal(prompts[0].description, "sample");
+		assert.equal(visits, 4);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
 
 function skillPackage(root, packageRoot, name) {
 	put(join(packageRoot, "package.json"), JSON.stringify({ name, pi: { skills: ["skills/"] } }));

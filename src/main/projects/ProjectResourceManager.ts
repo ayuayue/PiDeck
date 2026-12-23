@@ -634,7 +634,7 @@ export class ProjectResourceManager {
 		}
 		const disabledExts = new Set(Array.isArray(effectiveSettings.disabledExtensions) ? effectiveSettings.disabledExtensions.filter((source): source is string => typeof source === "string") : []);
 		const roots = new Map<string, string>();
-		for (const entryPath of discoverExtensionEntries(extensionsDir)) {
+		for (const entryPath of await discoverExtensionEntries(extensionsDir)) {
 			const relativePath = relative(extensionsDir, entryPath);
 			const source = relativePath.split(sep)[0];
 			if (!source || source === "." || source === "..") continue;

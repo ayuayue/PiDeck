@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { minimatch } from "minimatch";
@@ -72,6 +73,16 @@ export function readSettingsObject(settingsFile: string): Record<string, unknown
 	}
 }
 
+export async function readSettingsObjectAsync(settingsFile: string): Promise<Record<string, unknown>> {
+	try {
+		const parsed: unknown = JSON.parse(await readFile(settingsFile, "utf8"));
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+		return parsed as Record<string, unknown>;
+	} catch {
+		return {};
+	}
+}
+
 export function readStringArray(settings: Record<string, unknown>, key: string): string[] {
 	const value = settings[key];
 	return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -85,7 +96,11 @@ export function readStringArray(settings: Record<string, unknown>, key: string):
  * 未配置或形态非法（空/含非字符串项）回落 ["npm"]。
  */
 export function readConfiguredNpmCommand(settingsFile: string): string[] {
-	const configured = readSettingsObject(settingsFile).npmCommand;
+	return configuredNpmCommand(readSettingsObject(settingsFile));
+}
+
+export function configuredNpmCommand(settings: Record<string, unknown>): string[] {
+	const configured = settings.npmCommand;
 	if (Array.isArray(configured) && configured.length > 0 && configured.every((entry) => typeof entry === "string" && entry.trim().length > 0)) {
 		return configured;
 	}

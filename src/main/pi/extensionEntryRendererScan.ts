@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /**
@@ -93,6 +93,7 @@ const scanCache = new Map<string, ScanCacheValue>();
 /** 清空扫描缓存（测试与「扩展集变更需强制重扫」的调用方使用）。 */
 export function clearExtensionEntryRendererScanCache(): void {
 	scanCache.clear();
+	inFlight.clear();
 }
 
 /** 提取单个源码文本里注册的 entryRenderer customType（不跟随 import，见模块注释的提取边界）。 */
@@ -100,28 +101,39 @@ export function extractEntryRendererTypes(source: string): readonly string[] {
 	return scanSource(source).types;
 }
 
-function statFile(modulePath: string): { mtimeMs: number; size: number } | undefined {
+type ModuleStat = Pick<ScanCacheValue, "mtimeMs" | "size">;
+
+async function statFile(modulePath: string): Promise<ModuleStat | undefined> {
 	try {
-		const stat = statSync(modulePath);
-		if (!stat.isFile() || stat.size > MAX_SCAN_BYTES) return undefined;
-		return { mtimeMs: stat.mtimeMs, size: stat.size };
+		const info = await stat(modulePath);
+		if (info.isFile() && info.size <= MAX_SCAN_BYTES) return { mtimeMs: info.mtimeMs, size: info.size };
 	} catch {
+		// 缺失的候选路径很常见。
+	}
+	return undefined;
+}
+
+async function readModuleScan(modulePath: string, info: ModuleStat): Promise<ModuleScan | undefined> {
+	const cached = scanCache.get(modulePath);
+	if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.scan;
+	try {
+		const scan = scanSource(await readFile(modulePath, "utf8"));
+		scanCache.set(modulePath, { ...info, scan });
+		return scan;
+	} catch {
+		scanCache.delete(modulePath);
 		return undefined;
 	}
 }
 
-function readModuleScan(modulePath: string, stat: { mtimeMs: number; size: number }): ModuleScan {
-	const cached = scanCache.get(modulePath);
-	if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.scan;
-	const scan = scanSource(readFileSync(modulePath, "utf8"));
-	scanCache.set(modulePath, { mtimeMs: stat.mtimeMs, size: stat.size, scan });
-	return scan;
-}
-
-function resolveRelativeImport(fromDir: string, specifier: string): string | undefined {
+async function resolveRelativeImport(fromDir: string, specifier: string) {
 	const base = join(fromDir, specifier);
-	const candidates = [base, `${base}.js`, `${base}.mjs`, `${base}.cjs`, `${base}.ts`, `${base}.tsx`, join(base, "index.js"), join(base, "index.ts")];
-	return candidates.find((candidate) => statFile(candidate) !== undefined);
+	const candidates = [base, base + ".js", base + ".mjs", base + ".cjs", base + ".ts", base + ".tsx", join(base, "index.js"), join(base, "index.ts")];
+	for (const path of candidates) {
+		const info = await statFile(path);
+		if (info) return { path, stat: info };
+	}
+	return undefined;
 }
 
 /**
@@ -135,37 +147,46 @@ function resolveRelativeImport(fromDir: string, specifier: string): string | und
 const MAX_FOLLOW_MODULES = 32;
 const MAX_FOLLOW_DEPTH = 6;
 
-export function collectEntryRendererTypes(entryPaths: readonly string[]): string[] {
+// 只复用同一时刻的分页请求；下一次仍按文件指纹检查变更。
+const inFlight = new Map<string, Promise<string[]>>();
+export function collectEntryRendererTypes(entryPaths: readonly string[]): Promise<string[]> {
+	const key = JSON.stringify(entryPaths);
+	const existing = inFlight.get(key);
+	if (existing) return existing;
+	const task = scanEntries(entryPaths).finally(() => {
+		if (inFlight.get(key) === task) inFlight.delete(key);
+	});
+	inFlight.set(key, task);
+	return task;
+}
+
+async function scanEntries(entryPaths: readonly string[]): Promise<string[]> {
 	const all = new Set<string>();
 	for (const entryPath of entryPaths) {
-		const rootStat = statFile(entryPath);
+		const rootStat = await statFile(entryPath);
 		if (!rootStat) {
 			scanCache.delete(entryPath);
 			continue;
 		}
 		const aliases = new Map<string, string>();
 		const unresolved = new Set<string>();
-		const queue: Array<{ path: string; stat: { mtimeMs: number; size: number }; depth: number }> = [{ path: entryPath, stat: rootStat, depth: 0 }];
+		const queue: Array<{ path: string; stat: ModuleStat; depth: number }> = [{ path: entryPath, stat: rootStat, depth: 0 }];
 		const visited = new Set<string>([entryPath]);
 		while (queue.length > 0) {
 			const module = queue.shift()!;
-			const scan = readModuleScan(module.path, module.stat);
+			const scan = await readModuleScan(module.path, module.stat);
+			if (!scan) continue;
 			for (const type of scan.types) all.add(type);
 			for (const [name, value] of scan.aliases) aliases.set(name, value);
 			for (const arg of scan.unresolvedArgs) unresolved.add(arg);
 			if (module.depth >= MAX_FOLLOW_DEPTH || scan.relativeImports.length === 0) continue;
 			const dir = dirname(module.path);
 			for (const { specifier } of scan.relativeImports) {
-				const resolved = resolveRelativeImport(dir, specifier);
-				if (!resolved || visited.has(resolved)) continue;
-				const stat = statFile(resolved);
-				if (!stat) {
-					scanCache.delete(resolved);
-					continue;
-				}
-				visited.add(resolved);
-				if (visited.size > MAX_FOLLOW_MODULES) continue;
-				queue.push({ path: resolved, stat, depth: module.depth + 1 });
+				if (visited.size >= MAX_FOLLOW_MODULES) break;
+				const resolved = await resolveRelativeImport(dir, specifier);
+				if (!resolved || visited.has(resolved.path)) continue;
+				visited.add(resolved.path);
+				queue.push({ ...resolved, depth: module.depth + 1 });
 			}
 		}
 		for (const arg of unresolved) {

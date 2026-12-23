@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { sanitizePiChildEnv } from "./pi/piLocator/piLaunchEnv";
-import { existsSync, globSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { access, glob, readFile, realpath, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { applyAutoloadDisabledPatterns, applyPatterns, isOverridePattern, readConfiguredNpmCommand, readSettingsObject, resolveFromBase } from "./resourceWhitelist";
+import { applyAutoloadDisabledPatterns, applyPatterns, isOverridePattern, configuredNpmCommand, readSettingsObjectAsync, resolveFromBase } from "./resourceWhitelist";
 
 export type PackageResourceType = "extensions" | "skills" | "prompts";
 export type PackageResourceScope = "user" | "project";
@@ -21,13 +21,15 @@ export type ResolvedPackageResource = {
 	version?: string;
 };
 
+type CollectDirectory = (directory: string) => string[] | Promise<string[]>;
+
 type PackageResourceOptions = {
 	resourceType: PackageResourceType;
 	userSettingsFile: string;
 	userBaseDir: string;
 	projectSettingsFile?: string;
 	projectBaseDir?: string;
-	collectDirectory: (directory: string) => string[];
+	collectDirectory: CollectDirectory;
 };
 
 type ConfiguredPackage = {
@@ -35,7 +37,7 @@ type ConfiguredPackage = {
 	source: string;
 	scope: PackageResourceScope;
 	baseDir: string;
-	settingsFile: string;
+	npmCommand: string[];
 	filter: Record<string, unknown> | null;
 };
 
@@ -49,15 +51,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function configuredPackages(settingsFile: string, scope: PackageResourceScope, baseDir: string): ConfiguredPackage[] {
-	const packages = readSettingsObject(settingsFile).packages;
+async function configuredPackages(settingsFile: string, scope: PackageResourceScope, baseDir: string): Promise<ConfiguredPackage[]> {
+	const settings = await readSettingsObjectAsync(settingsFile);
+	const npmCommand = configuredNpmCommand(settings);
+	const packages = settings.packages;
 	if (!Array.isArray(packages)) return [];
 	const result: ConfiguredPackage[] = [];
 	for (const raw of packages) {
 		const filter = isRecord(raw) ? raw : null;
 		const source = typeof raw === "string" ? raw : filter?.source;
 		if (typeof source !== "string" || !source.trim()) continue;
-		result.push({ raw, source: source.trim(), scope, baseDir, settingsFile, filter });
+		result.push({ raw, source: source.trim(), scope, baseDir, npmCommand, filter });
 	}
 	return result;
 }
@@ -187,8 +191,7 @@ async function probeGlobalPackages(command: string[]): Promise<GlobalPackageLook
 	return (name) => join(root, ...name.split("/"));
 }
 
-async function legacyGlobalNpmPackagePath(settingsFile: string, packageName: string): Promise<string | null> {
-	const command = readConfiguredNpmCommand(settingsFile);
+async function legacyGlobalNpmPackagePath(command: string[], packageName: string): Promise<string | null> {
 	const key = JSON.stringify(command);
 	let cached = globalPackageCache.get(key);
 	if (!cached || cached.expiresAt <= Date.now()) {
@@ -218,21 +221,28 @@ function resolveLocalSource(source: string, baseDir: string): string | null {
 	return resolveFromBase(source.startsWith("file:") ? source.slice(5) : source, baseDir);
 }
 
+async function exists(path: string): Promise<boolean> {
+	return access(path).then(
+		() => true,
+		() => false,
+	);
+}
+
 async function resolveInstalledPath(entry: ConfiguredPackage): Promise<{ path: string; parsed: ParsedPackageSource } | null> {
 	const { source, baseDir } = entry;
 	const parsed = parsePackageSource(source);
 	let candidate: string | null;
 	if (parsed.type === "npm") {
 		const managed = managedPath(join(baseDir, "npm", "node_modules"), ...parsed.name.split("/"));
-		if (managed && existsSync(managed)) return { path: managed, parsed };
-		const legacy = entry.scope === "user" ? await legacyGlobalNpmPackagePath(entry.settingsFile, parsed.name) : null;
-		candidate = legacy && existsSync(legacy) ? legacy : managed;
+		if (managed && (await exists(managed))) return { path: managed, parsed };
+		const legacy = entry.scope === "user" ? await legacyGlobalNpmPackagePath(entry.npmCommand, parsed.name) : null;
+		candidate = legacy && (await exists(legacy)) ? legacy : managed;
 	} else if (parsed.type === "git") {
 		candidate = managedPath(join(baseDir, "git"), parsed.host, ...parsed.path.split("/"));
 	} else {
 		candidate = resolveLocalSource(parsed.path, baseDir);
 	}
-	return candidate && existsSync(candidate) ? { path: candidate, parsed } : null;
+	return candidate && (await exists(candidate)) ? { path: candidate, parsed } : null;
 }
 
 function packageIdentity(entry: ConfiguredPackage): string {
@@ -268,11 +278,11 @@ function dedupePackages(entries: ConfiguredPackage[]): ConfiguredPackage[] {
  * 就近向上查 package.json 读包版本：遇到第一个 package.json 就停（无 version 也停），
  * 防止把 pnpm store 根/祖先目录的版本串报给子包；仅 ENOENT 才继续向上，最多 6 跳。
  */
-export function readPackageVersion(startPath: string): string | undefined {
+export async function readPackageVersion(startPath: string): Promise<string | undefined> {
 	let current = resolve(startPath);
 	for (let hops = 0; hops < 6; hops += 1) {
 		try {
-			const parsed: unknown = JSON.parse(readFileSync(join(current, "package.json"), "utf8").replace(/^\uFEFF/, ""));
+			const parsed: unknown = JSON.parse((await readFile(join(current, "package.json"), "utf8")).replace(/^\uFEFF/, ""));
 			if (isRecord(parsed) && typeof parsed.version === "string" && parsed.version.trim()) return parsed.version.trim();
 			return undefined;
 		} catch (error) {
@@ -286,9 +296,9 @@ export function readPackageVersion(startPath: string): string | undefined {
 	return undefined;
 }
 
-function readPiManifest(packageRoot: string): PiManifest | null {
+async function readPiManifest(packageRoot: string): Promise<PiManifest | null> {
 	try {
-		const parsed: unknown = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8").replace(/^\uFEFF/, ""));
+		const parsed: unknown = JSON.parse((await readFile(join(packageRoot, "package.json"), "utf8")).replace(/^\uFEFF/, ""));
 		if (!isRecord(parsed) || !isRecord(parsed.pi)) return null;
 		const manifest: PiManifest = {};
 		for (const type of PACKAGE_RESOURCE_TYPES) {
@@ -307,10 +317,12 @@ function hasGlobPattern(value: string): boolean {
 	return value.includes("*") || value.includes("?");
 }
 
-function expandManifestSource(entry: string, root: string): string[] {
+async function expandManifestSource(entry: string, root: string): Promise<string[]> {
 	if (!hasGlobPattern(entry)) return [resolve(root, entry)];
 	try {
-		return globSync(entry, { cwd: root })
+		const matches: string[] = [];
+		for await (const match of glob(entry, { cwd: root })) matches.push(match);
+		return matches
 			.map((match) => resolve(root, match))
 			.filter((path) =>
 				relative(root, path)
@@ -323,13 +335,12 @@ function expandManifestSource(entry: string, root: string): string[] {
 	}
 }
 
-function collectFilesFromPaths(paths: string[], collectDirectory: (directory: string) => string[]): string[] {
+async function collectFilesFromPaths(paths: string[], collectDirectory: CollectDirectory): Promise<string[]> {
 	const files: string[] = [];
 	const seen = new Set<string>();
 	for (const path of paths) {
-		if (!existsSync(path)) continue;
 		try {
-			const collected = statSync(path).isDirectory() ? collectDirectory(path) : [path];
+			const collected = (await stat(path)).isDirectory() ? await collectDirectory(path) : [path];
 			for (const file of collected) {
 				const normalized = resolve(file);
 				if (!seen.has(normalized)) {
@@ -344,26 +355,27 @@ function collectFilesFromPaths(paths: string[], collectDirectory: (directory: st
 	return files;
 }
 
-function collectManifestFiles(packageRoot: string, entries: string[], collectDirectory: (directory: string) => string[]): string[] {
+async function collectManifestFiles(packageRoot: string, entries: string[], collectDirectory: CollectDirectory): Promise<string[]> {
 	const sourceEntries = entries.filter((entry) => !isOverridePattern(entry));
-	const paths = sourceEntries.flatMap((entry) => expandManifestSource(entry, packageRoot));
-	const allFiles = collectFilesFromPaths(paths, collectDirectory);
+	const paths: string[] = [];
+	for (const entry of sourceEntries) paths.push(...(await expandManifestSource(entry, packageRoot)));
+	const allFiles = await collectFilesFromPaths(paths, collectDirectory);
 	const overrides = entries.filter(isOverridePattern);
 	const enabled = applyPatterns(allFiles, overrides, packageRoot);
 	return allFiles.filter((path) => enabled.has(path));
 }
 
-function conventionFiles(packageRoot: string, resourceType: PackageResourceType, collectDirectory: (directory: string) => string[]): string[] {
+async function conventionFiles(packageRoot: string, resourceType: PackageResourceType, collectDirectory: CollectDirectory): Promise<string[]> {
 	const directory = join(packageRoot, resourceType);
-	return existsSync(directory) ? collectDirectory(directory) : [];
+	return (await exists(directory)) ? collectDirectory(directory) : [];
 }
 
-function allFilterableFiles(packageRoot: string, resourceType: PackageResourceType, manifest: PiManifest | null, collectDirectory: (directory: string) => string[]): string[] {
+async function allFilterableFiles(packageRoot: string, resourceType: PackageResourceType, manifest: PiManifest | null, collectDirectory: CollectDirectory): Promise<string[]> {
 	const entries = manifest?.[resourceType];
 	return entries && entries.length > 0 ? collectManifestFiles(packageRoot, entries, collectDirectory) : conventionFiles(packageRoot, resourceType, collectDirectory);
 }
 
-async function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: ConfiguredPackage, resourceType: PackageResourceType, collectDirectory: (directory: string) => string[]): Promise<Array<{ path: string; enabled: boolean; relativePath: string }>> {
+async function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: ConfiguredPackage, resourceType: PackageResourceType, collectDirectory: CollectDirectory): Promise<Array<{ path: string; enabled: boolean; relativePath: string }>> {
 	const installed = await resolveInstalledPath(physicalEntry);
 	if (!installed) return [];
 	const packageRoot = installed.path;
@@ -374,7 +386,7 @@ async function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: Config
 		}));
 	if (installed.parsed.type === "local") {
 		try {
-			if (statSync(packageRoot).isFile()) {
+			if ((await stat(packageRoot)).isFile()) {
 				return resourceType === "extensions" ? withRelativePath([{ path: packageRoot, enabled: true }]) : [];
 			}
 		} catch {
@@ -382,37 +394,37 @@ async function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: Config
 		}
 	}
 
-	const manifest = readPiManifest(packageRoot);
+	const manifest = await readPiManifest(packageRoot);
 	const patternsValue = entry.filter?.[resourceType];
 	const patterns = Array.isArray(patternsValue) ? patternsValue.filter((item): item is string => typeof item === "string") : undefined;
 	let resolved: Array<{ path: string; enabled: boolean }>;
 	if (entry.filter?.autoload === false) {
 		if (!patterns || patterns.length === 0) return [];
-		const allFiles = allFilterableFiles(packageRoot, resourceType, manifest, collectDirectory);
+		const allFiles = await allFilterableFiles(packageRoot, resourceType, manifest, collectDirectory);
 		resolved = [...applyAutoloadDisabledPatterns(allFiles, patterns, packageRoot)].map(([path, enabled]) => ({ path, enabled }));
 	} else if (patterns !== undefined) {
-		const allFiles = allFilterableFiles(packageRoot, resourceType, manifest, collectDirectory);
+		const allFiles = await allFilterableFiles(packageRoot, resourceType, manifest, collectDirectory);
 		const enabled = patterns.length > 0 ? applyPatterns(allFiles, patterns, packageRoot) : new Set<string>();
 		resolved = allFiles.map((path) => ({ path, enabled: enabled.has(path) }));
 	} else if (entry.filter !== null) {
 		const entries = manifest?.[resourceType];
-		resolved = entries !== undefined ? collectManifestFiles(packageRoot, entries, collectDirectory).map((path) => ({ path, enabled: true })) : conventionFiles(packageRoot, resourceType, collectDirectory).map((path) => ({ path, enabled: true }));
+		resolved = entries !== undefined ? (await collectManifestFiles(packageRoot, entries, collectDirectory)).map((path) => ({ path, enabled: true })) : (await conventionFiles(packageRoot, resourceType, collectDirectory)).map((path) => ({ path, enabled: true }));
 	} else if (manifest) {
 		const entries = manifest[resourceType];
-		resolved = entries ? collectManifestFiles(packageRoot, entries, collectDirectory).map((path) => ({ path, enabled: true })) : [];
+		resolved = entries ? (await collectManifestFiles(packageRoot, entries, collectDirectory)).map((path) => ({ path, enabled: true })) : [];
 	} else {
-		resolved = conventionFiles(packageRoot, resourceType, collectDirectory).map((path) => ({ path, enabled: true }));
+		resolved = (await conventionFiles(packageRoot, resourceType, collectDirectory)).map((path) => ({ path, enabled: true }));
 	}
 
-	if (resolved.length === 0 && resourceType === "extensions" && installed.parsed.type === "local" && entry.filter === null && manifest === null && !["extensions", "skills", "prompts", "themes"].some((name) => existsSync(join(packageRoot, name)))) {
+	if (resolved.length === 0 && resourceType === "extensions" && installed.parsed.type === "local" && entry.filter === null && manifest === null && !(await Promise.all(["extensions", "skills", "prompts", "themes"].map((name) => exists(join(packageRoot, name))))).some(Boolean)) {
 		return withRelativePath([{ path: packageRoot, enabled: true }]);
 	}
 	return withRelativePath(resolved);
 }
 
-function canonicalResourceKey(path: string): string {
+async function canonicalResourceKey(path: string): Promise<string> {
 	try {
-		return realpathSync(path);
+		return await realpath(path);
 	} catch {
 		// A package can disappear between collection and deduplication; retain its lexical identity
 		// so the resolver remains best-effort instead of turning a transient race into a crash.
@@ -425,8 +437,8 @@ function canonicalResourceKey(path: string): string {
  * retains disabled delta entries so a lower-precedence user package cannot add them back.
  */
 export async function resolveConfiguredPackageResources(options: PackageResourceOptions): Promise<ResolvedPackageResource[]> {
-	const projectEntries = options.projectSettingsFile && options.projectBaseDir ? configuredPackages(options.projectSettingsFile, "project", options.projectBaseDir) : [];
-	const userEntries = configuredPackages(options.userSettingsFile, "user", options.userBaseDir);
+	const projectEntries = options.projectSettingsFile && options.projectBaseDir ? await configuredPackages(options.projectSettingsFile, "project", options.projectBaseDir) : [];
+	const userEntries = await configuredPackages(options.userSettingsFile, "user", options.userBaseDir);
 	const allEntries = [...projectEntries, ...userEntries];
 	const entries = dedupePackages(allEntries);
 	const resources = new Map<string, ResolvedPackageResource>();
@@ -439,7 +451,7 @@ export async function resolveConfiguredPackageResources(options: PackageResource
 		}
 		for (const resource of await resolveOnePackage(entry, physicalEntry, options.resourceType, options.collectDirectory)) {
 			const path = resolve(resource.path);
-			const resourceKey = canonicalResourceKey(path);
+			const resourceKey = await canonicalResourceKey(path);
 			if (!resources.has(resourceKey)) {
 				resources.set(resourceKey, {
 					path,
@@ -448,7 +460,7 @@ export async function resolveConfiguredPackageResources(options: PackageResource
 					source: entry.source,
 					enabled: resource.enabled,
 					relativePath: resource.relativePath,
-					version: readPackageVersion(path),
+					version: await readPackageVersion(path),
 				});
 			}
 		}

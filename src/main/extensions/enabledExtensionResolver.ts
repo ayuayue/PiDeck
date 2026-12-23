@@ -1,10 +1,10 @@
-import { existsSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
 import type { DisabledExtensionEntry } from "../../shared/types";
 import { INTERNAL_BUILT_IN_EXTENSIONS, listActiveBuiltInExtensionPaths, type BuiltInExtensionPathRoots } from "./builtInExtensions";
-import { applyPatterns, readSettingsObject, readStringArray, resolveFromBase, splitResourceEntries } from "../resourceWhitelist";
-import { readProjectResourceOverrides } from "../projects/projectResourceOverrides";
+import { applyPatterns, readSettingsObjectAsync, readStringArray, resolveFromBase, splitResourceEntries } from "../resourceWhitelist";
+import { projectResourceOverridesFromRecord } from "../projects/projectResourceOverrides";
 import { resolveConfiguredPackageResources } from "../packageResourceResolver";
 import { discoverExtensionEntries } from "./extensionDiscovery";
 
@@ -37,10 +37,13 @@ export async function resolveLoadableExtensionPaths(options: EnabledExtensionRes
 	const { disabled, cwd } = options;
 	const includeProjectResources = options.includeProjectResources !== false;
 	const projectBaseDir = join(cwd, CONFIG_DIR_NAME);
-	const inheritedDisabled = includeProjectResources ? readProjectResourceOverrides(cwd).disabledGlobalExtensions : [];
-	const projectDisabled = includeProjectResources ? readProjectDisabledExtensionSources(projectBaseDir) : [];
-
 	const agentDir = join(options.agentHomeDir?.trim() || homedir(), CONFIG_DIR_NAME, "agent");
+	const userSettingsFile = join(agentDir, "settings.json");
+	const projectSettingsFile = join(projectBaseDir, "settings.json");
+	const userSettings = await readSettingsObjectAsync(userSettingsFile);
+	const projectSettings = includeProjectResources ? await readSettingsObjectAsync(projectSettingsFile) : {};
+	const inheritedDisabled = projectResourceOverridesFromRecord(projectSettings).disabledGlobalExtensions;
+	const projectDisabled = readStringArray(projectSettings, "disabledExtensions");
 	const effectiveDisabled: DisabledExtensionEntry[] = [...disabled, ...inheritedDisabled.map<DisabledExtensionEntry>((source) => ({ scope: "user", source })), ...projectDisabled.map<DisabledExtensionEntry>((source) => ({ scope: "project", source }))];
 	const disabledKeys = new Set(effectiveDisabled.map((entry) => `${entry.scope}:${entry.source.trim()}`));
 	const isEnabled = (scope: DisabledExtensionEntry["scope"], source: string) => !disabledKeys.has(`${scope}:${source.trim()}`);
@@ -53,31 +56,27 @@ export async function resolveLoadableExtensionPaths(options: EnabledExtensionRes
 		paths.push(path);
 	};
 
-	const userSettingsFile = join(agentDir, "settings.json");
-	const projectSettingsFile = join(projectBaseDir, "settings.json");
-	const userSettings = readSettingsObject(userSettingsFile);
-	const projectSettings = includeProjectResources ? readSettingsObject(projectSettingsFile) : {};
 	const { plain: userPlain, patterns: userPatterns } = splitResourceEntries(Array.isArray(userSettings.extensions) ? userSettings.extensions : []);
 	const { plain: projectPlain, patterns: projectPatterns } = splitResourceEntries(Array.isArray(projectSettings.extensions) ? projectSettings.extensions : []);
 
 	// Auto discovery uses per-scope pattern bases (`~/.pi/agent` and `<cwd>/.pi`).
 	const userExtensionDir = join(agentDir, "extensions");
-	for (const path of discoverAutoExtensionEntries(userExtensionDir, agentDir, userPatterns)) {
+	for (const path of await discoverAutoExtensionEntries(userExtensionDir, agentDir, userPatterns)) {
 		if (isEnabled("user", autoExtensionSource(userExtensionDir, path))) addPath(path);
 	}
 	if (includeProjectResources) {
 		const projectExtensionDir = join(projectBaseDir, "extensions");
-		for (const path of discoverAutoExtensionEntries(projectExtensionDir, projectBaseDir, projectPatterns)) {
+		for (const path of await discoverAutoExtensionEntries(projectExtensionDir, projectBaseDir, projectPatterns)) {
 			if (isEnabled("project", autoExtensionSource(projectExtensionDir, path))) addPath(path);
 		}
 	}
 
 	// Explicit settings sources can point to a file or extension directory.
-	for (const candidate of collectSettingsExtensionPaths(agentDir, userPlain, userPatterns)) {
+	for (const candidate of await collectSettingsExtensionPaths(agentDir, userPlain, userPatterns)) {
 		if (isEnabled("user", candidate.source)) addPath(candidate.path);
 	}
 	if (includeProjectResources) {
-		for (const candidate of collectSettingsExtensionPaths(projectBaseDir, projectPlain, projectPatterns)) {
+		for (const candidate of await collectSettingsExtensionPaths(projectBaseDir, projectPlain, projectPatterns)) {
 			if (isEnabled("project", candidate.source)) addPath(candidate.path);
 		}
 	}
@@ -104,18 +103,14 @@ export async function resolveLoadableExtensionPaths(options: EnabledExtensionRes
 	return paths;
 }
 
-function readProjectDisabledExtensionSources(projectBaseDir: string): string[] {
-	return readStringArray(readSettingsObject(join(projectBaseDir, "settings.json")), "disabledExtensions");
-}
-
-function collectSettingsExtensionPaths(baseDir: string, plain: string[], patterns: string[]): Array<{ path: string; source: string }> {
+async function collectSettingsExtensionPaths(baseDir: string, plain: string[], patterns: string[]): Promise<Array<{ path: string; source: string }>> {
 	const candidates: Array<{ path: string; source: string }> = [];
 	for (const source of plain) {
 		const resolved = resolveFromBase(source, baseDir);
-		if (!resolved || !existsSync(resolved)) continue;
+		if (!resolved) continue;
 		try {
-			if (statSync(resolved).isDirectory()) {
-				for (const path of discoverAutoExtensionEntries(resolved)) candidates.push({ path, source });
+			if ((await stat(resolved)).isDirectory()) {
+				for (const path of await discoverAutoExtensionEntries(resolved)) candidates.push({ path, source });
 			} else {
 				candidates.push({ path: resolved, source });
 			}
@@ -137,8 +132,8 @@ function autoExtensionSource(directory: string, path: string): string {
 }
 
 /** Match pi's automatic extension directory rules and return loader entry paths. */
-function discoverAutoExtensionEntries(dir: string, overridesBase = dir, overrides: string[] = []): string[] {
-	const candidates = discoverExtensionEntries(dir);
+async function discoverAutoExtensionEntries(dir: string, overridesBase = dir, overrides: string[] = []): Promise<string[]> {
+	const candidates = await discoverExtensionEntries(dir);
 	const enabled = applyPatterns(candidates, overrides, overridesBase);
 	return candidates.filter((path) => enabled.has(path));
 }
