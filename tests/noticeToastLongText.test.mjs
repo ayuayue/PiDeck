@@ -34,9 +34,9 @@ test("toast card clamps long title/description and detects overflow", () => {
 
 test("sonner and fallback toasts share a bounded responsive width", () => {
 	// Sonner 默认宽度是固定像素值；覆盖 --width 后，超长标题只能在 420px 内换行。
-	assert.match(toaster, /style=\{\{ "--width": "min\(420px, calc\(100vw - 32px\)\)" \} as React\.CSSProperties\}/);
+	assert.match(toaster, /style=\{\{ "--width": "min\(420px, calc\(100vw - var\(--space-8\)\)\)" \} as React\.CSSProperties\}/);
 	// Toaster 未挂载时的 DOM 兜底也必须跟随同一上限，避免两条渲染路径表现分叉。
-	assert.match(notice, /"width:min\(420px, calc\(100vw - 32px\)\)"/);
+	assert.match(notice, /"width:min\(420px, calc\(100vw - var\(--space-8\)\)\)"/);
 	assert.match(notice, /"width:100%"/);
 	assert.match(card, /min-w-0/);
 	assert.match(card, /break-words/);

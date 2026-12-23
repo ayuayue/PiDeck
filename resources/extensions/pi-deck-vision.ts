@@ -30,10 +30,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { appendFile, readFile, stat, writeFile } from "node:fs/promises";
-// 视觉请求直连：不用全局 fetch。pi 的 http-dispatcher 会把全局 dispatcher 换成
-// EnvHttpProxyAgent（读 HTTPS_PROXY 环境变量），用户翻墙代理对商汤/GLM/Qwen
-// 这类国内视觉 API 反而导致连接失败；undici 显式 dispatcher 不受影响。
-import { Agent, fetch as undiciFetch } from "undici";
+import type { Agent } from "undici";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
 
@@ -475,14 +472,8 @@ export async function describeImage(
 	return first;
 }
 
-/** 直连 dispatcher（进程级单例）：避免走全局代理，国内视觉 API 才能稳定连通。 */
+/** 复用直连 dispatcher，避免 pi 的全局 EnvHttpProxyAgent 将国内视觉请求转给代理。 */
 let directDispatcher: Agent | undefined;
-function getDirectDispatcher(): Agent {
-	if (!directDispatcher) {
-		directDispatcher = new Agent({ connect: { timeout: 15_000 } });
-	}
-	return directDispatcher;
-}
 
 /** 已知 max_tokens 上限低的端点（如智谱 glm-4v-flash 只允许 [1,1024]），
  * 400 自愈成功后记录，后续请求直接不带 max_tokens 字段。 */
@@ -521,6 +512,9 @@ async function doVisionRequest(
 	const startedAt = Date.now();
 
 	try {
+		// 仅在实际转换图片时加载 undici，避免每个纯文本会话都常驻一份。
+		const { Agent, fetch: undiciFetch } = await import("undici");
+		directDispatcher ??= new Agent({ connect: { timeout: 15_000 } });
 		const { url, headers, body } = buildVisionRequest(endpoint, image, prompt, options.maxTokens, flags);
 		// 已知低上限端点：直接不带 max_tokens（避免每次先吃一次 400）
 		const trimmedBody = trimMaxTokens(endpoint, body);
@@ -529,7 +523,7 @@ async function doVisionRequest(
 			headers,
 			body: JSON.stringify(trimmedBody),
 			signal: controller.signal,
-			dispatcher: getDirectDispatcher(),
+			dispatcher: directDispatcher,
 		});
 		if (res.status === 400 && endpoint.api === "openai-completions" && !noMaxTokensEndpoints.has(endpointKey(endpoint))) {
 			// 兼容性自愈：部分网关（如智谱 glm-4v-flash）max_tokens 上限远低于
@@ -540,7 +534,7 @@ async function doVisionRequest(
 				headers,
 				body: JSON.stringify(retryBody),
 				signal: controller.signal,
-				dispatcher: getDirectDispatcher(),
+				dispatcher: directDispatcher,
 			});
 			if (retry.ok) {
 				noMaxTokensEndpoints.add(endpointKey(endpoint));

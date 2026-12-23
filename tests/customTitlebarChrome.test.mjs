@@ -38,7 +38,7 @@ test("custom titlebar content is flush to window top (no shell padding strip)", 
 	assert.match(foundation, /\.wechat-shell\.custom-titlebar-enabled,[\s\S]*?\.quick-task-shell\.custom-titlebar-enabled \{[\s\S]*?padding-top:\s*0;/);
 	assert.match(foundation, /\.window-drag-layer \{[\s\S]*?background:\s*transparent;/);
 	assert.doesNotMatch(foundation, /\.custom-titlebar-enabled \.chat-pane[\s\S]{0,80}margin-top:\s*calc\(-1 \* var\(--window-drag-height\)\)/);
-	assert.match(foundation, /\.custom-titlebar-enabled:not\(\.drawer-open\) \.session-tabs-bar \{[\s\S]*?margin-right:\s*var\(--window-controls-width\);/);
+	assert.match(foundation, /\.custom-titlebar-enabled \.session-tabs-bar \{[\s\S]*?margin-right:\s*var\(--window-controls-width\);/);
 });
 
 test("window controls are compact and match drag-layer inset", () => {
@@ -108,7 +108,7 @@ test("session tabs bar keeps trailing inset for drawer toggle (no px-* override)
 	const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
 	// utility px-* 会冲掉 foundation 的右边距，导致开关钻进窗口控件下
 	assert.doesNotMatch(tabs, /session-tabs-bar[^"]*px-\d/);
-	assert.match(tabs, /session-tabs-bar[^\"]*pl-\[max\(0\.5rem,var\(--session-tabs-left-inset/);
+	assert.match(tabs, /session-tabs-bar[^\"]*pl-\[max\(var\(--space-2\),var\(--session-tabs-left-inset/);
 	assert.doesNotMatch(tabs, /session-tabs-bar[^\"]*\bpl-2\b/);
 	assert.match(tabs, /header-drawer-toggle/);
 	assert.match(tabs, /PanelRight/);
@@ -219,7 +219,7 @@ test("brand lockup is larger inside the 40px titlebar", () => {
 	assert.match(brand, /brand-wordmark/);
 	assert.match(brand, /const displayName = useAppDisplayName\(\)/);
 	assert.match(brand, /\$\{displayName\} · \$\{branch\}/);
-	assert.match(sidebar, /list-toolbar flex h-10/);
+	assert.match(sidebar, /list-toolbar flex h-\[var\(--window-drag-height\)\]/);
 	assert.doesNotMatch(sidebar, /list-toggle-native floating/);
 });
 
@@ -275,6 +275,7 @@ test("drawer toggle follows the drawer edge; no gap when drawer open", () => {
 	// 否则抽屉开关会与关闭按钮重叠。
 	assert.match(shell, /drawer && !drawerCollapsed \? "drawer-open" : ""/);
 	assert.match(foundation, /\.custom-titlebar-enabled \.session-tabs-bar \{[\s\S]*?margin-right:\s*var\(--window-controls-width\);/);
+	assert.match(foundation, /\.custom-titlebar-enabled:not\(\.drawer-open\) \.session-tabs-bar \{[\s\S]*?margin-right:\s*var\(--window-controls-width\);/);
 });
 
 test("titlebar bottom rule stays continuous across drawer and window controls", () => {
@@ -310,5 +311,5 @@ test("streamdown code-block and table chrome share utilities-layer card skin", (
 	assert.match(streamdownChrome, /\[data-streamdown="code-block"\] \{[\s\S]*?gap:\s*0;[\s\S]*?padding:\s*0;/);
 	assert.match(streamdownChrome, /\[data-streamdown="code-block-body"\] \{[\s\S]*?border:\s*0;[\s\S]*?border-radius:\s*0;/);
 	assert.match(streamdownChrome, /\[data-streamdown="table-wrapper"\] \{[\s\S]*?border-radius:\s*var\(--radius-xl\);/);
-	assert.match(streamdownChrome, /\[data-streamdown="code-block-header"\] \{[\s\S]*?height:\s*34px;/);
+	assert.match(streamdownChrome, /\[data-streamdown="code-block-header"\] \{[\s\S]*?height:\s*var\(--control-height-lg\);/);
 });

@@ -18,7 +18,7 @@ process.env.PIDECK_MOCK_SESSION_PER_DECK = "1";
 
 const seedProject = makeSeedProject("LinkedSessionsE2E");
 // standby 池化进程不带 PIDECK_SESSION_ID，会让两个 mock 会话撞同一个文件；关掉只影响启动速度。
-test.use({ seedProjects: [seedProject], seedSettings: { standbyRuntimeEnabled: false } });
+test.use({ seedProjects: [seedProject], seedSettings: { standbyRuntimeEnabled: false, expandLatestProcessGroup: true } });
 
 const shots = process.env.PIDECK_E2E_SHOTS_DIR;
 

@@ -5,6 +5,7 @@ import { useSessionPaneServices } from "./SessionPaneServices";
 import { ComposerArea } from "./ComposerArea";
 import { QueuedPromptPanel } from "./ComposerPanels";
 import { SessionAcpRestoreStrip } from "./SessionAcpRestoreStrip";
+import { SessionRespondingIndicator } from "./SessionRespondingIndicator";
 import { SessionGoalStrip } from "./SessionGoalStrip";
 import { SessionSubagentsStrip } from "./SessionSubagentsStrip";
 import { SessionTodoStrip } from "./SessionTodoStrip";
@@ -18,6 +19,7 @@ import { usePaneGitInfo } from "../../hooks/usePaneGitInfo";
 import { projectByIdAtomFamily } from "../../atoms/project-atoms";
 import { isChatProject } from "../../rendererUtils";
 import { GUIDE_BOOTSTRAP_SESSION_ID } from "../../utils/chatSessionBootstrap";
+import type { SessionTimelineController } from "../../hooks/useSessionTimelineController";
 
 /**
  * 新会话起始页（DeepSeek 式居中输入框）：匿名/新会话还没有消息时，
@@ -43,6 +45,8 @@ type SessionStartProps = {
 	secondaryAction?: ReactNode;
 	/** 引导页虚拟会话没有 SessionRecord，用选中项目兑底加载 @ 引用文件树。 */
 	bootstrapProjectId?: string;
+	/** 真实空会话响应状态；无项目的虚拟引导页没有 timeline，不渲染。 */
+	sessionTimeline?: SessionTimelineController;
 	mode?: "session";
 };
 
@@ -217,6 +221,7 @@ function SessionStartBody(props: SessionStartProps) {
 					}
 					widgets={
 						<>
+							{props.sessionTimeline ? <SessionRespondingIndicator sessionId={props.sessionId} controller={props.sessionTimeline} /> : null}
 							{/* 未激活 ACP 会话：历史存 agent CLI 侧，时间线暂空（非新会话）。 */ <SessionAcpRestoreStrip sessionId={props.sessionId} />}
 							{!statusInSidebar && <SessionTodoStrip sessionId={props.sessionId} />}
 							{/* 「修改的文件」已改为每轮末尾的 chip 行（TurnFileChanges）；

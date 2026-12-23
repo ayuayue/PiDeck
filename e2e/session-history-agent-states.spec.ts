@@ -75,6 +75,7 @@ test("streaming hides history mutations; stop then delete applies immediately wi
 	await expect(firstTurn.getByTitle("编辑", { exact: true })).toHaveCount(0);
 	await window.locator(".composer-send-primary").click();
 	await waitIdle(window);
+	await firstTurn.hover();
 	await firstTurn.getByTitle("删除").click();
 	const dialog = window.getByRole("alertdialog");
 	await expect(dialog).toBeVisible({ timeout: 10_000 });
@@ -203,7 +204,8 @@ test("never-started session: delete confirms, edit applies directly, resend auto
 	const historyRow = window.locator(".conversation", { hasText: "未启动会话锚点" }).first();
 	await expect(historyRow).toBeVisible({ timeout: 15_000 });
 	await historyRow.click();
-	const timeline = window.locator(".message-timeline");
+	// 重发和用户编辑都会 fork，源分支的时间线仍挂载在隐藏的 Tab 中。
+	const timeline = window.locator(".message-timeline:visible");
 	await expect(timeline).toContainText("未启动回复一", { timeout: 20_000 });
 	await expect(timeline).toContainText("未启动回复二", { timeout: 10_000 });
 
@@ -218,7 +220,8 @@ test("never-started session: delete confirms, edit applies directly, resend auto
 
 	// ── 编辑：无 runtime → 无任何确认弹窗，保存即生效 ──
 	const firstTurn = timeline.locator(".turn-row").filter({ hasText: "未启动回复一" });
-	await firstTurn.getByTitle("编辑").click();
+	await firstTurn.hover();
+	await firstTurn.getByTitle("编辑", { exact: true }).click();
 	await expect(timeline.locator("textarea")).toBeVisible({ timeout: 10_000 });
 	await timeline.locator("textarea").fill("未启动编辑后的回复");
 	await timeline.getByRole("button", { name: "保存" }).click();
@@ -254,7 +257,7 @@ test("never-started session: delete confirms, edit applies directly, resend auto
 	// 键帽是 aria-hidden 的装饰，可访问名仍是「发送」，所以这里不写 ↵。
 	// exact: true —— 时间线里还有「用同一条用户消息再次发送给 AI」等按钮，
 	// 子串匹配会把它们一并命中（strict mode violation，实测 4 个）。
-	await timeline.getByRole("button", { name: "发送", exact: true }).first().click();
+	await timeline.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(window.getByRole("alertdialog")).toHaveCount(0, { timeout: 5_000 });
 	await expect(timeline).toContainText("未启动编辑后的用户消息", { timeout: 30_000 });
 	await expect(timeline.getByText("未启动会话锚点")).toHaveCount(0, { timeout: 10_000 });

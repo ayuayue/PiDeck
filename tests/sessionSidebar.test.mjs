@@ -423,8 +423,8 @@ test("narrow project tree keeps root names from losing avoidable width", () => {
 	// 根节点名称行保留宽度让位类，仅手动排序且未搜索时显示拖拽光标。
 	assert.match(projectTree, /"flex min-w-0 flex-1 select-none items-center gap-1 py-0 pr-1 text-left"/);
 	assert.match(projectTree, /canDragProjects && "cursor-grab active:cursor-grabbing"/);
-	// 无标题父块：工具行保持 px-1 pb-1 布局，不把名称向右推一档
-	assert.match(projectTree, /className="flex items-center justify-between px-1 pb-1"/);
+	// Chat 无标题父块：工具行保持 px-1 pb-1，sticky 附加样式不改变根名称可用宽度
+	assert.match(projectTree, /className=\{cn\("flex items-center justify-between px-1 pb-1", stickyHeader && stickyGroupHeaderClass\)\}/);
 });
 
 test("ProjectTree shows the project directory name like the dev reference", () => {

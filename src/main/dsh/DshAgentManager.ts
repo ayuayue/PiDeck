@@ -23,7 +23,7 @@ import { parseDshTeamProjection } from "./dshTeamProjection";
 import type { RpcLogEntry } from "../../shared/types/rpcLog";
 import type { RpcLogLiveSink } from "../logging/RpcLogLiveBroadcaster";
 import type { DshAgentRuntime } from "./manager/dshAgentRuntime";
-import { applyDshHistoryProjectionBaseline, DSH_PROJECTION_KEYS } from "./manager/dshProjectionFrames";
+import { applyDshHistoryProjectionBaseline, DSH_PROJECTION_KEYS, readDshListProjection } from "./manager/dshProjectionFrames";
 import { dispatchDshMuxFrame, type DshMuxFrameHost, lastAssistantText, mergeDshHydratedMessages } from "./manager/dshMuxFrames";
 import { readDshHistoryPage, readDshProcessEvents, readDshSubagentHistory, type DshHistoryReadHost } from "./manager/dshHistoryReads";
 import { buildDshRuntimeState } from "./manager/dshRuntimeState";
@@ -303,17 +303,7 @@ export class DshAgentManager implements SessionAgentGateway {
 					attachedAgentPreset = existing.agentPreset;
 					// dsh-session-title 把最新标题 fold 进 list 行的 projections.values.title：
 					// 侧栏显示真实标题（如「打包的体积是否能优化一下呢」）而不是 draft 占位名。
-					const projectionBlock = existing.projections as { values?: unknown; asOfSeq?: unknown } | undefined;
-					const values = projectionBlock?.values;
-					attachProjectionValues = values;
-					const rawProjectionSeq = projectionBlock?.asOfSeq;
-					if (typeof rawProjectionSeq === "number" && Number.isSafeInteger(rawProjectionSeq) && rawProjectionSeq >= -1) {
-						attachProjectionSeq = rawProjectionSeq;
-					}
-					const projectedTitle = values !== null && typeof values === "object" ? (values as Record<string, unknown>).title : undefined;
-					if (typeof projectedTitle === "string" && projectedTitle.trim()) {
-						hostTitle = projectedTitle.trim();
-					}
+					({ values: attachProjectionValues, seq: attachProjectionSeq, title: hostTitle } = readDshListProjection(existing.projections));
 				} else {
 					// 持久化 id 在 host 里已不存在（DSH_HOME 被清/更换）：退回新建。
 					const created = await this.createHostSession(client, cwd, input.agentPreset);
@@ -436,6 +426,7 @@ export class DshAgentManager implements SessionAgentGateway {
 		// attach 初值同步：host 里已有标题（list 投影）时立即写回 catalog——
 		// 否则重启后侧栏一直显示 draft 占位名（如「pi-desktop DSH」）。
 		if (hostTitle) {
+			if (attachProjectionSeq !== undefined) runtime.projectionSeq.set("title", attachProjectionSeq);
 			this.onTitleChanged?.(sessionId, hostTitle);
 		}
 		this.runtimes.set(agentId, runtime);
@@ -564,13 +555,16 @@ export class DshAgentManager implements SessionAgentGateway {
 		// 仅当 host 里已不存在该会话（DSH_HOME 被清/更换）才退回新建。
 		const old = this.runtime(agentId);
 		const { cwd, projectId, title } = old.tab;
+		let hostTitle: string | undefined;
+		let hostTitleSeq: number | undefined;
 		await this.stop(agentId);
 		const client = await this.ensureClient();
 		let sessionId = old.tab.sessionId;
 		if (sessionId) {
 			const listed = await client.sessionsList().catch(() => null);
-			const exists = listed?.result.ok === true && (listed.result.value.items ?? []).some((item) => item.sessionId === sessionId);
-			if (!exists) sessionId = undefined;
+			const existing = listed?.result.ok === true ? (listed.result.value.items ?? []).find((item) => item.sessionId === sessionId) : undefined;
+			if (!existing) sessionId = undefined;
+			else ({ title: hostTitle, seq: hostTitleSeq } = readDshListProjection(existing.projections));
 		}
 		if (!sessionId) {
 			const created = await this.createHostSession(client, cwd, old.tab.agentPreset);
@@ -585,7 +579,7 @@ export class DshAgentManager implements SessionAgentGateway {
 			id: agentId,
 			projectId,
 			cwd,
-			title,
+			title: hostTitle ?? title,
 			sessionId,
 			status: "idle",
 			createdAt: Date.now(),
@@ -635,6 +629,10 @@ export class DshAgentManager implements SessionAgentGateway {
 			this.applyHistoryProjectionBaseline(runtime, history.result.value.projections);
 		}
 		this.runtimes.set(agentId, runtime);
+		if (hostTitle) {
+			if (hostTitleSeq !== undefined) runtime.projectionSeq.set("title", hostTitleSeq);
+			this.onTitleChanged?.(String(dshSessionId), hostTitle);
+		}
 		await this.refreshModelDirectory(runtime, client).catch(() => undefined);
 		this.startMux(runtime);
 		this.emit(agentEventTags.agentsState, this.list());

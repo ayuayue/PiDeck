@@ -20,6 +20,8 @@ const runtimeInjector = readFileSync("src/renderer/src/components/session/Sessio
 const runtimeUi = readFileSync("src/renderer/src/components/overlays/SessionRuntimeUiOverlay.tsx", "utf8");
 const composer = readFileSync("src/renderer/src/components/session/ComposerArea.tsx", "utf8");
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+const styles = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
+const view = readFileSync("src/renderer/src/components/session/SessionView.tsx", "utf8");
 const toolCards = readFileSync("src/renderer/src/components/session/ToolCallComponents.tsx", "utf8");
 
 test("catalog scans attach matching existing runtimes in the main process", () => {
@@ -46,7 +48,7 @@ test("Ask Question keeps normalized batch requests pending for the session respo
 	assert.match(agentManager, /uiGate\.handleUIRequest\(agentId, typed\)/);
 });
 
-test("session UI requests remain generation-bound and render in the timeline footer", () => {
+test("session UI requests remain generation-bound and render in the floating ask surface", () => {
 	assert.match(runtimeInjector, /createSessionRuntimeUiResponder\(/);
 	assert.match(runtimeInjector, /sessionId: currentSessionId/);
 	assert.match(runtimeInjector, /runtimeGeneration: latest\.runtimeGeneration/);
@@ -55,7 +57,8 @@ test("session UI requests remain generation-bound and render in the timeline foo
 	assert.match(runtimeUi, /ApprovalCard/);
 	assert.doesNotMatch(runtimeUi, /className="modal-backdrop ask-dialog-backdrop"/);
 	assert.doesNotMatch(composer, /runtimeUi/);
-	assert.match(timeline, /className="session-runtime-ui mx-auto w-full/);
+	assert.match(styles, /\.session-runtime-ui\s*\{[^}]*position:\s*relative/);
+	assert.match(view, /runtimeUi && askPanelVisible \? <FloatingAskLayer>\{runtimeUi\}<\/FloatingAskLayer>/);
 	assert.doesNotMatch(timeline, /session-runtime-ui sticky bottom-0/);
 	assert.match(toolCards, /ask-question-card-result-list/);
 	assert.match(toolCards, /askCard\.questions/);

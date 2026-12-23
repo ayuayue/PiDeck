@@ -1251,7 +1251,9 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 						</TabsContent>
 						{/* forceMount：MCP 页自管草稿，切走再回来不能丢未保存编辑；inactive 必须 hidden，否则叠在别的 tab 上。 */}
 						<TabsContent value="config:mcp" forceMount className="config-main min-w-0 data-[state=inactive]:hidden">
+							{/* 同环境切页保留草稿，切换环境则隔离快照、登录状态与绑定写入的 API。 */}
 							<ConfigMcpTab
+								key={remoteTargetHostId === null ? configTarget.kind : `ssh:${remoteTargetHostId}`}
 								wslTargetHost={wslTargetHost}
 								statusBlock={statusBlock}
 								configDiagnosticBlock={configDiagnosticBlock}

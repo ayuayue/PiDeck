@@ -188,8 +188,8 @@ async function sendMdemoAndSettle(window: Page, composer: Locator, prompt: strin
 	await expect(timeline.locator("[data-live-answer]")).toHaveCount(0, { timeout: 30_000 });
 	// live 副本卸载只代表「settled 副本接管」——MarkdownStream 这时仍可能顶着流式末帧的
 	// 轻量渲染，等待 requestIdleCallback（timeout 1500）空闲时才切全量渲染并整块重挂正文。
-	// [data-md-frozen] 冻结包装节点只存在于轻量渲染路径：它归零才说明全量渲染已提交、DOM 稳定。
-	await expect(answer.locator("[data-md-frozen]")).toHaveCount(0, { timeout: 5_000 });
+	// settled 仍保留包装节点，值为 0；冻结中的分块才标记为 1。
+	await expect(answer.locator('[data-md-frozen="1"]')).toHaveCount(0, { timeout: 5_000 });
 	// 全量渲染提交后再给一拍，让 React 的后续 microtask/paint 收尾（替换裸 1200ms 的赌注）。
 	await window.waitForTimeout(150);
 	return answer;

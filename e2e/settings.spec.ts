@@ -3,10 +3,10 @@ import { test, expect } from "./fixtures";
 import { openSettings } from "./open-session";
 
 /**
- * 设置弹窗：能从侧栏打开，且「连接手机」的浏览器入口渲染局域网 Web 服务配置区。
+ * 设置弹窗：能从侧栏打开，且「连接」的浏览器入口渲染局域网 Web 服务配置区。
  * 注：Streamdown 开关与「内置浏览器 WebContentsView 管线（实验）」开关
  * 已随 UI 2.0 设置弹窗重构移除（实验开关无字段/无文案残留）；
- * 「局域网 Web 服务」已从独立的 Web 服务 tab 并入「连接手机」。
+ * 「局域网 Web 服务」已从独立的 Web 服务 tab 并入「连接」的手机页。
  */
 test("settings modal opens with web service tab", async ({ window }) => {
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
@@ -15,7 +15,7 @@ test("settings modal opens with web service tab", async ({ window }) => {
 	const modal = window.locator(".settings-modal");
 	await expect(modal).toBeVisible();
 
-	await modal.getByRole("tab", { name: "连接手机" }).click();
+	await modal.getByRole("tab", { name: "连接", exact: true }).click();
 	await modal.getByRole("tab", { name: "浏览器" }).click();
 
 	// 文案走 i18n，默认 zh-CN

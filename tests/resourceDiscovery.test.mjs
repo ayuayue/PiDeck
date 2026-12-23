@@ -70,6 +70,8 @@ test("discoverSkills does not re-list the project's own or user-global .agents/s
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-ancestor-"));
 	try {
 		const home = join(root, "home");
+		// 临时目录本身建立仓库边界，避免测试把运行机器的真实用户 home 当成祖先环境。
+		mkdirSync(join(root, ".git"));
 		const projectDir = join(root, "workspace", "project");
 		// 项目根自己的 .agents/skills 由 project-agents 本地目录列；真正的祖先目录仍应作为发现行出现。
 		put(join(projectDir, ".agents", "skills", "project-skill", "SKILL.md"), "---\nname: project-skill\ndescription: project skill\n---\n\n# project-skill\n");

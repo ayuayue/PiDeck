@@ -17,6 +17,7 @@ import { SessionTodoStrip } from "./SessionTodoStrip";
 import { SessionTeamStrip } from "./SessionTeamStrip";
 import { SessionAcpRestoreStrip } from "./SessionAcpRestoreStrip";
 import { SessionQueuedMessagesStrip } from "./SessionQueuedMessagesStrip";
+import { SessionRespondingIndicator } from "./SessionRespondingIndicator";
 import { SessionSurfaceStage } from "./SessionSurfaceStage";
 import { ComposerArea } from "./ComposerArea";
 import { FloatingAskLayer } from "./FloatingAskLayer";
@@ -423,6 +424,7 @@ export function SessionView({
 								compact={compact}
 								widgets={
 									<>
+										<SessionRespondingIndicator sessionId={sessionId} controller={sessionTimeline} />
 										{/* ACP 激活重放期间输入框已经在底部：恢复提示条跟着搬到这一侧，位置不变 */}
 										<SessionAcpRestoreStrip sessionId={sessionId} />
 										<SessionQueuedMessagesStrip sessionId={sessionId} />

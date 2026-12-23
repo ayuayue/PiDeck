@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
 
 // 开发机普遍有多份 pi 安装：不预置已检测标记时，启动期「pi 环境检测」弹窗会
@@ -32,6 +32,8 @@ test("session tab: context menu opens on right click", async ({ window }) => {
 		await trustButton.click();
 	}
 
+	// 完成首轮后已绑定会话文件，才有持久化操作菜单。
+	await expect(window.locator(".message-timeline")).toContainText("流式渲染验证完成", { timeout: 20_000 });
 	// 右键 Tab → ContextMenu content 出现
 	await tab.click({ button: "right" });
 	const menu = window.locator("[data-slot='context-menu-content']");
@@ -85,12 +87,11 @@ test("tab bar: group dividers are opaque border-strong", async ({ window }) => {
 	await expect(dividers).toHaveCount(1);
 	const style = await dividers.first().evaluate((el) => {
 		const cs = getComputedStyle(el);
-		return { bg: cs.backgroundColor, height: cs.height };
+		const ctx = document.createElement("canvas").getContext("2d")!;
+		ctx.fillStyle = cs.backgroundColor;
+		ctx.fillRect(0, 0, 1, 1);
+		return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], height: cs.height };
 	});
-	console.log("DIVIDER STYLE:", JSON.stringify(style));
-	// 不透明：实色序列化为 rgb(r, g, b)（无 alpha 通道）；半透明才会是 rgba(..., 0.5)，
-	// 即 bg-border/50 的回归形态。
-	expect(style.bg.startsWith("rgb(")).toBe(true);
-	expect(style.bg.includes("rgba(")).toBe(false);
+	expect(style.alpha).toBe(255);
 	expect(Number.parseFloat(style.height)).toBeGreaterThanOrEqual(18);
 });

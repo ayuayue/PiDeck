@@ -10,6 +10,21 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.15.0
+
+发布时间：2026-12-23
+
+- 🚀 **远程电脑工作区**
+- 🚀 **划选侧边提问**
+- 🚀 **极简模式**
+- 🚀 **omp 支持**
+- 🚀 **豆包工作会话导入**
+- 🚀 **ACP 与 MCP 扩展**
+- ✨ **pi 1.11 模型配置兼容**
+- ✨ **草稿与浏览体验**
+- ✨ **时间线与 Markdown**
+- ✨ **提示词增强**
+
 ## v0.14.6
 
 发布时间：2026-12-18

@@ -2,6 +2,29 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deferred, dockHarness, tab } from "./helpers/terminalDockHarness.mjs";
 
+test("xterm module failure is visible and retry rebuilds only the active terminal", async () => {
+	const h = dockHarness([tab("A")]);
+	const loading = deferred();
+	h.setXtermLoad(() => loading.promise);
+	await h.ready();
+	loading.reject(new Error("chunk unavailable"));
+	await h.settle();
+	assert.equal(h.terminals.length, 0);
+	const alert = h.findControl((node) => node.props.role === "alert");
+	assert.match(JSON.stringify(alert.props.children), /terminal\.loadFailed/);
+	assert.match(JSON.stringify(alert.props.children), /chunk unavailable/);
+	h.setXtermLoad(undefined);
+	h.retryXtermLoad();
+	await h.settle();
+	h.render();
+	assert.equal(h.terminals.length, 1);
+	assert.equal(
+		h.hasControl((node) => node.props.role === "alert"),
+		false,
+	);
+	h.unmount();
+});
+
 test("unrelated terminal events never enter this dock replay cache", async () => {
 	const h = dockHarness([tab("A")]);
 	await h.ready();
@@ -132,7 +155,9 @@ test("parallel creates wait for each terminal's own prompt before injecting once
 });
 
 test("hydrating an existing terminal never reruns its startup command", async () => {
-	const h = dockHarness([{ ...tab("A"), buffer: "saved prompt" }], { startupCommand: "test command" });
+	const h = dockHarness([{ ...tab("A"), buffer: "saved prompt" }], {
+		startupCommand: "test command",
+	});
 	await h.ready();
 	h.emitData("A", "live prompt");
 	await h.settle();

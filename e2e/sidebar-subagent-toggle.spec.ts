@@ -38,7 +38,7 @@ test("侧栏子会话折叠按钮可键盘操作且不嵌套在会话按钮内",
 
 	const parentRow = window.locator(".session-toggle-row", { hasText: parentTitle });
 	const sessionButton = parentRow.locator(".history-session-row");
-	const toggle = parentRow.getByRole("button", { name: "子会话 1 个" });
+	const toggle = parentRow.getByRole("button", { name: "展开或收起子智能体（1）" });
 	await expect(toggle).toBeVisible({ timeout: 20_000 });
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(sessionButton.locator("button")).toHaveCount(0);

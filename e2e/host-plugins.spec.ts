@@ -1,15 +1,23 @@
-import { test, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
+import { test, expect, _electron as electron, type ElectronApplication, type JSHandle, type Page } from "@playwright/test";
+import type { WebContents } from "electron";
+import type { HostPluginMount } from "../src/shared/types/hostPlugin";
 import { resolveConfig } from "electron-vite";
 import { build as viteBuild } from "vite";
 import { build as esbuild } from "esbuild";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 /** Build only the plugin host and real preload targets into temporary output, never the entire app. */
 let root: string;
 let app: ElectronApplication;
-let guest: Page;
+let host: Page;
+let guest: JSHandle<WebContents>;
+
+/** A webview is not a Playwright window. Run self-contained probes in the guest's main world. */
+function inGuest<T>(probe: () => T): Promise<Awaited<T>> {
+	return guest.evaluate((contents, code) => contents.executeJavaScript(code), `(${probe.toString()})()`);
+}
 
 test.beforeAll(async () => {
 	root = await mkdtemp(join(tmpdir(), "pideck-plugin-electron-"));
@@ -49,15 +57,33 @@ test.beforeAll(async () => {
 	delete env.ELECTRON_RENDERER_URL;
 	app = await electron.launch({ args: [join(root, "main.cjs"), root, join(root, "preload", "hostPlugin.js")], env, timeout: 15_000 });
 	await expect.poll(() => app.evaluate(() => "hostPluginFixture" in globalThis)).toBe(true);
-	const created = new Promise<Page>((done) =>
-		app.on("window", (window) => {
-			if (window.url().startsWith("pideck-plugin:")) done(window);
-		}),
-	);
-	await app.evaluate(async () => {
-		await Reflect.get(globalThis, "hostPluginFixture").mount();
-	});
-	guest = await created;
+	host = await app.firstWindow();
+});
+
+test.beforeEach(async () => {
+	const mount: HostPluginMount = await app.evaluate(() => Reflect.get(globalThis, "hostPluginFixture").mount());
+	const guestId = await host.evaluate(({ instanceId, entryUrl }) => {
+		const view = document.createElement("webview");
+		view.setAttribute("partition", `host-plugin:${instanceId}`);
+		view.setAttribute("src", entryUrl);
+		return new Promise<number>((resolve, reject) => {
+			view.addEventListener("dom-ready", () => resolve(document.querySelector<Electron.WebviewTag>("webview")!.getWebContentsId()), { once: true });
+			view.addEventListener("did-fail-load", () => reject(new Error("Plugin failed to load")), { once: true });
+			document.body.append(view);
+		});
+	}, mount);
+	guest = await app.evaluateHandle(({ webContents }, id) => {
+		const contents = webContents.fromId(id);
+		if (contents?.getType() !== "webview") throw new Error("Missing plugin guest");
+		return contents;
+	}, guestId);
+	expect(await guest.evaluate((contents) => contents.getURL())).toBe(mount.entryUrl);
+});
+
+test.afterEach(async () => {
+	await app.evaluate(() => Reflect.get(globalThis, "hostPluginFixture").unmount());
+	await host.evaluate(() => document.querySelector("webview")?.remove());
+	await guest?.dispose();
 });
 
 test.afterAll(async () => {
@@ -66,8 +92,10 @@ test.afterAll(async () => {
 });
 
 test("real sandbox preload reads saved history and supports module Workers without exposing Node", async () => {
-	await expect(guest.locator("#result")).toContainText("worker:hello");
-	const result = JSON.parse(await guest.locator("#result").innerText());
+	const readResult = () => inGuest(() => document.getElementById("result")?.textContent ?? "");
+	await expect.poll(readResult).toContain("worker:hello");
+	const result = JSON.parse(await readResult());
+	expect(result.value).toBe("worker:hello");
 	expect(result.context.projectId).toBe("project-a");
 	expect(result.sessions.sessions[0].id).toBe("history");
 	expect(result.history.entries[0].message.content).toBe("Saved, no pi runtime");
@@ -76,8 +104,8 @@ test("real sandbox preload reads saved history and supports module Workers witho
 });
 
 test("guest network, external navigation, popups and cross-project reads are denied", async () => {
-	const before = guest.url();
-	const result = await guest.evaluate(async () => {
+	const before = await guest.evaluate((contents) => contents.getURL());
+	const result = await inGuest(async () => {
 		let network = false;
 		try {
 			await fetch("https://example.invalid/");
@@ -88,14 +116,18 @@ test("guest network, external navigation, popups and cross-project reads are den
 		return { network, popup: window.open("https://example.invalid/") === null };
 	});
 	expect(result).toEqual({ network: false, popup: true });
-	await guest.evaluate(() => {
-		location.href = "https://example.invalid/";
+	// Observe the policy's decision before checking the URL; an immediate URL read can race navigation.
+	const navigation = await guest.evaluate(async (contents) => {
+		const decision = new Promise<boolean>((resolve) => contents.once("will-frame-navigate", (event) => resolve(event.defaultPrevented)));
+		await contents.executeJavaScript('location.href = "https://example.invalid/"');
+		return decision;
 	});
-	await expect.poll(() => guest.url()).toBe(before);
+	expect(navigation).toBe(true);
+	expect(await guest.evaluate((contents) => contents.getURL())).toBe(before);
 	await app.evaluate(() => {
 		Reflect.get(globalThis, "hostPluginFixture").update("project-b");
 	});
-	const denial = await guest.evaluate(async () => {
+	const denial = await inGuest(async () => {
 		const api = Reflect.get(window, "pideck");
 		try {
 			await api.sessions.entries("history");
@@ -111,6 +143,7 @@ test("disabling an approved package destroys its guest and leaves the host runni
 	await app.evaluate(async () => {
 		await Reflect.get(globalThis, "hostPluginFixture").disable();
 	});
-	await expect.poll(() => guest.isClosed()).toBe(true);
+	await expect.poll(() => guest.evaluate((contents) => contents.isDestroyed())).toBe(true);
+	expect(await host.title()).toBe("Isolated plugin host");
 	expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
 });

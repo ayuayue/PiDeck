@@ -10,7 +10,7 @@ const titlebarInset = readFileSync("src/renderer/src/lib/titlebarInset.ts", "utf
 const sonner = readFileSync("src/renderer/src/styles/surfaces.css", "utf8");
 
 // 回归：侧栏会话/项目右键菜单弹出后，若被 flip+shift 顶到视口上沿，首项落在
-// `.window-drag-layer`（--window-drag-height = 40px）的 drag 矩形里。Electron 的
+// `.window-drag-layer`（--window-drag-height = var(--space-10)）的 drag 矩形里。Electron 的
 // app-region 命中优先于 z-index，浮层画得上去却点不动（只有第一项中招，因为其余项在
 // 热区下方）。两条防线必须都在：定位上让开热区 + 命中上兜底 no-drag。
 
@@ -25,7 +25,7 @@ test("radix portals outside .custom-titlebar-enabled still declare no-drag", () 
 test("dropdown content reserves the titlebar drag height in collision detection", () => {
 	// .window-drag-layer 是 fixed 透明热区，视口顶边 ≠ 可用顶边；Radix 默认碰撞边界是
 	// 整个视口，必须显式留 padding，否则长菜单会被排进标题栏。
-	assert.match(foundation, /--window-drag-height:\s*40px/);
+	assert.match(foundation, /--window-drag-height:\s*var\(--space-10\)/);
 	assert.match(titlebarInset, /getComputedStyle\(document\.documentElement\)\.getPropertyValue\("--window-drag-height"\)/);
 	// 原生标题栏 / 非浏览器环境下返回 undefined：行为与未接入时一致
 	assert.match(titlebarInset, /if \(typeof window === "undefined"\) return undefined;/);

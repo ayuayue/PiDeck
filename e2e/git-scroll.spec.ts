@@ -16,7 +16,7 @@ test.beforeAll(async () => {
 		resolve: { alias: { "@": resolve("src/renderer/src"), "@shared": resolve("src/shared") } },
 		define: { __PIDECK_DEV_BUILD__: "false" },
 		optimizeDeps: { entries: ["e2e/fixtures/git-scroll.html"] },
-		server: { host: "127.0.0.1", port: 0 },
+		server: { host: "127.0.0.1", port: 0, watch: null, hmr: false },
 	});
 	await server.listen();
 	const address = server.httpServer?.address();
@@ -31,11 +31,12 @@ test.afterAll(async () => {
 for (const mode of ["single", "multiple"]) {
 	test(`${mode} repository: wheel over changed files reaches the final file`, async ({ page }) => {
 		await page.goto(`${baseUrl}?mode=${mode}`);
-		const panel = page.locator(".git-panel[aria-label]").first();
-		const first = panel.locator(".git-resource-name").first();
+		const panels = page.locator(mode === "multiple" ? '[data-testid="repositories"] .git-panel[aria-label]' : ".git-panel[aria-label]");
+		await expect(panels).toHaveCount(mode === "multiple" ? 2 : 1);
+		const first = panels.first().locator(".git-resource-name").first();
 		await expect(first).toBeVisible();
 		await first.hover();
 		await page.mouse.wheel(0, 10_000);
-		await expect(panel.locator(".git-resource-name", { hasText: "file-119.ts" })).toBeInViewport();
+		await expect(panels.last().locator(".git-resource-name", { hasText: "file-119.ts" })).toBeInViewport();
 	});
 }

@@ -545,10 +545,9 @@ export function ComposerBottomBar(props: {
 	const modelTo = modelDisplay.to;
 	const modelName = modelFrom?.modelName || modelFrom?.modelId;
 	// 底栏只显示模型名；供应商放进悬停 title（长名字会截断，不能把底栏撑开）。
-	// Wave 4 §5：引导页曾选中的模型已从目录消失（welcomeModelLost）时，chip 从裸「模型: -」
-	// 升级为「模型不可用」+ title 原因——用户能分辨「还没选」与「选过的模型被删了」。
+	// 三种状态分开：正常显示模型名，目录丢失显示不可用，尚未选择显示「选择模型」的明确行动入口。
 	const modelUnavailable = Boolean(needsWelcomeCatalog && welcomeModelLost && !modelName);
-	const modelLabel = modelName ? formatModelName(modelFrom ?? { provider: "", modelId: "" }) : modelUnavailable ? t("app.modelUnavailable") : `${t("app.model")}: -`;
+	const modelLabel = modelName ? formatModelName(modelFrom ?? { provider: "", modelId: "" }) : modelUnavailable ? t("app.modelUnavailable") : t("app.modelPickerTitle");
 	const modelTitle = modelFrom ? formatModelRef(modelFrom) : modelUnavailable ? t("app.modelUnavailableTitle", { model: welcomeModel?.modelName || welcomeModel?.modelId || "" }) : undefined;
 	// 锁定态只读后端标识：ACP 会话把工具名拼进 title/aria-label（与下拉触发器同一套品牌 logo）。
 	// hook 必须无条件调用：写成 `props.backend === "acp" ? useAtomValue(...) : undefined` 会让

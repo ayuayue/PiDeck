@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": "1.0.20",
-  "bundleSha256": "fde56e705044274123050c42e5738763783ac8d00e75cb34fa5e8126a29888ea",
+  "version": "1.0.21",
+  "bundleSha256": "8b15f7476bd6831bdbf3b164d1d4e5a46030af6ab052ccdfb0f0e4b11bd5ffa6",
   "fileCount": 17,
   "files": [
     {
@@ -86,8 +86,8 @@
     },
     {
       "name": "pi-deck-vision.ts",
-      "sha256": "90b38ad76b8deaa632914ed0680c2cdaac437d52d32de80abcd9206583467897",
-      "bytes": 56104
+      "sha256": "a323f8498d5af69363940db940bbc1b2ee732d774c54a43945929777d726efaf",
+      "bytes": 55850
     }
   ]
 }

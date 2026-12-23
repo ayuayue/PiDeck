@@ -80,6 +80,7 @@ export function RemoteSessionPane(props: { view: RemoteSessionView }) {
 
 	return (
 		<section className="flex h-full min-h-0 flex-col">
+			{/* scroll-ok: bounded——store.messages 请求有界消息页；live 仅保留当前回合。 */}
 			<div className="min-h-0 flex-1 overflow-auto p-4">
 				<p className="mb-3 text-label text-muted-foreground">{t("sidebar.computer.runningHere")}</p>
 				{!page && !error ? <p className="text-control text-muted-foreground">{t("sidebar.computer.loading")}</p> : null}

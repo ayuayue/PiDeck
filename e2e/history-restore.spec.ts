@@ -29,6 +29,7 @@ async function launchApp(userDataRoot: string): Promise<ElectronApplication> {
 		// 自管双次 launch 也走 E2E 静默模式（屏幕外窗口），否则窗口会弹到用户桌面最前。
 		PIDECK_E2E: "1",
 		PIDECK_E2E_WINDOW_MODE: "quiet",
+		PIDECK_E2E_HOME_DIR: userDataRoot,
 		CI: "1",
 		PIDECK_E2E_USER_DATA_DIR: join(userDataRoot, "profile"),
 		...(process.platform === "win32" ? { APPDATA: userDataRoot, LOCALAPPDATA: userDataRoot, USERPROFILE: userDataRoot, HOME: userDataRoot } : process.platform === "darwin" ? { HOME: userDataRoot } : { XDG_CONFIG_HOME: userDataRoot, HOME: userDataRoot }),
@@ -36,7 +37,7 @@ async function launchApp(userDataRoot: string): Promise<ElectronApplication> {
 	delete env.ELECTRON_RENDERER_URL;
 	delete env.ELECTRON_RUN_AS_NODE;
 	return electron.launch({
-		args: [join(repoRoot, "out", "main", "index.js"), `--user-data-dir=${join(userDataRoot, "profile")}`],
+		args: [repoRoot, `--user-data-dir=${join(userDataRoot, "profile")}`],
 		env,
 	});
 }

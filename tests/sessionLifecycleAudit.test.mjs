@@ -45,7 +45,7 @@ test("session runtime lifecycle events are logged", () => {
 	assert.match(coordinator, /"Runtime model changed", \{\s*sessionId: target\.sessionId,\s*agentId,\s*provider,\s*modelId,/);
 	assert.match(coordinator, /"Runtime thinking changed"/);
 	assert.match(coordinator, /"Anonymous runtime bound", \{\s*sessionId(?::\s*canonicalSessionId)?,\s*agentId,\s*runtimeGeneration,/);
-	assert.match(coordinator, /"Focused session changed", \{ sessionId \}\)/);
+	assert.match(coordinator, /"Focused session changed",\s*\{\s*sessionId,?\s*\}\)/);
 	assert.match(coordinator, /"Agent stopped \(unbound\)", \{ agentId \}\)/);
 });
 

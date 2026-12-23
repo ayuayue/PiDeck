@@ -6,7 +6,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const { buildAskEcho, askEchoToolMessage, injectAskEchoMessage } = loadTsCommonJs("src/renderer/src/utils/askUi.ts");
 
 const injector = readFileSync("src/renderer/src/components/session/SessionRuntimeInjector.tsx", "utf8");
-const overlay = readFileSync("src/renderer/src/components/overlays/SessionRuntimeUiOverlay.tsx", "utf8");
+const responder = readFileSync("src/renderer/src/utils/askRuntimeUiResponder.ts", "utf8");
 const echoAtoms = readFileSync("src/renderer/src/atoms/ask-echo-atoms.ts", "utf8");
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 
@@ -95,7 +95,7 @@ test("buildAskEcho ignores non-ask ui methods", () => {
 
 test("answered responses are captured through the responder onAccepted hook", () => {
 	// 捕获点必须是 send 成功后（rollback/拒绝路径不留回显）。
-	assert.match(overlay, /await input\.send\(envelope\);[\s\S]{0,80}input\.onAccepted\?\.\(request,\s*response\);/);
+	assert.match(responder, /await input\.send\(envelope\);[\s\S]{0,80}input\.onAccepted\?\.\(request,\s*response\);/);
 	assert.match(injector, /onAccepted:\s*\(request,\s*response\)\s*=>\s*setRecordAskEcho\(\{\s*sessionId:\s*currentSessionId,\s*request,\s*response,?\s*\}\)/);
 });
 

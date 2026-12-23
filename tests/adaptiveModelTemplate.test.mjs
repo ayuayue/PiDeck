@@ -7,31 +7,11 @@
  *   （避免未匹配时把容量清空 → Pi 回退 128k 静默降级），推理/思考档位始终按模板重置。
  */
 
-import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import ts from "typescript";
-import vm from "node:vm";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const nodeRequire = createRequire(import.meta.url);
-const __dirname = dirname(fileURLToPath(import.meta.url));
-void __dirname;
-
-function compileModule(filePath) {
-	const source = readFileSync(filePath, "utf8");
-	const output = ts.transpileModule(source, {
-		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-		fileName: filePath,
-	}).outputText;
-	const module = { exports: {} };
-	vm.runInNewContext(output, { module, exports: module.exports, require: nodeRequire, console }, { filename: filePath });
-	return module.exports;
-}
-
-const mod = compileModule("src/renderer/src/utils/modelSpecAutoFill.ts");
+const mod = loadTsCommonJs("src/renderer/src/utils/modelSpecAutoFill.ts");
 const { mergeAdaptiveModelTemplate, applyAdaptiveTemplateReset } = mod;
 
 function catalogSpec(overrides = {}) {

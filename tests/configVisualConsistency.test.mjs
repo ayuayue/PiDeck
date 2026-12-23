@@ -24,7 +24,7 @@ test("config shell defines compact density and crisp system typography", () => {
 	assert.match(surfaces, /\.config-modal \{[\s\S]*-webkit-font-smoothing: subpixel-antialiased/);
 	assert.match(surfaces, /\.config-modal \{[\s\S]*text-rendering: auto/);
 	assert.doesNotMatch(surfaces, /\.config-modal \{[\s\S]*-webkit-font-smoothing: antialiased;/);
-	assert.match(surfaces, /\.config-nav-btn \{[\s\S]*font-size:\s*14px/);
+	assert.match(surfaces, /\.config-nav-btn \{[\s\S]*font-size:\s*var\(--font-size-body\) !important/);
 	// 选中态随 Vertical Tabs 迁移：由 TabsTrigger data-[state=active] utility 承担
 	assert.match(tabs, /data-\[state=active\]:bg-bg-panel/);
 	assert.doesNotMatch(surfaces, /\.config-nav-btn\.active \{/);

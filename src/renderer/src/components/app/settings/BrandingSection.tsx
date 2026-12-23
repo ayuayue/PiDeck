@@ -57,7 +57,7 @@ export const BrandingSection = memo(function BrandingSection({ draft, updateDraf
 						if (isLogoStyle(value)) updateDraft({ logoStyle: value });
 					}}
 				>
-					<SelectTrigger className="w-44">
+					<SelectTrigger className="w-72">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>

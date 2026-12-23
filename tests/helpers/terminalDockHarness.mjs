@@ -14,7 +14,15 @@ export function deferred() {
 }
 
 export function tab(id) {
-	return { id, agentId: "", ownerKey: "cwd:/project", title: id, cwd: "/project", shell: "bash", createdAt: 0 };
+	return {
+		id,
+		agentId: "",
+		ownerKey: "cwd:/project",
+		title: id,
+		cwd: "/project",
+		shell: "bash",
+		createdAt: 0,
+	};
 }
 
 /**
@@ -61,6 +69,7 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 	let ensure = async (target) => (sameOwner(target, homeTarget) ? initialTabs : []);
 	let input = async () => {};
 	let resize = async () => {};
+	let xtermLoad;
 	const react = {
 		...host.react,
 		useMemo(factory, deps) {
@@ -156,6 +165,7 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 			// （真实实现是 Promise，这里只是把同一个结果提前到当前 tick 交付）。
 			"./xtermModules": {
 				loadXtermModules: () => {
+					if (xtermLoad) return xtermLoad();
 					const modules = {
 						Terminal: FakeTerminal,
 						FitAddon: Addon,
@@ -182,10 +192,22 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 					return clipboardOk;
 				},
 			},
-			"lucide-react": { ChevronDown: "icon", ChevronUp: "icon", Loader2: "loader", MoreHorizontal: "icon", Plus: "icon", RotateCcw: "icon", X: "icon" },
+			"lucide-react": {
+				ChevronDown: "icon",
+				ChevronUp: "icon",
+				Loader2: "loader",
+				MoreHorizontal: "icon",
+				Plus: "icon",
+				RotateCcw: "icon",
+				X: "icon",
+			},
 			"../ui-shadcn/ConfirmDialog": { ConfirmDialog: "confirm" },
 			"../ui-shadcn/button": { Button: "button" },
-			"../ui-shadcn/popover": { Popover: "popover", PopoverContent: "popover-content", PopoverTrigger: "popover-trigger" },
+			"../ui-shadcn/popover": {
+				Popover: "popover",
+				PopoverContent: "popover-content",
+				PopoverTrigger: "popover-trigger",
+			},
 			"../../i18n": { t: (key) => key },
 			"../i18n": { t: (key) => key },
 			"../../terminalDockState": {
@@ -196,7 +218,11 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 			},
 			"../../terminalThemes": {
 				TERMINAL_THEME_DEFS: [],
-				resolveTerminalTheme: () => ({ css: {}, xterm: { background: "#ffffff" }, dataTheme: "light" }),
+				resolveTerminalTheme: () => ({
+					css: {},
+					xterm: { background: "#ffffff" },
+					dataTheme: "light",
+				}),
 			},
 		},
 		globals: {
@@ -253,7 +279,19 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 		collapsed: false,
 		height: 220,
 		terminal,
-		terminalSettings: { themeId: "inherit", fontSize: null, fontFamily: "", scrollback: 5000, cursorStyle: "block", cursorBlink: false, copyOnSelect: false, paddingY: 0, confirmClose: "never", startupCommand: "", ...settings },
+		terminalSettings: {
+			themeId: "inherit",
+			fontSize: null,
+			fontFamily: "",
+			scrollback: 5000,
+			cursorStyle: "block",
+			cursorBlink: false,
+			copyOnSelect: false,
+			paddingY: 0,
+			confirmClose: "never",
+			startupCommand: "",
+			...settings,
+		},
 		onThemeChange() {},
 		onCollapsedChange() {},
 		onHeightChange() {},
@@ -277,7 +315,10 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 			tree = TerminalDock(props);
 			visit(tree, (node) => {
 				if (typeof node.type === "string" && node.props.ref && typeof node.props.ref === "object") {
-					if (!elements.has(node.props.ref)) elements.set(node.props.ref, { style: { setProperty() {}, removeProperty() {} } });
+					if (!elements.has(node.props.ref))
+						elements.set(node.props.ref, {
+							style: { setProperty() {}, removeProperty() {} },
+						});
 					node.props.ref.current = elements.get(node.props.ref);
 				}
 			});
@@ -353,6 +394,13 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 		findControl(predicate) {
 			return find(predicate);
 		},
+		hasControl(predicate) {
+			let found = false;
+			visit(tree, (node) => {
+				if (predicate(node)) found = true;
+			});
+			return found;
+		},
 		reopenTab() {
 			const tab = find((node) => node.type === "span" && node.props.role === "button" && node.props.children?.[1] === "terminal.reopen");
 			tab.props.onClick({ stopPropagation() {} });
@@ -368,6 +416,12 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 		},
 		setResize(fn) {
 			resize = fn;
+		},
+		setXtermLoad(fn) {
+			xtermLoad = fn;
+		},
+		retryXtermLoad() {
+			find((node) => node.type === "button" && node.props.children === "common.retry").props.onClick();
 		},
 		setSettings(patch) {
 			render({ terminalSettings: { ...props.terminalSettings, ...patch } });

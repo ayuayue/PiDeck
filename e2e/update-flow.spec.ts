@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { test, expect } from "./fixtures";
 
 function readAppUnderTestVersion(): string {
-	const packagePath = process.env.PIDEK_E2E_EXECUTABLE_PATH ? join(process.cwd(), "package.json") : join(process.cwd(), "node_modules", "electron", "package.json");
+	const packagePath = join(process.cwd(), "package.json");
 	const packageJson: unknown = JSON.parse(readFileSync(packagePath, "utf8"));
 	if (typeof packageJson !== "object" || packageJson === null || !("version" in packageJson) || typeof packageJson.version !== "string") {
 		throw new Error(`Unable to read the tested app version from ${packagePath}.`);
@@ -16,12 +16,11 @@ function readAppUnderTestVersion(): string {
 
 function nextPatchVersion(version: string): string {
 	const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
-	if (!match) throw new Error(`Electron version is not semver-compatible: ${version}`);
+	if (!match) throw new Error(`App version is not semver-compatible: ${version}`);
 	return `${match[1]}.${match[2]}.${Number.parseInt(match[3], 10) + 1}`;
 }
 
-// The default fixture starts Electron directly, whose app version is Electron's version.
-// Packaged verification sets PIDEK_E2E_EXECUTABLE_PATH, so use PiDeck's package version instead.
+// Both the project-root fixture and packaged verification use PiDeck’s package version.
 // Generate a valid next patch at runtime for the local generic feed in both modes.
 const CURRENT_APP_VERSION = readAppUnderTestVersion();
 const UPDATE_VERSION = nextPatchVersion(CURRENT_APP_VERSION);

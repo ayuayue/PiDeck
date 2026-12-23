@@ -82,6 +82,38 @@ function round(n, options = {}) {
 	];
 }
 
+test("新写入与旧生图历史都有窗口身份，超过 18 轮可正常裁剪", async () => {
+	const { ImageBlobStore, ImageSessionStore } = loadModules();
+	const { boundHistoryWindow } = loadTsCommonJs("src/renderer/src/atoms/session-history-window.ts");
+	const sessions = await makeTempDir("pideck-img-sessions-");
+	const blobs = await makeTempDir("pideck-img-blobs-");
+	try {
+		const { store } = makeStore(ImageBlobStore, ImageSessionStore, sessions, blobs);
+		const messages = Array.from({ length: 38 }, (_, index) => ({
+			id: `message-${index}`,
+			agentId: "",
+			role: index % 2 === 0 ? "user" : "assistant",
+			text: `message ${index}`,
+			timestamp: 1700000000000 + index,
+		}));
+		const file = join(sessions, `${UUID_A}.jsonl`);
+
+		await writeFile(file, `${messages.map((message) => JSON.stringify(message)).join("\n")}\n`, "utf8");
+		const legacy = await store.readMessages(UUID_A);
+		assert.equal(JSON.stringify(legacy.map((message) => message.meta?.entryId)), JSON.stringify(messages.map((message) => message.id)));
+		assert.doesNotThrow(() => boundHistoryWindow(legacy, { total: legacy.length, nextBefore: null }, "newer"));
+
+		await store.append(UUID_A, messages);
+		const stored = (await readFile(file, "utf8"))
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => JSON.parse(line));
+		assert.ok(stored.slice(-messages.length).every((message) => message.meta?.entryId === message.id));
+	} finally {
+		await cleanup(sessions, blobs);
+	}
+});
+
 test("append/read round-trip：图片换成 blob 引用，base64 不再进 JSONL", async () => {
 	const { ImageBlobStore, ImageSessionStore } = loadModules();
 	const sessions = await makeTempDir("pideck-img-sessions-");

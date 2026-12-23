@@ -185,6 +185,8 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 		// 命中热 runtime。键含工具 id：换工具（changeBackend 链会停旧 runtime）
 		// 与「切走再切回」都能重新预热。load 失败回退 session/new 的抹屏风险由
 		// 主进程快照播种兑住（AcpAgentManager handshake 回退分支）。
+		// 生图/生视频只有独立生成队列，没有 pi ACP 会话或可在输入时预热的 Agent。
+		if (composer.backend === "imagegen" || composer.backend === "videogen") return;
 		if (composer.backend === "acp") {
 			const acpPrewarmToolId = composer.acpTool?.toolId;
 			if (!acpPrewarmToolId) return;
@@ -268,7 +270,9 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 											: composer.mode === "goal"
 												? t("app.composerGoalPlaceholder")
 												: composer.acpToolName
-													? t("app.composerAcpPlaceholder", { tool: composer.acpToolName })
+													? t("app.composerAcpPlaceholder", {
+															tool: composer.acpToolName,
+														})
 													: t("app.composerEnterPlaceholder")
 					}
 					onFocus={composer.editor.onFocus}
@@ -392,7 +396,14 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 											enhance={composerFeatureVisible("enhance") ? composer.enhance : undefined}
 											onChangeBackend={composer.changeBackend}
 											acpTool={composer.acpTool}
-											acpConfig={composer.backend === "acp" && acpConfig.options ? { options: acpConfig.options, onSet: (optionId, value) => void acpConfig.setOption(optionId, value) } : undefined}
+											acpConfig={
+												composer.backend === "acp" && acpConfig.options
+													? {
+															options: acpConfig.options,
+															onSet: (optionId, value) => void acpConfig.setOption(optionId, value),
+														}
+													: undefined
+											}
 											acpInitializing={composer.isAcpInitializing}
 											feishuIndicator={feishuIndicator}
 											securityControl={securityControl}
@@ -468,7 +479,15 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 							</footer>
 							{composer.previewImage ? <ImagePreviewModal image={composer.previewImage} onClose={composer.modals.closePreview} /> : null}
 							{composer.delivery.videoConfirmPending ? (
-								<ConfirmDialog title={t("videogen.confirm.title")} message={t("videogen.confirm.body", { model: composer.delivery.videoGenConfig.activeModel })} confirmLabel={t("videogen.confirm.ok")} onConfirm={() => composer.delivery.confirmVideoGen()} onCancel={() => composer.delivery.cancelVideoGen()} />
+								<ConfirmDialog
+									title={t("videogen.confirm.title")}
+									message={t("videogen.confirm.body", {
+										model: composer.delivery.videoGenConfig.activeModel,
+									})}
+									confirmLabel={t("videogen.confirm.ok")}
+									onConfirm={() => composer.delivery.confirmVideoGen()}
+									onCancel={() => composer.delivery.cancelVideoGen()}
+								/>
 							) : null}
 							{composer.sessionReference ? (
 								<SessionReferenceModal

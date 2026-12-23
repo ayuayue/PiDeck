@@ -2,12 +2,12 @@ import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
 
 /**
- * Web 侧栏抽屉（v0.11.3 UI 统一改造）的回归契约：
- * - 搜索框、项目行、会话行共用同一左缘与 36px 触屏行高，选中行圆角 10px；
+ * Web 移动抽屉回归：项目和聊天已分区，项目页只展示工作目录。
+ * - 搜索框、项目行、会话行共用同一左缘与至少 44px 触屏行高，选中行胶囊圆角；
  * - 搜索只保留有命中的项目（空项目不再占位），清除后完整恢复；
  * - 无结果时给统一的空态与「清除」出口。
  *
- * 文案用结构定位（aria-expanded / 组件类名），不依赖 zh/en 具体文案。
+ * 按 aria-expanded 和 aria-current 检查展开及选中状态。
  */
 const projectA = makeSeedProject("pideck-dev", "sidebar-a");
 const projectB = makeSeedProject("proxy-bridge", "sidebar-b");
@@ -72,49 +72,51 @@ test("web sidebar: unified rows and search only keeps matching projects", async 
 	// 抽屉 180ms 滑入动画结束再量几何，否则会读到过渡中的偏移
 	await expect.poll(async () => (await page.locator(".chat-list-pane").boundingBox())?.x ?? -1).toBe(0);
 
-	// 展开全部项目（aria-expanded 是这轮新加的可判定状态）
-	const projectRows = page.locator(".chat-list-pane .project-row > button");
-	await expect(projectRows).toHaveCount(4);
-	for (let i = 0; i < 4; i += 1) {
-		const row = projectRows.nth(i);
-		if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
+	const drawer = page.locator(".chat-list-pane");
+	const projectsTab = drawer.getByTestId("mobile-drawer-tab-projects");
+	await projectsTab.click();
+	const projects = drawer.locator("[data-project-row-id]");
+	const toggles = projects.locator(":scope > div:first-child > button[aria-expanded]");
+	await expect(toggles).toHaveCount(3);
+	for (const toggle of await toggles.all()) {
+		if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
 	}
-	await expect(page.locator(".session-row")).toHaveCount(3);
-	// 选中会话在窄屏会自动收起抽屉；重新打开后再量几何
-	await page.locator(".session-row").first().click();
+	const sessions = projects.getByRole("button", { name: /Alpha probe|Alpha follow-up|Beta note/ });
+	await expect(sessions).toHaveCount(3);
+	await sessions.first().click();
+	await expect(drawer).not.toHaveClass(/mobile-open/);
 	await page.locator(".mobile-sidebar-toggle").first().click();
-	await expect(page.locator(".chat-list-pane")).toHaveClass(/mobile-open/);
-	await expect.poll(async () => (await page.locator(".chat-list-pane").boundingBox())?.x ?? -1).toBe(0);
-	await expect(page.locator(".session-row.active")).toHaveCount(1);
+	await expect(drawer).toHaveClass(/mobile-open/);
+	await projectsTab.click();
+	await expect.poll(async () => (await drawer.boundingBox())?.x ?? -1).toBe(0);
+	const active = projects.locator('button[aria-current="true"]');
+	await expect(active).toHaveCount(1);
 
-	// 统一几何：搜索框/项目行/会话行同为 36px，项目行与搜索框左缘对齐，选中行圆角 10px
-	const fieldBox = await page.locator(".search-box").boundingBox();
-	const projectBox = await projectRows.first().boundingBox();
-	const sessionBox = await page.locator(".session-row").first().boundingBox();
-	expect(fieldBox?.height).toBe(36);
-	expect(projectBox?.height).toBe(36);
-	expect(sessionBox?.height).toBe(36);
-	expect(Math.abs((projectBox?.x ?? 0) - (fieldBox?.x ?? 0))).toBeLessThanOrEqual(1);
-	const activeRadius = await page.locator(".session-row.active").evaluate((el) => getComputedStyle(el).borderRadius);
-	expect(activeRadius).toBe("10px");
+	const input = drawer.locator('input[inputmode="search"]');
+	const field = input.locator("..");
+	const fieldBox = (await field.boundingBox())!;
+	for (const row of [field, toggles.first().locator(".."), active.locator("..")]) {
+		const box = (await row.boundingBox())!;
+		expect(box.height).toBeGreaterThanOrEqual(44);
+		expect(Math.abs(box.x - fieldBox.x)).toBeLessThanOrEqual(1);
+	}
+	await expect(active.locator("..")).toHaveClass(/rounded-full/);
 
-	// 有命中：只保留 A 项目（聊天项目无命中也被过滤）
-	const input = page.locator(".search-box input");
+	const clear = field.getByRole("button");
+	const empty = drawer.getByText(/无匹配结果|No results|No matches/i);
 	await input.fill("Alpha");
-	await expect(page.locator(".project-group")).toHaveCount(1);
-	await expect(page.locator(".session-row")).toHaveCount(2);
-	await expect(page.locator(".web-sidebar-no-results")).toBeHidden();
-
-	// 清除钮恢复完整列表
-	await page.locator(".search-box button").click();
+	await expect(projects).toHaveCount(1);
+	await expect(projects).toHaveAttribute("data-project-row-id", projectA.id);
+	await expect(sessions).toHaveCount(2);
+	await expect(empty).toBeHidden();
+	await clear.click();
 	await expect(input).toHaveValue("");
-	await expect(page.locator(".project-group")).toHaveCount(4);
+	await expect(projects).toHaveCount(3);
 
-	// 无命中：统一空态 + 清除出口
 	await input.fill("zzz-no-such-session");
-	await expect(page.locator(".web-sidebar-no-results")).toBeVisible();
-	await expect(page.locator(".project-group")).toHaveCount(0);
-	await page.locator(".web-sidebar-no-results button").click();
+	await expect(empty).toBeVisible();
+	await expect(projects).toHaveCount(0);
+	await clear.click();
 	await expect(input).toHaveValue("");
-	await expect(page.locator(".project-group")).toHaveCount(4);
+	await expect(projects).toHaveCount(3);
 });

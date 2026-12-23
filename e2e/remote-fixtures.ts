@@ -169,7 +169,8 @@ export const test = base.extend<RemoteAppFixture & { remoteCredentials: RemoteAc
 		}
 		await use(credentials);
 	},
-	remoteUserDataRoot: async ({}, use) => {
+	remoteUserDataRoot: async ({ remoteCredentials }, use) => {
+		// 显式依赖凭据门禁，不依赖 spec 中各 fixture 的解构顺序。
 		// Windows 上 %TEMP% 常是 8.3 短名（C:\Users\ADMINI~1\...），而 Electron 主进程的 realpath 会把它展开成长名，
 		// dev 的项目文件读取边界用「canonical 目标 vs 词法根」比较，短名根会被误判为越界并在启动时打一条
 		// files:list 失败（产品缺陷，已在验收报告单独记录，不在 e2e 里修）。这不是本测试要验的行为：把隔离根
@@ -197,9 +198,11 @@ export const test = base.extend<RemoteAppFixture & { remoteCredentials: RemoteAc
 			APPDATA: remoteUserDataRoot,
 			LOCALAPPDATA: remoteUserDataRoot,
 			PIDECK_E2E: "1",
+			PIDECK_E2E_WINDOW_MODE: "quiet",
 			CI: "1",
 		};
 		delete env.ELECTRON_RENDERER_URL;
+		delete env.ELECTRON_RUN_AS_NODE;
 		// xterm 6 默认装 WebGL 渲染器：终端正文只画在 canvas 上，DOM 里没有 .xterm-rows。
 		// 只有「远端终端」验收要读「用户实际看到的终端文本」，因此仅这一条用例关掉 GPU/软件光栅化，
 		// 让 WebGL 不可用、走产品自己 try/catch 的 DOM 渲染器回退（TerminalDock 的官方兜底路径）；
@@ -207,7 +210,7 @@ export const test = base.extend<RemoteAppFixture & { remoteCredentials: RemoteAc
 		// 避免为读文本全局改变渲染后端。
 		const domTerminalRenderer = testInfo.title.includes("远端终端");
 		const rendererArgs = domTerminalRenderer ? ["--disable-gpu", "--disable-software-rasterizer"] : [];
-		const app = await electron.launch({ args: [entry, "--user-data-dir=" + profileDir, ...rendererArgs], env: Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined)) });
+		const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${profileDir}`, ...rendererArgs], env: Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined)) });
 		await use(app);
 		await app.close();
 	},

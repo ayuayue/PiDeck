@@ -33,7 +33,7 @@ test("dock rows only come from enabled plugins and share the panel atom open pat
 	// popover 面板就地展开在侧栏那一行旁边，且给 HostPluginSurface（内部 flex-1）一个定高 flex 列
 	assert.match(dock, /<PopoverTrigger asChild>/);
 	assert.match(dock, /<PopoverContent[^>]*side="right"/);
-	assert.match(dock, /flex h-\[280px\] flex-col/);
+	assert.match(dock, /flex h-\[var\(--drawer-width\)\] flex-col/);
 });
 
 test("page panels render as a non-modal overlay over the session column, not a dialog", () => {

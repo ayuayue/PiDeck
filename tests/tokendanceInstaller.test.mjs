@@ -75,8 +75,9 @@ test("一键安装：pi models.json 写入 provider（baseUrl/归因头/模型�
 	assert.equal(provider.headers["X-App-URL"], "https://pideck.caoayu.top/");
 	assert.equal(provider.models.length, 2);
 	// 保存顺序与模型下拉列表一致（按名称/id 正序）：deepseek-v4-flash 排在 glm-4.7 之前
+	// vm 数组的方法返回 vm realm 数组；显式归一成宿主数组后仍严格逐项断言。
 	assert.deepEqual(
-		provider.models.map((m) => m.id),
+		Array.from(provider.models, (m) => m.id),
 		["deepseek-v4-flash", "glm-4.7"],
 	);
 	assert.equal(byId(provider.models, "deepseek-v4-flash").contextWindow, 128000);

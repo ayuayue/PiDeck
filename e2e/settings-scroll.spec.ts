@@ -59,7 +59,11 @@ test("设置弹窗内容区可滚动（pane Tabs 高度链回归）", async ({ w
 	const box = await panel.boundingBox();
 	expect(box).not.toBeNull();
 	await window.mouse.move(box!.x + box!.width / 2, box!.y + Math.min(120, box!.height / 2));
-	const beforeWheel = await panel.evaluate((el) => (el as HTMLElement).scrollTop);
+	// 前面的脚本可能已经滚到底，滚轮验证必须从有下行余量的位置开始。
+	await panel.evaluate((el) => {
+		el.scrollTop = 0;
+	});
+	const beforeWheel = await panel.evaluate((el) => el.scrollTop);
 	await window.mouse.wheel(0, 600);
 	await window.waitForTimeout(200);
 	const afterWheel = await panel.evaluate((el) => (el as HTMLElement).scrollTop);

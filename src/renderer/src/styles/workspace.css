@@ -162,6 +162,18 @@
   min-width: 0;
   display: grid;
   gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.prompt-store-card-main:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: var(--space-1);
 }
 .prompt-store-card-title {
   font-size: var(--font-size-control);

@@ -49,6 +49,8 @@ const SPLIT_GROUP_COLOR_NAMES = ["blue", "green", "yellow", "orange", "red", "pu
 const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[var(--space-1)] has-[:focus-visible]:outline-ring";
 /** Tab 关闭钮的键盘可见性：焦点到它就直接显形，不用先 hover。 */
 const TAB_CLOSE_KEYBOARD_CLASS = "focus-visible:opacity-100 focus-visible:outline-none";
+// border-strong 在默认皮肤是半透明色。按栏底色混合出实色，避免分隔线透出底下的内容。
+const TAB_DIVIDER_CLASS = "mx-1 h-5 w-px shrink-0 bg-[color-mix(in_srgb,var(--color-text-primary)_18%,var(--color-bg-page))]";
 
 /**
  * 色值来源是 utils/sessionTabGroups 的 GROUP_COLOR_VALUES（项目分组与分屏组共用同一套）。
@@ -578,11 +580,11 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 						// 分隔线策略：单元边界插线（进入/离开分组、分屏组之间），连续两个自由 Tab 之间不插；
 						// 同一项目分组内相邻 Tab 不插线（保持组内连续），避免浏览器式分隔线把分组切散。
 						// 强度：border-default（#dfdfdf）再打五折后与白底几乎无差（用户报「看不清」），
-						// 必须用不透明的 border-strong（浅 #d7d7d7 / 暗 #3a3a3a），高度也从 h-4 提到 h-5。
+						// 保持实色分隔线，高度 h-5。
 						const nodes: ReactNode[] = [];
 						const emitDivider = () => {
 							if (nodes.length > 0) {
-								nodes.push(<span key={`tab-sep:${nodes.length}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />);
+								nodes.push(<span key={`tab-sep:${nodes.length}`} className={TAB_DIVIDER_CLASS} aria-hidden="true" />);
 							}
 						};
 						// 分屏组节点：胶囊 +（展开时）组内全部 Tab；组内顺序 = 传入的 sessionIds（分屏 layout 视觉顺序）。
@@ -742,29 +744,29 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 					{/* 页面式工作区 Tab（定时任务 / 智能体）：与会话 Tab 同栏并列，可关闭、不参与会话拖拽/固定 */}
 					{!props.simple && props.pageTabs && props.pageTabs.length > 0 ? (
 						<>
-							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className={TAB_DIVIDER_CLASS} aria-hidden="true" />
 							{props.pageTabs.flatMap((tab, index) => {
 								const node = <WorkspacePageTab key={tab.id} tab={tab} />;
 								if (index === 0) return [node];
-								return [<span key={`page-tab-sep:${tab.id}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
+								return [<span key={`page-tab-sep:${tab.id}`} className={TAB_DIVIDER_CLASS} aria-hidden="true" />, node];
 							})}
 						</>
 					) : null}
 					{/* 页面式插件面板伪 Tab：始终选中态（它就是当前呈现的视图），与会话 Tab 之间加竖线分隔 */}
 					{!props.simple && props.pluginTab ? (
 						<>
-							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className={TAB_DIVIDER_CLASS} aria-hidden="true" />
 							<HostPluginTab tab={props.pluginTab} />
 						</>
 					) : null}
 					{/* 文件/Diff 与会话共用本栏：同一套 session-tab 皮，不另开绿条栏 */}
 					{props.editorTabs && props.editorTabs.length > 0 ? (
 						<>
-							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className={TAB_DIVIDER_CLASS} aria-hidden="true" />
 							{props.editorTabs.flatMap((tab, index) => {
 								const node = <EditorWorkbenchTab key={tab.id} tab={tab} onSelect={props.onSelectEditorTab} onClose={props.onCloseEditorTab} onPromotePreview={props.onPromoteEditorPreview} />;
 								if (index === 0) return [node];
-								return [<span key={`editor-tab-sep:${tab.id}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
+								return [<span key={`editor-tab-sep:${tab.id}`} className={TAB_DIVIDER_CLASS} aria-hidden="true" />, node];
 							})}
 						</>
 					) : null}

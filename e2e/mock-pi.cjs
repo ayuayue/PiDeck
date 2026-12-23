@@ -739,9 +739,12 @@ function startStream(userText, options = {}) {
 		if (manyToolEmitted < manyToolCount) {
 			const id = `tool-e2e-many-${manyToolEmitted}`;
 			emit({ type: "tool_execution_start", toolName: "bash", toolCallId: id, args: { command: `echo step-${manyToolEmitted}` } });
-			emit({ type: "tool_execution_end", toolCallId: id });
 			manyToolEmitted += 1;
-			streamTimer = setTimeout(emitChunk, manyToolDelayMs);
+			// 将执行窗口留在 start / end 之间，组头只展示仍在运行的工具详情。
+			streamTimer = setTimeout(() => {
+				emit({ type: "tool_execution_end", toolCallId: id });
+				emitChunk();
+			}, manyToolDelayMs);
 			return;
 		}
 		if (streamStep >= streamChunks.length) {

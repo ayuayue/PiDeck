@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.6-blue)
+![Version](https://img.shields.io/badge/version-0.15.0-blue)
 
 国内 AtomGit 托管：https://atomgit.com/ayuayue/PiDeck
 <!-- 预留 AtomGit G-Star 徽章位（替换占位链接后启用）
@@ -50,7 +50,7 @@
   - [📑 目录](#-目录)
   - [✨ 核心亮点](#-核心亮点)
   - [📋 更新日志](#-更新日志)
-    - [v0.14.3 更新亮点](#v0143-更新亮点)
+    - [v0.15.0 更新亮点](#v0150-更新亮点)
   - [🧩 功能总览](#-功能总览)
     - [工作区与项目](#工作区与项目)
     - [会话与对话](#会话与对话)
@@ -92,18 +92,19 @@
 
 ## 📋 更新日志
 
-> **最新版本 v0.14.6**（2026-12-18）
+> **最新版本 v0.15.0**（2026-12-23）
 
-### v0.14.6 更新亮点
-- 🚀 **已配对手机显示连接方式**
-- 🚀 **可选官方中继，电脑外连后手机扫码**
-- 🚀 **连接记录可断开、切换和重连**
-- 🚀 **同局域网优先直连，失败退回原通道**
-- 🚀 **可配置智能体思考强度**
-- ✨ **用量日志截读后从已消费位置继续**
-- ✨ **定时任务写盘成功后才交给调度器**
-- ✨ **会话大纲搜索保持准确**
-- ✨ **macOS Dock 图标对齐 Apple 图标网格**
+### v0.15.0 更新亮点
+- 🚀 **远程电脑工作区**
+- 🚀 **划选侧边提问**
+- 🚀 **极简模式**
+- 🚀 **omp 支持**
+- 🚀 **豆包工作会话导入**
+- 🚀 **ACP 与 MCP 扩展**
+- ✨ **pi 1.11 模型配置兼容**
+- ✨ **草稿与浏览体验**
+- ✨ **时间线与 Markdown**
+- ✨ **提示词增强**
 
 [查看完整更新日志 →](CHANGELOG.zh-CN.md)
 

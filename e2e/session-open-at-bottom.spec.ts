@@ -53,7 +53,7 @@ interface ViewportState {
 }
 
 function readViewport(window: Page): Promise<ViewportState> {
-	return window.locator(".message-timeline").evaluate((timeline) => {
+	return window.getByRole("region", { name: "Conversation" }).evaluate((timeline) => {
 		const element = timeline as HTMLElement;
 		return {
 			scrollTop: Math.round(element.scrollTop),
@@ -88,7 +88,7 @@ test("opening a session that was at the live edge lands at the bottom and keeps 
 	await expect(sourceTab).toBeVisible({ timeout: 10_000 });
 	await sourceTab.click();
 
-	await expect(window.locator(".message-timeline")).toContainText(turnLabel(TURN_COUNT), { timeout: 15_000 });
+	await expect(window.getByRole("region", { name: "Conversation" })).toContainText(turnLabel(TURN_COUNT), { timeout: 15_000 });
 	await expect.poll(async () => (await readViewport(window)).distanceFromBottom, { timeout: 20_000 }).toBeLessThanOrEqual(BOTTOM_TOLERANCE);
 	// 保持跟流：布局切换收敛完成后不能把视口留在历史位置，也不能露出回底按钮。
 	await window.waitForTimeout(1200);
