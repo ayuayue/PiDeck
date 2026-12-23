@@ -290,17 +290,22 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	const resetNestedReading = useResetReadingScope(disclosureId);
 	// Let only the outer fold animate. A quick reopen applies the pending reset before showing the subtree.
 	const pendingNestedReset = useRef<{ latestGroupId: string | undefined } | undefined>(undefined);
-	const finishNestedReset = useCallback(() => {
-		const pending = pendingNestedReset.current;
-		if (!pending) return;
-		pendingNestedReset.current = undefined;
-		resetNestedReading();
-		resetProcessGroups(pending.latestGroupId);
-	}, [resetNestedReading, resetProcessGroups]);
+	const suppressAutoOnOuterOpenRef = useRef(false);
+	const finishNestedReset = useCallback(
+		(force = false) => {
+			const pending = pendingNestedReset.current;
+			if (!pending && !force) return;
+			pendingNestedReset.current = undefined;
+			resetNestedReading();
+			resetProcessGroups(pending?.latestGroupId ?? latestProcessGroupId);
+		},
+		[latestProcessGroupId, resetNestedReading, resetProcessGroups],
+	);
 	const setExecutionOpen = (open: boolean) => {
 		if (open) {
 			pauseSessionFollow();
-			finishNestedReset();
+			suppressAutoOnOuterOpenRef.current = true;
+			finishNestedReset(true);
 		} else {
 			pendingNestedReset.current = { latestGroupId: latestProcessGroupId };
 		}
@@ -308,13 +313,19 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	};
 	useEffect(() => {
 		if (!stepsVisible) return;
+		if (suppressAutoOnOuterOpenRef.current) {
+			if (latestProcessGroupId === undefined) return;
+			suppressAutoOnOuterOpenRef.current = false;
+			resetProcessGroups(latestProcessGroupId);
+			return;
+		}
 		// 关闭自动展开：只清掉自动槽（已亲手点开的组保持打开），之后新组也不再自动弹开。
 		if (!flowSettings.expandLatestProcessGroup) {
 			clearAutoProcessGroup();
 			return;
 		}
 		syncLatestProcessGroup(latestProcessGroupId);
-	}, [flowSettings.expandLatestProcessGroup, stepsVisible, latestProcessGroupId, clearAutoProcessGroup, syncLatestProcessGroup]);
+	}, [flowSettings.expandLatestProcessGroup, stepsVisible, latestProcessGroupId, clearAutoProcessGroup, resetProcessGroups, syncLatestProcessGroup]);
 
 	// 收集本轮所有 assistant 消息（按 run.items 的时序保持原始顺序）
 	const { assistantMessages, allImages, mergedText, containsImageGen, editableMessage, turnModel } = useMemo(() => {

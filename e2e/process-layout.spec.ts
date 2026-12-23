@@ -23,7 +23,7 @@ function history(count: number) {
 const shortCount = 16;
 test.use({ seedProjects: [project], seedSessionFiles: history(shortCount), seedSettings: { standbyRuntimeEnabled: false, showThinking: true, expandLatestProcessGroup: true } });
 
-async function openGroup(window: Page) {
+async function openTimeline(window: Page) {
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	await window
@@ -34,6 +34,11 @@ async function openGroup(window: Page) {
 	await source.click();
 	const timeline = window.locator(".message-timeline");
 	await expect(timeline).toContainText("process end");
+	return { source, timeline };
+}
+
+async function openGroup(window: Page) {
+	const { source, timeline } = await openTimeline(window);
 	for (const selector of [".execution-summary-toggle", "[data-process-group-head]"]) {
 		const toggle = timeline.locator(selector).first();
 		await expect(toggle).toBeVisible();
@@ -42,6 +47,17 @@ async function openGroup(window: Page) {
 	const group = timeline.locator("[data-process-group-scroller]").first();
 	return { source, timeline, group };
 }
+
+test("opening the outer fold keeps the latest inner group collapsed", async ({ window }) => {
+	const { timeline } = await openTimeline(window);
+	const outer = timeline.locator(".execution-summary-toggle").first();
+	const groupHead = timeline.locator("[data-process-group-head]").first();
+	if ((await outer.getAttribute("aria-expanded")) === "true") await outer.click();
+	await expect(outer).toHaveAttribute("aria-expanded", "false");
+	await outer.click();
+	await expect(outer).toHaveAttribute("aria-expanded", "true");
+	await expect(groupHead).toHaveAttribute("aria-expanded", "false");
+});
 
 test("closing and reopening the execution fold resets its nested groups and tool details", async ({ window }) => {
 	const { timeline, group } = await openGroup(window);
