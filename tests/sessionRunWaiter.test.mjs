@@ -49,10 +49,10 @@ function makeRig({ messages = [] } = {}) {
 }
 
 /** 等待器定时器是 unref 的（主进程常驻），测试里要有 ref 手柄把事件循环撑住。 */
-async function waitForOutcome(rig, { sinceIndex = 0, timeoutMs = 200 } = {}) {
+async function waitForOutcome(rig, { anchor = undefined, timeoutMs = 200 } = {}) {
 	const keepAlive = setTimeout(() => {}, timeoutMs + 200);
 	try {
-		return await waitForSessionRunEnd(rig.deps, { sessionId: SESSION, sinceIndex, timeoutMs });
+		return await waitForSessionRunEnd(rig.deps, { sessionId: SESSION, anchor, timeoutMs });
 	} finally {
 		clearTimeout(keepAlive);
 	}
@@ -135,18 +135,28 @@ test("先失败后重试成功的回合不算失败（只看最后一条助手/�
 	assert.deepEqual(plain(await pending), { kind: "ended", failed: false });
 });
 
-test("sinceIndex 之前的旧错误不算本回合的失败", async () => {
+test("锚点之前的旧错误不算本回合的失败", async () => {
 	const rig = makeRig({
 		messages: [
-			{ role: "error", text: "上一轮的错误" },
-			{ role: "assistant", text: "本轮结果" },
+			{ id: "m1", role: "error", text: "上一轮的错误", timestamp: 1 },
+			{ id: "m2", role: "user", text: "本轮问题", timestamp: 2 },
 		],
 	});
-	const pending = waitForOutcome(rig, { sinceIndex: 2 });
+	const pending = waitForOutcome(rig, { anchor: { messageId: "m1", timestamp: 1 } });
 	rig.startTurn();
 	rig.emit(STATE, { id: AGENT, status: "idle" });
 
-	assert.deepEqual(plain(await pending), { kind: "ended", failed: false }, "切片起点之外的错误消息与本轮无关");
+	assert.deepEqual(plain(await pending), { kind: "ended", failed: false }, "锚点之前的错误消息与本轮无关");
+});
+
+test("收口前时间线被裁短，本回合的错误仍然算失败", async () => {
+	const rig = makeRig({ messages: [{ id: "m9", role: "error", text: "余额不足", timestamp: 9 }] });
+	// 提交前的最后一条消息（m8）已经被裁掉，只能靠时间戳判断先后。
+	const pending = waitForOutcome(rig, { anchor: { messageId: "m8", timestamp: 8 } });
+	rig.startTurn();
+	rig.emit(STATE, { id: AGENT, status: "idle" });
+
+	assert.deepEqual(plain(await pending), { kind: "ended", failed: true, errorMessage: "余额不足" });
 });
 
 test("进程在回合结束前退出算失败", async () => {
