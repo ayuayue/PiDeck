@@ -35,6 +35,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"tavily",
 		"healthvietnam",
 		"figma",
+		"mint",
 		"qcc",
 	]);
 	assert.equal(new Set(ids).size, ids.length);
@@ -47,7 +48,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 
 test("auth kind, credential fields, and requiredness are declared consistently", () => {
 	// OAuth 服务：无凭据字段，交给 pi 的 MCP OAuth 登录流。
-	for (const id of ["linear", "notion", "taskade", "sentry", "supabase", "figma"]) {
+	for (const id of ["linear", "notion", "taskade", "sentry", "supabase", "figma", "mint"]) {
 		assert.equal(byId[id].auth, "oauth", id);
 		assert.equal(catalogNeedsCredential(byId[id]), false, id);
 		assert.equal(byId[id].credentials, undefined, id);
@@ -121,6 +122,8 @@ test("buildCatalogDefinition writes each credential into its declared target", (
 	// HealthVietnam：免认证远程服务，只写 URL，无多余凭据字段。
 	const healthvietnam = plain(buildCatalogDefinition(byId.healthvietnam, []));
 	assert.deepEqual(healthvietnam, { url: "https://healthvietnam.com/mcp" });
+	// Mint：OAuth 远程服务，只写 URL，登录交给 pi 的 MCP OAuth 流程（注册端点接受默认 client_name，无需覆盖）。
+	assert.deepEqual(plain(buildCatalogDefinition(byId.mint, [])), { url: "https://mcp.mint.gg/mcp" });
 	// Brave：只写 BRAVE_API_KEY 环境变量，命令与参数原样来自 base。
 	const brave = plain(buildCatalogDefinition(byId["brave-search"], ["  key-1  "]));
 	assert.deepEqual(brave.env, { BRAVE_API_KEY: "key-1" });

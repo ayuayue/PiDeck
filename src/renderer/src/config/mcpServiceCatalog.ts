@@ -86,6 +86,8 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.tavilyKey"
 	| "config.mcp.catalog.healthvietnam"
 	| "config.mcp.catalog.healthvietnamHint"
+	| "config.mcp.catalog.mint"
+	| "config.mcp.catalog.mintHint"
 	| "config.mcp.catalog.exa"
 	| "config.mcp.catalog.exaHint"
 	| "config.mcp.catalog.exaKey"
@@ -450,6 +452,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation",
 		auth: "oauth",
 		base: { url: "https://mcp.figma.com/mcp" },
+	},
+	{
+		id: "mint",
+		defaultName: "mint",
+		titleKey: "config.mcp.catalog.mint",
+		hintKey: "config.mcp.catalog.mintHint",
+		category: "design",
+		endpointDisplay: "https://mcp.mint.gg/mcp",
+		docsUrl: "https://docs.mint.gg/integrations/mcp",
+		auth: "oauth",
+		base: { url: "https://mcp.mint.gg/mcp" },
 	},
 	{
 		id: "qcc",
