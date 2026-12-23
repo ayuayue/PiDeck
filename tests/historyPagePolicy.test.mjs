@@ -14,14 +14,14 @@ function turns(n) {
 	return out;
 }
 
-test("按钮翻页取 host 上限 10 轮，不是旧的 3 轮", () => {
+test("按钮翻页取 12 轮，工具密集会话不再每次只补一点", () => {
 	// 回归靶子：改回 3 时这条必红（真机症状「点一次只多一屏不到」）。
-	assert.equal(policy.HISTORY_TURN_PAGE_SIZE, 10);
-	assert.equal(policy.resolveHistoryPageSize("button"), 10);
+	assert.equal(policy.HISTORY_TURN_PAGE_SIZE, 12);
+	assert.equal(policy.resolveHistoryPageSize("button"), 12);
 });
 
-test("连续滚动一次只挂载两轮，避免多篇长回答同时排版", () => {
-	assert.equal(policy.resolveHistoryPageSize("scroll"), 2);
+test("连续滚动一次加载 6 轮，避免工具密集会话只补一点", () => {
+	assert.equal(policy.resolveHistoryPageSize("scroll"), 6);
 	assert.notEqual(policy.resolveHistoryPageSize("scroll"), policy.resolveHistoryPageSize("button"));
 });
 
@@ -39,12 +39,12 @@ test("跳转补页（backfill）取 host 上限 200，一次覆盖整份长会�
 
 test("窗口增长按页内实际轮数放，不再被钳到 3 轮", () => {
 	// 页里带了 20 轮，窗口必须能开 10（不超过页大小），而不是旧的恒 ≤3。
-	assert.equal(policy.resolvePageWindowGrowth(turns(20), 10), 10);
-	assert.equal(policy.resolvePageWindowGrowth(turns(7), 10), 7);
+	assert.equal(policy.resolvePageWindowGrowth(turns(20), 12), 12);
+	assert.equal(policy.resolvePageWindowGrowth(turns(7), 12), 7);
 });
 
 test("窗口增长不超过页大小：数据只有 2 轮时不多开空窗口", () => {
-	assert.equal(policy.resolvePageWindowGrowth(turns(2), 10), 2);
+	assert.equal(policy.resolvePageWindowGrowth(turns(2), 12), 2);
 	assert.equal(policy.resolvePageWindowGrowth(turns(2), 3), 2);
 });
 
@@ -59,15 +59,15 @@ test("页非空但不由 user 开头时仍至少开 1 轮", () => {
 });
 
 test("growth 默认页大小与按钮一致（漏传参数时不会退回旧的 3）", () => {
-	assert.equal(policy.resolvePageWindowGrowth(turns(20)), 10);
+	assert.equal(policy.resolvePageWindowGrowth(turns(20)), 12);
 });
 
-test("页大小 200 轮时 DOM 挂载仍封顶 10 轮（否则一次挂 200 轮 = 点了就卡死）", () => {
+test("页大小 200 轮时 DOM 挂载仍封顶 12 轮（否则一次挂 200 轮 = 点了就卡死）", () => {
 	// 回归靶子：把 mountedLimit 那一项从 min(...) 里去掉，这条必红。
 	// 这是「数据」与「窗口」的分界：backfill 现在一次拿 200 轮数据，
 	// 但真实挂载必须留在个位数，否则就是「点一次刻度整页卡住」。
-	assert.equal(policy.HISTORY_MOUNTED_TURN_GROWTH_LIMIT, 10);
-	assert.equal(policy.resolvePageWindowGrowth(turns(200), 200), 10);
+	assert.equal(policy.HISTORY_MOUNTED_TURN_GROWTH_LIMIT, 12);
+	assert.equal(policy.resolvePageWindowGrowth(turns(200), 200), 12);
 	assert.equal(policy.resolvePageWindowGrowth(turns(3), 200), 3, "页内轮数比上限少时按实际轮数");
 });
 

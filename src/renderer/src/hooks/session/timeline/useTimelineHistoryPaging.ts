@@ -338,36 +338,47 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		],
 	);
 
-	const warmedNewer = useRef<{ ownerKey: string; cursor: string; revision: number; page: Promise<SessionMessagePage> } | undefined>(undefined);
+	const warmedNewer = useRef(new Map<string, { ownerKey: string; revision: number; page: Promise<SessionMessagePage> }>());
 	const getNewerPage = useCallback(
 		(id: string, cursor: string, revision: number) => {
-			const warm = warmedNewer.current;
-			if (warm?.ownerKey === ownerKey && warm.cursor === cursor && warm.revision === revision) return warm.page;
-			const page = readRecordMessagePage(id, undefined, HISTORY_FORWARD_SCROLL_TURN_PAGE_SIZE, { afterEntryId: cursor });
-			warmedNewer.current = { ownerKey, cursor, revision, page };
-			// Prefetch never changes the data window or publishes an error by itself.
-			void page.then(
-				(result) => {
-					if (sessionHistoryUnavailableState(result) || result.nextAfterEntryId === cursor) {
-						if (warmedNewer.current?.page === page) warmedNewer.current = undefined;
-					}
-				},
-				() => {
-					if (warmedNewer.current?.page === page) warmedNewer.current = undefined;
-				},
-			);
-			return page;
+			const cache = warmedNewer.current;
+			for (const [key, value] of cache) {
+				if (value.ownerKey !== ownerKey || value.revision !== revision) cache.delete(key);
+			}
+			const warm = cache.get(cursor);
+			if (warm) return warm.page;
+
+			const startPage = (nextCursor: string): Promise<SessionMessagePage> => {
+				const page = readRecordMessagePage(id, undefined, HISTORY_FORWARD_SCROLL_TURN_PAGE_SIZE, { afterEntryId: nextCursor });
+				cache.set(nextCursor, { ownerKey, revision, page });
+				void page.then(
+					(result) => {
+						if (sessionHistoryUnavailableState(result) || result.nextAfterEntryId === nextCursor) {
+							cache.delete(nextCursor);
+							return;
+						}
+						// Keep a bounded look-ahead so a dense tool session does not
+						// reach the edge while the next page is still being read/painted.
+						if (cache.size < 2 && result.nextAfterEntryId && !cache.has(result.nextAfterEntryId)) {
+							startPage(result.nextAfterEntryId);
+						}
+					},
+					() => cache.delete(nextCursor),
+				);
+				return page;
+			};
+			return startPage(cursor);
 		},
 		[ownerKey, readRecordMessagePage],
 	);
 	useEffect(() => {
 		return () => {
-			warmedNewer.current = undefined;
+			warmedNewer.current.clear();
 		};
 	}, [ownerKey]);
 	const warmNewerPage = useCallback(() => {
-		if (!sessionId || !newerEntryId || cachedEntry?.revision === undefined || ports.getRevision(sessionId) !== cachedEntry.revision) return;
-		void getNewerPage(sessionId, newerEntryId, cachedEntry.revision);
+		if (!sessionId || !newerEntryId || cachedEntry?.revision === undefined || ports.getRevision(sessionId) !== cachedEntry.revision) return undefined;
+		return getNewerPage(sessionId, newerEntryId, cachedEntry.revision);
 	}, [cachedEntry?.revision, getNewerPage, newerEntryId, ports.getRevision, sessionId]);
 	const loadNewerMessages = useCallback(() => {
 		if (!sessionId || !newerEntryId || isLoadingMessagePage || pendingPage.current?.()) return;
@@ -400,7 +411,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				} else {
 					const suffix = remainder.value;
 					if (suffix && ownerKeyRef.current === ownerKey) {
-						warmedNewer.current = { ownerKey, cursor: suffix.cursor, revision: suffix.revision, page: Promise.resolve(suffix.page) };
+						warmedNewer.current.set(suffix.cursor, { ownerKey, revision: suffix.revision, page: Promise.resolve(suffix.page) });
 					}
 					trace?.("applied", traceCapture?.commit);
 				}
@@ -415,10 +426,19 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			if (!timeline || ownerKeyRef.current !== ownerKey || !controllerEnabled || !newerEntryId || loadMoreError) return;
 			const { clientHeight, scrollHeight, scrollTop } = timeline;
 			const distance = scrollHeight - scrollTop - clientHeight;
-			if (distance <= historyPageLead(clientHeight, scrollHeight, "newer")) warmNewerPage();
+			if (distance <= historyPageLead(clientHeight, scrollHeight, "newer")) {
+				const warmed = warmNewerPage();
+				if (warmed) {
+					void warmed.then(() => {
+						const current = timelineRef.current;
+						if (!current || ownerKeyRef.current !== ownerKey || isLoadingMessagePage || loadMoreError) return;
+						if (current.scrollHeight - current.scrollTop - current.clientHeight <= historyPageLead(current.clientHeight, current.scrollHeight, "newer")) loadNewerMessages();
+					});
+				}
+			}
 			if (distance <= (early && !diskPage ? Math.max(240, clientHeight / 2) : 3)) loadNewerMessages();
 		},
-		[controllerEnabled, diskPage, loadMoreError, loadNewerMessages, newerEntryId, ownerKey, ownerKeyRef, timelineRef, warmNewerPage],
+		[controllerEnabled, diskPage, isLoadingMessagePage, loadMoreError, loadNewerMessages, newerEntryId, ownerKey, ownerKeyRef, timelineRef, warmNewerPage],
 	);
 
 	// Tool-only pages can advance the cursor without increasing rendered height.

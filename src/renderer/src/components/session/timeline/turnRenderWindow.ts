@@ -16,9 +16,10 @@ export const JUMP_WINDOW_RUNS_EACH_SIDE = 6;
 /** 锚点窗口的安全上限，防止错误身份把整份会话挂进 DOM。 */
 export const JUMP_WINDOW_RUNS_MAX = 40;
 /** 上滚查看历史时的基础渲染窗口轮数：与贴底同为 3，避免脱离贴底瞬间挂载隐藏历史。 */
-export const TIMELINE_SCROLLED_TURN_LIMIT = 3;
-/** 本地 DOM 扩窗 / 数据翻页的统一 cohort 大小；主进程 12 轮 = atom 9 轮 + 一页 3 轮。 */
-export const TIMELINE_WINDOW_EXPAND_STEP = 3;
+/** 上滚查看历史时的基础渲染窗口轮数。工具密集会话一轮可能包含数百条消息，3 轮会让每次轻滚都撞到挂载边界。 */
+export const TIMELINE_SCROLLED_TURN_LIMIT = 12;
+/** 本地 DOM 扩窗 / 数据翻页的统一 cohort 大小；一次覆盖约一屏以上的密集历史。 */
+export const TIMELINE_WINDOW_EXPAND_STEP = 6;
 
 export function countAgentRunItems(items: ReadonlyArray<{ kind: string }>): number {
 	let count = 0;

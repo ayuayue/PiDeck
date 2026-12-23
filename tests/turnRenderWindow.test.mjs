@@ -75,7 +75,7 @@ test("history read lead is separately sized from the point where a page is shown
 	const { historyPageLead, isEarlierHistoryCommitEdge } = compile("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
 	assert.equal(historyPageLead(680, 2331, "older"), 272);
 	assert.equal(historyPageLead(960, 4800, "older"), 960);
-	for (const height of [4799, 4800]) assert.equal(historyPageLead(960, height, "newer"), 1920);
+	for (const height of [4799, 4800]) assert.equal(historyPageLead(960, height, "newer"), 7680);
 	assert.equal(isEarlierHistoryCommitEdge(24, 960, true), false);
 	assert.equal(isEarlierHistoryCommitEdge(0, 960, true), true);
 	assert.equal(isEarlierHistoryCommitEdge(24, 960, false), true);

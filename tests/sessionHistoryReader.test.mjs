@@ -256,7 +256,39 @@ test("SessionHistoryReader reads a newer page from an entry anchor without rewri
 	}
 });
 
-test("forward pages split a single large turn without skipping entries", async () => {
+test("dense tool rounds load a large complete page and keep the next cursor ordered", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "pideck-history-dense-budget-"));
+	const sessionPath = join(directory, "session.jsonl");
+	try {
+		const lines = [JSON.stringify({ id: "session", type: "session" }), JSON.stringify({ id: "prelude", parentId: "session", type: "message", message: { role: "user", content: "prelude" } })];
+		let parentId = "prelude";
+		for (let round = 0; round < 20; round += 1) {
+			const userId = `round-${round}-user`;
+			lines.push(JSON.stringify({ id: userId, parentId, type: "message", message: { role: "user", content: "dense request" } }));
+			parentId = userId;
+			for (let call = 0; call < 165; call += 1) {
+				const id = `round-${round}-tool-${call}`;
+				lines.push(JSON.stringify({ id, parentId, type: "message", message: { role: "assistant", content: [{ type: "toolCall", name: "bash", arguments: { command: `echo ${call}` } }] } }));
+				parentId = id;
+			}
+		}
+		await writeFile(sessionPath, lines.join("\n") + "\n");
+		const reader = createReader((path) => path);
+		const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, undefined, undefined, { afterEntryId: "prelude" });
+		assert.equal(page.messages.length, 12 * 166, "the default dense page should cover twelve complete rounds");
+		assert.equal(page.messages[0]?.id, "round-0-user");
+		assert.equal(page.messages.at(-1)?.id, "round-11-tool-164");
+		assert.equal(page.nextAfterEntryId, "round-11-tool-164");
+		const next = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, undefined, undefined, { afterEntryId: page.nextAfterEntryId });
+		assert.equal(next.messages[0]?.id, "round-12-user");
+		assert.equal(next.messages.at(-1)?.id, "round-19-tool-164");
+		assert.equal(next.nextAfterEntryId, undefined);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("forward pages keep a dense turn atomic without skipping entries", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "pideck-history-forward-budget-"));
 	const sessionPath = join(directory, "session.jsonl");
 	try {
@@ -267,16 +299,12 @@ test("forward pages split a single large turn without skipping entries", async (
 		}
 		await writeFile(sessionPath, lines.join("\n") + "\n");
 		const reader = createReader((path) => path);
-		let afterEntryId = "question";
-		for (let index = 1; index <= 4; index += 1) {
-			const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 3, undefined, { afterEntryId });
-			assert.deepEqual(
-				Array.from(page.messages, (message) => message.id),
-				[`answer-${index}`],
-			);
-			assert.equal(page.nextAfterEntryId, index < 4 ? `answer-${index}` : undefined);
-			afterEntryId = page.nextAfterEntryId;
-		}
+		const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 3, undefined, { afterEntryId: "question" });
+		assert.deepEqual(
+			Array.from(page.messages, (message) => message.id),
+			["answer-1", "answer-2", "answer-3", "answer-4"],
+		);
+		assert.equal(page.nextAfterEntryId, undefined);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

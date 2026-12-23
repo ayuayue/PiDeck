@@ -18,7 +18,7 @@ const AUTO_EXPAND_VIEWPORT_RATIO = 0.4;
 
 /** 浏览较新历史时，在触到页尾以前给下一页留出读取和排版时间。 */
 export function historyPageLead(viewport: number, height: number, direction: "older" | "newer"): number {
-	if (direction === "newer") return viewport * 2;
+	if (direction === "newer") return viewport * 8;
 	return height >= viewport * 5 && viewport > 0 ? viewport : resolveAutoExpandThreshold(viewport);
 }
 

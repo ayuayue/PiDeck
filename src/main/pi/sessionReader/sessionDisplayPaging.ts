@@ -91,10 +91,10 @@ export type SessionDisplayPagingHost = {
 
 export class SessionDisplayPaging {
 	private static readonly MAX_FORWARD_PAGE_BYTES = 4 * 1024 * 1024;
-	private static readonly FORWARD_SCROLL_BYTES = 512 * 1024;
-	private static readonly FORWARD_SCROLL_ENTRIES = 320;
+	private static readonly FORWARD_SCROLL_BYTES = 4 * 1024 * 1024;
+	private static readonly FORWARD_SCROLL_ENTRIES = 4096;
 	/** 轮次分页预取缓存上限（页数）。 */
-	private static readonly PREFETCH_CACHE_LIMIT = 2;
+	private static readonly PREFETCH_CACHE_LIMIT = 3;
 	/**
 	 * 轮次分页预取缓存（2026-09 上滚丝滑）：disk 路径翻页时在后台读取下一页
 	 * 并暂存（键含文件版本/游标/页大小，pi 追加消息后自动失效），用户继续上滚时
@@ -106,10 +106,25 @@ export class SessionDisplayPaging {
 	private forwardPageEnd(index: SessionDisplayIndex, start: number, count: number): number {
 		const entries = index.activeMessageEntries;
 		const turns = turnIndex(entries);
-		const limit = Math.min(turns.at(turns.rankBefore(start + 1) + count), start + Math.min(this.host.maxPageWindowEntries, SessionDisplayPaging.FORWARD_SCROLL_ENTRIES));
-		let end = start + 1;
-		let bytes = entries[start].byteLength;
-		while (end < limit && (bytes += entries[end].byteLength) <= SessionDisplayPaging.FORWARD_SCROLL_BYTES) end++;
+		const startRank = turns.rankBefore(start + 1);
+		const maxEntries = Math.min(this.host.maxPageWindowEntries, SessionDisplayPaging.FORWARD_SCROLL_ENTRIES);
+		let end = start;
+		let bytes = 0;
+		let loadedEntries = 0;
+
+		for (let offset = 0; offset < count; offset++) {
+			const turnEnd = turns.at(startRank + offset + 1);
+			if (turnEnd <= end) continue;
+			let turnBytes = 0;
+			for (let position = end; position < turnEnd; position++) turnBytes += entries[position].byteLength;
+			const turnEntries = turnEnd - end;
+			// Keep a turn atomic: admit at least one whole turn, then stop before the next
+			// turn would exceed either budget. No cursor may strand the rest of a tool round.
+			if (end > start && (bytes + turnBytes > SessionDisplayPaging.FORWARD_SCROLL_BYTES || loadedEntries + turnEntries > maxEntries)) break;
+			end = turnEnd;
+			bytes += turnBytes;
+			loadedEntries += turnEntries;
+		}
 		return end;
 	}
 
