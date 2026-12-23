@@ -28,6 +28,15 @@ test("input prewarm skips never-sent draft sessions (pi path, after ACP branch)"
 	assert.match(block, /if\s*\(\s*sessionRecords\[props\.sessionId\]\?\.status\s*===\s*"draft"\s*\)\s*return;/);
 });
 
+test("imagegen/videogen input never prewarms or marks a pi runtime as started", () => {
+	const block = prewarmEffectBlock();
+	const guard = block.indexOf('composer.backend === "imagegen" || composer.backend === "videogen"');
+	assert.ok(guard >= 0, "generation backends must return before the ACP/pi prewarm branches");
+	const draftGuard = block.indexOf('sessionRecords[props.sessionId]?.status === "draft"');
+	assert.ok(guard < draftGuard, "both text and attachments must hit the generation guard before any runtime activation");
+	assert.match(block.slice(guard, guard + 120), /\)\s*return;/, "generation backends must return before the remaining pi prewarm path");
+});
+
 test("ACP session prewarms on selection regardless of draft/active status", () => {
 	// ACP 会话（backend=acp，草稿或历史会话）选中即激活：configOptions
 	// （模型/模式枚举）只有握手后才有，这是首条消息前可选模型的唯一途径；

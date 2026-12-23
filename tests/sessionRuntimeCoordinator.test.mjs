@@ -484,6 +484,20 @@ test("deduplicates concurrent retries by session ID and request ID", async () =>
 	assert.equal(harness.calls.attach, 2);
 });
 
+for (const backend of ["imagegen", "videogen"]) {
+	test(`${backend} activation cannot spawn or resurrect a pi runtime`, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const harness = createHarness({ entry: { backend } });
+		const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+
+		const result = await coordinator.activateRuntime("session-1");
+
+		assert.equal(result.ok, false);
+		assert.equal(harness.calls.create, 0);
+		assert.equal(harness.calls.attach, 0);
+	});
+}
+
 test("serializes activation but delivers distinct requests once each", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({

@@ -313,14 +313,8 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// imagegen/videogen 后端会话（可能残留无意义 pi filePath）或纯生图草稿：
 			// 走独立存储恢复历史（生图 ImageSession / 生视频 VideoSession），避免落到不存在的 pi 文件
 			const independentMessages = entry?.backend === "videogen" ? ((await readVideoSessionMessages?.(sessionId)) ?? []) : ((await readImageSessionMessages?.(sessionId)) ?? []);
-			if (independentMessages.length > 0) {
-				return {
-					messages: independentMessages,
-					total: independentMessages.length,
-					nextBefore: null,
-				};
-			}
-			return { messages: [], total: 0, nextBefore: null };
+			// 游标是这条独立时间线的消息数组下标；必须与首屏及上翻按完整轮次对齐。
+			return acpMessagePage(independentMessages, before, pageSize);
 		}
 		// 读盘失败（文件被删/路径失效/解析异常）不能静默：渲染层靠 reject 显示明确错误态，
 		// 否则「正在加载历史」骨架无限滞留（2026-08 生图会话文件缺失反馈）。
@@ -361,11 +355,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 都无记录才按失败处理（渲染层显示明确错误态 + 日志）。
 			const imageSessionMessages = (await readImageSessionMessages?.(sessionId)) ?? [];
 			if (imageSessionMessages.length > 0) {
-				return {
-					messages: imageSessionMessages,
-					total: imageSessionMessages.length,
-					nextBefore: null,
-				};
+				return acpMessagePage(imageSessionMessages, before, pageSize);
 			}
 			appLogger.warn("session", "Read message page failed", {
 				sessionId,

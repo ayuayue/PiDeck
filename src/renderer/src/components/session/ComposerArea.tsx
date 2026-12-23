@@ -185,6 +185,8 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 		// 命中热 runtime。键含工具 id：换工具（changeBackend 链会停旧 runtime）
 		// 与「切走再切回」都能重新预热。load 失败回退 session/new 的抹屏风险由
 		// 主进程快照播种兑住（AcpAgentManager handshake 回退分支）。
+		// 生图/生视频只有独立生成队列，没有 pi ACP 会话或可在输入时预热的 Agent。
+		if (composer.backend === "imagegen" || composer.backend === "videogen") return;
 		if (composer.backend === "acp") {
 			const acpPrewarmToolId = composer.acpTool?.toolId;
 			if (!acpPrewarmToolId) return;

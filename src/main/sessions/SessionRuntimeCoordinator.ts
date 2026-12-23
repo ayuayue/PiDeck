@@ -1488,7 +1488,7 @@ export class SessionRuntimeCoordinator {
 		// 之后若再失败，那是真失败，IPC 要照常弹错误态。
 		this.cancelledActivationReports.delete(sessionId);
 		const entry = this.catalog.get(sessionId);
-		if (!entry) throw new Error(`Session not found: ${sessionId}`);
+		if (!entry || entry.backend === "imagegen" || entry.backend === "videogen") throw new Error(!entry ? `Session not found: ${sessionId}` : `Generation Sessions do not use an agent runtime: ${sessionId}`);
 		const locator = this.catalog.getLocator(sessionId);
 		// 远端会话（ssh locator，或属于远端项目的草稿）走**同一条**运行时链路，不另开一套准备逻辑：
 		// 进程怎么起来、cwd/plan/launcher 怎么定全在 `AgentManager.createRemoteUnlocked` 里（它才是远端
