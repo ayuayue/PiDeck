@@ -17,7 +17,7 @@ test.beforeAll(async () => {
 		cacheDir,
 		esbuild: { jsx: "automatic" },
 		optimizeDeps: { entries: ["e2e/fixtures/virtual-stack-lifecycle.html"] },
-		server: { host: "127.0.0.1", port: 0 },
+		server: { host: "127.0.0.1", port: 0, watch: null, hmr: false },
 	});
 	await server.listen();
 	const address = server.httpServer?.address();

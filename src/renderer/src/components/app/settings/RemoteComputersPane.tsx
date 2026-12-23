@@ -50,7 +50,7 @@ export function RemoteComputersPane() {
 					<Input id="remote-computer-code" value={code} autoComplete="off" onChange={(event) => setCode(event.target.value)} />
 				</div>
 				<Button disabled={busy || !invitation.trim() || !code.trim()} onClick={() => void pair()}>
-					{busy ? <LoaderCircle className="animate-spin" /> : null}
+					{busy ? <LoaderCircle className="animate-pideck-spin" /> : null}
 					{t("settings.connections.computers.pair")}
 				</Button>
 			</div>

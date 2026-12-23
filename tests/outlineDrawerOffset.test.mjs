@@ -20,7 +20,7 @@ test("会话定位轴贴消息区右缘，不得改到左缘", () => {
 	// 右缘是设计基线（commit 3303200ae 曾把它挪到左缘，用户明确要求回右侧）
 	// 定位轴让开滚动条槽位（--rail-inset，原生槽宽至少让开 16px 的拖动热区）：原来写死 right: 0 会把右缘整列
 	// （含滚动条）一起盖住，用户在边缘拖动命中的是刻度而不是滚动条。
-	assert.match(paneBlock, /right:\s*max\(16px, var\(--rail-inset, 12px\)\);/);
+	assert.match(paneBlock, /right:\s*max\(var\(--space-4\), var\(--rail-inset, var\(--space-3\)\)\);/);
 	assert.doesNotMatch(paneBlock, /left:\s*0;/);
 	assert.doesNotMatch(paneBlock, /align-items:\s*flex-start/);
 });

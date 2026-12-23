@@ -192,8 +192,17 @@ test("file tree directory rows stick to the top while scrolling", async ({ windo
 					const [light, dark] = [luminance(line), luminance(background)].sort((a, b) => b - a);
 					return { borderWidth: style.borderLeftWidth, contrast: Number(((light + 0.05) / (dark + 0.05)).toFixed(2)) };
 				});
+			// Chromium snaps CSS borders to whole device pixels (1px becomes 0.8px at 125% scaling).
+			const hairline = await window.evaluate(() => {
+				const probe = document.createElement("div");
+				probe.style.borderLeft = "1px solid";
+				document.body.append(probe);
+				const width = getComputedStyle(probe).borderLeftWidth;
+				probe.remove();
+				return width;
+			});
 			const lightGuide = await contrastInTheme();
-			expect(lightGuide.borderWidth, "guide must be a 1px hairline like VS Code").toBe("1px");
+			expect(lightGuide.borderWidth, "guide must be a 1px hairline like VS Code").toBe(hairline);
 			// 每一套配色都要过：引导线在这种主题下曾跌到 1.14（≈隐形），单测亮/暗两套仍会漏掉自制外观。
 			const guideReport: Array<{ palette: string; borderWidth: string; contrast: number }> = [];
 			for (const palette of THEME_PALETTES) {
@@ -209,7 +218,7 @@ test("file tree directory rows stick to the top while scrolling", async ({ windo
 					palette as (typeof THEME_PALETTES)[number],
 				);
 				const measured = await contrastInTheme();
-				expect(measured.borderWidth, `${palette.name}: guide must stay a 1px hairline`).toBe("1px");
+				expect(measured.borderWidth, `${palette.name}: guide must stay a 1px hairline`).toBe(hairline);
 				expect(measured.contrast, `${palette.name}: guide must be visible against the panel surface`).toBeGreaterThan(1.5);
 				guideReport.push({ palette: palette.name, ...measured });
 			}
@@ -260,12 +269,13 @@ test("file tree directory rows stick to the top while scrolling", async ({ windo
 				const panel = document.querySelector(".files-panel") as HTMLElement;
 				const panelRect = panel.getBoundingClientRect();
 				const panelTop = panelRect.top;
+				// CSS Color 4 的计算值不一定是 rgb()，让渲染器解析真实 alpha。
+				const ctx = document.createElement("canvas").getContext("2d")!;
 				const alphaOf = (color: string) => {
-					const parts = color
-						.match(/rgba?\(([^)]+)\)/)?.[1]
-						.split(",")
-						.map((part) => part.trim());
-					return parts ? (parts.length === 4 ? Number(parts[3]) : 1) : null;
+					ctx.clearRect(0, 0, 1, 1);
+					ctx.fillStyle = color;
+					ctx.fillRect(0, 0, 1, 1);
+					return ctx.getImageData(0, 0, 1, 1).data[3] / 255;
 				};
 				const rowByName = (name: string) => Array.from(document.querySelectorAll<HTMLElement>(".files-panel .file-node-row.directory")).find((row) => row.querySelector(".file-node-name")?.textContent === name);
 				const anchor = Array.from(document.querySelectorAll<HTMLElement>(".files-panel .file-node-row")).find((row) => row.textContent?.includes(input.anchorFile));

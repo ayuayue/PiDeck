@@ -59,6 +59,7 @@ export default function DocPreview(props: { bytes: Uint8Array }) {
 			}}
 		>
 			{/* mountMsDoc 会往容器里写入 <style> 与 .msdoc-root 正文，自管内部滚动。 */}
+			{/* scroll-ok: text——第三方解析器输出的单个文档，非可拆分的重复消息行。 */}
 			<div ref={bodyRef} className="h-full w-full overflow-auto" />
 			{rendering && !error && (
 				<div className="absolute inset-0 grid place-items-center bg-background/60">

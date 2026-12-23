@@ -2,12 +2,12 @@ import { test, expect } from "./mock-pi-fixture";
 import type { Page } from "@playwright/test";
 
 /**
- * 状态条「已运行」秒表（2026-10 用户反馈回归）。
+ * 状态条「本次共」秒表（2026-10 用户反馈回归）。
  *
  * 背景：本轮实时耗时原先挂在 TurnRow 末尾（LiveDuration），用户觉得「单独吊在
  * 最底部有点突兀」；现在与「正在执行命令…」收进状态条同一行，轮末只保留固定耗时。
  * 产品契约（真实 DOM，不扫源码）：
- * 1) 本轮进行中，状态条有「已运行 Ns」，且读数会增长（不是静态占位）；
+ * 1) 本轮进行中，输入区上方状态条有「本次共 Ns」，且读数会增长（不是静态占位）；
  * 2) 进行中**不能**同时在轮末显示秒表——同一个数字只能有一处；
  * 3) 本轮结束后状态条读数消失，轮末出现唯一的固定耗时。
  *
@@ -29,10 +29,10 @@ test("elapsed timer lives in the status bar only while the turn runs", async ({ 
 	await window.keyboard.type("SLOW 状态条秒表");
 	await window.keyboard.press("Enter");
 
-	// 1. 轮内：状态条出现「已运行」，并带解释性 title（悬停才知道数的是什么）
-	const elapsed = timeline.locator(".responding-fact", { hasText: "已运行" });
+	// 1. 轮内：状态条出现「本次共」，并带解释性 title（悬停才知道数的是什么）
+	const elapsed = window.locator(".responding-fact", { hasText: "本次共" });
 	await expect(elapsed).toBeVisible({ timeout: 15_000 });
-	await expect(elapsed).toHaveAttribute("title", /不含等待你回答的时长/);
+	await expect(elapsed).toHaveAttribute("title", /从本次会话激活或当前请求开始计时/);
 
 	// 读数必须真的在走：两次采样不同（SLOW 流约 4s，足够跨过整秒边界）
 	const firstReading = (await elapsed.textContent())?.trim() ?? "";
@@ -44,7 +44,7 @@ test("elapsed timer lives in the status bar only while the turn runs", async ({ 
 
 	// 3. 收尾：状态条读数消失，轮末出现且只出现一个固定耗时
 	await expect(timeline).toContainText("流式渲染验证完成", { timeout: 20_000 });
-	await expect(timeline.locator(".responding-suffix")).toHaveCount(0);
+	await expect(window.locator(".responding-suffix")).toHaveCount(0);
 	await expect(runningRow.locator("svg.lucide-clock")).toHaveCount(1, { timeout: 15_000 });
 	await expect(runningRow.locator("svg.lucide-clock + span")).toHaveText(/^\d+(\.\d)?[smh]/, { timeout: 10_000 });
 

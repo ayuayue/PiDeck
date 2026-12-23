@@ -31,7 +31,7 @@ const OUTPUT_CAP = 256 * 1024;
 
 /** 解析 CLI 参数。非法输入直接抛错（main 转成退出码 2），导出供单测。 */
 export function parsePreflightArgs(argv) {
-	const args = { only: new Set(), skip: new Set(), e2e: false, list: false, testConcurrency: 4 };
+	const args = { only: new Set(), skip: new Set(), e2e: false, e2eTimeoutMinutes: 30, list: false, testConcurrency: 4 };
 	for (let i = 0; i < argv.length; i++) {
 		const flag = argv[i];
 		if (flag === "--e2e") args.e2e = true;
@@ -43,12 +43,13 @@ export function parsePreflightArgs(argv) {
 				.filter(Boolean);
 			if (!ids.length) throw new Error(`${flag} 需要逗号分隔的泳道 id`);
 			for (const id of ids) (flag === "--only" ? args.only : args.skip).add(id);
-		} else if (flag === "--test-concurrency") {
+		} else if (flag === "--test-concurrency" || flag === "--e2e-timeout-minutes") {
 			const value = Number(argv[++i]);
-			if (!Number.isInteger(value) || value < 1) throw new Error("--test-concurrency 需要正整数");
-			args.testConcurrency = value;
+			if (!Number.isInteger(value) || value < 1) throw new Error(`${flag} 需要正整数`);
+			if (flag === "--test-concurrency") args.testConcurrency = value;
+			else args.e2eTimeoutMinutes = value;
 		} else {
-			throw new Error(`未知参数：${flag}（可用：--e2e --list --only <ids> --skip <ids> --test-concurrency <n>）`);
+			throw new Error(`未知参数：${flag}（可用：--e2e --e2e-timeout-minutes <n> --list --only <ids> --skip <ids> --test-concurrency <n>）`);
 		}
 	}
 	return args;
@@ -85,7 +86,7 @@ function releaseSteps() {
 }
 
 /** 泳道表。导出供单测断言（步骤脚本存在性、参数、e2e 开关）。 */
-export function buildLanes({ testConcurrency, e2e }) {
+export function buildLanes({ testConcurrency, e2e, e2eTimeoutMinutes = 30 }) {
 	const lanes = [
 		{
 			id: "typecheck",
@@ -123,7 +124,7 @@ export function buildLanes({ testConcurrency, e2e }) {
 		lanes.push({
 			id: "e2e",
 			label: "Playwright E2E（build:fast + e2e）",
-			timeoutMs: 30 * MIN,
+			timeoutMs: e2eTimeoutMinutes * MIN,
 			steps: [{ label: "npm run test:e2e", file: win32 ? "cmd.exe" : "npm", args: win32 ? ["/d", "/c", "npm", "run", "test:e2e"] : ["run", "test:e2e"] }],
 		});
 	}
@@ -261,7 +262,7 @@ async function main() {
 		process.exit(2);
 		return;
 	}
-	const allLanes = buildLanes({ testConcurrency: args.testConcurrency, e2e: args.e2e });
+	const allLanes = buildLanes({ testConcurrency: args.testConcurrency, e2e: args.e2e, e2eTimeoutMinutes: args.e2eTimeoutMinutes });
 	if (args.list) {
 		console.log(allLanes.map((lane) => `${lane.id} — ${lane.label}（${lane.steps.length} 步）`).join("\n"));
 		return;

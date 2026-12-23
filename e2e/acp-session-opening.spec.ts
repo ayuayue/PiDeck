@@ -8,7 +8,7 @@ const project = makeSeedProject("acp-opening");
 const tool = { id: "opening-codebuddy", name: "CodeBuddy", command: "pideck-e2e-not-installed", args: ["--acp"], enabled: true };
 test.use({
 	seedProjects: [project],
-	seedSettings: { acpEnabled: true, acpTools: [tool], sessionTabOpenMode: "permanent" },
+	seedSettings: { acpEnabled: true, acpShowDiscoveredSessions: true, acpTools: [tool], sessionTabOpenMode: "permanent" },
 	userDataRoot: async ({}, use) => {
 		const root = await mkdtemp(join(tmpdir(), "pideck-opening-"));
 		try {
@@ -23,6 +23,7 @@ test.use({
 				source: "pi",
 				environment: "native",
 				status: "active",
+				acpProvenance: "discovered",
 				acpToolId: tool.id,
 				acpSessionId: `native-${outcome}`,
 				acpOrigin: { namespace: "codebuddy", cwd: project.path },
@@ -76,8 +77,9 @@ test("ACP opening keeps discovered titles and places feedback above the composer
 			.dispatchEvent("click");
 		const tab = window.locator('[role="tab"][aria-selected="true"][data-session-id]');
 		await expect(tab).toContainText(`CodeBuddy ${outcome}`);
-		const opening = window.getByTestId("session-timeline-opening");
-		const indicator = window.locator(".session-v-composer .responding-indicator");
+		const session = window.locator(`[data-close-scope="session"][data-close-id="opening-${outcome}"]`);
+		const opening = session.getByTestId("session-timeline-opening");
+		const indicator = session.locator(".session-v-composer .responding-indicator");
 		try {
 			await expect(indicator).toBeVisible();
 		} catch (error) {
@@ -85,11 +87,12 @@ test("ACP opening keeps discovered titles and places feedback above the composer
 			throw new Error(`Opening feedback missing for ${outcome}; activations=${JSON.stringify(activations)}; rendererErrors=${JSON.stringify(diagnostics)}; cause=${String(error)}`);
 		}
 		await expect(opening).toHaveCount(0);
-		const composer = await window.locator(".composer .rich-input").elementHandle();
+		const editor = session.locator(".composer .rich-input");
+		const composer = await editor.elementHandle();
 		expect(composer).not.toBeNull();
 		const geometry = await indicator.evaluate((element) => {
 			const bounds = element.getBoundingClientRect();
-			const composerBounds = element.closest(".session-v-composer")!.querySelector(".composer")!.getBoundingClientRect();
+			const composerBounds = element.closest(".composer")!.querySelector(".composer-box")!.getBoundingClientRect();
 			return { indicatorBottom: bounds.bottom, composerTop: composerBounds.top };
 		});
 		expect(geometry.indicatorBottom).toBeLessThanOrEqual(geometry.composerTop);
@@ -103,7 +106,7 @@ test("ACP opening keeps discovered titles and places feedback above the composer
 			await expect(opening).toHaveCount(0);
 			await expect(window.getByTestId("session-acp-restore-strip")).toBeVisible();
 			await expect(window.getByTestId("session-acp-restore-strip").locator(".animate-pideck-spin")).toHaveCount(0);
-			expect(await window.locator(".composer .rich-input").evaluate((element, original) => element === original, composer)).toBe(true);
+			expect(await editor.evaluate((element, original) => element === original, composer)).toBe(true);
 			continue;
 		}
 		// coordinator publishes runtime-state after bind, before the replacement snapshot.
@@ -137,10 +140,10 @@ test("ACP opening keeps discovered titles and places feedback above the composer
 		}, outcome);
 		await expect(opening).toHaveCount(0);
 		await expect(tab).toContainText(`CodeBuddy ${outcome}`);
-		if (outcome === "empty") await expect(window.locator(".session-start-surface")).toBeVisible();
+		if (outcome === "empty") await expect(session.locator(".session-start-surface")).toBeVisible();
 		else {
-			await expect(window.locator(".message-timeline")).toContainText(outcome === "failure" ? "Opening restore failed" : "Restored history content");
-			expect(await window.locator(".composer .rich-input").evaluate((element, original) => element === original, composer)).toBe(true);
+			await expect(session.locator(".message-timeline")).toContainText(outcome === "failure" ? "Opening restore failed" : "Restored history content");
+			expect(await editor.evaluate((element, original) => element === original, composer)).toBe(true);
 		}
 	}
 });

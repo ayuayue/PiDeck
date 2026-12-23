@@ -21,17 +21,33 @@ test("Codex wait notice counts down, withdraws on progress and responds only for
 			responses.push(input);
 		});
 	});
-	const show = async (requestId: string | null, actionable = false) => {
+	const emitWaitState = async (requestId: string | null, actionable: boolean) => {
 		await app.evaluate(
-			({ BrowserWindow }, { binding, requestId, actionable }) => {
+			({ BrowserWindow }, { binding, requestId, actionable, backend }) => {
 				const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.webContents.getURL().includes("selection-tool"));
-				const send = (sourceChannel: string, payload: unknown) => win?.webContents.send("sessions:runtime-event", { kind: "event", ...binding, sourceChannel, payload });
-				send("agents:state", { status: "running", backend: "acp" });
+				if (!win || win.isDestroyed()) return;
+				const send = (sourceChannel: string, payload: unknown) => win.webContents.send("sessions:runtime-event", { kind: "event", ...binding, sourceChannel, payload });
+				send("agents:state", { status: "running", backend });
 				const codexWait = requestId ? { requestId, actionable, phase: "model", deadline: Date.now() + 60_000, lastProgressAt: Date.now() - 540_000 } : null;
 				send("agents:runtime-state", { state: { isTurnActive: true, isStreaming: true, codexWait } });
 			},
-			{ binding, requestId, actionable },
+			{ binding, requestId, actionable, backend: runtime.backend ?? "pi" },
 		);
+	};
+	let activeNotice: { requestId: string; actionable: boolean } | undefined;
+	let activeNoticePump: NodeJS.Timeout | undefined;
+	const show = async (requestId: string | null, actionable = false) => {
+		activeNotice = requestId ? { requestId, actionable } : undefined;
+		clearInterval(activeNoticePump);
+		activeNoticePump = undefined;
+		await emitWaitState(requestId, actionable);
+		// 真实 mock 的周期性 get_state 会把 synthetic turn 覆盖回 idle；本用例注入期间
+		// 持续保持当前 attempt，测的是倒计时/撤回/响应，而不是 mock 的普通回合生命周期。
+		if (activeNotice)
+			activeNoticePump = setInterval(() => {
+				const current = activeNotice;
+				if (current) void emitWaitState(current.requestId, current.actionable).catch(() => {});
+			}, 200);
 	};
 	const banner = window.getByRole("status").filter({ hasText: "等待模型回复" });
 	await show("half");

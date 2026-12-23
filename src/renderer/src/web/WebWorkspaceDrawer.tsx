@@ -27,7 +27,10 @@ export function WebWorkspaceDrawer(props: { projectId: string; open: boolean; on
 			<div className={cn("absolute inset-0 bg-black/30 transition-opacity", props.open ? "opacity-100" : "opacity-0")} onClick={props.onClose} />
 			<aside
 				data-workspace-drawer=""
-				className={cn("absolute inset-y-0 right-0 flex w-[min(400px,calc(100vw-var(--space-12)))] flex-col border-l border-border bg-background pt-[max(var(--space-3),env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] shadow-xl transition-transform duration-200", props.open ? "translate-x-0" : "translate-x-full")}
+				className={cn(
+					"absolute inset-y-0 right-0 flex w-[min(400px,calc(100vw-var(--space-12)))] flex-col border-l border-border bg-background pt-[max(var(--space-3),env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] shadow-xl transition-transform duration-200",
+					props.open ? "translate-x-0" : "translate-x-full",
+				)}
 				aria-label={t("web.workspaceDrawer")}
 			>
 				<div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">

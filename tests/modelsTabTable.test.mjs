@@ -232,7 +232,7 @@ test("cost config opens in a Dialog per model", () => {
 	// Dialog 的 open 表达式可能被格式化换行：\s* 容忍。
 	assert.match(tableSource, /<Dialog\s+open=\{costDialogIndex ===/);
 	// 计费弹窗加宽（sm:max-w-3xl）以容纳梯度计费表格，Dialog 内两列排布
-	assert.match(tableSource, /<DialogContent className="sm:max-w-3xl">/);
+	assert.match(tableSource, /<DialogContent className="[^"\n]*sm:max-w-3xl">/);
 	assert.match(tableSource, /config\.modelCost/);
 	assert.match(tableSource, /config\.advancedPreservedModel/);
 	// 计费输入框保持原 field 布局 class（CSS 保留），Dialog 内两列排布

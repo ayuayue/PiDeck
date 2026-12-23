@@ -3,6 +3,17 @@ import { parseContextBreakdownProjection, parseContextPressureProjection, parseS
 import { parseDshTeamProjection } from "../dshTeamProjection";
 import type { DshAgentRuntime } from "./dshAgentRuntime";
 
+/** session.list 的 title 投影是 host 权威标题；create attach 与 restart 共用，避免重启回退草稿名。 */
+export function readDshListProjection(projections: unknown) {
+	const { values, asOfSeq } = (projections ?? {}) as { values?: unknown; asOfSeq?: unknown };
+	const title = values !== null && typeof values === "object" ? (values as Record<string, unknown>).title : undefined;
+	return {
+		values,
+		title: typeof title === "string" && title.trim() ? title.trim() : undefined,
+		seq: typeof asOfSeq === "number" && Number.isSafeInteger(asOfSeq) && asOfSeq >= -1 ? asOfSeq : undefined,
+	};
+}
+
 export const DSH_PROJECTION_KEYS = ["contextPressure", "contextBreakdown", "tokenUsage", "sessionStats", "todos", "inbox", "agentTeam"];
 
 /**
@@ -31,7 +42,7 @@ function isZeroContextPressure(value: NonNullable<DshAgentRuntime["contextPressu
 }
 
 /** 对齐 DSH web ProjectionValueStore：每个 projection key 独立按 seq higher-seq-wins。 */
-function acceptsDshProjectionFrame(runtime: DshAgentRuntime, key: string, rawSeq: unknown): boolean {
+export function acceptsDshProjectionFrame(runtime: DshAgentRuntime, key: string, rawSeq: unknown): boolean {
 	const lastSeq = runtime.projectionSeq.get(key);
 	if (rawSeq === undefined) return lastSeq === undefined;
 	if (typeof rawSeq !== "number" || !Number.isSafeInteger(rawSeq) || rawSeq < 0) return false;

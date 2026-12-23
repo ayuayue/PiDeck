@@ -28,6 +28,8 @@ const HISTORY_BODY = "历史模板正文：这段只该进模型上下文。";
 
 test.use({
 	seedProjects: [seedProject],
+	// 首发前没有会话 runtime，显式启用本用例验证的 standby 命令预览。
+	seedSettings: { standbyRuntimeEnabled: true },
 	mockSessionInProject: true,
 	// 预置一条「已经落盘」的历史消息：用户消息就是自包含模板块（真机上 pi 收到的形态）。
 	// 用它验证**从磁盘还原 chip** —— 也就是用户报的那个症状（暂停/重载后整段展开）。

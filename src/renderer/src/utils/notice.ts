@@ -148,7 +148,19 @@ function ensureFallbackHost() {
 	host.setAttribute("aria-live", "polite");
 	// 与 sonner 的 top-right 位置和宽度保持一致；兜底只在 Toaster 尚未挂载时短暂使用，
 	// 也必须限制超长标题，否则首屏异常提示会再次撑成横条。
-	host.style.cssText = ["position:fixed", "top:calc(var(--window-drag-height, 0px) + var(--space-3))", "right:var(--space-4)", "z-index:2147483000", "display:flex", "flex-direction:column", "align-items:flex-end", "gap:var(--space-2)", "pointer-events:none", "width:min(420px, calc(100vw - var(--space-8)))", "-webkit-app-region:no-drag"].join(";");
+	host.style.cssText = [
+		"position:fixed",
+		"top:calc(var(--window-drag-height, 0px) + var(--space-3))",
+		"right:var(--space-4)",
+		"z-index:2147483000",
+		"display:flex",
+		"flex-direction:column",
+		"align-items:flex-end",
+		"gap:var(--space-2)",
+		"pointer-events:none",
+		"width:min(420px, calc(100vw - var(--space-8)))",
+		"-webkit-app-region:no-drag",
+	].join(";");
 	document.body.appendChild(host);
 	fallbackHost = host;
 	return host;

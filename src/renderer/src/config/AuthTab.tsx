@@ -259,7 +259,8 @@ export function AuthTab(props: {
 						</Button>
 					</div>
 					{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-					<div className="grid max-h-[var(--drawer-width)] grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-1 overflow-y-auto">
+					{/* 限高跟随视口：设置页关闭全局抽屉时 --drawer-width 为 0，借用会裁掉整组供应商。 */}
+					<div className="grid max-h-[min(20rem,50vh)] grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-1 overflow-y-auto">
 						{PRESET_PROVIDERS.map((provider) => {
 							const alreadyConfigured = allProviders.includes(provider.value);
 							const isSelected = selectedProvider === provider.value;
@@ -400,7 +401,9 @@ export function AuthTab(props: {
 							    display:contents 让根不生成盒子，折叠态零空档、展开态布局与原来一致。 */}
 							<Collapsible open={isExpanded} className="contents">
 								{/* 插入指示线：拖拽落点在上下哪侧就画在卡片哪侧；加粗 + 发光，落点一眼可见 */}
-								{providerReorder.dropTarget?.name === name && <span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_var(--space-2)_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />}
+								{providerReorder.dropTarget?.name === name && (
+									<span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_var(--space-2)_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />
+								)}
 								<div data-provider-head="" className="flex cursor-pointer items-center gap-2 rounded-t-lg px-3 py-2 transition-colors duration-fast hover:bg-bg-hover" onClick={() => props.onToggleAuth(name)}>
 									{/* 拖拽手柄：draggable 只落在手柄上，避免抢整行点击展开；聚焦手柄后 ↑/↓ 也可微调（键盘接线在 hook 的 gripProps 里） */}
 									<Button variant="ghost" size="icon-sm" className="size-6 shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing" title={t("config.dragProvider")} {...providerReorder.gripProps(name)} onClick={(event) => event.stopPropagation()}>

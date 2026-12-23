@@ -5,6 +5,7 @@ import test from "node:test";
 const projectTree = readFileSync("src/renderer/src/components/sidebar/ProjectTree.tsx", "utf8");
 const worktreeTree = readFileSync("src/renderer/src/components/sidebar/WorktreeTree.tsx", "utf8");
 const webSidebar = readFileSync("src/renderer/src/web/WebSidebar.tsx", "utf8");
+const emptyProjectsState = readFileSync("src/renderer/src/components/sidebar/EmptyProjectsState.tsx", "utf8");
 const projectAvatar = readFileSync("src/renderer/src/components/sidebar/SidebarComponents.tsx", "utf8");
 const agentAvatar = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
 const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
@@ -24,14 +25,15 @@ test("no workspace projects renders an empty-state add-directory guide", () => {
 	// issue #149 同类反馈：新用户只有内置 Chat 时侧边栏此前不渲染「项目」分组，
 	// 只剩搜索行一个 24px + 图标，用户不知道可以添加自己的项目目录。
 	// 现在无工作区项目时渲染「项目」分组标题 + 空态引导卡片 + 显眼添加按钮。
-	assert.match(projectTree, /workspaceProjects\.length === 0 && \(/);
-	assert.match(projectTree, /t\("sidebar\.emptyProjectsTitle"\)/);
-	assert.match(projectTree, /t\("sidebar\.emptyProjectsDesc"\)/);
-	assert.match(projectTree, /border-dashed border-border-subtle/);
+	assert.match(projectTree, /workspaceProjects\.length === 0 && <EmptyProjectsState/);
+	assert.match(projectTree, /onAddLocal=\{\(\) => void props\.actions\.projects\.add\(\)\}/);
+	assert.match(emptyProjectsState, /t\("sidebar\.emptyProjectsTitle"\)/);
+	assert.match(emptyProjectsState, /emptyProjectsCopyKey\(props\.scope\)/);
+	assert.match(emptyProjectsState, /border-dashed border-border-subtle/);
 	// 2026-10 迁移：空态添加入口由裸按钮改为 AddProjectMenu（侧栏「+」同时提供本地目录与远端 SSH 两个入口）。
-	// 意图不变：空态必须仍有一个显眼入口，并且仍然接到同一个 actions.projects.add。
-	assert.match(projectTree, /<AddProjectMenu onAddLocal=\{\(\) => void props\.actions\.projects\.add\(\)\} labeled \/>/, "空态必须保留显眼的添加入口，且接到同一 actions.projects.add");
-	assert.doesNotMatch(projectTree, /onClick=\{\(\) => void props\.actions\.projects\.add\(\)\}/, "空态不得再直接绑定裸按钮的 onClick（添加入口已统一走 AddProjectMenu）");
+	// 引导卡片已拆至 EmptyProjectsState；本地添加入口由 ProjectTree 接线，保持同一 actions.projects.add。
+	assert.match(emptyProjectsState, /<AddProjectMenu onAddLocal=\{props\.onAddLocal\} labeled \/>/, "空态必须保留显眼的添加入口，并沿用父级传入的添加动作");
+	assert.doesNotMatch(emptyProjectsState, /onClick=\{\(\) => void props\.actions\.projects\.add\(\)\}/, "空态不得再直接绑定裸按钮的 onClick（添加入口已统一走 AddProjectMenu）");
 });
 
 test("all project rows omit aggregate running and history counts", () => {
@@ -74,8 +76,9 @@ test("AgentAvatar uses the same four status states", () => {
 
 test("Avatar status indicator keeps fixed geometry and semantic tokens", () => {
 	assert.match(foundation, /\.avatar-status-indicator \{/);
-	assert.match(foundation, /width: 11px/);
-	assert.match(foundation, /height: 11px/);
+	assert.match(foundation, /\.avatar-status-indicator \{[\s\S]*?width: var\(--font-size-micro\)/);
+	assert.match(foundation, /\.avatar-status-indicator \{[\s\S]*?height: var\(--font-size-micro\)/);
+	assert.match(foundation, /--font-size-micro: 11px/);
 	assert.match(foundation, /var\(--color-accent\)/);
 	assert.match(foundation, /var\(--color-warning\)/);
 	assert.match(foundation, /var\(--color-danger\)/);

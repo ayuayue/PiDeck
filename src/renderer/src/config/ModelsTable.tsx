@@ -476,6 +476,7 @@ export function ModelsTable(props: ModelsTableProps) {
 										<DialogHeader className="shrink-0">
 											<DialogTitle>{t("config.modelCost")}</DialogTitle>
 										</DialogHeader>
+										{/* scroll-ok: transient 单个模型的计费编辑弹窗，基础费率和可编辑阶梯需保留输入焦点。 */}
 										<div className="min-h-0 space-y-3 overflow-y-auto pr-1">
 											<div className="grid grid-cols-2 gap-2">
 												{(

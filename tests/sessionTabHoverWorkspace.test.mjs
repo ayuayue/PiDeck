@@ -31,7 +31,8 @@ test("Tab 右键菜单携带与 ⋯ 菜单同源的会话操作组", () => {
 });
 
 test("会话 Tab 的读屏名称保留标题和工作区", () => {
-	assert.match(sessionTabBody, /aria-label=\{workspaceName \? `\$\{title\} — \$\{workspaceName\}` : title\}/);
+	assert.match(sessionTabBody, /const ariaLabel = `\$\{workspaceName \? `\$\{title\} — \$\{workspaceName\}` : title\}/);
+	assert.match(sessionTabBody, /aria-label=\{ariaLabel\}/);
 });
 
 test("面包屑用次级项目名和中等字重标题区分层级，不铺底色或阴影", () => {

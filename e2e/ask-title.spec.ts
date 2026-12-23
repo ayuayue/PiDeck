@@ -22,7 +22,8 @@ test.beforeAll(async () => {
 		resolve: { alias: { "@": resolve("src/renderer/src"), "@shared": resolve("src/shared") } },
 		define: { __PIDECK_DEV_BUILD__: "false" },
 		optimizeDeps: { entries: ["e2e/fixtures/ask-title.html"] },
-		server: { host: "127.0.0.1", port: 0 },
+		// Playwright traces write HTML under the repo during parallel runs. Never reload this fixture for those files.
+		server: { host: "127.0.0.1", port: 0, watch: null, hmr: false },
 	});
 	await server.listen();
 	const address = server.httpServer?.address();

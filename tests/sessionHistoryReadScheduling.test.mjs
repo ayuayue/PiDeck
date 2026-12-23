@@ -34,5 +34,8 @@ test("warm history reload yields to the event loop between batches of tool resul
 	observe = true;
 	const { data } = await reader.readRecentMessages(path, 1);
 	assert.equal(parsed, rows.length);
-	assert.deepEqual(Array.from(data.messages, (message) => message.content), rows.map((row) => row.message.content));
+	assert.deepEqual(
+		Array.from(data.messages, (message) => message.content),
+		rows.map((row) => row.message.content),
+	);
 });

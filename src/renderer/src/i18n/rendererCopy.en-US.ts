@@ -6933,7 +6933,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"agent.tips.favoriteSession": "Right-click a session to save the whole session to Favorites; the page can filter to sessions",
 	"agent.tips.composerModes": "Switch plan / goal mode from the + menu; click the × on the chip to return to normal",
 	"agent.tips.multiSelect": "Hover one of your messages to multi-select and share text / Markdown / image",
-	"agent.tips.settingsExtras": "Settings include usage stats, desktop pet, phone connection and external connections (Feishu / WeChat)",
+	"agent.tips.settingsExtras": "Settings: usage stats, desktop pet, phone, and Feishu / WeChat integrations",
 	"agent.tips.memory": "Settings → 'Memory' shows what the agent learned; import, export or delete entries",
 	"agent.tips.sessionStatusPlacement": "Settings → 'Appearance' can move the todo, files and subagent strips to the right rail",
 	"agent.tips.moduleVisibility": "Settings → 'Appearance' hides unused modules and composer buttons; config and shortcuts stay",

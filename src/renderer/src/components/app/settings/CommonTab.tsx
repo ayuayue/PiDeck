@@ -199,7 +199,15 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 						</SelectContent>
 					</Select>
 				</SettingRow>
-				<SettingSwitchRow anchor="common-auto-session-title" title={t("settings.autoSessionTitle")} description={liteLocked("autoSessionTitle") ? t("settings.liteMode.locked") : t("settings.autoSessionTitleDesc")} checked={draft.autoSessionTitle ?? false} disabled={liteLocked("autoSessionTitle")} dirty={isDirty("autoSessionTitle")} onChange={(checked) => updateDraft({ autoSessionTitle: checked })} />
+				<SettingSwitchRow
+					anchor="common-auto-session-title"
+					title={t("settings.autoSessionTitle")}
+					description={liteLocked("autoSessionTitle") ? t("settings.liteMode.locked") : t("settings.autoSessionTitleDesc")}
+					checked={draft.autoSessionTitle ?? false}
+					disabled={liteLocked("autoSessionTitle")}
+					dirty={isDirty("autoSessionTitle")}
+					onChange={(checked) => updateDraft({ autoSessionTitle: checked })}
+				/>
 				<SettingRow
 					anchor="common-tps-display-mode"
 					title={
@@ -369,7 +377,15 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 
 			{/* 闲置 Agent 内存优化：自动释放长时间闲置的 agent 进程，降低多会话内存占用 */}
 			<SettingsSection id="settings-section-common-idle-agent" title={t("settings.idleAgentSection")} description={t("settings.idleAgentSectionDesc")}>
-				<SettingSwitchRow anchor="common-idle-agent-auto-release" title={t("settings.idleAgentAutoRelease")} description={liteLocked("idleAgentAutoRelease") ? t("settings.liteMode.locked") : t("settings.idleAgentAutoReleaseDesc")} checked={draft.idleAgentAutoRelease ?? true} disabled={liteLocked("idleAgentAutoRelease")} dirty={isDirty("idleAgentAutoRelease")} onChange={(checked) => updateDraft({ idleAgentAutoRelease: checked })} />
+				<SettingSwitchRow
+					anchor="common-idle-agent-auto-release"
+					title={t("settings.idleAgentAutoRelease")}
+					description={liteLocked("idleAgentAutoRelease") ? t("settings.liteMode.locked") : t("settings.idleAgentAutoReleaseDesc")}
+					checked={draft.idleAgentAutoRelease ?? true}
+					disabled={liteLocked("idleAgentAutoRelease")}
+					dirty={isDirty("idleAgentAutoRelease")}
+					onChange={(checked) => updateDraft({ idleAgentAutoRelease: checked })}
+				/>
 				<SettingSwitchRow
 					anchor="common-standby-runtime-enabled"
 					title={t("settings.standbyRuntimeEnabled")}

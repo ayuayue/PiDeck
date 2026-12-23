@@ -45,8 +45,8 @@ describe("设置链路契约", () => {
 		assert.match(store, /sessionStatusPlacement: "composer",/);
 		assert.match(store, /this\.settings\.sessionStatusPlacement = parseSessionStatusPlacement\(this\.settings\.sessionStatusPlacement\);/);
 		assert.match(store, /if \("sessionStatusPlacement" in safePatch && parseSessionStatusPlacement\(safePatch\.sessionStatusPlacement\) !== safePatch\.sessionStatusPlacement\) \{\s*delete safePatch\.sessionStatusPlacement;/);
-		// 丢弃必须发生在「空 patch 直接返回」之前，否则只含坏值的 patch 仍会触发一次写盘
-		assert.ok(store.indexOf("delete safePatch.sessionStatusPlacement") < store.indexOf("所有字段都被去重剔除后没有可写内容"));
+		// 非法字段在与持久化 patch 合并前剔除；实用行为由真实 SettingsStore 回归覆盖。
+		assert.doesNotMatch(store, /safePatch\.sessionStatusPlacement = parseSessionStatusPlacement/);
 	});
 
 	test("渲染层默认值与主进程一致", () => {

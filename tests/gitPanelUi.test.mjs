@@ -159,8 +159,8 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(panel, /const PANE_MIN_BODY_HEIGHT = 24/);
 		// 头部实际 h-8=32px；26px 旧预算会让折叠按钮被 overflow 裁切、视觉偏下
 		assert.match(panel, /const PANE_HEADER_HEIGHT = 32/);
-		assert.match(panel, /h-\[calc\(var\(--git-pane-height\)\+32px\)\]/);
-		assert.match(panel, /h-\[32px\]/);
+		assert.match(panel, /h-\[calc\(var\(--git-pane-height\)\+var\(--control-height-md\)\)\]/);
+		assert.match(panel, /h-\[var\(--control-height-md\)\]/);
 		assert.match(panel, /availableHeight - PANE_IDS\.length \* PANE_HEADER_HEIGHT/);
 		assert.match(panel, /Math\.min\(\s*requestedBefore,\s*startBeforeHeight \+ startAfterHeight - PANE_MIN_BODY_HEIGHT,?\s*\)/);
 		assert.match(panel, /flushPendingHeights\(\)/);
@@ -175,7 +175,8 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(i18n, /"git\.smartCommitPrompt"/);
 		assert.match(i18n, /"git\.smartCommitAlways"/);
 		assert.match(i18n, /"git\.smartCommitNever"/);
-		assert.match(graph, /min-w-\[48px\] flex-\[0_1_78px\]/);
+		assert.match(graph, /min-w-\[var\(--space-12\)\] flex-\[0_1_78px\]/);
+		assert.match(styles, /--space-12:\s*48px/);
 		assert.doesNotMatch(graph, /git-history-date/);
 		assert.doesNotMatch(graph, /selectedHash/);
 		assert.doesNotMatch(graph, /git-commit-detail/);

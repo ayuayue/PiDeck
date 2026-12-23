@@ -74,7 +74,7 @@ test("live turn duration lives in the status bar; the footer only shows the fixe
 	assert.match(cards, /elapsedRunMs\(runStartedAt, now, runFrozenAt\)/);
 	assert.match(cards, /className="responding-fact"/);
 	// 状态条只显示本轮进行中的读数（startedAt 由 SessionMessageTimeline 按轮传入）
-	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+	const timeline = readFileSync("src/renderer/src/components/session/SessionRespondingIndicator.tsx", "utf8");
 	assert.match(timeline, /runStartedAt=\{liveRunTiming\?\.startedAt\}/);
 });
 

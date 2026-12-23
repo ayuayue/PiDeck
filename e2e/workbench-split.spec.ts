@@ -25,7 +25,7 @@ test.use({
 
 /** 会话面板占工作台宽度比：split ≈0.48、maximize ≈0（会话面板收起） */
 async function sessionRatio(window: Page) {
-	const sessionBox = await window.locator(".workbench-session-pane").first().boundingBox();
+	const sessionBox = await window.locator(".workbench-stage-split > [data-panel] > .workbench-session-pane").boundingBox();
 	const stageBox = await window.locator(".workbench-stage-split").first().boundingBox();
 	if (!sessionBox || !stageBox || stageBox.width === 0) return 0;
 	return sessionBox.width / stageBox.width;

@@ -37,7 +37,7 @@ test("通知统一走 sonner 全局 toast（不再有 app-notice 锚点浮层）
 	const card = readFileSync("src/renderer/src/components/ui-shadcn/notice-toast.tsx", "utf8");
 	assert.match(card, /toast\.dismiss/);
 	// fallback toast must align with Sonner while leaving the custom title-bar drag region.
-	assert.match(notice, /"top:calc\(var\(--window-drag-height, 0px\) \+ 12px\)"/);
+	assert.match(notice, /"top:calc\(var\(--window-drag-height, 0px\) \+ var\(--space-3\)\)"/);
 	assert.doesNotMatch(notice, /"top:16px"/);
 	assert.match(notice, /common\.close/);
 

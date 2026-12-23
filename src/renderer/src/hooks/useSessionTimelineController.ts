@@ -668,7 +668,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const {
 		jumpToMessage: navigateToMessage,
 		scrollJumpTargetIntoView,
-		settleJumpTarget,
 		findFallbackJumpRow,
 	} = useTimelineJumpNavigation({
 		ownerKey,
@@ -962,8 +961,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			setPendingJump(undefined);
 			// 折叠区里的命中节点不可见：落位退到所属轮次行（见 timeline/jumpTarget）
 			const target = resolveJumpScrollTarget(element);
-			scrollJumpTargetIntoView(timeline, target);
-			settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId);
+			scrollJumpTargetIntoView(timeline, target, targetNodeId);
 			highlightMessage(target, ownerKey);
 			clearTimelineReveal();
 			// 浏览钉交给 settleJumpTarget（收敛后钉到目标行）：这里的可见行快照
@@ -1017,8 +1015,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			// 退到包含它的那一轮，而不是报「跳不到」——用户至少落在正确的位置。
 			const fallbackRow = findFallbackJumpRow(pendingJump.value.messageId);
 			if (fallbackRow) {
-				scrollJumpTargetIntoView(timeline, fallbackRow);
-				settleJumpTarget(timeline, fallbackRow.dataset.messageId ?? pendingJump.value.messageId);
+				scrollJumpTargetIntoView(timeline, fallbackRow, pendingJump.value.messageId);
 				highlightMessage(fallbackRow, ownerKey);
 				return;
 			}
@@ -1043,27 +1040,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			return;
 		}
 		expandWindow(action.turns);
-	}, [
-		cachedEntry,
-		options.sessionId,
-		store,
-		clearTimelineReveal,
-		combinedMessages,
-		controllerEnabled,
-		expandWindow,
-		findFallbackJumpRow,
-		hasEarlierPages,
-		highlightMessage,
-		isLoadingMessagePage,
-		isSurfaceLoading,
-		loadMoreError,
-		loadMoreMessages,
-		ownerKey,
-		pendingJump,
-		scrollJumpTargetIntoView,
-		scrolledWindowTurns,
-		settleJumpTarget,
-	]);
+	}, [cachedEntry, options.sessionId, store, clearTimelineReveal, combinedMessages, controllerEnabled, expandWindow, findFallbackJumpRow, hasEarlierPages, highlightMessage, isLoadingMessagePage, isSurfaceLoading, loadMoreError, loadMoreMessages, ownerKey, pendingJump, scrollJumpTargetIntoView, scrolledWindowTurns]);
 
 	const isReadingRowFrozen = useCallback(() => restorePhase === "complete" && browsePinFrozenRef.current && !pendingJumpRef.current && !jumpAnchorMessageId, [jumpAnchorMessageId, restorePhase]);
 	return {

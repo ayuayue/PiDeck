@@ -1,3 +1,5 @@
+import type { ElectronApplication, Locator, Page } from "@playwright/test";
+import type { McpConfigSnapshot } from "../src/shared/types/mcp";
 import { test, expect } from "./fixtures";
 
 const HOST = "11111111-1111-4111-8111-111111111111";
@@ -32,10 +34,9 @@ type RemoteFixtureState = {
 
 test.use({ seedPiAgent: { models: { providers: { localOnly: { baseUrl: "https://local.invalid", api: "openai-completions", models: [{ id: "local-model" }] } } }, settings: {}, auth: {} } });
 
-test("SSH 共享表单、模型目录、源文件保存及主机隔离", async ({ app, window }, testInfo) => {
-	test.setTimeout(150_000);
-	const errors: string[] = [];
-	window.on("pageerror", (error) => errors.push(error.message));
+test.beforeEach(async ({ app, window }) => {
+	// 等主进程注册完产品 IPC，再替换隔离实例的处理器。
+	await expect(window.getByRole("button", { name: "设置", exact: true })).toBeVisible({ timeout: 30_000 });
 	// Replace only SSH IPC in the isolated Electron main process. No SSH socket or real profile is used.
 	await app.evaluate(
 		({ ipcMain }, { host, other }) => {
@@ -179,23 +180,24 @@ test("SSH 共享表单、模型目录、源文件保存及主机隔离", async (
 			ipcMain.handle("remote:pi-mcp", (_event, hostId: string, input: Record<string, unknown>) => {
 				if (hostId !== host && hostId !== other) throw new Error("REMOTE_MCP_TARGET_INVALID");
 				mcpState.calls.push({ hostId, input: structuredClone(input) });
-				const home = hostId === host ? "/home/ssh-fixture-1" : "/home/ssh-fixture-2";
+				const home = state.resources[hostId].home;
 				if (input.action === "facts") return { action: "facts", home, piVersion: "1.5.2" };
-				if (input.action === "snapshot")
-					return {
-						action: "snapshot",
-						snapshot: {
-							writablePath: home + "/.pi/agent/mcp.json",
-							writableFile: { mcpServers: { docs: { url: "https://remote.invalid/mcp" } } },
-							writableRaw: "{}\n",
-							revision: version(hostId, "mcp.json"),
-							layers: [{ kind: "pi-agent", path: home + "/.pi/agent/mcp.json", exists: true, writable: true }],
-							servers: [{ name: "docs", state: "unknown" }],
-							invalidServers: [],
-							lowerLayerNames: [],
-							oauthCredentialNames: [],
-						},
+				if (input.action === "snapshot") {
+					const writablePath = `${home}/.pi/agent/mcp.json`;
+					const writableFile = { mcpServers: { docs: { url: "https://remote.invalid/mcp" } } };
+					const snapshot: McpConfigSnapshot = {
+						writablePath,
+						writableFile,
+						writableRaw: JSON.stringify(writableFile, null, 2) + "\n",
+						revision: version(hostId, "mcp.json"),
+						layers: [{ kind: "pi-agent", path: writablePath, exists: true, writable: true }],
+						servers: [{ name: "docs", definition: writableFile.mcpServers.docs, originPath: writablePath, originScope: "pi-agent", ownedByWritable: true }],
+						invalidServers: [],
+						lowerLayerNames: [],
+						oauthCredentialNames: [],
 					};
+					return { action: "snapshot", snapshot };
+				}
 				if (input.action === "save") return { action: "save", valid: true, revision: version(hostId, "mcp.json") };
 				if (input.action === "list") return { action: "list", report: { servers: [{ name: "docs", state: "connected" }], errors: [] } };
 				if (input.action === "login") return { action: "login", ok: true, output: "authorized" };
@@ -210,19 +212,48 @@ test("SSH 共享表单、模型目录、源文件保存及主机隔离", async (
 		},
 		{ host: HOST, other: OTHER },
 	);
-	await expect(window.getByRole("button", { name: "设置", exact: true })).toBeVisible({ timeout: 30_000 });
-	await window.evaluate(() => {
+});
+
+async function openConfig(window: Page, initialHostId?: string) {
+	await window.evaluate((hostId) => {
 		localStorage.setItem("pideck-config-last-tab", "config:models");
 		localStorage.setItem("pideck-config-backend-pane", "pi");
 		localStorage.setItem("pideck:command-palette-onboarding", "1");
-		localStorage.removeItem("pideck-config-last-target");
-	});
+		if (hostId) localStorage.setItem("pideck-config-last-target", JSON.stringify({ kind: "ssh", hostId }));
+		else localStorage.removeItem("pideck-config-last-target");
+	}, initialHostId);
 	await window.reload();
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
 	await window.getByRole("button", { name: "设置", exact: true }).click();
 	const settings = window.locator(".settings-modal");
 	await settings.getByRole("tab", { name: "配置管理", exact: true }).click();
-	const layout = settings.locator(".config-layout");
+	return { settings, layout: settings.locator(".config-layout") };
+}
+
+async function expectHostMcp(app: ElectronApplication, layout: Locator) {
+	await layout.getByRole("tab", { name: "MCP", exact: true }).click();
+	const panel = layout.getByRole("tabpanel", { name: "MCP", exact: true });
+	await expect(panel).toBeVisible();
+	await expect(layout.locator(".config-raw-tab:visible")).toHaveCount(0);
+	const calls = () => app.evaluate(() => Reflect.get(globalThis, "remoteMcpFixture").calls as Array<{ hostId: string; input: { action: string } }>);
+	await expect.poll(calls).toContainEqual({ hostId: HOST, input: { action: "snapshot" } });
+	await expect(panel.getByText("/home/ssh-fixture-1/.pi/agent/mcp.json")).toBeVisible({ timeout: 30_000 });
+	expect((await calls()).every((call) => call.hostId === HOST)).toBe(true);
+}
+
+// 区分首次挂载时的 SSH 快照与从本机切换后对常驻 MCP 面板的刷新。
+test("恢复已选 SSH 环境时 MCP 表单显示该主机的配置路径", async ({ app, window }) => {
+	const { settings, layout } = await openConfig(window, HOST);
+	await expect(settings.getByTestId("config-environment-status")).toHaveAttribute("data-kind", "ssh");
+	await expectHostMcp(app, layout);
+});
+
+test("SSH 共享表单、模型目录、源文件保存及主机隔离", async ({ app, window }, testInfo) => {
+	test.setTimeout(150_000);
+	const errors: string[] = [];
+	window.on("pageerror", (error) => errors.push(error.message));
+	const { settings, layout } = await openConfig(window);
+	await expect(settings.getByTestId("config-environment-status")).toHaveAttribute("data-kind", "local");
 	await settings.getByTestId("config-env-trigger").click();
 	await window.getByTestId(`config-env-ssh-${HOST}`).click();
 	await expect(window.getByTestId("config-env-menu")).toBeHidden();
@@ -308,11 +339,7 @@ test("SSH 共享表单、模型目录、源文件保存及主机隔离", async (
 	await settings.getByRole("button", { name: "保存", exact: true }).first().click();
 	await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, "remoteConfigFixture").writes.length)).toBe(4);
 	// MCP 页在 SSH 上也是同一套表单（不再是文本编辑器）：列表来自该主机的 mcp.json 快照。
-	await layout.getByRole("tab", { name: "MCP", exact: true }).click();
-	await expect(layout.getByText("/home/ssh-fixture-1/.pi/agent/mcp.json").first()).toBeVisible({ timeout: 30_000 });
-	await expect(layout.locator(".config-raw-tab:visible")).toHaveCount(0);
-	await expect.poll(() => app.evaluate(() => (Reflect.get(globalThis, "remoteMcpFixture") as { calls: Array<{ hostId: string; input: Record<string, unknown> }> }).calls.filter((call) => call.input.action === "snapshot").length)).toBeGreaterThan(0);
-	await expect.poll(() => app.evaluate(() => (Reflect.get(globalThis, "remoteMcpFixture") as { calls: Array<{ hostId: string }> }).calls.every((call) => call.hostId === "11111111-1111-4111-8111-111111111111"))).toBe(true);
+	await expectHostMcp(app, layout);
 
 	// Authentication uses the same form as local, but every mutation is bound to this host.
 	await layout.getByRole("tab", { name: "认证", exact: true }).click();
@@ -377,6 +404,8 @@ test("SSH 共享表单、模型目录、源文件保存及主机隔离", async (
 
 	await layout.getByRole("tab", { name: "模型", exact: true }).click();
 	await settings.getByTestId("config-env-trigger").click();
+	const beforeSwitch = await app.evaluate(() => (Reflect.get(globalThis, "remoteConfigFixture") as RemoteFixtureState).resourceCalls);
+	expect(beforeSwitch.every((call) => call.hostId === HOST)).toBe(true);
 	await window.getByTestId(`config-env-ssh-${OTHER}`).click();
 	await expect(window.getByTestId("config-env-menu")).toBeHidden();
 	await expect(layout.locator("[data-provider-head]").filter({ hasText: "remote2" })).toBeVisible();
@@ -408,7 +437,13 @@ test("SSH 共享表单、模型目录、源文件保存及主机隔离", async (
 	expect(typeof state.authWrites[0].entries[0].apiKey).toBe("string");
 	expect(state.authWrites[1].entries).toContainEqual({ provider: "remote1-copy", retain: true, source: "remote1" });
 	expect(state.authWrites[2].entries).toEqual([{ provider: "remote1", retain: true, source: "remote1" }]);
-	expect(state.resourceCalls.every((call) => call.hostId === HOST)).toBe(true);
+	// 切换主机后 MCP 重新探测接管扩展，只允许读取第二台主机的清单，不能把前一台的编辑写过去。
+	const nextCalls = state.resourceCalls.slice(beforeSwitch.length);
+	expect(nextCalls).toContainEqual(expect.objectContaining({ hostId: OTHER, input: expect.objectContaining({ action: "list" }) }));
+	for (const { hostId, input } of nextCalls) {
+		expect(hostId).toBe(OTHER);
+		expect(input.action === "list" || (input.action === "packages" && input.operation === "list")).toBe(true);
+	}
 	expect(state.resourceCalls.some((call) => call.input.action === "write" && String(call.input.content).includes("Edited remote skill body"))).toBe(true);
 	expect(state.probes.some((probe) => probe.hostId === HOST && probe.force)).toBe(true);
 	expect(errors).toEqual([]);

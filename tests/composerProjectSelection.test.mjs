@@ -131,6 +131,7 @@ function createEntrypointsHarness() {
 		{ id: "project-b", name: "B", path: "/b" },
 	];
 	const created = [];
+	const updated = [];
 	const selected = [];
 	const load = createTsSandbox({
 		stubs: {
@@ -144,6 +145,10 @@ function createEntrypointsHarness() {
 			"../../desktopApi": {
 				desktopApi: {
 					sessions: {
+						async updateRecord(id, patch) {
+							updated.push({ id, patch });
+							return { ...store.get(recordsAtom)[id], ...patch };
+						},
 						async createDraft(input) {
 							created.push(input);
 							return { id: "new-draft", status: "draft", ...input };
@@ -173,16 +178,18 @@ function createEntrypointsHarness() {
 	};
 	return {
 		created,
+		updated,
 		selected,
 		deps,
 		render(projectId) {
 			return host.render(() => useAppSessionEntrypoints({ ...deps, activeProjectId: projectId, activeProject: projects.find((project) => project.id === projectId) }));
 		},
 		setLateDraft(projectId) {
-			const draft = { id: "late-draft", projectId, status: "draft" };
+			const draft = { id: "late-draft", projectId, status: "draft", backend: "pi" };
 			deps.upsertSession(draft);
 			deps.lastCreatedDraftIdRef.current = draft.id;
 			store.set(currentSessionIdAtom, draft.id);
+			return draft;
 		},
 	};
 }
@@ -205,5 +212,26 @@ test("first send still reuses a same-project late draft instead of creating a gh
 	h.setLateDraft("project-b");
 	assert.equal(await next.ensureSessionForSend("renderer:guide-bootstrap"), "late-draft");
 	assert.equal(h.created.length, 0);
+	assert.deepEqual(h.selected, [{ projectId: "project-b", id: "late-draft" }]);
+});
+
+test("first send preserves a late draft's committed backend when the guide target is still empty", async () => {
+	const h = createEntrypointsHarness();
+	const next = h.render("project-b");
+	const late = h.setLateDraft("project-b");
+	h.deps.upsertSession({ ...late, backend: "dsh" });
+	assert.equal(await next.ensureSessionForSend("renderer:guide-bootstrap"), "late-draft");
+	assert.equal(h.created.length, 0);
+	assert.deepEqual(h.updated, [], "the already-updated DSH draft must not fall back to the old guide default pi");
+	assert.deepEqual(h.selected, [{ projectId: "project-b", id: "late-draft" }]);
+});
+
+test("first send carries the explicitly selected backend into a same-project late draft", async () => {
+	const h = createEntrypointsHarness();
+	const next = h.render("project-b");
+	h.setLateDraft("project-b");
+	assert.equal(await next.ensureSessionForSend("renderer:guide-bootstrap", { backend: "dsh" }), "late-draft");
+	assert.equal(h.created.length, 0);
+	assert.deepEqual(JSON.parse(JSON.stringify(h.updated)), [{ id: "late-draft", patch: { backend: "dsh", model: null, thinkingLevel: null } }]);
 	assert.deepEqual(h.selected, [{ projectId: "project-b", id: "late-draft" }]);
 });

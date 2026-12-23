@@ -43,6 +43,7 @@ function editorHarness(initialProps, find) {
 	const { CodeMirrorEditor } = loadTsCommonJs("src/renderer/src/components/app/CodeMirrorEditor.tsx", {
 		globals: {
 			navigator: { userAgent: "node-test" },
+			document: { addEventListener: () => {}, removeEventListener: () => {} },
 			window: {
 				location: { search: "", protocol: "file:" },
 				localStorage: { getItem: () => null, setItem: () => {} },
@@ -122,7 +123,7 @@ function viewerHarness(initialProps = {}, find) {
 		},
 		stubs: {
 			react: { ...host.react, lazy: () => "L" + ++lazyId, Suspense: "suspense" },
-			jotai: { useSetAtom: () => setPreflight },
+			jotai: { atom: (read, write) => ({ read, write }), useStore: () => ({ get: () => undefined }), useSetAtom: () => setPreflight },
 			...(find && { "../../utils/editorFindBridge": find.bridge }),
 			"../../i18n": { t: (key) => key },
 			"../../atoms/update-install-preflight": { updateInstallPreflightTasksAtom: {} },

@@ -34,7 +34,8 @@ function findEnvironmentDialogClassLine(source) {
 test("环境检测弹框 DialogContent 必须带视口高度上限", () => {
 	const line = findEnvironmentDialogClassLine(overlaySource);
 	assert.ok(line, "EnvironmentCheckDialog 的 DialogContent 不见了？检查 <DialogContent … environment-dialog 写法");
-	assert.match(line, /max-h-\[calc\(100vh-48px\)\]/, "DialogContent 缺 max-h-[calc(100vh-48px)]：内容超过一屏时弹框会溢出屏幕且无法滚动");
+	assert.match(line, /max-h-\[calc\(100vh-var\(--space-12\)\)\]/, "DialogContent 缺 max-h-[calc(100vh-var(--space-12))]：内容超过一屏时弹框会溢出屏幕且无法滚动");
+	assert.match(cssSource, /--space-12:\s*48px/, "--space-12 必须仍为 48px 视口边距");
 	assert.match(line, /overflow-hidden/, "DialogContent 需保持 overflow-hidden（内容滚动收在 body 层）");
 });
 

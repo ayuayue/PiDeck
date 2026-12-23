@@ -65,7 +65,8 @@ test("App routes project and Session selection through the command owner", () =>
 test("first Session send is request-addressed and restores rejected snapshots", () => {
 	assert.match(sessionSendSource, /requestId = crypto\.randomUUID\(\)/);
 	assert.match(sessionSendSource, /options\.sendPrompt\(\{/);
-	assert.match(sessionSendSource, /sendingSessionIdsRef\.current\.add\(sourceSessionId\)/);
+	assert.match(sessionSendSource, /if \(ownsSendLock\) activeSendRequestIdsRef\.current\.set\(sourceSessionId, requestId\)/);
+	assert.match(sessionSendSource, /activeSendRequestIdsRef\.current\.get\(sourceSessionId\) === requestId/);
 	assert.match(composerSendGuardsSource, /result\.delivery === "unknown"/);
 	assert.match(sessionSendSource, /\[message, current\]/);
 	assert.match(sessionSendSource, /\.\.\.imageSnapshot, \.\.\.current/);

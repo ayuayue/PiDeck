@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures";
 import { openSettings } from "./open-session";
+import { SETTINGS_TAB_LAYOUT } from "../src/renderer/src/components/app/settings/settingsTabLayout";
 
 /**
  * 设置页搜索：内容列顶部工具条输入 → 命中条目替换内容区 → 选中后切到对应 tab 并滚到锚点高亮。
@@ -42,7 +43,7 @@ test("settings navigation names its groups without adding keyboard stops", async
 	const labels = ["基础设置", "扩展与集成", "开发工具", "维护与诊断"];
 	await expect(sidebar.locator("span.text-micro")).toHaveText(labels);
 	// 侧栏 tab 总数 = SETTINGS_TAB_LAYOUT 条目数（videogen / acp / hostplugins 等随功能增补；云同步暂未上架）
-	await expect(sidebar.getByRole("tab")).toHaveCount(23);
+	await expect(sidebar.getByRole("tab")).toHaveCount(SETTINGS_TAB_LAYOUT.length);
 	for (const label of labels) await expect(sidebar.getByRole("tab", { name: label, exact: true })).toHaveCount(0);
 	await sidebar.getByRole("tab", { name: "外观设置", exact: true }).click();
 	await expect(sidebar.getByRole("tab", { name: "外观设置", exact: true })).toHaveAttribute("aria-selected", "true");

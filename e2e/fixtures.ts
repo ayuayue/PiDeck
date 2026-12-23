@@ -54,6 +54,7 @@ export const test = base.extend<AppFixture & { seedProjects: SeedProject[] | und
 	userDataRoot: async ({}, use) => {
 		const dir = mkdtempSync(join(tmpdir(), "pideck-e2e-"));
 		await use(dir);
+		if (process.env.PIDECK_E2E_KEEP) return;
 		// Electron/native-addon shutdown may finish a cache write just after app.close().
 		// Let Node retry the documented Windows transient errors, but still surface a
 		// persistent cleanup failure instead of silently leaving test profiles behind.

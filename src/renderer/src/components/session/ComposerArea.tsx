@@ -270,7 +270,9 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 											: composer.mode === "goal"
 												? t("app.composerGoalPlaceholder")
 												: composer.acpToolName
-													? t("app.composerAcpPlaceholder", { tool: composer.acpToolName })
+													? t("app.composerAcpPlaceholder", {
+															tool: composer.acpToolName,
+														})
 													: t("app.composerEnterPlaceholder")
 					}
 					onFocus={composer.editor.onFocus}
@@ -394,7 +396,14 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 											enhance={composerFeatureVisible("enhance") ? composer.enhance : undefined}
 											onChangeBackend={composer.changeBackend}
 											acpTool={composer.acpTool}
-											acpConfig={composer.backend === "acp" && acpConfig.options ? { options: acpConfig.options, onSet: (optionId, value) => void acpConfig.setOption(optionId, value) } : undefined}
+											acpConfig={
+												composer.backend === "acp" && acpConfig.options
+													? {
+															options: acpConfig.options,
+															onSet: (optionId, value) => void acpConfig.setOption(optionId, value),
+														}
+													: undefined
+											}
 											acpInitializing={composer.isAcpInitializing}
 											feishuIndicator={feishuIndicator}
 											securityControl={securityControl}
@@ -470,7 +479,15 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 							</footer>
 							{composer.previewImage ? <ImagePreviewModal image={composer.previewImage} onClose={composer.modals.closePreview} /> : null}
 							{composer.delivery.videoConfirmPending ? (
-								<ConfirmDialog title={t("videogen.confirm.title")} message={t("videogen.confirm.body", { model: composer.delivery.videoGenConfig.activeModel })} confirmLabel={t("videogen.confirm.ok")} onConfirm={() => composer.delivery.confirmVideoGen()} onCancel={() => composer.delivery.cancelVideoGen()} />
+								<ConfirmDialog
+									title={t("videogen.confirm.title")}
+									message={t("videogen.confirm.body", {
+										model: composer.delivery.videoGenConfig.activeModel,
+									})}
+									confirmLabel={t("videogen.confirm.ok")}
+									onConfirm={() => composer.delivery.confirmVideoGen()}
+									onCancel={() => composer.delivery.cancelVideoGen()}
+								/>
 							) : null}
 							{composer.sessionReference ? (
 								<SessionReferenceModal
