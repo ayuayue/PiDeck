@@ -2649,6 +2649,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"config.mcp.catalog.healthvietnamHint": "Read-only medical guides, knowledge graphs, and clinical and nutrition calculators. No sign-in required. For reference only, not for diagnosis. Do not send identifiable health information.",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma's official remote server: bring design context into your dev workflow. After saving, click Sign in above to authorize.",
+	"config.mcp.catalog.mint": "Mint",
+	"config.mcp.catalog.mintHint": "Mint's official remote server: generate, revise and download textured 3D models (GLB). Generation uses paid Mint Credits. After saving, click Sign in above to authorize.",
 	"config.mcp.catalog.lark": "Feishu (Lark)",
 	"config.mcp.catalog.larkHint": "Feishu's official OpenAPI server: docs, messages, calendar, bitables and more. Create a custom app on the Feishu Open Platform, obtain the App ID / App Secret, and grant the permissions you need.",
 	"config.mcp.catalog.larkAppId": "Feishu App ID",

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 289ec197a1f2a7f6dcab56d44e3d71be7c21d8d96bba80c34215941f3e553dd4（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 65f682576879343b2e02e58e1ac0dbceb97cd3a65b0b6930fda3ea0c96e3fd7e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2646,6 +2646,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.healthvietnamHint": "提供只讀醫學指南、知識圖譜及臨床和營養計算器，無需認證。僅供參考，不用於診斷。請勿傳送可識別個人身份的健康資訊。",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma 官方遠端服務：把設計稿上下文接入開發工作流。儲存後在狀態區點「登入」完成授權。",
+	"config.mcp.catalog.mint": "Mint",
+	"config.mcp.catalog.mintHint": "Mint 官方遠端服務：生成、修改並下載帶貼圖的 3D 模型（GLB）。生成會消耗付費的 Mint 點數（Credits）。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.lark": "飛書 (Lark)",
 	"config.mcp.catalog.larkHint": "飛書官方 OpenAPI 服務：雲文件、訊息、日曆、多維表格等。需在飛書開放平臺建立自建應用、獲取 App ID / App Secret 並開通所需權限後填入。",
 	"config.mcp.catalog.larkAppId": "飛書 App ID",

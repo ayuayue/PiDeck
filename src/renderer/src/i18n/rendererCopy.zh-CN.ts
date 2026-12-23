@@ -2639,6 +2639,8 @@ export const zhCN = {
 	"config.mcp.catalog.healthvietnamHint": "提供只读医学指南、知识图谱及临床和营养计算器，无需认证。仅供参考，不用于诊断。请勿发送可识别个人身份的健康信息。",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma 官方远程服务：把设计稿上下文接入开发工作流。保存后在状态区点「登录」完成授权。",
+	"config.mcp.catalog.mint": "Mint",
+	"config.mcp.catalog.mintHint": "Mint 官方远程服务：生成、修改并下载带贴图的 3D 模型（GLB）。生成会消耗付费的 Mint 点数（Credits）。保存后在状态区点「登录」完成授权。",
 	"config.mcp.catalog.lark": "飞书 (Lark)",
 	"config.mcp.catalog.larkHint": "飞书官方 OpenAPI 服务：云文档、消息、日历、多维表格等。需在飞书开放平台创建自建应用、获取 App ID / App Secret 并开通所需权限后填入。",
 	"config.mcp.catalog.larkAppId": "飞书 App ID",
