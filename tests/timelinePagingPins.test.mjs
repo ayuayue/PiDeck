@@ -3,7 +3,7 @@ import test from "node:test";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
 function setupPins() {
-	const load = createTsSandbox({ stubs: { react: { useCallback: (fn) => fn, useRef: (current) => ({ current }), useLayoutEffect() {}, useEffect() {} } } });
+	const load = createTsSandbox({ globals: { CSS: { escape: (value) => value } }, stubs: { react: { useCallback: (fn) => fn, useRef: (current) => ({ current }), useLayoutEffect() {}, useEffect() {} } } });
 	const { useTimelineScrollOwnership } = load("src/renderer/src/hooks/session/timeline/useTimelineScrollOwnership.ts");
 	const browsePinRef = { current: { messageId: "reading", expectedViewportTop: 16 } };
 	const browsePinFrozenRef = { current: true };
@@ -14,7 +14,7 @@ function setupPins() {
 		contentHeight: 6485,
 		clientHeight: 728,
 		get scrollHeight() {
-			return this.contentHeight + Number.parseFloat(reserve.style.height);
+			return Math.max(this.clientHeight, this.contentHeight + Number.parseFloat(reserve.style.height));
 		},
 		getClientRects: () => [{}],
 		querySelector: (selector) => (selector === "[data-history-scroll-reserve]" ? reserve : null),
@@ -38,6 +38,25 @@ function setupPins() {
 	return { hooks, writes, browsePinRef, browsePinFrozenRef, timeline, reserve, setTop: (top) => (rowTop = top) };
 }
 
+test("prepending keeps the trailing edge of a collapsed reply when the wrapper is re-keyed", () => {
+	const h = setupPins();
+	const row = (messageId, top, bottom) => ({
+		dataset: { messageId, collapsedHistoryReplyId: "same-reply" },
+		getBoundingClientRect: () => ({ top, bottom, height: bottom - top }),
+	});
+	let rows = [row("before", 16, 300)];
+	h.timeline.getBoundingClientRect = () => ({ top: 0 });
+	h.timeline.querySelectorAll = () => rows;
+	const request = {};
+	h.hooks.captureBrowsePin(false, { request, phase: "begin" });
+	h.hooks.captureBrowsePin(true, { request, phase: "apply" });
+	rows = [row("after", 300, 604)];
+	// A child layout effect can run before the controller consumes its page commit.
+	h.hooks.pinBrowseRow();
+	h.hooks.pinBrowseRow("older");
+	assert.deepEqual(h.writes, [304]);
+	assert.equal(h.browsePinRef.current.messageId, "after");
+});
 test("prepending without overlap expires the evicted reading pin before it can pull back a later frame", () => {
 	const h = setupPins();
 	h.hooks.pinBrowseRow("older");
@@ -62,6 +81,16 @@ test("a short history page keeps the reading row reachable without jumping a who
 	h.setTop(449);
 	h.hooks.pinBrowseRow("older");
 	assert.equal(h.reserve.style.height, "223px");
+	assert.equal(h.timeline.scrollHeight - h.timeline.clientHeight, 433);
+	assert.deepEqual(h.writes, [433]);
+});
+
+test("the viewport height floor does not steal part of the history anchor correction", () => {
+	const h = setupPins();
+	h.timeline.contentHeight = 684;
+	h.setTop(449);
+	h.hooks.pinBrowseRow("older");
+	assert.equal(h.reserve.style.height, "477px");
 	assert.equal(h.timeline.scrollHeight - h.timeline.clientHeight, 433);
 	assert.deepEqual(h.writes, [433]);
 });

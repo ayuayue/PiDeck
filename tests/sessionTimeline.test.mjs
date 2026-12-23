@@ -233,8 +233,12 @@ test("auto history load consumes engine intent without a competing scroll listen
 	assert.match(source, /if \(intent !== "up"\) return checkForwardBoundary\(true\)/);
 	assert.match(paging, /!newerEntryId \|\| loadMoreError/);
 	assert.match(paging, /if \(distance <= historyPageLead\(clientHeight, scrollHeight, "newer"\)\) warmNewerPage\(\)/);
-	assert.match(paging, /if \(distance <= \(early \? Math.max\(240, clientHeight \/ 2\) : 3\)\) loadNewerMessages\(\)/);
-	assert.match(source, /timeline\.scrollTop <= expandThreshold && hasMore/);
+	assert.match(paging, /if \(distance <= \(early && !diskPage \? Math.max\(240, clientHeight \/ 2\) : 3\)\) loadNewerMessages\(\)/);
+	assert.match(source, /isEarlierHistoryCommitEdge\(timeline\.scrollTop, expandThreshold, Boolean\(diskPage\)\) && hasMore/);
+	const { isEarlierHistoryCommitEdge } = loadTsCommonJs("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
+	assert.equal(isEarlierHistoryCommitEdge(381, 384, true), false);
+	assert.equal(isEarlierHistoryCommitEdge(1, 384, true), true);
+	assert.equal(isEarlierHistoryCommitEdge(381, 384, false), true);
 	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
 	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
 	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);

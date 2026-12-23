@@ -32,7 +32,7 @@ import {
 	type SessionScrollAnchor,
 } from "../atoms";
 import type { MessageScrollerScrollApi } from "../components/agents/message-scroller";
-import { historyPageLead } from "./timeline/autoExpandThreshold";
+import { historyPageLead, isEarlierHistoryCommitEdge } from "./timeline/autoExpandThreshold";
 import { shouldAutoExpandRenderWindow } from "./timeline/scrollHistoryPolicy";
 import { beginProgrammaticScroll, clearProgrammaticScroll, createProgrammaticScrollGuard, finishProgrammaticScrollFrame, isProgrammaticScrollActive } from "./timeline/programmaticScrollGuard";
 import type { BrowsePin } from "./timeline/browsePin";
@@ -874,7 +874,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 
 				// 短尾页没有滚动空间；引擎报告真实上滚意图后，由分页入口解除跟随。
 				const canBrowse = !autoScrollRef.current || (source === "input" && timeline.scrollHeight <= timeline.clientHeight);
-				if (timeline.scrollTop <= expandThreshold && hasMore && !isLoadingMessagePage && !loadMoreError && !pendingJumpRef.current && canBrowse) {
+				if (isEarlierHistoryCommitEdge(timeline.scrollTop, expandThreshold, Boolean(diskPage)) && hasMore && !isLoadingMessagePage && !loadMoreError && !pendingJumpRef.current && canBrowse) {
 					if (now - lastHistoryLoadAtRef.current < HISTORY_AUTO_LOAD_COOLDOWN_MS) return;
 					lastHistoryLoadAtRef.current = now;
 					escapeAutoScroll();
@@ -882,7 +882,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				}
 			});
 		},
-		[captureBrowsePin, controllerEnabled, escapeAutoScroll, expandWindowBatched, hasEarlierPages, hasNewerPages, isLoadingMessagePage, loadMoreError, loadMoreMessages, checkForwardBoundary, ownerKey, setAutoScrollFromScroller],
+		[captureBrowsePin, controllerEnabled, diskPage, escapeAutoScroll, expandWindowBatched, hasEarlierPages, hasNewerPages, isLoadingMessagePage, loadMoreError, loadMoreMessages, checkForwardBoundary, ownerKey, setAutoScrollFromScroller],
 	);
 
 	useLayoutEffect(() => {
@@ -1105,7 +1105,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		readPinnedMessageIds,
 		isReadingRowFrozen,
 		settleFrozenRow: () => {
-			if (browsePinFrozenRef.current && !pendingJumpRef.current) pinBrowseRow();
+			if (browsePinFrozenRef.current && !pendingJumpRef.current && !loadMoreAnchorRef.current) pinBrowseRow();
 		},
 		jumpAnchorMessageId,
 		/** 跳转在途：渲染层据此暂停贴底窗口压缩（流式期间点刻度时目标轮必须能挂上）。 */

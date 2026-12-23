@@ -71,11 +71,14 @@ test("zero turn-window keeps the entire loaded set available to the virtualizer"
 	);
 });
 
-test("history lead gives long pages a viewport without paging on short local drags", () => {
-	const { historyPageLead } = compile("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
+test("history read lead is separately sized from the point where a page is shown", () => {
+	const { historyPageLead, isEarlierHistoryCommitEdge } = compile("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
 	assert.equal(historyPageLead(680, 2331, "older"), 272);
-	assert.equal(historyPageLead(960, 4799, "newer"), 240);
-	for (const direction of ["older", "newer"]) assert.equal(historyPageLead(960, 4800, direction), 960);
+	assert.equal(historyPageLead(960, 4800, "older"), 960);
+	for (const height of [4799, 4800]) assert.equal(historyPageLead(960, height, "newer"), 1920);
+	assert.equal(isEarlierHistoryCommitEdge(24, 960, true), false);
+	assert.equal(isEarlierHistoryCommitEdge(0, 960, true), true);
+	assert.equal(isEarlierHistoryCommitEdge(24, 960, false), true);
 });
 
 test("resolveAutoExpandThreshold scales with viewport but floors at 120px", () => {

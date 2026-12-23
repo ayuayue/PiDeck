@@ -2176,6 +2176,54 @@ test("scroll pages retain nine turns and can reverse direction at either edge", 
 	);
 });
 
+test("prepending a visible reply fragment marks its join without rewriting source messages", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session";
+	const part = (id) => ({ id, role: "tool", text: id, meta: { entryId: id, historyReplyId: "reply" } });
+	const older = part("older");
+	const painted = part("painted");
+	const original = [painted, part("latest")];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "disk", messages: original, page: { total: 3, nextBefore: 1, nextBeforeEntryId: "painted" } });
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const actual = store.set(atoms.prependSessionMessagePageAtom, { sessionId, before: 1, scrolling: true, visibleMessageIds: ["painted"], expectedRevision: entry().revision, page: { total: 3, messages: [older], nextBefore: null } });
+	assert.equal(actual, true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => [m.id, m.meta.historyViewportSeam === true]),
+		[
+			["older", false],
+			["painted", true],
+			["latest", false],
+		],
+	);
+	assert.equal(painted.meta.historyViewportSeam, undefined);
+});
+test("disk paging can temporarily retain the visible turns outside the normal nine-turn window", () => {
+	const atoms = loadAtoms();
+	const all = Array.from({ length: 40 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", text: "body", meta: { entryId: "e" + i } }));
+	const sessionId = "session";
+	const store = createStore();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "disk", messages: all.slice(22), page: { total: 40, nextBefore: 22, nextBeforeEntryId: "e22" } });
+	assert.equal(store.set(atoms.prependSessionMessagePageAtom, { sessionId, before: 22, expectedRevision: entry().revision, scrolling: true, visibleMessageIds: ["m38", "m39"], page: { total: 40, messages: all.slice(18, 22), nextBefore: 18, nextBeforeEntryId: "e18" } }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		all.slice(18).map((m) => m.id),
+	);
+	assert.equal(entry().page.nextBeforeEntryId, "e18");
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "disk", messages: all.slice(18, 36), page: { total: 40, nextBefore: 18, nextBeforeEntryId: "e18", nextAfterEntryId: "e35" } });
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId, afterEntryId: "e35", expectedRevision: entry().revision, scrolling: true, visibleMessageIds: ["msg-thinking-m19", "m20"], page: { total: 40, messages: all.slice(36), nextBefore: 36 } }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		all.slice(19).map((m) => m.id),
+	);
+	assert.equal(entry().page.nextBeforeEntryId, "e19");
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+});
+
 test("forward disk paging evicts complete turns and retains the previous cursor", () => {
 	const atoms = loadAtoms(),
 		store = createStore();

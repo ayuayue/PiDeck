@@ -12,6 +12,7 @@ import { historyPageLead } from "../../timeline/autoExpandThreshold";
 import { planLoadMorePinSteps, shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPolicy";
 import { beginHistoryPageTrace, type HistoryPageCommitTrace } from "./historyPageTrace";
 import type { PageFailure } from "./sessionTimelineControllerContract";
+import { readHistoryViewportMessageIds } from "./timelineSurfacePolicy";
 /** 顶部插入锚点（数据翻页 / turn 窗口展开共用）：主 hook 的消费 effect 读它补位移。 */
 export type TimelinePrependAnchor = {
 	height: number;
@@ -33,8 +34,17 @@ export interface TimelineHistoryPagingPorts {
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
-	prependMessagePage: (input: { sessionId: string; before: number; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => boolean;
-	appendMessagePage: (input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace }; remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } } }) => boolean;
+	prependMessagePage: (input: { sessionId: string; before: number; scrolling?: boolean; visibleMessageIds?: readonly string[]; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => boolean;
+	appendMessagePage: (input: {
+		sessionId: string;
+		afterEntryId: string;
+		scrolling?: boolean;
+		visibleMessageIds?: readonly string[];
+		expectedRevision: number;
+		page: SessionMessagePage;
+		traceCapture?: { commit?: HistoryPageCommitTrace };
+		remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } };
+	}) => boolean;
 	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; replace?: boolean; before?: number | null; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
@@ -272,7 +282,9 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					}
 					// 只给确实提交的页面补偿，拒绝的写入不能留下一枚偏移后的钉行。
 					const applied = flushSync(() => {
-						const accepted = diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", expectedRevision, page, traceCapture }) : prependHistoryPage({ sessionId, before, expectedRevision, page });
+						const accepted = diskPage
+							? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", visibleMessageIds: source === "scroll" ? readHistoryViewportMessageIds(timelineRef.current) : undefined, expectedRevision, page, traceCapture })
+							: prependHistoryPage({ sessionId, before, expectedRevision, page });
 						if (accepted && source === "scroll") {
 							captureBrowsePin(true, { request, phase: "apply" });
 							loadMoreAnchorRef.current = { ownerKey: requestOwnerKey, value: { direction: "older", generation: request.generation } };
@@ -381,7 +393,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
 				}
 				const remainder: { value?: { cursor: string; revision: number; page: SessionMessagePage } } = {};
-				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
+				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: diskPage ? readHistoryViewportMessageIds(timelineRef.current) : undefined, afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
 					loadMoreAnchorRef.current = previousAnchor;
 					if (ports.getRevision(sessionId) !== expectedRevision) return;
 					request.fail(t("timeline.loadMoreRetryable"));
@@ -395,7 +407,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			})
 			.catch(request.fail)
 			.finally(request.finish);
-	}, [ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, isLoadingMessagePage, loadMoreAnchorRef, newerEntryId, ownerKey, getNewerPage, sessionId, t]);
+	}, [ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, isLoadingMessagePage, loadMoreAnchorRef, newerEntryId, ownerKey, getNewerPage, sessionId, t, diskPage, timelineRef]);
 
 	const checkForwardBoundary = useCallback(
 		(early: boolean) => {
@@ -404,9 +416,9 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			const { clientHeight, scrollHeight, scrollTop } = timeline;
 			const distance = scrollHeight - scrollTop - clientHeight;
 			if (distance <= historyPageLead(clientHeight, scrollHeight, "newer")) warmNewerPage();
-			if (distance <= (early ? Math.max(240, clientHeight / 2) : 3)) loadNewerMessages();
+			if (distance <= (early && !diskPage ? Math.max(240, clientHeight / 2) : 3)) loadNewerMessages();
 		},
-		[controllerEnabled, loadMoreError, loadNewerMessages, newerEntryId, ownerKey, ownerKeyRef, timelineRef, warmNewerPage],
+		[controllerEnabled, diskPage, loadMoreError, loadNewerMessages, newerEntryId, ownerKey, ownerKeyRef, timelineRef, warmNewerPage],
 	);
 
 	// Tool-only pages can advance the cursor without increasing rendered height.

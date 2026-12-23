@@ -19,6 +19,7 @@
  * 8. 上滚逃逸累计「读者自身位移」，不把弹簧滞后 / 内容增高算进距底
  */
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useRefCallback } from "./useRefCallback";
 import { type Animation, type SpringAnimation, mergeAnimations } from "./mergeAnimations";
 import {
 	decideFollowFromUserInput,
@@ -628,9 +629,18 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 		[applyUserInput],
 	);
 
+	// A passive React wheel listener can run after compositor scrolling. Observe the
+	// starting geometry here, before Chromium consumes the wheel's native distance.
+	const handleNativeWheel = useCallback(
+		(event: WheelEvent) => {
+			if (!event.defaultPrevented) applyWheelEscape(event.target, event.deltaY);
+		},
+		[applyWheelEscape],
+	);
 	const scrollRef = useRefCallback((scroll) => {
 		const previous = boundScrollRef.current;
 		previous?.removeEventListener("scroll", handleScroll);
+		previous?.removeEventListener("wheel", handleNativeWheel);
 		previous?.removeEventListener("pointerdown", handlePointerDown);
 		previous?.removeEventListener("touchstart", handleTouchStart);
 		previous?.removeEventListener("touchend", handleTouchEnd);
@@ -642,6 +652,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 			inputSessionRef.current.touch = false;
 		}
 		scroll?.addEventListener("scroll", handleScroll, { passive: true });
+		scroll?.addEventListener("wheel", handleNativeWheel, { passive: false });
 		scroll?.addEventListener("pointerdown", handlePointerDown);
 		scroll?.addEventListener("touchstart", handleTouchStart, { passive: true });
 		scroll?.addEventListener("touchend", handleTouchEnd, { passive: true });
@@ -800,14 +811,3 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 		state,
 	};
 };
-
-type RefCallbackRef<T> = React.MutableRefObject<T | null> & React.RefCallback<T>;
-
-function useRefCallback<T extends HTMLElement>(callback: (ref: T | null) => void, deps: React.DependencyList): RefCallbackRef<T> {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: ref identity must be stable
-	const result = useCallback((ref: T | null) => {
-		(result as RefCallbackRef<T>).current = ref;
-		return callback(ref);
-	}, deps) as unknown as RefCallbackRef<T>;
-	return result;
-}

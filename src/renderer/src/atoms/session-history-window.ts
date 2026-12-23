@@ -86,9 +86,51 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 	return { messages, start, end };
 }
 
+type HistoryOverlap = { visibleMessageIds: readonly string[]; split: number };
+
+/** Keep the source span of painted rows, not the entire potentially tool-heavy turn. */
+function retainVisibleEntries(messages: ChatMessage[], start: number, end: number, direction: "older" | "newer", overlap: HistoryOverlap): [number, number] {
+	const { visibleMessageIds, split } = overlap;
+	if (!visibleMessageIds.length || split <= 0 || split >= messages.length) return [start, end];
+	const ids = new Set(visibleMessageIds);
+	// Thinking rows project their source assistant ID into the DOM with this prefix.
+	for (const id of visibleMessageIds) if (id.startsWith("msg-thinking-")) ids.add(id.slice("msg-thinking-".length));
+	let first = messages.length;
+	let last = -1;
+	for (let i = direction === "older" ? split : 0; i < (direction === "older" ? messages.length : split); i++) {
+		const message = messages[i];
+		const group = message.meta?.historyGroupId;
+		if (!ids.has(message.id) && (typeof group !== "string" || !ids.has(group))) continue;
+		first = Math.min(first, i);
+		last = i;
+	}
+	if (last < 0) return [start, end];
+	if (direction === "older") {
+		if (last < end) return [start, end];
+		end = last + 1;
+	} else {
+		if (first >= start) return [start, end];
+		start = first;
+	}
+	let bytes = 0;
+	for (let i = start; i < end; i++) bytes += messagePayloadBytes(messages[i]);
+	// A collapsed execution row can represent thousands of entries. The normal window
+	// counts painted rows; keep the host's 8k-entry order of magnitude as the raw safety cap.
+	const overBudget = () => bytes > HISTORY_WINDOW_BYTE_BUDGET * 2 || end - start > HISTORY_WINDOW_MESSAGE_LIMIT * 16;
+	while (overBudget()) {
+		// Keep at least the nearest incoming entry. Cursors are recomputed from these actual retained bounds.
+		if (direction === "older" && start + 1 < split) bytes -= messagePayloadBytes(messages[start++]);
+		else if (direction === "newer" && end - 1 > split) bytes -= messagePayloadBytes(messages[--end]);
+		else throw new Error(`SESSION_HISTORY_VISIBLE_OVERLAP_EXCEEDS_BUDGET bytes=${bytes} entries=${end - start} incomingBytes=${messagePayloadBytes(messages[direction === "older" ? start : end - 1])}`);
+	}
+	return [start, end];
+}
+
 /** 文件分页不能伪造条目 ID。连续摘要卡没有文件身份，使用靠窗口内部的第一条正文。 */
-export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18): { messages: ChatMessage[]; page: Cursor } {
-	const { messages, start, end } = historyRange(input, direction, targetEntryId, reserveOverlap, turnLimit, page.nextBefore);
+export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18, overlap?: HistoryOverlap): { messages: ChatMessage[]; page: Cursor } {
+	const range = historyRange(input, direction, targetEntryId, reserveOverlap, turnLimit, page.nextBefore);
+	const { messages } = range;
+	const [start, end] = overlap ? retainVisibleEntries(messages, range.start, range.end, direction, overlap) : [range.start, range.end];
 	if (start === 0 && end === messages.length) return { messages, page };
 	const retained = messages.slice(start, end);
 	// 工具结果可能并入上一条回复而没有独立 entryId；保留展示行，以相邻文件条目

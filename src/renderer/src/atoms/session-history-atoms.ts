@@ -50,6 +50,7 @@ export const prependSessionMessagePageAtom = atom(
 			page: SessionMessagePage;
 			traceCapture?: { commit?: HistoryPageCommitTrace };
 			scrolling?: boolean;
+			visibleMessageIds?: readonly string[];
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
@@ -67,7 +68,22 @@ export const prependSessionMessagePageAtom = atom(
 		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
 		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
 		const merged = [...incoming.messages, ...current.messages];
-		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older", undefined, false, remotePage ? Infinity : input.scrolling ? SCROLL_WINDOW_TURNS : undefined);
+		// Do not rebuild the first visible reply from an older prefix on the commit frame.
+		// Keep the two fragments in order with their own geometry; the same reply ID still
+		// owns disclosure state. A reload from disk does not carry this in-memory boundary.
+		const atSeam = current.messages[0];
+		if (!remotePage && input.scrolling && input.visibleMessageIds?.length && incoming.messages.length > 0 && atSeam && atSeam.role !== "user") {
+			merged[incoming.messages.length] = { ...atSeam, meta: { ...atSeam.meta, historyViewportSeam: true } };
+		}
+		const bounded = boundHistoryWindow(
+			merged,
+			{ ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId },
+			"older",
+			undefined,
+			false,
+			remotePage ? Infinity : input.scrolling ? SCROLL_WINDOW_TURNS : undefined,
+			!remotePage && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: incoming.messages.length } : undefined,
+		);
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;
@@ -120,7 +136,11 @@ function advancePage(current: SessionMessageCacheEntry) {
 
 export const appendSessionMessagePageAtom = atom(
 	null,
-	(get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace }; remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } } }) => {
+	(
+		get,
+		set,
+		input: { sessionId: string; afterEntryId: string; scrolling?: boolean; visibleMessageIds?: readonly string[]; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace }; remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } } },
+	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
 		const history = current?.source === "runtime" ? current.history : undefined;
 		const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
@@ -144,6 +164,7 @@ export const appendSessionMessagePageAtom = atom(
 			undefined,
 			false,
 			current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
+			current.source === "disk" && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: base.length } : undefined,
 		);
 		const runtimeKeys = new Set(current.messages.map(messageEntryKey));
 		const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));

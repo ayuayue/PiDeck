@@ -74,18 +74,18 @@ test("up escape uses reader displacement, not spring-lag distance from bottom", 
 	);
 });
 
-test("down input relocks only inside the physical bottom band", () => {
-	assert.equal(follow.shouldRelockFromDownInput(0, 25), true);
-	assert.equal(follow.shouldRelockFromDownInput(10), true);
-	assert.equal(follow.shouldRelockFromDownInput(25), true);
-	assert.equal(follow.shouldRelockFromDownInput(26), false);
-	assert.equal(follow.shouldRelockFromDownInput(100), false);
+test("down input relocks only at the physical bottom, allowing fractional-pixel rounding", () => {
+	assert.equal(follow.shouldRelockFromDownInput(0), true);
+	assert.equal(follow.shouldRelockFromDownInput(1), true);
+	assert.equal(follow.shouldRelockFromDownInput(2), false);
+	assert.equal(follow.shouldRelockFromDownInput(10), false);
+	assert.equal(follow.shouldRelockFromDownInput(25), false);
 
 	assertDecision(
 		follow.decideFollowFromUserInput({
 			direction: "down",
 			readerDisplacementPx: 0,
-			distanceFromBottom: 10,
+			distanceFromBottom: 1,
 		}),
 		"relock",
 		"relock",
@@ -130,6 +130,9 @@ test("wheel decisions use the distance the gesture will land on for relock", () 
 	assert.equal(follow.distanceAfterWheelDelta(0, -160), 160);
 	assert.equal(follow.distanceAfterWheelDelta(10, -20), 30);
 	assert.equal(follow.distanceAfterWheelDelta(80, 160), 0);
+
+	// A 24px notch starting 35px from the end must not also consume the remaining 11px.
+	assertDecision(follow.decideFollowFromUserInput({ direction: "down", readerDisplacementPx: 0, distanceFromBottom: follow.distanceAfterWheelDelta(35, 24) }), "intent", "down");
 	assertDecision(
 		follow.decideFollowFromUserInput({
 			direction: "up",

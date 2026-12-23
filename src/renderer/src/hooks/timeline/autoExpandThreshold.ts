@@ -21,6 +21,11 @@ export function historyPageLead(viewport: number, height: number, direction: "ol
 	if (direction === "newer") return viewport * 2;
 	return height >= viewport * 5 && viewport > 0 ? viewport : resolveAutoExpandThreshold(viewport);
 }
+
+/** 磁盘页会裁掉当前窗口的尾部；仍有上滚空间时不能提前提交。实时窗口保留原提前量。 */
+export function isEarlierHistoryCommitEdge(scrollTop: number, preloadDistance: number, isDiskWindow: boolean): boolean {
+	return scrollTop <= (isDiskWindow ? 1 : preloadDistance);
+}
 /** 计算自动扩展/翻页的实际触发阈值（px）：视口高度 × 比例，下限 120px 兜底。 */
 export function resolveAutoExpandThreshold(viewportHeight: number): number {
 	return Math.max(TURN_WINDOW_AUTO_EXPAND_THRESHOLD, Math.round(viewportHeight * AUTO_EXPAND_VIEWPORT_RATIO));

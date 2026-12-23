@@ -64,4 +64,29 @@ test("wheel browsing preserves a long user message's disclosure and explicit tog
 		expect(reached).toBe(true);
 		await expect(target.locator(".user-turn-bubble button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
 	}
+
+	// At the live tail, a short wheel input must not snap across the remaining distance.
+	const tailGap = () => timeline.evaluate((node) => Math.round(node.scrollHeight - node.clientHeight - node.scrollTop));
+	await pointAtTimeline();
+	await timeline.evaluate((node) => {
+		node.addEventListener("scrollend", () => {
+			const count = Number(node.getAttribute("data-test-native-scroll-ends") ?? "0");
+			node.setAttribute("data-test-native-scroll-ends", String(count + 1));
+		});
+	});
+	const scrollAndSettle = async (delta: number) => {
+		const previous = Number((await timeline.getAttribute("data-test-native-scroll-ends")) ?? "0");
+		await window.mouse.wheel(0, delta);
+		await expect.poll(async () => Number((await timeline.getAttribute("data-test-native-scroll-ends")) ?? "0")).toBeGreaterThan(previous);
+	};
+	await scrollAndSettle(-35);
+	const gapBefore = await tailGap();
+	expect(gapBefore).toBeGreaterThanOrEqual(33);
+	expect(gapBefore).toBeLessThanOrEqual(37);
+	await scrollAndSettle(24);
+	const gapAfter = await tailGap();
+	expect(gapAfter).toBeGreaterThanOrEqual(gapBefore - 26);
+	expect(gapAfter).toBeLessThanOrEqual(gapBefore - 22);
+	await scrollAndSettle(24);
+	await expect.poll(tailGap).toBeLessThanOrEqual(2);
 });

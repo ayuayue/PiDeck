@@ -108,7 +108,6 @@ export function MessageScroller({
 	const engineRestoreAt = stick.restoreAt;
 	const engineStopScroll = stick.stopScroll;
 	const engineScrollByWheel = stick.scrollByWheel;
-	const engineNoteWheel = stick.noteWheel;
 	const geometry = useMessageScrollerGeometry(viewportRef, contentRef, engineRestoreAt);
 
 	// 把引擎能力挂到外部 ref，供 SessionTimelineController 的回底按钮/历史位置恢复使用。
@@ -226,7 +225,6 @@ export function MessageScroller({
 				onViewportScroll?.(event);
 			}}
 			onWheel={(event) => {
-				engineNoteWheel(event.deltaY, event.target);
 				onViewportWheel?.(event);
 			}}
 			onTouchStart={(event) => {
