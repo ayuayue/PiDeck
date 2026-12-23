@@ -23,6 +23,7 @@ import { sameAgentRunForRender } from "../../app/AppUtils";
 import { runContainsMessage } from "../timeline/runMessageLookup";
 import { FinalAnswer } from "./FinalAnswer";
 import { InterimAnswer } from "./InterimAnswer";
+import { ReadingScope, useResetReadingScope } from "../timeline/useReadingState";
 import { ProcessFold } from "./ProcessFold";
 import { ProcessSummaryToggle } from "./ProcessSummaryToggle";
 import { TurnRowActions } from "./TurnRowActions";
@@ -227,7 +228,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 展开「执行过程」会当场把会话内容撑高：先停会话跟底，否则跟底引擎会把刚展开的
 	// 折叠头拽出视口（2026-11 用户反馈「点开就跑到下面去了」）。收起不产生增高，不停。
 	const pauseSessionFollow = usePauseSessionFollow();
-	const { stepsVisible, setStepsVisibleFromUser, toggleSteps } = useTurnExecution({
+	const { stepsVisible, setStepsVisibleFromUser } = useTurnExecution({
 		runId: disclosureId,
 		agentRunning: props.agentRunning,
 		hasFinalAnswer,
@@ -286,26 +287,34 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		if (stepsVisible) setProcessMounted(true);
 	}, [stepsVisible]);
 	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, disclosureId);
-	const stepsVisibleRef = useRef(stepsVisible);
-	stepsVisibleRef.current = stepsVisible;
-	// 大折叠栏收起动画播完卸载 ProcessFold 时再清空过程组开合态：
-	// - 收起期间内部过程组保持静止，避免外层 CollapsibleContent 与内层 CollapseMotion 同步双重收起卡顿；
-	// - 展开态切会话导致的整体卸载（stepsVisibleRef.current === true）不清空跨挂载记忆。
-	const handleProcessFoldUnmount = useCallback(() => {
-		if (!stepsVisibleRef.current) resetProcessGroups();
-	}, [resetProcessGroups]);
-	useEffect(() => {
-		if (!stepsVisible) {
-			if (!processMounted) resetProcessGroups();
-			return;
+	const resetNestedReading = useResetReadingScope(disclosureId);
+	// Let only the outer fold animate. A quick reopen applies the pending reset before showing the subtree.
+	const pendingNestedReset = useRef<{ latestGroupId: string | undefined } | undefined>(undefined);
+	const finishNestedReset = useCallback(() => {
+		const pending = pendingNestedReset.current;
+		if (!pending) return;
+		pendingNestedReset.current = undefined;
+		resetNestedReading();
+		resetProcessGroups(pending.latestGroupId);
+	}, [resetNestedReading, resetProcessGroups]);
+	const setExecutionOpen = (open: boolean) => {
+		if (open) {
+			pauseSessionFollow();
+			finishNestedReset();
+		} else {
+			pendingNestedReset.current = { latestGroupId: latestProcessGroupId };
 		}
+		setStepsVisibleFromUser(open);
+	};
+	useEffect(() => {
+		if (!stepsVisible) return;
 		// 关闭自动展开：只清掉自动槽（已亲手点开的组保持打开），之后新组也不再自动弹开。
 		if (!flowSettings.expandLatestProcessGroup) {
 			clearAutoProcessGroup();
 			return;
 		}
 		syncLatestProcessGroup(latestProcessGroupId);
-	}, [flowSettings.expandLatestProcessGroup, stepsVisible, processMounted, latestProcessGroupId, clearAutoProcessGroup, resetProcessGroups, syncLatestProcessGroup]);
+	}, [flowSettings.expandLatestProcessGroup, stepsVisible, latestProcessGroupId, clearAutoProcessGroup, syncLatestProcessGroup]);
 
 	// 收集本轮所有 assistant 消息（按 run.items 的时序保持原始顺序）
 	const { assistantMessages, allImages, mergedText, containsImageGen, editableMessage, turnModel } = useMemo(() => {
@@ -395,38 +404,30 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 						className="execution-summary"
 						open={stepsVisible}
 						// Radix 传入目标 open；必须 set 而非 toggle，否则受控更新会把状态打反。
-						onOpenChange={(open) => {
-							if (open) pauseSessionFollow();
-							setStepsVisibleFromUser(open);
-						}}
+						onOpenChange={setExecutionOpen}
 					>
-						<ProcessSummaryToggle
-							summary={processSummary}
-							expanded={stepsVisible}
-							onToggle={() => {
-								if (!stepsVisible) pauseSessionFollow();
-								toggleSteps();
-							}}
-						/>
+						<ProcessSummaryToggle summary={processSummary} expanded={stepsVisible} onToggle={() => setExecutionOpen(!stepsVisible)} />
 						{(stepsVisible || processMounted) && (
 							<CollapsibleContent inert={!stepsVisible} className="execution-summary-details data-[state=open]:overflow-visible">
 								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
-								<ProcessFold
-									nodes={processNodes}
-									readingId={disclosureId}
-									stepsVisible={stepsVisible}
-									agentRunning={props.agentRunning}
-									showThinking={props.showThinking}
-									sessionId={props.sessionId}
-									liveInterimId={liveInterimId}
-									groupState={processGroupState}
-									revealMessageId={revealRequest?.messageId}
-									onToggleGroup={toggleProcessGroup}
-									onOpenFile={props.onOpenFile}
-									onOpenExternal={props.onOpenExternal}
-									onCollapse={toggleSteps}
-									onUnmount={handleProcessFoldUnmount}
-								/>
+								<ReadingScope.Provider value={disclosureId}>
+									<ProcessFold
+										nodes={processNodes}
+										readingId={disclosureId}
+										stepsVisible={stepsVisible}
+										agentRunning={props.agentRunning}
+										showThinking={props.showThinking}
+										sessionId={props.sessionId}
+										liveInterimId={liveInterimId}
+										groupState={processGroupState}
+										revealMessageId={revealRequest?.messageId}
+										onToggleGroup={toggleProcessGroup}
+										onOpenFile={props.onOpenFile}
+										onOpenExternal={props.onOpenExternal}
+										onCollapse={() => setExecutionOpen(false)}
+										onUnmount={finishNestedReset}
+									/>
+								</ReadingScope.Provider>
 							</CollapsibleContent>
 						)}
 					</Collapsible>

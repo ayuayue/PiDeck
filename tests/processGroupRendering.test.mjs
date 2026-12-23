@@ -104,7 +104,8 @@ test("过程组模式复用既有行组件，不新造行样", () => {
 test("组开合走手风琴 hook，且大折叠栏关闭时清空两个通道", () => {
 	assert.match(turnRowSource, /useProcessGroupOpenState\(/);
 	assert.match(turnRowSource, /syncLatestProcessGroup\(latestProcessGroupId\)/);
-	assert.match(turnRowSource, /resetProcessGroups\(\)/);
+	assert.match(turnRowSource, /resetProcessGroups\(pending\.latestGroupId\)/);
+	assert.match(turnRowSource, /resetNestedReading\(\)/);
 	// 最新组必须按 id 判定（按下标会在尾部切片后错位）
 	assert.match(foldSource, /node\.id === runningGroupId/);
 });

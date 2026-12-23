@@ -139,7 +139,7 @@ export function useProcessGroupOpenState(
 	/** 关闭自动展开时清空自动槽（保留手动打开的组） */
 	clearAutoGroup: () => void;
 	/** 大折叠栏关闭时调用：两通道一起清空并写回 */
-	reset: () => void;
+	reset: (suppressLatest?: string) => void;
 } {
 	// 按 runId 取本轮的切片；Object.is 保证「本 run 无状态」时恒等于 EMPTY 常量，不触发重渲染。
 	const stateAtom = useMemo(() => (sessionId ? selectAtom(processGroupOpenBySessionIdAtomFamily(sessionId), (map) => (runId ? map[runId] : undefined) ?? EMPTY_PROCESS_GROUP_STATE, Object.is) : EMPTY_PROCESS_GROUP_STATE_ATOM), [sessionId, runId]);
@@ -188,16 +188,23 @@ export function useProcessGroupOpenState(
 		});
 	}, [sessionId, runId, setMap]);
 
-	const reset = useCallback(() => {
-		if (!sessionId || !runId) return;
-		setMap((prev) => {
-			// 大折叠栏关闭：直接删除该轮条目（等价于空态），避免长期堆积已关闭轮次。
-			if (!(runId in prev)) return prev;
-			const next = { ...prev };
-			delete next[runId];
-			return next;
-		});
-	}, [sessionId, runId, setMap]);
+	const reset = useCallback(
+		(suppressLatest?: string) => {
+			if (!sessionId || !runId) return;
+			setMap((prev) => {
+				if (suppressLatest !== undefined) {
+					const prior = prev[runId];
+					if (prior?.suppressedAutoGroupId === suppressLatest && prior.autoGroupId === undefined && prior.manualGroupIds.length === 0) return prev;
+					return { ...prev, [runId]: { ...EMPTY_PROCESS_GROUP_STATE, suppressedAutoGroupId: suppressLatest } };
+				}
+				if (!(runId in prev)) return prev;
+				const next = { ...prev };
+				delete next[runId];
+				return next;
+			});
+		},
+		[sessionId, runId, setMap],
+	);
 
 	// 整个句柄也 memo：groupState 未变时集成层拿到的对象引用也稳定。
 	return useMemo(() => ({ groupState, toggleGroup, syncLatestGroup, clearAutoGroup, reset }), [groupState, toggleGroup, syncLatestGroup, clearAutoGroup, reset]);
