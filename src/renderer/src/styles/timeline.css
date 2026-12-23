@@ -524,9 +524,7 @@
      窄窗口下由子项收缩/截断消化，而不是把整行撑出边界 */
   max-width: 100%;
   min-width: 0;
-  /* 无外框融入消息流：不设 border/背景/padding，仅保留行内间距 */
-  margin: 0;
-  padding: 0;
+  /* 无外框：不设 border/背景；留白由组件上的间距 utility 提供（composer 卡片列内） */
   font-size: var(--font-size-chat-row);
   color: var(--color-text-secondary);
   line-height: 1.2;
