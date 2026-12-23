@@ -753,20 +753,20 @@ export class ProjectResourceManager {
 		return {
 			projectResourcesAllowed,
 			overrides,
-			skills: discoverSkills({
+			skills: await discoverSkills({
 				cwd,
 				includeProjectResources,
 				disabledSkillNames: globalDisabled.skills,
 				disabledProjectSkillNames: disabledNames(projectSettings.disabledSkills),
 			}),
-			prompts: discoverPrompts({
+			prompts: await discoverPrompts({
 				cwd,
 				includeProjectResources,
 				disabledPromptNames: globalDisabled.prompts,
 				disabledProjectPromptNames: disabledNames(projectSettings.disabledPrompts),
 				disabledGlobalPromptNames: overrides.disabledGlobalPrompts,
 			}),
-			extensions: discoverExtensions({ cwd, includeProjectResources }),
+			extensions: await discoverExtensions({ cwd, includeProjectResources }),
 		};
 	}
 

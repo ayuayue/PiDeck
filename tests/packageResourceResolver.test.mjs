@@ -23,7 +23,7 @@ function resolveExtensions(resolveConfiguredPackageResources, options) {
 	});
 }
 
-test("package resources 带出就近 package.json 的版本", () => {
+test("package resources 带出就近 package.json 的版本", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-version-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -33,7 +33,7 @@ test("package resources 带出就近 package.json 的版本", () => {
 		const userSettingsFile = join(agentDir, "settings.json");
 		put(userSettingsFile, JSON.stringify({ packages: [packageRoot] }));
 		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts");
-		const resources = resolveExtensions(resolveConfiguredPackageResources, { userSettingsFile, userBaseDir: agentDir });
+		const resources = await resolveExtensions(resolveConfiguredPackageResources, { userSettingsFile, userBaseDir: agentDir });
 		assert.equal(resources.length, 1);
 		assert.equal(resources[0].version, "1.2.3");
 	} finally {
@@ -41,7 +41,7 @@ test("package resources 带出就近 package.json 的版本", () => {
 	}
 });
 
-test("包无 version 字段时不向上串版本（遇到第一个 package.json 即停）", () => {
+test("包无 version 字段时不向上串版本（遇到第一个 package.json 即停）", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-noversion-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -53,7 +53,7 @@ test("包无 version 字段时不向上串版本（遇到第一个 package.json 
 		const userSettingsFile = join(agentDir, "settings.json");
 		put(userSettingsFile, JSON.stringify({ packages: [packageRoot] }));
 		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts");
-		const resources = resolveExtensions(resolveConfiguredPackageResources, { userSettingsFile, userBaseDir: agentDir });
+		const resources = await resolveExtensions(resolveConfiguredPackageResources, { userSettingsFile, userBaseDir: agentDir });
 		assert.equal(resources.length, 1);
 		assert.equal(resources[0].version, undefined);
 	} finally {
@@ -61,7 +61,7 @@ test("包无 version 字段时不向上串版本（遇到第一个 package.json 
 	}
 });
 
-test("package resources deduplicate symlink aliases while keeping the project winner", (t) => {
+test("package resources deduplicate symlink aliases while keeping the project winner", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-alias-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -85,7 +85,7 @@ test("package resources deduplicate symlink aliases while keeping the project wi
 		put(userSettingsFile, JSON.stringify({ packages: [userAlias] }));
 		put(projectSettingsFile, JSON.stringify({ packages: [projectAlias] }));
 		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts");
-		const resources = resolveExtensions(resolveConfiguredPackageResources, {
+		const resources = await resolveExtensions(resolveConfiguredPackageResources, {
 			userSettingsFile,
 			userBaseDir: agentDir,
 			projectSettingsFile,
@@ -99,7 +99,53 @@ test("package resources deduplicate symlink aliases while keeping the project wi
 	}
 });
 
-test("user npm legacy fallback uses configured command and caches the global root", () => {
+test("并发扫描和多个缺失包共享一次异步探测，超时后短期跳过、到期可恢复", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pideck-package-timeout-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const userSettingsFile = join(root, "settings.json");
+	const globalRoot = join(root, "legacy");
+	packageFixture(root, join(globalRoot, "tool"));
+	packageFixture(root, join(root, "npm", "node_modules", "managed"), "managed");
+	put(userSettingsFile, JSON.stringify({ packages: ["npm:tool", "npm:missing", "npm:managed"] }));
+	let now = 1000;
+	let syncCalls = 0;
+	const calls = [];
+	const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts", {
+		globals: { Date: { now: () => now } },
+		stubs: {
+			"node:child_process": {
+				execFileSync() {
+					syncCalls++;
+					throw new Error("timeout");
+				},
+				execFile(_command, _args, options, callback) {
+					calls.push(options);
+					const fail = calls.length === 1;
+					setImmediate(() => callback(fail ? new Error("timeout") : null, fail ? "" : globalRoot, ""));
+				},
+			},
+		},
+	});
+	const scan = () => resolveExtensions(resolveConfiguredPackageResources, { userSettingsFile, userBaseDir: root });
+	const results = await Promise.all([scan(), scan()]);
+	assert.equal(syncCalls, 0);
+	for (const resources of [...results, await scan()]) {
+		assert.deepEqual(
+			Array.from(resources, (r) => r.source),
+			["npm:managed"],
+		);
+	}
+	assert.equal(calls.length, 1);
+	assert.ok(calls[0].timeout > 0 && calls[0].timeout <= 5000);
+	now += 60_000;
+	assert.deepEqual(
+		Array.from(await scan(), (r) => r.source),
+		["npm:tool", "npm:managed"],
+	);
+	assert.equal(calls.length, 2);
+});
+
+test("user npm legacy fallback uses configured command and caches the global root", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-npm-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -112,14 +158,14 @@ test("user npm legacy fallback uses configured command and caches the global roo
 		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts", {
 			stubs: {
 				"node:child_process": {
-					execFileSync(command, args) {
+					execFile(command, args, _options, callback) {
 						calls.push({ command, args: [...args] });
-						return `${globalRoot}\n`;
+						callback(null, `${globalRoot}\n`);
 					},
 				},
 			},
 		});
-		const first = resolveExtensions(resolveConfiguredPackageResources, {
+		const first = await resolveExtensions(resolveConfiguredPackageResources, {
 			userSettingsFile: settingsFile,
 			userBaseDir: agentDir,
 		});
@@ -128,7 +174,7 @@ test("user npm legacy fallback uses configured command and caches the global roo
 		assert.equal(first[0].physicalScope, "user");
 
 		put(settingsFile, JSON.stringify({ npmCommand: ["custom-npm"], packages: ["npm:tool-two"] }));
-		const second = resolveExtensions(resolveConfiguredPackageResources, {
+		const second = await resolveExtensions(resolveConfiguredPackageResources, {
 			userSettingsFile: settingsFile,
 			userBaseDir: agentDir,
 		});
@@ -141,7 +187,7 @@ test("user npm legacy fallback uses configured command and caches the global roo
 	}
 });
 
-test("project npm packages never fall back to a user-global installation", () => {
+test("project npm packages never fall back to a user-global installation", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-project-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -154,14 +200,14 @@ test("project npm packages never fall back to a user-global installation", () =>
 		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts", {
 			stubs: {
 				"node:child_process": {
-					execFileSync() {
+					execFile(_command, _args, _options, callback) {
 						commandCalls += 1;
-						return join(root, "global", "node_modules");
+						callback(null, join(root, "global", "node_modules"));
 					},
 				},
 			},
 		});
-		const resources = resolveExtensions(resolveConfiguredPackageResources, {
+		const resources = await resolveExtensions(resolveConfiguredPackageResources, {
 			userSettingsFile,
 			userBaseDir: agentDir,
 			projectSettingsFile,
@@ -174,7 +220,7 @@ test("project npm packages never fall back to a user-global installation", () =>
 	}
 });
 
-test("pnpm legacy fallback reads the configured global dependency path", () => {
+test("pnpm legacy fallback reads the configured global dependency path", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-pnpm-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -192,14 +238,14 @@ test("pnpm legacy fallback reads the configured global dependency path", () => {
 		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts", {
 			stubs: {
 				"node:child_process": {
-					execFileSync(command, args) {
+					execFile(command, args, _options, callback) {
 						calls.push({ command, args: [...args] });
-						return JSON.stringify([{ dependencies: { tool: { path: packageRoot } } }]);
+						callback(null, JSON.stringify([{ dependencies: { tool: { path: packageRoot } } }]));
 					},
 				},
 			},
 		});
-		const resources = resolveExtensions(resolveConfiguredPackageResources, {
+		const resources = await resolveExtensions(resolveConfiguredPackageResources, {
 			userSettingsFile: settingsFile,
 			userBaseDir: agentDir,
 		});
@@ -211,7 +257,7 @@ test("pnpm legacy fallback reads the configured global dependency path", () => {
 	}
 });
 
-test("bun legacy fallback derives its global node_modules directory from pm bin", () => {
+test("bun legacy fallback derives its global node_modules directory from pm bin", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-bun-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -224,14 +270,14 @@ test("bun legacy fallback derives its global node_modules directory from pm bin"
 		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts", {
 			stubs: {
 				"node:child_process": {
-					execFileSync(command, args) {
+					execFile(command, args, _options, callback) {
 						calls.push({ command, args: [...args] });
-						return `${binDir}\n`;
+						callback(null, `${binDir}\n`);
 					},
 				},
 			},
 		});
-		const resources = resolveExtensions(resolveConfiguredPackageResources, {
+		const resources = await resolveExtensions(resolveConfiguredPackageResources, {
 			userSettingsFile: settingsFile,
 			userBaseDir: agentDir,
 		});
@@ -243,7 +289,7 @@ test("bun legacy fallback derives its global node_modules directory from pm bin"
 	}
 });
 
-test("project packages delta整包停用会压过全局包的 skills，而只过滤 extensions 不影响 skills", () => {
+test("project packages delta整包停用会压过全局包的 skills，而只过滤 extensions 不影响 skills", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-package-delta-"));
 	try {
 		const agentDir = join(root, "agent");
@@ -281,7 +327,7 @@ test("project packages delta整包停用会压过全局包的 skills，而只过
 				],
 			}),
 		);
-		const disabled = resolveSkills();
+		const disabled = await resolveSkills();
 		assert.equal(disabled.length, 1);
 		assert.equal(disabled[0].path, skillPath);
 		assert.equal(disabled[0].scope, "project");
@@ -295,12 +341,12 @@ test("project packages delta整包停用会压过全局包的 skills，而只过
 				packages: [{ source: "npm:dsh-office-skills", autoload: false, skills: ["!*", "!.*", "+skills/office/SKILL.md"] }],
 			}),
 		);
-		const rescued = resolveSkills();
+		const rescued = await resolveSkills();
 		assert.equal(rescued.length, 1);
 		assert.equal(rescued[0].enabled, true, "全关 delta 后追加 +精确路径只恢复该 skill");
 
 		put(projectSettingsFile, JSON.stringify({ packages: [{ source: "npm:dsh-office-skills", autoload: false, extensions: ["!*", "!.*"] }] }));
-		const skillsUntouched = resolveSkills();
+		const skillsUntouched = await resolveSkills();
 		assert.equal(skillsUntouched.length, 1);
 		assert.equal(skillsUntouched[0].scope, "user");
 		assert.equal(skillsUntouched[0].enabled, true, "只过滤 extensions 不能影响同一包的 skills");

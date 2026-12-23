@@ -33,7 +33,7 @@ export type EnabledExtensionResolverOptions = {
  * 叠加原生 `!`/`+`/`-` 过滤与 PiDeck 旧禁用记录（迁移未完成时仍存在），返回最终会加载的路径。
  * **始终返回数组**（没有禁用项时就是全部），避免调用方再用 null 表达「无白名单」。
  */
-export function resolveLoadableExtensionPaths(options: EnabledExtensionResolverOptions): string[] {
+export async function resolveLoadableExtensionPaths(options: EnabledExtensionResolverOptions): Promise<string[]> {
 	const { disabled, cwd } = options;
 	const includeProjectResources = options.includeProjectResources !== false;
 	const projectBaseDir = join(cwd, CONFIG_DIR_NAME);
@@ -83,7 +83,7 @@ export function resolveLoadableExtensionPaths(options: EnabledExtensionResolverO
 	}
 
 	// Packages share one resolver so project precedence, deltas, globs, and managed installs match pi.
-	for (const resource of resolveConfiguredPackageResources({
+	for (const resource of await resolveConfiguredPackageResources({
 		resourceType: "extensions",
 		userSettingsFile,
 		userBaseDir: agentDir,

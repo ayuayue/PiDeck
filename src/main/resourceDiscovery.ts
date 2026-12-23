@@ -96,7 +96,7 @@ function nativeResourceEnabled(options: { entries: readonly string[]; baseEntrie
 	return projectResourceEnabled({ entries: options.entries, baseEntries: options.baseEntries, value: options.value, baseDir: options.baseDir });
 }
 
-export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSkillResource[] {
+export async function discoverSkills(options: ResourceDiscoveryOptions): Promise<DiscoveredSkillResource[]> {
 	const home = options.agentHomeDir?.trim() || homedir();
 	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
@@ -181,7 +181,7 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	}
 
 	// Package skills.
-	for (const resource of resolveConfiguredPackageResources({
+	for (const resource of await resolveConfiguredPackageResources({
 		resourceType: "skills",
 		userSettingsFile: join(agentDir, "settings.json"),
 		userBaseDir: agentDir,
@@ -209,7 +209,7 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPromptResource[] {
+export async function discoverPrompts(options: ResourceDiscoveryOptions): Promise<DiscoveredPromptResource[]> {
 	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
@@ -266,7 +266,7 @@ export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPr
 		}
 	}
 
-	for (const resource of resolveConfiguredPackageResources({
+	for (const resource of await resolveConfiguredPackageResources({
 		resourceType: "prompts",
 		userSettingsFile: join(agentDir, "settings.json"),
 		userBaseDir: agentDir,
@@ -289,7 +289,7 @@ export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPr
 	return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function discoverExtensions(options: ResourceDiscoveryOptions): DiscoveredExtensionResource[] {
+export async function discoverExtensions(options: ResourceDiscoveryOptions): Promise<DiscoveredExtensionResource[]> {
 	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
@@ -339,7 +339,7 @@ export function discoverExtensions(options: ResourceDiscoveryOptions): Discovere
 		}
 	}
 
-	for (const resource of resolveConfiguredPackageResources({
+	for (const resource of await resolveConfiguredPackageResources({
 		resourceType: "extensions",
 		userSettingsFile: join(agentDir, "settings.json"),
 		userBaseDir: agentDir,

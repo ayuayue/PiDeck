@@ -1751,7 +1751,7 @@ export class AgentManager {
 	 * Session-first public contract on AgentManager while runtime remains inactive.
 	 */
 	async readSessionDisplayMessages(sessionPath: string, agentId = "_viewer", sessionContent?: string, options?: { projectId?: string }): Promise<ChatMessage[]> {
-		return stripToolResultForDelivery(await this.sessionHistoryReader.readSessionDisplayMessages(sessionPath, agentId, sessionContent, { entryRendererTypes: this.resolveEntryRendererTypesForProject(options?.projectId) }));
+		return stripToolResultForDelivery(await this.sessionHistoryReader.readSessionDisplayMessages(sessionPath, agentId, sessionContent, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) }));
 	}
 
 	/**
@@ -1762,7 +1762,7 @@ export class AgentManager {
 	 * 需要更早历史走轮次分页（readSessionDisplayTurnPage / Web 的 /messages/page）。
 	 */
 	async readSessionLoadWindow(sessionPath: string, agentId = "_viewer", options?: { projectId?: string }): Promise<{ messages: ChatMessage[]; total: number; windowStart: number }> {
-		const window = await this.sessionHistoryReader.readLoadWindow(sessionPath, agentId, AgentManager.DISPLAY_WINDOW_TURNS, AgentManager.MAX_DISPLAY_WINDOW_ENTRIES, { entryRendererTypes: this.resolveEntryRendererTypesForProject(options?.projectId) });
+		const window = await this.sessionHistoryReader.readLoadWindow(sessionPath, agentId, AgentManager.DISPLAY_WINDOW_TURNS, AgentManager.MAX_DISPLAY_WINDOW_ENTRIES, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) });
 		return { ...window, messages: stripToolResultForDelivery(window.messages) };
 	}
 	/**
@@ -1801,7 +1801,7 @@ export class AgentManager {
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
 	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }): Promise<SessionMessagePage> {
-		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
+		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
 		return { ...page, messages: stripToolResultForDelivery(page.messages) };
 	}
 
@@ -2208,12 +2208,12 @@ export class AgentManager {
 	 * （原生过滤 + PiDeck 禁用记录），再对入口文件做 registerEntryRenderer 静态扫描（见
 	 * extensionEntryRendererScan.ts）。扫描/解析失败按空集合处理（默认隐藏），不影响读历史本身。
 	 */
-	private resolveEntryRendererTypesForProject(projectId?: string): readonly string[] {
+	private async resolveEntryRendererTypesForProject(projectId?: string): Promise<readonly string[]> {
 		try {
 			const project = projectId ? this.getProject(projectId) : undefined;
 			if (!project?.path) return AgentManager.NO_ENTRY_RENDERER_TYPES;
 			return collectEntryRendererTypes(
-				resolveLoadableExtensionPaths({
+				await resolveLoadableExtensionPaths({
 					cwd: project.path,
 					includeProjectResources: true,
 					disabled: this.settingsStore.get().disabledExtensions ?? [],

@@ -7,7 +7,15 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 /** 加载 enabledExtensionResolver.ts（会加载哪些扩展的查询；原生过滤 + 旧禁用记录）。 */
 function loadResolverModule() {
-	return loadTsCommonJs("src/main/extensions/enabledExtensionResolver.ts");
+	return loadTsCommonJs("src/main/extensions/enabledExtensionResolver.ts", {
+		stubs: {
+			"node:child_process": {
+				execFile(_cmd, _args, _options, callback) {
+					callback(new Error("not installed"));
+				},
+			},
+		},
+	});
 }
 
 /** 在临时根下构造 ~/.pi/agent + <cwd>/.pi 项目目录骨架。返回各关键路径与写文件助手。 */
@@ -37,12 +45,12 @@ function same(actual, expected) {
 	assert.deepEqual([...actual].sort(), [...expected].sort());
 }
 
-test("disabled 为空时返回全部会加载的扩展路径（不再是 null 白名单语义）", () => {
+test("disabled 为空时返回全部会加载的扩展路径（不再是 null 白名单语义）", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
 		put(".pi/agent/extensions/a.ts", "export {}");
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [],
@@ -59,7 +67,7 @@ test("disabled 为空时返回全部会加载的扩展路径（不再是 null �
 	}
 });
 
-test("有禁用项时：npm 包按 manifest 入口注入，禁用的剔除、未安装的跳过", () => {
+test("有禁用项时：npm 包按 manifest 入口注入，禁用的剔除、未安装的跳过", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put, mkdir } = setupFixtures();
 	try {
@@ -84,7 +92,7 @@ test("有禁用项时：npm 包按 manifest 入口注入，禁用的剔除、未
 		);
 		put(".pi/agent/npm/node_modules/pi-mcp-adapter/index.ts", "// extension");
 
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "npm:pi-mcp-adapter" }],
@@ -98,7 +106,7 @@ test("有禁用项时：npm 包按 manifest 入口注入，禁用的剔除、未
 	}
 });
 
-test("project packages 从项目 .pi/npm 注入，且 user/project 同名禁用相互独立", () => {
+test("project packages 从项目 .pi/npm 注入，且 user/project 同名禁用相互独立", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put, mkdir } = setupFixtures();
 	try {
@@ -120,7 +128,7 @@ test("project packages 从项目 .pi/npm 注入，且 user/project 同名禁用�
 		put("project/.pi/npm/node_modules/pi-project-tool/index.ts", "// extension");
 
 		// 只禁用 user 级 pi-web-access：project 条目不受牵连
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "npm:pi-web-access" }],
@@ -130,7 +138,7 @@ test("project packages 从项目 .pi/npm 注入，且 user/project 同名禁用�
 		same(result, [join(cwd, ".pi", "npm", "node_modules", "pi-project-tool", "index.ts")]);
 
 		// 禁用 project 同名 → project 条目剔除，user 条目保留
-		const result2 = resolveLoadableExtensionPaths({
+		const result2 = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "project", source: "npm:pi-project-tool" }],
@@ -143,7 +151,7 @@ test("project packages 从项目 .pi/npm 注入，且 user/project 同名禁用�
 	}
 });
 
-test("本地 .ts 文件扩展：user/project 目录都扫，禁用按文件名剔除", () => {
+test("本地 .ts 文件扩展：user/project 目录都扫，禁用按文件名剔除", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
@@ -151,7 +159,7 @@ test("本地 .ts 文件扩展：user/project 目录都扫，禁用按文件名�
 		put(".pi/agent/extensions/orca.ts", "// x");
 		put("project/.pi/extensions/proj-ext.ts", "// x");
 
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "local-tool.ts" }],
@@ -164,7 +172,7 @@ test("本地 .ts 文件扩展：user/project 目录都扫，禁用按文件名�
 	}
 });
 
-test("目录扩展（index.ts / pi manifest）解析为入口文件路径", () => {
+test("目录扩展（index.ts / pi manifest）解析为入口文件路径", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
@@ -177,7 +185,7 @@ test("目录扩展（index.ts / pi manifest）解析为入口文件路径", () =
 		);
 		put(".pi/agent/extensions/pi-manifest-dir/src/main.ts", "// entry");
 
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "my-dir" }],
@@ -190,7 +198,7 @@ test("目录扩展（index.ts / pi manifest）解析为入口文件路径", () =
 	}
 });
 
-test("内置扩展注入：removedBuiltInExtensions 剔除 + 资源缺失跳过", () => {
+test("内置扩展注入：removedBuiltInExtensions 剔除 + 资源缺失跳过", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, mkdir } = setupFixtures();
 	try {
@@ -199,7 +207,7 @@ test("内置扩展注入：removedBuiltInExtensions 剔除 + 资源缺失跳过"
 		writeFileSync(join(extDir, "pi-deck-plan-mode.ts"), "// plan");
 		// pi-deck-vision.ts 故意不写 → 缺失跳过（listActiveBuiltInExtensionPaths 已过滤）
 
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "npm:whatever" }],
@@ -213,12 +221,12 @@ test("内置扩展注入：removedBuiltInExtensions 剔除 + 资源缺失跳过"
 	}
 });
 
-test("全部禁用时返回空数组（≠ null）：调用方须仍加 --no-extensions", () => {
+test("全部禁用时返回空数组（≠ null）：调用方须仍加 --no-extensions", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
 		put(".pi/agent/extensions/solo.ts", "// x");
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "solo.ts" }],
@@ -230,7 +238,7 @@ test("全部禁用时返回空数组（≠ null）：调用方须仍加 --no-ext
 		rmSync(root, { recursive: true, force: true });
 	}
 });
-test("特殊字符扩展名（空格/中文/&）按字面匹配：spawn 数组传参无需转义，禁用按 source 精确命中", () => {
+test("特殊字符扩展名（空格/中文/&）按字面匹配：spawn 数组传参无需转义，禁用按 source 精确命中", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
@@ -240,7 +248,7 @@ test("特殊字符扩展名（空格/中文/&）按字面匹配：spawn 数组�
 		put(`.pi/agent/extensions/${chinese}`, "// b");
 		put(".pi/agent/extensions/plain.ts", "// c");
 
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: special }],
@@ -255,14 +263,14 @@ test("特殊字符扩展名（空格/中文/&）按字面匹配：spawn 数组�
 	}
 });
 
-test("项目扩展禁用不误伤同 source 的全局扩展", () => {
+test("项目扩展禁用不误伤同 source 的全局扩展", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
 		const globalPath = put(".pi/agent/extensions/shared.ts", "export default () => {};");
 		put("project/.pi/extensions/shared.ts", "export default () => {};");
 		put("project/.pi/settings.json", JSON.stringify({ disabledExtensions: ["shared.ts"] }));
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [],
@@ -276,7 +284,7 @@ test("项目扩展禁用不误伤同 source 的全局扩展", () => {
 	}
 });
 
-test("项目继承覆盖只禁用全局 extension，保留同 source 项目资源", () => {
+test("项目继承覆盖只禁用全局 extension，保留同 source 项目资源", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
@@ -288,7 +296,7 @@ test("项目继承覆盖只禁用全局 extension，保留同 source 项目资�
 				pideckDisabledGlobalExtensions: ["shared.ts"],
 			}),
 		);
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [],
@@ -302,13 +310,13 @@ test("项目继承覆盖只禁用全局 extension，保留同 source 项目资�
 	}
 });
 
-test("拒绝项目 trust 时强制全局白名单且不显式注入项目扩展", () => {
+test("拒绝项目 trust 时强制全局白名单且不显式注入项目扩展", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
 		const globalPath = put(".pi/agent/extensions/global.ts", "export default () => {};");
 		put("project/.pi/extensions/project.ts", "export default () => {};");
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			includeProjectResources: false,
@@ -323,7 +331,7 @@ test("拒绝项目 trust 时强制全局白名单且不显式注入项目扩展"
 	}
 });
 
-test("package extensions empty filter disables every manifest entry", () => {
+test("package extensions empty filter disables every manifest entry", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
@@ -340,7 +348,7 @@ test("package extensions empty filter disables every manifest entry", () => {
 				packages: [{ source: "npm:ext-pack", extensions: [] }],
 			}),
 		);
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "missing" }],
@@ -353,7 +361,7 @@ test("package extensions empty filter disables every manifest entry", () => {
 	}
 });
 
-test("package extension filters apply glob then exact force overrides", () => {
+test("package extension filters apply glob then exact force overrides", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
@@ -377,7 +385,7 @@ test("package extension filters apply glob then exact force overrides", () => {
 				],
 			}),
 		);
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "missing" }],
@@ -390,7 +398,7 @@ test("package extension filters apply glob then exact force overrides", () => {
 	}
 });
 
-test("project autoload:false extension package applies a delta over the user install", () => {
+test("project autoload:false extension package applies a delta over the user install", async () => {
 	const { resolveLoadableExtensionPaths } = loadResolverModule();
 	const { root, home, cwd, put } = setupFixtures();
 	try {
@@ -410,7 +418,7 @@ test("project autoload:false extension package applies a delta over the user ins
 				packages: [{ source: "npm:ext-pack", extensions: ["!src/b.ts"], autoload: false }],
 			}),
 		);
-		const result = resolveLoadableExtensionPaths({
+		const result = await resolveLoadableExtensionPaths({
 			agentHomeDir: home,
 			cwd,
 			disabled: [{ scope: "user", source: "missing" }],

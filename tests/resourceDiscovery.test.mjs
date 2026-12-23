@@ -15,7 +15,7 @@ function skillPackage(root, packageRoot, name) {
 	put(join(packageRoot, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: ${name} description\n---\n\n# ${name}\n`);
 }
 
-test("discoverSkills covers packages, explicit settings paths, and ancestor .agents/skills", () => {
+test("discoverSkills covers packages, explicit settings paths, and ancestor .agents/skills", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-"));
 	try {
 		const home = join(root, "home");
@@ -35,7 +35,7 @@ test("discoverSkills covers packages, explicit settings paths, and ancestor .age
 			}),
 		);
 		const { discoverSkills } = loadTsCommonJs("src/main/resourceDiscovery.ts");
-		const skills = discoverSkills({
+		const skills = await discoverSkills({
 			agentHomeDir: home,
 			cwd: projectDir,
 			includeProjectResources: true,
@@ -66,7 +66,7 @@ test("discoverSkills covers packages, explicit settings paths, and ancestor .age
 	}
 });
 
-test("discoverSkills does not re-list the project's own or user-global .agents/skills as ancestor rows", () => {
+test("discoverSkills does not re-list the project's own or user-global .agents/skills as ancestor rows", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-ancestor-"));
 	try {
 		const home = join(root, "home");
@@ -77,7 +77,7 @@ test("discoverSkills does not re-list the project's own or user-global .agents/s
 		put(join(projectDir, ".agents", "skills", "project-skill", "SKILL.md"), "---\nname: project-skill\ndescription: project skill\n---\n\n# project-skill\n");
 		put(join(root, "workspace", ".agents", "skills", "ancestor-skill", "SKILL.md"), "---\nname: ancestor-skill\ndescription: ancestor skill\n---\n\n# ancestor-skill\n");
 		const { discoverSkills } = loadTsCommonJs("src/main/resourceDiscovery.ts");
-		const skills = discoverSkills({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledSkillNames: [] });
+		const skills = await discoverSkills({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledSkillNames: [] });
 		const ancestorNames = Array.from(skills.filter((skill) => skill.sourceId === "ancestor-agents").map((skill) => skill.name)).sort();
 		assert.deepEqual(ancestorNames, ["ancestor-skill"]);
 
@@ -85,14 +85,14 @@ test("discoverSkills does not re-list the project's own or user-global .agents/s
 		const homeProjectDir = join(home, "project-under-home");
 		put(join(homeProjectDir, ".agents", "skills", "home-project-skill", "SKILL.md"), "---\nname: home-project-skill\n---\n");
 		put(join(home, ".agents", "skills", "user-skill", "SKILL.md"), "---\nname: user-skill\n---\n");
-		const homeProjectSkills = discoverSkills({ agentHomeDir: home, cwd: homeProjectDir, includeProjectResources: true, disabledSkillNames: [] });
+		const homeProjectSkills = await discoverSkills({ agentHomeDir: home, cwd: homeProjectDir, includeProjectResources: true, disabledSkillNames: [] });
 		assert.equal(homeProjectSkills.filter((skill) => skill.sourceId === "ancestor-agents").length, 0, "project root and ~/.agents/skills are both locally managed; ancestor discovery must not duplicate them");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
 });
 
-test("discoverSkills stops ancestor .agents/skills discovery at the git repository root", () => {
+test("discoverSkills stops ancestor .agents/skills discovery at the git repository root", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-gitroot-"));
 	try {
 		const home = join(root, "home");
@@ -103,7 +103,7 @@ test("discoverSkills stops ancestor .agents/skills discovery at the git reposito
 		put(join(repoDir, ".agents", "skills", "repo-skill", "SKILL.md"), "---\nname: repo-skill\n---\n");
 		put(join(root, ".agents", "skills", "outside-skill", "SKILL.md"), "---\nname: outside-skill\n---\n");
 		const { discoverSkills } = loadTsCommonJs("src/main/resourceDiscovery.ts");
-		const skills = discoverSkills({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledSkillNames: [] });
+		const skills = await discoverSkills({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledSkillNames: [] });
 		const ancestorNames = Array.from(skills.filter((skill) => skill.sourceId === "ancestor-agents").map((skill) => skill.name)).sort();
 		assert.deepEqual(ancestorNames, ["repo-skill"]);
 	} finally {
@@ -111,7 +111,7 @@ test("discoverSkills stops ancestor .agents/skills discovery at the git reposito
 	}
 });
 
-test("discoverSkills keeps disable-model-invocation as user-only rather than PiDeck disabled", () => {
+test("discoverSkills keeps disable-model-invocation as user-only rather than PiDeck disabled", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-user-only-"));
 	try {
 		const home = join(root, "home");
@@ -120,7 +120,7 @@ test("discoverSkills keeps disable-model-invocation as user-only rather than PiD
 		put(skillPath, "---\nname: manual-only\ndisable-model-invocation: true\n---\n\n# manual-only\n");
 		put(join(home, ".pi", "agent", "settings.json"), JSON.stringify({ skills: ["skills/manual-only"] }));
 		const { discoverSkills } = loadTsCommonJs("src/main/resourceDiscovery.ts");
-		const skills = discoverSkills({ agentHomeDir: home, includeProjectResources: false });
+		const skills = await discoverSkills({ agentHomeDir: home, includeProjectResources: false });
 		assert.equal(skills.length, 1);
 		assert.equal(skills[0].userOnly, true);
 		assert.equal(skills[0].enabled, true);
@@ -129,7 +129,7 @@ test("discoverSkills keeps disable-model-invocation as user-only rather than PiD
 	}
 });
 
-test("discoverPrompts and discoverExtensions list package and settings sources", () => {
+test("discoverPrompts and discoverExtensions list package and settings sources", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery2-"));
 	try {
 		const home = join(root, "home");
@@ -148,12 +148,12 @@ test("discoverPrompts and discoverExtensions list package and settings sources",
 			}),
 		);
 		const { discoverPrompts, discoverExtensions } = loadTsCommonJs("src/main/resourceDiscovery.ts");
-		const prompts = discoverPrompts({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledPromptNames: [] });
+		const prompts = await discoverPrompts({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledPromptNames: [] });
 		assert.equal(Array.from(prompts).length, 1);
 		assert.equal(prompts[0].name, "pkg-prompt");
 		assert.equal(prompts[0].sourceId, "package-user");
 		assert.equal(prompts[0].managed, true);
-		const extensions = discoverExtensions({
+		const extensions = await discoverExtensions({
 			agentHomeDir: home,
 			cwd: projectDir,
 			includeProjectResources: true,
@@ -168,7 +168,7 @@ test("discoverPrompts and discoverExtensions list package and settings sources",
 	}
 });
 
-test("discovery respects disabled lists and includeProjectResources=false", () => {
+test("discovery respects disabled lists and includeProjectResources=false", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery3-"));
 	try {
 		const home = join(root, "home");
@@ -178,7 +178,7 @@ test("discovery respects disabled lists and includeProjectResources=false", () =
 		put(join(explicitSkillDir, "custom-skill", "SKILL.md"), "---\nname: custom-skill\ndescription: custom description\n---\n\n# custom-skill\n");
 		put(join(agentDir, "settings.json"), JSON.stringify({ skills: [explicitSkillDir] }));
 		const { discoverSkills } = loadTsCommonJs("src/main/resourceDiscovery.ts");
-		const disabled = discoverSkills({
+		const disabled = await discoverSkills({
 			agentHomeDir: home,
 			cwd: projectDir,
 			includeProjectResources: true,
@@ -186,7 +186,7 @@ test("discovery respects disabled lists and includeProjectResources=false", () =
 		});
 		assert.equal(Array.from(disabled).filter((skill) => skill.path.startsWith(root)).length, 1);
 		assert.equal(Array.from(disabled).find((skill) => skill.path.startsWith(root)).enabled, false);
-		const excludedProject = discoverSkills({
+		const excludedProject = await discoverSkills({
 			agentHomeDir: home,
 			cwd: projectDir,
 			includeProjectResources: false,
@@ -198,7 +198,7 @@ test("discovery respects disabled lists and includeProjectResources=false", () =
 	}
 });
 
-test("PiDeck discovery applies global and project disable states only to their own scopes", () => {
+test("PiDeck discovery applies global and project disable states only to their own scopes", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-scopes-"));
 	try {
 		const home = join(root, "home");
@@ -221,18 +221,18 @@ test("PiDeck discovery applies global and project disable states only to their o
 			disabledSkillNames: [skillName],
 			disabledPromptNames: [promptName],
 		};
-		const skillsWithGlobalDisabled = discoverSkills(globalDisabled);
+		const skillsWithGlobalDisabled = await discoverSkills(globalDisabled);
 		assert.equal(skillsWithGlobalDisabled.find((skill) => skill.sourceId === "settings-user")?.enabled, false);
 		assert.equal(skillsWithGlobalDisabled.find((skill) => skill.sourceId === "settings-project")?.enabled, true);
-		const promptsWithGlobalDisabled = discoverPrompts(globalDisabled);
+		const promptsWithGlobalDisabled = await discoverPrompts(globalDisabled);
 		assert.equal(promptsWithGlobalDisabled.find((prompt) => prompt.sourceId === "settings-user")?.enabled, false);
 		assert.equal(promptsWithGlobalDisabled.find((prompt) => prompt.sourceId === "settings-project")?.enabled, true);
 
 		const projectDisabled = { agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledProjectSkillNames: [skillName], disabledProjectPromptNames: [promptName] };
-		assert.equal(discoverSkills(projectDisabled).find((skill) => skill.sourceId === "settings-user")?.enabled, true);
-		assert.equal(discoverSkills(projectDisabled).find((skill) => skill.sourceId === "settings-project")?.enabled, false);
-		assert.equal(discoverPrompts(projectDisabled).find((prompt) => prompt.sourceId === "settings-user")?.enabled, true);
-		assert.equal(discoverPrompts(projectDisabled).find((prompt) => prompt.sourceId === "settings-project")?.enabled, false);
+		assert.equal((await discoverSkills(projectDisabled)).find((skill) => skill.sourceId === "settings-user")?.enabled, true);
+		assert.equal((await discoverSkills(projectDisabled)).find((skill) => skill.sourceId === "settings-project")?.enabled, false);
+		assert.equal((await discoverPrompts(projectDisabled)).find((prompt) => prompt.sourceId === "settings-user")?.enabled, true);
+		assert.equal((await discoverPrompts(projectDisabled)).find((prompt) => prompt.sourceId === "settings-project")?.enabled, false);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

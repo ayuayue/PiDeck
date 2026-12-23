@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { sanitizePiChildEnv } from "./pi/piLocator/piLaunchEnv";
 import { existsSync, globSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -145,12 +146,9 @@ function managedPath(root: string, ...parts: string[]): string | null {
 	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)) ? target : null;
 }
 
-const globalNpmRootCache = new Map<string, string | null>();
-const pnpmPackagePathCache = new Map<string, Map<string, string>>();
-
-function npmCommand(settingsFile: string): string[] {
-	return readConfiguredNpmCommand(settingsFile);
-}
+type GlobalPackageLookup = (packageName: string) => string | null;
+const globalPackageCache = new Map<string, { lookup: Promise<GlobalPackageLookup | null>; expiresAt: number }>();
+const PROBE_RETRY_MS = 30_000;
 
 function packageManagerName(command: string[]): string {
 	const separatorIndex = command.lastIndexOf("--");
@@ -160,57 +158,53 @@ function packageManagerName(command: string[]): string {
 		.toLowerCase();
 }
 
-function runPackageManagerSync(command: string[], args: string[]): string {
-	const executable = command[0];
-	if (!executable) throw new Error("Invalid npm command");
-	return execFileSync(executable, [...command.slice(1), ...args], {
-		encoding: "utf8",
-		timeout: 5_000,
-		windowsHide: true,
-		stdio: ["ignore", "pipe", "ignore"],
-	}).trim();
+function runPackageManager(command: string[], args: string[]): Promise<string> {
+	return new Promise((resolve, reject) => {
+		execFile(command[0], [...command.slice(1), ...args], { encoding: "utf8", timeout: 2_000, windowsHide: true, env: sanitizePiChildEnv(process.env) }, (error, stdout) => {
+			if (error) reject(error);
+			else resolve(stdout.trim());
+		});
+	});
 }
 
-function pnpmGlobalPackagePath(command: string[], packageName: string): string | null {
-	const key = command.join("\0");
-	let packages = pnpmPackagePathCache.get(key);
-	if (!packages) {
-		packages = new Map();
-		const parsed: unknown = JSON.parse(runPackageManagerSync(command, ["list", "-g", "--depth", "0", "--json"]));
-		if (Array.isArray(parsed)) {
-			for (const entry of parsed) {
-				if (!isRecord(entry) || !isRecord(entry.dependencies)) continue;
-				for (const [name, detail] of Object.entries(entry.dependencies)) {
-					if (isRecord(detail) && typeof detail.path === "string") packages.set(name, detail.path);
-				}
+async function probeGlobalPackages(command: string[]): Promise<GlobalPackageLookup> {
+	const manager = packageManagerName(command);
+	if (manager === "pnpm") {
+		const packages = new Map<string, string>();
+		const parsed: unknown = JSON.parse(await runPackageManager(command, ["list", "-g", "--depth", "0", "--json"]));
+		if (!Array.isArray(parsed)) throw new Error("Invalid pnpm global package list");
+		for (const entry of parsed) {
+			if (!isRecord(entry) || !isRecord(entry.dependencies)) continue;
+			for (const [name, detail] of Object.entries(entry.dependencies)) {
+				if (isRecord(detail) && typeof detail.path === "string") packages.set(name, detail.path);
 			}
 		}
-		pnpmPackagePathCache.set(key, packages);
+		return (name) => packages.get(name) ?? null;
 	}
-	return packages.get(packageName) ?? null;
+	const output = await runPackageManager(command, manager === "bun" ? ["pm", "bin", "-g"] : ["root", "-g"]);
+	if (!output) throw new Error("Empty global package directory");
+	const root = manager === "bun" ? join(dirname(output), "install", "global", "node_modules") : output;
+	return (name) => join(root, ...name.split("/"));
 }
 
-function legacyGlobalNpmPackagePath(settingsFile: string, packageName: string): string | null {
-	try {
-		const command = npmCommand(settingsFile);
-		if (packageManagerName(command) === "pnpm") {
-			return pnpmGlobalPackagePath(command, packageName);
-		}
-		const key = command.join("\0");
-		let root = globalNpmRootCache.get(key);
-		if (root === undefined) {
-			if (packageManagerName(command) === "bun") {
-				const binDir = runPackageManagerSync(command, ["pm", "bin", "-g"]);
-				root = join(dirname(binDir), "install", "global", "node_modules");
-			} else {
-				root = runPackageManagerSync(command, ["root", "-g"]);
-			}
-			globalNpmRootCache.set(key, root || null);
-		}
-		return root ? join(root, ...packageName.split("/")) : null;
-	} catch {
-		return null;
+async function legacyGlobalNpmPackagePath(settingsFile: string, packageName: string): Promise<string | null> {
+	const command = readConfiguredNpmCommand(settingsFile);
+	const key = JSON.stringify(command);
+	let cached = globalPackageCache.get(key);
+	if (!cached || cached.expiresAt <= Date.now()) {
+		// 读历史和各类资源扫描会同时命中同一批缺包。共享在途探测，失败后短暂退避，不能逐包重试。
+		const probe = {
+			lookup: probeGlobalPackages(command).catch(() => {
+				probe.expiresAt = Date.now() + PROBE_RETRY_MS;
+				return null;
+			}),
+			expiresAt: Infinity,
+		};
+		globalPackageCache.set(key, probe);
+		cached = probe;
 	}
+	const lookup = await cached.lookup;
+	return lookup?.(packageName) ?? null;
 }
 
 function resolveLocalSource(source: string, baseDir: string): string | null {
@@ -224,14 +218,14 @@ function resolveLocalSource(source: string, baseDir: string): string | null {
 	return resolveFromBase(source.startsWith("file:") ? source.slice(5) : source, baseDir);
 }
 
-function resolveInstalledPath(entry: ConfiguredPackage): { path: string; parsed: ParsedPackageSource } | null {
+async function resolveInstalledPath(entry: ConfiguredPackage): Promise<{ path: string; parsed: ParsedPackageSource } | null> {
 	const { source, baseDir } = entry;
 	const parsed = parsePackageSource(source);
 	let candidate: string | null;
 	if (parsed.type === "npm") {
 		const managed = managedPath(join(baseDir, "npm", "node_modules"), ...parsed.name.split("/"));
 		if (managed && existsSync(managed)) return { path: managed, parsed };
-		const legacy = entry.scope === "user" ? legacyGlobalNpmPackagePath(entry.settingsFile, parsed.name) : null;
+		const legacy = entry.scope === "user" ? await legacyGlobalNpmPackagePath(entry.settingsFile, parsed.name) : null;
 		candidate = legacy && existsSync(legacy) ? legacy : managed;
 	} else if (parsed.type === "git") {
 		candidate = managedPath(join(baseDir, "git"), parsed.host, ...parsed.path.split("/"));
@@ -369,8 +363,8 @@ function allFilterableFiles(packageRoot: string, resourceType: PackageResourceTy
 	return entries && entries.length > 0 ? collectManifestFiles(packageRoot, entries, collectDirectory) : conventionFiles(packageRoot, resourceType, collectDirectory);
 }
 
-function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: ConfiguredPackage, resourceType: PackageResourceType, collectDirectory: (directory: string) => string[]): Array<{ path: string; enabled: boolean; relativePath: string }> {
-	const installed = resolveInstalledPath(physicalEntry);
+async function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: ConfiguredPackage, resourceType: PackageResourceType, collectDirectory: (directory: string) => string[]): Promise<Array<{ path: string; enabled: boolean; relativePath: string }>> {
+	const installed = await resolveInstalledPath(physicalEntry);
 	if (!installed) return [];
 	const packageRoot = installed.path;
 	const withRelativePath = (items: Array<{ path: string; enabled: boolean }>) =>
@@ -430,7 +424,7 @@ function canonicalResourceKey(path: string): string {
  * Resolve configured package resources using pi 0.85 ordering and filter semantics. The result
  * retains disabled delta entries so a lower-precedence user package cannot add them back.
  */
-export function resolveConfiguredPackageResources(options: PackageResourceOptions): ResolvedPackageResource[] {
+export async function resolveConfiguredPackageResources(options: PackageResourceOptions): Promise<ResolvedPackageResource[]> {
 	const projectEntries = options.projectSettingsFile && options.projectBaseDir ? configuredPackages(options.projectSettingsFile, "project", options.projectBaseDir) : [];
 	const userEntries = configuredPackages(options.userSettingsFile, "user", options.userBaseDir);
 	const allEntries = [...projectEntries, ...userEntries];
@@ -443,7 +437,7 @@ export function resolveConfiguredPackageResources(options: PackageResourceOption
 			const identity = packageIdentity(entry);
 			physicalEntry = userEntries.find((candidate) => packageIdentity(candidate) === identity) ?? entry;
 		}
-		for (const resource of resolveOnePackage(entry, physicalEntry, options.resourceType, options.collectDirectory)) {
+		for (const resource of await resolveOnePackage(entry, physicalEntry, options.resourceType, options.collectDirectory)) {
 			const path = resolve(resource.path);
 			const resourceKey = canonicalResourceKey(path);
 			if (!resources.has(resourceKey)) {
