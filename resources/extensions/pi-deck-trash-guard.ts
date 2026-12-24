@@ -33,12 +33,15 @@
 import type { ExtensionAPI, ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
 import {
-	cpSync,
+	copyFileSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readdirSync,
+	readlinkSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -496,6 +499,48 @@ async function moveToTrash(paths: string[], directories: Set<string>): Promise<v
 
 let stagingSeq = 0;
 
+/**
+ * 纯 JS 递归复制（刻意不用 `fs.cpSync`）：
+ * Node.js < 24.15.0 的 `fs.cpSync` 无 filter 快路径走 C++ `std::filesystem`，
+ * 在 Windows 含非 ASCII（中文）源目录路径时会原生崩溃（0xC0000409），
+ * JS `try/catch` 无法捕获且 stderr 为空。PiDeck 便携 Node 为 24.13.0，
+ * 用户环境也可能在 24.14.x 或更早版本。
+ */
+export function copyRecursiveSync(src: string, dest: string, depth = 0): void {
+	if (depth > MAX_DIR_DEPTH) {
+		throw new Error(`directory depth exceeded limit (${MAX_DIR_DEPTH}): ${src}`);
+	}
+	const stat = lstatSync(src);
+	if (stat.isSymbolicLink()) {
+		const linkTarget = readlinkSync(src);
+		try {
+			symlinkSync(linkTarget, dest);
+		} catch {
+			// Windows 无开发者模式/管理员权限时建软链会 EPERM；普通文件目标回退复制内容，
+			// 悬空链接或目录链接跳过，避免拖垮同批其余文件的备份。
+			try {
+				const real = statSync(src);
+				if (real.isFile() && real.size <= MAX_FILE_BYTES) {
+					copyFileSync(src, dest);
+				}
+			} catch {
+				/* 悬空链接或不可读目标：跳过 */
+			}
+		}
+		return;
+	}
+	if (stat.isDirectory()) {
+		mkdirSync(dest, { recursive: true });
+		for (const entry of readdirSync(src, { withFileTypes: true })) {
+			copyRecursiveSync(join(src, entry.name), join(dest, entry.name), depth + 1);
+		}
+		return;
+	}
+	if (stat.isFile()) {
+		copyFileSync(src, dest);
+	}
+}
+
 async function backupTarget(target: string, currentTotal: number): Promise<boolean> {
 	if (!isBackupCandidate(target, currentTotal)) {
 		log(`跳过备份（过大/超深/已消失）: ${target}`);
@@ -506,9 +551,9 @@ async function backupTarget(target: string, currentTotal: number): Promise<boole
 	const staged = join(batchDir, `${Date.now()}-${++stagingSeq}-${basename(target)}`);
 	try {
 		mkdirSync(batchDir, { recursive: true });
-		cpSync(target, staged, { recursive: true });
-		const stat = statSync(staged);
-		await moveToTrash([staged], new Set([stat.isDirectory() ? staged : ""]));
+		copyRecursiveSync(target, staged);
+		const stat = lstatSync(staged);
+		await moveToTrash([staged], new Set(stat.isDirectory() ? [staged] : []));
 		return true;
 	} catch (error) {
 		log(`备份失败（删除将不受守卫继续执行）: ${target} — ${String(error)}`);
