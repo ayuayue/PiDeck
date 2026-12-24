@@ -83,10 +83,11 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.15.0** (2026-12-23)
+> **Latest: v0.15.0** (2026-12-24)
 
 ### v0.15.0 Release Highlights
 - 🚀 **Phone connections**
+- 🚀 **Model vendor icons and thinking-effort slider**
 - 🚀 **Selection side chat**
 - 🚀 **Lite mode**
 - 🚀 **omp support**
@@ -94,6 +95,7 @@
 - 🚀 **ACP and MCP additions**
 - ✨ **pi 1.11 model compatibility**
 - ✨ **Drafts and navigation**
+- ✨ **Immediate send feedback and status alignment**
 - ✨ **Timeline and Markdown**
 - ✨ **Prompt enhancement**
 

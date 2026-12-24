@@ -1,28 +1,31 @@
-## v0.15.0 (2026-12-23)
+## v0.15.0 (2026-12-24)
 
-PiDeck 0.15.0 adds selection side chat, Lite mode, and omp and DoubaoWork support, while making long sessions, mobile reconnects, Git rollback safety, and model configuration more reliable.
+PiDeck 0.15.0 adds model vendor icons and a thinking-effort slider, selection side chat, Lite mode, and omp and DoubaoWork support, while making long-session scrolling, mobile reconnects, Git rollback safety, and model configuration more reliable.
 
 ### 🚀 New Features
 - **Phone connections** — Unify the phone pairing entry, keep saved connection records, and add the browser web endpoint.
+- **Model vendor icons and thinking-effort slider** — Show icons for 41 model vendors in the model picker, composer model button, and settings model lists, switching between color marks and monochrome masks for light and dark themes. The thinking-level popover becomes an effort slider with drag, wheel, keyboard, and tick-click control, five-tier colors, landing effects, and an apex dot-matrix flow, while respecting reduced-motion preferences.
 - **Selection side chat** — Ask about selected messages or code in a middle-pane chat, with draft reuse, tabs, promotion to a full session, and incremental Q&A handoff back to the main composer.
 - **Lite mode** — Disable standby pooling, predictions, automatic titles, announcements, and nonessential surfaces; release idle sessions after one minute and restore prior settings when disabled.
 - **omp support** — Run omp through Pi compatibility, discover its ACP executable, and import omp sessions from the project menu.
 - **DoubaoWork import** — Import `assignment.md` and `trajectory.jsonl` sessions, including user requests and tool activity, with per-workspace filtering.
-- **ACP and MCP additions** — Persist per-session and per-tool ACP safety policies across restarts, and add the HealthVietnam remote MCP preset.
+- **ACP and MCP additions** — Persist per-session and per-tool ACP safety policies across restarts, and add HealthVietnam, Taskade, and Mint remote MCP presets.
 
 ### ✨ Improvements
 - **pi 1.11 model compatibility** — Support image and classifier model entries, overrides, and image output costs without mixing non-chat entries into chat model selection. Pi CLI remains separately installed.
-- **Drafts and navigation** — Preserve composer drafts across restarts, remember settings scroll positions, improve new-output hints, and remove tab-transition ghosts and swallowed double-clicks.
-- **Timeline and Markdown** — Add smoother collapse and streaming motion, stabilize CJK bold formatting, improve ACP thinking and execute rendering, and unify execution summaries and tool counts.
+- **Drafts and navigation** — Preserve composer drafts across restarts, remember settings scroll positions, and remove tab-transition ghosts and swallowed double-clicks.
+- **Immediate send feedback and status alignment** — Show the assistant reply header with the current backend mark and time as soon as a message is sent while content fills in as it streams; align the responding status row optically with the cards and composer.
+- **Timeline and Markdown** — Add smoother collapse, expand, and streaming motion, use compositor clip-in for process actions to avoid image preview misalignment, stabilize CJK bold formatting, improve ACP thinking and execute rendering, and unify execution summaries and tool counts.
 - **Prompt enhancement** — Anchor the default enhancement template to the user’s original wording and append that wording verbatim.
 - **Legacy Word preview** — Preview legacy `.doc` files read-only inside PiDeck; selection actions now include Copy.
-- **Performance** — Parse long histories in batches, reduce duplicate updates and token estimates, and enable V8 memory optimizations for local Pi RPC. Text-only sessions no longer preload vision request dependencies.
+- **Performance** — Parse long histories in batches, reduce duplicate updates and token estimates, and enable V8 memory optimizations for local Pi RPC. Text-only sessions no longer preload vision request dependencies; automatic-learning indexing and memory writes move to a Worker, and resource, skill, prompt, extension, Git ref, and DSH cloud-sync scans run asynchronously to avoid blocking the main process.
 - **Workspace controls** — Refine the terminal dock, model list and prompt store, and add accessible labels to quick message inputs.
 - **Brand and system integration** — Introduce the PD identity across platforms and migrate old defaults; Windows notifications no longer block the main thread and return to sessions faster.
 
 ### 🐛 Fixes
 - **Missing streams after edit-and-resend** — Buffer runtime events during fork and rebind, replay them after binding, and prevent stale disk pages from replacing live streams.
-- **Long-session scrolling and tool groups** — Fix jumps, blank groups, duplicated replies, paging, position restoration, and expansion state; completed turns can collapse without overriding manual reopening.
+- **Long-session scrolling and paging** — Fix short-history whitespace, paging jumps, extra visible drift or >16 MiB aborts during continuous paging, and jumps, blank groups, or duplicated replies after upward scrolling, marker jumps, or tab switches.
+- **Tool groups and process folding** — Reset nested tool details only when a middle tool group is explicitly collapsed and reopened, without affecting neighboring groups; completed turns can auto-collapse while manual reopening is respected.
 - **Messages lost immediately after Stop** — Correct abort races, steering behavior, queue ordering, and send-lock state, with feedback while tools finish stopping.
 - **Timed-out question cards losing answers** — Extend the fallback timeout while the user is actively answering.
 - **Unsafe rewind and checkpoints** — Preserve later commits, create real pre-restore backups, and reject incomplete checkpoints when `git status` fails.
@@ -30,12 +33,15 @@ PiDeck 0.15.0 adds selection side chat, Lite mode, and omp and DoubaoWork suppor
 - **Unauthenticated Web exposure** — Block cross-site requests, DNS rebinding, and unauthenticated public tunnels.
 - **Doubao speech recognition** — Support the new resource ID and endpoint, retain legacy configurations, and distinguish authorization errors from network failures.
 - **Manual automations becoming scheduled** — Preserve manual-only triggers unless the user explicitly selects Cron.
+- **Automation cron steps** — Single start values with steps such as `0/15 * * * *` and `5/15 * * * *` now run from that value to the end of the field; `5`, `*/15`, and `10-40/15` keep their previous behavior.
 - **Mobile and Web history** — Deduplicate reconnected replies, preserve reading position, prefer LAN, and handle QR pairing failures without crashing.
+- **Feishu and WeChat replies** — Still return the last reply after the message window is replaced at the end of a run instead of an empty message.
 - **ACP usage polling** — Avoid redundant spawns and implicit agy updates, and correct Windows executable arguments and console behavior.
-- **Session status regressions** — Restore long image-generation histories, refresh standby models, anchor responding state, restore settings after Lite mode, and improve subagent and tool status reporting.
+- **Session status regressions** — Restore long image-generation histories, refresh standby models, align the responding status row, restore settings after Lite mode, and improve subagent and tool status reporting.
 - **DSH sessions and credentials** — Honor the DSH backend selected before the first message, preserve generated titles on session restart, and stop reporting saved keys as missing.
+- **Bundled extension backup and exit diagnostics** — Replace `fs.cpSync` in `pi-deck-trash-guard` with a pure-JS recursive copy to avoid native crashes on Windows non-ASCII paths; distinguish Pi runtime crashes from RPC startup failures and include hex exit codes on Windows failures.
 
-Thanks to **ayuayue**, **15066212pp**, **lamugu**, **bfzha**, **CMSMortal-chen**, **magpie-san** and **ZedingZhang** for contributing to this release.
+Thanks to **ayuayue**, **15066212pp**, **lamugu**, **bfzha**, **CMSMortal-chen**, **magpie-san**, **ZedingZhang**, **Crystalpiny**, **xfurqan0**, **carrabre**, **johnxie** and **imssurya** for contributing to this release.
 
 Thanks also to **橘子** and **微时** for providing model services.
 
