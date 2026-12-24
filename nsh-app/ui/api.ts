@@ -59,6 +59,10 @@ export interface Session {
   backend: string;
   /** ACP 归档路径（仅 backend 为 acp 且归档存在时非空）。 */
   archivePath: string;
+  /** ACP 实际使用的工具 id（仅 backend 为 acp 时非空）。 */
+  acpToolId?: string;
+  /** true：NSH 管理的 ACP 会话可继续对话；false：旧版只读归档。 */
+  acpResumable?: boolean;
   /** 是否在聊天区固定。 */
   pinned?: boolean;
 }
@@ -242,11 +246,124 @@ export interface ChatEvent {
 
 export interface ChatOpenResponse {
   reused: boolean;
+  backend?: "pi" | "acp" | string;
   engineId: number;
   cursor: number;
   events: ChatEvent[];
   state: ChatState;
   models: ModelInfo[];
+}
+
+export interface AcpToolInfo {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  protocol: string;
+  env?: Record<string, string>;
+  permissionLevel: string;
+  enabled: boolean;
+  presetId?: string | null;
+  homepage?: string | null;
+  createdAt: number;
+  status: "installed" | "missing" | "npx-ready" | "unknown" | string;
+  statusDetail?: string;
+  isDefault?: boolean;
+}
+
+export interface AcpToolState {
+  enabled: boolean;
+  defaultBackend: string;
+  defaultAcpToolId: string;
+  tools: AcpToolInfo[];
+}
+
+export interface AcpPresetInfo {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  protocol: string;
+  homepage: string;
+  installKind: "npx" | "npm" | "manual" | string;
+  installPackage: string;
+  permissionLevel: string;
+  description: string;
+  status: "installed" | "missing" | "npx-ready" | "unknown" | string;
+  statusDetail: string;
+  added: boolean;
+}
+
+export interface AppSettings {
+  version: number;
+  defaultBackend: "pi" | "acp" | string;
+  defaultAcpToolId: string;
+  acpEnabled: boolean;
+  kimiWorkShareRoot: string;
+  customPiSessionDir: string;
+  acpToolCount: number;
+}
+
+export interface SettingsPaths {
+  stateDir: string;
+  settingsFile: string;
+  workspaceFile: string;
+  indexFile: string;
+  acpArchiveDir: string;
+  importCatalogFile: string;
+  importsDir: string;
+  legacyDataDir: string;
+}
+
+export interface SettingsResponse {
+  settings: AppSettings;
+  paths: SettingsPaths;
+  presets: { presets: AcpPresetInfo[] };
+  acp: AcpToolState;
+}
+
+export interface ImportSourceInfo {
+  id: string;
+  name: string;
+  description: string;
+  root: string;
+  available: boolean;
+  note: string;
+  imported: number;
+}
+
+export interface ImportsSourcesResponse {
+  sources: ImportSourceInfo[];
+  importedSessions: number;
+  catalogFile: string;
+  importDir: string;
+}
+
+export interface ImportSessionSummary {
+  source: string;
+  sessionId: string;
+  sourcePath: string;
+  title: string;
+  preview: string;
+  cwd: string;
+  updatedAt: number;
+  messageCount: number;
+  status: "new" | "current" | "outdated" | string;
+  importedSessionId?: string | null;
+}
+
+export interface ImportScanResponse {
+  source: string;
+  projectId: string;
+  total: number;
+  sessions: ImportSessionSummary[];
+}
+
+export interface ImportReport {
+  imported: number;
+  skipped: number;
+  failed: Array<{ sourcePath: string; title: string; error: string }>;
+  results: Array<{ sourceSessionId: string; importedSessionId: string; title: string; messageCount: number }>;
 }
 
 export interface ChatPollResponse {
@@ -281,7 +398,11 @@ export interface PideckApi {
   gitStatus(projectId: string): Promise<GitStatus>;
   gitDiff(projectId: string, path?: string): Promise<GitDiff>;
   piStatus(): Promise<PiStatus>;
-  chatOpen(projectId: string, sessionFile?: string): Promise<ChatOpenResponse>;
+  chatOpen(
+    projectId: string,
+    sessionFile?: string,
+    options?: { backend?: string; sessionId?: string; acpToolId?: string },
+  ): Promise<ChatOpenResponse>;
   chatPoll(since: number): Promise<ChatPollResponse>;
   chatSend(message: string): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(): Promise<{ ok: boolean }>;
@@ -289,6 +410,17 @@ export interface PideckApi {
   chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSync(): Promise<{ state: ChatState }>;
   chatClose(): Promise<{ ok: boolean }>;
+  settingsGet(): Promise<SettingsResponse>;
+  settingsUpdate(patch: Record<string, unknown>): Promise<{ ok: boolean; settings: unknown }>;
+  acpPresets(): Promise<{ presets: AcpPresetInfo[] }>;
+  acpTools(): Promise<AcpToolState>;
+  acpAddPreset(presetId: string): Promise<{ ok: boolean; tool: AcpToolInfo }>;
+  acpAddCustom(input: { name: string; command: string; args: string[]; env?: Record<string, string>; permissionLevel?: string }): Promise<{ ok: boolean; tool: AcpToolInfo }>;
+  acpUpdateTool(id: string, patch: Record<string, unknown>): Promise<{ ok: boolean; tool: AcpToolInfo }>;
+  acpRemoveTool(id: string): Promise<{ ok: boolean }>;
+  importsSources(): Promise<ImportsSourcesResponse>;
+  importsScan(input: { source: string; projectId: string; sourcePaths?: string[] }): Promise<ImportScanResponse>;
+  importsImport(input: { source: string; projectId: string; sourcePaths?: string[] }): Promise<ImportReport>;
 }
 
 async function request<T>(route: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -331,8 +463,14 @@ export const coreApi: PideckApi = {
   gitStatus: (projectId) => request<GitStatus>("git.status", { projectId }),
   gitDiff: (projectId, path) => request<GitDiff>("git.diff", { projectId, ...(path ? { path } : {}) }),
   piStatus: () => request<PiStatus>("pi.status"),
-  chatOpen: (projectId, sessionFile) =>
-    request<ChatOpenResponse>("chat.open", { projectId, ...(sessionFile ? { sessionFile } : {}) }),
+  chatOpen: (projectId, sessionFile, options) =>
+    request<ChatOpenResponse>("chat.open", {
+      projectId,
+      ...(sessionFile ? { sessionFile } : {}),
+      ...(options?.backend ? { backend: options.backend } : {}),
+      ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+      ...(options?.acpToolId ? { acpToolId: options.acpToolId } : {}),
+    }),
   chatPoll: (since) => request<ChatPollResponse>("chat.poll", { since }),
   chatSend: (message) => request<{ ok: boolean; disposition?: unknown }>("chat.send", { message }),
   chatAbort: () => request<{ ok: boolean }>("chat.abort"),
@@ -341,4 +479,15 @@ export const coreApi: PideckApi = {
   chatSetThinking: (level) => request<{ ok: boolean; state: ChatState }>("chat.set_thinking", { level }),
   chatSync: () => request<{ state: ChatState }>("chat.sync"),
   chatClose: () => request<{ ok: boolean }>("chat.close"),
+  settingsGet: () => request<SettingsResponse>("settings.get"),
+  settingsUpdate: (patch) => request<{ ok: boolean; settings: unknown }>("settings.update", patch),
+  acpPresets: () => request<{ presets: AcpPresetInfo[] }>("acp.presets"),
+  acpTools: () => request<AcpToolState>("acp.tools"),
+  acpAddPreset: (presetId) => request<{ ok: boolean; tool: AcpToolInfo }>("acp.tools.addPreset", { presetId }),
+  acpAddCustom: (input) => request<{ ok: boolean; tool: AcpToolInfo }>("acp.tools.addCustom", input),
+  acpUpdateTool: (id, patch) => request<{ ok: boolean; tool: AcpToolInfo }>("acp.tools.update", { id, ...patch }),
+  acpRemoveTool: (id) => request<{ ok: boolean }>("acp.tools.remove", { id }),
+  importsSources: () => request<ImportsSourcesResponse>("imports.sources"),
+  importsScan: (input) => request<ImportScanResponse>("imports.scan", input),
+  importsImport: (input) => request<ImportReport>("imports.import", input),
 };

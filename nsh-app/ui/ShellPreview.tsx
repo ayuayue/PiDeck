@@ -2,6 +2,9 @@
 import { mount } from "nsh";
 import { AppShell } from "./AppShell";
 import type {
+  AcpPresetInfo,
+  AcpToolInfo,
+  AppSettings,
   ChatEvent,
   ChatOpenResponse,
   ChatPollResponse,
@@ -17,6 +20,7 @@ import type {
   Project,
   ProjectGroup,
   Session,
+  SettingsResponse,
 } from "./api";
 import { createWorkbench } from "./workbench";
 
@@ -354,7 +358,201 @@ function applyGroupMembership(ids: string[], groupId: string) {
   }
 }
 
+const fixturePrefs: AppSettings = {
+  version: 1,
+  defaultBackend: "pi",
+  defaultAcpToolId: "",
+  acpEnabled: true,
+  kimiWorkShareRoot: "",
+  customPiSessionDir: "",
+  acpToolCount: 0,
+};
+const fixtureTools: AcpToolInfo[] = [];
+const fixturePresetBase: AcpPresetInfo[] = [
+  {
+    id: "claude-agent",
+    name: "Claude Agent",
+    command: "npx",
+    args: ["-y", "@agentclientprotocol/claude-agent-acp"],
+    protocol: "acp",
+    homepage: "https://github.com/agentclientprotocol/claude-agent-acp",
+    installKind: "npx",
+    installPackage: "@agentclientprotocol/claude-agent-acp",
+    permissionLevel: "bypass",
+    description: "ACP 官方 Claude Code 适配器，按需经 npx 下载",
+    status: "npx-ready",
+    statusDetail: "npx ready",
+    added: false,
+  },
+  {
+    id: "gemini",
+    name: "Gemini CLI",
+    command: "gemini",
+    args: ["--acp"],
+    protocol: "acp",
+    homepage: "https://github.com/google-gemini/gemini-cli",
+    installKind: "npm",
+    installPackage: "@google/gemini-cli",
+    permissionLevel: "bypass",
+    description: "Google Gemini 官方 CLI 的 ACP 模式",
+    status: "missing",
+    statusDetail: "not found",
+    added: false,
+  },
+];
+let importRecords = 0;
+const fixtureImportSession = {
+  source: "codex",
+  sessionId: "codex-demo-1",
+  sourcePath: "C:\\fixture\\.codex\\sessions\\demo.jsonl",
+  title: "夹具外部会话",
+  preview: "来自 Codex CLI 的演示会话",
+  cwd: "C:\\work\\alpha",
+  updatedAt: now - 3600_000,
+  messageCount: 4,
+  status: "new",
+  importedSessionId: null,
+};
+
+function fixtureSettings(): SettingsResponse {
+  return {
+    settings: { ...fixturePrefs, acpToolCount: fixtureTools.length },
+    paths: {
+      stateDir: "C:\\fixture\\nsh-state",
+      settingsFile: "C:\\fixture\\nsh-state\\nsh-settings.json",
+      workspaceFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
+      indexFile: "C:\\fixture\\nsh-state\\nsh-session-index.json",
+      acpArchiveDir: "C:\\fixture\\nsh-state\\nacp-sessions",
+      importCatalogFile: "C:\\fixture\\nsh-state\\nsh-imports.json",
+      importsDir: "C:\\fixture\\nsh-state\\nimported-sessions",
+      legacyDataDir: "C:\\fixture\\legacy",
+    },
+    presets: {
+      presets: fixturePresetBase.map((preset) => ({
+        ...preset,
+        added: fixtureTools.some((tool) => tool.presetId === preset.id),
+      })),
+    },
+    acp: {
+      enabled: fixturePrefs.acpEnabled,
+      defaultBackend: fixturePrefs.defaultBackend,
+      defaultAcpToolId: fixturePrefs.defaultAcpToolId,
+      tools: fixtureTools.map((tool) => ({
+        ...tool,
+        isDefault: tool.id === fixturePrefs.defaultAcpToolId,
+      })),
+    },
+  };
+}
+
+function fixtureToolFromPreset(preset: AcpPresetInfo): AcpToolInfo {
+  return {
+    id: `acp-${preset.id}`,
+    name: preset.name,
+    command: preset.command,
+    args: [...preset.args],
+    protocol: preset.protocol,
+    permissionLevel: preset.permissionLevel,
+    enabled: true,
+    presetId: preset.id,
+    homepage: preset.homepage,
+    createdAt: now,
+    status: preset.status,
+    statusDetail: preset.statusDetail,
+  };
+}
+
 const api: PideckApi = {
+  settingsGet: async () => fixtureSettings(),
+  settingsUpdate: async (patch) => {
+    if (typeof patch.defaultBackend === "string") fixturePrefs.defaultBackend = patch.defaultBackend;
+    if (typeof patch.defaultAcpToolId === "string") fixturePrefs.defaultAcpToolId = patch.defaultAcpToolId;
+    if (typeof patch.acpEnabled === "boolean") fixturePrefs.acpEnabled = patch.acpEnabled;
+    if (typeof patch.kimiWorkShareRoot === "string") fixturePrefs.kimiWorkShareRoot = patch.kimiWorkShareRoot;
+    if (typeof patch.customPiSessionDir === "string") fixturePrefs.customPiSessionDir = patch.customPiSessionDir;
+    return { ok: true, settings: { ...fixturePrefs } };
+  },
+  acpPresets: async () => ({
+    presets: fixturePresetBase.map((preset) => ({
+      ...preset,
+      added: fixtureTools.some((tool) => tool.presetId === preset.id),
+    })),
+  }),
+  acpTools: async () => fixtureSettings().acp,
+  acpAddPreset: async (presetId) => {
+    const preset = fixturePresetBase.find((item) => item.id === presetId);
+    if (!preset) throw new Error(`未知 ACP 预设：${presetId}`);
+    const tool = fixtureToolFromPreset(preset);
+    if (!fixtureTools.some((item) => item.presetId === presetId)) fixtureTools.push(tool);
+    return { ok: true, tool };
+  },
+  acpAddCustom: async (input) => {
+    const tool: AcpToolInfo = {
+      id: `custom-${fixtureTools.length + 1}`,
+      name: input.name,
+      command: input.command,
+      args: [...input.args],
+      protocol: "acp",
+      env: input.env,
+      permissionLevel: input.permissionLevel ?? "bypass",
+      enabled: true,
+      presetId: null,
+      homepage: null,
+      createdAt: now,
+      status: "missing",
+      statusDetail: "not found",
+    };
+    fixtureTools.push(tool);
+    return { ok: true, tool };
+  },
+  acpUpdateTool: async (id, patch) => {
+    const found = fixtureTools.find((tool) => tool.id === id);
+    if (!found) throw new Error(`未找到 ACP 工具：${id}`);
+    if (typeof patch.name === "string") found.name = patch.name;
+    if (typeof patch.command === "string") found.command = patch.command;
+    if (Array.isArray(patch.args)) found.args = patch.args.map(String);
+    if (typeof patch.permissionLevel === "string") found.permissionLevel = patch.permissionLevel;
+    if (typeof patch.enabled === "boolean") found.enabled = patch.enabled;
+    return { ok: true, tool: found };
+  },
+  acpRemoveTool: async (id) => {
+    const index = fixtureTools.findIndex((tool) => tool.id === id);
+    if (index >= 0) fixtureTools.splice(index, 1);
+    if (fixturePrefs.defaultAcpToolId === id) {
+      fixturePrefs.defaultAcpToolId = "";
+      fixturePrefs.defaultBackend = "pi";
+    }
+    return { ok: true };
+  },
+  importsSources: async () => ({
+    sources: [
+      { id: "codex", name: "Codex CLI", description: "OpenAI Codex CLI 会话（~/.codex/sessions）", root: "C:\\fixture\\.codex\\sessions", available: true, note: "按 session_meta.cwd 归属项目", imported: importRecords },
+      { id: "claude", name: "Claude Code", description: "Claude Code 项目转录（~/.claude/projects）", root: "C:\\fixture\\.claude\\projects", available: false, note: "保留文本、思考与工具调用", imported: 0 },
+    ],
+    importedSessions: importRecords,
+    catalogFile: "C:\\fixture\\nsh-state\\nsh-imports.json",
+    importDir: "C:\\fixture\\nsh-state\\nimported-sessions",
+  }),
+  importsScan: async (input) => {
+    const isCodex = input.source === "codex";
+    return {
+      source: input.source,
+      projectId: input.projectId,
+      total: isCodex ? 1 : 0,
+      sessions: isCodex
+        ? [{ ...fixtureImportSession, status: importRecords > 0 ? "current" : "new", importedSessionId: importRecords > 0 ? "imp-codex-1" : null }]
+        : [],
+    };
+  },
+  importsImport: async (input) => {
+    importRecords += 1;
+    return {
+      imported: input.sourcePaths?.length ?? 1,
+      skipped: 0,
+      failed: [],
+      results: [{ sourceSessionId: fixtureImportSession.sessionId, importedSessionId: "imp-codex-1", title: fixtureImportSession.title, messageCount: fixtureImportSession.messageCount }],
+    };
+  },
   info: async () => ({
     name: "PiDeck",
     mode: "nsh",

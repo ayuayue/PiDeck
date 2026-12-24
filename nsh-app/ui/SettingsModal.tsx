@@ -1,0 +1,1421 @@
+import { Scroll, signal, Text, View } from "nsh";
+import { Dialog, Input } from "nsh/base";
+import { Icon } from "./icon";
+import {
+  Archive,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  FolderOpen,
+  History,
+  Info,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+  Terminal,
+  Wrench,
+  X,
+} from "nsh-icon-lucide";
+import type { AcpPresetInfo, AcpToolInfo, ImportReport, ImportScanResponse, ImportSessionSummary, ImportsSourcesResponse } from "./api";
+import type { Palette } from "./theme";
+import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
+import type { SettingsCategory as Category, Workbench } from "./workbench";
+import { Spinner, tip } from "./widgets";
+
+const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
+  { id: "general", label: "通用", icon: Settings, hint: "默认后端、外观与 ACP 开关", title: "通用", subtitle: "默认聊天后端与全局偏好" },
+  { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
+  { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
+  { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
+  { id: "about", label: "关于", icon: Info, hint: "版本与工作台信息", title: "关于", subtitle: "PiDeck NSH 重构版" },
+];
+
+const PERMISSION_OPTIONS: { value: string; label: string; short: string; hint: string }[] = [
+  { value: "bypass", label: "跳过审批", short: "跳过审批", hint: "自动允许工具调用并记住选择" },
+  { value: "ask", label: "默认", short: "默认", hint: "遇到审批请求时自动允许本次" },
+  { value: "read-only", label: "只读", short: "只读", hint: "自动拒绝写入与命令执行" },
+];
+
+const SOURCE_STATUS: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" | "info" | "outline" }> = {
+  installed: { label: "已安装", tone: "success" },
+  "npx-ready": { label: "npx 就绪", tone: "info" },
+  missing: { label: "未找到", tone: "outline" },
+  unknown: { label: "未知", tone: "outline" },
+};
+
+function errText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  const text = String(error ?? "");
+  return text.replace(/^Error:\s*/i, "");
+}
+
+function dialogStyle(p: Palette) {
+  return {
+    width: 940,
+    height: 648,
+    alignSelf: "center" as const,
+    marginHorizontal: "auto" as const,
+    marginTop: 54,
+    backgroundColor: p.paper,
+    borderWidth: 1,
+    borderColor: p.hairlineStrong,
+    borderRadius: 14,
+    overflow: "hidden" as const,
+    boxShadow: p.shadowModal,
+  };
+}
+
+function inputStyle(p: Palette) {
+  return {
+    height: 32,
+    paddingHorizontal: 9,
+    backgroundColor: p.canvas,
+    color: p.charcoal,
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontFamily: FONT_SANS,
+    placeholderColor: p.mist,
+    caretColor: p.ink,
+    borderWidth: 1,
+    borderColor: p.hairlineStrong,
+    borderRadius: 7,
+  };
+}
+
+function Btn(props: {
+  p: Palette;
+  label: string;
+  onPress: () => void;
+  icon?: any;
+  tone?: "primary" | "outline" | "ghost" | "danger";
+  disabled?: boolean;
+  small?: boolean;
+  accessibilityLabel?: string;
+}) {
+  const p = props.p;
+  const tone = props.tone ?? "outline";
+  const solid = tone === "primary";
+  const bg = tone === "primary" ? p.ink : tone === "danger" ? p.dangerBg : tone === "ghost" ? "transparent" : p.paper;
+  const fg = tone === "primary" ? p.paper : tone === "danger" ? p.danger : tone === "ghost" ? p.graphite : p.charcoal;
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      hoverStyle={{ backgroundColor: props.disabled ? bg : tone === "primary" ? p.slate : tone === "danger" ? p.dangerBg : p.ashHover }}
+      activeStyle={{ backgroundColor: tone === "primary" ? p.charcoal : p.ashActive }}
+      style={{
+        height: props.small ? 26 : 32,
+        paddingHorizontal: props.small ? 9 : 12,
+        borderRadius: props.small ? 6 : 8,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 5,
+        backgroundColor: bg,
+        borderWidth: solid || tone === "ghost" || tone === "danger" ? 0 : 1,
+        borderColor: p.hairlineStrong,
+        opacity: props.disabled ? 0.45 : 1,
+        flexShrink: 0,
+      }}
+    >
+      {props.icon ? <Icon icon={props.icon} size={props.small ? 12 : 13} style={{ color: fg }} /> : null}
+      <Text style={{ fontSize: props.small ? 11.5 : 12.5, lineHeight: props.small ? 15 : 17, fontWeight: 500, color: fg }}>
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+function Toggle(props: { p: Palette; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean; label?: string }) {
+  const p = props.p;
+  return (
+    <View
+      role="switch"
+      focusable
+      accessible
+      accessibilityLabel={props.label ?? (props.checked ? "已开启" : "已关闭")}
+      onPress={() => {
+        if (!props.disabled) props.onChange(!props.checked);
+      }}
+      style={{
+        width: 34,
+        height: 19,
+        borderRadius: 999,
+        padding: 2,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: props.checked ? "flex-end" : "flex-start",
+        backgroundColor: props.checked ? p.ink : p.ashActive,
+        opacity: props.disabled ? 0.45 : 1,
+        flexShrink: 0,
+      }}
+    >
+      <View style={{ width: 15, height: 15, borderRadius: 999, backgroundColor: props.checked ? p.paper : p.paper, boxShadow: p.shadowComposer }} />
+    </View>
+  );
+}
+
+function Row(props: { p: Palette; title: string; desc?: string; children?: any; last?: boolean }) {
+  const p = props.p;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 16,
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+        borderTopWidth: props.last ? 0 : 1,
+        borderTopColor: p.hairline,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal }}>{props.title}</Text>
+        {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{props.desc}</Text> : null}
+      </View>
+      {props.children ?? null}
+    </View>
+  );
+}
+
+function Card(props: { p: Palette; children?: any; style?: Record<string, unknown> }) {
+  return (
+    <View
+      style={{
+        backgroundColor: props.p.paper,
+        borderWidth: 1,
+        borderColor: props.p.hairline,
+        borderRadius: 10,
+        overflow: "hidden",
+        ...(props.style ?? {}),
+      }}
+    >
+      {props.children ?? null}
+    </View>
+  );
+}
+
+function SectionTitle(props: { p: Palette; title: string; desc?: string; right?: any }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: props.p.charcoal }}>{props.title}</Text>
+        {props.desc ? <Text style={{ fontSize: 11, lineHeight: 15, color: props.p.graphite }}>{props.desc}</Text> : null}
+      </View>
+      {props.right ?? null}
+    </View>
+  );
+}
+
+function PermissionChips(props: { p: Palette; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  const p = props.p;
+  const current = () => (props.value === "read-only" ? "read-only" : props.value === "bypass" ? "bypass" : "ask");
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      {PERMISSION_OPTIONS.map((opt) => (
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel={`权限 ${opt.label}`}
+          tooltip={tip(p, opt.hint)}
+          onPress={() => {
+            if (!props.disabled) props.onChange(opt.value);
+          }}
+          style={{
+            paddingHorizontal: 7,
+            paddingVertical: 3,
+            borderRadius: 5,
+            backgroundColor: current() === opt.value ? p.ink : "transparent",
+            borderWidth: 1,
+            borderColor: current() === opt.value ? p.ink : p.hairline,
+          }}
+        >
+          <Text style={{ fontSize: 11, lineHeight: 14, color: current() === opt.value ? p.paper : p.graphite }}>
+            {opt.short}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function StatusPill(props: { p: Palette; status: string; label?: string }) {
+  const p = props.p;
+  const info = SOURCE_STATUS[props.status] ?? { label: props.status || "未知", tone: "outline" as const };
+  const fg = info.tone === "success" ? p.success : info.tone === "info" ? p.info : info.tone === "danger" ? p.danger : info.tone === "warning" ? p.warning : p.graphite;
+  const bg = info.tone === "success" ? p.successBg : info.tone === "info" ? "rgba(29,78,216,0.08)" : info.tone === "danger" ? p.dangerBg : info.tone === "warning" ? p.warningBg : p.ash;
+  return (
+    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: bg, flexShrink: 0 }}>
+      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: fg }}>{props.label ?? info.label}</Text>
+    </View>
+  );
+}
+
+function ImportStatusPill(props: { p: Palette; status: string }) {
+  const p = props.p;
+  const map: Record<string, { label: string; fg: string; bg: string }> = {
+    new: { label: "新增", fg: p.info, bg: "rgba(29,78,216,0.08)" },
+    current: { label: "已是最新", fg: p.success, bg: p.successBg },
+    outdated: { label: "有更新", fg: p.warning, bg: p.warningBg },
+  };
+  const info = map[props.status] ?? { label: "已导入", fg: p.graphite, bg: p.ash };
+  return (
+    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: info.bg, flexShrink: 0 }}>
+      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: info.fg }}>{info.label}</Text>
+    </View>
+  );
+}
+
+export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
+  const wb = props.wb;
+  const p = props.p;
+  const scheme = props.scheme;
+  const api = wb.api;
+  const close = () => wb.settingsOpen.set(false);
+
+  const category = () => wb.settingsCategory();
+  const acpTab = signal<"tools" | "presets">("tools");
+  const busy = signal("");
+  const notice = signal<{ text: string; tone: "success" | "danger" | "info" } | null>(null);
+
+  const editId = signal("");
+  const editName = signal("");
+  const editCommand = signal("");
+  const editArgs = signal("");
+  const editPermission = signal("bypass");
+  const confirmRemove = signal("");
+
+  const addingCustom = signal(false);
+  const customName = signal("");
+  const customCommand = signal("");
+  const customArgs = signal("");
+  const customPermission = signal("bypass");
+  const presetQuery = signal("");
+
+  const importSources = signal<ImportsSourcesResponse | null>(null);
+  const importSource = signal("codex");
+  const importProjectId = signal(wb.selectedProjectId() ?? wb.chatProjectId() ?? wb.projects()[0]?.id ?? "");
+  const scanState = signal<ImportScanResponse | null>(null);
+  const scanBusy = signal(false);
+  const selectedPaths = signal<string[]>([]);
+  const importReport = signal<ImportReport | null>(null);
+  const importBusy = signal(false);
+  const customPiDir = signal("");
+  const kimiShareRoot = signal("");
+
+  const data = () => wb.settings();
+  const prefs = () => data()?.settings;
+  const acp = () => data()?.acp;
+  const tools = () => acp()?.tools ?? [];
+  const enabledTools = () => tools().filter((tool) => tool.enabled);
+  const presets = () => data()?.presets?.presets ?? [];
+
+  function flash(text: string, tone: "success" | "danger" | "info" = "success") {
+    notice.set({ text, tone });
+  }
+
+  async function loadImportSources() {
+    try {
+      const res = await api.importsSources();
+      importSources.set(res);
+    } catch (e) {
+      flash(`读取导入源失败：${errText(e)}`, "danger");
+    }
+  }
+
+  async function act(key: string, fn: () => Promise<unknown>, okMessage?: string) {
+    if (busy()) return;
+    busy.set(key);
+    notice.set(null);
+    try {
+      await fn();
+      await wb.reloadSettings();
+      if (okMessage) flash(okMessage, "success");
+    } catch (e) {
+      flash(errText(e), "danger");
+    } finally {
+      busy.set("");
+    }
+  }
+
+  function selectBackend(backend: "pi" | "acp") {
+    if (backend === "pi") {
+      void act("backend", () => api.settingsUpdate({ defaultBackend: "pi" }), "默认聊天后端已切换为 pi");
+      return;
+    }
+    if (!prefs()?.acpEnabled) {
+      flash("请先启用 ACP 协议支持", "danger");
+      return;
+    }
+    const available = enabledTools();
+    if (available.length === 0) {
+      flash("请先在 ACP 工具中添加并启用至少一个工具", "info");
+      acpTab.set("tools");
+      wb.settingsCategory.set("acp");
+      return;
+    }
+    const toolId = prefs()?.defaultAcpToolId || available[0].id;
+    void act("backend", () => api.settingsUpdate({ defaultBackend: "acp", defaultAcpToolId: toolId }), "默认聊天后端已切换为 ACP");
+  }
+
+  function toggleAcp(next: boolean) {
+    const patch: Record<string, unknown> = { acpEnabled: next };
+    if (!next && prefs()?.defaultBackend === "acp") patch.defaultBackend = "pi";
+    void act("acpEnabled", () => api.settingsUpdate(patch), next ? "已启用 ACP 协议支持" : "已停用 ACP 协议支持");
+  }
+
+  function selectDefaultTool(id: string) {
+    void act("defaultTool", () => api.settingsUpdate({ defaultAcpToolId: id }), "已更新默认 ACP 工具");
+  }
+
+  function startEdit(tool: AcpToolInfo) {
+    confirmRemove.set("");
+    editId.set(tool.id);
+    editName.set(tool.name);
+    editCommand.set(tool.command);
+    editArgs.set((tool.args ?? []).join(" "));
+    editPermission.set(tool.permissionLevel || "bypass");
+  }
+
+  function saveEdit() {
+    const id = editId();
+    const args = editArgs().trim() ? editArgs().trim().split(/\s+/).filter(Boolean) : [];
+    void act("edit", async () => {
+      await api.acpUpdateTool(id, {
+        name: editName().trim(),
+        command: editCommand().trim(),
+        args,
+        permissionLevel: editPermission(),
+      });
+      editId.set("");
+    }, "已保存工具配置");
+  }
+
+  function toggleTool(tool: AcpToolInfo, enabled: boolean) {
+    void act(`toggle-${tool.id}`, async () => {
+      await api.acpUpdateTool(tool.id, { enabled });
+      if (!enabled && prefs()?.defaultAcpToolId === tool.id) {
+        const fallback = tools().find((item) => item.id !== tool.id && item.enabled);
+        const patch: Record<string, unknown> = fallback ? { defaultAcpToolId: fallback.id } : prefs()?.defaultBackend === "acp" ? { defaultBackend: "pi" } : {};
+        if (Object.keys(patch).length > 0) await api.settingsUpdate(patch);
+      }
+    });
+  }
+
+  function removeTool(id: string) {
+    if (confirmRemove() !== id) {
+      confirmRemove.set(id);
+      return;
+    }
+    confirmRemove.set("");
+    void act(`remove-${id}`, async () => {
+      await api.acpRemoveTool(id);
+      if (editId() === id) editId.set("");
+    }, "已移除 ACP 工具");
+  }
+
+  function addPreset(preset: AcpPresetInfo) {
+    void act(`add-${preset.id}`, async () => {
+      const res = await api.acpAddPreset(preset.id);
+      const patch: Record<string, unknown> = {};
+      if (!prefs()?.defaultAcpToolId && res.tool?.id) patch.defaultAcpToolId = res.tool.id;
+      if (!prefs()?.acpEnabled) patch.acpEnabled = true;
+      if (Object.keys(patch).length > 0) await api.settingsUpdate(patch);
+    }, `已添加 ${preset.name}`);
+  }
+
+  function submitCustom() {
+    if (!customName().trim() || !customCommand().trim()) {
+      flash("请填写工具名称与启动命令", "danger");
+      return;
+    }
+    const args = customArgs().trim() ? customArgs().trim().split(/\s+/).filter(Boolean) : [];
+    void act("addCustom", async () => {
+      const res = await api.acpAddCustom({
+        name: customName().trim(),
+        command: customCommand().trim(),
+        args,
+        permissionLevel: customPermission(),
+      });
+      const patch: Record<string, unknown> = {};
+      if (!prefs()?.defaultAcpToolId && res.tool?.id) patch.defaultAcpToolId = res.tool.id;
+      if (!prefs()?.acpEnabled) patch.acpEnabled = true;
+      if (Object.keys(patch).length > 0) await api.settingsUpdate(patch);
+      addingCustom.set(false);
+      customName.set("");
+      customCommand.set("");
+      customArgs.set("");
+      acpTab.set("tools");
+    }, "已添加自定义 ACP 工具");
+  }
+
+  function chooseSource(id: string) {
+    if (importBusy() || scanBusy()) return;
+    importSource.set(id);
+    scanState.set(null);
+    selectedPaths.set([]);
+    importReport.set(null);
+    notice.set(null);
+  }
+
+  function chooseImportProject(id: string) {
+    if (importBusy() || scanBusy()) return;
+    importProjectId.set(id);
+    scanState.set(null);
+    selectedPaths.set([]);
+    importReport.set(null);
+    notice.set(null);
+  }
+
+  async function scanImports() {
+    const projectId = importProjectId();
+    if (!projectId) {
+      flash("请先选择一个项目", "danger");
+      return;
+    }
+    if (scanBusy() || importBusy()) return;
+    scanBusy.set(true);
+    notice.set(null);
+    importReport.set(null);
+    try {
+      const res = await api.importsScan({ source: importSource(), projectId });
+      scanState.set(res);
+      selectedPaths.set(res.sessions.filter((item) => item.status !== "current").map((item) => item.sourcePath));
+    } catch (e) {
+      flash(`扫描失败：${errText(e)}`, "danger");
+    } finally {
+      scanBusy.set(false);
+    }
+  }
+
+  function toggleImportPath(path: string) {
+    const current = selectedPaths();
+    selectedPaths.set(current.includes(path) ? current.filter((item) => item !== path) : [...current, path]);
+  }
+
+  function selectAllImport(select: boolean) {
+    const list = scanState()?.sessions ?? [];
+    selectedPaths.set(select ? list.filter((item) => item.status !== "current").map((item) => item.sourcePath) : []);
+  }
+
+  async function runImport() {
+    const projectId = importProjectId();
+    if (!projectId) {
+      flash("请先选择一个项目", "danger");
+      return;
+    }
+    const list = scanState()?.sessions ?? [];
+    const chosen = selectedPaths().length > 0
+      ? selectedPaths()
+      : list.filter((item) => item.status !== "current").map((item) => item.sourcePath);
+    if (chosen.length === 0) {
+      flash("没有需要导入的新会话；如需重新导入，请先勾选列表中的会话", "info");
+      return;
+    }
+    if (importBusy() || scanBusy()) return;
+    importBusy.set(true);
+    notice.set(null);
+    try {
+      const report = await api.importsImport({ source: importSource(), projectId, sourcePaths: chosen });
+      importReport.set(report);
+      await loadImportSources();
+      try {
+        const res = await api.importsScan({ source: importSource(), projectId });
+        scanState.set(res);
+        selectedPaths.set(res.sessions.filter((item) => item.status !== "current").map((item) => item.sourcePath));
+      } catch {
+        // 导入后再扫描失败不影响导入结果展示。
+      }
+      wb.refresh();
+      flash(`已导入 ${report.imported} 个会话${report.skipped ? `，跳过 ${report.skipped} 个` : ""}${report.failed.length ? `，失败 ${report.failed.length} 个` : ""}`, report.failed.length ? "danger" : "success");
+    } catch (e) {
+      flash(`导入失败：${errText(e)}`, "danger");
+    } finally {
+      importBusy.set(false);
+    }
+  }
+
+  function savePiDir() {
+    void act("piDir", async () => {
+      await api.settingsUpdate({ customPiSessionDir: customPiDir().trim() });
+      scanState.set(null);
+      await loadImportSources();
+    }, "已保存额外 pi 会话目录");
+  }
+
+  function saveKimiShare() {
+    void act("kimiShare", async () => {
+      await api.settingsUpdate({ kimiWorkShareRoot: kimiShareRoot().trim() });
+      scanState.set(null);
+      await loadImportSources();
+    }, "已保存 Kimi Work 共享目录");
+  }
+
+  void (async () => {
+    await wb.reloadSettings();
+    const current = wb.settings()?.settings;
+    if (current) {
+      customPiDir.set(current.customPiSessionDir ?? "");
+      kimiShareRoot.set(current.kimiWorkShareRoot ?? "");
+    }
+    await loadImportSources();
+  })();
+
+  const activeCategory = () => CATEGORIES.find((item) => item.id === category()) ?? CATEGORIES[0];
+  const project = () => wb.projects().find((item) => item.id === importProjectId()) ?? null;
+  const source = () => importSources()?.sources.find((item) => item.id === importSource()) ?? null;
+  const filteredPresets = () => {
+    const q = presetQuery().trim().toLowerCase();
+    if (!q) return presets();
+    return presets().filter((item) =>
+      `${item.name} ${item.id} ${item.description} ${item.command} ${item.installPackage}`.toLowerCase().includes(q),
+    );
+  };
+  const noticeFg = () => (notice()?.tone === "danger" ? p.danger : notice()?.tone === "info" ? p.info : p.success);
+  const noticeBg = () => (notice()?.tone === "danger" ? p.dangerBg : notice()?.tone === "info" ? "rgba(29,78,216,0.08)" : p.successBg);
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="设置"
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={dialogStyle(p)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+        {/* 左侧分类 */}
+        <View
+          style={{
+            width: 196,
+            flexShrink: 0,
+            backgroundColor: p.rail,
+            borderRightWidth: 1,
+            borderRightColor: p.hairline,
+            paddingTop: 16,
+            paddingHorizontal: 10,
+            paddingBottom: 10,
+            flexDirection: "column",
+          }}
+        >
+          <View style={{ paddingHorizontal: 8, paddingBottom: 14, gap: 2 }}>
+            <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>设置</Text>
+            <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck · NSH 工作台</Text>
+          </View>
+          <View style={{ gap: 2 }}>
+            {CATEGORIES.map((item) => {
+              const selected = () => category() === item.id;
+              return (
+                <View
+                  role="button"
+                  focusable
+                  accessible
+                  accessibilityLabel={`设置分类 ${item.label}`}
+                  tooltip={tip(p, item.hint)}
+                  onPress={() => {
+                    wb.settingsCategory.set(item.id);
+                    notice.set(null);
+                  }}
+                  style={{
+                    height: 34,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 9,
+                    paddingHorizontal: 9,
+                    borderRadius: 7,
+                    backgroundColor: selected() ? p.paper : "transparent",
+                    borderWidth: 1,
+                    borderColor: selected() ? p.hairline : "transparent",
+                  }}
+                  hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+                  activeStyle={{ backgroundColor: p.ashActive }}
+                >
+                  <Icon icon={item.icon} size={14} style={{ color: selected() ? p.ink : p.graphite }} />
+                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: selected() ? 600 : 500, color: selected() ? p.inkStrong : p.slate }}>
+                    {item.label}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+          <View style={{ flex: 1 }} />
+          <View style={{ paddingHorizontal: 8, gap: 3 }}>
+            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
+              v{wb.info()?.version ?? "0.1.0"} · 旧版数据只读
+            </Text>
+            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>Esc 关闭设置</Text>
+          </View>
+        </View>
+
+        {/* 右侧内容 */}
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "column", backgroundColor: p.canvas }}>
+          <View
+            style={{
+              height: 56,
+              flexShrink: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              paddingHorizontal: 20,
+              borderBottomWidth: 1,
+              borderBottomColor: p.hairline,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>{activeCategory().title}</Text>
+              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>{activeCategory().subtitle}</Text>
+            </View>
+            <View
+              role="button"
+              focusable
+              accessible
+              accessibilityLabel="关闭设置"
+              tooltip={tip(p, "关闭 (Esc)")}
+              onPress={close}
+              style={{ width: 28, height: 28, borderRadius: 6, alignItems: "center", justifyContent: "center" }}
+              hoverStyle={{ backgroundColor: p.ashHover }}
+              activeStyle={{ backgroundColor: p.ashActive }}
+            >
+              <Icon icon={X} size={15} style={{ color: p.graphite }} />
+            </View>
+          </View>
+
+          <If when={notice() !== null}>
+            {() => (
+              <View style={{ paddingHorizontal: 20, paddingTop: 10, flexShrink: 0 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    backgroundColor: noticeBg(),
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                  }}
+                >
+                  <Icon icon={notice()?.tone === "success" ? Check : CircleAlert} size={13} style={{ color: noticeFg() }} />
+                  <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, color: noticeFg() }}>{notice()?.text ?? ""}</Text>
+                </View>
+              </View>
+            )}
+          </If>
+
+          {/* 通用 */}
+          <If when={category() === "general"}>
+            <Scroll style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 18 }}>
+                <View>
+                  <SectionTitle p={p} title="聊天后端" desc="新建会话时默认使用哪个运行时；已有会话仍按各自来源打开" />
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <View
+                      role="button"
+                      focusable
+                      accessible
+                      accessibilityLabel="默认使用 pi 后端"
+                      onPress={() => selectBackend("pi")}
+                      style={{
+                        flex: 1,
+                        gap: 5,
+                        padding: 12,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: prefs()?.defaultBackend === "pi" ? p.accentBorder : p.hairline,
+                        backgroundColor: prefs()?.defaultBackend === "pi" ? p.accentSoft : p.paper,
+                      }}
+                      hoverStyle={{ borderColor: p.hairlineBold }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                        <Icon icon={Sparkles} size={14} style={{ color: p.ink }} />
+                        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>pi 内置</Text>
+                        <If when={prefs()?.defaultBackend === "pi"}>
+                          <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                        </If>
+                      </View>
+                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                        直接驱动 pi 会话文件，零额外依赖，适合日常本地开发。
+                      </Text>
+                    </View>
+                    <View
+                      role="button"
+                      focusable
+                      accessible
+                      accessibilityLabel="默认使用 ACP 后端"
+                      onPress={() => selectBackend("acp")}
+                      style={{
+                        flex: 1,
+                        gap: 5,
+                        padding: 12,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: prefs()?.defaultBackend === "acp" ? p.accentBorder : p.hairline,
+                        backgroundColor: prefs()?.defaultBackend === "acp" ? p.accentSoft : p.paper,
+                        opacity: prefs()?.acpEnabled ? 1 : 0.6,
+                      }}
+                      hoverStyle={{ borderColor: p.hairlineBold }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                        <Icon icon={Terminal} size={14} style={{ color: p.ink }} />
+                        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>ACP 代理</Text>
+                        <If when={prefs()?.defaultBackend === "acp"}>
+                          <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                        </If>
+                      </View>
+                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                        连接 Claude Code、Codex、Gemini、Kimi 等外部 ACP 代理，会话归档在 PiDeck 中。
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View>
+                  <SectionTitle p={p} title="ACP 协议" desc="控制 ACP 工具是否可用于聊天；关闭后不影响已有归档浏览" />
+                  <Card p={p}>
+                    <Row p={p} title="启用 ACP 协议支持" desc="开启后可在顶部“聊天后端”选择 ACP，并在新建会话时自动拉起默认工具。">
+                      <Toggle p={p} checked={!!prefs()?.acpEnabled} onChange={toggleAcp} disabled={busy() === "acpEnabled"} label="启用 ACP 协议支持" />
+                    </Row>
+                    <Row p={p} title="默认 ACP 工具" desc={enabledTools().length === 0 ? "尚未添加可用工具，请先到“ACP 工具”添加预设或自定义 CLI。" : "使用 ACP 后端新建会话时默认拉起的工具。"}>
+                      <If
+                        when={enabledTools().length > 0}
+                        else={<Btn p={p} label="前往 ACP 工具" small onPress={() => wb.settingsCategory.set("acp")} />}
+                      >
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5, justifyContent: "flex-end", maxWidth: 340 }}>
+                          {enabledTools().map((tool) => {
+                            const active = () => prefs()?.defaultAcpToolId === tool.id;
+                            return (
+                              <View
+                                role="button"
+                                focusable
+                                accessible
+                                accessibilityLabel={`设为默认工具 ${tool.name}`}
+                                onPress={() => selectDefaultTool(tool.id)}
+                                style={{
+                                  paddingHorizontal: 8,
+                                  paddingVertical: 4,
+                                  borderRadius: 6,
+                                  borderWidth: 1,
+                                  borderColor: active() ? p.accentBorder : p.hairline,
+                                  backgroundColor: active() ? p.accentSoft : p.paper,
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 4,
+                                }}
+                                hoverStyle={{ borderColor: p.hairlineBold }}
+                              >
+                                <If when={active()}>
+                                  <Icon icon={Check} size={11} style={{ color: p.ink }} />
+                                </If>
+                                <Text style={{ fontSize: 11.5, lineHeight: 15, color: active() ? p.inkStrong : p.charcoal }}>{tool.name}</Text>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      </If>
+                    </Row>
+                  </Card>
+                  <If when={!!prefs()?.defaultAcpToolId && tools().some((tool) => tool.id === prefs()?.defaultAcpToolId && tool.status === "missing")}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7, marginTop: 8, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: p.warningBg }}>
+                      <Icon icon={CircleAlert} size={13} style={{ color: p.warning }} />
+                      <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.warning }}>
+                        默认工具的可执行文件未在 PATH 中找到；首次启动可能失败，请安装 CLI 或在“ACP 工具”中修改启动命令。
+                      </Text>
+                    </View>
+                  </If>
+                </View>
+
+                <View>
+                  <SectionTitle p={p} title="外观" desc="主题会立即应用到整个工作台" />
+                  <Card p={p}>
+                    <Row p={p} title="配色主题" desc="当前跟随手动切换；浅色与深色共用同一套 Ink Workbench 设计令牌。">
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Icon icon={scheme === "dark" ? Moon : Sun} size={14} style={{ color: p.graphite }} />
+                        <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>{scheme === "dark" ? "深色" : "浅色"}</Text>
+                        <Btn p={p} label="切换主题" small onPress={() => wb.toggleTheme()} />
+                      </View>
+                    </Row>
+                  </Card>
+                </View>
+              </View>
+            </Scroll>
+          </If>
+
+          {/* ACP 工具 */}
+          <If when={category() === "acp"}>
+            <View style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 10, flexShrink: 0 }}>
+                <View style={{ flexDirection: "row", backgroundColor: p.ash, padding: 2, borderRadius: 8, gap: 2 }}>
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel="已添加的 ACP 工具"
+                    onPress={() => acpTab.set("tools")}
+                    style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: acpTab() === "tools" ? p.paper : "transparent", boxShadow: acpTab() === "tools" ? p.shadowComposer : undefined }}
+                  >
+                    <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: acpTab() === "tools" ? p.inkStrong : p.graphite }}>
+                      已添加 · {tools().length}
+                    </Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel="ACP 预设库"
+                    onPress={() => acpTab.set("presets")}
+                    style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: acpTab() === "presets" ? p.paper : "transparent", boxShadow: acpTab() === "presets" ? p.shadowComposer : undefined }}
+                  >
+                    <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: acpTab() === "presets" ? p.inkStrong : p.graphite }}>
+                      预设库 · {presets().length}
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ flex: 1 }} />
+                <If when={acpTab() === "tools"}>
+                  <Btn
+                    p={p}
+                    label={addingCustom() ? "取消自定义" : "添加自定义工具"}
+                    icon={addingCustom() ? X : Plus}
+                    small
+                    onPress={() => addingCustom.set(!addingCustom())}
+                  />
+                </If>
+                <If when={acpTab() === "presets"}>
+                  <View style={{ width: 200, flexDirection: "row", alignItems: "center", gap: 6, height: 28, paddingHorizontal: 8, borderRadius: 7, borderWidth: 1, borderColor: p.hairlineStrong, backgroundColor: p.paper }}>
+                    <Icon icon={Search} size={12} style={{ color: p.mist }} />
+                    <Input
+                      value={presetQuery()}
+                      onChange={({ value }) => presetQuery.set(value)}
+                      placeholder="筛选预设…"
+                      style={{ flex: 1, minWidth: 0, height: 24, paddingHorizontal: 0, borderWidth: 0, backgroundColor: "transparent", color: p.charcoal, fontSize: 12, placeholderColor: p.mist }}
+                    />
+                  </View>
+                </If>
+              </View>
+
+              <Scroll style={{ flex: 1, minHeight: 0 }}>
+                <View style={{ paddingHorizontal: 20, paddingBottom: 24, gap: 10 }}>
+                  <If when={acpTab() === "tools"}>
+                    <View style={{ gap: 10 }}>
+                      <If when={addingCustom()}>
+                        <Card p={p} style={{ padding: 12, gap: 9, borderColor: p.hairlineStrong }}>
+                          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>添加自定义 ACP 工具</Text>
+                          <View style={{ flexDirection: "row", gap: 8 }}>
+                            <View style={{ flex: 1, gap: 4 }}>
+                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
+                              <Input value={customName()} onChange={({ value }) => customName.set(value)} placeholder="例如：本地 ACP Mock" style={inputStyle(p)} />
+                            </View>
+                            <View style={{ flex: 1, gap: 4 }}>
+                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动命令（可执行文件名或绝对路径）</Text>
+                              <Input value={customCommand()} onChange={({ value }) => customCommand.set(value)} placeholder="例如：node 或 npx" style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                            </View>
+                          </View>
+                          <View style={{ gap: 4 }}>
+                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动参数（以空格分隔）</Text>
+                            <Input value={customArgs()} onChange={({ value }) => customArgs.set(value)} placeholder="例如：-y @agentclientprotocol/claude-agent-acp" style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                          </View>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>权限策略</Text>
+                            <PermissionChips p={p} value={customPermission()} onChange={(value) => customPermission.set(value)} />
+                            <View style={{ flex: 1 }} />
+                            <Btn p={p} label="添加" tone="primary" small disabled={busy() === "addCustom"} onPress={submitCustom} />
+                          </View>
+                        </Card>
+                      </If>
+
+                      <If
+                        when={tools().length > 0}
+                        else={
+                          <Card p={p} style={{ paddingVertical: 34, alignItems: "center", gap: 8 }}>
+                            <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: p.ash, alignItems: "center", justifyContent: "center" }}>
+                              <Icon icon={Terminal} size={17} style={{ color: p.graphite }} />
+                            </View>
+                            <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>还没有添加 ACP 工具</Text>
+                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>从预设库一键添加 Claude Agent、Codex ACP、Gemini CLI 等，或添加自定义 CLI。</Text>
+                            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+                              <Btn p={p} label="浏览预设库" tone="primary" small onPress={() => acpTab.set("presets")} />
+                              <Btn p={p} label="添加自定义工具" small onPress={() => addingCustom.set(true)} />
+                            </View>
+                          </Card>
+                        }
+                      >
+                        <Each of={tools()} key={(tool) => tool.id}>
+                          {(tool) => {
+                            const t = tool();
+                            const editing = () => editId() === t.id;
+                            const statusInfo = () => SOURCE_STATUS[t.status] ?? SOURCE_STATUS.unknown;
+                            return (
+                              <Card p={p} style={{ padding: 12, gap: 8, borderColor: editing() ? p.accentBorder : p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                  <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: t.enabled ? (t.status === "installed" ? p.success : t.status === "npx-ready" ? p.info : p.mist) : p.mist, flexShrink: 0 }} />
+                                  <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{t.name}</Text>
+                                  <StatusPill p={p} status={t.status} />
+                                  <If when={prefs()?.defaultAcpToolId === t.id}>
+                                    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: p.accentSoft }}>
+                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.ink }}>默认</Text>
+                                    </View>
+                                  </If>
+                                  <If when={t.protocol === "codex-app-server"}>
+                                    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: p.warningBg }}>
+                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>仅登记</Text>
+                                    </View>
+                                  </If>
+                                  <View style={{ flex: 1 }} />
+                                  <If when={!t.isDefault}>
+                                    <Btn p={p} label="设为默认" small disabled={!t.enabled || busy() === "defaultTool"} onPress={() => selectDefaultTool(t.id)} />
+                                  </If>
+                                  <Btn p={p} label={editing() ? "收起" : "编辑"} small onPress={() => (editing() ? editId.set("") : startEdit(t))} />
+                                  <Btn p={p} label={confirmRemove() === t.id ? "确认删除" : "删除"} small tone="danger" disabled={busy() === `remove-${t.id}`} onPress={() => removeTool(t.id)} />
+                                </View>
+
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                  <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                                    {[t.command, ...(t.args ?? [])].join(" ")}
+                                  </Text>
+                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{statusInfo().label}</Text>
+                                </View>
+
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>审批策略</Text>
+                                  <PermissionChips p={p} value={t.permissionLevel} onChange={(value) => void act(`perm-${t.id}`, () => api.acpUpdateTool(t.id, { permissionLevel: value }))} />
+                                  <View style={{ flex: 1 }} />
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: t.enabled ? p.charcoal : p.mist }}>{t.enabled ? "已启用" : "已停用"}</Text>
+                                  <Toggle p={p} checked={t.enabled} onChange={(next) => toggleTool(t, next)} disabled={busy() === `toggle-${t.id}`} label={`启用 ${t.name}`} />
+                                </View>
+
+                                <If when={editing()}>
+                                  <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: 10, gap: 8 }}>
+                                    <View style={{ flexDirection: "row", gap: 8 }}>
+                                      <View style={{ flex: 1, gap: 4 }}>
+                                        <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
+                                        <Input value={editName()} onChange={({ value }) => editName.set(value)} style={inputStyle(p)} />
+                                      </View>
+                                      <View style={{ flex: 1, gap: 4 }}>
+                                        <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动命令</Text>
+                                        <Input value={editCommand()} onChange={({ value }) => editCommand.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                                      </View>
+                                    </View>
+                                    <View style={{ gap: 4 }}>
+                                      <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动参数（以空格分隔）</Text>
+                                      <Input value={editArgs()} onChange={({ value }) => editArgs.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                                    </View>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>权限策略</Text>
+                                      <PermissionChips p={p} value={editPermission()} onChange={(value) => editPermission.set(value)} />
+                                      <View style={{ flex: 1 }} />
+                                      <Btn p={p} label="取消" small onPress={() => editId.set("")} />
+                                      <Btn p={p} label="保存" tone="primary" small disabled={busy() === "edit"} onPress={saveEdit} />
+                                    </View>
+                                  </View>
+                                </If>
+                              </Card>
+                            );
+                          }}
+                        </Each>
+                      </If>
+                      <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
+                        会话中的权限请求由这里的审批策略自动代答：只读会拒绝写入与命令，默认允许本次，跳过审批允许并记住。
+                      </Text>
+                    </View>
+                  </If>
+
+                  <If when={acpTab() === "presets"}>
+                    <View style={{ gap: 8 }}>
+                      <If
+                        when={filteredPresets().length > 0}
+                        else={
+                          <View style={{ paddingVertical: 26, alignItems: "center" }}>
+                            <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>没有匹配的预设。</Text>
+                          </View>
+                        }
+                      >
+                        <Each of={filteredPresets()} key={(item) => item.id}>
+                          {(preset) => {
+                            const item = preset();
+                            const added = () => !!item.added;
+                            return (
+                              <Card p={p} style={{ padding: 11, flexDirection: "row", alignItems: "center", gap: 12 }}>
+                                <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: p.ash, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                                  <Icon icon={item.installKind === "manual" ? Wrench : Terminal} size={14} style={{ color: p.slate }} />
+                                </View>
+                                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                                    <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>{item.name}</Text>
+                                    <StatusPill p={p} status={item.status} />
+                                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>{item.id}</Text>
+                                  </View>
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{item.description}</Text>
+                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                                    {item.installPackage ? `${item.command} ${(item.args ?? []).join(" ")}` : `${item.command} ${(item.args ?? []).join(" ")}  · 需手动安装`}
+                                  </Text>
+                                </View>
+                                <If
+                                  when={!added()}
+                                  else={<Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, flexShrink: 0 }}>已添加</Text>}
+                                >
+                                  <Btn p={p} label="添加" tone="primary" small icon={Plus} disabled={busy() === `add-${item.id}`} onPress={() => addPreset(item)} />
+                                </If>
+                              </Card>
+                            );
+                          }}
+                        </Each>
+                      </If>
+                      <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
+                        预设来自 PiDeck 内置目录；npx 类会在首次启动时自动下载，npm / 手动安装类需要本机已安装对应 CLI 并完成登录。
+                      </Text>
+                    </View>
+                  </If>
+                </View>
+              </Scroll>
+            </View>
+          </If>
+
+          {/* 会话导入 */}
+          <If when={category() === "imports"}>
+            <View style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ paddingHorizontal: 20, paddingTop: 12, gap: 10, flexShrink: 0 }}>
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>导入到项目</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
+                    {wb.projects().map((item) => {
+                      const active = () => importProjectId() === item.id;
+                      return (
+                        <View
+                          role="button"
+                          focusable
+                          accessible
+                          accessibilityLabel={`导入到项目 ${item.name}`}
+                          onPress={() => chooseImportProject(item.id)}
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 5,
+                            borderRadius: 7,
+                            borderWidth: 1,
+                            borderColor: active() ? p.accentBorder : p.hairline,
+                            backgroundColor: active() ? p.accentSoft : p.paper,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                          }}
+                          hoverStyle={{ borderColor: p.hairlineBold }}
+                        >
+                          <Text style={{ fontSize: 12, lineHeight: 16, color: active() ? p.inkStrong : p.charcoal }}>
+                            {item.kind === "chat" ? "Chat · 聊天" : item.name}
+                          </Text>
+                          <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, fontFamily: FONT_MONO }}>{item.sessionCount}</Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+                    当前目录：{project()?.path || "请选择项目"} · 导入文件保存在 {importSources()?.importDir ?? "本地状态目录"}
+                  </Text>
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>选择来源</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
+                    {(importSources()?.sources ?? []).map((item) => {
+                      const active = () => importSource() === item.id;
+                      return (
+                        <View
+                          role="button"
+                          focusable
+                          accessible
+                          accessibilityLabel={`导入来源 ${item.name}`}
+                          tooltip={tip(p, `${item.description} · ${item.root}`)}
+                          onPress={() => chooseSource(item.id)}
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 5,
+                            borderRadius: 7,
+                            borderWidth: 1,
+                            borderColor: active() ? p.accentBorder : p.hairline,
+                            backgroundColor: active() ? p.accentSoft : p.paper,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            opacity: item.available ? 1 : 0.55,
+                          }}
+                          hoverStyle={{ borderColor: p.hairlineBold }}
+                        >
+                          <View style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: item.available ? p.success : p.mist }} />
+                          <Text style={{ fontSize: 11.5, lineHeight: 15, color: active() ? p.inkStrong : p.charcoal }}>{item.name}</Text>
+                          <If when={item.imported > 0}>
+                            <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, fontFamily: FONT_MONO }}>{item.imported}</Text>
+                          </If>
+                        </View>
+                      );
+                    })}
+                  </View>
+                  <If when={!!source()}>
+                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+                      {source()?.available ? `${source()?.note} · ${source()?.root}` : `未检测到来源目录：${source()?.root}（${source()?.note}）`}
+                      {importSource() === "doubaowork" && project()?.kind !== "chat" ? " · 豆包工作会话未记录项目归属，请切换到 Chat 项目导入" : ""}
+                    </Text>
+                  </If>
+                </View>
+
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Btn
+                    p={p}
+                    label={scanBusy() ? "正在扫描…" : "扫描会话"}
+                    icon={scanBusy() ? undefined : Search}
+                    tone="primary"
+                    small
+                    disabled={scanBusy() || importBusy() || !importProjectId()}
+                    onPress={() => void scanImports()}
+                  />
+                  <If when={!!scanState()}>
+                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                      找到 {scanState()?.total ?? 0} 个会话 · 已选 {selectedPaths().length} 个
+                    </Text>
+                    <View style={{ flex: 1 }} />
+                    <Btn p={p} label="全选可导入" small tone="ghost" onPress={() => selectAllImport(true)} />
+                    <Btn p={p} label="清空" small tone="ghost" onPress={() => selectAllImport(false)} />
+                    <Btn
+                      p={p}
+                      label={importBusy() ? "正在导入…" : `导入所选 (${selectedPaths().length})`}
+                      tone="primary"
+                      small
+                      disabled={importBusy() || scanBusy() || selectedPaths().length === 0}
+                      onPress={() => void runImport()}
+                    />
+                  </If>
+                  <If when={scanBusy()}>
+                    <Spinner p={p} size={13} />
+                  </If>
+                </View>
+              </View>
+
+              <Scroll style={{ flex: 1, minHeight: 0 }}>
+                <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 8 }}>
+                  <If when={!!importReport()}>
+                    <View style={{ gap: 4, padding: 10, borderRadius: 8, backgroundColor: importReport()?.failed.length ? p.dangerBg : p.successBg }}>
+                      <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: importReport()?.failed.length ? p.danger : p.success }}>
+                        导入完成：成功 {importReport()?.imported ?? 0} 个，跳过 {importReport()?.skipped ?? 0} 个，失败 {importReport()?.failed.length ?? 0} 个
+                      </Text>
+                      {(importReport()?.failed ?? []).slice(0, 3).map((item) => (
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.danger, numberOfLines: 2 }}>
+                          {item.title || item.sourcePath}：{item.error}
+                        </Text>
+                      ))}
+                    </View>
+                  </If>
+
+                  <If
+                    when={!!scanState() && (scanState()?.sessions.length ?? 0) > 0}
+                    else={
+                      <If when={!!scanState() && (scanState()?.sessions.length ?? 0) === 0}>
+                        <View style={{ paddingVertical: 30, alignItems: "center", gap: 6 }}>
+                          <Icon icon={Archive} size={22} style={{ color: p.mist }} />
+                          <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>当前项目在该来源下没有找到会话</Text>
+                          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                            确认来源目录存在且会话属于项目目录 {project()?.path ? tailPath(project()?.path ?? "", 2) : ""}；豆包工作会话请选择 Chat 项目。
+                          </Text>
+                        </View>
+                      </If>
+                    }
+                  >
+                    <Each of={scanState()?.sessions ?? []} key={(item) => `${item.source}:${item.sessionId}:${item.sourcePath}`}>
+                      {(entry) => {
+                        const item = entry();
+                        const checked = () => selectedPaths().includes(item.sourcePath);
+                        return (
+                          <View
+                            role="checkbox"
+                            focusable
+                            accessible
+                            accessibilityLabel={`选择导入 ${item.title}`}
+                            onPress={() => {
+                              if (!importBusy()) toggleImportPath(item.sourcePath);
+                            }}
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "flex-start",
+                              gap: 10,
+                              padding: 10,
+                              borderRadius: 9,
+                              borderWidth: 1,
+                              borderColor: checked() ? p.accentBorder : p.hairline,
+                              backgroundColor: checked() ? p.accentSoft : p.paper,
+                            }}
+                            hoverStyle={{ borderColor: p.hairlineBold }}
+                          >
+                            <View
+                              style={{
+                                width: 16,
+                                height: 16,
+                                marginTop: 1,
+                                borderRadius: 4,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                borderWidth: 1,
+                                borderColor: checked() ? p.ink : p.hairlineBold,
+                                backgroundColor: checked() ? p.ink : p.canvas,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <If when={checked()}>
+                                <Icon icon={Check} size={11} style={{ color: p.paper }} />
+                              </If>
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item.title}</Text>
+                                <ImportStatusPill p={p} status={item.status} />
+                              </View>
+                              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>{item.preview || "（无文本预览）"}</Text>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{item.messageCount} 条消息</Text>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{relTime(item.updatedAt)}</Text>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item.cwd || "未记录目录"}</Text>
+                              </View>
+                            </View>
+                          </View>
+                        );
+                      }}
+                    </Each>
+                  </If>
+                </View>
+              </Scroll>
+            </View>
+          </If>
+
+          {/* 数据与索引 */}
+          <If when={category() === "data"}>
+            <Scroll style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 18 }}>
+                <View>
+                  <SectionTitle p={p} title="会话内容索引" desc="后台扫描会话 JSONL 建立的全文索引，用于全局搜索定位会话内容" />
+                  <Card p={p}>
+                    <Row p={p} title="索引状态" desc={
+                      wb.indexState().indexing
+                        ? `正在后台建立索引：${wb.indexState().indexed} / ${wb.indexState().total}`
+                        : wb.indexState().ready
+                          ? `已索引 ${wb.indexState().indexed} / ${wb.indexState().total} 个会话文件${wb.indexState().errors ? `，${wb.indexState().errors} 个失败` : ""}`
+                          : "索引尚未建立，首次启动后会在后台自动扫描会话目录。"
+                    }>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: wb.indexState().indexing ? p.info : wb.indexState().ready ? p.success : p.mist }} />
+                        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.charcoal }}>
+                          {wb.indexState().indexing ? "索引中" : wb.indexState().ready ? "就绪" : "未建立"}
+                        </Text>
+                      </View>
+                    </Row>
+                    <Row p={p} title="维护索引" desc="重建会清空现有内容索引并重新后台扫描全部会话，期间搜索仍可用但结果可能逐步补齐。" last>
+                      <View style={{ flexDirection: "row", gap: 8 }}>
+                        <Btn p={p} label="刷新状态" icon={RefreshCw} small onPress={() => wb.refreshIndex()} />
+                        <Btn p={p} label="重建索引" small disabled={wb.indexState().indexing} onPress={() => wb.rebuildIndex()} />
+                      </View>
+                    </Row>
+                  </Card>
+                </View>
+
+                <View>
+                  <SectionTitle p={p} title="额外会话目录" desc="用于“会话导入”扫描默认目录之外的位置" />
+                  <Card p={p}>
+                    <Row p={p} title="自定义 pi 会话目录" desc="来源“PiDeck 外置目录”会同时扫描 ~/.pi/agent/sessions 与此目录下的 JSONL。">
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, width: 330 }}>
+                        <Input value={customPiDir()} onChange={({ value }) => customPiDir.set(value)} placeholder="例如 D:\\pi\\sessions" style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
+                        <Btn p={p} label="保存" small tone="primary" disabled={busy() === "piDir"} onPress={savePiDir} />
+                      </View>
+                    </Row>
+                    <Row p={p} title="Kimi Work 共享目录" desc="留空时自动探测 daimon-storage.json 与常见 daimon-share 位置。" last>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, width: 330 }}>
+                        <Input value={kimiShareRoot()} onChange={({ value }) => kimiShareRoot.set(value)} placeholder="例如 D:\\daimon-share" style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
+                        <Btn p={p} label="保存" small tone="primary" disabled={busy() === "kimiShare"} onPress={saveKimiShare} />
+                      </View>
+                    </Row>
+                  </Card>
+                </View>
+
+                <View>
+                  <SectionTitle p={p} title="本地存储位置" desc="NSH 版使用独立状态目录，不修改旧版 PiDeck 数据" />
+                  <Card p={p}>
+                    {[
+                      ["状态目录", data()?.paths.stateDir ?? "—"],
+                      ["设置文件", data()?.paths.settingsFile ?? "—"],
+                      ["工作区数据", data()?.paths.workspaceFile ?? "—"],
+                      ["内容索引", data()?.paths.indexFile ?? "—"],
+                      ["ACP 会话归档", data()?.paths.acpArchiveDir ?? "—"],
+                      ["导入登记表", data()?.paths.importCatalogFile ?? "—"],
+                      ["导入副本目录", data()?.paths.importsDir ?? "—"],
+                      ["旧版 PiDeck 数据（只读）", data()?.paths.legacyDataDir ?? "—"],
+                    ].map(([label, value], index, list) => (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 10,
+                          paddingHorizontal: 14,
+                          paddingVertical: 8,
+                          borderTopWidth: index === 0 ? 0 : 1,
+                          borderTopColor: p.hairline,
+                        }}
+                      >
+                        <Text style={{ width: 150, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{label}</Text>
+                        <Text style={{ flex: 1, minWidth: 0, fontSize: 11, lineHeight: 15, color: p.charcoal, fontFamily: FONT_MONO, numberOfLines: 1 }}>{value}</Text>
+                      </View>
+                    ))}
+                  </Card>
+                </View>
+              </View>
+            </Scroll>
+          </If>
+
+          {/* 关于 */}
+          <If when={category() === "about"}>
+            <Scroll style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 16 }}>
+                <Card p={p} style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.ink, alignItems: "center", justifyContent: "center" }}>
+                    <Text style={{ fontSize: 18, lineHeight: 22, fontWeight: 700, color: p.paper, fontFamily: FONT_MONO }}>P</Text>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
+                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>版本 {wb.info()?.version ?? "0.1.0"} · 基于 NSH 原生工作台构建</Text>
+                  </View>
+                  <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: p.ash }}>
+                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_MONO }}>{wb.info()?.mode ?? "nsh"}</Text>
+                  </View>
+                </Card>
+
+                <View>
+                  <SectionTitle p={p} title="架构说明" />
+                  <Card p={p}>
+                    <Row p={p} title="Rust 核心" desc="pideck-core 提供项目与会话读取、内容索引、本地项目与分组、会话导入、ACP 运行时与设置存储。" />
+                    <Row p={p} title="ACP 协议" desc="实现标准 Agent Client Protocol v1：initialize / session/new / session/load / session/prompt / session/cancel 与权限请求自动代答。" />
+                    <Row p={p} title="会话归档" desc="ACP 会话按 PiDeck 旧版归档信封保存，NSH 新建会话可继续恢复；旧版归档保持只读兼容。" />
+                    <Row p={p} title="旧版数据只读" desc="旧版 Electron PiDeck 的 projects.json、session-catalog.json 与 acp-sessions 只读复用，不会被改写。" last />
+                  </Card>
+                </View>
+
+                <View>
+                  <SectionTitle p={p} title="运行环境" />
+                  <Card p={p}>
+                    <Row p={p} title="应用数据目录" desc={wb.info()?.dataDir ?? "—"} />
+                    <Row p={p} title="NSH 状态目录" desc={wb.info()?.stateDir ?? data()?.paths.stateDir ?? "—"} />
+                    <Row p={p} title="旧版数据目录" desc={data()?.paths.legacyDataDir ?? "—"} last />
+                  </Card>
+                </View>
+              </View>
+            </Scroll>
+          </If>
+        </View>
+      </View>
+    </Dialog>
+  );
+}

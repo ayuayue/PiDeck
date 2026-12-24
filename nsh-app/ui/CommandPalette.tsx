@@ -86,6 +86,9 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       { id: "action:model", label: "切换模型…", group: "操作", keywords: ["model", "moxing"] },
       { id: "action:thinking", label: "切换思考强度…", group: "操作", keywords: ["thinking", "reasoning", "siskao"] },
       { id: "action:theme", label: wb.scheme() === "dark" ? "切换到浅色主题" : "切换到深色主题", group: "操作", keywords: ["theme", "dark", "light", "zhuti"] },
+      { id: "action:settings", label: "打开设置", group: "操作", keywords: ["settings", "preferences", "shezhi", "acp", "import"], shortcut: "mod+," },
+      { id: "action:acp-tools", label: "管理 ACP 工具", group: "操作", keywords: ["acp", "agent", "tool", "gongju"] },
+      { id: "action:imports", label: "导入外部会话…", group: "操作", keywords: ["import", "sessions", "daoru"] },
       { id: "action:refresh", label: "刷新项目与会话", group: "操作", keywords: ["refresh", "reload", "shuaxin"] },
     ];
     const projectItems = wb.projects().map((project) => ({
@@ -139,6 +142,9 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       wb.picker.set("thinking");
     } else if (id === "action:theme") {
       wb.toggleTheme();
+    } else if (id === "action:settings" || id === "action:acp-tools" || id === "action:imports") {
+      wb.settingsCategory.set(id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : "general");
+      wb.settingsOpen.set(true);
     } else if (id === "action:refresh") {
       wb.refresh();
     } else if (id.startsWith("project:")) {

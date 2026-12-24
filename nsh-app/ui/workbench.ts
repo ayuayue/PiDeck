@@ -17,6 +17,7 @@ import {
   type ProjectGroup,
   type SearchResult,
   type Session,
+  type SettingsResponse,
   type ToolBlock,
   type WorkspaceDevice,
 } from "./api";
@@ -24,6 +25,7 @@ import {
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "context";
 export type WorkspaceScope = "activity" | "chat" | "projects";
+export type SettingsCategory = "general" | "acp" | "imports" | "data" | "about";
 
 export interface SessionGroup {
   key: "today" | "yesterday" | "week" | "older";
@@ -182,6 +184,10 @@ export interface Workbench {
   showToast: (text: string, tone?: "info" | "danger" | "success") => void;
   pi: Signal<PiStatus | null>;
   filePanelOpen: () => boolean;
+  settings: Signal<SettingsResponse | null>;
+  settingsOpen: Signal<boolean>;
+  settingsCategory: Signal<SettingsCategory>;
+  reloadSettings: () => Promise<void>;
 }
 
 function errorMessage(error: unknown): string {
@@ -337,6 +343,18 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const picker = signal<"project" | "model" | "thinking" | null>(null);
   const toast = signal<{ text: string; tone: "info" | "danger" | "success" } | null>(null);
   const pi = signal<PiStatus | null>(null);
+  const settings = signal<SettingsResponse | null>(null);
+  const settingsOpen = signal(false);
+  const settingsCategory = signal<SettingsCategory>("general");
+
+  async function reloadSettings() {
+    try {
+      const res = await api.settingsGet();
+      settings.set(res);
+    } catch {
+      // 设置读取失败不阻塞主工作台。
+    }
+  }
 
   // ---------- internals ----------
   let refreshSeq = 0;
@@ -583,6 +601,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       }
       void loadGlobalAndPinned();
       void loadChatSessions();
+      void reloadSettings();
       refreshIndexStatus();
     } catch (e) {
       if (seq !== refreshSeq) return;
@@ -757,8 +776,22 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     void api.chatClose().catch(() => undefined);
   }
 
-  function attachEngine(projectId: string, sessionFile: string | null): Promise<boolean> {
-    const key = `${projectId}|${(sessionFile ?? "").toLowerCase()}`;
+  function attachEngine(projectId: string, sessionFile: string | null, acpSession: Session | null = null): Promise<boolean> {
+    const defaults = settings()?.settings;
+    const autoAcp =
+      !acpSession &&
+      !sessionFile &&
+      !!defaults &&
+      defaults.acpEnabled &&
+      defaults.defaultBackend === "acp" &&
+      !!defaults.defaultAcpToolId;
+    const useAcp = !!acpSession || autoAcp;
+    const acpToolId = acpSession?.acpToolId || (autoAcp ? defaults?.defaultAcpToolId : "") || "";
+    const key = acpSession
+      ? `acp|${acpSession.id}`
+      : useAcp
+        ? `acp-new|${projectId}|${acpToolId}`
+        : `${projectId}|${(sessionFile ?? "").toLowerCase()}`;
     if (openPromise && openKey === key) return openPromise;
     if (attachedKey === key && (chat.status() === "ready" || chat.status() === "streaming")) {
       return Promise.resolve(true);
@@ -769,7 +802,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.stopping.set(false);
     const promise = (async () => {
       try {
-        const res = await api.chatOpen(projectId, sessionFile ?? undefined);
+        const res = await api.chatOpen(projectId, useAcp ? undefined : sessionFile ?? undefined, useAcp
+          ? {
+              backend: "acp",
+              ...(acpSession ? { sessionId: acpSession.id } : {}),
+              ...(acpToolId ? { acpToolId } : {}),
+            }
+          : { backend: "pi" });
         if (seq !== openSeq) return false;
         chat.engineId.set(res.engineId);
         chat.cursor.set(res.cursor);
@@ -785,7 +824,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
           chat.error.set(message);
           chat.status.set("error");
           chat.preparing.set(false);
-          showToast(`无法启动 pi：${message}`, "danger");
+          showToast(`无法启动 ${useAcp ? "ACP 工具" : "pi"}：${message}`, "danger");
         }
         return false;
       } finally {
@@ -1413,7 +1452,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     pendingUserText = null;
 
     void (async () => {
-      const hasFile = !!session.filePath && session.source === "pi";
+      const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
       const hasArchive = session.backend === "acp" && !!session.archivePath;
       if (!hasFile && !hasArchive) {
         historyStatus.set("ready");
@@ -1442,8 +1481,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         return;
       }
       if (seq !== historySeq || selectedSessionId() !== id) return;
-      // 只有 pi 直连会话（有 JSONL 文件）才拉起 pi RPC；ACP 归档只读浏览。
+      // pi 直连会话（有 JSONL 文件）拉起 pi RPC；NSH 管理的 ACP 会话可恢复；旧版 ACP 归档只读浏览。
       if (hasFile) await attachEngine(session.projectId, session.filePath);
+      else if (session.backend === "acp" && session.acpResumable) await attachEngine(session.projectId, null, session);
       if (seq === historySeq && drawerOpen()) {
         refreshFiles();
         void refreshGit();
@@ -1461,7 +1501,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       return;
     }
     const hasArchive = session.backend === "acp" && !!session.archivePath;
-    const hasFile = !!session.filePath && session.source === "pi";
+    const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
     if (!hasArchive && !hasFile) return;
     const seq = historySeq;
     historyLoadingMore.set(true);
@@ -1527,13 +1567,17 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
     if (busy()) return;
     let targetFile: string | null = null;
+    let targetAcp: Session | null = null;
     if (view() === "session") {
       const session = selectedSession();
-      if (!session || session.source !== "pi" || !session.filePath) {
+      const piOk = !!session && (session.backend === "pi" || session.source === "pi") && !!session.filePath;
+      const acpOk = !!session && session.backend === "acp" && !!session.acpResumable;
+      if (!piOk && !acpOk) {
         showToast("该会话不可续聊，请新建会话", "danger");
         return;
       }
-      targetFile = session.filePath;
+      if (acpOk && session) targetAcp = session;
+      else targetFile = session?.filePath ?? null;
     } else if (view() === "home") {
       // 首页直接输入时按新建会话处理。
       void startNewSession();
@@ -1556,7 +1600,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (!draft()) draft.set(text);
     };
 
-    const ok = await attachEngine(projectId, targetFile);
+    const ok = await attachEngine(projectId, targetFile, targetAcp);
     if (!ok) {
       restore();
       return;
@@ -1700,6 +1744,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     showToast,
     pi,
     filePanelOpen,
+    settings,
+    settingsOpen,
+    settingsCategory,
+    reloadSettings,
   };
   return wb;
 }

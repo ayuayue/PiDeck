@@ -5,13 +5,16 @@
 
 use nsh_core::prelude::*;
 
+mod acp;
 mod chat;
 mod files;
 mod git;
 mod history;
+mod imports;
 mod index;
 mod model;
 mod paths;
+mod settings;
 mod store;
 mod workspace;
 

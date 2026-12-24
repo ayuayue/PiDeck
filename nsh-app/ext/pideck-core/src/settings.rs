@@ -1,0 +1,537 @@
+//! NSH 版 PiDeck 设置（独立于旧版 settings.json，只读复用旧版目录）。
+//!
+//! 包含全局偏好、ACP 工具登记与预设目录。所有写操作走 NSH 状态目录。
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub const SETTINGS_FILE: &str = "nsh-settings.json";
+
+pub fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as f64)
+        .unwrap_or(0.0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpToolConfig {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default = "default_protocol")]
+    pub protocol: String,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default = "default_permission")]
+    pub permission_level: String,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub preset_id: Option<String>,
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub created_at: f64,
+}
+
+fn default_protocol() -> String {
+    "acp".to_owned()
+}
+
+fn default_permission() -> String {
+    "bypass".to_owned()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsFile {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default = "default_backend")]
+    pub default_backend: String,
+    #[serde(default)]
+    pub default_acp_tool_id: String,
+    #[serde(default = "default_true")]
+    pub acp_enabled: bool,
+    #[serde(default)]
+    pub acp_tools: Vec<AcpToolConfig>,
+    #[serde(default)]
+    pub kimi_work_share_root: String,
+    #[serde(default)]
+    pub custom_pi_session_dir: String,
+}
+
+fn default_version() -> u32 {
+    1
+}
+fn default_backend() -> String {
+    "pi".to_owned()
+}
+fn default_true() -> bool {
+    true
+}
+
+impl Default for SettingsFile {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            default_backend: "pi".to_owned(),
+            default_acp_tool_id: String::new(),
+            acp_enabled: true,
+            acp_tools: Vec::new(),
+            kimi_work_share_root: String::new(),
+            custom_pi_session_dir: String::new(),
+        }
+    }
+}
+
+pub fn state_file(state_dir: &Path) -> PathBuf {
+    state_dir.join(SETTINGS_FILE)
+}
+
+pub fn load(state_dir: &Path) -> SettingsFile {
+    let path = state_file(state_dir);
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<SettingsFile>(&raw).ok())
+        .map(|mut settings| {
+            if settings.default_acp_tool_id.is_empty() && !settings.acp_tools.is_empty() {
+                // 默认不强行选中；只做字段合法性收敛。
+            }
+            settings.version = 1;
+            settings
+        })
+        .unwrap_or_default()
+}
+
+pub fn save(state_dir: &Path, settings: &SettingsFile) -> Result<(), String> {
+    std::fs::create_dir_all(state_dir).map_err(|e| format!("创建设置目录失败: {e}"))?;
+    let path = state_file(state_dir);
+    let tmp = state_dir.join(format!("{SETTINGS_FILE}.{}.tmp", std::process::id()));
+    let raw = serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败: {e}"))?;
+    std::fs::write(&tmp, raw).map_err(|e| format!("写入设置临时文件失败: {e}"))?;
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| format!("保存设置失败: {e}"))?;
+    Ok(())
+}
+
+/// 内置 ACP agent 预设，与旧版 `src/shared/acpToolPresets.ts` 保持一致。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpPreset {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub command: &'static str,
+    pub args: &'static [&'static str],
+    pub protocol: &'static str,
+    pub homepage: &'static str,
+    /// `npm` 表示可一键安装；`manual` 表示只检测与引导。
+    pub install_kind: &'static str,
+    pub install_package: &'static str,
+    pub permission_level: &'static str,
+    pub description: &'static str,
+}
+
+use std::sync::OnceLock;
+static PRESETS: OnceLock<Vec<AcpPreset>> = OnceLock::new();
+
+pub fn presets() -> &'static [AcpPreset] {
+    PRESETS
+        .get_or_init(|| {
+            vec![
+                AcpPreset { id: "claude-agent", name: "Claude Agent", command: "npx", args: &["-y", "@agentclientprotocol/claude-agent-acp"], protocol: "acp", homepage: "https://github.com/agentclientprotocol/claude-agent-acp", install_kind: "npx", install_package: "@agentclientprotocol/claude-agent-acp", permission_level: "bypass", description: "ACP 官方 Claude Code 适配器，按需经 npx 下载" },
+                AcpPreset { id: "codex", name: "Codex ACP", command: "npx", args: &["-y", "@agentclientprotocol/codex-acp"], protocol: "acp", homepage: "https://github.com/agentclientprotocol/codex-acp", install_kind: "npx", install_package: "@agentclientprotocol/codex-acp", permission_level: "bypass", description: "ACP 官方 Codex 适配器，复用本机 Codex 登录态" },
+                AcpPreset { id: "gemini", name: "Gemini CLI", command: "gemini", args: &["--acp"], protocol: "acp", homepage: "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md", install_kind: "npm", install_package: "@google/gemini-cli", permission_level: "bypass", description: "Google Gemini 官方 CLI 的 ACP 模式" },
+                AcpPreset { id: "kimi", name: "Kimi CLI", command: "kimi", args: &["acp"], protocol: "acp", homepage: "https://github.com/moonshotai/kimi-code", install_kind: "npm", install_package: "@moonshot-ai/kimi-code", permission_level: "bypass", description: "Kimi Code CLI（需先在终端 kimi 中登录）" },
+                AcpPreset { id: "qwen", name: "Qwen Code", command: "qwen", args: &["--acp"], protocol: "acp", homepage: "https://github.com/QwenLM/qwen-code", install_kind: "npm", install_package: "@qwen-code/qwen-code", permission_level: "bypass", description: "通义千问 Qwen Code CLI" },
+                AcpPreset { id: "opencode", name: "OpenCode", command: "opencode", args: &["acp"], protocol: "acp", homepage: "https://opencode.ai/docs/cli/acp", install_kind: "npm", install_package: "opencode-ai", permission_level: "bypass", description: "OpenCode 终端 agent（需先 opencode auth login）" },
+                AcpPreset { id: "codebuddy", name: "CodeBuddy", command: "npx", args: &["-y", "@tencent-ai/codebuddy-code", "--acp"], protocol: "acp", homepage: "https://codebuddy.ai/docs/cli/acp", install_kind: "npx", install_package: "@tencent-ai/codebuddy-code", permission_level: "bypass", description: "腾讯 CodeBuddy Code CLI" },
+                AcpPreset { id: "minimax", name: "MiniMax Code", command: "npx", args: &["-y", "@minimax-ai/code", "acp"], protocol: "acp", homepage: "https://agent.minimax.io/docs/cli/integrations", install_kind: "npx", install_package: "@minimax-ai/code", permission_level: "bypass", description: "MiniMax Code 终端 agent" },
+                AcpPreset { id: "mimo", name: "MiMo Code", command: "mimo", args: &["acp"], protocol: "acp", homepage: "https://github.com/XiaomiMiMo/MiMo-Code", install_kind: "npm", install_package: "@mimo-ai/cli", permission_level: "bypass", description: "小米 MiMo Code CLI" },
+                AcpPreset { id: "copilot", name: "Copilot CLI", command: "copilot", args: &["--acp"], protocol: "acp", homepage: "https://github.com/github/copilot-cli", install_kind: "npm", install_package: "@github/copilot", permission_level: "bypass", description: "GitHub Copilot CLI" },
+                AcpPreset { id: "kilo", name: "Kilo Code", command: "kilo", args: &["acp"], protocol: "acp", homepage: "https://github.com/Kilo-Org/kilocode", install_kind: "npm", install_package: "@kilocode/cli", permission_level: "bypass", description: "Kilo Code CLI" },
+                AcpPreset { id: "cline", name: "Cline", command: "cline", args: &["--acp"], protocol: "acp", homepage: "https://github.com/cline/cline", install_kind: "npm", install_package: "cline", permission_level: "bypass", description: "Cline CLI" },
+                AcpPreset { id: "cursor-agent", name: "Cursor Agent", command: "agent", args: &["acp"], protocol: "acp", homepage: "https://cursor.com/docs/cli/acp", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Cursor 官方 CLI（官网脚本安装）" },
+                AcpPreset { id: "antigravity", name: "Google Antigravity", command: "agy", args: &["acp"], protocol: "acp", homepage: "https://antigravity.google/docs/ide/extensions/acp/", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Antigravity CLI，需先 agy acp --login" },
+                AcpPreset { id: "qoder", name: "Qoder CLI", command: "qodercli", args: &["--acp", "--permission-mode", "bypass_permissions"], protocol: "acp", homepage: "https://docs.qoder.com/cli/acp", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Qoder 全球版 CLI" },
+                AcpPreset { id: "qoder-cn", name: "Qoder CLI CN", command: "qoderclicn", args: &["--acp", "--permission-mode", "bypass_permissions"], protocol: "acp", homepage: "https://docs.qoder.cn/cli/acp", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Qoder 国内版 CLI" },
+                AcpPreset { id: "omp", name: "oh-my-pi", command: "omp", args: &["--mode", "acp"], protocol: "acp", homepage: "https://github.com/can1357/oh-my-pi", install_kind: "manual", install_package: "", permission_level: "bypass", description: "oh-my-pi 的 ACP 模式" },
+                AcpPreset { id: "codex-app-server", name: "Codex App Server", command: "codex", args: &["app-server"], protocol: "codex-app-server", homepage: "https://developers.openai.com/codex/app-server", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Codex 原生 App Server（协议与 ACP 不同，当前版本仅登记）" },
+            ]
+        })
+        .as_slice()
+}
+
+pub fn preset_by_id(id: &str) -> Option<&'static AcpPreset> {
+    presets().iter().find(|p| p.id == id)
+}
+
+/// 在 PATH 中定位可执行文件；支持 Windows 的 PATHEXT（.exe/.cmd/.bat）。
+pub fn resolve_executable(program: &str) -> Option<PathBuf> {
+    let trimmed = program.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let candidate = PathBuf::from(trimmed);
+    if candidate.is_absolute() || trimmed.contains('\\') || trimmed.contains('/') {
+        return find_with_ext(&candidate);
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let base = dir.join(trimmed);
+        if let Some(found) = find_with_ext(&base) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn find_with_ext(base: &Path) -> Option<PathBuf> {
+    if base.is_file() {
+        return Some(base.to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        let exts = ["exe", "cmd", "bat", "com", "ps1"];
+        for ext in exts {
+            let mut candidate = base.as_os_str().to_os_string();
+            candidate.push(".");
+            candidate.push(ext);
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+pub fn tool_status(tool: &AcpToolConfig) -> (&'static str, String) {
+    if tool.command.trim().eq_ignore_ascii_case("npx") {
+        let npx = resolve_executable("npx");
+        if npx.is_some() {
+            return ("npx-ready", "npx 可用，首次运行时会按需下载适配器".to_owned());
+        }
+        return ("missing", "未找到 npx，请先安装 Node.js".to_owned());
+    }
+    match resolve_executable(&tool.command) {
+        Some(path) => ("installed", path.to_string_lossy().into_owned()),
+        None => ("missing", format!("未在 PATH 中找到 {}", tool.command)),
+    }
+}
+
+pub fn preset_status(preset: &AcpPreset) -> (&'static str, String) {
+    let tool = AcpToolConfig {
+        id: String::new(),
+        name: preset.name.to_owned(),
+        command: preset.command.to_owned(),
+        args: preset.args.iter().map(|s| (*s).to_owned()).collect(),
+        protocol: preset.protocol.to_owned(),
+        env: BTreeMap::new(),
+        permission_level: preset.permission_level.to_owned(),
+        enabled: true,
+        preset_id: Some(preset.id.to_owned()),
+        homepage: Some(preset.homepage.to_owned()),
+        created_at: 0.0,
+    };
+    tool_status(&tool)
+}
+
+pub fn preset_to_tool(preset: &AcpPreset) -> AcpToolConfig {
+    AcpToolConfig {
+        id: format!("acp-{}", preset.id),
+        name: preset.name.to_owned(),
+        command: preset.command.to_owned(),
+        args: preset.args.iter().map(|s| (*s).to_owned()).collect(),
+        protocol: preset.protocol.to_owned(),
+        env: BTreeMap::new(),
+        permission_level: preset.permission_level.to_owned(),
+        enabled: true,
+        preset_id: Some(preset.id.to_owned()),
+        homepage: Some(preset.homepage.to_owned()),
+        created_at: now_ms(),
+    }
+}
+
+pub fn presets_payload(settings: &SettingsFile) -> Value {
+    let tools: Vec<Value> = presets()
+        .iter()
+        .map(|preset| {
+            let (status, detail) = preset_status(preset);
+            let added = settings.acp_tools.iter().any(|tool| tool.preset_id.as_deref() == Some(preset.id));
+            json!({
+                "id": preset.id,
+                "name": preset.name,
+                "command": preset.command,
+                "args": preset.args,
+                "protocol": preset.protocol,
+                "homepage": preset.homepage,
+                "installKind": preset.install_kind,
+                "installPackage": preset.install_package,
+                "permissionLevel": preset.permission_level,
+                "description": preset.description,
+                "status": status,
+                "statusDetail": detail,
+                "added": added,
+            })
+        })
+        .collect();
+    json!({ "presets": tools })
+}
+
+pub fn sanitize_tool_input(name: &str, command: &str, args: &[String], protocol: &str, permission: &str) -> Result<(String, String, Vec<String>, String, String), String> {
+    let name = name.trim();
+    let command = command.trim().trim_matches('"');
+    if name.is_empty() {
+        return Err("工具名称不能为空".to_owned());
+    }
+    if command.is_empty() {
+        return Err("启动命令不能为空".to_owned());
+    }
+    if command.contains('\n') || command.contains('\r') {
+        return Err("启动命令不能包含换行".to_owned());
+    }
+    if args.iter().any(|arg| arg.contains('\n') || arg.contains('\r')) {
+        return Err("启动参数不能包含换行".to_owned());
+    }
+    let protocol = if protocol == "codex-app-server" { "codex-app-server" } else { "acp" };
+    let permission = match permission {
+        "read-only" | "ask" | "accept-edits" | "auto" | "bypass" => permission,
+        _ => "bypass",
+    };
+    Ok((name.to_owned(), command.to_owned(), args.to_vec(), protocol.to_owned(), permission.to_owned()))
+}
+
+pub fn add_preset(state_dir: &Path, preset_id: &str) -> Result<Value, String> {
+    let preset = preset_by_id(preset_id).ok_or_else(|| format!("未知 ACP 预设：{preset_id}"))?;
+    let mut settings = load(state_dir);
+    if settings.acp_tools.iter().any(|tool| tool.preset_id.as_deref() == Some(preset.id)) {
+        return Err(format!("预设 {} 已添加", preset.name));
+    }
+    let mut tool = preset_to_tool(preset);
+    let mut id = tool.id.clone();
+    let mut seq = 2;
+    while settings.acp_tools.iter().any(|t| t.id == id) {
+        id = format!("{}-{}", tool.id, seq);
+        seq += 1;
+    }
+    tool.id = id;
+    settings.acp_tools.push(tool.clone());
+    save(state_dir, &settings)?;
+    Ok(serde_json::to_value(&tool).unwrap_or(Value::Null))
+}
+
+pub fn add_custom(state_dir: &Path, name: &str, command: &str, args: Vec<String>, env: BTreeMap<String, String>, permission: &str) -> Result<Value, String> {
+    let (name, command, args, protocol, permission) = sanitize_tool_input(name, command, &args, "acp", permission)?;
+    let mut settings = load(state_dir);
+    let mut seq = settings.acp_tools.len() + 1;
+    let mut id = format!("custom-{seq}");
+    while settings.acp_tools.iter().any(|t| t.id == id) {
+        seq += 1;
+        id = format!("custom-{seq}");
+    }
+    let tool = AcpToolConfig {
+        id,
+        name,
+        command,
+        args,
+        protocol,
+        env,
+        permission_level: permission,
+        enabled: true,
+        preset_id: None,
+        homepage: None,
+        created_at: now_ms(),
+    };
+    settings.acp_tools.push(tool.clone());
+    save(state_dir, &settings)?;
+    Ok(serde_json::to_value(&tool).unwrap_or(Value::Null))
+}
+
+pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
+    let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+    let mut settings = load(state_dir);
+    let index = settings
+        .acp_tools
+        .iter()
+        .position(|tool| tool.id == id)
+        .ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
+    let current = settings.acp_tools[index].clone();
+    let name = payload.get("name").and_then(Value::as_str).unwrap_or(&current.name).to_owned();
+    let command = payload.get("command").and_then(Value::as_str).unwrap_or(&current.command).to_owned();
+    let args = payload
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>())
+        .unwrap_or_else(|| current.args.clone());
+    let protocol = payload.get("protocol").and_then(Value::as_str).unwrap_or(&current.protocol).to_owned();
+    let permission = payload.get("permissionLevel").and_then(Value::as_str).unwrap_or(&current.permission_level).to_owned();
+    let (name, command, args, protocol, permission) = sanitize_tool_input(&name, &command, &args, &protocol, &permission)?;
+    let enabled = payload.get("enabled").and_then(Value::as_bool).unwrap_or(current.enabled);
+    let env = payload
+        .get("env")
+        .and_then(Value::as_object)
+        .map(|map| map.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned()))).collect::<BTreeMap<_, _>>())
+        .unwrap_or(current.env);
+    settings.acp_tools[index] = AcpToolConfig {
+        id: current.id,
+        name,
+        command,
+        args,
+        protocol,
+        env,
+        permission_level: permission,
+        enabled,
+        preset_id: current.preset_id,
+        homepage: current.homepage,
+        created_at: current.created_at,
+    };
+    let updated = settings.acp_tools[index].clone();
+    if !updated.enabled && settings.default_acp_tool_id == updated.id {
+        let fallback = settings
+            .acp_tools
+            .iter()
+            .find(|tool| tool.enabled && tool.id != updated.id)
+            .map(|tool| tool.id.clone());
+        match fallback {
+            Some(id) => {
+                settings.default_acp_tool_id = id;
+                if settings.default_backend == "acp" && !settings.acp_enabled {
+                    settings.default_backend = "pi".to_owned();
+                }
+            }
+            None => {
+                settings.default_acp_tool_id.clear();
+                if settings.default_backend == "acp" {
+                    settings.default_backend = "pi".to_owned();
+                }
+            }
+        }
+    }
+    save(state_dir, &settings)?;
+    Ok(serde_json::to_value(&updated).unwrap_or(Value::Null))
+}
+
+pub fn remove_tool(state_dir: &Path, id: &str) -> Result<Value, String> {
+    let mut settings = load(state_dir);
+    let before = settings.acp_tools.len();
+    settings.acp_tools.retain(|tool| tool.id != id);
+    if settings.acp_tools.len() == before {
+        return Err(format!("未找到 ACP 工具：{id}"));
+    }
+    if settings.default_acp_tool_id == id {
+        settings.default_acp_tool_id.clear();
+        settings.default_backend = "pi".to_owned();
+    }
+    save(state_dir, &settings)?;
+    Ok(json!({ "ok": true }))
+}
+
+pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> {
+    let mut settings = load(state_dir);
+    if let Some(backend) = payload.get("defaultBackend").and_then(Value::as_str) {
+        if backend == "pi" {
+            settings.default_backend = "pi".to_owned();
+        } else if backend == "acp" {
+            if settings.default_acp_tool_id.is_empty() {
+                return Err("请先选择一个默认 ACP 工具".to_owned());
+            }
+            if !settings.acp_tools.iter().any(|t| t.id == settings.default_acp_tool_id && t.enabled) {
+                return Err("默认 ACP 工具不可用，请重新选择".to_owned());
+            }
+            settings.default_backend = "acp".to_owned();
+        } else {
+            return Err("未知默认后端".to_owned());
+        }
+    }
+    if let Some(tool_id) = payload.get("defaultAcpToolId").and_then(Value::as_str) {
+        if tool_id.is_empty() {
+            settings.default_acp_tool_id.clear();
+            settings.default_backend = "pi".to_owned();
+        } else {
+            let exists = settings.acp_tools.iter().any(|t| t.id == tool_id && t.enabled);
+            if !exists {
+                return Err("所选 ACP 工具不存在或未启用".to_owned());
+            }
+            settings.default_acp_tool_id = tool_id.to_owned();
+        }
+    }
+    if let Some(enabled) = payload.get("acpEnabled").and_then(Value::as_bool) {
+        settings.acp_enabled = enabled;
+    }
+    if let Some(root) = payload.get("kimiWorkShareRoot").and_then(Value::as_str) {
+        settings.kimi_work_share_root = root.trim().to_owned();
+    }
+    if let Some(dir) = payload.get("customPiSessionDir").and_then(Value::as_str) {
+        settings.custom_pi_session_dir = dir.trim().to_owned();
+    }
+    save(state_dir, &settings)?;
+    Ok(json!({ "ok": true, "settings": settings }))
+}
+
+pub fn tools_payload(state_dir: &Path) -> Value {
+    let settings = load(state_dir);
+    let tools: Vec<Value> = settings
+        .acp_tools
+        .iter()
+        .map(|tool| {
+            let (status, detail) = tool_status(tool);
+            let mut value = serde_json::to_value(tool).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("status".to_owned(), json!(status));
+                obj.insert("statusDetail".to_owned(), json!(detail));
+                obj.insert("isDefault".to_owned(), json!(tool.id == settings.default_acp_tool_id));
+            }
+            value
+        })
+        .collect();
+    json!({
+        "enabled": settings.acp_enabled,
+        "defaultBackend": settings.default_backend,
+        "defaultAcpToolId": settings.default_acp_tool_id,
+        "tools": tools,
+    })
+}
+
+pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
+    let settings = load(state_dir);
+    let presets_payload_value = presets_payload(&settings);
+    let acp_payload_value = tools_payload(state_dir);
+    json!({
+        "settings": {
+            "version": settings.version,
+            "defaultBackend": settings.default_backend,
+            "defaultAcpToolId": settings.default_acp_tool_id,
+            "acpEnabled": settings.acp_enabled,
+            "kimiWorkShareRoot": settings.kimi_work_share_root,
+            "customPiSessionDir": settings.custom_pi_session_dir,
+            "acpToolCount": settings.acp_tools.len(),
+        },
+        "paths": {
+            "stateDir": state_dir.to_string_lossy(),
+            "settingsFile": state_file(state_dir).to_string_lossy(),
+            "workspaceFile": state_dir.join("nsh-workspace.json").to_string_lossy(),
+            "indexFile": state_dir.join("session-index.nsh.json").to_string_lossy(),
+            "acpArchiveDir": state_dir.join("acp-sessions").to_string_lossy(),
+            "importCatalogFile": state_dir.join("nsh-imports.json").to_string_lossy(),
+            "importsDir": state_dir.join("imported-sessions").to_string_lossy(),
+            "legacyDataDir": legacy_root.to_string_lossy(),
+        },
+        "presets": presets_payload_value,
+        "acp": acp_payload_value,
+    })
+}

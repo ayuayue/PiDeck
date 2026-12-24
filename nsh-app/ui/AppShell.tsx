@@ -11,9 +11,11 @@ import {
   Moon,
   PanelRight,
   Search,
+  Settings,
   Sun,
 } from "nsh-icon-lucide";
 import { ChatView } from "./ChatView";
+import { SettingsModal } from "./SettingsModal";
 import {
   CommandPalette,
   ModelPicker,
@@ -64,6 +66,12 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
       "mod+1": () => wb.setScope("activity"),
       "mod+2": () => wb.setScope("chat"),
       "mod+3": () => wb.setScope("projects"),
+      "mod+,": () => {
+        wb.paletteOpen.set(false);
+        wb.picker.set(null);
+        if (!wb.settingsOpen()) wb.settingsCategory.set("general");
+        wb.settingsOpen.set(!wb.settingsOpen());
+      },
     },
     { when: "always" },
   );
@@ -183,6 +191,31 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           <Icon icon={Search} size={12} style={{ color: p.graphite }} />
           <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite }}>命令</Text>
           <Kbd p={p}>Ctrl K</Kbd>
+        </View>
+
+        {/* 设置入口 */}
+        <View
+          role="button"
+          accessible
+          accessibilityLabel="打开设置"
+          tooltip={tip(p, "设置 (Ctrl+,)")}
+          onPress={() => {
+            wb.paletteOpen.set(false);
+            wb.picker.set(null);
+            wb.settingsCategory.set("general");
+            wb.settingsOpen.set(true);
+          }}
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 6,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon icon={Settings} size={15} style={{ color: p.graphite }} />
         </View>
 
         <View
@@ -315,6 +348,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
       </If>
       <If when={wb.picker() === "thinking"}>
         {() => <ThinkingPicker wb={wb} p={p} />}
+      </If>
+      <If when={wb.settingsOpen()}>
+        {() => <SettingsModal wb={wb} p={p} scheme={scheme} />}
       </If>
     </View>
   );

@@ -78,8 +78,11 @@ nsh-app/
 | 菜单 / 托盘 / 全局快捷键 | Menu、Tray、globalShortcut | `nsh/desktop` 对应模块 | M2 后续（Windows 实测中） |
 | 文件树 / 只读预览 | Node fs + IPC | Rust `files.rs`：`files.tree` / `files.read`（限制项目根、二进制/截断保护） | 第一版已完成 |
 | Git 面板 | git 子进程 + 解析 | Rust `git.rs`：`git.status` / `git.diff` | 第一版只读完成；暂存/提交待 M2 |
-| 会话历史 | pi JSONL + ACP 归档 + DSH host | Rust `history.rs`：`sessions.history`（`filePath` 或 `archivePath`，支持 `beforeIndex` 向前分页） | pi 直连 + ACP 归档已完成；分页已接入；DSH 待 M4 |
+| 会话历史 | pi JSONL + ACP 归档 + DSH host | Rust `history.rs`：`sessions.history`（`filePath` 或 `archivePath`，支持 `beforeIndex` 向前分页） | pi 直连 + 新旧 ACP 归档已完成；分页已接入；DSH 待 M4 |
 | pi 会话运行时 | pi stdio RPC | Rust `chat.rs`：`pi --mode rpc --no-themes --offline --approve` 长进程 + 事件轮询 | 第一版已完成 |
+| 原生 ACP 运行时 | 外部 ACP CLI + 交互式审批 | Rust `acp.rs`：JSON-RPC over stdio（initialize/session/new/load/prompt/cancel），按策略自动代答权限，归档 + registry 可恢复 | M1.7 已完成（交互式审批弹窗与外部 session/list 发现待后续） |
+| 外部会话导入 | 各工具 catalog 转换 | Rust `imports.rs`：13 类来源只读扫描 → pi JSONL + `nsh-imports.json`；前端单页设置内扫描/筛选/导入/报告 | M1.7 已完成（13 类来源；7 类本机缺样本，需真实环境补验） |
+| 设置 | Electron settings 页 | Rust `settings.rs` 独立 `nsh-settings.json` + `SettingsModal.tsx` 单页桌面设置（通用/ACP 工具/导入/数据与索引/关于） | M1.7 已完成（旧版代理/备份/编辑器/通知等尚未支持项后置） |
 | 终端 PTY | `node-pty` | Rust `portable-pty` / conpty | M2 后续 |
 | 会话内容索引 | SQLite / FTS 索引 | Rust `index.rs`：后台线程增量扫描 pi JSONL + ACP 归档，提取 user/assistant 文本，内存倒排扫描 + `session-index.nsh.json` 指纹缓存 | 后台内容索引与 `/search` 已完成；SQLite 持久化/更强相关性排序待 M2 |
 | 文件监听 | `chokidar` | Rust `notify` | M2 后续 |
@@ -97,9 +100,10 @@ nsh-app/
 | **M1 pi 会话运行时 + 设计系统第一版** | Ink Workbench 主题/组件、三栏工作台、首页/新会话/时间线/Composer、命令面板、文件与 Git 只读抽屉；Rust 持有 pi RPC；pi JSONL 与 ACP 归档历史 | 已完成 | 真实窗口浅/深色验证通过；真实 pi 对话 smoke 成功（发送 `ok` 收到回复）；`nsh check` 通过；`nsh test App.test.tsx` 3/3；`cargo test` 9 passed / 1 ignored |
 | **M1.5 核心对话工作台 2.0** | 项目切换器与全局会话搜索、日期分组侧栏、聚焦首页、历史分页与阅读锚点、智能跟随/回到最新、只读归档修复、官方 keymap 快捷键（Ctrl K/P/N/B） | 已完成 | 真实窗口与 1280×820 无头测试验证；`nsh check`、`nsh test`、`cargo test` 全绿 |
 | **M1.6 工作区与内容索引** | 活动/聊天/项目三区导航；后台会话内容索引与跨项目内容搜索；NSH 独立工作区（本地目录、项目分组、固定会话、设备标识）；添加目录/分组弹窗与文件夹选择器 | 已完成 | `nsh check`、`nsh test` 3/3、`cargo test` 12 passed / 2 ignored；真实窗口验证内容搜索（1525 文档）、活动/聊天/项目、固定会话与添加本地目录持久化；不写旧 PiDeck 数据 |
+| **M1.7 ACP 运行时、全量会话导入与单页设置** | Rust 原生 ACP 运行时（会话新建/恢复/续聊、流式事件、自动审批、归档）；18 个 ACP 预设与工具管理；13 类外部工具只读扫描与导入；单页桌面设置（5 分类）；标题栏齿轮与 `Ctrl+,` | 已完成 | `nsh check` 通过；`nsh test` 3/3；`cargo test` 17 passed / 4 ignored；ACP mock 往返与真实导入源 smoke 实跑通过；真实窗口验证设置 5 分类、预设添加/持久化、导入扫描（Codex 47 条）与索引状态 |
 | **M2 工作台补齐** | 文件监听自动刷新、Git 暂存/提交、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git） | 终端与写操作未开工 |
-| **M3 写路径与设置** | 设置页、模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 待开工 | 写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
-| **M4 多后端与扩展** | DSH sidecar、ACP CLI 续聊、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 待开工 | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
+| **M3 写路径与设置** | 模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 部分完成（设置与 ACP 工具管理已在 M1.7 完成） | 其余写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
+| **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
 | **M5 增强面** | 内置浏览器/预览、文件图标、快捷键体系、移动端评估 | 待开工 | 与旧版逐项对照验收；性能与内存基线达标 |
 | **M6 打包发布** | `nsh package` 各平台安装包、签名/公证复用、GitHub Actions 触发、更新器、崩溃上报；移除 Electron 树 | 部分完成（安装包 + CI；更新器/崩溃上报/移除旧树待办） | 安装包可覆盖升级；旧数据迁移一次性完成且有回退；CI 门禁切换 |
 
@@ -122,7 +126,7 @@ nsh-app/
 | 旧数据被破坏 | 迁移期只读；写路径 M3 才启用，且写新文件/新目录，提供导出与回退 |
 | 大重构失焦 | 每个 M 必须能独立交付与验收；不允许「全部搬完再跑」 |
 
-## 8. 当前进度（第一版 + 核心对话工作台 2.0 + 工作区与内容索引）
+## 8. 当前进度（第一版 + 核心对话工作台 2.0 + 工作区与内容索引 + ACP/导入/单页设置）
 
 - **工具链**：NSH 0.11.0（`%LOCALAPPDATA%\nsh\bin`）；Rust 1.99.1（`D:\Rust\cargo\bin`）；VS Build Tools 可用。
 - **应用**：`nsh-app/`（id `com.ayuayue.pi-desktop`，默认 1440×900、最小 960×620）。
@@ -150,6 +154,13 @@ nsh-app/
   - `.github/workflows/release-nsh.yml`：push `nsh-v*` tag 或 `workflow_dispatch`（可选 ref/平台/版本/是否发布）触发，矩阵为 Windows x64、macOS arm64/x64、Linux x64/arm64；复用现有 `MAC_CSC_LINK/MAC_CSC_KEY_PASSWORD/APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID/RELEASE_PAT`，Windows 预留可选 `WINDOWS_CSC_LINK/WINDOWS_CSC_KEY_PASSWORD`（当前仓库未配置，保持未签名，与 Electron 版一致）。
   - NSH Release 固定 `prerelease=true` 且不更新 `/releases/latest`，不干扰 Electron 自动更新通道。
   - 本地验证（Windows x64）：脚本生成 `PiDeck-0.1.0-win-x64-setup.exe`（14.01 MB）+ zip（17.49 MB）；静默安装到临时目录后启动 `PiDeck.exe` 正常显示真实项目/会话，卸载器清理干净。macOS/Linux 分支与签名/公证需在对应 runner 上首次实跑验证。
+- **M1.7 ACP 运行时、全量会话导入与单页设置（本轮，未提交）**：
+  - **设置存储与路由**：`settings.rs` 在 `%APPDATA%\PiDeckNSH\nsh-settings.json` 持久化偏好与 ACP 工具，提供 `settings.get/update`、`acp.presets/tools`、`acp.tools.addPreset/addCustom/update/remove`；`settings_payload` 将 `presets`/`acp` 提升为顶层；停用默认工具时自动回退默认工具（或回退 pi 后端）。
+  - **ACP 工具管理**：18 个预设（Claude Agent、Codex ACP、Gemini CLI、Kimi CLI、Qwen Code、OpenCode、CodeBuddy 等，含 npx 就绪/已安装/未找到状态检测）、自定义 CLI 表单、工具启停/审批策略/编辑/两步确认删除、默认工具切换。
+  - **原生 ACP 运行时**：`acp.rs` 实现 initialize / session/new / session/load / prompt / cancel 与流式增量、工具调用、权限自动代答（bypass/ask/read-only）、归档与 registry；恢复会话先载入本地归档消息再尝试 `session/load`，失败时回退新会话不丢历史；`history::read_acp_archive` 可读新归档。前端 `chatOpen` 支持按 `backend/sessionId/acpToolId` 打开，默认后端可在设置切换为 ACP；ACP 可恢复会话支持续聊。
+  - **外部会话导入**：`imports.rs` 支持 13 类来源，按 `cwd` 归一化匹配项目（折叠重复 `-` 兼容 CodeBuddy/Claude slug）；导入产物为 `imported-sessions/imp-<source>-<id>-<hash>.jsonl` 并登记 `nsh-imports.json`，状态区分 `new/current/outdated`；Chat 项目补 `includeUnscoped=true` 列出无项目归属来源（如豆包工作）。
+  - **单页桌面设置**：`SettingsModal.tsx` 940×648 居中弹窗，左侧 196px 分类栏 + 右侧滚动内容 + 顶部 notice 条；通用（后端卡片/ACP 开关/默认工具/主题）、ACP 工具（已添加/预设库分段与筛选）、会话导入（项目/来源 chips、扫描/全选/清空/导入/报告）、数据与索引（索引状态与重建、自定义 pi 目录与 Kimi Work 共享目录、存储路径）、关于（版本/架构/运行环境）。标题栏新增齿轮按钮，`Ctrl+,` 切换，命令面板增加“管理 ACP 工具”“导入外部会话…”入口并定位到对应分类。
+  - **验证**：`nsh check` 通过（Rust 零 warning）；`nsh test App.test.tsx` 3/3；`cargo test` 17 passed / 4 ignored；ACP mock 进程往返 smoke（事件序列、归档与 registry、可读回）实跑通过；真实来源导入 smoke 实跑通过（Codex 3 条、Claude 35 条、OpenCode 4 条、MiniMax 1 条、豆包工作 49 条扫描并可导入）；真实窗口验证设置五个分类界面、从预设库添加 Claude Agent 并写入 `nsh-settings.json`（自动设为默认并启用 ACP）、会话导入扫描 Codex 47 条、索引 1525/1525 就绪。
 - **已知取舍/后续**：
   - 真实窗口超宽（最大化）时首页中央内容仍限宽居中，留白较大（有意的阅读宽度约束，后续可评估超宽布局）。
   - Enter 发送已通过无头测试的 `app.keyboard.press("enter")` 验证；真实窗口人工 Enter 与全局快捷键仍可按一次确认，Ctrl P/Esc/Ctrl N 已通过无头测试。
@@ -157,3 +168,4 @@ nsh-app/
   - 只读归档会话不能续聊；DSH 历史暂不支持；写路径、终端、自动更新/崩溃上报在 M2+/M6 后续。
   - 安装包不捆绑 pi/Node；首次 mac 公证与 Linux/arm64 构建尚需在 GitHub Actions 实跑一次验收。
   - 内容索引当前为内存全文扫描 + JSON 缓存；后续可升级 SQLite FTS、分词与标题/时间加权，并补充工作区单元测试与多设备同步。
+  - M1.7 缺口：ACP 权限为自动代答暂无交互式审批 UI；外部 ACP `session/list` 发现/导入未实现；Cursor/Qoder/ZCode/WorkBuddy/Kimi/Kimi Work/PiDeck 外置目录 7 类来源缺少本机真实样本，仅完成解析实现与单元测试；命令面板的“管理 ACP 工具/导入外部会话”入口已支持定位分类，但列表内搜索过滤仍依赖 NSH `Command` 内建行为（当前版本在模拟键入下未触发过滤，需真实键盘再确认或后续替换为受控搜索）；前端尚未新增设置/ACP/导入的无头测试用例。

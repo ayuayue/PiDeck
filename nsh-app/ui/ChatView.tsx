@@ -348,6 +348,12 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
 function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
+  const backendLabel = () =>
+    wb.settings()?.settings.acpEnabled &&
+    wb.settings()?.settings.defaultBackend === "acp" &&
+    !!wb.settings()?.settings.defaultAcpToolId
+      ? "ACP 工具"
+      : "pi";
   const project = wb.selectedProject;
   const preparing = wb.chat.preparing;
   const error = wb.chat.error;
@@ -362,7 +368,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
               </Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
-                  pi 会在
+                  {backendLabel()} 会在
                 </Text>
                 <Text
                   style={{ fontSize: 12, lineHeight: 18, color: p.slate, fontFamily: FONT_MONO, numberOfLines: 1 }}
@@ -392,7 +398,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                 >
                   <Spinner p={p} size={14} />
                   <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>
-                    正在启动 pi 会话运行时…
+                    正在启动 {backendLabel()} 会话运行时…
                   </Text>
                 </View>
               )}
@@ -414,7 +420,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={{ fontSize: 12.5, lineHeight: 18, fontWeight: 500, color: p.danger }}>
-                      无法启动 pi 会话
+                      无法启动 {backendLabel()} 会话
                     </Text>
                     <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.danger }}>
                       {error()}
@@ -480,7 +486,10 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
   const now = Date.now();
 
   const canChat = () =>
-    view() === "session" && !!session() && session()?.source === "pi" && !!session()?.filePath;
+    view() === "session" &&
+    !!session() &&
+    ((session()?.backend === "pi" || session()?.source === "pi") && !!session()?.filePath ||
+      (session()?.backend === "acp" && !!session()?.acpResumable));
 
   // 非 pi 直连会话：可只读浏览历史（ACP 归档 / DSH 索引等），但不能续聊。
   const readOnly = () => view() === "session" && !!session() && !canChat();
@@ -511,7 +520,11 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
       return `${project()?.name ?? ""} · ${ses?.source ?? "pi"}${backend}${updated}`;
     }
     return view() === "new"
-      ? `${project()?.name ?? "未选择项目"} · 新 pi 会话`
+      ? (wb.settings()?.settings.acpEnabled &&
+        wb.settings()?.settings.defaultBackend === "acp" &&
+        !!wb.settings()?.settings.defaultAcpToolId
+          ? `${project()?.name ?? "未选择项目"} · 新 ACP 会话`
+          : `${project()?.name ?? "未选择项目"} · 新 pi 会话`)
       : project()
         ? "项目总览 · 会话、文件与 Git"
         : "选择一个项目开始";

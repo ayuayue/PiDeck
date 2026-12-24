@@ -38,8 +38,12 @@ pub struct SessionView {
     pub backend: String,
     /// ACP 归档文件路径（只有 backend == acp 且归档存在时非空）。
     pub archive_path: String,
-    /// ACP 会话 id（旧 PiDeck 用它命名归档，仅内部索引，不用于续聊）。
+    /// ACP 会话 id（NSH 自管会话用于 session/load，旧版归档仅用于索引）。
     pub acp_session_id: String,
+    /// NSH ACP 会话实际使用的工具 id。
+    pub acp_tool_id: String,
+    /// 是否可由 NSH ACP 运行时继续对话（旧版只读归档为 false）。
+    pub acp_resumable: bool,
     /// 是否在聊天区固定。
     pub pinned: bool,
 }
@@ -170,6 +174,8 @@ impl RawSession {
             backend: self.backend.unwrap_or_else(|| "pi".to_owned()),
             archive_path: String::new(),
             acp_session_id: self.acp_session_id.unwrap_or_default(),
+            acp_tool_id: String::new(),
+            acp_resumable: false,
             pinned: false,
         }
     }

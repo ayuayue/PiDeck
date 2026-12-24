@@ -6,14 +6,33 @@ use std::time::UNIX_EPOCH;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::acp;
 use crate::chat;
 use crate::files as file_ops;
 use crate::git;
 use crate::history;
+use crate::imports;
 use crate::index;
 use crate::model::{ProjectView, ProjectsFile, RawSession, SessionCatalogFile, SessionView};
 use crate::paths::{data_root, nsh_state_dir, pi_sessions_dir, session_dir_name_for_path};
+use crate::settings;
 use crate::workspace::{self, ProjectGroup, WorkspaceFile};
+
+/// 单窗口工作台当前绑定的聊天后端（pi / acp）。切换会话时由 chat.open 设置。
+fn active_chat_backend() -> &'static std::sync::Mutex<String> {
+    static BACKEND: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+    BACKEND.get_or_init(|| std::sync::Mutex::new(String::from("pi")))
+}
+
+fn set_chat_backend(backend: &str) {
+    if let Ok(mut guard) = active_chat_backend().lock() {
+        *guard = backend.to_owned();
+    }
+}
+
+fn current_chat_backend() -> String {
+    active_chat_backend().lock().map(|g| g.clone()).unwrap_or_else(|_| "pi".to_owned())
+}
 
 const DEFAULT_SESSION_LIMIT: usize = 200;
 const MAX_SESSION_LIMIT: usize = 1000;
@@ -292,6 +311,8 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
         backend: "pi".to_owned(),
         archive_path: String::new(),
         acp_session_id: String::new(),
+        acp_tool_id: String::new(),
+        acp_resumable: false,
         pinned: false,
     })
 }
@@ -429,6 +450,64 @@ fn collect_sessions(root: &Path, state_dir: &Path, project_filter: Option<&str>)
     }
 
     attach_acp_archives(root, &mut sessions);
+
+    // NSH 自管导入会话（来自外部 CLI 的 pi JSONL 副本）。
+    for imported in imports::session_views(state_dir) {
+        if project_filter.is_some_and(|id| imported.project_id != id) {
+            continue;
+        }
+        if hidden.contains(imported.project_id.as_str()) {
+            continue;
+        }
+        sessions.push(SessionView {
+            id: imported.id,
+            project_id: imported.project_id,
+            title: imported.title,
+            source: imported.source,
+            status: imported.status,
+            updated_at: imported.updated_at,
+            model: imported.model,
+            provider: "imported".to_owned(),
+            file_path: imported.file_path,
+            backend: "pi".to_owned(),
+            archive_path: String::new(),
+            acp_session_id: String::new(),
+            acp_tool_id: String::new(),
+            acp_resumable: false,
+            pinned: false,
+        });
+    }
+
+    // NSH 自管 ACP 会话（可由运行时继续对话）。
+    for meta in acp::registry_sessions(state_dir) {
+        if project_filter.is_some_and(|id| meta.project_id != id) {
+            continue;
+        }
+        if hidden.contains(meta.project_id.as_str()) {
+            continue;
+        }
+        if sessions.iter().any(|session| session.id == meta.id) {
+            continue;
+        }
+        sessions.push(SessionView {
+            id: meta.id,
+            project_id: meta.project_id,
+            title: meta.title,
+            source: "acp".to_owned(),
+            status: "active".to_owned(),
+            updated_at: meta.updated_at,
+            model: meta.model,
+            provider: meta.tool_name,
+            file_path: String::new(),
+            backend: "acp".to_owned(),
+            archive_path: meta.archive_path,
+            acp_session_id: meta.acp_session_id,
+            acp_tool_id: meta.tool_id,
+            acp_resumable: true,
+            pinned: false,
+        });
+    }
+
     let pinned: HashSet<&str> = ws.pinned_sessions.iter().map(String::as_str).collect();
     for session in &mut sessions {
         session.pinned = pinned.contains(session.id.as_str());
@@ -442,7 +521,20 @@ fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result
     let sessions = load_sessions(root)?;
     let entries = visible_entries(root, ws)?;
     let visible_ids: HashSet<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-    let views = build_project_views(entries.clone(), ws, &sessions);
+    let mut views = build_project_views(entries.clone(), ws, &sessions);
+    let mut extra_counts: HashMap<String, usize> = HashMap::new();
+    for view in imports::session_views(state_dir) {
+        *extra_counts.entry(view.project_id).or_default() += 1;
+    }
+    for meta in acp::registry_sessions(state_dir) {
+        *extra_counts.entry(meta.project_id).or_default() += 1;
+    }
+    for view in &mut views {
+        if let Some(extra) = extra_counts.get(&view.id) {
+            view.session_count += extra;
+            view.active_session_count += extra;
+        }
+    }
     let mut groups: Vec<ProjectGroup> = ws
         .project_groups
         .iter()
@@ -647,6 +739,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                             backend: if is_acp { "acp".to_owned() } else { "pi".to_owned() },
                             archive_path: if is_acp { hit.path.clone() } else { String::new() },
                             acp_session_id: if is_acp { hit.session_id.clone() } else { String::new() },
+                            acp_tool_id: String::new(),
+                            acp_resumable: false,
                             pinned: pinned.contains(fallback_id.as_str()),
                         }
                     }
@@ -711,13 +805,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let value = if !archive_path.trim().is_empty() {
                 let archive_dir = root.join("acp-sessions");
                 let target = Path::new(archive_path);
-                let inside = target
+                let inside_legacy = target
                     .canonicalize()
                     .ok()
                     .zip(archive_dir.canonicalize().ok())
                     .is_some_and(|(a, b)| a.starts_with(&b));
-                if !inside {
-                    return Err("归档路径不在 PiDeck 数据目录内".to_owned());
+                if !inside_legacy && !acp::archive_is_within_state(state_dir, archive_path) {
+                    return Err("归档路径不在 PiDeck 或 NSH 状态目录内".to_owned());
                 }
                 history::read_acp_archive(archive_path, limit, before_index)?
             } else {
@@ -750,23 +844,127 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(git::diff(&root_path, rel)?.to_string())
         }
         "pi.status" => Ok(chat::pi_status()?.to_string()),
+        "settings.get" => Ok(settings::settings_payload(state_dir, root).to_string()),
+        "settings.update" => Ok(settings::update_prefs(state_dir, &payload)?.to_string()),
+        "acp.presets" => Ok(settings::presets_payload(&settings::load(state_dir)).to_string()),
+        "acp.tools" => Ok(settings::tools_payload(state_dir).to_string()),
+        "acp.tools.addPreset" => {
+            let preset_id = payload.get("presetId").and_then(Value::as_str).unwrap_or_default();
+            Ok(json!({ "ok": true, "tool": settings::add_preset(state_dir, preset_id)? }).to_string())
+        }
+        "acp.tools.addCustom" => {
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
+            let command = payload.get("command").and_then(Value::as_str).unwrap_or_default();
+            let args: Vec<String> = payload
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .unwrap_or_default();
+            let env = payload
+                .get("env")
+                .and_then(Value::as_object)
+                .map(|map| map.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned()))).collect())
+                .unwrap_or_default();
+            let permission = payload.get("permissionLevel").and_then(Value::as_str).unwrap_or("bypass");
+            Ok(json!({ "ok": true, "tool": settings::add_custom(state_dir, name, command, args, env, permission)? }).to_string())
+        }
+        "acp.tools.update" => Ok(json!({ "ok": true, "tool": settings::update_tool(state_dir, &payload)? }).to_string()),
+        "acp.tools.remove" => Ok(settings::remove_tool(state_dir, payload.get("id").and_then(Value::as_str).unwrap_or_default())?.to_string()),
+        "imports.sources" => Ok(imports::sources_payload(state_dir).to_string()),
+        "imports.scan" => {
+            let mut request = payload.clone();
+            if let Some(project_id) = request.get("projectId").and_then(Value::as_str).and_then(|id| find_project_entry(root, state_dir, id).ok()) {
+                request["projectPath"] = json!(project_id.path);
+                // 只有 Chat 项目允许列出不记录归属的豆包工作会话。
+                if project_id.kind == "chat" {
+                    request["includeUnscoped"] = json!(true);
+                }
+            }
+            Ok(imports::scan(state_dir, &request)?.to_string())
+        }
+        "imports.import" => {
+            let mut request = payload.clone();
+            if let Some(project_id) = request.get("projectId").and_then(Value::as_str).and_then(|id| find_project_entry(root, state_dir, id).ok()) {
+                request["projectPath"] = json!(project_id.path);
+                if project_id.kind == "chat" {
+                    request["includeUnscoped"] = json!(true);
+                }
+            }
+            Ok(imports::import(state_dir, &request)?.to_string())
+        }
         "chat.open" => {
+            let backend = payload.get("backend").and_then(Value::as_str).unwrap_or("pi");
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
             let mut request = payload.clone();
             if !project_id.is_empty() {
                 let root_path = project_root(root, state_dir, &project_id)?;
                 request["cwd"] = json!(root_path.to_string_lossy());
             }
-            Ok(chat::open(&request)?.to_string())
+            if backend == "acp" {
+                let _ = chat::close();
+                set_chat_backend("acp");
+                Ok(acp::open(&request)?.to_string())
+            } else {
+                let _ = acp::close();
+                set_chat_backend("pi");
+                Ok(chat::open(&request)?.to_string())
+            }
         }
-        "chat.poll" => Ok(chat::poll(&payload)?.to_string()),
-        "chat.state" => Ok(chat::state()?.to_string()),
-        "chat.send" => Ok(chat::send(&payload)?.to_string()),
-        "chat.abort" => Ok(chat::abort()?.to_string()),
-        "chat.set_model" => Ok(chat::set_model(&payload)?.to_string()),
-        "chat.set_thinking" => Ok(chat::set_thinking(&payload)?.to_string()),
-        "chat.sync" => Ok(chat::sync()?.to_string()),
-        "chat.close" => Ok(chat::close()?.to_string()),
+        "chat.poll" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::poll(&payload)?.to_string())
+            } else {
+                Ok(chat::poll(&payload)?.to_string())
+            }
+        }
+        "chat.state" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::state()?.to_string())
+            } else {
+                Ok(chat::state()?.to_string())
+            }
+        }
+        "chat.send" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::send(&payload)?.to_string())
+            } else {
+                Ok(chat::send(&payload)?.to_string())
+            }
+        }
+        "chat.abort" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::abort()?.to_string())
+            } else {
+                Ok(chat::abort()?.to_string())
+            }
+        }
+        "chat.set_model" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::set_model(&payload)?.to_string())
+            } else {
+                Ok(chat::set_model(&payload)?.to_string())
+            }
+        }
+        "chat.set_thinking" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::set_thinking(&payload)?.to_string())
+            } else {
+                Ok(chat::set_thinking(&payload)?.to_string())
+            }
+        }
+        "chat.sync" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::sync()?.to_string())
+            } else {
+                Ok(chat::sync()?.to_string())
+            }
+        }
+        "chat.close" => {
+            let _ = acp::close();
+            let _ = chat::close();
+            set_chat_backend("pi");
+            Ok(json!({ "ok": true }).to_string())
+        }
         other => Err(format!("未知 route: {other}")),
     }
 }

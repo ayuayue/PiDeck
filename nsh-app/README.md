@@ -3,7 +3,7 @@
 用 [Native Shell](https://nsh.dev)（nsh 0.11，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
 总体方案、能力对照与分期 parity 表见仓库 `docs/nsh-rewrite-plan.md`。
 
-当前是核心功能完整可用的第一版（M0 + M1 + M1.6，含 M2 的只读文件/Git 面板，以及核心对话工作台与工作区导航迭代）：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 新建/续聊、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff；同时支持在独立的新工作区里添加本地目录、创建项目分组（一个分组含多个目录）和固定常用聊天。
+当前是核心功能完整可用的第一版（M0 + M1/M1.5/M1.6/M1.7，含 M2 的只读文件/Git 面板、核心对话工作台、工作区导航、原生 ACP 运行时、全量外部会话导入与单页桌面设置）：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 或原生 ACP 代理新建/续聊会话、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff；支持本地目录、项目分组与固定聊天；可在设置中管理 18 个 ACP 预设与自定义工具、从 13 类外部工具只读扫描并导入历史会话、维护内容索引与本地存储目录。
 
 ## 设计系统：Ink Workbench
 
@@ -25,8 +25,9 @@ ui/                     界面层（TSX）
   theme.ts              Ink Workbench 调色板、字体、时间/路径格式化
   icon.tsx              nsh-icon-lucide 封装，把调色板色值映射成 text-* class
   api.ts                pideck-core 路由封装与类型
-  workbench.ts          全部 signals 与异步编排（项目/会话/时间线/pi RPC/文件/Git）
+  workbench.ts          全部 signals 与异步编排（项目/会话/时间线/pi RPC/ACP/设置/导入/文件/Git）
   AppShell.tsx          标题栏、三栏布局、命令面板挂载、toast
+  SettingsModal.tsx     单页桌面式设置（通用 / ACP 工具 / 会话导入 / 数据与索引 / 关于）
   Sidebar.tsx           活动 / 聊天 / 项目三区导航、内容搜索、项目分组与固定会话
   WorkspaceDialogs.tsx  添加本地目录（含系统文件夹选择器）与创建/编辑项目分组弹窗
   ChatView.tsx          聚焦项目总览、新会话 Hero、会话头部与只读归档提示
@@ -47,6 +48,9 @@ ext/pideck-core/        Rust nshm
   src/files.rs          文件树与只读文本预览（限制在项目根内）
   src/git.rs            git status / diff（CLI 子进程 + 解析）
   src/chat.rs           pi --mode rpc 长生命周期进程、帧解析、事件轮询
+  src/settings.rs       NSH 独立设置存储、ACP 工具 CRUD/状态检测/18 个预设/偏好更新
+  src/acp.rs            原生 ACP 客户端运行时（initialize/session/new/load/prompt/cancel、权限自动代答、归档与 registry）
+  src/imports.rs        13 类外部工具会话只读扫描与导入（统一转 pi JSONL 并登记）
 ```
 
 ## 能力
@@ -66,8 +70,11 @@ ext/pideck-core/        Rust nshm
   - 固定聊天：在「聊天」区把常用会话固定到顶部（全局固定列表）；下方复用 PiDeck 的 Chat 项目最近会话；「新建聊天」切到 Chat 项目拉起新会话。
   - 设备字段：`workspace.device` 记录本机标识，为后续多桌面设备链接与统一切换预留数据结构。
 - **真实 pi 对话**：Rust 持有 `pi --mode rpc --no-themes --offline --approve` 进程，支持新建会话、续聊已有 pi 会话、流式文本/思考/工具事件、通知卡片、停止、切换模型与 thinking 档位；进程退出/失败有错误态且不崩壳。
+- **原生 ACP 运行时**：Rust 内置标准 Agent Client Protocol v1 客户端（JSON-RPC over stdio），支持 `initialize` / `session/new` / `session/load` / `session/prompt` / `session/cancel`，流式展示 assistant 文本、思考增量与工具调用；按工具审批策略自动代答权限请求（跳过审批自动允许并记住、默认允许本次、只读自动拒绝）；会话归档到 `%APPDATA%\PiDeckNSH\acp-sessions\` 并登记 registry，重启后可按 ACP 会话恢复续聊；同时兼容只读读取旧版 PiDeck 的 ACP 归档。外层 `codex-app-server` 协议暂仅登记不支持运行。
+- **单页桌面设置**（标题栏齿轮 / `Ctrl+,` / 命令面板）：中心大弹窗，左侧 5 个分类——**通用**（默认聊天后端 pi / ACP、启用 ACP、默认 ACP 工具、主题）、**ACP 工具**（已添加工具卡片：状态点与徽标、默认标记、设为默认、编辑、两步确认删除、启用开关、审批策略即时保存；18 个官方/社区预设库带搜索与一键添加；自定义 CLI 表单）、**会话导入**、**数据与索引**（内容索引状态与刷新/重建、自定义 pi 会话目录、Kimi Work 共享目录、本地存储位置）、**关于**（版本、架构说明、运行环境）。
+- **外部会话导入**：按目标项目只读扫描并导入 13 类来源——Codex CLI、Claude Code、Qoder、Cursor Agent、OpenCode、ZCode、WorkBuddy、CodeBuddy、Kimi Code、Kimi Work、MiniMax Code、豆包工作、PiDeck 外置目录；扫描结果支持全选/清空、按 `新增 / 已是最新 / 有更新` 状态筛选、预览摘要与消息数，导入后统一转成 pi JSONL 写入 `%APPDATA%\PiDeckNSH\imported-sessions\` 并登记 `nsh-imports.json`，可在 PiDeck 中继续浏览、搜索与续聊；导入报告列出成功/跳过/失败明细。项目归属按 `cwd` 归一化匹配（兼容重复横线 slug），无项目归属的来源（如豆包工作）在 Chat 项目中列出。
 - **工作台抽屉**：文件树（懒加载、只读预览、二进制/超大文件保护）、Git 面板（分支、干净/改动状态、逐文件 diff）、上下文面板（项目路径、会话统计、模型等）。
-- **快捷键 / 命令面板 / 主题**：Ctrl K 命令面板、Ctrl P 项目切换器、Ctrl N 新建会话、Ctrl B 文件抽屉；标题栏切换浅色/深色（重新加载后跟随系统）；系统窗口按钮自动避让。
+- **快捷键 / 命令面板 / 主题**：Ctrl K 命令面板、Ctrl P 项目切换器、Ctrl N 新建会话、Ctrl B 文件抽屉、Ctrl `,` 打开设置；标题栏切换浅色/深色（重新加载后跟随系统）；系统窗口按钮自动避让。
 
 ## 命令
 
@@ -78,7 +85,7 @@ $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 nsh check            # TSX 类型检查 + Rust check
 nsh test App.test.tsx  # TSX 无头测试（覆盖三区导航/内容搜索/项目分组/添加目录/分页/只读/快捷键/Enter 发送）
 nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
-cd ext\pideck-core; cargo test   # Rust 单元测试（12 个通过 + 2 个 #[ignore] 真实数据 smoke：真实会话与索引）
+cd ext\pideck-core; cargo test   # Rust 单元测试（17 passed + 4 个 #[ignore] 开发 smoke：真实会话/索引/导入源/ACP mock 往返）
 ```
 
 数据目录优先级：`PIDECK_DATA_DIR` 环境变量 > `%APPDATA%\PiDeck` > `%APPDATA%\PiDeck-dev`（旧版 PiDeck 数据只读复用）。
@@ -138,7 +145,7 @@ node scripts/package.mjs --platform linux --arch x64 --version 0.1.0 --build 1 -
 
 ## 第一版边界
 
-- 旧数据只读：项目增删改、分组与固定会话只在 NSH 独立工作区生效（不写回旧 `projects.json`）；暂不支持设置页、旧项目重命名、会话重命名/归档/删除、Git 暂存/提交、内置终端（PTY）。
+- 旧数据只读：项目增删改、分组、固定会话、设置、ACP 归档与导入会话都只写在 NSH 独立状态目录（不写回旧 `projects.json` 或旧设置）；暂未支持旧项目重命名、会话重命名/归档/删除、Git 暂存/提交、内置终端（PTY）。
 - 内容索引当前为内存全文扫描 + JSON 缓存（非 SQLite/倒排索引）；首次全量构建需数十秒，后续由缓存与后台增量刷新加速。
-- 旧版 ACP 归档会话只能只读浏览，续聊请在当前项目新建 pi 会话。
-- DSH、imagegen/videogen 等其余后端尚未接入。
+- ACP 权限请求由设置里的审批策略自动代答，暂无交互式逐次审批弹窗；外部 ACP `session/list` 发现/导入尚未接入；DSH、imagegen/videogen 等其余后端尚未接入。
+- 会话导入为单向只读导入；Cursor/Qoder/ZCode/WorkBuddy/Kimi/Kimi Work/PiDeck 外置目录等来源已实现解析与测试，但本机缺少部分来源的真实数据样本，端到端实跑以 Codex/Claude/OpenCode/MiniMax/豆包工作为主。
