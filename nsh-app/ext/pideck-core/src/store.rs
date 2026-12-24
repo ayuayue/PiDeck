@@ -1425,6 +1425,97 @@ mod tests {
     }
 
     #[test]
+    fn full_workspace_operation_flow_is_consistent_and_legacy_readonly() {
+        let root = fixture();
+        let state = state_for(&root);
+        write_fixture(&root);
+        let projects_before = fs::read_to_string(root.join("projects.json")).unwrap();
+        let catalog_before = fs::read_to_string(root.join("session-catalog.json")).unwrap();
+
+        let call = |route: &str, body: Value| -> Value {
+            let raw = dispatch_in(&root, &state, route, &body.to_string()).unwrap_or_else(|e| panic!("{route}: {e}"));
+            serde_json::from_str(&raw).unwrap()
+        };
+
+        // 1. 添加本地目录：重复添加保持幂等；文件树与文本预览可用。
+        let local_dir = root.join("flow-project");
+        fs::create_dir_all(local_dir.join("src")).unwrap();
+        fs::write(local_dir.join("src").join("main.txt"), "hello flow\n").unwrap();
+        let added = call("projects.add", json!({ "path": local_dir.to_string_lossy() }));
+        assert_eq!(added["added"], json!(true));
+        let local_id = added["id"].as_str().unwrap().to_owned();
+        let dup = call("projects.add", json!({ "path": local_dir.to_string_lossy() }));
+        assert_eq!(dup["added"], json!(false));
+        assert_eq!(dup["id"], json!(local_id));
+        let tree = call("files.tree", json!({ "projectId": local_id, "path": "" }));
+        assert!(tree["entries"].as_array().unwrap().iter().any(|e| e["name"] == json!("src") && e["isDir"] == json!(true)));
+        let file = call("files.read", json!({ "projectId": local_id, "path": "src/main.txt" }));
+        assert_eq!(file["binary"], json!(false));
+        assert_eq!(file["content"], json!("hello flow\n"));
+
+        // 2. 分组、重命名、固定：旧数据保持不变，本地项目可成为分组固定成员。
+        let group = call("projectGroups.create", json!({ "name": "全流程", "projectIds": ["p1", local_id] }));
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        call("projects.rename", json!({ "id": local_id, "name": "全流程本地项目" }));
+        call("projects.pin", json!({ "id": local_id, "pinned": true }));
+        let listed = call("projects.list", json!({}));
+        let projects = listed["projects"].as_array().unwrap();
+        let local = projects.iter().find(|p| p["id"] == json!(local_id)).unwrap();
+        assert_eq!(local["name"], json!("全流程本地项目"));
+        assert_eq!(local["pinned"], json!(true));
+        assert_eq!(local["groupId"], json!(group_id));
+        // 固定项目都排在未固定项目之前（旧版 Chat 也处于固定状态）。
+        let local_index = projects.iter().position(|p| p["id"] == json!(local_id)).unwrap();
+        let first_unpinned = projects.iter().position(|p| p["pinned"] == json!(false)).unwrap_or(projects.len());
+        assert!(local_index < first_unpinned);
+
+        // 3. 会话操作链：重命名 → 固定 → 归档隐藏并取消固定 → 恢复 → 删除墓碑。
+        call("sessions.rename", json!({ "sessionId": "s-new", "title": "全流程会话" }));
+        call("sessions.pin", json!({ "sessionId": "s-new", "pinned": true }));
+        let active = call("sessions.list", json!({ "projectId": "p1" }));
+        assert!(active["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new") && s["title"] == json!("全流程会话") && s["pinned"] == json!(true)));
+        call("sessions.archive", json!({ "sessionId": "s-new", "archived": true }));
+        let active = call("sessions.list", json!({ "projectId": "p1" }));
+        assert!(!active["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
+        let archived = call("sessions.list", json!({ "projectId": "p1", "archived": true }));
+        assert_eq!(archived["total"], json!(1));
+        assert_eq!(archived["sessions"][0]["title"], json!("全流程会话"));
+        assert_eq!(listed_from(&root, &state, "projects.list")["pinnedSessions"], json!([]));
+        call("sessions.archive", json!({ "sessionId": "s-new", "archived": false }));
+        call("sessions.delete", json!({ "sessionId": "s-new" }));
+        let active = call("sessions.list", json!({ "projectId": "p1" }));
+        assert_eq!(active["total"], json!(2));
+        assert!(!active["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
+        let search = call("sessions.search", json!({ "query": "全流程会话" }));
+        assert!(!search["results"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
+
+        // 4. 设置更新与路径汇报：使用独立 NSH 设置文件，索引文件名与后端一致。
+        call("settings.update", json!({ "customPiSessionDir": "  D:\\pi\\extra  ", "kimiWorkShareRoot": "  D:\\kimi  ", "acpEnabled": false }));
+        let settings = call("settings.get", json!({}));
+        assert_eq!(settings["settings"]["customPiSessionDir"], json!("D:\\pi\\extra"));
+        assert_eq!(settings["settings"]["kimiWorkShareRoot"], json!("D:\\kimi"));
+        assert_eq!(settings["settings"]["acpEnabled"], json!(false));
+        assert_eq!(settings["settings"]["defaultBackend"], json!("pi"));
+        assert!(settings["paths"]["indexFile"].as_str().unwrap().ends_with("session-index.nsh.json"));
+        assert!(state.join("nsh-settings.json").is_file());
+
+        // 5. 移除本地项目与分组：最后旧版文件字节不变。
+        call("projects.remove", json!({ "id": local_id }));
+        call("projectGroups.delete", json!({ "id": group_id }));
+        let after = call("projects.list", json!({}));
+        assert!(!after["projects"].as_array().unwrap().iter().any(|p| p["id"] == json!(local_id)));
+        assert!(after["groups"].as_array().unwrap().is_empty());
+        assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), projects_before);
+        assert_eq!(fs::read_to_string(root.join("session-catalog.json")).unwrap(), catalog_before);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn listed_from(root: &Path, state: &Path, route: &str) -> Value {
+        let raw = dispatch_in(root, state, route, "{}").unwrap();
+        serde_json::from_str(&raw).unwrap()
+    }
+
+    #[test]
     fn unknown_route_is_an_error() {
         let root = fixture();
         let state = state_for(&root);

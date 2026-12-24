@@ -1,0 +1,91 @@
+# PiDeck NSH 测试基建
+
+本文说明新版 PiDeck（`nsh-app/`）的测试分层、统一入口、E2E 操作测试驱动和新增用例约定。
+目标：后续每加一个核心功能，都能用**可复用的操作测试**验证真实用户路径，而不是只测孤立函数。
+
+## 测试分层
+
+| 层 | 位置 | 运行方式 | 负责什么 |
+| --- | --- | --- | --- |
+| Rust 核心单测 / 路由操作测试 | `nsh-app/ext/pideck-core/src/*.rs` 的 `#[cfg(test)] mod tests` | `cargo test --manifest-path ext/pideck-core/Cargo.toml` | 数据只读兼容、工作区/会话/项目状态、设置不变量、Git、文件、索引、导入、历史、ACP |
+| NSH 无头 UI / E2E 操作测试 | `nsh-app/*.test.tsx`（`App` / `Palette` / `Features` / `E2E`） | `nsh test [路径]` | 真实渲染树上的点击、输入、快捷键、弹窗、异步状态、文本与可访问性标签断言 |
+| 真实窗口手测 / 截图 smoke | `nsh run` + 临时截图脚本 | 手工执行 | 原生窗口、托盘、文件选择器、真实 pi/ACP 进程等无头覆盖不到的部分 |
+
+统一入口按 **check → rust → ui** 串行执行（避免 `nsh test` 与 `cargo test` 同时争抢 `.nsh/rust/.describe.lock`）：
+
+```powershell
+cd nsh-app
+node scripts/test.mjs                  # 全量：nsh check + cargo test + 全部 *.test.tsx（输出 JUnit）
+node scripts/test.mjs --only ui        # 只跑无头 UI/E2E
+node scripts/test.mjs --only rust      # 只跑 Rust
+node scripts/test.mjs --filter "设置各分类"   # 名称过滤（Rust 取第一个过滤串，UI 支持多次）
+node scripts/test.mjs --list           # 查看阶段与发现的测试文件
+```
+
+- UI JUnit 默认写到 `nsh-app/.nsh/test/junit.xml`（已被 `.nsh/` 忽略）。
+- CI：`.github/workflows/ci-nsh.yml` 在 `nsh` 分支 `nsh-app/**` 变更或 PR 时运行同一入口，并上传 JUnit 制品。
+- 环境变量：`NSH_BIN` / `CARGO_BIN` 可覆盖可执行文件名；脚本会自动把 Windows 的 `%LOCALAPPDATA%\nsh\bin` 等常见目录补进 `PATH`。
+
+## E2E 驱动层（`nsh-app/testing/e2e.ts`）
+
+所有端到端测试使用统一夹具 `ui/ShellPreview.tsx` 和统一驱动：
+
+```ts
+import { e2eTest } from "./testing/e2e";
+
+e2eTest("用户旅程名称", async (d) => {
+  await d.openScope("项目");
+  await d.waitText("客户端");
+  await d.tap("编辑分组 客户端");
+  await d.clear("客户端"); // 已有值时按当前值定位输入框
+  await d.type("例如：工作项目、客户端、后端服务", "新名称");
+  await d.tap("保存分组");
+  await d.waitNoLabel("保存分组");
+  await d.waitLabel("编辑分组 新名称");
+});
+```
+
+驱动提供：
+
+- 等待：`waitText` / `waitNoText` / `waitIncludes` / `waitNoIncludes` / `waitLabel` / `waitNoLabel`（默认 4000ms，失败信息附带步骤名与当前屏幕文本）。
+- 操作：`tap(label)`（按 `accessibilityLabel`）、`press(selector)`（裸选择器，如抽屉标签 `Git`、`上下文`）、`type(placeholder, text)`、`clear(selector)`、`submit`、`key("mod+k")`。
+- 常用路径：`openScope("活动"|"聊天"|"项目")`、`openSettings()` / `closeSettings()`、`openDrawerTab("文件"|"Git"|"上下文")`。
+- 断言：`expectText` / `expectNoText` / `expectIncludes`；诊断：`step("阶段名", ...)`、`snapshot()`。
+- `e2eTest(name, body, options)` 自动打开夹具、等待首屏（`Alpha` / `重构 PiDeck`）、统一 45s 超时；每条用例运行在独立无头引擎上，夹具模块状态互不影响。
+
+现有用例：
+
+- `App.test.tsx`：Ink Workbench 设计令牌、格式化辅助函数、主工作台综合流程（快捷键、模型选择、文件预览、pi 流式对话、内容搜索、分页历史、三区导航、添加目录/分组、旧 ACP 只读）。
+- `Palette.test.tsx`：命令面板过滤。
+- `Features.test.tsx`：ACP 审批 → 设置/预设 → 会话导入 → ACP 发现导入 → Git 分支/丢弃/提交 → 项目重命名/固定/移除；会话重命名/归档/恢复/删除；Git 新建分支与全部丢弃。
+- `E2E.test.tsx`：导航/抽屉/主题、项目分组生命周期、设置各分类与 ACP 预设筛选/后端切换/索引操作、全局搜索内容命中与空结果、Git diff 暂存/取消暂存、命令面板回车执行。
+
+## 新增 E2E 用例约定
+
+1. **按用户旅程拆用例**，每个 `e2eTest` 只做一条完整路径；不要依赖上一条用例留下的状态。
+2. **优先用 accessibilityLabel**（`d.tap("关闭设置")`），没有标签的按钮/行再退回 `press("README.md")` 或 `press("label:添加 >> nth=0")`。
+3. **输入框的 `text:` 选择器会匹配当前值或 placeholder**：
+   - 空输入框用 placeholder 定位；
+   - 已有内容时先用当前值 `clear("旧值")`，placeholder 才会重新出现，随后再 `type(placeholder, 新值)`；
+   - 输入后要清空（如筛选框），用输入的值定位：`clear("gemini")`，不要再用 placeholder。
+4. **同名控件歧义**：命令面板里“打开设置”同时有列表项与提示文本时，直接 `d.key("enter")` 执行当前项；弹窗内同名按钮用作用域选择器，例如 `label:设置 >> label:切换主题`。
+5. **搜索片段可能省略开头**（`…eta 发布清单`），断言折行的稳定子串（如 `发布清单：构建、代码签名`），不要赌完整标题。
+6. **列表行数据要读响应式 accessor**：NSH 的 `Each` 子节点参数可能是初始快照，行内显示应读取 `wb.projects().find(...)` / signal，测试才能捕获重命名/固定后的刷新问题。
+7. **夹具即契约**：后端返回字段/路径变化时同步更新 `ui/ShellPreview.tsx`，并在 E2E 中断言关键路径或文案（例如设置页的 `session-index.nsh.json`），防止夹具与真实 Rust 后端漂移。
+8. **失败先看屏幕文本**：驱动会在错误里附带 `屏幕文本：...`，可直接复制其中的文本修正断言或发现真实 UI 回归。
+
+## 新增 Rust 路由操作测试
+
+`ext/pideck-core/src/store.rs` 的测试模块已提供 `fixture()` / `state_for()` / `write_fixture()` / `dispatch_in(root, state, route, body)`：
+
+- 所有测试用临时目录隔离 `root`（旧版 PiDeck 数据只读）与 `state`（NSH 独立状态目录），不触碰本机真实数据；
+- 用 `dispatch_in` 按前端实际 route 顺序调用，断言返回 JSON 与落盘文件；
+- 修改旧版数据的场景要保存 `projects.json` / `session-catalog.json` 前后字节并断言不变；
+- 示例：`full_workspace_operation_flow_is_consistent_and_legacy_readonly` 串起「添加本地目录 → 文件树/预览 → 分组/重命名/固定 → 会话重命名/归档/恢复/删除 → 设置更新与路径汇报 → 移除目录/分组 → 旧文件字节不变」。
+
+## 当前门禁基线
+
+- `nsh check`：通过（仅 `nsh-icon` 两条无 API record 提示）
+- `cargo test`：25 passed / 5 ignored（ignored 为本机真实数据/真实来源 smoke 与 ACP mock smoke）
+- UI/E2E：`App.test.tsx` 3 + `Palette.test.tsx` 1 + `Features.test.tsx` 2 + `E2E.test.tsx` 6 = 12 条通过
+- 已通过测试发现并修复：`settings::update_prefs` 仅关闭 ACP 时未把 `defaultBackend` 回退到 `pi` 的配置不变量问题；`ShellPreview.tsx` 设置页夹具索引文件名与真实后端不一致的漂移。

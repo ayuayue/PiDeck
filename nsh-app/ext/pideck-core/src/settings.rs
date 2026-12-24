@@ -472,6 +472,10 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     }
     if let Some(enabled) = payload.get("acpEnabled").and_then(Value::as_bool) {
         settings.acp_enabled = enabled;
+        // 配置不变量：关闭 ACP 时默认后端必须回退到 pi，否则下次新建会话会尝试拉起不可用的 ACP。
+        if !enabled && settings.default_backend == "acp" {
+            settings.default_backend = "pi".to_owned();
+        }
     }
     if let Some(root) = payload.get("kimiWorkShareRoot").and_then(Value::as_str) {
         settings.kimi_work_share_root = root.trim().to_owned();
@@ -534,4 +538,59 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
         "presets": presets_payload_value,
         "acp": acp_payload_value,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn temp_state() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "pideck-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn disabling_acp_falls_back_to_pi_backend_and_persists() {
+        let dir = temp_state();
+        let tool = add_preset(&dir, "claude-agent").expect("add preset");
+        let tool_id = tool["id"].as_str().unwrap().to_owned();
+        update_prefs(&dir, &json!({ "defaultAcpToolId": tool_id, "acpEnabled": true })).unwrap();
+        update_prefs(&dir, &json!({ "defaultBackend": "acp" })).unwrap();
+        assert_eq!(load(&dir).default_backend, "acp");
+
+        // 只传 acpEnabled=false 时，后端也必须自动回退到 pi，避免留下无法启动的配置。
+        let payload = update_prefs(&dir, &json!({ "acpEnabled": false })).unwrap();
+        assert_eq!(payload["settings"]["defaultBackend"], json!("pi"));
+        let reloaded = load(&dir);
+        assert_eq!(reloaded.default_backend, "pi");
+        assert!(!reloaded.acp_enabled);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backend_acp_requires_enabled_default_tool() {
+        let dir = temp_state();
+        assert!(update_prefs(&dir, &json!({ "defaultBackend": "acp" })).is_err());
+        let tool = add_preset(&dir, "claude-agent").expect("add preset");
+        let tool_id = tool["id"].as_str().unwrap().to_owned();
+        assert!(update_prefs(&dir, &json!({ "defaultBackend": "acp" })).is_err());
+        update_prefs(&dir, &json!({ "defaultAcpToolId": tool_id })).unwrap();
+        update_prefs(&dir, &json!({ "defaultBackend": "acp" })).unwrap();
+        assert_eq!(load(&dir).default_backend, "acp");
+        // 禁用默认工具且没有备选工具时，后端回退到 pi。
+        update_tool(&dir, &json!({ "id": tool_id, "enabled": false })).unwrap();
+        let reloaded = load(&dir);
+        assert_eq!(reloaded.default_backend, "pi");
+        assert!(reloaded.default_acp_tool_id.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -21,6 +21,9 @@ App.tsx                 入口：Window + 颜色方案
 nsh.json                应用配置：外观、主题 token、nshm 依赖
 assets/                 原版品牌资产：P 字标 SVG（浅/深）、应用图标（512px PNG + SVG 源）、DepartureMono 字标字体
 scripts/package.mjs     各平台安装包构建器（nsh package → setup.exe / dmg / AppImage / deb + 校验和）
+scripts/test.mjs        统一测试入口（check → Rust → 无头 UI/E2E，JUnit 输出；详见 docs/nsh-testing.md）
+testing/e2e.ts          E2E 操作测试驱动层（openPideck / createDriver / e2eTest）
+App.test.tsx / Palette.test.tsx / Features.test.tsx / E2E.test.tsx  无头 UI 与端到端操作测试
 ui/                     界面层（TSX）
   theme.ts              Ink Workbench 调色板、字体、时间/路径格式化
   icon.tsx              nsh-icon-lucide 封装，把调色板色值映射成 text-* class
@@ -86,12 +89,17 @@ ext/pideck-core/        Rust nshm
 $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 
 nsh check            # TSX 类型检查 + Rust check
+node scripts/test.mjs # 统一门禁：check → Rust 核心测试 → 全部无头 UI/E2E（JUnit 写入 .nsh/test/junit.xml）
+node scripts/test.mjs --only ui --filter "设置各分类" # 只跑指定 UI/E2E 用例
 nsh test App.test.tsx  # TSX 无头测试（覆盖三区导航/内容搜索/项目分组/添加目录/分页/只读/快捷键/Enter 发送）
 nsh test Palette.test.tsx  # 命令面板搜索过滤回归测试
 nsh test Features.test.tsx # 设置/ACP 预设/会话导入/ACP session/list 发现导入/权限审批/Git 分支切换+新建分支+丢弃单个/全部改动+暂存提交/会话重命名归档恢复删除/项目重命名固定与移除端到端无头测试
+nsh test E2E.test.tsx # E2E 操作测试：导航/抽屉/主题、项目分组生命周期、设置分类与 ACP 预设筛选/后端切换/索引、全局搜索、Git diff、命令面板执行
 nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
-cd ext\pideck-core; cargo test   # Rust 单元测试（22 passed + 5 个 #[ignore] 开发 smoke：真实会话/索引/导入源/ACP mock 往返/ACP 发现导入 mock）
+cd ext\pideck-core; cargo test   # Rust 单元/路由操作测试（25 passed + 5 个 #[ignore] 开发 smoke：真实会话/索引/导入源/ACP mock 往返/ACP 发现导入 mock）
 ```
+
+测试分层、E2E 驱动写法、夹具契约与踩坑约定见 [`../docs/nsh-testing.md`](../docs/nsh-testing.md)；CI 门禁为 `.github/workflows/ci-nsh.yml`（`nsh` 分支 `nsh-app/**` 变更或 PR 时运行 `node scripts/test.mjs` 并上传 JUnit）。
 
 数据目录优先级：`PIDECK_DATA_DIR` 环境变量 > `%APPDATA%\PiDeck` > `%APPDATA%\PiDeck-dev`（旧版 PiDeck 数据只读复用）。
 NSH 工作区与索引缓存：`PIDECK_NSH_STATE_DIR` 环境变量 > `%APPDATA%\PiDeckNSH`（macOS `~/Library/Application Support/PiDeckNSH`；Linux `XDG_CONFIG_HOME/pideck-nsh` 或 `~/.config/pideck-nsh`）。

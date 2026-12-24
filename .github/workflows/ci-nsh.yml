@@ -1,0 +1,60 @@
+name: CI NSH
+
+# NSH 版 PiDeck 的测试门禁：类型检查 + Rust 核心测试 + 无头端到端操作测试。
+# 与 Electron 的 CI 并行，只在 nsh-app 变更时触发。
+on:
+  push:
+    branches:
+      - nsh
+    paths:
+      - "nsh-app/**"
+      - ".github/workflows/ci-nsh.yml"
+  pull_request:
+    branches:
+      - nsh
+    paths:
+      - "nsh-app/**"
+      - ".github/workflows/ci-nsh.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-nsh-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: NSH check, Rust tests and E2E
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "v0.11.0"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+
+      - name: Run PiDeck NSH test gate
+        working-directory: nsh-app
+        run: node scripts/test.mjs --verbose
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pideck-nsh-junit
+          path: nsh-app/.nsh/test/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14

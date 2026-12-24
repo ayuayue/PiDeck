@@ -439,7 +439,7 @@ function fixtureSettings(): SettingsResponse {
       stateDir: "C:\\fixture\\nsh-state",
       settingsFile: "C:\\fixture\\nsh-state\\nsh-settings.json",
       workspaceFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
-      indexFile: "C:\\fixture\\nsh-state\\nsh-session-index.json",
+      indexFile: "C:\\fixture\\nsh-state\\session-index.nsh.json",
       acpArchiveDir: "C:\\fixture\\nsh-state\\nacp-sessions",
       importCatalogFile: "C:\\fixture\\nsh-state\\nsh-imports.json",
       importsDir: "C:\\fixture\\nsh-state\\nimported-sessions",
