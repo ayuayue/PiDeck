@@ -10,6 +10,7 @@ import type {
   ChatPollResponse,
   ChatState,
   FileEntry,
+  GitBranches,
   GitDiff,
   GitFile,
   GitStatus,
@@ -402,6 +403,7 @@ const fixturePresetBase: AcpPresetInfo[] = [
   },
 ];
 let importRecords = 0;
+let fixtureBranch = "nsh";
 let fixtureGitFiles: GitFile[] = [
   { path: "ui/AppShell.tsx", index: " ", worktree: "M", status: "M" },
   { path: "README.md", index: " ", worktree: "?", status: "?" },
@@ -742,7 +744,7 @@ const api: PideckApi = {
     }
     return {
       isRepo: true,
-      branch: "nsh",
+      branch: fixtureBranch,
       clean: fixtureGitFiles.length === 0,
       files: fixtureGitFiles.map((file) => ({ ...file })),
     };
@@ -762,6 +764,21 @@ const api: PideckApi = {
   gitCommit: async (_projectId, message): Promise<{ ok: boolean; summary: string; status: GitStatus }> => {
     fixtureGitFiles = fixtureGitFiles.filter((file) => !(file.index !== " " && file.index !== "?"));
     return { ok: true, summary: `[nsh fixture] ${message}`, status: await api.gitStatus("p1") };
+  },
+  gitBranches: async (projectId): Promise<GitBranches> => {
+    if (projectId !== "p1") return { isRepo: false, current: "", branches: [] };
+    return { isRepo: true, current: fixtureBranch, branches: ["main", "nsh"] };
+  },
+  gitCheckout: async (_projectId, branch): Promise<{ ok: boolean; branch: string; status: GitStatus }> => {
+    if (branch !== "main" && branch !== "nsh") throw new Error(`分支不存在：${branch}`);
+    fixtureBranch = branch;
+    return { ok: true, branch, status: await api.gitStatus("p1") };
+  },
+  gitDiscard: async (_projectId, paths): Promise<{ ok: boolean; status: GitStatus }> => {
+    fixtureGitFiles = fixtureGitFiles.filter(
+      (file) => !paths.includes(file.path) || (file.index !== " " && file.index !== "?" && file.worktree === " "),
+    );
+    return { ok: true, status: await api.gitStatus("p1") };
   },
   gitDiff: async (_projectId, path = ""): Promise<GitDiff> => {
     if (path === "README.md") {

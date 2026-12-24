@@ -392,6 +392,10 @@ function gitFileIsStaged(file: GitFile): boolean {
   return file.index !== " " && file.index !== "?";
 }
 
+function gitFileCanDiscard(file: GitFile): boolean {
+  return file.index === "?" || (file.worktree !== " " && file.worktree !== "?");
+}
+
 function GitMiniButton(props: {
   p: Palette;
   label: string;
@@ -493,6 +497,25 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
                 onPress={() => {
                   if (staged()) void wb.unstageFiles([file().path]);
                   else void wb.stageFiles([file().path]);
+                }}
+              />
+            );
+          }}
+        </If>
+        <If when={!!selectedFile() && gitFileCanDiscard(selectedFile()!)}>
+          {() => {
+            const file = () => selectedFile()!;
+            const armed = () => wb.git.discardConfirm() === file().path;
+            const busy = () => wb.git.actionBusy() !== "" || wb.git.diffLoading();
+            return (
+              <GitMiniButton
+                p={p}
+                label={armed() ? "确认丢弃" : "丢弃"}
+                tone="danger"
+                disabled={busy()}
+                onPress={() => {
+                  if (armed()) void wb.discardFiles([file().path]);
+                  else wb.git.discardConfirm.set(file().path);
                 }}
               />
             );
@@ -618,9 +641,22 @@ function GitList(props: { wb: Workbench; p: Palette }) {
         }}
       >
         <Icon icon={GitBranch} size={13} style={{ color: p.graphite }} />
-        <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-          {status()?.isRepo ? status()?.branch || "HEAD" : "Git"}
-        </Text>
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel="切换分支"
+          onPress={() => wb.git.branchPickerOpen.set(!wb.git.branchPickerOpen())}
+          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 3 }}
+          hoverStyle={{ opacity: 0.75 }}
+        >
+          <Text style={{ flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
+            {status()?.isRepo ? status()?.branch || wb.git.branches()?.current || "HEAD" : "Git"}
+          </Text>
+          <If when={status()?.isRepo}>
+            {() => <Icon icon={ChevronDown} size={11} style={{ color: p.graphite }} />}
+          </If>
+        </View>
         <If when={status()?.isRepo && hasUnstaged()}>
           {() => (
             <GitMiniButton
@@ -643,6 +679,85 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           onPress={() => void wb.refreshGit()}
         />
       </View>
+
+      <If when={wb.git.branchPickerOpen() && !!status()?.isRepo}>
+        {() => {
+          const names = () => wb.git.branches()?.branches ?? [];
+          const current = () => wb.git.branches()?.current ?? status()?.branch ?? "";
+          return (
+            <View
+              style={{
+                marginHorizontal: 10,
+                marginBottom: 8,
+                padding: 4,
+                gap: 1,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: p.hairlineStrong,
+                backgroundColor: p.paper,
+              }}
+            >
+              <If
+                when={names().length > 0}
+                else={
+                  <Text style={{ paddingHorizontal: 8, paddingVertical: 6, fontSize: 11.5, lineHeight: 16, color: p.mist }}>
+                    没有本地分支
+                  </Text>
+                }
+              >
+                {() => (
+                  <Each of={names()} key={(name) => name}>
+                    {(name) => {
+                      const branchName = name();
+                      const isCurrent = () => current() === branchName;
+                      return (
+                        <View
+                          role="button"
+                          focusable
+                          accessible
+                          accessibilityLabel={`切换到分支 ${branchName}`}
+                          onPress={() => {
+                            if (!isCurrent() && !busy()) void wb.checkoutBranch(branchName);
+                          }}
+                          style={{
+                            minHeight: 26,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            borderRadius: 5,
+                          }}
+                          hoverStyle={{ backgroundColor: p.ashHover }}
+                          activeStyle={{ backgroundColor: p.ashActive }}
+                        >
+                          <Text
+                            style={{
+                              flex: 1,
+                              fontSize: 12,
+                              lineHeight: 16,
+                              fontWeight: isCurrent() ? 600 : 400,
+                              color: isCurrent() ? p.inkStrong : p.charcoal,
+                              numberOfLines: 1,
+                            }}
+                          >
+                            {branchName}
+                          </Text>
+                          <If when={isCurrent()}>
+                            {() => (
+                              <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite }}>当前</Text>
+                            )}
+                          </If>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                )}
+              </If>
+            </View>
+          );
+        }}
+      </If>
 
       <If when={!!wb.git.error()}>
         {() => (
@@ -853,6 +968,20 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                       else void wb.stageFiles([value.path]);
                                     }}
                                   />
+                                  <If when={gitFileCanDiscard(value)}>
+                                    {() => (
+                                      <GitMiniButton
+                                        p={p}
+                                        label={wb.git.discardConfirm() === value.path ? "确认丢弃" : "丢弃"}
+                                        tone="danger"
+                                        disabled={busy()}
+                                        onPress={() => {
+                                          if (wb.git.discardConfirm() === value.path) void wb.discardFiles([value.path]);
+                                          else wb.git.discardConfirm.set(value.path);
+                                        }}
+                                      />
+                                    )}
+                                  </If>
                                   <ChevronRight_ size={12} color={p.mist} />
                                 </View>
                               );

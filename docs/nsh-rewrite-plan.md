@@ -102,6 +102,7 @@ nsh-app/
 | **M1.6 工作区与内容索引** | 活动/聊天/项目三区导航；后台会话内容索引与跨项目内容搜索；NSH 独立工作区（本地目录、项目分组、固定会话、设备标识）；添加目录/分组弹窗与文件夹选择器 | 已完成 | `nsh check`、`nsh test` 3/3、`cargo test` 12 passed / 2 ignored；真实窗口验证内容搜索（1525 文档）、活动/聊天/项目、固定会话与添加本地目录持久化；不写旧 PiDeck 数据 |
 | **M1.7 ACP 运行时、全量会话导入与单页设置** | Rust 原生 ACP 运行时（会话新建/恢复/续聊、流式事件、自动审批、归档）；18 个 ACP 预设与工具管理；13 类外部工具只读扫描与导入；单页桌面设置（5 分类）；标题栏齿轮与 `Ctrl+,` | 已完成 | `nsh check` 通过；`nsh test` 3/3；`cargo test` 17 passed / 4 ignored；ACP mock 往返与真实导入源 smoke 实跑通过；真实窗口验证设置 5 分类、预设添加/持久化、导入扫描（Codex 47 条）与索引状态 |
 | **M1.8 交互式审批与 Git 写操作** | ACP 默认审批在聊天内弹出确认卡片（允许本次/始终允许/拒绝），`chat.permission` 回写 JSON-RPC；中止自动拒绝挂起请求；Git 单文件/全部暂存、取消暂存、提交（含无提交仓库回退）；Git 面板默认停留在变更列表（不自动选中首个 diff） | 已完成 | `nsh check` 通过；`nsh test` 5/5（App 3、Palette 1、Features 1）；`cargo test` 18 passed / 4 ignored；ACP mock 往返 smoke 覆盖 `permission_request → 用户响应 → permission_resolved → settled`；Git 临时仓库单测覆盖暂存/取消暂存/提交/空消息拒绝；无头 Features 测试覆盖审批卡片点按、设置分类、ACP 预设添加、导入扫描/导入、全部暂存/提交；真实窗口验证 Git 面板正常渲染 |
+| **M1.9 Git 分支切换与丢弃改动** | 本地分支列表与切换（`git for-each-ref` / `git checkout <branch>`，校验分支存在与参数合法性）；丢弃工作区改动（已跟踪 `git restore --worktree`、未跟踪 `git clean -f -d`）；UI 分支下拉面板与两步确认丢弃按钮（列表行 + diff 视图头部） | 已完成 | Rust 临时仓库单测覆盖分支列举/切换/非法分支拒绝、已跟踪恢复/未跟踪删除/无可丢弃改动报错；Features 无头测试覆盖切换 main→nsh、两步确认丢弃、剩余文件全部暂存并提交；`nsh check` 与 `cargo test` 18 passed / 4 ignored 全绿 |
 | **M2 工作台补齐** | 文件监听自动刷新、Git 丢弃改动/分支管理/推送、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交） | 终端与其余写操作未开工 |
 | **M3 写路径与设置** | 模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 部分完成（设置与 ACP 工具管理已在 M1.7 完成） | 其余写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
 | **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
@@ -173,4 +174,4 @@ nsh-app/
   - 只读归档会话不能续聊；DSH 历史暂不支持；写路径、终端、自动更新/崩溃上报在 M2+/M6 后续。
   - 安装包不捆绑 pi/Node；首次 mac 公证与 Linux/arm64 构建尚需在 GitHub Actions 实跑一次验收。
   - 内容索引当前为内存全文扫描 + JSON 缓存；后续可升级 SQLite FTS、分词与标题/时间加权，并补充工作区单元测试与多设备同步。
-  - M1.8 后续：交互式审批卡片与设置/导入/Git 写操作已由 `Features.test.tsx` 无头端到端覆盖，仍待真实窗口用 mock ACP 工具逐键点按与真实 dirty 仓库截屏；Git 写操作尚未支持丢弃改动、分支切换/推送与推送前置校验（不主动执行网络操作）。命令面板过滤已由 `Palette.test.tsx` 证明在正常输入事件下有效（此前真实窗口 SendKeys 键入未触发 change 事件属输入模拟限制）。
+  - M1.9 后续：Git 写操作已支持暂存/取消暂存/提交/切换本地分支/丢弃单文件工作区改动，尚未支持丢弃全部改动、新建/删除分支、远程分支、推送/拉取/合并；交互式审批卡片与设置/导入/Git 写操作已由 `Features.test.tsx` 无头端到端覆盖，仍待真实窗口用 mock ACP 工具逐键点按与真实 dirty 仓库截屏。命令面板过滤已由 `Palette.test.tsx` 证明在正常输入事件下有效（此前真实窗口 SendKeys 键入未触发 change 事件属输入模拟限制）。

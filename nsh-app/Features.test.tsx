@@ -49,13 +49,31 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("label:导入所选 (1)");
   await app.waitUntil(() => app.texts().some((text) => text.includes("导入完成：成功 1 个")), { timeout: 4000 });
 
-  // 关闭设置，打开 Git 面板：全部暂存 → 提交 → 干净
+  // 关闭设置，打开 Git 面板：切换分支 → 两步确认丢弃单个文件 → 全部暂存 → 提交 → 干净
   await app.press("关闭设置");
   await app.waitUntil(() => !app.shows("label:关闭设置"));
   await app.press("Git");
   await app.waitUntil(() => app.texts().includes("全部暂存"), { timeout: 4000 });
+
+  await app.press("label:切换分支");
+  await app.waitUntil(() => app.shows("label:切换到分支 main"), { timeout: 4000 });
+  await app.press("label:切换到分支 main");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 main")), { timeout: 4000 });
+  await app.waitUntil(() => !app.shows("label:切换到分支 main"));
+
+  await app.press("label:切换分支");
+  await app.waitUntil(() => app.shows("label:切换到分支 nsh"), { timeout: 4000 });
+  await app.press("label:切换到分支 nsh");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 nsh")), { timeout: 4000 });
+
+  await app.press("label:丢弃 >> nth=0");
+  await app.waitUntil(() => app.shows("label:确认丢弃"), { timeout: 4000 });
+  await app.press("label:确认丢弃");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已丢弃工作区改动")), { timeout: 4000 });
+
+  await app.waitUntil(() => app.texts().includes("全部暂存"), { timeout: 4000 });
   await app.press("全部暂存");
-  await app.waitUntil(() => app.texts().includes("已暂存 2 项"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("已暂存 1 项"), { timeout: 4000 });
   await app.type("text:提交信息，例如：feat: 完成 Git 暂存与提交", "fixture: commit all");
   await app.press("提交");
   await app.waitUntil(() => app.texts().includes("干净"), { timeout: 4000 });

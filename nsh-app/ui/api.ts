@@ -208,6 +208,12 @@ export interface GitDiff {
   truncated: boolean;
 }
 
+export interface GitBranches {
+  isRepo: boolean;
+  current: string;
+  branches: string[];
+}
+
 export interface PiStatus {
   available: boolean;
   command: string;
@@ -400,6 +406,9 @@ export interface PideckApi {
   gitStage(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
   gitUnstage(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
   gitCommit(projectId: string, message: string): Promise<{ ok: boolean; summary: string; status: GitStatus }>;
+  gitBranches(projectId: string): Promise<GitBranches>;
+  gitCheckout(projectId: string, branch: string): Promise<{ ok: boolean; branch: string; status: GitStatus }>;
+  gitDiscard(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
   piStatus(): Promise<PiStatus>;
   chatOpen(
     projectId: string,
@@ -469,6 +478,9 @@ export const coreApi: PideckApi = {
   gitStage: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.stage", { projectId, paths }),
   gitUnstage: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.unstage", { projectId, paths }),
   gitCommit: (projectId, message) => request<{ ok: boolean; summary: string; status: GitStatus }>("git.commit", { projectId, message }),
+  gitBranches: (projectId) => request<GitBranches>("git.branches", { projectId }),
+  gitCheckout: (projectId, branch) => request<{ ok: boolean; branch: string; status: GitStatus }>("git.checkout", { projectId, branch }),
+  gitDiscard: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.discard", { projectId, paths }),
   piStatus: () => request<PiStatus>("pi.status"),
   chatOpen: (projectId, sessionFile, options) =>
     request<ChatOpenResponse>("chat.open", {

@@ -258,6 +258,103 @@ pub fn commit(root: &Path, message: &str) -> Result<Value, String> {
     Ok(json!({ "ok": true, "summary": summary, "status": status(root)? }))
 }
 
+/// 本地分支列表与当前分支。
+pub fn branches(root: &Path) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let current_status = status(root)?;
+    if current_status["isRepo"] != true {
+        return Ok(json!({ "isRepo": false, "current": "", "branches": [] }));
+    }
+    let current = current_status["branch"].as_str().unwrap_or("").to_owned();
+    let output = run_or_error(
+        root,
+        &["for-each-ref", "--sort=refname", "--format=%(refname:short)", "refs/heads"],
+        "读取分支",
+    )?;
+    let mut list: Vec<String> = decode(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if !current.is_empty() && current != "HEAD" && !list.iter().any(|name| name == &current) {
+        list.insert(0, current.clone());
+    }
+    Ok(json!({ "isRepo": true, "current": current, "branches": list }))
+}
+
+/// `git checkout <branch>`：只允许切换到已存在的本地分支。
+pub fn checkout(root: &Path, branch: &str) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let branch = branch.trim();
+    if branch.is_empty() {
+        return Err("分支名不能为空".to_owned());
+    }
+    if branch.starts_with('-') {
+        return Err(format!("分支名不合法：{branch}"));
+    }
+    let info = branches(root)?;
+    if info["isRepo"] != true {
+        return Err("当前目录不是 Git 仓库".to_owned());
+    }
+    let exists = info["branches"]
+        .as_array()
+        .map(|list| list.iter().any(|item| item.as_str() == Some(branch)))
+        .unwrap_or(false);
+    if !exists {
+        return Err(format!("分支不存在：{branch}"));
+    }
+    run_or_error(root, &["checkout", branch], "切换分支")?;
+    Ok(json!({ "ok": true, "branch": branch, "status": status(root)? }))
+}
+
+/// 丢弃指定文件的工作区改动：已跟踪文件 `git restore --worktree`，未跟踪文件 `git clean -f -d`。
+pub fn discard(root: &Path, paths: &[String]) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let paths = clean_paths(paths)?;
+    let current = status(root)?;
+    if current["isRepo"] != true {
+        return Err("当前目录不是 Git 仓库".to_owned());
+    }
+    let files = current["files"].as_array().cloned().unwrap_or_default();
+    let wanted: std::collections::HashSet<&str> = paths.iter().copied().collect();
+    let mut tracked: Vec<&str> = Vec::new();
+    let mut untracked: Vec<&str> = Vec::new();
+    for file in &files {
+        let Some(path) = file["path"].as_str() else { continue };
+        if !wanted.contains(path) {
+            continue;
+        }
+        let index = file["index"].as_str().unwrap_or(" ");
+        let worktree = file["worktree"].as_str().unwrap_or(" ");
+        if index == "?" || worktree == "?" {
+            untracked.push(path);
+        } else if worktree != " " {
+            tracked.push(path);
+        }
+    }
+    if tracked.is_empty() && untracked.is_empty() {
+        return Err("没有可丢弃的工作区改动".to_owned());
+    }
+    if !tracked.is_empty() {
+        let mut args = vec!["restore", "--worktree", "--"];
+        args.extend(tracked);
+        run_or_error(root, &args, "丢弃改动")?;
+    }
+    if !untracked.is_empty() {
+        let mut args = vec!["clean", "-f", "-d", "--"];
+        args.extend(untracked);
+        run_or_error(root, &args, "删除未跟踪文件")?;
+    }
+    Ok(json!({ "ok": true, "status": status(root)? }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +395,29 @@ mod tests {
         let committed = commit(&dir, "initial commit").unwrap();
         assert_eq!(committed["status"]["clean"], true);
         assert!(commit(&dir, "   ").is_err());
+
+        // 分支列表与切换
+        let info = branches(&dir).unwrap();
+        let current = info["current"].as_str().unwrap().to_owned();
+        assert!(!current.is_empty());
+        git_command(&dir, &["branch", "feature"]).unwrap();
+        let listed = branches(&dir).unwrap();
+        assert!(listed["branches"].as_array().unwrap().iter().any(|b| b == "feature"));
+        let switched = checkout(&dir, "feature").unwrap();
+        assert_eq!(switched["status"]["branch"], "feature");
+        assert!(checkout(&dir, "no-such-branch").is_err());
+        assert!(checkout(&dir, "--detach").is_err());
+
+        // 丢弃工作区改动：已跟踪文件恢复、未跟踪文件删除
+        std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
+        std::fs::write(dir.join("untracked.txt"), "temp\n").unwrap();
+        let dirty = status(&dir).unwrap();
+        assert_eq!(dirty["clean"], false);
+        let discarded = discard(&dir, &["a.txt".into(), "untracked.txt".into()]).unwrap();
+        assert_eq!(discarded["status"]["clean"], true);
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap().replace("\r\n", "\n"), "hello\n");
+        assert!(!dir.join("untracked.txt").exists());
+        assert!(discard(&dir, &["a.txt".into()]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -865,6 +865,25 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::commit(&root_path, message)?.to_string())
         }
+        "git.branches" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::branches(&root_path)?.to_string())
+        }
+        "git.checkout" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let branch = payload.get("branch").and_then(Value::as_str).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::checkout(&root_path, branch)?.to_string())
+        }
+        "git.discard" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let paths = payload.get("paths").and_then(Value::as_array).map(|items| {
+                items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()
+            }).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::discard(&root_path, &paths)?.to_string())
+        }
         "pi.status" => Ok(chat::pi_status()?.to_string()),
         "settings.get" => Ok(settings::settings_payload(state_dir, root).to_string()),
         "settings.update" => Ok(settings::update_prefs(state_dir, &payload)?.to_string()),
