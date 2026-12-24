@@ -22,6 +22,7 @@ const os = require("node:os");
 const fs = require("node:fs");
 const { electronBuilderEnv } = require("./electronBuilderEnv.js");
 const { buildDevConfig } = require("./dist-dev.js");
+const { assertReleaseDevIdle, guardDevOutputDir } = require("./packDevGuard.js");
 
 const root = path.resolve(__dirname, "..");
 
@@ -32,6 +33,10 @@ const DEV_OUTPUT_DIR = "release-dev";
 const args = process.argv.slice(2);
 // 默认 --dir（win-unpacked 目录，秒级验证）；传了格式参数就用传入的
 const formats = args.length > 0 ? args.join(" ") : "--dir";
+
+console.log(`[0/2] 检查 ${DEV_OUTPUT_DIR}/win-unpacked 是否有残留进程占用…`);
+// 先查一遍再构建：避免用户白等一轮 build 才在 electron-builder 阶段被占用打断。
+guardDevOutputDir(root);
 
 console.log(`[1/2] 打包代码（build 内置 runtime:pack + runtime:check）…`);
 // 与 dist-dev.js 同口径：本脚本产物是「开发验收包」，build 期烘焙 dev 渠道标记。
@@ -45,6 +50,8 @@ execSync("npm run build", {
 });
 
 console.log(`\n[2/2] electron-builder --win ${formats}（PiDeck Dev 配置）→ ${DEV_OUTPUT_DIR}/ …`);
+// build 期间可能又启动了 PiDeck Dev：写产物前再核对一次，并清掉上次失败遗留的 win-unpacked.tmp。
+guardDevOutputDir(root);
 // 差异配置走临时文件（--config 是完整配置、不与 package.json 合并），与 dist-dev.js 同一份 buildDevConfig；
 // 输出目录仍指向 release-dev/，不碰 release/。
 const configPath = path.join(os.tmpdir(), `pideck-dev-builder-config-${process.pid}.json`);
