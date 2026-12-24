@@ -14,7 +14,7 @@ import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
 import type { Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { Timeline } from "./Timeline";
-import { Dot, Pill, Spinner, tip } from "./widgets";
+import { Dot, Kbd, Pill, Spinner, tip } from "./widgets";
 
 const SUGGESTIONS: { title: string; hint: string; prompt: string }[] = [
   {
@@ -39,12 +39,12 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
   const p = props.p;
   const project = wb.selectedProject;
   const now = Date.now();
-  const recent = () => wb.visibleSessions().slice(0, 6);
+  const recent = () => wb.sessions().slice(0, 8);
   const branch = () => (wb.git.status()?.isRepo ? wb.git.status()?.branch ?? "" : "");
 
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 28, paddingTop: 30, paddingBottom: 26 }}>
+      <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 28, paddingTop: 32, paddingBottom: 26 }}>
         <View style={{ width: "100%", maxWidth: 780, gap: 22 }}>
           <If
             when={project()}
@@ -62,23 +62,11 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
             }
           >
             {(proj) => (
-              <View style={{ gap: 22 }}>
-                <View style={{ gap: 8 }}>
+              <View style={{ gap: 20 }}>
+                <View style={{ gap: 7 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.9, color: p.mist }}>
-                      INK WORKBENCH
-                    </Text>
-                    <View style={{ flex: 1, height: 1, backgroundColor: p.hairline }} />
-                    <Pill p={p} tone="outline" mono>
-                      nsh
-                    </Pill>
-                  </View>
-                  <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, color: p.inkStrong }}>
-                    {proj().name}
-                  </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
-                      {proj().path || "（无本地路径）"}
+                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.8, color: p.graphite }}>
+                      项目总览
                     </Text>
                     <If when={proj().pinned}>
                       <Pill p={p} tone="accent">
@@ -91,6 +79,60 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       </Pill>
                     </If>
                   </View>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: 27,
+                        lineHeight: 34,
+                        fontWeight: 600,
+                        color: p.inkStrong,
+                        numberOfLines: 1,
+                      }}
+                    >
+                      {proj().name}
+                    </Text>
+                    <If when={!!branch()}>
+                      {() => (
+                        <View
+                          role="button"
+                          accessible
+                          accessibilityLabel="查看 Git 改动"
+                          tooltip={tip(p, "打开 Git 面板")}
+                          onPress={() => {
+                            if (!wb.drawerOpen()) wb.toggleDrawer();
+                            wb.setDrawerTab("git");
+                          }}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingHorizontal: 9,
+                            paddingVertical: 5,
+                            borderRadius: 7,
+                            borderWidth: 1,
+                            borderColor: p.hairlineStrong,
+                            backgroundColor: p.paper,
+                          }}
+                          hoverStyle={{ borderColor: p.hairlineBold }}
+                          activeStyle={{ backgroundColor: p.ash }}
+                        >
+                          <Icon icon={GitBranch} size={12} style={{ color: p.graphite }} />
+                          <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1 }}>
+                            {branch()}
+                          </Text>
+                          <If when={!wb.git.status()?.clean}>
+                            <Pill p={p} tone="warning">
+                              {wb.git.status()?.files.length ?? 0}
+                            </Pill>
+                          </If>
+                        </View>
+                      )}
+                    </If>
+                  </View>
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                    {proj().path || "（无本地路径）"}
+                  </Text>
                 </View>
 
                 <If when={!proj().exists && proj().kind !== "chat"}>
@@ -119,13 +161,13 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                   )}
                 </If>
 
-                {/* 快速动作 */}
+                {/* 主入口：新建会话 / 继续最近会话 */}
                 <View style={{ flexDirection: "row", gap: 12 }}>
                   <View
                     role="button"
                     accessible
                     accessibilityLabel="新建会话"
-                    onPress={() => wb.startNewSession()}
+                    onPress={() => void wb.startNewSession()}
                     style={{
                       flex: 1,
                       backgroundColor: p.paper,
@@ -154,15 +196,15 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     >
                       <Icon icon={MessageSquarePlus} size={16} style={{ color: "#ffffff" }} />
                     </View>
-                    <View style={{ flex: 1, gap: 2 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
                         新建会话
                       </Text>
-                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                        拉起 pi，在当前项目里直接干活
+                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
+                        在当前项目拉起 pi 直接干活
                       </Text>
                     </View>
-                    <Icon icon={ArrowRight} size={15} style={{ color: p.mist }} />
+                    <Kbd p={p}>Ctrl N</Kbd>
                   </View>
 
                   <View
@@ -218,7 +260,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       最近会话
                     </Text>
                     <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>
-                      共 {wb.sessionTotal()} 条
+                      共 {wb.sessionTotal()} 条 · 全部会话在左侧按日期排列
                     </Text>
                   </View>
                   <View
@@ -292,67 +334,6 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                         </Each>
                       )}
                     </If>
-                  </View>
-                </View>
-
-                {/* 状态条 */}
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <View
-                    style={{
-                      flex: 1,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      borderRadius: 10,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      gap: 3,
-                      backgroundColor: p.canvasRaised,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
-                      项目
-                    </Text>
-                    <Text style={{ fontSize: 18, lineHeight: 24, fontWeight: 600, color: p.inkStrong }}>
-                      {wb.projects().length}
-                    </Text>
-                  </View>
-                  <View
-                    style={{
-                      flex: 1,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      borderRadius: 10,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      gap: 3,
-                      backgroundColor: p.canvasRaised,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
-                      当前项目会话
-                    </Text>
-                    <Text style={{ fontSize: 18, lineHeight: 24, fontWeight: 600, color: p.inkStrong }}>
-                      {wb.sessionTotal()}
-                    </Text>
-                  </View>
-                  <View
-                    style={{
-                      flex: 1,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      borderRadius: 10,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      gap: 3,
-                      backgroundColor: p.canvasRaised,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
-                      Git 分支
-                    </Text>
-                    <Text style={{ fontSize: 15, lineHeight: 24, color: p.inkStrong, numberOfLines: 1 }}>
-                      {branch() || "—"}
-                    </Text>
                   </View>
                 </View>
               </View>
@@ -498,12 +479,22 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
   const gitStatus = wb.git.status;
   const now = Date.now();
 
-  const unsupported = () =>
-    view() === "session" && (!session() || session()?.source !== "pi" || !session()?.filePath);
+  const canChat = () =>
+    view() === "session" && !!session() && session()?.source === "pi" && !!session()?.filePath;
 
-  // 旧版 ACP 归档会话：可只读浏览历史，但没有 JSONL 会话文件，不能续聊。
-  const readOnlyArchive = () =>
-    view() === "session" && !!session() && session()?.source === "pi" && !session()?.filePath;
+  // 非 pi 直连会话：可只读浏览历史（ACP 归档 / DSH 索引等），但不能续聊。
+  const readOnly = () => view() === "session" && !!session() && !canChat();
+
+  const readOnlyLabel = () => {
+    const ses = session();
+    if (!ses) return "只读会话";
+    if (ses.backend === "acp" && ses.archivePath) {
+      return "只读历史 · 由旧版 ACP 归档恢复，续聊请在当前项目新建会话";
+    }
+    if (ses.backend === "acp") return "只读会话 · 旧版 ACP 归档缺失，续聊请在当前项目新建会话";
+    if (ses.backend === "dsh") return "只读会话 · DSH 后端暂不支持读取历史，续聊请在当前项目新建会话";
+    return "只读会话 · 当前来源暂不支持续聊，请在当前项目新建会话";
+  };
 
   const title = () =>
     view() === "session"
@@ -664,7 +655,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                 {() => <NewSessionHero wb={wb} p={p} />}
               </If>
               <If
-                when={readOnlyArchive()}
+                when={readOnly()}
               >
                 {() => (
                   <View style={{ alignItems: "center", paddingBottom: 8, paddingHorizontal: 24 }}>
@@ -681,13 +672,13 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                     >
                       <Icon icon={Archive} size={12} style={{ color: p.graphite }} />
                       <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
-                        只读历史 · 由旧版 ACP 归档恢复，续聊请在当前项目新建会话
+                        {readOnlyLabel()}
                       </Text>
                     </View>
                   </View>
                 )}
               </If>
-              <Composer wb={wb} p={p} scheme={scheme} disabled={unsupported()} />
+              <Composer wb={wb} p={p} scheme={scheme} disabled={readOnly()} />
             </View>
           )}
         </If>

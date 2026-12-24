@@ -3,6 +3,7 @@ import { Command, Dialog } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Check,
+  FolderOpen,
   Search,
   Settings,
   Sparkles,
@@ -24,6 +25,9 @@ const THINKING_LEVELS: { level: string; label: string; hint: string }[] = [
 function dialogStyle(p: Palette, width: number) {
   return {
     width,
+    alignSelf: "center" as const,
+    marginHorizontal: "auto" as const,
+    marginTop: 76,
     backgroundColor: p.paper,
     borderWidth: 1,
     borderColor: p.hairlineStrong,
@@ -69,6 +73,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
   const items = () => {
     const commandItems = [
       { id: "action:new", label: "新建会话", group: "操作", keywords: ["new", "chat", "pi", "xinjian"], shortcut: "mod+n" },
+      { id: "action:project", label: "切换项目…", group: "操作", keywords: ["project", "switch", "qiehuan", "xiangmu"], shortcut: "mod+p" },
       { id: "action:home", label: "回到项目总览", group: "操作", keywords: ["home", "overview", "zonglan"] },
       { id: "action:files", label: "查看项目文件", group: "操作", keywords: ["files", "tree", "wenjian"] },
       { id: "action:git", label: "查看 Git 变更", group: "操作", keywords: ["git", "diff", "status", "biangeng"] },
@@ -99,7 +104,9 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
   const run = (id: string) => {
     close();
     if (id === "action:new") {
-      wb.startNewSession();
+      void wb.startNewSession();
+    } else if (id === "action:project") {
+      wb.picker.set("project");
     } else if (id === "action:home") {
       wb.goHome();
     } else if (id === "action:files") {
@@ -192,6 +199,117 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
             ["↑↓", "选择"],
             ["↵", "打开"],
             ["Esc", "关闭"],
+          ])}
+        />
+      </View>
+    </Dialog>
+  );
+}
+
+export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const close = () => wb.picker.set(null);
+  const projects = () => wb.projects();
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="切换项目"
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={dialogStyle(p, 560)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <View style={{ width: "100%" }}>
+        <Command
+          items={projects().map((project) => ({
+            id: project.id,
+            label: `项目：${project.name}`,
+            group: project.pinned ? "置顶项目" : "项目",
+            keywords: [project.path, project.kind, project.id, project.name],
+            checked: wb.selectedProjectId() === project.id,
+          }))}
+          autoFocus
+          placeholder="搜索项目名称或路径…"
+          onSelect={({ id }) => {
+            close();
+            wb.selectProject(id);
+          }}
+          onCancel={close}
+          searchPrefix={<Icon icon={FolderOpen} size={14} style={{ color: p.mist }} />}
+          searchBarStyle={{
+            borderBottomWidth: 1,
+            borderBottomColor: p.hairline,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            backgroundColor: p.paper,
+          }}
+          searchStyle={{
+            height: 36,
+            backgroundColor: "transparent",
+            color: p.inkStrong,
+            fontSize: 14,
+            lineHeight: 20,
+            placeholderColor: p.mist,
+            caretColor: p.ink,
+          }}
+          listStyle={{ maxHeight: 380, paddingHorizontal: 6, paddingVertical: 6 }}
+          itemStyle={{
+            minHeight: 46,
+            borderRadius: 7,
+            paddingHorizontal: 10,
+            fontSize: 13,
+            color: p.charcoal,
+          }}
+          groupStyle={{
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: 0.6,
+            color: p.mist,
+            paddingHorizontal: 10,
+            paddingTop: 6,
+            paddingBottom: 4,
+          }}
+          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
+          renderItem={(entry) => {
+            const project = projects().find((item) => item.id === entry.id);
+            return (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      lineHeight: 18,
+                      fontWeight: entry.checked ? 600 : 500,
+                      color: entry.checked ? p.inkStrong : p.charcoal,
+                      numberOfLines: 1,
+                    }}
+                  >
+                    {project?.name ?? entry.label}
+                  </Text>
+                  <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
+                    {project ? `${project.path} · ${project.sessionCount} 个会话` : ""}
+                  </Text>
+                </View>
+                <If when={entry.checked}>
+                  <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                </If>
+              </View>
+            );
+          }}
+          empty={
+            <View style={{ alignItems: "center", paddingVertical: 26 }}>
+              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的项目</Text>
+            </View>
+          }
+          footer={cmdFooter(p, [
+            ["↑↓", "选择"],
+            ["↵", "切换项目"],
+            ["Esc", "取消"],
           ])}
         />
       </View>

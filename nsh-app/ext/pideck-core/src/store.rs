@@ -337,7 +337,12 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
                 .into_iter()
                 .map(RawSession::into_view)
                 .filter(|s| project_id.as_deref().is_none_or(|id| s.project_id == id))
-                .filter(|s| needle.is_empty() || s.title.to_lowercase().contains(&needle))
+                .filter(|s| {
+                    needle.is_empty()
+                        || s.title.to_lowercase().contains(&needle)
+                        || s.model.to_lowercase().contains(&needle)
+                        || s.provider.to_lowercase().contains(&needle)
+                })
                 .collect();
 
             // 合并 pi 在磁盘上新建、但 PiDeck Electron 尚未写入 catalog 的会话。
@@ -358,7 +363,12 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
                 sessions.extend(
                     scanned
                         .into_iter()
-                        .filter(|s| needle.is_empty() || s.title.to_lowercase().contains(&needle)),
+                        .filter(|s| {
+                            needle.is_empty()
+                                || s.title.to_lowercase().contains(&needle)
+                                || s.model.to_lowercase().contains(&needle)
+                                || s.provider.to_lowercase().contains(&needle)
+                        }),
                 );
             }
 
@@ -370,6 +380,7 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
         }
         "sessions.history" => {
             let limit = payload.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+            let before_index = payload.get("beforeIndex").and_then(Value::as_u64).map(|n| n as usize);
             let archive_path = payload.get("archivePath").and_then(Value::as_str).unwrap_or_default();
             let value = if !archive_path.trim().is_empty() {
                 let (root, _) = data_root();
@@ -383,10 +394,10 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
                 if !inside {
                     return Err("归档路径不在 PiDeck 数据目录内".to_owned());
                 }
-                history::read_acp_archive(archive_path, limit)?
+                history::read_acp_archive(archive_path, limit, before_index)?
             } else {
                 let file_path = payload.get("filePath").and_then(Value::as_str).unwrap_or_default();
-                history::read_session_history(file_path, limit)?
+                history::read_session_history(file_path, limit, before_index)?
             };
             Ok(value.to_string())
         }

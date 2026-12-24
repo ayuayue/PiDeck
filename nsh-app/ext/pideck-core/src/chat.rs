@@ -335,12 +335,12 @@ fn normalize_event(msg: &Value) -> Option<Value> {
         }
         "tool_execution_update" => {
             let tool_call_id = msg.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-            let preview = truncate_chars(&content_text(msg.get("partialResult").unwrap_or(&Value::Null)), 400);
+            let preview = truncate_chars(&content_text(msg.get("partialResult").unwrap_or(&Value::Null)), 1200);
             Some(json!({ "kind": "tool_update", "toolCallId": tool_call_id, "preview": preview }))
         }
         "tool_execution_end" => {
             let tool_call_id = msg.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-            let preview = truncate_chars(&content_text(msg.get("result").unwrap_or(&Value::Null)), 900);
+            let preview = truncate_chars(&content_text(msg.get("result").unwrap_or(&Value::Null)), 4000);
             Some(json!({
                 "kind": "tool_end",
                 "toolCallId": tool_call_id,

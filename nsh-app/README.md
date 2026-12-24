@@ -3,7 +3,7 @@
 用 [Native Shell](https://nsh.dev)（nsh 0.11，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
 总体方案、能力对照与分期 parity 表见仓库 `docs/nsh-rewrite-plan.md`。
 
-当前是第一版可用版本（M0 + M1，含 M2 的只读文件/Git 面板）：**可以直接打开真实 PiDeck 项目和会话干活**——浏览项目与会话、查看 pi JSONL 历史与旧版 ACP 归档、通过真实 `pi --mode rpc` 新建/续聊、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff。
+当前是核心功能完整可用的第一版（M0 + M1，含 M2 的只读文件/Git 面板，以及核心对话工作台 2.0 体验迭代）：**可以直接打开真实 PiDeck 项目和会话干活**——切换项目与跨项目搜索会话、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 新建/续聊、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff。
 
 ## 设计系统：Ink Workbench
 
@@ -11,7 +11,7 @@
 - 单色墨阶 + 可替换主题（`ui/theme.ts` 的 `LIGHT` / `DARK`，`nsh.json` 声明 light/dark token，默认跟随系统）。
 - 透明墨线边框、白卡浮于画布、紧凑字号、静默界面：没有渐变、玻璃拟态和彩色图标墙，只有状态语义色。
 - 组件基于 NSH 官方 `nsh/base`（View/Text/Scroll/Input/ResizablePanelGroup 等）与 `nsh/desktop`（Window/TitleBar），社区 `nsh-icon-lucide` 图标；`ui/widgets.tsx` 提供项目内的 Pill、Dot、Spinner、IconButton、Tooltip 封装。
-- 三栏工作台：左侧项目/会话栏，中间首页总览或会话时间线 + Composer，右侧可开合抽屉（文件 / Git / 上下文），标题栏带命令面板（Ctrl K）与主题切换。
+- 三栏工作台：左侧为当前项目切换器 + 全局会话搜索 + 按日期分组的会话列表；中间为聚焦的项目总览或会话时间线与 Composer；右侧可开合抽屉（文件 / Git / 上下文）。标题栏带命令面板（Ctrl K）、项目切换（Ctrl P）、新建会话（Ctrl N）、抽屉开关（Ctrl B）与主题切换；快捷键用 NSH 官方 `keymap.bind` 注册，焦点在输入框里也生效。
 
 ## 目录
 
@@ -26,12 +26,12 @@ ui/                     界面层（TSX）
   api.ts                pideck-core 路由封装与类型
   workbench.ts          全部 signals 与异步编排（项目/会话/时间线/pi RPC/文件/Git）
   AppShell.tsx          标题栏、三栏布局、命令面板挂载、toast
-  Sidebar.tsx           项目列表、会话搜索与列表
-  ChatView.tsx          首页总览、新会话 Hero、会话头部与只读归档提示
-  Timeline.tsx          用户气泡、Markdown 流式文本、思考块、工具行（可展开参数/结果）
+  Sidebar.tsx           当前项目切换按钮、全局会话搜索、日期分组会话列表与状态
+  ChatView.tsx          聚焦项目总览、新会话 Hero、会话头部与只读归档提示
+  Timeline.tsx          用户气泡、Markdown 流式文本、思考块、工具行；分页加载更早、智能跟随与回到最新
   Composer.tsx          多行输入（Enter 发送 / Shift+Enter 换行）、模型/思考选择、停止/发送
   Drawer.tsx            文件树与预览、Git 状态/diff、上下文信息
-  CommandPalette.tsx    命令面板、会话/模型/思考选择
+  CommandPalette.tsx    命令面板、项目切换器、模型/思考选择
   widgets.tsx           Pill、Dot、Spinner、IconButton、tip() tooltip helper
   ShellPreview.tsx      仅测试用的固定数据外壳
 ext/pideck-core/        Rust nshm
@@ -49,12 +49,15 @@ ext/pideck-core/        Rust nshm
 
 - **真实数据只读接入**：读取 `%APPDATA%\PiDeck` 的 `projects.json`、`session-catalog.json` 与 `%USERPROFILE%\.pi\agent\sessions` 下的 pi JSONL；不复制、不改写旧数据目录。支持发现 pi 直接写入磁盘、Electron catalog 尚未收录的新会话。
 - **历史会话**：
-  - pi 直连会话：沿 `parentId` 链还原活动分支，渲染 user / assistant（thinking + text + toolCall）/ toolResult / 压缩提示；工具行可展开看参数与结果。
-  - 旧版 PiDeck 的 ACP 后端会话：从 `%APPDATA%\PiDeck\acp-sessions\*.json` 归档恢复为只读时间线（思考块、工具行、Markdown、系统提示），界面给出「只读历史」提示。
-  - DSH 等其他后端：明确提示暂不支持读取，不假装空白。
+  - pi 直连会话：沿 `parentId` 链还原活动分支，渲染 user / assistant（thinking + text + toolCall）/ toolResult / 压缩提示；工具行可展开看参数与结果；每页 200 条，时间线顶部可按锚点加载更早消息。
+  - 旧版 PiDeck 的 ACP 后端会话：从 `%APPDATA%\PiDeck\acp-sessions\*.json` 归档恢复为只读时间线（思考块、工具行、Markdown、系统提示），界面给出「只读历史」提示；ACP 归档缺失、DSH 等其他后端则明确提示只读或暂不支持，不假装空白。
+- **核心对话工作台**：
+  - 导航：侧栏顶部切换当前项目（Ctrl P，支持搜索项目名/路径）；全局会话搜索跨项目按标题、模型、provider 匹配，结果带项目名并可直接跳转；当前项目会话按「今天 / 昨天 / 最近 7 天 / 更早」分组。
+  - 首页：聚焦项目总览头部（Git 分支 chip 可打开 Git 面板）、新建会话与继续最近会话两张主动作卡、最近 8 条会话；Composer 在首页即可直接输入，模型/思考控件会自动进入新会话草稿。
+  - 阅读体验：向上翻阅时自动停止跟随并出现「回到最新」悬浮按钮；加载更早消息时保持当前阅读位置；只读归档会话禁用 Composer 并给出明确横幅。
 - **真实 pi 对话**：Rust 持有 `pi --mode rpc --no-themes --offline --approve` 进程，支持新建会话、续聊已有 pi 会话、流式文本/思考/工具事件、通知卡片、停止、切换模型与 thinking 档位；进程退出/失败有错误态且不崩壳。
 - **工作台抽屉**：文件树（懒加载、只读预览、二进制/超大文件保护）、Git 面板（分支、干净/改动状态、逐文件 diff）、上下文面板（项目路径、会话统计、模型等）。
-- **命令面板 / 主题**：Ctrl K 打开命令面板；标题栏切换浅色/深色（重新加载后跟随系统）；系统窗口按钮自动避让。
+- **快捷键 / 命令面板 / 主题**：Ctrl K 命令面板、Ctrl P 项目切换器、Ctrl N 新建会话、Ctrl B 文件抽屉；标题栏切换浅色/深色（重新加载后跟随系统）；系统窗口按钮自动避让。
 
 ## 命令
 
@@ -63,7 +66,7 @@ ext/pideck-core/        Rust nshm
 $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 
 nsh check            # TSX 类型检查 + Rust check
-nsh test App.test.tsx  # TSX 无头测试（桌面 1280×820 视口）
+nsh test App.test.tsx  # TSX 无头测试（覆盖导航/搜索/分页/只读/快捷键/Enter 发送）
 nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
 cd ext\pideck-core; cargo test   # Rust 单元测试（9 个通过 + 1 个 #[ignore] 真实数据 smoke）
 ```

@@ -1,4 +1,4 @@
-import { Image, signal, Text, View } from "nsh";
+import { Image, keymap, signal, Text, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import wordmarkFont from "../assets/fonts/DepartureMono-Regular.woff2";
 import markDark from "../assets/pideck-mark-dark.svg";
@@ -17,6 +17,7 @@ import { ChatView } from "./ChatView";
 import {
   CommandPalette,
   ModelPicker,
+  ProjectPicker,
   ThinkingPicker,
 } from "./CommandPalette";
 import { Drawer } from "./Drawer";
@@ -42,20 +43,30 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         ? `${project()?.name ?? ""} / 新会话`
         : project()?.name ?? "PiDeck";
 
+  // 应用级快捷键：即使焦点在 Composer 输入框里也生效。
+  keymap.bind(
+    {
+      "mod+k": () => wb.paletteOpen.set(!wb.paletteOpen()),
+      "mod+b": () => wb.toggleDrawer(),
+      "mod+n": () => {
+        if (wb.selectedProjectId()) {
+          wb.picker.set(null);
+          wb.paletteOpen.set(false);
+          void wb.startNewSession();
+        }
+      },
+      "mod+p": () => {
+        if (wb.projects().length > 0) {
+          wb.paletteOpen.set(false);
+          wb.picker.set("project");
+        }
+      },
+    },
+    { when: "always" },
+  );
+
   return (
     <View
-      focusable
-      captureKeys={["mod+k", "mod+b"]}
-      onKeyDown={(e) => {
-        if (e.repeat) return;
-        const mod = e.modifiers.control || e.modifiers.platform;
-        if (!mod) return;
-        if (e.code === "KeyK" || e.key.toLowerCase() === "k") {
-          wb.paletteOpen.set(!wb.paletteOpen());
-        } else if (e.code === "KeyB" || e.key.toLowerCase() === "b") {
-          wb.toggleDrawer();
-        }
-      }}
       style={{
         width: "100%",
         height: "100%",
@@ -289,9 +300,12 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         }}
       </If>
 
-      {/* 浮层：命令面板 / 模型 / 思考强度 */}
+      {/* 浮层：命令面板 / 项目 / 模型 / 思考强度 */}
       <If when={wb.paletteOpen()}>
         {() => <CommandPalette wb={wb} p={p} />}
+      </If>
+      <If when={wb.picker() === "project"}>
+        {() => <ProjectPicker wb={wb} p={p} />}
       </If>
       <If when={wb.picker() === "model"}>
         {() => <ModelPicker wb={wb} p={p} />}

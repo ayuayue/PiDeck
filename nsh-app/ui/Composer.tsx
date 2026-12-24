@@ -86,6 +86,8 @@ export function Composer(props: {
         >
           <Input
             multiline
+            autoFocus
+            readonly={!!props.disabled}
             submitBehavior="submit"
             value={wb.draft()}
             onChange={({ value }) => wb.draft.set(value)}
@@ -139,8 +141,17 @@ export function Composer(props: {
               accessibilityLabel="切换模型"
               tooltip={tip(p, "切换模型")}
               onPress={() => {
-                if (wb.chat.models().length > 0) wb.picker.set("model");
-                else wb.showToast("模型列表尚未就绪，先打开一个会话", "info");
+                if (wb.chat.models().length > 0 || wb.view() === "session") {
+                  if (wb.chat.models().length > 0) wb.picker.set("model");
+                  else wb.showToast("模型列表尚未就绪，请稍后再试或检查 pi 配置", "info");
+                  return;
+                }
+                void (async () => {
+                  const ok = await wb.startNewSession();
+                  if (!ok) return;
+                  if (wb.chat.models().length > 0) wb.picker.set("model");
+                  else wb.showToast("模型列表为空，请检查 pi 的模型配置", "info");
+                })();
               }}
               style={{
                 flexDirection: "row",
@@ -167,7 +178,16 @@ export function Composer(props: {
               accessible
               accessibilityLabel="切换思考强度"
               tooltip={tip(p, "思考强度")}
-              onPress={() => wb.picker.set("thinking")}
+              onPress={() => {
+                if (wb.view() === "home") {
+                  void (async () => {
+                    const ok = await wb.startNewSession();
+                    if (ok) wb.picker.set("thinking");
+                  })();
+                } else {
+                  wb.picker.set("thinking");
+                }
+              }}
               style={{
                 flexDirection: "row",
                 alignItems: "center",

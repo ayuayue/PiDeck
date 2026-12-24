@@ -2,6 +2,7 @@ import { Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icon";
 import {
+  ChevronDown,
   CircleAlert,
   Folder,
   FolderOpen,
@@ -9,9 +10,11 @@ import {
   Plus,
   RefreshCw,
   Search,
+  X,
 } from "nsh-icon-lucide";
+import type { Session } from "./api";
 import type { Palette } from "./theme";
-import { FONT_SANS, relTime } from "./theme";
+import { FONT_SANS, relTime, tailPath } from "./theme";
 import type { Workbench } from "./workbench";
 import { Dot, IconButton, tip } from "./widgets";
 
@@ -21,11 +24,112 @@ function shortModel(model: string): string {
   return tail.length > 22 ? `${tail.slice(0, 21)}…` : tail;
 }
 
+function SessionRow(props: { wb: Workbench; p: Palette; session: Session; now: number; projectName?: string }) {
+  const wb = props.wb;
+  const p = props.p;
+  const session = props.session;
+  const selected = () => wb.selectedSessionId() === session.id;
+  const live = () =>
+    selected() && (wb.chat.streaming() || wb.chat.preparing() || wb.chat.sending()) && wb.view() !== "new";
+  const isLive = () => {
+    const currentFile = wb.chat.sessionFile();
+    return (
+      !!currentFile &&
+      !!session.filePath &&
+      currentFile.toLowerCase().replace(/\//g, "\\") === session.filePath.toLowerCase().replace(/\//g, "\\")
+    );
+  };
+  return (
+    <View
+      role="button"
+      accessible
+      accessibilityLabel={`会话 ${session.title}`}
+      onPress={() => {
+        if (props.projectName) wb.openSearchSession(session);
+        else wb.selectSession(session.id);
+      }}
+      hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+      activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
+      style={{
+        paddingHorizontal: 9,
+        paddingTop: 8,
+        paddingBottom: 7,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: selected() ? p.hairlineStrong : "transparent",
+        backgroundColor: selected() ? p.paper : "transparent",
+        boxShadow: selected() ? "0 1px 2px rgba(9,9,11,0.05)" : undefined,
+        gap: 4,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text
+          style={{
+            flex: 1,
+            fontSize: 13,
+            lineHeight: 18,
+            fontWeight: selected() || live() ? 600 : 500,
+            color: selected() ? p.inkStrong : p.charcoal,
+            numberOfLines: 1,
+          }}
+        >
+          {session.title}
+        </Text>
+        <If when={live() || isLive()}>
+          <Dot color={live() ? p.info : p.success} size={6} pulse={live()} />
+        </If>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text
+          style={{
+            flex: 1,
+            fontSize: 11,
+            lineHeight: 14,
+            color: p.mist,
+            numberOfLines: 1,
+          }}
+        >
+          {props.projectName
+            ? `${props.projectName} · ${session.source === "pi" ? shortModel(session.model) : `${session.source} · ${shortModel(session.model)}`}`
+            : session.source === "pi"
+              ? shortModel(session.model)
+              : `${session.source} · ${shortModel(session.model)}`}
+        </Text>
+        <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
+          {relTime(session.updatedAt, props.now)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function GroupHeader(props: { p: Palette; label: string; count: number }) {
+  const p = props.p;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingHorizontal: 8,
+        paddingTop: 10,
+        paddingBottom: 4,
+      }}
+    >
+      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.graphite }}>
+        {props.label}
+      </Text>
+      <Text style={{ fontSize: 10, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"] }}>{props.count}</Text>
+    </View>
+  );
+}
+
 export function Sidebar(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
-  const now = Date.now();
   const project = wb.selectedProject;
+  const now = Date.now();
+  const projectName = (projectId: string) => wb.projects().find((item) => item.id === projectId)?.name ?? "未知项目";
 
   return (
     <View
@@ -37,8 +141,100 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
         backgroundColor: p.rail,
       }}
     >
-      {/* 搜索框 */}
+      {/* 当前项目切换器 */}
       <View style={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8 }}>
+        <If
+          when={!!project()}
+          else={
+            <View
+              style={{
+                height: 46,
+                borderRadius: 9,
+                borderWidth: 1,
+                borderColor: p.hairlineStrong,
+                backgroundColor: p.paper,
+                paddingHorizontal: 10,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <Icon icon={Folder} size={15} style={{ color: p.graphite }} />
+              <Text style={{ flex: 1, fontSize: 12.5, color: p.graphite, numberOfLines: 1 }}>
+                {wb.status() === "error" ? `项目读取失败：${wb.error()}` : "正在读取项目…"}
+              </Text>
+            </View>
+          }
+        >
+          {() => (
+            <View
+              role="button"
+              accessible
+              accessibilityLabel={`项目 ${project()?.name ?? ""}`}
+              tooltip={tip(p, "切换项目")}
+              onPress={() => wb.picker.set("project")}
+              hoverStyle={{ backgroundColor: p.paper }}
+              activeStyle={{ backgroundColor: p.ashActive }}
+              style={{
+                minHeight: 46,
+                borderRadius: 9,
+                borderWidth: 1,
+                borderColor: p.hairlineStrong,
+                backgroundColor: p.paper,
+                paddingHorizontal: 9,
+                paddingVertical: 6,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <View
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 7,
+                  backgroundColor: p.ash,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <Icon
+                  icon={project()?.pinned ? Pin : FolderOpen}
+                  size={14}
+                  style={{ color: p.ink }}
+                />
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 13.5,
+                      lineHeight: 18,
+                      fontWeight: 600,
+                      color: p.inkStrong,
+                      numberOfLines: 1,
+                    }}
+                  >
+                    {project()?.name}
+                  </Text>
+                  <If when={!project()?.exists}>
+                    <Icon icon={CircleAlert} size={13} style={{ color: p.warning }} />
+                  </If>
+                </View>
+                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+                  {wb.sessionTotal()} 个会话 · {tailPath(project()?.path ?? "", 2) || "无本地路径"}
+                </Text>
+              </View>
+              <Icon icon={ChevronDown} size={14} style={{ color: p.mist }} />
+            </View>
+          )}
+        </If>
+      </View>
+
+      {/* 全局会话搜索 */}
+      <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
         <View
           style={{
             height: 32,
@@ -55,13 +251,13 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
           </View>
           <View style={{ flex: 1, minWidth: 0, height: 30, justifyContent: "center" }}>
             <Input
-              value={wb.projectQuery()}
-              onChange={({ value }) => wb.projectQuery.set(value)}
-              placeholder="搜索项目或会话"
+              value={wb.searchQuery()}
+              onChange={({ value }) => wb.setSearchQuery(value)}
+              placeholder="搜索全部会话"
               style={{
                 height: 30,
                 paddingLeft: 28,
-                paddingRight: 8,
+                paddingRight: wb.searchQuery().trim() ? 28 : 8,
                 paddingTop: 0,
                 paddingBottom: 0,
                 backgroundColor: "transparent",
@@ -74,215 +270,156 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
               }}
             />
           </View>
+          <If when={wb.searchQuery().trim().length > 0}>
+            <View
+              role="button"
+              accessible
+              accessibilityLabel="清空搜索"
+              onPress={() => wb.setSearchQuery("")}
+              style={{
+                position: "absolute",
+                right: 5,
+                top: 4,
+                width: 22,
+                height: 22,
+                borderRadius: 5,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+              hoverStyle={{ backgroundColor: p.ashHover }}
+            >
+              <Icon icon={X} size={12} style={{ color: p.graphite }} />
+            </View>
+          </If>
         </View>
       </View>
 
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View style={{ paddingHorizontal: 8, paddingBottom: 14 }}>
-          {/* 项目 */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingHorizontal: 8,
-              paddingTop: 4,
-              paddingBottom: 6,
-            }}
-          >
-            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-              项目
-            </Text>
-            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
-              {wb.projects().length}
-            </Text>
-          </View>
-
           <If
-            when={wb.projects().length > 0}
+            when={wb.searchQuery().trim().length > 0}
             else={
-              <Text style={{ paddingHorizontal: 8, paddingVertical: 8, fontSize: 12, lineHeight: 18, color: p.graphite }}>
-                {wb.status() === "error" ? `读取失败：${wb.error()}` : "正在读取 projects.json…"}
-              </Text>
-            }
-          >
-            {() => (
-              <Each of={wb.visibleProjects()} key={(item) => item.id}>
-                {(item) => {
-                  const selected = () => wb.selectedProjectId() === item().id;
-                  return (
-                    <View
-                      role="button"
-                      accessible
-                      accessibilityLabel={`项目 ${item().name}`}
-                      onPress={() => wb.selectProject(item().id)}
-                      hoverStyle={{ backgroundColor: selected() ? p.ashActive : p.ashHover }}
-                      activeStyle={{ backgroundColor: p.ashActive }}
-                      style={{
-                        height: 32,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 8,
-                        borderRadius: 6,
-                        backgroundColor: selected() ? p.ashActive : "transparent",
-                      }}
-                    >
-                      <Icon
-                        icon={item().pinned ? Pin : selected() ? FolderOpen : Folder}
-                        size={14}
-                        style={{ color: selected() ? p.ink : p.graphite }}
-                      />
-                      <Text
-                        style={{
-                          flex: 1,
-                          fontSize: 13,
-                          lineHeight: 18,
-                          fontWeight: selected() ? 600 : 500,
-                          color: selected() ? p.inkStrong : p.charcoal,
-                          numberOfLines: 1,
-                        }}
-                      >
-                        {item().name}
-                      </Text>
-                      <If when={!item().exists}>
-                        <Icon icon={CircleAlert} size={13} style={{ color: p.warning }} />
-                      </If>
-                      <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"] }}>
-                        {item().sessionCount}
-                      </Text>
-                    </View>
-                  );
-                }}
-              </Each>
-            )}
-          </If>
-
-          {/* 会话 */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              paddingHorizontal: 8,
-              paddingTop: 16,
-              paddingBottom: 6,
-            }}
-          >
-            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-              会话
-            </Text>
-            <View
-              role="button"
-              accessible
-              accessibilityLabel="新建会话"
-              tooltip={tip(p, "新建会话")}
-              onPress={() => wb.startNewSession()}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 4,
-                paddingHorizontal: 6,
-                paddingVertical: 3,
-                borderRadius: 5,
-              }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
-              activeStyle={{ backgroundColor: p.ashActive }}
-            >
-              <Icon icon={Plus} size={12} style={{ color: p.slate }} />
-              <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.slate }}>新建</Text>
-            </View>
-          </View>
-
-          <If
-            when={wb.sessionStatus() !== "loading" && wb.visibleSessions().length > 0}
-            else={
-              <Text style={{ paddingHorizontal: 8, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.graphite }}>
-                {wb.sessionStatus() === "loading"
-                  ? "正在读取会话目录…"
-                  : wb.projectQuery().trim()
-                    ? "没有匹配的会话。"
-                    : project()
-                      ? `${project()?.name} 下还没有会话，点「新建」开始。`
-                      : "先在项目列表里选择一个项目。"}
-              </Text>
-            }
-          >
-            {() => (
-              <View style={{ gap: 2 }}>
-                <Each of={wb.visibleSessions()} key={(item) => item.id}>
-                  {(item) => {
-                    const selected = () => wb.selectedSessionId() === item().id;
-                    const live = () =>
-                      selected() &&
-                      (wb.chat.streaming() || wb.chat.preparing() || wb.chat.sending()) &&
-                      wb.view() !== "new";
-                    const isLive = () => {
-                      const currentFile = wb.chat.sessionFile();
-                      return (
-                        !!currentFile &&
-                        !!item().filePath &&
-                        currentFile.toLowerCase().replace(/\//g, "\\") ===
-                          item().filePath.toLowerCase().replace(/\//g, "\\")
-                      );
-                    };
-                    return (
-                      <View
-                        role="button"
-                        accessible
-                        accessibilityLabel={`会话 ${item().title}`}
-                        onPress={() => wb.selectSession(item().id)}
-                        hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
-                        activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
-                        style={{
-                          paddingHorizontal: 9,
-                          paddingTop: 8,
-                          paddingBottom: 7,
-                          borderRadius: 8,
-                          borderWidth: 1,
-                          borderColor: selected() ? p.hairlineStrong : "transparent",
-                          backgroundColor: selected() ? p.paper : "transparent",
-                          boxShadow: selected() ? "0 1px 2px rgba(9,9,11,0.05)" : undefined,
-                          gap: 4,
-                        }}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <Text
-                            style={{
-                              flex: 1,
-                              fontSize: 13,
-                              lineHeight: 18,
-                              fontWeight: selected() || live() ? 600 : 500,
-                              color: selected() ? p.inkStrong : p.charcoal,
-                              numberOfLines: 1,
-                            }}
-                          >
-                            {item().title}
-                          </Text>
-                          <If when={live() || isLive()}>
-                            <Dot color={live() ? p.info : p.success} size={6} pulse={live()} />
-                          </If>
-                        </View>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                          <Text
-                            style={{
-                              flex: 1,
-                              fontSize: 11,
-                              lineHeight: 14,
-                              color: p.mist,
-                              numberOfLines: 1,
-                            }}
-                          >
-                            {item().source === "pi" ? shortModel(item().model) : `${item().source} · ${shortModel(item().model)}`}
-                          </Text>
-                          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
-                            {relTime(item().updatedAt, now)}
-                          </Text>
-                        </View>
-                      </View>
-                    );
+              <View>
+                {/* 会话标题 */}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingHorizontal: 8,
+                    paddingTop: 4,
+                    paddingBottom: 4,
                   }}
-                </Each>
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                      会话
+                    </Text>
+                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"] }}>
+                      {wb.sessionTotal()}
+                    </Text>
+                  </View>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="新建会话"
+                    tooltip={tip(p, "新建会话")}
+                    onPress={() => void wb.startNewSession()}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingHorizontal: 6,
+                      paddingVertical: 3,
+                      borderRadius: 5,
+                    }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon icon={Plus} size={12} style={{ color: p.slate }} />
+                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.slate }}>新建</Text>
+                  </View>
+                </View>
+
+                <If
+                  when={wb.sessionStatus() !== "loading" && wb.sessions().length > 0}
+                  else={
+                    <Text style={{ paddingHorizontal: 8, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.graphite }}>
+                      {wb.sessionStatus() === "loading"
+                        ? "正在读取会话目录…"
+                        : project()
+                          ? `${project()?.name} 下还没有会话，点「新建」开始。`
+                          : "先在上方选择一个项目。"}
+                    </Text>
+                  }
+                >
+                  {() => (
+                    <View style={{ gap: 1 }}>
+                      <Each of={wb.sessionGroups()} key={(group) => group.key}>
+                        {(group) => (
+                          <View>
+                            <GroupHeader p={p} label={group().label} count={group().items.length} />
+                            <View style={{ gap: 2 }}>
+                              <Each of={group().items} key={(item) => item.id}>
+                                {(item) => <SessionRow wb={wb} p={p} session={item()} now={now} />}
+                              </Each>
+                            </View>
+                          </View>
+                        )}
+                      </Each>
+                    </View>
+                  )}
+                </If>
+              </View>
+            }
+          >
+            {() => (
+              <View>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingHorizontal: 8,
+                    paddingTop: 4,
+                    paddingBottom: 6,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                    全部项目
+                  </Text>
+                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"] }}>
+                    {wb.searchStatus() === "ready" ? `${wb.searchResults().length} 条结果` : ""}
+                  </Text>
+                </View>
+                <If
+                  when={wb.searchStatus() === "ready" && wb.searchResults().length > 0}
+                  else={
+                    <Text style={{ paddingHorizontal: 8, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.graphite }}>
+                      {wb.searchStatus() === "loading"
+                        ? "正在搜索会话…"
+                        : wb.searchStatus() === "error"
+                          ? "搜索失败，请检查本地数据目录后重试。"
+                          : "没有匹配的会话。"}
+                    </Text>
+                  }
+                >
+                  {() => (
+                    <View style={{ gap: 2 }}>
+                      <Each of={wb.searchResults()} key={(item) => item.id}>
+                        {(item) => (
+                          <SessionRow
+                            wb={wb}
+                            p={p}
+                            session={item()}
+                            now={now}
+                            projectName={projectName(item().projectId)}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  )}
+                </If>
               </View>
             )}
           </If>

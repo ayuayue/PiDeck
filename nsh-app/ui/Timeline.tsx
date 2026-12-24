@@ -1,7 +1,8 @@
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Icon } from "./icon";
 import {
+  ArrowDown,
   Bot,
   ChevronDown,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
   FileText,
   FolderSearch,
   Globe,
+  History,
   Lightbulb,
   ListTodo,
   Search,
@@ -22,7 +24,7 @@ import type { MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { FONT_MONO, FONT_SANS, formatDuration } from "./theme";
 import type { UiMessage, Workbench } from "./workbench";
-import { Spinner } from "./widgets";
+import { Spinner, tip } from "./widgets";
 
 function toolMeta(name: string): { icon: any; label: string } {
   const n = (name || "tool").toLowerCase();
@@ -519,9 +521,41 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
 export function Timeline(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
-  let scrollRef: { scrollToEnd?: (options?: { animated?: boolean }) => void } | null = null;
+  let scrollRef: {
+    scrollTo?: (options: { x?: number; y?: number; animated?: boolean }) => void;
+    scrollToEnd?: (options?: { animated?: boolean }) => void;
+  } | null = null;
+  // 是否跟随最新消息：用户向上翻历史时暂停自动滚动，回到底部或点「回到最新」后恢复。
+  // 会话切换时通过 linkedSignal 自动恢复跟随，避免在 effect 里写信号。
+  const contextKey = computed(() => `${wb.selectedSessionId() ?? ""}|${wb.view()}`);
+  const follow = linkedSignal(() => {
+    void contextKey();
+    return true;
+  });
+  const scrollOffset = signal(0);
+  const contentHeight = signal(0);
+  let pendingAnchor: { offset: number; height: number } | null = null;
+  let lastContext = "";
+
+  // 加载更早消息并前插后，用内容高度差补回滚动偏移，保持当前阅读位置不跳动。
+  effect(() => {
+    const height = contentHeight();
+    if (!pendingAnchor || height <= 0) return;
+    const anchor = pendingAnchor;
+    if (Math.abs(height - anchor.height) < 0.5) return;
+    pendingAnchor = null;
+    const target = Math.max(0, anchor.offset + (height - anchor.height));
+    requestAnimationFrame(() => {
+      scrollRef?.scrollTo?.({ y: target, animated: false });
+    });
+  });
 
   effect(() => {
+    const context = contextKey();
+    if (context !== lastContext) {
+      lastContext = context;
+      pendingAnchor = null;
+    }
     const items = wb.timeline();
     const last = items[items.length - 1];
     let length = 0;
@@ -534,104 +568,187 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
         }
       }
     }
-    void `${items.length}:${last?.id ?? ""}:${length}:${last?.streaming ? 1 : 0}:${wb.chat.retry() ? 1 : 0}`;
+    void `${items.length}:${last?.id ?? ""}:${length}:${last?.streaming ? 1 : 0}:${wb.chat.retry() ? 1 : 0}:${wb.historyStatus()}:${wb.historyStart()}`;
+    if (pendingAnchor || !follow()) return;
     requestAnimationFrame(() => {
       scrollRef?.scrollToEnd?.({ animated: false });
     });
   });
 
-  return (
-    <Scroll
-      ref={(ref) => {
-        scrollRef = ref;
-      }}
-      style={{ flex: 1, minHeight: 0 }}
-    >
-      <View
-        style={{
-          width: "100%",
-          alignItems: "center",
-          paddingHorizontal: 24,
-          paddingTop: 18,
-          paddingBottom: 18,
-        }}
-      >
-        <View style={{ width: "100%", maxWidth: 780, gap: 18 }}>
-          <If when={wb.historyHasMore()}>
-            <View style={{ alignItems: "center" }}>
-              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>
-                仅展示最近 400 条消息
-              </Text>
-            </View>
-          </If>
+  const loadEarlier = () => {
+    if (wb.historyLoadingMore() || !wb.historyHasMore()) return;
+    follow.set(false);
+    pendingAnchor = { offset: scrollOffset(), height: contentHeight() };
+    const anchor = pendingAnchor;
+    setTimeout(() => {
+      if (pendingAnchor === anchor) pendingAnchor = null;
+    }, 1500);
+    void wb.loadEarlier();
+  };
 
-          <If
-            when={wb.timeline().length > 0}
-            else={
-              <View style={{ alignItems: "center", paddingTop: 40, gap: 8 }}>
-                <If when={wb.historyStatus() === "loading"}>
-                  {() => (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Spinner p={p} />
-                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取会话历史…</Text>
-                    </View>
-                  )}
-                </If>
-                <If when={wb.historyStatus() !== "loading"}>
-                  {() => (
-                    <Text style={{ fontSize: 13, lineHeight: 20, color: p.mist }}>
-                      这个会话还没有消息，发送第一条指令开始。
-                    </Text>
-                  )}
-                </If>
+  const jumpToLatest = () => {
+    follow.set(true);
+    pendingAnchor = null;
+    scrollRef?.scrollToEnd?.({ animated: true });
+  };
+
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <Scroll
+        ref={(ref) => {
+          scrollRef = ref;
+        }}
+        onScroll={(e) => {
+          scrollOffset.set(e.offset.y);
+          contentHeight.set(e.contentSize.height);
+          const distance = e.contentSize.height - (e.offset.y + e.size.height);
+          if (!pendingAnchor) follow.set(distance <= 56);
+        }}
+        style={{ flex: 1, minHeight: 0 }}
+      >
+        <View
+          onLayout={(e) => {
+            if (e.bounds.size.height > 0) contentHeight.set(e.bounds.size.height);
+          }}
+          style={{
+            width: "100%",
+            alignItems: "center",
+            paddingHorizontal: 24,
+            paddingTop: 18,
+            paddingBottom: 18,
+          }}
+        >
+          <View style={{ width: "100%", maxWidth: 780, gap: 18 }}>
+            <If when={wb.historyHasMore()}>
+              <View style={{ alignItems: "center" }}>
+                <View
+                  role="button"
+                  accessible
+                  accessibilityLabel="加载更早消息"
+                  onPress={loadEarlier}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: p.hairlineStrong,
+                    backgroundColor: p.paper,
+                  }}
+                  hoverStyle={{ borderColor: p.hairlineBold }}
+                  activeStyle={{ backgroundColor: p.ash }}
+                >
+                  <If when={wb.historyLoadingMore()} else={<Icon icon={History} size={12} style={{ color: p.graphite }} />}>
+                    {() => <Spinner p={p} size={12} />}
+                  </If>
+                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                    {wb.historyLoadingMore() ? "正在加载更早消息…" : "加载更早消息"}
+                  </Text>
+                </View>
               </View>
-            }
-          >
-            {() => (
-              <Each of={wb.timeline()} key={(message) => message.id}>
-                {(message) => (
-                  <If
-                    when={message().kind !== "notice"}
-                    else={<NoticeRow p={p} message={message} />}
-                  >
+            </If>
+
+            <If
+              when={wb.timeline().length > 0}
+              else={
+                <View style={{ alignItems: "center", paddingTop: 40, gap: 8 }}>
+                  <If when={wb.historyStatus() === "loading"}>
+                    {() => (
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Spinner p={p} />
+                        <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取会话历史…</Text>
+                      </View>
+                    )}
+                  </If>
+                  <If when={wb.historyStatus() !== "loading"}>
+                    {() => (
+                      <Text style={{ fontSize: 13, lineHeight: 20, color: p.mist }}>
+                        这个会话还没有消息，发送第一条指令开始。
+                      </Text>
+                    )}
+                  </If>
+                </View>
+              }
+            >
+              {() => (
+                <Each of={wb.timeline()} key={(message) => message.id}>
+                  {(message) => (
                     <If
-                      when={message().kind === "user"}
-                      else={<AssistantMessage wb={wb} p={p} message={message} />}
+                      when={message().kind !== "notice"}
+                      else={<NoticeRow p={p} message={message} />}
                     >
-                      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                        <View
-                          style={{
-                            maxWidth: "82%",
-                            backgroundColor: p.paper,
-                            borderWidth: 1,
-                            borderColor: p.bubbleBorder,
-                            borderRadius: 14,
-                            borderBottomRightRadius: 5,
-                            paddingHorizontal: 14,
-                            paddingVertical: 9,
-                            boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
-                          }}
-                        >
-                          <Text
+                      <If
+                        when={message().kind === "user"}
+                        else={<AssistantMessage wb={wb} p={p} message={message} />}
+                      >
+                        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                          <View
                             style={{
-                              fontSize: 15,
-                              lineHeight: 24,
-                              color: p.charcoal,
-                              fontFamily: FONT_SANS,
+                              maxWidth: "82%",
+                              backgroundColor: p.paper,
+                              borderWidth: 1,
+                              borderColor: p.bubbleBorder,
+                              borderRadius: 14,
+                              borderBottomRightRadius: 5,
+                              paddingHorizontal: 14,
+                              paddingVertical: 9,
+                              boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
                             }}
                           >
-                            {message().text}
-                          </Text>
+                            <Text
+                              style={{
+                                fontSize: 15,
+                                lineHeight: 24,
+                                color: p.charcoal,
+                                fontFamily: FONT_SANS,
+                              }}
+                            >
+                              {message().text}
+                            </Text>
+                          </View>
                         </View>
-                      </View>
+                      </If>
                     </If>
-                  </If>
-                )}
-              </Each>
-            )}
-          </If>
+                  )}
+                </Each>
+              )}
+            </If>
+          </View>
         </View>
-      </View>
-    </Scroll>
+      </Scroll>
+
+      <If when={!follow() && wb.timeline().length > 0}>
+        {() => (
+          <View style={{ position: "absolute", bottom: 14, right: 24 }}>
+            <View
+              role="button"
+              accessible
+              accessibilityLabel="回到最新消息"
+              tooltip={tip(p, "跳到最新消息")}
+              onPress={jumpToLatest}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 11,
+                paddingVertical: 7,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: p.hairlineStrong,
+                backgroundColor: p.paper,
+                boxShadow: p.shadowPopover,
+              }}
+              hoverStyle={{ borderColor: p.hairlineBold }}
+              activeStyle={{ backgroundColor: p.ash }}
+            >
+              <Icon icon={ArrowDown} size={13} style={{ color: p.ink }} />
+              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.inkStrong }}>回到最新</Text>
+            </View>
+          </View>
+        )}
+      </If>
+    </View>
   );
 }

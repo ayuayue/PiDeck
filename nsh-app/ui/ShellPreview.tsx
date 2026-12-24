@@ -9,6 +9,7 @@ import type {
   FileEntry,
   GitDiff,
   GitStatus,
+  HistoryItem,
   HistoryResponse,
   ModelInfo,
   PideckApi,
@@ -113,6 +114,7 @@ const historyByFile: Record<string, HistoryResponse> = {
     sessionId: "s1",
     cwd: "C:\\work\\alpha",
     total: 4,
+    start: 0,
     hasMore: false,
     items: [
       { id: "u1", kind: "user", text: "继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。", timestamp: now - 600_000 },
@@ -178,8 +180,9 @@ const historyByFile: Record<string, HistoryResponse> = {
   "C:\\sessions\\s4.jsonl": {
     sessionId: "s4",
     cwd: "C:\\work\\beta",
-    total: 2,
-    hasMore: false,
+    total: 4,
+    start: 2,
+    hasMore: true,
     items: [
       { id: "u4", kind: "user", text: "梳理 Beta 的发布清单。", timestamp: now - 45 * 60_000 },
       {
@@ -192,6 +195,17 @@ const historyByFile: Record<string, HistoryResponse> = {
     ],
   },
 };
+
+const olderBetaItems: HistoryItem[] = [
+  { id: "u0", kind: "user", text: "先看 Git 状态与未提交文件。", timestamp: now - 50 * 60_000 },
+  {
+    id: "a0",
+    kind: "assistant",
+    timestamp: now - 49 * 60_000,
+    stopReason: "stop",
+    blocks: [{ type: "text", text: "当前分支 nsh，有 2 项未提交改动。" }],
+  },
+];
 
 const treeByDir: Record<string, FileEntry[]> = {
   "": [
@@ -254,12 +268,28 @@ const api: PideckApi = {
   }),
   projects: async () => ({ schemaVersion: 2, revision: 1, sessionTotal: 4, projects }),
   sessions: async (query = {}) => {
-    const list = sessionsByProject[query.projectId ?? ""] ?? [];
-    return { total: list.length, sessions: list };
+    const list = query.projectId
+      ? sessionsByProject[query.projectId] ?? []
+      : Object.values(sessionsByProject)
+          .flat()
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+    const needle = query.query?.trim().toLowerCase() ?? "";
+    const filtered = needle
+      ? list.filter(
+          (session) =>
+            session.title.toLowerCase().includes(needle) ||
+            session.model.toLowerCase().includes(needle) ||
+            session.provider.toLowerCase().includes(needle),
+        )
+      : list;
+    return { total: filtered.length, sessions: filtered };
   },
-  history: async (filePath) => {
+  history: async (filePath, _limit, _archivePath, beforeIndex) => {
     const res = historyByFile[filePath];
     if (!res) throw new Error(`fixture 中没有历史：${filePath}`);
+    if (filePath === "C:\\sessions\\s4.jsonl" && beforeIndex !== undefined) {
+      return { sessionId: "s4", cwd: "C:\\work\\beta", total: 4, start: 0, hasMore: false, items: olderBetaItems };
+    }
     return res;
   },
   fileTree: async (_projectId, path = "") => {

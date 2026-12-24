@@ -20,6 +20,36 @@ import {
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "context";
 
+export interface SessionGroup {
+  key: "today" | "yesterday" | "week" | "older";
+  label: string;
+  items: Session[];
+}
+
+/** 按本地自然日把会话分组，便于在长列表里快速定位最近工作。 */
+export function groupSessionsByDate(list: Session[], now = Date.now()): SessionGroup[] {
+  const day = 86_400_000;
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayStart = startOfToday.getTime();
+  const groups: SessionGroup[] = [
+    { key: "today", label: "今天", items: [] },
+    { key: "yesterday", label: "昨天", items: [] },
+    { key: "week", label: "最近 7 天", items: [] },
+    { key: "older", label: "更早", items: [] },
+  ];
+  for (const session of list) {
+    const raw = session.updatedAt || 0;
+    const ts = raw < 10_000_000_000 ? raw * 1000 : raw;
+    if (!ts) groups[3].items.push(session);
+    else if (ts >= todayStart) groups[0].items.push(session);
+    else if (ts >= todayStart - day) groups[1].items.push(session);
+    else if (ts >= todayStart - day * 6) groups[2].items.push(session);
+    else groups[3].items.push(session);
+  }
+  return groups.filter((group) => group.items.length > 0);
+}
+
 export interface UiMessage {
   id: string;
   kind: "user" | "assistant" | "notice";
@@ -41,28 +71,33 @@ export interface Workbench {
   status: Signal<"idle" | "loading" | "ready" | "error">;
   error: Signal<string>;
   projects: Signal<Project[]>;
-  projectQuery: Signal<string>;
+  searchQuery: Signal<string>;
+  setSearchQuery: (value: string) => void;
+  searchResults: Signal<Session[]>;
+  searchStatus: Signal<"idle" | "loading" | "ready" | "error">;
+  openSearchSession: (session: Session) => void;
   selectedProjectId: Signal<string | null>;
-  visibleProjects: () => Project[];
   selectedProject: () => Project | null;
   sessions: Signal<Session[]>;
   sessionTotal: Signal<number>;
   sessionStatus: Signal<"idle" | "loading" | "ready" | "error">;
-  sessionQuery: Signal<string>;
-  visibleSessions: () => Session[];
+  sessionGroups: () => SessionGroup[];
   selectedSession: () => Session | null;
   selectedSessionId: Signal<string | null>;
   view: () => ViewMode;
   refresh: () => void;
   selectProject: (id: string) => void;
   selectSession: (id: string) => void;
-  startNewSession: () => void;
+  startNewSession: () => Promise<boolean>;
   goHome: () => void;
 
   timeline: Signal<UiMessage[]>;
   historyStatus: Signal<"idle" | "loading" | "ready" | "error">;
   historyError: Signal<string>;
   historyHasMore: Signal<boolean>;
+  historyStart: Signal<number>;
+  historyLoadingMore: Signal<boolean>;
+  loadEarlier: () => Promise<void>;
   draft: Signal<string>;
   chat: {
     status: Signal<string>;
@@ -115,7 +150,7 @@ export interface Workbench {
   selectGitFile: (path: string) => void;
 
   paletteOpen: Signal<boolean>;
-  picker: Signal<"model" | "thinking" | null>;
+  picker: Signal<"project" | "model" | "thinking" | null>;
   toast: Signal<{ text: string; tone: "info" | "danger" | "success" } | null>;
   showToast: (text: string, tone?: "info" | "danger" | "success") => void;
   pi: Signal<PiStatus | null>;
@@ -188,18 +223,21 @@ function toUiMessage(item: HistoryItem): UiMessage {
   };
 }
 
+const HISTORY_PAGE_SIZE = 200;
+
 export function createWorkbench(api: PideckApi = coreApi): Workbench {
   // ---------- shell data ----------
   const info = signal<AppInfo | null>(null);
   const status = signal<"idle" | "loading" | "ready" | "error">("idle");
   const error = signal("");
   const projects = signal<Project[]>([]);
-  const projectQuery = signal("");
+  const searchQuery = signal("");
+  const searchResults = signal<Session[]>([]);
+  const searchStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
   const selectedProjectId = signal<string | null>(null);
   const sessions = signal<Session[]>([]);
   const sessionTotal = signal(0);
   const sessionStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
-  const sessionQuery = signal("");
   const selectedSessionId = signal<string | null>(null);
   const newSessionMode = signal(false);
   const liveSessionId = signal<string | null>(null);
@@ -209,6 +247,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const historyStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
   const historyError = signal("");
   const historyHasMore = signal(false);
+  const historyStart = signal(0);
+  const historyLoadingMore = signal(false);
   const draft = signal("");
   const chat = {
     status: signal("idle"),
@@ -250,13 +290,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     diffError: signal(""),
   };
   const paletteOpen = signal(false);
-  const picker = signal<"model" | "thinking" | null>(null);
+  const picker = signal<"project" | "model" | "thinking" | null>(null);
   const toast = signal<{ text: string; tone: "info" | "danger" | "success" } | null>(null);
   const pi = signal<PiStatus | null>(null);
 
   // ---------- internals ----------
   let refreshSeq = 0;
   let sessionSeq = 0;
+  let searchSeq = 0;
+  let searchTimer: number | undefined;
   let historySeq = 0;
   let openSeq = 0;
   let openPromiseSeq = -1;
@@ -277,24 +319,43 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     selectedSessionId() ? "session" : newSessionMode() ? "new" : "home",
   );
   const busy = computed(() => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping());
-  const visibleProjects = computed(() => {
-    const needle = projectQuery().trim().toLowerCase();
-    const current = selectedProjectId();
-    return projects().filter(
-      (p) => p.id === current || !needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle),
-    );
-  });
-  const visibleSessions = computed(() => {
-    const needle = (sessionQuery() || projectQuery()).trim().toLowerCase();
-    return sessions().filter(
-      (s) =>
-        !needle ||
-        s.title.toLowerCase().includes(needle) ||
-        s.model.toLowerCase().includes(needle) ||
-        s.source.toLowerCase().includes(needle),
-    );
-  });
+  const sessionGroups = computed(() => groupSessionsByDate(sessions(), Date.now()));
   const filePanelOpen = computed(() => files.previewPath() !== null);
+
+  // ---------- global session search ----------
+  function setSearchQuery(value: string) {
+    searchQuery.set(value);
+    const needle = value.trim();
+    if (searchTimer !== undefined) {
+      clearTimeout(searchTimer);
+      searchTimer = undefined;
+    }
+    if (!needle) {
+      searchSeq += 1;
+      searchResults.set([]);
+      searchStatus.set("idle");
+      return;
+    }
+    searchStatus.set("loading");
+    searchTimer = setTimeout(() => {
+      searchTimer = undefined;
+      void runSearch(needle);
+    }, 180);
+  }
+
+  async function runSearch(needle: string) {
+    const seq = ++searchSeq;
+    try {
+      const response = await api.sessions({ query: needle, limit: 120 });
+      if (seq !== searchSeq || searchQuery().trim() !== needle) return;
+      searchResults.set(response.sessions);
+      searchStatus.set("ready");
+    } catch {
+      if (seq !== searchSeq) return;
+      searchResults.set([]);
+      searchStatus.set("error");
+    }
+  }
 
   function showToast(text: string, tone: "info" | "danger" | "success" = "info") {
     toast.set({ text, tone });
@@ -311,7 +372,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     try {
       const response = await api.sessions({ projectId, limit: 400 });
       if (seq !== sessionSeq || selectedProjectId() !== projectId) return;
-      sessions.set(response.sessions);
+      // 全局搜索可能进入前 400 条之外的旧会话：保留当前会话，避免栏表刷新后被丢掉。
+      const active = selectedSession();
+      const next = response.sessions.slice();
+      if (active && !next.some((item) => item.id === active.id)) next.unshift(active);
+      sessions.set(next);
       sessionTotal.set(response.total);
       sessionStatus.set("ready");
     } catch (e) {
@@ -346,6 +411,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         selectedSessionId.set(null);
         newSessionMode.set(false);
         timeline.set([]);
+        historyStart.set(0);
+        historyHasMore.set(false);
+        historyLoadingMore.set(false);
         historySeq++;
         detachEngine();
         resetProjectPanels();
@@ -995,10 +1063,16 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     selectedSessionId.set(null);
     newSessionMode.set(false);
     liveSessionId.set(null);
+    sessions.set([]);
+    sessionTotal.set(0);
+    sessionStatus.set("loading");
+    setSearchQuery("");
     timeline.set([]);
     historyStatus.set("idle");
     historyError.set("");
     historyHasMore.set(false);
+    historyStart.set(0);
+    historyLoadingMore.set(false);
     historySeq++;
     detachEngine();
     resetProjectPanels();
@@ -1011,15 +1085,20 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     newSessionMode.set(false);
     liveSessionId.set(null);
     timeline.set([]);
+    historyStart.set(0);
+    historyHasMore.set(false);
+    historyLoadingMore.set(false);
     historySeq++;
     historyStatus.set("idle");
     historyError.set("");
     detachEngine();
   }
 
-  function startNewSession() {
+  function startNewSession(): Promise<boolean> {
     const projectId = selectedProjectId();
-    if (!projectId) return;
+    if (!projectId) return Promise.resolve(false);
+    // 已处于新会话草稿态时复用当前引擎启动，避免清空已输入的上下文或重复拉起 pi。
+    if (view() === "new") return attachEngine(projectId, null);
     newSessionMode.set(true);
     selectedSessionId.set(null);
     liveSessionId.set(null);
@@ -1027,11 +1106,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historyStatus.set("ready");
     historyError.set("");
     historyHasMore.set(false);
+    historyStart.set(0);
+    historyLoadingMore.set(false);
     historySeq++;
     chat.error.set("");
     chat.stopping.set(false);
     pendingUserText = null;
-    void attachEngine(projectId, null);
+    return attachEngine(projectId, null);
   }
 
   function selectSession(id: string) {
@@ -1047,6 +1128,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     timeline.set([]);
     historyError.set("");
     historyHasMore.set(false);
+    historyStart.set(0);
+    historyLoadingMore.set(false);
     chat.error.set("");
     chat.stopping.set(false);
     pendingUserText = null;
@@ -1058,18 +1141,19 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         historyStatus.set("ready");
         const message =
           session.backend === "dsh"
-            ? "该会话由 DSH 后端保存，第一版暂不支持读取其历史；可在当前项目新建会话。"
+            ? "该会话由 DSH 后端保存，当前版本暂不支持读取其历史；可在当前项目新建会话。"
             : session.backend === "acp"
               ? "该会话由旧版 PiDeck 的 ACP 后端保存，尚未找到本地归档；可在当前项目新建会话。"
-              : `该会话来源为 ${session.source || "未知"}，第一版仅支持读取 pi 直连会话与旧版 ACP 归档；可在当前项目新建会话。`;
+              : `该会话来源为 ${session.source || "未知"}，当前版本仅支持读取 pi 直连会话与旧版 ACP 归档；可在当前项目新建会话。`;
         pushNotice(message, "muted");
         return;
       }
       historyStatus.set("loading");
       try {
-        const res = await api.history(session.filePath, 400, hasArchive ? session.archivePath : undefined);
+        const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined);
         if (seq !== historySeq || selectedSessionId() !== id) return;
         timeline.set(res.items.map(toUiMessage));
+        historyStart.set(res.start ?? 0);
         historyHasMore.set(res.hasMore);
         historyStatus.set("ready");
       } catch (e) {
@@ -1087,6 +1171,70 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         void refreshGit();
       }
     })();
+  }
+
+  async function loadEarlier() {
+    if (historyLoadingMore() || !historyHasMore()) return;
+    const session = selectedSession();
+    if (!session) return;
+    const start = historyStart();
+    if (start <= 0) {
+      historyHasMore.set(false);
+      return;
+    }
+    const hasArchive = session.backend === "acp" && !!session.archivePath;
+    const hasFile = !!session.filePath && session.source === "pi";
+    if (!hasArchive && !hasFile) return;
+    const seq = historySeq;
+    historyLoadingMore.set(true);
+    try {
+      const res = await api.history(
+        session.filePath,
+        HISTORY_PAGE_SIZE,
+        hasArchive ? session.archivePath : undefined,
+        start,
+      );
+      if (seq !== historySeq || selectedSessionId() !== session.id) return;
+      const existing = new Set(timeline().map((message) => message.id));
+      const older = res.items.map(toUiMessage).filter((message) => !existing.has(message.id));
+      timeline.set([...older, ...timeline()]);
+      historyStart.set(res.start ?? 0);
+      historyHasMore.set(res.hasMore && res.start < start);
+    } catch (e) {
+      if (seq === historySeq) showToast(`加载更早消息失败：${errorMessage(e)}`, "danger");
+    } finally {
+      if (seq === historySeq) historyLoadingMore.set(false);
+    }
+  }
+
+  /** 从全局搜索结果进入会话：必要时切换项目，并把搜索结果先放入当前列表以便立即展示。 */
+  function openSearchSession(session: Session) {
+    const projectChanged = selectedProjectId() !== session.projectId;
+    if (projectChanged) {
+      selectedProjectId.set(session.projectId);
+      selectedSessionId.set(null);
+      newSessionMode.set(false);
+      liveSessionId.set(null);
+      timeline.set([]);
+      historyStatus.set("idle");
+      historyError.set("");
+      historyHasMore.set(false);
+      historyStart.set(0);
+      historyLoadingMore.set(false);
+      historySeq++;
+      detachEngine();
+      resetProjectPanels();
+      sessions.set([session]);
+      sessionTotal.set(1);
+      sessionStatus.set("ready");
+      void loadSessionsFor(session.projectId, true);
+      if (drawerOpen()) refreshProjectPanels();
+    } else if (!sessions().some((item) => item.id === session.id)) {
+      sessions.set([session, ...sessions()]);
+      sessionTotal.set(sessionTotal() + 1);
+    }
+    setSearchQuery("");
+    selectSession(session.id);
   }
 
   // ---------- chat actions ----------
@@ -1109,7 +1257,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       targetFile = session.filePath;
     } else if (view() === "home") {
       // 首页直接输入时按新建会话处理。
-      startNewSession();
+      void startNewSession();
     }
 
     draft.set("");
@@ -1200,15 +1348,17 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     status,
     error,
     projects,
-    projectQuery,
+    searchQuery,
+    setSearchQuery,
+    searchResults,
+    searchStatus,
+    openSearchSession,
     selectedProjectId,
-    visibleProjects,
     selectedProject,
     sessions,
     sessionTotal,
     sessionStatus,
-    sessionQuery,
-    visibleSessions,
+    sessionGroups,
     selectedSession,
     selectedSessionId,
     view,
@@ -1221,6 +1371,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historyStatus,
     historyError,
     historyHasMore,
+    historyStart,
+    historyLoadingMore,
+    loadEarlier,
     draft,
     chat,
     busy,

@@ -100,6 +100,8 @@ export interface HistoryResponse {
   cwd: string;
   items: HistoryItem[];
   total: number;
+  /** 本页第一条消息在活动分支中的绝对索引。 */
+  start: number;
   hasMore: boolean;
 }
 
@@ -202,7 +204,7 @@ export interface PideckApi {
   info(): Promise<AppInfo>;
   projects(): Promise<ProjectsResponse>;
   sessions(query?: SessionsQuery): Promise<SessionsResponse>;
-  history(filePath: string, limit?: number, archivePath?: string): Promise<HistoryResponse>;
+  history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
   gitStatus(projectId: string): Promise<GitStatus>;
@@ -228,11 +230,12 @@ export const coreApi: PideckApi = {
   info: () => request<AppInfo>("app.info"),
   projects: () => request<ProjectsResponse>("projects.list"),
   sessions: (query = {}) => request<SessionsResponse>("sessions.list", query as Record<string, unknown>),
-  history: (filePath, limit, archivePath) =>
+  history: (filePath, limit, archivePath, beforeIndex) =>
     request<HistoryResponse>("sessions.history", {
       filePath,
       ...(limit ? { limit } : {}),
       ...(archivePath ? { archivePath } : {}),
+      ...(beforeIndex !== undefined ? { beforeIndex } : {}),
     }),
   fileTree: (projectId, path = "") => request<FileTreeResponse>("files.tree", { projectId, path }),
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),

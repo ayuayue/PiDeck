@@ -4,7 +4,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 const MAX_ITEMS: usize = 240;
-const TOOL_PREVIEW_CHARS: usize = 1200;
+const TOOL_PREVIEW_CHARS: usize = 4000;
 
 fn text_of_content(content: &Value) -> String {
     match content {
@@ -86,8 +86,23 @@ struct RawEntry {
     value: Value,
 }
 
+/// 按绝对索引从活动分支中切出一页：`before_index` 为空时取最后一页，
+/// 否则取该索引之前的最近一页。返回 `(items, start, has_more)`。
+fn page_items(items: Vec<Value>, max_items: Option<usize>, before_index: Option<usize>) -> (Vec<Value>, usize, bool) {
+    let total = items.len();
+    let limit = max_items.unwrap_or(MAX_ITEMS).clamp(1, 1000);
+    let end = before_index.map(|index| index.min(total)).unwrap_or(total);
+    let start = end.saturating_sub(limit);
+    let has_more = start > 0;
+    (items[start..end].to_vec(), start, has_more)
+}
+
 /// 读取 pi 会话 JSONL，沿 parentId 链还原当前活动分支并投影为界面时间线。
-pub fn read_session_history(file_path: &str, max_items: Option<usize>) -> Result<Value, String> {
+pub fn read_session_history(
+    file_path: &str,
+    max_items: Option<usize>,
+    before_index: Option<usize>,
+) -> Result<Value, String> {
     let path = Path::new(file_path);
     if file_path.trim().is_empty() || !path.is_file() {
         return Err(format!("会话文件不存在：{file_path}"));
@@ -235,16 +250,14 @@ pub fn read_session_history(file_path: &str, max_items: Option<usize>) -> Result
     }
 
     let total = items.len();
-    let limit = max_items.unwrap_or(MAX_ITEMS).clamp(1, 1000);
-    let has_more = total > limit;
-    let start = total.saturating_sub(limit);
-    let items = if has_more { items.split_off(start) } else { items };
+    let (items, start, has_more) = page_items(items, max_items, before_index);
 
     Ok(json!({
         "sessionId": session_id,
         "cwd": cwd,
         "items": items,
         "total": total,
+        "start": start,
         "hasMore": has_more,
     }))
 }
@@ -252,7 +265,11 @@ pub fn read_session_history(file_path: &str, max_items: Option<usize>) -> Result
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
 /// 归档消息是扁平结构：assistant 带 `thinking`/`text`，工具调用单独占一条 `role: "tool"`，
 /// 这里把它折成与 pi JSONL 相同的 Timeline `items` 形状，供第一版只读浏览。
-pub fn read_acp_archive(archive_path: &str, max_items: Option<usize>) -> Result<Value, String> {
+pub fn read_acp_archive(
+    archive_path: &str,
+    max_items: Option<usize>,
+    before_index: Option<usize>,
+) -> Result<Value, String> {
     let path = Path::new(archive_path);
     if archive_path.trim().is_empty() || !path.is_file() {
         return Err(format!("会话归档不存在：{archive_path}"));
@@ -363,16 +380,14 @@ pub fn read_acp_archive(archive_path: &str, max_items: Option<usize>) -> Result<
     }
 
     let total = items.len();
-    let limit = max_items.unwrap_or(MAX_ITEMS).clamp(1, 1000);
-    let has_more = total > limit;
-    let start = total.saturating_sub(limit);
-    let items = if has_more { items.split_off(start) } else { items };
+    let (items, start, has_more) = page_items(items, max_items, before_index);
 
     Ok(json!({
         "sessionId": session_id,
         "cwd": "",
         "items": items,
         "total": total,
+        "start": start,
         "hasMore": has_more,
     }))
 }
@@ -403,9 +418,10 @@ mod tests {
             r#"{"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","content":[{"type":"text","text":"完成"}]}}"#,
         ];
         fs::write(&file, lines.join("\n")).unwrap();
-        let value = read_session_history(file.to_str().unwrap(), None).unwrap();
+        let value = read_session_history(file.to_str().unwrap(), None, None).unwrap();
         assert_eq!(value["sessionId"], json!("s1"));
         assert_eq!(value["cwd"], json!("C:\\work"));
+        assert_eq!(value["start"], json!(0));
         let items = value["items"].as_array().unwrap();
         assert_eq!(items.len(), 4);
         assert_eq!(items[0]["text"], json!("你好"));
@@ -429,12 +445,26 @@ mod tests {
             parent = format!("\"{id}\"");
         }
         fs::write(&file, lines.join("\n")).unwrap();
-        let value = read_session_history(file.to_str().unwrap(), Some(2)).unwrap();
+        let value = read_session_history(file.to_str().unwrap(), Some(2), None).unwrap();
         assert_eq!(value["total"], json!(6));
+        assert_eq!(value["start"], json!(4));
         assert_eq!(value["hasMore"], json!(true));
         let items = value["items"].as_array().unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0]["text"], json!("m4"));
+
+        // 用上一页的 start 作为 beforeIndex，继续向前翻页且不重复。
+        let page = read_session_history(file.to_str().unwrap(), Some(2), Some(4)).unwrap();
+        assert_eq!(page["start"], json!(2));
+        assert_eq!(page["hasMore"], json!(true));
+        let page_items = page["items"].as_array().unwrap();
+        assert_eq!(page_items[0]["text"], json!("m2"));
+        assert_eq!(page_items[1]["text"], json!("m3"));
+
+        let first = read_session_history(file.to_str().unwrap(), Some(2), Some(2)).unwrap();
+        assert_eq!(first["start"], json!(0));
+        assert_eq!(first["hasMore"], json!(false));
+        assert_eq!(first["items"].as_array().unwrap()[0]["text"], json!("m0"));
         let _ = fs::remove_dir_all(file.parent().unwrap());
     }
 
@@ -459,7 +489,7 @@ mod tests {
             ]
         });
         fs::write(&file, payload.to_string()).unwrap();
-        let value = read_acp_archive(file.to_str().unwrap(), None).unwrap();
+        let value = read_acp_archive(file.to_str().unwrap(), None, None).unwrap();
         assert_eq!(value["sessionId"], json!("acp-1"));
         let items = value["items"].as_array().unwrap();
         assert_eq!(items.len(), 4);
