@@ -1,13 +1,16 @@
-import { signal, Scroll, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Clipboard, signal, Scroll, Text, View } from "nsh";
+import { ContextMenu, Input, MenuItem, MenuSeparator } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Activity,
+  Archive,
   ArchiveRestore,
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  CircleStop,
   Clock,
+  Copy,
   Ellipsis,
   Folder,
   FolderKanban,
@@ -16,9 +19,11 @@ import {
   Layers,
   MessageSquare,
   MessageSquarePlus,
+  Pencil,
   Pin,
   PinOff,
   Plus,
+  Power,
   Radio,
   RefreshCw,
   Search,
@@ -45,6 +50,49 @@ function sessionSubtitle(session: Session, projectName?: string): string {
   return projectName ? `${projectName} · ${model}` : model;
 }
 
+/** 标题变化时让会话行重新挂载，保证无障碍标签与右键菜单拿到新标题。 */
+function sessionRowKey(session: Session): string {
+  return `${session.id}|${session.title}`;
+}
+
+function SessionMenuItem(props: {
+  p: Palette;
+  icon: any;
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  const p = props.p;
+  const fg = props.disabled ? p.mist : props.danger ? p.danger : p.charcoal;
+  return (
+    <MenuItem
+      disabled={props.disabled}
+      destructive={props.danger}
+      onSelect={() => {
+        if (!props.disabled) props.onSelect();
+      }}
+      style={{
+        minHeight: 30,
+        borderRadius: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 6,
+        backgroundColor: "transparent",
+        opacity: props.disabled ? 0.48 : 1,
+      }}
+      hoverStyle={{ backgroundColor: props.disabled ? "transparent" : props.danger ? p.dangerBg : p.ashHover }}
+      activeStyle={{ backgroundColor: props.disabled ? "transparent" : p.ashActive }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Icon icon={props.icon} size={13} style={{ color: fg }} />
+        <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: fg, numberOfLines: 1 }}>
+          {props.label}
+        </Text>
+      </View>
+    </MenuItem>
+  );
+}
+
 function SessionRow(props: {
   wb: Workbench;
   p: Palette;
@@ -69,7 +117,24 @@ function SessionRow(props: {
       currentFile.toLowerCase().replace(/\//g, "\\") === session.filePath.toLowerCase().replace(/\//g, "\\")
     );
   };
-  return (
+  const hasLiveAgent = () => wb.hasLiveAgent(session.id);
+  const hasFilePath = () => !!(session.filePath || session.archivePath);
+  const running = () => live();
+  const copySessionPath = async () => {
+    const path = session.filePath || session.archivePath;
+    if (!path) {
+      wb.showToast("该会话没有可复制的本地文件路径", "danger");
+      return;
+    }
+    try {
+      const result = await Clipboard.writeText(path);
+      if (result === "failed") throw new Error("系统剪贴板拒绝写入");
+      wb.showToast("已复制会话文件路径", "success");
+    } catch (e) {
+      wb.showToast(`复制会话路径失败：${e instanceof Error ? e.message : String(e)}`, "danger");
+    }
+  };
+  const row = (
     <View
       hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
       activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
@@ -173,6 +238,70 @@ function SessionRow(props: {
       </If>
     </View>
   );
+  return (
+    <ContextMenu
+      trigger={row}
+      popupStyle={{
+        width: 226,
+        padding: 5,
+        backgroundColor: p.paper,
+        borderWidth: 1,
+        borderColor: p.hairlineStrong,
+        borderRadius: 10,
+        boxShadow: p.shadowModal,
+      }}
+    >
+      {/* 常用操作 */}
+      <SessionMenuItem p={p} icon={Pencil} label="重命名" onSelect={() => wb.openSessionDialog("rename", session)} />
+      <SessionMenuItem
+        p={p}
+        icon={pinned() ? PinOff : Pin}
+        label={pinned() ? "取消固定" : "固定到聊天"}
+        disabled={!!props.archived}
+        onSelect={() => void wb.pinSession(session, !pinned())}
+      />
+      <MenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, backgroundColor: p.hairline }} />
+      {/* 运行控制 */}
+      <SessionMenuItem
+        p={p}
+        icon={CircleStop}
+        label={wb.chat.preparing() && selected() ? "停止回答（准备中）" : "停止回答"}
+        disabled={!running() || (selected() && wb.chat.preparing())}
+        onSelect={() => void wb.stop()}
+      />
+      <SessionMenuItem
+        p={p}
+        icon={Power}
+        label="关闭 Agent"
+        danger
+        disabled={!hasLiveAgent()}
+        onSelect={() => void wb.closeAgent(session)}
+      />
+      <MenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, backgroundColor: p.hairline }} />
+      {/* 文件与生命周期 */}
+      <SessionMenuItem
+        p={p}
+        icon={Copy}
+        label="复制会话路径"
+        disabled={!hasFilePath()}
+        onSelect={() => void copySessionPath()}
+      />
+      <SessionMenuItem
+        p={p}
+        icon={props.archived ? ArchiveRestore : Archive}
+        label={props.archived ? "恢复会话" : "归档会话"}
+        onSelect={() => void wb.archiveSession(session, !props.archived)}
+      />
+      <MenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, backgroundColor: p.hairline }} />
+      <SessionMenuItem
+        p={p}
+        icon={Trash2}
+        label="删除会话"
+        danger
+        onSelect={() => wb.openSessionDialog("delete", session)}
+      />
+    </ContextMenu>
+  );
 }
 
 function ArchivedSection(props: { wb: Workbench; p: Palette; now: number }) {
@@ -212,7 +341,7 @@ function ArchivedSection(props: { wb: Workbench; p: Palette; now: number }) {
         </View>
         <If when={wb.archivedOpen()}>
           <View style={{ paddingHorizontal: 6, gap: 1 }}>
-            <Each of={wb.archivedSessions()} key={(session) => session.id}>
+            <Each of={wb.archivedSessions()} key={sessionRowKey}>
               {(getSession) => (
                 <SessionRow
                   wb={wb}
@@ -488,7 +617,7 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
               </Text>
             </View>
             <View style={{ paddingHorizontal: 6, gap: 1 }}>
-              <Each of={getGroup().items} key={(session) => session.id}>
+              <Each of={getGroup().items} key={sessionRowKey}>
                 {(getSession) => (
                   <SessionRow
                     wb={wb}
@@ -577,7 +706,7 @@ function ChatContent(props: { wb: Workbench; p: Palette; now: number }) {
         <EmptyHint p={p} text="在 Chat 会话右侧点图钉，可把常用聊天固定在这里。" />
       </If>
       <View style={{ paddingHorizontal: 6, gap: 1 }}>
-        <Each of={pinned()} key={(session) => session.id}>
+        <Each of={pinned()} key={sessionRowKey}>
           {(getSession) => (
             <SessionRow
               wb={wb}
@@ -597,7 +726,7 @@ function ChatContent(props: { wb: Workbench; p: Palette; now: number }) {
         <EmptyHint p={p} text={chatProject() ? "点击右上角「新建聊天」开始对话。" : "没有可用的 Chat 项目。"} />
       </If>
       <View style={{ paddingHorizontal: 6, gap: 1 }}>
-        <Each of={others()} key={(session) => session.id}>
+        <Each of={others()} key={sessionRowKey}>
           {(getSession) => (
             <SessionRow
               wb={wb}

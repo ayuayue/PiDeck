@@ -1,6 +1,6 @@
 # PiDeck → NSH（Native Shell）重构方案
 
-状态：**第一版可用 + 核心对话工作台、工作区导航与 Git 本地/远程同步（M0 + M1 + M1.6 完成，M2 文件/Git 面板与推送/拉取完成；写路径、终端、多后端待后续里程碑）**
+状态：**第一版可用 + 核心对话工作台、工作区导航、Git 本地/远程同步与模拟更新（M0 + M1 + M1.6 完成，M2 文件/Git 面板与推送/拉取完成；M6 完成模拟更新链路；写路径、终端、真实更新发布与多后端待后续里程碑）**
 分支：`nsh`（独立 worktree：`C:\Users\14012\Projects\nsh`）
 新应用目录：`nsh-app/`（旧 Electron 代码保留在仓库原有位置，只作参考与 parity 对照）
 
@@ -82,13 +82,13 @@ nsh-app/
 | pi 会话运行时 | pi stdio RPC | Rust `chat.rs`：`pi --mode rpc --no-themes --offline --approve` 长进程 + 事件轮询 | 第一版已完成 |
 | 原生 ACP 运行时 | 外部 ACP CLI + 交互式审批 | Rust `acp.rs`：JSON-RPC over stdio（initialize/session/new/load/prompt/cancel），默认策略下发 `permission_request` 事件到前端确认卡片，用户选择后 `chat.permission` 回写；bypass/read-only 自动代答；归档 + registry 可恢复；`session/list` 外部会话发现与导入 | M1.8 已完成交互式审批；M1.10 已完成外部 session/list 发现/导入 |
 | 外部会话导入 | 各工具 catalog 转换 | Rust `imports.rs`：13 类来源只读扫描 → pi JSONL + `nsh-imports.json`；前端单页设置内扫描/筛选/导入/报告 | M1.7 已完成（13 类来源；7 类本机缺样本，需真实环境补验） |
-| 设置 | Electron settings 页 | Rust `settings.rs` 独立 `nsh-settings.json` + `SettingsModal.tsx` 单页桌面设置（通用/ACP 工具/导入/数据与索引/关于） | M1.7 已完成（旧版代理/备份/编辑器/通知等尚未支持项后置） |
+| 设置 | Electron settings 页 | Rust `settings.rs` 独立 `nsh-settings.json` + `SettingsModal.tsx` 单页桌面设置（通用/ACP 工具/导入/数据与索引/软件更新/关于） | M1.7 已完成；M1.18 新增软件更新分类（旧版代理/备份/编辑器/通知等尚未支持项后置） |
 | 终端 PTY | `node-pty` | Rust `portable-pty` / conpty | M2 后续 |
 | 会话内容索引 | SQLite / FTS 索引 | Rust `index.rs`：后台线程增量扫描 pi JSONL + ACP 归档，提取 user/assistant 文本，内存倒排扫描 + `session-index.nsh.json` 指纹缓存 | 后台内容索引与 `/search` 已完成；SQLite 持久化/更强相关性排序待 M2 |
 | 文件监听 | `chokidar` | Rust `notify` | M2 后续 |
 | SSH / 远程环境 | `ssh2` / 系统 ssh | Rust `russh` 或系统 `ssh` | M4 |
 | 内置浏览器 / 预览 | Electron `webContentsView` | `nsh/desktop` WebView | M5 |
-| 自动更新 | electron-updater | `nsh/updater` 或自建下载器 | M6（未开工；安装包/CI 已完成） |
+| 自动更新 | electron-updater | Rust `updater.rs` 本地模拟发布通道状态机（检测/下载进度/取消/就绪/安装/通道切换/自动检查与自动下载偏好，状态落盘 `nsh-update-sim.json`，不改真实程序） | M1.18 模拟链路已完成；真实发布源、签名校验与安装替换在真实发布阶段接入 |
 | 打包分发 | electron-builder + release.yml | `nsh package` + `nsh-app/scripts/package.mjs` + `.github/workflows/release-nsh.yml` | Windows/macOS/Linux 安装包与签名/公证、GHA 触发已完成（M6 部分） |
 | 移动端 Capacitor | 现有 `mobile/` | 不在本轮范围；桌面 parity 后再评估 | 明确排除 |
 
@@ -110,11 +110,13 @@ nsh-app/
 | **M1.14 Git 新建分支与全部丢弃** | 本地新建分支并立即切换（`git checkout -b`，校验空名/前导 `-`/重名/`check-ref-format --branch`）；“全部丢弃”重置已暂存与未暂存改动到 HEAD 并删除未跟踪文件与目录（`git reset --hard HEAD` + `git clean -f -d -- .`，保留 ignored；无提交仓库拒绝并提示逐文件丢弃）；Git 面板分支下拉内嵌新建输入与按钮，头部新增两步确认“全部丢弃”危险区 | 已完成 | `cargo test` 22 passed / 5 ignored（`stages_and_commits_in_temp_repo` 追加新建分支、重名/非法名拒绝、全部丢弃清理已暂存+未暂存+未跟踪目录与干净仓库报错）；`nsh check` 通过；`nsh test Features.test.tsx` 2/2（新增新建分支→取消/确认全部丢弃端到端用例） |
 | **M1.15 测试基建与端到端操作测试** | 新增 `testing/e2e.ts`（`openPideck`/`createDriver`/`e2eTest` 统一驱动与失败诊断）、`scripts/test.mjs`（check → rust → ui 串行门禁、JUnit 输出、过滤与 `--only/--list`）、`E2E.test.tsx` 6 条用户旅程（导航/抽屉/主题、项目分组生命周期、设置分类与 ACP 预设/后端/索引、内容搜索、Git diff、命令面板执行）、`settings.rs` 配置不变量测试、`store.rs` 全链路路由操作测试、`.github/workflows/ci-nsh.yml` 与 `docs/nsh-testing.md`；测试驱动自查并修复 `update_prefs` 关闭 ACP 未回退 `defaultBackend` 与夹具索引文件名漂移 | 已完成 | `nsh check` 通过；`cargo test` 25 passed / 5 ignored；`nsh test E2E.test.tsx` 6/6；全量 UI 12/12；`node scripts/test.mjs` 完整门禁通过 |
 | **M1.16 Git 远程状态、推送与拉取** | `git.rs` 解析 `status -b` 的 upstream/ahead/behind/gone 并加入 `status`；新增 `push`（有上游 `git push`，无上游但有 `origin` 时自动 `push -u origin <branch>`，无提交/无远程/分离头指针给出清晰错误）与 `pull`（仅 `git pull --ff-only`，无上游拒绝）；Git 子进程禁用交互式凭据提示；`store.rs` 新增 `git.push`/`git.pull`；Git 面板新增远程同步条（上游名、已同步/领先/落后/远程分支已删除、拉取/推送按钮）与成功/失败 toast；夹具与 Features 端到端用例覆盖领先落后、推送、拉取 | 已完成 | `cargo test` 27 passed / 5 ignored（新增 `parses_tracking_headers` 与本地 bare 仓库 `pushes_and_pulls_with_bare_remote`，覆盖首次推送关联上游、fetch 后落后、快进拉取、领先、再次推送与另一克隆拉取）；`nsh check` 通过；UI/E2E 13/13；`node scripts/test.mjs` 全量通过 |
+| **M1.17 模拟应用更新与发布通道** | `updater.rs` 本地模拟发布状态机（稳定/beta 通道、版本推进、检测、下载进度、取消、就绪、安装、重置、自动检查/自动下载偏好，状态落盘 `nsh-update-sim.json`，不下载真实安装包也不替换程序）；`store.rs` 新增 7 条 `updater.*` 路由与 `app.info.updateFile`；设置页新增「软件更新」分类（状态机区域、通道切换、更新内容、自动开关、版本记录、重置模拟）；夹具补齐 updater 与 Features 端到端用例 | 已完成 | `cargo test` 31 passed / 5 ignored（updater 4 个单测）；`nsh check` 通过；Features 模拟更新用例覆盖检测→取消→下载→安装→自动下载→beta 通道→重置；`node scripts/test.mjs` 全量通过 |
+| **M1.18 会话右键菜单** | `Sidebar.tsx` 的 `SessionRow` 接入 NSH `ContextMenu`/`MenuItem`/`MenuSeparator`：重命名、固定/取消固定、停止回答、关闭 Agent、复制会话路径、归档/恢复、删除；按状态启用/禁用；`workbench.ts` 新增 `hasLiveAgent`/`closeAgent`，权限待审批也计入运行态；`nsh.json` 开启 `capabilities.clipboard`；`ShellPreview.tsx` 夹具停止回答补齐 `permission_resolved` + `settled(aborted)`；Features 端到端用例覆盖各菜单项与禁用态 | 已完成 | `nsh check` 通过；Features 右键用例通过；`node scripts/test.mjs` 全量通过（UI/E2E 15/15）；重命名后侧栏行以标题复合 key 重新挂载，确保无障碍标签与右键菜单使用新标题 |
 | **M2 工作台补齐** | 文件监听自动刷新、Git 远程分支/推送/合并、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交/分支切换、新建、丢弃与推送/拉取；远程状态显示领先/落后） | 合并/远程分支管理、终端与其余项未开工 |
 | **M3 写路径与设置** | 模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 部分完成（设置与 ACP 工具管理已在 M1.7 完成；会话重命名/归档/删除墓碑已在 M1.12 完成；项目重命名/固定/移除已在 M1.13 完成） | 其余写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
 | **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 交互式审批 + 外部 session/list 发现导入 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
 | **M5 增强面** | 内置浏览器/预览、文件图标、快捷键体系、移动端评估 | 待开工 | 与旧版逐项对照验收；性能与内存基线达标 |
-| **M6 打包发布** | `nsh package` 各平台安装包、签名/公证复用、GitHub Actions 触发、更新器、崩溃上报；移除 Electron 树 | 部分完成（安装包 + CI；更新器/崩溃上报/移除旧树待办） | 安装包可覆盖升级；旧数据迁移一次性完成且有回退；CI 门禁切换 |
+| **M6 打包发布** | `nsh package` 各平台安装包、签名/公证复用、GitHub Actions 触发、更新器、崩溃上报；移除 Electron 树 | 部分完成（安装包 + CI + M1.17 模拟更新链路；真实发布源/下载安装替换、崩溃上报/移除旧树待办） | 安装包可覆盖升级；旧数据迁移一次性完成且有回退；CI 门禁切换 |
 
 ## 6. 合并门禁（每个里程碑）
 
@@ -214,3 +216,10 @@ nsh-app/
   - **后端**：`git.rs` 新增 `parse_tracking` 从 `## branch...upstream [ahead N, behind M|gone]` 提取 `upstream`/`upstreamGone`/`ahead`/`behind` 并写入 `status`；`git_command` 增加 `GCM_INTERACTIVE=never` 防止凭据管理器弹窗阻塞；新增 `push(root)`（校验目录/仓库/HEAD；已有上游直接 `git push`，无上游但有 `origin` 时自动 `push -u origin <branch>` 并返回 `published`；无远程/分离头指针/失败给出可读错误）与 `pull(root)`（要求已设置上游，执行 `git pull --ff-only`，失败返回 git 摘要）；`store.rs` 新增 `git.push` / `git.pull` 路由。
   - **前端**：`api.ts` 扩展 `GitStatus`（`upstream/upstreamGone/ahead/behind`）与 `gitPush/gitPull`；`workbench.ts` 新增 `pushBranch`/`pullBranch`（成功更新状态与分支/文件树、拉取后清空旧 diff、toast 提示；失败写入 `git.error` 并 toast）；`Drawer.tsx` Git 页头部下方新增远程同步条：上游名、同步状态（已同步 / 领先 N · 落后 M / 远程分支已删除 / 未关联远程）、拉取与推送按钮（无上游或上游已删除时禁用拉取）；`ShellPreview.tsx` 夹具补齐远程状态与 push/pull；`Features.test.tsx` 新增独立用例覆盖领先落后 → 推送 → 拉取 → 已同步。
   - **验证**：`cargo test` 27 passed / 5 ignored（`parses_tracking_headers` 覆盖 ahead/behind/gone/无上游，`pushes_and_pulls_with_bare_remote` 用本地 bare 仓库与第二克隆覆盖首次推送自动关联 origin、fetch 后显示落后、快进拉取、本地提交领先、推送后同步与另一克隆拉取）；`nsh check` 通过；UI/E2E 13/13；`node scripts/test.mjs` 全量通过。
+- **M1.17 模拟应用更新与发布通道**：
+  - **后端**：新增 `ext/pideck-core/src/updater.rs`（`nsh-update-sim.json` 持久化、稳定/beta 版本推进、下载进度由 `started_at` 推导、安装只更新模拟版本、重置保留通道与自动开关偏好；`ACTUAL_VERSION` 取自 `CARGO_PKG_VERSION`）；`store.rs` 接入 `updater.status/check/download/cancelDownload/install/reset/updatePrefs` 与 `app.info.updateFile`；4 个 updater 单测覆盖版本推进、生命周期、通道与偏好往返、未就绪不可安装。
+  - **前端**：`api.ts`/`workbench.ts` 接入 updater 状态、动作、下载轮询、启动自动检查与自动下载；`SettingsModal.tsx` 新增「软件更新」分类（当前/真实版本卡、模拟发布说明、通道切换、状态机区域、更新内容列表、自动检查/自动下载开关、版本记录、重置模拟更新）；`ShellPreview.tsx` 夹具补齐完整模拟状态机；`Features.test.tsx` 覆盖检测→取消→下载→安装→自动下载→beta 通道→重置。
+  - **验证**：`cargo test` 31 passed / 5 ignored；`nsh check` 通过；`node scripts/test.mjs` 全量通过（UI/E2E 15/15）。
+- **M1.18 会话右键菜单**：
+  - **前端**：`Sidebar.tsx` 的 `SessionRow` 用 NSH 原生 `ContextMenu` 包住整行，菜单项按会话状态启用/禁用：重命名、固定/取消固定、停止回答（准备中禁用；等待审批也视为运行中）、关闭 Agent、复制会话路径（无本地路径禁用）、归档/恢复、删除；`Sidebar.tsx` 新增 `SessionMenuItem` 统一图标/危险态/禁用态；`workbench.ts` 新增 `hasLiveAgent`/`closeAgent`，`busy` 纳入待审批权限；`nsh.json` 开启 `capabilities.clipboard`；`ShellPreview.tsx` 的 `chatAbort` 事件序列补齐 `permission_resolved` + `settled(aborted)`；重命名后侧栏行 key 带标题，避免行组件保留旧标题与旧无障碍标签。
+  - **验证**：`nsh check` 通过；Features 右键菜单端到端用例覆盖无路径禁用态、复制路径与剪贴板、固定/取消固定、重命名、归档/恢复（归档行固定禁用）、审批中停止回答、关闭 Agent 后运行控制禁用、删除确认；`node scripts/test.mjs` 全量通过（UI/E2E 15/15）。

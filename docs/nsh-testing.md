@@ -7,7 +7,7 @@
 
 | 层 | 位置 | 运行方式 | 负责什么 |
 | --- | --- | --- | --- |
-| Rust 核心单测 / 路由操作测试 | `nsh-app/ext/pideck-core/src/*.rs` 的 `#[cfg(test)] mod tests` | `cargo test --manifest-path ext/pideck-core/Cargo.toml` | 数据只读兼容、工作区/会话/项目状态、设置不变量、Git、文件、索引、导入、历史、ACP |
+| Rust 核心单测 / 路由操作测试 | `nsh-app/ext/pideck-core/src/*.rs` 的 `#[cfg(test)] mod tests` | `cargo test --manifest-path ext/pideck-core/Cargo.toml` | 数据只读兼容、工作区/会话/项目状态、设置不变量、Git、文件、索引、导入、历史、ACP、模拟更新 |
 | NSH 无头 UI / E2E 操作测试 | `nsh-app/*.test.tsx`（`App` / `Palette` / `Features` / `E2E`） | `nsh test [路径]` | 真实渲染树上的点击、输入、快捷键、弹窗、异步状态、文本与可访问性标签断言 |
 | 真实窗口手测 / 截图 smoke | `nsh run` + 临时截图脚本 | 手工执行 | 原生窗口、托盘、文件选择器、真实 pi/ACP 进程等无头覆盖不到的部分 |
 
@@ -48,16 +48,16 @@ e2eTest("用户旅程名称", async (d) => {
 驱动提供：
 
 - 等待：`waitText` / `waitNoText` / `waitIncludes` / `waitNoIncludes` / `waitLabel` / `waitNoLabel`（默认 4000ms，失败信息附带步骤名与当前屏幕文本）。
-- 操作：`tap(label)`（按 `accessibilityLabel`）、`press(selector)`（裸选择器，如抽屉标签 `Git`、`上下文`）、`type(placeholder, text)`、`clear(selector)`、`submit`、`key("mod+k")`。
+- 操作：`tap(label)`（按 `accessibilityLabel`）、`press(selector)`（裸选择器，如抽屉标签 `Git`、`上下文`）、`type(placeholder, text)`、`clear(selector)`、`submit`、`key("mod+k")`、`rightClick(selector)`。
 - 常用路径：`openScope("活动"|"聊天"|"项目")`、`openSettings()` / `closeSettings()`、`openDrawerTab("文件"|"Git"|"上下文")`。
-- 断言：`expectText` / `expectNoText` / `expectIncludes`；诊断：`step("阶段名", ...)`、`snapshot()`。
+- 断言：`expectText` / `expectNoText` / `expectIncludes`、`clipboard()`；诊断：`step("阶段名", ...)`、`snapshot()`。
 - `e2eTest(name, body, options)` 自动打开夹具、等待首屏（`Alpha` / `重构 PiDeck`）、统一 45s 超时；每条用例运行在独立无头引擎上，夹具模块状态互不影响。
 
 现有用例：
 
 - `App.test.tsx`：Ink Workbench 设计令牌、格式化辅助函数、主工作台综合流程（快捷键、模型选择、文件预览、pi 流式对话、内容搜索、分页历史、三区导航、添加目录/分组、旧 ACP 只读）。
 - `Palette.test.tsx`：命令面板过滤。
-- `Features.test.tsx`：ACP 审批 → 设置/预设 → 会话导入 → ACP 发现导入 → Git 分支/丢弃/提交 → 项目重命名/固定/移除；会话重命名/归档/恢复/删除；Git 新建分支与全部丢弃。
+- `Features.test.tsx`：ACP 审批 → 设置/预设 → 会话导入 → ACP 发现导入 → Git 分支/丢弃/提交 → 项目重命名/固定/移除；会话重命名/归档/恢复/删除；Git 新建分支与全部丢弃；Git 远程同步；模拟应用更新完整状态机；会话右键菜单（禁用态、复制路径、固定、重命名、归档/恢复、审批中停止回答、关闭 Agent、删除确认）。
 - `E2E.test.tsx`：导航/抽屉/主题、项目分组生命周期、设置各分类与 ACP 预设筛选/后端切换/索引操作、全局搜索内容命中与空结果、Git diff 暂存/取消暂存、命令面板回车执行。
 
 ## 新增 E2E 用例约定
@@ -70,9 +70,10 @@ e2eTest("用户旅程名称", async (d) => {
    - 输入后要清空（如筛选框），用输入的值定位：`clear("gemini")`，不要再用 placeholder。
 4. **同名控件歧义**：命令面板里“打开设置”同时有列表项与提示文本时，直接 `d.key("enter")` 执行当前项；弹窗内同名按钮用作用域选择器，例如 `label:设置 >> label:切换主题`。
 5. **搜索片段可能省略开头**（`…eta 发布清单`），断言折行的稳定子串（如 `发布清单：构建、代码签名`），不要赌完整标题。
-6. **列表行数据要读响应式 accessor**：NSH 的 `Each` 子节点参数可能是初始快照，行内显示应读取 `wb.projects().find(...)` / signal，测试才能捕获重命名/固定后的刷新问题。
+6. **列表行数据要读响应式 accessor**：NSH 的 `Each` 子节点参数可能是初始快照，行内显示应读取 `wb.projects().find(...)` / signal，测试才能捕获重命名/固定后的刷新问题；标题也会被无障碍标签与右键菜单读取时，把标题纳入行 key（如 `sessionRowKey`）强制重新挂载。
 7. **夹具即契约**：后端返回字段/路径变化时同步更新 `ui/ShellPreview.tsx`，并在 E2E 中断言关键路径或文案（例如设置页的 `session-index.nsh.json`），防止夹具与真实 Rust 后端漂移。
-8. **失败先看屏幕文本**：驱动会在错误里附带 `屏幕文本：...`，可直接复制其中的文本修正断言或发现真实 UI 回归。
+8. **NSH ContextMenu 的测试方式**：`app.menu()` 对 `ContextMenu` 返回 `null`，菜单项作为普通文本出现在 `app.texts()` 中；用文本判断菜单开合，用 `app.press("菜单文案")` 选择，`app.keyboard.press("escape")` 关闭；点按禁用项会抛出包含 `` `<label>` is disabled `` 的错误，可据此断言禁用态且菜单保持打开。`Clipboard.writeText` 在无头环境需要 `nsh.json` 的 `capabilities.clipboard: true`，用 `app.clipboard()` 校验内容。
+9. **失败先看屏幕文本**：驱动会在错误里附带 `屏幕文本：...`，可直接复制其中的文本修正断言或发现真实 UI 回归。
 
 ## 新增 Rust 路由操作测试
 
@@ -86,6 +87,6 @@ e2eTest("用户旅程名称", async (d) => {
 ## 当前门禁基线
 
 - `nsh check`：通过（仅 `nsh-icon` 两条无 API record 提示）
-- `cargo test`：27 passed / 5 ignored（ignored 为本机真实数据/真实来源 smoke 与 ACP mock smoke）
-- UI/E2E：`App.test.tsx` 3 + `Palette.test.tsx` 1 + `Features.test.tsx` 3 + `E2E.test.tsx` 6 = 13 条通过
-- 已通过测试发现并修复：`settings::update_prefs` 仅关闭 ACP 时未把 `defaultBackend` 回退到 `pi` 的配置不变量问题；`ShellPreview.tsx` 设置页夹具索引文件名与真实后端不一致的漂移。
+- `cargo test`：31 passed / 5 ignored（ignored 为本机真实数据/真实来源 smoke 与 ACP mock smoke；updater 4 个单测覆盖版本推进、状态机生命周期、通道与偏好、未就绪拒绝安装）
+- UI/E2E：`App.test.tsx` 3 + `Palette.test.tsx` 1 + `Features.test.tsx` 5 + `E2E.test.tsx` 6 = 15 条通过
+- 已通过测试发现并修复：`settings::update_prefs` 仅关闭 ACP 时未把 `defaultBackend` 回退到 `pi` 的配置不变量问题；`ShellPreview.tsx` 设置页夹具索引文件名与真实后端不一致的漂移；会话重命名后侧栏行无障碍标签仍停留在旧标题（复合 key 重新挂载）；待审批权限未计入运行态导致“停止回答”被禁用。

@@ -12,6 +12,32 @@ export interface AppInfo {
   catalogFile: string;
   workspaceFile?: string;
   indexFile?: string;
+  updateFile?: string;
+}
+
+export interface UpdateRelease {
+  version: string;
+  notes: string[];
+  size: number;
+  releasedAt: number;
+  phase: "available" | "downloading" | "ready";
+  progress: number;
+}
+
+export interface UpdateStatus {
+  simulated: boolean;
+  feed: string;
+  currentVersion: string;
+  actualVersion: string;
+  build: number;
+  channel: "stable" | "beta";
+  autoCheck: boolean;
+  autoDownload: boolean;
+  lastCheckAt: number;
+  lastCheckResult: string;
+  latestVersion: string;
+  downloadMs: number;
+  release: UpdateRelease | null;
 }
 
 export interface Project {
@@ -464,6 +490,13 @@ export interface PideckApi {
   chatClose(): Promise<{ ok: boolean }>;
   settingsGet(): Promise<SettingsResponse>;
   settingsUpdate(patch: Record<string, unknown>): Promise<{ ok: boolean; settings: unknown }>;
+  updaterStatus(): Promise<UpdateStatus>;
+  updaterCheck(): Promise<UpdateStatus>;
+  updaterDownload(): Promise<UpdateStatus>;
+  updaterCancelDownload(): Promise<UpdateStatus>;
+  updaterInstall(): Promise<UpdateStatus>;
+  updaterUpdatePrefs(patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean }): Promise<UpdateStatus>;
+  updaterReset(): Promise<UpdateStatus>;
   acpPresets(): Promise<{ presets: AcpPresetInfo[] }>;
   acpTools(): Promise<AcpToolState>;
   acpAddPreset(presetId: string): Promise<{ ok: boolean; tool: AcpToolInfo }>;
@@ -556,6 +589,13 @@ export const coreApi: PideckApi = {
   chatClose: () => request<{ ok: boolean }>("chat.close"),
   settingsGet: () => request<SettingsResponse>("settings.get"),
   settingsUpdate: (patch) => request<{ ok: boolean; settings: unknown }>("settings.update", patch),
+  updaterStatus: () => request<UpdateStatus>("updater.status"),
+  updaterCheck: () => request<UpdateStatus>("updater.check"),
+  updaterDownload: () => request<UpdateStatus>("updater.download"),
+  updaterCancelDownload: () => request<UpdateStatus>("updater.cancelDownload"),
+  updaterInstall: () => request<UpdateStatus>("updater.install"),
+  updaterUpdatePrefs: (patch) => request<UpdateStatus>("updater.updatePrefs", patch),
+  updaterReset: () => request<UpdateStatus>("updater.reset"),
   acpPresets: () => request<{ presets: AcpPresetInfo[] }>("acp.presets"),
   acpTools: () => request<AcpToolState>("acp.tools"),
   acpAddPreset: (presetId) => request<{ ok: boolean; tool: AcpToolInfo }>("acp.tools.addPreset", { presetId }),

@@ -47,6 +47,10 @@ export interface PideckDriver {
   submit(placeholder: string): Promise<void>;
   /** 发送快捷键，如 mod+k / mod+, / escape / enter。 */
   key(keys: string): Promise<void>;
+  /** 在控件上点右键打开上下文菜单（NSH ContextMenu 的条目通过 texts/press 断言）。 */
+  rightClick(selector: string): Promise<void>;
+  /** 读取系统剪贴板文本。 */
+  clipboard(): string | null;
   /** 切换左侧工作区范围：活动 / 聊天 / 项目。 */
   openScope(scope: "活动" | "聊天" | "项目"): Promise<void>;
   /** 打开设置弹窗（Ctrl+,）。 */
@@ -137,6 +141,12 @@ export function createDriver(app: App): PideckDriver {
     },
     async key(keys) {
       await app.keyboard.press(keys);
+    },
+    async rightClick(selector) {
+      await app.rightClick(selector);
+    },
+    clipboard() {
+      return app.clipboard();
     },
     async openScope(scope) {
       await driver.tap(scope);

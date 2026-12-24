@@ -23,6 +23,8 @@ import type {
   ProjectGroup,
   Session,
   SettingsResponse,
+  UpdateRelease,
+  UpdateStatus,
 } from "./api";
 import { createWorkbench } from "./workbench";
 
@@ -482,7 +484,156 @@ function fixtureToolFromPreset(preset: AcpPresetInfo): AcpToolInfo {
   };
 }
 
+let fixtureUpdateStartedAt = 0;
+const FIXTURE_UPDATE_NOTES = [
+  "新增会话右键菜单：停止回答、关闭 Agent、重命名、归档与删除",
+  "新增「软件更新」设置页：模拟检测、下载、安装与重启流程",
+  "完善 Git 远程同步与领先 / 落后状态展示",
+  "修复若干界面细节与工作台稳定性问题",
+];
+let fixtureUpdate: UpdateStatus = {
+  simulated: true,
+  feed: "本地模拟发布通道（不联网、不下载真实文件、不修改已安装程序）",
+  currentVersion: "0.1.0",
+  actualVersion: "0.1.0",
+  build: 1,
+  channel: "stable",
+  autoCheck: true,
+  autoDownload: true,
+  lastCheckAt: 0,
+  lastCheckResult: "",
+  latestVersion: "0.2.0",
+  downloadMs: 650,
+  release: null,
+};
+
+function fixtureNextVersion(current: string, channel: "stable" | "beta"): string {
+  const [core, pre = ""] = current.split("-");
+  const [major, minor, patch] = core.split(".").map((part) => parseInt(part, 10) || 0);
+  if (channel === "beta") {
+    const betaNumber = pre.startsWith("beta.") ? parseInt(pre.slice(5), 10) || 0 : 0;
+    if (pre) return `${major}.${minor}.${patch}-beta.${betaNumber + 1}`;
+    return `${major}.${minor + 1}.0-beta.1`;
+  }
+  if (pre) return `${major}.${minor}.${patch}`;
+  return `${major}.${minor + 1}.0`;
+}
+
+function fixtureUpdateSnapshot(): UpdateStatus {
+  if (fixtureUpdate.release?.phase === "downloading") {
+    const elapsed = Math.max(0, Date.now() - fixtureUpdateStartedAt);
+    const pct = Math.min(100, (elapsed / fixtureUpdate.downloadMs) * 100);
+    const next: UpdateRelease = {
+      ...fixtureUpdate.release,
+      progress: Math.round(pct * 10) / 10,
+      phase: pct >= 100 ? "ready" : "downloading",
+    };
+    if (pct >= 100) next.progress = 100;
+    fixtureUpdate = { ...fixtureUpdate, release: next };
+  }
+  fixtureUpdate = {
+    ...fixtureUpdate,
+    latestVersion: fixtureNextVersion(fixtureUpdate.currentVersion, fixtureUpdate.channel),
+  };
+  return {
+    ...fixtureUpdate,
+    release: fixtureUpdate.release
+      ? { ...fixtureUpdate.release, notes: [...fixtureUpdate.release.notes] }
+      : null,
+  };
+}
+
+function fixtureUpdateWithRelease(): UpdateStatus {
+  return fixtureUpdateSnapshot();
+}
+
 const api: PideckApi = {
+  updaterStatus: async () => fixtureUpdateWithRelease(),
+  updaterCheck: async () => {
+    const snapshot = fixtureUpdateSnapshot();
+    const candidate = fixtureNextVersion(snapshot.currentVersion, snapshot.channel);
+    const samePending =
+      snapshot.release?.version === candidate && snapshot.release.phase !== "available";
+    fixtureUpdate = {
+      ...snapshot,
+      latestVersion: candidate,
+      lastCheckAt: Date.now(),
+      lastCheckResult: "available",
+      release: samePending
+        ? snapshot.release
+        : {
+            version: candidate,
+            notes: [...FIXTURE_UPDATE_NOTES],
+            size: 86_409_216,
+            releasedAt: now,
+            phase: "available",
+            progress: 0,
+          },
+    };
+    return fixtureUpdateWithRelease();
+  },
+  updaterDownload: async () => {
+    const snapshot = fixtureUpdateSnapshot();
+    if (!snapshot.release) throw new Error("请先检测更新，再下载更新");
+    if (snapshot.release.phase !== "ready" && snapshot.release.phase !== "downloading") {
+      fixtureUpdateStartedAt = Date.now();
+      fixtureUpdate = {
+        ...snapshot,
+        release: { ...snapshot.release, phase: "downloading", progress: 0 },
+      };
+    }
+    return fixtureUpdateWithRelease();
+  },
+  updaterCancelDownload: async () => {
+    const snapshot = fixtureUpdateSnapshot();
+    if (snapshot.release?.phase === "downloading") {
+      fixtureUpdate = {
+        ...snapshot,
+        release: { ...snapshot.release, phase: "available", progress: 0 },
+      };
+    }
+    return fixtureUpdateWithRelease();
+  },
+  updaterInstall: async () => {
+    const snapshot = fixtureUpdateSnapshot();
+    if (!snapshot.release) throw new Error("没有可安装的模拟更新，请先检测更新");
+    if (snapshot.release.phase !== "ready") throw new Error("模拟更新尚未下载完成，请等待下载完成后再安装");
+    fixtureUpdate = {
+      ...snapshot,
+      currentVersion: snapshot.release.version,
+      build: snapshot.build + 1,
+      release: null,
+      lastCheckAt: Date.now(),
+      lastCheckResult: "installed",
+    };
+    return fixtureUpdateWithRelease();
+  },
+  updaterReset: async () => {
+    fixtureUpdate = {
+      ...fixtureUpdate,
+      currentVersion: fixtureUpdate.actualVersion,
+      build: 1,
+      release: null,
+      lastCheckAt: 0,
+      lastCheckResult: "",
+    };
+    fixtureUpdateStartedAt = 0;
+    return fixtureUpdateWithRelease();
+  },
+  updaterUpdatePrefs: async (patch) => {
+    const snapshot = fixtureUpdateSnapshot();
+    let next: UpdateStatus = { ...snapshot };
+    if (patch.channel !== undefined) {
+      const channel = patch.channel === "beta" ? "beta" : "stable";
+      if (channel !== snapshot.channel) {
+        next = { ...next, channel, release: null, lastCheckAt: 0, lastCheckResult: "" };
+      }
+    }
+    if (patch.autoCheck !== undefined) next.autoCheck = patch.autoCheck;
+    if (patch.autoDownload !== undefined) next.autoDownload = patch.autoDownload;
+    fixtureUpdate = next;
+    return fixtureUpdateWithRelease();
+  },
   settingsGet: async () => fixtureSettings(),
   settingsUpdate: async (patch) => {
     if (typeof patch.defaultBackend === "string") fixturePrefs.defaultBackend = patch.defaultBackend;
@@ -1005,7 +1156,14 @@ const api: PideckApi = {
     ];
     return { ok: true };
   },
-  chatAbort: async () => ({ ok: true }),
+  chatAbort: async () => {
+    chatEvents = [
+      ...chatEvents,
+      { kind: "permission_resolved", id: "perm-fixture-1", optionId: "reject" },
+      { kind: "settled", aborted: true },
+    ];
+    return { ok: true };
+  },
   chatPermission: async (id, optionId) => {
     if (id === "perm-fixture-1") {
       chatEvents = [

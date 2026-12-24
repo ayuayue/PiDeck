@@ -16,6 +16,7 @@ use crate::index;
 use crate::model::{ProjectView, ProjectsFile, RawSession, SessionCatalogFile, SessionView};
 use crate::paths::{data_root, nsh_state_dir, pi_sessions_dir, session_dir_name_for_path};
 use crate::settings;
+use crate::updater;
 use crate::workspace::{self, ProjectGroup, WorkspaceFile};
 
 /// 单窗口工作台当前绑定的聊天后端（pi / acp）。切换会话时由 chat.open 设置。
@@ -641,6 +642,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             "catalogFile": root.join("session-catalog.json").to_string_lossy(),
             "workspaceFile": workspace::state_file(state_dir).to_string_lossy(),
             "indexFile": state_dir.join("session-index.nsh.json").to_string_lossy(),
+            "updateFile": updater::state_file(state_dir).to_string_lossy(),
         })
         .to_string()),
         "projects.list" => {
@@ -1127,6 +1129,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             set_chat_backend("pi");
             Ok(json!({ "ok": true }).to_string())
         }
+        "updater.status" => updater::status(state_dir).map(|value| value.to_string()),
+        "updater.check" => updater::check(state_dir).map(|value| value.to_string()),
+        "updater.download" => updater::download(state_dir).map(|value| value.to_string()),
+        "updater.cancelDownload" => updater::cancel_download(state_dir).map(|value| value.to_string()),
+        "updater.install" => updater::install(state_dir).map(|value| value.to_string()),
+        "updater.reset" => updater::reset(state_dir).map(|value| value.to_string()),
+        "updater.updatePrefs" => updater::update_prefs(state_dir, &payload).map(|value| value.to_string()),
         other => Err(format!("未知 route: {other}")),
     }
 }

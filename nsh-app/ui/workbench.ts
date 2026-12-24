@@ -20,13 +20,14 @@ import {
   type Session,
   type SettingsResponse,
   type ToolBlock,
+  type UpdateStatus,
   type WorkspaceDevice,
 } from "./api";
 
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "context";
 export type WorkspaceScope = "activity" | "chat" | "projects";
-export type SettingsCategory = "general" | "acp" | "imports" | "data" | "about";
+export type SettingsCategory = "general" | "acp" | "imports" | "data" | "update" | "about";
 
 export interface SessionGroup {
   key: "today" | "yesterday" | "week" | "older";
@@ -122,6 +123,8 @@ export interface Workbench {
   renameSession: (session: Session, title: string) => Promise<boolean>;
   archiveSession: (session: Session, archived: boolean) => Promise<void>;
   deleteSession: (session: Session) => Promise<void>;
+  hasLiveAgent: (sessionId: string) => boolean;
+  closeAgent: (session: Session) => void;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
   removeProjectById: (id: string) => Promise<boolean>;
   projectDialog: Signal<{ projectId: string } | null>;
@@ -236,6 +239,18 @@ export interface Workbench {
   settingsOpen: Signal<boolean>;
   settingsCategory: Signal<SettingsCategory>;
   reloadSettings: () => Promise<void>;
+  updater: {
+    status: Signal<UpdateStatus | null>;
+    busy: Signal<string>;
+    error: Signal<string>;
+    notice: Signal<string>;
+  };
+  checkUpdate: (options?: { silent?: boolean }) => Promise<void>;
+  downloadUpdate: () => Promise<void>;
+  cancelUpdateDownload: () => Promise<void>;
+  installUpdate: () => Promise<void>;
+  resetUpdate: () => Promise<void>;
+  updateUpdaterPrefs: (patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean }) => Promise<void>;
 }
 
 function errorMessage(error: unknown): string {
@@ -408,6 +423,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const settings = signal<SettingsResponse | null>(null);
   const settingsOpen = signal(false);
   const settingsCategory = signal<SettingsCategory>("general");
+  const updater = {
+    status: signal<UpdateStatus | null>(null),
+    busy: signal(""),
+    error: signal(""),
+    notice: signal(""),
+  };
 
   async function reloadSettings() {
     try {
@@ -415,6 +436,155 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       settings.set(res);
     } catch {
       // 设置读取失败不阻塞主工作台。
+    }
+  }
+
+  // ---------- 模拟应用更新 ----------
+  function stopUpdaterPoll() {
+    if (updaterPollTimer !== undefined) {
+      clearInterval(updaterPollTimer);
+      updaterPollTimer = undefined;
+    }
+  }
+
+  function applyUpdater(next: UpdateStatus) {
+    updater.status.set(next);
+    if (next.release?.phase === "downloading") {
+      if (updaterPollTimer === undefined) {
+        updaterPollTimer = setInterval(() => {
+          if (updater.busy() === "install" || updater.busy() === "reset") return;
+          void api.updaterStatus().then((latest) => {
+            updater.status.set(latest);
+            if (latest.release?.phase !== "downloading") stopUpdaterPoll();
+          }).catch((e) => {
+            updater.error.set(errorMessage(e));
+            stopUpdaterPoll();
+          });
+        }, 120);
+      }
+    } else {
+      stopUpdaterPoll();
+    }
+  }
+
+  async function checkUpdate(options?: { silent?: boolean }) {
+    if (updater.busy() === "check" || updater.busy() === "install" || updater.busy() === "reset") return;
+    updater.busy.set("check");
+    updater.error.set("");
+    updater.notice.set("");
+    try {
+      const next = await api.updaterCheck();
+      applyUpdater(next);
+      const version = next.release?.version ?? "";
+      if (next.release && next.autoDownload && next.release.phase === "available") {
+        if (!options?.silent) showToast(`发现模拟新版本 v${version}，正在自动下载`, "info");
+        await downloadUpdate();
+      } else if (!options?.silent) {
+        showToast(next.release ? `发现模拟新版本 v${version}` : "已是最新版本", next.release ? "info" : "success");
+      }
+    } catch (e) {
+      updater.error.set(errorMessage(e));
+      if (!options?.silent) showToast(`检测更新失败：${errorMessage(e)}`, "danger");
+    } finally {
+      if (updater.busy() === "check") updater.busy.set("");
+    }
+  }
+
+  async function downloadUpdate() {
+    if (updater.busy() === "install" || updater.busy() === "reset") return;
+    updater.error.set("");
+    updater.busy.set("download");
+    try {
+      const next = await api.updaterDownload();
+      applyUpdater(next);
+    } catch (e) {
+      updater.error.set(errorMessage(e));
+      showToast(`下载模拟更新失败：${errorMessage(e)}`, "danger");
+    } finally {
+      if (updater.busy() === "download") updater.busy.set("");
+    }
+  }
+
+  async function cancelUpdateDownload() {
+    if (updater.busy() === "install" || updater.busy() === "reset") return;
+    updater.error.set("");
+    updater.busy.set("download");
+    try {
+      const next = await api.updaterCancelDownload();
+      applyUpdater(next);
+    } catch (e) {
+      updater.error.set(errorMessage(e));
+    } finally {
+      if (updater.busy() === "download") updater.busy.set("");
+    }
+  }
+
+  async function installUpdate() {
+    if (updater.busy() || updater.status()?.release?.phase !== "ready") return;
+    updater.busy.set("install");
+    updater.error.set("");
+    updater.notice.set("");
+    try {
+      // 留出“安装并重启”的可见过程，再写入模拟安装结果。
+      await new Promise<void>((resolve) => setTimeout(resolve, 520));
+      const next = await api.updaterInstall();
+      applyUpdater(next);
+      updater.notice.set(`模拟安装完成，已切换到 v${next.currentVersion}（真实程序未改动）`);
+      showToast(`模拟安装完成：已更新到 v${next.currentVersion}`, "success");
+    } catch (e) {
+      updater.error.set(errorMessage(e));
+      showToast(`模拟安装失败：${errorMessage(e)}`, "danger");
+    } finally {
+      if (updater.busy() === "install") updater.busy.set("");
+    }
+  }
+
+  async function resetUpdate() {
+    stopUpdaterPoll();
+    updater.busy.set("reset");
+    updater.error.set("");
+    updater.notice.set("");
+    try {
+      const next = await api.updaterReset();
+      updater.status.set(next);
+      showToast("已重置模拟更新状态", "success");
+    } catch (e) {
+      updater.error.set(errorMessage(e));
+      showToast(`重置模拟更新失败：${errorMessage(e)}`, "danger");
+    } finally {
+      if (updater.busy() === "reset") updater.busy.set("");
+    }
+  }
+
+  async function updateUpdaterPrefs(patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean }) {
+    updater.error.set("");
+    updater.busy.set("prefs");
+    try {
+      const next = await api.updaterUpdatePrefs(patch);
+      applyUpdater(next);
+      if (patch.autoDownload === true && next.release?.phase === "available") {
+        await downloadUpdate();
+      }
+    } catch (e) {
+      updater.error.set(errorMessage(e));
+      showToast(`保存更新设置失败：${errorMessage(e)}`, "danger");
+    } finally {
+      if (updater.busy() === "prefs") updater.busy.set("");
+    }
+  }
+
+  async function initUpdater() {
+    try {
+      const next = await api.updaterStatus();
+      applyUpdater(next);
+      if (!updaterAutoCheckStarted) {
+        updaterAutoCheckStarted = true;
+        if (next.autoCheck && next.lastCheckAt === 0 && !next.release) {
+          void checkUpdate({ silent: true });
+        }
+      }
+    } catch {
+      // 更新状态读取失败不阻塞主工作台。
     }
   }
 
@@ -434,6 +604,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let pendingUserText: string | null = null;
   let pollBusy = false;
   let pollTimer: any = undefined;
+  let updaterPollTimer: any = undefined;
+  let updaterAutoCheckStarted = false;
   let toastTimer: number | undefined;
   let noticeSeq = 0;
   const pendingToolNames: Record<string, string> = {};
@@ -453,7 +625,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const view = computed<ViewMode>(() =>
     selectedSessionId() ? "session" : newSessionMode() ? "new" : "home",
   );
-  const busy = computed(() => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping());
+  const busy = computed(
+    () => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping() || chat.permission() !== null,
+  );
   const sessionGroups = computed(() => groupSessionsByDate(sessions(), Date.now()));
   const filePanelOpen = computed(() => files.previewPath() !== null);
 
@@ -679,6 +853,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       void loadGlobalAndPinned();
       void loadChatSessions();
       void reloadSettings();
+      void initUpdater();
       refreshIndexStatus();
     } catch (e) {
       if (seq !== refreshSeq) return;
@@ -2107,6 +2282,23 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  function hasLiveAgent(sessionId: string): boolean {
+    if (selectedSessionId() !== sessionId || view() !== "session") return false;
+    return (
+      chat.preparing() ||
+      chat.status() === "ready" ||
+      chat.status() === "streaming" ||
+      chat.engineId() !== null
+    );
+  }
+
+  function closeAgent(session: Session) {
+    if (!hasLiveAgent(session.id)) return;
+    detachEngine();
+    if (liveSessionId() === session.id) liveSessionId.set(null);
+    showToast("已关闭 Agent，会话记录保留", "success");
+  }
+
   async function stop() {
     if (chat.preparing()) return;
     chat.stopping.set(true);
@@ -2209,6 +2401,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     renameSession,
     archiveSession,
     deleteSession,
+    hasLiveAgent,
+    closeAgent,
     addLocalProject,
     removeProjectById,
     projectDialog,
@@ -2281,6 +2475,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     settingsOpen,
     settingsCategory,
     reloadSettings,
+    updater,
+    checkUpdate,
+    downloadUpdate,
+    cancelUpdateDownload,
+    installUpdate,
+    resetUpdate,
+    updateUpdaterPrefs,
   };
   return wb;
 }

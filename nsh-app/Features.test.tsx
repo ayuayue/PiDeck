@@ -192,3 +192,182 @@ test("git branch creation and discard all changes work end to end", async () => 
   await app.waitUntil(() => app.texts().includes("工作区干净，没有未提交的改动。"), { timeout: 4000 });
   await app.waitUntil(() => !app.texts().includes("全部丢弃"), { timeout: 4000 });
 });
+
+test("simulated updater supports check, cancel, download, install, auto download and reset", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
+
+  await app.keyboard.press("mod+,");
+  await app.waitUntil(() => app.shows("label:关闭设置"), { timeout: 4000 });
+  await app.press("设置分类 软件更新");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("本地模拟发布通道")), { timeout: 4000 });
+  expect(app.texts()).toContain("模拟发布");
+
+  // 重置模拟状态，关闭自动下载，验证手动检测 → 下载 → 取消 → 再下载 → 安装
+  await app.press("label:重置模拟更新");
+  await app.waitUntil(() => app.texts().includes("尚未检测更新"), { timeout: 4000 });
+  await app.press("label:检测到更新后自动下载");
+  await app.wait(120);
+  await app.press("label:检测更新");
+  await app.waitUntil(() => app.texts().includes("发现新版本"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("v0.2.0"), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:下载模拟更新"), { timeout: 4000 });
+  expect(app.texts().some((text) => text.includes("约 82.4 MB"))).toBe(true);
+
+  await app.press("label:下载模拟更新");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("正在下载 v0.2.0")), { timeout: 4000 });
+  await app.wait(80);
+  await app.press("label:取消下载模拟更新");
+  await app.waitUntil(() => app.shows("label:下载模拟更新"), { timeout: 4000 });
+
+  await app.press("label:下载模拟更新");
+  await app.waitUntil(() => app.shows("label:重启并安装模拟更新"), { timeout: 4000 });
+  expect(app.texts().some((text) => text.includes("已下载并完成模拟校验"))).toBe(true);
+  expect(app.texts()).toContain("新增会话右键菜单：停止回答、关闭 Agent、重命名、归档与删除");
+  await app.press("label:重启并安装模拟更新");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("模拟安装完成，已切换到 v0.2.0")), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("真实程序版本 v0.1.0")), { timeout: 4000 });
+
+  // 开启自动下载：检测后直接进入下载就绪，再模拟安装
+  await app.press("label:检测到更新后自动下载");
+  await app.wait(120);
+  await app.press("label:检测更新");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("正在自动下载")), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:重启并安装模拟更新"), { timeout: 4000 });
+  await app.press("label:重启并安装模拟更新");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已更新到 v0.3.0")), { timeout: 4000 });
+  expect(app.texts().some((text) => text.includes("已通过模拟安装切换到 v0.3.0"))).toBe(true);
+
+  // 测试版通道：生成 beta 版本；最后重置回真实版本
+  await app.press("label:重置模拟更新");
+  await app.waitUntil(() => app.texts().includes("尚未检测更新"), { timeout: 4000 });
+  await app.press("label:更新通道 测试版");
+  await app.waitUntil(() => app.shows("label:更新通道 测试版"), { timeout: 4000 });
+  await app.press("label:检测到更新后自动下载");
+  await app.wait(120);
+  await app.press("label:检测更新");
+  await app.waitUntil(() => app.texts().includes("v0.2.0-beta.1"), { timeout: 4000 });
+  await app.press("label:重置模拟更新");
+  await app.waitUntil(() => app.texts().includes("尚未检测更新"), { timeout: 4000 });
+  await app.press("label:更新通道 稳定版");
+  await app.wait(100);
+
+  await app.press("关闭设置");
+  await app.waitUntil(() => !app.shows("label:关闭设置"), { timeout: 4000 });
+});
+
+test("session context menu supports pin, rename, copy path, archive, stop, close agent and delete", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
+  await app.press("label:活动");
+  await app.waitUntil(() => app.shows("label:会话 修复登录"), { timeout: 4000 });
+  const menuOpen = () => app.texts().includes("重命名") && app.texts().includes("删除会话");
+  const openMenu = async (title: string) => {
+    await app.rightClick(`label:会话 ${title}`);
+    await app.waitUntil(menuOpen, { timeout: 4000 });
+  };
+  const menuClosed = async () => {
+    await app.waitUntil(() => !app.texts().includes("删除会话"), { timeout: 4000 });
+  };
+  const expectDisabled = async (label: string) => {
+    let message = "";
+    try {
+      await app.press(label);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain("disabled");
+  };
+
+  // 无文件路径的会话：菜单项齐全；复制路径 / 停止回答 / 关闭 Agent 为禁用态（菜单保持打开）
+  await openMenu("修复登录");
+  const firstLabels = app.texts();
+  for (const label of ["重命名", "固定到聊天", "停止回答", "关闭 Agent", "复制会话路径", "归档会话", "删除会话"]) {
+    expect(firstLabels).toContain(label);
+  }
+  await expectDisabled("复制会话路径");
+  await expectDisabled("停止回答");
+  await expectDisabled("关闭 Agent");
+  expect(menuOpen()).toBe(true);
+  expect(app.texts().some((text) => text.includes("已复制会话文件路径"))).toBe(false);
+  await app.keyboard.press("escape");
+  await menuClosed();
+
+  // 复制会话文件路径
+  await openMenu("重构 PiDeck");
+  await app.press("复制会话路径");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已复制会话文件路径")), { timeout: 4000 });
+  expect(app.clipboard()).toBe("C:\\sessions\\s1.jsonl");
+
+  // 固定到聊天 → 再次右键显示“取消固定”
+  await openMenu("重构 PiDeck");
+  await app.press("固定到聊天");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已固定到聊天")), { timeout: 4000 });
+  await openMenu("重构 PiDeck");
+  expect(app.texts()).toContain("取消固定");
+  await app.press("重命名");
+  await menuClosed();
+  await app.waitUntil(() => app.shows("label:保存标题"), { timeout: 4000 });
+  await app.type("text:输入新的会话标题", "右键菜单会话");
+  await app.press("label:保存标题");
+  await app.waitUntil(() => !app.shows("label:保存标题"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("右键菜单会话"), { timeout: 4000 });
+
+  // 右键归档 → 在已归档区右键恢复（归档行固定禁用）
+  await openMenu("右键菜单会话");
+  await app.press("归档会话");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已归档会话")), { timeout: 4000 });
+  await app.press("label:已归档会话");
+  await app.waitUntil(() => app.shows("label:恢复已归档会话 右键菜单会话"), { timeout: 4000 });
+  await openMenu("右键菜单会话");
+  expect(app.texts()).toContain("恢复会话");
+  await expectDisabled("固定到聊天");
+  expect(menuOpen()).toBe(true);
+  await app.press("恢复会话");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已恢复会话")), { timeout: 4000 });
+
+  // 打开会话并触发运行中的审批 → 右键停止回答 → 右键关闭 Agent
+  await app.press("label:会话 右键菜单会话");
+  await app.waitUntil(() => app.shows("text:给 pi 发指令…（Enter 发送，Shift+Enter 换行）"), { timeout: 4000 });
+  await app.type("text:给 pi 发指令…（Enter 发送，Shift+Enter 换行）", "需要审批");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("需要你的确认")), { timeout: 4000 });
+  await openMenu("右键菜单会话");
+  await app.press("停止回答");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已停止生成")), { timeout: 4000 });
+
+  await openMenu("右键菜单会话");
+  await app.press("关闭 Agent");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已关闭 Agent，会话记录保留")), { timeout: 4000 });
+  await openMenu("右键菜单会话");
+  await expectDisabled("停止回答");
+  await expectDisabled("关闭 Agent");
+  expect(menuOpen()).toBe(true);
+  await app.keyboard.press("escape");
+  await menuClosed();
+
+  // 右键删除会话：确认弹窗 → 会话从列表移除
+  await openMenu("右键菜单会话");
+  await app.press("删除会话");
+  await app.waitUntil(() => app.shows("label:确认删除"), { timeout: 4000 });
+  await app.press("label:确认删除");
+  await app.waitUntil(() => !app.texts().includes("右键菜单会话"), { timeout: 4000 });
+});

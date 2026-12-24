@@ -106,7 +106,8 @@
   },
   "capabilities": {
     "windows": true,
-    "picker": true
+    "picker": true,
+    "clipboard": true
   },
   "dependencies": {
     "pideck-core": {
