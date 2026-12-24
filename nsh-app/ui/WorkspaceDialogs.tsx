@@ -4,6 +4,7 @@ import { FileDialog } from "nsh/desktop";
 import { Icon } from "./icon";
 import {
   Check,
+  FolderKanban,
   FolderOpen,
   FolderPlus,
   Layers,
@@ -12,7 +13,7 @@ import {
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, Session } from "./api";
 import type { Palette } from "./theme";
-import { FONT_SANS } from "./theme";
+import { FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
 
 function dialogStyle(p: Palette, width: number) {
@@ -626,6 +627,250 @@ export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
           disabled={busy()}
           onPress={() => void submit()}
         />
+      </View>
+    </Dialog>
+  );
+}
+
+/** 项目设置弹窗：重命名、固定到顶部、从工作区移除（不触碰旧数据与磁盘目录）。 */
+export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const dialog = wb.projectDialog();
+  const projectId = dialog?.projectId ?? "";
+  const fallback = wb.projects().find((item) => item.id === projectId);
+  const current = () => wb.projects().find((item) => item.id === projectId) ?? fallback;
+  const name = signal("");
+  const error = signal("");
+  const saved = signal(false);
+  const busy = signal(false);
+  const confirming = signal(false);
+  const close = () => wb.closeProjectDialog();
+
+  const saveName = async () => {
+    if (busy()) return;
+    error.set("");
+    saved.set(false);
+    const project = current();
+    if (!project) return;
+    if (!name().trim()) {
+      error.set("项目名称不能为空");
+      return;
+    }
+    busy.set(true);
+    const ok = await wb.renameProject(project, name());
+    busy.set(false);
+    if (ok) {
+      name.set("");
+      saved.set(true);
+    } else {
+      error.set("重命名失败，请查看提示");
+    }
+  };
+
+  const togglePin = async () => {
+    if (busy()) return;
+    const project = current();
+    if (!project) return;
+    busy.set(true);
+    await wb.pinProject(project, !project.pinned);
+    busy.set(false);
+  };
+
+  const remove = async () => {
+    if (busy()) return;
+    busy.set(true);
+    const ok = await wb.removeProjectById(projectId);
+    busy.set(false);
+    if (ok) close();
+    else confirming.set(false);
+  };
+
+  const isLocal = () => (current()?.origin ?? "local") === "local";
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="项目设置"
+      style={dialogStyle(p, 480)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <DialogHeader
+        p={p}
+        icon={FolderKanban}
+        title="项目设置"
+        subtitle={
+          isLocal()
+            ? "只修改 NSH 工作区的本地项目登记，不修改旧版 PiDeck 数据或磁盘目录"
+            : "旧版 PiDeck 项目只写 NSH 覆盖，不修改旧版 projects.json 或磁盘目录"
+        }
+      />
+      <View style={{ padding: 16, gap: 12 }}>
+        <View
+          style={{
+            borderRadius: 9,
+            borderWidth: 1,
+            borderColor: p.hairline,
+            backgroundColor: p.canvasRaised,
+            paddingHorizontal: 11,
+            paddingVertical: 9,
+            gap: 3,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
+              {current()?.name ?? "项目"}
+            </Text>
+            <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: p.accentSoft }}>
+              <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+                {isLocal() ? "本地目录" : "旧版 PiDeck"}
+              </Text>
+            </View>
+            <If when={!!current()?.pinned}>
+              <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+                已固定
+              </Text>
+            </If>
+          </View>
+          <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 2 }}>
+            {current()?.path || "PiDeck Chat"}
+          </Text>
+          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+            {current()?.sessionCount ?? 0} 个会话
+            {current() && !current()?.exists && current()?.kind !== "chat" ? " · 目录不存在" : ""}
+          </Text>
+        </View>
+
+        <View style={{ gap: 5 }}>
+          <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+            重命名
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Input
+              value={name()}
+              onChange={({ value }) => {
+                name.set(value);
+                error.set("");
+                saved.set(false);
+              }}
+              onSubmit={() => void saveName()}
+              placeholder="输入新的项目名称"
+              style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
+            />
+            <DialogAction
+              p={p}
+              label={busy() ? "保存中…" : "保存名称"}
+              accessibilityLabel="保存名称"
+              primary
+              disabled={busy()}
+              onPress={() => void saveName()}
+            />
+          </View>
+          <If when={!!saved()}>
+            <Text style={{ fontSize: 11, lineHeight: 15, color: p.success, fontFamily: FONT_SANS }}>项目名称已保存</Text>
+          </If>
+          <If when={!!error()}>
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.danger, fontFamily: FONT_SANS }}>{error()}</Text>
+          </If>
+        </View>
+
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            borderRadius: 9,
+            borderWidth: 1,
+            borderColor: p.hairline,
+            paddingHorizontal: 11,
+            paddingVertical: 9,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
+              固定到顶部
+            </Text>
+            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+              固定后排在项目列表前面，可随时取消。
+            </Text>
+          </View>
+          <DialogAction
+            p={p}
+            label={current()?.pinned ? "取消固定" : "固定到顶部"}
+            accessibilityLabel={current()?.pinned ? "取消固定" : "固定到顶部"}
+            disabled={busy()}
+            onPress={() => void togglePin()}
+          />
+        </View>
+
+        <View
+          style={{
+            borderRadius: 9,
+            borderWidth: 1,
+            borderColor: p.hairline,
+            paddingHorizontal: 11,
+            paddingVertical: 9,
+            gap: 7,
+          }}
+        >
+          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.danger, fontFamily: FONT_SANS }}>
+            从工作区移除
+          </Text>
+          <Text style={{ fontSize: 10.5, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS }}>
+            {isLocal()
+              ? "只移除 NSH 工作区中的项目登记，不删除磁盘目录与会话文件。"
+              : "只在 NSH 中隐藏这个旧版 PiDeck 项目，不修改旧版 projects.json 或磁盘目录。"}
+          </Text>
+          <If when={!confirming()}>
+            <View style={{ flexDirection: "row", justifyContent: "flex-start" }}>
+              <DialogAction
+                p={p}
+                label="从工作区移除"
+                accessibilityLabel="从工作区移除"
+                danger
+                disabled={busy()}
+                onPress={() => confirming.set(true)}
+              />
+            </View>
+          </If>
+          <If when={confirming()}>
+            <View style={{ gap: 7 }}>
+              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.charcoal, fontFamily: FONT_SANS }}>
+                确认移除「{current()?.name ?? "该项目"}」？会话文件仍保留在磁盘上，重新添加同一目录可恢复。
+              </Text>
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                <DialogAction p={p} label="取消" onPress={() => confirming.set(false)} />
+                <DialogAction
+                  p={p}
+                  label={busy() ? "移除中…" : "确认移除"}
+                  accessibilityLabel="确认移除"
+                  danger
+                  disabled={busy()}
+                  onPress={() => void remove()}
+                />
+              </View>
+            </View>
+          </If>
+        </View>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: 8,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderTopWidth: 1,
+          borderTopColor: p.hairline,
+          backgroundColor: p.canvasRaised,
+        }}
+      >
+        <DialogAction p={p} label="关闭" accessibilityLabel="关闭项目设置" onPress={close} />
       </View>
     </Dialog>
   );

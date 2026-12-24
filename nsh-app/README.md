@@ -65,7 +65,7 @@ ext/pideck-core/        Rust nshm
   - 首页：聚焦项目总览头部（Git 分支 chip 可打开 Git 面板）、新建会话与继续最近会话两张主动作卡、最近会话列表；Composer 在首页即可直接输入，模型/思考控件会自动进入新会话草稿。
   - 阅读体验：向上翻阅时自动停止跟随并出现「回到最新」悬浮按钮；加载更早消息时保持当前阅读位置；只读归档会话禁用 Composer 并给出明确横幅。
 - **NSH 独立工作区**：
-  - 本地项目：在「项目」区点「添加目录」登记任意本地文件夹（支持系统文件夹选择器或粘贴路径），显示「本地」标记，会话数按目录内 pi JSONL 统计；移除只从工作区移除登记、不删磁盘、不修改旧 PiDeck 数据。
+  - 本地项目：在「项目」区点「添加目录」登记任意本地文件夹（支持系统文件夹选择器或粘贴路径），显示「本地」标记，会话数按目录内 pi JSONL 统计；项目行右侧「…」打开项目设置，可重命名项目、固定到顶部/取消固定、两步确认从工作区移除。本地项目直接更新 NSH 本地记录，旧版 PiDeck 项目只写名称与固定状态覆盖；移除只从工作区移除或隐藏登记，不删磁盘、不修改旧 `projects.json`。
   - 项目分组：原生分组可包含多个项目目录，可折叠、重命名、增删成员；一个项目归属一个分组；旧项目通过 `hiddenProjectIds` 隐藏复用，不触碰旧 `projects.json`。
   - 固定聊天：在「聊天」区把常用会话固定到顶部（全局固定列表）；下方复用 PiDeck 的 Chat 项目最近会话；「新建聊天」切到 Chat 项目拉起新会话。
   - 设备字段：`workspace.device` 记录本机标识，为后续多桌面设备链接与统一切换预留数据结构。
@@ -88,9 +88,9 @@ $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 nsh check            # TSX 类型检查 + Rust check
 nsh test App.test.tsx  # TSX 无头测试（覆盖三区导航/内容搜索/项目分组/添加目录/分页/只读/快捷键/Enter 发送）
 nsh test Palette.test.tsx  # 命令面板搜索过滤回归测试
-nsh test Features.test.tsx # 设置/ACP 预设/会话导入/ACP session/list 发现导入/权限审批/Git 分支切换+丢弃+暂存提交/会话重命名归档恢复删除端到端无头测试
+nsh test Features.test.tsx # 设置/ACP 预设/会话导入/ACP session/list 发现导入/权限审批/Git 分支切换+丢弃+暂存提交/会话重命名归档恢复删除/项目重命名固定与移除端到端无头测试
 nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
-cd ext\pideck-core; cargo test   # Rust 单元测试（21 passed + 5 个 #[ignore] 开发 smoke：真实会话/索引/导入源/ACP mock 往返/ACP 发现导入 mock）
+cd ext\pideck-core; cargo test   # Rust 单元测试（22 passed + 5 个 #[ignore] 开发 smoke：真实会话/索引/导入源/ACP mock 往返/ACP 发现导入 mock）
 ```
 
 数据目录优先级：`PIDECK_DATA_DIR` 环境变量 > `%APPDATA%\PiDeck` > `%APPDATA%\PiDeck-dev`（旧版 PiDeck 数据只读复用）。
@@ -150,7 +150,7 @@ node scripts/package.mjs --platform linux --arch x64 --version 0.1.0 --build 1 -
 
 ## 第一版边界
 
-- 旧数据只读：项目增删改、分组、固定会话、会话重命名/归档/删除墓碑、设置、ACP 归档与导入会话都只写在 NSH 独立状态目录（不写回旧 `projects.json` 或旧设置）；暂未支持旧项目重命名、Git 远程分支/推送/合并、内置终端（PTY）。
+- 旧数据只读：项目增删改、分组、项目重命名/固定、固定会话、会话重命名/归档/删除墓碑、设置、ACP 归档与导入会话都只写在 NSH 独立状态目录（不写回旧 `projects.json` 或旧设置）；暂未支持 Git 远程分支/推送/合并、内置终端（PTY）。
 - 内容索引当前为内存全文扫描 + JSON 缓存（非 SQLite/倒排索引）；首次全量构建需数十秒，后续由缓存与后台增量刷新加速。
 - ACP 默认审批已支持聊天内交互式确认卡片（允许本次/始终允许/拒绝），中止生成时会自动拒绝挂起请求；外部 ACP `session/list` 发现与导入已接入（导入后通过 `session/load` 恢复续聊，握手阶段重放 `session/load` 历史并自动生成本地归档）；DSH、imagegen/videogen 等其余后端尚未接入。
 - 会话导入为单向只读导入；Cursor/Qoder/ZCode/WorkBuddy/Kimi/Kimi Work/PiDeck 外置目录等来源已实现解析与测试，但本机缺少部分来源的真实数据样本，端到端实跑以 Codex/Claude/OpenCode/MiniMax/豆包工作为主。

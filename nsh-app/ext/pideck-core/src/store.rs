@@ -105,14 +105,25 @@ fn project_entries(root: &Path, ws: &WorkspaceFile) -> Result<Vec<ProjectEntry>,
             .unwrap_or_else(|| "native".to_owned());
         entries.push(ProjectEntry {
             id: project.id.clone(),
-            name: project
-                .name
-                .filter(|n| !n.trim().is_empty())
-                .unwrap_or_else(|| project.id.clone()),
+            name: ws
+                .project_names
+                .get(&project.id)
+                .filter(|name| !name.trim().is_empty())
+                .cloned()
+                .unwrap_or_else(|| {
+                    project
+                        .name
+                        .filter(|n| !n.trim().is_empty())
+                        .unwrap_or_else(|| project.id.clone())
+                }),
             kind,
             path,
             environment,
-            pinned: project.pinned.unwrap_or(false),
+            pinned: ws
+                .project_pins
+                .get(&project.id)
+                .copied()
+                .unwrap_or_else(|| project.pinned.unwrap_or(false)),
             sort_order: project.sort_order.unwrap_or(0),
             last_opened_at: project.last_opened_at,
             origin: "legacy".to_owned(),
@@ -121,11 +132,20 @@ fn project_entries(root: &Path, ws: &WorkspaceFile) -> Result<Vec<ProjectEntry>,
     for project in &ws.local_projects {
         entries.push(ProjectEntry {
             id: project.id.clone(),
-            name: project.name.clone(),
+            name: ws
+                .project_names
+                .get(&project.id)
+                .filter(|name| !name.trim().is_empty())
+                .cloned()
+                .unwrap_or_else(|| project.name.clone()),
             kind: "local".to_owned(),
             path: project.path.clone(),
             environment: "native".to_owned(),
-            pinned: project.pinned,
+            pinned: ws
+                .project_pins
+                .get(&project.id)
+                .copied()
+                .unwrap_or(project.pinned),
             sort_order: project.sort_order,
             last_opened_at: project.last_opened_at,
             origin: "local".to_owned(),
@@ -655,11 +675,27 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
             Ok(json!({ "ok": true }).to_string())
         }
+        "projects.rename" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
+            let ws = workspace::load(state_dir);
+            let exists = project_entries(root, &ws)?.iter().any(|entry| entry.id == id);
+            if !exists {
+                return Err(format!("未知项目：{id}"));
+            }
+            let saved = workspace::rename_project(state_dir, id, name)?;
+            Ok(json!({ "ok": true, "name": saved }).to_string())
+        }
         "projects.pin" => {
             let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
             let pinned = payload.get("pinned").and_then(Value::as_bool).unwrap_or(true);
-            let changed = workspace::set_project_pinned(state_dir, id, pinned)?;
-            Ok(json!({ "ok": changed }).to_string())
+            let ws = workspace::load(state_dir);
+            let exists = project_entries(root, &ws)?.iter().any(|entry| entry.id == id);
+            if !exists {
+                return Err(format!("未知项目：{id}"));
+            }
+            workspace::set_project_pinned(state_dir, id, pinned)?;
+            Ok(json!({ "ok": true }).to_string())
         }
         "projectGroups.create" => {
             let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
@@ -1303,6 +1339,77 @@ mod tests {
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert!(!value["results"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-old")));
         assert!(root.join("session-catalog.json").is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn project_rename_and_pin_overrides_keep_legacy_file_readonly() {
+        let root = fixture();
+        let state = state_for(&root);
+        write_fixture(&root);
+        let before = fs::read_to_string(root.join("projects.json")).unwrap();
+
+        // 旧版项目：重命名与取消固定只写 NSH 工作区覆盖，不改 projects.json。
+        let raw = dispatch_in(&root, &state, "projects.rename", r#"{"id":"p1","name":"  Alpha 改版  "}"#).unwrap();
+        let renamed: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(renamed["name"], json!("Alpha 改版"));
+        assert!(dispatch_in(&root, &state, "projects.rename", r#"{"id":"p1","name":"   "}"#).is_err());
+        assert!(dispatch_in(&root, &state, "projects.rename", r#"{"id":"missing","name":"x"}"#).is_err());
+
+        dispatch_in(&root, &state, "projects.pin", r#"{"id":"p1","pinned":true}"#).unwrap();
+        let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        let projects = value["projects"].as_array().unwrap();
+        let p1 = projects.iter().find(|p| p["id"] == json!("p1")).unwrap();
+        assert_eq!(p1["name"], json!("Alpha 改版"));
+        assert_eq!(p1["pinned"], json!(true));
+        let p2 = projects.iter().find(|p| p["id"] == json!("p2")).unwrap();
+        assert_eq!(p2["pinned"], json!(false));
+        // 固定项目排在未固定项目之前。
+        let first_unpinned = projects.iter().position(|p| p["pinned"] == json!(false)).unwrap_or(projects.len());
+        let last_pinned = projects.iter().rposition(|p| p["pinned"] == json!(true)).unwrap_or(0);
+        assert!(last_pinned < first_unpinned);
+
+        // 旧版项目也能取消固定（覆盖 legacy pinned=true 的 Chat）。
+        dispatch_in(&root, &state, "projects.pin", r#"{"id":"chat","pinned":false}"#).unwrap();
+        let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        let chat = value["projects"].as_array().unwrap().iter().find(|p| p["id"] == json!("chat")).unwrap();
+        assert_eq!(chat["pinned"], json!(false));
+
+        // 本地项目：重命名直接写本地项目记录，固定状态生效。
+        let local_dir = root.join("local-project");
+        fs::create_dir_all(&local_dir).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "projects.add",
+            &json!({ "path": local_dir.to_string_lossy() }).to_string(),
+        )
+        .unwrap();
+        let added: Value = serde_json::from_str(&raw).unwrap();
+        let local_id = added["id"].as_str().unwrap().to_owned();
+        dispatch_in(
+            &root,
+            &state,
+            "projects.rename",
+            &json!({ "id": local_id, "name": "本地改名" }).to_string(),
+        )
+        .unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "projects.pin",
+            &json!({ "id": local_id, "pinned": true }).to_string(),
+        )
+        .unwrap();
+        let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        let local = value["projects"].as_array().unwrap().iter().find(|p| p["id"] == json!(local_id)).unwrap();
+        assert_eq!(local["name"], json!("本地改名"));
+        assert_eq!(local["pinned"], json!(true));
+
+        assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), before);
         let _ = fs::remove_dir_all(&root);
     }
 

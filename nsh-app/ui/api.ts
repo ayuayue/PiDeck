@@ -417,6 +417,7 @@ export interface PideckApi {
   indexRebuild(): Promise<IndexStatus>;
   addProject(path: string, name?: string): Promise<ProjectMutation>;
   removeProject(id: string): Promise<{ ok: boolean }>;
+  renameProject(id: string, name: string): Promise<{ ok: boolean; name: string }>;
   pinProject(id: string, pinned: boolean): Promise<{ ok: boolean }>;
   createProjectGroup(name: string, projectIds: string[]): Promise<{ ok: boolean; id: string }>;
   updateProjectGroup(
@@ -493,6 +494,7 @@ export const coreApi: PideckApi = {
   indexRebuild: () => request<IndexStatus>("index.rebuild"),
   addProject: (path, name) => request<ProjectMutation>("projects.add", { path, ...(name ? { name } : {}) }),
   removeProject: (id) => request<{ ok: boolean }>("projects.remove", { id }),
+  renameProject: (id, name) => request<{ ok: boolean; name: string }>("projects.rename", { id, name }),
   pinProject: (id, pinned) => request<{ ok: boolean }>("projects.pin", { id, pinned }),
   createProjectGroup: (name, projectIds) =>
     request<{ ok: boolean; id: string }>("projectGroups.create", { name, projectIds }),

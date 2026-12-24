@@ -114,4 +114,22 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("提交");
   await app.waitUntil(() => app.texts().includes("干净"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().some((text) => text.includes("fixture: commit all")), { timeout: 4000 });
+
+  // 项目设置：重命名 → 固定到顶部 → 取消固定 → 两步确认移除（不删磁盘目录）
+  await app.press("label:项目设置 Alpha");
+  await app.waitUntil(() => app.shows("label:保存名称"), { timeout: 4000 });
+  await app.type("text:输入新的项目名称", "Alpha 改版");
+  await app.press("label:保存名称");
+  await app.waitUntil(() => app.texts().includes("项目名称已保存"), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:项目设置 Alpha 改版"), { timeout: 4000 });
+  await app.press("label:固定到顶部");
+  await app.waitUntil(() => app.shows("label:取消固定"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("已固定项目到顶部"), { timeout: 4000 });
+  await app.press("label:取消固定");
+  await app.waitUntil(() => app.shows("label:固定到顶部"), { timeout: 4000 });
+  await app.press("label:从工作区移除");
+  await app.waitUntil(() => app.shows("label:确认移除"), { timeout: 4000 });
+  await app.press("label:确认移除");
+  await app.waitUntil(() => !app.shows("label:项目设置 Alpha 改版"), { timeout: 4000 });
+  await app.waitUntil(() => !app.texts().includes("Alpha 改版"), { timeout: 4000 });
 });

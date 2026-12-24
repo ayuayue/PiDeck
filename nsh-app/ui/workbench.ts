@@ -123,7 +123,12 @@ export interface Workbench {
   archiveSession: (session: Session, archived: boolean) => Promise<void>;
   deleteSession: (session: Session) => Promise<void>;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
-  removeProjectById: (id: string) => Promise<void>;
+  removeProjectById: (id: string) => Promise<boolean>;
+  projectDialog: Signal<{ projectId: string } | null>;
+  openProjectDialog: (project: Project) => void;
+  closeProjectDialog: () => void;
+  renameProject: (project: Project, name: string) => Promise<boolean>;
+  pinProject: (project: Project, pinned: boolean) => Promise<void>;
   createGroup: (name: string, projectIds: string[]) => Promise<boolean>;
   updateGroup: (id: string, name: string, projectIds: string[]) => Promise<boolean>;
   deleteGroup: (id: string) => Promise<void>;
@@ -309,6 +314,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const archivedLoading = signal(false);
   const archivedOpen = signal(false);
   const sessionDialog = signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
+  const projectDialog = signal<{ projectId: string } | null>(null);
   const knownSessions = signal<Record<string, Session>>({});
   const device = signal<WorkspaceDevice | null>(null);
   const scope = signal<WorkspaceScope>("projects");
@@ -1609,7 +1615,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
-  async function removeProjectById(id: string) {
+  async function removeProjectById(id: string): Promise<boolean> {
     try {
       await api.removeProject(id);
       const response = await syncWorkspace();
@@ -1621,10 +1627,55 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
           goHome();
         }
       }
+      if (projectDialog()?.projectId === id) projectDialog.set(null);
       showToast("已从工作区移除项目", "success");
       void loadGlobalAndPinned();
       void loadChatSessions();
+      return true;
     } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return false;
+    }
+  }
+
+  function openProjectDialog(project: Project) {
+    projectDialog.set({ projectId: project.id });
+  }
+
+  function closeProjectDialog() {
+    projectDialog.set(null);
+  }
+
+  async function renameProject(project: Project, rawName: string): Promise<boolean> {
+    const name = rawName.trim();
+    if (!name) {
+      showToast("项目名称不能为空", "danger");
+      return false;
+    }
+    try {
+      const res = await api.renameProject(project.id, name);
+      const renamed = projects().map((item) => (item.id === project.id ? { ...item, name: res.name } : item));
+      projects.set(renamed);
+      showToast("已重命名项目", "success");
+      return true;
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return false;
+    }
+  }
+
+  async function pinProject(project: Project, pinned: boolean): Promise<void> {
+    const previous = projects();
+    const optimistic = previous
+      .map((item) => (item.id === project.id ? { ...item, pinned } : item))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.sortOrder - b.sortOrder);
+    projects.set(optimistic);
+    try {
+      await api.pinProject(project.id, pinned);
+      await syncWorkspace();
+      showToast(pinned ? "已固定项目到顶部" : "已取消固定项目", "success");
+    } catch (e) {
+      projects.set(previous);
       showToast(errorMessage(e), "danger");
     }
   }
@@ -2072,6 +2123,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     deleteSession,
     addLocalProject,
     removeProjectById,
+    projectDialog,
+    openProjectDialog,
+    closeProjectDialog,
+    renameProject,
+    pinProject,
     createGroup,
     updateGroup,
     deleteGroup,

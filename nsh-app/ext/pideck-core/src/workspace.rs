@@ -88,6 +88,12 @@ pub struct WorkspaceFile {
     /// 从侧栏隐藏的旧版 PiDeck 项目 id（不修改旧 projects.json）。
     #[serde(default)]
     pub hidden_project_ids: Vec<String>,
+    /// 项目显示名称覆盖（旧版 PiDeck 项目不改 projects.json，本地目录会直接更新）。
+    #[serde(default)]
+    pub project_names: HashMap<String, String>,
+    /// 项目固定状态覆盖（任意项目都写在 NSH 工作区）。
+    #[serde(default)]
+    pub project_pins: HashMap<String, bool>,
 }
 
 fn default_version() -> u32 {
@@ -106,6 +112,8 @@ impl Default for WorkspaceFile {
             archived_sessions: Vec::new(),
             deleted_sessions: Vec::new(),
             hidden_project_ids: Vec::new(),
+            project_names: HashMap::new(),
+            project_pins: HashMap::new(),
         }
     }
 }
@@ -404,13 +412,43 @@ pub fn delete_session(state_dir: &Path, session_id: &str) -> Result<(), String> 
     save(state_dir, &workspace)
 }
 
+/// 重命名项目：本地目录直接更新名称，旧版 PiDeck 项目只写 NSH 名称覆盖。
+pub fn rename_project(state_dir: &Path, project_id: &str, name: &str) -> Result<String, String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let project_id = project_id.trim();
+    if project_id.is_empty() {
+        return Err("项目 id 不能为空".to_owned());
+    }
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("项目名称不能为空".to_owned());
+    }
+    if name.chars().count() > 100 {
+        return Err("项目名称过长（最多 100 个字符）".to_owned());
+    }
+    let mut workspace = load(state_dir);
+    if let Some(local) = workspace.local_projects.iter_mut().find(|project| project.id == project_id) {
+        local.name = name.to_owned();
+        workspace.project_names.remove(project_id);
+    } else {
+        workspace.project_names.insert(project_id.to_owned(), name.to_owned());
+    }
+    save(state_dir, &workspace)?;
+    Ok(name.to_owned())
+}
+
+/// 固定 / 取消固定项目；固定后项目列表会把它排到前面。
 pub fn set_project_pinned(state_dir: &Path, project_id: &str, pinned: bool) -> Result<bool, String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut workspace = load(state_dir);
-    let Some(project) = workspace.local_projects.iter_mut().find(|project| project.id == project_id) else {
+    let project_id = project_id.trim();
+    if project_id.is_empty() {
         return Ok(false);
-    };
-    project.pinned = pinned;
+    }
+    let mut workspace = load(state_dir);
+    workspace.project_pins.insert(project_id.to_owned(), pinned);
+    if let Some(project) = workspace.local_projects.iter_mut().find(|project| project.id == project_id) {
+        project.pinned = pinned;
+    }
     save(state_dir, &workspace)?;
     Ok(true)
 }

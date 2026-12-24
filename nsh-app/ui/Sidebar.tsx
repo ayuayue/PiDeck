@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CircleAlert,
   Clock,
+  Ellipsis,
   Folder,
   FolderKanban,
   FolderOpen,
@@ -28,7 +29,7 @@ import {
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import type { Palette } from "./theme";
 import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
-import { AddProjectDialog, GroupDialog } from "./WorkspaceDialogs";
+import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
 import { groupSessionsByDate, type WorkspaceScope } from "./workbench";
 import type { Workbench } from "./workbench";
 import { Dot, IconButton, Pill, Spinner, tip } from "./widgets";
@@ -621,9 +622,11 @@ function ProjectRow(props: {
 }) {
   const wb = props.wb;
   const p = props.p;
-  const project = props.project;
-  const selected = () => wb.selectedProjectId() === project.id && wb.view() === "home";
-  const missing = () => !project.exists && project.kind !== "chat";
+  const projectId = props.project.id;
+  const fallback = props.project;
+  const project = () => wb.projects().find((item) => item.id === projectId) ?? fallback;
+  const selected = () => wb.selectedProjectId() === projectId && wb.view() === "home";
+  const missing = () => !project().exists && project().kind !== "chat";
   return (
     <View
       hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
@@ -643,9 +646,9 @@ function ProjectRow(props: {
         role="button"
         focusable
         accessible
-        accessibilityLabel={`项目 ${project.name}`}
-        tooltip={tip(p, `${project.path || "PiDeck Chat"}\n${project.sessionCount} 个会话${project.origin === "local" ? " · 本地目录" : ""}`)}
-        onPress={() => wb.selectProject(project.id)}
+        accessibilityLabel={`项目 ${project().name}`}
+        tooltip={tip(p, `${project().path || "PiDeck Chat"}\n${project().sessionCount} 个会话${project().origin === "local" ? " · 本地目录" : ""}`)}
+        onPress={() => wb.selectProject(projectId)}
         style={{
           flex: 1,
           minWidth: 0,
@@ -673,9 +676,9 @@ function ProjectRow(props: {
                 numberOfLines: 1,
               }}
             >
-              {project.name}
+              {project().name}
             </Text>
-            <If when={project.origin === "local"}>
+            <If when={project().origin === "local"}>
               <View
                 style={{
                   paddingHorizontal: 5,
@@ -692,23 +695,23 @@ function ProjectRow(props: {
             <If when={missing()}>
               <Icon icon={CircleAlert} size={11} style={{ color: p.warning }} />
             </If>
-            <If when={project.pinned}>
+            <If when={project().pinned}>
               <Icon icon={Pin} size={10} style={{ color: p.warning }} />
             </If>
           </View>
           <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-            {missing() ? "目录不存在" : `${tailPath(project.path, 26)} · ${project.sessionCount} 个会话`}
+            {missing() ? "目录不存在" : `${tailPath(project().path, 26)} · ${project().sessionCount} 个会话`}
           </Text>
         </View>
       </View>
       <IconButton
         p={p}
-        icon={X}
+        icon={Ellipsis}
         size={22}
         iconSize={12}
-        tooltip="从工作区移除（不删除磁盘文件）"
-        accessibilityLabel={`移除项目 ${project.name}`}
-        onPress={() => void wb.removeProjectById(project.id)}
+        tooltip="项目设置（重命名 / 固定 / 移除）"
+        accessibilityLabel={`项目设置 ${project().name}`}
+        onPress={() => wb.openProjectDialog(project())}
       />
     </View>
   );
@@ -1224,6 +1227,9 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
       </If>
       <If when={dialog() === "group"}>
         {() => <GroupDialog wb={wb} p={p} group={editingGroup()} onClose={closeDialog} />}
+      </If>
+      <If when={!!wb.projectDialog()}>
+        {() => <ProjectDialog wb={wb} p={p} />}
       </If>
     </View>
   );

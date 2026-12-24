@@ -722,10 +722,19 @@ const api: PideckApi = {
     for (const group of projectGroups) group.projectIds = group.projectIds.filter((pid) => pid !== id);
     return { ok: true };
   },
+  renameProject: async (id, name) => {
+    const clean = name.trim();
+    if (!clean) throw new Error("项目名称不能为空");
+    const found = projects.find((project) => project.id === id);
+    if (!found) throw new Error(`未知项目：${id}`);
+    found.name = clean;
+    return { ok: true, name: clean };
+  },
   pinProject: async (id, pinned) => {
     const found = projects.find((project) => project.id === id);
-    if (found && found.origin === "local") found.pinned = pinned;
-    return { ok: !!found };
+    if (!found) throw new Error(`未知项目：${id}`);
+    found.pinned = pinned;
+    return { ok: true };
   },
   createProjectGroup: async (name, projectIds) => {
     if (!name.trim()) throw new Error("分组名称不能为空");
