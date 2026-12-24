@@ -1,0 +1,912 @@
+import { Scroll, Text, View } from "nsh";
+import { Editor, Tab, Tabs } from "nsh/base";
+import { Icon } from "./icon";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  FileCode,
+  FileJson,
+  FileText,
+  Folder,
+  FolderOpen,
+  GitBranch,
+  GitCommit,
+  Info,
+  RefreshCw,
+  X,
+} from "nsh-icon-lucide";
+import type { FileEntry, GitFile } from "./api";
+import type { Palette } from "./theme";
+import { FONT_MONO, FONT_SANS, tailPath } from "./theme";
+import type { DrawerTab, Workbench } from "./workbench";
+import { IconButton, Pill, Spinner, tip } from "./widgets";
+
+function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function fileIcon(name: string): any {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".json") || lower.endsWith(".jsonl")) return FileJson;
+  if (
+    [".ts", ".tsx", ".js", ".jsx", ".rs", ".go", ".py", ".css", ".html", ".toml", ".yaml", ".yml", ".sh", ".mjs", ".cjs"].some(
+      (ext) => lower.endsWith(ext),
+    )
+  ) {
+    return FileCode;
+  }
+  return FileText;
+}
+
+function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: number }) {
+  const wb = props.wb;
+  const p = props.p;
+  const path = props.path;
+  const depth = props.depth;
+  const entries = () => wb.files.tree()[path] ?? [];
+
+  return (
+    <Each of={entries()} key={(entry) => entry.path}>
+      {(entry) => {
+        const value = entry();
+        const expanded = () => !!wb.files.expanded()[value.path];
+        const selected = () => wb.files.previewPath() === value.path;
+        const pad = 8 + depth * 14;
+        if (value.isDir) {
+          return (
+            <View style={{ gap: 0 }}>
+              <View
+                role="button"
+                accessible
+                accessibilityLabel={`目录 ${value.name}`}
+                onPress={() => wb.toggleDir(value.path)}
+                style={{
+                  height: 27,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  paddingLeft: pad,
+                  paddingRight: 8,
+                  borderRadius: 5,
+                }}
+                hoverStyle={{ backgroundColor: p.ashHover }}
+                activeStyle={{ backgroundColor: p.ashActive }}
+              >
+                <Icon
+                  icon={expanded() ? ChevronDown : ChevronRight}
+                  size={12}
+                  style={{ color: p.mist, flexShrink: 0 }}
+                />
+                <Icon
+                  icon={expanded() ? FolderOpen : Folder}
+                  size={14}
+                  style={{ color: expanded() ? p.ink : p.graphite, flexShrink: 0 }}
+                />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 12.5,
+                    lineHeight: 17,
+                    fontWeight: expanded() ? 600 : 500,
+                    color: expanded() ? p.inkStrong : p.charcoal,
+                    numberOfLines: 1,
+                  }}
+                >
+                  {value.name}
+                </Text>
+              </View>
+              <If when={expanded()}>
+                {() => (
+                  <View style={{ gap: 0 }}>
+                    <If
+                      when={wb.files.loadingDir() === value.path}
+                      else={
+                        <If when={wb.files.tree()[value.path] !== undefined}>
+                          {() => (
+                            <TreeLevel wb={wb} p={p} path={value.path} depth={depth + 1} />
+                          )}
+                        </If>
+                      }
+                    >
+                      {() => (
+                        <View
+                          style={{
+                            height: 26,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 6,
+                            paddingLeft: pad + 17,
+                          }}
+                        >
+                          <Spinner p={p} size={11} />
+                          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>加载中…</Text>
+                        </View>
+                      )}
+                    </If>
+                  </View>
+                )}
+              </If>
+            </View>
+          );
+        }
+        return (
+          <View
+            role="button"
+            accessible
+            accessibilityLabel={`文件 ${value.name}`}
+            tooltip={tip(p, value.path)}
+            onPress={() => void wb.openFile(value.path)}
+            style={{
+              height: 27,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              paddingLeft: pad + 17,
+              paddingRight: 8,
+              borderRadius: 5,
+              backgroundColor: selected() ? p.ashActive : "transparent",
+            }}
+            hoverStyle={{ backgroundColor: selected() ? p.ashActive : p.ashHover }}
+            activeStyle={{ backgroundColor: p.ashActive }}
+          >
+            <Icon
+              icon={fileIcon(value.name)}
+              size={13}
+              style={{ color: selected() ? p.ink : p.graphite, flexShrink: 0 }}
+            />
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 12.5,
+                lineHeight: 17,
+                fontWeight: selected() ? 600 : 400,
+                color: selected() ? p.inkStrong : p.charcoal,
+                numberOfLines: 1,
+              }}
+            >
+              {value.name}
+            </Text>
+          </View>
+        );
+      }}
+    </Each>
+  );
+}
+
+function FilesTab(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const project = wb.selectedProject;
+  const previewPath = wb.files.previewPath;
+  const preview = wb.files.preview;
+
+  return (
+    <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+      <If
+        when={previewPath() !== null}
+        else={
+          <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+            <View
+              style={{
+                height: 34,
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 12,
+              }}
+            >
+              <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
+                {project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
+              </Text>
+              <IconButton
+                p={p}
+                icon={RefreshCw}
+                size={24}
+                iconSize={12}
+                tooltip="刷新文件树"
+                onPress={() => wb.refreshFiles()}
+              />
+            </View>
+
+            <If when={!!wb.files.error()}>
+              {() => (
+                <View
+                  style={{
+                    marginHorizontal: 10,
+                    marginBottom: 8,
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    gap: 6,
+                    backgroundColor: p.dangerBg,
+                    borderRadius: 7,
+                    paddingHorizontal: 8,
+                    paddingVertical: 6,
+                  }}
+                >
+                  <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+                  <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{wb.files.error()}</Text>
+                </View>
+              )}
+            </If>
+
+            <Scroll style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ paddingHorizontal: 6, paddingBottom: 12, gap: 0 }}>
+                <If
+                  when={wb.files.tree()[""] !== undefined}
+                  else={
+                    <If when={wb.files.loadingDir() === ""}>
+                      {() => (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 12 }}>
+                          <Spinner p={p} size={13} />
+                          <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在读取目录…</Text>
+                        </View>
+                      )}
+                    </If>
+                  }
+                >
+                  {() => <TreeLevel wb={wb} p={p} path="" depth={0} />}
+                </If>
+                <If when={(wb.files.tree()[""]?.length ?? 0) === 0 && wb.files.tree()[""] !== undefined}>
+                  <Text style={{ paddingHorizontal: 10, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.mist }}>
+                    目录为空。
+                  </Text>
+                </If>
+              </View>
+            </Scroll>
+          </View>
+        }
+      >
+        {() => (
+          <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+            {/* 预览头部 */}
+            <View
+              style={{
+                height: 36,
+                flexShrink: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 10,
+                borderBottomWidth: 1,
+                borderBottomColor: p.hairline,
+              }}
+            >
+              <IconButton
+                p={p}
+                icon={ArrowLeft}
+                size={24}
+                iconSize={13}
+                tooltip="返回文件树"
+                onPress={() => wb.closePreview()}
+              />
+              <View style={{ flex: 1, minWidth: 0, gap: 0 }}>
+                <Text style={{ fontSize: 12.5, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
+                  {preview()?.name ?? tailPath(previewPath() ?? "", 1)}
+                </Text>
+                <Text style={{ fontSize: 10.5, lineHeight: 13, color: p.mist, numberOfLines: 1 }}>
+                  {preview() ? formatBytes(preview()?.size ?? 0) : ""}
+                </Text>
+              </View>
+              <If when={!!preview()?.truncated}>
+                <Pill p={p} tone="warning">
+                  已截断
+                </Pill>
+              </If>
+            </View>
+
+            <View style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}>
+              <If
+                when={wb.files.loadingFile()}
+                else={
+                  <If when={!!wb.files.fileError()}>
+                    {() => (
+                      <View style={{ padding: 16, flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+                        <Icon icon={CircleAlert} size={15} style={{ color: p.danger, marginTop: 2 }} />
+                        <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
+                          {wb.files.fileError()}
+                        </Text>
+                      </View>
+                    )}
+                  </If>
+                }
+              >
+                {() => (
+                  <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 }}>
+                    <Spinner p={p} />
+                    <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取文件…</Text>
+                  </View>
+                )}
+              </If>
+              <If when={!wb.files.loadingFile() && !wb.files.fileError() && preview() !== null}>
+                {() => (
+                  <If
+                    when={preview()?.binary}
+                    else={
+                      <View style={{ flex: 1, minHeight: 0 }}>
+                        <Editor
+                          value={preview()?.content ?? ""}
+                          language={preview()?.name ?? "text"}
+                          readOnly
+                          lineNumbers
+                          softWrap
+                          folding={false}
+                          activeLine={false}
+                          fontSize={12.5}
+                          lineHeight={20}
+                          fontFamily={FONT_MONO}
+                          style={{
+                            flex: 1,
+                            minHeight: 0,
+                            backgroundColor: p.paper,
+                          }}
+                        />
+                      </View>
+                    }
+                  >
+                    {() => (
+                      <View style={{ padding: 16, gap: 8 }}>
+                        <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.inkStrong }}>
+                          二进制文件，无法预览
+                        </Text>
+                        <Text style={{ fontSize: 12, lineHeight: 18, color: p.graphite }}>
+                          {preview()?.name} · {formatBytes(preview()?.size ?? 0)}
+                        </Text>
+                      </View>
+                    )}
+                  </If>
+                )}
+              </If>
+            </View>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function statusColor(code: string, p: Palette): string {
+  if (code === "M") return p.warning;
+  if (code === "A") return p.success;
+  if (code === "D") return p.danger;
+  if (code === "R" || code === "C") return p.info;
+  if (code === "?" || code === "!") return p.mist;
+  return p.graphite;
+}
+
+function diffLineColor(line: string, p: Palette): { color: string; bg?: string; weight?: number } {
+  if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("rename ")) {
+    return { color: p.slate, weight: 600 };
+  }
+  if (line.startsWith("@@")) return { color: p.info, bg: "rgba(29,78,216,0.06)" };
+  if (line.startsWith("+")) return { color: p.success, bg: p.successBg };
+  if (line.startsWith("-")) return { color: p.danger, bg: p.dangerBg };
+  return { color: p.charcoal };
+}
+
+function DiffView(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const selected = () => wb.git.selectedPath() ?? "";
+  const diff = () => {
+    const raw = wb.git.diff() ?? "";
+    const lines = raw.split(/\r?\n/);
+    if (lines.length > 1600) return lines.slice(0, 1600);
+    return lines;
+  };
+
+  return (
+    <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+      <View
+        style={{
+          height: 36,
+          flexShrink: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
+        }}
+      >
+        <IconButton
+          p={p}
+          icon={ArrowLeft}
+          size={24}
+          iconSize={13}
+          tooltip="返回变更列表"
+          onPress={() => {
+            wb.git.selectedPath.set(null);
+            wb.git.diff.set("");
+          }}
+        />
+        <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }} tooltip={tip(p, selected())}>
+          {selected()}
+        </Text>
+        <If when={wb.git.diffLoading()}>
+          {() => <Spinner p={p} size={12} />}
+        </If>
+        <IconButton
+          p={p}
+          icon={RefreshCw}
+          size={24}
+          iconSize={12}
+          tooltip="刷新 diff"
+          onPress={() => void wb.selectGitFile(selected())}
+        />
+      </View>
+
+      <If when={!!wb.git.diffError()}>
+        {() => (
+          <View style={{ padding: 12, flexDirection: "row", gap: 7, alignItems: "flex-start" }}>
+            <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+            <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: p.danger }}>{wb.git.diffError()}</Text>
+          </View>
+        )}
+      </If>
+
+      <Scroll style={{ flex: 1, minHeight: 0 }}>
+        <View style={{ paddingVertical: 8, backgroundColor: p.paper, minWidth: "100%" }}>
+          <If
+            when={!wb.git.diffLoading() && !wb.git.diffError() && (wb.git.diff() ?? "").trim().length === 0}
+            else={
+              <Each of={diff()} key={(line, index) => `${index}-${line.slice(0, 24)}`}>
+                {(line, index) => {
+                  const style = () => diffLineColor(line(), p);
+                  return (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        paddingHorizontal: 10,
+                        backgroundColor: style().bg,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          width: 30,
+                          flexShrink: 0,
+                          fontSize: 10.5,
+                          lineHeight: 17,
+                          fontFamily: FONT_MONO,
+                          color: p.mist,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {index() + 1}
+                      </Text>
+                      <Text
+                        style={{
+                          flex: 1,
+                          fontSize: 11.5,
+                          lineHeight: 17,
+                          fontFamily: FONT_MONO,
+                          color: style().color,
+                          fontWeight: style().weight ?? 400,
+                        }}
+                      >
+                        {line() || " "}
+                      </Text>
+                    </View>
+                  );
+                }}
+              </Each>
+            }
+          >
+            {() => (
+              <Text style={{ paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.mist }}>
+                没有可显示的 diff 内容。
+              </Text>
+            )}
+          </If>
+          <If when={diff().length >= 1600}>
+            <Text style={{ paddingHorizontal: 12, paddingVertical: 8, fontSize: 11, lineHeight: 15, color: p.warning }}>
+              diff 过长，仅显示前 1600 行。
+            </Text>
+          </If>
+        </View>
+      </Scroll>
+    </View>
+  );
+}
+
+function GitTab(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const selected = wb.git.selectedPath;
+  return (
+    <If when={!!selected()} else={<GitList wb={wb} p={p} />}>
+      {() => <DiffView wb={wb} p={p} />}
+    </If>
+  );
+}
+
+function GitList(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const status = wb.git.status;
+  const project = wb.selectedProject;
+
+  return (
+    <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+      <View
+        style={{
+          height: 34,
+          flexShrink: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: 12,
+        }}
+      >
+        <Icon icon={GitBranch} size={13} style={{ color: p.graphite }} />
+        <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
+          {status()?.isRepo ? status()?.branch || "HEAD" : "Git"}
+        </Text>
+        <IconButton
+          p={p}
+          icon={RefreshCw}
+          size={24}
+          iconSize={12}
+          tooltip="刷新 Git 状态"
+          onPress={() => void wb.refreshGit()}
+        />
+      </View>
+
+      <If when={!!wb.git.error()}>
+        {() => (
+          <View
+            style={{
+              marginHorizontal: 10,
+              marginBottom: 8,
+              flexDirection: "row",
+              alignItems: "flex-start",
+              gap: 6,
+              backgroundColor: p.dangerBg,
+              borderRadius: 7,
+              paddingHorizontal: 8,
+              paddingVertical: 6,
+            }}
+          >
+            <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+            <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
+              {wb.git.error()}
+            </Text>
+          </View>
+        )}
+      </If>
+
+      <If
+        when={!wb.git.loading() || status() !== null}
+        else={
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 14 }}>
+            <Spinner p={p} size={13} />
+            <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在检查 Git 状态…</Text>
+          </View>
+        }
+      >
+        {() => (
+          <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+            <If
+              when={status()?.isRepo}
+              else={
+                <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 4 }}>
+                  <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>
+                    {project()?.kind === "chat" ? "聊天会话项目没有本地工作目录。" : "当前目录不是 Git 仓库。"}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.mist }}>
+                    {project()?.path ?? ""}
+                  </Text>
+                </View>
+              }
+            >
+              {() => (
+                <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+                  <View
+                    style={{
+                      marginHorizontal: 10,
+                      marginBottom: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      borderRadius: 8,
+                      backgroundColor: p.paper,
+                      borderWidth: 1,
+                      borderColor: p.hairline,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <Icon icon={GitCommit} size={14} style={{ color: p.graphite }} />
+                    <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, color: p.slate, numberOfLines: 1 }}>
+                      未提交变更
+                    </Text>
+                    <If when={status()?.clean}>
+                      {() => (
+                        <Pill p={p} tone="success">
+                          干净
+                        </Pill>
+                      )}
+                    </If>
+                    <If when={!status()?.clean}>
+                      {() => (
+                        <Pill p={p} tone="warning">
+                          {status()?.files.length ?? 0} 项
+                        </Pill>
+                      )}
+                    </If>
+                  </View>
+
+                  <Scroll style={{ flex: 1, minHeight: 0 }}>
+                    <View style={{ paddingHorizontal: 6, paddingBottom: 12, gap: 1 }}>
+                      <If
+                        when={(status()?.files.length ?? 0) > 0}
+                        else={
+                          <View style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
+                            <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>
+                              工作区干净，没有未提交的改动。
+                            </Text>
+                          </View>
+                        }
+                      >
+                        {() => (
+                          <Each of={status()?.files ?? []} key={(file) => `${file.path}:${file.index}:${file.worktree}`}>
+                            {(file) => {
+                              const value: GitFile = file();
+                              const code = (value.worktree !== " " && value.worktree !== "?" ? value.worktree : value.index || value.worktree || "M").trim() || "M";
+                              const color = statusColor(code === "?" ? "?" : code[0] ?? code, p);
+                              return (
+                                <View
+                                  role="button"
+                                  accessible
+                                  accessibilityLabel={`查看 ${value.path} 的 diff`}
+                                  tooltip={tip(p, value.path)}
+                                  onPress={() => void wb.selectGitFile(value.path)}
+                                  style={{
+                                    minHeight: 28,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 8,
+                                    paddingHorizontal: 8,
+                                    paddingVertical: 4,
+                                    borderRadius: 5,
+                                  }}
+                                  hoverStyle={{ backgroundColor: p.ashHover }}
+                                  activeStyle={{ backgroundColor: p.ashActive }}
+                                >
+                                  <View
+                                    style={{
+                                      width: 18,
+                                      height: 18,
+                                      borderRadius: 4,
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      backgroundColor: p.ash,
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    <Text
+                                      style={{
+                                        fontSize: 10.5,
+                                        lineHeight: 12,
+                                        fontWeight: 700,
+                                        fontFamily: FONT_MONO,
+                                        color,
+                                      }}
+                                    >
+                                      {code.charAt(0)}
+                                    </Text>
+                                  </View>
+                                  <Text
+                                    style={{
+                                      flex: 1,
+                                      fontSize: 12,
+                                      lineHeight: 17,
+                                      color: p.charcoal,
+                                      numberOfLines: 1,
+                                    }}
+                                  >
+                                    {value.path}
+                                  </Text>
+                                  <ChevronRight_ size={12} color={p.mist} />
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        )}
+                      </If>
+                    </View>
+                  </Scroll>
+                </View>
+              )}
+            </If>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function ChevronRight_(props: { size: number; color: string }) {
+  return <Icon icon={ChevronRight} size={props.size} style={{ color: props.color }} />;
+}
+
+function InfoRow(props: { p: Palette; label: string; value: string; mono?: boolean }) {
+  const p = props.p;
+  return (
+    <View style={{ gap: 3, paddingVertical: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
+      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+        {props.label}
+      </Text>
+      <Text
+        style={{
+          fontSize: 12,
+          lineHeight: 18,
+          color: p.charcoal,
+          fontFamily: props.mono ? FONT_MONO : FONT_SANS,
+        }}
+      >
+        {props.value || "—"}
+      </Text>
+    </View>
+  );
+}
+
+function ContextTab(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const project = wb.selectedProject;
+  const session = wb.selectedSession;
+  const model = wb.chat.model;
+  const pi = wb.pi;
+  const engineState = wb.chat.status;
+  const engineSession = wb.chat.sessionFile;
+
+  return (
+    <Scroll style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 18, gap: 10 }}>
+        <View style={{ gap: 0 }}>
+          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite, marginBottom: 8 }}>
+            当前上下文
+          </Text>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2 }}>
+            <InfoRow p={p} label="项目" value={project()?.name ?? ""} />
+            <InfoRow p={p} label="工作目录" value={project()?.path ?? ""} mono />
+            <InfoRow p={p} label="会话" value={session()?.title ?? (wb.view() === "new" ? "新会话（尚未发送）" : "未选择会话")} />
+            <InfoRow p={p} label="会话文件" value={session()?.filePath ?? engineSession() ?? ""} mono />
+            <InfoRow p={p} label="模型" value={model() ? `${model()?.provider} / ${model()?.name}` : session()?.model ?? ""} />
+            <InfoRow p={p} label="思考强度" value={wb.chat.thinkingLevel() ?? ""} />
+            <InfoRow p={p} label="引擎状态" value={engineState() || "idle"} />
+          </View>
+        </View>
+
+        <View style={{ gap: 0 }}>
+          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite, marginBottom: 8 }}>
+            pi 运行时
+          </Text>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2 }}>
+            <InfoRow p={p} label="状态" value={pi() ? (pi()?.available ? `可用 · ${pi()?.version}` : "未找到 pi CLI") : "检测中"} />
+            <InfoRow p={p} label="命令" value={pi()?.command ?? ""} mono />
+            <InfoRow p={p} label="Agent 目录" value={pi()?.agentDir ?? ""} mono />
+          </View>
+        </View>
+
+        <View style={{ gap: 0 }}>
+          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite, marginBottom: 8 }}>
+            应用
+          </Text>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2 }}>
+            <InfoRow p={p} label="应用" value={wb.info()?.name ? `${wb.info()?.name} ${wb.info()?.version ?? ""}` : "PiDeck"} />
+            <InfoRow p={p} label="外壳" value="NSH（Native Shell）· Ink Workbench" />
+            <InfoRow p={p} label="主题" value={wb.scheme() === "dark" ? "深色" : "浅色"} />
+            <InfoRow p={p} label="数据目录" value={wb.info()?.dataDir ?? ""} mono />
+          </View>
+        </View>
+      </View>
+    </Scroll>
+  );
+}
+
+export function Drawer(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const tab = wb.drawerTab;
+  const tabs: { id: DrawerTab; label: string; icon: any }[] = [
+    { id: "files", label: "文件", icon: FolderOpen },
+    { id: "git", label: "Git", icon: GitBranch },
+    { id: "context", label: "上下文", icon: Info },
+  ];
+
+  return (
+    <View
+      style={{
+        width: "100%",
+        height: "100%",
+        minHeight: 0,
+        flexDirection: "column",
+        backgroundColor: p.canvasRaised,
+      }}
+    >
+      <View
+        style={{
+          height: 46,
+          flexShrink: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          paddingLeft: 6,
+          paddingRight: 8,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
+        }}
+      >
+        <Tabs
+          orientation="horizontal"
+          indicatorStyle={{ height: 2, backgroundColor: p.ink, bottom: 0 }}
+          style={{ flex: 1, flexDirection: "row", alignItems: "stretch", height: 46 }}
+        >
+          <Each of={tabs} key={(item) => item.id}>
+            {(item) => {
+              const selected = () => tab() === item().id;
+              return (
+                <Tab
+                  selected={selected()}
+                  onPress={() => wb.setDrawerTab(item().id)}
+                  style={{
+                    height: 46,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    paddingHorizontal: 10,
+                    justifyContent: "center",
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <Icon
+                      icon={item().icon}
+                      size={13}
+                      style={{ color: selected() ? p.ink : p.graphite }}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        lineHeight: 17,
+                        fontWeight: selected() ? 600 : 500,
+                        color: selected() ? p.inkStrong : p.graphite,
+                      }}
+                    >
+                      {item().label}
+                    </Text>
+                  </View>
+                </Tab>
+              );
+            }}
+          </Each>
+        </Tabs>
+        <IconButton
+          p={p}
+          icon={X}
+          size={26}
+          iconSize={14}
+          tooltip="关闭抽屉"
+          accessibilityLabel="关闭抽屉"
+          onPress={() => wb.toggleDrawer()}
+        />
+      </View>
+
+      <View style={{ flex: 1, minHeight: 0 }}>
+        <If when={tab() === "files"}>
+          {() => <FilesTab wb={wb} p={p} />}
+        </If>
+        <If when={tab() === "git"}>
+          {() => <GitTab wb={wb} p={p} />}
+        </If>
+        <If when={tab() === "context"}>
+          {() => <ContextTab wb={wb} p={p} />}
+        </If>
+      </View>
+    </View>
+  );
+}

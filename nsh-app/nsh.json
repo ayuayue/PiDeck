@@ -1,0 +1,117 @@
+{
+  "name": "PiDeck",
+  "id": "com.ayuayue.pi-desktop",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "system",
+  "icon": "assets/pideck-app-icon.png",
+  "macos": {
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.developer-tools",
+      "NSLocalNetworkUsageDescription": "PiDeck connects to AI model services and servers on your local network, including SSH hosts opened in the terminal."
+    }
+  },
+  "theme": {
+    "cssVars": {
+      "theme": {
+        "radius": "8px",
+        "font-sans": "\"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei UI\", \"Noto Sans SC\", system-ui, sans-serif",
+        "font-mono": "\"Cascadia Mono\", \"Cascadia Code\", \"JetBrains Mono\", Consolas, \"Microsoft YaHei UI\", monospace"
+      },
+      "light": {
+        "background": "#ffffff",
+        "foreground": "#202124",
+        "card": "#ffffff",
+        "card-foreground": "#202124",
+        "popover": "#ffffff",
+        "popover-foreground": "#202124",
+        "primary": "#18181b",
+        "primary-foreground": "#ffffff",
+        "secondary": "#f4f4f4",
+        "secondary-foreground": "#202124",
+        "muted": "#f4f4f4",
+        "muted-foreground": "#666666",
+        "accent": "#eaeaea",
+        "accent-foreground": "#202124",
+        "destructive": "#b42318",
+        "destructive-foreground": "#ffffff",
+        "border": "rgba(13,13,13,0.13)",
+        "input": "rgba(13,13,13,0.13)",
+        "ring": "#e5e7eb",
+        "sidebar": "#f7f7f7",
+        "sidebar-foreground": "#202124",
+        "sidebar-accent": "#eaeaea",
+        "sidebar-accent-foreground": "#18181b",
+        "sidebar-border": "rgba(13,13,13,0.10)",
+        "sidebar-primary": "#18181b",
+        "sidebar-primary-foreground": "#ffffff",
+        "sidebar-ring": "#e5e7eb",
+        "chart-1": "#18181b",
+        "chart-2": "#4a4a4a",
+        "chart-3": "#666666",
+        "chart-4": "#9a9a9a",
+        "chart-5": "#d4d4d4",
+        "paper": "#ffffff",
+        "charcoal": "#202124",
+        "slate": "#4a4a4a",
+        "mist": "#9a9a9a",
+        "success": "#14703a",
+        "warning": "#854d0e",
+        "info": "#1d4ed8",
+        "thinking": "#6366f1"
+      },
+      "dark": {
+        "background": "#141414",
+        "foreground": "#e9e9ec",
+        "card": "#1e1e20",
+        "card-foreground": "#e9e9ec",
+        "popover": "#1e1e20",
+        "popover-foreground": "#e9e9ec",
+        "primary": "#f4f4f5",
+        "primary-foreground": "#121212",
+        "secondary": "#232326",
+        "secondary-foreground": "#e9e9ec",
+        "muted": "#232326",
+        "muted-foreground": "#9b9ba3",
+        "accent": "#2b2b2f",
+        "accent-foreground": "#e9e9ec",
+        "destructive": "#f87171",
+        "destructive-foreground": "#1a0a0a",
+        "border": "rgba(255,255,255,0.14)",
+        "input": "rgba(255,255,255,0.14)",
+        "ring": "#2c2c31",
+        "sidebar": "#171717",
+        "sidebar-foreground": "#e9e9ec",
+        "sidebar-accent": "#2b2b2f",
+        "sidebar-accent-foreground": "#ffffff",
+        "sidebar-border": "rgba(255,255,255,0.10)",
+        "sidebar-primary": "#f4f4f5",
+        "sidebar-primary-foreground": "#121212",
+        "sidebar-ring": "#2c2c31",
+        "chart-1": "#f4f4f5",
+        "chart-2": "#b6b6bd",
+        "chart-3": "#9b9ba3",
+        "chart-4": "#6d6d76",
+        "chart-5": "#34343a",
+        "paper": "#1e1e20",
+        "charcoal": "#e9e9ec",
+        "slate": "#b6b6bd",
+        "mist": "#6d6d76",
+        "success": "#4ade80",
+        "warning": "#fbbf24",
+        "info": "#60a5fa",
+        "thinking": "#818cf8"
+      }
+    }
+  },
+  "dependencies": {
+    "pideck-core": {
+      "path": "ext/pideck-core"
+    },
+    "nsh-icon": "^0.2.5",
+    "nsh-icon-lucide": "^0.2.5"
+  },
+  "window": {
+    "title": "PiDeck · NSH"
+  }
+}

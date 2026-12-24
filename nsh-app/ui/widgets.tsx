@@ -1,0 +1,223 @@
+import { Text, View } from "nsh";
+import { Tooltip } from "nsh/base";
+import { Icon } from "./icon";
+import { LoaderCircle as ICON_LOADER } from "nsh-icon-lucide";
+import type { Palette } from "./theme";
+import { FONT_MONO, FONT_SANS } from "./theme";
+
+export function tip(p: Palette, text: string) {
+  return (
+    <Tooltip
+      style={{
+        backgroundColor: p.charcoal,
+        borderWidth: 1,
+        borderColor: p.hairlineBold,
+        borderRadius: 6,
+        paddingHorizontal: 7,
+        paddingVertical: 4,
+      }}
+    >
+      <Text style={{ fontSize: 11, lineHeight: 15, color: p.paper, fontFamily: FONT_SANS }}>{text}</Text>
+    </Tooltip>
+  );
+}
+
+export function onAccent(p: Palette, scheme: "light" | "dark"): string {
+  return scheme === "dark" ? "#121212" : "#ffffff";
+}
+
+export function IconButton(props: {
+  p: Palette;
+  icon: any;
+  onPress: () => void;
+  tooltip?: string;
+  size?: number;
+  iconSize?: number;
+  active?: boolean;
+  disabled?: boolean;
+  variant?: "ghost" | "outline" | "primary" | "danger" | "paper";
+  accessibilityLabel?: string;
+}) {
+  const p = props.p;
+  const size = props.size ?? 28;
+  const iconSize = props.iconSize ?? 15;
+  const variant = props.variant ?? "ghost";
+  const bg =
+    variant === "primary"
+      ? p.ink
+      : variant === "danger"
+        ? p.dangerBg
+        : variant === "paper"
+          ? p.paper
+          : variant === "outline"
+            ? "transparent"
+            : props.active
+              ? p.ashActive
+              : "transparent";
+  const fg =
+    variant === "primary"
+      ? props.p === undefined
+        ? p.paper
+        : p.paper
+      : variant === "danger"
+        ? p.danger
+        : props.active
+          ? p.ink
+          : p.graphite;
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.accessibilityLabel ?? props.tooltip ?? "按钮"}
+      tooltip={props.tooltip ? tip(p, props.tooltip) : undefined}
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: bg,
+        borderWidth: variant === "outline" ? 1 : 0,
+        borderColor: p.hairline,
+        opacity: props.disabled ? 0.4 : 1,
+      }}
+      hoverStyle={{ backgroundColor: props.disabled ? bg : variant === "primary" ? p.slate : p.ashHover }}
+      activeStyle={{ backgroundColor: variant === "primary" ? p.charcoal : p.ashActive }}
+    >
+      <Icon
+        icon={props.icon}
+        size={iconSize}
+        style={{ color: variant === "primary" ? (p.paper === "#ffffff" ? "#ffffff" : "#121212") : fg }}
+      />
+    </View>
+  );
+}
+
+export function Pill(props: {
+  p: Palette;
+  children?: any;
+  tone?: "neutral" | "accent" | "success" | "warning" | "danger" | "info" | "outline";
+  mono?: boolean;
+}) {
+  const p = props.p;
+  const tone = props.tone ?? "neutral";
+  const fg =
+    tone === "success"
+      ? p.success
+      : tone === "warning"
+        ? p.warning
+        : tone === "danger"
+          ? p.danger
+          : tone === "info"
+            ? p.info
+            : tone === "accent"
+              ? p.ink
+              : p.graphite;
+  const bg =
+    tone === "success"
+      ? p.successBg
+      : tone === "warning"
+        ? p.warningBg
+        : tone === "danger"
+          ? p.dangerBg
+          : tone === "info"
+            ? "rgba(29,78,216,0.08)"
+            : tone === "accent"
+              ? p.accentSoft
+              : tone === "outline"
+                ? "transparent"
+                : p.ash;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 999,
+        backgroundColor: bg,
+        borderWidth: tone === "outline" ? 1 : 0,
+        borderColor: p.hairline,
+        flexShrink: 0,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: 11,
+          lineHeight: 14,
+          fontWeight: 500,
+          color: fg,
+          fontFamily: props.mono ? FONT_MONO : FONT_SANS,
+          numberOfLines: 1,
+        }}
+      >
+        {props.children}
+      </Text>
+    </View>
+  );
+}
+
+export function Dot(props: { color: string; size?: number; pulse?: boolean }) {
+  const s = props.size ?? 6;
+  return (
+    <View
+      class={props.pulse ? "animate-pulse" : undefined}
+      style={{ width: s, height: s, borderRadius: s, backgroundColor: props.color, flexShrink: 0 }}
+    />
+  );
+}
+
+export function SectionLabel(props: { p: Palette; children?: any; right?: any }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 }}>
+      <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.6, color: props.p.graphite }}>
+        {props.children}
+      </Text>
+      {props.right ?? null}
+    </View>
+  );
+}
+
+export function Kbd(props: { p: Palette; children?: any }) {
+  return (
+    <View
+      style={{
+        paddingHorizontal: 5,
+        paddingVertical: 1,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: props.p.hairlineStrong,
+        backgroundColor: props.p.paper,
+      }}
+    >
+      <Text style={{ fontSize: 10, lineHeight: 13, color: props.p.graphite, fontFamily: FONT_MONO }}>
+        {props.children}
+      </Text>
+    </View>
+  );
+}
+
+export function Spinner(props: { p: Palette; color?: string; size?: number }) {
+  return (
+    <View class="animate-spin" style={{ alignItems: "center", justifyContent: "center" }}>
+      <Icon icon={ICON_LOADER} size={props.size ?? 14} style={{ color: props.color ?? props.p.graphite }} />
+    </View>
+  );
+}
+
+export function Divider(props: { p: Palette; vertical?: boolean; style?: Record<string, unknown> }) {
+  return (
+    <View
+      style={{
+        backgroundColor: props.p.hairline,
+        ...(props.vertical ? { width: 1, alignSelf: "stretch" } : { height: 1 }),
+        ...(props.style ?? {}),
+      }}
+    />
+  );
+}

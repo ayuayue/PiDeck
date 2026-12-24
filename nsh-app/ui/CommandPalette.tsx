@@ -1,0 +1,394 @@
+import { Text, View } from "nsh";
+import { Command, Dialog } from "nsh/base";
+import { Icon } from "./icon";
+import {
+  Check,
+  Search,
+  Settings,
+  Sparkles,
+} from "nsh-icon-lucide";
+import type { Palette } from "./theme";
+import type { Workbench } from "./workbench";
+import { Kbd } from "./widgets";
+
+const THINKING_LEVELS: { level: string; label: string; hint: string }[] = [
+  { level: "off", label: "关闭", hint: "不做显式推理" },
+  { level: "minimal", label: "极低", hint: "最少推理" },
+  { level: "low", label: "低", hint: "轻量推理" },
+  { level: "medium", label: "中", hint: "平衡速度与质量" },
+  { level: "high", label: "高", hint: "更充分的推理" },
+  { level: "xhigh", label: "极高", hint: "深入推理，较慢" },
+  { level: "max", label: "最大", hint: "最大推理预算" },
+];
+
+function dialogStyle(p: Palette, width: number) {
+  return {
+    width,
+    backgroundColor: p.paper,
+    borderWidth: 1,
+    borderColor: p.hairlineStrong,
+    borderRadius: 14,
+    overflow: "hidden" as const,
+    boxShadow: p.shadowModal,
+  };
+}
+
+function cmdFooter(p: Palette, hints: [string, string][]) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderTopWidth: 1,
+        borderTopColor: p.hairline,
+        backgroundColor: p.canvasRaised,
+      }}
+    >
+      <Each of={hints} key={(item) => item[0]}>
+        {(item) => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Kbd p={p}>{item()[0]}</Kbd>
+            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{item()[1]}</Text>
+          </View>
+        )}
+      </Each>
+      <View style={{ flex: 1 }} />
+      <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>Ink Workbench</Text>
+    </View>
+  );
+}
+
+export function CommandPalette(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const close = () => wb.paletteOpen.set(false);
+
+  const items = () => {
+    const commandItems = [
+      { id: "action:new", label: "新建会话", group: "操作", keywords: ["new", "chat", "pi", "xinjian"], shortcut: "mod+n" },
+      { id: "action:home", label: "回到项目总览", group: "操作", keywords: ["home", "overview", "zonglan"] },
+      { id: "action:files", label: "查看项目文件", group: "操作", keywords: ["files", "tree", "wenjian"] },
+      { id: "action:git", label: "查看 Git 变更", group: "操作", keywords: ["git", "diff", "status", "biangeng"] },
+      { id: "action:context", label: "查看运行上下文", group: "操作", keywords: ["context", "info", "pi", "shangxiawen"] },
+      { id: "action:drawer", label: wb.drawerOpen() ? "关闭右侧抽屉" : "打开右侧抽屉", group: "操作", keywords: ["drawer", "panel", "chouti"] },
+      { id: "action:model", label: "切换模型…", group: "操作", keywords: ["model", "moxing"] },
+      { id: "action:thinking", label: "切换思考强度…", group: "操作", keywords: ["thinking", "reasoning", "siskao"] },
+      { id: "action:theme", label: wb.scheme() === "dark" ? "切换到浅色主题" : "切换到深色主题", group: "操作", keywords: ["theme", "dark", "light", "zhuti"] },
+      { id: "action:refresh", label: "刷新项目与会话", group: "操作", keywords: ["refresh", "reload", "shuaxin"] },
+    ];
+    const projectItems = wb.projects().map((project) => ({
+      id: `project:${project.id}`,
+      label: `项目：${project.name}`,
+      group: "项目",
+      keywords: [project.path, project.kind, project.id],
+      checked: wb.selectedProjectId() === project.id,
+    }));
+    const sessionItems = wb.sessions().slice(0, 80).map((session) => ({
+      id: `session:${session.id}`,
+      label: `会话：${session.title}`,
+      group: "会话",
+      keywords: [session.model, session.source, session.provider, session.filePath],
+      checked: wb.selectedSessionId() === session.id,
+    }));
+    return [...commandItems, ...projectItems, ...sessionItems];
+  };
+
+  const run = (id: string) => {
+    close();
+    if (id === "action:new") {
+      wb.startNewSession();
+    } else if (id === "action:home") {
+      wb.goHome();
+    } else if (id === "action:files") {
+      wb.setDrawerTab("files");
+      if (!wb.drawerOpen()) wb.toggleDrawer();
+    } else if (id === "action:git") {
+      wb.setDrawerTab("git");
+      if (!wb.drawerOpen()) wb.toggleDrawer();
+    } else if (id === "action:context") {
+      wb.setDrawerTab("context");
+      if (!wb.drawerOpen()) wb.toggleDrawer();
+    } else if (id === "action:drawer") {
+      wb.toggleDrawer();
+    } else if (id === "action:model") {
+      if (wb.chat.models().length > 0) wb.picker.set("model");
+      else wb.showToast("模型列表尚未就绪，先打开一个会话", "info");
+    } else if (id === "action:thinking") {
+      wb.picker.set("thinking");
+    } else if (id === "action:theme") {
+      wb.toggleTheme();
+    } else if (id === "action:refresh") {
+      wb.refresh();
+    } else if (id.startsWith("project:")) {
+      wb.selectProject(id.slice("project:".length));
+    } else if (id.startsWith("session:")) {
+      wb.selectSession(id.slice("session:".length));
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="命令面板"
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={dialogStyle(p, 640)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <View style={{ width: "100%" }}>
+        <Command
+          items={items()}
+          autoFocus
+          placeholder="搜索会话、项目或命令…"
+          onSelect={({ id }) => run(id)}
+          onCancel={close}
+          searchPrefix={<Icon icon={Search} size={14} style={{ color: p.mist }} />}
+          searchBarStyle={{
+            borderBottomWidth: 1,
+            borderBottomColor: p.hairline,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            backgroundColor: p.paper,
+          }}
+          searchStyle={{
+            height: 36,
+            backgroundColor: "transparent",
+            color: p.inkStrong,
+            fontSize: 14,
+            lineHeight: 20,
+            placeholderColor: p.mist,
+            caretColor: p.ink,
+          }}
+          listStyle={{ maxHeight: 400, paddingHorizontal: 6, paddingVertical: 6 }}
+          itemStyle={{
+            minHeight: 36,
+            borderRadius: 7,
+            paddingHorizontal: 10,
+            fontSize: 13,
+            color: p.charcoal,
+          }}
+          groupStyle={{
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: 0.6,
+            color: p.mist,
+            paddingHorizontal: 10,
+            paddingTop: 6,
+            paddingBottom: 4,
+          }}
+          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
+          empty={
+            <View style={{ alignItems: "center", paddingVertical: 26 }}>
+              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的命令或会话</Text>
+            </View>
+          }
+          footer={cmdFooter(p, [
+            ["↑↓", "选择"],
+            ["↵", "打开"],
+            ["Esc", "关闭"],
+          ])}
+        />
+      </View>
+    </Dialog>
+  );
+}
+
+export function ModelPicker(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const close = () => wb.picker.set(null);
+  const models = () => wb.chat.models();
+  const current = wb.chat.model;
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="选择模型"
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={dialogStyle(p, 540)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <View style={{ width: "100%" }}>
+        <Command
+          items={models().map((model) => ({
+            id: `${model.provider}|${model.id}`,
+            label: model.name || model.id,
+            group: model.provider || "模型",
+            keywords: [model.id, model.provider, model.reasoning ? "reasoning thinking" : "fast"],
+            checked: !!current() && current()?.provider === model.provider && current()?.id === model.id,
+          }))}
+          autoFocus
+          placeholder="搜索模型或供应商…"
+          onSelect={({ id }) => {
+            const split = id.indexOf("|");
+            const provider = id.slice(0, split);
+            const modelId = id.slice(split + 1);
+            close();
+            void wb.setModel(provider, modelId);
+          }}
+          onCancel={close}
+          searchPrefix={<Icon icon={Sparkles} size={14} style={{ color: p.mist }} />}
+          searchBarStyle={{
+            borderBottomWidth: 1,
+            borderBottomColor: p.hairline,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            backgroundColor: p.paper,
+          }}
+          searchStyle={{
+            height: 36,
+            backgroundColor: "transparent",
+            color: p.inkStrong,
+            fontSize: 14,
+            lineHeight: 20,
+            placeholderColor: p.mist,
+            caretColor: p.ink,
+          }}
+          listStyle={{ maxHeight: 380, paddingHorizontal: 6, paddingVertical: 6 }}
+          itemStyle={{
+            minHeight: 42,
+            borderRadius: 7,
+            paddingHorizontal: 10,
+            fontSize: 13,
+            color: p.charcoal,
+          }}
+          groupStyle={{
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: 0.6,
+            color: p.mist,
+            paddingHorizontal: 10,
+            paddingTop: 6,
+            paddingBottom: 4,
+          }}
+          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
+          renderItem={(entry) => {
+            const model = models().find((m) => `${m.provider}|${m.id}` === entry.id);
+            return (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: entry.checked ? 600 : 500, color: entry.checked ? p.inkStrong : p.charcoal, numberOfLines: 1 }}>
+                    {entry.label}
+                  </Text>
+                  <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+                    {model ? `${model.id}${model.reasoning ? " · 支持推理" : ""}` : entry.id}
+                  </Text>
+                </View>
+                <If when={entry.checked}>
+                  <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                </If>
+              </View>
+            );
+          }}
+          empty={
+            <View style={{ alignItems: "center", paddingVertical: 26 }}>
+              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的模型</Text>
+            </View>
+          }
+          footer={cmdFooter(p, [
+            ["↑↓", "选择"],
+            ["↵", "切换模型"],
+            ["Esc", "取消"],
+          ])}
+        />
+      </View>
+    </Dialog>
+  );
+}
+
+export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const close = () => wb.picker.set(null);
+  const current = wb.chat.thinkingLevel;
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="选择思考强度"
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={dialogStyle(p, 460)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <View style={{ width: "100%" }}>
+        <Command
+          items={THINKING_LEVELS.map((item) => ({
+            id: item.level,
+            label: `${item.label} · ${item.level}`,
+            keywords: [item.hint, item.level],
+            checked: current() === item.level,
+          }))}
+          autoFocus
+          placeholder="选择思考强度…"
+          onSelect={({ id }) => {
+            close();
+            void wb.setThinking(id);
+          }}
+          onCancel={close}
+          searchPrefix={<Icon icon={Settings} size={14} style={{ color: p.mist }} />}
+          searchBarStyle={{
+            borderBottomWidth: 1,
+            borderBottomColor: p.hairline,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            backgroundColor: p.paper,
+          }}
+          searchStyle={{
+            height: 36,
+            backgroundColor: "transparent",
+            color: p.inkStrong,
+            fontSize: 14,
+            lineHeight: 20,
+            placeholderColor: p.mist,
+            caretColor: p.ink,
+          }}
+          listStyle={{ paddingHorizontal: 6, paddingVertical: 6 }}
+          itemStyle={{
+            minHeight: 42,
+            borderRadius: 7,
+            paddingHorizontal: 10,
+            fontSize: 13,
+            color: p.charcoal,
+          }}
+          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
+          renderItem={(entry) => {
+            const level = THINKING_LEVELS.find((item) => item.level === entry.id);
+            return (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 }}>
+                <View style={{ flex: 1, gap: 1 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: entry.checked ? 600 : 500, color: entry.checked ? p.inkStrong : p.charcoal }}>
+                    {level ? `${level.label}（${level.level}）` : entry.label}
+                  </Text>
+                  <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>{level?.hint ?? ""}</Text>
+                </View>
+                <If when={entry.checked}>
+                  <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                </If>
+              </View>
+            );
+          }}
+          footer={cmdFooter(p, [
+            ["↑↓", "选择"],
+            ["↵", "应用"],
+            ["Esc", "取消"],
+          ])}
+        />
+      </View>
+    </Dialog>
+  );
+}
+

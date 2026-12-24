@@ -1,0 +1,1251 @@
+import { colorScheme, computed, setColorScheme, signal, type Signal } from "nsh";
+import {
+  coreApi,
+  type AppInfo,
+  type ChatEvent,
+  type ChatState,
+  type FileContent,
+  type FileEntry,
+  type GitStatus,
+  type HistoryItem,
+  type MessageBlock,
+  type ModelInfo,
+  type PideckApi,
+  type PiStatus,
+  type Project,
+  type Session,
+  type ToolBlock,
+} from "./api";
+
+export type ViewMode = "home" | "new" | "session";
+export type DrawerTab = "files" | "git" | "context";
+
+export interface UiMessage {
+  id: string;
+  kind: "user" | "assistant" | "notice";
+  text?: string;
+  blocks?: MessageBlock[];
+  streaming?: boolean;
+  timestamp?: number;
+  tone?: string;
+  stopReason?: string | null;
+  errorMessage?: string | null;
+  model?: string;
+}
+
+export interface Workbench {
+  api: PideckApi;
+  scheme: () => "light" | "dark";
+  toggleTheme: () => void;
+  info: Signal<AppInfo | null>;
+  status: Signal<"idle" | "loading" | "ready" | "error">;
+  error: Signal<string>;
+  projects: Signal<Project[]>;
+  projectQuery: Signal<string>;
+  selectedProjectId: Signal<string | null>;
+  visibleProjects: () => Project[];
+  selectedProject: () => Project | null;
+  sessions: Signal<Session[]>;
+  sessionTotal: Signal<number>;
+  sessionStatus: Signal<"idle" | "loading" | "ready" | "error">;
+  sessionQuery: Signal<string>;
+  visibleSessions: () => Session[];
+  selectedSession: () => Session | null;
+  selectedSessionId: Signal<string | null>;
+  view: () => ViewMode;
+  refresh: () => void;
+  selectProject: (id: string) => void;
+  selectSession: (id: string) => void;
+  startNewSession: () => void;
+  goHome: () => void;
+
+  timeline: Signal<UiMessage[]>;
+  historyStatus: Signal<"idle" | "loading" | "ready" | "error">;
+  historyError: Signal<string>;
+  historyHasMore: Signal<boolean>;
+  draft: Signal<string>;
+  chat: {
+    status: Signal<string>;
+    streaming: Signal<boolean>;
+    preparing: Signal<boolean>;
+    sending: Signal<boolean>;
+    stopping: Signal<boolean>;
+    error: Signal<string>;
+    model: Signal<ModelInfo | null>;
+    models: Signal<ModelInfo[]>;
+    thinkingLevel: Signal<string>;
+    retry: Signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>;
+    sessionFile: Signal<string | null>;
+    sessionId: Signal<string | null>;
+  };
+  busy: () => boolean;
+  send: () => Promise<void>;
+  stop: () => Promise<void>;
+  setModel: (provider: string, modelId: string) => Promise<void>;
+  setThinking: (level: string) => Promise<void>;
+
+  drawerOpen: Signal<boolean>;
+  drawerTab: Signal<DrawerTab>;
+  toggleDrawer: () => void;
+  setDrawerTab: (tab: DrawerTab) => void;
+  files: {
+    tree: Signal<Record<string, FileEntry[]>>;
+    expanded: Signal<Record<string, boolean>>;
+    loadingDir: Signal<string>;
+    error: Signal<string>;
+    preview: Signal<FileContent | null>;
+    previewPath: Signal<string | null>;
+    loadingFile: Signal<boolean>;
+    fileError: Signal<string>;
+  };
+  refreshFiles: () => void;
+  toggleDir: (path: string) => void;
+  openFile: (path: string) => void;
+  closePreview: () => void;
+  git: {
+    status: Signal<GitStatus | null>;
+    loading: Signal<boolean>;
+    error: Signal<string>;
+    selectedPath: Signal<string | null>;
+    diff: Signal<string>;
+    diffLoading: Signal<boolean>;
+    diffError: Signal<string>;
+  };
+  refreshGit: () => void;
+  selectGitFile: (path: string) => void;
+
+  paletteOpen: Signal<boolean>;
+  picker: Signal<"model" | "thinking" | null>;
+  toast: Signal<{ text: string; tone: "info" | "danger" | "success" } | null>;
+  showToast: (text: string, tone?: "info" | "danger" | "success") => void;
+  pi: Signal<PiStatus | null>;
+  filePanelOpen: () => boolean;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+function normalizeArgs(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : { raw: value };
+    } catch {
+      return { raw: value };
+    }
+  }
+  if (value && typeof value === "object") return value as Record<string, unknown>;
+  return {};
+}
+
+export function summarizeTool(name: string, args: unknown): string {
+  const obj = normalizeArgs(args);
+  for (const key of ["command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "name"]) {
+    const value = obj[key];
+    if (typeof value === "string" && value.trim()) return value.trim().slice(0, 96);
+  }
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(obj).slice(0, 2)) {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    parts.push(`${key}=${String(text).slice(0, 40)}`);
+  }
+  return parts.join(" · ") || name;
+}
+
+function normalizeBlock(raw: MessageBlock): MessageBlock {
+  if (raw.type !== "tool") return raw;
+  const tool = raw as ToolBlock;
+  return {
+    ...tool,
+    name: tool.name || "tool",
+    summary: tool.summary || summarizeTool(tool.name || "tool", tool.args),
+    done: tool.done ?? true,
+    isError: tool.isError ?? false,
+  };
+}
+
+function toUiMessage(item: HistoryItem): UiMessage {
+  if (item.kind === "assistant") {
+    return {
+      id: item.id,
+      kind: "assistant",
+      blocks: (item.blocks ?? []).map(normalizeBlock),
+      timestamp: item.timestamp,
+      stopReason: item.stopReason,
+      errorMessage: item.errorMessage,
+      model: item.model,
+      streaming: false,
+    };
+  }
+  return {
+    id: item.id,
+    kind: item.kind,
+    text: item.text,
+    timestamp: item.timestamp,
+    tone: item.tone,
+  };
+}
+
+export function createWorkbench(api: PideckApi = coreApi): Workbench {
+  // ---------- shell data ----------
+  const info = signal<AppInfo | null>(null);
+  const status = signal<"idle" | "loading" | "ready" | "error">("idle");
+  const error = signal("");
+  const projects = signal<Project[]>([]);
+  const projectQuery = signal("");
+  const selectedProjectId = signal<string | null>(null);
+  const sessions = signal<Session[]>([]);
+  const sessionTotal = signal(0);
+  const sessionStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
+  const sessionQuery = signal("");
+  const selectedSessionId = signal<string | null>(null);
+  const newSessionMode = signal(false);
+  const liveSessionId = signal<string | null>(null);
+
+  // ---------- chat ----------
+  const timeline = signal<UiMessage[]>([]);
+  const historyStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
+  const historyError = signal("");
+  const historyHasMore = signal(false);
+  const draft = signal("");
+  const chat = {
+    status: signal("idle"),
+    streaming: signal(false),
+    preparing: signal(false),
+    sending: signal(false),
+    stopping: signal(false),
+    error: signal(""),
+    engineId: signal<number | null>(null),
+    cursor: signal(0),
+    model: signal<ModelInfo | null>(null),
+    models: signal<ModelInfo[]>([]),
+    thinkingLevel: signal("high"),
+    retry: signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>(null),
+    sessionFile: signal<string | null>(null),
+    sessionId: signal<string | null>(null),
+  };
+
+  // ---------- panels ----------
+  const drawerOpen = signal(true);
+  const drawerTab = signal<DrawerTab>("files");
+  const files = {
+    tree: signal<Record<string, FileEntry[]>>({}),
+    expanded: signal<Record<string, boolean>>({}),
+    loadingDir: signal(""),
+    error: signal(""),
+    preview: signal<FileContent | null>(null),
+    previewPath: signal<string | null>(null),
+    loadingFile: signal(false),
+    fileError: signal(""),
+  };
+  const git = {
+    status: signal<GitStatus | null>(null),
+    loading: signal(false),
+    error: signal(""),
+    selectedPath: signal<string | null>(null),
+    diff: signal(""),
+    diffLoading: signal(false),
+    diffError: signal(""),
+  };
+  const paletteOpen = signal(false);
+  const picker = signal<"model" | "thinking" | null>(null);
+  const toast = signal<{ text: string; tone: "info" | "danger" | "success" } | null>(null);
+  const pi = signal<PiStatus | null>(null);
+
+  // ---------- internals ----------
+  let refreshSeq = 0;
+  let sessionSeq = 0;
+  let historySeq = 0;
+  let openSeq = 0;
+  let openPromiseSeq = -1;
+  let openPromise: Promise<boolean> | null = null;
+  let openKey = "";
+  let attachedKey = "";
+  let attachedProject = "";
+  let pendingUserText: string | null = null;
+  let pollBusy = false;
+  let pollTimer: any = undefined;
+  let toastTimer: number | undefined;
+  let noticeSeq = 0;
+  const pendingToolNames: Record<string, string> = {};
+
+  const selectedProject = computed(() => projects().find((p) => p.id === selectedProjectId()) ?? null);
+  const selectedSession = computed(() => sessions().find((s) => s.id === selectedSessionId()) ?? null);
+  const view = computed<ViewMode>(() =>
+    selectedSessionId() ? "session" : newSessionMode() ? "new" : "home",
+  );
+  const busy = computed(() => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping());
+  const visibleProjects = computed(() => {
+    const needle = projectQuery().trim().toLowerCase();
+    const current = selectedProjectId();
+    return projects().filter(
+      (p) => p.id === current || !needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle),
+    );
+  });
+  const visibleSessions = computed(() => {
+    const needle = (sessionQuery() || projectQuery()).trim().toLowerCase();
+    return sessions().filter(
+      (s) =>
+        !needle ||
+        s.title.toLowerCase().includes(needle) ||
+        s.model.toLowerCase().includes(needle) ||
+        s.source.toLowerCase().includes(needle),
+    );
+  });
+  const filePanelOpen = computed(() => files.previewPath() !== null);
+
+  function showToast(text: string, tone: "info" | "danger" | "success" = "info") {
+    toast.set({ text, tone });
+    if (toastTimer !== undefined) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.set(null);
+    }, 2600);
+  }
+
+  // ---------- shell loading ----------
+  async function loadSessionsFor(projectId: string, silent = false) {
+    const seq = ++sessionSeq;
+    if (!silent) sessionStatus.set("loading");
+    try {
+      const response = await api.sessions({ projectId, limit: 400 });
+      if (seq !== sessionSeq || selectedProjectId() !== projectId) return;
+      sessions.set(response.sessions);
+      sessionTotal.set(response.total);
+      sessionStatus.set("ready");
+    } catch (e) {
+      if (seq !== sessionSeq || selectedProjectId() !== projectId) return;
+      if (!silent) {
+        sessions.set([]);
+        sessionTotal.set(0);
+        sessionStatus.set("error");
+        error.set(errorMessage(e));
+      }
+    }
+  }
+
+  async function refreshShell() {
+    const seq = ++refreshSeq;
+    status.set("loading");
+    error.set("");
+    try {
+      const [appInfo, response] = await Promise.all([api.info(), api.projects()]);
+      if (seq !== refreshSeq) return;
+      info.set(appInfo);
+      projects.set(response.projects);
+      if (!pi()) {
+        void api.piStatus().then((value) => {
+          if (seq === refreshSeq) pi.set(value);
+        }).catch(() => undefined);
+      }
+      const current = selectedProjectId();
+      const next = response.projects.some((p) => p.id === current) ? current : (response.projects[0]?.id ?? null);
+      if (next !== current) {
+        selectedProjectId.set(next);
+        selectedSessionId.set(null);
+        newSessionMode.set(false);
+        timeline.set([]);
+        historySeq++;
+        detachEngine();
+        resetProjectPanels();
+      }
+      status.set("ready");
+      if (next) {
+        await loadSessionsFor(next);
+        if (drawerOpen()) refreshProjectPanels();
+      } else {
+        sessions.set([]);
+        sessionTotal.set(0);
+        sessionStatus.set("ready");
+      }
+    } catch (e) {
+      if (seq !== refreshSeq) return;
+      status.set("error");
+      error.set(errorMessage(e));
+    }
+  }
+
+  // ---------- project panels ----------
+  function resetProjectPanels() {
+    files.tree.set({});
+    files.expanded.set({});
+    files.loadingDir.set("");
+    files.error.set("");
+    files.preview.set(null);
+    files.previewPath.set(null);
+    files.loadingFile.set(false);
+    files.fileError.set("");
+    git.status.set(null);
+    git.loading.set(false);
+    git.error.set("");
+    git.selectedPath.set(null);
+    git.diff.set("");
+    git.diffLoading.set(false);
+    git.diffError.set("");
+  }
+
+  async function loadDir(path: string) {
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    files.loadingDir.set(path);
+    files.error.set("");
+    try {
+      const res = await api.fileTree(projectId, path);
+      if (selectedProjectId() !== projectId) return;
+      files.tree.set({ ...files.tree(), [path]: res.entries });
+    } catch (e) {
+      files.error.set(errorMessage(e));
+    } finally {
+      if (files.loadingDir() === path) files.loadingDir.set("");
+    }
+  }
+
+  function refreshFiles() {
+    if (!selectedProjectId()) return;
+    files.tree.set({});
+    files.expanded.set({});
+    files.preview.set(null);
+    files.previewPath.set(null);
+    files.error.set("");
+    files.fileError.set("");
+    void loadDir("");
+  }
+
+  function toggleDir(path: string) {
+    const current = files.expanded()[path];
+    files.expanded.set({ ...files.expanded(), [path]: !current });
+    if (!current && !files.tree()[path]) void loadDir(path);
+  }
+
+  async function openFile(path: string) {
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    files.previewPath.set(path);
+    files.loadingFile.set(true);
+    files.fileError.set("");
+    try {
+      const res = await api.fileRead(projectId, path);
+      if (files.previewPath() !== path) return;
+      files.preview.set(res);
+    } catch (e) {
+      if (files.previewPath() !== path) return;
+      files.preview.set(null);
+      files.fileError.set(errorMessage(e));
+    } finally {
+      files.loadingFile.set(false);
+    }
+  }
+
+  function closePreview() {
+    files.previewPath.set(null);
+    files.preview.set(null);
+    files.fileError.set("");
+  }
+
+  async function selectGitFile(path: string) {
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    git.selectedPath.set(path);
+    git.diffLoading.set(true);
+    git.diffError.set("");
+    try {
+      const res = await api.gitDiff(projectId, path);
+      if (git.selectedPath() !== path) return;
+      git.diff.set(res.diff);
+    } catch (e) {
+      if (git.selectedPath() !== path) return;
+      git.diff.set("");
+      git.diffError.set(errorMessage(e));
+    } finally {
+      if (git.selectedPath() === path) git.diffLoading.set(false);
+    }
+  }
+
+  async function refreshGit(silent = false) {
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    if (!silent) git.loading.set(true);
+    git.error.set("");
+    try {
+      const res = await api.gitStatus(projectId);
+      if (selectedProjectId() !== projectId) return;
+      git.status.set(res);
+      if (res.isRepo && res.files.length > 0) {
+        const current = git.selectedPath();
+        const keep = current && res.files.some((f) => f.path === current) ? current : res.files[0].path;
+        if (keep !== current) void selectGitFile(keep);
+        else if (!git.diff()) void selectGitFile(keep);
+      } else {
+        git.selectedPath.set(null);
+        git.diff.set("");
+      }
+    } catch (e) {
+      if (selectedProjectId() !== projectId) return;
+      git.error.set(errorMessage(e));
+    } finally {
+      if (!silent) git.loading.set(false);
+    }
+  }
+
+  function refreshProjectPanels() {
+    if (!selectedProjectId()) return;
+    refreshFiles();
+    void refreshGit();
+  }
+
+  // ---------- engine ----------
+  function applyChatState(state: ChatState) {
+    if (state.status) chat.status.set(state.status);
+    chat.streaming.set(!!state.streaming);
+    chat.error.set(state.error ?? "");
+    if (state.model) chat.model.set(state.model);
+    if (state.thinkingLevel) chat.thinkingLevel.set(state.thinkingLevel);
+    if (state.sessionFile !== undefined && state.sessionFile !== null) chat.sessionFile.set(state.sessionFile);
+    if (state.sessionId !== undefined && state.sessionId !== null) chat.sessionId.set(state.sessionId);
+    chat.retry.set(state.retry ?? null);
+  }
+
+  function detachEngine() {
+    openSeq++;
+    openPromise = null;
+    openPromiseSeq = -1;
+    openKey = "";
+    attachedKey = "";
+    attachedProject = "";
+    chat.engineId.set(null);
+    chat.cursor.set(0);
+    chat.status.set("idle");
+    chat.streaming.set(false);
+    chat.preparing.set(false);
+    chat.sending.set(false);
+    chat.stopping.set(false);
+    chat.error.set("");
+    chat.retry.set(null);
+    chat.sessionFile.set(null);
+    chat.sessionId.set(null);
+    pendingUserText = null;
+    if (pollTimer !== undefined) {
+      clearInterval(pollTimer);
+      pollTimer = undefined;
+    }
+    void api.chatClose().catch(() => undefined);
+  }
+
+  function attachEngine(projectId: string, sessionFile: string | null): Promise<boolean> {
+    const key = `${projectId}|${(sessionFile ?? "").toLowerCase()}`;
+    if (openPromise && openKey === key) return openPromise;
+    if (attachedKey === key && (chat.status() === "ready" || chat.status() === "streaming")) {
+      return Promise.resolve(true);
+    }
+    const seq = ++openSeq;
+    chat.preparing.set(true);
+    chat.error.set("");
+    chat.stopping.set(false);
+    const promise = (async () => {
+      try {
+        const res = await api.chatOpen(projectId, sessionFile ?? undefined);
+        if (seq !== openSeq) return false;
+        chat.engineId.set(res.engineId);
+        chat.cursor.set(res.cursor);
+        chat.models.set(res.models);
+        applyChatState(res.state);
+        ensurePolling();
+        attachedKey = key;
+        attachedProject = projectId;
+        return true;
+      } catch (e) {
+        if (seq === openSeq) {
+          const message = errorMessage(e);
+          chat.error.set(message);
+          chat.status.set("error");
+          chat.preparing.set(false);
+          showToast(`无法启动 pi：${message}`, "danger");
+        }
+        return false;
+      } finally {
+        if (openPromiseSeq === seq) {
+          openPromise = null;
+          openPromiseSeq = -1;
+          openKey = "";
+        }
+        if (seq === openSeq && chat.preparing()) chat.preparing.set(false);
+      }
+    })();
+    openPromise = promise;
+    openPromiseSeq = seq;
+    openKey = key;
+    return promise;
+  }
+
+  // ---------- timeline mutation ----------
+  function pushNotice(text: string, tone = "muted") {
+    if (!text.trim()) return;
+    noticeSeq += 1;
+    const item: UiMessage = {
+      id: `notice-${Date.now()}-${noticeSeq}`,
+      kind: "notice",
+      text,
+      tone,
+      timestamp: Date.now(),
+    };
+    timeline.set([...timeline(), item]);
+  }
+
+  function lastStreamingAssistantIndex(list: UiMessage[]): number {
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i].kind === "assistant" && list[i].streaming) return i;
+    }
+    return -1;
+  }
+
+  function appendDelta(kind: "text" | "thinking", delta: string) {
+    if (!delta) return;
+    const list = timeline();
+    const copy = list.slice();
+    let index = lastStreamingAssistantIndex(copy);
+    if (index < 0) {
+      copy.push({
+        id: `assistant-${Date.now()}`,
+        kind: "assistant",
+        blocks: [],
+        streaming: true,
+        timestamp: Date.now(),
+      });
+      index = copy.length - 1;
+    }
+    const message = copy[index];
+    const blocks = (message.blocks ?? []).slice();
+    const last = blocks[blocks.length - 1];
+    if (kind === "text") {
+      if (last && last.type === "text") {
+        blocks[blocks.length - 1] = { type: "text", text: last.text + delta };
+      } else {
+        blocks.push({ type: "text", text: delta });
+      }
+    } else {
+      if (last && last.type === "thinking") {
+        blocks[blocks.length - 1] = { type: "thinking", text: last.text + delta };
+      } else {
+        blocks.push({ type: "thinking", text: delta });
+      }
+    }
+    copy[index] = { ...message, blocks };
+    timeline.set(copy);
+  }
+
+  function upsertTool(toolId: string, patch: Partial<ToolBlock>, fallbackName = "tool") {
+    if (!toolId) return;
+    const list = timeline();
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const message = list[i];
+      if (message.kind !== "assistant" || !message.blocks) continue;
+      const blockIndex = message.blocks.findIndex((b) => b.type === "tool" && (b as ToolBlock).id === toolId);
+      if (blockIndex >= 0) {
+        const blocks = message.blocks.slice();
+        const existing = blocks[blockIndex] as ToolBlock;
+        blocks[blockIndex] = { ...existing, ...patch };
+        const copy = list.slice();
+        copy[i] = { ...message, blocks };
+        timeline.set(copy);
+        return;
+      }
+    }
+    // 没找到 ToolCall 块（极少数服务端直接发执行事件）：补在最后一条助手消息里。
+    let index = -1;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i].kind === "assistant") {
+        index = i;
+        break;
+      }
+    }
+    const block: ToolBlock = {
+      type: "tool",
+      id: toolId,
+      name: fallbackName,
+      summary: fallbackName,
+      done: false,
+      isError: false,
+      result: "",
+      ...patch,
+    };
+    const copy = list.slice();
+    if (index < 0) {
+      copy.push({
+        id: `assistant-${Date.now()}`,
+        kind: "assistant",
+        blocks: [block],
+        streaming: true,
+        timestamp: Date.now(),
+      });
+    } else {
+      const message = copy[index];
+      copy[index] = { ...message, blocks: [...(message.blocks ?? []), block] };
+    }
+    timeline.set(copy);
+  }
+
+  function ensureAssistantPlaceholder(id: string): UiMessage {
+    const list = timeline();
+    let index = id ? list.findIndex((m) => m.id === id) : -1;
+    if (index < 0) index = lastStreamingAssistantIndex(list);
+    if (index >= 0) {
+      const found = list[index];
+      if (!found.streaming) {
+        const copy = list.slice();
+        copy[index] = { ...found, streaming: true };
+        timeline.set(copy);
+        return copy[index];
+      }
+      return found;
+    }
+    const created: UiMessage = {
+      id: id || `assistant-${Date.now()}`,
+      kind: "assistant",
+      blocks: [],
+      streaming: true,
+      timestamp: Date.now(),
+    };
+    timeline.set([...list, created]);
+    return created;
+  }
+
+  function applyEvent(ev: ChatEvent) {
+    switch (ev.kind) {
+      case "agent_start": {
+        chat.streaming.set(true);
+        chat.sending.set(false);
+        chat.stopping.set(false);
+        chat.error.set("");
+        break;
+      }
+      case "user_message": {
+        const text = String(ev.text ?? "");
+        const list = timeline();
+        const last = list[list.length - 1];
+        if (
+          pendingUserText !== null &&
+          last &&
+          last.kind === "user" &&
+          String(last.text ?? "").trim() === pendingUserText.trim()
+        ) {
+          const copy = list.slice();
+          copy[copy.length - 1] = { ...last, id: String(ev.id || last.id) };
+          timeline.set(copy);
+          pendingUserText = null;
+        } else if (!last || last.kind !== "user" || last.text !== text) {
+          timeline.set([
+            ...list,
+            { id: String(ev.id || `user-${Date.now()}`), kind: "user", text, timestamp: Date.now() },
+          ]);
+        }
+        chat.sending.set(false);
+        break;
+      }
+      case "assistant_start": {
+        chat.streaming.set(true);
+        chat.sending.set(false);
+        chat.stopping.set(false);
+        const id = String(ev.id || `assistant-${Date.now()}`);
+        const list = timeline();
+        if (!list.some((m) => m.id === id)) {
+          timeline.set([
+            ...list,
+            { id, kind: "assistant", blocks: [], streaming: true, timestamp: Date.now() },
+          ]);
+        }
+        break;
+      }
+      case "text_delta": {
+        appendDelta("text", String(ev.delta ?? ""));
+        break;
+      }
+      case "thinking_delta": {
+        appendDelta("thinking", String(ev.delta ?? ""));
+        break;
+      }
+      case "toolcall_start": {
+        const id = String(ev.id ?? "");
+        if (id) pendingToolNames[id] = String(ev.name ?? "tool");
+        break;
+      }
+      case "toolcall": {
+        const id = String(ev.id ?? "");
+        const name = String(ev.name || pendingToolNames[id] || "tool");
+        delete pendingToolNames[id];
+        if (!id) break;
+        ensureAssistantPlaceholder("");
+        const args = ev.args;
+        upsertTool(id, {
+          name,
+          args,
+          summary: String(ev.summary || summarizeTool(name, args)),
+          done: false,
+          isError: false,
+          result: "",
+        });
+        break;
+      }
+      case "tool_start": {
+        const id = String(ev.toolCallId ?? "");
+        const name = String(ev.toolName ?? "tool");
+        if (!id) break;
+        upsertTool(id, {
+          name,
+          args: ev.args,
+          summary: String(ev.summary || summarizeTool(name, ev.args)),
+          done: false,
+          isError: false,
+        });
+        break;
+      }
+      case "tool_update": {
+        upsertTool(String(ev.toolCallId ?? ""), { result: String(ev.preview ?? "") });
+        break;
+      }
+      case "tool_end": {
+        const id = String(ev.toolCallId ?? "");
+        const duration = typeof ev.durationMs === "number" ? ev.durationMs : null;
+        upsertTool(
+          id,
+          {
+            done: true,
+            isError: !!ev.isError,
+            result: String(ev.preview ?? ""),
+            durationMs: duration,
+          },
+          String(ev.toolName ?? "tool"),
+        );
+        break;
+      }
+      case "assistant_end": {
+        const rawBlocks = Array.isArray(ev.blocks) ? (ev.blocks as MessageBlock[]) : [];
+        const incoming: MessageBlock[] = rawBlocks.map(normalizeBlock);
+        const list = timeline();
+        let index = ev.id ? list.findIndex((m) => m.id === String(ev.id)) : lastStreamingAssistantIndex(list);
+        if (index < 0) index = lastStreamingAssistantIndex(list);
+        const placeholder = index >= 0 ? list[index] : null;
+        const previousTools: Record<string, ToolBlock> = {};
+        for (const block of placeholder?.blocks ?? []) {
+          if (block.type === "tool") previousTools[(block as ToolBlock).id] = block as ToolBlock;
+        }
+        const merged = incoming.map((block) => {
+          if (block.type !== "tool") return block;
+          const tool = block as ToolBlock;
+          const previous = previousTools[tool.id];
+          if (!previous) return tool;
+          return {
+            ...tool,
+            done: previous.done,
+            isError: previous.isError,
+            result: previous.result,
+            durationMs: previous.durationMs,
+            summary: tool.summary || previous.summary,
+          } as ToolBlock;
+        });
+        const errorText =
+          typeof ev.errorMessage === "string" && ev.errorMessage.trim() ? ev.errorMessage : null;
+        if (merged.length === 0) {
+          if (placeholder) {
+            const copy = list.slice();
+            copy.splice(index, 1);
+            timeline.set(copy);
+          }
+          if (errorText) pushNotice(errorText, "danger");
+        } else if (placeholder) {
+          const copy = list.slice();
+          copy[index] = {
+            ...placeholder,
+            id: ev.id ? String(ev.id) : placeholder.id,
+            blocks: merged,
+            streaming: false,
+            stopReason: typeof ev.stopReason === "string" ? ev.stopReason : null,
+            errorMessage: errorText,
+          };
+          timeline.set(copy);
+        } else {
+          timeline.set([
+            ...list,
+            {
+              id: ev.id ? String(ev.id) : `assistant-${Date.now()}`,
+              kind: "assistant",
+              blocks: merged,
+              streaming: false,
+              timestamp: Date.now(),
+              stopReason: typeof ev.stopReason === "string" ? ev.stopReason : null,
+              errorMessage: errorText,
+            },
+          ]);
+        }
+        break;
+      }
+      case "stream_error": {
+        pushNotice(String(ev.error ?? "模型输出失败"), "danger");
+        break;
+      }
+      case "notice": {
+        pushNotice(String(ev.text ?? ""), String(ev.tone ?? "muted"));
+        break;
+      }
+      case "retry": {
+        chat.retry.set({
+          attempt: Number(ev.attempt ?? 0),
+          maxAttempts: Number(ev.maxAttempts ?? 0),
+          delayMs: Number(ev.delayMs ?? 0),
+          errorMessage: String(ev.errorMessage ?? ""),
+        });
+        break;
+      }
+      case "thinking_changed": {
+        const level = String(ev.level ?? "");
+        if (level) chat.thinkingLevel.set(level);
+        break;
+      }
+      case "settled": {
+        chat.streaming.set(false);
+        chat.stopping.set(false);
+        chat.sending.set(false);
+        chat.retry.set(null);
+        const list = timeline();
+        let changed = false;
+        const cleaned: UiMessage[] = [];
+        for (const message of list) {
+          if (message.kind === "assistant" && message.streaming) {
+            changed = true;
+            if ((message.blocks ?? []).length === 0) continue;
+            cleaned.push({ ...message, streaming: false });
+          } else {
+            cleaned.push(message);
+          }
+        }
+        if (changed) timeline.set(cleaned);
+        if (ev.aborted) pushNotice("已停止生成", "muted");
+        void onSettled();
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  async function onSettled() {
+    try {
+      const res = await api.chatSync();
+      applyChatState(res.state);
+    } catch {
+      // pi 可能刚好退出；保留当前界面状态。
+    }
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    await loadSessionsFor(projectId, true);
+    if (renderNewSessionAdopt()) return;
+    void refreshGit(true);
+  }
+
+  function renderNewSessionAdopt(): boolean {
+    if (view() !== "new") return false;
+    const sf = chat.sessionFile();
+    const sid = chat.sessionId();
+    const match = sessions().find(
+      (s) =>
+        (sf && s.filePath.toLowerCase().replace(/\//g, "\\") === sf.toLowerCase().replace(/\//g, "\\")) ||
+        (sid && s.id === sid),
+    );
+    if (!match) return false;
+    liveSessionId.set(match.id);
+    selectedSessionId.set(match.id);
+    newSessionMode.set(false);
+    return true;
+  }
+
+  // ---------- polling ----------
+  async function pollOnce() {
+    if (pollBusy || chat.engineId() === null) return;
+    pollBusy = true;
+    try {
+      const res = await api.chatPoll(chat.cursor());
+      if (chat.engineId() === null) return;
+      if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
+      if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
+      let settled = false;
+      for (const ev of res.events) {
+        if (ev.kind === "settled") settled = true;
+        applyEvent(ev);
+      }
+      applyChatState(res.state);
+    } catch {
+      // 轮询失败不打断界面；下一次继续。
+    } finally {
+      pollBusy = false;
+    }
+  }
+
+  function ensurePolling() {
+    if (pollTimer === undefined) {
+      pollTimer = setInterval(() => {
+        void pollOnce();
+      }, 130);
+    }
+  }
+
+  // ---------- navigation ----------
+  function selectProject(id: string) {
+    if (selectedProjectId() === id && view() === "home") return;
+    selectedProjectId.set(id);
+    selectedSessionId.set(null);
+    newSessionMode.set(false);
+    liveSessionId.set(null);
+    timeline.set([]);
+    historyStatus.set("idle");
+    historyError.set("");
+    historyHasMore.set(false);
+    historySeq++;
+    detachEngine();
+    resetProjectPanels();
+    void loadSessionsFor(id);
+    if (drawerOpen()) refreshProjectPanels();
+  }
+
+  function goHome() {
+    selectedSessionId.set(null);
+    newSessionMode.set(false);
+    liveSessionId.set(null);
+    timeline.set([]);
+    historySeq++;
+    historyStatus.set("idle");
+    historyError.set("");
+    detachEngine();
+  }
+
+  function startNewSession() {
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    newSessionMode.set(true);
+    selectedSessionId.set(null);
+    liveSessionId.set(null);
+    timeline.set([]);
+    historyStatus.set("ready");
+    historyError.set("");
+    historyHasMore.set(false);
+    historySeq++;
+    chat.error.set("");
+    chat.stopping.set(false);
+    pendingUserText = null;
+    void attachEngine(projectId, null);
+  }
+
+  function selectSession(id: string) {
+    if (selectedSessionId() === id && liveSessionId() === id) return;
+    if (selectedSessionId() === id && historyStatus() === "ready") return;
+    const session = sessions().find((s) => s.id === id);
+    if (!session) return;
+    liveSessionId.set(null);
+    selectedSessionId.set(id);
+    newSessionMode.set(false);
+    historySeq++;
+    const seq = historySeq;
+    timeline.set([]);
+    historyError.set("");
+    historyHasMore.set(false);
+    chat.error.set("");
+    chat.stopping.set(false);
+    pendingUserText = null;
+
+    void (async () => {
+      const hasFile = !!session.filePath && session.source === "pi";
+      const hasArchive = session.backend === "acp" && !!session.archivePath;
+      if (!hasFile && !hasArchive) {
+        historyStatus.set("ready");
+        const message =
+          session.backend === "dsh"
+            ? "该会话由 DSH 后端保存，第一版暂不支持读取其历史；可在当前项目新建会话。"
+            : session.backend === "acp"
+              ? "该会话由旧版 PiDeck 的 ACP 后端保存，尚未找到本地归档；可在当前项目新建会话。"
+              : `该会话来源为 ${session.source || "未知"}，第一版仅支持读取 pi 直连会话与旧版 ACP 归档；可在当前项目新建会话。`;
+        pushNotice(message, "muted");
+        return;
+      }
+      historyStatus.set("loading");
+      try {
+        const res = await api.history(session.filePath, 400, hasArchive ? session.archivePath : undefined);
+        if (seq !== historySeq || selectedSessionId() !== id) return;
+        timeline.set(res.items.map(toUiMessage));
+        historyHasMore.set(res.hasMore);
+        historyStatus.set("ready");
+      } catch (e) {
+        if (seq !== historySeq || selectedSessionId() !== id) return;
+        historyStatus.set("error");
+        historyError.set(errorMessage(e));
+        pushNotice(`无法读取会话历史：${errorMessage(e)}`, "danger");
+        return;
+      }
+      if (seq !== historySeq || selectedSessionId() !== id) return;
+      // 只有 pi 直连会话（有 JSONL 文件）才拉起 pi RPC；ACP 归档只读浏览。
+      if (hasFile) await attachEngine(session.projectId, session.filePath);
+      if (seq === historySeq && drawerOpen()) {
+        refreshFiles();
+        void refreshGit();
+      }
+    })();
+  }
+
+  // ---------- chat actions ----------
+  async function send() {
+    const text = draft().trim();
+    if (!text) return;
+    const projectId = selectedProjectId();
+    if (!projectId) {
+      showToast("请先选择项目", "danger");
+      return;
+    }
+    if (busy()) return;
+    let targetFile: string | null = null;
+    if (view() === "session") {
+      const session = selectedSession();
+      if (!session || session.source !== "pi" || !session.filePath) {
+        showToast("该会话不可续聊，请新建会话", "danger");
+        return;
+      }
+      targetFile = session.filePath;
+    } else if (view() === "home") {
+      // 首页直接输入时按新建会话处理。
+      startNewSession();
+    }
+
+    draft.set("");
+    pendingUserText = text;
+    const localId = `local-${Date.now()}`;
+    timeline.set([
+      ...timeline(),
+      { id: localId, kind: "user", text, timestamp: Date.now() },
+    ]);
+    chat.sending.set(true);
+
+    const restore = () => {
+      pendingUserText = null;
+      chat.sending.set(false);
+      const list = timeline();
+      if (list.some((m) => m.id === localId)) timeline.set(list.filter((m) => m.id !== localId));
+      if (!draft()) draft.set(text);
+    };
+
+    const ok = await attachEngine(projectId, targetFile);
+    if (!ok) {
+      restore();
+      return;
+    }
+    try {
+      await api.chatSend(text);
+    } catch (e) {
+      restore();
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function stop() {
+    if (chat.preparing()) return;
+    chat.stopping.set(true);
+    try {
+      await api.chatAbort();
+    } catch (e) {
+      chat.stopping.set(false);
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function setModel(provider: string, modelId: string) {
+    try {
+      const res = await api.chatSetModel(provider, modelId);
+      applyChatState(res.state);
+      showToast("已切换模型", "success");
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function setThinking(level: string) {
+    try {
+      const res = await api.chatSetThinking(level);
+      applyChatState(res.state);
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  function toggleDrawer() {
+    const next = !drawerOpen();
+    drawerOpen.set(next);
+    if (next && selectedProjectId()) {
+      if (!files.tree()[""]) void loadDir("");
+      if (!git.status()) void refreshGit();
+    }
+  }
+
+  function setDrawerTab(tab: DrawerTab) {
+    drawerTab.set(tab);
+    if (!selectedProjectId()) return;
+    if (tab === "files" && !files.tree()[""]) void loadDir("");
+    if (tab === "git" && !git.status()) void refreshGit();
+  }
+
+  function toggleTheme() {
+    setColorScheme(colorScheme() === "dark" ? "light" : "dark");
+  }
+
+  const wb: Workbench = {
+    api,
+    scheme: () => colorScheme(),
+    toggleTheme,
+    info,
+    status,
+    error,
+    projects,
+    projectQuery,
+    selectedProjectId,
+    visibleProjects,
+    selectedProject,
+    sessions,
+    sessionTotal,
+    sessionStatus,
+    sessionQuery,
+    visibleSessions,
+    selectedSession,
+    selectedSessionId,
+    view,
+    refresh: () => void refreshShell(),
+    selectProject,
+    selectSession,
+    startNewSession,
+    goHome,
+    timeline,
+    historyStatus,
+    historyError,
+    historyHasMore,
+    draft,
+    chat,
+    busy,
+    send,
+    stop,
+    setModel,
+    setThinking,
+    drawerOpen,
+    drawerTab,
+    toggleDrawer,
+    setDrawerTab,
+    files,
+    refreshFiles,
+    toggleDir,
+    openFile,
+    closePreview,
+    git,
+    refreshGit: () => void refreshGit(),
+    selectGitFile: (path) => void selectGitFile(path),
+    paletteOpen,
+    picker,
+    toast,
+    showToast,
+    pi,
+    filePanelOpen,
+  };
+  return wb;
+}

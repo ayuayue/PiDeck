@@ -1,0 +1,335 @@
+name: Release NSH
+
+# NSH 版 PiDeck 的跨平台安装包流水线（与 Electron 的 Release 工作流并行、互不干扰）。
+#
+# 触发方式：
+#   1. push tag `nsh-v*`（例如 `nsh-v0.1.0`）：自动构建全部平台并发布 GitHub Pre-release
+#      （tag 名 `nsh-v<version>`，产物：Windows setup.exe/zip、macOS dmg/zip x64+arm64、
+#      Linux AppImage/deb/tar.gz x64+arm64）。
+#   2. Actions → Release NSH → Run workflow：可填写 ref / 版本 / 平台 / 是否发布 Pre-release；
+#      产物始终上传为 Actions Artifacts，便于先在分支上验收。
+#
+# 注意：仓库仍由 Electron 的 release.yml 维护 `/releases/latest` 与 latest.yml 自动更新；
+# 因此 NSH 的 Release 固定标记 prerelease=true、make_latest=false，不改变 Electron 客户端的
+# 更新通道。等 NSH 版完全替代 Electron 后，再改为正式 Latest。
+#
+# 复用的仓库 Secrets / Variables（与 Electron 发布链路一致）：
+#   - macOS 签名：MAC_CSC_LINK、MAC_CSC_KEY_PASSWORD、MAC_CSC_NAME（可选）
+#   - Apple 公证：APPLE_ID、APPLE_APP_SPECIFIC_PASSWORD、APPLE_TEAM_ID（或 vars.MAC_TEAM_ID）
+#   - 发布：RELEASE_PAT
+#   - Windows 签名（可选，当前仓库未配置）：WINDOWS_CSC_LINK、WINDOWS_CSC_KEY_PASSWORD
+# 未配置 Windows 证书时与 Electron 版一致，Windows 安装包不签名。
+
+on:
+  push:
+    tags:
+      - "nsh-v*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "要构建的分支、tag 或 SHA（留空 = 触发本工作流时选择的分支）"
+        required: false
+        type: string
+        default: ""
+      platforms:
+        description: "构建哪些平台（macOS / Linux 会同时构建 x64 与 arm64）"
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - windows
+          - macos
+          - linux
+      version:
+        description: "版本号（留空 = nsh-app/nsh.json 的 version；例如 0.1.0 或 0.2.0-nsh.1）"
+        required: false
+        type: string
+        default: ""
+      publish_release:
+        description: "构建完成后创建/更新 GitHub Pre-release（tag 为 nsh-v<version>；默认只上传 Actions 制品）"
+        required: false
+        type: boolean
+        default: false
+      require_signing:
+        description: "macOS 强制 Developer ID 签名并公证（缺证书/公证 secrets 时失败；取消勾选可打 ad-hoc 测试包）"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-nsh-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # 仓库发布守卫要求所有 softprops 发布 workflow 注入该标记；NSH 应用目前不读取它，
+  # 后续接入构建来源展示时直接复用即可。
+  PIDECK_RELEASE_BUILD: "1"
+
+jobs:
+  meta:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      ref: ${{ steps.resolve.outputs.ref }}
+      target_commitish: ${{ steps.resolve.outputs.target_commitish }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      require_signing: ${{ steps.resolve.outputs.require_signing }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref != '' && inputs.ref || github.ref }}
+
+      - name: Resolve version, ref and platform matrix
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_VALUE: ${{ github.ref }}
+          TARGET_REF: ${{ inputs.ref }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+          INPUT_REQUIRE_SIGNING: ${{ inputs.require_signing }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+            if [[ "$TAG" != nsh-v* ]]; then echo "tag 必须以 nsh-v 开头：$TAG" >&2; exit 1; fi
+            VERSION="${TAG#nsh-v}"
+            REF="$GITHUB_REF_VALUE"
+            PUBLISH="true"
+            REQUIRE_SIGNING="true"
+            SELECTED_PLATFORMS="all"
+          else
+            REF="${TARGET_REF:-$GITHUB_REF_VALUE}"
+            if [ -n "$INPUT_VERSION" ]; then
+              VERSION="$INPUT_VERSION"
+            else
+              VERSION="$(node -p "require('./nsh-app/nsh.json').version")"
+            fi
+            VERSION="${VERSION#nsh-v}"
+            VERSION="${VERSION#v}"
+            TAG="nsh-v${VERSION}"
+            PUBLISH="${INPUT_PUBLISH:-false}"
+            REQUIRE_SIGNING="${INPUT_REQUIRE_SIGNING:-true}"
+            SELECTED_PLATFORMS="${INPUT_PLATFORMS:-all}"
+          fi
+
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "版本号必须是 semver（例如 0.1.0 或 0.2.0-nsh.1），实际为：$VERSION" >&2
+            exit 1
+          fi
+
+          MATRIX="$(SELECTED_PLATFORMS="$SELECTED_PLATFORMS" node -e '
+            const all = [
+              { id: "windows-x64", platform: "windows", arch: "x64", os: "windows-latest" },
+              { id: "macos-arm64", platform: "macos", arch: "arm64", os: "macos-latest" },
+              { id: "macos-x64", platform: "macos", arch: "x64", os: "macos-15-intel" },
+              { id: "linux-x64", platform: "linux", arch: "x64", os: "ubuntu-24.04" },
+              { id: "linux-arm64", platform: "linux", arch: "arm64", os: "ubuntu-24.04-arm" },
+            ];
+            const selected = process.env.SELECTED_PLATFORMS || "all";
+            const entries = selected === "all" ? all : all.filter((item) => item.platform === selected);
+            if (!entries.length) { console.error("不支持的 platforms 输入：" + selected); process.exit(1); }
+            process.stdout.write(JSON.stringify(entries));
+          ')"
+
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "ref=$REF"
+            echo "target_commitish=$(git rev-parse HEAD)"
+            echo "publish=$PUBLISH"
+            echo "require_signing=$REQUIRE_SIGNING"
+            echo "matrix=$MATRIX"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release NSH 构建参数"
+            echo ""
+            echo "- 版本：\`$VERSION\`（tag：\`$TAG\`，build：\`$RUN_NUMBER\`）"
+            echo "- 源码 ref：\`$REF\`"
+            echo "- 发布 Pre-release：\`$PUBLISH\`，macOS 强制签名/公证：\`$REQUIRE_SIGNING\`"
+            echo "- 平台矩阵：\`$MATRIX\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: ${{ matrix.id }}
+    needs: meta
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.meta.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - name: Setup NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "v0.11.0"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+
+      - name: Install Inno Setup 6 (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install innosetup --no-progress -y
+          $iscc = @(
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
+          $iscc
+          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libwebkitgtk-6.0-dev clang pkg-config
+
+      - name: Install appimagetool (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            x64) APPIMAGE_ARCH=x86_64 ;;
+            arm64) APPIMAGE_ARCH=aarch64 ;;
+            *) echo "unsupported arch: ${{ matrix.arch }}" >&2; exit 1 ;;
+          esac
+          TOOL="$RUNNER_TEMP/appimagetool-${APPIMAGE_ARCH}.AppImage"
+          curl -fsSL --retry 3 -o "$TOOL" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGE_ARCH}.AppImage"
+          chmod +x "$TOOL"
+          echo "NSH_APPIMAGETOOL=$TOOL" >> "$GITHUB_ENV"
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
+
+      - name: Package installers
+        shell: bash
+        working-directory: nsh-app
+        env:
+          PIDECK_NSH_PLATFORM: ${{ matrix.platform }}
+          PIDECK_NSH_ARCH: ${{ matrix.arch }}
+          PIDECK_NSH_VERSION: ${{ needs.meta.outputs.version }}
+          PIDECK_NSH_BUILD: ${{ github.run_number }}
+          PIDECK_NSH_OUT: dist
+          PIDECK_NSH_REQUIRE_SIGNING: ${{ matrix.platform == 'macos' && needs.meta.outputs.require_signing || '' }}
+          MAC_CSC_LINK: ${{ matrix.platform == 'macos' && secrets.MAC_CSC_LINK || '' }}
+          MAC_CSC_KEY_PASSWORD: ${{ matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          MAC_CSC_NAME: ${{ matrix.platform == 'macos' && secrets.MAC_CSC_NAME || '' }}
+          APPLE_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+          MAC_TEAM_ID: ${{ matrix.platform == 'macos' && vars.MAC_TEAM_ID || '' }}
+          WINDOWS_CSC_LINK: ${{ matrix.platform == 'windows' && secrets.WINDOWS_CSC_LINK || '' }}
+          WINDOWS_CSC_KEY_PASSWORD: ${{ matrix.platform == 'windows' && secrets.WINDOWS_CSC_KEY_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          node scripts/package.mjs \
+            --platform "$PIDECK_NSH_PLATFORM" \
+            --arch "$PIDECK_NSH_ARCH" \
+            --version "$PIDECK_NSH_VERSION" \
+            --build "$PIDECK_NSH_BUILD" \
+            --out "$PIDECK_NSH_OUT"
+
+      - name: List artifacts
+        shell: bash
+        working-directory: nsh-app
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          test -s "dist/SHA256SUMS-${{ matrix.platform }}-${{ matrix.arch }}.txt"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pideck-nsh-${{ matrix.id }}
+          path: |
+            nsh-app/dist/PiDeck-*
+            nsh-app/dist/PiDeck_*
+            nsh-app/dist/SHA256SUMS-${{ matrix.platform }}-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Pre-release
+    needs: [meta, build]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Build combined checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          parts=(dist/SHA256SUMS-*.txt)
+          if [ ${#parts[@]} -eq 0 ]; then
+            echo "No SHA256SUMS-*.txt downloaded" >&2
+            exit 1
+          fi
+          cat "${parts[@]}" | sort -k2 > dist/SHA256SUMS.txt
+          rm -f "${parts[@]}"
+          ls -lh dist
+          if ! ls dist/PiDeck-* >/dev/null 2>&1; then
+            echo "No PiDeck artifact downloaded" >&2
+            exit 1
+          fi
+
+      - name: Create or update GitHub Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.RELEASE_PAT }}
+          tag_name: ${{ needs.meta.outputs.tag }}
+          target_commitish: ${{ needs.meta.outputs.target_commitish }}
+          name: PiDeck NSH ${{ needs.meta.outputs.version }}
+          prerelease: true
+          make_latest: "false"
+          generate_release_notes: true
+          files: |
+            dist/PiDeck-*
+            dist/PiDeck_*
+            dist/SHA256SUMS.txt

@@ -1,0 +1,35 @@
+//! PiDeck 的 NSH 原生核心（nshm）。
+//!
+//! TSX 通过 `import { Core } from "pideck-core"` 调用这里的模块；
+//! 领域实现按域放在同目录的独立文件里，本文件只做导出与线程切换。
+
+use nsh_core::prelude::*;
+
+mod chat;
+mod files;
+mod git;
+mod history;
+mod model;
+mod paths;
+mod store;
+
+#[native_module("pideck-core")]
+fn native(registry: &mut Registry) {
+    registry.module::<Core>();
+}
+
+/// PiDeck 原生能力入口。
+#[module]
+pub struct Core;
+
+#[module]
+impl Core {
+    /// 按 `route` 分派本地数据查询；`body` 为 JSON 字符串，返回 JSON 字符串。
+    ///
+    /// 所有文件系统与 JSON 解析都放到阻塞线程池，避免占用 UI 引擎线程。
+    pub async fn request(route: String, body: String) -> Result<String, String> {
+        blocking(move || store::dispatch(&route, &body))
+            .await
+            .map_err(|e| format!("原生任务执行失败: {e}"))?
+    }
+}

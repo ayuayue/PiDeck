@@ -1,0 +1,129 @@
+# PiDeck · NSH 重构版（第一版）
+
+用 [Native Shell](https://nsh.dev)（nsh 0.11，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
+总体方案、能力对照与分期 parity 表见仓库 `docs/nsh-rewrite-plan.md`。
+
+当前是第一版可用版本（M0 + M1，含 M2 的只读文件/Git 面板）：**可以直接打开真实 PiDeck 项目和会话干活**——浏览项目与会话、查看 pi JSONL 历史与旧版 ACP 归档、通过真实 `pi --mode rpc` 新建/续聊、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff。
+
+## 设计系统：Ink Workbench
+
+- 品牌标识：沿用原版 PiDeck 默认 P 字标（橙色内芯，浅色 `#16222D/#ED5528`、深色 `#FAF8F2/#FF7445`，见 `assets/pideck-mark-*.svg`）与 DepartureMono 字标字体；标题栏使用 18px 透明底 inline 形态，与原版一致。
+- 单色墨阶 + 可替换主题（`ui/theme.ts` 的 `LIGHT` / `DARK`，`nsh.json` 声明 light/dark token，默认跟随系统）。
+- 透明墨线边框、白卡浮于画布、紧凑字号、静默界面：没有渐变、玻璃拟态和彩色图标墙，只有状态语义色。
+- 组件基于 NSH 官方 `nsh/base`（View/Text/Scroll/Input/ResizablePanelGroup 等）与 `nsh/desktop`（Window/TitleBar），社区 `nsh-icon-lucide` 图标；`ui/widgets.tsx` 提供项目内的 Pill、Dot、Spinner、IconButton、Tooltip 封装。
+- 三栏工作台：左侧项目/会话栏，中间首页总览或会话时间线 + Composer，右侧可开合抽屉（文件 / Git / 上下文），标题栏带命令面板（Ctrl K）与主题切换。
+
+## 目录
+
+```text
+App.tsx                 入口：Window + 颜色方案
+nsh.json                应用配置：外观、主题 token、nshm 依赖
+assets/                 原版品牌资产：P 字标 SVG（浅/深）、应用图标（512px PNG + SVG 源）、DepartureMono 字标字体
+scripts/package.mjs     各平台安装包构建器（nsh package → setup.exe / dmg / AppImage / deb + 校验和）
+ui/                     界面层（TSX）
+  theme.ts              Ink Workbench 调色板、字体、时间/路径格式化
+  icon.tsx              nsh-icon-lucide 封装，把调色板色值映射成 text-* class
+  api.ts                pideck-core 路由封装与类型
+  workbench.ts          全部 signals 与异步编排（项目/会话/时间线/pi RPC/文件/Git）
+  AppShell.tsx          标题栏、三栏布局、命令面板挂载、toast
+  Sidebar.tsx           项目列表、会话搜索与列表
+  ChatView.tsx          首页总览、新会话 Hero、会话头部与只读归档提示
+  Timeline.tsx          用户气泡、Markdown 流式文本、思考块、工具行（可展开参数/结果）
+  Composer.tsx          多行输入（Enter 发送 / Shift+Enter 换行）、模型/思考选择、停止/发送
+  Drawer.tsx            文件树与预览、Git 状态/diff、上下文信息
+  CommandPalette.tsx    命令面板、会话/模型/思考选择
+  widgets.tsx           Pill、Dot、Spinner、IconButton、tip() tooltip helper
+  ShellPreview.tsx      仅测试用的固定数据外壳
+ext/pideck-core/        Rust nshm
+  src/lib.rs            模块注册与 Core.request 路由入口
+  src/paths.rs          数据目录发现、pi 会话目录编码
+  src/model.rs          projects.json / session-catalog.json 视图模型
+  src/store.rs          项目/会话查询、pi 会话扫描、ACP 归档索引、路由分发
+  src/history.rs        pi JSONL 活动分支投影 + ACP 归档投影
+  src/files.rs          文件树与只读文本预览（限制在项目根内）
+  src/git.rs            git status / diff（CLI 子进程 + 解析）
+  src/chat.rs           pi --mode rpc 长生命周期进程、帧解析、事件轮询
+```
+
+## 能力
+
+- **真实数据只读接入**：读取 `%APPDATA%\PiDeck` 的 `projects.json`、`session-catalog.json` 与 `%USERPROFILE%\.pi\agent\sessions` 下的 pi JSONL；不复制、不改写旧数据目录。支持发现 pi 直接写入磁盘、Electron catalog 尚未收录的新会话。
+- **历史会话**：
+  - pi 直连会话：沿 `parentId` 链还原活动分支，渲染 user / assistant（thinking + text + toolCall）/ toolResult / 压缩提示；工具行可展开看参数与结果。
+  - 旧版 PiDeck 的 ACP 后端会话：从 `%APPDATA%\PiDeck\acp-sessions\*.json` 归档恢复为只读时间线（思考块、工具行、Markdown、系统提示），界面给出「只读历史」提示。
+  - DSH 等其他后端：明确提示暂不支持读取，不假装空白。
+- **真实 pi 对话**：Rust 持有 `pi --mode rpc --no-themes --offline --approve` 进程，支持新建会话、续聊已有 pi 会话、流式文本/思考/工具事件、通知卡片、停止、切换模型与 thinking 档位；进程退出/失败有错误态且不崩壳。
+- **工作台抽屉**：文件树（懒加载、只读预览、二进制/超大文件保护）、Git 面板（分支、干净/改动状态、逐文件 diff）、上下文面板（项目路径、会话统计、模型等）。
+- **命令面板 / 主题**：Ctrl K 打开命令面板；标题栏切换浅色/深色（重新加载后跟随系统）；系统窗口按钮自动避让。
+
+## 命令
+
+```powershell
+# 本机需先有 nsh 0.11 与 Rust 工具链；NSH 会调用 cargo
+$env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
+
+nsh check            # TSX 类型检查 + Rust check
+nsh test App.test.tsx  # TSX 无头测试（桌面 1280×820 视口）
+nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
+cd ext\pideck-core; cargo test   # Rust 单元测试（9 个通过 + 1 个 #[ignore] 真实数据 smoke）
+```
+
+数据目录优先级：`PIDECK_DATA_DIR` 环境变量 > `%APPDATA%\PiDeck` > `%APPDATA%\PiDeck-dev`。
+pi 可执行文件定位：`PIDECK_PI_NODE` + `PIDECK_PI_CLI` 环境变量，或 mise 安装的 node + `@earendil-works/pi-coding-agent/dist/bundle/cli.js`。
+
+## 打包与发布
+
+`nsh package` 只能在目标系统本机执行（Rust runner 与原生平台库无法交叉编译），因此由 `scripts/package.mjs` 在 Windows / macOS / Linux 各自主机上补齐原生安装包；GitHub Actions 工作流 `.github/workflows/release-nsh.yml` 用矩阵把五套产物并行构建并发布。
+
+### 本机打包
+
+前置：NSH 0.11、Rust 工具链、Node 22+；Windows 另需 Inno Setup 6（`winget install JRSoftware.InnoSetup`），Linux 需 `libgtk-4-dev`、`clang`、`pkg-config`（以及可选 WebView 依赖 `libwebkitgtk-6.0-dev`）和 `appimagetool`（或通过 `NSH_APPIMAGETOOL` 指定路径，需设 `APPIMAGE_EXTRACT_AND_RUN=1`）。
+
+```powershell
+# Windows（输出到 nsh-app/dist）
+node scripts/package.mjs --platform windows --arch x64 --version 0.1.0 --build 1 --out dist
+
+# macOS（Developer ID 证书在钥匙串时；本机无证书会回退 ad-hoc）
+MAC_CSC_NAME="Your Developer ID Application cert name" \
+APPLE_ID="you@example.com" APPLE_APP_SPECIFIC_PASSWORD="app-specific-password" APPLE_TEAM_ID="TEAMID" \
+node scripts/package.mjs --platform macos --arch arm64 --version 0.1.0 --build 1 --out dist
+
+# Linux
+NSH_APPIMAGETOOL="$HOME/appimagetool-x86_64.AppImage" APPIMAGE_EXTRACT_AND_RUN=1 \
+node scripts/package.mjs --platform linux --arch x64 --version 0.1.0 --build 1 --out dist
+```
+
+产物统一命名为 `PiDeck-<version>-<平台>-<架构>...`，并生成对应 `SHA256SUMS-<平台>-<架构>.txt`：
+
+| 平台 | 产物 | 说明 |
+|---|---|---|
+| Windows x64 | `PiDeck-<v>-win-x64-setup.exe`、`PiDeck-<v>-win-x64.zip` | Inno Setup 安装包（含卸载器、开始菜单/桌面快捷方式）与免安装 zip；`nsh.json` 中的 `icon` 已嵌入 exe/安装包 |
+| macOS arm64 / x64 | `PiDeck-<v>-macos-<arch>.dmg`、`.zip` | 正式模式为 Developer ID 签名 + Hardened Runtime + Apple 公证 + staple；无证书本地构建为 ad-hoc |
+| Linux x64 / arm64 | `PiDeck-<v>-linux-<arch>.AppImage`、`PiDeck-<v>-linux-<arch>.tar.gz`、`PiDeck_<v>_<debArch>.deb` | `debArch` 为 `amd64` / `arm64`；AppImage/归档不捆绑 GTK 与 WebKitGTK，目标系统需要 GTK 4.14+ 与 WebKitGTK 6.0（如 Ubuntu 24.04+），deb 会自动拉取依赖 |
+
+常用参数：`--version` / `--build` 覆盖 `nsh.json`（工作流会用 tag 版本与 `github.run_number` 覆盖）；`--require-signing` 让 macOS 缺证书/公证凭据时提前失败；`--skip-installer`（仅出 Windows zip）与 `--skip-appimage` 用于快速验证。
+
+### 签名与证书复用
+
+脚本读取与 Electron 发布链路相同的 Apple 环境变量（工作流只注入到 macOS job）：
+
+- `MAC_CSC_LINK`（base64 `.p12` 或文件路径）+ `MAC_CSC_KEY_PASSWORD`：构建时导入临时 keychain，结束自动清理；也支持 `MAC_CSC_NAME` 选择钥匙串里已有的 Developer ID Application 身份。
+- `APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID`（或 `MAC_TEAM_ID`）；另支持 `APPLE_API_KEY` / `APPLE_API_KEY_ID` / `APPLE_API_ISSUER` 与 `APPLE_KEYCHAIN_PROFILE`。
+- `require-signing` 下会校验主程序为 `Developer ID Application:` 签名、TeamIdentifier 与固定 Team 一致、公证 `Accepted`、`stapler validate` 与 `spctl --assess` 通过，DMG 也会签名并公证。
+- 仓库当前没有 Windows 代码签名证书（旧 Electron 版 Windows 产物也一直未签名）；脚本预留了可选的 `WINDOWS_CSC_LINK`（base64 `.pfx` 或路径）+ `WINDOWS_CSC_KEY_PASSWORD`，配置后会签名 exe、重建 Inno 安装包并签名安装包。
+
+### GitHub Actions 触发
+
+工作流：`.github/workflows/release-nsh.yml`
+
+- **push tag `nsh-v*`**（如 `nsh-v0.1.0`）：自动构建全部平台（Windows x64、macOS arm64/x64、Linux x64/arm64），强制 macOS 签名/公证，并创建/更新 GitHub Pre-release（tag 为 `nsh-v<version>`）。
+- **Actions → Release NSH → Run workflow**：可填 `ref`、`platforms`（all/windows/macos/linux）、`version`、`publish_release`、`require_signing`；无论是否发布，产物都上传到 Actions Artifacts（保留 14 天），适合先在分支上验收。
+- 复用的 Secrets / Variables：`MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`MAC_CSC_NAME`（可选）、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`、`vars.MAC_TEAM_ID`（可选固定 Team）、`RELEASE_PAT`；Windows 可选 `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD`。
+- NSH 的 Release 固定为 `prerelease=true` 且不更新 `/releases/latest`，避免抢占 Electron 客户端仍在使用的 `latest.yml`/`/releases/latest` 更新通道；等 NSH 版完全替代 Electron 后再切换。
+- 打包不捆绑 `pi` / Node：装完仍按上面的定位规则使用本机 pi（与 Electron 版一致）；当前范围是桌面三平台，移动端按重构计划暂不包含。
+
+## 第一版边界
+
+- 只读旧数据：暂不支持设置页、项目增删改、会话重命名/归档/删除、Git 暂存/提交、内置终端（PTY）。
+- 旧版 ACP 归档会话只能只读浏览，续聊请在当前项目新建 pi 会话。
+- DSH、imagegen/videogen 等其余后端尚未接入。

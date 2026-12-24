@@ -1,0 +1,637 @@
+import { effect, Scroll, signal, Text, View } from "nsh";
+import { TextView } from "nsh/base";
+import { Icon } from "./icon";
+import {
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  FileCode,
+  FilePenLine,
+  FilePlus,
+  FileText,
+  FolderSearch,
+  Globe,
+  Lightbulb,
+  ListTodo,
+  Search,
+  Terminal,
+  Wrench,
+} from "nsh-icon-lucide";
+import type { MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import type { Palette } from "./theme";
+import { FONT_MONO, FONT_SANS, formatDuration } from "./theme";
+import type { UiMessage, Workbench } from "./workbench";
+import { Spinner } from "./widgets";
+
+function toolMeta(name: string): { icon: any; label: string } {
+  const n = (name || "tool").toLowerCase();
+  if (["bash", "shell", "exec", "run", "terminal", "execute_command"].some((k) => n.includes(k))) {
+    return { icon: Terminal, label: "运行命令" };
+  }
+  if (["read", "cat", "view_file", "open_file"].some((k) => n.includes(k))) {
+    return { icon: FileText, label: "读取文件" };
+  }
+  if (["write", "create_file"].some((k) => n.includes(k))) {
+    return { icon: FilePlus, label: "写入文件" };
+  }
+  if (["edit", "replace", "patch", "apply_patch", "modify"].some((k) => n.includes(k))) {
+    return { icon: FilePenLine, label: "编辑文件" };
+  }
+  if (["grep", "rg", "search", "find_text"].some((k) => n.includes(k))) {
+    return { icon: Search, label: "搜索内容" };
+  }
+  if (["glob", "find", "ls", "list_dir", "list_files"].some((k) => n.includes(k))) {
+    return { icon: FolderSearch, label: "查找文件" };
+  }
+  if (["web", "fetch", "browse", "http", "url"].some((k) => n.includes(k))) {
+    return { icon: Globe, label: "访问网络" };
+  }
+  if (["todo", "plan", "checklist"].some((k) => n.includes(k))) {
+    return { icon: ListTodo, label: "任务清单" };
+  }
+  if (["task", "agent", "subagent"].some((k) => n.includes(k))) {
+    return { icon: Bot, label: "子代理" };
+  }
+  if (["code", "skill"].some((k) => n.includes(k))) {
+    return { icon: FileCode, label: name };
+  }
+  return { icon: Wrench, label: name };
+}
+
+function safeStringify(value: unknown, max = 1400): string {
+  if (value === undefined || value === null) return "";
+  let text: string;
+  if (typeof value === "string") {
+    text = value;
+  } else {
+    try {
+      text = JSON.stringify(value, null, 2);
+    } catch {
+      text = String(value);
+    }
+  }
+  return text.length > max ? `${text.slice(0, max)}\n…` : text;
+}
+
+function summarizeResult(block: ToolBlock): string {
+  const raw = block.result ?? "";
+  if (!raw.trim()) return "";
+  const lines = raw.split(/\r?\n/);
+  const shown = lines.slice(0, 12).join("\n");
+  return lines.length > 12 ? `${shown}\n… 共 ${lines.length} 行` : shown;
+}
+
+function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
+  const p = props.p;
+  const block = props.block;
+  const expanded = signal(false);
+  const meta = () => toolMeta(block().name);
+  const done = () => block().done ?? true;
+  const failed = () => !!block().isError;
+  const running = () => !done();
+  const statusColor = () => (failed() ? p.danger : running() ? p.info : p.graphite);
+
+  return (
+    <View style={{ gap: 0 }}>
+      <View
+        role="button"
+        accessible
+        accessibilityLabel={`${meta().label} ${block().summary ?? ""}`}
+        onPress={() => expanded.set(!expanded())}
+        style={{
+          minHeight: 28,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingLeft: 2,
+          paddingRight: 6,
+          paddingVertical: 3,
+          borderRadius: 6,
+        }}
+        hoverStyle={{ backgroundColor: p.ashHover }}
+        activeStyle={{ backgroundColor: p.ashActive }}
+      >
+        <Icon icon={meta().icon} size={14} style={{ color: statusColor() }} />
+        <Text
+          style={{
+            fontSize: 13,
+            lineHeight: 18,
+            fontWeight: 500,
+            color: failed() ? p.danger : p.charcoal,
+            flexShrink: 0,
+          }}
+        >
+          {meta().label}
+        </Text>
+        <Text
+          style={{
+            flex: 1,
+            fontSize: 12,
+            lineHeight: 17,
+            color: failed() ? p.danger : p.graphite,
+            fontFamily: FONT_SANS,
+            numberOfLines: 1,
+          }}
+        >
+          {block().summary ?? ""}
+        </Text>
+        <If when={running()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            <Spinner p={p} color={p.info} size={11} />
+            <Text style={{ fontSize: 11, lineHeight: 14, color: p.info }}>运行中</Text>
+          </View>
+        </If>
+        <If when={done() && failed()}>
+          <Text style={{ fontSize: 11, lineHeight: 14, color: p.danger, flexShrink: 0 }}>失败</Text>
+        </If>
+        <If when={done() && !failed() && (block().durationMs ?? 0) > 0}>
+          <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
+            {formatDuration(block().durationMs ?? 0)}
+          </Text>
+        </If>
+        <Icon
+          icon={expanded() ? ChevronDown : ChevronRight}
+          size={12}
+          style={{ color: p.mist, flexShrink: 0 }}
+        />
+      </View>
+
+      <If when={expanded()}>
+        {() => (
+          <View
+            style={{
+              marginLeft: 23,
+              marginTop: 2,
+              marginBottom: 6,
+              paddingLeft: 10,
+              borderLeftWidth: 2,
+              borderLeftColor: failed() ? p.danger : p.hairlineStrong,
+              gap: 6,
+            }}
+          >
+            <If when={safeStringify(block().args).trim().length > 2}>
+              {() => (
+                <View style={{ gap: 3 }}>
+                  <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                    参数
+                  </Text>
+                  <View style={{ backgroundColor: p.ash, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6 }}>
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        lineHeight: 17,
+                        fontFamily: FONT_MONO,
+                        color: p.slate,
+                      }}
+                    >
+                      {safeStringify(block().args)}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </If>
+            <View style={{ gap: 3 }}>
+              <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                结果
+              </Text>
+              <View
+                style={{
+                  backgroundColor: p.paper,
+                  borderWidth: 1,
+                  borderColor: p.hairline,
+                  borderRadius: 6,
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    lineHeight: 17,
+                    fontFamily: FONT_MONO,
+                    color: failed() ? p.danger : p.slate,
+                  }}
+                >
+                  {summarizeResult(block()) || (running() ? "等待工具返回…" : "（无输出）")}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function ThinkingBlockView(props: {
+  p: Palette;
+  text: string;
+  live: boolean;
+  messageId: string;
+  index: number;
+}) {
+  const p = props.p;
+  const override = signal<boolean | null>(null);
+  const open = () => override() ?? props.live;
+  return (
+    <View style={{ gap: 0 }}>
+      <View
+        role="button"
+        accessible
+        accessibilityLabel="思考过程"
+        onPress={() => override.set(!open())}
+        style={{
+          alignSelf: "flex-start",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingVertical: 4,
+          paddingRight: 8,
+          paddingLeft: 2,
+          marginLeft: -2,
+          borderRadius: 5,
+        }}
+        hoverStyle={{ backgroundColor: p.ashHover }}
+        activeStyle={{ backgroundColor: p.ashActive }}
+      >
+        <Icon icon={Lightbulb} size={13} style={{ color: p.thinking }} />
+        <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 500, color: p.thinking }}>
+          {props.live ? "正在思考" : "思考过程"}
+        </Text>
+        <If when={props.live}>
+          <Spinner p={p} color={p.thinking} size={11} />
+        </If>
+        <Icon
+          icon={open() ? ChevronDown : ChevronRight}
+          size={12}
+          style={{ color: p.thinking }}
+        />
+      </View>
+      <If when={open()}>
+        {() => (
+          <View
+            style={{
+              marginLeft: 7,
+              marginTop: 2,
+              marginBottom: 6,
+              paddingLeft: 10,
+              borderLeftWidth: 2,
+              borderLeftColor: p.accentBorder,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 13,
+                lineHeight: 21,
+                color: p.slate,
+                fontFamily: FONT_SANS,
+              }}
+            >
+              {props.text}
+            </Text>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function textViewStyles(p: Palette) {
+  return {
+    root: { fontFamily: FONT_SANS, fontSize: 15.5, lineHeight: 26, color: p.charcoal },
+    paragraph: { marginBottom: 8 },
+    heading: { color: p.inkStrong, fontWeight: 600 },
+    heading1: { fontSize: 22, lineHeight: 30, marginTop: 12, marginBottom: 6 },
+    heading2: { fontSize: 18, lineHeight: 26, marginTop: 10, marginBottom: 5 },
+    heading3: { fontSize: 16, lineHeight: 24, marginTop: 8, marginBottom: 4 },
+    heading4: { fontSize: 15, lineHeight: 22, marginTop: 6, marginBottom: 3 },
+    strong: { fontWeight: 600, color: p.inkStrong },
+    link: { color: p.info, textDecorationLine: "underline" as const },
+    code: {
+      fontFamily: FONT_MONO,
+      fontSize: 13,
+      color: p.inkStrong,
+      backgroundColor: p.ash,
+      borderRadius: 4,
+    },
+    codeBlock: {
+      backgroundColor: p.codeSurface,
+      borderRadius: 10,
+      padding: 12,
+      marginTop: 4,
+      marginBottom: 10,
+    },
+    codeBlockCode: {
+      fontFamily: FONT_MONO,
+      fontSize: 12.5,
+      lineHeight: 20,
+      color: p.codeInk,
+    },
+    blockquote: { borderLeftColor: p.hairlineBold, color: p.slate },
+    list: { marginTop: 2, marginBottom: 6 },
+    listItem: { marginBottom: 2 },
+    table: { marginTop: 4, marginBottom: 10 },
+    tableCell: { fontSize: 13, lineHeight: 20 },
+    tableHeaderCell: { fontSize: 13, lineHeight: 20, fontWeight: 600, color: p.inkStrong },
+    rule: { backgroundColor: p.hairline },
+  };
+}
+
+function BlockItem(props: {
+  wb: Workbench;
+  p: Palette;
+  block: () => MessageBlock;
+  live: boolean;
+  messageId: string;
+  index: number;
+}) {
+  const p = props.p;
+  return (
+    <If
+      when={props.block().type === "thinking"}
+      else={
+        <If
+          when={props.block().type === "tool"}
+          else={
+            <View style={{ paddingTop: 2 }}>
+              <TextView
+                markdown={(props.block() as TextBlock).text}
+                selectable
+                options={{ streaming: props.live }}
+                styles={textViewStyles(p)}
+                streamingCaret={
+                  props.live ? (
+                    <View
+                      style={{
+                        width: 7,
+                        height: 15,
+                        marginLeft: 3,
+                        borderRadius: 2,
+                        backgroundColor: p.ink,
+                      }}
+                    />
+                  ) : undefined
+                }
+                onLinkPress={({ url }) => {
+                  props.wb.showToast(`链接：${url}`, "info");
+                }}
+              />
+            </View>
+          }
+        >
+          {() => <ToolRow p={p} block={() => props.block() as ToolBlock} />}
+        </If>
+      }
+    >
+      {() => (
+        <ThinkingBlockView
+          p={p}
+          text={(props.block() as ThinkingBlock).text}
+          live={props.live}
+          messageId={props.messageId}
+          index={props.index}
+        />
+      )}
+    </If>
+  );
+}
+
+function AssistantMessage(props: {
+  wb: Workbench;
+  p: Palette;
+  message: () => UiMessage;
+}) {
+  const p = props.p;
+  const msg = props.message;
+  const blocks = () => msg().blocks ?? [];
+  const streaming = () => !!msg().streaming;
+  const thinking = () => {
+    if (!streaming()) return false;
+    if (blocks().length === 0) return true;
+    const last = blocks()[blocks().length - 1];
+    if (last.type === "text" || last.type === "thinking") return last.text.length === 0;
+    return false;
+  };
+
+  return (
+    <View style={{ gap: 4 }}>
+      <Each
+        of={blocks()}
+        key={(block, index) => {
+          if (block.type === "tool") return `tool-${(block as ToolBlock).id || index}`;
+          return `${block.type}-${index}`;
+        }}
+      >
+        {(block, index) => (
+          <BlockItem
+            wb={props.wb}
+            p={p}
+            block={block}
+            live={streaming() && index() === blocks().length - 1}
+            messageId={msg().id}
+            index={index()}
+          />
+        )}
+      </Each>
+
+      <If when={thinking() && !msg().errorMessage}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+          <Spinner p={p} color={p.graphite} size={13} />
+          <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
+            {props.wb.chat.retry()
+              ? `连接异常，${Math.max(1, Math.round((props.wb.chat.retry()?.delayMs ?? 1000) / 1000))} 秒后重试（${props.wb.chat.retry()?.attempt ?? 1}/${props.wb.chat.retry()?.maxAttempts ?? 3}）`
+              : "正在思考…"}
+          </Text>
+        </View>
+      </If>
+
+      <If when={!!msg().errorMessage}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 6,
+            backgroundColor: p.dangerBg,
+            borderRadius: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            marginTop: 2,
+          }}
+        >
+          <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+          <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
+            {msg().errorMessage}
+          </Text>
+        </View>
+      </If>
+
+      <If when={!streaming() && blocks().length > 0 && msg().stopReason === "length" && !msg().errorMessage}>
+        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
+          回复达到长度上限，已截断。
+        </Text>
+      </If>
+    </View>
+  );
+}
+
+function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
+  const p = props.p;
+  const tone = () => props.message().tone ?? "muted";
+  const isAlert = () => tone() === "danger" || tone() === "warning";
+  return (
+    <If
+      when={isAlert()}
+      else={
+        <View style={{ alignItems: "center", paddingVertical: 2 }}>
+          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>{props.message().text}</Text>
+        </View>
+      }
+    >
+      {() => (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 7,
+            backgroundColor: tone() === "danger" ? p.dangerBg : p.warningBg,
+            borderRadius: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            alignSelf: "center",
+            maxWidth: "92%",
+          }}
+        >
+          <Icon
+            icon={CircleAlert}
+            size={14}
+            style={{ color: tone() === "danger" ? p.danger : p.warning, marginTop: 2 }}
+          />
+          <Text style={{ fontSize: 12.5, lineHeight: 19, color: tone() === "danger" ? p.danger : p.warning }}>
+            {props.message().text}
+          </Text>
+        </View>
+      )}
+    </If>
+  );
+}
+
+export function Timeline(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  let scrollRef: { scrollToEnd?: (options?: { animated?: boolean }) => void } | null = null;
+
+  effect(() => {
+    const items = wb.timeline();
+    const last = items[items.length - 1];
+    let length = 0;
+    if (last) {
+      for (const block of last.blocks ?? []) {
+        if (block.type === "tool") {
+          length += (block as ToolBlock).result?.length ?? 0;
+        } else {
+          length += block.text?.length ?? 0;
+        }
+      }
+    }
+    void `${items.length}:${last?.id ?? ""}:${length}:${last?.streaming ? 1 : 0}:${wb.chat.retry() ? 1 : 0}`;
+    requestAnimationFrame(() => {
+      scrollRef?.scrollToEnd?.({ animated: false });
+    });
+  });
+
+  return (
+    <Scroll
+      ref={(ref) => {
+        scrollRef = ref;
+      }}
+      style={{ flex: 1, minHeight: 0 }}
+    >
+      <View
+        style={{
+          width: "100%",
+          alignItems: "center",
+          paddingHorizontal: 24,
+          paddingTop: 18,
+          paddingBottom: 18,
+        }}
+      >
+        <View style={{ width: "100%", maxWidth: 780, gap: 18 }}>
+          <If when={wb.historyHasMore()}>
+            <View style={{ alignItems: "center" }}>
+              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>
+                仅展示最近 400 条消息
+              </Text>
+            </View>
+          </If>
+
+          <If
+            when={wb.timeline().length > 0}
+            else={
+              <View style={{ alignItems: "center", paddingTop: 40, gap: 8 }}>
+                <If when={wb.historyStatus() === "loading"}>
+                  {() => (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Spinner p={p} />
+                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取会话历史…</Text>
+                    </View>
+                  )}
+                </If>
+                <If when={wb.historyStatus() !== "loading"}>
+                  {() => (
+                    <Text style={{ fontSize: 13, lineHeight: 20, color: p.mist }}>
+                      这个会话还没有消息，发送第一条指令开始。
+                    </Text>
+                  )}
+                </If>
+              </View>
+            }
+          >
+            {() => (
+              <Each of={wb.timeline()} key={(message) => message.id}>
+                {(message) => (
+                  <If
+                    when={message().kind !== "notice"}
+                    else={<NoticeRow p={p} message={message} />}
+                  >
+                    <If
+                      when={message().kind === "user"}
+                      else={<AssistantMessage wb={wb} p={p} message={message} />}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                        <View
+                          style={{
+                            maxWidth: "82%",
+                            backgroundColor: p.paper,
+                            borderWidth: 1,
+                            borderColor: p.bubbleBorder,
+                            borderRadius: 14,
+                            borderBottomRightRadius: 5,
+                            paddingHorizontal: 14,
+                            paddingVertical: 9,
+                            boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 15,
+                              lineHeight: 24,
+                              color: p.charcoal,
+                              fontFamily: FONT_SANS,
+                            }}
+                          >
+                            {message().text}
+                          </Text>
+                        </View>
+                      </View>
+                    </If>
+                  </If>
+                )}
+              </Each>
+            )}
+          </If>
+        </View>
+      </View>
+    </Scroll>
+  );
+}

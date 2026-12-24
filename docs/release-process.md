@@ -159,3 +159,13 @@ Linux 的 stable 与 Dev 发布流水线均须在 `npm ci` 后、打包前按目
 
 - **签名有效不等于权限可跨版本保留。** 默认 ad-hoc 的 designated requirement 是 `cdhash H"…"`；二进制、Info.plist、图标等封印资源变化并重签后，哈希会改变。TCC 仍可显示文件夹已允许，但旧授权要求已无法匹配新应用。持续使用同一 Developer ID / Team 与 Bundle ID 是系统识别更新的前提；只固定 Bundle ID 或重复 ad-hoc 重签不能解决这个问题。
 - 公开发布时，主应用与 Helper 均须为 Apple 证书链认可的 Developer ID Application 签名，匹配固定 Team，并拒绝绑定 `cdhash` 或缺少 Apple / Team 约束的 designated requirement。仅本地/纯测试构建保留 ad-hoc 兼容和 TCC 权限保留警告。Developer ID 签名、公证和真实权限继承仍是分别验证的事项；本机升级演练未申请真实目录、自动化等 TCC 授权。
+
+## NSH 重构版打包（`release-nsh.yml`）
+
+`nsh` 分支的 NSH 版 PiDeck（`nsh-app/`）使用独立流水线与 tag 前缀，不改变上面 Electron 的 `v*` 发版链路：
+
+- 工作流：`.github/workflows/release-nsh.yml`；打包器：`nsh-app/scripts/package.mjs`；说明见 `nsh-app/README.md`。
+- 触发：push tag `nsh-v*`（如 `nsh-v0.1.0`）自动构建全部平台并发布 **Pre-release**（`prerelease=true`、`make_latest=false`，不占用 `/releases/latest`，避免破坏 Electron 客户端更新）；或在 Actions 手动 `Run workflow`（`ref` / `platforms` / `version` / `publish_release` / `require_signing`），默认只上传 Actions Artifacts。
+- 矩阵：`windows-latest`（x64，Inno Setup 安装包 + zip）、`macos-latest`（arm64）与 `macos-15-intel`（x64，dmg + zip）、`ubuntu-24.04`（x64）与 `ubuntu-24.04-arm`（arm64，AppImage + deb + tar.gz）。`nsh package` 必须在目标系统本机运行。
+- 签名与证书复用 Electron 链路已有 Secrets：macOS 用 `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`（或 `MAC_CSC_NAME`）导入临时 keychain，公证用 `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`（固定 Team 用 `vars.MAC_TEAM_ID`）；发布用 `RELEASE_PAT`。工作流只把 Apple secrets 注入 macOS job。Windows 当前没有可用代码签名证书，保持未签名（与 Electron 版一致）；如后续配置 `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD`，脚本会签名 exe、重建并签名安装包。
+- 门禁：`require_signing=true`（tag push 固定开启）时，macOS 缺证书/公证凭据、非 Developer ID、Team 不符、公证未 Accepted、staple/spctl 失败都会使 job 红灯，不产出半成品 Release。Windows/Linux 安装包首次真实分发前仍需在对应平台人工安装 smoke；Linux 首次需在 CI 验证 GTK/AppImage 工具链。

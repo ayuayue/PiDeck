@@ -1,0 +1,319 @@
+import { Image, signal, Text, View } from "nsh";
+import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
+import wordmarkFont from "../assets/fonts/DepartureMono-Regular.woff2";
+import markDark from "../assets/pideck-mark-dark.svg";
+import markLight from "../assets/pideck-mark-light.svg";
+import { Icon } from "./icon";
+import {
+  Check,
+  CircleAlert,
+  Info,
+  Moon,
+  PanelRight,
+  Search,
+  Sun,
+} from "nsh-icon-lucide";
+import { ChatView } from "./ChatView";
+import {
+  CommandPalette,
+  ModelPicker,
+  ThinkingPicker,
+} from "./CommandPalette";
+import { Drawer } from "./Drawer";
+import { Sidebar } from "./Sidebar";
+import type { Palette } from "./theme";
+import { DARK, FONT_MONO, FONT_SANS, LIGHT } from "./theme";
+import type { Workbench } from "./workbench";
+import { Kbd, tip } from "./widgets";
+
+function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
+  const wb = props.wb;
+  const p = props.p;
+  const scheme = props.scheme;
+  const leftSize = signal(248);
+  const rightSize = signal(332);
+  const project = wb.selectedProject;
+  const session = wb.selectedSession;
+  const view = wb.view;
+  const crumb = () =>
+    view() === "session"
+      ? `${project()?.name ?? ""} / ${session()?.title ?? ""}`
+      : view() === "new"
+        ? `${project()?.name ?? ""} / 新会话`
+        : project()?.name ?? "PiDeck";
+
+  return (
+    <View
+      focusable
+      captureKeys={["mod+k", "mod+b"]}
+      onKeyDown={(e) => {
+        if (e.repeat) return;
+        const mod = e.modifiers.control || e.modifiers.platform;
+        if (!mod) return;
+        if (e.code === "KeyK" || e.key.toLowerCase() === "k") {
+          wb.paletteOpen.set(!wb.paletteOpen());
+        } else if (e.code === "KeyB" || e.key.toLowerCase() === "b") {
+          wb.toggleDrawer();
+        }
+      }}
+      style={{
+        width: "100%",
+        height: "100%",
+        minHeight: 0,
+        minWidth: 0,
+        flexDirection: "column",
+        backgroundColor: p.canvas,
+      }}
+    >
+      {/* 自绘标题栏：系统按钮由 NSH 绘制，TitleBar 自动避让 */}
+      <TitleBar
+        style={{
+          height: 42,
+          minHeight: 42,
+          flexShrink: 0,
+          backgroundColor: p.rail,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            height: "100%",
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 12,
+            paddingRight: 8,
+          }}
+        >
+        <View
+          role="button"
+          accessible
+          accessibilityLabel="回到项目总览"
+          tooltip={tip(p, "回到项目总览")}
+          onPress={() => wb.goHome()}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 7,
+            paddingVertical: 4,
+            paddingRight: 4,
+            borderRadius: 6,
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Image
+            src={scheme === "dark" ? markDark : markLight}
+            style={{ width: 18, height: 18, objectFit: "contain" }}
+          />
+          <Text
+            style={{
+              fontSize: 14,
+              lineHeight: 18,
+              fontWeight: 700,
+              color: p.inkStrong,
+              fontFamily: wordmarkFont,
+            }}
+          >
+            PiDeck
+          </Text>
+          <View
+            style={{
+              paddingHorizontal: 5,
+              paddingVertical: 1,
+              borderRadius: 4,
+              borderWidth: 1,
+              borderColor: p.hairlineStrong,
+            }}
+          >
+            <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_MONO }}>
+              nsh
+            </Text>
+          </View>
+        </View>
+
+        <View style={{ width: 1, height: 15, backgroundColor: p.hairlineStrong, flexShrink: 0 }} />
+
+        <View style={{ flex: 1, minWidth: 0, paddingLeft: 2 }}>
+          <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
+            {crumb()}
+          </Text>
+        </View>
+
+        {/* 命令面板触发 */}
+        <View
+          role="button"
+          accessible
+          accessibilityLabel="打开命令面板"
+          tooltip={tip(p, "命令面板 (Ctrl+K)")}
+          onPress={() => wb.paletteOpen.set(true)}
+          style={{
+            height: 26,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingLeft: 8,
+            paddingRight: 6,
+            borderRadius: 6,
+            backgroundColor: p.paper,
+            borderWidth: 1,
+            borderColor: p.hairlineStrong,
+            flexShrink: 0,
+          }}
+          hoverStyle={{ borderColor: p.hairlineBold }}
+          activeStyle={{ backgroundColor: p.ash }}
+        >
+          <Icon icon={Search} size={12} style={{ color: p.graphite }} />
+          <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite }}>命令</Text>
+          <Kbd p={p}>Ctrl K</Kbd>
+        </View>
+
+        <View
+          role="button"
+          accessible
+          accessibilityLabel="切换主题"
+          tooltip={tip(p, scheme === "dark" ? "切换到浅色主题" : "切换到深色主题")}
+          onPress={() => wb.toggleTheme()}
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 6,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon icon={scheme === "dark" ? Sun : Moon} size={15} style={{ color: p.graphite }} />
+        </View>
+
+        <View
+          role="button"
+          accessible
+          accessibilityLabel={wb.drawerOpen() ? "关闭右侧抽屉" : "打开右侧抽屉"}
+          tooltip={tip(p, "文件 / Git / 上下文 (Ctrl+B)")}
+          onPress={() => wb.toggleDrawer()}
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 6,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: wb.drawerOpen() ? p.ashActive : "transparent",
+          }}
+          hoverStyle={{ backgroundColor: wb.drawerOpen() ? p.ashActive : p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon icon={PanelRight} size={15} style={{ color: wb.drawerOpen() ? p.ink : p.graphite }} />
+        </View>
+        </View>
+      </TitleBar>
+
+      {/* 三栏工作台 */}
+      <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+        <ResizablePanelGroup
+          axis="horizontal"
+          handleStyle={{ backgroundColor: p.hairline }}
+          handleAccessibilityLabel="调整面板宽度"
+          style={{ flex: 1, width: "100%", height: "100%" }}
+        >
+          <ResizablePanel
+            size={leftSize()}
+            minSize={204}
+            maxSize={340}
+            fixed
+            onResize={({ size }) => leftSize.set(size)}
+            style={{ minHeight: 0, backgroundColor: p.rail }}
+          >
+            <Sidebar wb={wb} p={p} />
+          </ResizablePanel>
+
+          <ResizablePanel minSize={420} style={{ minHeight: 0, backgroundColor: p.canvas }}>
+            <ChatView wb={wb} p={p} scheme={scheme} />
+          </ResizablePanel>
+
+          <ResizablePanel
+            size={rightSize()}
+            minSize={264}
+            maxSize={520}
+            visible={wb.drawerOpen()}
+            onResize={({ size }) => rightSize.set(size)}
+            style={{ minHeight: 0, backgroundColor: p.canvasRaised }}
+          >
+            <Drawer wb={wb} p={p} />
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </View>
+
+      {/* 轻提示 */}
+      <If when={wb.toast() !== null}>
+        {() => {
+          const toast = () => wb.toast();
+          const toastBg = () => (scheme === "dark" ? p.inkStrong : p.charcoal);
+          const toastFg = () => (scheme === "dark" ? p.canvas : p.paper);
+          return (
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 104,
+                alignItems: "center",
+                pointerEvents: "none",
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  backgroundColor: toastBg(),
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  boxShadow: p.shadowPopover,
+                }}
+              >
+                <Icon
+                  icon={toast()?.tone === "danger" ? CircleAlert : toast()?.tone === "success" ? Check : Info}
+                  size={14}
+                  style={{ color: toast()?.tone === "danger" ? (scheme === "dark" ? "#ff8a80" : "#ffb4a8") : toastFg() }}
+                />
+                <Text style={{ fontSize: 12.5, lineHeight: 18, color: toastFg() }}>{toast()?.text ?? ""}</Text>
+              </View>
+            </View>
+          );
+        }}
+      </If>
+
+      {/* 浮层：命令面板 / 模型 / 思考强度 */}
+      <If when={wb.paletteOpen()}>
+        {() => <CommandPalette wb={wb} p={p} />}
+      </If>
+      <If when={wb.picker() === "model"}>
+        {() => <ModelPicker wb={wb} p={p} />}
+      </If>
+      <If when={wb.picker() === "thinking"}>
+        {() => <ThinkingPicker wb={wb} p={p} />}
+      </If>
+    </View>
+  );
+}
+
+/**
+ * 顶层外壳：按当前配色方案挂载对应的调色板子树。
+ * 切主题时整棵树重建，保证所有颜色来自同一套 palette，不依赖深层 props 响应式刷新。
+ */
+export function AppShell(props: { wb: Workbench }) {
+  return (
+    <If
+      when={props.wb.scheme() === "dark"}
+      else={<ShellBody wb={props.wb} p={LIGHT} scheme="light" />}
+    >
+      {() => <ShellBody wb={props.wb} p={DARK} scheme="dark" />}
+    </If>
+  );
+}

@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "nsh-icon",
+      "version": "0.2.5",
+      "source": "crates.io",
+      "checksum": "sha256-a432f0b1c3d327f27edc24ceef7cb7b7c964f1eea99ef06e311978ac7d2e81cf",
+      "dir": "nsh-icon/0.2.5",
+      "module": "nsh-icon"
+    },
+    {
+      "name": "nsh-icon-lucide",
+      "version": "0.2.5",
+      "source": "crates.io",
+      "checksum": "sha256-a8ca069318be77d76a5a703c8bd88d9160d388a19266fb59dc42de152ff3e163",
+      "dir": "nsh-icon-lucide/0.2.5",
+      "module": "nsh-icon-lucide/native",
+      "exports": {
+        "nsh-icon-lucide": "tsx/index.ts"
+      },
+      "dependencies": [
+        "nsh-icon"
+      ]
+    },
+    {
+      "name": "pideck-core",
+      "version": "0.1.0",
+      "path": "ext/pideck-core",
+      "module": "pideck-core"
+    }
+  ]
+}

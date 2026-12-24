@@ -1,0 +1,697 @@
+import { Scroll, Text, View } from "nsh";
+import { Icon } from "./icon";
+import {
+  Archive,
+  ArrowRight,
+  CircleAlert,
+  GitBranch,
+  MessageSquare,
+  MessageSquarePlus,
+  Sparkles,
+} from "nsh-icon-lucide";
+import type { Palette } from "./theme";
+import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
+import type { Workbench } from "./workbench";
+import { Composer } from "./Composer";
+import { Timeline } from "./Timeline";
+import { Dot, Pill, Spinner, tip } from "./widgets";
+
+const SUGGESTIONS: { title: string; hint: string; prompt: string }[] = [
+  {
+    title: "梳理这个项目的结构",
+    hint: "快速了解目录、入口与技术栈",
+    prompt: "请先梳理这个项目的整体结构：目录布局、技术栈、关键入口，以及我接下来最值得关注的三个地方。",
+  },
+  {
+    title: "查看当前改动并给出下一步",
+    hint: "基于 git 改动总结风险与待办",
+    prompt: "请查看当前 git 改动，总结改了什么、潜在风险，以及下一步建议。",
+  },
+  {
+    title: "找出最值得补测试的模块",
+    hint: "定位高风险路径与测试缺口",
+    prompt: "请分析这个项目最需要补测试的模块，说明理由并给出优先补齐的测试清单。",
+  },
+];
+
+function HomeOverview(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const project = wb.selectedProject;
+  const now = Date.now();
+  const recent = () => wb.visibleSessions().slice(0, 6);
+  const branch = () => (wb.git.status()?.isRepo ? wb.git.status()?.branch ?? "" : "");
+
+  return (
+    <Scroll style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 28, paddingTop: 30, paddingBottom: 26 }}>
+        <View style={{ width: "100%", maxWidth: 780, gap: 22 }}>
+          <If
+            when={project()}
+            else={
+              <View style={{ gap: 8, paddingTop: 40 }}>
+                <Text style={{ fontSize: 22, lineHeight: 30, fontWeight: 600, color: p.inkStrong }}>
+                  还没有项目
+                </Text>
+                <Text style={{ fontSize: 13.5, lineHeight: 22, color: p.graphite }}>
+                  {wb.status() === "error"
+                    ? `读取失败：${wb.error()}`
+                    : "正在从 PiDeck 数据目录读取项目列表…"}
+                </Text>
+              </View>
+            }
+          >
+            {(proj) => (
+              <View style={{ gap: 22 }}>
+                <View style={{ gap: 8 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.9, color: p.mist }}>
+                      INK WORKBENCH
+                    </Text>
+                    <View style={{ flex: 1, height: 1, backgroundColor: p.hairline }} />
+                    <Pill p={p} tone="outline" mono>
+                      nsh
+                    </Pill>
+                  </View>
+                  <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, color: p.inkStrong }}>
+                    {proj().name}
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                      {proj().path || "（无本地路径）"}
+                    </Text>
+                    <If when={proj().pinned}>
+                      <Pill p={p} tone="accent">
+                        已置顶
+                      </Pill>
+                    </If>
+                    <If when={!proj().exists}>
+                      <Pill p={p} tone="warning">
+                        目录缺失
+                      </Pill>
+                    </If>
+                  </View>
+                </View>
+
+                <If when={!proj().exists && proj().kind !== "chat"}>
+                  {() => (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        backgroundColor: p.warningBg,
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <Icon icon={CircleAlert} size={15} style={{ color: p.warning, marginTop: 2 }} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.warning }}>
+                          项目目录不存在
+                        </Text>
+                        <Text style={{ fontSize: 12, lineHeight: 18, color: p.warning }}>
+                          文件、Git 与 pi 会话都无法在这个项目上工作，请检查路径：{proj().path}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+                </If>
+
+                {/* 快速动作 */}
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="新建会话"
+                    onPress={() => wb.startNewSession()}
+                    style={{
+                      flex: 1,
+                      backgroundColor: p.paper,
+                      borderWidth: 1,
+                      borderColor: p.hairlineStrong,
+                      borderRadius: 12,
+                      paddingHorizontal: 14,
+                      paddingVertical: 13,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                      boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+                    }}
+                    hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper }}
+                    activeStyle={{ backgroundColor: p.ash }}
+                  >
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        backgroundColor: p.ink,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Icon icon={MessageSquarePlus} size={16} style={{ color: "#ffffff" }} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
+                        新建会话
+                      </Text>
+                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                        拉起 pi，在当前项目里直接干活
+                      </Text>
+                    </View>
+                    <Icon icon={ArrowRight} size={15} style={{ color: p.mist }} />
+                  </View>
+
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="继续最近会话"
+                    onPress={() => {
+                      if (recent().length > 0) wb.selectSession(recent()[0].id);
+                    }}
+                    style={{
+                      flex: 1,
+                      backgroundColor: p.paper,
+                      borderWidth: 1,
+                      borderColor: p.hairlineStrong,
+                      borderRadius: 12,
+                      paddingHorizontal: 14,
+                      paddingVertical: 13,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                    hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper }}
+                    activeStyle={{ backgroundColor: p.ash }}
+                  >
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        backgroundColor: p.ash,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Icon icon={MessageSquare} size={15} style={{ color: p.slate }} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                      <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
+                        继续最近会话
+                      </Text>
+                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
+                        {recent().length > 0 ? recent()[0].title : "当前项目还没有会话"}
+                      </Text>
+                    </View>
+                    <Icon icon={ArrowRight} size={15} style={{ color: p.mist }} />
+                  </View>
+                </View>
+
+                {/* 最近会话 */}
+                <View style={{ gap: 8 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                      最近会话
+                    </Text>
+                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>
+                      共 {wb.sessionTotal()} 条
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      backgroundColor: p.paper,
+                      borderWidth: 1,
+                      borderColor: p.hairline,
+                      borderRadius: 12,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <If
+                      when={recent().length > 0}
+                      else={
+                        <View style={{ paddingHorizontal: 14, paddingVertical: 16 }}>
+                          <Text style={{ fontSize: 12.5, lineHeight: 19, color: p.graphite }}>
+                            {wb.sessionStatus() === "loading"
+                              ? "正在读取会话目录…"
+                              : "当前项目还没有会话，新建一个开始工作。"}
+                          </Text>
+                        </View>
+                      }
+                    >
+                      {() => (
+                        <Each of={recent()} key={(session) => session.id}>
+                          {(session, index) => (
+                            <View
+                              role="button"
+                              accessible
+                              accessibilityLabel={`打开会话 ${session().title}`}
+                              onPress={() => wb.selectSession(session().id)}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 10,
+                                paddingHorizontal: 14,
+                                paddingVertical: 10,
+                                borderTopWidth: index() === 0 ? 0 : 1,
+                                borderTopColor: p.hairline,
+                              }}
+                              hoverStyle={{ backgroundColor: p.ashHover }}
+                              activeStyle={{ backgroundColor: p.ashActive }}
+                            >
+                              <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                                <Text
+                                  style={{
+                                    fontSize: 13.5,
+                                    lineHeight: 19,
+                                    fontWeight: 500,
+                                    color: p.charcoal,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {session().title}
+                                </Text>
+                                <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
+                                  {session().model || "默认模型"}
+                                  {session().provider ? ` · ${session().provider}` : ""}
+                                </Text>
+                              </View>
+                              <If when={session().source !== "pi"}>
+                                <Pill p={p} tone="outline" mono>
+                                  {session().source}
+                                </Pill>
+                              </If>
+                              <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, flexShrink: 0 }}>
+                                {relTime(session().updatedAt, now)}
+                              </Text>
+                            </View>
+                          )}
+                        </Each>
+                      )}
+                    </If>
+                  </View>
+                </View>
+
+                {/* 状态条 */}
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View
+                    style={{
+                      flex: 1,
+                      borderWidth: 1,
+                      borderColor: p.hairline,
+                      borderRadius: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      gap: 3,
+                      backgroundColor: p.canvasRaised,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                      项目
+                    </Text>
+                    <Text style={{ fontSize: 18, lineHeight: 24, fontWeight: 600, color: p.inkStrong }}>
+                      {wb.projects().length}
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      flex: 1,
+                      borderWidth: 1,
+                      borderColor: p.hairline,
+                      borderRadius: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      gap: 3,
+                      backgroundColor: p.canvasRaised,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                      当前项目会话
+                    </Text>
+                    <Text style={{ fontSize: 18, lineHeight: 24, fontWeight: 600, color: p.inkStrong }}>
+                      {wb.sessionTotal()}
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      flex: 1,
+                      borderWidth: 1,
+                      borderColor: p.hairline,
+                      borderRadius: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      gap: 3,
+                      backgroundColor: p.canvasRaised,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                      Git 分支
+                    </Text>
+                    <Text style={{ fontSize: 15, lineHeight: 24, color: p.inkStrong, numberOfLines: 1 }}>
+                      {branch() || "—"}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+          </If>
+        </View>
+      </View>
+    </Scroll>
+  );
+}
+
+function NewSessionHero(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const project = wb.selectedProject;
+  const preparing = wb.chat.preparing;
+  const error = wb.chat.error;
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <Scroll style={{ flex: 1, minHeight: 0 }}>
+        <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 24, paddingTop: 38, paddingBottom: 20 }}>
+          <View style={{ width: "100%", maxWidth: 640, gap: 16 }}>
+            <View style={{ gap: 5 }}>
+              <Text style={{ fontSize: 22, lineHeight: 30, fontWeight: 600, color: p.inkStrong }}>
+                开始一个新会话
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
+                  pi 会在
+                </Text>
+                <Text
+                  style={{ fontSize: 12, lineHeight: 18, color: p.slate, fontFamily: FONT_MONO, numberOfLines: 1 }}
+                >
+                  {project()?.path ? tailPath(project()?.path ?? "", 2) : "当前目录"}
+                </Text>
+                <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
+                  里工作，可读写文件、执行命令。
+                </Text>
+              </View>
+            </View>
+
+            <If when={preparing()}>
+              {() => (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    backgroundColor: p.canvasRaised,
+                    borderWidth: 1,
+                    borderColor: p.hairline,
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                  }}
+                >
+                  <Spinner p={p} size={14} />
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>
+                    正在启动 pi 会话运行时…
+                  </Text>
+                </View>
+              )}
+            </If>
+
+            <If when={!!error() && !preparing()}>
+              {() => (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    backgroundColor: p.dangerBg,
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 9,
+                  }}
+                >
+                  <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ fontSize: 12.5, lineHeight: 18, fontWeight: 500, color: p.danger }}>
+                      无法启动 pi 会话
+                    </Text>
+                    <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.danger }}>
+                      {error()}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </If>
+
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                试试这样开场
+              </Text>
+              <Each of={SUGGESTIONS} key={(item) => item.title}>
+                {(item) => (
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel={item().title}
+                    onPress={() => wb.draft.set(item().prompt)}
+                    style={{
+                      backgroundColor: p.paper,
+                      borderWidth: 1,
+                      borderColor: p.hairlineStrong,
+                      borderRadius: 10,
+                      paddingHorizontal: 13,
+                      paddingVertical: 11,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                    hoverStyle={{ borderColor: p.hairlineBold }}
+                    activeStyle={{ backgroundColor: p.ash }}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal }}>
+                        {item().title}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                        {item().hint}
+                      </Text>
+                    </View>
+                    <Icon icon={ArrowRight} size={14} style={{ color: p.mist }} />
+                  </View>
+                )}
+              </Each>
+            </View>
+          </View>
+        </View>
+      </Scroll>
+    </View>
+  );
+}
+
+export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
+  const wb = props.wb;
+  const p = props.p;
+  const scheme = props.scheme;
+  const project = wb.selectedProject;
+  const session = wb.selectedSession;
+  const view = () => wb.view();
+  const gitStatus = wb.git.status;
+  const now = Date.now();
+
+  const unsupported = () =>
+    view() === "session" && (!session() || session()?.source !== "pi" || !session()?.filePath);
+
+  // 旧版 ACP 归档会话：可只读浏览历史，但没有 JSONL 会话文件，不能续聊。
+  const readOnlyArchive = () =>
+    view() === "session" && !!session() && session()?.source === "pi" && !session()?.filePath;
+
+  const title = () =>
+    view() === "session"
+      ? session()?.title || "会话"
+      : view() === "new"
+        ? "新会话"
+        : project()?.name || "PiDeck";
+
+  const subtitle = () => {
+    if (view() === "session") {
+      const ses = session();
+      const backend = ses?.backend && ses.backend !== "pi" && ses.backend !== ses.source ? ` · ${ses.backend}` : "";
+      const updated = ses ? ` · 更新于 ${relTime(ses.updatedAt, now)}` : "";
+      return `${project()?.name ?? ""} · ${ses?.source ?? "pi"}${backend}${updated}`;
+    }
+    return view() === "new"
+      ? `${project()?.name ?? "未选择项目"} · 新 pi 会话`
+      : project()
+        ? "项目总览 · 会话、文件与 Git"
+        : "选择一个项目开始";
+  };
+
+  const streaming = wb.chat.streaming;
+  const preparing = wb.chat.preparing;
+  const chatError = wb.chat.error;
+
+  return (
+    <View
+      style={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: 0,
+        height: "100%",
+        flexDirection: "column",
+        backgroundColor: p.canvas,
+      }}
+    >
+      {/* 会话头部 */}
+      <View
+        style={{
+          height: 54,
+          flexShrink: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          paddingHorizontal: 22,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
+            {title()}
+          </Text>
+          <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>
+            {subtitle()}
+          </Text>
+        </View>
+
+        <If when={!!gitStatus()?.isRepo}>
+          {() => (
+            <View
+              role="button"
+              accessible
+              accessibilityLabel="查看 Git 改动"
+              tooltip={tip(p, "打开 Git 面板")}
+              onPress={() => {
+                if (!wb.drawerOpen()) wb.toggleDrawer();
+                wb.setDrawerTab("git");
+              }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 6,
+                maxWidth: 180,
+              }}
+              hoverStyle={{ backgroundColor: p.ashHover }}
+              activeStyle={{ backgroundColor: p.ashActive }}
+            >
+              <Icon icon={GitBranch} size={13} style={{ color: p.graphite }} />
+              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1 }}>
+                {gitStatus()?.branch || "HEAD"}
+              </Text>
+              <If when={!gitStatus()?.clean}>
+                <Pill p={p} tone="warning">
+                  {gitStatus()?.files.length ?? 0}
+                </Pill>
+              </If>
+            </View>
+          )}
+        </If>
+
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: 999,
+            backgroundColor: streaming()
+              ? "rgba(29,78,216,0.08)"
+              : chatError()
+                ? p.dangerBg
+                : p.ash,
+            flexShrink: 0,
+          }}
+        >
+          <If when={streaming() || preparing() || wb.chat.sending()}>
+            {() => <Spinner p={p} color={streaming() ? p.info : p.graphite} size={11} />}
+          </If>
+          <If when={!(streaming() || preparing() || wb.chat.sending())}>
+            {() => <Dot color={chatError() ? p.danger : view() === "home" ? p.mist : p.success} size={6} />}
+          </If>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 14,
+              fontWeight: 500,
+              color: streaming() ? p.info : chatError() ? p.danger : p.graphite,
+            }}
+          >
+            {streaming()
+              ? "运行中"
+              : preparing()
+                ? "启动中"
+                : wb.chat.sending()
+                  ? "发送中"
+                  : chatError()
+                    ? "出错"
+                    : view() === "home"
+                      ? "待命"
+                      : "就绪"}
+          </Text>
+        </View>
+      </View>
+
+      {/* 主体 */}
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+        <If when={view() === "home"}>
+          {() => (
+            <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+              <HomeOverview wb={wb} p={p} />
+              <Composer wb={wb} p={p} scheme={scheme} />
+            </View>
+          )}
+        </If>
+        <If when={view() !== "home"}>
+          {() => (
+            <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+              <If
+                when={view() === "new" && wb.timeline().length === 0}
+                else={<Timeline wb={wb} p={p} />}
+              >
+                {() => <NewSessionHero wb={wb} p={p} />}
+              </If>
+              <If
+                when={readOnlyArchive()}
+              >
+                {() => (
+                  <View style={{ alignItems: "center", paddingBottom: 8, paddingHorizontal: 24 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 999,
+                        backgroundColor: p.ash,
+                      }}
+                    >
+                      <Icon icon={Archive} size={12} style={{ color: p.graphite }} />
+                      <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
+                        只读历史 · 由旧版 ACP 归档恢复，续聊请在当前项目新建会话
+                      </Text>
+                    </View>
+                  </View>
+                )}
+              </If>
+              <Composer wb={wb} p={p} scheme={scheme} disabled={unsupported()} />
+            </View>
+          )}
+        </If>
+      </View>
+    </View>
+  );
+}
