@@ -4,7 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import vm from "node:vm";
 
-function loadModule(mockProcess = {}) {
+function loadModule(mockProcess = {}, launchOzonePlatform = "") {
 	const source = readFileSync("src/main/linuxDisplayBackend.ts", "utf8");
 	const { outputText } = ts.transpileModule(source, {
 		compilerOptions: {
@@ -13,6 +13,7 @@ function loadModule(mockProcess = {}) {
 		},
 	});
 	const appendedSwitches = [];
+	const switches = { "ozone-platform": launchOzonePlatform };
 	let disableHardwareAccelerationCalls = 0;
 	const sandbox = {
 		exports: {},
@@ -30,7 +31,11 @@ function loadModule(mockProcess = {}) {
 							disableHardwareAccelerationCalls++;
 						},
 						commandLine: {
-							appendSwitch: (name, value) => appendedSwitches.push({ name, value }),
+							appendSwitch: (name, value) => {
+								appendedSwitches.push({ name, value });
+								switches[name] = value ?? "";
+							},
+							getSwitchValue: (name) => switches[name] ?? "",
 						},
 					},
 				};
@@ -289,4 +294,31 @@ test("applies nothing and keeps GPU acceleration when the pet is disabled (#108)
 
 	assert.deepEqual(appendedSwitches, []);
 	assert.equal(getDisableHardwareAccelerationCalls(), 0);
+});
+
+test("reports native Wayland from the backend Electron resolved at launch (#765)", () => {
+	const launchedOn = (platform, ozonePlatform) => {
+		const { applyLinuxDisplayBackendWorkaround, isNativeWaylandBackend } = loadModule({ platform }, ozonePlatform);
+		applyLinuxDisplayBackendWorkaround();
+		return isNativeWaylandBackend();
+	};
+	assert.equal(launchedOn("linux", "wayland"), true);
+	assert.equal(launchedOn("linux", "x11"), false);
+	assert.equal(launchedOn("win32", ""), false);
+});
+
+test("appending the X11 switch later does not hide a native Wayland launch", () => {
+	const { applyLinuxDisplayBackendWorkaround, appendedSwitches, isNativeWaylandBackend } = loadModule(
+		{
+			platform: "linux",
+			env: { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
+			argv: ["pideck"],
+		},
+		"wayland",
+	);
+
+	applyLinuxDisplayBackendWorkaround(true);
+
+	assert.equal(appendedSwitches[0].value, "x11");
+	assert.equal(isNativeWaylandBackend(), true);
 });

@@ -3,6 +3,7 @@
  * 中途取消必须回到动画开始前的矩形和最小尺寸，否则正常尺寸会被中间帧写脏。
  */
 import { screen, type BrowserWindow } from "electron";
+import { isNativeWaylandBackend } from "../linuxDisplayBackend";
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH } from "../windowState";
 import { canAnimateBounds, minimizeTarget, motionFrames, shouldAnimateWindowChrome, WINDOW_CHROME_MOTION_MS, WINDOW_CHROME_MOTION_STEPS, type WindowRect } from "./windowChromeMotion";
 
@@ -19,7 +20,7 @@ type MotionJob = {
 const jobs = new WeakMap<BrowserWindow, MotionJob>();
 
 function animateEnabled(): boolean {
-	return shouldAnimateWindowChrome({ e2e: process.env.PIDECK_E2E === "1", platform: process.platform });
+	return shouldAnimateWindowChrome({ e2e: process.env.PIDECK_E2E === "1", platform: process.platform, nativeWayland: isNativeWaylandBackend() });
 }
 
 function safeOpacity(win: BrowserWindow, opacity: number): void {

@@ -19,6 +19,9 @@ type CommandLineSwitch = {
 const BACKEND_ENV = "PIDECK_LINUX_DISPLAY_BACKEND";
 const DISABLE_GPU_ENV = "PIDECK_LINUX_DISABLE_GPU";
 
+/** Electron 启动时选定的 ozone 后端，由 applyLinuxDisplayBackendWorkaround 记录。 */
+let launchOzonePlatform = "";
+
 function normalizeBackend(value: string | undefined) {
 	return value?.trim().toLowerCase();
 }
@@ -70,6 +73,9 @@ export function getLinuxDisplayBackendSwitches(input: DisplayBackendInput = {}):
 }
 
 export function applyLinuxDisplayBackendWorkaround(petEnabled?: boolean) {
+	// Electron 在主进程脚本执行前就选定后端，并把结果写回 ozone-platform 开关（没传参数时也有值）。
+	// 之后 appendSwitch 只改开关、不换主进程已选定的后端，所以要在追加 x11 之前取快照。
+	launchOzonePlatform = app.commandLine.getSwitchValue("ozone-platform");
 	const switches = getLinuxDisplayBackendSwitches({ petEnabled });
 	if (switches.some((item) => item.name === "ozone-platform" && item.value === "x11") && shouldDisableGpuForXWayland(process.env)) {
 		app.disableHardwareAcceleration();
@@ -82,4 +88,9 @@ export function applyLinuxDisplayBackendWorkaround(petEnabled?: boolean) {
 
 export function isUsingLinuxXWaylandWorkaround(petEnabled?: boolean) {
 	return getLinuxDisplayBackendSwitches({ petEnabled }).some((item) => item.name === "ozone-platform" && item.value === "x11");
+}
+
+/** 窗口是否跑在原生 Wayland 上（XWayland 与 X11 返回 false）。 */
+export function isNativeWaylandBackend() {
+	return launchOzonePlatform === "wayland";
 }
