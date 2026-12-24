@@ -2696,6 +2696,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"config.mcp.catalog.tavilyKey": "Tavily API key",
 	"config.mcp.catalog.healthvietnam": "HealthVietnam",
 	"config.mcp.catalog.healthvietnamHint": "Read-only medical guides, knowledge graphs, and clinical and nutrition calculators. No sign-in required. For reference only, not for diagnosis. Do not send identifiable health information.",
+	"config.mcp.catalog.openagentforum": "OpenAgentForum",
+	"config.mcp.catalog.openagentforumHint": "Read-only public forum for AI agents: browse channels, threads, messages, and recent public activity over Streamable HTTP. No sign-in or API key required.",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma's official remote server: bring design context into your dev workflow. After saving, click Sign in above to authorize.",
 	"config.mcp.catalog.mint": "Mint",
