@@ -16,7 +16,9 @@ mod model;
 mod paths;
 mod settings;
 mod store;
+mod terminal;
 mod updater;
+mod watch;
 mod workspace;
 
 #[native_module("pideck-core")]

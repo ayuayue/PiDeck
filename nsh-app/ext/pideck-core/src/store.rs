@@ -16,7 +16,9 @@ use crate::index;
 use crate::model::{ProjectView, ProjectsFile, RawSession, SessionCatalogFile, SessionView};
 use crate::paths::{data_root, nsh_state_dir, pi_sessions_dir, session_dir_name_for_path};
 use crate::settings;
+use crate::terminal;
 use crate::updater;
+use crate::watch;
 use crate::workspace::{self, ProjectGroup, WorkspaceFile};
 
 /// 单窗口工作台当前绑定的聊天后端（pi / acp）。切换会话时由 chat.open 设置。
@@ -919,6 +921,51 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let rel = payload.get("path").and_then(Value::as_str).unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::read_file(&root_path, rel)?.to_string())
+        }
+        "projects.watch" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let entry = find_project_entry(root, state_dir, project_id)?;
+            let project_path = entry.path.clone();
+            Ok(watch::signature(
+                Path::new(&project_path),
+                &pi_sessions_dir(),
+                &root.join("session-catalog.json"),
+                &project_path,
+            )
+            .to_string())
+        }
+        "terminal.shells" => Ok(terminal::shells().to_string()),
+        "terminal.list" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            Ok(terminal::list(project_id).to_string())
+        }
+        "terminal.create" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let shell = payload.get("shell").and_then(Value::as_str);
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(terminal::create(project_id, &root_path, shell)?.to_string())
+        }
+        "terminal.input" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let data = payload.get("data").and_then(Value::as_str).unwrap_or_default();
+            Ok(terminal::input(id, data)?.to_string())
+        }
+        "terminal.poll" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let since = payload.get("since").and_then(Value::as_u64).unwrap_or(0);
+            Ok(terminal::poll(id, since)?.to_string())
+        }
+        "terminal.stop" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            Ok(terminal::stop(id)?.to_string())
+        }
+        "terminal.restart" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            Ok(terminal::restart(id)?.to_string())
+        }
+        "terminal.close" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            Ok(terminal::close(id)?.to_string())
         }
         "git.status" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
