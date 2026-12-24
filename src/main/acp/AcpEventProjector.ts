@@ -508,6 +508,22 @@ export function upsertAcpRetryStatus(state: AcpProjectionState, input: { agentId
 }
 
 /**
+ * 重试尝试产出首帧即收口成功：ACP 没有 pi/DSH 那种 auto_retry_end / assistant 终态事件，
+ * 成功原先只在整轮 session/prompt 返回时收口，导致重试后模型已恢复产出（甚至已跑工具）
+ * 的整段时间里卡片仍显示「运行中 / 正在自动重试」并继续转圈。
+ * 已有非 running 卡时原样返回，保证幂等。
+ */
+export function settleAcpRetrySuccess(state: AcpProjectionState, agentId: string): AcpProjectionState {
+	const messageId = state.retryStatusMessageId;
+	if (!messageId) return state;
+	const card = state.messages.find((message) => message.id === messageId);
+	if (card?.role !== "system" || card.meta?.status !== "running") return state;
+	const attempt = typeof card.meta.attempt === "number" && card.meta.attempt > 0 ? card.meta.attempt : 1;
+	const maxAttempts = typeof card.meta.maxAttempts === "number" && card.meta.maxAttempts > 0 ? card.meta.maxAttempts : 0;
+	return upsertAcpRetryStatus(state, { agentId, status: "success", attempt, maxAttempts, delayMs: 0 });
+}
+
+/**
  * 原生命令零输出回合的完成回执（#512）。
  *
  * `/clear` 这类命令由 CLI 自己执行，本来就只回一个空的 `session/prompt` 结果；
