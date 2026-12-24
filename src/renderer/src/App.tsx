@@ -428,13 +428,13 @@ export function App() {
 	});
 	const drawer = workspace.drawer;
 	const drawerCollapsed = workspace.drawerCollapsed;
-	// 右侧栏总开关：已打开则关闭，否则打开 files（默认关闭，手动打开）
+	// 右侧栏总开关：已打开则关闭，否则打开 overview（默认关闭，手动打开）
 	const toggleRightDrawer = useCallback(() => {
 		if (workspace.drawer) {
 			workspace.closeDrawer();
 			return;
 		}
-		workspace.openDrawer("files");
+		workspace.openDrawer("overview");
 	}, [workspace]);
 	const browserFullscreen = workspace.browserFullscreen;
 	const externalEditors = workspace.externalEditors;

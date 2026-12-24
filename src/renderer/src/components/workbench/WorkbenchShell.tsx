@@ -1,4 +1,4 @@
-import { Activity, FolderOpen, GitBranch, Globe, History, LayoutList, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
+import { Activity, FolderOpen, GitBranch, Globe, History, LayoutDashboard, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { isRemoteProject } from "../../../../shared/projectLocation";
 import type { AgentTab, AppInfo, AppSettings, Project, SessionRecord } from "../../../../shared/types";
@@ -173,7 +173,7 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 								{
 									id: "overview",
 									label: t("drawer.overview"),
-									icon: <LayoutList size={16} />,
+									icon: <LayoutDashboard size={16} />,
 									active: drawer === "overview",
 									pinned: true,
 									onClick: () => handleToolDrawerAction("overview"),
