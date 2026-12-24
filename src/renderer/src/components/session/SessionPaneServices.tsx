@@ -31,6 +31,8 @@ export type SessionPaneServices = {
 	showToast: (msg: string, dur?: number) => void;
 	onOpenFile: (path: string, line?: number, context?: SessionFileOpenContext) => void;
 	onDiffFile: (path: string) => void;
+	/** 打开外部编辑器选择气泡（文件卡片 / 预览共用）：path 为本地绝对文件或目录，targetKind 区分项目与文件文案。 */
+	openExternalEditorChooser?: (targetPath: string, anchor?: { x: number; y: number }, targetKind?: "project" | "file") => void;
 	onPreviewImage: (img: ImageContent | null) => void;
 	abortAgent: (agentId?: string) => Promise<void>;
 	restartActiveAgent: (agentId?: string) => Promise<void>;
@@ -144,4 +146,9 @@ export function useSessionPaneServices(): SessionPaneServices {
 		throw new Error("useSessionPaneServices must be used under SessionPaneServicesProvider");
 	}
 	return value;
+}
+
+/** 可选读取会话栏服务：不在 Provider 内时返回 undefined（供只增强、不强依赖宿主能力的入口使用）。 */
+export function useOptionalSessionPaneServices(): SessionPaneServices | undefined {
+	return useContext(SessionPaneServicesContext) ?? undefined;
 }

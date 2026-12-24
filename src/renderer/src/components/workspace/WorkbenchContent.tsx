@@ -1,5 +1,10 @@
+import { useCallback } from "react";
 import type { ProjectFileAccessScope, ProjectFileTarget, WorkspaceContentOpenMode } from "../../../../shared/types";
+import { useChatFileActions } from "../../hooks/useChatFileActions";
+import type { FileActionTarget, FileOpenLocateAction } from "../../utils/chatFileActions";
 import { FileDiffViewer } from "../app/FileDiffViewer";
+import { FileOpenLocateMenu } from "../app/FileOpenLocateMenu";
+import { useFileLinkContext } from "../session/FileLinkBase";
 
 type EditorTabLike = {
 	id: string;
@@ -42,6 +47,8 @@ export type WorkbenchContentProps = {
 	onToggleEditorMode?: () => void;
 	onCloseEditor: (tabId: string) => void;
 	onOpenInBrowser?: (url: string) => void;
+	/** 外部编辑器选择气泡（App 级唯一挂载点）：文件预览的「打开方式」用它按文件打开。 */
+	onOpenExternalEditorChooser?: (targetPath: string, anchor?: { x: number; y: number }, targetKind?: "project" | "file") => void;
 	/** 只读 tab（项目外文件）确认后解锁编辑：宿主把该 tab 的 allowSave 翻成 true。 */
 	onAllowSaveTab?: (tabId: string) => void;
 	readContent: (path: string | ProjectFileTarget, maxBytes?: number, scope?: ProjectFileAccessScope) => Promise<string>;
@@ -59,6 +66,17 @@ export type WorkbenchContentProps = {
  * promise，边界「重试」也无法恢复。打开文件是主路径，静态引入更稳。
  */
 export function WorkbenchContent(props: WorkbenchContentProps) {
+	const fileLinkContext = useFileLinkContext();
+	const fileActions = useChatFileActions({ context: fileLinkContext, openExternalEditorChooser: props.onOpenExternalEditorChooser });
+	const handleFileAction = useCallback(
+		(action: FileOpenLocateAction, target: FileActionTarget, anchor?: { x: number; y: number }) => {
+			if (action === "reveal") fileActions.revealTarget(target);
+			else if (action === "open-with-editor") fileActions.openTargetWithEditor(target, anchor);
+			else fileActions.copyTargetPath(target);
+		},
+		[fileActions],
+	);
+	const renderFileActionMenu = useCallback((target: FileActionTarget) => <FileOpenLocateMenu target={target} onAction={handleFileAction} />, [handleFileAction]);
 	return (
 		<>
 			{props.editorTabs.map((tab) => (
@@ -79,6 +97,7 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 						modifiedContent={tab.modifiedContent}
 						onClose={() => props.onCloseEditor(tab.id)}
 						onOpenInBrowser={props.onOpenInBrowser}
+						renderFileActionMenu={renderFileActionMenu}
 						readContent={props.readContent}
 						readOriginalContent={props.readOriginalContent}
 						saveContent={tab.allowSave ? props.saveContent : undefined}
@@ -101,6 +120,7 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 						originalContent={props.gitDiff.originalContent}
 						modifiedContent={props.gitDiff.modifiedContent}
 						onClose={props.onCloseGitDiff}
+						renderFileActionMenu={renderFileActionMenu}
 						readContent={props.readContent}
 						theme={props.theme}
 						maxFileSizeMB={props.maxFileSizeMB}
@@ -108,6 +128,7 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 					/>
 				</div>
 			)}
+			{fileActions.externalPathOpenDialog}
 		</>
 	);
 }

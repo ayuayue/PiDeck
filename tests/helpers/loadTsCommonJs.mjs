@@ -26,12 +26,15 @@ function resolveLocalModule(fromFile, specifier) {
 export function loadTsCommonJs(filePath, options = {}) {
 	const cache = new Map();
 	const stubs = options.stubs ?? {};
+	// 可选源码改写（如把打包器专用的 `import.meta.url` 换成固定基准）：vm 脚本模式不支持 import.meta。
+	const rewriteSource = options.rewriteSource;
 
 	function load(resolvedPath) {
 		const absolutePath = resolve(resolvedPath);
 		if (cache.has(absolutePath)) return cache.get(absolutePath).exports;
 
-		const output = ts.transpileModule(readFileSync(absolutePath, "utf8"), {
+		const source = readFileSync(absolutePath, "utf8");
+		const output = ts.transpileModule(rewriteSource ? rewriteSource(source, absolutePath) : source, {
 			compilerOptions: {
 				module: ts.ModuleKind.CommonJS,
 				target: ts.ScriptTarget.ES2022,

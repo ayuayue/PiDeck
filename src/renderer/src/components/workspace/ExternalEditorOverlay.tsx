@@ -18,6 +18,8 @@ export type ExternalEditorOverlayProps = {
 	editors: ExternalEditor[];
 	anchor: { x: number; y: number } | null;
 	projectPath: string | null;
+	/** 目标类型：project=打开项目目录（默认）；file=用编辑器打开单个文件（不回退打开文件管理器）。 */
+	targetKind?: "project" | "file";
 	onClose: () => void;
 	onOpenProject: (editor: ExternalEditor, projectPath: string) => void | Promise<void>;
 	onError?: (error: unknown) => void;
@@ -187,6 +189,7 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 	};
 
 	const pathName = props.projectPath ? props.projectPath.split(/[\\/]/).pop() : null;
+	const isFileTarget = props.targetKind === "file";
 
 	return (
 		<div ref={overlayRef} className="fixed z-[100] flex w-60 flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-md" style={{ left: pos?.left ?? props.anchor.x, top: pos?.top ?? props.anchor.y }} role="menu" aria-label={t("app.openWithEditor")} onClick={(event) => event.stopPropagation()}>
@@ -216,7 +219,7 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 								disabled={!canOpen || Boolean(openingId)}
 								onClick={() => choose(editor)}
 								role="menuitem"
-								title={t("app.openProjectInEditor")}
+								title={isFileTarget ? t("app.openWithEditor") : t("app.openProjectInEditor")}
 							>
 								<span className={`editor-logo ${editor.id}`}>{logo ? <img src={logo} alt="" /> : editor.id.slice(0, 2).toUpperCase()}</span>
 								<span className="truncate">{editor.name}</span>
@@ -224,7 +227,9 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 						);
 					})
 				)}
-				{fileManager && (
+				{/* 文件目标不提供「文件管理器」入口：主进程的 openFileManager 对文件路径会走默认应用打开，
+				    与「在文件夹中显示」语义不同；定位入口已在调用方的打开与定位菜单里。 */}
+				{fileManager && !isFileTarget && (
 					<>
 						{/* 编辑器与文件管理器之间的分隔线：文件管理器是补充入口，不属于编辑器列表 */}
 						<div className="mx-1 my-1 h-px bg-border/60" aria-hidden="true" />
