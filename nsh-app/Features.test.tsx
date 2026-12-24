@@ -134,6 +134,31 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => !app.texts().includes("Alpha 改版"), { timeout: 4000 });
 });
 
+test("git remote sync shows ahead behind and supports push and pull", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.press("Git");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("领先 1") && text.includes("落后 1")), { timeout: 4000 });
+  expect(app.texts()).toContain("origin/nsh");
+
+  await app.press("label:推送");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已推送到远程分支")), { timeout: 4000 });
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("落后 1") && !text.includes("领先 1")),
+    { timeout: 4000 },
+  );
+
+  await app.press("label:拉取");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已拉取远程更新")), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("已同步"), { timeout: 4000 });
+  expect(app.texts()).toContain("origin/nsh");
+});
+
 test("git branch creation and discard all changes work end to end", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1280,

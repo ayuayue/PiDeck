@@ -415,6 +415,8 @@ const fixtureSessionTitles: Record<string, string> = {};
 const fixtureAcpImported = new Set<string>();
 let fixtureBranch = "nsh";
 let fixtureBranches = ["main", "nsh"];
+let fixtureAhead = 1;
+let fixtureBehind = 1;
 let fixtureGitFiles: GitFile[] = [
   { path: "ui/AppShell.tsx", index: " ", worktree: "M", status: "M" },
   { path: "README.md", index: " ", worktree: "?", status: "?" },
@@ -827,6 +829,10 @@ const api: PideckApi = {
     return {
       isRepo: true,
       branch: fixtureBranch,
+      upstream: `origin/${fixtureBranch}`,
+      upstreamGone: false,
+      ahead: fixtureAhead,
+      behind: fixtureBehind,
       clean: fixtureGitFiles.length === 0,
       files: fixtureGitFiles.map((file) => ({ ...file })),
     };
@@ -863,7 +869,28 @@ const api: PideckApi = {
     if (fixtureBranches.includes(name)) throw new Error(`分支已存在：${name}`);
     fixtureBranches = [...fixtureBranches, name];
     fixtureBranch = name;
+    fixtureAhead = 0;
+    fixtureBehind = 0;
     return { ok: true, branch: name, status: await api.gitStatus("p1") };
+  },
+  gitPush: async (_projectId): Promise<{ ok: boolean; published: boolean; upstream: string; output: string; status: GitStatus }> => {
+    fixtureAhead = 0;
+    return {
+      ok: true,
+      published: false,
+      upstream: `origin/${fixtureBranch}`,
+      output: "fixture push",
+      status: await api.gitStatus("p1"),
+    };
+  },
+  gitPull: async (_projectId): Promise<{ ok: boolean; upstream: string; output: string; status: GitStatus }> => {
+    fixtureBehind = 0;
+    return {
+      ok: true,
+      upstream: `origin/${fixtureBranch}`,
+      output: "fixture pull",
+      status: await api.gitStatus("p1"),
+    };
   },
   gitDiscardAll: async (_projectId): Promise<{ ok: boolean; status: GitStatus }> => {
     if (fixtureGitFiles.length === 0) throw new Error("没有可丢弃的工作区改动");

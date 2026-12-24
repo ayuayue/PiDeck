@@ -968,6 +968,16 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::create_branch(&root_path, branch)?.to_string())
         }
+        "git.push" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::push(&root_path)?.to_string())
+        }
+        "git.pull" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::pull(&root_path)?.to_string())
+        }
         "git.discardAll" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;

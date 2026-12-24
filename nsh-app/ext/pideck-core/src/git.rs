@@ -8,7 +8,7 @@ const MAX_DIFF_CHARS: usize = 240_000;
 fn git_command(root: &Path, args: &[&str]) -> Result<Output, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(root).arg("-c").arg("core.quotepath=false").args(args);
-    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never");
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
@@ -41,6 +41,47 @@ fn parse_branch(header: &str) -> String {
     if branch.is_empty() { "HEAD".to_owned() } else { branch.to_owned() }
 }
 
+/// 从 `git status -b` 的 `## branch...upstream [ahead N, behind M]` 头解析跟踪信息。
+fn parse_tracking(header: &str) -> (String, u32, u32, bool) {
+    let rest = header.strip_prefix("## ").unwrap_or(header).trim();
+    let Some((_, tracking)) = rest.split_once("...") else {
+        return (String::new(), 0, 0, false);
+    };
+    let (upstream, extra) = match tracking.split_once(" [") {
+        Some((name, extra)) => (name.trim(), Some(extra.trim().trim_end_matches(']'))),
+        None => (tracking.trim(), None),
+    };
+    let mut ahead = 0u32;
+    let mut behind = 0u32;
+    let mut gone = false;
+    if let Some(extra) = extra {
+        if extra.trim() == "gone" {
+            gone = true;
+        }
+        for part in extra.split(',') {
+            let part = part.trim();
+            if let Some(value) = part.strip_prefix("ahead ") {
+                ahead = value.trim().parse().unwrap_or(0);
+            } else if let Some(value) = part.strip_prefix("behind ") {
+                behind = value.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    (upstream.to_owned(), ahead, behind, gone)
+}
+
+fn output_summary(output: &Output) -> String {
+    let stderr = decode(&output.stderr);
+    let stdout = decode(&output.stdout);
+    let text = if !stderr.trim().is_empty() { stderr } else { stdout };
+    let text = text.trim();
+    if text.chars().count() > 1600 {
+        format!("{}…", text.chars().take(1600).collect::<String>())
+    } else {
+        text.to_owned()
+    }
+}
+
 fn clean_path(raw: &str) -> String {
     let raw = raw.trim();
     let raw = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
@@ -66,10 +107,19 @@ pub fn status(root: &Path) -> Result<Value, String> {
     let text = decode(&output.stdout);
     let mut lines = text.lines();
     let mut branch = String::new();
+    let mut upstream = String::new();
+    let mut ahead = 0u32;
+    let mut behind = 0u32;
+    let mut upstream_gone = false;
     let mut files: Vec<Value> = Vec::new();
     for line in lines.by_ref() {
         if let Some(rest) = line.strip_prefix("## ") {
             branch = parse_branch(&format!("## {rest}"));
+            let tracking = parse_tracking(line);
+            upstream = tracking.0;
+            ahead = tracking.1;
+            behind = tracking.2;
+            upstream_gone = tracking.3;
             break;
         }
     }
@@ -121,6 +171,10 @@ pub fn status(root: &Path) -> Result<Value, String> {
     Ok(json!({
         "isRepo": true,
         "branch": branch,
+        "upstream": upstream,
+        "upstreamGone": upstream_gone,
+        "ahead": ahead,
+        "behind": behind,
         "files": files,
         "clean": clean,
     }))
@@ -364,6 +418,75 @@ pub fn discard_all(root: &Path) -> Result<Value, String> {
     Ok(json!({ "ok": true, "status": status(root)? }))
 }
 
+/// 推送当前分支：已有上游直接 `git push`；没有上游但有 `origin` 时自动 `push -u origin <branch>`。
+pub fn push(root: &Path) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let current = status(root)?;
+    if current["isRepo"] != true {
+        return Err("当前目录不是 Git 仓库".to_owned());
+    }
+    let head = git_command(root, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    if !head.status.success() {
+        return Err("仓库尚无提交，无法推送".to_owned());
+    }
+    let upstream = git_command(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])?;
+    let mut published = false;
+    let output = if upstream.status.success() {
+        git_command(root, &["push"])?
+    } else {
+        let remotes = git_command(root, &["remote"])?;
+        let has_origin = decode(&remotes.stdout).lines().any(|name| name.trim() == "origin");
+        if !has_origin {
+            return Err("未配置远程仓库 origin，无法推送".to_owned());
+        }
+        let branch = current["branch"].as_str().unwrap_or("").trim();
+        if branch.is_empty() || branch == "HEAD" || branch.starts_with("HEAD ") {
+            return Err("当前处于分离头指针状态，无法发布分支".to_owned());
+        }
+        published = true;
+        git_command(root, &["push", "-u", "origin", branch])?
+    };
+    if !output.status.success() {
+        return Err(format!("git push 失败：{}", output_summary(&output)));
+    }
+    let updated = status(root)?;
+    Ok(json!({
+        "ok": true,
+        "published": published,
+        "upstream": updated["upstream"].clone(),
+        "output": output_summary(&output),
+        "status": updated,
+    }))
+}
+
+/// 拉取远程分支（仅快进）；当前分支必须已设置上游。
+pub fn pull(root: &Path) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let current = status(root)?;
+    if current["isRepo"] != true {
+        return Err("当前目录不是 Git 仓库".to_owned());
+    }
+    let upstream = git_command(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])?;
+    if !upstream.status.success() {
+        return Err("当前分支尚未设置上游分支，无法拉取".to_owned());
+    }
+    let output = git_command(root, &["pull", "--ff-only"])?;
+    if !output.status.success() {
+        return Err(format!("git pull 失败：{}", output_summary(&output)));
+    }
+    let updated = status(root)?;
+    Ok(json!({
+        "ok": true,
+        "upstream": updated["upstream"].clone(),
+        "output": output_summary(&output),
+        "status": updated,
+    }))
+}
+
 /// 丢弃指定文件的工作区改动：已跟踪文件 `git restore --worktree`，未跟踪文件 `git clean -f -d`。
 pub fn discard(root: &Path, paths: &[String]) -> Result<Value, String> {
     if !root.is_dir() {
@@ -416,6 +539,16 @@ mod tests {
         assert_eq!(parse_branch("## main...origin/main [ahead 1]"), "main");
         assert_eq!(parse_branch("## HEAD (no branch)"), "HEAD (no branch)");
         assert_eq!(parse_branch("## No commits yet on dev"), "dev");
+    }
+
+    #[test]
+    fn parses_tracking_headers() {
+        assert_eq!(parse_tracking("## main...origin/main [ahead 1]"), ("origin/main".to_owned(), 1, 0, false));
+        assert_eq!(parse_tracking("## nsh...origin/nsh [ahead 2, behind 3]"), ("origin/nsh".to_owned(), 2, 3, false));
+        assert_eq!(parse_tracking("## main...origin/main"), ("origin/main".to_owned(), 0, 0, false));
+        assert_eq!(parse_tracking("## main...origin/main [gone]"), ("origin/main".to_owned(), 0, 0, true));
+        assert_eq!(parse_tracking("## main"), (String::new(), 0, 0, false));
+        assert_eq!(parse_tracking("## No commits yet on dev"), (String::new(), 0, 0, false));
     }
 
     #[test]
@@ -495,5 +628,71 @@ mod tests {
         assert!(!dir.join("untracked.txt").exists());
         assert!(discard(&dir, &["a.txt".into()]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pushes_and_pulls_with_bare_remote() {
+        let base = std::env::temp_dir().join(format!("pideck-git-remote-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let remote = base.join("remote.git");
+        let repo = base.join("repo");
+        let peer = base.join("peer");
+        let init_bare = git_command(&base, &["init", "--bare", remote.to_str().unwrap()]);
+        if init_bare.is_err() {
+            let _ = std::fs::remove_dir_all(&base);
+            return;
+        }
+        std::fs::create_dir_all(&repo).unwrap();
+        git_command(&repo, &["init"]).unwrap();
+        git_command(&repo, &["config", "user.email", "test@example.com"]).unwrap();
+        git_command(&repo, &["config", "user.name", "PiDeck Test"]).unwrap();
+        std::fs::write(repo.join("a.txt"), "v1\n").unwrap();
+        stage(&repo, &["a.txt".into()]).unwrap();
+        commit(&repo, "initial commit").unwrap();
+        let branch = status(&repo).unwrap()["branch"].as_str().unwrap().to_owned();
+
+        // 无远程 / 无上游时的清晰报错
+        assert!(push(&repo).unwrap_err().contains("未配置远程仓库"));
+        assert!(pull(&repo).unwrap_err().contains("尚未设置上游分支"));
+        assert_eq!(status(&repo).unwrap()["upstream"], "");
+
+        // 首次推送自动 -u origin，建立上游并让 bare 仓库 HEAD 指向该分支
+        git_command(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
+        let first = push(&repo).unwrap();
+        assert_eq!(first["published"], true);
+        assert_eq!(first["upstream"], format!("origin/{branch}"));
+        assert_eq!(first["status"]["ahead"], 0);
+        assert_eq!(first["status"]["behind"], 0);
+        git_command(&remote, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]).unwrap();
+
+        // 另一个克隆产生远程新提交，本仓库 fetch 后显示落后 1，拉取可快进
+        git_command(&base, &["clone", remote.to_str().unwrap(), peer.to_str().unwrap()]).unwrap();
+        git_command(&peer, &["config", "user.email", "peer@example.com"]).unwrap();
+        git_command(&peer, &["config", "user.name", "Peer"]).unwrap();
+        std::fs::write(peer.join("b.txt"), "remote\n").unwrap();
+        stage(&peer, &["b.txt".into()]).unwrap();
+        commit(&peer, "remote change").unwrap();
+        assert_eq!(push(&peer).unwrap()["status"]["ahead"], 0);
+        git_command(&repo, &["fetch"]).unwrap();
+        let behind = status(&repo).unwrap();
+        assert_eq!(behind["behind"], 1);
+        assert_eq!(behind["ahead"], 0);
+        let pulled = pull(&repo).unwrap();
+        assert_eq!(pulled["status"]["behind"], 0);
+        assert_eq!(std::fs::read_to_string(repo.join("b.txt")).unwrap().replace("\r\n", "\n"), "remote\n");
+
+        // 本地提交后领先 1，推送后回到已同步；peer 拉取看到本地改动
+        std::fs::write(repo.join("a.txt"), "v2\n").unwrap();
+        stage(&repo, &["a.txt".into()]).unwrap();
+        commit(&repo, "local change").unwrap();
+        assert_eq!(status(&repo).unwrap()["ahead"], 1);
+        let second = push(&repo).unwrap();
+        assert_eq!(second["published"], false);
+        assert_eq!(second["status"]["ahead"], 0);
+        let peer_pulled = pull(&peer).unwrap();
+        assert_eq!(peer_pulled["status"]["behind"], 0);
+        assert_eq!(std::fs::read_to_string(peer.join("a.txt")).unwrap().replace("\r\n", "\n"), "v2\n");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

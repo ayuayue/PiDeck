@@ -86,6 +86,6 @@ e2eTest("用户旅程名称", async (d) => {
 ## 当前门禁基线
 
 - `nsh check`：通过（仅 `nsh-icon` 两条无 API record 提示）
-- `cargo test`：25 passed / 5 ignored（ignored 为本机真实数据/真实来源 smoke 与 ACP mock smoke）
-- UI/E2E：`App.test.tsx` 3 + `Palette.test.tsx` 1 + `Features.test.tsx` 2 + `E2E.test.tsx` 6 = 12 条通过
+- `cargo test`：27 passed / 5 ignored（ignored 为本机真实数据/真实来源 smoke 与 ACP mock smoke）
+- UI/E2E：`App.test.tsx` 3 + `Palette.test.tsx` 1 + `Features.test.tsx` 3 + `E2E.test.tsx` 6 = 13 条通过
 - 已通过测试发现并修复：`settings::update_prefs` 仅关闭 ACP 时未把 `defaultBackend` 回退到 `pi` 的配置不变量问题；`ShellPreview.tsx` 设置页夹具索引文件名与真实后端不一致的漂移。

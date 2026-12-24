@@ -1,6 +1,6 @@
 # PiDeck → NSH（Native Shell）重构方案
 
-状态：**第一版可用 + 核心对话工作台与工作区导航（M0 + M1 + M1.6 完成，M2 只读文件/Git 面板完成；写路径、终端、多后端待后续里程碑）**
+状态：**第一版可用 + 核心对话工作台、工作区导航与 Git 本地/远程同步（M0 + M1 + M1.6 完成，M2 文件/Git 面板与推送/拉取完成；写路径、终端、多后端待后续里程碑）**
 分支：`nsh`（独立 worktree：`C:\Users\14012\Projects\nsh`）
 新应用目录：`nsh-app/`（旧 Electron 代码保留在仓库原有位置，只作参考与 parity 对照）
 
@@ -109,7 +109,8 @@ nsh-app/
 | **M1.13 项目重命名 / 固定 / 移除确认** | `workspace.rs` 增加 `project_names` / `project_pins` 覆盖与 `rename_project`（本地项目直接改名，旧版项目只写覆盖）；`set_project_pinned` 支持任意项目并排序置顶；`store.rs` 新增 `projects.rename` 并校验项目存在、`projects.pin` 写入覆盖；Sidebar 项目行新增「…」打开项目设置弹窗（重命名、固定到顶部/取消固定、两步确认移除）；移除本地项目只删 NSH 登记、旧版项目只隐藏，不触碰磁盘与旧 `projects.json` | 已完成 | `cargo test` 22 passed / 5 ignored（`project_rename_and_pin_overrides_keep_legacy_file_readonly` 验证旧版与本地项目改名/固定、固定排序、旧 `projects.json` 字节不变）；`nsh test Features.test.tsx` 覆盖项目重命名→固定→取消固定→两步确认移除 |
 | **M1.14 Git 新建分支与全部丢弃** | 本地新建分支并立即切换（`git checkout -b`，校验空名/前导 `-`/重名/`check-ref-format --branch`）；“全部丢弃”重置已暂存与未暂存改动到 HEAD 并删除未跟踪文件与目录（`git reset --hard HEAD` + `git clean -f -d -- .`，保留 ignored；无提交仓库拒绝并提示逐文件丢弃）；Git 面板分支下拉内嵌新建输入与按钮，头部新增两步确认“全部丢弃”危险区 | 已完成 | `cargo test` 22 passed / 5 ignored（`stages_and_commits_in_temp_repo` 追加新建分支、重名/非法名拒绝、全部丢弃清理已暂存+未暂存+未跟踪目录与干净仓库报错）；`nsh check` 通过；`nsh test Features.test.tsx` 2/2（新增新建分支→取消/确认全部丢弃端到端用例） |
 | **M1.15 测试基建与端到端操作测试** | 新增 `testing/e2e.ts`（`openPideck`/`createDriver`/`e2eTest` 统一驱动与失败诊断）、`scripts/test.mjs`（check → rust → ui 串行门禁、JUnit 输出、过滤与 `--only/--list`）、`E2E.test.tsx` 6 条用户旅程（导航/抽屉/主题、项目分组生命周期、设置分类与 ACP 预设/后端/索引、内容搜索、Git diff、命令面板执行）、`settings.rs` 配置不变量测试、`store.rs` 全链路路由操作测试、`.github/workflows/ci-nsh.yml` 与 `docs/nsh-testing.md`；测试驱动自查并修复 `update_prefs` 关闭 ACP 未回退 `defaultBackend` 与夹具索引文件名漂移 | 已完成 | `nsh check` 通过；`cargo test` 25 passed / 5 ignored；`nsh test E2E.test.tsx` 6/6；全量 UI 12/12；`node scripts/test.mjs` 完整门禁通过 |
-| **M2 工作台补齐** | 文件监听自动刷新、Git 远程分支/推送/合并、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交/分支切换与新建/丢弃单文件与全部） | 远程 Git、终端与其余项未开工 |
+| **M1.16 Git 远程状态、推送与拉取** | `git.rs` 解析 `status -b` 的 upstream/ahead/behind/gone 并加入 `status`；新增 `push`（有上游 `git push`，无上游但有 `origin` 时自动 `push -u origin <branch>`，无提交/无远程/分离头指针给出清晰错误）与 `pull`（仅 `git pull --ff-only`，无上游拒绝）；Git 子进程禁用交互式凭据提示；`store.rs` 新增 `git.push`/`git.pull`；Git 面板新增远程同步条（上游名、已同步/领先/落后/远程分支已删除、拉取/推送按钮）与成功/失败 toast；夹具与 Features 端到端用例覆盖领先落后、推送、拉取 | 已完成 | `cargo test` 27 passed / 5 ignored（新增 `parses_tracking_headers` 与本地 bare 仓库 `pushes_and_pulls_with_bare_remote`，覆盖首次推送关联上游、fetch 后落后、快进拉取、领先、再次推送与另一克隆拉取）；`nsh check` 通过；UI/E2E 13/13；`node scripts/test.mjs` 全量通过 |
+| **M2 工作台补齐** | 文件监听自动刷新、Git 远程分支/推送/合并、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交/分支切换、新建、丢弃与推送/拉取；远程状态显示领先/落后） | 合并/远程分支管理、终端与其余项未开工 |
 | **M3 写路径与设置** | 模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 部分完成（设置与 ACP 工具管理已在 M1.7 完成；会话重命名/归档/删除墓碑已在 M1.12 完成；项目重命名/固定/移除已在 M1.13 完成） | 其余写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
 | **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 交互式审批 + 外部 session/list 发现导入 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
 | **M5 增强面** | 内置浏览器/预览、文件图标、快捷键体系、移动端评估 | 待开工 | 与旧版逐项对照验收；性能与内存基线达标 |
@@ -209,3 +210,7 @@ nsh-app/
   - **操作测试**：新增 `E2E.test.tsx` 6 条用户旅程（导航/文件预览/抽屉/主题、项目分组重命名折叠删除与重复目录提示、设置各分类/ACP 预设筛选与后端切换/索引操作/设置内切换主题、全局内容搜索与空结果、Git diff 查看与暂存/取消暂存、命令面板回车执行）；`settings.rs` 新增 `disabling_acp_falls_back_to_pi_backend_and_persists` 与 `backend_acp_requires_enabled_default_tool`；`store.rs` 新增全链路路由操作测试 `full_workspace_operation_flow_is_consistent_and_legacy_readonly`。
   - **自查修复**：测试发现 `settings::update_prefs` 在只传 `acpEnabled:false` 时未把 `defaultBackend` 从 `acp` 回退到 `pi`，已修复并覆盖；发现 `ShellPreview.tsx` 设置页夹具 `indexFile` 与真实后端 `session-index.nsh.json` 漂移，已修正并在 E2E 中断言。
   - **文档与验证**：新增 `docs/nsh-testing.md`（分层、驱动约定、输入框选择器/同名控件/搜索片段/夹具契约踩坑、Rust 路由测试写法与基线）；`nsh check` 通过；`cargo test` 25 passed / 5 ignored；UI/E2E 12/12（`node scripts/test.mjs` 全量通过）。
+- **M1.16 Git 远程状态、推送与拉取**：
+  - **后端**：`git.rs` 新增 `parse_tracking` 从 `## branch...upstream [ahead N, behind M|gone]` 提取 `upstream`/`upstreamGone`/`ahead`/`behind` 并写入 `status`；`git_command` 增加 `GCM_INTERACTIVE=never` 防止凭据管理器弹窗阻塞；新增 `push(root)`（校验目录/仓库/HEAD；已有上游直接 `git push`，无上游但有 `origin` 时自动 `push -u origin <branch>` 并返回 `published`；无远程/分离头指针/失败给出可读错误）与 `pull(root)`（要求已设置上游，执行 `git pull --ff-only`，失败返回 git 摘要）；`store.rs` 新增 `git.push` / `git.pull` 路由。
+  - **前端**：`api.ts` 扩展 `GitStatus`（`upstream/upstreamGone/ahead/behind`）与 `gitPush/gitPull`；`workbench.ts` 新增 `pushBranch`/`pullBranch`（成功更新状态与分支/文件树、拉取后清空旧 diff、toast 提示；失败写入 `git.error` 并 toast）；`Drawer.tsx` Git 页头部下方新增远程同步条：上游名、同步状态（已同步 / 领先 N · 落后 M / 远程分支已删除 / 未关联远程）、拉取与推送按钮（无上游或上游已删除时禁用拉取）；`ShellPreview.tsx` 夹具补齐远程状态与 push/pull；`Features.test.tsx` 新增独立用例覆盖领先落后 → 推送 → 拉取 → 已同步。
+  - **验证**：`cargo test` 27 passed / 5 ignored（`parses_tracking_headers` 覆盖 ahead/behind/gone/无上游，`pushes_and_pulls_with_bare_remote` 用本地 bare 仓库与第二克隆覆盖首次推送自动关联 origin、fetch 后显示落后、快进拉取、本地提交领先、推送后同步与另一克隆拉取）；`nsh check` 通过；UI/E2E 13/13；`node scripts/test.mjs` 全量通过。

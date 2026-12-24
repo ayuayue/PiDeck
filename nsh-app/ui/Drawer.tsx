@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  Cloud,
   FileCode,
   FileJson,
   FileText,
@@ -690,6 +691,64 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           onPress={() => void wb.refreshGit()}
         />
       </View>
+
+      <If when={!!status()?.isRepo}>
+        {() => {
+          const upstream = () => status()?.upstream ?? "";
+          const ahead = () => status()?.ahead ?? 0;
+          const behind = () => status()?.behind ?? 0;
+          const gone = () => !!status()?.upstreamGone;
+          const syncLabel = () => {
+            if (!upstream()) return "未关联远程分支，首次推送将关联 origin";
+            if (gone()) return "远程分支已删除，推送可重新创建";
+            const parts: string[] = [];
+            if (ahead() > 0) parts.push(`领先 ${ahead()}`);
+            if (behind() > 0) parts.push(`落后 ${behind()}`);
+            return parts.length > 0 ? parts.join(" · ") : "已同步";
+          };
+          return (
+            <View
+              style={{
+                marginHorizontal: 10,
+                marginBottom: 8,
+                paddingHorizontal: 9,
+                paddingVertical: 6,
+                borderRadius: 8,
+                backgroundColor: p.paper,
+                borderWidth: 1,
+                borderColor: p.hairline,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Icon icon={Cloud} size={14} style={{ color: upstream() ? p.graphite : p.mist }} />
+              <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 1 }}>
+                <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.slate, numberOfLines: 1 }}>
+                  {upstream() || "未关联远程分支"}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 10.5,
+                    lineHeight: 14,
+                    color: gone() ? p.danger : ahead() + behind() > 0 ? p.accent : p.mist,
+                    numberOfLines: 1,
+                  }}
+                >
+                  {syncLabel()}
+                </Text>
+              </View>
+              <GitMiniButton
+                p={p}
+                label="拉取"
+                disabled={busy() || !upstream() || gone()}
+                onPress={() => void wb.pullBranch()}
+              />
+              <GitMiniButton p={p} label="推送" tone="accent" disabled={busy()} onPress={() => void wb.pushBranch()} />
+            </View>
+          );
+        }}
+      </If>
 
       <If when={wb.git.discardAllConfirm()}>
         {() => (

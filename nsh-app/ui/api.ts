@@ -200,6 +200,10 @@ export interface GitFile {
 export interface GitStatus {
   isRepo: boolean;
   branch: string;
+  upstream?: string;
+  upstreamGone?: boolean;
+  ahead?: number;
+  behind?: number;
   files: GitFile[];
   clean: boolean;
 }
@@ -441,6 +445,8 @@ export interface PideckApi {
   gitCheckout(projectId: string, branch: string): Promise<{ ok: boolean; branch: string; status: GitStatus }>;
   gitCreateBranch(projectId: string, branch: string): Promise<{ ok: boolean; branch: string; status: GitStatus }>;
   gitDiscardAll(projectId: string): Promise<{ ok: boolean; status: GitStatus }>;
+  gitPush(projectId: string): Promise<{ ok: boolean; published: boolean; upstream: string; output: string; status: GitStatus }>;
+  gitPull(projectId: string): Promise<{ ok: boolean; upstream: string; output: string; status: GitStatus }>;
   gitDiscard(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
   piStatus(): Promise<PiStatus>;
   chatOpen(
@@ -525,6 +531,10 @@ export const coreApi: PideckApi = {
   gitCheckout: (projectId, branch) => request<{ ok: boolean; branch: string; status: GitStatus }>("git.checkout", { projectId, branch }),
   gitCreateBranch: (projectId, branch) => request<{ ok: boolean; branch: string; status: GitStatus }>("git.branchCreate", { projectId, branch }),
   gitDiscardAll: (projectId) => request<{ ok: boolean; status: GitStatus }>("git.discardAll", { projectId }),
+  gitPush: (projectId) =>
+    request<{ ok: boolean; published: boolean; upstream: string; output: string; status: GitStatus }>("git.push", { projectId }),
+  gitPull: (projectId) =>
+    request<{ ok: boolean; upstream: string; output: string; status: GitStatus }>("git.pull", { projectId }),
   gitDiscard: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.discard", { projectId, paths }),
   piStatus: () => request<PiStatus>("pi.status"),
   chatOpen: (projectId, sessionFile, options) =>

@@ -221,6 +221,8 @@ export interface Workbench {
   commitStaged: () => Promise<void>;
   checkoutBranch: (branch: string) => Promise<void>;
   createBranch: (branch: string) => Promise<void>;
+  pushBranch: () => Promise<void>;
+  pullBranch: () => Promise<void>;
   discardFiles: (paths: string[]) => Promise<void>;
   discardAllChanges: () => Promise<void>;
 
@@ -928,6 +930,50 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       git.branchCreateName.set("");
       git.branchPickerOpen.set(false);
       showToast(`已创建并切换到分支 ${name}`, "success");
+      void refreshBranches();
+      void refreshFiles();
+    } catch (e) {
+      const message = errorMessage(e);
+      git.error.set(message);
+      showToast(message, "danger");
+    } finally {
+      git.actionBusy.set("");
+    }
+  }
+
+  async function pushBranch() {
+    const projectId = selectedProjectId();
+    if (!projectId || git.actionBusy()) return;
+    git.actionBusy.set("push");
+    git.error.set("");
+    try {
+      const res = await api.gitPush(projectId);
+      if (selectedProjectId() !== projectId) return;
+      git.status.set(res.status);
+      showToast(res.published ? `已推送并关联远程分支 ${res.upstream}` : "已推送到远程分支", "success");
+      void refreshBranches();
+    } catch (e) {
+      const message = errorMessage(e);
+      git.error.set(message);
+      showToast(message, "danger");
+    } finally {
+      git.actionBusy.set("");
+    }
+  }
+
+  async function pullBranch() {
+    const projectId = selectedProjectId();
+    if (!projectId || git.actionBusy()) return;
+    git.actionBusy.set("pull");
+    git.error.set("");
+    try {
+      const res = await api.gitPull(projectId);
+      if (selectedProjectId() !== projectId) return;
+      git.status.set(res.status);
+      git.selectedPath.set(null);
+      git.diff.set("");
+      git.diffError.set("");
+      showToast("已拉取远程更新", "success");
       void refreshBranches();
       void refreshFiles();
     } catch (e) {
@@ -2221,6 +2267,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     commitStaged,
     checkoutBranch,
     createBranch,
+    pushBranch,
+    pullBranch,
     discardFiles,
     discardAllChanges,
     paletteOpen,
