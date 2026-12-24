@@ -59,6 +59,7 @@ e2eTest("用户旅程名称", async (d) => {
 - `Palette.test.tsx`：命令面板过滤。
 - `Features.test.tsx`：ACP 审批 → 设置/预设 → 会话导入 → ACP 发现导入 → Git 分支/丢弃/提交 → 项目重命名/固定/移除；会话重命名/归档/恢复/删除；Git 新建分支与全部丢弃；Git 远程同步；模拟应用更新完整状态机；会话右键菜单（禁用态、复制路径、固定、重命名、归档/恢复、审批中停止回答、关闭 Agent、删除确认）。
 - `E2E.test.tsx`：导航/抽屉/主题、项目分组生命周期、设置各分类与 ACP 预设筛选/后端切换/索引操作、全局搜索内容命中与空结果、Git diff 暂存/取消暂存、命令面板回车执行。
+- `Features.test.tsx`：在设置/ACP/导入/权限/Git 全流程、Git 远程同步、Git 分支/丢弃改动、模拟应用更新、会话右键菜单之外，新增「内置终端多标签与文件自动刷新」用例：打开终端抽屉→执行命令并等待轮询输出→停止（退出码/禁用反馈）→重启→从 shell 选择器新建标签→切换/关闭标签→在终端写入 `auto.txt` 触发后台文件指纹刷新文件树与 Git→关闭最后标签后从空态重建。
 
 ## 新增 E2E 用例约定
 
@@ -74,6 +75,8 @@ e2eTest("用户旅程名称", async (d) => {
 7. **夹具即契约**：后端返回字段/路径变化时同步更新 `ui/ShellPreview.tsx`，并在 E2E 中断言关键路径或文案（例如设置页的 `session-index.nsh.json`），防止夹具与真实 Rust 后端漂移。
 8. **NSH ContextMenu 的测试方式**：`app.menu()` 对 `ContextMenu` 返回 `null`，菜单项作为普通文本出现在 `app.texts()` 中；用文本判断菜单开合，用 `app.press("菜单文案")` 选择，`app.keyboard.press("escape")` 关闭；点按禁用项会抛出包含 `` `<label>` is disabled `` 的错误，可据此断言禁用态且菜单保持打开。`Clipboard.writeText` 在无头环境需要 `nsh.json` 的 `capabilities.clipboard: true`，用 `app.clipboard()` 校验内容。
 9. **失败先看屏幕文本**：驱动会在错误里附带 `屏幕文本：...`，可直接复制其中的文本修正断言或发现真实 UI 回归。
+10. **终端输入与快捷键**：终端输入框用 `accessibilityLabel="终端命令输入"`，测试用 `app.paste("label:终端命令输入", { text: "..." })` + `app.keyboard.press("enter")` 驱动；输入框设置 `submitBehavior="submit"`，回车后保持焦点并清空草稿。终端进程已退出时保留草稿（方便重启后重发），所以测试「已退出」提示时应聚焦输入框后直接回车（空回车即可提示），不要在停止状态粘贴命令，否则重启后会把残留文本拼接到下一条命令。观察服务端输出时必须等待与输入不同的输出文本（如夹具 `version` → `PiDeck Terminal Fixture 1.0`），不能只断言本地回显的命令本身。
+11. **文件自动刷新用例**：后台 watch 轮询间隔 3 秒；夹具通过终端 `echo hello > auto.txt` 调用 `fixtureExternalWrite` 递增 `filesKey/gitKey` 并给 Git 未跟踪列表加 `auto.txt`。E2E 等待 `文件 auto.txt` 的超时至少 9000ms，之后切到 Git 标签断言 `auto.txt` 出现；不要在测试里主动调用 watch 刷新，否则会绕过真实轮询链路。
 
 ## 新增 Rust 路由操作测试
 
@@ -87,6 +90,6 @@ e2eTest("用户旅程名称", async (d) => {
 ## 当前门禁基线
 
 - `nsh check`：通过（仅 `nsh-icon` 两条无 API record 提示）
-- `cargo test`：31 passed / 5 ignored（ignored 为本机真实数据/真实来源 smoke 与 ACP mock smoke；updater 4 个单测覆盖版本推进、状态机生命周期、通道与偏好、未就绪拒绝安装）
-- UI/E2E：`App.test.tsx` 3 + `Palette.test.tsx` 1 + `Features.test.tsx` 5 + `E2E.test.tsx` 6 = 15 条通过
-- 已通过测试发现并修复：`settings::update_prefs` 仅关闭 ACP 时未把 `defaultBackend` 回退到 `pi` 的配置不变量问题；`ShellPreview.tsx` 设置页夹具索引文件名与真实后端不一致的漂移；会话重命名后侧栏行无障碍标签仍停留在旧标题（复合 key 重新挂载）；待审批权限未计入运行态导致“停止回答”被禁用。
+- `cargo test`：35 passed / 5 ignored（ignored 为本机真实数据/真实来源 smoke 与 ACP mock smoke；updater 4 个单测覆盖版本推进、状态机生命周期、通道与偏好、未就绪拒绝安装；terminal 3 个单测覆盖 shell 选择/创建/输入/轮询/退出/关闭、停止与重启保留标签 id、输出分块裁剪与大读量 dropped 标记；watch 1 个单测覆盖文件/Git/会话指纹变化）
+- UI/E2E：`App.test.tsx` 3 + `Palette.test.tsx` 1 + `Features.test.tsx` 6 + `E2E.test.tsx` 6 = 16 条通过
+- 已通过测试发现并修复：`settings::update_prefs` 仅关闭 ACP 时未把 `defaultBackend` 回退到 `pi` 的配置不变量问题；`ShellPreview.tsx` 设置页夹具索引文件名与真实后端不一致的漂移；会话重命名后侧栏行无障碍标签仍停留在旧标题（复合 key 重新挂载）；待审批权限未计入运行态导致“停止回答”被禁用；终端对聊天项目或无本地目录项目需明确提示“无法打开终端”；无标签关闭后重新创建需把项目终端序号归 1 与后端保持一致。

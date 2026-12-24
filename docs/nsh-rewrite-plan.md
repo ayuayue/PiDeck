@@ -1,6 +1,6 @@
 # PiDeck → NSH（Native Shell）重构方案
 
-状态：**第一版可用 + 核心对话工作台、工作区导航、Git 本地/远程同步与模拟更新（M0 + M1 + M1.6 完成，M2 文件/Git 面板与推送/拉取完成；M6 完成模拟更新链路；写路径、终端、真实更新发布与多后端待后续里程碑）**
+状态：**第一版可用 + 核心对话工作台、工作区导航、Git 本地/远程同步、模拟更新、内置终端与工作区自动刷新（M0 + M1 + M1.6 完成，M2 文件/Git 面板、推送/拉取、行式多标签终端与自动刷新完成；M6 完成模拟更新链路；写路径、完整 PTY、真实更新发布与多后端待后续里程碑）**
 分支：`nsh`（独立 worktree：`C:\Users\14012\Projects\nsh`）
 新应用目录：`nsh-app/`（旧 Electron 代码保留在仓库原有位置，只作参考与 parity 对照）
 
@@ -83,7 +83,7 @@ nsh-app/
 | 原生 ACP 运行时 | 外部 ACP CLI + 交互式审批 | Rust `acp.rs`：JSON-RPC over stdio（initialize/session/new/load/prompt/cancel），默认策略下发 `permission_request` 事件到前端确认卡片，用户选择后 `chat.permission` 回写；bypass/read-only 自动代答；归档 + registry 可恢复；`session/list` 外部会话发现与导入 | M1.8 已完成交互式审批；M1.10 已完成外部 session/list 发现/导入 |
 | 外部会话导入 | 各工具 catalog 转换 | Rust `imports.rs`：13 类来源只读扫描 → pi JSONL + `nsh-imports.json`；前端单页设置内扫描/筛选/导入/报告 | M1.7 已完成（13 类来源；7 类本机缺样本，需真实环境补验） |
 | 设置 | Electron settings 页 | Rust `settings.rs` 独立 `nsh-settings.json` + `SettingsModal.tsx` 单页桌面设置（通用/ACP 工具/导入/数据与索引/软件更新/关于） | M1.7 已完成；M1.18 新增软件更新分类（旧版代理/备份/编辑器/通知等尚未支持项后置） |
-| 终端 PTY | `node-pty` | Rust `portable-pty` / conpty | M2 后续 |
+| 终端 | `node-pty`（完整 PTY） | 当前：Rust `terminal.rs` 行式 shell 管道 + NSH 抽屉多标签终端；后续：`portable-pty` / ConPTY 完整 TUI | 行式终端 M2.0 已完成（多标签/命令输入/流式输出/停止重启清空关闭/标签缓存）；PTY 与全屏 TUI 后置 |
 | 会话内容索引 | SQLite / FTS 索引 | Rust `index.rs`：后台线程增量扫描 pi JSONL + ACP 归档，提取 user/assistant 文本，内存倒排扫描 + `session-index.nsh.json` 指纹缓存 | 后台内容索引与 `/search` 已完成；SQLite 持久化/更强相关性排序待 M2 |
 | 文件监听 | `chokidar` | Rust `notify` | M2 后续 |
 | SSH / 远程环境 | `ssh2` / 系统 ssh | Rust `russh` 或系统 `ssh` | M4 |
@@ -112,7 +112,7 @@ nsh-app/
 | **M1.16 Git 远程状态、推送与拉取** | `git.rs` 解析 `status -b` 的 upstream/ahead/behind/gone 并加入 `status`；新增 `push`（有上游 `git push`，无上游但有 `origin` 时自动 `push -u origin <branch>`，无提交/无远程/分离头指针给出清晰错误）与 `pull`（仅 `git pull --ff-only`，无上游拒绝）；Git 子进程禁用交互式凭据提示；`store.rs` 新增 `git.push`/`git.pull`；Git 面板新增远程同步条（上游名、已同步/领先/落后/远程分支已删除、拉取/推送按钮）与成功/失败 toast；夹具与 Features 端到端用例覆盖领先落后、推送、拉取 | 已完成 | `cargo test` 27 passed / 5 ignored（新增 `parses_tracking_headers` 与本地 bare 仓库 `pushes_and_pulls_with_bare_remote`，覆盖首次推送关联上游、fetch 后落后、快进拉取、领先、再次推送与另一克隆拉取）；`nsh check` 通过；UI/E2E 13/13；`node scripts/test.mjs` 全量通过 |
 | **M1.17 模拟应用更新与发布通道** | `updater.rs` 本地模拟发布状态机（稳定/beta 通道、版本推进、检测、下载进度、取消、就绪、安装、重置、自动检查/自动下载偏好，状态落盘 `nsh-update-sim.json`，不下载真实安装包也不替换程序）；`store.rs` 新增 7 条 `updater.*` 路由与 `app.info.updateFile`；设置页新增「软件更新」分类（状态机区域、通道切换、更新内容、自动开关、版本记录、重置模拟）；夹具补齐 updater 与 Features 端到端用例 | 已完成 | `cargo test` 31 passed / 5 ignored（updater 4 个单测）；`nsh check` 通过；Features 模拟更新用例覆盖检测→取消→下载→安装→自动下载→beta 通道→重置；`node scripts/test.mjs` 全量通过 |
 | **M1.18 会话右键菜单** | `Sidebar.tsx` 的 `SessionRow` 接入 NSH `ContextMenu`/`MenuItem`/`MenuSeparator`：重命名、固定/取消固定、停止回答、关闭 Agent、复制会话路径、归档/恢复、删除；按状态启用/禁用；`workbench.ts` 新增 `hasLiveAgent`/`closeAgent`，权限待审批也计入运行态；`nsh.json` 开启 `capabilities.clipboard`；`ShellPreview.tsx` 夹具停止回答补齐 `permission_resolved` + `settled(aborted)`；Features 端到端用例覆盖各菜单项与禁用态 | 已完成 | `nsh check` 通过；Features 右键用例通过；`node scripts/test.mjs` 全量通过（UI/E2E 15/15）；重命名后侧栏行以标题复合 key 重新挂载，确保无障碍标签与右键菜单使用新标题 |
-| **M2 工作台补齐** | 文件监听自动刷新、Git 远程分支/推送/合并、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交/分支切换、新建、丢弃与推送/拉取；远程状态显示领先/落后） | 合并/远程分支管理、终端与其余项未开工 |
+| **M2 工作台补齐** | 文件监听自动刷新、Git 远程分支/推送/合并、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交/分支切换、新建、丢弃与推送/拉取；远程状态显示领先/落后；后台文件/Git/会话指纹自动刷新；行式多标签终端含 shell 选择/停止/重启/清空/关闭） | 合并/远程分支管理、完整 PTY/全屏 TUI、托盘与全局快捷键未开工 |
 | **M3 写路径与设置** | 模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 部分完成（设置与 ACP 工具管理已在 M1.7 完成；会话重命名/归档/删除墓碑已在 M1.12 完成；项目重命名/固定/移除已在 M1.13 完成） | 其余写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
 | **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 交互式审批 + 外部 session/list 发现导入 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
 | **M5 增强面** | 内置浏览器/预览、文件图标、快捷键体系、移动端评估 | 待开工 | 与旧版逐项对照验收；性能与内存基线达标 |
@@ -223,3 +223,8 @@ nsh-app/
 - **M1.18 会话右键菜单**：
   - **前端**：`Sidebar.tsx` 的 `SessionRow` 用 NSH 原生 `ContextMenu` 包住整行，菜单项按会话状态启用/禁用：重命名、固定/取消固定、停止回答（准备中禁用；等待审批也视为运行中）、关闭 Agent、复制会话路径（无本地路径禁用）、归档/恢复、删除；`Sidebar.tsx` 新增 `SessionMenuItem` 统一图标/危险态/禁用态；`workbench.ts` 新增 `hasLiveAgent`/`closeAgent`，`busy` 纳入待审批权限；`nsh.json` 开启 `capabilities.clipboard`；`ShellPreview.tsx` 的 `chatAbort` 事件序列补齐 `permission_resolved` + `settled(aborted)`；重命名后侧栏行 key 带标题，避免行组件保留旧标题与旧无障碍标签。
   - **验证**：`nsh check` 通过；Features 右键菜单端到端用例覆盖无路径禁用态、复制路径与剪贴板、固定/取消固定、重命名、归档/恢复（归档行固定禁用）、审批中停止回答、关闭 Agent 后运行控制禁用、删除确认；`node scripts/test.mjs` 全量通过（UI/E2E 15/15）。
+- **M2.0 内置终端与工作区自动刷新**：
+  - **终端后端**：新增 `ext/pideck-core/src/terminal.rs`，按项目启动系统 shell 子进程（Windows 优先 `pwsh -NoLogo -NoProfile -NonInteractive -Command -`，回退 `powershell.exe` / `cmd`；Unix `bash`/`zsh`/`sh`），合流 stdout/stderr 到按 `seq` 分块、上限 180k 字符并支持 dropped 标记的输出缓冲；清理 ANSI CSI/OSC 与 `\r`，处理 UTF-8 跨块；保持 shell 会话状态（变量/cd）；支持多标签、停止、重启（复用标签 id）、关闭、清空；Windows 加 `CREATE_NO_WINDOW` 无控制台闪窗；`shells()` 返回可用 shell 与默认项；3 个 Rust 单测覆盖创建/输入/轮询/退出/关闭、停止重启同 id、缓冲裁剪与大读量。
+  - **自动刷新后端**：新增 `ext/pideck-core/src/watch.rs` 返回 `filesKey/gitKey/sessionsKey` 指纹（项目文件深度 ≤8、最多 6000 项并跳过构建/依赖目录与符号链接；`.git` 关键元数据与 refs；`session-catalog.json` 与项目 pi 会话目录 `*.jsonl` 的 mtime/size），`projects.watch` 路由与 1 个单测覆盖文件/Git/会话变化。
+  - **前端**：`api.ts`/`workbench.ts` 新增全部 `terminal.*` 与 `projects.watch` 接线；`Drawer.tsx` 新增第 4 个「终端」标签（多标签条、shell 类型选择、命令输入与 Enter 提交、输出自动滚底、清空/停止/重启/关闭及退出码提示），文件面板头部新增「自动刷新」开关；`workbench.ts` 每 3 秒轮询指纹，静默刷新文件树/预览、Git 状态与 diff、会话列表并保留展开目录，终端每 140ms 轮询输出并按项目缓存标签；`ShellPreview.tsx` 补齐终端会话与指纹夹具；`CommandPalette.tsx` 与 `testing/e2e.ts` 增加终端入口；`Features.test.tsx` 新增终端多标签 + 停止/重启/关闭 + 写文件触发文件树与 Git 自动刷新端到端用例。
+  - **验证**：`cargo test` 35 passed / 5 ignored（terminal 3 + watch 1）；`nsh check` 通过；`nsh test Features.test.tsx` 6/6（含新增终端与自动刷新用例）；`node scripts/test.mjs` 全量通过（UI/E2E 16/16）。
