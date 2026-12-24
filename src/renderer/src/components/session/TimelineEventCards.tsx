@@ -423,8 +423,9 @@ export function RespondingIndicator(props: {
 	}, [activityPhase, kind, executingToolName, retryAttempt, retryMaxAttempts]);
 
 	return (
-		// px-3/py-1：状态条在 composer 顶部卡片列中，与下方卡片的内边距对齐并留出呼吸间距
-		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base px-3 py-1" data-kind={kind}>
+		// 光学对齐：mx-px 抵消卡片 1px 边框，使左右内容缘与卡片内文字同列；
+		// 不加垂直 padding，行高与下方 8px widget 间距保持和卡片之间一致的视觉节奏。
+		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base mx-px px-3" data-kind={kind}>
 			{/* key=kind：状态切换时从该组短语第一条重新轮播，避免旧组下标错位；
 			   指示器用 Loader dots（三点跳动，bg-current 跟随状态色），
 			   不用官方默认的 ascii 终端字符；文字放大到 text-base */}
@@ -433,9 +434,14 @@ export function RespondingIndicator(props: {
 				phrases={phrases}
 				variant="swap"
 				interval={1800}
-				indicator={<Loader variant="dot-matrix" size={18} speed={1.1} label={t("agent.loading.aria")} />}
+				indicator={
+					// 与卡片行 14px 图标同槽位；九点缩到 12px，墨迹宽高与 lucide 图标 optically 对齐
+					<span className="inline-flex size-3.5 shrink-0 items-center justify-center">
+						<Loader variant="dot-matrix" size={12} speed={1.1} label={t("agent.loading.aria")} />
+					</span>
+				}
 				// 窄列收缩但最后让位（优先级见 timeline.css .responding-status）
-				className="responding-status"
+				className="responding-status leading-4"
 				// 字号用官方默认（text-sm）：实测语义 token 缩放的观感不如官方字阶，保持官方原样
 			/>
 			<StatusSuffix activity={props.activity} retry={retry} contextPercent={props.contextPercent} runStartedAt={props.runStartedAt} runFrozenAt={props.runFrozenAt} />
