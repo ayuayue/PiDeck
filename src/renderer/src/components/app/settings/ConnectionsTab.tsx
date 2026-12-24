@@ -15,6 +15,7 @@ import { RebindPanel } from "./RebindPanel";
 import { RemoteProjectTrustPanel } from "./RemoteProjectTrustPanel";
 import type { RemoteHostConnectionState, RemoteHostDiagnosticEntry, RemoteHostListItem } from "../../../../../shared/types/remoteHost";
 import { isLiveHostState } from "../../../../../shared/projectCapabilities";
+import { REMOTE_COMPUTER_UI_ENABLED } from "../../../utils/remoteComputerFeature";
 import { MobilePairingSection } from "./MobilePairingSection";
 import { RemoteComputersPane } from "./RemoteComputersPane";
 import type { WebTabProps } from "./WebTab";
@@ -477,21 +478,25 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 					<TabsTrigger variant="line" value="ssh">
 						{t("settings.connections.tabs.ssh")}
 					</TabsTrigger>
-					<TabsTrigger variant="line" value="computers">
-						{t("settings.connections.tabs.computers")}
-					</TabsTrigger>
+					{REMOTE_COMPUTER_UI_ENABLED && (
+						<TabsTrigger variant="line" value="computers">
+							{t("settings.connections.tabs.computers")}
+						</TabsTrigger>
+					)}
 				</TabsList>
 				<TabsContent value="phone" className="min-w-0 pt-2">
 					<MobilePairingSection mode="phone" webSettings={props.phone} />
 				</TabsContent>
-				<TabsContent value="computers" className="min-w-0 pt-3">
-					<MobilePairingSection mode="computer" />
-					<div className="mt-5 mb-3 flex min-w-0 flex-col gap-1 border-t border-border-subtle pt-4">
-						<h3 className="text-body font-medium text-foreground">{t("settings.connections.computers.title")}</h3>
-						<p className="text-label text-muted-foreground">{t("settings.connections.computers.description")}</p>
-					</div>
-					<RemoteComputersPane />
-				</TabsContent>
+				{REMOTE_COMPUTER_UI_ENABLED && (
+					<TabsContent value="computers" className="min-w-0 pt-3">
+						<MobilePairingSection mode="computer" />
+						<div className="mt-5 mb-3 flex min-w-0 flex-col gap-1 border-t border-border-subtle pt-4">
+							<h3 className="text-body font-medium text-foreground">{t("settings.connections.computers.title")}</h3>
+							<p className="text-label text-muted-foreground">{t("settings.connections.computers.description")}</p>
+						</div>
+						<RemoteComputersPane />
+					</TabsContent>
+				)}
 				<TabsContent value="ssh" className="min-w-0 pt-3">
 					<div className="mb-3 flex min-w-0 flex-col gap-1">
 						<h3 className="text-body font-medium text-foreground">{t("settings.connections.ssh.title")}</h3>
