@@ -10,6 +10,31 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => app.texts().includes("Alpha"));
   await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
 
+  // 会话操作：重命名 → 归档 → 在已归档区恢复 → 删除（墓碑）
+  await app.press("label:打开会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:重命名会话"), { timeout: 4000 });
+  await app.press("label:重命名会话");
+  await app.waitUntil(() => app.shows("label:保存标题"), { timeout: 4000 });
+  await app.type("text:输入新的会话标题", "NSH 外壳改版");
+  await app.press("label:保存标题");
+  await app.waitUntil(() => !app.shows("label:保存标题"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("NSH 外壳改版"), { timeout: 4000 });
+
+  await app.press("label:归档会话");
+  await app.waitUntil(() => !app.shows("label:归档会话"), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:已归档会话"), { timeout: 4000 });
+  await app.press("label:已归档会话");
+  await app.waitUntil(() => app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
+  await app.press("label:恢复已归档会话 NSH 外壳改版");
+  await app.waitUntil(() => !app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
+
+  await app.press("label:打开会话 NSH 外壳改版");
+  await app.waitUntil(() => app.shows("label:删除会话"), { timeout: 4000 });
+  await app.press("label:删除会话");
+  await app.waitUntil(() => app.shows("label:确认删除"), { timeout: 4000 });
+  await app.press("label:确认删除");
+  await app.waitUntil(() => !app.texts().includes("NSH 外壳改版"), { timeout: 4000 });
+
   // 新会话发送触发 ACP 权限请求 → 确认卡片 → 允许本次 → 回合继续并结算
   await app.keyboard.press("mod+n");
   await app.waitUntil(() => app.texts().includes("开始一个新会话"));

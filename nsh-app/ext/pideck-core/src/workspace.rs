@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -75,6 +76,15 @@ pub struct WorkspaceFile {
     pub project_groups: Vec<ProjectGroup>,
     #[serde(default)]
     pub pinned_sessions: Vec<String>,
+    /// 会话标题覆盖（仅 NSH 本地生效，不修改旧版 PiDeck 会话文件）。
+    #[serde(default)]
+    pub session_titles: HashMap<String, String>,
+    /// 已归档会话 id（默认从会话列表隐藏，可在已归档中恢复）。
+    #[serde(default)]
+    pub archived_sessions: Vec<String>,
+    /// 已删除会话墓碑（软删除，不物理删除旧版或导入的会话文件）。
+    #[serde(default)]
+    pub deleted_sessions: Vec<String>,
     /// 从侧栏隐藏的旧版 PiDeck 项目 id（不修改旧 projects.json）。
     #[serde(default)]
     pub hidden_project_ids: Vec<String>,
@@ -92,6 +102,9 @@ impl Default for WorkspaceFile {
             local_projects: Vec::new(),
             project_groups: Vec::new(),
             pinned_sessions: Vec::new(),
+            session_titles: HashMap::new(),
+            archived_sessions: Vec::new(),
+            deleted_sessions: Vec::new(),
             hidden_project_ids: Vec::new(),
         }
     }
@@ -327,8 +340,67 @@ pub fn set_session_pinned(state_dir: &Path, session_id: &str, pinned: bool) -> R
     let mut workspace = load(state_dir);
     workspace.pinned_sessions.retain(|id| id != session_id);
     if pinned {
+        workspace.archived_sessions.retain(|id| id != session_id);
         workspace.pinned_sessions.push(session_id.to_owned());
     }
+    save(state_dir, &workspace)
+}
+
+fn validate_session_id(session_id: &str) -> Result<String, String> {
+    let session_id = session_id.trim();
+    if session_id.is_empty() {
+        return Err("会话 id 不能为空".to_owned());
+    }
+    Ok(session_id.to_owned())
+}
+
+/// 重命名会话：写入 NSH 工作区的标题覆盖，不改旧版 PiDeck 会话文件。
+pub fn rename_session(state_dir: &Path, session_id: &str, title: &str) -> Result<String, String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let session_id = validate_session_id(session_id)?;
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("会话标题不能为空".to_owned());
+    }
+    if title.chars().count() > 200 {
+        return Err("会话标题过长（最多 200 个字符）".to_owned());
+    }
+    let mut workspace = load(state_dir);
+    if workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+        return Err("该会话已被删除".to_owned());
+    }
+    workspace.session_titles.insert(session_id, title.to_owned());
+    save(state_dir, &workspace)?;
+    Ok(title.to_owned())
+}
+
+/// 归档 / 取消归档会话；归档时自动取消固定。
+pub fn set_session_archived(state_dir: &Path, session_id: &str, archived: bool) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let session_id = validate_session_id(session_id)?;
+    let mut workspace = load(state_dir);
+    if workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+        return Err("该会话已被删除".to_owned());
+    }
+    workspace.archived_sessions.retain(|id| id != &session_id);
+    if archived {
+        workspace.archived_sessions.push(session_id.clone());
+        workspace.pinned_sessions.retain(|id| id != &session_id);
+    }
+    save(state_dir, &workspace)
+}
+
+/// 软删除会话：只写入墓碑，不物理删除旧版 PiDeck 会话文件或 NSH 副本。
+pub fn delete_session(state_dir: &Path, session_id: &str) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let session_id = validate_session_id(session_id)?;
+    let mut workspace = load(state_dir);
+    if !workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+        workspace.deleted_sessions.push(session_id.clone());
+    }
+    workspace.pinned_sessions.retain(|id| id != &session_id);
+    workspace.archived_sessions.retain(|id| id != &session_id);
+    workspace.session_titles.remove(&session_id);
     save(state_dir, &workspace)
 }
 

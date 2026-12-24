@@ -7,7 +7,9 @@ import {
   GitBranch,
   MessageSquare,
   MessageSquarePlus,
+  Pencil,
   Sparkles,
+  Trash2,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
 import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
@@ -15,6 +17,37 @@ import type { PermissionOption, Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { Timeline } from "./Timeline";
 import { Dot, Kbd, Pill, Spinner, tip } from "./widgets";
+import { DeleteSessionDialog, RenameSessionDialog } from "./WorkspaceDialogs";
+
+function HeaderAction(props: {
+  p: Palette;
+  icon: any;
+  label: string;
+  onPress: () => void;
+}) {
+  const p = props.p;
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.label}
+      tooltip={tip(p, props.label)}
+      onPress={props.onPress}
+      style={{
+        width: 28,
+        height: 28,
+        borderRadius: 7,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
+    >
+      <Icon icon={props.icon} size={14} style={{ color: p.graphite }} />
+    </View>
+  );
+}
 
 const SUGGESTIONS: { title: string; hint: string; prompt: string }[] = [
   {
@@ -672,6 +705,34 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
           </Text>
         </View>
 
+        <If when={view() === "session" && !!session()}>
+          {() => {
+            const ses = () => session() as NonNullable<ReturnType<typeof session>>;
+            return (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                <HeaderAction
+                  p={p}
+                  icon={Pencil}
+                  label="重命名会话"
+                  onPress={() => wb.openSessionDialog("rename", ses())}
+                />
+                <HeaderAction
+                  p={p}
+                  icon={Archive}
+                  label="归档会话"
+                  onPress={() => void wb.archiveSession(ses(), true)}
+                />
+                <HeaderAction
+                  p={p}
+                  icon={Trash2}
+                  label="删除会话"
+                  onPress={() => wb.openSessionDialog("delete", ses())}
+                />
+              </View>
+            );
+          }}
+        </If>
+
         <If when={!!gitStatus()?.isRepo}>
           {() => (
             <View
@@ -802,6 +863,13 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
           )}
         </If>
       </View>
+
+      <If when={wb.sessionDialog()?.kind === "rename"}>
+        {() => <RenameSessionDialog wb={wb} p={p} />}
+      </If>
+      <If when={wb.sessionDialog()?.kind === "delete"}>
+        {() => <DeleteSessionDialog wb={wb} p={p} />}
+      </If>
     </View>
   );
 }

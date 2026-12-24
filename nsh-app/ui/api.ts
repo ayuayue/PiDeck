@@ -118,6 +118,7 @@ export interface SessionsQuery {
   projectId?: string;
   query?: string;
   limit?: number;
+  archived?: boolean;
 }
 
 export interface ToolBlock {
@@ -424,6 +425,9 @@ export interface PideckApi {
   ): Promise<{ ok: boolean }>;
   deleteProjectGroup(id: string): Promise<{ ok: boolean }>;
   pinSession(sessionId: string, pinned: boolean): Promise<{ ok: boolean }>;
+  renameSession(sessionId: string, title: string): Promise<{ ok: boolean; title: string }>;
+  archiveSession(sessionId: string, archived: boolean): Promise<{ ok: boolean; archived: boolean }>;
+  deleteSession(sessionId: string): Promise<{ ok: boolean }>;
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
@@ -496,6 +500,9 @@ export const coreApi: PideckApi = {
     request<{ ok: boolean }>("projectGroups.update", { id, ...patch }),
   deleteProjectGroup: (id) => request<{ ok: boolean }>("projectGroups.delete", { id }),
   pinSession: (sessionId, pinned) => request<{ ok: boolean }>("sessions.pin", { sessionId, pinned }),
+  renameSession: (sessionId, title) => request<{ ok: boolean; title: string }>("sessions.rename", { sessionId, title }),
+  archiveSession: (sessionId, archived) => request<{ ok: boolean; archived: boolean }>("sessions.archive", { sessionId, archived }),
+  deleteSession: (sessionId) => request<{ ok: boolean }>("sessions.delete", { sessionId }),
   history: (filePath, limit, archivePath, beforeIndex) =>
     request<HistoryResponse>("sessions.history", {
       filePath,

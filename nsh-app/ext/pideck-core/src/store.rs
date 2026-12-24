@@ -46,6 +46,8 @@ struct SessionsQuery {
     query: Option<String>,
     #[serde(default)]
     limit: Option<usize>,
+    #[serde(default)]
+    archived: Option<bool>,
 }
 
 /// 统一项目条目：旧版 PiDeck 项目与 NSH 工作区新增目录合并后的视图。
@@ -422,7 +424,16 @@ fn build_project_views(entries: Vec<ProjectEntry>, ws: &WorkspaceFile, sessions:
     views
 }
 
-fn collect_sessions(root: &Path, state_dir: &Path, project_filter: Option<&str>) -> Result<Vec<SessionView>, String> {
+fn session_retired(ws: &WorkspaceFile, session_id: &str) -> bool {
+    ws.deleted_sessions.iter().any(|id| id == session_id) || ws.archived_sessions.iter().any(|id| id == session_id)
+}
+
+fn collect_sessions(
+    root: &Path,
+    state_dir: &Path,
+    project_filter: Option<&str>,
+    archived_filter: Option<bool>,
+) -> Result<Vec<SessionView>, String> {
     let ws = workspace::load(state_dir);
     let entries = visible_entries(root, &ws)?;
     let hidden: HashSet<&str> = ws.hidden_project_ids.iter().map(String::as_str).collect();
@@ -509,8 +520,19 @@ fn collect_sessions(root: &Path, state_dir: &Path, project_filter: Option<&str>)
     }
 
     let pinned: HashSet<&str> = ws.pinned_sessions.iter().map(String::as_str).collect();
+    let deleted: HashSet<&str> = ws.deleted_sessions.iter().map(String::as_str).collect();
+    let archived: HashSet<&str> = ws.archived_sessions.iter().map(String::as_str).collect();
+    sessions.retain(|session| !deleted.contains(session.id.as_str()));
     for session in &mut sessions {
+        if let Some(title) = ws.session_titles.get(&session.id).filter(|title| !title.trim().is_empty()) {
+            session.title = title.clone();
+        }
         session.pinned = pinned.contains(session.id.as_str());
+    }
+    if archived_filter == Some(true) {
+        sessions.retain(|session| archived.contains(session.id.as_str()));
+    } else {
+        sessions.retain(|session| !archived.contains(session.id.as_str()));
     }
     sessions.sort_by(|a, b| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal));
     Ok(sessions)
@@ -518,16 +540,23 @@ fn collect_sessions(root: &Path, state_dir: &Path, project_filter: Option<&str>)
 
 fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result<Value, String> {
     let projects_file = load_projects(root)?;
-    let sessions = load_sessions(root)?;
+    let sessions: Vec<RawSession> = load_sessions(root)?
+        .into_iter()
+        .filter(|session| !session_retired(ws, &session.id))
+        .collect();
     let entries = visible_entries(root, ws)?;
     let visible_ids: HashSet<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
     let mut views = build_project_views(entries.clone(), ws, &sessions);
     let mut extra_counts: HashMap<String, usize> = HashMap::new();
     for view in imports::session_views(state_dir) {
-        *extra_counts.entry(view.project_id).or_default() += 1;
+        if !session_retired(ws, &view.id) {
+            *extra_counts.entry(view.project_id).or_default() += 1;
+        }
     }
     for meta in acp::registry_sessions(state_dir) {
-        *extra_counts.entry(meta.project_id).or_default() += 1;
+        if !session_retired(ws, &meta.id) {
+            *extra_counts.entry(meta.project_id).or_default() += 1;
+        }
     }
     for view in &mut views {
         if let Some(extra) = extra_counts.get(&view.id) {
@@ -662,7 +691,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let limit = query.limit.unwrap_or(DEFAULT_SESSION_LIMIT).clamp(1, MAX_SESSION_LIMIT);
             let needle = query.query.unwrap_or_default().trim().to_lowercase();
             let project_id = query.project_id.filter(|id| !id.is_empty());
-            let mut sessions = collect_sessions(root, state_dir, project_id.as_deref())?;
+            let mut sessions = collect_sessions(root, state_dir, project_id.as_deref(), Some(query.archived.unwrap_or(false)))?;
             if !needle.is_empty() {
                 sessions.retain(|session| {
                     session.title.to_lowercase().contains(&needle)
@@ -680,7 +709,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 .and_then(Value::as_array)
                 .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
                 .unwrap_or_default();
-            let sessions: Vec<SessionView> = collect_sessions(root, state_dir, None)?
+            let sessions: Vec<SessionView> = collect_sessions(root, state_dir, None, Some(false))?
                 .into_iter()
                 .filter(|session| ids.contains(&session.id))
                 .collect();
@@ -698,7 +727,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 .unwrap_or(60)
                 .clamp(1, 200);
             let project_filter = payload.get("projectId").and_then(Value::as_str).filter(|id| !id.is_empty());
-            let all_sessions = collect_sessions(root, state_dir, project_filter)?;
+            let all_sessions = collect_sessions(root, state_dir, project_filter, Some(false))?;
+            let ws = workspace::load(state_dir);
             let mut by_path: HashMap<String, usize> = HashMap::new();
             for (index, session) in all_sessions.iter().enumerate() {
                 if !session.file_path.is_empty() {
@@ -710,7 +740,6 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
             let needle = raw_query.to_lowercase();
             let out = index::search(root, state_dir, raw_query, 500);
-            let ws = workspace::load(state_dir);
             let pinned: HashSet<&str> = ws.pinned_sessions.iter().map(String::as_str).collect();
             let mut items: Vec<(f64, f64, Value)> = Vec::new();
             let mut seen: HashSet<String> = HashSet::new();
@@ -726,10 +755,14 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                         } else {
                             hit.session_id.clone()
                         };
+                        if session_retired(&ws, &fallback_id) {
+                            continue;
+                        }
+                        let fallback_title = ws.session_titles.get(&fallback_id).cloned().unwrap_or_else(|| hit.title.clone());
                         SessionView {
                             id: fallback_id.clone(),
                             project_id: String::new(),
-                            title: hit.title.clone(),
+                            title: fallback_title,
                             source: if is_acp { "acp".to_owned() } else { "pi".to_owned() },
                             status: "active".to_owned(),
                             updated_at: hit.updated_at,
@@ -788,6 +821,23 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
             let pinned = payload.get("pinned").and_then(Value::as_bool).unwrap_or(true);
             workspace::set_session_pinned(state_dir, session_id, pinned)?;
+            Ok(json!({ "ok": true }).to_string())
+        }
+        "sessions.rename" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let title = payload.get("title").and_then(Value::as_str).unwrap_or_default();
+            let saved = workspace::rename_session(state_dir, session_id, title)?;
+            Ok(json!({ "ok": true, "title": saved }).to_string())
+        }
+        "sessions.archive" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let archived = payload.get("archived").and_then(Value::as_bool).unwrap_or(true);
+            workspace::set_session_archived(state_dir, session_id, archived)?;
+            Ok(json!({ "ok": true, "archived": archived }).to_string())
+        }
+        "sessions.delete" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            workspace::delete_session(state_dir, session_id)?;
             Ok(json!({ "ok": true }).to_string())
         }
         "index.status" => {
@@ -1199,6 +1249,60 @@ mod tests {
         let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["projects"].as_array().unwrap().len(), 3);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn session_rename_archive_and_delete_overrides() {
+        let root = fixture();
+        let state = state_for(&root);
+        write_fixture(&root);
+        dispatch_in(&root, &state, "sessions.pin", r#"{"sessionId":"s-new","pinned":true}"#).unwrap();
+
+        // 重命名只写工作区覆盖，列表与搜索立即反映新标题。
+        let raw = dispatch_in(&root, &state, "sessions.rename", r#"{"sessionId":"s-new","title":"  新标题  "}"#).unwrap();
+        let renamed: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(renamed["title"], json!("新标题"));
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["sessions"].as_array().unwrap().iter().find(|s| s["id"] == json!("s-new")).unwrap()["title"], json!("新标题"));
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","query":"新标题"}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(1));
+        assert!(dispatch_in(&root, &state, "sessions.rename", r#"{"sessionId":"s-new","title":"   "}"#).is_err());
+
+        // 归档：默认列表隐藏并自动取消固定，archived=true 可列出并恢复。
+        dispatch_in(&root, &state, "sessions.archive", r#"{"sessionId":"s-new","archived":true}"#).unwrap();
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(2));
+        assert!(!value["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","archived":true}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(1));
+        assert_eq!(value["sessions"][0]["title"], json!("新标题"));
+        let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["pinnedSessions"], json!([]));
+        dispatch_in(&root, &state, "sessions.archive", r#"{"sessionId":"s-new","archived":false}"#).unwrap();
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(3));
+
+        // 删除墓碑：所有列表、固定、搜索结果隐藏，不物理删除旧数据文件。
+        dispatch_in(&root, &state, "sessions.pin", r#"{"sessionId":"s-old","pinned":true}"#).unwrap();
+        dispatch_in(&root, &state, "sessions.delete", r#"{"sessionId":"s-old"}"#).unwrap();
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(2));
+        let raw = dispatch_in(&root, &state, "sessions.byIds", r#"{"ids":["s-old","s-new"]}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(1));
+        assert_eq!(value["sessions"][0]["id"], json!("s-new"));
+        let raw = dispatch_in(&root, &state, "sessions.search", r#"{"query":"重构"}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert!(!value["results"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-old")));
+        assert!(root.join("session-catalog.json").is_file());
         let _ = fs::remove_dir_all(&root);
     }
 

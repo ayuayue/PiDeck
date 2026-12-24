@@ -325,12 +325,18 @@ const piStatus: PiStatus = {
 };
 
 function withPinned(session: Session): Session {
-  return { ...session, pinned: pinnedIds.includes(session.id) };
+  return {
+    ...session,
+    title: fixtureSessionTitles[session.id] ?? session.title,
+    pinned: pinnedIds.includes(session.id),
+  };
 }
 
-function allSessions(): Session[] {
+function allSessions(archived = false): Session[] {
   return Object.values(sessionsByProject)
     .flat()
+    .filter((session) => !fixtureDeletedSessionIds.has(session.id))
+    .filter((session) => (archived ? fixtureArchivedSessionIds.has(session.id) : !fixtureArchivedSessionIds.has(session.id)))
     .map(withPinned)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -403,6 +409,9 @@ const fixturePresetBase: AcpPresetInfo[] = [
   },
 ];
 let importRecords = 0;
+const fixtureArchivedSessionIds = new Set<string>();
+const fixtureDeletedSessionIds = new Set<string>();
+const fixtureSessionTitles: Record<string, string> = {};
 const fixtureAcpImported = new Set<string>();
 let fixtureBranch = "nsh";
 let fixtureGitFiles: GitFile[] = [
@@ -605,9 +614,17 @@ const api: PideckApi = {
   }),
   projects: async () => projectsResponse(),
   sessions: async (query = {}) => {
-    const list = query.projectId
-      ? (sessionsByProject[query.projectId] ?? []).map(withPinned)
-      : allSessions();
+    const base = query.projectId
+      ? (sessionsByProject[query.projectId] ?? [])
+          .filter((session) => !fixtureDeletedSessionIds.has(session.id))
+          .filter((session) =>
+            query.archived
+              ? fixtureArchivedSessionIds.has(session.id)
+              : !fixtureArchivedSessionIds.has(session.id),
+          )
+          .map(withPinned)
+      : allSessions(query.archived === true);
+    const list = base;
     const needle = query.query?.trim().toLowerCase() ?? "";
     const filtered = needle
       ? list.filter(
@@ -745,6 +762,28 @@ const api: PideckApi = {
     pinnedIds = pinned
       ? Array.from(new Set([...pinnedIds, sessionId]))
       : pinnedIds.filter((id) => id !== sessionId);
+    if (pinned) fixtureArchivedSessionIds.delete(sessionId);
+    return { ok: true };
+  },
+  renameSession: async (sessionId, title) => {
+    const clean = title.trim();
+    if (!clean) throw new Error("会话标题不能为空");
+    fixtureSessionTitles[sessionId] = clean.slice(0, 200);
+    return { ok: true, title: fixtureSessionTitles[sessionId] };
+  },
+  archiveSession: async (sessionId, archived) => {
+    if (archived) {
+      fixtureArchivedSessionIds.add(sessionId);
+      pinnedIds = pinnedIds.filter((id) => id !== sessionId);
+    } else {
+      fixtureArchivedSessionIds.delete(sessionId);
+    }
+    return { ok: true, archived };
+  },
+  deleteSession: async (sessionId) => {
+    fixtureDeletedSessionIds.add(sessionId);
+    fixtureArchivedSessionIds.delete(sessionId);
+    pinnedIds = pinnedIds.filter((id) => id !== sessionId);
     return { ok: true };
   },
   history: async (filePath, _limit, _archivePath, beforeIndex) => {

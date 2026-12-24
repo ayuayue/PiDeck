@@ -7,8 +7,10 @@ import {
   FolderOpen,
   FolderPlus,
   Layers,
+  Pencil,
+  Trash2,
 } from "nsh-icon-lucide";
-import type { Project, ProjectGroup } from "./api";
+import type { Project, ProjectGroup, Session } from "./api";
 import type { Palette } from "./theme";
 import { FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
@@ -468,6 +470,161 @@ export function GroupDialog(props: {
           primary
           disabled={busy()}
           onPress={() => void save()}
+        />
+      </View>
+    </Dialog>
+  );
+}
+
+/** 重命名会话弹窗。 */
+export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const dialog = wb.sessionDialog();
+  const target = dialog || { kind: "rename" as const, sessionId: "", title: "" };
+  const title = signal("");
+  const error = signal("");
+  const busy = signal(false);
+  const close = () => wb.closeSessionDialog();
+
+  const submit = async () => {
+    if (busy()) return;
+    error.set("");
+    if (!title().trim()) {
+      error.set("会话标题不能为空");
+      return;
+    }
+    busy.set(true);
+    const stub = { id: target.sessionId, title: target.title } as Session;
+    const ok = await wb.renameSession(stub, title());
+    busy.set(false);
+    if (ok) close();
+    else error.set("重命名失败，请查看提示");
+  };
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="重命名会话"
+      style={dialogStyle(p, 440)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <DialogHeader
+        p={p}
+        icon={Pencil}
+        title="重命名会话"
+        subtitle="只修改 NSH 工作区中的显示标题，不修改旧版会话文件"
+      />
+      <View style={{ padding: 16, gap: 10 }}>
+        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+          当前标题：{target.title || "未命名会话"}
+        </Text>
+        <Input
+          autoFocus
+          value={title()}
+          onChange={({ value }) => {
+            title.set(value);
+            error.set("");
+          }}
+          onSubmit={() => void submit()}
+          placeholder="输入新的会话标题"
+          style={inputStyle(p)}
+        />
+        <If when={!!error()}>
+          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.danger, fontFamily: FONT_SANS }}>{error()}</Text>
+        </If>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: 8,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderTopWidth: 1,
+          borderTopColor: p.hairline,
+          backgroundColor: p.canvasRaised,
+        }}
+      >
+        <DialogAction p={p} label="取消" onPress={close} />
+        <DialogAction
+          p={p}
+          label={busy() ? "保存中…" : "保存标题"}
+          accessibilityLabel="保存标题"
+          primary
+          disabled={busy()}
+          onPress={() => void submit()}
+        />
+      </View>
+    </Dialog>
+  );
+}
+
+/** 删除会话确认弹窗（写入 NSH 删除墓碑）。 */
+export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const dialog = wb.sessionDialog();
+  const target = dialog || { kind: "delete" as const, sessionId: "", title: "" };
+  const busy = signal(false);
+  const close = () => wb.closeSessionDialog();
+
+  const submit = async () => {
+    if (busy()) return;
+    busy.set(true);
+    const stub = { id: target.sessionId, title: target.title } as Session;
+    await wb.deleteSession(stub);
+    busy.set(false);
+  };
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="删除会话"
+      style={dialogStyle(p, 440)}
+      onCancel={close}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+    >
+      <DialogHeader
+        p={p}
+        icon={Trash2}
+        title="删除会话"
+        subtitle="写入 NSH 删除墓碑并从列表隐藏，不会物理删除旧版 PiDeck 会话文件"
+      />
+      <View style={{ padding: 16, gap: 10 }}>
+        <Text style={{ fontSize: 12, lineHeight: 18, color: p.charcoal, fontFamily: FONT_SANS }}>
+          确认删除「{target.title || "未命名会话"}」？删除后不会出现在活动、聊天与搜索结果中。
+        </Text>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: 8,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderTopWidth: 1,
+          borderTopColor: p.hairline,
+          backgroundColor: p.canvasRaised,
+        }}
+      >
+        <DialogAction p={p} label="取消" onPress={close} />
+        <DialogAction
+          p={p}
+          label={busy() ? "删除中…" : "确认删除"}
+          accessibilityLabel="确认删除"
+          danger
+          disabled={busy()}
+          onPress={() => void submit()}
         />
       </View>
     </Dialog>

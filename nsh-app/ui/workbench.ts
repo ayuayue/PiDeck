@@ -112,6 +112,16 @@ export interface Workbench {
   rebuildIndex: () => void;
   openSearchSession: (session: Session) => void;
   pinSession: (session: Session, pinned: boolean) => Promise<void>;
+  archivedSessions: Signal<Session[]>;
+  archivedLoading: Signal<boolean>;
+  archivedOpen: Signal<boolean>;
+  toggleArchived: () => void;
+  sessionDialog: Signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>;
+  openSessionDialog: (kind: "rename" | "delete", session: Session) => void;
+  closeSessionDialog: () => void;
+  renameSession: (session: Session, title: string) => Promise<boolean>;
+  archiveSession: (session: Session, archived: boolean) => Promise<void>;
+  deleteSession: (session: Session) => Promise<void>;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
   removeProjectById: (id: string) => Promise<void>;
   createGroup: (name: string, projectIds: string[]) => Promise<boolean>;
@@ -295,6 +305,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const chatProjectId = signal("");
   const chatSessions = signal<Session[]>([]);
   const pinnedSessionIds = signal<string[]>([]);
+  const archivedSessions = signal<Session[]>([]);
+  const archivedLoading = signal(false);
+  const archivedOpen = signal(false);
+  const sessionDialog = signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
   const knownSessions = signal<Record<string, Session>>({});
   const device = signal<WorkspaceDevice | null>(null);
   const scope = signal<WorkspaceScope>("projects");
@@ -565,10 +579,25 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  async function loadArchivedSessions(projectId: string) {
+    archivedLoading.set(true);
+    try {
+      const response = await api.sessions({ projectId, limit: 200, archived: true });
+      if (selectedProjectId() !== projectId) return;
+      archivedSessions.set(response.sessions);
+      rememberSessions(response.sessions);
+    } catch {
+      if (selectedProjectId() === projectId) archivedSessions.set([]);
+    } finally {
+      if (selectedProjectId() === projectId) archivedLoading.set(false);
+    }
+  }
+
   // ---------- shell loading ----------
   async function loadSessionsFor(projectId: string, silent = false) {
     const seq = ++sessionSeq;
     if (!silent) sessionStatus.set("loading");
+    void loadArchivedSessions(projectId);
     try {
       const response = await api.sessions({ projectId, limit: 400 });
       if (seq !== sessionSeq || selectedProjectId() !== projectId) return;
@@ -1451,6 +1480,118 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  function openSessionDialog(kind: "rename" | "delete", session: Session) {
+    sessionDialog.set({ kind, sessionId: session.id, title: session.title });
+  }
+
+  function closeSessionDialog() {
+    sessionDialog.set(null);
+  }
+
+  function toggleArchived() {
+    archivedOpen.set(!archivedOpen());
+  }
+
+  function applySessionTitle(sessionId: string, title: string) {
+    const rename = (list: Session[]) => list.map((item) => (item.id === sessionId ? { ...item, title } : item));
+    sessions.set(rename(sessions()));
+    archivedSessions.set(rename(archivedSessions()));
+    chatSessions.set(rename(chatSessions()));
+    globalSessions.set(rename(globalSessions()));
+    searchResults.set(searchResults().map((item) => (item.id === sessionId ? { ...item, title } : item)));
+    const current = knownSessions()[sessionId];
+    if (current) rememberSessions([{ ...current, title }]);
+  }
+
+  async function renameSession(session: Session, rawTitle: string): Promise<boolean> {
+    const title = rawTitle.trim();
+    if (!title) {
+      showToast("会话标题不能为空", "danger");
+      return false;
+    }
+    try {
+      const res = await api.renameSession(session.id, title);
+      applySessionTitle(session.id, res.title);
+      showToast("已重命名会话", "success");
+      return true;
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return false;
+    }
+  }
+
+  async function archiveSession(session: Session, archived: boolean) {
+    if (busy() && selectedSessionId() === session.id) {
+      showToast("当前会话正在运行，请先停止后再归档", "danger");
+      return;
+    }
+    try {
+      await api.archiveSession(session.id, archived);
+      if (archived && selectedSessionId() === session.id) {
+        selectedSessionId.set(null);
+        newSessionMode.set(false);
+        liveSessionId.set(null);
+        timeline.set([]);
+        historyStatus.set("idle");
+        historyHasMore.set(false);
+        historySeq++;
+        detachEngine();
+      }
+      if (archived) {
+        pinnedSessionIds.set(pinnedSessionIds().filter((id) => id !== session.id));
+      }
+      if (selectedProjectId() === session.projectId) {
+        await loadSessionsFor(session.projectId, true);
+      } else {
+        void loadArchivedSessions(session.projectId);
+      }
+      void loadGlobalAndPinned();
+      void loadChatSessions();
+      void syncWorkspace().catch(() => undefined);
+      showToast(archived ? "已归档会话，可在「已归档」中恢复" : "已恢复会话", "success");
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function deleteSession(session: Session) {
+    if (busy() && selectedSessionId() === session.id) {
+      showToast("当前会话正在运行，请先停止后再删除", "danger");
+      return;
+    }
+    try {
+      await api.deleteSession(session.id);
+      const drop = (list: Session[]) => list.filter((item) => item.id !== session.id);
+      sessions.set(drop(sessions()));
+      archivedSessions.set(drop(archivedSessions()));
+      chatSessions.set(drop(chatSessions()));
+      globalSessions.set(drop(globalSessions()));
+      searchResults.set(drop(searchResults()));
+      pinnedSessionIds.set(pinnedSessionIds().filter((id) => id !== session.id));
+      sessionTotal.set(Math.max(0, sessionTotal() - 1));
+      const nextKnown = { ...knownSessions() };
+      delete nextKnown[session.id];
+      knownSessions.set(nextKnown);
+      if (selectedSessionId() === session.id) {
+        selectedSessionId.set(null);
+        newSessionMode.set(false);
+        liveSessionId.set(null);
+        timeline.set([]);
+        historyStatus.set("idle");
+        historyHasMore.set(false);
+        historySeq++;
+        detachEngine();
+      }
+      sessionDialog.set(null);
+      void syncWorkspace().catch(() => undefined);
+      void loadGlobalAndPinned();
+      void loadChatSessions();
+      showToast("已删除会话（仅写入 NSH 删除墓碑，不修改旧版会话文件）", "success");
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
   async function addLocalProject(path: string, name?: string): Promise<boolean> {
     try {
       const res = await api.addProject(path, name);
@@ -1552,6 +1693,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     newSessionMode.set(false);
     liveSessionId.set(null);
     sessions.set([]);
+    archivedSessions.set([]);
+    archivedOpen.set(false);
+    sessionDialog.set(null);
     sessionTotal.set(0);
     sessionStatus.set("loading");
     setSearchQuery("");
@@ -1625,8 +1769,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
     void (async () => {
       const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
+      const acpResumable = session.backend === "acp" && !!session.acpResumable;
       const hasArchive = session.backend === "acp" && !!session.archivePath;
-      if (!hasFile && !hasArchive) {
+      if (!hasFile && !hasArchive && !acpResumable) {
         historyStatus.set("ready");
         const message =
           session.backend === "dsh"
@@ -1637,25 +1782,63 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         pushNotice(message, "muted");
         return;
       }
-      historyStatus.set("loading");
-      try {
-        const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined);
-        if (seq !== historySeq || selectedSessionId() !== id) return;
-        timeline.set(res.items.map(toUiMessage));
-        historyStart.set(res.start ?? 0);
-        historyHasMore.set(res.hasMore);
-        historyStatus.set("ready");
-      } catch (e) {
-        if (seq !== historySeq || selectedSessionId() !== id) return;
-        historyStatus.set("error");
-        historyError.set(errorMessage(e));
-        pushNotice(`无法读取会话历史：${errorMessage(e)}`, "danger");
-        return;
+      if (hasFile || hasArchive) {
+        historyStatus.set("loading");
+        try {
+          const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined);
+          if (seq !== historySeq || selectedSessionId() !== id) return;
+          timeline.set(res.items.map(toUiMessage));
+          historyStart.set(res.start ?? 0);
+          historyHasMore.set(res.hasMore);
+          historyStatus.set("ready");
+        } catch (e) {
+          if (seq !== historySeq || selectedSessionId() !== id) return;
+          historyStatus.set("error");
+          historyError.set(errorMessage(e));
+          pushNotice(`无法读取会话历史：${errorMessage(e)}`, "danger");
+          return;
+        }
+      } else {
+        // 可恢复但尚无本地归档（例如刚导入的外部 ACP 会话）：先拉起 ACP 由 session/load 重放历史。
+        historyStatus.set("loading");
       }
       if (seq !== historySeq || selectedSessionId() !== id) return;
       // pi 直连会话（有 JSONL 文件）拉起 pi RPC；NSH 管理的 ACP 会话可恢复；旧版 ACP 归档只读浏览。
       if (hasFile) await attachEngine(session.projectId, session.filePath);
-      else if (session.backend === "acp" && session.acpResumable) await attachEngine(session.projectId, null, session);
+      else if (acpResumable) {
+        const opened = await attachEngine(session.projectId, null, session);
+        if (!opened || seq !== historySeq || selectedSessionId() !== id) return;
+        let archivePath = session.archivePath;
+        try {
+          const fresh = await api.sessionsByIds([id]);
+          const updated = fresh.sessions.find((item) => item.id === id);
+          if (updated) {
+            archivePath = updated.archivePath || archivePath;
+            rememberSessions([updated]);
+            sessions.set(sessions().map((item) => (item.id === id ? updated : item)));
+          }
+        } catch {
+          // 元数据刷新失败时仍沿用当前会话的归档路径。
+        }
+        if (seq !== historySeq || selectedSessionId() !== id) return;
+        if (archivePath) {
+          try {
+            const res = await api.history("", HISTORY_PAGE_SIZE, archivePath);
+            if (seq !== historySeq || selectedSessionId() !== id) return;
+            timeline.set(res.items.map(toUiMessage));
+            historyStart.set(res.start ?? 0);
+            historyHasMore.set(res.hasMore);
+            historyStatus.set("ready");
+          } catch (e) {
+            if (seq !== historySeq || selectedSessionId() !== id) return;
+            historyStatus.set("error");
+            historyError.set(errorMessage(e));
+            pushNotice(`无法读取 ACP 会话历史：${errorMessage(e)}`, "danger");
+          }
+        } else if (!hasArchive) {
+          historyStatus.set("ready");
+        }
+      }
       if (seq === historySeq && drawerOpen()) {
         refreshFiles();
         void refreshGit();
@@ -1877,6 +2060,16 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     rebuildIndex: () => void refreshIndex(true),
     openSearchSession,
     pinSession,
+    archivedSessions,
+    archivedLoading,
+    archivedOpen,
+    toggleArchived,
+    sessionDialog,
+    openSessionDialog,
+    closeSessionDialog,
+    renameSession,
+    archiveSession,
+    deleteSession,
     addLocalProject,
     removeProjectById,
     createGroup,

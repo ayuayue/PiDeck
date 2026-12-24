@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Activity,
+  ArchiveRestore,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -21,6 +22,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Trash2,
   X,
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
@@ -49,6 +51,7 @@ function SessionRow(props: {
   now: number;
   projectName?: string;
   showPinAction?: boolean;
+  archived?: boolean;
   onPress?: () => void;
 }) {
   const wb = props.wb;
@@ -77,7 +80,7 @@ function SessionRow(props: {
         borderColor: selected() ? p.hairlineStrong : "transparent",
         backgroundColor: selected() ? p.paper : "transparent",
         boxShadow: selected() ? "0 1px 2px rgba(9,9,11,0.05)" : undefined,
-        paddingRight: props.showPinAction ? 4 : 0,
+        paddingRight: props.showPinAction || props.archived ? 4 : 0,
       }}
     >
       <View
@@ -147,7 +150,82 @@ function SessionRow(props: {
           onPress={() => void wb.pinSession(session, !pinned())}
         />
       </If>
+      <If when={!!props.archived}>
+        <IconButton
+          p={p}
+          icon={ArchiveRestore}
+          size={24}
+          iconSize={13}
+          tooltip="恢复会话"
+          accessibilityLabel={`恢复已归档会话 ${session.title}`}
+          onPress={() => void wb.archiveSession(session, false)}
+        />
+        <IconButton
+          p={p}
+          icon={Trash2}
+          size={24}
+          iconSize={13}
+          tooltip="删除会话"
+          accessibilityLabel={`删除已归档会话 ${session.title}`}
+          onPress={() => wb.openSessionDialog("delete", session)}
+        />
+      </If>
     </View>
+  );
+}
+
+function ArchivedSection(props: { wb: Workbench; p: Palette; now: number }) {
+  const wb = props.wb;
+  const p = props.p;
+  return (
+    <If when={wb.archivedSessions().length > 0}>
+      <View style={{ marginTop: 6 }}>
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel="已归档会话"
+          onPress={() => wb.toggleArchived()}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            borderRadius: 7,
+            marginHorizontal: 4,
+          }}
+        >
+          <Icon
+            icon={wb.archivedOpen() ? ChevronDown : ChevronRight}
+            size={13}
+            style={{ color: p.graphite }}
+          />
+          <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>
+            已归档
+          </Text>
+          <Text style={{ fontSize: 10.5, lineHeight: 13, color: p.mist }}>
+            {wb.archivedSessions().length}
+          </Text>
+        </View>
+        <If when={wb.archivedOpen()}>
+          <View style={{ paddingHorizontal: 6, gap: 1 }}>
+            <Each of={wb.archivedSessions()} key={(session) => session.id}>
+              {(getSession) => (
+                <SessionRow
+                  wb={wb}
+                  p={p}
+                  session={getSession()}
+                  now={props.now}
+                  archived
+                />
+              )}
+            </Each>
+          </View>
+        </If>
+      </View>
+    </If>
   );
 }
 
@@ -424,6 +502,8 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
           </View>
         )}
       </Each>
+
+      <ArchivedSection wb={wb} p={p} now={props.now} />
     </View>
   );
 }
@@ -737,6 +817,7 @@ function ProjectGroupSection(props: {
 function ProjectsContent(props: {
   wb: Workbench;
   p: Palette;
+  now: number;
   onAdd: () => void;
   onCreateGroup: () => void;
   onEditGroup: (group: ProjectGroup) => void;
@@ -866,6 +947,8 @@ function ProjectsContent(props: {
           {projectItems().length} 个项目（{localCount()} 个本地目录）· 旧版 PiDeck 数据只读复用
         </Text>
       </View>
+
+      <ArchivedSection wb={wb} p={p} now={props.now} />
     </View>
   );
 }
@@ -1096,6 +1179,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
                   <ProjectsContent
                     wb={wb}
                     p={p}
+                    now={now}
                     onAdd={() => dialog.set("add")}
                     onCreateGroup={() => openGroupDialog(null)}
                     onEditGroup={(group) => openGroupDialog(group)}
