@@ -6,7 +6,6 @@ import type { SessionTimelineController } from "../../hooks/useSessionTimelineCo
 import type { SessionMessageTimelineProps } from "./SessionMessageTimeline";
 import { SessionMessageTimeline } from "./SessionMessageTimeline";
 import { outlineItemsBySessionIdAtomFamily, sessionHistoryMutationOverlayBySessionIdAtomFamily } from "../../atoms";
-import { useNewOutputHint } from "../../hooks/session/useNewOutputHint";
 import { ReadingSession } from "./timeline/useReadingState";
 import { isPendingRailItemId, mergeOutlineRailItems, pendingEntryIdOf } from "./timeline/outlineRailTicks";
 import type { SessionOutlineEntry } from "../../../../shared/types/outline";
@@ -88,15 +87,10 @@ export function SessionSurfaceStage(props: {
 		[sessionTimeline],
 	);
 	const mutationKind = useAtomValue(sessionHistoryMutationOverlayBySessionIdAtomFamily(sessionId));
-	// 「回到底部」上的新内容提示：以离开底部瞬间的尾部消息指纹 + live 正文/思考文本为基线，
-	// 只有之后真的出现新输出才亮；回到最新（showScrollToBottom 变 false）即清除。
-	const tailMessage = sessionTimeline.visibleMessages[sessionTimeline.visibleMessages.length - 1];
 	const showScrollToBottom = sessionTimeline.showScrollToBottom;
-	const hasNewOutput = useNewOutputHint({ sessionId, showScrollToBottom, tailMessage });
 	// 热重载（扩展/技能）不重启进程、也不改会话文件，但它会重建扩展运行时；
 	// 只转小按钮时用户看不出会话侧有任何变化，所以同样落一层「正在重载」遮罩。
 	const liveOverlayVisible = isRestarting || isReloading || Boolean(mutationKind);
-	const showNewOutputHint = showScrollToBottom && hasNewOutput && !liveOverlayVisible;
 	const liveOverlayLabel = isReloading ? t("message.historyOverlay.reloadingResources") : isRestarting ? t("app.restarting") : mutationKind ? t(HISTORY_OVERLAY_COPY[mutationKind] ?? "message.historyOverlay.mutating") : t("app.restarting");
 	// 转场衔接：fork 切会话时新会话侧的遮罩在首帧前即挂好（hook 侧先挂目标、再清源），
 	// 这里只需冻结旧文案 60ms 避免淡出瞬间文案跳变，真实淡出走 transition-opacity。
@@ -160,11 +154,10 @@ export function SessionSurfaceStage(props: {
 							style={{ bottom: "calc(0.375rem + var(--ask-float-scroll-lift, 0px))" }}
 							className="pointer-events-auto absolute left-1/2 size-8 -translate-x-1/2 border border-border-strong bg-bg-panel text-text-secondary shadow-md backdrop-blur-sm animate-in fade-in-0 zoom-in-90 slide-in-from-bottom-2 transition-[background-color,color,border-color,box-shadow,transform] duration-fast ease-out-quint hover:-translate-y-0.5 hover:border-accent hover:bg-bg-hover hover:text-foreground active:translate-y-0 active:scale-95"
 							onClick={sessionTimeline.scrollToBottom}
-							title={showNewOutputHint ? t("app.scrollToBottomNew") : t("app.scrollToBottom")}
-							aria-label={showNewOutputHint ? t("app.scrollToBottomNew") : t("app.scrollToBottom")}
+							title={t("app.scrollToBottom")}
+							aria-label={t("app.scrollToBottom")}
 						>
 							<CircleArrowDown size={18} className="size-4.5" />
-							{showNewOutputHint && <span aria-hidden="true" className="pointer-events-none absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-bg-panel" />}
 						</Button>
 					</div>
 				</div>

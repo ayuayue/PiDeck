@@ -582,7 +582,6 @@ export const enUS: Record<TranslationKey, string> = {
 	"app.sessionResourcesReloaded": "Reloaded",
 	"app.sessionReloadFailed": "Failed to reload session: {error}",
 	"app.scrollToBottom": "Scroll to bottom",
-	"app.scrollToBottomNew": "New content — scroll to bottom",
 	"app.search": "Search",
 	"app.searchSessions": "Search sessions",
 	"app.searchSessionContentUnavailable": "Full-text search is unavailable. Only the project and session list is being searched.",

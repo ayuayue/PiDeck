@@ -579,7 +579,6 @@ export const zhCN = {
 	"app.sessionResourcesReloaded": "重载成功",
 	"app.sessionReloadFailed": "重新加载会话失败：{error}",
 	"app.scrollToBottom": "移动到最新",
-	"app.scrollToBottomNew": "有新内容，移动到最新",
 	"app.search": "搜索",
 	"app.searchSessions": "搜索会话",
 	"app.searchSessionContentUnavailable": "正文搜索暂不可用，当前仅匹配项目和会话列表。",
