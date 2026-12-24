@@ -1,9 +1,9 @@
 ## v0.15.0 (2026-12-23)
 
-PiDeck 0.15.0 adds remote computer workspaces, selection side chat, Lite mode, and omp and DoubaoWork support, while making long sessions, mobile reconnects, Git rollback safety, and model configuration more reliable.
+PiDeck 0.15.0 adds selection side chat, Lite mode, and omp and DoubaoWork support, while making long sessions, mobile reconnects, Git rollback safety, and model configuration more reliable.
 
 ### 🚀 New Features
-- **Remote computer workspaces** — Switch between paired PiDeck computers, browse remote projects and sessions read-only, send prompts, and stream reasoning, tools, and replies; phone and computer connections and pairing details are unified.
+- **Phone connections** — Unify the phone pairing entry, keep saved connection records, and add the browser web endpoint.
 - **Selection side chat** — Ask about selected messages or code in a middle-pane chat, with draft reuse, tabs, promotion to a full session, and incremental Q&A handoff back to the main composer.
 - **Lite mode** — Disable standby pooling, predictions, automatic titles, announcements, and nonessential surfaces; release idle sessions after one minute and restore prior settings when disabled.
 - **omp support** — Run omp through Pi compatibility, discover its ACP executable, and import omp sessions from the project menu.

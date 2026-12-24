@@ -86,7 +86,7 @@
 > **Latest: v0.15.0** (2026-12-23)
 
 ### v0.15.0 Release Highlights
-- 🚀 **Remote computer workspaces**
+- 🚀 **Phone connections**
 - 🚀 **Selection side chat**
 - 🚀 **Lite mode**
 - 🚀 **omp support**

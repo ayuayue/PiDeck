@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
@@ -53,4 +54,18 @@ test("连接页文案只描述连接记录，不把 SSH 主机说成另一台工
 	assert.match(zhCN["settings.connections.ssh.description"], /连接记录/);
 	assert.equal(zhCN["settings.connections.ssh.title"], "SSH 主机");
 	assert.equal(zhCN["connectedWorkbench.title"], undefined);
+});
+
+test("0.15.0 发版暂时隐藏远程电脑入口，SSH 与手机配对保留", () => {
+	const { REMOTE_COMPUTER_UI_ENABLED } = loadTsCommonJs("src/renderer/src/utils/remoteComputerFeature.ts");
+	assert.equal(REMOTE_COMPUTER_UI_ENABLED, false);
+
+	const connections = readFileSync("src/renderer/src/components/app/settings/ConnectionsTab.tsx", "utf8");
+	assert.match(connections, /REMOTE_COMPUTER_UI_ENABLED && \(\s*<TabsTrigger variant="line" value="computers">/);
+	assert.match(connections, /REMOTE_COMPUTER_UI_ENABLED && \(\s*<TabsContent value="computers"/);
+	assert.match(connections, /<TabsTrigger variant="line" value="ssh">/);
+	assert.match(connections, /<TabsContent value="phone"/);
+
+	const sidebar = readFileSync("src/renderer/src/components/sidebar/ComputerScopeSlot.tsx", "utf8");
+	assert.match(sidebar, /if \(!REMOTE_COMPUTER_UI_ENABLED\) return props\.mode === "switcher" \? null : props\.local;/);
 });
