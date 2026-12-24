@@ -133,3 +133,37 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => !app.shows("label:项目设置 Alpha 改版"), { timeout: 4000 });
   await app.waitUntil(() => !app.texts().includes("Alpha 改版"), { timeout: 4000 });
 });
+
+test("git branch creation and discard all changes work end to end", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.press("Git");
+  await app.waitUntil(() => app.texts().includes("全部丢弃"), { timeout: 4000 });
+
+  // 新建分支并切换：输入名称 → 创建并切换分支 → 分支列表与顶部同步
+  await app.press("label:切换分支");
+  await app.waitUntil(() => app.shows("label:创建并切换分支"), { timeout: 4000 });
+  await app.type("text:新分支名称…", "feature/demo");
+  await app.press("label:创建并切换分支");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已创建并切换到分支 feature/demo")), { timeout: 4000 });
+  await app.waitUntil(() => !app.shows("label:创建并切换分支"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("feature/demo"), { timeout: 4000 });
+
+  // 全部丢弃：两步确认 → 清空暂存与工作区并删除未跟踪文件
+  await app.press("label:全部丢弃");
+  await app.waitUntil(() => app.shows("label:确认丢弃全部"), { timeout: 4000 });
+  expect(app.texts().some((text) => text.includes("操作不可恢复"))).toBe(true);
+  await app.press("label:取消丢弃");
+  await app.waitUntil(() => !app.shows("label:确认丢弃全部"), { timeout: 4000 });
+  await app.press("label:全部丢弃");
+  await app.waitUntil(() => app.shows("label:确认丢弃全部"), { timeout: 4000 });
+  await app.press("label:确认丢弃全部");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已丢弃全部工作区改动并重置暂存区")), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("工作区干净，没有未提交的改动。"), { timeout: 4000 });
+  await app.waitUntil(() => !app.texts().includes("全部丢弃"), { timeout: 4000 });
+});

@@ -3,7 +3,7 @@
 用 [Native Shell](https://nsh.dev)（nsh 0.11，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
 总体方案、能力对照与分期 parity 表见仓库 `docs/nsh-rewrite-plan.md`。
 
-当前是核心功能完整可用的第一版（M0 + M1/M1.5/M1.6/M1.7，含 M2 的只读文件/Git 面板、核心对话工作台、工作区导航、原生 ACP 运行时、全量外部会话导入、ACP 历史重放与会话重命名/归档/删除、单页桌面设置）：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 或原生 ACP 代理新建/续聊会话、交互式审批 ACP 工具调用、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff 并直接暂存/取消暂存/提交；支持本地目录、项目分组与固定聊天；可在设置中管理 18 个 ACP 预设与自定义工具、从 13 类外部工具只读扫描并导入历史会话、维护内容索引与本地存储目录。
+当前是核心功能完整可用的第一版（M0 + M1/M1.5/M1.6/M1.7，含 M2 的只读文件/Git 面板、核心对话工作台、工作区导航、原生 ACP 运行时、全量外部会话导入、ACP 历史重放与会话重命名/归档/删除、项目重命名/固定/移除、Git 新建分支与全部丢弃、单页桌面设置）：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 或原生 ACP 代理新建/续聊会话、交互式审批 ACP 工具调用、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff 并直接暂存/取消暂存/提交、新建本地分支并切换、丢弃单个文件或全部改动；支持本地目录、项目分组与固定聊天；可在设置中管理 18 个 ACP 预设与自定义工具、从 13 类外部工具只读扫描并导入历史会话、维护内容索引与本地存储目录。
 
 ## 设计系统：Ink Workbench
 
@@ -73,7 +73,7 @@ ext/pideck-core/        Rust nshm
 - **原生 ACP 运行时**：Rust 内置标准 Agent Client Protocol v1 客户端（JSON-RPC over stdio），支持 `initialize` / `session/new` / `session/load` / `session/prompt` / `session/cancel`，流式展示 assistant 文本、思考增量与工具调用；权限请求按工具审批策略处理：**默认在聊天输入框上方弹出确认卡片**，由你选择允许本次 / 始终允许 / 拒绝（后端 `chat.permission` 回写 JSON-RPC 响应）；“跳过审批”自动允许并记住，“只读”自动拒绝；会话归档到 `%APPDATA%\PiDeckNSH\acp-sessions\` 并登记 registry，重启后可按 ACP 会话恢复续聊；同时兼容只读读取旧版 PiDeck 的 ACP 归档。外层 `codex-app-server` 协议暂仅登记不支持运行。
 - **外部 ACP 会话发现与导入**：设置 → 会话导入底部可对目标项目执行外部 ACP `session/list` 扫描：逐个启动已启用的标准 ACP 工具，握手校验 `protocolVersion=1`、`loadSession` 与 `sessionCapabilities.list`，分页（最多 100 页、每页最多 1000 条）枚举并仅保留 `cwd` 位于目标项目目录内的会话，按 `sessionId` 去重；列表展示工具名、标题、cwd、时间与导入状态，支持全选未导入/清空/批量导入。导入时以稳定 id（`acp-ext-<hash>`）登记进 ACP registry（`archive_path` 为空、保留会话原始 `cwd` 与标题），打开后通过 `session/load` 使用原目录恢复续聊，握手阶段重放的历史通知会累积并转换为本地时间线（用户消息、思考、工具调用与回答），自动写出 ACP 归档并回填 registry；重复导入按 `toolId + acpSessionId` 识别并补全缺失标题/cwd，不会重复登记；单工具失败以错误列表展示且不阻断其他工具。
 - **会话操作**：选中会话后可在聊天头部重命名（仅改 NSH 工作区显示标题）、归档（移出活动/聊天/搜索结果并自动取消固定）或删除；归档会话在侧栏底部「已归档」折叠区列出，可恢复或删除。删除写入 `nsh-workspace.json` 删除墓碑，不物理删除旧版 PiDeck 会话文件；重命名/归档/删除对旧版数据保持只读。
-- **Git 写操作**：Git 面板支持单文件/全部暂存（`git add -A`）、取消暂存（`git reset HEAD`，无提交仓库回退 `git rm --cached`）、填写提交信息并提交、切换本地分支（分支下拉列表）、丢弃单个文件的工作区改动（已跟踪文件 `git restore --worktree`，未跟踪文件 `git clean -f -d`；两步确认“丢弃 → 确认丢弃”防止误触）；列表区分已暂存文件名颜色，diff 视图头部可直接暂存/取消暂存/丢弃当前文件，提交后自动刷新状态与文件树。
+- **Git 写操作**：Git 面板支持单文件/全部暂存（`git add -A`）、取消暂存（`git reset HEAD`，无提交仓库回退 `git rm --cached`）、填写提交信息并提交、切换本地分支（分支下拉列表）、在分支面板内新建本地分支并立即切换（`git checkout -b`，校验重名与 `check-ref-format --branch`）、丢弃单个文件的工作区改动（已跟踪文件 `git restore --worktree`，未跟踪文件 `git clean -f -d`；两步确认“丢弃 → 确认丢弃”防止误触）、以及两步确认的“全部丢弃”（`git reset --hard HEAD` + `git clean -f -d -- .`，重置已暂存/未暂存改动并删除未跟踪文件与目录，保留 ignored 文件；无提交仓库会拒绝并提示逐文件丢弃）；列表区分已暂存文件名颜色，diff 视图头部可直接暂存/取消暂存/丢弃当前文件，提交后自动刷新状态与文件树。
 - **单页桌面设置**（标题栏齿轮 / `Ctrl+,` / 命令面板）：中心大弹窗，左侧 5 个分类——**通用**（默认聊天后端 pi / ACP、启用 ACP、默认 ACP 工具、主题）、**ACP 工具**（已添加工具卡片：状态点与徽标、默认标记、设为默认、编辑、两步确认删除、启用开关、审批策略即时保存；18 个官方/社区预设库带搜索与一键添加；自定义 CLI 表单）、**会话导入**、**数据与索引**（内容索引状态与刷新/重建、自定义 pi 会话目录、Kimi Work 共享目录、本地存储位置）、**关于**（版本、架构说明、运行环境）。
 - **外部会话导入**：按目标项目只读扫描并导入 13 类来源——Codex CLI、Claude Code、Qoder、Cursor Agent、OpenCode、ZCode、WorkBuddy、CodeBuddy、Kimi Code、Kimi Work、MiniMax Code、豆包工作、PiDeck 外置目录；扫描结果支持全选/清空、按 `新增 / 已是最新 / 有更新` 状态筛选、预览摘要与消息数，导入后统一转成 pi JSONL 写入 `%APPDATA%\PiDeckNSH\imported-sessions\` 并登记 `nsh-imports.json`，可在 PiDeck 中继续浏览、搜索与续聊；导入报告列出成功/跳过/失败明细。项目归属按 `cwd` 归一化匹配（兼容重复横线 slug），无项目归属的来源（如豆包工作）在 Chat 项目中列出。同一设置页底部还提供上述「外部 ACP 会话（session/list）」独立卡片，与 13 类来源共用目标项目选择。
 - **工作台抽屉**：文件树（懒加载、只读预览、二进制/超大文件保护）、Git 面板（分支、干净/改动状态、逐文件 diff）、上下文面板（项目路径、会话统计、模型等）。
@@ -88,7 +88,7 @@ $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 nsh check            # TSX 类型检查 + Rust check
 nsh test App.test.tsx  # TSX 无头测试（覆盖三区导航/内容搜索/项目分组/添加目录/分页/只读/快捷键/Enter 发送）
 nsh test Palette.test.tsx  # 命令面板搜索过滤回归测试
-nsh test Features.test.tsx # 设置/ACP 预设/会话导入/ACP session/list 发现导入/权限审批/Git 分支切换+丢弃+暂存提交/会话重命名归档恢复删除/项目重命名固定与移除端到端无头测试
+nsh test Features.test.tsx # 设置/ACP 预设/会话导入/ACP session/list 发现导入/权限审批/Git 分支切换+新建分支+丢弃单个/全部改动+暂存提交/会话重命名归档恢复删除/项目重命名固定与移除端到端无头测试
 nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
 cd ext\pideck-core; cargo test   # Rust 单元测试（22 passed + 5 个 #[ignore] 开发 smoke：真实会话/索引/导入源/ACP mock 往返/ACP 发现导入 mock）
 ```
@@ -150,7 +150,7 @@ node scripts/package.mjs --platform linux --arch x64 --version 0.1.0 --build 1 -
 
 ## 第一版边界
 
-- 旧数据只读：项目增删改、分组、项目重命名/固定、固定会话、会话重命名/归档/删除墓碑、设置、ACP 归档与导入会话都只写在 NSH 独立状态目录（不写回旧 `projects.json` 或旧设置）；暂未支持 Git 远程分支/推送/合并、内置终端（PTY）。
+- 旧数据只读：项目增删改、分组、项目重命名/固定、固定会话、会话重命名/归档/删除墓碑、设置、ACP 归档与导入会话都只写在 NSH 独立状态目录（不写回旧 `projects.json` 或旧设置）；暂未支持 Git 远程分支/推送/拉取/合并、分支删除、内置终端（PTY）。
 - 内容索引当前为内存全文扫描 + JSON 缓存（非 SQLite/倒排索引）；首次全量构建需数十秒，后续由缓存与后台增量刷新加速。
 - ACP 默认审批已支持聊天内交互式确认卡片（允许本次/始终允许/拒绝），中止生成时会自动拒绝挂起请求；外部 ACP `session/list` 发现与导入已接入（导入后通过 `session/load` 恢复续聊，握手阶段重放 `session/load` 历史并自动生成本地归档）；DSH、imagegen/videogen 等其余后端尚未接入。
 - 会话导入为单向只读导入；Cursor/Qoder/ZCode/WorkBuddy/Kimi/Kimi Work/PiDeck 外置目录等来源已实现解析与测试，但本机缺少部分来源的真实数据样本，端到端实跑以 Codex/Claude/OpenCode/MiniMax/豆包工作为主。

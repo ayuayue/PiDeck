@@ -439,6 +439,8 @@ export interface PideckApi {
   gitCommit(projectId: string, message: string): Promise<{ ok: boolean; summary: string; status: GitStatus }>;
   gitBranches(projectId: string): Promise<GitBranches>;
   gitCheckout(projectId: string, branch: string): Promise<{ ok: boolean; branch: string; status: GitStatus }>;
+  gitCreateBranch(projectId: string, branch: string): Promise<{ ok: boolean; branch: string; status: GitStatus }>;
+  gitDiscardAll(projectId: string): Promise<{ ok: boolean; status: GitStatus }>;
   gitDiscard(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
   piStatus(): Promise<PiStatus>;
   chatOpen(
@@ -521,6 +523,8 @@ export const coreApi: PideckApi = {
   gitCommit: (projectId, message) => request<{ ok: boolean; summary: string; status: GitStatus }>("git.commit", { projectId, message }),
   gitBranches: (projectId) => request<GitBranches>("git.branches", { projectId }),
   gitCheckout: (projectId, branch) => request<{ ok: boolean; branch: string; status: GitStatus }>("git.checkout", { projectId, branch }),
+  gitCreateBranch: (projectId, branch) => request<{ ok: boolean; branch: string; status: GitStatus }>("git.branchCreate", { projectId, branch }),
+  gitDiscardAll: (projectId) => request<{ ok: boolean; status: GitStatus }>("git.discardAll", { projectId }),
   gitDiscard: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.discard", { projectId, paths }),
   piStatus: () => request<PiStatus>("pi.status"),
   chatOpen: (projectId, sessionFile, options) =>

@@ -312,6 +312,58 @@ pub fn checkout(root: &Path, branch: &str) -> Result<Value, String> {
     Ok(json!({ "ok": true, "branch": branch, "status": status(root)? }))
 }
 
+/// 新建本地分支并立即切换：`git checkout -b <branch>`。
+pub fn create_branch(root: &Path, branch: &str) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let branch = branch.trim();
+    if branch.is_empty() {
+        return Err("分支名不能为空".to_owned());
+    }
+    if branch.starts_with('-') {
+        return Err(format!("分支名不合法：{branch}"));
+    }
+    let info = branches(root)?;
+    if info["isRepo"] != true {
+        return Err("当前目录不是 Git 仓库".to_owned());
+    }
+    let exists = info["branches"]
+        .as_array()
+        .map(|list| list.iter().any(|item| item.as_str() == Some(branch)))
+        .unwrap_or(false);
+    if exists {
+        return Err(format!("分支已存在：{branch}"));
+    }
+    let check = git_command(root, &["check-ref-format", "--branch", branch])?;
+    if !check.status.success() {
+        return Err(format!("分支名不合法：{branch}"));
+    }
+    run_or_error(root, &["checkout", "-b", branch], "创建分支")?;
+    Ok(json!({ "ok": true, "branch": branch, "status": status(root)? }))
+}
+
+/// 丢弃全部改动：重置已暂存与未暂存改动到 HEAD，并删除未跟踪文件/目录（保留 ignored 文件）。
+pub fn discard_all(root: &Path) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let current = status(root)?;
+    if current["isRepo"] != true {
+        return Err("当前目录不是 Git 仓库".to_owned());
+    }
+    if current["clean"] == true {
+        return Err("没有可丢弃的工作区改动".to_owned());
+    }
+    let head = git_command(root, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    if !head.status.success() {
+        return Err("仓库尚无提交，无法整体重置；请逐个文件丢弃".to_owned());
+    }
+    run_or_error(root, &["reset", "--hard", "HEAD"], "丢弃全部改动")?;
+    run_or_error(root, &["clean", "-f", "-d", "--", "."], "删除未跟踪文件")?;
+    Ok(json!({ "ok": true, "status": status(root)? }))
+}
+
 /// 丢弃指定文件的工作区改动：已跟踪文件 `git restore --worktree`，未跟踪文件 `git clean -f -d`。
 pub fn discard(root: &Path, paths: &[String]) -> Result<Value, String> {
     if !root.is_dir() {
@@ -407,6 +459,30 @@ mod tests {
         assert_eq!(switched["status"]["branch"], "feature");
         assert!(checkout(&dir, "no-such-branch").is_err());
         assert!(checkout(&dir, "--detach").is_err());
+
+        // 新建分支并切换：重名、非法名称拒绝
+        let created = create_branch(&dir, "topic").unwrap();
+        assert_eq!(created["branch"], "topic");
+        assert_eq!(created["status"]["branch"], "topic");
+        assert!(create_branch(&dir, "topic").is_err());
+        assert!(create_branch(&dir, "--bad").is_err());
+        assert!(create_branch(&dir, "bad name").is_err());
+        assert!(create_branch(&dir, "   ").is_err());
+
+        // 丢弃全部改动：已暂存 + 未暂存 + 未跟踪文件一并清理
+        std::fs::write(dir.join("a.txt"), "staged-and-changed\n").unwrap();
+        stage(&dir, &["a.txt".into()]).unwrap();
+        std::fs::write(dir.join("a.txt"), "changed again\n").unwrap();
+        std::fs::write(dir.join("untracked-all.txt"), "temp\n").unwrap();
+        std::fs::create_dir_all(dir.join("newdir")).unwrap();
+        std::fs::write(dir.join("newdir").join("nested.txt"), "temp\n").unwrap();
+        assert_eq!(status(&dir).unwrap()["clean"], false);
+        let all_discarded = discard_all(&dir).unwrap();
+        assert_eq!(all_discarded["status"]["clean"], true);
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap().replace("\r\n", "\n"), "hello\n");
+        assert!(!dir.join("untracked-all.txt").exists());
+        assert!(!dir.join("newdir").exists());
+        assert!(discard_all(&dir).is_err());
 
         // 丢弃工作区改动：已跟踪文件恢复、未跟踪文件删除
         std::fs::write(dir.join("a.txt"), "changed\n").unwrap();

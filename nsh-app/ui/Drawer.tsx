@@ -670,6 +670,17 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             />
           )}
         </If>
+        <If when={status()?.isRepo && files().length > 0 && !wb.git.discardAllConfirm()}>
+          {() => (
+            <GitMiniButton
+              p={p}
+              label="全部丢弃"
+              tone="danger"
+              disabled={busy()}
+              onPress={() => wb.git.discardAllConfirm.set(true)}
+            />
+          )}
+        </If>
         <IconButton
           p={p}
           icon={RefreshCw}
@@ -679,6 +690,44 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           onPress={() => void wb.refreshGit()}
         />
       </View>
+
+      <If when={wb.git.discardAllConfirm()}>
+        {() => (
+          <View
+            style={{
+              marginHorizontal: 10,
+              marginBottom: 8,
+              gap: 7,
+              backgroundColor: p.dangerBg,
+              borderRadius: 7,
+              paddingHorizontal: 8,
+              paddingVertical: 7,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+              <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+              <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
+                将丢弃所有已暂存和未暂存改动，并删除未跟踪文件与目录，操作不可恢复。
+              </Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+              <GitMiniButton
+                p={p}
+                label="取消丢弃"
+                disabled={busy()}
+                onPress={() => wb.git.discardAllConfirm.set(false)}
+              />
+              <GitMiniButton
+                p={p}
+                label="确认丢弃全部"
+                tone="danger"
+                disabled={busy()}
+                onPress={() => void wb.discardAllChanges()}
+              />
+            </View>
+          </View>
+        )}
+      </If>
 
       <If when={wb.git.branchPickerOpen() && !!status()?.isRepo}>
         {() => {
@@ -754,6 +803,48 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   </Each>
                 )}
               </If>
+              <View
+                style={{
+                  marginTop: 4,
+                  paddingTop: 6,
+                  paddingHorizontal: 4,
+                  borderTopWidth: 1,
+                  borderTopColor: p.hairline,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                }}
+              >
+                <Input
+                  value={wb.git.branchCreateName()}
+                  onChange={({ value }) => wb.git.branchCreateName.set(value)}
+                  onSubmit={() => void wb.createBranch(wb.git.branchCreateName())}
+                  placeholder="新分支名称…"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: 28,
+                    borderRadius: 6,
+                    borderWidth: 1,
+                    borderColor: p.hairlineStrong,
+                    backgroundColor: p.canvas,
+                    paddingHorizontal: 8,
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontFamily: FONT_SANS,
+                    color: p.charcoal,
+                    placeholderColor: p.mist,
+                    caretColor: p.ink,
+                  }}
+                />
+                <GitMiniButton
+                  p={p}
+                  label="创建并切换分支"
+                  tone="accent"
+                  disabled={busy() || wb.git.branchCreateName().trim().length === 0}
+                  onPress={() => void wb.createBranch(wb.git.branchCreateName())}
+                />
+              </View>
             </View>
           );
         }}

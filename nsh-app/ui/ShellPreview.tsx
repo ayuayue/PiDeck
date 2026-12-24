@@ -414,6 +414,7 @@ const fixtureDeletedSessionIds = new Set<string>();
 const fixtureSessionTitles: Record<string, string> = {};
 const fixtureAcpImported = new Set<string>();
 let fixtureBranch = "nsh";
+let fixtureBranches = ["main", "nsh"];
 let fixtureGitFiles: GitFile[] = [
   { path: "ui/AppShell.tsx", index: " ", worktree: "M", status: "M" },
   { path: "README.md", index: " ", worktree: "?", status: "?" },
@@ -848,12 +849,26 @@ const api: PideckApi = {
   },
   gitBranches: async (projectId): Promise<GitBranches> => {
     if (projectId !== "p1") return { isRepo: false, current: "", branches: [] };
-    return { isRepo: true, current: fixtureBranch, branches: ["main", "nsh"] };
+    return { isRepo: true, current: fixtureBranch, branches: [...fixtureBranches] };
   },
   gitCheckout: async (_projectId, branch): Promise<{ ok: boolean; branch: string; status: GitStatus }> => {
-    if (branch !== "main" && branch !== "nsh") throw new Error(`分支不存在：${branch}`);
+    if (!fixtureBranches.includes(branch)) throw new Error(`分支不存在：${branch}`);
     fixtureBranch = branch;
     return { ok: true, branch, status: await api.gitStatus("p1") };
+  },
+  gitCreateBranch: async (_projectId, branch): Promise<{ ok: boolean; branch: string; status: GitStatus }> => {
+    const name = branch.trim();
+    if (!name) throw new Error("分支名不能为空");
+    if (name.startsWith("-") || /\s/.test(name)) throw new Error(`分支名不合法：${name}`);
+    if (fixtureBranches.includes(name)) throw new Error(`分支已存在：${name}`);
+    fixtureBranches = [...fixtureBranches, name];
+    fixtureBranch = name;
+    return { ok: true, branch: name, status: await api.gitStatus("p1") };
+  },
+  gitDiscardAll: async (_projectId): Promise<{ ok: boolean; status: GitStatus }> => {
+    if (fixtureGitFiles.length === 0) throw new Error("没有可丢弃的工作区改动");
+    fixtureGitFiles = [];
+    return { ok: true, status: await api.gitStatus("p1") };
   },
   gitDiscard: async (_projectId, paths): Promise<{ ok: boolean; status: GitStatus }> => {
     fixtureGitFiles = fixtureGitFiles.filter(

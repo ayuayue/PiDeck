@@ -210,7 +210,9 @@ export interface Workbench {
     commitMessage: Signal<string>;
     branches: Signal<GitBranches | null>;
     branchPickerOpen: Signal<boolean>;
+    branchCreateName: Signal<string>;
     discardConfirm: Signal<string>;
+    discardAllConfirm: Signal<boolean>;
   };
   refreshGit: () => void;
   selectGitFile: (path: string) => void;
@@ -218,7 +220,9 @@ export interface Workbench {
   unstageFiles: (paths: string[]) => Promise<void>;
   commitStaged: () => Promise<void>;
   checkoutBranch: (branch: string) => Promise<void>;
+  createBranch: (branch: string) => Promise<void>;
   discardFiles: (paths: string[]) => Promise<void>;
+  discardAllChanges: () => Promise<void>;
 
   paletteOpen: Signal<boolean>;
   picker: Signal<"project" | "model" | "thinking" | null>;
@@ -391,7 +395,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     commitMessage: signal(""),
     branches: signal<GitBranches | null>(null),
     branchPickerOpen: signal(false),
+    branchCreateName: signal(""),
     discardConfirm: signal(""),
+    discardAllConfirm: signal(false),
   };
   const paletteOpen = signal(false);
   const picker = signal<"project" | "model" | "thinking" | null>(null);
@@ -698,7 +704,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     git.diffError.set("");
     git.branches.set(null);
     git.branchPickerOpen.set(false);
+    git.branchCreateName.set("");
     git.discardConfirm.set("");
+    git.discardAllConfirm.set(false);
   }
 
   async function loadDir(path: string) {
@@ -828,6 +836,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     git.actionBusy.set(key);
     git.error.set("");
     git.discardConfirm.set("");
+    git.discardAllConfirm.set(false);
     try {
       const res = await action(projectId);
       if (selectedProjectId() !== projectId) return false;
@@ -903,11 +912,44 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  async function createBranch(branch: string) {
+    const name = branch.trim();
+    const projectId = selectedProjectId();
+    if (!projectId || !name || git.actionBusy()) return;
+    git.actionBusy.set("branchCreate");
+    git.error.set("");
+    try {
+      const res = await api.gitCreateBranch(projectId, name);
+      if (selectedProjectId() !== projectId) return;
+      git.status.set(res.status);
+      git.selectedPath.set(null);
+      git.diff.set("");
+      git.diffError.set("");
+      git.branchCreateName.set("");
+      git.branchPickerOpen.set(false);
+      showToast(`已创建并切换到分支 ${name}`, "success");
+      void refreshBranches();
+      void refreshFiles();
+    } catch (e) {
+      const message = errorMessage(e);
+      git.error.set(message);
+      showToast(message, "danger");
+    } finally {
+      git.actionBusy.set("");
+    }
+  }
+
   async function discardFiles(paths: string[]) {
     if (paths.length === 0) return;
     const ok = await runGitAction("discard", (projectId) => api.gitDiscard(projectId, paths));
     git.discardConfirm.set("");
     if (ok) showToast("已丢弃工作区改动", "success");
+  }
+
+  async function discardAllChanges() {
+    const ok = await runGitAction("discardAll", (projectId) => api.gitDiscardAll(projectId));
+    git.discardAllConfirm.set(false);
+    if (ok) showToast("已丢弃全部工作区改动并重置暂存区", "success");
   }
 
   function refreshProjectPanels() {
@@ -2178,7 +2220,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     unstageFiles,
     commitStaged,
     checkoutBranch,
+    createBranch,
     discardFiles,
+    discardAllChanges,
     paletteOpen,
     picker,
     toast,
