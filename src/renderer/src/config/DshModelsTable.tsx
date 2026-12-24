@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { ChevronDown, ChevronRight, Image as ImageIcon, Plus, Search, Trash2 } from "lucide-react";
 import { t } from "../i18n";
 import { filterIndexedRows } from "../utils/configListSearch";
+import { ModelVendorMark } from "../components/common/modelVendor/ModelVendorMark";
 import { formatDshModelCapacity, dshModalitySelection, dshModalityValue, parseDshModelCapacity, type DshModalitySelection, type DshModelInputField } from "./dshModels";
 
 export type DshModelRow = {
@@ -173,6 +174,7 @@ export function ModelsTable(props: {
 										) : (
 											<span className="size-6 shrink-0" aria-hidden="true" />
 										)}
+										<ModelVendorMark modelId={id} modelName={name} className="size-4" />
 										{canEditRows ? (
 											<Input
 												size="sm"

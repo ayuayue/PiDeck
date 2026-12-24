@@ -14,6 +14,7 @@ import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from ".
 import { cn } from "../../lib/utils";
 import { showNotice } from "../../utils/notice";
 import { ModelThinkingChip } from "./ModelThinkingChip";
+import { ModelVendorMark } from "../common/modelVendor/ModelVendorMark";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { ConfirmDialog } from "../app/AppParts";
 import { ComposerImageGenOptions } from "./ComposerImageGenOptions";
@@ -668,6 +669,8 @@ export function ComposerBottomBar(props: {
 						<ModelThinkingChip
 							modelLabel={modelLabel}
 							modelTitle={modelTitle}
+							modelId={modelFrom?.modelId}
+							modelName={modelFrom?.modelName}
 							startSurface={props.startSurface}
 							modelPendingTo={modelDisplay.pending && modelTo ? modelTo.modelName || modelTo.modelId : undefined}
 							modelPendingTitle={modelPendingTitle}
@@ -1013,6 +1016,7 @@ export function ModelPicker(props: {
 						<Star size={14} strokeWidth={1.8} fill={favorited ? "currentColor" : "none"} />
 					</button>
 				)}
+				<ModelVendorMark modelId={model.id} modelName={model.name} className="size-4" />
 				<span className="min-w-0 flex-1 truncate font-mono text-control font-medium text-foreground" title={`${modelRowName(model)} · ${modelKey}`}>
 					{labels}
 				</span>
@@ -1091,6 +1095,7 @@ export function ModelPicker(props: {
 								const labels = modelRowLabel(model);
 								return (
 									<CommandItem key={`hidden/${modelKey}`} value={`hidden/${modelKey}`} data-picker-value={modelKey} keywords={[model.name ?? "", model.id, model.provider, modelKey]} className="group min-h-9 items-center gap-2 rounded-md px-2 py-1 text-muted-foreground" onSelect={() => props.onPick(model)}>
+										<ModelVendorMark modelId={model.id} modelName={model.name} className="size-4" />
 										<span className="min-w-0 flex-1 truncate font-mono text-control opacity-70" title={`${modelRowName(model)} · ${modelKey}`}>
 											{labels}
 										</span>

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 139c2d77486dbfcf55a39eee958034b2df75406bda1cb72cddca8ba1424c02d3（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 653b3b674788ca2e3d7c9695a6b4ba516e7d5004e0f07599f70f9fd8133c5f41（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1511,6 +1511,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.thinkingPickerTitle": "選擇思考級別",
 	"thinking.pickerIntensityLabel": "思考強度",
 	"thinking.pickerIntensityAria": "思考強度滑條，方向鍵切換檔位",
+	"thinking.effortFaster": "更快",
+	"thinking.effortSmarter": "更強",
 	"app.thinkingPickerHint": "某些模型可能不支援所有級別，系統會自動調整為支援的最接近級別",
 	"app.thinkingPickerUnsupported": "當前模型未提供可用的思考檔位，無法切換。",
 	"app.thinkingSwitchFailed": "切換思考級別失敗：{error}",

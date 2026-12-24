@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Brain, Coins, Eye, EyeOff, Fingerprint, Plus, RotateCcw, Settings2, Trash2 } from "lucide-react";
 import { t } from "../i18n";
-import { MODEL_THINKING_LEVELS, enabledModelThinkingLevels, formatModelThinkingLevelsSummary, modelThinkingLevelState, orderModelThinkingLevels } from "../../../shared/modelThinkingLevels";
-import type { ModelThinkingLevel } from "../../../shared/modelThinkingLevels";
+import { type ModelThinkingLevel, MODEL_THINKING_LEVELS, enabledModelThinkingLevels, formatModelThinkingLevelsSummary, modelThinkingLevelState, orderModelThinkingLevels } from "../../../shared/modelThinkingLevels";
 import type { ModelItem } from "./configTypes";
 import { ConfigComboboxInput, ConfigSelect, openDocsInSystemBrowser } from "./ConfigShared";
 import { ModelCompatDialog } from "./ModelCompatDialog";
 import { ModelTypeBadge, NonChatModelCell } from "./ModelTypeBadge";
+import { ModelVendorMark } from "../components/common/modelVendor/ModelVendorMark";
 import { hasModelCompat, summarizeModelCompat, type ModelCompatSuggestion } from "./modelCompatFields";
 import { getUserAgentOptions } from "./userAgentPresets";
 import { emptyTierDraft, normalizeTiers, toTierDrafts, type CostTierDraft } from "./modelCostTiers";
@@ -22,7 +22,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui-shadcn
 
 /** 模型已知字段（除未知字段外的受管字段），用于计费弹框里提示「高级字段将被保留」。 */
 const KNOWN_MODEL_FIELDS = new Set(["id", "name", "type", "output", "api", "baseUrl", "reasoning", "thinkingLevelMap", "input", "cost", "contextWindow", "maxTokens", "headers", "compat"]);
-
 export type ModelsTableProps = {
 	models: ModelItem[];
 	/** 行编辑回调（index 定位，不再带 providerName）。 */
@@ -296,6 +295,7 @@ export function ModelsTable(props: ModelsTableProps) {
 									)}
 									<TableCell className="min-w-0 p-2 pl-3">
 										<div className="flex min-w-0 items-center gap-1">
+											<ModelVendorMark modelId={m.id} modelName={m.name} className="size-4" />
 											{/* 模型 ID 是可编辑字段，不能作为 key；否则每次输入都会重建行并导致输入框失焦。 */}
 											<Input
 												ref={(element) => {
