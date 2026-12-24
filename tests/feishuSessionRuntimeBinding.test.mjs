@@ -230,6 +230,7 @@ function compileBridge(loadBindings = [], options = {}) {
 		"./AskCard": askCard,
 		"./FeishuI18n": feishuI18n,
 		"./attachmentFiles": compileAttachmentFiles(),
+		"../sessions/sessionRunWaiter": createTsSandbox()("src/main/sessions/sessionRunWaiter.ts"),
 	};
 	// 兄弟模块的 `../X` 写法（bridge/* 协作者视角）与宿主的 `./X` 指向同一份桩/真实现。
 	for (const key of Object.keys(imports)) {

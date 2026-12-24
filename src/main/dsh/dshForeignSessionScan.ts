@@ -5,7 +5,7 @@ import { zstdDecompressSync } from "node:zlib";
 // 相对导入统一带 .ts 后缀：本模块会被 cloudSync 的 CloudSyncScanner 直接 import
 // （Node type-stripping 下 ESM 相对导入必须带扩展名），与全仓 allowImportingTsExtensions 风格一致。
 import type { DshForeignSessionItem } from "./dshForeignSync.ts";
-import { readSessionProjectionTitles } from "./dshProjectionCache.ts";
+import { readSessionProjectionTitles, readSessionProjectionTitlesAsync } from "./dshProjectionCache.ts";
 import { findDshSessionLogFile } from "./dshSessionPath.ts";
 import { consumeTitleEvent, resolveFoldedTitle, type LoggedTitleFold } from "./dshSessionTitleFold.ts";
 
@@ -178,7 +178,7 @@ export function listForeignSessionsFromDisk(dshHome: string): DshForeignSessionI
 
 /** listForeignSessionsFromDisk 的异步版：扫描主体按会话切片让出（见 scanDshSessionHeadersAsync）。 */
 export async function listForeignSessionsFromDiskAsync(dshHome: string): Promise<DshForeignSessionItem[]> {
-	const titles = readSessionProjectionTitles(dshHome);
+	const titles = await readSessionProjectionTitlesAsync(dshHome);
 	const headers = await scanDshSessionHeadersAsync(dshHome, { foldTitle: (sessionId) => !titles.has(sessionId) });
 	return headers.filter(isForeignRootSession).map((header) => {
 		const title = titles.get(header.id) ?? header.loggedTitle;

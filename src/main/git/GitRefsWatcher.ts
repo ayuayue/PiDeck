@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { AppLogger } from "../logging/AppLogger";
 import { resolveGitToplevel } from "./gitRun";
@@ -19,8 +20,7 @@ import { parseWslUncPath } from "../wsl/WslPaths.ts";
  *   文件也照样被挡——Node 在 Windows 上监听文件本质是持有其父目录句柄。删除仓库目录、
  *   删 `.git`、git 操作、`git worktree remove` 都不受影响，但「占用目录」对用户是
  *   不可预期的副作用，不能拿它换几百毫秒。
- * - 换成 stat 轮询后零句柄占用：每仓库每次只 stat 几个小文件（微秒级、不 spawn 进程），
- *   代价是检测延迟等于轮询间隔。
+ * - 异步轮询不持有常驻句柄，不 spawn 进程。每仓库只允许一次采样在飞，慢盘不阻塞主线程。
  *
  * 设计取舍：
  * - **按仓库 toplevel 去重 + 订阅计数**：同一仓库被多个项目（项目根是仓库子目录、或项目根
@@ -72,7 +72,7 @@ export type GitRefsWatcherDeps = {
 	 */
 	resolveTimeoutMs?: number;
 	/** 签名读取实现（测试注入点）；默认读真实文件。返回 null 表示该路径不是仓库。 */
-	readSignature?: (repoPath: string) => string | null;
+	readSignature?: (repoPath: string) => Promise<string | null> | string | null;
 	/**
 	 * 仓库 toplevel 解析（测试注入点）；默认 `git rev-parse --show-toplevel`。
 	 * 返回 null / 抛错都表示解析失败——调用方会退回订阅时给的路径，绝不把异常抛出去。
@@ -94,8 +94,10 @@ type RepoWatch = {
 	repoPath: string;
 	/** 订阅计数：同一仓库被多个面板/多个项目根订阅时共用一份轮询。 */
 	refs: number;
-	/** 上一次采样到的签名；登记时先读一次做基线，避免第一次 tick 误报变化。 */
-	signature: string | null;
+	/** undefined 表示尚未建立基线；null 是一次有效的「不是仓库」采样。 */
+	signature: string | null | undefined;
+	/** 登记时的首采样和后续 tick 共用同一把仓库级锁。 */
+	sampling: boolean;
 	/**
 	 * watchId → 该订阅自身的计数：一次变化要逐个通告（渲染层按自己的 id 过滤）。
 	 * 必须按 id 分开计数：同一 watchId 可能被重复 acquire（React 双挂载、分屏各订一次），
@@ -125,15 +127,15 @@ type PendingWatch = {
  *
  * @returns null 表示这不是仓库 / 无法读取（调用方静默降级）
  */
-export function resolveGitDir(repoPath: string): { gitDir: string; commonDir: string } | null {
+export async function resolveGitDir(repoPath: string): Promise<{ gitDir: string; commonDir: string } | null> {
 	const dotGit = join(repoPath, ".git");
 	let gitDir: string;
 	try {
-		const info = statSync(dotGit);
+		const info = await stat(dotGit);
 		if (info.isDirectory()) {
 			gitDir = dotGit;
 		} else if (info.isFile()) {
-			const content = readFileSync(dotGit, "utf8");
+			const content = await readFile(dotGit, "utf8");
 			const match = /^\s*gitdir:\s*(.+?)\s*$/m.exec(content);
 			if (!match) return null;
 			// 相对路径按工作区目录解析（worktree 的 .git 文件可能写相对路径）
@@ -144,27 +146,18 @@ export function resolveGitDir(repoPath: string): { gitDir: string; commonDir: st
 	} catch {
 		return null;
 	}
-	let commonDir = gitDir;
-	try {
-		const commonDirFile = join(gitDir, "commondir");
-		if (existsSync(commonDirFile)) {
-			const raw = readFileSync(commonDirFile, "utf8").trim();
-			// commondir 相对 gitDir 解析（worktree 下通常是 "../.."）
-			if (raw) commonDir = resolve(gitDir, raw);
-		}
-	} catch {
-		// commondir 读不出来就退回 gitDir：worktree 场景少盯一个 refs 目录，仍有轮询兜底
-	}
-	return { gitDir, commonDir };
+	// commondir 相对 gitDir 解析（worktree 下通常是 "../.."），缺失或不可读就退回 gitDir。
+	const raw = (await readTextIfExists(join(gitDir, "commondir")))?.trim();
+	return { gitDir, commonDir: raw ? resolve(gitDir, raw) : gitDir };
 }
 
 /**
  * 文件签名：不存在记 absent，目录只取 mtime，文件取 mtime + size。
  * 文件带上 size 是因为部分文件系统的 mtime 分辨率只有秒级，同一秒内的改写会看不出来。
  */
-function fileStamp(path: string): string {
+async function fileStamp(path: string): Promise<string> {
 	try {
-		const info = statSync(path);
+		const info = await stat(path);
 		return info.isDirectory() ? `d${info.mtimeMs}` : `f${info.mtimeMs}.${info.size}`;
 	} catch {
 		return "absent";
@@ -176,13 +169,9 @@ function escapeRegExp(value: string): string {
 }
 
 /** 读 HEAD 得到当前分支的完整 ref 名（refs/heads/x）；detached HEAD 返回 null。 */
-function readHeadBranch(headPath: string): string | null {
-	try {
-		const match = /^\s*ref:\s*(\S+)\s*$/m.exec(readFileSync(headPath, "utf8"));
-		return match ? match[1] : null;
-	} catch {
-		return null;
-	}
+async function readHeadBranch(headPath: string): Promise<string | null> {
+	const head = await readTextIfExists(headPath);
+	return /^\s*ref:\s*(\S+)\s*$/m.exec(head ?? "")?.[1] ?? null;
 }
 
 /**
@@ -231,38 +220,39 @@ function upstreamRefPath(upstream: { remote: string; merge: string }): string | 
  * 刻意排除 index：`git status` 自己会改写它，收进签名就是「刷新 → status → index →
  * 再刷新」的自激循环。同理不碰 FETCH_HEAD / ORIG_HEAD：它们只记录某次动作，不含新信息。
  */
-export function readRefsSignature(repoPath: string): string | null {
-	const roots = resolveGitDir(repoPath);
+export async function readRefsSignature(repoPath: string): Promise<string | null> {
+	const roots = await resolveGitDir(repoPath);
 	if (!roots) return null;
 	const { gitDir, commonDir } = roots;
 	const headPath = join(gitDir, "HEAD");
-	const parts = [
-		// HEAD：切分支 / detached HEAD
-		`HEAD=${fileStamp(headPath)}`,
-		// packed-refs：gc / pack-refs / fetch 把松散引用打包（同时删掉松散文件）
-		`packed=${fileStamp(join(commonDir, "packed-refs"))}`,
-		// config：改 upstream（git push -u、branch --set-upstream-to）会改变角标基线
-		`config=${fileStamp(join(commonDir, "config"))}`,
-		`configwt=${fileStamp(join(gitDir, "config.worktree"))}`,
-		// 目录 mtime 是粗信号（NTFS 会延迟更新，不可靠但免费）：新建/删除分支时兜一下
-		`heads=${fileStamp(join(commonDir, "refs", "heads"))}`,
-		`remotes=${fileStamp(join(commonDir, "refs", "remotes"))}`,
-	];
-	const branchRef = readHeadBranch(headPath);
+	const configPath = join(commonDir, "config");
+	// 独立的元数据并发读取，签名按固定顺序拼接，不受 I/O 完成顺序影响。
+	const [branchRef, head, packed, config, configwt, heads, remotes] = await Promise.all([
+		readHeadBranch(headPath),
+		fileStamp(headPath),
+		fileStamp(join(commonDir, "packed-refs")),
+		fileStamp(configPath),
+		fileStamp(join(gitDir, "config.worktree")),
+		// 目录 mtime 是粗信号（NTFS 会延迟更新）：新建/删除分支时兜一下
+		fileStamp(join(commonDir, "refs", "heads")),
+		fileStamp(join(commonDir, "refs", "remotes")),
+	]);
+	const parts = [`HEAD=${head}`, `packed=${packed}`, `config=${config}`, `configwt=${configwt}`, `heads=${heads}`, `remotes=${remotes}`];
 	if (branchRef) {
 		// 当前分支：commit / reset / push 都会改写它
-		parts.push(`branch=${fileStamp(join(commonDir, branchRef))}`);
-		const upstream = readBranchUpstream(readTextIfExists(join(commonDir, "config")) ?? "", branchRef.replace(/^refs\/heads\//, ""));
+		const [branch, configText] = await Promise.all([fileStamp(join(commonDir, branchRef)), readTextIfExists(configPath)]);
+		parts.push(`branch=${branch}`);
+		const upstream = readBranchUpstream(configText ?? "", branchRef.replace(/^refs\/heads\//, ""));
 		const refPath = upstream ? upstreamRefPath(upstream) : null;
 		// 上游引用：fetch / push 更新远程跟踪引用
-		if (refPath) parts.push(`upstream=${fileStamp(join(commonDir, refPath))}`);
+		if (refPath) parts.push(`upstream=${await fileStamp(join(commonDir, refPath))}`);
 	}
 	return parts.join("|");
 }
 
-function readTextIfExists(path: string): string | null {
+async function readTextIfExists(path: string): Promise<string | null> {
 	try {
-		return readFileSync(path, "utf8");
+		return await readFile(path, "utf8");
 	} catch {
 		return null;
 	}
@@ -276,9 +266,7 @@ function buildWatchId(projectId: string, repoPath: string): string {
  * 是否应拒绝该仓库进入 refs 轮询（纯函数，可单测）。
  *
  * WSL UNC 路径（\\wsl.localhost\<distro>\... / \\wsl$\...）每轮采样要打 9P 文件系统：
- * statSync / readFileSync 的同步往返典型 1-30ms（发行版忙时更高），一次 tick 同步遍历
- * 多个仓库可阻塞主进程几十至几百 ms，且每 1.5s 周期性发生——表现为开着 WSL 项目的
- * Git 面板时全局 UI 周期性卡顿尖峰。与 file-index 的 WSL 豁免同口径（filesIpc 的
+ * 即使异步采样也会每 1.5s 占用文件系统线程池。与 file-index 的 WSL 豁免同口径（filesIpc 的
  * indexRootsFor 对 WSL 直接返回空）：refs 推送只是加速手段，拒绝订阅后渲染层仍有
  * 5s git status / ahead-behind 轮询兜底，仅放弃 1.5s 档的即时性。
  */
@@ -303,7 +291,7 @@ export class GitRefsWatcher {
 	private readonly logger: Pick<AppLogger, "warn"> | undefined;
 	private readonly intervalMs: number;
 	private readonly resolveTimeoutMs: number;
-	private readonly readSignatureFn: (repoPath: string) => string | null;
+	private readonly readSignatureFn: NonNullable<GitRefsWatcherDeps["readSignature"]>;
 	private readonly resolveRepoRootFn: (cwd: string) => Promise<string | null>;
 	private readonly setTimer: (handler: () => void, intervalMs: number) => unknown;
 	private readonly clearTimer: (timer: unknown) => void;
@@ -362,7 +350,7 @@ export class GitRefsWatcher {
 	 */
 	acquire(projectId: string, repoPath: string): string {
 		const watchId = buildWatchId(projectId, repoPath);
-		// WSL UNC：每轮同步采样要打 9P（见 shouldSkipRefsPolling），不登记也不起轮询。
+		// WSL UNC：每轮采样要打 9P（见 shouldSkipRefsPolling），不登记也不起轮询。
 		// 仍返回 watchId 维持 IPC 契约（acquire 恒返回 id）；release 对未知 id 静默忽略，
 		// 退订路径天然安全。重复 acquire 同样走到这里直接返回，不会产生半登记状态。
 		if (shouldSkipRefsPolling(repoPath, this.platform)) return watchId;
@@ -497,19 +485,19 @@ export class GitRefsWatcher {
 			this.resolveFailures.delete(normalizeRepoKey(entry.cwd));
 		}
 		const repoKey = normalizeRepoKey(repoPath);
+		this.bindings.set(watchId, repoKey);
 		const existing = this.repos.get(repoKey);
 		if (existing) {
 			existing.refs += entry.refs;
 			existing.watchIds.set(watchId, (existing.watchIds.get(watchId) ?? 0) + entry.refs);
-		} else {
-			const signature = this.sample(repoPath);
-			// root === null 时上一条 warn 已经给出真实原因（非仓库 / git 不可用 / 解析超时）；
-			// 再补一条 "not a git repository" 会把「其实在仓库里、只是解析失败」诊断成非仓库，误导排查。
-			if (signature === null && root !== null) this.warn("git refs watch skipped: not a git repository", { repoPath });
-			this.repos.set(repoKey, { repoPath, refs: entry.refs, signature, watchIds: new Map([[watchId, entry.refs]]) });
-			this.startPolling();
+			return;
 		}
-		this.bindings.set(watchId, repoKey);
+		// 先登记再异步建基线：同仓订阅立即复用，退订不必等 I/O。
+		const repo: RepoWatch = { repoPath, refs: entry.refs, signature: undefined, sampling: false, watchIds: new Map([[watchId, entry.refs]]) };
+		this.repos.set(repoKey, repo);
+		this.startPolling();
+		// fallback 已按真实原因 warn，不再重复诊断「非仓库」。
+		void this.sample(repoKey, repo, root !== null);
 	}
 
 	/**
@@ -561,13 +549,8 @@ export class GitRefsWatcher {
 
 	/** 一轮采样：签名变化才通知（一次 push 的多文件改写按间隔天然合并成一次）。 */
 	private tick(): void {
-		for (const repo of this.repos.values()) {
-			const next = this.sample(repo.repoPath);
-			if (next === repo.signature) continue;
-			// 先更新基线再通知：通知处理里若同步引发新的采样，也不会重复上报同一状态
-			repo.signature = next;
-			// 同一仓库可能被多个项目根/项目订阅：逐个通告，各自按自己的 watchId 过滤
-			for (const watchId of repo.watchIds.keys()) this.notify(watchId);
+		for (const [key, repo] of this.repos) {
+			if (!repo.sampling) void this.sample(key, repo);
 		}
 	}
 
@@ -582,13 +565,24 @@ export class GitRefsWatcher {
 		}
 	}
 
-	/** 采样失败（目录消失、权限、竞态）不抛给轮询循环：记 warn 后当作「无法判断」。 */
-	private sample(repoPath: string): string | null {
+	/** 同仓库慢采样期间跳过 tick，不排队；其他仓库独立推进。 */
+	private async sample(key: string, repo: RepoWatch, warnIfMissing = false): Promise<void> {
+		repo.sampling = true;
+		const { repoPath } = repo;
 		try {
-			return this.readSignatureFn(repoPath);
+			const next = await this.readSignatureFn(repoPath);
+			// 退订、退出或同路径重订后，旧条目不再拥有这份采样结果。
+			if (this.repos.get(key) !== repo) return;
+			const previous = repo.signature;
+			repo.signature = next;
+			if (warnIfMissing && next === null) this.warn("git refs watch skipped: not a git repository", { repoPath });
+			if (previous === undefined || previous === next) return;
+			for (const watchId of repo.watchIds.keys()) this.notify(watchId);
 		} catch (caught) {
-			this.warn("git refs signature failed", { repoPath, error: describeError(caught) });
-			return null;
+			// 异常不是签名变化：保留上次基线，下一轮重试。
+			if (this.repos.get(key) === repo) this.warn("git refs signature failed", { repoPath, error: describeError(caught) });
+		} finally {
+			repo.sampling = false;
 		}
 	}
 

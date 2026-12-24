@@ -423,7 +423,8 @@ export function RespondingIndicator(props: {
 	}, [activityPhase, kind, executingToolName, retryAttempt, retryMaxAttempts]);
 
 	return (
-		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base" data-kind={kind}>
+		// px-3/py-1：状态条在 composer 顶部卡片列中，与下方卡片的内边距对齐并留出呼吸间距
+		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base px-3 py-1" data-kind={kind}>
 			{/* key=kind：状态切换时从该组短语第一条重新轮播，避免旧组下标错位；
 			   指示器用 Loader dots（三点跳动，bg-current 跟随状态色），
 			   不用官方默认的 ascii 终端字符；文字放大到 text-base */}

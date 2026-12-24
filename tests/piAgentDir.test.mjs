@@ -110,7 +110,7 @@ test("本机资源列表和 settings 显式路径使用自定义目录", async (
 	assert.equal(locations.find(({ id }) => id === "pi-global")?.path, join(customDir, "skills"));
 	assert.equal(locations.find(({ id }) => id === "agents-global")?.path, join(home, ".agents", "skills"));
 	assert.deepEqual(
-		Array.from(discoverPrompts({ includeProjectResources: false }), ({ path }) => path),
+		Array.from(await discoverPrompts({ includeProjectResources: false }), ({ path }) => path),
 		[externalPrompt],
 	);
 });

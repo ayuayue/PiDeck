@@ -13,6 +13,9 @@ test("responding indicator reserves stable space across status changes", () => {
 	assert.doesNotMatch(timelineStyles, /\.responding-indicator\{[\s\S]*?background:/);
 	// 容器内部改为 beUI ReasoningText（自带最长短语占位防宽度跳动）
 	assert.match(events, /ReasoningText/);
+	// 状态条挂在 composer 卡片列顶部：与卡片内容同缩进，并给下方卡片留呼吸间距
+	assert.match(events, /className="responding-indicator[^"]*\bpx-3\b[^"]*\bpy-1\b/);
+	assert.doesNotMatch(timelineStyles.match(/\.responding-indicator\s*\{[^}]*\}/)?.[0] ?? "", /padding:\s*0/, "legacy 规则不再重置间距，交给组件 utility");
 });
 
 test("responding indicator never exceeds the chat column and truncates trailing tip first", () => {

@@ -300,7 +300,7 @@ export class CompactionRunner {
 			// 与 spawn 同源的白名单解析；拿不到项目 cwd 时传 undefined（退回磁盘 packages 推导）
 			// 与运行时同源的「会加载哪些扩展」查询（原生过滤 + 旧禁用记录）。
 			const loadedExtensionPaths = projectCwd
-				? resolveLoadableExtensionPaths({
+				? await resolveLoadableExtensionPaths({
 						cwd: projectCwd,
 						includeProjectResources: true,
 						disabled: this.settingsStore.get().disabledExtensions ?? [],

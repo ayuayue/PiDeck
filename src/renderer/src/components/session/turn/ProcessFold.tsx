@@ -143,8 +143,8 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 					if (rendered === null) return null;
 					const isFresh = freshNodeIds.has(node.id);
 					return (
-						<div key={node.id} className={isFresh ? "min-w-0 [contain:layout] step-enter motion-safe:animate-pideck-step-enter" : "min-w-0 [contain:layout]"}>
-							{isFresh ? <div className="step-enter-inner motion-safe:animate-pideck-step-enter-inner">{rendered}</div> : rendered}
+						<div key={node.id} className={isFresh ? "min-w-0 [contain:layout] motion-safe:animate-pideck-step-clip-in" : "min-w-0 [contain:layout]"}>
+							{rendered}
 						</div>
 					);
 				})}
