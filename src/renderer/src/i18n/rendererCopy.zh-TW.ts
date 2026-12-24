@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 7a01218bb663968ea46fd43979ed27df6051907a257a4b1983b2f88604889027（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 7f4a83e7d533043b8494bc603e56563c246e89238a75b62e920e7694b64b2fe5（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2650,6 +2650,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.sentryHint": "Sentry 官方遠端服務：錯誤、Issue、追蹤與效能資料。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.supabase": "Supabase",
 	"config.mcp.catalog.supabaseHint": "Supabase 官方託管服務：專案、表結構與資料操作。預設 OAuth 授權，無需手動建令牌。",
+	"config.mcp.catalog.battleTraining": "battle.training",
+	"config.mcp.catalog.battleTrainingHint": "面向程式設計 Agent 的官方遠端競技場服務：編寫 JS 控制器、上傳版本、檢視天梯與確定性回放。免金鑰可瀏覽並建號，填寫可選帳號金鑰可認證上傳。",
+	"config.mcp.catalog.battleTrainingKey": "battle.training 帳號金鑰（可選，bt_...）",
 	"config.mcp.catalog.linear": "Linear",
 	"config.mcp.catalog.linearHint": "Linear 官方遠端服務：Issue、專案與評論的讀寫。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.notion": "Notion",

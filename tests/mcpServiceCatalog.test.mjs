@@ -17,6 +17,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"github",
 		"sentry",
 		"supabase",
+		"battle-training",
 		"linear",
 		"notion",
 		"taskade",
@@ -64,11 +65,14 @@ test("auth kind, credential fields, and requiredness are declared consistently",
 	assert.deepEqual(plain(byId.github.credentials[0].credential), { kind: "header", header: "Authorization", scheme: "Bearer" });
 	assert.equal(catalogNeedsCredential(byId["brave-search"]), true);
 	assert.deepEqual(plain(byId["brave-search"].credentials[0].credential), { kind: "env", envKey: "BRAVE_API_KEY" });
-	// 可选密钥（keyless 有额度限制）：Context7 与 Firecrawl。
+	// 可选密钥（keyless 有额度限制）：Context7、Firecrawl 与 battle.training。
 	assert.equal(byId.context7.credentials[0].optional, true);
 	assert.equal(catalogNeedsCredential(byId.context7), false);
 	assert.equal(byId.firecrawl.credentials[0].optional, true);
 	assert.equal(catalogNeedsCredential(byId.firecrawl), false);
+	assert.equal(byId["battle-training"].credentials[0].optional, true);
+	assert.equal(catalogNeedsCredential(byId["battle-training"]), false);
+	assert.deepEqual(plain(byId["battle-training"].credentials[0].credential), { kind: "header", header: "Authorization", scheme: "Bearer" });
 	// 多凭据必填：飞书（args 双字段）、钉钉（env 双字段）、支付宝（env 三字段）。
 	assert.equal(catalogNeedsCredential(byId.lark), true);
 	assert.deepEqual(
@@ -147,6 +151,8 @@ test("buildCatalogDefinition writes each credential into its declared target", (
 	assert.deepEqual(dingtalk.env, { DINGTALK_Client_ID: "id-1", DINGTALK_Client_Secret: "secret-2" });
 	// 可选密钥留空：回到 keyless 基础定义；空值字段被跳过、非空字段照常写入。
 	assert.deepEqual(plain(buildCatalogDefinition(byId.context7, [""])), { url: "https://mcp.context7.com/mcp" });
+	assert.deepEqual(plain(buildCatalogDefinition(byId["battle-training"], [""])), { url: "https://api.battle.training/mcp" });
+	assert.deepEqual(plain(buildCatalogDefinition(byId["battle-training"], ["  bt_demo_key  "])), { url: "https://api.battle.training/mcp", headers: { Authorization: "Bearer bt_demo_key" } });
 	const larkPartial = plain(buildCatalogDefinition(byId.lark, ["cli_a1", " "]));
 	assert.equal(larkPartial.args.includes("-s"), false, "empty optional-style field skipped");
 });
@@ -158,7 +164,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	for (const id of branded) assert.ok(ids.has(id), `orphan brand icon: ${id}`);
 	// simple-icons 未收录的服务回退 lucide（官方未收录则不硬造 logo）；钉钉/飞书用 ant-design / 飞书官方 CDN 图形。
 	const fallbacks = [...ids].filter((id) => !branded.has(id)).sort();
-	assert.deepEqual(fallbacks, ["amap", "context7", "firecrawl", "healthvietnam", "rail12306", "taskade", "tencent-map"]);
+	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "rail12306", "taskade", "tencent-map"]);
 	// 新增条目必须带官方图形：tavily/exa 用官方 SVG（各自声明原始画板），
 	// 腾讯文档/企查查/百度网盘官方只发位图 → 内联官方 app 图标（data URI）；
 	// piDeck 的 π 标归一到 24 网格，与其它品牌图标同为 14px 满格。
