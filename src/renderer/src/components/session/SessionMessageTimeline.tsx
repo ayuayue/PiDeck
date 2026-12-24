@@ -22,7 +22,7 @@ import { Loader2, LoaderCircle, Power } from "lucide-react";
 import { showNotice } from "../../utils/notice";
 import { composeFailureNotice, isRetryStatusMessage, reduceFailureNoticePass, type FailureNoticePassState } from "./timelineFailureNotice";
 import { SessionStartSurface } from "./SessionStartSurface";
-import { SessionTimelineOpeningState } from "./SessionTimelineOpeningState";
+import { SessionAcpRestoreLoading, SessionTimelineOpeningState } from "./SessionTimelineOpeningState";
 import { NotifyMessageCard, shouldRenderNotifyCard } from "./NotifyMessageCard";
 import { ExtensionEntryCard } from "./ExtensionEntryCard";
 import { MessageScroller } from "../agents/message-scroller";
@@ -31,7 +31,7 @@ import { injectAskEchoMessage } from "../../utils/askUi";
 import { resolveFreshTailIds } from "../../lib/pinTurnScroll";
 import { chatContentWidthStyle } from "./chatContentWidth";
 import { useSessionVisionBridgeExpected } from "../../hooks/useSessionVisionBridgeExpected";
-import { useAcpHistoryRestorePending } from "../../hooks/useAcpRestoreHint";
+import { useAcpRestoreHint } from "../../hooks/useAcpRestoreHint";
 import { findAgentRunIndexByItemId } from "./timeline/turnRenderWindow";
 import { VirtualRunList } from "./timeline/VirtualRunList";
 import { isRenderableRunItem } from "./timeline/virtualTimelinePolicy";
@@ -149,7 +149,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// ACP 激活重放窗口期：历史还没投影进来但一定会来。此时不挂居中起始页——输入框已经
 	// 钉在列底（shouldMountBottomComposer 的 isHistoryRestorePending），两处都挂会在重放
 	// 落地那一刻换宿主，把用户正在输入的焦点丢掉。
-	const acpRestorePending = useAcpHistoryRestorePending(sessionId);
+	const acpRestoreHint = useAcpRestoreHint(sessionId);
+	const acpRestorePending = acpRestoreHint?.kind === "restore";
 	// disk 读取无论空/非空都会创建缓存条目：「条目是否存在」用于区分
 	// 读取未到达（无条目→钉骨架屏）与读取已返回（有条目→起始页合法）。
 	const surfaceCachedEntry = useAtomValue(sessionMessageCacheBySessionIdAtomFamily(sessionId ?? ""));
@@ -769,6 +770,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			}
 		>
 			{isConversationLoading && <SessionTimelineOpeningState loading />}
+			{acpRestoreHint?.kind === "restore" && acpRestoreHint.activating && !isConversationLoading && hasActiveConversation && paginatedMessages.length === 0 && <SessionAcpRestoreLoading toolName={acpRestoreHint.toolName} />}
 
 			{/* 读盘失败终态：文件被删/路径失效/解析异常时不能无限滞留骨架，
           也不裸显示起始页误导——明确错误文案 + 重试（2026-08 生图会话文件缺失）。
