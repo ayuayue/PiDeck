@@ -35,6 +35,7 @@ import { useAcpHistoryRestorePending } from "../../hooks/useAcpRestoreHint";
 import { findAgentRunIndexByItemId } from "./timeline/turnRenderWindow";
 import { VirtualRunList } from "./timeline/VirtualRunList";
 import { isRenderableRunItem } from "./timeline/virtualTimelinePolicy";
+import { resolvePendingAssistantRun } from "./timeline/pendingAssistantRun";
 import { REVEAL_TIMELINE_ENTRY_EVENT, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS } from "../../hooks/timeline/timelineRevealChannel";
 
 type TurnRowProps = ComponentProps<typeof TurnRow>;
@@ -404,7 +405,20 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// 将完整已加载历史交给 VirtualRunList，仅挂载可见行，保持滚动几何稳定。
 	// 载荷已有预算限制；保留 TanStack 坐标空间，通过 pinnedRunKeys 挂载屏外目标。
 	const followingForTurnWindow = controller.autoScroll && !controller.jumpPending;
-	const displayRuns = reconciledRuns;
+	// 刚发送、assistant 骨架尚未入列：补一个只带行头的占位 run，别让回复区整段空白等到首字。
+	const pendingAssistantSource = activeMessages.at(-1);
+	const pendingAssistantRun = useMemo(
+		() =>
+			resolvePendingAssistantRun({
+				hasActiveConversation,
+				hasNewerMessages: controller.hasNewerMessages,
+				isTurnRunning,
+				sendStatus: sendState?.status,
+				lastMessage: pendingAssistantSource,
+			}),
+		[hasActiveConversation, controller.hasNewerMessages, isTurnRunning, sendState?.status, pendingAssistantSource],
+	);
+	const displayRuns = useMemo(() => (pendingAssistantRun ? [...reconciledRuns, pendingAssistantRun] : reconciledRuns), [reconciledRuns, pendingAssistantRun]);
 	useEffect(() => {
 		// 恢复跟随时释放多选临时保留的完整轮次。
 		if (!multiSelectOpen && followingForTurnWindow) setRetainFullRuns(false);
@@ -614,7 +628,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			// 2026-08 perf：身份判定（run id），不用 index/length——滚动窗口切片变化
 			// 不翻转位置 props，memo 保持生效。busy 仍按「最后一条显示条目」判定
 			// （用户发送后激活等待期不把已完成回答当 live，见组件内注释）。
-			const isRunStreaming = isTurnRunning && item.id === lastDisplayedItemId;
+			const isPendingAssistant = item.id === pendingAssistantRun?.id;
+			const isRunStreaming = isPendingAssistant || (isTurnRunning && item.id === lastDisplayedItemId);
 			return (
 				<TurnRow
 					key={item.id}
