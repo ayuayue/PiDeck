@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 49a3f40ba6b814e730005386ced4c5f72988eee6006f93d8af4df6c173663a80（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 408cd00553b9f78c03227e2d3856c4cd7301a3806561d76cd6e816a02cb59a59（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1466,9 +1466,13 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionOverview.background": "後臺任務",
 	"sessionOverview.emptyBackground": "暫無後臺任務",
 	"sessionOverview.moreCount": "還有 {count} 項",
-	"sessionOverview.openFiles": "開啟檔案樹",
-	"sessionOverview.openGit": "開啟原始碼管理",
-	"sessionOverview.viewAll": "檢視全部",
+	"sessionOverview.projectDir": "專案目錄",
+	"sessionOverview.sessionDir": "會話目錄",
+	"sessionOverview.sessionDirUnavailable": "會話目錄暫不可用",
+	"sessionOverview.openDir": "開啟目錄",
+	"sessionOverview.contextWait": "啟動會話後自動重新整理佔用",
+	"sessionOverview.messagesLoaded": "已載入 {count} 條訊息",
+	"sessionOverview.subagentsWait": "啟動會話後自動重新整理子代理",
 	// 最新回复尾部快捷操作：按完成/中断/请求失败显示建议，点击直发而不改草稿
 	"replySuggest.aria": "回覆快捷操作",
 	"replySuggest.continue": "繼續",
@@ -5565,10 +5569,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.newProjectPositionBottom": "底部",
 	"settings.contentWidthPct": "聊天內容寬度",
 	"settings.contentWidthPctDesc": "訊息、輸入框與待發送共用同一寬度。100% 接近全寬（仍留 12px 邊距）。",
-	"settings.sessionStatusPlacement": "會話狀態位置",
-	"settings.sessionStatusPlacementDesc": "待辦與子代理顯示在哪裡。選「右側邊欄」時只在右側邊欄出現，輸入框上方不再顯示；側欄下半區是展開還是收起由你決定並會記住。儲存後生效。",
-	"settings.sessionStatusPlacementSidebar": "右側邊欄",
-	"settings.sessionStatusPlacementComposer": "輸入框上方",
+	"settings.sessionStatusPlacement": "僅在概覽中顯示",
+	"settings.sessionStatusPlacementDesc": "開啟後待辦與子代理只在右側抽屜「概要」中顯示，輸入框上方不再顯示；預設關閉時兩處都顯示。儲存後生效。",
 	"settings.theme": "主題",
 	"settings.themeSystem": "跟隨系統",
 	"settings.themeSchedule": "跟隨時間",
@@ -6934,7 +6936,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agent.tips.multiSelect": "懸停自己的訊息可多選分享為文本 / Markdown / 圖片",
 	"agent.tips.settingsExtras": "設定裡有用量統計、桌面寵物、連線手機與外部連線（飛書 / 微信）",
 	"agent.tips.memory": "設定 →「記憶」能看 Agent 記下的偏好與教訓，也能匯入匯出、逐條刪除",
-	"agent.tips.sessionStatusPlacement": "設定 →「外觀設定」的會話狀態位置能把待辦、修改檔案、子代理挪到右側邊欄",
+	"agent.tips.sessionStatusPlacement": "設定 →「外觀設定」可讓待辦與子代理僅在右側抽屜「概要」中顯示",
 	"agent.tips.moduleVisibility": "設定 →「外觀設定」裡能關掉不用的模組與輸入框入口，只隱藏介面、不動配置和快捷鍵",
 	"agent.tips.pasteAttach": "輸入框可以直接貼上圖片、拖入檔案當附件",
 	"agent.tips.messageActions": "懸停自己的訊息可重發、在輸入框中編輯或 fork 成新會話",

@@ -1,4 +1,18 @@
 import type { SessionRecord } from "../../../../shared/types";
+
+/** 待办进度角标「已完成/总数」；空列表返回 null。 */
+export function todoProgressBadge(items: readonly { status?: string }[]): string | null {
+	if (items.length === 0) return null;
+	const done = items.filter((item) => item.status === "completed").length;
+	return `${done}/${items.length}`;
+}
+
+/** 会话目录：优先取会话文件所在目录，其次取运行时 cwd；ACP/DSH 无本地文件时返回 undefined。 */
+export function resolveOverviewSessionDirectory(record: SessionRecord | undefined, runtime: SessionRuntimeViewState | undefined): string | undefined {
+	const sessionFile = runtime?.sessionPath ?? record?.filePath;
+	if (sessionFile) return sessionFile.replace(/[\\/][^\\/]*$/, "") || undefined;
+	return runtime?.cwd || undefined;
+}
 import type { TranslationKey } from "../../i18n";
 import type { SessionRuntimeViewState } from "../../atoms/session-atoms-types";
 

@@ -5,14 +5,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Provider, atom, createStore } from "jotai";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function renderOverview({ records = {}, runtimes = {}, props = {} } = {}) {
+function renderOverview({ records = {}, runtimes = {}, messages = 0, props = {} } = {}) {
 	const recordsAtom = atom(records);
 	const runtimesAtom = atom(runtimes);
-	const requestedTabAtom = atom(null);
+	const messagesAtom = atom(messages ? { messages: new Array(messages).fill({}) } : undefined);
 	const { SessionOverviewPanel } = loadTsCommonJs("src/renderer/src/components/session/SessionOverviewPanel.tsx", {
 		stubs: {
-			"../../atoms": { sessionRecordsAtom: recordsAtom, sessionRuntimeByIdAtom: runtimesAtom },
-			"../../atoms/right-sidebar-atoms": { sessionStatusRequestedTabAtom: requestedTabAtom },
+			"../../atoms": { sessionRecordsAtom: recordsAtom, sessionRuntimeByIdAtom: runtimesAtom, sessionMessageCacheBySessionIdAtomFamily: () => messagesAtom },
+			"../../desktopApi": {
+				desktopApi: {
+					clipboard: { writeText: async () => true },
+					files: { open: async () => "" },
+				},
+			},
 			"../../i18n": { t: (key, params) => (params ? `${key}:${Object.values(params).join(",")}` : key) },
 			"../../lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
 			"../ui-shadcn/button": { Button: (buttonProps) => createElement("button", { type: "button", "aria-label": buttonProps["aria-label"], title: buttonProps.title, onClick: buttonProps.onClick }, buttonProps.children) },
@@ -26,7 +31,6 @@ function renderOverview({ records = {}, runtimes = {}, props = {} } = {}) {
 			"./SessionSubagentsStrip": { useSessionSubagentList: () => ({ isDsh: false, agentId: undefined, entries: [], dshEntries: [], total: 0, running: 0, hasAcpEntries: false, loading: false }) },
 			"./SessionContextMeter": { contextOccupancy: (state) => (state?.contextPercent != null ? { percent: state.contextPercent, usedTokens: state.contextTokens, contextWindow: state.contextWindow } : null), formatTokens: (value) => `${value}` },
 			"./TimelineFormat": { formatPercent: (value) => String(Math.round(value)) },
-			"./statusPanel/sessionStatusPanelModel": { todoProgressBadge: () => "1/2" },
 		},
 	});
 	const store = createStore();
@@ -43,7 +47,7 @@ test("无会话时概要页显示空态说明，不渲染分组", () => {
 test("有会话时概要页渲染目录、上下文、待办、子代理与后台任务五组信息", () => {
 	const html = renderOverview({
 		records: {
-			s1: { id: "s1", projectId: "p1", title: "当前会话", status: "active", updatedAt: 100 },
+			s1: { id: "s1", projectId: "p1", title: "当前会话", status: "active", updatedAt: 100, filePath: "D:/project/java/T6/.pi/sessions/s1.jsonl" },
 			bg: { id: "bg", projectId: "p1", title: "后台正在跑的任务", status: "active", updatedAt: 200 },
 		},
 		runtimes: {
@@ -54,10 +58,6 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 			sessionId: "s1",
 			activeProject: { id: "p1", name: "pi-desktop", path: "D:/project/github/pi-desktop" },
 			gitBranch: "dev",
-			topLevelFiles: [
-				{ name: "src", relativePath: "src", type: "directory" },
-				{ name: "package.json", relativePath: "package.json", type: "file" },
-			],
 			enableGit: true,
 		},
 	});
@@ -65,10 +65,25 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 		assert.match(html, new RegExp(key), key);
 	}
 	assert.match(html, /D:\/project\/github\/pi-desktop/);
+	assert.match(html, /D:\/project\/java\/T6\/\.pi\/sessions/);
+	assert.equal((html.match(/aria-label="sessionOverview\.openDir[^"]*"/g) ?? []).length, 2, "项目目录与会话目录都可一键打开");
+	assert.equal((html.match(/aria-label="common\.copy[^"]*"/g) ?? []).length, 2, "项目目录与会话目录都可一键复制");
 	assert.match(html, /sessionContext\.used:78/);
 	assert.match(html, /bg-warning/);
 	assert.match(html, /后台正在跑的任务/);
 	assert.doesNotMatch(html, /sessionOverview\.emptyBackground/);
 	assert.match(html, /sessionTodo\.empty/);
 	assert.match(html, /sessionSubagents\.empty/);
+});
+
+test("未启动时给出等待刷新提示，并展示已加载消息数作为部分指标", () => {
+	const html = renderOverview({
+		records: { s1: { id: "s1", projectId: "p1", title: "未启动会话", status: "active", updatedAt: 100 } },
+		messages: 12,
+		props: { sessionId: "s1", activeProject: { id: "p1", name: "pi-desktop", path: "D:/project/github/pi-desktop" }, enableGit: true },
+	});
+	assert.match(html, /sessionOverview\.contextWait/);
+	assert.match(html, /sessionOverview\.messagesLoaded:12/);
+	assert.match(html, /sessionOverview\.sessionDirUnavailable/);
+	assert.match(html, /sessionOverview\.subagentsWait/);
 });

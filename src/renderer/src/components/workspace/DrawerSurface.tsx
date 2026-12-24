@@ -118,9 +118,8 @@ export interface DrawerOverviewPort {
 	sessionId?: string;
 	activeProject?: Project;
 	gitBranch?: string | null;
-	topLevelFiles?: readonly FileTreeNode[];
 	enableGit: boolean;
-	onOpenPanel: (panel: WorkspaceDrawerPanel) => void;
+	showToast?: (message: string, duration?: number) => void;
 	onOpenSession: (projectId: string, sessionId: string) => void;
 }
 
@@ -151,7 +150,7 @@ export function DrawerSurface(props: DrawerSurfaceProps) {
 		<>
 			{/* 工具面板共享抽屉开关；草稿本保留自身编辑工具行。 */}
 			{drawer === "overview" && !drawerCollapsed ? (
-				<SessionOverviewPanel sessionId={overview.sessionId} activeProject={overview.activeProject} gitBranch={overview.gitBranch} topLevelFiles={overview.topLevelFiles} enableGit={overview.enableGit} onOpenPanel={overview.onOpenPanel} onOpenSession={overview.onOpenSession} />
+				<SessionOverviewPanel sessionId={overview.sessionId} activeProject={overview.activeProject} gitBranch={overview.gitBranch} enableGit={overview.enableGit} showToast={overview.showToast} onOpenSession={overview.onOpenSession} />
 			) : drawer === "files" && !drawerCollapsed && files.activeProject && isRemoteProject(files.activeProject) ? (
 				// 远端项目没有本机文件系统可列：文件抽屉改由远端面板承接（主机连接/root 状态/目录浏览）。
 				// 远端文件点开与本地同一条主路径：进中间栏阅读面（预览/常驻 + contentOpenMode），

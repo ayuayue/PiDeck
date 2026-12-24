@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { collectOverviewBackgroundRows, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey } = loadTsCommonJs("src/renderer/src/components/session/sessionOverviewModel.ts");
+const { collectOverviewBackgroundRows, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionDirectory, todoProgressBadge } = loadTsCommonJs("src/renderer/src/components/session/sessionOverviewModel.ts");
 
 const record = (id, overrides = {}) => ({ id, projectId: "p1", title: `会话 ${id}`, status: "active", updatedAt: 100, ...overrides });
 const runtime = (status, overrides = {}) => ({ runtimeGeneration: 1, status, updatedAt: 100, ...overrides });
@@ -60,4 +60,13 @@ test("上下文色阶与状态映射复用既有语义", () => {
 	assert.match(overviewStatusDotClass("running"), /bg-warning/);
 	assert.match(overviewStatusDotClass("completed"), /bg-success/);
 	assert.match(overviewStatusDotClass("error"), /bg-danger/);
+	assert.equal(todoProgressBadge([]), null);
+	assert.equal(todoProgressBadge([{ status: "completed" }, { status: "in-progress" }]), "1/2");
+});
+
+test("会话目录优先取会话文件所在目录，其次取运行时 cwd", () => {
+	assert.equal(resolveOverviewSessionDirectory({ filePath: "D:/project/java/T6/.pi/sessions/s1.jsonl" }, undefined), "D:/project/java/T6/.pi/sessions");
+	assert.equal(resolveOverviewSessionDirectory(undefined, { sessionPath: "C:\\work\\.pi\\sessions\\a.jsonl" }), "C:\\work\\.pi\\sessions");
+	assert.equal(resolveOverviewSessionDirectory(undefined, { cwd: "D:/project/java/T6" }), "D:/project/java/T6");
+	assert.equal(resolveOverviewSessionDirectory(undefined, undefined), undefined);
 });

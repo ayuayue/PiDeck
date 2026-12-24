@@ -14,7 +14,7 @@ import { Button } from "../ui-shadcn/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../ui-shadcn/dropdown-menu";
 import { t } from "../../i18n";
 import { sessionRecordByIdAtomFamily } from "../../atoms/session-selectors";
-import { sessionStatusInSidebarAtom } from "../../atoms/right-sidebar-atoms";
+import { sessionStatusOverviewOnlyAtom } from "../../atoms/right-sidebar-atoms";
 import { usePaneGitInfo } from "../../hooks/usePaneGitInfo";
 import { projectByIdAtomFamily } from "../../atoms/project-atoms";
 import { isChatProject } from "../../rendererUtils";
@@ -188,7 +188,7 @@ function SessionStartBody(props: SessionStartProps) {
 	const queuedTrackRef = useRef<HTMLElement | null>(null);
 	const activeQueuedPrompts = services.queuedPromptsBySession[props.sessionId] ?? [];
 	// 设置里选了「右侧边栏」就始终让位：面板收起时信息由 tab 栏计数兜底，横栏不再回插
-	const statusInSidebar = useAtomValue(sessionStatusInSidebarAtom);
+	const statusOverviewOnly = useAtomValue(sessionStatusOverviewOnlyAtom);
 
 	return (
 		<StartSurfaceShell>
@@ -223,10 +223,10 @@ function SessionStartBody(props: SessionStartProps) {
 						<>
 							{props.sessionTimeline ? <SessionRespondingIndicator sessionId={props.sessionId} controller={props.sessionTimeline} /> : null}
 							{/* 未激活 ACP 会话：历史存 agent CLI 侧，时间线暂空（非新会话）。 */ <SessionAcpRestoreStrip sessionId={props.sessionId} />}
-							{!statusInSidebar && <SessionTodoStrip sessionId={props.sessionId} />}
+							{!statusOverviewOnly && <SessionTodoStrip sessionId={props.sessionId} />}
 							{/* 「修改的文件」已改为每轮末尾的 chip 行（TurnFileChanges）；
 							    引导页没有轮次，因此这里不再挂文件条。 */}
-							{!statusInSidebar && <SessionSubagentsStrip sessionId={props.sessionId} />}
+							{!statusOverviewOnly && <SessionSubagentsStrip sessionId={props.sessionId} />}
 							<SessionGoalStrip sessionId={props.sessionId} />
 						</>
 					}
