@@ -136,6 +136,9 @@ function timelineHarness(options = {}) {
 				SessionAcpRestoreLoading: function SessionAcpRestoreLoading() {
 					return null;
 				},
+				SessionReplyLoading: function SessionReplyLoading() {
+					return null;
+				},
 			},
 			"./NotifyMessageCard": {},
 			"../agents/message-scroller": {},

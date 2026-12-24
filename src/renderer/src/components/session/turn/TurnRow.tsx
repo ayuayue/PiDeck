@@ -29,6 +29,7 @@ import { ProcessSummaryToggle } from "./ProcessSummaryToggle";
 import { TurnRowActions } from "./TurnRowActions";
 import { useProcessGroupOpenState } from "./useProcessGroupState";
 import { TurnAuthorHeader } from "./TurnAuthorHeader";
+import { SessionReplyLoading } from "../SessionTimelineOpeningState";
 import { TurnFileChanges } from "./TurnFileChanges";
 import { useTurnExecution } from "./useTurnExecution";
 import type { DiffFileHandler } from "../ToolCallComponents";
@@ -92,6 +93,8 @@ export type TurnRowProps = {
 	favoritedMessageKeys?: ReadonlySet<string>;
 	/** 历史进行中（本轮回复编辑/删除时，动作栏替换为 spinner；重发/fork 归用户气泡）。 */
 	pendingHistoryMutation?: PendingHistoryMutation | null;
+	/** 发送后、首个助手骨架到达前：在行头下方显示与历史读盘 / ACP 恢复统一的等待动画。 */
+	awaitingReply?: boolean;
 };
 
 export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
@@ -406,6 +409,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 				{/* 行头：头像 + Pi/DSH 署名 + 时间。耗时与本轮模型名都不放行头——回复生成时用户视线在底部，
 				    统一显示在 turn 尾部（见底部耗时行），不用翻回开头看跑了多久、用的是哪个模型。 */}
 				<TurnAuthorHeader backend={props.backend} acpToolId={props.acpToolId} endedAt={run.endedAt} />
+				{props.awaitingReply && <SessionReplyLoading />}
 
 				{/* 执行过程折叠栏：中间内容（思考/工具/中间回答）统一收进容器，
 				    由 stepsVisible 整体控制显隐；最终回答在容器外常驻。
@@ -527,6 +531,7 @@ function turnRowPropsEqual(prev: TurnRowProps, next: TurnRowProps): boolean {
 		prev.favoritedMessageKeys === next.favoritedMessageKeys &&
 		// pending 翻转必须重渲染：否则 spinner 永不出现（pending 是唯一会变的对象引用）。
 		prev.pendingHistoryMutation === next.pendingHistoryMutation &&
+		prev.awaitingReply === next.awaitingReply &&
 		prev.onOpenFile === next.onOpenFile
 	);
 }
