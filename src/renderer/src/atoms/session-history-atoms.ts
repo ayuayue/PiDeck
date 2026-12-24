@@ -191,8 +191,10 @@ export const appendSessionMessagePageAtom = atom(
 );
 
 function describeHistoryPageCommit(current: SessionMessageCacheEntry, before: ChatMessage[], after: ChatMessage[], page: { nextBefore?: number | null; nextBeforeEntryId?: string; nextAfterEntryId?: string }): HistoryPageCommitTrace {
-	const seen = new Set(before.map(messageEntryKey));
-	return { source: current.source, nextRevision: current.revision + 1, nextBefore: page.nextBefore, nextBeforeEntryId: page.nextBeforeEntryId, nextAfterEntryId: page.nextAfterEntryId, addedEntryKeys: [...new Set(after.map(messageEntryKey).filter((key) => !seen.has(key)))] };
+	const previousEntryKeys = before.map(messageEntryKey);
+	const retainedEntryKeys = after.map(messageEntryKey);
+	const seen = new Set(previousEntryKeys);
+	return { source: current.source, nextRevision: current.revision + 1, nextBefore: page.nextBefore, nextBeforeEntryId: page.nextBeforeEntryId, nextAfterEntryId: page.nextAfterEntryId, addedEntryKeys: [...new Set(retainedEntryKeys.filter((key) => !seen.has(key)))], previousEntryKeys, retainedEntryKeys };
 }
 /** 历史前缀/窗口段的去重键：优先 pi entryId（跨下标空间稳定），缺省回退消息 id。 */
 function messageEntryKey(message: ChatMessage): string {

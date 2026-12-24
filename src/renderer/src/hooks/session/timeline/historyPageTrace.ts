@@ -5,6 +5,8 @@ export interface HistoryPageCommitTrace {
 	nextBeforeEntryId?: string;
 	nextAfterEntryId?: string;
 	addedEntryKeys: string[];
+	previousEntryKeys: string[];
+	retainedEntryKeys: string[];
 }
 
 export interface HistoryPageTracePoint {

@@ -5,7 +5,7 @@ import { makeSeedProject } from "./open-session";
 const project = makeSeedProject("Process geometry");
 const title = "Long process history";
 
-function history(count: number) {
+function history(count: number, withSibling = false) {
 	const entries: unknown[] = [{ type: "session", version: 3, id: "header", name: title, cwd: project.path, timestamp: "2026-11-01T00:00:00.000Z" }];
 	let parentId = "header";
 	function add(id: string, message: object) {
@@ -16,6 +16,13 @@ function history(count: number) {
 	const calls = Array.from({ length: count }, (_, i) => ({ type: "toolCall", id: "call-" + i, name: "bash", arguments: { command: "echo step-" + i } }));
 	add("assistant", { role: "assistant", content: [{ type: "thinking", thinking: "Long reasoning for scrolling. ".repeat(600) }, ...calls], stopReason: "toolUse" });
 	for (const call of calls) add("result-" + call.id, { role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text: "output" }], isError: false });
+	if (withSibling) {
+		const separator = Array.from({ length: 100 }, (_, i) => "Interim checkpoint " + i).join("\n\n");
+		add("interim", { role: "assistant", content: [{ type: "text", text: separator }], stopReason: "stop" });
+		const call = { type: "toolCall", id: "adjacent-call", name: "bash", arguments: { command: "echo adjacent" } };
+		add("adjacent-assistant", { role: "assistant", content: [call], stopReason: "toolUse" });
+		add("adjacent-result", { role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text: "adjacent output" }], isError: false });
+	}
 	add("tail", { role: "assistant", content: [{ type: "text", text: "process end" }], stopReason: "stop" });
 	return [{ projectPath: project.path, entries }];
 }
@@ -71,6 +78,41 @@ test("closing and reopening a middle process group resets its inner tool details
 	await groupHead.click();
 	await expect(groupHead).toHaveAttribute("aria-expanded", "true");
 	await expect(member).toHaveAttribute("aria-expanded", "false");
+});
+
+test.describe("sibling process groups", () => {
+	test.use({ seedSessionFiles: history(2, true) });
+
+	test("reopening one group leaves its offscreen sibling and tool details open", async ({ window }) => {
+		const { timeline } = await openTimeline(window);
+		const outer = timeline.locator(".execution-summary-toggle");
+		await expect(outer).toHaveCount(2);
+		for (const toggle of await outer.all()) {
+			if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+		}
+		const groups = timeline.locator("[data-process-group-id]");
+		await expect(groups).toHaveCount(2);
+		const openFirstTool = async (index: number) => {
+			const group = groups.nth(index);
+			const head = group.locator("[data-process-group-head]");
+			if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+			const tool = group.locator(".tool-card button[aria-expanded]").first();
+			if ((await tool.getAttribute("aria-expanded")) !== "true") await tool.click();
+			await expect(tool).toHaveAttribute("aria-expanded", "true");
+			return { head, tool };
+		};
+		const sibling = await openFirstTool(1);
+		const target = await openFirstTool(0);
+		await expect(sibling.head).not.toBeInViewport();
+		await target.head.click();
+		await target.head.click();
+		await expect(target.tool).toHaveAttribute("aria-expanded", "false");
+
+		await sibling.head.scrollIntoViewIfNeeded();
+		await expect(sibling.head).toBeInViewport();
+		await expect(sibling.head).toHaveAttribute("aria-expanded", "true");
+		await expect(sibling.tool).toHaveAttribute("aria-expanded", "true");
+	});
 });
 
 test("closing and reopening the execution fold resets its nested groups and tool details", async ({ window }) => {

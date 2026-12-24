@@ -57,6 +57,21 @@ test("prepending keeps the trailing edge of a collapsed reply when the wrapper i
 	assert.deepEqual(h.writes, [304]);
 	assert.equal(h.browsePinRef.current.messageId, "after");
 });
+
+test("a forward page preserves the boundary after a clipped reply whose ID survives", () => {
+	const h = setupPins();
+	h.timeline.scrollTop = 100;
+	h.timeline.getBoundingClientRect = () => ({ top: 0 });
+	h.timeline.querySelectorAll = () => [
+		{ dataset: { messageId: "reading", collapsedHistoryReplyId: "reply" }, getBoundingClientRect: () => ({ top: -61, bottom: 53 }) },
+		{ dataset: { messageId: "next", collapsedHistoryReplyId: undefined }, getBoundingClientRect: () => ({ top: 77, bottom: 351 }) },
+	];
+	h.hooks.captureBrowsePin(true, undefined, "newer");
+	assert.equal(h.browsePinRef.current.messageId, "next");
+	h.setTop(41);
+	h.hooks.pinBrowseRow("newer");
+	assert.deepEqual(h.writes, [64]);
+});
 test("prepending without overlap expires the evicted reading pin before it can pull back a later frame", () => {
 	const h = setupPins();
 	h.hooks.pinBrowseRow("older");

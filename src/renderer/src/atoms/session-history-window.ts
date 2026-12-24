@@ -86,47 +86,52 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 	return { messages, start, end };
 }
 type HistoryOverlap = { visibleMessageIds: readonly string[]; split: number };
-/** Pin one painted source entry, not every member of a collapsed tool group. */
+/** Keep a contiguous source interval and at least one new entry. A painted
+ * collapsed row does not require its entire source group to remain resident. */
 function retainVisibleEntries(messages: ChatMessage[], start: number, end: number, direction: "older" | "newer", overlap: HistoryOverlap): [number, number] {
 	const { visibleMessageIds, split } = overlap;
 	if (!visibleMessageIds.length || split <= 0 || split >= messages.length) return [start, end];
-	const ids = new Set(visibleMessageIds);
-	// Thinking rows project their source assistant ID into the DOM with this prefix.
-	for (const id of visibleMessageIds) if (id.startsWith("msg-thinking-")) ids.add(id.slice("msg-thinking-".length));
-	const incomingStart = direction === "older" ? split : 0;
-	const incomingEnd = direction === "older" ? messages.length : split;
-	let anchorIndex = -1;
-	for (const id of ids) {
-		anchorIndex = messages.findIndex((message, index) => index >= incomingStart && index < incomingEnd && message.id === id);
-		if (anchorIndex >= 0) break;
+	const ids = new Set(visibleMessageIds.map((id) => (id.startsWith("msg-thinking-") ? id.slice("msg-thinking-".length) : id)));
+	const oldStart = direction === "older" ? split : 0;
+	const oldEnd = direction === "older" ? messages.length : split;
+	const bytes = [0];
+	for (const message of messages) bytes.push(bytes[bytes.length - 1] + messagePayloadBytes(message));
+	const fits = (lo: number, hi: number) => bytes[hi] - bytes[lo] <= HISTORY_WINDOW_BYTE_BUDGET * 2 && hi - lo <= HISTORY_WINDOW_MESSAGE_LIMIT * 16;
+	const groups = new Map<string, number>();
+	const visibleById = new Map<string, number>();
+	let firstPainted = oldEnd;
+	let lastPainted = -1;
+	for (let i = oldStart; i < oldEnd; i++) {
+		const { id, meta } = messages[i];
+		const { historyGroupId, historyReplyId } = meta ?? {};
+		const group = typeof historyReplyId === "string" && ids.has("history-reply:" + historyReplyId) ? "history-reply:" + historyReplyId : typeof historyGroupId === "string" && ids.has(historyGroupId) ? historyGroupId : undefined;
+		if (ids.has(id)) visibleById.set(id, i);
+		else if (!group) continue;
+		firstPainted = Math.min(firstPainted, i);
+		lastPainted = i;
+		if (group && (direction === "newer" || !groups.has(group))) groups.set(group, i);
 	}
-	// A collapsed tool row represents a group, but the group is not an instruction to
-	// keep every underlying payload resident. One source entry is the stable seam pin.
-	if (anchorIndex < 0) {
-		const isVisibleGroup = (message: ChatMessage) => typeof message.meta?.historyGroupId === "string" && ids.has(message.meta.historyGroupId);
-		anchorIndex = direction === "older" ? messages.findIndex((message, index) => index >= incomingStart && index < incomingEnd && isVisibleGroup(message)) : messages.findLastIndex((message, index) => index >= incomingStart && index < incomingEnd && isVisibleGroup(message));
+	if (lastPainted < 0) return [start, end];
+	let lo = Math.min(firstPainted, split - 1);
+	let hi = Math.max(lastPainted + 1, split + 1);
+	if (!fits(lo, hi)) {
+		const concrete = [...visibleById.values(), ...groups.values()];
+		lo = Math.min(split - 1, ...concrete);
+		hi = Math.max(split + 1, ...concrete.map((index) => index + 1));
+		if (!fits(lo, hi)) {
+			// Preserve the first available painted anchor and the immediate continuation.
+			// A single source message can itself exceed the soft residency limit.
+			const pin = [...ids].map((id) => visibleById.get(id) ?? groups.get(id)).find((index) => index !== undefined);
+			lo = Math.min(split - 1, pin ?? split);
+			hi = Math.max(split + 1, (pin ?? split) + 1);
+		}
 	}
-	if (anchorIndex < 0) return [start, end];
-	if (direction === "older") {
-		if (anchorIndex < end) return [start, end];
-		end = anchorIndex + 1;
-	} else {
-		if (anchorIndex >= start) return [start, end];
-		start = anchorIndex;
-	}
-	const protectedStart = Math.min(anchorIndex, split - 1);
-	const protectedEnd = Math.max(anchorIndex, split) + 1;
-	if (start > protectedStart || end < protectedEnd) return [start, end];
-	let bytes = 0;
-	for (let i = start; i < end; i++) bytes += messagePayloadBytes(messages[i]);
-	const overBudget = () => bytes > HISTORY_WINDOW_BYTE_BUDGET * 2 || end - start > HISTORY_WINDOW_MESSAGE_LIMIT * 16;
-	while (overBudget()) {
-		// Trim only outside the painted anchor and page seam. Both remain mounted even
-		// when a single pathological row makes the soft residency budget impossible.
-		const trimStart = anchorIndex - start > end - 1 - anchorIndex;
-		if (trimStart && start < protectedStart) bytes -= messagePayloadBytes(messages[start++]);
-		else if (end > protectedEnd) bytes -= messagePayloadBytes(messages[--end]);
-		else if (start < protectedStart) bytes -= messagePayloadBytes(messages[start++]);
+	start = Math.min(start, lo);
+	end = Math.max(end, hi);
+	while (!fits(start, end)) {
+		if (direction === "older" && start < lo) start++;
+		else if (end > hi) end--;
+		else if (start < lo) start++;
 		else break;
 	}
 	return [start, end];

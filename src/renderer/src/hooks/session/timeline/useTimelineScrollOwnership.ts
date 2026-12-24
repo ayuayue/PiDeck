@@ -222,24 +222,36 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		collapsedPagePins.current = [];
 		if (skipBrowsePinRef.current || autoScrollRef.current) return;
 		const timeline = timelineRef.current;
-		const next = findBrowsePin(timeline, freeze ? undefined : readVisibleRowsRef.current());
+		let next = findBrowsePin(timeline, freeze ? undefined : readVisibleRowsRef.current());
 		if (!next) return;
 		const wheelDelta = carry && carry.owner === ownerKeyRef.current && (timeline?.scrollTop ?? Infinity) <= 1 ? carry.pixels : 0;
 		if ((direction === "newer" || older?.phase === "apply") && timeline) {
-			// 裁窗可能移除主锚；为同帧其它可见轮保留位置。候选只活到本次提交。
+			// Keep alternatives from the same frame; clipping can change which row owns
+			// the start of the window. A fractured first row can keep its ID but lose
+			// height. When advancing, prefer the visible boundary after that row.
 			const viewportTop = timelineViewportTop(timeline);
+			const candidates: BrowsePin[] = [];
+			let clippedReplyPin = false;
 			for (const row of timeline.querySelectorAll<HTMLElement>(ROOT_ROW_SELECTOR)) {
 				const { messageId, collapsedHistoryReplyId } = row.dataset;
 				if (!messageId) continue;
 				const { top, bottom } = row.getBoundingClientRect();
 				if (top >= viewportTop + timeline.clientHeight) break;
 				if (bottom <= viewportTop) continue;
-				if (messageId !== next.messageId) pagePins.current.push({ messageId, expectedViewportTop: top - viewportTop - wheelDelta });
+				if (messageId === next.messageId) clippedReplyPin = Boolean(collapsedHistoryReplyId && top < viewportTop);
+				else candidates.push({ messageId, expectedViewportTop: top - viewportTop });
 				if (collapsedHistoryReplyId) {
 					const edge = direction === "newer" ? top : bottom;
 					collapsedPagePins.current.push({ replyId: collapsedHistoryReplyId, edge: edge - viewportTop - wheelDelta });
 				}
 			}
+			const successor = candidates[0];
+			if (direction === "newer" && clippedReplyPin && successor && successor.expectedViewportTop >= 0) {
+				candidates.shift();
+				candidates.push(next);
+				next = successor;
+			}
+			pagePins.current = candidates.map((candidate) => ({ ...candidate, expectedViewportTop: candidate.expectedViewportTop - wheelDelta }));
 		}
 		next.expectedViewportTop -= wheelDelta;
 		if (!freeze && timeline) next.contentTop = timeline.scrollTop + next.expectedViewportTop;

@@ -51,6 +51,9 @@ export function readHistoryViewportMessageIds(timeline: HTMLElement | null): str
 		if (rect.top >= bottom) break;
 		if (rect.bottom <= top || rect.height <= 0) continue;
 		if (row.dataset.messageId) ids.push(row.dataset.messageId);
+		// The collapsed row's wrapper ID names only one fragment. Its reply ID
+		// includes the other resident fragments that determine the painted height.
+		if (row.dataset.collapsedHistoryReplyId) ids.push("history-reply:" + row.dataset.collapsedHistoryReplyId);
 		// A clipped run can have a new wrapper key after joining the next page;
 		// individual painted entries inside that run still have their original identities.
 		for (const entry of row.querySelectorAll<HTMLElement>("[data-message-id]")) {

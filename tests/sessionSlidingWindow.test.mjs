@@ -175,6 +175,21 @@ test("an oversized collapsed group can slide in either direction without losing 
 		assert.equal(cursors.nextAfterEntryId, end < messages.length ? messages[end - 1].meta.entryId : "after");
 	}
 });
+test("a visible collapsed reply retains its earlier fragments when they fit", () => {
+	const messages = Array.from({ length: 18 }, (_, i) => ({
+		id: "tool-" + i,
+		role: "tool",
+		text: "x".repeat(300_000),
+		meta: { entryId: "entry-" + i, historyReplyId: i < 12 ? "reply" : "other" },
+	}));
+	const page = { total: messages.length, nextBefore: 10, nextBeforeEntryId: "before", nextAfterEntryId: "after" };
+	const { messages: retained } = boundHistoryWindow(messages, page, "newer", undefined, false, Infinity, { visibleMessageIds: ["tool-9", "history-reply:reply", "tool-13"], split: 16 });
+	assert.equal(retained[0], messages[0]);
+	assert.ok(retained.includes(messages[13]));
+	assert.ok(retained.includes(messages[16]));
+	assert.deepEqual(retained, messages.slice(0, retained.length));
+});
+
 test("window budget rejects three broken implementations", () => {
 	// 多轮短消息先触发轮数限制；同一轮的大量消息仍须独立触发条数限制。
 	const makeMessage = (id, role) => ({ id, role, text: "x", meta: { entryId: id } });
