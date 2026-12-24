@@ -72,6 +72,25 @@ test("a forward page preserves the boundary after a clipped reply whose ID survi
 	h.hooks.pinBrowseRow("newer");
 	assert.deepEqual(h.writes, [64]);
 });
+
+test("front eviction can preserve the page pin even when its target scroll offset is negative", () => {
+	const h = setupPins();
+	const start = { style: { height: "0px" } };
+	const originalQuery = h.timeline.querySelector;
+	h.timeline.querySelector = (selector) => (selector === "[data-history-start-reserve]" ? start : originalQuery(selector));
+	h.setTop(7);
+	h.hooks.pinBrowseRow("newer");
+	assert.equal(start.style.height, "9px");
+	assert.equal(h.browsePinRef.current.expectedViewportTop, 16);
+	assert.deepEqual(h.writes, []);
+
+	// The next page can now keep the same pin without the leading reserve.
+	h.browsePinFrozenRef.current = true;
+	h.setTop(34);
+	h.hooks.pinBrowseRow("newer");
+	assert.equal(start.style.height, "0px");
+	assert.deepEqual(h.writes, [9]);
+});
 test("prepending without overlap expires the evicted reading pin before it can pull back a later frame", () => {
 	const h = setupPins();
 	h.hooks.pinBrowseRow("older");

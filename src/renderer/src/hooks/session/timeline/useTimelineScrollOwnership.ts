@@ -109,14 +109,21 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		setSendPinAnimating,
 	} = options;
 
-	const reserveRef = useRef(0);
+	const reserveRef = useRef({ start: 0, end: 0 });
 	const setPageReserve = useCallback(
-		(height: number) => {
-			if (height === reserveRef.current) return;
-			const reserve = timelineRef.current?.querySelector<HTMLElement>("[data-history-scroll-reserve]");
-			if (!reserve) return;
-			reserve.style.height = height + "px";
-			reserveRef.current = height;
+		(end: number | null, start: number | null = end === 0 ? 0 : null) => {
+			const setHeight = (edge: "start" | "end", height: number | null, selector: string) => {
+				const previous = reserveRef.current[edge];
+				if (height === null || height === previous) return 0;
+				const reserve = timelineRef.current?.querySelector<HTMLElement>(selector);
+				if (!reserve) return 0;
+				reserve.style.height = height + "px";
+				reserveRef.current[edge] = height;
+				return height - previous;
+			};
+			const delta = setHeight("start", start, "[data-history-start-reserve]");
+			setHeight("end", end, "[data-history-scroll-reserve]");
+			return delta;
 		},
 		[timelineRef],
 	);
@@ -333,20 +340,24 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			const scrollTop = timeline.scrollTop;
 			const expectedViewportTop = browsePinTarget(pin, scrollTop, expanding || browsePinFrozenRef.current);
 			if (!direction && !shouldCompensateBrowsePin({ following: autoScrollRef.current, currentViewportTop: currentTop, expectedViewportTop })) return;
-			const targetTop = browsePinScrollTop(scrollTop, currentTop, expectedViewportTop);
+			let targetTop = browsePinScrollTop(scrollTop, currentTop, expectedViewportTop);
+			let leadingShift = 0;
 			if (direction) {
-				// scrollHeight is at least clientHeight even when the message column is shorter.
-				// Measure past that floor before removing the probe in this same layout commit.
 				const viewport = timeline.clientHeight;
+				// If front eviction would make the desired scroll offset negative, use
+				// geometry rather than requiring another source row to fit in the window.
+				const leading = Math.max(0, Math.min(viewport, reserveRef.current.start - targetTop));
+				leadingShift = setPageReserve(null, leading);
+				targetTop += leadingShift;
+				// scrollHeight is floored at clientHeight: temporarily measure past it.
 				if (targetTop > 0 && timeline.scrollHeight <= viewport) setPageReserve(viewport);
-				const naturalHeight = timeline.scrollHeight - reserveRef.current;
+				const naturalHeight = timeline.scrollHeight - reserveRef.current.end;
 				const needed = targetTop > 0 ? Math.max(0, Math.ceil(targetTop + viewport - naturalHeight)) : 0;
-				setPageReserve(Math.min(viewport, needed));
+				setPageReserve(Math.min(viewport, needed), null);
 			}
 			const reachableTop = Math.max(0, Math.min(targetTop, timeline.scrollHeight - timeline.clientHeight));
-			// Rebase from the row's actual content coordinate, not the old viewport offset;
-			// an unfrozen reader may already have scrolled past that original offset.
-			const contentTop = currentTop + scrollTop;
+			// Rebase from the actual content coordinate after resizing the leading reserve.
+			const contentTop = currentTop + scrollTop + leadingShift;
 			if (Math.abs(timeline.scrollTop - reachableTop) > 1) pinViewportAfterPrepend(reachableTop);
 			if (direction) {
 				pin.expectedViewportTop = contentTop - reachableTop;

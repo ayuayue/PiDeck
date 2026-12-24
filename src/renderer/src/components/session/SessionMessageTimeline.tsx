@@ -819,7 +819,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			{/* ACP 激活重放窗口期不挂居中起始页：输入框已经钉在列底（见 shouldMountBottomComposer 的
 			    isHistoryRestorePending），这里再挂一个会在重放落地时换宿主、丢焦点。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length === 0 && !sessionFileMissing && !acpRestorePending && (props.emptyStateOverride ?? <SessionStartSurface sessionId={sessionId} sessionTimeline={controller} />)}
-
+			<div aria-hidden="true" data-history-start-reserve className="shrink-0" />
 			{/* 浏览时保留当前阅读行，跟底时由滚动器控制位置。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length > 0 && (
 				<MessageMenuBoundary messages={activeMessages} scopeKey={sessionId} favoriteContext={favoriteContext} favoritedMessageKeys={favoritedMessageKeys}>
