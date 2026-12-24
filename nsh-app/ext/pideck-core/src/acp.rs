@@ -360,6 +360,16 @@ fn build_process(tool: &AcpToolConfig, cwd: &Path) -> Result<Command, String> {
 // 引擎
 // ---------------------------------------------------------------------------
 
+#[derive(Default, Clone)]
+struct ReplayState {
+    active: bool,
+    user: String,
+    blocks: Vec<Value>,
+    messages: Vec<Value>,
+    counter: usize,
+}
+
+#[derive(Clone)]
 struct AcpShared {
     cursor: u64,
     events: VecDeque<Value>,
@@ -376,6 +386,7 @@ struct AcpShared {
     assistant_id: String,
     title: Option<String>,
     created_at: f64,
+    replay: ReplayState,
 }
 
 impl AcpShared {
@@ -396,6 +407,7 @@ impl AcpShared {
             assistant_id: String::new(),
             title: None,
             created_at: now_ms(),
+            replay: ReplayState::default(),
         }
     }
 
@@ -586,7 +598,7 @@ fn tool_summary(name: &str, args: &Value) -> String {
     truncate_chars(name, 86)
 }
 
-fn handle_tool_call(shared: &mut AcpShared, update: &Value) -> Option<String> {
+fn upsert_tool_call_block(blocks: &mut Vec<Value>, update: &Value) -> Option<String> {
     let id = update
         .get("toolCallId")
         .and_then(Value::as_str)
@@ -631,15 +643,19 @@ fn handle_tool_call(shared: &mut AcpShared, update: &Value) -> Option<String> {
         "result": truncate_chars(&result, 4000),
         "durationMs": Value::Null,
     });
-    if let Some(existing) = shared.turn_blocks.iter_mut().find(|b| b.get("type").and_then(Value::as_str) == Some("tool") && b.get("id").and_then(Value::as_str) == Some(id.as_str())) {
+    if let Some(existing) = blocks.iter_mut().find(|b| b.get("type").and_then(Value::as_str) == Some("tool") && b.get("id").and_then(Value::as_str) == Some(id.as_str())) {
         *existing = block;
     } else {
-        shared.turn_blocks.push(block);
+        blocks.push(block);
     }
     Some(id)
 }
 
-fn handle_tool_update(shared: &mut AcpShared, update: &Value) -> Option<(String, Value)> {
+fn handle_tool_call(shared: &mut AcpShared, update: &Value) -> Option<String> {
+    upsert_tool_call_block(&mut shared.turn_blocks, update)
+}
+
+fn apply_tool_update_block(blocks: &mut Vec<Value>, update: &Value) -> Option<(String, Value)> {
     let id = update
         .get("toolCallId")
         .and_then(Value::as_str)
@@ -665,7 +681,7 @@ fn handle_tool_update(shared: &mut AcpShared, update: &Value) -> Option<(String,
     let mut preview = String::new();
     let mut event = Value::Null;
     let mut found = false;
-    if let Some(block) = shared.turn_blocks.iter_mut().find(|b| b.get("type").and_then(Value::as_str) == Some("tool") && b.get("id").and_then(Value::as_str) == Some(id.as_str())) {
+    if let Some(block) = blocks.iter_mut().find(|b| b.get("type").and_then(Value::as_str) == Some("tool") && b.get("id").and_then(Value::as_str) == Some(id.as_str())) {
         found = true;
         if let Some(name) = title_update.as_ref() {
             block["name"] = json!(name);
@@ -695,7 +711,7 @@ fn handle_tool_update(shared: &mut AcpShared, update: &Value) -> Option<(String,
         let args = raw_input.unwrap_or_else(|| json!({}));
         let summary_value = tool_summary(&name, &args);
         let done_now = matches!(status, Some("completed") | Some("failed"));
-        shared.turn_blocks.push(json!({
+        blocks.push(json!({
             "type": "tool",
             "id": id,
             "name": name,
@@ -731,11 +747,162 @@ fn handle_tool_update(shared: &mut AcpShared, update: &Value) -> Option<(String,
     Some((id, event))
 }
 
+fn handle_tool_update(shared: &mut AcpShared, update: &Value) -> Option<(String, Value)> {
+    apply_tool_update_block(&mut shared.turn_blocks, update)
+}
+
+fn archive_messages_from_blocks(blocks: &[Value], base_id: &str, ts: f64, stop_reason: &str) -> Vec<Value> {
+    let mut arch: Vec<Value> = Vec::new();
+    let mut text_acc = String::new();
+    let mut thinking_acc = String::new();
+    let mut seg = 0usize;
+    let flush = |arch: &mut Vec<Value>, text: &mut String, thinking: &mut String, seg: &mut usize| {
+        if text.trim().is_empty() && thinking.trim().is_empty() {
+            text.clear();
+            thinking.clear();
+            return;
+        }
+        let id = format!("{base_id}-{seg}");
+        *seg += 1;
+        arch.push(json!({
+            "id": id,
+            "role": "assistant",
+            "text": text.clone(),
+            "thinking": thinking.clone(),
+            "timestamp": ts,
+            "stopReason": stop_reason,
+        }));
+        text.clear();
+        thinking.clear();
+    };
+    for block in blocks {
+        match block.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                text_acc.push_str(block.get("text").and_then(Value::as_str).unwrap_or_default());
+            }
+            Some("thinking") => {
+                if !thinking_acc.is_empty() {
+                    thinking_acc.push('\n');
+                }
+                thinking_acc.push_str(block.get("text").and_then(Value::as_str).unwrap_or_default());
+            }
+            Some("tool") => {
+                flush(&mut arch, &mut text_acc, &mut thinking_acc, &mut seg);
+                let tool_id = block.get("id").and_then(Value::as_str).unwrap_or("tool");
+                arch.push(json!({
+                    "id": format!("{base_id}-{tool_id}"),
+                    "role": "tool",
+                    "text": "",
+                    "timestamp": ts,
+                    "meta": {
+                        "toolCallId": tool_id,
+                        "toolName": block.get("name").cloned().unwrap_or(json!("tool")),
+                        "kind": "other",
+                        "args": block.get("args").cloned().unwrap_or(json!({})),
+                        "isError": block.get("isError").and_then(Value::as_bool).unwrap_or(false),
+                        "fullText": block.get("result").and_then(Value::as_str).unwrap_or_default(),
+                        "status": if block.get("isError").and_then(Value::as_bool).unwrap_or(false) { "failed" } else { "completed" },
+                    }
+                }));
+            }
+            _ => {}
+        }
+    }
+    flush(&mut arch, &mut text_acc, &mut thinking_acc, &mut seg);
+    arch
+}
+
+fn update_content_text(update: &Value) -> &str {
+    update
+        .get("content")
+        .and_then(|c| c.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+fn flush_replay_user(shared: &mut AcpShared, ts: f64) {
+    let text = shared.replay.user.trim().to_owned();
+    shared.replay.user.clear();
+    if text.is_empty() {
+        return;
+    }
+    shared.replay.counter += 1;
+    let idx = shared.replay.counter;
+    shared.replay.messages.push(json!({
+        "id": format!("acp-replay-user-{idx}"),
+        "role": "user",
+        "text": text,
+        "timestamp": ts,
+    }));
+}
+
+fn flush_replay_assistant(shared: &mut AcpShared, ts: f64) {
+    if shared.replay.blocks.is_empty() {
+        return;
+    }
+    shared.replay.counter += 1;
+    let base = format!("acp-replay-{}", shared.replay.counter);
+    let messages = archive_messages_from_blocks(&shared.replay.blocks, &base, ts, "end_turn");
+    shared.replay.messages.extend(messages);
+    shared.replay.blocks.clear();
+}
+
+fn push_replay_assistant_block(blocks: &mut Vec<Value>, kind: &str, text: &str) {
+    if let Some(last) = blocks.last_mut() {
+        if last.get("type").and_then(Value::as_str) == Some(kind) {
+            let merged = format!("{}{}", last.get("text").and_then(Value::as_str).unwrap_or_default(), text);
+            last["text"] = json!(merged);
+            return;
+        }
+    }
+    blocks.push(json!({ "type": kind, "text": text }));
+}
+
+/// 在 `session/load` 握手期间累积 agent 重放的历史通知，转换成归档消息。
+fn handle_replay_update(shared: &mut AcpShared, update: &Value) {
+    let kind = update.get("sessionUpdate").and_then(Value::as_str).unwrap_or_default();
+    let ts = now_ms();
+    match kind {
+        "user_message_chunk" => {
+            let text = update_content_text(update);
+            if text.is_empty() {
+                return;
+            }
+            if !shared.replay.blocks.is_empty() {
+                flush_replay_assistant(shared, ts);
+            }
+            shared.replay.user.push_str(text);
+        }
+        "agent_thought_chunk" | "agent_message_chunk" => {
+            let text = update_content_text(update);
+            if text.is_empty() {
+                return;
+            }
+            flush_replay_user(shared, ts);
+            let block_kind = if kind == "agent_thought_chunk" { "thinking" } else { "text" };
+            push_replay_assistant_block(&mut shared.replay.blocks, block_kind, text);
+        }
+        "tool_call" => {
+            flush_replay_user(shared, ts);
+            upsert_tool_call_block(&mut shared.replay.blocks, update);
+        }
+        "tool_call_update" => {
+            flush_replay_user(shared, ts);
+            apply_tool_update_block(&mut shared.replay.blocks, update);
+        }
+        _ => {}
+    }
+}
+
 fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
     let Some(update) = params.get("update") else { return };
     let kind = update.get("sessionUpdate").and_then(Value::as_str).unwrap_or_default();
     let mut s = shared.lock().unwrap();
-    // 握手 / session/load 重放阶段不进入实时回合；历史由 NSH 归档负责展示。
+    if s.replay.active {
+        handle_replay_update(&mut s, update);
+        return;
+    }
+    // 非会话重放阶段：仅在实时回合内处理更新，避免握手期杂散通知进入时间线。
     if !s.streaming && s.events.iter().rev().take(4).all(|e| e.get("kind").and_then(Value::as_str) != Some("agent_start")) && s.status != "streaming" {
         return;
     }
@@ -1242,6 +1409,7 @@ fn spawn_engine(
     let mut resumed = false;
     let mut setup_result = Value::Null;
     let mut fallback_notice = false;
+    let mut replay_updated = false;
     if let Some(meta) = resume.as_ref() {
         // 无论 session/load 是否受支持，先把本地归档消息载入内存：
         // 恢复成功后继续追加，回退到新会话时也不会丢掉旧归档内容。
@@ -1250,15 +1418,43 @@ fn spawn_engine(
             shared.lock().unwrap().messages = messages;
         }
         if load_supported {
-            match engine.request(
+            shared.lock().unwrap().replay = ReplayState { active: true, ..Default::default() };
+            let load_result = engine.request(
                 "session/load",
                 json!({ "sessionId": meta.acp_session_id, "cwd": session_cwd, "mcpServers": [] }),
                 HANDSHAKE_TIMEOUT,
-            ) {
+            );
+            match &load_result {
+                Ok(_) => {
+                    let mut s = shared.lock().unwrap();
+                    s.replay.active = false;
+                    let ts = now_ms();
+                    flush_replay_user(&mut s, ts);
+                    flush_replay_assistant(&mut s, ts);
+                    let replayed = std::mem::take(&mut s.replay.messages);
+                    s.replay = ReplayState::default();
+                    if !replayed.is_empty() {
+                        // agent 在 session/load 期间重放的完整历史优先于旧本地归档。
+                        s.messages = replayed;
+                        replay_updated = true;
+                    }
+                }
+                Err(_) => {
+                    let mut s = shared.lock().unwrap();
+                    s.replay = ReplayState::default();
+                    // session/load 失败时回滚到本地归档（若存在）。
+                    if let Some(payload) = load_archive_meta(&meta.archive_path) {
+                        let messages = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+                        s.messages = messages;
+                    } else {
+                        s.messages.clear();
+                    }
+                }
+            }
+            match load_result {
                 Ok(result) => {
                     resumed = true;
                     setup_result = result;
-                    // 归档里保存的会话消息继续作为展示历史；load 重放通知在握手阶段被忽略。
                 }
                 Err(_) => {
                     fallback_notice = true;
@@ -1314,6 +1510,10 @@ fn spawn_engine(
                 "text": "当前 ACP 工具不支持恢复原会话，已开启新的 ACP 会话（本地归档仍保留）"
             }));
         }
+    }
+    if replay_updated {
+        let snapshot = shared.lock().unwrap().clone();
+        let _ = persist_archive(&engine, &snapshot);
     }
 
     *engine.capabilities.lock().unwrap() = caps;
@@ -1471,71 +1671,9 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
 
     // 归档：把本轮块序列拆成旧版归档兼容的扁平消息（assistant 文本/思考段 + tool 条目）。
     let ts = now_ms();
-    let mut arch_messages: Vec<Value> = Vec::new();
-    let mut text_acc = String::new();
-    let mut thinking_acc = String::new();
-    let mut seg = 0usize;
-    let flush_assistant = |arch: &mut Vec<Value>, text: &mut String, thinking: &mut String, seg: &mut usize| {
-        if text.trim().is_empty() && thinking.trim().is_empty() {
-            text.clear();
-            thinking.clear();
-            return;
-        }
-        let id = format!("{assistant_id}-{seg}");
-        *seg += 1;
-        arch.push(json!({
-            "id": id,
-            "role": "assistant",
-            "text": text.clone(),
-            "thinking": thinking.clone(),
-            "timestamp": ts,
-            "stopReason": stop_reason,
-        }));
-        text.clear();
-        thinking.clear();
-    };
-    for block in &blocks {
-        match block.get("type").and_then(Value::as_str) {
-            Some("text") => {
-                if !text_acc.is_empty() && !thinking_acc.is_empty() {
-                    // 文本接在思考之后，保持单段内顺序自然。
-                }
-                text_acc.push_str(block.get("text").and_then(Value::as_str).unwrap_or_default());
-            }
-            Some("thinking") => {
-                if !thinking_acc.is_empty() {
-                    thinking_acc.push('\n');
-                }
-                thinking_acc.push_str(block.get("text").and_then(Value::as_str).unwrap_or_default());
-            }
-            Some("tool") => {
-                flush_assistant(&mut arch_messages, &mut text_acc, &mut thinking_acc, &mut seg);
-                let tool_id = block.get("id").and_then(Value::as_str).unwrap_or("tool");
-                arch_messages.push(json!({
-                    "id": format!("{assistant_id}-{tool_id}"),
-                    "role": "tool",
-                    "text": "",
-                    "timestamp": ts,
-                    "meta": {
-                        "toolCallId": tool_id,
-                        "toolName": block.get("name").cloned().unwrap_or(json!("tool")),
-                        "kind": "other",
-                        "args": block.get("args").cloned().unwrap_or(json!({})),
-                        "isError": block.get("isError").and_then(Value::as_bool).unwrap_or(false),
-                        "fullText": block.get("result").and_then(Value::as_str).unwrap_or_default(),
-                        "status": if block.get("isError").and_then(Value::as_bool).unwrap_or(false) { "failed" } else { "completed" },
-                    }
-                }));
-            }
-            _ => {}
-        }
-    }
-    flush_assistant(&mut arch_messages, &mut text_acc, &mut thinking_acc, &mut seg);
+    let arch_messages = archive_messages_from_blocks(&blocks, &assistant_id, ts, &stop_reason);
     shared.messages.extend(arch_messages);
     shared.turn_blocks.clear();
-    if let Some(title) = shared.title.clone() {
-        let _ = title;
-    }
     let snapshot = AcpShared {
         cursor: shared.cursor,
         events: VecDeque::new(),
@@ -1552,6 +1690,7 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
         assistant_id: shared.assistant_id.clone(),
         title: shared.title.clone(),
         created_at: shared.created_at,
+        replay: ReplayState::default(),
     };
     drop(shared);
     let _ = persist_archive(engine, &snapshot);
@@ -2422,6 +2561,17 @@ rl.on('line', (line) => {
     return;
   }
   if (m.method === 'session/load') {
+    const sid = m.params.sessionId;
+    const upd = (u) => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: u } });
+    if (sid === 'mock-ext-1') {
+      upd({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '外部历史问题' } });
+      upd({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '外部历史思考' } });
+      upd({ sessionUpdate: 'tool_call', toolCallId: 'old-t1', title: 'Read old', kind: 'read', rawInput: { path: 'old.txt' }, status: 'in_progress' });
+      upd({ sessionUpdate: 'tool_call_update', toolCallId: 'old-t1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'old file content' } }] });
+      upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '外部历史回答' } });
+      upd({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '第二问' } });
+      upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '第二答' } });
+    }
     send({ jsonrpc: '2.0', id: m.id, result: { models: { availableModels: [{ modelId: 'mock-model', name: 'Mock Model' }] } } });
     return;
   }
@@ -2495,7 +2645,53 @@ rl.on('line', (line) => {
         eprintln!("[acp mock] archive messages: {}", archive["messages"]);
         let history = crate::history::read_acp_archive(&metas[0].archive_path, None, None).expect("archive history");
         assert!(history["items"].as_array().map(|a| a.len()).unwrap_or(0) >= 2, "history should have items: {history}");
+        let saved_meta = metas[0].clone();
         close().unwrap();
+
+        // 外部导入会话（无本地归档）：session/load 重放历史 → 生成归档 → 可读回完整时间线。
+        let mut settings = settings::SettingsFile::default();
+        settings.acp_tools.push(tool.clone());
+        settings.default_acp_tool_id = "mock".into();
+        settings::save(&state, &settings).unwrap();
+        let imported = import_sessions(
+            &state,
+            "p1",
+            &project.to_string_lossy(),
+            "mock",
+            &[json!({ "sessionId": "mock-ext-1", "cwd": project.to_string_lossy(), "title": "外部续聊会话" })],
+        )
+        .unwrap();
+        assert_eq!(imported["imported"], 1);
+        let ext_meta = registry_sessions(&state)
+            .into_iter()
+            .find(|meta| meta.acp_session_id == "mock-ext-1")
+            .expect("imported meta");
+        assert!(ext_meta.archive_path.is_empty());
+        let engine2 = spawn_engine("p1", &project.to_string_lossy(), tool.clone(), Some(ext_meta), &state).expect("replay load");
+        {
+            let shared = engine2.shared.lock().unwrap();
+            assert_eq!(shared.status, "ready");
+            assert!(shared.messages.len() >= 4, "replay messages should be archived: {:?}", shared.messages);
+            assert!(shared.messages.iter().any(|m| m["role"] == "user" && m["text"] == "外部历史问题"));
+            assert!(shared.messages.iter().any(|m| m["role"] == "assistant" && m["thinking"] == "外部历史思考"));
+            assert!(shared.messages.iter().any(|m| m["role"] == "assistant" && m["text"] == "外部历史回答"));
+            assert!(shared.messages.iter().any(|m| m["role"] == "assistant" && m["text"] == "第二答"));
+            assert!(shared.messages.iter().any(|m| m["role"] == "tool" && m["meta"]["fullText"] == "old file content"));
+        }
+        let after = registry_sessions(&state)
+            .into_iter()
+            .find(|meta| meta.acp_session_id == "mock-ext-1")
+            .expect("replayed meta");
+        assert!(!after.archive_path.is_empty(), "replay should persist archive");
+        let replay_history = crate::history::read_acp_archive(&after.archive_path, None, None).expect("replay history");
+        let items = replay_history["items"].as_array().cloned().unwrap_or_default();
+        eprintln!("[acp mock] replay history items: {}", items.len());
+        assert_eq!(items.iter().filter(|item| item["kind"] == "user").count(), 2);
+        assert!(items.iter().any(|item| item["kind"] == "assistant" && item["blocks"].to_string().contains("外部历史思考")));
+        assert!(items.iter().any(|item| item["kind"] == "assistant" && item["blocks"].to_string().contains("old file content")));
+        assert!(items.iter().any(|item| item["kind"] == "assistant" && item["blocks"].to_string().contains("第二答")));
+        engine2.stop();
+        let _ = saved_meta;
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
