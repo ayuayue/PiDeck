@@ -35,6 +35,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, e
 		autoScroll: following,
 		autoScrollRef: { current: following },
 		historyBrowseGenerationRef: generation,
+		forwardIntentRef: { current: null },
 		loadMoreAnchorRef: {},
 		windowExpandableRef: { current: expandable },
 		escapeAutoScroll() {},

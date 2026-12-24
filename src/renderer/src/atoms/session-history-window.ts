@@ -85,43 +85,49 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 	}
 	return { messages, start, end };
 }
-
 type HistoryOverlap = { visibleMessageIds: readonly string[]; split: number };
-
-/** Keep the source span of painted rows, not the entire potentially tool-heavy turn. */
+/** Pin one painted source entry, not every member of a collapsed tool group. */
 function retainVisibleEntries(messages: ChatMessage[], start: number, end: number, direction: "older" | "newer", overlap: HistoryOverlap): [number, number] {
 	const { visibleMessageIds, split } = overlap;
 	if (!visibleMessageIds.length || split <= 0 || split >= messages.length) return [start, end];
 	const ids = new Set(visibleMessageIds);
 	// Thinking rows project their source assistant ID into the DOM with this prefix.
 	for (const id of visibleMessageIds) if (id.startsWith("msg-thinking-")) ids.add(id.slice("msg-thinking-".length));
-	let first = messages.length;
-	let last = -1;
-	for (let i = direction === "older" ? split : 0; i < (direction === "older" ? messages.length : split); i++) {
-		const message = messages[i];
-		const group = message.meta?.historyGroupId;
-		if (!ids.has(message.id) && (typeof group !== "string" || !ids.has(group))) continue;
-		first = Math.min(first, i);
-		last = i;
+	const incomingStart = direction === "older" ? split : 0;
+	const incomingEnd = direction === "older" ? messages.length : split;
+	let anchorIndex = -1;
+	for (const id of ids) {
+		anchorIndex = messages.findIndex((message, index) => index >= incomingStart && index < incomingEnd && message.id === id);
+		if (anchorIndex >= 0) break;
 	}
-	if (last < 0) return [start, end];
+	// A collapsed tool row represents a group, but the group is not an instruction to
+	// keep every underlying payload resident. One source entry is the stable seam pin.
+	if (anchorIndex < 0) {
+		const isVisibleGroup = (message: ChatMessage) => typeof message.meta?.historyGroupId === "string" && ids.has(message.meta.historyGroupId);
+		anchorIndex = direction === "older" ? messages.findIndex((message, index) => index >= incomingStart && index < incomingEnd && isVisibleGroup(message)) : messages.findLastIndex((message, index) => index >= incomingStart && index < incomingEnd && isVisibleGroup(message));
+	}
+	if (anchorIndex < 0) return [start, end];
 	if (direction === "older") {
-		if (last < end) return [start, end];
-		end = last + 1;
+		if (anchorIndex < end) return [start, end];
+		end = anchorIndex + 1;
 	} else {
-		if (first >= start) return [start, end];
-		start = first;
+		if (anchorIndex >= start) return [start, end];
+		start = anchorIndex;
 	}
+	const protectedStart = Math.min(anchorIndex, split - 1);
+	const protectedEnd = Math.max(anchorIndex, split) + 1;
+	if (start > protectedStart || end < protectedEnd) return [start, end];
 	let bytes = 0;
 	for (let i = start; i < end; i++) bytes += messagePayloadBytes(messages[i]);
-	// A collapsed execution row can represent thousands of entries. The normal window
-	// counts painted rows; keep the host's 8k-entry order of magnitude as the raw safety cap.
 	const overBudget = () => bytes > HISTORY_WINDOW_BYTE_BUDGET * 2 || end - start > HISTORY_WINDOW_MESSAGE_LIMIT * 16;
 	while (overBudget()) {
-		// Keep at least the nearest incoming entry. Cursors are recomputed from these actual retained bounds.
-		if (direction === "older" && start + 1 < split) bytes -= messagePayloadBytes(messages[start++]);
-		else if (direction === "newer" && end - 1 > split) bytes -= messagePayloadBytes(messages[--end]);
-		else throw new Error(`SESSION_HISTORY_VISIBLE_OVERLAP_EXCEEDS_BUDGET bytes=${bytes} entries=${end - start} incomingBytes=${messagePayloadBytes(messages[direction === "older" ? start : end - 1])}`);
+		// Trim only outside the painted anchor and page seam. Both remain mounted even
+		// when a single pathological row makes the soft residency budget impossible.
+		const trimStart = anchorIndex - start > end - 1 - anchorIndex;
+		if (trimStart && start < protectedStart) bytes -= messagePayloadBytes(messages[start++]);
+		else if (end > protectedEnd) bytes -= messagePayloadBytes(messages[--end]);
+		else if (start < protectedStart) bytes -= messagePayloadBytes(messages[start++]);
+		else break;
 	}
 	return [start, end];
 }
