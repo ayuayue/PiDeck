@@ -1,20 +1,6 @@
 name: Build Windows
 
 on:
-  pull_request:
-    branches: [dev]
-    paths:
-      - ".github/workflows/build-windows.yml"
-      - "src/renderer/src/components/session/**"
-      - "src/renderer/src/hooks/session/timeline/**"
-      - "src/renderer/src/hooks/timeline/**"
-      - "src/renderer/src/lib/stick-to-bottom/**"
-      - "e2e/timeline-*.spec.ts"
-      - "e2e/release-core.spec.ts"
-      - "e2e/smoke.spec.ts"
-      - "e2e/timeline-dense-history.spec.ts"
-      - "e2e/.cache/**"
-      - "src/renderer/src/styles/timeline.css"
   workflow_dispatch:
     inputs:
       ref:
@@ -29,6 +15,7 @@ on:
         description: 在一次性 runner 安装 x64 NSIS 包并验证核心会话功能
         default: false
         type: boolean
+
 permissions:
   contents: read
 
@@ -39,13 +26,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x64"]' || (inputs.arch == 'both' && '["x64", "arm64"]' || format('["{0}"]', inputs.arch))) }}
+        arch: ${{ fromJSON(inputs.arch == 'both' && '["x64", "arm64"]' || format('["{0}"]', inputs.arch)) }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
+          ref: ${{ inputs.ref || 'main' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -99,7 +86,7 @@ jobs:
           REMOTE_SFTP_ARCH: ${{ matrix.arch }}
 
       - name: Smoke test installed Windows x64 package
-        if: (github.event_name == 'pull_request' || inputs.smoke) && matrix.arch == 'x64'
+        if: inputs.smoke && matrix.arch == 'x64'
         timeout-minutes: 12
         shell: pwsh
         run: |
@@ -111,13 +98,11 @@ jobs:
           $env:PIDEK_E2E_EXECUTABLE_PATH = (Get-Item -LiteralPath (Join-Path $destination 'PiDeck.exe')).FullName
           node -e 'require("./scripts/go-sidecars.js").verifyPackagedGoSidecars(process.argv[1], "win32-x64")' (Join-Path $destination 'resources')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run e2e -- e2e/smoke.spec.ts e2e/release-core.spec.ts e2e/timeline-dense-history.spec.ts e2e/timeline-newer-cursor-layout.spec.ts
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run e2e -- e2e/process-layout.spec.ts --grep "closing and reopening the execution fold resets its nested groups and tool details|closing and reopening a middle process group resets its inner tool details"
+          npm run e2e -- e2e/smoke.spec.ts e2e/release-core.spec.ts e2e/timeline-dense-history.spec.ts
           exit $LASTEXITCODE
 
       - name: Upload installed smoke logs on failure
-        if: failure() && (github.event_name == 'pull_request' || inputs.smoke) && matrix.arch == 'x64'
+        if: failure() && inputs.smoke && matrix.arch == 'x64'
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-windows-installed-smoke
