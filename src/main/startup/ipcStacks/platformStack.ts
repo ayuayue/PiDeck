@@ -1,3 +1,4 @@
+import type { BrowserAgentService } from "../../browser/BrowserAgentService";
 import { net, session, webContents } from "electron";
 import type { BrowserWindow } from "electron";
 import type { stat } from "node:fs/promises";
@@ -69,6 +70,7 @@ export interface PlatformStackContext {
 	readonly gitService: GitService;
 	readonly mainCopy: (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string;
 	readonly getMainWindow: () => BrowserWindow | null;
+	readonly getBrowserAgentService: () => BrowserAgentService | null;
 	readonly openExternalUrl: (url: string, forceSystem?: boolean) => Promise<void>;
 	readonly piModelCapabilityCache: PiModelCapabilityCache | undefined;
 	readonly piResourcePool: PiResourceManagerPool | undefined;
@@ -123,6 +125,8 @@ export function registerPlatformStack(ctx: PlatformStackContext): void {
 		fileSystemService,
 		gitService,
 		mainCopy,
+		getMainWindow,
+		getBrowserAgentService,
 		openExternalUrl,
 		piModelCapabilityCache,
 		piResourcePool,
@@ -252,6 +256,8 @@ export function registerPlatformStack(ctx: PlatformStackContext): void {
 		getFileIndexService: () => fileIndexService,
 		appLogger,
 		openExternalUrl,
+		getMainWindow,
+		getBrowserAgentService,
 		wslHelperPool,
 		// 本机目录页的 Git ignore 修饰（T6 收尾）：与远端 probeIgnore 同一份契约（只加修饰、失败即不填）。
 		checkIgnore: (cwd, relativePaths) => gitService.checkIgnore(cwd, relativePaths),

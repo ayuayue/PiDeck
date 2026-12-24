@@ -998,7 +998,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		if (!sessionQuotes) return undefined;
 		const entries = Object.entries(sessionQuotes);
 		if (entries.length === 0) return undefined;
-		return new Map(entries.map(([id, snippet]) => [id, truncateQuoteLabel(snippet.text)]));
+		return new Map(entries.map(([id, snippet]) => [id, snippet.label ?? truncateQuoteLabel(snippet.text)]));
 	}, [sessionQuotes]);
 	const draftResourceCommands = draftResourceCommandsForProject(draftResourceCommandSnapshot, effectiveProjectId);
 	const standbyPreviewCommands = standbyPreviewCommandsForProject(standbyPreviewCommandSnapshot, effectiveProjectId);

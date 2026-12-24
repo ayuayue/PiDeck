@@ -833,12 +833,10 @@ export const ipcChannels = {
 	projectsListModelsReport: "projects:list-models-report",
 	/** 模型规格查询：pi-ai 内置目录按模型 id 精确匹配，中转站通用 */
 	projectsGetModelSpec: "projects:get-model-spec",
-
 	/** 项目信任确认：主进程 → 渲染进程，启动 Agent 前请求用户对含 .pi 资源的项目做信任决策 */
 	projectsTrustRequest: "projects:trust-request",
 	/** 项目信任确认：渲染进程 → 主进程，回传用户的信任选择（trust-remember/trust-session/deny） */
 	projectsTrustResponse: "projects:trust-response",
-
 	/** 预览可互迁的单供应商（pi → DSH 或 DSH → pi）。 */
 	configPreviewProviderMigration: "config:preview-provider-migration",
 	/** 执行单供应商互迁（覆盖同名目标前由渲染层确认）。 */
@@ -951,7 +949,6 @@ export const ipcChannels = {
 	securitySetSessionLevel: "security:set-session-level",
 	/** 安全配置变更广播（任一端修改后通知桌面渲染层刷新菜单；载荷为空，接收方重拉配置） */
 	securityConfigChanged: "security:config-changed",
-
 	/** 视觉桥：读取当前配置 + 可选模型列表 */
 	visionGetConfig: "vision:get-config",
 	/** 视觉桥：保存配置到 ~/.pi/agent/pi-deck-vision.json */
@@ -964,7 +961,6 @@ export const ipcChannels = {
 	visionClearEvents: "vision:clear-events",
 	/** 视觉桥：清空运行日志 */
 	visionClearLog: "vision:clear-log",
-
 	/** 切换开发者控制台 */
 	appToggleDevTools: "app:toggle-devtools",
 
@@ -1188,6 +1184,10 @@ export const ipcChannels = {
 	// ===== 内置浏览器 =====
 	browserOpenExternal: "browser:open-external",
 	browserStageHtmlPreview: "browser:stage-html-preview",
+	browserAnnotationInspect: "browser:annotation-inspect",
+	browserAnnotationSetPins: "browser:annotation-set-pins",
+	browserAnnotationScroll: "browser:annotation-scroll",
+	browserAnnotationCapture: "browser:annotation-capture",
 	// ===== 用量统计（usage-stats） =====
 	usageStatsDetect: "usage-stats:detect",
 	usageStatsRefresh: "usage-stats:refresh",

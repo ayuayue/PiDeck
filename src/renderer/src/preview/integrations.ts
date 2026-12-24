@@ -33,6 +33,12 @@ export function createIntegrationsPreview(): Pick<PiDesktopApi, "feishu" | "brow
 		browser: {
 			openExternal: async () => {},
 			stageHtmlPreview: async () => null,
+			annotation: {
+				inspect: async () => ({ ok: false as const, code: "browser_not_open" as const, message: "预览模式不支持" }),
+				setPins: async () => ({ ok: false as const, code: "browser_not_open" as const, message: "预览模式不支持" }),
+				scrollAt: async () => ({ ok: false as const, code: "browser_not_open" as const, message: "预览模式不支持" }),
+				capture: async () => ({ ok: false as const, code: "browser_not_open" as const, message: "预览模式不支持" }),
+			},
 		},
 		wechat: {
 			snapshot: async () => ({ ok: false, message: "预览模式不支持" }),

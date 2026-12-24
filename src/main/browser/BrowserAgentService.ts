@@ -2,6 +2,7 @@ import type { WebContents } from "electron";
 import { BrowserController } from "./BrowserController";
 import { BrowserGuestRegistry } from "./BrowserGuestRegistry";
 import { BrowserCdpSession } from "./cdpSession";
+import { BrowserAnnotationService } from "./BrowserAnnotationService";
 import { captureBrowserScreenshot } from "./browserScreenshot";
 import { CuaGate, type CuaApprovalRequest, type CuaApprovalResponse } from "../cua/CuaGate";
 
@@ -29,6 +30,8 @@ export class BrowserAgentService {
 	private readonly cdp = new BrowserCdpSession();
 	readonly gate: CuaGate;
 	readonly controller: BrowserController;
+	/** 用户侧元素批注：复用同一 guest registry / CDP 租约，不依赖 browserAgentEnabled。 */
+	readonly annotations: BrowserAnnotationService;
 
 	constructor(deps: BrowserAgentServiceDeps) {
 		this.registry = new BrowserGuestRegistry({
@@ -44,6 +47,7 @@ export class BrowserAgentService {
 			gate: this.gate,
 			capture: captureBrowserScreenshot,
 		});
+		this.annotations = new BrowserAnnotationService({ registry: this.registry, cdp: this.cdp });
 	}
 
 	/** did-attach-webview 时调用；重复 attach 幂等。 */

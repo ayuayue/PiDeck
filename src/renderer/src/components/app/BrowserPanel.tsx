@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Home, Maximize2, Minus, Plus, RefreshCw, Smartphone, Tablet, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Home, Maximize2, MessageSquarePlus, Minus, Plus, RefreshCw, Smartphone, Tablet, X } from "lucide-react";
 import { browserHtmlPreviewFileName } from "../../../../shared/htmlPreview";
+import { isAllowedLocalFileHtmlUrl, windowsPathToFileUrl } from "../../../../shared/browserLocalFile";
+import { showNotice } from "../../utils/notice";
 import { t } from "../../i18n";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { Button } from "../ui-shadcn/button";
 import { Input } from "../ui-shadcn/input";
 import { useBrowserTabCloseShortcut } from "./useBrowserTabCloseShortcut";
+import { BrowserLoadErrorOverlay } from "./BrowserLoadErrorOverlay";
+import { BrowserAnnotationSurface } from "./browserAnnotation/BrowserAnnotationSurface";
+import { useBrowserAnnotations } from "./browserAnnotation/useBrowserAnnotations";
+import { clearAnnotationTab } from "./browserAnnotation/browserAnnotationStorage";
 
 // Button 收口状态（P0）：工具栏/导航/UA 菜单按钮已换 shadcn Button（ghost/outline + 原尺寸 class 保留）。
 // 保留原生：.browser-tab-close（16px 微型关闭钮，Button 最小档 icon-xs 24px 无法替代）。
@@ -132,6 +138,7 @@ export function BrowserPanel(props: {
 	const [device, setDevice] = useState<DeviceType>(() => moduleState.device);
 	// 主框架加载失败（DNS/SSL/超时等非 -3）：显示错误页替代空白 webview，附重试
 	const [loadError, setLoadError] = useState<{ code: number; description: string; url: string } | null>(null);
+	const annotation = useBrowserAnnotations({ webviewRef, tabId: activeTabId, url, device, fullscreen: Boolean(props.isFullscreen), disabled: isLoading || Boolean(loadError) || url === DEFAULT_HOME || !activeTabId });
 
 	const persistTabs = useCallback((nextTabs: TabEntry[], nextActiveId: string | null) => {
 		moduleState.tabs = nextTabs;
@@ -251,11 +258,11 @@ export function BrowserPanel(props: {
 			const evt = event as unknown as WebviewEvent<"new-window">;
 			// 始终阻止默认弹窗行为，由我们接管分发
 			evt.preventDefault();
-			if (evt.url.startsWith("http://") || evt.url.startsWith("https://")) {
-				// 页面内 target="_blank" 或 window.open 链接在浏览器新 tab 中打开
+			if (/^https?:\/\//i.test(evt.url) || isAllowedLocalFileHtmlUrl(evt.url)) {
+				// 页面内 target="_blank" 或 window.open 链接在浏览器新 tab 中打开（HTTP(S) 或本地 HTML 文件）
 				navigateTo(evt.url);
 			} else {
-				// 非 http 协议（mailto: 等）走系统默认浏览器
+				// 非 http / 本地 HTML 协议（mailto: 等）走系统默认浏览器
 				void window.piDesktop.browser.openExternal(evt.url);
 			}
 		};
@@ -289,10 +296,17 @@ export function BrowserPanel(props: {
 
 	const navigate = useCallback(
 		(targetUrl?: string) => {
-			let finalUrl = targetUrl ?? inputValue.trim();
+			let finalUrl = (targetUrl ?? inputValue).trim();
 			if (!finalUrl) return;
-			if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(finalUrl)) {
+			const winFileUrl = windowsPathToFileUrl(finalUrl);
+			if (winFileUrl) {
+				finalUrl = winFileUrl;
+			} else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(finalUrl)) {
 				finalUrl = `https://${finalUrl}`;
+			}
+			if (/^file:/i.test(finalUrl) && !isAllowedLocalFileHtmlUrl(finalUrl)) {
+				showNotice(t("browser.localFileNotAllowed"), 5000, "warning");
+				return;
 			}
 			// 面板刚挂载、webview 未 dom-ready 时 loadUrl 会静默丢弃——用户敲的地址无声丢失。
 			// 复用外部导航的 pendingNavigate 队列：就绪后自动补导航（e2e 实测单次回车不可靠）。
@@ -370,9 +384,11 @@ export function BrowserPanel(props: {
 			const current = moduleState.tabs;
 			if (!current.some((tab) => tab.id === tabId)) return;
 			if (current.length <= 1) {
-				// 关闭最后一个 tab：清空 moduleState 与本地 tabs 状态，避免旧 tab 残留显示
+				// 关闭最后一个 tab：清空 moduleState、批注缓存与本地 tabs 状态，避免旧 tab 残留显示
 				// （onClose 触发的 state 更新可能是同值 no-op，React 会跳过重渲染，必须显式同步）。
 				// onClose 语义 = 关闭整个浏览器面板：抽屉模式收起侧边栏，全屏模式退出全屏并收起侧边栏。
+				for (const tab of current) clearAnnotationTab(tab.id);
+				void window.piDesktop.browser.annotation.setPins({ pins: [] }).catch(() => {});
 				moduleState.tabs = [];
 				moduleState.activeTabId = null;
 				pendingNavigateUrl = null;
@@ -381,6 +397,7 @@ export function BrowserPanel(props: {
 				onClose?.();
 				return;
 			}
+			clearAnnotationTab(tabId);
 			const index = current.findIndex((tab) => tab.id === tabId);
 			const nextTabs = current.filter((tab) => tab.id !== tabId);
 			let nextActiveId = moduleState.activeTabId;
@@ -528,6 +545,19 @@ export function BrowserPanel(props: {
 						))}
 					</DropdownMenuContent>
 				</DropdownMenu>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					className={`size-7 rounded-md ${annotation.phase !== "idle" ? "bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-strong)] hover:text-white" : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"} disabled:opacity-30`}
+					disabled={isLoading || Boolean(loadError) || url === DEFAULT_HOME || !activeTabId}
+					onClick={annotation.togglePicking}
+					title={annotation.phase !== "idle" ? t("browser.annotation.exit") : t("browser.annotation.toggle")}
+					aria-pressed={annotation.phase !== "idle"}
+					data-testid="browser-annotation-toggle"
+				>
+					<MessageSquarePlus size={14} aria-hidden="true" />
+				</Button>
 				{props.isFullscreen ? (
 					<>
 						<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" onClick={onMinimize} title={t("browser.minimize")}>
@@ -554,29 +584,16 @@ export function BrowserPanel(props: {
 					className="browser-webview"
 					src={initialTab.url}
 				/>
-				{loadError && (
-					<div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-bg-page px-6 text-center" role="alert">
-						<TriangleAlert className="text-text-secondary" size={28} aria-hidden="true" />
-						<div className="text-sm font-medium text-text-primary">{t("browser.loadFailedTitle")}</div>
-						<div className="max-w-md break-all text-xs text-text-tertiary" title={browserHtmlPreviewFileName(loadError.url) ?? loadError.url}>
-							{browserHtmlPreviewFileName(loadError.url) ?? loadError.url}
-							{loadError.description ? <span className="ml-1 text-text-quaternary">({loadError.description})</span> : null}
-						</div>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							className="h-7 gap-1 px-2 text-xs"
-							onClick={() => {
-								setLoadError(null);
-								webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.reload();
-							}}
-						>
-							<RefreshCw size={12} aria-hidden="true" />
-							{t("common.retry")}
-						</Button>
-					</div>
-				)}
+				{loadError ? (
+					<BrowserLoadErrorOverlay
+						error={loadError}
+						onRetry={() => {
+							setLoadError(null);
+							webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.reload();
+						}}
+					/>
+				) : null}
+				<BrowserAnnotationSurface annotation={annotation} webviewRef={webviewRef} layoutKey={`${activeTabId ?? ""}:${device}:${url}:${Boolean(props.isFullscreen)}`} />
 			</div>
 		</div>
 	);

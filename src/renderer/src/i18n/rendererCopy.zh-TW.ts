@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 7f4a83e7d533043b8494bc603e56563c246e89238a75b62e920e7694b64b2fe5（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: ea8ab109d449b09a02c1e2f69670ca3485c02f210bf61a11eeb236ef9627a286（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -8740,4 +8740,40 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.storage.clearAllButton": "清理全部日誌",
 	"settings.storage.clearLocalStorageButton": "清理介面快取",
 	"diagnostic.retryToastTitle": "自動重試",
+	"browser.localFileNotAllowed": "只支援通過 file:// 開啟本地 .html / .htm / .xhtml 檔案",
+	"browser.annotation.toggle": "批註頁面元素",
+	"browser.annotation.exit": "退出批註",
+	"browser.annotation.overlayLabel": "批註頁面選擇層",
+	"browser.annotation.hint": "點選元素選擇；拖拽框選區域；↑↓ 切換父子元素；Enter 批註當前元素；Esc 退出",
+	"browser.annotation.commentTitleElement": "批註元素",
+	"browser.annotation.commentTitleRegion": "批註區域",
+	"browser.annotation.commentPlaceholder": "這個元素哪裡不對，或者希望怎麼改？",
+	"browser.annotation.attachScreenshot": "附上區域性截圖（含編號）",
+	"browser.annotation.attachScreenshotHint": "預設不附帶；擷取當前視口內的目標區域性，傳送前可在輸入框移除",
+	"browser.annotation.cancel": "取消",
+	"browser.annotation.save": "儲存批註",
+	"browser.annotation.saving": "儲存中…",
+	"browser.annotation.commentRequired": "請先寫下批註內容",
+	"browser.annotation.screenshotFailed": "批註已儲存，但截圖失敗，未附帶截圖",
+	"browser.annotation.trayTitle": "頁面批註",
+	"browser.annotation.trayCollapse": "收起批註列表",
+	"browser.annotation.trayExpand": "展開批註列表",
+	"browser.annotation.clear": "清空",
+	"browser.annotation.noSession": "請先開啟或建立一個會話，再把批註加入對話",
+	"browser.annotation.adding": "加入中…",
+	"browser.annotation.addToChat": "加入對話",
+	"browser.annotation.stale": "目標已變化，請重新選擇",
+	"browser.annotation.screenshotAlt": "批註目標區域性截圖",
+	"browser.annotation.reveal": "定位到頁面元素",
+	"browser.annotation.edit": "編輯批註",
+	"browser.annotation.saveEdit": "完成",
+	"browser.annotation.delete": "刪除批註",
+	"browser.annotation.noUsable": "當前批註都已失效，無法加入對話；請清空後重新選擇。",
+	"browser.annotation.pageChanged": "頁面已變化，未傳送的批註已清空",
+	"browser.annotation.inspectFailed": "讀取頁面元素失敗，請稍後重試",
+	"browser.annotation.emptySelection": "這裡沒有可批註的元素，試試拖拽框選區域",
+	"browser.annotation.added": "已把 {count} 條批註加入當前會話草稿",
+	"browser.annotation.addedSkippedImages": "已加入草稿；附件總大小接近上限，{count} 張截圖未附帶",
+	"browser.annotation.chipLabel": "網頁批註 · {target}",
+	"browser.annotation.limitReached": "當前標籤頁批註已達上限（{max} 條），請先加入對話或清理後再繼續",
 };

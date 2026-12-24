@@ -1,4 +1,4 @@
-import { ipcMain, shell, type IpcMainInvokeEvent } from "electron";
+import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { readFile, stat } from "node:fs/promises";
 import { relative } from "node:path";
 import { projectLocatorFromLegacy } from "../../shared/locationAdapters";
@@ -16,6 +16,7 @@ import { expandHomeForFileAccess } from "../fs/homePathExpansion";
 import { openSystemPath } from "../fs/openPath";
 import type { FileIndexService } from "../files/FileIndexService";
 import { registerFilesSystemIpc } from "./filesSystemIpc";
+import type { BrowserAgentService } from "../browser/BrowserAgentService";
 import { createProjectFileReadBoundary, resolveProjectFileReadPath, type ProjectFileReadBoundary } from "../files/projectFileAccess";
 import { parseProjectFileTarget, resolveLocalProjectFileTarget } from "../files/projectFileTarget";
 import { LocalProjectFileBackend } from "../files/LocalProjectFileBackend";
@@ -44,6 +45,9 @@ export type FilesIpcDeps = {
 	getFileIndexService?: () => FileIndexService | null;
 	appLogger: Pick<AppLogger, "info" | "error">;
 	openExternalUrl: (url: string, forceSystem?: boolean) => Promise<void>;
+	/** 内置浏览器批注 IPC 的 sender 校验与晚绑定服务。 */
+	getMainWindow?: () => BrowserWindow | null;
+	getBrowserAgentService?: () => BrowserAgentService | null;
 	/**
 	 * 远端文件读/写的公共入口（T6）：目录页与批量存在性都走只读 fs 面，不经过 entry 令牌。
 	 * 未装配时远端目标返回稳定码，不静默回退到本机；逐条契约见 `files/remoteFilePort.ts`。
@@ -105,8 +109,8 @@ function parseOptionalMaxBytes(value: unknown): number | undefined {
 	return value;
 }
 
-export function registerFilesIpc({ fileSystemService, projectStore, settingsStore, getFileIndexService, appLogger, openExternalUrl, remoteFiles, remoteEntries, wslHelperPool, checkIgnore }: FilesIpcDeps): void {
-	registerFilesSystemIpc({ settingsStore, openExternalUrl });
+export function registerFilesIpc({ fileSystemService, projectStore, settingsStore, getFileIndexService, appLogger, openExternalUrl, getMainWindow, getBrowserAgentService, remoteFiles, remoteEntries, wslHelperPool, checkIgnore }: FilesIpcDeps): void {
+	registerFilesSystemIpc({ settingsStore, openExternalUrl, getMainWindow, getBrowserAgentService });
 	/**
 	 * 公共写面的统一信封（P1-1）：成功 `opOk`，失败用稳定码 + 由闭集推出的 `outcome`。
 	 * 不再把 Error 抛给 renderer 去猜码——`unknown` 在结构上就传得下去，不靠 message 反推。
