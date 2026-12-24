@@ -7,7 +7,7 @@
  */
 import type { AcpTurnWatchdog } from "./acpTurnWatchdog";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
-import { killAcpProcessTree, shutdownAcpProcess } from "./AcpProcessHost";
+import { cleanupAcpProcessDescendants, killAcpProcessTree, shutdownAcpProcess } from "./AcpProcessHost";
 
 /** flush 批处理 + 回合看门狗的定时器收尾；两条停止路径共用。 */
 export function clearAcpRuntimeTimers(runtime: AcpAgentRuntime, watchdog: AcpTurnWatchdog): void {
@@ -20,14 +20,19 @@ export function clearAcpRuntimeTimers(runtime: AcpAgentRuntime, watchdog: AcpTur
 }
 
 /** 立即强杀：握手失败/断线重连/替旧进程时用（进程或连接已死，没有可等的收尾）。 */
-export function killAcpRuntimeProcess(runtime: AcpAgentRuntime, watchdog: AcpTurnWatchdog): void {
+export async function killAcpRuntimeProcess(runtime: AcpAgentRuntime, watchdog: AcpTurnWatchdog): Promise<void> {
 	clearAcpRuntimeTimers(runtime, watchdog);
 	runtime.conn?.close();
 	const proc = runtime.proc;
-	if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+	if (!proc) return;
 	runtime.proc = null;
-	// 进程树击杀(Windows taskkill /T + 兑底 proc.kill)见 AcpProcessHost.killAcpProcessTree。
-	killAcpProcessTree(proc);
+	if (proc.exitCode !== null || proc.signalCode !== null) {
+		// 根进程已退不等于子孙已死（cmd 垫片先退的经典形态）：仍要清扫 Job 成员。
+		cleanupAcpProcessDescendants(proc);
+		return;
+	}
+	// 进程树击杀(Windows Job/TerminateJobObject + 等待 taskkill /T + 兜底 proc.kill)见 AcpProcessHost.killAcpProcessTree。
+	await killAcpProcessTree(proc);
 }
 
 /**
@@ -40,7 +45,8 @@ export async function shutdownAcpRuntimeProcess(runtime: AcpAgentRuntime, watchd
 	clearAcpRuntimeTimers(runtime, watchdog);
 	runtime.conn?.close();
 	const proc = runtime.proc;
-	if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+	if (!proc) return;
+	// 不因 exitCode !== null 早退：交给 shutdownAcpProcess 统一清扫可能残留的 Job 成员。
 	runtime.proc = null;
 	await shutdownAcpProcess(proc, { gracefulExitMs });
 }

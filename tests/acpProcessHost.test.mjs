@@ -80,3 +80,42 @@ test("spawnAcpProcess forwards windowsVerbatimArguments for Windows cmd-shim inv
 	assert.equal(spawnCalls[0].options.windowsHide, true);
 	assert.equal(spawnCalls[0].options.windowsVerbatimArguments, true);
 });
+
+test("spawnAcpProcess binds the spawned child to the kill-on-close Windows Job", () => {
+	const attached = [];
+	let spawnedProc;
+	const { spawnAcpProcess } = loadTsCommonJs("src/main/acp/AcpProcessHost.ts", {
+		stubs: {
+			"node:child_process": {
+				spawn() {
+					spawnedProc = Object.assign(new EventEmitter(), {
+						stdin: new PassThrough(),
+						stdout: new PassThrough(),
+						stderr: new PassThrough(),
+					});
+					return spawnedProc;
+				},
+			},
+			"../process/managedProcessOwner": { managedProcessEnv: (env) => env },
+			"../process/win32ProcessJob": {
+				attachProcessToKillOnCloseJob: (proc) => {
+					attached.push(proc);
+					return true;
+				},
+				terminateProcessJob: () => false,
+			},
+			"./AcpConnection": { AcpConnection: class {} },
+			"../codex/CodexAppServerConnection": { CodexAppServerConnection: class {} },
+		},
+	});
+	const tool = { id: "local", name: "Local ACP", command: "local-acp", args: [], enabled: true };
+	const deps = {
+		piLocator: {
+			createInvocation: (command, args) => ({ command, args, shell: false, pathPrefix: [] }),
+			createProcessEnv: () => ({ PATH: "test" }),
+		},
+	};
+	spawnAcpProcess(tool, "/work", deps);
+	assert.equal(attached.length, 1);
+	assert.equal(attached[0], spawnedProc);
+});

@@ -72,7 +72,9 @@ export function harness(t, cliOptions, depsExtra = {}) {
 						const pid = Number(args?.[1]);
 						const target = procs.find((record) => record.proc.pid === pid && record.proc.exitCode === null);
 						target?.proc.kill();
-						return Object.assign(new EventEmitter(), { pid: 9999, exitCode: 0, kill() {} });
+						const killer = Object.assign(new EventEmitter(), { pid: 9999, exitCode: 0, signalCode: null, kill() {} });
+						setImmediate(() => killer.emit("close", 0, null));
+						return killer;
 					}
 					const record = fakeAgentProcess(t, cliOptions);
 					procs.push(record);

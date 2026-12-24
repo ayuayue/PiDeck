@@ -918,7 +918,8 @@ export class AcpAgentManager implements SessionAgentGateway {
 	}
 
 	private killProcess(runtime: AcpAgentRuntime): void {
-		killAcpRuntimeProcess(runtime, this.turnWatchdog);
+		// 异步整树收尾（Job 终止 + 等待 taskkill），调用方同步语境不等待；退出路径走 shutdownProcess。
+		void killAcpRuntimeProcess(runtime, this.turnWatchdog);
 	}
 
 	private async shutdownProcess(runtime: AcpAgentRuntime): Promise<void> {
