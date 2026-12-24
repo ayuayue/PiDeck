@@ -1,4 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAtom } from "jotai";
+import { sessionStatusRequestedTabAtom } from "../../../atoms/right-sidebar-atoms";
 import { t } from "../../../i18n";
 import { Tabs } from "../../ui-shadcn/tabs";
 import type { RightSidebarStackState } from "../../workspace/RightSidebarStack";
@@ -42,6 +44,7 @@ function saveTab(tab: SessionStatusTab): void {
 export function SessionStatusPanel({ sessionId }: { sessionId: string | undefined }) {
 	const stack = useRightSidebarStack();
 	const [tab, setTab] = useState<SessionStatusTab>(loadTab);
+	const [requestedTab, setRequestedTab] = useAtom(sessionStatusRequestedTabAtom);
 	// 行级展开状态（子代理详情）自持一份，与输入框上方折叠条互不串扰
 	const [collapsedByKey, setCollapsedByKey] = useState<ComposerWidgetCollapsedByKey>({});
 	const layoutValue = useComposerWidgetLayoutValue(collapsedByKey, setCollapsedByKey);
@@ -53,6 +56,12 @@ export function SessionStatusPanel({ sessionId }: { sessionId: string | undefine
 		saveTab(next);
 	}, []);
 	const { collapsed, expand } = stack;
+	useEffect(() => {
+		if (!requestedTab) return;
+		selectTab(requestedTab);
+		setRequestedTab(null);
+		if (collapsed) expand();
+	}, [requestedTab, selectTab, setRequestedTab, collapsed, expand]);
 	// 点已选中的 tab 不会触发 onValueChange，所以展开放在 onClick
 	const handleTriggerClick = useCallback(() => {
 		if (collapsed) expand();

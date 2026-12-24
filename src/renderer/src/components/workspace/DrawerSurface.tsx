@@ -17,6 +17,7 @@ import { LazyWrapper } from "../../hooks/useLazyComponent";
 import { LoaderCircle } from "lucide-react";
 import type { WorkspaceDrawerPanel } from "../../hooks/useWorkspacePanels";
 import { SessionBranchTreePanel } from "../session/branch/SessionBranchTreePanel";
+import { SessionOverviewPanel } from "../session/SessionOverviewPanel";
 import type { RpcLogEntry } from "../../../../shared/types/rpcLog";
 import { sessionPillOf, type SessionFilterPill } from "../../sessionFilterPills";
 import { t } from "../../i18n";
@@ -113,7 +114,18 @@ export interface DrawerFilesPort {
 	onMoveFiles: (sourcePaths: string[], targetDir: string) => void;
 }
 
+export interface DrawerOverviewPort {
+	sessionId?: string;
+	activeProject?: Project;
+	gitBranch?: string | null;
+	topLevelFiles?: readonly FileTreeNode[];
+	enableGit: boolean;
+	onOpenPanel: (panel: WorkspaceDrawerPanel) => void;
+	onOpenSession: (projectId: string, sessionId: string) => void;
+}
+
 export interface DrawerSurfaceProps {
+	overview: DrawerOverviewPort;
 	drawer: WorkspaceDrawerPanel | null;
 	drawerCollapsed: boolean;
 	git: DrawerGitPort;
@@ -129,7 +141,7 @@ export interface DrawerSurfaceProps {
 }
 
 export function DrawerSurface(props: DrawerSurfaceProps) {
-	const { drawer, drawerCollapsed, git, chrome, browser, files, rpcLog, scratchPad, branchTree, sideTask } = props;
+	const { overview, drawer, drawerCollapsed, git, chrome, browser, files, rpcLog, scratchPad, branchTree, sideTask } = props;
 	// 文件抽屉的内容搜索能力按「文件面板所属项目」判定（projectId 的持有者是 git.activeProjectId）；
 	// 远端/WSL 不支持内容检索，由 WorkspaceSurface 下传给搜索 hook 与结果面板，避免无效 IPC。
 	const fileDrawerProject = files.activeProject !== undefined && files.activeProject.id === git.activeProjectId ? files.activeProject : files.projects?.find((project) => project.id === git.activeProjectId);
@@ -138,7 +150,9 @@ export function DrawerSurface(props: DrawerSurfaceProps) {
 	return (
 		<>
 			{/* 工具面板共享抽屉开关；草稿本保留自身编辑工具行。 */}
-			{drawer === "files" && !drawerCollapsed && files.activeProject && isRemoteProject(files.activeProject) ? (
+			{drawer === "overview" && !drawerCollapsed ? (
+				<SessionOverviewPanel sessionId={overview.sessionId} activeProject={overview.activeProject} gitBranch={overview.gitBranch} topLevelFiles={overview.topLevelFiles} enableGit={overview.enableGit} onOpenPanel={overview.onOpenPanel} onOpenSession={overview.onOpenSession} />
+			) : drawer === "files" && !drawerCollapsed && files.activeProject && isRemoteProject(files.activeProject) ? (
 				// 远端项目没有本机文件系统可列：文件抽屉改由远端面板承接（主机连接/root 状态/目录浏览）。
 				// 远端文件点开与本地同一条主路径：进中间栏阅读面（预览/常驻 + contentOpenMode），
 				// 抽屉只做目录导航；行右键「在编辑器中打开」按常驻 tab 开。

@@ -1,4 +1,4 @@
-import { Activity, FolderOpen, GitBranch, Globe, History, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
+import { Activity, FolderOpen, GitBranch, Globe, History, LayoutDashboard, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { type SessionStatusPlacement, placementShowsSidebarPanel } from "../../../../shared/sessionStatusPlacement";
 import { isRemoteProject } from "../../../../shared/projectLocation";
@@ -174,6 +174,14 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 							onClose={toggleRightDrawer}
 							actions={[
 								{
+									id: "overview",
+									label: t("drawer.overview"),
+									icon: <LayoutDashboard size={16} />,
+									active: drawer === "overview",
+									pinned: true,
+									onClick: () => handleToolDrawerAction("overview"),
+								},
+								{
 									id: "files",
 									label: t("app.files"),
 									icon: <FolderOpen size={16} />,
@@ -297,6 +305,17 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 					}
 					drawerContent={(visibleDrawerPanel) => (
 						<DrawerSurface
+							overview={{
+								sessionId: currentSessionId,
+								activeProject,
+								gitBranch: drawerPorts.git.gitInfo.current,
+								topLevelFiles: drawerPorts.files.files,
+								enableGit: settings.enableGitManagement,
+								onOpenPanel: handleToolDrawerAction,
+								onOpenSession: (projectId, sessionId) => {
+									void sessionPaneServices.openSidebarSessionById?.(projectId, sessionId);
+								},
+							}}
 							drawer={visibleDrawerPanel}
 							drawerCollapsed={drawerCollapsed}
 							git={drawerPorts.git}
