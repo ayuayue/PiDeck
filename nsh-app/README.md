@@ -85,6 +85,8 @@ $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 
 nsh check            # TSX 类型检查 + Rust check
 nsh test App.test.tsx  # TSX 无头测试（覆盖三区导航/内容搜索/项目分组/添加目录/分页/只读/快捷键/Enter 发送）
+nsh test Palette.test.tsx  # 命令面板搜索过滤回归测试
+nsh test Features.test.tsx # 设置/ACP 预设/会话导入/权限审批/Git 暂存提交端到端无头测试
 nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
 cd ext\pideck-core; cargo test   # Rust 单元测试（18 passed + 4 个 #[ignore] 开发 smoke：真实会话/索引/导入源/ACP mock 往返）
 ```

@@ -11,6 +11,7 @@ import type {
   ChatState,
   FileEntry,
   GitDiff,
+  GitFile,
   GitStatus,
   HistoryItem,
   HistoryResponse,
@@ -401,6 +402,10 @@ const fixturePresetBase: AcpPresetInfo[] = [
   },
 ];
 let importRecords = 0;
+let fixtureGitFiles: GitFile[] = [
+  { path: "ui/AppShell.tsx", index: " ", worktree: "M", status: "M" },
+  { path: "README.md", index: " ", worktree: "?", status: "?" },
+];
 const fixtureImportSession = {
   source: "codex",
   sessionId: "codex-demo-1",
@@ -738,26 +743,26 @@ const api: PideckApi = {
     return {
       isRepo: true,
       branch: "nsh",
-      clean: false,
-      files: [
-        { path: "ui/AppShell.tsx", index: " ", worktree: "M", status: "M" },
-        { path: "README.md", index: " ", worktree: "?", status: "?" },
-      ],
+      clean: fixtureGitFiles.length === 0,
+      files: fixtureGitFiles.map((file) => ({ ...file })),
     };
   },
-  gitStage: async (): Promise<{ ok: boolean; status: GitStatus }> => ({
-    ok: true,
-    status: { isRepo: true, branch: "nsh", clean: true, files: [] },
-  }),
-  gitUnstage: async (): Promise<{ ok: boolean; status: GitStatus }> => ({
-    ok: true,
-    status: { isRepo: true, branch: "nsh", clean: true, files: [] },
-  }),
-  gitCommit: async (): Promise<{ ok: boolean; summary: string; status: GitStatus }> => ({
-    ok: true,
-    summary: "[nsh abc1234] fixture commit",
-    status: { isRepo: true, branch: "nsh", clean: true, files: [] },
-  }),
+  gitStage: async (_projectId, paths): Promise<{ ok: boolean; status: GitStatus }> => {
+    fixtureGitFiles = fixtureGitFiles.map((file) =>
+      paths.includes(file.path) ? { ...file, index: file.status === "?" ? "A" : "M", worktree: " " } : file,
+    );
+    return { ok: true, status: await api.gitStatus("p1") };
+  },
+  gitUnstage: async (_projectId, paths): Promise<{ ok: boolean; status: GitStatus }> => {
+    fixtureGitFiles = fixtureGitFiles.map((file) =>
+      paths.includes(file.path) ? { ...file, index: " ", worktree: file.status === "U" || file.status === "?" ? "?" : "M" } : file,
+    );
+    return { ok: true, status: await api.gitStatus("p1") };
+  },
+  gitCommit: async (_projectId, message): Promise<{ ok: boolean; summary: string; status: GitStatus }> => {
+    fixtureGitFiles = fixtureGitFiles.filter((file) => !(file.index !== " " && file.index !== "?"));
+    return { ok: true, summary: `[nsh fixture] ${message}`, status: await api.gitStatus("p1") };
+  },
   gitDiff: async (_projectId, path = ""): Promise<GitDiff> => {
     if (path === "README.md") {
       return {
@@ -804,6 +809,25 @@ const api: PideckApi = {
     };
   },
   chatSend: async (message) => {
+    if (message.includes("需要审批")) {
+      chatEvents = [
+        { kind: "user_message", id: "u-live", text: message },
+        { kind: "assistant_start", id: "a-live" },
+        { kind: "toolcall_start", id: "t-perm", name: "write_file" },
+        {
+          kind: "permission_request",
+          id: "perm-fixture-1",
+          title: "写入 README.md",
+          toolCall: { toolCallId: "t-perm", title: "写入 README.md", kind: "edit" },
+          options: [
+            { optionId: "allow", name: "Allow", kind: "allow_once" },
+            { optionId: "always", name: "Always", kind: "allow_always" },
+            { optionId: "reject", name: "Reject", kind: "reject_once" },
+          ],
+        },
+      ];
+      return { ok: true };
+    }
     const reply = `已收到：${message}。\n\n- 工具读取完成\n- 步骤已记录`;
     chatEvents = [
       { kind: "user_message", id: "u-live", text: message },
@@ -842,7 +866,23 @@ const api: PideckApi = {
     return { ok: true };
   },
   chatAbort: async () => ({ ok: true }),
-  chatPermission: async () => ({ ok: true }),
+  chatPermission: async (id, optionId) => {
+    if (id === "perm-fixture-1") {
+      chatEvents = [
+        ...chatEvents,
+        { kind: "permission_resolved", id, optionId },
+        { kind: "text_delta", delta: optionId === "reject" ? "审批被拒绝，操作已取消。" : "审批通过，已完成。" },
+        {
+          kind: "assistant_end",
+          id: "a-live",
+          blocks: [{ type: "text", text: optionId === "reject" ? "审批被拒绝，操作已取消。" : "审批通过，已完成。" }],
+          stopReason: "stop",
+        },
+        { kind: "settled", aborted: false },
+      ];
+    }
+    return { ok: true };
+  },
   chatSetModel: async (provider, modelId) => {
     const found = models.find((m) => m.provider === provider && m.id === modelId);
     if (found) liveState = { ...liveState, model: found };

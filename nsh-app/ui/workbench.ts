@@ -742,9 +742,14 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       git.status.set(res);
       if (res.isRepo && res.files.length > 0) {
         const current = git.selectedPath();
-        const keep = current && res.files.some((f) => f.path === current) ? current : res.files[0].path;
-        if (keep !== current) void selectGitFile(keep);
-        else if (!git.diff()) void selectGitFile(keep);
+        const keep = current && res.files.some((f) => f.path === current) ? current : null;
+        if (keep !== current) {
+          git.selectedPath.set(keep);
+          git.diff.set("");
+          git.diffError.set("");
+        } else if (keep && !git.diff()) {
+          void selectGitFile(keep);
+        }
       } else {
         git.selectedPath.set(null);
         git.diff.set("");
@@ -769,11 +774,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       const current = git.selectedPath();
       if (current && res.status.isRepo && res.status.files.some((file) => file.path === current)) {
         void selectGitFile(current);
-      } else if (res.status.isRepo && res.status.files.length > 0) {
-        void selectGitFile(res.status.files[0].path);
       } else {
         git.selectedPath.set(null);
         git.diff.set("");
+        git.diffError.set("");
       }
       void refreshFiles();
     } catch (e) {

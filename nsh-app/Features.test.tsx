@@ -1,0 +1,63 @@
+import { expect, open, test } from "nsh/test";
+
+test("settings, imports, permissions and git flows work end to end", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
+
+  // 新会话发送触发 ACP 权限请求 → 确认卡片 → 允许本次 → 回合继续并结算
+  await app.keyboard.press("mod+n");
+  await app.waitUntil(() => app.texts().includes("开始一个新会话"));
+  await app.type("text:在 Alpha 里给 pi 发指令…（Enter 发送）", "需要审批");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("需要你的确认")), { timeout: 4000 });
+  expect(app.texts()).toContain("写入 README.md");
+  expect(app.texts()).toContain("允许本次");
+  expect(app.texts()).toContain("始终允许");
+  expect(app.texts()).toContain("拒绝");
+  await app.press("label:允许本次");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("审批通过，已完成。")), { timeout: 4000 });
+  await app.waitUntil(() => !app.texts().some((text) => text.includes("需要你的确认")), { timeout: 4000 });
+
+  // 设置：Ctrl+, 打开单页设置；ACP 预设库添加首个预设 → 已添加工具并设为默认
+  await app.keyboard.press("mod+,");
+  await app.waitUntil(() => app.shows("label:关闭设置"));
+  expect(app.texts()).toContain("ACP 工具");
+  await app.press("设置分类 ACP 工具");
+  await app.waitUntil(() => app.texts().includes("预设库 · 2"));
+  await app.press("ACP 预设库");
+  await app.waitUntil(() => app.texts().includes("Claude Agent"));
+  await app.press("label:添加 >> nth=0");
+  await app.waitUntil(() => app.texts().includes("已添加 · 1"), { timeout: 4000 });
+  expect(app.texts()).toContain("已添加 Claude Agent");
+  await app.press("已添加的 ACP 工具");
+  await app.waitUntil(() => app.texts().includes("Claude Agent"));
+  expect(app.texts()).toContain("默认");
+  expect(app.texts()).toContain("npx -y @agentclientprotocol/claude-agent-acp");
+
+  // 设置：会话导入扫描 Codex → 夹具外部会话 → 导入报告
+  await app.press("设置分类 会话导入");
+  await app.waitUntil(() => app.texts().includes("扫描会话"));
+  await app.press("扫描会话");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("找到 1 个会话")), { timeout: 4000 });
+  expect(app.texts()).toContain("夹具外部会话");
+  await app.press("label:导入所选 (1)");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("导入完成：成功 1 个")), { timeout: 4000 });
+
+  // 关闭设置，打开 Git 面板：全部暂存 → 提交 → 干净
+  await app.press("关闭设置");
+  await app.waitUntil(() => !app.shows("label:关闭设置"));
+  await app.press("Git");
+  await app.waitUntil(() => app.texts().includes("全部暂存"), { timeout: 4000 });
+  await app.press("全部暂存");
+  await app.waitUntil(() => app.texts().includes("已暂存 2 项"), { timeout: 4000 });
+  await app.type("text:提交信息，例如：feat: 完成 Git 暂存与提交", "fixture: commit all");
+  await app.press("提交");
+  await app.waitUntil(() => app.texts().includes("干净"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("fixture: commit all")), { timeout: 4000 });
+});
