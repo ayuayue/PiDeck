@@ -19,15 +19,24 @@ import {
   type SearchResult,
   type Session,
   type SettingsResponse,
+  type TerminalCreateResponse,
+  type TerminalPollResponse,
+  type TerminalShellInfo,
+  type TerminalTabInfo,
   type ToolBlock,
   type UpdateStatus,
   type WorkspaceDevice,
 } from "./api";
 
 export type ViewMode = "home" | "new" | "session";
-export type DrawerTab = "files" | "git" | "context";
+export type DrawerTab = "files" | "git" | "terminal" | "context";
 export type WorkspaceScope = "activity" | "chat" | "projects";
 export type SettingsCategory = "general" | "acp" | "imports" | "data" | "update" | "about";
+
+export interface TerminalTabState extends TerminalTabInfo {
+  output: string;
+  cursor: number;
+}
 
 export interface SessionGroup {
   key: "today" | "yesterday" | "week" | "older";
@@ -229,6 +238,33 @@ export interface Workbench {
   discardFiles: (paths: string[]) => Promise<void>;
   discardAllChanges: () => Promise<void>;
 
+  watch: {
+    enabled: Signal<boolean>;
+    lastCheckedAt: Signal<number>;
+    truncated: Signal<boolean>;
+  };
+  terminal: {
+    tabs: Signal<TerminalTabState[]>;
+    activeId: Signal<string | null>;
+    loading: Signal<boolean>;
+    error: Signal<string>;
+    shells: Signal<TerminalShellInfo[]>;
+    defaultShell: Signal<string>;
+    shellPickerOpen: Signal<boolean>;
+    draft: Signal<string>;
+  };
+  terminalTabs: () => TerminalTabState[];
+  activeTerminal: () => TerminalTabState | null;
+  ensureTerminal: () => Promise<void>;
+  newTerminal: (shell?: string) => Promise<void>;
+  selectTerminal: (id: string) => void;
+  sendTerminal: (command: string) => Promise<void>;
+  stopTerminal: (id?: string) => Promise<void>;
+  restartTerminal: (id?: string) => Promise<void>;
+  closeTerminal: (id: string) => Promise<void>;
+  clearTerminal: (id?: string) => void;
+  toggleTerminalShellPicker: () => void;
+
   paletteOpen: Signal<boolean>;
   picker: Signal<"project" | "model" | "thinking" | null>;
   toast: Signal<{ text: string; tone: "info" | "danger" | "success" } | null>;
@@ -428,6 +464,21 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     busy: signal(""),
     error: signal(""),
     notice: signal(""),
+  };
+  const watchState = {
+    enabled: signal(true),
+    lastCheckedAt: signal(0),
+    truncated: signal(false),
+  };
+  const terminal = {
+    tabs: signal<TerminalTabState[]>([]),
+    activeId: signal<string | null>(null),
+    loading: signal(false),
+    error: signal(""),
+    shells: signal<TerminalShellInfo[]>([]),
+    defaultShell: signal(""),
+    shellPickerOpen: signal(false),
+    draft: signal(""),
   };
 
   async function reloadSettings() {
@@ -830,6 +881,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         ? current
         : (response.projects.find((p) => p.kind !== "chat")?.id ?? response.projects[0]?.id ?? null);
       if (next !== current) {
+        stashTerminal(current);
+        resetWatchBaseline();
         selectedProjectId.set(next);
         selectedSessionId.set(null);
         newSessionMode.set(false);
@@ -842,9 +895,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         resetProjectPanels();
       }
       status.set("ready");
+      startWatch();
       if (next) {
         await loadSessionsFor(next);
         if (drawerOpen()) refreshProjectPanels();
+        void pollWatch();
+        if (drawerOpen() && drawerTab() === "terminal") void ensureTerminal();
       } else {
         sessions.set([]);
         sessionTotal.set(0);
@@ -1178,6 +1234,468 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     refreshFiles();
     void refreshGit();
   }
+
+  // ---------- 工作区自动刷新 ----------
+  const WATCH_INTERVAL_MS = 3000;
+  let watchTimer: any = undefined;
+  let watchBusy = false;
+  let watchKeys = { projectId: "", filesKey: "", gitKey: "", sessionsKey: "" };
+
+  function resetWatchBaseline() {
+    watchKeys = { projectId: "", filesKey: "", gitKey: "", sessionsKey: "" };
+    watchState.lastCheckedAt.set(0);
+    watchState.truncated.set(false);
+  }
+
+  function startWatch() {
+    if (watchTimer !== undefined) return;
+    watchTimer = setInterval(() => {
+      void pollWatch();
+    }, WATCH_INTERVAL_MS);
+  }
+
+  function stopWatch() {
+    if (watchTimer !== undefined) {
+      clearInterval(watchTimer);
+      watchTimer = undefined;
+    }
+  }
+
+  async function softRefreshFiles(projectId: string): Promise<boolean> {
+    // 用户正在手动展开/预览时让路，保留旧指纹下个周期重试。
+    if (files.loadingDir() || files.loadingFile()) return false;
+    const expandedPaths = Object.entries(files.expanded()).filter(([, open]) => open).map(([path]) => path);
+    const nextTree: Record<string, FileEntry[]> = {};
+    try {
+      const rootRes = await api.fileTree(projectId, "");
+      if (selectedProjectId() !== projectId) return true;
+      nextTree[""] = rootRes.entries;
+      for (const dir of expandedPaths) {
+        try {
+          const res = await api.fileTree(projectId, dir);
+          if (selectedProjectId() !== projectId) return true;
+          nextTree[dir] = res.entries;
+        } catch {
+          if (selectedProjectId() !== projectId) return true;
+        }
+      }
+      if (selectedProjectId() !== projectId) return true;
+      const nextExpanded = { ...files.expanded() };
+      for (const dir of expandedPaths) {
+        if (!(dir in nextTree)) delete nextExpanded[dir];
+      }
+      files.tree.set(nextTree);
+      files.expanded.set(nextExpanded);
+      files.error.set("");
+      const previewPath = files.previewPath();
+      if (previewPath) {
+        try {
+          const content = await api.fileRead(projectId, previewPath);
+          if (selectedProjectId() === projectId && files.previewPath() === previewPath) {
+            files.preview.set(content);
+            files.fileError.set("");
+          }
+        } catch (e) {
+          if (selectedProjectId() === projectId && files.previewPath() === previewPath) {
+            files.preview.set(null);
+            files.fileError.set(errorMessage(e));
+          }
+        }
+      }
+      return true;
+    } catch (e) {
+      if (selectedProjectId() === projectId) files.error.set(errorMessage(e));
+      return true;
+    }
+  }
+
+  async function pollWatch() {
+    if (watchBusy || !watchState.enabled() || status() !== "ready") return;
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    watchBusy = true;
+    try {
+      const sig = await api.projectWatch(projectId);
+      if (selectedProjectId() !== projectId || !watchState.enabled()) return;
+      watchState.lastCheckedAt.set(Date.now());
+      watchState.truncated.set(!!sig.truncated);
+      if (watchKeys.projectId !== projectId) {
+        watchKeys = { projectId, filesKey: sig.filesKey, gitKey: sig.gitKey, sessionsKey: sig.sessionsKey };
+        return;
+      }
+      const filesChanged = sig.filesKey !== watchKeys.filesKey;
+      const gitChanged = sig.gitKey !== watchKeys.gitKey;
+      const sessionsChanged = sig.sessionsKey !== watchKeys.sessionsKey;
+      if (!filesChanged && !gitChanged && !sessionsChanged) return;
+      watchKeys = { projectId, filesKey: sig.filesKey, gitKey: sig.gitKey, sessionsKey: sig.sessionsKey };
+
+      if (filesChanged) {
+        const refreshed = await softRefreshFiles(projectId);
+        if (!refreshed) watchKeys.filesKey = "";
+      }
+      if (selectedProjectId() !== projectId) return;
+
+      if (gitChanged || filesChanged) {
+        const needGit = gitChanged || (filesChanged && (drawerOpen() || git.status() !== null));
+        if (needGit) {
+          await refreshGit(true);
+          if (selectedProjectId() !== projectId) return;
+          const selectedPath = git.selectedPath();
+          if (selectedPath) void selectGitFile(selectedPath);
+        }
+      }
+
+      if (sessionsChanged && selectedProjectId() === projectId) {
+        await loadSessionsFor(projectId, true);
+        void loadGlobalAndPinned();
+        void loadChatSessions();
+      }
+    } catch {
+      // 轮询失败静默处理，下个周期重试。
+    } finally {
+      watchBusy = false;
+    }
+  }
+
+  // ---------- 内置终端 ----------
+  const TERMINAL_POLL_MS = 140;
+  let terminalCache: Record<string, { tabs: TerminalTabState[]; activeId: string | null }> = {};
+  let terminalTimer: any = undefined;
+  let terminalPollBusy = false;
+  let terminalShellsPromise: Promise<void> | null = null;
+
+  function terminalBanner(tab: TerminalTabInfo): string {
+    return `PiDeck 终端 · ${tab.shellLabel}\n${tab.cwd}\n`;
+  }
+
+  function makeTerminalTab(tab: TerminalTabInfo, cursor: number): TerminalTabState {
+    return { ...tab, cursor, output: terminalBanner(tab) };
+  }
+
+  function persistTerminal(projectId: string) {
+    if (selectedProjectId() !== projectId) return;
+    const tabs = terminal.tabs();
+    if (tabs.length === 0) delete terminalCache[projectId];
+    else terminalCache[projectId] = { tabs, activeId: terminal.activeId() };
+  }
+
+  function stashTerminal(projectId: string | null) {
+    if (projectId && terminal.tabs().length > 0) {
+      terminalCache[projectId] = { tabs: terminal.tabs(), activeId: terminal.activeId() };
+    }
+    terminal.tabs.set([]);
+    terminal.activeId.set(null);
+    terminal.error.set("");
+    terminal.loading.set(false);
+    terminal.shellPickerOpen.set(false);
+    stopTerminalPolling();
+  }
+
+  function ensureTerminalShells(): Promise<void> {
+    if (terminal.shells().length > 0) return Promise.resolve();
+    if (terminalShellsPromise) return terminalShellsPromise;
+    terminalShellsPromise = api
+      .terminalShells()
+      .then((res) => {
+        terminal.shells.set(res.shells);
+        terminal.defaultShell.set(res.default);
+      })
+      .catch((e) => {
+        terminal.error.set(errorMessage(e));
+      })
+      .finally(() => {
+        terminalShellsPromise = null;
+      });
+    return terminalShellsPromise;
+  }
+
+  function updateTerminalTab(projectId: string, id: string, patch: (tab: TerminalTabState) => TerminalTabState) {
+    if (selectedProjectId() !== projectId) return;
+    const current = terminal.tabs();
+    const index = current.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const next = current.slice();
+    next[index] = patch(current[index]);
+    terminal.tabs.set(next);
+    persistTerminal(projectId);
+  }
+
+  function stopTerminalPolling() {
+    if (terminalTimer !== undefined) {
+      clearInterval(terminalTimer);
+      terminalTimer = undefined;
+    }
+  }
+
+  function startTerminalPolling() {
+    if (terminalTimer !== undefined) return;
+    terminalTimer = setInterval(() => {
+      if (selectedProjectId() && terminal.tabs().some((tab) => tab.running)) void pollTerminals();
+      else stopTerminalPolling();
+    }, TERMINAL_POLL_MS);
+  }
+
+  async function pollTerminals() {
+    if (terminalPollBusy) return;
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    const running = terminal.tabs().filter((tab) => tab.running);
+    if (running.length === 0) {
+      stopTerminalPolling();
+      return;
+    }
+    terminalPollBusy = true;
+    try {
+      await Promise.all(
+        running.map(async (tab) => {
+          try {
+            const res = await api.terminalPoll(tab.id, tab.cursor);
+            if (selectedProjectId() !== projectId) return;
+            updateTerminalTab(projectId, tab.id, (current) => ({
+              ...current,
+              output: res.dropped ? terminalBanner(current) + res.data : current.output + res.data,
+              cursor: res.cursor,
+              running: res.running,
+              exitCode: res.exitCode,
+            }));
+          } catch (e) {
+            if (selectedProjectId() !== projectId) return;
+            updateTerminalTab(projectId, tab.id, (current) => ({
+              ...current,
+              running: false,
+              output: current.output + `\n[连接终端失败] ${errorMessage(e)}\n`,
+            }));
+          }
+        }),
+      );
+      if (selectedProjectId() === projectId && !terminal.tabs().some((tab) => tab.running)) stopTerminalPolling();
+    } finally {
+      terminalPollBusy = false;
+    }
+  }
+
+  async function pollTerminalOnce(projectId: string, id: string) {
+    const target = terminal.tabs().find((tab) => tab.id === id);
+    if (!target) return;
+    try {
+      const res = await api.terminalPoll(id, target.cursor);
+      if (selectedProjectId() !== projectId) return;
+      updateTerminalTab(projectId, id, (current) => ({
+        ...current,
+        output: res.dropped ? terminalBanner(current) + res.data : current.output + res.data,
+        cursor: res.cursor,
+        running: res.running,
+        exitCode: res.exitCode,
+      }));
+    } catch (e) {
+      if (selectedProjectId() !== projectId) return;
+      updateTerminalTab(projectId, id, (current) => ({
+        ...current,
+        running: false,
+        output: current.output + `\n[连接终端失败] ${errorMessage(e)}\n`,
+      }));
+    }
+  }
+
+  async function ensureTerminal() {
+    const projectId = selectedProjectId();
+    if (!projectId) {
+      terminal.error.set("请先选择一个项目");
+      return;
+    }
+    if (terminal.loading()) return;
+    const cached = terminalCache[projectId];
+    if (cached && cached.tabs.length > 0) {
+      const active = cached.activeId && cached.tabs.some((tab) => tab.id === cached.activeId) ? cached.activeId : cached.tabs[0].id;
+      terminal.tabs.set(cached.tabs);
+      terminal.activeId.set(active);
+      terminal.error.set("");
+      persistTerminal(projectId);
+      startTerminalPolling();
+      void pollTerminals();
+      return;
+    }
+    terminal.loading.set(true);
+    terminal.error.set("");
+    try {
+      await ensureTerminalShells();
+      const project = selectedProject();
+      if (!project) throw new Error("未找到当前项目");
+      if (project.kind === "chat" || !project.path.trim()) throw new Error("当前项目没有本地工作目录，无法打开终端");
+      const res = await api.terminalList(projectId);
+      if (selectedProjectId() !== projectId) return;
+      let tabs = res.tabs.map((tab) => makeTerminalTab(tab, 0));
+      let activeId = tabs[0]?.id ?? null;
+      if (tabs.length === 0) {
+        const created = await api.terminalCreate(projectId);
+        if (selectedProjectId() !== projectId) {
+          void api.terminalClose(created.tab.id).catch(() => undefined);
+          return;
+        }
+        tabs = [makeTerminalTab(created.tab, created.cursor)];
+        activeId = tabs[0].id;
+      }
+      terminal.tabs.set(tabs);
+      terminal.activeId.set(activeId);
+      persistTerminal(projectId);
+      startTerminalPolling();
+      void pollTerminals();
+    } catch (e) {
+      if (selectedProjectId() === projectId) {
+        terminal.error.set(errorMessage(e));
+        terminal.tabs.set([]);
+        terminal.activeId.set(null);
+      }
+    } finally {
+      terminal.loading.set(false);
+    }
+  }
+
+  async function newTerminal(shell?: string) {
+    const projectId = selectedProjectId();
+    if (!projectId || terminal.loading()) return;
+    terminal.loading.set(true);
+    terminal.error.set("");
+    terminal.shellPickerOpen.set(false);
+    try {
+      await ensureTerminalShells();
+      const res = await api.terminalCreate(projectId, shell);
+      if (selectedProjectId() !== projectId) {
+        void api.terminalClose(res.tab.id).catch(() => undefined);
+        return;
+      }
+      const tab = makeTerminalTab(res.tab, res.cursor);
+      const next = [...terminal.tabs(), tab];
+      terminal.tabs.set(next);
+      terminal.activeId.set(tab.id);
+      persistTerminal(projectId);
+      startTerminalPolling();
+    } catch (e) {
+      if (selectedProjectId() === projectId) {
+        terminal.error.set(errorMessage(e));
+        showToast(errorMessage(e), "danger");
+      }
+    } finally {
+      terminal.loading.set(false);
+    }
+  }
+
+  function selectTerminal(id: string) {
+    if (!terminal.tabs().some((tab) => tab.id === id)) return;
+    terminal.activeId.set(id);
+    terminal.shellPickerOpen.set(false);
+    const projectId = selectedProjectId();
+    if (projectId) persistTerminal(projectId);
+  }
+
+  async function sendTerminal(command: string) {
+    const projectId = selectedProjectId();
+    const tab = activeTerminal();
+    const text = command.replace(/\r\n/g, "\n").trim();
+    if (!projectId || !tab) return;
+    if (!text) return;
+    if (!tab.running) {
+      showToast("终端进程已退出，请重启终端", "danger");
+      return;
+    }
+    updateTerminalTab(projectId, tab.id, (current) => ({
+      ...current,
+      output: current.output + `❯ ${text}\n`,
+    }));
+    try {
+      await api.terminalInput(tab.id, text);
+      startTerminalPolling();
+    } catch (e) {
+      updateTerminalTab(projectId, tab.id, (current) => ({
+        ...current,
+        output: current.output + `[写入失败] ${errorMessage(e)}\n`,
+      }));
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function stopTerminal(id?: string) {
+    const projectId = selectedProjectId();
+    const tab = id ? terminal.tabs().find((item) => item.id === id) : activeTerminal();
+    if (!projectId || !tab || !tab.running) return;
+    terminal.error.set("");
+    try {
+      const res = await api.terminalStop(tab.id);
+      if (selectedProjectId() !== projectId) return;
+      updateTerminalTab(projectId, tab.id, (current) => ({
+        ...current,
+        ...res.tab,
+        output: current.output,
+        cursor: current.cursor,
+      }));
+      await pollTerminalOnce(projectId, tab.id);
+      showToast("已停止终端");
+    } catch (e) {
+      if (selectedProjectId() === projectId) {
+        terminal.error.set(errorMessage(e));
+        showToast(errorMessage(e), "danger");
+      }
+    }
+  }
+
+  async function restartTerminal(id?: string) {
+    const projectId = selectedProjectId();
+    const tab = id ? terminal.tabs().find((item) => item.id === id) : activeTerminal();
+    if (!projectId || !tab) return;
+    terminal.error.set("");
+    try {
+      const res = await api.terminalRestart(tab.id);
+      if (selectedProjectId() !== projectId) return;
+      updateTerminalTab(projectId, tab.id, () => makeTerminalTab(res.tab, res.cursor));
+      startTerminalPolling();
+      showToast("已重启终端", "success");
+    } catch (e) {
+      if (selectedProjectId() === projectId) {
+        terminal.error.set(errorMessage(e));
+        showToast(errorMessage(e), "danger");
+      }
+    }
+  }
+
+  async function closeTerminal(id: string) {
+    const projectId = selectedProjectId();
+    if (!projectId) return;
+    const current = terminal.tabs();
+    const index = current.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const next = current.filter((tab) => tab.id !== id);
+    let active = terminal.activeId();
+    if (active === id) active = next[Math.min(index, next.length - 1)]?.id ?? null;
+    terminal.tabs.set(next);
+    terminal.activeId.set(active);
+    terminal.error.set("");
+    persistTerminal(projectId);
+    if (next.every((tab) => !tab.running)) stopTerminalPolling();
+    try {
+      await api.terminalClose(id);
+    } catch (e) {
+      if (selectedProjectId() === projectId) terminal.error.set(errorMessage(e));
+    }
+  }
+
+  function clearTerminal(id?: string) {
+    const projectId = selectedProjectId();
+    const tab = id ? terminal.tabs().find((item) => item.id === id) : activeTerminal();
+    if (!projectId || !tab) return;
+    updateTerminalTab(projectId, tab.id, (current) => ({
+      ...current,
+      output: terminalBanner(current),
+    }));
+  }
+
+  function toggleTerminalShellPicker() {
+    const next = !terminal.shellPickerOpen();
+    terminal.shellPickerOpen.set(next);
+    if (next) void ensureTerminalShells();
+  }
+
+  const terminalTabs = computed(() => terminal.tabs());
+  const activeTerminal = computed(() => terminal.tabs().find((tab) => tab.id === terminal.activeId()) ?? null);
 
   // ---------- engine ----------
   function applyChatState(state: ChatState) {
@@ -2002,6 +2520,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   // ---------- navigation ----------
   function selectProject(id: string) {
     if (selectedProjectId() === id && view() === "home") return;
+    stashTerminal(selectedProjectId());
+    resetWatchBaseline();
     selectedProjectId.set(id);
     selectedSessionId.set(null);
     newSessionMode.set(false);
@@ -2024,6 +2544,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     resetProjectPanels();
     void loadSessionsFor(id);
     if (drawerOpen()) refreshProjectPanels();
+    void pollWatch();
+    if (drawerOpen() && drawerTab() === "terminal") void ensureTerminal();
   }
 
   function goHome() {
@@ -2349,14 +2871,17 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (next && selectedProjectId()) {
       if (!files.tree()[""]) void loadDir("");
       if (!git.status()) void refreshGit();
+      if (drawerTab() === "terminal") void ensureTerminal();
     }
   }
 
   function setDrawerTab(tab: DrawerTab) {
     drawerTab.set(tab);
+    terminal.shellPickerOpen.set(false);
     if (!selectedProjectId()) return;
     if (tab === "files" && !files.tree()[""]) void loadDir("");
     if (tab === "git" && !git.status()) void refreshGit();
+    if (tab === "terminal") void ensureTerminal();
   }
 
   function toggleTheme() {
@@ -2465,6 +2990,19 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     pullBranch,
     discardFiles,
     discardAllChanges,
+    watch: watchState,
+    terminal,
+    terminalTabs,
+    activeTerminal,
+    ensureTerminal,
+    newTerminal,
+    selectTerminal,
+    sendTerminal,
+    stopTerminal,
+    restartTerminal,
+    closeTerminal,
+    clearTerminal,
+    toggleTerminalShellPicker,
     paletteOpen,
     picker,
     toast,

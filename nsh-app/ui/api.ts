@@ -437,6 +437,47 @@ export interface ChatPollResponse {
   models: ModelInfo[];
 }
 
+export interface ProjectWatchSignature {
+  filesKey: string;
+  gitKey: string;
+  sessionsKey: string;
+  fileCount: number;
+  truncated: boolean;
+}
+
+export interface TerminalShellInfo {
+  id: string;
+  label: string;
+  available: boolean;
+  default?: boolean;
+}
+
+export interface TerminalTabInfo {
+  id: string;
+  projectId: string;
+  title: string;
+  shell: string;
+  shellLabel: string;
+  cwd: string;
+  running: boolean;
+  exitCode: number | null;
+  startedAt: number;
+}
+
+export interface TerminalCreateResponse {
+  tab: TerminalTabInfo;
+  cursor: number;
+}
+
+export interface TerminalPollResponse {
+  id: string;
+  cursor: number;
+  data: string;
+  running: boolean;
+  exitCode: number | null;
+  dropped: boolean;
+}
+
 export interface PideckApi {
   info(): Promise<AppInfo>;
   projects(): Promise<ProjectsResponse>;
@@ -462,6 +503,15 @@ export interface PideckApi {
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
+  projectWatch(projectId: string): Promise<ProjectWatchSignature>;
+  terminalShells(): Promise<{ shells: TerminalShellInfo[]; default: string }>;
+  terminalList(projectId: string): Promise<{ tabs: TerminalTabInfo[] }>;
+  terminalCreate(projectId: string, shell?: string): Promise<TerminalCreateResponse>;
+  terminalInput(id: string, data: string): Promise<{ ok: boolean }>;
+  terminalPoll(id: string, since: number): Promise<TerminalPollResponse>;
+  terminalStop(id: string): Promise<{ ok: boolean; tab: TerminalTabInfo }>;
+  terminalRestart(id: string): Promise<TerminalCreateResponse>;
+  terminalClose(id: string): Promise<{ ok: boolean }>;
   gitStatus(projectId: string): Promise<GitStatus>;
   gitDiff(projectId: string, path?: string): Promise<GitDiff>;
   gitStage(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
@@ -555,6 +605,16 @@ export const coreApi: PideckApi = {
     }),
   fileTree: (projectId, path = "") => request<FileTreeResponse>("files.tree", { projectId, path }),
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),
+  projectWatch: (projectId) => request<ProjectWatchSignature>("projects.watch", { projectId }),
+  terminalShells: () => request<{ shells: TerminalShellInfo[]; default: string }>("terminal.shells"),
+  terminalList: (projectId) => request<{ tabs: TerminalTabInfo[] }>("terminal.list", { projectId }),
+  terminalCreate: (projectId, shell) =>
+    request<TerminalCreateResponse>("terminal.create", { projectId, ...(shell ? { shell } : {}) }),
+  terminalInput: (id, data) => request<{ ok: boolean }>("terminal.input", { id, data }),
+  terminalPoll: (id, since) => request<TerminalPollResponse>("terminal.poll", { id, since }),
+  terminalStop: (id) => request<{ ok: boolean; tab: TerminalTabInfo }>("terminal.stop", { id }),
+  terminalRestart: (id) => request<TerminalCreateResponse>("terminal.restart", { id }),
+  terminalClose: (id) => request<{ ok: boolean }>("terminal.close", { id }),
   gitStatus: (projectId) => request<GitStatus>("git.status", { projectId }),
   gitDiff: (projectId, path) => request<GitDiff>("git.diff", { projectId, ...(path ? { path } : {}) }),
   gitStage: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.stage", { projectId, paths }),

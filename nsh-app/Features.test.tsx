@@ -371,3 +371,80 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await app.press("label:确认删除");
   await app.waitUntil(() => !app.texts().includes("右键菜单会话"), { timeout: 4000 });
 });
+
+test("terminal drawer runs commands, manages tabs, and file watcher refreshes changed files and git", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
+
+  // 打开终端抽屉：自动创建首个终端标签
+  await app.press("终端");
+  await app.waitUntil(() => app.shows("label:终端标签 终端 1"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck 终端 · PowerShell 7")), { timeout: 4000 });
+  expect(app.shows("label:停止终端进程")).toBe(true);
+  expect(app.texts().some((text) => text.includes("PowerShell 7 · C:\\work\\alpha"))).toBe(true);
+
+  // 执行命令并等待轮询回显输出
+  await app.paste("label:终端命令输入", { text: "version" });
+  expect(app.value("label:终端命令输入")).toBe("version");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0")), { timeout: 4000 });
+  expect(app.value("label:终端命令输入")).toBe("");
+  const transcript = () => app.texts().find((text) => text.includes("PiDeck Terminal Fixture 1.0")) ?? "";
+  expect(transcript()).toContain("❯ version");
+  expect(transcript()).toContain("PiDeck Terminal Fixture 1.0");
+
+  // 停止终端：显示退出码、隐藏停止按钮、禁用输入提示
+  await app.press("label:停止终端进程");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("进程已退出，代码 1")), { timeout: 4000 });
+  await app.waitUntil(() => !app.shows("label:停止终端进程"), { timeout: 4000 });
+  await app.paste("label:终端命令输入", { text: "" });
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已退出，请重启终端")), { timeout: 4000 });
+
+  // 重启终端：清空旧输出并可继续执行
+  await app.press("label:重启终端");
+  await app.waitUntil(() => app.shows("label:停止终端进程"), { timeout: 4000 });
+  expect(app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0"))).toBe(false);
+  await app.paste("label:终端命令输入", { text: "version" });
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0")), { timeout: 4000 });
+
+  // 多标签：从 shell 选择器新建命令提示符终端
+  await app.press("label:选择终端类型");
+  await app.waitUntil(() => app.shows("label:新建 命令提示符 终端"), { timeout: 4000 });
+  await app.press("label:新建 命令提示符 终端");
+  await app.waitUntil(() => app.shows("label:终端标签 终端 2"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("命令提示符 · C:\\work\\alpha")), { timeout: 4000 });
+  expect(app.shows("label:终端标签 终端 1")).toBe(true);
+
+  // 切换回终端 1 并关闭终端 2
+  await app.press("label:终端标签 终端 1");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("PowerShell 7 · C:\\work\\alpha")), { timeout: 4000 });
+  await app.press("label:关闭终端 终端 2");
+  await app.waitUntil(() => !app.shows("label:终端标签 终端 2"), { timeout: 4000 });
+  expect(app.shows("label:终端标签 终端 1")).toBe(true);
+
+  // 终端里写入文件 → 后台文件指纹触发文件树与 Git 自动刷新
+  await app.paste("label:终端命令输入", { text: "echo auto-refresh > auto.txt" });
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("❯ echo auto-refresh > auto.txt")), { timeout: 4000 });
+  await app.press("文件");
+  await app.waitUntil(() => app.shows("label:文件 auto.txt"), { timeout: 9000 });
+  await app.press("Git");
+  await app.waitUntil(() => app.texts().includes("auto.txt"), { timeout: 4000 });
+
+  // 关闭最后一个标签后可从空状态重新创建
+  await app.press("终端");
+  await app.waitUntil(() => app.shows("label:终端标签 终端 1"), { timeout: 4000 });
+  await app.press("label:关闭终端 终端 1");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("当前项目还没有终端标签")), { timeout: 4000 });
+  await app.press("label:打开第一个终端");
+  await app.waitUntil(() => app.shows("label:终端标签 终端 1"), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:停止终端进程"), { timeout: 4000 });
+});

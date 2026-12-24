@@ -1,4 +1,4 @@
-import { Scroll, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View } from "nsh";
 import { Input, Editor, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleAlert,
   Cloud,
+  Eraser,
   FileCode,
   FileJson,
   FileText,
@@ -15,7 +16,11 @@ import {
   GitBranch,
   GitCommit,
   Info,
+  Plus,
   RefreshCw,
+  RotateCcw,
+  Square,
+  Terminal,
   X,
 } from "nsh-icon-lucide";
 import type { FileEntry, GitFile } from "./api";
@@ -204,6 +209,40 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
               <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
                 {project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
               </Text>
+              <View
+                role="button"
+                focusable
+                accessible
+                accessibilityLabel={wb.watch.enabled() ? "自动刷新已开启" : "自动刷新已关闭"}
+                tooltip={tip(p, wb.watch.enabled() ? "自动刷新已开启：每 3 秒检查项目文件、Git 与会话变化" : "自动刷新已关闭，点击开启")}
+                onPress={() => {
+                  const next = !wb.watch.enabled();
+                  wb.watch.enabled.set(next);
+                  wb.showToast(next ? "已开启自动刷新" : "已关闭自动刷新");
+                }}
+                style={{
+                  height: 22,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingHorizontal: 6,
+                  borderRadius: 6,
+                  backgroundColor: wb.watch.enabled() ? p.ash : "transparent",
+                }}
+                hoverStyle={{ backgroundColor: wb.watch.enabled() ? p.ashHover : p.ash }}
+              >
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: wb.watch.enabled() ? p.success : p.mist,
+                  }}
+                />
+                <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.graphite : p.mist }}>
+                  {wb.watch.enabled() ? "自动" : "手动"}
+                </Text>
+              </View>
               <IconButton
                 p={p}
                 icon={RefreshCw}
@@ -1231,6 +1270,423 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
   );
 }
 
+function terminalVisibleOutput(text: string): string {
+  return text.length > 60_000 ? `…（仅显示末尾 60000 字符）\n${text.slice(-60_000)}` : text;
+}
+
+function TerminalTab(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const tabs = wb.terminal.tabs;
+  const active = wb.activeTerminal;
+  const activeId = wb.terminal.activeId;
+  let scrollRef: { scrollToEnd?: (options?: { animated?: boolean }) => void } | null = null;
+
+  effect(() => {
+    const tab = active();
+    const key = `${tab?.id ?? ""}:${tab?.output.length ?? 0}:${tab?.running ? 1 : 0}`;
+    void key;
+    requestAnimationFrame(() => {
+      scrollRef?.scrollToEnd?.({ animated: false });
+    });
+  });
+
+  const submit = () => {
+    const tab = active();
+    if (!tab) return;
+    if (!tab.running) {
+      wb.showToast("终端进程已退出，请重启终端", "danger");
+      return;
+    }
+    const text = wb.terminal.draft();
+    wb.terminal.draft.set("");
+    void wb.sendTerminal(text);
+  };
+
+  return (
+    <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+      {/* 终端标签栏 */}
+      <View
+        style={{
+          height: 34,
+          flexShrink: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingHorizontal: 6,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 3 }}>
+          <Each of={tabs()} key={(tab) => tab.id}>
+            {(item) => {
+              const tab = item();
+              const selected = () => activeId() === tab.id;
+              return (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    height: 24,
+                    maxWidth: 106,
+                    flexShrink: 1,
+                    minWidth: 0,
+                    borderRadius: 6,
+                    backgroundColor: selected() ? p.paper : "transparent",
+                    borderWidth: 1,
+                    borderColor: selected() ? p.hairlineStrong : "transparent",
+                  }}
+                >
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel={`终端标签 ${tab.title}`}
+                    onPress={() => wb.selectTerminal(tab.id)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingLeft: 7,
+                      paddingVertical: 4,
+                    }}
+                    hoverStyle={{ opacity: 0.78 }}
+                  >
+                    <View
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: 3,
+                        flexShrink: 0,
+                        backgroundColor: tab.running ? p.success : p.mist,
+                      }}
+                    />
+                    <Text
+                      style={{
+                        flexShrink: 1,
+                        fontSize: 11,
+                        lineHeight: 15,
+                        fontWeight: selected() ? 600 : 500,
+                        color: selected() ? p.inkStrong : p.graphite,
+                        numberOfLines: 1,
+                      }}
+                    >
+                      {tab.title}
+                    </Text>
+                  </View>
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel={`关闭终端 ${tab.title}`}
+                    onPress={() => void wb.closeTerminal(tab.id)}
+                    style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon icon={X} size={10} style={{ color: p.mist }} />
+                  </View>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+        <IconButton
+          p={p}
+          icon={Plus}
+          size={22}
+          iconSize={13}
+          tooltip="新建终端"
+          accessibilityLabel="新建终端"
+          disabled={wb.terminal.loading()}
+          onPress={() => void wb.newTerminal()}
+        />
+        <IconButton
+          p={p}
+          icon={ChevronDown}
+          size={22}
+          iconSize={11}
+          tooltip="选择终端类型"
+          accessibilityLabel="选择终端类型"
+          active={wb.terminal.shellPickerOpen()}
+          onPress={() => wb.toggleTerminalShellPicker()}
+        />
+      </View>
+
+      {/* 终端类型选择 */}
+      <If when={wb.terminal.shellPickerOpen()}>
+        {() => (
+          <View
+            style={{
+              flexShrink: 0,
+              paddingVertical: 4,
+              borderBottomWidth: 1,
+              borderBottomColor: p.hairline,
+              backgroundColor: p.paper,
+            }}
+          >
+            <Each of={wb.terminal.shells()} key={(shell) => shell.id}>
+              {(item) => {
+                const shell = item();
+                return (
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel={`新建 ${shell.label} 终端`}
+                    onPress={() => {
+                      if (shell.available) void wb.newTerminal(shell.id);
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 7,
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      opacity: shell.available ? 1 : 0.4,
+                    }}
+                    hoverStyle={{ backgroundColor: shell.available ? p.ashHover : "transparent" }}
+                  >
+                    <Icon icon={Terminal} size={12} style={{ color: p.graphite }} />
+                    <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, color: p.inkStrong }}>{shell.label}</Text>
+                    <If when={!!shell.default}>
+                      {() => (
+                        <Pill p={p} tone="neutral">
+                          默认
+                        </Pill>
+                      )}
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        )}
+      </If>
+
+      <If when={!!wb.terminal.error()}>
+        {() => (
+          <View
+            style={{
+              marginHorizontal: 10,
+              marginTop: 8,
+              flexDirection: "row",
+              alignItems: "flex-start",
+              gap: 6,
+              backgroundColor: p.dangerBg,
+              borderRadius: 7,
+              paddingHorizontal: 8,
+              paddingVertical: 6,
+            }}
+          >
+            <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+            <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{wb.terminal.error()}</Text>
+          </View>
+        )}
+      </If>
+
+      {/* 无标签 / 加载中 */}
+      <If when={tabs().length === 0}>
+        {() => (
+          <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", padding: 20, gap: 10 }}>
+            <If
+              when={wb.terminal.loading()}
+              else={
+                <>
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 9,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: p.ash,
+                    }}
+                  >
+                    <Icon icon={Terminal} size={16} style={{ color: p.graphite }} />
+                  </View>
+                  <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite, textAlign: "center" }}>
+                    当前项目还没有终端标签
+                  </Text>
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel="打开第一个终端"
+                    onPress={() => void wb.newTerminal()}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 7,
+                      backgroundColor: p.ink,
+                    }}
+                    hoverStyle={{ opacity: 0.86 }}
+                  >
+                    <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.paper }}>新建终端</Text>
+                  </View>
+                </>
+              }
+            >
+              {() => (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Spinner p={p} size={13} />
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在启动终端…</Text>
+                </View>
+              )}
+            </If>
+          </View>
+        )}
+      </If>
+
+      {/* 当前终端 */}
+      <If when={!!active()}>
+        {() => {
+          const tab = () => active()!;
+          return (
+            <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+              <View
+                style={{
+                  height: 30,
+                  flexShrink: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  paddingLeft: 11,
+                  paddingRight: 6,
+                  backgroundColor: p.canvas,
+                  borderBottomWidth: 1,
+                  borderBottomColor: p.hairline,
+                }}
+              >
+                <Icon icon={Terminal} size={11} style={{ color: tab().running ? p.success : p.mist }} />
+                <Text
+                  style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.graphite, numberOfLines: 1 }}
+                  tooltip={tip(p, `${tab().shellLabel} · ${tab().cwd}`)}
+                >
+                  {tab().shellLabel} · {tab().cwd}
+                </Text>
+                <IconButton
+                  p={p}
+                  icon={Eraser}
+                  size={22}
+                  iconSize={12}
+                  tooltip="清空终端输出"
+                  accessibilityLabel="清空终端输出"
+                  onPress={() => wb.clearTerminal(tab().id)}
+                />
+                <If when={tab().running}>
+                  {() => (
+                    <IconButton
+                      p={p}
+                      icon={Square}
+                      size={22}
+                      iconSize={11}
+                      tooltip="停止终端进程"
+                      accessibilityLabel="停止终端进程"
+                      onPress={() => void wb.stopTerminal(tab().id)}
+                    />
+                  )}
+                </If>
+                <IconButton
+                  p={p}
+                  icon={RotateCcw}
+                  size={22}
+                  iconSize={12}
+                  tooltip="重启终端"
+                  accessibilityLabel="重启终端"
+                  onPress={() => void wb.restartTerminal(tab().id)}
+                />
+              </View>
+
+              <Scroll
+                ref={(ref) => {
+                  scrollRef = ref;
+                }}
+                style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}
+              >
+                <View style={{ paddingHorizontal: 11, paddingTop: 9, paddingBottom: 14 }}>
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      lineHeight: 17,
+                      fontFamily: FONT_MONO,
+                      color: tab().running ? p.charcoal : p.graphite,
+                    }}
+                  >
+                    {terminalVisibleOutput(tab().output)}
+                  </Text>
+                </View>
+              </Scroll>
+
+              <View
+                style={{
+                  flexShrink: 0,
+                  paddingHorizontal: 8,
+                  paddingTop: 7,
+                  paddingBottom: 8,
+                  borderTopWidth: 1,
+                  borderTopColor: p.hairline,
+                  backgroundColor: p.canvasRaised,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: 8,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: tab().running ? p.hairlineStrong : p.hairline,
+                    backgroundColor: p.paper,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontFamily: FONT_MONO,
+                      fontSize: 12,
+                      lineHeight: 16,
+                      color: tab().running ? p.accent : p.mist,
+                    }}
+                  >
+                    ❯
+                  </Text>
+                  <Input
+                    autoFocus
+                    value={wb.terminal.draft()}
+                    onChange={({ value }) => wb.terminal.draft.set(value)}
+                    onSubmit={() => submit()}
+                    submitBehavior="submit"
+                    accessibilityLabel="终端命令输入"
+                    placeholder={tab().running ? "输入命令，Enter 执行" : "进程已退出，点击重启后继续输入"}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      height: 32,
+                      paddingHorizontal: 0,
+                      borderWidth: 0,
+                      backgroundColor: "transparent",
+                      color: p.charcoal,
+                      fontSize: 12,
+                      lineHeight: 17,
+                      fontFamily: FONT_MONO,
+                      placeholderColor: p.mist,
+                      caretColor: p.ink,
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          );
+        }}
+      </If>
+    </View>
+  );
+}
+
 export function Drawer(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
@@ -1238,6 +1694,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
   const tabs: { id: DrawerTab; label: string; icon: any }[] = [
     { id: "files", label: "文件", icon: FolderOpen },
     { id: "git", label: "Git", icon: GitBranch },
+    { id: "terminal", label: "终端", icon: Terminal },
     { id: "context", label: "上下文", icon: Info },
   ];
 
@@ -1323,6 +1780,9 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         </If>
         <If when={tab() === "git"}>
           {() => <GitTab wb={wb} p={p} />}
+        </If>
+        <If when={tab() === "terminal"}>
+          {() => <TerminalTab wb={wb} p={p} />}
         </If>
         <If when={tab() === "context"}>
           {() => <ContextTab wb={wb} p={p} />}

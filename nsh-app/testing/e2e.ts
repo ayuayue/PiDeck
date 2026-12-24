@@ -57,8 +57,8 @@ export interface PideckDriver {
   openSettings(): Promise<void>;
   /** 关闭设置弹窗。 */
   closeSettings(): Promise<void>;
-  /** 打开或切换右侧抽屉标签（文件 / Git / 上下文）。 */
-  openDrawerTab(label: "文件" | "Git" | "上下文"): Promise<void>;
+  /** 打开或切换右侧抽屉标签（文件 / Git / 终端 / 上下文）。 */
+  openDrawerTab(label: "文件" | "Git" | "终端" | "上下文"): Promise<void>;
   /** 断言当前文本包含某段。 */
   expectText(text: string): void;
   /** 断言当前文本不包含某段。 */

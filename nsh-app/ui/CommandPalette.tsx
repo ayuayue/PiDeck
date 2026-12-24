@@ -81,6 +81,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       { id: "action:home", label: "回到项目总览", group: "操作", keywords: ["home", "overview", "zonglan"] },
       { id: "action:files", label: "查看项目文件", group: "操作", keywords: ["files", "tree", "wenjian"] },
       { id: "action:git", label: "查看 Git 变更", group: "操作", keywords: ["git", "diff", "status", "biangeng"] },
+      { id: "action:terminal", label: "打开内置终端", group: "操作", keywords: ["terminal", "shell", "cmd", "pwsh", "zhongduan"] },
       { id: "action:context", label: "查看运行上下文", group: "操作", keywords: ["context", "info", "pi", "shangxiawen"] },
       { id: "action:drawer", label: wb.drawerOpen() ? "关闭右侧抽屉" : "打开右侧抽屉", group: "操作", keywords: ["drawer", "panel", "chouti"] },
       { id: "action:model", label: "切换模型…", group: "操作", keywords: ["model", "moxing"] },
@@ -129,6 +130,9 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       if (!wb.drawerOpen()) wb.toggleDrawer();
     } else if (id === "action:git") {
       wb.setDrawerTab("git");
+      if (!wb.drawerOpen()) wb.toggleDrawer();
+    } else if (id === "action:terminal") {
+      wb.setDrawerTab("terminal");
       if (!wb.drawerOpen()) wb.toggleDrawer();
     } else if (id === "action:context") {
       wb.setDrawerTab("context");

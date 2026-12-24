@@ -23,6 +23,10 @@ import type {
   ProjectGroup,
   Session,
   SettingsResponse,
+  TerminalCreateResponse,
+  TerminalPollResponse,
+  TerminalShellInfo,
+  TerminalTabInfo,
   UpdateRelease,
   UpdateStatus,
 } from "./api";
@@ -547,7 +551,150 @@ function fixtureUpdateWithRelease(): UpdateStatus {
   return fixtureUpdateSnapshot();
 }
 
+const FIXTURE_SHELLS: TerminalShellInfo[] = [
+  { id: "pwsh", label: "PowerShell 7", available: true, default: true },
+  { id: "powershell", label: "Windows PowerShell", available: true },
+  { id: "cmd", label: "命令提示符", available: true },
+];
+
+interface FixtureTerminal {
+  tab: TerminalTabInfo;
+  chunks: string[];
+}
+
+const fixtureTerminals = new Map<string, FixtureTerminal>();
+let fixtureTerminalSeq = 0;
+let fixtureTerminalTitles: Record<string, number> = {};
+let fixtureWatchVersion = 1;
+let fixtureWatch = {
+  filesKey: "files-1",
+  gitKey: "git-1",
+  sessionsKey: "sessions-1",
+  fileCount: 5,
+  truncated: false,
+};
+
+function fixtureShellLabel(shell: string): string {
+  return FIXTURE_SHELLS.find((item) => item.id === shell)?.label ?? "PowerShell 7";
+}
+
+function fixtureProjectPath(projectId: string): string {
+  return projects.find((project) => project.id === projectId)?.path ?? "C:\\work\\fixture";
+}
+
+function fixtureCreateTerminal(projectId: string, shell = "pwsh"): TerminalCreateResponse {
+  if (!FIXTURE_SHELLS.some((item) => item.id === shell)) throw new Error(`不支持的终端类型：${shell}`);
+  fixtureTerminalSeq += 1;
+  const hasOpenTab = [...fixtureTerminals.values()].some((entry) => entry.tab.projectId === projectId);
+  if (!hasOpenTab) fixtureTerminalTitles[projectId] = 0;
+  fixtureTerminalTitles[projectId] = (fixtureTerminalTitles[projectId] ?? 0) + 1;
+  const tab: TerminalTabInfo = {
+    id: `fixture-term-${fixtureTerminalSeq}`,
+    projectId,
+    title: `终端 ${fixtureTerminalTitles[projectId]}`,
+    shell,
+    shellLabel: fixtureShellLabel(shell),
+    cwd: fixtureProjectPath(projectId),
+    running: true,
+    exitCode: null,
+    startedAt: Date.now(),
+  };
+  fixtureTerminals.set(tab.id, { tab, chunks: [] });
+  return { tab: { ...tab }, cursor: 0 };
+}
+
+function fixtureExternalWrite(projectId: string, rawFile: string, content: string) {
+  const file = rawFile.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? rawFile;
+  const root = treeByDir[""];
+  if (root && !root.some((entry) => entry.path === file)) {
+    root.push({ name: file, path: file, isDir: false, size: content.length });
+  }
+  fileContents[file] = content;
+  if (projectId === "p1" && !fixtureGitFiles.some((entry) => entry.path === file)) {
+    fixtureGitFiles = [...fixtureGitFiles, { path: file, status: "?", index: "?", worktree: "?" }];
+  }
+  fixtureWatchVersion += 1;
+  fixtureWatch = {
+    ...fixtureWatch,
+    filesKey: `files-${fixtureWatchVersion}`,
+    gitKey: `git-${fixtureWatchVersion}`,
+    fileCount: fixtureWatch.fileCount + 1,
+  };
+}
+
 const api: PideckApi = {
+  projectWatch: async () => ({ ...fixtureWatch }),
+  terminalShells: async () => ({ shells: FIXTURE_SHELLS, default: "pwsh" }),
+  terminalList: async (projectId) => ({
+    tabs: [...fixtureTerminals.values()].filter((entry) => entry.tab.projectId === projectId).map((entry) => ({ ...entry.tab })),
+  }),
+  terminalCreate: async (projectId, shell) => fixtureCreateTerminal(projectId, shell ?? "pwsh"),
+  terminalInput: async (id, data) => {
+    const entry = fixtureTerminals.get(id);
+    if (!entry) throw new Error("终端不存在或已关闭");
+    if (!entry.tab.running) throw new Error("终端进程已退出，请重启终端");
+    const command = data.trim();
+    const push = (text: string) => entry.chunks.push(text);
+    if (/^exit$/i.test(command)) {
+      entry.tab = { ...entry.tab, running: false, exitCode: 0 };
+      push("\n[进程已退出，代码 0]\n");
+      return { ok: true };
+    }
+    const redirect = command.match(/^(?:echo|Write-Output)\s+(.+?)\s*>\s*([\w./\\-]+)$/i);
+    if (redirect) {
+      const content = redirect[1].replace(/^['"]|['"]$/g, "");
+      fixtureExternalWrite(entry.tab.projectId, redirect[2], `${content}\n`);
+      return { ok: true };
+    }
+    const echo = command.match(/^(?:echo|Write-Output)\s+(.+)$/i);
+    if (echo) {
+      push(`${echo[1].replace(/^['"]|['"]$/g, "")}\n`);
+      return { ok: true };
+    }
+    if (/^(pwd|Get-Location)$/i.test(command)) {
+      push(`${entry.tab.cwd}\n`);
+      return { ok: true };
+    }
+    if (/^version$/i.test(command)) {
+      push("PiDeck Terminal Fixture 1.0\n");
+      return { ok: true };
+    }
+    push(`fixture 终端已执行：${command}\n`);
+    return { ok: true };
+  },
+  terminalPoll: async (id, since): Promise<TerminalPollResponse> => {
+    const entry = fixtureTerminals.get(id);
+    if (!entry) throw new Error("终端不存在或已关闭");
+    const start = Math.min(since, entry.chunks.length);
+    return {
+      id,
+      cursor: entry.chunks.length,
+      data: entry.chunks.slice(start).join(""),
+      running: entry.tab.running,
+      exitCode: entry.tab.exitCode,
+      dropped: since > entry.chunks.length,
+    };
+  },
+  terminalStop: async (id) => {
+    const entry = fixtureTerminals.get(id);
+    if (!entry) throw new Error("终端不存在或已关闭");
+    if (entry.tab.running) {
+      entry.tab = { ...entry.tab, running: false, exitCode: 1 };
+      entry.chunks.push("\n[进程已退出，代码 1]\n");
+    }
+    return { ok: true, tab: { ...entry.tab } };
+  },
+  terminalRestart: async (id) => {
+    const entry = fixtureTerminals.get(id);
+    if (!entry) throw new Error("终端不存在或已关闭");
+    entry.tab = { ...entry.tab, running: true, exitCode: null, startedAt: Date.now() };
+    entry.chunks = [];
+    return { tab: { ...entry.tab }, cursor: 0 };
+  },
+  terminalClose: async (id) => {
+    fixtureTerminals.delete(id);
+    return { ok: true };
+  },
   updaterStatus: async () => fixtureUpdateWithRelease(),
   updaterCheck: async () => {
     const snapshot = fixtureUpdateSnapshot();
