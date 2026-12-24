@@ -32,6 +32,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.github"
 	| "config.mcp.catalog.sentry"
 	| "config.mcp.catalog.supabase"
+	| "config.mcp.catalog.battleTraining"
 	| "config.mcp.catalog.linear"
 	| "config.mcp.catalog.notion"
 	| "config.mcp.catalog.taskade"
@@ -54,6 +55,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.githubHint"
 	| "config.mcp.catalog.sentryHint"
 	| "config.mcp.catalog.supabaseHint"
+	| "config.mcp.catalog.battleTrainingHint"
 	| "config.mcp.catalog.linearHint"
 	| "config.mcp.catalog.notionHint"
 	| "config.mcp.catalog.taskadeHint"
@@ -68,6 +70,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.modelscopeHint"
 	| "config.mcp.catalog.alipayHint"
 	| "config.mcp.catalog.context7Key"
+	| "config.mcp.catalog.battleTrainingKey"
 	| "config.mcp.catalog.githubKey"
 	| "config.mcp.catalog.braveSearchKey"
 	| "config.mcp.catalog.firecrawlKey"
@@ -228,6 +231,18 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://supabase.com/docs/guides/ai-tools/mcp",
 		auth: "oauth",
 		base: { url: "https://mcp.supabase.com/mcp" },
+	},
+	{
+		id: "battle-training",
+		defaultName: "battle-training",
+		titleKey: "config.mcp.catalog.battleTraining",
+		hintKey: "config.mcp.catalog.battleTrainingHint",
+		category: "dev",
+		endpointDisplay: "https://api.battle.training/mcp",
+		docsUrl: "https://api.battle.training/llms.txt",
+		auth: "header-key",
+		credentials: [{ labelKey: "config.mcp.catalog.battleTrainingKey", optional: true, credential: { kind: "header", header: "Authorization", scheme: "Bearer" } }],
+		base: { url: "https://api.battle.training/mcp" },
 	},
 	{
 		id: "linear",
