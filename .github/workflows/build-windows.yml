@@ -1,6 +1,21 @@
 name: Build Windows
 
 on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - ".github/workflows/build-windows.yml"
+      - "src/main/pi/SessionHistoryReader.ts"
+      - "src/main/pi/sessionReader/**"
+      - "src/main/ipc/sessionMessageReadIpc.ts"
+      - "src/renderer/src/atoms/session-history-window.ts"
+      - "src/renderer/src/components/session/**"
+      - "src/renderer/src/hooks/**/timeline/**"
+      - "src/renderer/src/lib/stick-to-bottom/**"
+      - "src/renderer/src/styles/timeline.css"
+      - "e2e/timeline-*.spec.ts"
+      - "e2e/release-core.spec.ts"
+      - "e2e/smoke.spec.ts"
   workflow_dispatch:
     inputs:
       ref:
@@ -26,13 +41,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.arch == 'both' && '["x64", "arm64"]' || format('["{0}"]', inputs.arch)) }}
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x64"]' || (inputs.arch == 'both' && '["x64", "arm64"]' || format('["{0}"]', inputs.arch))) }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ github.event_name == 'pull_request' && github.sha || inputs.ref || 'main' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -86,7 +101,7 @@ jobs:
           REMOTE_SFTP_ARCH: ${{ matrix.arch }}
 
       - name: Smoke test installed Windows x64 package
-        if: inputs.smoke && matrix.arch == 'x64'
+        if: (github.event_name == 'pull_request' || inputs.smoke) && matrix.arch == 'x64'
         timeout-minutes: 12
         shell: pwsh
         run: |
@@ -102,7 +117,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Upload installed smoke logs on failure
-        if: failure() && inputs.smoke && matrix.arch == 'x64'
+        if: failure() && (github.event_name == 'pull_request' || inputs.smoke) && matrix.arch == 'x64'
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-windows-installed-smoke
