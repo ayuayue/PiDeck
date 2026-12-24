@@ -843,6 +843,28 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::diff(&root_path, rel)?.to_string())
         }
+        "git.stage" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let paths = payload.get("paths").and_then(Value::as_array).map(|items| {
+                items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()
+            }).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::stage(&root_path, &paths)?.to_string())
+        }
+        "git.unstage" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let paths = payload.get("paths").and_then(Value::as_array).map(|items| {
+                items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()
+            }).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::unstage(&root_path, &paths)?.to_string())
+        }
+        "git.commit" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let message = payload.get("message").and_then(Value::as_str).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::commit(&root_path, message)?.to_string())
+        }
         "pi.status" => Ok(chat::pi_status()?.to_string()),
         "settings.get" => Ok(settings::settings_payload(state_dir, root).to_string()),
         "settings.update" => Ok(settings::update_prefs(state_dir, &payload)?.to_string()),
@@ -938,6 +960,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::abort()?.to_string())
             }
         }
+        "chat.permission" => Ok(acp::respond_permission(&payload)?.to_string()),
         "chat.set_model" => {
             if current_chat_backend() == "acp" {
                 Ok(acp::set_model(&payload)?.to_string())

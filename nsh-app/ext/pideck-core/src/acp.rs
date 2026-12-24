@@ -28,6 +28,61 @@ const ARCHIVE_DIR: &str = "acp-sessions";
 static ENGINE: OnceLock<Mutex<Option<Arc<AcpEngine>>>> = OnceLock::new();
 static NEXT_ENGINE_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_RID: AtomicU64 = AtomicU64::new(1);
+static NEXT_PERMISSION_ID: AtomicU64 = AtomicU64::new(1);
+static PENDING_PERMISSIONS: OnceLock<Mutex<HashMap<String, PendingPermission>>> = OnceLock::new();
+
+struct PendingPermission {
+    request_id: Value,
+    title: String,
+    options: Vec<Value>,
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
+    shared: Arc<Mutex<AcpShared>>,
+}
+
+fn pending_permissions() -> &'static Mutex<HashMap<String, PendingPermission>> {
+    PENDING_PERMISSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn clear_pending_permissions(stdin: &Arc<Mutex<Option<ChildStdin>>>) {
+    pending_permissions().lock().unwrap().retain(|_, item| !Arc::ptr_eq(&item.stdin, stdin));
+}
+
+fn reject_pending_permissions(stdin: &Arc<Mutex<Option<ChildStdin>>>) {
+    let keys: Vec<String> = pending_permissions()
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, item)| Arc::ptr_eq(&item.stdin, stdin))
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in keys {
+        let pending = pending_permissions().lock().unwrap().remove(&key);
+        let Some(pending) = pending else { continue };
+        let option_id = choose_permission_option(&pending.options, "read-only").or_else(|| {
+            pending
+                .options
+                .iter()
+                .find_map(|opt| opt.get("optionId").and_then(Value::as_str).map(str::to_owned))
+        });
+        if let Some(option_id) = option_id {
+            let _ = write_line(
+                &pending.stdin,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": pending.request_id,
+                    "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
+                }),
+            );
+            if let Ok(mut shared) = pending.shared.lock() {
+                shared.push(json!({
+                    "kind": "permission_resolved",
+                    "id": key,
+                    "optionId": option_id,
+                }));
+            }
+        }
+    }
+}
 
 fn engine_slot() -> &'static Mutex<Option<Arc<AcpEngine>>> {
     ENGINE.get_or_init(|| Mutex::new(None))
@@ -445,6 +500,7 @@ impl AcpEngine {
                 let _ = persist_archive(self, &shared);
             }
         }
+        clear_pending_permissions(&self.stdin);
         let mut stdin_guard = self.stdin.lock().unwrap();
         stdin_guard.take();
         drop(stdin_guard);
@@ -793,7 +849,57 @@ fn handle_agent_request(engine_tool: &AcpToolConfig, shared: &Arc<Mutex<AcpShare
     match method {
         "session/request_permission" => {
             let options = params.get("options").and_then(Value::as_array).cloned().unwrap_or_default();
-            let chosen = choose_permission_option(&options, &engine_tool.permission_level);
+            let level = engine_tool.permission_level.as_str();
+            if level != "bypass" && level != "read-only" {
+                if options.is_empty() {
+                    let _ = write_line(
+                        stdin,
+                        &json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": { "code": -32603, "message": "no permission option available" }
+                        }),
+                    );
+                    return;
+                }
+                let title = params
+                    .get("toolCall")
+                    .and_then(|t| t.get("title"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("工具调用")
+                    .to_owned();
+                let internal_id = format!("perm-{}", NEXT_PERMISSION_ID.fetch_add(1, Ordering::Relaxed));
+                let public_options: Vec<Value> = options
+                    .iter()
+                    .map(|opt| {
+                        json!({
+                            "optionId": opt.get("optionId").cloned().unwrap_or(Value::Null),
+                            "name": opt.get("name").cloned().unwrap_or(Value::Null),
+                            "kind": opt.get("kind").cloned().unwrap_or(Value::Null),
+                        })
+                    })
+                    .collect();
+                pending_permissions().lock().unwrap().insert(
+                    internal_id.clone(),
+                    PendingPermission {
+                        request_id: id.clone(),
+                        title: title.clone(),
+                        options: options.clone(),
+                        stdin: stdin.clone(),
+                        shared: shared.clone(),
+                    },
+                );
+                let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+                shared.lock().unwrap().push(json!({
+                    "kind": "permission_request",
+                    "id": internal_id,
+                    "title": title,
+                    "toolCall": tool_call,
+                    "options": public_options,
+                }));
+                return;
+            }
+            let chosen = choose_permission_option(&options, level);
             if let Some(option_id) = chosen {
                 let _ = write_line(
                     stdin,
@@ -884,6 +990,7 @@ fn spawn_reader(
                 }
             }
         }
+        clear_pending_permissions(&stdin);
         if !closed.load(Ordering::SeqCst) {
             let tail = stderr_tail_text(&stderr_tail);
             let mut s = shared.lock().unwrap();
@@ -1526,9 +1633,60 @@ pub fn send(body: &Value) -> Result<Value, String> {
     Ok(json!({ "ok": true, "disposition": Value::Null }))
 }
 
+pub fn respond_permission(body: &Value) -> Result<Value, String> {
+    let id = body
+        .get("id")
+        .and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_u64().map(|n| n.to_string())))
+        .ok_or_else(|| "缺少权限请求 id".to_owned())?;
+    let option_id = body
+        .get("optionId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if option_id.is_empty() {
+        return Err("缺少权限选项 optionId".to_owned());
+    }
+    let pending = pending_permissions().lock().unwrap().remove(&id).ok_or_else(|| "权限请求已结束或不存在".to_owned())?;
+    let option = pending
+        .options
+        .iter()
+        .find(|opt| opt.get("optionId").and_then(Value::as_str) == Some(option_id.as_str()))
+        .cloned();
+    let Some(option) = option else {
+        pending_permissions().lock().unwrap().insert(id, pending);
+        return Err("该 ACP 代理未提供这个审批选项".to_owned());
+    };
+    if let Err(err) = write_line(
+        &pending.stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": pending.request_id,
+            "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
+        }),
+    ) {
+        return Err(err);
+    }
+    let kind = option.get("kind").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+    let rejected = kind.contains("reject") || kind.contains("deny");
+    if let Ok(mut shared) = pending.shared.lock() {
+        shared.push(json!({
+            "kind": "permission_resolved",
+            "id": id,
+            "optionId": option_id,
+        }));
+        shared.push(json!({
+            "kind": "notice",
+            "tone": if rejected { "warning" } else { "muted" },
+            "text": format!("{}：{}", if rejected { "已拒绝" } else { "已允许" }, pending.title),
+        }));
+    }
+    Ok(json!({ "ok": true }))
+}
+
 pub fn abort() -> Result<Value, String> {
     let engine = { engine_slot().lock().unwrap().as_ref().cloned() };
     let Some(engine) = engine else { return Ok(json!({ "ok": true })) };
+    reject_pending_permissions(&engine.stdin);
     let acp_session_id = engine.shared.lock().unwrap().acp_session_id.clone();
     if !acp_session_id.is_empty() {
         let _ = engine.notify("session/cancel", json!({ "sessionId": acp_session_id, "reason": "user_stop" }));
@@ -1673,7 +1831,7 @@ rl.on('line', (line) => {
             args: vec![script.to_string_lossy().into_owned()],
             protocol: "acp".into(),
             env: Default::default(),
-            permission_level: "bypass".into(),
+            permission_level: "ask".into(),
             enabled: true,
             preset_id: None,
             homepage: None,
@@ -1690,7 +1848,13 @@ rl.on('line', (line) => {
             let polled = poll(&json!({ "since": cursor })).unwrap();
             cursor = polled["cursor"].as_u64().unwrap_or(cursor);
             for ev in polled["events"].as_array().cloned().unwrap_or_default() {
-                kinds.push(ev["kind"].as_str().unwrap_or_default().to_owned());
+                let kind = ev["kind"].as_str().unwrap_or_default().to_owned();
+                if kind == "permission_request" {
+                    let pid = ev["id"].as_str().unwrap_or_default().to_owned();
+                    assert_eq!(ev["options"].as_array().map(|a| a.len()), Some(2));
+                    respond_permission(&json!({ "id": pid, "optionId": "allow" })).expect("respond permission");
+                }
+                kinds.push(kind);
             }
             if kinds.iter().any(|k| k == "settled") {
                 break;
@@ -1698,6 +1862,8 @@ rl.on('line', (line) => {
             std::thread::sleep(Duration::from_millis(100));
         }
         eprintln!("[acp mock] events: {kinds:?}");
+        assert!(kinds.iter().any(|k| k == "permission_request"), "missing permission_request: {kinds:?}");
+        assert!(kinds.iter().any(|k| k == "permission_resolved"), "missing permission_resolved: {kinds:?}");
         assert!(kinds.iter().any(|k| k == "toolcall"), "missing toolcall: {kinds:?}");
         assert!(kinds.iter().any(|k| k == "tool_end"), "missing tool_end: {kinds:?}");
         assert!(kinds.iter().any(|k| k == "text_delta"), "missing text_delta: {kinds:?}");

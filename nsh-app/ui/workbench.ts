@@ -57,6 +57,19 @@ export function groupSessionsByDate(list: Session[], now = Date.now()): SessionG
   return groups.filter((group) => group.items.length > 0);
 }
 
+export interface PermissionOption {
+  optionId: string;
+  name?: string;
+  kind?: string;
+}
+
+export interface PermissionRequest {
+  id: string;
+  title: string;
+  toolName?: string;
+  options: PermissionOption[];
+}
+
 export interface UiMessage {
   id: string;
   kind: "user" | "assistant" | "notice";
@@ -141,10 +154,13 @@ export interface Workbench {
     retry: Signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>;
     sessionFile: Signal<string | null>;
     sessionId: Signal<string | null>;
+    permission: Signal<PermissionRequest | null>;
+    permissionSending: Signal<boolean>;
   };
   busy: () => boolean;
   send: () => Promise<void>;
   stop: () => Promise<void>;
+  respondPermission: (optionId: string) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
 
@@ -174,9 +190,14 @@ export interface Workbench {
     diff: Signal<string>;
     diffLoading: Signal<boolean>;
     diffError: Signal<string>;
+    actionBusy: Signal<string>;
+    commitMessage: Signal<string>;
   };
   refreshGit: () => void;
   selectGitFile: (path: string) => void;
+  stageFiles: (paths: string[]) => Promise<void>;
+  unstageFiles: (paths: string[]) => Promise<void>;
+  commitStaged: () => Promise<void>;
 
   paletteOpen: Signal<boolean>;
   picker: Signal<"project" | "model" | "thinking" | null>;
@@ -315,6 +336,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     retry: signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>(null),
     sessionFile: signal<string | null>(null),
     sessionId: signal<string | null>(null),
+    permission: signal<PermissionRequest | null>(null),
+    permissionSending: signal(false),
   };
 
   // ---------- panels ----------
@@ -338,6 +361,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     diff: signal(""),
     diffLoading: signal(false),
     diffError: signal(""),
+    actionBusy: signal(""),
+    commitMessage: signal(""),
   };
   const paletteOpen = signal(false);
   const picker = signal<"project" | "model" | "thinking" | null>(null);
@@ -732,6 +757,58 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  async function runGitAction(key: string, action: (projectId: string) => Promise<{ status: GitStatus }>) {
+    const projectId = selectedProjectId();
+    if (!projectId || git.actionBusy()) return;
+    git.actionBusy.set(key);
+    git.error.set("");
+    try {
+      const res = await action(projectId);
+      if (selectedProjectId() !== projectId) return;
+      git.status.set(res.status);
+      const current = git.selectedPath();
+      if (current && res.status.isRepo && res.status.files.some((file) => file.path === current)) {
+        void selectGitFile(current);
+      } else if (res.status.isRepo && res.status.files.length > 0) {
+        void selectGitFile(res.status.files[0].path);
+      } else {
+        git.selectedPath.set(null);
+        git.diff.set("");
+      }
+      void refreshFiles();
+    } catch (e) {
+      const message = errorMessage(e);
+      git.error.set(message);
+      showToast(message, "danger");
+    } finally {
+      git.actionBusy.set("");
+    }
+  }
+
+  async function stageFiles(paths: string[]) {
+    if (paths.length === 0) return;
+    await runGitAction("stage", (projectId) => api.gitStage(projectId, paths));
+  }
+
+  async function unstageFiles(paths: string[]) {
+    if (paths.length === 0) return;
+    await runGitAction("unstage", (projectId) => api.gitUnstage(projectId, paths));
+  }
+
+  async function commitStaged() {
+    const message = git.commitMessage().trim();
+    if (!message) {
+      showToast("请填写提交信息", "danger");
+      return;
+    }
+    await runGitAction("commit", async (projectId) => {
+      const res = await api.gitCommit(projectId, message);
+      git.commitMessage.set("");
+      showToast(res.summary || "已提交", "success");
+      return res;
+    });
+  }
+
   function refreshProjectPanels() {
     if (!selectedProjectId()) return;
     refreshFiles();
@@ -768,6 +845,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.retry.set(null);
     chat.sessionFile.set(null);
     chat.sessionId.set(null);
+    chat.permission.set(null);
+    chat.permissionSending.set(false);
     pendingUserText = null;
     if (pollTimer !== undefined) {
       clearInterval(pollTimer);
@@ -1151,6 +1230,31 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         pushNotice(String(ev.text ?? ""), String(ev.tone ?? "muted"));
         break;
       }
+      case "permission_request": {
+        const rawOptions = Array.isArray(ev.options) ? (ev.options as Array<Record<string, unknown>>) : [];
+        const toolCall = (ev.toolCall ?? {}) as Record<string, unknown>;
+        chat.permission.set({
+          id: String(ev.id ?? ""),
+          title: String(ev.title || toolCall.title || "工具调用"),
+          toolName: typeof toolCall.kind === "string" ? toolCall.kind : undefined,
+          options: rawOptions
+            .map((opt) => ({
+              optionId: String(opt.optionId ?? ""),
+              name: typeof opt.name === "string" ? opt.name : undefined,
+              kind: typeof opt.kind === "string" ? opt.kind : undefined,
+            }))
+            .filter((opt) => opt.optionId),
+        });
+        chat.sending.set(false);
+        chat.stopping.set(false);
+        break;
+      }
+      case "permission_resolved": {
+        const current = chat.permission();
+        if (!current || current.id === String(ev.id ?? "")) chat.permission.set(null);
+        chat.permissionSending.set(false);
+        break;
+      }
       case "retry": {
         chat.retry.set({
           attempt: Number(ev.attempt ?? 0),
@@ -1170,6 +1274,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         chat.stopping.set(false);
         chat.sending.set(false);
         chat.retry.set(null);
+        chat.permission.set(null);
+        chat.permissionSending.set(false);
         const list = timeline();
         let changed = false;
         const cleaned: UiMessage[] = [];
@@ -1624,6 +1730,20 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  async function respondPermission(optionId: string) {
+    const current = chat.permission();
+    if (!current || chat.permissionSending()) return;
+    chat.permissionSending.set(true);
+    try {
+      await api.chatPermission(current.id, optionId);
+      if (chat.permission()?.id === current.id) chat.permission.set(null);
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    } finally {
+      chat.permissionSending.set(false);
+    }
+  }
+
   async function setModel(provider: string, modelId: string) {
     try {
       const res = await api.chatSetModel(provider, modelId);
@@ -1724,6 +1844,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     busy,
     send,
     stop,
+    respondPermission,
     setModel,
     setThinking,
     drawerOpen,
@@ -1738,6 +1859,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     git,
     refreshGit: () => void refreshGit(),
     selectGitFile: (path) => void selectGitFile(path),
+    stageFiles,
+    unstageFiles,
+    commitStaged,
     paletteOpen,
     picker,
     toast,

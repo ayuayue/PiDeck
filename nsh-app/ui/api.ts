@@ -397,6 +397,9 @@ export interface PideckApi {
   fileRead(projectId: string, path: string): Promise<FileContent>;
   gitStatus(projectId: string): Promise<GitStatus>;
   gitDiff(projectId: string, path?: string): Promise<GitDiff>;
+  gitStage(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
+  gitUnstage(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
+  gitCommit(projectId: string, message: string): Promise<{ ok: boolean; summary: string; status: GitStatus }>;
   piStatus(): Promise<PiStatus>;
   chatOpen(
     projectId: string,
@@ -406,6 +409,7 @@ export interface PideckApi {
   chatPoll(since: number): Promise<ChatPollResponse>;
   chatSend(message: string): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(): Promise<{ ok: boolean }>;
+  chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
   chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSync(): Promise<{ state: ChatState }>;
@@ -462,6 +466,9 @@ export const coreApi: PideckApi = {
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),
   gitStatus: (projectId) => request<GitStatus>("git.status", { projectId }),
   gitDiff: (projectId, path) => request<GitDiff>("git.diff", { projectId, ...(path ? { path } : {}) }),
+  gitStage: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.stage", { projectId, paths }),
+  gitUnstage: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.unstage", { projectId, paths }),
+  gitCommit: (projectId, message) => request<{ ok: boolean; summary: string; status: GitStatus }>("git.commit", { projectId, message }),
   piStatus: () => request<PiStatus>("pi.status"),
   chatOpen: (projectId, sessionFile, options) =>
     request<ChatOpenResponse>("chat.open", {
@@ -474,6 +481,7 @@ export const coreApi: PideckApi = {
   chatPoll: (since) => request<ChatPollResponse>("chat.poll", { since }),
   chatSend: (message) => request<{ ok: boolean; disposition?: unknown }>("chat.send", { message }),
   chatAbort: () => request<{ ok: boolean }>("chat.abort"),
+  chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
   chatSetModel: (provider, modelId) =>
     request<{ ok: boolean; state: ChatState }>("chat.set_model", { provider, modelId }),
   chatSetThinking: (level) => request<{ ok: boolean; state: ChatState }>("chat.set_thinking", { level }),

@@ -745,6 +745,19 @@ const api: PideckApi = {
       ],
     };
   },
+  gitStage: async (): Promise<{ ok: boolean; status: GitStatus }> => ({
+    ok: true,
+    status: { isRepo: true, branch: "nsh", clean: true, files: [] },
+  }),
+  gitUnstage: async (): Promise<{ ok: boolean; status: GitStatus }> => ({
+    ok: true,
+    status: { isRepo: true, branch: "nsh", clean: true, files: [] },
+  }),
+  gitCommit: async (): Promise<{ ok: boolean; summary: string; status: GitStatus }> => ({
+    ok: true,
+    summary: "[nsh abc1234] fixture commit",
+    status: { isRepo: true, branch: "nsh", clean: true, files: [] },
+  }),
   gitDiff: async (_projectId, path = ""): Promise<GitDiff> => {
     if (path === "README.md") {
       return {
@@ -829,6 +842,7 @@ const api: PideckApi = {
     return { ok: true };
   },
   chatAbort: async () => ({ ok: true }),
+  chatPermission: async () => ({ ok: true }),
   chatSetModel: async (provider, modelId) => {
     const found = models.find((m) => m.provider === provider && m.id === modelId);
     if (found) liveState = { ...liveState, model: found };

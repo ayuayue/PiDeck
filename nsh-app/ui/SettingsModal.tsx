@@ -36,7 +36,7 @@ const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title:
 
 const PERMISSION_OPTIONS: { value: string; label: string; short: string; hint: string }[] = [
   { value: "bypass", label: "跳过审批", short: "跳过审批", hint: "自动允许工具调用并记住选择" },
-  { value: "ask", label: "默认", short: "默认", hint: "遇到审批请求时自动允许本次" },
+  { value: "ask", label: "默认", short: "默认", hint: "遇到审批请求时停下来由你确认" },
   { value: "read-only", label: "只读", short: "只读", hint: "自动拒绝写入与命令执行" },
 ];
 
@@ -1026,7 +1026,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </Each>
                       </If>
                       <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
-                        会话中的权限请求由这里的审批策略自动代答：只读会拒绝写入与命令，默认允许本次，跳过审批允许并记住。
+                        会话中的权限请求按这里的审批策略处理：默认会在聊天中弹出确认卡片，由你选择允许本次 / 始终允许 / 拒绝；只读自动拒绝写入与命令；跳过审批自动允许并记住。
                       </Text>
                     </View>
                   </If>

@@ -11,7 +11,7 @@ import {
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
 import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
-import type { Workbench } from "./workbench";
+import type { PermissionOption, Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { Timeline } from "./Timeline";
 import { Dot, Kbd, Pill, Spinner, tip } from "./widgets";
@@ -475,6 +475,111 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   );
 }
 
+function permissionOptionLabel(option: PermissionOption): string {
+  const kind = (option.kind ?? "").toLowerCase().replace(/-/g, "_");
+  if (kind.includes("allow_always") || kind.includes("always_allow")) return "始终允许";
+  if (kind.includes("allow_once")) return "允许本次";
+  if (kind.includes("reject_always") || kind.includes("always_reject")) return "始终拒绝";
+  if (kind.includes("reject_once")) return "拒绝";
+  if (kind.includes("allow") || kind.includes("approve")) return option.name || "允许";
+  if (kind.includes("reject") || kind.includes("deny")) return option.name || "拒绝";
+  return option.name || "确认";
+}
+
+function permissionOptionIsReject(option: PermissionOption): boolean {
+  const kind = (option.kind ?? "").toLowerCase();
+  return kind.includes("reject") || kind.includes("deny");
+}
+
+function PermissionCard(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const current = () => wb.chat.permission();
+  return (
+    <If when={current()}>
+      {() => {
+        const req = current()!;
+        const sending = () => wb.chat.permissionSending();
+        return (
+          <View style={{ paddingHorizontal: 24, paddingBottom: 8, alignItems: "center" }}>
+            <View
+              style={{
+                width: "100%",
+                maxWidth: 780,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: p.warningBorder,
+                backgroundColor: p.warningBg,
+                paddingHorizontal: 14,
+                paddingVertical: 11,
+                gap: 9,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Icon icon={CircleAlert} size={14} style={{ color: p.warning }} />
+                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, color: p.warning }}>
+                  需要你的确认{req.toolName ? ` · ${req.toolName}` : ""}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: 500, color: p.inkStrong }}>
+                {req.title}
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.graphite }}>
+                  ACP 代理已暂停执行，选择后继续。
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Each of={req.options} key={(opt) => opt.optionId}>
+                    {(opt) => {
+                      const option = opt();
+                      const reject = permissionOptionIsReject(option);
+                      return (
+                        <View
+                          role="button"
+                          focusable
+                          accessible
+                          accessibilityLabel={permissionOptionLabel(option)}
+                          onPress={() => {
+                            if (!sending()) void wb.respondPermission(option.optionId);
+                          }}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 7,
+                            borderWidth: 1,
+                            borderColor: reject ? p.hairlineStrong : p.accent,
+                            backgroundColor: reject ? p.paper : p.accent,
+                            opacity: sending() ? 0.55 : 1,
+                          }}
+                          hoverStyle={{ opacity: sending() ? 0.55 : 0.86 }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              lineHeight: 16,
+                              fontWeight: 500,
+                              color: reject ? p.danger : p.paper,
+                            }}
+                          >
+                            {permissionOptionLabel(option)}
+                          </Text>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                  <If when={sending()}>
+                    {() => <Spinner p={p} color={p.graphite} size={11} />}
+                  </If>
+                </View>
+              </View>
+            </View>
+          </View>
+        );
+      }}
+    </If>
+  );
+}
+
 export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
   const wb = props.wb;
   const p = props.p;
@@ -691,6 +796,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                   </View>
                 )}
               </If>
+              <PermissionCard wb={wb} p={p} />
               <Composer wb={wb} p={p} scheme={scheme} disabled={readOnly()} />
             </View>
           )}

@@ -1,5 +1,5 @@
 import { Scroll, Text, View } from "nsh";
-import { Editor, Tab, Tabs } from "nsh/base";
+import { Input, Editor, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
 import {
   ArrowLeft,
@@ -388,10 +388,62 @@ function diffLineColor(line: string, p: Palette): { color: string; bg?: string; 
   return { color: p.charcoal };
 }
 
+function gitFileIsStaged(file: GitFile): boolean {
+  return file.index !== " " && file.index !== "?";
+}
+
+function GitMiniButton(props: {
+  p: Palette;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  tone?: "neutral" | "accent" | "danger";
+}) {
+  const p = props.p;
+  const tone = props.tone ?? "neutral";
+  const accent = tone === "accent";
+  const danger = tone === "danger";
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.label}
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      style={{
+        paddingHorizontal: 7,
+        paddingVertical: 3,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: accent ? p.accent : p.hairline,
+        backgroundColor: accent ? p.accent : danger ? p.dangerBg : p.paper,
+        opacity: props.disabled ? 0.45 : 1,
+        flexShrink: 0,
+      }}
+      hoverStyle={{ opacity: props.disabled ? 0.45 : 0.85 }}
+      activeStyle={{ opacity: props.disabled ? 0.45 : 0.7 }}
+    >
+      <Text
+        style={{
+          fontSize: 11,
+          lineHeight: 14,
+          fontWeight: 500,
+          color: accent ? p.paper : danger ? p.danger : p.graphite,
+        }}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
 function DiffView(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
   const selected = () => wb.git.selectedPath() ?? "";
+  const selectedFile = () => wb.git.status()?.files.find((file) => file.path === selected()) ?? null;
   const diff = () => {
     const raw = wb.git.diff() ?? "";
     const lines = raw.split(/\r?\n/);
@@ -427,6 +479,25 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
         <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }} tooltip={tip(p, selected())}>
           {selected()}
         </Text>
+        <If when={!!selectedFile()}>
+          {() => {
+            const file = () => selectedFile()!;
+            const staged = () => gitFileIsStaged(file());
+            const busy = () => wb.git.actionBusy() !== "" || wb.git.diffLoading();
+            return (
+              <GitMiniButton
+                p={p}
+                label={staged() ? "取消暂存" : "暂存"}
+                tone={staged() ? "neutral" : "accent"}
+                disabled={busy()}
+                onPress={() => {
+                  if (staged()) void wb.unstageFiles([file().path]);
+                  else void wb.stageFiles([file().path]);
+                }}
+              />
+            );
+          }}
+        </If>
         <If when={wb.git.diffLoading()}>
           {() => <Spinner p={p} size={12} />}
         </If>
@@ -529,6 +600,10 @@ function GitList(props: { wb: Workbench; p: Palette }) {
   const p = props.p;
   const status = wb.git.status;
   const project = wb.selectedProject;
+  const files = () => status()?.files ?? [];
+  const stagedFiles = () => files().filter(gitFileIsStaged);
+  const hasUnstaged = () => files().some((file) => !gitFileIsStaged(file));
+  const busy = () => wb.git.actionBusy() !== "";
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
@@ -546,6 +621,19 @@ function GitList(props: { wb: Workbench; p: Palette }) {
         <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
           {status()?.isRepo ? status()?.branch || "HEAD" : "Git"}
         </Text>
+        <If when={status()?.isRepo && hasUnstaged()}>
+          {() => (
+            <GitMiniButton
+              p={p}
+              label="全部暂存"
+              disabled={busy()}
+              onPress={() => {
+                const paths = files().filter((file) => !gitFileIsStaged(file)).map((file) => file.path);
+                void wb.stageFiles(paths);
+              }}
+            />
+          )}
+        </If>
         <IconButton
           p={p}
           icon={RefreshCw}
@@ -640,6 +728,50 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     </If>
                   </View>
 
+                  <If when={(status()?.files.length ?? 0) > 0}>
+                    {() => (
+                      <View
+                        style={{
+                          marginHorizontal: 10,
+                          marginBottom: 8,
+                          gap: 6,
+                        }}
+                      >
+                        <Input
+                          value={wb.git.commitMessage()}
+                          onChange={({ value }) => wb.git.commitMessage.set(value)}
+                          placeholder="提交信息，例如：feat: 完成 Git 暂存与提交"
+                          style={{
+                            height: 32,
+                            borderRadius: 7,
+                            borderWidth: 1,
+                            borderColor: p.hairlineStrong,
+                            backgroundColor: p.canvas,
+                            paddingHorizontal: 9,
+                            fontSize: 12.5,
+                            lineHeight: 17,
+                            fontFamily: FONT_SANS,
+                            color: p.charcoal,
+                            placeholderColor: p.mist,
+                            caretColor: p.ink,
+                          }}
+                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.mist }}>
+                            已暂存 {stagedFiles().length} 项
+                          </Text>
+                          <GitMiniButton
+                            p={p}
+                            label={wb.git.actionBusy() === "commit" ? "提交中…" : "提交"}
+                            tone="accent"
+                            disabled={busy() || stagedFiles().length === 0 || wb.git.commitMessage().trim().length === 0}
+                            onPress={() => void wb.commitStaged()}
+                          />
+                        </View>
+                      </View>
+                    )}
+                  </If>
+
                   <Scroll style={{ flex: 1, minHeight: 0 }}>
                     <View style={{ paddingHorizontal: 6, paddingBottom: 12, gap: 1 }}>
                       <If
@@ -705,12 +837,22 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                       flex: 1,
                                       fontSize: 12,
                                       lineHeight: 17,
-                                      color: p.charcoal,
+                                      color: value.index !== " " && value.index !== "?" ? p.success : p.charcoal,
                                       numberOfLines: 1,
                                     }}
                                   >
                                     {value.path}
                                   </Text>
+                                  <GitMiniButton
+                                    p={p}
+                                    label={gitFileIsStaged(value) ? "取消" : "暂存"}
+                                    tone={gitFileIsStaged(value) ? "neutral" : "accent"}
+                                    disabled={busy()}
+                                    onPress={() => {
+                                      if (gitFileIsStaged(value)) void wb.unstageFiles([value.path]);
+                                      else void wb.stageFiles([value.path]);
+                                    }}
+                                  />
                                   <ChevronRight_ size={12} color={p.mist} />
                                 </View>
                               );

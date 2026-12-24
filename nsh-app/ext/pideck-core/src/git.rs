@@ -8,6 +8,7 @@ const MAX_DIFF_CHARS: usize = 240_000;
 fn git_command(root: &Path, args: &[&str]) -> Result<Output, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(root).arg("-c").arg("core.quotepath=false").args(args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
@@ -188,6 +189,75 @@ pub fn diff(root: &Path, rel: Option<&str>) -> Result<Value, String> {
     Ok(json!({ "diff": diff, "truncated": truncated }))
 }
 
+fn clean_paths(paths: &[String]) -> Result<Vec<&str>, String> {
+    let cleaned: Vec<&str> = paths
+        .iter()
+        .map(|path| path.trim())
+        .filter(|path| !path.is_empty())
+        .collect();
+    if cleaned.is_empty() {
+        return Err("没有选择要操作的变更".to_owned());
+    }
+    Ok(cleaned)
+}
+
+fn run_or_error(root: &Path, args: &[&str], action: &str) -> Result<Output, String> {
+    let output = git_command(root, args)?;
+    if output.status.success() {
+        return Ok(output);
+    }
+    let detail = decode(&output.stderr);
+    let detail = if detail.is_empty() { decode(&output.stdout) } else { detail };
+    Err(format!("{action}失败：{detail}"))
+}
+
+/// `git add -A -- <paths>`：支持修改、新增、删除与重命名。
+pub fn stage(root: &Path, paths: &[String]) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let paths = clean_paths(paths)?;
+    let mut args = vec!["add", "-A", "--"];
+    args.extend(paths);
+    run_or_error(root, &args, "暂存")?;
+    Ok(json!({ "ok": true, "status": status(root)? }))
+}
+
+/// `git reset HEAD -- <paths>`；尚无提交的仓库回退到 `git rm --cached`。
+pub fn unstage(root: &Path, paths: &[String]) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let paths = clean_paths(paths)?;
+    let mut args = vec!["reset", "-q", "HEAD", "--"];
+    args.extend(paths.iter().copied());
+    let output = git_command(root, &args)?;
+    if !output.status.success() {
+        let mut fallback = vec!["rm", "--cached", "-r", "-q", "--"];
+        fallback.extend(paths);
+        run_or_error(root, &fallback, "取消暂存")?;
+    }
+    Ok(json!({ "ok": true, "status": status(root)? }))
+}
+
+/// `git commit -m <message>`；返回提交摘要与最新状态。
+pub fn commit(root: &Path, message: &str) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("提交信息不能为空".to_owned());
+    }
+    let output = run_or_error(root, &["commit", "-m", message], "提交")?;
+    let summary = decode(&output.stdout)
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("已提交")
+        .to_owned();
+    Ok(json!({ "ok": true, "summary": summary, "status": status(root)? }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +273,31 @@ mod tests {
     fn cleans_rename_paths() {
         assert_eq!(clean_path("old.txt -> new.txt"), "new.txt");
         assert_eq!(clean_path("\"路径/文件.txt\""), "路径/文件.txt");
+    }
+
+    #[test]
+    fn stages_and_commits_in_temp_repo() {
+        let dir = std::env::temp_dir().join(format!("pideck-git-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        if git_command(&dir, &["init"]).is_err() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        git_command(&dir, &["config", "user.email", "test@example.com"]).unwrap();
+        git_command(&dir, &["config", "user.name", "PiDeck Test"]).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "world\n").unwrap();
+        let staged = stage(&dir, &["a.txt".into()]).unwrap();
+        assert_eq!(staged["status"]["isRepo"], true);
+        let files = staged["status"]["files"].as_array().unwrap();
+        assert!(files.iter().any(|f| f["path"] == "a.txt" && f["index"] == "A"));
+        let unstaged = unstage(&dir, &["a.txt".into()]).unwrap();
+        assert!(unstaged["status"]["files"].as_array().unwrap().iter().any(|f| f["path"] == "a.txt" && f["index"] == "?"));
+        stage(&dir, &["a.txt".into(), "b.txt".into()]).unwrap();
+        let committed = commit(&dir, "initial commit").unwrap();
+        assert_eq!(committed["status"]["clean"], true);
+        assert!(commit(&dir, "   ").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
