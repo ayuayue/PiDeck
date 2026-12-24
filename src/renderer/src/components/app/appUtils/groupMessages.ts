@@ -191,6 +191,14 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 	for (const message of messages) {
 		// 完整消息列表仍供 toast 扫描；成功提示不参与回合边界、耗时或过程汇总。
 		if (isTransientRetryCard(message)) continue;
+		if (message.meta?.historyViewportSeam === true) {
+			if (pendingRun) {
+				currentRun.push(...pendingRun);
+				pendingRun = null;
+				restorePendingHidden();
+			}
+			flushRun();
+		}
 		if (isThinkingOnly(message)) {
 			flushTools();
 			// 上一回合已收尾（末尾 assistant 带 stop）：这个 thinking 属于新回合，先断开

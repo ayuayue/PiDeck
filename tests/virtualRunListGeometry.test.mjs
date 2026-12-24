@@ -194,7 +194,7 @@ test("short prepends measure every inserted run before settling the pinned row",
 		assert.deepEqual(events, [...heights.map(() => "read"), ...heights.entries(), "settle"]);
 		h.render(props);
 		assert.deepEqual([...h.options.rangeExtractor(range)], [4, 5, 6, 7]);
-		assert.equal(h.options.anchorTo, "end");
+		assert.equal(h.options.anchorTo, "start");
 	} finally {
 		h.unmount();
 	}
@@ -211,7 +211,7 @@ test("cross-session replacements and bulk history do not expand the mounted rang
 			h.render({ cacheKey: "same", runs });
 			const prefix = Array.from({ length: count }, (_, i) => ({ id: "new-" + i }));
 			h.render({ cacheKey: key, runs: [...prefix, ...runs], pinnedRunKeys: ["old-0"] });
-			assert.equal(h.options.anchorTo, "end");
+			assert.equal(h.options.anchorTo, "start");
 			assert.ok(h.options.rangeExtractor({ startIndex: 5, endIndex: 6, overscan: 1, count: count + 12 }).length <= 5);
 		}
 	} finally {

@@ -9,6 +9,7 @@ import { sessionTimelineControllerSource as source } from "./helpers/sessionTime
 
 const visibleRowsSource = readFileSync("src/renderer/src/hooks/timeline/useVisibleTimelineRows.ts", "utf8");
 const scrollOwnershipSource = readFileSync("src/renderer/src/hooks/session/timeline/useTimelineScrollOwnership.ts", "utf8");
+const paging = readFileSync("src/renderer/src/hooks/session/timeline/useTimelineHistoryPaging.ts", "utf8");
 
 /**
  * 时间线控制器模块图。
@@ -63,7 +64,7 @@ test("session switch restores anchored history view state including its turn win
 	const bottom = resolveSessionTimelineRestoreState(undefined);
 	assert.equal(bottom.autoScroll, true);
 	assert.equal(bottom.showScrollToBottom, false);
-	assert.equal(bottom.scrolledWindowTurns, 3);
+	assert.equal(bottom.scrolledWindowTurns, 12);
 
 	const history = resolveSessionTimelineRestoreState({
 		messageId: "run-4",
@@ -73,7 +74,7 @@ test("session switch restores anchored history view state including its turn win
 	});
 	assert.equal(history.autoScroll, false);
 	assert.equal(history.showScrollToBottom, true);
-	assert.equal(history.scrolledWindowTurns, 9);
+	assert.equal(history.scrolledWindowTurns, 12);
 
 	// Hot-reload may leave a pre-window anchor in memory; it must safely fall
 	// back to the small base window rather than treating the anchor as invalid.
@@ -82,7 +83,7 @@ test("session switch restores anchored history view state including its turn win
 		offsetTop: -24,
 		savedAt: 100,
 	});
-	assert.equal(legacy.scrolledWindowTurns, 3);
+	assert.equal(legacy.scrolledWindowTurns, 12);
 });
 
 test("timeline auto-scroll only sticks while the reader remains near the bottom", () => {
@@ -183,7 +184,7 @@ test("prepend scroll compensation is skipped while following bottom and pins the
 	// 过期页可以写入缓存，但不得恢复上一会话的视口。
 	assert.match(source, /loadMoreAnchorRef\.current = undefined;\n\s*if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) return;/);
 	assert.doesNotMatch(source, /endPrependSolid/);
-	assert.match(source, /if \(anchor\.value\.preserveAtTop\) \{\n\s*pinBrowseRow\(\);/);
+	assert.match(source, /if \("direction" in anchor.value\) \{\n\s*pinBrowseRow\(anchor.value.direction\);/);
 	assert.doesNotMatch(source, /timeline\.scrollTop = nextScrollTop/);
 	// 顶部不补偿路径仍需抑制本帧 scroll；守卫由代数化 rAF 清理，不能再用会
 	// 被定时窗口永久锁住的独立 boolean。
@@ -206,8 +207,8 @@ test("prepend pin uses restoreAt so ResizeObserver cannot re-lock to the bottom"
 
 test("history expand pins the visible turn row instead of container height delta", () => {
 	// 上滑跳到更早 1~2 轮的根因：整页 scrollHeight 差把后排版也算进去，且只补一次。
-	assert.match(source, /browsePinScrollTop\(timeline\.scrollTop, currentTop, expectedViewportTop\)/);
-	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "newer"\) =>/);
+	assert.match(scrollOwnershipSource, /browsePinScrollTop\(scrollTop, currentTop, expectedViewportTop\)/);
+	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "older" \| "newer"\) =>/);
 	assert.match(source, /new ResizeObserver\(\(\) => \{/);
 	assert.match(source, /browsePinFrozenRef/);
 	assert.doesNotMatch(source, /restoreTimelineAnchor\(timeline\.scrollTop, heightDelta\)/);
@@ -229,9 +230,15 @@ test("auto history load consumes engine intent without a competing scroll listen
 	// stick 引擎逐次上报真实用户输入；controller 下一帧读取最终位置后直接决策。
 	// 普通 scroll 仅保存锚点，resize/clamp/动画不能凭 scrollTop 变化取得扩窗权限。
 	assert.match(source, /const setUserScrollIntent = useCallback/);
-	assert.match(source, /if \(intent !== "up"\) \{/);
-	assert.match(source, /hasNewerPages && !loadMoreError && \(intent === "relock" \|\| timeline\.scrollHeight - timeline\.scrollTop - timeline\.clientHeight <= historyPageLead\(timeline\.clientHeight, timeline\.scrollHeight, "newer"\)\)\) loadNewerMessages\(\)/);
-	assert.match(source, /timeline\.scrollTop <= expandThreshold && hasMore/);
+	assert.match(source, /if \(intent !== "up"\) return checkForwardBoundary\(true\)/);
+	assert.match(paging, /!newerEntryId \|\| loadMoreError/);
+	assert.match(paging, /if \(distance <= historyPageLead\(clientHeight, scrollHeight, "newer"\)\)[\s\S]*warmNewerPage\(\)/);
+	assert.match(paging, /if \(distance <= \(early && !diskPage \? Math.max\(240, clientHeight \/ 2\) : 3\)\) loadNewerMessages\(\)/);
+	assert.match(source, /isEarlierHistoryCommitEdge\(timeline\.scrollTop, expandThreshold, Boolean\(diskPage\)\) && hasMore/);
+	const { isEarlierHistoryCommitEdge } = loadTsCommonJs("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
+	assert.equal(isEarlierHistoryCommitEdge(381, 384, true), false);
+	assert.equal(isEarlierHistoryCommitEdge(1, 384, true), true);
+	assert.equal(isEarlierHistoryCommitEdge(381, 384, false), true);
 	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
 	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
 	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);
@@ -246,8 +253,8 @@ test("翻页过期的重试提示覆盖所有语言", () => {
 });
 
 test("top-pinned history insert keeps the current browse row stable", () => {
-	const branch = source.match(/if \(anchor\.value\.preserveAtTop\) \{[\s\S]*?\n\t\t\}/);
-	assert.ok(branch, "missing top-pinned prepend branch");
-	assert.match(branch[0], /pinBrowseRow\(\)/);
+	const branch = source.match(/if \("direction" in anchor.value\) \{[\s\S]*?\n\t\t\}/);
+	assert.ok(branch, "missing directional page pin branch");
+	assert.match(branch[0], /pinBrowseRow\(anchor.value.direction\)/);
 	assert.doesNotMatch(branch[0], /scrollTop\s*=/);
 });

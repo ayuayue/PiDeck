@@ -576,15 +576,14 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// 交给 VirtualRunList 的 solid 模式（同一组件内整表真实渲染），不换组件类型 ——
 	// 换类型会整棵卸载，heightsRef 的高度缓存丢失，恢复完成后按估值重排会跳位。
 	const navBlocked = props.controller.navBlockingVirtualization;
-	// 渲染期现算（不用 useMemo）：读的是 ref，pin 变化不会触发渲染；扩窗每帧
-	// setScrolledWindowTurns 会重渲染，这里跟着重算。O(轮数) 的一次 find。
-	const pinnedRunKeys: readonly string[] = (() => {
-		const pinnedId = props.controller.readPinnedMessageId?.();
-		if (!pinnedId) return [];
-		const pinnedIndex = readPinnedIndex(pinnedId);
-		const hit = pinnedIndex >= 0 ? displayRuns[pinnedIndex] : undefined;
-		return hit ? [virtualRunId(hit)] : [];
-	})();
+	// 布局提交前挂载仍在新窗口内的浏览锚，避免虚拟区裁掉了可用的备选轮。
+	const pinnedRunKeys: string[] = [];
+	for (const id of props.controller.readPinnedMessageIds?.() ?? []) {
+		const hit = displayRuns[readPinnedIndex(id)];
+		if (!hit) continue;
+		const key = virtualRunId(hit);
+		if (!pinnedRunKeys.includes(key)) pinnedRunKeys.push(key);
+	}
 	// 宿主插件按 entryId 导航：目标轮可能在虚拟区外（没有 DOM）。hook 派发渲染层事件，
 	// 这里转给 controller.jumpToMessage——它会挂起 pendingJump 并整表真实渲染后精确落位。
 	// 事件带 sessionId：插件刚 selectSession 时本组件可能还挂在旧会话，先存下来等切到位再跳。
@@ -742,6 +741,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			viewportRef={props.viewportRef ?? timelineRef}
 			scrollApiRef={controller.scrollerScrollApiRef}
 			followOutput={controller.autoScroll}
+			allowRelock={!controller.hasNewerMessages}
 			followThreshold={56}
 			// 历史页测量修正需要同步贴底，只有流式增高使用弹簧动画。
 			smooth={isRuntimeBusy || isAwaitingAssistant}
@@ -834,7 +834,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			{/* ACP 激活重放窗口期不挂居中起始页：输入框已经钉在列底（见 shouldMountBottomComposer 的
 			    isHistoryRestorePending），这里再挂一个会在重放落地时换宿主、丢焦点。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length === 0 && !sessionFileMissing && !acpRestorePending && (props.emptyStateOverride ?? <SessionStartSurface sessionId={sessionId} sessionTimeline={controller} />)}
-
+			<div aria-hidden="true" data-history-start-reserve className="shrink-0" />
 			{/* 浏览时保留当前阅读行，跟底时由滚动器控制位置。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length > 0 && (
 				<MessageMenuBoundary messages={activeMessages} scopeKey={sessionId} favoriteContext={favoriteContext} favoritedMessageKeys={favoritedMessageKeys}>
@@ -852,7 +852,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						isAgentRun={isAgentRunItem}
 						isRenderable={isRenderableItem}
 						solidTailCount={controller.hasNewerMessages ? 0 : undefined}
-						solid={navBlocked || multiSelectExporting}
+						solid={navBlocked || multiSelectExporting || surfaceCachedEntry?.source === "disk"}
 						pinnedRunKeys={pinnedRunKeys}
 						onBeforeScrollCorrection={controller.markProgrammaticScroll}
 						onLayout={controller.settleFrozenRow}
@@ -864,6 +864,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 			{/* 发送定位垫片：让长历史下的新消息即使尚未有足够自然内容，也能平滑到视口顶部。 */}
 			<div aria-hidden="true" data-send-scroll-spacer="true" className="shrink-0" />
+			<div aria-hidden="true" data-history-scroll-reserve className="shrink-0" />
 			{controller.hasNewerMessages && (
 				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
 					{t("timeline.loadNewer")}

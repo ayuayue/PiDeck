@@ -203,6 +203,21 @@ test("hook：toggleGroup / syncLatestGroup / reset 写回按 sessionId→runId �
 	assert.deepEqual(JSON.parse(JSON.stringify(store.get(mapAtom))), {}, "run-1 条目被清掉，runId 不堆积");
 });
 
+test("closing the outer fold clears inner groups without reopening the same auto group", () => {
+	const store = createStore();
+	const run = () => renderProbe(store, "session-close", "first-reply");
+	const other = () => renderProbe(store, "session-close", "second-reply");
+	run().syncLatestGroup("latest");
+	run().toggleGroup("manual", true);
+	other().toggleGroup("manual", true);
+	run().reset("latest");
+	run().syncLatestGroup("latest");
+	assert.equal(isGroupOpen(run().groupState, "manual"), false);
+	assert.equal(isGroupOpen(run().groupState, "latest"), false);
+	assert.equal(isGroupOpen(other().groupState, "manual"), true);
+	run().syncLatestGroup("new-group");
+	assert.equal(isGroupOpen(run().groupState, "new-group"), true);
+});
 test("hook：syncLatestGroup 同值短路（最新组 id 没变时绝不写 atom / 不通知订阅者）", () => {
 	const store = createStore();
 	const mapAtom = sessionAtoms.processGroupOpenBySessionIdAtomFamily("session-sync");

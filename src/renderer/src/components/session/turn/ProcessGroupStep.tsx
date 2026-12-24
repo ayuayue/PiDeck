@@ -1,6 +1,6 @@
 import { ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
-import { useReadingState } from "../timeline/useReadingState";
-import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ReadingScope, nestedReadingScope, useReadingState, useResetReadingScope } from "../timeline/useReadingState";
+import { memo, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import { getToolName } from "../../../../../shared/fileChanges";
 import { t } from "../../../i18n";
@@ -165,7 +165,12 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// 组体 id 走 useId：同页多组共存时 aria-controls 不会串。
 	const bodyId = useId();
 
-	const [memberExpansion, setExpandedMembers] = useReadingState("steps", props.group.id);
+	const parentScope = useContext(ReadingScope);
+	const groupScope = useMemo(() => nestedReadingScope(parentScope, "process-group", props.group.id), [parentScope, props.group.id]);
+	const resetInnerReading = useResetReadingScope(groupScope);
+	const pendingInnerReset = useRef(false);
+	const [memberGeneration, setMemberGeneration] = useState(0);
+	const [memberExpansion, setExpandedMembers] = useReadingState("steps", props.group.id, groupScope);
 	const mounted = useMemo(() => boundMountedSteps(props.group.members, PROCESS_GROUP_MEMBER_LIMIT, memberExpansion), [props.group.members, memberExpansion]);
 
 	// ── 组体限高视口（滚动条隐藏）──
@@ -254,9 +259,13 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// 收起动画彻底播完卸载后再清空展开行集合，避免收起第 0 帧触发 VirtualStack 重算跳变。
 	useLayoutEffect(() => {
 		if (!bodyPresence.mounted) {
+			if (pendingInnerReset.current) {
+				pendingInnerReset.current = false;
+				resetInnerReading();
+			}
 			setExpandedRows((prev) => (prev.size === 0 ? prev : new Set()));
 		}
-	}, [bodyPresence.mounted]);
+	}, [bodyPresence.mounted, resetInnerReading]);
 
 	const topKind = topActivityKinds(props.group.counts, 1)[0];
 	// 运行中的「正在…」必须用**当前**工具类别，不能用 topKind（整组摘要）：
@@ -322,7 +331,16 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 				aria-controls={bodyId}
 				onClick={() => {
 					// 只会变大时才停：收起不会把读者拽走，停了反而要多点一次回底。
-					if (!props.open) pauseFollowForGrowth();
+					if (props.open) {
+						pendingInnerReset.current = true;
+					} else {
+						pauseFollowForGrowth();
+						// A rapid reopen may interrupt the close animation before it unmounts the body.
+						pendingInnerReset.current = false;
+						resetInnerReading();
+						setExpandedRows((prev) => (prev.size === 0 ? prev : new Set()));
+						setMemberGeneration((prev) => prev + 1);
+					}
 					props.onToggle(!props.open);
 				}}
 			>
@@ -396,45 +414,47 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 											<span>{t("timeline.showEarlierSteps", { count: Math.min(PROCESS_GROUP_MEMBER_LIMIT, mounted.hiddenCount) })}</span>
 										</button>
 									)}
-									<VirtualStack
-										items={rows}
-										scrollRef={stickScrollRef}
-										estimateHeight={34}
-										overscan={3}
-										// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
-										minRows={GROUP_VIRTUAL_MIN_ROWS}
-										initialViewportHeight={GROUP_MAX_HEIGHT}
-										anchorTo={stick.isAtBottom ? "start" : "end"}
-										getKey={(entry) => entry.id}
-										pinnedIndexes={pinned}
-										renderItem={(entry) => {
-											const isFresh = freshRowIds.has(entry.id);
-											// 思考行可能先以空文本入列，把入场动画交给 ThinkingStep 在首次有文本时挂载；
-											// 工具/扩展行统一走纯合成层底部剪裁滑入：VirtualStack 在 initialViewportHeight 下
-											// 从第 1 行就用 ResizeObserver 实测并缓存行高，避免 0fr→1fr 改高污染 itemSizeCache
-											// （尤其是读取图片 ToolResultImages 等高行错位），也避免跨 20 行或运行结束时切换包裹层触发重挂。
-											const animateOuter = isFresh && entry.kind !== "thinking-entry";
-											const memberNode = renderMember(entry, isFresh);
-											return (
-												<div
-													className={animateOuter ? "shrink-0 motion-safe:animate-pideck-step-clip-in" : "shrink-0"}
-													onClickCapture={(event) => {
-														const control = (event.target as Element).closest("button[aria-expanded]");
-														if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
-														const opening = control.getAttribute("aria-expanded") === "false";
-														setExpandedRows((prev) => {
-															const next = new Set(prev);
-															if (opening) next.add(entry.id);
-															else next.delete(entry.id);
-															return next;
-														});
-													}}
-												>
-													{memberNode}
-												</div>
-											);
-										}}
-									/>
+									<ReadingScope.Provider key={memberGeneration} value={groupScope}>
+										<VirtualStack
+											items={rows}
+											scrollRef={stickScrollRef}
+											estimateHeight={34}
+											overscan={3}
+											// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
+											minRows={GROUP_VIRTUAL_MIN_ROWS}
+											initialViewportHeight={GROUP_MAX_HEIGHT}
+											anchorTo={stick.isAtBottom ? "start" : "end"}
+											getKey={(entry) => entry.id}
+											pinnedIndexes={pinned}
+											renderItem={(entry) => {
+												const isFresh = freshRowIds.has(entry.id);
+												// 思考行可能先以空文本入列，把入场动画交给 ThinkingStep 在首次有文本时挂载；
+												// 工具/扩展行统一走纯合成层底部剪裁滑入：VirtualStack 在 initialViewportHeight 下
+												// 从第 1 行就用 ResizeObserver 实测并缓存行高，避免 0fr→1fr 改高污染 itemSizeCache
+												// （尤其是读取图片 ToolResultImages 等高行错位），也避免跨 20 行或运行结束时切换包裹层触发重挂。
+												const animateOuter = isFresh && entry.kind !== "thinking-entry";
+												const memberNode = renderMember(entry, isFresh);
+												return (
+													<div
+														className={animateOuter ? "shrink-0 motion-safe:animate-pideck-step-clip-in" : "shrink-0"}
+														onClickCapture={(event) => {
+															const control = (event.target as Element).closest("button[aria-expanded]");
+															if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
+															const opening = control.getAttribute("aria-expanded") === "false";
+															setExpandedRows((prev) => {
+																const next = new Set(prev);
+																if (opening) next.add(entry.id);
+																else next.delete(entry.id);
+																return next;
+															});
+														}}
+													>
+														{memberNode}
+													</div>
+												);
+											}}
+										/>
+									</ReadingScope.Provider>
 								</div>
 							</div>
 							{/* 方向提示：只沿左侧竖线画两条渐隐，不盖文字、不占高度、不报数字。

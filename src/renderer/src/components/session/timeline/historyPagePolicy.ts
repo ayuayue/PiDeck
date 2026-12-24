@@ -15,12 +15,14 @@
 
 import { countUserTurns } from "./turnRenderWindow";
 
-/** 显式点「加载更多对话」时的单页轮数：取 host 上限，一次点击给足 10 轮。
- *  过去传 3：用户点一次只多一屏不到，观感等于「按钮没反应」（2026-11 真机反馈）。 */
-export const HISTORY_TURN_PAGE_SIZE = 10;
+/** 显式点「加载更多对话」时的单页轮数：一次给 12 轮。工具密集会话不再每次只补一点。 */
+export const HISTORY_TURN_PAGE_SIZE = 12;
 
-/** 自动翻页每次取两轮：大段正文分批排版，短消息仍有足够的滚动余量。 */
-export const HISTORY_SCROLL_TURN_PAGE_SIZE = 2;
+/** 自动翻页每次取 6 轮；在完整工具轮次边界上保持连续。 */
+export const HISTORY_SCROLL_TURN_PAGE_SIZE = 6;
+
+/** 顺读保留较长缓冲；宿主仍按条目和字节双重截断。 */
+export const HISTORY_FORWARD_SCROLL_TURN_PAGE_SIZE = 6;
 
 /** 跳转补页（backfill）的单页轮数：取 host 上限，一次给足 10 轮。
  *
@@ -63,7 +65,7 @@ export const JUMP_PAGE_TURN_SIZE = 3;
  * 剩余轮次由跳转链的指数扩窗（resolveJumpPendingAction）与滚动展开接管，代价只是
  * 几帧的增量挂载，而不是一次性几百个组件树。
  */
-export const HISTORY_MOUNTED_TURN_GROWTH_LIMIT = 10;
+export const HISTORY_MOUNTED_TURN_GROWTH_LIMIT = 12;
 
 export type HistoryLoadSource = "scroll" | "button" | "backfill";
 

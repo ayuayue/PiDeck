@@ -45,7 +45,6 @@ export type ProcessFoldProps = {
 	onOpenFile?: (path: string) => void;
 	onOpenExternal: (url: string) => void;
 	onCollapse: () => void;
-	/** Radix CollapsibleContent 退场动画播完真正卸载本子树时触发，用于延后清空组开合态。 */
 	onUnmount?: () => void;
 };
 

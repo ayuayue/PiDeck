@@ -91,14 +91,59 @@ export type SessionDisplayPagingHost = {
 
 export class SessionDisplayPaging {
 	private static readonly MAX_FORWARD_PAGE_BYTES = 4 * 1024 * 1024;
+	private static readonly FORWARD_SCROLL_BYTES = 4 * 1024 * 1024;
+	private static readonly FORWARD_SCROLL_ENTRIES = 4096;
 	/** 轮次分页预取缓存上限（页数）。 */
-	private static readonly PREFETCH_CACHE_LIMIT = 2;
+	private static readonly PREFETCH_CACHE_LIMIT = 3;
 	/**
 	 * 轮次分页预取缓存（2026-09 上滚丝滑）：disk 路径翻页时在后台读取下一页
 	 * 并暂存（键含文件版本/游标/页大小，pi 追加消息后自动失效），用户继续上滚时
 	 * 命中缓存免磁盘 IO。只在「上一页已返回且还有下一页」时预取一页，不连锁递归。
 	 */
 	private readonly prefetchCache = new Map<string, SessionMessagePage>();
+	private readonly forwardPrefetch = new Map<string, Promise<SessionMessagePage>>();
+
+	private forwardPageEnd(index: SessionDisplayIndex, start: number, count: number): number {
+		const entries = index.activeMessageEntries;
+		const turns = turnIndex(entries);
+		const startRank = turns.rankBefore(start + 1);
+		const maxEntries = Math.min(this.host.maxPageWindowEntries, SessionDisplayPaging.FORWARD_SCROLL_ENTRIES);
+		let end = start;
+		let bytes = 0;
+		let loadedEntries = 0;
+
+		for (let offset = 0; offset < count; offset++) {
+			const turnEnd = turns.at(startRank + offset + 1);
+			if (turnEnd <= end) continue;
+			let turnBytes = 0;
+			for (let position = end; position < turnEnd; position++) turnBytes += entries[position].byteLength;
+			const turnEntries = turnEnd - end;
+			// Keep a turn atomic: admit at least one whole turn, then stop before the next
+			// turn would exceed either budget. No cursor may strand the rest of a tool round.
+			if (end > start && (bytes + turnBytes > SessionDisplayPaging.FORWARD_SCROLL_BYTES || loadedEntries + turnEntries > maxEntries)) break;
+			end = turnEnd;
+			bytes += turnBytes;
+			loadedEntries += turnEntries;
+		}
+		return end;
+	}
+
+	private getForwardPage(sessionPath: string, index: SessionDisplayIndex, agentId: string, start: number, count: number, rendererTypes: readonly string[]): Promise<SessionMessagePage> {
+		// Index version and viewer identity are both part of the projection key.
+		const key = JSON.stringify([sessionPath, index.mtimeMs, index.size, agentId, start, count, rendererTypes]);
+		const cached = this.forwardPrefetch.get(key);
+		if (cached) return cached;
+		const read = this.readRange(index, agentId, start, this.forwardPageEnd(index, start, count), rendererTypes);
+		this.forwardPrefetch.set(key, read);
+		if (this.forwardPrefetch.size > 4) {
+			const oldest = this.forwardPrefetch.keys().next().value;
+			if (oldest !== undefined) this.forwardPrefetch.delete(oldest);
+		}
+		void read.catch(() => {
+			if (this.forwardPrefetch.get(key) === read) this.forwardPrefetch.delete(key);
+		});
+		return read;
+	}
 
 	/** 稳定的卡片 id 表示原始消息之间的边界，不占消息索引位置。 */
 	private resolveMessageBoundary(index: SessionDisplayIndex, id: string, after: boolean): number | undefined {
@@ -298,17 +343,17 @@ export class SessionDisplayPaging {
 			const start = this.resolveMessageBoundary(index, options.afterEntryId, true);
 			if (start === undefined) return { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
-			const turns = turnIndex(index.activeMessageEntries);
-			const turnEnd = turns.at(turns.rankBefore(start + 1) + boundedTurnCount);
-			const entryEnd = Math.min(turnEnd, start + this.host.maxPageWindowEntries);
-			let end = start + 1;
-			let bytes = index.activeMessageEntries[start].byteLength;
-			while (end < entryEnd) {
-				bytes += index.activeMessageEntries[end].byteLength;
-				if (bytes > SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) break;
-				end += 1;
+			const rendererTypes = options.entryRendererTypes ?? [];
+			const read = this.getForwardPage(sessionPath, index, agentId, start, boundedTurnCount, rendererTypes);
+			// The stable index tells us the exact next bounds without waiting for
+			// projection. Keep only a bounded look-ahead, with no recursive enqueue.
+			let next = start;
+			for (let depth = 0; depth < 2; depth++) {
+				next = this.forwardPageEnd(index, next, boundedTurnCount);
+				if (next >= total) break;
+				void this.getForwardPage(sessionPath, index, agentId, next, boundedTurnCount, rendererTypes);
 			}
-			return this.readRange(index, agentId, start, end, options.entryRendererTypes ?? []);
+			return read;
 		}
 		// 目标优先，超出预算的回答由稳定的消息游标续读。
 		if (options?.includeBeforeEntry && targetPosition !== undefined && targetPosition < total) {

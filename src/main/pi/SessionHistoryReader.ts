@@ -17,6 +17,7 @@ import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extrac
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
+import { readIndexedLineBatch } from "./sessionReader/readIndexedLineBatch";
 import { SessionDisplayPaging, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 
 export {
@@ -260,9 +261,9 @@ export class SessionHistoryReader {
 	/** 标题展示长度（与 chip 标题同口径）。 */
 	static readonly OUTLINE_TITLE_CHARS = 80;
 	/**
-	 * 轮次分页默认值：最近一次激活带 3 轮。
+	 * 轮次分页默认值：首次/补页默认带 12 轮，工具密集会话减少单次滚动触发次数。
 	 */
-	static readonly DEFAULT_TURN_PAGE_SIZE = 3;
+	static readonly DEFAULT_TURN_PAGE_SIZE = 12;
 	/**
 	 * 单页轮数上限。
 	 *
@@ -284,10 +285,10 @@ export class SessionHistoryReader {
 
 	/**
 	 * 启动加载窗口的条目预算（12 轮窗口之上叠的硬上限）。
-	 * 1600 相当于正常重工具会话（≈40-60 条/轮）的 2-3 倍余量，只有「单轮几百条」的
+	 * 6000 覆盖 12 轮工具密集窗口，并为单轮几百条的会话保留余量；超过上限仍按游标继续翻页。
 	 * 极端会话才会被缩窗口；缩窗口只影响一次展示多少轮，更早历史仍可翻页（#213）。
 	 */
-	private static readonly MAX_LOAD_WINDOW_ENTRIES = 1600;
+	private static readonly MAX_LOAD_WINDOW_ENTRIES = 6000;
 	/**
 	 * 翻页单页的条目预算（轮数上界之上叠的条目硬上限）。
 	 * 防御「上滚翻页反而把渲染进程撑爆」——轮数受 MAX_TURN_PAGE_SIZE 限制，但单轮可能有
@@ -1233,7 +1234,7 @@ export class SessionHistoryReader {
 				}
 				// settled 与桌面通知同时发生：按原序解析本批，下一批文件 IO 让出主线程，
 				// 不再囤整窗字符串后同步 JSON.parse 数十 MiB。
-				for (const line of await Promise.all(batch.map(readOne))) consume(line);
+				for (const line of await readIndexedLineBatch({ handle, entries: batch.map((i) => entries[i]), maxLineBytes, maxBatchBytes: SessionHistoryReader.INDEXED_READ_BATCH_BYTES, fallback: () => Promise.all(batch.map(readOne)) })) consume(line);
 				cursor += batch.length;
 			}
 		} finally {

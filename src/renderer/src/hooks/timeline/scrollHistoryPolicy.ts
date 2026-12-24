@@ -75,6 +75,6 @@ export type LoadMorePinStep = "escapeFollow" | "capturePin";
  *  把顺序变成数据、再用单测钉住，所以这个函数存在。 */
 export function planLoadMorePinSteps(source: LoadMoreSource): readonly LoadMorePinStep[] {
 	if (source === "button") return ["escapeFollow", "capturePin"];
-	if (source === "scroll") return ["capturePin"];
+	// 滚动翻页直到提交前仍由滚轮控制；不能用请求开始时的旧锚补偿。
 	return [];
 }

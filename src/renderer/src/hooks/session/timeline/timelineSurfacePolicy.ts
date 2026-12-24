@@ -40,6 +40,30 @@ export function timelineViewportTop(timeline: HTMLElement): number {
 	return timeline.getBoundingClientRect().top + clientTop;
 }
 
+/** Read before the DOM changes. A row pinned at the top is not the whole viewport. */
+export function readHistoryViewportMessageIds(timeline: HTMLElement | null): string[] {
+	if (!timeline) return [];
+	const top = timelineViewportTop(timeline);
+	const bottom = top + timeline.clientHeight;
+	const ids: string[] = [];
+	for (const row of timeline.querySelectorAll<HTMLElement>(ROOT_ROW_SELECTOR)) {
+		const rect = row.getBoundingClientRect();
+		if (rect.top >= bottom) break;
+		if (rect.bottom <= top || rect.height <= 0) continue;
+		if (row.dataset.messageId) ids.push(row.dataset.messageId);
+		// The collapsed row's wrapper ID names only one fragment. Its reply ID
+		// includes the other resident fragments that determine the painted height.
+		if (row.dataset.collapsedHistoryReplyId) ids.push("history-reply:" + row.dataset.collapsedHistoryReplyId);
+		// A clipped run can have a new wrapper key after joining the next page;
+		// individual painted entries inside that run still have their original identities.
+		for (const entry of row.querySelectorAll<HTMLElement>("[data-message-id]")) {
+			const bounds = entry.getBoundingClientRect();
+			if (bounds.height > 0 && bounds.bottom > top && bounds.top < bottom && entry.dataset.messageId) ids.push(entry.dataset.messageId);
+		}
+	}
+	return ids;
+}
+
 /** 钉行相对视口顶的偏移；行未挂载时返回 null。 */
 export function measureBrowsePinViewportTop(timeline: HTMLElement | null, messageId: string): number | null {
 	if (!timeline || !messageId) return null;

@@ -16,6 +16,7 @@
 
 /** 距底 <= 该值仍视为贴在实时尾部。下滚重锁、上滚累计逃逸共用这一带宽。 */
 export const AT_BOTTOM_TOLERANCE_PX = 25;
+const PHYSICAL_BOTTOM_ROUNDING_PX = 1;
 
 /** 近底带：只用于几何判断（是否还看得到尾部），不单独决定跟随态。 */
 export const STICK_TO_BOTTOM_OFFSET_PX = 70;
@@ -129,8 +130,8 @@ export function distanceAfterWheelDelta(distanceFromBottom: number, deltaY: numb
 	return Math.max(0, distanceFromBottom - deltaY);
 }
 
-export function shouldRelockFromDownInput(distanceFromBottom: number, tolerancePx = AT_BOTTOM_TOLERANCE_PX): boolean {
-	return distanceFromBottom <= tolerancePx;
+export function shouldRelockFromDownInput(distanceFromBottom: number): boolean {
+	return distanceFromBottom <= PHYSICAL_BOTTOM_ROUNDING_PX;
 }
 
 /**
@@ -166,7 +167,7 @@ export function readerDisplacementFromKey(key: string, clientHeight: number): nu
  * 上滚：近底带内只看 readerDisplacementPx；明确离底后任意上滚即逃逸。
  * 下滚：只看 distanceFromBottom（是否已经回到物理底）。
  */
-export function decideFollowFromUserInput(input: { direction: FollowDirection; readerDisplacementPx: number; distanceFromBottom: number; ignoreEscapes?: boolean; canScroll?: boolean }): FollowDecision {
+export function decideFollowFromUserInput(input: { direction: FollowDirection; readerDisplacementPx: number; distanceFromBottom: number; ignoreEscapes?: boolean; canScroll?: boolean; allowRelock?: boolean }): FollowDecision {
 	if (input.ignoreEscapes) {
 		return { action: "none" };
 	}
@@ -182,7 +183,7 @@ export function decideFollowFromUserInput(input: { direction: FollowDirection; r
 		}
 		return { action: "none" };
 	}
-	if (shouldRelockFromDownInput(input.distanceFromBottom)) {
+	if (input.allowRelock !== false && shouldRelockFromDownInput(input.distanceFromBottom)) {
 		return { action: "relock", report: "relock" };
 	}
 	return { action: "intent", report: "down" };

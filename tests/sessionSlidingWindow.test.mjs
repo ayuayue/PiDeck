@@ -154,6 +154,42 @@ test("连续工具结果不挤掉短窗口中仍在阅读的正文，原始条�
 	}
 });
 
+test("an oversized collapsed group can slide in either direction without losing the seam or skipping entries", () => {
+	const messages = Array.from({ length: 54 }, (_, i) => ({
+		id: "tool-" + i,
+		role: "tool",
+		text: "x".repeat(400_000),
+		meta: { entryId: "entry-" + i, historyGroupId: "collapsed" },
+	}));
+	const page = { total: messages.length, nextBefore: 10, nextBeforeEntryId: "before", nextAfterEntryId: "after" };
+	for (const direction of ["older", "newer"]) {
+		const split = direction === "older" ? 5 : messages.length - 5;
+		const { messages: resident, page: cursors } = boundHistoryWindow(messages, page, direction, undefined, false, Infinity, { visibleMessageIds: ["collapsed"], split });
+		assert.ok(resident.includes(messages[split - 1]));
+		assert.ok(resident.includes(messages[split]));
+		const start = messages.indexOf(resident[0]);
+		const end = start + resident.length;
+		assert.deepEqual(resident, messages.slice(start, end));
+		assert.ok(resident.reduce((bytes, message) => bytes + messagePayloadBytes(message), 0) <= HISTORY_WINDOW_BYTE_BUDGET * 2);
+		assert.equal(cursors.nextBeforeEntryId, start > 0 ? messages[start].meta.entryId : "before");
+		assert.equal(cursors.nextAfterEntryId, end < messages.length ? messages[end - 1].meta.entryId : "after");
+	}
+});
+test("a visible collapsed reply retains its earlier fragments when they fit", () => {
+	const messages = Array.from({ length: 18 }, (_, i) => ({
+		id: "tool-" + i,
+		role: "tool",
+		text: "x".repeat(300_000),
+		meta: { entryId: "entry-" + i, historyReplyId: i < 12 ? "reply" : "other" },
+	}));
+	const page = { total: messages.length, nextBefore: 10, nextBeforeEntryId: "before", nextAfterEntryId: "after" };
+	const { messages: retained } = boundHistoryWindow(messages, page, "newer", undefined, false, Infinity, { visibleMessageIds: ["tool-9", "history-reply:reply", "tool-13"], split: 16 });
+	assert.equal(retained[0], messages[0]);
+	assert.ok(retained.includes(messages[13]));
+	assert.ok(retained.includes(messages[16]));
+	assert.deepEqual(retained, messages.slice(0, retained.length));
+});
+
 test("window budget rejects three broken implementations", () => {
 	// 多轮短消息先触发轮数限制；同一轮的大量消息仍须独立触发条数限制。
 	const makeMessage = (id, role) => ({ id, role, text: "x", meta: { entryId: id } });

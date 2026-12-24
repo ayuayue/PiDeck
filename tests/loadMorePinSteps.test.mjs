@@ -10,8 +10,8 @@ test("贴底点按钮：先脱离跟随，再抓钉行", () => {
 	assert.deepEqual([...plan("button")], ["escapeFollow", "capturePin"]);
 });
 
-test("滚动触发的自动扩窗：只抓钉行，不脱离跟随", () => {
-	assert.deepEqual([...plan("scroll")], ["capturePin"]);
+test("滚动翻页：请求前不冻结锚点，等页面提交时采样当前位置", () => {
+	assert.deepEqual([...plan("scroll")], []);
 });
 
 test("回填不碰跟随态、也不抓钉行", () => {

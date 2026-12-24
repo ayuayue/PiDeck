@@ -256,7 +256,39 @@ test("SessionHistoryReader reads a newer page from an entry anchor without rewri
 	}
 });
 
-test("forward pages split a single large turn without skipping entries", async () => {
+test("dense tool rounds load a large complete page and keep the next cursor ordered", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "pideck-history-dense-budget-"));
+	const sessionPath = join(directory, "session.jsonl");
+	try {
+		const lines = [JSON.stringify({ id: "session", type: "session" }), JSON.stringify({ id: "prelude", parentId: "session", type: "message", message: { role: "user", content: "prelude" } })];
+		let parentId = "prelude";
+		for (let round = 0; round < 20; round += 1) {
+			const userId = `round-${round}-user`;
+			lines.push(JSON.stringify({ id: userId, parentId, type: "message", message: { role: "user", content: "dense request" } }));
+			parentId = userId;
+			for (let call = 0; call < 165; call += 1) {
+				const id = `round-${round}-tool-${call}`;
+				lines.push(JSON.stringify({ id, parentId, type: "message", message: { role: "assistant", content: [{ type: "toolCall", name: "bash", arguments: { command: `echo ${call}` } }] } }));
+				parentId = id;
+			}
+		}
+		await writeFile(sessionPath, lines.join("\n") + "\n");
+		const reader = createReader((path) => path);
+		const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, undefined, undefined, { afterEntryId: "prelude" });
+		assert.equal(page.messages.length, 12 * 166, "the default dense page should cover twelve complete rounds");
+		assert.equal(page.messages[0]?.id, "round-0-user");
+		assert.equal(page.messages.at(-1)?.id, "round-11-tool-164");
+		assert.equal(page.nextAfterEntryId, "round-11-tool-164");
+		const next = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, undefined, undefined, { afterEntryId: page.nextAfterEntryId });
+		assert.equal(next.messages[0]?.id, "round-12-user");
+		assert.equal(next.messages.at(-1)?.id, "round-19-tool-164");
+		assert.equal(next.nextAfterEntryId, undefined);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("forward pages keep a dense turn atomic without skipping entries", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "pideck-history-forward-budget-"));
 	const sessionPath = join(directory, "session.jsonl");
 	try {
@@ -267,19 +299,50 @@ test("forward pages split a single large turn without skipping entries", async (
 		}
 		await writeFile(sessionPath, lines.join("\n") + "\n");
 		const reader = createReader((path) => path);
-		let afterEntryId = "question";
-		for (let index = 1; index <= 4; index += 1) {
-			const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 3, undefined, { afterEntryId });
-			assert.deepEqual(
-				Array.from(page.messages, (message) => message.id),
-				[`answer-${index}`],
-			);
-			assert.equal(page.nextAfterEntryId, index < 4 ? `answer-${index}` : undefined);
-			afterEntryId = page.nextAfterEntryId;
-		}
+		const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 3, undefined, { afterEntryId: "question" });
+		assert.deepEqual(
+			Array.from(page.messages, (message) => message.id),
+			["answer-1", "answer-2", "answer-3", "answer-4"],
+		);
+		assert.equal(page.nextAfterEntryId, undefined);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+test("forward paging warms only two bounded continuations and shares in-flight reads", async () => {
+	const { SessionDisplayPaging, indexActiveMessages } = loadTsCommonJs("src/main/pi/sessionReader/sessionDisplayPaging.ts");
+	const entries = Array.from({ length: 10 }, (_, i) => ({ id: String(i), role: i % 2 === 0 ? "user" : "assistant", type: "message", hasMessage: true, byteLength: 20 }));
+	let version = 1;
+	const reads = [];
+	let complete;
+	const heldRead = new Promise((resolve) => (complete = resolve));
+	const paging = new SessionDisplayPaging({
+		getDisplayIndex: async () => ({ ...indexActiveMessages(entries), activeBranch: entries, hostPath: "replay.jsonl", mtimeMs: version, size: 120, metadata: {}, contextEdits: { excludedEntryIds: [], replacedEntryIds: [] } }),
+		readSessionMessages: async (_path, rows) => {
+			reads.push(rows.map((row) => row.id).join(","));
+			if (rows[0].id === "4" && version === 1) await heldRead;
+			return rows;
+		},
+		convertMessages: (viewer, rows) => rows.map((row) => ({ role: row.role, id: row.id, text: viewer, meta: { entryId: row.id } })),
+		cards: { buildCustomMessageCards: async () => [], applyCustomMessageCards: (messages) => messages },
+		defaultTurnPageSize: 1,
+		maxTurnPageSize: 10,
+		maxPageWindowEntries: 10,
+	});
+	const read = (viewer, id) => paging.readSessionDisplayTurnPage("replay.jsonl", viewer, undefined, 1, undefined, { afterEntryId: id });
+	const first = await read("viewer", "1");
+	assert.equal(first.nextAfterEntryId, "3");
+	assert.deepEqual(reads, ["2,3", "4,5", "6,7"], "prefetch stops after two pages");
+	const next = read("viewer", first.nextAfterEntryId);
+	complete();
+	assert.equal((await next).messages[0].id, "4");
+	assert.deepEqual(reads, ["2,3", "4,5", "6,7", "8,9"], "joining the in-flight read does not read twice");
+	assert.equal((await read("other-viewer", "3")).messages[0].text, "other-viewer");
+	assert.equal(reads.filter((r) => r === "4,5").length, 2);
+	version++;
+	await read("viewer", "3");
+	assert.equal(reads.filter((r) => r === "4,5").length, 3);
 });
 
 test("SessionHistoryReader incremental index picks up appended JSONL rows without full rebuild", async () => {

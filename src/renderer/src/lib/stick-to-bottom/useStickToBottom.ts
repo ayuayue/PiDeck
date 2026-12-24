@@ -19,6 +19,7 @@
  * 8. 上滚逃逸累计「读者自身位移」，不把弹簧滞后 / 内容增高算进距底
  */
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useRefCallback } from "./useRefCallback";
 import { type Animation, type SpringAnimation, mergeAnimations } from "./mergeAnimations";
 import {
 	decideFollowFromUserInput,
@@ -114,6 +115,8 @@ export interface StickToBottomOptions extends SpringAnimation {
 	 * 修复 clamp scrollTop 被误判为上滑导致运行中脱离吸底的问题。
 	 */
 	onUserIntent?: (intent: ScrollUserIntent, source: ScrollIntentSource) => void;
+	/** A history page edge is not the live edge even when no more DOM can scroll. */
+	allowRelock?: boolean;
 }
 
 export type ScrollToBottomOptions =
@@ -497,6 +500,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 				distanceFromBottom,
 				ignoreEscapes: Boolean(state.animation?.ignoreEscapes),
 				canScroll,
+				allowRelock: optionsRef.current?.allowRelock,
 			});
 			if (decision.action === "none") return;
 			reportUserIntent(decision.report, "input");
@@ -625,9 +629,18 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 		[applyUserInput],
 	);
 
+	// A passive React wheel listener can run after compositor scrolling. Observe the
+	// starting geometry here, before Chromium consumes the wheel's native distance.
+	const handleNativeWheel = useCallback(
+		(event: WheelEvent) => {
+			if (!event.defaultPrevented) applyWheelEscape(event.target, event.deltaY);
+		},
+		[applyWheelEscape],
+	);
 	const scrollRef = useRefCallback((scroll) => {
 		const previous = boundScrollRef.current;
 		previous?.removeEventListener("scroll", handleScroll);
+		previous?.removeEventListener("wheel", handleNativeWheel);
 		previous?.removeEventListener("pointerdown", handlePointerDown);
 		previous?.removeEventListener("touchstart", handleTouchStart);
 		previous?.removeEventListener("touchend", handleTouchEnd);
@@ -639,6 +652,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 			inputSessionRef.current.touch = false;
 		}
 		scroll?.addEventListener("scroll", handleScroll, { passive: true });
+		scroll?.addEventListener("wheel", handleNativeWheel, { passive: false });
 		scroll?.addEventListener("pointerdown", handlePointerDown);
 		scroll?.addEventListener("touchstart", handleTouchStart, { passive: true });
 		scroll?.addEventListener("touchend", handleTouchEnd, { passive: true });
@@ -797,14 +811,3 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 		state,
 	};
 };
-
-type RefCallbackRef<T> = React.MutableRefObject<T | null> & React.RefCallback<T>;
-
-function useRefCallback<T extends HTMLElement>(callback: (ref: T | null) => void, deps: React.DependencyList): RefCallbackRef<T> {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: ref identity must be stable
-	const result = useCallback((ref: T | null) => {
-		(result as RefCallbackRef<T>).current = ref;
-		return callback(ref);
-	}, deps) as unknown as RefCallbackRef<T>;
-	return result;
-}
