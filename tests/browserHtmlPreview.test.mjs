@@ -43,7 +43,7 @@ test("browser serves the Unicode HTML snapshot with its own opaque-origin sandbo
 	assert.equal(response.headers.get("Cache-Control"), "no-store");
 });
 
-test("browser HTML can only be loaded as a main document and does not enable local file or Agent navigation", async () => {
+test("browser HTML snapshots stay main-frame only; local HTML files are allowed as top-level pages only", async () => {
 	const { stageBrowserHtmlSnapshot, encodeHtmlPreviewUrl, isAllowedBrowserPanelFrameUrl, isAllowedBrowserPanelUrl, request } = setup();
 	const url = stageBrowserHtmlSnapshot("index.html", "<p>hello</p>");
 	const editorUrl = encodeHtmlPreviewUrl("<p>hello</p>");
@@ -52,7 +52,11 @@ test("browser HTML can only be loaded as a main document and does not enable loc
 	assert.ok(isAllowedBrowserPanelFrameUrl("https://example.test/", false));
 	assert.equal(isAllowedBrowserPanelFrameUrl(url, false), false);
 	assert.equal(isAllowedBrowserPanelUrl(url), false);
-	assert.equal(isAllowedBrowserPanelFrameUrl("file:///index.html", true), false);
+	// 2026-12-24：普通本地 HTML 文件仅允许浏览器面板主框架直接 file:// 打开；不开放给子 frame、非 HTML 文件或 Agent MCP（isAllowedBrowserPanelUrl）。
+	assert.equal(isAllowedBrowserPanelFrameUrl("file:///index.html", true), true);
+	assert.equal(isAllowedBrowserPanelFrameUrl("file:///index.html", false), false);
+	assert.equal(isAllowedBrowserPanelUrl("file:///index.html"), false);
+	assert.equal(isAllowedBrowserPanelUrl("file:///index.txt"), false);
 	assert.equal(isAllowedBrowserPanelFrameUrl(editorUrl, true), false);
 	assert.equal((await request("editor", url)).status, 403);
 	assert.equal((await request("browser", editorUrl)).status, 403);

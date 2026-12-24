@@ -1,0 +1,269 @@
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { desktopApi } from "../../../desktopApi";
+import { t } from "../../../i18n";
+import { showNotice } from "../../../utils/notice";
+import { sanitizeBrowserAnnotationUrl } from "../../../../../shared/browserAnnotation";
+import type { BrowserAnnotation, BrowserAnnotationPageInfo } from "../../../../../shared/types/browserAnnotation";
+import { getAnnotationTab, visibleComposerSessionId, type BrowserAnnotationPhase } from "./browserAnnotationStorage";
+
+/** 判定批注选取态的 Escape 是否应接管：不抢占浏览器面板外的输入框/菜单/弹窗。 */
+export function shouldHandleAnnotationEscape(target: EventTarget | null): boolean {
+	if (!target || typeof (target as Node).nodeType !== "number") return true;
+	const el = (target as Node).nodeType === 1 ? (target as Element) : (target as Node).parentElement;
+	if (!el || typeof el.closest !== "function") return true;
+	if (el.closest(".browser-panel")) return true;
+	if (el.closest('.composer, [role="dialog"], [role="menu"], [role="listbox"]')) return false;
+	return true;
+}
+
+/**
+ * 响应式解析当前可见会话 id：
+ * - 优先使用 Jotai `currentSessionIdAtom`；
+ * - 为空（引导页/未晋升的虚拟草稿）时挂一个轻量的 MutationObserver，待虚拟 composer 出现或消失时更新。
+ */
+export function useVisibleComposerSessionId(atomSessionId: string | null | undefined): string | undefined {
+	const [virtualSessionId, setVirtualSessionId] = useState<string | undefined>(() => (atomSessionId ? undefined : visibleComposerSessionId()));
+
+	useEffect(() => {
+		if (atomSessionId) {
+			setVirtualSessionId(undefined);
+			return;
+		}
+		if (typeof document === "undefined" || !document.body) return;
+		const sync = () => {
+			const next = visibleComposerSessionId();
+			setVirtualSessionId((prev) => (prev === next ? prev : next));
+		};
+		sync();
+		if (typeof MutationObserver === "undefined") return;
+		let frame: number | null = null;
+		const observer = new MutationObserver(() => {
+			if (frame !== null) return;
+			frame = requestAnimationFrame(() => {
+				frame = null;
+				sync();
+			});
+		});
+		observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-session-id"] });
+		return () => {
+			if (frame !== null) cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
+	}, [atomSessionId]);
+
+	return atomSessionId ?? virtualSessionId;
+}
+
+export type BrowserAnnotationLifecycleParams = {
+	webviewRef: MutableRefObject<WebviewElement | null>;
+	tabId: string | null;
+	fullscreen: boolean;
+	disabled: boolean;
+	phaseRef: MutableRefObject<BrowserAnnotationPhase>;
+	draftSavingRef: MutableRefObject<boolean>;
+	tabRef: MutableRefObject<string | null>;
+	loadedTabRef: MutableRefObject<{ tabId: string; url: string } | null>;
+	hoverTimerRef: MutableRefObject<number | null>;
+	revalidateTimerRef: MutableRefObject<number | null>;
+	draftEpochRef: MutableRefObject<number>;
+	pageRef: MutableRefObject<BrowserAnnotationPageInfo | null>;
+	setPageInfo: (next: BrowserAnnotationPageInfo | null) => void;
+	setPhase: (next: BrowserAnnotationPhase) => void;
+	updateSelection: (next: null) => void;
+	updateDraft: (next: null) => void;
+	clearHover: () => void;
+	applyItems: (forTabId: string, entryUrl: string, rawNext: readonly BrowserAnnotation[]) => BrowserAnnotation[];
+	syncActiveTabSnapshot: (forTabId: string | null, entryUrl: string, next: readonly BrowserAnnotation[]) => void;
+	syncPins: (forTabId: string, next: readonly BrowserAnnotation[]) => Promise<void>;
+	revalidateTab: (forTabId: string) => Promise<void>;
+};
+
+/** 批注生命周期副作用：切 tab 清理与重贴编号、导航清空、disabled 收口与 Escape 逐层退出。 */
+export function useBrowserAnnotationLifecycle(params: BrowserAnnotationLifecycleParams): void {
+	const { webviewRef, tabId, fullscreen, disabled, phaseRef, draftSavingRef, tabRef, loadedTabRef, hoverTimerRef, revalidateTimerRef, draftEpochRef, pageRef, setPageInfo, setPhase, updateSelection, updateDraft, clearHover, applyItems, syncActiveTabSnapshot, syncPins, revalidateTab } = params;
+
+	useEffect(() => {
+		// 切 tab：取消当前选择/编辑态，先清掉旧页面 DOM 上的编号覆盖层，再载入目标 tab 的批注到 atom。
+		draftEpochRef.current += 1;
+		clearHover();
+		setPhase("idle");
+		updateSelection(null);
+		updateDraft(null);
+		pageRef.current = null;
+		setPageInfo(null);
+		loadedTabRef.current = null;
+		if (revalidateTimerRef.current !== null) {
+			window.clearTimeout(revalidateTimerRef.current);
+			revalidateTimerRef.current = null;
+		}
+		void desktopApi.browser.annotation.setPins({ pins: [] }).catch(() => {});
+		const entry = tabId ? getAnnotationTab(tabId) : undefined;
+		syncActiveTabSnapshot(tabId, entry?.url ?? "", entry?.items ?? []);
+	}, [tabId, clearHover, setPhase, updateSelection, updateDraft, setPageInfo, draftEpochRef, pageRef, loadedTabRef, revalidateTimerRef, syncActiveTabSnapshot]);
+
+	useEffect(() => {
+		const wv = webviewRef.current;
+		if (!wv) return;
+		const onDomReady = () => {
+			const forTabId = tabRef.current;
+			if (!forTabId) return;
+			const liveUrl = (() => {
+				try {
+					return sanitizeBrowserAnnotationUrl(wv.getURL());
+				} catch {
+					return "";
+				}
+			})();
+			const entry = getAnnotationTab(forTabId);
+			if (!entry || entry.items.length === 0) {
+				if (liveUrl) loadedTabRef.current = { tabId: forTabId, url: liveUrl };
+				return;
+			}
+			// 切 tab 竞态：旧页面 dom-ready 晚到时，禁止把目标 tab 的编号贴到错误 URL 的页面上。
+			if (liveUrl && entry.url && liveUrl !== entry.url) return;
+			loadedTabRef.current = { tabId: forTabId, url: liveUrl || entry.url };
+			void syncPins(forTabId, entry.items);
+			if (revalidateTimerRef.current !== null) window.clearTimeout(revalidateTimerRef.current);
+			revalidateTimerRef.current = window.setTimeout(() => {
+				revalidateTimerRef.current = null;
+				void revalidateTab(forTabId);
+			}, 350);
+		};
+		const clearOnNavigate = (nextUrl: string) => {
+			const forTabId = tabRef.current;
+			if (!forTabId) return;
+			const entry = getAnnotationTab(forTabId);
+			if (!entry || entry.items.length === 0) return;
+			const sanitized = sanitizeBrowserAnnotationUrl(nextUrl);
+			if (!sanitized) return;
+			if (sanitized === entry.url) {
+				loadedTabRef.current = { tabId: forTabId, url: sanitized };
+				return;
+			}
+			if (loadedTabRef.current?.tabId !== forTabId) return;
+			if (revalidateTimerRef.current !== null) {
+				window.clearTimeout(revalidateTimerRef.current);
+				revalidateTimerRef.current = null;
+			}
+			loadedTabRef.current = { tabId: forTabId, url: sanitized };
+			applyItems(forTabId, sanitized, []);
+			void syncPins(forTabId, []);
+			setPhase("idle");
+			clearHover();
+			updateSelection(null);
+			updateDraft(null);
+			showNotice(t("browser.annotation.pageChanged"), 3500, "info");
+		};
+		const onNavigate = (event: Event) => {
+			const nextUrl = (event as unknown as { url?: string }).url;
+			if (typeof nextUrl === "string") clearOnNavigate(nextUrl);
+		};
+		const onNavigateInPage = (event: Event) => {
+			const detail = event as unknown as { url?: string; isMainFrame?: boolean };
+			if (detail.isMainFrame === false || typeof detail.url !== "string") return;
+			clearOnNavigate(detail.url);
+		};
+		wv.addEventListener("dom-ready", onDomReady);
+		wv.addEventListener("did-navigate", onNavigate);
+		wv.addEventListener("did-navigate-in-page", onNavigateInPage);
+		return () => {
+			wv.removeEventListener("dom-ready", onDomReady);
+			wv.removeEventListener("did-navigate", onNavigate);
+			wv.removeEventListener("did-navigate-in-page", onNavigateInPage);
+			if (revalidateTimerRef.current !== null) {
+				window.clearTimeout(revalidateTimerRef.current);
+				revalidateTimerRef.current = null;
+			}
+		};
+	}, [webviewRef, tabRef, loadedTabRef, revalidateTimerRef, syncPins, revalidateTab, applyItems, setPhase, updateSelection, updateDraft, clearHover]);
+
+	useEffect(() => {
+		if (!disabled) return;
+		draftEpochRef.current += 1;
+		clearHover();
+		updateSelection(null);
+		updateDraft(null);
+		setPhase("idle");
+	}, [disabled, draftEpochRef, clearHover, setPhase, updateSelection, updateDraft]);
+
+	useEffect(() => {
+		// Escape 逐层退出：commenting → picking，selected → picking，picking → idle。
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			if (phaseRef.current === "commenting") {
+				if (draftSavingRef.current) return;
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				draftEpochRef.current += 1;
+				updateDraft(null);
+				setPhase("picking");
+				return;
+			}
+			if (phaseRef.current === "selected") {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				updateSelection(null);
+				setPhase("picking");
+				return;
+			}
+			if (phaseRef.current === "picking") {
+				if (!shouldHandleAnnotationEscape(event.target)) return;
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				clearHover();
+				setPhase("idle");
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [phaseRef, draftSavingRef, draftEpochRef, clearHover, setPhase, updateSelection, updateDraft]);
+
+	const prevFullscreenRef = useRef(fullscreen);
+	useEffect(() => {
+		if (prevFullscreenRef.current === fullscreen) return;
+		prevFullscreenRef.current = fullscreen;
+		const forTabId = tabRef.current;
+		if (!forTabId) return;
+		const entry = getAnnotationTab(forTabId);
+		if (!entry || entry.items.length === 0) return;
+		if (revalidateTimerRef.current !== null) window.clearTimeout(revalidateTimerRef.current);
+		revalidateTimerRef.current = window.setTimeout(() => {
+			revalidateTimerRef.current = null;
+			void revalidateTab(forTabId);
+		}, 260);
+	}, [fullscreen, tabRef, revalidateTimerRef, revalidateTab]);
+
+	useEffect(() => {
+		const wv = webviewRef.current;
+		if (!wv || typeof ResizeObserver === "undefined") return;
+		let lastWidth = 0;
+		let lastHeight = 0;
+		const observer = new ResizeObserver((entries) => {
+			const rect = entries[0]?.contentRect;
+			if (!rect || rect.width <= 0 || rect.height <= 0) return;
+			const changed = lastWidth > 0 && lastHeight > 0 && (Math.abs(rect.width - lastWidth) > 8 || Math.abs(rect.height - lastHeight) > 8);
+			lastWidth = rect.width;
+			lastHeight = rect.height;
+			if (!changed) return;
+			const forTabId = tabRef.current;
+			if (!forTabId) return;
+			const entry = getAnnotationTab(forTabId);
+			if (!entry || entry.items.length === 0) return;
+			if (revalidateTimerRef.current !== null) window.clearTimeout(revalidateTimerRef.current);
+			revalidateTimerRef.current = window.setTimeout(() => {
+				revalidateTimerRef.current = null;
+				void revalidateTab(forTabId);
+			}, 220);
+		});
+		observer.observe(wv);
+		return () => observer.disconnect();
+	}, [webviewRef, tabRef, revalidateTimerRef, revalidateTab]);
+
+	useEffect(() => {
+		return () => {
+			draftEpochRef.current += 1;
+			if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+			if (revalidateTimerRef.current !== null) window.clearTimeout(revalidateTimerRef.current);
+		};
+	}, [draftEpochRef, hoverTimerRef, revalidateTimerRef]);
+}

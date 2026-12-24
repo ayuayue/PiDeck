@@ -3,9 +3,15 @@ import { useRef } from "react";
 import type { ChatMessage, ComposerAgentMode, ImageContent, SendSessionPromptInput, SendSessionPromptResult, SessionRuntimeTarget } from "../../../shared/types";
 import { classifyComposerSlashCommand } from "../utils/composerSlashCommand";
 import {
+	activeBrowserAnnotationsAtom,
 	bindSessionRuntimeAtom,
 	bumpNewTurnCollapseTickAtom,
 	cacheSessionMessagesAtom,
+	consumeActiveBrowserAnnotations,
+	currentSessionIdAtom,
+	getUsableBrowserAnnotations,
+	restoreActiveBrowserAnnotations,
+	type ActiveBrowserAnnotationsSnapshot,
 	sessionAttachmentsByIdAtom,
 	sessionMessagesCacheAtom,
 	sessionComposerModeByIdAtom,
@@ -26,6 +32,8 @@ import {
 	removePendingUserMessages,
 } from "../atoms";
 import { applyDshGoalSendTransform, buildComposerPromptSubmission, deriveComposerAgentMode, expandPromptTemplates } from "../composerBehavior";
+import { describeBrowserAnnotationTarget } from "../../../shared/browserAnnotation";
+import { planBrowserAnnotationSubmission } from "../utils/browserAnnotationDraft";
 import { expandQuoteTokens, stripQuoteTokens } from "../components/session/composer/quoteChip";
 import { t, translateI18nDescriptor } from "../i18n";
 import { DSH_INSTALL_SETTINGS_TARGET, maybeHintMissingDshRunnerNode, showDshRuntimeBlockHint } from "../utils/dshRuntimeHint";
@@ -159,30 +167,19 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		setCacheMessages({ sessionId, messages, source: "runtime", windowStart: entry?.windowStart, windowStartFilePos: entry?.windowStartFilePos, cardCount: entry?.cardCount, history: entry?.history });
 	}
 
-	function clearSnapshot(targetSessionId: string) {
+	function clearSnapshot(targetSessionId: string, onConsume?: () => void) {
 		options.onDraftMutation?.(targetSessionId);
 		setDraft({ sessionId: targetSessionId, value: "" });
 		setAttachments({ sessionId: targetSessionId, value: [] });
-		// 草稿已清空，快照随之清理：避免会话内孤儿引用无限堆积
 		setQuotes({ sessionId: targetSessionId, value: {} });
+		onConsume?.();
 	}
-
-	function restoreRejectedSnapshot(targetSessionId: string, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap) {
+	function restoreRejectedSnapshot(targetSessionId: string, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap, onRestore?: () => void) {
 		options.onDraftMutation?.(targetSessionId);
-		setDraft({
-			sessionId: targetSessionId,
-			value: (current) => [message, current].filter((text) => text.trim()).join("\n\n"),
-		});
-		if (imageSnapshot) {
-			setAttachments({
-				sessionId: targetSessionId,
-				value: (current) => [...imageSnapshot, ...current],
-			});
-		}
-		if (quoteSnapshot) {
-			// token 与全文必须一同回填；发送期间新增的引用保留，以免重试变成孤儿 token。
-			setQuotes({ sessionId: targetSessionId, value: (current) => ({ ...quoteSnapshot, ...current }) });
-		}
+		setDraft({ sessionId: targetSessionId, value: (current) => [message, current].filter((text) => text.trim()).join("\n\n") });
+		if (imageSnapshot) setAttachments({ sessionId: targetSessionId, value: (current) => [...imageSnapshot, ...current] });
+		if (quoteSnapshot) setQuotes({ sessionId: targetSessionId, value: (current) => ({ ...quoteSnapshot, ...current }) });
+		onRestore?.();
 	}
 
 	/**
@@ -214,29 +211,14 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	 * keepDraft=true（快捷消息直发）时跳过：那条路径消费的是外部文本，
 	 * 用户正在写的草稿/附件/引用必须原样保留。
 	 */
-	function clearComposerSnapshot(targetSessionId: string, keepDraft: boolean) {
-		if (keepDraft) return;
-		clearSnapshot(targetSessionId);
+	function clearComposerSnapshot(targetSessionId: string, keepDraft: boolean, onConsume?: () => void) {
+		if (!keepDraft) clearSnapshot(targetSessionId, onConsume);
 	}
-
-	/**
-	 * 清空输入框的临时 UI 状态（↑ 历史游标、联想菜单、DOM 草稿镜像等）。
-	 * keepDraft=true（快捷消息直发）时跳过：这些状态全属于用户正在编辑的那份草稿，
-	 * 把 liveDomDraftRef 置空会让后续发送误以为输入框是空的。
-	 */
 	function resetComposerEphemeralUi(keepDraft: boolean) {
-		if (keepDraft) return;
-		options.resetComposerUi?.();
+		if (!keepDraft) options.resetComposerUi?.();
 	}
-
-	/**
-	 * 投递被拒时把原文回填草稿，供用户修改重发。
-	 * keepDraft=true（快捷消息直发）时跳过：那段文字原本不在草稿里，回填会污染用户输入
-	 * （弹框里点一下就能重发，代价远低于把用户写了一半的内容顶下去）。
-	 */
-	function restoreRejectedPrompt(targetSessionId: string, keepDraft: boolean, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap) {
-		if (keepDraft) return;
-		restoreRejectedSnapshot(targetSessionId, message, imageSnapshot, quoteSnapshot);
+	function restoreRejectedPrompt(targetSessionId: string, keepDraft: boolean, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap, onRestore?: () => void) {
+		if (!keepDraft) restoreRejectedSnapshot(targetSessionId, message, imageSnapshot, quoteSnapshot, onRestore);
 	}
 
 	const sendSessionPrompt = async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
@@ -268,15 +250,13 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		const keepDraft = overrideText !== undefined;
 		const rawDraft = overrideText ?? store.get(sessionDraftByIdAtom)[sourceSessionId] ?? "";
 		const attachmentSnapshot = keepDraft ? [] : (store.get(sessionAttachmentsByIdAtom)[sourceSessionId] ?? []);
-		const imageSnapshot = attachmentSnapshot.length ? [...attachmentSnapshot] : undefined;
-		if (!hasComposerSubmission(rawDraft, imageSnapshot)) return;
-		// 引用展开唯一咽喉点（审计定稿）：后续乐观缓存/队列快照/历史记录全部消费自包含块文本，
-		// #q token 永不出现在时间线气泡或发给 pi 的内容里。气泡只解析块的 label，模型仍读取全文。
-		// 与斜杠命令混写时仍按普通消息继续走后续模板/会话引用展开（有意为之）。
+		const originalImages = attachmentSnapshot.length ? [...attachmentSnapshot] : undefined;
+		const activeBrowserSession = store.get(currentSessionIdAtom);
+		const pendingAnns = !keepDraft && (!activeBrowserSession || activeBrowserSession === sourceSessionId) ? getUsableBrowserAnnotations(store.get(activeBrowserAnnotationsAtom).items) : [];
+		if (!hasComposerSubmission(rawDraft, originalImages) && pendingAnns.length === 0) return;
 		const quoteMap = store.get(sessionQuotesByIdAtom)[sourceSessionId];
-		const message = expandQuoteTokens(rawDraft, (id) => quoteMap?.[id]) ?? rawDraft;
-		// 只有引用没有任何正文/图片：引用是上下文不是消息，拦下并提示先写问题
-		if (!stripQuoteTokens(rawDraft).trim() && !imageSnapshot) {
+		const baseMessage = expandQuoteTokens(rawDraft, (id) => quoteMap?.[id]) ?? rawDraft;
+		if (!stripQuoteTokens(rawDraft).trim() && !originalImages && pendingAnns.length === 0) {
 			options.showError?.(t("app.quoteNeedsQuestion"), 4000);
 			return;
 		}
@@ -328,9 +308,22 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		// 队列路径不拥有空闲发送锁；只有直发请求注册自己的 requestId，迟到 finally 才能
 		// 只释放自己那一代，不能删除随后开始的发送。
 		if (ownsSendLock) activeSendRequestIdsRef.current.set(sourceSessionId, requestId);
-		const trimmedMessage = message.trim();
-		// 接管类命令统一由纯函数分类：这里只分派，不再散落正则（见 utils/composerSlashCommand.ts）。
-		const slashCommand = classifyComposerSlashCommand(trimmedMessage);
+		const slashCommand = classifyComposerSlashCommand(baseMessage.trim());
+		const isChromeSlash = slashCommand.kind === "login" || slashCommand.kind === "hotkeys" || slashCommand.kind === "reload" || slashCommand.kind === "new" || slashCommand.kind === "compact";
+		const annPlan = !isChromeSlash && pendingAnns.length > 0 ? planBrowserAnnotationSubmission({ annotations: pendingAnns, message: baseMessage, existingImages: originalImages ?? [], labelFor: (a) => t("browser.annotation.chipLabel", { target: describeBrowserAnnotationTarget(a.target) }) }) : null;
+		const message = annPlan ? annPlan.message : baseMessage;
+		const imageSnapshot = annPlan?.imagesToAdd.length ? [...(originalImages ?? []), ...annPlan.imagesToAdd] : originalImages;
+		if (annPlan && annPlan.skippedImages > 0) options.showError?.(t("browser.annotation.addedSkippedImages", { count: annPlan.skippedImages }), 5000);
+		let consumedAnns: ActiveBrowserAnnotationsSnapshot | null = null;
+		const consumeAnns = () => {
+			if (annPlan) consumedAnns = consumeActiveBrowserAnnotations(store);
+		};
+		const restoreAnns = () => {
+			if (consumedAnns) {
+				restoreActiveBrowserAnnotations(store, consumedAnns);
+				consumedAnns = null;
+			}
+		};
 		if (slashCommand.kind === "login") {
 			// `/login` 同样不是发给模型的消息：不写乐观用户气泡、不 ensureSessionId，
 			// 也不占 sending 锁（弹框里的登录与后续发送互不干扰）。
@@ -396,7 +389,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		// 在任何异步准备之前消费本次快照；后续入队或队列满转直发不能再次清空新输入。
 		const consumeSnapshot = (targetSessionId: string) => {
 			if (snapshotConsumed) return;
-			clearComposerSnapshot(targetSessionId, keepDraft);
+			clearComposerSnapshot(targetSessionId, keepDraft, consumeAnns);
 			resetComposerEphemeralUi(keepDraft);
 			snapshotConsumed = true;
 		};
@@ -447,7 +440,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			if (releaseIfRetired()) return;
 			// 仅恢复已消费的快照；尚未消费的 /compact 不能重复回填。
 			if (snapshotConsumed) {
-				restoreRejectedPrompt(sourceSessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				restoreRejectedPrompt(sourceSessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 				dropPendingUserMessage(sourceSessionId, requestId);
 			}
 			const errorMessage = error instanceof Error ? error.message : String(error);
@@ -507,7 +500,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			if (releaseIfRetired()) return;
 			const expanded = expandPromptTemplates(preparedMessage, options.getTemplates(), { reservedNames: options.getReservedCommandNames?.() });
 			if (expanded.emptyTemplateName) {
-				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 				dropPendingUserMessage(sessionId, requestId);
 				rejectEmptyTemplate(sessionId, expanded.emptyTemplateName);
 				releaseSendLock();
@@ -539,7 +532,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		} catch (error) {
 			if (releaseIfRetired()) return;
 			// 准备或入队失败：恢复原始 token/图片，与等待期间新增的内容合并。
-			restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+			restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 			dropPendingUserMessage(sessionId, requestId);
 			const errorMessage = error instanceof Error ? error.message : String(error);
 			setSendState({ sessionId, state: { status: "error", requestId, error: errorMessage } });
@@ -670,7 +663,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					return;
 				}
 				restorePendingSideContext();
-				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 				options.showError?.(deferredByAbort ? deliveryError : t("app.compactInProgress"), 4000);
 			} else if (outcome === "unknown") {
 				const turnInterrupted = isInterruptedTurn(result);
@@ -691,7 +684,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			} else {
 				restorePendingSideContext();
 				// 拒绝时回填原始草稿（含 token）保留 chip 形态；unknown 快照仍存展开后文本（已实际投递的内容）
-				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 				// 宿主明确拒绝 = 消息不会进日志：撤掉乐观气泡，避免幽灵消息。
 				dropPendingUserMessage(sessionId, requestId);
 				setSendState({

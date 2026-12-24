@@ -38,6 +38,8 @@ export {
 export type QuoteSnippet = {
 	/** 形如 "q3f2a1b0c"（不含 # 前缀），与 token 正则的捕获体一致。 */
 	id: string;
+	/** 可选展示标签；浏览器批注等结构化上下文不能靠截断正文首行生成标签。 */
+	label?: string;
 	/** 划选文本快照（纯文本、保留换行）；发送后不跟随源消息变化。 */
 	text: string;
 	/** 来源消息 id，用于展示出处与排查。 */
@@ -134,7 +136,7 @@ export function expandQuoteTokens(text: string, resolve: (id: string) => QuoteSn
 			if (snippet) {
 				parts.push(
 					formatQuoteBlock(snippet.text, {
-						label: truncateQuoteLabel(snippet.text),
+						label: snippet.label ?? truncateQuoteLabel(snippet.text),
 						messageId: snippet.messageId,
 					}),
 				);
@@ -226,6 +228,7 @@ export function rehydrateDraftFromMessage(text: string, createId: () => string =
 		if (block.kind === "quote") {
 			const snippet: QuoteSnippet = {
 				id: createId(),
+				label: block.label,
 				text: block.text,
 				messageId: block.messageId,
 				createdAt: Date.now(),

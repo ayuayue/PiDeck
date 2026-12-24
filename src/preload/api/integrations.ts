@@ -7,6 +7,7 @@ import { ipcRenderer } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import { subscribe } from "./ipcHelpers";
 import type { LocalImageBytes } from "../../shared/localImage";
+import type { BrowserAnnotationCaptureInput, BrowserAnnotationCaptureResult, BrowserAnnotationInspectInput, BrowserAnnotationInspectResult, BrowserAnnotationScrollInput, BrowserAnnotationScrollResult, BrowserAnnotationSetPinsInput, BrowserAnnotationSetPinsResult } from "../../shared/types/browserAnnotation";
 import type {
 	DraftMeta,
 	FeishuBotConfig,
@@ -98,6 +99,13 @@ export const integrationsApi = {
 		 *  用于 webview 不支持或需要另开浏览器查看的场景。 */
 		openExternal: (url: string, forceSystem?: boolean) => ipcRenderer.invoke(ipcChannels.browserOpenExternal, url) as Promise<void>,
 		stageHtmlPreview: (fileName: string, html: string) => ipcRenderer.invoke(ipcChannels.browserStageHtmlPreview, fileName, html) as Promise<string | null>,
+		/** 内置浏览器「元素批注并提问」：页面采集、编号覆盖层、滚动转发与按需局部截图。 */
+		annotation: {
+			inspect: (input: BrowserAnnotationInspectInput) => ipcRenderer.invoke(ipcChannels.browserAnnotationInspect, input) as Promise<BrowserAnnotationInspectResult>,
+			setPins: (input: BrowserAnnotationSetPinsInput) => ipcRenderer.invoke(ipcChannels.browserAnnotationSetPins, input) as Promise<BrowserAnnotationSetPinsResult>,
+			scrollAt: (input: BrowserAnnotationScrollInput) => ipcRenderer.invoke(ipcChannels.browserAnnotationScroll, input) as Promise<BrowserAnnotationScrollResult>,
+			capture: (input: BrowserAnnotationCaptureInput) => ipcRenderer.invoke(ipcChannels.browserAnnotationCapture, input) as Promise<BrowserAnnotationCaptureResult>,
+		},
 	},
 
 	// ===== 微信 iLink 桥接 =====

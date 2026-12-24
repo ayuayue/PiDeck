@@ -4,7 +4,8 @@ import { browserHtmlPreviewFileName, HTML_PREVIEW_SCHEME } from "../../shared/ht
 import { ipcChannels } from "../../shared/ipc";
 import type { ShortcutInput } from "../../shared/shortcuts";
 import { isShortcutInput } from "../appShortcuts";
-import { BROWSER_PANEL_PARTITION, isAllowedBrowserPanelFrameUrl, isAllowedBrowserPanelUrl } from "../browser/browserSecurity";
+import { BROWSER_PANEL_PARTITION, isAllowedBrowserPanelFrameUrl, isAllowedBrowserPanelGuestNavigation, isAllowedBrowserPanelUrl } from "../browser/browserSecurity";
+import { isAllowedLocalFileHtmlUrl } from "../../shared/browserLocalFile";
 import { registerHtmlPreviewProtocol } from "../htmlPreviewProtocol";
 import type { BrowserAgentService } from "../browser/BrowserAgentService";
 import { toggleMainWindowDevTools } from "../devTools";
@@ -149,9 +150,8 @@ export function configureBrowserPanelWebviewHost(window: BrowserWindow, ctx: Bro
 		// 抽屉收起/全屏切换会销毁重建 guest，registry 允许重复登记并在 destroyed 时清理。
 		getBrowserAgentService()?.attachGuest(guest);
 
-		const blockUnsafeNavigation = (event: { url: string; preventDefault(): void }, phase: string) => {
-			// 页面发起的跳转保留 HTTP(S) 白名单，但离线预览无权发起跨文档导航。
-			if (!browserHtmlPreviewFileName(guest.getURL()) && isAllowedBrowserPanelUrl(event.url)) return;
+		const blockUnsafeNavigation = (event: { url: string; isMainFrame: boolean; preventDefault(): void }, phase: "navigate" | "redirect") => {
+			if (isAllowedBrowserPanelGuestNavigation(guest.getURL(), event.url, event.isMainFrame, phase)) return;
 			event.preventDefault();
 			void appLogger.warn("browser", "Blocked unsafe webview navigation", {
 				phase,
@@ -162,10 +162,15 @@ export function configureBrowserPanelWebviewHost(window: BrowserWindow, ctx: Bro
 		guest.on("will-frame-navigate", (event) => blockUnsafeNavigation(event, "navigate"));
 		guest.on("will-redirect", (event) => blockUnsafeNavigation(event, "redirect"));
 		guest.setWindowOpenHandler(({ url }) => {
-			if (browserHtmlPreviewFileName(guest.getURL())) return { action: "deny" };
+			const currentUrl = guest.getURL();
+			if (browserHtmlPreviewFileName(currentUrl)) return { action: "deny" };
 			if (url !== "about:blank" && isAllowedBrowserPanelUrl(url)) {
 				void openExternalUrl(url);
-			} else if (!isAllowedBrowserPanelUrl(url)) {
+			} else if (isAllowedLocalFileHtmlUrl(url) && isAllowedLocalFileHtmlUrl(currentUrl)) {
+				// Electron 43 在 deny 后不会再触发渲染层 new-window；本地 HTML 的新窗口链接经既有宿主通道开新 tab，
+				// 且只允许本地 HTML 来源打开，防止 http(s) 页面借 window.open 跳转到本地文件。
+				if (!window.isDestroyed()) window.webContents.send(ipcChannels.appOpenInBrowser, url);
+			} else if (url !== "about:blank") {
 				void appLogger.warn("browser", "Blocked unsafe webview window open", { url: browserUrlForLog(url) });
 			}
 			return { action: "deny" };

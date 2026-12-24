@@ -15,6 +15,7 @@ declare global {
 		canGoBack(): boolean;
 		canGoForward(): boolean;
 		isLoading(): boolean;
+		getURL(): string;
 		goBack(): void;
 		goForward(): void;
 		reload(): void;
@@ -32,6 +33,7 @@ declare global {
 		canGoBack(): boolean;
 		canGoForward(): boolean;
 		isLoading(): boolean;
+		getURL(): string;
 		goBack(): void;
 		goForward(): void;
 		reload(): void;

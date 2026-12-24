@@ -32,6 +32,8 @@ export function BrowserSurface(props: BrowserSurfaceProps) {
 	useEffect(() => {
 		if (!props.fullscreen) return;
 		const onKeyDown = (event: KeyboardEvent) => {
+			// 批注模式会先消费 Esc（preventDefault + stopImmediatePropagation）；这里再兜底一层，避免监听顺序变化时误关全屏弹框。
+			if (event.defaultPrevented) return;
 			if (event.key === "Escape") props.onClose();
 		};
 		window.addEventListener("keydown", onKeyDown);

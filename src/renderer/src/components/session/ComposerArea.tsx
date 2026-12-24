@@ -12,7 +12,7 @@ import { ComposerPickerHost } from "./ComposerPickerHost";
 import { SecurityControl } from "./SecurityControl";
 import { QuickMessageMenu } from "./QuickMessageMenu";
 import { modelPendingByIdAtom } from "../../atoms/composer-atoms";
-import { acpToolsAtom, replaceSessionRuntimesAtom, sessionRecordsAtom } from "../../atoms";
+import { acpToolsAtom, activeBrowserAnnotationsAtom, browserAnnotationCommandAtom, clearActiveBrowserAnnotationsAtom, createBrowserAnnotationCommand, currentSessionIdAtom, removeBrowserAnnotationAtom, removeBrowserAnnotationScreenshotAtom, replaceSessionRuntimesAtom, sessionRecordsAtom } from "../../atoms";
 import { ComposerRuntimeIntegrations } from "./ComposerRuntimeIntegrations";
 import { useSessionPaneServices } from "./SessionPaneServices";
 import { desktopApi } from "../../desktopApi";
@@ -151,6 +151,13 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 	const modelPendingMap = useAtomValue(modelPendingByIdAtom);
 	const sessionRecords = useAtomValue(sessionRecordsAtom);
 	const acpTools = useAtomValue(acpToolsAtom);
+	const activeBrowserAnnotations = useAtomValue(activeBrowserAnnotationsAtom);
+	const currentActiveSessionId = useAtomValue(currentSessionIdAtom);
+	const removeBrowserAnnotation = useSetAtom(removeBrowserAnnotationAtom);
+	const removeBrowserAnnotationScreenshot = useSetAtom(removeBrowserAnnotationScreenshotAtom);
+	const clearActiveBrowserAnnotations = useSetAtom(clearActiveBrowserAnnotationsAtom);
+	const setBrowserAnnotationCommand = useSetAtom(browserAnnotationCommandAtom);
+	const browserAnnotationsForSession = !currentActiveSessionId || currentActiveSessionId === props.sessionId ? activeBrowserAnnotations.items : [];
 	const acpUsageToolId = useMemo(() => {
 		if (composer.backend !== "acp" || !composer.acpTool?.toolId) return undefined;
 		const tool = findAcpTool(acpTools, composer.acpTool.toolId);
@@ -347,8 +354,22 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 									agentBar={<SessionAgentPromptBar sessionId={props.sessionId} />}
 									deliveryNotice={<SessionDeliveryNotice status={composer.sendState.status} {...composer.sendState.unknownSnapshot} error={composer.sendState.error} turnInterrupted={composer.sendState.turnInterrupted} onAcknowledge={composer.delivery.acknowledgeUnknown} />}
 									attachmentBar={
-										composer.attachments.length > 0 || composer.pasteFiles.files.length > 0 ? (
-											<ComposerAttachmentBar images={composer.attachments} onPreview={composer.images.preview} onRemove={composer.images.remove} onClear={composer.images.clear} pasteFiles={composer.pasteFiles.files} onRemovePasteFile={composer.pasteFiles.remove} onClearPasteFiles={composer.pasteFiles.clear} />
+										composer.attachments.length > 0 || composer.pasteFiles.files.length > 0 || browserAnnotationsForSession.length > 0 ? (
+											<ComposerAttachmentBar
+												images={composer.attachments}
+												onPreview={composer.images.preview}
+												onRemove={composer.images.remove}
+												onClear={composer.images.clear}
+												pasteFiles={composer.pasteFiles.files}
+												onRemovePasteFile={composer.pasteFiles.remove}
+												onClearPasteFiles={composer.pasteFiles.clear}
+												browserAnnotations={browserAnnotationsForSession}
+												onRevealBrowserAnnotation={(id) => setBrowserAnnotationCommand(createBrowserAnnotationCommand("reveal", id))}
+												onEditBrowserAnnotation={(id) => setBrowserAnnotationCommand(createBrowserAnnotationCommand("edit", id))}
+												onRemoveBrowserAnnotation={removeBrowserAnnotation}
+												onRemoveBrowserAnnotationScreenshot={removeBrowserAnnotationScreenshot}
+												onClearBrowserAnnotations={clearActiveBrowserAnnotations}
+											/>
 										) : null
 									}
 									composerBox={
