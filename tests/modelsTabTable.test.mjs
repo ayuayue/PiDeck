@@ -232,7 +232,7 @@ test("cost config opens in a Dialog per model", () => {
 	// Dialog 的 open 表达式可能被格式化换行：\s* 容忍。
 	assert.match(tableSource, /<Dialog\s+open=\{costDialogIndex ===/);
 	// 计费弹窗加宽（sm:max-w-3xl）以容纳梯度计费表格，Dialog 内两列排布
-	assert.match(tableSource, /<DialogContent className="sm:max-w-3xl">/);
+	assert.match(tableSource, /<DialogContent className="[^"\n]*sm:max-w-3xl">/);
 	assert.match(tableSource, /config\.modelCost/);
 	assert.match(tableSource, /config\.advancedPreservedModel/);
 	// 计费输入框保持原 field 布局 class（CSS 保留），Dialog 内两列排布
@@ -283,7 +283,7 @@ test("逐模型 UA 不再占独立列，改由操作列图标 + 弹框编辑", (
 	assert.doesNotMatch(tableSource, /showUaColumn/, "旧的列开关变量应已移除");
 
 	// 图标按钮：两个回调都在时才渲染；已配置（非空）时用强调色高亮（代替独立列的「一眼可见」）
-	assert.match(tableSource, /\{hasUserAgentOverride && \(\s*<Button[\s\S]*?className=\{userAgentOverride \? "size-7 text-\[color:var\(--color-accent\)\]" : "size-7"\}[\s\S]*?setUaDialogIndex\(i\)[\s\S]*?<Fingerprint/);
+	assert.match(tableSource, /\{hasUserAgentOverride && !isNonChatModel && \(\s*<Button[\s\S]*?className=\{userAgentOverride \? "size-7 text-\[color:var\(--color-accent\)\]" : "size-7"\}[\s\S]*?setUaDialogIndex\(i\)[\s\S]*?<Fingerprint/);
 
 	// 弹框：每行一个受控 Dialog，内含解释、UA 下拉与「清除覆盖」
 	assert.match(tableSource, /<Dialog\s*open=\{uaDialogIndex === i\}[\s\S]*?<DialogDescription>\{t\("config\.modelUserAgentDialogDesc"\)\}[\s\S]*?<ConfigComboboxInput value=\{userAgentOverride\}[\s\S]*?config\.modelUserAgentClear/);

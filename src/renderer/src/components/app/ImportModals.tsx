@@ -190,7 +190,7 @@ export function CodexImportModal(props: {
 	);
 	return (
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-48px))]", "codex-import-modal")}>
+			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-var(--space-12)))]", "codex-import-modal")}>
 				<DialogHeader className="flex-row items-center justify-between px-4 py-3">
 					<DialogTitle>{t("codex.title")}</DialogTitle>
 					<DialogClose asChild>
@@ -394,7 +394,7 @@ type ImportResultLike = {
  * 通用会话导入弹窗：除 Codex（需子代理分组）外的导入源 UI 完全一致，
  * 只有文案前缀与状态文案不同，收敛成一个泛型组件避免逐源复制。
  */
-function SessionImportModal<T extends ImportSessionLike>(props: {
+export function SessionImportModal<T extends ImportSessionLike>(props: {
 	copyPrefix: string;
 	formatStatus: (status: ImportStatusValue) => string;
 	project: Project;
@@ -437,7 +437,7 @@ function SessionImportModal<T extends ImportSessionLike>(props: {
 	const copy = (key: string, params?: Record<string, string | number>) => t(`${props.copyPrefix}.${key}` as TranslationKey, params);
 	return (
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-48px))]", "codex-import-modal")}>
+			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-var(--space-12)))]", "codex-import-modal")}>
 				<DialogHeader className="flex-row items-center justify-between px-4 py-3">
 					<DialogTitle>{copy("title")}</DialogTitle>
 					<DialogClose asChild>

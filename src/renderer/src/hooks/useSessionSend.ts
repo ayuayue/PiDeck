@@ -46,6 +46,8 @@ export type EnqueuePromptSnapshot = {
 	agentMode: string;
 	/** 排队投递策略，决定在 agent busy/idle 哪个阶段排空。 */
 	behavior?: "steer" | "followUp";
+	/** 排到队首（跨停止边界用户刚发的那条）：它成为下一个回合的首条，并解除「停止后暂停」。 */
+	atFront?: boolean;
 };
 
 type PromptTemplate = {
@@ -126,7 +128,27 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	const setSendState = useSetAtom(setSessionSendStateAtom);
 	const bindRuntime = useSetAtom(bindSessionRuntimeAtom);
 	const upsertSession = useSetAtom(upsertSessionAtom);
-	const sendingSessionIdsRef = useRef<Set<string>>(new Set());
+	const activeSendRequestIdsRef = useRef<Map<string, string>>(new Map());
+
+	/** 返回停止动作开始时所拥有的发送 token，供异步 abort 回包做归属校验。 */
+	const getActiveSendRequestId = (targetSessionId: string) => activeSendRequestIdsRef.current.get(targetSessionId) ?? store.get(sessionSendStateByIdAtom)[targetSessionId]?.requestId;
+
+	/**
+	 * 外部中断（停止会话 / 重启 runtime）后复位本地发送状态。
+	 *
+	 * 调用方必须传入开始停止时捕获的 requestId。abort 回包可能晚于旧发送的 finally，
+	 * 也可能晚于下一次发送；只有 token 仍属于同一条发送时，才能释放锁和清空状态。
+	 */
+	const resetActiveSend = (targetSessionId: string, expectedRequestId?: string) => {
+		if (!expectedRequestId) return;
+		const currentState = store.get(sessionSendStateByIdAtom)[targetSessionId];
+		const activeRequestId = activeSendRequestIdsRef.current.get(targetSessionId);
+		// 组件重挂载后 ref 可能没有旧锁，但 atom 仍保留 requestId；此时以 atom 作为
+		// 归属来源。只要两处都存在，就必须同时指向同一条发送。
+		if (currentState?.requestId !== expectedRequestId || (activeRequestId && activeRequestId !== expectedRequestId)) return;
+		activeSendRequestIdsRef.current.delete(targetSessionId);
+		setSendState({ sessionId: targetSessionId, state: { status: "idle" } });
+	};
 
 	// 本地发送只改消息内容，不替换宿主维护的分页窗口。
 	function updateLocalMessages(sessionId: string, update: (previous: ChatMessage[]) => ChatMessage[]) {
@@ -217,21 +239,22 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		restoreRejectedSnapshot(targetSessionId, message, imageSnapshot, quoteSnapshot);
 	}
 
-	return async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
+	const sendSessionPrompt = async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
 		const sourceSessionId = options.sessionId;
 		// atom 随 bootstrap 提升且跨 Composer 重挂载保留；局部 ref 只守当前实例。
 		const existingSend = store.get(sessionSendStateByIdAtom)[sourceSessionId];
 		// 忙碌排队必须在发送锁之前判定：ACP 的 sessions.sendPrompt 是「整回合 IPC」
-		// （等 session/prompt 返回才 resolve，见下方 ACP 注释），回合期间 sendingSessionIdsRef
+		// （等 session/prompt 返回才 resolve，见下方 ACP 注释），回合期间 activeSendRequestIdsRef
 		// 与 sendState=sending 恒为真。若让锁先返回，回合中第二次发送会被静默丢弃——既不排队
 		// 也无任何提示，用户只能等回合结束再重发。锁只约束「空闲直发」。
 		const queueingWhileBusy = Boolean(options.enqueue && (streamingBehavior === "steer" || streamingBehavior === "followUp"));
-		// 本次调用之前锁是否已被别的发送持有：队列路径不改动别人的锁，退出时也不能替它释放。
-		const sendLockHeldBeforeCall = sendingSessionIdsRef.current.has(sourceSessionId);
+		const activeSendRequestId = activeSendRequestIdsRef.current.get(sourceSessionId);
+		if (!queueingWhileBusy && (activeSendRequestId || existingSend?.status === "activating" || existingSend?.status === "sending")) return;
+		const ownsSendLock = !queueingWhileBusy;
+		const requestId = crypto.randomUUID();
 		const releaseSendLock = () => {
-			if (!sendLockHeldBeforeCall) sendingSessionIdsRef.current.delete(sourceSessionId);
+			if (ownsSendLock && activeSendRequestIdsRef.current.get(sourceSessionId) === requestId) activeSendRequestIdsRef.current.delete(sourceSessionId);
 		};
-		if (!queueingWhileBusy && (sendLockHeldBeforeCall || existingSend?.status === "activating" || existingSend?.status === "sending")) return;
 		// 热重载会拆掉扩展运行时；期间禁止并发发送（含再次 /reload），避免把 handler 拆掉或让命令排队。
 		if (store.get(sessionReloadingByIdAtom)[sourceSessionId]) {
 			options.showError?.(t("sessionCommand.reloadResourcesBusy"), 3000);
@@ -302,8 +325,9 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			});
 		};
 
-		sendingSessionIdsRef.current.add(sourceSessionId);
-		const requestId = crypto.randomUUID();
+		// 队列路径不拥有空闲发送锁；只有直发请求注册自己的 requestId，迟到 finally 才能
+		// 只释放自己那一代，不能删除随后开始的发送。
+		if (ownsSendLock) activeSendRequestIdsRef.current.set(sourceSessionId, requestId);
 		const trimmedMessage = message.trim();
 		// 接管类命令统一由纯函数分类：这里只分派，不再散落正则（见 utils/composerSlashCommand.ts）。
 		const slashCommand = classifyComposerSlashCommand(trimmedMessage);
@@ -625,9 +649,11 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (record) options.refreshProject?.(record.projectId);
 			} else if (outcome === "deferred") {
-				// 压缩窗口：宿主确实没收这条（它不会进会话日志），但用户按的是一次正常发送，
-				// 不该看到「发送失败」。撤掉乐观气泡后改排本地队列，压缩结束的 drain 自动补发；
-				// 队列不可用（未注入/已满）时把原文还给输入框，用户压缩结束后自己重发。
+				// 宿主判定此刻不可投递（压缩中 / abort 在飞）：它确实没收这条（不会进会话日志），
+				// 但用户按的是一次正常发送，不该看到「发送失败」。撤掉乐观气泡后改排本地队列，
+				// 等不可投递的原因消失后由队列 drain 自动补发；队列不可用（未注入/已满）时把原文
+				// 还给输入框，用户回头自己重发。
+				const deferredByAbort = !result.accepted && result.delivery !== "unknown" && result.deferral === "abort-in-progress";
 				dropPendingUserMessage(sessionId, requestId);
 				const queued = options.enqueue?.(sessionId, {
 					displayText: message,
@@ -635,15 +661,17 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					images: imageSnapshot,
 					agentMode: sendMode,
 					behavior: "followUp",
+					// abort 在飞时被退回的那条：它是用户停止后的新发，排到队首（旧队列）并由它重开回合。
+					atFront: deferredByAbort,
 				});
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (queued) {
-					options.showError?.(t("app.promptQueuedForCompaction"), 4000);
+					options.showError?.(t(deferredByAbort ? "app.promptQueuedForAbort" : "app.promptQueuedForCompaction"), 4000);
 					return;
 				}
 				restorePendingSideContext();
 				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
-				options.showError?.(t("app.compactInProgress"), 4000);
+				options.showError?.(deferredByAbort ? deliveryError : t("app.compactInProgress"), 4000);
 			} else if (outcome === "unknown") {
 				const turnInterrupted = isInterruptedTurn(result);
 				setSendState({
@@ -682,7 +710,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				if (!staleRuntime && !result.agentId && record?.backend === "acp" && record.status === "draft") {
 					const pruned = await options.pruneFailedAcpDraft?.(sessionId);
 					if (pruned) {
-						sendingSessionIdsRef.current.delete(sourceSessionId);
+						releaseSendLock();
 						return;
 					}
 				}
@@ -707,4 +735,6 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			releaseSendLock();
 		}
 	};
+
+	return { send: sendSessionPrompt, resetActiveSend, getActiveSendRequestId };
 }

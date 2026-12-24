@@ -16,6 +16,7 @@ import type { ConfigManager, PiAuthFile, PiModelsFile, PiProviderConfig } from "
 import type { DshHost } from "../dsh/DshHost";
 import { credentialValueFromDocument, isValidCredentialRef } from "../dsh/dshCredentials";
 import { isRecord, readDshSettingsSnapshot, writeDshProfileSettings } from "../dsh/dshProfileSettings";
+import { isChatModel } from "../../shared/modelType";
 import { getPiAiCatalogIndex } from "../pi/piAiBuiltinCatalog";
 import {
 	asProviderCompatFlags,
@@ -160,7 +161,7 @@ export async function previewProviderMigration(deps: ProviderMigrationDeps, dire
 			.filter(([name]) => isSafeProviderName(name))
 			.map(([name, provider]) => ({
 				name,
-				modelCount: Array.isArray(provider.models) ? provider.models.length : 0,
+				modelCount: Array.isArray(provider.models) ? provider.models.filter(isChatModel).length : 0,
 				hasKey: Boolean(resolvePiApiKey(provider, auth.parsed[name])),
 				baseUrl: typeof provider.baseUrl === "string" ? provider.baseUrl : undefined,
 				targetExists: name === "deepseek" && looksLikeOfficialDeepseek(provider.baseUrl) ? Boolean(dshParsed.deepseek) : dshNames.has(name),

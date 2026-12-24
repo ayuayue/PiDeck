@@ -217,7 +217,7 @@ export function ConfigComboboxInput(props: { value: string; options: Array<{ val
 				/>
 			</PopoverTrigger>
 			{/* 下拉面板：宽度跟随 trigger（--radix-popover-trigger-width），与旧面板同宽。 */}
-			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-48px))] p-0">
+			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-var(--space-12)))] p-0">
 				<Command shouldFilter={false}>
 					<CommandInput
 						value={filter}

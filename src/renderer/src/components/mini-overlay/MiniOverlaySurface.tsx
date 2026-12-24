@@ -104,7 +104,7 @@ function MiniOverlayHome({ workspace }: { workspace: MiniOverlayWorkspace }) {
 								key={active.id}
 								type="button"
 								variant="ghost"
-								className={active.isRunning ? "h-auto min-h-12 shrink-0 justify-start gap-2 border border-success/35 bg-success/8 px-3 py-2 text-left" : "h-auto min-h-12 shrink-0 justify-start gap-2 border border-border/60 px-3 py-2 text-left"}
+								className={active.isRunning ? "h-auto min-h-[var(--list-item-rich)] shrink-0 justify-start gap-2 border border-success/35 bg-success/8 px-3 py-2 text-left" : "h-auto min-h-[var(--list-item-rich)] shrink-0 justify-start gap-2 border border-border/60 px-3 py-2 text-left"}
 								loading={workspace.openingSessionId === active.id}
 								disabled={Boolean(workspace.openingSessionId)}
 								onClick={() => void workspace.openActiveSession(active.id, active.projectId)}
@@ -127,7 +127,7 @@ function MiniOverlayHome({ workspace }: { workspace: MiniOverlayWorkspace }) {
 								key={session.id}
 								type="button"
 								variant="ghost"
-								className="h-auto min-h-12 shrink-0 justify-start gap-2 border border-border/45 bg-bg-panel/60 px-3 py-2 text-left"
+								className="h-auto min-h-[var(--list-item-rich)] shrink-0 justify-start gap-2 border border-border/45 bg-bg-panel/60 px-3 py-2 text-left"
 								loading={workspace.openingSessionId === session.id}
 								disabled={Boolean(workspace.openingSessionId)}
 								onClick={() => void workspace.openSession(session.id)}

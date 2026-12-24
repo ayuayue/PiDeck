@@ -43,6 +43,7 @@ import { collectSessionFileChanges } from "../../shared/fileChanges";
 import { COMPACT_CANCELLED_BY_OWNER, COMPACT_CANCELLED_BY_USER_ABORT, COMPACT_HOOK_REJECT_MAX_MS, COMPACT_OBSERVATION_MAX_AGE_MS, COMPACT_USER_ABORT_WINDOW_MS } from "../../shared/compactFeedback";
 import { SessionLocatorRouter } from "../sessions/SessionLocatorRouter";
 import { PiProcess, type WhitelistSkip } from "./PiProcess";
+import type { PiCliFlavor } from "./piRpcArgs";
 import { resolveWhitelistSkipCopy } from "./whitelistSkipNotice";
 import { APP_DISPLAY_NAME } from "../utils/appBrand";
 import { isMainWindowFocused, shouldAlertNow } from "../notifications/alertFocusGate";
@@ -67,6 +68,7 @@ import { resolveLoadableExtensionPaths } from "../extensions/enabledExtensionRes
 import { collectEntryRendererTypes } from "./extensionEntryRendererScan";
 import { resolveBuiltInExtensionsOverlayDir } from "../extensions/builtInExtensions";
 import { getModelTraceServer } from "./modelTrace/ModelTraceServer";
+import { getModelListGeneration } from "./modelListCache";
 import { StandbyAgentPool, STANDBY_TTL_MS } from "./StandbyAgentPool";
 import { computeStandbyFingerprint } from "./standbyFingerprint";
 import { STANDBY_CLAIM_WAIT_MS, StandbyWarmupTracker } from "./standbyWarmup";
@@ -96,7 +98,7 @@ import { createTrajectoryFactsReader, type TrajectoryFactsReader } from "../sess
 import { estimateMessagesPayloadBytes } from "./messagePayloadSize";
 import { bindRemoteUserMessageTimestamp } from "./remoteMessageTimestamp";
 import { StoppedMessageIdentityCache } from "./stoppedMessageIdentity";
-import { currentIndexTree, diffCheckpoints, loadAllCheckpoints, loadCheckpointFromRef, MUTATING_TOOLS, restoreCheckpoint as applyCheckpointRestore, toCheckpointSummary } from "../rewind/index.ts";
+import { currentIndexTree, diffCheckpoints, loadAllCheckpoints, loadCheckpointFromRef, MUTATING_TOOLS, restoreCheckpointWithBackup as applyCheckpointRestore, toCheckpointSummary } from "../rewind/index.ts";
 import { AgentMessageProjector, buildActiveBranchEntryIds as buildActiveBranchEntryIdsForDisplay } from "./AgentMessageProjector";
 import { RewindCheckpointCoordinator } from "./RewindCheckpointCoordinator";
 import { LiveStreamChannel } from "./liveStreamChannel";
@@ -786,7 +788,7 @@ export class AgentManager {
 			readRecentMessagesFromSessionFile: (sessionPath, maxTurns) => this.readRecentMessagesFromSessionFile(sessionPath, maxTurns),
 			buildStartupFailureMessage: (rawMessage, diag) => this.buildStartupFailureMessage(rawMessage, diag),
 			notifyWhitelistSkipped: (agentId, entries) => this.notifyWhitelistSkipped(agentId, entries),
-			notifyMcpThirdPartyTakeover: (agentId, piVersion) => this.notifyMcpThirdPartyTakeover(agentId, piVersion),
+			notifyMcpThirdPartyTakeover: (agentId, piVersion, cliFlavor) => this.notifyMcpThirdPartyTakeover(agentId, piVersion, cliFlavor),
 			recordTiming: (name, startedAt, detail) => this.recordTiming(name, startedAt, detail),
 			loadMessages: (agentId, skipEntries, earlyMessagesPromise, options) => this.loadMessages(agentId, skipEntries, earlyMessagesPromise, options),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),
@@ -808,6 +810,7 @@ export class AgentManager {
 			requireRuntime: (agentId) => this.requireRuntime(agentId),
 			piMightStillBeStreaming: (agentId) => this.piMightStillBeStreaming(agentId),
 			isCompacting: (agentId) => this.compaction.isCompacting(agentId),
+			isAborting: (agentId) => this.abortGate.isAborting(agentId),
 			settleAcceptedPrompt: (agentId, runtime, agentMessage, responseData, alreadyBusy) => this.settleAcceptedPrompt(agentId, runtime, agentMessage, responseData, alreadyBusy),
 			addMessage: (agentId, role, text, meta, images) => this.addMessage(agentId, role, text, meta, images),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),
@@ -1154,9 +1157,10 @@ export class AgentManager {
 	 * 缺失」。双通道：① 首个 run 落时间线系统诊断；② sticky 全局 toast（带 MCP 页导航）。
 	 * 仅 pi >= 0.99 提醒（旧版内置 MCP 不存在，adapter 反而是必需品）；DSH 无 pi 扩展不涉及。
 	 */
-	private async notifyMcpThirdPartyTakeover(agentId: string, piVersion: string | null): Promise<void> {
+	private async notifyMcpThirdPartyTakeover(agentId: string, piVersion: string | null, cliFlavor?: PiCliFlavor): Promise<void> {
 		if (!this.listThirdPartyMcpExtensions) return;
-		if (!piVersionAtLeast(piVersion, "0.99.0")) return;
+		// omp 没有 pi 0.99 的内置 MCP，版本号 19.x 会误过门槛；pi-mcp-adapter 是它的正常通道。
+		if (cliFlavor === "omp" || !piVersionAtLeast(piVersion, "0.99.0")) return;
 		const runtime = this.agents.get(agentId);
 		let hits: import("../../shared/mcpThirdParty").ThirdPartyMcpExtension[];
 		try {
@@ -1593,6 +1597,7 @@ export class AgentManager {
 			modelTraceAvailable: modelTrace.ready,
 			modelTracePort: modelTrace.ready ? String(modelTrace.listeningPort) : "",
 			autoSessionTitle: Boolean(settings.autoSessionTitle),
+			modelListGeneration: getModelListGeneration(),
 		});
 	}
 
@@ -1690,7 +1695,19 @@ export class AgentManager {
 		windowStartFilePos?: number;
 	} {
 		const all = this.messages.get(agentId) ?? [];
-		const windowStart = Math.min(Math.max(0, this.messageEmit.windowStart(agentId)), all.length);
+		let windowStart = Math.min(Math.max(0, this.messageEmit.windowStart(agentId)), all.length);
+		// 与 MessageEmitBatcher.flush 同一道越界兜底：替换/换绑快照直接读游标，若游标恰好
+		// 落在数组末尾（截断/换代后长度回缩）会 slice 出空快照——时间线只剩「正在执行」。
+		if (all.length > 0 && windowStart >= all.length) {
+			const staleWindowStart = windowStart;
+			windowStart = this.computeDisplayWindowStart(all);
+			if (windowStart >= all.length) windowStart = 0;
+			void this.appLogger?.warn("agent", "Stale display window cursor in replacement snapshot; recomputed", {
+				agentId,
+				windowStart: staleWindowStart,
+				length: all.length,
+			});
+		}
 		const fileVersion = this.sessionFileVersionByAgent.get(agentId);
 		// 窗口前若存在系统摘要卡片（压缩/分支），prepend 回来——压缩卡片插在数组最前，
 		// 不 prepend 会被窗口 slice 切掉（与 buildMessageFlushPayload 全量分支同一约定）。
@@ -1734,7 +1751,7 @@ export class AgentManager {
 	 * Session-first public contract on AgentManager while runtime remains inactive.
 	 */
 	async readSessionDisplayMessages(sessionPath: string, agentId = "_viewer", sessionContent?: string, options?: { projectId?: string }): Promise<ChatMessage[]> {
-		return stripToolResultForDelivery(await this.sessionHistoryReader.readSessionDisplayMessages(sessionPath, agentId, sessionContent, { entryRendererTypes: this.resolveEntryRendererTypesForProject(options?.projectId) }));
+		return stripToolResultForDelivery(await this.sessionHistoryReader.readSessionDisplayMessages(sessionPath, agentId, sessionContent, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) }));
 	}
 
 	/**
@@ -1745,7 +1762,7 @@ export class AgentManager {
 	 * 需要更早历史走轮次分页（readSessionDisplayTurnPage / Web 的 /messages/page）。
 	 */
 	async readSessionLoadWindow(sessionPath: string, agentId = "_viewer", options?: { projectId?: string }): Promise<{ messages: ChatMessage[]; total: number; windowStart: number }> {
-		const window = await this.sessionHistoryReader.readLoadWindow(sessionPath, agentId, AgentManager.DISPLAY_WINDOW_TURNS, AgentManager.MAX_DISPLAY_WINDOW_ENTRIES, { entryRendererTypes: this.resolveEntryRendererTypesForProject(options?.projectId) });
+		const window = await this.sessionHistoryReader.readLoadWindow(sessionPath, agentId, AgentManager.DISPLAY_WINDOW_TURNS, AgentManager.MAX_DISPLAY_WINDOW_ENTRIES, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) });
 		return { ...window, messages: stripToolResultForDelivery(window.messages) };
 	}
 	/**
@@ -1784,7 +1801,7 @@ export class AgentManager {
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
 	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }): Promise<SessionMessagePage> {
-		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
+		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
 		return { ...page, messages: stripToolResultForDelivery(page.messages) };
 	}
 
@@ -2191,12 +2208,12 @@ export class AgentManager {
 	 * （原生过滤 + PiDeck 禁用记录），再对入口文件做 registerEntryRenderer 静态扫描（见
 	 * extensionEntryRendererScan.ts）。扫描/解析失败按空集合处理（默认隐藏），不影响读历史本身。
 	 */
-	private resolveEntryRendererTypesForProject(projectId?: string): readonly string[] {
+	private async resolveEntryRendererTypesForProject(projectId?: string): Promise<readonly string[]> {
 		try {
 			const project = projectId ? this.getProject(projectId) : undefined;
 			if (!project?.path) return AgentManager.NO_ENTRY_RENDERER_TYPES;
-			return collectEntryRendererTypes(
-				resolveLoadableExtensionPaths({
+			return await collectEntryRendererTypes(
+				await resolveLoadableExtensionPaths({
 					cwd: project.path,
 					includeProjectResources: true,
 					disabled: this.settingsStore.get().disabledExtensions ?? [],
@@ -2942,9 +2959,7 @@ export class AgentManager {
 		const health = this.rewindCheckpoints.healthForRoot(root);
 		// 未传 limit（如 rewind-to-message 需要全量最近检查点）时返回全部；
 		// 否则按 limit 截取一页，并据此判断是否还有更早的检查点。
-		if (params?.limit === undefined) {
-			return { items: filtered, hasMore: false, health };
-		}
+		if (params?.limit === undefined) return { items: filtered, hasMore: false, health };
 		return {
 			items: filtered.slice(0, limit),
 			hasMore: filtered.length > limit,
@@ -3766,10 +3781,10 @@ export class AgentManager {
 				// agent_settled 是 Pi 的最终稳定点：没有自动重试、自动压缩、压缩 retry
 				// 或 queued follow-up 会继续执行，此时才允许恢复 idle 并通知用户完成。
 				runtime.tab.status = "idle";
-				// 若 message_end 未到（边缘路径），仍先落盘再清 live；settled 同时
-				// 重算 renderer 的尾部 9 轮窗口，并在必要时裁剪主进程缓存。
+				// 本地文件重载会全量校准；message_end 已发完时不要在通知前重复推整窗。
 				this.finalizeThinkingIntoMessage(agentId);
-				this.flushMessageEmit(agentId);
+				if (!runtime.tab.sessionPath || this.isRemoteRuntime(runtime.tab.projectId) || this.messageEmit.hasPendingChanges(agentId)) this.flushMessageEmit(agentId);
+				else this.emitStreamingStatePatch(agentId);
 				this.trimRuntimeCache(agentId);
 				this.liveStream.finishThinkingChannel(agentId);
 				this.activeAssistantMessageIds.delete(agentId);
@@ -3784,10 +3799,8 @@ export class AgentManager {
 
 				// 终态重投影（2026-11）：本轮消息流式期间是 live 身份（randomUUID、无 entryId），
 				// 编辑/删除/重发需要 meta.entryId 才能在 JSONL 里定位（live id 无法匹配文件条目，
-				// 删除会 no-op、编辑/重发报 Message not found）。settled 是最终稳定点，重读一次
-				// 文件把消息绑定到 entryId 并 flush（loadMessages 尾部 immediate flush 覆盖上面的
-				// 手动 flush）；preserveMessagesAfter 保住附加期间新轮次的乐观消息。
-				// 不阻塞事件循环：新 turn 事件到达时旧投影可能未完成，由 preserve 路径兜底。
+				// 删除会 no-op、编辑/重发报 Message not found）。重读文件绑定 entryId 并全量推送，
+				// preserveMessagesAfter 保住重载期间新轮次的乐观消息。
 				void this.loadMessages(agentId, false, undefined, { preserveMessagesAfter: Date.now() }).catch(() => undefined);
 
 				const messages = this.messages.get(agentId) ?? [];
@@ -3949,9 +3962,13 @@ export class AgentManager {
 		this.projectTrust.respondTrustRequest(requestId, choice);
 	}
 
-	/** 渲染层提问回答（IPC 入口）：转发给 UI 请求闸直写 pi stdin 并结算等待时长。 */
+	/** 提问 IPC 入口：sendUIResponse 转发作答（直写 pi stdin 并结算等待时长）；touchUIRequest 只续期兜底超时。 */
 	sendUIResponse(agentId: string, requestId: string, response: { value?: string | boolean; cancelled?: boolean; confirmed?: boolean }) {
 		this.uiGate.sendUIResponse(agentId, requestId, response);
+	}
+
+	touchUIRequest(agentId: string, requestId: string) {
+		return this.uiGate.touchUIRequestTimeout(agentId, requestId);
 	}
 
 	private handleAssistantMessageEvent(agentId: string, event: unknown) {

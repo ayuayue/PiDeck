@@ -83,7 +83,7 @@ export function UsagePeriodPicker(props: { mode: UsagePeriodMode; anchor: string
 					{anchor}
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-[320px] p-0" align="start">
+			<PopoverContent className="w-[var(--drawer-width)] p-0" align="start">
 				<Calendar
 					mode="single"
 					locale={locale}
@@ -105,7 +105,7 @@ export function UsagePeriodPicker(props: { mode: UsagePeriodMode; anchor: string
 					{formatPeriodTitle("week", period, localeTag)}
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-[320px] p-0" align="start">
+			<PopoverContent className="w-[var(--drawer-width)] p-0" align="start">
 				<Calendar
 					locale={locale}
 					selected={{ from: monday, to: sunday }}
@@ -128,7 +128,7 @@ export function UsagePeriodPicker(props: { mode: UsagePeriodMode; anchor: string
 					{formatPeriodTitle("month", period, localeTag)}
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="w-[280px] p-3" align="start">
+			<PopoverContent className="w-[var(--drawer-width)] p-3" align="start">
 				<div className="flex items-center justify-between">
 					<Button variant="ghost" size="icon" className="size-7" disabled={displayYear <= minYear} onClick={() => setDisplayYear((y) => y - 1)} aria-label={t("pagination.previous")}>
 						<ChevronLeftIcon className="size-4" />

@@ -14,6 +14,7 @@ import { applyBoundAgentPersona } from "../agents/agentPersonaInstruction";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { appendSessionForkSuffix } from "../sessions/sessionForkTitle";
 import { handleSessionCommandResult } from "./sessionIpcInputGuards";
+import { parseSessionUiTouchInput } from "./sessionUiTouchInput";
 import type { VisibleSessionUnion } from "../sessions/visibleSessionRegistry";
 import type { SessionIpcDeps } from "./sessionIpc";
 
@@ -149,6 +150,11 @@ export function registerSessionRunIpc(deps: SessionRunIpcDeps): void {
 		}
 	});
 	ipcMain.handle(ipcChannels.sessionsUiResponse, (_event, input: SessionUiResponseInput) => sessionRuntimeCoordinator.respondToUi(input));
+	// Renderer input is untrusted: a malformed touch must not reach runtime lookup or reset any timer.
+	ipcMain.handle(ipcChannels.sessionsUiTouch, (_event, rawInput: unknown) => {
+		const input = parseSessionUiTouchInput(rawInput);
+		return input ? sessionRuntimeCoordinator.touchUiRequest(input) : false;
+	});
 	ipcMain.handle(ipcChannels.sessionsRuntimeList, () => sessionRuntimeCoordinator.listRuntimes());
 	ipcMain.handle(ipcChannels.sessionsRuntimeActivate, async (_event, sessionId: string) => {
 		const startedAt = Date.now();

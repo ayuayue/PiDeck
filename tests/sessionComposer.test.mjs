@@ -90,6 +90,7 @@ function createSendHarness(initial = {}) {
 		sessionRuntimeByIdAtom: {},
 		sessionSendStateByIdAtom: {},
 		sessionRecordsAtom: {},
+		sideChatPendingContextByIdAtom: {},
 		setSessionDraftAtom: {},
 		setSessionAttachmentsAtom: {},
 		setSessionQuotesAtom: {},
@@ -120,6 +121,7 @@ function createSendHarness(initial = {}) {
 		[atoms.sessionSendStateByIdAtom, {}],
 		[atoms.sessionReloadingByIdAtom, {}],
 		[atoms.sessionRecordsAtom, { ...(initial.records ?? {}) }],
+		[atoms.sideChatPendingContextByIdAtom, {}],
 		[atoms.dshRuntimeStatusAtom, { state: "installed" }],
 		[atoms.sessionReloadingByIdAtom, {}],
 		[atoms.sessionMessagesCacheAtom, {}],
@@ -210,7 +212,7 @@ function createSendHarness(initial = {}) {
 		state,
 		atoms,
 		hints,
-		send: (options) => module.useSessionSend(options),
+		send: (options) => module.useSessionSend(options).send,
 	};
 }
 

@@ -1,4 +1,4 @@
-import { HatGlasses, Maximize2, Search, Target } from "lucide-react";
+import { ChevronRight, HatGlasses, Maximize2, Search, Target } from "lucide-react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { useMemo, useState, type RefObject } from "react";
@@ -145,24 +145,15 @@ export function SessionHeader(props: SessionHeaderProps) {
 						<Maximize2 className="size-3.5" aria-hidden="true" />
 					</Button>
 				) : null}
-				{/* 会话身份面包屑：项目名 / 会话标题。
-            truncate + max-w 限制：项目名最长约 160px，标题吃剩余空间。
-            项目段用实底灰胶囊（bg-accent = --color-bg-active，与激活 Tab / 侧栏选中同色）
-            + 近正文色文字：早期用 bg-muted（#f4f4f5，浅色主题下贴在 #ffffff 上几乎不可见）
-            时用户反馈「项目不够明显」；换成可见面色后项目段一眼可辨，
-            标题仍靠 text-foreground + font-medium 保持主次。 */}
+				{/* 项目名只作上下文提示，不使用容易被误认为选中态的底色。 */}
 				{projectName ? (
-					<span className="max-w-40 shrink truncate rounded bg-accent px-1 py-1 text-caption text-foreground/80" title={projectName}>
+					<span className="max-w-[min(10rem,33%)] shrink-0 truncate py-1 text-caption text-muted-foreground" title={projectName}>
 						{projectName}
 					</span>
 				) : null}
 				{/* 远端会话也标出主机与连接状态：切到会话页后仍知道它跑在哪台机器上。 */}
 				{project !== undefined && isRemoteProject(project) ? <RemoteProjectHostTag hostId={project.locator.hostId} testId="session-remote-host" className="max-w-32" /> : null}
-				{projectName && title ? (
-					<span className="shrink-0 text-caption text-muted-foreground/70" aria-hidden="true">
-						/
-					</span>
-				) : null}
+				{projectName && title ? <ChevronRight className="size-3 shrink-0 text-muted-foreground/50" aria-hidden="true" /> : null}
 				{title ? (
 					<span className="session-pane-title min-w-0 max-w-96 truncate text-caption font-medium text-foreground" title={title}>
 						{title}

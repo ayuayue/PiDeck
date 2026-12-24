@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, dirname } from "node:path";
+import { join, dirname, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import ts from "typescript";
@@ -488,6 +488,84 @@ test("resolveCommand keeps a valid customPiPath (still takes priority)", () => {
 	}
 });
 
+test("resolveCommand auto-detects omp from PATH when pi is absent", () => {
+	const root = join(tmpdir(), `pi-desktop-locator-omp-${process.pid}-${Date.now()}`);
+	const pathDir = join(root, "path-bin");
+	mkdirSync(pathDir, { recursive: true });
+	writeFileSync(join(pathDir, "omp"), "#!/usr/bin/env bun\n", "utf8");
+	try {
+		const { PiLocator } = loadPiLocatorModule("linux", { PATH: pathDir }, root);
+		assert.equal(new PiLocator().resolveCommand(undefined, false, undefined, undefined), join(pathDir, "omp"));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("resolveCommand auto-detects omp.cmd on Windows when pi is absent", () => {
+	const root = join(tmpdir(), `pi-desktop-locator-omp-win-${process.pid}-${Date.now()}`);
+	const pathDir = join(root, "path-bin");
+	mkdirSync(pathDir, { recursive: true });
+	writeFileSync(join(pathDir, "omp.cmd"), "@echo off\r\n", "utf8");
+	try {
+		const { PiLocator } = loadPiLocatorModule("win32", { PATH: pathDir, LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming") }, root);
+		assert.equal(new PiLocator().resolveCommand(undefined, false, undefined, undefined), join(pathDir, "omp.cmd"));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("resolveCommand keeps pi ahead of omp even when omp appears earlier in PATH", () => {
+	const root = join(tmpdir(), `pi-desktop-locator-omp-pref-${process.pid}-${Date.now()}`);
+	const ompDir = join(root, "bin-a");
+	const piDir = join(root, "bin-b");
+	mkdirSync(ompDir, { recursive: true });
+	mkdirSync(piDir, { recursive: true });
+	writeFileSync(join(ompDir, "omp"), "#!/usr/bin/env bun\n", "utf8");
+	writeFileSync(join(piDir, "pi"), "#!/usr/bin/env node\n", "utf8");
+	try {
+		const { PiLocator } = loadPiLocatorModule("linux", { PATH: `${ompDir}${delimiter}${piDir}` }, root);
+		assert.equal(new PiLocator().resolveCommand(undefined, false, undefined, undefined), join(piDir, "pi"));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("resolveCommand auto-detects Windows standalone omp.exe under LOCALAPPDATA\\omp without npm/bun", () => {
+	const root = join(tmpdir(), `pi-desktop-locator-omp-native-${process.pid}-${Date.now()}`);
+	const localAppData = join(root, "Local");
+	const ompDir = join(localAppData, "omp");
+	const ompExe = join(ompDir, "omp.exe");
+	mkdirSync(ompDir, { recursive: true });
+	writeFileSync(ompExe, "MZ", "utf8");
+	try {
+		const { PiLocator } = loadPiLocatorModule("win32", { PATH: "", LOCALAPPDATA: localAppData, APPDATA: join(root, "Roaming"), PI_INSTALL_DIR: "" }, root);
+		const locator = new PiLocator();
+		assert.ok(locator.getSearchDirs().includes(ompDir), "getSearchDirs 应包含官方安装脚本的 %LOCALAPPDATA%\\omp");
+		assert.equal(locator.resolveCommand(undefined, false, undefined, undefined), ompExe);
+		const invocation = locator.createInvocation(ompExe, ["--mode", "acp"]);
+		assert.equal(invocation.command, ompExe);
+		assert.deepEqual([...invocation.args], ["--mode", "acp"]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("PI_INSTALL_DIR overrides the standalone omp install directory", () => {
+	const root = join(tmpdir(), `pi-desktop-locator-omp-custom-${process.pid}-${Date.now()}`);
+	const customDir = join(root, "custom-omp");
+	const ompExe = join(customDir, "omp.exe");
+	mkdirSync(customDir, { recursive: true });
+	writeFileSync(ompExe, "MZ", "utf8");
+	try {
+		const { PiLocator } = loadPiLocatorModule("win32", { PATH: "", LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming"), PI_INSTALL_DIR: customDir }, root);
+		const locator = new PiLocator();
+		assert.ok(locator.getSearchDirs().includes(customDir));
+		assert.equal(locator.resolveCommand(undefined, false, undefined, undefined), ompExe);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("normalizeCustomPath keeps wsl:// markers intact (not treated as local files)", () => {
 	const { PiLocator } = loadPiLocatorModule("win32", { PATH: "" }, tmpdir());
 	// wsl:// 是标记串而非文件路径：Windows 补全 .cmd/.exe 必须跳过它，existsSync 检查也不得误伤
@@ -791,6 +869,61 @@ test("Windows npm .cmd shim is launched via node + entry instead of cmd.exe", ()
 		assert.equal(invocation.shell, false);
 		// cmd 专属的引号包装必须整体消失：参数由 spawn 按 CreateProcess 规则转义
 		assert.equal(invocation.windowsVerbatimArguments, undefined);
+		assert.equal(invocation.pathPrefix, binDir);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("nodeArgs precede direct JS and npm shim entries but never reach other launch channels", () => {
+	const { root, piCmd, entry, nodeExe } = makeNpmShimInstall();
+	try {
+		const { PiLocator } = loadPiLocatorModule("win32", {}, root);
+		const locator = new PiLocator();
+		const args = ["--mode", "rpc"];
+		const nodeArgs = ["--optimize-for-size", "--max-semi-space-size=1"];
+		for (const command of [entry, piCmd]) {
+			eqDeep(locator.createInvocation(command, args, { nodeArgs }).args, [...nodeArgs, entry, ...args]);
+			eqDeep(locator.createInvocation(command, args).args, [entry, ...args]);
+		}
+		rmSync(entry);
+		for (const command of [piCmd, nodeExe, "wsl://Ubuntu-24.04/root/pi"]) {
+			eqDeep(locator.createInvocation(command, args, { nodeArgs }), locator.createInvocation(command, args));
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("Windows omp.cmd is launched via bun, not node", () => {
+	const shim = [
+		"@ECHO off",
+		"GOTO start",
+		":find_dp0",
+		"SET dp0=%~dp0",
+		"EXIT /b",
+		":start",
+		"SETLOCAL",
+		"CALL :find_dp0",
+		"",
+		'IF EXIST "%dp0%\\bun.exe" (',
+		'  SET "_prog=%dp0%\\bun.exe"',
+		") ELSE (",
+		'  SET "_prog=bun"',
+		")",
+		"",
+		'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@oh-my-pi\\pi-coding-agent\\dist\\cli.js" %*',
+		"",
+	].join("\r\n");
+	const { root, binDir, piCmd, entry } = makeNpmShimInstall(shim, "node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js");
+	const bunExe = join(binDir, "bun.exe");
+	writeFileSync(bunExe, "", "utf8");
+	try {
+		const { PiLocator } = loadPiLocatorModule("win32", { APPDATA: join(root, "Roaming") }, root);
+		const invocation = new PiLocator().createInvocation(piCmd, ["--mode", "rpc", "--offline"], { nodeArgs: ["--optimize-for-size"] });
+		assert.equal(invocation.command, bunExe);
+		eqDeep(invocation.args, [entry, "--mode", "rpc", "--offline"]);
+		assert.equal(invocation.windowsLaunch?.channel, "bun-direct");
 		assert.equal(invocation.pathPrefix, binDir);
 	} finally {
 		rmSync(root, { recursive: true, force: true });

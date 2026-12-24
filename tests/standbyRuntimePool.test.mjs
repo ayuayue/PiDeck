@@ -151,6 +151,7 @@ function fingerprintInput(overrides = {}) {
 		modelTraceAvailable: true,
 		modelTracePort: "54321",
 		autoSessionTitle: true,
+		modelListGeneration: 0,
 		...overrides,
 	};
 }
@@ -185,6 +186,7 @@ test("fingerprint: 每个 spawn 输入字段翻转都改变指纹", () => {
 		fingerprintInput({ modelTraceAvailable: false }),
 		fingerprintInput({ modelTracePort: "54322" }),
 		fingerprintInput({ autoSessionTitle: false }),
+		fingerprintInput({ modelListGeneration: 1 }),
 	];
 	for (const [index, variant] of variants.entries()) {
 		assert.notEqual(computeStandbyFingerprint(variant), base, `variant #${index} must change the fingerprint`);

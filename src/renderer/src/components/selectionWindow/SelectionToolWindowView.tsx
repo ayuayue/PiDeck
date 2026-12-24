@@ -37,7 +37,7 @@ function TargetLanguagePicker({ value, onChange }: { value: AgentTranslateTarget
 				</button>
 			</DropdownMenuTrigger>
 			{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
-			<DropdownMenuContent align="start" sideOffset={6} className="max-h-[min(320px,50vh)] w-[170px] overflow-y-auto">
+			<DropdownMenuContent align="start" sideOffset={6} className="max-h-[min(var(--drawer-width),50vh)] w-[170px] overflow-y-auto">
 				<DropdownMenuLabel>{t("selectionTool.targetLabel")}</DropdownMenuLabel>
 				<DropdownMenuSeparator />
 				{AGENT_TRANSLATE_TARGETS.map((target) => (
@@ -240,7 +240,7 @@ export function SelectionToolWindowView() {
 	}, [handleHide, insertableText, inserting]);
 
 	return (
-		<div role="dialog" aria-label={t("selectionTool.windowTitle")} className="flex h-full w-full flex-col overflow-hidden rounded-[12px] border border-border/80 bg-popover text-popover-foreground shadow-[0_16px_40px_-16px_rgba(0,0,0,0.55)]">
+		<div role="dialog" aria-label={t("selectionTool.windowTitle")} className="flex h-full w-full flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border/80 bg-popover text-popover-foreground shadow-xl">
 			{/* 折叠条只留智能体 / 翻译·问答 / 关闭；目标语言与复制·发送在展开面板里。 */}
 			<header className={expanded ? "flex h-11 shrink-0 items-center gap-1 border-b border-border-subtle/70 px-2 [-webkit-app-region:drag]" : "flex h-full shrink-0 items-center gap-2 px-2 [-webkit-app-region:drag]"}>
 				<div className="min-w-0 shrink-0 [-webkit-app-region:no-drag]">

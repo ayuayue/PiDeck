@@ -78,8 +78,9 @@ test("ConfigModal：供应商页确认按最终名字替换式落盘（无需单
 });
 
 test("孤儿清理：保存/写盘前按模型列表对齐三个 store（设置跟着模型走）", () => {
-	// models.json：逐模型 UA 覆盖的孤儿键（正则空白容忍：格式化可能换行）
-	assert.match(modal, /pruneModelOverrides\(\s*current,\s*provider\.models\.map\(\(model\) => model\.id\),?\s*\)/);
+	// models.json：逐模型 UA 覆盖的孤儿键（正则空白容忍：格式化可能换行）；
+	// 1.11.0 起 modelOverrides 只服务 chat 模型，按 chat 条目清理。
+	assert.match(modal, /pruneModelOverrides\(\s*current,[\s\S]*?provider\.models\s*\.filter\(isChatModel\)\s*\.map\(\(model\) => model\.id\),?\s*\)/);
 	// pi settings.json：两个写入口都先清孤儿档位键，并把清理结果同步回 UI 草稿
 	assert.match(modal, /const pruneProviderThinkingLevelOrphans = \(\): Record<string, unknown> => \{/);
 	assert.match(modal, /pruneModelThinkingLevelOrphans\(settingsData, modelIdIndex\(modelsData\.providers\)\)/);

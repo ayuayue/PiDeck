@@ -603,3 +603,78 @@ test("unbound external runtime keeps the legacy result and does not create a Ses
 	});
 	assert.deepEqual(result, { cancelled: false, text: "legacy" });
 });
+
+/** 同一 sandbox 内同时取 coordinator 与 backlog 单例（共享模块缓存）。 */
+function loadCoordinatorWithBacklog() {
+	const loader = createTsSandbox({
+		stubs: {
+			"../../shared/sessionIdentity": compileModule("src/shared/sessionIdentity.ts"),
+			"../../shared/types": {},
+		},
+	});
+	const { SessionRuntimeCoordinator } = loader("src/main/sessions/SessionRuntimeCoordinator.ts");
+	const { runtimeEventBacklog } = loader("src/main/sessions/runtimeEventBacklog.ts");
+	return { SessionRuntimeCoordinator, runtimeEventBacklog };
+}
+
+test("events without a binding are buffered and replayed once bind() runs (#775)", async () => {
+	const { SessionRuntimeCoordinator, runtimeEventBacklog } = loadCoordinatorWithBacklog();
+	const harness = makeHarness();
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, async () => ({ accepted: true }));
+	coordinator.bindExistingAgent("old-session", "agent-1");
+	const replayed = [];
+	runtimeEventBacklog.setReplayer((agentId) => {
+		for (const event of runtimeEventBacklog.take(agentId)) replayed.push({ agentId, ...event });
+	});
+
+	await coordinator.replaceBoundRuntime({
+		agentId: "agent-1",
+		replace: async () => {
+			// 换绑窗口期：绑定已被删掉，此时到达的运行期事件必须被缓冲而不是丢弃。
+			assert.equal(coordinator.getRuntimeBinding("agent-1"), undefined);
+			assert.equal(runtimeEventBacklog.buffer("agent-1", "agents:message", { messages: [{ id: "m1" }] }), true);
+			assert.equal(runtimeEventBacklog.buffer("agent-1", "agents:ui-request", { requestId: "r1" }), true);
+			return { text: "fork" };
+		},
+		resolveTargetSessionId: async () => "fork-session",
+		canRestoreOrigin: () => false,
+		onDetached: () => undefined,
+		onAttached: () => undefined,
+		onRestored: () => assert.fail("successful fork must not restore origin"),
+	});
+
+	assert.equal(replayed.length, 2, "窗口期的两个事件都要被重投");
+	assert.equal(replayed[0].sourceChannel, "agents:message");
+	assert.equal(replayed[1].sourceChannel, "agents:ui-request");
+	assert.equal(runtimeEventBacklog.take("agent-1").length, 0, "重投后缓冲应清空");
+	// fork 出来的新 agent 在 create completed 之前也会吐事件（那时没有绑定、也不在 agents.list()），
+	// 所以 buffer 不做「是否已知 agent」过滤，靠 TTL/容量上限兜内存。
+	assert.equal(runtimeEventBacklog.buffer("ghost-agent", "agents:ui-request", { requestId: "r2" }), true);
+	runtimeEventBacklog.discard("ghost-agent");
+	// 超大载荷（整块消息快照）不缓存：换绑流程自己会补发权威快照。
+	assert.equal(runtimeEventBacklog.buffer("agent-1", "agents:message", { blob: "x".repeat(600 * 1024) }), false);
+	runtimeEventBacklog.setReplayer(undefined);
+});
+
+test("failed replacement discards buffered events instead of leaking them (#775)", async () => {
+	const { SessionRuntimeCoordinator, runtimeEventBacklog } = loadCoordinatorWithBacklog();
+	const harness = makeHarness();
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, async () => ({ accepted: true }));
+	coordinator.bindExistingAgent("old-session", "agent-1");
+	await assert.rejects(() =>
+		coordinator.replaceBoundRuntime({
+			agentId: "agent-1",
+			replace: async () => {
+				runtimeEventBacklog.buffer("agent-1", "agents:message", { messages: [] });
+				throw new Error("fork rpc failed");
+			},
+			resolveTargetSessionId: async () => "fork-session",
+			// 不可回滚 → 走 failClosedRuntimeReplacement（真正丢弃缓冲的那条路）
+			canRestoreOrigin: () => false,
+			onDetached: () => undefined,
+			onAttached: () => undefined,
+			onRestored: () => undefined,
+		}),
+	);
+	assert.equal(runtimeEventBacklog.take("agent-1").length, 0, "失败路径不能留下永远不投的缓冲");
+});

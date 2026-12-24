@@ -14,6 +14,8 @@ export type PiInstallStatus = {
 	version?: string;
 	searchedDirs: string[];
 	error?: string;
+	/** --version 的 stderr。omp 会在这里报 unknown flag，pi 通常为空。 */
+	stderr?: string;
 	/**
 	 * WSL 模式下解析出的 Linux 绝对路径（如 /home/dev/.nvm/versions/node/v22/bin/pi）。
 	 * `command` 是给人看的 `wsl -d … -u … <path>` 形式，本字段留给设置页做可复制的诊断信息。
@@ -61,6 +63,10 @@ export type PiInstallation = {
 	shellDefault?: boolean;
 	/** 多个安装中版本最高的那份（版本无法比较时不标记） */
 	isNewest?: boolean;
+	/** 同一运行时内存在严格更高版本的安装（用于「版本较旧」提示；不跨 pi / omp 比较） */
+	isOlder?: boolean;
+	/** 自动发现到的兼容运行时：pi 本体 / oh-my-pi（omp）兜底；缺省按 pi。 */
+	flavor?: "pi" | "omp";
 };
 
 /**

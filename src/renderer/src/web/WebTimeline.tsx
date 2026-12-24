@@ -232,7 +232,7 @@ export const WebThinkingBlock = memo(function WebThinkingBlock(props: {
 			<section className="w-full min-w-0 overflow-hidden rounded-md border-0">
 				<button
 					type="button"
-					className="relative flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1 py-1 text-left text-control leading-5 text-text-secondary transition-[background-color,transform] duration-150 motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-2 focus-visible:outline-2 [&_svg]:shrink-0 pointer-coarse:min-h-9"
+					className="relative flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-1 py-1 text-left text-control leading-5 text-text-secondary transition-[background-color,transform] duration-150 motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 [&_svg]:shrink-0 pointer-coarse:min-h-9"
 					onClick={() => setExpanded((value) => !value)}
 					aria-expanded={expanded}
 					title={expanded ? t("thinking.collapse") : t("thinking.expand")}

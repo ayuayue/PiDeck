@@ -15,8 +15,11 @@ import type {
 	CursorImportReport,
 	CursorSessionSummary,
 	DirectoryImportReport,
+	DoubaoWorkImportReport,
+	DoubaoWorkSessionSummary,
 	DirectorySessionScanResult,
 	DirectorySessionSourceDir,
+	DirectorySessionSourceList,
 	KimiImportReport,
 	KimiSessionSummary,
 	KimiWorkImportReport,
@@ -82,13 +85,18 @@ export const sessionSourcesApi = {
 		scan: (projectId: string) => ipcRenderer.invoke(ipcChannels.minimaxSessionsScan, projectId) as Promise<MinimaxSessionSummary[]>,
 		import: (projectId: string, sourcePaths: string[]) => ipcRenderer.invoke(ipcChannels.minimaxSessionsImport, projectId, sourcePaths) as Promise<MinimaxImportReport>,
 	},
+	/** 豆包工作（DoubaoWork）会话导入；数据目录固定在应用 User Data 下，会话按全局工作区存放。 */
+	doubaoworkSessions: {
+		scan: (projectId: string) => ipcRenderer.invoke(ipcChannels.doubaoworkSessionsScan, projectId) as Promise<DoubaoWorkSessionSummary[]>,
+		import: (projectId: string, sourcePaths: string[]) => ipcRenderer.invoke(ipcChannels.doubaoworkSessionsImport, projectId, sourcePaths) as Promise<DoubaoWorkImportReport>,
+	},
 	/**
 	 * 外置目录会话导入：源目录由用户现选（从「现有会话目录」列表点选，或手选任意目录），
 	 * 导入 = 把会话挂到当前项目（catalog 归属改写），原文件不移动、不复制。
 	 */
 	directorySessions: {
 		scan: (projectId: string, dir: string) => ipcRenderer.invoke(ipcChannels.directorySessionsScan, projectId, dir) as Promise<DirectorySessionScanResult>,
-		listSources: () => ipcRenderer.invoke(ipcChannels.directorySessionsListSources) as Promise<DirectorySessionSourceDir[]>,
+		listSources: () => ipcRenderer.invoke(ipcChannels.directorySessionsListSources) as Promise<DirectorySessionSourceList>,
 		import: (projectId: string, dir: string, sourcePaths: string[]) => ipcRenderer.invoke(ipcChannels.directorySessionsImport, projectId, dir, sourcePaths) as Promise<DirectoryImportReport>,
 	},
 };

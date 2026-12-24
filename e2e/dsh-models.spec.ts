@@ -1,7 +1,4 @@
-import { test, expect } from "./fixtures";
-import { mkdirSync, mkdtempSync, copyFileSync, existsSync } from "node:fs";
-import { tmpdir, homedir } from "node:os";
-import { join } from "node:path";
+import { test, expect, openIsolatedDshSession } from "./dsh-runtime-fixture";
 
 /**
  * DSH 模型能力端到端验证（真实 DSH host 走 utilityProcess 深融合链路）：
@@ -12,36 +9,19 @@ import { join } from "node:path";
  * 3. 思考档位过滤：思考选择器按当前模型 reasoningEfforts 过滤（glm-5.2 只支持 high/max）；
  * 4. 发送激活后 runtime state 反映新模型与新档位（host 侧真实选择）。
  *
- * 隔离：settings.dshHomeDir 指向临时 DSH_HOME（复制真实 settings.yaml，不带凭证），
- * 不触碰用户真实 ~/.dsh 配置与会话。
+ * 隔离：本地打包 runtime 已安装到隔离 userData，seedSettings.dshHomeDir 指向启动前播种的测试 DSH_HOME；使用显式假凭据，不触碰真实环境。
  */
 test("DSH 模型列表、切换与思考档位（草稿 → 激活全链路）", async ({ window }) => {
 	test.setTimeout(240_000);
-	// ── 1. 隔离 DSH_HOME ──────────────────────────────────────────────────────
-	const dshHome = mkdtempSync(join(tmpdir(), "pideck-e2e-dsh-"));
-	mkdirSync(join(dshHome, "sessions"), { recursive: true });
-	mkdirSync(join(dshHome, "storages"), { recursive: true });
-	const realSettings = join(homedir(), ".dsh", "settings.yaml");
-	if (existsSync(realSettings)) {
-		copyFileSync(realSettings, join(dshHome, "settings.yaml"));
-	}
-	await window.evaluate(async (dir) => {
-		await (window as unknown as { piDesktop: { settings: { update: (patch: { dshHomeDir?: string }) => Promise<unknown> } } }).piDesktop.settings.update({ dshHomeDir: dir });
-	}, dshHome);
 
-	// ── 2. 新建 DSH 会话草稿（新会话默认 DSH 后端）────────────────────────────
-	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
-	const newDsh = window.getByRole("button", { name: "新会话", exact: true });
-	await expect(newDsh).toBeVisible({ timeout: 15_000 });
-	await newDsh.click();
-	const composer = window.locator(".composer .rich-input");
-	await expect(composer).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
+	// 新建 DSH 草稿；固定默认模型已在隔离 fixture 启动前播种。
+	const composer = await openIsolatedDshSession(window);
 
 	// ── 2.5 部署默认模型/思考档位展示（settings.yaml agent-default-model）─────
 	// 草稿未激活时底栏模型按钮应显示默认模型名（deepseek-v4-flash），思考按钮应显示
 	// 默认档位（max）——这是「没有渲染出来默认的模型和思考级别的显示」bug 的回归保护。
-	const modelBtn = window.locator(".composer-bar-btn.model");
-	const thinkingBtn = window.locator(".composer-bar-btn.thinking");
+	const modelBtn = window.getByRole("button", { name: "选择模型", exact: true });
+	const thinkingBtn = window.getByRole("button", { name: "选择思考级别", exact: true });
 	await expect(modelBtn).toBeVisible();
 	await expect(modelBtn).toContainText("deepseek-v4-flash", { timeout: 10_000 });
 	await expect(thinkingBtn).toBeVisible();
@@ -53,6 +33,8 @@ test("DSH 模型列表、切换与思考档位（草稿 → 激活全链路）",
 	await expect(picker).toBeVisible();
 	// llm-pi-ai（opencode-go，来自 settings.yaml）+ llm-deepseek（deepseek-official 官方路由）
 	await expect(picker.locator('[data-picker-value="opencode-go/deepseek-v4-flash"]')).toBeVisible({ timeout: 30_000 });
+	// 选择器默认只展开当前模型所在的provider；展开官方组验证第二条真实host目录。
+	await picker.getByRole("button", { name: /^deepseek-official\b/ }).click();
 	await expect(picker.locator('[data-picker-value="deepseek-official/deepseek-v4-pro"]')).toBeVisible();
 	// 反面：DSH 会话不得展示 pi 的 models.json 专属模型（例如 anthropic 组）
 	await expect(picker.locator('[data-picker-value^="anthropic/"]')).toHaveCount(0);
@@ -64,13 +46,14 @@ test("DSH 模型列表、切换与思考档位（草稿 → 激活全链路）",
 
 	// ── 5. 思考档位过滤：glm-5.2 只支持 high/max，不得出现 off ──────────────
 	await thinkingBtn.click();
-	const thinking = window.locator(".thinking-picker");
+	const thinking = window.locator('[data-slot="popover-content"][aria-label="选择思考级别"]');
 	await expect(thinking).toBeVisible();
-	await expect(thinking.locator('[data-picker-value="high"]')).toBeVisible();
-	await expect(thinking.locator('[data-picker-value="max"]')).toBeVisible();
-	await expect(thinking.locator('[data-picker-value="off"]')).toHaveCount(0);
-	await expect(thinking.locator('[data-picker-value="minimal"]')).toHaveCount(0);
-	await thinking.locator('[data-picker-value="high"]').click();
+	await expect(thinking.locator('[data-tick-value="high"]')).toBeVisible();
+	await expect(thinking.locator('[data-tick-value="max"]')).toBeVisible();
+	await expect(thinking.locator('[data-tick-value="off"]')).toHaveCount(0);
+	await expect(thinking.locator('[data-tick-value="minimal"]')).toHaveCount(0);
+	await thinking.locator('[data-tick-value="high"]').click();
+	await thinkingBtn.press("Escape");
 	await expect(thinking).toHaveCount(0, { timeout: 5_000 });
 
 	// ── 6. 发送激活：applyPreferences 把选中的模型/档位套到 host 会话 ────────
@@ -118,6 +101,7 @@ test("DSH 模型列表、切换与思考档位（草稿 → 激活全链路）",
 	// ── 8. 运行中会话再次切换模型（走 setRuntimeModel → host selectModel）─────
 	await modelBtn.click();
 	await expect(picker).toBeVisible();
+	await picker.getByRole("button", { name: /^deepseek-official\b/ }).click();
 	await expect(picker.locator('[data-picker-value="deepseek-official/deepseek-v4-pro"]')).toBeVisible({ timeout: 10_000 });
 	await picker.locator('[data-picker-value="deepseek-official/deepseek-v4-pro"]').click();
 	await expect(picker).toHaveCount(0, { timeout: 5_000 });
@@ -133,8 +117,8 @@ test("DSH 模型列表、切换与思考档位（草稿 → 激活全链路）",
 	// deepseek-v4-pro 只支持 off/high/max：思考选择器应同步过滤
 	await thinkingBtn.click();
 	await expect(thinking).toBeVisible();
-	await expect(thinking.locator('[data-picker-value="high"]')).toBeVisible();
-	await expect(thinking.locator('[data-picker-value="max"]')).toBeVisible();
-	await expect(thinking.locator('[data-picker-value="off"]')).toBeVisible();
-	await expect(thinking.locator('[data-picker-value="minimal"]')).toHaveCount(0);
+	await expect(thinking.locator('[data-tick-value="high"]')).toBeVisible();
+	await expect(thinking.locator('[data-tick-value="max"]')).toBeVisible();
+	await expect(thinking.locator('[data-tick-value="off"]')).toBeVisible();
+	await expect(thinking.locator('[data-tick-value="minimal"]')).toHaveCount(0);
 });

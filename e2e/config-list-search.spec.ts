@@ -27,10 +27,10 @@ async function openConfigPane(window: Page) {
 async function addAuth(window: Page, preset: string) {
 	await window.getByRole("button", { name: "+ 添加认证", exact: true }).click();
 	// 预设卡片是 button，可访问名 = 展示名 + provider 名（如「Google Gemini google」）。
-	await window
-		.getByRole("button", { name: new RegExp(preset) })
-		.first()
-		.click();
+	// 选择面板还包括自定义 provider；同时匹配展示名和 provider id，避免宽泛的 OpenAI 正则命中自定义表单。
+	const providerName = preset === "OpenAI" ? "openai" : "google";
+	const provider = window.getByRole("button", { name: new RegExp(`^${preset}\\s+${providerName}$`) });
+	await provider.click();
 	await window.getByRole("button", { name: "添加选中供应商", exact: true }).click();
 }
 

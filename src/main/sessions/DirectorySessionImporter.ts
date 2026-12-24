@@ -36,6 +36,10 @@ export type DirectorySessionImporterDeps = {
 	pathExists: (path: string) => Promise<boolean>;
 	/** 当前环境的会话扫描根（默认 ~/.pi/agent/sessions + 配置的 sessionDir），用于识别「选了祖先目录」 */
 	readSessionRoots: () => readonly string[];
+	/** oh-my-pi 会话根。目录不存在时 undefined。 */
+	ompSessionsRoot?: () => string | undefined;
+	/** 打开前把 omp 的 title 头行挪到 session 之后，让 pi 能加载。失败不阻断导入。 */
+	repairSessionHeader?: (filePath: string) => Promise<boolean>;
 	/** 失败回调（不阻断其余会话） */
 	onError?: (sourcePath: string, error: unknown) => void;
 };
@@ -80,8 +84,20 @@ export class DirectorySessionImporter {
 	 * 只列真的有会话的分组目录（选中即必有结果），并标注原工作目录是否还在磁盘上——
 	 * 目录已失效的那批通常就是用户要找的历史。
 	 */
+	/** oh-my-pi 会话根。不存在时 undefined，菜单据此隐藏「导入 omp 会话」。 */
+	ompSessionsRoot(): string | undefined {
+		return this.deps.ompSessionsRoot?.();
+	}
+
+	async listSources(): Promise<{ sources: DirectorySessionSourceDir[]; ompRoot: string | null }> {
+		return { sources: await this.listSourceDirectories(), ompRoot: this.ompSessionsRoot() ?? null };
+	}
+
 	async listSourceDirectories(): Promise<DirectorySessionSourceDir[]> {
-		const groups = groupSessionSourceDirectories(await this.deps.listSessions());
+		const groups = groupSessionSourceDirectories(
+			await this.deps.listSessions(),
+			this.deps.readSessionRoots().find((root) => normalizeSessionPathKey(root).endsWith("/.omp/agent/sessions")),
+		);
 		const existsCache = new Map<string, boolean>();
 		const sources: DirectorySessionSourceDir[] = [];
 		for (const group of groups) {
@@ -122,6 +138,13 @@ export class DirectorySessionImporter {
 		}
 		if (accepted.length > 0) {
 			try {
+				const ompRoot = this.ompSessionsRoot();
+				if (ompRoot) {
+					for (const summary of accepted) {
+						if (!normalizeSessionPathKey(summary.filePath).startsWith(normalizeSessionPathKey(ompRoot))) continue;
+						await this.deps.repairSessionHeader?.(summary.filePath).catch((error) => this.deps.onError?.(summary.filePath, error));
+					}
+				}
 				// manualAssignment：把归属钉在当前项目，否则旧目录对应的项目一旦被刷新就会抢回去。
 				await this.deps.mergeScanned(projectId, accepted, { manualAssignment: true });
 				for (const summary of accepted) {

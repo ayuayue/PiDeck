@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ClaudeImportModal, CodeBuddyImportModal, CodexImportModal, CursorImportModal, DirectoryImportModal, KimiImportModal, KimiWorkImportModal, MinimaxImportModal, OpenCodeImportModal, QoderImportModal, WorkBuddyImportModal, ZCodeImportModal } from "../app/ImportModals";
+import { DoubaoWorkImportModal } from "../app/DoubaoWorkImportModal";
 import type {
 	CodexImportReport,
 	CodexSessionSummary,
@@ -21,6 +22,8 @@ import type {
 	KimiSessionSummary,
 	MinimaxImportReport,
 	MinimaxSessionSummary,
+	DoubaoWorkImportReport,
+	DoubaoWorkSessionSummary,
 	DirectoryImportReport,
 	DirectorySessionSummary,
 	Project,
@@ -40,6 +43,7 @@ export type ImportOverlayHostProps =
 	| { kind: "cursor"; project: Project; controller: ImportController<CursorSessionSummary, CursorImportReport>; onClose: () => void }
 	| { kind: "kimi"; project: Project; controller: ImportController<KimiSessionSummary, KimiImportReport>; onClose: () => void }
 	| { kind: "minimax"; project: Project; controller: ImportController<MinimaxSessionSummary, MinimaxImportReport>; onClose: () => void }
+	| { kind: "doubaowork"; project: Project; controller: ImportController<DoubaoWorkSessionSummary, DoubaoWorkImportReport>; onClose: () => void }
 	/** Kimi Work（桌面版）控制器多带数据目录探测结果与手动指定状态。 */
 	| { kind: "kimiwork"; project: Project; controller: KimiWorkImportController; onClose: () => void }
 	/** 目录导入源目录现选，控制器多带「已选目录 / 只看失效目录」两组状态。 */
@@ -59,8 +63,8 @@ export function renderImportError(error: string | null): ReactNode {
 				transform: "translateX(-50%)",
 				/* 导入 overlay 属旧式 1000 层浮层体系；此错误条必须浮在其上通报，无现成语义 token（--z-* 体系到 980 为止），1100 是有意识保留的更高层。 */
 				zIndex: 1100,
-				maxWidth: "min(560px, calc(100vw - 32px))",
-				padding: "10px 16px",
+				maxWidth: "min(560px, calc(100vw - var(--space-8)))",
+				padding: "12px 16px",
 				border: "1px solid var(--color-danger)",
 				borderRadius: "var(--radius-md)",
 				background: "var(--color-danger-soft)",
@@ -157,6 +161,13 @@ export function ImportOverlayHost(props: ImportOverlayHostProps) {
 				{renderImportError(props.controller.error)}
 			</>
 		);
+	if (props.kind === "doubaowork")
+		return (
+			<>
+				<DoubaoWorkImportModal project={props.project} {...props.controller} onClose={props.onClose} onRefresh={props.controller.refresh} onToggle={props.controller.toggle} onToggleAll={props.controller.toggleAll} onImport={() => void props.controller.importSelected()} />
+				{renderImportError(props.controller.error)}
+			</>
+		);
 	if (props.kind === "kimiwork")
 		return (
 			<>
@@ -195,4 +206,5 @@ export type ImportOverlayData = {
 	cursor: { sessions: CursorSessionSummary[]; report: CursorImportReport | null };
 	kimi: { sessions: KimiSessionSummary[]; report: KimiImportReport | null };
 	directory: { sessions: DirectorySessionSummary[]; report: DirectoryImportReport | null };
+	doubaowork: { sessions: DoubaoWorkSessionSummary[]; report: DoubaoWorkImportReport | null };
 };

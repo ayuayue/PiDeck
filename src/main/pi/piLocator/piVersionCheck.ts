@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileOptions } from "node:child_process";
+import { detectPiCliFlavor, type PiCliFlavor } from "../piRpcArgs";
 import type { PiInstallStatus } from "../../../shared/types";
 import type { MainProcessTranslationKey } from "../../../shared/i18n/mainProcessCopy";
 
@@ -33,6 +34,41 @@ export type PiVersionCheckHost = {
  * pi 的 POSIX 垫片靠 `#!/usr/bin/env node` 找解释器：命中过旧 node 时 stderr 首行是
  * `file:///.../chunk-XXXX.js:47` 这类栈帧地址，真正的原因（缺哪个 API）在后面的异常行里（#484）。
  */
+export type PiVersionProbe = { ok: boolean; version: string | null; flavor: PiCliFlavor };
+
+/**
+ * `--version` 输出归一化到可展示/比较的版本号：
+ * pi 直接输出 `1.11.0`，oh-my-pi（omp）输出带工具前缀的 `omp/19.8.6`；
+ * 统一抽取末尾 semver 并去掉前导 v，避免界面出现 `vomp/19.8.6` 与跨工具版本误判。
+ * 抽不到数字段时只去前导 v，原样保留（不臆造版本）。
+ */
+export function normalizeReportedPiVersion(raw: string): string {
+	const trimmed = raw.trim();
+	const match = trimmed.match(/(\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)\s*$/);
+	return match?.[1] ?? trimmed.replace(/^v/i, "");
+}
+
+/** `--version` 的结果：失败也要带 flavor，后面拼 RPC 参数不能等第二次探测。 */
+export function finishPiVersionProbe(input: { command: string; error: unknown; stdout: string; stderr: string; parseVersion: (stdout: string) => string | null }): PiVersionProbe {
+	const ok = !input.error;
+	return {
+		ok,
+		version: ok ? input.parseVersion(input.stdout.trim()) : null,
+		flavor: detectPiCliFlavor({ command: input.command, versionStderr: ok ? input.stderr : "" }),
+	};
+}
+
+export function piVersionExecOptions(invocation: VersionCheckInvocation, env: NodeJS.ProcessEnv): ExecFileOptions {
+	return {
+		encoding: "utf8",
+		timeout: 5_000,
+		shell: false,
+		windowsHide: true,
+		env,
+		windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+	};
+}
+
 const NODE_EXCEPTION_LINE = /^(?:[A-Za-z_$][\w$]*)?Error\b/;
 
 /**
@@ -93,8 +129,9 @@ export async function runPiVersionCheck(host: PiVersionCheckHost, translate: Tra
 					return;
 				}
 
-				const version = decodeBuffer(stdout).trim();
-				resolve({ installed: true, command, searchedDirs, version });
+				const version = normalizeReportedPiVersion(decodeBuffer(stdout).trim());
+				// --version 的 stderr 是唯一能区分 pi 与 omp 的地方：omp 把不认识的旗标打到 stderr 后仍 exit 0。
+				resolve({ installed: true, command, searchedDirs, version, stderr: decodeBuffer(stderr).trim() || undefined });
 			},
 		);
 		// 一次性非交互探测：立刻给 stdin 发 EOF。execFile 默认开着不会关闭的输入管道，

@@ -57,7 +57,7 @@ export function HostPluginDockButtons({ projectId, sessionId }: { projectId?: st
 								<span className="min-w-0 flex-1 truncate">{row.title}</span>
 							</div>
 							{/* 定高 flex 列：HostPluginSurface 内部是 flex-1 容器，非 flex 父级下高度会塌成 0，webview 跟着不可见。 */}
-							<div className="flex h-[280px] flex-col">
+							<div className="flex h-[var(--drawer-width)] flex-col">
 								<HostPluginSurface pluginId={row.pluginId} panelId={row.panelId} projectId={projectId} sessionId={sessionId} />
 							</div>
 						</PopoverContent>

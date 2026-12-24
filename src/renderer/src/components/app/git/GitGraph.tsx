@@ -4,6 +4,8 @@ import { GitBranch, Loader2, RefreshCw, RotateCcw } from "lucide-react";
 import { ConfirmDialog } from "../AppParts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui-shadcn/dropdown-menu";
 import { showNotice } from "../../../utils/notice";
+// 去掉 IPC / execFile 包装并把本机改写的闭集码本地化；远端桥抛出的已是本地化文案，原样通过。
+import { localGitOperationErrorText as errorMessage } from "../../../utils/gitErrorPresentation";
 import type { CommitDetail, CommitEntry, GitChangedFile } from "../../../../../shared/types";
 import { t, type TranslationKey } from "../../../i18n";
 import { compareStatusLetter, FileIcon, fileNameOnly, statusTone, Twistie } from "./GitResourceTree";
@@ -37,10 +39,6 @@ export type GitGraphProps = {
 	historyRepoOptions?: { value: string; label: string }[];
 	onSelectHistoryRepo?: (path: string) => void;
 };
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 function relativeTime(ms: number): string {
 	const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));
@@ -311,9 +309,9 @@ function CommitHoverCard(props: { hover: CommitHoverState; state: CommitDetailSt
 	return createPortal(
 		<div
 			id="git-commit-hover"
-			/* scroll-ok: transient —— commit hover 卡片，max-h-[min(420px,calc(100vh-16px))] 封顶，hover 离开即销毁；commit 描述通常几十行，无需虚拟化 */
+			/* scroll-ok: transient —— commit hover 卡片，max-h-[min(420px,calc(100vh-var(--space-4)))] 封顶，hover 离开即销毁；commit 描述通常几十行，无需虚拟化 */
 			/* 必须可命中：overflow-auto  alone 只画出滚动条，pointer-events-none 会让滚轮落到下层列表。 */
-			className="pointer-events-auto absolute z-[var(--z-popover)] box-border max-h-[min(420px,calc(100vh-16px))] overflow-auto rounded-md border border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] p-3 text-[var(--git-panel-fg)] shadow-[var(--shadow-popover)] [--git-panel-bg:var(--color-bg-panel)] [--git-panel-fg:var(--color-text-primary)] [--git-panel-border:var(--color-border-subtle)] [--git-desc-fg:var(--color-text-tertiary)] [--git-added:var(--color-accent)] [--git-deleted:var(--color-danger)]"
+			className="pointer-events-auto absolute z-[var(--z-popover)] box-border max-h-[min(420px,calc(100vh-var(--space-4)))] overflow-auto rounded-md border border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] p-3 text-[var(--git-panel-fg)] shadow-[var(--shadow-popover)] [--git-panel-bg:var(--color-bg-panel)] [--git-panel-fg:var(--color-text-primary)] [--git-panel-border:var(--color-border-subtle)] [--git-desc-fg:var(--color-text-tertiary)] [--git-added:var(--color-accent)] [--git-deleted:var(--color-danger)]"
 			role="dialog"
 			aria-label={commit.fullMessage || commit.message}
 			style={{ left, top, width }}
@@ -668,7 +666,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 	return (
 		<section
 			id={`git-pane-${props.paneIdPrefix}-graph`}
-			className={`flex min-h-0 flex-[0_0_auto] flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${props.open ? " h-[calc(var(--git-pane-height)+32px)]" : " h-[32px]"}`}
+			className={`flex min-h-0 flex-[0_0_auto] flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${props.open ? " h-[calc(var(--git-pane-height)+var(--control-height-md))]" : " h-[var(--control-height-md)]"}`}
 			style={{ "--git-pane-height": `${props.height}px` } as CSSProperties}
 		>
 			<PaneHeader id={`${props.paneIdPrefix}-graph`} title={t("git.sourceControlGraph")} count={totalCount} open={props.open} onToggle={props.onToggle}>
@@ -740,9 +738,9 @@ export function SourceControlGraph(props: GitGraphProps) {
 														<Twistie open={expanded} />
 														<span className="min-w-0 flex-1 truncate">{commit.message}</span>
 													</span>
-													<span className="min-w-[48px] flex-[0_1_78px] truncate text-xs text-[var(--git-desc-fg)]">{commit.authorName}</span>
+													<span className="min-w-[var(--space-12)] flex-[0_1_78px] truncate text-xs text-[var(--git-desc-fg)]">{commit.authorName}</span>
 												</span>
-												{ref && <span className={`max-w-[108px] truncate rounded-full border border-current px-2 text-xs font-medium leading-[18px]${ref.kind === "branch" ? " text-[var(--git-modified)]" : " text-[var(--git-conflict)]"}`}>{ref.label}</span>}
+												{ref && <span className={`max-w-[108px] truncate rounded-full border border-current px-2 text-xs font-medium leading-[var(--line-height-caption)]${ref.kind === "branch" ? " text-[var(--git-modified)]" : " text-[var(--git-conflict)]"}`}>{ref.label}</span>}
 											</button>
 											{/* 不再挂 animate-in/fade-in：twMerge 会把 animate-* 判同组，保留会盖掉高度动画。 */}
 											<CollapsibleContent className="min-w-0">

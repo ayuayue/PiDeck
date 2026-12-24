@@ -169,7 +169,7 @@ export function ThinkingLevelDropdown(props: { current?: string; levels?: Thinki
 			{/* 宽度交给内容：7 个档位标签的自然宽度即弹层下限，界面字号越大弹层越宽。
 			    写死 w-72 时（fontSize=large，标签 13px）标签行正好 264px，与内容宽零余量——
 			    字体更宽或缩放更高时首尾标签挤出内容盒、贴着卡片边框（实测 scrollWidth 264 > 262）。 */}
-			<PopoverContent align="end" side="top" className="w-auto min-w-72 max-w-[min(24rem,calc(100vw-24px))] p-3" aria-label={t("app.thinkingPickerTitle")}>
+			<PopoverContent align="end" side="top" className="w-auto min-w-72 max-w-[min(24rem,calc(100vw-var(--space-6)))] p-3" aria-label={t("app.thinkingPickerTitle")}>
 				{levels.length === 0 ? (
 					<div className="px-1 py-2 text-caption text-muted-foreground">{t("app.thinkingPickerUnsupported")}</div>
 				) : (

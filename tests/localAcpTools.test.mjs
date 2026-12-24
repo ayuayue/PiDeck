@@ -39,6 +39,16 @@ test("本机 codex 直接走原生协议，npx 和 claude 本身不冒充已安�
 	assert.equal(restored.command, codex.command);
 });
 
+test("本机 omp 被自动发现为 ACP 工具，使用 --mode acp 启动", async () => {
+	const { registry } = fixture(["omp"]);
+	const [tool] = await registry.refresh();
+	assert.equal(tool.id, "local-acp-omp");
+	assert.equal(tool.name, "oh-my-pi");
+	assert.equal(tool.command, "/bin/omp");
+	assert.deepEqual([...tool.args], ["--mode", "acp"]);
+	assert.equal(tool.enabled, true);
+});
+
 test("自动工具不附加权限参数，已安装的适配器走本地二进制", async () => {
 	const { registry } = fixture(["codex-acp", "claude-agent-acp", "qodercli", "qoderclicn", "gemini"]);
 	const tools = await registry.refresh();

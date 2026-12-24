@@ -345,7 +345,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 							</div>
 						)}
 
-						<button type="button" className="cursor-pointer self-start text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary" onClick={props.onOpenInstallDocs}>
+						<button type="button" className="cursor-pointer self-start text-xs text-text-secondary underline underline-offset-[var(--space-1)] hover:text-text-primary" onClick={props.onOpenInstallDocs}>
 							{t("environment.openInstallDocs")}
 						</button>
 					</div>

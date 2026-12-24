@@ -11,10 +11,11 @@ import { SESSION_FEATURE_TIPS } from "./sessionFeatureTips";
 const TIP_INTERVAL_MS = 7000;
 
 /**
- * 流式响应状态条右侧的功能提示轮播（内容见 sessionFeatureTips.ts）。
+ * 流式响应状态条下方的功能提示轮播（内容见 sessionFeatureTips.ts）。
  *
- * 视觉：一个灯泡图标 + 一行次要色小字，与状态文案之间用左侧细分割线区分层级，
- * 不做卡片、不加背景——它必须在消息流里保持"顺手看一眼"的存在感，不能抢状态本身。
+ * 视觉：跟状态同行、顺排在事实之后；一个灯泡图标 + 一行更淡的小字，不做卡片、
+ * 不加背景、不画分隔线——去掉和状态事实同规格的竖线，靠更低的对比度退成轻旁注，
+ * 既不挤成「第四个状态事实」，也不额外占一行高度，更不悬空在右侧。
  * 限宽 + 截断：提示是单行 nowrap 的旁注，窄窗口下宁可截断也不能把消息流撑宽。
  *
  * 可在设置 → 外观 → 功能模块里关掉（默认显示）：该开关只停提示本身，不影响提示里
@@ -41,8 +42,8 @@ export function RespondingTips() {
 	const shortcut = tip.shortcutId ? formatAccelerator(shortcutTable[tip.shortcutId], platform) : undefined;
 
 	return (
-		<span className="responding-tips ml-1 flex min-w-0 items-center gap-1 border-l border-border-subtle pl-2 text-micro text-muted-foreground">
-			<Lightbulb className="size-3 shrink-0 opacity-70" aria-hidden="true" />
+		<span className="responding-tips flex min-w-0 items-center gap-1 text-micro text-muted-foreground/70">
+			<Lightbulb className="size-3 shrink-0 opacity-60" aria-hidden="true" />
 			{/* key=index 让新提示重新挂载，触发一次淡入；motion-safe 保证「减少动态效果」下不闪 */}
 			<span key={index} className="max-w-[min(30rem,100%)] truncate motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
 				{t(tip.textKey, shortcut ? { shortcut } : undefined)}

@@ -89,7 +89,7 @@ function fileRowStyle(depth: number): CSSProperties {
    hover 用 bg-muted（白面板上 Δ11 轻档）：抽屉底是白面板，更深的 hover 档
    （#eaeaea/#e4e4e4）偏重，用户裁决工具面灰底一律取轻（2026-10）。 */
 export const FILE_ROW_BUTTON_CLASS =
-	"file-node-row flex h-[28px] min-h-0 w-full items-center justify-start gap-1 rounded-sm border-0 bg-transparent py-0 text-left text-body font-normal text-foreground transition-[background-color,border-color,box-shadow] duration-base hover:bg-muted active:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset relative";
+	"file-node-row flex h-[var(--control-height-sm)] min-h-0 w-full items-center justify-start gap-1 rounded-sm border-0 bg-transparent py-0 text-left text-body font-normal text-foreground transition-[background-color,border-color,box-shadow] duration-base hover:bg-muted active:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset relative";
 
 /**
  * 行分发器：文件走轻量 FileRow，目录走 DirectoryRow（各自 memo）。

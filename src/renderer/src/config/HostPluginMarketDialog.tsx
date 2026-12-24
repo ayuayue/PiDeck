@@ -112,7 +112,7 @@ export function HostPluginMarketDialog({ open, onOpenChange, onFail }: HostPlugi
 		>
 			{/* 尺寸走 DialogContent 的 `size="xl"`（1300×850，与设置/项目管理同档）：
 			    基线里的 `sm:max-w-lg` 是带 variant 的，直接写 `max-w-[…]` 会被它在 ≥sm 时压回去（实测只有 510px 宽）。 */}
-			<DialogContent size="xl" className="flex h-auto max-h-[min(850px,calc(100vh-48px))] flex-col gap-3">
+			<DialogContent size="xl" className="flex h-auto max-h-[min(850px,calc(100vh-var(--space-12)))] flex-col gap-3">
 				<DialogHeader>
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-8">
 						<DialogTitle>{t("hostPlugins.marketTitle")}</DialogTitle>

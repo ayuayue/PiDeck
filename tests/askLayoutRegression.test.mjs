@@ -135,9 +135,9 @@ test("Ask options render as full-width horizontal bars, one per row", () => {
 	assert.doesNotMatch(overlay, /grid-cols-[24]/);
 	// 横条高度由内容决定（长描述自然换行），不再靠 72px 固定最小高度对齐栅格单元。
 	assert.doesNotMatch(overlay, /min-h-\[72px\]/);
-	// 横条密度：整行横条 + 32px 下限 + 6px 纵向内边距。
-	// 2026-12 用户反馈「很密集不舒服」：曾压到 26px/3px/1.35，观感过挤。
-	assert.match(overlay, /ask-inline-bar-option h-auto min-h-\[32px\] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal(?!\.)/);
+	// 单选和多选均须可撑开，并保留 32px 下限。只匹配 var(...) 会漏掉未定义的 token。
+	const batchBars = [...overlay.matchAll(/ask-inline-bar-option\s+h-auto\s+min-h-\[var\((--[\w-]+)\)\]\s+w-full\s+min-w-0\s+max-w-none\s+items-center\s+justify-start\s+gap-1\s+px-2\s+py-1\s+text-left\s+break-words\s+whitespace-normal(?=\s)/g)];
+	assert.equal(batchBars.length, 2, "batch select and multi_select must both wrap at full width");
 	// 说明与标签同一行、同字号（text-caption）、空格分隔，只靠颜色淡（tertiary）区分——
 	// 用户反馈：说明别用小字、也别压成第二行（大屏上又小又局限）；禁止再引入破折号/小字。
 	assert.match(overlay, /<span className="text-text-primary">\{label\}<\/span>/);
@@ -145,9 +145,10 @@ test("Ask options render as full-width horizontal bars, one per row", () => {
 	assert.doesNotMatch(overlay, /text-micro font-normal leading-\[1\.5\] text-text-tertiary/);
 	assert.doesNotMatch(overlay, / — \$\{description\}/);
 	// 说明同一行后横条是单行布局，不再 flex-col 两行堆叠。
-	assert.doesNotMatch(overlay, /min-h-\[32px\][^"]*flex-col/);
+	assert.doesNotMatch(overlay, /ask-inline-bar-option\s+[^`"\n]*\bflex-col\b/);
 	// 题号行「详情 i/n」已删（用户反馈：多余，tab 已有序号 + 头部有进度）。
 	assert.doesNotMatch(overlay, /common\.details/);
+	for (const [, token] of batchBars) assert.equal(token, "--control-height-md", "批量选项最小高度须引用 foundation 中定义的 32px 控件 token");
 });
 
 test("Plan/simple select options render as single-row optically aligned buttons", () => {
@@ -155,7 +156,9 @@ test("Plan/simple select options render as single-row optically aligned buttons"
 	// live 卡选项改为单行：固定高度 + 标签不缩 + 说明 truncate，等宽等高光学对齐。
 	// TimelineEventCards 的 AskQuestionCard 死代码与其专属 CSS 已删除（2026-08 清理），
 	// 该视觉语言现只由 SessionRuntimeUiOverlay 的 ask-inline-bar-option 承载。
-	assert.match(overlay, /ask-inline-bar-option h-\[32px\] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2 py-0 text-left(?!\.)/);
+	assert.match(overlay, /ask-inline-bar-option\s+h-\[var\(--control-height-md\)\]\s+w-full\s+min-w-0\s+max-w-none\s+items-center\s+justify-start\s+gap-2\s+px-2\s+py-0\s+text-left(?=\s)/);
+	assert.match(foundation, /--control-height-md:\s*var\(--space-8\);/);
+	assert.match(foundation, /--space-8:\s*32px;/);
 	assert.match(overlay, /max-w-\[45%\] shrink-0 truncate text-caption font-medium leading-none text-text-primary/);
 	assert.match(overlay, /min-w-0 flex-1 truncate text-micro leading-none text-text-tertiary/);
 });
@@ -232,7 +235,7 @@ test("Ask option clicks skip submit while text is selected", () => {
 /**
  * Ask 是会话级阻塞交互，不应参与 composer 的 flex 高度分配；否则 Ask 展开时会和
  * 编辑器的最小高度互相挤压。回归契约从两方面锁定这个边界：composer 不再接收 runtimeUi，
- * timeline 负责承载它；Ask 内容也不再创建第二个纵向滚动 owner。
+ * SessionView 的浮层负责承载它；Ask 内容不再创建第二个纵向滚动区。
  */
 test("ask floats over the timeline instead of taking the column bottom", () => {
 	assert.doesNotMatch(composerArea, /runtimeUi/);
@@ -269,8 +272,12 @@ test("ask floats over the timeline instead of taking the column bottom", () => {
 	const injector = readFileSync("src/renderer/src/components/session/SessionRuntimeInjector.tsx", "utf8");
 	assert.match(injector, /const askPanelVisible = React\.useMemo\(\(\) => Boolean\(resolveActiveAskRequest\(currentSessionRuntime, currentSessionRuntimeUi\)\)/);
 	assert.match(injector, /askPanelVisible=\{askPanelVisible\}/);
-	// 并行问询入口已移除，阻塞式 Ask 只挂在上面验证的 FloatingAskLayer，不能再随消息滚动。
-	assert.doesNotMatch(timeline, /session-runtime-ui|props\.runtimeUi/);
+	// 并行问询下线后，时间线不再接收或渲染 Ask；同宽居中和限高滚动由浮层负责。
+	assert.doesNotMatch(timeline, /\bruntimeUi\b|session-runtime-ui|<FloatingAskLayer\b/);
+	assert.doesNotMatch(stage, /\bruntimeUi\b/);
+	assert.match(floating, /left:\s*frame\.left,\s*width:\s*frame\.width,/);
+	assert.match(floating, /marginInline:\s*"auto",\s*width:\s*"min\(var\(--chat-content-pct-set,\s*80%\),\s*calc\(100%\s*-\s*48px\)\)"/);
+	assert.match(floating, /<div\s+className="min-h-0\s+overflow-y-auto\s+overscroll-contain[^"]*">\s*\{props\.children\}\s*<\/div>/);
 	// 内容宽度：消息区/输入框 inline width；浮动 Ask 量同一列的实际矩形（见 FloatingAskLayer），
 	// 默认与消息列/输入卡同宽居中，不再自带上限与右下角锚点。
 	// 时间线侧挂在 MessageScroller 的 contentProps（内层 [role=log]）上，

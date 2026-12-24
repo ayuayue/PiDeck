@@ -7,6 +7,7 @@ import type { ModelPending } from "../utils/modelPendingDisplay";
 import type { QuoteSnippet } from "../components/session/composer/quoteChip";
 import { currentSessionIdAtom } from "./session-atoms";
 import type { SendShortcut } from "../composerBehavior";
+import { readPersistedComposerDraft, removePersistedComposerDraft, schedulePersistedComposerDraft, writePersistedComposerDraftNow } from "../utils/composerDraftPersistence";
 
 /**
  * 提示词增强的固定模型（settings.enhanceModel 镜像）：null = 跟随会话模型。
@@ -67,6 +68,17 @@ export type SessionSendState = {
 };
 
 export const sessionDraftByIdAtom = atom<Record<string, string>>({});
+/** 已从 localStorage 水合过草稿的会话：每个会话只读一次，不覆盖内存里已有内容。 */
+const hydratedDraftSessionIds = new Set<string>();
+/** 挂载 composer 时按会话补拉上次退出前的未发送草稿（跨重启保留；只恢复文本）。 */
+export const hydrateSessionDraftAtom = atom(null, (get, set, sessionId: string) => {
+	if (!sessionId || hydratedDraftSessionIds.has(sessionId)) return;
+	hydratedDraftSessionIds.add(sessionId);
+	if ((get(sessionDraftByIdAtom)[sessionId] ?? "") !== "") return;
+	const persisted = readPersistedComposerDraft(sessionId);
+	if (!persisted) return;
+	set(sessionDraftByIdAtom, { ...get(sessionDraftByIdAtom), [sessionId]: persisted });
+});
 export const sessionAttachmentsByIdAtom = atom<Record<string, ImageContent[]>>({});
 export const sessionPasteFilesByIdAtom = atom<Record<string, PastedTextFile[]>>({});
 export const sessionQuotesByIdAtom = atom<Record<string, SessionQuoteMap>>({});
@@ -167,6 +179,7 @@ export const setSessionDraftAtom = atom(
 		if (nextValue) next[input.sessionId] = nextValue;
 		else delete next[input.sessionId];
 		set(sessionDraftByIdAtom, next);
+		schedulePersistedComposerDraft(input.sessionId, nextValue);
 	},
 );
 
@@ -291,7 +304,13 @@ export const promoteSessionComposerStateAtom = atom(null, (get, set, input: { fr
 		delete next[input.fromSessionId];
 		return next;
 	};
-	set(sessionDraftByIdAtom, move(get(sessionDraftByIdAtom)));
+	const draftSource = get(sessionDraftByIdAtom);
+	const movedDraft = draftSource[input.fromSessionId];
+	set(sessionDraftByIdAtom, move(draftSource));
+	if (movedDraft) {
+		removePersistedComposerDraft(input.fromSessionId);
+		writePersistedComposerDraftNow(input.toSessionId, movedDraft);
+	}
 	set(sessionAttachmentsByIdAtom, move(get(sessionAttachmentsByIdAtom)));
 	// 草稿中的引用 token 只是指针；首次提升与失败回退都必须携带全文快照。
 	set(sessionQuotesByIdAtom, move(get(sessionQuotesByIdAtom)));
@@ -303,6 +322,7 @@ export const promoteSessionComposerStateAtom = atom(null, (get, set, input: { fr
 });
 
 export const removeSessionComposerStateAtom = atom(null, (get, set, sessionId: string) => {
+	removePersistedComposerDraft(sessionId);
 	const drafts = { ...get(sessionDraftByIdAtom) };
 	delete drafts[sessionId];
 	set(sessionDraftByIdAtom, drafts);

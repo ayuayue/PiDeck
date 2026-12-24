@@ -536,11 +536,3 @@ const selectTab = useCallback((id: string) => {
 | `shared/types/session.ts` | 将 `SessionHistoryUnavailableReason` 与 `SessionMessagePage` 移入 `sessionMessagePage.ts`，由原模块类型转发 | `shared/types` 和直接 session 模块导入保持兼容，typecheck 全绿 |
 
 完成条件：`check:file-size` 不再报这三项；不改 helper artifact hash；相关运行时测试、测试形状、格式与类型检查通过；Feishu SDK 压缩包与 manifest 的既有内容只按用户要求提交，不重写。
-
-## 增量拆分计划：ConnectedWorkbenchDialog
-
-> 状态：待实施。现有桌面“本机/远程工作台”功能在 `src/renderer/src/components/workbench/ConnectedWorkbenchDialog.tsx` 为约 690 行，超过 600 行新文件硬门槛。此项来自 dev 上已存在的工作，不属于手机合并新增功能。
-
-拆分边界：将远程主机/目录/项目选择、会话历史读取、模式选择状态与主 Dialog 编排分别移至小于 600 行的模块；仍用共享 generation fence、主机身份与 SSH verified 过滤；读历史和目录导航不能提升为远程执行授权。UI 接线测试保留，同时让 source-reading block 增加对真实生产状态模块的运行时断言，随后更新 test-shape 快照并在提交说明中引用本节。
-
-完成条件：所有新模块小于等于 600 行；dialog 视图不调用发送、runtime、终端、写文件、Git或删除 API；单元测试覆盖选择隔离/撤销旧generation/数据拒绝；typecheck、format、check:file-size、check:test-shape通过。

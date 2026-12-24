@@ -121,7 +121,7 @@ export function QuickMessagesDialog(props: { open: boolean; onOpenChange: (open:
 				props.onOpenChange(open);
 			}}
 		>
-			<DialogContent onOpenAutoFocus={(event) => event.preventDefault()} className="w-[min(960px,calc(100vw-48px))] max-w-none gap-3 sm:max-w-none">
+			<DialogContent onOpenAutoFocus={(event) => event.preventDefault()} className="w-[min(960px,calc(100vw-var(--space-12)))] max-w-none gap-3 sm:max-w-none">
 				<DialogHeader>
 					<DialogTitle>{t("settings.quickMessages")}</DialogTitle>
 					<DialogDescription>{t("settings.quickMessagesDesc", { max: MAX_QUICK_MESSAGES })}</DialogDescription>
@@ -153,7 +153,16 @@ export function QuickMessagesDialog(props: { open: boolean; onOpenChange: (open:
 									>
 										<GripVertical size={14} strokeWidth={1.8} aria-hidden="true" />
 									</Button>
-									<Input autoFocus={index === rows.length - 1 && text === ""} value={text} maxLength={MAX_QUICK_MESSAGE_LENGTH} placeholder={t("settings.quickMessagesPlaceholder")} onChange={(event) => editor.setItem(index, event.target.value)} onBlur={editor.flushPending} className="min-w-0 flex-1" />
+									<Input
+										aria-label={t("settings.quickMessagesEntry", { index: index + 1 })}
+										autoFocus={index === rows.length - 1 && text === ""}
+										value={text}
+										maxLength={MAX_QUICK_MESSAGE_LENGTH}
+										placeholder={t("settings.quickMessagesPlaceholder")}
+										onChange={(event) => editor.setItem(index, event.target.value)}
+										onBlur={editor.flushPending}
+										className="min-w-0 flex-1"
+									/>
 									<Button type="button" variant="ghost" size="icon-sm" title={t("settings.quickMessagesRemove")} aria-label={t("settings.quickMessagesRemove")} onClick={() => editor.removeItem(index)}>
 										<Trash2 size={14} strokeWidth={1.8} aria-hidden="true" />
 									</Button>

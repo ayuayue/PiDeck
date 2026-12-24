@@ -529,6 +529,27 @@ test("stale window cursor beyond array length is recomputed instead of emitting 
 	}
 });
 
+test("replacement getMessageWindow recomputes a stale out-of-range cursor instead of returning an empty snapshot", async () => {
+	// fork/换绑后的 attach 快照走 getMessageWindow 独立路径，不复用 flush 的越界兜底：
+	// 游标落在数组末尾时 Math.min 钳制后 all.slice(len) 为空——渲染层只能看到「正在执行」。
+	const { manager, directory } = await createHarness();
+	try {
+		const many = [];
+		for (let i = 1; i <= 3; i += 1) {
+			many.push({ id: `m-u${i}`, agentId: "agent-1", role: "user", text: `q${i}`, timestamp: 1, meta: { entryId: `u${i}` } });
+			many.push({ id: `m-a${i}`, agentId: "agent-1", role: "assistant", text: `a${i}`, timestamp: 1, meta: { entryId: `a${i}` } });
+		}
+		manager.messages.set("agent-1", many);
+		manager.messageEmit.displayWindowStartByAgent.set("agent-1", many.length + 20);
+		const snapshot = manager.getMessageWindow("agent-1");
+		assert.ok(snapshot.messages.length > 0, "越界游标不得下发空快照");
+		assert.equal(snapshot.messages.at(-1).meta.entryId, "a3", "尾部消息必须可见");
+		assert.ok((snapshot.windowStart ?? 0) < many.length, "游标必须落回数组范围内");
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("trimRuntimeCache increments headOffset for file-backed sessions only (M2 regression)", async () => {
 	const { manager, sessionPath, directory } = await createHarness();
 	try {

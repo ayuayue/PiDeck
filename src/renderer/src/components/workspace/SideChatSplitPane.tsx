@@ -15,7 +15,7 @@ import { sessionStatusBadge } from "../../utils/sessionStatusBadge";
 import { handleTabActivationKeys, isTabCloseActivationKey } from "../../utils/tabActivationKeys";
 import { TAB_CLOSE_BUTTON_CLASS } from "../../utils/tabCloseButton";
 
-const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring";
+const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[var(--space-1)] has-[:focus-visible]:outline-ring";
 const TAB_CLOSE_KEYBOARD_CLASS = "focus-visible:opacity-100 focus-visible:outline-none";
 
 function SideChatTab(props: { sessionId: string; active: boolean; onSelect: (sessionId: string) => void; onClose: (sessionId: string) => void }) {
@@ -145,7 +145,7 @@ export function SideChatSplitPane(props: { controller: SideChatController; paneS
 	const insertTooltipWithOrigin = originRecord ? t("sideChat.originActionTooltip", { action: insertTooltip, origin: originRecord.title || t("app.chatProject") }) : insertTooltip;
 
 	const emptyState = (
-		<div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2.5 px-6 text-center select-none">
+		<div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2 px-6 text-center select-none">
 			<MessageSquarePlus size={22} className="text-muted-foreground/70" aria-hidden="true" />
 			<p className="max-w-72 text-xs text-muted-foreground">{t("sideChat.emptyHint")}</p>
 		</div>
@@ -154,7 +154,7 @@ export function SideChatSplitPane(props: { controller: SideChatController; paneS
 	return (
 		<div className="chat-content-width @container flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-l border-border-subtle bg-bg-page animate-pideck-surface-in" data-testid="side-chat-split-pane">
 			{/* 顶行处于自定义标题栏 40px 高度区，必须 z-[930] + 按钮/Tab 显式 no-drag，否则会被 .window-drag-layer(z-900) 吞掉点击 */}
-			<div className="relative z-[930] flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-2 pr-[calc(var(--window-controls-width)+0.5rem)] [-webkit-app-region:drag]">
+			<div className="relative z-[930] flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-2 pr-[calc(var(--window-controls-width)+var(--space-2))] [-webkit-app-region:drag]">
 				<div role="tablist" className="relative -mx-1 flex h-full min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden px-1 [-webkit-app-region:no-drag] [scrollbar-width:none]">
 					{ids.map((sessionId) => (
 						<SideChatTab key={sessionId} sessionId={sessionId} active={sessionId === currentId} onSelect={select} onClose={(id) => void close(id)} />

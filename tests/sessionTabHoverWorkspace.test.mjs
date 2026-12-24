@@ -31,19 +31,22 @@ test("Tab 右键菜单携带与 ⋯ 菜单同源的会话操作组", () => {
 });
 
 test("会话 Tab 的读屏名称保留标题和工作区", () => {
-	assert.match(sessionTabBody, /aria-label=\{workspaceName \? `\$\{title\} — \$\{workspaceName\}` : title\}/);
+	assert.match(sessionTabBody, /const ariaLabel = `\$\{workspaceName \? `\$\{title\} — \$\{workspaceName\}` : title\}/);
+	assert.match(sessionTabBody, /aria-label=\{ariaLabel\}/);
 });
 
-test("面包屑工作区段用可见灰底 + 近正文色文字，与标题段拉开对比", () => {
-	const breadcrumb = sessionHeader.match(/\{projectName \? \(\s*<span[\s\S]*?\{projectName\}\s*<\/span>\s*\) : null\}/);
-	assert.ok(breadcrumb, "project breadcrumb segment should be discoverable");
-	// 2026-09 用户反馈「项目不够明显」：bg-muted(#f4f4f4) 在浅色主题的 bg-background(#ffffff)
-	// 上几乎不可见，改用 bg-accent(=--color-bg-active) 实底，明暗主题都能看见色块。
-	assert.match(breadcrumb[0], /bg-accent/);
-	assert.match(breadcrumb[0], /rounded/);
-	// 项目段文字比 text-muted-foreground 更接近正文（用户要「明显」），但仍不进到 font-medium。
-	assert.match(breadcrumb[0], /text-foreground\/\d+/);
-	assert.doesNotMatch(breadcrumb[0], /font-medium/);
-	// 标题段保持无底色（对比来自项目段，不整行加胶囊）。
-	assert.doesNotMatch(sessionHeader, /session-pane-title[^"]*bg-accent/);
+test("面包屑用次级项目名和中等字重标题区分层级，不铺底色或阴影", () => {
+	const segment = (name) => {
+		const match = sessionHeader.match(new RegExp('<span\\s+className="([^"]+)"\\s+title=\\{\\s*' + name + "\\s*\\}"));
+		assert.ok(match, name);
+		assert.match(match[1], /\btruncate\b/);
+		assert.doesNotMatch(match[1], /(?:^|\s)(?:bg-|shadow\b)/);
+		return match[1];
+	};
+	const project = segment("projectName");
+	assert.match(project, /\btext-muted-foreground\b/);
+	assert.doesNotMatch(project, /\bfont-medium\b/);
+	const title = segment("title");
+	assert.match(title, /\btext-foreground\b/);
+	assert.match(title, /\bfont-medium\b/);
 });

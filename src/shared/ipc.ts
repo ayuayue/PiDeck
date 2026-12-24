@@ -1,10 +1,12 @@
 import { gitPanelChannels } from "./ipcGitPanelChannels";
 import { windowChannels } from "./ipcWindowChannels";
 import { piResourceChannels } from "./ipcPiResourceChannels";
-
+import { remoteComputerIpc } from "./remoteComputerIpc";
+import { doubaoworkImportIpc } from "./doubaoworkImportIpc";
 export const ipcChannels = {
-	// Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
-	...gitPanelChannels,
+	...gitPanelChannels, // Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
+	...remoteComputerIpc,
+	...doubaoworkImportIpc,
 	remoteHostsList: "remote:hosts-list",
 	/** 连接一台已 pin 的主机（会启动真实 SSH；失败返回稳定码）。 */
 	remoteHostConnect: "remote:connect",
@@ -220,8 +222,7 @@ export const ipcChannels = {
 	/** 回复快捷操作：用系统默认程序打开规则文件（路径由主进程解析，渲染层不传路径） */
 	replyActionsOpenFile: "reply-actions:open-file",
 	sessionsList: "sessions:list",
-	/** Session-first catalog APIs. */
-	sessionsCatalogList: "sessions:catalog-list",
+	sessionsCatalogList: "sessions:catalog-list", // Session-first catalog APIs.
 	/** 后台扫描完成后主进程 → 渲染层的推送（目录缓存已合并，渲染层应重新拉取）。 */
 	sessionsCatalogRefreshed: "sessions:catalog-refreshed",
 	sessionsCatalogCreateDraft: "sessions:catalog-create-draft",
@@ -290,6 +291,7 @@ export const ipcChannels = {
 	sessionsSendPrompt: "sessions:send-prompt",
 	sessionsRuntimeEvent: "sessions:runtime-event",
 	sessionsUiResponse: "sessions:ui-response",
+	sessionsUiTouch: "sessions:ui-touch", // ui-touch 只续期兜底超时
 	sessionsRuntimeList: "sessions:runtime-list",
 	sessionsRuntimeActivate: "sessions:runtime-activate",
 	sessionsRuntimeStop: "sessions:runtime-stop",
@@ -820,7 +822,6 @@ export const ipcChannels = {
 	rpcLoggingGet: "rpc-logs:logging-get",
 	/** 登记「实时日志面板是否在看」：主进程据此决定是否广播（落盘不受影响） */
 	rpcLogsSetWatching: "rpc-logs:set-watching",
-
 	// 窗口控件/状态通道（appWindow*）集中在 ipcWindowChannels.ts。
 	...windowChannels,
 	/** 主进程 → 渲染：窗口缩放比例变化。缩放快捷键在主进程直接改 zoomFactor

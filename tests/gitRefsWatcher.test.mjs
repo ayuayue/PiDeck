@@ -13,6 +13,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -51,7 +52,7 @@ function createRepo({ head = "ref: refs/heads/main", upstream = null } = {}) {
 }
 
 /** 假定时器：测试手动推进采样，不需要等真实时间 */
-function createTimerHarness() {
+function createTimerHarness(settle) {
 	const timers = [];
 	return {
 		setTimer(handler, intervalMs) {
@@ -62,21 +63,33 @@ function createTimerHarness() {
 		clearTimer(token) {
 			if (token) token.cleared = true;
 		},
+		settle,
 		live() {
 			return timers.filter((token) => !token.cleared);
 		},
 		clearCalls() {
 			return timers.filter((token) => token.cleared).length;
 		},
-		/** 推进一轮采样 */
-		tick() {
+		/** 只触发定时器，不等慢样本返回，用于模拟连续 tick。 */
+		fire() {
 			for (const token of [...timers]) if (!token.cleared) token.handler();
+		},
+		tick() {
+			this.fire();
+			return settle();
 		},
 	};
 }
 
 function createWatcher(overrides = {}) {
-	const timers = createTimerHarness();
+	const samples = [];
+	// setImmediate 只能冲掉解析微任务；真实文件 I/O 要等采样本身，不能靠固定延时猜测。
+	async function settle() {
+		await flushResolution();
+		await Promise.allSettled(samples.splice(0));
+		await flushResolution();
+	}
+	const timers = createTimerHarness(settle);
 	const warnings = [];
 	const watcher = new GitRefsWatcher({
 		logger: { warn: (scope, message, detail) => warnings.push({ scope, message, detail }) },
@@ -86,6 +99,11 @@ function createWatcher(overrides = {}) {
 		// 「项目根是仓库子目录」的解析分支由专门用例注入 resolver。
 		resolveRepoRoot: async (cwd) => cwd,
 		...overrides,
+		readSignature(repoPath) {
+			const sample = (overrides.readSignature ?? readRefsSignature)(repoPath);
+			samples.push(sample);
+			return sample;
+		},
 	});
 	return { watcher, timers, warnings };
 }
@@ -95,9 +113,118 @@ async function flushResolution() {
 	await new Promise((done) => setImmediate(done));
 }
 
-test("resolveGitDir 解析普通仓库、worktree 的 .git 文件与 commondir", () => {
+test("签名采样只用异步文件 I/O，读取上游引用也不调用同步 fs", async () => {
+	const repo = createRepo({ upstream: { remote: "origin", merge: "refs/heads/main" } });
+	const syncCalls = [];
+	const syncFs = { ...fs };
+	for (const name of ["statSync", "readFileSync", "existsSync"]) {
+		syncFs[name] = (...args) => {
+			syncCalls.push(name);
+			return fs[name](...args);
+		};
+	}
+	const mod = loadTsCommonJs("src/main/git/GitRefsWatcher.ts", { stubs: { "node:fs": syncFs } });
+	const signature = mod.readRefsSignature(repo.root);
+	assert.match(await signature, /upstream=f/);
+	assert.deepEqual(syncCalls, [], "主进程采样不能同步读盘");
+	assert.equal(typeof signature.then, "function");
+});
+
+test("异步首采样只建基线，慢仓库不重入也不拖住其他仓库", async () => {
+	const baseline = Promise.withResolvers();
+	const change = Promise.withResolvers();
+	const slow = makeTempDir();
+	const fast = makeTempDir();
+	let slowReads = 0;
+	let fastValue = "initial";
+	const { watcher, timers } = createWatcher({
+		readSignature(path) {
+			if (path === fast) return Promise.resolve(fastValue);
+			slowReads += 1;
+			return slowReads === 1 ? baseline.promise : change.promise;
+		},
+	});
+	const seen = [];
+	watcher.on((id) => seen.push(id));
+	const slowId = watcher.acquire("slow", slow);
+	const fastId = watcher.acquire("fast", fast);
+	await flushResolution();
+	fastValue = "changed";
+	timers.fire();
+	timers.fire();
+	await flushResolution();
+	assert.equal(slowReads, 1, "基线没回来不能再采样");
+	assert.deepEqual(seen, [fastId]);
+	baseline.resolve("initial");
+	await flushResolution();
+	timers.fire();
+	timers.fire();
+	assert.equal(slowReads, 2, "同一仓库上一轮未完时跳过 tick");
+	assert.deepEqual(seen, [fastId], "慢仓库首采样不推送");
+	change.resolve("changed");
+	await flushResolution();
+	await timers.tick();
+	assert.deepEqual(seen, [fastId, slowId], "按签名值而非 Promise 身份去重");
+});
+
+test("轮询在飞时退订或 disposeAll，同路径重订不接收旧样本", async () => {
+	for (const dispose of [false, true]) {
+		const late = Promise.withResolvers();
+		const repo = makeTempDir();
+		let reads = 0;
+		let current = "old";
+		const { watcher, timers } = createWatcher({ readSignature: () => (++reads === 2 ? late.promise : Promise.resolve(current)) });
+		const seen = [];
+		const listen = (id) => seen.push(id);
+		watcher.on(listen);
+		const id = watcher.acquire("p", repo);
+		await flushResolution();
+		timers.fire();
+		if (dispose) {
+			watcher.disposeAll();
+			watcher.on(listen);
+		} else watcher.release(id);
+		current = "fresh";
+		watcher.acquire("p", repo);
+		await flushResolution();
+		assert.equal(reads, 3, "新一代不等旧采样");
+		late.resolve("stale");
+		await flushResolution();
+		await timers.tick();
+		assert.deepEqual(seen, [], "旧样本不能通知或覆盖新基线");
+		current = "next";
+		await timers.tick();
+		assert.deepEqual(seen, [id]);
+	}
+});
+
+test("异步采样拒绝后保留上次基线，后续变化仍能通知", async () => {
+	let value = "before";
+	const { watcher, timers, warnings } = createWatcher({
+		readSignature: async () => {
+			if (value === "error") throw new Error("EPERM");
+			return value;
+		},
+	});
+	const seen = [];
+	watcher.on((id) => seen.push(id));
+	const id = watcher.acquire("p", makeTempDir());
+	await timers.settle();
+	value = "error";
+	await timers.tick();
+	value = "before";
+	await timers.tick();
+	assert.deepEqual(seen, []);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0].detail.error, /EPERM/);
+	value = "after";
+	await timers.tick();
+	assert.deepEqual(seen, [id]);
+});
+
+test("resolveGitDir 解析普通仓库、worktree 的 .git 文件与 commondir", async () => {
 	const plain = createRepo();
-	const plainRoots = resolveGitDir(plain.root);
+	const plainRoots = await resolveGitDir(plain.root);
 	assert.equal(plainRoots.gitDir, join(plain.root, ".git"));
 	assert.equal(plainRoots.commonDir, join(plain.root, ".git"), "普通仓库的公共目录就是 .git 本身");
 
@@ -108,16 +235,16 @@ test("resolveGitDir 解析普通仓库、worktree 的 .git 文件与 commondir",
 	writeFileSync(join(worktreeGitDir, "commondir"), "../..\n");
 	const worktreeRoot = makeTempDir();
 	writeFileSync(join(worktreeRoot, ".git"), `gitdir: ${worktreeGitDir}\n`);
-	const worktreeRoots = resolveGitDir(worktreeRoot);
+	const worktreeRoots = await resolveGitDir(worktreeRoot);
 	assert.equal(worktreeRoots.gitDir, worktreeGitDir);
 	assert.equal(worktreeRoots.commonDir, mainGit, "worktree 的 refs 必须指向主仓库公共目录");
 
 	// .git 文件写相对路径时按工作区目录解析
 	const relativeRoot = makeTempDir();
 	writeFileSync(join(relativeRoot, ".git"), "gitdir: ../pideck-relative-gitdir\n");
-	assert.equal(resolveGitDir(relativeRoot).gitDir, resolve(relativeRoot, "../pideck-relative-gitdir"));
+	assert.equal((await resolveGitDir(relativeRoot)).gitDir, resolve(relativeRoot, "../pideck-relative-gitdir"));
 
-	assert.equal(resolveGitDir(makeTempDir()), null, "非仓库返回 null（调用方静默降级）");
+	assert.equal(await resolveGitDir(makeTempDir()), null, "非仓库返回 null（调用方静默降级）");
 });
 
 test("readBranchUpstream 只解析目标分支的 remote/merge，特殊字符分支名也能匹配", () => {
@@ -133,42 +260,42 @@ test("readBranchUpstream 只解析目标分支的 remote/merge，特殊字符分
 	assert.equal(readBranchUpstream(dotted, "a.b").remote, "fork");
 });
 
-test("签名覆盖分支引用 / 上游引用 / packed-refs / HEAD / config，且不受 index 影响", () => {
+test("签名覆盖分支引用 / 上游引用 / packed-refs / HEAD / config，且不受 index 影响", async () => {
 	const repo = createRepo({ upstream: { remote: "origin", merge: "refs/heads/main" } });
-	const base = readRefsSignature(repo.root);
+	const base = await readRefsSignature(repo.root);
 	assert.ok(base && base.length > 0);
-	assert.equal(readRefsSignature(repo.root), base, "同一状态连续采样必须相等，否则每轮都会误报");
+	assert.equal(await readRefsSignature(repo.root), base, "同一状态连续采样必须相等，否则每轮都会误报");
 
 	// git status / git add 会改写 index：它必须不在签名里
 	writeFileSync(join(repo.gitDir, "index"), "index-v2-longer");
-	assert.equal(readRefsSignature(repo.root), base, "index 变化不得影响签名（否则刷新自激）");
+	assert.equal(await readRefsSignature(repo.root), base, "index 变化不得影响签名（否则刷新自激）");
 
 	// commit / reset / push：当前分支引用
 	writeFileSync(join(repo.gitDir, "refs", "heads", "main"), `${"2".repeat(41)}\n`);
-	const afterBranch = readRefsSignature(repo.root);
+	const afterBranch = await readRefsSignature(repo.root);
 	assert.notEqual(afterBranch, base, "当前分支引用变化必须被检出");
 
 	// fetch / push：上游远程跟踪引用
 	writeFileSync(join(repo.gitDir, "refs", "remotes", "origin", "main"), `${"3".repeat(42)}\n`);
-	const afterUpstream = readRefsSignature(repo.root);
+	const afterUpstream = await readRefsSignature(repo.root);
 	assert.notEqual(afterUpstream, afterBranch, "上游引用变化必须被检出");
 
 	// gc / pack-refs：松散引用被搬进 packed-refs
 	writeFileSync(join(repo.gitDir, "packed-refs"), `# pack-refs with: peeled\n${"4".repeat(43)} refs/heads/main\n`);
-	const afterPacked = readRefsSignature(repo.root);
+	const afterPacked = await readRefsSignature(repo.root);
 	assert.notEqual(afterPacked, afterUpstream, "packed-refs 变化必须被检出");
 
 	// 切分支：HEAD
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/feature\n");
-	const afterHead = readRefsSignature(repo.root);
+	const afterHead = await readRefsSignature(repo.root);
 	assert.notEqual(afterHead, afterPacked, "HEAD 变化必须被检出");
 
 	// git push -u / branch --set-upstream-to：config
 	writeFileSync(join(repo.gitDir, "config"), `[core]\n\trepositoryformatversion = 0\n[branch "feature"]\n\tremote = origin\n\tmerge = refs/heads/feature\n`);
-	assert.notEqual(readRefsSignature(repo.root), afterHead, "upstream 配置变化必须被检出");
+	assert.notEqual(await readRefsSignature(repo.root), afterHead, "upstream 配置变化必须被检出");
 });
 
-test("worktree：分支引用落在 commondir 里也要盯住", () => {
+test("worktree：分支引用落在 commondir 里也要盯住", async () => {
 	const superRoot = makeTempDir();
 	const mainGit = join(superRoot, ".git");
 	mkdirSync(join(mainGit, "refs", "heads"), { recursive: true });
@@ -183,10 +310,10 @@ test("worktree：分支引用落在 commondir 里也要盯住", () => {
 	writeFileSync(join(worktreeRoot, ".git"), `gitdir: ${worktreeGitDir}\n`);
 	writeFileSync(join(mainGit, "refs", "heads", "wt"), `${"5".repeat(40)}\n`);
 
-	const before = readRefsSignature(worktreeRoot);
+	const before = await readRefsSignature(worktreeRoot);
 	assert.ok(before);
 	writeFileSync(join(mainGit, "refs", "heads", "wt"), `${"6".repeat(44)}\n`);
-	assert.notEqual(readRefsSignature(worktreeRoot), before, "worktree 的分支引用在 commondir，必须被检出");
+	assert.notEqual(await readRefsSignature(worktreeRoot), before, "worktree 的分支引用在 commondir，必须被检出");
 });
 
 test("轮询零句柄：不创建任何 fs.watch（Windows 上句柄会让项目目录无法重命名）", () => {
@@ -203,20 +330,20 @@ test("acquire 先取基线：未变化不通知，变化只通知一次", async 
 	const seen = [];
 	const stop = watcher.on((watchId) => seen.push(watchId));
 	const watchId = watcher.acquire("p1", repo.root);
-	await flushResolution();
+	await timers.settle();
 
 	assert.equal(timers.live().length, 1, "acquire 后应开始轮询");
 	// 默认间隔 1.5 秒：用户抱怨的是「5 秒太久」，延迟上限就是这个值
 	assert.equal(timers.live()[0].intervalMs, 1500);
 
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [], "只有基线、没有变化时不得通知");
 
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/feature\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [watchId], "变化后通知一次");
 
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [watchId], "状态没有继续变化时不得重复通知");
 	stop();
 });
@@ -228,7 +355,7 @@ test("同一仓库复用 watchId，计数归零才停轮询", async () => {
 	watcher.on((watchId) => seen.push(watchId));
 	const first = watcher.acquire("p1", repo.root);
 	const second = watcher.acquire("p1", repo.root);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(first, second, "同一 (projectId, repoPath) 必须复用 watchId");
 	assert.equal(watcher.activeRepoCount, 1);
 	assert.equal(timers.live().length, 1, "分屏/多面板共用一份轮询");
@@ -242,7 +369,7 @@ test("同一仓库复用 watchId，计数归零才停轮询", async () => {
 	// watchId，退回「按仓库聚合计数的 Set」实现会让退订一方彻底安静——这里正是那条断言。
 	// 分支名换成长度不同的，签名是 mtime + size，同长度同毫秒会看不出变化。
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/feature-long\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [first], "同一 watchId 还有一次未退订，必须继续通告");
 
 	watcher.release(second);
@@ -266,14 +393,14 @@ test("解析完成前重复 acquire 只解析一次，release 一次后仍继续
 	assert.equal(watcher.pendingRepoCount, 1, "同一个 watchId 的重复订阅落在同一条 pending 登记上");
 
 	deferred[0](repo.root);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(watcher.pendingRepoCount, 0);
 	assert.equal(watcher.activeRepoCount, 1);
 
 	watcher.release(first);
 	assert.equal(watcher.activeRepoCount, 1, "还有一次未退订时不得停轮询");
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/feature-branch\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [first], "同一 watchId 还有一次未退订，必须继续通告");
 
 	watcher.release(second);
@@ -289,11 +416,11 @@ test("多仓库各自独立：只有发生变化的仓库被通知", async () =>
 	watcher.on((watchId) => seen.push(watchId));
 	const idA = watcher.acquire("pA", repoA.root);
 	const idB = watcher.acquire("pB", repoB.root);
-	await flushResolution();
+	await timers.settle();
 	assert.notEqual(idA, idB);
 
 	writeFileSync(join(repoA.gitDir, "refs", "heads", "main"), `${"9".repeat(45)}\n`);
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [idA], "只应通知发生变化的那个仓库");
 });
 
@@ -306,10 +433,10 @@ test("单个订阅者抛错不影响其它订阅者与后续轮询", async () =>
 	});
 	const stopAccepted = watcher.on((watchId) => accepted.push(watchId));
 	const watchId = watcher.acquire("p1", repo.root);
-	await flushResolution();
+	await timers.settle();
 
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/two\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...accepted], [watchId], "一个订阅者抛错不能吞掉其它订阅者的通知");
 	assert.equal(warnings.length, 1);
 	assert.equal(warnings[0].scope, "git");
@@ -327,8 +454,8 @@ test("签名读取抛错只记 warn，不打断轮询也不误报变化", async 
 	const seen = [];
 	watcher.on((watchId) => seen.push(watchId));
 	watcher.acquire("p1", "/not/readable");
-	await flushResolution();
-	timers.tick();
+	await timers.settle();
+	await timers.tick();
 
 	assert.ok(warnings.length >= 1);
 	assert.ok(
@@ -344,15 +471,15 @@ test("非 git 目录静默降级：返回 id、记一次 warn、永远不通知"
 	const seen = [];
 	watcher.on((watchId) => seen.push(watchId));
 	const watchId = watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 
 	assert.equal(typeof watchId, "string");
 	assert.equal(watcher.activeRepoCount, 1);
 	assert.equal(warnings.length, 1, "降级只记 warn，不抛给调用方");
 	assert.equal(warnings[0].scope, "git");
-	assert.equal(readRefsSignature(bare), null, "非仓库的签名必须是 null");
+	assert.equal(await readRefsSignature(bare), null, "非仓库的签名必须是 null");
 
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], []);
 });
 
@@ -364,14 +491,14 @@ test("disposeAll 停轮询并清空订阅（退出清理路径）", async () => 
 	watcher.on((watchId) => seen.push(watchId));
 	watcher.acquire("p1", repoA.root);
 	watcher.acquire("p2", repoB.root);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(watcher.activeRepoCount, 2);
 
 	watcher.disposeAll();
 	assert.equal(watcher.activeRepoCount, 0);
 	assert.equal(timers.clearCalls(), 1, "退出时必须停掉定时器");
 	writeFileSync(join(repoA.gitDir, "HEAD"), "ref: refs/heads/after-dispose\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [], "disposeAll 后不再通知");
 });
 
@@ -395,13 +522,13 @@ test("项目根是仓库子目录时按解析出的 toplevel 采样（原来这�
 	const seen = [];
 	watcher.on((watchId) => seen.push(watchId));
 	const watchId = watcher.acquire("p1", projectRoot);
-	await flushResolution();
+	await timers.settle();
 
 	assert.deepEqual(sampled, [repo.root], "必须用 toplevel 采样，不能拿项目根去拼 .git");
-	assert.equal(readRefsSignature(projectRoot), null, "反证：项目根自身的签名恒为 null（就是原缺陷）");
+	assert.equal(await readRefsSignature(projectRoot), null, "反证：项目根自身的签名恒为 null（就是原缺陷）");
 
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/feature\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [watchId], "子目录项目根也必须收到 refs 变化");
 	assert.deepEqual(sampled, [repo.root, repo.root], "轮询同样按 toplevel 采样");
 });
@@ -417,14 +544,14 @@ test("同一仓库的两个项目根共用一份轮询（计数为 2，逐个通
 	watcher.on((watchId) => seen.push(watchId));
 	const idA = watcher.acquire("pA", projectA);
 	const idB = watcher.acquire("pB", projectB);
-	await flushResolution();
+	await timers.settle();
 
 	assert.notEqual(idA, idB, "两个调用方各有自己的 watchId（unwatch 只拿得到自己的 id，得能反查到轮询）");
 	assert.equal(watcher.activeRepoCount, 1, "同一 toplevel 只跑一份轮询");
 	assert.equal(timers.live().length, 1);
 
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/feature\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen].sort(), [idA, idB].sort(), "共用轮询的每个订阅者都要被通告，否则其中一个面板不刷新");
 
 	watcher.release(idA);
@@ -433,7 +560,7 @@ test("同一仓库的两个项目根共用一份轮询（计数为 2，逐个通
 	// 退订方必须安静下来：同仓还有别人在订阅时，旧实现只减计数、仍给已退订的 id 发通告
 	seen.length = 0;
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/another-branch\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual(seen, [idB], "退订的 id 不得再收到该仓库的变化通告");
 	watcher.release(idB);
 	assert.equal(watcher.activeRepoCount, 0);
@@ -463,7 +590,7 @@ test("解析完成前退订不留孤儿；迟到的解析回调不得污染新�
 	assert.equal(watcher.pendingRepoCount, 1, "旧解析回调不得摘掉新一代的登记");
 	assert.equal(watcher.activeRepoCount, 0);
 	deferred[1](repo.root);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(watcher.activeRepoCount, 1);
 	assert.equal(timers.live().length, 1, "新一代解析完成后正常起轮询");
 	watcher.release(second);
@@ -496,7 +623,7 @@ test("toplevel 解析失败静默降级：不抛、不误报，退订照常", as
 		const seen = [];
 		watcher.on((watchId) => seen.push(watchId));
 		const watchId = watcher.acquire("p1", bare);
-		await flushResolution();
+		await timers.settle();
 
 		assert.equal(typeof watchId, "string", `${variant.name}：必须照常返回 watchId，不许把异常抛给 IPC`);
 		assert.equal(watcher.activeRepoCount, 1, `${variant.name}：退回订阅路径继续盯着（签名 null 只是不通知）`);
@@ -509,7 +636,7 @@ test("toplevel 解析失败静默降级：不抛、不误报，退订照常", as
 		);
 		assert.match(String(warnings[0].detail.error), /not a git work tree|ENOENT/, `${variant.name}：warn 要带上失败原因`);
 
-		timers.tick();
+		await timers.tick();
 		assert.deepEqual([...seen], [], `${variant.name}：降级不得误报成「有变化」`);
 
 		watcher.release(watchId);
@@ -528,7 +655,7 @@ test("非 git 目录的解析失败进负缓存：重复订阅不再 spawn、不
 		},
 	});
 	const watchId = watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(spawns, 1);
 	assert.equal(warnings.length, 1, "首次失败记一条 warn（带真实原因）");
 
@@ -537,7 +664,7 @@ test("非 git 目录的解析失败进负缓存：重复订阅不再 spawn、不
 		watcher.release(watchId);
 		assert.equal(watcher.activeRepoCount, 0, `第 ${round} 轮退订后必须停掉仓库条目`);
 		watcher.acquire("p1", bare);
-		await flushResolution();
+		await timers.settle();
 		assert.equal(watcher.activeRepoCount, 1, `第 ${round} 轮重订阅仍要按 fallback 登记`);
 	}
 
@@ -566,14 +693,14 @@ test("负缓存到期后重新探测；解析成功清掉缓存并起轮询（gi
 	});
 
 	const watchId = watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(spawns, 1);
 	watcher.release(watchId);
 
 	// TTL 内：命中负缓存，不 spawn
 	now += 59_000;
 	watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(spawns, 1, "TTL 内必须命中负缓存");
 	watcher.release(watchId);
 
@@ -581,7 +708,7 @@ test("负缓存到期后重新探测；解析成功清掉缓存并起轮询（gi
 	now += 2_000;
 	result = repo.root;
 	watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(spawns, 2, "TTL 到期必须重新探测（否则用户中途 git init 永远看不到加速）");
 	assert.equal(warnings.length, 1, "成功解析不该新增 fallback warn");
 	assert.equal(watcher.activeRepoCount, 1);
@@ -590,24 +717,24 @@ test("负缓存到期后重新探测；解析成功清掉缓存并起轮询（gi
 	// 成功后清缓存：再退订重订仍在 TTL 内也不得落回负缓存
 	watcher.release(watchId);
 	watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(spawns, 3, "解析成功后缓存必须清掉，重订阅照常解析");
 });
 
 test("负缓存期间目录出现 .git 立即重探（git init 不必等 TTL 过期）", async () => {
 	const bare = makeTempDir();
 	let spawns = 0;
-	const { watcher } = createWatcher({
+	const { watcher, timers } = createWatcher({
 		resolveFailureTtlMs: 600_000,
 		resolveRepoRoot: async () => {
 			spawns += 1;
 			// 第一次非仓库，之后 .git 出现就算仓库（模拟用户中途 git init）
-			return readRefsSignature(bare) === null ? null : bare;
+			return fs.existsSync(join(bare, ".git")) ? bare : null;
 		},
 	});
 
 	const watchId = watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(spawns, 1, "首次必须探测");
 	watcher.release(watchId);
 
@@ -615,7 +742,7 @@ test("负缓存期间目录出现 .git 立即重探（git init 不必等 TTL 过
 	mkdirSync(join(bare, ".git", "refs", "heads"), { recursive: true });
 	writeFileSync(join(bare, ".git", "HEAD"), "ref: refs/heads/main\n");
 	watcher.acquire("p1", bare);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(spawns, 2, ".git 出现后必须立即重探");
 	assert.equal(watcher.activeRepoCount, 1);
 });
@@ -636,7 +763,7 @@ test("toplevel 解析超时立即回落并起轮询（WSL 下不能等 execGit �
 	assert.equal(timers.live().length, 0);
 
 	await new Promise((done) => setTimeout(done, 60));
-	await flushResolution();
+	await timers.settle();
 	assert.equal(watcher.pendingRepoCount, 0, "超时必须结算掉登记，否则是孤儿 pending");
 	assert.equal(watcher.activeRepoCount, 1, "超时后必须进入 fallback 登记（退回订阅路径）");
 	assert.equal(timers.live().length, 1, "fallback 必须立刻起轮询，不能把订阅留在无通告盲窗里");
@@ -645,7 +772,7 @@ test("toplevel 解析超时立即回落并起轮询（WSL 下不能等 execGit �
 
 	// 迟到的解析结果不得再产生第二份登记/第二份轮询（靠 pending entry 身份自灭）
 	writeFileSync(join(repo.gitDir, "HEAD"), "ref: refs/heads/after-timeout\n");
-	timers.tick();
+	await timers.tick();
 	assert.deepEqual([...seen], [watchId], "fallback 登记照常通告变化");
 	assert.equal(watcher.activeRepoCount, 1);
 	assert.equal(timers.live().length, 1, "迟到解析不得另起一份轮询");
@@ -680,7 +807,7 @@ test("toplevel 解析复用收口：execGit + toHostGitOutputPath（WSL 路径�
 	assert.match(watcherSource, /this\.resolveTimeoutMs = deps\.resolveTimeoutMs \?\? DEFAULT_RESOLVE_TIMEOUT_MS\s*;/, "watchdog 上限必须可由测试注入");
 });
 
-test("WSL UNC 路径拒绝进入轮询（同步采样打 9P 会周期性阻塞主进程）", async () => {
+test("WSL UNC 路径拒绝进入轮询（避免周期性访问 9P）", async () => {
 	// platform 注入 win32：CI 三平台都能验证该豁免（真实只在 Windows 生效）
 	const { watcher, timers, warnings } = createWatcher({ platform: "win32" });
 	const wslPath = String.raw`\\wsl.localhost\Ubuntu\home\user\repo`;
@@ -703,7 +830,7 @@ test("WSL UNC 路径拒绝进入轮询（同步采样打 9P 会周期性阻塞�
 	// 对照：普通盘符路径不受影响
 	const plain = createRepo();
 	watcher.acquire("p2", plain.root);
-	await flushResolution();
+	await timers.settle();
 	assert.equal(watcher.activeRepoCount, 1, "普通路径照常登记");
 	assert.equal(timers.live().length, 1);
 });

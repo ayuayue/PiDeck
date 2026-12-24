@@ -50,7 +50,7 @@ export function WebThinkingSelector(props: { level?: string; onChange: (level: s
 				<span className="min-w-0 max-w-10 truncate text-micro sm:max-w-none sm:text-caption">{webThinkingLabel(current)}</span>
 			</Button>
 			<WebBottomSheet open={open} onOpenChange={setOpen} title={t("web.thinkingSheetTitle")}>
-				<ul className="pb-[max(env(safe-area-inset-bottom),0.5rem)]">
+				<ul className="pb-[max(env(safe-area-inset-bottom),var(--space-2))]">
 					{WEB_THINKING_LEVELS.map((level) => (
 						<li key={level}>
 							<button

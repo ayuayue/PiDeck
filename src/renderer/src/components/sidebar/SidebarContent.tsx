@@ -3,6 +3,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import type { AgentBackend, AgentTab, AppThemeMode, ArchivedDshSession, ArchivedPiSession, Project, SessionRecord, SessionSummary, WorktreeEntry } from "../../../../shared/types";
 import { AgentContextMenu, DraftSessionContextMenu, ProjectContextMenu, SessionContextMenu, SessionManagerModal, SessionSourceFilterMenu, WorktreeCreateDialog } from "./SidebarParts";
 import { automationModuleHiddenAtom, pendingMessageJumpAtom, sessionRecordToSummary, sessionRecordsAtom, sidebarRevealProjectRequestAtom } from "../../atoms";
+import { announcementNotificationEnabledAtom } from "../../atoms/announcement-atoms";
 import { hasPendingUpdateAtom, pendingAppUpdateAtom, pendingCatalogUpdateAtom, pendingPiUpdateAtom, updateStatusAtom } from "../../atoms/update-atoms";
 import { useAtomValue, useSetAtom } from "jotai";
 import { isManagerSessionSummary, worktreeFamilyProjects } from "../../sessionManagerModel";
@@ -19,6 +20,7 @@ import { SessionContentSearchResults } from "./SessionContentSearchResults";
 import { useSessionContentSearch } from "../../hooks/useSessionContentSearch";
 import { buildSessionContentSearchHits } from "../../utils/sessionContentSearchHits";
 import { ProjectTree } from "./ProjectTree";
+import { ComputerScopeSlot } from "./ComputerScopeSlot";
 import type { BatchProjectRemovalOutcome } from "./BatchRemoveProjectsDialog";
 import { Button } from "../ui-shadcn/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
@@ -36,6 +38,7 @@ import { parseSidebarNavTab } from "../../utils/sidebarNavTab";
 import { ensurePinyinTable, pinyinKeys } from "../../utils/pinyinSearch";
 import { displayProjectDirectoryName, isChatProject } from "../../rendererUtils";
 import { planSidebarProjectReveal } from "./projectRevealModel";
+import { projectImportHandlers } from "./projectMenuActions";
 import { isLocalProject } from "../../../../shared/projectLocation";
 import { formatAccelerator } from "../../../../shared/shortcuts";
 import { desktopApi } from "../../desktopApi";
@@ -62,9 +65,11 @@ export type SidebarActions = {
 		setPinned: (project: Project, pinned: boolean) => Promise<void>;
 		reveal: (project: Project) => Promise<void>;
 		openWithEditor: (project: Project) => void;
-		importSessions: (project: Project, source: "codex" | "claude" | "qoder" | "opencode" | "zcode" | "workbuddy" | "codebuddy" | "cursor" | "kimi" | "kimiwork" | "minimax") => void;
+		importSessions: (project: Project, source: "codex" | "claude" | "qoder" | "opencode" | "zcode" | "workbuddy" | "codebuddy" | "cursor" | "kimi" | "kimiwork" | "minimax" | "doubaowork") => void;
 		/** 导入其他目录的会话：源目录现选，用于目录移动/改名后找回历史。 */
 		importDirectorySessions: (project: Project) => void;
+		/** 导入 ~/.omp/agent/sessions。本机没有这棵树时入口仍可点，点了提示没有找到。 */
+		importOmpSessions: (project: Project) => void;
 		manageResources: (project: Project) => void;
 		/** 打开该项目的自动化任务表；任务归属与运行历史均按项目隔离。 */
 		manageAutomations: (projectId: string) => void;
@@ -198,6 +203,8 @@ export function SidebarContent(props: SidebarContentProps) {
 	const updateStatus = useAtomValue(updateStatusAtom);
 	// 功能模块隐藏「定时任务」时，项目菜单里的入口一并收起（侧栏入口见 AutomationDockButton）
 	const automationHidden = useAtomValue(automationModuleHiddenAtom);
+	// 公告通知关闭（含极简模式覆盖）时整个入口不渲染：不能留空 DockItem 占位，否则 dock 少一格很难看。
+	const announcementEntryEnabled = useAtomValue(announcementNotificationEnabledAtom);
 	// tooltip 清单条目：按「哪一类有更新」组装，让用户不用猜圆点指的是什么。
 	const updateItems = [
 		hasPendingAppUpdate && updateStatus?.app?.latestVersion ? t("update.dotMenuApp", { version: updateStatus.app.latestVersion }) : null,
@@ -371,6 +378,7 @@ export function SidebarContent(props: SidebarContentProps) {
 			{/* 品牌区提到 body 外：贴侧栏顶边，不被 sidebar-body 的 px/py 顶开（logo 怼左上）。 */}
 			{props.chrome}
 			<div className="sidebar-body flex min-h-0 flex-1 flex-col gap-2 px-2 pt-2 pb-1">
+				<ComputerScopeSlot mode="switcher" />
 				{/* 顶部两个平铺操作：「新建会话」+「搜索」（无下拉、无外边框）。
             新建会话 → 打开初始引导页（居中输入框 + 项目下拉切换后可直接对话）；
             搜索 → 打开 MorphingSearch 命令面板。把搜索从整行输入框收敛成单个动作项，
@@ -408,7 +416,7 @@ export function SidebarContent(props: SidebarContentProps) {
 				{/* MorphingSearch 命令面板：锚点固定定位到视口水平居中、垂直约 1/5 处，
             （VSCode/Raycast 式 command 弹窗），而不是贴在搜索按钮旁。锚点不可见但保留
             真实尺寸供 getBoundingClientRect 测量，面板从锚点位置展开即居中。 */}
-				<div className="pointer-events-none fixed left-1/2 top-[16vh] z-50 w-[min(640px,calc(100vw-2rem))] -translate-x-1/2">
+				<div className="pointer-events-none fixed left-1/2 top-[16vh] z-50 w-[min(640px,calc(100vw-var(--space-8)))] -translate-x-1/2">
 					<MorphingSearch
 						items={searchItems}
 						placeholder={t("app.searchSessions")}
@@ -450,16 +458,16 @@ export function SidebarContent(props: SidebarContentProps) {
 						variant="pill"
 					>
 						<TabsList className="w-full rounded-full bg-muted/70 p-1 [&>div]:min-w-0 [&>div]:flex-1">
-							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
-								<Activity className="size-3.5 shrink-0" aria-hidden="true" />
+							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-1.5 py-1 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
+								<Activity className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarActive")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
-								<MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
+							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-1.5 py-1 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
+								<MessageSquare className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarChats")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
-								<Folder className="size-3.5 shrink-0" aria-hidden="true" />
+							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-1.5 py-1 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
+								<Folder className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarProjects")}</span>
 							</TabsTrigger>
 						</TabsList>
@@ -491,16 +499,21 @@ export function SidebarContent(props: SidebarContentProps) {
             scrollbar-gutter: stable：滚动条出现/消失时列表宽度不跳变（与抽屉一致）。 */}
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
 				<section ref={conversationListRef} className="conversation-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
-					<ProjectTree
-						simple={props.simple}
-						controller={controller}
-						actions={actions}
-						currentProjectId={currentRootProject?.id}
-						currentSessionId={props.currentSessionId}
-						worktreesByProject={props.worktreesByProject}
-						branchByProject={props.branchByProject}
-						removingWorktreeProjectIds={props.removingWorktreeProjectIds}
-						stickyGroupHeaders={props.stickyGroupHeaders}
+					<ComputerScopeSlot
+						mode="tree"
+						local={
+							<ProjectTree
+								simple={props.simple}
+								controller={controller}
+								actions={actions}
+								currentProjectId={currentRootProject?.id}
+								currentSessionId={props.currentSessionId}
+								worktreesByProject={props.worktreesByProject}
+								branchByProject={props.branchByProject}
+								removingWorktreeProjectIds={props.removingWorktreeProjectIds}
+								stickyGroupHeaders={props.stickyGroupHeaders}
+							/>
+						}
 					/>
 				</section>
 			</div>
@@ -546,10 +559,12 @@ export function SidebarContent(props: SidebarContentProps) {
 								{hasPendingUpdate && <span className="pointer-events-none absolute right-1 top-1 size-2 rounded-full bg-[var(--color-accent)] ring-2 ring-[var(--color-bg-sidebar)]" aria-hidden="true" />}
 							</div>
 						</DockItem>
-						{/* 公告中心入口：未读红点在组件内部按 atom 派生（单一 owner） */}
-						<DockItem>
-							<AnnouncementCenter />
-						</DockItem>
+						{/* 公告中心入口：未读红点在组件内部按 atom 派生（单一 owner）；关闭公告通知时连 DockItem 一起不渲染 */}
+						{announcementEntryEnabled && (
+							<DockItem>
+								<AnnouncementCenter />
+							</DockItem>
+						)}
 						<DockItem>
 							{/* 反馈入口：与设置/公告统一 styled Tooltip（原生 title 移除，防双弹）；aria-label 保留读屏契约 */}
 							<Tooltip delayDuration={300}>
@@ -609,54 +624,7 @@ export function SidebarContent(props: SidebarContentProps) {
 						actions.projects.openWithEditor(menuProject);
 						controller.closeMenu();
 					}}
-					onImportCodexSessions={() => {
-						actions.projects.importSessions(menuProject, "codex");
-						controller.closeMenu();
-					}}
-					onImportClaudeSessions={() => {
-						actions.projects.importSessions(menuProject, "claude");
-						controller.closeMenu();
-					}}
-					onImportQoderSessions={() => {
-						actions.projects.importSessions(menuProject, "qoder");
-						controller.closeMenu();
-					}}
-					onImportOpenCodeSessions={() => {
-						actions.projects.importSessions(menuProject, "opencode");
-						controller.closeMenu();
-					}}
-					onImportZCodeSessions={() => {
-						actions.projects.importSessions(menuProject, "zcode");
-						controller.closeMenu();
-					}}
-					onImportWorkBuddySessions={() => {
-						actions.projects.importSessions(menuProject, "workbuddy");
-						controller.closeMenu();
-					}}
-					onImportCodeBuddySessions={() => {
-						actions.projects.importSessions(menuProject, "codebuddy");
-						controller.closeMenu();
-					}}
-					onImportCursorSessions={() => {
-						actions.projects.importSessions(menuProject, "cursor");
-						controller.closeMenu();
-					}}
-					onImportKimiSessions={() => {
-						actions.projects.importSessions(menuProject, "kimi");
-						controller.closeMenu();
-					}}
-					onImportKimiWorkSessions={() => {
-						actions.projects.importSessions(menuProject, "kimiwork");
-						controller.closeMenu();
-					}}
-					onImportMinimaxSessions={() => {
-						actions.projects.importSessions(menuProject, "minimax");
-						controller.closeMenu();
-					}}
-					onImportDirectorySessions={() => {
-						actions.projects.importDirectorySessions(menuProject);
-						controller.closeMenu();
-					}}
+					{...projectImportHandlers(menuProject, { ...actions, closeMenu: controller.closeMenu })}
 					onManageProjectResources={() => {
 						actions.projects.manageResources(menuProject);
 						controller.closeMenu();

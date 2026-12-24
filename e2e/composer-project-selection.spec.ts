@@ -26,6 +26,8 @@ test("切换目录后回显、草稿与首发目标一致，发送后锁定目�
 	);
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	await window.getByText(projectA.name, { exact: true }).first().click();
+	await window.getByTestId("composer-add-menu").click();
+	await expect(window.getByTestId("start-project-context")).toBeVisible();
 	const picker = window.getByRole("combobox", { name: "选择要创建会话的项目" });
 	await expect(picker).toContainText(projectA.name);
 	const composer = window.locator(".composer .rich-input");
@@ -36,6 +38,9 @@ test("切换目录后回显、草稿与首发目标一致，发送后锁定目�
 	await expect(composer).toHaveText("切换目录后保留的草稿");
 	await expect(window.locator(".composer")).toHaveAttribute("data-session-id", "renderer:guide-bootstrap");
 	await expect(window.locator('.composer .backend[role="combobox"]')).toBeVisible();
+	await picker.press("Escape");
+	await expect(window.getByRole("menu")).toHaveCount(0);
+	await composer.click();
 	await composer.press("Enter");
 	await expect(window.locator(".message-timeline")).toContainText("Mock 回复：「切换目录后保留的草稿」", { timeout: 20_000 });
 	await expect(picker).toHaveCount(0);

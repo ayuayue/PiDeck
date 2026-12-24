@@ -42,7 +42,7 @@ test("embedded tool result keeps formatted beUI output while the trigger remains
 	assert.match(toolCalls, /import \{ ToolResult, ToolResultOutput \} from "\.\.\/agents\/tool-result";/);
 	assert.match(toolCalls, /<ToolResult[\s\S]*?showHeader=\{false\}[\s\S]*?<ToolResultOutput>\{displayText\}<\/ToolResultOutput>/);
 	// ToolCard's own disclosure stays opt-in even while a tool is streaming.
-	assert.match(toolCalls, /useState\(props\.defaultOpen \?\? false\)/);
+	assert.ok(toolCalls.includes('expanded = props.defaultOpen ?? false, setExpanded] = useReadingState("expanded", props.message.id)'));
 	// The official header's icon gutter is only used when that header is rendered.
 	assert.match(toolResult, /className=\{cn\("pt-1", showHeader && "pl-6"\)\}/);
 	// Embedded ToolCard results stay in the timeline instead of gaining a second rounded surface.

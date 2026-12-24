@@ -5,16 +5,14 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 
 // settingsTabLayout.ts 只含 type-only import（编译期擦除），无运行时依赖，可直接加载。
-const { SETTINGS_TAB_LAYOUT, SETTINGS_TAB_IDS, HIDDEN_SETTINGS_TAB_IDS, RETIRED_SETTINGS_TAB_ALIASES } = loadTsCommonJs("src/renderer/src/components/app/settings/settingsTabLayout.ts");
+const { SETTINGS_TAB_LAYOUT, SETTINGS_TAB_IDS, HIDDEN_SETTINGS_TAB_IDS } = loadTsCommonJs("src/renderer/src/components/app/settings/settingsTabLayout.ts");
 
 test("布局覆盖全部 22 个可见 tab 且不重复", () => {
 	// loadTsCommonJs 在 vm 里执行，数组原型属于另一 realm，先展开到测试侧再比较
 	const ids = [...SETTINGS_TAB_LAYOUT.map((entry) => entry.id)];
 	assert.equal(ids.length, 22);
-	for (const id of ["phone", "web"]) {
-		assert.equal(ids.includes(id), false);
-		assert.equal(RETIRED_SETTINGS_TAB_ALIASES[id], "connections");
-	}
+	assert.equal(ids.includes("web"), false, "Web 服务已并入连接，不应再占独立 tab");
+	assert.equal(ids.includes("phone"), false, "连接手机已并入连接，不应再占独立 tab");
 	assert.equal(new Set(ids).size, ids.length);
 	// SETTINGS_TAB_IDS 由布局派生，两者必须一致（单一事实来源）
 	assert.deepEqual([...SETTINGS_TAB_IDS], ids);
@@ -44,9 +42,8 @@ test("每个 tab 的中英标题都在两份词典里存在", () => {
 		assert.ok(typeof key === "string" && key.length > 0, `${id} 在 SETTINGS_TAB_LABEL_KEYS 里没有标题映射`);
 		assert.match(key, /^settings\.tabs\./, `${id} 的标题键必须以 settings.tabs. 开头`);
 	}
-	// phone 已并入连接，旧入口仍保留标题映射，必须一起检查双语文案。
-	layoutIds.push("phone");
-	assert.deepEqual([...Object.keys(SETTINGS_TAB_LABEL_KEYS)].sort(), [...layoutIds, ...HIDDEN_SETTINGS_TAB_IDS].sort());
+	// 已下架 tab 与已合并 tab 的标题仍被模块清单/旧记忆值引用，允许保留。
+	assert.deepEqual([...Object.keys(SETTINGS_TAB_LABEL_KEYS)].sort(), [...layoutIds, ...HIDDEN_SETTINGS_TAB_IDS, "phone"].sort());
 	const zh = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
 	const en = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8");
 	for (const id of layoutIds) {
@@ -111,8 +108,8 @@ test("侧栏「+」提供本地与远端两个真实入口，登记弹框全应�
 	const menu = readFileSync("src/renderer/src/components/sidebar/AddProjectMenu.tsx", "utf8");
 	const app = rendererAppSource;
 	const hook = readFileSync("src/renderer/src/hooks/useRemoteProjectEnroll.ts", "utf8");
-	// 侧栏两处「添加项目」（分组标题栏 + 空态）共用同一个菜单组件，本地行为保持不变。
-	assert.equal([...projectTree.matchAll(/<AddProjectMenu /g)].length, 2);
+	// 工作区项目分组标题栏是「+」唯一入口，空态复用同一弹层宿主，不能再挂第二份菜单。
+	assert.equal([...projectTree.matchAll(/<AddProjectMenu /g)].length, 1);
 	assert.match(projectTree, /onAddLocal=\{\(\) => void props\.actions\.projects\.add\(\)\}/);
 	// 菜单两项必须指向不同行为：本地目录选择 vs 远端登记；不能都调同一个命令。
 	assert.equal([...menu.matchAll(/<DropdownMenuItem /g)].length, 2);

@@ -74,12 +74,13 @@ test("行内操作：当前使用项不给「使用」，只有用户添加的�
 	assert.deepEqual(actions(installation({ userAdded: true, source: "custom" })), { canUse: true, canEdit: true, canRemove: true });
 });
 
-test("版本提示：最高版标「较新」，其他可选版本标「较旧」；版本缺失时不提示", () => {
+test("版本提示：最高版标「较新」，仅同运行时严格较低版本标「较旧」；版本缺失时不提示", () => {
 	const newest = installation({ version: "2.0.0", isNewest: true });
-	const older = installation({ version: "1.0.0" });
-	assert.equal(piInstallationVersionNoteKey(newest, true), "environment.installBadgeNewest");
-	assert.equal(piInstallationVersionNoteKey(older, true), "environment.installBadgeOlder");
-	// 没有“更新的”可比时不贴「较旧」标签（单一安装场景）
-	assert.equal(piInstallationVersionNoteKey(older, false), null);
-	assert.equal(piInstallationVersionNoteKey(installation(), true), null);
+	const older = installation({ version: "1.0.0", isOlder: true });
+	const same = installation({ version: "2.0.0" });
+	assert.equal(piInstallationVersionNoteKey(newest), "environment.installBadgeNewest");
+	assert.equal(piInstallationVersionNoteKey(older), "environment.installBadgeOlder");
+	// 同版本（无 isOlder）不提示较旧；单一安装/缺版本同理
+	assert.equal(piInstallationVersionNoteKey(same), null);
+	assert.equal(piInstallationVersionNoteKey(installation()), null);
 });

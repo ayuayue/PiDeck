@@ -23,7 +23,7 @@ function collectBareImports() {
 		// 逐行匹配，跳过 import type（编译期擦除，不参与运行时解析）
 		for (const line of source.split("\n")) {
 			if (/^\s*import\s+type\b/.test(line)) continue;
-			const m = line.match(/(?:from|import|require\()\s*["']([^"']+)["']/);
+			const m = line.match(/\b(?:from|import|(?:import|require)\s*\()\s*["']([^"']+)["']/);
 			if (!m) continue;
 			const spec = m[1];
 			if (spec.startsWith("node:") || spec.startsWith(".") || spec.startsWith("/")) continue;

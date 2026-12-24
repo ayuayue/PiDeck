@@ -38,6 +38,7 @@ import type { CursorSessionImporter } from "../sessions/CursorSessionImporter";
 import type { KimiSessionImporter } from "../sessions/KimiSessionImporter";
 import type { KimiWorkSessionImporter } from "../sessions/KimiWorkSessionImporter";
 import type { MinimaxSessionImporter } from "../sessions/MinimaxSessionImporter";
+import type { DoubaoWorkSessionImporter } from "../sessions/DoubaoWorkSessionImporter";
 import type { AppLogger } from "../logging/AppLogger";
 import { registerSessionListIpc } from "./sessionListIpc";
 import { registerSessionCatalogWriteIpc } from "./sessionCatalogWriteIpc";
@@ -291,6 +292,8 @@ export type SessionIpcDeps = {
 	kimiWorkSessionImporter: KimiWorkSessionImporter;
 	/** MinimaxCode（CLI）会话导入：数据目录固定 ~/.minimax/v2/sessions，无探测链。 */
 	minimaxSessionImporter: MinimaxSessionImporter;
+	/** 豆包工作（DoubaoWork）会话导入：数据目录固定在应用 User Data 下，会话按全局工作区存放。 */
+	doubaoWorkSessionImporter: DoubaoWorkSessionImporter;
 	/** 外置目录会话导入（项目目录移动/改名后找回历史；只建 catalog 引用，不复制原文件）。 */
 	directorySessionImporter: DirectorySessionImporter;
 	appLogger: AppLogger;
@@ -566,6 +569,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		kimiSessionImporter: deps.kimiSessionImporter,
 		kimiWorkSessionImporter: deps.kimiWorkSessionImporter,
 		minimaxSessionImporter: deps.minimaxSessionImporter,
+		doubaoWorkSessionImporter: deps.doubaoWorkSessionImporter,
 		directorySessionImporter: deps.directorySessionImporter,
 	});
 }

@@ -951,7 +951,7 @@
 		"tests/turnCollapsePolicy.test.mjs → new-turn collapse is unconditional: the switch is gone from every layer",
 		"tests/turnCollapsePolicy.test.mjs → send-pin animation defers the new-turn collapse until it settles",
 		"tests/turnRowExecutionProcess.test.mjs → issue #130: fold concerns process steps and interim answers, final answer stays inline",
-		"tests/turnRowExecutionProcess.test.mjs → execution summary toggle uses the beUI-style activity ledger hierarchy",
+		"tests/turnRowExecutionProcess.test.mjs → execution summary toggle is a full-width hairline with centered execution stats",
 		"tests/turnRowExecutionProcess.test.mjs → execution fold renders thinking as collapsed CoT steps",
 		"tests/uiFontSizeConsistency.test.mjs → 文件类型徽标保留 text-micro（#389 修改文件 tab 徽标偏大）",
 		"tests/uiFontSizeConsistency.test.mjs → 文件树行字号在 cn 合并后保留（激活行不再被 text-accent-foreground 吞）",

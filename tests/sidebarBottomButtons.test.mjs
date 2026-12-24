@@ -19,6 +19,9 @@ test("v3 sidebar bottom actions render inside a full-width beUI Dock", () => {
 	// 4 项 = 3 个动作（设置/反馈/主题）+ 1 个公告中心入口。官网按钮已并入侧栏顶部的
 	// AboutPopover（关于弹框，faf93859），不再占用 dock 空间。
 	assert.equal((sidebar.match(/<DockItem>/g) || []).length, 4);
+	// 公告入口隐藏（极简模式或手动关公告）时不能留空 DockItem 占位，否则 dock 会空一格。
+	assert.match(sidebar, /announcementNotificationEnabledAtom/);
+	assert.match(sidebar, /\{announcementEntryEnabled && \(\s*<DockItem>\s*<AnnouncementCenter \/>\s*<\/DockItem>\s*\)\}/);
 });
 
 test("dock keeps the three actions and delegates the homepage link to AboutPopover", () => {

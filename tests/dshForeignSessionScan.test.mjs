@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomBytes } from "node:crypto";
+import * as fs from "node:fs";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -375,6 +376,22 @@ test("投影缓存命中时不进逐帧解压：只解 header 帧", () => {
 		const warm = countingScanModule();
 		assert.equal(warm.list(home)[0].title, "缓存标题");
 		assert.equal(warm.state.count, 1, `缓存命中只该解 header 帧，实际 ${warm.state.count} 次`);
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+test("异步清单不依赖同步读取投影缓存，坏缓存回退到日志标题", async () => {
+	const home = mkdtempSync(join(tmpdir(), "pideck-dsh-async-cache-"));
+	try {
+		writeFramedSession(home, "D:/project/alpha", "warm", [frameHeader("warm"), TITLE_FRAME]);
+		writeProjcacheTitle(home, "warm", "缓存标题");
+		const { listForeignSessionsFromDiskAsync } = loadTsCommonJs("src/main/dsh/dshForeignSessionScan.ts", {
+			stubs: { "node:fs": { ...fs, readFileSync: () => "" } },
+		});
+		assert.equal((await listForeignSessionsFromDiskAsync(home))[0].title, "缓存标题");
+		writeFileSync(join(home, "storages", "session_projcache.json"), "{");
+		assert.equal((await listForeignSessionsFromDiskAsync(home))[0].title, "帧里的标题");
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}

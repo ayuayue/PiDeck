@@ -8,6 +8,27 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { SessionHistoryReader } = loadTsCommonJs("src/main/pi/SessionHistoryReader.ts");
 
+test("回复身份来自完整分支，跨页保留、遇正文只换组、遇 stop 或下一问换轮", () => {
+	const { indexActiveMessages, identifyReplies } = loadTsCommonJs("src/main/pi/sessionReader/sessionDisplayPaging.ts");
+	const { processBoundaryOf } = loadTsCommonJs("src/main/pi/sessionReader/sessionEntryParsing.ts");
+	const entries = ["user", "assistant", "toolResult", "assistant", "toolResult", "assistant", "assistant", "user", "assistant"].map((role, i) => ({
+		type: "message",
+		id: String(i),
+		role,
+		hasMessage: true,
+		processBoundary: processBoundaryOf({ role, stopReason: i === 5 ? "stop" : "toolUse", content: i === 3 ? [{ type: "text", text: "progress" }, { type: "toolCall" }] : [{ type: "toolCall" }] }),
+	}));
+	const index = indexActiveMessages(entries);
+	const at = (i) => identifyReplies(index, [{ role: entries[i].role === "toolResult" ? "tool" : "assistant", meta: { entryId: String(i) } }])[0].meta;
+	assert.equal(at(2).historyReplyId, at(5).historyReplyId);
+	assert.equal(at(2).historyReplyFinished, true);
+	assert.equal(at(2).historyGroupId, at(3).historyGroupId);
+	assert.notEqual(at(3).historyGroupId, at(4).historyGroupId);
+	assert.notEqual(at(5).historyReplyId, at(6).historyReplyId);
+	assert.notEqual(at(6).historyReplyId, at(8).historyReplyId);
+	assert.equal(at(6).historyReplyFinished, false);
+});
+
 function textFromContent(content) {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";

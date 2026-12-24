@@ -154,7 +154,9 @@ export async function describeDshCredentials(
 	if (!client) return {};
 	const described = await client.credentialsDescribe({ refs });
 	if (!described.result.ok) return {};
-	return described.result.value.credentials ?? {};
+	// dsh-api-settings-controller 的 credentials/describe 官方契约直接返回 ref 映射；
+	// 旧式读取 value.credentials 会把已经配置的密钥全部投影成“未配置”。
+	return described.result.value;
 }
 
 /** credentials.set：写入凭证（唯一值单向通道）。 */

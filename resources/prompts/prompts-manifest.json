@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.0",
-  "bundleSha256": "3190f532996bb8018de739d20ede28f796a4e4a624287533066df57ebb3b091a",
+  "bundleSha256": "214d7c0ec6fb72637051b6068a296c29309e2e01fc449458e9dda9f35d09d113",
   "fileCount": 13,
   "files": [
     {
@@ -31,8 +31,8 @@
     },
     {
       "name": "enhance-prompt.md",
-      "sha256": "e654ab1e9f689fac73acd4a44feb6532fb06bbf014bb8d33fc127607db1848f6",
-      "bytes": 1332
+      "sha256": "798d05019e9c31d4750d26f71694841d74749fab2986dc3b9bc8b5bd532ec205",
+      "bytes": 2238
     },
     {
       "name": "explain.md",

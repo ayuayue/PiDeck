@@ -524,7 +524,7 @@ function GroupHeaderRow(props: { spec: ChangesGroupSpec; border: boolean }) {
 					</Button>
 				</div>
 			)}
-			<span className="ml-1 min-w-[14px] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{props.spec.resources.length}</span>
+			<span className="ml-1 min-w-[var(--font-size-body)] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{props.spec.resources.length}</span>
 		</div>
 	);
 }

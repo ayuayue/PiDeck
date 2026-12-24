@@ -55,8 +55,7 @@ export interface TimelineJumpNavigationOptions {
 export interface TimelineJumpNavigation {
 	jumpToMessage: (messageId: string) => void;
 	/** 落位到目标行（定位 + 交给收敛循环），pendingJump effect 与刻度点击共用。 */
-	scrollJumpTargetIntoView: (timeline: HTMLElement, element: HTMLElement) => void;
-	settleJumpTarget: (timeline: HTMLElement, messageId: string) => void;
+	scrollJumpTargetIntoView: (timeline: HTMLElement, element: HTMLElement, fallbackId: string) => void;
 	/** 目标节点挂不出来时的兜底落点（落到包含它的那一轮）。 */
 	findFallbackJumpRow: (messageId: string) => HTMLElement | null;
 }
@@ -94,32 +93,6 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 	} = options;
 
 	/**
-	 * 跳转落位：计算目标相对时间线的偏移并原子定位（restoreAt = 定位 + 解锁锁底
-	 * + 取消在途动画）。不用 scrollIntoView：它会级联滚动所有祖先容器，且 smooth
-	 * 动画会与贴底引擎/扩窗布局竞争——跟随态下点刻度「看似没反应、再点一次才生效」
-	 * 的直接根因就是贴底引擎把 smooth 滚动拽了回去。
-	 *
-	 * 但「不走 scrollIntoView」不等于「可以忽略嵌套窗口」：过程组组体是限高视口，目标行
-	 * 即使布局正常也可能被组体裁掉（实测可见高度 0px）。所以先由内向外把目标露出来，
-	 * 再算会话偏移——否则就是「跳到一条空白」。内层必须走它自己注册的 restoreAt（见
-	 * nestedScrollerReveal 的头注释），不能裸写 scrollTop。
-	 */
-	const scrollJumpTargetIntoView = useCallback(
-		(timeline: HTMLElement, element: HTMLElement) => {
-			revealInNestedScrollers(element, timeline);
-			const elementTop = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top + timeline.scrollTop;
-			markProgrammaticScroll();
-			const api = scrollerScrollApiRef.current;
-			if (api?.restoreAt) {
-				api.restoreAt(Math.max(0, elementTop));
-			} else {
-				// 引擎尚未挂上（会话切换首帧等）时回退原生定位
-				timeline.scrollTop = Math.max(0, elementTop);
-			}
-		},
-		[markProgrammaticScroll],
-	);
-	/**
 	 * 落位之后的收敛纠偏（闭环）。
 	 *
 	 * 落位那一刻读到的位置只反映「当时的」布局：上方未挂载行的估算高度还没被实测替换、
@@ -138,7 +111,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		cancel?.();
 	}, []);
 	const settleJumpTarget = useCallback(
-		(timeline: HTMLElement, messageId: string) => {
+		(timeline: HTMLElement, messageId: string, expectedViewportTop: number) => {
 			cancelJumpSettle();
 			const startedAt = performance.now();
 			let frames = 0;
@@ -150,9 +123,8 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			jumpSettleInterruptedRef.current = false;
 			// 先把浏览钉钉在目标行：钉行会被 VirtualRunList 的 pinnedRunKeys 强制挂载
 			// （rangeExtractor），收敛期间目标行不会因为视口重算被卸载 —— 卸载就等于
-			// 再也测不到漂移，这次跳转半途而废。钉的期望偏移 0 与本循环同一个不动点
-			// （目标行对齐视口顶），两者的补偿方向一致，不会互相拉扯。
-			browsePinRef.current = { messageId, expectedViewportTop: 0 };
+			// 再也测不到漂移，这次跳转半途而废。浏览钉和收敛循环共用落位时的目标偏移。
+			browsePinRef.current = { messageId, expectedViewportTop };
 			browsePinFrozenRef.current = true;
 			const stop = () => {
 				if (frame) cancelAnimationFrame(frame);
@@ -167,7 +139,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				// height <= 0 = 没被布局（折叠区里 display:none、或正在卸载）：它的 rect 全是 0，
 				// 拿去算漂移会得出一个巨大的负数，把视口滚到莫名其妙的位置。当作量不到处理。
 				const rowRect = row?.getBoundingClientRect() ?? null;
-				const driftPx = rowRect && rowRect.height > 0 ? rowRect.top - timeline.getBoundingClientRect().top : null;
+				const driftPx = rowRect && rowRect.height > 0 ? rowRect.top - timeline.getBoundingClientRect().top - expectedViewportTop : null;
 				const decision = planJumpSettleStep({
 					driftPx,
 					frames,
@@ -177,10 +149,10 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				if (decision.kind !== "scroll") {
 					if (jumpSettleCancelRef.current === stop) jumpSettleCancelRef.current = null;
 					stop();
-					// 收敛：钉留在目标行（偏移 0）——漂移修正期间行在动，钉若还指着旧偏移，
+					// 收敛：钉留在目标行——漂移修正期间行在动，钉若还指着旧偏移，
 					// 下一次布局增高就会按旧值把视口拽走。
 					if (decision.kind === "settled" && row) {
-						browsePinRef.current = { messageId, expectedViewportTop: 0 };
+						browsePinRef.current = { messageId, expectedViewportTop };
 						browsePinFrozenRef.current = true;
 					} else if (decision.kind === "give-up" && (decision.reason === "interrupted" || decision.reason === "target-missing")) {
 						// 两条出口都要交还钉行：
@@ -211,6 +183,39 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 	// 切会话/卸载时别让上一段收敛循环继续改写新会话的滚动位置。
 	useEffect(() => cancelJumpSettle, [ownerKey, cancelJumpSettle]);
 
+	/**
+	 * 跳转落位：计算目标相对时间线的偏移并原子定位（restoreAt = 定位 + 解锁锁底
+	 * + 取消在途动画）。不用 scrollIntoView：它会级联滚动所有祖先容器，且 smooth
+	 * 动画会与贴底引擎/扩窗布局竞争——跟随态下点刻度「看似没反应、再点一次才生效」
+	 * 的直接根因就是贴底引擎把 smooth 滚动拽了回去。
+	 *
+	 * 但「不走 scrollIntoView」不等于「可以忽略嵌套窗口」：过程组组体是限高视口，目标行
+	 * 即使布局正常也可能被组体裁掉（实测可见高度 0px）。所以先由内向外把目标露出来，
+	 * 再算会话偏移——否则就是「跳到一条空白」。内层必须走它自己注册的 restoreAt（见
+	 * nestedScrollerReveal 的头注释），不能裸写 scrollTop。
+	 */
+	const scrollJumpTargetIntoView = useCallback(
+		(timeline: HTMLElement, element: HTMLElement, fallbackId: string) => {
+			revealInNestedScrollers(element, timeline);
+			const elementTop = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top + timeline.scrollTop;
+			// 真正的首条保留顶部留白，与滚轮到顶一致。否则停止生成后内容不足一屏，
+			// 浏览器会把 scrollTop 截回 0，导致正在阅读的消息下移。
+			const messageId = element.dataset.messageId ?? fallbackId;
+			const atStart = !hasEarlierPages && combinedMessages[0]?.id === messageId;
+			const top = atStart ? 0 : Math.max(0, elementTop);
+			markProgrammaticScroll();
+			const api = scrollerScrollApiRef.current;
+			if (api?.restoreAt) {
+				api.restoreAt(top);
+			} else {
+				// 引擎尚未挂上（会话切换首帧等）时回退原生定位
+				timeline.scrollTop = top;
+			}
+			settleJumpTarget(timeline, messageId, atStart ? elementTop : 0);
+		},
+		[combinedMessages, hasEarlierPages, markProgrammaticScroll, settleJumpTarget],
+	);
+
 	const jumpToMessage = useCallback(
 		(messageId: string) => {
 			const requestOwnerKey = ownerKey;
@@ -239,11 +244,10 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				skipBrowsePinRef.current = false;
 				// 轮内中间回答在折叠区里是 display:none（几何全 0），落位退到所属轮次行
 				const target = resolveJumpScrollTarget(existing);
-				scrollJumpTargetIntoView(timeline, target);
-				settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId);
+				scrollJumpTargetIntoView(timeline, target, targetNodeId);
 				highlightMessage(target, requestOwnerKey);
 				clearTimelineReveal();
-				// 浏览钉交给 settleJumpTarget：它在收敛后把钉钉到目标行（偏移 0）。
+				// 浏览钉交给 settleJumpTarget：它在收敛后把钉钉到目标行。
 				// 这里同步建钉会用到上一帧的可见行快照（新挂载的行还没进 IO 集合），
 				// 钉错行反而会在下一次布局增高时把视口拽回跳转前的位置。
 				return;
@@ -267,7 +271,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				value: { messageId, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
 			});
 		},
-		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, hasNewerPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],
+		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, hasNewerPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView],
 	);
 
 	/**
@@ -302,5 +306,5 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		[combinedMessages],
 	);
 
-	return { jumpToMessage, scrollJumpTargetIntoView, settleJumpTarget, findFallbackJumpRow };
+	return { jumpToMessage, scrollJumpTargetIntoView, findFallbackJumpRow };
 }

@@ -41,6 +41,7 @@
         "modelId": "claude-sonnet-4.5"
       },
       "role": "assistant",
+      "processBoundary": "text",
       "toolName": "read_file",
       "messageId": "call-1",
       "messageTimestamp": 1772350002000,
@@ -89,6 +90,7 @@
       "customType": "plan-note",
       "customDisplay": true,
       "role": "assistant",
+      "processBoundary": "text",
       "subagentCandidate": false
     },
     {
@@ -163,6 +165,7 @@
       "byteLength": 150,
       "hasMessage": true,
       "role": "assistant",
+      "processBoundary": "text",
       "toolName": "",
       "subagentCandidate": false
     },
@@ -184,6 +187,7 @@
       "byteLength": 168,
       "hasMessage": true,
       "role": "assistant",
+      "processBoundary": "text",
       "messageTimestamp": 1772359800000,
       "subagentCandidate": false,
       "timestamp": "2026-03-01T10:10:00.000Z"
@@ -200,6 +204,7 @@
         "modelId": "gpt-5.2-codex"
       },
       "role": "assistant",
+      "processBoundary": "text",
       "subagentCandidate": false
     },
     {
@@ -210,6 +215,7 @@
       "byteLength": 171,
       "hasMessage": true,
       "role": "assistant",
+      "processBoundary": "text",
       "subagentCandidate": false
     },
     {

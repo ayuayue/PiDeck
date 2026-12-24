@@ -28,6 +28,8 @@ import { useGitModels } from "./settings/gitModels.ts";
 import { formatSettingsUnsavedMessage, summarizeSettingsUnsavedChanges } from "./settings/unsavedChangesSummary.ts";
 import { UpdateInstallUnsavedDialog } from "./settings/UpdateInstallUnsavedDialog.tsx";
 import type { AppSettings, AppInfo, AvailableModel, PiInstallation, PiInstallStatus, PiUpdateCheckResult, PiCliUpdateResult, Project } from "../../../../shared/types";
+import { useLiteModeDraft } from "./settings/useLiteModeDraft";
+import { useSettingsTabMemory } from "./settings/useSettingsTabMemory";
 
 // ── 各 tab 内容 lazy 加载：首开只下载壳 + 当前 tab 的 chunk（qrcode/表格/日志查看器等
 //    重依赖随各自 tab 拆包），切换到某 tab 时才加载其 chunk（本地文件，秒级以内）。──
@@ -287,6 +289,8 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const isManualUpdateDelivery = updateStatus?.deliveryMode === "manual";
 	// 开弹窗时的隐藏模块快照只用于算初始 tab；侧栏过滤读草稿（下方 draftSettings.hiddenModules），开关一切即预览。
 	const [activeTab, setActiveTab] = useState<SettingsTabId>(() => resolveInitialSettingsTab(getDefaultStore().get(settingsFocusAtom)?.tab, loadLastSettingsTab(), props.settings.hiddenModules ?? NO_HIDDEN_MODULES));
+	// 搜索词提升到页面壳持有（Esc 要先清搜索、再按一次才关页面）：在页签切换 hook 之前声明，供滚动恢复判断。
+	const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
 	/**
 	 * 本次弹窗内临时显示的已隐藏 tab：深链（Git「去设置」、命令面板「已隐藏，点击显示」）
 	 * 指向隐藏 tab 时不阻断也不改持久化，只让它在侧栏临时出现；弹窗关闭即失效。
@@ -326,9 +330,13 @@ function SettingsModalContent(props: SettingsModalProps) {
 			setConfigFocus({ configTab: focusPaneTarget.configTab, provider: focusPaneTarget.provider, backendPane: focusPaneTarget.backendPane });
 		}
 	}, [focusPaneTarget]);
-	useSettingsFocus(activeTab, setActiveTab, persistTab);
+	const { transitionToTab, contentColumnRef, onScrollCapture } = useSettingsTabMemory({ activeTab, searchQuery: settingsSearchQuery, setActiveTab });
+	useSettingsFocus(activeTab, transitionToTab, persistTab);
 	// ── 全局设置草稿：进入弹框时快照 props.settings，所有修改在 draft 上操作，保存时统一提交 ──
 	const [draftSettings, setDraftSettings] = useState<AppSettings>(() => deepClone(props.settings));
+	/** 与 draftSettings 同步的 ref：updateDraft 里同步计算极简开关切换后的草稿，避免闭包读到旧值。 */
+	const draftRef = useRef(draftSettings);
+	const { applyDraft, resetDraft, resolveLiteToggle } = useLiteModeDraft(draftRef, setDraftSettings, props.settings.liteMode === true);
 	/** 打开弹框时的原始设置快照（磁盘基准），用于取消回退与脏检测对比。 */
 	const baseSnapshotRef = useRef<AppSettings>(deepClone(props.settings));
 	// baseSnapshotRef 是 ref（lint 规范不入 useMemo 依赖），saveAll 推进基准后 draftSettings
@@ -371,9 +379,14 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const [petTabResetKey, setPetTabResetKey] = useState(0);
 
 	/** 更新草稿；脏字段由 useMemo 按真实差异推导，无需手动登记（改回原值自动变干净）。 */
-	const updateDraft = useCallback((patch: Partial<AppSettings>) => {
-		setDraftSettings((prev) => ({ ...prev, ...patch }));
-	}, []);
+	const updateDraft = useCallback(
+		(patch: Partial<AppSettings>) => {
+			const prev = draftRef.current;
+			const next = { ...prev, ...patch };
+			applyDraft(resolveLiteToggle(prev, next, patch) ?? next);
+		},
+		[applyDraft, resolveLiteToggle],
+	);
 
 	/**
 	 * 把 WSL 相关字段的草稿差异先落盘（检测环境前必须调用）。
@@ -492,7 +505,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 
 	/** 取消全部修改：将草稿回退到初始快照，丢弃所有未保存变更（含视觉桥/生图草稿与各 tab 局部编辑态） */
 	const cancelAll = () => {
-		setDraftSettings(deepClone(baseSnapshotRef.current));
+		resetDraft(deepClone(baseSnapshotRef.current));
 		restoreAppearanceFromSnapshot();
 		visionDraft.reset();
 		setPerAreaFontSize(baseSnapshotRef.current.uiFontSize !== null || baseSnapshotRef.current.tabBarFontSize !== null || baseSnapshotRef.current.chatFontSize !== null || baseSnapshotRef.current.inputFontSize !== null);
@@ -663,7 +676,6 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const settingsSearchEntries = buildSettingsSearchEntries(t);
 	// 搜索词提升到页面壳持有（而不是搜索组件内部）：Esc 要先清搜索、再按一次才关页面——
 	// 结果替换内容区时直接关闭会误触未保存确认流。
-	const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
 	// 页面里没有 DialogContent 接手 Esc，改由窗口监听：搜索中先清搜索词，再按一次才走关闭（带未保存确认）。
 	// 只由当前呈现的页面响应；Radix 弹层（选择器/下拉/确认框）在 document 捕获阶段已 preventDefault，这里跳过。
 	useEffect(() => {
@@ -689,11 +701,11 @@ function SettingsModalContent(props: SettingsModalProps) {
 				setPane("settings");
 				persistPane("settings");
 			}
-			setActiveTab(entry.tab);
+			transitionToTab(entry.tab);
 			persistTab(entry.tab);
 			getDefaultStore().set(settingsFocusAtom, { tab: entry.tab, section: entry.section });
 		},
-		[pane, persistPane, persistTab],
+		[pane, persistPane, persistTab, transitionToTab],
 	);
 
 	// 侧栏 tab 项：抽成变量而不是内联 map —— 它现在嵌在「搜索框 → TabsList」两层容器里，内联会形成 7 层缩进。
@@ -843,7 +855,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 						onValueChange={(v) => {
 							const match = tabs.find((t) => t.id === v);
 							if (!match) return;
-							setActiveTab(match.id);
+							transitionToTab(match.id);
 							persistTab(match.id);
 							// 点侧栏 tab = 明确要离开搜索直达那个 tab，顺手清掉搜索词让内容区回来
 							setSettingsSearchQuery("");
@@ -860,7 +872,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 						</div>
 						{/* 内容列 = 搜索工具条 +（搜索结果 | 当前 tab 内容）：tab 内容作为 children 传入，
 							    搜索中整块被结果列表替换，侧栏导航保持可见（见 SettingsSearchBox）。 */}
-						<SettingsSearchBox entries={settingsSearchEntries} tabOrder={SETTINGS_TAB_IDS} query={settingsSearchQuery} onQueryChange={setSettingsSearchQuery} onPick={handleSettingsSearchPick}>
+						<SettingsSearchBox entries={settingsSearchEntries} tabOrder={SETTINGS_TAB_IDS} query={settingsSearchQuery} onQueryChange={setSettingsSearchQuery} onPick={handleSettingsSearchPick} containerRef={contentColumnRef} onScrollCapture={onScrollCapture}>
 							{/* ── 常用设置 tab ── */}
 							{activeTab === "common" && (
 								<TabsContent value="common" className="settings-panel min-w-0">

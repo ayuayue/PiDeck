@@ -167,4 +167,5 @@ const PRESET_DESC_KEYS: Record<AcpToolPreset["id"], Parameters<typeof t>[0]> = {
 	cline: "acp.presetDesc.cline",
 	qoder: "acp.presetDesc.qoder",
 	"qoder-cn": "acp.presetDesc.qoder-cn",
+	omp: "acp.presetDesc.omp",
 };

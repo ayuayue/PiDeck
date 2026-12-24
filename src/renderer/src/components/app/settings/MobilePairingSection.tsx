@@ -8,6 +8,7 @@ import { Checkbox } from "../../ui-shadcn/checkbox";
 import { Input } from "../../ui-shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { Switch } from "../../ui-shadcn/switch";
+import { ComputerPairingDetails } from "./ComputerPairingDetails";
 import { MobileApkInstall } from "./MobileApkInstall";
 import type { WebTabProps } from "./WebTab";
 import { useQrDataUrl } from "./useQrDataUrl";
@@ -25,7 +26,12 @@ function mobileChannelName(channel: MobileChannel): TranslationKey {
 	}
 }
 
-export function MobilePairingSection(webSettings: WebTabProps) {
+type PairingProps = { mode: "phone"; webSettings: WebTabProps } | { mode: "computer"; webSettings?: never };
+
+// 两个入口共用同一条通道和一次性邀请，切换页面只读状态，不重新签发。
+export function MobilePairingSection({ mode, webSettings }: PairingProps) {
+	const computer = mode === "computer";
+	const title = t(computer ? "settings.connections.computers.allow" : "settings.tabs.phone");
 	const [status, setStatus] = useState<MobileStatus>();
 	const [pending, setPending] = useState<MobileAction["action"]>();
 	const [channel, setChannel] = useState<MobileChannel>("cloudflare");
@@ -46,7 +52,7 @@ export function MobilePairingSection(webSettings: WebTabProps) {
 			const next = await desktopApi.settings.mobilePairing(input);
 			if (request !== sequence.current) return;
 			setStatus(next);
-			if (input.action === "enable" && next.channel) setChannel(next.channel);
+			if ((input.action === "enable" || next.state === "ready") && next.channel) setChannel(next.channel);
 			if (input.action === "relay-save" && !next.issue) setRelayToken("");
 			setNow(Date.now());
 			setFailed(false);
@@ -81,11 +87,14 @@ export function MobilePairingSection(webSettings: WebTabProps) {
 		const timer = window.setInterval(() => setNow(Date.now()), 1000);
 		return () => window.clearInterval(timer);
 	}, [expiresAt]);
-	const invite = status?.invite && status.invite.expiresAt > now ? status.invite : undefined;
-	const qr = useQrDataUrl(invite?.uri ?? "");
+	const invite = enabled && status.invite && status.invite.baseURL === status.baseURL && status.invite.expiresAt > now ? status.invite : undefined;
+	const qr = useQrDataUrl(computer ? "" : (invite?.uri ?? ""));
 	const disabled = Boolean(pending);
 	const statusText = (() => {
+		if (!status && !failed) return t("common.loading");
 		if (pending === "enable") return t("settings.mobile.starting");
+		if (computer && enabled) return t("settings.connections.computers.instructions");
+		if (computer && official) return t("settings.connections.computers.official");
 		if (channel === "tailscale") return t(enabled ? "settings.mobile.ready" : "settings.mobile.private");
 		if (relay) return t(enabled ? "settings.mobile.ready" : "settings.mobile.relayHint");
 		if (official) return t(enabled ? "settings.mobile.ready" : "settings.mobile.publicRelayHint");
@@ -98,17 +107,18 @@ export function MobilePairingSection(webSettings: WebTabProps) {
 		void run({ action: "relay-save", relay: { origin: relayOrigin, port, external: relayExternal, token: relayExternal ? undefined : relayToken.trim() || undefined } });
 	};
 	return (
-		<section className="grid gap-4">
-			<MobileApkInstall remoteBaseUrl={status?.baseURL} webSettings={webSettings} />
+		<section className="grid min-w-0 grid-cols-1 gap-4">
+			{!computer && <MobileApkInstall remoteBaseUrl={status?.baseURL} webSettings={webSettings} />}
 			<div className="flex items-center justify-between gap-4">
 				<div className="grid gap-1">
-					<h2 className="text-sm font-semibold">{t("settings.tabs.phone")}</h2>
+					<h2 className="text-sm font-semibold">{title}</h2>
 					<p className="text-caption text-text-secondary" role="status">
 						{statusText}
 					</p>
+					{computer && status && !enabled && !pending && <p className="text-caption text-text-secondary">{t("settings.connections.computers.off")}</p>}
 					{enabled && status?.channel && <p className="text-caption text-text-tertiary">{t("settings.mobile.connectedVia", { channel: t(mobileChannelName(status.channel)) })}</p>}
 				</div>
-				<Switch aria-label={t("settings.tabs.phone")} disabled={disabled || (!status && !failed) || (relay && !relayConfigured)} checked={enabled} onCheckedChange={(on) => void run(on ? { action: "enable", channel } : { action: "disable" })} />
+				<Switch aria-label={title} disabled={disabled || (!status && !failed) || (!enabled && relay && !relayConfigured)} checked={enabled} onCheckedChange={(on) => void run(on ? { action: "enable", channel } : { action: "disable" })} />
 			</div>
 			{!enabled && (
 				<label className="grid gap-1">
@@ -171,12 +181,18 @@ export function MobilePairingSection(webSettings: WebTabProps) {
 					{t("settings.mobile.retryLocalProxy")}
 				</Button>
 			)}
-			{enabled && !invite && (
+			{computer && failed && (
+				<Button size="sm" variant="outline" className="justify-self-start" disabled={disabled} onClick={() => void run({ action: "status" })}>
+					{t("common.retry")}
+				</Button>
+			)}
+			{computer && !failed && enabled && status.baseURL && <ComputerPairingDetails address={status.baseURL} invite={invite} now={now} disabled={disabled} onAction={run} />}
+			{!computer && enabled && !invite && (
 				<Button size="sm" className="justify-self-start" disabled={disabled} onClick={() => void run({ action: "invite" })}>
 					{t(status.devices.length ? "settings.mobile.add" : "settings.mobile.create")}
 				</Button>
 			)}
-			{invite && (
+			{!computer && invite && (
 				<div className="flex flex-col items-center gap-3 border-t border-border-subtle py-5 text-center">
 					<p className="text-sm font-medium">{t("settings.mobile.scan")}</p>
 					{qr && <img className="rounded-md bg-white p-3" src={qr} width={216} height={216} alt={t("settings.tabs.phone")} />}

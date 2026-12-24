@@ -306,7 +306,7 @@ export class AgentFactoryLocal {
 				debugDetails: handshake.fallbackDebug,
 			});
 			// 第三方接管型 MCP 扩展提醒（M5b）：异步、不 await，绝不阻塞 Agent 就绪。
-			void this.notifyMcpThirdPartyTakeover(id, diag?.piVersion ?? null);
+			void this.notifyMcpThirdPartyTakeover(id, diag?.piVersion ?? null, diag?.cliFlavor);
 			// standby 的 sessionPath 是 pi 预分配的新文件（尚未落盘），当历史加载只会报假错误。
 			if (tab.sessionPath && !tab.standby) {
 				void this.loadMessages(id, true, this.readRecentMessagesFromSessionFile(tab.sessionPath, this.maxHistoryLoadTurns), { preserveMessagesAfter })

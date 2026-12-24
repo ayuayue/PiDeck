@@ -29,10 +29,12 @@ function compile(file, imports = {}, context = {}) {
 
 test("overlay roots expose narrow contracts and never subscribe to raw UI requests", () => {
 	const runtime = read("components/overlays/SessionRuntimeUiOverlay.tsx");
-	assert.match(runtime, /readBinding/);
-	assert.match(runtime, /runtimeGeneration/);
-	assert.match(runtime, /sameBinding/);
-	assert.match(runtime, /cancelled:\s*true/);
+	const responder = read("utils/askRuntimeUiResponder.ts");
+	assert.match(runtime, /createSessionRuntimeUiResponder/);
+	assert.match(responder, /readBinding/);
+	assert.match(responder, /runtimeGeneration/);
+	assert.match(responder, /sameBinding/);
+	assert.match(responder, /response/);
 	assert.doesNotMatch(runtime, /onUiRequest/);
 	assert.match(read("components/overlays/ImportOverlayHost.tsx"), /kind: "codex"/);
 	assert.match(read("components/overlays/EnvironmentOverlay.tsx"), /EnvironmentDialog/);
@@ -72,12 +74,7 @@ test("ScratchPad drawer keeps keyboard handling in its persistent controller", (
 });
 
 function loadResponder() {
-	return compile("components/overlays/SessionRuntimeUiOverlay.tsx", {
-		react: {},
-		"lucide-react": { MessageCircle: () => null, X: () => null },
-		"../../i18n": { t: (key) => key },
-		"../../utils/askUi": askUiMock,
-	});
+	return compile("utils/askRuntimeUiResponder.ts", {});
 }
 
 // 与 src/renderer/src/utils/askUi.ts 行为一致的轻量替身（vm 沙箱不解析相对链）
@@ -199,7 +196,7 @@ test("Import error renders as a fixed high-z-index alert and disappears when cle
 	assert.equal(rendered.props.className, "import-overlay-error-surface");
 	assert.equal(rendered.props.style.position, "fixed");
 	assert.ok(rendered.props.style.zIndex > 100);
-	assert.equal(rendered.props.style.padding, "10px 16px");
+	assert.equal(rendered.props.style.padding, "12px 16px");
 	assert.equal(rendered.props.style.background, "var(--color-danger-soft)");
 	assert.equal(rendered.props.style.pointerEvents, "auto");
 	assert.equal(rendered.props.children.props.children, "Import failed");
@@ -236,6 +233,10 @@ test("allowOther renders a custom input and sends its value through the responde
 			];
 		},
 		useRef: (initial) => ({ current: initial }),
+		useCallback: (fn) => {
+			cursor += 1;
+			return fn;
+		},
 		useEffect: () => {
 			cursor += 1;
 		},
@@ -247,11 +248,18 @@ test("allowOther renders a custom input and sends its value through the responde
 		"lucide-react": { Info: () => null },
 		"../../i18n": { t: (key) => key },
 		"../../utils/askUi": askUiMock,
+		"../../utils/askTimeoutTouch": { createAskTimeoutToucher: () => () => undefined },
 		// 草稿 atom family：返回带 key 的占位对象，useAtom 按 key 读写 hookStates（切 tab 持久化语义不在此测试范围）
 		"../../atoms/ask-draft-atoms": {
 			askDraftBySessionRequestAtomFamily: (key) => ({ key }),
 		},
 		jotai: {
+			useSetAtom: () => {
+				const key = String(cursor++);
+				return (action) => {
+					hookStates[key] = action?.value;
+				};
+			},
 			useAtom: (requestAtom) => {
 				const key = requestAtom?.key ?? "";
 				hookStates[`draft:${key}`] ??= undefined;

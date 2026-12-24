@@ -297,6 +297,11 @@ export class RemoteAccessManager {
 			this.emit();
 			return this.getState();
 		}
+		// quick tunnel 是公网地址：鉴权关闭时拿到地址的任何人都能驱动 Agent，一律不起。渲染层按 webRequiresAuth 置灰并提示原因。
+		if (!web.requiresAuth) {
+			this.logger.warn("web-remote", "cloudflare tunnel refused: web token auth is off");
+			return this.getState();
+		}
 		if (!this.cloudflare.binaryPath) {
 			const binaryPath = this.detectCloudflared();
 			this.cloudflare.binaryPath = binaryPath;
@@ -384,7 +389,8 @@ export class RemoteAccessManager {
 		await this.refreshEasyTier();
 		await this.serve.run("sync");
 		const web = this.getWebServiceStatus();
-		if (!web.running) {
+		// Web 服务停了，或鉴权被关掉（公网隧道不能无令牌挂着，见 startCloudflare）：隧道一并收口。
+		if (!web.running || !web.requiresAuth) {
 			if (this.cloudflareDesired || this.cloudflare.running || this.cloudflare.starting) await this.stopCloudflare();
 			this.emit();
 			return;

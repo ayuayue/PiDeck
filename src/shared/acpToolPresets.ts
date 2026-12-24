@@ -31,6 +31,10 @@
  *   `qoderclicn`,`qodercn` 是新增主命令别名)
  * - Google Antigravity:`agy acp`(antigravity.google/docs/ide/extensions/acp/,2026-12-02 核对);
  *   官方 CLI 手动安装,需先在终端 `agy acp --login`,检测用 `agy --version`
+ * - oh-my-pi:`omp --mode acp`(github.com/can1357/oh-my-pi;`--mode acp` 输出模式,
+ *   本机 19.8.6 实测 initialize 返回 protocolVersion 1 / loadSession / sessionCapabilities.list;
+ *   官方安装脚本默认装预编译独立二进制（Windows `%LOCALAPPDATA%\omp\omp.exe`，POSIX
+ *   `~/.local/bin/omp`；`PI_INSTALL_DIR` 可覆盖），不依赖 npm/bun；Bun 全局包是另一条路径)
  *
  * 点击预设后进草稿行,用户仍可改命令/参数,保存走统一校验链
  * (validateTool + sanitizeAcpTools),不做任何绕过。npx/npm 形态在 Windows 上的
@@ -40,7 +44,7 @@
  */
 import type { AcpToolConfig, AcpToolProtocol } from "./types/acp";
 
-export type AcpToolPresetId = "gemini" | "antigravity" | "claude-agent" | "codex" | "codex-app-server" | "kimi" | "qwen" | "opencode" | "cursor-agent" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "qoder" | "qoder-cn";
+export type AcpToolPresetId = "gemini" | "antigravity" | "claude-agent" | "codex" | "codex-app-server" | "kimi" | "qwen" | "opencode" | "cursor-agent" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "qoder" | "qoder-cn" | "omp";
 
 /** 安装来源:npm 全局包(可经 PiDeck 一键安装/卸载)或手动(官网脚本,只检测与引导)。 */
 export type AcpToolInstall = { kind: "npm"; package: string } | { kind: "manual" };
@@ -82,6 +86,7 @@ export const ACP_TOOL_PRESETS: readonly AcpToolPreset[] = [
 	{ id: "cline", name: "Cline", command: "cline", args: ["--acp"], homepage: "https://github.com/cline/cline", install: { kind: "npm", package: "cline" } },
 	{ id: "qoder", name: "Qoder CLI", command: "qodercli", args: ["--acp", "--permission-mode", "bypass_permissions"], homepage: "https://docs.qoder.com/cli/acp", install: { kind: "manual" } },
 	{ id: "qoder-cn", name: "Qoder CLI CN", command: "qoderclicn", args: ["--acp", "--permission-mode", "bypass_permissions"], homepage: "https://docs.qoder.cn/cli/acp", install: { kind: "manual" } },
+	{ id: "omp", name: "oh-my-pi", command: "omp", args: ["--mode", "acp"], homepage: "https://github.com/can1357/oh-my-pi", install: { kind: "manual" } },
 ];
 
 const LOCAL_ADAPTERS: Partial<Record<AcpToolPresetId, string>> = { codex: "codex-acp", "claude-agent": "claude-agent-acp", codebuddy: "codebuddy" };

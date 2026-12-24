@@ -116,6 +116,22 @@ function loadPiProcess(versionResult = { output: "0.82.1\n" }, options = { parke
 	};
 }
 
+test("本地 pi 只在 RPC 启动时请求两项 Node 优化，不改版本探测和子进程环境", async () => {
+	const { PiProcess, mockLocator, getCaptured } = loadPiProcess();
+	const calls = [];
+	mockLocator.resolveCommand = () => "pi.cmd";
+	mockLocator.createInvocation = (command, args, options) => {
+		calls.push({ args: [...args], nodeArgs: [...(options?.nodeArgs ?? [])] });
+		return { command, args, shell: false };
+	};
+	await new PiProcess("C:\proj", {}, mockLocator).start(undefined, undefined, true);
+
+	assert.deepEqual(calls[0], { args: ["--version"], nodeArgs: [] });
+	assert.deepEqual(calls[1].args.slice(0, 2), ["--mode", "rpc"]);
+	assert.deepEqual(calls[1].nodeArgs, ["--optimize-for-size", "--max-semi-space-size=1"]);
+	assert.equal(getCaptured().env.NODE_OPTIONS, undefined);
+});
+
 test("Windows 下启动 pi 进程时隐藏 cmd.exe 控制台窗口", async () => {
 	const { PiProcess, mockLocator, getCaptured } = loadPiProcess();
 	const proc = new PiProcess("C:\\proj", { wslEnabled: true, wslDistro: "Ubuntu-24.04", wslUser: "root" }, mockLocator);

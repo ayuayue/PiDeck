@@ -22,6 +22,7 @@ import { registerPiResourcePackageIpc } from "./piResourcePackageIpc";
 
 import { isValidWebTokenShape, WEB_TOKEN_EXPIRES_IN_CHOICES, type WebServiceStatusInfo } from "../../shared/types";
 import { registerMobileHostIpc } from "./mobileHostIpc";
+import { registerRemoteComputerIpc } from "./remoteComputerIpc";
 import type { AppSettings, CreatePiSkillInput, ModelListReport, SessionCommandResult, SessionRuntimeTarget } from "../../shared/types";
 import { invalidatePiInstallationCache, type PiLocator } from "../pi/PiLocator";
 
@@ -877,7 +878,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 
-	ipcMain.handle(ipcChannels.settingsGet, () => settingsStore.get());
+	ipcMain.handle(ipcChannels.settingsGet, (_event, raw?: boolean) => (raw ? settingsStore.getRaw() : settingsStore.get()));
 
 	const applySettingsUpdate = async (patch: Partial<AppSettings>, prevSettings: AppSettings, settings: AppSettings) => {
 		// 全局快捷键覆盖：保存后立即刷新主进程生效绑定，无需重启即可用新键（见 appShortcuts.ts）
@@ -1000,6 +1001,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 
 	ipcMain.handle(ipcChannels.webServiceStatus, () => webServiceManager?.getStatus() ?? { running: false, host: "", port: 0, token: "", requiresAuth: false, tokenExpiresAt: null });
 	registerMobileHostIpc(getMainWindow, webServiceManager);
+	registerRemoteComputerIpc();
 
 	ipcMain.handle(ipcChannels.webServiceRotateToken, () => {
 		if (!webServiceManager) throw new Error("web service not available");

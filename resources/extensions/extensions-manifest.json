@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": "1.0.20",
-  "bundleSha256": "fde56e705044274123050c42e5738763783ac8d00e75cb34fa5e8126a29888ea",
+  "version": "1.0.22",
+  "bundleSha256": "b724047c67d4509e27713c146b15ea5d3a5278c58b8557433f00c411713a8243",
   "fileCount": 17,
   "files": [
     {
@@ -81,13 +81,13 @@
     },
     {
       "name": "pi-deck-trash-guard.ts",
-      "sha256": "b2e2d82a1b0d0cc061a71a475506ca624ff9cf01d0194ae0ee0bafc4c2514b23",
-      "bytes": 20228
+      "sha256": "d81e30a8ecc7c91058e1650f52e8bb7338152fd880b4532ebc8c05ca7e98e73f",
+      "bytes": 21695
     },
     {
       "name": "pi-deck-vision.ts",
-      "sha256": "90b38ad76b8deaa632914ed0680c2cdaac437d52d32de80abcd9206583467897",
-      "bytes": 56104
+      "sha256": "a323f8498d5af69363940db940bbc1b2ee732d774c54a43945929777d726efaf",
+      "bytes": 55850
     }
   ]
 }

@@ -65,7 +65,7 @@ export const TipTapComposer = forwardRef<HTMLDivElement, TipTapComposerProps>(fu
 						// 写成 text-tertiary（少了 text- 前缀）是无效 utility，会退化成正文原色——
 						// 2026-10 用户反馈「预测的文字不是灰色、太重」，就是这个类没生效。
 						props.suggestion ? (
-							<div className="composer-ghost pointer-events-none absolute inset-x-3 top-[10px] flex items-start gap-2 text-text-faint" style={{ fontSize: "var(--font-size-input)", lineHeight: "var(--line-height-input)" }} aria-hidden="true">
+							<div className="composer-ghost pointer-events-none absolute inset-x-3 top-2 flex items-start gap-2 text-text-faint" style={{ fontSize: "var(--font-size-input)", lineHeight: "var(--line-height-input)" }} aria-hidden="true">
 								<span className="min-w-0 truncate">{props.suggestion}</span>
 								{/* 键帽比文案深一档：ghost 句子要「轻」，但 Tab 提示必须读得清（faint 再叠 opacity 会糊）。 */}
 								<kbd className="mt-1 shrink-0 rounded border border-border-subtle px-1 text-micro leading-4 text-text-tertiary opacity-80">Tab</kbd>

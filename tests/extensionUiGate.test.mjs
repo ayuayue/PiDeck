@@ -74,6 +74,61 @@ test("answer releases the fallback UI timeout while preserving the response prot
 	assert.equal(requests.at(-1).completed, true);
 });
 
+test("answering after a touch still releases the rescheduled timeout exactly once", () => {
+	const { gate, clock, responses } = createHarness();
+	gate.handleUIRequest("agent-a", { id: "ask-1", method: "input", timeout: 1_000 });
+	assert.equal(clock.active.size, 1);
+
+	// 用户仍在作答：续期不得结算请求，只换一个新句柄
+	assert.equal(gate.touchUIRequestTimeout("agent-a", "ask-1"), true);
+	assert.equal(clock.active.size, 1, "续期必须释放旧句柄，不能堆叠两个超时");
+	assert.equal(clock.scheduled.length, 2, "续期应重新排期一次");
+	assert.equal(clock.scheduled[1].delay, 1_000, "续期沿用本请求自己的超时配置");
+	assert.equal(responses.length, 0, "续期不是作答，不能给 pi 回包");
+	assert.equal(gate.hasPendingUIRequests("agent-a"), true);
+
+	gate.sendUIResponse("agent-a", "ask-1", { value: "done" });
+	assert.equal(clock.active.size, 0);
+	assert.equal(responses.length, 1);
+});
+
+test("touch is a no-op for answered or unknown requests", () => {
+	const { gate, clock, responses } = createHarness();
+	gate.handleUIRequest("agent-a", { id: "ask-1", method: "input", timeout: 1_000 });
+	gate.sendUIResponse("agent-a", "ask-1", { value: "done" });
+
+	// 已作答：再续期不能复活请求，也不能产生第二个超时句柄
+	assert.equal(gate.touchUIRequestTimeout("agent-a", "ask-1"), false);
+	assert.equal(clock.active.size, 0);
+	assert.equal(responses.length, 1, "不得再写一次 extension_ui_response");
+
+	// 不存在的请求 / 错误 agent 都返回 false（调用方据此静默，不当作错误）
+	assert.equal(gate.touchUIRequestTimeout("agent-a", "ask-missing"), false);
+	assert.equal(gate.touchUIRequestTimeout("agent-b", "ask-1"), false);
+});
+
+test("touching keeps a long-running custom answer alive past the original deadline", () => {
+	const { gate, clock, responses, warnings } = createHarness();
+	gate.handleUIRequest("agent-a", { id: "ask-1", method: "editor", title: "长回答" });
+	const firstTimer = clock.scheduled.at(-1);
+
+	// 模拟用户一直在写：每次续期都换句柄，旧句柄必须被 clearTimeout 释放
+	for (let round = 0; round < 3; round += 1) {
+		const before = clock.scheduled.at(-1);
+		assert.equal(gate.touchUIRequestTimeout("agent-a", "ask-1"), true);
+		assert.equal(clock.active.has(before), false, "续期必须清除旧句柄，否则旧期限仍会生效");
+	}
+	assert.equal(clock.active.has(firstTimer), false);
+	assert.equal(clock.active.size, 1, "任意时刻只允许一个待触发的兜底句柄");
+
+	const liveTimer = clock.scheduled.at(-1);
+	clock.fire(liveTimer);
+	// 最后一轮续期到期且用户仍未作答，才走兜底取消（含等待时间不受续期影响）
+	assert.equal(responses.length, 1);
+	assert.equal(responses[0].payload.cancelled, true);
+	assert.ok(warnings.some((warning) => warning.message.includes("timed out")));
+});
+
 test("explicit cancellation releases only the answered UI timeout", () => {
 	const { gate, clock, responses } = createHarness();
 	gate.handleUIRequest("agent-a", { id: "ask-1", method: "input", timeout: 1_000 });

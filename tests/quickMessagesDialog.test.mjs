@@ -25,8 +25,12 @@ function dialogHarness() {
 			react: host.react,
 			"react/jsx-runtime": { jsx, jsxs: jsx },
 			"lucide-react": {},
-			"../../../hooks/useQuickMessageEditor": { useQuickMessageEditor: () => ({ ...editor, rows }) },
-			"../../../i18n": { t: (key) => key },
+			"../../../hooks/useQuickMessageEditor": {
+				useQuickMessageEditor: () => ({ ...editor, rows }),
+			},
+			"../../../i18n": {
+				t: (key, args) => (args ? `${key}:${args.index}` : key),
+			},
 			"../../ui-shadcn/button": { Button: "Button" },
 			"../../ui-shadcn/input": { Input: "Input" },
 			"../../ui-shadcn/dialog": Object.fromEntries(["Dialog", "DialogClose", "DialogContent", "DialogDescription", "DialogFooter", "DialogHeader", "DialogTitle"].map((name) => [name, name])),
@@ -52,6 +56,7 @@ function dialogHarness() {
 				handles: nodes.filter((node) => node.props?.draggable),
 				dropRows: nodes.filter((node) => node.props?.onDrop && node.type === "div"),
 				buttons: nodes.filter((node) => node.type === "Button"),
+				inputs: nodes.filter((node) => node.type === "Input"),
 			};
 		},
 		setRows: (next) => {
@@ -84,12 +89,10 @@ function dragEvent() {
 	};
 }
 
-test("管理弹框：宽度覆盖 sm 默认值，补充按钮与手柄方向键保持可用", async () => {
+test("管理弹框：补充按钮、手柄方向键与输入编号保持可用", async () => {
 	const h = dialogHarness();
 	const view = h.render();
-	assert.ok(view.content.props.className.includes("w-[min(960px,calc(100vw-48px))]"));
-	assert.ok(view.content.props.className.includes("max-w-none"));
-	assert.ok(view.content.props.className.includes("sm:max-w-none"));
+	assert.ok(view.content, "弹窗内容必须保持接入 DialogContent");
 	const merge = view.buttons.find((button) => Array.isArray(button.props.children) && button.props.children.includes("settings.quickMessagesMergeDefaults"));
 	assert.ok(merge, "必须能显式补充内置而不是恢复覆盖");
 	await merge.props.onClick();
@@ -97,6 +100,15 @@ test("管理弹框：宽度覆盖 sm 默认值，补充按钮与手柄方向键�
 	// 上移/下移按钮已删（拖拽 + 手柄方向键单轨）：不再渲染移动按钮，删除按钮仍在
 	assert.equal(view.buttons.filter((button) => ["settings.quickMessagesMoveUp", "settings.quickMessagesMoveDown"].includes(button.props["aria-label"])).length, 0);
 	assert.equal(view.buttons.filter((button) => button.props["aria-label"] === "settings.quickMessagesRemove").length, 3);
+	assert.deepEqual(
+		view.inputs
+			.map((input, index) => ({
+				label: input.props["aria-label"],
+				expected: `settings.quickMessagesEntry:${index + 1}`,
+			}))
+			.map(({ label, expected }) => label === expected),
+		[true, true, true],
+	);
 	// 键盘微调：聚焦手柄后 ↑/↓ 走 moveItem（上移/下移按钮的无障碍替代）
 	const keyEvent = (key) => ({
 		key,

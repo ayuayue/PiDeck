@@ -74,10 +74,12 @@ export function installationRowActions(installation: PiInstallation): { canUse: 
 	return { canUse: !installation.isActive, canEdit: userAdded, canRemove: userAdded };
 }
 
-/** 版本比较徽章（当前使用 > 终端默认 > 较新/较旧）；较旧只在多份且版本不同时提示。 */
-export function piInstallationVersionNoteKey(installation: PiInstallation, hasNewest: boolean): TranslationKey | null {
+/**
+ * 版本比较徽章（当前使用 > 终端默认 > 较新/较旧）：
+ * 是否严格较旧由主进程在同一运行时（pi / omp）内算好（isOlder），渲染层不做跨工具版本比较。
+ */
+export function piInstallationVersionNoteKey(installation: PiInstallation): TranslationKey | null {
 	if (installation.isNewest) return "environment.installBadgeNewest";
-	// 「较旧」只在别的安装真的更新时提示：单一安装时不拿它吓用户。
-	if (hasNewest && installation.version) return "environment.installBadgeOlder";
+	if (installation.isOlder) return "environment.installBadgeOlder";
 	return null;
 }

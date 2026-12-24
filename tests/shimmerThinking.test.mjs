@@ -24,6 +24,7 @@ function loadRespondingIndicator() {
 		stubs: {
 			react: { memo: (component) => component, useCallback: (callback) => callback, useEffect: () => {}, useMemo: (factory) => factory(), useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
 			"../../lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
+			"./timeline/useReadingState": { useReadingState: () => [undefined, () => {}] },
 			"./turn/ProcessEntryReturnToStart": { ProcessEntryReturnToStart: () => null },
 			"./turn/useProcessEntryStickyHeader": { useProcessEntryStickyHeader: () => {} },
 			"lucide-react": { AlertTriangle: () => null, Brain: () => null, ChevronDown: () => null, ChevronRight: () => null, ChevronUp: () => null, RefreshCw: () => null },
@@ -87,17 +88,15 @@ test("RespondingIndicator 使用真实阶段短语和分段计时，久等仅作
 	assert.doesNotMatch(responding, /agent\.loading\.stallNotice/);
 });
 
-test("activity indicator placement covers empty startup, active history, and terminal states", () => {
+test("activity indicator renders above the composer for startup and active history, and hides in terminal states", () => {
 	const { resolveActivityIndicatorPlacement } = loadTsCommonJs("src/renderer/src/components/session/timeline/activityIndicatorPlacement.ts");
 	const activity = { phase: "initializing", totalStartedAt: 10, phaseStartedAt: 20 };
-	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: true, activity, messageCount: 0 }), "empty");
-	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: true, activity, messageCount: 3 }), "messages");
-	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: false, cancelling: false, isRuntimeBusy: true, activity, messageCount: 0 }), undefined);
-	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: true, isRuntimeBusy: true, activity, messageCount: 0 }), undefined);
-	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, messageCount: 0 }), undefined);
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: true, activity }), "composer");
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: false, cancelling: false, isRuntimeBusy: true, activity }), undefined);
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: true, isRuntimeBusy: true, activity }), undefined);
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false }), undefined);
 	// 恢复期先收到无 agent/activity 的 session 级 starting；不能等 bind 后才有动画。
-	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, isStarting: true, messageCount: 0 }), "empty");
-	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, isStarting: true, messageCount: 3 }), "messages");
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, isStarting: true }), "composer");
 });
 
 test("RespondingIndicator 使用 beUI ReasoningText（swap）轮播状态短语", () => {
@@ -164,7 +163,7 @@ test("ThinkingBlock 折叠态把耗时和预览放在同一行，流式默认单
 	const block = cardsSource.match(/function ThinkingBlock[\s\S]*?\n\t\},\n/)?.[0] ?? "";
 	assert.ok(block, "ThinkingBlock must exist");
 	// 对齐 dsh-web：默认永远收起；流式不 setExpanded(true)，点开才展开正文
-	assert.match(block, /useState\(props\.defaultExpanded \?\? false\)/);
+	assert.ok(block.includes('expanded = props.defaultExpanded ?? false, setExpanded] = useReadingState("expanded", props.messageId)'));
 	assert.doesNotMatch(block, /defaultExpanded \?\? Boolean\(props\.isStreaming\)/);
 	assert.doesNotMatch(block, /if \(props\.isStreaming\) setExpanded\(true\)/);
 	assert.doesNotMatch(block, /if \(props\.endedAt\)/);

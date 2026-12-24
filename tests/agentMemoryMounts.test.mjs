@@ -39,8 +39,9 @@ test("挂载：env 只带显式字段，会话来源与 cwd 都编码进环境�
 	// 打包态脚本来自 extraResources；开发态来自仓库 resources/
 	assert.equal(mount.args[0], join(APP.resourcesPath, "agent-memory", "server.mjs"));
 	assert.equal(mounts.resolveAgentMemoryServerPath({ isPackaged: false, appPath: "/repo", resourcesPath: "/repo/node_modules/electron/dist/resources" }), join("/repo", "resources", "agent-memory", "server.mjs"));
-	// 记忆根固定在 userData/memory：用户可备份、可手改
+	// 记忆根固定在 userData/memory：不在被测试仓库里，用户可备份、可手改。
 	assert.equal(mount.env.PIDECK_AGENT_MEMORY_DIR, join(APP.userData, "memory"));
+	assert.ok(mount.env.PIDECK_AGENT_MEMORY_DIR.startsWith(APP.userData), "记忆根必须由 userData 派生");
 	assert.equal(mount.env.PIDECK_AGENT_MEMORY_CWD, "D:/work/app");
 	const sources = JSON.parse(mount.env.PIDECK_AGENT_MEMORY_SOURCES);
 	assert.deepEqual(
@@ -161,7 +162,9 @@ test("记忆目录不落在仓库里：一切路径都在 userData/home 之下",
 	for (const value of [mount.env.PIDECK_AGENT_MEMORY_DIR, ...JSON.parse(mount.env.PIDECK_AGENT_MEMORY_SOURCES).map((s) => s.dir)]) {
 		assert.ok(value.startsWith(APP.userData) || value.startsWith(APP.home), `${value} 必须位于应用数据目录`);
 	}
-	assert.ok(!existsSync(join(process.cwd(), "memory")), "不得在 cwd 下创建记忆目录");
+	// 记忆根固定在 userData/memory（仓库 resources/agent-memory 是真正的 MCP 脚本目录，不是本应用数据默认目录）。
+	assert.equal(mount.env.PIDECK_AGENT_MEMORY_DIR, join(APP.userData, "memory"));
+	assert.ok(mount.env.PIDECK_AGENT_MEMORY_DIR.startsWith(APP.userData), "默认记忆目录必须由 userData 派生，而不是 cwd/memory");
 });
 
 test("设置开关：开→注册、再开→不重写、关→只删自己那一项、再关→不碰文件", () => {

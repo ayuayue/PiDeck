@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { createStore } from "jotai";
-import { sessionRecordsAtom, sessionRuntimeByIdAtom } from "../atoms";
+import { currentSessionIdAtom, sessionRecordsAtom, sessionRuntimeByIdAtom, sessionTabIdsAtom } from "../atoms";
 import { removeSessionComposerStateAtom, sessionDraftByIdAtom, sessionQuotesByIdAtom, sessionSendStateByIdAtom, sessionAttachmentsByIdAtom, sessionPasteFilesByIdAtom, sessionComposerModeByIdAtom, modelPendingByIdAtom } from "../atoms/composer-atoms";
 import { GUIDE_BOOTSTRAP_SESSION_ID } from "../utils/chatSessionBootstrap";
 
@@ -28,6 +28,10 @@ export function useComposerStateSessionPrune(store: ReturnType<typeof createStor
 		const prune = () => {
 			const records = store.get(sessionRecordsAtom);
 			const runtimes = store.get(sessionRuntimeByIdAtom);
+			// 启动时 catalog 可能还没回来：已打开 Tab / 当前会话的草稿刚从 localStorage 水合，
+			// 不能因为 records 暂空就被当成「外部删除」清掉。
+			const openTabIds = sessionTabIdsAtom ? store.get(sessionTabIdsAtom) : [];
+			const focusedSessionId = currentSessionIdAtom ? store.get(currentSessionIdAtom) : undefined;
 			const owned = new Set<string>([
 				...Object.keys(store.get(sessionDraftByIdAtom)),
 				...Object.keys(store.get(sessionQuotesByIdAtom)),
@@ -40,6 +44,7 @@ export function useComposerStateSessionPrune(store: ReturnType<typeof createStor
 			for (const sessionId of owned) {
 				if (records[sessionId] || runtimes[sessionId]) continue;
 				if (sessionId === GUIDE_BOOTSTRAP_SESSION_ID) continue;
+				if (sessionId === focusedSessionId || (Array.isArray(openTabIds) && openTabIds.includes(sessionId))) continue;
 				store.set(removeSessionComposerStateAtom, sessionId);
 			}
 		};

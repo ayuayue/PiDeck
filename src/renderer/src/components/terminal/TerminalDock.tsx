@@ -27,11 +27,7 @@ import { TERMINAL_THEME_DEFS, resolveTerminalTheme } from "../../terminalThemes"
 import { t } from "../../i18n";
 import { appendTerminalReplayBuffer } from "../../terminalDockState";
 import { createTerminalDockIo, type TerminalDockIo } from "./terminalDockIo";
-
-/** 字体族兕底：xterm 需要具体字体串（canvas 测量），不能用 var() */
-const TERMINAL_FALLBACK_FONT_FAMILY = '"Cascadia Mono", Consolas, monospace';
-/** 字号兜底（px）：与 --font-size-control 的出厂值一致 */
-const TERMINAL_FALLBACK_FONT_SIZE = 13;
+import { focusWithoutStealingInput, resolveTerminalFont } from "./terminalDockRuntime";
 
 /** 终端外观设置（AppSettings 子集；由调用方透传，本组件不自己读 settings） */
 export type TerminalDockSettings = {
@@ -47,28 +43,7 @@ export type TerminalDockSettings = {
 	startupCommand: string;
 };
 
-/**
- * 字体解析（终端创建与热更新两处共用）：
- * - 字体族：设置为空则跟随外观的代码字体 token（--font-family-mono）；
- * - 字号：设置为 null 则跟随 UI 字号档（--font-size-control）。
- * xterm 走 canvas 测量，必须拿到具体字体串与像素值，不能传 var()。
- */
-function resolveTerminalFont(settings: TerminalDockSettings): { fontFamily: string; fontSize: number } {
-	const rootStyle = getComputedStyle(document.documentElement);
-	return {
-		fontFamily: settings.fontFamily.trim() || rootStyle.getPropertyValue("--font-family-mono").trim() || TERMINAL_FALLBACK_FONT_FAMILY,
-		fontSize: settings.fontSize ?? (Number.parseFloat(rootStyle.getPropertyValue("--font-size-control")) || TERMINAL_FALLBACK_FONT_SIZE),
-	};
-}
-
 const TERMINAL_OPEN_ANIMATION_MS = 300;
-
-/** Runtime refresh can remount xterm after the composer/editor already claimed keyboard input. */
-function focusWithoutStealingInput(terminal: Terminal, container: HTMLElement | null): void {
-	const focused = document.activeElement;
-	if (focused?.matches("input, textarea, [contenteditable='true']") && !container?.contains(focused)) return;
-	terminal.focus();
-}
 export function TerminalDock(props: {
 	target: TerminalTarget;
 	open: boolean;
@@ -108,6 +83,8 @@ export function TerminalDock(props: {
 	const { open, collapsed } = props;
 	const [themeMenuOpen, setThemeMenuOpen] = useState(false);
 	const [contentReady, setContentReady] = useState(false);
+	const [xtermLoadError, setXtermLoadError] = useState<string | null>(null);
+	const [xtermLoadAttempt, setXtermLoadAttempt] = useState(0);
 	const [motionOpen, setMotionOpen] = useState(false);
 	const [appTheme, setAppTheme] = useState(() => document.documentElement.dataset.theme ?? "light");
 	/** 壁纸模式：终端背景跟随输出区同档透明度（canvas/DOM 渲染的背景必须走 JS） */
@@ -330,14 +307,17 @@ export function TerminalDock(props: {
 		// 创建后才挂接，未创建就清理时没有可回放内容也无实例要销毁。
 		let cancelled = false;
 		let sessionCleanup: (() => void) | null = null;
+		setXtermLoadError(null);
 		void loadXtermModules()
 			.then((modules) => {
 				if (cancelled) return;
 				sessionCleanup = createTerminalSession(modules, effectTabId);
 			})
 			.catch((error) => {
-				// 装载失败（chunk 损坏/磁盘异常）：面板停留在占位态，不崩 UI；下次重建可重试。
+				if (cancelled) return;
+				// 装载失败（chunk 损坏/磁盘异常）：保留明确错误与当前 Tab 的定向重试入口。
 				console.warn("[TerminalDock] xterm modules unavailable, terminal stays idle", error);
+				setXtermLoadError(error instanceof Error ? error.message : String(error));
 			});
 		return () => {
 			cancelled = true;
@@ -345,7 +325,7 @@ export function TerminalDock(props: {
 		};
 		// xtermTheme 刻意不在依赖里：改主题走下面的热更新 effect 更新 options，
 		// 否则每次换配色都会销毁重建终端、丢掉 scrollback 与光标位置。
-	}, [activeTabId, collapsed, contentReady, props.terminal, ownsTab]);
+	}, [activeTabId, collapsed, contentReady, props.terminal, ownsTab, xtermLoadAttempt]);
 
 	/** 创建 xterm 实例并接线（xterm 模块装载完成后由初始化 effect 调用），返回清理函数。 */
 	function createTerminalSession(modules: XtermModules, effectTabId: string): () => void {
@@ -451,7 +431,9 @@ export function TerminalDock(props: {
 			// 只有同一次挂载生命周期内的 tab 切换才用序列化快照（见上）。
 			// 关闭或换 owner 已删除的标签不能在 cleanup 中复活；切 tab/折叠仍保留快照。
 			if (effectTabId && ownsTab(effectTabId)) {
-				const snapshot = serializeRef.current?.serialize({ scrollback: props.terminalSettings.scrollback });
+				const snapshot = serializeRef.current?.serialize({
+					scrollback: props.terminalSettings.scrollback,
+				});
 				if (snapshot) buffersRef.current[effectTabId] = snapshot;
 			}
 			if (resizeFrame != null) window.cancelAnimationFrame(resizeFrame);
@@ -544,12 +526,12 @@ export function TerminalDock(props: {
 			<header className="terminal-dock-header flex shrink-0 items-center justify-between gap-2 border-b px-2">
 				{/* Shell 下拉菜单 absolute 向上弹出会超出 terminal-tabs（overflow-hidden）而被裁剪，
 			    所以左侧整体包一层无 overflow 的容器，选择器独立于 tabs 滚动域之外 */}
-				<div className="flex min-w-0 items-center">
-					<div className="terminal-tabs flex min-w-0 items-center gap-1 overflow-hidden">
+				<div className="flex min-w-0 flex-1 items-center gap-1">
+					<div className="terminal-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
 						{/* 关闭 Tab 用 RemovalList 淡出，剩余 Tab 自动收拢。 */}
 						<RemovalList remainingIds={tabs.map((tab) => tab.id)}>
 							{tabs.map((tab) => (
-								<RemovalRow key={tab.id} itemId={tab.id} data-close-scope="local-tab" data-close-id={tab.id} className={`terminal-tab inline-flex max-w-[9rem] items-center gap-1 rounded-md px-1 pl-2${tab.id === activeTab?.id ? " active" : ""}`}>
+								<RemovalRow key={tab.id} itemId={tab.id} data-close-scope="local-tab" data-close-id={tab.id} className={`terminal-tab inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-md px-1 pl-2${tab.id === activeTab?.id ? " active" : ""}`}>
 									<Button
 										variant="ghost"
 										size="sm"
@@ -570,7 +552,7 @@ export function TerminalDock(props: {
 													tabIndex={pendingReopenTabIds.has(tab.id) ? -1 : 0}
 													aria-busy={pendingReopenTabIds.has(tab.id)}
 													aria-disabled={pendingCreates > 0 || pendingReopenTabIds.has(tab.id)}
-													className="ml-1 inline-flex items-center gap-1 rounded px-1 text-micro text-muted-foreground underline-offset-2 transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground hover:underline active:scale-[0.98] focus-visible:ring-1 focus-visible:ring-ring"
+													className="ml-1 inline-flex items-center gap-1 rounded px-1 text-micro text-muted-foreground underline-offset-[var(--space-1)] transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground hover:underline active:scale-[0.98] focus-visible:ring-1 focus-visible:ring-ring"
 													title={t("terminal.reopenTitle")}
 													onClick={(event) => {
 														event.stopPropagation();
@@ -606,15 +588,15 @@ export function TerminalDock(props: {
 								</RemovalRow>
 							))}
 						</RemovalList>
-						<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 shrink-0 place-items-center rounded-md" onClick={() => void addTab()} title={t("terminal.new")} disabled={loading || !contentReady || pendingCreates > 0} aria-busy={pendingCreates > 0}>
-							{pendingCreates > 0 ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : <Plus size={14} />}
-						</Button>
 					</div>
+					<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 shrink-0 place-items-center rounded-md" onClick={() => void addTab()} title={t("terminal.new")} disabled={loading || !contentReady || pendingCreates > 0} aria-busy={pendingCreates > 0}>
+						{pendingCreates > 0 ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : <Plus size={14} />}
+					</Button>
 					{/* Portal keeps the shell menu outside the clipped tab strip. */}
 					{!remoteTerminal && (
 						<Popover open={shellMenuOpen} onOpenChange={setShellMenuOpen}>
 							<PopoverTrigger asChild>
-								<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 place-items-center rounded-md" title={t("terminal.selectShell")} disabled={loading || !contentReady || pendingCreates > 0} aria-busy={pendingCreates > 0}>
+								<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 shrink-0 place-items-center rounded-md" title={t("terminal.selectShell")} disabled={loading || !contentReady || pendingCreates > 0} aria-busy={pendingCreates > 0}>
 									{pendingCreates > 0 ? <Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" /> : <ChevronDown size={12} />}
 								</Button>
 							</PopoverTrigger>
@@ -695,9 +677,28 @@ export function TerminalDock(props: {
 				</div>
 			</header>
 			{!collapsed && (
-				<div className="terminal-pane-shell" style={{ paddingTop: props.terminalSettings.paddingY, paddingBottom: props.terminalSettings.paddingY }} onPointerDownCapture={focusTerminalSoon} onContextMenu={(event) => void copySelectionOnContextMenu(event)}>
+				<div
+					className="terminal-pane-shell"
+					style={{
+						paddingTop: props.terminalSettings.paddingY,
+						paddingBottom: props.terminalSettings.paddingY,
+					}}
+					onPointerDownCapture={focusTerminalSoon}
+					onContextMenu={(event) => void copySelectionOnContextMenu(event)}
+				>
 					{(loading || !contentReady) && <div className="terminal-placeholder">{t("terminal.starting")}</div>}
-					<div ref={containerRef} className="terminal-xterm" />
+					{xtermLoadError && (
+						<div role="alert" className="m-3 flex items-start justify-between gap-3 rounded-md border border-danger-soft bg-danger-soft p-3 text-danger">
+							<div className="min-w-0 text-caption">
+								<strong className="block font-medium">{t("terminal.loadFailed")}</strong>
+								<span className="mt-1 block break-words text-muted-foreground">{xtermLoadError}</span>
+							</div>
+							<Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setXtermLoadAttempt((attempt) => attempt + 1)}>
+								{t("common.retry")}
+							</Button>
+						</div>
+					)}
+					<div ref={containerRef} className={`terminal-xterm${xtermLoadError ? " hidden" : ""}`} />
 					{/* copyNotice 已改用 toast (sonner) 实现 */}
 				</div>
 			)}

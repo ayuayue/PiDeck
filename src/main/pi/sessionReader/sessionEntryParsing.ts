@@ -159,6 +159,7 @@ export function parseIndexTableEntry(value: unknown): SessionDisplayEntry | null
 		if (typeof field !== "string") return null;
 		entry[key] = field;
 	}
+	if (value.processBoundary === "stop" || value.processBoundary === "text") entry.processBoundary = value.processBoundary;
 	const optionalBooleans = ["customDisplay", "contextEditExcludes", "subagentCandidate"] as const;
 	for (const key of optionalBooleans) {
 		const field = value[key];
@@ -174,6 +175,16 @@ export function parseIndexTableEntry(value: unknown): SessionDisplayEntry | null
 		entry[key] = field;
 	}
 	return entry;
+}
+
+// 与历史正文投影一致：无调用的 toolUse 是纯文本收尾，导入的 Kimi 正文也单独收尾。
+export function processBoundaryOf(message: Record<string, unknown> | undefined) {
+	if (message?.role !== "assistant") return undefined;
+	const { content, stopReason } = message;
+	const hasText = typeof content === "string" ? Boolean(content.trim()) : Array.isArray(content) && content.some((block) => isRecord(block) && block.type === "text" && typeof block.text === "string" && block.text.trim());
+	const hasCall = Array.isArray(content) && content.some((block) => isRecord(block) && block.type === "toolCall");
+	if (stopReason === "stop" || (stopReason === "toolUse" && (!hasCall || (message.api === "kimi-import" && hasText)))) return "stop";
+	return hasText ? "text" : undefined;
 }
 
 /**

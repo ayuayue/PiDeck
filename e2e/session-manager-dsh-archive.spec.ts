@@ -2,7 +2,7 @@ import { test, expect } from "./fixtures";
 import { makeSeedProject } from "./open-session";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, basename } from "node:path";
+import { join } from "node:path";
 
 /**
  * DSH 会话管理归档回归（用户问题：「归档后不显示会话名 / 取消归档后列表不显示正确名字」）。
@@ -13,7 +13,7 @@ import { join, basename } from "node:path";
  * 3. 恢复后归档行消失、主列表出现该会话且标题正确（不再「新会话」占位）。
  *
  * 不启动真实 DSH host：归档区是纯目录操作（list/unarchive 只读 manifest/移动目录），
- * 用 seedSettings.dshHomeDir 把 DSH_HOME 指到临时目录，预置 .pideck-archive 数据。
+ * 用 seedSettings.dshHomeDir 把 DSH_HOME 指到临时目录，预置 .pideck/archive 数据。
  * 项目目录必须走 makeSeedProject（pideck-seed- 前缀）：pideck-e2e- 等前缀会被
  * projectPathPolicy 当 e2e 残留清掉，侧栏项目行不会出现。
  */
@@ -22,7 +22,6 @@ const seedProject = makeSeedProject("arch");
 const projectDir = seedProject.path;
 const otherDir = mkdtempSync(join(tmpdir(), "pideck-seed-other-"));
 const dshHome = mkdtempSync(join(tmpdir(), "pideck-seed-dshhome-"));
-const projectName = basename(projectDir);
 
 test.use({
 	seedProjects: [seedProject],
@@ -31,7 +30,7 @@ test.use({
 
 /** 预置一个 DSH 归档目录（manifest + 可选日志；返回目录路径）。 */
 function seedArchivedDshSession(sessionId: string, cwd: string, opts: { title?: string; logWithTitle?: string } = {}): string {
-	const dir = join(dshHome, ".pideck-archive", sessionId);
+	const dir = join(dshHome, ".pideck", "archive", sessionId);
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(
 		join(dir, "pideck-manifest.json"),
@@ -64,8 +63,9 @@ test("DSH 归档：标题展示、家族过滤、恢复后主列表标题正确"
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	await expect(window.locator(".chat-list-pane")).toBeVisible({ timeout: 15_000 });
 
-	// 侧栏项目行右键 → 会话管理
-	const projectRow = window.locator(".project-group").filter({ hasText: projectName }).first();
+	// 默认落在聊天视图；切到项目后按展示名定位，不依赖临时目录名。
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".project-group > .conversation", { hasText: seedProject.name });
 	await expect(projectRow).toBeVisible({ timeout: 15_000 });
 	await projectRow.click({ button: "right" });
 	const menu = window.locator("[data-slot='dropdown-menu-content']").first();

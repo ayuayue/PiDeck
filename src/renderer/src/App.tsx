@@ -157,6 +157,8 @@ import { useDshRuntimeMigrationNotice } from "./hooks/useDshRuntimeMigrationNoti
 import { useDshRuntimeInstallProgressSync } from "./hooks/useDshRuntimeInstallProgressSync";
 import { useWorktreeActions } from "./hooks/useWorktreeActions";
 import { ChatSessionPane } from "./components/session/ChatSessionPane";
+import { RemoteSessionPane } from "./components/session/RemoteSessionPane";
+import { remoteSessionViewAtom } from "./components/sidebar/remoteSessionView";
 import { SoloSessionPane } from "./components/session/SoloSessionPane";
 import { shouldAnimateSessionPaneSwitch } from "./components/session/sessionPaneSwitchMotion";
 import { SessionSplitStage } from "./components/session/SessionSplitStage";
@@ -552,12 +554,14 @@ export function App() {
 		importKimiWorkSessionsApi: api.kimiWorkSessions.import,
 		scanMinimaxSessions: api.minimaxSessions.scan,
 		importMinimaxSessionsApi: api.minimaxSessions.import,
+		scanDoubaoWorkSessions: api.doubaoworkSessions.scan,
+		importDoubaoWorkSessionsApi: api.doubaoworkSessions.import,
 		getSettings: api.settings.get,
 		updateSettings: api.settings.update,
 		t,
 	});
 	// 这里只取侧栏/空态要用的打开命令；弹窗本身挂在 AppOverlays，直接吃 importFlow 整组。
-	const { openCodexImport, openClaudeImport, openQoderImport, openOpenCodeImport, openZCodeImport, openWorkBuddyImport, openCodeBuddyImport, openCursorImport, openKimiImport, openKimiWorkImport, openMinimaxImport } = importFlow;
+	const { openCodexImport, openClaudeImport, openQoderImport, openOpenCodeImport, openZCodeImport, openWorkBuddyImport, openCodeBuddyImport, openCursorImport, openKimiImport, openKimiWorkImport, openMinimaxImport, openDoubaoWorkImport } = importFlow;
 
 	// === 外置目录会话导入（目录移动/改名后找回历史）===
 	const directoryImport = useDirectoryImport({
@@ -951,18 +955,21 @@ export function App() {
 	const activeQueuedPrompts = currentSessionId ? (queue.queuedPrompts[currentSessionId] ?? []) : [];
 
 	const enqueueSessionPrompt = useCallback(
-		(sessionId: string, snapshot: { displayText: string; message: string; images?: ImageContent[]; agentMode: string; behavior?: "steer" | "followUp" }) => {
+		(sessionId: string, snapshot: { displayText: string; message: string; images?: ImageContent[]; agentMode: string; behavior?: "steer" | "followUp"; atFront?: boolean }) => {
 			if (!store.get(sessionRuntimeBySessionIdAtomFamily(sessionId))?.agentId) return false;
-			return queue.enqueueQueuedPrompt(sessionId, {
-				id: crypto.randomUUID(),
-				message: snapshot.message,
-				displayText: snapshot.displayText,
-				images: snapshot.images,
-				// 未指定行为时按「忙碌时投递行为」设置兜底（pi/dsh 统一，不再按后端分叉）。
-				behavior: snapshot.behavior ?? store.get(busySendDeliveryAtom),
-				agentMode: snapshot.agentMode as ComposerAgentMode,
-				timestamp: Date.now(),
-			});
+			return queue.enqueueQueuedPrompt(
+				sessionId,
+				{
+					id: crypto.randomUUID(),
+					message: snapshot.message,
+					displayText: snapshot.displayText,
+					images: snapshot.images,
+					behavior: snapshot.behavior ?? store.get(busySendDeliveryAtom), // pi/dsh 共用忙碌时投递设置。
+					agentMode: snapshot.agentMode as ComposerAgentMode,
+					timestamp: Date.now(),
+				},
+				snapshot.atFront === true,
+			);
 		},
 		[store, queue.enqueueQueuedPrompt],
 	);
@@ -1810,9 +1817,12 @@ export function App() {
 		setPreviewImage,
 	});
 
+	const remoteSessionView = useAtomValue(remoteSessionViewAtom);
 	const chatPaneSessionNode = (
 		<SessionPaneServicesProvider value={sessionPaneServices}>
-			{currentSessionId ? (
+			{remoteSessionView ? (
+				<RemoteSessionPane view={remoteSessionView} />
+			) : currentSessionId ? (
 				<div ref={chatPaneContentRef} className="flex h-full min-h-0 min-w-0 flex-col">
 					<SessionSplitStage
 						layout={

@@ -14,7 +14,7 @@ async function expectTabFontSize(window: Page, fontSize: string, lineHeight: str
 	// 打开「设置」会在 Tab 栏里多一个「设置」tab（实测第三个就是它），
 	// 这里只数会话 tab：可见 + 排除设置页。
 	const tabs = window.locator('.session-tabs-bar .session-tab[role="tab"]:visible').filter({ hasNotText: "设置" });
-	const titles = tabs.locator("strong");
+	const titles = tabs.locator("span.truncate");
 	await expect(tabs).toHaveCount(2);
 	await expect(titles).toHaveCount(2);
 	// 这里不再断言「一个选中一个未选中」：打开设置后选中态会落到「设置」tab 上，

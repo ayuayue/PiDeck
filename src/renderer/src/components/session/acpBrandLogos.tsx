@@ -251,9 +251,42 @@ function MiniMaxBrandSvg({ className }: { className: string }) {
 	);
 }
 
+/** oh-my-pi（omp）终端块标：12×5 块阵 + 对角粉→紫→青渐变（同包内 src/ui/welcome/logo.ts 的 LOGO 与 STOPS）。 */
+function OmpBrandSvg({ className }: { className: string }) {
+	const uid = useId();
+	// [row, col, colSpan, rowSpan, opacity]：对应官方终端 logo 的实心块与第四行半亮块
+	const blocks = [
+		[0, 0, 12, 1, 1],
+		[1, 3, 2, 2, 1],
+		[1, 7, 2, 2, 1],
+		[3, 3, 2, 1, 0.55],
+		[3, 7, 2, 2, 1],
+	] as const;
+	const cellW = 1.8;
+	const gap = 0.25;
+	const cellH = 2.2;
+	const rowGap = 0.55;
+	const x0 = (24 - (12 * cellW + 11 * gap)) / 2;
+	const y0 = (24 - (5 * cellH + 4 * rowGap)) / 2;
+	return (
+		<svg viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+			{blocks.map(([row, col, colSpan, rowSpan, opacity]) => (
+				<rect key={`${row}-${col}`} x={x0 + col * (cellW + gap)} y={y0 + row * (cellH + rowGap)} width={colSpan * cellW + (colSpan - 1) * gap} height={rowSpan * cellH + (rowSpan - 1) * rowGap} rx="0.25" fill={`url(#${uid}-g)`} opacity={opacity} />
+			))}
+			<defs>
+				<linearGradient id={`${uid}-g`} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24">
+					<stop stopColor="#F84FCC" />
+					<stop offset="0.5" stopColor="#9362F4" />
+					<stop offset="1" stopColor="#00DBE4" />
+				</linearGradient>
+			</defs>
+		</svg>
+	);
+}
+
 /**
- * 15 个 ACP 品牌官方离线内联 SVG（与会话来源徽标共享同源品牌字形）。
- * 含渐变/遮罩/滤镜的 5 个品牌拆入独立 Hook 组件，保证 useId() 无条件调用且多实例 ID 隔离。
+ * 16 个 ACP 品牌官方离线内联 SVG（与会话来源徽标共享同源品牌字形）。
+ * 含渐变/遮罩/滤镜的 6 个品牌拆入独立 Hook 组件，保证 useId() 无条件调用且多实例 ID 隔离。
  */
 export function AcpBrandLogo(props: { brand: AcpBrandLogoKey; className: string }) {
 	const { brand, className: cls } = props;
@@ -262,6 +295,8 @@ export function AcpBrandLogo(props: { brand: AcpBrandLogoKey; className: string 
 			return <GeminiBrandSvg className={cls} />;
 		case "antigravity":
 			return <AntigravityBrandSvg className={cls} />;
+		case "omp":
+			return <OmpBrandSvg className={cls} />;
 		case "codex":
 			return <CodexBrandSvg className={cls} />;
 		case "codebuddy":

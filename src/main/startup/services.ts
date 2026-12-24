@@ -34,6 +34,7 @@ import { normalizeSessionPathKey } from "../sessions/directorySessionImport";
 import { KimiSessionImporter } from "../sessions/KimiSessionImporter";
 import { KimiWorkSessionImporter } from "../sessions/KimiWorkSessionImporter";
 import { MinimaxSessionImporter } from "../sessions/MinimaxSessionImporter";
+import { DoubaoWorkSessionImporter } from "../sessions/DoubaoWorkSessionImporter";
 import { OpenCodeSessionImporter } from "../sessions/OpenCodeSessionImporter";
 import { QoderSessionImporter } from "../sessions/QoderSessionImporter";
 import type { SessionCatalog } from "../sessions/SessionCatalog";
@@ -83,6 +84,7 @@ export interface CoreServices {
 	readonly kimiSessionImporter: KimiSessionImporter;
 	readonly kimiWorkSessionImporter: KimiWorkSessionImporter;
 	readonly minimaxSessionImporter: MinimaxSessionImporter;
+	readonly doubaoWorkSessionImporter: DoubaoWorkSessionImporter;
 	readonly directorySessionImporter: DirectorySessionImporter;
 	readonly settingsStore: SettingsStore;
 	readonly securityStore: SecurityStore;
@@ -129,6 +131,7 @@ export function startCoreServices(ctx: CoreServicesContext): CoreServices {
 	const kimiSessionImporter = new KimiSessionImporter(mainCopy);
 	const kimiWorkSessionImporter = new KimiWorkSessionImporter(mainCopy);
 	const minimaxSessionImporter = new MinimaxSessionImporter(mainCopy);
+	const doubaoWorkSessionImporter = new DoubaoWorkSessionImporter(mainCopy);
 	// 外置目录会话导入：不复制会话文件，只把选定目录里的会话挂到当前项目（catalog 归属改写）。
 	// 候选来自 SessionScanner 的全量清单（list() 不带项目参数）——项目目录改名后，
 	// 那批会话仍然躺在 sessions 树里，只是项目过滤把它们排除了。
@@ -164,6 +167,8 @@ export function startCoreServices(ctx: CoreServicesContext): CoreServices {
 		},
 		// 会话扫描根：用于识别「用户选到了 ~/.pi 这类会话树祖先目录」，在弹窗里提示改选。
 		readSessionRoots: () => sessionScanner.getSessionScanRoots(),
+		ompSessionsRoot: () => sessionScanner.ompSessionsRoot(),
+		repairSessionHeader: (filePath) => sessionScanner.repairCorruptSessionHeader(filePath),
 		onError: (sourcePath, error) => {
 			void appLogger?.warn("session", "Directory session import failed", {
 				sourcePath,
@@ -318,6 +323,7 @@ export function startCoreServices(ctx: CoreServicesContext): CoreServices {
 		kimiSessionImporter,
 		kimiWorkSessionImporter,
 		minimaxSessionImporter,
+		doubaoWorkSessionImporter,
 		directorySessionImporter,
 		settingsStore,
 		securityStore,

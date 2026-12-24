@@ -23,8 +23,12 @@ export type DshUsageLookup = {
 export type PiModelItem = {
 	id: string;
 	name?: string;
-	/** 模型级 API 协议；缺省时继承 provider 或 pi 内置默认。 */
+	/** 模型类型（pi 1.11.0 core/model-config.js）：缺省 = chat，image = 生图，classifier = 决策。 */
+	type?: "chat" | "image" | "classifier";
+	/** 模型级 API 协议；缺省时继承 provider（仅 chat）或同类型同 id 的内置模型。 */
 	api?: string;
+	/** 生图模型的输出模态（image 模型必须含 "image"）。 */
+	output?: string[];
 	reasoning?: boolean;
 	input?: string[];
 	contextWindow?: number;
@@ -34,6 +38,8 @@ export type PiModelItem = {
 		output?: number;
 		cacheRead?: number;
 		cacheWrite?: number;
+		/** 生图模型的图像输出费率（pi 1.11.0 的 ModelCostSchema 可选字段）。 */
+		imageOutput?: number;
 	};
 	[key: string]: unknown;
 };
@@ -43,6 +49,9 @@ export type PiProviderConfig = {
 	api?: string;
 	apiKey?: string;
 	models: PiModelItem[];
+	modelOverrides?: Record<string, Record<string, unknown>>;
+	imageModelOverrides?: Record<string, Record<string, unknown>>;
+	classifierModelOverrides?: Record<string, Record<string, unknown>>;
 	[key: string]: unknown;
 };
 

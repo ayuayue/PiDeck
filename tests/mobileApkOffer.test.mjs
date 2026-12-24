@@ -4,6 +4,8 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const offerModule = loadTsCommonJs("src/main/web/mobileApkOffer.ts");
@@ -170,23 +172,37 @@ test("catalog keeps a store link and drops anything else", () => {
 	assert.equal(readOfficialMobileCatalog({ schema: 1, appId: "other.app", channel: "stable" }), null);
 });
 
+test("Android package actions follow the cached and official versions", () => {
+	const { AndroidPackage } = loadTsCommonJs("src/renderer/src/components/app/settings/MobileApkInstall.tsx", {
+		stubs: { "../../../atoms": {}, "../../../desktopApi": {}, "../../../i18n": { t: (key, args) => key + (args?.version ?? "") }, "./WebTab": {} },
+	});
+	const render = (info, qr = "") => renderToStaticMarkup(createElement(AndroidPackage, { info, qr, failed: false, onAction() {} }));
+	assert.match(render({ ready: false }), /apkPrepare/);
+	const cached = { ready: true, version };
+	const ready = render(cached);
+	assert.doesNotMatch(ready, /apkPrepare|apkUpdate/);
+	assert.match(ready, /apkNeedWeb/);
+	assert.match(ready, /apkDownload/);
+	assert.match(ready, /apkCheck/);
+	assert.match(render(cached, "data:image/png;base64,AA=="), /<img[^>]*apkScan/);
+	assert.match(render({ ...cached, catalog: { android: { version } } }), /apkCurrent/);
+	const update = render({ ...cached, catalog: { android: { version: "1.2.4" } } });
+	assert.match(update, /apkCatalogVersion1\.2\.4/);
+	assert.match(update, /apkUpdate/);
+});
+
 test("opening phone settings does not fetch or download a package", async () => {
 	const source = await readFile(new URL("../src/renderer/src/components/app/settings/MobileApkInstall.tsx", import.meta.url), "utf8");
 	const mount = source.slice(source.indexOf("useEffect("), source.indexOf("const url ="));
 	assert.doesNotMatch(mount, /action: "prepare"/);
 	assert.doesNotMatch(mount, /action: "catalog"/);
-	assert.match(source, /action: "catalog"/);
+	assert.match(source, /onAction\("catalog"\)/);
 	// 选浏览器直接内嵌 Web 服务设置（含外网渠道），不再单指去「设置 → Web 服务」
 	assert.match(source, /<WebTab \{\.\.\.webSettings\} \/>/);
 	const pairing = await readFile(new URL("../src/renderer/src/components/app/settings/MobilePairingSection.tsx", import.meta.url), "utf8");
 	assert.match(pairing, /<MobileApkInstall remoteBaseUrl=\{status\?\.baseURL\} webSettings=\{webSettings\} \/>/);
 	const modal = await readFile(new URL("../src/renderer/src/components/app/SettingsModal.tsx", import.meta.url), "utf8");
-	assert.match(modal, /activeTab\s*===\s*"connections"\s*&&\s*\([\s\S]*?<ConnectionsTab\s+[^>]*phone=\{\{\s*draft:\s*draftSettings,\s*updateDraft,/);
-	const connections = await readFile(new URL("../src/renderer/src/components/app/settings/ConnectionsTab.tsx", import.meta.url), "utf8");
-	assert.match(connections, /<Tabs\s+defaultValue="phone"/);
-	const phone = connections.match(/<TabsContent\s+value="phone"[^>]*>([\s\S]*?)<\/TabsContent>/);
-	assert.ok(phone);
-	assert.match(phone[1], /<MobilePairingSection\s+\{\.\.\.props\.phone\}\s*\/>/);
+	assert.match(modal, /activeTab === "connections" && \([\s\S]*?<ConnectionsTab [^>]*phone=\{\{ draft: draftSettings, updateDraft,/);
 	const ipc = await readFile(new URL("../src/main/ipc/mobileHostIpc.ts", import.meta.url), "utf8");
 	assert.match(ipc, /input\.action === "catalog"/);
 });

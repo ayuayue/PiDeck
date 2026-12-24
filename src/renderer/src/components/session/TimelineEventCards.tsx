@@ -1,3 +1,4 @@
+import { useReadingState } from "./timeline/useReadingState";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ProcessEntryReturnToStart } from "./turn/ProcessEntryReturnToStart";
@@ -81,6 +82,7 @@ export const DiagnosticMessageCard = memo(function DiagnosticMessageCard(props: 
 export const ThinkingBlock = memo(
 	function ThinkingBlock(props: {
 		text: string;
+		messageId?: string;
 		startedAt?: number;
 		endedAt?: number;
 		showThinking?: boolean;
@@ -95,16 +97,16 @@ export const ThinkingBlock = memo(
 		onOpenExternal: (url: string) => void;
 		onOpenFile?: (path: string) => void;
 	}) {
-		const [expanded, setExpanded] = useState(props.defaultExpanded ?? false);
+		const [expanded = props.defaultExpanded ?? false, setExpanded] = useReadingState("expanded", props.messageId);
 		const sticky = useProcessEntryStickyHeader(expanded);
 		const toggleExpanded = useCallback(() => {
 			sticky.prepareToggle(!expanded);
-			setExpanded((value) => !value);
-		}, [expanded, sticky.prepareToggle]);
+			setExpanded(!expanded);
+		}, [expanded, sticky.prepareToggle, setExpanded]);
 		const collapse = useCallback(() => {
 			sticky.prepareCollapse();
 			setExpanded(false);
-		}, [sticky.prepareCollapse]);
+		}, [sticky.prepareCollapse, setExpanded]);
 		// 折叠行的打字机：流式中始终推进（预览吃 displayedContent + 尾部跟随 = 跑马灯）。
 		// 展开正文由 MarkdownStream 自己打字，这里不能 disabled 跟 expanded 绑——
 		// 用户中途收起时还要接得上单行预览。非流式关掉 rAF，避免历史卡片空转。
@@ -135,7 +137,7 @@ export const ThinkingBlock = memo(
 					<div ref={sticky.headerRef} data-process-entry-header="" className="relative flex min-h-7 items-center">
 						<button
 							type="button"
-							className="group relative flex min-h-7 w-full min-w-0 cursor-pointer overflow-hidden items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row transition-[background-color,transform] duration-fast motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+							className="group relative flex min-h-7 w-full min-w-0 cursor-pointer overflow-hidden items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row transition-[background-color,transform] duration-fast motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 							onClick={toggleExpanded}
 							aria-expanded={expanded}
 							title={expanded ? t("thinking.collapse") : t("thinking.expand")}
@@ -144,20 +146,21 @@ export const ThinkingBlock = memo(
 				    预览嵌在同一行里，不再给 SingleLinePreview 第二道光带，避免叠扫。 */}
 							{props.isStreaming && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[300px] animate-thinking-sweep motion-reduce:animate-none bg-[linear-gradient(90deg,transparent,color-mix(in_srgb,var(--color-bg-app)_55%,transparent),transparent)]" />}
 							<Brain size={16} className="thinking-row-icon shrink-0" aria-hidden="true" />
-							{/* 文本段：「思考了 Xs」（14px）与折叠预览（12px 等宽）必须共基线，否则预览
-						    比左侧文本高约 3px（原理解释见 RowText）。chevron 是盒子，self-center。 */}
+							{/* 文本段：「思考了」（14px 标题档）与耗时（12px 详情档）、折叠预览（12px 等宽）必须共基线，
+						    否则预览比左侧文本高约 3px（原理解释见 RowText）。chevron 是盒子，self-center。
+						    耗时与工具行的耗时同档同色（详情档 + tertiary），避免两行同类信息一粗一细。 */}
 							<RowText className="flex-[1_1_auto]">
 								{(hasEnded || props.isStreaming) && props.startedAt ? (
-									<small className="shrink-0 text-chat-row tabular-nums text-text-faint">
+									<small className="shrink-0 whitespace-nowrap text-chat-row tabular-nums text-text-faint">
+										{t("thinking.durationPrefix")}
 										{hasEnded ? (
-											t("thinking.duration", { duration: durationText })
+											<span className="text-chat-detail tabular-nums text-text-tertiary">{durationText}</span>
 										) : (
-											// 流式中：思考未结束，用同一「思考了 Xs」文案 + LiveDuration 实时跳动，
+											// 流式中：思考未结束，用同一「思考了 + 耗时」结构 + LiveDuration 实时跳动，
 											// 思考结束只是数字冻结，不会出现前缀/文案整体蹦出。
-											<>
-												{t("thinking.durationPrefix")}
+											<span className="text-chat-detail tabular-nums text-text-tertiary">
 												<LiveDuration startedAt={props.startedAt} isStreaming />
-											</>
+											</span>
 										)}
 									</small>
 								) : null}
@@ -420,7 +423,9 @@ export function RespondingIndicator(props: {
 	}, [activityPhase, kind, executingToolName, retryAttempt, retryMaxAttempts]);
 
 	return (
-		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base" data-kind={kind}>
+		// 光学对齐：mx-px 抵消卡片 1px 边框，使左右内容缘与卡片内文字同列；
+		// 不加垂直 padding，行高与下方 8px widget 间距保持和卡片之间一致的视觉节奏。
+		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base mx-px px-3" data-kind={kind}>
 			{/* key=kind：状态切换时从该组短语第一条重新轮播，避免旧组下标错位；
 			   指示器用 Loader dots（三点跳动，bg-current 跟随状态色），
 			   不用官方默认的 ascii 终端字符；文字放大到 text-base */}
@@ -429,9 +434,14 @@ export function RespondingIndicator(props: {
 				phrases={phrases}
 				variant="swap"
 				interval={1800}
-				indicator={<Loader variant="dot-matrix" size={18} speed={1.1} label={t("agent.loading.aria")} />}
+				indicator={
+					// 与卡片行 14px 图标同槽位；九点缩到 12px，墨迹宽高与 lucide 图标 optically 对齐
+					<span className="inline-flex size-3.5 shrink-0 items-center justify-center">
+						<Loader variant="dot-matrix" size={12} speed={1.1} label={t("agent.loading.aria")} />
+					</span>
+				}
 				// 窄列收缩但最后让位（优先级见 timeline.css .responding-status）
-				className="responding-status"
+				className="responding-status leading-4"
 				// 字号用官方默认（text-sm）：实测语义 token 缩放的观感不如官方字阶，保持官方原样
 			/>
 			<StatusSuffix activity={props.activity} retry={retry} contextPercent={props.contextPercent} runStartedAt={props.runStartedAt} runFrozenAt={props.runFrozenAt} />

@@ -43,7 +43,11 @@ test("全局 CSS 用 0.001ms 降级，保留 animationend", () => {
 	assert.ok(css.includes("animation-duration: 0.001ms !important;"), "动画没有压到 0.001ms");
 	assert.ok(css.includes("animation-iteration-count: 1 !important;"), "无限循环动画没被收敛成一次");
 	assert.ok(css.includes("transition-duration: 0.001ms !important;"), "过渡没有压到 0.001ms");
-	assert.ok(!/^\s*animation:\s*none/m.test(css), "禁止 animation:none —— 会丢掉 animationend，折叠面板关不掉");
+	// 局部弹层、减弱动效 media query 可以显式 animation:none；禁令只针对全局降级规则，
+	// 因为 AppShell 折叠、时间线大纲依赖这里的 animationend 收尾。
+	const globalResetRule = css.match(/:root\[data-motion="reduced"\][^{]+\{([^}]+)\}/);
+	assert.ok(globalResetRule, "缺应用内全局降级规则");
+	assert.doesNotMatch(globalResetRule[1], /animation:\s*none/, "全局降级禁止 animation:none —— 会丢掉 animationend，折叠面板关不掉");
 });
 
 test("外观设置行、未保存汇总与字段锚点都接上", () => {

@@ -129,6 +129,10 @@
      禁止散落裸时长/裸缓动；布局动画只动 transform/opacity。 */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  /* CSS 里引用时长用这三档；utility 只给 class，不生成变量。 */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
 
   /* 字号 token → Tailwind text-* 工具类：默认值与旧版一致，
      但随 data-ui-font-size / data-chat-font-size 设置缩放（全局统一字号规范） */
@@ -217,13 +221,13 @@
    不用 --duration-* 主题 token：v4 的 duration utility 只接受数字 bare value，
    命名值不会生成类；@utility 显式注册让类名稳定且值集中一处。 */
 @utility duration-fast {
-  transition-duration: 120ms;
+  transition-duration: var(--duration-fast);
 }
 @utility duration-base {
-  transition-duration: 200ms;
+  transition-duration: var(--duration-base);
 }
 @utility duration-slow {
-  transition-duration: 320ms;
+  transition-duration: var(--duration-slow);
 }
 
 /* Spinner 统一走此 animation token：显式拥有 keyframe，避免依赖 Tailwind
@@ -245,19 +249,23 @@
   --animate-pideck-pulse: pideck-pulse 1.6s cubic-bezier(0.77, 0, 0.175, 1) infinite;
   /* 页面 / 起始页 / 面板切入：纯合成层微位移淡入，终态 transform:none 不留合成层，
      避免降级 Windows ClearType 或干扰子级 fixed/sticky 定位。 */
-  --animate-pideck-surface-in: pideck-surface-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-drawer-switch: pideck-drawer-switch 160ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-tree-in: pideck-tree-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-icon-pop: pideck-icon-pop 150ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-pop-in: pideck-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
-  /* 折叠展开过渡（Radix CollapsibleContent）：280ms 舒展进场 / 240ms 利落收起，
-     同步驱动 height 与 opacity，与下方 CollapseMotion 保持同一曲线与节奏。 */
-  --animate-pideck-collapsible-down: pideck-collapsible-down 280ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-collapsible-up: pideck-collapsible-up 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  /* 工作中状态条 / 新增过程与工具卡片 / 折叠思维链换段入场：纯合成层底部轻滑入 + 淡入，
-     终态 transform: none 不留合成层，不干扰 ClearType 或子级 sticky 定位。 */
-  --animate-pideck-work-in: pideck-work-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-step-in: pideck-step-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pideck-surface-in: pideck-surface-in 200ms var(--ease-out-quint);
+  --animate-pideck-drawer-switch: pideck-drawer-switch 160ms var(--ease-out-quint);
+  --animate-pideck-tree-in: pideck-tree-in 160ms var(--ease-out-quint);
+  --animate-pideck-icon-pop: pideck-icon-pop 150ms var(--ease-out-quint);
+  --animate-pideck-pop-in: pideck-pop-in 150ms var(--ease-out-quint);
+  /* 折叠展开过渡（Radix CollapsibleContent）：280ms 舒展进场（--ease-out-quint）/
+     200ms 干脆收起（标准 ease-in-out，不留亚像素拖尾，且 forwards 锁住终态直到 Radix 卸载，
+     防止 animationend → React hidden 之间 1 帧回弹闪烁）。 */
+  --animate-pideck-collapsible-down: pideck-collapsible-down 280ms var(--ease-out-quint);
+  --animate-pideck-collapsible-up: pideck-collapsible-up var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  /* 工作中状态条 / 新增过程与工具卡片 / 折叠思维链换段入场：
+     - step-clip-in：块级新动作行专用纯合成层底部剪裁滑入渐入，不改变布局高度（避免扰动
+       VirtualStack 行高测量导致图片预览等高行错位，也不需要双层包裹避免切换卸载重挂）；
+     - work-in / step-in：工作中状态条与内联换段文本的纯合成层轻滑入 + 淡入。 */
+  --animate-pideck-work-in: pideck-work-in 260ms var(--ease-out-quint);
+  --animate-pideck-step-in: pideck-step-in 240ms var(--ease-out-quint);
+  --animate-pideck-step-clip-in: pideck-step-clip-in 260ms var(--ease-out-quint) backwards;
 
   @keyframes pideck-spin {
     to {
@@ -314,7 +322,7 @@
   @keyframes pideck-tree-in {
     from {
       opacity: 0;
-      transform: translateY(-4px);
+      transform: translateY(calc(var(--space-1) * -1));
     }
     to {
       opacity: 1;
@@ -347,6 +355,12 @@
   @keyframes pideck-collapsible-down {
     0% {
       height: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+      margin-top: 0;
+      margin-bottom: 0;
+      border-top-width: 0;
+      border-bottom-width: 0;
       opacity: 0;
       overflow: hidden;
     }
@@ -367,6 +381,12 @@
     }
     to {
       height: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+      margin-top: 0;
+      margin-bottom: 0;
+      border-top-width: 0;
+      border-bottom-width: 0;
       opacity: 0;
     }
   }
@@ -374,7 +394,7 @@
   @keyframes pideck-work-in {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(var(--space-2));
     }
     to {
       opacity: 1;
@@ -392,15 +412,29 @@
       transform: none;
     }
   }
+
+  @keyframes pideck-step-clip-in {
+    from {
+      opacity: 0;
+      clip-path: inset(0 0 100% 0);
+      transform: translateY(var(--space-2));
+    }
+    to {
+      opacity: 1;
+      clip-path: inset(0 0 0% 0);
+      transform: none;
+    }
+  }
 }
 
 /* ── 共享平滑折叠展开原语（CollapseMotion & 长消息高度过渡）─────────────────
  * 基于 CSS Grid 0fr ↔ 1fr 真高度过渡：
  * - 原生追踪流式增长内容（无需 ResizeObserver 写死 px，流式思考/工具/过程组不抖动）；
  * - 配合 @starting-style 在首次挂载时即从 0fr 舒展到 1fr，且支持收起中途可中断反向展开；
- * - 展开 280ms / 收起 240ms，缓动取与 --ease-out-quint 相同的字面量（避免 @theme inline
- *   未输出变量到 :root 导致 transition 静默失效）；
- * - 内层 display: flow-root 把子元素的 margin-top/bottom 锁进 0fr↔1fr 轨道，消除卸载末帧跳动；
+ * - 展开 280ms（ease-out-quint 字面量）/ 收起 200ms（cubic-bezier(0.4, 0, 0.2, 1)，
+ *   避免 ease-out-quint 末段 80ms 亚像素停滞死尾，平滑落至 0px 后立即卸载）；
+ * - 内层 .collapse-motion-inner 永不挂载调用方 padding/margin/border，保持纯 flow-root
+ *   零间距裁剪壳，把子元素所有垂直间距锁进 0fr↔1fr 轨道，消除卸载末帧跳动；
  * - 终态 transform: none 不留合成层，不降级 ClearType 也不破坏子级 sticky/fixed；
  * - 减弱动效统一由文件末尾全局 0.001ms 规则接管，保证 transitionend 正常触发以完成卸载。 */
 @layer utilities {
@@ -410,15 +444,15 @@
     grid-template-rows: 1fr;
     opacity: 1;
     transition:
-      grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      grid-template-rows 280ms var(--ease-out-quint),
+      opacity 220ms var(--ease-out-quint);
   }
   .collapse-motion[data-state="closed"] {
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      grid-template-rows var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   .collapse-motion[data-animate="true"][data-state="open"] {
     @starting-style {
@@ -431,23 +465,23 @@
     min-height: 0;
     min-width: 0;
     transform: none;
-    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 280ms var(--ease-out-quint);
   }
   .collapse-motion-inner[data-state="closed"] {
-    transform: translateY(-4px);
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform: translateY(calc(var(--space-1) * -1));
+    transition: transform var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1);
   }
   .collapse-motion-inner[data-animate="true"][data-state="open"] {
     @starting-style {
-      transform: translateY(-4px);
+      transform: translateY(calc(var(--space-1) * -1));
     }
   }
   /* 超长消息 line-clamp 展开/收起高度过渡：与 CollapseMotion 共用同一拍时长与缓动。 */
   .clamp-height-motion-open {
-    transition: max-height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: max-height 280ms var(--ease-out-quint);
   }
   .clamp-height-motion-close {
-    transition: max-height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: max-height var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1);
   }
 }
 
@@ -508,7 +542,7 @@
   }
   & summary {
     cursor: pointer;
-    padding: 8px 12px;
+    padding: var(--space-2) var(--space-3);
     font-weight: 600;
     user-select: none;
   }
@@ -516,7 +550,7 @@
     border-bottom: 1px solid var(--color-border-subtle);
   }
   & details > :not(summary) {
-    padding: 0 12px 8px;
+    padding: 0 var(--space-3) var(--space-2);
   }
 }
 
@@ -606,7 +640,7 @@
        描边用 accent，浅色（#18181b）与暗色（#fafafa）都读得出来。 */
     border: 2px solid var(--color-accent);
     background-color: var(--color-bg-panel);
-    box-shadow: 0 1px 4px rgba(9, 9, 11, 0.28);
+    box-shadow: var(--shadow-sm);
   }
 }
 
@@ -709,5 +743,60 @@
     transition-duration: 0.001ms !important;
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ── 原生 View Transitions（主题 / 设置页签 / 会话切换）──────────────
+ * 根过渡标记由 lib/viewTransition.ts 维护：
+ * - 默认（主题/配色）：根快照 200ms 淡变；
+ * - 局部切换：根快照时长 0s 即时交换，只动带 view-transition-name 的局部面板，
+ *   避免整窗一起闪；--vt-*-duration 从 :root 继承到 view-transition 伪元素。 */
+:root {
+  --vt-root-duration: 200ms;
+  --vt-panel-duration: 180ms;
+}
+:root[data-vt-local="1"] {
+  --vt-root-duration: 0s;
+}
+:root[data-motion="reduced"] {
+  --vt-root-duration: 0s;
+  --vt-panel-duration: 0s;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--vt-root-duration, 200ms);
+  animation-timing-function: var(--ease-out-quint);
+}
+/* 透明面板不能交叉淡变，否则会透出上一页的字。只在局部切换时隐藏旧快照。 */
+:root[data-vt-local="1"]::view-transition-old(settings-panel) {
+  animation: none;
+  opacity: 0;
+}
+:root[data-vt-local="1"]::view-transition-new(settings-panel) {
+  /* @theme inline reference 不输出运行时缓动变量，避免整个 animation 简写失效。 */
+  animation: vt-panel-in var(--vt-panel-duration, 180ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes vt-panel-in {
+  from { opacity: 0.8; }
+}
+/* 会话切换不用原生 View Transition（过渡期会吞掉 Tab 双击固定）；面板显隐时播同一段入场。 */
+.session-pane-enter {
+  animation: vt-panel-in var(--vt-panel-duration, 180ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@layer utilities {
+  /* 设置页签面板交给 View Transition 接管进出场，避免旧 CSS 入场动画在新快照里从透明起步。
+     只给顶层 TabsContent 命名：ShortcutsTab 等内部也可能复用 .settings-panel，重名会让浏览器放弃过渡。 */
+  .settings-panel[data-slot="tabs-content"]:not([hidden]) {
+    view-transition-name: settings-panel;
+  }
+  .settings-panel {
+    animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
   }
 }

@@ -4,9 +4,9 @@ import { Separator } from "../components/ui-shadcn/separator";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpDown, ChevronDown, ChevronRight, Copy, Eye, EyeOff, ExternalLink, GripVertical, Search, SquarePen, Trash2, X } from "lucide-react";
 import { t } from "../i18n";
-import type { ModelItem, ModelsFile, ProviderConfig } from "./configTypes";
+import type { ModelsFile } from "./configTypes";
 import { openDocsInSystemBrowser } from "./ConfigShared";
-import { getHeaderValue, readModelOverrides, setHeaderValue } from "./providerHeaders";
+import { getHeaderValue, setHeaderValue } from "./providerHeaders";
 import { buildModelsFromFetchedSelection } from "./modelsUtils";
 // 排序键收敛到 shared：与模型下拉列表 / 主进程写入保持同一顺序。
 import { compareModelRows } from "../../../shared/modelOrder";
@@ -17,7 +17,7 @@ import { Label } from "../components/ui-shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui-shadcn/select";
 import { Input } from "../components/ui-shadcn/input";
 import { showNotice } from "../utils/notice";
-import { applyModelPatches, computeModelSpecPatches, looksDeepSeekBacked } from "../utils/modelSpecAutoFill";
+import { applyModelPatches, computeModelSpecPatches, isChatModel, looksDeepSeekBacked } from "../utils/modelSpecAutoFill";
 import { pickManagedCompatFlags } from "./modelCompatFields";
 import type { FetchedModel, ConfigProxyMode } from "../../../shared/types/fetchedModel";
 import { ProviderMigrationButton } from "./ProviderMigrationButton";
@@ -25,7 +25,6 @@ import { ProviderUsageInline } from "../components/app/ProviderUsageInline";
 import { UsageQueryEntryButton } from "../components/app/UsageQueryEntryButton";
 import { ProviderConnectionForm } from "./ProviderConnectionForm";
 import { AddProviderDialog } from "./AddProviderDialog";
-import type { ProviderDialogInitial } from "./AddProviderDialog";
 import type { AddProviderDraft } from "./addProviderDraft";
 import { splitVisibleAndHiddenProviders } from "./providerVisibility";
 import { applyProviderOrder } from "../utils/providerOrder";
@@ -39,23 +38,9 @@ import { modelThinkingLevelsKey } from "../../../shared/modelThinkingLevels";
 import type { ModelThinkingLevel } from "../../../shared/modelThinkingLevels";
 import type { MutableRefObject } from "react";
 import { useConfigEditor } from "./useConfigEditorApi";
+import { providerDialogInitial } from "./providerDialogInitial";
 
-function providerDialogInitial(provider: ProviderConfig | undefined, name: string): ProviderDialogInitial | undefined {
-	if (!provider) return undefined;
-	return {
-		name,
-		baseUrl: provider.baseUrl ?? "",
-		api: provider.api ?? "",
-		apiKey: provider.apiKey ?? "",
-		userAgent: getHeaderValue(provider.headers, "User-Agent"),
-		compat: provider.compat,
-		models: provider.models,
-		// 逐模型 UA 覆盖随 provider 配置走（弹窗内可编辑，确认时由 mergeProviderDraft 合并）
-		modelOverrides: readModelOverrides(provider.modelOverrides),
-	};
-}
-
-const KNOWN_PROVIDER_FIELDS = new Set(["baseUrl", "api", "apiKey", "headers", "authHeader", "models", "modelOverrides", "compat", "oauth"]);
+const KNOWN_PROVIDER_FIELDS = new Set(["baseUrl", "api", "apiKey", "headers", "authHeader", "models", "modelOverrides", "imageModelOverrides", "classifierModelOverrides", "compat", "oauth"]);
 
 export function ModelsTab(props: {
 	data: ModelsFile;
@@ -176,7 +161,7 @@ export function ModelsTab(props: {
 		const trimmed = modelId.trim();
 		if (!trimmed) return;
 		const model = data.providers[providerName]?.models[index];
-		if (!model) return;
+		if (!model || !isChatModel(model)) return;
 		const spec = await editorApi.projects.getModelSpec(providerName, trimmed, model.name);
 		if (activeApi.current !== editorApi) return;
 		const updates = computeModelSpecPatches(model, spec);
@@ -466,7 +451,7 @@ export function ModelsTab(props: {
 							const selectedModelCount = countSelectedModelIndexes(selectedModelIndexes, provider.models.length);
 							const userAgentValue = getHeaderValue(provider.headers, "User-Agent");
 							const providerAdvancedFields = Object.keys(provider).filter((key) => !KNOWN_PROVIDER_FIELDS.has(key));
-							const providerComplexFields = ["headers", "authHeader", "modelOverrides", "oauth"].filter((key) => provider[key] !== undefined);
+							const providerComplexFields = ["headers", "authHeader", "modelOverrides", "imageModelOverrides", "classifierModelOverrides", "oauth"].filter((key) => provider[key] !== undefined);
 							return (
 								<div
 									key={name}
@@ -478,7 +463,9 @@ export function ModelsTab(props: {
 									{...providerReorder.cardProps(name)}
 								>
 									{/* 拖拽插入指示线：贴卡片内缘（卡片是 overflow-hidden，放到卡片外会被剪掉）；加粗 + 发光，落点一眼可见 */}
-									{providerReorder.dropTarget?.name === name && <span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_8px_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />}
+									{providerReorder.dropTarget?.name === name && (
+										<span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_var(--space-2)_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />
+									)}
 									{/* 折叠体走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
 									    display:contents 让根不生成盒子，折叠态零空档、展开态布局与原来一致。 */}
 									<Collapsible open={isExpanded} className="contents">

@@ -111,7 +111,7 @@ test("fileChangeToDiffLines: write yields all-added lines, edit yields removed+a
 
 test("file changes render as a per-turn chip row at the end of each turn", () => {
 	// 2027-02 位置迁移：文件修改从 composer 上方的常驻卡片（SessionFilesStrip）改为每轮末尾的
-	// chip 行（turn/TurnFileChanges，虚线分隔 + chip 横排）。
+	// chip 行（turn/TurnFileChanges，细线分隔 + chip 横排）。
 	// 旧卡片本身已删除，因此断言改为「轮末 chip 行存在 + 旧卡片不存在」。
 	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	assert.ok(!timeline.includes("TurnFileChanges"), "timeline should not own the file strip");
@@ -126,7 +126,7 @@ test("file changes render as a per-turn chip row at the end of each turn", () =>
 	// 断言语义不变（chip 行在操作栏之前），只是不再依赖那段被搬走的内联条件表达式。
 	assert.ok(turnRow.indexOf("<TurnFileChanges") < turnRow.indexOf("<TurnRowActions"), "chip row must render before the action bar");
 
-	// 组件本体：虚线分隔 + chip 横排，但左对齐要按 PiDeck 自己的基准
+	// 组件本体：细线分隔 + chip 横排，左对齐正文基准
 	const chip = readFileSync("src/renderer/src/components/session/turn/TurnFileChanges.tsx", "utf8");
 	assert.match(chip, /data-testid="turn-file-changes"/);
 	// 2027-02 观感 bug：46px 左内缩源自「正文缩进在头像右侧」的版式，
@@ -137,8 +137,9 @@ test("file changes render as a per-turn chip row at the end of each turn", () =>
 	for (const attr of classNameAttrs) {
 		assert.doesNotMatch(attr, /pl-\[46px\]/, "chip row must not indent past the answer column (PiDeck body starts at 0)");
 	}
-	assert.match(chip, /<div className="mt-3" data-testid="turn-file-changes">/, "chip row aligns with body/action bar (no extra left padding)");
-	assert.match(chip, /border-t-2 border-dashed/, "chip row uses a dashed divider instead of a card frame");
+	assert.match(chip, /<div className="min-w-0 border-t border-border-subtle pt-2" data-testid="turn-file-changes">/, "thin divider, no duplicate margin or left padding");
+	assert.match(chip, /const CHIP_GAP = 6;/);
+	assert.match(chip, /const ROW_BASE = "flex items-center gap-1\.5"/, "packing matches the visible gap");
 	assert.match(chip, /collectRunFileChanges\(props\.run\)/, "chip row aggregates per run, not by session-wide latest turn");
 	assert.match(chip, /fileChangeDelta\(/, "chip row shows +N/-N per file");
 	assert.doesNotMatch(chip, /ComposerWidgetFrame/, "chip row is not a composer card any more");
@@ -218,7 +219,7 @@ test("TurnFileChanges: compact accent-tinted chip with secondary text, 14px icon
 	// 底色来自主题 accent，不是固定身份色。
 	// 2027-03 用户反馈「这块再小一点，背景再浅一些，不是主要的关注元素」：
 	// 6% 在 neutral 主题下得 #f1f1f1，在 28px 高的 chip 上仍显眼；4% 更接近页面底色，
-	// 收缩到 22px 高（12px 文字 + py-0.5）后靠虚线分隔和图标定位，不靠底色抢视线。
+	// 收缩到 22px 高（12px 文字 + py-0.5）后靠细线分隔和图标定位，不靠底色抢视线。
 	assert.match(chip, /bg-\[color:color-mix\(in_srgb,var\(--color-accent\)_4%,transparent\)\]/, "chip background must derive from --color-accent (4% so it stays background, not a card)");
 	assert.doesNotMatch(chip, /bg-chip-file|text-chip-file/, "fixed chip-file blue is the bug being fixed");
 

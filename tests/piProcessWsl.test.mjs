@@ -56,7 +56,8 @@ function createLocator(invocationCalls) {
 	return {
 		resolveCommand: () => "wsl://Ubuntu-24.04/root/pi",
 		createInvocation: (_command, args, options = {}) => {
-			invocationCalls.push({ args: [...args], options: { ...options } });
+			// 版本探测先于 RPC 启动；这里只记录待验证的会话调用。
+			if (args[0] !== "--version") invocationCalls.push({ args: [...args], options: { ...options } });
 			return {
 				command: "wsl.exe",
 				args: ["-d", "Ubuntu-24.04", "-u", "root", ...(options.wslCwd ? ["--cd", options.wslCwd] : []), "pi", ...args],
@@ -89,6 +90,7 @@ test("starts WSL pi with Linux cwd/session while keeping a Windows-accessible sp
 	await process.start("\\\\wsl$\\Ubuntu-24.04\\root\\.pi\\agent\\sessions\\session.jsonl");
 
 	assert.equal(invocationCalls[0].options.wslCwd, "/root/ba_cli");
+	assert.equal(invocationCalls[0].options.nodeArgs, undefined);
 	assert.deepEqual(invocationCalls[0].args, ["--mode", "rpc", "--no-themes", "--offline", "--session", "/root/.pi/agent/sessions/session.jsonl"]);
 	assert.equal(spawnCalls[0].options.cwd, "\\\\wsl.localhost\\Ubuntu-24.04\\root\\ba_cli");
 	assert.deepEqual(spawnCalls[0].args, ["-d", "Ubuntu-24.04", "-u", "root", "--cd", "/root/ba_cli", "pi", "--mode", "rpc", "--no-themes", "--offline", "--session", "/root/.pi/agent/sessions/session.jsonl"]);

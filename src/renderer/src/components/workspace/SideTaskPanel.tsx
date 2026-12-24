@@ -20,7 +20,7 @@ function SideTaskChip(props: { sessionId: string; active: boolean; onSelect: (se
 				title={record.title}
 				aria-current={props.active ? "true" : undefined}
 				data-testid={`side-task-chip-${props.sessionId}`}
-				className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-l-md pl-2 pr-1 text-left font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring"
+				className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-l-md pl-2 pr-1 text-left font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				onClick={() => props.onSelect(props.sessionId)}
 			>
 				<PanelRight size={12} className="shrink-0 opacity-70" aria-hidden="true" />

@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * 尺寸两档：default（行内标签，12px）/ sm（表格状态列，20px 高 + text-micro），
  * 状态列不再每次重写 h-5 px-1.5 text-micro。
  */
-const badgeVariants = cva("inline-flex w-fit shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border font-medium leading-none transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2", {
+const badgeVariants = cva("inline-flex w-fit shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border font-medium leading-none transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-[var(--space-1)]", {
 	variants: {
 		variant: {
 			default: "border-transparent bg-primary text-primary-foreground",

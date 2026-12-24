@@ -131,7 +131,7 @@ export function CommandPalette(props: CommandPaletteProps) {
 			title={placeholder}
 			description={emptyMessage}
 			// 贴视口上方（不用 Dialog 默认的垂直居中）+ 定宽：搜索面板靠近视线起点更好读
-			className="top-[14vh] w-[min(640px,calc(100vw-2rem))] max-w-none translate-y-0 sm:max-w-none"
+			className="top-[14vh] w-[min(640px,calc(100vw-var(--space-8)))] max-w-none translate-y-0 sm:max-w-none"
 			commandProps={{ filter, loop: true }}
 		>
 			<CommandInput placeholder={placeholder} value={query} onValueChange={setQuery} />

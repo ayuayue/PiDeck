@@ -73,7 +73,8 @@ export function planIdleAgentRelease(tabs: AgentTab[], prevIdleSinceById: Readon
 	}
 	// 坏配置兜底（防止旧版本/手改的非法持久化值进来）：钳制到默认语义范围
 	const timeoutMs = normalizeTimeoutMs(options.timeoutMs);
-	const keepCount = Number.isFinite(options.keepCount) ? Math.max(1, Math.floor(options.keepCount)) : 5;
+	// 下限 0：极简模式要求一个不留。正在看的会话已在上面豁免，不进 candidates。
+	const keepCount = Number.isFinite(options.keepCount) ? Math.max(0, Math.floor(options.keepCount)) : 5;
 
 	// 1. 剔除已退出/消失的 agent 的计时
 	const liveIds = new Set(tabs.map((tab) => tab.id));

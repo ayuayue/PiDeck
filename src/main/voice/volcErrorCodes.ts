@@ -53,3 +53,54 @@ export function boundVolcMessage(raw: string | undefined | null): string {
 export function volcFailureDetail(businessCode: string, message: string | undefined | null, logId: string): VoiceTranscriptionFailureDetail {
 	return { statusCode: businessCode, message: boundVolcMessage(message), logId };
 }
+
+const NOT_GRANTED_PATTERN = /requested resource not granted|45000030/i;
+const BUSINESS_CODE_PATTERN = /45000\d{3}/;
+
+export type VolcHandshakeFailure = {
+	error: VoiceTranscriptionErrorCode;
+	httpStatus?: number;
+	detail?: VoiceTranscriptionFailureDetail;
+};
+
+/**
+ * 流式握手被拒时的分类。内建 WebSocket 丢掉非 101 响应的状态和正文，
+ * 调用方要把探测到的 `{ httpStatus, body }` 传进来；没有状态码才是真正的网络失败。
+ * 403 正文里的 `requested resource not granted` 就是 45000030，不能再报成连不上或 Key 无效。
+ */
+export function classifyVolcHandshakeFailure(value: unknown): VolcHandshakeFailure {
+	if (!value || typeof value !== "object") return { error: "network" };
+	const httpStatus = Reflect.get(value, "httpStatus");
+	const body = Reflect.get(value, "body");
+	if (typeof httpStatus !== "number" || httpStatus === 101) return { error: "network" };
+	const text = typeof body === "string" ? body : "";
+	const businessCode = text.match(BUSINESS_CODE_PATTERN)?.[0] ?? "";
+	const message = extractHandshakeMessage(text);
+	if (NOT_GRANTED_PATTERN.test(text) || businessCode === VOLC_CODE_RESOURCE_NOT_GRANTED) {
+		return { error: "notGranted", httpStatus, detail: volcFailureDetail(businessCode || VOLC_CODE_RESOURCE_NOT_GRANTED, message, "") };
+	}
+	if (httpStatus === 401 || httpStatus === 403) {
+		return { error: "invalidKey", httpStatus, detail: message || businessCode ? volcFailureDetail(businessCode, message, "") : undefined };
+	}
+	if (httpStatus === 400) {
+		return { error: "invalidRequest", httpStatus, detail: message || businessCode ? volcFailureDetail(businessCode, message, "") : undefined };
+	}
+	const error = classifyVolcFailure(businessCode, httpStatus);
+	return { error, httpStatus, detail: message || businessCode ? volcFailureDetail(businessCode, message, "") : undefined };
+}
+
+function extractHandshakeMessage(body: string): string {
+	const trimmed = body.trim();
+	if (!trimmed) return "";
+	try {
+		const parsed: unknown = JSON.parse(trimmed);
+		if (!parsed || typeof parsed !== "object") return trimmed;
+		const error = Reflect.get(parsed, "error");
+		const message = Reflect.get(parsed, "message");
+		if (typeof error === "string") return error;
+		if (typeof message === "string") return message;
+		return trimmed;
+	} catch {
+		return trimmed;
+	}
+}

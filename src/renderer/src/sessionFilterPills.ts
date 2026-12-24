@@ -15,7 +15,7 @@ import type { AgentBackend, SessionSource } from "../../shared/types";
 export type SessionFilterPill = SessionSource | "dsh" | "acp" | "imagegen";
 
 /** 类别渲染顺序：来源顺序不变，dsh/acp/imagegen 追加在末尾（视觉上不打断既有布局）。 */
-export const SESSION_FILTER_PILLS: readonly SessionFilterPill[] = ["pi", "codex", "claude", "qoder", "opencode", "zcode", "workbuddy", "codebuddy", "cursor", "kimi", "kimiwork", "minimax", "dsh", "acp", "imagegen"];
+export const SESSION_FILTER_PILLS: readonly SessionFilterPill[] = ["pi", "codex", "claude", "qoder", "opencode", "zcode", "workbuddy", "codebuddy", "cursor", "kimi", "kimiwork", "minimax", "doubaowork", "dsh", "acp", "imagegen"];
 
 /** 字符串是否为合法的过滤类别（持久化数据校验用）。 */
 export function isSessionFilterPill(value: unknown): value is SessionFilterPill {

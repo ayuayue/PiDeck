@@ -4,6 +4,7 @@ import { sortModelRows } from "../../../shared/modelOrder";
 import type { ModelItem } from "./configTypes";
 
 export type { FetchedModel };
+export { isChatModel } from "../../../shared/modelType";
 
 /**
  * 根据从 API 拉取的模型列表和用户选中项，生成待新增的 ModelItem 列表。

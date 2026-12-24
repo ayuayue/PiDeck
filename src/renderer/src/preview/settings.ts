@@ -122,6 +122,8 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 		idleAgentAutoRelease: true,
 		idleAgentKeepCount: 1,
 		idleAgentTimeoutMin: 5,
+		// 极简模式默认关：与 SettingsStore 默认一致，预览壳不叠加覆盖
+		liteMode: false,
 		// CUA 默认关闭：预览壳与主进程 SettingsStore 默认保持一致
 		cuaEnabled: false,
 		cuaAutoApprove: true,
@@ -198,12 +200,32 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 
 		settings: {
 			get: async (): Promise<AppSettings> => ({ ...previewSettings }),
+			getRaw: async (): Promise<AppSettings> => ({ ...previewSettings }),
 			update: async (patch): Promise<AppSettings> => {
 				previewSettings = { ...previewSettings, ...patch };
 				return { ...previewSettings };
 			},
 			restartWebService: async () => undefined,
 			mobilePairing: async () => ({ state: "disabled" as const, devices: [] }),
+			remoteComputers: async () => [],
+			pairRemoteComputer: async () => {
+				throw new Error("preview");
+			},
+			removeRemoteComputer: async () => false,
+			remoteComputerState: async () => {
+				throw new Error("preview");
+			},
+			remoteComputerMessages: async () => {
+				throw new Error("preview");
+			},
+			remoteComputerPrompt: async () => {
+				throw new Error("preview");
+			},
+			openRemoteComputerStream: async () => {
+				throw new Error("preview");
+			},
+			closeRemoteComputerStream: async () => false,
+			onRemoteComputerStream: () => () => undefined,
 			mobileApk: async () => ({ ready: false }),
 			pendingMobilePairingApproval: async () => null,
 			answerMobilePairingApproval: async () => false,

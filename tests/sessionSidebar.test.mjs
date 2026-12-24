@@ -423,8 +423,8 @@ test("narrow project tree keeps root names from losing avoidable width", () => {
 	// 根节点名称行保留宽度让位类，仅手动排序且未搜索时显示拖拽光标。
 	assert.match(projectTree, /"flex min-w-0 flex-1 select-none items-center gap-1 py-0 pr-1 text-left"/);
 	assert.match(projectTree, /canDragProjects && "cursor-grab active:cursor-grabbing"/);
-	// 无标题父块：工具行保持 px-1 pb-1 布局，不把名称向右推一档
-	assert.match(projectTree, /className="flex items-center justify-between px-1 pb-1"/);
+	// Chat 无标题父块：工具行保持 px-1 pb-1，sticky 附加样式不改变根名称可用宽度
+	assert.match(projectTree, /className=\{cn\("flex items-center justify-between px-1 pb-1", stickyHeader && stickyGroupHeaderClass\)\}/);
 });
 
 test("ProjectTree shows the project directory name like the dev reference", () => {
@@ -528,6 +528,12 @@ test("sidebar splits Chats/Projects by navTab without duplicating list logic", (
 	// controller 暴露 navTab + setNavTab
 	assert.match(controller, /navTab: SidebarNavTab;/);
 	assert.match(controller, /setNavTab: \(tab: SidebarNavTab\) => void/);
+	// 光学对齐：品牌行字标 x=40 与动作行（px-2 + 16px 图标 + gap-2）同一基准；分段图标同 16px。
+	const appSidebar = readFileSync("src/renderer/src/components/sidebar/AppSidebar.tsx", "utf8");
+	assert.match(appSidebar, /pl-\[max\(0\.9375rem,var\(--traffic-lights-width,0px\)\)\]/);
+	assert.match(appSidebar, /\[&_\.brand-lockup\]:gap-\[7px\]/);
+	assert.match(content, /className=\{ACTION_ROW_CLASS\}/);
+	assert.match(content, /className="size-4 shrink-0"/);
 });
 
 test("分组隐藏覆盖运行时 agent 行，分组行展示运行状态", () => {
@@ -556,7 +562,8 @@ test("sidebar nav rail stretches its tabs across the full width", () => {
 	assert.match(content, /<TabsList[\s\S]{0,200}\[&>div\]:flex-1/);
 	assert.match(content, /<TabsList[\s\S]{0,200}\[&>div\]:min-w-0/);
 	// 三档 trigger 都要可收缩（min-w-0 + overflow-hidden），否则窄侧栏会被 nowrap 文案顶开。
-	assert.equal((content.match(/className=\{cn\("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs"/g) ?? []).length, 3);
+	// 图标 16px 与动作行同档，间距/内距收敛使三段与上方动作行共用同一光学尺度。
+	assert.equal((content.match(/className=\{cn\("w-full min-w-0 gap-1\.5 overflow-hidden px-1\.5 py-1 text-xs"/g) ?? []).length, 3);
 	// 文案截断兜底（窄侧栏 / 英文长标签）：标签必须在 truncate span 内，裸文本会溢出胶囊。
 	assert.equal((content.match(/<span className="truncate">\{t\("app\.sidebar(?:Active|Chats|Projects)"\)\}<\/span>/g) ?? []).length, 3);
 });

@@ -38,7 +38,7 @@ async function sendTurn(window: Page, text: string) {
 
 /** 时间线中某段文本的出现次数（去重断言用）。 */
 async function countOccurrences(window: Page, text: string): Promise<number> {
-	const contents = await window.locator(".message-timeline").allTextContents();
+	const contents = await window.locator(".message-timeline:visible").allTextContents();
 	return contents.join("\n").split(text).length - 1;
 }
 
@@ -106,9 +106,10 @@ test("edit: assistant text changes in place after stopping the live runtime", as
 	await sendTurn(window, "第二段问题");
 	await waitIdle(window);
 
-	// 编辑最后一条 assistant 回复：agent 运行中 → 「停止后编辑」确认 → 停止 → 改文件 → 重载
-	const lastTurn = timeline.locator(".turn-row").filter({ hasText: reply1 });
-	await lastTurn.getByTitle("编辑").click();
+	// 第一轮已是历史轮，悬停后操作栏才接收点击；保存时仍需确认停止 Agent。
+	const firstTurn = timeline.locator(".turn-row").filter({ hasText: reply1 });
+	await firstTurn.hover();
+	await firstTurn.getByTitle("编辑", { exact: true }).click();
 	const editArea = timeline.locator("textarea");
 	await expect(editArea).toBeVisible({ timeout: 10_000 });
 	await editArea.fill("这是修改后的回复内容");
@@ -128,7 +129,8 @@ test("resend: truncates the old turn and re-sends without duplicates", async ({ 
 	test.setTimeout(180_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	await startAgent(window);
-	const timeline = window.locator(".message-timeline");
+	// fork 后源 Tab 保留旧回复，截断和去重都只针对当前可见分支。
+	const timeline = window.locator(".message-timeline:visible");
 
 	await sendTurn(window, "重发第一段");
 	const reply2 = await sendTurn(window, "重发目标消息");

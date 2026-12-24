@@ -115,11 +115,23 @@ function createHarness(options = {}) {
 			if (sessionId !== entry.id || entry.noSession || entry.backend === "dsh" || entry.backend === "imagegen") return undefined;
 			if (entry.locator) return entry.locator;
 			if (!entry.filePath) return undefined;
-			return { kind: "local", environment: entry.environment, filePath: entry.filePath };
+			return {
+				kind: "local",
+				environment: entry.environment,
+				filePath: entry.filePath,
+			};
 		},
 		getLocalFilePath: (sessionId) => {
 			if (sessionId !== entry.id) return undefined;
-			const locator = entry.locator ?? (entry.filePath ? { kind: "local", environment: entry.environment, filePath: entry.filePath } : undefined);
+			const locator =
+				entry.locator ??
+				(entry.filePath
+					? {
+							kind: "local",
+							environment: entry.environment,
+							filePath: entry.filePath,
+						}
+					: undefined);
 			if (locator?.kind === "ssh") throw new Error("UNSUPPORTED_PROJECT_LOCATION");
 			return locator?.kind === "local" ? locator.filePath : undefined;
 		},
@@ -337,12 +349,25 @@ test("prompt-submitted listeners fire once per valid send (any entry point) and 
 
 // issue #370：pi 的 /fork 按旧分支 model_change 恢复模型，模型被删除/改名时只静默回落到默认模型。
 // 重发/编辑带着「在用户看到的模型上重试」的前置，必须核对而不是拿别的模型跑一圈。
-const FALLBACK_ENTRY = { model: { provider: "deepseek", modelId: "deepseek-v4.1-flash", modelName: "DeepSeek V4.1 Flash" } };
-const FALLBACK_RUNTIME = { provider: "HaoHao-GLM", modelId: "glm-5.3-flash", modelName: "GLM 5.3 Flash" };
+const FALLBACK_ENTRY = {
+	model: {
+		provider: "deepseek",
+		modelId: "deepseek-v4.1-flash",
+		modelName: "DeepSeek V4.1 Flash",
+	},
+};
+const FALLBACK_RUNTIME = {
+	provider: "HaoHao-GLM",
+	modelId: "glm-5.3-flash",
+	modelName: "GLM 5.3 Flash",
+};
 
 test("resend verification rejects the prompt when the runtime fell back to another model", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: FALLBACK_ENTRY, modelThinkingState: FALLBACK_RUNTIME });
+	const harness = createHarness({
+		entry: FALLBACK_ENTRY,
+		modelThinkingState: FALLBACK_RUNTIME,
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 
 	const result = await coordinator.send(prompt({ requireAppliedModel: true }));
@@ -359,7 +384,10 @@ test("resend verification rejects the prompt when the runtime fell back to anoth
 
 test("normal sends keep the 2026-09 downgrade policy instead of verifying the model", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: FALLBACK_ENTRY, modelThinkingState: FALLBACK_RUNTIME });
+	const harness = createHarness({
+		entry: FALLBACK_ENTRY,
+		modelThinkingState: FALLBACK_RUNTIME,
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 
 	const result = await coordinator.send(prompt());
@@ -370,7 +398,14 @@ test("normal sends keep the 2026-09 downgrade policy instead of verifying the mo
 
 test("resend verification passes when the runtime model matches the session selection", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: FALLBACK_ENTRY, modelThinkingState: { provider: "deepseek", modelId: "deepseek-v4.1-flash", modelName: "DeepSeek V4.1 Flash" } });
+	const harness = createHarness({
+		entry: FALLBACK_ENTRY,
+		modelThinkingState: {
+			provider: "deepseek",
+			modelId: "deepseek-v4.1-flash",
+			modelName: "DeepSeek V4.1 Flash",
+		},
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 
 	const result = await coordinator.send(prompt({ requireAppliedModel: true }));
@@ -410,7 +445,11 @@ test("session security override key = catalog session id, distinct from sessionP
 	// deckSessionId 必须等于 catalog 会话身份（UI 保存覆盖用的 key），而非文件路径。
 	assert.equal(createInput.deckSessionId, sessionId);
 	assert.equal(createInput.sessionPath, filePath);
-	assert.deepEqual(createInput.sessionLocator, { kind: "local", environment: "native", filePath });
+	assert.deepEqual(createInput.sessionLocator, {
+		kind: "local",
+		environment: "native",
+		filePath,
+	});
 	assert.notEqual(createInput.deckSessionId, createInput.sessionPath);
 });
 
@@ -426,7 +465,12 @@ test("SSH session locators activate on the remote session path and never write a
 		entry: {
 			status: "active",
 			filePath: "C:/stale/local/session.jsonl",
-			locator: { kind: "ssh", hostId: "host-a", remotePath, remoteSessionId: "remote-1" },
+			locator: {
+				kind: "ssh",
+				hostId: "host-a",
+				remotePath,
+				remoteSessionId: "remote-1",
+			},
 		},
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -444,6 +488,20 @@ test("SSH session locators activate on the remote session path and never write a
 	assert.deepEqual({ ...attachInput.remoteLocator }, { kind: "ssh", hostId: "host-a", remotePath });
 	assert.equal(harness.catalog.get("session-1").filePath, "C:/stale/local/session.jsonl", "本机 filePath 一个字节都不许被改写");
 });
+
+for (const backend of ["imagegen", "videogen"]) {
+	test(`${backend} activation cannot spawn or resurrect a pi runtime`, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const harness = createHarness({ entry: { backend } });
+		const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+
+		const result = await coordinator.activateRuntime("session-1");
+
+		assert.equal(result.ok, false);
+		assert.equal(harness.calls.create, 0);
+		assert.equal(harness.calls.attach, 0);
+	});
+}
 
 test("explicit activation creates a runtime that is bound to the requested Session", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
@@ -550,7 +608,10 @@ test("dispatch lease blocks restart, direct bind, and catalog scan until send se
 	assert.equal(
 		coordinator.attachCatalogRuntimes([
 			{
-				...catalogEntry({ status: "active", filePath: "C:/sessions/session-1.jsonl" }),
+				...catalogEntry({
+					status: "active",
+					filePath: "C:/sessions/session-1.jsonl",
+				}),
 				preview: "",
 				messageCount: 0,
 			},
@@ -597,7 +658,11 @@ test("stopRuntime 不被在途 prompt 回合的 dispatch lease 挡住：关闭�
 	const generation = coordinator.bindExistingAgent("session-1", "agent-1");
 	const sending = coordinator.send(prompt());
 	await started.promise;
-	const stopped = await coordinator.stopRuntime({ sessionId: "session-1", agentId: "agent-1", runtimeGeneration: generation });
+	const stopped = await coordinator.stopRuntime({
+		sessionId: "session-1",
+		agentId: "agent-1",
+		runtimeGeneration: generation,
+	});
 	assert.equal(stopped.ok, true);
 	assert.equal(harness.calls.stop, 1);
 	// lease 本身未被放宽：非 stop 路径（如重新绑定）仍被在途 dispatch 挡住，语义不变
@@ -636,7 +701,15 @@ test("stopAgentIfIdle 尊重在途 dispatch lease：自动回收跳过，手动 
 
 test("stopAgentIfIdle 只回收空闲 agent：running 即使无 lease 也不动，未绑定的空闲 agent 幂等直停", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const runningTab = { id: "agent-1", projectId: "project-1", cwd: "C:/project", title: "Session 1", status: "running", sessionId: "pi-session-1", createdAt: 1 };
+	const runningTab = {
+		id: "agent-1",
+		projectId: "project-1",
+		cwd: "C:/project",
+		title: "Session 1",
+		status: "running",
+		sessionId: "pi-session-1",
+		createdAt: 1,
+	};
 	const harness = createHarness({ tabs: [runningTab] });
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	coordinator.bindExistingAgent("session-1", "agent-1");
@@ -646,7 +719,14 @@ test("stopAgentIfIdle 只回收空闲 agent：running 即使无 lease 也不动�
 	assert.equal(harness.calls.stop, 0);
 	assert.ok(coordinator.getTarget("session-1"));
 	// 未绑定的空闲 agent：没有会话绑定也要能停（轮询可能先于绑定清理看到它）。
-	harness.tabs.push({ id: "orphan-1", projectId: "project-1", cwd: "C:/project", title: "Orphan", status: "idle", createdAt: 1 });
+	harness.tabs.push({
+		id: "orphan-1",
+		projectId: "project-1",
+		cwd: "C:/project",
+		title: "Orphan",
+		status: "idle",
+		createdAt: 1,
+	});
 	const orphan = await coordinator.stopAgentIfIdle("orphan-1");
 	assert.equal(orphan.ok, true);
 	assert.equal(orphan.value, undefined);
@@ -681,7 +761,13 @@ test("a stopped agent preserves its explicit timeout reason without returning a 
 	const harness = createHarness({
 		sender: async () => {
 			harness.tabs[0].status = "error";
-			return { accepted: false, delivery: "unknown", error: "timeout", i18nKey: "acp.turnTimeout", i18nParams: { tool: "Codex CLI", minutes: "15" } };
+			return {
+				accepted: false,
+				delivery: "unknown",
+				error: "timeout",
+				i18nKey: "acp.turnTimeout",
+				i18nParams: { tool: "Codex CLI", minutes: "15" },
+			};
 		},
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -1098,16 +1184,30 @@ test("attaches catalog runtimes by full origin identity", () => {
 
 test("a Codex wait response needs a current ACP binding and a live choice, without occupying the Ask queue", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ tabs: [{ id: "agent-a", status: "running", backend: "acp", createdAt: 1 }] });
+	const harness = createHarness({
+		tabs: [{ id: "agent-a", status: "running", backend: "acp", createdAt: 1 }],
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
-	const input = { sessionId: "session-1", agentId: "agent-a", runtimeGeneration, requestId: "codex-wait-current", response: { confirmed: true } };
+	const input = {
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration,
+		requestId: "codex-wait-current",
+		response: { confirmed: true },
+	};
 	const calls = [];
 	harness.agents.sendUIResponse = async (...args) => {
 		calls.push(args);
 		return { accepted: args[1] === "codex-wait-current" };
 	};
-	await assert.rejects(coordinator.respondToUi({ ...input, runtimeGeneration: runtimeGeneration + 1 }), /binding changed/);
+	await assert.rejects(
+		coordinator.respondToUi({
+			...input,
+			runtimeGeneration: runtimeGeneration + 1,
+		}),
+		/binding changed/,
+	);
 	await assert.rejects(coordinator.respondToUi({ ...input, sessionId: "session-2" }), /binding changed/);
 	assert.equal(calls.length, 0);
 	await coordinator.respondToUi(input);
@@ -1176,11 +1276,18 @@ test("SSH locators no longer suppress a bound runtime's events and UI responses"
 	// 压掉它会让远端会话卡在无人应答的提问上；身份校验仍然只认 binding（sessionId + agentId +
 	// runtimeGeneration），所以「旧 runtime 的迟到结果」这条真实风险仍由 generation 判据挡住。
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }] });
+	const harness = createHarness({
+		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
 	await harness.catalog.update("session-1", {
-		locator: { kind: "ssh", hostId: "host-a", remotePath: "/srv/repo/session.jsonl", remoteSessionId: "remote-1" },
+		locator: {
+			kind: "ssh",
+			hostId: "host-a",
+			remotePath: "/srv/repo/session.jsonl",
+			remoteSessionId: "remote-1",
+		},
 	});
 
 	coordinator.observeRuntimeEvent({
@@ -1188,7 +1295,11 @@ test("SSH locators no longer suppress a bound runtime's events and UI responses"
 		agentId: "agent-a",
 		runtimeGeneration,
 		sourceChannel: "agents:ui-request",
-		payload: { requestId: "request-remote", method: "confirm", title: "Continue?" },
+		payload: {
+			requestId: "request-remote",
+			method: "confirm",
+			title: "Continue?",
+		},
 	});
 	assert.equal(coordinator.listPendingUiRequests().length, 1);
 	assert.deepEqual({ ...coordinator.getTarget("session-1") }, { sessionId: "session-1", agentId: "agent-a", runtimeGeneration });
@@ -1265,7 +1376,9 @@ test("batch Ask Question is accepted by the Session UI response gate", async () 
 		requestId: "batch-ui",
 		agentId: "agent-a",
 		runtimeGeneration: generation,
-		response: { value: JSON.stringify({ answers: [{ id: "runtime", value: "node" }] }) },
+		response: {
+			value: JSON.stringify({ answers: [{ id: "runtime", value: "node" }] }),
+		},
 	});
 
 	assert.equal(harness.calls.uiResponse, 1);
@@ -1348,8 +1461,22 @@ test("catalog 归并后 listRuntimes 不留旧 ID 的重复行（同一会话两
 	// 会话文件 → 渲染层把它们画成两行。归一化必须落到**读取路径**上（catalog 的别名表是权威）。
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		entry: catalogEntry({ id: "session-alive", filePath: "C:/sessions/child.jsonl", status: "active", mergedSessionIds: ["session-stale"] }),
-		tabs: [{ id: "agent-a", projectId: "project-1", cwd: "C:/project", status: "idle", sessionPath: "C:/sessions/child.jsonl", createdAt: 1 }],
+		entry: catalogEntry({
+			id: "session-alive",
+			filePath: "C:/sessions/child.jsonl",
+			status: "active",
+			mergedSessionIds: ["session-stale"],
+		}),
+		tabs: [
+			{
+				id: "agent-a",
+				projectId: "project-1",
+				cwd: "C:/project",
+				status: "idle",
+				sessionPath: "C:/sessions/child.jsonl",
+				createdAt: 1,
+			},
+		],
 	});
 	// catalog 声称 session-stale 已被 session-alive 吸收：主进程所有读取都走这个归一化
 	// （生产里 SessionCatalog.get 自己也先 resolveSessionId，桩这里补上同一语义）。
@@ -1376,11 +1503,34 @@ test("listRuntimes 跳过终态 agent，不因为惰性解绑把自己弄挂", (
 	// 遍历必须用无副作用的绑定读取，终态/已解绑的条目直接跳过。
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		entry: catalogEntry({ filePath: "C:/sessions/session-1.jsonl", status: "active" }),
-		extraEntries: [catalogEntry({ id: "session-2", filePath: "C:/sessions/session-2.jsonl", status: "active" })],
+		entry: catalogEntry({
+			filePath: "C:/sessions/session-1.jsonl",
+			status: "active",
+		}),
+		extraEntries: [
+			catalogEntry({
+				id: "session-2",
+				filePath: "C:/sessions/session-2.jsonl",
+				status: "active",
+			}),
+		],
 		tabs: [
-			{ id: "agent-live", projectId: "project-1", cwd: "C:/project", status: "idle", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 10 },
-			{ id: "agent-dead", projectId: "project-1", cwd: "C:/project", status: "error", sessionPath: "C:/sessions/session-2.jsonl", createdAt: 20 },
+			{
+				id: "agent-live",
+				projectId: "project-1",
+				cwd: "C:/project",
+				status: "idle",
+				sessionPath: "C:/sessions/session-1.jsonl",
+				createdAt: 10,
+			},
+			{
+				id: "agent-dead",
+				projectId: "project-1",
+				cwd: "C:/project",
+				status: "error",
+				sessionPath: "C:/sessions/session-2.jsonl",
+				createdAt: 20,
+			},
 		],
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -1488,7 +1638,11 @@ test("targeted runtime commands return the validated target and command value", 
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
-	const target = { sessionId: "session-1", agentId: "agent-a", runtimeGeneration };
+	const target = {
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration,
+	};
 	const [state, commands, compact, edited, deleted, resend, exported, aborted] = await Promise.all([
 		coordinator.getRuntimeState(target),
 		coordinator.listRuntimeCommands(target),
@@ -1516,7 +1670,15 @@ test("targeted runtime commands return the validated target and command value", 
 test("runtime message snapshots retain the validated Session target", () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		tabs: [{ id: "agent-a", projectId: "project-1", cwd: "C:/project", status: "idle", createdAt: 1 }],
+		tabs: [
+			{
+				id: "agent-a",
+				projectId: "project-1",
+				cwd: "C:/project",
+				status: "idle",
+				createdAt: 1,
+			},
+		],
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
@@ -1533,8 +1695,20 @@ test("runtime message snapshots fail closed when the runtime is replaced during 
 	let coordinator;
 	const harness = createHarness({
 		tabs: [
-			{ id: "agent-a", projectId: "project-1", cwd: "C:/project", status: "idle", createdAt: 1 },
-			{ id: "agent-b", projectId: "project-1", cwd: "C:/project", status: "idle", createdAt: 2 },
+			{
+				id: "agent-a",
+				projectId: "project-1",
+				cwd: "C:/project",
+				status: "idle",
+				createdAt: 1,
+			},
+			{
+				id: "agent-b",
+				projectId: "project-1",
+				cwd: "C:/project",
+				status: "idle",
+				createdAt: 2,
+			},
 		],
 		getMessages: (agentId) => {
 			assert.equal(agentId, "agent-a");
@@ -1571,7 +1745,9 @@ test("runtime model preference is not persisted when AgentManager fails", async 
 
 test("a runtime-state refresh failure does not turn an applied model selection into a command failure", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }] });
+	const harness = createHarness({
+		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
+	});
 	harness.agents.publishRuntimeState = async () => {
 		harness.calls.publishRuntimeState += 1;
 		throw new Error("Runtime refresh unavailable");
@@ -1631,7 +1807,12 @@ test("Pi model change persists the runtime model name and effective thinking lev
 	const harness = createHarness({
 		entry: { thinkingLevel: "max" },
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
-		modelThinkingState: { provider: "router9", modelId: "qd/qfmodel", modelName: "Pi runtime name", thinkingLevel: "high" },
+		modelThinkingState: {
+			provider: "router9",
+			modelId: "qd/qfmodel",
+			modelName: "Pi runtime name",
+			thinkingLevel: "high",
+		},
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
@@ -1655,7 +1836,12 @@ test("manual Pi thinking selection persists the effective runtime level", async 
 	const harness = createHarness({
 		entry: { thinkingLevel: "off" },
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
-		thinkingState: { provider: "openai", modelId: "gpt-test", modelName: "GPT", thinkingLevel: "high" },
+		thinkingState: {
+			provider: "openai",
+			modelId: "gpt-test",
+			modelName: "GPT",
+			thinkingLevel: "high",
+		},
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
@@ -1675,12 +1861,26 @@ test("model and thinking changes are serialized so their readbacks cannot race",
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
-		modelThinkingState: { provider: "router9", modelId: "qd/qfmodel", modelName: "runtime", thinkingLevel: "high" },
-		thinkingState: { provider: "router9", modelId: "qd/qfmodel", modelName: "runtime", thinkingLevel: "max" },
+		modelThinkingState: {
+			provider: "router9",
+			modelId: "qd/qfmodel",
+			modelName: "runtime",
+			thinkingLevel: "high",
+		},
+		thinkingState: {
+			provider: "router9",
+			modelId: "qd/qfmodel",
+			modelName: "runtime",
+			thinkingLevel: "max",
+		},
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
-	const target = { sessionId: "session-1", agentId: "agent-a", runtimeGeneration };
+	const target = {
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration,
+	};
 
 	await Promise.all([coordinator.setRuntimeModel(target, "router9", "qd/qfmodel"), coordinator.setRuntimeThinking(target, "max")]);
 
@@ -1710,7 +1910,11 @@ test("reselecting an already-applied model or thinking level skips duplicate run
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
-	const target = { sessionId: "session-1", agentId: "agent-a", runtimeGeneration };
+	const target = {
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration,
+	};
 
 	await coordinator.setRuntimeModel(target, "router9", "qd/qfmodel");
 	await coordinator.setRuntimeModel(target, "router9", "qd/qfmodel");
@@ -1730,7 +1934,11 @@ test("DSH model change preserves the recorded thinking preference", async () => 
 	const harness = createHarness({
 		entry: { backend: "dsh", thinkingLevel: "max" },
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
-		runtimeState: { provider: "jiyuan", modelId: "deepseek-v4-flash-0731", thinkingLevel: "high" },
+		runtimeState: {
+			provider: "jiyuan",
+			modelId: "deepseek-v4-flash-0731",
+			thinkingLevel: "high",
+		},
 	});
 	harness.agents.backend = "dsh";
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -1846,8 +2054,21 @@ test("DSH activation skips replaying a preference the host session already has",
 			model: { provider: "magpie", modelId: "group/free" },
 			thinkingLevel: "max",
 		},
-		tabs: [{ id: "agent-old", projectId: "project-1", cwd: "C:/project", title: "Session 1", status: "idle", createdAt: 1 }],
-		modelThinkingState: { provider: "magpie", modelId: "group/free", thinkingLevel: "max" },
+		tabs: [
+			{
+				id: "agent-old",
+				projectId: "project-1",
+				cwd: "C:/project",
+				title: "Session 1",
+				status: "idle",
+				createdAt: 1,
+			},
+		],
+		modelThinkingState: {
+			provider: "magpie",
+			modelId: "group/free",
+			thinkingLevel: "max",
+		},
 	});
 	harness.agents.backend = "dsh";
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -1871,8 +2092,21 @@ test("DSH activation still applies catalog preferences that differ from the host
 			model: { provider: "magpie", modelId: "group/auto" },
 			thinkingLevel: "max",
 		},
-		tabs: [{ id: "agent-old", projectId: "project-1", cwd: "C:/project", title: "Session 1", status: "idle", createdAt: 1 }],
-		modelThinkingState: { provider: "magpie", modelId: "group/free", thinkingLevel: "low" },
+		tabs: [
+			{
+				id: "agent-old",
+				projectId: "project-1",
+				cwd: "C:/project",
+				title: "Session 1",
+				status: "idle",
+				createdAt: 1,
+			},
+		],
+		modelThinkingState: {
+			provider: "magpie",
+			modelId: "group/free",
+			thinkingLevel: "low",
+		},
 	});
 	harness.agents.backend = "dsh";
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -1883,7 +2117,10 @@ test("DSH activation still applies catalog preferences that differ from the host
 	assert.ok(restarted);
 	assert.equal(harness.calls.setModel, 1, "模型不同必须应用");
 	assert.equal(harness.calls.setThinking, 1, "档位不同必须应用");
-	assert.deepEqual(harness.calls.setModelArgs[0], { provider: "magpie", modelId: "group/auto" });
+	assert.deepEqual(harness.calls.setModelArgs[0], {
+		provider: "magpie",
+		modelId: "group/auto",
+	});
 });
 
 test("pi model change keeps the recorded thinking level untouched", async () => {
@@ -1893,7 +2130,11 @@ test("pi model change keeps the recorded thinking level untouched", async () => 
 	const harness = createHarness({
 		entry: { thinkingLevel: "max" },
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
-		runtimeState: { provider: "openai", modelId: "gpt-test", thinkingLevel: "low" },
+		runtimeState: {
+			provider: "openai",
+			modelId: "gpt-test",
+			thinkingLevel: "low",
+		},
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
@@ -1911,7 +2152,11 @@ test("runtime permission preference persists only after the live agent applies i
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
-	const target = { sessionId: "session-1", agentId: "agent-a", runtimeGeneration };
+	const target = {
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration,
+	};
 
 	const failed = await coordinator.setRuntimePermission(target, "workspace-write");
 	assert.equal(failed.ok, false);
@@ -2009,7 +2254,17 @@ test("releaseRuntimeForDelete 推 detach：非侧栏入口删除后渲染层不�
 	// 侧栏删除路径自己清了渲染层状态，所以缺口只在 Web API / 自动化 / 扫描清理等入口暴露。
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		tabs: [{ id: "agent-a", projectId: "project-1", cwd: "C:/project", title: "Session", status: "idle", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }],
+		tabs: [
+			{
+				id: "agent-a",
+				projectId: "project-1",
+				cwd: "C:/project",
+				title: "Session",
+				status: "idle",
+				sessionPath: "C:/sessions/session-1.jsonl",
+				createdAt: 1,
+			},
+		],
 		stopAndWait: async () => true,
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -2049,7 +2304,11 @@ test("releaseRuntimeForDelete resolves after a bounded wait when the process exi
 		],
 		stopAndWait: async () => false,
 	});
-	const logger = { info: () => undefined, warn: (_scope, message) => warnings.push(message), error: () => undefined };
+	const logger = {
+		info: () => undefined,
+		warn: (_scope, message) => warnings.push(message),
+		error: () => undefined,
+	};
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender, logger);
 	coordinator.bindExistingAgent("session-1", "agent-a");
 	await coordinator.releaseRuntimeForDelete("session-1");
@@ -2129,7 +2388,10 @@ test("commandFailure classifies model-not-found as SESSION_MODEL_NOT_FOUND (not 
 test("catalog message mutation writes the file only after the runtime is stopped", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		entry: catalogEntry({ filePath: "C:/sessions/session-1.jsonl", status: "active" }),
+		entry: catalogEntry({
+			filePath: "C:/sessions/session-1.jsonl",
+			status: "active",
+		}),
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
@@ -2160,15 +2422,34 @@ test("catalog message mutation writes the file only after the runtime is stopped
 
 test("catalog image removal refuses live runtime and forwards a stopped session target", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: catalogEntry({ filePath: "C:/sessions/session-1.jsonl", status: "active" }), tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }] });
+	const harness = createHarness({
+		entry: catalogEntry({
+			filePath: "C:/sessions/session-1.jsonl",
+			status: "active",
+		}),
+		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
-	const imageTarget = { index: 1, expectedImageCount: 2, expectedHash: "a".repeat(64) };
+	const imageTarget = {
+		index: 1,
+		expectedImageCount: 2,
+		expectedHash: "a".repeat(64),
+	};
 	const live = await coordinator.removeCatalogMessageImage("session-1", "message-1", imageTarget, "entry-1");
 	assert.equal(live.ok, false);
 	assert.equal(live.error.code, "SESSION_RUNTIME_BUSY");
 	assert.equal(harness.calls.mutatePersisted.length, 0);
-	assert.equal((await coordinator.stopRuntime({ sessionId: "session-1", agentId: "agent-a", runtimeGeneration })).ok, true);
+	assert.equal(
+		(
+			await coordinator.stopRuntime({
+				sessionId: "session-1",
+				agentId: "agent-a",
+				runtimeGeneration,
+			})
+		).ok,
+		true,
+	);
 	assert.equal((await coordinator.removeCatalogMessageImage("session-1", "message-1", imageTarget, "entry-1")).ok, true);
 	assert.equal(harness.calls.mutatePersisted.length, 1);
 	assert.equal(harness.calls.mutatePersisted[0].operation, "remove-image");
@@ -2190,7 +2471,11 @@ test("catalog image removal rejects non-pi and anonymous sessions without writin
 test("catalog message mutation refuses DSH sessions", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		entry: catalogEntry({ backend: "dsh", dshSessionId: "dsh-1", status: "active" }),
+		entry: catalogEntry({
+			backend: "dsh",
+			dshSessionId: "dsh-1",
+			status: "active",
+		}),
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const result = await coordinator.deleteCatalogMessage("session-1", "message-1");
@@ -2277,7 +2562,10 @@ test("catalog message mutation on an SSH record fails closed when no remote writ
 test("a running SSH session refuses the mutation with zero remote commands (fail-closed)", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		entry: catalogEntry({ backend: "pi", locator: { kind: "ssh", hostId: "host-a", remoteSessionId: "remote-1" } }),
+		entry: catalogEntry({
+			backend: "pi",
+			locator: { kind: "ssh", hostId: "host-a", remoteSessionId: "remote-1" },
+		}),
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
 	});
 	let mutations = 0;
@@ -2300,7 +2588,11 @@ test("a running SSH session refuses the mutation with zero remote commands (fail
 	assert.equal(harness.calls.mutatePersisted.length, 0);
 
 	// 停掉之后同一条 ssh 记录就能写（拒绝只是运行期冲突规则，不是永久禁用）。
-	const stopped = await coordinator.stopRuntime({ sessionId: "session-1", agentId: "agent-a", runtimeGeneration: generation });
+	const stopped = await coordinator.stopRuntime({
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration: generation,
+	});
 	assert.equal(stopped.ok, true);
 	assert.equal(mutations, 0);
 	const afterStop = await coordinator.deleteCatalogMessage("session-1", "message-1");
@@ -2310,7 +2602,12 @@ test("a running SSH session refuses the mutation with zero remote commands (fail
 
 test("remote write failures map onto the session command error codes without leaking paths", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: catalogEntry({ backend: "pi", locator: { kind: "ssh", hostId: "host-a", remoteSessionId: "remote-1" } }) });
+	const harness = createHarness({
+		entry: catalogEntry({
+			backend: "pi",
+			locator: { kind: "ssh", hostId: "host-a", remoteSessionId: "remote-1" },
+		}),
+	});
 	const failing = (error) => new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender, undefined, undefined, () => ({ mutate: async () => Promise.reject(error) }));
 
 	// 远端上界（默认 256 KiB）与本机 32MB 不同：体积参数必须跟着错误走。
@@ -2346,7 +2643,12 @@ test("remote write failures map onto the session command error codes without lea
 
 test("local records keep the local file branch even when a remote write port is assembled", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: catalogEntry({ filePath: "C:/sessions/session-1.jsonl", status: "active" }) });
+	const harness = createHarness({
+		entry: catalogEntry({
+			filePath: "C:/sessions/session-1.jsonl",
+			status: "active",
+		}),
+	});
 	let mutations = 0;
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender, undefined, undefined, () => ({
 		mutate: async () => {
@@ -2471,7 +2773,15 @@ test("SESSION_FILE_TOO_LARGE 被映射为稳定错误码，且带上体积参数
 test("sessionFileSizeMb：字节换算成 MB，缺参时给保守默认不漏占位符", () => {
 	const { sessionFileSizeMb, bytesToMb } = compileModule("src/main/sessions/sessionFileSizeCopy.ts");
 	// 200MB 文件、32MB 上限
-	assert.deepEqual({ ...sessionFileSizeMb({ size: 200 * 1024 * 1024, limit: 32 * 1024 * 1024 }) }, { sizeMb: 200, limitMb: 32 });
+	assert.deepEqual(
+		{
+			...sessionFileSizeMb({
+				size: 200 * 1024 * 1024,
+				limit: 32 * 1024 * 1024,
+			}),
+		},
+		{ sizeMb: 200, limitMb: 32 },
+	);
 	// 向上取整：略超 1MB 显示 2MB（宁可略大也不显示 0MB 误导）
 	assert.equal(sessionFileSizeMb({ size: 1024 * 1024 + 1 }).sizeMb, 2);
 	assert.equal(bytesToMb(0), 0);
@@ -2507,7 +2817,10 @@ test("中英文案都提供 fileTooLarge 且带 sizeMb / limitMb 占位", () => 
 test("过大错误经协调器映射后能渲染出带体积的中文文案", () => {
 	const { sessionFileSizeMb } = compileModule("src/main/sessions/sessionFileSizeCopy.ts");
 	const i18n = compileModule("src/shared/i18n/mainProcessCopy.ts");
-	const params = sessionFileSizeMb({ size: 200 * 1024 * 1024, limit: 32 * 1024 * 1024 });
+	const params = sessionFileSizeMb({
+		size: 200 * 1024 * 1024,
+		limit: 32 * 1024 * 1024,
+	});
 	const render = (dict) => dict["sessionCommand.fileTooLarge"].replace(/\{(\w+)\}/g, (m, key) => String(params[key] ?? m));
 
 	const zh = render(i18n.mainProcessZhCN);
@@ -2523,12 +2836,19 @@ test("过大错误经协调器映射后能渲染出带体积的中文文案", ()
 test("catalog mutation returns success when runtime re-activates mid-write (file already persisted)", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({
-		entry: catalogEntry({ filePath: "C:/sessions/session-1.jsonl", status: "active" }),
+		entry: catalogEntry({
+			filePath: "C:/sessions/session-1.jsonl",
+			status: "active",
+		}),
 		tabs: [{ id: "agent-a", status: "idle", createdAt: 1 }],
 	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const generation = coordinator.bindExistingAgent("session-1", "agent-a");
-	const stopped = await coordinator.stopRuntime({ sessionId: "session-1", agentId: "agent-a", runtimeGeneration: generation });
+	const stopped = await coordinator.stopRuntime({
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration: generation,
+	});
 	assert.equal(stopped.ok, true);
 
 	// 模拟「写盘期间用户点发送重新激活」：桩执行时重新绑定运行实例，
@@ -2554,15 +2874,41 @@ function collectDetachedBindings(coordinator) {
 /** 绑定 session-1 → agent-a 的测试前置：catalog 有文件路径，agent 行按用例给状态。 */
 function bindTerminalHarness(tabs, logger) {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: catalogEntry({ filePath: "C:/sessions/session-1.jsonl", status: "active" }), tabs });
+	const harness = createHarness({
+		entry: catalogEntry({
+			filePath: "C:/sessions/session-1.jsonl",
+			status: "active",
+		}),
+		tabs,
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender, logger);
 	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
 	return { harness, coordinator, runtimeGeneration };
 }
 
 for (const [label, tabs] of [
-	["error 且进程已死", [{ id: "agent-a", status: "error", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]],
-	["closed", [{ id: "agent-a", status: "closed", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]],
+	[
+		"error 且进程已死",
+		[
+			{
+				id: "agent-a",
+				status: "error",
+				sessionPath: "C:/sessions/session-1.jsonl",
+				createdAt: 1,
+			},
+		],
+	],
+	[
+		"closed",
+		[
+			{
+				id: "agent-a",
+				status: "closed",
+				sessionPath: "C:/sessions/session-1.jsonl",
+				createdAt: 1,
+			},
+		],
+	],
 	["agent 已从列表消失", []],
 ]) {
 	test(`终态惰性解绑推 detach：${label}`, () => {
@@ -2581,13 +2927,27 @@ for (const [label, tabs] of [
 }
 
 test("live runtime 与「复活成功」的 error runtime 都不推 detach", () => {
-	const live = bindTerminalHarness([{ id: "agent-a", status: "idle", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]);
+	const live = bindTerminalHarness([
+		{
+			id: "agent-a",
+			status: "idle",
+			sessionPath: "C:/sessions/session-1.jsonl",
+			createdAt: 1,
+		},
+	]);
 	const liveDetached = collectDetachedBindings(live.coordinator);
 	assert.equal(live.coordinator.getTarget("session-1").agentId, "agent-a");
 	assert.deepEqual(liveDetached, []);
 
 	// 回复级错误（Issue #218）进程仍存活：先复活复用原进程，同样不得推 detach 把绑定打掉
-	const revived = bindTerminalHarness([{ id: "agent-a", status: "error", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]);
+	const revived = bindTerminalHarness([
+		{
+			id: "agent-a",
+			status: "error",
+			sessionPath: "C:/sessions/session-1.jsonl",
+			createdAt: 1,
+		},
+	]);
 	revived.harness.agents.reviveIfProcessAlive = (agentId) => {
 		const tab = revived.harness.tabs.find((candidate) => candidate.id === agentId);
 		if (!tab) return false;
@@ -2602,12 +2962,26 @@ test("live runtime 与「复活成功」的 error runtime 都不推 detach", () 
 test("闲置复原只接受「已绑定 + 无待答请求 + 进程存活」的 error agent", () => {
 	// 回复级错误（Issue #218）的进程仍活着，但 error 终态永不进入 idle，闲置释放器永远回收
 	// 不到它的进程。复原是不丢状态又能回到闲置生命周期的唯一入口，所以放行条件必须严格。
-	const unbound = bindTerminalHarness([{ id: "agent-a", status: "error", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]);
+	const unbound = bindTerminalHarness([
+		{
+			id: "agent-a",
+			status: "error",
+			sessionPath: "C:/sessions/session-1.jsonl",
+			createdAt: 1,
+		},
+	]);
 	unbound.harness.agents.reviveIfProcessAlive = () => true;
 	// 未绑定的 agentId（启动阶段就失败）：不复活
 	assert.equal(unbound.coordinator.reviveIdleErrorAgent("agent-other"), false);
 
-	const { harness, coordinator, runtimeGeneration } = bindTerminalHarness([{ id: "agent-a", status: "error", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]);
+	const { harness, coordinator, runtimeGeneration } = bindTerminalHarness([
+		{
+			id: "agent-a",
+			status: "error",
+			sessionPath: "C:/sessions/session-1.jsonl",
+			createdAt: 1,
+		},
+	]);
 	let revived = 0;
 	harness.agents.reviveIfProcessAlive = (agentId) => {
 		const tab = harness.tabs.find((candidate) => candidate.id === agentId);
@@ -2623,7 +2997,12 @@ test("闲置复原只接受「已绑定 + 无待答请求 + 进程存活」的 e
 		agentId: "agent-a",
 		runtimeGeneration,
 		sourceChannel: "agents:ui-request",
-		payload: { agentId: "agent-a", requestId: "request-ui", method: "confirm", title: "Continue?" },
+		payload: {
+			agentId: "agent-a",
+			requestId: "request-ui",
+			method: "confirm",
+			title: "Continue?",
+		},
 	});
 	assert.equal(coordinator.hasLiveRuntime("session-1"), true);
 	assert.equal(coordinator.reviveIdleErrorAgent("agent-a"), false);
@@ -2651,7 +3030,17 @@ test("detach 推送抛错不连带让查询失败（解绑发生在读写盘 IPC
 		warn: (scope, message, detail) => warns.push({ scope, message, detail }),
 		error: () => {},
 	};
-	const { coordinator, runtimeGeneration } = bindTerminalHarness([{ id: "agent-a", status: "closed", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }], logger);
+	const { coordinator, runtimeGeneration } = bindTerminalHarness(
+		[
+			{
+				id: "agent-a",
+				status: "closed",
+				sessionPath: "C:/sessions/session-1.jsonl",
+				createdAt: 1,
+			},
+		],
+		logger,
+	);
 	coordinator.setDetachedNotifier(() => {
 		throw new Error("webContents destroyed");
 	});
@@ -2661,7 +3050,15 @@ test("detach 推送抛错不连带让查询失败（解绑发生在读写盘 IPC
 	assert.equal(warns.length, 1);
 	assert.equal(warns[0].scope, "session-runtime");
 	assert.equal(warns[0].message, "Runtime detach notification failed");
-	assert.deepEqual({ ...warns[0].detail, error: undefined }, { sessionId: "session-1", agentId: "agent-a", runtimeGeneration, error: undefined });
+	assert.deepEqual(
+		{ ...warns[0].detail, error: undefined },
+		{
+			sessionId: "session-1",
+			agentId: "agent-a",
+			runtimeGeneration,
+			error: undefined,
+		},
+	);
 	// 沙箱内 Error 与本进程不是同一构造器，错误文本按 String(error) 形态断言
 	assert.match(String(warns[0].detail.error), /webContents destroyed/);
 });
@@ -2741,7 +3138,10 @@ test("cancelActivation 直接停掉启动中的进程（不必等握手超时）
 		backend: "acp",
 		createdAt: 1,
 	};
-	const harness = createHarness({ entry: { backend: "acp", acpToolId: "tool-claude", status: "draft" }, tabs: [starting] });
+	const harness = createHarness({
+		entry: { backend: "acp", acpToolId: "tool-claude", status: "draft" },
+		tabs: [starting],
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 
 	await coordinator.cancelActivation("session-1");
@@ -2758,7 +3158,9 @@ test("cancelActivation 直接停掉启动中的进程（不必等握手超时）
 
 test("context update blocks remount prewarm until the new tool is persisted", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: { backend: "acp", acpToolId: "tool-a" } });
+	const harness = createHarness({
+		entry: { backend: "acp", acpToolId: "tool-a" },
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const writing = deferred();
 	const commit = deferred();
@@ -2783,7 +3185,9 @@ test("context update blocks remount prewarm until the new tool is persisted", as
 
 test("queued context updates finish before a waiting prewarm and recover after failure", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
-	const harness = createHarness({ entry: { backend: "acp", acpToolId: "tool-a" } });
+	const harness = createHarness({
+		entry: { backend: "acp", acpToolId: "tool-a" },
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const release = deferred();
 	const first = coordinator.withRuntimeContextUpdate("session-1", async () => {
@@ -2807,7 +3211,10 @@ test("queued context updates finish before a waiting prewarm and recover after f
 test("context update cancels an in-flight old handshake before launching the target tool", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const handshake = deferred();
-	const harness = createHarness({ entry: { backend: "acp", acpToolId: "tool-a" }, createHold: handshake });
+	const harness = createHarness({
+		entry: { backend: "acp", acpToolId: "tool-a" },
+		createHold: handshake,
+	});
 	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
 	const oldPrewarm = coordinator.activateRuntime("session-1");
 	const update = coordinator.withRuntimeContextUpdate("session-1", async () => {

@@ -1,8 +1,9 @@
 import { recentSessionActivityAtom } from "../../atoms/recent-session-atoms";
 import { Ellipsis, Inbox, Link2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
-import { sessionRecordToSummary, sideChatHiddenIdSetAtom } from "../../atoms";
+import { projectInventoryByIdAtom, sessionRecordToSummary, sideChatHiddenIdSetAtom } from "../../atoms";
+import { computerScopeAtom } from "../../atoms/computer-scope-atom";
 import { sessionRuntimeUiByIdAtom } from "../../atoms/session-atoms";
 import { linkedSessionParentByChildIdAtom } from "../../atoms/linked-session-atoms";
 import { hasPendingAskForSession } from "../../utils/askUi";
@@ -19,6 +20,7 @@ import { SESSION_TAB_DRAG_MIME } from "../../utils/sessionSplitEdge";
 import { formatRelativeTime } from "../../utils/relativeTime";
 import { useSessionActivityAt } from "../../hooks/sidebar/useSessionActivityClock";
 import { LINKED_NEST_MAX_DEPTH, collectActiveSessionRows, collectRecentActivityRows, nestLinkedSessionRows } from "./activitySessionsModel";
+import { projectIdsInComputerScope } from "./computerScope";
 import { canCollapseVisible, growVisibleCount, resolveVisibleCount } from "../../../../shared/sidebarPaging";
 import { RecentSessionsSection } from "./RecentSessionsSection";
 import { SidebarStatusDot } from "./SidebarStatusDot";
@@ -58,7 +60,20 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 	// 因此不再按 isLiveRuntimeStatus 过滤——否则 error/closed 的失败会话会从活动页消失。
 	// 收集与排序规则在 activitySessionsModel（纯函数可单测），catalog 引用稳定时 memo 复用结果。
 	const sideChatIdSet = useAtomValue(sideChatHiddenIdSetAtom);
-	const liveRows = useMemo(() => collectActiveSessionRows(controller.catalog).filter((row) => !(row.record?.id && sideChatIdSet.has(row.record.id))), [controller.catalog, sideChatIdSet]);
+	// 活动页是跨项目的，但不跨电脑：选中某台远程电脑时，别的电脑上正在跑的会话不该混进来。
+	const computerScope = useAtomValue(computerScopeAtom);
+	const projectsById = useAtomValue(projectInventoryByIdAtom);
+	const projectsForScope = useMemo(() => {
+		const byId = new Map(controller.catalog.projects.map((project) => [project.id, project]));
+		for (const [projectId, project] of Object.entries(projectsById)) byId.set(projectId, project);
+		return byId;
+	}, [projectsById, controller.catalog.projects]);
+	const scopeIds = useCallback((projectIds: readonly string[]) => new Set(projectIdsInComputerScope(projectIds, projectsForScope, computerScope)), [projectsForScope, computerScope]);
+	const liveRows = useMemo(() => {
+		const rows = collectActiveSessionRows(controller.catalog).filter((row) => !(row.record?.id && sideChatIdSet.has(row.record.id)));
+		const allowed = scopeIds(rows.map((row) => row.projectId));
+		return rows.filter((row) => allowed.has(row.projectId));
+	}, [controller.catalog, sideChatIdSet, scopeIds]);
 	// 关联子会话挂到父会话行下面（父会话也在活动区时）；不在同一区的子会话原位不动、只标 ↳。
 	const linkedParentByChildId = useAtomValue(linkedSessionParentByChildIdAtom);
 	const nestedLiveRows = useMemo(
@@ -84,23 +99,24 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 	// 两种模式共用同一份「最近会话」收集逻辑：数据源是用户实际启动过的会话访问记录。
 	// 差异只在去重——本页渲染活动行时排除其中已出现的会话；简洁模式（recentOnly）不渲染
 	// 活动行，传空数组，否则正在运行的会话会在侧栏彻底消失。
+	const recentScopeIds = useMemo(() => scopeIds(recentActivity.map((entry) => entry.projectId)), [recentActivity, scopeIds]);
 	const recent = useMemo(
 		() =>
 			collectRecentActivityRows({
 				catalog: controller.catalog,
-				activity: sideChatIdSet.size > 0 ? recentActivity.filter((entry) => !sideChatIdSet.has(entry.sessionId)) : recentActivity,
+				activity: recentActivity.filter((entry) => !sideChatIdSet.has(entry.sessionId) && recentScopeIds.has(entry.projectId)),
 				activeRows: props.recentOnly ? [] : liveRows,
 				visibleCount: recentVisibleCount,
 			}),
-		[controller.catalog, liveRows, recentVisibleCount, recentActivity, props.recentOnly, sideChatIdSet],
+		[controller.catalog, liveRows, recentVisibleCount, recentActivity, props.recentOnly, sideChatIdSet, recentScopeIds],
 	);
 	// 只预热本页真正要渲染的行所属项目，不再扫描全部历史来填满「最近」（旧实现的后遗症）。
 	// 活动行要用各自项目的会话记录补标题，故非 recentOnly 时并上活动行所属项目。
 	const prewarmProjectIds = useMemo(() => {
-		const wanted = new Set(recentActivity.map((entry) => entry.projectId));
+		const wanted = scopeIds(recentActivity.map((entry) => entry.projectId));
 		if (!props.recentOnly) for (const row of liveRows) wanted.add(row.projectId);
 		return [...wanted].filter((id) => controller.catalog.projects.some((project) => project.id === id));
-	}, [recentActivity, liveRows, props.recentOnly, controller.catalog.projects]);
+	}, [recentActivity, liveRows, props.recentOnly, controller.catalog.projects, scopeIds]);
 	const ensureCatalogsLoaded = props.actions.sessions.ensureCatalogsLoaded;
 	// 每个项目只请求一次：动作引用可能随 App 每次渲染变化，若不记住已请求的项目，
 	// 失败/空结果项目会被反复重试，形成扫描请求风暴。重试交给项目刷新入口或重进活动页。

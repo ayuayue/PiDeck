@@ -210,6 +210,19 @@ test("mergeProviderDraft: 保留 oauth/authHeader/modelOverrides/自定义字段
 	assert.equal(json(merged.models), json([{ id: "m2" }]));
 });
 
+test("mergeProviderDraft: 保留 pi 1.11.0 的 imageModelOverrides / classifierModelOverrides 与模型 type/output 字段", () => {
+	const original = {
+		...originalWithAdvanced(),
+		imageModelOverrides: { img1: { cost: { imageOutput: 2.5 } } },
+		classifierModelOverrides: { cls1: { contextWindow: 32768 } },
+		models: [{ id: "shared" }, { type: "image", id: "shared", api: "pi-image", output: ["image"] }, { type: "classifier", id: "cls1", api: "typesafe-system-one", contextWindow: 32768 }],
+	};
+	const merged = mergeProviderDraft(original, { ...emptyDraft(), models: original.models });
+	assert.equal(json(merged.imageModelOverrides), json(original.imageModelOverrides));
+	assert.equal(json(merged.classifierModelOverrides), json(original.classifierModelOverrides));
+	assert.equal(json(merged.models), json(original.models));
+});
+
 test("mergeProviderDraft: 表单字段以草稿为准，空值删除字段", () => {
 	const merged = mergeProviderDraft(originalWithAdvanced(), { ...emptyDraft(), models: [] });
 	assert.ok(!("baseUrl" in merged));

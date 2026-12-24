@@ -736,6 +736,30 @@ test("create attach 从 list 投影取 host 标题（侧栏显示真实标题而
 	assert.deepEqual(titles, [["session-old-1", "打包的体积是否能优化一下呢"]], "标题初值应通知 catalog 同步");
 });
 
+test("restart 复用 host list 标题并同步 catalog，不回退到草稿名", async () => {
+	const { host, client, sessions } = makeFakeHost();
+	const titles = [];
+	const manager = new DshAgentManager(
+		host,
+		() => PROJECT,
+		undefined,
+		(dshSessionId, title) => titles.push([dshSessionId, title]),
+	);
+	const created = await manager.create({ projectId: "project-1", backend: "dsh", title: "Chat DSH" });
+	assert.equal(created.sessionId, "session-fake-1");
+	sessions.get(created.sessionId).projections = { asOfSeq: 10, values: { title: "host 已持久化的标题" } };
+	const restarted = await manager.restart(created.id);
+	assert.equal(restarted.sessionId, created.sessionId);
+	assert.equal(restarted.title, "host 已持久化的标题");
+	client.pushFrames(replayEventFrame(created.sessionId, event("session/title", 6, { title: "首条消息" })), replayEventFrame(created.sessionId, event("session/title", 10, { title: "host 已持久化的标题" })));
+	await flush();
+	assert.deepEqual(titles, [[created.sessionId, "host 已持久化的标题"]], "旧标题不能触发异步 catalog 写入");
+	client.pushFrames(replayEventFrame(created.sessionId, event("session/title", 11, { title: "较新的标题" })));
+	await flush();
+	assert.equal(restarted.title, "较新的标题");
+	assert.deepEqual(titles.at(-1), [created.sessionId, "较新的标题"]);
+});
+
 test("mux session/title 事件实时更新 tab 标题并通知 catalog 同步", async () => {
 	const { host } = makeFakeHost({
 		muxFrames: [sessionEventFrame("session-fake-1", event("session/title", 5, { title: "帮我看看这个报错" }))],

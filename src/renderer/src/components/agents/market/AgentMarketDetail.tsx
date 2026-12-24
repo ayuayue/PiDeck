@@ -37,7 +37,7 @@ export function AgentMarketDetail({ agent, selectionDefault, usePending, onClose
 	const usage = agent.usageCount > 0 ? t("agentMarket.usage", { count: agent.usageCount }) : t("agentMarket.neverUsed");
 
 	return (
-		<aside className="flex w-[320px] shrink-0 flex-col border-l border-border/40" aria-label={t("agentMarket.detailTitle")}>
+		<aside className="flex w-[var(--drawer-width)] shrink-0 flex-col border-l border-border/40" aria-label={t("agentMarket.detailTitle")}>
 			<header className="flex shrink-0 items-start justify-between gap-2 border-b border-border/40 px-4 py-3">
 				<div className="flex min-w-0 items-center gap-2">
 					<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-muted text-lg leading-none" aria-hidden="true">

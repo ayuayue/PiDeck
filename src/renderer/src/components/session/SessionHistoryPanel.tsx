@@ -262,7 +262,7 @@ export function SessionHistoryModal(props: {
 }) {
 	return (
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex max-h-[min(680px,calc(100vh-80px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-48px))]")}>
+			<DialogContent showCloseButton={false} className={cn("flex max-h-[min(680px,calc(100vh-80px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-var(--space-12)))]")}>
 				<DialogHeader className="flex-row items-center justify-between px-4 py-3">
 					<DialogTitle>{t("drawer.historyTitle")}</DialogTitle>
 					<DialogClose asChild>
@@ -274,9 +274,9 @@ export function SessionHistoryModal(props: {
 				<div className="truncate border-b border-border-subtle bg-bg-muted px-4 py-2 text-caption text-text-secondary" title={props.project.path}>
 					{props.project.path}
 				</div>
-				<div className="relative flex min-h-[320px] flex-1 flex-col overflow-hidden">
+				<div className="relative flex min-h-[var(--drawer-width)] flex-1 flex-col overflow-hidden">
 					{props.loading ? (
-						<div className="grid min-h-[320px] place-items-center content-center gap-3 text-body text-text-tertiary">
+						<div className="grid min-h-[var(--drawer-width)] place-items-center content-center gap-3 text-body text-text-tertiary">
 							<div className="loader animate-pideck-spin" />
 							<span>{t("drawer.historyLoading")}</span>
 						</div>

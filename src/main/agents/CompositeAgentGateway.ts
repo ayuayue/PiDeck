@@ -313,6 +313,10 @@ export class CompositeAgentGateway implements SessionAgentGateway {
 		return this.owner(agentId).sendUIResponse(agentId, requestId, response);
 	}
 
+	touchUIRequest(agentId: string, requestId: string): boolean {
+		return this.owner(agentId).touchUIRequest?.(agentId, requestId) ?? false;
+	}
+
 	notifyAskPending(agentId: string, sessionId: string, sessionTitle: string, question: string): void {
 		for (const gateway of this.gateways) {
 			if (gateway.list().some((tab) => tab.id === agentId)) {

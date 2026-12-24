@@ -64,7 +64,7 @@ export function NoticeDetailsDialog({ payload, onOpenChange }: { payload: Notice
 			    `[798px]`（`[`）排在 `lg`（`l`）之前 → 基础类反胜、弹窗被压回 512px。所以这里必须写成
 			    字母序在 `lg` 之后的形式（`min(...)`，`m` > `l`），与 ChangelogDialog / SettingsModal 同源。
 			    纯文本时代 512px 勉强够用，markdown 的代码块/表格更宽，故适度放宽（上限兜住窄视口）。 */}
-			<DialogContent className="sm:max-w-[min(798px,calc(100vw-48px))]" data-notice-details-dialog>
+			<DialogContent className="sm:max-w-[min(798px,calc(100vw-var(--space-12)))]" data-notice-details-dialog>
 				<DialogHeader>
 					<DialogTitle>{t("notice.detailsTitle")}</DialogTitle>
 				</DialogHeader>
