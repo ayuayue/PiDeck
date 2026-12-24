@@ -49,6 +49,17 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("label:导入所选 (1)");
   await app.waitUntil(() => app.texts().some((text) => text.includes("导入完成：成功 1 个")), { timeout: 4000 });
 
+  // 设置：外部 ACP 会话发现（session/list）→ 取消勾选第二个 → 导入选中项 → 重扫标记已导入
+  await app.press("扫描 ACP 会话");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("找到 2 个会话")), { timeout: 4000 });
+  expect(app.texts()).toContain("外部 ACP 会话一");
+  expect(app.texts()).toContain("外部 ACP 会话二");
+  await app.press("label:选择 ACP 会话 外部 ACP 会话二");
+  await app.waitUntil(() => app.shows("label:导入 ACP 会话 (1)"), { timeout: 4000 });
+  await app.press("label:导入 ACP 会话 (1)");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("ACP 导入完成：成功 1 个")), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("已导入"), { timeout: 4000 });
+
   // 关闭设置，打开 Git 面板：切换分支 → 两步确认丢弃单个文件 → 全部暂存 → 提交 → 干净
   await app.press("关闭设置");
   await app.waitUntil(() => !app.shows("label:关闭设置"));

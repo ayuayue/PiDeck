@@ -80,7 +80,7 @@ nsh-app/
 | Git 面板 | git 子进程 + 解析 | Rust `git.rs`：`git.status` / `git.diff` | 第一版只读完成；暂存/提交待 M2 |
 | 会话历史 | pi JSONL + ACP 归档 + DSH host | Rust `history.rs`：`sessions.history`（`filePath` 或 `archivePath`，支持 `beforeIndex` 向前分页） | pi 直连 + 新旧 ACP 归档已完成；分页已接入；DSH 待 M4 |
 | pi 会话运行时 | pi stdio RPC | Rust `chat.rs`：`pi --mode rpc --no-themes --offline --approve` 长进程 + 事件轮询 | 第一版已完成 |
-| 原生 ACP 运行时 | 外部 ACP CLI + 交互式审批 | Rust `acp.rs`：JSON-RPC over stdio（initialize/session/new/load/prompt/cancel），默认策略下发 `permission_request` 事件到前端确认卡片，用户选择后 `chat.permission` 回写；bypass/read-only 自动代答；归档 + registry 可恢复 | M1.8 已完成（交互式审批卡片与中止自动拒绝）；外部 session/list 发现待后续 |
+| 原生 ACP 运行时 | 外部 ACP CLI + 交互式审批 | Rust `acp.rs`：JSON-RPC over stdio（initialize/session/new/load/prompt/cancel），默认策略下发 `permission_request` 事件到前端确认卡片，用户选择后 `chat.permission` 回写；bypass/read-only 自动代答；归档 + registry 可恢复；`session/list` 外部会话发现与导入 | M1.8 已完成交互式审批；M1.10 已完成外部 session/list 发现/导入 |
 | 外部会话导入 | 各工具 catalog 转换 | Rust `imports.rs`：13 类来源只读扫描 → pi JSONL + `nsh-imports.json`；前端单页设置内扫描/筛选/导入/报告 | M1.7 已完成（13 类来源；7 类本机缺样本，需真实环境补验） |
 | 设置 | Electron settings 页 | Rust `settings.rs` 独立 `nsh-settings.json` + `SettingsModal.tsx` 单页桌面设置（通用/ACP 工具/导入/数据与索引/关于） | M1.7 已完成（旧版代理/备份/编辑器/通知等尚未支持项后置） |
 | 终端 PTY | `node-pty` | Rust `portable-pty` / conpty | M2 后续 |
@@ -103,9 +103,10 @@ nsh-app/
 | **M1.7 ACP 运行时、全量会话导入与单页设置** | Rust 原生 ACP 运行时（会话新建/恢复/续聊、流式事件、自动审批、归档）；18 个 ACP 预设与工具管理；13 类外部工具只读扫描与导入；单页桌面设置（5 分类）；标题栏齿轮与 `Ctrl+,` | 已完成 | `nsh check` 通过；`nsh test` 3/3；`cargo test` 17 passed / 4 ignored；ACP mock 往返与真实导入源 smoke 实跑通过；真实窗口验证设置 5 分类、预设添加/持久化、导入扫描（Codex 47 条）与索引状态 |
 | **M1.8 交互式审批与 Git 写操作** | ACP 默认审批在聊天内弹出确认卡片（允许本次/始终允许/拒绝），`chat.permission` 回写 JSON-RPC；中止自动拒绝挂起请求；Git 单文件/全部暂存、取消暂存、提交（含无提交仓库回退）；Git 面板默认停留在变更列表（不自动选中首个 diff） | 已完成 | `nsh check` 通过；`nsh test` 5/5（App 3、Palette 1、Features 1）；`cargo test` 18 passed / 4 ignored；ACP mock 往返 smoke 覆盖 `permission_request → 用户响应 → permission_resolved → settled`；Git 临时仓库单测覆盖暂存/取消暂存/提交/空消息拒绝；无头 Features 测试覆盖审批卡片点按、设置分类、ACP 预设添加、导入扫描/导入、全部暂存/提交；真实窗口验证 Git 面板正常渲染 |
 | **M1.9 Git 分支切换与丢弃改动** | 本地分支列表与切换（`git for-each-ref` / `git checkout <branch>`，校验分支存在与参数合法性）；丢弃工作区改动（已跟踪 `git restore --worktree`、未跟踪 `git clean -f -d`）；UI 分支下拉面板与两步确认丢弃按钮（列表行 + diff 视图头部） | 已完成 | Rust 临时仓库单测覆盖分支列举/切换/非法分支拒绝、已跟踪恢复/未跟踪删除/无可丢弃改动报错；Features 无头测试覆盖切换 main→nsh、两步确认丢弃、剩余文件全部暂存并提交；`nsh check` 与 `cargo test` 18 passed / 4 ignored 全绿 |
-| **M2 工作台补齐** | 文件监听自动刷新、Git 丢弃改动/分支管理/推送、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交） | 终端与其余写操作未开工 |
+| **M1.10 外部 ACP session/list 发现与导入** | `acp.rs` 轻量发现进程（分页 `session/list`、协议/能力校验、项目 cwd 过滤、去重、错误隔离）与 registry 导入（稳定 id、原 cwd 续聊、重复补全）；`acp.discover`/`acp.importSessions` 路由；设置 → 会话导入「外部 ACP 会话」卡片（扫描/勾选/导入/报告/已导入标记）；`session/load` 使用会话原始 cwd | 已完成 | `cargo test` 20 passed / 5 ignored（新增时间戳/cwd/导入 registry 单测与 `acp_discovery_mock_smoke` 实跑通过）；`nsh check` 通过；`nsh test Features.test.tsx` 覆盖扫描→取消勾选→导入→重扫已导入；真实窗口尚未单独截屏 |
+| **M2 工作台补齐** | 文件监听自动刷新、Git 丢弃改动/分支管理/推送、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git + 暂存/提交/分支/丢弃单文件） | 终端与其余写操作未开工 |
 | **M3 写路径与设置** | 模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 部分完成（设置与 ACP 工具管理已在 M1.7 完成） | 其余写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
-| **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
+| **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 交互式审批 + 外部 session/list 发现导入 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
 | **M5 增强面** | 内置浏览器/预览、文件图标、快捷键体系、移动端评估 | 待开工 | 与旧版逐项对照验收；性能与内存基线达标 |
 | **M6 打包发布** | `nsh package` 各平台安装包、签名/公证复用、GitHub Actions 触发、更新器、崩溃上报；移除 Electron 树 | 部分完成（安装包 + CI；更新器/崩溃上报/移除旧树待办） | 安装包可覆盖升级；旧数据迁移一次性完成且有回退；CI 门禁切换 |
 
@@ -175,3 +176,9 @@ nsh-app/
   - 安装包不捆绑 pi/Node；首次 mac 公证与 Linux/arm64 构建尚需在 GitHub Actions 实跑一次验收。
   - 内容索引当前为内存全文扫描 + JSON 缓存；后续可升级 SQLite FTS、分词与标题/时间加权，并补充工作区单元测试与多设备同步。
   - M1.9 后续：Git 写操作已支持暂存/取消暂存/提交/切换本地分支/丢弃单文件工作区改动，尚未支持丢弃全部改动、新建/删除分支、远程分支、推送/拉取/合并；交互式审批卡片与设置/导入/Git 写操作已由 `Features.test.tsx` 无头端到端覆盖，仍待真实窗口用 mock ACP 工具逐键点按与真实 dirty 仓库截屏。命令面板过滤已由 `Palette.test.tsx` 证明在正常输入事件下有效（此前真实窗口 SendKeys 键入未触发 change 事件属输入模拟限制）。
+- **M1.10 外部 ACP 会话发现与导入**：
+  - **发现**：`acp.rs` 新增轻量 `DiscoveryProc` 与 `discover_sessions`：启动已启用标准 ACP 工具（`protocol="acp"`）执行 `initialize` + 分页 `session/list`（最多 100 页/每页 1000 条，cursor 非空 ≤8192 且不重复）；要求 `protocolVersion=1`、`loadSession=true` 与 `sessionCapabilities.list`；只保留 `cwd` 属于项目目录（含子目录，canonicalize + 路径归一化/Windows 小写前缀）且 `sessionId` 非空 ≤1024 的会话，按 `sessionId` 去重；时间戳支持 ISO8601 字符串与数字（秒/毫秒）；单工具错误收进 `errors` 不阻断其他工具。
+  - **导入**：`import_sessions` 校验项目目录与 `cwd` 范围，按 `toolId + acpSessionId` 查重（重复时补全空标题/空 cwd 并取最大 `updatedAt`，计入 `skipped`）；新会话以 FNV-1a 64 位稳定 id `acp-ext-<hex>` 登记进 ACP registry（`archive_path` 为空、`cwd` 保留原始目录、空标题回退 `ACP 会话 <前8位>`）；`spawn_engine` 恢复时使用 registry 记录的 `cwd` 调用 `session/load`，使导入会话可直接续聊。新增路由 `acp.discover` / `acp.importSessions` 与 `api.acpDiscover/acpImportSessions`。
+  - **UI**：设置 → 会话导入滚动区底部新增「外部 ACP 会话（session/list）」卡片，复用目标项目选择；支持扫描、逐条勾选、全选未导入/清空、批量导入、成功/跳过/失败报告、逐工具错误展示与已导入标记（`Each` key 包含导入状态以在重扫后刷新行）。
+  - **验证**：`cargo test` 20 passed / 5 ignored（新增 `parses_acp_timestamps_and_project_cwds`、`imports_discovered_sessions_into_registry`，`acp_discovery_mock_smoke` 实跑通过）；`nsh check` 通过；`nsh test Features.test.tsx` 覆盖扫描→取消勾选第二项→导入 1 项→重扫显示“已导入”；`App.test.tsx`、`Palette.test.tsx` 基线保持通过。
+  - **已知边界**：握手阶段仍忽略 `session/load` 的历史重放通知，导入会话在首次续聊并归档前本地时间线为空；`codex-app-server` 非标准协议不参与发现；未实现 codebuddy 磁盘头回退。

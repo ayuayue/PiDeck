@@ -4,12 +4,12 @@
 //! initialize → session/new（或 session/load 恢复）→ session/prompt 流式更新 →
 //! 审批代答 → 回合结算归档。进程即会话，切换会话时关闭旧进程。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -132,6 +132,8 @@ pub struct AcpSessionMeta {
     pub archive_path: String,
     #[serde(default)]
     pub model: String,
+    #[serde(default)]
+    pub cwd: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -218,7 +220,7 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
         "toolId": engine.tool.id,
         "toolName": engine.tool.name,
         "projectId": engine.project_id,
-        "cwd": engine.cwd,
+        "cwd": engine.session_cwd,
         "title": title,
         "createdAt": shared.created_at,
         "updatedAt": updated_at,
@@ -250,6 +252,7 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
+            cwd: engine.session_cwd.clone(),
         },
     );
     Ok(())
@@ -436,6 +439,7 @@ struct AcpEngine {
     id: u64,
     project_id: String,
     cwd: String,
+    session_cwd: String,
     session_key: String,
     tool: AcpToolConfig,
     state_dir: PathBuf,
@@ -1184,10 +1188,17 @@ fn spawn_engine(
         });
     }
 
+    let session_cwd = resume
+        .as_ref()
+        .map(|meta| meta.cwd.trim().to_owned())
+        .filter(|value| !value.is_empty() && Path::new(value).is_dir())
+        .unwrap_or_else(|| cwd.to_owned());
+
     let engine = Arc::new(AcpEngine {
         id: NEXT_ENGINE_ID.fetch_add(1, Ordering::Relaxed),
         project_id: project_id.to_owned(),
         cwd: cwd.to_owned(),
+        session_cwd: session_cwd.clone(),
         session_key: key_of(resume.as_ref().map(|m| m.id.as_str())),
         tool: tool.clone(),
         state_dir: state_dir.to_path_buf(),
@@ -1241,7 +1252,7 @@ fn spawn_engine(
         if load_supported {
             match engine.request(
                 "session/load",
-                json!({ "sessionId": meta.acp_session_id, "cwd": cwd, "mcpServers": [] }),
+                json!({ "sessionId": meta.acp_session_id, "cwd": session_cwd, "mcpServers": [] }),
                 HANDSHAKE_TIMEOUT,
             ) {
                 Ok(result) => {
@@ -1747,6 +1758,472 @@ pub fn close() -> Result<Value, String> {
     Ok(json!({ "ok": true }))
 }
 
+// ---------------------------------------------------------------------------
+// 外部 ACP 会话发现（session/list）与导入
+// ---------------------------------------------------------------------------
+
+const DISCOVERY_MAX_PAGES: usize = 100;
+const DISCOVERY_MAX_PAGE_SESSIONS: usize = 1000;
+const DISCOVERY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn path_form(text: &str) -> String {
+    let mut value = text.trim().replace('\\', "/");
+    if let Some(rest) = value.strip_prefix("//?/UNC/") {
+        value = format!("//{rest}");
+    } else if let Some(rest) = value.strip_prefix("//?/") {
+        value = rest.to_owned();
+    }
+    while value.len() > 1 && value.ends_with('/') {
+        value.pop();
+    }
+    #[cfg(windows)]
+    {
+        value = value.to_lowercase();
+    }
+    value
+}
+
+fn cwd_within_project(project: &str, cwd: &str) -> bool {
+    let cwd = cwd.trim();
+    if project.trim().is_empty() || cwd.is_empty() {
+        return false;
+    }
+    if let (Ok(project_path), Ok(cwd_path)) = (Path::new(project).canonicalize(), Path::new(cwd).canonicalize()) {
+        if cwd_path.starts_with(&project_path) {
+            return true;
+        }
+    }
+    let project_form = path_form(project);
+    let cwd_form = path_form(cwd);
+    !project_form.is_empty() && (cwd_form == project_form || cwd_form.starts_with(&format!("{project_form}/")))
+}
+
+fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
+    year -= if month <= 2 { 1 } else { 0 };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let yoe = year - era * 400;
+    let mp = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn parse_iso_ms(text: &str) -> Option<f64> {
+    let text = text.trim();
+    if text.len() < 19 || !text.is_ascii() {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' || (bytes[10] != b'T' && bytes[10] != b' ') || bytes[13] != b':' || bytes[16] != b':' {
+        return None;
+    }
+    let year: i64 = text.get(0..4)?.parse().ok()?;
+    let month: i64 = text.get(5..7)?.parse().ok()?;
+    let day: i64 = text.get(8..10)?.parse().ok()?;
+    let hour: i64 = text.get(11..13)?.parse().ok()?;
+    let minute: i64 = text.get(14..16)?.parse().ok()?;
+    let second: i64 = text.get(17..19)?.parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let mut idx = 19usize;
+    let mut frac = 0.0f64;
+    let mut scale = 0.1f64;
+    if idx < bytes.len() && bytes[idx] == b'.' {
+        idx += 1;
+        while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+            frac += (bytes[idx] - b'0') as f64 * scale;
+            scale *= 0.1;
+            idx += 1;
+        }
+    }
+    let mut offset_minutes = 0i64;
+    if idx < bytes.len() {
+        match bytes[idx] {
+            b'Z' | b'z' => {}
+            b'+' | b'-' => {
+                if bytes.len() < idx + 6 || bytes[idx + 3] != b':' {
+                    return None;
+                }
+                let oh: i64 = text.get(idx + 1..idx + 3)?.parse().ok()?;
+                let om: i64 = text.get(idx + 4..idx + 6)?.parse().ok()?;
+                let sign = if bytes[idx] == b'+' { 1 } else { -1 };
+                offset_minutes = sign * (oh * 60 + om);
+            }
+            _ => return None,
+        }
+    }
+    let days = days_from_civil(year, month, day);
+    let local_seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    let utc_ms = (local_seconds - offset_minutes * 60) as f64 * 1000.0 + (frac * 1000.0).round();
+    Some(utc_ms)
+}
+
+fn timestamp_ms(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => {
+            let raw = number.as_f64()?;
+            if !raw.is_finite() || raw < 0.0 {
+                return None;
+            }
+            Some(if raw < 100_000_000_000.0 { raw * 1000.0 } else { raw })
+        }
+        Value::String(text) => parse_iso_ms(text),
+        _ => None,
+    }
+}
+
+fn stable_hash(tool_id: &str, session_id: &str) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in tool_id.as_bytes().iter().chain([0u8].iter()).chain(session_id.as_bytes()) {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+struct DiscoveryProc {
+    child: Child,
+    stdin: ChildStdin,
+    rx: Receiver<Value>,
+    next_id: u64,
+    stderr_tail: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl DiscoveryProc {
+    fn spawn(tool: &AcpToolConfig, cwd: &Path) -> Result<Self, String> {
+        let mut cmd = build_process(tool, cwd)?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("无法启动 ACP 工具「{}」（{}）：{e}", tool.name, tool.command))?;
+        let stdin = child.stdin.take().ok_or_else(|| "无法连接 ACP stdin".to_owned())?;
+        let stdout = child.stdout.take().ok_or_else(|| "无法连接 ACP stdout".to_owned())?;
+        let stderr = child.stderr.take().ok_or_else(|| "无法连接 ACP stderr".to_owned())?;
+        let (tx, rx) = mpsc::channel::<Value>();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                if let Ok(value) = serde_json::from_str::<Value>(line) {
+                    if tx.send(value).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let stderr_tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
+        {
+            let stderr_tail = stderr_tail.clone();
+            std::thread::spawn(move || {
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                    let line = line.trim().to_owned();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let mut tail = stderr_tail.lock().unwrap();
+                    tail.push_back(line);
+                    while tail.len() > 20 {
+                        tail.pop_front();
+                    }
+                }
+            });
+        }
+        Ok(Self {
+            child,
+            stdin,
+            rx,
+            next_id: 1,
+            stderr_tail,
+        })
+    }
+
+    fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let payload = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let line = serde_json::to_string(&payload).map_err(|e| format!("序列化 ACP 请求失败：{e}"))?;
+        writeln!(self.stdin, "{line}").map_err(|e| format!("写入 ACP stdin 失败：{e}"))?;
+        self.stdin.flush().map_err(|e| format!("刷新 ACP stdin 失败：{e}"))?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return Err(format!("{method} 超时"));
+            };
+            if remaining.is_zero() {
+                return Err(format!("{method} 超时"));
+            }
+            match self.rx.recv_timeout(remaining) {
+                Ok(message) => {
+                    if message.get("id").and_then(Value::as_u64) == Some(id) {
+                        if let Some(error) = message.get("error") {
+                            let detail = error
+                                .get("message")
+                                .and_then(Value::as_str)
+                                .unwrap_or("未知错误");
+                            return Err(format!("{method} 失败：{detail}"));
+                        }
+                        return Ok(message.get("result").cloned().unwrap_or(Value::Null));
+                    }
+                    if message.get("method").is_some() && message.get("id").is_some() {
+                        let reply = json!({
+                            "jsonrpc": "2.0",
+                            "id": message.get("id").cloned().unwrap_or(Value::Null),
+                            "error": { "code": -32601, "message": "PiDeck 会话发现阶段不支持该方法" }
+                        });
+                        let _ = writeln!(self.stdin, "{}", reply);
+                        let _ = self.stdin.flush();
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => return Err(format!("{method} 超时")),
+                Err(RecvTimeoutError::Disconnected) => return Err(format!("{method} 失败：ACP 进程已退出")),
+            }
+        }
+    }
+
+    fn stderr_text(&self) -> String {
+        let tail = self.stderr_tail.lock().unwrap();
+        tail.iter().rev().take(6).cloned().collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n")
+    }
+
+    fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn discover_tool(project_dir: &Path, tool: &AcpToolConfig) -> Result<Vec<Value>, String> {
+    let mut proc = DiscoveryProc::spawn(tool, project_dir)?;
+    let result = (|| -> Result<Vec<Value>, String> {
+        let init = proc.request(
+            "initialize",
+            json!({
+                "protocolVersion": ACP_PROTOCOL_VERSION,
+                "clientCapabilities": {
+                    "fs": { "readTextFile": false, "writeTextFile": false },
+                    "terminal": false
+                },
+                "clientInfo": { "name": "PiDeck", "version": "0.1.0" }
+            }),
+            HANDSHAKE_TIMEOUT,
+        )?;
+        let version = init.get("protocolVersion").and_then(Value::as_u64).unwrap_or(0);
+        if version != ACP_PROTOCOL_VERSION {
+            return Err(format!("不支持的 ACP 协议版本：{version}"));
+        }
+        let caps = init.get("agentCapabilities").cloned().unwrap_or(Value::Null);
+        if caps.get("loadSession").and_then(Value::as_bool) != Some(true) {
+            return Err("该工具不支持 session/load，导入后无法续聊".to_owned());
+        }
+        let list_capability = caps.get("sessionCapabilities").and_then(|value| value.get("list"));
+        if list_capability.is_none() || list_capability == Some(&Value::Null) {
+            return Err("该工具未声明 session/list 能力，无法枚举外部会话".to_owned());
+        }
+        let project_text = project_dir.to_string_lossy().into_owned();
+        let mut sessions: Vec<Value> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut cursors: HashSet<String> = HashSet::new();
+        let mut cursor: Option<String> = None;
+        for _page in 0..DISCOVERY_MAX_PAGES {
+            let params = match cursor.as_ref() {
+                Some(value) => json!({ "cursor": value }),
+                None => json!({}),
+            };
+            let page = proc.request("session/list", params, DISCOVERY_REQUEST_TIMEOUT)?;
+            let Some(items) = page.get("sessions").and_then(Value::as_array) else {
+                return Err("session/list 返回缺少 sessions 数组".to_owned());
+            };
+            if items.len() > DISCOVERY_MAX_PAGE_SESSIONS {
+                return Err("session/list 分页条目过多".to_owned());
+            }
+            for raw in items {
+                let Some(session_id) = raw.get("sessionId").and_then(Value::as_str).map(str::trim) else {
+                    continue;
+                };
+                let cwd = raw.get("cwd").and_then(Value::as_str).unwrap_or("").trim();
+                if session_id.is_empty() || session_id.len() > 1024 || !cwd_within_project(&project_text, cwd) {
+                    continue;
+                }
+                if !seen.insert(session_id.to_owned()) {
+                    continue;
+                }
+                let title: String = raw
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .chars()
+                    .take(500)
+                    .collect();
+                sessions.push(json!({
+                    "sessionId": session_id,
+                    "cwd": cwd,
+                    "title": title,
+                    "createdAt": raw.get("createdAt").and_then(timestamp_ms),
+                    "updatedAt": raw.get("updatedAt").and_then(timestamp_ms),
+                }));
+            }
+            match page.get("nextCursor") {
+                None | Some(Value::Null) => return Ok(sessions),
+                Some(Value::String(next)) if !next.is_empty() && next.len() <= 8192 && !cursors.contains(next) => {
+                    cursors.insert(next.clone());
+                    cursor = Some(next.clone());
+                }
+                _ => return Err("session/list 返回了非法或重复的 cursor".to_owned()),
+            }
+        }
+        Err(format!("session/list 超过 {DISCOVERY_MAX_PAGES} 页上限，扫描不完整"))
+    })();
+    let tail = proc.stderr_text();
+    proc.stop();
+    result.map_err(|err| if tail.trim().is_empty() { err } else { format!("{err}\n{tail}") })
+}
+
+/// 扫描项目目录下的外部 ACP 会话元数据（不写 registry）。
+pub fn discover_sessions(state_dir: &Path, project_id: &str, project_cwd: &str, tool_id: Option<&str>) -> Result<Value, String> {
+    let project_dir = Path::new(project_cwd);
+    if project_cwd.trim().is_empty() || !project_dir.is_dir() {
+        return Err(format!("项目目录不存在：{project_cwd}"));
+    }
+    let settings = settings::load(state_dir);
+    if !settings.acp_enabled {
+        return Err("ACP 已在设置中关闭".to_owned());
+    }
+    let tools: Vec<AcpToolConfig> = if let Some(id) = tool_id.map(str::trim).filter(|value| !value.is_empty()) {
+        vec![find_tool(state_dir, id)?]
+    } else {
+        settings
+            .acp_tools
+            .into_iter()
+            .filter(|tool| tool.enabled && tool.protocol == "acp")
+            .collect()
+    };
+    if tools.is_empty() {
+        return Err("没有已启用的标准 ACP 工具，请先到设置 → ACP 工具添加".to_owned());
+    }
+    let registry = registry_load(state_dir);
+    let mut sessions: Vec<Value> = Vec::new();
+    let mut errors: Vec<Value> = Vec::new();
+    for tool in tools {
+        match discover_tool(project_dir, &tool) {
+            Ok(found) => {
+                for mut item in found {
+                    let session_id = item.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+                    let existing = registry
+                        .sessions
+                        .iter()
+                        .find(|meta| meta.tool_id == tool.id && meta.acp_session_id == session_id);
+                    if let Some(obj) = item.as_object_mut() {
+                        obj.insert("toolId".to_owned(), json!(tool.id));
+                        obj.insert("toolName".to_owned(), json!(tool.name));
+                        obj.insert("imported".to_owned(), json!(existing.is_some()));
+                        obj.insert("pideckId".to_owned(), json!(existing.map(|meta| meta.id.clone()).unwrap_or_default()));
+                    }
+                    sessions.push(item);
+                }
+            }
+            Err(message) => errors.push(json!({ "toolId": tool.id, "toolName": tool.name, "message": message })),
+        }
+    }
+    sessions.sort_by(|left, right| {
+        let left_time = left.get("updatedAt").and_then(Value::as_f64).or_else(|| left.get("createdAt").and_then(Value::as_f64)).unwrap_or(0.0);
+        let right_time = right.get("updatedAt").and_then(Value::as_f64).or_else(|| right.get("createdAt").and_then(Value::as_f64)).unwrap_or(0.0);
+        right_time.partial_cmp(&left_time).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    Ok(json!({ "projectId": project_id, "sessions": sessions, "errors": errors }))
+}
+
+/// 把发现的外部 ACP 会话登记进 NSH 的 ACP registry（保留原生 session/load 续聊能力）。
+pub fn import_sessions(
+    state_dir: &Path,
+    project_id: &str,
+    project_cwd: &str,
+    tool_id: &str,
+    sessions: &[Value],
+) -> Result<Value, String> {
+    if project_id.trim().is_empty() {
+        return Err("缺少目标项目".to_owned());
+    }
+    let project_dir = Path::new(project_cwd);
+    if project_cwd.trim().is_empty() || !project_dir.is_dir() {
+        return Err(format!("目标项目目录不存在：{project_cwd}"));
+    }
+    let tool = find_tool(state_dir, tool_id)?;
+    let mut registry = registry_load(state_dir);
+    let mut imported = 0usize;
+    let mut skipped = 0usize;
+    let mut failed = 0usize;
+    let mut errors: Vec<Value> = Vec::new();
+    for raw in sessions {
+        let session_id = raw.get("sessionId").and_then(Value::as_str).map(str::trim).unwrap_or("");
+        if session_id.is_empty() {
+            failed += 1;
+            errors.push(json!({ "sessionId": "", "error": "缺少 sessionId" }));
+            continue;
+        }
+        let cwd_raw = raw.get("cwd").and_then(Value::as_str).map(str::trim).unwrap_or("");
+        let cwd = if cwd_raw.is_empty() {
+            project_cwd.to_owned()
+        } else if cwd_within_project(project_cwd, cwd_raw) {
+            cwd_raw.to_owned()
+        } else {
+            failed += 1;
+            errors.push(json!({ "sessionId": session_id, "error": "会话工作目录不在目标项目内" }));
+            continue;
+        };
+        let now = now_ms();
+        let created_at = raw.get("createdAt").and_then(timestamp_ms).unwrap_or(now);
+        let updated_at = raw.get("updatedAt").and_then(timestamp_ms).unwrap_or(created_at);
+        let raw_title = raw.get("title").and_then(Value::as_str).map(str::trim).unwrap_or("");
+        let title = if raw_title.is_empty() {
+            format!("ACP 会话 {}", session_id.chars().take(8).collect::<String>())
+        } else {
+            raw_title.chars().take(500).collect()
+        };
+        if let Some(existing) = registry
+            .sessions
+            .iter_mut()
+            .find(|meta| meta.tool_id == tool_id && meta.acp_session_id == session_id)
+        {
+            if existing.title.trim().is_empty() || existing.title.starts_with("ACP 会话 ") {
+                existing.title = title;
+            }
+            if existing.cwd.trim().is_empty() {
+                existing.cwd = cwd;
+            }
+            existing.updated_at = existing.updated_at.max(updated_at);
+            skipped += 1;
+            continue;
+        }
+        let hash = stable_hash(tool_id, session_id);
+        let mut id = format!("acp-ext-{hash:016x}");
+        let mut suffix = 1u32;
+        while registry.sessions.iter().any(|meta| meta.id == id) {
+            id = format!("acp-ext-{hash:016x}-{suffix}");
+            suffix += 1;
+        }
+        registry.sessions.push(AcpSessionMeta {
+            id,
+            project_id: project_id.to_owned(),
+            title,
+            created_at,
+            updated_at,
+            tool_id: tool_id.to_owned(),
+            tool_name: tool.name.clone(),
+            acp_session_id: session_id.to_owned(),
+            archive_path: String::new(),
+            model: String::new(),
+            cwd,
+        });
+        imported += 1;
+    }
+    if imported > 0 {
+        registry_save(state_dir, &registry)?;
+    }
+    Ok(json!({ "ok": true, "imported": imported, "skipped": skipped, "failed": failed, "errors": errors }))
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -1762,6 +2239,149 @@ mod tests {
         assert_eq!(choose_permission_option(&options, "read-only").as_deref(), Some("no"));
         assert_eq!(choose_permission_option(&options, "bypass").as_deref(), Some("always"));
         assert_eq!(choose_permission_option(&options, "ask").as_deref(), Some("allow"));
+    }
+
+    #[test]
+    fn parses_acp_timestamps_and_project_cwds() {
+        assert_eq!(parse_iso_ms("1970-01-01T00:00:00Z"), Some(0.0));
+        assert_eq!(parse_iso_ms("2026-12-24T08:00:00+08:00"), parse_iso_ms("2026-12-24T00:00:00Z"));
+        assert_eq!(parse_iso_ms("2026-12-24T00:00:00.500Z"), Some(parse_iso_ms("2026-12-24T00:00:00Z").unwrap() + 500.0));
+        assert!(parse_iso_ms("not-a-date").is_none());
+        assert_eq!(timestamp_ms(&json!(1_760_000_000_000u64)), Some(1_760_000_000_000.0));
+        assert_eq!(timestamp_ms(&json!(1_760_000_000u64)), Some(1_760_000_000_000.0));
+        let root = std::env::temp_dir().join(format!("pideck-acp-cwd-{}", std::process::id()));
+        let sub = root.join("packages").join("app");
+        std::fs::create_dir_all(&sub).unwrap();
+        assert!(cwd_within_project(&root.to_string_lossy(), &root.to_string_lossy()));
+        assert!(cwd_within_project(&root.to_string_lossy(), &sub.to_string_lossy()));
+        assert!(!cwd_within_project(&sub.to_string_lossy(), &root.to_string_lossy()));
+        let other = std::env::temp_dir().join(format!("pideck-acp-cwd-other-{}", std::process::id()));
+        std::fs::create_dir_all(&other).unwrap();
+        assert!(!cwd_within_project(&root.to_string_lossy(), &other.to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn imports_discovered_sessions_into_registry() {
+        let dir = std::env::temp_dir().join(format!("pideck-acp-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = dir.join("project");
+        let state = dir.join("state");
+        let outside = dir.join("outside");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let tool = AcpToolConfig {
+            id: "mock".into(),
+            name: "Mock ACP".into(),
+            command: "node".into(),
+            args: vec![],
+            protocol: "acp".into(),
+            env: Default::default(),
+            permission_level: "ask".into(),
+            enabled: true,
+            preset_id: None,
+            homepage: None,
+            created_at: now_ms(),
+        };
+        let mut settings = settings::SettingsFile::default();
+        settings.acp_tools.push(tool);
+        settings.default_acp_tool_id = "mock".into();
+        settings::save(&state, &settings).unwrap();
+
+        let sessions = vec![
+            json!({ "sessionId": "external-1", "cwd": project.to_string_lossy(), "title": "外部会话一", "createdAt": "2026-12-24T00:00:00Z", "updatedAt": 1_766_000_000_000u64 }),
+            json!({ "sessionId": "external-2", "cwd": project.to_string_lossy(), "title": "", "createdAt": 1_766_000_000_000u64 }),
+            json!({ "sessionId": "external-outside", "cwd": outside.to_string_lossy(), "title": "越界会话" }),
+            json!({ "cwd": project.to_string_lossy(), "title": "缺少 ID" }),
+        ];
+        let first = import_sessions(&state, "p1", &project.to_string_lossy(), "mock", &sessions).unwrap();
+        assert_eq!(first["imported"], 2);
+        assert_eq!(first["failed"], 2);
+        let metas = registry_sessions(&state);
+        assert_eq!(metas.len(), 2);
+        assert!(metas.iter().any(|meta| meta.acp_session_id == "external-1" && meta.title == "外部会话一" && meta.project_id == "p1" && meta.tool_id == "mock" && meta.cwd == project.to_string_lossy()));
+        assert!(metas.iter().any(|meta| meta.acp_session_id == "external-2" && meta.title == "ACP 会话 external"));
+        assert!(metas.iter().all(|meta| meta.archive_path.is_empty() && meta.id.starts_with("acp-ext-")));
+
+        let again = import_sessions(&state, "p1", &project.to_string_lossy(), "mock", &sessions[..2]).unwrap();
+        assert_eq!(again["imported"], 0);
+        assert_eq!(again["skipped"], 2);
+        assert_eq!(registry_sessions(&state).len(), 2);
+        assert!(import_sessions(&state, "", &project.to_string_lossy(), "mock", &sessions[..1]).is_err());
+        assert!(import_sessions(&state, "p1", &project.to_string_lossy(), "missing-tool", &sessions[..1]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore]
+    fn acp_discovery_mock_smoke() {
+        let dir = std::env::temp_dir().join(format!("pideck-acp-discovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = dir.join("project");
+        let state = dir.join("state");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let script = dir.join("mock-discovery.js");
+        let source = r#"
+const readline = require('readline');
+const rl = readline.createInterface({ input: process.stdin });
+function send(obj) { process.stdout.write(JSON.stringify(obj) + '\n'); }
+rl.on('line', (line) => {
+  let m;
+  try { m = JSON.parse(line); } catch { return; }
+  if (m.method === 'initialize') {
+    send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } }, authMethods: [] } });
+    return;
+  }
+  if (m.method === 'session/list') {
+    if (!m.params || !m.params.cursor) {
+      send({ jsonrpc: '2.0', id: m.id, result: { sessions: [
+        { sessionId: 'ext-1', cwd: process.env.MOCK_PROJECT || process.cwd(), title: '外部会话一', updatedAt: '2026-12-24T00:00:00Z' },
+        { sessionId: 'outside', cwd: 'C:\\Windows', title: '外部目录' }
+      ], nextCursor: 'page-2' } });
+    } else if (m.params.cursor === 'page-2') {
+      send({ jsonrpc: '2.0', id: m.id, result: { sessions: [
+        { sessionId: 'ext-2', cwd: process.env.MOCK_PROJECT || process.cwd(), title: '外部会话二', createdAt: '2026-12-23T00:00:00Z' }
+      ] } });
+    } else {
+      send({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'bad cursor' } });
+    }
+    return;
+  }
+});
+"#;
+        std::fs::write(&script, source).unwrap();
+        let tool = AcpToolConfig {
+            id: "mock-disc".into(),
+            name: "Mock Discovery".into(),
+            command: "node".into(),
+            args: vec![script.to_string_lossy().into_owned()],
+            protocol: "acp".into(),
+            env: [("MOCK_PROJECT".to_owned(), project.to_string_lossy().into_owned())].into_iter().collect(),
+            permission_level: "ask".into(),
+            enabled: true,
+            preset_id: None,
+            homepage: None,
+            created_at: now_ms(),
+        };
+        let mut settings = settings::SettingsFile::default();
+        settings.acp_tools.push(tool);
+        settings::save(&state, &settings).unwrap();
+        let found = discover_sessions(&state, "p1", &project.to_string_lossy(), None).expect("discover");
+        let items = found["sessions"].as_array().unwrap();
+        assert_eq!(items.len(), 2, "discovery: {found}");
+        assert_eq!(found["errors"].as_array().map(|a| a.len()), Some(0));
+        assert!(items.iter().all(|item| item["toolId"] == "mock-disc" && item["imported"] == false));
+        let imported = import_sessions(&state, "p1", &project.to_string_lossy(), "mock-disc", items).unwrap();
+        assert_eq!(imported["imported"], 2, "import: {imported}");
+        let metas = registry_sessions(&state);
+        assert_eq!(metas.len(), 2);
+        assert!(metas.iter().all(|meta| meta.cwd == project.to_string_lossy()));
+        let again = discover_sessions(&state, "p1", &project.to_string_lossy(), None).expect("discover again");
+        assert!(again["sessions"].as_array().unwrap().iter().all(|item| item["imported"] == true));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

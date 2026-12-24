@@ -911,6 +911,19 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "acp.tools.update" => Ok(json!({ "ok": true, "tool": settings::update_tool(state_dir, &payload)? }).to_string()),
         "acp.tools.remove" => Ok(settings::remove_tool(state_dir, payload.get("id").and_then(Value::as_str).unwrap_or_default())?.to_string()),
+        "acp.discover" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let tool_id = payload.get("toolId").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(acp::discover_sessions(state_dir, project_id, &root_path.to_string_lossy(), tool_id)?.to_string())
+        }
+        "acp.importSessions" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let tool_id = payload.get("toolId").and_then(Value::as_str).unwrap_or_default();
+            let sessions = payload.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(acp::import_sessions(state_dir, project_id, &root_path.to_string_lossy(), tool_id, &sessions)?.to_string())
+        }
         "imports.sources" => Ok(imports::sources_payload(state_dir).to_string()),
         "imports.scan" => {
             let mut request = payload.clone();

@@ -20,7 +20,7 @@ import {
   Wrench,
   X,
 } from "nsh-icon-lucide";
-import type { AcpPresetInfo, AcpToolInfo, ImportReport, ImportScanResponse, ImportSessionSummary, ImportsSourcesResponse } from "./api";
+import type { AcpDiscoveryResponse, AcpImportReport, AcpPresetInfo, AcpToolInfo, ImportReport, ImportScanResponse, ImportSessionSummary, ImportsSourcesResponse } from "./api";
 import type { Palette } from "./theme";
 import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
@@ -310,6 +310,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const selectedPaths = signal<string[]>([]);
   const importReport = signal<ImportReport | null>(null);
   const importBusy = signal(false);
+  const acpScanState = signal<AcpDiscoveryResponse | null>(null);
+  const acpScanBusy = signal(false);
+  const acpSelected = signal<string[]>([]);
+  const acpImportBusy = signal(false);
+  const acpReport = signal<AcpImportReport | null>(null);
   const customPiDir = signal("");
   const kimiShareRoot = signal("");
 
@@ -469,12 +474,111 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   }
 
   function chooseImportProject(id: string) {
-    if (importBusy() || scanBusy()) return;
+    if (importBusy() || scanBusy() || acpScanBusy() || acpImportBusy()) return;
     importProjectId.set(id);
     scanState.set(null);
     selectedPaths.set([]);
     importReport.set(null);
+    acpScanState.set(null);
+    acpSelected.set([]);
+    acpReport.set(null);
     notice.set(null);
+  }
+
+  function acpSessionKey(item: { toolId: string; sessionId: string }) {
+    return `${item.toolId}:${item.sessionId}`;
+  }
+
+  async function scanAcpSessions() {
+    const projectId = importProjectId();
+    if (!projectId) {
+      flash("请先选择一个项目", "danger");
+      return;
+    }
+    if (acpScanBusy() || acpImportBusy()) return;
+    acpScanBusy.set(true);
+    notice.set(null);
+    acpReport.set(null);
+    try {
+      const res = await api.acpDiscover({ projectId });
+      acpScanState.set(res);
+      acpSelected.set(res.sessions.filter((item) => !item.imported).map((item) => acpSessionKey(item)));
+    } catch (e) {
+      acpScanState.set(null);
+      acpSelected.set([]);
+      flash(`扫描 ACP 会话失败：${errText(e)}`, "danger");
+    } finally {
+      acpScanBusy.set(false);
+    }
+  }
+
+  function toggleAcpSession(key: string) {
+    const current = acpSelected();
+    acpSelected.set(current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
+  }
+
+  function selectAllAcp(select: boolean) {
+    const list = (acpScanState()?.sessions ?? []).filter((item) => !item.imported);
+    acpSelected.set(select ? list.map((item) => acpSessionKey(item)) : []);
+  }
+
+  async function runAcpImport() {
+    const projectId = importProjectId();
+    if (!projectId) {
+      flash("请先选择一个项目", "danger");
+      return;
+    }
+    const chosenKeys = acpSelected();
+    const chosen = (acpScanState()?.sessions ?? []).filter((item) => !item.imported && chosenKeys.includes(acpSessionKey(item)));
+    if (chosen.length === 0) {
+      flash("没有需要导入的 ACP 会话", "info");
+      return;
+    }
+    if (acpImportBusy() || acpScanBusy()) return;
+    acpImportBusy.set(true);
+    notice.set(null);
+    const total: AcpImportReport = { ok: true, imported: 0, skipped: 0, failed: 0, errors: [] };
+    const toolIds = Array.from(new Set(chosen.map((item) => item.toolId)));
+    try {
+      for (const toolId of toolIds) {
+        const group = chosen.filter((item) => item.toolId === toolId);
+        try {
+          const report = await api.acpImportSessions({
+            projectId,
+            toolId,
+            sessions: group.map((item) => ({
+              sessionId: item.sessionId,
+              cwd: item.cwd,
+              title: item.title,
+              createdAt: item.createdAt ?? null,
+              updatedAt: item.updatedAt ?? null,
+            })),
+          });
+          total.imported += report.imported;
+          total.skipped += report.skipped;
+          total.failed += report.failed;
+          total.errors.push(...report.errors);
+        } catch (e) {
+          total.failed += group.length;
+          total.errors.push({ sessionId: toolId, error: errText(e) });
+        }
+      }
+      acpReport.set(total);
+      try {
+        const res = await api.acpDiscover({ projectId });
+        acpScanState.set(res);
+        acpSelected.set(res.sessions.filter((item) => !item.imported).map((item) => acpSessionKey(item)));
+      } catch {
+        // 导入后重扫失败不影响结果展示。
+      }
+      wb.refresh();
+      flash(
+        `已导入 ${total.imported} 个 ACP 会话${total.skipped ? `，跳过 ${total.skipped} 个` : ""}${total.failed ? `，失败 ${total.failed} 个` : ""}`,
+        total.failed > 0 ? "danger" : "success",
+      );
+    } finally {
+      acpImportBusy.set(false);
+    }
   }
 
   async function scanImports() {
@@ -1289,6 +1393,144 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       }}
                     </Each>
                   </If>
+
+                  {/* 外部 ACP 会话发现 */}
+                  <View style={{ marginTop: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: p.hairline, gap: 8 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.charcoal }}>外部 ACP 会话（session/list）</Text>
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, numberOfLines: 2 }}>
+                          扫描已启用的标准 ACP 工具在目标项目目录下的外部会话；导入后登记为 PiDeck ACP 会话，可通过 session/load 恢复续聊。
+                        </Text>
+                      </View>
+                      <Btn
+                        p={p}
+                        label={acpScanBusy() ? "正在扫描 ACP…" : "扫描 ACP 会话"}
+                        accessibilityLabel={acpScanBusy() ? "正在扫描 ACP 会话" : "扫描 ACP 会话"}
+                        icon={acpScanBusy() ? undefined : Search}
+                        small
+                        disabled={acpScanBusy() || acpImportBusy() || !importProjectId()}
+                        onPress={() => void scanAcpSessions()}
+                      />
+                    </View>
+
+                    <If when={!!acpReport()}>
+                      <View style={{ gap: 4, padding: 10, borderRadius: 8, backgroundColor: (acpReport()?.failed ?? 0) > 0 ? p.dangerBg : p.successBg }}>
+                        <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: (acpReport()?.failed ?? 0) > 0 ? p.danger : p.success }}>
+                          ACP 导入完成：成功 {acpReport()?.imported ?? 0} 个，跳过 {acpReport()?.skipped ?? 0} 个，失败 {acpReport()?.failed ?? 0} 个
+                        </Text>
+                        {(acpReport()?.errors ?? []).slice(0, 3).map((item) => (
+                          <Text style={{ fontSize: 11, lineHeight: 15, color: p.danger, numberOfLines: 2 }}>
+                            {item.sessionId || "未知会话"}：{item.error}
+                          </Text>
+                        ))}
+                      </View>
+                    </If>
+
+                    <If when={!!acpScanState()}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                          找到 {(acpScanState()?.sessions ?? []).length} 个会话 · 未导入 {(acpScanState()?.sessions ?? []).filter((item) => !item.imported).length} 个 · 已选 {acpSelected().length} 个
+                        </Text>
+                        <Btn p={p} label="全选未导入" small tone="ghost" onPress={() => selectAllAcp(true)} />
+                        <Btn p={p} label="清空" small tone="ghost" onPress={() => selectAllAcp(false)} />
+                        <Btn
+                          p={p}
+                          label={acpImportBusy() ? "正在导入 ACP…" : `导入 ACP 会话 (${acpSelected().length})`}
+                          accessibilityLabel={acpImportBusy() ? "正在导入 ACP 会话" : `导入 ACP 会话 (${acpSelected().length})`}
+                          tone="primary"
+                          small
+                          disabled={acpImportBusy() || acpScanBusy() || acpSelected().length === 0}
+                          onPress={() => void runAcpImport()}
+                        />
+                        <If when={acpImportBusy()}>
+                          <Spinner p={p} size={13} />
+                        </If>
+                      </View>
+                    </If>
+
+                    {(acpScanState()?.errors ?? []).length > 0 ? (
+                      <View style={{ gap: 4, padding: 10, borderRadius: 8, backgroundColor: p.warningBg }}>
+                        <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 600, color: p.warning }}>部分 ACP 工具扫描失败</Text>
+                        {(acpScanState()?.errors ?? []).map((item) => (
+                          <Text style={{ fontSize: 11, lineHeight: 15, color: p.charcoal, numberOfLines: 3 }}>
+                            {item.toolName}：{item.message}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null}
+
+                    <If when={!!acpScanState() && (acpScanState()?.sessions ?? []).length === 0 && (acpScanState()?.errors ?? []).length === 0}>
+                      <View style={{ paddingVertical: 16, alignItems: "center", gap: 4 }}>
+                        <Text style={{ fontSize: 12, lineHeight: 17, color: p.charcoal }}>没有发现属于当前项目目录的外部 ACP 会话</Text>
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>请确认目标项目目录正确，且对应 ACP 工具已添加并启用。</Text>
+                      </View>
+                    </If>
+
+                    <Each of={acpScanState()?.sessions ?? []} key={(item) => `${acpSessionKey(item)}:${item.imported}`}>
+                      {(entry) => {
+                        const item = entry();
+                        const checked = () => !item.imported && acpSelected().includes(acpSessionKey(item));
+                        const when = item.updatedAt ? relTime(item.updatedAt) : item.createdAt ? relTime(item.createdAt) : "未知时间";
+                        return (
+                          <View
+                            role="checkbox"
+                            focusable
+                            accessible
+                            accessibilityLabel={`选择 ACP 会话 ${item.title}`}
+                            onPress={() => {
+                              if (!item.imported && !acpImportBusy() && !acpScanBusy()) toggleAcpSession(acpSessionKey(item));
+                            }}
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "flex-start",
+                              gap: 10,
+                              padding: 10,
+                              borderRadius: 9,
+                              borderWidth: 1,
+                              borderColor: checked() ? p.accentBorder : p.hairline,
+                              backgroundColor: checked() ? p.accentSoft : p.paper,
+                              opacity: item.imported ? 0.72 : 1,
+                            }}
+                            hoverStyle={{ borderColor: p.hairlineBold }}
+                          >
+                            <View
+                              style={{
+                                width: 16,
+                                height: 16,
+                                marginTop: 1,
+                                borderRadius: 4,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                borderWidth: 1,
+                                borderColor: item.imported ? p.hairline : checked() ? p.ink : p.hairlineBold,
+                                backgroundColor: item.imported ? p.ash : checked() ? p.ink : p.canvas,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <If when={checked() || item.imported}>
+                                <Icon icon={Check} size={11} style={{ color: item.imported ? p.mist : p.paper }} />
+                              </If>
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item.title || "（无标题会话）"}</Text>
+                                <StatusPill p={p} status="outline" label={item.toolName} />
+                                <If when={item.imported}>
+                                  <StatusPill p={p} status="success" label="已导入" />
+                                </If>
+                              </View>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>{item.sessionId.slice(0, 12)}</Text>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{when}</Text>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item.cwd}</Text>
+                              </View>
+                            </View>
+                          </View>
+                        );
+                      }}
+                    </Each>
+                  </View>
                 </View>
               </Scroll>
             </View>

@@ -403,6 +403,7 @@ const fixturePresetBase: AcpPresetInfo[] = [
   },
 ];
 let importRecords = 0;
+const fixtureAcpImported = new Set<string>();
 let fixtureBranch = "nsh";
 let fixtureGitFiles: GitFile[] = [
   { path: "ui/AppShell.tsx", index: " ", worktree: "M", status: "M" },
@@ -559,6 +560,38 @@ const api: PideckApi = {
       failed: [],
       results: [{ sourceSessionId: fixtureImportSession.sessionId, importedSessionId: "imp-codex-1", title: fixtureImportSession.title, messageCount: fixtureImportSession.messageCount }],
     };
+  },
+  acpDiscover: async (input) => ({
+    projectId: input.projectId,
+    sessions: [
+      {
+        sessionId: "acp-ext-demo-1",
+        cwd: "C:\\work\\alpha",
+        title: "外部 ACP 会话一",
+        createdAt: now - 7200_000,
+        updatedAt: now - 3600_000,
+        toolId: "claude-agent",
+        toolName: "Claude Agent",
+        imported: fixtureAcpImported.has("acp-ext-demo-1"),
+        pideckId: fixtureAcpImported.has("acp-ext-demo-1") ? "acp-ext-0001" : "",
+      },
+      {
+        sessionId: "acp-ext-demo-2",
+        cwd: "C:\\work\\alpha\\packages\\web",
+        title: "外部 ACP 会话二",
+        createdAt: now - 86_400_000,
+        updatedAt: now - 43_200_000,
+        toolId: "claude-agent",
+        toolName: "Claude Agent",
+        imported: fixtureAcpImported.has("acp-ext-demo-2"),
+        pideckId: fixtureAcpImported.has("acp-ext-demo-2") ? "acp-ext-0002" : "",
+      },
+    ],
+    errors: [],
+  }),
+  acpImportSessions: async (input) => {
+    for (const session of input.sessions) fixtureAcpImported.add(session.sessionId);
+    return { ok: true, imported: input.sessions.length, skipped: 0, failed: 0, errors: [] };
   },
   info: async () => ({
     name: "PiDeck",

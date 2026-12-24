@@ -372,6 +372,32 @@ export interface ImportReport {
   results: Array<{ sourceSessionId: string; importedSessionId: string; title: string; messageCount: number }>;
 }
 
+export interface AcpDiscoveredSession {
+  sessionId: string;
+  cwd: string;
+  title: string;
+  createdAt?: number | null;
+  updatedAt?: number | null;
+  toolId: string;
+  toolName: string;
+  imported: boolean;
+  pideckId?: string;
+}
+
+export interface AcpDiscoveryResponse {
+  projectId: string;
+  sessions: AcpDiscoveredSession[];
+  errors: Array<{ toolId: string; toolName: string; message: string }>;
+}
+
+export interface AcpImportReport {
+  ok: boolean;
+  imported: number;
+  skipped: number;
+  failed: number;
+  errors: Array<{ sessionId: string; error: string }>;
+}
+
 export interface ChatPollResponse {
   cursor: number;
   events: ChatEvent[];
@@ -434,6 +460,12 @@ export interface PideckApi {
   importsSources(): Promise<ImportsSourcesResponse>;
   importsScan(input: { source: string; projectId: string; sourcePaths?: string[] }): Promise<ImportScanResponse>;
   importsImport(input: { source: string; projectId: string; sourcePaths?: string[] }): Promise<ImportReport>;
+  acpDiscover(input: { projectId: string; toolId?: string }): Promise<AcpDiscoveryResponse>;
+  acpImportSessions(input: {
+    projectId: string;
+    toolId: string;
+    sessions: Array<{ sessionId: string; cwd: string; title?: string; createdAt?: number | null; updatedAt?: number | null }>;
+  }): Promise<AcpImportReport>;
 }
 
 async function request<T>(route: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -510,4 +542,6 @@ export const coreApi: PideckApi = {
   importsSources: () => request<ImportsSourcesResponse>("imports.sources"),
   importsScan: (input) => request<ImportScanResponse>("imports.scan", input),
   importsImport: (input) => request<ImportReport>("imports.import", input),
+  acpDiscover: (input) => request<AcpDiscoveryResponse>("acp.discover", input),
+  acpImportSessions: (input) => request<AcpImportReport>("acp.importSessions", input),
 };
