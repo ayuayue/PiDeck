@@ -655,16 +655,17 @@ export class PiProcess extends EventEmitter {
 		return this.handle !== undefined && this.rpc !== undefined;
 	}
 
-	stop() {
+	stop(): Promise<void> {
 		if (!this.handle) {
 			// 进程已不在仍可能残留停放态（例如 start 中途失败路径）。
 			this.restoreParkedExtensions();
-			return;
+			return Promise.resolve();
 		}
-		// 停止顺序（Windows：先 taskkill /T 整树再杀根；Unix：先 SIGTERM 再延迟对进程组 SIGKILL 兜底）
-		// 已搬进 LocalPiRuntimeLauncher，与抽取前逐字一致。本地实现不使用 reason；远端 runner（P4.2）
-		// 用它决定 lease 回收的措辞。真正还原在 exit 回调里做；此处不提前 unpark，避免与仍在退出的 pi 竞态。
-		void this.handle.stop("shutdown");
+		// 停止顺序（Windows：关 stdin → 宽限 → taskkill /T 整树 + 杀根；Unix：先 SIGTERM 再延迟对进程组 SIGKILL 兜底）
+		// 已搬进 LocalPiRuntimeLauncher。这里返回 Promise 让退出路径能 await 子进程真正收掉
+		// 再放行 app.quit()，否则主进程先退会打断宽限定时器、留下 node/MCP 孤儿。
+		// 真正还原在 exit 回调里做；此处不提前 unpark，避免与仍在退出的 pi 竞态。
+		return this.handle.stop("shutdown");
 	}
 
 	/**
