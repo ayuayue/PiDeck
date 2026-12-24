@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 7f4a83e7d533043b8494bc603e56563c246e89238a75b62e920e7694b64b2fe5（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: ed520d2cfabb3ba6a6b9bb7b545b8fc69650bd6a3652e2c4f8aa09fa75a53e36（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2659,6 +2659,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.notionHint": "Notion 官方遠端服務：語義搜尋工作區、用 Markdown 讀寫頁面。OAuth 授權後自動沿用帳號權限。",
 	"config.mcp.catalog.taskade": "Taskade",
 	"config.mcp.catalog.taskadeHint": "Taskade 官方遠端服務：專案、任務、AI 智慧體與自動化的讀寫。儲存後在狀態區點「登入」完成授權。",
+	"config.mcp.catalog.questionpunk": "QuestionPunk",
+	"config.mcp.catalog.questionpunkHint": "QuestionPunk 官方遠端服務：建立、編輯問卷與 AI 訪談，讀取回答與報告。語音訪談、高階 AI 模型、AI 虛擬受訪者測試和 AI 分析會消耗積分。",
 	"config.mcp.catalog.baizhi": "百智雲 Agent 工具包",
 	"config.mcp.catalog.baizhiHint": "託管聯網搜尋、網頁讀取與結構化提取。需要百智雲帳號、API Key 和服務積分；工具呼叫會發送輸入並可能扣減積分。",
 	"config.mcp.catalog.baizhiKey": "百智雲 API Key（原值，不含 Bearer 字首）",
