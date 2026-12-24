@@ -16,7 +16,7 @@ export type SessionStatusBadge = { status: AnimatedBadgeStatus; colorClass?: str
  * - 操作进行中（重启/停止/重载）优先级最高：统一 loading + 黄色覆盖，
  *   操作完成后回落 status 徽章——这是 tab 栏下拉菜单操作的可见反馈来源；
  * - starting/running/pending/waiting=loading + 黄色覆盖（启动/运行/等待中：黄色旋转）；
- * - idle=neutral + 蓝色覆盖（空闲：蓝色圆环，与侧栏一致）；
+ * - idle=neutral + 蓝色覆盖（空闲：蓝色小圆点，与侧栏一致）；
  * - error=danger（失败：红色图标）；
  * - detached/closed/未启动且无操作返回 undefined（不渲染徽章，避免把「未运行」误读成某种状态）。
  */

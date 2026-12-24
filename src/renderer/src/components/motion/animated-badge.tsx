@@ -152,6 +152,9 @@ export function AnimatedBadge({ status = "neutral", size = "md", children, icon,
 								<span className="inline-flex animate-pideck-spin">
 									<Icon className={ICON_CLASS[size]} />
 								</span>
+							) : bare && status === "neutral" && !icon ? (
+								/* bare 空闲态：裸圆环（Circle 图标）在 10px 下像个大空心圈，改成与侧栏状态点同款实心小点。 */
+								<span className="inline-block size-1.5 rounded-full bg-current" />
 							) : (
 								(icon ?? <Icon className={ICON_CLASS[size]} />)
 							)}

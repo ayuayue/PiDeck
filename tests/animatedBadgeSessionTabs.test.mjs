@@ -54,7 +54,7 @@ test("session tab uses AnimatedBadge instead of raw pulse dot", () => {
 	assert.match(source, /pulse=\{false\}/);
 	assert.match(source, /\[&_svg\]:h-2\.5 \[&_svg\]:w-2\.5/);
 	assert.match(statusSource, /text-warning/);
-	// 状态映射（颜色语义：启动/运行黄旋转 / 空闲蓝圆环 / 失败红）
+	// 状态映射（颜色语义：启动/运行黄旋转 / 空闲蓝点 / 失败红）
 	assert.match(statusSource, /export function sessionStatusBadge\(/);
 	assert.match(statusSource, /case "error":\s*\n\s*return \{ status: "danger" \};/);
 	assert.match(statusSource, /case "idle":\s*\n\s*return \{ status: "neutral", colorClass: "text-info" \};/);

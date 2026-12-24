@@ -44,20 +44,21 @@ test("sessionStatusBadge: busy 全 false 时回落 status 映射", () => {
 
 // —— 无操作时按 status 映射 ——
 
-test("sessionStatusBadge: error→danger / idle→蓝色圆环 / starting→黄色 loading", () => {
+test("sessionStatusBadge: error→danger / idle→蓝色圆点 / starting→黄色 loading", () => {
 	const { sessionStatusBadge } = loadSessionStatusBadge();
 	assert.equal(json(sessionStatusBadge("error")), json({ status: "danger" }));
 	assert.equal(json(sessionStatusBadge("idle")), json({ status: "neutral", colorClass: "text-info" }));
 	assert.equal(json(sessionStatusBadge("starting")), json({ status: "loading", colorClass: "text-warning" }));
 });
 
-test("空闲 Tab 渲染蓝色圆环，不更换图标或增加旋转", () => {
+test("空闲 Tab 渲染蓝色实心小点，不画大圆环也不旋转", () => {
 	const { sessionStatusBadge } = loadSessionStatusBadge();
 	const { AnimatedBadge } = loadTsCommonJs("src/renderer/src/components/motion/animated-badge.tsx");
 	const badge = sessionStatusBadge("idle");
 	const html = renderToStaticMarkup(createElement(AnimatedBadge, { status: badge.status, size: "sm", bare: true, pulse: false, className: badge.colorClass }));
 	assert.match(html, /class="[^"]*\btext-info\b[^"]*"/);
-	assert.match(html, /lucide-circle/);
+	assert.match(html, /size-1\.5[^"]*rounded-full[^"]*bg-current/);
+	assert.doesNotMatch(html, /lucide-circle/);
 	assert.doesNotMatch(html, /lucide-info|animate-pideck-spin/);
 });
 
