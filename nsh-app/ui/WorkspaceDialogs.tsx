@@ -1,0 +1,476 @@
+import { Scroll, signal, Text, View } from "nsh";
+import { Dialog, Input } from "nsh/base";
+import { FileDialog } from "nsh/desktop";
+import { Icon } from "./icon";
+import {
+  Check,
+  FolderOpen,
+  FolderPlus,
+  Layers,
+} from "nsh-icon-lucide";
+import type { Project, ProjectGroup } from "./api";
+import type { Palette } from "./theme";
+import { FONT_SANS } from "./theme";
+import type { Workbench } from "./workbench";
+
+function dialogStyle(p: Palette, width: number) {
+  return {
+    width,
+    alignSelf: "center" as const,
+    marginHorizontal: "auto" as const,
+    marginTop: 92,
+    backgroundColor: p.paper,
+    borderWidth: 1,
+    borderColor: p.hairlineStrong,
+    borderRadius: 14,
+    overflow: "hidden" as const,
+    boxShadow: p.shadowModal,
+  };
+}
+
+function DialogAction(props: {
+  p: Palette;
+  label: string;
+  accessibilityLabel?: string;
+  primary?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const p = props.p;
+  const bg = props.primary ? p.ink : props.danger ? p.dangerBg : p.paper;
+  const fg = props.primary ? p.paper : props.danger ? p.danger : p.charcoal;
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      hoverStyle={{ opacity: props.disabled ? 0.6 : 0.9 }}
+      activeStyle={{ opacity: 0.8 }}
+      style={{
+        height: 32,
+        paddingHorizontal: 14,
+        borderRadius: 8,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: bg,
+        borderWidth: props.primary || props.danger ? 0 : 1,
+        borderColor: p.hairlineStrong,
+        opacity: props.disabled ? 0.5 : 1,
+      }}
+    >
+      <Text style={{ fontSize: 12.5, lineHeight: 16, fontWeight: 600, color: fg, fontFamily: FONT_SANS }}>
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+function DialogHeader(props: { p: Palette; icon: any; title: string; subtitle?: string }) {
+  const p = props.p;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 9,
+        paddingHorizontal: 16,
+        paddingTop: 14,
+        paddingBottom: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: p.hairline,
+      }}
+    >
+      <View
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: 8,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: p.ash,
+        }}
+      >
+        <Icon icon={props.icon} size={15} style={{ color: p.ink }} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
+          {props.title}
+        </Text>
+        <If when={!!props.subtitle}>
+          <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+            {props.subtitle}
+          </Text>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+function inputStyle(p: Palette) {
+  return {
+    height: 34,
+    paddingHorizontal: 10,
+    backgroundColor: p.canvas,
+    color: p.charcoal,
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: FONT_SANS,
+    placeholderColor: p.mist,
+    caretColor: p.ink,
+    borderWidth: 1,
+    borderColor: p.hairlineStrong,
+    borderRadius: 8,
+  };
+}
+
+export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: () => void }) {
+  const wb = props.wb;
+  const p = props.p;
+  const path = signal("");
+  const name = signal("");
+  const error = signal("");
+  const busy = signal(false);
+
+  const chooseFolder = async () => {
+    error.set("");
+    try {
+      const picked = await FileDialog.openFolder({ title: "选择项目目录" });
+      if (picked) {
+        path.set(picked);
+        if (!name().trim()) {
+          const parts = picked.replace(/\\/g, "/").split("/").filter(Boolean);
+          name.set(parts[parts.length - 1] ?? "");
+        }
+      }
+    } catch (e) {
+      error.set(`无法打开系统文件夹选择器，可直接粘贴目录路径（${String(e)}）`);
+    }
+  };
+
+  const submit = async () => {
+    if (busy()) return;
+    const target = path().trim();
+    if (!target) {
+      error.set("请选择或输入本地目录路径");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    const ok = await wb.addLocalProject(target, name().trim() || undefined);
+    busy.set(false);
+    if (ok || wb.projects().some((project) => project.path === target)) props.onClose();
+  };
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="添加本地目录"
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={dialogStyle(p, 540)}
+      onCancel={props.onClose}
+      onOpenChange={({ open }) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <DialogHeader
+        p={p}
+        icon={FolderPlus}
+        title="添加本地目录"
+        subtitle="目录只在 NSH 工作区登记，不会修改旧版 PiDeck 数据"
+      />
+      <View style={{ padding: 16, gap: 12 }}>
+        <View style={{ gap: 5 }}>
+          <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+            项目目录
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Input
+              autoFocus
+              value={path()}
+              onChange={({ value }) => {
+                path.set(value);
+                error.set("");
+              }}
+              onSubmit={() => void submit()}
+              placeholder={"输入或粘贴目录路径，例如 D:\\work\\project"}
+              style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
+            />
+            <View
+              role="button"
+              focusable
+              accessible
+              accessibilityLabel="选择文件夹"
+              onPress={() => void chooseFolder()}
+              hoverStyle={{ backgroundColor: p.ashHover }}
+              activeStyle={{ backgroundColor: p.ashActive }}
+              style={{
+                height: 34,
+                paddingHorizontal: 10,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: p.hairlineStrong,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                backgroundColor: p.paper,
+              }}
+            >
+              <Icon icon={FolderOpen} size={14} style={{ color: p.graphite }} />
+              <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_SANS }}>选择…</Text>
+            </View>
+          </View>
+        </View>
+        <View style={{ gap: 5 }}>
+          <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+            显示名称（可选）
+          </Text>
+          <Input
+            value={name()}
+            onChange={({ value }) => name.set(value)}
+            onSubmit={() => void submit()}
+            placeholder="默认使用目录名"
+            style={inputStyle(p)}
+          />
+        </View>
+        <If when={!!error()}>
+          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.danger, fontFamily: FONT_SANS }}>{error()}</Text>
+        </If>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: 8,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderTopWidth: 1,
+          borderTopColor: p.hairline,
+          backgroundColor: p.canvasRaised,
+        }}
+      >
+        <DialogAction p={p} label="取消" onPress={props.onClose} />
+        <DialogAction p={p} label={busy() ? "添加中…" : "添加项目"} primary disabled={busy()} onPress={() => void submit()} />
+      </View>
+    </Dialog>
+  );
+}
+
+function ToggleRow(props: { p: Palette; project: Project; checked: boolean; disabled?: boolean; onPress: () => void }) {
+  const p = props.p;
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={`勾选项目 ${props.project.name}`}
+      onPress={props.onPress}
+      hoverStyle={{ backgroundColor: p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 9,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 7,
+        backgroundColor: props.checked ? p.accentSoft : "transparent",
+      }}
+    >
+      <View
+        style={{
+          width: 16,
+          height: 16,
+          borderRadius: 4,
+          borderWidth: 1,
+          borderColor: props.checked ? p.ink : p.hairlineStrong,
+          backgroundColor: props.checked ? p.ink : p.paper,
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
+        <If when={props.checked}>
+          <Icon icon={Check} size={11} style={{ color: p.paper }} />
+        </If>
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+          {props.project.name}
+        </Text>
+        <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+          {props.project.kind === "chat" ? "PiDeck Chat 项目" : props.project.path}
+        </Text>
+      </View>
+      <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+        {props.project.sessionCount} 会话
+      </Text>
+    </View>
+  );
+}
+
+export function GroupDialog(props: {
+  wb: Workbench;
+  p: Palette;
+  group: ProjectGroup | null;
+  onClose: () => void;
+}) {
+  const wb = props.wb;
+  const p = props.p;
+  const editing = !!props.group;
+  const name = signal(props.group?.name ?? "");
+  const selected = signal<Record<string, boolean>>(
+    Object.fromEntries((props.group?.projectIds ?? []).map((id) => [id, true])),
+  );
+  const error = signal("");
+  const busy = signal(false);
+
+  const toggle = (id: string) => {
+    selected.set({ ...selected(), [id]: !selected()[id] });
+  };
+  const chosenIds = () =>
+    wb
+      .projects()
+      .map((project) => project.id)
+      .filter((id) => !!selected()[id]);
+
+  const save = async () => {
+    if (busy()) return;
+    const title = name().trim();
+    if (!title) {
+      error.set("请输入分组名称");
+      return;
+    }
+    busy.set(true);
+    error.set("");
+    const ids = chosenIds();
+    const ok = props.group
+      ? await wb.updateGroup(props.group.id, title, ids)
+      : await wb.createGroup(title, ids);
+    busy.set(false);
+    if (ok) props.onClose();
+  };
+
+  const remove = async () => {
+    if (!props.group || busy()) return;
+    busy.set(true);
+    await wb.deleteGroup(props.group.id);
+    busy.set(false);
+    props.onClose();
+  };
+
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel={editing ? "编辑项目分组" : "新建项目分组"}
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={dialogStyle(p, 560)}
+      onCancel={props.onClose}
+      onOpenChange={({ open }) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <DialogHeader
+        p={p}
+        icon={Layers}
+        title={editing ? "编辑项目分组" : "新建项目分组"}
+        subtitle="一个分组可以包含多个本地目录；项目也可单独保留在分组外"
+      />
+      <View style={{ padding: 16, gap: 12 }}>
+        <View style={{ gap: 5 }}>
+          <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+            分组名称
+          </Text>
+          <Input
+            autoFocus
+            value={name()}
+            onChange={({ value }) => {
+              name.set(value);
+              error.set("");
+            }}
+            onSubmit={() => void save()}
+            placeholder="例如：工作项目、客户端、后端服务"
+            style={inputStyle(p)}
+          />
+        </View>
+        <View style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+              包含的项目目录
+            </Text>
+            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+              已选 {chosenIds().length} / {wb.projects().length}
+            </Text>
+          </View>
+          <Scroll
+            style={{
+              maxHeight: 280,
+              borderRadius: 9,
+              borderWidth: 1,
+              borderColor: p.hairline,
+              backgroundColor: p.canvasRaised,
+              padding: 4,
+            }}
+          >
+            <View style={{ gap: 1 }}>
+              <Each of={wb.projects()} key={(project) => project.id}>
+              {(getProject) => (
+                <ToggleRow
+                  p={p}
+                  project={getProject()}
+                  checked={!!selected()[getProject().id]}
+                  onPress={() => toggle(getProject().id)}
+                />
+              )}
+            </Each>
+            <If when={wb.projects().length === 0}>
+              <View style={{ alignItems: "center", paddingVertical: 18 }}>
+                <Text style={{ fontSize: 12, lineHeight: 17, color: p.mist, fontFamily: FONT_SANS }}>
+                  还没有项目，先关闭并添加目录
+                </Text>
+              </View>
+            </If>
+            </View>
+          </Scroll>
+        </View>
+        <If when={!!error()}>
+          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.danger, fontFamily: FONT_SANS }}>{error()}</Text>
+        </If>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderTopWidth: 1,
+          borderTopColor: p.hairline,
+          backgroundColor: p.canvasRaised,
+        }}
+      >
+        <If when={editing}>
+          <DialogAction p={p} label="删除分组" accessibilityLabel="删除分组" danger onPress={() => void remove()} />
+        </If>
+        <View style={{ flex: 1 }} />
+        <DialogAction p={p} label="取消" onPress={props.onClose} />
+        <DialogAction
+          p={p}
+          label={busy() ? "保存中…" : editing ? "保存分组" : "创建分组"}
+          accessibilityLabel={editing ? "保存分组" : "创建分组"}
+          primary
+          disabled={busy()}
+          onPress={() => void save()}
+        />
+      </View>
+    </Dialog>
+  );
+}
+

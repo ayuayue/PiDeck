@@ -33,7 +33,7 @@ test("formats relative time, durations and path tails", () => {
   expect(tailPath("", 2)).toBe("");
 });
 
-test("shell renders fixture projects, history, tools and streams a reply", async () => {
+test("shell renders workspace scopes, content search, groups and streams a reply", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1280,
     height: 820,
@@ -44,6 +44,7 @@ test("shell renders fixture projects, history, tools and streams a reply", async
   await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
   expect(app.texts()).toContain("项目总览");
   expect(app.texts()).toContain("最近会话");
+  expect(app.texts()).toContain("客户端");
 
   // 快捷键：Ctrl+P 打开项目切换，Esc 关闭；Ctrl+N 新建会话
   await app.keyboard.press("mod+p");
@@ -66,7 +67,9 @@ test("shell renders fixture projects, history, tools and streams a reply", async
   await app.press("返回文件树");
   await app.waitUntil(() => app.texts().includes("src"));
 
-  // 打开 pi 会话，阅读历史，展开工具调用
+  // 从「活动」最近历史打开 pi 会话，阅读历史，展开工具调用
+  await app.press("label:活动");
+  await app.waitUntil(() => app.shows("label:会话 重构 PiDeck"), { timeout: 3000 });
   await app.press("label:会话 重构 PiDeck");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已读取")));
   expect(app.texts()).toContain("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。");
@@ -80,26 +83,59 @@ test("shell renders fixture projects, history, tools and streams a reply", async
   await app.waitUntil(() => app.texts().some((text) => text.includes("已收到：只回复 ok。")), { timeout: 5000 });
   expect(app.texts()).toContain("工具读取完成");
 
-  // 跨项目全局搜索：直接搜索 Beta 的会话，打开后加载更早消息
-  await app.type("text:搜索全部会话", "Beta 规划");
-  await app.waitUntil(() => app.texts().includes("Beta 规划"), { timeout: 3000 });
+  // 内容索引搜索：Beta 规划标题不含“发布清单”，靠会话内容命中并显示片段
+  await app.type("text:搜索全部会话（标题 + 内容）", "发布清单");
+  await app.waitUntil(() => app.texts().includes("内容"), { timeout: 3000 });
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Beta 发布清单")), { timeout: 3000 });
   await app.press("label:会话 Beta 规划");
   await app.waitUntil(() => app.texts().some((text) => text.includes("发布清单已整理")));
   await app.press("label:加载更早消息");
   await app.waitUntil(() => app.texts().some((text) => text.includes("当前分支 nsh，有 2 项未提交改动")));
   expect(app.texts()).not.toContain("加载更早消息");
 
-  // 项目切换器：通过项目面板在 Alpha / Beta 间切换
-  await app.press("label:项目 Beta");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("切换项目")));
-  await app.press("项目：Alpha");
-  await app.waitUntil(() => app.texts().includes("项目总览"));
-  await app.waitUntil(() => app.texts().includes("最近会话"));
+  // 活动：当前会话运行中 + 跨项目最近历史
+  await app.press("label:活动");
+  await app.waitUntil(() => app.texts().includes("运行中"));
+  await app.waitUntil(() => app.texts().includes("已连接 · 等待输入"), { timeout: 3000 });
+  expect(app.texts()).toContain("最近历史");
+  await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
 
+  // 聊天：固定聊天与复用的 PiDeck Chat 项目
+  await app.press("label:聊天");
+  await app.waitUntil(() => app.texts().includes("已固定"));
+  await app.waitUntil(() => app.texts().includes("每日聊天"));
+  await app.press("label:固定会话 每日聊天");
+  await app.waitUntil(() => app.shows("label:取消固定会话 每日聊天"), { timeout: 3000 });
+  await app.press("label:新建聊天");
+  await app.waitUntil(() => app.texts().includes("开始一个新会话"));
+
+  // 项目：分组折叠、添加本地目录、新建分组并纳入目录
+  await app.press("label:项目");
+  await app.waitUntil(() => app.texts().includes("客户端"));
+  await app.press("label:折叠分组 客户端");
+  await app.waitUntil(() => app.shows("label:展开分组 客户端"));
+  await app.press("label:展开分组 客户端");
+  await app.waitUntil(() => app.shows("label:折叠分组 客户端"));
+
+  await app.press("label:添加目录");
+  await app.waitUntil(() => app.texts().includes("添加本地目录"));
+  await app.type("text:输入或粘贴目录路径，例如 D:\\work\\project", "C:\\work\\gamma");
+  await app.press("label:添加项目");
+  await app.waitUntil(() => app.shows("label:项目 gamma"), { timeout: 3000 });
+
+  await app.press("label:新建分组");
+  await app.waitUntil(() => app.texts().includes("新建项目分组"));
+  await app.type("text:例如：工作项目、客户端、后端服务", "新分组");
+  await app.press("label:勾选项目 gamma");
+  await app.press("label:创建分组");
+  await app.waitUntil(() => app.shows("label:编辑分组 新分组"), { timeout: 3000 });
+
+  // 项目切换与旧版 ACP 归档只读提示
   await app.press("label:项目 Alpha");
-  await app.press("项目：Beta");
+  await app.waitUntil(() => app.texts().includes("项目总览"));
+  await app.press("label:项目 Beta");
   await app.waitUntil(() => app.texts().includes("Beta 会话"));
-  await app.press("label:会话 Beta 会话");
+  await app.press("label:打开会话 Beta 会话");
   await app.waitUntil(() => app.texts().some((text) => text.includes("旧版 PiDeck 的 ACP 后端保存")));
   expect(app.texts()).toContain("只读会话 · 旧版 ACP 归档缺失，续聊请在当前项目新建会话");
 });

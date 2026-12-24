@@ -3,7 +3,7 @@
 用 [Native Shell](https://nsh.dev)（nsh 0.11，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
 总体方案、能力对照与分期 parity 表见仓库 `docs/nsh-rewrite-plan.md`。
 
-当前是核心功能完整可用的第一版（M0 + M1，含 M2 的只读文件/Git 面板，以及核心对话工作台 2.0 体验迭代）：**可以直接打开真实 PiDeck 项目和会话干活**——切换项目与跨项目搜索会话、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 新建/续聊、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff。
+当前是核心功能完整可用的第一版（M0 + M1 + M1.6，含 M2 的只读文件/Git 面板，以及核心对话工作台与工作区导航迭代）：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 新建/续聊、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff；同时支持在独立的新工作区里添加本地目录、创建项目分组（一个分组含多个目录）和固定常用聊天。
 
 ## 设计系统：Ink Workbench
 
@@ -11,7 +11,8 @@
 - 单色墨阶 + 可替换主题（`ui/theme.ts` 的 `LIGHT` / `DARK`，`nsh.json` 声明 light/dark token，默认跟随系统）。
 - 透明墨线边框、白卡浮于画布、紧凑字号、静默界面：没有渐变、玻璃拟态和彩色图标墙，只有状态语义色。
 - 组件基于 NSH 官方 `nsh/base`（View/Text/Scroll/Input/ResizablePanelGroup 等）与 `nsh/desktop`（Window/TitleBar），社区 `nsh-icon-lucide` 图标；`ui/widgets.tsx` 提供项目内的 Pill、Dot、Spinner、IconButton、Tooltip 封装。
-- 三栏工作台：左侧为当前项目切换器 + 全局会话搜索 + 按日期分组的会话列表；中间为聚焦的项目总览或会话时间线与 Composer；右侧可开合抽屉（文件 / Git / 上下文）。标题栏带命令面板（Ctrl K）、项目切换（Ctrl P）、新建会话（Ctrl N）、抽屉开关（Ctrl B）与主题切换；快捷键用 NSH 官方 `keymap.bind` 注册，焦点在输入框里也生效。
+- 三栏工作台：左侧为「活动 / 聊天 / 项目」三区统一切换 + 全局会话搜索（标题 + 内容）+ 对应内容区；中间为聚焦的项目总览或会话时间线与 Composer；右侧可开合抽屉（文件 / Git / 上下文）。标题栏带命令面板（Ctrl K）、新建会话（Ctrl N）、抽屉开关（Ctrl B）与主题切换；`Ctrl 1/2/3` 切换活动 / 聊天 / 项目；快捷键用 NSH 官方 `keymap.bind` 注册，焦点在输入框里也生效。
+- 侧栏三区：**活动**显示当前运行中会话与最近历史；**聊天**承载 PiDeck 的 Chat 项目（最近会话 + 全局固定会话 + 新建聊天）；**项目**显示项目分组与未分组目录，可添加本地目录、移除登记（不删磁盘）、折叠/编辑分组；底部显示设备名与项目数，为后续多桌面设备链接预留统一设备标识。
 
 ## 目录
 
@@ -26,7 +27,8 @@ ui/                     界面层（TSX）
   api.ts                pideck-core 路由封装与类型
   workbench.ts          全部 signals 与异步编排（项目/会话/时间线/pi RPC/文件/Git）
   AppShell.tsx          标题栏、三栏布局、命令面板挂载、toast
-  Sidebar.tsx           当前项目切换按钮、全局会话搜索、日期分组会话列表与状态
+  Sidebar.tsx           活动 / 聊天 / 项目三区导航、内容搜索、项目分组与固定会话
+  WorkspaceDialogs.tsx  添加本地目录（含系统文件夹选择器）与创建/编辑项目分组弹窗
   ChatView.tsx          聚焦项目总览、新会话 Hero、会话头部与只读归档提示
   Timeline.tsx          用户气泡、Markdown 流式文本、思考块、工具行；分页加载更早、智能跟随与回到最新
   Composer.tsx          多行输入（Enter 发送 / Shift+Enter 换行）、模型/思考选择、停止/发送
@@ -36,9 +38,11 @@ ui/                     界面层（TSX）
   ShellPreview.tsx      仅测试用的固定数据外壳
 ext/pideck-core/        Rust nshm
   src/lib.rs            模块注册与 Core.request 路由入口
-  src/paths.rs          数据目录发现、pi 会话目录编码
+  src/paths.rs          数据目录发现、NSH 独立状态目录、pi 会话目录编码
   src/model.rs          projects.json / session-catalog.json 视图模型
-  src/store.rs          项目/会话查询、pi 会话扫描、ACP 归档索引、路由分发
+  src/store.rs          项目/会话查询、pi 会话扫描、ACP 归档索引、工作区与搜索路由分发
+  src/workspace.rs      NSH 独立工作区：本地项目登记、项目分组、固定会话、设备标识
+  src/index.rs          后台会话内容索引（内存 + JSON 缓存）、增量扫描与内容搜索
   src/history.rs        pi JSONL 活动分支投影 + ACP 归档投影
   src/files.rs          文件树与只读文本预览（限制在项目根内）
   src/git.rs            git status / diff（CLI 子进程 + 解析）
@@ -47,14 +51,20 @@ ext/pideck-core/        Rust nshm
 
 ## 能力
 
-- **真实数据只读接入**：读取 `%APPDATA%\PiDeck` 的 `projects.json`、`session-catalog.json` 与 `%USERPROFILE%\.pi\agent\sessions` 下的 pi JSONL；不复制、不改写旧数据目录。支持发现 pi 直接写入磁盘、Electron catalog 尚未收录的新会话。
+- **真实数据只读接入**：读取 `%APPDATA%\PiDeck` 的 `projects.json`、`session-catalog.json` 与 `%USERPROFILE%\.pi\agent\sessions` 下的 pi JSONL；不复制、不改写旧数据目录。支持发现 pi 直接写入磁盘、Electron catalog 尚未收录的新会话。NSH 自身的写操作全部落在独立目录 `%APPDATA%\PiDeckNSH`（可用 `PIDECK_NSH_STATE_DIR` 覆盖）：`nsh-workspace.json`（本地项目、分组、固定会话、设备）与 `session-index.nsh.json`（内容索引缓存）。
+- **后台会话内容索引**：启动后在 Rust 后台线程增量扫描 pi JSONL 与 ACP 归档，只提取 user / assistant 文本（跳过 toolResult / thinking，单文档上限 32 万字符），按 `mtime:size` 指纹复用 JSON 缓存；搜索支持多 token（标题权重 8 + 内容命中计分），返回标题/内容命中类型与上下文片段。首次完整建索引在当前机 1525 个真实会话文档上约 26 秒（debug 构建），之后秒开；索引构建期间侧栏显示进度并自动重搜。
 - **历史会话**：
   - pi 直连会话：沿 `parentId` 链还原活动分支，渲染 user / assistant（thinking + text + toolCall）/ toolResult / 压缩提示；工具行可展开看参数与结果；每页 200 条，时间线顶部可按锚点加载更早消息。
   - 旧版 PiDeck 的 ACP 后端会话：从 `%APPDATA%\PiDeck\acp-sessions\*.json` 归档恢复为只读时间线（思考块、工具行、Markdown、系统提示），界面给出「只读历史」提示；ACP 归档缺失、DSH 等其他后端则明确提示只读或暂不支持，不假装空白。
 - **核心对话工作台**：
-  - 导航：侧栏顶部切换当前项目（Ctrl P，支持搜索项目名/路径）；全局会话搜索跨项目按标题、模型、provider 匹配，结果带项目名并可直接跳转；当前项目会话按「今天 / 昨天 / 最近 7 天 / 更早」分组。
-  - 首页：聚焦项目总览头部（Git 分支 chip 可打开 Git 面板）、新建会话与继续最近会话两张主动作卡、最近 8 条会话；Composer 在首页即可直接输入，模型/思考控件会自动进入新会话草稿。
+  - 导航：侧栏顶部为「活动 / 聊天 / 项目」三 tab（Ctrl 1/2/3），下方固定全局搜索框（标题 + 会话内容，跨项目，带命中片段；结果可直接跳转并切换项目）；三区内容互不干扰，搜索时统一展示结果。
+  - 首页：聚焦项目总览头部（Git 分支 chip 可打开 Git 面板）、新建会话与继续最近会话两张主动作卡、最近会话列表；Composer 在首页即可直接输入，模型/思考控件会自动进入新会话草稿。
   - 阅读体验：向上翻阅时自动停止跟随并出现「回到最新」悬浮按钮；加载更早消息时保持当前阅读位置；只读归档会话禁用 Composer 并给出明确横幅。
+- **NSH 独立工作区**：
+  - 本地项目：在「项目」区点「添加目录」登记任意本地文件夹（支持系统文件夹选择器或粘贴路径），显示「本地」标记，会话数按目录内 pi JSONL 统计；移除只从工作区移除登记、不删磁盘、不修改旧 PiDeck 数据。
+  - 项目分组：原生分组可包含多个项目目录，可折叠、重命名、增删成员；一个项目归属一个分组；旧项目通过 `hiddenProjectIds` 隐藏复用，不触碰旧 `projects.json`。
+  - 固定聊天：在「聊天」区把常用会话固定到顶部（全局固定列表）；下方复用 PiDeck 的 Chat 项目最近会话；「新建聊天」切到 Chat 项目拉起新会话。
+  - 设备字段：`workspace.device` 记录本机标识，为后续多桌面设备链接与统一切换预留数据结构。
 - **真实 pi 对话**：Rust 持有 `pi --mode rpc --no-themes --offline --approve` 进程，支持新建会话、续聊已有 pi 会话、流式文本/思考/工具事件、通知卡片、停止、切换模型与 thinking 档位；进程退出/失败有错误态且不崩壳。
 - **工作台抽屉**：文件树（懒加载、只读预览、二进制/超大文件保护）、Git 面板（分支、干净/改动状态、逐文件 diff）、上下文面板（项目路径、会话统计、模型等）。
 - **快捷键 / 命令面板 / 主题**：Ctrl K 命令面板、Ctrl P 项目切换器、Ctrl N 新建会话、Ctrl B 文件抽屉；标题栏切换浅色/深色（重新加载后跟随系统）；系统窗口按钮自动避让。
@@ -66,12 +76,13 @@ ext/pideck-core/        Rust nshm
 $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 
 nsh check            # TSX 类型检查 + Rust check
-nsh test App.test.tsx  # TSX 无头测试（覆盖导航/搜索/分页/只读/快捷键/Enter 发送）
+nsh test App.test.tsx  # TSX 无头测试（覆盖三区导航/内容搜索/项目分组/添加目录/分页/只读/快捷键/Enter 发送）
 nsh run              # 启动桌面窗口（热重载；改 Rust 后点 Reload / Ctrl+R）
-cd ext\pideck-core; cargo test   # Rust 单元测试（9 个通过 + 1 个 #[ignore] 真实数据 smoke）
+cd ext\pideck-core; cargo test   # Rust 单元测试（12 个通过 + 2 个 #[ignore] 真实数据 smoke：真实会话与索引）
 ```
 
-数据目录优先级：`PIDECK_DATA_DIR` 环境变量 > `%APPDATA%\PiDeck` > `%APPDATA%\PiDeck-dev`。
+数据目录优先级：`PIDECK_DATA_DIR` 环境变量 > `%APPDATA%\PiDeck` > `%APPDATA%\PiDeck-dev`（旧版 PiDeck 数据只读复用）。
+NSH 工作区与索引缓存：`PIDECK_NSH_STATE_DIR` 环境变量 > `%APPDATA%\PiDeckNSH`（macOS `~/Library/Application Support/PiDeckNSH`；Linux `XDG_CONFIG_HOME/pideck-nsh` 或 `~/.config/pideck-nsh`）。
 pi 可执行文件定位：`PIDECK_PI_NODE` + `PIDECK_PI_CLI` 环境变量，或 mise 安装的 node + `@earendil-works/pi-coding-agent/dist/bundle/cli.js`。
 
 ## 打包与发布
@@ -127,6 +138,7 @@ node scripts/package.mjs --platform linux --arch x64 --version 0.1.0 --build 1 -
 
 ## 第一版边界
 
-- 只读旧数据：暂不支持设置页、项目增删改、会话重命名/归档/删除、Git 暂存/提交、内置终端（PTY）。
+- 旧数据只读：项目增删改、分组与固定会话只在 NSH 独立工作区生效（不写回旧 `projects.json`）；暂不支持设置页、旧项目重命名、会话重命名/归档/删除、Git 暂存/提交、内置终端（PTY）。
+- 内容索引当前为内存全文扫描 + JSON 缓存（非 SQLite/倒排索引）；首次全量构建需数十秒，后续由缓存与后台增量刷新加速。
 - 旧版 ACP 归档会话只能只读浏览，续聊请在当前项目新建 pi 会话。
 - DSH、imagegen/videogen 等其余后端尚未接入。

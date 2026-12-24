@@ -9,9 +9,11 @@ mod chat;
 mod files;
 mod git;
 mod history;
+mod index;
 mod model;
 mod paths;
 mod store;
+mod workspace;
 
 #[native_module("pideck-core")]
 fn native(registry: &mut Registry) {

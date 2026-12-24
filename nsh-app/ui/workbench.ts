@@ -8,17 +8,22 @@ import {
   type FileEntry,
   type GitStatus,
   type HistoryItem,
+  type IndexStatus,
   type MessageBlock,
   type ModelInfo,
   type PideckApi,
   type PiStatus,
   type Project,
+  type ProjectGroup,
+  type SearchResult,
   type Session,
   type ToolBlock,
+  type WorkspaceDevice,
 } from "./api";
 
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "context";
+export type WorkspaceScope = "activity" | "chat" | "projects";
 
 export interface SessionGroup {
   key: "today" | "yesterday" | "week" | "older";
@@ -71,11 +76,33 @@ export interface Workbench {
   status: Signal<"idle" | "loading" | "ready" | "error">;
   error: Signal<string>;
   projects: Signal<Project[]>;
+  groups: Signal<ProjectGroup[]>;
+  chatProjectId: Signal<string>;
+  chatProject: () => Project | null;
+  chatSessions: Signal<Session[]>;
+  pinnedSessionIds: Signal<string[]>;
+  pinnedSessions: () => Session[];
+  knownSessions: Signal<Record<string, Session>>;
+  device: Signal<WorkspaceDevice | null>;
+  scope: Signal<WorkspaceScope>;
+  setScope: (scope: WorkspaceScope) => void;
+  globalSessions: Signal<Session[]>;
   searchQuery: Signal<string>;
   setSearchQuery: (value: string) => void;
-  searchResults: Signal<Session[]>;
+  searchResults: Signal<SearchResult[]>;
   searchStatus: Signal<"idle" | "loading" | "ready" | "error">;
+  indexState: Signal<IndexStatus>;
+  refreshIndex: () => void;
+  rebuildIndex: () => void;
   openSearchSession: (session: Session) => void;
+  pinSession: (session: Session, pinned: boolean) => Promise<void>;
+  addLocalProject: (path: string, name?: string) => Promise<boolean>;
+  removeProjectById: (id: string) => Promise<void>;
+  createGroup: (name: string, projectIds: string[]) => Promise<boolean>;
+  updateGroup: (id: string, name: string, projectIds: string[]) => Promise<boolean>;
+  deleteGroup: (id: string) => Promise<void>;
+  toggleGroupCollapsed: (id: string, collapsed: boolean) => Promise<void>;
+  startNewChat: () => Promise<boolean>;
   selectedProjectId: Signal<string | null>;
   selectedProject: () => Project | null;
   sessions: Signal<Session[]>;
@@ -231,8 +258,25 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const status = signal<"idle" | "loading" | "ready" | "error">("idle");
   const error = signal("");
   const projects = signal<Project[]>([]);
+  const groups = signal<ProjectGroup[]>([]);
+  const chatProjectId = signal("");
+  const chatSessions = signal<Session[]>([]);
+  const pinnedSessionIds = signal<string[]>([]);
+  const knownSessions = signal<Record<string, Session>>({});
+  const device = signal<WorkspaceDevice | null>(null);
+  const scope = signal<WorkspaceScope>("projects");
+  const globalSessions = signal<Session[]>([]);
+  const indexState = signal<IndexStatus>({
+    ready: false,
+    indexing: false,
+    total: 0,
+    indexed: 0,
+    errors: 0,
+    startedAt: 0,
+    finishedAt: 0,
+  });
   const searchQuery = signal("");
-  const searchResults = signal<Session[]>([]);
+  const searchResults = signal<SearchResult[]>([]);
   const searchStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
   const selectedProjectId = signal<string | null>(null);
   const sessions = signal<Session[]>([]);
@@ -299,6 +343,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let sessionSeq = 0;
   let searchSeq = 0;
   let searchTimer: number | undefined;
+  let indexTimer: number | undefined;
   let historySeq = 0;
   let openSeq = 0;
   let openPromiseSeq = -1;
@@ -314,13 +359,30 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const pendingToolNames: Record<string, string> = {};
 
   const selectedProject = computed(() => projects().find((p) => p.id === selectedProjectId()) ?? null);
+  const chatProject = computed(() => {
+    const id = chatProjectId();
+    return projects().find((p) => p.id === id) ?? projects().find((p) => p.kind === "chat") ?? null;
+  });
   const selectedSession = computed(() => sessions().find((s) => s.id === selectedSessionId()) ?? null);
+  const pinnedSessions = computed(() => {
+    const map = knownSessions();
+    return pinnedSessionIds()
+      .map((id) => map[id])
+      .filter((session): session is Session => !!session);
+  });
   const view = computed<ViewMode>(() =>
     selectedSessionId() ? "session" : newSessionMode() ? "new" : "home",
   );
   const busy = computed(() => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping());
   const sessionGroups = computed(() => groupSessionsByDate(sessions(), Date.now()));
   const filePanelOpen = computed(() => files.previewPath() !== null);
+
+  function rememberSessions(list: Session[]) {
+    if (list.length === 0) return;
+    const next = { ...knownSessions() };
+    for (const session of list) next[session.id] = session;
+    knownSessions.set(next);
+  }
 
   // ---------- global session search ----------
   function setSearchQuery(value: string) {
@@ -346,15 +408,51 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   async function runSearch(needle: string) {
     const seq = ++searchSeq;
     try {
-      const response = await api.sessions({ query: needle, limit: 120 });
+      const response = await api.searchSessions(needle, 100);
       if (seq !== searchSeq || searchQuery().trim() !== needle) return;
-      searchResults.set(response.sessions);
+      searchResults.set(response.results);
       searchStatus.set("ready");
+      indexState.set({
+        ...indexState(),
+        indexing: response.indexing,
+        indexed: response.indexed,
+        total: response.totalDocs,
+        ready: !response.indexing,
+      });
+      if (response.indexing) scheduleIndexPoll();
     } catch {
       if (seq !== searchSeq) return;
       searchResults.set([]);
       searchStatus.set("error");
     }
+  }
+
+  async function refreshIndex(rebuild = false) {
+    try {
+      const state = rebuild ? await api.indexRebuild() : await api.indexStatus();
+      indexState.set(state);
+      if (state.indexing || !state.ready) {
+        scheduleIndexPoll();
+      } else if (searchQuery().trim()) {
+        void runSearch(searchQuery().trim());
+      }
+    } catch {
+      // 索引状态不影响主流程；下次刷新再试。
+    }
+  }
+
+  function scheduleIndexPoll() {
+    if (indexTimer !== undefined) return;
+    indexTimer = setTimeout(() => {
+      indexTimer = undefined;
+      void refreshIndex();
+    }, 1200);
+  }
+
+  function refreshIndexStatus() {
+    if (indexTimer !== undefined) clearTimeout(indexTimer);
+    indexTimer = undefined;
+    void refreshIndex();
   }
 
   function showToast(text: string, tone: "info" | "danger" | "success" = "info") {
@@ -363,6 +461,56 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     toastTimer = setTimeout(() => {
       toast.set(null);
     }, 2600);
+  }
+
+  function applyWorkspaceMeta(response: {
+    projects: Project[];
+    groups?: ProjectGroup[];
+    chatProjectId?: string;
+    pinnedSessions?: string[];
+    device?: WorkspaceDevice | null;
+  }) {
+    projects.set(response.projects);
+    groups.set(response.groups ?? []);
+    chatProjectId.set(response.chatProjectId ?? "");
+    pinnedSessionIds.set(response.pinnedSessions ?? []);
+    device.set(response.device ?? null);
+  }
+
+  async function syncWorkspace() {
+    const response = await api.projects();
+    applyWorkspaceMeta(response);
+    return response;
+  }
+
+  async function loadGlobalAndPinned() {
+    try {
+      const pinnedIds = pinnedSessionIds();
+      const [global, pinned] = await Promise.all([
+        api.sessions({ limit: 200 }),
+        pinnedIds.length > 0 ? api.sessionsByIds(pinnedIds) : Promise.resolve({ total: 0, sessions: [] }),
+      ]);
+      globalSessions.set(global.sessions);
+      rememberSessions(global.sessions);
+      if (pinned.sessions.length > 0) rememberSessions(pinned.sessions);
+    } catch {
+      // 活动/固定列表加载失败不阻塞主工作台。
+    }
+  }
+
+  async function loadChatSessions() {
+    const id = chatProjectId() || projects().find((p) => p.kind === "chat")?.id || "";
+    if (!id) {
+      chatSessions.set([]);
+      return;
+    }
+    try {
+      const response = await api.sessions({ projectId: id, limit: 120 });
+      chatSessions.set(response.sessions);
+      rememberSessions(response.sessions);
+    } catch {
+      // Chat 列表失败保留现有数据。
+    }
   }
 
   // ---------- shell loading ----------
@@ -379,6 +527,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       sessions.set(next);
       sessionTotal.set(response.total);
       sessionStatus.set("ready");
+      rememberSessions(next);
+      if (projectId === chatProjectId() || projects().find((p) => p.id === projectId)?.kind === "chat") {
+        chatSessions.set(next.filter((item) => item.projectId === projectId));
+      }
     } catch (e) {
       if (seq !== sessionSeq || selectedProjectId() !== projectId) return;
       if (!silent) {
@@ -398,14 +550,16 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       const [appInfo, response] = await Promise.all([api.info(), api.projects()]);
       if (seq !== refreshSeq) return;
       info.set(appInfo);
-      projects.set(response.projects);
+      applyWorkspaceMeta(response);
       if (!pi()) {
         void api.piStatus().then((value) => {
           if (seq === refreshSeq) pi.set(value);
         }).catch(() => undefined);
       }
       const current = selectedProjectId();
-      const next = response.projects.some((p) => p.id === current) ? current : (response.projects[0]?.id ?? null);
+      const next = response.projects.some((p) => p.id === current)
+        ? current
+        : (response.projects.find((p) => p.kind !== "chat")?.id ?? response.projects[0]?.id ?? null);
       if (next !== current) {
         selectedProjectId.set(next);
         selectedSessionId.set(null);
@@ -427,6 +581,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         sessionTotal.set(0);
         sessionStatus.set("ready");
       }
+      void loadGlobalAndPinned();
+      void loadChatSessions();
+      refreshIndexStatus();
     } catch (e) {
       if (seq !== refreshSeq) return;
       status.set("error");
@@ -1006,7 +1163,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const projectId = selectedProjectId();
     if (!projectId) return;
     await loadSessionsFor(projectId, true);
-    if (renderNewSessionAdopt()) return;
+    void loadGlobalAndPinned();
+    void loadChatSessions();
+    if (renderNewSessionAdopt()) {
+      void refreshGit(true);
+      return;
+    }
     void refreshGit(true);
   }
 
@@ -1054,6 +1216,121 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         void pollOnce();
       }, 130);
     }
+  }
+
+  // ---------- workspace actions ----------
+  function setScope(next: WorkspaceScope) {
+    scope.set(next);
+  }
+
+  async function pinSession(session: Session, pinned: boolean) {
+    const previous = pinnedSessionIds();
+    const next = pinned
+      ? Array.from(new Set([...previous, session.id]))
+      : previous.filter((id) => id !== session.id);
+    rememberSessions([session]);
+    pinnedSessionIds.set(next);
+    try {
+      await api.pinSession(session.id, pinned);
+      void loadGlobalAndPinned();
+      showToast(pinned ? "已固定到聊天" : "已取消固定", "success");
+    } catch (e) {
+      pinnedSessionIds.set(previous);
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function addLocalProject(path: string, name?: string): Promise<boolean> {
+    try {
+      const res = await api.addProject(path, name);
+      await syncWorkspace();
+      if (res.id) {
+        setScope("projects");
+        if (selectedProjectId() === res.id) void loadSessionsFor(res.id);
+        else selectProject(res.id);
+      }
+      showToast(res.added ? "已添加本地项目" : "该目录已在项目中", res.added ? "success" : "info");
+      return true;
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return false;
+    }
+  }
+
+  async function removeProjectById(id: string) {
+    try {
+      await api.removeProject(id);
+      const response = await syncWorkspace();
+      if (selectedProjectId() === id || !response.projects.some((p) => p.id === selectedProjectId())) {
+        const next = response.projects[0]?.id ?? null;
+        if (next) selectProject(next);
+        else {
+          selectedProjectId.set(null);
+          goHome();
+        }
+      }
+      showToast("已从工作区移除项目", "success");
+      void loadGlobalAndPinned();
+      void loadChatSessions();
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function createGroup(name: string, projectIds: string[]): Promise<boolean> {
+    try {
+      await api.createProjectGroup(name, projectIds);
+      await syncWorkspace();
+      showToast("已创建项目分组", "success");
+      return true;
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return false;
+    }
+  }
+
+  async function updateGroup(id: string, name: string, projectIds: string[]): Promise<boolean> {
+    try {
+      await api.updateProjectGroup(id, { name, projectIds });
+      await syncWorkspace();
+      showToast("已更新项目分组", "success");
+      return true;
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return false;
+    }
+  }
+
+  async function deleteGroup(id: string): Promise<void> {
+    try {
+      await api.deleteProjectGroup(id);
+      await syncWorkspace();
+      showToast("已删除项目分组（目录仍在）", "success");
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function toggleGroupCollapsed(id: string, collapsed: boolean): Promise<void> {
+    const previous = groups();
+    groups.set(previous.map((group) => (group.id === id ? { ...group, collapsed } : group)));
+    try {
+      await api.updateProjectGroup(id, { collapsed });
+    } catch (e) {
+      groups.set(previous);
+      showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function startNewChat(): Promise<boolean> {
+    const chat = chatProject();
+    if (!chat) {
+      showToast("没有找到 PiDeck 的 Chat 项目，请先在项目中添加目录", "danger");
+      return false;
+    }
+    setScope("chat");
+    if (selectedProjectId() !== chat.id) selectProject(chat.id);
+    return startNewSession();
   }
 
   // ---------- navigation ----------
@@ -1120,6 +1397,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (selectedSessionId() === id && historyStatus() === "ready") return;
     const session = sessions().find((s) => s.id === id);
     if (!session) return;
+    rememberSessions([session]);
     liveSessionId.set(null);
     selectedSessionId.set(id);
     newSessionMode.set(false);
@@ -1209,6 +1487,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   /** 从全局搜索结果进入会话：必要时切换项目，并把搜索结果先放入当前列表以便立即展示。 */
   function openSearchSession(session: Session) {
+    rememberSessions([session]);
     const projectChanged = selectedProjectId() !== session.projectId;
     if (projectChanged) {
       selectedProjectId.set(session.projectId);
@@ -1348,11 +1627,33 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     status,
     error,
     projects,
+    groups,
+    chatProjectId,
+    chatProject,
+    chatSessions,
+    pinnedSessionIds,
+    pinnedSessions,
+    knownSessions,
+    device,
+    scope,
+    setScope,
+    globalSessions,
     searchQuery,
     setSearchQuery,
     searchResults,
     searchStatus,
+    indexState,
+    refreshIndex: () => refreshIndexStatus(),
+    rebuildIndex: () => void refreshIndex(true),
     openSearchSession,
+    pinSession,
+    addLocalProject,
+    removeProjectById,
+    createGroup,
+    updateGroup,
+    deleteGroup,
+    toggleGroupCollapsed,
+    startNewChat,
     selectedProjectId,
     selectedProject,
     sessions,

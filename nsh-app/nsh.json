@@ -104,6 +104,10 @@
       }
     }
   },
+  "capabilities": {
+    "windows": true,
+    "picker": true
+  },
   "dependencies": {
     "pideck-core": {
       "path": "ext/pideck-core"

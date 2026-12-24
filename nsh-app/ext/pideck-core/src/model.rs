@@ -15,6 +15,10 @@ pub struct ProjectView {
     pub exists: bool,
     pub session_count: usize,
     pub active_session_count: usize,
+    /// 来源：`legacy`（旧版 PiDeck projects.json）或 `local`（NSH 工作区新增目录）。
+    pub origin: String,
+    /// 所属项目分组 id（未分组为空）。
+    pub group_id: Option<String>,
 }
 
 /// TSX 展示用的会话视图。
@@ -36,6 +40,8 @@ pub struct SessionView {
     pub archive_path: String,
     /// ACP 会话 id（旧 PiDeck 用它命名归档，仅内部索引，不用于续聊）。
     pub acp_session_id: String,
+    /// 是否在聊天区固定。
+    pub pinned: bool,
 }
 
 /// `projects.json` 的顶层结构（只关心 v2 字段，未知字段忽略）。
@@ -125,6 +131,7 @@ pub struct RawModel {
 }
 
 impl RawProject {
+    #[allow(dead_code)]
     pub fn sort_key(&self) -> (bool, i64) {
         (!self.pinned.unwrap_or(false), self.sort_order.unwrap_or(i64::MAX))
     }
@@ -163,6 +170,7 @@ impl RawSession {
             backend: self.backend.unwrap_or_else(|| "pi".to_owned()),
             archive_path: String::new(),
             acp_session_id: self.acp_session_id.unwrap_or_default(),
+            pinned: false,
         }
     }
 }

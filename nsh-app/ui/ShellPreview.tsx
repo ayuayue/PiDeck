@@ -15,13 +15,14 @@ import type {
   PideckApi,
   PiStatus,
   Project,
+  ProjectGroup,
   Session,
 } from "./api";
 import { createWorkbench } from "./workbench";
 
 const now = Date.now();
 
-const projects: Project[] = [
+let projects: Project[] = [
   {
     id: "p1",
     name: "Alpha",
@@ -34,6 +35,8 @@ const projects: Project[] = [
     exists: true,
     sessionCount: 2,
     activeSessionCount: 2,
+    origin: "legacy",
+    groupId: null,
   },
   {
     id: "p2",
@@ -47,8 +50,32 @@ const projects: Project[] = [
     exists: true,
     sessionCount: 2,
     activeSessionCount: 1,
+    origin: "legacy",
+    groupId: "g-client",
+  },
+  {
+    id: "chat",
+    name: "Chat",
+    kind: "chat",
+    path: "C:\\work\\chat",
+    environment: "native",
+    pinned: true,
+    sortOrder: -1,
+    lastOpenedAt: 300,
+    exists: true,
+    sessionCount: 1,
+    activeSessionCount: 1,
+    origin: "legacy",
+    groupId: null,
   },
 ];
+
+let projectGroups: ProjectGroup[] = [
+  { id: "g-client", name: "客户端", projectIds: ["p2"], collapsed: false, sortOrder: 1 },
+];
+let pinnedIds: string[] = [];
+let groupSeq = 1;
+let projectSeq = 0;
 
 const sessionsByProject: Record<string, Session[]> = {
   p1: [
@@ -107,6 +134,30 @@ const sessionsByProject: Record<string, Session[]> = {
       archivePath: "",
     },
   ],
+  chat: [
+    {
+      id: "c1",
+      projectId: "chat",
+      title: "每日聊天",
+      source: "pi",
+      status: "active",
+      updatedAt: now - 12 * 60_000,
+      model: "deepseek-v4",
+      provider: "deepseek",
+      filePath: "C:\\sessions\\c1.jsonl",
+      backend: "pi",
+      archivePath: "",
+    },
+  ],
+};
+
+// 夹具里的“内容索引”：用于验证按会话内容搜索与片段展示。
+const sessionContent: Record<string, string> = {
+  s1: "继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。补齐三栏布局与文件树抽屉。",
+  s2: "修复登录 token 过期与刷新逻辑，补充单元测试。",
+  s3: "旧版 ACP 归档只读会话，不支持续聊。",
+  s4: "Beta 发布清单：构建、代码签名、冒烟测试、回滚预案。",
+  c1: "今天天气不错，聊聊周末的安排。",
 };
 
 const historyByFile: Record<string, HistoryResponse> = {
@@ -207,6 +258,16 @@ const olderBetaItems: HistoryItem[] = [
   },
 ];
 
+historyByFile["C:\\sessions\\s1.jsonl"].hasMore = false;
+historyByFile["C:\\sessions\\c1.jsonl"] = {
+  sessionId: "c1",
+  cwd: "C:\\work\\chat",
+  total: 1,
+  start: 0,
+  hasMore: false,
+  items: [{ id: "c1u", kind: "user", text: "今天天气不错，聊聊周末的安排。", timestamp: now - 12 * 60_000 }],
+};
+
 const treeByDir: Record<string, FileEntry[]> = {
   "": [
     { name: "src", path: "src", isDir: true, size: 0 },
@@ -257,6 +318,42 @@ const piStatus: PiStatus = {
   agentDir: "C:\\fixture\\agent",
 };
 
+function withPinned(session: Session): Session {
+  return { ...session, pinned: pinnedIds.includes(session.id) };
+}
+
+function allSessions(): Session[] {
+  return Object.values(sessionsByProject)
+    .flat()
+    .map(withPinned)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+function projectsResponse() {
+  return {
+    schemaVersion: 2,
+    revision: 1,
+    sessionTotal: allSessions().length,
+    projects: projects.map((project) => ({ ...project })),
+    groups: projectGroups.map((group) => ({ ...group, projectIds: [...group.projectIds] })),
+    chatProjectId: "chat",
+    pinnedSessions: [...pinnedIds],
+    device: { id: "local", name: "FIXTURE-PC", kind: "local" },
+    stateFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
+  };
+}
+
+function applyGroupMembership(ids: string[], groupId: string) {
+  const set = new Set(ids);
+  for (const group of projectGroups) {
+    if (group.id !== groupId) group.projectIds = group.projectIds.filter((id) => !set.has(id));
+  }
+  for (const project of projects) {
+    if (set.has(project.id)) project.groupId = groupId;
+    else if (project.groupId === groupId) project.groupId = null;
+  }
+}
+
 const api: PideckApi = {
   info: async () => ({
     name: "PiDeck",
@@ -265,14 +362,14 @@ const api: PideckApi = {
     dataDir: "C:\\fixture",
     projectsFile: "C:\\fixture\\projects.json",
     catalogFile: "C:\\fixture\\session-catalog.json",
+    workspaceFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
+    indexFile: "C:\\fixture\\nsh-state\\session-index.nsh.json",
   }),
-  projects: async () => ({ schemaVersion: 2, revision: 1, sessionTotal: 4, projects }),
+  projects: async () => projectsResponse(),
   sessions: async (query = {}) => {
     const list = query.projectId
-      ? sessionsByProject[query.projectId] ?? []
-      : Object.values(sessionsByProject)
-          .flat()
-          .sort((a, b) => b.updatedAt - a.updatedAt);
+      ? (sessionsByProject[query.projectId] ?? []).map(withPinned)
+      : allSessions();
     const needle = query.query?.trim().toLowerCase() ?? "";
     const filtered = needle
       ? list.filter(
@@ -283,6 +380,134 @@ const api: PideckApi = {
         )
       : list;
     return { total: filtered.length, sessions: filtered };
+  },
+  sessionsByIds: async (ids) => {
+    const found = allSessions().filter((session) => ids.includes(session.id));
+    return { total: found.length, sessions: found };
+  },
+  searchSessions: async (query, limit = 60) => {
+    const needle = query.trim().toLowerCase();
+    const tokens = needle.split(/\s+/).filter(Boolean);
+    const results = allSessions()
+      .map((session) => {
+        const content = sessionContent[session.id] ?? "";
+        const haystack = `${session.title}\n${session.model}\n${session.provider}\n${content}`.toLowerCase();
+        if (!tokens.length || !tokens.every((token) => haystack.includes(token))) return null;
+        const contentLower = content.toLowerCase();
+        const inContent = tokens.some((token) => contentLower.includes(token));
+        const inTitle = tokens.some((token) => session.title.toLowerCase().includes(token));
+        let snippet = "";
+        if (inContent) {
+          const pos = contentLower.indexOf(tokens.find((token) => contentLower.includes(token)) ?? "");
+          const start = Math.max(0, pos - 12);
+          snippet = `${start > 0 ? "…" : ""}${content.slice(start, Math.min(content.length, pos + 46))}${pos + 46 < content.length ? "…" : ""}`;
+        }
+        return {
+          ...session,
+          snippet,
+          matchIn: inContent ? "content" : inTitle ? "title" : "metadata",
+          score: inContent ? 10 : inTitle ? 8 : 1,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => !!item)
+      .sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt);
+    return {
+      total: results.length,
+      results: results.slice(0, limit),
+      indexing: false,
+      indexed: Object.keys(sessionContent).length,
+      totalDocs: Object.keys(sessionContent).length,
+    };
+  },
+  indexStatus: async () => ({
+    ready: true,
+    indexing: false,
+    total: Object.keys(sessionContent).length,
+    indexed: Object.keys(sessionContent).length,
+    errors: 0,
+    startedAt: 1,
+    finishedAt: now,
+  }),
+  indexRebuild: async () => ({
+    ready: true,
+    indexing: false,
+    total: Object.keys(sessionContent).length,
+    indexed: Object.keys(sessionContent).length,
+    errors: 0,
+    startedAt: now,
+    finishedAt: now,
+  }),
+  addProject: async (path, name) => {
+    const cleaned = path.trim().replace(/[\\/]+$/, "");
+    if (!cleaned) throw new Error("目录不存在或不是文件夹");
+    const existing = projects.find((project) => project.path.toLowerCase() === cleaned.toLowerCase());
+    if (existing) return { ok: true, added: false, id: existing.id };
+    projectSeq += 1;
+    const id = `local-${projectSeq}`;
+    const tail = cleaned.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? cleaned;
+    projects.push({
+      id,
+      name: name?.trim() || tail,
+      kind: "local",
+      path: cleaned,
+      environment: "native",
+      pinned: false,
+      sortOrder: 10 + projectSeq,
+      lastOpenedAt: null,
+      exists: true,
+      sessionCount: 0,
+      activeSessionCount: 0,
+      origin: "local",
+      groupId: null,
+    });
+    return { ok: true, added: true, id };
+  },
+  removeProject: async (id) => {
+    projects = projects.filter((project) => project.id !== id);
+    for (const group of projectGroups) group.projectIds = group.projectIds.filter((pid) => pid !== id);
+    return { ok: true };
+  },
+  pinProject: async (id, pinned) => {
+    const found = projects.find((project) => project.id === id);
+    if (found && found.origin === "local") found.pinned = pinned;
+    return { ok: !!found };
+  },
+  createProjectGroup: async (name, projectIds) => {
+    if (!name.trim()) throw new Error("分组名称不能为空");
+    groupSeq += 1;
+    const id = `grp-${groupSeq}`;
+    const cleaned = projectIds.filter((pid) => projects.some((project) => project.id === pid));
+    projectGroups.push({ id, name: name.trim(), projectIds: cleaned, collapsed: false, sortOrder: groupSeq });
+    applyGroupMembership(cleaned, id);
+    return { ok: true, id };
+  },
+  updateProjectGroup: async (id, patch) => {
+    const group = projectGroups.find((item) => item.id === id);
+    if (!group) throw new Error(`未知项目分组：${id}`);
+    if (patch.name !== undefined) {
+      if (!patch.name.trim()) throw new Error("分组名称不能为空");
+      group.name = patch.name.trim();
+    }
+    if (patch.collapsed !== undefined) group.collapsed = patch.collapsed;
+    if (patch.projectIds !== undefined) {
+      const cleaned = patch.projectIds.filter((pid) => projects.some((project) => project.id === pid));
+      group.projectIds = cleaned;
+      applyGroupMembership(cleaned, id);
+    }
+    return { ok: true };
+  },
+  deleteProjectGroup: async (id) => {
+    projectGroups = projectGroups.filter((group) => group.id !== id);
+    for (const project of projects) {
+      if (project.groupId === id) project.groupId = null;
+    }
+    return { ok: true };
+  },
+  pinSession: async (sessionId, pinned) => {
+    pinnedIds = pinned
+      ? Array.from(new Set([...pinnedIds, sessionId]))
+      : pinnedIds.filter((id) => id !== sessionId);
+    return { ok: true };
   },
   history: async (filePath, _limit, _archivePath, beforeIndex) => {
     const res = historyByFile[filePath];

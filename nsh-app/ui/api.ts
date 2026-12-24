@@ -7,8 +7,11 @@ export interface AppInfo {
   mode: string;
   version: string;
   dataDir: string;
+  stateDir?: string;
   projectsFile: string;
   catalogFile: string;
+  workspaceFile?: string;
+  indexFile?: string;
 }
 
 export interface Project {
@@ -23,6 +26,23 @@ export interface Project {
   exists: boolean;
   sessionCount: number;
   activeSessionCount: number;
+  /** legacy：旧版 PiDeck projects.json；local：NSH 工作区新增的本地目录。 */
+  origin?: "legacy" | "local" | string;
+  groupId?: string | null;
+}
+
+export interface ProjectGroup {
+  id: string;
+  name: string;
+  projectIds: string[];
+  collapsed: boolean;
+  sortOrder: number;
+}
+
+export interface WorkspaceDevice {
+  id: string;
+  name: string;
+  kind: string;
 }
 
 export interface Session {
@@ -39,6 +59,8 @@ export interface Session {
   backend: string;
   /** ACP 归档路径（仅 backend 为 acp 且归档存在时非空）。 */
   archivePath: string;
+  /** 是否在聊天区固定。 */
+  pinned?: boolean;
 }
 
 export interface ProjectsResponse {
@@ -46,11 +68,46 @@ export interface ProjectsResponse {
   revision: number;
   sessionTotal: number;
   projects: Project[];
+  groups?: ProjectGroup[];
+  chatProjectId?: string;
+  pinnedSessions?: string[];
+  device?: WorkspaceDevice;
+  stateFile?: string;
 }
 
 export interface SessionsResponse {
   total: number;
   sessions: Session[];
+}
+
+export interface IndexStatus {
+  ready: boolean;
+  indexing: boolean;
+  total: number;
+  indexed: number;
+  errors: number;
+  startedAt: number;
+  finishedAt: number;
+}
+
+export interface SearchResult extends Session {
+  snippet?: string;
+  matchIn?: "content" | "title" | "metadata" | string;
+  score?: number;
+}
+
+export interface SearchResponse {
+  total: number;
+  results: SearchResult[];
+  indexing: boolean;
+  indexed: number;
+  totalDocs: number;
+}
+
+export interface ProjectMutation {
+  ok: boolean;
+  added?: boolean;
+  id?: string;
 }
 
 export interface SessionsQuery {
@@ -204,6 +261,20 @@ export interface PideckApi {
   info(): Promise<AppInfo>;
   projects(): Promise<ProjectsResponse>;
   sessions(query?: SessionsQuery): Promise<SessionsResponse>;
+  sessionsByIds(ids: string[]): Promise<SessionsResponse>;
+  searchSessions(query: string, limit?: number, projectId?: string): Promise<SearchResponse>;
+  indexStatus(): Promise<IndexStatus>;
+  indexRebuild(): Promise<IndexStatus>;
+  addProject(path: string, name?: string): Promise<ProjectMutation>;
+  removeProject(id: string): Promise<{ ok: boolean }>;
+  pinProject(id: string, pinned: boolean): Promise<{ ok: boolean }>;
+  createProjectGroup(name: string, projectIds: string[]): Promise<{ ok: boolean; id: string }>;
+  updateProjectGroup(
+    id: string,
+    patch: { name?: string; projectIds?: string[]; collapsed?: boolean },
+  ): Promise<{ ok: boolean }>;
+  deleteProjectGroup(id: string): Promise<{ ok: boolean }>;
+  pinSession(sessionId: string, pinned: boolean): Promise<{ ok: boolean }>;
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
@@ -230,6 +301,24 @@ export const coreApi: PideckApi = {
   info: () => request<AppInfo>("app.info"),
   projects: () => request<ProjectsResponse>("projects.list"),
   sessions: (query = {}) => request<SessionsResponse>("sessions.list", query as Record<string, unknown>),
+  sessionsByIds: (ids) => request<SessionsResponse>("sessions.byIds", { ids }),
+  searchSessions: (query, limit = 60, projectId) =>
+    request<SearchResponse>("sessions.search", {
+      query,
+      limit,
+      ...(projectId ? { projectId } : {}),
+    }),
+  indexStatus: () => request<IndexStatus>("index.status"),
+  indexRebuild: () => request<IndexStatus>("index.rebuild"),
+  addProject: (path, name) => request<ProjectMutation>("projects.add", { path, ...(name ? { name } : {}) }),
+  removeProject: (id) => request<{ ok: boolean }>("projects.remove", { id }),
+  pinProject: (id, pinned) => request<{ ok: boolean }>("projects.pin", { id, pinned }),
+  createProjectGroup: (name, projectIds) =>
+    request<{ ok: boolean; id: string }>("projectGroups.create", { name, projectIds }),
+  updateProjectGroup: (id, patch) =>
+    request<{ ok: boolean }>("projectGroups.update", { id, ...patch }),
+  deleteProjectGroup: (id) => request<{ ok: boolean }>("projectGroups.delete", { id }),
+  pinSession: (sessionId, pinned) => request<{ ok: boolean }>("sessions.pin", { sessionId, pinned }),
   history: (filePath, limit, archivePath, beforeIndex) =>
     request<HistoryResponse>("sessions.history", {
       filePath,

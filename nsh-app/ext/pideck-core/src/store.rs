@@ -10,8 +10,10 @@ use crate::chat;
 use crate::files as file_ops;
 use crate::git;
 use crate::history;
+use crate::index;
 use crate::model::{ProjectView, ProjectsFile, RawSession, SessionCatalogFile, SessionView};
-use crate::paths::{data_root, pi_sessions_dir, session_dir_name_for_path};
+use crate::paths::{data_root, nsh_state_dir, pi_sessions_dir, session_dir_name_for_path};
+use crate::workspace::{self, ProjectGroup, WorkspaceFile};
 
 const DEFAULT_SESSION_LIMIT: usize = 200;
 const MAX_SESSION_LIMIT: usize = 1000;
@@ -25,6 +27,20 @@ struct SessionsQuery {
     query: Option<String>,
     #[serde(default)]
     limit: Option<usize>,
+}
+
+/// 统一项目条目：旧版 PiDeck 项目与 NSH 工作区新增目录合并后的视图。
+#[derive(Debug, Clone)]
+struct ProjectEntry {
+    id: String,
+    name: String,
+    kind: String,
+    path: String,
+    environment: String,
+    pinned: bool,
+    sort_order: i64,
+    last_opened_at: Option<f64>,
+    origin: String,
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>, String> {
@@ -51,6 +67,58 @@ fn load_sessions(root: &Path) -> Result<Vec<RawSession>, String> {
 
 fn normalize_path_key(path: &str) -> String {
     path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
+fn project_entries(root: &Path, ws: &WorkspaceFile) -> Result<Vec<ProjectEntry>, String> {
+    let legacy = load_projects(root)?;
+    let mut entries = Vec::new();
+    for project in legacy.projects {
+        let locator = project.locator.as_ref();
+        let path = project.display_path();
+        let kind = project
+            .kind
+            .clone()
+            .unwrap_or_else(|| locator.and_then(|l| l.kind.clone()).unwrap_or_else(|| "local".to_owned()));
+        let environment = locator
+            .and_then(|l| l.environment.clone())
+            .unwrap_or_else(|| "native".to_owned());
+        entries.push(ProjectEntry {
+            id: project.id.clone(),
+            name: project
+                .name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| project.id.clone()),
+            kind,
+            path,
+            environment,
+            pinned: project.pinned.unwrap_or(false),
+            sort_order: project.sort_order.unwrap_or(0),
+            last_opened_at: project.last_opened_at,
+            origin: "legacy".to_owned(),
+        });
+    }
+    for project in &ws.local_projects {
+        entries.push(ProjectEntry {
+            id: project.id.clone(),
+            name: project.name.clone(),
+            kind: "local".to_owned(),
+            path: project.path.clone(),
+            environment: "native".to_owned(),
+            pinned: project.pinned,
+            sort_order: project.sort_order,
+            last_opened_at: project.last_opened_at,
+            origin: "local".to_owned(),
+        });
+    }
+    Ok(entries)
+}
+
+fn visible_entries(root: &Path, ws: &WorkspaceFile) -> Result<Vec<ProjectEntry>, String> {
+    let hidden: HashSet<&str> = ws.hidden_project_ids.iter().map(String::as_str).collect();
+    Ok(project_entries(root, ws)?
+        .into_iter()
+        .filter(|entry| !hidden.contains(entry.id.as_str()))
+        .collect())
 }
 
 /// 旧 PiDeck 的 ACP 归档：`<data_root>/acp-sessions/<sha1>.json`，信封头部带 acpSessionId。
@@ -108,6 +176,28 @@ fn collect_jsonl_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
             out.push(path);
         }
     }
+}
+
+fn count_pi_session_files(project_path: &str) -> usize {
+    if project_path.trim().is_empty() {
+        return 0;
+    }
+    let sessions_root = pi_sessions_dir();
+    let Ok(read) = std::fs::read_dir(&sessions_root) else {
+        return 0;
+    };
+    let expected = session_dir_name_for_path(project_path).to_lowercase();
+    let mut files = Vec::new();
+    for entry in read.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if name == expected {
+            collect_jsonl_files(&entry.path(), &mut files, 0);
+        }
+    }
+    files.len()
 }
 
 fn content_to_text(content: &Value) -> String {
@@ -202,6 +292,7 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
         backend: "pi".to_owned(),
         archive_path: String::new(),
         acp_session_id: String::new(),
+        pinned: false,
     })
 }
 
@@ -238,22 +329,23 @@ fn scan_project_sessions(project_id: &str, project_path: &str, known_paths: &Has
     found
 }
 
-fn project_root(project_id: &str) -> Result<PathBuf, String> {
-    let (root, _) = data_root();
-    let projects = load_projects(&root)?;
-    let project = projects
-        .projects
+fn find_project_entry(root: &Path, state_dir: &Path, project_id: &str) -> Result<ProjectEntry, String> {
+    let ws = workspace::load(state_dir);
+    project_entries(root, &ws)?
         .into_iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| format!("未知项目：{project_id}"))?;
-    let path = project.display_path();
-    if path.trim().is_empty() {
-        return Err("项目没有本地目录".to_owned());
-    }
-    Ok(PathBuf::from(path))
+        .find(|entry| entry.id == project_id)
+        .ok_or_else(|| format!("未知项目：{project_id}"))
 }
 
-fn build_project_views(projects: ProjectsFile, sessions: &[RawSession]) -> Vec<ProjectView> {
+fn project_root(root: &Path, state_dir: &Path, project_id: &str) -> Result<PathBuf, String> {
+    let entry = find_project_entry(root, state_dir, project_id)?;
+    if entry.path.trim().is_empty() {
+        return Err("项目没有本地目录".to_owned());
+    }
+    Ok(PathBuf::from(entry.path))
+}
+
+fn build_project_views(entries: Vec<ProjectEntry>, ws: &WorkspaceFile, sessions: &[RawSession]) -> Vec<ProjectView> {
     let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
     for session in sessions {
         if let Some(project_id) = session.project_id.as_deref() {
@@ -264,38 +356,133 @@ fn build_project_views(projects: ProjectsFile, sessions: &[RawSession]) -> Vec<P
             }
         }
     }
+    let mut group_of: HashMap<&str, String> = HashMap::new();
+    for group in &ws.project_groups {
+        for project_id in &group.project_ids {
+            group_of.insert(project_id.as_str(), group.id.clone());
+        }
+    }
 
-    let mut raw = projects.projects;
-    raw.sort_by_key(|p| p.sort_key());
-
-    raw.into_iter()
-        .map(|p| {
-            let locator = p.locator.as_ref();
-            let path = p.display_path();
-            let kind = p.kind.clone().unwrap_or_else(|| locator.and_then(|l| l.kind.clone()).unwrap_or_else(|| "local".to_owned()));
-            let environment = locator
-                .and_then(|l| l.environment.clone())
-                .unwrap_or_else(|| "native".to_owned());
-            let (session_count, active_session_count) = counts.get(p.id.as_str()).copied().unwrap_or((0, 0));
-            let exists = kind == "chat" || !path.is_empty() && Path::new(&path).exists();
+    let mut views: Vec<ProjectView> = entries
+        .into_iter()
+        .map(|entry| {
+            let (catalog_count, catalog_active) = counts.get(entry.id.as_str()).copied().unwrap_or((0, 0));
+            let pi_count = count_pi_session_files(&entry.path);
+            let (session_count, active_session_count) = if pi_count > catalog_count {
+                (pi_count, pi_count)
+            } else {
+                (catalog_count, catalog_active)
+            };
+            let exists = entry.kind == "chat" || (!entry.path.is_empty() && Path::new(&entry.path).exists());
             ProjectView {
-                name: p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| p.id.clone()),
-                id: p.id,
-                kind,
-                path,
-                environment,
-                pinned: p.pinned.unwrap_or(false),
-                sort_order: p.sort_order.unwrap_or(0),
-                last_opened_at: p.last_opened_at,
+                group_id: group_of.get(entry.id.as_str()).cloned(),
+                id: entry.id,
+                name: entry.name,
+                kind: entry.kind,
+                path: entry.path,
+                environment: entry.environment,
+                pinned: entry.pinned,
+                sort_order: entry.sort_order,
+                last_opened_at: entry.last_opened_at,
                 exists,
                 session_count,
                 active_session_count,
+                origin: entry.origin,
             }
         })
-        .collect()
+        .collect();
+    views.sort_by(|a, b| {
+        (!a.pinned)
+            .cmp(&!b.pinned)
+            .then_with(|| a.sort_order.cmp(&b.sort_order))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    views
 }
 
-fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
+fn collect_sessions(root: &Path, state_dir: &Path, project_filter: Option<&str>) -> Result<Vec<SessionView>, String> {
+    let ws = workspace::load(state_dir);
+    let entries = visible_entries(root, &ws)?;
+    let hidden: HashSet<&str> = ws.hidden_project_ids.iter().map(String::as_str).collect();
+    let mut sessions: Vec<SessionView> = load_sessions(root)?
+        .into_iter()
+        .map(RawSession::into_view)
+        .filter(|session| project_filter.is_none_or(|id| session.project_id == id))
+        .filter(|session| !hidden.contains(session.project_id.as_str()))
+        .collect();
+
+    let known_paths: HashSet<String> = sessions
+        .iter()
+        .filter(|session| !session.file_path.is_empty())
+        .map(|session| normalize_path_key(&session.file_path))
+        .collect();
+
+    for entry in &entries {
+        if let Some(filter) = project_filter {
+            if entry.id != filter {
+                continue;
+            }
+        }
+        let scanned = scan_project_sessions(&entry.id, &entry.path, &known_paths);
+        sessions.extend(scanned);
+    }
+
+    attach_acp_archives(root, &mut sessions);
+    let pinned: HashSet<&str> = ws.pinned_sessions.iter().map(String::as_str).collect();
+    for session in &mut sessions {
+        session.pinned = pinned.contains(session.id.as_str());
+    }
+    sessions.sort_by(|a, b| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(sessions)
+}
+
+fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result<Value, String> {
+    let projects_file = load_projects(root)?;
+    let sessions = load_sessions(root)?;
+    let entries = visible_entries(root, ws)?;
+    let visible_ids: HashSet<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+    let views = build_project_views(entries.clone(), ws, &sessions);
+    let mut groups: Vec<ProjectGroup> = ws
+        .project_groups
+        .iter()
+        .cloned()
+        .map(|mut group| {
+            group.project_ids.retain(|id| visible_ids.contains(id.as_str()));
+            group
+        })
+        .collect();
+    groups.sort_by_key(|group| (group.sort_order, group.name.to_lowercase()));
+    let chat_project_id = entries
+        .iter()
+        .filter(|entry| entry.kind == "chat")
+        .find(|entry| entry.id == "builtin-chat")
+        .or_else(|| entries.iter().find(|entry| entry.kind == "chat"))
+        .map(|entry| entry.id.clone())
+        .unwrap_or_default();
+    Ok(json!({
+        "schemaVersion": projects_file.schema_version.unwrap_or(2),
+        "revision": projects_file.revision.unwrap_or(0),
+        "sessionTotal": sessions.len(),
+        "projects": views,
+        "groups": groups,
+        "chatProjectId": chat_project_id,
+        "pinnedSessions": ws.pinned_sessions,
+        "device": ws.device,
+        "stateFile": workspace::state_file(state_dir).to_string_lossy(),
+    }))
+}
+
+fn search_item(mut value: Value, snippet: &str, match_in: &str, score: f64) -> Value {
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("snippet".to_owned(), json!(snippet));
+        obj.insert("matchIn".to_owned(), json!(match_in));
+        obj.insert("score".to_owned(), json!(score));
+    }
+    value
+}
+
+fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result<String, String> {
     let payload: Value = if body.trim().is_empty() {
         json!({})
     } else {
@@ -308,82 +495,220 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
             "mode": "nsh",
             "version": env!("CARGO_PKG_VERSION"),
             "dataDir": root.to_string_lossy(),
+            "stateDir": state_dir.to_string_lossy(),
             "projectsFile": root.join("projects.json").to_string_lossy(),
             "catalogFile": root.join("session-catalog.json").to_string_lossy(),
+            "workspaceFile": workspace::state_file(state_dir).to_string_lossy(),
+            "indexFile": state_dir.join("session-index.nsh.json").to_string_lossy(),
         })
         .to_string()),
         "projects.list" => {
-            let projects = load_projects(root)?;
-            let sessions = load_sessions(root)?;
-            let schema_version = projects.schema_version.unwrap_or(2);
-            let revision = projects.revision.unwrap_or(0);
-            let session_total = sessions.len();
-            let views = build_project_views(projects, &sessions);
-            Ok(json!({
-                "schemaVersion": schema_version,
-                "revision": revision,
-                "sessionTotal": session_total,
-                "projects": views,
-            })
-            .to_string())
+            let ws = workspace::load(state_dir);
+            Ok(projects_payload(root, state_dir, &ws)?.to_string())
+        }
+        "projects.add" => {
+            let raw_path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let name = payload.get("name").and_then(Value::as_str);
+            let ws = workspace::load(state_dir);
+            let entries = project_entries(root, &ws)?;
+            let cleaned = raw_path.trim().trim_matches('"');
+            let path_key = normalize_path_key(cleaned);
+            if let Some(existing) = entries
+                .iter()
+                .find(|entry| !entry.path.trim().is_empty() && normalize_path_key(&entry.path) == path_key)
+            {
+                let hidden = ws.hidden_project_ids.iter().any(|id| id == &existing.id);
+                if hidden {
+                    workspace::unhide_project(state_dir, &existing.id)?;
+                }
+                return Ok(json!({ "ok": true, "added": false, "id": existing.id }).to_string());
+            }
+            let (added, id) = workspace::add_project(state_dir, raw_path, name)?;
+            Ok(json!({ "ok": true, "added": added, "id": id }).to_string())
+        }
+        "projects.remove" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let removed = workspace::remove_local_project(state_dir, id)?;
+            if !removed {
+                workspace::hide_project(state_dir, id)?;
+            }
+            Ok(json!({ "ok": true }).to_string())
+        }
+        "projects.pin" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let pinned = payload.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+            let changed = workspace::set_project_pinned(state_dir, id, pinned)?;
+            Ok(json!({ "ok": changed }).to_string())
+        }
+        "projectGroups.create" => {
+            let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
+            let project_ids: Vec<String> = payload
+                .get("projectIds")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .unwrap_or_default();
+            let id = workspace::create_group(state_dir, name, &project_ids)?;
+            Ok(json!({ "ok": true, "id": id }).to_string())
+        }
+        "projectGroups.update" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let name = payload.get("name").and_then(Value::as_str);
+            let project_ids: Option<Vec<String>> = payload.get("projectIds").and_then(Value::as_array).map(|items| {
+                items.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+            });
+            let collapsed = payload.get("collapsed").and_then(Value::as_bool);
+            workspace::update_group(state_dir, id, name, project_ids.as_deref(), collapsed)?;
+            Ok(json!({ "ok": true }).to_string())
+        }
+        "projectGroups.delete" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            workspace::delete_group(state_dir, id)?;
+            Ok(json!({ "ok": true }).to_string())
         }
         "sessions.list" => {
             let query: SessionsQuery = serde_json::from_value(payload).map_err(|e| format!("sessions.list 入参错误: {e}"))?;
             let limit = query.limit.unwrap_or(DEFAULT_SESSION_LIMIT).clamp(1, MAX_SESSION_LIMIT);
             let needle = query.query.unwrap_or_default().trim().to_lowercase();
             let project_id = query.project_id.filter(|id| !id.is_empty());
-
-            let mut sessions: Vec<SessionView> = load_sessions(root)?
-                .into_iter()
-                .map(RawSession::into_view)
-                .filter(|s| project_id.as_deref().is_none_or(|id| s.project_id == id))
-                .filter(|s| {
-                    needle.is_empty()
-                        || s.title.to_lowercase().contains(&needle)
-                        || s.model.to_lowercase().contains(&needle)
-                        || s.provider.to_lowercase().contains(&needle)
-                })
-                .collect();
-
-            // 合并 pi 在磁盘上新建、但 PiDeck Electron 尚未写入 catalog 的会话。
-            let known_paths: HashSet<String> = sessions
-                .iter()
-                .filter(|s| !s.file_path.is_empty())
-                .map(|s| normalize_path_key(&s.file_path))
-                .collect();
-            let projects = load_projects(root)?;
-            for project in &projects.projects {
-                if let Some(id) = project_id.as_deref() {
-                    if project.id != id {
-                        continue;
-                    }
-                }
-                let path = project.display_path();
-                let scanned = scan_project_sessions(&project.id, &path, &known_paths);
-                sessions.extend(
-                    scanned
-                        .into_iter()
-                        .filter(|s| {
-                            needle.is_empty()
-                                || s.title.to_lowercase().contains(&needle)
-                                || s.model.to_lowercase().contains(&needle)
-                                || s.provider.to_lowercase().contains(&needle)
-                        }),
-                );
+            let mut sessions = collect_sessions(root, state_dir, project_id.as_deref())?;
+            if !needle.is_empty() {
+                sessions.retain(|session| {
+                    session.title.to_lowercase().contains(&needle)
+                        || session.model.to_lowercase().contains(&needle)
+                        || session.provider.to_lowercase().contains(&needle)
+                });
             }
-
-            attach_acp_archives(root, &mut sessions);
-            sessions.sort_by(|a, b| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal));
             let total = sessions.len();
             sessions.truncate(limit);
             Ok(json!({ "total": total, "sessions": sessions }).to_string())
+        }
+        "sessions.byIds" => {
+            let ids: HashSet<String> = payload
+                .get("ids")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .unwrap_or_default();
+            let sessions: Vec<SessionView> = collect_sessions(root, state_dir, None)?
+                .into_iter()
+                .filter(|session| ids.contains(&session.id))
+                .collect();
+            Ok(json!({ "total": sessions.len(), "sessions": sessions }).to_string())
+        }
+        "sessions.search" => {
+            let raw_query = payload.get("query").and_then(Value::as_str).unwrap_or_default().trim();
+            if raw_query.is_empty() {
+                return Ok(json!({ "total": 0, "results": [], "indexing": false, "indexed": 0, "totalDocs": 0 }).to_string());
+            }
+            let limit = payload
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize)
+                .unwrap_or(60)
+                .clamp(1, 200);
+            let project_filter = payload.get("projectId").and_then(Value::as_str).filter(|id| !id.is_empty());
+            let all_sessions = collect_sessions(root, state_dir, project_filter)?;
+            let mut by_path: HashMap<String, usize> = HashMap::new();
+            for (index, session) in all_sessions.iter().enumerate() {
+                if !session.file_path.is_empty() {
+                    by_path.insert(normalize_path_key(&session.file_path), index);
+                }
+                if !session.archive_path.is_empty() {
+                    by_path.insert(normalize_path_key(&session.archive_path), index);
+                }
+            }
+            let needle = raw_query.to_lowercase();
+            let out = index::search(root, state_dir, raw_query, 500);
+            let ws = workspace::load(state_dir);
+            let pinned: HashSet<&str> = ws.pinned_sessions.iter().map(String::as_str).collect();
+            let mut items: Vec<(f64, f64, Value)> = Vec::new();
+            let mut seen: HashSet<String> = HashSet::new();
+            for hit in out.hits {
+                let key = normalize_path_key(&hit.path);
+                let session = by_path.get(&key).and_then(|idx| all_sessions.get(*idx)).cloned();
+                let resolved = match session {
+                    Some(session) => session,
+                    None => {
+                        let is_acp = hit.path.to_lowercase().ends_with(".json");
+                        let fallback_id = if hit.session_id.is_empty() {
+                            format!("file:{}", key)
+                        } else {
+                            hit.session_id.clone()
+                        };
+                        SessionView {
+                            id: fallback_id.clone(),
+                            project_id: String::new(),
+                            title: hit.title.clone(),
+                            source: if is_acp { "acp".to_owned() } else { "pi".to_owned() },
+                            status: "active".to_owned(),
+                            updated_at: hit.updated_at,
+                            model: String::new(),
+                            provider: String::new(),
+                            file_path: if is_acp { String::new() } else { hit.path.clone() },
+                            backend: if is_acp { "acp".to_owned() } else { "pi".to_owned() },
+                            archive_path: if is_acp { hit.path.clone() } else { String::new() },
+                            acp_session_id: if is_acp { hit.session_id.clone() } else { String::new() },
+                            pinned: pinned.contains(fallback_id.as_str()),
+                        }
+                    }
+                };
+                if !seen.insert(resolved.id.clone()) {
+                    continue;
+                }
+                let value = serde_json::to_value(&resolved).map_err(|e| format!("序列化搜索结果失败: {e}"))?;
+                items.push((
+                    hit.score,
+                    resolved.updated_at,
+                    search_item(value, &hit.snippet, &hit.match_in, hit.score),
+                ));
+            }
+            for session in &all_sessions {
+                if seen.contains(&session.id) {
+                    continue;
+                }
+                let metadata_match = session.title.to_lowercase().contains(&needle)
+                    || session.model.to_lowercase().contains(&needle)
+                    || session.provider.to_lowercase().contains(&needle);
+                if !metadata_match {
+                    continue;
+                }
+                let value = serde_json::to_value(session).map_err(|e| format!("序列化搜索结果失败: {e}"))?;
+                items.push((1.0, session.updated_at, search_item(value, "标题或模型匹配", "metadata", 1.0)));
+            }
+            items.sort_by(|a, b| {
+                b.0.partial_cmp(&a.0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
+            });
+            let total = items.len();
+            let results: Vec<Value> = items.into_iter().take(limit).map(|(_, _, value)| value).collect();
+            Ok(json!({
+                "total": total,
+                "results": results,
+                "indexing": out.status.indexing,
+                "indexed": out.status.indexed,
+                "totalDocs": out.status.total,
+            })
+            .to_string())
+        }
+        "sessions.pin" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let pinned = payload.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+            workspace::set_session_pinned(state_dir, session_id, pinned)?;
+            Ok(json!({ "ok": true }).to_string())
+        }
+        "index.status" => {
+            let status = index::status(root, state_dir);
+            serde_json::to_string(&status).map_err(|e| format!("序列化索引状态失败: {e}"))
+        }
+        "index.rebuild" => {
+            let status = index::rebuild(root, state_dir);
+            serde_json::to_string(&status).map_err(|e| format!("序列化索引状态失败: {e}"))
         }
         "sessions.history" => {
             let limit = payload.get("limit").and_then(Value::as_u64).map(|n| n as usize);
             let before_index = payload.get("beforeIndex").and_then(Value::as_u64).map(|n| n as usize);
             let archive_path = payload.get("archivePath").and_then(Value::as_str).unwrap_or_default();
             let value = if !archive_path.trim().is_empty() {
-                let (root, _) = data_root();
                 let archive_dir = root.join("acp-sessions");
                 let target = Path::new(archive_path);
                 let inside = target
@@ -404,24 +729,24 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
         "files.tree" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
             let rel = payload.get("path").and_then(Value::as_str).unwrap_or_default();
-            let root_path = project_root(project_id)?;
+            let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::list_tree(&root_path, rel)?.to_string())
         }
         "files.read" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
             let rel = payload.get("path").and_then(Value::as_str).unwrap_or_default();
-            let root_path = project_root(project_id)?;
+            let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::read_file(&root_path, rel)?.to_string())
         }
         "git.status" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let root_path = project_root(project_id)?;
+            let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::status(&root_path)?.to_string())
         }
         "git.diff" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
             let rel = payload.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty());
-            let root_path = project_root(project_id)?;
+            let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::diff(&root_path, rel)?.to_string())
         }
         "pi.status" => Ok(chat::pi_status()?.to_string()),
@@ -429,7 +754,7 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
             let mut request = payload.clone();
             if !project_id.is_empty() {
-                let root_path = project_root(&project_id)?;
+                let root_path = project_root(root, state_dir, &project_id)?;
                 request["cwd"] = json!(root_path.to_string_lossy());
             }
             Ok(chat::open(&request)?.to_string())
@@ -448,7 +773,8 @@ fn dispatch_in(root: &Path, route: &str, body: &str) -> Result<String, String> {
 
 pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
     let (root, _source) = data_root();
-    dispatch_in(&root, route, body)
+    let state_dir = nsh_state_dir();
+    dispatch_in(&root, &state_dir, route, body)
 }
 
 #[cfg(test)]
@@ -466,6 +792,12 @@ mod tests {
                 .unwrap_or(0)
         ));
         fs::create_dir_all(&dir).expect("create fixture dir");
+        dir
+    }
+
+    fn state_for(root: &Path) -> PathBuf {
+        let dir = root.join("nsh-state");
+        fs::create_dir_all(&dir).unwrap();
         dir
     }
 
@@ -500,25 +832,30 @@ mod tests {
     #[test]
     fn projects_are_sorted_and_counted() {
         let root = fixture();
+        let state = state_for(&root);
         write_fixture(&root);
-        let raw = dispatch_in(&root, "projects.list", "{}").expect("projects.list");
+        let raw = dispatch_in(&root, &state, "projects.list", "{}").expect("projects.list");
         let value: Value = serde_json::from_str(&raw).unwrap();
         let projects = value["projects"].as_array().unwrap();
         let ids: Vec<&str> = projects.iter().map(|p| p["id"].as_str().unwrap()).collect();
         assert_eq!(ids, vec!["chat", "p1", "p2"]);
         assert_eq!(projects[0]["exists"], json!(true));
+        assert_eq!(projects[0]["kind"], json!("chat"));
+        assert_eq!(value["chatProjectId"], json!("chat"));
         assert_eq!(projects[1]["sessionCount"], json!(3));
         assert_eq!(projects[1]["activeSessionCount"], json!(2));
         assert_eq!(projects[2]["exists"], json!(false));
         assert_eq!(value["sessionTotal"], json!(3));
+        assert_eq!(value["projects"][0]["origin"], json!("legacy"));
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn sessions_filter_and_sort() {
         let root = fixture();
+        let state = state_for(&root);
         write_fixture(&root);
-        let raw = dispatch_in(&root, "sessions.list", r#"{"projectId":"p1"}"#).expect("sessions.list");
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).expect("sessions.list");
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(3));
         let sessions = value["sessions"].as_array().unwrap();
@@ -526,21 +863,97 @@ mod tests {
         assert_eq!(sessions[0]["model"], json!("deepseek-v4-flash"));
         assert_eq!(sessions[0]["provider"], json!("deepseek"));
 
-        let raw = dispatch_in(&root, "sessions.list", r#"{"projectId":"p1","query":"重构"}"#).unwrap();
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","query":"重构"}"#).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(1));
         assert_eq!(value["sessions"][0]["id"], json!("s-new"));
 
-        let raw = dispatch_in(&root, "sessions.list", r#"{"projectId":"p2"}"#).unwrap();
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","query":"deepseek"}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(1));
+
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p2"}"#).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(0));
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
+    fn workspace_local_projects_groups_and_pins() {
+        let root = fixture();
+        let state = state_for(&root);
+        write_fixture(&root);
+        let local_dir = root.join("my-local-project");
+        fs::create_dir_all(&local_dir).unwrap();
+        let local_path = local_dir.to_string_lossy().to_string();
+
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "projects.add",
+            &json!({ "path": local_path }).to_string(),
+        )
+        .expect("projects.add");
+        let added: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(added["added"], json!(true));
+        let local_id = added["id"].as_str().unwrap().to_owned();
+
+        // 重复添加同一目录返回已有项目
+        let raw = dispatch_in(&root, &state, "projects.add", &json!({ "path": local_path }).to_string()).unwrap();
+        let again: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(again["added"], json!(false));
+        assert_eq!(again["id"], json!(local_id));
+
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "projectGroups.create",
+            &json!({ "name": "工作区", "projectIds": ["p1", local_id] }).to_string(),
+        )
+        .expect("create group");
+        let created: Value = serde_json::from_str(&raw).unwrap();
+        let group_id = created["id"].as_str().unwrap().to_owned();
+
+        dispatch_in(
+            &root,
+            &state,
+            "sessions.pin",
+            &json!({ "sessionId": "s-new", "pinned": true }).to_string(),
+        )
+        .unwrap();
+
+        let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        let projects = value["projects"].as_array().unwrap();
+        let local = projects.iter().find(|p| p["id"] == json!(local_id)).unwrap();
+        assert_eq!(local["origin"], json!("local"));
+        assert_eq!(local["groupId"], json!(group_id));
+        assert_eq!(local["exists"], json!(true));
+        let groups = value["groups"].as_array().unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["name"], json!("工作区"));
+        assert_eq!(groups[0]["projectIds"].as_array().unwrap().len(), 2);
+        assert_eq!(value["pinnedSessions"], json!(["s-new"]));
+
+        let raw = dispatch_in(&root, &state, "sessions.byIds", r#"{"ids":["s-new","s-old"]}"#).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["total"], json!(2));
+        let pinned: Vec<&Value> = value["sessions"].as_array().unwrap().iter().filter(|s| s["pinned"] == json!(true)).collect();
+        assert_eq!(pinned.len(), 1);
+        assert_eq!(pinned[0]["id"], json!("s-new"));
+
+        dispatch_in(&root, &state, "projects.remove", &json!({ "id": local_id }).to_string()).unwrap();
+        let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["projects"].as_array().unwrap().len(), 3);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn unknown_route_is_an_error() {
         let root = fixture();
-        let err = dispatch_in(&root, "nope", "{}").unwrap_err();
+        let state = state_for(&root);
+        let err = dispatch_in(&root, &state, "nope", "{}").unwrap_err();
         assert!(err.contains("未知 route"));
         let _ = fs::remove_dir_all(&root);
     }
@@ -550,7 +963,8 @@ mod tests {
     #[ignore = "读取本机真实 PiDeck 用户数据目录，仅用于开发 smoke"]
     fn reads_real_pideck_data() {
         let (root, source) = data_root();
-        let projects_raw = dispatch_in(&root, "projects.list", "{}").expect("projects.list");
+        let state_dir = nsh_state_dir();
+        let projects_raw = dispatch_in(&root, &state_dir, "projects.list", "{}").expect("projects.list");
         let projects: Value = serde_json::from_str(&projects_raw).unwrap();
         let first_id = projects["projects"]
             .as_array()
@@ -558,7 +972,7 @@ mod tests {
             .and_then(|p| p["id"].as_str())
             .expect("真实数据目录里至少应有一个项目")
             .to_owned();
-        let sessions_raw = dispatch_in(&root, "sessions.list", &json!({ "projectId": first_id }).to_string())
+        let sessions_raw = dispatch_in(&root, &state_dir, "sessions.list", &json!({ "projectId": first_id }).to_string())
             .expect("sessions.list");
         let sessions: Value = serde_json::from_str(&sessions_raw).unwrap();
         eprintln!(

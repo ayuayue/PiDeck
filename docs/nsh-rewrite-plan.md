@@ -1,6 +1,6 @@
 # PiDeck → NSH（Native Shell）重构方案
 
-状态：**第一版可用 + 核心对话工作台 2.0（M0 + M1 完成，M2 只读文件/Git 面板完成；写路径、终端、多后端待后续里程碑）**
+状态：**第一版可用 + 核心对话工作台与工作区导航（M0 + M1 + M1.6 完成，M2 只读文件/Git 面板完成；写路径、终端、多后端待后续里程碑）**
 分支：`nsh`（独立 worktree：`C:\Users\14012\Projects\nsh`）
 新应用目录：`nsh-app/`（旧 Electron 代码保留在仓库原有位置，只作参考与 parity 对照）
 
@@ -28,7 +28,8 @@ nsh-app/
 │   ├── api.ts                pideck-core 的 JSON 路由封装与类型
 │   ├── workbench.ts          全部 signals 与异步编排（项目/会话/时间线/pi RPC/文件/Git/命令面板）
 │   ├── AppShell.tsx          标题栏、三栏布局、命令面板挂载、toast
-│   ├── Sidebar.tsx           项目列表、会话搜索与列表
+│   ├── Sidebar.tsx           活动 / 聊天 / 项目三区导航、全局内容搜索、项目分组与固定会话
+│   ├── WorkspaceDialogs.tsx  添加本地目录（含文件夹选择器）与创建/编辑项目分组弹窗
 │   ├── ChatView.tsx          首页总览、新会话 Hero、会话头部、只读归档提示
 │   ├── Timeline.tsx          用户气泡、Markdown 流式文本、思考块、工具行（可展开参数/结果）
 │   ├── Composer.tsx          多行输入、模型/思考选择、停止/发送
@@ -39,9 +40,11 @@ nsh-app/
 └── ext/
     └── pideck-core/          Rust nshm：PiDeck 原生域模块
         ├── lib.rs            模块注册与 `Core.request` 入口
-        ├── paths.rs          数据目录发现（PIDECK_DATA_DIR → PiDeck → PiDeck-dev）、pi 会话目录编码
+        ├── paths.rs          数据目录发现（PIDECK_DATA_DIR → PiDeck → PiDeck-dev）、NSH 独立状态目录、pi 会话目录编码
         ├── model.rs          旧数据模型反序列化与展示视图
-        ├── store.rs          projects / sessions 查询、pi 会话扫描、ACP 归档索引、路由分发
+        ├── store.rs          projects / sessions 查询、pi 会话扫描、ACP 归档索引、工作区与搜索路由分发
+        ├── workspace.rs      NSH 独立工作区（本地项目、项目分组、固定会话、设备标识）
+        ├── index.rs          后台会话内容索引、JSON 缓存、增量扫描与内容搜索
         ├── history.rs        pi JSONL 活动分支投影 + ACP 归档投影
         ├── files.rs          文件树与只读文本预览（限制在项目根内）
         ├── git.rs            git status / diff（CLI 子进程 + 解析）
@@ -78,7 +81,7 @@ nsh-app/
 | 会话历史 | pi JSONL + ACP 归档 + DSH host | Rust `history.rs`：`sessions.history`（`filePath` 或 `archivePath`，支持 `beforeIndex` 向前分页） | pi 直连 + ACP 归档已完成；分页已接入；DSH 待 M4 |
 | pi 会话运行时 | pi stdio RPC | Rust `chat.rs`：`pi --mode rpc --no-themes --offline --approve` 长进程 + 事件轮询 | 第一版已完成 |
 | 终端 PTY | `node-pty` | Rust `portable-pty` / conpty | M2 后续 |
-| SQLite 会话索引 | `better-sqlite3` | Rust `rusqlite`（bundled） | M2（当前直读 JSON + 扫描 pi 目录） |
+| 会话内容索引 | SQLite / FTS 索引 | Rust `index.rs`：后台线程增量扫描 pi JSONL + ACP 归档，提取 user/assistant 文本，内存倒排扫描 + `session-index.nsh.json` 指纹缓存 | 后台内容索引与 `/search` 已完成；SQLite 持久化/更强相关性排序待 M2 |
 | 文件监听 | `chokidar` | Rust `notify` | M2 后续 |
 | SSH / 远程环境 | `ssh2` / 系统 ssh | Rust `russh` 或系统 `ssh` | M4 |
 | 内置浏览器 / 预览 | Electron `webContentsView` | `nsh/desktop` WebView | M5 |
@@ -93,6 +96,7 @@ nsh-app/
 | **M0 外壳 + 只读数据面** | 三栏壳、真实项目/会话数据、只读数据目录 | 已完成 | `nsh check`/`nsh test` 绿；`nsh run` 显示真实项目与会话；不写旧数据目录 |
 | **M1 pi 会话运行时 + 设计系统第一版** | Ink Workbench 主题/组件、三栏工作台、首页/新会话/时间线/Composer、命令面板、文件与 Git 只读抽屉；Rust 持有 pi RPC；pi JSONL 与 ACP 归档历史 | 已完成 | 真实窗口浅/深色验证通过；真实 pi 对话 smoke 成功（发送 `ok` 收到回复）；`nsh check` 通过；`nsh test App.test.tsx` 3/3；`cargo test` 9 passed / 1 ignored |
 | **M1.5 核心对话工作台 2.0** | 项目切换器与全局会话搜索、日期分组侧栏、聚焦首页、历史分页与阅读锚点、智能跟随/回到最新、只读归档修复、官方 keymap 快捷键（Ctrl K/P/N/B） | 已完成 | 真实窗口与 1280×820 无头测试验证；`nsh check`、`nsh test`、`cargo test` 全绿 |
+| **M1.6 工作区与内容索引** | 活动/聊天/项目三区导航；后台会话内容索引与跨项目内容搜索；NSH 独立工作区（本地目录、项目分组、固定会话、设备标识）；添加目录/分组弹窗与文件夹选择器 | 已完成 | `nsh check`、`nsh test` 3/3、`cargo test` 12 passed / 2 ignored；真实窗口验证内容搜索（1525 文档）、活动/聊天/项目、固定会话与添加本地目录持久化；不写旧 PiDeck 数据 |
 | **M2 工作台补齐** | 文件监听自动刷新、Git 暂存/提交、内置终端（PTY 多标签）、托盘/全局快捷键 Windows 实测 | 部分完成（只读文件/Git） | 终端与写操作未开工 |
 | **M3 写路径与设置** | 设置页、模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 待开工 | 写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
 | **M4 多后端与扩展** | DSH sidecar、ACP CLI 续聊、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 待开工 | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
@@ -118,11 +122,11 @@ nsh-app/
 | 旧数据被破坏 | 迁移期只读；写路径 M3 才启用，且写新文件/新目录，提供导出与回退 |
 | 大重构失焦 | 每个 M 必须能独立交付与验收；不允许「全部搬完再跑」 |
 
-## 8. 当前进度（第一版 + 核心对话工作台 2.0）
+## 8. 当前进度（第一版 + 核心对话工作台 2.0 + 工作区与内容索引）
 
 - **工具链**：NSH 0.11.0（`%LOCALAPPDATA%\nsh\bin`）；Rust 1.99.1（`D:\Rust\cargo\bin`）；VS Build Tools 可用。
 - **应用**：`nsh-app/`（id `com.ayuayue.pi-desktop`，默认 1440×900、最小 960×620）。
-- **pideck-core 路由**：`app.info`、`projects.list`、`sessions.list`、`sessions.history`、`files.tree`、`files.read`、`git.status`、`git.diff`、`pi.status`、`chat.open/poll/state/send/abort/set_model/set_thinking/sync/close`。
+- **pideck-core 路由**：`app.info`、`projects.list/add/remove/pin`、`projectGroups.create/update/delete`、`sessions.list/history/search/pin/byIds`、`index.status/rebuild`、`files.tree`、`files.read`、`git.status`、`git.diff`、`pi.status`、`chat.open/poll/state/send/abort/set_model/set_thinking/sync/close`。
 - **真实数据**：`%APPDATA%\PiDeck` → 6 个项目：Chat 120（扫描到 pi 新会话后 121）、pi-desktop-dev 1247、magpie-codebuddy-import 2、pbdeck 1、chat 13、chat-workspace 48。ACP 归档目录 `%APPDATA%\PiDeck\acp-sessions` 54 个 `.json`，索引后可只读恢复最近 ACP 会话。
 - **核心对话工作台 2.0（本轮，未提交）**：
   - **导航重做**：侧栏顶部为当前项目切换按钮（显示项目名、会话数、路径尾部，Ctrl P 打开可搜索的 ProjectPicker），下方为全局会话搜索（跨项目按标题/模型/provider 匹配，带项目名，可点击跳转并切换项目）与按「今天 / 昨天 / 最近 7 天 / 更早」分组的会话列表；刷新项目会话时保留当前选中会话。
@@ -132,9 +136,14 @@ nsh-app/
   - **只读归档修复**：仅当会话来自 pi 且存在 `filePath` 时可续聊；ACP 归档存在/缺失、DSH、其他后端分别显示准确横幅并禁用 Composer。
   - **快捷键**：改用 NSH 官方 `keymap.bind`（`when: "always"`），焦点在 Composer 输入框内也能触发 Ctrl K / Ctrl B / Ctrl N / Ctrl P；对话框统一居中并留顶部 76px 间距。
   - **验证**：`nsh test App.test.tsx` 3/3（含全局搜索「Beta 规划」、加载更早并确认按钮消失、项目切换、ACP 只读横幅、首页选模型自动进入新会话、Ctrl P/Esc/Ctrl N、键盘 Enter 发送）；真实窗口验证新版首页、真实会话与居中项目切换器。
-- **视觉验证（Win32 PrintWindow，125% DPI 1818×1135）**：浅色首页、新建会话 Hero、真实 pi 会话时间线（工具行、思考块、Markdown 表格）、深色主题、pi-desktop-dev + Git 面板（branch dev、工作区干净）、旧版 ACP 归档会话（只读提示 + 禁用输入框 + 历史渲染）。
+- **工作区与内容索引（M1.6）**：
+  - **侧栏三区**：顶部「活动 / 聊天 / 项目」（`Ctrl 1/2/3`）；活动显示运行中会话 + 最近历史；聊天显示 Chat 项目最近会话、全局固定会话与新建聊天；项目显示项目分组/未分组目录、添加目录与新建分组按钮；底部显示设备名与项目数。
+  - **内容索引**：`index.rs` 后台扫描 pi 会话目录（最多 3 层 `*.jsonl`）与 ACP 归档，仅提取 user/assistant 文本并折叠空白，跳过 toolResult/thinking；`mtime:size` 指纹缓存 `session-index.nsh.json`，每 240 个变更落盘；搜索按 token AND 匹配（标题权重 8 + 内容命中计分），返回 `snippet/matchIn/score`。真实数据 smoke：1525 个文档全部索引、0 错误、debug 首次 26.4s；`"测试"` 命中 850 条（limit 20），真实窗口搜索「pack」显示命中片段与“已索引 1525 个会话文件的内容”。
+  - **独立工作区**：写操作只写 `%APPDATA%\PiDeckNSH\nsh-workspace.json`（`PIDECK_NSH_STATE_DIR` 可覆盖），旧 `%APPDATA%\PiDeck` 保持只读；本地目录经 `projects.add` 登记、去重、支持移除登记与隐藏旧项目；项目分组支持创建/改名/成员增删/折叠；固定会话写入 `pinnedSessions`；`workspace.device` 预留多设备标识。
+  - **验证**：`nsh check` 通过；`nsh test App.test.tsx` 3/3（三区导航、内容搜索与片段、分页、固定/取消固定、新建聊天、分组折叠/创建、添加目录、ACP 只读）；`cargo test` 12 passed / 2 ignored；真实窗口验证三区切换、真实内容搜索、固定会话写入、添加本地目录并持久化、Chat 新建会话。
+- **视觉验证（Win32 PrintWindow，125% DPI 1818×1135）**：浅色首页、新版三区侧栏（活动/聊天/项目）、真实内容搜索结果与索引状态、添加本地目录弹窗、新建会话 Hero、真实 pi 会话时间线（工具行、思考块、Markdown 表格）、深色主题、pi-desktop-dev + Git 面板（branch dev、工作区干净）、旧版 ACP 归档会话（只读提示 + 禁用输入框 + 历史渲染）。
 - **真实 pi smoke**：在 Chat 项目发送 `ok`，成功创建 pi 会话并收到回复「请告诉我需要做什么。」；MCP 超时以 warning notice 卡片展示；停止/重启应用进程正常。
-- **测试**：`nsh check` 通过（仅 nsh-icon 系无 API record 的提示）；`nsh test App.test.tsx` 3/3 通过（主题/格式化、项目与会话渲染、README 预览、pi 历史、工具行展开、Composer 键盘 Enter 流式回放、全局搜索、分页加载更早、项目切换、ACP 只读、首页选模型与快捷键）；`cargo test` 9 passed / 1 ignored（真实数据 smoke + 分页单测）。
+- **测试**：`nsh check` 通过（仅 nsh-icon 系无 API record 的提示）；`nsh test App.test.tsx` 3/3 通过（主题/格式化、项目与会话渲染、三区切换、内容搜索与片段、项目分组、添加目录、README 预览、pi 历史、工具行展开、Composer 键盘 Enter 流式回放、分页加载更早、ACP 只读、首页选模型与快捷键）；`cargo test` 12 passed / 2 ignored（真实数据 smoke + 真实索引 smoke + 搜索/工作区单测）。
 - **打包与发布（M6 部分）**：
   - `nsh.json` 已配置 `icon: assets/pideck-app-icon.png`（512×512 P 字标，另留 SVG 源）、macOS `LSApplicationCategoryType` 与 `NSLocalNetworkUsageDescription`（避免本地网络权限弹窗缺失）。
   - `nsh-app/scripts/package.mjs` 按目标系统本机打包：Windows 输出 Inno `setup.exe` + zip；macOS 输出 Developer ID 签名/公证（可 ad-hoc 回退）的 dmg + zip；Linux 输出 AppImage + deb + tar.gz，统一命名并生成 `SHA256SUMS-*.txt`。
@@ -146,4 +155,5 @@ nsh-app/
   - Enter 发送已通过无头测试的 `app.keyboard.press("enter")` 验证；真实窗口人工 Enter 与全局快捷键仍可按一次确认，Ctrl P/Esc/Ctrl N 已通过无头测试。
   - 深色主题下 toast danger 图标颜色 fallback 与 Tailwind `animate-spin/pulse` 动画未单独截图验证。
   - 只读归档会话不能续聊；DSH 历史暂不支持；写路径、终端、自动更新/崩溃上报在 M2+/M6 后续。
-  - 安装包不捆绑 pi/Node；首次 mac 公证与 Linux/arm64 构建尚需在 GitHub Actions 实跑一次验收；本轮核心体验改动尚未提交。
+  - 安装包不捆绑 pi/Node；首次 mac 公证与 Linux/arm64 构建尚需在 GitHub Actions 实跑一次验收。
+  - 内容索引当前为内存全文扫描 + JSON 缓存；后续可升级 SQLite FTS、分词与标题/时间加权，并补充工作区单元测试与多设备同步。

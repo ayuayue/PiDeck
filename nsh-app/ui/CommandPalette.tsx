@@ -72,6 +72,10 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
 
   const items = () => {
     const commandItems = [
+      { id: "scope:activity", label: "切换到活动", group: "导航", keywords: ["activity", "huodong", "running"], shortcut: "mod+1" },
+      { id: "scope:chat", label: "切换到聊天", group: "导航", keywords: ["chat", "liaotian", "pinned"], shortcut: "mod+2" },
+      { id: "scope:projects", label: "切换到项目", group: "导航", keywords: ["projects", "xiangmu", "groups"], shortcut: "mod+3" },
+      { id: "action:new-chat", label: "新建聊天", group: "操作", keywords: ["new", "chat", "liaotian", "xinjian"] },
       { id: "action:new", label: "新建会话", group: "操作", keywords: ["new", "chat", "pi", "xinjian"], shortcut: "mod+n" },
       { id: "action:project", label: "切换项目…", group: "操作", keywords: ["project", "switch", "qiehuan", "xiangmu"], shortcut: "mod+p" },
       { id: "action:home", label: "回到项目总览", group: "操作", keywords: ["home", "overview", "zonglan"] },
@@ -103,7 +107,15 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
 
   const run = (id: string) => {
     close();
-    if (id === "action:new") {
+    if (id === "scope:activity") {
+      wb.setScope("activity");
+    } else if (id === "scope:chat") {
+      wb.setScope("chat");
+    } else if (id === "scope:projects") {
+      wb.setScope("projects");
+    } else if (id === "action:new-chat") {
+      void wb.startNewChat();
+    } else if (id === "action:new") {
       void wb.startNewSession();
     } else if (id === "action:project") {
       wb.picker.set("project");

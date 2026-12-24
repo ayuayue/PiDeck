@@ -1,0 +1,344 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+const WORKSPACE_FILE: &str = "nsh-workspace.json";
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// 未来多桌面链接时，每个工作区数据都带设备标识；当前只有本机。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceDevice {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+impl Default for WorkspaceDevice {
+    fn default() -> Self {
+        let name = std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "本机".to_owned());
+        Self {
+            id: "local".to_owned(),
+            name,
+            kind: "local".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalProject {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub sort_order: i64,
+    #[serde(default)]
+    pub added_at: f64,
+    #[serde(default)]
+    pub last_opened_at: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub project_ids: Vec<String>,
+    #[serde(default)]
+    pub collapsed: bool,
+    #[serde(default)]
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFile {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub device: WorkspaceDevice,
+    #[serde(default)]
+    pub local_projects: Vec<LocalProject>,
+    #[serde(default)]
+    pub project_groups: Vec<ProjectGroup>,
+    #[serde(default)]
+    pub pinned_sessions: Vec<String>,
+    /// 从侧栏隐藏的旧版 PiDeck 项目 id（不修改旧 projects.json）。
+    #[serde(default)]
+    pub hidden_project_ids: Vec<String>,
+}
+
+fn default_version() -> u32 {
+    1
+}
+
+impl Default for WorkspaceFile {
+    fn default() -> Self {
+        Self {
+            version: default_version(),
+            device: WorkspaceDevice::default(),
+            local_projects: Vec::new(),
+            project_groups: Vec::new(),
+            pinned_sessions: Vec::new(),
+            hidden_project_ids: Vec::new(),
+        }
+    }
+}
+
+pub fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as f64)
+        .unwrap_or(0.0)
+}
+
+fn new_id(prefix: &str) -> String {
+    let millis = now_ms() as u64;
+    let seq = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}-{millis:x}-{seq:x}")
+}
+
+pub fn state_file(state_dir: &Path) -> PathBuf {
+    state_dir.join(WORKSPACE_FILE)
+}
+
+pub fn load(state_dir: &Path) -> WorkspaceFile {
+    let path = state_file(state_dir);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return WorkspaceFile::default();
+    };
+    serde_json::from_slice::<WorkspaceFile>(&bytes).unwrap_or_default()
+}
+
+pub fn save(state_dir: &Path, workspace: &WorkspaceFile) -> Result<(), String> {
+    std::fs::create_dir_all(state_dir).map_err(|e| format!("创建工作区状态目录失败: {e}"))?;
+    let path = state_file(state_dir);
+    let tmp = state_dir.join(format!("{WORKSPACE_FILE}.tmp"));
+    let bytes = serde_json::to_vec_pretty(workspace).map_err(|e| format!("序列化工作区失败: {e}"))?;
+    std::fs::write(&tmp, bytes).map_err(|e| format!("写入工作区失败: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("替换工作区文件失败: {e}"))?;
+    Ok(())
+}
+
+pub fn normalize_path_key(path: &str) -> String {
+    path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
+fn clean_dir_path(path: &str) -> String {
+    let trimmed = path.trim().trim_matches('"');
+    let candidate = Path::new(trimmed);
+    match std::fs::canonicalize(candidate) {
+        Ok(resolved) => {
+            let raw = resolved.to_string_lossy().to_string();
+            raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_owned()
+        }
+        Err(_) => trimmed.trim_end_matches(['\\', '/']).to_owned(),
+    }
+}
+
+fn default_project_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| path.to_owned())
+}
+
+/// 添加一个本地目录为项目；路径必须存在且是目录。重复路径返回已有项目（added=false）。
+pub fn add_project(state_dir: &Path, raw_path: &str, raw_name: Option<&str>) -> Result<(bool, String), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let trimmed = raw_path.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return Err("项目目录路径不能为空".to_owned());
+    }
+    let path = clean_dir_path(trimmed);
+    let candidate = Path::new(&path);
+    if !candidate.is_dir() {
+        return Err(format!("目录不存在或不是文件夹：{raw_path}"));
+    }
+    let path_key = normalize_path_key(&path);
+    let mut workspace = load(state_dir);
+    if let Some(existing) = workspace
+        .local_projects
+        .iter()
+        .find(|project| normalize_path_key(&project.path) == path_key)
+    {
+        return Ok((false, existing.id.clone()));
+    }
+    let next_order = workspace
+        .local_projects
+        .iter()
+        .map(|project| project.sort_order)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let name = raw_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_project_name(&path));
+    let id = new_id("nsh-project");
+    workspace.local_projects.push(LocalProject {
+        id: id.clone(),
+        name,
+        path,
+        pinned: false,
+        sort_order: next_order,
+        added_at: now_ms(),
+        last_opened_at: None,
+    });
+    save(state_dir, &workspace)?;
+    Ok((true, id))
+}
+
+/// 移除本地项目；旧版项目走 hide_project（不修改旧数据）。
+pub fn remove_local_project(state_dir: &Path, project_id: &str) -> Result<bool, String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut workspace = load(state_dir);
+    let before = workspace.local_projects.len();
+    workspace.local_projects.retain(|project| project.id != project_id);
+    let removed = workspace.local_projects.len() != before;
+    if removed {
+        for group in &mut workspace.project_groups {
+            group.project_ids.retain(|id| id != project_id);
+        }
+        save(state_dir, &workspace)?;
+    }
+    Ok(removed)
+}
+
+pub fn hide_project(state_dir: &Path, project_id: &str) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut workspace = load(state_dir);
+    if !workspace.hidden_project_ids.iter().any(|id| id == project_id) {
+        workspace.hidden_project_ids.push(project_id.to_owned());
+    }
+    for group in &mut workspace.project_groups {
+        group.project_ids.retain(|id| id != project_id);
+    }
+    save(state_dir, &workspace)
+}
+
+pub fn unhide_project(state_dir: &Path, project_id: &str) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut workspace = load(state_dir);
+    workspace.hidden_project_ids.retain(|id| id != project_id);
+    save(state_dir, &workspace)
+}
+
+pub fn create_group(state_dir: &Path, name: &str, project_ids: &[String]) -> Result<String, String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("分组名称不能为空".to_owned());
+    }
+    let mut workspace = load(state_dir);
+    let id = new_id("grp");
+    let next_order = workspace
+        .project_groups
+        .iter()
+        .map(|group| group.sort_order)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let clean: Vec<String> = project_ids
+        .iter()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty())
+        .collect();
+    for group in &mut workspace.project_groups {
+        group.project_ids.retain(|id| !clean.contains(id));
+    }
+    workspace.project_groups.push(ProjectGroup {
+        id: id.clone(),
+        name: name.to_owned(),
+        project_ids: clean,
+        collapsed: false,
+        sort_order: next_order,
+    });
+    save(state_dir, &workspace)?;
+    Ok(id)
+}
+
+pub fn update_group(
+    state_dir: &Path,
+    group_id: &str,
+    name: Option<&str>,
+    project_ids: Option<&[String]>,
+    collapsed: Option<bool>,
+) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut workspace = load(state_dir);
+    let Some(index) = workspace.project_groups.iter().position(|group| group.id == group_id) else {
+        return Err(format!("未知项目分组：{group_id}"));
+    };
+    if let Some(name) = name {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("分组名称不能为空".to_owned());
+        }
+        workspace.project_groups[index].name = trimmed.to_owned();
+    }
+    if let Some(project_ids) = project_ids {
+        let clean: Vec<String> = project_ids
+            .iter()
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty())
+            .collect();
+        for (other_index, group) in workspace.project_groups.iter_mut().enumerate() {
+            if other_index != index {
+                group.project_ids.retain(|id| !clean.contains(id));
+            }
+        }
+        workspace.project_groups[index].project_ids = clean;
+    }
+    if let Some(collapsed) = collapsed {
+        workspace.project_groups[index].collapsed = collapsed;
+    }
+    save(state_dir, &workspace)
+}
+
+pub fn delete_group(state_dir: &Path, group_id: &str) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut workspace = load(state_dir);
+    workspace.project_groups.retain(|group| group.id != group_id);
+    save(state_dir, &workspace)
+}
+
+pub fn set_session_pinned(state_dir: &Path, session_id: &str, pinned: bool) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let session_id = session_id.trim();
+    if session_id.is_empty() {
+        return Err("会话 id 不能为空".to_owned());
+    }
+    let mut workspace = load(state_dir);
+    workspace.pinned_sessions.retain(|id| id != session_id);
+    if pinned {
+        workspace.pinned_sessions.push(session_id.to_owned());
+    }
+    save(state_dir, &workspace)
+}
+
+pub fn set_project_pinned(state_dir: &Path, project_id: &str, pinned: bool) -> Result<bool, String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut workspace = load(state_dir);
+    let Some(project) = workspace.local_projects.iter_mut().find(|project| project.id == project_id) else {
+        return Ok(false);
+    };
+    project.pinned = pinned;
+    save(state_dir, &workspace)?;
+    Ok(true)
+}
