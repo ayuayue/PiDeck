@@ -243,6 +243,7 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 	useBrowserAnnotationLifecycle({
 		webviewRef,
 		tabId,
+		fullscreen,
 		disabled,
 		phaseRef,
 		draftSavingRef,

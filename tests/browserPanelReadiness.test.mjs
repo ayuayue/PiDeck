@@ -77,6 +77,8 @@ function createBrowserPanelHarness(device = "pc") {
 			"./browserAnnotation/BrowserAnnotationSurface": { BrowserAnnotationSurface: "browser-annotation-surface" },
 			"./browserAnnotation/browserAnnotationStorage": { clearAnnotationTab: () => {} },
 			"./BrowserLoadErrorOverlay": { BrowserLoadErrorOverlay: "browser-load-error" },
+			"./BrowserStartOverlay": { BrowserStartOverlay: "browser-start-overlay" },
+			"./BrowserTabBar": { BrowserTabBar: "browser-tab-bar" },
 			"../../utils/notice": { showNotice: () => {} },
 			"@/lib/utils": { cn: (...cls) => cls.filter(Boolean).join(" ") },
 		},

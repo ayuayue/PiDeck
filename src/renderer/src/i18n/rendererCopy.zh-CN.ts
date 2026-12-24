@@ -884,7 +884,7 @@ export const zhCN = {
 	"browser.reload": "刷新",
 	"browser.loadFailedTitle": "页面加载失败",
 	"browser.home": "主页",
-	"browser.urlPlaceholder": "输入网址或搜索…",
+	"browser.urlPlaceholder": "输入网址、localhost 端口或本地 HTML 路径…",
 	"browser.fullscreen": "全屏",
 	"browser.close": "关闭",
 	"git.sourceControl": "源代码管理",
@@ -8769,6 +8769,9 @@ export const zhCN = {
 	"browser.annotation.addedSkippedImages": "已加入草稿；附件总大小接近上限，{count} 张截图未附带",
 	"browser.annotation.chipLabel": "网页批注 · {target}",
 	"browser.annotation.limitReached": "当前标签页批注已达上限（{max} 条），请先加入对话或清理后再继续",
+	"browser.openExternal": "在外部浏览器中打开",
+	"browser.startTitle": "内置浏览器",
+	"browser.startSubtitle": "访问本地开发服务或 HTML 文件，点击右上角批注页面元素并向 AI 提问",
 } as const;
 
 export type TranslationKey = keyof typeof zhCN;

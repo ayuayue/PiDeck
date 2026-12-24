@@ -206,10 +206,11 @@ test("annotates page elements and regions without triggering page actions, then 
 		// 切 tab 隔离 + 关闭标签页清理：在当前 tab 新建批注，新建第 2 个 tab 验证清空，切回仍保留，关闭第 1 个 tab 后重开浏览器无残留。
 		await toggle.click();
 		await expect(overlay).toHaveAttribute("data-phase", "picking");
+		// 等待浏览器合成器提交覆盖层的 HitTestData（OOPIF webview 切 pointer-events 后立即 mouse.move 可能仍派发进 guest）。
+		await window.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
 		box = await overlay.boundingBox();
 		if (!box) throw new Error("missing overlay box before close-tab check");
 		await window.mouse.move(box.x + 120, box.y + 62, { steps: 3 });
-		await window.waitForTimeout(200);
 		await expect(panel.getByText("button · Start trial")).toBeVisible({ timeout: 8_000 });
 		await window.mouse.click(box.x + 120, box.y + 62);
 		await expect(popover).toBeVisible();

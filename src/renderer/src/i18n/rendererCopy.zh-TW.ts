@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: ea8ab109d449b09a02c1e2f69670ca3485c02f210bf61a11eeb236ef9627a286（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 3b1fc3957205f93790549ed55eb6493cc80abcccb7dc3bd0f2cc60177328b58d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -891,7 +891,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"browser.reload": "重新整理",
 	"browser.loadFailedTitle": "頁面載入失敗",
 	"browser.home": "主頁",
-	"browser.urlPlaceholder": "輸入網址或搜尋…",
+	"browser.urlPlaceholder": "輸入網址、localhost 埠或本地 HTML 路徑…",
 	"browser.fullscreen": "全屏",
 	"browser.close": "關閉",
 	"git.sourceControl": "原始碼管理",
@@ -8776,4 +8776,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"browser.annotation.addedSkippedImages": "已加入草稿；附件總大小接近上限，{count} 張截圖未附帶",
 	"browser.annotation.chipLabel": "網頁批註 · {target}",
 	"browser.annotation.limitReached": "當前標籤頁批註已達上限（{max} 條），請先加入對話或清理後再繼續",
+	"browser.openExternal": "在外部瀏覽器中開啟",
+	"browser.startTitle": "內建瀏覽器",
+	"browser.startSubtitle": "訪問本地開發服務或 HTML 檔案，點選右上角批註頁面元素並向 AI 提問",
 };

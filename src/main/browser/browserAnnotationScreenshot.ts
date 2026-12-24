@@ -14,52 +14,51 @@ export type AnnotationScreenshotRequest = {
 
 /**
  * 截取批注目标的局部画面（保留页面内的批注编号层）：
- * - 优先 CDP Page.captureScreenshot（当前帧，clip 为视口 CSS px）；
- * - CDP 被占用/失败时退 guest.capturePage()，按物理像素比例裁剪，source 标明兜底。
+ * - 优先 CDP Page.captureScreenshot 截取整屏 PNG，再在 NativeImage 内按真实物理像素比例裁剪；
+ *   不把 `clip` 传给 CDP——Electron 43 `<webview>` 在 150% DPI 下会忽略 `clip.x/y` 抓到左上角并扰动视口。
+ * - CDP 被占用/失败时退 guest.capturePage()，共用同一套物理像素裁剪与 JPEG 编码路径。
  */
 export async function captureBrowserAnnotationScreenshot(guest: WebContents, send: CdpSend, request: AnnotationScreenshotRequest): Promise<{ image: BrowserAnnotationScreenshot; source: "cdp" | "capturePage" }> {
 	const { clip } = request;
-	let buffer: Buffer | null = null;
+	let full: NativeImage | null = null;
 	let source: "cdp" | "capturePage" = "cdp";
 	try {
-		const result = await send("Page.captureScreenshot", {
-			format: "jpeg",
-			quality: request.quality,
-			clip: { x: clip.x, y: clip.y, width: clip.width, height: clip.height, scale: 1 },
-			captureBeyondViewport: false,
-		});
+		const result = await send("Page.captureScreenshot", { format: "png" });
 		const data = isRecord(result) ? readString(result.data) : "";
 		if (!data) throw new Error("empty screenshot payload");
-		buffer = Buffer.from(data, "base64");
+		const buffer = Buffer.from(data, "base64");
+		if (buffer.length === 0) throw new Error("empty screenshot buffer");
+		full = nativeImage.createFromBuffer(buffer);
+		if (full.isEmpty()) throw new Error("invalid screenshot image");
 	} catch {
 		source = "capturePage";
 		try {
-			const full = await guest.capturePage();
-			const size = full.getSize();
-			const scaleX = size.width / Math.max(1, request.viewport.width);
-			const scaleY = size.height / Math.max(1, request.viewport.height);
-			const crop = {
-				x: Math.max(0, Math.floor(clip.x * scaleX)),
-				y: Math.max(0, Math.floor(clip.y * scaleY)),
-				width: Math.max(1, Math.min(size.width - Math.floor(clip.x * scaleX), Math.round(clip.width * scaleX))),
-				height: Math.max(1, Math.min(size.height - Math.floor(clip.y * scaleY), Math.round(clip.height * scaleY))),
-			};
-			const cropped = typeof full.crop === "function" ? full.crop(crop) : full;
-			buffer = cropped.toPNG();
+			full = await guest.capturePage();
 		} catch (fallbackError) {
 			throw new BrowserAgentError("screenshot_failed", errorMessage(fallbackError));
 		}
 	}
-	if (!buffer || buffer.length === 0) throw new BrowserAgentError("screenshot_failed", "页面截图为空");
-	let image = nativeImage.createFromBuffer(buffer);
+	if (!full || full.isEmpty()) throw new BrowserAgentError("screenshot_failed", "页面截图为空");
+	const size = full.getSize();
+	const scaleX = size.width / Math.max(1, request.viewport.width);
+	const scaleY = size.height / Math.max(1, request.viewport.height);
+	const cropX = Math.max(0, Math.min(Math.max(0, size.width - 1), Math.floor(clip.x * scaleX)));
+	const cropY = Math.max(0, Math.min(Math.max(0, size.height - 1), Math.floor(clip.y * scaleY)));
+	const crop = {
+		x: cropX,
+		y: cropY,
+		width: Math.max(1, Math.min(size.width - cropX, Math.round(clip.width * scaleX))),
+		height: Math.max(1, Math.min(size.height - cropY, Math.round(clip.height * scaleY))),
+	};
+	let image = typeof full.crop === "function" ? full.crop(crop) : full;
 	if (image.isEmpty()) throw new BrowserAgentError("screenshot_failed", "页面截图无法解码");
-	const size = image.getSize();
-	const longestEdge = Math.max(size.width, size.height);
+	const croppedSize = image.getSize();
+	const longestEdge = Math.max(croppedSize.width, croppedSize.height);
 	if (longestEdge > request.maxLongEdge) {
 		const ratio = request.maxLongEdge / longestEdge;
 		image = image.resize({
-			width: Math.max(1, Math.round(size.width * ratio)),
-			height: Math.max(1, Math.round(size.height * ratio)),
+			width: Math.max(1, Math.round(croppedSize.width * ratio)),
+			height: Math.max(1, Math.round(croppedSize.height * ratio)),
 			quality: "good",
 		});
 	}

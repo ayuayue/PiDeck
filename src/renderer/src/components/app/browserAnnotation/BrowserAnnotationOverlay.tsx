@@ -141,14 +141,14 @@ export function BrowserAnnotationOverlay(props: { annotation: UseBrowserAnnotati
 	const active = phase !== "idle";
 
 	return (
-		<div className="pointer-events-none absolute inset-0 z-20" data-browser-annotation-surface="">
+		<div className={`pointer-events-none absolute inset-0 ${phase === "commenting" ? "z-40" : "z-20"}`} data-browser-annotation-surface="">
 			<div
 				ref={overlayRef}
 				tabIndex={active ? 0 : -1}
 				aria-label={t("browser.annotation.overlayLabel")}
 				data-browser-annotation-overlay=""
 				data-phase={phase}
-				className={`absolute z-20 rounded-sm outline-none ${active ? "pointer-events-auto" : "pointer-events-none"}`}
+				className={`absolute ${phase === "commenting" ? "z-40" : "z-20"} rounded-sm outline-none ${active ? "pointer-events-auto" : "pointer-events-none"}`}
 				style={{
 					left: box.left,
 					top: box.top,

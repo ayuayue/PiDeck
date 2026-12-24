@@ -186,3 +186,49 @@ test("captureRegion clips the target in the viewport and returns the captured im
 	assert.equal(failed.ok, false);
 	assert.equal(failed.code, "screenshot_failed");
 });
+
+test("captureBrowserAnnotationScreenshot avoids CDP clip and crops full PNG in physical pixels for 150% DPI", async () => {
+	const crops = [];
+	const makeImage = (width, height) => ({
+		isEmpty: () => false,
+		getSize: () => ({ width, height }),
+		crop: (rect) => {
+			crops.push(rect);
+			return makeImage(rect.width, rect.height);
+		},
+		resize: ({ width: w, height: h }) => makeImage(w, h),
+		toJPEG: () => Buffer.from("JPEGDATA"),
+	});
+	const { captureBrowserAnnotationScreenshot } = loadTsCommonJs("src/main/browser/browserAnnotationScreenshot.ts", {
+		stubs: { electron: { nativeImage: { createFromBuffer: () => makeImage(797, 1106) } } },
+	});
+	const cdpCalls = [];
+	const guest = { capturePage: async () => makeImage(797, 1106) };
+	const res = await captureBrowserAnnotationScreenshot(
+		guest,
+		async (method, params) => {
+			cdpCalls.push({ method, params });
+			return { data: Buffer.from("PNGDATA").toString("base64") };
+		},
+		{ clip: { x: 20, y: 133, width: 150, height: 78 }, viewport: { width: 531, height: 737 }, quality: 80, maxLongEdge: 1280 },
+	);
+	assert.equal(res.source, "cdp");
+	assert.deepEqual(plain(cdpCalls), [{ method: "Page.captureScreenshot", params: { format: "png" } }]);
+	assert.equal(crops.length, 1);
+	assert.deepEqual(plain(crops[0]), { x: 30, y: 199, width: 225, height: 117 });
+	assert.equal(res.image.width, 225);
+	assert.equal(res.image.height, 117);
+	assert.equal(res.image.data, Buffer.from("JPEGDATA").toString("base64"));
+
+	// CDP 失败时回退 guest.capturePage，并复用相同的物理像素裁剪。
+	crops.length = 0;
+	const fallback = await captureBrowserAnnotationScreenshot(
+		guest,
+		async () => {
+			throw new Error("cdp failed");
+		},
+		{ clip: { x: 20, y: 133, width: 150, height: 78 }, viewport: { width: 531, height: 737 }, quality: 80, maxLongEdge: 1280 },
+	);
+	assert.equal(fallback.source, "capturePage");
+	assert.deepEqual(plain(crops[0]), { x: 30, y: 199, width: 225, height: 117 });
+});

@@ -888,7 +888,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"browser.reload": "Refresh",
 	"browser.loadFailedTitle": "Page failed to load",
 	"browser.home": "Home",
-	"browser.urlPlaceholder": "Enter URL or search…",
+	"browser.urlPlaceholder": "Enter URL, localhost port, or local HTML path…",
 	"browser.fullscreen": "Fullscreen",
 	"browser.close": "Close",
 	"git.sourceControl": "Source Control",
@@ -8809,4 +8809,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"browser.annotation.addedSkippedImages": "Added to draft; attachment budget is nearly full, {count} screenshot(s) were not attached",
 	"browser.annotation.chipLabel": "Page annotation · {target}",
 	"browser.annotation.limitReached": "Reached the annotation limit ({max}) for this tab. Add them to chat or clear some first.",
+	"browser.openExternal": "Open in external browser",
+	"browser.startTitle": "Built-in Browser",
+	"browser.startSubtitle": "Open a local dev server or HTML file, then annotate page elements to ask the agent",
 };

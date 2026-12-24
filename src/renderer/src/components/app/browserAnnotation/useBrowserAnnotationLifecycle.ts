@@ -1,4 +1,4 @@
-import { useEffect, useState, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
 import { showNotice } from "../../../utils/notice";
@@ -57,6 +57,7 @@ export function useVisibleComposerSessionId(atomSessionId: string | null | undef
 export type BrowserAnnotationLifecycleParams = {
 	webviewRef: MutableRefObject<WebviewElement | null>;
 	tabId: string | null;
+	fullscreen: boolean;
 	disabled: boolean;
 	phaseRef: MutableRefObject<BrowserAnnotationPhase>;
 	draftSavingRef: MutableRefObject<boolean>;
@@ -80,7 +81,7 @@ export type BrowserAnnotationLifecycleParams = {
 
 /** 批注生命周期副作用：切 tab 清理与重贴编号、导航清空、disabled 收口与 Escape 退出。 */
 export function useBrowserAnnotationLifecycle(params: BrowserAnnotationLifecycleParams): void {
-	const { webviewRef, tabId, disabled, phaseRef, draftSavingRef, tabRef, loadedTabRef, hoverTimerRef, revalidateTimerRef, draftEpochRef, pageRef, itemsRef, setItems, setPageInfo, setPhase, setEditing, updateDraft, clearHover, applyItems, syncPins, revalidateTab } = params;
+	const { webviewRef, tabId, fullscreen, disabled, phaseRef, draftSavingRef, tabRef, loadedTabRef, hoverTimerRef, revalidateTimerRef, draftEpochRef, pageRef, itemsRef, setItems, setPageInfo, setPhase, setEditing, updateDraft, clearHover, applyItems, syncPins, revalidateTab } = params;
 
 	useEffect(() => {
 		// 切 tab：取消当前编辑/选择态，先清掉旧页面 DOM 上的编号覆盖层，再载入目标 tab 的批注。
@@ -215,6 +216,48 @@ export function useBrowserAnnotationLifecycle(params: BrowserAnnotationLifecycle
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [phaseRef, draftSavingRef, draftEpochRef, clearHover, setPhase, updateDraft]);
+
+	const prevFullscreenRef = useRef(fullscreen);
+	useEffect(() => {
+		if (prevFullscreenRef.current === fullscreen) return;
+		prevFullscreenRef.current = fullscreen;
+		// 抽屉 ↔ 全屏切换后等待过渡布局稳定再重锚定页面内编号覆盖层。
+		const forTabId = tabRef.current;
+		if (!forTabId) return;
+		const entry = getAnnotationTab(forTabId);
+		if (!entry || entry.items.length === 0) return;
+		if (revalidateTimerRef.current !== null) window.clearTimeout(revalidateTimerRef.current);
+		revalidateTimerRef.current = window.setTimeout(() => {
+			revalidateTimerRef.current = null;
+			void revalidateTab(forTabId);
+		}, 260);
+	}, [fullscreen, tabRef, revalidateTimerRef, revalidateTab]);
+
+	useEffect(() => {
+		const wv = webviewRef.current;
+		if (!wv || typeof ResizeObserver === "undefined") return;
+		let lastWidth = 0;
+		let lastHeight = 0;
+		const observer = new ResizeObserver((entries) => {
+			const rect = entries[0]?.contentRect;
+			if (!rect || rect.width <= 0 || rect.height <= 0) return;
+			const changed = lastWidth > 0 && lastHeight > 0 && (Math.abs(rect.width - lastWidth) > 8 || Math.abs(rect.height - lastHeight) > 8);
+			lastWidth = rect.width;
+			lastHeight = rect.height;
+			if (!changed) return;
+			const forTabId = tabRef.current;
+			if (!forTabId) return;
+			const entry = getAnnotationTab(forTabId);
+			if (!entry || entry.items.length === 0) return;
+			if (revalidateTimerRef.current !== null) window.clearTimeout(revalidateTimerRef.current);
+			revalidateTimerRef.current = window.setTimeout(() => {
+				revalidateTimerRef.current = null;
+				void revalidateTab(forTabId);
+			}, 220);
+		});
+		observer.observe(wv);
+		return () => observer.disconnect();
+	}, [webviewRef, tabRef, revalidateTimerRef, revalidateTab]);
 
 	useEffect(() => {
 		return () => {
