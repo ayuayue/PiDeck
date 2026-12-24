@@ -11,7 +11,7 @@ export interface HistoryPageCommitTrace {
 
 export interface HistoryPageTracePoint {
 	traceId: number;
-	phase: "requested" | "returned" | "applied";
+	phase: "requested" | "returned" | "committing" | "applied";
 	at: number;
 	direction: "older" | "newer";
 	cursor: string | number;

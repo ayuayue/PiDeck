@@ -281,6 +281,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 						return;
 					}
 					// 只给确实提交的页面补偿，拒绝的写入不能留下一枚偏移后的钉行。
+					trace?.("committing");
 					const applied = flushSync(() => {
 						const accepted = diskPage
 							? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", visibleMessageIds: source === "scroll" ? readHistoryViewportMessageIds(timelineRef.current) : undefined, expectedRevision, page, traceCapture })
@@ -404,6 +405,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
 				}
 				const remainder: { value?: { cursor: string; revision: number; page: SessionMessagePage } } = {};
+				trace?.("committing");
 				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: diskPage ? readHistoryViewportMessageIds(timelineRef.current) : undefined, afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
 					loadMoreAnchorRef.current = previousAnchor;
 					if (ports.getRevision(sessionId) !== expectedRevision) return;
