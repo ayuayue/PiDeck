@@ -3667,7 +3667,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"editors.detectedFrom": "Source: {source}",
 	"editors.detecting": "Detecting…",
 	"editors.enabled": "Enabled",
-	"editors.hint": "Manage external editors shown in the project menu. PiDeck detects them asynchronously on first launch, and paths can be edited manually.",
+	"editors.hint": "Manage external editors shown in the project menu. PiDeck detects them asynchronously in the background after launch and saves them automatically; paths can also be edited manually.",
 	"editors.notConfigured": "Not configured",
 	"editors.pathPlaceholder": "Editor executable path",
 	"editors.redetect": "Redetect",

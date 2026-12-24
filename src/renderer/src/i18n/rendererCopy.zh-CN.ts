@@ -3646,7 +3646,7 @@ export const zhCN = {
 	"editors.detectedFrom": "来源：{source}",
 	"editors.detecting": "检测中…",
 	"editors.enabled": "启用",
-	"editors.hint": "管理项目下拉菜单中的外部编辑器。首次启动会异步检测，路径也可以手动填写。",
+	"editors.hint": "管理项目下拉菜单中的外部编辑器。启动后会在后台异步检测几次并自动保存，路径也可以手动填写。",
 	"editors.notConfigured": "未配置",
 	"editors.pathPlaceholder": "编辑器可执行文件路径",
 	"editors.redetect": "重新检测",

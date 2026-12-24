@@ -4,6 +4,7 @@ import type { ExternalEditor, ExternalEditorId, ExternalEditorSetting } from "..
 import type { SettingsStore } from "../settings/SettingsStore";
 import type { AppLogger } from "../logging/AppLogger";
 import { listConfiguredExternalEditors, mergeDetectedExternalEditors, detectExternalEditors, validateExternalEditorCommand, openProjectInEditor } from "../editors/EditorDetector";
+import { ensureWindowsPathFresh } from "../process/windowsPathRefresh";
 
 export type EditorsIpcDeps = {
 	settingsStore: SettingsStore;
@@ -31,6 +32,8 @@ export function registerEditorsIpc(deps: EditorsIpcDeps): void {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 	ipcMain.handle(ipcChannels.editorsRedetect, async () => {
+		// 手动检测也可能发生在刚装完编辑器之后：先补一次注册表 PATH 差集再探测。
+		await ensureWindowsPathFresh().catch(() => []);
 		const detected = await detectExternalEditors();
 		const settings = await settingsStore.update({
 			externalEditors: mergeDetectedExternalEditors(settingsStore.get().externalEditors, detected),

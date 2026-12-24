@@ -595,7 +595,8 @@ import { registerEditorsIpc } from "./ipc/editorsIpc";
 import { registerPiAuthIpc } from "./ipc/piAuthIpc";
 import { registerEnhanceIpc } from "./ipc/enhanceIpc";
 import { registerPromptSuggestionIpc } from "./ipc/promptSuggestionIpc";
-import { detectExternalEditors, listConfiguredExternalEditors, mergeDetectedExternalEditors, openProjectInEditor, validateExternalEditorCommand } from "./editors/EditorDetector";
+import { listConfiguredExternalEditors, openProjectInEditor, validateExternalEditorCommand } from "./editors/EditorDetector";
+import { runExternalEditorAutoDetection } from "./editors/ExternalEditorAutoDetection";
 import { FeishuBridge, type SessionRuntimeBindingGateway } from "./feishu/FeishuBridge";
 import { feishuT, normalizeFeishuLocale, type FeishuLocale } from "./feishu/FeishuI18n";
 import { wantsFeishuDoc } from "./feishu/docActions";
@@ -3415,17 +3416,6 @@ function sendTelemetryHeartbeat() {
 	void telemetry.sendHeartbeat().catch(() => undefined);
 }
 
-async function detectExternalEditorsOnFirstLaunch() {
-	const current = settingsStore.get().externalEditors;
-	if (Object.values(current).some((editor) => editor.command)) return;
-	const detected = await detectExternalEditors();
-	if (detected.length === 0) return;
-	await settingsStore.update({
-		externalEditors: mergeDetectedExternalEditors(current, detected),
-	});
-	void appLogger.info("editor", "External editors detected on first launch", { count: detected.length });
-}
-
 // 换肤背景图/宠物雪碧图/声音提醒/生图历史图片协议：自定义 scheme 必须在 ready 前注册特权声明（secure 以便渲染层 CSS/图片/音频引用）
 protocol.registerSchemesAsPrivileged([
 	{ scheme: "pideck-plugin", privileges: { secure: true, standard: true, supportFetchAPI: true, corsEnabled: false } },
@@ -4710,8 +4700,8 @@ app
 			pendingFocusTarget = null;
 			return target;
 		});
-		void detectExternalEditorsOnFirstLaunch().catch((error) => {
-			void appLogger.warn("editor", "External editor first launch detection failed", error);
+		void runExternalEditorAutoDetection({ settingsStore, appLogger }).catch((error) => {
+			void appLogger.warn("editor", "External editor auto-detection failed", error);
 		});
 
 		// 桌面宠物系统：新增模块，默认关闭（petEnabled=false），不触碰现有 IPC 与主窗逻辑

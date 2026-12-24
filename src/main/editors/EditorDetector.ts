@@ -24,6 +24,10 @@ type EditorCandidate = {
 };
 
 const WINDOWS_PROGRAM_FILES = [process.env.LOCALAPPDATA, process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((value): value is string => Boolean(value));
+const LOCAL_APP_DATA = process.env.LOCALAPPDATA;
+const WINDOWS_USER_HOME = process.env.USERPROFILE;
+const UNIX_USER_HOME = process.env.HOME;
+const SCOOP_HOME = process.env.SCOOP || (WINDOWS_USER_HOME ? join(WINDOWS_USER_HOME, "scoop") : undefined);
 
 const CANDIDATES: EditorCandidate[] = [
 	{
@@ -63,6 +67,29 @@ const CANDIDATES: EditorCandidate[] = [
 		commonPaths: [...WINDOWS_PROGRAM_FILES.map((root) => join(root, "Programs", "Zed", "Zed.exe")), "/usr/bin/zed", "/usr/local/bin/zed", "/Applications/Zed.app/Contents/MacOS/cli"],
 		windowsExecutableNames: ["Zed.exe", "zed.cmd"],
 		windowsRegistryNames: ["zed"],
+	},
+	{
+		id: "winc",
+		name: "Winc",
+		commands: ["winc", "winc.cmd"],
+		commonPaths: [
+			...WINDOWS_PROGRAM_FILES.flatMap((root) => [join(root, "Programs", "winc", "winc.exe"), join(root, "winc", "winc.exe"), join(root, "Winc", "winc.exe"), join(root, "Programs", "winc", "bin", "winc.cmd"), join(root, "winc", "bin", "winc.cmd"), join(root, "Winc", "bin", "winc.cmd")]),
+			// winget / Scoop：shim 目录通常也在 PATH 上，这里再兜底常见位置。
+			...(LOCAL_APP_DATA ? [join(LOCAL_APP_DATA, "Microsoft", "WinGet", "Links", "winc.exe"), join(LOCAL_APP_DATA, "Microsoft", "WinGet", "Links", "winc.cmd")] : []),
+			...(SCOOP_HOME ? [join(SCOOP_HOME, "shims", "winc.exe"), join(SCOOP_HOME, "shims", "winc.cmd")] : []),
+			// Linux：deb / rpm / Arch 装到 /usr/bin；本地安装与脚本形态常见在 /usr/local 与 ~/.local/bin。
+			"/usr/bin/winc",
+			"/usr/local/bin/winc",
+			"/opt/winc/winc",
+			...(UNIX_USER_HOME ? [join(UNIX_USER_HOME, ".local", "bin", "winc")] : []),
+			// macOS：拖入 Applications 的 app bundle（二进制在 Contents/MacOS）与 Homebrew cask 的 PATH 链接。
+			"/Applications/Winc.app/Contents/MacOS/winc",
+			"/Applications/Winc.app/Contents/MacOS/Winc",
+			...(UNIX_USER_HOME ? [join(UNIX_USER_HOME, "Applications", "Winc.app", "Contents", "MacOS", "winc"), join(UNIX_USER_HOME, "Applications", "Winc.app", "Contents", "MacOS", "Winc")] : []),
+			"/opt/homebrew/bin/winc",
+		],
+		windowsExecutableNames: ["winc.exe", "winc.cmd"],
+		windowsRegistryNames: ["winc"],
 	},
 	{
 		id: "openidea",
@@ -204,6 +231,43 @@ function isLaunchableRegistryPath(path: string, executableNames: string[]) {
 	return executableNames.some((name) => name.toLowerCase() === fileName);
 }
 
+/** 注册表命令行值（可能带引号和参数）取可执行文件路径。 */
+function registryCommandPath(value: string) {
+	const trimmed = value.trim();
+	if (!trimmed) return "";
+	const quoted = trimmed.match(/^"([^"]+)"/);
+	if (quoted) return quoted[1].trim();
+	const whitespace = trimmed.search(/\s/);
+	return (whitespace < 0 ? trimmed : trimmed.slice(0, whitespace)).trim();
+}
+
+/**
+ * 注册表条目里能指向安装目录的字段：InstallLocation、
+ * DisplayIcon 所在目录（NSIS 安装器的图标就在安装根，如 `D:\software\winc\winc.ico`）、
+ * UninstallString 所在目录（安装根下的 uninstall.exe）。
+ * 覆盖 InstallLocation 为空或图标不是可执行文件的安装器（Winc / 旧版 OpenIDEA 等）。
+ */
+function registryInstallDirs(block: string, displayIcon: string): string[] {
+	const dirs: string[] = [];
+	const seen = new Set<string>();
+	const add = (value: string) => {
+		const normalized = value
+			.trim()
+			.replace(/^"(.*)"$/, "$1")
+			.trim();
+		if (!normalized) return;
+		const key = normalized.toLowerCase();
+		if (seen.has(key)) return;
+		seen.add(key);
+		dirs.push(normalized);
+	};
+	add(parseRegValue(block, "InstallLocation"));
+	if (displayIcon) add(dirname(displayIcon));
+	const uninstallPath = registryCommandPath(parseRegValue(block, "UninstallString"));
+	if (uninstallPath) add(dirname(uninstallPath));
+	return dirs;
+}
+
 async function findInWindowsRegistry(candidate: EditorCandidate) {
 	if (process.platform !== "win32") return null;
 	const names = candidate.windowsRegistryNames ?? [];
@@ -218,14 +282,13 @@ async function findInWindowsRegistry(candidate: EditorCandidate) {
 			if (!displayName || !names.some((name) => displayName.includes(name))) continue;
 			const displayIcon = normalizeDisplayIcon(parseRegValue(block, "DisplayIcon"));
 			if (displayIcon && isLaunchableRegistryPath(displayIcon, executableNames) && (await exists(displayIcon))) return displayIcon;
-			// Windows 安装器可能为整个 InstallLocation 路径加引号（如 OpenIDEA）。
-			const installLocation = parseRegValue(block, "InstallLocation").replace(/^"(.*)"$/, "$1");
-			if (!installLocation) continue;
-			for (const executableName of executableNames) {
-				const executablePath = join(installLocation, executableName);
-				if (await exists(executablePath)) return executablePath;
-				const binPath = join(installLocation, "bin", executableName);
-				if (await exists(binPath)) return binPath;
+			for (const installDir of registryInstallDirs(block, displayIcon)) {
+				for (const executableName of executableNames) {
+					const executablePath = join(installDir, executableName);
+					if (await exists(executablePath)) return executablePath;
+					const binPath = join(installDir, "bin", executableName);
+					if (await exists(binPath)) return binPath;
+				}
 			}
 		}
 	}
@@ -329,8 +392,11 @@ export function mergeDetectedExternalEditors(current: ExternalEditorSettings | u
 	for (const editor of detected) {
 		const existing = next[editor.id];
 		if (existing?.detectedFrom === "manual" && existing.command) continue;
+		// 同一路径的重探测不重写记录：后台多轮/每次启动都写盘会制造无意义设置变更。
+		if (existing?.command === editor.command && existing.detectedFrom === editor.detectedFrom) continue;
 		next[editor.id] = {
-			enabled: true,
+			// 已登记路径的条目保留用户启停选择（显式禁用不会被后台探测重新启用）；首次发现才默认启用。
+			enabled: existing?.command ? existing.enabled : true,
 			command: editor.command,
 			detectedFrom: editor.detectedFrom,
 			updatedAt: Date.now(),
