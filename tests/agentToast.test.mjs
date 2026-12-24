@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function loadToast({ supported = true, focused = false, deliverSystemToast } = {}) {
+function loadToast({ supported = true, focused = false, deliverSystemToast, hostPlatform = "win32" } = {}) {
 	const shown = [];
 	class FakeNotification {
 		static isSupported() {
@@ -28,7 +28,10 @@ function loadToast({ supported = true, focused = false, deliverSystemToast } = {
 	const mod = loadTsCommonJs("src/main/notifications/agentToast.ts", {
 		stubs: {
 			electron: { Notification: FakeNotification },
-			...(deliverSystemToast ? { "./windowsToastHost": { deliverSystemToast } } : {}),
+			"./systemToastHost": {
+				deliverSystemToast: deliverSystemToast ?? ((request) => request.fallbackShow()),
+				isSystemToastSupported: ({ electronSupported } = {}) => (hostPlatform === "linux" ? true : electronSupported ? electronSupported() : supported),
+			},
 			"./alertFocusGate": { isMainWindowFocused: () => focused, shouldAlertNow: (alertOnly, isFocused) => !alertOnly || !isFocused },
 			"./notificationToast": {
 				buildToastXml: (input) => `xml:${input.launch}:${input.body}`,
@@ -117,7 +120,11 @@ test("pi 提问通知点击交由统一入口处理，不再自行抢焦点或�
 	const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts", {
 		stubs: {
 			electron: { Notification: { isSupported: () => true } },
-			"../notifications/agentToast": { clampNotificationTitle: (s) => s, showAgentToast: (deps, input) => requests.push(() => deps.activate(input.sessionId)) },
+			"../notifications/agentToast": {
+				clampNotificationTitle: (s) => s,
+				showAgentToast: (deps, input) => requests.push(() => deps.activate(input.sessionId)),
+				isSystemToastSupported: () => true,
+			},
 		},
 	});
 	const win = { isDestroyed: () => false, isFocused: () => true, isMinimized: () => false, isVisible: () => true, focus: () => actions.push("focus"), webContents: { send: () => actions.push("ipc") } };
@@ -150,6 +157,26 @@ test("会话完成通知受 enableNotifications 与「仅失焦提醒」门控",
 	const unsupported = loadToast({ supported: false });
 	unsupported.mod.notifySessionFinished(makeDeps({ enableNotifications: true, askNotificationEnabled: true, alertOnlyWhenUnfocused: false }), { agentId: "a1", title: "T" });
 	assert.equal(unsupported.shown.length, 0);
+});
+
+test("Linux 下即使 Electron isSupported 为 false（无 libnotify）也交给 D-Bus 宿主且不回退 fallbackShow", () => {
+	const requests = [];
+	const { mod, shown } = loadToast({
+		supported: false,
+		hostPlatform: "linux",
+		deliverSystemToast: (request) => requests.push(request),
+	});
+	const activated = [];
+	const settings = { enableNotifications: true, askNotificationEnabled: true, alertOnlyWhenUnfocused: false };
+	mod.notifySessionFinished(makeDeps(settings, activated), { agentId: "a", title: "任务", sessionId: "s-linux" });
+	assert.equal(requests.length, 1);
+	assert.equal(shown.length, 0, "Linux 不得同步 new Notification");
+	assert.equal(requests[0].title, "PiDeck");
+	assert.ok(requests[0].body.length > 0);
+	assert.equal(requests[0].actionLabel, "mainNotification.open::");
+	requests[0].onClick();
+	assert.deepEqual(activated, ["s-linux"]);
+	assert.equal(mod.isSystemToastSupported({ platform: "linux", electronSupported: () => false }), true);
 });
 
 test("超长会话标题在进入通知文案前被截断（16K 标题不再撑大 toast）", () => {

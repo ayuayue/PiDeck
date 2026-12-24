@@ -7,12 +7,12 @@ import { APP_DISPLAY_NAME } from "../utils/appBrand";
 import { shouldAlertNow } from "./alertFocusGate";
 import { shouldSuppressDesktopAlerts } from "./agentToast";
 import { buildToastXml, notificationLaunchUrl } from "./notificationToast";
-import { deliverSystemToast } from "./windowsToastHost";
+import { deliverSystemToast, isSystemToastSupported } from "./systemToastHost";
 
 export function notifyAutomationRunFinished(input: { run: { status: string; error?: string; sessionId?: string }; taskName: string; enabled: boolean; alertOnlyWhenUnfocused: boolean; windowFocused: boolean; logoUri: string | null; bodyFor: (success: boolean) => string; onClick: () => void }): void {
 	// 测试态静默：与会话完成通知同一道门禁（见 notifications/agentToast.ts）。
 	if (shouldSuppressDesktopAlerts()) return;
-	if (!input.enabled || !Notification.isSupported()) return;
+	if (!input.enabled || !isSystemToastSupported({ electronSupported: () => Notification.isSupported() })) return;
 	if (!shouldAlertNow(input.alertOnlyWhenUnfocused, input.windowFocused)) return;
 	const isSuccess = input.run.status === "succeeded";
 	const title = APP_DISPLAY_NAME;
@@ -26,6 +26,8 @@ export function notifyAutomationRunFinished(input: { run: { status: string; erro
 	const activate = () => input.onClick();
 	deliverSystemToast({
 		xml: toastXml,
+		title,
+		body,
 		onClick: activate,
 		fallbackShow: () => {
 			const notification = new Notification({ title, body, silent: false, toastXml });

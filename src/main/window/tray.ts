@@ -6,7 +6,7 @@ import { isLocalProject } from "../../shared/projectLocation";
 import iconPath from "../../../build/icon-pideck-tray.png?asset";
 import { openSystemPath } from "../fs/openPath";
 import { buildToastXml, notificationLaunchUrl } from "../notifications/notificationToast";
-import { deliverSystemToast } from "../notifications/windowsToastHost";
+import { deliverSystemToast } from "../notifications/systemToastHost";
 import { applyTrayLogoStyle, prepareTrayImage, resolveLogoImage } from "../appWindowLogo";
 import { startTrayRegistrationVerify, type TrayRegistrationVerify } from "../tray/trayRegistrationVerify";
 import { buildTrayMenuTemplate, TRAY_RECENT_PROJECTS_LIMIT } from "../tray/trayMenuTemplate";
@@ -125,6 +125,9 @@ export function notifyFromTray(deps: TrayDeps, title: string, body: string): voi
 	const focus = () => deps.focusMainWindow();
 	deliverSystemToast({
 		xml: toastXml,
+		title,
+		body,
+		actionLabel: deps.translate("mainNotification.open"),
 		onClick: focus,
 		fallbackShow: () => {
 			const notification = new Notification({ title, body, silent: false, toastXml });

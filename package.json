@@ -319,6 +319,10 @@
         "to": "pi-enhance-host.mjs"
       },
       {
+        "from": "resources/linux-notification-host.mjs",
+        "to": "linux-notification-host.mjs"
+      },
+      {
         "from": "resources/pi-ai-catalog.json",
         "to": "pi-ai-catalog.json"
       },
