@@ -2,6 +2,8 @@ import { AlertTriangle, ArrowUp, ChevronDown, ChevronUp, Clock, Copy, FileText, 
 import { useId, useRef, type RefObject } from "react";
 import { useAtomValue } from "jotai";
 import type { ImageContent } from "../../../../shared/types";
+import type { BrowserAnnotation } from "../../../../shared/types/browserAnnotation";
+import { ComposerBrowserAnnotationChip } from "../app/browserAnnotation/BrowserAnnotationListPopover";
 import { imageContentSrc } from "../../../../shared/imageContentSrc";
 import { formatBytes } from "../../../../shared/formatBytes";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
@@ -34,10 +36,19 @@ export function ComposerAttachmentBar(props: {
 	pasteFiles?: PastedTextFile[];
 	onRemovePasteFile?: (index: number) => void;
 	onClearPasteFiles?: () => void;
+	/** 实时联动的网页批注（与图片缩略图/粘贴文件 chip 同列）。 */
+	browserAnnotations?: readonly BrowserAnnotation[];
+	onRevealBrowserAnnotation?: (id: string) => void;
+	onEditBrowserAnnotation?: (id: string) => void;
+	onRemoveBrowserAnnotation?: (id: string) => void;
+	onRemoveBrowserAnnotationScreenshot?: (id: string) => void;
+	onClearBrowserAnnotations?: () => void;
 }) {
 	const hasImages = props.images.length > 0;
 	const hasPasteFiles = Boolean(props.pasteFiles?.length);
-	if (!hasImages && !hasPasteFiles) return null;
+	const browserAnnotations = props.browserAnnotations ?? [];
+	const hasBrowserAnnotations = browserAnnotations.length > 0;
+	if (!hasImages && !hasPasteFiles && !hasBrowserAnnotations) return null;
 	return (
 		<div className="image-preview-area w-full animate-pideck-tree-in">
 			{props.images.map((image, index) => {
@@ -57,6 +68,23 @@ export function ComposerAttachmentBar(props: {
 					</div>
 				);
 			})}
+			{browserAnnotations.map((item) => {
+				if (!item.screenshot) return null;
+				const image: ImageContent = { type: "image", data: item.screenshot.data, mimeType: item.screenshot.mimeType };
+				const src = imageContentSrc(image);
+				if (!src) return null;
+				return (
+					<div key={`ann-img-${item.id}`} className="image-preview-item animate-pideck-pop-in">
+						<button type="button" className="block size-full cursor-pointer" aria-label={t("browser.annotation.screenshotAlt")} onClick={() => props.onPreview(image)}>
+							<img src={src} alt={t("browser.annotation.screenshotAlt")} />
+						</button>
+						<Button variant="ghost" size="icon" className="image-remove-btn size-5 rounded-full" aria-label={t("app.imageRemove")} title={t("app.imageRemove")} onClick={() => props.onRemoveBrowserAnnotationScreenshot?.(item.id)}>
+							<X size={12} strokeWidth={2.4} className="size-3" aria-hidden="true" />
+						</Button>
+					</div>
+				);
+			})}
+			{hasBrowserAnnotations ? <ComposerBrowserAnnotationChip items={browserAnnotations} onReveal={props.onRevealBrowserAnnotation} onEdit={props.onEditBrowserAnnotation} onRemove={(id) => props.onRemoveBrowserAnnotation?.(id)} onClear={() => props.onClearBrowserAnnotations?.()} /> : null}
 			{props.pasteFiles?.map((file, index) => (
 				<div key={file.id} className="paste-file-chip animate-pideck-pop-in" title={file.path}>
 					<FileText size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
@@ -100,7 +128,7 @@ export function ComposerAttachmentBar(props: {
 					</Button>
 				</div>
 			))}
-			{(hasImages || hasPasteFiles) && (
+			{(hasImages || hasPasteFiles || hasBrowserAnnotations) && (
 				<Button
 					variant="secondary"
 					size="sm"
@@ -108,6 +136,7 @@ export function ComposerAttachmentBar(props: {
 					onClick={() => {
 						props.onClear();
 						props.onClearPasteFiles?.();
+						props.onClearBrowserAnnotations?.();
 					}}
 				>
 					{t("app.clearImages")}

@@ -12,8 +12,8 @@ import { BrowserLoadErrorOverlay } from "./BrowserLoadErrorOverlay";
 import { BrowserStartOverlay } from "./BrowserStartOverlay";
 import { BrowserTabBar } from "./BrowserTabBar";
 import { BrowserAnnotationSurface } from "./browserAnnotation/BrowserAnnotationSurface";
+import { BrowserAnnotationToolbarBadge } from "./browserAnnotation/BrowserAnnotationListPopover";
 import { useBrowserAnnotations } from "./browserAnnotation/useBrowserAnnotations";
-import { clearAnnotationTab } from "./browserAnnotation/browserAnnotationStorage";
 
 // Button 收口状态（P0）：工具栏/导航/UA 菜单按钮已换 shadcn Button（ghost/outline + 原尺寸 class 保留）。
 // 保留原生：.browser-tab-close（16px 微型关闭钮，Button 最小档 icon-xs 24px 无法替代）。
@@ -151,6 +151,7 @@ export function BrowserPanel(props: {
 	// 主框架加载失败（DNS/SSL/超时等非 -3）：显示错误页替代空白 webview，附重试
 	const [loadError, setLoadError] = useState<{ code: number; description: string; url: string } | null>(null);
 	const annotation = useBrowserAnnotations({ webviewRef, tabId: activeTabId, url, device, fullscreen: Boolean(props.isFullscreen), disabled: isLoading || Boolean(loadError) || url === DEFAULT_HOME || !activeTabId });
+	const handleAnnotationTabClosed = annotation.handleTabClosed;
 
 	const persistTabs = useCallback((nextTabs: TabEntry[], nextActiveId: string | null) => {
 		moduleState.tabs = nextTabs;
@@ -399,7 +400,7 @@ export function BrowserPanel(props: {
 				// 关闭最后一个 tab：清空 moduleState、批注缓存与本地 tabs 状态，避免旧 tab 残留显示
 				// （onClose 触发的 state 更新可能是同值 no-op，React 会跳过重渲染，必须显式同步）。
 				// onClose 语义 = 关闭整个浏览器面板：抽屉模式收起侧边栏，全屏模式退出全屏并收起侧边栏。
-				for (const tab of current) clearAnnotationTab(tab.id);
+				for (const tab of current) handleAnnotationTabClosed(tab.id);
 				void window.piDesktop.browser.annotation.setPins({ pins: [] }).catch(() => {});
 				moduleState.tabs = [];
 				moduleState.activeTabId = null;
@@ -409,7 +410,7 @@ export function BrowserPanel(props: {
 				onClose?.();
 				return;
 			}
-			clearAnnotationTab(tabId);
+			handleAnnotationTabClosed(tabId);
 			const index = current.findIndex((tab) => tab.id === tabId);
 			const nextTabs = current.filter((tab) => tab.id !== tabId);
 			let nextActiveId = moduleState.activeTabId;
@@ -420,7 +421,7 @@ export function BrowserPanel(props: {
 			const nextTab = nextTabs.find((tab) => tab.id === nextActiveId);
 			if (tabId === activeTabId && nextTab) loadUrl(nextTab.url);
 		},
-		[activeTabId, loadUrl, onClose, persistTabs],
+		[activeTabId, handleAnnotationTabClosed, loadUrl, onClose, persistTabs],
 	);
 
 	const { panelRef, confirmClose } = useBrowserTabCloseShortcut(activeTabId, isLoading, closeTab);
@@ -449,7 +450,6 @@ export function BrowserPanel(props: {
 	const deviceIcon = device === "mobile" ? <Smartphone size={14} aria-hidden="true" /> : device === "tablet" ? <Tablet size={14} aria-hidden="true" /> : <Monitor size={14} aria-hidden="true" />;
 	const urlIcon = isLocalDocumentUrl(url) ? <FileCode2 size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : /^https:\/\//i.test(url) ? <Lock size={12} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : <Globe size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" />;
 	const isBlankPage = url === DEFAULT_HOME;
-	const hasPendingAnnotations = annotation.items.length > 0 && annotation.phase === "idle";
 	const canOpenExternal = /^https?:\/\//i.test(url);
 	const navButtonClass = "size-6 rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30";
 
@@ -511,11 +511,12 @@ export function BrowserPanel(props: {
 							))}
 						</DropdownMenuContent>
 					</DropdownMenu>
+					<BrowserAnnotationToolbarBadge items={annotation.items} onReveal={(id) => void annotation.revealAnnotation(id)} onEdit={(id) => void annotation.openEditInPlace(id)} onRemove={annotation.removeAnnotation} onClear={annotation.clearAnnotations} />
 					<Button
 						type="button"
 						variant="ghost"
 						size="icon-sm"
-						className={`relative size-6 rounded-full ${annotation.phase !== "idle" ? "bg-[var(--color-accent)] text-white shadow-sm hover:bg-[var(--color-accent-strong)] hover:text-white" : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"} disabled:opacity-30`}
+						className={`size-6 rounded-full ${annotation.phase !== "idle" ? "bg-[var(--color-accent)] text-white shadow-sm hover:bg-[var(--color-accent-strong)] hover:text-white" : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"} disabled:opacity-30`}
 						disabled={isLoading || Boolean(loadError) || url === DEFAULT_HOME || !activeTabId}
 						onClick={annotation.togglePicking}
 						title={annotation.phase !== "idle" ? t("browser.annotation.exit") : t("browser.annotation.toggle")}
@@ -523,7 +524,6 @@ export function BrowserPanel(props: {
 						data-testid="browser-annotation-toggle"
 					>
 						<MessageSquarePlus size={13} aria-hidden="true" />
-						{hasPendingAnnotations ? <span className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-[var(--color-accent)]" aria-hidden="true" /> : null}
 					</Button>
 					<Button type="button" variant="ghost" size="icon-sm" className={`${navButtonClass} hidden @[420px]:inline-flex`} disabled={!canOpenExternal} onClick={() => void window.piDesktop.browser.openExternal(url)} title={t("browser.openExternal")}>
 						<ExternalLink size={12} aria-hidden="true" />

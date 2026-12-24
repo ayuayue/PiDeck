@@ -1,16 +1,16 @@
 import { useAtomValue, useStore } from "jotai";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
-import { currentSessionIdAtom, sessionAttachmentsByIdAtom, sessionDraftByIdAtom, sessionQuotesByIdAtom, setSessionAttachmentsAtom, setSessionDraftAtom, setSessionQuotesAtom } from "../../../atoms";
+import { activeBrowserAnnotationsAtom, browserAnnotationCommandAtom, clearTabBrowserAnnotations, currentSessionIdAtom, sessionDraftByIdAtom, sessionQuotesByIdAtom, setActiveBrowserAnnotationsState, setSessionDraftAtom, setSessionQuotesAtom, syncActiveBrowserAnnotations } from "../../../atoms";
 import { showNotice } from "../../../utils/notice";
-import { planBrowserAnnotationConversation } from "../../../utils/browserAnnotationDraft";
-import { assignAnnotationIndices, createAnnotationId, getAnnotationTab, normalizeAnnotationComment, saveAnnotationTab } from "./browserAnnotationStorage";
-import type { BrowserAnnotationDraft, BrowserAnnotationEditing, BrowserAnnotationPhase, UseBrowserAnnotationsOptions } from "./browserAnnotationStorage";
+import { planBrowserQuoteInsertion } from "../../../utils/browserAnnotationDraft";
+import { assignAnnotationIndices, createAnnotationId, getAnnotationTab, normalizeAnnotationComment } from "./browserAnnotationStorage";
+import type { BrowserAnnotationDraft, BrowserAnnotationPhase, BrowserAnnotationSelection, UseBrowserAnnotationsOptions } from "./browserAnnotationStorage";
 import { revalidateBrowserAnnotationItems } from "./browserAnnotationSync";
 import { useBrowserAnnotationLifecycle, useVisibleComposerSessionId } from "./useBrowserAnnotationLifecycle";
 import { truncateQuoteLabel } from "../../session/composer/quoteChip";
-import { browserAnnotationPins, createBrowserAnnotationRegionTarget, describeBrowserAnnotationTarget, sanitizeBrowserAnnotationUrl } from "../../../../../shared/browserAnnotation";
+import { browserAnnotationPins, createBrowserAnnotationRegionTarget, describeBrowserAnnotationTarget, formatBrowserAnnotationHost, sanitizeBrowserAnnotationUrl } from "../../../../../shared/browserAnnotation";
 import { BROWSER_ANNOTATION_LIMITS, type BrowserAnnotation, type BrowserAnnotationElementTarget, type BrowserAnnotationPageInfo, type BrowserAnnotationRect, type BrowserAnnotationScreenshot, type BrowserAnnotationTarget } from "../../../../../shared/types/browserAnnotation";
 
 export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
@@ -18,18 +18,22 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 	const store = useStore();
 	const atomSessionId = useAtomValue(currentSessionIdAtom);
 	const currentSessionId = useVisibleComposerSessionId(atomSessionId);
+	const activeSnapshot = useAtomValue(activeBrowserAnnotationsAtom);
+	const pendingCommand = useAtomValue(browserAnnotationCommandAtom);
+	const items = useMemo(() => (tabId && activeSnapshot.tabId === tabId ? activeSnapshot.items : []), [activeSnapshot.items, activeSnapshot.tabId, tabId]);
+
 	const [phase, setPhaseState] = useState<BrowserAnnotationPhase>("idle");
-	const [items, setItems] = useState<BrowserAnnotation[]>(() => (tabId ? (getAnnotationTab(tabId)?.items ?? []) : []));
 	const [hover, setHover] = useState<BrowserAnnotationElementTarget | null>(null);
+	const [selection, setSelectionState] = useState<BrowserAnnotationSelection | null>(null);
 	const [draft, setDraftState] = useState<BrowserAnnotationDraft | null>(null);
-	const [editing, setEditing] = useState<BrowserAnnotationEditing>(null);
-	const [adding, setAdding] = useState(false);
 	const [pageInfo, setPageInfo] = useState<BrowserAnnotationPageInfo | null>(null);
 
 	const phaseRef = useRef(phase);
 	phaseRef.current = phase;
 	const itemsRef = useRef(items);
 	itemsRef.current = items;
+	const selectionRef = useRef(selection);
+	selectionRef.current = selection;
 	const draftRef = useRef(draft);
 	draftRef.current = draft;
 	const draftSavingRef = useRef(false);
@@ -40,8 +44,6 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 	urlRef.current = url;
 	const deviceRef = useRef(device);
 	deviceRef.current = device;
-	const fullscreenRef = useRef(fullscreen);
-	fullscreenRef.current = fullscreen;
 	const disabledRef = useRef(disabled);
 	disabledRef.current = disabled;
 	const pageRef = useRef<BrowserAnnotationPageInfo | null>(null);
@@ -52,10 +54,15 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 	const pendingHoverRef = useRef<{ x: number; y: number } | null>(null);
 	const lastHoverAtRef = useRef(0);
 	const draftEpochRef = useRef(0);
+	const handledCommandSeqRef = useRef(0);
 
 	const setPhase = useCallback((next: BrowserAnnotationPhase) => {
 		phaseRef.current = next;
 		setPhaseState(next);
+	}, []);
+	const updateSelection = useCallback((next: BrowserAnnotationSelection | null) => {
+		selectionRef.current = next;
+		setSelectionState(next);
 	}, []);
 	const updateDraft = useCallback((next: BrowserAnnotationDraft | null) => {
 		draftRef.current = next;
@@ -63,15 +70,22 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		setDraftState(next);
 	}, []);
 
-	const applyItems = useCallback((forTabId: string, entryUrl: string, rawNext: readonly BrowserAnnotation[]) => {
-		const next = saveAnnotationTab(forTabId, entryUrl, rawNext);
-		if (tabRef.current === forTabId) {
-			itemsRef.current = next;
-			setItems(next);
-			if (entryUrl) loadedTabRef.current = { tabId: forTabId, url: entryUrl };
-		}
-		return next;
-	}, []);
+	const syncActiveTabSnapshot = useCallback(
+		(forTabId: string | null, entryUrl: string, next: readonly BrowserAnnotation[]) => {
+			setActiveBrowserAnnotationsState(store, forTabId, entryUrl, next);
+			if (forTabId && entryUrl && tabRef.current === forTabId) loadedTabRef.current = { tabId: forTabId, url: entryUrl };
+		},
+		[store],
+	);
+
+	const applyItems = useCallback(
+		(forTabId: string, entryUrl: string, rawNext: readonly BrowserAnnotation[]) => {
+			const next = syncActiveBrowserAnnotations(store, forTabId, entryUrl, rawNext);
+			if (tabRef.current === forTabId && entryUrl) loadedTabRef.current = { tabId: forTabId, url: entryUrl };
+			return next;
+		},
+		[store],
+	);
 
 	const syncPins = useCallback(async (forTabId: string, next: readonly BrowserAnnotation[]) => {
 		if (tabRef.current !== forTabId) return;
@@ -124,23 +138,19 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		[runHover],
 	);
 
-	const openDraft = useCallback(
+	const openSelection = useCallback(
 		(target: BrowserAnnotationTarget, page: BrowserAnnotationPageInfo) => {
-			if (itemsRef.current.length >= BROWSER_ANNOTATION_LIMITS.maxAnnotations) {
-				showNotice(t("browser.annotation.limitReached", { max: BROWSER_ANNOTATION_LIMITS.maxAnnotations }), 4500, "warning");
-				return;
-			}
 			pageRef.current = page;
 			setPageInfo(page);
-			draftEpochRef.current += 1;
 			setHover(null);
-			updateDraft({ target, page, comment: "", includeScreenshot: false, saving: false });
-			setPhase("commenting");
+			updateDraft(null);
+			updateSelection({ target, page });
+			setPhase("selected");
 		},
-		[setPhase, updateDraft],
+		[setPhase, updateDraft, updateSelection],
 	);
 
-	const beginCommentAt = useCallback(
+	const selectTargetAt = useCallback(
 		async (xFrac: number, yFrac: number) => {
 			if (phaseRef.current !== "picking" || !tabId) return;
 			clearHover();
@@ -154,12 +164,12 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 				showNotice(t("browser.annotation.emptySelection"), 3500, "info");
 				return;
 			}
-			openDraft(result.target, result.page);
+			openSelection(result.target, result.page);
 		},
-		[clearHover, openDraft, tabId],
+		[clearHover, openSelection, tabId],
 	);
 
-	const beginCommentFromHover = useCallback(async () => {
+	const selectTargetFromHover = useCallback(async () => {
 		const current = hover;
 		if (!current || phaseRef.current !== "picking") return;
 		clearHover();
@@ -169,10 +179,10 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 			showNotice(t("browser.annotation.inspectFailed"), 3500, "warning");
 			return;
 		}
-		openDraft(result.target, result.page);
-	}, [clearHover, hover, openDraft]);
+		openSelection(result.target, result.page);
+	}, [clearHover, hover, openSelection]);
 
-	const beginRegionDraft = useCallback(
+	const selectRegion = useCallback(
 		async (rectFrac: BrowserAnnotationRect) => {
 			if (phaseRef.current !== "picking" || !tabId) return;
 			clearHover();
@@ -187,18 +197,67 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 			}
 			const target = createBrowserAnnotationRegionTarget(rectFrac, page);
 			if (!target) return;
-			openDraft(target, page);
+			openSelection(target, page);
 		},
-		[clearHover, openDraft, tabId],
+		[clearHover, openSelection, tabId],
 	);
+
+	const openCommentFromSelection = useCallback(() => {
+		const current = selectionRef.current;
+		if (!current) return;
+		if (itemsRef.current.length >= BROWSER_ANNOTATION_LIMITS.maxAnnotations) {
+			showNotice(t("browser.annotation.limitReached", { max: BROWSER_ANNOTATION_LIMITS.maxAnnotations }), 4500, "warning");
+			return;
+		}
+		draftEpochRef.current += 1;
+		updateSelection(null);
+		updateDraft({ target: current.target, page: current.page, comment: "", includeScreenshot: false, saving: false });
+		setPhase("commenting");
+	}, [setPhase, updateDraft, updateSelection]);
+
+	const quoteSelection = useCallback(() => {
+		const current = selectionRef.current;
+		if (!current) return;
+		const sessionId = store.get(currentSessionIdAtom) ?? currentSessionId;
+		if (!sessionId) {
+			showNotice(t("browser.annotation.noSession"), 4500, "warning");
+			return;
+		}
+		const targetDesc = describeBrowserAnnotationTarget(current.target);
+		const host = formatBrowserAnnotationHost(current.page.url);
+		const label = truncateQuoteLabel(host ? `${targetDesc} · ${host}` : targetDesc, 36);
+		const existingDraft = store.get(sessionDraftByIdAtom)[sessionId] ?? "";
+		const existingQuotes = store.get(sessionQuotesByIdAtom)[sessionId] ?? {};
+		const plan = planBrowserQuoteInsertion({
+			target: current.target,
+			page: { ...current.page, device: deviceRef.current },
+			existingDraft,
+			existingQuotes,
+			label,
+		});
+		store.set(setSessionQuotesAtom, { sessionId, value: plan.quotes });
+		store.set(setSessionDraftAtom, { sessionId, value: plan.draft });
+		clearHover();
+		updateSelection(null);
+		updateDraft(null);
+		setPhase("idle");
+		showNotice(t("browser.annotation.quoted"), 2500, "info");
+		requestAnimationFrame(() => {
+			document.querySelector<HTMLElement>(".composer-box:not([inert] *) .tiptap-composer-host [contenteditable], .composer-box:not([inert] *) textarea")?.focus();
+		});
+	}, [clearHover, currentSessionId, setPhase, store, updateDraft, updateSelection]);
+
+	const cancelSelection = useCallback(() => {
+		updateSelection(null);
+		setPhase("picking");
+	}, [setPhase, updateSelection]);
 
 	const moveHover = useCallback(
 		async (direction: "parent" | "child") => {
 			const current = hover;
 			if (!current || phaseRef.current !== "picking") return;
 			const result = await desktopApi.browser.annotation.inspect({ kind: "selector", selector: current.selector, direction });
-			if (phaseRef.current !== "picking") return;
-			if (!result.ok) return;
+			if (phaseRef.current !== "picking" || !result.ok) return;
 			pageRef.current = result.page;
 			setPageInfo(result.page);
 			if (result.target?.kind === "element") setHover(result.target);
@@ -227,7 +286,8 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 					applyItems(forTabId, currentUrl, []);
 					setPhase("idle");
 					setHover(null);
-					setEditing(null);
+					updateSelection(null);
+					updateDraft(null);
 					void syncPins(forTabId, []);
 				}
 				return;
@@ -237,7 +297,7 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 			const saved = applyItems(forTabId, entry.url, next);
 			void syncPins(forTabId, saved);
 		},
-		[applyItems, setPhase, syncPins],
+		[applyItems, setPhase, syncPins, updateDraft, updateSelection],
 	);
 
 	useBrowserAnnotationLifecycle({
@@ -253,33 +313,33 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		revalidateTimerRef,
 		draftEpochRef,
 		pageRef,
-		itemsRef,
-		setItems,
 		setPageInfo,
 		setPhase,
-		setEditing,
+		updateSelection,
 		updateDraft,
 		clearHover,
 		applyItems,
+		syncActiveTabSnapshot,
 		syncPins,
 		revalidateTab,
 	});
 
 	const enterPicking = useCallback(() => {
 		if (disabledRef.current) return;
+		updateSelection(null);
 		updateDraft(null);
-		setEditing(null);
 		setPhase("picking");
 		clearHover();
 		if (tabId) void revalidateTab(tabId);
-	}, [clearHover, revalidateTab, setPhase, tabId, updateDraft]);
+	}, [clearHover, revalidateTab, setPhase, tabId, updateDraft, updateSelection]);
 
 	const exitPicking = useCallback(() => {
 		draftEpochRef.current += 1;
 		clearHover();
+		updateSelection(null);
 		updateDraft(null);
 		setPhase("idle");
-	}, [clearHover, setPhase, updateDraft]);
+	}, [clearHover, setPhase, updateDraft, updateSelection]);
 
 	const togglePicking = useCallback(() => {
 		if (phaseRef.current === "idle") enterPicking();
@@ -315,7 +375,8 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		const current = draftRef.current;
 		const forTabId = tabRef.current;
 		if (!current || !forTabId || current.saving) return;
-		if (itemsRef.current.length >= BROWSER_ANNOTATION_LIMITS.maxAnnotations) {
+		const isEdit = Boolean(current.editingId);
+		if (!isEdit && itemsRef.current.length >= BROWSER_ANNOTATION_LIMITS.maxAnnotations) {
 			updateDraft({ ...current, error: t("browser.annotation.limitReached", { max: BROWSER_ANNOTATION_LIMITS.maxAnnotations }) });
 			return;
 		}
@@ -326,21 +387,16 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		}
 		const epoch = ++draftEpochRef.current;
 		updateDraft({ ...current, saving: true, error: undefined });
-		const base: BrowserAnnotation = {
-			id: createAnnotationId(),
-			index: itemsRef.current.filter((item) => !item.stale).length + 1,
-			comment,
-			target: current.target,
-			page: { ...current.page, device: deviceRef.current },
-		};
-		let screenshot: BrowserAnnotationScreenshot | undefined;
+		const targetBase: BrowserAnnotation = isEdit
+			? { ...(itemsRef.current.find((item) => item.id === current.editingId) ?? { id: current.editingId!, index: 1, comment, target: current.target, page: { ...current.page, device: deviceRef.current } }), comment, target: current.target, page: { ...current.page, device: deviceRef.current } }
+			: { id: createAnnotationId(), index: itemsRef.current.filter((item) => !item.stale).length + 1, comment, target: current.target, page: { ...current.page, device: deviceRef.current } };
+		let screenshot: BrowserAnnotationScreenshot | undefined = current.includeScreenshot ? current.existingScreenshot : undefined;
 		let screenshotFailed = false;
-		const previewNext = assignAnnotationIndices([...itemsRef.current, base]);
-		if (current.includeScreenshot) {
-			await syncPins(forTabId, previewNext);
-			const captured = await desktopApi.browser.annotation.capture({ rect: base.target.rect, targetKind: base.target.kind, maxLongEdge: 1280, quality: 80 });
+		if (current.includeScreenshot && !screenshot) {
+			const previewList = isEdit ? itemsRef.current.map((item) => (item.id === targetBase.id ? targetBase : item)) : [...itemsRef.current, targetBase];
+			await syncPins(forTabId, assignAnnotationIndices(previewList));
+			const captured = await desktopApi.browser.annotation.capture({ rect: targetBase.target.rect, targetKind: targetBase.target.kind, maxLongEdge: 1280, quality: 80 });
 			if (epoch !== draftEpochRef.current || tabRef.current !== forTabId) {
-				// 截图期间被取消或失效时回滚预览编号，避免页面残留幽灵角标。
 				if (tabRef.current === forTabId) void syncPins(forTabId, itemsRef.current);
 				return;
 			}
@@ -348,8 +404,10 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 			else screenshotFailed = true;
 		}
 		if (epoch !== draftEpochRef.current || tabRef.current !== forTabId) return;
-		const saved: BrowserAnnotation = { ...base, ...(screenshot ? { screenshot } : {}) };
-		const next = applyItems(forTabId, sanitizeBrowserAnnotationUrl(urlRef.current), [...itemsRef.current, saved]);
+		const { screenshot: _dropOld, ...restBase } = targetBase;
+		const saved: BrowserAnnotation = { ...restBase, ...(screenshot ? { screenshot } : {}) };
+		const rawNext = isEdit ? itemsRef.current.map((item) => (item.id === saved.id ? saved : item)) : [...itemsRef.current, saved];
+		const next = applyItems(forTabId, sanitizeBrowserAnnotationUrl(urlRef.current), rawNext);
 		await syncPins(forTabId, next);
 		if (epoch !== draftEpochRef.current || tabRef.current !== forTabId) return;
 		updateDraft(null);
@@ -362,12 +420,12 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		if (!forTabId) return;
 		draftEpochRef.current += 1;
 		clearHover();
+		updateSelection(null);
 		updateDraft(null);
-		setEditing(null);
 		setPhase("idle");
 		applyItems(forTabId, sanitizeBrowserAnnotationUrl(urlRef.current), []);
 		void syncPins(forTabId, []);
-	}, [applyItems, clearHover, setPhase, syncPins, updateDraft]);
+	}, [applyItems, clearHover, setPhase, syncPins, updateDraft, updateSelection]);
 
 	const removeAnnotation = useCallback(
 		(id: string) => {
@@ -378,36 +436,15 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 				sanitizeBrowserAnnotationUrl(urlRef.current),
 				itemsRef.current.filter((item) => item.id !== id),
 			);
-			if (editing?.id === id) setEditing(null);
+			if (draftRef.current?.editingId === id) {
+				draftEpochRef.current += 1;
+				updateDraft(null);
+				setPhase("picking");
+			}
 			void syncPins(forTabId, next);
 		},
-		[applyItems, editing, syncPins],
+		[applyItems, setPhase, syncPins, updateDraft],
 	);
-
-	const startEdit = useCallback((id: string) => {
-		const target = itemsRef.current.find((item) => item.id === id);
-		if (!target) return;
-		setEditing({ id, comment: target.comment });
-	}, []);
-
-	const updateEditingComment = useCallback((value: string) => {
-		setEditing((current) => (current ? { ...current, comment: value.slice(0, BROWSER_ANNOTATION_LIMITS.maxCommentChars) } : current));
-	}, []);
-
-	const saveEdit = useCallback(() => {
-		if (!editing) return;
-		const comment = normalizeAnnotationComment(editing.comment);
-		if (!comment) return;
-		const forTabId = tabRef.current;
-		if (!forTabId) return;
-		const next = applyItems(
-			forTabId,
-			sanitizeBrowserAnnotationUrl(urlRef.current),
-			itemsRef.current.map((item) => (item.id === editing.id ? { ...item, comment } : item)),
-		);
-		void syncPins(forTabId, next);
-		setEditing(null);
-	}, [applyItems, editing, syncPins]);
 
 	const revealAnnotation = useCallback(
 		async (id: string) => {
@@ -436,72 +473,74 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		[applyItems, syncPins],
 	);
 
-	const addToConversation = useCallback(async () => {
-		if (adding) return;
-		const sessionId = store.get(currentSessionIdAtom) ?? currentSessionId;
-		if (!sessionId) {
-			showNotice(t("browser.annotation.noSession"), 4500, "warning");
-			return;
-		}
-		const usable = assignAnnotationIndices(itemsRef.current).filter((item) => !item.stale && item.comment.trim());
-		if (usable.length === 0) return;
-		setAdding(true);
-		try {
-			const existingDraft = store.get(sessionDraftByIdAtom)[sessionId] ?? "";
-			const existingQuotes = store.get(sessionQuotesByIdAtom)[sessionId] ?? {};
-			const existingImages = store.get(sessionAttachmentsByIdAtom)[sessionId] ?? [];
-			const plan = planBrowserAnnotationConversation({
-				annotations: usable,
-				existingDraft,
-				existingQuotes,
-				existingImages,
-				labelFor: (annotation) => truncateQuoteLabel(t("browser.annotation.chipLabel", { target: describeBrowserAnnotationTarget(annotation.target) }), 30),
-			});
-			if (!plan) return;
-			store.set(setSessionQuotesAtom, { sessionId, value: plan.quotes });
-			store.set(setSessionDraftAtom, { sessionId, value: plan.draft });
-			if (plan.imagesToAdd.length > 0) store.set(setSessionAttachmentsAtom, { sessionId, value: [...existingImages, ...plan.imagesToAdd] });
+	const openEditInPlace = useCallback(
+		async (id: string) => {
 			const forTabId = tabRef.current;
-			if (forTabId) {
-				applyItems(forTabId, sanitizeBrowserAnnotationUrl(urlRef.current), []);
-				void syncPins(forTabId, []);
+			if (!forTabId) return;
+			let targetItem = itemsRef.current.find((item) => item.id === id);
+			if (!targetItem) return;
+			if (targetItem.target.kind === "element" && !targetItem.stale) {
+				const res = await desktopApi.browser.annotation.inspect({ kind: "selector", selector: targetItem.target.selector, direction: "self", scrollIntoView: true });
+				if (res.ok && res.target?.kind === "element" && tabRef.current === forTabId) {
+					targetItem = { ...targetItem, target: res.target, page: { ...targetItem.page, ...res.page, device: deviceRef.current } };
+					applyItems(
+						forTabId,
+						sanitizeBrowserAnnotationUrl(urlRef.current),
+						itemsRef.current.map((item) => (item.id === id ? targetItem! : item)),
+					);
+				}
 			}
+			pageRef.current = targetItem.page;
+			setPageInfo(targetItem.page);
 			clearHover();
-			updateDraft(null);
-			setEditing(null);
-			setPhase("idle");
-			if (plan.skippedImages > 0) showNotice(t("browser.annotation.addedSkippedImages", { count: plan.skippedImages }), 5000, "warning");
-			else showNotice(t("browser.annotation.added", { count: plan.count }), 3500, "info");
-			if (!fullscreenRef.current) {
-				requestAnimationFrame(() => {
-					document.querySelector<HTMLElement>(".composer-box:not([inert] *) .tiptap-composer-host [contenteditable], .composer-box:not([inert] *) textarea")?.focus();
-				});
-			}
-		} finally {
-			setAdding(false);
-		}
-	}, [adding, applyItems, clearHover, currentSessionId, setPhase, store, syncPins, updateDraft]);
+			updateSelection(null);
+			draftEpochRef.current += 1;
+			updateDraft({
+				editingId: targetItem.id,
+				target: targetItem.target,
+				page: targetItem.page,
+				comment: targetItem.comment,
+				includeScreenshot: Boolean(targetItem.screenshot),
+				existingScreenshot: targetItem.screenshot,
+				saving: false,
+			});
+			setPhase("commenting");
+		},
+		[applyItems, clearHover, setPhase, updateDraft, updateSelection],
+	);
 
-	const staleCount = useMemo(() => items.filter((item) => item.stale).length, [items]);
-	const canAddToConversation = Boolean(currentSessionId) && items.some((item) => !item.stale && item.comment.trim().length > 0);
+	useEffect(() => {
+		if (!pendingCommand || pendingCommand.seq === handledCommandSeqRef.current) return;
+		handledCommandSeqRef.current = pendingCommand.seq;
+		if (pendingCommand.kind === "reveal") void revealAnnotation(pendingCommand.id);
+		else if (pendingCommand.kind === "edit") void openEditInPlace(pendingCommand.id);
+	}, [openEditInPlace, pendingCommand, revealAnnotation]);
+
+	const handleTabClosed = useCallback(
+		(closedTabId: string) => {
+			clearTabBrowserAnnotations(store, closedTabId);
+		},
+		[store],
+	);
 
 	return {
 		phase,
 		isPicking: phase === "picking",
 		pageInfo,
 		items,
-		staleCount,
 		hover,
+		selection,
 		draft,
-		editing,
-		adding,
 		currentSessionId,
-		canAddToConversation,
 		hoverAt,
 		clearHover,
-		beginCommentAt,
-		beginCommentFromHover,
-		beginRegionDraft,
+		selectTargetAt,
+		selectTargetFromHover,
+		selectRegion,
+		openCommentFromSelection,
+		quoteSelection,
+		cancelSelection,
+		openEditInPlace,
 		moveHover,
 		scrollBy,
 		togglePicking,
@@ -512,12 +551,8 @@ export function useBrowserAnnotations(options: UseBrowserAnnotationsOptions) {
 		saveDraft,
 		clearAnnotations,
 		removeAnnotation,
-		startEdit,
-		updateEditingComment,
-		cancelEdit: () => setEditing(null),
-		saveEdit,
 		revealAnnotation,
-		addToConversation,
+		handleTabClosed,
 	};
 }
 

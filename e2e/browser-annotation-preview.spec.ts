@@ -54,25 +54,24 @@ test("annotates a generated single-file HTML preview opened in the built-in brow
 	await window.mouse.move(box.x + 120, box.y + 62, { steps: 5 });
 	await expect(panel.getByText("button · 提交表单")).toBeVisible({ timeout: 8_000 });
 	await window.mouse.click(box.x + 120, box.y + 62);
+	const actions = panel.locator("[data-browser-annotation-actions]");
+	await expect(actions).toBeVisible();
+	await actions.locator("[data-browser-annotation-action-comment]").click();
 	const popover = panel.locator("[data-browser-annotation-popover]");
 	await expect(popover).toBeVisible();
 	await expect.poll(() => runInPage("window.__clicks || 0")).toBe(0);
 	await popover.locator("textarea").fill("生成页里的提交按钮太窄，请加宽并保持单行");
 	await popover.locator("[data-browser-annotation-save]").click();
 	await expect(popover).toHaveCount(0, { timeout: 15_000 });
-	const tray = panel.locator("[data-browser-annotation-tray]");
-	await expect(tray.locator("[data-browser-annotation-item]")).toHaveCount(1);
-	await tray.locator("[data-browser-annotation-add]").click();
-	await expect(tray).toHaveCount(0);
-	const composer = window.locator(".composer .rich-input");
-	await expect(composer).toContainText("生成页里的提交按钮太窄");
-	await expect(composer.locator(".input-chip")).toHaveCount(1);
-	await expect(composer.locator(".input-chip")).toContainText("网页批注");
+	await expect(panel.locator("[data-browser-annotation-tray]")).toHaveCount(0);
+	const composerPill = window.locator("[data-composer-browser-annotations]");
+	await expect(composerPill).toContainText("1 条网页批注");
 
 	await window.getByRole("button", { name: "发送", exact: true }).click();
 	const timelineAfter = window.locator(".message-timeline");
 	await expect(timelineAfter).toContainText("生成页里的提交按钮太窄", { timeout: 20_000 });
 	await expect(timelineAfter).toContainText("Mock 回复", { timeout: 20_000 });
+	await expect(composerPill).toHaveCount(0);
 	const sentChip = timelineAfter.locator(".user-turn .input-chip").first();
 	await expect(sentChip).toBeVisible();
 	// 生成页是 pideck-html 快照：发给模型的上下文只保留文件名（URL 脱敏、绝不含快照令牌）。

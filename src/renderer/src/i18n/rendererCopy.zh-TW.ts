@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 3b1fc3957205f93790549ed55eb6493cc80abcccb7dc3bd0f2cc60177328b58d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: c80cee5f547429b9b36bc164352e6bcf53f6e43aef1c4a3eca7784fe7cd0ec7e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -8747,7 +8747,13 @@ export const zhTW: Record<TranslationKey, string> = {
 	"browser.annotation.hint": "點選元素選擇；拖拽框選區域；↑↓ 切換父子元素；Enter 批註當前元素；Esc 退出",
 	"browser.annotation.commentTitleElement": "批註元素",
 	"browser.annotation.commentTitleRegion": "批註區域",
-	"browser.annotation.commentPlaceholder": "這個元素哪裡不對，或者希望怎麼改？",
+	"browser.annotation.commentPlaceholder": "寫下修改意見…（Enter 儲存）",
+	"browser.annotation.actionComment": "批註",
+	"browser.annotation.actionQuote": "引用",
+	"browser.annotation.screenshotShort": "截圖",
+	"browser.annotation.countPill": "{count} 條網頁批註",
+	"browser.annotation.quoted": "已將頁面元素引用到輸入框",
+	"browser.annotation.listEmpty": "暫無批註",
 	"browser.annotation.attachScreenshot": "附上區域性截圖（含編號）",
 	"browser.annotation.attachScreenshotHint": "預設不附帶；擷取當前視口內的目標區域性，傳送前可在輸入框移除",
 	"browser.annotation.cancel": "取消",

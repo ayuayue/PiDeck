@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
-import { t } from "../../../i18n";
 import { BrowserAnnotationOverlay } from "./BrowserAnnotationOverlay";
-import { BrowserAnnotationTray } from "./BrowserAnnotationTray";
 import type { UseBrowserAnnotationsReturn } from "./useBrowserAnnotations";
 
 type OverlayBox = { left: number; top: number; width: number; height: number };
 
-/** 批注表面：测量 webview 的真实盒子，把宿主覆盖层/编号选择层精确贴在页面视口上。 */
+/** 批注表面：测量 webview 的真实盒子，把宿主覆盖层精确贴在页面视口上（无底部托盘、无顶部常驻提示条）。 */
 export function BrowserAnnotationSurface(props: { annotation: UseBrowserAnnotationsReturn; webviewRef: MutableRefObject<WebviewElement | null>; layoutKey: string }) {
 	const { annotation, webviewRef, layoutKey } = props;
 	const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -46,10 +44,6 @@ export function BrowserAnnotationSurface(props: { annotation: UseBrowserAnnotati
 	return (
 		<div ref={surfaceRef} className="pointer-events-none absolute inset-0 z-20" data-browser-annotation-host="">
 			<BrowserAnnotationOverlay annotation={annotation} box={box} />
-			{annotation.isPicking && box.width > 0 && box.height > 0 ? (
-				<div className="pointer-events-none absolute top-2 left-1/2 z-30 max-w-[calc(100%-16px)] -translate-x-1/2 truncate rounded-full border border-border-subtle bg-bg-panel/95 px-2.5 py-1 text-[11px] text-text-secondary shadow-sm backdrop-blur-md">{t("browser.annotation.hint")}</div>
-			) : null}
-			<BrowserAnnotationTray annotation={annotation} />
 		</div>
 	);
 }

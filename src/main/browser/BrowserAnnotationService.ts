@@ -193,7 +193,8 @@ export class BrowserAnnotationService {
 			if (!Number.isFinite(index) || index <= 0 || index > 999) continue;
 			const rect = this.validateRect(raw.rect, true);
 			if (!rect) continue;
-			pins.push({ index: Math.round(index), rect, ...(raw.fixed === true ? { fixed: true } : {}) });
+			const summary = typeof raw.summary === "string" ? truncateText(raw.summary, 80) : "";
+			pins.push({ index: Math.round(index), rect, ...(raw.fixed === true ? { fixed: true } : {}), ...(summary ? { summary } : {}) });
 		}
 		return pins;
 	}

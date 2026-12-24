@@ -353,13 +353,45 @@ export function serializeBrowserAnnotationContext(annotation: Pick<BrowserAnnota
 	return text.length > 8000 ? `${text.slice(0, 7999)}…` : text;
 }
 
+/** 提取紧凑的站点或本地文件名标识（用于引用 chip 标签，如 localhost:5173 / demo.html）。 */
+export function formatBrowserAnnotationHost(rawUrl: string): string {
+	const safe = sanitizeBrowserAnnotationUrl(rawUrl);
+	if (!safe || safe === "about:blank") return "";
+	const previewFile = browserHtmlPreviewFileName(safe);
+	if (previewFile) return truncateAnnotationText(previewFile, 40);
+	if (safe.startsWith("pideck-html://browser/")) {
+		const segment = safe.slice("pideck-html://browser/".length).split(/[?#]/, 1)[0] ?? "";
+		try {
+			return truncateAnnotationText(decodeURIComponent(segment), 40);
+		} catch {
+			return truncateAnnotationText(segment, 40);
+		}
+	}
+	if (/^file:/i.test(safe)) {
+		try {
+			const parsed = new URL(safe);
+			const base = parsed.pathname.split("/").filter(Boolean).pop() ?? "";
+			return truncateAnnotationText(decodeURIComponent(base), 40);
+		} catch {
+			return "";
+		}
+	}
+	try {
+		const parsed = new URL(safe);
+		return truncateAnnotationText(parsed.host || parsed.hostname, 40);
+	} catch {
+		return "";
+	}
+}
+
 /** 仅非 stale 批注进入编号标记层；fixed 元素锚定视口，其余锚定文档坐标。 */
 export function browserAnnotationPins(annotations: readonly BrowserAnnotation[]): BrowserAnnotationPin[] {
 	const pins: BrowserAnnotationPin[] = [];
 	for (const annotation of annotations) {
 		if (annotation.stale || !(annotation.index > 0)) continue;
 		const fixed = annotation.target.kind === "element" && annotation.target.fixed === true;
-		pins.push({ index: annotation.index, rect: fixed ? annotation.target.rect : annotation.target.documentRect, ...(fixed ? { fixed: true } : {}) });
+		const summary = truncateAnnotationText(annotation.comment, 60);
+		pins.push({ index: annotation.index, rect: fixed ? annotation.target.rect : annotation.target.documentRect, ...(fixed ? { fixed: true } : {}), ...(summary ? { summary } : {}) });
 	}
 	return pins;
 }

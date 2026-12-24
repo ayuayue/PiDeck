@@ -395,7 +395,7 @@ export function renderBrowserAnnotationPinsInPage(rawPins: unknown): boolean {
 	const shadow = host.attachShadow({ mode: "closed" });
 	const style = doc.createElement("style");
 	style.textContent =
-		".pideck-ann-pin{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:#2563eb;color:#fff;font:700 12px/1 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;border:2px solid #fff;box-shadow:0 2px 8px rgba(15,23,42,.35);pointer-events:none;white-space:nowrap;letter-spacing:0;}.pideck-ann-pin[data-fixed='1']{position:fixed;}";
+		".pideck-ann-pin{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:#18181b;color:#fff;font:600 10px/1 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;border:1.5px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.3);pointer-events:auto;cursor:pointer;white-space:nowrap;letter-spacing:0;transition:transform .12s ease;}.pideck-ann-pin:hover{transform:scale(1.12);z-index:2;}.pideck-ann-pin[data-fixed='1']{position:fixed;}.pideck-ann-tip{position:absolute;left:22px;top:50%;transform:translateY(-50%);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border-radius:6px;background:rgba(24,24,27,.92);color:#fff;font:500 11px/1.3 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:0;pointer-events:none;transition:opacity .12s ease;}.pideck-ann-pin:hover .pideck-ann-tip{opacity:1;}";
 	shadow.appendChild(style);
 	for (let i = 0; i < pins.length && i < 200; i += 1) {
 		const pin = pins[i] || {};
@@ -411,8 +411,18 @@ export function renderBrowserAnnotationPinsInPage(rawPins: unknown): boolean {
 		marker.className = "pideck-ann-pin";
 		if (pin.fixed === true) marker.setAttribute("data-fixed", "1");
 		marker.textContent = String(Math.round(index));
-		marker.style.left = Math.max(2, x + width - 10) + "px";
-		marker.style.top = Math.max(2, y - 10) + "px";
+		if (typeof pin.summary === "string" && pin.summary.trim()) {
+			const tip = doc.createElement("span");
+			tip.className = "pideck-ann-tip";
+			tip.textContent = pin.summary.trim();
+			marker.appendChild(tip);
+		}
+		marker.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+		});
+		marker.style.left = Math.max(2, x + width - 9) + "px";
+		marker.style.top = Math.max(2, y - 9) + "px";
 		shadow.appendChild(marker);
 	}
 	(doc.documentElement || doc.body).appendChild(host);

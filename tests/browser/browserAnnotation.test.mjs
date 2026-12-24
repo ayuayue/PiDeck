@@ -103,28 +103,33 @@ test("context serialization marks page data as untrusted, strips tokens and neve
 	assert.equal(shared.describeBrowserAnnotationTarget(annotation.target), "<button> 开始试用");
 });
 
-test("pins skip stale annotations and anchor fixed elements in viewport coordinates", () => {
+test("pins skip stale annotations, include summary and anchor fixed elements in viewport coordinates", () => {
 	const pins = shared.browserAnnotationPins([
 		{ id: "a", index: 1, comment: "x", stale: true, page: {}, target: { kind: "element", selector: "#a", elementPath: "body > #a", tag: "button", rect: { x: 1, y: 2, width: 3, height: 4 }, documentRect: { x: 1, y: 12, width: 3, height: 4 } } },
-		{ id: "b", index: 2, comment: "x", page: {}, target: { kind: "element", selector: "#b", elementPath: "body > #b", tag: "div", fixed: true, rect: { x: 5, y: 6, width: 7, height: 8 }, documentRect: { x: 5, y: 106, width: 7, height: 8 } } },
-		{ id: "c", index: 3, comment: "x", page: {}, target: { kind: "region", rect: { x: 10, y: 20, width: 30, height: 40 }, documentRect: { x: 10, y: 120, width: 30, height: 40 } } },
+		{ id: "b", index: 2, comment: "按钮圆角太大", page: {}, target: { kind: "element", selector: "#b", elementPath: "body > #b", tag: "div", fixed: true, rect: { x: 5, y: 6, width: 7, height: 8 }, documentRect: { x: 5, y: 106, width: 7, height: 8 } } },
+		{ id: "c", index: 3, comment: "  图表   缺少标签 ", page: {}, target: { kind: "region", rect: { x: 10, y: 20, width: 30, height: 40 }, documentRect: { x: 10, y: 120, width: 30, height: 40 } } },
 	]);
 	assert.deepEqual(plain(pins), [
-		{ index: 2, rect: { x: 5, y: 6, width: 7, height: 8 }, fixed: true },
-		{ index: 3, rect: { x: 10, y: 120, width: 30, height: 40 } },
+		{ index: 2, rect: { x: 5, y: 6, width: 7, height: 8 }, fixed: true, summary: "按钮圆角太大" },
+		{ index: 3, rect: { x: 10, y: 120, width: 30, height: 40 }, summary: "图表 缺少标签" },
 	]);
+	assert.equal(shared.formatBrowserAnnotationHost("http://127.0.0.1:5173/demo?token=abc"), "127.0.0.1:5173");
+	assert.equal(shared.formatBrowserAnnotationHost("pideck-html://browser/demo.html/11111111-1111-1111-1111-111111111111"), "demo.html");
+	assert.equal(shared.formatBrowserAnnotationHost("file:///C:/Users/me/local-page.html"), "local-page.html");
 });
 
 test("annotation page expressions compile and escape untrusted parameters", () => {
 	const expressions = [
 		scripts.buildAnnotationInspectExpression({ kind: "point", x: 0.5, y: 0.25, compact: true }),
 		scripts.buildAnnotationInspectExpression({ kind: "selector", selector: 'button[data-testid="a\\"b"]', direction: "parent" }),
-		scripts.buildAnnotationPinsExpression([{ index: 1, rect: { x: 1, y: 2, width: 3, height: 4 } }]),
+		scripts.buildAnnotationPinsExpression([{ index: 1, rect: { x: 1, y: 2, width: 3, height: 4 }, summary: "圆角偏大" }]),
 		scripts.buildAnnotationScrollExpression({ xFrac: 0.5, yFrac: 0.5, deltaX: 0, deltaY: 120 }),
 	];
 	for (const expression of expressions) {
 		assert.doesNotThrow(() => new Function(`return ${expression};`), "页面脚本必须可编译");
 	}
+	assert.ok(expressions[2].includes("height:18px"));
+	assert.ok(expressions[2].includes("pideck-ann-tip"));
 	const selector = 'button[name="a\\"b"]';
 	const selectorExpr = scripts.buildAnnotationInspectExpression({ kind: "selector", selector, direction: "self" });
 	assert.ok(selectorExpr.includes(JSON.stringify(selector)));

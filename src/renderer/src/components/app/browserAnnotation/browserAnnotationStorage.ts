@@ -1,5 +1,5 @@
 import type { MutableRefObject } from "react";
-import { BROWSER_ANNOTATION_LIMITS, type BrowserAnnotation, type BrowserAnnotationDevice, type BrowserAnnotationElementTarget, type BrowserAnnotationPageInfo, type BrowserAnnotationRegionTarget } from "../../../../../shared/types/browserAnnotation";
+import { BROWSER_ANNOTATION_LIMITS, type BrowserAnnotation, type BrowserAnnotationDevice, type BrowserAnnotationElementTarget, type BrowserAnnotationPageInfo, type BrowserAnnotationRegionTarget, type BrowserAnnotationScreenshot } from "../../../../../shared/types/browserAnnotation";
 
 export type AnnotationTabEntry = { url: string; items: BrowserAnnotation[] };
 
@@ -36,7 +36,12 @@ export function createAnnotationId(): string {
 	return `ann-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
 }
 
-export type BrowserAnnotationPhase = "idle" | "picking" | "commenting";
+export type BrowserAnnotationPhase = "idle" | "picking" | "selected" | "commenting";
+
+export type BrowserAnnotationSelection = {
+	target: BrowserAnnotationElementTarget | BrowserAnnotationRegionTarget;
+	page: BrowserAnnotationPageInfo;
+};
 
 export type BrowserAnnotationDraft = {
 	target: BrowserAnnotationElementTarget | BrowserAnnotationRegionTarget;
@@ -44,10 +49,10 @@ export type BrowserAnnotationDraft = {
 	comment: string;
 	includeScreenshot: boolean;
 	saving: boolean;
+	editingId?: string;
+	existingScreenshot?: BrowserAnnotationScreenshot;
 	error?: string;
 };
-
-export type BrowserAnnotationEditing = { id: string; comment: string } | null;
 
 export type UseBrowserAnnotationsOptions = {
 	webviewRef: MutableRefObject<WebviewElement | null>;

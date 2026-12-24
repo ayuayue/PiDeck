@@ -70,6 +70,7 @@ export type BrowserAnnotationPin = {
 	index: number;
 	rect: BrowserAnnotationRect;
 	fixed?: boolean;
+	summary?: string;
 };
 
 export type BrowserAnnotationInspectInput = { kind: "point" /** 视口归一化坐标 0..1 */; x: number; y: number; compact?: boolean } | { kind: "selector"; selector: string; direction: "self" | "parent" | "child"; scrollIntoView?: boolean };
