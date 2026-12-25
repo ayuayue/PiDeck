@@ -86,6 +86,15 @@ e2eTest("项目分组重命名、折叠、删除与本地目录重复添加提�
     await d.waitLabel("项目 Beta");
   });
 
+  await d.step("新建分组只列出项目目录，不包含 Chat 项目", async () => {
+    await d.tap("新建分组");
+    await d.waitLabel("创建分组");
+    await d.waitText("已选 0 / 2");
+    await d.waitNoLabel("勾选项目 Chat");
+    await d.tap("取消");
+    await d.waitNoLabel("创建分组");
+  });
+
   await d.step("重复添加目录给出已有提示并关闭弹窗", async () => {
     await d.tap("添加目录");
     await d.waitLabel("添加项目");
@@ -127,6 +136,8 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
     await d.tap("添加 >> nth=0");
     await d.waitText("已添加 · 1");
     await d.waitIncludes("已添加 Claude Agent");
+    await d.tap("已添加的 ACP 工具");
+    await d.waitText("首次启动自动下载");
     await d.tap("设置分类 通用");
     await d.waitLabel("设为默认工具 Claude Agent");
     await d.tap("默认使用 ACP 后端");
@@ -163,6 +174,9 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
   await d.step("关于页与关闭设置", async () => {
     await d.tap("设置分类 关于");
     await d.waitText("版本 0.1.0 · 基于 NSH 原生工作台构建");
+    await d.waitText("NSH 状态目录");
+    await d.waitText("旧版 PiDeck 数据（只读复用）");
+    await d.waitNoText("应用数据目录");
     await d.closeSettings();
     await d.waitNoLabel("关闭设置");
   });

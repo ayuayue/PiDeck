@@ -671,6 +671,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const pendingToolNames: Record<string, string> = {};
 
   const selectedProject = computed(() => projects().find((p) => p.id === selectedProjectId()) ?? null);
+  const selectedProjectReady = () => {
+    const current = selectedProject();
+    return !!current && (current.exists !== false || current.kind === "chat");
+  };
   const chatProject = computed(() => {
     const id = chatProjectId();
     return projects().find((p) => p.id === id) ?? projects().find((p) => p.kind === "chat") ?? null;
@@ -968,7 +972,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   function refreshFiles() {
-    if (!selectedProjectId()) return;
+    if (!selectedProjectId() || !selectedProjectReady()) return;
     files.tree.set({});
     files.expanded.set({});
     files.preview.set(null);
@@ -1042,7 +1046,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   async function refreshGit(silent = false) {
     const projectId = selectedProjectId();
-    if (!projectId) return;
+    if (!projectId || !selectedProjectReady()) return;
     if (!silent) git.loading.set(true);
     git.error.set("");
     try {
@@ -2679,7 +2683,19 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   function startNewSession(): Promise<boolean> {
     const projectId = selectedProjectId();
-    if (!projectId) return Promise.resolve(false);
+    if (!projectId) {
+      showToast("请先选择项目", "danger");
+      return Promise.resolve(false);
+    }
+    const project = projects().find((item) => item.id === projectId);
+    if (!project) {
+      showToast("所属项目已不在当前工作区，无法开始新会话", "danger");
+      return Promise.resolve(false);
+    }
+    if (project.exists === false && project.kind !== "chat") {
+      showToast("项目目录不存在，无法开始新会话", "danger");
+      return Promise.resolve(false);
+    }
     // 已处于新会话草稿态时复用当前引擎启动，避免清空已输入的上下文或重复拉起 pi。
     if (view() === "new") return attachEngine(projectId, null);
     newSessionMode.set(true);
@@ -2720,10 +2736,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.stopping.set(false);
     pendingUserText = null;
 
+    const owner = projects().find((item) => item.id === session.projectId);
+    const ownerReady = !!owner && (owner.exists !== false || owner.kind === "chat");
+    const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
+    const acpResumable = session.backend === "acp" && !!session.acpResumable;
+    const hasArchive = session.backend === "acp" && !!session.archivePath;
+    // 只读会话（项目缺失/目录不存在/旧版归档/DSH）不拉起任何引擎，避免覆盖只读状态或误报启动失败。
+    if (!ownerReady || (!hasFile && !acpResumable)) detachEngine();
+
     void (async () => {
-      const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
-      const acpResumable = session.backend === "acp" && !!session.acpResumable;
-      const hasArchive = session.backend === "acp" && !!session.archivePath;
       if (!hasFile && !hasArchive && !acpResumable) {
         historyStatus.set("ready");
         const message =
@@ -2757,8 +2778,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       }
       if (seq !== historySeq || selectedSessionId() !== id) return;
       // pi 直连会话（有 JSONL 文件）拉起 pi RPC；NSH 管理的 ACP 会话可恢复；旧版 ACP 归档只读浏览。
-      if (hasFile) await attachEngine(session.projectId, session.filePath);
-      else if (acpResumable) {
+      if (hasFile && ownerReady) await attachEngine(session.projectId, session.filePath);
+      else if (acpResumable && ownerReady) {
         const opened = await attachEngine(session.projectId, null, session);
         if (!opened || seq !== historySeq || selectedSessionId() !== id) return;
         let archivePath = session.archivePath;
@@ -2869,8 +2890,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const text = draft().trim();
     if (!text) return;
     const projectId = selectedProjectId();
-    if (!projectId) {
-      showToast("请先选择项目", "danger");
+    const selectedProject = projects().find((item) => item.id === projectId);
+    if (!projectId || !selectedProject) {
+      showToast(view() === "session" ? "所属项目已不在当前工作区，当前会话只读" : "请先选择项目", "danger");
+      return;
+    }
+    if (selectedProject.exists === false && selectedProject.kind !== "chat") {
+      showToast("项目目录不存在，无法发送消息", "danger");
       return;
     }
     if (busy()) return;

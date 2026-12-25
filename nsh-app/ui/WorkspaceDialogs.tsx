@@ -337,9 +337,9 @@ export function GroupDialog(props: {
   const toggle = (id: string) => {
     selected.set({ ...selected(), [id]: !selected()[id] });
   };
+  const candidates = () => wb.projects().filter((project) => project.kind !== "chat");
   const chosenIds = () =>
-    wb
-      .projects()
+    candidates()
       .map((project) => project.id)
       .filter((id) => !!selected()[id]);
 
@@ -409,7 +409,7 @@ export function GroupDialog(props: {
               包含的项目目录
             </Text>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-              已选 {chosenIds().length} / {wb.projects().length}
+              已选 {chosenIds().length} / {candidates().length}
             </Text>
           </View>
           <Scroll
@@ -423,7 +423,7 @@ export function GroupDialog(props: {
             }}
           >
             <View style={{ gap: 1 }}>
-              <Each of={wb.projects()} key={(project) => project.id}>
+              <Each of={candidates()} key={(project) => project.id}>
               {(getProject) => (
                 <ToggleRow
                   p={p}
@@ -433,7 +433,7 @@ export function GroupDialog(props: {
                 />
               )}
             </Each>
-            <If when={wb.projects().length === 0}>
+            <If when={candidates().length === 0}>
               <View style={{ alignItems: "center", paddingVertical: 18 }}>
                 <Text style={{ fontSize: 12, lineHeight: 17, color: p.mist, fontFamily: FONT_SANS }}>
                   还没有项目，先关闭并添加目录

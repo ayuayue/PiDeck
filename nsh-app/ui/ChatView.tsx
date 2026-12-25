@@ -122,7 +122,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 <View style={{ gap: 7 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                     <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.8, color: p.graphite }}>
-                      项目总览
+                      当前项目
                     </Text>
                     <If when={proj().pinned}>
                       <Pill p={p} tone="accent">
@@ -223,7 +223,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     role="button"
                     accessible
                     accessibilityLabel="新建会话"
-                    onPress={() => void wb.startNewSession()}
+                    onPress={() => {
+                      if (proj().exists || proj().kind === "chat") void wb.startNewSession();
+                      else wb.showToast("项目目录不存在，无法开始新会话", "danger");
+                    }}
                     style={{
                       flex: 1,
                       backgroundColor: p.paper,
@@ -236,6 +239,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       alignItems: "center",
                       gap: 12,
                       boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+                      opacity: proj().exists || proj().kind === "chat" ? 1 : 0.55,
                       ...SPRING_SOFT,
                     }}
                     hoverStyle={{ borderColor: p.brandBorder, backgroundColor: p.paper, boxShadow: "0 3px 12px rgba(79,70,229,0.14)", transform: "translateY(-1px)" }}
@@ -440,9 +444,20 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                     新会话{project() ? ` · ${project()?.name}` : ""}
                   </Text>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    <View style={{ width: 2.5, height: 2.5, borderRadius: 99, backgroundColor: p.success }} />
-                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
-                      {backendLabel()} 就绪，可读写文件、执行命令
+                    <View
+                      style={{
+                        width: 2.5,
+                        height: 2.5,
+                        borderRadius: 99,
+                        backgroundColor: preparing() ? p.info : error() ? p.danger : p.success,
+                      }}
+                    />
+                    <Text style={{ fontSize: 11, lineHeight: 14, color: error() && !preparing() ? p.danger : p.graphite }}>
+                      {preparing()
+                        ? "正在准备会话运行时…"
+                        : error()
+                          ? `${backendLabel()} 启动失败，请查看下方错误`
+                          : `${backendLabel()} 就绪，可读写文件、执行命令`}
                     </Text>
                   </View>
                 </View>
@@ -839,12 +854,6 @@ function SessionFindBar(props: {
           disabled={empty()}
           onPress={props.onNext}
         />
-        <If when={props.partialHistory}>
-          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flex: 1, numberOfLines: 1 }}>
-            仅搜索已加载消息
-          </Text>
-        </If>
-        <View style={{ flex: 1 }} />
         <FindNavButton
           p={p}
           icon={X}
@@ -852,6 +861,11 @@ function SessionFindBar(props: {
           tipText="关闭搜索（Ctrl+F）"
           onPress={props.onClose}
         />
+        <If when={props.partialHistory}>
+          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+            仅搜索已加载消息
+          </Text>
+        </If>
       </View>
     </View>
   );
@@ -861,24 +875,36 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
   const wb = props.wb;
   const p = props.p;
   const scheme = props.scheme;
-  const project = wb.selectedProject;
   const session = wb.selectedSession;
   const view = () => wb.view();
+  const sessionOwner = () => {
+    const ses = session();
+    if (!ses) return null;
+    return wb.projects().find((item) => item.id === ses.projectId) ?? null;
+  };
+  const sessionOwnerReady = () => {
+    const owner = sessionOwner();
+    return !!owner && (owner.exists !== false || owner.kind === "chat");
+  };
+  const project = () => (view() === "session" ? sessionOwner() ?? wb.selectedProject() : wb.selectedProject());
   const gitStatus = wb.git.status;
   const now = Date.now();
 
   const canChat = () =>
     view() === "session" &&
     !!session() &&
+    sessionOwnerReady() &&
     ((session()?.backend === "pi" || session()?.source === "pi") && !!session()?.filePath ||
       (session()?.backend === "acp" && !!session()?.acpResumable));
 
-  // 非 pi 直连会话：可只读浏览历史（ACP 归档 / DSH 索引等），但不能续聊。
+  // 非 pi 直连会话：可只读浏览历史（ACP 归档 / DSH 索引 / 项目不在工作区等），但不能续聊。
   const readOnly = () => view() === "session" && !!session() && !canChat();
 
   const readOnlyLabel = () => {
     const ses = session();
     if (!ses) return "只读会话";
+    if (!sessionOwner()) return "只读历史 · 所属项目已不在当前工作区，可查看历史但无法续聊";
+    if (!sessionOwnerReady()) return "只读历史 · 所属项目目录不存在，可查看历史但无法续聊";
     if (ses.backend === "acp" && ses.archivePath) {
       return "只读历史 · 由旧版 ACP 归档恢复，续聊请在当前项目新建会话";
     }
@@ -927,14 +953,16 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
       ? session()?.title || "会话"
       : view() === "new"
         ? "新会话"
-        : project()?.name || "PiDeck";
+        : project()
+          ? "项目总览"
+          : "PiDeck";
 
   const subtitle = () => {
     if (view() === "session") {
       const ses = session();
       const backend = ses?.backend && ses.backend !== "pi" && ses.backend !== ses.source ? ` · ${ses.backend}` : "";
       const updated = ses ? ` · 更新于 ${relTime(ses.updatedAt, now)}` : "";
-      return `${project()?.name ?? ""} · ${ses?.source ?? "pi"}${backend}${updated}`;
+      return `${project()?.name ?? "未归属项目"} · ${ses?.source ?? "pi"}${backend}${updated}`;
     }
     return view() === "new"
       ? (wb.settings()?.settings.acpEnabled &&
@@ -943,13 +971,15 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
           ? `${project()?.name ?? "未选择项目"} · 新 ACP 会话`
           : `${project()?.name ?? "未选择项目"} · 新 pi 会话`)
       : project()
-        ? "项目总览 · 会话、文件与 Git"
+        ? "会话、文件与 Git"
         : "选择一个项目开始";
   };
 
   const streaming = wb.chat.streaming;
   const preparing = wb.chat.preparing;
   const chatError = wb.chat.error;
+  const headerActive = () => !readOnly() && (streaming() || preparing() || wb.chat.sending());
+  const headerError = () => !readOnly() && !!chatError();
 
   return (
     <View
@@ -1012,7 +1042,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
               return (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
                   <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1, maxWidth: 150 }}>
-                    {project()?.name ?? "工作区"}
+                    {view() === "session" && !!session() ? sessionOwner()?.name ?? "未归属项目" : project()?.name ?? "工作区"}
                   </Text>
                   <View style={{ width: 2.5, height: 2.5, borderRadius: 99, backgroundColor: p.mist, flexShrink: 0 }} />
                   <View
@@ -1047,7 +1077,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
           </If>
         </View>
 
-        <If when={!!gitStatus()?.isRepo}>
+        <If when={view() === "session" && !!gitStatus()?.isRepo}>
           {() => (
             <View
               role="button"
@@ -1097,44 +1127,51 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
             paddingVertical: 4,
             borderRadius: 999,
             borderWidth: 1,
-            borderColor: chatError()
+            borderColor: headerError()
               ? p.warningBorder
-              : streaming() || preparing() || wb.chat.sending()
+              : headerActive()
                 ? "rgba(29,78,216,0.2)"
                 : p.hairline,
-            backgroundColor: streaming() || preparing() || wb.chat.sending()
+            backgroundColor: headerActive()
               ? "rgba(29,78,216,0.07)"
-              : chatError()
+              : headerError()
                 ? p.dangerBg
                 : p.paper,
             flexShrink: 0,
           }}
         >
-          <If when={streaming() || preparing() || wb.chat.sending()}>
+          <If when={headerActive()}>
             {() => <Spinner p={p} color={streaming() ? p.info : p.graphite} size={11} />}
           </If>
-          <If when={!(streaming() || preparing() || wb.chat.sending())}>
-            {() => <Dot color={chatError() ? p.danger : view() === "home" ? p.mist : p.success} size={6} />}
+          <If when={!headerActive()}>
+            {() => (
+              <Dot
+                color={readOnly() ? p.mist : headerError() ? p.danger : view() === "home" ? p.mist : p.success}
+                size={6}
+              />
+            )}
           </If>
           <Text
             style={{
               fontSize: 11,
               lineHeight: 14,
               fontWeight: 500,
-              color: streaming() ? p.info : chatError() ? p.danger : p.graphite,
+              color: headerActive() && streaming() ? p.info : headerError() ? p.danger : p.graphite,
             }}
           >
-            {streaming()
-              ? "运行中"
-              : preparing()
-                ? "启动中"
-                : wb.chat.sending()
-                  ? "发送中"
-                  : chatError()
-                    ? "出错"
-                    : view() === "home"
-                      ? "待命"
-                      : "就绪"}
+            {readOnly()
+              ? "只读"
+              : headerActive()
+                ? streaming()
+                  ? "运行中"
+                  : preparing()
+                    ? "启动中"
+                    : "发送中"
+                : headerError()
+                  ? "出错"
+                  : view() === "home"
+                    ? "待命"
+                    : "就绪"}
           </Text>
         </View>
 
@@ -1145,7 +1182,9 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
               ses().backend === "pi" &&
               ses().source === "pi" &&
               ses().provider !== "imported" &&
-              !!ses().filePath;
+              !!ses().filePath &&
+              !!sessionOwner() &&
+              sessionOwner()?.exists !== false;
             const hasFile = () => !!(ses().filePath || ses().archivePath);
             const actionBusy = (kind: "copy" | "export") => {
               const current = wb.sessionAction();

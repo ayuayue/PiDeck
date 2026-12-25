@@ -35,22 +35,13 @@ function ToastBanner(props: { wb: Workbench; p: Palette; scheme: "light" | "dark
   const scheme = props.scheme;
   const toast = () => wb.toast();
   const enter = createMotion({ enter: "fadeInUp", duration: 220, easing: [0.2, 0.8, 0.2, 1] });
-  const toastBg = () => (scheme === "dark" ? p.inkStrong : p.charcoal);
-  const toastFg = () => (scheme === "dark" ? p.canvas : p.paper);
+  const toastBg = () => (scheme === "dark" ? p.ashHover : p.charcoal);
+  const toastFg = () => (scheme === "dark" ? p.inkStrong : p.paper);
   const tone = () => toast()?.tone ?? "info";
   const icon = () => (tone() === "danger" ? CircleAlert : tone() === "success" ? Check : Info);
+  // Toast 在浅色/深色下都使用深色底，所以图标始终用浅色高亮。
   const iconFg = () =>
-    tone() === "danger"
-      ? scheme === "dark"
-        ? "#b42318"
-        : "#ffb4a8"
-      : tone() === "success"
-        ? scheme === "dark"
-          ? "#14703a"
-          : "#86efac"
-        : scheme === "dark"
-          ? "#4f46e5"
-          : "#93c5fd";
+    tone() === "danger" ? "#ffb4a8" : tone() === "success" ? "#86efac" : "#93c5fd";
   return (
     <View
       style={{
@@ -86,7 +77,7 @@ function ToastBanner(props: { wb: Workbench; p: Palette; scheme: "light" | "dark
             borderRadius: 6,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: scheme === "dark" ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.10)",
+            backgroundColor: scheme === "dark" ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.10)",
             flexShrink: 0,
           }}
         >
@@ -111,9 +102,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
   const view = wb.view;
   const crumb = () =>
     view() === "session"
-      ? `${project()?.name ?? ""} / ${session()?.title ?? ""}`
+      ? `${project()?.name ?? "未归属项目"} / ${session()?.title ?? ""}`
       : view() === "new"
-        ? `${project()?.name ?? ""} / 新会话`
+        ? `${project()?.name ?? "未归属项目"} / 新会话`
         : project()?.name ?? "PiDeck";
 
   // 应用级快捷键：即使焦点在 Composer 输入框里也生效。

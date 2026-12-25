@@ -477,8 +477,8 @@ function AssistantMessage(props: {
           gap: 4,
           borderRadius: 10,
           borderWidth: 1,
-          borderColor: props.activeMatch ? p.warningBorder : "transparent",
-          backgroundColor: props.activeMatch ? p.warningBg : "transparent",
+          borderColor: props.activeMatch ? p.brandBorder : "transparent",
+          backgroundColor: props.activeMatch ? p.brandSoft : "transparent",
           padding: props.activeMatch ? 10 : 0,
           margin: props.activeMatch ? -10 : 0,
         }}
@@ -910,9 +910,9 @@ export function Timeline(props: {
                           <View
                             style={{
                               maxWidth: "82%",
-                              backgroundColor: props.activeMatchId?.() === message().id ? p.warningBg : p.paper,
+                              backgroundColor: props.activeMatchId?.() === message().id ? p.brandSoft : p.paper,
                               borderWidth: 1,
-                              borderColor: props.activeMatchId?.() === message().id ? p.warningBorder : p.bubbleBorder,
+                              borderColor: props.activeMatchId?.() === message().id ? p.brandBorder : p.bubbleBorder,
                               borderRadius: 16,
                               borderBottomRightRadius: 6,
                               paddingHorizontal: 14,

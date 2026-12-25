@@ -1,5 +1,7 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { Image, Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input, Progress, Switch, Tab, Tabs } from "nsh/base";
+import markDark from "../assets/pideck-mark-dark.svg";
+import markLight from "../assets/pideck-mark-light.svg";
 import { Icon } from "./icon";
 import {
   Archive,
@@ -1112,7 +1114,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           {(tool) => {
                             const t = tool();
                             const editing = () => editId() === t.id;
-                            const statusInfo = () => SOURCE_STATUS[t.status] ?? SOURCE_STATUS.unknown;
                             return (
                               <Card p={p} style={{ padding: 12, gap: 8, borderColor: editing() ? p.accentBorder : p.hairline }}>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1141,7 +1142,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
                                     {[t.command, ...(t.args ?? [])].join(" ")}
                                   </Text>
-                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{statusInfo().label}</Text>
+                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
+                                    {t.protocol === "codex-app-server"
+                                      ? "仅登记，不参与对话"
+                                      : t.status === "npx-ready"
+                                        ? "首次启动自动下载"
+                                        : t.status === "installed"
+                                          ? "本地命令可用"
+                                          : t.status === "missing"
+                                            ? "未检测到启动命令"
+                                            : "状态待检测"}
+                                  </Text>
                                 </View>
 
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -2029,8 +2040,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             <Scroll style={{ flex: 1, minHeight: 0 }}>
               <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 16 }}>
                 <Card p={p} style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
-                  <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.ink, alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ fontSize: 18, lineHeight: 22, fontWeight: 700, color: p.paper, fontFamily: FONT_MONO }}>P</Text>
+                  <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.canvasRaised, borderWidth: 1, borderColor: p.hairline, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <Image src={scheme === "dark" ? markDark : markLight} style={{ width: 22, height: 22, objectFit: "contain" }} />
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
@@ -2054,9 +2065,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 <View>
                   <SectionTitle p={p} title="运行环境" />
                   <Card p={p}>
-                    <Row p={p} title="应用数据目录" desc={wb.info()?.dataDir ?? "—"} />
                     <Row p={p} title="NSH 状态目录" desc={wb.info()?.stateDir ?? data()?.paths.stateDir ?? "—"} />
-                    <Row p={p} title="旧版数据目录" desc={data()?.paths.legacyDataDir ?? "—"} last />
+                    <Row p={p} title="旧版 PiDeck 数据（只读复用）" desc={data()?.paths.legacyDataDir ?? wb.info()?.dataDir ?? "—"} last />
                   </Card>
                 </View>
               </View>

@@ -394,6 +394,8 @@ function ArchivedSection(props: { wb: Workbench; p: Palette; now: number }) {
                   session={getSession()}
                   now={props.now}
                   archived
+                  projectName={wb.projects().find((project) => project.id === getSession().projectId)?.name ?? "未归属项目"}
+                  onPress={() => wb.openSearchSession(getSession())}
                 />
               )}
             </Each>
@@ -410,7 +412,7 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: SearchResu
   const session = props.session;
   const selected = () => wb.selectedSessionId() === session.id;
   const pinned = () => wb.pinnedSessionIds().includes(session.id);
-  const projectName = () => wb.projects().find((project) => project.id === session.projectId)?.name ?? "未知项目";
+  const projectName = () => wb.projects().find((project) => project.id === session.projectId)?.name ?? "未归属项目";
   return (
     <View
       role="button"
@@ -581,13 +583,13 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
   const runningProject = () => {
     const session = activeSession();
     if (session) {
-      return wb.projects().find((project) => project.id === session.projectId)?.name ?? "未知项目";
+      return wb.projects().find((project) => project.id === session.projectId)?.name ?? "未归属项目";
     }
     return wb.selectedProject()?.name ?? "工作区";
   };
   const recent = () => wb.globalSessions().slice(0, 60);
   const groups = () => groupSessionsByDate(recent(), props.now);
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未知项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
 
   return (
     <View style={{ paddingBottom: 8 }}>
@@ -689,7 +691,7 @@ function ChatContent(props: { wb: Workbench; p: Palette; now: number }) {
     const pinnedIds = new Set(wb.pinnedSessionIds());
     return wb.chatSessions().filter((session) => !pinnedIds.has(session.id)).slice(0, 50);
   };
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未知项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
 
   return (
     <View style={{ paddingBottom: 8 }}>
@@ -1159,7 +1161,7 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
   const wb = props.wb;
   const p = props.p;
   const index = () => wb.indexState();
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未知项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
   return (
     <View style={{ paddingBottom: 10 }}>
       <If when={index().indexing || (!index().ready && index().total === 0)}>
@@ -1413,7 +1415,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
       >
         <View style={{ width: 6, height: 6, borderRadius: 6, backgroundColor: p.success, flexShrink: 0 }} />
         <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-          {wb.device()?.name ?? "本机"} · {wb.projects().length} 个项目
+          {wb.device()?.name ?? "本机"} · {wb.projects().filter((project) => project.kind !== "chat").length} 个项目
         </Text>
         <IconButton
           p={p}

@@ -246,7 +246,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
             >
               <Icon icon={FolderOpen} size={13} style={{ color: p.brand, flexShrink: 0 }} />
               <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.slate, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
-                {project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
+                {!project() ? "未归属项目" : project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
               </Text>
               <View
                 role="button"
@@ -322,7 +322,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 <If
                   when={wb.files.tree()[""] !== undefined}
                   else={
-                    <If when={wb.files.loadingDir() === ""}>
+                    <If when={wb.files.loadingDir() === "" && !!project() && (project()?.exists || project()?.kind === "chat")}>
                       {() => (
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 12 }}>
                           <Spinner p={p} size={13} />
@@ -349,6 +349,28 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={FolderOpen} size={15} style={{ color: p.mist }} />
                     </View>
                     <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>目录为空。</Text>
+                  </View>
+                </If>
+                <If when={!project() || (project()?.exists === false && project()?.kind !== "chat")}>
+                  <View style={{ alignItems: "center", paddingVertical: 26, paddingHorizontal: 20, gap: 8 }}>
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: p.ash,
+                      }}
+                    >
+                      <Icon icon={FolderOpen} size={15} style={{ color: p.mist }} />
+                    </View>
+                    <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: 500, color: p.charcoal, textAlign: "center" }}>
+                      {!project() ? "未归属项目" : "目录不存在"}
+                    </Text>
+                    <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.mist, textAlign: "center" }}>
+                      {!project() ? "所属项目已不在当前工作区，无法浏览文件。" : "项目目录不在本机，无法浏览文件。"}
+                    </Text>
                   </View>
                 </If>
               </View>
