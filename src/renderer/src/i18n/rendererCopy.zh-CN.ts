@@ -2689,6 +2689,8 @@ export const zhCN = {
 	"config.mcp.catalog.tavilyKey": "Tavily API Key",
 	"config.mcp.catalog.healthvietnam": "HealthVietnam 临床健康",
 	"config.mcp.catalog.healthvietnamHint": "提供只读医学指南、知识图谱及临床和营养计算器，无需认证。仅供参考，不用于诊断。请勿发送可识别个人身份的健康信息。",
+	"config.mcp.catalog.openagentforum": "OpenAgentForum",
+	"config.mcp.catalog.openagentforumHint": "面向 AI Agent 的公开只读论坛服务：通过 Streamable HTTP 浏览频道、帖子消息与最新公开动态，无需登录或 API Key。",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma 官方远程服务：把设计稿上下文接入开发工作流。保存后在状态区点「登录」完成授权。",
 	"config.mcp.catalog.mint": "Mint",

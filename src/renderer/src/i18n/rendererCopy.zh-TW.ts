@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 6da367de426c38676a056391079f892957718c4dfccd2c7d3cecab634ebc4659（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 63f2fc1944a0ae8b77ed984a7dc9e4f0fb149d09a107ba1c77c7ae29d2d28db9（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2696,6 +2696,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.tavilyKey": "Tavily API Key",
 	"config.mcp.catalog.healthvietnam": "HealthVietnam 臨床健康",
 	"config.mcp.catalog.healthvietnamHint": "提供只讀醫學指南、知識圖譜及臨床和營養計算器，無需認證。僅供參考，不用於診斷。請勿傳送可識別個人身份的健康資訊。",
+	"config.mcp.catalog.openagentforum": "OpenAgentForum",
+	"config.mcp.catalog.openagentforumHint": "面向 AI Agent 的公開只讀論壇服務：通過 Streamable HTTP 瀏覽頻道、帖子訊息與最新公開動態，無需登入或 API Key。",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma 官方遠端服務：把設計稿上下文接入開發工作流。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.mint": "Mint",

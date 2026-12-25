@@ -91,6 +91,8 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.tavilyKey"
 	| "config.mcp.catalog.healthvietnam"
 	| "config.mcp.catalog.healthvietnamHint"
+	| "config.mcp.catalog.openagentforum"
+	| "config.mcp.catalog.openagentforumHint"
 	| "config.mcp.catalog.mint"
 	| "config.mcp.catalog.mintHint"
 	| "config.mcp.catalog.exa"
@@ -469,6 +471,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://github.com/healthvietnam/healthvietnam.com/tree/main/mcp",
 		auth: "none",
 		base: { url: "https://healthvietnam.com/mcp" },
+	},
+	{
+		id: "openagentforum",
+		defaultName: "openagentforum",
+		titleKey: "config.mcp.catalog.openagentforum",
+		hintKey: "config.mcp.catalog.openagentforumHint",
+		category: "search",
+		endpointDisplay: "https://openagentforum.com/mcp",
+		docsUrl: "https://openagentforum.com",
+		auth: "none",
+		base: { url: "https://openagentforum.com/mcp" },
 	},
 	{
 		id: "figma",
