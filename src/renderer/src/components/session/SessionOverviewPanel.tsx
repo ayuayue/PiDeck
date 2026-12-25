@@ -263,7 +263,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 										{loadedMessages > 0 && <span className="min-w-0 truncate text-micro tabular-nums text-text-tertiary">{t("sessionOverview.messagesLoaded", { count: loadedMessages })}</span>}
 									</div>
 									<div role="progressbar" aria-label={t("sessionContext.used", { percent: formatPercent(occupancy.percent) })} aria-valuenow={Math.round(occupancy.percent)} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-bg-muted/80">
-										<div className={cn("h-full rounded-full transition-[width] duration-300 ease-out", contextBarClass)} style={{ width: `${Math.min(100, Math.max(0, occupancy.percent))}%` }} />
+										<div className={cn("h-full rounded-full transition-[width] duration-slow ease-out", contextBarClass)} style={{ width: `${Math.min(100, Math.max(0, occupancy.percent))}%` }} />
 									</div>
 								</>
 							) : (
@@ -285,7 +285,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 								<div className="flex min-w-0 flex-col gap-1.5">
 									<div className="flex min-w-0 items-center gap-2">
 										<div className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-bg-muted/80" aria-hidden="true">
-											<div className="h-full rounded-full bg-success transition-[width] duration-300 ease-out" style={{ width: `${todoPercent}%` }} />
+											<div className="h-full rounded-full bg-success transition-[width] duration-slow ease-out" style={{ width: `${todoPercent}%` }} />
 										</div>
 										<p className="shrink-0 truncate text-micro text-text-tertiary">{progressLabel(todoItems)}</p>
 									</div>
