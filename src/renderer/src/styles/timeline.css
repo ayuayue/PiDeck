@@ -1603,6 +1603,9 @@
   }
 }
 .composer .input-chip {
+  /* 窄分栏（如内置浏览器并排打开）下给 chip 后方的空格与光标留出空间，避免被 .ProseMirror overflow-x:hidden 裁掉 */
+  box-sizing: border-box;
+  max-width: min(calc(100% - 12px), 280px);
   animation: input-chip-pop var(--duration-base) cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {

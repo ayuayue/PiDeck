@@ -49,6 +49,10 @@ test("inline chips follow the shared skeleton (tinted, borderless, compact)", ()
 	}
 	// 渲染端 class 拼接与样式选择器保持同名（input-chip--quote）
 	assert.match(mentionChip, /input-chip--\$\{kind\}|input-chip--quote/);
+	// 窄输入框下给 chip 后方的空格与光标预留空间，避免被 .ProseMirror overflow-x:hidden 裁掉
+	const composerChipRule = timelineCss.match(/\.composer \.input-chip\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+	assert.ok(composerChipRule.includes("box-sizing: border-box"), composerChipRule);
+	assert.ok(composerChipRule.includes("max-width: min(calc(100% - 12px), 280px)"), composerChipRule);
 });
 
 /**

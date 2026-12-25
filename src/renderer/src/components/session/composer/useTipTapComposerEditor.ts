@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useEditor, type Editor } from "@tiptap/react";
+import { TextSelection } from "@tiptap/pm/state";
 import type { ComposerEditorProps } from "./types";
 import { createComposerExtensions } from "./tiptap/createComposerExtensions";
 import { buildComposerEditorProps, type ComposerEditorDomHandlers } from "./tiptap/buildComposerEditorProps";
@@ -59,6 +60,10 @@ export function useTipTapComposerEditor(args: UseTipTapComposerEditorArgs): Edit
 	const pendingOptionsSyncRef = useRef(false);
 	/** 最近一次由编辑器 onUpdate 推给父层的纯文本；用于区分「父层滞后」与「外部改草稿」。 */
 	const lastEmittedRef = useRef(value);
+	/** 失焦状态下外部改草稿并定位光标后，记录待落到 DOM 的 PM 选区位置，待下一次程序聚焦时同步。 */
+	const pendingFocusPosRef = useRef<number | null>(null);
+	/** 最近一次在编辑器内按下指针的时间戳，用于区分用户鼠标点击聚焦与程序 .focus()。 */
+	const pointerDownAtRef = useRef(0);
 
 	const emitPlainText = useCallback((editor: Editor) => {
 		const next = serializeComposerEditorJson(editor.getJSON());
@@ -290,17 +295,53 @@ export function useTipTapComposerEditor(args: UseTipTapComposerEditorArgs): Edit
 			// 程序化改动（引用插入/历史回填/运行时 editorText 恢复等）配对消费。
 			editor.commands.setTextSelection(plainOffsetToPos(editor, Math.min(caret, value.length)));
 			caretRef.current = null;
+			pendingFocusPosRef.current = editor.view.hasFocus?.() ? null : editor.state.selection.from;
 		} else if (contentRewritten) {
 			// 外部同步（切换会话/草稿回填/发送清空）没有配对光标请求时，
 			// setContent 会把选区映射到旧文档的任意位置；兜底恢复到文末。
 			// 仅在真的重写过内容时兜底：内容未变的重渲染必须保留用户当前光标。
 			editor.commands.setTextSelection(plainOffsetToPos(editor, value.length));
+			pendingFocusPosRef.current = editor.view.hasFocus?.() ? null : editor.state.selection.from;
 		}
 		if (pending && caretRef && pending.forValue !== value) {
 			// 过期请求：随它所属的 value 已不可能再渲染，丢弃而非保留。
 			caretRef.current = null;
 		}
 	}, [value, editor, caretRef]);
+
+	// 失焦态下外部写入草稿（如内置浏览器/时间线点击「引用」）时，ProseMirror 的
+	// selectionToDOM 会因 !editorOwnsSelection 跳过 DOM 选区同步；随后调用方用原生
+	// dom.focus() 聚焦时，Chromium 会把真实 DOM 光标落在段落开头（引用 chip 之前），
+	// 与 PM 选区/SmoothCaret 脱节，导致中文输入法提交在引用前、退格无效或方向键回跳。
+	// 在 capture 阶段拦截非鼠标点击触发的 focus，立即经 view.focus() 把 PM 选区落到 DOM。
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) return;
+		const dom = editor.view.dom;
+		const onPointerDown = () => {
+			pointerDownAtRef.current = Date.now();
+			pendingFocusPosRef.current = null;
+		};
+		const onFocus = () => {
+			const pendingPos = pendingFocusPosRef.current;
+			pendingFocusPosRef.current = null;
+			if (pendingPos === null || editor.isDestroyed) return;
+			// 鼠标点进编辑器由浏览器按点击坐标放光标，不覆盖用户落点。
+			if (Date.now() - pointerDownAtRef.current < 250) return;
+			const { view } = editor;
+			if (typeof view.focus !== "function") return;
+			const clamped = Math.max(0, Math.min(pendingPos, view.state.doc.content.size));
+			if (view.state.selection.from !== clamped || !view.state.selection.empty) {
+				view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, clamped)));
+			}
+			view.focus();
+		};
+		dom.addEventListener("pointerdown", onPointerDown, true);
+		dom.addEventListener("focus", onFocus, true);
+		return () => {
+			dom.removeEventListener("pointerdown", onPointerDown, true);
+			dom.removeEventListener("focus", onFocus, true);
+		};
+	}, [editor]);
 
 	return editor;
 }
