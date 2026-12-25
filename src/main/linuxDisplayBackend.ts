@@ -30,6 +30,10 @@ function hasArg(argv: string[], name: string) {
 	return argv.some((arg) => arg === name || arg.startsWith(`${name}=`));
 }
 
+function isWaylandSession(env: NodeJS.ProcessEnv) {
+	return normalizeBackend(env.XDG_SESSION_TYPE) === "wayland" || Boolean(env.WAYLAND_DISPLAY);
+}
+
 function shouldDisableGpuForXWayland(env: NodeJS.ProcessEnv) {
 	return normalizeBackend(env[DISABLE_GPU_ENV]) !== "0";
 }
@@ -61,9 +65,8 @@ export function getLinuxDisplayBackendSwitches(input: DisplayBackendInput = {}):
 	// 默认仅宠物启用时才强制 XWayland；显式 =x11 视为无条件开启。
 	if (requestedBackend !== "x11" && input.petEnabled !== true) return [];
 
-	const isWaylandSession = normalizeBackend(env.XDG_SESSION_TYPE) === "wayland" || Boolean(env.WAYLAND_DISPLAY);
 	const hasXWaylandDisplay = Boolean(env.DISPLAY);
-	if (!isWaylandSession || !hasXWaylandDisplay) return [];
+	if (!isWaylandSession(env) || !hasXWaylandDisplay) return [];
 
 	const switches = [{ name: "ozone-platform", value: "x11" }];
 	if (!hasArg(argv, "--log-level")) {
@@ -75,7 +78,7 @@ export function getLinuxDisplayBackendSwitches(input: DisplayBackendInput = {}):
 export function applyLinuxDisplayBackendWorkaround(petEnabled?: boolean) {
 	// Electron 在主进程脚本执行前就选定后端，并把结果写回 ozone-platform 开关（没传参数时也有值）。
 	// 之后 appendSwitch 只改开关、不换主进程已选定的后端，所以要在追加 x11 之前取快照。
-	launchOzonePlatform = app.commandLine.getSwitchValue("ozone-platform");
+	launchOzonePlatform = normalizeBackend(app.commandLine.getSwitchValue("ozone-platform")) ?? "";
 	const switches = getLinuxDisplayBackendSwitches({ petEnabled });
 	if (switches.some((item) => item.name === "ozone-platform" && item.value === "x11") && shouldDisableGpuForXWayland(process.env)) {
 		app.disableHardwareAcceleration();
@@ -92,5 +95,8 @@ export function isUsingLinuxXWaylandWorkaround(petEnabled?: boolean) {
 
 /** 窗口是否跑在原生 Wayland 上（XWayland 与 X11 返回 false）。 */
 export function isNativeWaylandBackend() {
-	return launchOzonePlatform === "wayland";
+	if (launchOzonePlatform && launchOzonePlatform !== "auto") return launchOzonePlatform === "wayland";
+	// 兜底：Electron 没有回写明确后端时，按最终开关和会话环境推断。
+	if (process.platform !== "linux") return false;
+	return normalizeBackend(app.commandLine.getSwitchValue("ozone-platform")) !== "x11" && isWaylandSession(process.env);
 }

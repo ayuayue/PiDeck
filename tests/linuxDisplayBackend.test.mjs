@@ -322,3 +322,23 @@ test("appending the X11 switch later does not hide a native Wayland launch", () 
 	assert.equal(appendedSwitches[0].value, "x11");
 	assert.equal(isNativeWaylandBackend(), true);
 });
+
+test("falls back to the final switch and the session when Electron reports no clear backend", () => {
+	const wayland = { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" };
+	const launchedOn = ({ platform = "linux", env = wayland, ozonePlatform = "", petEnabled = false }) => {
+		const { applyLinuxDisplayBackendWorkaround, isNativeWaylandBackend } = loadModule({ platform, env, argv: ["pideck"] }, ozonePlatform);
+		applyLinuxDisplayBackendWorkaround(petEnabled);
+		return isNativeWaylandBackend();
+	};
+
+	for (const ozonePlatform of ["", "auto", " Auto "]) {
+		assert.equal(launchedOn({ ozonePlatform }), true);
+		assert.equal(launchedOn({ ozonePlatform, env: { WAYLAND_DISPLAY: "wayland-0" } }), true);
+		assert.equal(launchedOn({ ozonePlatform, env: { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" } }), false);
+		assert.equal(launchedOn({ ozonePlatform, petEnabled: true }), false); // 已追加 x11
+		assert.equal(launchedOn({ ozonePlatform, platform: "win32" }), false);
+	}
+	// 明确值优先于会话环境，并忽略大小写
+	assert.equal(launchedOn({ ozonePlatform: "Wayland", env: { DISPLAY: ":0" } }), true);
+	assert.equal(launchedOn({ ozonePlatform: "X11" }), false);
+});
