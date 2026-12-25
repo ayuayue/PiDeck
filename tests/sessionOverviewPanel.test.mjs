@@ -5,10 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Provider, atom, createStore } from "jotai";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function renderOverview({ records = {}, runtimes = {}, messages = 0, props = {} } = {}) {
+function renderOverview({ records = {}, runtimes = {}, messages = [], props = {} } = {}) {
 	const recordsAtom = atom(records);
 	const runtimesAtom = atom(runtimes);
-	const messagesAtom = atom(messages ? { messages: new Array(messages).fill({}) } : undefined);
+	const messageList = typeof messages === "number" ? new Array(messages).fill({}) : messages;
+	const messagesAtom = atom(messageList.length ? { messages: messageList } : undefined);
 	const { SessionOverviewPanel } = loadTsCommonJs("src/renderer/src/components/session/SessionOverviewPanel.tsx", {
 		stubs: {
 			"../../atoms": { sessionRecordsAtom: recordsAtom, sessionRuntimeByIdAtom: runtimesAtom, sessionMessageCacheBySessionIdAtomFamily: () => messagesAtom },
@@ -31,15 +32,29 @@ function renderOverview({ records = {}, runtimes = {}, messages = 0, props = {} 
 			"./SessionSubagentsStrip": { useSessionSubagentList: () => ({ isDsh: false, agentId: undefined, entries: [], dshEntries: [], total: 0, running: 0, hasAcpEntries: false, loading: false }) },
 			"./SessionContextMeter": { contextOccupancy: (state) => (state?.contextPercent != null ? { percent: state.contextPercent, usedTokens: state.contextTokens, contextWindow: state.contextWindow } : null), formatTokens: (value) => `${value}` },
 			"./TimelineFormat": { formatPercent: (value) => String(Math.round(value)) },
+			"./LiveDuration": { LiveDuration: () => null },
 		},
 	});
 	const store = createStore();
 	return renderToStaticMarkup(createElement(Provider, { store }, createElement(SessionOverviewPanel, props)));
 }
 
-test("无会话时概要页显示空态说明，不渲染分组", () => {
+const toolMessage = (id, meta, extra = {}) => ({
+	id,
+	agentId: "a1",
+	role: "tool",
+	text: meta.toolName ?? "tool",
+	timestamp: 1000,
+	meta: { status: "done", toolCallId: id, ...meta },
+	...extra,
+});
+
+test("无会话时概要页显示头图与空态说明，不渲染分组", () => {
 	const html = renderOverview();
 	assert.match(html, /data-testid="session-overview-panel"/);
+	assert.match(html, /sessionOverview\.eyebrow/);
+	assert.match(html, /sessionOverview\.title/);
+	assert.match(html, /sessionOverview\.subtitle/);
 	assert.match(html, /sessionOverview\.noSession/);
 	assert.doesNotMatch(html, /sessionOverview\.directory/);
 });
@@ -48,12 +63,13 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 	const html = renderOverview({
 		records: {
 			s1: { id: "s1", projectId: "p1", title: "当前会话", status: "active", updatedAt: 100, filePath: "D:/project/java/T6/.pi/sessions/s1.jsonl" },
-			bg: { id: "bg", projectId: "p1", title: "后台正在跑的任务", status: "active", updatedAt: 200 },
+			bg: { id: "bg", projectId: "p1", title: "后台正在跑的其它会话", status: "active", updatedAt: 200 },
 		},
 		runtimes: {
 			s1: { runtimeGeneration: 1, status: "running", updatedAt: 100, state: { contextPercent: 78, contextTokens: 78000, contextWindow: 100000, modelName: "Test Model" } },
 			bg: { runtimeGeneration: 1, status: "running", updatedAt: 200 },
 		},
+		messages: [toolMessage("run-tool", { toolName: "read", status: "running", args: { path: "src/app.ts" }, startedAt: 1_500 }), toolMessage("bg-cmd", { toolName: "bash", status: "done", args: { description: "本地预览服务", command: "npm run dev" }, startedAt: 1_400 }, { text: "bash: started background job job-7" })],
 		props: {
 			sessionId: "s1",
 			activeProject: { id: "p1", name: "pi-desktop", path: "D:/project/github/pi-desktop" },
@@ -64,13 +80,19 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 	for (const key of ["sessionOverview.directory", "sessionOverview.context", "sessionOverview.todo", "sessionOverview.subagents", "sessionOverview.background"]) {
 		assert.match(html, new RegExp(key), key);
 	}
+	assert.match(html, /sessionOverview\.title/);
+	assert.match(html, /sessionOverview\.subtitle/);
+	assert.match(html, /当前会话/);
 	assert.match(html, /D:\/project\/github\/pi-desktop/);
 	assert.match(html, /D:\/project\/java\/T6\/\.pi\/sessions/);
 	assert.equal((html.match(/aria-label="sessionOverview\.openDir[^"]*"/g) ?? []).length, 2, "项目目录与会话目录都可一键打开");
 	assert.equal((html.match(/aria-label="common\.copy[^"]*"/g) ?? []).length, 2, "项目目录与会话目录都可一键复制");
 	assert.match(html, /sessionContext\.used:78/);
-	assert.match(html, /bg-warning/);
-	assert.match(html, /后台正在跑的任务/);
+	assert.match(html, /sessionOverview\.backgroundCommand/);
+	assert.match(html, /npm run dev/);
+	assert.match(html, /sessionOverview\.jobId:job-7/);
+	assert.match(html, /src\/app\.ts/);
+	assert.doesNotMatch(html, /后台正在跑的其它会话/, "其它会话的运行状态不应出现在本会话概览的后台任务里");
 	assert.doesNotMatch(html, /sessionOverview\.emptyBackground/);
 	assert.match(html, /sessionTodo\.empty/);
 	assert.match(html, /sessionSubagents\.empty/);
@@ -86,4 +108,15 @@ test("未启动时给出等待刷新提示，并展示已加载消息数作为�
 	assert.match(html, /sessionOverview\.messagesLoaded:12/);
 	assert.match(html, /sessionOverview\.sessionDirUnavailable/);
 	assert.match(html, /sessionOverview\.subagentsWait/);
+	assert.match(html, /sessionOverview\.emptyBackground/);
+});
+
+test("没有 runtime 时不把消息里的 running 工具显示成后台任务", () => {
+	const html = renderOverview({
+		records: { s1: { id: "s1", projectId: "p1", title: "历史会话", status: "active", updatedAt: 100 } },
+		messages: [toolMessage("stale", { toolName: "bash", status: "running", args: { command: "npm run dev" }, startedAt: 1_000 })],
+		props: { sessionId: "s1", activeProject: { id: "p1", name: "pi-desktop", path: "D:/project/github/pi-desktop" }, enableGit: true },
+	});
+	assert.match(html, /sessionOverview\.emptyBackground/);
+	assert.doesNotMatch(html, /npm run dev/);
 });

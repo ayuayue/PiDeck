@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 8955d43544c2ab47f87e9440fac0986b6a513520058d55d27471a3f5c04526a3（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 5cacb734cfae8f00e544b8b75e2145f28747a942c644f6f6af990c912c2bd6d5（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1457,14 +1457,19 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionStatus.resizeHandle": "拖動調整會話狀態面板高度",
 	"sessionStatus.noSession": "開啟或新建會話後，這裡會顯示它的待辦和子代理",
 	"sessionStatus.subagentsRunning": "{count} 個執行中",
-	"sessionOverview.title": "會話概要",
-	"sessionOverview.noSession": "開啟或新建會話後顯示概要",
+	"sessionOverview.title": "會話概覽",
+	"sessionOverview.eyebrow": "概覽",
+	"sessionOverview.subtitle": "目錄、上下文、待辦、子代理與後臺執行一屏看清",
+	"sessionOverview.noSession": "開啟或新建會話後顯示概覽",
 	"sessionOverview.directory": "目錄",
 	"sessionOverview.context": "上下文",
 	"sessionOverview.todo": "待辦",
 	"sessionOverview.subagents": "子代理",
 	"sessionOverview.background": "後臺任務",
-	"sessionOverview.emptyBackground": "暫無後臺任務",
+	"sessionOverview.backgroundCommand": "後臺命令",
+	"sessionOverview.teamTask": "團隊任務",
+	"sessionOverview.jobId": "任務 {id}",
+	"sessionOverview.emptyBackground": "暫無執行中的工具或後臺命令",
 	"sessionOverview.moreCount": "還有 {count} 項",
 	"sessionOverview.projectDir": "專案目錄",
 	"sessionOverview.sessionDir": "會話目錄",
