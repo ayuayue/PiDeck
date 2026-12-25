@@ -2,11 +2,28 @@ import { Text, View } from "nsh";
 import { Command, Dialog } from "nsh/base";
 import { Icon } from "./icon";
 import {
+  Activity,
+  Archive,
   Check,
+  Folder,
+  FolderKanban,
   FolderOpen,
+  GitBranch,
+  House,
+  Info,
+  Lightbulb,
+  MessageSquare,
+  MessageSquarePlus,
+  Moon,
+  PanelRight,
+  Plus,
+  RefreshCw,
   Search,
   Settings,
   Sparkles,
+  Sun,
+  Terminal,
+  Wrench,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
 import type { Workbench } from "./workbench";
@@ -63,6 +80,32 @@ function cmdFooter(p: Palette, hints: [string, string][]) {
       <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>Ink Workbench</Text>
     </View>
   );
+}
+
+function commandIcon(id: string, dark: boolean): any {
+  if (id.startsWith("project:")) return Folder;
+  if (id.startsWith("session:")) return MessageSquare;
+  if (id === "action:find") return Search;
+  if (id === "scope:activity") return Activity;
+  if (id === "scope:chat") return MessageSquare;
+  if (id === "scope:projects") return FolderKanban;
+  if (id === "action:new-chat") return MessageSquarePlus;
+  if (id === "action:new") return Plus;
+  if (id === "action:project") return FolderOpen;
+  if (id === "action:home") return House;
+  if (id === "action:files") return FolderOpen;
+  if (id === "action:git") return GitBranch;
+  if (id === "action:terminal") return Terminal;
+  if (id === "action:context") return Info;
+  if (id === "action:drawer") return PanelRight;
+  if (id === "action:model") return Sparkles;
+  if (id === "action:thinking") return Lightbulb;
+  if (id === "action:theme") return dark ? Sun : Moon;
+  if (id === "action:settings") return Settings;
+  if (id === "action:acp-tools") return Wrench;
+  if (id === "action:imports") return Archive;
+  if (id === "action:refresh") return RefreshCw;
+  return Sparkles;
 }
 
 export function CommandPalette(props: { wb: Workbench; p: Palette }) {
@@ -183,7 +226,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
           placeholder="搜索会话、项目或命令…"
           onSelect={({ id }) => run(id)}
           onCancel={close}
-          searchPrefix={<Icon icon={Search} size={14} style={{ color: p.mist }} />}
+          searchPrefix={<Icon icon={Search} size={14} style={{ color: p.brand }} />}
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
@@ -198,16 +241,47 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
             fontSize: 14,
             lineHeight: 20,
             placeholderColor: p.mist,
-            caretColor: p.ink,
+            caretColor: p.brand,
           }}
           listStyle={{ maxHeight: 400, paddingHorizontal: 6, paddingVertical: 6 }}
+          itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
-            minHeight: 36,
+            minHeight: 38,
             borderRadius: 7,
-            paddingHorizontal: 10,
+            paddingHorizontal: 8,
             fontSize: 13,
             color: p.charcoal,
           }}
+          renderItem={(value) => (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+              <View
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 6,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: value.id.startsWith("session:") ? p.brandSoft : p.ash,
+                  flexShrink: 0,
+                }}
+              >
+                <Icon
+                  icon={commandIcon(value.id, wb.scheme() === "dark")}
+                  size={12}
+                  style={{ color: value.id.startsWith("session:") ? p.brand : p.graphite }}
+                />
+              </View>
+              <Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, color: p.charcoal, numberOfLines: 1 }}>
+                {value.label}
+              </Text>
+              <If when={value.checked}>
+                {() => <Icon icon={Check} size={12} style={{ color: p.brand, flexShrink: 0 }} />}
+              </If>
+              <If when={!!value.shortcutLabel}>
+                {() => <Kbd p={p}>{value.shortcutLabel ?? ""}</Kbd>}
+              </If>
+            </View>
+          )}
           groupStyle={{
             fontSize: 11,
             fontWeight: 600,
@@ -268,7 +342,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
             wb.selectProject(id);
           }}
           onCancel={close}
-          searchPrefix={<Icon icon={FolderOpen} size={14} style={{ color: p.mist }} />}
+          searchPrefix={<Icon icon={FolderOpen} size={14} style={{ color: p.brand }} />}
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
@@ -283,9 +357,10 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
             fontSize: 14,
             lineHeight: 20,
             placeholderColor: p.mist,
-            caretColor: p.ink,
+            caretColor: p.brand,
           }}
           listStyle={{ maxHeight: 380, paddingHorizontal: 6, paddingVertical: 6 }}
+          itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 46,
             borderRadius: 7,
@@ -324,7 +399,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
                   </Text>
                 </View>
                 <If when={entry.checked}>
-                  <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                  <Icon icon={Check} size={14} style={{ color: p.brand }} />
                 </If>
               </View>
             );
@@ -383,7 +458,7 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
             void wb.setModel(provider, modelId);
           }}
           onCancel={close}
-          searchPrefix={<Icon icon={Sparkles} size={14} style={{ color: p.mist }} />}
+          searchPrefix={<Icon icon={Sparkles} size={14} style={{ color: p.brand }} />}
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
@@ -398,9 +473,10 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
             fontSize: 14,
             lineHeight: 20,
             placeholderColor: p.mist,
-            caretColor: p.ink,
+            caretColor: p.brand,
           }}
           listStyle={{ maxHeight: 380, paddingHorizontal: 6, paddingVertical: 6 }}
+          itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 42,
             borderRadius: 7,
@@ -431,7 +507,7 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
                   </Text>
                 </View>
                 <If when={entry.checked}>
-                  <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                  <Icon icon={Check} size={14} style={{ color: p.brand }} />
                 </If>
               </View>
             );
@@ -485,7 +561,7 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
             void wb.setThinking(id);
           }}
           onCancel={close}
-          searchPrefix={<Icon icon={Settings} size={14} style={{ color: p.mist }} />}
+          searchPrefix={<Icon icon={Lightbulb} size={14} style={{ color: p.thinking }} />}
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
@@ -500,9 +576,10 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
             fontSize: 14,
             lineHeight: 20,
             placeholderColor: p.mist,
-            caretColor: p.ink,
+            caretColor: p.brand,
           }}
           listStyle={{ paddingHorizontal: 6, paddingVertical: 6 }}
+          itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 42,
             borderRadius: 7,
@@ -522,7 +599,7 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
                   <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>{level?.hint ?? ""}</Text>
                 </View>
                 <If when={entry.checked}>
-                  <Icon icon={Check} size={14} style={{ color: p.ink }} />
+                  <Icon icon={Check} size={14} style={{ color: p.brand }} />
                 </If>
               </View>
             );

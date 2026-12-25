@@ -3,11 +3,13 @@ import { Tooltip } from "nsh/base";
 import { Icon } from "./icon";
 import { LoaderCircle as ICON_LOADER } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { FONT_MONO, FONT_SANS } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 
 export function tip(p: Palette, text: string) {
   return (
     <Tooltip
+      startingStyle={{ opacity: 0, transform: "translateY(2px) scale(0.96)" }}
+      endingStyle={{ opacity: 0, transform: "translateY(2px) scale(0.96)" }}
       style={{
         backgroundColor: p.charcoal,
         borderWidth: 1,
@@ -15,6 +17,10 @@ export function tip(p: Palette, text: string) {
         borderRadius: 6,
         paddingHorizontal: 7,
         paddingVertical: 4,
+        boxShadow: "0 4px 14px rgba(0,0,0,0.18)",
+        transitionProperty: "opacity, transform",
+        transitionDuration: 130,
+        transitionTimingFunction: "ease-out",
       }}
     >
       <Text style={{ fontSize: 11, lineHeight: 15, color: p.paper, fontFamily: FONT_SANS }}>{text}</Text>
@@ -84,6 +90,7 @@ export function IconButton(props: {
         borderWidth: variant === "outline" ? 1 : 0,
         borderColor: p.hairline,
         opacity: props.disabled ? 0.4 : 1,
+        ...EASE_OUT,
       }}
       hoverStyle={{ backgroundColor: props.disabled ? bg : variant === "primary" ? p.slate : p.ashHover }}
       activeStyle={{ backgroundColor: variant === "primary" ? p.charcoal : p.ashActive }}
@@ -92,6 +99,43 @@ export function IconButton(props: {
         icon={props.icon}
         size={iconSize}
         style={{ color: variant === "primary" ? (p.paper === "#ffffff" ? "#ffffff" : "#121212") : fg }}
+      />
+    </View>
+  );
+}
+
+export function IconTile(props: {
+  p: Palette;
+  icon: any;
+  tone?: "neutral" | "brand" | "solid";
+  size?: number;
+  iconSize?: number;
+  radius?: number;
+  style?: Record<string, unknown>;
+}) {
+  const p = props.p;
+  const size = props.size ?? 30;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: props.radius ?? 9,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: props.tone === "brand" ? p.brandSoft : props.tone === "solid" ? p.brand : p.ash,
+        borderWidth: props.tone === "brand" ? 1 : 0,
+        borderColor: p.brandBorder,
+        flexShrink: 0,
+        ...(props.style ?? {}),
+      }}
+    >
+      <Icon
+        icon={props.icon}
+        size={props.iconSize ?? 14}
+        style={{
+          color: props.tone === "brand" ? p.brand : props.tone === "solid" ? p.onBrand : p.slate,
+        }}
       />
     </View>
   );

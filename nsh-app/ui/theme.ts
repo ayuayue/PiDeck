@@ -27,6 +27,11 @@ export interface Palette {
   accent: string;
   accentSoft: string;
   accentBorder: string;
+  brand: string;
+  brandHover: string;
+  onBrand: string;
+  brandSoft: string;
+  brandBorder: string;
   danger: string;
   dangerBg: string;
   success: string;
@@ -69,6 +74,11 @@ export const LIGHT: Palette = {
   accent: "#18181b",
   accentSoft: "rgba(24,24,27,0.06)",
   accentBorder: "rgba(24,24,27,0.22)",
+  brand: "#4f46e5",
+  brandHover: "#4338ca",
+  onBrand: "#ffffff",
+  brandSoft: "rgba(79,70,229,0.08)",
+  brandBorder: "rgba(79,70,229,0.24)",
   danger: "#b42318",
   dangerBg: "rgba(180,35,24,0.07)",
   success: "#14703a",
@@ -111,6 +121,11 @@ export const DARK: Palette = {
   accent: "#f4f4f5",
   accentSoft: "rgba(244,244,245,0.07)",
   accentBorder: "rgba(244,244,245,0.28)",
+  brand: "#818cf8",
+  brandHover: "#a5b4fc",
+  onBrand: "#13131a",
+  brandSoft: "rgba(129,140,248,0.14)",
+  brandBorder: "rgba(129,140,248,0.34)",
   danger: "#f87171",
   dangerBg: "rgba(248,113,113,0.12)",
   success: "#4ade80",
@@ -152,6 +167,20 @@ export const TYPE = {
 
 /** 动效时长（毫秒）：120 反馈 / 200 过渡 / 320 展开。 */
 export const MOTION = { fast: 120, base: 200, slow: 320 } as const;
+
+/** 统一交互过渡：颜色与透明度走缓出，避免 hover/active 硬切。 */
+export const EASE_OUT = {
+  transitionProperty: "background-color, border-color, opacity, color",
+  transitionDuration: 160,
+  transitionTimingFunction: "ease-out" as const,
+};
+
+/** 需要轻微位移/缩放的卡片过渡，带一点回弹。 */
+export const SPRING_SOFT = {
+  transitionProperty: "background-color, border-color, opacity, transform, box-shadow",
+  transitionDuration: 220,
+  transitionTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)" as const,
+};
 
 export function paletteFor(scheme: "light" | "dark"): Palette {
   return scheme === "dark" ? DARK : LIGHT;

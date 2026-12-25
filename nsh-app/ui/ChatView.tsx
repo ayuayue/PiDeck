@@ -1,4 +1,4 @@
-import { computed, linkedSignal, Scroll, Text, View } from "nsh";
+import { computed, createMotion, linkedSignal, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -21,11 +21,11 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, relTime, SPRING_SOFT, tailPath } from "./theme";
 import type { PermissionOption, UiMessage, Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { searchableMessageText, Timeline } from "./Timeline";
-import { Dot, Kbd, Pill, Spinner, tip } from "./widgets";
+import { Dot, IconTile, Kbd, Pill, Spinner, tip } from "./widgets";
 import { DeleteSessionDialog, RenameSessionDialog } from "./WorkspaceDialogs";
 
 function HeaderAction(props: {
@@ -54,8 +54,9 @@ function HeaderAction(props: {
         alignItems: "center",
         justifyContent: "center",
         opacity: props.disabled ? 0.35 : 1,
+        ...EASE_OUT,
       }}
-      hoverStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashHover }}
+      hoverStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.brandSoft }}
       activeStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashActive }}
     >
       <If
@@ -235,21 +236,24 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       alignItems: "center",
                       gap: 12,
                       boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+                      ...SPRING_SOFT,
                     }}
-                    hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper }}
+                    hoverStyle={{ borderColor: p.brandBorder, backgroundColor: p.paper, boxShadow: "0 3px 12px rgba(79,70,229,0.14)", transform: "translateY(-1px)" }}
                     activeStyle={{ backgroundColor: p.ash }}
                   >
                     <View
                       style={{
                         width: 32,
                         height: 32,
-                        borderRadius: 8,
-                        backgroundColor: p.ink,
+                        borderRadius: 9,
+                        backgroundColor: p.brand,
                         alignItems: "center",
                         justifyContent: "center",
+                        boxShadow: "0 2px 8px rgba(79,70,229,0.28)",
+                        flexShrink: 0,
                       }}
                     >
-                      <Icon icon={MessageSquarePlus} size={16} style={{ color: "#ffffff" }} />
+                      <Icon icon={MessageSquarePlus} size={16} style={{ color: p.onBrand }} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
@@ -280,8 +284,9 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 12,
+                      ...SPRING_SOFT,
                     }}
-                    hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper }}
+                    hoverStyle={{ borderColor: p.brandBorder, backgroundColor: p.paper, boxShadow: "0 3px 12px rgba(79,70,229,0.12)", transform: "translateY(-1px)" }}
                     activeStyle={{ backgroundColor: p.ash }}
                   >
                     <View
@@ -355,6 +360,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                 paddingVertical: 10,
                                 borderTopWidth: index() === 0 ? 0 : 1,
                                 borderTopColor: p.hairline,
+                                ...EASE_OUT,
                               }}
                               hoverStyle={{ backgroundColor: p.ashHover }}
                               activeStyle={{ backgroundColor: p.ashActive }}
@@ -412,28 +418,23 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   const project = wb.selectedProject;
   const preparing = wb.chat.preparing;
   const error = wb.chat.error;
+  const enter = createMotion({ enter: "fadeInUp", duration: 360, easing: [0.2, 0.8, 0.2, 1] });
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 24, paddingTop: 44, paddingBottom: 24 }}>
-          <View style={{ width: "100%", maxWidth: 780, gap: 22 }}>
+          <View style={{ width: "100%", maxWidth: 780, gap: 22, ...enter.style }}>
             <View style={{ gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <View
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 10,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderWidth: 1,
-                    borderColor: p.hairlineStrong,
-                    backgroundColor: p.paper,
-                    boxShadow: "0 1px 2px rgba(9,9,11,0.05)",
-                  }}
-                >
-                  <Icon icon={Sparkles} size={14} style={{ color: p.ink }} />
-                </View>
+                <IconTile
+                  p={p}
+                  icon={Sparkles}
+                  tone="solid"
+                  size={34}
+                  iconSize={16}
+                  radius={11}
+                  style={{ boxShadow: "0 3px 12px rgba(79,70,229,0.30)" }}
+                />
                 <View style={{ gap: 1 }}>
                   <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
                     新会话{project() ? ` · ${project()?.name}` : ""}
@@ -547,23 +548,17 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                       alignItems: "center",
                       gap: 12,
                       boxShadow: "0 1px 2px rgba(9,9,11,0.03)",
+                      transform: "translateY(0px)",
+                      ...SPRING_SOFT,
                     }}
-                    hoverStyle={{ borderColor: p.hairlineBold, boxShadow: "0 3px 10px rgba(9,9,11,0.06)" }}
-                    activeStyle={{ backgroundColor: p.ash }}
+                    hoverStyle={{
+                      borderColor: p.brandBorder,
+                      boxShadow: "0 4px 16px rgba(79,70,229,0.14)",
+                      transform: "translateY(-1px)",
+                    }}
+                    activeStyle={{ backgroundColor: p.ash, transform: "translateY(0px)" }}
                   >
-                    <View
-                      style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: 9,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: p.ash,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Icon icon={item().icon} size={14} style={{ color: p.slate }} />
-                    </View>
+                    <IconTile p={p} icon={item().icon} tone="brand" size={32} iconSize={15} radius={9} />
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={{ fontSize: 13.5, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>
                         {item().title}
@@ -981,26 +976,15 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
           backgroundColor: p.canvas,
         }}
       >
-        <View
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: 10,
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: 1,
-            borderColor: p.hairlineStrong,
-            backgroundColor: p.paper,
-            boxShadow: "0 1px 2px rgba(9,9,11,0.05)",
-            flexShrink: 0,
-          }}
-        >
-          <Icon
-            icon={view() === "session" ? MessageSquare : view() === "new" ? Sparkles : FolderOpen}
-            size={15}
-            style={{ color: view() === "session" ? p.ink : p.graphite }}
-          />
-        </View>
+        <IconTile
+          p={p}
+          icon={view() === "session" ? MessageSquare : view() === "new" ? Sparkles : FolderOpen}
+          tone={view() === "new" ? "solid" : view() === "session" ? "brand" : "neutral"}
+          size={32}
+          iconSize={15}
+          radius={10}
+          style={{ boxShadow: view() === "new" ? "0 2px 8px rgba(79,70,229,0.28)" : "0 1px 2px rgba(9,9,11,0.05)" }}
+        />
 
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text
@@ -1036,11 +1020,11 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                       paddingHorizontal: 5,
                       paddingVertical: 1,
                       borderRadius: 4,
-                      backgroundColor: p.ash,
+                      backgroundColor: p.brandSoft,
                       flexShrink: 0,
                     }}
                   >
-                    <Text style={{ fontSize: 9.5, lineHeight: 13, fontWeight: 600, letterSpacing: 0.2, color: p.graphite }}>
+                    <Text style={{ fontSize: 9.5, lineHeight: 13, fontWeight: 600, letterSpacing: 0.2, color: p.brand }}>
                       {ses().source || "pi"}
                     </Text>
                   </View>
@@ -1086,8 +1070,9 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                 backgroundColor: p.paper,
                 maxWidth: 180,
                 flexShrink: 0,
+                ...EASE_OUT,
               }}
-              hoverStyle={{ borderColor: p.hairlineStrong, backgroundColor: p.ashHover }}
+              hoverStyle={{ borderColor: p.brandBorder, backgroundColor: p.brandSoft }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
               <Icon icon={GitBranch} size={12} style={{ color: p.graphite }} />

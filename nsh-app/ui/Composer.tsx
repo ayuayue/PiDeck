@@ -12,7 +12,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { FONT_SANS, tailPath } from "./theme";
+import { EASE_OUT, FONT_SANS, SPRING_SOFT, tailPath } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, Spinner, onAccent, tip } from "./widgets";
 
@@ -32,6 +32,7 @@ export function Composer(props: {
   const p = props.p;
   const scheme = props.scheme;
   const contentHeight = signal(24);
+  const focused = signal(false);
   const height = () => Math.min(168, Math.max(42, contentHeight() + 18));
   const ready = () => wb.draft().trim().length > 0;
   const active = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.stopping();
@@ -78,10 +79,17 @@ export function Composer(props: {
           style={{
             backgroundColor: p.paper,
             borderWidth: 1,
-            borderColor: ready() || wb.chat.streaming() ? p.hairlineBold : p.hairlineStrong,
+            borderColor: focused() || ready() || wb.chat.streaming() ? p.brandBorder : p.hairlineStrong,
             borderRadius: 14,
-            boxShadow: ready() || wb.chat.streaming() ? p.shadowComposerLift : p.shadowComposer,
+            boxShadow: focused()
+              ? `0 0 0 3px ${p.brandSoft}, ${p.shadowComposerLift}`
+              : ready() || wb.chat.streaming()
+                ? p.shadowComposerLift
+                : p.shadowComposer,
             opacity: props.disabled ? 0.6 : 1,
+            transitionProperty: "border-color, box-shadow, background-color",
+            transitionDuration: 180,
+            transitionTimingFunction: "ease-out",
           }}
         >
           <Input
@@ -90,6 +98,8 @@ export function Composer(props: {
             readonly={!!props.disabled}
             submitBehavior="submit"
             value={wb.draft()}
+            onFocus={() => focused.set(true)}
+            onBlur={() => focused.set(false)}
             onChange={({ value }) => wb.draft.set(value)}
             onSubmit={() => {
               if (!props.disabled && !wb.busy()) void wb.send();
@@ -163,8 +173,9 @@ export function Composer(props: {
                 paddingVertical: 4,
                 borderRadius: 6,
                 maxWidth: 220,
+                ...EASE_OUT,
               }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
+              hoverStyle={{ backgroundColor: p.brandSoft }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
               <Icon icon={Sparkles} size={12} style={{ color: p.graphite }} />
@@ -197,8 +208,9 @@ export function Composer(props: {
                 paddingHorizontal: 7,
                 paddingVertical: 4,
                 borderRadius: 6,
+                ...EASE_OUT,
               }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
+              hoverStyle={{ backgroundColor: p.brandSoft }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
               <Icon icon={Lightbulb} size={12} style={{ color: p.thinking }} />
@@ -244,16 +256,24 @@ export function Composer(props: {
                     borderRadius: 9,
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: ready() && !props.disabled ? p.ink : p.ash,
-                    boxShadow: ready() && !props.disabled ? "0 2px 6px rgba(9,9,11,0.16)" : undefined,
+                    backgroundColor: ready() && !props.disabled ? p.brand : p.ash,
+                    boxShadow: ready() && !props.disabled ? "0 2px 9px rgba(79,70,229,0.30)" : undefined,
+                    transform: "scale(1)",
+                    ...SPRING_SOFT,
                   }}
-                  hoverStyle={{ backgroundColor: ready() && !props.disabled ? p.slate : p.ash }}
-                  activeStyle={{ backgroundColor: ready() && !props.disabled ? p.charcoal : p.ashActive }}
+                  hoverStyle={{
+                    backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashHover,
+                    transform: ready() && !props.disabled ? "scale(1.04)" : "scale(1)",
+                  }}
+                  activeStyle={{
+                    backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashActive,
+                    transform: "scale(0.96)",
+                  }}
                 >
                   <Icon
                     icon={ArrowUp}
                     size={15}
-                    style={{ color: ready() && !props.disabled ? onAccent(p, scheme) : p.mist }}
+                    style={{ color: ready() && !props.disabled ? p.onBrand : p.mist }}
                   />
                 </View>
               }
@@ -284,6 +304,7 @@ export function Composer(props: {
                           justifyContent: "center",
                           backgroundColor: wb.chat.stopping() ? p.ash : p.ink,
                           opacity: wb.chat.stopping() ? 0.65 : 1,
+                          ...SPRING_SOFT,
                         }}
                         hoverStyle={{ backgroundColor: wb.chat.stopping() ? p.ash : p.slate }}
                         activeStyle={{ backgroundColor: p.charcoal }}

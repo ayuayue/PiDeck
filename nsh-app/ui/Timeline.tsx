@@ -4,7 +4,6 @@ import { Icon } from "./icon";
 import {
   ArrowDown,
   Bot,
-  ChevronDown,
   ChevronRight,
   CircleAlert,
   Copy,
@@ -24,9 +23,9 @@ import {
 } from "nsh-icon-lucide";
 import type { MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
-import { FONT_MONO, FONT_SANS, formatDuration } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration } from "./theme";
 import type { UiMessage, Workbench } from "./workbench";
-import { Spinner, tip } from "./widgets";
+import { IconTile, Spinner, tip } from "./widgets";
 
 function toolMeta(name: string): { icon: any; label: string } {
   const n = (name || "tool").toLowerCase();
@@ -112,6 +111,7 @@ function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
           paddingRight: 6,
           paddingVertical: 3,
           borderRadius: 6,
+          ...EASE_OUT,
         }}
         hoverStyle={{ backgroundColor: p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
@@ -155,9 +155,16 @@ function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
           </Text>
         </If>
         <Icon
-          icon={expanded() ? ChevronDown : ChevronRight}
+          icon={ChevronRight}
           size={12}
-          style={{ color: p.mist, flexShrink: 0 }}
+          style={{
+            color: p.mist,
+            flexShrink: 0,
+            transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
+            transitionProperty: "transform",
+            transitionDuration: 160,
+            transitionTimingFunction: "ease-out",
+          }}
         />
       </View>
 
@@ -254,9 +261,10 @@ function ThinkingBlockView(props: {
           paddingRight: 8,
           paddingLeft: 2,
           marginLeft: -2,
-          borderRadius: 5,
+          borderRadius: 6,
+          ...EASE_OUT,
         }}
-        hoverStyle={{ backgroundColor: p.ashHover }}
+        hoverStyle={{ backgroundColor: p.thinkingBg }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
         <Icon icon={Lightbulb} size={13} style={{ color: p.thinking }} />
@@ -267,9 +275,15 @@ function ThinkingBlockView(props: {
           <Spinner p={p} color={p.thinking} size={11} />
         </If>
         <Icon
-          icon={open() ? ChevronDown : ChevronRight}
+          icon={ChevronRight}
           size={12}
-          style={{ color: p.thinking }}
+          style={{
+            color: p.thinking,
+            transform: open() ? "rotate(90deg)" : "rotate(0deg)",
+            transitionProperty: "transform",
+            transitionDuration: 160,
+            transitionTimingFunction: "ease-out",
+          }}
         />
       </View>
       <If when={open()}>
@@ -445,23 +459,15 @@ function AssistantMessage(props: {
         else={<View style={{ width: 27, flexShrink: 0 }} />}
       >
         {() => (
-          <View
-            style={{
-              width: 27,
-              height: 27,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: p.hairlineStrong,
-              backgroundColor: p.paper,
-              alignItems: "center",
-              justifyContent: "center",
-              marginTop: 1,
-              boxShadow: "0 1px 2px rgba(9,9,11,0.05)",
-              flexShrink: 0,
-            }}
-          >
-            <Icon icon={Bot} size={13} style={{ color: p.slate }} />
-          </View>
+          <IconTile
+            p={p}
+            icon={Bot}
+            tone="brand"
+            size={27}
+            iconSize={13}
+            radius={8}
+            style={{ marginTop: 1, boxShadow: "0 1px 3px rgba(79,70,229,0.14)" }}
+          />
         )}
       </If>
       <View
@@ -640,8 +646,9 @@ function MessageAction(props: {
         alignItems: "center",
         justifyContent: "center",
         opacity: props.disabled ? 0.35 : 1,
+        ...EASE_OUT,
       }}
-      hoverStyle={{ backgroundColor: p.ashHover }}
+      hoverStyle={{ backgroundColor: p.brandSoft }}
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <If when={!!props.busy} else={<Icon icon={props.icon} size={13} style={{ color: p.graphite }} />}>

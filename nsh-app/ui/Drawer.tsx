@@ -25,7 +25,7 @@ import {
 } from "nsh-icon-lucide";
 import type { FileEntry, GitFile } from "./api";
 import type { Palette } from "./theme";
-import { FONT_MONO, FONT_SANS, tailPath } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, tailPath } from "./theme";
 import type { DrawerTab, Workbench } from "./workbench";
 import { IconButton, Pill, Spinner, tip } from "./widgets";
 
@@ -1722,7 +1722,8 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
       >
         <Tabs
           orientation="horizontal"
-          indicatorStyle={{ height: 2, backgroundColor: p.ink, bottom: 0 }}
+          accessibilityLabel="抽屉标签"
+          indicatorStyle={{ height: 2, backgroundColor: p.brand, bottom: 0, borderRadius: 999 }}
           style={{ flex: 1, flexDirection: "row", alignItems: "stretch", height: 46 }}
         >
           <Each of={tabs} key={(item) => item.id}>
@@ -1739,13 +1740,14 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                     gap: 5,
                     paddingHorizontal: 10,
                     justifyContent: "center",
+                    ...EASE_OUT,
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                     <Icon
                       icon={item().icon}
                       size={13}
-                      style={{ color: selected() ? p.ink : p.graphite }}
+                      style={{ color: selected() ? p.brand : p.graphite }}
                     />
                     <Text
                       style={{

@@ -1,5 +1,5 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { Dialog, Input } from "nsh/base";
+import { Dialog, Input, Progress, Switch, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Archive,
@@ -26,7 +26,7 @@ import {
 } from "nsh-icon-lucide";
 import type { AcpDiscoveryResponse, AcpImportReport, AcpPresetInfo, AcpToolInfo, ImportReport, ImportScanResponse, ImportSessionSummary, ImportsSourcesResponse } from "./api";
 import type { Palette } from "./theme";
-import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -112,8 +112,8 @@ function Btn(props: {
   const p = props.p;
   const tone = props.tone ?? "outline";
   const solid = tone === "primary";
-  const bg = tone === "primary" ? p.ink : tone === "danger" ? p.dangerBg : tone === "ghost" ? "transparent" : p.paper;
-  const fg = tone === "primary" ? p.paper : tone === "danger" ? p.danger : tone === "ghost" ? p.graphite : p.charcoal;
+  const bg = tone === "primary" ? p.brand : tone === "danger" ? p.dangerBg : tone === "ghost" ? "transparent" : p.paper;
+  const fg = tone === "primary" ? p.onBrand : tone === "danger" ? p.danger : tone === "ghost" ? p.graphite : p.charcoal;
   return (
     <View
       role="button"
@@ -123,8 +123,8 @@ function Btn(props: {
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
-      hoverStyle={{ backgroundColor: props.disabled ? bg : tone === "primary" ? p.slate : tone === "danger" ? p.dangerBg : p.ashHover }}
-      activeStyle={{ backgroundColor: tone === "primary" ? p.charcoal : p.ashActive }}
+      hoverStyle={{ backgroundColor: props.disabled ? bg : tone === "primary" ? p.brandHover : tone === "danger" ? p.dangerBg : p.ashHover }}
+      activeStyle={{ backgroundColor: tone === "primary" ? p.brandHover : p.ashActive }}
       style={{
         height: props.small ? 26 : 32,
         paddingHorizontal: props.small ? 9 : 12,
@@ -138,6 +138,7 @@ function Btn(props: {
         borderColor: p.hairlineStrong,
         opacity: props.disabled ? 0.45 : 1,
         flexShrink: 0,
+        ...EASE_OUT,
       }}
     >
       {props.icon ? <Icon icon={props.icon} size={props.small ? 12 : 13} style={{ color: fg }} /> : null}
@@ -151,29 +152,38 @@ function Btn(props: {
 function Toggle(props: { p: Palette; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean; label?: string }) {
   const p = props.p;
   return (
-    <View
-      role="switch"
-      focusable
-      accessible
+    <Switch
+      checked={props.checked}
+      disabled={props.disabled}
       accessibilityLabel={props.label ?? (props.checked ? "已开启" : "已关闭")}
-      onPress={() => {
-        if (!props.disabled) props.onChange(!props.checked);
+      onChange={({ checked }) => {
+        if (!props.disabled) props.onChange(checked);
       }}
       style={{
-        width: 34,
-        height: 19,
+        width: 36,
+        height: 20,
         borderRadius: 999,
         padding: 2,
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: props.checked ? "flex-end" : "flex-start",
-        backgroundColor: props.checked ? p.ink : p.ashActive,
+        justifyContent: "flex-start",
+        backgroundColor: props.checked ? p.brand : p.ashActive,
         opacity: props.disabled ? 0.45 : 1,
         flexShrink: 0,
+        ...EASE_OUT,
       }}
-    >
-      <View style={{ width: 15, height: 15, borderRadius: 999, backgroundColor: props.checked ? p.paper : p.paper, boxShadow: p.shadowComposer }} />
-    </View>
+      thumbStyle={{
+        width: 16,
+        height: 16,
+        borderRadius: 999,
+        backgroundColor: p.paper,
+        boxShadow: p.shadowComposer,
+        transform: props.checked ? "translateX(16px)" : "translateX(0px)",
+        transitionProperty: "transform",
+        transitionDuration: 200,
+        transitionTimingFunction: "spring(360, 28)",
+      }}
+    />
   );
 }
 
@@ -731,18 +741,46 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             flexDirection: "column",
           }}
         >
-          <View style={{ paddingHorizontal: 8, paddingBottom: 14, gap: 2 }}>
-            <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>设置</Text>
-            <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck · NSH 工作台</Text>
+          <View style={{ paddingHorizontal: 8, paddingBottom: 14, flexDirection: "row", alignItems: "center", gap: 9 }}>
+            <View
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: p.brandSoft,
+                borderWidth: 1,
+                borderColor: p.brandBorder,
+                flexShrink: 0,
+              }}
+            >
+              <Icon icon={Settings} size={14} style={{ color: p.brand }} />
+            </View>
+            <View style={{ gap: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>设置</Text>
+              <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck · NSH 工作台</Text>
+            </View>
           </View>
-          <View style={{ gap: 2 }}>
+          <Tabs
+            orientation="vertical"
+            accessibilityLabel="设置分类"
+            indicatorStyle={{
+              left: 0,
+              right: 0,
+              backgroundColor: p.paper,
+              borderWidth: 1,
+              borderColor: p.brandBorder,
+              borderRadius: 8,
+              boxShadow: "0 1px 3px rgba(79,70,229,0.10)",
+            }}
+            style={{ flexDirection: "column", gap: 2 }}
+          >
             {CATEGORIES.map((item) => {
               const selected = () => category() === item.id;
               return (
-                <View
-                  role="button"
-                  focusable
-                  accessible
+                <Tab
+                  selected={selected()}
                   accessibilityLabel={`设置分类 ${item.label}`}
                   tooltip={tip(p, item.hint)}
                   onPress={() => {
@@ -755,22 +793,21 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     alignItems: "center",
                     gap: 9,
                     paddingHorizontal: 9,
-                    borderRadius: 7,
-                    backgroundColor: selected() ? p.paper : "transparent",
-                    borderWidth: 1,
-                    borderColor: selected() ? p.hairline : "transparent",
+                    borderRadius: 8,
+                    backgroundColor: "transparent",
+                    ...EASE_OUT,
                   }}
-                  hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+                  hoverStyle={{ backgroundColor: selected() ? "transparent" : p.ashHover }}
                   activeStyle={{ backgroundColor: p.ashActive }}
                 >
-                  <Icon icon={item.icon} size={14} style={{ color: selected() ? p.ink : p.graphite }} />
+                  <Icon icon={item.icon} size={14} style={{ color: selected() ? p.brand : p.graphite }} />
                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: selected() ? 600 : 500, color: selected() ? p.inkStrong : p.slate }}>
                     {item.label}
                   </Text>
-                </View>
+                </Tab>
               );
             })}
-          </View>
+          </Tabs>
           <View style={{ flex: 1 }} />
           <View style={{ paddingHorizontal: 8, gap: 3 }}>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
@@ -1847,16 +1884,19 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 {Math.round(upRelease()?.progress ?? 0)}%
                               </Text>
                             </View>
-                            <View style={{ height: 6, borderRadius: 999, backgroundColor: p.ash, overflow: "hidden" }}>
-                              <View
-                                style={{
-                                  height: 6,
-                                  borderRadius: 999,
-                                  backgroundColor: p.ink,
-                                  width: `${Math.max(2, Math.min(100, upRelease()?.progress ?? 0))}%`,
-                                }}
-                              />
-                            </View>
+                            <Progress
+                              value={Math.max(0, Math.min(100, upRelease()?.progress ?? 0))}
+                              accessibilityLabel={`更新下载进度 ${Math.round(upRelease()?.progress ?? 0)}%`}
+                              trackStyle={{ height: 6, borderRadius: 999, backgroundColor: p.ash, overflow: "hidden" }}
+                              indicatorStyle={{
+                                height: 6,
+                                borderRadius: 999,
+                                backgroundColor: p.brand,
+                                transitionProperty: "all",
+                                transitionDuration: 220,
+                                transitionTimingFunction: "ease-out",
+                              }}
+                            />
                             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                               <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                                 进度由本地状态机推进，不会发起网络请求。

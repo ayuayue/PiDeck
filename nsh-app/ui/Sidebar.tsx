@@ -1,5 +1,5 @@
 import { Clipboard, signal, Scroll, Text, View } from "nsh";
-import { ContextMenu, Input, MenuItem, MenuSeparator } from "nsh/base";
+import { ContextMenu, Input, MenuItem, MenuSeparator, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Activity,
@@ -36,7 +36,7 @@ import {
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import type { Palette } from "./theme";
-import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
 import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
 import { groupSessionsByDate, type WorkspaceScope } from "./workbench";
 import type { Workbench } from "./workbench";
@@ -152,12 +152,27 @@ function SessionRow(props: {
         alignItems: "center",
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: selected() ? p.hairlineStrong : "transparent",
+        borderColor: selected() ? p.brandBorder : "transparent",
         backgroundColor: selected() ? p.paper : "transparent",
-        boxShadow: selected() ? "0 1px 2px rgba(9,9,11,0.05)" : undefined,
+        boxShadow: selected() ? "0 1px 3px rgba(79,70,229,0.10)" : undefined,
+        overflow: "hidden",
         paddingRight: props.showPinAction || props.archived ? 4 : 0,
+        ...EASE_OUT,
       }}
     >
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 10,
+          bottom: 10,
+          width: 3,
+          borderTopRightRadius: 3,
+          borderBottomRightRadius: 3,
+          backgroundColor: selected() ? p.brand : "transparent",
+          ...EASE_OUT,
+        }}
+      />
       <View
         role="button"
         focusable
@@ -509,42 +524,39 @@ function ScopeTab(props: {
 }) {
   const p = props.p;
   return (
-    <View
-      role="button"
-      focusable
-      accessible
+    <Toggle
+      pressed={props.active}
       accessibilityLabel={props.label}
       tooltip={tip(p, `${props.label}（Ctrl ${props.shortcut}）`)}
-      onPress={props.onPress}
-      hoverStyle={{ backgroundColor: props.active ? p.paper : p.ashHover }}
-      activeStyle={{ backgroundColor: props.active ? p.paper : p.ashActive }}
+      onChange={() => props.onPress()}
+      hoverStyle={{ backgroundColor: props.active ? p.brandHover : p.ashHover }}
+      activeStyle={{ backgroundColor: props.active ? p.brandHover : p.ashActive }}
       style={{
         flex: 1,
         height: 32,
-        borderRadius: 6,
-        flexDirection: "row",
+        borderRadius: 7,
         alignItems: "center",
         justifyContent: "center",
-        gap: 5,
-        backgroundColor: props.active ? p.paper : "transparent",
-        borderWidth: props.active ? 1 : 0,
-        borderColor: p.hairline,
-        boxShadow: props.active ? "0 1px 2px rgba(9,9,11,0.06)" : undefined,
+        backgroundColor: props.active ? p.brand : "transparent",
+        boxShadow: props.active ? "0 1px 4px rgba(79,70,229,0.28)" : undefined,
+        ...EASE_OUT,
       }}
     >
-      <Icon icon={props.icon} size={13} style={{ color: props.active ? p.ink : p.graphite }} />
-      <Text
-        style={{
-          fontSize: 12,
-          lineHeight: 16,
-          fontWeight: props.active ? 600 : 500,
-          color: props.active ? p.inkStrong : p.graphite,
-          fontFamily: FONT_SANS,
-        }}
-      >
-        {props.label}
-      </Text>
-    </View>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}>
+        <Icon icon={props.icon} size={13} style={{ color: props.active ? p.onBrand : p.graphite }} />
+        <Text
+          style={{
+            fontSize: 12,
+            lineHeight: 16,
+            fontWeight: props.active ? 600 : 500,
+            color: props.active ? p.onBrand : p.slate,
+            fontFamily: FONT_SANS,
+          }}
+        >
+          {props.label}
+        </Text>
+      </View>
+    </Toggle>
   );
 }
 
@@ -795,12 +807,27 @@ function ProjectRow(props: {
         alignItems: "center",
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: selected() ? p.hairlineStrong : "transparent",
+        borderColor: selected() ? p.brandBorder : "transparent",
         backgroundColor: selected() ? p.paper : "transparent",
-        boxShadow: selected() ? "0 1px 2px rgba(9,9,11,0.05)" : undefined,
+        boxShadow: selected() ? "0 1px 3px rgba(79,70,229,0.10)" : undefined,
+        overflow: "hidden",
         paddingRight: 3,
+        ...EASE_OUT,
       }}
     >
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 10,
+          bottom: 10,
+          width: 3,
+          borderTopRightRadius: 3,
+          borderBottomRightRadius: 3,
+          backgroundColor: selected() ? p.brand : "transparent",
+          ...EASE_OUT,
+        }}
+      />
       <View
         role="button"
         focusable
@@ -818,11 +845,24 @@ function ProjectRow(props: {
           paddingVertical: 7,
         }}
       >
-        <Icon
-          icon={selected() ? FolderOpen : Folder}
-          size={15}
-          style={{ color: selected() ? p.ink : missing() ? p.warning : p.graphite, flexShrink: 0 }}
-        />
+        <View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 7,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: selected() ? p.brandSoft : p.ash,
+            flexShrink: 0,
+            ...EASE_OUT,
+          }}
+        >
+          <Icon
+            icon={selected() ? FolderOpen : Folder}
+            size={13}
+            style={{ color: selected() ? p.brand : missing() ? p.warning : p.graphite }}
+          />
+        </View>
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <Text
@@ -1235,13 +1275,14 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
     >
       {/* 统一工作区切换：活动 / 聊天 / 项目 */}
       <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 4 }}>
-        <View
+        <ToggleGroup
+          axis="horizontal"
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 2,
-            padding: 2,
-            borderRadius: 8,
+            padding: 3,
+            borderRadius: 10,
             backgroundColor: p.ash,
             borderWidth: 1,
             borderColor: p.hairline,
@@ -1259,7 +1300,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
               />
             )}
           </Each>
-        </View>
+        </ToggleGroup>
       </View>
 
       {/* 全局会话搜索：标题 + 模型 + 内容索引 */}
@@ -1269,14 +1310,18 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
             height: 32,
             borderRadius: 8,
             borderWidth: 1,
-            borderColor: searchActive() ? p.hairlineStrong : p.hairline,
+            borderColor: searchActive() ? p.brandBorder : p.hairline,
             backgroundColor: p.paper,
+            boxShadow: searchActive() ? `0 0 0 3px ${p.brandSoft}` : undefined,
             flexDirection: "row",
             alignItems: "center",
+            transitionProperty: "border-color, box-shadow, background-color",
+            transitionDuration: 160,
+            transitionTimingFunction: "ease-out",
           }}
         >
           <View style={{ width: 28, alignItems: "center", justifyContent: "center" }}>
-            <Icon icon={Search} size={13} style={{ color: p.mist }} />
+            <Icon icon={Search} size={13} style={{ color: searchActive() ? p.brand : p.mist }} />
           </View>
           <Input
             value={wb.searchQuery()}
