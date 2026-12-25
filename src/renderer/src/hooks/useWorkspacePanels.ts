@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePersistedPanelWidth } from "./usePersistedPanelWidth";
 import type { BranchDiffResult, CommitDetail, CommitEntry, ExternalEditor, GitChangedFile, GitCommitFileDiff, GitResourceGroupType, GitResourceGroups, GitWorkspaceFileDiff, ProjectFileTarget } from "../../../shared/types";
+import { addOpenPanel, isPersistableDrawerPanel, parseStoredDrawerState, removeOpenPanel, resolveDrawerOpenTarget, resolveNextPanelAfterClose, serializeStoredDrawerState, type PersistableDrawerPanel, type WorkspaceDrawerPanel, type WorkspacePanelTabId } from "../utils/rightSidebarTabs";
+
+export type { WorkspaceDrawerPanel, WorkspacePanelTabId, PersistableDrawerPanel };
 
 export const DRAWER_ANIMATION_MS = 120;
 export const EDITOR_TAB_LIMIT = 5;
 export const EDITOR_TAB_TEXT_BUDGET = 24 * 1024 * 1024;
 
-/** rpcLog 是临时面板：绑定 agentId 的实时日志，关闭即还原打开前的面板，不参与项目持久化 */
-export type WorkspaceDrawerPanel = "overview" | "files" | "sessions" | "browser" | "git" | "trajectory" | "branchTree" | "rewind" | "scratchPad" | "rpcLog" | "sideTask";
 export type WorkspaceEditorMode = "view" | "diff";
 
 export type WorkspaceEditorTab = {
@@ -67,7 +68,9 @@ export type WorkspaceExternalEditorAdapter = {
 	openProject: (editor: ExternalEditor, projectPath: string) => Promise<void>;
 };
 
-export const DEFAULT_PINNED_DRAWER_PANELS: WorkspaceDrawerPanel[] = ["files", "git"];
+export const DEFAULT_OPEN_DRAWER_PANELS: PersistableDrawerPanel[] = [];
+/** @deprecated Kept for callers referencing the old constant; defaults to empty under the launcher model. */
+export const DEFAULT_PINNED_DRAWER_PANELS: WorkspaceDrawerPanel[] = DEFAULT_OPEN_DRAWER_PANELS;
 
 export type WorkspacePanelOptions = {
 	projectId?: string | null;
@@ -83,26 +86,12 @@ export type WorkspacePanelOptions = {
 
 function readDrawerState(storage: WorkspacePanelOptions["storage"], key: string) {
 	if (!storage) return null;
-	try {
-		const parsed: unknown = JSON.parse(storage.getItem(key) ?? "null");
-		if (!parsed || typeof parsed !== "object") return null;
-		const value = parsed as { panel?: unknown; pinned?: unknown; pinnedPanels?: unknown; drawerPinned?: unknown };
-		const panel = value.panel === "editor" ? "files" : value.panel;
-		const validPanels = ["overview", "files", "sessions", "browser", "git", "trajectory", "branchTree", "rewind", "scratchPad", "sideTask"];
-		const validPanel = panel === null || validPanels.includes(String(panel));
-		const pinnedPanels = Array.isArray(value.pinnedPanels) ? value.pinnedPanels.filter((item): item is WorkspaceDrawerPanel => typeof item === "string" && validPanels.includes(item)) : typeof value.pinned === "boolean" && value.pinned && validPanel && panel ? [panel as WorkspaceDrawerPanel] : undefined;
-		// drawerPinned（工作区钉住）只能来自显式持久化；旧存档无此字段 → false（见下方水合注释）。
-		const drawerPinned = value.drawerPinned === true;
-		return validPanel && Array.isArray(pinnedPanels) ? { panel: panel as WorkspaceDrawerPanel | null, pinnedPanels, drawerPinned } : null;
-	} catch {
-		return null;
-	}
+	return parseStoredDrawerState(storage.getItem(key));
 }
 
-function writeDrawerState(storage: WorkspacePanelOptions["storage"], key: string, panel: WorkspaceDrawerPanel | null, pinnedPanels: readonly WorkspaceDrawerPanel[], drawerPinned: boolean) {
+function writeDrawerState(storage: WorkspacePanelOptions["storage"], key: string, openPanels: readonly PersistableDrawerPanel[], activePanel: WorkspaceDrawerPanel | null, drawerPinned: boolean) {
 	try {
-		// drawerPinned 仅在 true 时落盘：旧版本读到无此字段的存档会得到 false，天然向后兼容。
-		storage?.setItem(key, JSON.stringify(drawerPinned ? { panel, pinnedPanels, drawerPinned: true } : { panel, pinnedPanels }));
+		storage?.setItem(key, serializeStoredDrawerState({ openPanels, activePanel, drawerPinned }));
 	} catch {
 		// Storage is a convenience; panel commands must continue working when it is unavailable.
 	}
@@ -182,6 +171,8 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 	// RPC 日志临时面板：agentId 绑定 + 打开前的面板（关闭还原，见 openRpcLogPanel / closeRpcLogPanel）
 	const [rpcLogAgentId, setRpcLogAgentId] = useState<string>();
 	const rpcLogPreviousPanelRef = useRef<WorkspaceDrawerPanel | null>(null);
+	const launcherPreviousPanelRef = useRef<WorkspaceDrawerPanel | null>(null);
+	const lastActivePanelRef = useRef<WorkspaceDrawerPanel | null>(null);
 	// 抽屉宽度：全局布局偏好（与项目无关），先从 localStorage 恢复并 clamp，
 	// 再由应用设置异步校准，解决开发 renderer origin 变化导致的缓存丢失。
 	// 写入方：AppShell 只在用户拖拽/键盘调整完成后经 shouldCommitPanelPixels 回写。
@@ -200,30 +191,37 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 	const [drawerPinnedByProject, setDrawerPinnedByProject] = useState<Record<string, WorkspaceDrawerPanel>>({});
 	const drawerRef = useRef<WorkspaceDrawerPanel | null>(null);
 	const drawerPinnedByProjectRef = useRef<Record<string, WorkspaceDrawerPanel>>({});
-	const [pinnedPanelsByProject, setPinnedPanelsByProject] = useState<Record<string, WorkspaceDrawerPanel[]>>({});
-	const pinnedPanelsByProjectRef = useRef<Record<string, WorkspaceDrawerPanel[]>>({});
+	const [openPanelsByProject, setOpenPanelsByProject] = useState<Record<string, PersistableDrawerPanel[]>>({});
+	const openPanelsByProjectRef = useRef<Record<string, PersistableDrawerPanel[]>>({});
 	const drawerPinnedPanel = projectId ? drawerPinnedByProject[projectId] : undefined;
 	const drawerPinned = Boolean(drawerPinnedPanel && drawer === drawerPinnedPanel);
 	const drawerPinnedRef = useRef(false);
 	drawerRef.current = drawer;
 	drawerPinnedByProjectRef.current = drawerPinnedByProject;
 	drawerPinnedRef.current = drawerPinned;
-	pinnedPanelsByProjectRef.current = pinnedPanelsByProject;
+	openPanelsByProjectRef.current = openPanelsByProject;
 
 	const loadDrawerState = useCallback((id: string) => readDrawerState(storageRef.current, `${drawerPrefixRef.current}${id}`), []);
-	const saveDrawerState = useCallback((id: string, panel: WorkspaceDrawerPanel | null, pinnedPanels: readonly WorkspaceDrawerPanel[], drawerPinned: boolean) => writeDrawerState(storageRef.current, `${drawerPrefixRef.current}${id}`, panel, pinnedPanels, drawerPinned), []);
-	const pinnedPanels = projectId ? (pinnedPanelsByProject[projectId] ?? DEFAULT_PINNED_DRAWER_PANELS) : DEFAULT_PINNED_DRAWER_PANELS;
+	const saveDrawerState = useCallback((id: string, openPanels: readonly PersistableDrawerPanel[], activePanel: WorkspaceDrawerPanel | null, drawerPinned: boolean) => writeDrawerState(storageRef.current, `${drawerPrefixRef.current}${id}`, openPanels, activePanel, drawerPinned), []);
+	const openPanels = projectId ? (openPanelsByProject[projectId] ?? DEFAULT_OPEN_DRAWER_PANELS) : DEFAULT_OPEN_DRAWER_PANELS;
 
-	// 项目上下文水合（null → 首个 projectId）不得视为「切换项目」：
-	// 用户在水合完成前已手动打开的抽屉会被保存态重置误关（E2E 与快速操作均可复现）。
-	// 仅 A → B 的真实项目切换才重置/恢复抽屉；首次水合只在抽屉仍为空时应用保存态。
+	const ensureOpenPanel = useCallback((id: string, panel: WorkspaceDrawerPanel): PersistableDrawerPanel[] => {
+		const current = openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS;
+		if (!isPersistableDrawerPanel(panel)) return current;
+		const next = addOpenPanel(current, panel);
+		if (next.length !== current.length) {
+			openPanelsByProjectRef.current = { ...openPanelsByProjectRef.current, [id]: next };
+			setOpenPanelsByProject((all) => ({ ...all, [id]: next }));
+		}
+		return next;
+	}, []);
+
 	const prevProjectIdRef = useRef<string | null>(null);
 	useEffect(() => {
 		const prevProjectId = prevProjectIdRef.current;
 		prevProjectIdRef.current = projectId;
 		const isInitialHydration = prevProjectId === null;
 		if (!projectId) {
-			// 项目被移除/清空才重置；首次水合前的 null 阶段不动用户已打开的抽屉
 			if (!isInitialHydration) {
 				setDrawer(null);
 				setDrawerCollapsed(false);
@@ -231,25 +229,38 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 			return;
 		}
 		const saved = loadDrawerState(projectId);
-		const nextPinnedPanels = saved?.pinnedPanels?.length ? saved.pinnedPanels : DEFAULT_PINNED_DRAWER_PANELS;
+		const nextOpenPanels = saved?.openPanels ?? DEFAULT_OPEN_DRAWER_PANELS;
 		if (!isInitialHydration || !drawerRef.current) {
-			setDrawer(saved?.panel ?? null);
+			const restoredActive = saved?.activePanel ?? null;
+			setDrawer(restoredActive);
+			lastActivePanelRef.current = restoredActive;
 			setDrawerCollapsed(false);
 		}
-		setPinnedPanelsByProject((current) => ({ ...current, [projectId]: nextPinnedPanels }));
+		openPanelsByProjectRef.current = { ...openPanelsByProjectRef.current, [projectId]: nextOpenPanels };
+		setOpenPanelsByProject((current) => ({ ...current, [projectId]: nextOpenPanels }));
 		setDrawerPinnedByProject((current) => {
 			const next = { ...current };
-			// 工作区钉住只能恢复显式持久化的 drawerPinned 标志（toggleDrawerPinned 写入）。
-			// 绝不能从「保存的面板 ∈ pinnedPanels」推断：files/git 恒在默认 pinnedPanels 里，
-			// 推断会让每个曾打开过文件/Git 抽屉的项目在启动/切换时自动钉死抽屉——
-			// closeDrawer/collapseDrawer/openDrawer(其他面板) 全部静默 no-op，表现为
-			// 「抽屉开关按钮点击无反应、文件/Git tab 切换无反应」（2026-10 用户反馈）。
-			const restoredPinned = saved?.drawerPinned === true && saved.panel && nextPinnedPanels.includes(saved.panel) ? saved.panel : undefined;
+			const restoredPinned = saved?.drawerPinned === true && saved.activePanel && nextOpenPanels.includes(saved.activePanel) ? saved.activePanel : undefined;
 			if (restoredPinned) next[projectId] = restoredPinned;
 			else delete next[projectId];
 			return next;
 		});
 	}, [loadDrawerState, projectId]);
+
+	const activateDrawerPanel = useCallback(
+		(panel: WorkspaceDrawerPanel) => {
+			const id = projectIdRef.current;
+			const pinnedPanel = id ? drawerPinnedByProjectRef.current[id] : undefined;
+			if (pinnedPanel && pinnedPanel !== panel) return;
+			if (panel !== "git") invalidateGitDiff();
+			if (panel !== "launcher" && panel !== "rpcLog") lastActivePanelRef.current = panel;
+			const nextOpenPanels = id ? ensureOpenPanel(id, panel) : DEFAULT_OPEN_DRAWER_PANELS;
+			if (id && panel !== "rpcLog") saveDrawerState(id, nextOpenPanels, panel, drawerPinnedRef.current);
+			setDrawer(panel);
+			setDrawerCollapsed(false);
+		},
+		[ensureOpenPanel, invalidateGitDiff, saveDrawerState],
+	);
 
 	const openDrawer = useCallback(
 		(panel: WorkspaceDrawerPanel) => {
@@ -257,43 +268,68 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 			if (pinnedPanel && pinnedPanel !== panel) return;
 			const next = drawerRef.current === panel && !drawerPinnedRef.current ? null : panel;
 			if (next !== "git") invalidateGitDiff();
-			if (projectIdRef.current) saveDrawerState(projectIdRef.current, next, pinnedPanelsByProjectRef.current[projectIdRef.current] ?? DEFAULT_PINNED_DRAWER_PANELS, drawerPinnedRef.current);
-			setDrawer(next);
+			if (next === null) {
+				const id = projectIdRef.current;
+				if (id) saveDrawerState(id, openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS, null, false);
+				setDrawer(null);
+				return;
+			}
+			activateDrawerPanel(next);
+		},
+		[activateDrawerPanel, invalidateGitDiff, saveDrawerState],
+	);
+
+	const openDrawerForce = useCallback((panel: WorkspaceDrawerPanel) => activateDrawerPanel(panel), [activateDrawerPanel]);
+
+	const openLauncher = useCallback(() => {
+		const id = projectIdRef.current;
+		if (id && drawerPinnedByProjectRef.current[id]) return;
+		if (drawerRef.current === "launcher") {
+			const previous = launcherPreviousPanelRef.current;
+			launcherPreviousPanelRef.current = null;
+			if (previous && previous !== "launcher" && (previous === "sideChat" || previous === "rpcLog" || (id && (openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS).includes(previous)))) {
+				setDrawer(previous);
+				setDrawerCollapsed(false);
+			}
+			return;
+		}
+		launcherPreviousPanelRef.current = drawerRef.current;
+		invalidateGitDiff();
+		setDrawer("launcher");
+		setDrawerCollapsed(false);
+	}, [invalidateGitDiff]);
+
+	const openRightSidebar = useCallback(
+		(visibleSideChatIds: readonly string[], availablePanels: ReadonlySet<WorkspacePanelTabId>) => {
+			const id = projectIdRef.current;
+			const target = resolveDrawerOpenTarget({ lastActivePanel: lastActivePanelRef.current, openPanels: id ? (openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS) : DEFAULT_OPEN_DRAWER_PANELS, visibleSideChatIds, availablePanels });
+			if (target === "launcher") {
+				invalidateGitDiff();
+				setDrawer("launcher");
+				setDrawerCollapsed(false);
+				return;
+			}
+			activateDrawerPanel(target);
+		},
+		[activateDrawerPanel, invalidateGitDiff],
+	);
+
+	const syncDrawerForSessionSwitch = useCallback(
+		(nextDrawer: WorkspaceDrawerPanel | null) => {
+			const id = projectIdRef.current;
+			if (drawerPinnedRef.current && nextDrawer !== drawerPinnedByProjectRef.current[id ?? ""]) return;
+			if (nextDrawer !== "git") invalidateGitDiff();
+			if (nextDrawer && nextDrawer !== "launcher" && nextDrawer !== "rpcLog") lastActivePanelRef.current = nextDrawer;
+			if (id && nextDrawer !== "rpcLog") saveDrawerState(id, openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS, nextDrawer, drawerPinnedRef.current);
+			setDrawer(nextDrawer);
 			setDrawerCollapsed(false);
 		},
 		[invalidateGitDiff, saveDrawerState],
 	);
 
-	/**
-	 * 强制打开面板（不 toggle）：外部入口（如消息链接“在浏览器打开”）需要确保
-	 * browser 面板打开；openDrawer 在已是同一面板且展开时会关闭抽屉，导致
-	 * 首次点击关抽屉、二次点击才打开且 tab 重复入栈。
-	 */
-	const openDrawerForce = useCallback(
-		(panel: WorkspaceDrawerPanel) => {
-			const pinnedPanel = projectIdRef.current ? drawerPinnedByProjectRef.current[projectIdRef.current] : undefined;
-			if (pinnedPanel && pinnedPanel !== panel) return;
-			if (panel !== "git") invalidateGitDiff();
-			if (projectIdRef.current) saveDrawerState(projectIdRef.current, panel, pinnedPanelsByProjectRef.current[projectIdRef.current] ?? DEFAULT_PINNED_DRAWER_PANELS, drawerPinnedRef.current);
-			setDrawer(panel);
-			setDrawerCollapsed(false);
-		},
-		[invalidateGitDiff, saveDrawerState],
-	);
-
-	/**
-	 * 打开 RPC 日志面板（agent 绑定由调用方给出）。
-	 *
-	 * 与 openDrawer 的区别（两处都在服务「非模态查看日志」这个产品语义）：
-	 * 1. 不写持久化：面板绑定 agentId，跨重启必然失效，不能成为项目的恢复态；
-	 * 2. 记住打开前的面板，关闭时还原——日志是盖在工具箱上的一层临时视图，
-	 *    看完应该回到用户原本在看的东西，而不是把抽屉清空；
-	 * 3. 不参与 pin 守卫：日志入口是显式动作，允许临时盖过钉住的面板（关闭后仍还原）。
-	 */
 	const openRpcLogPanel = useCallback(
 		(agentId: string) => {
 			if (drawerRef.current !== "rpcLog") rpcLogPreviousPanelRef.current = drawerRef.current;
-			// 日志面板不是 git：无条件作废在途 diff 快照，防止旧响应落到日志之后打开的 git 面板上
 			invalidateGitDiff();
 			setRpcLogAgentId(agentId);
 			setDrawer("rpcLog");
@@ -302,12 +338,6 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		[invalidateGitDiff],
 	);
 
-	/**
-	 * 关闭 RPC 日志面板并还原它打开前的面板（没有则关闭抽屉）。
-	 * rpcLogAgentId 刻意保留：关闭动画期间面板仍会渲染一帧（WorkspaceDrawerHost 的 120ms
-	 * 合成器契约），清掉 agentId 会让内容在抽屉滑出前先空掉；面板不可见后该 id 无副作用，
-	 * 下次打开一定会被新 id 覆盖。
-	 */
 	const closeRpcLogPanel = useCallback(() => {
 		const previous = rpcLogPreviousPanelRef.current;
 		rpcLogPreviousPanelRef.current = null;
@@ -316,13 +346,10 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 
 	const closeDrawer = useCallback(() => {
 		if (drawerPinnedRef.current) return;
-		// 临时面板走还原语义（且不写存档），避免 closeDrawer 把 null 落到用户的常驻面板选择上
-		if (drawerRef.current === "rpcLog") {
-			closeRpcLogPanel();
-			return;
-		}
+		if (drawerRef.current === "rpcLog") return closeRpcLogPanel();
+		if (drawerRef.current && drawerRef.current !== "launcher") lastActivePanelRef.current = drawerRef.current;
 		invalidateGitDiff();
-		if (projectIdRef.current) saveDrawerState(projectIdRef.current, null, pinnedPanelsByProjectRef.current[projectIdRef.current] ?? DEFAULT_PINNED_DRAWER_PANELS, false);
+		if (projectIdRef.current) saveDrawerState(projectIdRef.current, openPanelsByProjectRef.current[projectIdRef.current] ?? DEFAULT_OPEN_DRAWER_PANELS, null, false);
 		setDrawer(null);
 	}, [closeRpcLogPanel, invalidateGitDiff, saveDrawerState]);
 
@@ -332,32 +359,36 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 
 	const expandDrawer = useCallback(() => setDrawerCollapsed(false), []);
 
+	const closeDrawerTab = useCallback(
+		(panel: WorkspacePanelTabId, visibleSideChatIds: readonly string[] = [], availablePanels?: ReadonlySet<WorkspacePanelTabId>) => {
+			if (panel === "rpcLog") return closeRpcLogPanel();
+			const id = projectIdRef.current;
+			if (!id || (drawerPinnedRef.current && drawerPinnedByProjectRef.current[id] === panel)) return;
+			const { openPanels: nextOpenPanels, nextDrawer } = resolveNextPanelAfterClose({ openPanels: openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS, closingPanel: panel, activePanel: drawerRef.current, visibleSideChatIds, availablePanels });
+			if (panel === "git" && nextDrawer !== "git") invalidateGitDiff();
+			openPanelsByProjectRef.current = { ...openPanelsByProjectRef.current, [id]: nextOpenPanels };
+			setOpenPanelsByProject((all) => ({ ...all, [id]: nextOpenPanels }));
+			if (lastActivePanelRef.current === panel) lastActivePanelRef.current = nextDrawer;
+			setDrawer(nextDrawer);
+			saveDrawerState(id, nextOpenPanels, nextDrawer, drawerPinnedRef.current && nextDrawer === drawerPinnedByProjectRef.current[id]);
+		},
+		[closeRpcLogPanel, invalidateGitDiff, saveDrawerState],
+	);
+
 	const toggleDrawerPanelPinned = useCallback(
 		(panel: WorkspaceDrawerPanel) => {
 			const id = projectIdRef.current;
-			if (!id || panel === "rpcLog") return;
-			const current = pinnedPanelsByProjectRef.current[id] ?? DEFAULT_PINNED_DRAWER_PANELS;
-			const wasPinned = current.includes(panel);
-			const next = wasPinned ? current.filter((item) => item !== panel) : [...current, panel];
-			if (next.length === 0) return;
-			// X 的语义是「移除这个 tab 页」：取消钉住的面板正是当前展开的抽屉时同步收起抽屉，
-			// 只从 rail 消失而面板继续展开会让用户以为关闭失效（2026-10 分支面板反馈）。
-			// 抽屉整体被钉住（drawerPinned）时不收起，与 closeDrawer 同口径。
-			const closingActive = wasPinned && drawerRef.current === panel && !drawerPinnedRef.current;
-			if (closingActive) invalidateGitDiff();
-			pinnedPanelsByProjectRef.current = { ...pinnedPanelsByProjectRef.current, [id]: next };
-			setPinnedPanelsByProject((all) => ({ ...all, [id]: next }));
-			if (closingActive) setDrawer(null);
-			// 单次写入：drawerRef 要等重渲染才更新，关闭场景必须显式传 null。
-			saveDrawerState(id, closingActive ? null : drawerRef.current, next, closingActive ? false : drawerPinnedRef.current);
+			if (!id || panel === "rpcLog" || panel === "launcher" || panel === "sideChat") return;
+			if ((openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS).includes(panel)) closeDrawerTab(panel);
+			else activateDrawerPanel(panel);
 		},
-		[invalidateGitDiff, saveDrawerState],
+		[activateDrawerPanel, closeDrawerTab],
 	);
 
 	const toggleDrawerPinned = useCallback(() => {
 		const id = projectIdRef.current;
 		const currentDrawer = drawerRef.current;
-		if (!id || !currentDrawer) return;
+		if (!id || !currentDrawer || !isPersistableDrawerPanel(currentDrawer)) return;
 		const willPin = !drawerPinnedRef.current;
 		setDrawerPinnedByProject((current) => {
 			const next = { ...current };
@@ -365,61 +396,50 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 			else delete next[id];
 			return next;
 		});
-		const currentPanels = pinnedPanelsByProjectRef.current[id] ?? DEFAULT_PINNED_DRAWER_PANELS;
-		const nextPanels = willPin ? (currentPanels.includes(currentDrawer) ? currentPanels : [...currentPanels, currentDrawer]) : currentPanels.filter((panel) => panel !== currentDrawer);
-		if (nextPanels.length === 0) return;
-		setPinnedPanelsByProject((all) => ({ ...all, [id]: nextPanels }));
-		// 钉住标志显式落盘：水合只认这个字段，不再从面板∈pinnedPanels 推断。
-		saveDrawerState(id, currentDrawer, nextPanels, willPin);
+		const currentPanels = openPanelsByProjectRef.current[id] ?? DEFAULT_OPEN_DRAWER_PANELS;
+		const nextPanels = willPin ? addOpenPanel(currentPanels, currentDrawer) : removeOpenPanel(currentPanels, currentDrawer);
+		openPanelsByProjectRef.current = { ...openPanelsByProjectRef.current, [id]: nextPanels };
+		setOpenPanelsByProject((all) => ({ ...all, [id]: nextPanels }));
+		saveDrawerState(id, nextPanels, currentDrawer, willPin);
 	}, [saveDrawerState]);
 
 	const closeGitDiff = useCallback(() => {
 		invalidateGitDiff();
 	}, [invalidateGitDiff]);
 
-	const openWorkspaceFileDiff = useCallback(async (group: GitResourceGroupType, target: ProjectFileTarget, repoTarget?: ProjectFileTarget) => {
-		const id = projectIdRef.current;
-		const request = ++gitRequestRef.current;
-		const diff = id ? await gitRef.current?.workspaceFileDiff(id, group, target, repoTarget) : null;
-		if (
-			!id ||
-			!isCurrentGitDiffResponse({
-				request,
-				currentRequest: gitRequestRef.current,
-				responseProjectId: id,
-				activeProjectId: projectIdRef.current,
-			})
-		)
-			return null;
-		if (!diff) return null;
-		setDrawer("git");
-		setDrawerCollapsed(false);
-		setGitDiffDisplayMode("drawer");
-		setGitDiff({ ...diff, projectId: id, label: diff.path.split(/[\\/]/).pop() ?? diff.path });
-		return diff;
-	}, []);
+	const openWorkspaceFileDiff = useCallback(
+		async (group: GitResourceGroupType, target: ProjectFileTarget, repoTarget?: ProjectFileTarget) => {
+			const id = projectIdRef.current;
+			const request = ++gitRequestRef.current;
+			const diff = id ? await gitRef.current?.workspaceFileDiff(id, group, target, repoTarget) : null;
+			if (!id || !isCurrentGitDiffResponse({ request, currentRequest: gitRequestRef.current, responseProjectId: id, activeProjectId: projectIdRef.current })) return null;
+			if (!diff) return null;
+			ensureOpenPanel(id, "git");
+			setDrawer("git");
+			setDrawerCollapsed(false);
+			setGitDiffDisplayMode("drawer");
+			setGitDiff({ ...diff, projectId: id, label: diff.path.split(/[\\/]/).pop() ?? diff.path });
+			return diff;
+		},
+		[ensureOpenPanel],
+	);
 
-	const openCommitFileDiff = useCallback(async (commit: CommitEntry, file: GitChangedFile) => {
-		const id = projectIdRef.current;
-		const request = ++gitRequestRef.current;
-		const diff = id ? await gitRef.current?.commitFileDiff(id, commit.hash, file.target, file.originalTarget) : null;
-		if (
-			!id ||
-			!isCurrentGitDiffResponse({
-				request,
-				currentRequest: gitRequestRef.current,
-				responseProjectId: id,
-				activeProjectId: projectIdRef.current,
-			})
-		)
-			return null;
-		if (!diff) return null;
-		setDrawer("git");
-		setDrawerCollapsed(false);
-		setGitDiffDisplayMode("drawer");
-		setGitDiff({ ...diff, projectId: id, label: `${diff.path.split(/[\\/]/).pop() ?? diff.path} (${commit.shortHash})` });
-		return diff;
-	}, []);
+	const openCommitFileDiff = useCallback(
+		async (commit: CommitEntry, file: GitChangedFile) => {
+			const id = projectIdRef.current;
+			const request = ++gitRequestRef.current;
+			const diff = id ? await gitRef.current?.commitFileDiff(id, commit.hash, file.target, file.originalTarget) : null;
+			if (!id || !isCurrentGitDiffResponse({ request, currentRequest: gitRequestRef.current, responseProjectId: id, activeProjectId: projectIdRef.current })) return null;
+			if (!diff) return null;
+			ensureOpenPanel(id, "git");
+			setDrawer("git");
+			setDrawerCollapsed(false);
+			setGitDiffDisplayMode("drawer");
+			setGitDiff({ ...diff, projectId: id, label: `${diff.path.split(/[\\/]/).pop() ?? diff.path} (${commit.shortHash})` });
+			return diff;
+		},
+		[ensureOpenPanel],
+	);
 
 	const toggleGitDiffDisplayMode = useCallback(() => {
 		setGitDiffDisplayMode((mode) => {
@@ -449,14 +469,14 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 	const [browserFullscreen, setBrowserFullscreen] = useState(false);
 	const openBrowser = useCallback(() => {
 		invalidateGitDiff();
+		if (projectIdRef.current) ensureOpenPanel(projectIdRef.current, "browser");
 		setDrawer("browser");
 		setDrawerCollapsed(false);
-	}, [invalidateGitDiff]);
+	}, [ensureOpenPanel, invalidateGitDiff]);
 	const enterBrowserFullscreen = useCallback(() => setBrowserFullscreen(true), []);
 	/**
 	 * 关闭浏览器面板（全屏 X / 关闭最后一个 tab 统一入口）：
-	 * 退出全屏并收起浏览器抽屉。区别于 minimizeBrowser（仅退出全屏、保留抽屉）。
-	 * 此前只 setBrowserFullscreen(false)，抽屉模式下是空操作，导致关最后一个 tab 时侧边栏无法收起。
+	 * 退出全屏并从打开的 Tab 中移除 browser；没有其他 Tab 时收起右侧边栏。
 	 */
 	const closeBrowser = useCallback(() => {
 		setBrowserFullscreen(false);
@@ -536,12 +556,18 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		closeRpcLogPanel,
 		openDrawer,
 		openDrawerForce,
+		activateDrawerPanel,
+		openLauncher,
+		openRightSidebar,
+		syncDrawerForSessionSwitch,
 		closeDrawer,
+		closeDrawerTab,
 		collapseDrawer,
 		expandDrawer,
 		toggleDrawerPinned,
 		toggleDrawerPanelPinned,
-		pinnedPanels,
+		openPanels,
+		pinnedPanels: openPanels,
 		gitDiff,
 		gitDiffDisplayMode,
 		closeGitDiff,

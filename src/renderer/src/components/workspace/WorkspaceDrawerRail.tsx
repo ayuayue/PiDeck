@@ -1,139 +1,170 @@
-import { Fragment, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PanelRight, Plus, X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { SPRING_LAYOUT } from "../../lib/ease";
-import { Button } from "../ui-shadcn/button";
 import { t } from "../../i18n";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { cn } from "../../lib/utils";
+import { handleTabActivationKeys, isTabCloseActivationKey } from "../../utils/tabActivationKeys";
+import { TAB_CLOSE_BUTTON_CLASS } from "../../utils/tabCloseButton";
+import { Button } from "../ui-shadcn/button";
 
-/**
- * 抽屉活动栏动作项：由 App 层组装（复用与 outline 相同的打开/关闭语义），
- * rail 本体只负责渲染与激活态展示，不感知具体面板业务。
- */
-export type WorkspaceDrawerRailAction = {
+const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[var(--space-1)] has-[:focus-visible]:outline-ring";
+const TAB_CLOSE_KEYBOARD_CLASS = "focus-visible:opacity-100 focus-visible:outline-none";
+
+/** Descriptor for a single tab inside the unified right-sidebar tab strip. */
+export type WorkspaceDrawerTabItem = {
 	id: string;
-	label: string;
-	icon: ReactNode;
+	testId: string;
+	closeTestId?: string;
+	label: ReactNode;
+	ariaLabel: string;
+	icon?: ReactNode;
 	active: boolean;
-	pinned?: boolean;
-	canRemove?: boolean;
+	canClose: boolean;
 	onClick: () => void;
-	onTogglePinned?: () => void;
+	onClose?: () => void;
 };
 
 /**
- * 右侧抽屉活动栏（#115 pure official）：横排 tab，shadcn ghost/secondary 按钮。
- * 抽屉打开期间始终可见，无活跃会话时也能切换 files/git/browser。
- * 可移除 tab 的 X 收在 tab 右上角角标里（活动 tab 常驻，其余悬停/聚焦才显现），
- * 不再是 tab 后面跟一颗独立按钮（用户反馈「× 挂在 tab 后面太丑」）；
- * X 与所属 tab 同组渲染、加号下拉收尾的结构保持不变（2026-10 remove 错位回归），
- * 契约见 tests/workspaceDrawer.test.mjs。
- * 关闭按钮默认落在抽屉顶栏那一行、贴住抽屉左边界（WorkspaceDrawerHost 的 .drawer-titlebar-close，
- * 用户要求与上方分栏竖线对齐）；只有原生标题栏（顶栏高度为 0）才退回本栏左端兜底（.drawer-rail-close）。
+ * Unified right-sidebar multi-tab bar.
+ *
+ * Replaces the old fixed icon-only activity rail with document-style tabs
+ * (`[icon + short label + ×]`) and a trailing `+` trigger that opens the
+ * modular card launcher.
  */
-export function WorkspaceDrawerRail(props: { actions: WorkspaceDrawerRailAction[]; addLabel: string; onClose?: () => void }) {
+export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabItem[]; launcherActive: boolean; addLabel: string; emptyTitle?: string; onToggleLauncher: () => void; onClose?: () => void }) {
 	const [focusedId, setFocusedId] = useState<string | null>(null);
-	const reduceMotion = useReducedMotion();
-	if (props.actions.length === 0) return null;
-	const optionalActions = props.actions.filter((action) => action.canRemove && action.onTogglePinned);
-	// 活动面板必须在 rail 里可见：外部入口（消息里的「在浏览器打开」、插件打开本地服务 UI）只切内容
-	// 不钉住 tab，漏掉 active 会让面板内容看起来「没有归属 tab」（2026-10 用户反馈）。
-	const visibleActions = props.actions.filter((action) => (action.pinned ?? false) || !action.canRemove || action.active);
-	const tabStopId = visibleActions.find((action) => action.id === focusedId)?.id ?? visibleActions.find((action) => action.active)?.id ?? visibleActions[0]?.id;
+	const scrollRef = useRef<HTMLDivElement>(null);
+
+	// Convert vertical wheel scrolling to horizontal scrolling when tabs overflow.
+	const handleWheel = useCallback((event: WheelEvent) => {
+		const el = scrollRef.current;
+		if (!el) return;
+		const scrollWidth = el.scrollWidth;
+		const clientWidth = el.clientWidth;
+		if (scrollWidth <= clientWidth) return;
+		const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+		const prev = el.scrollLeft;
+		el.scrollLeft = prev + delta;
+		if (event.deltaY && el.scrollLeft > 0 && el.scrollLeft < scrollWidth - clientWidth) {
+			event.preventDefault();
+		}
+	}, []);
+	useLayoutEffect(() => {
+		const el = scrollRef.current;
+		if (!el) return;
+		el.addEventListener("wheel", handleWheel, { passive: false });
+		return () => el.removeEventListener("wheel", handleWheel);
+	}, [handleWheel]);
+
+	const tabStopId = props.tabs.find((tab) => tab.id === focusedId)?.id ?? props.tabs.find((tab) => tab.active)?.id ?? props.tabs[0]?.id;
+
 	return (
-		<div className="drawer-activity-rail flex h-[var(--window-drag-height)] shrink-0 items-center gap-1 border-b border-border/40 bg-bg-page-raised pr-1 pl-2">
-			{/* 兜底：原生标题栏下抽屉顶栏让位条高度为 0，关闭按钮落在活动栏最左端；
-			    自定义标题栏时由 .drawer-titlebar-close 接管，本组连同分隔线一起隐藏。
-			    -ml-2 抵掉 rail 的 px-2：按钮左缘落在抽屉左边界，与上方会话 Tab 栏的分栏线同一条竖线 */}
+		<div className="drawer-activity-rail flex h-full min-w-0 flex-1 items-center gap-1 pr-2 pl-1">
+			{/* Native-titlebar fallback close button: hidden under custom titlebar where .drawer-titlebar-close takes over. */}
 			{props.onClose ? (
-				<span className="flex shrink-0 items-center workspace-titlebar:hidden">
-					<Button type="button" variant="ghost" size="icon" className="drawer-rail-close -ml-2 size-8 shrink-0" title={t("app.closeDrawer")} aria-label={t("app.closeDrawer")} onClick={props.onClose}>
+				<span className="flex shrink-0 items-center pl-2 workspace-titlebar:hidden">
+					<Button type="button" variant="ghost" size="icon" className="drawer-rail-close -ml-2 size-7 shrink-0 [-webkit-app-region:no-drag]" title={t("app.closeDrawer")} aria-label={t("app.closeDrawer")} onClick={props.onClose}>
 						<PanelRight size={16} aria-hidden="true" />
 					</Button>
-					<span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border/60" />
+					<span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/60" />
 				</span>
 			) : null}
-			<div
-				role="tablist"
-				aria-orientation="horizontal"
-				className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain p-1 -m-1 [scrollbar-width:none]"
-				onBlur={(event) => {
-					if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
-				}}
-			>
-				{visibleActions.map((action) => (
-					<Fragment key={action.id}>
-						{/* group 容器：X 角标相对 tab 定位，悬停/聚焦时显现，活动 tab 常驻 */}
-						<div className="group relative shrink-0" role="presentation">
-							<Button
-								type="button"
-								role="tab"
-								aria-selected={action.active}
-								tabIndex={action.id === tabStopId ? 0 : -1}
-								data-testid={`drawer-rail-${action.id}`}
-								variant={action.active ? "secondary" : "ghost"}
-								size="icon"
-								className={cn("drawer-activity-rail-button relative size-8", action.active && "active")}
-								title={action.label}
-								aria-label={action.label}
-								onClick={action.onClick}
-								onFocus={() => setFocusedId(action.id)}
-								onKeyDown={(event) => {
-									const tabs = Array.from(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
-									const index = tabs.indexOf(event.currentTarget);
-									const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : event.key === "ArrowRight" ? tabs[(index + 1) % tabs.length] : event.key === "ArrowLeft" ? tabs[(index + tabs.length - 1) % tabs.length] : undefined;
-									if (!next) return;
+
+			{props.tabs.length > 0 ? (
+				<div
+					ref={scrollRef}
+					role="tablist"
+					aria-orientation="horizontal"
+					className="flex h-full min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden px-0.5 overscroll-x-contain [-webkit-app-region:no-drag] [scrollbar-width:none]"
+					onBlur={(event) => {
+						if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
+					}}
+				>
+					{props.tabs.map((tab) => (
+						<div
+							key={tab.id}
+							role="tab"
+							aria-selected={tab.active}
+							aria-label={tab.ariaLabel}
+							title={tab.ariaLabel}
+							tabIndex={tab.id === tabStopId ? 0 : -1}
+							data-testid={tab.testId}
+							className={cn(
+								"drawer-activity-rail-button group relative flex h-7 w-fit max-w-40 shrink-0 cursor-pointer select-none items-center rounded-md border border-transparent px-2 text-[length:var(--font-size-tab)] leading-(--line-height-tab) [-webkit-app-region:no-drag] transition-[color,background-color,border-color] duration-fast",
+								TAB_KEYBOARD_FOCUS_CLASS,
+								tab.active ? "active font-medium text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+							)}
+							onClick={tab.onClick}
+							onFocus={() => setFocusedId(tab.id)}
+							onAuxClick={(event) => {
+								if (event.button === 1 && tab.canClose && tab.onClose) {
 									event.preventDefault();
-									// 面板可能自动聚焦编辑器；方向键只移动焦点，Enter / 空格显式打开。
+									tab.onClose();
+								}
+							}}
+							onKeyDown={(event) => {
+								const tabs = Array.from(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+								const index = tabs.indexOf(event.currentTarget);
+								const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : event.key === "ArrowRight" ? tabs[(index + 1) % tabs.length] : event.key === "ArrowLeft" ? tabs[(index + tabs.length - 1) % tabs.length] : undefined;
+								if (next) {
+									event.preventDefault();
 									next.focus();
-								}}
-							>
-								{action.icon}
-								{action.active ? (
-									reduceMotion ? (
-										<span className="pointer-events-none absolute inset-x-2 -bottom-1 h-0.5 rounded-full bg-foreground" aria-hidden="true" />
-									) : (
-										<motion.span layoutId="drawer-rail-active-indicator" transition={SPRING_LAYOUT} className="pointer-events-none absolute inset-x-2 -bottom-1 h-0.5 rounded-full bg-foreground" aria-hidden="true" />
-									)
+									return;
+								}
+								handleTabActivationKeys(event, {
+									canClose: tab.canClose && Boolean(tab.onClose),
+									onSelect: tab.onClick,
+									onClose: () => tab.onClose?.(),
+								});
+							}}
+						>
+							<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1.5">
+								{tab.icon ? (
+									<span className="flex shrink-0 items-center" aria-hidden="true">
+										{tab.icon}
+									</span>
 								) : null}
-							</Button>
-							{action.canRemove && action.pinned && action.onTogglePinned ? (
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									className={cn(
-										"drawer-rail-remove absolute -top-1 -right-1 z-10 size-4 rounded-full border border-border/60 bg-bg-page-raised p-0 text-muted-foreground shadow-sm transition-[opacity,transform,background-color,color] duration-fast ease-out-quint hover:scale-110 hover:bg-bg-hover hover:text-text-primary focus-visible:opacity-100",
-										action.active ? "opacity-100" : "opacity-0 group-hover:opacity-100",
-									)}
-									title={t("drawer.removePanel", { label: action.label })}
-									aria-label={t("drawer.removePanel", { label: action.label })}
-									onClick={action.onTogglePinned}
-								>
-									<X size={10} />
-								</Button>
-							) : null}
+								<span className={cn("min-w-0 flex-1 truncate", tab.active ? "font-medium" : "font-normal")}>{tab.label}</span>
+								{tab.canClose && tab.onClose ? (
+									<button
+										type="button"
+										role="tab-close"
+										data-testid={tab.closeTestId}
+										title={t("drawer.closeTab", { label: tab.ariaLabel })}
+										aria-label={t("drawer.closeTab", { label: tab.ariaLabel })}
+										className={cn(TAB_CLOSE_BUTTON_CLASS, TAB_CLOSE_KEYBOARD_CLASS, tab.active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 group-focus-within:opacity-70")}
+										onKeyDown={(event) => {
+											if (isTabCloseActivationKey(event.key)) event.stopPropagation();
+										}}
+										onClick={(event) => {
+											event.stopPropagation();
+											tab.onClose?.();
+										}}
+									>
+										<X className="size-3" />
+									</button>
+								) : null}
+							</span>
+							{tab.active ? <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-md bg-accent" /> : null}
 						</div>
-					</Fragment>
-				))}
-			</div>
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button type="button" variant="ghost" size="icon" className="size-8" title={props.addLabel} aria-label={props.addLabel}>
-						<Plus size={16} />
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start">
-					{optionalActions.map((action) => (
-						<DropdownMenuCheckboxItem key={action.id} checked={action.pinned ?? false} onCheckedChange={() => action.onTogglePinned?.()}>
-							{action.icon}
-							{action.label}
-						</DropdownMenuCheckboxItem>
 					))}
-				</DropdownMenuContent>
-			</DropdownMenu>
+				</div>
+			) : null}
+
+			{props.tabs.length > 0 ? (
+				<Button
+					type="button"
+					data-testid="drawer-rail-add"
+					variant={props.launcherActive ? "secondary" : "ghost"}
+					size="icon"
+					className="size-7 shrink-0 rounded-md text-muted-foreground [-webkit-app-region:no-drag] hover:text-foreground"
+					title={props.addLabel}
+					aria-label={props.addLabel}
+					aria-pressed={props.launcherActive}
+					onClick={props.onToggleLauncher}
+				>
+					<Plus size={15} />
+				</Button>
+			) : null}
 		</div>
 	);
 }

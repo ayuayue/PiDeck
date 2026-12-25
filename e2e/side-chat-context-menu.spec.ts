@@ -204,8 +204,10 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await pause(window, 700);
 	await snap(window, "2-selection-toolbar");
 
-	// 点击浮条「侧边提问」→ 中间工作区平滑弹出「一次性侧边提问分栏」（右侧抽屉不开）
+	// 点击浮条「侧边提问」→ 统一右侧边栏平滑弹出并打开「侧边提问」Tab
 	await sideChatToolbarBtn.click();
+	const drawer = window.locator(".detail-drawer");
+	await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 15_000 });
 	const sideSplit = window.getByTestId("side-chat-split-pane");
 	await expect(sideSplit).toBeVisible({ timeout: 15_000 });
 	await expect(window.getByTestId("side-task-panel")).toHaveCount(0);
@@ -221,7 +223,7 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await dragSelect(window, { x: secondFromX, y: rectForSelect2.y + Math.min(10, rectForSelect2.height / 2) }, { x: secondToX, y: rectForSelect2.y + Math.min(10, rectForSelect2.height / 2) });
 	await expect(selectionToolbar).toBeVisible({ timeout: 5_000 });
 	await sideChatToolbarBtn.click();
-	await expect(sideSplit.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
 	await expect(sideSplit.locator(".composer .input-chip--quote")).toHaveCount(2, { timeout: 5_000 });
 	await expect(sideComposer).toBeFocused({ timeout: 5_000 });
 	// 左栏保持干净：没有为侧边提问新增会话行
@@ -236,7 +238,7 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	const sideAnswer = sideSplit.locator(".message-timeline [data-final-answer]").last();
 	await expect(sideAnswer).toContainText("Mock 回复", { timeout: 30_000 });
 	await expect(sideSplit.locator(".turn-row--complete")).toHaveCount(1, { timeout: 60_000 });
-	await expect(sideSplit.locator('[data-testid^="side-chat-tab-"]').first()).toContainText("展开解释一下", { timeout: 5_000 });
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]').first()).toContainText("展开解释一下", { timeout: 5_000 });
 	await expect(sideSplit.getByTestId("side-chat-promote")).toBeVisible({ timeout: 5_000 });
 	await expect(sideSplit.getByTestId("side-chat-delete")).toBeVisible({ timeout: 5_000 });
 	const firstSideUserTurn = sideSplit.locator("article.user-turn").first();
@@ -292,16 +294,9 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await expect(timeline.locator(".turn-row--complete")).toHaveCount(2, { timeout: 60_000 });
 	await expect(timeline.locator("[data-live-answer]")).toHaveCount(0, { timeout: 30_000 });
 
-	// 5. 打开 demo.ts，在代码编辑器选中第 2-4 行 → 自动弹出编辑器划选浮条（无需右键）
-	const drawer = window.locator(".detail-drawer");
-	if ((await drawer.getAttribute("data-open")) !== "true") {
-		await window.locator(".header-drawer-toggle").first().click();
-		await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 5_000 });
-	}
-	const filesRailTab = window.getByTestId("drawer-rail-files");
-	if ((await filesRailTab.getAttribute("aria-selected")) !== "true") {
-		await filesRailTab.click();
-	}
+	// 5. 通过右侧边栏「+」启动台打开文件面板，打开 demo.ts，选中第 2-4 行 → 弹出编辑器划选浮条
+	await window.getByTestId("drawer-rail-add").click();
+	await window.getByTestId("drawer-launcher-files").click();
 	await drawer
 		.getByRole("button", { name: /刷新/ })
 		.first()
@@ -330,16 +325,16 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 
 	// 6. Tab 1 已有对话 → 点击编辑器「侧边提问（第 2-4 行）」自动新开第 2 个侧边 Tab 并填入 @demo.ts:2-4
 	await editorSideBtn.click();
-	await expect(sideSplit.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(2, { timeout: 5_000 });
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(2, { timeout: 5_000 });
 	await expect(sideSplit.locator(".composer")).toContainText("demo.ts:2-4", { timeout: 5_000 });
 	await pause(window, 800);
 	await snap(window, "6-multi-tab-and-editor-ref");
 
-	// 7. 切回第 1 个侧边 Tab 并点击「转为正式会话」→ 移入左侧历史列表并在主区打开，剩余 Tab 2 仍留在侧边分栏
-	await sideSplit.locator('[data-testid^="side-chat-tab-"]', { hasText: "展开解释一下" }).first().click();
+	// 7. 切回第 1 个侧边 Tab 并点击「转为正式会话」→ 移入左侧历史列表并在主区打开，剩余 Tab 2 仍留在右侧边栏
+	await drawer.locator('[data-testid^="side-chat-tab-"]', { hasText: "展开解释一下" }).first().click();
 	await expect(sideSplit.getByTestId("side-chat-promote")).toBeVisible({ timeout: 5_000 });
 	await sideSplit.getByTestId("side-chat-promote").click();
-	await expect(sideSplit.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
 	await expect(window.locator(".conversation")).toHaveCount(3, { timeout: 10_000 });
 	await expect(window.locator(".conversation", { hasText: "展开解释一下" })).toHaveCount(1, { timeout: 5_000 });
 	await expect(window.locator(".conversation", { hasText: "<quoted_context" })).toHaveCount(0);
@@ -347,9 +342,9 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await pause(window, 800);
 	await snap(window, "7-promoted-to-sidebar");
 
-	// 8. 删除剩余临时 Tab 2 → 侧边分栏自动收起，已转正的会话仍留在左侧栏
+	// 8. 删除剩余临时 Tab 2（保留已打开的文件 Tab）→ 侧边提问 Tab 清空，已转正的会话仍留在左侧栏
 	await sideSplit.getByTestId("side-chat-delete").click();
-	await expect(sideSplit).toBeHidden({ timeout: 10_000 });
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(0, { timeout: 10_000 });
 	await expect(window.locator(".conversation")).toHaveCount(3, { timeout: 5_000 });
 
 	if (cdp && videoOutPath) {

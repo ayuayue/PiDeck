@@ -8,7 +8,10 @@ import { RewindPanel } from "./RewindPanel";
 import { RpcLogPanel } from "./RpcLogPanel";
 import { ScratchPadDrawer } from "../scratchPad/ScratchPadDrawer";
 import { SideTaskPanel } from "./SideTaskPanel";
+import { SideChatSplitPane } from "./SideChatSplitPane";
+import type { SideChatController } from "../../hooks/useSideChat";
 import type { SideTaskController } from "../../hooks/useSideTasks";
+import type { ReactNode } from "react";
 import type { SessionPaneServices } from "../session/SessionPaneServices";
 import type { useScratchPad } from "../../hooks/useScratchPad";
 import { DrawerContent } from "../app/AppParts";
@@ -137,10 +140,14 @@ export interface DrawerSurfaceProps {
 	branchTree: { forkAtEntry: (entryId: string, fallbackText: string) => void };
 	/** 侧边任务面板端口：控制器归 App（useSideTasks），会话栏服务沿用主区同一份供面板复用渲染栈。 */
 	sideTask: { controller: SideTaskController; paneServices: SessionPaneServices };
+	/** 绑定主会话的侧边提问面板端口（已收编进统一右侧边栏）。 */
+	sideChat?: { controller: SideChatController; paneServices: SessionPaneServices };
+	/** 大块自选启动台节点（由 WorkbenchShell 装配注入，避免本文件引入关闭图标/面板文案）。 */
+	launcher?: ReactNode;
 }
 
 export function DrawerSurface(props: DrawerSurfaceProps) {
-	const { overview, drawer, drawerCollapsed, git, chrome, browser, files, rpcLog, scratchPad, branchTree, sideTask } = props;
+	const { overview, drawer, drawerCollapsed, git, chrome, browser, files, rpcLog, scratchPad, branchTree, sideTask, sideChat, launcher } = props;
 	// 文件抽屉的内容搜索能力按「文件面板所属项目」判定（projectId 的持有者是 git.activeProjectId）；
 	// 远端/WSL 不支持内容检索，由 WorkspaceSurface 下传给搜索 hook 与结果面板，避免无效 IPC。
 	const fileDrawerProject = files.activeProject !== undefined && files.activeProject.id === git.activeProjectId ? files.activeProject : files.projects?.find((project) => project.id === git.activeProjectId);
@@ -149,7 +156,11 @@ export function DrawerSurface(props: DrawerSurfaceProps) {
 	return (
 		<>
 			{/* 工具面板共享抽屉开关；草稿本保留自身编辑工具行。 */}
-			{drawer === "overview" && !drawerCollapsed ? (
+			{drawer === "launcher" && !drawerCollapsed ? (
+				launcher
+			) : drawer === "sideChat" && !drawerCollapsed && sideChat ? (
+				<SideChatSplitPane controller={sideChat.controller} paneServices={sideChat.paneServices} />
+			) : drawer === "overview" && !drawerCollapsed ? (
 				<SessionOverviewPanel sessionId={overview.sessionId} activeProject={overview.activeProject} gitBranch={overview.gitBranch} enableGit={overview.enableGit} showToast={overview.showToast} onOpenSession={overview.onOpenSession} />
 			) : drawer === "files" && !drawerCollapsed && files.activeProject && isRemoteProject(files.activeProject) ? (
 				// 远端项目没有本机文件系统可列：文件抽屉改由远端面板承接（主机连接/root 状态/目录浏览）。

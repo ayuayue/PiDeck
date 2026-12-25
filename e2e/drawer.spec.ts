@@ -13,12 +13,11 @@ for (let i = 0; i < MANY_FILES; i++) {
 }
 
 /**
- * 右侧抽屉 + 活动栏（#113 parity 修复的回归守卫）：
- * 打开抽屉默认 files；活动栏可切 browser 并切回。
- * 注：seed 项目无 git 上下文，这里只断言 files/browser。
+ * Unified multi-tab right sidebar + modular launcher regression test:
+ * Opening with no open tabs shows the launcher; selecting files/browser opens
+ * document-style tabs in the tab bar that can be switched cleanly.
  */
-test("right drawer opens on files and the activity rail switches panels", async ({ window }) => {
-	// 新建会话打开工作台后，头部抽屉开关才出现
+test("right drawer opens on launcher and opens switchable tabs", async ({ window }) => {
 	await openFirstSession(window);
 	const toggle = window.locator(".header-drawer-toggle").first();
 	await expect(toggle).toBeVisible();
@@ -26,20 +25,23 @@ test("right drawer opens on files and the activity rail switches panels", async 
 
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
-	// 活动栏常驻：files 默认钉住，browser 需从「添加常驻面板」加入（78df99e38 起可自定义）
+	await expect(window.getByTestId("right-sidebar-launcher")).toBeVisible();
+
+	// Open files tab from launcher
+	await window.getByTestId("drawer-launcher-files").click();
 	const filesTab = window.getByTestId("drawer-rail-files");
 	await expect(filesTab).toBeVisible();
 	await expect(filesTab).toHaveAttribute("aria-selected", "true");
-	await window.getByRole("button", { name: "添加常驻面板" }).click();
-	await window.getByRole("menuitemcheckbox", { name: "内置浏览器" }).click();
+
+	// Open launcher via + button and add browser tab
+	await window.getByTestId("drawer-rail-add").click();
+	await expect(window.getByTestId("right-sidebar-launcher")).toBeVisible();
+	await window.getByTestId("drawer-launcher-browser").click();
 	const browserTab = window.getByTestId("drawer-rail-browser");
 	await expect(browserTab).toBeVisible();
-
-	// 切到浏览器面板
-	await browserTab.click();
 	await expect(browserTab).toHaveAttribute("aria-selected", "true");
 
-	// 切回文件面板
+	// Switch back to files tab
 	await filesTab.click();
 	await expect(filesTab).toHaveAttribute("aria-selected", "true");
 });
@@ -52,7 +54,7 @@ test("right drawer opens on files and the activity rail switches panels", async 
  * 内容宽度全程恒定。此处断言切回 files 后内容宽度只出现一个稳定值（无两段式跳变）。
  */
 test("drawer content width stays constant across tab switches (no scrollbar jitter)", async ({ window }) => {
-	// 进入预置项目（有 300 个文件的超高文件树），打开抽屉
+	// 进入预置项目（有 300 个文件的超高文件树），打开抽屉并从启动台进入文件面板
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	await window.getByRole("tab", { name: "项目" }).click();
 	const projectItem = window.locator(".conversation", { hasText: "DrawerE2E" }).first();
@@ -61,6 +63,7 @@ test("drawer content width stays constant across tab switches (no scrollbar jitt
 	await window.locator(".header-drawer-toggle").first().click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 5000 });
+	await window.getByTestId("drawer-launcher-files").click();
 	await window.waitForTimeout(1500);
 
 	// 稳定态：文件树滚动条已出现，内容宽度收敛为单一值
@@ -73,12 +76,10 @@ test("drawer content width stays constant across tab switches (no scrollbar jitt
 	expect(steady!.hasVScroll).toBe(true);
 
 	// 切到 browser 再切回 files，从点击前开始逐帧采样内容宽度
-	// browser 默认未钉住：先从「添加常驻面板」加入
-	await window.getByRole("button", { name: "添加常驻面板" }).click();
-	await window.getByRole("menuitemcheckbox", { name: "内置浏览器" }).click();
-	const editorTab = window.getByTestId("drawer-rail-browser");
-	await editorTab.click();
-	await expect(editorTab).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
+	await window.getByTestId("drawer-rail-add").click();
+	await window.getByTestId("drawer-launcher-browser").click();
+	const browserTab = window.getByTestId("drawer-rail-browser");
+	await expect(browserTab).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
 	await window.waitForTimeout(400);
 
 	const sampling = window.evaluate(async () => {

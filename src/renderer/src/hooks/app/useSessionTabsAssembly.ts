@@ -54,7 +54,7 @@ export interface SessionTabsAssemblyDeps {
 	openWorkspacePage: (pageId: WorkspacePageId) => void;
 	closeWorkspacePage: (pageId: WorkspacePageId) => void;
 	closeRequestRef: { current: (() => void) | null };
-	drawer: { panel: WorkspaceDrawerPanel | null; collapsed: boolean; toggle: () => void; listCollapsed: boolean; toggleListCollapsed: () => void };
+	drawer: { panel: WorkspaceDrawerPanel | null; collapsed: boolean; toggle: () => void; badgeCount?: number; listCollapsed: boolean; toggleListCollapsed: () => void };
 }
 
 export function useSessionTabsAssembly(deps: SessionTabsAssemblyDeps) {
@@ -84,7 +84,7 @@ export function useSessionTabsAssembly(deps: SessionTabsAssemblyDeps) {
 	const { restartingAgentId, activatingSessionId, stoppingAgentId, reloadingSessionId, getSessionRunCapabilities, getRuntimeTargetForSession, runSessionControl, requestCloseAgentForSession, cloneAgentSession } = deps.runControl;
 	const { copySession: runCopySession, exportSidebarSession: runExportSidebarSession } = deps.sessionActions;
 	const { sideTasks } = deps;
-	const { panel: drawer, collapsed: drawerCollapsed, toggle: toggleRightDrawer, listCollapsed, toggleListCollapsed } = deps.drawer;
+	const { panel: drawer, collapsed: drawerCollapsed, toggle: toggleRightDrawer, badgeCount: drawerBadgeCount, listCollapsed, toggleListCollapsed } = deps.drawer;
 	// —— Tab 栏会话操作组（重命名 / 复制会话 / 导出 HTML / 复制路径 / 打开文件）——
 	// 与侧栏会话右键菜单同源同语义，参数化到任意 sessionId：⋯ 菜单喂当前会话，
 	// Tab 右键菜单（SessionTabsBar contextSessionActions）喂被右键的 Tab——后台 Tab
@@ -275,6 +275,7 @@ export function useSessionTabsAssembly(deps: SessionTabsAssemblyDeps) {
 		onOpenProxySetting: currentSessionId && getSessionRecord(currentSessionId)?.backend !== "acp" ? () => setProxyDialogSessionId(currentSessionId) : undefined,
 		onToggleDrawer: toggleRightDrawer,
 		drawerOpen: Boolean(drawer && !drawerCollapsed),
+		drawerBadgeCount,
 		listCollapsed,
 		onToggleListCollapsed: toggleListCollapsed,
 		onDragSessionChange: (sessionId: string | null) => {

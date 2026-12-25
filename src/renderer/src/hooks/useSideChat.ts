@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import type { AgentBackend, SessionModelPreference, SessionRecord } from "../../../shared/types";
 import { buildSessionIdAliasMap, remapSessionIds } from "../../../shared/sessionIdAliases";
@@ -14,10 +14,13 @@ import {
 	sessionRecordsAtom,
 	setSessionDraftAtom,
 	setSessionQuotesAtom,
+	setSideChatPreferredOpenAtom,
+	sideChatActiveByOriginAtom,
 	sideChatActiveIdAtom,
 	sideChatIdsAtom,
 	sideChatOriginByIdAtom,
 	sideChatPendingContextByIdAtom,
+	sideChatPreferredOpenByOriginAtom,
 	sideChatRequestAtom,
 	sideChatSyncedTurnCountByIdAtom,
 	upsertSessionAtom,
@@ -38,8 +41,13 @@ export type SideChatCreateInput = {
 };
 
 export type SideChatController = {
+	/** Whether the active main session currently has at least one visible side-chat tab. */
 	open: boolean;
+	/** Side-chat session IDs bound to the active main session. */
 	ids: string[];
+	/** All live side-chat session IDs across every main session. */
+	allIds: string[];
+	/** Active side-chat session ID for the active main session. */
 	activeId: string | null;
 	select: (sessionId: string) => void;
 	create: (input?: SideChatCreateInput) => Promise<SessionRecord | undefined>;
@@ -76,17 +84,28 @@ function focusSideChatComposer() {
 }
 
 /**
- * 中间栏一次性「侧边提问」分栏的状态机：
+ * 绑定主会话的「侧边提问」状态机（承载于统一右侧边栏多 Tab 中）：
+ * - 按 `originSessionId === activeSessionId` 过滤展示；切换主会话时仅隐藏、不销毁、不中断后台流；
  * - 不进顶部常驻 Tab，不改主区 currentSessionId，并在左侧栏隐藏；
  * - 首轮悄悄带上来源主会话只读上下文，不污染用户气泡；
- * - 关闭标签或关闭分栏即彻底清理会话状态与底层记录。
+ * - 关闭标签即彻底清理会话状态与底层记录；转正保留底层会话并移入左侧栏与主工作区。
  */
-export function useSideChat(options: { backend: AgentBackend; activeProjectId?: string; activeSessionId?: string; showToast: (message: string, duration?: number) => void; onPromoteToSession?: (projectId: string, sessionId: string) => unknown | Promise<unknown> }): SideChatController {
-	const ids = useAtomValue(sideChatIdsAtom);
-	const activeId = useAtomValue(sideChatActiveIdAtom);
+export function useSideChat(options: {
+	backend: AgentBackend;
+	activeProjectId?: string;
+	activeSessionId?: string;
+	showToast: (message: string, duration?: number) => void;
+	onPromoteToSession?: (projectId: string, sessionId: string) => unknown | Promise<unknown>;
+	onOpenSideChat?: (originSessionId?: string) => void;
+	onOriginEmptied?: (originSessionId?: string) => void;
+}): SideChatController {
+	const allIds = useAtomValue(sideChatIdsAtom);
+	const originById = useAtomValue(sideChatOriginByIdAtom);
+	const activeByOrigin = useAtomValue(sideChatActiveByOriginAtom);
 	const pendingRequest = useAtomValue(sideChatRequestAtom);
 	const setIds = useSetAtom(sideChatIdsAtom);
 	const setActiveId = useSetAtom(sideChatActiveIdAtom);
+	const setPreferredOpen = useSetAtom(setSideChatPreferredOpenAtom);
 	const clearRequest = useSetAtom(clearSideChatRequestAtom);
 	const upsertSession = useSetAtom(upsertSessionAtom);
 	const promoteComposerState = useSetAtom(promoteSessionComposerStateAtom);
@@ -98,13 +117,22 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 	const creatingRef = useRef(false);
 	const optionsRef = useRef(options);
 	optionsRef.current = options;
-	const idsRef = useRef(ids);
-	idsRef.current = ids;
+	const allIdsRef = useRef(allIds);
+	allIdsRef.current = allIds;
+
+	const visibleIds = useMemo(() => (options.activeSessionId ? allIds.filter((id) => originById[id] === options.activeSessionId) : []), [allIds, originById, options.activeSessionId]);
+	const activeId = useMemo(() => {
+		const originId = options.activeSessionId;
+		if (!originId || visibleIds.length === 0) return null;
+		const preferred = activeByOrigin[originId];
+		if (preferred && visibleIds.includes(preferred)) return preferred;
+		return visibleIds.at(-1) ?? null;
+	}, [activeByOrigin, options.activeSessionId, visibleIds]);
 	const activeIdRef = useRef(activeId);
 	activeIdRef.current = activeId;
 
 	useEffect(() => {
-		const currentIds = idsRef.current;
+		const currentIds = allIdsRef.current;
 		if (currentIds.length === 0) return;
 		const aliases = buildSessionIdAliasMap(Object.values(sessionRecords));
 		if (aliases.size === 0) return;
@@ -134,6 +162,27 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 		}
 		if (originsChanged) store.set(sideChatOriginByIdAtom, nextOrigins);
 
+		const currentActiveByOrigin = store.get(sideChatActiveByOriginAtom);
+		let activeByOriginChanged = false;
+		const nextActiveByOrigin: Record<string, string> = {};
+		for (const [key, value] of Object.entries(currentActiveByOrigin)) {
+			const nextKey = aliases.get(key) ?? key;
+			const nextValue = aliases.get(value) ?? value;
+			if (nextKey !== key || nextValue !== value) activeByOriginChanged = true;
+			nextActiveByOrigin[nextKey] = nextValue;
+		}
+		if (activeByOriginChanged) store.set(sideChatActiveByOriginAtom, nextActiveByOrigin);
+
+		const currentPreferred = store.get(sideChatPreferredOpenByOriginAtom);
+		let preferredChanged = false;
+		const nextPreferred: Record<string, boolean> = {};
+		for (const [key, value] of Object.entries(currentPreferred)) {
+			const nextKey = aliases.get(key) ?? key;
+			if (nextKey !== key) preferredChanged = true;
+			nextPreferred[nextKey] = nextPreferred[nextKey] === true || value;
+		}
+		if (preferredChanged) store.set(sideChatPreferredOpenByOriginAtom, nextPreferred);
+
 		const currentPending = store.get(sideChatPendingContextByIdAtom);
 		let pendingChanged = false;
 		const nextPending: Record<string, string> = {};
@@ -155,7 +204,27 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 		if (syncedChanged) store.set(sideChatSyncedTurnCountByIdAtom, nextSynced);
 	}, [promoteComposerState, promoteMessagesCache, sessionRecords, setActiveId, setIds, store]);
 
-	const select = useCallback((sessionId: string) => setActiveId(sessionId), [setActiveId]);
+	const setActiveForOrigin = useCallback(
+		(sessionId: string, originSessionId?: string) => {
+			setActiveId(sessionId);
+			const origin = originSessionId ?? store.get(sideChatOriginByIdAtom)[sessionId];
+			if (!origin) return;
+			store.set(sideChatActiveByOriginAtom, {
+				...store.get(sideChatActiveByOriginAtom),
+				[origin]: sessionId,
+			});
+			setPreferredOpen({ originSessionId: origin, open: true });
+		},
+		[setActiveId, setPreferredOpen, store],
+	);
+
+	const select = useCallback(
+		(sessionId: string) => {
+			setActiveForOrigin(sessionId);
+			optionsRef.current.onOpenSideChat?.(store.get(sideChatOriginByIdAtom)[sessionId]);
+		},
+		[setActiveForOrigin, store],
+	);
 
 	const create = useCallback(
 		async (input: SideChatCreateInput = {}) => {
@@ -181,7 +250,6 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 				});
 				upsertSession(record);
 				setIds((current) => [...current, record.id]);
-				setActiveId(record.id);
 				if (originSessionId) {
 					store.set(sideChatOriginByIdAtom, {
 						...store.get(sideChatOriginByIdAtom),
@@ -200,6 +268,8 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 						});
 					}
 				}
+				setActiveForOrigin(record.id, originSessionId);
+				optionsRef.current.onOpenSideChat?.(originSessionId);
 				return record;
 			} catch (error) {
 				optionsRef.current.showToast(error instanceof Error ? error.message : String(error), 4000);
@@ -208,36 +278,41 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 				creatingRef.current = false;
 			}
 		},
-		[setActiveId, setIds, store, upsertSession],
+		[setActiveForOrigin, setIds, store, upsertSession],
 	);
 
 	const ask = useCallback(
 		async (request: SideChatAskRequest) => {
-			const originSessionId = request.originSessionId ?? optionsRef.current.activeSessionId ?? undefined;
-			const originRecord = originSessionId ? store.get(sessionRecordsAtom)[originSessionId] : undefined;
+			const rawOriginSessionId = request.originSessionId ?? optionsRef.current.activeSessionId ?? undefined;
+			const originRecord = rawOriginSessionId ? store.get(sessionRecordsAtom)[rawOriginSessionId] : undefined;
 			const projectId = request.projectId ?? originRecord?.projectId ?? optionsRef.current.activeProjectId;
 			if (!projectId) return;
 
+			const currentOrigins = store.get(sideChatOriginByIdAtom);
+			// 若是在侧边提问内再次划选，新/复用的侧边提问仍绑定其背后的主会话。
+			const boundOriginSessionId = rawOriginSessionId && allIdsRef.current.includes(rawOriginSessionId) ? (currentOrigins[rawOriginSessionId] ?? rawOriginSessionId) : rawOriginSessionId;
+
 			const recordsById = store.get(sessionRecordsAtom);
 			const hasMessagesById: Record<string, boolean> = {};
-			for (const id of idsRef.current) {
+			for (const id of allIdsRef.current) {
 				const messages = store.get(sessionMessageCacheBySessionIdAtomFamily(id))?.messages;
 				const record = recordsById[id];
 				hasMessagesById[id] = Boolean((messages && messages.length > 0) || record?.status === "active");
 			}
 
 			let targetId = resolveSideChatTarget({
-				originSessionId,
-				sideTaskIds: idsRef.current,
-				originBySideTaskId: store.get(sideChatOriginByIdAtom),
+				originSessionId: rawOriginSessionId,
+				sideTaskIds: allIdsRef.current,
+				originBySideTaskId: currentOrigins,
 				activeSideChatId: activeIdRef.current,
 				hasMessagesById,
 				forceNew: request.forceNew,
 			});
 			if (targetId) {
-				setActiveId(targetId);
+				setActiveForOrigin(targetId, boundOriginSessionId);
+				optionsRef.current.onOpenSideChat?.(boundOriginSessionId);
 			} else {
-				const created = await create({ projectId, originSessionId });
+				const created = await create({ projectId, originSessionId: boundOriginSessionId });
 				targetId = created?.id ?? null;
 			}
 			if (!targetId) return;
@@ -272,7 +347,7 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 
 			focusSideChatComposer();
 		},
-		[create, setActiveId, store],
+		[create, setActiveForOrigin, store],
 	);
 
 	useEffect(() => {
@@ -281,10 +356,24 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 		void ask(pendingRequest);
 	}, [ask, clearRequest, pendingRequest]);
 
+	const notifyIfOriginEmptied = useCallback(
+		(origin: string | undefined) => {
+			if (!origin) return;
+			const remainingIds = store.get(sideChatIdsAtom);
+			const remainingOrigins = store.get(sideChatOriginByIdAtom);
+			const stillHasForOrigin = remainingIds.some((id) => remainingOrigins[id] === origin);
+			if (!stillHasForOrigin && origin === optionsRef.current.activeSessionId) {
+				optionsRef.current.onOriginEmptied?.(origin);
+			}
+		},
+		[store],
+	);
+
 	const promote = useCallback(
 		async (sessionId: string) => {
 			const record = store.get(sessionRecordsAtom)[sessionId];
 			if (!record) return;
+			const origin = store.get(sideChatOriginByIdAtom)[sessionId];
 			const messages = store.get(sessionMessageCacheBySessionIdAtomFamily(sessionId))?.messages;
 			const defaultTitle = t("sideChat.newQuestion");
 			const cleanTitle = resolveSideChatDisplayTitle(record.title, messages, defaultTitle);
@@ -293,36 +382,41 @@ export function useSideChat(options: { backend: AgentBackend; activeProjectId?: 
 				if (updated) upsertSession(updated);
 			}
 			// 只解除侧边隐藏与来源跟踪，保留底层会话记录与活跃运行时，随后直接开进主工作区与左栏。
-			// 转正后左侧栏与主区 Tab 会立即出现该会话，不额外弹右上角通知以免遮挡顶栏按钮。
 			store.set(clearSideChatMetaForSessionAtom, sessionId);
+			notifyIfOriginEmptied(origin);
 			await optionsRef.current.onPromoteToSession?.(record.projectId, sessionId);
 		},
-		[store, upsertSession],
+		[notifyIfOriginEmptied, store, upsertSession],
 	);
 
 	const close = useCallback(
 		async (sessionId: string) => {
+			const origin = store.get(sideChatOriginByIdAtom)[sessionId];
 			removeSessionState(sessionId);
 			removeSessionComposerState(sessionId);
+			notifyIfOriginEmptied(origin);
 			void api.sessions.deleteRecord(sessionId).catch(() => undefined);
 		},
-		[removeSessionComposerState, removeSessionState],
+		[notifyIfOriginEmptied, removeSessionComposerState, removeSessionState, store],
 	);
 
 	const closeAll = useCallback(async () => {
-		const closing = [...idsRef.current];
+		const closing = [...allIdsRef.current];
 		setIds([]);
 		setActiveId(null);
+		store.set(sideChatActiveByOriginAtom, {});
+		store.set(sideChatPreferredOpenByOriginAtom, {});
 		for (const sessionId of closing) {
 			removeSessionState(sessionId);
 			removeSessionComposerState(sessionId);
 			void api.sessions.deleteRecord(sessionId).catch(() => undefined);
 		}
-	}, [removeSessionComposerState, removeSessionState, setActiveId, setIds]);
+	}, [removeSessionComposerState, removeSessionState, setActiveId, setIds, store]);
 
 	return {
-		open: ids.length > 0,
-		ids,
+		open: visibleIds.length > 0,
+		ids: visibleIds,
+		allIds,
 		activeId,
 		select,
 		create,

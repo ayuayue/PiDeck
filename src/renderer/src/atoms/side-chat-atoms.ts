@@ -18,8 +18,14 @@ export const sideChatIdsAtom = atom<string[]>([]);
 /** 中间栏侧边提问分栏当前激活的会话 id。 */
 export const sideChatActiveIdAtom = atom<string | null>(null);
 
-/** 侧边会话 → 发起它的来源主会话 id（供同源复用与「带回主线」使用）。 */
+/** 侧边会话 → 发起它的来源主会话 id（供同源复用、按主会话显隐与「带回主线」使用）。 */
 export const sideChatOriginByIdAtom = atom<Record<string, string>>({});
+
+/** 主会话 id → 该主会话下当前激活的侧边会话 id。 */
+export const sideChatActiveByOriginAtom = atom<Record<string, string>>({});
+
+/** 主会话 id → 用户离开该主会话时是否偏好展开其侧边提问面板（用于切回时自动恢复）。 */
+export const sideChatPreferredOpenByOriginAtom = atom<Record<string, boolean>>({});
 
 /** 侧边会话 → 首轮发送前待注入的主会话只读上下文块（发送成功后消费清除）。 */
 export const sideChatPendingContextByIdAtom = atom<Record<string, string>>({});
@@ -56,21 +62,67 @@ export const clearSideChatRequestAtom = atom(null, (_get, set) => {
 	set(sideChatRequestAtom, null);
 });
 
+export const setSideChatPreferredOpenAtom = atom(null, (get, set, update: { originSessionId: string; open: boolean }) => {
+	if (!update.originSessionId) return;
+	const current = get(sideChatPreferredOpenByOriginAtom);
+	if (current[update.originSessionId] === update.open) return;
+	if (!update.open && !(update.originSessionId in current)) return;
+	set(sideChatPreferredOpenByOriginAtom, { ...current, [update.originSessionId]: update.open });
+});
+
 export const clearSideChatMetaForSessionAtom = atom(null, (get, set, sessionId: string) => {
 	const currentIds = get(sideChatIdsAtom);
-	if (currentIds.includes(sessionId)) {
-		const nextIds = currentIds.filter((id) => id !== sessionId);
+	const nextIds = currentIds.includes(sessionId) ? currentIds.filter((id) => id !== sessionId) : currentIds;
+	if (nextIds !== currentIds) {
 		set(sideChatIdsAtom, nextIds);
-		if (get(sideChatActiveIdAtom) === sessionId) {
-			set(sideChatActiveIdAtom, nextIds[0] ?? null);
-		}
 	}
+
 	const origins = get(sideChatOriginByIdAtom);
+	const origin = origins[sessionId];
+	let nextOrigins = origins;
 	if (sessionId in origins) {
-		const next = { ...origins };
-		delete next[sessionId];
-		set(sideChatOriginByIdAtom, next);
+		nextOrigins = { ...origins };
+		delete nextOrigins[sessionId];
+		set(sideChatOriginByIdAtom, nextOrigins);
 	}
+
+	const remainingForOrigin = origin ? nextIds.filter((id) => nextOrigins[id] === origin) : [];
+	if (get(sideChatActiveIdAtom) === sessionId) {
+		set(sideChatActiveIdAtom, remainingForOrigin.at(-1) ?? nextIds.at(-1) ?? null);
+	}
+
+	const activeByOrigin = get(sideChatActiveByOriginAtom);
+	let activeByOriginChanged = false;
+	const nextActiveByOrigin = { ...activeByOrigin };
+	if (origin && nextActiveByOrigin[origin] === sessionId) {
+		activeByOriginChanged = true;
+		const fallback = remainingForOrigin.at(-1);
+		if (fallback) nextActiveByOrigin[origin] = fallback;
+		else delete nextActiveByOrigin[origin];
+	}
+	if (sessionId in nextActiveByOrigin) {
+		activeByOriginChanged = true;
+		delete nextActiveByOrigin[sessionId];
+	}
+	if (activeByOriginChanged) {
+		set(sideChatActiveByOriginAtom, nextActiveByOrigin);
+	}
+
+	const preferredByOrigin = get(sideChatPreferredOpenByOriginAtom);
+	let preferredChanged = false;
+	const nextPreferredByOrigin = { ...preferredByOrigin };
+	if (origin && remainingForOrigin.length === 0 && origin in nextPreferredByOrigin) {
+		preferredChanged = true;
+		delete nextPreferredByOrigin[origin];
+	}
+	if (sessionId in nextPreferredByOrigin) {
+		preferredChanged = true;
+		delete nextPreferredByOrigin[sessionId];
+	}
+	if (preferredChanged) {
+		set(sideChatPreferredOpenByOriginAtom, nextPreferredByOrigin);
+	}
+
 	const pending = get(sideChatPendingContextByIdAtom);
 	if (sessionId in pending) {
 		const next = { ...pending };

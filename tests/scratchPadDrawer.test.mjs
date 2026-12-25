@@ -223,13 +223,13 @@ test("scratch pad keyboard shortcut stays global, Escape respects consumed event
 test("scratch pad renders only inside DrawerSurface and is included in drawer restoration", () => {
 	const app = rendererAppSource;
 	const surface = readFileSync("src/renderer/src/components/workspace/DrawerSurface.tsx", "utf8");
-	const panels = readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8");
+	const tabsModel = readFileSync("src/renderer/src/utils/rightSidebarTabs.ts", "utf8");
 	// 作用域由 App 从设置 + 当前项目计算后注入；workspace 继续提供抽屉可见性控制。
 	assert.match(app, /useScratchPad\(\{\s*\.\.\.workspace,\s*scope: scratchPadScope\s*\}\)/);
 	assert.match(app, /settings\.scratchPadScope === "project"/);
-	assert.match(app, /<DrawerSurface\s[^>]*scratchPad=\{scratchPad\}/);
+	assert.match(app, /<DrawerSurface\b[\s\S]*?scratchPad=\{scratchPad\}/);
 	assert.doesNotMatch(app, /<ScratchPadOverlay/);
 	assert.match(surface, /drawer\s*===\s*"scratchPad"\s*&&\s*!drawerCollapsed/);
 	assert.match(surface, /<ScratchPadDrawer\s+controller=\{scratchPad\}/);
-	assert.match(panels, /const\s+validPanels\s*=\s*\[[^\]]*"scratchPad"/);
+	assert.match(tabsModel, /PERSISTABLE_DRAWER_PANELS[\s\S]*?"scratchPad"/);
 });

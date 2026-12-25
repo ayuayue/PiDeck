@@ -89,6 +89,8 @@ test("update 可以把普通会话收进侧边任务面板", async () => {
 // 一旦有人换成第二套聊天实现、或忘了抑制 promote，侧边任务就会开始往主区弹 Tab。
 const panel = readFileSync("src/renderer/src/components/workspace/SideTaskPanel.tsx", "utf8");
 const drawer = readFileSync("src/renderer/src/components/workspace/DrawerSurface.tsx", "utf8");
+const tabAssembly = readFileSync("src/renderer/src/components/workspace/rightSidebarTabAssembly.tsx", "utf8");
+const tabsModel = readFileSync("src/renderer/src/utils/rightSidebarTabs.ts", "utf8");
 const workspaceHook = readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8");
 const tabsMenu = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
 const sidebarMenu = readFileSync("src/renderer/src/components/sidebar/SidebarContent.tsx", "utf8");
@@ -102,11 +104,11 @@ test("侧边任务面板复用 ChatSessionPane 并抑制主区 Tab 晋升", () =
 });
 
 test("sideTask 注册为抽屉面板，有任务时才进抽屉活动栏", () => {
-	assert.match(workspaceHook, /"sideTask"/);
+	assert.match(tabsModel, /"sideTask"/);
 	assert.match(drawer, /drawer === "sideTask"/);
 	assert.match(drawer, /<SideTaskPanel/);
 	// 一条任务都没有时不在活动栏挂空 tab，但面板已打开时要保留出口（否则关不掉）
-	assert.match(app, /sideTasks\.ids\.length > 0 \|\| drawer === "sideTask"/);
+	assert.match(tabAssembly, /sideTasks\.ids\.length > 0 \|\| (?:input\.)?drawer === "sideTask"/);
 });
 
 test("两处会话菜单都接「新建侧边任务」入口", () => {

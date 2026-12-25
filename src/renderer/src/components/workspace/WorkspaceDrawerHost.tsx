@@ -96,20 +96,15 @@ export function WorkspaceDrawerHost(props: WorkspaceDrawerHostProps) {
 						    （壁纸模式窗口控件背景透明，重叠会叠出更深的双线）。
 						    原生标题栏下 --window-drag-height 为 0，元素不占高也不画线；simple 模式
 						    没有 40px 标题栏行，同样不画线（见 styles/tailwind.css 的 workspace-titlebar）。 */}
-						<div className="relative h-[var(--window-drag-height)] shrink-0 bg-bg-page workspace-titlebar:mr-[var(--window-controls-width)] workspace-titlebar:border-b workspace-titlebar:border-border/40">
-							{/* 抽屉开关落在标题栏这一行、贴住抽屉左边界（用户要求与分栏竖线对齐，2026-10）。
-							    z 必须高于 .window-drag-layer 的 900：顶栏整条是窗口拖拽热区，压不过它的按钮
-							    收不到点击（.session-tabs-bar 用 930 是同一原因）；-webkit-app-region:no-drag
-							    只把这一小块退出拖拽区，顶栏其余部分仍可拖窗。
-							    原生标题栏下本行高度为 0，按钮由活动栏左端的 .drawer-rail-close 兜底显示。 */}
+						<div className="relative z-[905] flex h-[var(--window-drag-height)] min-h-10 min-w-0 shrink-0 items-center overflow-hidden border-b border-border/40 bg-bg-page [-webkit-app-region:drag] mr-[var(--window-controls-width,0px)] workspace-titlebar:mr-[var(--window-controls-width)] workspace-titlebar:border-b workspace-titlebar:border-border/40">
 							{props.onClose && (
-								<div className="absolute top-1/2 left-2 z-[905] hidden -translate-y-1/2 workspace-titlebar:block">
+								<div className="hidden shrink-0 pl-2 workspace-titlebar:block">
 									<Button
 										data-close-action={!props.pinned ? "true" : undefined}
 										type="button"
 										variant="ghost"
 										size="icon"
-										className="drawer-titlebar-close size-8 shrink-0 text-text-secondary [-webkit-app-region:no-drag] hover:text-text-primary"
+										className="drawer-titlebar-close size-7 shrink-0 text-text-secondary [-webkit-app-region:no-drag] hover:text-text-primary"
 										title={t("app.closeDrawer")}
 										aria-label={t("app.closeDrawer")}
 										onClick={props.onClose}
@@ -118,9 +113,9 @@ export function WorkspaceDrawerHost(props: WorkspaceDrawerHostProps) {
 									</Button>
 								</div>
 							)}
+							{open && props.rail}
 						</div>
 						<div className="drawer-content-frame flex min-h-0 flex-1 flex-col overflow-hidden">
-							{open && props.rail}
 							<div
 								className={switchingPanel && visiblePanel !== "browser" ? "flex min-h-0 flex-1 flex-col overflow-hidden animate-pideck-drawer-switch" : "flex min-h-0 flex-1 flex-col overflow-hidden"}
 								onAnimationEnd={(event) => {

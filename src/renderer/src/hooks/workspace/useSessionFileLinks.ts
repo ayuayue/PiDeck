@@ -129,9 +129,8 @@ export function useSessionFileLinks({ activeAgent, activeProject, projects, curr
 		[activeAgent?.cwd, activeProject?.id, activeProject?.path, projects, currentSessionId, openSessionFilePath, requestExternalPathOpen, showToast, t],
 	);
 
-	// 工具抽屉（files/git/browser）的统一切换语义：当前面板已展开 → 关闭；
-	// 其余情况打开/切到目标面板。outline 浮动按钮与抽屉活动栏共用同一套语义，
-	// 保证两个入口行为一致。注意必须放在 gitDrawerDiff 依赖之后。
+	// 工具抽屉切换语义：在统一多 Tab 右侧边栏里，激活目标面板（files 额外做展开目录自愈/静默刷新）；
+	// 已是当前激活面板时再点外部入口保持打开语义的 toggle，只在明确关闭或点 tab × 时收起。
 	const handleToolDrawerAction = useCallback(
 		(panel: WorkspaceDrawerPanel) => {
 			if (workspace.drawer === panel && !workspace.drawerCollapsed) {
@@ -139,19 +138,14 @@ export function useSessionFileLinks({ activeAgent, activeProject, projects, curr
 					closeGitDiff();
 					return;
 				}
-				workspace.closeDrawer();
-			} else if (panel === "files" && activeProjectId) {
-				// 打开文件抽屉时先做一次「展开目录自愈」：若树里存在已展开但 children
-				// 缺失、hasChildren 仍为 true 的目录（代次丢失/加载失败等历史残留），
-				// 按需补拉消掉「加载中...」；返回 false 表示没有需要修复的目录，
-				// 才走一次常规静默 refreshFiles。自愈本身不阻塞抽屉打开。
+				return;
+			}
+			if (panel === "files" && activeProjectId) {
 				void restoreExpandedDirs(activeProjectId).then((repaired) => {
 					if (!repaired) void refreshVisibleFiles(activeProjectId, true);
 				});
-				workspace.openDrawer(panel);
-			} else {
-				workspace.openDrawer(panel);
 			}
+			workspace.openDrawer(panel);
 		},
 		[workspace, gitDrawerDiff, closeGitDiff, activeProjectId, refreshVisibleFiles, restoreExpandedDirs],
 	);

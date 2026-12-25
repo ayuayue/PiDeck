@@ -9,6 +9,7 @@ const typescript = require("typescript");
 
 const host = readFileSync("src/renderer/src/components/workspace/WorkspaceDrawerHost.tsx", "utf8");
 const hook = readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8");
+const tabsModel = readFileSync("src/renderer/src/utils/rightSidebarTabs.ts", "utf8");
 const browser = readFileSync("src/renderer/src/components/workspace/BrowserSurface.tsx", "utf8");
 const external = readFileSync("src/renderer/src/components/workspace/ExternalEditorOverlay.tsx", "utf8");
 
@@ -177,29 +178,29 @@ test("drawer host renders an injected activity rail while open", () => {
 	const rail = readFileSync("src/renderer/src/components/workspace/WorkspaceDrawerRail.tsx", "utf8");
 	const app = rendererAppSource;
 	const shell = readFileSync("src/renderer/src/components/app/AppShell.tsx", "utf8");
-	// rail 组件：水平 tablist + 激活态（pure official：shadcn Button + 下缘指示条）
+	const tabAssembly = readFileSync("src/renderer/src/components/workspace/rightSidebarTabAssembly.tsx", "utf8");
+	// rail 组件：统一多 Tab 横排 tablist + 激活态 + `+` 启动台入口
 	assert.match(rail, /role="tablist"/);
 	assert.match(rail, /aria-orientation="horizontal"/);
-	assert.match(rail, /aria-selected=\{action\.active\}/);
-	assert.match(rail, /from "\.\.\/ui-shadcn\/button"/);
-	assert.match(rail, /variant=\{action\.active \? "secondary" : "ghost"\}/);
+	assert.match(rail, /aria-selected=\{tab\.active\}/);
+	assert.match(rail, /data-testid="drawer-rail-add"/);
+	assert.match(rail, /onToggleLauncher/);
 	// host：打开期间渲染注入的 rail
 	assert.match(host, /rail\?: ReactNode/);
 	assert.match(host, /\{open && props\.rail\}/);
 	// shell：drawerRail 透传
 	assert.match(shell, /drawerRail\?: ReactNode/);
 	assert.match(shell, /rail=\{drawerRail\}/);
-	// App：右侧栏开关只做开/关（不再半折叠）；rail 切换语义仍由 handleToolDrawerAction 承载
-	//（#9 拆分后收口在 useSessionFileLinks；App 只接线）
+	// 右侧栏开关开/关统一收口在 useRightSidebarSessionSync（空态开启动台，关闭保留已开 Tab）
 	const fileLinks = readFileSync("src/renderer/src/hooks/workspace/useSessionFileLinks.ts", "utf8");
+	const sessionSync = readFileSync("src/renderer/src/hooks/workspace/useRightSidebarSessionSync.ts", "utf8");
 	assert.match(fileLinks, /handleToolDrawerAction\s*=\s*useCallback\(\s*\(panel: WorkspaceDrawerPanel\)\s*=>/);
-	assert.match(app, /const toggleRightDrawer = useCallback\(\(\) => \{\n\s*if \(workspace\.drawer\) \{\n\s*workspace\.closeDrawer\(\);/);
-	// 抽屉关闭时点全局开关默认展开概览（不是文件/Git）
-	assert.match(app, /workspace\.openDrawer\("overview"\)/);
-	// 概览 tab 使用仪表盘图标（LayoutList 看起来像列表/文件，不能表达概览）
-	const shellSource = readFileSync("src/renderer/src/components/workbench/WorkbenchShell.tsx", "utf8");
-	const overviewTab = shellSource.slice(shellSource.indexOf('id: "overview"'), shellSource.indexOf('id: "files"'));
-	assert.match(overviewTab, /<LayoutDashboard size=\{16\} \/>/);
+	assert.match(sessionSync, /const toggleRightDrawer = useCallback\(\(\) => \{\s*const current = stateRef\.current;\s*if \(current\.workspace\.drawer && !current\.workspace\.drawerCollapsed\) \{[\s\S]*?current\.workspace\.closeDrawer\(\);/);
+	assert.match(sessionSync, /current\.workspace\.openRightSidebar\(/);
+	assert.match(app, /useRightSidebarSessionSync\(/);
+	// 概览 tab 使用仪表盘图标
+	const overviewBranch = tabAssembly.slice(tabAssembly.indexOf('case "overview":'), tabAssembly.indexOf('case "files":'));
+	assert.match(overviewBranch, /<LayoutDashboard size=\{14\} \/>/);
 });
 
 // 回归：项目上下文水合（null → 首个 projectId）不得重置用户已打开的抽屉；
@@ -239,28 +240,20 @@ test("drawer defaults closed on project load; pin restores per project", () => {
 // closeDrawer/collapseDrawer/openDrawer(其他面板) 全部静默 no-op。
 // 钉住只能恢复显式持久化的 drawerPinned 标志（toggleDrawerPinned 写入）。
 test("hydration never infers the workspace pin from panel membership", () => {
-	assert.match(hook, /restoredPinned = saved\?\.drawerPinned === true && saved\.panel && nextPinnedPanels\.includes\(saved\.panel\)/);
-	assert.doesNotMatch(hook, /restoredPinned = saved\?\.panel && /);
+	assert.match(hook, /restoredPinned = saved\?\.drawerPinned === true && saved\.activePanel && nextOpenPanels\.includes\(saved\.activePanel\)/);
+	assert.doesNotMatch(hook, /restoredPinned = saved\?\.activePanel && /);
 	// 显式钉住要落盘，否则重启后钉住态丢失
-	assert.match(hook, /saveDrawerState\(id, currentDrawer, nextPanels, willPin\)/);
+	assert.match(hook, /saveDrawerState\(id, nextPanels, currentDrawer, willPin\)/);
 	// 读旧存档（无 drawerPinned 字段）必须得到 false，天然向后兼容
-	assert.match(hook, /const drawerPinned = value\.drawerPinned === true/);
+	assert.match(tabsModel, /const drawerPinned = value\.drawerPinned === true/);
 });
 
-// 回归（2026-10 用户反馈「新加 tab 的 remove 错位在加号后面」）：X 按钮必须与
-// 所属 tab 同 Fragment 成组渲染，加号下拉收尾；不得把所有 X 堆在加号后面。
+// 统一多 Tab 栏：每个 tab 自身携带关闭按钮，加号按钮在 tablist 之后收尾。
 test("drawer rail renders each remove button right after its tab", () => {
 	const rail = readFileSync("src/renderer/src/components/workspace/WorkspaceDrawerRail.tsx", "utf8");
-	assert.match(rail, /<Fragment key=\{action\.id\}>/);
-	// X 在 tab 按钮之后、同一个 Fragment 内
-	const fragmentStart = rail.indexOf("<Fragment key={action.id}>");
-	const fragmentEnd = rail.indexOf("</Fragment>", fragmentStart);
-	assert.ok(fragmentStart > -1 && fragmentEnd > fragmentStart, "rail 应以 Fragment 按 tab 分组渲染");
-	assert.match(rail.slice(fragmentStart, fragmentEnd), /drawer-rail-remove/);
-	// 加号下拉在所有 tab 分组之后收尾（remove 不再出现在加号之后）
-	assert.ok(rail.indexOf("drawer-rail-remove") < rail.indexOf("<Plus size={16} />"), "remove 按钮应紧跟各自 tab，位于加号之前");
-	// 常驻 tab（files/git，canRemove=false）不渲染 X
-	assert.match(rail, /action\.canRemove && action\.pinned && action\.onTogglePinned \?/);
+	assert.match(rail, /props\.tabs\.map\(\(tab\) =>/);
+	assert.match(rail, /role="tab-close"/);
+	assert.ok(rail.indexOf('role="tab-close"') < rail.indexOf('data-testid="drawer-rail-add"'), "close button must render inside its tab before the trailing + button");
 });
 
 // 回归（点叉无法关闭 tab / 最后 tab 不收起侧边栏）：

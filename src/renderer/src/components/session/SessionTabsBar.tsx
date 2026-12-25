@@ -153,6 +153,8 @@ export type SessionTabsBarProps = {
 	/** 右侧抽屉总开关：打开/关闭整块右侧面板（活动栏在抽屉内、系统按钮下方）。 */
 	onToggleDrawer?: () => void;
 	drawerOpen?: boolean;
+	/** 当前主会话在右侧边栏内隐藏的侧边提问数量（收起态给开关按钮挂轻提示点）。 */
+	drawerBadgeCount?: number;
 	/** 左侧栏已收起时，在 Tab 栏左侧提供展开入口（替代浮动按钮）。 */
 	listCollapsed?: boolean;
 	onToggleListCollapsed?: () => void;
@@ -783,8 +785,9 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 				<div className="session-tabs-actions flex shrink-0 items-center gap-1 border-l border-border/30 pl-1">
 					{props.actions}
 					{props.onToggleDrawer && !props.drawerOpen ? (
-						<Button type="button" variant="ghost" size="icon-sm" className="header-drawer-toggle size-7" title={t("app.openDrawer")} aria-label={t("app.openDrawer")} onClick={props.onToggleDrawer}>
+						<Button type="button" variant="ghost" size="icon-sm" className="header-drawer-toggle relative size-7" title={t("app.openDrawer")} aria-label={t("app.openDrawer")} onClick={props.onToggleDrawer}>
 							<PanelRight className="size-3.5" aria-hidden="true" />
+							{(props.drawerBadgeCount ?? 0) > 0 ? <span data-testid="drawer-toggle-badge" aria-hidden="true" className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary" /> : null}
 						</Button>
 					) : null}
 				</div>

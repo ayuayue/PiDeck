@@ -1,11 +1,13 @@
-import { Activity, FolderOpen, GitBranch, Globe, History, LayoutDashboard, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
+import { useAtomValue, useSetAtom } from "jotai";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { isRemoteProject } from "../../../../shared/projectLocation";
 import type { AgentTab, AppInfo, AppSettings, Project, SessionRecord } from "../../../../shared/types";
+import { rightSidebarQuickBarPrefsAtom, toggleQuickBarPanelAtom } from "../../atoms/right-sidebar-atoms";
 import { desktopApi as api } from "../../desktopApi";
 import type { useDrawerPorts } from "../../hooks/useDrawerPorts";
 import type { useQuickTask } from "../../hooks/useQuickTask";
 import type { useScratchPad } from "../../hooks/useScratchPad";
+import type { SideChatController } from "../../hooks/useSideChat";
 import type { SideTaskController } from "../../hooks/useSideTasks";
 import type { useSessionHistoryMutations } from "../../hooks/useSessionHistoryMutations";
 import type { useSessionFileLinks } from "../../hooks/workspace/useSessionFileLinks";
@@ -21,7 +23,9 @@ import { ChatSessionPane } from "../session/ChatSessionPane";
 import { FileLinkBaseProvider } from "../session/FileLinkBase";
 import { SessionPaneServicesProvider, type SessionPaneServices } from "../session/SessionPaneServices";
 import { DrawerSurface } from "../workspace/DrawerSurface";
+import { RightSidebarLauncher } from "../workspace/RightSidebarLauncher";
 import { WorkspaceDrawerRail } from "../workspace/WorkspaceDrawerRail";
+import { buildRightSidebarLauncherItems, buildRightSidebarTabs, getAvailableRightSidebarPanels } from "../workspace/rightSidebarTabAssembly";
 
 type DrawerWorkspace = ReturnType<typeof useWorkspacePanels>;
 type DrawerPorts = ReturnType<typeof useDrawerPorts>;
@@ -39,6 +43,7 @@ type WorkbenchDrawerSlot = {
 	drawerPorts: DrawerPorts;
 	scratchPad: ScratchPadController;
 	sideTasks: SideTaskController;
+	sideChat: SideChatController;
 	forkAtEntry: SessionHistoryMutations["forkAtEntry"];
 };
 
@@ -105,23 +110,58 @@ export interface WorkbenchShellProps {
 }
 
 /**
- * 工作台外壳装配层：身份绑定 + 三形态外壳 + 右栏（活动栏 / 抽屉内容 / 会话状态下半区）。
+ * 工作台外壳装配层：身份绑定 + 三形态外壳 + 统一多 Tab 右侧边栏（Tab 栏 / 启动台 / 抽屉内容）。
  *
  * 只搬结构不持状态：状态与 handler 全部留在 App，经 identity / chrome / events 三组注入。
- * DOM 层级、条件渲染顺序与原 App 内联版本逐字一致（含 mini-overlay 与 quickTask 两个 compact 分支）。
  */
 export function WorkbenchShell({ identity, chrome, events, children, rootDialogs }: WorkbenchShellProps) {
 	const { activeAgent, activeProject, activeProjectId, currentSession, currentSessionId, projects, settings, appInfo } = identity;
 	const { simpleMode, listCollapsed, listWidth, drawer: drawerSlot, panes, rewindSupported, rpcLogTabTargetAgentId } = chrome;
-	const { workspace, drawer, drawerCollapsed, drawerWidth, drawerPorts, scratchPad, sideTasks, forkAtEntry } = drawerSlot;
+	const { workspace, drawer, drawerCollapsed, drawerWidth, drawerPorts, scratchPad, sideTasks, sideChat, forkAtEntry } = drawerSlot;
 	const { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth, sidebarContentNode, chatPaneContentNode } = panes;
 	const { showToast, setListCollapsed, setListWidth, setDrawerCollapsed, setDrawerWidth, toggleListCollapsed, toggleRightDrawer, handleToolDrawerAction, focusSessionPane, createSessionDraftWithTab, openSidebarSessionByIdWithTab } = events;
 	// 远端项目的根：远端项目没有本机 path，文件链接的基准与身份只能取 `locator.remotePath`。
 	const activeRemoteRoot = activeProject !== undefined && isRemoteProject(activeProject) ? activeProject.locator.remotePath : undefined;
 
+	const availablePanels = getAvailableRightSidebarPanels({
+		enableGit: settings.enableGitManagement,
+		activeProjectId,
+		rewindSupported,
+		rpcLogTabTargetAgentId,
+		hasSideTasks: sideTasks.ids.length > 0,
+		drawer,
+	});
+	const quickBarPrefs = useAtomValue(rightSidebarQuickBarPrefsAtom);
+	const toggleQuickBarPanel = useSetAtom(toggleQuickBarPanelAtom);
+	const rightSidebarInput = {
+		drawer,
+		openPanels: workspace.openPanels,
+		enableGit: settings.enableGitManagement,
+		activeProjectId,
+		rewindSupported,
+		rpcLogTabTargetAgentId,
+		sideChat,
+		sideTasks,
+		scratchPadOpen: scratchPad.isOpen,
+		onActivatePanel: workspace.activateDrawerPanel,
+		onClosePanelTab: (panel: Parameters<typeof workspace.closeDrawerTab>[0]) => workspace.closeDrawerTab(panel, sideChat.ids, availablePanels),
+		onOpenRpcLog: (agentId: string) => {
+			if (workspace.drawer === "rpcLog" && !workspace.drawerCollapsed) workspace.closeRpcLogPanel();
+			else workspace.openRpcLogPanel(agentId);
+		},
+		onCloseRpcLog: workspace.closeRpcLogPanel,
+		onOpenFiles: () => handleToolDrawerAction("files"),
+		onCreateSideTask: () => {
+			if (activeProjectId) void sideTasks.create({ projectId: activeProjectId });
+		},
+		pinnedQuickPanels: quickBarPrefs.panels,
+		onToggleQuickPanel: toggleQuickBarPanel,
+	};
+	const drawerTabs = buildRightSidebarTabs(rightSidebarInput);
+	const launcherItems = buildRightSidebarLauncherItems(rightSidebarInput);
+
 	return (
 		// 非会话静态区域使用当前焦点作为兜底；每个 SessionRuntimeInjector 会用本栏 cwd/project 覆盖。
-		// 远端项目没有本机 path：项目根用 remotePath 兜底，否则相对路径解析不出基准。
 		<FileLinkBaseProvider baseDir={activeAgent?.cwd ?? activeProject?.path ?? activeRemoteRoot} projectId={activeProject?.id} projectRoot={activeProject?.path} remoteRoot={activeRemoteRoot} sessionId={currentSessionId}>
 			<>
 				<WallpaperVideoLayer settings={settings} />
@@ -129,7 +169,6 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 				<AppShell
 					simpleShell={simpleMode}
 					compactContent={
-						// 极简浮窗模式：渲染当前活跃会话（不是 quickTask）
 						new URLSearchParams(window.location.search).get("mini-overlay") === "1" ? (
 							<MiniOverlaySurface
 								activeProjectId={activeProjectId}
@@ -165,134 +204,7 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 					outlineContentOffset={workbenchContentWidth}
 					sidebarContent={sidebarContentNode}
 					chatPaneContent={chatPaneContentNode}
-					drawerRail={
-						<WorkspaceDrawerRail
-							addLabel={t("drawer.addPanel")}
-							onClose={toggleRightDrawer}
-							actions={[
-								{
-									id: "overview",
-									label: t("drawer.overview"),
-									icon: <LayoutDashboard size={16} />,
-									active: drawer === "overview",
-									pinned: true,
-									onClick: () => handleToolDrawerAction("overview"),
-								},
-								{
-									id: "files",
-									label: t("app.files"),
-									icon: <FolderOpen size={16} />,
-									active: drawer === "files",
-									pinned: true,
-									onClick: () => handleToolDrawerAction("files"),
-								},
-								// 编辑器入口已迁到分屏（SessionTabsBar），右侧抽屉不再提供 editor 面板
-								// Git 面板受设置开关与项目上下文双重门控，与 outline 入口保持一致
-								...(settings.enableGitManagement && activeProjectId
-									? [
-											{
-												id: "git",
-												label: t("drawer.sourceControl"),
-												icon: <GitBranch size={16} />,
-												active: drawer === "git",
-												pinned: true,
-												onClick: () => handleToolDrawerAction("git"),
-											},
-										]
-									: []),
-								// 轨迹固定在内置浏览器前面：有 Git 时是第 3 个（files / git / trajectory / browser）。
-								{
-									id: "trajectory",
-									label: t("session.view.trajectory"),
-									icon: <Activity size={16} />,
-									active: drawer === "trajectory",
-									pinned: workspace.pinnedPanels.includes("trajectory"),
-									canRemove: true,
-									onTogglePinned: () => workspace.toggleDrawerPanelPinned("trajectory"),
-									onClick: () => handleToolDrawerAction("trajectory"),
-								},
-								// 分支树面板：与检查点同口径仅 pi 后端展示；条目树是 pi 会话文件的概念。
-								...(rewindSupported
-									? [
-											{
-												id: "branchTree" as const,
-												label: t("session.branchTree.title"),
-												// 图标用 ListTree 而不是 GitFork：活动栏里 Git 面板已经是 GitBranch，两个 git 系图标并排会认错「分支」入口。
-												icon: <ListTree size={16} />,
-												active: drawer === "branchTree",
-												pinned: workspace.pinnedPanels.includes("branchTree"),
-												canRemove: true,
-												onTogglePinned: () => workspace.toggleDrawerPanelPinned("branchTree"),
-												onClick: () => handleToolDrawerAction("branchTree"),
-											},
-										]
-									: []),
-								// 检查点面板：仅当前会话为 pi 后端时展示（rewind 能力；dsh 暂不声明）。
-								...(rewindSupported
-									? [
-											{
-												id: "rewind" as const,
-												label: t("rewind.title"),
-												icon: <History size={16} />,
-												active: drawer === "rewind",
-												pinned: workspace.pinnedPanels.includes("rewind"),
-												canRemove: true,
-												onTogglePinned: () => workspace.toggleDrawerPanelPinned("rewind"),
-												onClick: () => handleToolDrawerAction("rewind"),
-											},
-										]
-									: []),
-								{
-									id: "browser",
-									label: t("app.browser"),
-									icon: <Globe size={16} />,
-									active: drawer === "browser",
-									pinned: workspace.pinnedPanels.includes("browser"),
-									canRemove: true,
-									onTogglePinned: () => workspace.toggleDrawerPanelPinned("browser"),
-									onClick: () => handleToolDrawerAction("browser"),
-								},
-								// 侧边任务 Tab：点了「新建侧边任务」才出现（面板正打开时也保留，
-								// 否则空态面板会挂在没有归属 tab 的内容上）。
-								...(sideTasks.ids.length > 0 || drawer === "sideTask"
-									? [
-											{
-												id: "sideTask",
-												label: t("sideTask.title"),
-												icon: <Rocket size={16} />,
-												active: drawer === "sideTask",
-												onClick: () => handleToolDrawerAction("sideTask"),
-											},
-										]
-									: []),
-								{
-									id: "scratchPad",
-									label: t("scratchPad.title"),
-									icon: <Pencil size={16} />,
-									active: scratchPad.isOpen,
-									onClick: scratchPad.toggle,
-								},
-								// RPC 日志专属 Tab：默认隐藏，任一存活的 agent 开启记录后才出现
-								//（门控与目标 agent 计算见 rpcLogTabTargetAgentId）。
-								...(rpcLogTabTargetAgentId
-									? [
-											{
-												id: "rpcLog",
-												label: t("drawer.rpcLog"),
-												icon: <ScrollText size={16} />,
-												active: drawer === "rpcLog",
-												onClick: () => {
-													// rpcLog 面板必须绑定 agentId（无 id 的 openDrawer("rpcLog") 会渲染空面板）：
-													// 已展开则点击关闭走还原语义（回到日志打开前的面板），否则切到目标 agent 的日志。
-													if (workspace.drawer === "rpcLog" && !workspace.drawerCollapsed) workspace.closeRpcLogPanel();
-													else workspace.openRpcLogPanel(rpcLogTabTargetAgentId);
-												},
-											},
-										]
-									: []),
-							]}
-						/>
-					}
+					drawerRail={<WorkspaceDrawerRail tabs={drawerTabs} launcherActive={drawer === "launcher"} addLabel={t("drawer.addTab")} emptyTitle={t("drawer.launcherTitle")} onToggleLauncher={workspace.openLauncher} onClose={toggleRightDrawer} />}
 					drawerContent={(visibleDrawerPanel) => (
 						<DrawerSurface
 							overview={{
@@ -314,6 +226,8 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 							rpcLog={drawerPorts.rpcLog}
 							scratchPad={scratchPad}
 							sideTask={{ controller: sideTasks, paneServices: sessionPaneServices }}
+							sideChat={{ controller: sideChat, paneServices: sessionPaneServices }}
+							launcher={<RightSidebarLauncher items={launcherItems} canGoBack={drawerTabs.length > 0} onGoBack={workspace.openLauncher} />}
 							branchTree={{ forkAtEntry: (entryId, fallbackText) => void forkAtEntry(entryId, fallbackText, `branch:${entryId}`) }}
 						/>
 					)}

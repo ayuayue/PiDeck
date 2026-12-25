@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 6aaab306330c6120a772648e40b4f3f73610f6b6924e7da96d7287650814430c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: dd9e308ac952274d6cd0fcb675107920f969785e838f795b5d927bdbff045642（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -4553,7 +4553,30 @@ export const zhTW: Record<TranslationKey, string> = {
 	"drawer.rpcLog": "RPC 日誌",
 	"drawer.expandPanel": "展開右側面板",
 	"drawer.addPanel": "新增常駐面板",
+	"drawer.addTab": "新建標籤頁",
+	"drawer.closeTab": "關閉 {label}",
+	"drawer.quickBarCustomize": "自定義快捷工具欄",
+	"drawer.quickBarShow": "顯示快捷工具欄",
+	"drawer.quickBarPanels": "固定到右上角",
+	"drawer.pinToQuickBar": "固定到右上角",
+	"drawer.unpinFromQuickBar": "從右上角取消固定",
 	"drawer.overview": "概要",
+	"drawer.launcherTitle": "工作區面板",
+	"drawer.launcherSubtitle": "按需開啟右側工具，隨時關閉",
+	"drawer.launcherOpened": "已開啟",
+	"drawer.launcherGroupCore": "常用協作",
+	"drawer.launcherGroupWorkspace": "檔案與程式碼",
+	"drawer.launcherGroupMore": "更多工具",
+	"drawer.launcherDesc.browser": "預覽網頁與本地文件",
+	"drawer.launcherDesc.scratchPad": "隨手記錄想法與待辦草稿",
+	"drawer.launcherDesc.overview": "上下文用量、待辦與子代理狀態",
+	"drawer.launcherDesc.files": "瀏覽和搜尋當前專案檔案",
+	"drawer.launcherDesc.git": "檢視變更、暫存並提交",
+	"drawer.launcherDesc.trajectory": "回看會話執行步驟與耗時",
+	"drawer.launcherDesc.branchTree": "瀏覽和分叉會話訊息樹",
+	"drawer.launcherDesc.rewind": "檢視檢查點並回退對話",
+	"drawer.launcherDesc.sideTask": "新開一條臨時對話，不打擾主會話",
+	"drawer.launcherDesc.rpcLog": "檢視即時 RPC 通訊日誌",
 	"sideTask.title": "側邊任務",
 	"sideTask.create": "新建側邊任務",
 	"sideTask.empty": "暫無側邊任務",
