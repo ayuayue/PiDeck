@@ -49,13 +49,13 @@ const toolMessage = (id, meta, extra = {}) => ({
 	...extra,
 });
 
-test("无会话时概要页显示头图与空态说明，不渲染分组", () => {
+test("无会话时概要页显示极简空态说明，不渲染分组与冗余副标题", () => {
 	const html = renderOverview();
 	assert.match(html, /data-testid="session-overview-panel"/);
-	assert.match(html, /sessionOverview\.eyebrow/);
 	assert.match(html, /sessionOverview\.title/);
-	assert.match(html, /sessionOverview\.subtitle/);
 	assert.match(html, /sessionOverview\.noSession/);
+	assert.doesNotMatch(html, /sessionOverview\.eyebrow/);
+	assert.doesNotMatch(html, /sessionOverview\.subtitle/);
 	assert.doesNotMatch(html, /sessionOverview\.directory/);
 });
 
@@ -80,9 +80,14 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 	for (const key of ["sessionOverview.directory", "sessionOverview.context", "sessionOverview.todo", "sessionOverview.subagents", "sessionOverview.background"]) {
 		assert.match(html, new RegExp(key), key);
 	}
-	assert.match(html, /sessionOverview\.title/);
-	assert.match(html, /sessionOverview\.subtitle/);
 	assert.match(html, /当前会话/);
+	assert.match(html, /Test Model/);
+	assert.match(html, />dev</);
+	assert.match(html, /role="progressbar"/);
+	assert.match(html, /aria-valuenow="78"/);
+	assert.match(html, />78%</);
+	assert.doesNotMatch(html, /sessionOverview\.eyebrow/, "有会话时顶部直出会话身份，不重复抽屉 tab 标题");
+	assert.doesNotMatch(html, /sessionOverview\.subtitle/);
 	assert.match(html, /D:\/project\/github\/pi-desktop/);
 	assert.match(html, /D:\/project\/java\/T6\/\.pi\/sessions\/s1\.jsonl/);
 	assert.equal((html.match(/aria-label="sessionOverview\.openDir[^"]*"/g) ?? []).length, 1, "项目目录可一键打开");
