@@ -1403,7 +1403,6 @@ export const enUS: Record<TranslationKey, string> = {
 	"sessionTodo.dismiss": "Dismiss todos",
 	// Subagent strip (pi three-source merge + DSH listDshSubagents)
 	"sessionSubagents.title": "Subagents",
-	"sessionSubagents.loading": "Loading…",
 	"sessionSubagents.empty": "No subagents in this session",
 	"sessionSubagents.emptyActive": "No subagents in current session",
 	"sessionSubagents.notInstalled": "pi-subagents plugin not detected.",

@@ -1397,7 +1397,6 @@ export const zhCN = {
 	"sessionTodo.dismiss": "关闭待办",
 	// 子代理横栏（pi 三源 + DSH listDshSubagents 兼容）
 	"sessionSubagents.title": "子代理",
-	"sessionSubagents.loading": "加载中…",
 	"sessionSubagents.empty": "本会话暂无子代理",
 	"sessionSubagents.emptyActive": "当前会话暂无子代理",
 	"sessionSubagents.notInstalled": "未检测到 pi-subagents 插件。",

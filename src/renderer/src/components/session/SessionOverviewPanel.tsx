@@ -276,7 +276,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 									))}
 								</ul>
 							) : (
-								<p className="text-micro text-text-tertiary">{subagents.loading ? t("sessionSubagents.loading") : runtime ? t("sessionSubagents.empty") : t("sessionOverview.subagentsWait")}</p>
+								<p className="text-micro text-text-tertiary">{runtime ? t("sessionSubagents.empty") : t("sessionOverview.subagentsWait")}</p>
 							)}
 						</OverviewSection>
 

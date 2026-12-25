@@ -29,7 +29,7 @@ function renderOverview({ records = {}, runtimes = {}, messages = [], props = {}
 				todoWidgetsToItems: () => [],
 				useSessionTodoSources: () => [],
 			},
-			"./SessionSubagentsStrip": { useSessionSubagentList: () => ({ isDsh: false, agentId: undefined, entries: [], dshEntries: [], total: 0, running: 0, hasAcpEntries: false, loading: false }) },
+			"./SessionSubagentsStrip": { useSessionSubagentList: () => ({ isDsh: false, agentId: undefined, entries: [], dshEntries: [], total: 0, running: 0, hasAcpEntries: false, loading: true }) },
 			"./SessionContextMeter": { contextOccupancy: (state) => (state?.contextPercent != null ? { percent: state.contextPercent, usedTokens: state.contextTokens, contextWindow: state.contextWindow } : null), formatTokens: (value) => `${value}` },
 			"./TimelineFormat": { formatPercent: (value) => String(Math.round(value)) },
 			"./LiveDuration": { LiveDuration: () => null },
@@ -97,6 +97,7 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 	assert.doesNotMatch(html, /sessionOverview\.emptyBackground/);
 	assert.match(html, /sessionTodo\.empty/);
 	assert.match(html, /sessionSubagents\.empty/);
+	assert.doesNotMatch(html, /sessionSubagents\.loading/, "概览子代理空态不闪「加载中…」");
 });
 
 test("未启动时给出等待刷新提示，并展示已加载消息数作为部分指标", () => {
