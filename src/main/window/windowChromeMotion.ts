@@ -15,8 +15,12 @@ export type WindowRect = {
 export const WINDOW_CHROME_MOTION_MS = 200;
 export const WINDOW_CHROME_MOTION_STEPS = 8;
 
-export function shouldAnimateWindowChrome(input: { e2e: boolean; platform: string }): boolean {
-	if (input.e2e) return false;
+/**
+ * 原生 Wayland 不动画：客户端不能定位窗口，尺寸变更要等合成器异步确认。
+ * minimize() 可能抢在「恢复原尺寸」生效之前，窗口就留在动画末帧的位置和最小尺寸（#765）。
+ */
+export function shouldAnimateWindowChrome(input: { e2e: boolean; platform: string; nativeWayland: boolean }): boolean {
+	if (input.e2e || input.nativeWayland) return false;
 	return input.platform === "win32" || input.platform === "linux";
 }
 
