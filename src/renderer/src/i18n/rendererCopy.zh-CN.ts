@@ -1460,6 +1460,7 @@ export const zhCN = {
 	"sessionOverview.background": "后台任务",
 	"sessionOverview.emptyBackground": "暂无后台任务",
 	"sessionOverview.moreCount": "还有 {count} 项",
+	"sessionOverview.collapse": "收起",
 	"sessionOverview.projectDir": "项目目录",
 	"sessionOverview.sessionDir": "会话文件",
 	"sessionOverview.sessionDirUnavailable": "会话文件暂不可用",

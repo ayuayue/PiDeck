@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 9b8394f7a1dac3e1ba29a820fdc7e3413eaa2922ac1ab8552441f3b45b12cb0b（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 48efbd075246690f5e5b4ad49cc7641ba456670ac8b0753e08ffe723a859bca2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1467,6 +1467,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionOverview.background": "後臺任務",
 	"sessionOverview.emptyBackground": "暫無後臺任務",
 	"sessionOverview.moreCount": "還有 {count} 項",
+	"sessionOverview.collapse": "收起",
 	"sessionOverview.projectDir": "專案目錄",
 	"sessionOverview.sessionDir": "會話檔案",
 	"sessionOverview.sessionDirUnavailable": "會話檔案暫不可用",

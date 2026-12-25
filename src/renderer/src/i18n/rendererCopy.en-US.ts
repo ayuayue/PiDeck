@@ -1466,6 +1466,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"sessionOverview.background": "Background tasks",
 	"sessionOverview.emptyBackground": "No background tasks",
 	"sessionOverview.moreCount": "{count} more",
+	"sessionOverview.collapse": "Collapse",
 	"sessionOverview.projectDir": "Project",
 	"sessionOverview.sessionDir": "Session file",
 	"sessionOverview.sessionDirUnavailable": "Session file unavailable",

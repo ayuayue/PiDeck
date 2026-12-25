@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Provider, atom, createStore } from "jotai";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function renderOverview({ records = {}, runtimes = {}, messages = [], props = {} } = {}) {
+function renderOverview({ records = {}, runtimes = {}, messages = [], todoItems = [], subagents = [], props = {} } = {}) {
 	const recordsAtom = atom(records);
 	const runtimesAtom = atom(runtimes);
 	const messageList = typeof messages === "number" ? new Array(messages).fill({}) : messages;
@@ -26,10 +26,10 @@ function renderOverview({ records = {}, runtimes = {}, messages = [], props = {}
 			"./SessionTodoStrip": {
 				TodoItemRow: ({ item }) => createElement("li", null, item.title),
 				progressLabel: (items) => `todo-progress:${items.length}`,
-				todoWidgetsToItems: () => [],
+				todoWidgetsToItems: () => todoItems,
 				useSessionTodoSources: () => [],
 			},
-			"./SessionSubagentsStrip": { useSessionSubagentList: () => ({ isDsh: false, agentId: undefined, entries: [], dshEntries: [], total: 0, running: 0, hasAcpEntries: false, loading: true }) },
+			"./SessionSubagentsStrip": { useSessionSubagentList: () => ({ isDsh: false, agentId: undefined, entries: subagents, dshEntries: [], total: subagents.length, running: 0, hasAcpEntries: false, loading: true }) },
 			"./SessionContextMeter": { contextOccupancy: (state) => (state?.contextPercent != null ? { percent: state.contextPercent, usedTokens: state.contextTokens, contextWindow: state.contextWindow } : null), formatTokens: (value) => `${value}` },
 			"./TimelineFormat": { formatPercent: (value) => String(Math.round(value)) },
 			"./LiveDuration": { LiveDuration: () => null },
@@ -137,4 +137,25 @@ test("超长后台命令只显示一次并限制在单行截断容器内，滚�
 	const escaped = command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	assert.equal((html.match(new RegExp(`>${escaped}<`, "g")) ?? []).length, 1, "命令与说明重复时不重复渲染");
 	assert.match(html, new RegExp(`title="${escaped}"[^>]*>${escaped}<`));
+});
+
+test("待办、子代理、后台任务超出预览上限时各自给出「还有 N 项」展开入口且默认隐藏剩余项", () => {
+	const todoItems = Array.from({ length: 6 }, (_, index) => ({ id: `todo-${index}`, title: `待办项-${index}`, status: "pending" }));
+	const subagents = Array.from({ length: 5 }, (_, index) => ({ id: `sub-${index}`, description: `子代理-${index}`, type: "explore", status: "completed" }));
+	const messages = Array.from({ length: 8 }, (_, index) => toolMessage(`bg-${index}`, { toolName: "bash", status: "done", args: { command: `cmd-${index}`, run_in_background: true }, startedAt: 100 + index }));
+	const html = renderOverview({
+		records: { s1: { id: "s1", projectId: "p1", title: "当前会话", status: "active", updatedAt: 100 } },
+		runtimes: { s1: { runtimeGeneration: 1, status: "running", updatedAt: 100, state: {} } },
+		todoItems,
+		subagents,
+		messages,
+		props: { sessionId: "s1", activeProject: { id: "p1", name: "pi-desktop", path: "D:/project/github/pi-desktop" }, enableGit: true },
+	});
+	assert.equal((html.match(/sessionOverview\.moreCount:/g) ?? []).length, 3, "三组都有「还有 N 项」入口");
+	assert.match(html, /sessionOverview\.moreCount:2/, "待办 6-4=2");
+	assert.match(html, /sessionOverview\.moreCount:2/, "子代理 5-3=2");
+	assert.match(html, /sessionOverview\.moreCount:2/, "后台任务 8-6=2");
+	assert.doesNotMatch(html, /待办项-4/);
+	assert.doesNotMatch(html, /子代理-3/);
+	assert.doesNotMatch(html, /cmd-0/, "按开始时间倒序后最旧两条应被折叠");
 });

@@ -1,6 +1,6 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useAtomValue } from "jotai";
-import { Bot, Copy, Cpu, ExternalLink, FileText, FolderOpen, Gauge, GitBranch, LayoutDashboard, ListChecks, MessageSquareText, Network, Radar, Search, SquarePen, Terminal, Wrench } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, Copy, Cpu, ExternalLink, FileText, FolderOpen, Gauge, GitBranch, LayoutDashboard, ListChecks, MessageSquareText, Network, Radar, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { sessionMessageCacheBySessionIdAtomFamily, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../../atoms";
 import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
@@ -45,6 +45,17 @@ function OverviewSection(props: { icon: ReactNode; title: string; badge?: ReactN
 
 function OverviewCountBadge(props: { children: ReactNode }) {
 	return <span className="shrink-0 rounded-full bg-bg-muted px-1.5 py-0.5 text-micro leading-none tabular-nums text-text-tertiary">{props.children}</span>;
+}
+
+type OverviewExpandableGroup = "todo" | "subagents" | "background";
+
+function OverviewMoreButton(props: { remaining: number; expanded: boolean; onClick: () => void }) {
+	return (
+		<button type="button" className="flex min-w-0 items-center gap-0.5 self-start rounded px-0.5 py-0.5 text-micro text-text-tertiary transition-colors hover:text-text-primary" onClick={props.onClick}>
+			{props.expanded ? <ChevronUp size={11} aria-hidden="true" /> : <ChevronDown size={11} aria-hidden="true" />}
+			<span>{props.expanded ? t("sessionOverview.collapse") : t("sessionOverview.moreCount", { count: props.remaining })}</span>
+		</button>
+	);
 }
 
 function overviewToolIcon(toolName: string): ReactNode {
@@ -112,21 +123,37 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 	const subagents = useSessionSubagentList(sessionId ?? "");
 	const occupancy = contextOccupancy(runtime?.state);
 	const teamTasks = runtime?.backend === "dsh" ? runtime.state?.dshTeam?.tasks : undefined;
+	// 展开态按 sessionId 区分，切会话不继承展开状态；用 key 字符串记账，不额外起 effect。
+	const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
+	const isExpanded = (group: OverviewExpandableGroup) => expandedKeys.has(`${sessionId ?? ""}:${group}`);
+	const toggleGroup = (group: OverviewExpandableGroup) => {
+		const key = `${sessionId ?? ""}:${group}`;
+		setExpandedKeys((prev) => {
+			const next = new Set(prev);
+			if (next.has(key)) next.delete(key);
+			else next.add(key);
+			return next;
+		});
+	};
+	const todoExpanded = isExpanded("todo");
+	const subagentsExpanded = isExpanded("subagents");
+	const backgroundExpanded = isExpanded("background");
 	const toolActivity = useMemo(
 		() =>
 			collectOverviewToolActivities({
 				messages,
 				live: Boolean(runtime),
 				teamTasks,
-				limit: TOOL_ACTIVITY_PREVIEW_LIMIT,
+				limit: backgroundExpanded ? Number.MAX_SAFE_INTEGER : TOOL_ACTIVITY_PREVIEW_LIMIT,
 			}),
-		[messages, runtime, teamTasks],
+		[messages, runtime, teamTasks, backgroundExpanded],
 	);
 	const sessionFile = resolveOverviewSessionFile(record, runtime);
-	const subagentPreview = useMemo(() => {
+	const subagentRows = useMemo(() => {
 		const rows = subagents.isDsh ? subagents.dshEntries.map((entry) => ({ id: entry.id, label: entry.label || entry.id, status: entry.activity === "running" ? "running" : "inactive" })) : subagents.entries.map((entry) => ({ id: entry.id, label: entry.description || entry.type, status: entry.status }));
-		return rows.sort((a, b) => Number(isOverviewActiveStatus(b.status)) - Number(isOverviewActiveStatus(a.status))).slice(0, SUBAGENT_PREVIEW_LIMIT);
+		return rows.sort((a, b) => Number(isOverviewActiveStatus(b.status)) - Number(isOverviewActiveStatus(a.status)));
 	}, [subagents]);
+	const subagentPreview = subagentsExpanded ? subagentRows : subagentRows.slice(0, SUBAGENT_PREVIEW_LIMIT);
 	const contextTone = occupancy ? overviewContextTone(occupancy.percent) : "normal";
 	const contextBarClass = contextTone === "danger" ? "bg-danger" : contextTone === "warning" ? "bg-warning" : "bg-primary";
 	const sessionTitle = record?.title ?? t("sessionOverview.title");
@@ -155,8 +182,8 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 					<p className="text-control text-text-tertiary">{t("sessionOverview.noSession")}</p>
 				</div>
 			) : (
-				/* scroll-ok: bounded —— 每个分组有硬上限（待办 4 / 子代理 3 / 后台任务 6），不随数据无限增长；
-				   关掉滚动锚定并锁死横向溢出，避免实时耗时/后台任务增删引发视口抽搐。 */
+				/* scroll-ok: bounded —— 默认预览有硬上限（待办 4 / 子代理 3 / 后台任务 6）；
+				   展开全部由用户显式触发，条目数受单会话数据约束。关掉滚动锚定并锁死横向溢出。 */
 				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain [overflow-anchor:none] [scrollbar-gutter:stable]">
 					<div className="flex min-w-0 flex-col gap-2 p-2.5">
 						{(record || modelName) && (
@@ -224,11 +251,11 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 								<div className="flex min-w-0 flex-col gap-1">
 									<p className="truncate text-micro text-text-tertiary">{progressLabel(todoItems)}</p>
 									<ul className="flex min-w-0 flex-col gap-1">
-										{todoItems.slice(0, TODO_PREVIEW_LIMIT).map((item) => (
+										{(todoExpanded ? todoItems : todoItems.slice(0, TODO_PREVIEW_LIMIT)).map((item) => (
 											<TodoItemRow key={item.id} item={item} />
 										))}
 									</ul>
-									{todoItems.length > TODO_PREVIEW_LIMIT && <p className="text-micro text-text-tertiary">{t("sessionOverview.moreCount", { count: todoItems.length - TODO_PREVIEW_LIMIT })}</p>}
+									{todoItems.length > TODO_PREVIEW_LIMIT && <OverviewMoreButton remaining={todoItems.length - TODO_PREVIEW_LIMIT} expanded={todoExpanded} onClick={() => toggleGroup("todo")} />}
 								</div>
 							) : (
 								<p className="text-micro text-text-tertiary">{t("sessionTodo.empty")}</p>
@@ -241,17 +268,20 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 							badge={subagents.running > 0 ? <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-micro leading-none text-warning">{t("sessionStatus.subagentsRunning", { count: subagents.running })}</span> : subagents.total > 0 ? <OverviewCountBadge>{subagents.total}</OverviewCountBadge> : undefined}
 						>
 							{subagentPreview.length > 0 ? (
-								<ul className="flex min-w-0 flex-col gap-1">
-									{subagentPreview.map((entry) => (
-										<li key={entry.id} className="flex min-w-0 items-center gap-1.5 px-0.5 text-control text-text-secondary">
-											<span className={cn("size-1.5 shrink-0 rounded-full", overviewStatusDotClass(entry.status))} aria-hidden="true" />
-											<span className="block min-w-0 flex-1 truncate" title={entry.label}>
-												{entry.label}
-											</span>
-											<span className="shrink-0 text-micro text-text-tertiary">{t(overviewStatusLabelKey(entry.status))}</span>
-										</li>
-									))}
-								</ul>
+								<div className="flex min-w-0 flex-col gap-1">
+									<ul className="flex min-w-0 flex-col gap-1">
+										{subagentPreview.map((entry) => (
+											<li key={entry.id} className="flex min-w-0 items-center gap-1.5 px-0.5 text-control text-text-secondary">
+												<span className={cn("size-1.5 shrink-0 rounded-full", overviewStatusDotClass(entry.status))} aria-hidden="true" />
+												<span className="block min-w-0 flex-1 truncate" title={entry.label}>
+													{entry.label}
+												</span>
+												<span className="shrink-0 text-micro text-text-tertiary">{t(overviewStatusLabelKey(entry.status))}</span>
+											</li>
+										))}
+									</ul>
+									{subagentRows.length > SUBAGENT_PREVIEW_LIMIT && <OverviewMoreButton remaining={subagentRows.length - SUBAGENT_PREVIEW_LIMIT} expanded={subagentsExpanded} onClick={() => toggleGroup("subagents")} />}
+								</div>
 							) : (
 								<p className="text-micro text-text-tertiary">{runtime ? t("sessionSubagents.empty") : t("sessionOverview.subagentsWait")}</p>
 							)}
@@ -272,7 +302,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 											</li>
 										))}
 									</ul>
-									{toolActivity.total > toolActivity.rows.length && <p className="text-micro text-text-tertiary">{t("sessionOverview.moreCount", { count: toolActivity.total - toolActivity.rows.length })}</p>}
+									{toolActivity.total > TOOL_ACTIVITY_PREVIEW_LIMIT && <OverviewMoreButton remaining={toolActivity.total - TOOL_ACTIVITY_PREVIEW_LIMIT} expanded={backgroundExpanded} onClick={() => toggleGroup("background")} />}
 								</div>
 							) : (
 								<p className="text-micro text-text-tertiary">{t("sessionOverview.emptyBackground")}</p>
