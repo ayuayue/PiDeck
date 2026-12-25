@@ -240,3 +240,8 @@ nsh-app/
 - **M1.21 会话内查找与定位**：
   - **前端**：`ChatView.tsx` 新增 `SessionFindBar`（搜索输入框、命中计数、上一个/下一个、清空、关闭；历史未全部加载时提示仅搜索已加载消息）与会话头部「在会话中查找」按钮；搜索状态用 `linkedSignal` 随会话/视图重置，匹配仅统计用户文本与助手 text 块（不含思考与工具输出）；`AppShell.tsx` 注册 `mod+f` 开关查找条，`CommandPalette.tsx` 在会话视图新增「在当前会话中查找」；`Timeline.tsx` 导出 `searchableMessageText`，为每条消息记录 `onLayout` 偏移，当前命中变化时滚动到该消息并将用户气泡/助手正文以 warning 色高亮，搜索期间自动跟随暂停且不显示「回到最新」；`workbench.ts` 新增 `chatSearchOpen` 并在切换/新建会话时关闭。
   - **测试/验证**：`nsh check` 通过；`Features.test.tsx` 覆盖 Ctrl+F 打开、输入「继续」得到 `1 / 2`、下一个/上一个切换、清空后「无匹配」、关闭按钮、头部搜索按钮与 Ctrl+F 再次关闭；全量 `node scripts/test.mjs` 通过（Rust 39 passed / 5 ignored，UI/E2E 16/16）。
+- **M1.22 组件、图标与动效升级（界面美化）**：
+  - **主题与基础件**：`ui/theme.ts` 与 `nsh.json` 同步新增靛蓝品牌令牌（`brand/brandHover/onBrand/brandSoft/brandBorder`，浅色 `#4f46e5` / 深色 `#818cf8`）、统一过渡 `EASE_OUT` 与卡片弹簧 `SPRING_SOFT`；`widgets.tsx` 新增 `IconTile`（neutral / brand / solid 三态，直接读取 `props.tone` 保持响应式），`IconButton` 与 `tip` 增加过渡与 Tooltip 入场/退场缩放淡入。
+  - **官方组件与图标**：侧栏范围切换改用 `ToggleGroup` + `Toggle`（品牌实心选中态）；设置分类改用 `Tabs` + `Tab` 原生弹簧指示条，开关改用 `Switch`（滑块 `spring` 位移），更新进度改用 `Progress`；轻提示改用 `Toast` 语义 + `createMotion({ enter: "fadeInUp" })` 入场并增加状态图标瓦片；命令面板与项目/模型/思考选择器补全 Lucide 图标、选中行品牌浅底（`focus:bg-brand-soft`）与勾选态；标题栏、侧栏、会话头部、时间线操作条、抽屉标签与 Composer 统一过渡与品牌焦点色，品牌发送按钮带按压缩放。
+  - **会话体验**：`ChatView.tsx` 头部图标瓦片随视图切换品牌/实心/中性态，来源 chip 使用品牌浅底；`NewSessionHero` 整块 `fadeInUp` 入场，开场建议卡品牌图标瓦片 + 悬停上浮；项目总览主卡品牌化；`Timeline.tsx` 助手头像品牌瓦片、工具与思考折叠箭头 90° 旋转过渡、消息操作按钮品牌悬停；`Composer.tsx` 聚焦时品牌描边 + 3px 柔光环。
+  - **验证**：`nsh check` 通过；全量 `node scripts/test.mjs` 通过（Rust 39 passed / 5 ignored，UI/E2E 16/16）；真实窗口截图核对浅色/深色下的项目总览、活动范围、新会话 Hero、会话页、设置弹窗与命令面板，无错位与残影。
