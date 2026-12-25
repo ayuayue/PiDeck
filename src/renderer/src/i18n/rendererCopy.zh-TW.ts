@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 5cacb734cfae8f00e544b8b75e2145f28747a942c644f6f6af990c912c2bd6d5（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: df62d98606d9039a524332f8aa2f16f9043e4cf64c3b42e86e954b456cbdb1e8（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1459,7 +1459,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionStatus.subagentsRunning": "{count} 個執行中",
 	"sessionOverview.title": "會話概覽",
 	"sessionOverview.eyebrow": "概覽",
-	"sessionOverview.subtitle": "目錄、上下文、待辦、子代理與後臺執行一屏看清",
+	"sessionOverview.subtitle": "當前會話狀態一覽",
 	"sessionOverview.noSession": "開啟或新建會話後顯示概覽",
 	"sessionOverview.directory": "目錄",
 	"sessionOverview.context": "上下文",

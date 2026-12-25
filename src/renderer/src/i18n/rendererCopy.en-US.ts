@@ -1458,7 +1458,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"sessionStatus.subagentsRunning": "{count} running",
 	"sessionOverview.title": "Session at a glance",
 	"sessionOverview.eyebrow": "Overview",
-	"sessionOverview.subtitle": "Directory, context, todos, subagents, and background work in one place",
+	"sessionOverview.subtitle": "Current session status at a glance",
 	"sessionOverview.noSession": "Open or create a session to see its overview",
 	"sessionOverview.directory": "Directory",
 	"sessionOverview.context": "Context",

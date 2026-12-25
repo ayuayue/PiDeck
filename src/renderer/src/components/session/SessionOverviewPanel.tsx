@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAtomValue } from "jotai";
 import { Bot, Copy, Cpu, ExternalLink, FileText, FolderOpen, Gauge, GitBranch, LayoutDashboard, ListChecks, MessageSquareText, Network, Radar, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { sessionMessageCacheBySessionIdAtomFamily, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../../atoms";
@@ -12,8 +12,8 @@ import { SessionBackendMark } from "./SessionSourceBadge";
 import { useSessionSubagentList } from "./SessionSubagentsStrip";
 import { TodoItemRow, progressLabel, todoWidgetsToItems, useSessionTodoSources } from "./SessionTodoStrip";
 import { formatPercent } from "./TimelineFormat";
-import { LiveDuration } from "./LiveDuration";
-import { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionDirectory, todoProgressBadge } from "./sessionOverviewModel";
+import { useSessionPaneActive } from "./sessionPaneActive";
+import { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionDirectory, todoProgressBadge, type OverviewToolActivity } from "./sessionOverviewModel";
 
 const TODO_PREVIEW_LIMIT = 4;
 const SUBAGENT_PREVIEW_LIMIT = 3;
@@ -31,15 +31,15 @@ export type SessionOverviewPanelProps = {
 
 function OverviewSection(props: { icon: ReactNode; title: string; badge?: ReactNode; children: ReactNode }) {
 	return (
-		<section className="rounded-xl border border-border-subtle bg-bg-panel px-3 py-2.5">
-			<div className="flex items-center gap-2.5">
-				<span className="grid size-6 shrink-0 place-items-center rounded-md bg-bg-muted text-text-tertiary" aria-hidden="true">
+		<section className="min-w-0 max-w-full rounded-lg border border-border-subtle bg-bg-panel px-2.5 py-2">
+			<div className="flex min-w-0 items-center gap-1.5 border-b border-border-subtle/70 pb-1.5">
+				<span className="shrink-0 text-text-tertiary" aria-hidden="true">
 					{props.icon}
 				</span>
-				<h3 className="min-w-0 flex-1 truncate text-caption font-semibold text-text-secondary">{props.title}</h3>
+				<h3 className="min-w-0 flex-1 truncate text-micro font-medium text-text-secondary">{props.title}</h3>
 				{props.badge}
 			</div>
-			<div className="mt-2.5">{props.children}</div>
+			<div className="mt-2 min-w-0">{props.children}</div>
 		</section>
 	);
 }
@@ -50,12 +50,34 @@ function OverviewCountBadge(props: { children: ReactNode }) {
 
 function overviewToolIcon(toolName: string): ReactNode {
 	const key = toolName.toLowerCase();
-	if (key.includes("bash") || key.includes("shell") || key.includes("terminal") || key.includes("powershell")) return <Terminal size={13} />;
-	if (key.includes("read") || key.includes("view")) return <FileText size={13} />;
-	if (key.includes("write") || key.includes("edit") || key.includes("patch")) return <SquarePen size={13} />;
-	if (key.includes("grep") || key.includes("search")) return <Search size={13} />;
-	if (key.includes("task") || key.includes("agent") || key.includes("subagent")) return <Network size={13} />;
-	return <Wrench size={13} />;
+	if (key.includes("bash") || key.includes("shell") || key.includes("terminal") || key.includes("powershell")) return <Terminal size={12} />;
+	if (key.includes("read") || key.includes("view")) return <FileText size={12} />;
+	if (key.includes("write") || key.includes("edit") || key.includes("patch")) return <SquarePen size={12} />;
+	if (key.includes("grep") || key.includes("search")) return <Search size={12} />;
+	if (key.includes("task") || key.includes("agent") || key.includes("subagent")) return <Network size={12} />;
+	return <Wrench size={12} />;
+}
+
+/** 概览是摘要，不需要 100ms 秒表；1s 粒度且 inactive 栏不跑定时器，避免布局频繁抖动。 */
+function OverviewElapsed(props: { startedAt: number }) {
+	const [now, setNow] = useState(() => Date.now());
+	const active = useSessionPaneActive();
+	useEffect(() => {
+		if (!active) return;
+		setNow(Date.now());
+		const timer = window.setInterval(() => setNow(Date.now()), 1000);
+		return () => window.clearInterval(timer);
+	}, [active]);
+	const seconds = Math.max(0, Math.floor((now - props.startedAt) / 1000));
+	return <>{seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${seconds % 60}s`}</>;
+}
+
+/** 命令本身已作主标题时不再重复展示同一句 description。 */
+function hasDistinctDetail(activity: OverviewToolActivity): boolean {
+	if (!activity.detail || activity.detail === "in_progress") return false;
+	const title = activity.title.toLowerCase();
+	const detail = activity.detail.toLowerCase();
+	return detail !== title && !title.includes(detail) && !detail.includes(title);
 }
 
 function PathRow(props: { label: string; path: string; showToast?: (message: string, duration?: number) => void }) {
@@ -73,15 +95,15 @@ function PathRow(props: { label: string; path: string; showToast?: (message: str
 		});
 	};
 	return (
-		<div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-border-subtle/60 bg-bg-muted/25 px-2 py-1.5">
+		<div className="flex min-w-0 w-full items-center gap-1 rounded-md bg-bg-muted/60 px-1.5 py-1">
 			<span className="shrink-0 text-micro text-text-tertiary">{props.label}</span>
-			<span className="min-w-0 flex-1 truncate font-mono text-micro text-text-secondary" title={props.path}>
+			<span className="block min-w-0 flex-1 truncate font-mono text-micro text-text-secondary" title={props.path}>
 				{props.path}
 			</span>
-			<Button type="button" variant="ghost" size="icon-xs" className="size-6 shrink-0 rounded-md text-text-tertiary hover:text-text-primary" title={t("common.copy")} aria-label={`${t("common.copy")} ${props.label}`} onClick={() => void copy()}>
+			<Button type="button" variant="ghost" size="icon-xs" className="size-5 shrink-0 rounded text-text-tertiary hover:text-text-primary" title={t("common.copy")} aria-label={`${t("common.copy")} ${props.label}`} onClick={() => void copy()}>
 				<Copy size={11} aria-hidden="true" />
 			</Button>
-			<Button type="button" variant="ghost" size="icon-xs" className="size-6 shrink-0 rounded-md text-text-tertiary hover:text-text-primary" title={t("sessionOverview.openDir")} aria-label={`${t("sessionOverview.openDir")} ${props.label}`} onClick={open}>
+			<Button type="button" variant="ghost" size="icon-xs" className="size-5 shrink-0 rounded text-text-tertiary hover:text-text-primary" title={t("sessionOverview.openDir")} aria-label={`${t("sessionOverview.openDir")} ${props.label}`} onClick={open}>
 				<ExternalLink size={11} aria-hidden="true" />
 			</Button>
 		</div>
@@ -90,8 +112,8 @@ function PathRow(props: { label: string; path: string; showToast?: (message: str
 
 /**
  * 右侧抽屉首个 tab「概要」：把分散在目录 / 上下文 / 待办 / 子代理 / 后台任务里的
- * 关键信息收在一屏，顶部给出清晰的页面身份与当前会话上下文，分组卡片统一排版，
- * 启动后随 runtime 与消息缓存自动刷新。
+ * 关键信息收在一屏。顶部只保留紧凑身份栏，内容按分组限宽展示，避免长命令撑破抽屉；
+ * 后台任务行高固定、耗时按秒更新，不触发滚动锚定抖动。启动后随 runtime 与消息缓存自动刷新。
  *
  * 后台任务只汇总本会话：正在执行的工具调用、由本会话启动且仍在后台运行的命令
  * （run_in_background / background job / background shell），以及当前会话的进行中团队任务；
@@ -131,42 +153,21 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 	const contextTone = occupancy ? overviewContextTone(occupancy.percent) : "normal";
 	const contextBarClass = contextTone === "danger" ? "bg-danger" : contextTone === "warning" ? "bg-warning" : "bg-primary";
 	const sessionTitle = record?.title ?? t("sessionOverview.title");
+	const modelName = runtime?.state?.modelName;
 
 	return (
-		<div data-testid="session-overview-panel" className="flex h-full min-h-0 flex-col overflow-hidden">
-			<header className="relative shrink-0 overflow-hidden border-b border-border-subtle bg-bg-panel px-4 py-4">
-				<div className="pointer-events-none absolute -top-14 -right-10 size-36 rounded-full bg-accent-soft blur-2xl" aria-hidden="true" />
-				<div className="relative flex items-start gap-3">
-					<span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border-subtle bg-accent-soft text-primary shadow-sm" aria-hidden="true">
-						<LayoutDashboard size={18} />
-					</span>
-					<div className="min-w-0 flex-1">
-						<div className="flex items-start gap-2">
-							<div className="min-w-0 flex-1">
-								<p className="text-micro font-semibold tracking-[0.18em] text-text-tertiary uppercase">{t("sessionOverview.eyebrow")}</p>
-								<h2 className="mt-0.5 truncate text-heading leading-tight font-semibold text-foreground">{t("sessionOverview.title")}</h2>
-							</div>
-							{record && <SessionBackendMark backend={record.backend} className="mt-0.5 h-4 shrink-0" />}
-						</div>
-						<p className="mt-1 text-caption leading-relaxed text-text-secondary">{t("sessionOverview.subtitle")}</p>
-					</div>
+		<div data-testid="session-overview-panel" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+			<header className="shrink-0 border-b border-border-subtle bg-bg-page px-3 py-2">
+				<div className="flex min-w-0 items-center gap-2">
+					<LayoutDashboard size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" />
+					<span className="shrink-0 text-micro font-medium tracking-wide text-text-tertiary uppercase">{t("sessionOverview.eyebrow")}</span>
+					<span className="h-3 w-px shrink-0 bg-border-subtle" aria-hidden="true" />
+					<h2 className="min-w-0 flex-1 truncate text-control font-semibold text-foreground">{t("sessionOverview.title")}</h2>
+					{record && <SessionBackendMark backend={record.backend} className="h-3.5 shrink-0" />}
 				</div>
-				{(record || runtime?.state?.modelName) && (
-					<div className="relative mt-3 flex flex-wrap items-center gap-1.5">
-						{record && (
-							<span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border-subtle bg-bg-panel/80 px-2 py-0.5 text-micro text-text-secondary" title={sessionTitle}>
-								<MessageSquareText size={11} className="shrink-0 text-text-tertiary" aria-hidden="true" />
-								<span className="truncate">{sessionTitle}</span>
-							</span>
-						)}
-						{runtime?.state?.modelName && (
-							<span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border-subtle bg-bg-panel/80 px-2 py-0.5 text-micro text-text-secondary" title={runtime.state.modelName}>
-								<Cpu size={11} className="shrink-0 text-text-tertiary" aria-hidden="true" />
-								<span className="truncate">{runtime.state.modelName}</span>
-							</span>
-						)}
-					</div>
-				)}
+				<p className="mt-0.5 truncate text-micro text-text-tertiary" title={t("sessionOverview.subtitle")}>
+					{t("sessionOverview.subtitle")}
+				</p>
 			</header>
 
 			{!sessionId ? (
@@ -177,43 +178,62 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 					<p className="text-control text-text-tertiary">{t("sessionOverview.noSession")}</p>
 				</div>
 			) : (
-				/* scroll-ok: bounded —— 每个分组有硬上限（待办 4 / 子代理 3 / 后台任务 6），不随数据无限增长。 */
-				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-					<div className="flex flex-col gap-2.5 p-3">
-						<OverviewSection icon={<FolderOpen size={14} />} title={t("sessionOverview.directory")}>
-							<div className="flex flex-col gap-1.5">
-								<div className="flex items-center gap-2 px-0.5">
-									<p className="min-w-0 flex-1 truncate text-control font-medium text-foreground" title={props.activeProject?.name}>
-										{props.activeProject?.name ?? "—"}
-									</p>
-									{props.gitBranch && props.enableGit && (
-										<span className="inline-flex max-w-[120px] shrink-0 items-center gap-1 rounded-full border border-border-subtle bg-bg-muted/50 px-1.5 py-0.5 text-micro text-text-secondary" title={props.gitBranch}>
-											<GitBranch size={11} aria-hidden="true" />
-											<span className="truncate">{props.gitBranch}</span>
-										</span>
-									)}
-								</div>
+				/* scroll-ok: bounded —— 每个分组有硬上限（待办 4 / 子代理 3 / 后台任务 6），不随数据无限增长；
+				   关掉滚动锚定并锁死横向溢出，避免实时耗时/后台任务增删引发视口抽搐。 */
+				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain [overflow-anchor:none] [scrollbar-gutter:stable]">
+					<div className="flex min-w-0 flex-col gap-2 p-2.5">
+						{(record || modelName) && (
+							<div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-panel px-2 py-1.5">
+								<MessageSquareText size={12} className="shrink-0 text-text-tertiary" aria-hidden="true" />
+								<span className="block min-w-0 flex-1 truncate text-control font-medium text-foreground" title={sessionTitle}>
+									{sessionTitle}
+								</span>
+								{modelName && (
+									<span className="inline-flex max-w-[45%] shrink-0 items-center gap-1 rounded bg-bg-muted px-1.5 py-0.5 text-micro text-text-tertiary" title={modelName}>
+										<Cpu size={10} aria-hidden="true" />
+										<span className="block min-w-0 truncate">{modelName}</span>
+									</span>
+								)}
+							</div>
+						)}
+
+						<OverviewSection
+							icon={<FolderOpen size={12} />}
+							title={t("sessionOverview.directory")}
+							badge={
+								props.gitBranch && props.enableGit ? (
+									<span className="inline-flex max-w-[110px] shrink-0 items-center gap-1 rounded-full bg-bg-muted px-1.5 py-0.5 text-micro text-text-secondary" title={props.gitBranch}>
+										<GitBranch size={10} aria-hidden="true" />
+										<span className="block min-w-0 truncate">{props.gitBranch}</span>
+									</span>
+								) : undefined
+							}
+						>
+							<div className="flex min-w-0 flex-col gap-1">
+								<p className="min-w-0 truncate px-0.5 text-control font-medium text-foreground" title={props.activeProject?.name}>
+									{props.activeProject?.name ?? "—"}
+								</p>
 								{props.activeProject?.path && <PathRow label={t("sessionOverview.projectDir")} path={props.activeProject.path} showToast={props.showToast} />}
 								{sessionDir ? <PathRow label={t("sessionOverview.sessionDir")} path={sessionDir} showToast={props.showToast} /> : <p className="px-0.5 text-micro text-text-tertiary">{t("sessionOverview.sessionDirUnavailable")}</p>}
 							</div>
 						</OverviewSection>
 
-						<OverviewSection icon={<Gauge size={14} />} title={t("sessionOverview.context")} badge={occupancy ? <OverviewCountBadge>{formatPercent(occupancy.percent)}%</OverviewCountBadge> : undefined}>
+						<OverviewSection icon={<Gauge size={12} />} title={t("sessionOverview.context")}>
 							{occupancy ? (
-								<div className="flex flex-col gap-2">
-									<div className="flex items-center justify-between gap-2 text-micro text-text-tertiary">
-										<span>{t("sessionContext.used", { percent: formatPercent(occupancy.percent) })}</span>
+								<div className="flex min-w-0 flex-col gap-1.5">
+									<div className="flex min-w-0 items-center justify-between gap-2 text-micro text-text-tertiary">
+										<span className="min-w-0 truncate">{t("sessionContext.used", { percent: formatPercent(occupancy.percent) })}</span>
 										{occupancy.usedTokens != null && occupancy.contextWindow != null ? <span className="shrink-0 tabular-nums">{t("sessionContext.figures", { used: formatTokens(occupancy.usedTokens), window: formatTokens(occupancy.contextWindow) })}</span> : null}
 									</div>
-									<div className="h-2 w-full overflow-hidden rounded-full bg-bg-muted">
+									<div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-muted">
 										<div className={cn("h-full rounded-full", contextBarClass)} style={{ width: `${Math.min(100, Math.max(0, occupancy.percent))}%` }} />
 									</div>
 								</div>
 							) : (
-								<div className="flex flex-col gap-1 text-micro text-text-tertiary">
-									<span>{runtime ? t("sessionContext.unavailable") : t("sessionOverview.contextWait")}</span>
+								<div className="flex min-w-0 flex-col gap-1 text-micro text-text-tertiary">
+									<span className="truncate">{runtime ? t("sessionContext.unavailable") : t("sessionOverview.contextWait")}</span>
 									{loadedMessages > 0 && (
-										<span className="inline-flex items-center gap-1">
+										<span className="inline-flex min-w-0 items-center gap-1">
 											<FileText size={11} aria-hidden="true" />
 											{t("sessionOverview.messagesLoaded", { count: loadedMessages })}
 										</span>
@@ -222,11 +242,11 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 							)}
 						</OverviewSection>
 
-						<OverviewSection icon={<ListChecks size={14} />} title={t("sessionOverview.todo")} badge={todoItems.length > 0 ? <OverviewCountBadge>{todoProgressBadge(todoItems)}</OverviewCountBadge> : undefined}>
+						<OverviewSection icon={<ListChecks size={12} />} title={t("sessionOverview.todo")} badge={todoItems.length > 0 ? <OverviewCountBadge>{todoProgressBadge(todoItems)}</OverviewCountBadge> : undefined}>
 							{todoItems.length > 0 ? (
-								<div className="flex flex-col gap-1.5">
-									<p className="text-micro text-text-tertiary">{progressLabel(todoItems)}</p>
-									<ul className="flex flex-col gap-1.5">
+								<div className="flex min-w-0 flex-col gap-1">
+									<p className="truncate text-micro text-text-tertiary">{progressLabel(todoItems)}</p>
+									<ul className="flex min-w-0 flex-col gap-1">
 										{todoItems.slice(0, TODO_PREVIEW_LIMIT).map((item) => (
 											<TodoItemRow key={item.id} item={item} />
 										))}
@@ -239,16 +259,16 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 						</OverviewSection>
 
 						<OverviewSection
-							icon={<Bot size={14} />}
+							icon={<Bot size={12} />}
 							title={t("sessionOverview.subagents")}
 							badge={subagents.running > 0 ? <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-micro leading-none text-warning">{t("sessionStatus.subagentsRunning", { count: subagents.running })}</span> : subagents.total > 0 ? <OverviewCountBadge>{subagents.total}</OverviewCountBadge> : undefined}
 						>
 							{subagentPreview.length > 0 ? (
-								<ul className="flex flex-col gap-1.5">
+								<ul className="flex min-w-0 flex-col gap-1">
 									{subagentPreview.map((entry) => (
-										<li key={entry.id} className="flex min-w-0 items-center gap-2 px-0.5 text-control text-text-secondary">
+										<li key={entry.id} className="flex min-w-0 items-center gap-1.5 px-0.5 text-control text-text-secondary">
 											<span className={cn("size-1.5 shrink-0 rounded-full", overviewStatusDotClass(entry.status))} aria-hidden="true" />
-											<span className="min-w-0 flex-1 truncate" title={entry.label}>
+											<span className="block min-w-0 flex-1 truncate" title={entry.label}>
 												{entry.label}
 											</span>
 											<span className="shrink-0 text-micro text-text-tertiary">{t(overviewStatusLabelKey(entry.status))}</span>
@@ -260,43 +280,57 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 							)}
 						</OverviewSection>
 
-						<OverviewSection icon={<Radar size={14} />} title={t("sessionOverview.background")} badge={toolActivity.total > 0 ? <OverviewCountBadge>{toolActivity.total}</OverviewCountBadge> : undefined}>
+						<OverviewSection icon={<Radar size={12} />} title={t("sessionOverview.background")} badge={toolActivity.total > 0 ? <OverviewCountBadge>{toolActivity.total}</OverviewCountBadge> : undefined}>
 							{toolActivity.rows.length > 0 ? (
-								<div className="flex flex-col gap-1.5">
-									<ul className="flex flex-col gap-1.5">
+								<div className="flex min-w-0 flex-col gap-1">
+									<ul className="flex min-w-0 flex-col gap-1">
 										{toolActivity.rows.map((activity) => {
 											const kindLabel = activity.kind === "background-command" ? t("sessionOverview.backgroundCommand") : activity.kind === "team-task" ? t("sessionOverview.teamTask") : activity.toolName;
+											const detailVisible = hasDistinctDetail(activity) && !activity.jobId;
 											return (
-												<li key={`${activity.kind}:${activity.id}`} className="flex min-w-0 items-start gap-2 rounded-lg border border-border-subtle/60 bg-bg-muted/25 px-2 py-1.5">
-													<span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border border-border-subtle/60 bg-bg-panel text-text-secondary" aria-hidden="true">
-														{activity.kind === "background-command" ? <Terminal size={13} /> : activity.kind === "team-task" ? <Network size={13} /> : overviewToolIcon(activity.toolName)}
-													</span>
-													<div className="min-w-0 flex-1">
-														<p className={cn("truncate text-micro text-foreground", activity.kind === "background-command" && "font-mono")} title={activity.title}>
+												<li key={`${activity.kind}:${activity.id}`} className="min-w-0 rounded-md bg-bg-muted/60 px-2 py-1.5">
+													<div className="flex min-w-0 items-center gap-1.5">
+														<span className="shrink-0 text-text-tertiary" aria-hidden="true">
+															{activity.kind === "background-command" ? <Terminal size={12} /> : activity.kind === "team-task" ? <Network size={12} /> : overviewToolIcon(activity.toolName)}
+														</span>
+														<span className={cn("block min-w-0 flex-1 truncate text-micro text-foreground", activity.kind === "background-command" && "font-mono")} title={activity.title}>
 															{activity.title}
-														</p>
-														<div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-micro text-text-tertiary">
-															<span className="shrink-0 font-medium text-text-secondary">{kindLabel}</span>
-															<span className="inline-flex shrink-0 items-center gap-1 text-warning">
-																<span className={cn("size-1.5 rounded-full", overviewStatusDotClass("running"))} aria-hidden="true" />
-																{t(overviewStatusLabelKey("running"))}
+														</span>
+														{typeof activity.startedAt === "number" && activity.startedAt > 0 && (
+															<span className="w-10 shrink-0 text-right text-micro tabular-nums text-text-tertiary">
+																<OverviewElapsed startedAt={activity.startedAt} />
 															</span>
-															{activity.jobId && (
-																<span className="min-w-0 truncate font-mono" title={activity.jobId}>
+														)}
+													</div>
+													<div className="mt-0.5 flex min-w-0 items-center gap-1 whitespace-nowrap text-micro text-text-tertiary">
+														<span className={cn("size-1.5 shrink-0 rounded-full", overviewStatusDotClass("running"))} aria-hidden="true" />
+														<span className="shrink-0 text-warning">{t(overviewStatusLabelKey("running"))}</span>
+														<span className="shrink-0 opacity-60" aria-hidden="true">
+															·
+														</span>
+														<span className="block min-w-0 flex-1 truncate" title={kindLabel}>
+															{kindLabel}
+														</span>
+														{activity.jobId && (
+															<>
+																<span className="shrink-0 opacity-60" aria-hidden="true">
+																	·
+																</span>
+																<span className="block min-w-0 max-w-[40%] truncate font-mono" title={activity.jobId}>
 																	{t("sessionOverview.jobId", { id: activity.jobId })}
 																</span>
-															)}
-															{activity.detail && activity.detail !== "in_progress" && (
-																<span className="min-w-0 truncate" title={activity.detail}>
+															</>
+														)}
+														{detailVisible && (
+															<>
+																<span className="shrink-0 opacity-60" aria-hidden="true">
+																	·
+																</span>
+																<span className="block min-w-0 max-w-[40%] truncate" title={activity.detail}>
 																	{activity.detail}
 																</span>
-															)}
-															{typeof activity.startedAt === "number" && activity.startedAt > 0 && (
-																<span className="ml-auto shrink-0 tabular-nums">
-																	<LiveDuration startedAt={activity.startedAt} isStreaming />
-																</span>
-															)}
-														</div>
+															</>
+														)}
 													</div>
 												</li>
 											);

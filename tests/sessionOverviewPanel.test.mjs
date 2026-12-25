@@ -120,3 +120,19 @@ test("没有 runtime 时不把消息里的 running 工具显示成后台任务",
 	assert.match(html, /sessionOverview\.emptyBackground/);
 	assert.doesNotMatch(html, /npm run dev/);
 });
+
+test("超长后台命令只显示一次并限制在单行截断容器内，滚动区不横向溢出也不做滚动锚定", () => {
+	const command = "ls -lh C:/Users/14012/.pi/agent/sessions/~D-project/java/T6-2.0.7.3/.pi/sessions/2026-12-25.jsonl";
+	const html = renderOverview({
+		records: { s1: { id: "s1", projectId: "p1", title: "当前会话", status: "active", updatedAt: 100 } },
+		runtimes: { s1: { runtimeGeneration: 1, status: "running", updatedAt: 100, state: {} } },
+		messages: [toolMessage("bg-long", { toolName: "bash", status: "done", args: { command, description: command, run_in_background: true }, startedAt: 1_000 })],
+		props: { sessionId: "s1", activeProject: { id: "p1", name: "pi-desktop", path: "D:/project/github/pi-desktop" }, enableGit: true },
+	});
+	assert.match(html, /overflow-x-hidden/);
+	assert.match(html, /\[overflow-anchor:none\]/);
+	assert.doesNotMatch(html, /flex-wrap/, "后台任务元信息不允许换行，否则高度随秒表变化触发滚动抽搐");
+	const escaped = command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	assert.equal((html.match(new RegExp(`>${escaped}<`, "g")) ?? []).length, 1, "命令与说明重复时不重复渲染");
+	assert.match(html, new RegExp(`title="${escaped}"[^>]*>${escaped}<`));
+});

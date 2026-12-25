@@ -1452,7 +1452,7 @@ export const zhCN = {
 	"sessionStatus.subagentsRunning": "{count} 个运行中",
 	"sessionOverview.title": "会话概览",
 	"sessionOverview.eyebrow": "概览",
-	"sessionOverview.subtitle": "目录、上下文、待办、子代理与后台运行一屏看清",
+	"sessionOverview.subtitle": "当前会话状态一览",
 	"sessionOverview.noSession": "打开或新建会话后显示概览",
 	"sessionOverview.directory": "目录",
 	"sessionOverview.context": "上下文",
