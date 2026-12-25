@@ -11,6 +11,7 @@ export * from "./types/terminal";
 export * from "./types/feishu";
 export * from "./types/wechat";
 export * from "./types/settings";
+export * from "./types/sessionAutoArchive";
 export * from "./types/remoteAccess";
 export * from "./types/git";
 export * from "./types/prompts";

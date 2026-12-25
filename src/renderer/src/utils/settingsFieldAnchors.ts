@@ -296,6 +296,9 @@ const SETTINGS_ROW_ANCHORS = [
 		labelKey: "settings.idleAgentTimeoutMin",
 		keywords: ["闲置超时", "idle timeout", "多久释放", "闲置时长"],
 	},
+	{ tab: "common", slug: "common-session-auto-archive-enabled", labelKey: "settings.sessionAutoArchiveEnabled", keywords: ["自动归档", "会话归档", "auto archive", "inactive sessions"] },
+	{ tab: "common", slug: "common-session-auto-archive-days", labelKey: "settings.sessionAutoArchiveOlderThanDays", keywords: ["自动归档天数", "未活动阈值", "归档天数", "archive days", "inactivity threshold"] },
+	{ tab: "common", slug: "common-session-auto-archive-exclude-pinned", labelKey: "settings.sessionAutoArchiveExcludePinned", keywords: ["跳过置顶", "置顶会话不归档", "exclude pinned", "pinned sessions"] },
 	{
 		tab: "common",
 		slug: "common-standby-runtime-enabled",

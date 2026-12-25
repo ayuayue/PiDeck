@@ -376,6 +376,7 @@ import { startIdleMemoryTrim } from "./memory/idleMemoryTrim";
 import { IdleAgentReleaser } from "./sessions/IdleAgentReleaser";
 import { VisibleSessionRegistry, VisibleSessionUnion, shouldDeliverLiveStreamToMainWindow } from "./sessions/visibleSessionRegistry";
 import { StaleDraftReaper } from "./sessions/StaleDraftReaper";
+import { startSessionAutoArchiver } from "./startup/sessionAutoArchive";
 import { SessionCommandIpcError } from "./sessions/SessionCommandIpcError";
 import { appendSessionForkSuffix } from "./sessions/sessionForkTitle";
 import { sanitizeAutomaticTitle } from "./sessions/sessionTitleSanitize";
@@ -769,6 +770,7 @@ let remoteProjectTrustService: RemoteProjectTrustService | undefined;
 /** 闲置 agent 自动释放器（内存优化）：whenReady 阶段装配，quit 时 stop */
 let idleAgentReleaser: IdleAgentReleaser | null = null;
 let staleDraftReaper: StaleDraftReaper | null = null;
+let archiveSessionForAuto: ((sessionId: string) => Promise<unknown>) | null = null;
 let codexSessionImporter: CodexSessionImporter;
 let claudeSessionImporter: ClaudeSessionImporter;
 let qoderSessionImporter: QoderSessionImporter;
@@ -3128,7 +3130,10 @@ function registerIpc() {
 		runPinnedRemoteCommand,
 	});
 	const scheduleAcpCatalogRefresh = registerSessionsStack({
-		bindMobileArchives: (actions) => webServiceManager.bindMobileArchives(actions),
+		bindMobileArchives: (actions) => {
+			archiveSessionForAuto = actions.archive;
+			webServiceManager.bindMobileArchives(actions);
+		},
 		// 会话 ↔ 智能体绑定：绑定的会话每次发送注入角色设定（pi 隐藏 agentMessage，
 		// dsh/acp 退化为可见前缀，由 sessionIpc 的 composeAgentInstruction 统一组合）。
 		acpAgentManager,
@@ -4359,6 +4364,7 @@ app
 		);
 		staleDraftReaper.start();
 		quitCleanup.register("stale-draft-reaper", () => staleDraftReaper?.stop());
+		quitCleanup.register("session-auto-archive", startSessionAutoArchiver({ sessionCatalog, sessionRuntimeCoordinator, settingsStore, windowVisibleSessions, appLogger, archiveSession: (id) => archiveSessionForAuto?.(id) ?? Promise.resolve(false), getMainWindow: () => mainWindow }));
 		// 只有 PiDeck 自动命名扩展的专用 marker 才能领取 fresh placeholder。
 		// pi /name、JSONL session_info 与重启 get_state 都不会经过这里，catalog 因而
 		// 始终是侧栏和 Tab 的显示标题权威。
