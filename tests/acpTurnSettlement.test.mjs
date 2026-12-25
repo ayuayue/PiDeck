@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { describeEmptyTurn, emptyTurnRejection, isNativeCommandPrompt, promptResultSnippet, stalledTurnRejection } = loadTsCommonJs("src/main/acp/acpTurnSettlement.ts");
+const { describeEmptyTurn, emptyTurnRejection, isNativeCommandPrompt, promptResultSnippet, resolvePromptDispatch, stalledTurnRejection } = loadTsCommonJs("src/main/acp/acpTurnSettlement.ts");
 
 test("describeEmptyTurn 把 stderr 排在最前,并带上 stopReason/update 统计/通知/响应原文", () => {
 	const details = describeEmptyTurn({
@@ -49,6 +49,17 @@ test("stalledTurnRejection:被看门狗掐断的回合按失败收口(#500)", ()
 	assert.equal(result.debugDetails, "updates=agent_message_chunkx1");
 	assert.match(result.error, /CodeBuddy/);
 	assert.equal(stalledTurnRejection("CodeBuddy").debugDetails, undefined);
+});
+
+test('resolvePromptDispatch: 用户停止在飞时新消息退回队列，而不是撞 "Interrupted by user"', () => {
+	const conn = { isClosed: () => false };
+	const runtime = { conn, turnActive: false, cancelling: true, cancelReason: "user_stop", tool: { name: "CodeBuddy" }, agentInfo: { capabilities: {} } };
+	const rejection = resolvePromptDispatch({ agentId: "a", message: "hello" }, runtime);
+	assert.equal(rejection.rejection.deferral, "abort-in-progress");
+	assert.equal(rejection.rejection.delivery, "rejected");
+	assert.equal(rejection.rejection.accepted, false);
+	// 超时补发 cancel 不是用户主动停止：不得误判为 abort-in-progress
+	assert.equal(resolvePromptDispatch({ agentId: "a", message: "hello" }, { ...runtime, cancelReason: "turn_timeout" }).conn, conn);
 });
 
 test("isNativeCommandPrompt:行首斜杠视为 CLI 原生命令,带图片的按普通 prompt 走(#512)", () => {

@@ -173,9 +173,9 @@ function QueuedPromptRow(props: {
 	onRetract: (sessionId: string, prompt: QueuedPromptSnapshot) => void;
 	onDiscard: (sessionId: string, promptId: string) => void;
 	onChangeBehavior: (sessionId: string, promptId: string, behavior: "steer" | "followUp") => void;
-	/** 立即发送：置顶并马上投递（ACP 忙时由调用方先停当前回合）。
+	/** 立即发送：置顶并马上投递（ACP 忙时由 onStopTurn 停当前回合，再由队列续排）。
 	 *  ACP 没有 steer 通道，该动作渲染在原「加入当前回合」的位置，不再单独加图标。 */
-	onSendNow: (sessionId: string, promptId: string) => void;
+	onSendNow: (sessionId: string, promptId: string, stopTurn?: () => unknown) => void;
 	/** ACP 忙时「立即发送」的前置：结束当前回合，否则协议层只会拒收。 */
 	onStopTurn?: (sessionId: string) => void;
 	/** 行根标签：短列表保持 `ul > li`；虚拟化时行被套进 `<div data-index>`，`li` 的父元素不再是 `ul`（非法 HTML），改走 `div[role=listitem]`。 */
@@ -216,9 +216,9 @@ function QueuedPromptRow(props: {
 			title={sendNowTitle}
 			disabled={!canChangeBehavior || !props.runtimeLive}
 			onClick={() => {
-				// 先停再置顶：停止会同步置「停止后不自动投递」抑制，顺序反了就发不出去。
-				if (stopsTurn) props.onStopTurn?.(props.sessionId);
-				props.onSendNow(props.sessionId, props.prompt.id);
+				// 把「停止」交给队列的 sendQueuedPromptNow 统一编排：先登记停止后要发的意图，
+				// 再 await 停止，避免两次独立调用竞态撞出 "Interrupted by user"。
+				props.onSendNow(props.sessionId, props.prompt.id, stopsTurn ? () => props.onStopTurn?.(props.sessionId) : undefined);
 			}}
 		>
 			<Send size={14} strokeWidth={2} aria-hidden="true" />
@@ -295,7 +295,7 @@ export function QueuedPromptPanel(props: {
 	onRetract: (sessionId: string, prompt: QueuedPromptSnapshot) => void;
 	onDiscard: (sessionId: string, promptId: string) => void;
 	onChangeBehavior: (sessionId: string, promptId: string, behavior: "steer" | "followUp") => void;
-	onSendNow: (sessionId: string, promptId: string) => void;
+	onSendNow: (sessionId: string, promptId: string, stopTurn?: () => unknown) => void;
 	onStopTurn?: (sessionId: string) => void;
 }) {
 	const listId = useId();
