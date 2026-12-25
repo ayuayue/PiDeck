@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -146,6 +149,170 @@ pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
     }))
 }
 
+fn search_score(path_lower: &str, name_lower: &str, tokens: &[&str]) -> Option<i32> {
+    if !tokens.iter().all(|token| path_lower.contains(token)) {
+        return None;
+    }
+    let query = tokens.join(" ");
+    let score = if query.is_empty() {
+        0
+    } else if name_lower.starts_with(&query) {
+        4
+    } else if name_lower.contains(&query) {
+        3
+    } else if path_lower.starts_with(&query) {
+        2
+    } else if path_lower.contains(&query) {
+        1
+    } else {
+        0
+    };
+    Some(score)
+}
+
+#[derive(Clone)]
+struct CachedFile {
+    rel: String,
+    rel_lower: String,
+    name_lower: String,
+    depth: usize,
+}
+
+struct FileIndex {
+    built_at: Instant,
+    files: Vec<CachedFile>,
+}
+
+fn file_index_cache() -> &'static Mutex<HashMap<String, FileIndex>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, FileIndex>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn dir_priority(name: &str) -> i32 {
+    const SOURCE_DIRS: &[&str] = &[
+        "src", "app", "apps", "packages", "crates", "lib", "libs", "docs", "tests", "test", "spec", "e2e",
+        "scripts",
+    ];
+    let lower = name.to_lowercase();
+    if let Some(pos) = SOURCE_DIRS.iter().position(|dir| *dir == lower) {
+        return pos as i32;
+    }
+    if matches!(lower.as_str(), "out" | "dist-runtime" | "coverage") {
+        return 100;
+    }
+    50
+}
+
+/// 扫描项目文件并缓存一小段时间，避免用户连续输入 `@` 查询时反复遍历大仓库。
+/// 源码目录优先、跳过隐藏目录；放在前面的文件更可能进入空查询的默认建议。
+fn build_file_index(root: &Path) -> Vec<CachedFile> {
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    let mut files: Vec<CachedFile> = Vec::new();
+    let mut scanned = 0usize;
+    while let Some((dir, depth)) = stack.pop() {
+        if scanned >= 20_000 || files.len() >= 8_000 {
+            break;
+        }
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        let mut dirs: Vec<(PathBuf, String)> = Vec::new();
+        let mut here: Vec<CachedFile> = Vec::new();
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if is_ignored(&name) {
+                continue;
+            }
+            let Ok(file_type) = entry.file_type() else { continue };
+            if file_type.is_symlink() {
+                continue;
+            }
+            scanned += 1;
+            if scanned > 20_000 {
+                break;
+            }
+            if file_type.is_dir() {
+                if depth < 12 && !name.starts_with('.') {
+                    dirs.push((entry.path(), name));
+                }
+                continue;
+            }
+            if !file_type.is_file() || files.len() + here.len() >= 8_000 {
+                continue;
+            }
+            let path = entry.path();
+            let rel = relative_string(root, &path);
+            let rel_lower = rel.to_lowercase();
+            let name_lower = name.to_lowercase();
+            here.push(CachedFile { rel, rel_lower, name_lower, depth });
+        }
+        here.sort_by(|a, b| a.rel_lower.cmp(&b.rel_lower));
+        files.extend(here);
+        dirs.sort_by(|a, b| {
+            dir_priority(&a.1)
+                .cmp(&dir_priority(&b.1))
+                .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+        });
+        // 栈是后进先出，反向压入才能先访问优先级高的目录。
+        for (path, _) in dirs.into_iter().rev() {
+            stack.push((path, depth + 1));
+        }
+    }
+    files
+}
+
+fn indexed_files(root: &Path) -> Vec<CachedFile> {
+    let key = root.to_string_lossy().to_lowercase();
+    let now = Instant::now();
+    let mut cache = file_index_cache().lock().unwrap();
+    if let Some(entry) = cache.get(&key) {
+        if now.duration_since(entry.built_at) < Duration::from_secs(30) {
+            return entry.files.clone();
+        }
+    }
+    let files = build_file_index(root);
+    if cache.len() >= 16 {
+        cache.clear();
+    }
+    cache.insert(key, FileIndex { built_at: now, files: files.clone() });
+    files
+}
+
+/// 在项目目录内按路径片段搜索文件，用于 Composer 的 `@` 引用建议。
+/// 结果只返回项目内相对路径；忽略常见缓存/依赖目录，并限制扫描量避免大仓库卡顿。
+pub fn search_files(root: &Path, query: &str, limit: usize) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let limit = limit.clamp(1, 50);
+    let query = query.trim().to_lowercase();
+    let tokens: Vec<&str> = query.split_whitespace().filter(|token| !token.is_empty()).collect();
+    let files = indexed_files(root);
+    let mut matches: Vec<(i32, usize, String)> = Vec::new();
+    for file in &files {
+        let Some(score) = search_score(&file.rel_lower, &file.name_lower, &tokens) else { continue };
+        matches.push((score, file.depth, file.rel.clone()));
+    }
+    matches.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.len().cmp(&b.2.len()))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    let items: Vec<Value> = matches
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, rel)| {
+            let full = root.join(&rel);
+            json!({
+                "name": full.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                "path": rel,
+                "isDir": false,
+                "size": full.metadata().map(|m| m.len()).unwrap_or(0),
+            })
+        })
+        .collect();
+    Ok(json!({ "query": query, "items": items }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +341,13 @@ mod tests {
         assert_eq!(file["content"], json!("fn main() {}\n"));
         assert_eq!(file["path"], json!("src/main.rs"));
         assert!(read_file(&root, "../Cargo.toml").is_err());
+
+        let found = search_files(&root, "main", 10).unwrap();
+        let items = found["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["path"], json!("src/main.rs"));
+        let none = search_files(&root, "index.js", 10).unwrap();
+        assert_eq!(none["items"].as_array().unwrap().len(), 0);
         let _ = fs::remove_dir_all(&root);
     }
 }

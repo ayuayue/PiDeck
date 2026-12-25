@@ -5,6 +5,7 @@ import type {
   AcpPresetInfo,
   AcpToolInfo,
   AppSettings,
+  ChatCommandInfo,
   ChatEvent,
   ChatOpenResponse,
   ChatPollResponse,
@@ -303,6 +304,12 @@ const models: ModelInfo[] = [
   { provider: "deepseek", id: "deepseek-v4", name: "DeepSeek V4", reasoning: true },
   { provider: "openai", id: "gpt-5.4", name: "GPT-5.4", reasoning: true },
   { provider: "anthropic", id: "claude-sonnet", name: "Claude Sonnet", reasoning: false },
+];
+
+const commands: ChatCommandInfo[] = [
+  { name: "ctx-wrapup", description: "由上下文扩展执行手动压缩", source: "extension" },
+  { name: "review", description: "审查当前改动", source: "prompt" },
+  { name: "git-commit", description: "生成提交信息", source: "skill" },
 ];
 
 let engineId = 0;
@@ -1246,6 +1253,14 @@ const api: PideckApi = {
       content: text,
     };
   },
+  fileSearch: async (_projectId, query, limit = 12) => {
+    const needle = query.trim().toLowerCase();
+    const items = Object.values(treeByDir)
+      .flat()
+      .filter((entry) => !entry.isDir && (!needle || entry.path.toLowerCase().includes(needle)))
+      .slice(0, limit);
+    return { query, items };
+  },
   gitStatus: async (projectId): Promise<GitStatus> => {
     if (projectId !== "p1") {
       return { isRepo: false, branch: "", files: [], clean: true };
@@ -1360,6 +1375,7 @@ const api: PideckApi = {
       events: [],
       state: snapshot(),
       models,
+      commands,
     };
   },
   chatPoll: async (since): Promise<ChatPollResponse> => {
@@ -1370,6 +1386,7 @@ const api: PideckApi = {
       skipped: false,
       state: snapshot(),
       models,
+      commands,
     };
   },
   chatSend: async (message) => {
@@ -1462,6 +1479,11 @@ const api: PideckApi = {
   chatSetThinking: async (level) => {
     liveState = { ...liveState, thinkingLevel: level };
     return { ok: true, state: snapshot() };
+  },
+  chatCompact: async (customInstructions) => {
+    const text = customInstructions?.trim() ? `上下文已压缩（重点：${customInstructions.trim()}）` : "上下文已压缩";
+    chatEvents = [...chatEvents, { kind: "notice", tone: "info", text }];
+    return { ok: true, compaction: { summary: text } };
   },
   chatSync: async () => ({ state: snapshot() }),
   chatClose: async () => {

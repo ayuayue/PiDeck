@@ -38,7 +38,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   // 新会话发送触发 ACP 权限请求 → 确认卡片 → 允许本次 → 回合继续并结算
   await app.keyboard.press("mod+n");
   await app.waitUntil(() => app.texts().includes("开始一个新会话"));
-  await app.type("text:在 Alpha 里给 pi 发指令…（Enter 发送）", "需要审批");
+  await app.type("text:在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）", "需要审批");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().some((text) => text.includes("需要你的确认")), { timeout: 4000 });
   expect(app.texts()).toContain("写入 README.md");
@@ -422,8 +422,8 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
 
   // 打开会话并触发运行中的审批 → 右键停止回答 → 右键关闭 Agent
   await app.press("label:会话 右键菜单会话");
-  await app.waitUntil(() => app.shows("text:给 pi 发指令…（Enter 发送，Shift+Enter 换行）"), { timeout: 4000 });
-  await app.type("text:给 pi 发指令…（Enter 发送，Shift+Enter 换行）", "需要审批");
+  await app.waitUntil(() => app.shows("text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）"), { timeout: 4000 });
+  await app.type("text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）", "需要审批");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().some((text) => text.includes("需要你的确认")), { timeout: 4000 });
   await openMenu("右键菜单会话");

@@ -1236,6 +1236,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::read_file(&root_path, rel)?.to_string())
         }
+        "files.search" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let query = payload.get("query").and_then(Value::as_str).unwrap_or_default();
+            let limit = payload.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(file_ops::search_files(&root_path, query, limit)?.to_string())
+        }
         "projects.watch" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
             let entry = find_project_entry(root, state_dir, project_id)?;
@@ -1463,6 +1470,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
         }
         "chat.permission" => Ok(acp::respond_permission(&payload)?.to_string()),
+        "chat.compact" => {
+            if current_chat_backend() == "acp" {
+                Err("当前 ACP 后端不支持本地上下文压缩".to_owned())
+            } else {
+                Ok(chat::compact(&payload)?.to_string())
+            }
+        }
         "chat.set_model" => {
             if current_chat_backend() == "acp" {
                 Ok(acp::set_model(&payload)?.to_string())

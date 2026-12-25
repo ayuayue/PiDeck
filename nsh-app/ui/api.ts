@@ -228,6 +228,11 @@ export interface FileTreeResponse {
   truncated: boolean;
 }
 
+export interface FileSearchResponse {
+  query: string;
+  items: FileEntry[];
+}
+
 export interface FileContent {
   path: string;
   name: string;
@@ -302,6 +307,12 @@ export interface ChatEvent {
   [key: string]: unknown;
 }
 
+export interface ChatCommandInfo {
+  name: string;
+  description: string;
+  source: string;
+}
+
 export interface ChatOpenResponse {
   reused: boolean;
   backend?: "pi" | "acp" | string;
@@ -310,6 +321,7 @@ export interface ChatOpenResponse {
   events: ChatEvent[];
   state: ChatState;
   models: ModelInfo[];
+  commands?: ChatCommandInfo[];
 }
 
 export interface AcpToolInfo {
@@ -456,6 +468,7 @@ export interface ChatPollResponse {
   skipped: boolean;
   state: ChatState;
   models: ModelInfo[];
+  commands?: ChatCommandInfo[];
 }
 
 export interface ProjectWatchSignature {
@@ -528,6 +541,7 @@ export interface PideckApi {
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
+  fileSearch(projectId: string, query: string, limit?: number): Promise<FileSearchResponse>;
   projectWatch(projectId: string): Promise<ProjectWatchSignature>;
   terminalShells(): Promise<{ shells: TerminalShellInfo[]; default: string }>;
   terminalList(projectId: string): Promise<{ tabs: TerminalTabInfo[] }>;
@@ -561,6 +575,7 @@ export interface PideckApi {
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
   chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
+  chatCompact(customInstructions?: string): Promise<{ ok: boolean; compaction?: unknown }>;
   chatSync(): Promise<{ state: ChatState }>;
   chatClose(): Promise<{ ok: boolean }>;
   settingsGet(): Promise<SettingsResponse>;
@@ -634,6 +649,8 @@ export const coreApi: PideckApi = {
     }),
   fileTree: (projectId, path = "") => request<FileTreeResponse>("files.tree", { projectId, path }),
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),
+  fileSearch: (projectId, query, limit = 12) =>
+    request<FileSearchResponse>("files.search", { projectId, query, limit }),
   projectWatch: (projectId) => request<ProjectWatchSignature>("projects.watch", { projectId }),
   terminalShells: () => request<{ shells: TerminalShellInfo[]; default: string }>("terminal.shells"),
   terminalList: (projectId) => request<{ tabs: TerminalTabInfo[] }>("terminal.list", { projectId }),
@@ -674,6 +691,10 @@ export const coreApi: PideckApi = {
   chatSetModel: (provider, modelId) =>
     request<{ ok: boolean; state: ChatState }>("chat.set_model", { provider, modelId }),
   chatSetThinking: (level) => request<{ ok: boolean; state: ChatState }>("chat.set_thinking", { level }),
+  chatCompact: (customInstructions) =>
+    request<{ ok: boolean; compaction?: unknown }>("chat.compact", {
+      ...(customInstructions?.trim() ? { customInstructions } : {}),
+    }),
   chatSync: () => request<{ state: ChatState }>("chat.sync"),
   chatClose: () => request<{ ok: boolean }>("chat.close"),
   settingsGet: () => request<SettingsResponse>("settings.get"),

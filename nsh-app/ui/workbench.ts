@@ -2,6 +2,7 @@ import { Clipboard, colorScheme, computed, setColorScheme, signal, type Signal }
 import {
   coreApi,
   type AppInfo,
+  type ChatCommandInfo,
   type ChatEvent,
   type ChatState,
   type FileContent,
@@ -185,6 +186,7 @@ export interface Workbench {
     error: Signal<string>;
     model: Signal<ModelInfo | null>;
     models: Signal<ModelInfo[]>;
+    commands: Signal<ChatCommandInfo[]>;
     thinkingLevel: Signal<string>;
     retry: Signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>;
     sessionFile: Signal<string | null>;
@@ -424,6 +426,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     cursor: signal(0),
     model: signal<ModelInfo | null>(null),
     models: signal<ModelInfo[]>([]),
+    commands: signal<ChatCommandInfo[]>([]),
     thinkingLevel: signal("high"),
     retry: signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>(null),
     sessionFile: signal<string | null>(null),
@@ -1740,6 +1743,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.retry.set(null);
     chat.sessionFile.set(null);
     chat.sessionId.set(null);
+    chat.commands.set([]);
     chat.permission.set(null);
     chat.permissionSending.set(false);
     pendingUserText = null;
@@ -1787,6 +1791,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         chat.engineId.set(res.engineId);
         chat.cursor.set(res.cursor);
         chat.models.set(res.models);
+        chat.commands.set(res.commands ?? []);
         applyChatState(res.state);
         ensurePolling();
         attachedKey = key;
@@ -2237,6 +2242,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (chat.engineId() === null) return;
       if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
       if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
+      if (res.commands && res.commands.length > 0 && chat.commands().length === 0) chat.commands.set(res.commands);
       let settled = false;
       for (const ev of res.events) {
         if (ev.kind === "settled") settled = true;
@@ -2900,6 +2906,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       return;
     }
     if (busy()) return;
+    if (text === "/new") {
+      draft.set("");
+      await startNewSession();
+      return;
+    }
     let targetFile: string | null = null;
     let targetAcp: Session | null = null;
     if (view() === "session") {
@@ -2915,6 +2926,36 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     } else if (view() === "home") {
       // 首页直接输入时按新建会话处理。
       void startNewSession();
+    }
+
+    const compactMatch = text.match(/^\/compact(?:\s+([\s\S]*))?$/);
+    if (compactMatch) {
+      if (view() === "home") {
+        showToast("请先打开一个 pi 会话或直接开始对话，再压缩上下文", "info");
+        return;
+      }
+      if (targetAcp) {
+        showToast("当前 ACP 会话不支持本地上下文压缩", "danger");
+        return;
+      }
+      draft.set("");
+      chat.sending.set(true);
+      const ok = await attachEngine(projectId, targetFile);
+      if (!ok) {
+        chat.sending.set(false);
+        if (!draft()) draft.set(text);
+        return;
+      }
+      try {
+        await api.chatCompact(compactMatch[1]?.trim() || undefined);
+        showToast("上下文压缩已完成", "success");
+      } catch (e) {
+        showToast(`压缩上下文失败：${errorMessage(e)}`, "danger");
+        if (!draft()) draft.set(text);
+      } finally {
+        chat.sending.set(false);
+      }
+      return;
     }
 
     draft.set("");

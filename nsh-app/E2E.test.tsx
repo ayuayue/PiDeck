@@ -237,3 +237,54 @@ e2eTest("命令面板输入过滤后回车执行切换范围与打开设置", as
   await d.waitLabel("关闭设置");
   await d.closeSettings();
 });
+
+e2eTest("Composer 输入斜杠展示内置与扩展命令建议", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  const placeholder = "在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）";
+  await d.type(placeholder, "/");
+  await d.waitText("斜杠命令");
+  await d.waitLabel("使用命令 new");
+  await d.waitLabel("使用命令 compact");
+  await d.waitLabel("使用命令 review");
+  await d.waitLabel("使用命令 ctx-wrapup");
+  await d.key("escape");
+  await d.waitNoText("斜杠命令");
+});
+
+e2eTest("Composer 斜杠命令可筛选并用键盘选中", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  const placeholder = "在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）";
+  await d.type(placeholder, "/rev");
+  await d.waitLabel("使用命令 review");
+  await d.waitNoLabel("使用命令 new");
+  await d.waitNoLabel("使用命令 compact");
+  await d.key("enter");
+  await d.waitNoText("斜杠命令");
+  await d.waitNoLabel("使用命令 review");
+});
+
+e2eTest("Composer /compact 指令交给工作台执行上下文压缩", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  const placeholder = "在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）";
+  await d.type(placeholder, "/compact 聚焦接口");
+  await d.waitNoText("斜杠命令");
+  await d.key("enter");
+  await d.waitIncludes("上下文已压缩（重点：聚焦接口）");
+});
+
+e2eTest("Composer @ 文件引用建议可筛选并插入路径", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  const placeholder = "在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）";
+  await d.type(placeholder, "看看 @READ");
+  await d.waitText("引用文件");
+  await d.waitLabel("引用文件 README.md");
+  await d.waitNoLabel("引用文件 src/main.ts");
+  await d.tap("引用文件 README.md");
+  await d.waitNoText("引用文件");
+  await d.key("enter");
+  await d.waitIncludes("已收到：看看 @README.md");
+});

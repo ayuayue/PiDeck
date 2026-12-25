@@ -499,6 +499,7 @@ struct Engine {
     shared: Arc<Mutex<SharedState>>,
     closed: Arc<AtomicBool>,
     models: Vec<Value>,
+    commands: Vec<Value>,
 }
 
 impl Engine {
@@ -694,6 +695,7 @@ fn spawn_engine(
         shared: shared.clone(),
         closed,
         models: Vec::new(),
+        commands: Vec::new(),
     };
 
     // 启动握手：get_state 失败时给出 stderr 尾部，避免只看到“启动失败”。
@@ -728,6 +730,26 @@ fn spawn_engine(
         })
         .collect();
 
+    // pi 只返回扩展/提示词/技能命令；桌面内置命令（/new、/compact）由前端补齐。
+    let commands: Vec<Value> = engine
+        .request(json!({ "type": "get_commands" }), Duration::from_secs(12))
+        .ok()
+        .and_then(|data| data.get("commands").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|command| {
+            let name = command.get("name").and_then(Value::as_str)?.trim().trim_start_matches('/').to_owned();
+            if name.is_empty() {
+                return None;
+            }
+            Some(json!({
+                "name": name,
+                "description": command.get("description").and_then(Value::as_str).unwrap_or_default(),
+                "source": command.get("source").and_then(Value::as_str).unwrap_or("extension"),
+            }))
+        })
+        .collect();
+
     {
         let mut s = shared.lock().unwrap();
         s.session_file = state.get("sessionFile").and_then(Value::as_str).map(str::to_owned);
@@ -742,6 +764,7 @@ fn spawn_engine(
 
     let mut engine = engine;
     engine.models = models;
+    engine.commands = commands;
     Ok(engine)
 }
 
@@ -800,6 +823,7 @@ pub fn open(body: &Value) -> Result<Value, String> {
                     "events": [],
                     "state": shared.to_json(),
                     "models": engine.models,
+                    "commands": engine.commands,
                 }));
             }
         }
@@ -812,6 +836,7 @@ pub fn open(body: &Value) -> Result<Value, String> {
         (shared.cursor, shared.to_json())
     };
     let models = engine.models.clone();
+    let commands = engine.commands.clone();
     let engine_id = engine.id;
     *engine_slot().lock().unwrap() = Some(engine);
     Ok(json!({
@@ -821,6 +846,7 @@ pub fn open(body: &Value) -> Result<Value, String> {
         "events": [],
         "state": state,
         "models": models,
+        "commands": commands,
     }))
 }
 
@@ -832,6 +858,8 @@ pub fn poll(body: &Value) -> Result<Value, String> {
             "cursor": since,
             "events": [],
             "state": { "status": "idle", "streaming": false },
+            "models": [],
+            "commands": [],
         }));
     };
     let shared = engine.shared.lock().unwrap();
@@ -853,19 +881,21 @@ pub fn poll(body: &Value) -> Result<Value, String> {
         "skipped": skipped,
         "state": shared.to_json(),
         "models": engine.models,
+        "commands": engine.commands,
     }))
 }
 
 pub fn state() -> Result<Value, String> {
     let guard = engine_slot().lock().unwrap();
     let Some(engine) = guard.as_ref() else {
-        return Ok(json!({ "state": { "status": "idle", "streaming": false }, "models": [] }));
+        return Ok(json!({ "state": { "status": "idle", "streaming": false }, "models": [], "commands": [] }));
     };
     let shared = engine.shared.lock().unwrap();
     Ok(json!({
         "cursor": shared.cursor,
         "state": shared.to_json(),
         "models": engine.models,
+        "commands": engine.commands,
     }))
 }
 
@@ -908,6 +938,31 @@ pub fn abort() -> Result<Value, String> {
     };
     engine.request(json!({ "type": "abort" }), Duration::from_secs(20))?;
     Ok(json!({ "ok": true }))
+}
+
+pub fn compact(body: &Value) -> Result<Value, String> {
+    let instructions = body
+        .get("customInstructions")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let guard = engine_slot().lock().unwrap();
+    let Some(engine) = guard.as_ref() else {
+        return Err("还没有打开会话".to_owned());
+    };
+    if !engine.alive() {
+        return Err("pi 进程已退出".to_owned());
+    }
+    if engine.shared.lock().unwrap().streaming {
+        return Err("当前回复尚未结束，无法压缩上下文".to_owned());
+    }
+    let mut command = json!({ "type": "compact" });
+    if let Some(instructions) = instructions {
+        command["customInstructions"] = json!(instructions);
+    }
+    let data = engine.request(command, Duration::from_secs(240))?;
+    Ok(json!({ "ok": true, "compaction": data }))
 }
 
 pub fn set_model(body: &Value) -> Result<Value, String> {

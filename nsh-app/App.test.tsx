@@ -81,7 +81,7 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   expect(app.texts()).toContain("结果");
 
   // 在 Composer 输入并发送，夹具按 pi RPC 事件流回放
-  await app.type("text:给 pi 发指令…（Enter 发送，Shift+Enter 换行）", "只回复 ok");
+  await app.type("text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）", "只回复 ok");
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已收到：只回复 ok。")), { timeout: 5000 });
   expect(app.texts()).toContain("工具读取完成");
