@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: df62d98606d9039a524332f8aa2f16f9043e4cf64c3b42e86e954b456cbdb1e8（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2ae28308b73e5951a2fb7ff866230f30519014c79d3e49cfc309c509dc823c2a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1472,8 +1472,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionOverview.emptyBackground": "暫無執行中的工具或後臺命令",
 	"sessionOverview.moreCount": "還有 {count} 項",
 	"sessionOverview.projectDir": "專案目錄",
-	"sessionOverview.sessionDir": "會話目錄",
-	"sessionOverview.sessionDirUnavailable": "會話目錄暫不可用",
+	"sessionOverview.sessionDir": "會話檔案",
+	"sessionOverview.sessionDirUnavailable": "會話檔案暫不可用",
 	"sessionOverview.openDir": "開啟目錄",
 	"sessionOverview.contextWait": "啟動會話後自動重新整理佔用",
 	"sessionOverview.messagesLoaded": "已載入 {count} 條訊息",

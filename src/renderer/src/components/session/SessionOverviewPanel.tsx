@@ -13,7 +13,7 @@ import { useSessionSubagentList } from "./SessionSubagentsStrip";
 import { TodoItemRow, progressLabel, todoWidgetsToItems, useSessionTodoSources } from "./SessionTodoStrip";
 import { formatPercent } from "./TimelineFormat";
 import { useSessionPaneActive } from "./sessionPaneActive";
-import { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionDirectory, todoProgressBadge, type OverviewToolActivity } from "./sessionOverviewModel";
+import { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionFile, todoProgressBadge, type OverviewToolActivity } from "./sessionOverviewModel";
 
 const TODO_PREVIEW_LIMIT = 4;
 const SUBAGENT_PREVIEW_LIMIT = 3;
@@ -80,7 +80,7 @@ function hasDistinctDetail(activity: OverviewToolActivity): boolean {
 	return detail !== title && !title.includes(detail) && !detail.includes(title);
 }
 
-function PathRow(props: { label: string; path: string; showToast?: (message: string, duration?: number) => void }) {
+function PathRow(props: { label: string; path: string; openLabel?: string; showToast?: (message: string, duration?: number) => void }) {
 	const copy = async () => {
 		try {
 			await desktopApi.clipboard.writeText(props.path);
@@ -103,7 +103,7 @@ function PathRow(props: { label: string; path: string; showToast?: (message: str
 			<Button type="button" variant="ghost" size="icon-xs" className="size-5 shrink-0 rounded text-text-tertiary hover:text-text-primary" title={t("common.copy")} aria-label={`${t("common.copy")} ${props.label}`} onClick={() => void copy()}>
 				<Copy size={11} aria-hidden="true" />
 			</Button>
-			<Button type="button" variant="ghost" size="icon-xs" className="size-5 shrink-0 rounded text-text-tertiary hover:text-text-primary" title={t("sessionOverview.openDir")} aria-label={`${t("sessionOverview.openDir")} ${props.label}`} onClick={open}>
+			<Button type="button" variant="ghost" size="icon-xs" className="size-5 shrink-0 rounded text-text-tertiary hover:text-text-primary" title={props.openLabel ?? t("sessionOverview.openDir")} aria-label={`${props.openLabel ?? t("sessionOverview.openDir")} ${props.label}`} onClick={open}>
 				<ExternalLink size={11} aria-hidden="true" />
 			</Button>
 		</div>
@@ -145,7 +145,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 			}),
 		[messages, runtime, teamTasks],
 	);
-	const sessionDir = resolveOverviewSessionDirectory(record, runtime);
+	const sessionFile = resolveOverviewSessionFile(record, runtime);
 	const subagentPreview = useMemo(() => {
 		const rows = subagents.isDsh ? subagents.dshEntries.map((entry) => ({ id: entry.id, label: entry.label || entry.id, status: entry.activity === "running" ? "running" : "inactive" })) : subagents.entries.map((entry) => ({ id: entry.id, label: entry.description || entry.type, status: entry.status }));
 		return rows.sort((a, b) => Number(isOverviewActiveStatus(b.status)) - Number(isOverviewActiveStatus(a.status))).slice(0, SUBAGENT_PREVIEW_LIMIT);
@@ -214,7 +214,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 									{props.activeProject?.name ?? "—"}
 								</p>
 								{props.activeProject?.path && <PathRow label={t("sessionOverview.projectDir")} path={props.activeProject.path} showToast={props.showToast} />}
-								{sessionDir ? <PathRow label={t("sessionOverview.sessionDir")} path={sessionDir} showToast={props.showToast} /> : <p className="px-0.5 text-micro text-text-tertiary">{t("sessionOverview.sessionDirUnavailable")}</p>}
+								{sessionFile ? <PathRow label={t("sessionOverview.sessionDir")} path={sessionFile} openLabel={t("common.open")} showToast={props.showToast} /> : <p className="px-0.5 text-micro text-text-tertiary">{t("sessionOverview.sessionDirUnavailable")}</p>}
 							</div>
 						</OverviewSection>
 

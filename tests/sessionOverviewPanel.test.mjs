@@ -84,8 +84,9 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 	assert.match(html, /sessionOverview\.subtitle/);
 	assert.match(html, /当前会话/);
 	assert.match(html, /D:\/project\/github\/pi-desktop/);
-	assert.match(html, /D:\/project\/java\/T6\/\.pi\/sessions/);
-	assert.equal((html.match(/aria-label="sessionOverview\.openDir[^"]*"/g) ?? []).length, 2, "项目目录与会话目录都可一键打开");
+	assert.match(html, /D:\/project\/java\/T6\/\.pi\/sessions\/s1\.jsonl/);
+	assert.equal((html.match(/aria-label="sessionOverview\.openDir[^"]*"/g) ?? []).length, 1, "项目目录可一键打开");
+	assert.equal((html.match(/aria-label="common\.open[^"]*"/g) ?? []).length, 1, "会话文件可一键打开");
 	assert.equal((html.match(/aria-label="common\.copy[^"]*"/g) ?? []).length, 2, "项目目录与会话目录都可一键复制");
 	assert.match(html, /sessionContext\.used:78/);
 	assert.match(html, /sessionOverview\.backgroundCommand/);

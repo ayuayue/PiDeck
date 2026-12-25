@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionDirectory, todoProgressBadge } = loadTsCommonJs("src/renderer/src/components/session/sessionOverviewModel.ts");
+const { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionFile, todoProgressBadge } = loadTsCommonJs("src/renderer/src/components/session/sessionOverviewModel.ts");
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -131,9 +131,9 @@ test("上下文色阶与状态映射复用既有语义", () => {
 	assert.equal(todoProgressBadge([{ status: "completed" }, { status: "in-progress" }]), "1/2");
 });
 
-test("会话目录优先取会话文件所在目录，其次取运行时 cwd", () => {
-	assert.equal(resolveOverviewSessionDirectory({ filePath: "D:/project/java/T6/.pi/sessions/s1.jsonl" }, undefined), "D:/project/java/T6/.pi/sessions");
-	assert.equal(resolveOverviewSessionDirectory(undefined, { sessionPath: "C:\\work\\.pi\\sessions\\a.jsonl" }), "C:\\work\\.pi\\sessions");
-	assert.equal(resolveOverviewSessionDirectory(undefined, { cwd: "D:/project/java/T6" }), "D:/project/java/T6");
-	assert.equal(resolveOverviewSessionDirectory(undefined, undefined), undefined);
+test("会话文件优先取运行时 sessionPath，其次取记录 filePath，不回退到 cwd 目录", () => {
+	assert.equal(resolveOverviewSessionFile({ filePath: "D:/project/java/T6/.pi/sessions/s1.jsonl" }, undefined), "D:/project/java/T6/.pi/sessions/s1.jsonl");
+	assert.equal(resolveOverviewSessionFile(undefined, { sessionPath: "C:\\work\\.pi\\sessions\\a.jsonl" }), "C:\\work\\.pi\\sessions\\a.jsonl");
+	assert.equal(resolveOverviewSessionFile(undefined, { cwd: "D:/project/java/T6" }), undefined);
+	assert.equal(resolveOverviewSessionFile(undefined, undefined), undefined);
 });

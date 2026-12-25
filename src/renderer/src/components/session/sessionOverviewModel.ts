@@ -21,11 +21,9 @@ export function todoProgressBadge(items: readonly { status?: string }[]): string
 	return `${done}/${items.length}`;
 }
 
-/** 会话目录：优先取会话文件所在目录，其次取运行时 cwd；ACP/DSH 无本地文件时返回 undefined。 */
-export function resolveOverviewSessionDirectory(record: SessionRecord | undefined, runtime: SessionRuntimeViewState | undefined): string | undefined {
-	const sessionFile = runtime?.sessionPath ?? record?.filePath;
-	if (sessionFile) return sessionFile.replace(/[\\/][^\\/]*$/, "") || undefined;
-	return runtime?.cwd || undefined;
+/** 会话文件：优先取运行时会话文件路径，其次取记录里的 filePath；ACP/DSH 无本地文件时返回 undefined。 */
+export function resolveOverviewSessionFile(record: SessionRecord | undefined, runtime: SessionRuntimeViewState | undefined): string | undefined {
+	return runtime?.sessionPath ?? record?.filePath ?? undefined;
 }
 
 export function isOverviewActiveStatus(status?: string): boolean {
