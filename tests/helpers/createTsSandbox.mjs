@@ -97,6 +97,17 @@ export function createTsSandbox(options = {}) {
 				if (resolved) return load(resolved);
 				throw new Error(`Cannot resolve local module ${specifier} from ${absolutePath}`);
 			}
+			// renderer 的 bundler 别名（electron.vite.config.ts 的 resolve.alias）：ui-shadcn 原语
+			// 统一写 `@/lib/utils`、`@/components/...`，Node 解析不到；stubs 与自定义 resolve 已在上方优先命中。
+			for (const [prefix, root] of [
+				["@renderer/", "src/renderer/src/"],
+				["@shared/", "src/shared/"],
+				["@/", "src/renderer/src/"],
+			]) {
+				if (!specifier.startsWith(prefix)) continue;
+				const aliased = resolveLocalFrom(resolve(process.cwd(), "index.js"), root + specifier.slice(prefix.length));
+				if (aliased) return load(aliased);
+			}
 			// 项目根相对导入（"src/shared/..."，bundler root 语义）：node 解析不到也不是包名
 			const rootResolved = resolveLocalFrom(process.cwd(), specifier);
 			if (rootResolved) return load(rootResolved);

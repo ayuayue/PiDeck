@@ -477,6 +477,8 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 	const [externalEditorsOpen, setExternalEditorsOpen] = useState(false);
 	const [externalEditorsAnchor, setExternalEditorsAnchor] = useState<{ x: number; y: number } | null>(null);
 	const [externalEditorsTargetPath, setExternalEditorsTargetPath] = useState<string | null>(null);
+	// 选择器的目标是项目目录还是单个文件：文件模式下编辑器打开该文件，不显示打开文件管理器入口。
+	const [externalEditorsTargetKind, setExternalEditorsTargetKind] = useState<"project" | "file">("project");
 	const editorRequestRef = useRef(0);
 	const loadExternalEditors = useCallback(async (forProjectId = projectIdRef.current) => {
 		const request = ++editorRequestRef.current;
@@ -487,8 +489,9 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		return next;
 	}, []);
 	const openExternalEditorChooser = useCallback(
-		(projectPath: string, anchor?: { x: number; y: number }) => {
+		(projectPath: string, anchor?: { x: number; y: number }, targetKind: "project" | "file" = "project") => {
 			setExternalEditorsTargetPath(projectPath);
+			setExternalEditorsTargetKind(targetKind);
 			setExternalEditorsAnchor(anchor ?? null);
 			setExternalEditorsOpen(true);
 			void loadExternalEditors();
@@ -500,6 +503,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		setExternalEditorsOpen(false);
 		setExternalEditorsAnchor(null);
 		setExternalEditorsTargetPath(null);
+		setExternalEditorsTargetKind("project");
 	}, []);
 	const externalEditorsTargetPathRef = useRef<string | null>(null);
 	externalEditorsTargetPathRef.current = externalEditorsTargetPath;
@@ -513,6 +517,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		if (request !== editorRequestRef.current || projectIdRef.current !== id) return;
 		setExternalEditorsAnchor(null);
 		setExternalEditorsTargetPath(null);
+		setExternalEditorsTargetKind("project");
 	}, []);
 
 	useEffect(() => {
@@ -522,6 +527,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		setExternalEditorsOpen(false);
 		setExternalEditorsAnchor(null);
 		setExternalEditorsTargetPath(null);
+		setExternalEditorsTargetKind("project");
 	}, [invalidateGitDiff, projectId]);
 
 	return {
@@ -558,6 +564,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		externalEditorsOpen,
 		externalEditorsAnchor,
 		externalEditorsTargetPath,
+		externalEditorsTargetKind,
 		loadExternalEditors,
 		openExternalEditorChooser,
 		closeExternalEditorChooser,

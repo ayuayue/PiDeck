@@ -495,3 +495,32 @@ test("保存被拒绝后展示可读错误并保留编辑内容和dirty，显式
 		viewer.unmount();
 	}
 });
+
+test("预览头部：宿主提供 renderFileActionMenu 时按解析后的目标渲染打开与定位入口", async () => {
+	const seenTargets = [];
+	const viewer = viewerHarness({
+		filePath: "/repo/src/App.ts",
+		renderFileActionMenu: (target) => {
+			seenTargets.push(target);
+			return { type: "locate-menu", props: { target } };
+		},
+	});
+	try {
+		const loadingTree = viewer.render();
+		assert.equal(
+			findElement(loadingTree, (element) => element.type === "locate-menu"),
+			undefined,
+			"加载完成前不渲染目标相关动作",
+		);
+		await viewer.settle();
+		const tree = viewer.render();
+		const menu = findElement(tree, (element) => element.type === "locate-menu");
+		assert.ok(menu, "加载完成后头部应渲染宿主注入的打开与定位菜单");
+		assert.equal(menu.props.target.kind, "local");
+		assert.equal(menu.props.target.ipcPath, "/repo/src/App.ts");
+		assert.equal(menu.props.target.localPath, "/repo/src/App.ts");
+		assert.equal(seenTargets.at(-1).ipcPath, "/repo/src/App.ts");
+	} finally {
+		viewer.unmount();
+	}
+});
