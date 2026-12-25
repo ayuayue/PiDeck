@@ -8,7 +8,7 @@ function harness({ paths, env = {}, registry = "", platform = "win32" }) {
 	const pathModule = platform === "win32" ? win32 : posix;
 	const launches = [];
 	const detector = loadTsCommonJs("src/main/editors/EditorDetector.ts", {
-		globals: { process: { platform, env }, console: { log() {}, error() {} } },
+		globals: { process: { platform, env }, console: { log() {}, error() {}, warn() {} } },
 		stubs: {
 			"node:path": pathModule,
 			"node:fs/promises": {
@@ -34,6 +34,7 @@ function harness({ paths, env = {}, registry = "", platform = "win32" }) {
 					return child;
 				},
 			},
+			"../cua/koffiRuntime": {},
 			"../fs/openPath": {
 				async openSystemPath() {
 					assert.fail("unexpected fallback");
@@ -118,4 +119,22 @@ test("opens a project directly with the detected Winc executable", async () => {
 	assert.equal(editor?.id, "winc");
 	await openProjectInEditor(editor, projectPath);
 	assert.deepEqual(launches, [{ command, args: [projectPath], shell: false }]);
+});
+
+test("Winc cmd launcher resolves to the GUI executable and raises that window", async () => {
+	const command = String.raw`D:\software\winc\bin\winc.cmd`;
+	const guiCommand = String.raw`D:\software\winc\winc.exe`;
+	const projectPath = String.raw`D:\project\t6-front-proxy`;
+	const raised = [];
+	const { openProjectInEditor, launches } = harness({
+		paths: [command, guiCommand],
+		env: { PATH: "" },
+	});
+	await openProjectInEditor({ id: "winc", name: "Winc", command, detectedFrom: "manual" }, projectPath, async (executablePath) => {
+		raised.push(executablePath);
+		return true;
+	});
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(launches, [{ command: guiCommand, args: [projectPath], shell: false }]);
+	assert.deepEqual(raised, [guiCommand]);
 });

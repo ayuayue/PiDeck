@@ -2840,6 +2840,12 @@ select:focus-visible {
   background: color-mix(in srgb, var(--color-success) 16%, transparent);
   color: var(--color-success);
 }
+.editor-logo.openidea {
+  background: color-mix(in srgb, #f97316 16%, transparent);
+}
+.editor-logo.winc {
+  background: color-mix(in srgb, #3b82f6 16%, transparent);
+}
 .chat-header-actions button,
 .panel-action-row button {
   flex: 0 0 auto;

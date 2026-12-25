@@ -3,6 +3,7 @@ import { basename, delimiter, dirname, extname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { clearTimeout, setTimeout } from "node:timers";
 import { openSystemPath } from "../fs/openPath";
+import { raiseEditorWindow } from "./raiseEditorWindow";
 import { SUPPORTED_EXTERNAL_EDITORS, createDefaultExternalEditorSettings, type AppSettings, type ExternalEditor, type ExternalEditorId, type ExternalEditorSettings } from "../../shared/types";
 
 type EditorCandidate = {
@@ -461,7 +462,8 @@ async function resolveLaunchableCommand(command: string): Promise<string | null>
 	// 优先查 bin/<name> 上一级的 Code.exe 等 GUI 主程序,避免走
 	// cmd/start 链。某些环境下 start 对所有程序返回“拒绝访问”。
 	const dir = dirname(command);
-	const guiCandidates = [join(dir, "..", "Code.exe"), join(dir, "..", "Code - Insiders.exe"), join(dir, "..", "VSCodium.exe")];
+	const stem = basename(command, extname(command));
+	const guiCandidates = [join(dir, "..", "Code.exe"), join(dir, "..", "Code - Insiders.exe"), join(dir, "..", "VSCodium.exe"), join(dir, "..", `${stem}.exe`)];
 	for (const candidate of guiCandidates) {
 		if (await exists(candidate)) return candidate;
 	}
@@ -510,7 +512,7 @@ export function editorLaunchSpawnOptions(needsCmd = false): {
 	};
 }
 
-export async function openProjectInEditor(editor: ExternalEditor, projectPath: string) {
+export async function openProjectInEditor(editor: ExternalEditor, projectPath: string, raiseWindow = raiseEditorWindow) {
 	// 防御性解析:即便 listConfiguredExternalEditors 把 stored command 修好了,
 	// 也兜底处理从历史 settings.json 直接传过来的 legacy editor 对象,避免
 	// spawn 走 ENOENT 再回退打开资源管理器。
@@ -558,6 +560,13 @@ export async function openProjectInEditor(editor: ExternalEditor, projectPath: s
 				command,
 			});
 			child.unref();
+			// Winc 是单实例：已有窗口会接走目录后立刻退出启动进程。
+			// 转交成功也不保证窗口到前台，点击本身已给本进程前台权限，启动后自己置前。
+			if (editor.id === "winc") {
+				void raiseWindow(launchCommand).catch((error: unknown) => {
+					console.warn("[EditorDetector] failed to raise editor window", { editorId: editor.id, error });
+				});
+			}
 			resolve();
 		});
 		child.once("exit", (code, signal) => {

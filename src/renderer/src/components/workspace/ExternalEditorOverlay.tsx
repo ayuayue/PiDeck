@@ -8,6 +8,8 @@ const EDITOR_LOGO_URLS: Record<string, string> = {
 	cursor: new URL("../../assets/editors/cursor.png", import.meta.url).href,
 	zed: new URL("../../assets/editors/zed.png", import.meta.url).href,
 	idea: new URL("../../assets/editors/idea.svg", import.meta.url).href,
+	openidea: new URL("../../assets/editors/openidea.png", import.meta.url).href,
+	winc: new URL("../../assets/editors/winc.png", import.meta.url).href,
 	webstorm: new URL("../../assets/editors/webstorm.svg", import.meta.url).href,
 	phpstorm: new URL("../../assets/editors/phpstorm.svg", import.meta.url).href,
 	pycharm: new URL("../../assets/editors/pycharm.svg", import.meta.url).href,
