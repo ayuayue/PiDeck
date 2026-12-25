@@ -21,6 +21,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"linear",
 		"notion",
 		"taskade",
+		"questionpunk",
 		"lark",
 		"dingtalk",
 		"alipay",
@@ -35,6 +36,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"exa",
 		"tavily",
 		"healthvietnam",
+		"openagentforum",
 		"figma",
 		"mint",
 		"qcc",
@@ -49,13 +51,13 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 
 test("auth kind, credential fields, and requiredness are declared consistently", () => {
 	// OAuth 服务：无凭据字段，交给 pi 的 MCP OAuth 登录流。
-	for (const id of ["linear", "notion", "taskade", "sentry", "supabase", "figma", "mint"]) {
+	for (const id of ["linear", "notion", "taskade", "questionpunk", "sentry", "supabase", "figma", "mint"]) {
 		assert.equal(byId[id].auth, "oauth", id);
 		assert.equal(catalogNeedsCredential(byId[id]), false, id);
 		assert.equal(byId[id].credentials, undefined, id);
 	}
 	// 无认证服务（Playwright/Chrome DevTools/12306）：只写传输字段。
-	for (const id of ["playwright", "chrome-devtools", "rail12306", "healthvietnam"]) {
+	for (const id of ["playwright", "chrome-devtools", "rail12306", "healthvietnam", "openagentforum"]) {
 		assert.equal(byId[id].auth, "none", id);
 		assert.equal(byId[id].credentials, undefined, id);
 	}
@@ -126,6 +128,11 @@ test("buildCatalogDefinition writes each credential into its declared target", (
 	// HealthVietnam：免认证远程服务，只写 URL，无多余凭据字段。
 	const healthvietnam = plain(buildCatalogDefinition(byId.healthvietnam, []));
 	assert.deepEqual(healthvietnam, { url: "https://healthvietnam.com/mcp" });
+	// OpenAgentForum：免认证公开只读远程服务，只写 URL，无多余凭据字段。
+	const openagentforum = plain(buildCatalogDefinition(byId.openagentforum, []));
+	assert.deepEqual(openagentforum, { url: "https://openagentforum.com/mcp" });
+	assert.equal(Object.hasOwn(openagentforum, "headers"), false);
+	assert.equal(Object.hasOwn(openagentforum, "env"), false);
 	// Mint：OAuth 远程服务，只写 URL，登录交给 pi 的 MCP OAuth 流程（注册端点接受默认 client_name，无需覆盖）。
 	assert.deepEqual(plain(buildCatalogDefinition(byId.mint, [])), { url: "https://mcp.mint.gg/mcp" });
 	// Brave：只写 BRAVE_API_KEY 环境变量，命令与参数原样来自 base。
@@ -164,7 +171,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	for (const id of branded) assert.ok(ids.has(id), `orphan brand icon: ${id}`);
 	// simple-icons 未收录的服务回退 lucide（官方未收录则不硬造 logo）；钉钉/飞书用 ant-design / 飞书官方 CDN 图形。
 	const fallbacks = [...ids].filter((id) => !branded.has(id)).sort();
-	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "rail12306", "taskade", "tencent-map"]);
+	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "openagentforum", "rail12306", "taskade", "tencent-map"]);
 	// 新增条目必须带官方图形：tavily/exa 用官方 SVG（各自声明原始画板），
 	// 腾讯文档/企查查/百度网盘官方只发位图 → 内联官方 app 图标（data URI）；
 	// piDeck 的 π 标归一到 24 网格，与其它品牌图标同为 14px 满格。
@@ -172,6 +179,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	assert.equal(MCP_BRAND_ICONS.pideck.path, "M0 0H18V12H12V18H6V24H0ZM6 6V12H12V6ZM18 12H24V24H18Z");
 	assert.equal(MCP_BRAND_ICONS.tavily.viewBox, "0 0 55 55");
 	assert.equal(MCP_BRAND_ICONS.exa.viewBox, "0 0 256 256");
+	assert.equal(MCP_BRAND_ICONS.questionpunk.viewBox, "0 0 40 40");
 	for (const id of ["tencent-docs", "baidu-netdisk", "qcc", "baizhi"]) {
 		assert.match(MCP_BRAND_ICONS[id].png ?? "", /^data:image\/png;base64,[A-Za-z0-9+/=]+$/, `${id} inline png`);
 		assert.equal(MCP_BRAND_ICONS[id].path, undefined, `${id} keeps no vector path`);
@@ -238,11 +246,25 @@ test("Figma registers under an allow-listed DCR client name; other OAuth entries
 	// 覆盖值必须同时出现在模板保存与目录定义两条路径上，否则「从模板建」和「从代码建」行为不一致。
 	assert.deepEqual(plain(buildCatalogDefinition(byId.figma, [])), plain(buildCatalogBase(byId.figma)));
 	// 未登记的 OAuth 服务（实测 pi 动态注册均放行）不得被顺手加上 clientName。
-	for (const id of ["sentry", "supabase", "linear", "notion"]) {
+	for (const id of ["sentry", "supabase", "linear", "notion", "questionpunk"]) {
 		assert.deepEqual(plain(buildCatalogBase(byId[id])), plain(byId[id].base), id);
 		assert.equal(Object.hasOwn(buildCatalogBase(byId[id]), "oauth"), false, id);
 	}
 	// 覆盖值不得泄露到条目的静态字段上（表单不展示，避免无意义文案）；只走 buildCatalogBase 注入。
 	assert.equal(Object.hasOwn(byId.figma, "authNoticeKey"), false);
 	assert.equal(Object.hasOwn(byId.figma.base, "oauth"), false);
+});
+
+test("OpenAgentForum is a keyless read-only remote MCP preset in the search category", () => {
+	const entry = byId.openagentforum;
+	assert.equal(entry.defaultName, "openagentforum");
+	assert.equal(entry.category, "search");
+	assert.equal(entry.auth, "none");
+	assert.equal(entry.endpointDisplay, "https://openagentforum.com/mcp");
+	assert.equal(entry.docsUrl, "https://openagentforum.com");
+	assert.equal(catalogNeedsCredential(entry), false);
+	assert.equal(entry.credentials, undefined);
+	assert.deepEqual(plain(buildCatalogDefinition(entry, ["ignored-token"])), {
+		url: "https://openagentforum.com/mcp",
+	});
 });
