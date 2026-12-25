@@ -32,6 +32,22 @@ test("outline active item falls back to the first checkpoint below the viewport"
 	assert.equal(active, "one");
 });
 
+test("outline active item advances to the last checkpoint when scrolled to the bottom", () => {
+	// 最后一轮比视口矮：即使滚到物理底部（scrollTop=4200, clientHeight=800, scrollHeight=5000），
+	// 最后一条提问仍在视口下半区（top=4650 > scrollTop+28），不能卡在倒数第二条。
+	const items = positions(["turn-8", 3500], ["turn-9", 4050], ["turn-10", 4650]);
+	assert.equal(railActive.resolveActiveOutlineItemId(items, 4200 + 28, { scrollTop: 4200, clientHeight: 800, scrollHeight: 5000 }), "turn-10");
+	// 高 DPI 浮点舍入残留 2px 余量仍按到底部处理
+	assert.equal(railActive.resolveActiveOutlineItemId(items, 4198 + 28, { scrollTop: 4198, clientHeight: 800, scrollHeight: 5000 }), "turn-10");
+	// 尚未滚到底部时仍按顶部视口锚点选倒数第二条
+	assert.equal(railActive.resolveActiveOutlineItemId(items, 4150 + 28, { scrollTop: 4150, clientHeight: 800, scrollHeight: 5000 }), "turn-9");
+	// 内容不足一屏（无滚动条）时同样指向最后一条
+	const shortItems = positions(["turn-1", 24], ["turn-2", 220]);
+	assert.equal(railActive.resolveActiveOutlineItemId(shortItems, 28, { scrollTop: 0, clientHeight: 800, scrollHeight: 450 }), "turn-2");
+	// 隐藏/未布局容器（clientHeight=0）不得误判到底
+	assert.equal(railActive.resolveActiveOutlineItemId(shortItems, 28, { scrollTop: 0, clientHeight: 0, scrollHeight: 0 }), "turn-1");
+});
+
 test("large outlines resolve the active checkpoint without scanning every position", () => {
 	const source = Array.from({ length: 16_384 }, (_, index) => ({
 		id: `item-${index}`,
