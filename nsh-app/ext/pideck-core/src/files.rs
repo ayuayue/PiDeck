@@ -56,7 +56,10 @@ pub fn resolve_inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
 
 fn relative_string(root: &Path, path: &Path) -> String {
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let p = path.strip_prefix(&canonical_root).unwrap_or(path);
+    // Windows 下 canonicalize 会带 `\\?\` 前缀；路径本身也必须 canonicalize 后再相减，
+    // 否则 strip_prefix 失败会回退成绝对路径，前端拿它展开目录时被 resolve_inside 拒绝。
+    let canonical_path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let p = canonical_path.strip_prefix(&canonical_root).unwrap_or(path);
     p.to_string_lossy().replace('\\', "/")
 }
 
@@ -160,9 +163,16 @@ mod tests {
         let tree = list_tree(&root, "").unwrap();
         let names: Vec<&str> = tree["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
         assert_eq!(names, vec!["src"]);
+        // 返回的必须是相对路径，并能原样回传给 list_tree 展开子目录（Windows canonicalize 回归）。
+        let src_rel = tree["entries"][0]["path"].as_str().unwrap();
+        assert_eq!(src_rel, "src");
+        let nested = list_tree(&root, src_rel).unwrap();
+        assert_eq!(nested["path"], json!("src"));
+        assert_eq!(nested["entries"][0]["path"], json!("src/main.rs"));
         let file = read_file(&root, "src/main.rs").unwrap();
         assert_eq!(file["binary"], json!(false));
         assert_eq!(file["content"], json!("fn main() {}\n"));
+        assert_eq!(file["path"], json!("src/main.rs"));
         assert!(read_file(&root, "../Cargo.toml").is_err());
         let _ = fs::remove_dir_all(&root);
     }

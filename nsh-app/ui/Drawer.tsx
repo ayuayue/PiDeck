@@ -41,7 +41,8 @@ function joinProjectPath(root: string, rel: string): string {
   if (!root) return rel;
   if (!rel) return root;
   const sep = root.includes("\\") ? "\\" : "/";
-  return `${root.replace(/[\\/]+$/, "")}${sep}${rel.replace(/^[\\/]+/, "")}`;
+  const tail = rel.replace(/^[\\/]+/, "").replace(/[\\/]+/g, sep);
+  return `${root.replace(/[\\/]+$/, "")}${sep}${tail}`;
 }
 
 function fileIconColor(name: string, p: Palette): string {
