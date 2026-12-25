@@ -283,7 +283,7 @@ test("新成员比移除的成员短时仍保持跟底", async ({ page }) => {
 	await expect.poll(gap).toBeLessThanOrEqual(2);
 });
 
-test("手动重开过程组从组体开头读，保留组头位置", async ({ page }) => {
+test("手动重开过程组直接定位到最新内容，保留组头位置", async ({ page }) => {
 	await page.goto(`${baseUrl}?live&count=20&height=360`);
 	const head = page.locator("[data-process-group-head]");
 	const body = groupBody(page);
@@ -295,8 +295,18 @@ test("手动重开过程组从组体开头读，保留组头位置", async ({ pa
 	await head.click();
 	await expect(head).toHaveAttribute("aria-expanded", "true");
 	await finishGroupMotion(page);
-	// 手动通道 = 从头读（点开组体想看的是一开始执行了什么，不是末尾）。
-	await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBe(0);
+	// 手动点开与自动展开一致：直接落到底部最新内容，不再从头读。
+	await expect.poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(2);
+	// 最新条目在组体自己的视口内可见；外层时间线保持组头位置不动（小窗口下组体底部可能被外层裁掉）。
+	await expect
+		.poll(() =>
+			body.evaluate((element) => {
+				const scroller = element.getBoundingClientRect();
+				const last = element.querySelector('.tool-card[data-message-id="tool-19"]')?.getBoundingClientRect();
+				return Boolean(last && last.top >= scroller.top - 1 && last.bottom <= scroller.bottom + 1);
+			}),
+		)
+		.toBe(true);
 	await expect(head).toBeInViewport();
 	await expect.poll(() => head.evaluate((element) => element.getBoundingClientRect().top)).toBeCloseTo(before, 0);
 });

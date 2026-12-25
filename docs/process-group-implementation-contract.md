@@ -206,7 +206,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
   1. **禁止 `overscroll-behavior: contain`**：到边后让浏览器把滚轮继续交给会话。外层时间线的 `resolveGestureOwner` 已按「内层有余量 → nested（不动外层跟随态）／内层到边 → timeline（正常滚会话）」判定归属，所以既没有旧版「组体到底、会话一像素不动」的死区，也不会幽灵改写跟随态。
   2. **整组只有一条滚轮**：组内工具卡/差分继续通过 `ProcessGroupBodyScrollContext` 让位（`maxHeight=null` → 不限高、不自转纵向滚轮），宽代码/diff 仍可横向滚动。
   3. **限高 flex 列里的子项一律 `shrink-0`**（AGENTS.md 记录过的高度塌陷事故）。
-- **组内跟底与展开定位**：视口限高后外层 ResizeObserver 收不到增高通知，所以组体复用会话同一个跟底引擎（`lib/stick-to-bottom`，`{ initial: "instant", resize: "instant" }`），**不传** `reportUserIntent`（组内滚动不改外层跟随态）。展开定位只在「关 → 开」沿执行一次：自动通道（流式最新组）`scrollToBottom({animation:"instant"})` 落底并继续跟随；手动通道 `restoreAt(0)` 从头读。
+- **组内跟底与展开定位**：视口限高后外层 ResizeObserver 收不到增高通知，所以组体复用会话同一个跟底引擎（`lib/stick-to-bottom`，`{ initial: "instant", resize: "instant" }`），**不传** `reportUserIntent`（组内滚动不改外层跟随态）。展开定位只在「关 → 开」沿执行一次：自动通道（流式最新组）和手动点开都 `scrollToBottom({animation:"instant"})` 直接落底到最新内容并继续跟随；开着期间不重新定位。
 - **暂停跟底只挂在「会当场长高」的动作上（2026-11 修正）**：不在组体/折叠栏根节点挂 `onClickCapture`——整块捕获等于「点一下就永久停掉实时跟随」，点外链、划选、复制都被误伤。现在的暂停点是：组体「显示更早的 N 条步骤」（`usePauseGroupFollow`）、大折叠栏「显示更早」（停会话跟随）、以及成员展开（`ToolCard` / `ThinkingBlock` / `ExtensionEntryRow`）。三处都调各自的 `restoreAt`（定位 + 解锁 + 取消在途动画），不裸写 `scrollTop`。
 - **可发现性（滚动条隐藏后）**：组体左侧竖线上带上下两条渐隐提示（`data-process-group-overflow="up|down"`，只有方向、没有文字/计数、不占高度），由 `useProcessGroupBodyOverflow` 从组体既有几何订阅派生；仅当确有可滚内容时组体进入 Tab 顺序（隐藏滚动条的键盘入口）。
 - **跳转落位要先露出组内目标（2026-11）**：会话跳转只移动会话这一层，组内成员可能被组体裁掉（Chromium 实测可见高度 0px，`getClientRects()` 非空所以不会退到轮次行 → 「跳到一条空白」）。因此 `scrollJumpTargetIntoView` 在算会话偏移**之前**调 `revealInNestedScrollers`（nearest 对齐、由内向外），收敛帧也每帧重露一次；内层必须走组体注册的 `restoreAt`（`registerNestedScrollerRestore`），裸写 `scrollTop` 不解锁锁底、下一帧增长又会拽回底部。
@@ -222,7 +222,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 - 工具和思考标题随本项内容滚出，不得吸顶遮挡正文。长思考的「回到本项开头」图标与收起入口同在正文末尾，保留 Tooltip 和可访问名称。
 - 回到开头与从正文末尾收起都经组体跟底引擎的 `restoreAt` 定位，不直接写 `scrollTop`，以同时解除锁底并取消在途跟随动画。
 - 展开组按拆分后的命令与思考行计数：不超过 20 行时按自然高度排版，超过后虚拟化，初始可见范围按 640px 上限预留。两种形态保留相同的行节点与稳定 key，切换不应重置展开状态。
-- 切回会话时，长组首屏按打开方式预渲染：自动展开从末屏开始，手动展开从首行开始。首次跟底在 `ResizeObserver` 中写入滚动位置，不能等下一次 `scroll` 事件才挂载末屏。后续测量、跟底和手动上滚仍由原来的滚动控制器处理。
+- 切回会话时，长组首屏预渲染末屏（手动/自动展开都落底到最新内容）。首次跟底在 `ResizeObserver` 中写入滚动位置，不能等下一次 `scroll` 事件才挂载末屏。后续测量、跟底和手动上滚仍由原来的滚动控制器处理。
 - 已保留的单栏标签切换只改变可见性，最近访问顺序只用于淘汰，不移动已挂载的会话节点。没有布局盒时，不用读到的零覆盖组体视口、行高和滚动位置；重新可见后继续接受真实测量（包括有布局盒的零高度）。切回首帧既要有内容，又要保持跟底或原阅读位置。
 - 组体统一拥有滚动/尺寸通知（`useProcessGroupScrollGeometry`），组内所有行共享订阅；listener、ResizeObserver、requestAnimationFrame 必须在组体收起/卸载时配对清理。不新增持久化设置。
 - 组体保持单个纵向滚动窗；切回会话时核对第一条实际内容相对组体的位置，不能只验证折叠栏外框。

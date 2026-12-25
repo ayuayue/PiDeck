@@ -17,7 +17,8 @@ export function resolveProcessEntryStickyState(metrics: ProcessEntryStickyMetric
 	const valid = [viewportTop, viewportHeight, entryTop, entryBottom, entryHeight, headerHeight].every(Number.isFinite);
 	const sticky = valid && expanded && viewportHeight > 0 && headerHeight > 0 && entryHeight > viewportHeight;
 	// 1px 容差吸收缩放/高 DPI 的亚像素偏差，避免原位标题反复闪出图标。
-	return { sticky, pinned: sticky && entryTop < viewportTop - 1 && entryBottom > viewportTop + headerHeight };
+	// 标题不再固定吸顶，回到开头入口只需本项末尾仍在视口内（否则末尾加 headerHeight 的旧门槛会在滚到底时把它误藏）。
+	return { sticky, pinned: sticky && entryTop < viewportTop - 1 && entryBottom > viewportTop };
 }
 
 /** 原始 section 相对于所属滚动视口的偏移。 */

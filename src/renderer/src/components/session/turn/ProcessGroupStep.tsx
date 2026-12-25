@@ -55,14 +55,6 @@ export type ProcessGroupStepProps = {
 	running: boolean;
 	/** 该组当前是否展开 */
 	open: boolean;
-	/**
-	 * 本次展开是否来自自动通道（流式最新组）。
-	 *
-	 * 组体是限高视口，展开瞬间必须决定停在哪儿：自动通道 = 落底并保持跟随
-	 * （长起来时滚珠不能停在上面）；手动通道 = 从头读（点开组体想看的通常是
-	 * 一开始执行了什么，展开就拽到底反而要再滚回最前面）。
-	 */
-	autoOpen: boolean;
 	onToggle: (open: boolean) => void;
 	showThinking?: boolean;
 	revealMessageId?: string;
@@ -210,9 +202,9 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	);
 	const stick = useStickToBottom({ initial: "instant", resize: "instant" });
 	// 跟底引擎在 ResizeObserver 里同步滚到末尾，虚拟列表要到下一次 scroll 才会换窗。
-	// 自动跟底时提前保留一屏末行；手动打开或上滚阅读时只保留搜索命中和展开的行。
+	// 跟底时提前保留一屏末行（手动/自动展开都先落底）；上滚阅读时只保留搜索命中和展开的行。
 	const target = props.revealMessageId;
-	const followTail = props.autoOpen && stick.isAtBottom;
+	const followTail = stick.isAtBottom;
 	const pinned = useMemo(() => {
 		const tailStart = followTail ? rows.length - TAIL_SCREEN_ROWS : rows.length;
 		return rows.flatMap((entry, index) => (index >= tailStart || entry.id === target || expandedRows.has(entry.id) ? [index] : []));
@@ -243,8 +235,9 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 		if (scroll) stickRestoreAt(scroll.scrollTop);
 		pauseSessionFollow();
 	}, [pauseSessionFollow, stickRestoreAt, stickScrollRef]);
-	// 展开定位只在“关→开”上升沿执行一次：开着期间 autoOpen 变化（手动开的组又被
-	// 自动槽接走）不得重新定位，否则会把正在阅读的用户拽走。layout 阶段执行，无可见跳动。
+	// 展开定位只在“关→开”上升沿执行一次：手动点开和自动展开都直接落底到最新内容
+	// （组体限高，长组从头读要滚一屏才能看到最新）；开着期间的重渲染不得重新定位，
+	// 否则会把正在上滚阅读的用户拽走。layout 阶段执行，无可见跳动。
 	const wasOpenRef = useRef(false);
 	useLayoutEffect(() => {
 		if (!props.open) {
@@ -253,9 +246,8 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 		}
 		if (wasOpenRef.current) return;
 		wasOpenRef.current = true;
-		if (props.autoOpen) stickScrollToBottom({ animation: "instant" });
-		else stickRestoreAt(0);
-	}, [props.open, props.autoOpen, stickScrollToBottom, stickRestoreAt]);
+		stickScrollToBottom({ animation: "instant" });
+	}, [props.open, stickScrollToBottom]);
 	// 收起动画彻底播完卸载后再清空展开行集合，避免收起第 0 帧触发 VirtualStack 重算跳变。
 	useLayoutEffect(() => {
 		if (!bodyPresence.mounted) {

@@ -10,7 +10,7 @@ import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
  * 1. 限高 `min(640px,60vh)` + 隐藏滚动条 + **不写** contain（旧版死区就是 contain 造成的）；
  * 2. 隐藏滚动条后靠左侧竖线给上下方向提示，且只有真有可滚内容时才进 Tab 顺序；
  * 3. 暂停跟底只发生在「会当场长高」的入口（组头展开、「显示更早」），普通点击不暂停；
- * 4. 展开定位按通道分流（自动落底跟随 / 手动从头读），组体打开时注册跳转露出入口。
+ * 4. 展开定位统一落底（手动/自动展开都直接定位到最新内容），组体打开时注册跳转露出入口。
  *
  * 预算（`boundMountedSteps`）与本组件一起跑真模块；跟底引擎、子行组件是替身
  * （引擎的真实行为由 `tests/process-fold-scroll` 与 e2e 覆盖）。
@@ -133,7 +133,7 @@ function overflowNodes(tree) {
 		.map((candidate) => candidate.props["data-process-group-overflow"]);
 }
 
-const baseProps = { group: groupOf(3), running: false, open: true, autoOpen: false, onToggle: () => {}, showThinking: false, onOpenExternal: () => {} };
+const baseProps = { group: groupOf(3), running: false, open: true, onToggle: () => {}, showThinking: false, onOpenExternal: () => {} };
 
 test("组体复用会话同一个跟底引擎（instant），且不向外层上报跟随意图", () => {
 	const h = stepHarness();
@@ -238,20 +238,18 @@ test("组体打开时注册跳转露出入口，关闭 / 卸载时注销", () =>
 	closed.unmount();
 });
 
-test("展开定位按通道分流：自动通道落底跟随，手动通道从头读", () => {
-	const auto = stepHarness();
-	auto.render({ ...baseProps, open: false });
-	auto.render({ ...baseProps, open: true, autoOpen: true });
-	assert.deepEqual(auto.calls.scrollToBottom, ["instant"]);
-	assert.deepEqual(auto.calls.restoreAt, []);
-	auto.unmount();
-
-	const manual = stepHarness();
-	manual.render({ ...baseProps, open: false });
-	manual.render({ ...baseProps, open: true, autoOpen: false });
-	assert.deepEqual(manual.calls.scrollToBottom, []);
-	assert.deepEqual(manual.calls.restoreAt, [0]);
-	manual.unmount();
+test("展开定位统一落底：每次关→开后都定位到组体最新内容，开着期间重渲染不重复定位", () => {
+	const h = stepHarness();
+	h.render({ ...baseProps, open: false });
+	h.render({ ...baseProps, open: true });
+	assert.deepEqual(h.calls.scrollToBottom, ["instant"], "手动点开也必须直接落底，不能退回顶部");
+	assert.deepEqual(h.calls.restoreAt, []);
+	h.render({ ...baseProps, open: true, running: true });
+	assert.deepEqual(h.calls.scrollToBottom, ["instant"], "开着期间的重渲染不得重新定位");
+	h.render({ ...baseProps, open: false });
+	h.render({ ...baseProps, open: true });
+	assert.deepEqual(h.calls.scrollToBottom, ["instant", "instant"], "再次关→开应重新落底");
+	h.unmount();
 });
 
 test("组体把让位标记与自身几何交给组内行（吸顶 / 回到开头相对组体视口）", () => {
@@ -271,7 +269,7 @@ test("组体把让位标记与自身几何交给组内行（吸顶 / 回到开�
 
 test("新增工具行统一走单层纯合成层底部剪裁滑入，不改布局高度也不在结束或跨 20 行时换包裹层", () => {
 	const h = stepHarness();
-	const runningShort = h.render({ ...baseProps, group: groupOf(2), running: true, open: true, autoOpen: true });
+	const runningShort = h.render({ ...baseProps, group: groupOf(2), running: true, open: true });
 	const shortRows = descendants(runningShort).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
 	assert.equal(shortRows.length, 2);
 	for (const row of shortRows) {
@@ -281,13 +279,13 @@ test("新增工具行统一走单层纯合成层底部剪裁滑入，不改布�
 	}
 
 	// 增长跨过 20 行进入虚拟化，以及运行结束 running=false 时，外层仍保持单层 div 直挂 tool，避免卸载重挂图片预览与展开态
-	const runningLong = h.render({ ...baseProps, group: groupOf(25), running: true, open: true, autoOpen: true });
+	const runningLong = h.render({ ...baseProps, group: groupOf(25), running: true, open: true });
 	const longRows = descendants(runningLong).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
 	assert.equal(longRows.length, 25);
 	assert.equal(longRows[0].props.children.type, "tool");
 	assert.match(longRows[24].props.className, /animate-pideck-step-clip-in/);
 
-	const finished = h.render({ ...baseProps, group: groupOf(25), running: false, open: true, autoOpen: false });
+	const finished = h.render({ ...baseProps, group: groupOf(25), running: false, open: true });
 	const doneRows = descendants(finished).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
 	assert.equal(doneRows[0].props.className, "shrink-0");
 	assert.equal(doneRows[0].props.children.type, "tool", "运行结束后不得改变包裹层深度");

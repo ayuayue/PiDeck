@@ -90,7 +90,6 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 						revealMessageId={props.revealMessageId}
 						running={node.id === runningGroupId}
 						open={isGroupOpen(props.groupState, node.id)}
-						autoOpen={props.groupState.autoGroupId === node.id}
 						onToggle={getToggle(node.id)}
 						showThinking={props.showThinking}
 						sessionId={props.sessionId}

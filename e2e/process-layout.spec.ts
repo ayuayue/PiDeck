@@ -215,13 +215,13 @@ test.describe("virtualized process history", () => {
 		expect(frame.gap).toBeLessThanOrEqual(8);
 		await expect(group).toContainText("step-119");
 
-		// 同样的数据，手动重开应该从头读，不能强制所有打开方式都跟底。
+		// 同样的数据，手动重开也直接落底到最新内容，不能退回顶部。
 		const toggle = timeline.locator("[data-process-group-head]").first();
 		await toggle.click();
 		await expect(group).toHaveCount(0);
 		await toggle.click();
-		await expect(group).toContainText("step-0");
-		await expect.poll(() => group.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(2);
+		await expect(group).toContainText("step-119");
+		await expect.poll(() => group.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(2);
 	});
 });
 
