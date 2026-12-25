@@ -607,6 +607,11 @@ export class AcpAgentManager implements SessionAgentGateway {
 			if (runtime.escalatedStop && !timedOut && !runtime.codexWaitFailure) {
 				return escalatedStopRejection(runtime.escalatedStop, message, runtime.tool.name);
 			}
+			// 用户主动停止时 CLI 常以 "Interrupted by user" 之类的 RPC 错误收口旧回合；
+			// 这是取消的预期结果，不是发送失败——不能回填草稿或弹「Interrupted by user」。
+			if (runtime.cancelling && runtime.cancelReason === "user_stop") {
+				return { accepted: false, error: message, delivery: "rejected", cancelled: true };
+			}
 			// AUTH_REQUIRED（凭据过期等回合期失败）：描述符随拒收结果透出登录引导。
 			// 回合兑底超时同样挂描述符：渲染层弹「人性化时长 + acpPromptTurnTimeoutMs 指引」，
 			// 原文留在 debugDetails（#431）。

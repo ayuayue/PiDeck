@@ -2,6 +2,8 @@ import { AlertTriangle, ArrowUp, ChevronDown, ChevronUp, Clock, Copy, FileText, 
 import { useId, useRef, type RefObject } from "react";
 import { useAtomValue } from "jotai";
 import type { ImageContent } from "../../../../shared/types";
+import type { BrowserAnnotation } from "../../../../shared/types/browserAnnotation";
+import { ComposerBrowserAnnotationChip } from "../app/browserAnnotation/BrowserAnnotationListPopover";
 import { imageContentSrc } from "../../../../shared/imageContentSrc";
 import { formatBytes } from "../../../../shared/formatBytes";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
@@ -34,10 +36,19 @@ export function ComposerAttachmentBar(props: {
 	pasteFiles?: PastedTextFile[];
 	onRemovePasteFile?: (index: number) => void;
 	onClearPasteFiles?: () => void;
+	/** 实时联动的网页批注（与图片缩略图/粘贴文件 chip 同列）。 */
+	browserAnnotations?: readonly BrowserAnnotation[];
+	onRevealBrowserAnnotation?: (id: string) => void;
+	onEditBrowserAnnotation?: (id: string) => void;
+	onRemoveBrowserAnnotation?: (id: string) => void;
+	onRemoveBrowserAnnotationScreenshot?: (id: string) => void;
+	onClearBrowserAnnotations?: () => void;
 }) {
 	const hasImages = props.images.length > 0;
 	const hasPasteFiles = Boolean(props.pasteFiles?.length);
-	if (!hasImages && !hasPasteFiles) return null;
+	const browserAnnotations = props.browserAnnotations ?? [];
+	const hasBrowserAnnotations = browserAnnotations.length > 0;
+	if (!hasImages && !hasPasteFiles && !hasBrowserAnnotations) return null;
 	return (
 		<div className="image-preview-area w-full animate-pideck-tree-in">
 			{props.images.map((image, index) => {
@@ -57,6 +68,23 @@ export function ComposerAttachmentBar(props: {
 					</div>
 				);
 			})}
+			{browserAnnotations.map((item) => {
+				if (!item.screenshot) return null;
+				const image: ImageContent = { type: "image", data: item.screenshot.data, mimeType: item.screenshot.mimeType };
+				const src = imageContentSrc(image);
+				if (!src) return null;
+				return (
+					<div key={`ann-img-${item.id}`} className="image-preview-item animate-pideck-pop-in">
+						<button type="button" className="block size-full cursor-pointer" aria-label={t("browser.annotation.screenshotAlt")} onClick={() => props.onPreview(image)}>
+							<img src={src} alt={t("browser.annotation.screenshotAlt")} />
+						</button>
+						<Button variant="ghost" size="icon" className="image-remove-btn size-5 rounded-full" aria-label={t("app.imageRemove")} title={t("app.imageRemove")} onClick={() => props.onRemoveBrowserAnnotationScreenshot?.(item.id)}>
+							<X size={12} strokeWidth={2.4} className="size-3" aria-hidden="true" />
+						</Button>
+					</div>
+				);
+			})}
+			{hasBrowserAnnotations ? <ComposerBrowserAnnotationChip items={browserAnnotations} onReveal={props.onRevealBrowserAnnotation} onEdit={props.onEditBrowserAnnotation} onRemove={(id) => props.onRemoveBrowserAnnotation?.(id)} onClear={() => props.onClearBrowserAnnotations?.()} /> : null}
 			{props.pasteFiles?.map((file, index) => (
 				<div key={file.id} className="paste-file-chip animate-pideck-pop-in" title={file.path}>
 					<FileText size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
@@ -100,7 +128,7 @@ export function ComposerAttachmentBar(props: {
 					</Button>
 				</div>
 			))}
-			{(hasImages || hasPasteFiles) && (
+			{(hasImages || hasPasteFiles || hasBrowserAnnotations) && (
 				<Button
 					variant="secondary"
 					size="sm"
@@ -108,6 +136,7 @@ export function ComposerAttachmentBar(props: {
 					onClick={() => {
 						props.onClear();
 						props.onClearPasteFiles?.();
+						props.onClearBrowserAnnotations?.();
 					}}
 				>
 					{t("app.clearImages")}
@@ -144,9 +173,9 @@ function QueuedPromptRow(props: {
 	onRetract: (sessionId: string, prompt: QueuedPromptSnapshot) => void;
 	onDiscard: (sessionId: string, promptId: string) => void;
 	onChangeBehavior: (sessionId: string, promptId: string, behavior: "steer" | "followUp") => void;
-	/** 立即发送：置顶并马上投递（ACP 忙时由调用方先停当前回合）。
+	/** 立即发送：置顶并马上投递（ACP 忙时由 onStopTurn 停当前回合，再由队列续排）。
 	 *  ACP 没有 steer 通道，该动作渲染在原「加入当前回合」的位置，不再单独加图标。 */
-	onSendNow: (sessionId: string, promptId: string) => void;
+	onSendNow: (sessionId: string, promptId: string, stopTurn?: () => unknown) => void;
 	/** ACP 忙时「立即发送」的前置：结束当前回合，否则协议层只会拒收。 */
 	onStopTurn?: (sessionId: string) => void;
 	/** 行根标签：短列表保持 `ul > li`；虚拟化时行被套进 `<div data-index>`，`li` 的父元素不再是 `ul`（非法 HTML），改走 `div[role=listitem]`。 */
@@ -187,9 +216,9 @@ function QueuedPromptRow(props: {
 			title={sendNowTitle}
 			disabled={!canChangeBehavior || !props.runtimeLive}
 			onClick={() => {
-				// 先停再置顶：停止会同步置「停止后不自动投递」抑制，顺序反了就发不出去。
-				if (stopsTurn) props.onStopTurn?.(props.sessionId);
-				props.onSendNow(props.sessionId, props.prompt.id);
+				// 把「停止」交给队列的 sendQueuedPromptNow 统一编排：先登记停止后要发的意图，
+				// 再 await 停止，避免两次独立调用竞态撞出 "Interrupted by user"。
+				props.onSendNow(props.sessionId, props.prompt.id, stopsTurn ? () => props.onStopTurn?.(props.sessionId) : undefined);
 			}}
 		>
 			<Send size={14} strokeWidth={2} aria-hidden="true" />
@@ -266,7 +295,7 @@ export function QueuedPromptPanel(props: {
 	onRetract: (sessionId: string, prompt: QueuedPromptSnapshot) => void;
 	onDiscard: (sessionId: string, promptId: string) => void;
 	onChangeBehavior: (sessionId: string, promptId: string, behavior: "steer" | "followUp") => void;
-	onSendNow: (sessionId: string, promptId: string) => void;
+	onSendNow: (sessionId: string, promptId: string, stopTurn?: () => unknown) => void;
 	onStopTurn?: (sessionId: string) => void;
 }) {
 	const listId = useId();

@@ -2611,6 +2611,55 @@ test("自动重试:本回合无产出 + 瞬时故障 → 重发同一 prompt,重
 	assert.equal(messages.filter((message) => message.role === "assistant").length, 1, "只留成功那次尝试的回复");
 });
 
+test("自动重试:重试尝试产出首帧即收口重试卡为成功，不等整轮 session/prompt 结束", async (t) => {
+	let attempts = 0;
+	let secondPromptId = null;
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame, { writeFromCli }) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-retry-live" };
+				if (frame.method === "session/prompt") {
+					attempts += 1;
+					if (attempts === 1) return { __error: true, code: -32603, message: "read ECONNRESET" };
+					// 第二次尝试：先吐正文，session/prompt 先挂起（模拟工具/长回复仍在跑）。
+					secondPromptId = frame.id;
+					writeFromCli({
+						jsonrpc: "2.0",
+						method: "session/update",
+						params: { sessionId: "sess-retry-live", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } } },
+					});
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ readAcpTurnRetrySettings: () => ({ baseDelayMs: 200, maxRetries: 2 }) },
+	);
+	const tab = await createAgent();
+	const sending = manager.sendPrompt({ agentId: tab.id, message: "hi" });
+	// 第二次尝试已派发且产出首帧，但整轮尚未结束：重试卡必须已收口成功（不再挂「运行中」）。
+	await waitFor(() => secondPromptId !== null, "retry attempt dispatched");
+	await waitFor(() => (events.messages.at(-1)?.messages ?? []).some((message) => message.meta?.i18nKey === "diagnostic.retrySucceeded"), "retry card settled on first output");
+	const liveMessages = events.messages.at(-1).messages;
+	const liveRetry = liveMessages.find((message) => String(message.meta?.i18nKey ?? "").startsWith("diagnostic.retry"));
+	assert.equal(liveRetry.meta.status, "success", "重试卡在整轮结束前就应停止运行");
+	assert.equal(
+		liveMessages.some((message) => message.meta?.i18nKey === "diagnostic.retryScheduled" || message.meta?.i18nKey === "diagnostic.retryScheduledAfterDelay"),
+		false,
+		"不再残留运行中的重试卡",
+	);
+	// 收尾：补齐 session/prompt 结果，确认最终仍只留一张成功卡。
+	lastProc().writeFromCli({ jsonrpc: "2.0", id: secondPromptId, result: { stopReason: "end_turn" } });
+	const result = await sending;
+	assert.equal(result.accepted, true);
+	const finalMessages = events.messages.at(-1).messages;
+	const finalRetry = finalMessages.filter((message) => String(message.meta?.i18nKey ?? "").startsWith("diagnostic.retry"));
+	assert.equal(finalRetry.length, 1);
+	assert.equal(finalRetry[0].meta.status, "success");
+});
+
 test("自动重试:本回合已产出内容时失败不重发(避免 agent 重复执行工具)", async (t) => {
 	let attempts = 0;
 	const { manager, createAgent } = harness(t, {

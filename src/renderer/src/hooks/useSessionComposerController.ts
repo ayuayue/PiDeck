@@ -17,11 +17,13 @@ import { sessionComposerContextLockedAtomFamily } from "../atoms/session-compose
 import type { ImageGenMeta } from "../../../shared/types/imagegen";
 import type { VideoGenMeta } from "../../../shared/types/videogen";
 import {
+	activeBrowserAnnotationsAtom,
 	busySendDeliveryAtom,
 	cacheSessionMessagesAtom,
 	effectiveAgentBackendAtom,
 	enhanceModelAtom,
 	enhanceIncludeContextAtom,
+	getUsableBrowserAnnotations,
 	hydrateSessionDraftAtom,
 	promptSuggestionEnabledAtom,
 	promptSuggestionModelAtom,
@@ -998,7 +1000,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		if (!sessionQuotes) return undefined;
 		const entries = Object.entries(sessionQuotes);
 		if (entries.length === 0) return undefined;
-		return new Map(entries.map(([id, snippet]) => [id, truncateQuoteLabel(snippet.text)]));
+		return new Map(entries.map(([id, snippet]) => [id, snippet.label ?? truncateQuoteLabel(snippet.text)]));
 	}, [sessionQuotes]);
 	const draftResourceCommands = draftResourceCommandsForProject(draftResourceCommandSnapshot, effectiveProjectId);
 	const standbyPreviewCommands = standbyPreviewCommandsForProject(standbyPreviewCommandSnapshot, effectiveProjectId);
@@ -1080,7 +1082,10 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	// 输入框底栏同时显示初始化指示。**发送不被它拦住**：主进程的激活闸门（ensureRuntime 复用同一条
 	// pending activation）会把这一发排到握手之后，用户不用先等选项落地再按发送。
 	const isAcpInitializing = isAcpComposerInitializing(isAcpBackend, runtime?.status);
-	const hasContent = Boolean(draft.trim() || attachments.length || pasteFiles.length);
+	const activeBrowserAnnotations = useAtomValue(activeBrowserAnnotationsAtom);
+	const currentActiveSessionId = useAtomValue(currentSessionIdAtom);
+	const hasBrowserAnnotations = (!currentActiveSessionId || currentActiveSessionId === sessionId) && getUsableBrowserAnnotations(activeBrowserAnnotations.items).length > 0;
+	const hasContent = Boolean(draft.trim() || attachments.length || pasteFiles.length || hasBrowserAnnotations);
 
 	const resetEphemeralUi = useCallback(() => {
 		setHistoryIndex(-1);

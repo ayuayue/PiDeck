@@ -3344,6 +3344,7 @@ function registerIpc() {
 		gitService,
 		mainCopy,
 		getMainWindow: () => mainWindow,
+		getBrowserAgentService: () => browserAgentService,
 		openExternalUrl,
 		piModelCapabilityCache,
 		piResourcePool,
@@ -4744,8 +4745,7 @@ app
 		// `pideck-cua` MCP（主进程内 StreamableHTTP 端点）调用。默认关闭（cuaEnabled=false）：
 		// 只有开启时才监听本地端点并写入 ~/.pi/agent/mcp.json，关闭时零副作用（不监听、不改 pi 配置）。
 		// 真实输入注入另有「每次操作审批门 + 全局/会话杀开关」双重兜底（见 cua/CuaGate.ts）。
-		// 浏览器 Agent：主进程 CDP 驱动内置 webview 的 browser_* 工具。
-		// 与 CUA 共用同一个 MCP host 与 mcp.json 条目，但开关、审批门、autoApprove 独立；
+		// 浏览器 Agent：主进程 CDP 驱动内置 webview 的 browser_* 工具；与 CUA 共用 MCP host 入口，但开关、审批门、autoApprove 独立，
 		// 默认关闭，页面内容按不可信数据处理（docs/archive/plans/browser-agent-plan.md）。
 		browserAgentService = new BrowserAgentService({
 			listAllWebContents: () => webContents.getAllWebContents(),

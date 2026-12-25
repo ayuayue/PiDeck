@@ -659,6 +659,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					onFavoriteReply={handleFavoriteReply}
 					favoritedMessageKeys={favoritedMessageKeys}
 					pendingHistoryMutation={pendingForSession}
+					awaitingReply={isPendingAssistant}
 				/>
 			);
 		}

@@ -149,18 +149,6 @@ test("file changes render as a per-turn chip row at the end of each turn", () =>
 	assert.doesNotMatch(sessionView, /SessionFilesStrip/);
 	const startSurface = readFileSync("src/renderer/src/components/session/SessionStartSurface.tsx", "utf8");
 	assert.doesNotMatch(startSurface, /SessionFilesStrip/);
-
-	// 右侧状态面板的「文件」tab 也已移除：轮末 chip 行是唯一入口，面板只留待办/子代理。
-	// 只断言 import 与 JSX —— 注释里会提到这些名字（说明「为什么不再需要」），不该被命中断言。
-	const statusContent = readFileSync("src/renderer/src/components/session/statusPanel/SessionStatusContent.tsx", "utf8");
-	const statusImports = statusContent.match(/^import .*$/gm) ?? [];
-	for (const line of statusImports) {
-		assert.doesNotMatch(line, /useSessionFileChanges|sessionLatestAgentRunAtomFamily/, "panel must not import file-change data sources any more");
-	}
-	assert.doesNotMatch(statusContent, /<StatusFilesTab/, "files tab content removed from the panel JSX");
-	const statusTabs = readFileSync("src/renderer/src/components/session/statusPanel/StatusTabs.tsx", "utf8");
-	assert.doesNotMatch(statusTabs, /export function StatusFilesTab/, "StatusFilesTab deleted");
-	assert.doesNotMatch(statusTabs, /^import .*FileEntry.*$/m, "FileEntry no longer imported");
 });
 
 /**

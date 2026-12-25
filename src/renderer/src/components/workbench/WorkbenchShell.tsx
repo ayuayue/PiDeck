@@ -1,6 +1,5 @@
-import { Activity, FolderOpen, GitBranch, Globe, History, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
+import { Activity, FolderOpen, GitBranch, Globe, History, LayoutDashboard, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
-import { type SessionStatusPlacement, placementShowsSidebarPanel } from "../../../../shared/sessionStatusPlacement";
 import { isRemoteProject } from "../../../../shared/projectLocation";
 import type { AgentTab, AppInfo, AppSettings, Project, SessionRecord } from "../../../../shared/types";
 import { desktopApi as api } from "../../desktopApi";
@@ -21,7 +20,6 @@ import { MiniOverlaySurface } from "../mini-overlay/MiniOverlaySurface";
 import { ChatSessionPane } from "../session/ChatSessionPane";
 import { FileLinkBaseProvider } from "../session/FileLinkBase";
 import { SessionPaneServicesProvider, type SessionPaneServices } from "../session/SessionPaneServices";
-import { SessionStatusPanel } from "../session/statusPanel/SessionStatusPanel";
 import { DrawerSurface } from "../workspace/DrawerSurface";
 import { WorkspaceDrawerRail } from "../workspace/WorkspaceDrawerRail";
 
@@ -54,7 +52,6 @@ type WorkbenchPaneSlots = {
 	workbenchContentWidth: number;
 	sidebarContentNode: ReactNode;
 	chatPaneContentNode: ReactNode;
-	sessionStatusPlacement: SessionStatusPlacement;
 };
 
 export interface WorkbenchShellProps {
@@ -117,7 +114,7 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 	const { activeAgent, activeProject, activeProjectId, currentSession, currentSessionId, projects, settings, appInfo } = identity;
 	const { simpleMode, listCollapsed, listWidth, drawer: drawerSlot, panes, rewindSupported, rpcLogTabTargetAgentId } = chrome;
 	const { workspace, drawer, drawerCollapsed, drawerWidth, drawerPorts, scratchPad, sideTasks, forkAtEntry } = drawerSlot;
-	const { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth, sidebarContentNode, chatPaneContentNode, sessionStatusPlacement } = panes;
+	const { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth, sidebarContentNode, chatPaneContentNode } = panes;
 	const { showToast, setListCollapsed, setListWidth, setDrawerCollapsed, setDrawerWidth, toggleListCollapsed, toggleRightDrawer, handleToolDrawerAction, focusSessionPane, createSessionDraftWithTab, openSidebarSessionByIdWithTab } = events;
 	// 远端项目的根：远端项目没有本机 path，文件链接的基准与身份只能取 `locator.remotePath`。
 	const activeRemoteRoot = activeProject !== undefined && isRemoteProject(activeProject) ? activeProject.locator.remotePath : undefined;
@@ -173,6 +170,14 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 							addLabel={t("drawer.addPanel")}
 							onClose={toggleRightDrawer}
 							actions={[
+								{
+									id: "overview",
+									label: t("drawer.overview"),
+									icon: <LayoutDashboard size={16} />,
+									active: drawer === "overview",
+									pinned: true,
+									onClick: () => handleToolDrawerAction("overview"),
+								},
 								{
 									id: "files",
 									label: t("app.files"),
@@ -288,15 +293,18 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 							]}
 						/>
 					}
-					drawerFooter={
-						placementShowsSidebarPanel(sessionStatusPlacement) ? (
-							<SessionPaneServicesProvider value={sessionPaneServices}>
-								<SessionStatusPanel sessionId={currentSessionId} />
-							</SessionPaneServicesProvider>
-						) : undefined
-					}
 					drawerContent={(visibleDrawerPanel) => (
 						<DrawerSurface
+							overview={{
+								sessionId: currentSessionId,
+								activeProject,
+								gitBranch: drawerPorts.git.gitInfo.current,
+								enableGit: settings.enableGitManagement,
+								showToast,
+								onOpenSession: (projectId, sessionId) => {
+									void sessionPaneServices.openSidebarSessionById?.(projectId, sessionId);
+								},
+							}}
 							drawer={visibleDrawerPanel}
 							drawerCollapsed={drawerCollapsed}
 							git={drawerPorts.git}

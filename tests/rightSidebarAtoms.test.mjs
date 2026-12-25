@@ -9,15 +9,15 @@ const atoms = loadTsCommonJs("src/renderer/src/atoms/right-sidebar-atoms.ts");
 // 旧实现（rightSidebarStatusSessionIdAtom + atomFamily）在面板收起时会把横栏放回输入框上方。
 test("单一布尔真值：默认关闭，写上即全局生效", () => {
 	const store = createStore();
-	assert.equal(store.get(atoms.sessionStatusInSidebarAtom), false);
-	store.set(atoms.sessionStatusInSidebarAtom, true);
-	assert.equal(store.get(atoms.sessionStatusInSidebarAtom), true);
-	store.set(atoms.sessionStatusInSidebarAtom, false);
-	assert.equal(store.get(atoms.sessionStatusInSidebarAtom), false);
+	assert.equal(store.get(atoms.sessionStatusOverviewOnlyAtom), false);
+	store.set(atoms.sessionStatusOverviewOnlyAtom, true);
+	assert.equal(store.get(atoms.sessionStatusOverviewOnlyAtom), true);
+	store.set(atoms.sessionStatusOverviewOnlyAtom, false);
+	assert.equal(store.get(atoms.sessionStatusOverviewOnlyAtom), false);
 });
 
 test("按会话派生的旧 atom 已移除", () => {
-	assert.equal(atoms.sessionStatusInSidebarAtomFamily, undefined);
+	assert.equal(atoms.sessionStatusOverviewOnlyAtomFamily, undefined);
 	assert.equal(atoms.rightSidebarStatusSessionIdAtom, undefined);
 });
 

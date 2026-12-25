@@ -71,6 +71,15 @@ function createBrowserPanelHarness(device = "pc") {
 				DropdownMenuContent: "dropdown-content",
 				DropdownMenuItem: "dropdown-item",
 			},
+			"./browserAnnotation/useBrowserAnnotations": {
+				useBrowserAnnotations: () => ({ phase: "idle", isPicking: false, items: [], togglePicking: () => {}, revealAnnotation: () => {}, openEditInPlace: () => {}, removeAnnotation: () => {}, clearAnnotations: () => {}, handleTabClosed: () => {} }),
+			},
+			"./browserAnnotation/BrowserAnnotationListPopover": { BrowserAnnotationToolbarBadge: "browser-annotation-toolbar-badge" },
+			"./browserAnnotation/BrowserAnnotationSurface": { BrowserAnnotationSurface: "browser-annotation-surface" },
+			"./BrowserLoadErrorOverlay": { BrowserLoadErrorOverlay: "browser-load-error" },
+			"./BrowserStartOverlay": { BrowserStartOverlay: "browser-start-overlay" },
+			"./BrowserTabBar": { BrowserTabBar: "browser-tab-bar" },
+			"../../utils/notice": { showNotice: () => {} },
 			"@/lib/utils": { cn: (...cls) => cls.filter(Boolean).join(" ") },
 		},
 		globals: {

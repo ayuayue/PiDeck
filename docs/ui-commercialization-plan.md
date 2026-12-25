@@ -97,7 +97,7 @@ PiDeck 已经有明确的 **The Ink Workbench** 设计方向和较完整的语�
 | Git 面板 | `components/workspace/GitDrawerHost.tsx`、`components/app/GitPanel.tsx`、`components/app/git/GitGraph.tsx`、`GitPanelControls`；远端为 `RemoteGitPanel`、`RemoteGitCompareSection` | 统一面板工具行、分支/变更行、刷新/同步 busy、操作确认和错误恢复；图谱层叠纳入 overlay 规范；本地/远端状态表达一致 |
 | 终端 | `components/terminal/TerminalDockPanel.tsx`、`TerminalDock.tsx`；多 Tab、搜索、主题、会话/项目 cwd | 统一 Tab、空态、连接/退出/错误和启动反馈；终端搜索与会话/侧栏搜索保持各自语义，但入口、快捷键提示和关闭行为一致 |
 | 内置浏览器 | `components/workspace/BrowserSurface.tsx`、`components/app/BrowserPanel.tsx`；多 Tab、导航、缩放、UA、独立窗口 | **P0：** `did-fail-load` 仅处理 `-3`，缺少通用加载错误页与重试；自绘按钮/面板和 document `mousedown` 关闭迁移到共享菜单，统一焦点、Esc 和外点行为 |
-| 活动 / 历史 / 右侧栏 | 活动与最近列表、`components/session/SessionHistoryPanel.tsx`、`components/workspace/RightSidebarStack.tsx`、`WorkspaceDrawerHost.tsx`、`WorkspaceDrawerRail.tsx`、`DrawerSurface.tsx`、`session/statusPanel/SessionStatusPanel.tsx` | 右 rail、会话 Tab、浏览器/终端 Tab、底部状态 Tab 同时出现时，需明确主次与当前上下文；统一历史搜索、选择、批量操作、空态和加载反馈 |
+| 活动 / 历史 / 右侧栏 | 活动与最近列表、`components/session/SessionHistoryPanel.tsx`、`components/workspace/RightSidebarStack.tsx`、`WorkspaceDrawerHost.tsx`、`WorkspaceDrawerRail.tsx`、`DrawerSurface.tsx`、`session/SessionOverviewPanel.tsx` | 右 rail、会话 Tab、浏览器/终端 Tab、底部状态 Tab 同时出现时，需明确主次与当前上下文；统一历史搜索、选择、批量操作、空态和加载反馈 |
 | 收藏 / 自动化 / Agent 市场 | `components/favorites/FavoritesPage.tsx`、`automation/AutomationPage.tsx`、`agents/AgentMarketPage.tsx`；共享 `components/common/BulkSelectionBar.tsx` | 复用 PageHeader、ResourceRow、Toolbar、BulkSelectionBar、AsyncState；独立页面只做领域内容，不继续复制列表壳和批量条 |
 | 搜索 / 命令 / 全局异常 | `components/overlays/CommandPalette.tsx`、`session/SessionFindOverlay.tsx`、`app/AppErrorBoundary.tsx`；侧栏实体搜索、时间线内容搜索、命令搜索各有专用链路 | 不合并不同搜索语义；统一入口说明、快捷键提示、空结果和关闭行为。崩溃页保留重试/自动刷新/次数耗尽，样式迁移到同一状态模板 |
 

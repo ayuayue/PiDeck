@@ -5,7 +5,7 @@ import type { AgentTab, ComposerAgentMode, ImageContent, SessionRuntimeTarget } 
 import { currentSessionIdAtom, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../atoms";
 import { acknowledgeUnknownPrompt, canChangeQueuedPromptBehavior, claimIdleHead, claimNextSteerPrompt, enqueuePrompt, promotePrompt, replaceSessionQueue, resolveClaimedPrompt, retractPrompt, updateQueuedPromptBehavior, type QueuedPromptOutcome, type QueuedPromptSnapshot } from "../utils/queuedPromptQueue";
 import { queueDrainSuppressedByIdAtom, sessionDraftByIdAtom, setSessionDraftAtom, setSessionAttachmentsAtom, setSessionComposerModeAtom } from "../atoms/composer-atoms";
-import { PromptDeliveryUnknownError, PromptDeferralError } from "../utils/promptErrors";
+import { PromptCancelledError, PromptDeliveryUnknownError, PromptDeferralError } from "../utils/promptErrors";
 import { isLiveRuntimeStatus, toSessionRuntimeTarget } from "../utils/sessionCommands";
 import { t } from "../i18n";
 
@@ -80,6 +80,8 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 	/** 会话 → 最近一次成功 drain 的门禁：把「accepted」和「回合已开始」分开，见 canFlushQueuedPrompt。
 	 *  timer 是到期唤醒：门禁必须自己叫人，不能指望下一条外部事件。 */
 	const drainGatesRef = useRef(new Map<string, { at: number; generation?: number; timer?: number }>());
+	/** ACP「立即发送」已发起停止：停止会同步置抑制，不能让它压住用户明确要发的这条。 */
+	const sendNowAfterStopRef = useRef(new Set<string>());
 
 	/** 只释放本 hook 拥有的锁；旧请求的 finally 不得解开同 ID 新会话的锁。 */
 	function cancelSessionWork(sessionId: string) {
@@ -98,6 +100,7 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 		}
 		if (suppressedRef.current.delete(sessionId)) syncDrainSuppressedAtom(sessionId);
 		compactingRef.current.delete(sessionId);
+		sendNowAfterStopRef.current.delete(sessionId);
 		clearDrainGate(sessionId);
 	}
 
@@ -131,6 +134,13 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 			for (const sessionId of drainGatesRef.current.keys()) {
 				const gateRuntime = runtimes[sessionId];
 				if (gateRuntime?.status === "starting" || gateRuntime?.status === "running" || gateRuntime?.state?.isStreaming || gateRuntime?.state?.isExecutingTool) clearDrainGate(sessionId);
+			}
+			// ACP「立即发送」前置停止完成：旧回合结算后 idle 出现，立即派出用户置顶的那条。
+			// 不依赖调用方二次点击，也不会被 abort 的抑制钉住。
+			for (const sessionId of sendNowAfterStopRef.current) {
+				if (!canFlushQueuedPrompt(sessionId)) continue;
+				sendNowAfterStopRef.current.delete(sessionId);
+				void flushNextQueuedPrompt(sessionId);
 			}
 			// 压缩结束是队列唯一的重新放行时机：压缩期间 steer flush 与 idle drain 都被挡住，
 			// 而手动压缩常常在 idle 上结束（status 不再变一次）。没有这个边沿，消息会一直躺在
@@ -340,6 +350,8 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 	 *  只 gate 后续投递，不打断已 claim 的 in-flight dispatch（其结果照常结算）。 */
 	function suppressSessionQueueAutoDrain(sessionId: string) {
 		if (!hasSession(sessionId) || suppressedRef.current.has(sessionId)) return;
+		// 用户点了「立即发送」（先停后发）：这次停止不是要暂停队列，而是为置顶消息腾出回合。
+		if (sendNowAfterStopRef.current.has(sessionId)) return;
 		if (!queuedPromptsRef.current[sessionId]?.length) return;
 		// 置位时只用 runtime 原子状态初始化（与解除判定同源）：已在空闲中置抑制的，
 		// 下一个 busy 转移即视为重新发起回合并解除。
@@ -404,6 +416,11 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 			if (!accepted && ownsClaim() && canContinueFlush(sessionId, flush)) showToast(unknownDeliveryMessage, 6000);
 			return accepted;
 		} catch (error) {
+			if (error instanceof PromptCancelledError) {
+				// 用户主动停止：不是投递失败，退回 pending 等停止后由「立即发送」续排，不弹错。
+				settle({ type: "deferred" });
+				return false;
+			}
 			const errorMessage = error instanceof Error ? error.message : String(error);
 			// 压缩中：宿主确实没收（它不会进会话日志），但也不能算失败——退回 pending 留在队列，
 			// 压缩结束的边沿会重新 drain。不弹错：用户没做错任何事，只是撞上了压缩窗口。
@@ -489,10 +506,11 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 	 * - 空闲：置顶后直接走 idle drain，并解除「停止响应」的自动投递抑制——
 	 *   抑制挡的是「自动发」，用户点名要发这条就不该再挡（否则停一次后队列只能靠编辑发）。
 	 * - 忙且后端有 steer 通道（pi/dsh）：切成 steer 并立即插入当前回合。
-	 * - 忙且 ACP：协议无 steer，只能「停当前回合 → 当作新回合发」；调用方须先停止
-	 *   （abortAgent 会同步置抑制，所以顺序是先停后调这里），回合结算后由 idle drain 发出。
+	 * - 忙且 ACP：协议无 steer，只能「停当前回合 → 当作新回合发」。先登记停止后要发的
+	 *   意图（让 abort 的抑制不挡路）、置顶消息、await stopTurn，再在 runtime 变 idle 时
+	 *   自动派出；不再依赖调用方拆成两次点击或抢在 abort 未结算时硬发撞 "Interrupted by user"。
 	 */
-	function sendQueuedPromptNow(sessionId: string, promptId: string) {
+	async function sendQueuedPromptNow(sessionId: string, promptId: string, stopTurn?: () => unknown) {
 		const live = queuedPromptsRef.current[sessionId]?.find((item) => item.id === promptId);
 		if (!live || !canChangeQueuedPromptBehavior(live.status)) return;
 		if (suppressedRef.current.delete(sessionId)) syncDrainSuppressedAtom(sessionId);
@@ -501,7 +519,20 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 			void flushNextQueuedPrompt(sessionId);
 			return;
 		}
-		if (!supportsSteer(sessionId)) return;
+		if (!supportsSteer(sessionId)) {
+			sendNowAfterStopRef.current.add(sessionId);
+			try {
+				await stopTurn?.();
+			} finally {
+				// 停止链路可能晚于登记才置抑制；abort 返回后清掉，交给 idle 边沿派出。
+				if (suppressedRef.current.delete(sessionId)) syncDrainSuppressedAtom(sessionId);
+				if (canFlushQueuedPrompt(sessionId)) {
+					sendNowAfterStopRef.current.delete(sessionId);
+					void flushNextQueuedPrompt(sessionId);
+				}
+			}
+			return;
+		}
 		updateQueuedPrompts((current) => updateQueuedPromptBehavior(current, sessionId, promptId, "steer"));
 		void flushQueuedSteerPrompts(sessionId);
 	}

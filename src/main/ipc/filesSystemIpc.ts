@@ -1,10 +1,12 @@
-import { app, dialog, ipcMain } from "electron";
+import { app, dialog, ipcMain, type BrowserWindow } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { FileManagerInfo } from "../../shared/types/project";
 import { ipcChannels } from "../../shared/ipc";
 import { MAX_BROWSER_HTML_PREVIEW_BYTES } from "../../shared/htmlPreview";
 import { stageBrowserHtmlSnapshot } from "../browser/browserHtmlSnapshots";
+import type { BrowserAgentService } from "../browser/BrowserAgentService";
+import { registerBrowserAnnotationIpc } from "./browserAnnotationIpc";
 import { detectFileManager, openFileManagerAt } from "../files/FileManager";
 import { expandHomeForFileAccess } from "../fs/homePathExpansion";
 import { openSystemPath } from "../fs/openPath";
@@ -14,9 +16,14 @@ import { parseWslUncPath, toWindowsHostPath } from "../wsl/WslPaths";
 export type FilesSystemIpcDeps = {
 	settingsStore: SettingsStore;
 	openExternalUrl: (url: string, forceSystem?: boolean) => Promise<void>;
+	getMainWindow?: () => BrowserWindow | null;
+	getBrowserAgentService?: () => BrowserAgentService | null;
 };
 
-export function registerFilesSystemIpc({ settingsStore, openExternalUrl }: FilesSystemIpcDeps): void {
+export function registerFilesSystemIpc({ settingsStore, openExternalUrl, getMainWindow, getBrowserAgentService }: FilesSystemIpcDeps): void {
+	if (getMainWindow && getBrowserAgentService) {
+		registerBrowserAnnotationIpc({ getWindow: getMainWindow, getBrowserAgentService });
+	}
 	const toWindowsPath = (path: string): string => {
 		if (!path || process.platform !== "win32") return path;
 		const unc = parseWslUncPath(path);

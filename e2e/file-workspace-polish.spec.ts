@@ -61,6 +61,7 @@ for (const theme of ["light", "dark"] as const) {
 			await window.screenshot({ path: testInfo.outputPath(`file-search-results-${theme}.png`) });
 
 			const rail = drawer.locator(".drawer-activity-rail");
+			const overview = rail.getByTestId("drawer-rail-overview");
 			const files = rail.getByTestId("drawer-rail-files");
 			const git = rail.getByTestId("drawer-rail-git");
 			await files.focus();
@@ -73,23 +74,25 @@ for (const theme of ["light", "dark"] as const) {
 			await git.press("Enter");
 			await expect(git).toHaveAttribute("aria-selected", "true");
 			await git.press("Home");
+			await expect(overview).toBeFocused();
+			await overview.press("ArrowRight");
 			await expect(files).toBeFocused();
 			await files.press("Space");
 			await expect(files).toHaveAttribute("aria-selected", "true");
 			await files.press("Home");
 			await expect(drawer).toHaveAttribute("data-open", "true");
 			const lastTab = rail.getByRole("tab").last();
-			await files.press("ArrowLeft");
+			await overview.press("ArrowLeft");
 			await expect(lastTab).toBeFocused();
 			await expect(files).toHaveAttribute("aria-selected", "true");
 			await lastTab.press("End");
 			await expect(drawer).toHaveAttribute("data-open", "true");
 			await lastTab.press("ArrowRight");
-			await expect(files).toBeFocused();
-			await files.press("End");
+			await expect(overview).toBeFocused();
+			await overview.press("End");
 			await expect(lastTab).toBeFocused();
 			await lastTab.press("Home");
-			await expect(files).toBeFocused();
+			await expect(overview).toBeFocused();
 			await expect(rail.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
 
 			const addPanel = rail.getByRole("button", { name: "添加常驻面板", exact: true });

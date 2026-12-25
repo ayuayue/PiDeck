@@ -18,7 +18,7 @@ const base = {
 	lastMessage: user,
 };
 
-test("发送后助手未接手时生成占位 run：行头时间取发送时刻，正文为空骨架", () => {
+test("发送后助手未接手时生成占位 run：行头时间取发送时刻，正文交给统一等待动画", () => {
 	const run = resolvePendingAssistantRun(base);
 	assert.ok(run);
 	assert.equal(run.kind, "agent-run");

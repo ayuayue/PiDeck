@@ -5,6 +5,16 @@ import { t } from "../../i18n";
 /** 五点波浪的错峰延迟；走已有的 animate-pideck-dot（CSS keyframes，常驻不占 JS 主线程）。 */
 const OPENING_DOT_DELAYS_MS = [0, 120, 240, 360, 480];
 
+function OpeningDots() {
+	return (
+		<div className="flex items-center gap-1.5" aria-hidden="true">
+			{OPENING_DOT_DELAYS_MS.map((delay) => (
+				<span key={delay} className="size-1.5 rounded-full bg-primary animate-pideck-dot motion-reduce:animate-none" style={{ animationDelay: `${delay}ms` }} />
+			))}
+		</div>
+	);
+}
+
 /** 会话开场动画：品牌标 + 呼吸光晕 + 错峰点阵 + 即将到来的消息骨架，统一给历史读盘与 ACP 恢复用。 */
 function SessionOpeningHero(props: { label: ReactNode; skeleton?: boolean }) {
 	return (
@@ -15,11 +25,7 @@ function SessionOpeningHero(props: { label: ReactNode; skeleton?: boolean }) {
 				<LogoMark size={64} />
 			</div>
 			<div className="flex flex-col items-center gap-2.5 text-center">
-				<div className="flex items-center gap-1.5" aria-hidden="true">
-					{OPENING_DOT_DELAYS_MS.map((delay) => (
-						<span key={delay} className="size-1.5 rounded-full bg-primary animate-pideck-dot motion-reduce:animate-none" style={{ animationDelay: `${delay}ms` }} />
-					))}
-				</div>
+				<OpeningDots />
 				<p className="text-body font-medium text-foreground">{props.label}</p>
 			</div>
 			{props.skeleton ? (
@@ -68,6 +74,27 @@ export function SessionAcpRestoreLoading(props: { toolName: string }) {
 	return (
 		<div role="status" data-testid="session-acp-restore-loading" aria-live="polite" className="flex flex-1 min-w-0 flex-col items-center justify-center px-6 py-8">
 			<SessionOpeningHero label={t("acp.restoringHistory", { tool: props.toolName })} skeleton />
+		</div>
+	);
+}
+
+/**
+ * 发送后、首个助手骨架到达前的统一等待动画。
+ * 与历史读盘 / ACP 恢复共用五点波浪、骨架卡片和入场淡入；放在助手行头下方，
+ * 与正文左对齐，不再重复一次品牌大标（行头已显示当前后端 / ACP 工具 logo）。
+ */
+export function SessionReplyLoading() {
+	return (
+		<div role="status" data-testid="session-reply-loading" aria-live="polite" className="flex min-w-0 flex-col items-start gap-3 py-1 animate-pideck-surface-in">
+			<div className="flex items-center gap-2">
+				<OpeningDots />
+				<span className="text-caption text-muted-foreground">{t("agent.loading.waitingResponse")}</span>
+			</div>
+			<div aria-hidden="true" className="history-loading-placeholder flex w-full max-w-[380px] flex-col gap-2 rounded-lg border border-border-subtle/60 bg-bg-muted/40 px-4 py-3">
+				<div className="skeleton-line" />
+				<div className="skeleton-line" />
+				<div className="skeleton-line" />
+			</div>
 		</div>
 	);
 }

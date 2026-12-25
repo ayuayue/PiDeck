@@ -85,7 +85,8 @@ const NS_LIST_SHA256 = "4cb7a495d756a7cf7de98bc515297847398c5cfdf52dae9b8c73aadd
 // 2026-12-19：sessions.touchUiRequest（提问卡输入时续期兜底超时）入场，sessions 123→124。
 // 2026-12-19 dev 对齐：合入 countDiscoveredAcp（归 catalog），此处回溯摘要同时刷新，方法数锚点维持 124。
 // dev 新增 doubaoworkSessions（扫描/导入）和 settings 的原始配置读取、远程电脑连接与会话流。
-const FULL_METHODS_SHA256 = "c9f46226d54458b26b1023ecda137ff6d7a90f3e1987a6a5f0346428b591f10a";
+// 2026-12-24 browser.annotation 新增 inspect / setPins / scrollAt / capture（内置浏览器批注，命名空间数不变）。
+const FULL_METHODS_SHA256 = "30a4d5483c771da97f1fbdae4cafd2e38a52247d931470d6eab37689d250d8b3";
 const NAMESPACE_COUNT = 87;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -128,6 +129,7 @@ const sortedKeys = (obj) => Object.keys(obj).sort();
 const api = capturePreloadApi();
 const namespaces = sortedKeys(api);
 const priorNamespaces = namespaces.filter((ns) => ns !== "doubaoworkSessions");
+const annotationMethods = ["browser.annotation"]; // browser 命名空间下的单一子命名空间（方法清单按顶层方法名快照）
 
 /** 全量与历史快照共用排序规则，只按完整方法名剔除已核对的新增项。 */
 function snapshotLines(names, exclude = []) {
@@ -148,15 +150,19 @@ test(`F8-1 preload 顶层命名空间数 === ${NAMESPACE_COUNT} 且排序清单�
 test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => {
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
 	assert.equal(typeof api.sessions.touchUiRequest, "function");
+	assert.equal(typeof api.browser?.annotation?.inspect, "function");
+	assert.equal(typeof api.browser?.annotation?.setPins, "function");
+	assert.equal(typeof api.browser?.annotation?.scrollAt, "function");
+	assert.equal(typeof api.browser?.annotation?.capture, "function");
 	const touch = "sessions.touchUiRequest";
-	assert.equal(sha256(snapshotLines(namespaces, [touch]).join(";")), "20da39c2804b34e31af6a04e6e5a013933c3c534fc409caf4aeab6b8604e09f2", "仅剔除 touch 后必须回到 dev 暴露面");
+	assert.equal(sha256(snapshotLines(namespaces, [touch, ...annotationMethods]).join(";")), "20da39c2804b34e31af6a04e6e5a013933c3c534fc409caf4aeab6b8604e09f2", "仅剔除 touch 后必须回到 dev 暴露面");
 	assert.deepEqual(sortedKeys(api.doubaoworkSessions), ["import", "scan"]);
 	assert.equal(typeof api.doubaoworkSessions.scan, "function");
 	assert.equal(typeof api.doubaoworkSessions.import, "function");
 	const settingsAdded = ["getRaw", "remoteComputers", "pairRemoteComputer", "removeRemoteComputer", "remoteComputerState", "remoteComputerMessages", "remoteComputerPrompt", "openRemoteComputerStream", "closeRemoteComputerStream", "onRemoteComputerStream"];
 	for (const method of settingsAdded) assert.equal(typeof api.settings[method], "function", `settings.${method}`);
 	const devMethods = settingsAdded.map((method) => `settings.${method}`);
-	const previousDigest = (exclude) => sha256(snapshotLines(priorNamespaces, [...devMethods, ...exclude]).join(";"));
+	const previousDigest = (exclude) => sha256(snapshotLines(priorNamespaces, [...devMethods, ...annotationMethods, ...exclude]).join(";"));
 	assert.equal(typeof api.acp.fetchToolUsage, "function");
 	assert.equal(typeof api.acp.scanProjectSessions, "function");
 	assert.equal(typeof api.acp.importSessions, "function");

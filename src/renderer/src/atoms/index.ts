@@ -26,3 +26,4 @@ export * from "./session-find-atoms";
 export * from "./session-commands-atoms";
 export * from "./session-idle-reclaim";
 export * from "./ask-echo-atoms";
+export * from "./browser-annotation-atoms";

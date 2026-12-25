@@ -123,7 +123,7 @@ import {
 	replaceProjectInventoryAtom,
 	dropSessionRuntimesAtom,
 	replaceProjectSessionsAtom,
-	sessionStatusInSidebarAtom,
+	sessionStatusOverviewOnlyAtom,
 	sessionRecordByIdAtomFamily,
 	sessionRecordsByProjectIdAtomFamily,
 	sessionIdByRuntimeAgentIdAtomFamily,
@@ -190,7 +190,7 @@ import { usePiEnvironmentGuide } from "./hooks/usePiEnvironmentGuide";
 import { navigateTo } from "./components/app/BrowserPanel";
 import { BrowserLinkContext } from "./components/app/BrowserLinkContext";
 import { createDefaultAppSettings } from "../../shared/types";
-import { parseSessionStatusPlacement, placementShowsSidebarPanel } from "../../shared/sessionStatusPlacement";
+import { parseSessionStatusPlacement, placementOnlyInOverview } from "../../shared/sessionStatusPlacement";
 import type {
 	AgentRuntimeState,
 	AgentTab,
@@ -428,13 +428,13 @@ export function App() {
 	});
 	const drawer = workspace.drawer;
 	const drawerCollapsed = workspace.drawerCollapsed;
-	// 右侧栏总开关：已打开则关闭，否则打开 files（默认关闭，手动打开）
+	// 右侧栏总开关：已打开则关闭，否则打开 overview（默认关闭，手动打开）
 	const toggleRightDrawer = useCallback(() => {
 		if (workspace.drawer) {
 			workspace.closeDrawer();
 			return;
 		}
-		workspace.openDrawer("files");
+		workspace.openDrawer("overview");
 	}, [workspace]);
 	const browserFullscreen = workspace.browserFullscreen;
 	const externalEditors = workspace.externalEditors;
@@ -1884,10 +1884,10 @@ export function App() {
 	// 会话状态显示位置：首屏设置未拉到 / 预览环境缺字段时按默认值处理
 	const sessionStatusPlacement = parseSessionStatusPlacement(settings.sessionStatusPlacement);
 	// 输入框上方的待办/子代理横栏只看设置：选「右侧边栏」就始终让位，与面板此刻展开还是收起无关。
-	const setSessionStatusInSidebar = useSetAtom(sessionStatusInSidebarAtom);
+	const setSessionStatusOverviewOnly = useSetAtom(sessionStatusOverviewOnlyAtom);
 	useEffect(() => {
-		setSessionStatusInSidebar(placementShowsSidebarPanel(sessionStatusPlacement));
-	}, [sessionStatusPlacement, setSessionStatusInSidebar]);
+		setSessionStatusOverviewOnly(placementOnlyInOverview(sessionStatusPlacement));
+	}, [sessionStatusPlacement, setSessionStatusOverviewOnly]);
 
 	// ── 命令面板（Ctrl/Cmd+P）────────────────────────────────────────────
 	//
@@ -2132,7 +2132,7 @@ export function App() {
 					listCollapsed,
 					listWidth,
 					drawer: { workspace, drawer, drawerCollapsed, drawerWidth, drawerPorts, scratchPad, sideTasks, forkAtEntry },
-					panes: { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth: workbench.contentWidth + sideChatWidth, sidebarContentNode, chatPaneContentNode, sessionStatusPlacement },
+					panes: { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth: workbench.contentWidth + sideChatWidth, sidebarContentNode, chatPaneContentNode },
 					rewindSupported,
 					rpcLogTabTargetAgentId,
 				}}
