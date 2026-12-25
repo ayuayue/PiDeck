@@ -2682,6 +2682,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"config.mcp.catalog.notionHint": "Notion's official remote server: semantic workspace search and Markdown page editing. OAuth keeps your account permissions.",
 	"config.mcp.catalog.taskade": "Taskade",
 	"config.mcp.catalog.taskadeHint": "Taskade's official remote server: read and write projects, tasks, AI agents and automations. After saving, click Sign in above to authorize.",
+	"config.mcp.catalog.roam": "Roam Virtual Office",
+	"config.mcp.catalog.roamHint": "Roam's official remote server: search and read meetings, transcripts and chats, check calendars and post messages. After saving, click Sign in above to authorize. A Roam admin may have to approve the connection.",
 	"config.mcp.catalog.questionpunk": "QuestionPunk",
 	"config.mcp.catalog.questionpunkHint": "QuestionPunk's official remote server: create and edit surveys and AI interviews, then read responses and reports. Voice interviews, premium AI models, AI persona tests and AI analysis use credits.",
 	"config.mcp.catalog.baizhi": "Baizhi Cloud Agent Toolkit",

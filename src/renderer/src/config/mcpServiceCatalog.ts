@@ -36,6 +36,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.linear"
 	| "config.mcp.catalog.notion"
 	| "config.mcp.catalog.taskade"
+	| "config.mcp.catalog.roam"
 	| "config.mcp.catalog.questionpunk"
 	| "config.mcp.catalog.baizhi"
 	| "config.mcp.catalog.baizhiHint"
@@ -60,6 +61,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.linearHint"
 	| "config.mcp.catalog.notionHint"
 	| "config.mcp.catalog.taskadeHint"
+	| "config.mcp.catalog.roamHint"
 	| "config.mcp.catalog.questionpunkHint"
 	| "config.mcp.catalog.braveSearchHint"
 	| "config.mcp.catalog.firecrawlHint"
@@ -280,6 +282,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://www.taskade.com/docs/mcp",
 		auth: "oauth",
 		base: { url: "https://www.taskade.com/mcp" },
+	},
+	{
+		id: "roam",
+		defaultName: "roam",
+		titleKey: "config.mcp.catalog.roam",
+		hintKey: "config.mcp.catalog.roamHint",
+		category: "work",
+		endpointDisplay: "https://api.ro.am/mcp",
+		docsUrl: "https://developer.ro.am/docs/integrations/mcp",
+		auth: "oauth",
+		base: { url: "https://api.ro.am/mcp" },
 	},
 	{
 		id: "questionpunk",
