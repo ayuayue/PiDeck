@@ -6,6 +6,11 @@ import { resolveFileLinkPath } from "../../utils/filePathLinks";
 import { remoteProjectRelativePath } from "../../utils/remoteProjectPath";
 import { getRendererHomeDir } from "../../utils/rendererHomeDir";
 
+type FileActionProjectInfo = {
+	projectRoot?: string;
+	remoteRoot?: string;
+};
+
 type FileLinkBase = {
 	baseDir?: string;
 	projectRoot?: string;
@@ -14,6 +19,8 @@ type FileLinkBase = {
 	scope?: ProjectFileAccessScope;
 	/** 会话身份：右键菜单里的系统动作要与左键点击走同一道安全等级门（会话级覆盖优先于全局默认） */
 	sessionId?: string;
+	/** 按 projectId 解析已注册项目的位置信息（供跨项目保留的预览/Diff Tab 判定归属） */
+	resolveProject?: (projectId: string) => FileActionProjectInfo | undefined;
 };
 
 /**
@@ -24,7 +31,7 @@ type FileLinkBase = {
  */
 const FileLinkBaseContext = createContext<FileLinkBase>({});
 
-export function FileLinkBaseProvider(props: { baseDir: string | undefined; projectRoot?: string; remoteRoot?: string; projectId?: string; sessionId?: string; children: ReactNode }) {
+export function FileLinkBaseProvider(props: { baseDir: string | undefined; projectRoot?: string; remoteRoot?: string; projectId?: string; sessionId?: string; resolveProject?: (projectId: string) => FileActionProjectInfo | undefined; children: ReactNode }) {
 	const value = useMemo<FileLinkBase>(
 		() => ({
 			baseDir: props.baseDir,
@@ -32,8 +39,9 @@ export function FileLinkBaseProvider(props: { baseDir: string | undefined; proje
 			remoteRoot: props.remoteRoot,
 			scope: props.projectId ? { projectId: props.projectId } : undefined,
 			sessionId: props.sessionId,
+			resolveProject: props.resolveProject,
 		}),
-		[props.baseDir, props.projectId, props.projectRoot, props.remoteRoot, props.sessionId],
+		[props.baseDir, props.projectId, props.projectRoot, props.remoteRoot, props.resolveProject, props.sessionId],
 	);
 	return <FileLinkBaseContext.Provider value={value}>{props.children}</FileLinkBaseContext.Provider>;
 }

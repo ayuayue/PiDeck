@@ -1,5 +1,5 @@
 import type { ProjectFileAccessScope, ProjectFileTarget } from "../../../../shared/types";
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSetAtom, useStore } from "jotai";
 import { t } from "../../i18n";
 import { ArrowLeft, Maximize, Minimize2, RefreshCw, Rows2, SquareSplitHorizontal, X, Eye, FileCode, Loader2, TriangleAlert, WrapText, ExternalLink } from "lucide-react";
@@ -8,6 +8,7 @@ import { cn } from "../../lib/utils";
 import { MarkdownStream } from "../session/MarkdownStream";
 import { FileLinkBaseProvider, useFileLinkContext } from "../session/FileLinkBase";
 import { isAbsoluteFilePath, isFilePathInsideRoot, parentDirectoryOf, resolveFileLinkPath } from "../../utils/filePathLinks";
+import { resolveViewerFileActionTarget, type FileActionTarget } from "../../utils/chatFileActions";
 import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
 import { defaultUrlTransform } from "../session/MarkdownLinkCore";
 import { UNTRUSTED_MARKDOWN_REHYPE_PLUGINS } from "../session/markdownSanitize";
@@ -97,6 +98,8 @@ export function FileDiffViewer(props: {
 	 */
 	onRequestEditable?: () => void;
 	onOpenInBrowser?: (url: string) => void;
+	/** 头部「打开与定位」菜单（定位 / 外部编辑器 / 复制路径）：宿主按解析目标渲染菜单，预览面本身不持有 IPC 动作。 */
+	renderFileActionMenu?: (target: FileActionTarget) => ReactNode;
 	theme?: "light" | "dark";
 	/** 单个文件超过此大小（MB）时不加载编辑器。默认 5MB。 */
 	maxFileSizeMB?: number;
@@ -123,6 +126,7 @@ export function FileDiffViewer(props: {
 	// 安全等级不动：文件在项目内且基准也在项目内时仍然带上 projectRoot，越出项目就不再
 	// 用项目根卡路径（否则 ~/docs 这类阅读场景又被封死），真正的读取白名单在主进程。
 	const fileLinkContext = useFileLinkContext();
+	const fileActionTarget = useMemo(() => resolveViewerFileActionTarget({ filePath: props.filePath, fileTarget: props.fileTarget, fileAccessScope: props.fileAccessScope, context: fileLinkContext }), [props.filePath, props.fileTarget, props.fileAccessScope, fileLinkContext]);
 	const markdownPreviewBaseDir = useMemo(() => {
 		const projectRoot = fileLinkContext.projectRoot;
 		if (props.fileTarget && projectRoot) {
@@ -659,6 +663,8 @@ export function FileDiffViewer(props: {
 								<ExternalLink size={15} />
 							</Button>
 						))}
+					{/* 打开与定位：定位文件（showInFolder）/ 用外部编辑器打开 / 复制路径，与项目菜单同组。 */}
+					{!loading && props.renderFileActionMenu?.(fileActionTarget)}
 					{isDiffMode && !loading && !error && displayMode !== "drawer" && (
 						<Button variant="ghost" size="icon-sm" title={sideBySide ? t("app.showSingle") : t("app.showSplit")} onClick={() => setSideBySide(!sideBySide)}>
 							{/* 图标随模式变化：分栏时显示「单栏」图标（点击合并），单栏时显示「分栏」图标（点击分栏），

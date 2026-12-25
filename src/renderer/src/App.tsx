@@ -2000,7 +2000,7 @@ export function App() {
 			readOriginalContent={readEditorOriginalContent}
 			saveContent={saveEditorFileContent}
 			onAllowSaveTab={allowSaveEditorTab}
-			onOpenInBrowser={openInBrowser}
+			{...{ onOpenInBrowser: openInBrowser, onOpenExternalEditorChooser: workspace.openExternalEditorChooser }}
 		/>
 	) : null;
 

@@ -296,6 +296,7 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 				editors={externalEditors}
 				anchor={editorsAnchor}
 				projectPath={editorsTargetPath}
+				targetKind={workspace.externalEditorsTargetKind}
 				onClose={() => workspace.closeExternalEditorChooser()}
 				onOpenProject={(editor, path) => workspace.openProjectInExternalEditor(editor)}
 				onError={(error) => showToast(t("app.openEditorFailed", { error: String(error) }), 3000)}

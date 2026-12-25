@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { EASE_OUT_CUBIC_CSS, EASE_OUT_QUINT_CSS } from "../../../lib/motionTokens";
 import type { EffortTier } from "./effortLadder";
 
 /**
@@ -21,8 +22,8 @@ const SPARKS = SPARK_ANGLES.map((deg, index) => {
 	return { dx: Math.round(Math.cos(rad) * dist), dy: Math.round(Math.sin(rad) * dist) };
 });
 
-const SETTLE = "cubic-bezier(0.22, 1, 0.36, 1)";
-const GLIDE = "cubic-bezier(0.22, 0.61, 0.36, 1)";
+const SETTLE = EASE_OUT_QUINT_CSS;
+const GLIDE = EASE_OUT_CUBIC_CSS;
 const FLIGHT = "400ms";
 const STEP = "500ms";
 const FADE = "300ms";

@@ -4,7 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import vm from "node:vm";
 
-function loadModule(mockProcess = {}) {
+function loadModule(mockProcess = {}, launchOzonePlatform = "") {
 	const source = readFileSync("src/main/linuxDisplayBackend.ts", "utf8");
 	const { outputText } = ts.transpileModule(source, {
 		compilerOptions: {
@@ -13,6 +13,7 @@ function loadModule(mockProcess = {}) {
 		},
 	});
 	const appendedSwitches = [];
+	const switches = { "ozone-platform": launchOzonePlatform };
 	let disableHardwareAccelerationCalls = 0;
 	const sandbox = {
 		exports: {},
@@ -30,7 +31,11 @@ function loadModule(mockProcess = {}) {
 							disableHardwareAccelerationCalls++;
 						},
 						commandLine: {
-							appendSwitch: (name, value) => appendedSwitches.push({ name, value }),
+							appendSwitch: (name, value) => {
+								appendedSwitches.push({ name, value });
+								switches[name] = value ?? "";
+							},
+							getSwitchValue: (name) => switches[name] ?? "",
 						},
 					},
 				};
@@ -289,4 +294,51 @@ test("applies nothing and keeps GPU acceleration when the pet is disabled (#108)
 
 	assert.deepEqual(appendedSwitches, []);
 	assert.equal(getDisableHardwareAccelerationCalls(), 0);
+});
+
+test("reports native Wayland from the backend Electron resolved at launch (#765)", () => {
+	const launchedOn = (platform, ozonePlatform) => {
+		const { applyLinuxDisplayBackendWorkaround, isNativeWaylandBackend } = loadModule({ platform }, ozonePlatform);
+		applyLinuxDisplayBackendWorkaround();
+		return isNativeWaylandBackend();
+	};
+	assert.equal(launchedOn("linux", "wayland"), true);
+	assert.equal(launchedOn("linux", "x11"), false);
+	assert.equal(launchedOn("win32", ""), false);
+});
+
+test("appending the X11 switch later does not hide a native Wayland launch", () => {
+	const { applyLinuxDisplayBackendWorkaround, appendedSwitches, isNativeWaylandBackend } = loadModule(
+		{
+			platform: "linux",
+			env: { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
+			argv: ["pideck"],
+		},
+		"wayland",
+	);
+
+	applyLinuxDisplayBackendWorkaround(true);
+
+	assert.equal(appendedSwitches[0].value, "x11");
+	assert.equal(isNativeWaylandBackend(), true);
+});
+
+test("falls back to the final switch and the session when Electron reports no clear backend", () => {
+	const wayland = { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" };
+	const launchedOn = ({ platform = "linux", env = wayland, ozonePlatform = "", petEnabled = false }) => {
+		const { applyLinuxDisplayBackendWorkaround, isNativeWaylandBackend } = loadModule({ platform, env, argv: ["pideck"] }, ozonePlatform);
+		applyLinuxDisplayBackendWorkaround(petEnabled);
+		return isNativeWaylandBackend();
+	};
+
+	for (const ozonePlatform of ["", "auto", " Auto "]) {
+		assert.equal(launchedOn({ ozonePlatform }), true);
+		assert.equal(launchedOn({ ozonePlatform, env: { WAYLAND_DISPLAY: "wayland-0" } }), true);
+		assert.equal(launchedOn({ ozonePlatform, env: { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" } }), false);
+		assert.equal(launchedOn({ ozonePlatform, petEnabled: true }), false); // 已追加 x11
+		assert.equal(launchedOn({ ozonePlatform, platform: "win32" }), false);
+	}
+	// 明确值优先于会话环境，并忽略大小写
+	assert.equal(launchedOn({ ozonePlatform: "Wayland", env: { DISPLAY: ":0" } }), true);
+	assert.equal(launchedOn({ ozonePlatform: "X11" }), false);
 });

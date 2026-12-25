@@ -20,3 +20,6 @@ export const DURATION_SLOW_MS = 320;
 
 /** 进场曲线，与 tailwind.css --ease-out-quint 同值。 */
 export const EASE_OUT_QUINT_CSS = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+/** 光带扫过等缓出滑行曲线（与 tailwind.css --animate-thinking-fx-beam 同值）。 */
+export const EASE_OUT_CUBIC_CSS = "cubic-bezier(0.22, 0.61, 0.36, 1)";

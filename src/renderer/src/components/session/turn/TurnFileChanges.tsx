@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, FileText } from "lucide-react";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../../ui-shadcn/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../../ui-shadcn/context-menu";
 import { collectRunFileChanges, fileChangeDelta } from "../TimelineFormat";
 import { hasFileChangePayload } from "../../../../../shared/fileChanges";
 import type { AgentRunItem } from "../timeline/types";
@@ -8,6 +8,10 @@ import type { DiffFileHandler } from "../ToolCallComponents";
 import { getFileIconColor, getFileIconSeti } from "../../../fileIcons";
 import { fitOneRow } from "./chipRowFit";
 import { t } from "../../../i18n";
+import { useChatFileActions } from "../../../hooks/useChatFileActions";
+import { canCopyFileTargetPath, canOpenFileTargetWithEditor, canRevealFileTarget, resolveFileActionTarget, resolveMenuTriggerAnchor, type FileActionContext, type FileActionTarget } from "../../../utils/chatFileActions";
+import { useFileLinkContext } from "../FileLinkBase";
+import { useOptionalSessionPaneServices } from "../SessionPaneServices";
 
 /** chip 之间的间距（px），与 className 的 gap-1.5 必须一致——装箱计算要用真实值。 */
 const CHIP_GAP = 6;
@@ -75,6 +79,12 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 	onDiffFile?: DiffFileHandler;
 }) {
 	const files = useMemo(() => collectRunFileChanges(props.run), [props.run]);
+	// 右键菜单的定位 / 打开方式 / 复制路径：上下文取本栏 cwd/project/会话，外部编辑器选择器来自 App 级唯一挂载点。
+	const fileLinkContext = useFileLinkContext();
+	const paneServices = useOptionalSessionPaneServices();
+	const fileActions = useChatFileActions({ context: fileLinkContext, openExternalEditorChooser: paneServices?.openExternalEditorChooser });
+	// 宿主是否提供外部编辑器选择器：没有时右键菜单不展示「打开方式」。
+	const canOpenWithEditor = Boolean(paneServices?.openExternalEditorChooser);
 	const [expanded, setExpanded] = useState(false);
 	const rowRef = useRef<HTMLDivElement | null>(null);
 	// 不可见测量层：折叠态只渲染了 visibleCount 个 chip，但装箱需要**全部** chip 的宽度
@@ -138,7 +148,7 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 			<div className="overflow-clip p-0.5 -m-0.5">
 				<div ref={attachRow} className={expanded ? ROW_EXPANDED : ROW_COLLAPSED}>
 					{shown.map((entry) => (
-						<FileChangeChip key={entry.path} entry={entry} onOpenFile={props.onOpenFile} onDiffFile={props.onDiffFile} />
+						<FileChangeChip key={entry.path} entry={entry} onOpenFile={props.onOpenFile} onDiffFile={props.onDiffFile} context={fileLinkContext} actions={fileActions} canOpenWithEditor={canOpenWithEditor} />
 					))}
 					{/* +N / 收起：与文件 chip 同形但虚线描边——它是控件不是文件，必须一眼区分。
 					    折叠态只在确实有隐藏时才出现；展开态总是提供收起入口。 */}
@@ -178,6 +188,7 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 					<FileChangeChip key={entry.path} entry={entry} noInteract />
 				))}
 			</div>
+			{fileActions.externalPathOpenDialog}
 		</div>
 	);
 });
@@ -197,8 +208,26 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
  *
  * data-file-chip：装箱计算靠它取每个 chip 的自然宽度，改名需同步 chipRowFit 的用量处。
  */
-const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; onOpenFile?: (path: string, line?: number) => void; onDiffFile?: DiffFileHandler; noInteract?: boolean }) {
+type FileChangeActions = {
+	revealTarget: (target: FileActionTarget) => void;
+	openTargetWithEditor: (target: FileActionTarget, anchor?: { x: number; y: number }) => void;
+	copyTargetPath: (target: FileActionTarget) => void;
+};
+
+const FileChangeChip = memo(function FileChangeChip(props: {
+	entry: FileEntry;
+	onOpenFile?: (path: string, line?: number) => void;
+	onDiffFile?: DiffFileHandler;
+	noInteract?: boolean;
+	/** 本栏文件解析上下文（baseDir / 项目根 / 远端根 / scope / sessionId） */
+	context?: FileActionContext;
+	actions?: FileChangeActions;
+	/** 宿主是否提供外部编辑器选择器：没有时右键菜单不展示「打开方式」 */
+	canOpenWithEditor?: boolean;
+}) {
 	const { entry } = props;
+	const actionAnchorRef = useRef<{ x: number; y: number }>({ x: 80, y: 80 });
+	const actionTarget = useMemo(() => (props.context ? resolveFileActionTarget(entry.path, props.context) : null), [entry.path, props.context]);
 	const fileName = entry.path.split(/[/\\]/).pop() || entry.path;
 	// ACP 的编辑工具可能只上报路径（wire 上没有旧/新文本）：文件照样进清单，
 	// 但没有增删行数可算，也没有 diff 可打开——左键退回打开文件本体。
@@ -208,8 +237,21 @@ const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; o
 	// 只接了 onOpenFile 的宿主面（onDiffFile 缺省）左键退回打开文件本体。
 	const canDiff = !props.noInteract && Boolean(props.onDiffFile) && hasPayload;
 	const canOpen = !props.noInteract && Boolean(props.onOpenFile);
+	// 打开与定位：远端项目与解析不出路径的文件不提供本机定位 / 外部编辑器动作。
+	const canReveal = !props.noInteract && actionTarget !== null && canRevealFileTarget(actionTarget);
+	const canEditor = !props.noInteract && Boolean(props.canOpenWithEditor) && actionTarget !== null && canOpenFileTargetWithEditor(actionTarget);
+	const canCopyPath = !props.noInteract && actionTarget !== null && canCopyFileTargetPath(actionTarget);
 	const handleOpenDiff = () => props.onDiffFile?.(entry.path, entry.originalContent, entry.content);
 	const handleOpenFile = () => props.onOpenFile?.(entry.path);
+	const handleReveal = () => {
+		if (actionTarget) props.actions?.revealTarget(actionTarget);
+	};
+	const handleOpenWithEditor = () => {
+		if (actionTarget) props.actions?.openTargetWithEditor(actionTarget, actionAnchorRef.current);
+	};
+	const handleCopyPath = () => {
+		if (actionTarget) props.actions?.copyTargetPath(actionTarget);
+	};
 
 	const chip = (
 		<button
@@ -222,6 +264,22 @@ const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; o
 			// title 给完整相对路径：chip 只显示文件名，同名文件（多个 index.ts）靠悬停区分
 			title={props.noInteract ? undefined : entry.path}
 			onClick={props.noInteract ? undefined : canDiff ? handleOpenDiff : handleOpenFile}
+			onContextMenu={
+				props.noInteract
+					? undefined
+					: (event) => {
+							actionAnchorRef.current = resolveMenuTriggerAnchor(event, actionAnchorRef.current);
+						}
+			}
+			onKeyDown={
+				props.noInteract
+					? undefined
+					: (event) => {
+							if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+								actionAnchorRef.current = resolveMenuTriggerAnchor(event, actionAnchorRef.current);
+							}
+						}
+			}
 			className="inline-flex min-w-0 max-w-[min(100%,280px)] shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[color:color-mix(in_srgb,var(--color-accent)_4%,transparent)] px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-accent)_8%,transparent)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-70"
 		>
 			<FileTypeGlyph fileName={fileName} />
@@ -247,6 +305,10 @@ const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; o
 				{/* 菜单顺序跟默认操作一致：diff 打头，预览（打开文件本体）是用户在右键里选的第二入口 */}
 				{canDiff && <ContextMenuItem onSelect={handleOpenDiff}>{t("sessionFiles.openInDiffViewer")}</ContextMenuItem>}
 				{canOpen && <ContextMenuItem onSelect={handleOpenFile}>{t("sessionFiles.previewFile")}</ContextMenuItem>}
+				{(canReveal || canEditor || canCopyPath) && <ContextMenuSeparator />}
+				{canReveal && <ContextMenuItem onSelect={handleReveal}>{t("menu.revealFile")}</ContextMenuItem>}
+				{canEditor && <ContextMenuItem onSelect={handleOpenWithEditor}>{t("app.openWithEditor")}</ContextMenuItem>}
+				{canCopyPath && <ContextMenuItem onSelect={handleCopyPath}>{t("menu.copyPath")}</ContextMenuItem>}
 			</ContextMenuContent>
 		</ContextMenu>
 	);

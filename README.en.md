@@ -83,10 +83,13 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.15.0** (2026-12-24)
+> **Latest: v0.15.0** (2026-12-25)
 
 ### v0.15.0 Release Highlights
 - 🚀 **Phone connections**
+- 🚀 **Session overview panel**
+- 🚀 **Built-in browser element annotations and local HTML**
+- 🚀 **Locate and open modified chat files**
 - 🚀 **Model vendor icons and thinking-effort slider**
 - 🚀 **Selection side chat**
 - 🚀 **Lite mode**
@@ -97,7 +100,6 @@
 - ✨ **Drafts and navigation**
 - ✨ **Immediate send feedback and status alignment**
 - ✨ **Timeline and Markdown**
-- ✨ **Prompt enhancement**
 
 [View Full Changelog →](CHANGELOG.md)
 
