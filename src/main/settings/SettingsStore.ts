@@ -692,7 +692,7 @@ export class SettingsStore {
 			this.settings.acpTools = sanitizeAcpTools(parsed.acpTools);
 			// ACP 工具级配置记忆：手改 settings.json 的脏工具/脏选项在加载边界归一。
 			this.settings.acpToolConfigDefaults = sanitizeAcpToolConfigDefaults(parsed.acpToolConfigDefaults);
-			// ACP 超时口径：正整数毫秒；脏值丢弃回落代码内默认（stall 90s / turn 10min）。
+			// ACP 超时口径：正整数毫秒；脏值丢弃回落代码内默认（stall 默认关闭 / turn 15min）。
 			this.settings.acpPromptStallTimeoutMs = sanitizeOptionalPositiveIntMs(parsed.acpPromptStallTimeoutMs);
 			this.settings.acpPromptTurnTimeoutMs = sanitizeOptionalPositiveIntMs(parsed.acpPromptTurnTimeoutMs);
 			// ACP 自动重试：开关只认真布尔（缺省 undefined = 默认开启），次数/退避为整数，脏值丢弃回落默认。
@@ -1024,11 +1024,11 @@ export class SettingsStore {
 		if ("acpToolConfigDefaults" in safePatch) {
 			safePatch.acpToolConfigDefaults = sanitizeAcpToolConfigDefaults(safePatch.acpToolConfigDefaults);
 		}
-		// ACP 超时口径来自渲染层/手改，入参不可信：非法值删键不落盘（保留既有合法值或回落默认），
-		// 合法值 floor 成整数——同一口径在加载边界与写入边界都归一，避免两条路径漂移。
+		// ACP 超时口径来自渲染层/手改，非法值删键保留原值，合法值取整；acpPromptStallTimeoutMs 传 undefined/null 表示关闭短静默判定。
 		if ("acpPromptStallTimeoutMs" in safePatch) {
-			const stallMs = sanitizeOptionalPositiveIntMs(safePatch.acpPromptStallTimeoutMs);
-			if (stallMs === undefined) delete safePatch.acpPromptStallTimeoutMs;
+			const raw = safePatch.acpPromptStallTimeoutMs;
+			const stallMs = raw == null ? undefined : sanitizeOptionalPositiveIntMs(raw);
+			if (stallMs === undefined && raw != null) delete safePatch.acpPromptStallTimeoutMs;
 			else safePatch.acpPromptStallTimeoutMs = stallMs;
 		}
 		if ("acpPromptTurnTimeoutMs" in safePatch) {

@@ -103,7 +103,7 @@ type AcpManagerDeps = {
 	 * 测试注入短值避免集成用例每停一个会话多等 1.5s。
 	 */
 	gracefulExitMs?: number;
-	/** 回合无输出 stall 判定阈值(默认 180s)。测试注入短值验证看门狗。 */
+	/** 回合无输出 stall 判定阈值(默认关闭，走滚动回合无进展上限)。测试或用户显式配置时生效。 */
 	promptStallTimeoutMs?: number;
 	/**
 	 * 会话归档（userData/acp-sessions）：投影消息按 acpSessionId 落盘，重启后仍可读回。
@@ -163,8 +163,9 @@ export class AcpAgentManager implements SessionAgentGateway {
 			forceStop: (runtime, reason) => this.forceStopRuntime(runtime, reason),
 			logger: deps.logger,
 			abortEscalationMs: deps.abortEscalationMs,
-			// getter：stall 阈值每次布防时实时解析（静态测试注入优先，其次 settings 读口，
-			// 最后代码内默认 180s）。构造期静态快照会让设置变更够不到看门狗（#411 根因之一）。
+			// getter：stall 阈值每次布防时实时解析（静态测试注入优先，其次 settings 读口；
+			// 缺省 undefined = 不额外启短静默看门狗，统一走滚动回合无进展上限）。
+			// 构造期静态快照会让设置变更够不到看门狗（#411 根因之一）。
 			get promptStallTimeoutMs() {
 				return deps.promptStallTimeoutMs ?? deps.readAcpTimeoutSettings?.().promptStallTimeoutMs;
 			},

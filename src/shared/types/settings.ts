@@ -988,9 +988,9 @@ export type AppSettings = WebRemoteSettings & {
 	 */
 	acpToolConfigDefaults?: Record<string, Record<string, string | boolean>>;
 	/**
-	 * ACP 回合 stall 静默判定阈值（ms）：回合内无任何 session/update、无挂起审批且无在途
-	 * 工具调用的全静默超过该值，先补发 session/cancel 再升级强杀。缺省 undefined = 代码内
-	 * 默认 180_000（acpTurnWatchdog.PROMPT_STALL_TIMEOUT_MS）。变更后新回合生效，不需要重启。
+	 * ACP 回合 stall 静默判定阈值（ms，可选）：回合内无任何 session/update、无挂起审批且无在途
+	 * 工具调用的全静默超过该值，先补发 session/cancel 再升级强杀。缺省 undefined = 不启用短静默
+	 * 判定，所有 ACP 工具统一只用下方滚动的 acpPromptTurnTimeoutMs（默认 15 分钟）。变更后新回合生效，不需要重启。
 	 */
 	acpPromptStallTimeoutMs?: number;
 	/**

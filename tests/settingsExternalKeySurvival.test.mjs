@@ -78,3 +78,15 @@ test("连续写盘收敛：同样的设置写两次得到同一份 JSON（可重
 	await saveNow(store, { theme: "dark" });
 	assert.equal(readFileSync(file, "utf8"), first, "重复写同一设置不应改变文件内容");
 });
+
+test("显式清空 acpPromptStallTimeoutMs 会从设置与磁盘移除，非法值则保留原值", async () => {
+	const { store, file } = createStore({ theme: "system", installationType: "installed", acpPromptStallTimeoutMs: 180000 });
+	await store.load();
+	await saveNow(store, { acpPromptStallTimeoutMs: -1 });
+	assert.equal(store.get().acpPromptStallTimeoutMs, 180000, "非法值不得覆盖既有静默时限");
+	assert.equal(readJson(file).acpPromptStallTimeoutMs, 180000);
+
+	await saveNow(store, { acpPromptStallTimeoutMs: undefined });
+	assert.equal(store.get().acpPromptStallTimeoutMs, undefined, "显式清空应关闭短静默时限");
+	assert.equal("acpPromptStallTimeoutMs" in readJson(file), false, "清空后磁盘键应移除");
+});

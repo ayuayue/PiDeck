@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 63f2fc1944a0ae8b77ed984a7dc9e4f0fb149d09a107ba1c77c7ae29d2d28db9（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 6aaab306330c6120a772648e40b4f3f73610f6b6924e7da96d7287650814430c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -361,7 +361,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.hostInstructionsUnsupported": "ACP 後端不支援內部指令",
 	"acp.turnBusy": "{tool} 正在回覆中，請等待本輪結束或先停止當前回覆",
 	"acp.abortForceStopped": "「{tool}」未響應停止請求，已強制結束本輪。重新發送前請核對已執行的操作。",
-	"acp.stallForceStopped": "「{tool}」超過靜默時限，PiDeck 已停止本輪。請先核對已執行的操作。可在設定 → ACP 工具 → 超時保護中調大靜默時限。",
+	"acp.stallForceStopped": "「{tool}」超過靜默時限，PiDeck 已停止本輪。請先核對已執行的操作。可在設定 → ACP 工具 → 超時保護中調大或清空靜默時限。",
 	"acp.emptyTurn": "「{tool}」本輪結束但沒有返回任何輸出（該 CLI 可能存在已知缺陷，如事件流丟失），請升級到最新版本後重試",
 	"acp.commandReceiptNoOutput": "「{tool}」已執行原生命令 {command}（本回合沒有返回內容）",
 	"acp.imagesNotSupported": "{tool} 不支援圖片輸入，請移除圖片後重試",
@@ -435,7 +435,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.timeoutTurnLabel": "回合無進展上限",
 	"acp.timeoutTurnDescription": "回合內連續這麼久沒有任何輸出才判定失敗。Agent 有產出時截止會自動順延，所以正常的長任務不會被這個值提前結束。",
 	"acp.timeoutStallLabel": "完全靜默判定",
-	"acp.timeoutStallDescription": "沒有輸出、待審批請求或執行中的工具時，超過此時限會自動停止。Codex 預設只用回合無進展上限；自定義此值後也適用於 Codex。",
+	"acp.timeoutStallDescription": "可選。沒有輸出、待審批請求或執行中的工具時，超過此時限會提前停止；留空則僅使用回合無進展上限。",
+	"acp.timeoutStallPlaceholder": "關閉",
 	"acp.timeoutUnitMinutes": "分鐘",
 	"acp.timeoutUnitSeconds": "秒",
 	"acp.timeoutInvalid": "請輸入 {min}–{max} 之間的整數",

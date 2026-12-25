@@ -14,7 +14,7 @@ import { Button } from "../../ui-shadcn/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../ui-shadcn/collapsible";
 import { Input } from "../../ui-shadcn/input";
 import { Textarea } from "../../ui-shadcn/textarea";
-import { ACP_STALL_TIMEOUT_DEFAULT_MS, ACP_STALL_TIMEOUT_SECONDS, ACP_TURN_TIMEOUT_DEFAULT_MS, ACP_TURN_TIMEOUT_MINUTES, acpStallTimeoutPatch, acpStallTimeoutText, acpTurnTimeoutPatch, acpTurnTimeoutText } from "./acpTimeoutInput";
+import { ACP_STALL_TIMEOUT_SECONDS, ACP_TURN_TIMEOUT_DEFAULT_MS, ACP_TURN_TIMEOUT_MINUTES, acpStallTimeoutPatch, acpStallTimeoutText, acpTurnTimeoutPatch, acpTurnTimeoutText } from "./acpTimeoutInput";
 import { ACP_RETRY_BASE_DELAY_SECONDS, ACP_RETRY_DEFAULT_BASE_DELAY_MS, ACP_RETRY_DEFAULT_MAX_RETRIES, ACP_RETRY_MAX_RETRIES_RANGE, acpRetryBaseDelayPatch, acpRetryBaseDelayText, acpRetryMaxRetriesPatch, acpRetryMaxRetriesText } from "./acpRetryInput";
 import { AcpDiscoveredSessionsSetting } from "./AcpDiscoveredSessionsSetting";
 import { AcpToolLogo } from "../../session/SessionSourceBadge";
@@ -333,7 +333,7 @@ function AcpTimeoutSettings() {
 	// 已落盘的毫秒值：非法输入/写盘失败都回退到它，避免输入框停在用户以为生效的错值上。
 	const [turnSaved, setTurnSaved] = useState<number>(ACP_TURN_TIMEOUT_DEFAULT_MS);
 	const [stallDraft, setStallDraft] = useState<string>("");
-	const [stallSaved, setStallSaved] = useState<number>(ACP_STALL_TIMEOUT_DEFAULT_MS);
+	const [stallSaved, setStallSaved] = useState<number | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>();
 
 	useEffect(() => {
@@ -342,9 +342,9 @@ function AcpTimeoutSettings() {
 			.get()
 			.then((settings) => {
 				if (cancelled) return;
-				// 缺省键 = 未自定义，输入框就显示生效中的代码默认值；用户不改不会写盘。
+				// 缺省键 = 未自定义：回合上限显示代码默认值，完全静默判定留空（默认关闭）；用户不改不会写盘。
 				setTurnSaved(settings.acpPromptTurnTimeoutMs ?? ACP_TURN_TIMEOUT_DEFAULT_MS);
-				setStallSaved(settings.acpPromptStallTimeoutMs ?? ACP_STALL_TIMEOUT_DEFAULT_MS);
+				setStallSaved(settings.acpPromptStallTimeoutMs);
 				setTurnDraft(acpTurnTimeoutText(settings.acpPromptTurnTimeoutMs));
 				setStallDraft(acpStallTimeoutText(settings.acpPromptStallTimeoutMs));
 			})
@@ -399,7 +399,7 @@ function AcpTimeoutSettings() {
 			}
 			try {
 				await desktopApi.settings.update(patch);
-				setStallSaved(patch.acpPromptStallTimeoutMs ?? ACP_STALL_TIMEOUT_DEFAULT_MS);
+				setStallSaved(patch.acpPromptStallTimeoutMs);
 				setStallDraft(acpStallTimeoutText(patch.acpPromptStallTimeoutMs));
 				setError(undefined);
 			} catch (cause) {
@@ -447,6 +447,7 @@ function AcpTimeoutSettings() {
 							inputMode="numeric"
 							min={ACP_STALL_TIMEOUT_SECONDS.min}
 							max={ACP_STALL_TIMEOUT_SECONDS.max}
+							placeholder={t("acp.timeoutStallPlaceholder")}
 							className="w-20 text-right"
 							value={stallDraft}
 							onChange={(event) => setStallDraft(event.target.value)}
