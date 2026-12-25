@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: a528e65f5bcd923305d044dba78ca3480f0adb7a0663d998e472b80a80522705（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 9b8394f7a1dac3e1ba29a820fdc7e3413eaa2922ac1ab8552441f3b45b12cb0b（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1465,10 +1465,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionOverview.todo": "待辦",
 	"sessionOverview.subagents": "子代理",
 	"sessionOverview.background": "後臺任務",
-	"sessionOverview.backgroundCommand": "後臺命令",
-	"sessionOverview.teamTask": "團隊任務",
-	"sessionOverview.jobId": "任務 {id}",
-	"sessionOverview.emptyBackground": "暫無執行中的工具或後臺命令",
+	"sessionOverview.emptyBackground": "暫無後臺任務",
 	"sessionOverview.moreCount": "還有 {count} 項",
 	"sessionOverview.projectDir": "專案目錄",
 	"sessionOverview.sessionDir": "會話檔案",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useAtomValue } from "jotai";
 import { Bot, Copy, Cpu, ExternalLink, FileText, FolderOpen, Gauge, GitBranch, LayoutDashboard, ListChecks, MessageSquareText, Network, Radar, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { sessionMessageCacheBySessionIdAtomFamily, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../../atoms";
@@ -12,8 +12,7 @@ import { SessionBackendMark } from "./SessionSourceBadge";
 import { useSessionSubagentList } from "./SessionSubagentsStrip";
 import { TodoItemRow, progressLabel, todoWidgetsToItems, useSessionTodoSources } from "./SessionTodoStrip";
 import { formatPercent } from "./TimelineFormat";
-import { useSessionPaneActive } from "./sessionPaneActive";
-import { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionFile, todoProgressBadge, type OverviewToolActivity } from "./sessionOverviewModel";
+import { collectOverviewToolActivities, isOverviewActiveStatus, overviewContextTone, overviewStatusDotClass, overviewStatusLabelKey, resolveOverviewSessionFile, todoProgressBadge } from "./sessionOverviewModel";
 
 const TODO_PREVIEW_LIMIT = 4;
 const SUBAGENT_PREVIEW_LIMIT = 3;
@@ -58,28 +57,6 @@ function overviewToolIcon(toolName: string): ReactNode {
 	return <Wrench size={12} />;
 }
 
-/** 概览是摘要，不需要 100ms 秒表；1s 粒度且 inactive 栏不跑定时器，避免布局频繁抖动。 */
-function OverviewElapsed(props: { startedAt: number }) {
-	const [now, setNow] = useState(() => Date.now());
-	const active = useSessionPaneActive();
-	useEffect(() => {
-		if (!active) return;
-		setNow(Date.now());
-		const timer = window.setInterval(() => setNow(Date.now()), 1000);
-		return () => window.clearInterval(timer);
-	}, [active]);
-	const seconds = Math.max(0, Math.floor((now - props.startedAt) / 1000));
-	return <>{seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${seconds % 60}s`}</>;
-}
-
-/** 命令本身已作主标题时不再重复展示同一句 description。 */
-function hasDistinctDetail(activity: OverviewToolActivity): boolean {
-	if (!activity.detail || activity.detail === "in_progress") return false;
-	const title = activity.title.toLowerCase();
-	const detail = activity.detail.toLowerCase();
-	return detail !== title && !title.includes(detail) && !detail.includes(title);
-}
-
 function PathRow(props: { label: string; path: string; openLabel?: string; showToast?: (message: string, duration?: number) => void }) {
 	const copy = async () => {
 		try {
@@ -113,7 +90,7 @@ function PathRow(props: { label: string; path: string; openLabel?: string; showT
 /**
  * 右侧抽屉首个 tab「概要」：把分散在目录 / 上下文 / 待办 / 子代理 / 后台任务里的
  * 关键信息收在一屏。顶部只保留紧凑身份栏，内容按分组限宽展示，避免长命令撑破抽屉；
- * 后台任务行高固定、耗时按秒更新，不触发滚动锚定抖动。启动后随 runtime 与消息缓存自动刷新。
+ * 后台任务只列命令文本，不宣称运行状态（消息推导无法保证实时准确）。启动后随 runtime 与消息缓存自动刷新。
  *
  * 后台任务只汇总本会话：正在执行的工具调用、由本会话启动且仍在后台运行的命令
  * （run_in_background / background job / background shell），以及当前会话的进行中团队任务；
@@ -284,57 +261,16 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 							{toolActivity.rows.length > 0 ? (
 								<div className="flex min-w-0 flex-col gap-1">
 									<ul className="flex min-w-0 flex-col gap-1">
-										{toolActivity.rows.map((activity) => {
-											const kindLabel = activity.kind === "background-command" ? t("sessionOverview.backgroundCommand") : activity.kind === "team-task" ? t("sessionOverview.teamTask") : activity.toolName;
-											const detailVisible = hasDistinctDetail(activity) && !activity.jobId;
-											return (
-												<li key={`${activity.kind}:${activity.id}`} className="min-w-0 rounded-md bg-bg-muted/60 px-2 py-1.5">
-													<div className="flex min-w-0 items-center gap-1.5">
-														<span className="shrink-0 text-text-tertiary" aria-hidden="true">
-															{activity.kind === "background-command" ? <Terminal size={12} /> : activity.kind === "team-task" ? <Network size={12} /> : overviewToolIcon(activity.toolName)}
-														</span>
-														<span className={cn("block min-w-0 flex-1 truncate text-micro text-foreground", activity.kind === "background-command" && "font-mono")} title={activity.title}>
-															{activity.title}
-														</span>
-														{typeof activity.startedAt === "number" && activity.startedAt > 0 && (
-															<span className="w-10 shrink-0 text-right text-micro tabular-nums text-text-tertiary">
-																<OverviewElapsed startedAt={activity.startedAt} />
-															</span>
-														)}
-													</div>
-													<div className="mt-0.5 flex min-w-0 items-center gap-1 whitespace-nowrap text-micro text-text-tertiary">
-														<span className={cn("size-1.5 shrink-0 rounded-full", overviewStatusDotClass("running"))} aria-hidden="true" />
-														<span className="shrink-0 text-warning">{t(overviewStatusLabelKey("running"))}</span>
-														<span className="shrink-0 opacity-60" aria-hidden="true">
-															·
-														</span>
-														<span className="block min-w-0 flex-1 truncate" title={kindLabel}>
-															{kindLabel}
-														</span>
-														{activity.jobId && (
-															<>
-																<span className="shrink-0 opacity-60" aria-hidden="true">
-																	·
-																</span>
-																<span className="block min-w-0 max-w-[40%] truncate font-mono" title={activity.jobId}>
-																	{t("sessionOverview.jobId", { id: activity.jobId })}
-																</span>
-															</>
-														)}
-														{detailVisible && (
-															<>
-																<span className="shrink-0 opacity-60" aria-hidden="true">
-																	·
-																</span>
-																<span className="block min-w-0 max-w-[40%] truncate" title={activity.detail}>
-																	{activity.detail}
-																</span>
-															</>
-														)}
-													</div>
-												</li>
-											);
-										})}
+										{toolActivity.rows.map((activity) => (
+											<li key={`${activity.kind}:${activity.id}`} className="flex min-w-0 items-center gap-1.5 rounded-md bg-bg-muted/60 px-2 py-1.5">
+												<span className="shrink-0 text-text-tertiary" aria-hidden="true">
+													{activity.kind === "background-command" ? <Terminal size={12} /> : activity.kind === "team-task" ? <Network size={12} /> : overviewToolIcon(activity.toolName)}
+												</span>
+												<span className={cn("block min-w-0 flex-1 truncate text-micro text-foreground", activity.kind === "background-command" && "font-mono")} title={activity.title}>
+													{activity.title}
+												</span>
+											</li>
+										))}
 									</ul>
 									{toolActivity.total > toolActivity.rows.length && <p className="text-micro text-text-tertiary">{t("sessionOverview.moreCount", { count: toolActivity.total - toolActivity.rows.length })}</p>}
 								</div>

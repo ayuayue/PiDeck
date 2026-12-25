@@ -94,6 +94,7 @@ type TeamTaskInput = { id: string; subject?: string; status: string; startedAt?:
 const TOOL_ARG_TEXT_KEYS = ["command", "cmd", "script", "input", "code", "text"] as const;
 const FALLBACK_ARG_TEXT_KEYS = ["description", "filePath", "file_path", "path", "url", "query", "pattern", "prompt", "task"] as const;
 
+const COMMAND_TOOL_KEYS = new Set(["bash", "sh", "shell", "terminal", "powershell", "pwsh", "exec", "cmd", "cmdrun", "runcommand"]);
 const BACKGROUND_CONTROL_KEYS = new Set(["joboutput", "joblist", "jobkill", "taskoutput", "taskstop", "bashoutput", "killshell"]);
 const BACKGROUND_KILL_KEYS = new Set(["jobkill", "taskstop", "killshell"]);
 const BACKGROUND_OUTPUT_KEYS = new Set(["joboutput", "taskoutput", "bashoutput"]);
@@ -143,16 +144,29 @@ function toolResultText(message: ChatMessage): string {
 	return parts.join("\n").slice(0, MAX_RESULT_SCAN_CHARS);
 }
 
+function isCommandTool(toolName: string): boolean {
+	const key = normalizeToolKey(toolName);
+	return COMMAND_TOOL_KEYS.has(key) || key.endsWith("bash") || key.endsWith("shell") || key.endsWith("exec");
+}
+
+/**
+ * 只认工具输出里独立成行的后台启动回执，不扫正文里的任意子串：
+ * 读取/检索源码时，测试夹具或文档里的 `"bash: started background job job-abc"` 字面量
+ * 曾被当成真实后台命令，导致概览里常驻几十分钟的假「运行中」任务。
+ */
 function extractBackgroundJobId(resultText: string): string | undefined {
-	const patterns = [/(?:started|moved to)\s+background\s+job\s+([A-Za-z0-9._:-]+)/i, /Command running in background with ID:\s*([A-Za-z0-9._:-]+)/i, /running in the background[^.\n]{0,80}?\b(?:job|task|shell)?\s*(?:id|Id|ID)[:\s]+([A-Za-z0-9._:-]+)/i];
-	for (const pattern of patterns) {
-		const match = pattern.exec(resultText);
-		if (match?.[1]) return match[1].replace(/[),.;]+$/, "");
+	const patterns = [/^\s*(?:bash:\s*)?(?:started|moved to)\s+background\s+job\s+([A-Za-z0-9._:-]+)/i, /^\s*Command running in background with ID:\s*([A-Za-z0-9._:-]+)/i, /^\s*running in the background[^.\n]{0,80}?\b(?:job|task|shell)?\s*(?:id|Id|ID)[:\s]+([A-Za-z0-9._:-]+)/i];
+	for (const line of resultText.split(/\r?\n/)) {
+		for (const pattern of patterns) {
+			const match = pattern.exec(line);
+			if (match?.[1]) return match[1].replace(/[),.;]+$/, "");
+		}
 	}
 	return undefined;
 }
 
-function isBackgroundLaunch(args: Record<string, unknown> | undefined, resultText: string): boolean {
+function isBackgroundLaunch(toolName: string, args: Record<string, unknown> | undefined, resultText: string): boolean {
+	if (!isCommandTool(toolName)) return false;
 	if (args && (args.run_in_background === true || args.runInBackground === true || args.background === true)) return true;
 	return Boolean(extractBackgroundJobId(resultText));
 }
@@ -273,7 +287,7 @@ export function collectOverviewToolActivities(input: { messages: readonly ChatMe
 		}
 
 		const existing = activities.get(toolCallId);
-		const background = isBackgroundLaunch(args, resultText);
+		const background = isBackgroundLaunch(toolName, args, resultText);
 		if (background) {
 			if (metaStatus === "error") {
 				activities.delete(toolCallId);

@@ -89,6 +89,18 @@ test("后台命令被停止/完成通知/job_output/job_list 收口后不再留�
 	assert.equal(byList.total, 0);
 });
 
+test("读文件或检索到后台启动字面量时不误判为运行中后台命令，只认命令工具独立回执行", () => {
+	const messages = [
+		toolCard({ toolCallId: "read-fixture", toolName: "read", status: "done", args: { path: "tests/sessionOverviewModel.test.mjs" } }, { text: 'toolCard({ toolCallId: "bg-dsh" }, { text: "bash: started background job job-abc" })' }),
+		toolCard({ toolCallId: "bash-cat", toolName: "bash", status: "done", args: { command: "cat tests/sessionOverviewPanel.test.mjs" } }, { text: 'messages: [toolMessage("bg-cmd", { text: "bash: started background job job-7" })]' }),
+		toolCard({ toolCallId: "real-bg", toolName: "bash", status: "done", startedAt: 400, args: { command: "npm run dev" } }, { text: "build ok\nbash: started background job job-real" }),
+	];
+	const result = collectOverviewToolActivities({ live: true, messages });
+	assert.equal(result.total, 1);
+	assert.equal(result.rows[0].id, "real-bg");
+	assert.equal(result.rows[0].jobId, "job-real");
+});
+
 test("无活性 runtime 时返回空，不把历史残留 running 卡片当后台任务", () => {
 	const result = collectOverviewToolActivities({
 		live: false,

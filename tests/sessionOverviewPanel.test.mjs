@@ -89,10 +89,10 @@ test("有会话时概要页渲染目录、上下文、待办、子代理与后�
 	assert.equal((html.match(/aria-label="common\.open[^"]*"/g) ?? []).length, 1, "会话文件可一键打开");
 	assert.equal((html.match(/aria-label="common\.copy[^"]*"/g) ?? []).length, 2, "项目目录与会话目录都可一键复制");
 	assert.match(html, /sessionContext\.used:78/);
-	assert.match(html, /sessionOverview\.backgroundCommand/);
 	assert.match(html, /npm run dev/);
-	assert.match(html, /sessionOverview\.jobId:job-7/);
 	assert.match(html, /src\/app\.ts/);
+	assert.doesNotMatch(html, /sessionSubagents\.status\.running/, "后台任务只列命令，不宣称运行中状态");
+	assert.doesNotMatch(html, /sessionOverview\.jobId:/);
 	assert.doesNotMatch(html, /后台正在跑的其它会话/, "其它会话的运行状态不应出现在本会话概览的后台任务里");
 	assert.doesNotMatch(html, /sessionOverview\.emptyBackground/);
 	assert.match(html, /sessionTodo\.empty/);
@@ -133,7 +133,7 @@ test("超长后台命令只显示一次并限制在单行截断容器内，滚�
 	});
 	assert.match(html, /overflow-x-hidden/);
 	assert.match(html, /\[overflow-anchor:none\]/);
-	assert.doesNotMatch(html, /flex-wrap/, "后台任务元信息不允许换行，否则高度随秒表变化触发滚动抽搐");
+	assert.doesNotMatch(html, /flex-wrap/, "后台任务行不允许换行或溢出抽屉");
 	const escaped = command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	assert.equal((html.match(new RegExp(`>${escaped}<`, "g")) ?? []).length, 1, "命令与说明重复时不重复渲染");
 	assert.match(html, new RegExp(`title="${escaped}"[^>]*>${escaped}<`));
