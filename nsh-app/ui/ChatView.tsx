@@ -1,8 +1,11 @@
-import { Scroll, Text, View } from "nsh";
+import { computed, linkedSignal, Scroll, Text, View } from "nsh";
+import { Input } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Archive,
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
   CircleAlert,
   CopyPlus,
   FileDown,
@@ -12,14 +15,16 @@ import {
   MessageSquarePlus,
   Pencil,
   Pin,
+  Search,
   Sparkles,
   Trash2,
+  X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
 import { FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
-import type { PermissionOption, Workbench } from "./workbench";
+import type { PermissionOption, UiMessage, Workbench } from "./workbench";
 import { Composer } from "./Composer";
-import { Timeline } from "./Timeline";
+import { searchableMessageText, Timeline } from "./Timeline";
 import { Dot, Kbd, Pill, Spinner, tip } from "./widgets";
 import { DeleteSessionDialog, RenameSessionDialog } from "./WorkspaceDialogs";
 
@@ -684,6 +689,179 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
   );
 }
 
+function FindNavButton(props: {
+  p: Palette;
+  icon: any;
+  label: string;
+  tipText: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const p = props.p;
+  return (
+    <View
+      role="button"
+      accessible
+      accessibilityLabel={props.label}
+      tooltip={tip(p, props.tipText)}
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      style={{
+        width: 26,
+        height: 26,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: props.disabled ? 0.35 : 1,
+      }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
+    >
+      <Icon icon={props.icon} size={14} style={{ color: p.graphite }} />
+    </View>
+  );
+}
+
+function SessionFindBar(props: {
+  p: Palette;
+  query: () => string;
+  onQuery: (value: string) => void;
+  total: () => number;
+  index: () => number;
+  onPrev: () => void;
+  onNext: () => void;
+  onClose: () => void;
+  partialHistory: boolean;
+}) {
+  const p = props.p;
+  const safeIndex = () => Math.min(props.index(), Math.max(0, props.total() - 1));
+  const status = () => {
+    if (!props.query().trim()) return "输入关键词";
+    if (props.total() === 0) return "无匹配";
+    return `${safeIndex() + 1} / ${props.total()}`;
+  };
+  const empty = () => props.total() === 0;
+
+  return (
+    <View
+      style={{
+        flexShrink: 0,
+        borderBottomWidth: 1,
+        borderBottomColor: p.hairline,
+        backgroundColor: p.canvasRaised,
+      }}
+    >
+      <View
+        style={{
+          height: 46,
+          width: "100%",
+          maxWidth: 780,
+          alignSelf: "center",
+          paddingHorizontal: 24,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+        }}
+      >
+        <View
+          style={{
+            width: 300,
+            height: 32,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 9,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: p.hairlineStrong,
+            backgroundColor: p.paper,
+          }}
+        >
+          <Icon icon={Search} size={13} style={{ color: p.mist, flexShrink: 0 }} />
+          <Input
+            autoFocus
+            accessibilityLabel="会话内搜索"
+            value={props.query()}
+            onChange={({ value }) => props.onQuery(value)}
+            onSubmit={props.onNext}
+            placeholder="在当前会话中查找…"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              height: 28,
+              borderWidth: 0,
+              backgroundColor: "transparent",
+              paddingHorizontal: 0,
+              fontSize: 12.5,
+              lineHeight: 18,
+              fontFamily: FONT_SANS,
+              color: p.charcoal,
+            }}
+          />
+          <If when={!!props.query()}>
+            {() => (
+              <View
+                role="button"
+                accessible
+                accessibilityLabel="清空搜索关键词"
+                onPress={() => props.onQuery("")}
+                style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center" }}
+                hoverStyle={{ backgroundColor: p.ashHover }}
+              >
+                <Icon icon={X} size={12} style={{ color: p.mist }} />
+              </View>
+            )}
+          </If>
+        </View>
+
+        <Text
+          style={{
+            fontSize: 11.5,
+            lineHeight: 16,
+            color: empty() && !!props.query().trim() ? p.warning : p.graphite,
+            fontVariant: ["tabular-nums"],
+            minWidth: 54,
+            textAlign: "center",
+          }}
+        >
+          {status()}
+        </Text>
+
+        <FindNavButton
+          p={p}
+          icon={ChevronUp}
+          label="上一个搜索匹配"
+          tipText="上一个匹配"
+          disabled={empty()}
+          onPress={props.onPrev}
+        />
+        <FindNavButton
+          p={p}
+          icon={ChevronDown}
+          label="下一个搜索匹配"
+          tipText="下一个匹配（Enter）"
+          disabled={empty()}
+          onPress={props.onNext}
+        />
+        <If when={props.partialHistory}>
+          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flex: 1, numberOfLines: 1 }}>
+            仅搜索已加载消息
+          </Text>
+        </If>
+        <View style={{ flex: 1 }} />
+        <FindNavButton
+          p={p}
+          icon={X}
+          label="关闭会话内搜索"
+          tipText="关闭搜索（Ctrl+F）"
+          onPress={props.onClose}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
   const wb = props.wb;
   const p = props.p;
@@ -712,6 +890,41 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
     if (ses.backend === "acp") return "只读会话 · 旧版 ACP 归档缺失，续聊请在当前项目新建会话";
     if (ses.backend === "dsh") return "只读会话 · DSH 后端暂不支持读取历史，续聊请在当前项目新建会话";
     return "只读会话 · 当前来源暂不支持续聊，请在当前项目新建会话";
+  };
+
+  // 会话内搜索：切换会话或视图时重置关键词与当前命中。
+  const findQuery = linkedSignal(() => {
+    void wb.selectedSessionId();
+    void view();
+    return "";
+  });
+  const findIndex = linkedSignal(() => {
+    void findQuery();
+    return 0;
+  });
+  const findMatches = computed(() => {
+    const q = findQuery().trim().toLowerCase();
+    if (!q) return [] as UiMessage[];
+    return wb
+      .timeline()
+      .filter(
+        (message) => message.kind !== "notice" && searchableMessageText(message).toLowerCase().includes(q),
+      );
+  });
+  const activeMatchId = computed(() => {
+    if (!wb.chatSearchOpen() || !findQuery().trim()) return null;
+    const matches = findMatches();
+    if (matches.length === 0) return null;
+    return matches[Math.min(findIndex(), matches.length - 1)]?.id ?? null;
+  });
+  const cycleMatch = (delta: number) => {
+    const total = findMatches().length;
+    if (total === 0) return;
+    findIndex.set((Math.min(findIndex(), total - 1) + delta + total) % total);
+  };
+  const closeFind = () => {
+    wb.chatSearchOpen.set(false);
+    findQuery.set("");
   };
 
   const title = () =>
@@ -970,6 +1183,12 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
               >
                 <HeaderAction
                   p={p}
+                  icon={Search}
+                  label="在会话中查找"
+                  onPress={() => wb.chatSearchOpen.set(!wb.chatSearchOpen())}
+                />
+                <HeaderAction
+                  p={p}
                   icon={CopyPlus}
                   label="复制会话"
                   disabled={!canCopy() || !!wb.sessionAction()}
@@ -1009,6 +1228,22 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
         </If>
       </View>
 
+      <If when={view() === "session" && !!session() && wb.chatSearchOpen()}>
+        {() => (
+          <SessionFindBar
+            p={p}
+            query={findQuery}
+            onQuery={(value) => findQuery.set(value)}
+            total={() => findMatches().length}
+            index={findIndex}
+            onPrev={() => cycleMatch(-1)}
+            onNext={() => cycleMatch(1)}
+            onClose={closeFind}
+            partialHistory={wb.historyHasMore()}
+          />
+        )}
+      </If>
+
       {/* 主体 */}
       <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
         <If when={view() === "home"}>
@@ -1024,7 +1259,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
             <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
               <If
                 when={view() === "new" && wb.timeline().length === 0}
-                else={<Timeline wb={wb} p={p} />}
+                else={<Timeline wb={wb} p={p} activeMatchId={activeMatchId} />}
               >
                 {() => <NewSessionHero wb={wb} p={p} />}
               </If>

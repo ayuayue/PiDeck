@@ -71,7 +71,11 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
   const close = () => wb.paletteOpen.set(false);
 
   const items = () => {
+    const inSession = wb.view() === "session" && !!wb.selectedSessionId();
     const commandItems = [
+      ...(inSession
+        ? [{ id: "action:find", label: "在当前会话中查找", group: "操作", keywords: ["find", "search", "chazhao", "sousuo"], shortcut: "mod+f" }]
+        : []),
       { id: "scope:activity", label: "切换到活动", group: "导航", keywords: ["activity", "huodong", "running"], shortcut: "mod+1" },
       { id: "scope:chat", label: "切换到聊天", group: "导航", keywords: ["chat", "liaotian", "pinned"], shortcut: "mod+2" },
       { id: "scope:projects", label: "切换到项目", group: "导航", keywords: ["projects", "xiangmu", "groups"], shortcut: "mod+3" },
@@ -111,7 +115,9 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
 
   const run = (id: string) => {
     close();
-    if (id === "scope:activity") {
+    if (id === "action:find") {
+      if (wb.view() === "session" && wb.selectedSessionId()) wb.chatSearchOpen.set(true);
+    } else if (id === "scope:activity") {
       wb.setScope("activity");
     } else if (id === "scope:chat") {
       wb.setScope("chat");

@@ -49,6 +49,11 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
   keymap.bind(
     {
       "mod+k": () => wb.paletteOpen.set(!wb.paletteOpen()),
+      "mod+f": () => {
+        if (wb.view() === "session" && wb.selectedSessionId()) {
+          wb.chatSearchOpen.set(!wb.chatSearchOpen());
+        }
+      },
       "mod+b": () => wb.toggleDrawer(),
       "mod+n": () => {
         if (wb.selectedProjectId()) {

@@ -357,6 +357,25 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   expect(app.clipboard()).toContain("已读取 `ui/AppShell.tsx`，三栏结构确认完毕。");
   expect(app.clipboard()).not.toContain("nsh check");
 
+  // 会话内搜索：Ctrl+F 打开，统计命中并在匹配消息间循环切换
+  await app.keyboard.press("mod+f");
+  await app.waitUntil(() => app.shows("text:在当前会话中查找…"), { timeout: 4000 });
+  await app.type("text:在当前会话中查找…", "继续");
+  await app.waitUntil(() => app.texts().includes("1 / 2"), { timeout: 4000 });
+  await app.press("label:下一个搜索匹配");
+  await app.waitUntil(() => app.texts().includes("2 / 2"), { timeout: 4000 });
+  await app.press("label:上一个搜索匹配");
+  await app.waitUntil(() => app.texts().includes("1 / 2"), { timeout: 4000 });
+  await app.press("label:清空搜索关键词");
+  await app.type("text:在当前会话中查找…", "不存在的词");
+  await app.waitUntil(() => app.texts().includes("无匹配"), { timeout: 4000 });
+  await app.press("label:关闭会话内搜索");
+  await app.waitUntil(() => !app.shows("text:在当前会话中查找…"), { timeout: 4000 });
+  await app.press("label:在会话中查找");
+  await app.waitUntil(() => app.shows("text:在当前会话中查找…"), { timeout: 4000 });
+  await app.keyboard.press("mod+f");
+  await app.waitUntil(() => !app.shows("text:在当前会话中查找…"), { timeout: 4000 });
+
   // 从助手消息分叉：新会话只保留到该消息为止的历史，并自动打开
   await app.press("label:从此处分叉 2");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已从此处分叉：重构 PiDeck · 分叉")), { timeout: 4000 });

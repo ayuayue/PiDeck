@@ -407,6 +407,7 @@ function AssistantMessage(props: {
   message: () => UiMessage;
   index: number;
   showAvatar: boolean;
+  activeMatch?: boolean;
 }) {
   const p = props.p;
   const msg = props.message;
@@ -463,7 +464,19 @@ function AssistantMessage(props: {
           </View>
         )}
       </If>
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          gap: 4,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: props.activeMatch ? p.warningBorder : "transparent",
+          backgroundColor: props.activeMatch ? p.warningBg : "transparent",
+          padding: props.activeMatch ? 10 : 0,
+          margin: props.activeMatch ? -10 : 0,
+        }}
+      >
         <Each
           of={blocks()}
           key={(block, index) => {
@@ -575,6 +588,17 @@ function AssistantMessage(props: {
   );
 }
 
+export function searchableMessageText(message: UiMessage): string {
+  if (message.kind === "user") return message.text ?? "";
+  if (message.kind === "assistant") {
+    return (message.blocks ?? [])
+      .filter((block): block is TextBlock => block.type === "text")
+      .map((block) => block.text)
+      .join("\n");
+  }
+  return "";
+}
+
 function formatMessageTime(timestamp?: number): string {
   if (!timestamp) return "";
   const date = new Date(timestamp);
@@ -670,9 +694,14 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
   );
 }
 
-export function Timeline(props: { wb: Workbench; p: Palette }) {
+export function Timeline(props: {
+  wb: Workbench;
+  p: Palette;
+  activeMatchId?: () => string | null;
+}) {
   const wb = props.wb;
   const p = props.p;
+  const messageOffsets = new Map<string, number>();
   let scrollRef: {
     scrollTo?: (options: { x?: number; y?: number; animated?: boolean }) => void;
     scrollToEnd?: (options?: { animated?: boolean }) => void;
@@ -720,8 +749,9 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
         }
       }
     }
-    void `${items.length}:${last?.id ?? ""}:${length}:${last?.streaming ? 1 : 0}:${wb.chat.retry() ? 1 : 0}:${wb.historyStatus()}:${wb.historyStart()}`;
-    if (pendingAnchor || !follow()) return;
+    const activeMatch = props.activeMatchId?.() ?? null;
+    void `${items.length}:${last?.id ?? ""}:${length}:${last?.streaming ? 1 : 0}:${wb.chat.retry() ? 1 : 0}:${wb.historyStatus()}:${wb.historyStart()}:${activeMatch ?? ""}`;
+    if (pendingAnchor || !follow() || activeMatch) return;
     requestAnimationFrame(() => {
       scrollRef?.scrollToEnd?.({ animated: false });
     });
@@ -743,6 +773,23 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
     pendingAnchor = null;
     scrollRef?.scrollToEnd?.({ animated: true });
   };
+
+  // 会话内搜索：当前命中消息变化时，滚动到该消息附近；搜索期间暂停自动跟随。
+  effect(() => {
+    const id = props.activeMatchId?.() ?? null;
+    if (!id) return;
+    const tryScroll = (attempts: number) => {
+      const y = messageOffsets.get(id);
+      if (y === undefined) {
+        if (attempts > 0) setTimeout(() => tryScroll(attempts - 1), 40);
+        return;
+      }
+      requestAnimationFrame(() => {
+        scrollRef?.scrollTo?.({ y: Math.max(0, y + 2), animated: true });
+      });
+    };
+    tryScroll(4);
+  });
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
@@ -827,6 +874,12 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
               {() => (
                 <Each of={wb.timeline()} key={(message) => message.id}>
                   {(message, index) => (
+                    <View
+                      onLayout={(e) => {
+                        const y = (e.bounds as { y?: number }).y;
+                        if (typeof y === "number") messageOffsets.set(message().id, y);
+                      }}
+                    >
                     <If
                       when={message().kind !== "notice"}
                       else={<NoticeRow p={p} message={message} />}
@@ -839,6 +892,7 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
                             p={p}
                             message={message}
                             index={index()}
+                            activeMatch={props.activeMatchId?.() === message().id}
                             showAvatar={
                               index() === 0 || wb.timeline()[index() - 1]?.kind !== "assistant"
                             }
@@ -849,9 +903,9 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
                           <View
                             style={{
                               maxWidth: "82%",
-                              backgroundColor: p.paper,
+                              backgroundColor: props.activeMatchId?.() === message().id ? p.warningBg : p.paper,
                               borderWidth: 1,
-                              borderColor: p.bubbleBorder,
+                              borderColor: props.activeMatchId?.() === message().id ? p.warningBorder : p.bubbleBorder,
                               borderRadius: 16,
                               borderBottomRightRadius: 6,
                               paddingHorizontal: 14,
@@ -895,6 +949,7 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
                         </View>
                       </If>
                     </If>
+                    </View>
                   )}
                 </Each>
               )}
@@ -903,7 +958,7 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
         </View>
       </Scroll>
 
-      <If when={!follow() && wb.timeline().length > 0}>
+      <If when={!follow() && !(props.activeMatchId?.() ?? null) && wb.timeline().length > 0}>
         {() => (
           <View style={{ position: "absolute", bottom: 14, right: 24 }}>
             <View

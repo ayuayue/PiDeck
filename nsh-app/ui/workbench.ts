@@ -133,6 +133,7 @@ export interface Workbench {
   archiveSession: (session: Session, archived: boolean) => Promise<void>;
   deleteSession: (session: Session) => Promise<void>;
   sessionAction: Signal<{ sessionId: string; kind: "copy" | "export" | "markdown" | "fork" } | null>;
+  chatSearchOpen: Signal<boolean>;
   copySession: (session: Session) => Promise<Session | null>;
   exportSession: (session: Session) => Promise<void>;
   exportSessionMarkdown: (session: Session) => Promise<void>;
@@ -378,6 +379,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const archivedOpen = signal(false);
   const sessionDialog = signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
   const sessionAction = signal<{ sessionId: string; kind: "copy" | "export" | "markdown" | "fork" } | null>(null);
+  const chatSearchOpen = signal(false);
   const projectDialog = signal<{ projectId: string } | null>(null);
   const knownSessions = signal<Record<string, Session>>({});
   const device = signal<WorkspaceDevice | null>(null);
@@ -2682,6 +2684,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (view() === "new") return attachEngine(projectId, null);
     newSessionMode.set(true);
     selectedSessionId.set(null);
+    chatSearchOpen.set(false);
     liveSessionId.set(null);
     timeline.set([]);
     historyStatus.set("ready");
@@ -2704,6 +2707,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     rememberSessions([session]);
     liveSessionId.set(null);
     selectedSessionId.set(id);
+    chatSearchOpen.set(false);
     newSessionMode.set(false);
     historySeq++;
     const seq = historySeq;
@@ -3040,6 +3044,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     archiveSession,
     deleteSession,
     sessionAction,
+    chatSearchOpen,
     copySession,
     exportSession,
     exportSessionMarkdown,
