@@ -2,6 +2,7 @@ import type { ChatMessage, DshQueuedMessage, ImageContent, TodoItem } from "../.
 import { defaultToolDetailTranslate, formatToolDetail, truncateDetailWithMeta, type ToolDetailTranslate } from "../../shared/formatToolDetail";
 import { getToolFilePath, isFileChangeToolName } from "../../shared/fileChanges";
 import { reasoningText } from "../../shared/reasoningText";
+import { isRetryOutputDelta, settleOpenRetryCards } from "./dshRetryCards";
 
 /**
  * DSH SessionEvent → PiDeck ChatMessage 投影（纯函数，无副作用，可单测）。
@@ -809,6 +810,8 @@ export function projectDshEvent(
 					const messages = [...next.messages];
 					messages[cardIndex] = retryCard;
 					next.messages = messages;
+					// 首帧产出已把卡提前收口成功后又流中断重试：重开同一张卡，重新纳入待收口集合。
+					next.openRetryCardIds = [...(base.openRetryCardIds ?? []).filter((id) => id !== cardId), cardId];
 					next.messagesChanged = true;
 				}
 			} else {
@@ -919,7 +922,8 @@ export function projectDshEvent(
 	// 按相同顺序得到相同结果（幂等）。
 	if ((base.openRetryCardIds?.length ?? 0) > 0) {
 		const reasonKind = type === "turn/end" ? ((data.reason ?? {}) as { kind?: string }).kind : undefined;
-		if (type === "assistant/message" || (type === "turn/end" && reasonKind !== "error")) {
+		// 首帧流式增量即证明重试成功 → 当场收口；否则回复已在流式输出，卡片仍停「正在自动重试」转圈。
+		if (isRetryOutputDelta(type) || type === "assistant/message" || (type === "turn/end" && reasonKind !== "error")) {
 			settleOpenRetryCards(next, "success");
 		} else if (type === "turn/end" && reasonKind === "error" && !opts?.skipErrorTurnEnd) {
 			settleOpenRetryCards(next, "error");
@@ -963,31 +967,4 @@ function retryFailureDetail(failure: unknown): string | undefined {
 	const code = typeof failure.code === "string" ? failure.code : undefined;
 	if (message && code) return `${message} (${code})`;
 	return message ?? code;
-}
-
-/**
- * 批量结算未收口的重试状态卡（openRetryCardIds）：改写 status/i18nKey/text，
- * 文案键与 pi 侧 auto_retry 卡共用（diagnostic.retrySucceeded / retryFailed），
- * i18nParams/attempt 等元数据保留（渲染层 RetryStep 读取计数与倒计时）。
- */
-function settleOpenRetryCards(next: DshProjection, status: "success" | "error"): void {
-	const ids = new Set(next.openRetryCardIds ?? []);
-	if (ids.size === 0) return;
-	next.messages = next.messages.map((message) => {
-		if (!ids.has(message.id) || message.role !== "system") return message;
-		const attempt = typeof message.meta?.attempt === "number" ? message.meta.attempt : 0;
-		const maxAttempts = typeof message.meta?.maxAttempts === "number" ? message.meta.maxAttempts : 0;
-		const countText = maxAttempts > 0 ? `${attempt}/${maxAttempts}` : String(attempt || 1);
-		return {
-			...message,
-			text: status === "success" ? `自动重试成功，共重试 ${attempt} 次` : `自动重试失败，已重试 ${countText} 次`,
-			meta: {
-				...message.meta,
-				status,
-				i18nKey: status === "success" ? "diagnostic.retrySucceeded" : "diagnostic.retryFailed",
-			},
-		};
-	});
-	next.openRetryCardIds = [];
-	next.messagesChanged = true;
 }

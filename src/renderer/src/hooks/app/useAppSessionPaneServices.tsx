@@ -212,9 +212,11 @@ export function useAppSessionPaneServices(deps: AppSessionPaneServicesDeps): App
 			queueRetract: queue.retractQueuedPromptForEdit,
 			queueDiscard: queue.discardQueuedPrompt,
 			queueChangeBehavior: queue.setQueuedPromptBehavior,
-			queueSendNow: queue.sendQueuedPromptNow,
+			queueSendNow: (sessionId: string, promptId: string, stopTurn?: () => unknown) => {
+				void queue.sendQueuedPromptNow(sessionId, promptId, stopTurn);
+			},
 			// ACP 忙时「立即发送」= 先停当前回合（与输入框「停止」同一条 runSessionControl 链路）。
-			queueStopTurn: (sessionId: string) => void runSessionControl(sessionId, "abort"),
+			queueStopTurn: (sessionId: string) => runSessionControl(sessionId, "abort"),
 			queueSuppressAutoDrain: queue.suppressSessionQueueAutoDrain,
 			queueFlushBySessionRef,
 			restartingAgentId,

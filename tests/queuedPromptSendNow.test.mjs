@@ -4,7 +4,6 @@ import test from "node:test";
 
 import { promotePrompt } from "../src/renderer/src/utils/queuedPromptQueue.ts";
 import { queuedPrompt, queuedPromptHarness } from "./helpers/queuedPromptHarness.mjs";
-import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 
 // ---------------------------------------------------------------------------
 // promotePrompt
@@ -100,25 +99,28 @@ test("send now on a busy pi session inserts the prompt into the running turn as 
 });
 
 // ---------------------------------------------------------------------------
-// 接线顺序：停止会同步置「停止后不自动投递」抑制，先发后停就永远发不出去
+// ACP：先停后发的原子编排（停止会同步置抑制，不能压住用户点名要发的那条）
 // ---------------------------------------------------------------------------
 
-test("the row stops the turn before handing the prompt to send-now", () => {
-	const row = readFileSync("src/renderer/src/components/session/ComposerPanels.tsx", "utf8");
-	const stop = row.indexOf("props.onStopTurn?.(props.sessionId)");
-	const send = row.indexOf("props.onSendNow(props.sessionId, props.prompt.id)");
-	assert.ok(stop > 0 && send > 0, "both handlers are wired on the row");
-	assert.ok(stop < send, "stop first: abortAgent sets the drain suppression synchronously");
-	assert.match(row, /const stopsTurn = props\.agentBusy && !props\.steerSupported;/);
-});
-
-test("services and App expose the send-now path", () => {
-	const services = readFileSync("src/renderer/src/components/session/SessionPaneServices.tsx", "utf8");
-	const app = rendererAppSource;
-	assert.match(services, /queueSendNow: \(sessionId: string, promptId: string\) => void;/);
-	assert.match(services, /queueStopTurn\?: \(sessionId: string\) => void;/);
-	assert.match(app, /queueSendNow: queue\.sendQueuedPromptNow,/);
-	assert.match(app, /queueStopTurn: \(sessionId: string\) => void runSessionControl\(sessionId, "abort"\),/);
+test("ACP send-now awaits stopTurn, clears abort suppression and dispatches when idle", async () => {
+	const h = queuedPromptHarness({ status: "idle" });
+	h.addSession("C", "running", 1, "acp");
+	h.setRuntime("C", "running", 1, { isTurnActive: true });
+	h.queue.enqueueQueuedPrompt("C", queuedPrompt("wanted"));
+	h.queue.suppressSessionQueueAutoDrain("C");
+	let stopped = false;
+	await h.queue.sendQueuedPromptNow("C", "wanted", () => {
+		stopped = true;
+		// abortAgent 同步置抑制，随后旧回合结算、runtime 变 idle
+		h.queue.suppressSessionQueueAutoDrain("C");
+		h.setRuntime("C", "idle", 1, { isTurnActive: false });
+	});
+	assert.equal(stopped, true);
+	assert.equal(h.submissions.length, 1, "the promoted prompt is sent after the stop settles");
+	assert.equal(h.submissions[0][1], "expanded:wanted");
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(h.queue.queuedPromptsRef.current.C, undefined, "accepted dispatch clears the queue row");
+	h.unmount();
 });
 
 test("queue rows expose one send-now action instead of a duplicate steer toggle", () => {

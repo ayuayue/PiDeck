@@ -4,7 +4,7 @@ import { t, translateI18nDescriptor } from "../../i18n";
 import { desktopApi as api } from "../../desktopApi";
 import { applyDshGoalSendTransform, buildComposerPromptSubmission } from "../../composerBehavior";
 import { resolveBusySendDelivery } from "../../../../shared/busySendDelivery";
-import { PromptDeliveryUnknownError, PromptDeferralError } from "../../utils/promptErrors";
+import { PromptCancelledError, PromptDeliveryUnknownError, PromptDeferralError } from "../../utils/promptErrors";
 import { busySendDeliveryAtom, bumpNewTurnCollapseTickAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily } from "../../atoms";
 import { isSessionRuntimeBusy } from "./timeline/timelineSurfacePolicy";
 import { isInterruptedTurn } from "./composerSendGuards";
@@ -97,6 +97,7 @@ export function useSessionPromptDispatch({ store, setSessionDraft, currentSessio
 				throw new PromptDeliveryUnknownError(error instanceof Error ? error.message : String(error));
 			}
 			if (!result.accepted) {
+				if ("cancelled" in result && result.cancelled) throw new PromptCancelledError();
 				const localizedError = translateI18nDescriptor(result, result.error);
 				if (result.delivery === "unknown") {
 					throw new PromptDeliveryUnknownError(localizedError, isInterruptedTurn(result));

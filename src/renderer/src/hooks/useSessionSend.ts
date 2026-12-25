@@ -44,6 +44,7 @@ import { shouldMarkRuntimeRunningAfterSend } from "../utils/sessionActivityClock
 import { composeSideChatPendingContext } from "../utils/sideChatPrompt";
 import { dshSendBlockReason } from "../../../shared/types/dshRuntime";
 import { classifySessionPromptResult, createSessionSendLock, isInterruptedTurn } from "./session/composerSendGuards";
+import { PromptCancelledError } from "../utils/promptErrors";
 
 export { classifySessionPromptResult, createSessionSendLock };
 
@@ -710,6 +711,13 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			}
 		} catch (error) {
 			if (!isCurrentRequest()) return;
+			// 用户主动停止（ACP "Interrupted by user"）：与 pi/DSH abort 同语义——
+			// 用户消息留在时间线，草稿不回填、不弹错，发送锁立刻释放。
+			if (error instanceof PromptCancelledError) {
+				setSendState({ sessionId, state: { status: "idle" } });
+				releaseSendLock();
+				return;
+			}
 			restorePendingSideContext();
 			setSendState({
 				sessionId,

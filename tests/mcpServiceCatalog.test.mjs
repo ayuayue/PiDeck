@@ -21,6 +21,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"linear",
 		"notion",
 		"taskade",
+		"questionpunk",
 		"lark",
 		"dingtalk",
 		"alipay",
@@ -50,7 +51,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 
 test("auth kind, credential fields, and requiredness are declared consistently", () => {
 	// OAuth 服务：无凭据字段，交给 pi 的 MCP OAuth 登录流。
-	for (const id of ["linear", "notion", "taskade", "sentry", "supabase", "figma", "mint"]) {
+	for (const id of ["linear", "notion", "taskade", "questionpunk", "sentry", "supabase", "figma", "mint"]) {
 		assert.equal(byId[id].auth, "oauth", id);
 		assert.equal(catalogNeedsCredential(byId[id]), false, id);
 		assert.equal(byId[id].credentials, undefined, id);
@@ -178,6 +179,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	assert.equal(MCP_BRAND_ICONS.pideck.path, "M0 0H18V12H12V18H6V24H0ZM6 6V12H12V6ZM18 12H24V24H18Z");
 	assert.equal(MCP_BRAND_ICONS.tavily.viewBox, "0 0 55 55");
 	assert.equal(MCP_BRAND_ICONS.exa.viewBox, "0 0 256 256");
+	assert.equal(MCP_BRAND_ICONS.questionpunk.viewBox, "0 0 40 40");
 	for (const id of ["tencent-docs", "baidu-netdisk", "qcc", "baizhi"]) {
 		assert.match(MCP_BRAND_ICONS[id].png ?? "", /^data:image\/png;base64,[A-Za-z0-9+/=]+$/, `${id} inline png`);
 		assert.equal(MCP_BRAND_ICONS[id].path, undefined, `${id} keeps no vector path`);
@@ -244,7 +246,7 @@ test("Figma registers under an allow-listed DCR client name; other OAuth entries
 	// 覆盖值必须同时出现在模板保存与目录定义两条路径上，否则「从模板建」和「从代码建」行为不一致。
 	assert.deepEqual(plain(buildCatalogDefinition(byId.figma, [])), plain(buildCatalogBase(byId.figma)));
 	// 未登记的 OAuth 服务（实测 pi 动态注册均放行）不得被顺手加上 clientName。
-	for (const id of ["sentry", "supabase", "linear", "notion"]) {
+	for (const id of ["sentry", "supabase", "linear", "notion", "questionpunk"]) {
 		assert.deepEqual(plain(buildCatalogBase(byId[id])), plain(byId[id].base), id);
 		assert.equal(Object.hasOwn(buildCatalogBase(byId[id]), "oauth"), false, id);
 	}

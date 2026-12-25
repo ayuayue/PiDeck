@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: ebd8e9a2627e3dd3abf8b0a1f7cc8e930660d86b1d9c2e36bde0a0e1df7feaf3（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 63f2fc1944a0ae8b77ed984a7dc9e4f0fb149d09a107ba1c77c7ae29d2d28db9（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1404,7 +1404,6 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionTodo.dismiss": "關閉待辦",
 	// 子代理横栏（pi 三源 + DSH listDshSubagents 兼容）
 	"sessionSubagents.title": "子代理",
-	"sessionSubagents.loading": "載入中…",
 	"sessionSubagents.empty": "本會話暫無子代理",
 	"sessionSubagents.emptyActive": "當前會話暫無子代理",
 	"sessionSubagents.notInstalled": "未檢測到 pi-subagents 外掛。",
@@ -1457,8 +1456,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionStatus.resizeHandle": "拖動調整會話狀態面板高度",
 	"sessionStatus.noSession": "開啟或新建會話後，這裡會顯示它的待辦和子代理",
 	"sessionStatus.subagentsRunning": "{count} 個執行中",
-	"sessionOverview.title": "會話概要",
-	"sessionOverview.noSession": "開啟或新建會話後顯示概要",
+	"sessionOverview.title": "會話概覽",
+	"sessionOverview.eyebrow": "概覽",
+	"sessionOverview.subtitle": "當前會話狀態一覽",
+	"sessionOverview.noSession": "開啟或新建會話後顯示概覽",
 	"sessionOverview.directory": "目錄",
 	"sessionOverview.context": "上下文",
 	"sessionOverview.todo": "待辦",
@@ -1466,9 +1467,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionOverview.background": "後臺任務",
 	"sessionOverview.emptyBackground": "暫無後臺任務",
 	"sessionOverview.moreCount": "還有 {count} 項",
+	"sessionOverview.collapse": "收起",
 	"sessionOverview.projectDir": "專案目錄",
-	"sessionOverview.sessionDir": "會話目錄",
-	"sessionOverview.sessionDirUnavailable": "會話目錄暫不可用",
+	"sessionOverview.sessionDir": "會話檔案",
+	"sessionOverview.sessionDirUnavailable": "會話檔案暫不可用",
 	"sessionOverview.openDir": "開啟目錄",
 	"sessionOverview.contextWait": "啟動會話後自動重新整理佔用",
 	"sessionOverview.messagesLoaded": "已載入 {count} 條訊息",
@@ -2675,6 +2677,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.notionHint": "Notion 官方遠端服務：語義搜尋工作區、用 Markdown 讀寫頁面。OAuth 授權後自動沿用帳號權限。",
 	"config.mcp.catalog.taskade": "Taskade",
 	"config.mcp.catalog.taskadeHint": "Taskade 官方遠端服務：專案、任務、AI 智慧體與自動化的讀寫。儲存後在狀態區點「登入」完成授權。",
+	"config.mcp.catalog.questionpunk": "QuestionPunk",
+	"config.mcp.catalog.questionpunkHint": "QuestionPunk 官方遠端服務：建立、編輯問卷與 AI 訪談，讀取回答與報告。語音訪談、高階 AI 模型、AI 虛擬受訪者測試和 AI 分析會消耗積分。",
 	"config.mcp.catalog.baizhi": "百智雲 Agent 工具包",
 	"config.mcp.catalog.baizhiHint": "託管聯網搜尋、網頁讀取與結構化提取。需要百智雲帳號、API Key 和服務積分；工具呼叫會發送輸入並可能扣減積分。",
 	"config.mcp.catalog.baizhiKey": "百智雲 API Key（原值，不含 Bearer 字首）",

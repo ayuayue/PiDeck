@@ -12,10 +12,13 @@ import { agentEventTags } from "../../shared/ipc";
 import type { AgentActivityPhase, AgentTab } from "../../shared/types/agent";
 import type { AcpConfigOption, AcpRpcNotification, AcpSessionUpdate, AcpToolCallUpdate } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
-import { projectAcpSessionUpdate } from "./AcpEventProjector";
+import { projectAcpSessionUpdate, settleAcpRetrySuccess } from "./AcpEventProjector";
 import { resolveAcpWindowStart } from "./acpReplayWindow";
 import { emitAgentMessageMeasured } from "../perf/messageFlushMeter";
 import type { AcpMessageSnapshotStore } from "./AcpMessageSnapshotStore";
+
+/** 可能是「重试后恢复产出」的 update：正文/思考/工具调用。 */
+const RETRY_SUCCESS_UPDATE_KINDS = new Set(["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update"]);
 
 /** 流式消息 flush 节流:每 chunk 都 emit 会打爆 IPC(与 DSH 实测同因)。 */
 const FLUSH_THROTTLE_MS = 80;
@@ -121,7 +124,13 @@ export class AcpUpdatePipeline {
 				}
 			}
 		}
+		const beforeProjection = runtime.projection;
 		runtime.projection = projectAcpSessionUpdate(runtime.projection, update, runtime.tab.id);
+		// 重试后的首帧正文/思考/工具调用即证明重试成功：当场收口重试卡（转为成功态，渲染层隐藏并停转），
+		// 不再等整轮 session/prompt 结束——否则后续工具都在跑了卡片还挂着「运行中 / 正在自动重试」。
+		if (runtime.projection !== beforeProjection && RETRY_SUCCESS_UPDATE_KINDS.has(update.sessionUpdate)) {
+			runtime.projection = settleAcpRetrySuccess(runtime.projection, runtime.tab.id);
+		}
 		// 图片物化:投影器产出的 base64 图在进消息缓存前落盘成 ref(同生图「base64 不进历史」契约);
 		// 失败保留 data 形态展示(ACP 不写 JSONL,内联形态只是内存开销,不违反存储约束)。
 		await this.materializeTouchedImages(runtime);

@@ -25,6 +25,11 @@ export function resolvePromptDispatch(input: SendPromptInput, runtime: AcpAgentR
 	if (input.images?.length && !runtime.agentInfo.capabilities.promptImage) {
 		return { rejection: { accepted: false, error: `ACP agent ${runtime.tool.name} does not accept image input`, delivery: "rejected", i18nKey: "acp.imagesNotSupported", i18nParams: { tool: runtime.tool.name } } };
 	}
+	// 停止已发出但旧回合尚未收口：把新消息确定退回队列（abort-in-progress），
+	// 否则直接派发会与 session/cancel 抢同一个回合，换来 CLI 的「Interrupted by user」。
+	if (runtime.cancelling && runtime.cancelReason === "user_stop") {
+		return { rejection: { accepted: false, error: "ACP abort is in progress", delivery: "rejected", deferral: "abort-in-progress", i18nKey: "app.promptQueuedForAbort" } };
+	}
 	if (runtime.turnActive) {
 		return { rejection: { accepted: false, error: "ACP agent is still responding; stop or wait for the current turn", delivery: "rejected", i18nKey: "acp.turnBusy", i18nParams: { tool: runtime.tool.name } } };
 	}

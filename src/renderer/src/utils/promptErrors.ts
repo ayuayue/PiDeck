@@ -26,4 +26,15 @@ class PromptDeferralError extends Error {
 	}
 }
 
-export { PromptDeliveryUnknownError, PromptDeferralError };
+/**
+ * 用户主动停止导致本回合收口（ACP CLI 常回 "Interrupted by user"）。
+ * 与失败区分：不回填草稿、不弹错、不清队列用户消息。
+ */
+class PromptCancelledError extends Error {
+	constructor() {
+		super("Turn stopped by user");
+		this.name = "PromptCancelledError";
+	}
+}
+
+export { PromptDeliveryUnknownError, PromptDeferralError, PromptCancelledError };

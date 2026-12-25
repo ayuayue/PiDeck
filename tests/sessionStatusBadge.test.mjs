@@ -60,6 +60,9 @@ test("空闲 Tab 渲染蓝色实心小点，不画大圆环也不旋转", () => 
 	assert.match(html, /size-1\.5[^"]*rounded-full[^"]*bg-current/);
 	assert.doesNotMatch(html, /lucide-circle/);
 	assert.doesNotMatch(html, /lucide-info|animate-pideck-spin/);
+	// 圆点不放进滚动动画的 overflow-hidden/合成层：6px 圆点会被裁掉右侧/底部变成缺角方块。
+	assert.doesNotMatch(html, /data-badge-icon/);
+	assert.match(html, /overflow-visible/);
 });
 
 test("Tab 与侧栏的运行状态使用相同颜色，启动及运行保持旋转", () => {

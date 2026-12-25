@@ -36,6 +36,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.linear"
 	| "config.mcp.catalog.notion"
 	| "config.mcp.catalog.taskade"
+	| "config.mcp.catalog.questionpunk"
 	| "config.mcp.catalog.baizhi"
 	| "config.mcp.catalog.baizhiHint"
 	| "config.mcp.catalog.baizhiKey"
@@ -59,6 +60,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.linearHint"
 	| "config.mcp.catalog.notionHint"
 	| "config.mcp.catalog.taskadeHint"
+	| "config.mcp.catalog.questionpunkHint"
 	| "config.mcp.catalog.braveSearchHint"
 	| "config.mcp.catalog.firecrawlHint"
 	| "config.mcp.catalog.figmaHint"
@@ -278,6 +280,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://www.taskade.com/docs/mcp",
 		auth: "oauth",
 		base: { url: "https://www.taskade.com/mcp" },
+	},
+	{
+		id: "questionpunk",
+		defaultName: "questionpunk",
+		titleKey: "config.mcp.catalog.questionpunk",
+		hintKey: "config.mcp.catalog.questionpunkHint",
+		category: "work",
+		endpointDisplay: "https://app.questionpunk.com/api/v1",
+		docsUrl: "https://www.questionpunk.com/features/mcp-server",
+		auth: "oauth",
+		base: { url: "https://app.questionpunk.com/api/v1" },
 	},
 	{
 		id: "lark",

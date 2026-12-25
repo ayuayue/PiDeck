@@ -3543,14 +3543,23 @@ export class AgentManager {
 		if (typed.type === "auto_retry_end") {
 			// stop/settled 之后到达的事件不是当前请求的结果，尤其不能把新请求标成失败。
 			if (!runtime || runtime.tab.status !== "running" || this.recentlyAborted.has(agentId) || this.isAgentStreamSealed(agentId)) return;
-			// 失败结束可能在最后一次尝试已经进入 waiting_response 后才到；用仍在运行的卡片与
-			// attempt 配对，而不是要求 activity.phase 仍是 retrying。后续周期的迟到结束会被拒绝。
-			const activeRetryId = this.activeRetryStatusMessageId(agentId);
+			// 失败结束可能在最后一次尝试已经进入 waiting_response 后才到；首帧产出已提前把卡
+			// 收口成功时，后续流中断耗尽仍要按失败留痕——按「最近一张重试卡」配对，不再只认 running 卡。
+			const activeRetryId = this.activeRetryStatusMessageId(agentId) ?? this.retryStatus.latestRetryStatusMessageId(agentId);
 			const activeRetry = activeRetryId && (this.messages.get(agentId) ?? []).find((message) => message.id === activeRetryId);
 			if (!activeRetry) return;
 			const reportedAttempt = typeof typed.attempt === "number" ? typed.attempt : undefined;
 			const activeAttempt = typeof activeRetry.meta?.attempt === "number" ? activeRetry.meta.attempt : undefined;
 			if (reportedAttempt !== undefined && activeAttempt !== undefined && reportedAttempt !== activeAttempt) return;
+			const activeStatus = activeRetry.meta?.status;
+			if (activeStatus === "success") {
+				// 首帧提前收口的成功卡：pi 确认成功到达时清标记；确认前若流中断失败仍可改判。
+				const early = this.retryStatus.isEarlySettledSuccess(agentId, activeAttempt);
+				if (early) this.retryStatus.clearEarlySettledSuccess(agentId);
+				if (!early || typed.success) return;
+			} else if (activeStatus === "error") {
+				return;
+			}
 			// retry_end 可能晚于新尝试的首字；只收口仍处于退避的阶段。
 			if (typed.success && runtime.tab.activity?.phase === "retrying") this.advanceActivity(agentId, "processing_request");
 			this.upsertRetryStatusMessage(agentId, typed, typed.success ? "success" : "error");
@@ -3979,6 +3988,11 @@ export class AgentManager {
 		if (!isRecord(assistantEventRaw)) return;
 		const assistantEvent = assistantEventRaw;
 		const eventType = typeof assistantEvent.type === "string" ? assistantEvent.type : undefined;
+		// 重试尝试开始产出真实内容（正文/思考/工具参数）：重试已成功，立刻收口重试卡停转，
+		// 不等 pi 在整条 assistant message_end 后才发 auto_retry_end。
+		if (eventType === "text_start" || eventType === "text_delta" || eventType === "thinking_start" || eventType === "thinking_delta" || eventType === "toolcall_start" || eventType === "toolcall_delta") {
+			this.retryStatus.settleActiveRetrySuccess(agentId);
+		}
 		const partialMessage = event.message ?? assistantEvent.message ?? assistantEvent.partial ?? assistantEvent.partialMessage;
 
 		if (eventType === "start" || eventType === "message_start") {
