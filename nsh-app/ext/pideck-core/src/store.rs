@@ -732,6 +732,114 @@ fn copy_session(root: &Path, state_dir: &Path, session_id: &str) -> Result<Value
     }))
 }
 
+fn allocate_pi_clone_path(source: &Path) -> Result<(String, PathBuf), String> {
+    let source_stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    let prefix = source_stem.rsplit_once('_').map(|(left, _)| left).unwrap_or_default();
+    let parent = source.parent().unwrap_or_else(|| Path::new("."));
+    let mut new_id = String::new();
+    let mut dest = PathBuf::new();
+    for _ in 0..64 {
+        new_id = next_copy_session_id();
+        let file_name = if prefix.is_empty() {
+            format!("{new_id}.jsonl")
+        } else {
+            format!("{prefix}_{new_id}.jsonl")
+        };
+        dest = parent.join(file_name);
+        if !dest.exists() {
+            break;
+        }
+    }
+    if dest.exists() || new_id.is_empty() {
+        return Err("无法为会话副本分配唯一文件名".to_owned());
+    }
+    Ok((new_id, dest))
+}
+
+/// 从指定消息处分叉：新文件只保留该消息及其 parentId 链上的祖先记录，标题写入工作区覆盖表。
+fn fork_session(root: &Path, state_dir: &Path, session_id: &str, message_id: &str) -> Result<Value, String> {
+    if message_id.trim().is_empty() {
+        return Err("缺少 messageId".to_owned());
+    }
+    let session = find_session_any(root, state_dir, session_id)?;
+    if session.backend != "pi" || session.source != "pi" {
+        return Err("仅支持从本地 pi 会话分叉".to_owned());
+    }
+    if session.provider == "imported" {
+        return Err("导入会话暂不支持分叉".to_owned());
+    }
+    if session.file_path.trim().is_empty() {
+        return Err("当前会话没有可复制的 pi 会话文件".to_owned());
+    }
+    let source = PathBuf::from(&session.file_path);
+    if !source.is_file() {
+        return Err(format!("会话文件不存在：{}", source.display()));
+    }
+    let raw = std::fs::read_to_string(&source).map_err(|e| format!("读取会话文件失败：{e}"))?;
+    let mut lines = raw.split_inclusive('\n');
+    let first = lines.next().ok_or_else(|| "会话文件为空".to_owned())?;
+    let mut header: Value =
+        serde_json::from_str(first.trim()).map_err(|e| format!("解析会话文件头失败：{e}"))?;
+    if header.get("type").and_then(Value::as_str) != Some("session") {
+        return Err("会话文件头不是 pi session 记录".to_owned());
+    }
+    let mut entries: Vec<(String, Option<String>, Value)> = Vec::new();
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let Some(id) = value.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let parent = value.get("parentId").and_then(Value::as_str).map(str::to_owned);
+        entries.push((id.to_owned(), parent, value));
+    }
+    if !entries.iter().any(|(id, _, _)| id == message_id) {
+        return Err("未找到要分叉的消息记录".to_owned());
+    }
+    let by_id: std::collections::HashMap<&str, &(String, Option<String>, Value)> =
+        entries.iter().map(|entry| (entry.0.as_str(), entry)).collect();
+    let mut chain: Vec<&Value> = Vec::new();
+    let mut cursor = Some(message_id.to_owned());
+    let mut guard = 0usize;
+    while let Some(id) = cursor {
+        guard += 1;
+        if guard > entries.len() + 2 {
+            break;
+        }
+        let Some(entry) = by_id.get(id.as_str()) else { break };
+        chain.push(&entry.2);
+        cursor = entry.1.clone();
+    }
+    chain.reverse();
+
+    let (new_id, dest) = allocate_pi_clone_path(&source)?;
+    header["id"] = json!(new_id);
+    let mut out = serde_json::to_string(&header).map_err(|e| format!("序列化会话文件头失败：{e}"))?;
+    out.push('\n');
+    for entry in chain {
+        out.push_str(&serde_json::to_string(entry).map_err(|e| format!("序列化分叉记录失败：{e}"))?);
+        out.push('\n');
+    }
+    std::fs::write(&dest, out).map_err(|e| format!("写入分叉会话失败：{e}"))?;
+    let base = session.title.trim();
+    let mut title: String = if base.is_empty() { "未命名会话".to_owned() } else { base.chars().take(64).collect() };
+    title.push_str(" · 分叉");
+    workspace::rename_session(state_dir, &new_id, &title)?;
+    Ok(json!({
+        "ok": true,
+        "sessionId": new_id,
+        "projectId": session.project_id,
+        "filePath": dest.to_string_lossy(),
+        "title": title,
+        "forkedFrom": message_id,
+    }))
+}
+
 fn export_file_slug(title: &str) -> String {
     let mapped: String = title
         .chars()
@@ -744,8 +852,13 @@ fn export_file_slug(title: &str) -> String {
     slug
 }
 
-/// 导出单文件 HTML 到 NSH 状态目录 `exports/`，不修改旧会话文件。
-fn export_session_html(state_dir: &Path, root: &Path, session_id: &str) -> Result<Value, String> {
+struct ExportPayload {
+    session: SessionView,
+    items: Vec<Value>,
+    truncated: bool,
+}
+
+fn collect_export_payload(root: &Path, state_dir: &Path, session_id: &str) -> Result<ExportPayload, String> {
     let session = find_session_any(root, state_dir, session_id)?;
     let value = if !session.archive_path.trim().is_empty() {
         history::read_acp_archive(&session.archive_path, Some(1000), None)?
@@ -756,27 +869,58 @@ fn export_session_html(state_dir: &Path, root: &Path, session_id: &str) -> Resul
     };
     let items = value.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
     let truncated = value.get("hasMore").and_then(Value::as_bool).unwrap_or(false);
+    Ok(ExportPayload { session, items, truncated })
+}
+
+fn export_meta(root: &Path, state_dir: &Path, session: &SessionView) -> String {
     let project_name = find_project_entry(root, state_dir, &session.project_id)
         .map(|entry| entry.name)
         .unwrap_or_else(|_| session.project_id.clone());
     let model = if session.model.trim().is_empty() { "默认模型" } else { session.model.trim() };
-    let meta = format!("{project_name} · {} · {model}", session.source);
-    let html = export::render_html(&session.title, &meta, &items, truncated);
+    format!("{project_name} · {} · {model}", session.source)
+}
+
+fn write_export_file(
+    state_dir: &Path,
+    session: &SessionView,
+    items: &[Value],
+    truncated: bool,
+    ext: &str,
+    content: &str,
+    format: &str,
+) -> Result<Value, String> {
     let dir = state_dir.join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建导出目录失败：{e}"))?;
     let now = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let path = dir.join(format!("{}-{now}.html", export_file_slug(&session.title)));
-    std::fs::write(&path, html).map_err(|e| format!("写入导出文件失败：{e}"))?;
+    let path = dir.join(format!("{}-{now}.{ext}", export_file_slug(&session.title)));
+    std::fs::write(&path, content).map_err(|e| format!("写入导出文件失败：{e}"))?;
     Ok(json!({
         "ok": true,
         "path": path.to_string_lossy(),
         "title": session.title,
         "count": items.len(),
         "truncated": truncated,
+        "format": format,
     }))
+}
+
+/// 导出单文件 HTML 到 NSH 状态目录 `exports/`，不修改旧会话文件。
+fn export_session_html(state_dir: &Path, root: &Path, session_id: &str) -> Result<Value, String> {
+    let payload = collect_export_payload(root, state_dir, session_id)?;
+    let meta = export_meta(root, state_dir, &payload.session);
+    let html = export::render_html(&payload.session.title, &meta, &payload.items, payload.truncated);
+    write_export_file(state_dir, &payload.session, &payload.items, payload.truncated, "html", &html, "html")
+}
+
+/// 导出 Markdown 到 NSH 状态目录 `exports/`，保留代码围栏、思考过程与工具折叠块。
+fn export_session_markdown(state_dir: &Path, root: &Path, session_id: &str) -> Result<Value, String> {
+    let payload = collect_export_payload(root, state_dir, session_id)?;
+    let meta = export_meta(root, state_dir, &payload.session);
+    let md = export::render_markdown(&payload.session.title, &meta, &payload.items, payload.truncated);
+    write_export_file(state_dir, &payload.session, &payload.items, payload.truncated, "md", &md, "markdown")
 }
 
 fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result<String, String> {
@@ -1040,6 +1184,15 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "sessions.exportHtml" => {
             let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
             Ok(export_session_html(state_dir, root, session_id)?.to_string())
+        }
+        "sessions.exportMarkdown" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            Ok(export_session_markdown(state_dir, root, session_id)?.to_string())
+        }
+        "sessions.fork" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let message_id = payload.get("messageId").and_then(Value::as_str).unwrap_or_default();
+            Ok(fork_session(root, state_dir, session_id, message_id)?.to_string())
         }
         "index.status" => {
             let status = index::status(root, state_dir);
@@ -1818,6 +1971,52 @@ mod tests {
         assert!(html.contains("收到 &amp; 继续"));
         assert!(!html.contains("原会话 <内容>"));
         assert!(html.contains("Alpha · pi · deepseek-v4"));
+
+        let md_raw = dispatch_in(&root, &state, "sessions.exportMarkdown", r#"{"sessionId":"orig"}"#).unwrap();
+        let md_exported: Value = serde_json::from_str(&md_raw).unwrap();
+        assert_eq!(md_exported["ok"], json!(true));
+        assert_eq!(md_exported["format"], json!("markdown"));
+        let md_path = PathBuf::from(md_exported["path"].as_str().unwrap());
+        assert!(md_path.is_file());
+        assert_eq!(md_path.extension().and_then(|s| s.to_str()), Some("md"));
+        let md = fs::read_to_string(&md_path).unwrap();
+        assert!(md.starts_with("# 原会话\n\n> Alpha · pi · deepseek-v4 · 由 PiDeck 导出"));
+        assert!(md.contains("## You\n\n原会话 <内容>"));
+        assert!(md.contains("## Assistant\n\n收到 & 继续"));
+
+        let fork_raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.fork",
+            r#"{"sessionId":"orig","messageId":"e2"}"#,
+        )
+        .unwrap();
+        let forked: Value = serde_json::from_str(&fork_raw).unwrap();
+        assert_eq!(forked["ok"], json!(true));
+        assert_eq!(forked["forkedFrom"], json!("e2"));
+        assert_eq!(forked["title"], json!("原会话 · 分叉"));
+        let fork_id = forked["sessionId"].as_str().unwrap().to_owned();
+        let fork_path = PathBuf::from(forked["filePath"].as_str().unwrap());
+        assert!(fork_path.is_file());
+        assert_eq!(fs::read_to_string(&source).unwrap(), source_body, "分叉不能修改原会话");
+        let fork_header: Value = serde_json::from_str(fs::read_to_string(&fork_path).unwrap().lines().next().unwrap()).unwrap();
+        assert_eq!(fork_header["id"], json!(fork_id));
+        assert_eq!(
+            workspace::load(&state).session_titles.get(&fork_id).map(String::as_str),
+            Some("原会话 · 分叉")
+        );
+        let fork_lines: Vec<String> = fs::read_to_string(&fork_path).unwrap().lines().map(str::to_owned).collect();
+        assert_eq!(fork_lines.len(), 3, "分叉文件应为会话头 + 目标消息及其祖先");
+        assert!(fork_lines[1].contains("\"id\":\"e1\""));
+        assert!(fork_lines[2].contains("\"id\":\"e2\""));
+        let missing_msg = dispatch_in(
+            &root,
+            &state,
+            "sessions.fork",
+            r#"{"sessionId":"orig","messageId":"missing"}"#,
+        )
+        .unwrap_err();
+        assert!(missing_msg.contains("未找到要分叉的消息记录"));
 
         // 非 pi 会话不复制；不存在的会话明确报错。
         let missing = dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"missing"}"#).unwrap_err();

@@ -168,10 +168,139 @@ details pre {{ margin:8px 0 2px; padding:10px; border-radius:8px; background:var
     )
 }
 
+fn code_fence(text: &str) -> String {
+    let mut longest = 0usize;
+    let mut run = 0usize;
+    for ch in text.chars() {
+        if ch == '`' {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+    }
+    "`".repeat(longest.max(2) + 1)
+}
+
+fn markdown_code(lang: &str, text: &str) -> String {
+    let fence = code_fence(text);
+    format!("{fence}{lang}\n{}\n{fence}", text.trim_end())
+}
+
+fn render_markdown_block(block: &Value) -> String {
+    match block.get("type").and_then(Value::as_str) {
+        Some("text") => block.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned(),
+        Some("thinking") => {
+            let text = block.get("text").and_then(Value::as_str).unwrap_or_default();
+            if text.trim().is_empty() {
+                return String::new();
+            }
+            format!(
+                "<details>\n<summary>思考过程</summary>\n\n{}\n\n</details>",
+                markdown_code("text", text)
+            )
+        }
+        Some("tool") => {
+            let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
+            let args = block.get("args").cloned().unwrap_or(Value::Null);
+            let args_text = match &args {
+                Value::Object(map) if map.is_empty() => String::new(),
+                Value::Null => String::new(),
+                other => serde_json::to_string_pretty(other).unwrap_or_default(),
+            };
+            let result = block.get("result").and_then(Value::as_str).unwrap_or_default();
+            let failed = block.get("isError").and_then(Value::as_bool).unwrap_or(false);
+            let mut parts = vec![format!(
+                "<summary>工具：{name}（{}）</summary>",
+                if failed { "失败" } else { "完成" }
+            )];
+            if !args_text.trim().is_empty() {
+                parts.push(format!("参数：\n\n{}", markdown_code("json", &args_text)));
+            }
+            if !result.trim().is_empty() {
+                parts.push(format!("输出：\n\n{}", markdown_code("text", result)));
+            }
+            format!("<details>\n{}\n\n</details>", parts.join("\n\n"))
+        }
+        _ => String::new(),
+    }
+}
+
+pub fn render_markdown(title: &str, meta: &str, items: &[Value], truncated: bool) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("# {title}\n\n> {meta} · 由 PiDeck 导出\n\n"));
+    if truncated {
+        out.push_str("_会话较长，仅导出最近 1000 条消息。_\n\n");
+    }
+    let mut count = 0usize;
+    for item in items {
+        match item.get("kind").and_then(Value::as_str) {
+            Some("user") => {
+                let text = item.get("text").and_then(Value::as_str).unwrap_or_default().trim();
+                if text.is_empty() {
+                    continue;
+                }
+                count += 1;
+                out.push_str(&format!("## You\n\n{text}\n\n"));
+            }
+            Some("assistant") => {
+                count += 1;
+                out.push_str("## Assistant\n\n");
+                let blocks = item.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
+                let mut rendered: Vec<String> = blocks.iter().map(render_markdown_block).filter(|s| !s.is_empty()).collect();
+                if let Some(error) = item.get("errorMessage").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
+                    rendered.push(format!("> **错误**：{error}"));
+                }
+                if rendered.is_empty() {
+                    out.push_str("_（这条回复没有文本内容）_\n\n");
+                } else {
+                    out.push_str(&rendered.join("\n\n"));
+                    out.push_str("\n\n");
+                }
+            }
+            Some("notice") => {
+                let text = item.get("text").and_then(Value::as_str).unwrap_or_default().trim();
+                if !text.is_empty() {
+                    out.push_str(&format!("---\n\n_{text}_\n\n"));
+                }
+            }
+            _ => {}
+        }
+    }
+    if count == 0 {
+        out.push_str("_这个会话还没有可导出的消息。_\n");
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn renders_markdown_with_fences_and_tool_details() {
+        let items = vec![
+            json!({ "kind": "user", "text": "帮我看 ```代码```" }),
+            json!({
+                "kind": "assistant",
+                "blocks": [
+                    { "type": "thinking", "text": "先检查 ``` 围栏" },
+                    { "type": "text", "text": "看这里：\n```rust\nfn main() {}\n```" },
+                    { "type": "tool", "name": "bash", "args": { "cmd": "echo hi" }, "result": "hi ```", "isError": false }
+                ]
+            }),
+        ];
+        let md = render_markdown("导出测试", "Alpha · pi", &items, false);
+        assert!(md.starts_with("# 导出测试\n\n> Alpha · pi · 由 PiDeck 导出"));
+        assert!(md.contains("## You\n\n帮我看 ```代码```"));
+        assert!(md.contains("## Assistant\n\n<details>"));
+        assert!(md.contains("看这里：\n```rust\nfn main() {}\n```"));
+        assert!(md.contains("<summary>思考过程</summary>"));
+        assert!(md.contains("<summary>工具：bash（完成）</summary>"));
+        assert!(md.contains("````text\n先检查 ``` 围栏\n````"));
+        assert!(md.contains("输出：\n\n````text\nhi ```\n````"));
+    }
 
     #[test]
     fn renders_escaped_messages_and_tool_details() {
