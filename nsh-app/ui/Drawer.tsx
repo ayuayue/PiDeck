@@ -3,10 +3,12 @@ import { Input, Editor, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   ChevronRight,
   CircleAlert,
   Cloud,
+  Copy,
   Eraser,
   FileCode,
   FileJson,
@@ -27,12 +29,33 @@ import type { FileEntry, GitFile } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, tailPath } from "./theme";
 import type { DrawerTab, Workbench } from "./workbench";
-import { IconButton, Pill, Spinner, tip } from "./widgets";
+import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
 
 function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function joinProjectPath(root: string, rel: string): string {
+  if (!root) return rel;
+  if (!rel) return root;
+  const sep = root.includes("\\") ? "\\" : "/";
+  return `${root.replace(/[\\/]+$/, "")}${sep}${rel.replace(/^[\\/]+/, "")}`;
+}
+
+function fileIconColor(name: string, p: Palette): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".json") || lower.endsWith(".jsonl")) return p.warning;
+  if ([".ts", ".tsx", ".js", ".jsx"].some((ext) => lower.endsWith(ext))) return p.info;
+  if (
+    [".rs", ".go", ".py", ".css", ".html", ".toml", ".yaml", ".yml", ".sh", ".mjs", ".cjs"].some(
+      (ext) => lower.endsWith(ext),
+    )
+  ) {
+    return p.thinking;
+  }
+  return p.graphite;
 }
 
 function fileIcon(name: string): any {
@@ -71,26 +94,35 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
                 accessibilityLabel={`目录 ${value.name}`}
                 onPress={() => wb.toggleDir(value.path)}
                 style={{
-                  height: 27,
+                  height: 28,
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 5,
                   paddingLeft: pad,
                   paddingRight: 8,
-                  borderRadius: 5,
+                  borderRadius: 6,
+                  backgroundColor: expanded() ? p.ash : "transparent",
+                  ...EASE_OUT,
                 }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
                 activeStyle={{ backgroundColor: p.ashActive }}
               >
                 <Icon
-                  icon={expanded() ? ChevronDown : ChevronRight}
+                  icon={ChevronRight}
                   size={12}
-                  style={{ color: p.mist, flexShrink: 0 }}
+                  style={{
+                    color: expanded() ? p.brand : p.mist,
+                    flexShrink: 0,
+                    transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
+                    transitionProperty: "transform",
+                    transitionDuration: 160,
+                    transitionTimingFunction: "ease-out",
+                  }}
                 />
                 <Icon
                   icon={expanded() ? FolderOpen : Folder}
                   size={14}
-                  style={{ color: expanded() ? p.ink : p.graphite, flexShrink: 0 }}
+                  style={{ color: expanded() ? p.brand : p.graphite, flexShrink: 0 }}
                 />
                 <Text
                   style={{
@@ -147,22 +179,25 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
             tooltip={tip(p, value.path)}
             onPress={() => void wb.openFile(value.path)}
             style={{
-              height: 27,
+              height: 28,
               flexDirection: "row",
               alignItems: "center",
               gap: 5,
               paddingLeft: pad + 17,
               paddingRight: 8,
-              borderRadius: 5,
-              backgroundColor: selected() ? p.ashActive : "transparent",
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: selected() ? p.brandBorder : "transparent",
+              backgroundColor: selected() ? p.brandSoft : "transparent",
+              ...EASE_OUT,
             }}
-            hoverStyle={{ backgroundColor: selected() ? p.ashActive : p.ashHover }}
+            hoverStyle={{ backgroundColor: selected() ? p.brandSoft : p.ashHover }}
             activeStyle={{ backgroundColor: p.ashActive }}
           >
             <Icon
               icon={fileIcon(value.name)}
               size={13}
-              style={{ color: selected() ? p.ink : p.graphite, flexShrink: 0 }}
+              style={{ color: selected() ? p.brand : fileIconColor(value.name, p), flexShrink: 0 }}
             />
             <Text
               style={{
@@ -198,15 +233,18 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
           <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
             <View
               style={{
-                height: 34,
+                height: 36,
                 flexShrink: 0,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,
-                paddingHorizontal: 12,
+                paddingHorizontal: 10,
+                borderBottomWidth: 1,
+                borderBottomColor: p.hairline,
               }}
             >
-              <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
+              <Icon icon={FolderOpen} size={13} style={{ color: p.brand, flexShrink: 0 }} />
+              <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.slate, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
                 {project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
               </Text>
               <View
@@ -227,9 +265,13 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   gap: 4,
                   paddingHorizontal: 6,
                   borderRadius: 6,
-                  backgroundColor: wb.watch.enabled() ? p.ash : "transparent",
+                  borderWidth: 1,
+                  borderColor: wb.watch.enabled() ? p.brandBorder : "transparent",
+                  backgroundColor: wb.watch.enabled() ? p.brandSoft : "transparent",
+                  ...EASE_OUT,
                 }}
-                hoverStyle={{ backgroundColor: wb.watch.enabled() ? p.ashHover : p.ash }}
+                hoverStyle={{ backgroundColor: wb.watch.enabled() ? p.brandSoft : p.ash }}
+                activeStyle={{ backgroundColor: p.ashActive }}
               >
                 <View
                   style={{
@@ -239,7 +281,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                     backgroundColor: wb.watch.enabled() ? p.success : p.mist,
                   }}
                 />
-                <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.graphite : p.mist }}>
+                <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.brand : p.mist }}>
                   {wb.watch.enabled() ? "自动" : "手动"}
                 </Text>
               </View>
@@ -292,9 +334,21 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   {() => <TreeLevel wb={wb} p={p} path="" depth={0} />}
                 </If>
                 <If when={(wb.files.tree()[""]?.length ?? 0) === 0 && wb.files.tree()[""] !== undefined}>
-                  <Text style={{ paddingHorizontal: 10, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.mist }}>
-                    目录为空。
-                  </Text>
+                  <View style={{ alignItems: "center", paddingVertical: 26, gap: 8 }}>
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: p.ash,
+                      }}
+                    >
+                      <Icon icon={FolderOpen} size={15} style={{ color: p.mist }} />
+                    </View>
+                    <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>目录为空。</Text>
+                  </View>
                 </If>
               </View>
             </Scroll>
@@ -306,11 +360,11 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
             {/* 预览头部 */}
             <View
               style={{
-                height: 36,
+                height: 42,
                 flexShrink: 0,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: 7,
                 paddingHorizontal: 10,
                 borderBottomWidth: 1,
                 borderBottomColor: p.hairline,
@@ -323,6 +377,14 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 iconSize={13}
                 tooltip="返回文件树"
                 onPress={() => wb.closePreview()}
+              />
+              <IconTile
+                p={p}
+                icon={fileIcon(preview()?.name ?? previewPath() ?? "")}
+                tone="brand"
+                size={27}
+                iconSize={13}
+                radius={8}
               />
               <View style={{ flex: 1, minWidth: 0, gap: 0 }}>
                 <Text style={{ fontSize: 12.5, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
@@ -337,6 +399,20 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   已截断
                 </Pill>
               </If>
+              <IconButton
+                p={p}
+                icon={Copy}
+                size={24}
+                iconSize={12}
+                tooltip="复制文件路径"
+                accessibilityLabel="复制文件路径"
+                onPress={() =>
+                  void wb.copyText(
+                    joinProjectPath(project()?.path ?? "", previewPath() ?? ""),
+                    "已复制文件路径",
+                  )
+                }
+              />
             </View>
 
             <View style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}>
@@ -418,6 +494,14 @@ function statusColor(code: string, p: Palette): string {
   return p.graphite;
 }
 
+function statusBg(code: string, p: Palette): string {
+  if (code === "M") return p.warningBg;
+  if (code === "A") return p.successBg;
+  if (code === "D") return p.dangerBg;
+  if (code === "R" || code === "C") return p.thinkingBg;
+  return p.ash;
+}
+
 function diffLineColor(line: string, p: Palette): { color: string; bg?: string; weight?: number } {
   if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("rename ")) {
     return { color: p.slate, weight: 600 };
@@ -444,9 +528,8 @@ function GitMiniButton(props: {
   tone?: "neutral" | "accent" | "danger";
 }) {
   const p = props.p;
-  const tone = props.tone ?? "neutral";
-  const accent = tone === "accent";
-  const danger = tone === "danger";
+  const accent = () => props.tone === "accent";
+  const danger = () => props.tone === "danger";
   return (
     <View
       role="button"
@@ -461,20 +544,24 @@ function GitMiniButton(props: {
         paddingVertical: 3,
         borderRadius: 6,
         borderWidth: 1,
-        borderColor: accent ? p.accent : p.hairline,
-        backgroundColor: accent ? p.accent : danger ? p.dangerBg : p.paper,
+        borderColor: accent() ? p.brand : danger() ? "transparent" : p.hairlineStrong,
+        backgroundColor: accent() ? p.brand : danger() ? p.dangerBg : p.paper,
         opacity: props.disabled ? 0.45 : 1,
         flexShrink: 0,
+        ...EASE_OUT,
       }}
-      hoverStyle={{ opacity: props.disabled ? 0.45 : 0.85 }}
-      activeStyle={{ opacity: props.disabled ? 0.45 : 0.7 }}
+      hoverStyle={{
+        backgroundColor: accent() ? p.brandHover : danger() ? p.dangerBg : p.ashHover,
+        borderColor: accent() ? p.brandHover : danger() ? "transparent" : p.hairlineBold,
+      }}
+      activeStyle={{ backgroundColor: accent() ? p.brandHover : danger() ? p.dangerBg : p.ashActive }}
     >
       <Text
         style={{
           fontSize: 11,
           lineHeight: 14,
-          fontWeight: 500,
-          color: accent ? p.paper : danger ? p.danger : p.graphite,
+          fontWeight: accent() ? 600 : 500,
+          color: accent() ? p.onBrand : danger() ? p.danger : p.graphite,
         }}
       >
         {props.label}
@@ -499,7 +586,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
       <View
         style={{
-          height: 36,
+          height: 42,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -520,7 +607,20 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
             wb.git.diff.set("");
           }}
         />
-        <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }} tooltip={tip(p, selected())}>
+        <IconTile p={p} icon={fileIcon(selected())} tone="brand" size={26} iconSize={13} radius={7} />
+        <Text
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontSize: 11.5,
+            lineHeight: 16,
+            fontWeight: 600,
+            fontFamily: FONT_MONO,
+            color: p.inkStrong,
+            numberOfLines: 1,
+          }}
+          tooltip={tip(p, selected())}
+        >
           {selected()}
         </Text>
         <If when={!!selectedFile()}>
@@ -564,6 +664,20 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
         <If when={wb.git.diffLoading()}>
           {() => <Spinner p={p} size={12} />}
         </If>
+        <IconButton
+          p={p}
+          icon={Copy}
+          size={24}
+          iconSize={12}
+          tooltip="复制文件路径"
+          accessibilityLabel="复制文件路径"
+          onPress={() =>
+            void wb.copyText(
+              joinProjectPath(wb.selectedProject()?.path ?? "", selected()),
+              "已复制文件路径",
+            )
+          }
+        />
         <IconButton
           p={p}
           icon={RefreshCw}
@@ -667,34 +781,65 @@ function GitList(props: { wb: Workbench; p: Palette }) {
   const stagedFiles = () => files().filter(gitFileIsStaged);
   const hasUnstaged = () => files().some((file) => !gitFileIsStaged(file));
   const busy = () => wb.git.actionBusy() !== "";
+  const commitFocused = signal(false);
+  const branchFocused = signal(false);
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
       <View
         style={{
-          height: 34,
+          height: 36,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
-          paddingHorizontal: 12,
+          paddingHorizontal: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
         }}
       >
-        <Icon icon={GitBranch} size={13} style={{ color: p.graphite }} />
         <View
           role="button"
           focusable
           accessible
           accessibilityLabel="切换分支"
           onPress={() => wb.git.branchPickerOpen.set(!wb.git.branchPickerOpen())}
-          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 3 }}
-          hoverStyle={{ opacity: 0.75 }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            height: 25,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingHorizontal: 7,
+            borderRadius: 6,
+            backgroundColor: p.brandSoft,
+            borderWidth: 1,
+            borderColor: p.brandBorder,
+            ...EASE_OUT,
+          }}
+          hoverStyle={{ backgroundColor: p.brandSoft }}
+          activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Text style={{ flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
+          <Icon icon={GitBranch} size={12} style={{ color: p.brand, flexShrink: 0 }} />
+          <Text style={{ flexShrink: 1, fontSize: 11.5, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
             {status()?.isRepo ? status()?.branch || wb.git.branches()?.current || "HEAD" : "Git"}
           </Text>
           <If when={status()?.isRepo}>
-            {() => <Icon icon={ChevronDown} size={11} style={{ color: p.graphite }} />}
+            {() => (
+              <Icon
+                icon={ChevronDown}
+                size={11}
+                style={{
+                  color: p.brand,
+                  flexShrink: 0,
+                  transform: wb.git.branchPickerOpen() ? "rotate(180deg)" : "rotate(0deg)",
+                  transitionProperty: "transform",
+                  transitionDuration: 160,
+                  transitionTimingFunction: "ease-out",
+                }}
+              />
+            )}
           </If>
         </View>
         <If when={status()?.isRepo && hasUnstaged()}>
@@ -745,32 +890,52 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             if (behind() > 0) parts.push(`落后 ${behind()}`);
             return parts.length > 0 ? parts.join(" · ") : "已同步";
           };
+          const syncColor = () => {
+            if (gone()) return p.danger;
+            if (ahead() + behind() > 0) return p.brand;
+            if (upstream()) return p.success;
+            return p.mist;
+          };
           return (
             <View
               style={{
                 marginHorizontal: 10,
+                marginTop: 8,
                 marginBottom: 8,
                 paddingHorizontal: 9,
-                paddingVertical: 6,
-                borderRadius: 8,
+                paddingVertical: 7,
+                borderRadius: 9,
                 backgroundColor: p.paper,
                 borderWidth: 1,
                 borderColor: p.hairline,
+                boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: 8,
               }}
             >
-              <Icon icon={Cloud} size={14} style={{ color: upstream() ? p.graphite : p.mist }} />
+              <View
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 7,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: syncColor() === p.danger ? p.dangerBg : upstream() ? p.brandSoft : p.ash,
+                  flexShrink: 0,
+                }}
+              >
+                <Icon icon={Cloud} size={13} style={{ color: upstream() && syncColor() !== p.danger ? p.brand : syncColor() }} />
+              </View>
               <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 1 }}>
-                <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.slate, numberOfLines: 1 }}>
+                <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
                   {upstream() || "未关联远程分支"}
                 </Text>
                 <Text
                   style={{
                     fontSize: 10.5,
                     lineHeight: 14,
-                    color: gone() ? p.danger : ahead() + behind() > 0 ? p.accent : p.mist,
+                    color: syncColor(),
                     numberOfLines: 1,
                   }}
                 >
@@ -838,10 +1003,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                 marginBottom: 8,
                 padding: 4,
                 gap: 1,
-                borderRadius: 8,
+                borderRadius: 9,
                 borderWidth: 1,
                 borderColor: p.hairlineStrong,
                 backgroundColor: p.paper,
+                boxShadow: "0 4px 14px rgba(9,9,11,0.07)",
               }}
             >
               <If
@@ -867,17 +1033,24 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             if (!isCurrent() && !busy()) void wb.checkoutBranch(branchName);
                           }}
                           style={{
-                            minHeight: 26,
+                            minHeight: 28,
                             flexDirection: "row",
                             alignItems: "center",
                             gap: 6,
                             paddingHorizontal: 8,
                             paddingVertical: 4,
-                            borderRadius: 5,
+                            borderRadius: 6,
+                            backgroundColor: isCurrent() ? p.brandSoft : "transparent",
+                            ...EASE_OUT,
                           }}
-                          hoverStyle={{ backgroundColor: p.ashHover }}
+                          hoverStyle={{ backgroundColor: isCurrent() ? p.brandSoft : p.ashHover }}
                           activeStyle={{ backgroundColor: p.ashActive }}
                         >
+                          <Icon
+                            icon={GitBranch}
+                            size={12}
+                            style={{ color: isCurrent() ? p.brand : p.mist, flexShrink: 0 }}
+                          />
                           <Text
                             style={{
                               flex: 1,
@@ -892,7 +1065,18 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           </Text>
                           <If when={isCurrent()}>
                             {() => (
-                              <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite }}>当前</Text>
+                              <View
+                                style={{
+                                  paddingHorizontal: 5,
+                                  paddingVertical: 1,
+                                  borderRadius: 4,
+                                  backgroundColor: p.brandSoft,
+                                }}
+                              >
+                                <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
+                                  当前
+                                </Text>
+                              </View>
                             )}
                           </If>
                         </View>
@@ -917,6 +1101,8 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   value={wb.git.branchCreateName()}
                   onChange={({ value }) => wb.git.branchCreateName.set(value)}
                   onSubmit={() => void wb.createBranch(wb.git.branchCreateName())}
+                  onFocus={() => branchFocused.set(true)}
+                  onBlur={() => branchFocused.set(false)}
                   placeholder="新分支名称…"
                   style={{
                     flex: 1,
@@ -924,7 +1110,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     height: 28,
                     borderRadius: 6,
                     borderWidth: 1,
-                    borderColor: p.hairlineStrong,
+                    borderColor: branchFocused() ? p.brandBorder : p.hairlineStrong,
                     backgroundColor: p.canvas,
                     paddingHorizontal: 8,
                     fontSize: 12,
@@ -932,7 +1118,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     fontFamily: FONT_SANS,
                     color: p.charcoal,
                     placeholderColor: p.mist,
-                    caretColor: p.ink,
+                    caretColor: p.brand,
+                    boxShadow: branchFocused() ? `0 0 0 2px ${p.brandSoft}` : undefined,
+                    transitionProperty: "border-color, box-shadow, background-color",
+                    transitionDuration: 160,
+                    transitionTimingFunction: "ease-out",
                   }}
                 />
                 <GitMiniButton
@@ -1000,20 +1190,38 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   <View
                     style={{
                       marginHorizontal: 10,
+                      marginTop: 8,
                       marginBottom: 8,
                       paddingHorizontal: 10,
                       paddingVertical: 8,
-                      borderRadius: 8,
+                      borderRadius: 9,
                       backgroundColor: p.paper,
                       borderWidth: 1,
                       borderColor: p.hairline,
+                      boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 8,
                     }}
                   >
-                    <Icon icon={GitCommit} size={14} style={{ color: p.graphite }} />
-                    <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, color: p.slate, numberOfLines: 1 }}>
+                    <View
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 7,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: status()?.clean ? p.successBg : p.brandSoft,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Icon
+                        icon={status()?.clean ? Check : GitCommit}
+                        size={13}
+                        style={{ color: status()?.clean ? p.success : p.brand }}
+                      />
+                    </View>
+                    <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
                       未提交变更
                     </Text>
                     <If when={status()?.clean}>
@@ -1044,12 +1252,14 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         <Input
                           value={wb.git.commitMessage()}
                           onChange={({ value }) => wb.git.commitMessage.set(value)}
+                          onFocus={() => commitFocused.set(true)}
+                          onBlur={() => commitFocused.set(false)}
                           placeholder="提交信息，例如：feat: 完成 Git 暂存与提交"
                           style={{
                             height: 32,
                             borderRadius: 7,
                             borderWidth: 1,
-                            borderColor: p.hairlineStrong,
+                            borderColor: commitFocused() ? p.brandBorder : p.hairlineStrong,
                             backgroundColor: p.canvas,
                             paddingHorizontal: 9,
                             fontSize: 12.5,
@@ -1057,7 +1267,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             fontFamily: FONT_SANS,
                             color: p.charcoal,
                             placeholderColor: p.mist,
-                            caretColor: p.ink,
+                            caretColor: p.brand,
+                            boxShadow: commitFocused() ? `0 0 0 2px ${p.brandSoft}` : undefined,
+                            transitionProperty: "border-color, box-shadow, background-color",
+                            transitionDuration: 160,
+                            transitionTimingFunction: "ease-out",
                           }}
                         />
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1081,7 +1295,19 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                       <If
                         when={(status()?.files.length ?? 0) > 0}
                         else={
-                          <View style={{ paddingHorizontal: 8, paddingVertical: 8 }}>
+                          <View style={{ alignItems: "center", paddingVertical: 22, gap: 7 }}>
+                            <View
+                              style={{
+                                width: 30,
+                                height: 30,
+                                borderRadius: 9,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                backgroundColor: p.successBg,
+                              }}
+                            >
+                              <Icon icon={Check} size={14} style={{ color: p.success }} />
+                            </View>
                             <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>
                               工作区干净，没有未提交的改动。
                             </Text>
@@ -1102,25 +1328,29 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                   tooltip={tip(p, value.path)}
                                   onPress={() => void wb.selectGitFile(value.path)}
                                   style={{
-                                    minHeight: 28,
+                                    minHeight: 30,
                                     flexDirection: "row",
                                     alignItems: "center",
-                                    gap: 8,
-                                    paddingHorizontal: 8,
+                                    gap: 7,
+                                    paddingHorizontal: 7,
                                     paddingVertical: 4,
-                                    borderRadius: 5,
+                                    borderRadius: 6,
+                                    borderWidth: 1,
+                                    borderColor: gitFileIsStaged(value) ? p.brandBorder : "transparent",
+                                    backgroundColor: gitFileIsStaged(value) ? p.brandSoft : "transparent",
+                                    ...EASE_OUT,
                                   }}
-                                  hoverStyle={{ backgroundColor: p.ashHover }}
+                                  hoverStyle={{ backgroundColor: gitFileIsStaged(value) ? p.brandSoft : p.ashHover }}
                                   activeStyle={{ backgroundColor: p.ashActive }}
                                 >
                                   <View
                                     style={{
-                                      width: 18,
-                                      height: 18,
-                                      borderRadius: 4,
+                                      width: 20,
+                                      height: 20,
+                                      borderRadius: 5,
                                       alignItems: "center",
                                       justifyContent: "center",
-                                      backgroundColor: p.ash,
+                                      backgroundColor: statusBg(code === "?" ? "?" : code[0] ?? code, p),
                                       flexShrink: 0,
                                     }}
                                   >
@@ -1139,9 +1369,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                   <Text
                                     style={{
                                       flex: 1,
-                                      fontSize: 12,
-                                      lineHeight: 17,
-                                      color: value.index !== " " && value.index !== "?" ? p.success : p.charcoal,
+                                      minWidth: 0,
+                                      fontSize: 11.5,
+                                      lineHeight: 16,
+                                      fontFamily: FONT_MONO,
+                                      color: gitFileIsStaged(value) ? p.success : p.charcoal,
                                       numberOfLines: 1,
                                     }}
                                   >
@@ -1229,10 +1461,13 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
     <Scroll style={{ flex: 1, minHeight: 0 }}>
       <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 18, gap: 10 }}>
         <View style={{ gap: 0 }}>
-          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite, marginBottom: 8 }}>
-            当前上下文
-          </Text>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.brand }} />
+            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+              当前上下文
+            </Text>
+          </View>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="项目" value={project()?.name ?? ""} />
             <InfoRow p={p} label="工作目录" value={project()?.path ?? ""} mono />
             <InfoRow p={p} label="会话" value={session()?.title ?? (wb.view() === "new" ? "新会话（尚未发送）" : "未选择会话")} />
@@ -1244,10 +1479,13 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
         </View>
 
         <View style={{ gap: 0 }}>
-          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite, marginBottom: 8 }}>
-            pi 运行时
-          </Text>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.thinking }} />
+            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+              pi 运行时
+            </Text>
+          </View>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="状态" value={pi() ? (pi()?.available ? `可用 · ${pi()?.version}` : "未找到 pi CLI") : "检测中"} />
             <InfoRow p={p} label="命令" value={pi()?.command ?? ""} mono />
             <InfoRow p={p} label="Agent 目录" value={pi()?.agentDir ?? ""} mono />
@@ -1255,10 +1493,13 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
         </View>
 
         <View style={{ gap: 0 }}>
-          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite, marginBottom: 8 }}>
-            应用
-          </Text>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.brand }} />
+            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+              应用
+            </Text>
+          </View>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="应用" value={wb.info()?.name ? `${wb.info()?.name} ${wb.info()?.version ?? ""}` : "PiDeck"} />
             <InfoRow p={p} label="外壳" value="NSH（Native Shell）· Ink Workbench" />
             <InfoRow p={p} label="主题" value={wb.scheme() === "dark" ? "深色" : "浅色"} />

@@ -193,6 +193,9 @@ e2eTest("Git 抽屉查看 diff、暂存与取消暂存并返回列表", async (d
   await d.waitLabel("查看 README.md 的 diff");
   await d.tap("查看 README.md 的 diff");
   await d.waitIncludes("diff --git a/README.md b/README.md");
+  await d.tap("复制文件路径");
+  await d.waitIncludes("已复制文件路径");
+  if (!(d.clipboard() ?? "").includes("README.md")) throw new Error("Git diff 复制文件路径未写入剪贴板");
   await d.waitLabel("暂存");
   await d.tap("暂存");
   await d.waitLabel("取消暂存");

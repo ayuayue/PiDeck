@@ -64,6 +64,9 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.waitUntil(() => app.texts().includes("README.md"));
   await app.press("README.md");
   await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck NSH 重构夹具项目")));
+  await app.press("label:复制文件路径");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已复制文件路径")), { timeout: 3000 });
+  expect(app.clipboard()).toContain("README.md");
   await app.press("返回文件树");
   await app.waitUntil(() => app.texts().includes("src"));
 
