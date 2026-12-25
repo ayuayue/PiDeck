@@ -233,3 +233,7 @@ nsh-app/
   - **前端视觉**：参考 NSH 官方 showcase 的简洁原生壳层、紧凑信息密度与浮起输入区：`ChatView.tsx` 会话头部改为 66px 带图标瓦片的双行标题区，元信息拆成项目名 / 来源 chip / 固定图标 / 只读 Pill / 相对时间，Git、状态与操作收纳进统一胶囊与按钮组，新增复制会话、导出 HTML 快捷按钮；`Timeline.tsx` 助手消息增加连续消息只显示首个头像标识的 27px 列、用户气泡圆角与通知胶囊微调；`NewSessionHero` 增加「新会话 · 项目」eyebrow、就绪状态点、26px 标题与带图标瓦片的开场建议卡；`Composer.tsx` 输入卡圆角收紧到 14、底部工具栏加分隔线与发送按钮阴影。
   - **侧栏菜单/夹具/测试**：`Sidebar.tsx` 右键菜单增加「复制会话」「导出 HTML」（按会话类型与路径可用性禁用）；`ShellPreview.tsx` 夹具实现复制副本（复制历史）与 HTML 导出路径；`Features.test.tsx` 覆盖禁用态、导出 toast/剪贴板路径、复制副本生成与内容保留、头部快捷按钮；无头与真实窗口截图确认新会话页、会话页与右侧抽屉排版。
   - **验证**：`cargo test` 38 passed / 5 ignored；`nsh check` 通过；`node scripts/test.mjs` 全量通过（UI/E2E 16/16）。
+- **M1.20 消息级操作、会话分叉与 Markdown 导出**：
+  - **后端**：`store.rs` 新增 `sessions.fork`（仅本地 pi 会话：按目标 `messageId` 沿 `parentId` 回溯祖先链，写入新会话文件（会话头改写新 id + 链上记录），标题为「原标题 · 分叉」，原文件只读，使用新的 `allocate_pi_clone_path` 统一分配文件名）与 `sessions.exportMarkdown`；抽出 `collect_export_payload`/`export_meta`/`write_export_file` 共用 HTML 与 Markdown 导出，返回 `format` 字段；`export.rs` 新增 `render_markdown`（User/Assistant 分节、代码围栏按实际反引号长度自适应、思考过程与工具参数/输出收进 `<details>`、错误引用与截断提示）与 1 个单测。
+  - **前端**：`Timeline.tsx` 为用户消息与助手回复增加时间 + 图标操作条（`复制消息 N` / `复制回复 N` / `从此处分叉 N`，仅本地 pi 会话显示分叉，生成为回答时禁用），助手复制仅拼接 text 块；`workbench.ts` 新增 `forkSessionAt`（刷新列表、记住分叉会话并自动打开）、`exportSessionMarkdown`、`copyText`；`Sidebar.tsx` 右键菜单新增「导出 Markdown」；`api.ts`/`ShellPreview.tsx` 同步接口与夹具。
+  - **测试/验证**：`cargo test` 39 passed / 5 ignored；`nsh check` 通过；`Features.test.tsx` 扩展断言覆盖 Markdown 导出路径、消息复制正文、分叉后只保留截至当前消息的历史且不包含后续消息，6/6 通过；真实窗口截到项目总览但本机自动化点击未命中窗口，视觉核对以无头布局断言为准。
