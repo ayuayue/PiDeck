@@ -36,12 +36,14 @@ async function openFileInWorkbench(window: Page) {
 	await projectRow.hover();
 	await projectRow.getByRole("button", { name: "普通会话" }).first().click();
 
-	// 打开右侧抽屉（files 面板）
+	// 打开右侧抽屉并切到 files 面板（b6c77a760 起默认落在 overview）
 	const toggle = window.locator(".header-drawer-toggle").first();
 	await expect(toggle).toBeVisible();
 	await toggle.click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
+	await window.getByTestId("drawer-rail-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
 
 	// 刷新文件树后点击文件 → 中间栏分屏打开查看器
 	const refreshButton = drawer.getByRole("button", { name: /刷新/ }).first();
