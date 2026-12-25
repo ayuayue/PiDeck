@@ -132,9 +132,12 @@ export interface Workbench {
   renameSession: (session: Session, title: string) => Promise<boolean>;
   archiveSession: (session: Session, archived: boolean) => Promise<void>;
   deleteSession: (session: Session) => Promise<void>;
-  sessionAction: Signal<{ sessionId: string; kind: "copy" | "export" } | null>;
+  sessionAction: Signal<{ sessionId: string; kind: "copy" | "export" | "markdown" | "fork" } | null>;
   copySession: (session: Session) => Promise<Session | null>;
   exportSession: (session: Session) => Promise<void>;
+  exportSessionMarkdown: (session: Session) => Promise<void>;
+  forkSessionAt: (session: Session, messageId: string) => Promise<Session | null>;
+  copyText: (text: string, successMessage: string) => Promise<boolean>;
   hasLiveAgent: (sessionId: string) => boolean;
   closeAgent: (session: Session) => void;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
@@ -374,7 +377,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const archivedLoading = signal(false);
   const archivedOpen = signal(false);
   const sessionDialog = signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
-  const sessionAction = signal<{ sessionId: string; kind: "copy" | "export" } | null>(null);
+  const sessionAction = signal<{ sessionId: string; kind: "copy" | "export" | "markdown" | "fork" } | null>(null);
   const projectDialog = signal<{ projectId: string } | null>(null);
   const knownSessions = signal<Record<string, Session>>({});
   const device = signal<WorkspaceDevice | null>(null);
@@ -2414,18 +2417,76 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   async function exportSession(session: Session) {
+    await runExportSession(session, "html");
+  }
+
+  async function exportSessionMarkdown(session: Session) {
+    await runExportSession(session, "markdown");
+  }
+
+  async function runExportSession(session: Session, format: "html" | "markdown") {
     if (sessionAction()) return;
-    sessionAction.set({ sessionId: session.id, kind: "export" });
+    const kind = format === "html" ? "export" : "markdown";
+    const label = format === "html" ? "HTML" : "Markdown";
+    sessionAction.set({ sessionId: session.id, kind });
     try {
-      const res = await api.exportSessionHtml(session.id);
+      const res = format === "html" ? await api.exportSessionHtml(session.id) : await api.exportSessionMarkdown(session.id);
       try {
         await Clipboard.writeText(res.path);
-        showToast(`已导出 HTML 并复制路径：${res.path}`, "success");
+        showToast(`已导出 ${label} 并复制路径：${res.path}`, "success");
       } catch {
-        showToast(`已导出 HTML：${res.path}`, "success");
+        showToast(`已导出 ${label}：${res.path}`, "success");
       }
     } catch (e) {
       showToast(errorMessage(e), "danger");
+    } finally {
+      sessionAction.set(null);
+    }
+  }
+
+  async function copyText(text: string, successMessage: string): Promise<boolean> {
+    if (!text.trim()) {
+      showToast("这条消息没有可复制的文本", "info");
+      return false;
+    }
+    try {
+      await Clipboard.writeText(text);
+      showToast(successMessage, "success");
+      return true;
+    } catch (e) {
+      showToast(`复制失败：${errorMessage(e)}`, "danger");
+      return false;
+    }
+  }
+
+  async function forkSessionAt(session: Session, messageId: string): Promise<Session | null> {
+    if (sessionAction()) return null;
+    sessionAction.set({ sessionId: session.id, kind: "fork" });
+    try {
+      const res = await api.forkSession(session.id, messageId);
+      if (selectedProjectId() === res.projectId) {
+        await loadSessionsFor(res.projectId, true);
+      }
+      void loadGlobalAndPinned();
+      void loadChatSessions();
+      const forked: Session = {
+        ...session,
+        id: res.sessionId,
+        title: res.title,
+        filePath: res.filePath,
+        backend: "pi",
+        archivePath: "",
+        updatedAt: Date.now(),
+      };
+      rememberSessions([forked]);
+      showToast(`已从此处分叉：${res.title}`, "success");
+      if (selectedProjectId() === res.projectId) {
+        selectSession(res.sessionId);
+      }
+      return forked;
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return null;
     } finally {
       sessionAction.set(null);
     }
@@ -2981,6 +3042,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     sessionAction,
     copySession,
     exportSession,
+    exportSessionMarkdown,
+    forkSessionAt,
+    copyText,
     hasLiveAgent,
     closeAgent,
     addLocalProject,

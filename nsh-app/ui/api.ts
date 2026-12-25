@@ -107,6 +107,11 @@ export interface SessionExportResponse {
   title: string;
   count: number;
   truncated?: boolean;
+  format?: string;
+}
+
+export interface SessionForkResponse extends SessionCopyResponse {
+  forkedFrom: string;
 }
 
 export interface ProjectsResponse {
@@ -518,6 +523,8 @@ export interface PideckApi {
   deleteSession(sessionId: string): Promise<{ ok: boolean }>;
   copySession(sessionId: string): Promise<SessionCopyResponse>;
   exportSessionHtml(sessionId: string): Promise<SessionExportResponse>;
+  exportSessionMarkdown(sessionId: string): Promise<SessionExportResponse>;
+  forkSession(sessionId: string, messageId: string): Promise<SessionForkResponse>;
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
@@ -616,6 +623,8 @@ export const coreApi: PideckApi = {
   deleteSession: (sessionId) => request<{ ok: boolean }>("sessions.delete", { sessionId }),
   copySession: (sessionId) => request<SessionCopyResponse>("sessions.copy", { sessionId }),
   exportSessionHtml: (sessionId) => request<SessionExportResponse>("sessions.exportHtml", { sessionId }),
+  exportSessionMarkdown: (sessionId) => request<SessionExportResponse>("sessions.exportMarkdown", { sessionId }),
+  forkSession: (sessionId, messageId) => request<SessionForkResponse>("sessions.fork", { sessionId, messageId }),
   history: (filePath, limit, archivePath, beforeIndex) =>
     request<HistoryResponse>("sessions.history", {
       filePath,

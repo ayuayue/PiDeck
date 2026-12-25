@@ -7,11 +7,13 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
+  Copy,
   FileCode,
   FilePenLine,
   FilePlus,
   FileText,
   FolderSearch,
+  GitBranch,
   Globe,
   History,
   Lightbulb,
@@ -403,12 +405,30 @@ function AssistantMessage(props: {
   wb: Workbench;
   p: Palette;
   message: () => UiMessage;
+  index: number;
   showAvatar: boolean;
 }) {
   const p = props.p;
   const msg = props.message;
   const blocks = () => msg().blocks ?? [];
   const streaming = () => !!msg().streaming;
+  const session = () => props.wb.selectedSession();
+  const canFork = () => {
+    const current = session();
+    return (
+      !!current &&
+      current.backend === "pi" &&
+      current.source === "pi" &&
+      current.provider !== "imported" &&
+      !!current.filePath
+    );
+  };
+  const forkBusy = () => {
+    const action = props.wb.sessionAction();
+    return !!action && action.sessionId === session()?.id && action.kind === "fork";
+  };
+  const forkDisabled = () =>
+    !!props.wb.sessionAction() || props.wb.chat.streaming() || props.wb.chat.preparing();
   const thinking = () => {
     if (!streaming()) return false;
     if (blocks().length === 0) return true;
@@ -499,7 +519,110 @@ function AssistantMessage(props: {
             回复达到长度上限，已截断。
           </Text>
         </If>
+
+        <If when={!streaming() && (blocks().length > 0 || !!msg().errorMessage)}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 2,
+              marginTop: 2,
+              marginLeft: -4,
+            }}
+          >
+            <If when={!!formatMessageTime(msg().timestamp)}>
+              <Text
+                style={{
+                  fontSize: 10.5,
+                  lineHeight: 15,
+                  color: p.mist,
+                  fontVariant: ["tabular-nums"],
+                  marginRight: 4,
+                }}
+              >
+                {formatMessageTime(msg().timestamp)}
+              </Text>
+            </If>
+            <MessageAction
+              p={p}
+              icon={Copy}
+              label={`复制回复 ${props.index + 1}`}
+              tipText="复制这条回复的正文"
+              onPress={() => void props.wb.copyText(assistantCopyText(msg()), "已复制回复")}
+            />
+            <If when={canFork()}>
+              {() => (
+                <MessageAction
+                  p={p}
+                  icon={GitBranch}
+                  label={`从此处分叉 ${props.index + 1}`}
+                  tipText={
+                    forkDisabled() ? "正在生成回答，结束后再分叉" : "从这里分叉出一个新会话，继续往下聊"
+                  }
+                  disabled={forkDisabled()}
+                  busy={forkBusy()}
+                  onPress={() => {
+                    const current = session();
+                    if (current) void props.wb.forkSessionAt(current, msg().id);
+                  }}
+                />
+              )}
+            </If>
+          </View>
+        </If>
       </View>
+    </View>
+  );
+}
+
+function formatMessageTime(timestamp?: number): string {
+  if (!timestamp) return "";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function assistantCopyText(message: UiMessage): string {
+  return (message.blocks ?? [])
+    .filter((block): block is TextBlock => block.type === "text")
+    .map((block) => block.text.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function MessageAction(props: {
+  p: Palette;
+  icon: any;
+  label: string;
+  tipText: string;
+  onPress: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+}) {
+  const p = props.p;
+  return (
+    <View
+      role="button"
+      accessible
+      accessibilityLabel={props.label}
+      tooltip={tip(p, props.busy ? "正在处理…" : props.tipText)}
+      onPress={() => {
+        if (!props.disabled && !props.busy) props.onPress();
+      }}
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 6,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: props.disabled ? 0.35 : 1,
+      }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
+    >
+      <If when={!!props.busy} else={<Icon icon={props.icon} size={13} style={{ color: p.graphite }} />}>
+        {() => <Spinner p={p} size={11} />}
+      </If>
     </View>
   );
 }
@@ -715,13 +838,14 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
                             wb={wb}
                             p={p}
                             message={message}
+                            index={index()}
                             showAvatar={
                               index() === 0 || wb.timeline()[index() - 1]?.kind !== "assistant"
                             }
                           />
                         }
                       >
-                        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                        <View style={{ alignItems: "flex-end", gap: 2 }}>
                           <View
                             style={{
                               maxWidth: "82%",
@@ -745,6 +869,28 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
                             >
                               {message().text}
                             </Text>
+                          </View>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginRight: -4 }}>
+                            <If when={!!formatMessageTime(message().timestamp)}>
+                              <Text
+                                style={{
+                                  fontSize: 10.5,
+                                  lineHeight: 15,
+                                  color: p.mist,
+                                  fontVariant: ["tabular-nums"],
+                                  marginRight: 4,
+                                }}
+                              >
+                                {formatMessageTime(message().timestamp)}
+                              </Text>
+                            </If>
+                            <MessageAction
+                              p={p}
+                              icon={Copy}
+                              label={`复制消息 ${index() + 1}`}
+                              tipText="复制这条消息"
+                              onPress={() => void wb.copyText(message().text ?? "", "已复制消息")}
+                            />
                           </View>
                         </View>
                       </If>

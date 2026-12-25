@@ -294,11 +294,12 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   // 无文件路径的会话：菜单项齐全；复制路径 / 停止回答 / 关闭 Agent 为禁用态（菜单保持打开）
   await openMenu("修复登录");
   const firstLabels = app.texts();
-  for (const label of ["重命名", "复制会话", "导出 HTML", "固定到聊天", "停止回答", "关闭 Agent", "复制会话路径", "归档会话", "删除会话"]) {
+  for (const label of ["重命名", "复制会话", "导出 HTML", "导出 Markdown", "固定到聊天", "停止回答", "关闭 Agent", "复制会话路径", "归档会话", "删除会话"]) {
     expect(firstLabels).toContain(label);
   }
   await expectDisabled("复制会话");
   await expectDisabled("导出 HTML");
+  await expectDisabled("导出 Markdown");
   await expectDisabled("复制会话路径");
   await expectDisabled("停止回答");
   await expectDisabled("关闭 Agent");
@@ -321,6 +322,13 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await app.waitUntil(() => app.texts().some((text) => text.includes("已导出 HTML 并复制路径")), { timeout: 4000 });
   expect(app.clipboard()).toBe("C:\\fixture\\nsh-state\\exports\\s1.html");
 
+  // 导出 Markdown：同样复制导出路径
+  await openMenu("重构 PiDeck");
+  await app.press("导出 Markdown");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已导出 Markdown 并复制路径")), { timeout: 4000 });
+  expect(app.clipboard()).toBe("C:\\fixture\\nsh-state\\exports\\s1.md");
+
   // 复制会话：生成“副本”会话并保留原会话内容，可在头部继续复制/导出
   await openMenu("重构 PiDeck");
   await app.press("复制会话");
@@ -337,6 +345,29 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   expect(app.texts()).toContain("重构 PiDeck 副本");
 
   // 切回原会话，避免后续右键“归档会话”同时命中已打开副本的头部按钮
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:复制会话"), { timeout: 4000 });
+
+  // 消息级动作：复制用户消息、复制助手正文（不含思考与工具输出）
+  await app.press("label:复制消息 1");
+  await app.waitUntil(() => app.texts().includes("已复制消息"), { timeout: 4000 });
+  expect(app.clipboard()).toBe("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。");
+  await app.press("label:复制回复 2");
+  await app.waitUntil(() => app.texts().includes("已复制回复"), { timeout: 4000 });
+  expect(app.clipboard()).toContain("已读取 `ui/AppShell.tsx`，三栏结构确认完毕。");
+  expect(app.clipboard()).not.toContain("nsh check");
+
+  // 从助手消息分叉：新会话只保留到该消息为止的历史，并自动打开
+  await app.press("label:从此处分叉 2");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已从此处分叉：重构 PiDeck · 分叉")), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:会话 重构 PiDeck · 分叉"), { timeout: 4000 });
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("已读取 ui/AppShell.tsx，三栏结构确认完毕。")),
+    { timeout: 4000 },
+  );
+  expect(app.texts()).toContain("重构 PiDeck · 分叉");
+  expect(app.texts().some((text) => text.includes("好，继续。"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("测试全部通过"))).toBe(false);
   await app.press("label:会话 重构 PiDeck");
   await app.waitUntil(() => app.shows("label:复制会话"), { timeout: 4000 });
 

@@ -14,6 +14,7 @@ import {
   CopyPlus,
   Ellipsis,
   FileDown,
+  FileText,
   Folder,
   FolderKanban,
   FolderOpen,
@@ -123,7 +124,7 @@ function SessionRow(props: {
   const hasFilePath = () => !!(session.filePath || session.archivePath);
   const canCopy = () =>
     session.backend === "pi" && session.source === "pi" && session.provider !== "imported" && !!session.filePath;
-  const actionBusy = (kind: "copy" | "export") => {
+  const actionBusy = (kind: "copy" | "export" | "markdown") => {
     const current = wb.sessionAction();
     return current?.sessionId === session.id && current.kind === kind;
   };
@@ -274,6 +275,13 @@ function SessionRow(props: {
         label={actionBusy("export") ? "正在导出 HTML…" : "导出 HTML"}
         disabled={!hasFilePath() || !!wb.sessionAction()}
         onSelect={() => void wb.exportSession(session)}
+      />
+      <SessionMenuItem
+        p={p}
+        icon={FileText}
+        label={actionBusy("markdown") ? "正在导出 Markdown…" : "导出 Markdown"}
+        disabled={!hasFilePath() || !!wb.sessionAction()}
+        onSelect={() => void wb.exportSessionMarkdown(session)}
       />
       <SessionMenuItem
         p={p}

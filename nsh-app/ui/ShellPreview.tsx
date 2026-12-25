@@ -1153,7 +1153,74 @@ const api: PideckApi = {
       title,
       count,
       truncated: false,
+      format: "html",
     };
+  },
+  exportSessionMarkdown: async (sessionId) => {
+    const found = Object.values(sessionsByProject)
+      .flat()
+      .find((session) => session.id === sessionId);
+    if (!found) throw new Error(`未找到会话：${sessionId}`);
+    if (fixtureDeletedSessionIds.has(sessionId)) throw new Error(`未找到会话：${sessionId}`);
+    const fileKey = found.archivePath || found.filePath;
+    if (!fileKey) throw new Error("当前会话没有可导出的历史记录");
+    const history = historyByFile[fileKey];
+    if (!history) throw new Error("当前会话没有可导出的历史记录");
+    const count = history.items.filter((item) => item.kind === "user" || item.kind === "assistant").length;
+    const title = fixtureSessionTitles[found.id] ?? found.title;
+    return {
+      ok: true,
+      path: `C:\\fixture\\nsh-state\\exports\\${sessionId}.md`,
+      title,
+      count,
+      truncated: false,
+      format: "markdown",
+    };
+  },
+  forkSession: async (sessionId, messageId) => {
+    let source: Session | undefined;
+    let projectId = "";
+    for (const list of Object.values(sessionsByProject)) {
+      const found = list.find((session) => session.id === sessionId);
+      if (found) {
+        source = found;
+        projectId = found.projectId;
+        break;
+      }
+    }
+    if (!source) throw new Error(`未找到会话：${sessionId}`);
+    if (source.backend !== "pi" || source.source !== "pi") {
+      throw new Error("仅支持从本地 pi 会话分叉");
+    }
+    if (source.provider === "imported") throw new Error("导入会话暂不支持分叉");
+    const fileKey = source.filePath;
+    if (!fileKey) throw new Error("当前会话没有可复制的 pi 会话文件");
+    const sourceHistory = historyByFile[fileKey];
+    if (!sourceHistory) throw new Error("当前会话没有可复用的历史记录");
+    const cutIndex = sourceHistory.items.findIndex((item) => item.id === messageId);
+    if (cutIndex < 0) throw new Error("未找到要分叉的消息记录");
+    fixtureSessionCopySeq += 1;
+    const newId = `fork-${fixtureSessionCopySeq}`;
+    const newFile = `C:\\sessions\\${newId}.jsonl`;
+    const baseTitle = fixtureSessionTitles[source.id] ?? source.title;
+    const title = `${baseTitle} · 分叉`;
+    const forked: Session = {
+      ...source,
+      id: newId,
+      title,
+      updatedAt: Date.now() + fixtureSessionCopySeq,
+      filePath: newFile,
+      archivePath: "",
+      backend: "pi",
+    };
+    fixtureSessionTitles[newId] = title;
+    sessionsByProject[projectId] = [forked, ...(sessionsByProject[projectId] ?? [])];
+    historyByFile[newFile] = {
+      ...sourceHistory,
+      sessionId: newId,
+      items: sourceHistory.items.slice(0, cutIndex + 1).map((item) => ({ ...item, id: `${newId}-${item.id}` })),
+    };
+    return { ok: true, sessionId: newId, projectId, filePath: newFile, title, forkedFrom: messageId };
   },
   history: async (filePath, _limit, _archivePath, beforeIndex) => {
     const res = historyByFile[filePath];
