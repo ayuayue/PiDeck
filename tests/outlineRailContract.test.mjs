@@ -47,12 +47,15 @@ test("未加载刻度淡一档，且由 pending 映射而来", () => {
 	assert.match(outlineSource, /muted:\s*item\.pending\s*===\s*true/);
 });
 
-test("用户/助手刻度用宽高区分（role 分叉仍在）", () => {
+test("用户/助手刻度用长度与粗细区分（role 分叉仍在），且贴边圆角胶囊对齐", () => {
 	assert.match(railSource, /role\?:/);
-	assert.match(railSource, /item\.role === "user"/);
-	assert.match(railSource, /item\.role === "assistant"/);
-	assert.match(railSource, /w-7/);
-	assert.match(railSource, /w-5/);
+	assert.match(railSource, /role === "user"/);
+	assert.match(railSource, /role === "assistant"/);
+	assert.match(railSource, /function\s+resolveTickLength\(/);
+	assert.match(railSource, /rounded-full/);
+	assert.match(railSource, /alignEnd \? "justify-end" : "justify-start"/);
+	// 静止态不给活动刻度周围扩散梯形波纹：proximity 必须只由 previewIndex（displayedId）驱动
+	assert.match(railSource, /const\s+distance\s*=\s*previewIndex\s*<\s*0/);
 });
 
 test("滚轮在刻度上转发给时间线（导轨是滚动视口的兄弟节点）", () => {
@@ -93,10 +96,11 @@ test("beUI 分叉点在文件头有清单（--overwrite 后照单重施）", () 
 test("悬停不再给每根刻度跑 JS 弹簧（CSS 过渡 + memo 子组件）", () => {
 	// 回归 2026-11「移入动画卡顿」：旧版每根刻度都是 motion.span + SPRING_LAYOUT，
 	// 一次 pointerenter 要重建几十个 motion 元素并同时驱动几十条弹簧；预览卡还叠了
-	// layoutId FLIP 与 AnimatePresence「等退出再进入」。现在刻度是 memo 子组件、缩放走
-	// CSS transform，卡片只保留位置过渡。源码断言防 `--overwrite` 把这段改回去。
+	// layoutId FLIP 与 AnimatePresence「等退出再进入」。现在刻度是 memo 子组件、宽高与色值走
+	// CSS transition 并用 contain: layout style 隔离重排，卡片只保留位置过渡。源码断言防 `--overwrite` 把这段改回去。
 	assert.match(railSource, /memo\(function PreviewRailTick/);
-	assert.match(railSource, /transition-transform duration-150/);
+	assert.match(railSource, /transition-\[width,height,background-color,opacity\] duration-150/);
+	assert.match(railSource, /\[contain:layout_style\]/);
 	assert.doesNotMatch(railSource, /<motion\./);
 	assert.doesNotMatch(railSource, /<AnimatePresence/);
 	assert.doesNotMatch(railSource, /layoutRoot/);
