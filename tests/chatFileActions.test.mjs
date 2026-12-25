@@ -13,7 +13,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const HOME = "/home/tester";
 const actions = loadTsCommonJs("src/renderer/src/utils/chatFileActions.ts");
-const { resolveFileActionTarget, resolveViewerFileActionTarget, canRevealFileTarget, canOpenFileTargetWithEditor, canCopyFileTargetPath, hasFileOpenLocateActions, createFileActionHandlers } = actions;
+const { resolveFileActionTarget, resolveViewerFileActionTarget, canRevealFileTarget, canOpenFileTargetWithEditor, canCopyFileTargetPath, hasFileOpenLocateActions, resolveMenuTriggerAnchor, createFileActionHandlers } = actions;
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 /** VM 沙箱里创建的对象原型属于另一 realm，先克隆回宿主机再 strict 比较。 */
@@ -241,22 +241,161 @@ test("revealTarget：项目外文件先过 kind=reveal 安全门，确认后才�
 	assert.deepEqual(plain(calls.showInFolder), [["/tmp/report.md", undefined]]);
 });
 
-test("openTargetWithEditor：本地文件直接打开外部编辑器选择器并透传锚点", () => {
+test("resolveViewerFileActionTarget：远端 fileTarget 切到本机项目后仍判定为 remote，未知归属保守隐藏本机动作", () => {
+	const projects = {
+		p1: { projectRoot: "/repo" },
+		r1: { remoteRoot: "/remote/ws" },
+	};
+	const resolveProject = (id) => (Object.hasOwn(projects, id) ? projects[id] : undefined);
+	const localFocus = { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" }, resolveProject };
+	const remoteFocus = { baseDir: "/remote/ws", remoteRoot: "/remote/ws", scope: { projectId: "r1" }, resolveProject };
+
+	const remoteTab = resolveViewerFileActionTarget({
+		filePath: "/remote/ws/src/App.tsx",
+		fileTarget: { projectId: "r1", relativePath: "src/App.tsx" },
+		context: localFocus,
+		homeDir: HOME,
+	});
+	assert.equal(remoteTab.kind, "remote");
+	assert.equal(remoteTab.localPath, null);
+	assert.equal(remoteTab.displayPath, "/remote/ws/src/App.tsx");
+	assert.equal(canRevealFileTarget(remoteTab), false);
+	assert.equal(canOpenFileTargetWithEditor(remoteTab), false);
+	assert.equal(canCopyFileTargetPath(remoteTab), true);
+
+	const localTab = resolveViewerFileActionTarget({
+		filePath: "/repo/src/App.tsx",
+		fileTarget: { projectId: "p1", relativePath: "src/App.tsx" },
+		context: remoteFocus,
+		homeDir: HOME,
+	});
+	assert.equal(localTab.kind, "local");
+	assert.equal(localTab.localPath, "/repo/src/App.tsx");
+	assert.equal(localTab.ipcScope, undefined);
+	assert.equal(canRevealFileTarget(localTab), true);
+	assert.equal(canOpenFileTargetWithEditor(localTab), true);
+
+	const unknownTab = resolveViewerFileActionTarget({
+		filePath: "/some/path.ts",
+		fileTarget: { projectId: "deleted-proj", relativePath: "path.ts" },
+		context: localFocus,
+		homeDir: HOME,
+	});
+	assert.equal(unknownTab.kind, "unresolved");
+	assert.equal(canRevealFileTarget(unknownTab), false);
+	assert.equal(canOpenFileTargetWithEditor(unknownTab), false);
+
+	// 未提供 resolveProject 且目标 projectId 与当前项目不同：同样保守不判为 local
+	const unknownWithoutLookup = resolveViewerFileActionTarget({
+		filePath: "/remote/ws/src/App.tsx",
+		fileTarget: { projectId: "r1", relativePath: "src/App.tsx" },
+		context: { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" } },
+		homeDir: HOME,
+	});
+	assert.equal(unknownWithoutLookup.kind, "unresolved");
+	assert.equal(canRevealFileTarget(unknownWithoutLookup), false);
+	assert.equal(canOpenFileTargetWithEditor(unknownWithoutLookup), false);
+
+	// fileTarget 相对路径越出 matchingRoot 时，词法 containment 兜底返回 null
+	const escaped = resolveViewerFileActionTarget({
+		filePath: "src/App.tsx",
+		fileTarget: { projectId: "p1", relativePath: "../secret.env" },
+		context: localFocus,
+		homeDir: HOME,
+	});
+	assert.equal(escaped.kind, "local");
+	assert.equal(escaped.localPath, null);
+	assert.equal(canOpenFileTargetWithEditor(escaped), false);
+
+	// 字符串路径携带 remote 项目 fileAccessScope 切到本机项目后仍判为 remote
+	const scopedRemote = resolveViewerFileActionTarget({
+		filePath: "/remote/ws/notes.md",
+		fileAccessScope: { projectId: "r1" },
+		context: localFocus,
+		homeDir: HOME,
+	});
+	assert.equal(scopedRemote.kind, "remote");
+	assert.equal(scopedRemote.localPath, null);
+	assert.equal(canOpenFileTargetWithEditor(scopedRemote), false);
+
+	const scopedUnknown = resolveViewerFileActionTarget({
+		filePath: "/repo/notes.md",
+		fileAccessScope: { projectId: "deleted-proj" },
+		context: localFocus,
+		homeDir: HOME,
+	});
+	assert.equal(scopedUnknown.kind, "unresolved");
+});
+
+test("resolveMenuTriggerAnchor：指针事件取点击坐标，键盘事件回退触发元素矩形", () => {
+	assert.deepEqual(plain(resolveMenuTriggerAnchor({ clientX: 100, clientY: 200 })), { x: 96, y: 204 });
+	assert.deepEqual(
+		plain(
+			resolveMenuTriggerAnchor({
+				clientX: 0,
+				clientY: 0,
+				currentTarget: { getBoundingClientRect: () => ({ left: 120.4, bottom: 240.2 }) },
+			}),
+		),
+		{ x: 120, y: 244 },
+	);
+	assert.deepEqual(plain(resolveMenuTriggerAnchor({ clientX: 0, clientY: 0 }, { x: 10, y: 20 })), { x: 10, y: 20 });
+});
+
+test("openTargetWithEditor：本地文件先经 stat 校验并透传锚点", async () => {
 	const context = { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" } };
 	const target = resolveFileActionTarget("src/a.ts", context, HOME);
 	const anchor = { x: 12, y: 34 };
 	const { adapter, calls } = makeAdapter({ context });
 	createFileActionHandlers(adapter).openTargetWithEditor(target, anchor);
+	await flush();
+	assert.deepEqual(plain(calls.stat), [["/repo/src/a.ts", { projectId: "p1" }]]);
 	assert.deepEqual(plain(calls.editor), [["/repo/src/a.ts", anchor]]);
 	assert.deepEqual(calls.gate, []);
 });
 
-test("openTargetWithEditor：项目外文件先过 kind=default-app 安全门，放行后才打开编辑器", () => {
+test("openTargetWithEditor：不存在、目录、符号链接越界均被 stat 拦截且不打开编辑器", async () => {
+	const context = { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" } };
+	const target = resolveFileActionTarget("src/a.ts", context, HOME);
+
+	const missing = makeAdapter({ context, stat: async () => ({ availability: "missing", exists: false, isDirectory: false, code: "ENOENT" }) });
+	createFileActionHandlers(missing.adapter).openTargetWithEditor(target);
+	await flush();
+	assert.deepEqual(plain(missing.calls.editor), []);
+	assert.deepEqual(plain(missing.calls.notify), [["app.fileLinkNotFound:/repo/src/a.ts", "error"]]);
+
+	const directory = makeAdapter({ context, stat: async () => ({ availability: "present", exists: true, isDirectory: true }) });
+	createFileActionHandlers(directory.adapter).openTargetWithEditor(target);
+	await flush();
+	assert.deepEqual(plain(directory.calls.editor), []);
+	assert.deepEqual(plain(directory.calls.notify), [["app.openFileFailed:EISDIR", "error"]]);
+
+	const symlinkEscape = makeAdapter({ context, stat: async () => ({ availability: "unavailable", exists: false, isDirectory: false, code: "FILE_OUTSIDE_PROJECT" }) });
+	createFileActionHandlers(symlinkEscape.adapter).openTargetWithEditor(target);
+	await flush();
+	assert.deepEqual(plain(symlinkEscape.calls.editor), []);
+	assert.deepEqual(plain(symlinkEscape.calls.notify), [["app.openFileFailed:FILE_OUTSIDE_PROJECT", "error"]]);
+
+	const statReject = makeAdapter({
+		context,
+		stat: async () => {
+			throw new Error("FILE_OUTSIDE_PROJECT");
+		},
+	});
+	createFileActionHandlers(statReject.adapter).openTargetWithEditor(target);
+	await flush();
+	assert.deepEqual(plain(statReject.calls.editor), []);
+	assert.deepEqual(plain(statReject.calls.notify), [["app.openFileFailed:FILE_OUTSIDE_PROJECT", "error"]]);
+});
+
+test("openTargetWithEditor：项目外文件先校验存在性与非目录，再过 kind=default-app 安全门", async () => {
 	const context = { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" }, sessionId: "s1" };
 	const target = resolveFileActionTarget("/tmp/notes.md", context, HOME);
 	const anchor = { x: 5, y: 6 };
 	const { adapter, calls } = makeAdapter({ context });
 	createFileActionHandlers(adapter).openTargetWithEditor(target, anchor);
+	await flush();
+	assert.deepEqual(plain(calls.stat), [["/tmp/notes.md", undefined]]);
 	assert.equal(calls.gate.length, 1);
 	const request = calls.gate[0];
 	assert.equal(request.kind, "default-app");
@@ -268,13 +407,23 @@ test("openTargetWithEditor：项目外文件先过 kind=default-app 安全门，
 
 	request.proceed();
 	assert.deepEqual(plain(calls.editor), [["/tmp/notes.md", anchor]]);
+
+	// 项目外目录绝不能绕过安全门（directory 分支免确认）后再被当成单文件交给编辑器
+	const extDir = makeAdapter({ context, stat: async () => ({ availability: "present", exists: true, isDirectory: true }) });
+	createFileActionHandlers(extDir.adapter).openTargetWithEditor(resolveFileActionTarget("/tmp/folder", context, HOME), anchor);
+	await flush();
+	assert.deepEqual(extDir.calls.gate, []);
+	assert.deepEqual(plain(extDir.calls.editor), []);
+	assert.deepEqual(plain(extDir.calls.notify), [["app.openFileFailed:EISDIR", "error"]]);
 });
 
-test("openTargetWithEditor：项目外可执行脚本不触发安全门，也不打开编辑器", () => {
+test("openTargetWithEditor：项目外可执行脚本不触发 stat/安全门，也不打开编辑器", async () => {
 	const context = { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" } };
 	const target = resolveFileActionTarget("/tmp/run.sh", context, HOME);
 	const { adapter, calls } = makeAdapter({ context });
 	createFileActionHandlers(adapter).openTargetWithEditor(target);
+	await flush();
+	assert.deepEqual(plain(calls.stat), []);
 	assert.deepEqual(calls.gate, []);
 	assert.deepEqual(plain(calls.editor), []);
 });

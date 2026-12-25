@@ -80,7 +80,13 @@ test("TurnFileChanges：chip 右键菜单追加定位/打开方式/复制路径�
 	items[3].props.onSelect();
 	items[4].props.onSelect();
 	await tick();
-	assert.deepEqual(plain(turnState.stat), plain([["/repo/src/a.ts", { projectId: "p1" }]]));
+	assert.deepEqual(
+		plain(turnState.stat),
+		plain([
+			["/repo/src/a.ts", { projectId: "p1" }],
+			["/repo/src/a.ts", { projectId: "p1" }],
+		]),
+	);
 	assert.deepEqual(plain(turnState.showInFolder), plain([["/repo/src/a.ts", { projectId: "p1" }]]));
 	assert.deepEqual(plain(turnState.chooser), plain([["/repo/src/a.ts", { x: 46, y: 64 }, "file"]]));
 	assert.deepEqual(turnState.clipboard, ["/repo/src/a.ts"]);
@@ -101,6 +107,18 @@ test("TurnFileChanges：远端项目只保留复制路径，隐藏本机定位�
 	assert.deepEqual([turnState.stat, turnState.showInFolder, turnState.chooser, turnState.gateRequests], [[], [], [], []]);
 });
 
+test("TurnFileChanges：键盘触发右键菜单时按触发元素矩形计算锚点", async () => {
+	const context = { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" }, sessionId: "s1" };
+	resetTurn(context, chooserService());
+	const { tree } = renderTurn();
+	const visibleChip = collectByType(tree, "button").find((node) => node.props["data-file-chip"] && typeof node.props.onContextMenu === "function");
+	visibleChip.props.onKeyDown({ key: "F10", shiftKey: true, currentTarget: { getBoundingClientRect: () => ({ left: 140, bottom: 260 }) } });
+	const items = collectByType(tree, "menuitem");
+	items[3].props.onSelect();
+	await tick();
+	assert.deepEqual(plain(turnState.chooser), plain([["/repo/src/a.ts", { x: 140, y: 264 }, "file"]]));
+});
+
 test("TurnFileChanges：宿主未提供编辑器选择器时隐藏「打开方式」", () => {
 	resetTurn({ baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" } }, undefined);
 	const { tree } = renderTurn();
@@ -119,12 +137,24 @@ const { FileOpenLocateMenu } = loadTsCommonJs("src/renderer/src/components/app/F
 	},
 });
 
-function renderPreviewMenu(target) {
+function renderPreviewMenu(target, extraProps = {}) {
 	renderer.reset();
 	const actions = [];
-	const tree = renderer.render({ type: FileOpenLocateMenu, props: { target, onAction: (...args) => actions.push(args) } });
+	const tree = renderer.render({ type: FileOpenLocateMenu, props: { target, onAction: (...args) => actions.push(args), ...extraProps } });
 	return { tree, actions };
 }
+
+test("FileOpenLocateMenu：canOpenWithEditor=false 时隐藏「打开方式」，键盘触发回退按钮矩形锚点", () => {
+	const target = utils.resolveFileActionTarget("src/App.tsx", { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" } });
+	const hidden = renderPreviewMenu(target, { canOpenWithEditor: false });
+	assert.deepEqual(texts(collectByType(hidden.tree, "menuitem")), ["menu.revealFile", "menu.copyPath"]);
+
+	const shown = renderPreviewMenu(target);
+	const trigger = collectByType(shown.tree, "button")[0];
+	trigger.props.onKeyDown({ key: "Enter", currentTarget: { getBoundingClientRect: () => ({ left: 220, bottom: 48 }) } });
+	collectByType(shown.tree, "menuitem")[1].props.onSelect();
+	assert.deepEqual(plain(shown.actions), plain([["open-with-editor", target, { x: 220, y: 52 }]]));
+});
 
 test("FileOpenLocateMenu：本地文件展示定位/打开方式/复制路径，并按触发点传出锚点", () => {
 	const target = utils.resolveFileActionTarget("src/App.tsx", { baseDir: "/repo", projectRoot: "/repo", scope: { projectId: "p1" } });
@@ -159,6 +189,7 @@ test("FileOpenLocateMenu：远端目标只展示复制路径，不可解析目�
 
 // ---------- ExternalEditorOverlay：文件目标隐藏文件管理器入口 ----------
 
+let detectFileManagerCalls = 0;
 const { ExternalEditorOverlay } = loadTsCommonJs("src/renderer/src/components/workspace/ExternalEditorOverlay.tsx", {
 	globals: { document: { addEventListener: () => {}, removeEventListener: () => {} }, window: { addEventListener: () => {}, removeEventListener: () => {}, innerWidth: 1200, innerHeight: 800 }, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} },
 	// 打包器专用语法：vm 脚本模式不支持 import.meta，换成固定 file 基准（只影响 logo URL 求值）。
@@ -166,7 +197,17 @@ const { ExternalEditorOverlay } = loadTsCommonJs("src/renderer/src/components/wo
 	stubs: {
 		react: renderer.react,
 		"../../i18n": { t },
-		"../../desktopApi": { desktopApi: { files: { detectFileManager: async () => ({ id: "dolphin", name: "Dolphin" }), openFileManager: async () => {} } } },
+		"../../desktopApi": {
+			desktopApi: {
+				files: {
+					detectFileManager: async () => {
+						detectFileManagerCalls += 1;
+						return { id: "dolphin", name: "Dolphin" };
+					},
+					openFileManager: async () => {},
+				},
+			},
+		},
 	},
 });
 
@@ -178,12 +219,15 @@ async function renderOverlay(props) {
 	return renderer.render(element);
 }
 
-test("ExternalEditorOverlay：targetKind=file 时隐藏文件管理器入口，编辑器项标题切为 app.openWithEditor", async () => {
+test("ExternalEditorOverlay：targetKind=file 时跳过文件管理器探测且隐藏入口，编辑器项标题切为 app.openWithEditor", async () => {
+	detectFileManagerCalls = 0;
 	const fileTree = await renderOverlay({ targetKind: "file" });
+	assert.equal(detectFileManagerCalls, 0, "文件目标不得触发 detectFileManager IPC");
 	assert.deepEqual(titles(fileTree), ["app.openWithEditor"]);
 	assert.ok(hasHeader(fileTree, "app.openWithEditor"), "标题为 app.openWithEditor");
 	assert.equal(textOfTree(fileTree).includes("Dolphin"), false, "文件目标不展示文件管理器入口");
 	const projectTree = await renderOverlay({ targetKind: "project" });
+	assert.equal(detectFileManagerCalls, 1, "项目目标需触发 detectFileManager IPC");
 	assert.deepEqual(titles(projectTree), ["app.openProjectInEditor", "app.openInFileManager"]);
 	assert.equal(textOfTree(projectTree).includes("Dolphin"), true, "项目目标保留文件管理器入口");
 });

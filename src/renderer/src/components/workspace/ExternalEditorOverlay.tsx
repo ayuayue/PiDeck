@@ -82,10 +82,11 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 	// 首帧用原始锚点渲染，layout effect 里实测尺寸后立即钳制（paint 前完成，无跳动）
 	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
+	const isFileTarget = props.targetKind === "file";
 	// 打开气泡时检测系统文件管理器（Windows 固定资源管理器；Linux 按 PATH 探测）。
-	// 检测失败不阻断气泡：只隐藏文件管理器入口。
+	// 文件目标不展示文件管理器入口，直接跳过 IPC 探测；检测失败不阻断气泡。
 	useEffect(() => {
-		if (!props.open) {
+		if (!props.open || isFileTarget) {
 			setFileManager(null);
 			return;
 		}
@@ -101,7 +102,7 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 		return () => {
 			cancelled = true;
 		};
-	}, [props.open]);
+	}, [isFileTarget, props.open]);
 
 	useEffect(() => {
 		if (!props.open) return;
@@ -189,7 +190,6 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 	};
 
 	const pathName = props.projectPath ? props.projectPath.split(/[\\/]/).pop() : null;
-	const isFileTarget = props.targetKind === "file";
 
 	return (
 		<div ref={overlayRef} className="fixed z-[100] flex w-60 flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-md" style={{ left: pos?.left ?? props.anchor.x, top: pos?.top ?? props.anchor.y }} role="menu" aria-label={t("app.openWithEditor")} onClick={(event) => event.stopPropagation()}>

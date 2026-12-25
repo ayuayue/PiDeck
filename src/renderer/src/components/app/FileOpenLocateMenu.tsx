@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Code2, FolderSearch, Link2 } from "lucide-react";
 import { t } from "../../i18n";
-import { canCopyFileTargetPath, canOpenFileTargetWithEditor, canRevealFileTarget, type FileActionTarget, type FileLocateActionHandler } from "../../utils/chatFileActions";
+import { canCopyFileTargetPath, canOpenFileTargetWithEditor, canRevealFileTarget, resolveMenuTriggerAnchor, type FileActionTarget, type FileLocateActionHandler } from "../../utils/chatFileActions";
 import { Button } from "../ui-shadcn/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 
@@ -11,10 +11,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
  * 触发按钮只占一个图标位：预览头部已有重新加载、预览切换、换行、系统打开等多个动作，
  * 把定位与外部编辑器收进这一处菜单，与侧栏项目菜单的「打开与定位」分组保持一致。
  */
-export function FileOpenLocateMenu(props: { target: FileActionTarget; onAction: FileLocateActionHandler }) {
+export function FileOpenLocateMenu(props: { target: FileActionTarget; onAction: FileLocateActionHandler; canOpenWithEditor?: boolean }) {
 	const anchorRef = useRef<{ x: number; y: number }>({ x: 80, y: 80 });
 	const canReveal = canRevealFileTarget(props.target);
-	const canOpenWithEditor = canOpenFileTargetWithEditor(props.target);
+	const canOpenWithEditor = props.canOpenWithEditor !== false && canOpenFileTargetWithEditor(props.target);
 	const canCopyPath = canCopyFileTargetPath(props.target);
 	if (!canReveal && !canOpenWithEditor && !canCopyPath) return null;
 
@@ -28,7 +28,12 @@ export function FileOpenLocateMenu(props: { target: FileActionTarget; onAction: 
 					title={t("menu.group.open")}
 					aria-label={t("menu.group.open")}
 					onPointerDown={(event) => {
-						anchorRef.current = { x: event.clientX - 4, y: event.clientY + 4 };
+						anchorRef.current = resolveMenuTriggerAnchor(event, anchorRef.current);
+					}}
+					onKeyDown={(event) => {
+						if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
+							anchorRef.current = resolveMenuTriggerAnchor(event, anchorRef.current);
+						}
 					}}
 				>
 					<FolderSearch size={15} aria-hidden="true" />

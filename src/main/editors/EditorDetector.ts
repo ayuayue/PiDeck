@@ -1,4 +1,4 @@
-import { access, readdir } from "node:fs/promises";
+import { access, readdir, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, extname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { clearTimeout, setTimeout } from "node:timers";
@@ -545,7 +545,21 @@ export async function openProjectInEditor(editor: ExternalEditor, projectPath: s
 				args,
 				error,
 			});
-			// 部分 GUI 应用不适合 spawn 时,回退到系统打开路径,避免用户点击后无反馈。
+			// 仅对目录保留系统打开回退（如部分 GUI 应用不适合 spawn 时打开项目文件夹）。
+			// 单文件、非目录、stat 失败，以及 macOS 上会被 shell.openPath 当应用启动的 `.app` 包目录，
+			// 一律直接拒绝，绝不回退 shell.openPath 以防误执行脚本或程序。
+			let isDirectory = false;
+			if (!(process.platform === "darwin" && /\.app[\\/]*$/i.test(projectPath))) {
+				try {
+					isDirectory = (await stat(projectPath)).isDirectory();
+				} catch {
+					isDirectory = false;
+				}
+			}
+			if (!isDirectory) {
+				reject(error);
+				return;
+			}
 			// 走受保护入口：Linux 上 shell.openPath 永不 settle，会让这个 Promise 永不结算（issue #396）。
 			const fallbackError = await openSystemPath(projectPath);
 			if (fallbackError) reject(error);

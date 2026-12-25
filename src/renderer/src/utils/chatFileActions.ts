@@ -15,6 +15,11 @@ import { getRendererHomeDir } from "./rendererHomeDir";
  * 纯函数 + 注入适配器：解析与执行都不直接触碰 React/Electron，动作测试可以验证真实调用。
  */
 
+export type FileActionProjectInfo = {
+	projectRoot?: string;
+	remoteRoot?: string;
+};
+
 export type FileActionContext = {
 	baseDir?: string;
 	projectRoot?: string;
@@ -22,6 +27,8 @@ export type FileActionContext = {
 	/** 远端项目根（locator.remotePath）：本机文件管理器 / 外部编辑器不可达 */
 	remoteRoot?: string;
 	sessionId?: string;
+	/** 按 projectId 解析已注册项目的位置信息（焦点切走后仍按目标项目真实归属判定） */
+	resolveProject?: (projectId: string) => FileActionProjectInfo | undefined;
 };
 
 export type FileActionKind = "local" | "external" | "remote" | "unresolved";
@@ -100,20 +107,46 @@ export function resolveViewerFileActionTarget(input: { filePath: string; fileTar
 	const contextProjectId = context.scope?.projectId;
 
 	if (fileTarget) {
-		// 只有当前上下文确实是远端项目，且 tab 属于该项目（或上下文没有项目信息）时才按远端处理；
-		// 本地项目 tab 即使焦点切到别的项目，也仍可用 fileTarget 走本地 IPC。
-		const isRemote = context.remoteRoot !== undefined && (contextProjectId === undefined || contextProjectId === fileTarget.projectId);
+		const targetProject = context.resolveProject?.(fileTarget.projectId);
+		if (targetProject) {
+			if (targetProject.remoteRoot !== undefined) {
+				const remotePath = resolveFileLinkPath(fileTarget.relativePath, targetProject.remoteRoot, undefined, homeDir) ?? fileTarget.relativePath;
+				return remoteTarget(remotePath, fileTarget);
+			}
+			const matchingRoot = targetProject.projectRoot;
+			const localPath = matchingRoot ? resolveFileLinkPath(fileTarget.relativePath, matchingRoot, matchingRoot, homeDir) : isAbsoluteFilePath(filePath) ? resolveFileLinkPath(filePath, undefined, undefined, homeDir) : null;
+			return { kind: "local", ipcPath: fileTarget, ipcScope: undefined, localPath, displayPath: localPath };
+		}
+		// 目标属于其他项目且项目列表查不到归属时，保守拒绝本机定位与外部编辑器打开，
+		// 避免把远端 SSH 项目的 Tab 在焦点切到本机项目后误判为 local。
+		if (contextProjectId !== undefined ? contextProjectId !== fileTarget.projectId : context.resolveProject !== undefined) {
+			return UNRESOLVED_TARGET;
+		}
+		const isRemote = context.remoteRoot !== undefined;
 		if (isRemote) {
 			const remotePath = resolveFileLinkPath(fileTarget.relativePath, context.remoteRoot, undefined, homeDir) ?? fileTarget.relativePath;
 			return remoteTarget(remotePath, fileTarget);
 		}
-		const matchingRoot = context.projectRoot !== undefined && (contextProjectId === undefined || contextProjectId === fileTarget.projectId) ? context.projectRoot : undefined;
-		const localPath = matchingRoot ? resolveFileLinkPath(fileTarget.relativePath, matchingRoot, undefined, homeDir) : isAbsoluteFilePath(filePath) ? resolveFileLinkPath(filePath, undefined, undefined, homeDir) : null;
+		const matchingRoot = context.projectRoot;
+		const localPath = matchingRoot ? resolveFileLinkPath(fileTarget.relativePath, matchingRoot, matchingRoot, homeDir) : isAbsoluteFilePath(filePath) ? resolveFileLinkPath(filePath, undefined, undefined, homeDir) : null;
 		return { kind: "local", ipcPath: fileTarget, ipcScope: undefined, localPath, displayPath: localPath };
 	}
 
 	const rawPath = filePath.trim();
 	if (!rawPath) return UNRESOLVED_TARGET;
+	const targetScopeProjectId = fileAccessScope?.projectId;
+	if (targetScopeProjectId !== undefined && context.resolveProject !== undefined) {
+		const scopedProject = context.resolveProject(targetScopeProjectId);
+		if (scopedProject) {
+			if (scopedProject.remoteRoot !== undefined) {
+				const remotePath = resolveFileLinkPath(rawPath, scopedProject.remoteRoot, undefined, homeDir) ?? rawPath;
+				return remoteTarget(remotePath);
+			}
+			const resolved = resolveFileLinkPath(rawPath, scopedProject.projectRoot, scopedProject.projectRoot, homeDir);
+			return resolved !== null ? localTarget(resolved, fileAccessScope) : UNRESOLVED_TARGET;
+		}
+		if (contextProjectId !== targetScopeProjectId) return UNRESOLVED_TARGET;
+	}
 	if (context.remoteRoot !== undefined) {
 		const remotePath = resolveFileLinkPath(rawPath, context.baseDir ?? context.remoteRoot, undefined, homeDir) ?? rawPath;
 		return remoteTarget(remotePath);
@@ -156,6 +189,23 @@ export function hasFileOpenLocateActions(target: FileActionTarget): boolean {
 	return canRevealFileTarget(target) || canOpenFileTargetWithEditor(target) || canCopyFileTargetPath(target);
 }
 
+/**
+ * 计算外部编辑器选择器的锚点：
+ * 指针事件取鼠标坐标；键盘触发（clientX/clientY 均为 0）时回退触发元素矩形左下角。
+ */
+export function resolveMenuTriggerAnchor(event: { clientX?: number; clientY?: number; currentTarget?: { getBoundingClientRect?: () => { left: number; bottom: number } } | null }, fallback: { x: number; y: number } = { x: 80, y: 80 }): { x: number; y: number } {
+	const clientX = event.clientX ?? 0;
+	const clientY = event.clientY ?? 0;
+	if (clientX !== 0 || clientY !== 0) {
+		return { x: clientX - 4, y: clientY + 4 };
+	}
+	const rect = event.currentTarget?.getBoundingClientRect?.();
+	if (rect) {
+		return { x: Math.round(rect.left), y: Math.round(rect.bottom + 4) };
+	}
+	return fallback;
+}
+
 /** 项目外路径安全门的请求形状（与 useExternalPathOpenGate 的 ExternalPathOpenRequest 对齐）。 */
 export type ChatFileActionGateRequest = {
 	kind?: "read" | "default-app" | "reveal";
@@ -169,7 +219,7 @@ export type ChatFileActionGateRequest = {
 export type ChatFileActionAdapter = {
 	context: FileActionContext;
 	openExternalEditor?: (targetPath: string, anchor?: { x: number; y: number }) => void;
-	stat: (path: string | ProjectFileTarget, scope?: ProjectFileAccessScope) => Promise<{ exists: boolean; isDirectory: boolean }>;
+	stat: (path: string | ProjectFileTarget, scope?: ProjectFileAccessScope) => Promise<{ exists: boolean; isDirectory: boolean; availability?: "present" | "missing" | "unavailable"; code?: string }>;
 	open: (path: string | ProjectFileTarget, scope?: ProjectFileAccessScope) => Promise<void>;
 	showInFolder: (path: string | ProjectFileTarget, scope?: ProjectFileAccessScope) => Promise<void>;
 	requestExternalPathOpen: (request: ChatFileActionGateRequest) => void | Promise<void>;
@@ -190,6 +240,10 @@ export function createFileActionHandlers(adapter: ChatFileActionAdapter) {
 		void adapter
 			.stat(ipcPath, ipcScope)
 			.then((stat) => {
+				if (stat.availability === "unavailable") {
+					notifyFailure(new Error(stat.code || "PROJECT_FILE_STAT_UNAVAILABLE"));
+					return undefined;
+				}
 				if (!stat.exists) {
 					const shownPath = displayPath ?? (typeof ipcPath === "string" ? ipcPath : ipcPath.relativePath);
 					adapter.notify(adapter.t("app.fileLinkNotFound", { path: shownPath }), "error");
@@ -222,21 +276,47 @@ export function createFileActionHandlers(adapter: ChatFileActionAdapter) {
 
 	const openTargetWithEditor = (target: FileActionTarget, anchor?: { x: number; y: number }) => {
 		const openEditor = adapter.openExternalEditor;
-		if (!openEditor || !canOpenFileTargetWithEditor(target) || !target.localPath) return;
+		if (!openEditor || !canOpenFileTargetWithEditor(target) || !target.localPath || !target.ipcPath) return;
 		const localPath = target.localPath;
+		const ipcPath = target.ipcPath;
+		const shownPath = target.displayPath ?? (typeof ipcPath === "string" ? ipcPath : ipcPath.relativePath);
 		const proceed = () => openEditor(localPath, anchor);
+		// 打开外部编辑器前先经主进程 stat：触发 projectFileAccess realpath 越界校验，
+		// 并拦截不存在的路径与目录（防止项目外目录绕过安全门后又被当成单文件交给编辑器）。
+		const checkStatThenProceed = (scope: ProjectFileAccessScope | undefined, onValid: () => void) => {
+			void adapter
+				.stat(ipcPath, scope)
+				.then((stat) => {
+					if (stat.availability === "unavailable") {
+						notifyFailure(new Error(stat.code || "PROJECT_FILE_STAT_UNAVAILABLE"));
+						return;
+					}
+					if (!stat.exists) {
+						adapter.notify(adapter.t("app.fileLinkNotFound", { path: shownPath }), "error");
+						return;
+					}
+					if (stat.isDirectory) {
+						notifyFailure(new Error("EISDIR"));
+						return;
+					}
+					onValid();
+				})
+				.catch(notifyFailure);
+		};
 		if (target.kind === "local") {
-			proceed();
+			checkStatThenProceed(target.ipcScope, proceed);
 			return;
 		}
-		// 项目外路径：与「默认方式打开」同理，交系统编辑器读取项目外文件，先过安全等级门。
-		void adapter.requestExternalPathOpen({
-			kind: "default-app",
-			path: localPath,
-			sessionId: adapter.context.sessionId,
-			cwd: adapter.context.baseDir,
-			projectRoot: adapter.context.projectRoot,
-			proceed,
+		// 项目外路径：校验通过后再交安全等级门确认，放行后打开外部编辑器。
+		checkStatThenProceed(undefined, () => {
+			void adapter.requestExternalPathOpen({
+				kind: "default-app",
+				path: localPath,
+				sessionId: adapter.context.sessionId,
+				cwd: adapter.context.baseDir,
+				projectRoot: adapter.context.projectRoot,
+				proceed,
+			});
 		});
 	};
 

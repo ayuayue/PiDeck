@@ -517,6 +517,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		if (request !== editorRequestRef.current || projectIdRef.current !== id) return;
 		setExternalEditorsAnchor(null);
 		setExternalEditorsTargetPath(null);
+		setExternalEditorsTargetKind("project");
 	}, []);
 
 	useEffect(() => {

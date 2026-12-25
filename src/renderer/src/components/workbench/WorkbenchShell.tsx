@@ -1,5 +1,5 @@
 import { Activity, FolderOpen, GitBranch, Globe, History, LayoutDashboard, ListTree, Pencil, Rocket, ScrollText } from "lucide-react";
-import type { ComponentProps, ReactNode, RefObject } from "react";
+import { useCallback, useMemo, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { isRemoteProject } from "../../../../shared/projectLocation";
 import type { AgentTab, AppInfo, AppSettings, Project, SessionRecord } from "../../../../shared/types";
 import { desktopApi as api } from "../../desktopApi";
@@ -118,11 +118,20 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 	const { showToast, setListCollapsed, setListWidth, setDrawerCollapsed, setDrawerWidth, toggleListCollapsed, toggleRightDrawer, handleToolDrawerAction, focusSessionPane, createSessionDraftWithTab, openSidebarSessionByIdWithTab } = events;
 	// 远端项目的根：远端项目没有本机 path，文件链接的基准与身份只能取 `locator.remotePath`。
 	const activeRemoteRoot = activeProject !== undefined && isRemoteProject(activeProject) ? activeProject.locator.remotePath : undefined;
+	// 供跨项目保留的预览/Diff Tab 按目标 projectId 解析真实归属，避免焦点切换后把远端 Tab 误判为本机。
+	const projectsById = useMemo(() => {
+		const map: Record<string, { projectRoot?: string; remoteRoot?: string }> = {};
+		for (const project of projects) {
+			map[project.id] = isRemoteProject(project) ? { remoteRoot: project.locator.remotePath } : { projectRoot: project.path };
+		}
+		return map;
+	}, [projects]);
+	const resolveProject = useCallback((projectId: string) => (Object.hasOwn(projectsById, projectId) ? projectsById[projectId] : undefined), [projectsById]);
 
 	return (
 		// 非会话静态区域使用当前焦点作为兜底；每个 SessionRuntimeInjector 会用本栏 cwd/project 覆盖。
 		// 远端项目没有本机 path：项目根用 remotePath 兜底，否则相对路径解析不出基准。
-		<FileLinkBaseProvider baseDir={activeAgent?.cwd ?? activeProject?.path ?? activeRemoteRoot} projectId={activeProject?.id} projectRoot={activeProject?.path} remoteRoot={activeRemoteRoot} sessionId={currentSessionId}>
+		<FileLinkBaseProvider baseDir={activeAgent?.cwd ?? activeProject?.path ?? activeRemoteRoot} projectId={activeProject?.id} projectRoot={activeProject?.path} remoteRoot={activeRemoteRoot} sessionId={currentSessionId} resolveProject={resolveProject}>
 			<>
 				<WallpaperVideoLayer settings={settings} />
 				<AppBootstrap {...bootstrapProps} />

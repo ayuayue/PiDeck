@@ -76,7 +76,7 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 		},
 		[fileActions],
 	);
-	const renderFileActionMenu = useCallback((target: FileActionTarget) => <FileOpenLocateMenu target={target} onAction={handleFileAction} />, [handleFileAction]);
+	const renderFileActionMenu = useCallback((target: FileActionTarget) => <FileOpenLocateMenu target={target} canOpenWithEditor={Boolean(props.onOpenExternalEditorChooser)} onAction={handleFileAction} />, [handleFileAction, props.onOpenExternalEditorChooser]);
 	return (
 		<>
 			{props.editorTabs.map((tab) => (

@@ -9,7 +9,7 @@ import { getFileIconColor, getFileIconSeti } from "../../../fileIcons";
 import { fitOneRow } from "./chipRowFit";
 import { t } from "../../../i18n";
 import { useChatFileActions } from "../../../hooks/useChatFileActions";
-import { canCopyFileTargetPath, canOpenFileTargetWithEditor, canRevealFileTarget, resolveFileActionTarget, type FileActionContext, type FileActionTarget } from "../../../utils/chatFileActions";
+import { canCopyFileTargetPath, canOpenFileTargetWithEditor, canRevealFileTarget, resolveFileActionTarget, resolveMenuTriggerAnchor, type FileActionContext, type FileActionTarget } from "../../../utils/chatFileActions";
 import { useFileLinkContext } from "../FileLinkBase";
 import { useOptionalSessionPaneServices } from "../SessionPaneServices";
 
@@ -268,7 +268,16 @@ const FileChangeChip = memo(function FileChangeChip(props: {
 				props.noInteract
 					? undefined
 					: (event) => {
-							actionAnchorRef.current = { x: event.clientX - 4, y: event.clientY + 4 };
+							actionAnchorRef.current = resolveMenuTriggerAnchor(event, actionAnchorRef.current);
+						}
+			}
+			onKeyDown={
+				props.noInteract
+					? undefined
+					: (event) => {
+							if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+								actionAnchorRef.current = resolveMenuTriggerAnchor(event, actionAnchorRef.current);
+							}
 						}
 			}
 			className="inline-flex min-w-0 max-w-[min(100%,280px)] shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[color:color-mix(in_srgb,var(--color-accent)_4%,transparent)] px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-accent)_8%,transparent)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-70"
