@@ -294,9 +294,11 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   // 无文件路径的会话：菜单项齐全；复制路径 / 停止回答 / 关闭 Agent 为禁用态（菜单保持打开）
   await openMenu("修复登录");
   const firstLabels = app.texts();
-  for (const label of ["重命名", "固定到聊天", "停止回答", "关闭 Agent", "复制会话路径", "归档会话", "删除会话"]) {
+  for (const label of ["重命名", "复制会话", "导出 HTML", "固定到聊天", "停止回答", "关闭 Agent", "复制会话路径", "归档会话", "删除会话"]) {
     expect(firstLabels).toContain(label);
   }
+  await expectDisabled("复制会话");
+  await expectDisabled("导出 HTML");
   await expectDisabled("复制会话路径");
   await expectDisabled("停止回答");
   await expectDisabled("关闭 Agent");
@@ -311,6 +313,32 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await menuClosed();
   await app.waitUntil(() => app.texts().some((text) => text.includes("已复制会话文件路径")), { timeout: 4000 });
   expect(app.clipboard()).toBe("C:\\sessions\\s1.jsonl");
+
+  // 导出 HTML：写入 NSH 状态目录并自动复制导出文件路径
+  await openMenu("重构 PiDeck");
+  await app.press("导出 HTML");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已导出 HTML 并复制路径")), { timeout: 4000 });
+  expect(app.clipboard()).toBe("C:\\fixture\\nsh-state\\exports\\s1.html");
+
+  // 复制会话：生成“副本”会话并保留原会话内容，可在头部继续复制/导出
+  await openMenu("重构 PiDeck");
+  await app.press("复制会话");
+  await menuClosed();
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已复制会话：重构 PiDeck 副本")), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:会话 重构 PiDeck 副本"), { timeout: 4000 });
+  await app.press("label:会话 重构 PiDeck 副本");
+  await app.waitUntil(() => app.shows("label:导出会话 HTML"), { timeout: 4000 });
+  expect(app.shows("label:复制会话")).toBe(true);
+  await app.waitUntil(
+    () => app.texts().some((text) => text.includes("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。")),
+    { timeout: 4000 },
+  );
+  expect(app.texts()).toContain("重构 PiDeck 副本");
+
+  // 切回原会话，避免后续右键“归档会话”同时命中已打开副本的头部按钮
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:复制会话"), { timeout: 4000 });
 
   // 固定到聊天 → 再次右键显示“取消固定”
   await openMenu("重构 PiDeck");

@@ -79,7 +79,7 @@ export function Composer(props: {
             backgroundColor: p.paper,
             borderWidth: 1,
             borderColor: ready() || wb.chat.streaming() ? p.hairlineBold : p.hairlineStrong,
-            borderRadius: 12,
+            borderRadius: 14,
             boxShadow: ready() || wb.chat.streaming() ? p.shadowComposerLift : p.shadowComposer,
             opacity: props.disabled ? 0.6 : 1,
           }}
@@ -110,9 +110,9 @@ export function Composer(props: {
             style={{
               height: height(),
               maxHeight: 168,
-              paddingHorizontal: 14,
+              paddingHorizontal: 15,
               paddingTop: 11,
-              paddingBottom: 8,
+              paddingBottom: 9,
               backgroundColor: "transparent",
               color: p.charcoal,
               fontSize: 14,
@@ -130,8 +130,10 @@ export function Composer(props: {
               gap: 4,
               paddingLeft: 8,
               paddingRight: 8,
-              paddingBottom: 7,
-              paddingTop: 1,
+              paddingBottom: 8,
+              paddingTop: 6,
+              borderTopWidth: 1,
+              borderTopColor: p.hairline,
             }}
           >
             {/* 模型 */}
@@ -239,10 +241,11 @@ export function Composer(props: {
                   style={{
                     width: 30,
                     height: 30,
-                    borderRadius: 8,
+                    borderRadius: 9,
                     alignItems: "center",
                     justifyContent: "center",
                     backgroundColor: ready() && !props.disabled ? p.ink : p.ash,
+                    boxShadow: ready() && !props.disabled ? "0 2px 6px rgba(9,9,11,0.16)" : undefined,
                   }}
                   hoverStyle={{ backgroundColor: ready() && !props.disabled ? p.slate : p.ash }}
                   activeStyle={{ backgroundColor: ready() && !props.disabled ? p.charcoal : p.ashActive }}

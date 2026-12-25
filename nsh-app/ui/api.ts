@@ -93,6 +93,22 @@ export interface Session {
   pinned?: boolean;
 }
 
+export interface SessionCopyResponse {
+  ok: boolean;
+  sessionId: string;
+  projectId: string;
+  filePath: string;
+  title: string;
+}
+
+export interface SessionExportResponse {
+  ok: boolean;
+  path: string;
+  title: string;
+  count: number;
+  truncated?: boolean;
+}
+
 export interface ProjectsResponse {
   schemaVersion: number;
   revision: number;
@@ -500,6 +516,8 @@ export interface PideckApi {
   renameSession(sessionId: string, title: string): Promise<{ ok: boolean; title: string }>;
   archiveSession(sessionId: string, archived: boolean): Promise<{ ok: boolean; archived: boolean }>;
   deleteSession(sessionId: string): Promise<{ ok: boolean }>;
+  copySession(sessionId: string): Promise<SessionCopyResponse>;
+  exportSessionHtml(sessionId: string): Promise<SessionExportResponse>;
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
@@ -596,6 +614,8 @@ export const coreApi: PideckApi = {
   renameSession: (sessionId, title) => request<{ ok: boolean; title: string }>("sessions.rename", { sessionId, title }),
   archiveSession: (sessionId, archived) => request<{ ok: boolean; archived: boolean }>("sessions.archive", { sessionId, archived }),
   deleteSession: (sessionId) => request<{ ok: boolean }>("sessions.delete", { sessionId }),
+  copySession: (sessionId) => request<SessionCopyResponse>("sessions.copy", { sessionId }),
+  exportSessionHtml: (sessionId) => request<SessionExportResponse>("sessions.exportHtml", { sessionId }),
   history: (filePath, limit, archivePath, beforeIndex) =>
     request<HistoryResponse>("sessions.history", {
       filePath,

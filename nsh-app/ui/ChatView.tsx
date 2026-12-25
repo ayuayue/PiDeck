@@ -4,10 +4,14 @@ import {
   Archive,
   ArrowRight,
   CircleAlert,
+  CopyPlus,
+  FileDown,
+  FolderOpen,
   GitBranch,
   MessageSquare,
   MessageSquarePlus,
   Pencil,
+  Pin,
   Sparkles,
   Trash2,
 } from "nsh-icon-lucide";
@@ -24,6 +28,8 @@ function HeaderAction(props: {
   icon: any;
   label: string;
   onPress: () => void;
+  disabled?: boolean;
+  busy?: boolean;
 }) {
   const p = props.p;
   return (
@@ -33,37 +39,48 @@ function HeaderAction(props: {
       accessible
       accessibilityLabel={props.label}
       tooltip={tip(p, props.label)}
-      onPress={props.onPress}
+      onPress={() => {
+        if (!props.disabled && !props.busy) props.onPress();
+      }}
       style={{
-        width: 28,
-        height: 28,
-        borderRadius: 7,
+        width: 26,
+        height: 26,
+        borderRadius: 6,
         alignItems: "center",
         justifyContent: "center",
+        opacity: props.disabled ? 0.35 : 1,
       }}
-      hoverStyle={{ backgroundColor: p.ashHover }}
-      activeStyle={{ backgroundColor: p.ashActive }}
+      hoverStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashHover }}
+      activeStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashActive }}
     >
-      <Icon icon={props.icon} size={14} style={{ color: p.graphite }} />
+      <If
+        when={!!props.busy}
+        else={<Icon icon={props.icon} size={13.5} style={{ color: p.graphite }} />}
+      >
+        {() => <Spinner p={p} color={p.graphite} size={12} />}
+      </If>
     </View>
   );
 }
 
-const SUGGESTIONS: { title: string; hint: string; prompt: string }[] = [
+const SUGGESTIONS: { title: string; hint: string; prompt: string; icon: any }[] = [
   {
     title: "梳理这个项目的结构",
     hint: "快速了解目录、入口与技术栈",
     prompt: "请先梳理这个项目的整体结构：目录布局、技术栈、关键入口，以及我接下来最值得关注的三个地方。",
+    icon: Sparkles,
   },
   {
     title: "查看当前改动并给出下一步",
     hint: "基于 git 改动总结风险与待办",
     prompt: "请查看当前 git 改动，总结改了什么、潜在风险，以及下一步建议。",
+    icon: GitBranch,
   },
   {
     title: "找出最值得补测试的模块",
     hint: "定位高风险路径与测试缺口",
     prompt: "请分析这个项目最需要补测试的模块，说明理由并给出优先补齐的测试清单。",
+    icon: MessageSquare,
   },
 ];
 
@@ -393,24 +410,64 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 24, paddingTop: 38, paddingBottom: 20 }}>
-          <View style={{ width: "100%", maxWidth: 640, gap: 16 }}>
-            <View style={{ gap: 5 }}>
-              <Text style={{ fontSize: 22, lineHeight: 30, fontWeight: 600, color: p.inkStrong }}>
-                开始一个新会话
-              </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
-                  {backendLabel()} 会在
-                </Text>
-                <Text
-                  style={{ fontSize: 12, lineHeight: 18, color: p.slate, fontFamily: FONT_MONO, numberOfLines: 1 }}
+        <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 24, paddingTop: 44, paddingBottom: 24 }}>
+          <View style={{ width: "100%", maxWidth: 780, gap: 22 }}>
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 10,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderWidth: 1,
+                    borderColor: p.hairlineStrong,
+                    backgroundColor: p.paper,
+                    boxShadow: "0 1px 2px rgba(9,9,11,0.05)",
+                  }}
                 >
-                  {project()?.path ? tailPath(project()?.path ?? "", 2) : "当前目录"}
+                  <Icon icon={Sparkles} size={14} style={{ color: p.ink }} />
+                </View>
+                <View style={{ gap: 1 }}>
+                  <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                    新会话{project() ? ` · ${project()?.name}` : ""}
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <View style={{ width: 2.5, height: 2.5, borderRadius: 99, backgroundColor: p.success }} />
+                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
+                      {backendLabel()} 就绪，可读写文件、执行命令
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              <View style={{ gap: 6, paddingTop: 4 }}>
+                <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, letterSpacing: -0.4, color: p.inkStrong }}>
+                  开始一个新会话
                 </Text>
-                <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
-                  里工作，可读写文件、执行命令。
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 19, color: p.graphite }}>
+                    {backendLabel()} 会在
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 18,
+                      color: p.slate,
+                      fontFamily: FONT_MONO,
+                      paddingHorizontal: 6,
+                      paddingVertical: 1,
+                      borderRadius: 5,
+                      backgroundColor: p.ash,
+                      numberOfLines: 1,
+                    }}
+                  >
+                    {project()?.path ? tailPath(project()?.path ?? "", 2) : "当前目录"}
+                  </Text>
+                  <Text style={{ fontSize: 13, lineHeight: 19, color: p.graphite }}>
+                    里工作。
+                  </Text>
+                </View>
               </View>
             </View>
 
@@ -463,8 +520,8 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
               )}
             </If>
 
-            <View style={{ gap: 8 }}>
-              <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+            <View style={{ gap: 9 }}>
+              <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
                 试试这样开场
               </Text>
               <Each of={SUGGESTIONS} key={(item) => item.title}>
@@ -477,19 +534,33 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                     style={{
                       backgroundColor: p.paper,
                       borderWidth: 1,
-                      borderColor: p.hairlineStrong,
-                      borderRadius: 10,
+                      borderColor: p.hairline,
+                      borderRadius: 12,
                       paddingHorizontal: 13,
                       paddingVertical: 11,
                       flexDirection: "row",
                       alignItems: "center",
                       gap: 12,
+                      boxShadow: "0 1px 2px rgba(9,9,11,0.03)",
                     }}
-                    hoverStyle={{ borderColor: p.hairlineBold }}
+                    hoverStyle={{ borderColor: p.hairlineBold, boxShadow: "0 3px 10px rgba(9,9,11,0.06)" }}
                     activeStyle={{ backgroundColor: p.ash }}
                   >
+                    <View
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 9,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: p.ash,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Icon icon={item().icon} size={14} style={{ color: p.slate }} />
+                    </View>
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal }}>
+                      <Text style={{ fontSize: 13.5, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>
                         {item().title}
                       </Text>
                       <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
@@ -686,7 +757,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
       {/* 会话头部 */}
       <View
         style={{
-          height: 54,
+          height: 66,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -694,44 +765,90 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
           paddingHorizontal: 22,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
+          backgroundColor: p.canvas,
         }}
       >
-        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-          <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-            {title()}
-          </Text>
-          <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>
-            {subtitle()}
-          </Text>
+        <View
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 10,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1,
+            borderColor: p.hairlineStrong,
+            backgroundColor: p.paper,
+            boxShadow: "0 1px 2px rgba(9,9,11,0.05)",
+            flexShrink: 0,
+          }}
+        >
+          <Icon
+            icon={view() === "session" ? MessageSquare : view() === "new" ? Sparkles : FolderOpen}
+            size={15}
+            style={{ color: view() === "session" ? p.ink : p.graphite }}
+          />
         </View>
 
-        <If when={view() === "session" && !!session()}>
-          {() => {
-            const ses = () => session() as NonNullable<ReturnType<typeof session>>;
-            return (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-                <HeaderAction
-                  p={p}
-                  icon={Pencil}
-                  label="重命名会话"
-                  onPress={() => wb.openSessionDialog("rename", ses())}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={Archive}
-                  label="归档会话"
-                  onPress={() => void wb.archiveSession(ses(), true)}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={Trash2}
-                  label="删除会话"
-                  onPress={() => wb.openSessionDialog("delete", ses())}
-                />
-              </View>
-            );
-          }}
-        </If>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text
+            style={{
+              fontSize: 15.5,
+              lineHeight: 21,
+              fontWeight: 600,
+              letterSpacing: -0.15,
+              color: p.inkStrong,
+              numberOfLines: 1,
+            }}
+          >
+            {title()}
+          </Text>
+          <If
+            when={view() === "session" && !!session()}
+            else={
+              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>
+                {subtitle()}
+              </Text>
+            }
+          >
+            {() => {
+              const ses = () => session() as NonNullable<ReturnType<typeof session>>;
+              return (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1, maxWidth: 150 }}>
+                    {project()?.name ?? "工作区"}
+                  </Text>
+                  <View style={{ width: 2.5, height: 2.5, borderRadius: 99, backgroundColor: p.mist, flexShrink: 0 }} />
+                  <View
+                    style={{
+                      paddingHorizontal: 5,
+                      paddingVertical: 1,
+                      borderRadius: 4,
+                      backgroundColor: p.ash,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Text style={{ fontSize: 9.5, lineHeight: 13, fontWeight: 600, letterSpacing: 0.2, color: p.graphite }}>
+                      {ses().source || "pi"}
+                    </Text>
+                  </View>
+                  <If when={!!ses().pinned}>
+                    {() => <Icon icon={Pin} size={11} style={{ color: p.graphite, flexShrink: 0 }} />}
+                  </If>
+                  <If when={readOnly()}>
+                    {() => (
+                      <Pill p={p} tone="warning">
+                        只读
+                      </Pill>
+                    )}
+                  </If>
+                  <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
+                    更新于 {relTime(ses().updatedAt, now)}
+                  </Text>
+                </View>
+              );
+            }}
+          </If>
+        </View>
 
         <If when={!!gitStatus()?.isRepo}>
           {() => (
@@ -750,13 +867,17 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                 gap: 5,
                 paddingHorizontal: 8,
                 paddingVertical: 4,
-                borderRadius: 6,
+                borderRadius: 7,
+                borderWidth: 1,
+                borderColor: p.hairline,
+                backgroundColor: p.paper,
                 maxWidth: 180,
+                flexShrink: 0,
               }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
+              hoverStyle={{ borderColor: p.hairlineStrong, backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
-              <Icon icon={GitBranch} size={13} style={{ color: p.graphite }} />
+              <Icon icon={GitBranch} size={12} style={{ color: p.graphite }} />
               <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1 }}>
                 {gitStatus()?.branch || "HEAD"}
               </Text>
@@ -774,14 +895,20 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            paddingHorizontal: 8,
+            paddingHorizontal: 9,
             paddingVertical: 4,
             borderRadius: 999,
-            backgroundColor: streaming()
-              ? "rgba(29,78,216,0.08)"
+            borderWidth: 1,
+            borderColor: chatError()
+              ? p.warningBorder
+              : streaming() || preparing() || wb.chat.sending()
+                ? "rgba(29,78,216,0.2)"
+                : p.hairline,
+            backgroundColor: streaming() || preparing() || wb.chat.sending()
+              ? "rgba(29,78,216,0.07)"
               : chatError()
                 ? p.dangerBg
-                : p.ash,
+                : p.paper,
             flexShrink: 0,
           }}
         >
@@ -812,6 +939,74 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                       : "就绪"}
           </Text>
         </View>
+
+        <If when={view() === "session" && !!session()}>
+          {() => {
+            const ses = () => session() as NonNullable<ReturnType<typeof session>>;
+            const canCopy = () =>
+              ses().backend === "pi" &&
+              ses().source === "pi" &&
+              ses().provider !== "imported" &&
+              !!ses().filePath;
+            const hasFile = () => !!(ses().filePath || ses().archivePath);
+            const actionBusy = (kind: "copy" | "export") => {
+              const current = wb.sessionAction();
+              return current?.sessionId === ses().id && current.kind === kind;
+            };
+            return (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 1,
+                  padding: 2,
+                  borderRadius: 9,
+                  borderWidth: 1,
+                  borderColor: p.hairlineStrong,
+                  backgroundColor: p.paper,
+                  boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+                  flexShrink: 0,
+                }}
+              >
+                <HeaderAction
+                  p={p}
+                  icon={CopyPlus}
+                  label="复制会话"
+                  disabled={!canCopy() || !!wb.sessionAction()}
+                  busy={actionBusy("copy")}
+                  onPress={() => void wb.copySession(ses())}
+                />
+                <HeaderAction
+                  p={p}
+                  icon={FileDown}
+                  label="导出会话 HTML"
+                  disabled={!hasFile() || !!wb.sessionAction()}
+                  busy={actionBusy("export")}
+                  onPress={() => void wb.exportSession(ses())}
+                />
+                <View style={{ width: 1, height: 14, backgroundColor: p.hairline, marginHorizontal: 2 }} />
+                <HeaderAction
+                  p={p}
+                  icon={Pencil}
+                  label="重命名会话"
+                  onPress={() => wb.openSessionDialog("rename", ses())}
+                />
+                <HeaderAction
+                  p={p}
+                  icon={Archive}
+                  label="归档会话"
+                  onPress={() => void wb.archiveSession(ses(), true)}
+                />
+                <HeaderAction
+                  p={p}
+                  icon={Trash2}
+                  label="删除会话"
+                  onPress={() => wb.openSessionDialog("delete", ses())}
+                />
+              </View>
+            );
+          }}
+        </If>
       </View>
 
       {/* 主体 */}

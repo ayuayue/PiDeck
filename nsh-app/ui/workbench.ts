@@ -1,4 +1,4 @@
-import { colorScheme, computed, setColorScheme, signal, type Signal } from "nsh";
+import { Clipboard, colorScheme, computed, setColorScheme, signal, type Signal } from "nsh";
 import {
   coreApi,
   type AppInfo,
@@ -132,6 +132,9 @@ export interface Workbench {
   renameSession: (session: Session, title: string) => Promise<boolean>;
   archiveSession: (session: Session, archived: boolean) => Promise<void>;
   deleteSession: (session: Session) => Promise<void>;
+  sessionAction: Signal<{ sessionId: string; kind: "copy" | "export" } | null>;
+  copySession: (session: Session) => Promise<Session | null>;
+  exportSession: (session: Session) => Promise<void>;
   hasLiveAgent: (sessionId: string) => boolean;
   closeAgent: (session: Session) => void;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
@@ -371,6 +374,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const archivedLoading = signal(false);
   const archivedOpen = signal(false);
   const sessionDialog = signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
+  const sessionAction = signal<{ sessionId: string; kind: "copy" | "export" } | null>(null);
   const projectDialog = signal<{ projectId: string } | null>(null);
   const knownSessions = signal<Record<string, Session>>({});
   const device = signal<WorkspaceDevice | null>(null);
@@ -2379,6 +2383,54 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  async function copySession(session: Session): Promise<Session | null> {
+    if (sessionAction()) return null;
+    sessionAction.set({ sessionId: session.id, kind: "copy" });
+    try {
+      const res = await api.copySession(session.id);
+      if (selectedProjectId() === res.projectId) {
+        await loadSessionsFor(res.projectId, true);
+      }
+      void loadGlobalAndPinned();
+      void loadChatSessions();
+      showToast(`已复制会话：${res.title}`, "success");
+      const copied: Session = {
+        ...session,
+        id: res.sessionId,
+        title: res.title,
+        filePath: res.filePath,
+        backend: "pi",
+        archivePath: "",
+        updatedAt: Date.now(),
+      };
+      rememberSessions([copied]);
+      return copied;
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+      return null;
+    } finally {
+      sessionAction.set(null);
+    }
+  }
+
+  async function exportSession(session: Session) {
+    if (sessionAction()) return;
+    sessionAction.set({ sessionId: session.id, kind: "export" });
+    try {
+      const res = await api.exportSessionHtml(session.id);
+      try {
+        await Clipboard.writeText(res.path);
+        showToast(`已导出 HTML 并复制路径：${res.path}`, "success");
+      } catch {
+        showToast(`已导出 HTML：${res.path}`, "success");
+      }
+    } catch (e) {
+      showToast(errorMessage(e), "danger");
+    } finally {
+      sessionAction.set(null);
+    }
+  }
+
   async function addLocalProject(path: string, name?: string): Promise<boolean> {
     try {
       const res = await api.addProject(path, name);
@@ -2926,6 +2978,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     renameSession,
     archiveSession,
     deleteSession,
+    sessionAction,
+    copySession,
+    exportSession,
     hasLiveAgent,
     closeAgent,
     addLocalProject,

@@ -403,6 +403,7 @@ function AssistantMessage(props: {
   wb: Workbench;
   p: Palette;
   message: () => UiMessage;
+  showAvatar: boolean;
 }) {
   const p = props.p;
   const msg = props.message;
@@ -417,62 +418,88 @@ function AssistantMessage(props: {
   };
 
   return (
-    <View style={{ gap: 4 }}>
-      <Each
-        of={blocks()}
-        key={(block, index) => {
-          if (block.type === "tool") return `tool-${(block as ToolBlock).id || index}`;
-          return `${block.type}-${index}`;
-        }}
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+      <If
+        when={props.showAvatar}
+        else={<View style={{ width: 27, flexShrink: 0 }} />}
       >
-        {(block, index) => (
-          <BlockItem
-            wb={props.wb}
-            p={p}
-            block={block}
-            live={streaming() && index() === blocks().length - 1}
-            messageId={msg().id}
-            index={index()}
-          />
+        {() => (
+          <View
+            style={{
+              width: 27,
+              height: 27,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: p.hairlineStrong,
+              backgroundColor: p.paper,
+              alignItems: "center",
+              justifyContent: "center",
+              marginTop: 1,
+              boxShadow: "0 1px 2px rgba(9,9,11,0.05)",
+              flexShrink: 0,
+            }}
+          >
+            <Icon icon={Bot} size={13} style={{ color: p.slate }} />
+          </View>
         )}
-      </Each>
-
-      <If when={thinking() && !msg().errorMessage}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
-          <Spinner p={p} color={p.graphite} size={13} />
-          <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
-            {props.wb.chat.retry()
-              ? `连接异常，${Math.max(1, Math.round((props.wb.chat.retry()?.delayMs ?? 1000) / 1000))} 秒后重试（${props.wb.chat.retry()?.attempt ?? 1}/${props.wb.chat.retry()?.maxAttempts ?? 3}）`
-              : "正在思考…"}
-          </Text>
-        </View>
       </If>
-
-      <If when={!!msg().errorMessage}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: 6,
-            backgroundColor: p.dangerBg,
-            borderRadius: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            marginTop: 2,
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Each
+          of={blocks()}
+          key={(block, index) => {
+            if (block.type === "tool") return `tool-${(block as ToolBlock).id || index}`;
+            return `${block.type}-${index}`;
           }}
         >
-          <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
-          <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
-            {msg().errorMessage}
-          </Text>
-        </View>
-      </If>
+          {(block, index) => (
+            <BlockItem
+              wb={props.wb}
+              p={p}
+              block={block}
+              live={streaming() && index() === blocks().length - 1}
+              messageId={msg().id}
+              index={index()}
+            />
+          )}
+        </Each>
 
-      <If when={!streaming() && blocks().length > 0 && msg().stopReason === "length" && !msg().errorMessage}>
-        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
-          回复达到长度上限，已截断。
-        </Text>
-      </If>
+        <If when={thinking() && !msg().errorMessage}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+            <Spinner p={p} color={p.graphite} size={13} />
+            <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
+              {props.wb.chat.retry()
+                ? `连接异常，${Math.max(1, Math.round((props.wb.chat.retry()?.delayMs ?? 1000) / 1000))} 秒后重试（${props.wb.chat.retry()?.attempt ?? 1}/${props.wb.chat.retry()?.maxAttempts ?? 3}）`
+                : "正在思考…"}
+            </Text>
+          </View>
+        </If>
+
+        <If when={!!msg().errorMessage}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "flex-start",
+              gap: 6,
+              backgroundColor: p.dangerBg,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              marginTop: 2,
+            }}
+          >
+            <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+            <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
+              {msg().errorMessage}
+            </Text>
+          </View>
+        </If>
+
+        <If when={!streaming() && blocks().length > 0 && msg().stopReason === "length" && !msg().errorMessage}>
+          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
+            回复达到长度上限，已截断。
+          </Text>
+        </If>
+      </View>
     </View>
   );
 }
@@ -486,7 +513,9 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
       when={isAlert()}
       else={
         <View style={{ alignItems: "center", paddingVertical: 2 }}>
-          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>{props.message().text}</Text>
+          <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: p.ash }}>
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{props.message().text}</Text>
+          </View>
         </View>
       }
     >
@@ -614,8 +643,8 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
             width: "100%",
             alignItems: "center",
             paddingHorizontal: 24,
-            paddingTop: 18,
-            paddingBottom: 18,
+            paddingTop: 22,
+            paddingBottom: 20,
           }}
         >
           <View style={{ width: "100%", maxWidth: 780, gap: 18 }}>
@@ -674,14 +703,23 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
             >
               {() => (
                 <Each of={wb.timeline()} key={(message) => message.id}>
-                  {(message) => (
+                  {(message, index) => (
                     <If
                       when={message().kind !== "notice"}
                       else={<NoticeRow p={p} message={message} />}
                     >
                       <If
                         when={message().kind === "user"}
-                        else={<AssistantMessage wb={wb} p={p} message={message} />}
+                        else={
+                          <AssistantMessage
+                            wb={wb}
+                            p={p}
+                            message={message}
+                            showAvatar={
+                              index() === 0 || wb.timeline()[index() - 1]?.kind !== "assistant"
+                            }
+                          />
+                        }
                       >
                         <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
                           <View
@@ -690,10 +728,10 @@ export function Timeline(props: { wb: Workbench; p: Palette }) {
                               backgroundColor: p.paper,
                               borderWidth: 1,
                               borderColor: p.bubbleBorder,
-                              borderRadius: 14,
-                              borderBottomRightRadius: 5,
+                              borderRadius: 16,
+                              borderBottomRightRadius: 6,
                               paddingHorizontal: 14,
-                              paddingVertical: 9,
+                              paddingVertical: 10,
                               boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
                             }}
                           >

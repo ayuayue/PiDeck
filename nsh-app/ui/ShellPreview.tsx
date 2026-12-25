@@ -418,6 +418,7 @@ let importRecords = 0;
 const fixtureArchivedSessionIds = new Set<string>();
 const fixtureDeletedSessionIds = new Set<string>();
 const fixtureSessionTitles: Record<string, string> = {};
+let fixtureSessionCopySeq = 0;
 const fixtureAcpImported = new Set<string>();
 let fixtureBranch = "nsh";
 let fixtureBranches = ["main", "nsh"];
@@ -1095,6 +1096,64 @@ const api: PideckApi = {
     fixtureArchivedSessionIds.delete(sessionId);
     pinnedIds = pinnedIds.filter((id) => id !== sessionId);
     return { ok: true };
+  },
+  copySession: async (sessionId) => {
+    let source: Session | undefined;
+    let projectId = "";
+    for (const list of Object.values(sessionsByProject)) {
+      const found = list.find((session) => session.id === sessionId);
+      if (found) {
+        source = found;
+        projectId = found.projectId;
+        break;
+      }
+    }
+    if (!source) throw new Error(`未找到会话：${sessionId}`);
+    if (source.backend !== "pi" || source.source !== "pi" || source.provider === "imported") {
+      throw new Error("仅支持复制本地 pi 会话文件");
+    }
+    fixtureSessionCopySeq += 1;
+    const newId = `copy-${fixtureSessionCopySeq}`;
+    const newFile = `C:\\sessions\\${newId}.jsonl`;
+    const title = `${fixtureSessionTitles[source.id] ?? source.title} 副本`;
+    const copied: Session = {
+      ...source,
+      id: newId,
+      title,
+      updatedAt: Date.now() + fixtureSessionCopySeq,
+      filePath: newFile,
+    };
+    fixtureSessionTitles[newId] = title;
+    sessionsByProject[projectId] = [copied, ...(sessionsByProject[projectId] ?? [])];
+    const sourceHistory = historyByFile[source.filePath];
+    if (sourceHistory) {
+      historyByFile[newFile] = {
+        ...sourceHistory,
+        sessionId: newId,
+        items: sourceHistory.items.map((item) => ({ ...item, id: `${newId}-${item.id}` })),
+      };
+    }
+    return { ok: true, sessionId: newId, projectId, filePath: newFile, title };
+  },
+  exportSessionHtml: async (sessionId) => {
+    const found = Object.values(sessionsByProject)
+      .flat()
+      .find((session) => session.id === sessionId);
+    if (!found) throw new Error(`未找到会话：${sessionId}`);
+    if (fixtureDeletedSessionIds.has(sessionId)) throw new Error(`未找到会话：${sessionId}`);
+    const fileKey = found.archivePath || found.filePath;
+    if (!fileKey) throw new Error("当前会话没有可导出的历史记录");
+    const history = historyByFile[fileKey];
+    if (!history) throw new Error("当前会话没有可导出的历史记录");
+    const count = history.items.filter((item) => item.kind === "user" || item.kind === "assistant").length;
+    const title = fixtureSessionTitles[found.id] ?? found.title;
+    return {
+      ok: true,
+      path: `C:\\fixture\\nsh-state\\exports\\${sessionId}.html`,
+      title,
+      count,
+      truncated: false,
+    };
   },
   history: async (filePath, _limit, _archivePath, beforeIndex) => {
     const res = historyByFile[filePath];

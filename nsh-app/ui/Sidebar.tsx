@@ -11,7 +11,9 @@ import {
   CircleStop,
   Clock,
   Copy,
+  CopyPlus,
   Ellipsis,
+  FileDown,
   Folder,
   FolderKanban,
   FolderOpen,
@@ -119,6 +121,12 @@ function SessionRow(props: {
   };
   const hasLiveAgent = () => wb.hasLiveAgent(session.id);
   const hasFilePath = () => !!(session.filePath || session.archivePath);
+  const canCopy = () =>
+    session.backend === "pi" && session.source === "pi" && session.provider !== "imported" && !!session.filePath;
+  const actionBusy = (kind: "copy" | "export") => {
+    const current = wb.sessionAction();
+    return current?.sessionId === session.id && current.kind === kind;
+  };
   const running = () => live();
   const copySessionPath = async () => {
     const path = session.filePath || session.archivePath;
@@ -253,6 +261,20 @@ function SessionRow(props: {
     >
       {/* 常用操作 */}
       <SessionMenuItem p={p} icon={Pencil} label="重命名" onSelect={() => wb.openSessionDialog("rename", session)} />
+      <SessionMenuItem
+        p={p}
+        icon={CopyPlus}
+        label={actionBusy("copy") ? "正在复制会话…" : "复制会话"}
+        disabled={!canCopy() || !!wb.sessionAction()}
+        onSelect={() => void wb.copySession(session)}
+      />
+      <SessionMenuItem
+        p={p}
+        icon={FileDown}
+        label={actionBusy("export") ? "正在导出 HTML…" : "导出 HTML"}
+        disabled={!hasFilePath() || !!wb.sessionAction()}
+        onSelect={() => void wb.exportSession(session)}
+      />
       <SessionMenuItem
         p={p}
         icon={pinned() ? PinOff : Pin}
