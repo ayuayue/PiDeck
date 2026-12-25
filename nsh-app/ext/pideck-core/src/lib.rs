@@ -7,6 +7,7 @@ use nsh_core::prelude::*;
 
 mod acp;
 mod chat;
+mod export;
 mod files;
 mod git;
 mod history;

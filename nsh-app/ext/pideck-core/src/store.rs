@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::acp;
 use crate::chat;
+use crate::export;
 use crate::files as file_ops;
 use crate::git;
 use crate::history;
@@ -626,6 +627,158 @@ fn search_item(mut value: Value, snippet: &str, match_in: &str, score: f64) -> V
     value
 }
 
+/// 在所有会话（含已归档、导入、ACP）里按 id 定位。用于复制/导出这类服务端自证路径的操作。
+fn find_session_any(root: &Path, state_dir: &Path, session_id: &str) -> Result<SessionView, String> {
+    if session_id.trim().is_empty() {
+        return Err("缺少 sessionId".to_owned());
+    }
+    for archived in [false, true] {
+        if let Some(found) = collect_sessions(root, state_dir, None, Some(archived))?
+            .into_iter()
+            .find(|session| session.id == session_id)
+        {
+            return Ok(found);
+        }
+    }
+    Err(format!("未找到会话：{session_id}"))
+}
+
+fn next_copy_session_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id() as u128;
+    let a = (nanos & 0xffff_ffff) as u32;
+    let b = ((nanos >> 32) & 0xffff) as u16;
+    let c = (((nanos >> 48) & 0x0fff) as u16) | 0x4000;
+    let d = ((((nanos >> 16) ^ pid) & 0x0fff) as u16) | 0x8000;
+    let e = ((nanos >> 64) ^ (pid << 20)) & 0xffff_ffff_ffff;
+    format!("{a:08x}-{b:04x}-{c:04x}-{d:04x}-{e:012x}")
+}
+
+fn copy_title(base: &str) -> String {
+    let trimmed = base.trim();
+    if trimmed.is_empty() {
+        return "未命名会话 副本".to_owned();
+    }
+    let mut kept: String = trimmed.chars().take(64).collect();
+    kept.push_str(" 副本");
+    kept
+}
+
+/// 复制 pi 会话文件：复制到同一目录并改写首行 `session.id`，标题写入工作区覆盖表。
+fn copy_session(root: &Path, state_dir: &Path, session_id: &str) -> Result<Value, String> {
+    let session = find_session_any(root, state_dir, session_id)?;
+    if session.backend != "pi" || session.source != "pi" {
+        return Err("仅支持复制本地 pi 会话文件".to_owned());
+    }
+    if session.provider == "imported" {
+        return Err("导入会话暂不支持复制".to_owned());
+    }
+    if session.file_path.trim().is_empty() {
+        return Err("当前会话没有可复制的 pi 会话文件".to_owned());
+    }
+    let source = PathBuf::from(&session.file_path);
+    if !source.is_file() {
+        return Err(format!("会话文件不存在：{}", source.display()));
+    }
+    let raw = std::fs::read_to_string(&source).map_err(|e| format!("读取会话文件失败：{e}"))?;
+    let mut lines = raw.split_inclusive('\n');
+    let first = lines.next().ok_or_else(|| "会话文件为空".to_owned())?;
+    let mut header: Value =
+        serde_json::from_str(first.trim()).map_err(|e| format!("解析会话文件头失败：{e}"))?;
+    if header.get("type").and_then(Value::as_str) != Some("session") {
+        return Err("会话文件头不是 pi session 记录".to_owned());
+    }
+    let source_stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    let prefix = source_stem.rsplit_once('_').map(|(left, _)| left).unwrap_or_default();
+    let parent = source.parent().unwrap_or_else(|| Path::new("."));
+    let mut new_id = String::new();
+    let mut dest = PathBuf::new();
+    for _ in 0..64 {
+        new_id = next_copy_session_id();
+        let file_name = if prefix.is_empty() {
+            format!("{new_id}.jsonl")
+        } else {
+            format!("{prefix}_{new_id}.jsonl")
+        };
+        dest = parent.join(file_name);
+        if !dest.exists() {
+            break;
+        }
+    }
+    if dest.exists() || new_id.is_empty() {
+        return Err("无法为会话副本分配唯一文件名".to_owned());
+    }
+    header["id"] = json!(new_id);
+    let mut out = serde_json::to_string(&header).map_err(|e| format!("序列化会话文件头失败：{e}"))?;
+    out.push('\n');
+    for line in lines {
+        out.push_str(line);
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    std::fs::write(&dest, out).map_err(|e| format!("写入会话副本失败：{e}"))?;
+    let title = copy_title(&session.title);
+    workspace::rename_session(state_dir, &new_id, &title)?;
+    Ok(json!({
+        "ok": true,
+        "sessionId": new_id,
+        "projectId": session.project_id,
+        "filePath": dest.to_string_lossy(),
+        "title": title,
+    }))
+}
+
+fn export_file_slug(title: &str) -> String {
+    let mapped: String = title
+        .chars()
+        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .collect();
+    let mut slug: String = mapped.trim_matches('_').chars().take(48).collect();
+    if slug.is_empty() {
+        slug = "session".to_owned();
+    }
+    slug
+}
+
+/// 导出单文件 HTML 到 NSH 状态目录 `exports/`，不修改旧会话文件。
+fn export_session_html(state_dir: &Path, root: &Path, session_id: &str) -> Result<Value, String> {
+    let session = find_session_any(root, state_dir, session_id)?;
+    let value = if !session.archive_path.trim().is_empty() {
+        history::read_acp_archive(&session.archive_path, Some(1000), None)?
+    } else if !session.file_path.trim().is_empty() {
+        history::read_session_history(&session.file_path, Some(1000), None)?
+    } else {
+        return Err("当前会话没有可导出的历史记录".to_owned());
+    };
+    let items = value.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    let truncated = value.get("hasMore").and_then(Value::as_bool).unwrap_or(false);
+    let project_name = find_project_entry(root, state_dir, &session.project_id)
+        .map(|entry| entry.name)
+        .unwrap_or_else(|_| session.project_id.clone());
+    let model = if session.model.trim().is_empty() { "默认模型" } else { session.model.trim() };
+    let meta = format!("{project_name} · {} · {model}", session.source);
+    let html = export::render_html(&session.title, &meta, &items, truncated);
+    let dir = state_dir.join("exports");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建导出目录失败：{e}"))?;
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("{}-{now}.html", export_file_slug(&session.title)));
+    std::fs::write(&path, html).map_err(|e| format!("写入导出文件失败：{e}"))?;
+    Ok(json!({
+        "ok": true,
+        "path": path.to_string_lossy(),
+        "title": session.title,
+        "count": items.len(),
+        "truncated": truncated,
+    }))
+}
+
 fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result<String, String> {
     let payload: Value = if body.trim().is_empty() {
         json!({})
@@ -879,6 +1032,14 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
             workspace::delete_session(state_dir, session_id)?;
             Ok(json!({ "ok": true }).to_string())
+        }
+        "sessions.copy" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            Ok(copy_session(root, state_dir, session_id)?.to_string())
+        }
+        "sessions.exportHtml" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            Ok(export_session_html(state_dir, root, session_id)?.to_string())
         }
         "index.status" => {
             let status = index::status(root, state_dir);
@@ -1573,6 +1734,97 @@ mod tests {
         assert!(after["groups"].as_array().unwrap().is_empty());
         assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), projects_before);
         assert_eq!(fs::read_to_string(root.join("session-catalog.json")).unwrap(), catalog_before);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copies_pi_session_file_and_exports_html() {
+        let root = fixture();
+        let state = state_for(&root);
+        let sessions_dir = root.join("sessions");
+        fs::create_dir_all(&sessions_dir).unwrap();
+        let source = sessions_dir.join("2026-01-01_origin.jsonl");
+        let source_body = concat!(
+            "{\"type\":\"session\",\"version\":3,\"id\":\"orig\",\"cwd\":\"C:\\\\work\"}\n",
+            "{\"type\":\"message\",\"id\":\"e1\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"原会话 <内容>\"}}\n",
+            "{\"type\":\"message\",\"id\":\"e2\",\"parentId\":\"e1\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"收到 & 继续\"}]}}\n",
+        );
+        fs::write(&source, source_body).unwrap();
+        fs::write(
+            root.join("projects.json"),
+            json!({
+                "schemaVersion": 2,
+                "revision": 1,
+                "projects": [{ "id": "p1", "name": "Alpha", "sortOrder": 1, "locator": { "kind": "local", "environment": "native", "localPath": root.to_string_lossy() } }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("session-catalog.json"),
+            json!({
+                "version": 1,
+                "sessions": [{
+                    "id": "orig",
+                    "projectId": "p1",
+                    "title": "原会话",
+                    "source": "pi",
+                    "backend": "pi",
+                    "status": "active",
+                    "updatedAt": 100.0,
+                    "filePath": source.to_string_lossy(),
+                    "model": { "provider": "deepseek", "modelId": "deepseek-v4" }
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let raw = dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"orig"}"#).unwrap();
+        let copied: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(copied["ok"], json!(true));
+        assert_eq!(copied["projectId"], json!("p1"));
+        assert_eq!(copied["title"], json!("原会话 副本"));
+        let new_id = copied["sessionId"].as_str().unwrap().to_owned();
+        assert_ne!(new_id, "orig");
+        let dest = PathBuf::from(copied["filePath"].as_str().unwrap());
+        assert!(dest.is_file());
+        assert_ne!(dest, source);
+        assert_eq!(fs::read_to_string(&source).unwrap(), source_body, "原会话文件必须保持不变");
+        let copied_body = fs::read_to_string(&dest).unwrap();
+        let header: Value = serde_json::from_str(copied_body.lines().next().unwrap()).unwrap();
+        assert_eq!(header["id"], json!(new_id));
+        assert!(copied_body.contains("原会话 <内容>"));
+        assert!(copied_body.contains("收到 & 继续"));
+
+        // 标题覆盖写入工作区；文件内容可被历史读取（真实环境中文件位于 pi 会话目录，会被自动扫描）。
+        let ws = workspace::load(&state);
+        assert_eq!(ws.session_titles.get(&new_id).map(String::as_str), Some("原会话 副本"));
+        let copied_history = history::read_session_history(dest.to_string_lossy().as_ref(), None, None).unwrap();
+        assert_eq!(copied_history["items"].as_array().unwrap().len(), 2);
+        assert_eq!(copied_history["items"][0]["text"], json!("原会话 <内容>"));
+
+        let exported_raw = dispatch_in(&root, &state, "sessions.exportHtml", r#"{"sessionId":"orig"}"#).unwrap();
+        let exported: Value = serde_json::from_str(&exported_raw).unwrap();
+        assert_eq!(exported["ok"], json!(true));
+        assert_eq!(exported["title"], json!("原会话"));
+        assert_eq!(exported["count"], json!(2));
+        let export_path = PathBuf::from(exported["path"].as_str().unwrap());
+        assert!(export_path.is_file());
+        assert!(export_path.starts_with(state.join("exports")));
+        let html = fs::read_to_string(&export_path).unwrap();
+        assert!(html.contains("<title>原会话</title>"));
+        assert!(html.contains("原会话 &lt;内容&gt;"));
+        assert!(html.contains("收到 &amp; 继续"));
+        assert!(!html.contains("原会话 <内容>"));
+        assert!(html.contains("Alpha · pi · deepseek-v4"));
+
+        // 非 pi 会话不复制；不存在的会话明确报错。
+        let missing = dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"missing"}"#).unwrap_err();
+        assert!(missing.contains("未找到会话"));
+        fs::write(root.join("session-catalog.json"), json!({ "sessions": [{ "id": "dsh", "projectId": "p1", "title": "DSH", "source": "dsh", "backend": "dsh" }] }).to_string()).unwrap();
+        let rejected = dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"dsh"}"#).unwrap_err();
+        assert!(rejected.contains("仅支持复制本地 pi 会话文件"));
         let _ = fs::remove_dir_all(&root);
     }
 
