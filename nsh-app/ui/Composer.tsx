@@ -329,13 +329,14 @@ export function Composer(props: {
           )}
         </If>
 
-        {/* 输入卡片：界面里唯一持续浮起的元素 */}
+        {/* 输入卡片：统一表面，菜单以浮层形式从上方展开，避免输入区跳动 */}
+        <View style={{ position: "relative" }}>
         <View
           style={{
             backgroundColor: p.paper,
             borderWidth: 1,
-            borderColor: focused() || ready() || wb.chat.streaming() ? p.brandBorder : p.hairlineStrong,
-            borderRadius: 14,
+            borderColor: focused() ? p.hairlineBold : p.hairlineStrong,
+            borderRadius: 18,
             boxShadow: focused()
               ? `0 0 0 3px ${p.brandSoft}, ${p.shadowComposerLift}`
               : ready() || wb.chat.streaming()
@@ -349,19 +350,32 @@ export function Composer(props: {
         >
           <If when={menuOpen()}>
             {() => (
-              <View>
+              <View
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: "100%",
+                  marginBottom: 8,
+                  zIndex: 30,
+                  backgroundColor: p.paper,
+                  borderWidth: 1,
+                  borderColor: p.hairlineStrong,
+                  borderRadius: 14,
+                  boxShadow: p.shadowPopover,
+                  overflow: "hidden",
+                }}
+              >
                 <View
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 6,
                     paddingHorizontal: 12,
-                    paddingVertical: 7,
+                    paddingVertical: 8,
                     borderBottomWidth: 1,
                     borderBottomColor: p.hairline,
                     backgroundColor: p.canvasRaised,
-                    borderTopLeftRadius: 13,
-                    borderTopRightRadius: 13,
                   }}
                 >
                   <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.3, color: p.graphite }}>
@@ -398,7 +412,7 @@ export function Composer(props: {
 
                 <If when={entryCount() > 0}>
                   {() => (
-                    <View style={{ padding: 4, gap: 1 }}>
+                    <View style={{ padding: 6, gap: 1 }}>
                       <Each of={rows()} key={(row) => row.key}>
                         {(getRow) => {
                           const row = getRow();
@@ -419,8 +433,8 @@ export function Composer(props: {
                                 flexDirection: "row",
                                 alignItems: "center",
                                 gap: 9,
-                                paddingHorizontal: 8,
-                                paddingVertical: 6,
+                                paddingHorizontal: 9,
+                                paddingVertical: 7,
                                 borderRadius: 8,
                                 backgroundColor: isActive() ? p.brandSoft : "transparent",
                                 ...EASE_OUT,
@@ -428,31 +442,18 @@ export function Composer(props: {
                               hoverStyle={{ backgroundColor: isActive() ? p.brandSoft : p.ashHover }}
                               activeStyle={{ backgroundColor: p.ashActive }}
                             >
-                              <View
-                                style={{
-                                  width: 24,
-                                  height: 24,
-                                  borderRadius: 6,
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  backgroundColor: isActive() ? p.brand : p.ash,
-                                  flexShrink: 0,
-                                  ...EASE_OUT,
-                                }}
-                              >
-                                <Icon
-                                  icon={row.kind === "slash" ? Terminal : FileText}
-                                  size={12}
-                                  style={{ color: isActive() ? p.onBrand : p.graphite }}
-                                />
-                              </View>
+                              <Icon
+                                icon={row.kind === "slash" ? Terminal : FileText}
+                                size={15}
+                                style={{ color: isActive() ? p.brand : p.graphite, flexShrink: 0 }}
+                              />
                               <View style={{ flex: 1, minWidth: 0 }}>
                                 <Text
                                   style={{
                                     fontSize: 12.5,
                                     lineHeight: 17,
-                                    fontWeight: row.kind === "slash" ? 600 : 500,
-                                    color: p.charcoal,
+                                    fontWeight: isActive() ? 600 : 500,
+                                    color: isActive() ? p.inkStrong : p.charcoal,
                                     fontFamily: row.kind === "slash" ? FONT_MONO : FONT_SANS,
                                     numberOfLines: 1,
                                   }}
@@ -473,14 +474,10 @@ export function Composer(props: {
                               </View>
                               <Text
                                 style={{
-                                  fontSize: 10,
-                                  lineHeight: 13,
-                                  color: p.graphite,
-                                  backgroundColor: p.ash,
-                                  borderRadius: 5,
-                                  paddingHorizontal: 6,
-                                  paddingVertical: 2,
-                                  overflow: "hidden",
+                                  fontSize: 10.5,
+                                  lineHeight: 14,
+                                  color: isActive() ? p.brand : p.mist,
+                                  flexShrink: 0,
                                 }}
                               >
                                 {row.badge}
@@ -528,12 +525,12 @@ export function Composer(props: {
             style={{
               height: height(),
               maxHeight: 168,
-              paddingHorizontal: 15,
-              paddingTop: 11,
-              paddingBottom: 9,
+              paddingHorizontal: 16,
+              paddingTop: 12,
+              paddingBottom: 8,
               backgroundColor: "transparent",
               color: p.charcoal,
-              fontSize: 14,
+              fontSize: 14.5,
               lineHeight: 22,
               fontFamily: FONT_SANS,
               placeholderColor: p.mist,
@@ -545,13 +542,11 @@ export function Composer(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 4,
-              paddingLeft: 8,
-              paddingRight: 8,
-              paddingBottom: 8,
-              paddingTop: 6,
-              borderTopWidth: 1,
-              borderTopColor: p.hairline,
+              gap: 2,
+              paddingLeft: 10,
+              paddingRight: 10,
+              paddingBottom: 9,
+              paddingTop: 2,
             }}
           >
             {/* 模型 */}
@@ -577,13 +572,13 @@ export function Composer(props: {
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 5,
-                paddingHorizontal: 7,
-                paddingVertical: 4,
-                borderRadius: 6,
+                paddingHorizontal: 8,
+                paddingVertical: 5,
+                borderRadius: 8,
                 maxWidth: 220,
                 ...EASE_OUT,
               }}
-              hoverStyle={{ backgroundColor: p.brandSoft }}
+              hoverStyle={{ backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
               <Icon icon={Sparkles} size={12} style={{ color: p.graphite }} />
@@ -613,15 +608,15 @@ export function Composer(props: {
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 5,
-                paddingHorizontal: 7,
-                paddingVertical: 4,
-                borderRadius: 6,
+                paddingHorizontal: 8,
+                paddingVertical: 5,
+                borderRadius: 8,
                 ...EASE_OUT,
               }}
-              hoverStyle={{ backgroundColor: p.brandSoft }}
+              hoverStyle={{ backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
-              <Icon icon={Lightbulb} size={12} style={{ color: p.thinking }} />
+              <Icon icon={Lightbulb} size={12} style={{ color: p.graphite }} />
               <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate }}>
                 {wb.chat.thinkingLevel() || "high"}
               </Text>
@@ -633,10 +628,20 @@ export function Composer(props: {
             <If when={!!project()}>
               {() => (
                 <View
-                  style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingRight: 6, maxWidth: 170 }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    paddingHorizontal: 7,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: p.ash,
+                    maxWidth: 170,
+                    marginRight: 4,
+                  }}
                   tooltip={tip(p, project()?.path ?? "")}
                 >
-                  <Icon icon={Folder} size={12} style={{ color: p.mist }} />
+                  <Icon icon={Folder} size={11} style={{ color: p.mist }} />
                   <Text
                     style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}
                   >
@@ -659,19 +664,18 @@ export function Composer(props: {
                     if (!props.disabled && ready() && !wb.busy()) void wb.send();
                   }}
                   style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 9,
+                    width: 32,
+                    height: 32,
+                    borderRadius: 10,
                     alignItems: "center",
                     justifyContent: "center",
                     backgroundColor: ready() && !props.disabled ? p.brand : p.ash,
-                    boxShadow: ready() && !props.disabled ? "0 2px 9px rgba(79,70,229,0.30)" : undefined,
                     transform: "scale(1)",
                     ...SPRING_SOFT,
                   }}
                   hoverStyle={{
                     backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashHover,
-                    transform: ready() && !props.disabled ? "scale(1.04)" : "scale(1)",
+                    transform: ready() && !props.disabled ? "scale(1.03)" : "scale(1)",
                   }}
                   activeStyle={{
                     backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashActive,
@@ -705,9 +709,9 @@ export function Composer(props: {
                         tooltip={tip(p, "停止生成")}
                         onPress={() => void wb.stop()}
                         style={{
-                          width: 30,
-                          height: 30,
-                          borderRadius: 8,
+                          width: 32,
+                          height: 32,
+                          borderRadius: 10,
                           alignItems: "center",
                           justifyContent: "center",
                           backgroundColor: wb.chat.stopping() ? p.ash : p.ink,
@@ -732,6 +736,7 @@ export function Composer(props: {
               )}
             </If>
           </View>
+        </View>
         </View>
       </View>
     </View>

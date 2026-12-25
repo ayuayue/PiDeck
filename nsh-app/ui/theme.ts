@@ -45,6 +45,7 @@ export interface Palette {
   codeSurface: string;
   codeInk: string;
   bubbleBorder: string;
+  bubbleBg: string;
   shadowComposer: string;
   shadowComposerLift: string;
   shadowPopover: string;
@@ -92,6 +93,7 @@ export const LIGHT: Palette = {
   codeSurface: "#111418",
   codeInk: "#d1d5db",
   bubbleBorder: "rgba(13,13,13,0.14)",
+  bubbleBg: "#f1f1f4",
   shadowComposer: "0 1px 2px rgba(9,9,11,0.06)",
   shadowComposerLift: "0 2px 12px rgba(9,9,11,0.07)",
   shadowPopover: "0 8px 28px rgba(9,9,11,0.14)",
@@ -139,6 +141,7 @@ export const DARK: Palette = {
   codeSurface: "#0d1014",
   codeInk: "#d1d5db",
   bubbleBorder: "rgba(255,255,255,0.14)",
+  bubbleBg: "#2a2a2f",
   shadowComposer: "0 1px 2px rgba(0,0,0,0.35)",
   shadowComposerLift: "0 2px 14px rgba(0,0,0,0.38)",
   shadowPopover: "0 10px 32px rgba(0,0,0,0.5)",

@@ -56,7 +56,7 @@ function HeaderAction(props: {
         opacity: props.disabled ? 0.35 : 1,
         ...EASE_OUT,
       }}
-      hoverStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.brandSoft }}
+      hoverStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashHover }}
       activeStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashActive }}
     >
       <If
@@ -429,40 +429,29 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
         <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 24, paddingTop: 44, paddingBottom: 24 }}>
           <View style={{ width: "100%", maxWidth: 780, gap: 22, ...enter.style }}>
             <View style={{ gap: 10 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <IconTile
-                  p={p}
-                  icon={Sparkles}
-                  tone="solid"
-                  size={34}
-                  iconSize={16}
-                  radius={11}
-                  style={{ boxShadow: "0 3px 12px rgba(79,70,229,0.30)" }}
-                />
-                <View style={{ gap: 1 }}>
-                  <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-                    新会话{project() ? ` · ${project()?.name}` : ""}
+              <View style={{ gap: 4 }}>
+                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                  新会话{project() ? ` · ${project()?.name}` : ""}
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <View
+                    style={{
+                      width: 2.5,
+                      height: 2.5,
+                      borderRadius: 99,
+                      backgroundColor: preparing() ? p.info : error() ? p.danger : p.success,
+                    }}
+                  />
+                  <Text style={{ fontSize: 11, lineHeight: 14, color: error() && !preparing() ? p.danger : p.graphite }}>
+                    {preparing()
+                      ? "正在准备会话运行时…"
+                      : error()
+                        ? `${backendLabel()} 启动失败，请查看下方错误`
+                        : `${backendLabel()} 就绪，可读写文件、执行命令`}
                   </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    <View
-                      style={{
-                        width: 2.5,
-                        height: 2.5,
-                        borderRadius: 99,
-                        backgroundColor: preparing() ? p.info : error() ? p.danger : p.success,
-                      }}
-                    />
-                    <Text style={{ fontSize: 11, lineHeight: 14, color: error() && !preparing() ? p.danger : p.graphite }}>
-                      {preparing()
-                        ? "正在准备会话运行时…"
-                        : error()
-                          ? `${backendLabel()} 启动失败，请查看下方错误`
-                          : `${backendLabel()} 就绪，可读写文件、执行命令`}
-                    </Text>
-                  </View>
                 </View>
               </View>
-              <View style={{ gap: 6, paddingTop: 4 }}>
+              <View style={{ gap: 6, paddingTop: 2 }}>
                 <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, letterSpacing: -0.4, color: p.inkStrong }}>
                   开始一个新会话
                 </Text>
@@ -545,47 +534,49 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
               <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
                 试试这样开场
               </Text>
-              <Each of={SUGGESTIONS} key={(item) => item.title}>
-                {(item) => (
-                  <View
-                    role="button"
-                    accessible
-                    accessibilityLabel={item().title}
-                    onPress={() => wb.draft.set(item().prompt)}
-                    style={{
-                      backgroundColor: p.paper,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      borderRadius: 12,
-                      paddingHorizontal: 13,
-                      paddingVertical: 11,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      boxShadow: "0 1px 2px rgba(9,9,11,0.03)",
-                      transform: "translateY(0px)",
-                      ...SPRING_SOFT,
-                    }}
-                    hoverStyle={{
-                      borderColor: p.brandBorder,
-                      boxShadow: "0 4px 16px rgba(79,70,229,0.14)",
-                      transform: "translateY(-1px)",
-                    }}
-                    activeStyle={{ backgroundColor: p.ash, transform: "translateY(0px)" }}
-                  >
-                    <IconTile p={p} icon={item().icon} tone="brand" size={32} iconSize={15} radius={9} />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ fontSize: 13.5, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>
-                        {item().title}
-                      </Text>
-                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                        {item().hint}
-                      </Text>
+              <View
+                style={{
+                  backgroundColor: p.paper,
+                  borderWidth: 1,
+                  borderColor: p.hairline,
+                  borderRadius: 14,
+                  overflow: "hidden",
+                }}
+              >
+                <Each of={SUGGESTIONS} key={(item) => item.title}>
+                  {(item, index) => (
+                    <View
+                      role="button"
+                      accessible
+                      accessibilityLabel={item().title}
+                      onPress={() => wb.draft.set(item().prompt)}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 11,
+                        borderTopWidth: index() === 0 ? 0 : 1,
+                        borderTopColor: p.hairline,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 11,
+                        ...EASE_OUT,
+                      }}
+                      hoverStyle={{ backgroundColor: p.ash }}
+                      activeStyle={{ backgroundColor: p.ashActive }}
+                    >
+                      <Icon icon={item().icon} size={15} style={{ color: p.graphite, flexShrink: 0 }} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={{ fontSize: 13.5, lineHeight: 18, fontWeight: 500, color: p.charcoal }}>
+                          {item().title}
+                        </Text>
+                        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                          {item().hint}
+                        </Text>
+                      </View>
+                      <Icon icon={ArrowRight} size={14} style={{ color: p.mist, flexShrink: 0 }} />
                     </View>
-                    <Icon icon={ArrowRight} size={14} style={{ color: p.mist }} />
-                  </View>
-                )}
-              </Each>
+                  )}
+                </Each>
+              </View>
             </View>
           </View>
         </View>
@@ -1195,13 +1186,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 1,
-                  padding: 2,
-                  borderRadius: 9,
-                  borderWidth: 1,
-                  borderColor: p.hairlineStrong,
-                  backgroundColor: p.paper,
-                  boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+                  gap: 0,
                   flexShrink: 0,
                 }}
               >

@@ -251,3 +251,12 @@ nsh-app/
   - **上下文面板**：三个小节标题统一为品牌/思考色竖条 + 分组标题，卡片统一圆角 10 与轻阴影。
   - **测试**：`App.test.tsx` 覆盖文件预览「复制文件路径」toast 与剪贴板内容；`E2E.test.tsx` Git diff 用例覆盖「复制文件路径」并校验剪贴板写入；全量 `node scripts/test.mjs` 通过（check 通过、Rust 39 passed / 5 ignored、UI/E2E 16/16）。
   - **真实窗口点击与截图核验**：通过桌面自动化在真实窗口点击文件抽屉、展开 `docs` 目录、打开 `acp-permission-levels-plan.md`、点击「复制文件路径」、切换 `pbdeck` 查看文件类型图标、切换 Git 标签并展开分支下拉/聚焦新建分支输入框，真实截图确认目录行/文件类型着色/预览头部/复制 toast/Git 同步卡片/分支当前徽标/输入框焦点环均正常。过程中发现并修复两个真实环境问题：① `files.rs` 的 `relative_string` 在 Windows 下因 `root.canonicalize()` 带 `\\?\` 前缀、而条目路径未 canonicalize 导致 `strip_prefix` 失败并返回绝对路径，前端展开子目录被 `resolve_inside` 拒绝（报「路径必须是项目内的相对路径」）；改为路径也先 canonicalize 并补充相对路径回归断言。② `Drawer.tsx` 的 `joinProjectPath` 未统一相对路径分隔符，Windows 下复制出 `C:\\...\\docs-site/changelog.md` 混用分隔符；改为按根路径分隔符归一化，并将 `App.test.tsx`/`E2E.test.tsx` 断言收紧为完整 Windows 路径。
+- **M1.24 Composer 斜杠命令与 @ 文件引用**：
+  - **后端**：`chat.rs` 在 pi 握手时请求 `get_commands` 并向 `open/poll/state` 暴露扩展/提示词/技能命令；新增 `compact(customInstructions)` 发送 `compact` RPC；`files.rs` 新增 `search_files`（跳过隐藏目录、源码目录优先、20k 扫描预算、按项目缓存 30s）；`store.rs` 新增 `chat.compact` 与 `files.search` 路由。
+  - **前端**：`Composer.tsx` 增加 `/` 斜杠菜单与 `@` 文件引用菜单，内置 `/new`、`/compact` 强制置顶，支持草稿筛选、`↑↓ / Enter / Tab / Esc` 键盘接管与 80ms 防抖文件搜索；`E2E.test.tsx` 覆盖内置/扩展建议、键盘选中、压缩上下文与文件路径插入。
+- **M1.25 借鉴 Alma：克制、细线、低噪声的对话工作区**：
+  - **参考来源**：yetone/alma 开源仓库（Magpie 衍生设计令牌：浅灰底白卡、hairline 替代阴影、石墨文本与低饱和操作色）。
+  - **Composer**：`Composer.tsx` 去掉输入区与底部工具栏之间的分隔线，改为统一圆角表面与轻微聚焦柔环；底部模型/思考强度改为中性 hover，发送按钮去掉彩色投影；斜杠与 `@` 建议改为 `position: absolute; bottom: 100%` 的浮层卡片（表头提示、无图标瓦片、普通行 + 品牌浅底选中），打开菜单不再挤压输入框或引起布局跳动。
+  - **对话流**：`Timeline.tsx` 移除每条助手回复的头像列，助手正文以干净文档流展示；用户气泡改为无边框、无阴影的柔和底色（新增主题令牌 `bubbleBg`，浅色 `#f1f1f4` / 深色 `#2a2a2f`），圆角 18 并保留右下 6；消息间距放宽到 22。
+  - **新会话 Hero 与头部**：`ChatView.tsx` 去掉开场大图标瓦片与建议卡的三块投影/悬停上浮，改为单张 hairline 容器内的安静建议列表；会话头部操作组去掉边框胶囊与底色，hover 改为中性浅灰。
+  - **验证**：`nsh check` 通过；`node scripts/test.mjs --only ui` 20/20 通过；真实窗口验证 `/` 与 `@App.tsx` 浮层均浮在输入卡上方不推移布局，新建真实 pi 会话发送「只回复 ok」核对浅色/深色下的用户气泡与助手正文。

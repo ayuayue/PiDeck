@@ -25,7 +25,7 @@ import type { MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration } from "./theme";
 import type { UiMessage, Workbench } from "./workbench";
-import { IconTile, Spinner, tip } from "./widgets";
+import { Spinner, tip } from "./widgets";
 
 function toolMeta(name: string): { icon: any; label: string } {
   const n = (name || "tool").toLowerCase();
@@ -420,7 +420,6 @@ function AssistantMessage(props: {
   p: Palette;
   message: () => UiMessage;
   index: number;
-  showAvatar: boolean;
   activeMatch?: boolean;
 }) {
   const p = props.p;
@@ -453,36 +452,19 @@ function AssistantMessage(props: {
   };
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-      <If
-        when={props.showAvatar}
-        else={<View style={{ width: 27, flexShrink: 0 }} />}
-      >
-        {() => (
-          <IconTile
-            p={p}
-            icon={Bot}
-            tone="brand"
-            size={27}
-            iconSize={13}
-            radius={8}
-            style={{ marginTop: 1, boxShadow: "0 1px 3px rgba(79,70,229,0.14)" }}
-          />
-        )}
-      </If>
-      <View
-        style={{
-          flex: 1,
-          minWidth: 0,
-          gap: 4,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: props.activeMatch ? p.brandBorder : "transparent",
-          backgroundColor: props.activeMatch ? p.brandSoft : "transparent",
-          padding: props.activeMatch ? 10 : 0,
-          margin: props.activeMatch ? -10 : 0,
-        }}
-      >
+    <View
+      style={{
+        flex: 1,
+        minWidth: 0,
+        gap: 4,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: props.activeMatch ? p.brandBorder : "transparent",
+        backgroundColor: props.activeMatch ? p.brandSoft : "transparent",
+        padding: props.activeMatch ? 10 : 0,
+        margin: props.activeMatch ? -10 : 0,
+      }}
+    >
         <Each
           of={blocks()}
           key={(block, index) => {
@@ -590,7 +572,6 @@ function AssistantMessage(props: {
           </View>
         </If>
       </View>
-    </View>
   );
 }
 
@@ -820,11 +801,11 @@ export function Timeline(props: {
             width: "100%",
             alignItems: "center",
             paddingHorizontal: 24,
-            paddingTop: 22,
-            paddingBottom: 20,
+            paddingTop: 26,
+            paddingBottom: 24,
           }}
         >
-          <View style={{ width: "100%", maxWidth: 780, gap: 18 }}>
+          <View style={{ width: "100%", maxWidth: 780, gap: 22 }}>
             <If when={wb.historyHasMore()}>
               <View style={{ alignItems: "center" }}>
                 <View
@@ -900,24 +881,20 @@ export function Timeline(props: {
                             message={message}
                             index={index()}
                             activeMatch={props.activeMatchId?.() === message().id}
-                            showAvatar={
-                              index() === 0 || wb.timeline()[index() - 1]?.kind !== "assistant"
-                            }
                           />
                         }
                       >
                         <View style={{ alignItems: "flex-end", gap: 2 }}>
                           <View
                             style={{
-                              maxWidth: "82%",
-                              backgroundColor: props.activeMatchId?.() === message().id ? p.brandSoft : p.paper,
-                              borderWidth: 1,
-                              borderColor: props.activeMatchId?.() === message().id ? p.brandBorder : p.bubbleBorder,
-                              borderRadius: 16,
+                              maxWidth: "78%",
+                              backgroundColor: props.activeMatchId?.() === message().id ? p.brandSoft : p.bubbleBg,
+                              borderWidth: props.activeMatchId?.() === message().id ? 1 : 0,
+                              borderColor: props.activeMatchId?.() === message().id ? p.brandBorder : "transparent",
+                              borderRadius: 18,
                               borderBottomRightRadius: 6,
-                              paddingHorizontal: 14,
+                              paddingHorizontal: 15,
                               paddingVertical: 10,
-                              boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
                             }}
                           >
                             <Text
