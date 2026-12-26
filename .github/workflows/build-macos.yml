@@ -47,10 +47,7 @@ jobs:
           ref: ${{ inputs.ref || github.ref_name }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
+        uses: ./.github/actions/pideck-node
 
       # Go 工具链钉版本：runner 预装 Go 版本浮动，低于 go.mod 要求（1.26，modernc.org/sqlite v1.60.1 也要求 1.26）时
       # build:xue-index 会 fail-open 静默跳过（包里没 sidecar，运行时降级 sql.js）——
@@ -58,7 +55,7 @@ jobs:
       - name: Setup Go (sidecar builds)
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27.5"
           cache-dependency-path: |
             native/xue-index/go.sum
             native/file-index/go.sum

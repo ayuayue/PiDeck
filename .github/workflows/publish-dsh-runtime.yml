@@ -83,10 +83,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
+        uses: ./.github/actions/pideck-node
 
       # 交叉解析本身只要 npm + package-lock.json（runtime 闭包由 pack 脚本在隔离
       # 目录自装），但**不能**因此省掉完整 npm ci——pack 脚本还会做两件必须依赖 root
@@ -194,10 +191,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
+        uses: ./.github/actions/pideck-node
 
       - name: Assert runner matches matrix
         shell: bash

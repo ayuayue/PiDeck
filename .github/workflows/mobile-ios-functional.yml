@@ -53,9 +53,9 @@ jobs:
             sw_vers
           } | tee "$EVIDENCE_DIR/environment.txt"
 
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/pideck-node
         with:
-          node-version: "24.13.0"
+          cache: ""
 
       - name: Install dependencies
         run: |

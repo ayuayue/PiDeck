@@ -27,15 +27,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
+        uses: ./.github/actions/pideck-node
 
       - name: Setup Go (native modules)
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27.5"
           cache-dependency-path: |
             native/file-index/go.sum
             native/session-index/go.sum
@@ -140,10 +137,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
+        uses: ./.github/actions/pideck-node
 
       - name: Install Electron system dependencies
         run: |
@@ -187,15 +181,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
+        uses: ./.github/actions/pideck-node
 
       - name: Setup Go (native modules)
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version: "1.27.5"
           cache-dependency-path: |
             native/file-index/go.sum
             native/session-index/go.sum
