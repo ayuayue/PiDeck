@@ -41,7 +41,10 @@ for (const useNativeTitleBar of [true, false]) {
 			await openFirstSession(window);
 			await window.locator(".header-drawer-toggle").first().click();
 			const drawer = window.locator(".detail-drawer");
-			const resize = (width: number) => drawer.evaluate((element, px) => (element.style.width = `${px}px`), width);
+			const resize = async (width: number) => {
+				await drawer.evaluate((element, px) => (element.style.width = px + "px"), width);
+				await expect(drawer).toHaveCSS("width", width + "px");
+			};
 			const add = window.getByTestId("drawer-rail-add");
 			const menu = window.getByTestId("drawer-rail-overflow");
 			const files = window.getByTestId("drawer-rail-files");
@@ -59,12 +62,19 @@ for (const useNativeTitleBar of [true, false]) {
 
 			await resize(240);
 			await expect(add).toBeInViewport({ ratio: 1 });
-			if (!useNativeTitleBar && process.platform !== "darwin") {
-				await menu.click();
-				await window.getByRole("menuitem", { name: /概要/ }).click();
-			} else {
-				await overview.click();
-			}
+			// 窄栏的标签行会移到系统控件下方，不再靠操作系统推断可用宽度。
+			await expect(overview).toBeInViewport({ ratio: 1 });
+			await expect(menu).toHaveCount(0);
+			await overview.click();
+			await expect(overview).toHaveAttribute("aria-selected", "true");
+			await resize(108);
+			await expect(drawer.locator(".drawer-activity-rail")).toHaveCSS("width", "108px");
+			await expect(drawer.locator(".drawer-rail-close")).toBeInViewport({ ratio: 1 });
+			await expect(menu).toBeInViewport({ ratio: 1 });
+			await menu.click();
+			await window.getByRole("menuitem", { name: /文件/ }).click();
+			await menu.click();
+			await window.getByRole("menuitem", { name: /概要/ }).click();
 			await resize(320);
 			await expect(overview).toHaveAttribute("aria-selected", "true");
 			await expect(menu).toHaveCount(0);
@@ -78,7 +88,7 @@ for (const useNativeTitleBar of [true, false]) {
 			await window.locator(".header-drawer-toggle").first().click();
 			await expect(window.locator(".session-tabs-bar")).toHaveCSS("height", "40px");
 			await expect(window.locator(".list-toolbar")).toHaveCSS("height", "40px");
-			await expect(window.locator(".detail-drawer > :has(> .drawer-activity-rail)")).toHaveCSS("height", "40px");
+			await expect(window.locator('.detail-drawer[data-open="true"] div:has(> .drawer-activity-rail)')).toHaveCSS("height", "40px");
 			await expect(window.locator(useNativeTitleBar ? ".drawer-rail-close" : ".drawer-titlebar-close")).toBeVisible();
 			await window.getByTestId("drawer-launcher-scratchPad").click();
 			await expect(window.getByTestId("scratch-pad-panel").locator(":scope > header")).toHaveCSS("height", "40px");
