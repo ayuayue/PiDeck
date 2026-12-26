@@ -25,6 +25,16 @@ import { formatPercent } from "../components/session/TimelineFormat";
 import { formatTokens } from "../components/session/SessionContextMeter";
 import { USAGE_TONE_BAR_CLASS, USAGE_TONE_TEXT_CLASS, formatAmount, formatBalance, relativeTimeParts, usageToneForPercent, usageWindowLabelText, usageWindowPercent, type UsageTone } from "../utils/providerUsageDisplay";
 
+// 菜单退出动画结束后才会归还焦点。用户若已点入编辑器或另一个弹层，
+// 不要把焦点从新目标抢回按钮；仅按 Escape 时保留默认的键盘回焦。
+function preserveNewFocus(event: Event) {
+	const menu = event.target;
+	if (!(menu instanceof HTMLElement)) return;
+	const doc = menu.ownerDocument;
+	const active = doc.activeElement;
+	if (active && active !== doc.body && !menu.contains(active)) event.preventDefault();
+}
+
 /**
  * 上下文占用百分比（数值）：pi 侧直接透传 contextPercent（浮点，可能是 45.50234375），
  * 缺失时按 tokens/window 兜底。展示一律经 formatPercent 做自适应精度。
@@ -163,7 +173,7 @@ export function WebHeader(props: {
 											<PermissionIcon className="size-4" aria-hidden="true" />
 										</Button>
 									</DropdownMenuTrigger>
-									<DropdownMenuContent align="end" className="w-56">
+									<DropdownMenuContent align="end" onCloseAutoFocus={preserveNewFocus} className="w-56">
 										{DSH_PERMISSION_PRESETS.map((preset) => (
 											<DropdownMenuItem key={preset.id} onClick={() => actions?.onPermissionChange?.(preset.id)}>
 												<span className="min-w-0 flex-1 truncate">{t(preset.labelKey)}</span>
@@ -204,7 +214,7 @@ export function WebHeader(props: {
 											<EllipsisVertical className="size-4" aria-hidden="true" />
 										</Button>
 									</DropdownMenuTrigger>
-									<DropdownMenuContent align="end" className="w-52">
+									<DropdownMenuContent align="end" onCloseAutoFocus={preserveNewFocus} className="w-52">
 										{/* 内联条件保留 actions 的类型收窄（布尔值收窄不了 undefined） */}
 										{actions && (actions.onRename || actions.onRestart || actions.onCompact || actions.onClone || actions.onCopyMarkdown || actions.onExportHtml || actions.onDuplicate || actions.onDelete || actions.onRefreshMessages || actions.onOpenWorkspace) ? (
 											<>
