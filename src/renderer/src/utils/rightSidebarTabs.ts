@@ -247,3 +247,15 @@ export function serializeStoredDrawerState(state: { openPanels: readonly Persist
 	}
 	return JSON.stringify(payload);
 }
+
+/**
+ * Width threshold (px) measured on the right-sidebar tab rail container itself
+ * (excluding window controls) at which inactive tabs expand from icon-only to
+ * labeled pills. Windows custom titlebars subtract 144px before this container,
+ * so a ~460px sidebar gives ~280px of rail width.
+ */
+export const DRAWER_TAB_STRIP_WIDE_PX = 280;
+
+export function isWideDrawerTabStrip(widthPx: number): boolean {
+	return Number.isFinite(widthPx) && widthPx >= DRAWER_TAB_STRIP_WIDE_PX;
+}

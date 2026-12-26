@@ -55,27 +55,27 @@ export function getAvailableRightSidebarPanels(input: { enableGit: boolean; acti
 function panelMeta(panel: WorkspacePanelTabId) {
 	switch (panel) {
 		case "overview":
-			return { label: t("drawer.overview"), icon: <LayoutDashboard size={14} /> };
+			return { label: t("drawer.overview"), shortLabel: t("drawer.overview"), icon: <LayoutDashboard size={14} /> };
 		case "files":
-			return { label: t("app.files"), icon: <FolderOpen size={14} /> };
+			return { label: t("app.files"), shortLabel: t("app.files"), icon: <FolderOpen size={14} /> };
 		case "git":
-			return { label: t("drawer.sourceControl"), icon: <GitBranch size={14} /> };
+			return { label: t("drawer.sourceControl"), shortLabel: t("drawer.tabShort.git"), icon: <GitBranch size={14} /> };
 		case "browser":
-			return { label: t("app.browser"), icon: <Globe size={14} /> };
+			return { label: t("app.browser"), shortLabel: t("drawer.tabShort.browser"), icon: <Globe size={14} /> };
 		case "scratchPad":
-			return { label: t("scratchPad.title"), icon: <Pencil size={14} /> };
+			return { label: t("scratchPad.title"), shortLabel: t("drawer.tabShort.scratchPad"), icon: <Pencil size={14} /> };
 		case "trajectory":
-			return { label: t("session.view.trajectory"), icon: <Activity size={14} /> };
+			return { label: t("session.view.trajectory"), shortLabel: t("session.view.trajectory"), icon: <Activity size={14} /> };
 		case "branchTree":
-			return { label: t("session.branchTree.title"), icon: <ListTree size={14} /> };
+			return { label: t("session.branchTree.title"), shortLabel: t("drawer.tabShort.branchTree"), icon: <ListTree size={14} /> };
 		case "rewind":
-			return { label: t("rewind.title"), icon: <History size={14} /> };
+			return { label: t("rewind.title"), shortLabel: t("rewind.title"), icon: <History size={14} /> };
 		case "sideTask":
-			return { label: t("sideTask.title"), icon: <Rocket size={14} /> };
+			return { label: t("sideTask.title"), shortLabel: t("drawer.tabShort.sideTask"), icon: <Rocket size={14} /> };
 		case "rpcLog":
-			return { label: t("drawer.rpcLog"), icon: <ScrollText size={14} /> };
+			return { label: t("drawer.rpcLog"), shortLabel: t("drawer.tabShort.rpcLog"), icon: <ScrollText size={14} /> };
 		case "sessions":
-			return { label: t("drawer.historyTitle"), icon: <History size={14} /> };
+			return { label: t("drawer.historyTitle"), shortLabel: t("drawer.historyTitle"), icon: <History size={14} /> };
 	}
 }
 
@@ -98,6 +98,7 @@ export function buildRightSidebarTabs(input: BuildRightSidebarUiInput): Workspac
 			testId: `side-chat-tab-${sessionId}`,
 			closeTestId: `side-chat-close-${sessionId}`,
 			label: <SideChatTabLabel sessionId={sessionId} />,
+			fullLabel: <SideChatTabLabel sessionId={sessionId} />,
 			ariaLabel: t("sideChat.askSelection"),
 			icon: <MessageSquarePlus size={13} className="shrink-0 opacity-80" />,
 			active: isActive,
@@ -120,7 +121,8 @@ export function buildRightSidebarTabs(input: BuildRightSidebarUiInput): Workspac
 			id: panel,
 			testId: `drawer-rail-${panel}`,
 			closeTestId: `drawer-rail-close-${panel}`,
-			label: meta.label,
+			label: meta.shortLabel,
+			fullLabel: meta.label,
 			ariaLabel: meta.label,
 			icon: meta.icon,
 			active: panel === "scratchPad" ? input.scratchPadOpen || input.drawer === "scratchPad" : input.drawer === panel,
@@ -141,7 +143,8 @@ export function buildRightSidebarTabs(input: BuildRightSidebarUiInput): Workspac
 			id: "sideTask",
 			testId: "drawer-rail-sideTask",
 			closeTestId: "drawer-rail-close-sideTask",
-			label: meta.label,
+			label: meta.shortLabel,
+			fullLabel: meta.label,
 			ariaLabel: meta.label,
 			icon: meta.icon,
 			active: true,
@@ -158,7 +161,8 @@ export function buildRightSidebarTabs(input: BuildRightSidebarUiInput): Workspac
 			id: "rpcLog",
 			testId: "drawer-rail-rpcLog",
 			closeTestId: "drawer-rail-close-rpcLog",
-			label: meta.label,
+			label: meta.shortLabel,
+			fullLabel: meta.label,
 			ariaLabel: meta.label,
 			icon: meta.icon,
 			active: true,

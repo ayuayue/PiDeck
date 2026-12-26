@@ -325,3 +325,14 @@ test("rightSidebarQuickBar prefs support defaults, roundtrip, corruption fallbac
 	assert.deepEqual(plain(unpinned), { visible: true, panels: ["sideTask"] });
 	assert.deepEqual(plain(quickBar.parseQuickBarPrefs(quickBar.serializeQuickBarPrefs(unpinned))), { visible: true, panels: ["sideTask"] });
 });
+
+test("isWideDrawerTabStrip respects threshold and handles invalid widths", async () => {
+	const tabsModel = await loadPureModule("src/renderer/src/utils/rightSidebarTabs.ts");
+	assert.equal(tabsModel.DRAWER_TAB_STRIP_WIDE_PX, 280);
+	assert.equal(tabsModel.isWideDrawerTabStrip(0), false);
+	assert.equal(tabsModel.isWideDrawerTabStrip(-10), false);
+	assert.equal(tabsModel.isWideDrawerTabStrip(Number.NaN), false);
+	assert.equal(tabsModel.isWideDrawerTabStrip(279), false);
+	assert.equal(tabsModel.isWideDrawerTabStrip(280), true);
+	assert.equal(tabsModel.isWideDrawerTabStrip(420), true);
+});

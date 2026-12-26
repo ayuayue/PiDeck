@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: dd9e308ac952274d6cd0fcb675107920f969785e838f795b5d927bdbff045642（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: fbf61f6b9169deaeedcd2fe47fa9e24eccddd88e41db7f2348c11ee9b95eac41（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -4555,6 +4555,14 @@ export const zhTW: Record<TranslationKey, string> = {
 	"drawer.addPanel": "新增常駐面板",
 	"drawer.addTab": "新建標籤頁",
 	"drawer.closeTab": "關閉 {label}",
+	"drawer.openTabsMenu": "檢視全部已開啟標籤",
+	"drawer.openTabsCount": "已開啟標籤（{count}）",
+	"drawer.tabShort.git": "Git",
+	"drawer.tabShort.browser": "瀏覽器",
+	"drawer.tabShort.branchTree": "分支",
+	"drawer.tabShort.sideTask": "任務",
+	"drawer.tabShort.scratchPad": "草稿",
+	"drawer.tabShort.rpcLog": "RPC",
 	"drawer.quickBarCustomize": "自定義快捷工具欄",
 	"drawer.quickBarShow": "顯示快捷工具欄",
 	"drawer.quickBarPanels": "固定到右上角",
