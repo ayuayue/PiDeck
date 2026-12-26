@@ -14,6 +14,9 @@ on:
       - "src/renderer/src/lib/stick-to-bottom/**"
       - "src/renderer/src/styles/timeline.css"
       - "e2e/timeline-*.spec.ts"
+      - "e2e/stored-history-timeline-pilot.spec.ts"
+      - "scripts/verify-packaged-runtime-deps.cjs"
+      - "tests/packagedRuntimeDeps.test.mjs"
       - "e2e/release-core.spec.ts"
       - "e2e/smoke.spec.ts"
   workflow_dispatch:
@@ -100,6 +103,23 @@ jobs:
           REMOTE_SFTP_OS: win32
           REMOTE_SFTP_ARCH: ${{ matrix.arch }}
 
+      - name: Verify packaged runtime dependencies
+        if: matrix.arch == 'x64'
+        run: node scripts/verify-packaged-runtime-deps.cjs release/win-unpacked/resources/app.asar
+
+      - name: Record Windows executable checksums
+        shell: pwsh
+        run: |
+          $executables = @(Get-ChildItem -LiteralPath release -File -Filter '*.exe' | Sort-Object Name)
+          if ($executables.Count -eq 0) { throw 'No Windows executable was produced' }
+          $checksums = $executables | ForEach-Object {
+            $sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$sha256  $($_.Name)"
+          }
+          $checksums | Set-Content -LiteralPath release/SHA256SUMS.txt -Encoding utf8
+          Write-Output "Commit: $env:GITHUB_SHA; platform: Windows ${{ matrix.arch }}"
+          $checksums | Write-Output
+
       - name: Smoke test installed Windows x64 package
         if: (github.event_name == 'pull_request' || inputs.smoke) && matrix.arch == 'x64'
         timeout-minutes: 12
@@ -113,7 +133,13 @@ jobs:
           $env:PIDEK_E2E_EXECUTABLE_PATH = (Get-Item -LiteralPath (Join-Path $destination 'PiDeck.exe')).FullName
           node -e 'require("./scripts/go-sidecars.js").verifyPackagedGoSidecars(process.argv[1], "win32-x64")' (Join-Path $destination 'resources')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run e2e -- e2e/smoke.spec.ts e2e/release-core.spec.ts e2e/timeline-dense-history.spec.ts
+          $specs = @('e2e/smoke.spec.ts', 'e2e/release-core.spec.ts', 'e2e/timeline-dense-history.spec.ts')
+          if (Test-Path -LiteralPath 'e2e/stored-history-timeline-pilot.spec.ts') {
+            $specs += 'e2e/stored-history-timeline-pilot.spec.ts'
+          }
+          npm run e2e -- @specs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run e2e -- e2e/smoke.spec.ts
           exit $LASTEXITCODE
 
       - name: Upload installed smoke logs on failure
@@ -125,6 +151,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Windows ${{ matrix.arch }} artifact
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-windows-${{ matrix.arch }}
@@ -133,4 +160,6 @@ jobs:
             release/*.exe
             release/*.zip
             release/*.blockmap
+            !release/*-setup.exe
             release/latest*.yml
+            release/SHA256SUMS.txt
