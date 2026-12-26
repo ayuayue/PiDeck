@@ -1,4 +1,4 @@
-import { ChevronRight, LoaderCircle } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { memo, useContext } from "react";
 import { cn } from "../../../lib/utils";
 import { MessageScrollerGeometryContext } from "../../agents/message-scroller-context";
@@ -28,7 +28,7 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 	if (isEmptySummary(summary)) return null;
 
 	const { activity } = summary;
-	const title = activityLabel(activity);
+	const title = t("activity.executionTitle");
 	const stats = [
 		activity?.kind === "tool" && activity.count > 1 ? { key: "running", label: t("sessionStatus.subagentsRunning", { count: activity.count }), tone: "" } : null,
 		summary.toolCount > 0 ? { key: "tools", label: t("activity.executionToolCount", { count: summary.toolCount }), tone: "" } : null,
@@ -39,7 +39,9 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 		summary.retryCount > 0 ? { key: "retry", label: t("activity.executionRetryCount", { count: summary.retryCount }), tone: "warning" } : null,
 		summary.errorCount > 0 ? { key: "error", label: t("activity.executionErrorCount", { count: summary.errorCount }), tone: "danger" } : null,
 	].filter((stat) => stat !== null);
-	const label = t("activity.executionSummary", { summary: [activity && title, ...stats.map((stat) => stat.label)].filter(Boolean).join(" · ") });
+	// 常驻只保留调用量和异常，当前动作由输入框上方的状态条展示。
+	const visibleStats = stats.filter((stat) => stat.key === "tools" || stat.tone);
+	const label = t("activity.executionSummary", { summary: [activity && activityLabel(activity), ...stats.map((stat) => stat.label)].filter(Boolean).join(" · ") });
 
 	return (
 		<button
@@ -52,21 +54,17 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 			}}
 			aria-expanded={props.expanded}
 			aria-label={label}
-			title={props.expanded ? t("common.collapse") : t("common.expand")}
+			title={label}
 		>
 			<ChevronRight size={14} aria-hidden="true" className={cn("mt-[3px] shrink-0 text-text-tertiary transition-transform duration-base ease-out-quint motion-reduce:transition-none", props.expanded && "rotate-90")} />
 			<span className="execution-summary-stats flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
-				<span className={cn("execution-summary-title inline-flex items-baseline gap-1.5 text-chat-row font-medium group-hover:text-text-primary", (activity || props.expanded) && "text-text-primary")}>
-					{activity && <LoaderCircle size={13} aria-hidden="true" className="shrink-0 self-center text-[var(--color-tool)] animate-pideck-spin" />}
-					{title}
-				</span>
-				{stats.map((stat, index) => (
-					<span key={stat.key} className={cn("execution-summary-stat", index > 0 && "before:mr-1 before:text-text-faint before:content-['·']", stat.tone === "warning" ? "text-warning" : stat.tone === "danger" ? "text-danger" : "text-text-tertiary")}>
+				<span className="execution-summary-title text-chat-row font-medium group-hover:text-text-primary">{title}</span>
+				{visibleStats.map((stat, index) => (
+					<span key={stat.key} className={cn("execution-summary-stat whitespace-nowrap", index > 0 && "before:mr-1 before:text-text-faint before:content-['·']", stat.tone === "warning" ? "text-warning" : stat.tone === "danger" ? "text-danger" : "text-text-tertiary")}>
 						{stat.label}
 					</span>
 				))}
 			</span>
-			<span aria-hidden="true" className="mt-2.5 h-px flex-1 bg-border-subtle transition-colors group-hover:bg-border-strong" />
 		</button>
 	);
 });

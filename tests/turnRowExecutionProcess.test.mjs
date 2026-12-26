@@ -62,7 +62,7 @@ test("stale running tools stay stopped when a newer run starts", () => {
 	assert.doesNotMatch(processGroupSource, /stopped=\{Boolean\(props\.isLatestRun/);
 });
 
-test("execution summary aligns with the answer and wraps whole stats before a single trailing hairline", () => {
+test("execution summary keeps tool counts and exceptions visible, with full details on hover", () => {
 	const css = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
 	const load = createTsSandbox({
 		stubs: {
@@ -79,18 +79,19 @@ test("execution summary aligns with the answer and wraps whole stats before a si
 	const html = render(summary);
 	assert.match(html, /class="execution-summary-toggle[^"]*w-full[^"]*border-0[^"]*bg-transparent/);
 	assert.doesNotMatch(html, /rounded-/);
-	assert.equal(html.match(/h-px flex-1 bg-border-subtle/g)?.length, 1);
+	assert.doesNotMatch(html, /h-px flex-1|animate-pideck-spin/);
 	assert.match(html, /execution-summary-stats[^"]*flex-wrap/);
 	assert.match(html, /execution-summary-title[^"]*text-chat-row/, "摘要标题必须与下级组头同档（text-chat-row），不能比它小一档");
-	assert.ok(html.indexOf("execution-summary-title") < html.indexOf("h-px flex-1"));
-	assert.match(html, /animate-pideck-spin/);
-	assert.match(html, /timeline.processGroup.running.read/);
-	assert.match(html, /activity.executionToolCount:3/);
+	assert.match(html, />activity.executionTitle</);
+	assert.match(html, /title="timeline.processGroup.running.read/);
+	assert.doesNotMatch(html, />timeline.processGroup.running.read/);
+	assert.match(html, />activity.executionToolCount:3</);
 	assert.match(html, /text-danger[^>]*>1tool.failedSuffix/);
 	const settled = render({ ...summary, activity: undefined, retryCount: 1, interimCount: 2 });
 	assert.doesNotMatch(settled, /animate-pideck-spin/);
 	assert.match(settled, /text-warning/);
-	assert.match(settled, /activity.executionInterimCount:2/);
+	assert.match(settled, /aria-label="[^"]*activity.executionInterimCount:2/);
+	assert.doesNotMatch(settled, />activity.executionInterimCount:2/);
 	assert.doesNotMatch(css, /\.execution-summary-toggle\s*\{/);
 });
 

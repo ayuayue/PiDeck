@@ -9,6 +9,7 @@
 import { atom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { atomFamily } from "jotai-family";
+import { cleanAnswerText } from "../components/session/timeline/answerText";
 import type { StreamingThinkingEntry } from "./session-atoms-types";
 
 /** 时间线改写过程遮罩：停 Agent / 写 JSONL / 重载 / 激活 / fork / 重发 / 编辑 / 删除 / 回退，按 sessionId 隔离。 */
@@ -137,7 +138,13 @@ export const liveTextStreamingBySessionAtom = atomFamily((sessionId: string) => 
  * 本会话是否应继续挂 live 正文：推流中，或 done 已到、History 未到（held）。
  * 状态条只用 streaming 位；挂载用本 atom，避免交接空白。
  */
-export const liveTextActiveBySessionAtom = atomFamily((sessionId: string) => selectAtom(streamingTextByIdAtom, (map) => map[sessionId]?.streaming === true || map[sessionId]?.held === true, Object.is));
+export const liveTextActiveBySessionAtom = atomFamily((sessionId: string) =>
+	selectAtom(streamingTextByIdAtom, (map) => {
+		const entry = map[sessionId];
+		// 与 LiveAnswerBody 同口径，空白增量和隐藏思考不能提前撤掉等待动画。
+		return (entry?.streaming === true || entry?.held === true) && Boolean(cleanAnswerText(entry.content));
+	}),
+);
 
 /**
  * 本会话 live 思考是否仍在推流（只订 streaming 位，不订思考正文）。

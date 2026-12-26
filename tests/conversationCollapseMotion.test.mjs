@@ -264,7 +264,7 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 			"react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
 			"lucide-react": new Proxy({}, { get: (_target, prop) => String(prop) }),
 			"../../../lib/utils": utils,
-			"../../../i18n": { t: (k) => k },
+			"../../../i18n": { t: (k, args) => args?.summary ?? k },
 			"../../agents/message-scroller-context": { MessageScrollerGeometryContext: { _currentValue: null } },
 			"../timeline/segmentSummary": { isEmptySummary: () => false },
 		},
@@ -274,8 +274,9 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	const summary = { toolCount: 2, failedToolCount: 0, thinkingCount: 1, interimCount: 0, extensionCount: 0, retryCount: 0, errorCount: 0 };
 	const renderSummary = (activity) => walk(toggleHost.render(() => toggleMod.ProcessSummaryToggle({ summary: { ...summary, activity }, expanded: false, onToggle: () => {} })));
 	const live = renderSummary({ kind: "tool", count: 2, category: "read" });
-	assert.ok(live.some((n) => n.type === "LoaderCircle"));
-	assert.ok(live.some((n) => n.props?.children === "sessionStatus.subagentsRunning"));
+	assert.ok(!live.some((n) => n.type === "LoaderCircle"));
+	assert.ok(live.some((n) => n.props?.children === "activity.executionTitle"));
+	assert.match(live[0].props.title, /sessionStatus.subagentsRunning/);
 	assert.ok(!renderSummary(undefined).some((n) => n.type === "LoaderCircle"));
 
 	const collapsedChevron = walk(toggleHost.render(() => toggleMod.ProcessSummaryToggle({ summary, expanded: false, onToggle: () => {} }))).find((n) => n.type === "ChevronRight");

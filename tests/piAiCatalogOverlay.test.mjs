@@ -63,6 +63,26 @@ test("getPiAiCatalogIndex 覆盖层优先：返回覆盖层条目", () => {
 	}
 });
 
+test("升级后旧覆盖层不遮蔽内置 Kimi K3.2 Flash，文件保留，同版仍优先覆盖层", () => {
+	const overlayDir = tempDir();
+	try {
+		writeOverlay(overlayDir, "1.11.0");
+		setPiAiCatalogUserDataDir(overlayDir);
+		const { resolveModelSpecFromCatalogs } = loadTsCommonJs("src/main/pi/modelCapabilityResolver.ts");
+		const spec = resolveModelSpecFromCatalogs({ providerName: "relay", modelId: "route/kimi-k3.2-flash" }, getPiAiCatalogIndex());
+		assert.equal(spec?.contextWindow, 1048576);
+		assert.equal(spec?.images, true);
+		assert.equal(spec?.reasoning, true);
+		assert.equal(JSON.parse(readFileSync(join(overlayDir, PI_AI_CATALOG_MANIFEST_FILE_NAME), "utf8")).source.packageVersion, "1.11.0");
+		writeOverlay(overlayDir, catalog.readBuiltinPiAiCatalogVersion());
+		invalidatePiAiCatalogIndex();
+		assert.ok(getPiAiCatalogIndex().byProviderId.get("demo")?.has("overlay-only"));
+	} finally {
+		setPiAiCatalogUserDataDir(undefined);
+		rmSync(overlayDir, { recursive: true, force: true });
+	}
+});
+
 test("覆盖层无效（哈希不匹配）时自动落回内置", () => {
 	setPiAiCatalogUserDataDir(undefined);
 	resetPiAiCatalogIndexForTests();

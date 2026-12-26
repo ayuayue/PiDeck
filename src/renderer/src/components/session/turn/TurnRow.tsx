@@ -11,7 +11,7 @@ import { usePauseSessionFollow } from "../../agents/message-scroller-context";
 import { Collapsible, CollapsibleContent } from "../../ui-shadcn/collapsible";
 import { stripMarkdown } from "../SurfaceComponents";
 import { favoriteMessageKey } from "../../favorites/favoriteIdentity";
-import { buildTurnDisplay, hasFoldableContent } from "../timeline/buildTurnDisplay";
+import { buildTurnDisplay, hasFoldableContent, shouldShowReplyLoading } from "../timeline/buildTurnDisplay";
 import { groupTurnProcess, lastProcessGroup } from "../timeline/groupTurnProcess";
 import { sameTurnDisplayItem, sameTurnProcessNode } from "../timeline/structureReuse";
 import { useLazyValue, useReusedList } from "../../../lib/hooks/use-render-reuse";
@@ -93,8 +93,6 @@ export type TurnRowProps = {
 	favoritedMessageKeys?: ReadonlySet<string>;
 	/** 历史进行中（本轮回复编辑/删除时，动作栏替换为 spinner；重发/fork 归用户气泡）。 */
 	pendingHistoryMutation?: PendingHistoryMutation | null;
-	/** 发送后、首个助手骨架到达前：在行头下方显示与历史读盘 / ACP 恢复统一的等待动画。 */
-	awaitingReply?: boolean;
 };
 
 export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
@@ -379,8 +377,8 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 回看历史轮用的是哪个模型只关心定论，故与固定耗时（showDuration 的非 live 分支）同一时机出现。
 	const showTurnModel = !isRunLive && Boolean(turnModel);
 
-	// 本轮没有任何可渲染内容时不输出空容器
-	if (displayItems.length === 0 && allImages.length === 0) return null;
+	const showReplyLoading = allImages.length === 0 && shouldShowReplyLoading(displayItems, isRunLive, liveInterimId);
+	if (!showReplyLoading && displayItems.length === 0 && allImages.length === 0) return null;
 
 	const startEditing = () => {
 		// 只加载编辑目标自身的正文；mergedText 聚合了中间回复，当初值会在原样保存时把
@@ -413,7 +411,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 				{/* 行头：头像 + Pi/DSH 署名 + 时间。耗时与本轮模型名都不放行头——回复生成时用户视线在底部，
 				    统一显示在 turn 尾部（见底部耗时行），不用翻回开头看跑了多久、用的是哪个模型。 */}
 				<TurnAuthorHeader backend={props.backend} acpToolId={props.acpToolId} endedAt={run.endedAt} />
-				{props.awaitingReply && <SessionReplyLoading />}
+				{showReplyLoading && <SessionReplyLoading />}
 
 				{/* 执行过程折叠栏：中间内容（思考/工具/中间回答）统一收进容器，
 				    由 stepsVisible 整体控制显隐；最终回答在容器外常驻。
@@ -536,7 +534,6 @@ function turnRowPropsEqual(prev: TurnRowProps, next: TurnRowProps): boolean {
 		prev.favoritedMessageKeys === next.favoritedMessageKeys &&
 		// pending 翻转必须重渲染：否则 spinner 永不出现（pending 是唯一会变的对象引用）。
 		prev.pendingHistoryMutation === next.pendingHistoryMutation &&
-		prev.awaitingReply === next.awaitingReply &&
 		prev.onOpenFile === next.onOpenFile
 	);
 }

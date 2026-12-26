@@ -286,11 +286,11 @@ function useNowTick(enabled: boolean, intervalMs = 1000): number {
  * 状态条尾部的事实后缀：已运行时长 / 重试倒计时 / 上下文压力。
  *
  * 单独成叶子组件是有意为之：倒计时每秒变了它才重渲染，父级（ReasoningText +
- * 功能提示轮播）不受影响——流式正文 50ms 刷新与读秒互不干扰。后缀全是可测量的量，
+ * 功能提示）不受影响——流式正文 50ms 刷新与读秒互不干扰。后缀全是可测量的量，
  * 不参与状态判定（无数据就不渲染某一段，不补味）。
  *
  * 本轮已用时间也在这里：2026-10 用户反馈 TurnRow 末尾单独挂一个实时秒表「有点突兀」，
- * 遂与「正在执行命令…」收进同一行、竖线分隔。为保证同一个数字只出现一次，TurnRow 末尾
+ * 遂与「正在执行命令…」收进同一行。为保证同一个数字只出现一次，TurnRow 末尾
  * 改为只在本轮结束后显示固定耗时，实时值全轮只有这一处（口径见 statusFacts 注释）。
  *
  * `aria-hidden`：ReasoningText 已经用 `role="status" aria-live="polite"` 播报当前
@@ -322,19 +322,18 @@ function StatusSuffix(props: {
 	// Pi 阶段快照优先于 timeline run 的估算时间：启动空会话也从真实激活时刻计时。
 	const elapsed = activity ? Math.max(0, now - activity.totalStartedAt) : elapsedRunMs(runStartedAt, now, runFrozenAt);
 	if (elapsed !== undefined && elapsed >= 1_000) {
-		facts.push({ text: t(activity ? "agent.loading.totalElapsed" : "agent.loading.elapsed", { duration: formatElapsed(elapsed) }), hint: activity ? t("agent.loading.hint.totalElapsed") : t("agent.loading.hint.elapsed") });
+		const phaseElapsed = activity ? now - activity.phaseStartedAt : 0;
+		const hint = activity ? t("agent.loading.hint.totalElapsed") : t("agent.loading.hint.elapsed");
+		facts.push({
+			text: formatElapsed(elapsed),
+			hint: phaseElapsed >= 1_000 ? [hint, t("agent.loading.phaseElapsed", { duration: formatElapsed(phaseElapsed) })].join(" · ") : hint,
+		});
 	}
-	if (activity) {
-		const phaseElapsed = Math.max(0, now - activity.phaseStartedAt);
-		if (phaseElapsed >= 1_000) {
-			facts.push({ text: t("agent.loading.phaseElapsed", { duration: formatElapsed(phaseElapsed) }), hint: t("agent.loading.hint.phaseElapsed") });
-		}
-		if (isAgentActivityStalled(activity, now)) {
-			facts.push({
-				text: t("agent.loading.stallNotice"),
-				hint: t("agent.loading.hint.stallNotice", { seconds: Math.round(AGENT_ACTIVITY_STALL_WARNING_MS / 1_000) }),
-			});
-		}
+	if (activity && isAgentActivityStalled(activity, now)) {
+		facts.push({
+			text: t("agent.loading.stallNotice"),
+			hint: t("agent.loading.hint.stallNotice", { seconds: Math.round(AGENT_ACTIVITY_STALL_WARNING_MS / 1_000) }),
+		});
 	}
 
 	// 倒计时到 0 就不再显示：那一下重试已经在飞了，“0 秒后”是句废话。
@@ -354,10 +353,8 @@ function StatusSuffix(props: {
 	}
 
 	if (facts.length === 0) return null;
-	// 每段自带竖线分隔（CSS .responding-fact），与右侧功能提示的分隔线同规格：
-	// 行内是「正在执行命令… | 已运行 12s | 3 秒后 | 上下文 82% | 提示」一串事实。
 	return (
-		<span className="responding-suffix motion-safe:animate-pideck-step-in" aria-hidden="true">
+		<span className="responding-suffix text-control leading-6" aria-hidden="true">
 			{facts.map((fact, index) => (
 				<span key={index} className="responding-fact" title={fact.hint}>
 					{fact.text}
@@ -432,30 +429,23 @@ export function RespondingIndicator(props: {
 	}, [activityPhase, kind, executingToolName, retryAttempt, retryMaxAttempts]);
 
 	return (
-		// 光学对齐：mx-px 抵消卡片 1px 边框，使左右内容缘与卡片内文字同列；
-		// 不加垂直 padding，行高与下方 8px widget 间距保持和卡片之间一致的视觉节奏。
+		// 补齐下方卡片的 1px 边框，图标、标题和右侧操作沿用待办行的列宽。
 		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base mx-px px-3" data-kind={kind}>
-			{/* key=kind：状态切换时从该组短语第一条重新轮播，避免旧组下标错位；
-			   指示器用 Loader dots（三点跳动，bg-current 跟随状态色），
-			   不用官方默认的 ascii 终端字符；文字放大到 text-base */}
+			{/* 切换阶段时从新组的第一条短语开始。 */}
 			<ReasoningText
 				key={kind}
 				phrases={phrases}
 				variant="swap"
 				interval={1800}
 				indicator={
-					// 与卡片行 14px 图标同槽位；九点缩到 12px，墨迹宽高与 lucide 图标 optically 对齐
 					<span className="inline-flex size-3.5 shrink-0 items-center justify-center">
-						<Loader variant="dot-matrix" size={12} speed={1.1} label={t("agent.loading.aria")} />
+						<Loader variant="dot-matrix" size={11} className="text-current" speed={1.1} label={t("agent.loading.aria")} />
 					</span>
 				}
 				// 窄列收缩但最后让位（优先级见 timeline.css .responding-status）
-				className="responding-status leading-4"
-				// 字号用官方默认（text-sm）：实测语义 token 缩放的观感不如官方字阶，保持官方原样
+				className="responding-status text-control leading-6"
 			/>
 			<StatusSuffix activity={props.activity} retry={retry} contextPercent={props.contextPercent} runStartedAt={props.runStartedAt} runFrozenAt={props.runFrozenAt} />
-			{/* 功能提示轮播：等待期是用户的注意力空档，用它曝光「没有可见入口」的能力
-			    （命令面板、划选引用、排队发送…）。内容与收录规则见 RespondingTips.tsx / sessionFeatureTips.ts。 */}
 			<RespondingTips />
 		</div>
 	);

@@ -3,7 +3,7 @@
  *
  * 打包态 resources 目录只读（Program Files 权限 / 签名校验），无法原地覆盖，
  * 因此把 GitHub 拉取的新目录写入 userData 覆盖层（pi-ai-catalog.json + manifest），
- * piAiBuiltinCatalog 读取时覆盖层优先、内置兜底。
+ * piAiBuiltinCatalog 读取时选校验通过的较新目录，同版优先覆盖层。
  *
  * 安全底线：任何写入都「先校验后原子替换」（manifest sha256 + entryCount 校验通过，
  * tmp 写入 + rename）；下载/校验/写入任意一环失败都不会破坏当前生效目录；
@@ -15,7 +15,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PI_AI_CATALOG_FILE_NAME, PI_AI_CATALOG_MANIFEST_FILE_NAME, PI_AI_CATALOG_SCHEMA_VERSION, invalidatePiAiCatalogIndex, parsePiAiCatalogArtifact, resolveBuiltinPiAiCatalogArtifactPaths } from "./piAiBuiltinCatalog";
+import { PI_AI_CATALOG_FILE_NAME, PI_AI_CATALOG_MANIFEST_FILE_NAME, PI_AI_CATALOG_SCHEMA_VERSION, invalidatePiAiCatalogIndex, manifestPackageVersion, parsePiAiCatalogArtifact, resolveBuiltinPiAiCatalogArtifactPaths, resolvePiAiCatalogArtifactCandidates } from "./piAiBuiltinCatalog";
 import { compareSemver, generatePiAiCatalogFromFiles, type CatalogSourceFile } from "./piAiCatalogGenerate";
 import type { CatalogArtifactSourceStatus, CatalogCheckResult, CatalogUpdateResult, CatalogUpdateStatus } from "../../shared/types/catalog";
 import type { UpdateSourceId } from "../../shared/types/settings";
@@ -61,26 +61,6 @@ function sourceBaseUrls(branch: string, source: CatalogSourceId): { id: CatalogS
 	const build = (file: string, id: CatalogSourceId) => (id === "atomgit" ? atomGitContentsApiUrl(file, branch) : gitHubRawFileUrl(file, branch));
 	const order: CatalogSourceId[] = source === "github" ? ["github", "atomgit"] : ["atomgit", "github"];
 	return order.map((id) => ({ id, catalog: build(catalogFile, id), manifest: build(manifestFile, id) }));
-}
-
-/**
- * 从 manifest 原始文本读取 source.packageVersion；解析失败返回 null。
- * 版本号只做展示与比对，不做校验强依赖（强校验由 parsePiAiCatalogArtifact 承担）。
- */
-function manifestPackageVersion(manifestRaw: string): string | null {
-	try {
-		const parsed: unknown = JSON.parse(manifestRaw);
-		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-			const source = (parsed as Record<string, unknown>).source;
-			if (source && typeof source === "object" && !Array.isArray(source)) {
-				const version = (source as Record<string, unknown>).packageVersion;
-				if (typeof version === "string" && version.length > 0) return version;
-			}
-		}
-		return null;
-	} catch {
-		return null;
-	}
 }
 
 /**
@@ -193,18 +173,17 @@ export class PiAiCatalogUpdater {
 		return join(this.userDataDir, PI_AI_CATALOG_FILE_NAME);
 	}
 
-	/**
-	 * 当前生效目录文件路径（覆盖层校验通过优先，否则内置 resources），供「打开文件」查看内容。
-	 * 两层都不存在/无效时返回 null（此时内置也损坏，属异常态）。
-	 */
-	resolveEffectiveCatalogPath(): string | null {
-		const overlay = sourceStatusFromDir(this.userDataDir);
-		if (overlay) return this.catalogPath();
-		const builtinPaths = resolveBuiltinPiAiCatalogArtifactPaths();
-		if (builtinPaths && sourceStatusFromFiles(builtinPaths.catalogPath, builtinPaths.manifestPath)) {
-			return builtinPaths.catalogPath;
+	/** 打开文件和防降级检查与模型补全使用相同的候选顺序和完整性校验。 */
+	private effectiveCatalog() {
+		for (const { catalogPath, manifestPath } of resolvePiAiCatalogArtifactCandidates(this.userDataDir)) {
+			const status = sourceStatusFromFiles(catalogPath, manifestPath);
+			if (status) return { catalogPath, packageVersion: status.packageVersion };
 		}
 		return null;
+	}
+
+	resolveEffectiveCatalogPath(): string | null {
+		return this.effectiveCatalog()?.catalogPath ?? null;
 	}
 
 	private manifestPath(): string {
@@ -339,10 +318,8 @@ export class PiAiCatalogUpdater {
 		return { ok: true, updated: true };
 	}
 
-	/** 当前生效目录版本（覆盖层优先，否则内置）；无有效目录为 null。 */
 	private getEffectiveVersion(): string | null {
-		const status = this.getStatus();
-		return status.overlay?.packageVersion ?? status.builtin?.packageVersion ?? null;
+		return this.effectiveCatalog()?.packageVersion ?? null;
 	}
 
 	/** 解析 npm 包 latest 版本号；所有源失败返回 null（不抛，交由调用方回退）。 */
@@ -472,8 +449,7 @@ export class PiAiCatalogUpdater {
 		if (remoteVersion === null) {
 			return { ok: false, code: "validation", message: "remote manifest has no valid packageVersion" };
 		}
-		const status = this.getStatus();
-		const localVersion = status.overlay?.packageVersion ?? status.builtin?.packageVersion ?? null;
+		const localVersion = this.getEffectiveVersion();
 		const hasUpdate = localVersion ? compareSemver(remoteVersion, localVersion) > 0 : true;
 		return { ok: true, remoteVersion, localVersion, hasUpdate };
 	}

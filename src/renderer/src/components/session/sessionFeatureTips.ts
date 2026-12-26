@@ -2,15 +2,11 @@ import type { ShortcutId } from "../../../../shared/shortcuts";
 import type { TranslationKey } from "../../i18n/rendererCopy.zh-CN";
 
 /**
- * 流式响应指示器（RespondingIndicator）右侧轮播的功能提示清单。
- *
- * 存在的理由：PiDeck 有大量「没有可见入口、只能靠已经知道」的能力（命令面板、划选引用、
- * 排队/并行发送、右缘面板、会话导出…）。等待 AI 回复是用户注意力最集中、又无事可做的空档，
- * 状态条右侧是这段时间唯一闲置的位置——用它轮播提示，曝光成本最低。
+ * 回复状态旁的灯泡提示清单，供用户按需了解命令面板、划选引用、排队发送等操作。
  *
  * 收录规则（写入前逐条核实）：
  *  1. 只放**当前代码里确认存在**的入口——写错的提示比没有提示更糟（用户会去找一个不存在的按钮）；
- *  2. 一句话说得清，且短到不会被截断（指示器是单行 nowrap，长度契约见 tests/sessionFeatureTips.test.mjs）；
+ *  2. 一句话说得清（长度契约见 tests/sessionFeatureTips.test.mjs）；
  *  3. 键位不写死：只填 shortcutId，实际键位由 RespondingTips 组件按生效绑定渲染。
  *
  * 本文件刻意保持为**纯数据模块**（无 React / 无别名 import），使 Node 测试可以直接加载它校验文案契约。
