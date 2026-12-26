@@ -44,7 +44,7 @@ import { registerPiAuthIpc } from "../../ipc/piAuthIpc";
 import { registerEnhanceIpc } from "../../ipc/enhanceIpc";
 import { registerPromptSuggestionIpc } from "../../ipc/promptSuggestionIpc";
 import type { QuitCleanupRegistry } from "../../lifecycle/QuitCleanupRegistry";
-import type { AcpSessionConfigOption } from "../../../shared/types/acp";
+import type { AcpSessionConfigOption, AcpToolConfig } from "../../../shared/types/acp";
 import type { UpdateChannel } from "../../../shared/types/app";
 
 /**
@@ -58,7 +58,7 @@ export interface AgentsStackContext {
 	readonly acpAgentManager: AcpAgentManager;
 	readonly agentInvokeService: AgentInvokeService | null;
 	readonly agentProfileStore: AgentProfileStore | null;
-	readonly annotateAcpConfigOptions: (options: AcpSessionConfigOption[] | undefined) => AcpSessionConfigOption[] | undefined;
+	readonly annotateAcpConfigOptions: (options: AcpSessionConfigOption[] | undefined, tool?: Pick<AcpToolConfig, "command" | "args"> | null) => AcpSessionConfigOption[] | undefined;
 	readonly appLogger: AppLogger;
 	readonly automationRunCoordinator: AutomationRunCoordinator | null;
 	readonly automationScheduler: AutomationScheduler | null;
@@ -171,8 +171,8 @@ export function registerAgentsStack(ctx: AgentsStackContext): void {
 		getSessionManager: () =>
 			acpAgentManager
 				? {
-						getSessionConfigOptions: (agentId) => annotateAcpConfigOptions(acpAgentManager?.getSessionConfigOptions(agentId)),
-						applyConfigOption: async (agentId, optionId, value) => annotateAcpConfigOptions(await acpAgentManager?.applyConfigOption(agentId, optionId, value)) ?? [],
+						getSessionConfigOptions: (agentId) => annotateAcpConfigOptions(acpAgentManager?.getSessionConfigOptions(agentId), acpAgentManager?.getTool(agentId)),
+						applyConfigOption: async (agentId, optionId, value) => annotateAcpConfigOptions(await acpAgentManager?.applyConfigOption(agentId, optionId, value), acpAgentManager?.getTool(agentId)) ?? [],
 					}
 				: undefined,
 		// 生命周期命令编排惰性取 piLocator:注册时(2361 行附近)它尚未实例化(3484 行)。

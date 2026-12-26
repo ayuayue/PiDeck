@@ -27,7 +27,7 @@ export function createWebRuntimeDeps(ctx: WebServiceContext) {
 		const agentId = acpAgentIdForSession(sessionId);
 		if (!agentId) return [];
 		try {
-			return annotateAcpConfig(getAcpAgentManager().getSessionConfigOptions(agentId)) ?? [];
+			return annotateAcpConfig(getAcpAgentManager().getSessionConfigOptions(agentId), getAcpAgentManager().getTool(agentId)) ?? [];
 		} catch {
 			return [];
 		}
@@ -176,7 +176,7 @@ export function createWebRuntimeDeps(ctx: WebServiceContext) {
 			const current = getAcpAgentManager().getSessionConfigOptions(agentId);
 			const option = current?.find((item) => item.id === optionId);
 			const coerced = option?.type === "boolean" ? value === true || value === "true" : value;
-			return annotateAcpConfig(await getAcpAgentManager().applyConfigOption(agentId, optionId, coerced)) ?? [];
+			return annotateAcpConfig(await getAcpAgentManager().applyConfigOption(agentId, optionId, coerced), getAcpAgentManager().getTool(agentId)) ?? [];
 		},
 	} satisfies Partial<WebServiceDependencies>;
 }

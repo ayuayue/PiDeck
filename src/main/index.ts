@@ -810,7 +810,7 @@ let dshAgentManager: DshAgentManager;
 /** DSH 实时 RPC 日志广播器（80ms 节流批量推送，观看登记由 rpcLogsSetWatching 驱动）。 */
 let rpcLogLiveBroadcaster: RpcLogLiveBroadcaster;
 let acpAgentManager: AcpAgentManager;
-/** ACP 模型倍率注解：读本机 magpie 缓存（缺省空表），查询/下发/推送三个出口共用同一份。 */
+/** ACP 模型倍率注解：读本机 magpie 缓存（缺省空表），仅对 WorkBuddy/CodeBuddy 系工具生效；查询/下发/推送三个出口共用同一份。 */
 const annotateAcpConfigOptions = createAcpModelRateAnnotator();
 /** 生图 blob 存储的延迟引用：imagegen 初始化在另一装配段，ACP 图片物化经此取实例（未初始化时物化退化为保留 data）。 */
 let acpImageBlobStore: ImageBlobStore | null = null;

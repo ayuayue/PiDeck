@@ -6,9 +6,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { parseMagpieProviderRates, annotateAcpModelRates, annotateAcpLockedOptions, createMagpieRateSource } = loadTsCommonJs("src/main/acp/acpModelRates.ts");
+const { parseMagpieProviderRates, annotateAcpModelRates, annotateAcpLockedOptions, createMagpieRateSource, createAcpModelRateAnnotator } = loadTsCommonJs("src/main/acp/acpModelRates.ts");
 const { readAcpLockedReason } = loadTsCommonJs("src/main/acp/acpProtocol.ts");
+const { supportsAcpModelRates } = loadTsCommonJs("src/shared/acpToolPresets.ts");
 const plain = (value) => JSON.parse(JSON.stringify(value));
+const CODEBUDDY_TOOL = { command: "npx", args: ["-y", "@tencent-ai/codebuddy-code", "--acp"], name: "CodeBuddy" };
+const ANTIGRAVITY_TOOL = { command: "agy", args: ["acp"], name: "Google Antigravity" };
 
 const PROVIDERS = [
 	{
@@ -38,6 +41,59 @@ test("裸模型名只在唯一时才可用于匹配，重名记 null", () => {
 	assert.equal(catalogue.bare.get("glm-5.3"), null, "两个 provider 都有 glm-5.3：不猜");
 });
 
+test("倍率只对 WorkBuddy/CodeBuddy 系工具生效：Antigravity 等 ACP agent 即使模型同名也不标", () => {
+	assert.equal(supportsAcpModelRates(CODEBUDDY_TOOL), true, "npx 拉起的 CodeBuddy 按参数命中");
+	assert.equal(supportsAcpModelRates({ command: "codebuddy", args: ["--acp"] }), true, "本地 codebuddy 命令命中");
+	assert.equal(supportsAcpModelRates({ command: "workbuddy", args: ["acp"] }), true, "WorkBuddy 系命中");
+	assert.equal(supportsAcpModelRates(ANTIGRAVITY_TOOL), false);
+	assert.equal(supportsAcpModelRates({ command: "gemini", args: ["--acp"] }), false);
+	assert.equal(supportsAcpModelRates({ command: "my-cli", args: ["--acp"], name: "CodeBuddy" }), false, "只看命令/参数，显示名可改不算数");
+	assert.equal(supportsAcpModelRates(undefined), false);
+
+	const catalogue = parseMagpieProviderRates([
+		{
+			id: "workbuddy-ai",
+			models: [
+				{ id: "gemini-4-neon", name: "Gemini 4 Neon", rate: 1.55 },
+				{ id: "gemini-4-carbon", name: "Gemini 4 Carbon", rate: 1.99 },
+			],
+		},
+	]);
+	const options = [
+		{
+			id: "model",
+			name: "Model",
+			category: "model",
+			type: "select",
+			currentValue: "gemini-4-neon",
+			options: [
+				{ value: "gemini-4-neon", name: "Gemini 4 Neon" },
+				{ value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+				{ value: "Orchestrator (Neon)", name: "Orchestrator (Neon)" },
+			],
+		},
+	];
+	const untouched = annotateAcpModelRates(options, ANTIGRAVITY_TOOL, catalogue);
+	assert.equal(untouched, options, "非倍率工具原样返回（不复制、不挂 rate）");
+	assert.equal(
+		untouched[0].options.some((item) => "rate" in item),
+		false,
+	);
+	const codebuddy = annotateAcpModelRates(options, CODEBUDDY_TOOL, catalogue);
+	assert.deepEqual(plain(codebuddy[0].options[0].rate), { rate: 1.55 });
+	assert.deepEqual(plain(codebuddy[0].options[1].rate), { rate: 1.99 });
+
+	let reads = 0;
+	const annotate = createAcpModelRateAnnotator(() => {
+		reads += 1;
+		return catalogue;
+	});
+	annotate(options, ANTIGRAVITY_TOOL);
+	assert.equal(reads, 0, "非倍率工具不读 magpie 缓存");
+	assert.deepEqual(plain(annotate(options, CODEBUDDY_TOOL)[0].options[0].rate), { rate: 1.55 });
+	assert.equal(reads, 1);
+});
+
 test("注解只动 model 选项，值按 provider/model 精确匹配；不修改原数组", () => {
 	const options = [
 		{
@@ -54,7 +110,7 @@ test("注解只动 model 选项，值按 provider/model 精确匹配；不修改
 		},
 		{ id: "mode", name: "Mode", category: "mode", type: "select", options: [{ value: "codebuddy/glm-5.3", name: "Same value" }] },
 	];
-	const annotated = annotateAcpModelRates(options, parseMagpieProviderRates(PROVIDERS));
+	const annotated = annotateAcpModelRates(options, CODEBUDDY_TOOL, parseMagpieProviderRates(PROVIDERS));
 	assert.deepEqual(plain(annotated[0].options[0].rate), { rate: 0.69 });
 	assert.deepEqual(plain(annotated[0].options[1].rate), { rate: 0, free: true });
 	assert.equal(annotated[0].options[2].rate, undefined, "路由组/未知模型不挂倍率");
@@ -64,7 +120,7 @@ test("注解只动 model 选项，值按 provider/model 精确匹配；不修改
 
 test("分组选项的每个取值同样注解", () => {
 	const options = [{ id: "model", name: "Model", category: "model", type: "select", options: [{ group: "codebuddy", name: "CodeBuddy", options: [{ value: "codebuddy/glm-5.3", name: "GLM-5.3" }] }] }];
-	const annotated = annotateAcpModelRates(options, parseMagpieProviderRates(PROVIDERS));
+	const annotated = annotateAcpModelRates(options, CODEBUDDY_TOOL, parseMagpieProviderRates(PROVIDERS));
 	assert.deepEqual(plain(annotated[0].options[0].options[0].rate), { rate: 0.69 });
 });
 

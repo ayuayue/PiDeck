@@ -101,7 +101,7 @@ export function startAcpAgents(ctx: AcpAgentsContext): void {
 		// 渲染层按 agentId 隔离(旧 agent 迟到事件写旧 atom,不再被读)。
 		onConfigOptionsChanged: (tab, options) => {
 			const mainWindow = getMainWindow();
-			if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ipcChannels.acpSessionConfigChanged, { agentId: tab.id, options: annotateAcpConfigOptions(options) ?? [] });
+			if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(ipcChannels.acpSessionConfigChanged, { agentId: tab.id, options: annotateAcpConfigOptions(options, acpAgentManager.getTool(tab.id)) ?? [] });
 		},
 		// 图片物化落盘：ACP 消息里的 base64 图复用生图 blob 存储（ref 形态回填消息；
 		// imagegen 装配在另一段完成，经模块级 ref 延迟取实例）。

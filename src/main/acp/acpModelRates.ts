@@ -10,6 +10,8 @@
  *   ~/.config/magpie/plugin-providers.json      （插件 provider 定义，含 rate/rateWas/free）
  *   ~/.cache/magpie/providers-state.json        （magpie 运行时缓存，同字段）
  * 文件不存在/损坏一律空表（fail-open）：ACP 模型列表退化为 agent 原样，不报错。
+ * 只对 WorkBuddy / CodeBuddy 系 ACP 工具注解（supportsAcpModelRates）：其他 ACP agent
+ * 没有这套 credits 倍率，模型 id 同名（如 Antigravity 的 gemini-4-neon）也不得误标。
  *
  * 为什么读 magpie 而不直接问 WorkBuddy：倍率来自 WorkBuddy /v3/config 的 credits，
  * 需要账号 access token 和一整套 WorkBuddy 客户端头签名（见插件 vendor 的 sign()）。
@@ -19,8 +21,11 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readFileSync, statSync } from "node:fs";
-import type { AcpModelRate, AcpSessionConfigOption } from "../../shared/types/acp";
+import type { AcpModelRate, AcpSessionConfigOption, AcpToolConfig } from "../../shared/types/acp";
+import { supportsAcpModelRates } from "../../shared/acpToolPresets";
 import { readAcpLockedReason } from "./acpProtocol";
+
+type AcpModelRateTool = Pick<AcpToolConfig, "command" | "args">;
 
 type RateMap = Map<string, AcpModelRate>;
 export type AcpModelRateCatalogue = { exact: RateMap; bare: Map<string, AcpModelRate | null> };
@@ -110,9 +115,10 @@ function rateFor(value: string, catalogue: AcpModelRateCatalogue): AcpModelRate 
 /**
  * 给模型选择项挂 rate（PiDeck 扩展字段，不是 ACP wire 字段）。
  * 只动 category/id 为 model 的选项；其他选项即使值碰巧相同也不标倍率。
+ * 只对 WorkBuddy / CodeBuddy 系工具生效：其他 ACP agent 的模型一律原样返回，不按同名猜倍率。
  */
-export function annotateAcpModelRates(options: AcpSessionConfigOption[] | undefined, catalogue: AcpModelRateCatalogue): AcpSessionConfigOption[] | undefined {
-	if (!options?.length) return options;
+export function annotateAcpModelRates(options: AcpSessionConfigOption[] | undefined, tool: AcpModelRateTool | null | undefined, catalogue: AcpModelRateCatalogue): AcpSessionConfigOption[] | undefined {
+	if (!options?.length || !supportsAcpModelRates(tool)) return options;
 	return options.map((option) => {
 		if (option.category?.toLowerCase() !== "model" && option.id.toLowerCase() !== "model") return option;
 		if (!Array.isArray(option.options)) return option;
@@ -157,5 +163,9 @@ export function annotateAcpLockedOptions(options: AcpSessionConfigOption[] | und
 
 /** 装配用：一次读取（缓存）+ 注解，main/index 把它同时接给查询/下发/推送三个出口。 */
 export function createAcpModelRateAnnotator(source: () => AcpModelRateCatalogue = createMagpieRateSource()) {
-	return (options: AcpSessionConfigOption[] | undefined): AcpSessionConfigOption[] | undefined => annotateAcpLockedOptions(annotateAcpModelRates(options, source()));
+	return (options: AcpSessionConfigOption[] | undefined, tool?: AcpModelRateTool | null): AcpSessionConfigOption[] | undefined => {
+		// 非 WorkBuddy/CodeBuddy 工具不读 magpie 缓存，直接只做锁定原因映射。
+		const rates = supportsAcpModelRates(tool) ? source() : EMPTY;
+		return annotateAcpLockedOptions(annotateAcpModelRates(options, tool, rates));
+	};
 }

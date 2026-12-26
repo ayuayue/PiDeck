@@ -161,3 +161,16 @@ export function isAntigravityAcpCommand(command: string): boolean {
 export function supportsAcpToolUsage(tool: { command: string } | null | undefined): boolean {
 	return tool != null && isAntigravityAcpCommand(tool.command);
 }
+
+/**
+ * 判断 ACP 工具是否属于 WorkBuddy / CodeBuddy 系（模型 credits 倍率只对这系成立）。
+ *
+ * 倍率来自 magpie 的 WorkBuddy credits 缓存（codebuddy-import 插件），其他 ACP agent
+ * （Antigravity、Gemini、Claude、Codex 等）没有这套倍率——模型 id 同名也不能套。
+ * 与 AcpToolConfig 没有 presetId 的现状一致：只看命令与启动参数，不看用户可改的显示名。
+ */
+export function supportsAcpModelRates(tool: { command: string; args?: readonly string[] } | null | undefined): boolean {
+	if (!tool) return false;
+	const haystack = [tool.command, ...(tool.args ?? [])].join(" ").toLowerCase();
+	return haystack.includes("codebuddy") || haystack.includes("workbuddy");
+}
