@@ -125,6 +125,7 @@ export function RightSidebarLauncher(props: RightSidebarLauncherProps) {
 	const workspaceItems = props.items.filter((item) => item.group === "workspace");
 	const moreItems = props.items.filter((item) => item.group === "more");
 
+	// scroll-ok: bounded —— launcher 只列右侧栏固定注册的面板入口（core/workspace/more 固定枚举），条数有硬上限、不随数据无限增长。
 	return (
 		<div data-testid="right-sidebar-launcher" className="@container flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-bg-page-raised px-4 py-4">
 			<div className="mb-4 flex items-start justify-between gap-2">
