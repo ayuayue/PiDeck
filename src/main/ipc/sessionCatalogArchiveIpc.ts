@@ -47,9 +47,10 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 	 * 远端归档会话永久删除（Phase 5）：main 持有一步式确认状态（sender 绑定/60s/一次性），
 	 * 请求只收 id，执行目标由本机归档索引给出。窗口销毁时撤销该 sender 的待确认请求。
 	 */
+	const isRuntimeBound = (sessionId: string) => Boolean((typeof sessionRuntimeCoordinator.hasBoundRuntime === "function" ? sessionRuntimeCoordinator.hasBoundRuntime(sessionId) : sessionRuntimeCoordinator.getTarget(sessionId)) || sessionRuntimeCoordinator.isActivating(sessionId));
 	const remoteArchivedSessionDelete = createRemoteArchivedSessionDelete({
 		catalog: sessionCatalog,
-		isRuntimeBound: (sessionId) => Boolean(sessionRuntimeCoordinator.getTarget(sessionId) || sessionRuntimeCoordinator.isActivating(sessionId)),
+		isRuntimeBound,
 		deleteRemote: deleteArchivedRemoteSession,
 	});
 	const watchedDeleteSenders = new Set<number>();
@@ -66,6 +67,14 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		return senderId;
 	}
 	const localSessionFilePath = (sessionId: string) => sessionCatalog.getLocalFilePath(sessionId);
+	const hasBoundSubtreeRuntime = (sessionId: string) => {
+		const subtree = typeof sessionCatalog.listSubtreeEntries === "function" ? sessionCatalog.listSubtreeEntries(sessionId) : [];
+		const ids = new Set<string>([sessionId, ...subtree.map((item) => item.id)]);
+		for (const id of ids) {
+			if (isRuntimeBound(id)) return true;
+		}
+		return false;
+	};
 	ipcMain.handle(ipcChannels.sessionsCatalogArchive, async (event, rawSessionId: unknown) => Boolean(await archive(rawSessionId, event.sender)));
 	async function archive(rawSessionId: unknown, sender?: WebContents) {
 		const sessionId = parseSessionId(rawSessionId);
@@ -73,7 +82,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		// DSH 会话归档（G14）：host 目录移入 .pideck-archive（目录移动 + manifest，不销毁数据）。
 		// 运行中的会话不能归档（同 pi：移动文件会破坏 host 对当前写入位置的引用）。
 		if (entry?.backend === "dsh" && entry.dshSessionId && archiveDshSession) {
-			if (sessionRuntimeCoordinator.getTarget(sessionId) || sessionRuntimeCoordinator.isActivating(sessionId)) {
+			if (hasBoundSubtreeRuntime(sessionId)) {
 				throw new Error(mainCopy("session.stopBeforeDelete"));
 			}
 			const cwd = projectStore.get(entry.projectId)?.path ?? "";
@@ -100,7 +109,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 			// 先判后发：运行实例绑定存在时**一个远端命令都不发**（移动正被远端 pi 追加写的文件会把历史写坏）。
 			// 这里给出的是可执行文案（“先停 Agent”）而不是裸码：同一句拒绝就是用户看到的全文，
 			// 稳定码留在日志里（与本机归档的拒绝文案同一机制）。
-			if (sessionRuntimeCoordinator.getTarget(sessionId) || sessionRuntimeCoordinator.isActivating(sessionId)) {
+			if (hasBoundSubtreeRuntime(sessionId)) {
 				void appLogger.warn("session", "Remote session archive refused: runtime still bound", { sessionId, hostId: remoteLocator.hostId, code: REMOTE_SESSION_ARCHIVE_CODES.busy });
 				throw new Error(mainCopy("session.remoteArchiveStopFirst"));
 			}
@@ -127,8 +136,8 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		}
 		const sessionFilePath = localSessionFilePath(sessionId);
 		if (!entry || !sessionFilePath) return false;
-		// 运行中的会话不能归档（同删除）：移动文件会破坏 pi 对当前写入位置的引用。
-		if (sessionRuntimeCoordinator.getTarget(sessionId) || sessionRuntimeCoordinator.isActivating(sessionId)) {
+		// 运行中的会话（含子树成员）不能归档（同删除）：移动文件会破坏 pi 对当前写入位置的引用。
+		if (hasBoundSubtreeRuntime(sessionId)) {
 			throw new Error(mainCopy("session.stopBeforeDelete"));
 		}
 		const archivedPath = await sessionScanner.archive(sessionFilePath);

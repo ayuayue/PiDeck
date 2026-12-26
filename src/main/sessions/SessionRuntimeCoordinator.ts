@@ -301,6 +301,13 @@ export class SessionRuntimeCoordinator {
 		// 与 getAgentId 同口径：回复级错误（Issue #218）的进程仍活着、待用户答问时同样保护。
 		return tab.status === "error" && this.hasPendingUiRequest(canonicalSessionId, agentId);
 	}
+	/** 只读绑定查询（供归档守卫）：含 error 态未关闭会话与待答请求，不触发 reviveTerminalAgent。 */
+	hasBoundRuntime(sessionId: string): boolean {
+		const id = this.canonicalSessionId(sessionId);
+		const agentId = this.agentIdBySession.get(id);
+		if (!agentId) return this.listPendingUiRequests(id).length > 0;
+		return Boolean(this.agents.list().some((tab) => tab.id === agentId && tab.status !== "closed") || this.hasPendingUiRequest(id, agentId));
+	}
 
 	getAgentId(sessionId: string): string | undefined {
 		const canonicalSessionId = this.canonicalSessionId(sessionId);

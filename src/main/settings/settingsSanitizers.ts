@@ -19,3 +19,16 @@ export function sanitizeOptionalRetryCount(value: unknown): number | undefined {
 	const n = Math.floor(value);
 	return n >= 0 && n <= 10 ? n : undefined;
 }
+
+/** 归一化代理白名单（供应商/模型共用）：过滤非字符串、去空白、去重、保留顺序；非数组回落空数组。 */
+export function normalizeProxyList(raw: unknown): string[] {
+	if (!Array.isArray(raw)) return [];
+	const dedup = new Set<string>();
+	for (const item of raw) {
+		if (typeof item !== "string") continue;
+		const trimmed = item.trim();
+		if (!trimmed) continue;
+		dedup.add(trimmed);
+	}
+	return [...dedup];
+}
