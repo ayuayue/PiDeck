@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import type { ProjectFileAccessScope, ProjectFileTarget, WorkspaceContentOpenMode } from "../../../../shared/types";
 import { useChatFileActions } from "../../hooks/useChatFileActions";
+import type { UseFileEditorOutput } from "../../hooks/useFileEditor";
 import type { FileActionTarget, FileOpenLocateAction } from "../../utils/chatFileActions";
 import { FileDiffViewer } from "../app/FileDiffViewer";
 import { FileOpenLocateMenu } from "../app/FileOpenLocateMenu";
@@ -51,9 +52,9 @@ export type WorkbenchContentProps = {
 	onOpenExternalEditorChooser?: (targetPath: string, anchor?: { x: number; y: number }, targetKind?: "project" | "file") => void;
 	/** 只读 tab（项目外文件）确认后解锁编辑：宿主把该 tab 的 allowSave 翻成 true。 */
 	onAllowSaveTab?: (tabId: string) => void;
-	readContent: (path: string | ProjectFileTarget, maxBytes?: number, scope?: ProjectFileAccessScope) => Promise<string>;
+	readContent: UseFileEditorOutput["readEditorFileContent"];
 	readOriginalContent: (target?: ProjectFileTarget) => Promise<string>;
-	saveContent: (path: string | ProjectFileTarget, content: string, scope?: ProjectFileAccessScope) => Promise<void>;
+	saveContent: UseFileEditorOutput["saveEditorFileContent"];
 };
 
 /**

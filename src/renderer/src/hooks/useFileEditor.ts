@@ -1,8 +1,13 @@
 import { projectFileKey } from "../utils/fileTreeLazy";
 import { t as i18nT } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSetAtom } from "jotai";
+import { useSetAtom, useStore } from "jotai";
 import { activeEditorFileAtom } from "../atoms/app-ui-atoms";
+import { projectByIdAtomFamily } from "../atoms/project-atoms";
+import { desktopApi } from "../desktopApi";
+import { remoteProjectFilePorts } from "../services/projectFileService";
+import type { ProjectFileText, ProjectTextSaveReceipt } from "../services/projectServiceContracts";
+import { isRemoteProject } from "../../../shared/projectLocation";
 import type { AgentTab, CommitEntry, GitChangedFile, GitResourceGroupType, Project, ProjectFileAccessScope, ProjectFileTarget } from "../../../shared/types";
 import type { WorkspaceContentOpenMode } from "../../../shared/types/settings";
 import type { DrawerPanel, SessionModifiedFile } from "../components/app/AppParts";
@@ -105,9 +110,9 @@ export interface UseFileEditorOutput {
 	activeTabId: string | null;
 	activeTab: EditorTab | null;
 	editorTabAccessSequenceRef: React.MutableRefObject<number>;
-	readEditorFileContent: (path: string | ProjectFileTarget, maxBytes?: number, scope?: ProjectFileAccessScope) => Promise<string>;
+	readEditorFileContent: (path: string | ProjectFileTarget, maxBytes?: number, scope?: ProjectFileAccessScope) => Promise<string | ProjectFileText>;
 	readEditorOriginalContent: (target?: ProjectFileTarget) => Promise<string>;
-	saveEditorFileContent: (path: string | ProjectFileTarget, content: string, scope?: ProjectFileAccessScope, expectedRevision?: string) => Promise<void>;
+	saveEditorFileContent: (path: string | ProjectFileTarget, content: string, scope?: ProjectFileAccessScope, expectedRevision?: string) => Promise<void | ProjectTextSaveReceipt>;
 	openEditorTab: (path: string | ProjectFileTarget, mode: "view" | "diff", originalContent?: string, modifiedContent?: string, allowSave?: boolean, tabKey?: string, label?: string, preserveDrawer?: boolean, openMode?: EditorTabOpenMode, initialLine?: number, fileAccessScope?: ProjectFileAccessScope) => void;
 	closeEditorTab: (tabId: string) => void;
 	selectEditorTab: (tabId: string) => void;
@@ -245,9 +250,31 @@ export function useFileEditor(input: UseFileEditorInput): UseFileEditorOutput {
 	}, [dismissCleanEditorTabs]);
 
 	// ---- IO callbacks ----
-	const readEditorFileContent = useCallback((path: string | ProjectFileTarget, maxBytes?: number, scope?: ProjectFileAccessScope) => readFileContent(path, maxBytes, scope), [readFileContent]);
+	// 隐藏标签也可能自动保存。按标签自己的项目取远端文本端口，不能跟随焦点项目。
+	const store = useStore();
+	const remoteText = useCallback(
+		(target: string | ProjectFileTarget, scope?: ProjectFileAccessScope) => {
+			if (typeof target === "string" || scope !== undefined) return;
+			const project = store.get(projectByIdAtomFamily(target.projectId));
+			if (project && isRemoteProject(project)) return { target, port: remoteProjectFilePorts(target.projectId, desktopApi) };
+		},
+		[store],
+	);
+	const readEditorFileContent = useCallback<UseFileEditorOutput["readEditorFileContent"]>(
+		(path, maxBytes, scope) => {
+			const remote = remoteText(path, scope);
+			return remote ? remote.port.readText(remote.target, { maxBytes }) : readFileContent(path, maxBytes, scope);
+		},
+		[remoteText, readFileContent],
+	);
 	const readEditorOriginalContent = useCallback((target?: ProjectFileTarget) => (target ? readGitOriginalContent(target) : Promise.resolve("")), [readGitOriginalContent]);
-	const saveEditorFileContent = useCallback((path: string | ProjectFileTarget, content: string, scope?: ProjectFileAccessScope, expectedRevision?: string) => writeFileContent(path, content, scope, expectedRevision), [writeFileContent]);
+	const saveEditorFileContent = useCallback<UseFileEditorOutput["saveEditorFileContent"]>(
+		(path, content, scope, expectedRevision) => {
+			const remote = remoteText(path, scope);
+			return remote ? remote.port.writeText(remote.target, content, expectedRevision) : writeFileContent(path, content, scope, expectedRevision);
+		},
+		[remoteText, writeFileContent],
+	);
 
 	// ---- tab management helpers ----
 	const editorTabTextBytes = (tab: EditorTab) => (tab.originalContent.length + (tab.modifiedContent?.length ?? 0)) * 2;
