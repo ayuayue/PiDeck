@@ -457,10 +457,16 @@ test("remove 卸载插件：先撤权、再删目录、清授权", async () => {
 });
 
 test("服务面板入口：侧栏一行 + 浮层，rail 永远显示活动面板", async () => {
-	// 回归：openDrawerForce("browser") 只切内容、不钉住面板；rail 若只显示 pinned/canRemove，
-	// 就没有归属 tab（用户反馈「直接出来一个页面，但是没有归属 tab」）。
-	const rail = await readFile("src/renderer/src/components/workspace/WorkspaceDrawerRail.tsx", "utf8");
-	assert.match(rail, /\(action\.pinned \?\? false\) \|\| !action\.canRemove \|\| action\.active/);
+	// 强制打开浏览器也要登记一个活动标签，不依赖快捷栏是否固定。
+	const panels = await readFile("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8");
+	assert.ok(panels.includes("const openDrawerForce = useCallback((panel: WorkspaceDrawerPanel) => activateDrawerPanel(panel)"));
+	assert.ok(panels.includes("const nextOpenPanels = id ? ensureOpenPanel(id, panel)"));
+	const { sidebarModel } = await import("./helpers/rightSidebarModel.mjs");
+	const { tabs } = sidebarModel({ drawer: "browser", openPanels: ["files", "browser"], pinnedQuickPanels: [] });
+	assert.deepEqual(
+		tabs.filter((tab) => tab.active).map((tab) => tab.id),
+		["browser"],
+	);
 
 	// presentation:"popover" 的面板在侧栏那一行就地展开，不写 hostPluginPanelAtom（否则会再弹一个对话框）。
 	const dock = await readFile("src/renderer/src/components/plugins/HostPluginDockButtons.tsx", "utf8");

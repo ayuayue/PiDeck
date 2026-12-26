@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sidebarModel } from "./helpers/rightSidebarModel.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const appSource = rendererAppSource;
 const sessionRunControlSource = readFileSync("src/renderer/src/hooks/session/useSessionRunControl.ts", "utf8");
@@ -84,7 +86,21 @@ test("the dev workspace toolbar persists for inactive agents and the empty state
 	assert.match(appSource, /id: "terminal"/);
 	assert.match(appSource, /toolActions=\{sessionToolActions\}/);
 	// files/git/browser 由右侧抽屉活动栏统一承载；Git 仍受设置与项目上下文门控。
-	assert.match(appSource, /<WorkspaceDrawerRail[\s\S]*?id: "files"[\s\S]*?id: "git"[\s\S]*?id: "browser"/);
+	const shell = readFileSync("src/renderer/src/components/workbench/WorkbenchShell.tsx", "utf8");
+	assert.ok(shell.includes("<WorkspaceDrawerRail tabs={drawerTabs}"));
+	assert.ok(shell.includes("buildRightSidebarTabs(rightSidebarInput)"));
+	const { addOpenPanel } = loadTsCommonJs("src/renderer/src/utils/rightSidebarTabs.ts");
+	const openPanels = ["files", "git", "browser", "git"].reduce(addOpenPanel, []);
+	const { tabs } = sidebarModel({ enableGit: true, activeProjectId: "p", openPanels });
+	const empty = sidebarModel({ enableGit: true, openPanels });
+	assert.deepEqual(
+		empty.tabs.map((tab) => tab.id),
+		["files", "browser"],
+	);
+	assert.deepEqual(
+		tabs.map((tab) => tab.id),
+		["files", "git", "browser"],
+	);
 });
 
 test("typing in the current Composer prewarms its runtime once", () => {

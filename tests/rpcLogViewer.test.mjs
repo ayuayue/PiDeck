@@ -17,6 +17,7 @@ import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 import { agentManagerSource } from "./helpers/agentManagerSources.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { sidebarModel } from "./helpers/rightSidebarModel.mjs";
 
 const viewer = readFileSync("src/renderer/src/components/workspace/RpcLogPanel.tsx", "utf8");
 const agentManager = agentManagerSource;
@@ -138,16 +139,17 @@ test("rpc log panel lives in the workspace drawer as a transient panel with rest
 	const panels = readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8");
 	const surface = readFileSync("src/renderer/src/components/workspace/DrawerSurface.tsx", "utf8");
 	const controller = readFileSync("src/renderer/src/hooks/useSidebarController.ts", "utf8");
-	// 面板类型包含 rpcLog；持久化白名单刻意不含它（绑定 agentId，跨重启必然失效）
-	// 联合类型成员顺序不固定（sideTask 追加在 rpcLog 之后）：只要求 rpcLog 是成员之一。
-	assert.match(panels, /export type WorkspaceDrawerPanel =[\s\S]{0,200}?"rpcLog"/);
-	assert.match(panels, /const validPanel = panel === null \|\| validPanels\.includes\(String\(panel\)\);/);
-	assert.doesNotMatch(panels, /const validPanels = \[[^\]]*rpcLog/);
+	const model = loadTsCommonJs("src/renderer/src/utils/rightSidebarTabs.ts");
+	assert.equal(model.isPersistableDrawerPanel("rpcLog"), false);
+	assert.equal(model.isPersistableDrawerPanel("files"), true);
+	const state = model.parseStoredDrawerState(JSON.stringify({ v: 2, openPanels: ["files", "rpcLog"], activePanel: "rpcLog", drawerPinned: false }));
+	assert.deepEqual(Array.from(state.openPanels), ["files"]);
+	assert.notEqual(state.activePanel, "rpcLog");
 	// 打开：记住打开前的面板且不写项目存档
 	assert.match(panels, /if \(drawerRef\.current !== "rpcLog"\)\s*rpcLogPreviousPanelRef\.current = drawerRef\.current;/);
 	// 关闭：还原打开前的面板；closeDrawer 也必须路由到还原（否则会把 null 落到用户的常驻面板选择上）
 	assert.match(panels, /const closeRpcLogPanel = useCallback\(\(\) => \{[\s\S]{0,200}setDrawer\(previous \?\? null\);/);
-	assert.match(panels, /if \(drawerRef\.current === "rpcLog"\) \{\s*closeRpcLogPanel\(\);\s*return;\s*\}/);
+	assert.ok(panels.includes('if (drawerRef.current === "rpcLog") return closeRpcLogPanel();'));
 	// DrawerSurface 有 rpcLog 分支，且不被 files/sessions 的兜底分支吞掉
 	assert.match(surface, /drawer === "rpcLog" && !drawerCollapsed/);
 	assert.match(surface, /<RpcLogPanel agentId=\{rpcLog\.agentId\}/);
@@ -438,12 +440,28 @@ test("logging mirror atom: setLogging 回执落地才写，无变化返回原引
 test("drawer rail gains a gated rpcLog tab: 默认隐藏，开启记录且 agent 存活才显示", () => {
 	// 门控：镜像集合非空 + 目标 agent 仍有活跃 runtime（rpcLogTabTargetAgentId 计算）
 	assert.match(appTsx, /const rpcLogTabTargetAgentId = useMemo\(\(\) => \{/);
-	assert.match(appTsx, /rpcLogTabTargetAgentId[\s\S]{0,120}id: "rpcLog",/);
-	assert.match(appTsx, /label: t\("drawer\.rpcLog"\)/);
-	assert.match(appTsx, /icon: <ScrollText size=\{16\} \/>/);
-	assert.match(appTsx, /active: drawer === "rpcLog"/);
-	// 展开态点击是关闭还原（回到日志打开前的面板），不是清空 drawer
-	assert.match(appTsx, /workspace\.drawer === "rpcLog" && !workspace\.drawerCollapsed[\s\S]{0,80}workspace\.closeRpcLogPanel\(\);/);
+	const shell = readFileSync("src/renderer/src/components/workbench/WorkbenchShell.tsx", "utf8");
+	const inactive = sidebarModel({ drawer: "rpcLog" });
+	assert.equal(
+		inactive.launcher.some((item) => item.id === "rpcLog"),
+		false,
+	);
+	assert.equal(inactive.tabs.length, 0);
+	const actions = [];
+	const options = { rpcLogTabTargetAgentId: "live", onOpenRpcLog: (id) => actions.push(id), onCloseRpcLog: () => actions.push("close") };
+	const idle = sidebarModel(options);
+	assert.equal(idle.tabs.length, 0);
+	const entry = idle.launcher.find((item) => item.id === "rpcLog");
+	assert.equal(entry.label, "drawer.rpcLog");
+	entry.onSelect();
+	const { tabs } = sidebarModel({ ...options, drawer: "rpcLog" });
+	assert.equal(tabs[0].id, "rpcLog");
+	assert.equal(tabs[0].active, true);
+	assert.equal(tabs[0].icon.type, entry.icon.type);
+	tabs[0].onClick();
+	tabs[0].onClose();
+	assert.deepEqual(actions, ["live", "live", "close"]);
+	assert.ok(shell.includes('if (workspace.drawer === "rpcLog" && !workspace.drawerCollapsed) workspace.closeRpcLogPanel();'));
 	// 文案双语同步（TranslationKey 由 zh-CN 推导，en-US 必须同步）
 	assert.match(zhCopy, /"drawer\.rpcLog": "RPC 日志"/);
 	assert.match(enCopy, /"drawer\.rpcLog": "RPC Log"/);
