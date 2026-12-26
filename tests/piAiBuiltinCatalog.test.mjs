@@ -588,7 +588,7 @@ test("真实生成 catalog：1.9.0/1.9.1 的新 provider、新协议与上下架
 	assert.equal(index.byProviderId.get("github-copilot")?.has("kimi-k3"), false);
 	assert.ok(lookupPiAiCatalogEntry(index, "opencode", "deepseek-v4.1-flash-ultra-fast"), "opencode 新上线快档模型");
 
-	// 分类模型条数（当前目录 1.11.0 已扩到 122）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
+	// 分类模型条数（当前目录 1.12.0 仍为 122）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
 	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 122);
 });
 
@@ -653,9 +653,9 @@ test("真实生成 catalog：1.10.0 的 GPT-6.3 Astra 与思考档位收敛已�
 	assert.equal(index.byProviderId.get("openrouter")?.has("openai/gpt-5-pro"), false, "openrouter gpt-5-pro 已下线");
 	assert.equal(index.byProviderId.get("openrouter")?.has("openai/o3"), false, "openrouter o3 已下线");
 	assert.equal(index.byProviderId.get("vercel-ai-gateway")?.has("openai/o3"), false, "vercel o3 已下线");
-	assert.equal(index.entries.filter((entry) => entry.type === "image").length, 90, "当前目录生图条目（1.11.0 已从 88 增到 90）");
+	assert.equal(index.entries.filter((entry) => entry.type === "image").length, 92, "当前目录生图条目（1.12.0 已从 90 增到 92）");
 
-	// 分类模型条数（当前目录 1.11.0 已扩到 122）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
+	// 分类模型条数（当前目录 1.12.0 仍为 122）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
 	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 122);
 });
 
@@ -669,11 +669,11 @@ test("真实生成 catalog：1.11.0 的新模型、上下架与分类/生图扩�
 	const index = getPiAiCatalogIndex();
 	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
 
-	// 条目总数与类型分布
-	assert.equal(rawEntries.length, 1964);
-	assert.equal(rawEntries.filter((entry) => (entry.type ?? "chat") === "chat").length, 1752);
+	// 条目总数与类型分布（1.12.0：1964 → 1981）
+	assert.equal(rawEntries.length, 1981);
+	assert.equal(rawEntries.filter((entry) => (entry.type ?? "chat") === "chat").length, 1767);
 	assert.equal(rawEntries.filter((entry) => entry.type === "classifier").length, 122);
-	assert.equal(rawEntries.filter((entry) => entry.type === "image").length, 90);
+	assert.equal(rawEntries.filter((entry) => entry.type === "image").length, 92);
 
 	// anthropic 新增 Claude Opus 5.6 / Sonnet 5.6：1M 上下文 / 128K 输出，effort 档位 low..max（off/minimal 不提供）。
 	for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
@@ -707,7 +707,7 @@ test("真实生成 catalog：1.11.0 的新模型、上下架与分类/生图扩�
 	assert.deepEqual(clef2?.inputLimits?.images, { maxPerRequest: 32 });
 	assert.equal(clef2?.compat?.imageInput, "images");
 	const openrouterImages = rawEntries.filter((entry) => entry.provider === "openrouter" && entry.type === "image");
-	assert.equal(openrouterImages.length, 79);
+	assert.equal(openrouterImages.length, 81);
 	assert.ok(
 		openrouterImages.some((entry) => entry.id === "meta/muse-image-2" && typeof entry.cost?.imageOutput === "number" && entry.cost.imageOutput > 0),
 		"新 image 条目保留 imageOutput 费率",
@@ -733,6 +733,103 @@ test("真实生成 catalog：1.11.0 的新模型、上下架与分类/生图扩�
 	assert.equal(index.byProviderId.get("google")?.get("gemini-flash-latest")?.thinkingLevelMap?.minimal, null);
 	assert.equal(index.byProviderId.get("openrouter")?.get("~google/gemini-flash-latest")?.thinkingLevelMap?.minimal, "minimal");
 	assert.equal(index.byProviderId.get("radius")?.get("mistral-large-4")?.thinkingLevelMap?.off, null);
+
+	// 协议集合零变化：仍只有 11 个聊天协议 + 7 个非聊天协议（无新增 api），
+	// PROVIDER_API_OPTIONS / baseUrlPath 策略 / NO_MODEL_LIST_APIS / 端点与探针白名单无需改动。
+	const apis = [...new Set(rawEntries.map((entry) => entry.api))].sort();
+	assert.deepEqual(apis, [
+		"anthropic-messages",
+		"azure-openai-responses",
+		"bedrock-converse-stream",
+		"cloudflare-workers-ai-system-one",
+		"google-generative-ai",
+		"google-interactions",
+		"google-vertex",
+		"mistral-conversations",
+		"openai-codex-responses",
+		"openai-completions",
+		"openai-decisions",
+		"openai-responses",
+		"openrouter-chat-images",
+		"openrouter-images",
+		"pi-decision",
+		"pi-image",
+		"pi-messages",
+		"typesafe-system-one",
+	]);
+});
+
+/**
+ * 1.12.0 目录变化（pi-ai 1.11.0 → 1.12.0）：条目 1964 → 1981（chat 1752→1767 /
+ * classifier 122 不变 / image 90→92），新增 40 / 移除 23 / 字段变更 79
+ * （cost 61 / maxTokens 17 / contextWindow 15 / name 2 / input 1 / inputLimits 1 / discount 2），
+ * **`baseUrl` 与 `api` 零变化、新增/下线 host 各 0、协议集合不变**。
+ * 锁的是「PiDeck 会读到的那部分事实」：新模型能力/档位、上下架、radius 新字段。
+ */
+test("真实生成 catalog：1.12.0 的新模型、上下架与 radius 折扣字段已随目录同步", () => {
+	const index = getPiAiCatalogIndex();
+	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
+
+	// 条目总数与类型分布
+	assert.equal(rawEntries.length, 1981);
+	assert.equal(rawEntries.filter((entry) => (entry.type ?? "chat") === "chat").length, 1767);
+	assert.equal(rawEntries.filter((entry) => entry.type === "classifier").length, 122);
+	assert.equal(rawEntries.filter((entry) => entry.type === "image").length, 92);
+
+	// 新增 Claude Opus 5.6 / Sonnet 5.6 的渠道铺开：radius（pi-messages）与 github-copilot。
+	const radiusOpus = index.byProviderId.get("radius")?.get("claude-opus-5-6");
+	assert.equal(radiusOpus?.api, "pi-messages");
+	assert.equal(radiusOpus?.contextWindow, 1000000);
+	assert.equal(radiusOpus?.maxTokens, 128000);
+	assert.equal(radiusOpus?.thinkingLevelMap?.off, null, "off 不提供，不发 none");
+	assert.equal(radiusOpus?.thinkingLevelMap?.max, "max");
+	assert.equal(index.byProviderId.get("github-copilot")?.has("claude-opus-5.6"), true);
+
+	// 新模型：kimi-coding 的 k3.2-flash（1M 上下文 / 1M 输出，off 不提供）、
+	// qwen-token-plan(-cn) 的 qwen4-35b-a3b、opencode/opencode-go 的 subq-savant-1.4/1.5、
+	// fireworks 的 glm-5p4、huggingface 的 Motif-3 / GLM-5.4。
+	const kimiK32 = index.byProviderId.get("kimi-coding")?.get("k3.2-flash");
+	assert.equal(kimiK32?.contextWindow, 1048576);
+	assert.equal(kimiK32?.maxTokens, 1048576);
+	assert.equal(kimiK32?.thinkingLevelMap?.off, null);
+	assert.equal(index.byProviderId.get("qwen-token-plan")?.has("qwen4-35b-a3b"), true);
+	assert.equal(index.byProviderId.get("qwen-token-plan-cn")?.has("qwen4-35b-a3b"), true);
+	assert.equal(index.byProviderId.get("opencode")?.has("subq-savant-1.4"), true);
+	assert.equal(index.byProviderId.get("opencode-go")?.has("subq-savant-1.5"), true);
+
+	// 分类/生图扩面：openrouter 新增 1 条 classifier（subquadratic/subq-snap-1.3，typesafe-system-one）
+	// 与 2 条 image（gemini-nano-banana-3:batch / riverflow-v2.7-pro）；openrouter image 79 → 81。
+	const subqSnap = index.byProviderId.get("openrouter")?.get("subquadratic/subq-snap-1.3");
+	assert.equal(subqSnap?.type, "classifier");
+	assert.equal(subqSnap?.api, "typesafe-system-one");
+	assert.equal(subqSnap?.contextWindow, 393216);
+	const openrouterImages = rawEntries.filter((entry) => entry.provider === "openrouter" && entry.type === "image");
+	assert.equal(openrouterImages.length, 81);
+	assert.ok(openrouterImages.some((entry) => entry.id === "google/gemini-nano-banana-3:batch"));
+	assert.ok(openrouterImages.some((entry) => entry.id === "sourceful/riverflow-v2.7-pro"));
+
+	// 下架：amazon-bedrock 下掉 12 条（含 Claude Haiku 4.5 / Opus 4.5 / Sonnet 4.5、Nova 2 Lite、
+	// Llama 4 Maverick/Scout、Pixtral Large、Palmyra x4/x5），保留 4.6/5.6 代；
+	// openrouter 下掉 inclusionai/ling-3.0-flash、nvidia/nemotron-3-nano-30b-a3b 与旧 classifier tev1-4b-experimental。
+	assert.equal(
+		rawEntries.some((entry) => entry.provider === "amazon-bedrock" && entry.id === "anthropic.claude-haiku-4-5-20251001-v1:0"),
+		false,
+	);
+	assert.equal(
+		rawEntries.some((entry) => entry.provider === "amazon-bedrock" && entry.id === "anthropic.claude-sonnet-4-5-20250929-v1:0"),
+		false,
+	);
+	assert.equal(index.byProviderId.get("openrouter")?.has("inclusionai/ling-3.0-flash"), false);
+	assert.equal(index.byProviderId.get("openrouter")?.has("togethercomputer/tev1-4b-experimental"), false);
+
+	// radius 的限时折扣字段 `discount`（percent / endsAt / listCost）：artifact 原文保留，
+	// PiDeck 运行期条目只收白名单字段（不消费折扣），不得把 cost 替换成 listCost。
+	const discounted = rawEntries.find((entry) => entry.provider === "radius" && entry.id === "mistral-5-flash");
+	assert.equal(discounted?.discount?.percent, 50);
+	assert.equal(discounted?.discount?.endsAt, "2027-01-01T00:00:00Z");
+	assert.deepEqual(discounted?.discount?.listCost, { input: 0.21, output: 0.6, cacheRead: 0.025, cacheWrite: 0 });
+	assert.equal(discounted?.cost?.input, 0.105, "cost 仍是折后现价");
+	assert.equal(index.byProviderId.get("radius")?.get("mistral-5-flash")?.discount, undefined, "运行期条目不收 discount");
 
 	// 协议集合零变化：仍只有 11 个聊天协议 + 7 个非聊天协议（无新增 api），
 	// PROVIDER_API_OPTIONS / baseUrlPath 策略 / NO_MODEL_LIST_APIS / 端点与探针白名单无需改动。

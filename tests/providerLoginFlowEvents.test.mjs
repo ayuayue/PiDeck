@@ -31,6 +31,21 @@ test("授权入口取最新一条：重签发的验证码覆盖旧码", () => {
 	assert.equal(entry.verificationUri, VERIFY_URI);
 });
 
+test("设备码带 verificationUriComplete 时用它打开（pi-ai 1.12.0），缺省回退 verificationUri", () => {
+	// pi-ai 1.12.0 起 device_code 可带 verificationUriComplete（已拼好验证码的链接/二维码地址）。
+	// radius 走这条：verificationUri 仍是不带码的验证页，Complete 才是直接可用的地址。
+	const withComplete = { ...deviceCode("ABCD-1234"), verificationUriComplete: "https://example.test/device?user_code=ABCD-1234" };
+	const entry = flow.pickProviderAuthEntry([withComplete]);
+	assert.equal(entry.verificationUri, "https://example.test/device?user_code=ABCD-1234");
+	assert.equal(flow.authorizationEntryUrl(entry), "https://example.test/device?user_code=ABCD-1234", "打开浏览器也走 Complete");
+	// 没有 Complete（或空串）回退到 verificationUri：kimi-coding / xai 把拼好的地址直接放在 verificationUri。
+	assert.equal(flow.pickProviderAuthEntry([deviceCode("X")]).verificationUri, VERIFY_URI);
+	assert.equal(flow.pickProviderAuthEntry([{ ...deviceCode("X"), verificationUriComplete: "" }]).verificationUri, VERIFY_URI);
+	// 事件原样保留字段，宿主不丢 pi 新加的开关。
+	const flags = flow.pickProviderAuthEntry([{ ...withComplete, openBrowserOnConfirm: false, copyCodeOnConfirm: false }]);
+	assert.equal(flags.verificationUri, "https://example.test/device?user_code=ABCD-1234");
+});
+
 test("只有进度/提示时没有授权入口", () => {
 	assert.equal(flow.pickProviderAuthEntry([progress("waiting"), { type: "info", message: "hi" }]), undefined);
 	assert.equal(flow.pickProviderAuthEntry([]), undefined);

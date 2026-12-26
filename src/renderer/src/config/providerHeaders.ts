@@ -110,7 +110,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 // pi provider 的 api 字段必须使用官方 registry 名称；openai-completions 实际对应 Chat Completions。
 // 不再把历史别名 openai-chat-completions 作为预设暴露，避免测试通过但 pi 会话启动失败。
-// 列表对齐 pi 1.11.0 pi-ai 的 BUILTIN_APIS（不含 image/classifier 专用协议：那些不是聊天协议，
+// 列表对齐 pi 1.12.0 pi-ai 的 BUILTIN_APIS（不含 image/classifier 专用协议：那些不是聊天协议，
 // 混进下拉会让用户给聊天 provider 选到不能聊天的协议）。google-interactions 是 1.9.0 新增的
 // 聊天协议（Google AI Ultra 订阅用它走 `/interactions`，baseUrl 带 /v1beta，与 google-generative-ai 同策略）。
 export const PROVIDER_API_OPTIONS = ["openai-completions", "openai-responses", "openai-codex-responses", "azure-openai-responses", "anthropic-messages", "google-generative-ai", "google-vertex", "google-interactions", "mistral-conversations", "bedrock-converse-stream", "pi-messages"];

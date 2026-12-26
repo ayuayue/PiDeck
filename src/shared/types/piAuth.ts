@@ -51,7 +51,19 @@ export type PiAuthProviderList = {
 export type PiAuthFlowEvent =
 	| { type: "info"; message: string; links?: readonly { url: string; label?: string }[] }
 	| { type: "auth_url"; url: string; instructions?: string }
-	| { type: "device_code"; userCode: string; verificationUri: string; intervalSeconds?: number; expiresInSeconds?: number }
+	| {
+			type: "device_code";
+			userCode: string;
+			verificationUri: string;
+			/** pi-ai 1.12.0 起：已带验证码的授权地址（链接/二维码用），缺省时回退到 `verificationUri`。 */
+			verificationUriComplete?: string;
+			/** pi-ai 1.12.0 起：客户端可否在用户确认后替用户打开浏览器（默认 true）。 */
+			openBrowserOnConfirm?: boolean;
+			/** pi-ai 1.12.0 起：客户端可否在用户确认后把 userCode 拷进剪贴板（默认 true）。 */
+			copyCodeOnConfirm?: boolean;
+			intervalSeconds?: number;
+			expiresInSeconds?: number;
+	  }
 	| { type: "progress"; message: string };
 
 /**
