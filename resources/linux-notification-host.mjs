@@ -892,6 +892,8 @@ export function startLinuxNotificationHost(options = {}) {
 		await client.start(bootTimeoutMs);
 		const info = await client.handshake();
 		if (stopping) return;
+		// 能力探测允许降级，但启动期间断开的总线无法再投递通知。
+		if (client.closedError) throw client.closedError;
 		supportsActions = info.supportsActions;
 		ready = true;
 		emit({ type: "ready", protocolVersion: PROTOCOL_VERSION });

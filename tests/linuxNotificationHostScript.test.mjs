@@ -270,6 +270,10 @@ async function startMockBusServer(options = {}) {
 			return;
 		}
 		if (member === "GetCapabilities") {
+			if (options.disconnectOnCapabilities) {
+				sock.end();
+				return;
+			}
 			if (options.failCapabilities) {
 				sendFrame(sock, { type: 3, headerFields: [[4, "s", "org.freedesktop.DBus.Error.NotSupported"], replySerialHeader, [8, "g", "s"]], bodyText: "capabilities unsupported" });
 			} else {
@@ -623,6 +627,16 @@ test("侧车协议栈：单请求超时隔离、迟到回执忽略、ERROR 回�
 	} finally {
 		await bus.close();
 	}
+});
+
+test("GetCapabilities 期间总线断开时只报告 fatal 并退出，不得误报 ready", { timeout: 10_000 }, async (t) => {
+	const bus = await startMockBusServer({ tcp: true, disconnectOnCapabilities: true });
+	t.after(() => bus.close());
+	const sc = startSidecarInProcess(t, bus.tcpPort);
+	await waitFor(() => sc.events.length > 0, 5000, "startup result after disconnect");
+	assert.deepEqual(bus.mockErrors, []);
+	assert.deepEqual(sc.events, [{ type: "fatal", message: "dbus-socket-closed" }]);
+	assert.deepEqual(sc.exitCodes, [1]);
 });
 
 test("侧车协议栈：GetCapabilities 失败仍 ready 且不带 action 按钮；总线不存在快速 fatal 退出", { timeout: 15_000 }, async (t) => {
