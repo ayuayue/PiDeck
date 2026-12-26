@@ -48,12 +48,14 @@ interface CloseWorkspaceShortcutDeps {
 }
 
 /** Keep focus in the workbench when the focused tab or its page is removed. */
-function focusRemainingTab(closedScope?: Element | null) {
+function focusRemainingTab(closedScope?: Element | null, closingSessionId?: string) {
 	requestAnimationFrame(() => {
 		const active = document.activeElement;
 		if ((active !== document.body && !closedScope?.contains(active)) || document.querySelector(CLOSE_CONFIRMATION)) return;
 		const tabs = Array.from(document.querySelectorAll<HTMLElement>('.session-tabs-scroll [role="tab"][aria-selected="true"], .simple-file-tabs [role="tab"][aria-selected="true"]'));
-		const next = tabs.find((tab) => !closedScope?.contains(tab) && tab.getClientRects().length > 0) ?? document.querySelector<HTMLElement>(".workbench-stage [data-close-focus-fallback]");
+		// The selected tab may still be mounted for one frame after closing its session.
+		// Focusing it now would leave focus on body when React removes it.
+		const next = tabs.find((tab) => (!closingSessionId || tab.dataset.sessionId !== closingSessionId) && !closedScope?.contains(tab) && tab.getClientRects().length > 0) ?? document.querySelector<HTMLElement>(".workbench-stage [data-close-focus-fallback]");
 		next?.focus({ preventScroll: true });
 	});
 }
@@ -140,7 +142,7 @@ export function useCloseSessionTabShortcut(deps: CloseWorkspaceShortcutDeps) {
 				const draft = Boolean(store.get(sessionDraftByIdAtom)[id]);
 				const close = () => {
 					deps.closeTab(id);
-					focusRemainingTab(scope);
+					focusRemainingTab(scope, id);
 				};
 				if (!running && !draft) {
 					close();

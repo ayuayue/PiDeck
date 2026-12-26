@@ -39,6 +39,8 @@ for (const theme of ["light", "dark"] as const) {
 			await window.locator(".header-drawer-toggle").first().click();
 			const drawer = window.locator(".detail-drawer");
 			await expect(drawer).toHaveAttribute("data-open", "true");
+			await window.getByTestId("drawer-launcher-files").click();
+			await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 			return drawer;
 		}
 

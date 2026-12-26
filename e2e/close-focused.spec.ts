@@ -74,6 +74,8 @@ test("closing the last session returns focus to the workbench", async ({ window,
 	await composer.fill("Open a permanent tab");
 	await window.keyboard.press("Enter");
 	await expect(window.locator(".message-timeline")).toContainText("Mock 回复：「Open a permanent tab」流式渲染验证完成");
+	// 正文可先于 agent_end 到达；此处验的是空闲会话，而不是运行中的停止确认。
+	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", { timeout: 10_000 });
 	const tab = window.locator('.session-tabs-scroll [role="tab"][aria-selected="true"]');
 	await expect(tab).toHaveCount(1);
 	await composer.focus();

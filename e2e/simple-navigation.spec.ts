@@ -35,6 +35,8 @@ fixture("simple layout: right file tabs, expand/restore, switch modes without re
 		.nth(1)
 		.click({ position: { x: 8, y: 12 } });
 	await window.locator(".header-drawer-toggle").first().click();
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 	const row = window.locator(".detail-drawer .file-node-row").filter({ hasText: "hello.ts" }).first();
 	await expect(row).toBeVisible();
 	await row.dblclick();
