@@ -14,24 +14,24 @@
     "apk:release": "node scripts/build-apk.mjs release"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^5.0.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "typescript": "^5.9.0",
-    "vite": "^7.3.5"
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
   },
   "dependencies": {
-    "@aparajita/capacitor-secure-storage": "^8.0.1",
-    "@capacitor-mlkit/barcode-scanning": "^8.2.2",
-    "@capacitor/android": "^9.0.0",
-    "@capacitor/app": "^9.0.0",
-    "@capacitor/cli": "^9.0.0",
-    "@capacitor/core": "^9.0.0",
-    "@capacitor/ios": "^9.0.0",
-    "@capacitor/local-notifications": "^9.0.0",
-    "shiki": "4.4.3"
+    "@aparajita/capacitor-secure-storage": "9.0.0",
+    "@capacitor-mlkit/barcode-scanning": "9.0.0",
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/cli": "9.2.1",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/ios": "9.2.1",
+    "@capacitor/local-notifications": "9.0.1",
+    "shiki": "4.8.2"
   }
 }
