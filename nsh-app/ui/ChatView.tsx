@@ -1268,7 +1268,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
             <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
               <If
                 when={view() === "new" && wb.timeline().length === 0}
-                else={<Timeline wb={wb} p={p} activeMatchId={activeMatchId} />}
+                else={<Timeline wb={wb} p={p} activeMatchId={activeMatchId} readOnly={readOnly()} />}
               >
                 {() => <NewSessionHero wb={wb} p={p} />}
               </If>

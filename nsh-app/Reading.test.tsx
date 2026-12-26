@@ -1,0 +1,88 @@
+import { expect, open, test } from "nsh/test";
+
+function visible(app: Awaited<ReturnType<typeof preview>>, n: number) {
+  const row = app.layout(`消息 ${n}`);
+  const viewport = app.layout("id:reader")!;
+  return !!row && row.y >= viewport.y && row.y + row.height <= viewport.y + viewport.height;
+}
+
+const preview = () => open("./testing/ReadingPreview.tsx", { width: 640, height: 380, platform: "windows" });
+
+test("上翻后追加消息不打断阅读，回到最新后继续跟随", async () => {
+  const app = await preview();
+  await app.waitUntil(() => visible(app, 18));
+  await app.wheel("id:reader", { y: -325 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  const anchor = "消息 14";
+  expect(visible(app, 14)).toBe(true);
+  const before = app.layout(anchor)!.y;
+  await app.press("label:append");
+  await app.wait(60);
+  expect(app.layout(anchor)?.y).toBe(before);
+  expect(visible(app, 22)).toBe(false);
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 22) && !app.shows("回到最新"));
+  await app.press("label:append");
+  await app.waitUntil(() => visible(app, 26));
+});
+
+test("搜索定位到视口外的消息，关闭搜索后保留阅读位置", async () => {
+  const app = await preview();
+  await app.waitUntil(() => visible(app, 18));
+  expect(visible(app, 4)).toBe(false);
+  await app.press("label:find");
+  await app.waitUntil(() => visible(app, 4));
+  await app.press("label:close");
+  await app.press("label:append");
+  await app.wait(60);
+  expect(visible(app, 4)).toBe(true);
+  expect(app.shows("回到最新")).toBe(true);
+});
+
+test("思考过程手动折叠后不被增量重开，手动展开后保留至结束", async () => {
+  const app = await preview();
+  await app.press("label:think");
+  await app.waitUntil(() => app.shows("思路一"));
+  await app.press("label:思考过程");
+  await app.press("label:delta");
+  expect(app.shows("思路二")).toBe(false);
+  await app.press("label:思考过程");
+  await app.waitUntil(() => app.shows("思路二"));
+  await app.press("label:done");
+  await app.waitUntil(() => app.shows("结果"));
+  expect(app.shows("思路三")).toBe(true);
+});
+
+test("最后一轮失败后可重新编辑，不覆盖草稿、不触发发送", async () => {
+  const app = await preview();
+  await app.press("label:fail");
+  await app.press("label:重新编辑");
+  expect(app.texts("id:draft")).toContain("消息 2");
+  expect(app.shows("部分回复")).toBe(true);
+  expect(app.shows("label:重新编辑")).toBe(false);
+});
+
+test("失败提示仅在可编辑且空闲时提供重新编辑，后续消息使其失效", async () => {
+  const app = await preview();
+  await app.press("label:notice");
+  for (const action of ["lock", "busy"]) {
+    await app.press(`label:${action}`);
+    expect(app.shows("label:重新编辑")).toBe(false);
+    await app.press(`label:${action}`);
+    expect(app.shows("label:重新编辑")).toBe(true);
+  }
+  await app.press("label:append");
+  expect(app.shows("label:重新编辑")).toBe(false);
+  await app.press("label:draft");
+  await app.press("label:fail");
+  expect(app.shows("label:重新编辑")).toBe(false);
+  expect(app.texts("id:draft")).toContain("未发送的草稿");
+});
+
+test("代码块只复制代码，不包含正文或 Markdown 围栏", async () => {
+  const app = await preview();
+  await app.press("label:done");
+  await app.hover("const n = 42;");
+  await app.press("label:复制代码");
+  expect(app.clipboard()?.trim()).toBe("const n = 42;");
+});

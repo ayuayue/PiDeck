@@ -1,4 +1,4 @@
-import { computed, effect, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, linkedSignal, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { TextView } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -280,6 +280,7 @@ function ThinkingBlockView(props: {
         role="button"
         accessible
         accessibilityLabel="思考过程"
+        accessibilityState={{ expanded: open() }}
         onPress={() => override.set(!open())}
         style={{
           alignSelf: "flex-start",
@@ -344,6 +345,8 @@ function ThinkingBlockView(props: {
   );
 }
 
+const codeBlockActions = [{ id: "copy", label: "复制代码" }];
+
 function textViewStyles(p: Palette) {
   return {
     root: { fontFamily: FONT_SANS, fontSize: 15.5, lineHeight: 26, color: p.charcoal },
@@ -406,6 +409,7 @@ function BlockItem(props: {
                 markdown={(props.block() as TextBlock).text}
                 selectable
                 options={{ streaming: props.live }}
+                codeBlockActions={codeBlockActions}
                 styles={textViewStyles(p)}
                 streamingCaret={
                   props.live ? (
@@ -711,18 +715,64 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
   );
 }
 
+const reeditLabel = "重新编辑";
+
+function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean }) {
+  const { wb, p } = props;
+  const request = computed(() => {
+    const items = wb.timeline();
+    const last = items[items.length - 1];
+    const failed = last?.kind === "assistant" ? !!last.errorMessage && !last.streaming
+      : last?.kind === "notice" && last.tone === "danger";
+    if (!failed || props.readOnly || wb.busy() || wb.chat.retry() || wb.draft()) return null;
+    if (wb.historyStatus() === "loading" || wb.historyStatus() === "error") return null;
+    for (let i = items.length - 2; i >= 0; i--) {
+      if (items[i].kind === "user") return items[i].text ?? null;
+    }
+    return null;
+  });
+  return (
+    <If when={!!request()}>
+      {() => (
+        <View
+          role="button"
+          accessible
+          accessibilityLabel={reeditLabel}
+          onPress={() => {
+            const text = request();
+            if (text) wb.draft.set(text);
+          }}
+          style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: p.ash }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Text style={{ fontSize: 12, lineHeight: 17, color: p.inkStrong }}>{reeditLabel}</Text>
+        </View>
+      )}
+    </If>
+  );
+}
+
+// 让命中行在布局完成后自行定位，避免缓存旧会话坐标或在流式消息改名后丢失定位。
+function SearchableRow(props: { active: boolean; children?: JSX.Element }) {
+  let row: ViewRef | undefined;
+  effect(() => {
+    if (props.active) row?.reveal({ vertical: "start", animated: false });
+  });
+  return <View ref={(ref) => { row = ref; }}>{props.children}</View>;
+}
+
 export function Timeline(props: {
   wb: Workbench;
   p: Palette;
   activeMatchId?: () => string | null;
+  readOnly?: boolean;
 }) {
   const wb = props.wb;
   const p = props.p;
-  const messageOffsets = new Map<string, number>();
-  let scrollRef: {
-    scrollTo?: (options: { x?: number; y?: number; animated?: boolean }) => void;
-    scrollToEnd?: (options?: { animated?: boolean }) => void;
-  } | null = null;
+  let scrollRef: ScrollRef | undefined;
+  let followFrame: number | undefined;
+  cleanup(() => cancelAnimationFrame(followFrame));
   // 是否跟随最新消息：用户向上翻历史时暂停自动滚动，回到底部或点「回到最新」后恢复。
   // 会话切换时通过 linkedSignal 自动恢复跟随，避免在 effect 里写信号。
   const contextKey = computed(() => `${wb.selectedSessionId() ?? ""}|${wb.view()}`);
@@ -744,7 +794,7 @@ export function Timeline(props: {
     pendingAnchor = null;
     const target = Math.max(0, anchor.offset + (height - anchor.height));
     requestAnimationFrame(() => {
-      scrollRef?.scrollTo?.({ y: target, animated: false });
+      scrollRef?.scrollTo({ y: target, animated: false });
     });
   });
 
@@ -754,23 +804,15 @@ export function Timeline(props: {
       lastContext = context;
       pendingAnchor = null;
     }
-    const items = wb.timeline();
-    const last = items[items.length - 1];
-    let length = 0;
-    if (last) {
-      for (const block of last.blocks ?? []) {
-        if (block.type === "tool") {
-          length += (block as ToolBlock).result?.length ?? 0;
-        } else {
-          length += block.text?.length ?? 0;
-        }
-      }
-    }
-    const activeMatch = props.activeMatchId?.() ?? null;
-    void `${items.length}:${last?.id ?? ""}:${length}:${last?.streaming ? 1 : 0}:${wb.chat.retry() ? 1 : 0}:${wb.historyStatus()}:${wb.historyStart()}:${activeMatch ?? ""}`;
-    if (pendingAnchor || !follow() || activeMatch) return;
-    requestAnimationFrame(() => {
-      scrollRef?.scrollToEnd?.({ animated: false });
+    void wb.timeline();
+    void wb.chat.retry();
+    void wb.historyStatus();
+    void wb.historyStart();
+    // 一帧内的增量共用一次滚动；执行前再检查，避免抢走刚发生的上翻或查找。
+    if (pendingAnchor || !follow() || props.activeMatchId?.() || followFrame !== undefined) return;
+    followFrame = requestAnimationFrame(() => {
+      followFrame = undefined;
+      if (!pendingAnchor && follow() && !props.activeMatchId?.()) scrollRef?.scrollToEnd({ animated: false });
     });
   });
 
@@ -788,25 +830,8 @@ export function Timeline(props: {
   const jumpToLatest = () => {
     follow.set(true);
     pendingAnchor = null;
-    scrollRef?.scrollToEnd?.({ animated: true });
+    scrollRef?.scrollToEnd({ animated: true });
   };
-
-  // 会话内搜索：当前命中消息变化时，滚动到该消息附近；搜索期间暂停自动跟随。
-  effect(() => {
-    const id = props.activeMatchId?.() ?? null;
-    if (!id) return;
-    const tryScroll = (attempts: number) => {
-      const y = messageOffsets.get(id);
-      if (y === undefined) {
-        if (attempts > 0) setTimeout(() => tryScroll(attempts - 1), 40);
-        return;
-      }
-      requestAnimationFrame(() => {
-        scrollRef?.scrollTo?.({ y: Math.max(0, y + 2), animated: true });
-      });
-    };
-    tryScroll(4);
-  });
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
@@ -891,12 +916,7 @@ export function Timeline(props: {
               {() => (
                 <Each of={wb.timeline()} key={(message) => message.renderKey ?? message.id}>
                   {(message, index) => (
-                    <View
-                      onLayout={(e) => {
-                        const y = (e.bounds as { y?: number }).y;
-                        if (typeof y === "number") messageOffsets.set(message().id, y);
-                      }}
-                    >
+                    <SearchableRow active={props.activeMatchId?.() === message().id}>
                     <If
                       when={message().kind !== "notice"}
                       else={<NoticeRow p={p} message={message} />}
@@ -962,11 +982,12 @@ export function Timeline(props: {
                         </View>
                       </If>
                     </If>
-                    </View>
+                    </SearchableRow>
                   )}
                 </Each>
               )}
             </If>
+            <ReeditRequest wb={wb} p={p} readOnly={props.readOnly} />
           </View>
         </View>
       </Scroll>
