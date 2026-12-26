@@ -92,7 +92,7 @@ export function buildLanes({ testConcurrency, e2e, e2eTimeoutMinutes = 30 }) {
 			id: "typecheck",
 			label: "TypeScript 类型检查",
 			timeoutMs: 10 * MIN,
-			steps: [scriptStep("tsc --noEmit", join(ROOT, "node_modules/typescript/bin/tsc"), ["--noEmit"])],
+			steps: [scriptStep("tsc --noEmit", join(ROOT, "node_modules/typescript-compiler/bin/tsc"), ["--noEmit"])],
 		},
 		{
 			id: "unit-tests",
