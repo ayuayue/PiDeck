@@ -1,5 +1,6 @@
 import { defaultRangeExtractor, observeElementOffset, observeElementRect, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { useReusedList } from "../../lib/hooks/use-render-reuse";
 
 /**
  * 通用虚拟栈：把一个「可能很长的行列表」收敛成「只挂视口附近的行」。
@@ -104,15 +105,11 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	// 本组件自己也管 className，所以必须先拆出来再合并，否则会被后写的 className 覆盖掉。
 	const { className: containerClassName, ...containerRest } = containerProps ?? {};
 
-	// estimateSize / getItemKey 必须是**稳定引用**：它们的引用参与 virtual-core 的 measurements
-	// memo（getMeasurementOptions 的 deps 含 getItemKey），内联箭头会让每次渲染都 O(N) 重算
-	// 全部行起点。分支树每次按键、轨迹视图与子代理条每秒 tick，都会白算一遍全表。
-	// 索引到条目的映射与 getKey 放在 ref 里由 render 同期更新（虚拟器在 commit 阶段读它）。
-	// 这是 `VirtualRunList.tsx` 已经踩过并写明的规则，通用件照做。
-	const itemsRef = useRef(items);
-	itemsRef.current = items;
-	const getKeyRef = useRef(getKey);
-	getKeyRef.current = getKey;
+	// TanStack 按 count 和 getItemKey 的引用缓存行起点。等长窗口前移时必须更新映射，
+	// 否则截图等高行的实测高度会留在旧下标。仅内容变化时复用键序列，避免重算布局。
+	const count = virtualize || initialViewportHeight ? items.length : 0;
+	const keys = useReusedList(() => (count ? items.map(getKey) : []), [count, items, getKey], Object.is);
+	const getItemKey = useCallback((index: number) => keys[index] ?? String(index), [keys]);
 	const estimateRef = useRef(estimateHeight);
 	estimateRef.current = estimateHeight;
 
@@ -152,14 +149,10 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 		// 仅按 key 补偿前端换行；尺寸变化的跟底归 stick-to-bottom，展开末行不能被二次吸底。
 		...(props.anchorTo ? { scrollEndThreshold: -1 } : {}),
 		// 短组也保留实测缓存。增长跨过门槛时，屏外前缀不能重新按估高定位。
-		count: virtualize || initialViewportHeight ? items.length : 0,
+		count,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: useCallback(() => estimateRef.current, []),
-		getItemKey: useCallback((index: number) => {
-			const list = itemsRef.current;
-			const item = list[index];
-			return item === undefined ? String(index) : getKeyRef.current(item as T, index);
-		}, []),
+		getItemKey,
 		overscan,
 	});
 
@@ -243,7 +236,7 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 		return (
 			<div {...containerRest} className={containerClassName}>
 				{items.map((item, index) => {
-					const key = getKey(item, index);
+					const key = getItemKey(index);
 					return (
 						<div key={key} data-index={index} ref={measure(key)} {...(rowProps?.(item, index) ?? {})} className={rowClassName}>
 							{renderItem(item, index)}
@@ -256,9 +249,7 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	const rows = virtualizer.getVirtualItems().map((virtualItem) => {
 		const item = items[virtualItem.index];
 		if (item === undefined) return null;
-		// getItemKey 引用稳定且 count 未变时，virtualItem.key 可能仍是旧条目的 key。
-		// React 与测量 ref 必须使用同一个当前 key，否则旧节点被复用，elementsCache 会累积指向它的历史 key。
-		const key = getKey(item, virtualItem.index);
+		const key = getItemKey(virtualItem.index);
 		return (
 			<div key={key} data-index={virtualItem.index} {...(rowProps?.(item, virtualItem.index) ?? {})} ref={measure(key)} className={rowClass} style={{ transform: `translateY(${virtualItem.start}px)` }}>
 				{renderItem(item, virtualItem.index)}
