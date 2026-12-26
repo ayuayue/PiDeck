@@ -4291,7 +4291,9 @@ app
 					windowFocused: isMainWindowFocused(mainWindow),
 					logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
 					bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: task.name }) : mainCopy("mainNotification.automationFailed", { name: task.name, error: run.error || run.status })),
+					actionLabel: mainCopy("mainNotification.open"),
 					onClick: () => activateNotification(run.sessionId),
+					logger: appLogger,
 				});
 			},
 			// catalog 变更广播：automation createDraft / dispatch 接受后让侧栏静默重拉，

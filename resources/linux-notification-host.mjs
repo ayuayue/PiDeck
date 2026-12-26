@@ -53,27 +53,6 @@ function align(value, alignment) {
 	return (value + alignment - 1) & ~(alignment - 1);
 }
 
-function typeAlignment(typeChar) {
-	switch (typeChar) {
-		case "y":
-		case "g":
-			return 1;
-		case "n":
-		case "q":
-			return 2;
-		case "b":
-		case "i":
-		case "u":
-		case "h":
-		case "s":
-		case "o":
-		case "a":
-			return 4;
-		default:
-			return 8; // x, t, d, (, {
-	}
-}
-
 function cleanText(value, maxCodePoints) {
 	const text = String(value ?? "").replace(/\0/g, "");
 	const chars = Array.from(text);
@@ -294,7 +273,11 @@ export class BodyReader {
 		const end = dataStart + byteLen;
 		if (end > this.buf.length) throw new Error("D-Bus array exceeds body");
 		const items = [];
-		while (this.pos < end) items.push(this.str());
+		while (this.pos < end) {
+			items.push(this.str());
+			// 防止畸形数组长度让最后一个字符串越界读到后面的 body/下一字段。
+			if (this.pos > end) throw new Error("D-Bus string exceeds array bounds");
+		}
 		return items;
 	}
 }
@@ -347,9 +330,10 @@ export function decodeDbusFrame(frame) {
 	const arrLen = readU32At(12);
 	const headerEnd = 16 + arrLen;
 	const bodyOffset = align(headerEnd, 8);
-	if (bodyOffset + bodyLen > frame.length) throw new Error("Truncated D-Bus frame");
+	if (headerEnd > frame.length || bodyOffset + bodyLen > frame.length) throw new Error("Truncated D-Bus frame");
 
-	const reader = new BodyReader(frame, le);
+	// 头字段解码严格限制在 headerEnd 内，畸形 arrLen 不能越界读入 body 或对齐填充。
+	const reader = new BodyReader(frame.subarray(0, headerEnd), le);
 	reader.pos = 16;
 	const headers = {};
 	while (reader.pos < headerEnd) {
@@ -432,18 +416,21 @@ export function parseSessionBusAddress(addressEnv, options = {}) {
 	const fileExists = options.existsSync ?? existsSync;
 	const decodeValue = (raw) => {
 		const bytes = [];
-		for (let i = 0; i < raw.length; i++) {
+		for (let i = 0; i < raw.length; ) {
 			if (raw[i] === "%" && /^[0-9A-Fa-f]{2}$/.test(raw.slice(i + 1, i + 3))) {
 				bytes.push(Number.parseInt(raw.slice(i + 1, i + 3), 16));
-				i += 2;
-			} else {
-				const ch = Buffer.from(raw[i], "utf8");
-				for (const b of ch) bytes.push(b);
+				i += 3;
+				continue;
 			}
+			// 按码点遍历，避免把非 BMP 字符（emoji 等）拆成代理对编码成替换字符。
+			const ch = String.fromCodePoint(raw.codePointAt(i));
+			for (const b of Buffer.from(ch, "utf8")) bytes.push(b);
+			i += ch.length;
 		}
 		return Buffer.from(bytes).toString("utf8");
 	};
 
+	const unixCandidates = [];
 	for (const candidate of String(addressEnv ?? "").split(";")) {
 		const trimmed = candidate.trim();
 		if (!trimmed.startsWith("unix:")) continue;
@@ -453,8 +440,20 @@ export function parseSessionBusAddress(addressEnv, options = {}) {
 			if (eq <= 0) continue;
 			params[part.slice(0, eq)] = decodeValue(part.slice(eq + 1));
 		}
-		if (params.path) return { kind: "path", path: params.path };
-		if (params.abstract) return { kind: "abstract", path: `\0${params.abstract}` };
+		if (params.path !== undefined) {
+			// 拒绝 NUL：unix:path=%00/... 在 Node/libuv 下会变成 Linux abstract socket 前缀。
+			if (!params.path || params.path.includes("\0")) continue;
+			unixCandidates.push({ kind: "path", path: params.path });
+		} else if (params.abstract !== undefined) {
+			if (!params.abstract || params.abstract.includes("\0")) continue;
+			unixCandidates.push({ kind: "abstract", path: `\0${params.abstract}` });
+		}
+	}
+	if (unixCandidates.length === 1) return unixCandidates[0];
+	if (unixCandidates.length > 1) {
+		// 多候选时优先选实际存在的 unix path（abstract 无法用 stat 检测，按可用处理），都不存在回退首个。
+		const usable = unixCandidates.find((candidate) => candidate.kind === "abstract" || fileExists(candidate.path));
+		return usable ?? unixCandidates[0];
 	}
 
 	const getuid = options.getuid ?? (typeof process.getuid === "function" ? () => process.getuid() : undefined);
@@ -518,6 +517,7 @@ class DbusClient {
 		this.calls = new Map();
 		this.bootReject = null;
 		this.closed = false;
+		this.closedError = null;
 	}
 
 	start(bootTimeoutMs) {
@@ -657,7 +657,7 @@ class DbusClient {
 	}
 
 	call({ destination, path, interfaceName, member, signature = "", body = Buffer.alloc(0), timeoutMs = 5_000 }) {
-		if (this.closed || this.phase !== "bus") return Promise.reject(new Error("D-Bus connection not ready"));
+		if (this.closed || this.phase !== "bus") return Promise.reject(this.closedError ?? new Error("D-Bus connection not ready"));
 		const serial = this.nextSerialNumber();
 		const frame = buildMethodCall({ serial, destination, path, interfaceName, member, signature, body });
 		return new Promise((resolve, reject) => {
@@ -686,12 +686,14 @@ class DbusClient {
 
 	handleSocketError(err) {
 		if (this.closed) return;
+		const error = err instanceof Error ? err : new Error(err === undefined ? "D-Bus disconnected" : String(err));
 		this.closed = true;
+		this.closedError = error;
 		this.phase = "closed";
-		if (this.bootReject) this.bootReject(err);
+		if (this.bootReject) this.bootReject(error);
 		for (const [serial, entry] of this.calls) {
 			clearTimeout(entry.timer);
-			entry.reject(err instanceof Error ? err : new Error("D-Bus disconnected"));
+			entry.reject(error);
 			this.calls.delete(serial);
 		}
 		try {
@@ -699,7 +701,7 @@ class DbusClient {
 		} catch {
 			// 已断开
 		}
-		this.onDisconnect(err);
+		this.onDisconnect(error);
 	}
 
 	close() {
@@ -753,10 +755,13 @@ export function startLinuxNotificationHost(options = {}) {
 		// 父进程被 SIGKILL 时 stdin 不一定及时触发 close（尤其管道被其它子进程继承），ppid 变化 + 存活探测双保险。
 		const reparented = expectedPpid > 1 && process.ppid !== expectedPpid;
 		let dead = false;
-		try {
-			process.kill(expectedPpid, 0);
-		} catch (err) {
-			if (err && err.code === "ESRCH") dead = true;
+		// ppid <= 1（已被 init 收养/容器异常场景）时不要 kill(0/负 pid) 探测，避免误伤进程组。
+		if (expectedPpid > 1) {
+			try {
+				process.kill(expectedPpid, 0);
+			} catch (err) {
+				if (err && err.code === "ESRCH") dead = true;
+			}
 		}
 		if (reparented || dead) shutdown(0);
 	}, 2_000);
@@ -854,6 +859,11 @@ export function startLinuxNotificationHost(options = {}) {
 		while ((nl = inputBuf.indexOf("\n")) !== -1) {
 			const line = inputBuf.slice(0, nl);
 			inputBuf = inputBuf.slice(nl + 1);
+			// 超长单行即使和换行同 chunk 到达也必须在解析前拒绝，不能任由 while 消费掉。
+			if (line.length > MAX_STDIN_BUFFER_CHARS) {
+				shutdown(1);
+				return;
+			}
 			if (line.trim()) handleCommand(line);
 		}
 		if (inputBuf.length > MAX_STDIN_BUFFER_CHARS) {
@@ -871,10 +881,11 @@ export function startLinuxNotificationHost(options = {}) {
 			connectFn: options.connectFn,
 			onSignal: handleSignal,
 			onDisconnect: () => {
-				if (!stopping) {
-					emit({ type: "fatal", message: "dbus-disconnected" });
-					shutdown(1);
-				}
+				// 启动阶段的连接/认证失败交给 run.catch 上报真实错误（ECONNREFUSED / auth failed 等），
+				// 这里若提前 emit "dbus-disconnected" 会吞掉真实原因；ready 之后断连才算运行期 fatal。
+				if (stopping || !ready) return;
+				emit({ type: "fatal", message: "dbus-disconnected" });
+				shutdown(1);
 			},
 		});
 		// start 只等待 socket connect + AUTH OK（完成 BEGIN），之后进入方法调用阶段。

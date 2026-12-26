@@ -227,3 +227,70 @@ test("Ask 通知走独立开关，返回是否真的弹出（供每轮去重）�
 	mod.notifyAskPending(makeDeps(settings), { agentId: "a1", sessionId: "s1", sessionTitle: "T", question: "" });
 	assert.match(shown[1].options.body, /mainNotification\.askPending/);
 });
+
+test("定时任务通知：超长 body 按码点截断、透传 actionLabel，宿主失败时记 warn 日志", () => {
+	const requests = [];
+	const shown = [];
+	class FakeNotification {
+		static isSupported() {
+			return true;
+		}
+		constructor(options) {
+			this.options = options;
+			shown.push(this);
+		}
+		on() {
+			return this;
+		}
+		show() {
+			this.shown = true;
+		}
+	}
+	const mod = loadTsCommonJs("src/main/notifications/automationToast.ts", {
+		stubs: {
+			electron: { Notification: FakeNotification },
+			"./alertFocusGate": { shouldAlertNow: (onlyWhenUnfocused, focused) => !onlyWhenUnfocused || !focused },
+			"./agentToast": { shouldSuppressDesktopAlerts: () => false },
+			"./notificationToast": {
+				buildToastXml: (input) => `<toast>${input.body}</toast>`,
+				notificationLaunchUrl: (sessionId) => `pideck://session/${sessionId ?? ""}`,
+			},
+			"./systemToastHost": {
+				deliverSystemToast: (request) => requests.push(request),
+				isSystemToastSupported: ({ electronSupported } = {}) => (electronSupported ? electronSupported() : true),
+			},
+		},
+	});
+	const warns = [];
+	let clicked = 0;
+	const huge = `失败：${"错".repeat(100_000)}`;
+	mod.notifyAutomationRunFinished({
+		run: { status: "failed", error: huge, sessionId: "s-auto" },
+		taskName: "每日汇总",
+		enabled: true,
+		alertOnlyWhenUnfocused: false,
+		windowFocused: false,
+		logoUri: null,
+		bodyFor: () => huge,
+		actionLabel: "打开",
+		onClick: () => {
+			clicked += 1;
+		},
+		logger: { warn: (...args) => warns.push(args) },
+	});
+	assert.equal(requests.length, 1);
+	assert.equal(shown.length, 0, "交给宿主时不预先构造 Electron 备用通知");
+	assert.equal(requests[0].title, "PiDeck");
+	assert.ok(Array.from(requests[0].body).length <= 257, `body code points=${Array.from(requests[0].body).length}`);
+	assert.ok(requests[0].body.endsWith("…"));
+	assert.equal(requests[0].body.includes("\uFFFD"), false, "按码点截断不得拆坏 emoji/宽字符");
+	assert.ok(requests[0].xml.length < 1000, `xml length=${requests[0].xml.length}`);
+	assert.equal(requests[0].actionLabel, "打开");
+	requests[0].onClick();
+	assert.equal(clicked, 1);
+	requests[0].onFailed("linux toast host cooling down");
+	assert.equal(warns.length, 1);
+	assert.equal(warns[0][0], "automation");
+	assert.match(String(warns[0][1]), /failed to show/i);
+	assert.match(String(warns[0][2]?.error), /cooling down/);
+});

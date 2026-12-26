@@ -294,6 +294,79 @@ test("连续失败 3 次进入 30s 熔断：冷却内不 spawn、不发送、直
 	}
 });
 
+test("ready 不得清零熔断计数：侧车反复 ready 后每次都兜底超时，第 3 次后仍进入冷却", async () => {
+	const h = harness({ hostOptions: { failureThreshold: 3, cooldownMs: 30_000, requestTimeoutMs: 25 } });
+	try {
+		for (let round = 0; round < 3; round++) {
+			const ev = h.send({ body: `timeout-${round}` });
+			const child = h.children.at(-1);
+			child.stdout.write('{"type":"ready","protocolVersion":1}\n');
+			await waitFor(() => ev.failed.length === 1, 1500, `backstop timeout round ${round}`);
+			assert.equal(ev.failed.length, 1);
+			assert.equal(ev.fallback, 0);
+		}
+		const spawnsAfterThree = h.spawnCalls.length;
+		const blocked = h.send({ body: "blocked" });
+		assert.equal(h.spawnCalls.length, spawnsAfterThree, "ready 清零会让熔断永久失效，这里必须不再 spawn");
+		assert.equal(blocked.failed.length, 1);
+		assert.match(blocked.failed[0], /cooling down/);
+	} finally {
+		h.stop();
+	}
+});
+
+test("熔断触发 killHost 时清理 clicks：新侧车收到旧通知 id 的 activated 不得触发残留回调", () => {
+	const h = harness({ hostOptions: { failureThreshold: 2, cooldownMs: 30_000 } });
+	try {
+		const a = h.send({ body: "A" });
+		const first = h.children[0];
+		first.stdout.write('{"type":"ready","protocolVersion":1}\n');
+		first.stdout.write('{"type":"shown","id":"1"}\n');
+		assert.deepEqual(a.failed, []);
+
+		h.send({ body: "B" });
+		first.stdout.write('{"type":"failed","id":"2","message":"dbus-call-timeout"}\n');
+		const c = h.send({ body: "C" });
+		first.stdout.write('{"type":"failed","id":"3","message":"dbus-call-timeout"}\n');
+		assert.equal(c.failed.length, 1);
+		assert.equal(first.kills.length, 1, "第 2 次失败达到阈值应杀侧车熔断");
+
+		h.advanceNow(30_001);
+		const d = h.send({ body: "D" });
+		const second = h.children[1];
+		second.stdout.write('{"type":"ready","protocolVersion":1}\n');
+		second.stdout.write('{"type":"shown","id":"4"}\n');
+		second.stdout.write('{"type":"activated","id":"1"}\n');
+		assert.equal(a.clicked, 0, "熔断后旧点击回调必须被清理");
+		second.stdout.write('{"type":"activated","id":"4"}\n');
+		assert.equal(d.clicked, 1, "新侧车的 shown 点击回调仍正常");
+	} finally {
+		h.stop();
+	}
+});
+
+test("deliver 入口按码点截断 title/body/actionLabel，超长通知单行远低于 64 KiB 且不拆 emoji", () => {
+	const h = harness();
+	try {
+		const ev = h.send({ title: "🎯".repeat(200), body: "x".repeat(200_000), actionLabel: "开".repeat(500) });
+		const child = h.children[0];
+		child.stdout.write('{"type":"ready","protocolVersion":1}\n');
+		assert.equal(child.stdinLines.length, 1);
+		const sent = child.stdinLines[0];
+		assert.ok(Array.from(sent.title).length <= 65, `title code points=${Array.from(sent.title).length}`);
+		assert.ok(Array.from(sent.body).length <= 257, `body code points=${Array.from(sent.body).length}`);
+		assert.equal(Array.from(sent.actionLabel).length, 64);
+		assert.ok(sent.title.endsWith("…"));
+		assert.equal(sent.title.includes("\uFFFD"), false, "emoji 不得被代理对截断成替换字符");
+		const rawLineBytes = Buffer.byteLength(`${JSON.stringify(sent)}\n`);
+		assert.ok(rawLineBytes < 64 * 1024, `serialized show line bytes=${rawLineBytes}`);
+		child.stdout.write('{"type":"shown","id":"1"}\n');
+		assert.deepEqual(ev.failed, []);
+	} finally {
+		h.stop();
+	}
+});
+
 test("宿主意外退出 / fatal：只对未 shown 的请求报 onFailed，已 shown 的不重弹不报错且清理点击回调", () => {
 	const h = harness();
 	try {

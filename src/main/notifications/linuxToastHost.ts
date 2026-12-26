@@ -9,6 +9,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { sanitizePiChildEnv } from "../pi/piLocator/piLaunchEnv";
+import { clampNotificationBody, clampNotificationTitle } from "./notificationText";
 
 export const LINUX_TOAST_PROTOCOL_VERSION = 1;
 
@@ -18,6 +19,7 @@ const DEFAULT_NOTIFY_TIMEOUT_MS = 2_000;
 const DEFAULT_MAX_PENDING = 64;
 const MAX_CLICKS = 64;
 const MAX_LINE_CHARS = 64 * 1024;
+const MAX_ACTION_LABEL_CHARS = 64;
 const DEFAULT_FAILURE_THRESHOLD = 3;
 const DEFAULT_COOLDOWN_MS = 30_000;
 
@@ -112,6 +114,17 @@ function errorMessage(error: unknown): string {
 	return String(error instanceof Error ? error.message : error).slice(0, 200);
 }
 
+/** 入口统一按码点截断，保证单行 JSON 远低于侧车 64 KiB stdin 单行上限（不拆 emoji）。 */
+function normalizeToastInput(input: LinuxToastInput): LinuxToastInput {
+	const actionLabel = input.actionLabel ? Array.from(input.actionLabel) : undefined;
+	return {
+		...input,
+		title: clampNotificationTitle(input.title ?? ""),
+		body: clampNotificationBody(input.body ?? ""),
+		...(actionLabel ? { actionLabel: actionLabel.length > MAX_ACTION_LABEL_CHARS ? actionLabel.slice(0, MAX_ACTION_LABEL_CHARS).join("") : input.actionLabel } : {}),
+	};
+}
+
 function safeFailed(input: LinuxToastInput, reason: string): void {
 	try {
 		input.onFailed?.(reason);
@@ -153,6 +166,7 @@ export function createLinuxToastHost(options: LinuxToastHostOptions = {}) {
 		child = null;
 		ready = false;
 		stdoutBuf = "";
+		clicks.clear();
 		if (readyTimer) clearTimeout(readyTimer);
 		readyTimer = undefined;
 		if (!current) return;
@@ -192,7 +206,6 @@ export function createLinuxToastHost(options: LinuxToastHostOptions = {}) {
 	function handleHostBroken(reason: string, brokenChild: ChildProcessWithoutNullStreams | null): void {
 		if (brokenChild && child !== brokenChild) return;
 		killHost();
-		clicks.clear();
 		failAllInFlight(reason, true);
 	}
 
@@ -244,7 +257,8 @@ export function createLinuxToastHost(options: LinuxToastHostOptions = {}) {
 			ready = true;
 			if (readyTimer) clearTimeout(readyTimer);
 			readyTimer = undefined;
-			consecutiveFailures = 0;
+			// ready 只代表侧车进程起来了，不代表通知投递成功；清零熔断计数只放在 shown 分支，
+			// 否则宿主反复 ready 后超时/崩溃会让计数 0→1→0→1 震荡，30s 熔断永久失效。
 			for (const entry of [...requests.values()]) {
 				if (!entry.sent) writeShow(entry);
 			}
@@ -336,15 +350,16 @@ export function createLinuxToastHost(options: LinuxToastHostOptions = {}) {
 	return {
 		deliver(input: LinuxToastInput): void {
 			if (stopping) return;
+			const normalized = normalizeToastInput(input);
 			if (now() < cooldownUntil) {
-				safeFailed(input, "linux toast host cooling down");
+				safeFailed(normalized, "linux toast host cooling down");
 				return;
 			}
 			if (requests.size >= maxPending) {
-				safeFailed(input, "linux toast queue full");
+				safeFailed(normalized, "linux toast queue full");
 				return;
 			}
-			const entry: RequestEntry = { id: String(nextId++), input, sent: false };
+			const entry: RequestEntry = { id: String(nextId++), input: normalized, sent: false };
 			requests.set(entry.id, entry);
 			try {
 				ensureHost();

@@ -141,11 +141,45 @@ test("METHOD_CALL 帧构造往返 + 流切帧边界 + 1MiB 上限 + 大端（B�
 	assert.equal(beDecoded.reader.u32(), 4242);
 });
 
+test("畸形帧边界：header 解码不越界读入 body，stringArray 字符串越界拒绝", () => {
+	// arrLen=6 => headerEnd=22；header 内最后一个 variant 签名的 NUL 落在 22（bodyOffset=24 前的填充区）。
+	const headerOverflow = Buffer.alloc(32);
+	headerOverflow[0] = 0x6c;
+	headerOverflow[1] = 1;
+	headerOverflow[3] = 1;
+	headerOverflow.writeUInt32LE(0, 4);
+	headerOverflow.writeUInt32LE(1, 8);
+	headerOverflow.writeUInt32LE(6, 12);
+	headerOverflow[16] = 8;
+	headerOverflow[17] = 1;
+	headerOverflow[18] = 0x67;
+	headerOverflow[19] = 0;
+	headerOverflow[20] = 1;
+	headerOverflow[21] = 0x73;
+	headerOverflow[22] = 0;
+	assert.throws(() => decodeDbusFrame(headerOverflow), /Unexpected end of D-Bus body|Truncated D-Bus frame/);
+
+	// 数组声明 4 字节，但首个字符串长度 5 需要 10 字节：必须抛错而不是越界读。
+	const badArray = Buffer.alloc(16);
+	badArray.writeUInt32LE(4, 0);
+	badArray.writeUInt32LE(5, 4);
+	badArray.write("hello", 8);
+	badArray[13] = 0;
+	assert.throws(() => new BodyReader(badArray).stringArray(), /exceeds array bounds/);
+});
+
 test("总线地址解析：path / abstract / %XX 转义 / 多候选 / XDG_RUNTIME_DIR 回退", () => {
 	assert.deepEqual(parseSessionBusAddress("unix:path=/run/user/1000/bus"), { kind: "path", path: "/run/user/1000/bus" });
 	assert.deepEqual(parseSessionBusAddress("unix:abstract=/tmp/dbus-AbCd123"), { kind: "abstract", path: "\0/tmp/dbus-AbCd123" });
 	assert.deepEqual(parseSessionBusAddress("unix:path=/tmp/a%20b%2Bc"), { kind: "path", path: "/tmp/a b+c" });
 	assert.deepEqual(parseSessionBusAddress("tcp:host=127.0.0.1,port=1234;unix:path=/tmp/second.sock"), { kind: "path", path: "/tmp/second.sock" });
+	assert.deepEqual(parseSessionBusAddress("unix:path=/tmp/🎉"), { kind: "path", path: "/tmp/🎉" }, "非 BMP 字符按码点编码，不能拆代理对");
+	assert.deepEqual(parseSessionBusAddress("unix:path=/tmp/%F0%9F%8E%89"), { kind: "path", path: "/tmp/🎉" });
+	assert.equal(parseSessionBusAddress("unix:path=%00/tmp/evil", { runtimeDir: "", existsSync: () => false }), null, "NUL path 必须拒绝");
+	assert.equal(parseSessionBusAddress("unix:abstract=%00evil", { runtimeDir: "", existsSync: () => false }), null, "NUL abstract 必须拒绝");
+	assert.deepEqual(parseSessionBusAddress("unix:path=/missing/first;unix:path=/exists/second", { existsSync: (p) => p === "/exists/second" }), { kind: "path", path: "/exists/second" });
+	assert.deepEqual(parseSessionBusAddress("unix:path=/missing/first;unix:path=/missing/second", { existsSync: () => false }), { kind: "path", path: "/missing/first" }, "全不存在时回退首个候选");
+	assert.deepEqual(parseSessionBusAddress("unix:path=/missing/first;unix:abstract=ok", { existsSync: () => false }), { kind: "abstract", path: "\0ok" });
 	assert.deepEqual(parseSessionBusAddress("", { runtimeDir: "/run/user/1234", existsSync: (p) => p === "/run/user/1234/bus" }), { kind: "path", path: "/run/user/1234/bus" });
 	assert.equal(parseSessionBusAddress("", { runtimeDir: "/run/user/1234", existsSync: () => false }), null);
 	assert.equal(parseSessionBusAddress(undefined, { runtimeDir: "", existsSync: () => false }), null);
@@ -624,7 +658,54 @@ test("侧车协议栈：GetCapabilities 失败仍 ready 且不带 action 按钮�
 	h2.ready.catch(() => {});
 	t.after(() => h2.stop());
 	await waitFor(() => exitCodes2.includes(1), 3000, "fatal exit 1 on ECONNREFUSED");
-	assert.ok(events2.some((e) => e.type === "fatal"));
+	const fatal2 = events2.find((e) => e.type === "fatal");
+	assert.ok(fatal2);
+	assert.match(fatal2.message, /ECONNREFUSED/, "启动期连接失败必须保留真实错误，不能被 dbus-disconnected 抢先吞掉");
+});
+
+test("侧车启动期认证失败保留真实错误（D-Bus auth failed），不被 dbus-disconnected 吞掉", { timeout: 10_000 }, async (t) => {
+	const server = net.createServer((sock) => {
+		sock.on("error", () => {});
+		sock.once("data", () => sock.write("REJECTED EXTERNAL\r\n"));
+	});
+	await new Promise((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", resolve);
+	});
+	const port = server.address().port;
+	t.after(() => new Promise((resolve) => server.close(() => resolve())));
+	const events = [];
+	const exitCodes = [];
+	const input = new PassThrough();
+	const handle = startLinuxNotificationHost({
+		input,
+		useProcessSignals: false,
+		addressInfo: { kind: "path", path: "auth-rejected" },
+		connectFn: () => net.createConnection({ host: "127.0.0.1", port }),
+		writeOut: (obj) => events.push(obj),
+		exitFn: (code) => exitCodes.push(code),
+	});
+	handle.ready.catch(() => {});
+	t.after(() => {
+		handle.stop();
+		input.destroy();
+	});
+	await waitFor(() => exitCodes.includes(1), 3000, "exit 1 after auth rejected");
+	const fatal = events.find((e) => e.type === "fatal");
+	assert.ok(fatal, "认证失败必须上报 fatal");
+	assert.match(fatal.message, /D-Bus auth failed/);
+	assert.notEqual(fatal.message, "dbus-disconnected");
+});
+
+test("侧车 stdin 超长单行（与换行同 chunk 到达）：解析前即拒绝并退出 1", { timeout: 15_000 }, async (t) => {
+	const bus = await startMockBusServer({ tcp: true });
+	t.after(() => bus.close());
+	const sc = startSidecarInProcess(t, bus.tcpPort);
+	await waitFor(() => sc.events.some((e) => e.type === "ready"), 5000, "ready");
+	sc.send("x".repeat(70 * 1024));
+	await waitFor(() => sc.exitCodes.includes(1), 2000, "exit 1 on oversized stdin line");
+	assert.equal(sc.exitCodes.filter((code) => code === 1).length, 1);
+	assert.equal(bus.notifyCalls.length, 0);
 });
 
 test("入口判定 isMainModule：软链接路径与 import.meta.url realpath 不一致时仍识别为主入口", (t) => {
@@ -702,52 +783,81 @@ test("Unix socket 真实子进程端到端（经软链接目录路径 spawn）�
 });
 
 test("父进程被 SIGKILL 后侧车 ppid 看门狗自动退出不留孤儿（stdin 常开也能清理）", { skip: process.platform !== "linux", timeout: 15_000 }, async (t) => {
+	const bus = await startMockBusServer({ tcp: false });
+	t.after(() => bus.close());
 	const scriptAbs = SCRIPT_PATH;
-	// 外层包装进程作为“假 Electron 父进程”；给侧车的 stdin 用 /dev/null（永不 EOF），专门验证 ppid 看门狗。
+	// 外层包装进程作为“假 Electron 父进程”。侧车 stdin 是管道且由 holder 子进程持有写端：
+	// 父进程被 SIGKILL 后 stdin 不会 EOF，退出只能来自 ppid 看门狗（避免假绿）。
 	const wrapperCode = `
 const { spawn } = require("node:child_process");
 const c = spawn(process.execPath, [process.argv[1]], {
-  stdio: ["ignore", "ignore", "ignore"],
-  env: { PATH: process.env.PATH, DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/nonexistent-watchdog-bus.sock" },
+  stdio: ["pipe", "pipe", "ignore"],
+  env: { PATH: process.env.PATH, DBUS_SESSION_BUS_ADDRESS: process.env.TEST_BUS_ADDRESS, LANG: "zh_CN.UTF-8" },
 });
+const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)"], {
+  stdio: [c.stdin._handle.fd, "ignore", "ignore"],
+});
+c.stdout.on("data", (chunk) => process.stdout.write(chunk));
 console.log("SIDECAR_PID=" + c.pid);
+console.log("HOLDER_PID=" + holder.pid);
 setInterval(() => {}, 60000);
 `;
-	const wrapper = spawn(process.execPath, ["-e", wrapperCode, scriptAbs], { stdio: ["ignore", "pipe", "inherit"] });
+	const wrapper = spawn(process.execPath, ["-e", wrapperCode, scriptAbs], {
+		stdio: ["ignore", "pipe", "pipe"],
+		env: { ...process.env, TEST_BUS_ADDRESS: `unix:path=${bus.sockPath}` },
+	});
 	let out = "";
+	let errOut = "";
 	wrapper.stdout.setEncoding("utf8");
+	wrapper.stderr.setEncoding("utf8");
 	wrapper.stdout.on("data", (c) => {
 		out += c;
 	});
-	await waitFor(() => out.includes("SIDECAR_PID="), 4000, "sidecar pid reported");
-	const sidecarPid = Number(out.trim().split("SIDECAR_PID=")[1].split(/\s/)[0]);
-	assert.ok(Number.isInteger(sidecarPid) && sidecarPid > 0);
-
-	const isExited = () => {
-		try {
-			process.kill(sidecarPid, 0);
-			// 可能被容器 subreaper 暂时收为 zombie（已退出但未回收），/proc stat 的 Z 状态也算已退出
-			try {
-				const stat = readFileSync(`/proc/${sidecarPid}/stat`, "utf8");
-				const closeIdx = stat.lastIndexOf(")");
-				return stat.slice(closeIdx + 2).startsWith("Z");
-			} catch {
-				return false;
-			}
-		} catch (err) {
-			return err && err.code === "ESRCH";
-		}
-	};
+	wrapper.stderr.on("data", (c) => {
+		errOut += c;
+	});
+	let sidecarPid = 0;
+	let holderPid = 0;
 	try {
+		await waitFor(() => out.includes("SIDECAR_PID=") && out.includes("HOLDER_PID=") && out.includes('"type":"ready"'), 6000, "sidecar ready via mock unix bus");
+		sidecarPid = Number(out.match(/SIDECAR_PID=(\d+)/)?.[1]);
+		holderPid = Number(out.match(/HOLDER_PID=(\d+)/)?.[1]);
+		assert.ok(Number.isInteger(sidecarPid) && sidecarPid > 0, `invalid sidecar pid, stderr=${errOut}`);
+		assert.ok(Number.isInteger(holderPid) && holderPid > 0, `invalid holder pid, stderr=${errOut}`);
+		assert.equal(bus.authLines.length, 1, "侧车必须先真实连上本用例 unix 模拟总线");
+		assert.deepEqual(bus.mockErrors, []);
+		assert.doesNotThrow(() => process.kill(sidecarPid, 0), "SIGKILL 父进程前侧车必须仍存活");
+		assert.doesNotThrow(() => process.kill(holderPid, 0), "stdin 持有进程必须存活");
+
+		const isExited = () => {
+			try {
+				process.kill(sidecarPid, 0);
+				// 可能被容器 subreaper 暂时收为 zombie（已退出但未回收），/proc stat 的 Z 状态也算已退出
+				try {
+					const stat = readFileSync(`/proc/${sidecarPid}/stat`, "utf8");
+					const closeIdx = stat.lastIndexOf(")");
+					return stat.slice(closeIdx + 2).startsWith("Z");
+				} catch {
+					return false;
+				}
+			} catch (err) {
+				return err && err.code === "ESRCH";
+			}
+		};
+
 		wrapper.kill("SIGKILL");
-		// 看门狗每 2s 检查一次，给足 5s 收敛窗口
+		// 看门狗每 2s 检查一次，给足 6s 收敛窗口
 		await waitFor(isExited, 6000, "sidecar exits via ppid watchdog");
 		assert.ok(isExited(), "父进程 SIGKILL 后 6s 内侧车必须退出");
+		assert.doesNotThrow(() => process.kill(holderPid, 0), "stdin 持有进程仍活着，证明侧车不是靠 stdin EOF 退出");
 	} finally {
-		try {
-			process.kill(sidecarPid, "SIGKILL");
-		} catch {
-			// 已退出
+		for (const pid of [sidecarPid, holderPid]) {
+			if (!pid) continue;
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {
+				// 已退出
+			}
 		}
 		try {
 			wrapper.kill("SIGKILL");

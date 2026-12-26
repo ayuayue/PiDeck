@@ -129,6 +129,9 @@ export function notifyFromTray(deps: TrayDeps, title: string, body: string): voi
 		body,
 		actionLabel: deps.translate("mainNotification.open"),
 		onClick: focus,
+		onFailed: (error) => {
+			void deps.appLogger()?.warn("tray", "Tray notification failed to show", { error });
+		},
 		fallbackShow: () => {
 			const notification = new Notification({ title, body, silent: false, toastXml });
 			notification.on("click", focus);
