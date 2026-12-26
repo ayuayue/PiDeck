@@ -35,7 +35,7 @@ function ToastBanner(props: { wb: Workbench; p: Palette; scheme: "light" | "dark
   const scheme = props.scheme;
   const toast = () => wb.toast();
   const enter = createMotion({ enter: "fadeInUp", duration: 220, easing: [0.2, 0.8, 0.2, 1] });
-  const toastBg = () => (scheme === "dark" ? p.ashHover : p.charcoal);
+  const toastBg = () => (scheme === "dark" ? p.ashHover : p.inkStrong);
   const toastFg = () => (scheme === "dark" ? p.inkStrong : p.paper);
   const tone = () => toast()?.tone ?? "info";
   const icon = () => (tone() === "danger" ? CircleAlert : tone() === "success" ? Check : Info);
@@ -65,7 +65,8 @@ function ToastBanner(props: { wb: Workbench; p: Palette; scheme: "light" | "dark
           borderWidth: scheme === "dark" ? 1 : 0,
           borderColor: p.hairlineStrong,
           borderRadius: 12,
-          paddingHorizontal: 11,
+          borderCurve: "continuous",
+          paddingHorizontal: 12,
           paddingVertical: 8,
           boxShadow: p.shadowPopover,
         }}
@@ -95,8 +96,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
   const wb = props.wb;
   const p = props.p;
   const scheme = props.scheme;
-  const leftSize = signal(248);
-  const rightSize = signal(332);
+  const leftSize = signal(256);
+  const rightSize = signal(320);
   const project = wb.selectedProject;
   const session = wb.selectedSession;
   const view = wb.view;
@@ -172,9 +173,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
-            gap: 8,
-            paddingLeft: 12,
-            paddingRight: 8,
+            gap: 6,
+            paddingLeft: 14,
+            paddingRight: 10,
           }}
         >
         <View
@@ -187,9 +188,11 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             flexDirection: "row",
             alignItems: "center",
             gap: 7,
+            paddingHorizontal: 6,
             paddingVertical: 4,
-            paddingRight: 4,
-            borderRadius: 6,
+            marginLeft: -6,
+            borderRadius: 7,
+            borderCurve: "continuous",
             ...EASE_OUT,
           }}
           hoverStyle={{ backgroundColor: p.ashHover }}
@@ -197,13 +200,14 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         >
           <Image
             src={scheme === "dark" ? markDark : markLight}
-            style={{ width: 18, height: 18, objectFit: "contain" }}
+            style={{ width: 17, height: 17, objectFit: "contain" }}
           />
           <Text
             style={{
-              fontSize: 14,
-              lineHeight: 18,
+              fontSize: 13.5,
+              lineHeight: 17,
               fontWeight: 700,
+              letterSpacing: -0.2,
               color: p.inkStrong,
               fontFamily: wordmarkFont,
             }}
@@ -215,8 +219,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
               paddingHorizontal: 5,
               paddingVertical: 1,
               borderRadius: 4,
-              borderWidth: 1,
-              borderColor: p.hairlineStrong,
+              borderCurve: "continuous",
+              backgroundColor: p.ash,
             }}
           >
             <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_MONO }}>
@@ -225,10 +229,10 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           </View>
         </View>
 
-        <View style={{ width: 1, height: 15, backgroundColor: p.hairlineStrong, flexShrink: 0 }} />
+        <View style={{ width: 1, height: 13, backgroundColor: p.hairlineStrong, marginHorizontal: 2, flexShrink: 0 }} />
 
         <View style={{ flex: 1, minWidth: 0, paddingLeft: 2 }}>
-          <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
+          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, letterSpacing: -0.1, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
             {crumb()}
           </Text>
         </View>
@@ -241,24 +245,26 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           tooltip={tip(p, "命令面板 (Ctrl+K)")}
           onPress={() => wb.paletteOpen.set(true)}
           style={{
-            height: 26,
+            height: 28,
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            paddingLeft: 8,
+            gap: 7,
+            paddingLeft: 10,
             paddingRight: 6,
-            borderRadius: 6,
-            backgroundColor: p.paper,
+            borderRadius: 7,
+            borderCurve: "continuous",
+            backgroundColor: p.ash,
             borderWidth: 1,
-            borderColor: p.hairlineStrong,
+            borderColor: p.hairline,
+            marginRight: 2,
             flexShrink: 0,
             ...EASE_OUT,
           }}
-          hoverStyle={{ borderColor: p.brandBorder, backgroundColor: p.brandSoft }}
-          activeStyle={{ backgroundColor: p.ash }}
+          hoverStyle={{ borderColor: p.hairlineStrong, backgroundColor: p.paper }}
+          activeStyle={{ backgroundColor: p.ashActive }}
         >
           <Icon icon={Search} size={12} style={{ color: p.graphite }} />
-          <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite }}>命令</Text>
+          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>命令</Text>
           <Kbd p={p}>Ctrl K</Kbd>
         </View>
 
@@ -277,7 +283,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           style={{
             width: 28,
             height: 28,
-            borderRadius: 6,
+            borderRadius: 7,
+            borderCurve: "continuous",
             alignItems: "center",
             justifyContent: "center",
             ...EASE_OUT,
@@ -285,7 +292,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Icon icon={Settings} size={15} style={{ color: p.graphite }} />
+          <Icon icon={Settings} size={14.5} style={{ color: p.graphite }} />
         </View>
 
         <View
@@ -297,7 +304,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           style={{
             width: 28,
             height: 28,
-            borderRadius: 6,
+            borderRadius: 7,
+            borderCurve: "continuous",
             alignItems: "center",
             justifyContent: "center",
             ...EASE_OUT,
@@ -305,7 +313,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Icon icon={scheme === "dark" ? Sun : Moon} size={15} style={{ color: p.graphite }} />
+          <Icon icon={scheme === "dark" ? Sun : Moon} size={14.5} style={{ color: p.graphite }} />
         </View>
 
         <View
@@ -317,16 +325,17 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           style={{
             width: 28,
             height: 28,
-            borderRadius: 6,
+            borderRadius: 7,
+            borderCurve: "continuous",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: wb.drawerOpen() ? p.brandSoft : "transparent",
+            backgroundColor: wb.drawerOpen() ? p.ashHover : "transparent",
             ...EASE_OUT,
           }}
-          hoverStyle={{ backgroundColor: wb.drawerOpen() ? p.brandSoft : p.ashHover }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Icon icon={PanelRight} size={15} style={{ color: wb.drawerOpen() ? p.brand : p.graphite }} />
+          <Icon icon={PanelRight} size={14.5} style={{ color: wb.drawerOpen() ? p.inkStrong : p.graphite }} />
         </View>
         </View>
       </TitleBar>

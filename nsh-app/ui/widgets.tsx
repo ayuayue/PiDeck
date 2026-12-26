@@ -11,13 +11,14 @@ export function tip(p: Palette, text: string) {
       startingStyle={{ opacity: 0, transform: "translateY(2px) scale(0.96)" }}
       endingStyle={{ opacity: 0, transform: "translateY(2px) scale(0.96)" }}
       style={{
-        backgroundColor: p.charcoal,
+        backgroundColor: p.inkStrong,
         borderWidth: 1,
         borderColor: p.hairlineBold,
-        borderRadius: 6,
-        paddingHorizontal: 7,
-        paddingVertical: 4,
-        boxShadow: "0 4px 14px rgba(0,0,0,0.18)",
+        borderRadius: 7,
+        borderCurve: "continuous",
+        paddingHorizontal: 8,
+        paddingVertical: 4.5,
+        boxShadow: p.shadowPopover,
         transitionProperty: "opacity, transform",
         transitionDuration: 130,
         transitionTimingFunction: "ease-out",
@@ -29,7 +30,7 @@ export function tip(p: Palette, text: string) {
 }
 
 export function onAccent(p: Palette, scheme: "light" | "dark"): string {
-  return scheme === "dark" ? "#121212" : "#ffffff";
+  return scheme === "dark" ? "#141413" : "#ffffff";
 }
 
 export function IconButton(props: {
@@ -83,7 +84,8 @@ export function IconButton(props: {
       style={{
         width: size,
         height: size,
-        borderRadius: 6,
+        borderRadius: 7,
+        borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: bg,
@@ -98,7 +100,7 @@ export function IconButton(props: {
       <Icon
         icon={props.icon}
         size={iconSize}
-        style={{ color: variant === "primary" ? (p.paper === "#ffffff" ? "#ffffff" : "#121212") : fg }}
+        style={{ color: variant === "primary" ? (p.paper === "#ffffff" ? "#ffffff" : "#141413") : fg }}
       />
     </View>
   );
@@ -121,9 +123,10 @@ export function IconTile(props: {
         width: size,
         height: size,
         borderRadius: props.radius ?? 9,
+        borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: props.tone === "brand" ? p.brandSoft : props.tone === "solid" ? p.brand : p.ash,
+        backgroundColor: props.tone === "brand" ? p.brandSoft : props.tone === "solid" ? p.ink : p.ash,
         borderWidth: props.tone === "brand" ? 1 : 0,
         borderColor: p.brandBorder,
         flexShrink: 0,
@@ -134,7 +137,12 @@ export function IconTile(props: {
         icon={props.icon}
         size={props.iconSize ?? 14}
         style={{
-          color: props.tone === "brand" ? p.brand : props.tone === "solid" ? p.onBrand : p.slate,
+          color:
+            props.tone === "brand"
+              ? p.brand
+              : props.tone === "solid"
+                ? (p.paper === "#ffffff" ? "#ffffff" : "#141413")
+                : p.slate,
         }}
       />
     </View>
@@ -232,14 +240,13 @@ export function Kbd(props: { p: Palette; children?: any }) {
     <View
       style={{
         paddingHorizontal: 5,
-        paddingVertical: 1,
+        paddingVertical: 1.5,
         borderRadius: 4,
-        borderWidth: 1,
-        borderColor: props.p.hairlineStrong,
-        backgroundColor: props.p.paper,
+        borderCurve: "continuous",
+        backgroundColor: props.p.accentSoft,
       }}
     >
-      <Text style={{ fontSize: 10, lineHeight: 13, color: props.p.graphite, fontFamily: FONT_MONO }}>
+      <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: props.p.graphite, fontFamily: FONT_MONO }}>
         {props.children}
       </Text>
     </View>

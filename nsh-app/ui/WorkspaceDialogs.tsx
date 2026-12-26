@@ -25,7 +25,8 @@ function dialogStyle(p: Palette, width: number) {
     backgroundColor: p.paper,
     borderWidth: 1,
     borderColor: p.hairlineStrong,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: "continuous" as const,
     overflow: "hidden" as const,
     boxShadow: p.shadowModal,
   };

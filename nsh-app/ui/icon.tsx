@@ -17,6 +17,8 @@ const FIELD_CLASS: [keyof Palette, string][] = [
   ["warning", "text-warning"],
   ["info", "text-info"],
   ["thinking", "text-thinking"],
+  ["brand", "text-brand"],
+  ["onBrand", "text-on-brand"],
   ["paper", "text-paper"],
   ["canvas", "text-background"],
 ];
@@ -30,6 +32,7 @@ for (const palette of [LIGHT, DARK]) {
 // 反相前景色（主按钮上的图标）：浅色主题白、深色主题近黑。
 COLOR_CLASS["#ffffff"] = "text-primary-foreground";
 COLOR_CLASS["#121212"] = "text-primary-foreground";
+COLOR_CLASS["#141413"] = "text-primary-foreground";
 
 export function Icon(props: {
   icon: any;

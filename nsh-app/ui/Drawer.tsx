@@ -95,13 +95,14 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
                 accessibilityLabel={`目录 ${value.name}`}
                 onPress={() => wb.toggleDir(value.path)}
                 style={{
-                  height: 28,
+                  height: 29,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 5,
+                  gap: 6,
                   paddingLeft: pad,
                   paddingRight: 8,
-                  borderRadius: 6,
+                  borderRadius: 7,
+                  borderCurve: "continuous",
                   backgroundColor: expanded() ? p.ash : "transparent",
                   ...EASE_OUT,
                 }}
@@ -112,7 +113,7 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
                   icon={ChevronRight}
                   size={12}
                   style={{
-                    color: expanded() ? p.brand : p.mist,
+                    color: expanded() ? p.slate : p.mist,
                     flexShrink: 0,
                     transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
                     transitionProperty: "transform",
@@ -123,7 +124,7 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
                 <Icon
                   icon={expanded() ? FolderOpen : Folder}
                   size={14}
-                  style={{ color: expanded() ? p.brand : p.graphite, flexShrink: 0 }}
+                  style={{ color: expanded() ? p.inkStrong : p.graphite, flexShrink: 0 }}
                 />
                 <Text
                   style={{
@@ -181,25 +182,27 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
             tooltip={tip(p, `${value.path} · 拖到输入框引用`)}
             onPress={() => void wb.openFile(value.path)}
             style={{
-              height: 28,
+              height: 29,
               flexDirection: "row",
               alignItems: "center",
-              gap: 5,
+              gap: 6,
               paddingLeft: pad + 17,
               paddingRight: 8,
-              borderRadius: 6,
+              borderRadius: 7,
+              borderCurve: "continuous",
               borderWidth: 1,
-              borderColor: selected() ? p.brandBorder : "transparent",
-              backgroundColor: selected() ? p.brandSoft : "transparent",
+              borderColor: selected() ? p.hairline : "transparent",
+              backgroundColor: selected() ? p.paper : "transparent",
+              boxShadow: selected() ? p.shadowCard : undefined,
               ...EASE_OUT,
             }}
-            hoverStyle={{ backgroundColor: selected() ? p.brandSoft : p.ashHover }}
+            hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
             activeStyle={{ backgroundColor: p.ashActive }}
           >
             <Icon
               icon={fileIcon(value.name)}
               size={13}
-              style={{ color: selected() ? p.brand : fileIconColor(value.name, p), flexShrink: 0 }}
+              style={{ color: selected() ? p.inkStrong : fileIconColor(value.name, p), flexShrink: 0 }}
             />
             <Text
               style={{
@@ -235,18 +238,18 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
           <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
             <View
               style={{
-                height: 36,
+                height: 38,
                 flexShrink: 0,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
-                paddingHorizontal: 10,
+                gap: 7,
+                paddingHorizontal: 14,
                 borderBottomWidth: 1,
                 borderBottomColor: p.hairline,
               }}
             >
-              <Icon icon={FolderOpen} size={13} style={{ color: p.brand, flexShrink: 0 }} />
-              <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.slate, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
+              <Icon icon={FolderOpen} size={13} style={{ color: p.graphite, flexShrink: 0 }} />
+              <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
                 {!project() ? "未归属项目" : project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
               </Text>
               <View
@@ -264,26 +267,27 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   height: 22,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 4,
-                  paddingHorizontal: 6,
+                  gap: 4.5,
+                  paddingHorizontal: 7,
                   borderRadius: 6,
+                  borderCurve: "continuous",
                   borderWidth: 1,
-                  borderColor: wb.watch.enabled() ? p.brandBorder : "transparent",
-                  backgroundColor: wb.watch.enabled() ? p.brandSoft : "transparent",
+                  borderColor: wb.watch.enabled() ? p.hairline : "transparent",
+                  backgroundColor: wb.watch.enabled() ? p.ash : "transparent",
                   ...EASE_OUT,
                 }}
-                hoverStyle={{ backgroundColor: wb.watch.enabled() ? p.brandSoft : p.ash }}
+                hoverStyle={{ backgroundColor: p.ashHover }}
                 activeStyle={{ backgroundColor: p.ashActive }}
               >
                 <View
                   style={{
-                    width: 6,
-                    height: 6,
+                    width: 5.5,
+                    height: 5.5,
                     borderRadius: 3,
                     backgroundColor: wb.watch.enabled() ? p.success : p.mist,
                   }}
                 />
-                <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.brand : p.mist }}>
+                <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.slate : p.mist }}>
                   {wb.watch.enabled() ? "自动" : "手动"}
                 </Text>
               </View>
@@ -319,7 +323,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
             </If>
 
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: 6, paddingBottom: 12, gap: 0 }}>
+              <View style={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 16, gap: 1 }}>
                 <If
                   when={wb.files.tree()[""] !== undefined}
                   else={
@@ -923,16 +927,17 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           return (
             <View
               style={{
-                marginHorizontal: 10,
-                marginTop: 8,
+                marginHorizontal: 12,
+                marginTop: 10,
                 marginBottom: 8,
-                paddingHorizontal: 9,
-                paddingVertical: 7,
-                borderRadius: 9,
+                paddingHorizontal: 11,
+                paddingVertical: 8,
+                borderRadius: 10,
+                borderCurve: "continuous",
                 backgroundColor: p.paper,
                 borderWidth: 1,
                 borderColor: p.hairline,
-                boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+                boxShadow: p.shadowCard,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 8,
@@ -1975,7 +1980,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
     >
       <View
         style={{
-          height: 46,
+          height: 48,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -1988,8 +1993,8 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         <Tabs
           orientation="horizontal"
           accessibilityLabel="抽屉标签"
-          indicatorStyle={{ height: 2, backgroundColor: p.brand, bottom: 0, borderRadius: 999 }}
-          style={{ flex: 1, flexDirection: "row", alignItems: "stretch", height: 46 }}
+          indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0, borderRadius: 999 }}
+          style={{ flex: 1, flexDirection: "row", alignItems: "stretch", height: 48 }}
         >
           <Each of={tabs} key={(item) => item.id}>
             {(item) => {
@@ -1999,7 +2004,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                   selected={selected()}
                   onPress={() => wb.setDrawerTab(item().id)}
                   style={{
-                    height: 46,
+                    height: 48,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 5,
@@ -2012,7 +2017,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                     <Icon
                       icon={item().icon}
                       size={13}
-                      style={{ color: selected() ? p.brand : p.graphite }}
+                      style={{ color: selected() ? p.inkStrong : p.graphite }}
                     />
                     <Text
                       style={{

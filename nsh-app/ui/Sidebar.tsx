@@ -150,29 +150,17 @@ function SessionRow(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        borderRadius: 8,
+        borderRadius: 9,
+        borderCurve: "continuous",
         borderWidth: 1,
-        borderColor: selected() ? p.brandBorder : "transparent",
+        borderColor: selected() ? p.hairline : "transparent",
         backgroundColor: selected() ? p.paper : "transparent",
-        boxShadow: selected() ? "0 1px 3px rgba(79,70,229,0.10)" : undefined,
+        boxShadow: selected() ? p.shadowCard : undefined,
         overflow: "hidden",
         paddingRight: props.showPinAction || props.archived ? 4 : 0,
         ...EASE_OUT,
       }}
     >
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 10,
-          bottom: 10,
-          width: 3,
-          borderTopRightRadius: 3,
-          borderBottomRightRadius: 3,
-          backgroundColor: selected() ? p.brand : "transparent",
-          ...EASE_OUT,
-        }}
-      />
       <View
         role="button"
         focusable
@@ -186,10 +174,9 @@ function SessionRow(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          paddingHorizontal: 9,
-          paddingTop: 8,
-          paddingBottom: 7,
-          gap: 4,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+          gap: 3,
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -199,7 +186,9 @@ function SessionRow(props: {
               fontSize: 13,
               lineHeight: 18,
               fontWeight: selected() || live() ? 600 : 500,
+              letterSpacing: -0.1,
               color: selected() ? p.inkStrong : p.charcoal,
+              fontFamily: FONT_SANS,
               numberOfLines: 1,
             }}
           >
@@ -217,14 +206,16 @@ function SessionRow(props: {
             style={{
               flex: 1,
               fontSize: 11,
-              lineHeight: 14,
+              lineHeight: 15,
+              fontWeight: 400,
               color: p.mist,
+              fontFamily: FONT_SANS,
               numberOfLines: 1,
             }}
           >
             {sessionSubtitle(session, props.projectName)}
           </Text>
-          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
+          <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
             {relTime(session.updatedAt, props.now)}
           </Text>
         </View>
@@ -485,18 +476,18 @@ function SectionLabel(props: { p: Palette; label: string; count?: number; right?
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        paddingHorizontal: 8,
-        paddingTop: 10,
-        paddingBottom: 4,
+        paddingHorizontal: 14,
+        paddingTop: 14,
+        paddingBottom: 6,
         gap: 6,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
-        <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.graphite }}>
+        <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.graphite, fontFamily: FONT_SANS }}>
           {props.label}
         </Text>
         <If when={props.count !== undefined}>
-          <Text style={{ fontSize: 10, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"] }}>
+          <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 400, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"] }}>
             {props.count ?? 0}
           </Text>
         </If>
@@ -508,8 +499,8 @@ function SectionLabel(props: { p: Palette; label: string; count?: number; right?
 
 function EmptyHint(props: { p: Palette; text: string }) {
   return (
-    <View style={{ paddingHorizontal: 10, paddingVertical: 12 }}>
-      <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.p.mist, fontFamily: FONT_SANS }}>
+    <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+      <Text style={{ fontSize: 12, lineHeight: 17, color: props.p.mist, fontFamily: FONT_SANS }}>
         {props.text}
       </Text>
     </View>
@@ -531,27 +522,28 @@ function ScopeTab(props: {
       accessibilityLabel={props.label}
       tooltip={tip(p, `${props.label}（Ctrl ${props.shortcut}）`)}
       onChange={() => props.onPress()}
-      hoverStyle={{ backgroundColor: props.active ? p.brandHover : p.ashHover }}
-      activeStyle={{ backgroundColor: props.active ? p.brandHover : p.ashActive }}
+      hoverStyle={{ backgroundColor: props.active ? p.paper : p.ashHover }}
+      activeStyle={{ backgroundColor: props.active ? p.paper : p.ashActive }}
       style={{
         flex: 1,
-        height: 32,
+        height: 28,
         borderRadius: 7,
+        borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: props.active ? p.brand : "transparent",
-        boxShadow: props.active ? "0 1px 4px rgba(79,70,229,0.28)" : undefined,
+        backgroundColor: props.active ? p.paper : "transparent",
+        boxShadow: props.active ? p.shadowSegment : undefined,
         ...EASE_OUT,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}>
-        <Icon icon={props.icon} size={13} style={{ color: props.active ? p.onBrand : p.graphite }} />
+        <Icon icon={props.icon} size={13} style={{ color: props.active ? p.inkStrong : p.graphite }} />
         <Text
           style={{
             fontSize: 12,
             lineHeight: 16,
             fontWeight: props.active ? 600 : 500,
-            color: props.active ? p.onBrand : p.slate,
+            color: props.active ? p.inkStrong : p.graphite,
             fontFamily: FONT_SANS,
           }}
         >
@@ -655,12 +647,12 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
       <Each of={groups()} key={(group) => group.key}>
         {(getGroup) => (
           <View>
-            <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: 2 }}>
-              <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
+            <View style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4 }}>
+              <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 500, color: p.mist, fontFamily: FONT_SANS }}>
                 {getGroup().label}
               </Text>
             </View>
-            <View style={{ paddingHorizontal: 6, gap: 1 }}>
+            <View style={{ paddingHorizontal: 8, gap: 2 }}>
               <Each of={getGroup().items} key={sessionRowKey}>
                 {(getSession) => (
                   <SessionRow
@@ -702,12 +694,13 @@ function ChatContent(props: { wb: Workbench; p: Palette; now: number }) {
             alignItems: "center",
             gap: 9,
             borderRadius: 10,
+            borderCurve: "continuous",
             borderWidth: 1,
-            borderColor: p.hairlineStrong,
+            borderColor: p.hairline,
             backgroundColor: p.paper,
             paddingHorizontal: 10,
             paddingVertical: 9,
-            boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
+            boxShadow: p.shadowCard,
           }}
         >
           <View
@@ -807,29 +800,17 @@ function ProjectRow(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        borderRadius: 8,
+        borderRadius: 9,
+        borderCurve: "continuous",
         borderWidth: 1,
-        borderColor: selected() ? p.brandBorder : "transparent",
+        borderColor: selected() ? p.hairline : "transparent",
         backgroundColor: selected() ? p.paper : "transparent",
-        boxShadow: selected() ? "0 1px 3px rgba(79,70,229,0.10)" : undefined,
+        boxShadow: selected() ? p.shadowCard : undefined,
         overflow: "hidden",
-        paddingRight: 3,
+        paddingRight: 4,
         ...EASE_OUT,
       }}
     >
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 10,
-          bottom: 10,
-          width: 3,
-          borderTopRightRadius: 3,
-          borderBottomRightRadius: 3,
-          backgroundColor: selected() ? p.brand : "transparent",
-          ...EASE_OUT,
-        }}
-      />
       <View
         role="button"
         focusable
@@ -842,38 +823,27 @@ function ProjectRow(props: {
           minWidth: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
-          paddingHorizontal: 8,
-          paddingVertical: 7,
+          gap: 9,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
         }}
       >
-        <View
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 7,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: selected() ? p.brandSoft : p.ash,
-            flexShrink: 0,
-            ...EASE_OUT,
-          }}
-        >
-          <Icon
-            icon={selected() ? FolderOpen : Folder}
-            size={13}
-            style={{ color: selected() ? p.brand : missing() ? p.warning : p.graphite }}
-          />
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Icon
+          icon={selected() ? FolderOpen : Folder}
+          size={14}
+          style={{ color: selected() ? p.inkStrong : missing() ? p.warning : p.graphite, flexShrink: 0 }}
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             <Text
               style={{
                 flex: 1,
-                fontSize: 12.5,
-                lineHeight: 17,
+                fontSize: 13,
+                lineHeight: 18,
                 fontWeight: selected() ? 600 : 500,
+                letterSpacing: -0.1,
                 color: selected() ? p.inkStrong : p.charcoal,
+                fontFamily: FONT_SANS,
                 numberOfLines: 1,
               }}
             >
@@ -885,10 +855,11 @@ function ProjectRow(props: {
                   paddingHorizontal: 5,
                   paddingVertical: 1,
                   borderRadius: 4,
-                  backgroundColor: p.accentSoft,
+                  borderCurve: "continuous",
+                  backgroundColor: p.ash,
                 }}
               >
-                <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+                <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
                   本地
                 </Text>
               </View>
@@ -900,8 +871,8 @@ function ProjectRow(props: {
               <Icon icon={Pin} size={10} style={{ color: p.warning }} />
             </If>
           </View>
-          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-            {missing() ? "目录不存在" : `${tailPath(project().path, 26)} · ${project().sessionCount} 个会话`}
+          <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], numberOfLines: 1 }}>
+            {missing() ? "目录不存在" : `${tailPath(project().path, 24)} · ${project().sessionCount} 个会话`}
           </Text>
         </View>
       </View>
@@ -971,23 +942,23 @@ function ProjectGroupSection(props: {
         >
           <Icon
             icon={group()?.collapsed ? ChevronRight : ChevronDown}
-            size={13}
-            style={{ color: p.graphite, flexShrink: 0 }}
+            size={12.5}
+            style={{ color: p.mist, flexShrink: 0 }}
           />
-          <Icon icon={Layers} size={13} style={{ color: p.ink, flexShrink: 0 }} />
           <Text
             style={{
               flex: 1,
-              fontSize: 12.5,
-              lineHeight: 17,
+              fontSize: 12,
+              lineHeight: 16,
               fontWeight: 600,
-              color: p.inkStrong,
+              color: p.slate,
+              fontFamily: FONT_SANS,
               numberOfLines: 1,
             }}
           >
             {group()?.name ?? "分组"}
           </Text>
-          <Text style={{ fontSize: 10, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>
+          <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"] }}>
             {members().length}
           </Text>
         </View>
@@ -1040,7 +1011,7 @@ function ProjectsContent(props: {
 
   return (
     <View style={{ paddingBottom: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingTop: 2, paddingBottom: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 8 }}>
         <View
           role="button"
           focusable
@@ -1048,23 +1019,25 @@ function ProjectsContent(props: {
           accessibilityLabel="添加目录"
           tooltip={tip(p, "添加本地目录作为项目")}
           onPress={props.onAdd}
-          hoverStyle={{ backgroundColor: p.ashHover }}
+          hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
           activeStyle={{ backgroundColor: p.ashActive }}
           style={{
             flex: 1,
             height: 30,
-            borderRadius: 7,
+            borderRadius: 8,
+            borderCurve: "continuous",
             borderWidth: 1,
             borderColor: p.hairlineStrong,
-            backgroundColor: p.paper,
+            backgroundColor: "transparent",
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
             gap: 5,
+            ...EASE_OUT,
           }}
         >
           <Icon icon={FolderPlus} size={13} style={{ color: p.graphite }} />
-          <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS }}>
+          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>
             添加目录
           </Text>
         </View>
@@ -1075,23 +1048,25 @@ function ProjectsContent(props: {
           accessibilityLabel="新建分组"
           tooltip={tip(p, "把多个项目目录归到一个分组")}
           onPress={props.onCreateGroup}
-          hoverStyle={{ backgroundColor: p.ashHover }}
+          hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
           activeStyle={{ backgroundColor: p.ashActive }}
           style={{
             flex: 1,
             height: 30,
-            borderRadius: 7,
+            borderRadius: 8,
+            borderCurve: "continuous",
             borderWidth: 1,
             borderColor: p.hairlineStrong,
-            backgroundColor: p.paper,
+            backgroundColor: "transparent",
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
             gap: 5,
+            ...EASE_OUT,
           }}
         >
           <Icon icon={Plus} size={13} style={{ color: p.graphite }} />
-          <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS }}>
+          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>
             新建分组
           </Text>
         </View>
@@ -1122,34 +1097,10 @@ function ProjectsContent(props: {
       <If when={ungrouped().length === 0 && groups().length > 0}>
         <EmptyHint p={p} text="所有项目目录都已在分组中。" />
       </If>
-      <View style={{ paddingHorizontal: 6, gap: 1 }}>
+      <View style={{ paddingHorizontal: 8, gap: 2 }}>
         <Each of={ungrouped()} key={(project) => project.id}>
           {(getProject) => <ProjectRow wb={wb} p={p} project={getProject()} />}
         </Each>
-      </View>
-
-      <View
-        style={{
-          marginHorizontal: 10,
-          marginTop: 10,
-          paddingHorizontal: 9,
-          paddingVertical: 8,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: p.hairline,
-          backgroundColor: p.canvasRaised,
-          gap: 3,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Icon icon={Clock} size={12} style={{ color: p.mist }} />
-          <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-            工作区
-          </Text>
-        </View>
-        <Text style={{ fontSize: 10.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS }}>
-          {projectItems().length} 个项目（{localCount()} 个本地目录）· 旧版 PiDeck 数据只读复用
-        </Text>
       </View>
 
       <ArchivedSection wb={wb} p={p} now={props.now} />
@@ -1276,18 +1227,17 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
       }}
     >
       {/* 统一工作区切换：活动 / 聊天 / 项目 */}
-      <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 4 }}>
+      <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 }}>
         <ToggleGroup
           axis="horizontal"
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 2,
-            padding: 3,
-            borderRadius: 10,
+            padding: 2.5,
+            borderRadius: 9,
+            borderCurve: "continuous",
             backgroundColor: p.ash,
-            borderWidth: 1,
-            borderColor: p.hairline,
           }}
         >
           <Each of={scopeTabs} key={(tab) => tab.key}>
@@ -1306,15 +1256,16 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
       </View>
 
       {/* 全局会话搜索：标题 + 模型 + 内容索引 */}
-      <View style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 6 }}>
+      <View style={{ paddingHorizontal: 12, paddingTop: 2, paddingBottom: 8 }}>
         <View
           style={{
             height: 32,
             borderRadius: 8,
+            borderCurve: "continuous",
             borderWidth: 1,
-            borderColor: searchActive() ? p.brandBorder : p.hairline,
-            backgroundColor: p.paper,
-            boxShadow: searchActive() ? `0 0 0 3px ${p.brandSoft}` : undefined,
+            borderColor: searchActive() ? p.hairlineStrong : "transparent",
+            backgroundColor: searchActive() ? p.paper : p.ash,
+            boxShadow: searchActive() ? p.shadowCard : undefined,
             flexDirection: "row",
             alignItems: "center",
             transitionProperty: "border-color, box-shadow, background-color",
@@ -1322,8 +1273,8 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
             transitionTimingFunction: "ease-out",
           }}
         >
-          <View style={{ width: 28, alignItems: "center", justifyContent: "center" }}>
-            <Icon icon={Search} size={13} style={{ color: searchActive() ? p.brand : p.mist }} />
+          <View style={{ width: 30, alignItems: "center", justifyContent: "center" }}>
+            <Icon icon={Search} size={13} style={{ color: searchActive() ? p.inkStrong : p.mist }} />
           </View>
           <Input
             value={wb.searchQuery()}
@@ -1405,16 +1356,16 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 10,
+          gap: 7,
+          paddingHorizontal: 14,
           paddingVertical: 8,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
-          backgroundColor: p.canvasRaised,
+          backgroundColor: p.rail,
         }}
       >
         <View style={{ width: 6, height: 6, borderRadius: 6, backgroundColor: p.success, flexShrink: 0 }} />
-        <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+        <Text style={{ flex: 1, fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], numberOfLines: 1 }}>
           {wb.device()?.name ?? "本机"} · {wb.projects().filter((project) => project.kind !== "chat").length} 个项目
         </Text>
         <IconButton

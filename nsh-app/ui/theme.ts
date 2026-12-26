@@ -1,9 +1,9 @@
 /**
  * PiDeck · Ink Workbench 设计令牌（NSH 重构版）
  *
- * 来源：DESIGN.md（单色墨阶 + 可替换主题色、透明墨线、纸白卡片浮于画布、
- * 11/13/14/16 四档字号、会话正文 16/26 独立轨道、静默界面无渐变无玻璃拟态）。
- * TSX 里统一通过 palette() 取当前外观的颜色，避免零散硬编码色值。
+ * 温暖纸白 / 曜石黑墨阶 + 极克制的赤陶品牌强调色（与 P 字标橙芯同源）、
+ * 透明墨线、纸白浮卡（仅 Composer 与激活胶囊轻浮）、连续超椭圆圆角（squircle）、
+ * 社论衬线展示标题 + 清晰系统正文。
  */
 
 export interface Palette {
@@ -48,6 +48,8 @@ export interface Palette {
   bubbleBg: string;
   shadowComposer: string;
   shadowComposerLift: string;
+  shadowSegment: string;
+  shadowCard: string;
   shadowPopover: string;
   shadowModal: string;
   scrollThumb: string;
@@ -56,78 +58,80 @@ export interface Palette {
 
 export const LIGHT: Palette = {
   paper: "#ffffff",
-  rail: "#f7f7f7",
-  canvas: "#ffffff",
-  canvasRaised: "#fafafa",
-  ash: "#f4f4f4",
-  ashHover: "#eaeaea",
-  ashActive: "#e4e4e4",
-  ink: "#18181b",
-  inkStrong: "#09090b",
-  inkSoft: "#e5e7eb",
-  charcoal: "#202124",
-  slate: "#4a4a4a",
-  graphite: "#666666",
-  mist: "#9a9a9a",
-  hairline: "rgba(13,13,13,0.10)",
-  hairlineStrong: "rgba(13,13,13,0.13)",
-  hairlineBold: "rgba(13,13,13,0.17)",
-  accent: "#18181b",
-  accentSoft: "rgba(24,24,27,0.06)",
-  accentBorder: "rgba(24,24,27,0.22)",
-  brand: "#4f46e5",
-  brandHover: "#4338ca",
-  onBrand: "#ffffff",
-  brandSoft: "rgba(79,70,229,0.08)",
-  brandBorder: "rgba(79,70,229,0.24)",
+  rail: "#f3f2ee",
+  canvas: "#faf9f6",
+  canvasRaised: "#f6f5f1",
+  ash: "#eceae4",
+  ashHover: "#e6e3dc",
+  ashActive: "#dfdcd4",
+  ink: "#1c1b19",
+  inkStrong: "#161514",
+  inkSoft: "#e5e3dc",
+  charcoal: "#282724",
+  slate: "#52504b",
+  graphite: "#716f69",
+  mist: "#9e9b93",
+  hairline: "rgba(13,13,13,0.075)",
+  hairlineStrong: "rgba(13,13,13,0.12)",
+  hairlineBold: "rgba(13,13,13,0.18)",
+  accent: "#1c1b19",
+  accentSoft: "rgba(28,27,25,0.055)",
+  accentBorder: "rgba(28,27,25,0.18)",
+  brand: "#c9512a",
+  brandHover: "#b24420",
+  onBrand: "#fefefe",
+  brandSoft: "rgba(201,81,42,0.08)",
+  brandBorder: "rgba(201,81,42,0.26)",
   danger: "#b42318",
   dangerBg: "rgba(180,35,24,0.07)",
-  success: "#14703a",
-  successBg: "rgba(20,112,58,0.08)",
-  warning: "#854d0e",
-  warningBg: "rgba(133,77,14,0.08)",
-  warningBorder: "rgba(133,77,14,0.25)",
-  info: "#1d4ed8",
-  thinking: "#6366f1",
-  thinkingBg: "rgba(99,102,241,0.07)",
-  codeSurface: "#111418",
-  codeInk: "#d1d5db",
-  bubbleBorder: "rgba(13,13,13,0.14)",
-  bubbleBg: "#f1f1f4",
-  shadowComposer: "0 1px 2px rgba(9,9,11,0.06)",
-  shadowComposerLift: "0 2px 12px rgba(9,9,11,0.07)",
-  shadowPopover: "0 8px 28px rgba(9,9,11,0.14)",
-  shadowModal: "0 24px 64px rgba(9,9,11,0.22)",
-  scrollThumb: "rgba(13,13,13,0.16)",
-  overlay: "rgba(13,13,13,0.28)",
+  success: "#16794b",
+  successBg: "rgba(22,121,75,0.08)",
+  warning: "#9a5b13",
+  warningBg: "rgba(154,91,19,0.08)",
+  warningBorder: "rgba(154,91,19,0.24)",
+  info: "#2563eb",
+  thinking: "#7c5cbf",
+  thinkingBg: "rgba(124,92,191,0.07)",
+  codeSurface: "#171716",
+  codeInk: "#e3e1da",
+  bubbleBorder: "rgba(13,13,13,0.09)",
+  bubbleBg: "#efece6",
+  shadowComposer: "0 1px 2px rgba(20,20,19,0.04), 0 4px 16px rgba(20,20,19,0.04)",
+  shadowComposerLift: "0 2px 6px rgba(20,20,19,0.06), 0 12px 32px rgba(20,20,19,0.08)",
+  shadowSegment: "0 1px 2px rgba(20,20,19,0.08), 0 0 0 0.5px rgba(20,20,19,0.04)",
+  shadowCard: "0 1px 2px rgba(20,20,19,0.04)",
+  shadowPopover: "0 4px 12px rgba(20,20,19,0.08), 0 16px 36px rgba(20,20,19,0.12)",
+  shadowModal: "0 8px 24px rgba(20,20,19,0.12), 0 28px 64px rgba(20,20,19,0.18)",
+  scrollThumb: "rgba(13,13,13,0.15)",
+  overlay: "rgba(20,20,19,0.26)",
 };
 
 export const DARK: Palette = {
-  paper: "#1e1e20",
-  rail: "#171717",
-  canvas: "#141414",
-  canvasRaised: "#19191b",
-  ash: "#232326",
-  ashHover: "#2b2b2f",
-  ashActive: "#34343a",
-  ink: "#f4f4f5",
-  inkStrong: "#ffffff",
-  inkSoft: "#2c2c31",
-  charcoal: "#e9e9ec",
-  slate: "#b6b6bd",
-  graphite: "#9b9ba3",
-  mist: "#6d6d76",
-  hairline: "rgba(255,255,255,0.10)",
-  hairlineStrong: "rgba(255,255,255,0.14)",
+  paper: "#272623",
+  rail: "#141413",
+  canvas: "#1a1917",
+  canvasRaised: "#161614",
+  ash: "#21201d",
+  ashHover: "#2e2d29",
+  ashActive: "#383632",
+  ink: "#eeede8",
+  inkStrong: "#f7f6f2",
+  inkSoft: "#2e2d29",
+  charcoal: "#e3e1da",
+  slate: "#b3b0a7",
+  graphite: "#8c8980",
+  mist: "#67645d",
+  hairline: "rgba(255,255,255,0.075)",
+  hairlineStrong: "rgba(255,255,255,0.12)",
   hairlineBold: "rgba(255,255,255,0.18)",
-  accent: "#f4f4f5",
-  accentSoft: "rgba(244,244,245,0.07)",
-  accentBorder: "rgba(244,244,245,0.28)",
-  brand: "#818cf8",
-  brandHover: "#a5b4fc",
-  onBrand: "#13131a",
-  brandSoft: "rgba(129,140,248,0.14)",
-  brandBorder: "rgba(129,140,248,0.34)",
+  accent: "#eeede8",
+  accentSoft: "rgba(238,237,232,0.07)",
+  accentBorder: "rgba(238,237,232,0.22)",
+  brand: "#e06d47",
+  brandHover: "#ea815d",
+  onBrand: "#131211",
+  brandSoft: "rgba(224,109,71,0.14)",
+  brandBorder: "rgba(224,109,71,0.34)",
   danger: "#f87171",
   dangerBg: "rgba(248,113,113,0.12)",
   success: "#4ade80",
@@ -136,26 +140,30 @@ export const DARK: Palette = {
   warningBg: "rgba(251,191,36,0.10)",
   warningBorder: "rgba(251,191,36,0.28)",
   info: "#60a5fa",
-  thinking: "#818cf8",
-  thinkingBg: "rgba(129,140,248,0.12)",
-  codeSurface: "#0d1014",
-  codeInk: "#d1d5db",
-  bubbleBorder: "rgba(255,255,255,0.14)",
-  bubbleBg: "#2a2a2f",
-  shadowComposer: "0 1px 2px rgba(0,0,0,0.35)",
-  shadowComposerLift: "0 2px 14px rgba(0,0,0,0.38)",
-  shadowPopover: "0 10px 32px rgba(0,0,0,0.5)",
-  shadowModal: "0 24px 64px rgba(0,0,0,0.6)",
-  scrollThumb: "rgba(255,255,255,0.16)",
-  overlay: "rgba(0,0,0,0.5)",
+  thinking: "#a78bfa",
+  thinkingBg: "rgba(167,139,250,0.12)",
+  codeSurface: "#121210",
+  codeInk: "#e3e1da",
+  bubbleBorder: "rgba(255,255,255,0.10)",
+  bubbleBg: "#2a2926",
+  shadowComposer: "0 1px 2px rgba(0,0,0,0.32), 0 4px 14px rgba(0,0,0,0.22)",
+  shadowComposerLift: "0 2px 8px rgba(0,0,0,0.42), 0 14px 36px rgba(0,0,0,0.36)",
+  shadowSegment: "0 1px 3px rgba(0,0,0,0.38), 0 0 0 0.5px rgba(255,255,255,0.06)",
+  shadowCard: "0 1px 3px rgba(0,0,0,0.28)",
+  shadowPopover: "0 10px 32px rgba(0,0,0,0.52)",
+  shadowModal: "0 24px 64px rgba(0,0,0,0.64)",
+  scrollThumb: "rgba(255,255,255,0.15)",
+  overlay: "rgba(0,0,0,0.52)",
 };
 
 export const FONT_SANS =
-  '"Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif';
+  '"Segoe UI Variable Text", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif';
+export const FONT_SERIF =
+  '"Segoe UI Variable Display", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif';
 export const FONT_MONO =
-  '"Cascadia Mono", "Cascadia Code", "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace';
+  '"Cascadia Mono", "Cascadia Code", "SF Mono", "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace';
 
-/** 四档字号（DESIGN.md）：micro 11 / caption 12 / control 13 / body 14 / title 16；会话正文单独 16/26。 */
+/** 统一字阶与行高节奏：micro 11 / caption 12 / control 13 / body 14 / chat 15/26 / display 30/38。 */
 export const TYPE = {
   micro: 11,
   caption: 12,
@@ -163,10 +171,24 @@ export const TYPE = {
   body: 14,
   title: 16,
   heading: 20,
-  display: 24,
-  chat: 16,
+  display: 30,
+  chat: 15,
   chatLine: 26,
 } as const;
+
+/** 4px 基数空间尺度（与 NSH Design Guides 空间语法对齐）。 */
+export const SPACE = {
+  xxs: 2,
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  xxl: 32,
+} as const;
+
+/** 等宽数字，保证计数、时长、时间戳对齐不跳动。 */
+export const TABULAR_NUMS: ("tabular-nums")[] = ["tabular-nums"];
 
 /** 动效时长（毫秒）：120 反馈 / 200 过渡 / 320 展开。 */
 export const MOTION = { fast: 120, base: 200, slow: 320 } as const;

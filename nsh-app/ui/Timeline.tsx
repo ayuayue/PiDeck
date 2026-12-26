@@ -107,26 +107,30 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
         accessibilityState={{ expanded: expanded() }}
         onPress={() => expanded.set(!expanded())}
         style={{
-          minHeight: 28,
+          minHeight: 30,
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
-          paddingLeft: 2,
-          paddingRight: 6,
-          paddingVertical: 3,
-          borderRadius: 6,
+          paddingLeft: 4,
+          paddingRight: 8,
+          paddingVertical: 4,
+          marginLeft: -4,
+          borderRadius: 7,
+          borderCurve: "continuous",
           ...EASE_OUT,
         }}
         hoverStyle={{ backgroundColor: p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
-        <Icon icon={meta().icon} size={14} style={{ color: statusColor() }} />
+        <Icon icon={meta().icon} size={13.5} style={{ color: statusColor() }} />
         <Text
           style={{
             fontSize: 13,
             lineHeight: 18,
             fontWeight: 500,
+            letterSpacing: -0.1,
             color: failed() ? p.danger : p.charcoal,
+            fontFamily: FONT_SANS,
             flexShrink: 0,
           }}
         >
@@ -135,8 +139,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
         <Text
           style={{
             flex: 1,
-            fontSize: 12,
-            lineHeight: 17,
+            fontSize: 12.5,
+            lineHeight: 18,
             color: failed() ? p.danger : p.graphite,
             fontFamily: FONT_SANS,
             numberOfLines: 1,
@@ -350,13 +354,13 @@ const codeBlockActions = [{ id: "copy", label: "复制代码" }];
 
 function textViewStyles(p: Palette) {
   return {
-    root: { fontFamily: FONT_SANS, fontSize: 15.5, lineHeight: 26, color: p.charcoal },
-    paragraph: { marginBottom: 8 },
+    root: { fontFamily: FONT_SANS, fontSize: 15, lineHeight: 26, color: p.charcoal },
+    paragraph: { marginBottom: 12 },
     heading: { color: p.inkStrong, fontWeight: 600 },
-    heading1: { fontSize: 22, lineHeight: 30, marginTop: 12, marginBottom: 6 },
-    heading2: { fontSize: 18, lineHeight: 26, marginTop: 10, marginBottom: 5 },
-    heading3: { fontSize: 16, lineHeight: 24, marginTop: 8, marginBottom: 4 },
-    heading4: { fontSize: 15, lineHeight: 22, marginTop: 6, marginBottom: 3 },
+    heading1: { fontSize: 21, lineHeight: 29, marginTop: 18, marginBottom: 8 },
+    heading2: { fontSize: 17.5, lineHeight: 25, marginTop: 15, marginBottom: 6 },
+    heading3: { fontSize: 15.5, lineHeight: 23, marginTop: 12, marginBottom: 5 },
+    heading4: { fontSize: 14.5, lineHeight: 21, marginTop: 8, marginBottom: 4 },
     strong: { fontWeight: 600, color: p.inkStrong },
     link: { color: p.info, textDecorationLine: "underline" as const },
     code: {
@@ -364,25 +368,27 @@ function textViewStyles(p: Palette) {
       fontSize: 13,
       color: p.inkStrong,
       backgroundColor: p.ash,
-      borderRadius: 4,
+      borderRadius: 5,
     },
     codeBlock: {
       backgroundColor: p.codeSurface,
-      borderRadius: 10,
-      padding: 12,
-      marginTop: 4,
-      marginBottom: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: p.hairline,
+      padding: 14,
+      marginTop: 6,
+      marginBottom: 12,
     },
     codeBlockCode: {
       fontFamily: FONT_MONO,
-      fontSize: 12.5,
-      lineHeight: 20,
+      fontSize: 13,
+      lineHeight: 21,
       color: p.codeInk,
     },
     blockquote: { borderLeftColor: p.hairlineBold, color: p.slate },
-    list: { marginTop: 2, marginBottom: 6 },
-    listItem: { marginBottom: 2 },
-    table: { marginTop: 4, marginBottom: 10 },
+    list: { marginTop: 4, marginBottom: 10 },
+    listItem: { marginBottom: 4 },
+    table: { marginTop: 6, marginBottom: 12 },
     tableCell: { fontSize: 13, lineHeight: 20 },
     tableHeaderCell: { fontSize: 13, lineHeight: 20, fontWeight: 600, color: p.inkStrong },
     rule: { backgroundColor: p.hairline },
@@ -405,7 +411,7 @@ function BlockItem(props: {
         <If
           when={props.block().type === "tool"}
           else={
-            <View style={{ paddingTop: 2 }}>
+            <View style={{ paddingTop: 6 }}>
               <TextView
                 markdown={(props.block() as TextBlock).text}
                 selectable
@@ -490,7 +496,7 @@ function AssistantMessage(props: {
       style={{
         flex: 1,
         minWidth: 0,
-        gap: 4,
+        gap: 6,
         borderRadius: 10,
         borderWidth: 1,
         borderColor: props.activeMatch ? p.brandBorder : "transparent",
@@ -663,7 +669,7 @@ function MessageAction(props: {
         opacity: props.disabled ? 0.35 : 1,
         ...EASE_OUT,
       }}
-      hoverStyle={{ backgroundColor: p.brandSoft }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <If when={!!props.busy} else={<Icon icon={props.icon} size={13} style={{ color: p.graphite }} />}>
@@ -858,12 +864,12 @@ export function Timeline(props: {
           style={{
             width: "100%",
             alignItems: "center",
-            paddingHorizontal: 24,
-            paddingTop: 26,
-            paddingBottom: 24,
+            paddingHorizontal: 28,
+            paddingTop: 30,
+            paddingBottom: 28,
           }}
         >
-          <View style={{ width: "100%", maxWidth: 780, gap: 22 }}>
+          <View style={{ width: "100%", maxWidth: 720, gap: 28 }}>
             <If when={wb.historyHasMore()}>
               <View style={{ alignItems: "center" }}>
                 <View
@@ -937,16 +943,17 @@ export function Timeline(props: {
                           />
                         }
                       >
-                        <View style={{ alignItems: "flex-end", gap: 2 }}>
+                        <View style={{ alignItems: "flex-end", gap: 4 }}>
                           <View
                             style={{
-                              maxWidth: "78%",
+                              maxWidth: "76%",
                               backgroundColor: props.activeMatchId?.() === message().id ? p.brandSoft : p.bubbleBg,
-                              borderWidth: props.activeMatchId?.() === message().id ? 1 : 0,
-                              borderColor: props.activeMatchId?.() === message().id ? p.brandBorder : "transparent",
+                              borderWidth: 1,
+                              borderColor: props.activeMatchId?.() === message().id ? p.brandBorder : p.hairline,
                               borderRadius: 18,
+                              borderCurve: "continuous",
                               borderBottomRightRadius: 6,
-                              paddingHorizontal: 15,
+                              paddingHorizontal: 16,
                               paddingVertical: 10,
                             }}
                           >
@@ -956,8 +963,8 @@ export function Timeline(props: {
                             <If when={!!message().text}>
                               <Text
                                 style={{
-                                  fontSize: 15,
-                                  lineHeight: 24,
+                                  fontSize: 14.5,
+                                  lineHeight: 23,
                                   color: p.charcoal,
                                   fontFamily: FONT_SANS,
                                 }}

@@ -91,7 +91,7 @@ export function Composer(props: {
   const scheme = props.scheme;
   const contentHeight = signal(24);
   const focused = signal(false);
-  const height = () => Math.min(168, Math.max(42, contentHeight() + 18));
+  const height = () => Math.min(168, Math.max(48, contentHeight() + 24));
   // 浏览历史只替换输入框展示，切换会话或退出浏览时原稿仍在。
   const recall = linkedSignal(() => {
     void wb.selectedProjectId();
@@ -372,8 +372,8 @@ export function Composer(props: {
   });
 
   return (
-    <View style={{ paddingHorizontal: 24, paddingTop: 8, paddingBottom: 16 }}>
-      <View style={{ width: "100%", maxWidth: 780, alignSelf: "center", gap: 8 }}>
+    <View style={{ paddingHorizontal: 28, paddingTop: 8, paddingBottom: 22 }}>
+      <View style={{ width: "100%", maxWidth: 720, alignSelf: "center", gap: 8 }}>
         <If when={!!wb.chat.error()}>
           {() => (
             <View
@@ -466,9 +466,10 @@ export function Composer(props: {
             backgroundColor: p.paper,
             borderWidth: 1,
             borderColor: dragging() ? p.brand : focused() ? p.hairlineBold : p.hairlineStrong,
-            borderRadius: 18,
+            borderRadius: 20,
+            borderCurve: "continuous",
             boxShadow: focused()
-              ? `0 0 0 3px ${p.brandSoft}, ${p.shadowComposerLift}`
+              ? p.shadowComposerLift
               : ready() || wb.chat.streaming()
                 ? p.shadowComposerLift
                 : p.shadowComposer,
@@ -492,6 +493,7 @@ export function Composer(props: {
                   borderWidth: 1,
                   borderColor: p.hairlineStrong,
                   borderRadius: 14,
+                  borderCurve: "continuous",
                   boxShadow: p.shadowPopover,
                   overflow: "hidden",
                 }}
@@ -683,16 +685,16 @@ export function Composer(props: {
             style={{
               height: height(),
               maxHeight: 168,
-              paddingHorizontal: 16,
-              paddingTop: 12,
-              paddingBottom: 8,
+              paddingHorizontal: 18,
+              paddingTop: 14,
+              paddingBottom: 9,
               backgroundColor: "transparent",
               color: p.charcoal,
               fontSize: 14.5,
-              lineHeight: 22,
+              lineHeight: 23,
               fontFamily: FONT_SANS,
               placeholderColor: p.mist,
-              caretColor: p.ink,
+              caretColor: p.brand,
             }}
           />
 
@@ -700,14 +702,14 @@ export function Composer(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 2,
-              paddingLeft: 10,
-              paddingRight: 10,
-              paddingBottom: 9,
-              paddingTop: 2,
+              gap: 4,
+              paddingLeft: 12,
+              paddingRight: 12,
+              paddingBottom: 11,
+              paddingTop: 4,
             }}
           >
-            <IconButton p={p} icon={ImagePlus} size={28} iconSize={16} accessibilityLabel="添加图片"
+            <IconButton p={p} icon={ImagePlus} size={28} iconSize={15} accessibilityLabel="添加图片"
               tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
             {/* 模型 */}
             <View
@@ -735,14 +737,15 @@ export function Composer(props: {
                 paddingHorizontal: 8,
                 paddingVertical: 5,
                 borderRadius: 8,
+                borderCurve: "continuous",
                 maxWidth: 220,
                 ...EASE_OUT,
               }}
               hoverStyle={{ backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
-              <Icon icon={Sparkles} size={12} style={{ color: p.graphite }} />
-              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1 }}>
+              <Icon icon={Sparkles} size={12.5} style={{ color: p.graphite }} />
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, numberOfLines: 1 }}>
                 {shortModelName(modelName() || wb.selectedSession()?.model || "")}
               </Text>
               <Icon icon={ChevronDown} size={11} style={{ color: p.mist }} />
@@ -771,13 +774,14 @@ export function Composer(props: {
                 paddingHorizontal: 8,
                 paddingVertical: 5,
                 borderRadius: 8,
+                borderCurve: "continuous",
                 ...EASE_OUT,
               }}
               hoverStyle={{ backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
-              <Icon icon={Lightbulb} size={12} style={{ color: p.graphite }} />
-              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate }}>
+              <Icon icon={Lightbulb} size={12.5} style={{ color: p.graphite }} />
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate }}>
                 {wb.chat.thinkingLevel() || "high"}
               </Text>
               <Icon icon={ChevronDown} size={11} style={{ color: p.mist }} />
@@ -791,11 +795,11 @@ export function Composer(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 5,
-                    paddingHorizontal: 7,
+                    gap: 4,
+                    paddingHorizontal: 6,
                     paddingVertical: 3,
                     borderRadius: 6,
-                    backgroundColor: p.ash,
+                    borderCurve: "continuous",
                     maxWidth: 170,
                     marginRight: 4,
                   }}
@@ -803,7 +807,7 @@ export function Composer(props: {
                 >
                   <Icon icon={Folder} size={11} style={{ color: p.mist }} />
                   <Text
-                    style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}
+                    style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}
                   >
                     {tailPath(project()?.path ?? "", 1)}
                   </Text>
@@ -825,6 +829,7 @@ export function Composer(props: {
                     width: 32,
                     height: 32,
                     borderRadius: 10,
+                    borderCurve: "continuous",
                     alignItems: "center",
                     justifyContent: "center",
                     backgroundColor: ready() && !props.disabled ? p.brand : p.ash,

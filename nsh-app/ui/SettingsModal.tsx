@@ -78,7 +78,8 @@ function dialogStyle(p: Palette) {
     backgroundColor: p.paper,
     borderWidth: 1,
     borderColor: p.hairlineStrong,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: "continuous" as const,
     overflow: "hidden" as const,
     boxShadow: p.shadowModal,
   };
@@ -197,15 +198,15 @@ function Row(props: { p: Palette; title: string; desc?: string; children?: any; 
         flexDirection: "row",
         alignItems: "center",
         gap: 16,
-        paddingVertical: 12,
-        paddingHorizontal: 14,
+        paddingVertical: 13,
+        paddingHorizontal: 16,
         borderTopWidth: props.last ? 0 : 1,
         borderTopColor: p.hairline,
       }}
     >
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal }}>{props.title}</Text>
-        {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{props.desc}</Text> : null}
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS }}>{props.title}</Text>
+        {props.desc ? <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
       </View>
       {props.children ?? null}
     </View>
@@ -219,7 +220,8 @@ function Card(props: { p: Palette; children?: any; style?: Record<string, unknow
         backgroundColor: props.p.paper,
         borderWidth: 1,
         borderColor: props.p.hairline,
-        borderRadius: 10,
+        borderRadius: 12,
+        borderCurve: "continuous",
         overflow: "hidden",
         ...(props.style ?? {}),
       }}
@@ -231,10 +233,10 @@ function Card(props: { p: Palette; children?: any; style?: Record<string, unknow
 
 function SectionTitle(props: { p: Palette; title: string; desc?: string; right?: any }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: props.p.charcoal }}>{props.title}</Text>
-        {props.desc ? <Text style={{ fontSize: 11, lineHeight: 15, color: props.p.graphite }}>{props.desc}</Text> : null}
+    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, letterSpacing: -0.1, color: props.p.inkStrong, fontFamily: FONT_SANS }}>{props.title}</Text>
+        {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
       </View>
       {props.right ?? null}
     </View>
@@ -772,9 +774,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               right: 0,
               backgroundColor: p.paper,
               borderWidth: 1,
-              borderColor: p.brandBorder,
+              borderColor: p.hairline,
               borderRadius: 8,
-              boxShadow: "0 1px 3px rgba(79,70,229,0.10)",
+              boxShadow: p.shadowSegment,
             }}
             style={{ flexDirection: "column", gap: 2 }}
           >
@@ -796,13 +798,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     gap: 9,
                     paddingHorizontal: 9,
                     borderRadius: 8,
+                    borderCurve: "continuous",
                     backgroundColor: "transparent",
                     ...EASE_OUT,
                   }}
                   hoverStyle={{ backgroundColor: selected() ? "transparent" : p.ashHover }}
                   activeStyle={{ backgroundColor: p.ashActive }}
                 >
-                  <Icon icon={item.icon} size={14} style={{ color: selected() ? p.brand : p.graphite }} />
+                  <Icon icon={item.icon} size={14} style={{ color: selected() ? p.inkStrong : p.graphite }} />
                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: selected() ? 600 : 500, color: selected() ? p.inkStrong : p.slate }}>
                     {item.label}
                   </Text>

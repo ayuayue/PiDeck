@@ -48,7 +48,8 @@ function dialogStyle(p: Palette, width: number) {
     backgroundColor: p.paper,
     borderWidth: 1,
     borderColor: p.hairlineStrong,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: "continuous" as const,
     overflow: "hidden" as const,
     boxShadow: p.shadowModal,
   };
@@ -226,7 +227,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
           placeholder="搜索会话、项目或命令…"
           onSelect={({ id }) => run(id)}
           onCancel={close}
-          searchPrefix={<Icon icon={Search} size={14} style={{ color: p.brand }} />}
+          searchPrefix={<Icon icon={Search} size={14} style={{ color: p.graphite }} />}
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
@@ -342,7 +343,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
             wb.selectProject(id);
           }}
           onCancel={close}
-          searchPrefix={<Icon icon={FolderOpen} size={14} style={{ color: p.brand }} />}
+          searchPrefix={<Icon icon={FolderOpen} size={14} style={{ color: p.graphite }} />}
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
