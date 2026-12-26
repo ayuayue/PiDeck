@@ -95,6 +95,17 @@
 
 ## 侧车通用规则
 
+### Linux 系统通知侧车（`linux-notification-host.mjs`）
+
+- **定位**：仅操作系统桌面通知宿主，与 Windows `windowsToastHost` 同级；**不是 pi↔PiDeck 通道**，不承载 pi 事件、prompt、工具、模型快照或任何会话 JSONL 读写，也不新增 IPC。统一入口为 `src/main/notifications/systemToastHost.ts`（Windows → `windowsToastHost`，Linux → `linuxToastHost`，其它平台 → 原 Electron `fallbackShow`）。
+- **为什么不能用 Electron `Notification.show()`**：Electron 在 Linux 的 `LibnotifyNotification::Show()` 同步调用 libnotify `notify_notification_show`，libnotify 经 D-Bus `org.freedesktop.Notifications` 同步等待服务返回（GDBus 默认超时 25s），期间主进程 UI 线程冻结（实测慢 3.5s 的通知服务每次卡 3.5s）。因此 **Linux 分支禁止回退 Electron `Notification`**，失败只回调 `onFailed` 记日志并走熔断，由应用内提醒兜底。
+- **实现**：侧车作为独立 Node 进程（`process.execPath` + `ELECTRON_RUN_AS_NODE=1`，随包脚本走 `extraResources`）运行，使用 Node 原生 `net` 直连会话 D-Bus（`DBUS_SESSION_BUS_ADDRESS` 的 `unix:path=` / `unix:abstract=`，缺省回退 `$XDG_RUNTIME_DIR/bus`），自包含 D-Bus 二进制帧编解码，**不依赖 libnotify、`gdbus`、`notify-send` 等外部程序**，也不 spawn 任何孙进程。
+- **协议（stdin/stdout NDJSON，`protocolVersion: 1`）**：
+  - 主进程 → 侧车只接受 `{ type: "show", id, title, body, actionLabel }` 与 `{ type: "stop" }`；D-Bus destination/interface/path/member 全部在侧车内写死为 `org.freedesktop.Notifications`（与连接总线的 `Hello` / `AddMatch` / 能力探测 `GetCapabilities` 走总线接口），**拒绝任何调用方指定 D-Bus 目标或方法名**，禁止扩成通用 D-Bus 桥。标题/正文在入口与侧车双重截断，单行上限 64 KiB。
+  - 侧车 → 主进程只输出 `ready` / `shown` / `failed` / `activated`（default action 点击）/ `closed`（通知关闭清理点击回调）/ `fatal`；stdout 之外不写业务数据。
+- **生命周期与降级**：侧车异步收发 D-Bus，`Notify` 单请求超时 2s（迟到回执按 serial 忽略，不牵连并发请求；超时后迟到的通知若随后出现在桌面上，其点击不路由）；主进程 boot 超时 5s、请求结算兜底 3.5s（兜底超时杀侧车并结算未决请求，下一条重建），连续失败 3 次冷却 30s（冷却内不 spawn、直接回调 `onFailed`，不延长冷却）。每个请求回调恰好一次；已 `shown` 的通知只保留有界点击回调（上限 64），收到 `closed` / `activated` / 进程退出即清除（已 `shown` 的通知在宿主退出时不重弹、不报失败）。侧车带父进程 ppid 看门狗、stdin 断开即退；应用退出经 `quitCleanup` 的 `system-toast-host` 项调用 `stopSystemToastHost()` 清理 Windows 与 Linux 两侧宿主（会话结束不销毁应用级宿主，与 Windows toast host 一致）。Linux 门控不再用 `Notification.isSupported()` 绑定 libnotify 是否加载成功（`isSystemToastSupported` 在 Linux 返回 true，无总线/无守护进程时由侧车快速失败 + 熔断）。
+- **守卫测试**：`tests/linuxToastHost.test.mjs`（主进程协议、超时、熔断、点击/关闭清理、禁止 fallbackShow、路径与 env 消毒）、`tests/linuxNotificationHostScript.test.mjs`（D-Bus 编解码、地址解析、真实脚本与模拟守护进程端到端、超时迟到回执与点击信号）。Linux 真机验证使用真实 `dbus-daemon` + PyGObject 模拟 `org.freedesktop.Notifications` 服务 + Electron 43 对照基线。
+
 ### DSH 私有 runner 的 Node 模式
 
 DSH host 的 `utilityProcess` fork 继续剔除父进程的 `ELECTRON_*` 和 `NODE_OPTIONS`；host 启动后、加载 DSH 模块前，只在 Windows/Linux 主动设置自己的 `ELECTRON_RUN_AS_NODE=1`。DSH 0.2.1-rc.5 的私有 runner 使用 `process.execPath`，Linux 的 systemd scope 启动环境也从 host 环境派生；Electron 可执行文件缺少该标记会按 GUI 模式启动。该标记经 DSH 环境清理保留，允许私有 runner 以 Node 模式引导；它也会被目标命令继承，目标命令若启动 Electron GUI 需显式移除。不得为此转发其他 Electron/Node 注入变量、修改 DSH runtime 包或绕过 systemd scope/沙箱。守卫：`tests/hideChildConsoles.test.mjs` 的 Windows/Linux 设置、还原与真实 `scrubbedParentEnv()` 透传测试。

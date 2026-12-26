@@ -15,10 +15,11 @@ import { APP_DISPLAY_NAME } from "../utils/appBrand";
 import { isMainWindowFocused, shouldAlertNow } from "./alertFocusGate";
 import { buildToastXml, notificationLaunchUrl } from "./notificationToast";
 import { clampNotificationBody, clampNotificationTitle } from "./notificationText";
-import { deliverSystemToast } from "./windowsToastHost";
+import { deliverSystemToast, isSystemToastSupported } from "./systemToastHost";
 
 /** 通知标题截断复用于 pi 的 AgentManager（避免它再开一条 import 行）。 */
 export { clampNotificationTitle } from "./notificationText";
+export { isSystemToastSupported } from "./systemToastHost";
 
 /**
  * 测试态是否应该丢掉桌面提醒。
@@ -37,7 +38,7 @@ export function shouldSuppressDesktopAlerts(): boolean {
 
 export type AgentNotificationKind = "done" | "ask";
 
-export type AgentToastCopyKey = "mainNotification.sessionDone" | "mainNotification.askQuestion" | "mainNotification.askPending";
+export type AgentToastCopyKey = "mainNotification.sessionDone" | "mainNotification.askQuestion" | "mainNotification.askPending" | "mainNotification.open";
 
 export type AgentToastDeps = {
 	/** 宿主未就绪时返回 null（通知静默跳过）。 */
@@ -85,7 +86,7 @@ export function agentToastGate(deps: AgentToastDeps, kind: AgentNotificationKind
 	if (!settings) return false;
 	if (kind === "done" ? !settings.enableNotifications : !settings.askNotificationEnabled) return false;
 	if (!shouldAlertNow(settings.alertOnlyWhenUnfocused, isMainWindowFocused(deps.getWindow()))) return false;
-	return Notification.isSupported();
+	return isSystemToastSupported({ electronSupported: () => Notification.isSupported() });
 }
 
 /** 构造并弹出 toast；失败静默——通知不得影响会话主流程。 */
@@ -102,7 +103,8 @@ export function showAgentToast(deps: AgentToastDeps, input: { agentId: string; k
 		// 正文兜底再截一次：调用方可能把整段会话标题/错误原文塞进来，超大 toast 会让
 		// Windows Shell 处理明显变慢（主进程 Notification.show() 期间窗口卡顿）。
 		const body = clampNotificationBody(input.body);
-		const toastXml = buildToastXml({ title: appName, body, launch: notificationLaunchUrl(input.sessionId), logoUri: deps.logoUri() });
+		const launch = notificationLaunchUrl(input.sessionId);
+		const toastXml = buildToastXml({ title: appName, body, launch, logoUri: deps.logoUri() });
 		const failedMessage = input.kind === "done" ? "Session notification failed to show" : "Ask notification failed to show";
 		const reportFailed = (error: unknown) => {
 			void deps.logger?.warn("agent", failedMessage, { agentId: input.agentId, error: String(error) });
@@ -110,6 +112,9 @@ export function showAgentToast(deps: AgentToastDeps, input: { agentId: string; k
 		const activate = () => deps.activate(input.sessionId);
 		deliverSystemToast({
 			xml: toastXml,
+			title: appName,
+			body,
+			actionLabel: deps.translate("mainNotification.open"),
 			onClick: activate,
 			onFailed: reportFailed,
 			fallbackShow: () => {

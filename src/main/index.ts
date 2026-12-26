@@ -75,7 +75,7 @@ import { isMainWindowFocused } from "./notifications/alertFocusGate";
 import { resolveNotificationLogoUri } from "./notifications/notificationToast";
 import { notifyAutomationRunFinished } from "./notifications/automationToast";
 import { createNotificationActivation, type AgentToastDeps } from "./notifications/agentToast";
-import { configureWindowsToastHost, stopWindowsToastHost } from "./notifications/windowsToastHost";
+import { configureWindowsToastHost, stopSystemToastHost } from "./notifications/systemToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
@@ -4037,7 +4037,7 @@ app
 			},
 		});
 		// C12：退出清理登记（before-quit 统一 runAll）
-		quitCleanup.register("windows-toast-host", () => stopWindowsToastHost());
+		quitCleanup.register("system-toast-host", () => stopSystemToastHost());
 		quitCleanup.register("theme-schedule", () => clearThemeScheduleTimer());
 		quitCleanup.register("update-check", () => updateService?.stop());
 		quitCleanup.register("web-service", () => webServiceManager?.stop());
@@ -4292,7 +4292,9 @@ app
 					windowFocused: isMainWindowFocused(mainWindow),
 					logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
 					bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: task.name }) : mainCopy("mainNotification.automationFailed", { name: task.name, error: run.error || run.status })),
+					actionLabel: mainCopy("mainNotification.open"),
 					onClick: () => activateNotification(run.sessionId),
+					logger: appLogger,
 				});
 			},
 			// catalog 变更广播：automation createDraft / dispatch 接受后让侧栏静默重拉，
