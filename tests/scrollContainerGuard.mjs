@@ -195,7 +195,10 @@ function scan(options = {}) {
 					break;
 				}
 			}
-			const hasVirtualStack = SELF_VIRTUALIZED_RE.test(line.trim()) || (refName !== undefined && scrollRefNames.has(refName));
+			// The flat timeline computes its paint window in the scroll owner rather than passing scrollRef down.
+			// Require the row surface immediately inside the wired viewport; a nearby surface is not enough.
+			const ownsFlatTimeline = refName !== undefined && /\bonScroll=\{[\w.]+\}/.test(line) && /^\s*<FlatTimelineRows\b[^>]*\bwindow=\{[\w.]+\}/.test(lines[i + 1] ?? "");
+			const hasVirtualStack = SELF_VIRTUALIZED_RE.test(line.trim()) || ownsFlatTimeline || (refName !== undefined && scrollRefNames.has(refName));
 			// 向上找豁免标记。三条边界（与 ref 查找同序，顺序本身是判据）：
 			// 1. 先判边界再判匹配 —— 反过来的话，「同一个元素自己的属性里写着 scroll-ok 且该行以 > 收尾」
 			//    会先命中标记、再轮不到 break，等于把这个元素的标记白送给它下方的容器（fail-open）。
