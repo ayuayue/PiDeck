@@ -1470,6 +1470,36 @@ test("slideOut-only history keeps an entryId cursor so older pages stay reachabl
 	assert.equal(entry().history.nextBeforeEntryId, "e1");
 });
 
+for (const direction of ["older", "newer"]) {
+	test("runtime scroll retains the painted tool group and exact cursors: " + direction, () => {
+		const atoms = loadAtoms();
+		const store = createStore();
+		const sessionId = "live-reader";
+		const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+		const older = direction === "older";
+		const pin = older ? 895 : 10;
+		const all = Array.from({ length: 1025 }, (_, i) => ({ id: "m" + i, role: i === pin ? "tool" : "assistant", text: "body", meta: { entryId: "e" + i, ...(i === pin ? { historyGroupId: "painted" } : {}) } }));
+		store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "runtime", messages: all.slice(1024), windowStart: 1024 });
+		const page = (start, end) => ({ messages: all.slice(start, end), total: all.length, nextBefore: start || null, nextBeforeEntryId: start ? "e" + start : undefined, nextAfterEntryId: "e" + (end - 1) });
+		assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, replace: true, page: older ? page(400, 912) : page(0, 512) }), true);
+		const request = { sessionId, expectedRevision: entry().revision, scrolling: true, visibleMessageIds: ["painted"] };
+		const accepted = older ? store.set(atoms.prependSessionHistoryPageAtom, { ...request, before: 400, page: page(0, 400) }) : store.set(atoms.appendSessionMessagePageAtom, { ...request, afterEntryId: "e511", page: page(512, 912) });
+		assert.equal(accepted, true);
+		const h = entry().history;
+		const ids = Array.from(h.messages, (m) => m.id);
+		assert.ok(ids.includes("m" + pin));
+		const first = Number(ids[0].slice(1));
+		assert.deepEqual(
+			ids,
+			all.slice(first, first + ids.length).map((m) => m.id),
+		);
+		assert.equal(h.nextBeforeEntryId, first ? "e" + first : undefined);
+		assert.equal(h.nextAfterEntryId, "e" + (first + ids.length - 1));
+		assert.ok(older ? first < 400 : first + ids.length > 512);
+		assert.equal(entry().messages[0].id, "m1024");
+	});
+}
+
 test("runtime reader crosses the budget in both directions without dropping requested rows", () => {
 	const atoms = loadAtoms(),
 		store = createStore();

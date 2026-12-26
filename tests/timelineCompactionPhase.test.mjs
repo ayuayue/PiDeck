@@ -66,7 +66,7 @@ test("timeline folds completed turns and composer owns the compression indicator
 	assert.match(timeline, /deriveTimelineRunActivity/);
 	// 2026-08 perf：接线改身份判定，语义保留——isTurnRunning 参与 isRunStreaming
 	// 判定，compaction 阶段（isTurnRunning=false）不把已完成的回答当 live。
-	assert.match(timeline, /isRunStreaming = isTurnRunning && item\.id === lastDisplayedItemId/);
+	assert.match(timeline, /isRunStreaming = isPendingAssistant \|\| \(isTurnRunning && item\.id === lastDisplayedItemId\)/);
 	assert.match(timeline, /isRuntimeBusy=\{isRuntimeBusy\}/);
 	// 压缩状态条已迁到 composer 固定首项；标志从 runtime 派生并交给真正的响应条，
 	// 消息流只保留轮次折叠状态，不能把已完成的回答当作正在输出。

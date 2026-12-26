@@ -232,6 +232,7 @@ export const requestSidebarRevealProjectAtom = atom(null, (get, set, projectId: 
  * 默认值与 main SettingsStore.defaultSettings 保持一致。
  */
 export type TurnFlowSettings = {
+	liteMode?: boolean;
 	/** 流式对话时展开中间过程（默认开：最新轮流式输出时自动展开思考/工具详情）。 */
 	expandInterimDuringStream: boolean;
 	/** 展开执行过程后是否自动展开最新过程组（默认关：组体保持折叠，点开哪个看哪个）。 */

@@ -164,10 +164,10 @@ export const appendSessionMessagePageAtom = atom(
 			undefined,
 			false,
 			current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
-			current.source === "disk" && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: base.length } : undefined,
+			(current.source === "disk" || history) && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: base.length } : undefined,
 		);
 		const runtimeKeys = new Set(current.messages.map(messageEntryKey));
-		const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
+		const joined = Boolean(history && bounded.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
 		const updatedHistory = history
 			? { messages: bounded.messages.filter((message) => !joined || !runtimeKeys.has(messageEntryKey(message))), nextBefore: bounded.page.nextBefore, nextBeforeEntryId: bounded.page.nextBeforeEntryId, nextAfterEntryId: joined ? undefined : bounded.page.nextAfterEntryId, version: bounded.page.indexVersion }
 			: undefined;
@@ -368,6 +368,7 @@ export const prependSessionHistoryPageAtom = atom(
 			expectedRevision: number;
 			replace?: boolean;
 			targetEntryId?: string;
+			visibleMessageIds?: readonly string[];
 			/** Continuation cursor; undefined denotes the first history page. */
 			before?: number | null;
 			page: SessionMessagePage;
@@ -393,18 +394,21 @@ export const prependSessionHistoryPageAtom = atom(
 		const baseKeys = new Set(baseMessages.map(messageEntryKey));
 		const freshMessages = pageMessages.filter((message) => !baseKeys.has(messageEntryKey(message)));
 		// 续读更早历史必须保留请求页的起点；仅定位替换从目标行向后取窗。
-		const incoming = boundHistoryWindow(freshMessages, input.page, input.replace ? "newer" : "older", input.targetEntryId, baseMessages.length > 0, input.replace ? 18 : Infinity);
+		// 滚动时从接缝一侧取连续页，避免超大来页切断仍在屏幕上的历史。
+		const overlap = baseMessages.length && input.visibleMessageIds?.length ? input.visibleMessageIds : undefined;
+		const incoming = boundHistoryWindow(freshMessages, input.page, input.replace || overlap ? "newer" : "older", input.targetEntryId, baseMessages.length > 0, input.replace ? 18 : Infinity);
 		// 来页自身已被截短时，旧缓存和它之间存在缺口。不要拼成一段连续历史；
 		// 否则更新端游标会指向旧缓存末尾，跳过尚未显示的那批消息。
 		const cut = incoming.messages.length < freshMessages.length;
-		const merged = cut ? incoming.messages : [...incoming.messages, ...baseMessages];
+		const merged = cut && !overlap ? incoming.messages : [...incoming.messages, ...baseMessages];
 		const window = boundHistoryWindow(
 			merged,
-			{ total: input.page.total, nextBefore: incoming.page.nextBefore, nextBeforeEntryId: incoming.page.nextBeforeEntryId, nextAfterEntryId: input.replace || cut ? incoming.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
+			{ total: input.page.total, nextBefore: incoming.page.nextBefore, nextBeforeEntryId: incoming.page.nextBeforeEntryId, nextAfterEntryId: input.replace || (cut && !overlap) ? incoming.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
 			input.replace ? "newer" : "older",
 			input.replace ? input.targetEntryId : undefined,
 			false,
 			input.replace ? 18 : Infinity,
+			overlap ? { visibleMessageIds: overlap, split: incoming.messages.length } : undefined,
 		);
 		const bounded = { messages: window.messages, nextBefore: window.page.nextBefore, nextBeforeEntryId: window.page.nextBeforeEntryId, nextAfterEntryId: window.page.nextAfterEntryId, version: window.page.indexVersion };
 		releaseSessionOutlineProjection(input.sessionId);

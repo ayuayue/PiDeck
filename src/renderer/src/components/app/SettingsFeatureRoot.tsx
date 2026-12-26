@@ -19,6 +19,7 @@ type SettingsFeatureRootProps = {
 	onRestartWebService: () => void;
 	appInfo: AppInfo;
 	onChange: (patch: Partial<AppSettings>) => Promise<boolean>;
+	onConfigSaved: () => void;
 	/** 当前项目身份：项目资源 IPC 只接受主进程登记的 id。 */
 	projectId?: string;
 	/** PiDeck 当前加载的全部项目（作用域下拉展示；Chat 项目除外）。 */
@@ -168,6 +169,7 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 				setOpen(false);
 			},
 			onChange: props.onChange,
+			onConfigSaved: props.onConfigSaved,
 			projectId: props.projectId,
 			projectKind: props.projectKind,
 			projectName: props.projectName,
@@ -207,6 +209,7 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 			props.piUpdate.piUpdating,
 			props.onRestartWebService,
 			props.onChange,
+			props.onConfigSaved,
 			props.projectId,
 			props.projectKind,
 			props.projectName,

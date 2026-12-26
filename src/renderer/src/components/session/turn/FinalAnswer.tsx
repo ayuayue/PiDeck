@@ -1,6 +1,8 @@
 import { Download, Copy, Check, ChevronDown, X } from "lucide-react";
-import { memo, useCallback, type RefObject, useState } from "react";
+import { memo, useCallback, useMemo, type RefObject, useState } from "react";
 import type { ChatMessage, ImageContent } from "../../../../../shared/types";
+import { HistoryBodyStatus, useStoredHistoryBody } from "../timeline/StoredHistoryBody";
+import { timelineBodySegments } from "../timeline/timelineStoredHistoryProjection";
 import type { ImageGenMeta } from "../../../../../shared/types/imagegen";
 import type { VideoGenMeta, VideoContent } from "../../../../../shared/types/videogen";
 import { IMAGE_GEN_SIZE_UNSET, parseImageGenSize } from "../../../../../shared/imageGenParams";
@@ -204,6 +206,7 @@ function ImageGenMessage(props: { meta: ImageGenMeta; images?: ImageContent[]; o
  */
 export const FinalAnswer = memo(function FinalAnswer(props: {
 	message: ChatMessage;
+	sessionId?: string;
 	images?: ImageContent[];
 	isStreaming?: boolean;
 	/** live→settled 交接淡入 */
@@ -220,6 +223,9 @@ export const FinalAnswer = memo(function FinalAnswer(props: {
 	onOpenExternal: (url: string) => void;
 	onOpenFile?: (path: string) => void;
 }) {
+	const body = useMemo(() => timelineBodySegments([props.message], "text"), [props.message]);
+	const historyText = useStoredHistoryBody(props.sessionId, body);
+	if (body && typeof historyText !== "string") return <HistoryBodyStatus failed={historyText === null} />;
 	if (props.editing) {
 		return (
 			<div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-[color:color-mix(in_srgb,var(--color-accent)_3%,var(--color-bg-panel))] pl-2" ref={props.editAreaRef}>
@@ -258,5 +264,5 @@ export const FinalAnswer = memo(function FinalAnswer(props: {
 	if (videoGenMeta) {
 		return <VideoGenMessage meta={videoGenMeta} videos={props.message.videos} />;
 	}
-	return <AssistantText messageId={props.message.id} text={props.message.text} images={props.images} onPreviewImage={props.onPreviewImage} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} isStreaming={props.isStreaming ?? false} settle={props.settle} />;
+	return <AssistantText messageId={props.message.id} text={historyText ?? props.message.text} images={props.images} onPreviewImage={props.onPreviewImage} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} isStreaming={props.isStreaming ?? false} settle={props.settle} />;
 });

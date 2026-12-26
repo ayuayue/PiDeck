@@ -13,7 +13,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
  */
 
 const shimmerSource = readFileSync("src/renderer/src/components/session/ShimmerText.tsx", "utf8");
-const cardsSource = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
+const cardsSource = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8").replaceAll("\r\n", "\n");
 const webTimeline = readFileSync("src/renderer/src/web/WebTimeline.tsx", "utf8");
 const timelineCss = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
 const zhCN = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
@@ -22,6 +22,7 @@ const enUS = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8")
 function loadRespondingIndicator() {
 	return createTsSandbox({
 		stubs: {
+			"./timeline/StoredHistoryBody": { useStoredHistoryBody: () => null, HistoryBodyStatus: () => null },
 			react: { memo: (component) => component, useCallback: (callback) => callback, useEffect: () => {}, useMemo: (factory) => factory(), useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
 			"../../lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
 			"./timeline/useReadingState": { useReadingState: () => [undefined, () => {}] },
@@ -170,7 +171,8 @@ test("ThinkingBlock 折叠态把耗时和预览放在同一行，流式默认单
 	// 折叠预览吃打字机输出 + 尾部跟随（一行跑马灯）；展开正文走 MarkdownStream 自己的打字机
 	assert.match(block, /disabled: !props\.isStreaming,/);
 	assert.match(block, /<SingleLinePreview[\s\S]*text=\{displayedContent\}/);
-	assert.match(block, /<MarkdownStream[\s\S]*text=\{props\.text\}/);
+	assert.match(block, /useStoredHistoryBody\(props\.sessionId,\s*expanded && !props\.paused/);
+	assert.match(block, /<MarkdownStream[\s\S]*text=\{historyText\s*\?\?\s*props\.text\}/);
 	assert.match(block, /!expanded && \(?/);
 	assert.match(block, /<SingleLinePreview/);
 	assert.match(block, /showSweep=\{false\}/);

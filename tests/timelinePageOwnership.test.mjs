@@ -3,7 +3,7 @@ import { setImmediate as flush } from "node:timers/promises";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function setup(runtime = false, { reject = false, empty = false, revision = 4, expandable = true, following = true } = {}) {
+function setup(runtime = false, { reject = false, empty = false, revision = 4, expandable = true, following = true, beforeRead } = {}) {
 	const updates = [],
 		expansions = [];
 	const writes = [],
@@ -49,6 +49,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, e
 			getRevision: () => revision,
 			readRecordMessagePage: async (...args) => {
 				reads.push(args);
+				if (beforeRead) await beforeRead(args);
 				return { messages: empty ? [] : messages, total: 42, nextBefore: 41 };
 			},
 			prependHistoryPage: write,
@@ -60,6 +61,68 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, e
 	});
 	return { view, generation, writes, reads, timeline, timers, updates, expansions };
 }
+test("快页只在成功提交后消费一次剩余滚动，拒绝或取消不能补滚", async () => {
+	for (const newer of [true, false])
+		for (const mode of ["ok", "reject", "cancel"]) {
+			const { view, writes, updates } = setup(false, { reject: mode === "reject" });
+			const applied = [];
+			const record = () => applied.push(writes.length);
+			if (newer) view.loadNewerMessages(true, undefined, record);
+			else view.loadMoreMessages("scroll", true, undefined, record);
+			if (mode === "cancel") view.notePilotScrollDirection(newer ? "older" : "newer");
+			await flush();
+			assert.deepEqual(applied, mode === "ok" ? [1] : []);
+			assert.equal(updates.includes(true), false);
+		}
+});
+test("试点反向时让已发出的旧页失效，晚到结果不能覆盖新页", async () => {
+	const { promise: held, resolve: release } = Promise.withResolvers();
+	const { view, reads, writes, updates } = setup(false, { beforeRead: (args) => (args[3]?.beforeEntryId === "older" ? held : undefined) });
+	view.loadMoreMessages("scroll", true);
+	view.notePilotScrollDirection("older");
+	assert.equal(reads.length, 1);
+	view.notePilotScrollDirection("newer");
+	view.loadNewerMessages(true);
+	await flush();
+	assert.equal(reads.length, 2);
+	assert.equal(writes.length, 1);
+	assert.equal(writes[0].afterEntryId, "newer");
+	release();
+	await flush();
+	assert.equal(writes.length, 1);
+	assert.equal(
+		updates.some((value) => value?.reason),
+		false,
+	);
+});
+
+test("磁盘提交保留试点响应到达时仍在绘制的来源，而非请求时的画面", async () => {
+	const { promise: held, resolve: release } = Promise.withResolvers();
+	const { view, writes } = setup(false, { beforeRead: () => held });
+	let currentPins = ["old-viewport"];
+	view.loadMoreMessages("scroll", true, () => currentPins);
+	currentPins = ["painted-message", "history-reply:indexed-reply"];
+	release();
+	await flush();
+	assert.equal(writes.length, 1);
+	assert.deepEqual(writes[0].visibleMessageIds, currentPins);
+});
+
+test("试点反向取消新页；离开试点也取消仍未提交的旧页", async () => {
+	const { promise: held, resolve: release } = Promise.withResolvers();
+	const { view, reads, writes, timers, updates } = setup(false, { beforeRead: () => held });
+	view.loadNewerMessages(true);
+	view.notePilotScrollDirection("older");
+	view.loadMoreMessages("scroll", true);
+	assert.equal(reads.length, 2);
+	view.notePilotScrollDirection();
+	for (const timer of timers) timer();
+	release();
+	await flush();
+	assert.equal(writes.length, 0);
+	assert.equal(updates.includes(true), false);
+});
+
 test("旧版本滚动意图不读旧游标，也不锁死后续滚动", async () => {
 	for (const newer of [false, true]) {
 		const stale = setup(false, { revision: 5 });

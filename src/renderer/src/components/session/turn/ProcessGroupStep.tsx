@@ -159,10 +159,16 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 
 	const parentScope = useContext(ReadingScope);
 	const groupScope = useMemo(() => nestedReadingScope(parentScope, "process-group", props.group.id), [parentScope, props.group.id]);
-	const resetInnerReading = useResetReadingScope(groupScope);
+	const resetGroupScope = useResetReadingScope(groupScope);
 	const pendingInnerReset = useRef(false);
 	const [memberGeneration, setMemberGeneration] = useState(0);
 	const [memberExpansion, setExpandedMembers] = useReadingState("steps", props.group.id, groupScope);
+	// 显式收起时重置成员展开批次；虚拟化重挂仍复用阅读域。
+	const resetInnerReading = useCallback(() => {
+		// 没有 ReadingSession 时成员展开批次由本地保存，需单独清空。
+		resetGroupScope();
+		setExpandedMembers(undefined);
+	}, [resetGroupScope, setExpandedMembers]);
 	const mounted = useMemo(() => boundMountedSteps(props.group.members, PROCESS_GROUP_MEMBER_LIMIT, memberExpansion), [props.group.members, memberExpansion]);
 
 	// ── 组体限高视口（滚动条隐藏）──
@@ -280,7 +286,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const renderMember = (entry: TurnProcessEntry, fresh: boolean): ReactNode => {
 		// 组员有思考/工具/扩展输出三类（重试/错误是组边界，由分组层挡在外面）；其余分支兜底跳过。
 		if (entry.kind === "thinking-entry") {
-			return <ThinkingStep group={entry.group} hidden={false} stopped={!props.running} showThinking={props.showThinking} fresh={fresh} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
+			return <ThinkingStep group={entry.group} sessionId={props.sessionId} hidden={false} stopped={!props.running} showThinking={props.showThinking} fresh={fresh} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
 		}
 		if (entry.kind === "tool-entry") {
 			return <ToolStep group={entry.group} hidden={false} stopped={!props.running} sessionId={props.sessionId} onOpenFile={props.onOpenFile} />;

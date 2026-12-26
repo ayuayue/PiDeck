@@ -10,13 +10,13 @@ test("ThinkingStep only types an open live entry or a pending unstopped projecti
 	let live;
 	const { ThinkingStep } = loadTsCommonJs("src/renderer/src/components/session/turn/ThinkingStep.tsx", {
 		stubs: {
-			react: { memo: (component) => component },
+			react: { memo: (component) => component, useMemo: (fn) => fn() },
 			"../../../atoms/session-atoms": { streamingThinkingEntryByIdAtomFamily: (id) => id },
 			"../TimelineEventCards": { ThinkingBlock: () => null },
 			"../sessionPaneActive": { useSessionPaneRenderMode: () => "active", usePacedAtomValue: () => live },
 		},
 	});
-	const streaming = (endedAt, stopped = false) => ThinkingStep({ group: { id: "step", text: "content", startedAt: 1, endedAt }, hidden: false, isStreaming: true, stopped, showThinking: true }).props.children.props.isStreaming;
+	const streaming = (endedAt, stopped = false) => ThinkingStep({ group: { id: "step", messages: [], text: "content", startedAt: 1, endedAt }, hidden: false, isStreaming: true, stopped, showThinking: true }).props.children.props.isStreaming;
 	assert.equal(streaming(2), false);
 	assert.equal(streaming(0), true);
 	assert.equal(streaming(0, true), false);
@@ -29,7 +29,8 @@ test("ThinkingStep only types an open live entry or a pending unstopped projecti
 });
 
 test("execution Collapsible onOpenChange sets open state instead of toggling", () => {
-	assert.match(turnRow, /onOpenChange=\{\(open\)\s*=>\s*\{[\s\S]*?setStepsVisibleFromUser\(open\);[\s\S]*?\}\}/);
+	assert.match(turnRow, /onOpenChange=\{setExecutionOpen\}/);
+	assert.match(turnRow, /const setExecutionOpen = \(open: boolean\) => \{[\s\S]*?setStepsVisibleFromUser\(open\);\s*\};/);
 	assert.doesNotMatch(turnRow, /onOpenChange=\{toggleSteps\}/);
 });
 
