@@ -841,6 +841,7 @@ export function Timeline(props: {
   });
   const scrollOffset = signal(0);
   const contentHeight = signal(0);
+  const viewportHeight = signal(0);
   let pendingAnchor: { offset: number; height: number } | null = null;
   let lastContext = "";
 
@@ -867,6 +868,9 @@ export function Timeline(props: {
     void wb.chat.retry();
     void wb.historyStatus();
     void wb.historyStart();
+    // 历史消息排版和输入区布局可能晚于数据到达，按最终尺寸再次对齐。
+    void contentHeight();
+    void viewportHeight();
     // 一帧内的增量共用一次滚动；执行前再检查，避免抢走刚发生的上翻或查找。
     if (pendingAnchor || !follow() || props.activeMatchId?.() || followFrame !== undefined) return;
     followFrame = requestAnimationFrame(() => {
@@ -898,11 +902,14 @@ export function Timeline(props: {
         ref={(ref) => {
           scrollRef = ref;
         }}
+        onLayout={(e) => viewportHeight.set(e.bounds.size.height)}
         onScroll={(e) => {
+          const movedUp = e.offset.y < scrollOffset();
           scrollOffset.set(e.offset.y);
           contentHeight.set(e.contentSize.height);
           const distance = e.contentSize.height - (e.offset.y + e.size.height);
-          if (!pendingAnchor) follow.set(distance <= 56);
+          // 尺寸变化也会触发 onScroll，离底变远不等于用户主动上翻。
+          if (!pendingAnchor && (movedUp || distance <= 56)) follow.set(distance <= 56);
         }}
         style={{ flex: 1, minHeight: 0 }}
       >

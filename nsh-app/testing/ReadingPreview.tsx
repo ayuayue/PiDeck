@@ -34,6 +34,18 @@ function fail(notice: boolean) {
 }
 
 const actions = {
+  history: () => {
+    wb.selectedSessionId.set("history");
+    wb.timeline.set([]);
+    wb.historyStatus.set("loading");
+    requestAnimationFrame(() => {
+      wb.timeline.set([
+        { id: "long", kind: "user", text: "会话中的长消息，窗口变窄后会重新换行。".repeat(30) },
+        ...rows(19, 18),
+      ]);
+      wb.historyStatus.set("ready");
+    });
+  },
   fail: () => fail(false),
   historyImages: () => {
     wb.selectedSessionId.set("s1");

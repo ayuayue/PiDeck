@@ -8,6 +8,32 @@ function visible(app: Awaited<ReturnType<typeof preview>>, n: number) {
 
 const preview = () => open("./testing/ReadingPreview.tsx", { width: 640, height: 380, platform: "windows" });
 
+test("上翻后打开历史会话，消息加载、换行和视口变矮后仍对齐底部", async () => {
+  const app = await preview();
+  await app.waitUntil(() => visible(app, 18));
+  await app.wheel("id:reader", { y: -325 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  await app.press("label:history");
+  await app.waitUntil(() => visible(app, 36) && !app.shows("回到最新"));
+  const bottomGap = () => {
+    const viewport = app.layout("id:reader")!;
+    const last = app.layout("消息 36")!;
+    return viewport.y + viewport.height - last.y - last.height;
+  };
+  const gap = bottomGap();
+  await app.setViewport(460, 380);
+  await app.waitUntil(() => visible(app, 36) && Math.abs(bottomGap() - gap) < 1);
+  await app.setViewport(460, 260);
+  await app.waitUntil(() => visible(app, 36) && Math.abs(bottomGap() - gap) < 1);
+  await app.wheel("id:reader", { y: -325 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  await app.setViewport(460, 220);
+  await app.wait(60);
+  expect(visible(app, 36)).toBe(false);
+  await app.press("label:history");
+  await app.waitUntil(() => visible(app, 36) && !app.shows("回到最新"));
+});
+
 test("上翻后追加消息不打断阅读，回到最新后继续跟随", async () => {
   const app = await preview();
   await app.waitUntil(() => visible(app, 18));
