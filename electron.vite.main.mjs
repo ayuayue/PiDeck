@@ -22,6 +22,7 @@ export default defineConfig({
 			lib: {
 				entry: {
 					index: resolve(__dirname, "src/main/index.ts"),
+					"moveLocalEntries.worker": resolve(__dirname, "src/main/files/moveLocalEntries.worker.ts"),
 					hostEntry: resolve(__dirname, "src/main/dsh/hostEntry.ts"),
 					runnerConsolePreload: resolve(__dirname, "src/main/dsh/runnerConsolePreload.ts"),
 					pideckPluginBridge: resolve(__dirname, "src/main/dsh/pideckPluginBridge.ts"),
