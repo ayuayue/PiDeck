@@ -30,10 +30,14 @@ interface HeightNode {
 	right?: HeightNode;
 }
 function replaceHeight(node: HeightNode | undefined, lo: number, hi: number, index: number, delta: number): HeightNode | undefined {
-	if (hi - lo === 1) return delta === 0 ? undefined : { sum: delta };
+	if (hi - lo === 1) {
+		if ((node?.sum ?? 0) === delta) return node;
+		return delta === 0 ? undefined : { sum: delta };
+	}
 	const mid = (lo + hi) >>> 1;
 	const left = index < mid ? replaceHeight(node?.left, lo, mid, index, delta) : node?.left;
 	const right = index >= mid ? replaceHeight(node?.right, mid, hi, index, delta) : node?.right;
+	if (left === node?.left && right === node?.right) return node;
 	return left || right ? { left, right, sum: (left?.sum ?? 0) + (right?.sum ?? 0) } : undefined;
 }
 function prefixDelta(node: HeightNode | undefined, lo: number, hi: number, end: number): number {

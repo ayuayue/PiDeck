@@ -11,6 +11,24 @@ const layout = (rows, heights = new Map()) => buildTimelineRowLayout(rows, (id) 
 const { historyPagePins, readStoredHistoryClampedWheel, readStoredHistoryPageIntent } = loadTsCommonJs("src/renderer/src/components/session/timeline/storedHistoryPageIntent.ts");
 const rowsIn = (window) => Array.from({ length: window.range.end - window.range.start }, (_, index) => window.layout.rowAt(window.range.start + index));
 
+test("replaying identical height observations preserves the current snapshot even across sparse sibling ranges", () => {
+	const input = Array.from({ length: 513 }, (_, i) => row(String(i), 32));
+	const base = layout(input);
+	const samples = new Map([
+		["0", 17.5],
+		["128", 78.25],
+		["512", 112],
+	]);
+	const observed = base.withHeights(samples);
+	assert.notEqual(observed, base);
+	assert.equal(observed.withHeights(samples), observed);
+	assert.equal(observed.withHeights(new Map([["129", 32]])), observed);
+	const cancelled = observed.withHeights(new Map([["128", 32]]));
+	assert.notEqual(cancelled, observed);
+	assert.equal(cancelled.height, observed.height - 46.25);
+	assert.equal(cancelled.withHeights(new Map([["128", 32]])), cancelled);
+	assert.equal(base.height, 513 * 32);
+});
 test("seeded point corrections match a dense reference without changing prior snapshots", () => {
 	let seed = 8675309;
 	const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
