@@ -13,8 +13,11 @@
  */
 
 import assert from "node:assert/strict";
+import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { buildSessionProjection, buildTimelineProjection, buildContextEntries, buildSessionPath, collectEffectiveEdits, parseReplacement, parseSessionEntries } = loadTsCommonJs("src/main/pi/sessionContextProjection.ts");
@@ -28,12 +31,20 @@ function plain(value) {
 	return JSON.parse(JSON.stringify(value));
 }
 
-/** 已安装 pi 的 session-manager（含 buildContextEntries oracle）；缺失时返回 null。 */
+/** 动态定位已安装 pi 的 session-manager（含 buildContextEntries oracle）；缺失时返回 null。 */
 async function loadPiOracle() {
-	const path = "/home/zhadainian/.nvm/versions/node/v24.21.0/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js";
-	if (!existsSync(path)) return null;
+	let candidate = process.env.PIDECK_PI_SESSION_MANAGER || "";
+	if (!candidate) {
+		try {
+			const globalRoot = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+			if (globalRoot) candidate = join(globalRoot, "@earendil-works", "pi-coding-agent", "dist", "core", "session-manager.js");
+		} catch {
+			return null;
+		}
+	}
+	if (!candidate || !existsSync(candidate)) return null;
 	try {
-		return await import(path);
+		return await import(pathToFileURL(candidate).href);
 	} catch {
 		return null;
 	}

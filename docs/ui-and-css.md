@@ -3,7 +3,7 @@
 > **Status: Current（2026-12-26 核对；以代码与测试为准）**
 
 > 改渲染层布局、颜色、组件样式、引入 UI 依赖前读本文。
-> **分工**：根 [`DESIGN.md`](../DESIGN.md) 管审美与设计语言（色板、四档字号、阴影配给、组件原则、Named Rules；豁免清单见 `.impeccable/config.json`）；本文管技术落地（Tailwind v4、CSS 双轨、标题栏热区、主题皮肤、壁纸透明契约）。
+> **分工**：根 [`DESIGN.md`](../DESIGN.md) 管审美与设计语言（色板、四档字号、阴影配给、组件原则、Named Rules；豁免清单见 `.impeccable/config.json`）；本文管技术落地（Tailwind v4、CSS 双轨、标题栏热区、主题皮肤、壁纸透明契约）。配套流程：`.pi/skills/pideck-ui-feature/SKILL.md`。
 
 ## 基本约定
 
