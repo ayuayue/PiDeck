@@ -70,7 +70,11 @@ packages/dsh-tool-pwsh-persistent/node_modules/
 downloads/
 
 .pi-lens
-.pi/
+# .pi/ 只纳入维护者技能（pideck-*）；会话、设置、tmp 等本地状态仍忽略。
+.pi/*
+!.pi/skills/
+.pi/skills/*
+!.pi/skills/pideck-*/
 .pi-subagents/
 .workbuddy/
 .zcode/
