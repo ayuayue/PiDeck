@@ -23,7 +23,7 @@ test("TurnRow mounts thinking via liveThinkingId identity, not a separate live g
 test("buildTurnDisplay emits thinking-group when liveThinkingId hits assistant message", () => {
 	assert.match(buildSource, /liveThinkingId\?: string/);
 	assert.match(buildSource, /isLive/);
-	assert.match(buildSource, /thinking \|\| \(showThinking && isLive\)/);
+	assert.match(buildSource, /thinking\s*\|\|\s*\(showThinking\s*&&\s*\(isLive\s*\|\|\s*item\.message\.meta\?\.timelineDeferredThinking\s*===\s*true\)\)/);
 	assert.match(buildSource, /id: thinkingId/);
 });
 

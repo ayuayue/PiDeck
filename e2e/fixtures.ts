@@ -21,6 +21,17 @@ export type AppFixture = {
 	userDataRoot: string;
 };
 
+/** 用于只加载本地测试页面的独立 Electron 入口。调用方使用 userDataRoot fixture 管理生命周期。 */
+export async function launchFixtureElectron(main: string, userDataRoot: string) {
+	if (process.platform === "win32") ensureWindowsProfileSkeleton(userDataRoot);
+	const profile = join(userDataRoot, "profile");
+	mkdirSync(profile, { recursive: true });
+	const env = { ...process.env, HOME: userDataRoot, USERPROFILE: userDataRoot, APPDATA: userDataRoot, LOCALAPPDATA: userDataRoot, XDG_CONFIG_HOME: userDataRoot, XDG_DATA_HOME: userDataRoot, XDG_CACHE_HOME: userDataRoot, PIDECK_E2E_USER_DATA_DIR: profile };
+	delete env.ELECTRON_RENDERER_URL;
+	delete env.ELECTRON_RUN_AS_NODE;
+	return electron.launch({ args: [main, `--user-data-dir=${profile}`], env });
+}
+
 /** E2E 窗口摆放：默认 quiet（屏幕外，不遮挡用户桌面）；需要真实几何的用例切 visible。 */
 export type E2EWindowMode = "quiet" | "visible";
 

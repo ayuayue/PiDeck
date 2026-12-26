@@ -271,7 +271,7 @@ export class GoSidecarClient {
 	 * 发送请求并按 id 等待响应；超时/进程死亡都会结算，绝不悬挂。
 	 * `frame` 只约束 cmd，其余字段原样透传给各 sidecar（JSON 序列化保留全部属性）。
 	 */
-	protected request<T>(frame: { cmd: string } & Record<string, unknown>): Promise<GoSidecarCallResult<T>> {
+	protected request<T>(frame: { cmd: string } & Record<string, unknown>, timeoutMs = this.requestTimeoutMs): Promise<GoSidecarCallResult<T>> {
 		const child = this.child;
 		if (!child) return Promise.resolve(this.fail("boot-failed", this.messages.childUnavailable));
 		const id = this.nextId++;
@@ -280,7 +280,7 @@ export class GoSidecarClient {
 				this.pending.delete(id);
 				this.logger?.warn(`${this.name} 请求超时：cmd=${frame.cmd} id=${id}`);
 				resolve(this.fail("timeout", this.messages.requestTimeout));
-			}, this.requestTimeoutMs);
+			}, timeoutMs);
 			this.pending.set(id, {
 				id,
 				timer,

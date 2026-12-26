@@ -47,9 +47,8 @@ async function expandComposer(page: import("@playwright/test").Page) {
 	await page.locator("textarea#prompt").click();
 	const toolRows = page.getByTestId("web-composer-tool-rows");
 	await expect(toolRows).not.toHaveAttribute("inert", "");
-	// 等展开动画（grid-rows 240ms）落定再量几何：动画中两行会被逐步裁出，逐个按钮取 box 会拿到不同 y
-	await expect.poll(async () => (await page.locator(".composer-box").boundingBox())?.height ?? 0, { timeout: 3_000 }).toBeGreaterThan(120);
-	await page.waitForTimeout(80);
+	// 在同一帧检查展开后的实际可点击区域，不能把动画期间不同帧的坐标混起来。
+	await expect.poll(() => toolRows.evaluate((element) => element.clientHeight > 0 && element.clientHeight >= (element.firstElementChild?.scrollHeight ?? Infinity) && !element.inert)).toBe(true);
 	return { toolRows, opsRow: page.getByTestId("web-composer-ops-row"), modelRow: page.getByTestId("web-composer-model-row") };
 }
 
@@ -88,12 +87,23 @@ test("mobile: layout fits and composer toolbar stays reachable", async ({ app })
 	await expect(page.getByTestId("web-header-theme-toggle")).toBeHidden();
 	await headerActions.locator("button").last().click();
 	await expect(page.getByTestId("web-menu-workspace")).toBeVisible();
+	// 仅用键盘关闭要归还焦点；下一次关闭立即点输入框则以新的焦点为准。
+	await page.keyboard.press("Escape");
+	await expect(headerActions.locator("button").last()).toBeFocused();
+	await headerActions.locator("button").last().click();
+	await expect(page.getByTestId("web-menu-workspace")).toBeVisible();
 	await page.keyboard.press("Escape");
 
 	// 工具区两行：操作行（附件/提示词/计划）+ 模型行（模型/思考 pill + 发送）；窄屏默认折叠，先聚焦展开
 	const { opsRow, modelRow } = await expandComposer(page);
 	const sendButton = modelRow.getByTestId("web-composer-send");
 	await expect(sendButton).toBeVisible();
+	await expect(page.getByTestId("web-menu-workspace")).toHaveCount(0);
+	await expect(page.locator("textarea#prompt")).toBeFocused();
+	await expect(sendButton).toBeDisabled();
+	// 空草稿的发送键禁用且不参与命中；用真实键盘输入，不通过 fill 重新夺取焦点。
+	await page.keyboard.type("draft");
+	await expect(sendButton).toBeEnabled();
 	const sendBox = await sendButton.boundingBox();
 	expect(sendBox?.x ?? 999).toBeGreaterThanOrEqual(0);
 	expect((sendBox?.x ?? 0) + (sendBox?.width ?? 0)).toBeLessThanOrEqual(MOBILE.width);
@@ -101,17 +111,21 @@ test("mobile: layout fits and composer toolbar stays reachable", async ({ app })
 	// 布局对齐契约：每行内所有可见控件高度一致（h-8=32px）且在同一中心线
 	// ——曾因图标按钮 h-7 与 pill h-8 混排、legacy textarea height:100% 挤压而错位（2027-02 修复）
 	for (const row of [opsRow, modelRow]) {
-		const visibleButtons = await row.locator("button:visible").all();
-		expect(visibleButtons.length).toBeGreaterThanOrEqual(2);
-		let baselineCenter = 0;
-		for (const button of visibleButtons) {
-			const btnBox = await button.boundingBox();
-			expect(Math.abs((btnBox?.height ?? 0) - 32)).toBeLessThanOrEqual(1);
-			const center = (btnBox?.y ?? 0) + (btnBox?.height ?? 0) / 2;
-			if (baselineCenter === 0) baselineCenter = center;
-			else expect(Math.abs(center - baselineCenter)).toBeLessThanOrEqual(1);
+		const buttons = await row.locator("button:visible").evaluateAll((elements) =>
+			elements.map((button) => {
+				const { x, y, width, height } = button.getBoundingClientRect();
+				const center = y + height / 2;
+				return { height, center, reachable: button.contains(document.elementFromPoint(x + width / 2, center)) };
+			}),
+		);
+		expect(buttons.length).toBeGreaterThanOrEqual(2);
+		for (const button of buttons) {
+			expect(button.reachable).toBe(true);
+			expect(Math.abs(button.height - 32)).toBeLessThan(1);
+			expect(Math.abs(button.center - buttons[0].center)).toBeLessThan(1);
 		}
 	}
+	await expect(page.locator("textarea#prompt")).toBeFocused();
 });
 
 test("mobile: idle composer collapses to one line and re-expands on focus", async ({ app }) => {

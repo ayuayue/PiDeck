@@ -126,7 +126,7 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 		<div ref={railRef} className={cn("drawer-activity-rail flex h-full min-w-0 flex-1 items-center", menuOnly ? "gap-0.5" : compact ? "gap-1 px-0.5" : "gap-1 pr-2 pl-1")}>
 			{/* Native-titlebar fallback close button: hidden under custom titlebar where .drawer-titlebar-close takes over. */}
 			{props.onClose ? (
-				<span className="flex shrink-0 items-center pl-2 workspace-titlebar:hidden">
+				<span className="flex shrink-0 items-center pl-2 workspace-titlebar:hidden workspace-titlebar:@max-[184px]/drawer-shell:flex!">
 					<Button type="button" variant="ghost" size="icon" className="drawer-rail-close -ml-2 size-7 shrink-0 [-webkit-app-region:no-drag]" title={t("app.closeDrawer")} aria-label={t("app.closeDrawer")} onClick={props.onClose}>
 						<PanelRight size={16} aria-hidden="true" />
 					</Button>

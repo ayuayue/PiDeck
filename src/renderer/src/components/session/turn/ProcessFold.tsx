@@ -1,3 +1,11 @@
+import { StoredHistoryBody } from "../timeline/StoredHistoryBody";
+import { timelineBodySegments } from "../timeline/timelineStoredHistoryProjection";
+import type { ChatMessage } from "../../../../../shared/types";
+
+function LegacyStoredInterim({ sessionId, message, onOpenExternal, onOpenFile }: { sessionId: string; message: ChatMessage; onOpenExternal: (url: string) => void; onOpenFile?: (path: string) => void }) {
+	const body = useMemo(() => timelineBodySegments([message], "text"), [message]);
+	return <StoredHistoryBody sessionId={sessionId} messageId={message.id} text={message.text} body={body} onOpenExternal={onOpenExternal} onOpenFile={onOpenFile} />;
+}
 import { ChevronUp } from "lucide-react";
 import { memo, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useReadingState } from "../timeline/useReadingState";
@@ -101,6 +109,9 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 				// live 那一条由 TurnRow 挂在大折叠栏外，这里跳过以免同一段正文出现两份
 				if (node.id === props.liveInterimId) return null;
 				// 中间回复引用锚点：settled 正文根节点带 data-message-id，划选可解析来源消息。
+				if (props.sessionId && node.message.meta?.timelineDeferredText === true) {
+					return <LegacyStoredInterim sessionId={props.sessionId} message={node.message} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
+				}
 				return <InterimAnswer mode="settled" text={node.message.text} hidden={false} isStreaming={node.id === runningInterimId} variant="process" messageId={node.id} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
 			case "entry": {
 				// 自动重试 / 错误诊断：与中间回复同级的一级行（状态色沿用现状，不做改动）。

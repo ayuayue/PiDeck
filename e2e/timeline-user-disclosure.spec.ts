@@ -9,8 +9,9 @@ function message(id: string, role: "user" | "assistant", text: string) {
 	entries.push({ type: "message", id, parentId, timestamp: new Date(1760000000000 + entries.length * 1000).toISOString(), message: { role, content: [{ type: "text", text }], ...(role === "assistant" ? { stopReason: "stop" } : {}) } });
 	parentId = id;
 }
+const literalPaths = "runs\\<运行号> 和 runs\\&lt;运行号&gt;。读取 custom-asset.md";
 for (let i = 0; i < 18; i++) {
-	message("u" + i, "user", "Question " + i + "\n" + "Text that must stay folded while reading.\n".repeat(16) + "End of question " + i);
+	message("u" + i, "user", "Question " + i + "\n" + literalPaths + "\n" + "Text that must stay folded while reading.\n".repeat(16) + "End of question " + i);
 	message("a" + i, "assistant", "Answer " + i + "\n\n" + "A short paragraph for wheel testing.\n\n".repeat(8));
 }
 test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { standbyRuntimeEnabled: false } });
@@ -40,11 +41,15 @@ test("wheel browsing preserves a long user message's disclosure and explicit tog
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(newer).toHaveCount(0);
 	const body = row(17).locator(".user-turn-text");
+	await expect(body).toContainText(literalPaths);
+	await expect(body.locator(".input-chip--session")).toHaveCount(0);
 	const height = () => body.evaluate((e) => e.getBoundingClientRect().height);
 	const folded = await height();
 	await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-expanded", "true");
 	await expect.poll(height).toBeGreaterThan(folded * 1.5);
+	await expect(body).toContainText(literalPaths);
+	await expect(body.locator(".input-chip--session")).toHaveCount(0);
 	await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect.poll(height).toBe(folded);

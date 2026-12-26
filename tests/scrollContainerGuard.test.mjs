@@ -59,6 +59,25 @@ test("反例：只挨着 VirtualStack、没有 ref→scrollRef 接线的滚动�
 	assert.equal(items[1].hasVirtualStack, true, "ref 与 scrollRef 同名的接线必须算已虚拟化");
 });
 
+test("单层时间线：有真实滚动接线且直接呈现 paint window 才算虚拟化", () => {
+	const items = scanSample({
+		"Sample.tsx": [
+			'<div ref={viewport} onScroll={handleScroll} className="overflow-y-auto">',
+			"  <FlatTimelineRows window={paint} />",
+			"</div>",
+			'<div ref={viewport} className="overflow-y-auto">',
+			"  <FlatTimelineRows window={paint} />",
+			"</div>",
+			'<div ref={viewport} onScroll={handleScroll} className="overflow-y-auto">',
+			"</div>",
+			"<FlatTimelineRows window={paint} />",
+		].join("\n"),
+	});
+	assert.deepEqual(
+		items.map((item) => item.hasVirtualStack),
+		[true, false, false],
+	);
+});
 test("反例：注释里提到的 overflow-y-auto 不是滚动容器", () => {
 	const items = scanSample({
 		"Note.tsx": ["export const Note = () => {", "  /*", "   * 行必须 shrink-0，超出部分交还给 overflow-y-auto 滚动。", "   */", '  return <div className="flex" />;', "};"].join("\n"),

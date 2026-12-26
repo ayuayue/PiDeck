@@ -145,6 +145,7 @@ export function createSessionsPreview(): Pick<PiDesktopApi, "sessions" | "usageS
 			saveShareExport: async () => ({ ok: false as const, error: "SESSION_SHARE_UNSUPPORTED" }),
 			releaseShareExport: async () => undefined,
 			readRecordMessages: async () => [],
+			readTimelineNode: async () => ({ kind: "unsupported" }),
 			readRecordMessagePage: async () => ({ messages: [], total: 0, nextBefore: null }),
 			editCatalogMessage: async () => ({ ok: true as const, value: undefined }),
 			removeCatalogMessageImage: async () => ({ ok: false as const, error: { code: "SESSION_COMMAND_FAILED" as const } }),
@@ -349,6 +350,7 @@ export function createSessionsPreview(): Pick<PiDesktopApi, "sessions" | "usageS
 				parsedRecords: 0,
 				skippedLines: 0,
 			}),
+			// SAFETY: Preview has no usage records; the panel's nullable data state handles this missing-data sentinel.
 			get: async () => null as unknown as import("../../../shared/types").UsageAggregated,
 		},
 

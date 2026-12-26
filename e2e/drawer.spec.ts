@@ -65,7 +65,9 @@ test("drawer content width stays constant across tab switches (no scrollbar jitt
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 5000 });
 	await window.getByTestId("drawer-launcher-files").click();
-	await window.waitForTimeout(1500);
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
+	await expect(drawer.locator(".file-node-row").first()).toBeVisible();
+	await expect.poll(() => drawer.locator(".files-panel").evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 
 	// 稳定态：文件树滚动条已出现，内容宽度收敛为单一值
 	const steady = await window.evaluate(() => {

@@ -1,6 +1,13 @@
 import { test, expect } from "./mock-pi-fixture";
 import type { Page } from "@playwright/test";
 
+// 这里的组体高度、嵌套滚轮交接只适用于兼容引擎。单视口另在 process-layout 中验收。
+test.beforeEach(async ({ window }) => {
+	const url = new URL(window.url());
+	url.searchParams.set("storedHistoryPilot", "0");
+	await window.goto(url.href);
+});
+
 /**
  * 过程组是时间线的**唯一**展示方式（平铺渲染已下线），以及「自动展开最新过程组」开关的**真实 DOM 验证**。
  *

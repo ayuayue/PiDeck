@@ -140,10 +140,13 @@ function timelineHarness(options = {}) {
 					return null;
 				},
 			},
+			"./timeline/StoredHistoryTimelinePilot": { StoredHistoryTimelinePilot: "flat-timeline" },
 			"./NotifyMessageCard": {},
 			"../agents/message-scroller": {},
 		},
 		globals: {
+			URLSearchParams,
+			location: { search: "" },
 			window: {
 				setTimeout: (fn, delay) => {
 					timers.set(++timerId, { fn, at: clock + delay });

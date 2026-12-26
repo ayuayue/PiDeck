@@ -109,6 +109,7 @@ export default defineConfig({
         // runnerConsolePreload 经 host 补丁 NODE_OPTIONS=--require 注入沙箱 runner。
         entry: {
           index: resolve(__dirname, "src/main/index.ts"),
+          "moveLocalEntries.worker": resolve(__dirname, "src/main/files/moveLocalEntries.worker.ts"),
           hostEntry: resolve(__dirname, "src/main/dsh/hostEntry.ts"),
           runnerConsolePreload: resolve(__dirname, "src/main/dsh/runnerConsolePreload.ts"),
           pideckPluginBridge: resolve(__dirname, "src/main/dsh/pideckPluginBridge.ts"),
@@ -198,8 +199,6 @@ export default defineConfig({
       // CSS 压缩使用 esbuild（比 cssnano 快）
       cssMinify: "esbuild",
       rollupOptions: {
-        // 缓存模块解析结果，增量构建时跳过未变更模块，加速二次打包
-        cache: true,
         // 多入口：主窗口 index.html + 桌面宠物悬浮窗 pet.html + Web 服务聊天页 web.html
         input: {
           index: resolve("src/renderer/index.html"),

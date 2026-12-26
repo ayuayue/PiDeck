@@ -93,6 +93,7 @@ import { useAppGitBranchActions } from "./hooks/app/useAppGitBranchActions";
 import { useAppProjectScanEffects } from "./hooks/app/useAppProjectScanEffects";
 import { useAppHistoryMutations } from "./hooks/app/useAppHistoryMutations";
 import { useSidebarArchiveActions } from "./hooks/sidebar/useSidebarArchiveActions";
+import { usePiSettingsRefresh } from "./hooks/settings/usePiSettingsRefresh";
 import { useSettingsUpdater } from "./hooks/settings/useSettingsUpdater";
 import { useTpsDisplayMode } from "./hooks/settings/useTpsDisplayMode";
 import { useSendShortcut } from "./hooks/settings/useSendShortcut";
@@ -309,15 +310,6 @@ export function App() {
 	const activeProjectIdRef = useRef<string | undefined>(activeProjectId);
 	activeProjectIdRef.current = activeProjectId;
 	const activeAgentId = useAtomValue(activeAgentIdAtom);
-	// 切换 agent（新会话/恢复会话）时刷新设置，使 pi agent 的 hideThinkingBlock 立即生效
-	useEffect(() => {
-		if (activeAgentId) {
-			void api.settings
-				.get()
-				.then(setSettings)
-				.catch(() => undefined);
-		}
-	}, [activeAgentId]);
 	const activeAgentIdRef = useRef<string | undefined>(activeAgentId);
 	activeAgentIdRef.current = activeAgentId;
 	const agentsRef = useRef<AgentTab[]>(agents);
@@ -604,16 +596,17 @@ export function App() {
 	const [settingsLoaded, setSettingsLoaded] = useState(false);
 	const [expandedProjectsReady, setExpandedProjectsReady] = useState(false);
 	const [settings, setSettings] = useState<AppSettings>(createDefaultAppSettings);
+	const onConfigSaved = usePiSettingsRefresh(activeAgentId, setSettings);
 
-	// 流式对话行为设置同步给 turn 组件（TurnRow 直接订阅 atom，避免 5 层 props 透传；
-	// 设置变化低频，全局订阅成本可忽略）。
+	// TurnRow 订阅同一份低频设置，避免跨五层组件传递。
 	const setTurnFlowSettings = useSetAtom(turnFlowSettingsAtom);
 	useEffect(() => {
 		setTurnFlowSettings({
+			liteMode: settings.liteMode,
 			expandInterimDuringStream: settings.expandInterimDuringStream,
 			expandLatestProcessGroup: settings.expandLatestProcessGroup,
 		});
-	}, [settings.expandInterimDuringStream, settings.expandLatestProcessGroup, setTurnFlowSettings]);
+	}, [settings.liteMode, settings.expandInterimDuringStream, settings.expandLatestProcessGroup, setTurnFlowSettings]);
 
 	// 新建会话默认后端同步给根级组件（并行问询 AskPanel 等不持有 settings props）。
 	const setDefaultAgentBackend = useSetAtom(defaultAgentBackendAtom);
@@ -2038,6 +2031,7 @@ export function App() {
 						onRestartWebService={restartWebService}
 						appInfo={appInfo}
 						onChange={updateSettings}
+						onConfigSaved={onConfigSaved}
 						projects={projects}
 						projectId={activeProject?.id}
 						projectKind={activeProject?.kind}

@@ -9,7 +9,8 @@
  */
 import { atom } from "jotai";
 import { boundHistoryWindow } from "./session-history-window";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import { findLastUserMessageIndex } from "./outlineRevision";
 import { releaseSessionOutlineProjection } from "./outlineProjectionCache";

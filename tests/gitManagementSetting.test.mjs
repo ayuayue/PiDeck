@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import { readRendererStyles } from "./helpers/rendererStyles.mjs";
 import { previewApiSource } from "./helpers/previewApiSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sidebarModel } from "./helpers/rightSidebarModel.mjs";
 
 const app = [rendererAppSource, readFileSync("src/renderer/src/components/workspace/DrawerSurface.tsx", "utf8"), readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8")].join("\n");
 const appParts = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
@@ -39,9 +40,21 @@ describe("optional Git management entry", () => {
 		// 悬浮栏已移除 files/git/browser action props；这些入口由抽屉活动栏统一承载
 		assert.doesNotMatch(appParts, /\b(?:filesAction|gitAction|browserAction)\b/);
 		assert.doesNotMatch(app, /(?:filesAction|gitAction|browserAction)=/);
-		assert.match(app, /\.\.\.\(settings\.enableGitManagement && activeProjectId\s*\?[\s\S]*?id: "git"[\s\S]*?icon: <GitBranch\s+size=\{16\}/);
-		// 抽屉活动栏按钮与 outline 共用同一套切换语义（handleToolDrawerAction）
-		assert.match(app, /onClick: \(\) => handleToolDrawerAction\("git"\)/);
+		for (const enableGit of [false, true]) {
+			for (const activeProjectId of [undefined, "project"]) {
+				const actions = [];
+				const { launcher, tabs } = sidebarModel({ enableGit, activeProjectId, openPanels: ["git"], onActivatePanel: (panel) => actions.push(panel) });
+				const allowed = enableGit && Boolean(activeProjectId);
+				const entry = launcher.find((item) => item.id === "git");
+				assert.equal(Boolean(entry), allowed);
+				assert.equal(tabs.length, Number(allowed));
+				if (!allowed) continue;
+				assert.equal(entry.icon.props.size, 16);
+				entry.onSelect();
+				tabs[0].onClick();
+				assert.deepEqual(actions, ["git", "git"]);
+			}
+		}
 	});
 
 	test("removes the old header button and guards the drawer", () => {

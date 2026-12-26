@@ -309,9 +309,7 @@ export function useConfigModelRowsEditing(deps: ConfigModelRowsEditingDeps) {
 					const pruned = pruneModelOverrides(
 						current,
 						// modelOverrides 只作用于 chat 模型（1.11.0 起 image/classifier 各有独立覆盖映射）。
-						provider.models
-							.filter(isChatModel)
-							.map((model) => model.id),
+						provider.models.filter(isChatModel).map((model) => model.id),
 					);
 					if (pruned === current) return [name, provider];
 					const nextProvider = { ...provider };

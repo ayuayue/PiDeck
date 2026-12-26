@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { getToolSubtitle } from "../src/renderer/src/components/session/TimelineFormat.ts";
 
 const surface = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
 const toolCalls = readFileSync("src/renderer/src/components/session/ToolCallComponents.tsx", "utf8");
@@ -197,7 +198,9 @@ test("tool card keeps status pills only for non-default states; done rows go sil
 // 作用对象（否则同一行把命令印两遍），短语侧靠 meta.kind 选动词而不是拿标题当工具名。
 test("ACP title-like tool names never repeat the argument on the tool row", () => {
 	assert.match(toolCalls, /getToolPhraseFromArgs\(toolName, props\.message\.meta\?\.args, props\.message\.meta\?\.kind\)/);
-	assert.match(toolCalls, /const title = getToolName\(message\);\s*return title\.includes\(value\) \? "" : value;/);
+	assert.match(toolCalls, /const subtitle = getToolSubtitle\(props\.message\)/);
+	assert.equal(getToolSubtitle({ meta: { toolName: "Read src/test.ts", args: { path: "src/test.ts" } } }), "");
+	assert.equal(getToolSubtitle({ meta: { toolName: "bash", args: JSON.stringify({ command: "echo step-19" }) } }), "echo step-19");
 });
 
 // 2026-10 过程行排版：主标签 = 语义动词，作用对象进等宽 chip 单行截断，

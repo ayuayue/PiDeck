@@ -227,7 +227,9 @@ test("scratch pad renders only inside DrawerSurface and is included in drawer re
 	// 作用域由 App 从设置 + 当前项目计算后注入；workspace 继续提供抽屉可见性控制。
 	assert.match(app, /useScratchPad\(\{\s*\.\.\.workspace,\s*scope: scratchPadScope\s*\}\)/);
 	assert.match(app, /settings\.scratchPadScope === "project"/);
-	assert.match(app, /<DrawerSurface\b[\s\S]*?scratchPad=\{scratchPad\}/);
+	assert.match(app, /drawer:\s*\{[^}]*\bscratchPad\b/);
+	const shell = readFileSync("src/renderer/src/components/workbench/WorkbenchShell.tsx", "utf8");
+	assert.match(shell, /<DrawerSurface\s(?:(?!\/>)[\s\S])*?scratchPad=\{scratchPad\}/);
 	assert.doesNotMatch(app, /<ScratchPadOverlay/);
 	assert.match(surface, /drawer\s*===\s*"scratchPad"\s*&&\s*!drawerCollapsed/);
 	assert.match(surface, /<ScratchPadDrawer\s+controller=\{scratchPad\}/);

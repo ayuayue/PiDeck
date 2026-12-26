@@ -24,8 +24,14 @@ for (let i = 0; i < 240; i++) {
 
 test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { standbyRuntimeEnabled: false } });
 
-test("a short historical page puts its load-newer cursor at the viewport edge", async ({ window }) => {
+test("a short historical page puts its load-newer cursor at the viewport edge", async ({ app, window }) => {
 	test.setTimeout(120_000);
+	// This regression targets the #780 fallback DOM. The default scrolling
+	// path has its own disk/runtime matrix in timeline-live-scale.spec.ts.
+	const legacy = new URL(window.url());
+	legacy.searchParams.set("storedHistoryPilot", "0");
+	const handle = await app.browserWindow(window);
+	await handle.evaluate((win, url) => win.loadURL(url), legacy.href);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	await window

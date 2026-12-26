@@ -1732,10 +1732,9 @@ export class AgentManager {
 		return this.sessionHistoryReader.readMessageFullText(sessionPath, messageId, entryId);
 	}
 
-	/**
-	 * The reader owns persisted JSONL parsing and paging. This facade keeps the
-	 * Session-first public contract on AgentManager while runtime remains inactive.
-	 */
+	get timelineNodes() {
+		return this.sessionHistoryReader.timelineNodes;
+	}
 	async readSessionDisplayMessages(sessionPath: string, agentId = "_viewer", sessionContent?: string, options?: { projectId?: string }): Promise<ChatMessage[]> {
 		return stripToolResultForDelivery(await this.sessionHistoryReader.readSessionDisplayMessages(sessionPath, agentId, sessionContent, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) }));
 	}
@@ -1786,8 +1785,8 @@ export class AgentManager {
 	}
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
-	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }): Promise<SessionMessagePage> {
-		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
+	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; deferPlainToolBodies?: boolean; deferAssistantBodies?: boolean }): Promise<SessionMessagePage> {
+		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { ...options, entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) });
 		return { ...page, messages: stripToolResultForDelivery(page.messages) };
 	}
 

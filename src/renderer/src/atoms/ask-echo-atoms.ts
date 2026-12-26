@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import { atomFamily } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import type { AgentUiRequest, AgentUiResponse } from "../../../shared/types";
 import { sessionMessageCacheBySessionIdAtomFamily } from "./session-atoms";
 import { registerSessionDisposalAtom } from "./session-family-registry";

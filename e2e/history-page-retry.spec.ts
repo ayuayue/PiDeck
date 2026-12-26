@@ -43,15 +43,19 @@ test("翻页失败保留正文，读者重试同一页后恢复浏览", async ({
 	const firstCheckpoint = async () => Number((await timeline.locator("article.user-turn").first().textContent())?.match(/checkpoint-([0-9]+)/)?.[1]);
 	await timeline.hover();
 	await window.mouse.wheel(0, -8000);
-	const alert = window.locator(".message-timeline-host").getByRole("alert");
+	const alert = window.locator("[data-stored-history-pilot]").getByRole("alert");
 	await expect(alert).toContainText("更早的历史加载失败");
 	const oldest = await firstCheckpoint();
 	expect(oldest).toBeGreaterThan(1);
 	await expect(timeline).toContainText("checkpoint-" + oldest + ": unique question");
 	await expect(alert).toBeInViewport();
 	await alert.getByRole("button", { name: "重试", exact: true }).click();
-	await expect.poll(firstCheckpoint).toBeLessThan(oldest);
 	await expect(alert).toHaveCount(0);
+	// Retry must preserve the reading point. Newly available rows may be outside the mounted slice.
+	await expect(timeline).toContainText("checkpoint-" + oldest + ": unique question");
+	await timeline.hover();
+	await window.mouse.wheel(0, -600);
+	await expect.poll(firstCheckpoint).toBeLessThan(oldest);
 });
 
 for (const mode of ["滚轮", "刻度跳转"])
@@ -60,7 +64,12 @@ for (const mode of ["滚轮", "刻度跳转"])
 		const timeline = window.locator(".message-timeline");
 		await window.locator(".composer .rich-input").fill("SLOW TOOLMANY 260 reading");
 		await window.getByRole("button", { name: "发送", exact: true }).click();
-		await expect(timeline.locator(".tool-card").first()).toBeAttached({ timeout: 20_000 });
+		await expect(
+			timeline
+				.getByRole("button", { name: /^执行 echo step-[0-9]+$/ })
+				.and(timeline.locator('button[data-runtime-tool][title^="bash"]'))
+				.first(),
+		).toBeAttached({ timeout: 20_000 });
 		// 延迟的是隔离窗口的真实读页结果。让每次读取都跨过一次工具更新，不能靠停止执行才通过。
 		await app.evaluate(({ ipcMain }) => {
 			const channel = "sessions:catalog-read-message-page";
@@ -105,6 +114,6 @@ for (const mode of ["滚轮", "刻度跳转"])
 		await send.click();
 		await expect(send).toHaveAttribute("aria-label", "发送", { timeout: 15000 });
 		await expect(first).toBeInViewport();
-		expect(Math.abs((await y()) - top)).toBeLessThan(2);
-		await expect(window.locator(".message-timeline-host").getByRole("alert")).toHaveCount(0);
+		expect(Math.abs((await y()) - top)).toBeLessThan(1);
+		await expect(window.locator("[data-stored-history-pilot]").getByRole("alert")).toHaveCount(0);
 	});

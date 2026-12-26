@@ -371,7 +371,9 @@ test("审阅模式：跳过一题但另一题未答时，审阅页提交禁用�
 	test.setTimeout(120_000);
 	const bar = await openAsk(window, "ASK_BATCH_REVIEW");
 	await skipButton(window).click(); // r1 跳过
+	await expect(activeTab(window)).toContainText("审阅多选");
 	await navNext(window).click(); // r2 不答翻页
+	await expect(activeTab(window)).toContainText("审阅备注");
 	await skipButton(window).click(); // r3 跳过 → 审阅页
 
 	await expect(bar).toContainText("还有题目未回答");
@@ -455,7 +457,13 @@ test("预填批次：跳过带 prefill 的题，payload 不含预填文本", asy
 	test.setTimeout(120_000);
 	const bar = await openAsk(window, "ASK_BATCH_PREFILL");
 	// p2（editor，prefill）是末题：跳过它时 p1 还没答 → 不提交，跳回 p1
+	// 标签切换的同一帧，旧题可以继续退场，但不能吞掉下一次跳过操作。
+	const outgoing = await skipButton(window).elementHandle();
+	if (!outgoing) throw new Error("缺少第一题的跳过按钮");
 	await bar.locator(".ask-batch-tab", { hasText: "备注" }).click();
+	await expect(activeTab(window)).toContainText("备注");
+	expect(await outgoing.evaluate((button) => !button.isConnected || Boolean(button.closest("[inert]")))).toBe(true);
+	await outgoing.dispose();
 	await skipButton(window).click();
 	await expect(activeTab(window)).toContainText("选择框架");
 	await expectNotSubmitted(window, "ASK_BATCH_PREFILL");

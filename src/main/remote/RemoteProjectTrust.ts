@@ -99,10 +99,7 @@ export function normalizeRemoteProjectTrustRecords(raw: unknown): RemoteProjectT
  * 「无法判定」与「用户没决策」对行为的要求完全一样——一个 flag 都不加。
  */
 export type RemoteProjectTrustEvaluation =
-	| { readonly state: "undecided" }
-	| { readonly state: "approve"; readonly record: RemoteProjectTrustRecord }
-	| { readonly state: "deny"; readonly record: RemoteProjectTrustRecord }
-	| { readonly state: "stale"; readonly reason: "endpoint-changed"; readonly record: RemoteProjectTrustRecord };
+	{ readonly state: "undecided" } | { readonly state: "approve"; readonly record: RemoteProjectTrustRecord } | { readonly state: "deny"; readonly record: RemoteProjectTrustRecord } | { readonly state: "stale"; readonly reason: "endpoint-changed"; readonly record: RemoteProjectTrustRecord };
 
 export function evaluateRemoteProjectTrust(input: { readonly records: readonly RemoteProjectTrustRecord[]; readonly hostId: string; readonly remoteRoot: string | undefined; readonly endpointIdentity: RemoteEndpointIdentityInput | undefined }): RemoteProjectTrustEvaluation {
 	const root = canonicalRemoteRoot(input.remoteRoot);

@@ -7,7 +7,8 @@
  * 入口 `session-atoms.ts` 用 `export *` 转出，所有既有 import 不变。
  */
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import { cleanAnswerText } from "../components/session/timeline/answerText";
 import type { StreamingThinkingEntry } from "./session-atoms-types";
 
@@ -222,7 +223,7 @@ export type RunStepsVisibleMemoryEntry = {
 /** 每轮只记最近一次手动开合。切换标签或虚拟列表卸载后恢复，重启后按历史状态显示。 */
 export const runStepsVisibleMemoryBySessionIdAtomFamily = atomFamily((sessionId: string) => atom<Record<string, RunStepsVisibleMemoryEntry>>({}));
 
-export type ReadingState = { expanded?: boolean; steps?: { anchor: number; batches: number } };
+export type ReadingState = { expanded?: boolean; atTail?: boolean; steps?: { anchor: number; batches: number } };
 export const readingStateBySessionAtomFamily = atomFamily((sessionId: string) => atom<Record<string, ReadingState>>({}));
 
 /**

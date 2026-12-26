@@ -48,7 +48,7 @@ test("git panel: status -> diff -> stage -> commit", async ({ window }) => {
 	// 先展开抽屉（rail 只在抽屉打开期间渲染），再切到 Git tab
 	await window.locator(".header-drawer-toggle").first().click();
 	await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true", { timeout: 5000 });
-	await window.locator('[data-testid="drawer-rail-git"]').click();
+	await window.locator('[data-testid="drawer-launcher-git"]').click();
 	// GitPanel 新组件（带 aria-label）与旧 GitDrawerHost 都带 .git-panel class，
 	// 用 aria-label 精确定位新面板（旧壳无 aria-label），不用 bg 类区分新旧。
 	const panel = window.locator(".git-panel[aria-label]");
@@ -86,6 +86,12 @@ test("git panel: status -> diff -> stage -> commit", async ({ window }) => {
 	// 文件名已移到外置 chrome Tab 栏（chromeTabsExternal，tab 文本 “a.txt (更改)”），
 	// FileDiffViewer 内嵌 .file-diff-tab 只在非外置（showInlineTabs）时渲染。
 	await expect(window.locator('[role="tab"]', { hasText: "a.txt" })).toBeVisible({ timeout: 10_000 });
+	// 再点已激活的 Git 标签只退出差异视图，不收起面板。
+	await window.getByTestId("drawer-rail-git").click();
+	await expect(diffHeader).toBeHidden();
+	await expect(panel).toBeVisible();
+	await panel.locator(".git-resource-open", { hasText: "a.txt" }).first().click();
+	await expect(diffHeader).toBeVisible();
 	// 关闭按钮已从 .file-diff-close class 改为 aria-label="关闭"（FileDiffViewer header 区）
 	await window.locator(".file-diff-header-actions").getByRole("button", { name: "关闭" }).click();
 	await expect(diffHeader).toBeHidden();

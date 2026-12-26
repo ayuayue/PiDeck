@@ -13,7 +13,7 @@ function createWatcher(initialText, options = {}) {
 	let now = 0;
 	const captured = [];
 	const watcher = new ClipboardSelectionWatcher({
-		readText: () => {
+		readText: async () => {
 			if (options.readThrows) throw new Error("clipboard locked");
 			return text;
 		},
@@ -53,55 +53,72 @@ test("clipboard trigger policy: new non-empty text triggers, own focused/suppres
 	assert.deepEqual({ ...resolveClipboardSelectionCandidate({ ...base, currentText: "suppressed", suppressed: true }) }, { nextLastText: "suppressed", triggerText: null });
 });
 
-test("watcher starts from clipboard baseline and only fires for later external copies", () => {
+test("watcher starts from clipboard baseline and only fires for later external copies", async () => {
 	const t = createWatcher("已有内容");
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.deepEqual(t.captured, []);
 
 	t.setText("外部复制的一段话");
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.deepEqual(t.captured, ["外部复制的一段话"]);
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.equal(t.captured.length, 1);
 
 	// 自己的窗口复制：不弹，但基线更新；之后焦点移开也不补弹。
 	t.setFocused(true);
 	t.setText("PiDeck 内部复制");
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	t.setFocused(false);
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.equal(t.captured.length, 1);
 
 	t.setText("另一段外部文本");
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.deepEqual(t.captured, ["外部复制的一段话", "另一段外部文本"]);
 });
 
-test("watcher suppressFor covers sentinel/restore writes from the shortcut reader", () => {
+test("watcher suppressFor covers sentinel/restore writes from the shortcut reader", async () => {
 	const t = createWatcher("original");
 	t.watcher.suppressFor(1000);
 	t.setText("pideck-selection-probe:sentinel");
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	t.setText("模拟复制结果");
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.deepEqual(t.captured, []);
 	t.advance(1001);
 	t.setText("之后的真实复制");
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.deepEqual(t.captured, ["之后的真实复制"]);
 });
 
-test("watcher truncates oversized clipboard text and survives read failures", () => {
+test("watcher truncates oversized clipboard text and survives read failures", async () => {
 	const t = createWatcher("baseline");
+	await t.watcher.pollOnce();
 	t.setText("x".repeat(20_000));
-	t.watcher.pollOnce();
+	await t.watcher.pollOnce();
 	assert.equal(t.captured.length, 1);
 	assert.equal(t.captured[0].length, 16_000);
 
 	const broken = createWatcher("baseline", { readThrows: true });
-	assert.doesNotThrow(() => broken.watcher.pollOnce());
+	await assert.doesNotReject(broken.watcher.pollOnce());
 	assert.deepEqual(broken.captured, []);
 	broken.watcher.dispose();
+});
+
+test("pending clipboard reads cannot overlap or publish after stop and restart", async () => {
+	const reads = [];
+	const t = createWatcher("", { readText: () => new Promise((resolve) => reads.push(resolve)) });
+	const first = t.watcher.pollOnce();
+	await t.watcher.pollOnce();
+	assert.equal(reads.length, 1);
+	t.watcher.stop();
+	const next = t.watcher.pollOnce();
+	reads[1]("baseline");
+	await next;
+	reads[0]("stale");
+	await first;
+	assert.deepEqual(t.captured, []);
+	t.watcher.dispose();
 });
 
 test("main wires copy-trigger to the same selection service and stops with the switch", () => {

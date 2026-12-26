@@ -239,6 +239,7 @@ export function createBrowserApi(): PiDesktopApi {
 				const result = await request<{ messages: ChatMessage[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/messages`);
 				return result.messages;
 			},
+			readTimelineNode: async () => ({ kind: "unsupported" }),
 			readRecordMessagePage: async (sessionId, before, pageSize) => {
 				const params = new URLSearchParams();
 				if (before !== undefined) params.set("before", String(before));

@@ -213,7 +213,7 @@ export function BrowserAnnotationOverlay(props: { annotation: UseBrowserAnnotati
 										type="button"
 										data-browser-annotation-pin={item.id}
 										title={item.comment}
-										className="group pointer-events-auto absolute z-30 flex h-[18px] min-w-[18px] cursor-pointer items-center justify-center rounded-full border-[1.5px] border-white bg-[#18181b] px-1 text-[10px] font-semibold leading-none text-white shadow-sm transition-transform hover:scale-110"
+										className="group pointer-events-auto absolute z-30 flex h-[18px] min-w-[18px] cursor-pointer items-center justify-center rounded-full border-[1.5px] border-white bg-[#18181b] px-1 text-widget-item font-semibold leading-none text-white shadow-sm transition-transform hover:scale-110"
 										style={{ left, top }}
 										onPointerDown={(event) => event.stopPropagation()}
 										onPointerUp={(event) => event.stopPropagation()}
@@ -223,7 +223,7 @@ export function BrowserAnnotationOverlay(props: { annotation: UseBrowserAnnotati
 										}}
 									>
 										<span>{item.index}</span>
-										<span className="pointer-events-none absolute top-1/2 left-[22px] max-w-[200px] -translate-y-1/2 truncate rounded-md bg-[#18181b]/92 px-1.5 py-0.5 text-[11px] font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100">{item.comment}</span>
+										<span className="pointer-events-none absolute top-1/2 left-[22px] max-w-[200px] -translate-y-1/2 truncate rounded-md bg-[#18181b]/92 px-1.5 py-0.5 text-micro font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100">{item.comment}</span>
 									</button>
 								);
 							})
@@ -232,7 +232,7 @@ export function BrowserAnnotationOverlay(props: { annotation: UseBrowserAnnotati
 					<>
 						<div className="pointer-events-none absolute rounded-sm border-2 border-[var(--color-accent)] bg-[var(--color-accent)]/10" style={{ left: hoverRect.left, top: hoverRect.top, width: hoverRect.width, height: hoverRect.height }} />
 						<div
-							className="pointer-events-none absolute max-w-[240px] truncate rounded bg-[var(--color-accent)] px-1.5 py-0.5 text-[11px] leading-4 font-medium text-white shadow-sm"
+							className="pointer-events-none absolute max-w-[240px] truncate rounded bg-[var(--color-accent)] px-1.5 py-0.5 text-micro leading-4 font-medium text-white shadow-sm"
 							style={{ left: Math.min(hoverRect.left, Math.max(0, box.width - 180)), top: hoverRect.top >= 24 ? hoverRect.top - 22 : Math.min(box.height - 20, hoverRect.top + 2) }}
 						>
 							{hoverLabel}

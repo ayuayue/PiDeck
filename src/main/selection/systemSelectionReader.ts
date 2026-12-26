@@ -30,8 +30,8 @@ export type SystemSelectionReadResult = { ok: true; text: string } | { ok: false
 
 /** 剪贴板最小接口：只用到读写纯文本，测试替身不必伪造整个 Electron.Clipboard。 */
 export type SystemSelectionClipboard = {
-	readText: () => string;
-	writeText: (text: string) => void;
+	readText: () => string | Promise<string>;
+	writeText: (text: string) => void | Promise<void>;
 };
 
 export type SystemSelectionExecFile = (file: string, args: readonly string[], options: { timeout: number; windowsHide: boolean }, callback: (error: unknown, stdout: string, stderr: string) => void) => void;
@@ -140,18 +140,18 @@ const defaultExecFile: SystemSelectionExecFile = (file, args, options, callback)
 };
 
 /** 读剪贴板纯文本；被其它进程占用时 readText 会抛（Windows 剪贴板锁），按空串继续轮询。 */
-function readClipboardText(source: SystemSelectionClipboard): string {
+async function readClipboardText(source: SystemSelectionClipboard): Promise<string> {
 	try {
-		return source.readText() ?? "";
+		return (await source.readText()) ?? "";
 	} catch {
 		return "";
 	}
 }
 
 /** 恢复原剪贴板文本：恢复失败不影响已捕获的结果，只留空的文本槽（不抛错）。 */
-function restoreClipboardText(source: SystemSelectionClipboard, originalText: string): void {
+async function restoreClipboardText(source: SystemSelectionClipboard, originalText: string): Promise<void> {
 	try {
-		source.writeText(originalText);
+		await source.writeText(originalText);
 	} catch {
 		// 剪贴板被占用时无法恢复；此时最坏结果是用户剪贴板为空，不阻断取词链路。
 	}
@@ -202,7 +202,7 @@ async function triggerCopy(plan: Extract<SystemSelectionPlan, { supported: true 
 async function waitForClipboardSelection(input: { clipboard: SystemSelectionClipboard; sentinel: string; wait: (ms: number) => Promise<void>; pollIntervalMs: number; pollTimeoutMs: number }): Promise<string | null> {
 	const deadline = Date.now() + Math.max(0, input.pollTimeoutMs);
 	for (;;) {
-		const captured = normalizeClipboardSelection(readClipboardText(input.clipboard), input.sentinel);
+		const captured = normalizeClipboardSelection(await readClipboardText(input.clipboard), input.sentinel);
 		if (captured) return captured;
 		if (Date.now() >= deadline) return null;
 		await input.wait(input.pollIntervalMs);
@@ -221,11 +221,11 @@ export async function readSystemSelection(options: SystemSelectionReaderOptions 
 	if (!plan.supported) return { ok: false, reason: plan.reason };
 
 	const clipboardSource = options.clipboard ?? clipboard;
-	const originalText = readClipboardText(clipboardSource);
+	const originalText = await readClipboardText(clipboardSource);
 	const sentinel = createSelectionSentinel(options.sentinelId);
 	const wait = options.wait ?? ((ms: number) => delay(ms));
 	try {
-		clipboardSource.writeText(sentinel);
+		await clipboardSource.writeText(sentinel);
 	} catch {
 		// 哨兵都写不进去（剪贴板被锁死）时无法判断选区，直接按取词失败返回。
 		return { ok: false, reason: "capture-failed" };
@@ -252,6 +252,6 @@ export async function readSystemSelection(options: SystemSelectionReaderOptions 
 		return { ok: false, reason: "capture-failed" };
 	} finally {
 		// 无论成功失败都还原用户剪贴板：划词是高频动作，不能每次都悄悄清掉用户复制内容。
-		restoreClipboardText(clipboardSource, originalText);
+		await restoreClipboardText(clipboardSource, originalText);
 	}
 }

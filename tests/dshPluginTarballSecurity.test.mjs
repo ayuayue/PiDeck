@@ -58,7 +58,7 @@ test("正常小插件 tgz 解包成功（防护不误伤）", async () => {
 		writeFileSync(join(pkg, "index.js"), "export default 1;", "utf8");
 		writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "ok", version: "1.0.0", main: "index.js" }), "utf8");
 		const tgz = join(root, "ok.tgz");
-		tar.c({ sync: true, cwd: root, file: tgz }, ["src"]);
+		tar.createSync({ cwd: root, file: tgz }, ["src"]);
 		const dest = join(root, "out");
 		await extractTgz(tgz, dest);
 		assert.equal(existsSync(join(dest, "index.js")), true, "strip 1 后 index.js 应落位");
@@ -75,7 +75,7 @@ test("条目数超限抛 TARBALL_TOO_MANY_ENTRIES（tar-bomb 闸）", async () =
 		// 600 个零字节成员：npm 真实包条目数远低于 512，超限即恶意
 		for (let i = 0; i < 600; i++) writeFileSync(join(pkg, `f${i}.txt`), "");
 		const tgz = join(root, "bomb.tgz");
-		tar.c({ sync: true, cwd: root, file: tgz, gzip: true }, ["pkg"]);
+		tar.createSync({ cwd: root, file: tgz, gzip: true }, ["pkg"]);
 		await assert.rejects(() => extractTgz(tgz, join(root, "out")), /TARBALL_TOO_MANY_ENTRIES/);
 		// 已落盘条目不得超过预算（后续成员拒收而非全量写入）
 		let extracted = 0;

@@ -39,7 +39,7 @@ import type { BrowsePin } from "./timeline/browsePin";
 import { TIMELINE_MOUNTED_TURN_LIMIT, TIMELINE_SCROLLED_TURN_LIMIT, TIMELINE_WINDOW_EXPAND_STEP } from "../components/session/timeline/turnRenderWindow";
 import { readSessionFirstScreenPage } from "../components/session/sessionSubagentTranscript";
 import { resolveJumpPendingAction } from "../components/session/timeline/jumpWindowPolicy";
-import { useJumpPageFetch } from "../components/session/timeline/useJumpPageFetch";
+import { firstPagePilotOptions, readPilotJumpPage, useJumpPageFetch } from "../components/session/timeline/useJumpPageFetch";
 import { shouldDeferJumpUntilLoaded } from "./timeline/timelineRevealChannel";
 import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../components/session/timeline/jumpTarget";
 import { shouldResetExpandBudget } from "./timelineJumpGuard";
@@ -236,7 +236,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 
 		// 子代理子会话（parentSessionPath）首开把数据窗口补拉到 40 轮：上滚/「显示更早」
 		// 在缓存内零延迟；DOM 挂载窗口仍按贴底治理渐进展开，不受影响。
-		void readSessionFirstScreenPage((id, before, pageSize) => desktopApi.sessions.readRecordMessagePage(id, before, pageSize), sessionId, sessionRecord?.parentSessionPath)
+		void readSessionFirstScreenPage((id, before, pageSize) => desktopApi.sessions.readRecordMessagePage(id, before, pageSize, firstPagePilotOptions(sessionRecord ?? undefined)), sessionId, sessionRecord?.parentSessionPath)
 			.then((page: SessionMessagePage) => {
 				if (latestLoadBySession.get(sessionId) !== sequence) return;
 				// DSH host 被手动停止：历史暂时读不了——不是空历史、也不是会话文件失效。
@@ -591,6 +591,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		captureBrowsePin,
 		pinBrowseRow,
 		readPinnedMessageIds,
+		flatTimelineRef,
 		setAutoScrollFromScroller: reportFollow,
 	} = useTimelineScrollOwnership({
 		ownerKey,
@@ -627,43 +628,49 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	});
 
 	// ── 历史窗口加载与分页（子 hook：请求编排 + 游标 + 失败文案）──
-	const { diskPage, historyHasMore, hasEarlierPages, hasNewerPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, checkForwardBoundary, returnToLatest, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
-		sessionId: options.sessionId,
-		controllerEnabled,
-		messages,
-		combinedMessages,
-		runtimeHistory,
-		cachedEntry,
-		parentSessionPath: sessionRecord?.parentSessionPath,
-		timelineRef,
-		ownerKey,
-		ownerKeyRef,
-		autoScroll,
-		autoScrollRef,
-		historyBrowseGenerationRef,
-		forwardIntentRef,
-		loadMoreAnchorRef,
-		windowExpandableRef,
-		escapeAutoScroll,
-		captureBrowsePin,
-		expandWindowBatched,
-		allocateLoadSequence,
-		trackLatestLoad,
-		getLatestLoad,
-		isTimelineAtBottom,
-		ports: {
-			getRevision: (id) => store.get(sessionMessagesCacheAtom)[id]?.revision,
-			readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
-			startDshHost: () => desktopApi.sessions.startDshHost(),
-			setLoadState,
-			cacheMessages,
-			prependMessagePage,
-			appendMessagePage,
-			prependHistoryPage,
-			clearHistory,
-			translate: t,
-		},
-	});
+	const { diskPage, historyHasMore, hasEarlierPages, hasNewerPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, notePilotScrollDirection, checkForwardBoundary, returnToLatest, reloadFromDisk, startDshHostAndReload } =
+		useTimelineHistoryPaging({
+			sessionId: options.sessionId,
+			controllerEnabled,
+			messages,
+			combinedMessages,
+			runtimeHistory,
+			cachedEntry,
+			parentSessionPath: sessionRecord?.parentSessionPath,
+			timelineRef,
+			ownerKey,
+			ownerKeyRef,
+			autoScroll,
+			autoScrollRef,
+			historyBrowseGenerationRef,
+			forwardIntentRef,
+			loadMoreAnchorRef,
+			windowExpandableRef,
+			escapeAutoScroll,
+			captureBrowsePin,
+			expandWindowBatched,
+			allocateLoadSequence,
+			trackLatestLoad,
+			getLatestLoad,
+			isTimelineAtBottom,
+			ports: {
+				getRevision: (id) => store.get(sessionMessagesCacheAtom)[id]?.revision,
+				readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
+				startDshHost: () => desktopApi.sessions.startDshHost(),
+				setLoadState,
+				cacheMessages,
+				prependMessagePage,
+				appendMessagePage,
+				prependHistoryPage,
+				clearHistory,
+				translate: t,
+			},
+		});
+
+	const loadTimelinePilotPage = useCallback(
+		(direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => (direction === "older" ? loadMoreMessages("scroll", true, readVisibleMessageIds, onApplied) : loadNewerMessages(true, readVisibleMessageIds, onApplied)),
+		[loadMoreMessages, loadNewerMessages],
+	);
 
 	/** 用户在跳转收敛期间真动手了（引擎上报的真实输入），循环下一帧就收手。 */
 	const jumpSettleInterruptedRef = useRef(false);
@@ -705,6 +712,20 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			navigateToMessage(messageId);
 		},
 		[invalidateHistoryBrowsing, navigateToMessage, ownerKey, setIsLoadingMessagePage, setLoadMoreError],
+	);
+
+	const loadTimelineEntryPage = useCallback(
+		async (messageId: string, signal: AbortSignal) => {
+			const sessionId = options.sessionId;
+			if (!sessionId || signal.aborted || ownerKeyRef.current !== ownerKey) return "superseded";
+			invalidateHistoryBrowsing();
+			setIsLoadingMessagePage(false);
+			setLoadMoreError(null);
+			const generation = historyBrowseGenerationRef.current;
+			const isCurrent = () => !signal.aborted && ownerKeyRef.current === ownerKey && generation === historyBrowseGenerationRef.current;
+			return readPilotJumpPage({ sessionId, messageId, revision: store.get(sessionMessagesCacheAtom)[sessionId]?.revision, isCurrent, readRecordMessagePage: desktopApi.sessions.readRecordMessagePage, prependHistoryPage });
+		},
+		[store, invalidateHistoryBrowsing, options.sessionId, ownerKey, prependHistoryPage, setIsLoadingMessagePage, setLoadMoreError],
 	);
 
 	const returningToLatest = useRef<number | null>(null);
@@ -1048,6 +1069,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		hasMoreMessages: hasEarlierPages,
 		hasNewerMessages: hasNewerPages,
 		loadNewerMessages,
+		loadTimelinePilotPage,
+		loadLatestTimelinePilotPage: () => returnToLatest(true),
+		notePilotScrollDirection,
 		// 下一次「加载更多」是否触发 disk 轮次分页（窗口前还有历史）：
 		// 2026-11 轮次模型：runtime 会话一律按轮补页（无内存扩窗阶段），文案恒为「加载更多对话」
 		nextLoadIsHistory: controllerEnabled && !diskPage && historyHasMore,
@@ -1059,6 +1083,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		pinViewportAfterPrepend,
 		pinBrowseRow,
 		jumpToMessage,
+		loadTimelineEntryPage,
 		scrollToBottom,
 		scrollTimelineBy,
 		scrollFinalAnswerToUpperMiddle,
@@ -1068,6 +1093,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		handleTimelineScroll,
 		autoScroll,
 		showScrollToBottom: showScrollToBottom || hasNewerPages,
+		flatTimelineRef,
 		setAutoScrollFromScroller,
 		setUserScrollIntent,
 		scrollerScrollApiRef,

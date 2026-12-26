@@ -25,8 +25,14 @@ for (const turn of [1, 2]) {
 
 test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { standbyRuntimeEnabled: false, expandLatestProcessGroup: false } });
 
-test("a 35 MB two-turn session pages forward without jumping to the latest turn", async ({ window }) => {
+test("a 35 MB two-turn session pages forward without jumping to the latest turn", async ({ app, window }) => {
 	test.setTimeout(120_000);
+	// This regression targets the #780 fallback DOM. The default scrolling
+	// path has its own disk/runtime matrix in timeline-live-scale.spec.ts.
+	const legacy = new URL(window.url());
+	legacy.searchParams.set("storedHistoryPilot", "0");
+	const handle = await app.browserWindow(window);
+	await handle.evaluate((win, url) => win.loadURL(url), legacy.href);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	await window
@@ -66,6 +72,19 @@ test("a 35 MB two-turn session pages forward without jumping to the latest turn"
 	await newer.click();
 	await expect.poll(latestRenderedMessage, { timeout: 20_000 }).not.toBe(previousMessage);
 	await expect(newer).toBeEnabled();
+	// Both completed replies own 120 tool results, even when the page only
+	// retained a fragment. This is a real wheel event, not a scrollTop write.
+	const snapshotToolLabels = () => timeline.getByRole("button", { name: /执行过程/ }).evaluateAll((buttons) => buttons.map((button) => button.textContent?.match(/(\d+)\s*次工具调用/)?.[1]).filter(Boolean));
+	for (const delta of [12, -12, 7, -7, 21, -21, 9, -9]) {
+		await window.mouse.wheel(0, delta);
+		await timeline.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+		const labels = await snapshotToolLabels();
+		expect(labels.length, "a dense retained page must still show a process header").toBeGreaterThan(0);
+		expect(
+			labels.every((count) => count === "120"),
+			`tool totals changed after wheel delta ${delta}: ${labels.join(", ")}`,
+		).toBe(true);
+	}
 	await expect(timeline).not.toContainText(tail);
 	// The latest turn must remain unloaded after a forward page. This is the
 	// regression guard; virtualization may legitimately report no residual

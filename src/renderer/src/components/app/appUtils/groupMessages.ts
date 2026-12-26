@@ -39,7 +39,7 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 	let lastUserTimestamp = 0;
 
 	function isThinkingOnly(message: ChatMessage) {
-		return message.role === "assistant" && Boolean(message.thinking?.trim()) && !stripThinkingTags(stripAnsi(message.text)).trim();
+		return message.role === "assistant" && (message.meta?.timelineDeferredThinking === true || Boolean(message.thinking?.trim())) && message.meta?.timelineDeferredText !== true && !stripThinkingTags(stripAnsi(message.text)).trim();
 	}
 
 	function flushThinking() {

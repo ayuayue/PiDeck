@@ -132,7 +132,7 @@ export function AppSidebar(props: AppSidebarProps) {
 						    简洁模式只去掉底边线（面板间靠底色差分区），高度/内边距/对齐与标签模式完全一致。
 						    左内距 15px + 18px logo + 7px 间距：logo 中线落在 24px 图标列，字标 x=40px
 						    与下方动作行（16px 图标居中 → 24px，gap-2 → 字标 x=40px）共用同一条光学基准线。 */}
-						<div className={cn("list-toolbar flex h-10 shrink-0 items-center gap-1 pr-2 pl-[max(0.9375rem,var(--traffic-lights-width,0px))]", props.simple ? "border-b border-transparent" : "border-b border-border/40")}>
+						<div className={cn("list-toolbar @container flex h-10 shrink-0 items-center gap-1 pr-2 pl-[max(0.9375rem,var(--traffic-lights-width,0px))]", props.simple ? "border-b border-transparent" : "border-b border-border/40")}>
 							{/* min-w-0 flex-1 必须给到 MorphPopover 根：它默认 inline-flex（min-width:auto），
 							    不改就无法收缩，长应用名会把字标顶出标题行、折叠按钮被挤到栏外。
 							    这层只负责占位与 mac 居中，不能当点击热区：foundation.css 把 .app-badge 置为
@@ -141,9 +141,9 @@ export function AppSidebar(props: AppSidebarProps) {
 								{/* 品牌对齐分平台：mac 红绿灯占左侧，字标在剩余空间居中才显得对称；
 								    Windows/Linux 没有红绿灯，继续居中会在左边留一条空白（用户反馈），改为靠左，
 								    与右端折叠按钮的 10px 内距形成对称。
-								    w-fit 让可点击热区只包住 logo 与字标：右侧到折叠按钮之间的空白留给标题栏拖拽。 */}
+								    w-fit 让热区只包住 logo 与字标，开发版的长分支名最多占标题栏内容区一半：右侧到折叠按钮之间的空白留给标题栏拖拽。 */}
 								<div
-									className="app-badge flex w-fit max-w-full min-w-0 cursor-pointer items-center [&_.brand-lockup]:gap-[7px] [.mac-custom-titlebar_&]:pl-5"
+									className="app-badge flex w-fit max-w-[min(100%,50cqi)] min-w-0 cursor-pointer items-center [&_.brand-lockup]:gap-[7px] [.mac-custom-titlebar_&]:pl-5"
 									role="button"
 									tabIndex={0}
 									aria-label={t("about.title")}

@@ -1,10 +1,11 @@
 import { useReadingState } from "./timeline/useReadingState";
+import { useDeferredHistoryToolText } from "./timeline/useDeferredHistoryToolText";
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { usePauseProcessFollow } from "./turn/useProcessEntryStickyHeader";
 import { Brain, Check, ChevronRight, CircleX, FileText, Folder, Globe2, Loader2, MessageCircle, Network, Scissors, Search, Square, SquarePen, Terminal, Wrench } from "lucide-react";
 import { CollapseMotion } from "../motion/collapse-motion";
-import { countTextLines, getToolEditDiff, getToolFilePath, parseToolArgs, type ToolGroupItem } from "../app/AppUtils";
+import { getToolFilePath, type ToolGroupItem } from "../app/AppUtils";
 import { t } from "../../i18n";
 import { formatAskTitle } from "../../utils/askUi";
 import { Badge } from "../ui-shadcn/badge";
@@ -23,7 +24,7 @@ import { ToolResult, ToolResultOutput } from "../agents/tool-result";
 import { FileDiff } from "../agents/file-diff";
 import { desktopApi } from "../../desktopApi";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
-import { formatDuration, getToolDetailText, getToolDiffTarget, getToolExitCode, getToolLiveStartTimestamp, getToolName, getToolStatus, fileChangeToDiffLines } from "./TimelineFormat";
+import { formatDuration, getToolDetailText, getToolDiffTarget, getToolLiveStartTimestamp, getToolName, getToolStatus, getToolSubtitle, fileChangeToDiffLines } from "./TimelineFormat";
 import { hasFileChangePayload } from "../../../../shared/fileChanges";
 import { useInsideProcessGroupBody } from "./turn/processGroupScrollContext";
 import { LINKED_SESSION_TOOL_NAMES, LinkedSessionToolCard } from "./LinkedSessionToolCard";
@@ -60,65 +61,6 @@ function toolIcon(toolName: string): ReactNode {
 	if (key.includes("web") || key.includes("fetch")) return <Globe2 size={16} />;
 	if (key.includes("todo")) return <Check size={16} />;
 	return <Wrench size={16} />;
-}
-
-/** 从工具消息 meta 中提取副标题（文件路径或命令），不做去重（见 getToolSubtitle）。 */
-function pickToolSubtitle(message: ChatMessage): string {
-	const meta = message.meta;
-	if (!meta) return "";
-	// 优先从 args 取参数（pi 工具事件的标准结构）
-	const args = parseToolArgs(meta.args);
-	if (args) {
-		for (const key of [
-			// 文件操作类
-			"filePath",
-			"file_path",
-			"path",
-			"file",
-			// bash/shell 命令
-			"command",
-			// 搜索/查询类（grep、web_search 等）
-			"pattern",
-			"query",
-			"queries",
-			// 网络获取类（fetch_content 等）
-			"url",
-			"urls",
-			// 待办事项类（todo 等）
-			"action",
-			"text",
-		]) {
-			const v = args[key];
-			if (typeof v === "string" && v) return v;
-			// queries 和 urls 是数组，取第一条
-			if (Array.isArray(v) && v.length > 0 && typeof v[0] === "string") return v[0];
-		}
-	}
-	// 兼容历史平铺写法
-	const path = meta.path;
-	if (typeof path === "string" && path) return path;
-	const command = meta.command;
-	if (typeof command === "string" && command) return command;
-	const file = meta.file;
-	if (typeof file === "string" && file) return file;
-	// 兜底：取 args 中第一个非空字符串值
-	if (args && typeof args === "object") {
-		for (const val of Object.values(args as Record<string, unknown>)) {
-			if (typeof val === "string" && val) return val;
-		}
-	}
-	return "";
-}
-
-/** trigger 行的副标题：工具作用对象（文件路径或命令）。
- *  pi 的工具参数可能是对象，也可能已被主进程截断/序列化为 JSON 字符串；两种格式都要兼容，否则 bash 命令摘要会丢失。
- *  副标题不得与主标签重复：ACP 的 meta.toolName 是 agent 给的人类标题（`` `ls -la` ``、`Read <路径>`），
- *  标题里已经带着同一个参数，再当副标题回填就会把命令在同一行印两遍（2026-10 用户反馈）。 */
-function getToolSubtitle(message: ChatMessage): string {
-	const value = pickToolSubtitle(message);
-	if (!value) return value;
-	const title = getToolName(message);
-	return title.includes(value) ? "" : value;
 }
 
 /**
@@ -216,7 +158,8 @@ export const ToolCard = memo(function ToolCard(props: {
 	const [fullText, setFullText] = useState<string | null>(null);
 	const [fullLoading, setFullLoading] = useState(false);
 	const [fullError, setFullError] = useState(false);
-	const displayText = fullText ?? detailText;
+	const deferred = useDeferredHistoryToolText(props.sessionId, props.message, expanded);
+	const displayText = deferred ? (deferred.status === "ready" ? deferred.text : "") : (fullText ?? detailText);
 	const loadFullText = async () => {
 		if (fullLoading) return;
 		setFullLoading(true);
@@ -404,6 +347,11 @@ export const ToolCard = memo(function ToolCard(props: {
 						</div>
 						{props.message.images && props.message.images.length > 0 && <ToolResultImages images={props.message.images} />}
 						<CollapseMotion open={expanded} overflowVisibleWhenOpen>
+							{expanded && deferred && (deferred.status !== "ready" || !deferred.text) && (
+								<div role={deferred.status === "unavailable" ? "alert" : "status"} className="py-2 text-xs text-muted-foreground">
+									{t(deferred.status === "unavailable" ? "timeline.loadFailed" : deferred.status === "loading" ? "tool.loadingFullOutput" : "timeline.toolResultEmpty")}
+								</div>
+							)}
 							{props.sessionId && typeof props.message.meta?.deferredImageCount === "number" && typeof props.message.meta.entryId === "string" && <DeferredToolImages key={props.message.meta.entryId} sessionId={props.sessionId} entryId={props.message.meta.entryId} />}
 							<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default">
 								{isAskCard && askCard ? (

@@ -1,8 +1,9 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { streamingThinkingEntryByIdAtomFamily } from "../../../atoms/session-atoms";
 import { ThinkingBlock } from "../TimelineEventCards";
 import { usePacedAtomValue, useSessionPaneRenderMode } from "../sessionPaneActive";
 import type { ThinkingGroupItem } from "../timeline/types";
+import { timelineBodySegments } from "../timeline/timelineStoredHistoryProjection";
 
 /**
  * 思考步骤（单步形态，原位穿插）。
@@ -17,6 +18,7 @@ import type { ThinkingGroupItem } from "../timeline/types";
  */
 export const ThinkingStep = memo(function ThinkingStep(props: {
 	group: ThinkingGroupItem;
+	sessionId?: string;
 	hidden: boolean;
 	stopped?: boolean;
 	showThinking?: boolean;
@@ -34,11 +36,14 @@ export const ThinkingStep = memo(function ThinkingStep(props: {
 	const endedAt = live ? live.endedAt : props.group.endedAt;
 	const isStreaming = Boolean((live?.streaming && live.endedAt <= 0) || (!live && !props.stopped && props.group.endedAt <= 0));
 
-	if (!props.showThinking || !text.trim()) return null;
+	const body = useMemo(() => timelineBodySegments(props.group.messages, "thinking"), [props.group.messages]);
+	if (!props.showThinking || (!body && !text.trim())) return null;
 
 	const content = (
 		<ThinkingBlock
 			text={text}
+			body={body}
+			sessionId={props.sessionId}
 			messageId={props.group.id}
 			startedAt={startedAt}
 			endedAt={endedAt}

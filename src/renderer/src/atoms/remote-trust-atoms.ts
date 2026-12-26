@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import { atomFamily } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import { isRemoteProject } from "../../../shared/projectLocation";
 import type { RemoteProjectTrustEntry } from "../../../shared/types/remoteTrust";
 import { projectByIdAtomFamily } from "./project-atoms";
@@ -60,10 +60,7 @@ export const sessionRemoteTrustTargetAtomFamily = atomFamily((sessionId: string)
  *   提示照常如实告知，但决策按钮不可用（没有判定对象就不能写决策）。
  */
 export type SessionRemoteTrustState =
-	| { readonly kind: "undecided"; readonly target?: RemoteProjectTrustTarget }
-	| { readonly kind: "approved"; readonly entry: RemoteProjectTrustEntry }
-	| { readonly kind: "denied"; readonly entry: RemoteProjectTrustEntry }
-	| { readonly kind: "stale"; readonly entry: RemoteProjectTrustEntry };
+	{ readonly kind: "undecided"; readonly target?: RemoteProjectTrustTarget } | { readonly kind: "approved"; readonly entry: RemoteProjectTrustEntry } | { readonly kind: "denied"; readonly entry: RemoteProjectTrustEntry } | { readonly kind: "stale"; readonly entry: RemoteProjectTrustEntry };
 
 export const sessionRemoteTrustStateAtomFamily = atomFamily((sessionId: string) =>
 	atom<SessionRemoteTrustState | undefined>((get) => {

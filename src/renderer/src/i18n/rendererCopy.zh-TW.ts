@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 2747dfde879fe71ef6d5bb0e9243fea0cb26d35a7d04eca237bcb64f5999c7b9（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2a9f0bb044de9a53c5f4375496f39ad5c32df108788560bd94044274e5a91b80（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5626,7 +5626,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.newProjectPositionTop": "頂部",
 	"settings.newProjectPositionBottom": "底部",
 	"settings.contentWidthPct": "聊天內容寬度",
-	"settings.contentWidthPctDesc": "訊息、輸入框與待發送共用同一寬度。100% 接近全寬（仍留 12px 邊距）。",
+	"settings.contentWidthPctDesc": "訊息、輸入框與待發送共用同一寬度。100% 接近全寬（兩側各留至少 24px）。",
 	"settings.sessionStatusPlacement": "僅在概覽中顯示",
 	"settings.sessionStatusPlacementDesc": "開啟後待辦與子代理只在右側抽屜「概要」中顯示，輸入框上方不再顯示；預設關閉時兩處都顯示。儲存後生效。",
 	"settings.theme": "主題",
@@ -7166,6 +7166,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"timeline.showEarlierSteps": "顯示更早的 {count} 條步驟",
 	"timeline.loadMoreHistory": "載入更多歷史訊息 ({count} 條)",
 	"timeline.loadMoreTurns": "載入更多對話",
+	"timeline.toolResultEmpty": "無文本輸出",
 	"timeline.loadMoreFailed": "更早的歷史載入失敗",
 	"timeline.loadMoreFailedHint": "可能是會話檔案或 DSH host 暫時不可用；按鈕可再點重試。",
 	"timeline.loadMoreRetryable": "會話在翻頁期間有新內容，再點一次即可",

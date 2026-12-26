@@ -1,0 +1,31 @@
+name: PiDeck Node and npm
+description: Use the repository toolchain without changing the runner's shared npm installation.
+inputs:
+  cache:
+    description: Cache npm downloads; empty disables the cache.
+    default: npm
+  cache-dependency-path:
+    description: Lockfiles included in the cache key.
+    default: package-lock.json
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        package-manager-cache: false
+        node-version: 26.15.1
+        cache: ${{ inputs.cache }}
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+    - name: Install pinned npm in the job's temporary directory
+      shell: bash
+      run: |
+        set -euo pipefail
+        tools="$RUNNER_TEMP/pideck-npm"
+        npm install --global --prefix "$tools" --ignore-scripts --no-audit --no-fund npm@12.2.3
+        if [[ "$RUNNER_OS" != Windows ]]; then tools="$tools/bin"; fi
+        echo "$tools" >> "$GITHUB_PATH"
+    - name: Verify npm selection
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "npm@$(npm --version)" = "$(node -p 'require("./package.json").packageManager')"

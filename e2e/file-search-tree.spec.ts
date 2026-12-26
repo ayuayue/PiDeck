@@ -31,6 +31,8 @@ test("file search results render as a tree with collapsible directories", async 
 	await window.locator(".header-drawer-toggle").first().click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 
 	// 面板内 Ctrl+F 进入搜索，输入查询词
 	await drawer

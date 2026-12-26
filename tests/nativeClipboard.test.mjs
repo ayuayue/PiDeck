@@ -39,6 +39,15 @@ function encodeCfHdrop(paths) {
 }
 
 function loadNativeClipboard({ clipboard, nativeImage, platform = "win32" }) {
+	class ClipboardItem {
+		constructor(data) {
+			this.data = data;
+			this.types = Object.keys(data);
+		}
+		async getType(format) {
+			return this.data[format];
+		}
+	}
 	const cache = new Map();
 	function load(path) {
 		if (cache.has(path)) return cache.get(path);
@@ -50,9 +59,10 @@ function loadNativeClipboard({ clipboard, nativeImage, platform = "win32" }) {
 				module,
 				exports: module.exports,
 				Buffer,
+				Blob,
 				process: { platform },
 				require: (id) => {
-					if (id === "electron") return { clipboard, nativeImage };
+					if (id === "electron") return { clipboard, nativeImage, ClipboardItem };
 					if (id === "../../shared/clipboardImage") return load("src/shared/clipboardImage.ts");
 					if (id === "./clipboardFilePaths") return load("src/main/clipboard/clipboardFilePaths.ts");
 					throw new Error(`unexpected require ${id}`);
@@ -67,53 +77,57 @@ function loadNativeClipboard({ clipboard, nativeImage, platform = "win32" }) {
 }
 
 describe("writeClipboardImageDataUrl", () => {
-	test("rejects empty, invalid, oversized, and empty native images", () => {
+	test("rejects empty, invalid, oversized, and empty native images", async () => {
 		const native = loadNativeClipboard({
-			clipboard: {
-				writeImage() {},
-				readImage: () => ({ isEmpty: () => true }),
-			},
+			clipboard: {},
 			nativeImage: {
 				createFromBuffer: () => ({ isEmpty: () => true }),
 			},
 		});
-		assert.equal(native.writeClipboardImageDataUrl("").reason, "empty-payload");
-		assert.equal(native.writeClipboardImageDataUrl("data:text/plain;base64,abc").reason, "invalid-data-url");
-		assert.equal(native.writeClipboardImageDataUrl(`data:image/png;base64,${"a".repeat(native.CLIPBOARD_IMAGE_MAX_CHARS)}`).reason, "payload-too-large");
-		assert.equal(native.writeClipboardImageDataUrl("data:image/png;base64,abc").reason, "empty-native-image");
+		assert.equal((await native.writeClipboardImageDataUrl("")).reason, "empty-payload");
+		assert.equal((await native.writeClipboardImageDataUrl("data:text/plain;base64,abc")).reason, "invalid-data-url");
+		assert.equal((await native.writeClipboardImageDataUrl(`data:image/png;base64,${"a".repeat(native.CLIPBOARD_IMAGE_MAX_CHARS)}`)).reason, "payload-too-large");
+		assert.equal((await native.writeClipboardImageDataUrl("data:image/png;base64,abc")).reason, "empty-native-image");
 	});
 
-	test("writes bitmap and confirms by reading it back", () => {
-		let written = false;
+	test("writes bitmap and confirms by reading it back", async () => {
+		let written = [];
 		const native = loadNativeClipboard({
 			clipboard: {
-				writeImage() {
-					written = true;
+				async write(items) {
+					written = items;
 				},
-				readImage: () => ({ isEmpty: () => !written }),
+				read: async () => written,
 			},
 			nativeImage: {
-				createFromBuffer: () => ({ isEmpty: () => false }),
+				createFromBuffer: () => ({ isEmpty: () => false, toPNG: () => Buffer.from([137, 80, 78, 71]) }),
 			},
 		});
-		const result = native.writeClipboardImageDataUrl("data:image/png;base64,abc");
+		const result = await native.writeClipboardImageDataUrl("data:image/png;base64,abc");
 		assert.equal(result.ok, true);
+		assert.deepEqual(written[0].types, ["image/png"]);
+		assert.equal((await written[0].getType("image/png")).size, 4);
 	});
 });
 
 describe("readClipboardFilePaths", () => {
-	test("parses Windows CF_HDROP buffers", () => {
+	test("parses Windows CF_HDROP buffers", async () => {
 		const native = loadNativeClipboard({
 			clipboard: {
-				readBuffer: (format) => (format === "CF_HDROP" ? encodeCfHdrop(["C:\\tmp\\a.png"]) : Buffer.alloc(0)),
-				has: () => false,
+				read: async () => [{ types: ['electron application/osclipboard;format="CF_HDROP"'], getType: async () => new Blob([encodeCfHdrop(["C:\\tmp\\a.png"])]) }],
 			},
 			nativeImage: {},
 		});
-		const paths = native.readClipboardFilePaths();
+		const paths = await native.readClipboardFilePaths();
 		assert.equal(paths.length, 1);
 		assert.equal(paths[0], "C:\\tmp\\a.png");
 	});
+});
+
+test("native file lists use the URI format before platform fallbacks", async () => {
+	const clipboard = { read: async () => [{ types: ["text/uri-list"], getType: async () => new Blob(["# list\r\nfile:///tmp/one%20two\r\nhttps://example.org\r\nfile:///tmp/three"]) }] };
+	const native = loadNativeClipboard({ clipboard, platform: "linux" });
+	assert.deepEqual(Array.from(await native.readClipboardFilePaths()), ["/tmp/one two", "/tmp/three"]);
 });
 
 test("clipboard IPC is registered in main, preload, and shared channels", () => {

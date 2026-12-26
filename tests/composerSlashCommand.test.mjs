@@ -59,7 +59,7 @@ test("名字相近的命令与普通文本仍然发给 pi", () => {
  */
 test("useSessionSend 拦截 /login 且不再自写正则", () => {
 	const source = readFileSync(new URL("../src/renderer/src/hooks/useSessionSend.ts", import.meta.url), "utf8");
-	assert.match(source, /classifyComposerSlashCommand\s*\(\s*trimmedMessage\s*\)/, "useSessionSend 应通过分类器判断接管命令");
+	assert.match(source, /classifyComposerSlashCommand\s*\(\s*baseMessage\.trim\(\)\s*\)/, "useSessionSend 应通过分类器判断接管命令");
 	assert.match(source, /slashCommand\.kind\s*===\s*"login"/, "useSessionSend 应有 /login 分支");
 	assert.doesNotMatch(source, /\/\^\\\/login/, "不要另写一份 /login 正则，避免两处判定漂移");
 });

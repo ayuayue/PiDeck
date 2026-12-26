@@ -49,16 +49,13 @@ async function shot(window: Page, name: string) {
 
 async function openWorkbenchDrawer(window: Page, rail: string) {
 	const drawer = window.locator(".detail-drawer");
-	// 抽屉未开才点开关；rail 点击是切换语义——点已激活的 tab 会把抽屉收回，先查激活态
 	if ((await drawer.getAttribute("data-open")) !== "true") {
 		await window.locator(".header-drawer-toggle").first().click();
 		await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 5000 });
 	}
-	// 浏览器等可选面板默认不钉在 rail：从「添加常驻面板」下拉里勾选后才会出现
 	if (!(await window.getByTestId(rail).count())) {
-		await window.getByRole("button", { name: "添加常驻面板" }).click();
-		await window.getByRole("menuitemcheckbox", { name: /内置浏览器/ }).click();
-		await window.keyboard.press("Escape");
+		if (!(await window.getByTestId("right-sidebar-launcher").isVisible())) await window.getByTestId("drawer-rail-add").click();
+		await window.getByTestId(rail.replace("drawer-rail-", "drawer-launcher-")).click();
 	}
 	const railBtn = window.getByTestId(rail);
 	if ((await railBtn.getAttribute("aria-selected")) !== "true") {
@@ -96,9 +93,8 @@ async function runSurfaces(window: Page, prefix: string) {
 	await shot(window, `${prefix}32-drawer-browser`);
 
 	// 收起抽屉再截弹窗，避免右侧内容干扰。
-	// 抽屉打开时 Tab 栏的开关会隐藏（开关并入抽屉活动栏左端），再点一次激活的 rail tab 收回。
-	await window.getByTestId("drawer-rail-browser").click();
-	await window.waitForTimeout(300);
+	await window.locator(".detail-drawer :is(.drawer-titlebar-close, .drawer-rail-close):visible").click();
+	await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "false");
 
 	// 4. 设置弹窗
 	await openSettings(window);

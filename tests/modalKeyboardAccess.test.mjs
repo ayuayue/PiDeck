@@ -66,10 +66,13 @@ test("IM Bot 卡头：键盘可达的展开入口", () => {
 });
 
 test("内置浏览器标签页：tablist/tab 语义 + 键盘激活", () => {
-	const src = read("src/renderer/src/components/app/BrowserPanel.tsx");
+	const panel = read("src/renderer/src/components/app/BrowserPanel.tsx");
+	assertMatches(panel, /<BrowserTabBar\s[^>]*onSwitchTab=\{switchTab\}/, "面板接入标签栏激活回调");
+	const src = read("src/renderer/src/components/app/BrowserTabBar.tsx");
 	assertMatches(src, /role="tablist"\s*aria-label=\{t\("browser\.tabsAriaLabel"\)\}/, "tablist 带可读名称");
-	assertMatches(src, /role="tab"[\s\S]{0,400}aria-selected=\{tab\.id === activeTabId\}/s, "tab 语义 + 选中态");
-	assertMatches(src, /onKeyDown=\{\(e\)\s*=>\s*\{[\s\S]{0,400}e\.key\s*===\s*"Enter"\s*\|\|\s*e\.key\s*===\s*" "\s*\)\s*\{[\s\S]{0,300}switchTab\(tab\.id\)/s, "Enter/Space 激活切换");
+	assertMatches(src, /const\s+active\s*=\s*tab\.id\s*===\s*activeTabId/, "选中态来自当前标签身份");
+	assertMatches(src, /role="tab"[\s\S]{0,400}aria-selected=\{active\}/s, "tab 语义 + 选中态");
+	assertMatches(src, /onKeyDown=\{\(e\)\s*=>\s*\{[\s\S]{0,400}e\.key\s*===\s*"Enter"\s*\|\|\s*e\.key\s*===\s*" "\s*\)\s*\{[\s\S]{0,300}onSwitchTab\(tab\.id\)/s, "Enter/Space 激活切换");
 	assertMatches(src, /focus-visible:shadow-\[var\(--focus-ring\)\]/, "焦点环（仓库惯例）");
 });
 

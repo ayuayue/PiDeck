@@ -1,5 +1,8 @@
 import { test, expect } from "./mock-pi-fixture";
 
+// 真实 pi 的 RPC 与历史扫描指向同一个会话文件，不能用双写恢复夹具模拟。
+test.use({ mockSessionInProject: true });
+
 /** Real Electron + mock stdio smoke: exercises streaming and settled formula DOM. */
 test("bracket formulas render in Electron", async ({ window }, testInfo) => {
 	test.setTimeout(120_000);
@@ -41,7 +44,10 @@ test("bracket formulas render in Electron", async ({ window }, testInfo) => {
 	await expect(timeline.locator(".katex").first()).toBeVisible();
 	await window.screenshot({ path: testInfo.outputPath("math-theme.png") });
 	await window.reload();
-	await window.getByRole("button", { name: /MATH_REPRO/ }).click();
+	// 重载时运行时与磁盘历史异步汇合；不能任点同名记录来绕过重复行。
+	const history = window.getByRole("button", { name: /MATH_REPRO/ });
+	await expect(history).toHaveCount(1, { timeout: 30_000 });
+	await history.click();
 	await expect(window.locator(".message-timeline td .katex")).toHaveCount(3, { timeout: 30_000 });
 	await expect(window.locator(".message-timeline .katex-error")).toHaveCount(0);
 	await window.screenshot({ path: testInfo.outputPath("math-history.png") });

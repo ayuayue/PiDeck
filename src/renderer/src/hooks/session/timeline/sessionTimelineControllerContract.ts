@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
+import type { StoredHistoryTimelinePilotHandle } from "../../../components/session/timeline/StoredHistoryTimelinePilot";
 import type { ScrollIntentSource, ScrollUserIntent } from "../../../lib/stick-to-bottom";
 
 export type PageFailure = { direction: "older" | "newer" | "latest"; reason: string };
@@ -41,6 +42,10 @@ export type SessionTimelineController = {
 	 */
 	pinBrowseRow: () => void;
 	jumpToMessage: (messageId: string) => void;
+	loadTimelineEntryPage: (messageId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "superseded">;
+	loadTimelinePilotPage: (direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void;
+	loadLatestTimelinePilotPage: () => void;
+	notePilotScrollDirection: (direction?: "older" | "newer") => void;
 	scrollToBottom: () => void;
 	/** Receives wheel input from the sibling outline rail without bypassing timeline scroll ownership. */
 	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
@@ -67,6 +72,7 @@ export type SessionTimelineController = {
 	 * 未挂上时 scrollToBottom 退化为原生 scrollTo。
 	 */
 	scrollerScrollApiRef: RefObject<MessageScrollerScrollApi | null>;
+	flatTimelineRef: RefObject<StoredHistoryTimelinePilotHandle | null>;
 	/** 上滚查看历史时的渲染窗口轮数（贴底时渲染层用 TIMELINE_MOUNTED_TURN_LIMIT，忽略此值）。
 	 *  2026-08 黑屏治理：历史不再全量放开挂载，窗口随「显示更早」逐步扩大。 */
 	scrolledWindowTurns: number;

@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 // 内容宽度百分比重构契约：contentMaxWidth(px) → chatContentWidthPct(%)
 const settingsType = readFileSync("src/shared/types/settings.ts", "utf8");
@@ -46,7 +49,7 @@ test("SettingsStore migrates legacy px via linear mapping on load", () => {
 });
 
 test("AppShell always injects --chat-content-pct-set without conditional branch", () => {
-	// 始终注入（100% 时由 CSS max() 回退最小边距），不再有 contentMaxWidth 条件注入
+	// 始终注入百分比；100% 也由共享的 min() 规则保留安全边距。
 	assert.match(appShell, /"--chat-content-pct-set": `\$\{chatContentWidthPct\}%/);
 	assert.doesNotMatch(appShell, /--content-max-width/);
 	// 容器查询锚点必须下沉到每个会话栏；chat-pane 只负责传递设置变量。
@@ -79,7 +82,18 @@ test("UI 2.0: messages and composer share inline width, not parent padding", () 
 	assert.doesNotMatch(composerRule, /padding:\s*var\(--space-1\)\s*var\(--space-2\)/);
 	// 消息列宽度类随右键边界下沉到 MessageMenuBoundary，时间线仍用它包住消息列表。
 	assert.match(timeline, /<MessageMenuBoundary[\s\S]*<\/MessageMenuBoundary>/);
-	assert.match(messageMenu, /className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast"/);
+	assert.match(messageMenu, /className=\{flat \? "contents" : "message-list min-w-0 w-full mx-auto transition-opacity duration-fast"\}/);
+	// 渲染生产视口，确认百分比只作用于内列，未挂载的行也不影响面板宽度。
+	const { FlatTimelineViewport } = loadTsCommonJs("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", {
+		globals: { window: { devicePixelRatio: 1 } },
+		stubs: { "../../../i18n": { t: (key) => key } },
+	});
+	const html = renderToStaticMarkup(createElement(FlatTimelineViewport, { rows: [], renderRow: () => null }));
+	const [viewport, column] = html.split(">");
+	assert.match(viewport, /data-flat-timeline-viewport/);
+	assert.doesNotMatch(viewport, /width:|--chat-content-pct-set/);
+	assert.match(column, /role="log"/);
+	assert.match(column, /width:min\(var\(--chat-content-pct-set, 80%\), calc\(100% - 48px\)\);max-width:100%;margin-inline:auto/);
 	assert.match(composerPanels, /<ComposerWidgetFrame[\s\S]*?className="queued-track"/);
 	assert.match(runtimeOverlay, /ask-inline-bar ask-inline-bar--active w-full/);
 });

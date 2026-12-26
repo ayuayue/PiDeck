@@ -143,6 +143,7 @@ export const { codeToHtml, codeToHast, codeToTokensBase, codeToTokens, codeToTok
 export type BundledLanguage = string;
 export type Highlighter = HighlighterGeneric<string, string>;
 
-// @pierre/diffs / @streamdown/code 只从裸 `shiki` 取 highlighter、语言表和两个引擎。
+// @streamdown/code 2 还需要规范化主题；保留按需加载，不引入全部语言。
+export { normalizeTheme } from "shiki/core";
 // 不要 `export * from "shiki/core"`：core 的 codeToHtml 会和上面的 shorthand 撞名。
 export { createJavaScriptRegexEngine, createOnigurumaEngine };

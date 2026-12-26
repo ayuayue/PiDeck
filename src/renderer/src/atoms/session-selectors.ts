@@ -1,5 +1,6 @@
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import { registerSessionFamilyForDisposal } from "./session-family-registry";
 import type { SessionRecord, SessionSummary } from "../../../shared/types";
 import { sessionDisplayName } from "../utils/sessionDisplayName";

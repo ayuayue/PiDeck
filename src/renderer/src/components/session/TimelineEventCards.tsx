@@ -1,4 +1,6 @@
 import { useReadingState } from "./timeline/useReadingState";
+import { HistoryBodyStatus, useStoredHistoryBody } from "./timeline/StoredHistoryBody";
+import type { TimelineBodySegment } from "./timeline/timelineStoredHistoryProjection";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ProcessEntryReturnToStart } from "./turn/ProcessEntryReturnToStart";
@@ -82,6 +84,8 @@ export const DiagnosticMessageCard = memo(function DiagnosticMessageCard(props: 
 export const ThinkingBlock = memo(
 	function ThinkingBlock(props: {
 		text: string;
+		body?: readonly TimelineBodySegment[];
+		sessionId?: string;
 		messageId?: string;
 		startedAt?: number;
 		endedAt?: number;
@@ -98,6 +102,7 @@ export const ThinkingBlock = memo(
 		onOpenFile?: (path: string) => void;
 	}) {
 		const [expanded = props.defaultExpanded ?? false, setExpanded] = useReadingState("expanded", props.messageId);
+		const historyText = useStoredHistoryBody(props.sessionId, expanded && !props.paused ? props.body : undefined);
 		const sticky = useProcessEntryStickyHeader(expanded);
 		const toggleExpanded = useCallback(() => {
 			sticky.prepareToggle(!expanded);
@@ -121,7 +126,7 @@ export const ThinkingBlock = memo(
 			animateInitial: true,
 		});
 
-		if (!props.showThinking || !props.text.trim()) return null;
+		if (!props.showThinking || (!props.body && !props.text.trim())) return null;
 		// 思考耗时：结束固定（endedAt - startedAt）；流式中（isStreaming）由 LiveDuration 实时增长
 		const hasEnded = props.endedAt && props.startedAt && props.endedAt >= props.startedAt;
 		const durationText = hasEnded && props.endedAt != null && props.startedAt != null ? formatDuration(props.endedAt - props.startedAt) : null;
@@ -175,7 +180,11 @@ export const ThinkingBlock = memo(
 					<CollapseMotion open={expanded} overflowVisibleWhenOpen>
 						<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default">
 							<div className="markdown-body px-0 pt-1 pb-1 text-text-tertiary">
-								<MarkdownStream text={props.text} isStreaming={props.isStreaming} paused={props.paused} background={props.background} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+								{props.body && typeof historyText !== "string" ? (
+									<HistoryBodyStatus failed={historyText === null} />
+								) : (
+									<MarkdownStream text={historyText ?? props.text} isStreaming={props.isStreaming} paused={props.paused} background={props.background} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+								)}
 							</div>
 							{/* 收起入口：长思考展开后滚到底即可收起（不用滚回顶部思考栏）。 */}
 							<div className="flex items-center gap-2 pb-1">

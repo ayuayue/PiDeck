@@ -40,6 +40,8 @@ export type SeedSessionFile = {
 	fileName?: string;
 	/** JSONL 行（header + message entries），格式与 mock-pi.cjs appendSessionMessages 一致 */
 	entries: unknown[];
+	/** Stream opt-in large fixtures directly to the temporary session file. */
+	writeSeed?: (path: string) => void;
 };
 
 /** 把 cwd 编码成 pi sessions 目录名（与 mock-pi.cjs encodeSessionDir / SessionScanner.decodeSessionDir 对偶） */
@@ -290,7 +292,9 @@ export const test = base.extend<
 				for (const seedFile of sessionFiles) {
 					const sessionsDir = join(seedFile.projectPath, ".pi", "sessions");
 					mkdirSync(sessionsDir, { recursive: true });
-					writeFileSync(join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl"), seedFile.entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+					const path = join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl");
+					if (seedFile.writeSeed) seedFile.writeSeed(path);
+					else writeFileSync(path, seedFile.entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 					writeFileSync(join(seedFile.projectPath, ".pi", "settings.json"), JSON.stringify({ sessionDir: ".pi/sessions" }, null, 2));
 				}
 			}

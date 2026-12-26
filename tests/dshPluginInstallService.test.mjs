@@ -68,7 +68,7 @@ function createFakeNpm(options = {}) {
 				}
 				return { code: 1, stdout: "", stderr: `npm ERR! 404 Not Found - GET ${spec}` };
 			}
-			tar.c({ sync: true, cwd: fixture.stagingDir, file: join(packDestination, fixture.tgzName) }, ["package"]);
+			tar.createSync({ cwd: fixture.stagingDir, file: join(packDestination, fixture.tgzName) }, ["package"]);
 			return { code: 0, stdout: JSON.stringify([{ filename: fixture.tgzName }]), stderr: "" };
 		}
 		if (args[0] === "search") {
@@ -259,7 +259,7 @@ test("extractTgz + collectStaticJsImports：strip package/ 前缀、收集裸 im
 			},
 		);
 		const tgzPath = join(root, "p-1.0.0.tgz");
-		tar.c({ sync: true, cwd: staging, file: tgzPath }, ["package"]);
+		tar.createSync({ cwd: staging, file: tgzPath }, ["package"]);
 		const unpacked = join(root, "unpacked");
 		await extractTgz(tgzPath, unpacked);
 		assert.ok(existsSync(join(unpacked, "package.json")), "package/ 前缀被 strip");

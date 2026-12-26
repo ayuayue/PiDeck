@@ -96,17 +96,21 @@ async function startLocalModelServer() {
 
 /** app 依赖 seedSettings，确保每份 profile 在 Electron 启动前已安装运行时并绑定隔离目录。 */
 export const test = base.extend({
-	seedSettings: async ({ userDataRoot }, use) => {
-		await installLocalDshRuntime(userDataRoot);
-		const server = await startLocalModelServer();
-		const home = createIsolatedDshHome(server.baseUrl);
-		try {
-			await use({ dshHomeDir: home, checkUpdateOnStartup: false });
-		} finally {
-			await server.close();
-			if (!process.env.PIDECK_E2E_KEEP) await rm(home, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
-		}
-	},
+	// 实际归档安装单独计时，不挤占 Electron 窗口启动和每个用例自己的预算。
+	seedSettings: [
+		async ({ userDataRoot }, use) => {
+			await installLocalDshRuntime(userDataRoot);
+			const server = await startLocalModelServer();
+			const home = createIsolatedDshHome(server.baseUrl);
+			try {
+				await use({ dshHomeDir: home, checkUpdateOnStartup: false });
+			} finally {
+				await server.close();
+				if (!process.env.PIDECK_E2E_KEEP) await rm(home, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
+			}
+		},
+		{ timeout: 120_000 },
+	],
 });
 
 /** 新建草稿后显式选择 DSH，避免测试误走默认 pi。 */

@@ -285,7 +285,23 @@ let lastEntryId = null;
 // 回退成只有第一轮）。resume（--session）时读的是截断/编辑后的真实文件，同样适用。
 if (sessionFile && fs.existsSync(sessionFile)) {
 	try {
-		const content = fs.readFileSync(sessionFile, "utf8");
+		// Limit the mock runtime's resume window too; otherwise V8's string size
+		// limit is hit before PiDeck can exercise the real paged reader.
+		const size = fs.statSync(sessionFile).size;
+		let content;
+		if (size > 32 * 1024 * 1024) {
+			const fd = fs.openSync(sessionFile, "r");
+			try {
+				const tail = Buffer.alloc(8 * 1024 * 1024);
+				const bytes = fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+				const boundary = tail.indexOf(10);
+				if (boundary < 0) throw new Error("mock session tail has no complete entry");
+				content = tail.toString("utf8", boundary + 1, bytes);
+				sessionHeaderWritten = true;
+			} finally {
+				fs.closeSync(fd);
+			}
+		} else content = fs.readFileSync(sessionFile, "utf8");
 		let maxSeq = 0;
 		const entries = parseSessionEntries(content.split("\n"));
 		const projection = buildSessionProjection(entries);
@@ -501,14 +517,8 @@ const SUBAGENT_FG_ENTRY_ID = "fg-e2e-262";
 let subagentReplay = null;
 
 function createSubagentReplay() {
-	const ts = require("typescript");
-	const { createRequire } = require("node:module");
-	const bridgePath = path.join(__dirname, "..", "resources", "extensions", "pi-deck-subagents.ts");
-	const source = fs.readFileSync(bridgePath, "utf8");
-	const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-	const bridgeModule = {};
-	// 以桥接文件自身为模块解析基准：桥接将来新增相对 import 时不会错误地按 e2e/ 目录解析
-	new Function("exports", "require", outputText)(bridgeModule, createRequire(bridgePath));
+	// Node 24 loads this erasable TypeScript module natively, with its own path as the import base.
+	const bridgeModule = require("../resources/extensions/pi-deck-subagents.ts");
 	const handlers = new Map();
 	const lifecycle = new Map();
 	// 最小 pi 扩展 API（与 tests/piSubagentsBridge.test.mjs 的 createMockPi 同构）
@@ -742,6 +752,18 @@ function startStream(userText, options = {}) {
 			manyToolEmitted += 1;
 			// 将执行窗口留在 start / end 之间，组头只展示仍在运行的工具详情。
 			streamTimer = setTimeout(() => {
+				if (userText.includes("WRITE_EACH_TOOL") && sessionFile) {
+					// Persist this actual tick before emitting the completion, so a concurrent
+					// history read observes a growing JSONL rather than a replay after agent_end.
+					const parentId = lastEntryId;
+					const callId = `e${nextEntrySeq++}`;
+					const resultId = `e${nextEntrySeq++}`;
+					const timestamp = new Date().toISOString();
+					const call = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id, name: "bash", arguments: { command: "echo " + id } }] };
+					const result = { role: "toolResult", toolCallId: id, toolName: "bash", isError: false, content: [{ type: "text", text: id }] };
+					fs.appendFileSync(sessionFile, JSON.stringify({ type: "message", id: callId, parentId, timestamp, message: call }) + "\n" + JSON.stringify({ type: "message", id: resultId, parentId: callId, timestamp, message: result }) + "\n");
+					lastEntryId = resultId;
+				}
 				emit({ type: "tool_execution_end", toolCallId: id });
 				emitChunk();
 			}, manyToolDelayMs);

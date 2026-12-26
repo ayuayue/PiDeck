@@ -51,6 +51,8 @@ async function openWorkbenchFile(window: Page, options: { withSession?: boolean 
 	await expect(toggle).toBeVisible();
 	await toggle.click();
 	await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true");
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 
 	// 点击文件 → 中间栏分屏打开（会话在左、文件在右）
 	const fileRow = window.locator(".detail-drawer").locator(".file-node-row", { hasText: "hello.ts" }).first();

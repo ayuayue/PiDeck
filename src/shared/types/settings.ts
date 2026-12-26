@@ -326,16 +326,16 @@ export type AppSettings = AppSettingsMixins & {
 	 * 非法值读取时钳回默认。渲染层把哨兵映射为 Number.POSITIVE_INFINITY。
 	 */
 	toastDurationMs: number;
-	/** 是否在会话中显示模型思考过程，默认开启 */
+	/** 从 pi 的 hideThinkingBlock 反向派生，未配置时显示；桌面不另存一份。 */
 	showThinking: boolean;
 	/**
 	 * 流式对话时是否自动展开中间过程（思考/工具详情）。
-	 * false（默认）：对话过程中保持折叠（历史轮与最新轮都不自动撑开），手动展开的仍可查看；
-	 * true：最新轮流式输出时自动展开。手动开合状态始终优先于本设置。
+	 * false：对话过程中保持折叠（历史轮与最新轮都不自动撑开），手动展开的仍可查看；
+	 * true（默认）：最新轮流式输出时自动展开。手动开合状态始终优先于本设置。
 	 */
 	expandInterimDuringStream: boolean;
 	/**
-	 * 展开执行过程后是否自动展开「最新过程组」（时间线唯一展示方式，平铺显示已下线）。
+	 * 展开执行过程后是否自动展开「最新过程组」。
 	 * false（默认）：所有过程组保持折叠，点开哪个看哪个；
 	 * true：自动打开最新组，新组出现时自动跟进（旧自动组随之收起）。
 	 * 手动开合的优先级始终高于本设置。
@@ -427,13 +427,13 @@ export type AppSettings = AppSettingsMixins & {
 	 */
 	contentMaxWidth: number;
 	/**
-	 * 聊天内容区宽度占聊天面板的百分比（60–100，100=无留白全宽）。
-	 * 消息与输入框共享同一留白（--chat-content-pct），分屏窄栏时由容器查询自动收敛到 100%。
+	 * 聊天内容列目标宽度（面板可用宽度的 60%–100%）。
+	 * 消息、待发送和输入框共享 chatContentWidthStyle；100% 时两侧仍各留 24px。
 	 */
 	chatContentWidthPct: number;
 	/**
-	 * 会话状态（待办 / 修改文件 / 子代理）显示位置：右侧边栏下半区或输入框上方，二选一。
-	 * 缺省 composer；解析见 shared/sessionStatusPlacement.ts。
+	 * 默认在输入框上方和右侧「概要」显示待办与子代理；overview-only 只在概要显示。
+	 * 旧值 sidebar 映射到 overview-only，见 shared/sessionStatusPlacement.ts。
 	 */
 	sessionStatusPlacement: SessionStatusPlacement;
 	/**

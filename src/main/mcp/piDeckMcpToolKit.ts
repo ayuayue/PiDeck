@@ -48,7 +48,7 @@ export function registerPiDeckMcpTool<S extends z.ZodRawShape>(server: McpServer
 	const schema = z.object(shape).strict();
 	// MCP clients may omit arguments for a zero-argument tool, not only send {}；
 	// 全部字段都可选的工具（如 favorites_list 的筛选参数）同样允许省略整个 arguments。
-	const allFieldsOptional = Object.keys(shape).length === 0 || Object.values(shape).every((field) => field.isOptional?.() === true);
+	const allFieldsOptional = schema.safeParse({}).success;
 	const inputSchema = allFieldsOptional ? schema.optional() : schema;
 	server.registerTool(
 		name,

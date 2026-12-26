@@ -72,6 +72,8 @@ test("file tree directory rows stick to the top while scrolling", async ({ windo
 	await projectItem.click();
 	await window.locator(".header-drawer-toggle").first().click();
 	await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true", { timeout: 5000 });
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 
 	// 逐层展开（子目录懒加载，等第一个子行出现再展开下一层）
 	const dirRows = window.locator(".files-panel .file-node-row.directory");

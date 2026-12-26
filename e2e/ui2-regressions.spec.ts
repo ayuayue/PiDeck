@@ -60,6 +60,12 @@ test("drawer rail: tabs are laid out horizontally", async ({ window }) => {
 
 	// tab 按钮横向排布：后一个 tab 的 x 应大于前一个，y 相同
 	const tabs = rail.locator("[role='tab']");
+	// 空抽屉展示启动器；先用真实入口创建两个标签，再检查它们的横向位置。
+	await window.getByTestId("drawer-launcher-files").click();
+	await window.getByTestId("drawer-rail-add").click();
+	await window.getByTestId("drawer-launcher-overview").click();
+	await expect(window.getByTestId("drawer-rail-files")).toBeInViewport();
+	await expect(window.getByTestId("drawer-rail-overview")).toBeInViewport();
 	const count = await tabs.count();
 	expect(count).toBeGreaterThan(1);
 	const first = await tabs.nth(0).boundingBox();

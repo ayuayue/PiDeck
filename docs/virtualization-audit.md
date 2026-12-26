@@ -1,10 +1,8 @@
 # 渲染层虚拟化审计
 
-> **Status: Historical（2026-10-31 归档；测试固定读取此路径，内容记录当时审计，不代表现状）**
-
-
-> 判据 + 现状登记。判定标准是长期资产，具体行数/接入点数量会变——变的东西不写死在这里，
-> 由 `tests/scrollContainerGuard.mjs` 现算（`node tests/scrollContainerGuard.mjs`）。
+> **Status: Historical（历史审计；测试仍使用此路径）**
+>
+> 除明确标为“现行守卫”的补充外，以下内容记录的是当时的判据和接入情况。当前接入由 `node tests/scrollContainerGuard.mjs` 检查；时间线试点见[实现与验收记录](./timeline-virtual-tree-rfc.md)。
 
 ## 一、什么时候该虚拟化
 
@@ -82,6 +80,7 @@ node tests/scrollContainerGuard.mjs --seed   # 重新生成基线
 四种合法状态：**接线**（容器带一个 ref，同一个 ref 名作为 `scrollRef` 传给 `<VirtualStack>`）/ **自持**（容器元素本身就是虚拟化组件，标签以 `Virtualizer`/`VirtualStack`/`VirtualList` 开头，没有外部 ref 可对）/ 写 `scroll-ok:` / 已登记进基线。
 
 「自持」这一条是 2026-11 补的：diff 视图写的是 `<Virtualizer className="… overflow-auto">`，容器与虚拟化是同一个节点，旧判据只认外部 `scrollRef` 两头对上，于是**已经虚拟化的它被当成未判定**，唯一的出路只剩写一条假豁免。
+**现行守卫（时间线试点）：** 单一纵向视口在本组件内计算可见窗口，不向行组件传 `scrollRef`。守卫要求真实本地 ref、滚动回调及直接用于绘制的 `<FlatTimelineRows window={paint}>` 三者接线；仅在附近出现行组件不合格。
 
 「接线」是 2026-10 收紧后的判据，之前的判据是「同文件 ±80 行内出现过 `<VirtualStack>`」——那样两种真缺陷都能过关：接了但容器没 ref（虚拟器拿不到 `scrollElement`，视口恒 0、一行不渲染），以及压根没接却挨得近（永久逃出判定面）。现在判据要求同名 ref 两头都在，`props.` 开头的透传 ref 不算（透传无法静态证明调用方给了实 ref，要在组件内 `props.scrollRef ?? localRef` 兜底）。
 

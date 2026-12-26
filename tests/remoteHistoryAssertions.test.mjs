@@ -106,11 +106,11 @@ test("remote mutation acceptance is a default UI chain with a real local-editor 
 	const flow = readFileSync("e2e/remote-history-mutations.ts", "utf8");
 	const oracle = readFileSync("e2e/remoteHistoryAssertions.ts", "utf8");
 	assert.match(spec, /await\s+verifyRemoteHistoryMutations\(/);
-	assert.match(flow, /getByTitle\("编辑"/);
-	assert.match(flow, /getByRole\("button",\s*\{\s*name:\s*"保存"/);
-	assert.match(flow, /getByTitle\("用同一条用户消息再次发送给 AI"/);
-	assert.match(flow, /getByTitle\("删除"/);
-	assert.match(flow, /assertRemoteMutationMatchesLocal\(/);
+	assert.match(flow, /await user\.locator\('\[data-user-action="resend"\]'\)\.click\(\)/);
+	assert.match(flow, /await remainingReply\.getByTitle\("删除"/);
+	for (const operation of ["resend", "delete"]) {
+		assert.ok(flow.includes('assertRemoteMutationMatchesLocal({ before, after, operation: "' + operation + '"'));
+	}
 	assert.match(flow, /freshRemoteTurn\(/);
 	assert.match(oracle, /new\s+SessionFileEditor\(/);
 	assert.match(oracle, /assert\.equal\(actual,\s*expected/);

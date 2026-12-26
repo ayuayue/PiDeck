@@ -19,7 +19,11 @@ type requestFrame struct {
 	ID    json.RawMessage `json:"id"`
 	Roots []string        `json:"roots"`
 	// Path 仅 get-index 使用：宿主已 stat 过的会话文件绝对路径。
-	Path string `json:"path"`
+	Path          string  `json:"path"`
+	PageSize      int     `json:"pageSize"`
+	Offset        int     `json:"offset"`
+	SnapshotSize  int64   `json:"snapshotSize"`
+	SnapshotMtime float64 `json:"snapshotMtime"`
 }
 
 type readyFrame struct {
@@ -119,7 +123,18 @@ func main() {
 				continue
 			}
 			startedAt := time.Now()
-			index, err := getIndexTable(tables, request.Path)
+			var index table
+			var err error
+			if request.Offset > 0 {
+				// The file may be growing. Never combine chunks from two generations.
+				var ok bool
+				index, ok = tables.get(request.Path, request.SnapshotSize, request.SnapshotMtime)
+				if !ok {
+					err = fmt.Errorf("index generation evicted")
+				}
+			} else {
+				index, err = getIndexTable(tables, request.Path)
+			}
 			if err != nil {
 				logf("get-index failed (%s): %v", request.Path, err)
 				writeFrame(responseFrame{Type: "response", ID: request.ID, OK: false, Error: err.Error()})
@@ -127,7 +142,12 @@ func main() {
 			}
 			hits, misses, evicted := tables.statsSnapshot()
 			logf("get-index %s entries=%d oversized=%d endsWithNewline=%t elapsedMs=%d cache(hit=%d miss=%d evict=%d)", request.Path, len(index.Entries), index.OversizedLines, index.EndsWithNewline, time.Since(startedAt).Milliseconds(), hits, misses, evicted)
-			writeFrame(responseFrame{Type: "response", ID: request.ID, OK: true, Result: index})
+			page, err := indexPage(index, request.Offset, request.PageSize)
+			if err != nil {
+				writeFrame(responseFrame{Type: "response", ID: request.ID, OK: false, Error: err.Error()})
+				continue
+			}
+			writeFrame(responseFrame{Type: "response", ID: request.ID, OK: true, Result: page})
 		default:
 			writeFrame(responseFrame{Type: "response", ID: request.ID, OK: false, Error: "unknown cmd: " + request.Cmd})
 		}

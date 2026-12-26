@@ -119,7 +119,9 @@ test("UI: AnswerOutput live path; TurnRow does not subscribe streaming atom", ()
 
 	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	assert.match(timeline, /sessionId=\{sessionId\}/);
-	assert.match(timeline, /isRunStreaming = isTurnRunning && item.id === lastDisplayedItemId/);
+	assert.match(timeline, /const isPendingAssistant\s*=\s*item\.id\s*===\s*pendingAssistantRun\?\.id/);
+	assert.match(timeline, /const isRunStreaming = isTurnRunning && item\.id === lastDisplayedItemId;/);
+	assert.match(timeline, /agentRunning=\{isPendingAssistant \|\| isRunStreaming\}/);
 	assert.doesNotMatch(timeline, /streamingTextByIdAtom/);
 	assert.doesNotMatch(timeline, /streamingMessageId/);
 });

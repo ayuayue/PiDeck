@@ -33,6 +33,14 @@ for (const theme of ["light", "dark"] as const) {
 			await window.locator(".header-drawer-toggle").first().click();
 			const drawer = window.locator(".detail-drawer");
 			await expect(drawer).toHaveAttribute("data-open", "true");
+			const addPanel = window.getByTestId("drawer-rail-add");
+			for (const panel of ["overview", "files", "git"]) {
+				if (panel !== "overview") await addPanel.click();
+				await window.getByTestId(`drawer-launcher-${panel}`).click();
+				await expect(window.getByTestId(`drawer-rail-${panel}`)).toHaveAttribute("aria-selected", "true");
+			}
+			await window.getByTestId("drawer-rail-files").click();
+			await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 			await drawer.getByRole("button", { name: /^按名称搜索文件/ }).click();
 			const input = drawer.getByRole("searchbox");
 			await expect(input).toBeFocused();
@@ -95,18 +103,12 @@ for (const theme of ["light", "dark"] as const) {
 			await expect(overview).toBeFocused();
 			await expect(rail.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
 
-			const addPanel = rail.getByRole("button", { name: "添加常驻面板", exact: true });
-			await addPanel.click();
-			const optionalPanels = window.getByRole("menuitemcheckbox");
-			await expect(optionalPanels.first()).toBeVisible();
-			const optionalLabels = await optionalPanels.allTextContents();
-			await window.keyboard.press("Escape");
-			for (const label of optionalLabels) {
+			for (const panel of ["browser", "scratchPad", "trajectory"]) {
 				await addPanel.click();
-				const option = window.getByRole("menuitemcheckbox", { name: label.trim(), exact: true });
-				if ((await option.getAttribute("aria-checked")) !== "true") await option.click();
-				await window.keyboard.press("Escape");
+				await window.getByTestId("drawer-launcher-" + panel).click();
+				await expect(rail.getByTestId("drawer-rail-" + panel)).toHaveAttribute("aria-selected", "true");
 			}
+			await expect(rail.getByTestId("drawer-rail-overflow")).toBeVisible();
 			await expect.poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0)).toBe(240);
 			await expect(addPanel).toBeInViewport();
 			const railFits = await rail.evaluate((element) => {

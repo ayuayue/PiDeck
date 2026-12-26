@@ -44,7 +44,7 @@ const (
 	// v3：条目新增 user 消息 preview（导轨标题）；旧表没有该字段，必须重扫一次。
 	// v4：定位子代理推导消息的完整原文，避免冷启动/重写后再次全量读会话正文。
 	// v5：保留 assistant 的 stop 边界，使同一提问后的多次回复各有独立身份。
-	tableFileVersion = 5
+	tableFileVersion = 7
 	// tableFileSuffix 条目文件后缀（`<sha1>.table`）。
 	tableFileSuffix = ".table"
 	// maxTableFiles 磁盘上最多保留的条目文件数（含最近打开过的历史会话）。

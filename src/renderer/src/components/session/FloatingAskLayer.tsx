@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { t } from "../../i18n";
+import { chatContentWidthStyle } from "./chatContentWidth";
 
 /**
  * 浮动提问层：阻塞式 Ask 不再钉在对话列底部挤占时间线高度，而是浮在时间线之上。
@@ -263,8 +264,7 @@ export function FloatingAskLayer(props: { children: ReactNode }) {
 							// 首帧测量前按同一契约兜底：与消息列/输入卡同宽居中。
 							left: 0,
 							right: 0,
-							marginInline: "auto",
-							width: "min(var(--chat-content-pct-set, 80%), calc(100% - 48px))",
+							...chatContentWidthStyle,
 							bottom: ASK_FLOAT_MARGIN,
 							maxHeight: `calc(100% - ${2 * ASK_FLOAT_MARGIN}px)`,
 							transform: `translate(${offset.x}px, ${offset.y}px)`,

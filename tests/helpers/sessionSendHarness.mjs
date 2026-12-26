@@ -59,7 +59,7 @@ export function createSendHarness({ sessionId = BOOTSTRAP_ID, draft = "read &ref
 			},
 		},
 	});
-	Object.assign(atoms, load("src/renderer/src/atoms/session-atoms.ts"), load("src/renderer/src/atoms/composer-atoms.ts"), load("src/renderer/src/atoms/side-chat-atoms.ts"));
+	Object.assign(atoms, load("src/renderer/src/atoms/browser-annotation-atoms.ts"), load("src/renderer/src/atoms/session-atoms.ts"), load("src/renderer/src/atoms/composer-atoms.ts"), load("src/renderer/src/atoms/side-chat-atoms.ts"));
 	const { useSessionSend } = load("src/renderer/src/hooks/useSessionSend.ts");
 	if (sessionId !== BOOTSTRAP_ID) store.set(atoms.upsertSessionAtom, sessionRecord(sessionId));
 	store.set(atoms.setSessionDraftAtom, { sessionId, value: draft });

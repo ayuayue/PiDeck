@@ -8,6 +8,7 @@ import { systemIpcSource } from "./helpers/systemIpcSources.mjs";
 import { preloadSource } from "./helpers/preloadSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
+import { sidebarModel } from "./helpers/rightSidebarModel.mjs";
 
 const panel = gitPanelSource;
 const resourceTree = readFileSync("src/renderer/src/components/app/git/GitResourceTree.tsx", "utf8");
@@ -128,7 +129,7 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(panel, /from "\.\.\/\.\.\/i18n"/);
 		assert.match(panel, /t\("git\.sourceControl"\)/);
 		assert.match(panel, /t\("git\.compareChanges"\)/);
-		assert.match(app, /t\("drawer\.sourceControl"\)/);
+		assert.equal(sidebarModel({ enableGit: true, activeProjectId: "p", openPanels: ["git"] }).tabs[0].ariaLabel, "drawer.sourceControl");
 		assert.doesNotMatch(panel, />SOURCE CONTROL GRAPH</);
 		assert.doesNotMatch(panel, />COMPARE CHANGES</);
 	});
@@ -374,9 +375,9 @@ describe("Git panel VS Code Source Control contract", () => {
 		// 依赖数组可能被格式化换行（[workspace, gitDrawerDiff] 跨行）：容忍内部空白。
 		const toolDrawerAction = app.match(/handleToolDrawerAction = useCallback[\s\S]*?\},?\s*\[\s*workspace,\s*gitDrawerDiff/)?.[0] ?? "";
 		assert.match(toolDrawerAction, /if \(panel === "git" && gitDrawerDiff\) \{\s*closeGitDiff\(\);\s*return;\s*\}/);
-		// git 入口收进抽屉活动栏（rail，与 outline 一致走共享 handler，受同一开关门控）
-		// 三元与数组元素可能被格式化换行：在条件、id 与 onClick 之间都容忍空白。
-		assert.match(app, /\.\.\.\(settings\.enableGitManagement && activeProjectId\s*\?[\s\S]*?id: "git"[\s\S]*?onClick: \(\) => handleToolDrawerAction\("git"\)/);
+		const shell = readFileSync("src/renderer/src/components/workbench/WorkbenchShell.tsx", "utf8");
+		assert.match(shell, /enableGit: settings\.enableGitManagement,\s*activeProjectId,/);
+		assert.match(shell, /panel === "git" && drawer === panel && !drawerCollapsed\) handleToolDrawerAction\(panel\)/);
 	});
 
 	test("discard flows through literal-pathspec restore and trash for untracked files", () => {

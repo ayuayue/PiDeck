@@ -3,7 +3,6 @@ import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { collectSessionFileChanges } from "../src/shared/fileChanges.ts";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { SessionHistoryReader } = loadTsCommonJs("src/main/pi/SessionHistoryReader.ts");
@@ -22,8 +21,18 @@ test("回复身份来自完整分支，跨页保留、遇正文只换组、遇 s
 	const at = (i) => identifyReplies(index, [{ role: entries[i].role === "toolResult" ? "tool" : "assistant", meta: { entryId: String(i) } }])[0].meta;
 	assert.equal(at(2).historyReplyId, at(5).historyReplyId);
 	assert.equal(at(2).historyReplyFinished, true);
+	assert.equal(at(5).historyReplyHasTools, true);
+	// A one-entry page on either side shows the total of the completed reply.
+	assert.equal(at(2).historyReplyToolCount, 2);
+	assert.equal(at(4).historyReplyToolCount, 2);
+	assert.equal(at(5).historyReplyToolCount, 2);
+	assert.equal(at(6).historyReplyToolCount, undefined);
+	assert.equal(at(6).historyReplyHasTools, false);
 	assert.equal(at(2).historyGroupId, at(3).historyGroupId);
 	assert.notEqual(at(3).historyGroupId, at(4).historyGroupId);
+	assert.deepEqual(structuredClone(at(2).historyOrder), { source: 2, group: 1, toolsBefore: 0, hasTools: true });
+	assert.deepEqual(structuredClone(at(3).historyOrder), { source: 3, group: 1, toolsBefore: 1, hasTools: true });
+	assert.deepEqual(structuredClone(at(4).historyOrder), { source: 4, group: 4, toolsBefore: 0, hasTools: true });
 	assert.notEqual(at(5).historyReplyId, at(6).historyReplyId);
 	assert.notEqual(at(6).historyReplyId, at(8).historyReplyId);
 	assert.equal(at(6).historyReplyFinished, false);
@@ -38,9 +47,11 @@ function textFromContent(content) {
 		.join("");
 }
 
-function createReader(toHostPath) {
+function createReader(toHostPath, readIndexTable, modes) {
 	return new SessionHistoryReader({
 		toHostPath,
+		readIndexTable,
+		logger: modes ? { info: (_domain, _message, data) => modes.push(data.indexMode) } : undefined,
 		convertMessages: (_agentId, rawMessages, entryIds = []) =>
 			rawMessages.map((message, index) => ({
 				id: entryIds[index] ?? `message-${index}`,
@@ -51,6 +62,42 @@ function createReader(toHostPath) {
 		translate: () => "Summary unavailable.",
 	});
 }
+
+test("cold scan stops at its stat boundary and cannot evict a newer cached window", async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), "pideck-index-race-"));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const path = join(directory, "session.jsonl");
+	const line = (id, parentId) => JSON.stringify({ type: "message", id, parentId, message: { role: "user", content: id } }) + "\n";
+	await writeFile(path, line("one", null));
+	const pending = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	let reads = 0;
+	const modes = [];
+	const reader = createReader(
+		(p) => p,
+		async () => {
+			if (++reads === 1) {
+				started.resolve();
+				await pending.promise;
+			}
+			return null;
+		},
+		modes,
+	);
+	const first = reader.readRecentMessages(path, 12);
+	await started.promise;
+	await appendFile(path, line("two", "one"));
+	const second = await reader.readRecentMessages(path, 12);
+	pending.resolve();
+	const old = await first;
+	assert.equal(second.data.messages.length, 2);
+	assert.equal(old.data.messages.length, 1);
+	assert.equal(old.data.messages[0].content, "one");
+	const third = await reader.readRecentMessages(path, 12);
+	assert.equal(third.data.messages.length, 2);
+	assert.equal(reads, 2, "newer index must still be cached");
+	assert.equal(modes.at(-1), "cache");
+});
 
 test("SessionHistoryReader resolves the host path before loading a persisted Session", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "pideck-history-reader-"));
@@ -597,7 +644,7 @@ test("SessionHistoryReader logs which display-index path produced the recent rea
 			trimMessages: (messages) => messages,
 			translate: () => "Summary unavailable.",
 			logger: {
-				info: (scope, message, detail) => {
+				info: (_scope, message, detail) => {
 					if (message === "Recent messages read from session file") logs.push(detail);
 				},
 				warn: () => {},

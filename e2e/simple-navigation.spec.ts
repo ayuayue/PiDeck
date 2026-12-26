@@ -35,6 +35,8 @@ fixture("simple layout: right file tabs, expand/restore, switch modes without re
 		.nth(1)
 		.click({ position: { x: 8, y: 12 } });
 	await window.locator(".header-drawer-toggle").first().click();
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 	const row = window.locator(".detail-drawer .file-node-row").filter({ hasText: "hello.ts" }).first();
 	await expect(row).toBeVisible();
 	await row.dblclick();
@@ -69,7 +71,7 @@ fixture("simple layout: right file tabs, expand/restore, switch modes without re
 	await expect(editor).not.toContainText("preserved edit");
 	const geometry = await window.evaluate(() => {
 		const bar = document.querySelector(".list-toolbar")!.getBoundingClientRect();
-		const brand = document.querySelector(".brand-wordmark")!.getBoundingClientRect();
+		const brand = document.querySelector(".list-toolbar .brand-lockup")!.getBoundingClientRect();
 		const toggle = document.querySelector(".list-toolbar .list-toggle-native")!.getBoundingClientRect();
 		// mac 用系统红绿灯、不渲染右侧窗口控件条；两条路都必须以同一行高为准。
 		const controls = document.querySelector(".window-controls")?.getBoundingClientRect() ?? null;
@@ -80,14 +82,14 @@ fixture("simple layout: right file tabs, expand/restore, switch modes without re
 			dragHeight,
 			controlsHeight: controls?.height ?? null,
 			controlsTop: controls?.top ?? null,
-			// 字标与折叠按钮都在标题行的垂直中线上（mac 红绿灯同样居 40px 行中央）
+			// 品牌整体（开发版含分支名）与折叠按钮都在标题行的垂直中线上（mac 红绿灯同样居 40px 行中央）
 			brandOffsetFromCenter: Math.abs(centerY(brand) - centerY(bar)),
 			toggleOffsetFromCenter: Math.abs(centerY(toggle) - centerY(bar)),
 			// 折叠按钮贴标题行右端
 			toggleRightGap: bar.right - toggle.right,
 		};
 	});
-	// 标题行与窗口控件行同高（40px），按钮/字标居中而非贴顶。
+	// 标题行与窗口控件行同高（40px），按钮/品牌区居中而非贴顶。
 	expect(geometry.barHeight).toBe(40);
 	expect(geometry.barHeight).toBe(geometry.dragHeight);
 	if (geometry.controlsHeight !== null) {

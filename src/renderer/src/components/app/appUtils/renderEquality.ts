@@ -36,7 +36,38 @@ function readImageGenRenderFields(value: unknown): {
 	return { status, prompt, size, errorDetail };
 }
 
+function isOrderRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 正文相同不代表是同一条时间线记录。翻页、补索引和工具结束均可只改变元数据。 */
+function sameTimelineMeta(a: ChatMessage["meta"], b: ChatMessage["meta"]): boolean {
+	if (a === b) return true;
+	if (
+		a?.entryId !== b?.entryId ||
+		a?.historyReplyId !== b?.historyReplyId ||
+		a?.historyReplyFinished !== b?.historyReplyFinished ||
+		a?.historyReplyHasTools !== b?.historyReplyHasTools ||
+		a?.historyReplyToolCount !== b?.historyReplyToolCount ||
+		a?.historyGroupId !== b?.historyGroupId ||
+		a?.timelineDeferredText !== b?.timelineDeferredText ||
+		a?.timelineDeferredThinking !== b?.timelineDeferredThinking ||
+		a?.toolCallId !== b?.toolCallId ||
+		a?.toolName !== b?.toolName ||
+		a?.status !== b?.status ||
+		a?.isError !== b?.isError
+	)
+		return false;
+	const left = a?.historyOrder;
+	const right = b?.historyOrder;
+	if (left === right) return true;
+	if (!isOrderRecord(left) || !isOrderRecord(right)) return false;
+	return left.source === right.source && left.group === right.group && left.toolsBefore === right.toolsBefore && left.hasTools === right.hasTools;
+}
+
 export function sameChatMessageForRender(previous: ChatMessage, next: ChatMessage): boolean {
+	if (previous === next) return true;
+	if (!sameTimelineMeta(previous.meta, next.meta)) return false;
 	if (
 		previous.id !== next.id ||
 		previous.role !== next.role ||

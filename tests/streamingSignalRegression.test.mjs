@@ -45,7 +45,11 @@ test("renderer uses Controls isStreaming for live run marking", () => {
 	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	// 2026-08 perf：接线从位置判定（isLatestTimelineRunBusy(index)）改为身份判定
 	// （run id 对比 lastDisplayedItemId），流式信号 isRunStreaming 语义保持不变。
-	assert.match(timeline, /const isRunStreaming = isTurnRunning && item\.id === lastDisplayedItemId;/);
+	assert.match(timeline, /const isPendingAssistant\s*=\s*item\.id\s*===\s*pendingAssistantRun\?\.id/);
+	// 等待首段时显示运行状态，但不能把尚未输出的正文标成流式。
+	assert.match(timeline, /const isRunStreaming\s*=\s*isTurnRunning\s*&&\s*item\.id\s*===\s*lastDisplayedItemId;/);
+	assert.match(timeline, /isStreaming=\{isRunStreaming\}/);
+	assert.match(timeline, /agentRunning=\{isPendingAssistant \|\| isRunStreaming\}/);
 	assert.match(timeline, /lastDisplayedItemId/);
 	assert.match(timeline, /liveThinkingId=\{liveThinkingId\}/);
 	assert.match(timeline, /liveThinkingIdBySessionIdAtomFamily/);

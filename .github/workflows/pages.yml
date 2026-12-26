@@ -51,10 +51,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
+        uses: ./.github/actions/pideck-node
 
       - name: Install dependencies
         run: npm ci

@@ -185,7 +185,7 @@ test("sendSessionPrompt rejects empty and whitespace-only drafts", () => {
 	const body = returnedFunctionBody("sendSessionPrompt", sessionSendSource);
 
 	// Empty/whitespace without images must return early before send
-	assert.match(body, /if\s*\(!hasComposerSubmission\(rawDraft,\s*imageSnapshot\)\)\s*return/);
+	assert.match(body, /if\s*\(!hasComposerSubmission\(rawDraft,\s*originalImages\)\s*&&\s*pendingAnns\.length\s*===\s*0\)\s*return/);
 });
 
 test("hasComposerSubmission correctly rejects empty messages", () => {

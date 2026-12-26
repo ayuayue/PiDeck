@@ -182,9 +182,9 @@ test("prepend scroll compensation is skipped while following bottom and pins the
 	// 贴底引擎负责生长补偿，迟到分页也不得把刚回底的视口重新插页；
 	// 滚动翻页钉正在看的那一轮（pinBrowseRow），禁止按整页 scrollHeight 差写原生 scrollTop。
 	// 过期页可以写入缓存，但不得恢复上一会话的视口。
-	assert.match(source, /loadMoreAnchorRef\.current = undefined;\n\s*if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) return;/);
+	assert.match(source, /loadMoreAnchorRef\.current = undefined;\r?\n\s*if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) return;/);
 	assert.doesNotMatch(source, /endPrependSolid/);
-	assert.match(source, /if \("direction" in anchor.value\) \{\n\s*pinBrowseRow\(anchor.value.direction\);/);
+	assert.match(source, /if \("direction" in anchor.value\) \{\r?\n\s*pinBrowseRow\(anchor.value.direction\);/);
 	assert.doesNotMatch(source, /timeline\.scrollTop = nextScrollTop/);
 	// 顶部不补偿路径仍需抑制本帧 scroll；守卫由代数化 rAF 清理，不能再用会
 	// 被定时窗口永久锁住的独立 boolean。

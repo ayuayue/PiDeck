@@ -42,7 +42,7 @@ async function openFileInWorkbench(window: Page) {
 	await toggle.click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
-	await window.getByTestId("drawer-rail-files").click();
+	await window.getByTestId("drawer-launcher-files").click();
 	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
 
 	// 刷新文件树后点击文件 → 中间栏分屏打开查看器

@@ -25,7 +25,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 				<div className="flex min-w-0 items-center gap-1.5 font-medium">
 					<span>{t("browser.annotation.countPill", { count: items.length })}</span>
 					{staleCount > 0 ? (
-						<span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-amber-600" title={t("browser.annotation.stale")}>
+						<span className="inline-flex items-center gap-0.5 text-micro font-normal text-amber-600" title={t("browser.annotation.stale")}>
 							<TriangleAlert size={11} aria-hidden="true" />
 							{staleCount}
 						</span>
@@ -36,7 +36,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 						type="button"
 						variant="ghost"
 						size="sm"
-						className="h-6 px-1.5 text-[11px] text-text-secondary hover:text-text-primary"
+						className="h-6 px-1.5 text-micro text-text-secondary hover:text-text-primary"
 						onClick={() => {
 							onClear();
 							onClose();
@@ -47,7 +47,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 				) : null}
 			</div>
 			{items.length === 0 ? (
-				<div className="px-3 py-4 text-center text-[11px] text-text-tertiary">{t("browser.annotation.listEmpty")}</div>
+				<div className="px-3 py-4 text-center text-micro text-text-tertiary">{t("browser.annotation.listEmpty")}</div>
 			) : (
 				/* scroll-ok: transient —— Popover 浮层内的批注清单，关闭即卸载且条数受 BROWSER_ANNOTATION_LIMITS.maxAnnotations（100）上限约束。 */
 				<div className="max-h-60 overflow-y-auto p-1.5">
@@ -58,7 +58,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 									<TriangleAlert size={10} aria-hidden="true" />
 								</span>
 							) : (
-								<span className="mt-0.5 inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-text-primary px-1 text-[10px] font-semibold leading-none text-bg-panel">{item.index}</span>
+								<span className="mt-0.5 inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-primary px-1 text-widget-item font-semibold leading-none text-primary-foreground">{item.index}</span>
 							)}
 							<div className="min-w-0 flex-1">
 								<div className="flex min-w-0 items-center gap-1">
@@ -67,7 +67,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 									</span>
 									{item.screenshot ? <Camera size={11} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : null}
 								</div>
-								<div className="mt-0.5 line-clamp-2 break-words text-[11px] leading-4 text-text-secondary">{item.comment}</div>
+								<div className="mt-0.5 line-clamp-2 break-words text-micro leading-4 text-text-secondary">{item.comment}</div>
 							</div>
 							<div className="flex shrink-0 items-center gap-0.5">
 								{onReveal && item.target.kind === "element" && !item.stale ? (
@@ -127,7 +127,7 @@ export function BrowserAnnotationToolbarBadge(props: { items: readonly BrowserAn
 					size="sm"
 					data-browser-annotation-count=""
 					title={t("browser.annotation.countPill", { count: props.items.length })}
-					className={`h-6 gap-1 rounded-full px-1.5 text-[11px] font-medium tabular-nums ${hasStale ? "bg-amber-500/15 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400" : "bg-bg-subtle text-text-primary hover:bg-bg-hover"}`}
+					className={`h-6 gap-1 rounded-full px-1.5 text-micro font-medium tabular-nums ${hasStale ? "bg-amber-500/15 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400" : "bg-bg-subtle text-text-primary hover:bg-bg-hover"}`}
 				>
 					<MessageSquareText size={11} aria-hidden="true" />
 					<span>{props.items.length}</span>

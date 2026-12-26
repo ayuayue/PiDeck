@@ -101,9 +101,10 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // 2026-12-19：sessionsUiTouch（提问卡在用户继续作答时续期 30 分钟兜底超时）入场（878→879，前缀数不变）。
 // dev 另增远程电脑连接/会话流 9 条、豆包工作会话导入 2 条；#748 仅在 dev 的 889 条上增加 ui-touch。
 // 2026-12-24 内置浏览器页面批注（元素检查/编号层/滚动转发/按需局部截图）入场：890→894，browser 前缀与命名空间已存在，前缀数不变。
-const CHANNEL_TOTAL = 894;
+// 上游新增会话内原地回退，本分支新增历史节点读取。逐个剔除验证两次增量。
+const CHANNEL_TOTAL = 896;
 const PREFIX_COUNT = 98;
-const CHANNEL_DIGEST = "cd8e543e42f811aa766bd2b89403189b4d9cd5d0caebca1294090145954b5bde";
+const CHANNEL_DIGEST = "e1fe94e05d2faf7f14c82064ddec4d9cf0bafe66d023d114f0942eaad5ac77fe";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -151,7 +152,15 @@ test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => 
 	assert.equal(ipcChannels.browserAnnotationScroll, "browser:annotation-scroll");
 	assert.equal(ipcChannels.browserAnnotationCapture, "browser:annotation-capture");
 	const annotationKeys = new Set(["browserAnnotationInspect", "browserAnnotationSetPins", "browserAnnotationScroll", "browserAnnotationCapture"]);
-	const dev = entries.filter(([key]) => key !== "sessionsUiTouch" && !annotationKeys.has(key));
+	assert.equal(ipcChannels.sessionsCatalogReadTimelineNode, "sessions:catalog-read-timeline-node");
+	assert.equal(ipcChannels.sessionsRuntimeTreeRewind, "sessions:runtime-tree-rewind");
+	const beforeRewind = entries.filter(([key]) => key !== "sessionsRuntimeTreeRewind");
+	assert.equal(beforeRewind.length, 895);
+	assert.equal(sortedDigest(beforeRewind), "d62d1d74a623e1dc400b13067d3c98eb0dbdf49921909ce275f74f4469cdbb35");
+	const beforeTimeline = beforeRewind.filter(([key]) => key !== "sessionsCatalogReadTimelineNode");
+	assert.equal(beforeTimeline.length, 894);
+	assert.equal(sortedDigest(beforeTimeline), "cd8e543e42f811aa766bd2b89403189b4d9cd5d0caebca1294090145954b5bde");
+	const dev = beforeTimeline.filter(([key]) => key !== "sessionsUiTouch" && !annotationKeys.has(key));
 	assert.equal(dev.length, 889);
 	assert.equal(sortedDigest(dev), "a9d92f84609040241d9c5d26b43cfd8a3f17066018c7fcaa1f4dfe46c0090386");
 
@@ -169,7 +178,7 @@ test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => 
 		doubaoworkSessionsImport: "doubaowork-sessions:import",
 	};
 	for (const [key, value] of Object.entries(devAdditions)) assert.equal(ipcChannels[key], value, key);
-	const pr = entries.filter(([key]) => !Object.hasOwn(devAdditions, key) && !annotationKeys.has(key));
+	const pr = beforeTimeline.filter(([key]) => !Object.hasOwn(devAdditions, key) && !annotationKeys.has(key));
 	assert.equal(pr.length, 879);
 	assert.equal(new Set(pr.map(([, value]) => value.split(":")[0])).size, 96);
 	assert.equal(sortedDigest(pr), "cab77c5ec7cec6239bdaa8c48f23fe5fb19f310b5361230a4db4368d3c9959ea");

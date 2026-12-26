@@ -49,9 +49,8 @@ jobs:
           xcodebuild -version
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: ./.github/actions/pideck-node
         with:
-          node-version: 24.13.0
           cache: npm
           cache-dependency-path: |
             package-lock.json

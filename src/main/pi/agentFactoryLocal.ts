@@ -5,6 +5,7 @@ import type { AgentTab, CreateAgentInput, RemoteProject } from "../../shared/typ
 import { ensureSessionWorkspace, selectChatSessionCwd } from "../projects/chatSessionWorkspace";
 import { looksLikePiSessionFileStem } from "./agentUtils";
 import type { AgentFactoryHost, CreateHandshake } from "./agentFactoryHost";
+import { HistoryLoadCancelled } from "./sessionReader/recentHistorySnapshot";
 
 /**
  * 本机/WSL 创建域（拆分第十刀 · local 半边）：项目 trust 预检、资源迁移门、spawn、握手、
@@ -319,6 +320,7 @@ export class AgentFactoryLocal {
 						});
 					})
 					.catch((error) => {
+						if (error instanceof HistoryLoadCancelled) return;
 						const list = this.messages.get(id) ?? [];
 						const loadingMessage = list.find((message) => message.meta?.historyLoading === true);
 						if (loadingMessage) {

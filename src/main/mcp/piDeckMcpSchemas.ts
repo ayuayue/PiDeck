@@ -1,16 +1,5 @@
 import { z } from "zod";
-import {
-	AGENT_PROFILE_BACKENDS,
-	AGENT_PROFILE_CATEGORIES,
-	AGENT_PROFILE_DESCRIPTION_MAX_CHARS,
-	AGENT_PROFILE_ICON_MAX_CHARS,
-	AGENT_PROFILE_NAME_MAX_CHARS,
-	AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS,
-	AGENT_PROFILE_THINKING_LEVELS,
-	type AgentProfileBackend,
-	type AgentProfileCategory,
-	type AgentThinkingLevel,
-} from "../../shared/types/agentProfile";
+import { AGENT_PROFILE_BACKENDS, AGENT_PROFILE_CATEGORIES, AGENT_PROFILE_DESCRIPTION_MAX_CHARS, AGENT_PROFILE_ICON_MAX_CHARS, AGENT_PROFILE_NAME_MAX_CHARS, AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS, AGENT_PROFILE_THINKING_LEVELS } from "../../shared/types/agentProfile";
 
 export const id = z
 	.string()
@@ -25,9 +14,9 @@ export const agentDescription = z.string().max(AGENT_PROFILE_DESCRIPTION_MAX_CHA
 export const agentIcon = z.string().max(AGENT_PROFILE_ICON_MAX_CHARS).describe("Single emoji, or a built-in component icon encoded as `lucide:<id>` (e.g. `lucide:bot`); empty string falls back to the default bot icon.");
 /** 角色设定只写不读：接受写入，但任何工具输出都不含它。空串按存储规则拒绝。 */
 export const agentSystemPrompt = z.string().trim().min(1).max(AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS);
-export const agentCategory = z.custom<AgentProfileCategory>((value) => typeof value === "string" && (AGENT_PROFILE_CATEGORIES as readonly string[]).includes(value));
-export const agentBackend = z.custom<AgentProfileBackend>((value) => typeof value === "string" && (AGENT_PROFILE_BACKENDS as readonly string[]).includes(value));
-export const agentThinkingLevel = z.custom<AgentThinkingLevel>((value) => typeof value === "string" && (AGENT_PROFILE_THINKING_LEVELS as readonly string[]).includes(value));
+export const agentCategory = z.enum(AGENT_PROFILE_CATEGORIES);
+export const agentBackend = z.enum(AGENT_PROFILE_BACKENDS);
+export const agentThinkingLevel = z.enum(AGENT_PROFILE_THINKING_LEVELS);
 export const agentModelRef = z
 	.object({
 		provider: z.string().trim().min(1).max(200),

@@ -27,9 +27,14 @@ test("animated-badge component copied with official markers", () => {
 	assert.match(source, /bare && "h-auto gap-0 rounded-none border-0 bg-transparent p-0"/);
 });
 
-test("motion dependency and ease helpers available", () => {
-	const pkg = readFileSync("package.json", "utf8");
-	assert.match(pkg, /"motion": "\^13\.0\.0"/);
+test("motion dependency and ease helpers available", async () => {
+	const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+	const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+	assert.equal(pkg.devDependencies.motion, lock.packages["node_modules/motion"].version);
+	const { AnimatePresence, motion, useReducedMotion } = await import("motion/react");
+	assert.ok(motion.span);
+	assert.equal(typeof AnimatePresence, "function");
+	assert.equal(typeof useReducedMotion, "function");
 	const ease = readFileSync("src/renderer/src/lib/ease.ts", "utf8");
 	assert.match(ease, /export const EASE_OUT/);
 });

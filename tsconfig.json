@@ -21,11 +21,11 @@
     // 允许 import 带 .ts 扩展名（与 Node 22 type stripping 直跑测试一致）
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "baseUrl": ".",
+    "types": ["node", "react", "react-dom"],
     "paths": {
-      "@/*": ["src/renderer/src/*"],
-      "@shared/*": ["src/shared/*"],
-      "@renderer/*": ["src/renderer/src/*"]
+      "@/*": ["./src/renderer/src/*"],
+      "@shared/*": ["./src/shared/*"],
+      "@renderer/*": ["./src/renderer/src/*"]
     }
   },
   "include": [

@@ -12,6 +12,7 @@ function drawer(project, collapsed = false, enabled = true) {
 	const mounts = [];
 	const { DrawerSurface } = loadTsCommonJs("src/renderer/src/components/workspace/DrawerSurface.tsx", {
 		stubs: {
+			"../session/SessionOverviewPanel": { SessionOverviewPanel: empty },
 			// DrawerSurface 的按钮链路经合并后的 ui-shadcn/button 引用渲染层别名路径；
 			// vm CJS loader 不解析 @/ 别名，补一个最小 cn 实现（与 tsconfig paths 同义）。
 			"@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
@@ -33,6 +34,7 @@ function drawer(project, collapsed = false, enabled = true) {
 			"./RpcLogPanel": { RpcLogPanel: empty },
 			"../scratchPad/ScratchPadDrawer": { ScratchPadDrawer: empty },
 			"./SideTaskPanel": { SideTaskPanel: empty },
+			"./SideChatSplitPane": { SideChatSplitPane: empty },
 			"../session/branch/SessionBranchTreePanel": { SessionBranchTreePanel: empty },
 			"../../hooks/useLazyComponent": { LazyWrapper: empty },
 			"../../i18n": { t: (key) => key },

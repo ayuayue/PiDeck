@@ -3,6 +3,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 
 import type { ChatMessage } from "../../../../../shared/types";
 import { type SessionScrollAnchor, type SessionSendState } from "../../../atoms";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
+import type { StoredHistoryTimelinePilotHandle } from "../../../components/session/timeline/StoredHistoryTimelinePilot";
 import { browsePinScrollTop, browsePinTarget, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
 import { latestConfirmedUserMessageId, latestUserMessage, resolveSendBaselineTransition, type SendMessageBaseline, type SendScrollPositioner } from "../../timeline/sendScroll";
 import { shouldIgnoreFollowReport } from "../../timelineJumpGuard";
@@ -55,6 +56,7 @@ export interface TimelineScrollOwnershipOptions {
 }
 
 export interface TimelineScrollOwnership {
+	flatTimelineRef: RefObject<StoredHistoryTimelinePilotHandle | null>;
 	scrollToBottom: () => void;
 	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
@@ -109,6 +111,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		setSendPinAnimating,
 	} = options;
 
+	const flatTimelineRef = useRef<StoredHistoryTimelinePilotHandle>(null);
 	const reserveRef = useRef({ start: 0, end: 0 });
 	const setPageReserve = useCallback(
 		(end: number | null, start: number | null = end === 0 ? 0 : null) => {
@@ -438,7 +441,9 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			if (pending?.ownerKey === ownerKey && pending.messageId === transition.previousId) pendingSendScrollRef.current = undefined;
 			if (sendScrollRef.current.isTracking(transition.previousId)) sendScrollRef.current.reset();
 		}
-		if (restorePhase !== "complete") {
+		// restorePhase 属于旧滚动器。单视口自己管理恢复；不能等一个永远不会结束的旧阶段。
+		// 仍须由下方的提交 ID 匹配来授权回底，翻页与普通追加不取得跟随权。
+		if (!flatTimelineRef.current && restorePhase !== "complete") {
 			// 恢复/激活期间的用户提交暂存，恢复完成后补定位（DSH 新会话首发就走这条窗口）。
 			// 仅在发送态 in-flight 时登记：读盘/投影填充历史也会改变末条 user id，
 			// 没有在途提交时不能误判为一次发送（否则会重播历史定位）。
@@ -471,6 +476,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			return;
 		}
 		pendingSendScrollRef.current = undefined;
+		// Both viewports consume the same verified submission, never a disk-page replacement.
+		if (flatTimelineRef.current) {
+			positionedSendMessageRef.current = sendMessageId;
+			flatTimelineRef.current.followLatest();
+			return;
+		}
 		const timeline = timelineRef.current;
 		if (!timeline) return;
 		positionedSendMessageRef.current = sendMessageId;
@@ -513,5 +524,5 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	);
 
 	const readPinnedMessageIds = () => [browsePinRef.current?.messageId, ...pagePins.current.map((pin) => pin.messageId)].filter((id): id is string => Boolean(id));
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, readPinnedMessageIds, setAutoScrollFromScroller };
+	return { flatTimelineRef, scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, readPinnedMessageIds, setAutoScrollFromScroller };
 }

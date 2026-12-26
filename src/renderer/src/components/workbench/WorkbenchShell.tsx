@@ -152,7 +152,11 @@ export function WorkbenchShell({ identity, chrome, events, children, rootDialogs
 		sideChat,
 		sideTasks,
 		scratchPadOpen: scratchPad.isOpen,
-		onActivatePanel: workspace.activateDrawerPanel,
+		onActivatePanel: (panel: WorkspaceDrawerPanel) => {
+			// 再点当前 Git 标签时先关闭差异视图，其他面板仍走统一的激活逻辑。
+			if (panel === "git" && drawer === panel && !drawerCollapsed) handleToolDrawerAction(panel);
+			else workspace.activateDrawerPanel(panel);
+		},
 		onClosePanelTab: (panel: Parameters<typeof workspace.closeDrawerTab>[0]) => workspace.closeDrawerTab(panel, sideChat.ids, availablePanels),
 		onOpenRpcLog: (agentId: string) => {
 			if (workspace.drawer === "rpcLog" && !workspace.drawerCollapsed) workspace.closeRpcLogPanel();

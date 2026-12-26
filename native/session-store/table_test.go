@@ -19,6 +19,45 @@ func mustParse(t *testing.T, line string) displayEntry {
 	return entry
 }
 
+func TestAssistantTopologyPersistsRoutingWithoutBodies(t *testing.T) {
+	line := `{"id":"assistant-e","parentId":null,"type":"message","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"thinking","thinking":"secret reason"},{"type":"text","text":"secret answer"},{"type":"toolCall","id":"id","name":"read","arguments":{"path":"secret path"}}]}}`
+	entry, ok := parseIndexEntry(line, 100, int64(len(line)))
+	if !ok || entry.AssistantTopology == nil {
+		t.Fatal("missing assistant topology")
+	}
+	encoded, err := json.Marshal(entry.AssistantTopology)
+	if err != nil || string(encoded) != `{"text":true,"thinking":true,"stopReason":"toolUse","calls":[{"id":"id","name":"read"}]}` {
+		t.Fatalf("routing record mismatch: %s, %v", encoded, err)
+	}
+}
+
+func TestPlainToolCallIndexGetsMetadataButNotContent(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		payload string
+		want    bool
+	}{
+		{"text string", `"content":"payload"`, true},
+		{"text block", `"content":[{"type":"text","text":"payload"}]`, true},
+		{"empty result", `"content":[]`, true},
+		{"null result", `"content":null`, false},
+		{"image payload", `"content":[{"type":"image","data":"payload"}]`, false},
+		{"details", `"content":"payload","details":{"kind":"changed"}`, false},
+		{"error", `"content":"payload","isError":true`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := `{"id":"tool-entry","parentId":null,"type":"message","message":{"role":"toolResult","toolName":"read","toolCallId":"call",` + tc.payload + `}}`
+			e, ok := parseIndexEntry(line, 0, int64(len(line)))
+			if !ok || (e.PlainToolCallID != nil) != tc.want {
+				t.Fatalf("plain tool result eligibility: %#v, parsed=%v", e.PlainToolCallID, ok)
+			}
+			if tc.want && *e.PlainToolCallID != "call" {
+				t.Fatalf("wrong tool call identity: %q", *e.PlainToolCallID)
+			}
+		})
+	}
+}
+
 func TestProcessBoundaries(t *testing.T) {
 	for _, tc := range []struct{ fields, want string }{
 		{`"stopReason":"stop"`, "stop"},
@@ -281,7 +320,7 @@ func TestScanTableTracksOffsetsAndTrailingLine(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.write("sessions/a.jsonl", `{"id":"s1","type":"session"}`+"\n"+`{"id":"a1","parentId":"s1","type":"message","message":{"role":"user"}}`+"\n"+`{"id":"a2","parentId":"a1","type":"message","message":{"role":"assistant"}}`+"\n")
 
-	result, err := scanTable(fixture.path("sessions/a.jsonl"), 0, 0)
+	result, err := getIndexTable(newTableCache(""), fixture.path("sessions/a.jsonl"))
 	if err != nil {
 		t.Fatalf("scanTable 失败: %v", err)
 	}
@@ -306,7 +345,7 @@ func TestScanTableParsesTrailingPartialLine(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.write("sessions/b.jsonl", `{"id":"s1","type":"session"}`+"\n"+`{"id":"a1","parentId":"s1","type":"message"`)
 
-	result, err := scanTable(fixture.path("sessions/b.jsonl"), 0, 0)
+	result, err := getIndexTable(newTableCache(""), fixture.path("sessions/b.jsonl"))
 	if err != nil {
 		t.Fatalf("scanTable 失败: %v", err)
 	}
@@ -322,7 +361,7 @@ func TestScanTableHandlesCarriageReturnsAndEmptyLines(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.write("sessions/c.jsonl", `{"id":"s1","type":"session"}`+"\r\n"+"\n"+`{"id":"a1","parentId":"s1","type":"message","message":{"role":"user"}}`)
 
-	result, err := scanTable(fixture.path("sessions/c.jsonl"), 0, 0)
+	result, err := getIndexTable(newTableCache(""), fixture.path("sessions/c.jsonl"))
 	if err != nil {
 		t.Fatalf("scanTable 失败: %v", err)
 	}
@@ -344,7 +383,7 @@ func TestScanTableEmptyFileHasNoTrailingNewline(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.write("sessions/empty.jsonl", "")
 
-	result, err := scanTable(fixture.path("sessions/empty.jsonl"), 0, 0)
+	result, err := getIndexTable(newTableCache(""), fixture.path("sessions/empty.jsonl"))
 	if err != nil {
 		t.Fatalf("scanTable 失败: %v", err)
 	}

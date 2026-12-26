@@ -252,10 +252,10 @@ export const ipcChannels = {
 	 * 本通道不执行任何远端命令。
 	 */
 	sessionsCatalogDeleteArchivedRemote: "sessions:catalog-delete-archived-remote",
-	/** 回答上一条一次性确认：requestId + approve/deny；仅 approve 才执行有界远端 rm 与索引清理。 */
 	sessionsCatalogAnswerDeleteArchivedRemote: "sessions:catalog-answer-delete-archived-remote",
 	sessionsCatalogReadMessages: "sessions:catalog-read-messages",
 	sessionsCatalogReadMessagePage: "sessions:catalog-read-message-page",
+	sessionsCatalogReadTimelineNode: "sessions:catalog-read-timeline-node",
 	/** 会话 JSONL 过程事件（session/model/thinking/custom/compaction），供轨迹复盘，不进聊天时间线。 */
 	sessionsCatalogReadProcessEvents: "sessions:catalog-read-process-events",
 	sessionsCatalogReadOutline: "sessions:catalog-read-outline",

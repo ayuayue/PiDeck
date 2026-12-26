@@ -32,6 +32,11 @@ test("阅读长正文不会把已排版的表格和代码换回占位或抢走�
 	const timeline = window.locator(".message-timeline");
 	const bubble = timeline.locator(".user-turn-text");
 	const expand = timeline.locator(".user-turn-bubble button[aria-expanded]");
+	// 先确认新会话已提交尾部，而不是滚动切换过程中临时的空视口。
+	await expect(timeline.getByRole("heading", { name: "Reading 119", exact: true })).toBeAttached();
+	await timeline.evaluate((el) => {
+		el.scrollTop = 0;
+	});
 	await expand.click();
 	await expect(expand).toHaveAttribute("aria-expanded", "true");
 	await expect.poll(() => bubble.evaluate((el) => el.clientHeight)).toBeGreaterThan(10000);
@@ -49,11 +54,17 @@ test("阅读长正文不会把已排版的表格和代码换回占位或抢走�
 		}),
 	).toBe(question);
 	const reply = timeline.locator(".assistant-text");
+	await timeline.evaluate((el) => {
+		el.scrollTop = el.scrollHeight;
+	});
 	await expect(reply.locator("table")).toHaveCount(120);
 	await expect(reply.locator("pre")).toHaveCount(120);
 	await timeline.hover();
 	await window.mouse.wheel(0, -320);
 	for (const body of [bubble, reply]) {
+		await timeline.evaluate((el, first) => {
+			el.scrollTop = first ? 0 : el.scrollHeight;
+		}, body === bubble);
 		const result = await body.evaluate(async (el) => {
 			const view = el.closest(".message-timeline")!;
 			const center = el.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop + el.clientHeight / 2;
@@ -71,10 +82,16 @@ test("阅读长正文不会把已排版的表格和代码换回占位或抢走�
 			}
 			return { error, drift: Math.abs(view.scrollHeight - height) };
 		});
-		expect(result.error).toBeLessThanOrEqual(1);
-		expect(result.drift).toBeLessThanOrEqual(1);
+		expect(result.error).toBeLessThan(1);
+		expect(result.drift).toBeLessThan(1);
 	}
+	await timeline.evaluate((el) => {
+		el.scrollTop = 0;
+	});
 	await expand.click();
+	await timeline.evaluate((el) => {
+		el.scrollTop = 0;
+	});
 	await expect(expand).toHaveAttribute("aria-expanded", "false");
 	await expect.poll(() => bubble.evaluate((el) => el.clientHeight)).toBeLessThan(400);
 });

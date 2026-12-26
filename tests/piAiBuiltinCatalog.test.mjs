@@ -664,8 +664,9 @@ test("真实生成 catalog：1.10.0 的 GPT-6.3 Astra 与思考档位收敛已�
  * classifier 104→122 / image 88→90），新增 142 / 移除 63 / 字段变更 179，
  * **`baseUrl` 与 `api` 零变化、新增/下线 host 各 0、聊天协议集合不变**。
  * 锁的是「PiDeck 会读到的那部分事实」：新模型能力/档位、上下架、分类与生图扩面。
+ * 1.12.0：1981 条（聊天 1767、分类 122、生图 92）。以供应商、类型和 ID 对齐后，新增 40、移除 23、修改 79。
  */
-test("真实生成 catalog：1.11.0 的新模型、上下架与分类/生图扩面已随目录同步", () => {
+test("真实生成 catalog：1.11.0 至 1.12.0 的新模型、上下架与分类/生图扩面已随目录同步", () => {
 	const index = getPiAiCatalogIndex();
 	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
 
@@ -708,6 +709,8 @@ test("真实生成 catalog：1.11.0 的新模型、上下架与分类/生图扩�
 	assert.equal(clef2?.compat?.imageInput, "images");
 	const openrouterImages = rawEntries.filter((entry) => entry.provider === "openrouter" && entry.type === "image");
 	assert.equal(openrouterImages.length, 81);
+	assert.equal(openrouterImages.find((entry) => entry.id === "google/gemini-nano-banana-3:batch")?.api, "openrouter-chat-images");
+	assert.equal(openrouterImages.find((entry) => entry.id === "sourceful/riverflow-v2.7-pro")?.api, "openrouter-images");
 	assert.ok(
 		openrouterImages.some((entry) => entry.id === "meta/muse-image-2" && typeof entry.cost?.imageOutput === "number" && entry.cost.imageOutput > 0),
 		"新 image 条目保留 imageOutput 费率",

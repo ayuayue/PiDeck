@@ -112,7 +112,7 @@ export function buildTurnDisplay(
 		const isLive = Boolean(liveThinkingId && liveThinkingId === thinkingId);
 		const isPendingThinking = isPendingThinkingMessage(item.message, isComplete);
 		const thinking = showThinking && item.message.thinking?.trim() ? stripAnsi(item.message.thinking) : "";
-		if (thinking || (showThinking && isLive)) {
+		if (thinking || (showThinking && (isLive || item.message.meta?.timelineDeferredThinking === true))) {
 			pushThinking(
 				{
 					kind: "thinking-group",
@@ -137,7 +137,7 @@ export function buildTurnDisplay(
 		// 空文本但带图（生图结果等）：不降级为 interim 挂载点，走下方最终回答判定——
 		// 否则图片会被丢进折叠容器（InterimAnswer 不传 images），纯图 run 甚至因
 		// hasFoldableContent 判定无折叠内容而整段不渲染。
-		if (!text && !hasImages && !hasImageGen) {
+		if (!text && !hasImages && !hasImageGen && item.message.meta?.timelineDeferredText !== true) {
 			items.push({ kind: "interim-answer", id: item.message.id, message: item.message });
 			return;
 		}
@@ -170,7 +170,7 @@ export function hasFoldableContent(items: TurnDisplayItem[]): boolean {
 		if (item.kind === "final-answer") return false;
 		// 清理后没有正文的 interim（live 骨架/错误占位/仅思考标签）不可折叠，
 		// 否则汇总栏会计入一条 AnswerOutput 实际不渲染的回复。
-		if (item.kind === "interim-answer") return !!cleanAnswerText(item.message.text);
+		if (item.kind === "interim-answer") return item.message.meta?.timelineDeferredText === true || Boolean(cleanAnswerText(item.message.text));
 		return true;
 	});
 }

@@ -10,6 +10,7 @@ function foldHarness(count = 6) {
 	let scrollEngines = 0;
 	const load = createTsSandbox({
 		stubs: {
+			"../timeline/StoredHistoryBody": { StoredHistoryBody: "stored-body" },
 			react: { ...host.react, memo: (component) => component },
 			"react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
 			"lucide-react": { ChevronUp: "icon" },

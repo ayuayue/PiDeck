@@ -33,6 +33,8 @@ test("文件阅读面的重新加载读回磁盘最新内容", async ({ window }
 	await toggle.click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 
 	const refreshButton = drawer.getByRole("button", { name: /刷新/ }).first();
 	await refreshButton.click().catch(() => undefined);

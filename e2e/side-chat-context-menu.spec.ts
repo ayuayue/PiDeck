@@ -330,11 +330,13 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await pause(window, 800);
 	await snap(window, "6-multi-tab-and-editor-ref");
 
-	// 7. 切回第 1 个侧边 Tab 并点击「转为正式会话」→ 移入左侧历史列表并在主区打开，剩余 Tab 2 仍留在右侧边栏
+	// 转正会切换主会话；另一条临时提问仍属于原会话，不能串到新主线。
+	const origin = await window.locator('[role="tab"][data-session-id][aria-selected="true"]').getAttribute("data-session-id");
+	if (!origin) throw new Error("未找到侧边提问的来源会话");
 	await drawer.locator('[data-testid^="side-chat-tab-"]', { hasText: "展开解释一下" }).first().click();
 	await expect(sideSplit.getByTestId("side-chat-promote")).toBeVisible({ timeout: 5_000 });
 	await sideSplit.getByTestId("side-chat-promote").click();
-	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(0, { timeout: 5_000 });
 	await expect(window.locator(".conversation")).toHaveCount(3, { timeout: 10_000 });
 	await expect(window.locator(".conversation", { hasText: "展开解释一下" })).toHaveCount(1, { timeout: 5_000 });
 	await expect(window.locator(".conversation", { hasText: "<quoted_context" })).toHaveCount(0);
@@ -342,7 +344,13 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await pause(window, 800);
 	await snap(window, "7-promoted-to-sidebar");
 
-	// 8. 删除剩余临时 Tab 2（保留已打开的文件 Tab）→ 侧边提问 Tab 清空，已转正的会话仍留在左侧栏
+	// 切回原会话后，编辑器引用及唯一剩余的临时提问应同时恢复。
+	await window.locator(`[data-sidebar-removal-id="${origin}"] .history-session-row`).click();
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
+	// 切回时不抢走当前文件页焦点，点回原提问才显示它的草稿。
+	await expect(drawer.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
+	await drawer.locator('[data-testid^="side-chat-tab-"]').click();
+	await expect(sideSplit.locator(".composer")).toContainText("demo.ts:2-4");
 	await sideSplit.getByTestId("side-chat-delete").click();
 	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(0, { timeout: 10_000 });
 	await expect(window.locator(".conversation")).toHaveCount(3, { timeout: 5_000 });

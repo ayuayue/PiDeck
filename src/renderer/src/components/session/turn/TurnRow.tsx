@@ -171,8 +171,6 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		});
 	}, [props.sessionId, props.agentRunning, props.isStreaming, props.isLastAgentRun, lastInterimId, displayItems, liveTextActive]);
 
-	const processSummary = useMemo(() => buildProcessSummary(displayItems, isRunLive, liveInterimId), [displayItems, isRunLive, liveInterimId]);
-
 	// live plain 卸下 → settled Markdown 挂上：只给刚卸下的那条 id 打一次 settle 淡入。
 	const prevLiveIdRef = useRef<string | undefined>(undefined);
 	const [settleId, setSettleId] = useState<string | undefined>(undefined);
@@ -194,6 +192,12 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 翻页会改变行首、React key 和 DOM 锚点，但不会产生一次新的回复。
 	const first = run.items[0];
 	const owner = first && ("messages" in first ? first.messages[0] : first.message)?.meta;
+	// A completed reply owns its total; the mounted slice only owns its local rows.
+	const indexedToolCount = !isRunLive && owner?.historyReplyFinished === true && typeof owner.historyReplyToolCount === "number" ? owner.historyReplyToolCount : undefined;
+	const processSummary = useMemo(() => {
+		const summary = buildProcessSummary(displayItems, isRunLive, liveInterimId);
+		return indexedToolCount === undefined ? summary : { ...summary, toolCount: indexedToolCount };
+	}, [displayItems, isRunLive, liveInterimId, indexedToolCount]);
 	const disclosureId = typeof owner?.historyReplyId === "string" ? "history:" + owner.historyReplyId : run.id;
 	const hasFinalAnswer = owner?.historyReplyFinished === true || displayItems.some((item) => item.kind === "final-answer");
 	// 流式对话行为设置（App 同步写入）+ 新一轮信号（composer 发送成功后 bump）。
@@ -434,7 +438,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 				{/* 最终回答：本轮最后一条 assistant 文本，常驻、永不折叠 */}
 				{finalItems.map((item) => (
 					<div key={item.id} data-final-answer={run.id} data-message-id={item.id}>
-						<FinalAnswer message={item.message} images={allImages} isStreaming={props.isStreaming ?? false} settle={settleId === item.id} onPreviewImage={props.onPreviewImage} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+						<FinalAnswer sessionId={props.sessionId} message={item.message} images={allImages} isStreaming={props.isStreaming ?? false} settle={settleId === item.id} onPreviewImage={props.onPreviewImage} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 					</div>
 				))}
 

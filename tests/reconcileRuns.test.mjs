@@ -75,6 +75,42 @@ test("reconcileRuns reuses unchanged run references and keeps new runs", () => {
 	assert.equal(third, second, "all unchanged should return previous array itself");
 });
 
+test("reconcileRuns preserves new branch order even if every run is unchanged", () => {
+	const { reconcileRuns } = loadAppUtils();
+	const a = makeRun("a", "first");
+	const b = makeRun("b", "second");
+	const reordered = reconcileRuns([a, b], [structuredClone(b), structuredClone(a)]);
+	assert.equal(reordered[0], b);
+	assert.equal(reordered[1], a);
+});
+
+test("reconcileRuns invalidates a run when only timeline identity, count, delivery or source order changes", () => {
+	const { reconcileRuns } = loadAppUtils();
+	const original = makeRun("a", "same text");
+	const meta = { entryId: "e1", historyReplyId: "a", historyGroupId: "g1", historyReplyToolCount: 3, historyOrder: { source: 1, group: 0, toolsBefore: 0, hasTools: true } };
+	original.items[0].message.meta = meta;
+	const previous = [original];
+	assert.equal(reconcileRuns(previous, structuredClone(previous)), previous);
+	for (const change of [
+		{ entryId: "e2" },
+		{ historyReplyId: "b" },
+		{ historyGroupId: "g2" },
+		{ historyReplyToolCount: 4 },
+		{ historyReplyFinished: true },
+		{ historyReplyHasTools: true },
+		{ timelineDeferredText: true },
+		{ timelineDeferredThinking: true },
+		{ historyOrder: { ...meta.historyOrder, source: 2 } },
+		{ historyOrder: { ...meta.historyOrder, toolsBefore: 2 } },
+		{ historyOrder: { ...meta.historyOrder, hasTools: false } },
+	]) {
+		const next = structuredClone(original);
+		Object.assign(next.items[0].message.meta, change);
+		const [actual] = reconcileRuns(previous, [next]);
+		assert.equal(actual.items[0].message, next.items[0].message, JSON.stringify(change));
+	}
+});
+
 test("reconcileRuns detects content changes inside a run", () => {
 	const { reconcileRuns } = loadAppUtils();
 	const run1 = makeRun("run-1", "first answer");

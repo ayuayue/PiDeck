@@ -64,6 +64,17 @@ function patchElectronGetRename(content) {
 	if (content.includes(PATCH_MARKER)) {
 		return content;
 	}
+	// 26.18 已统一处理跨卷移动和临时占用。只补旧版也重试的 EACCES，
+	// 不再包一层重试，避免两层退避相乘。
+	if (content.includes("await moveDirAtomic(tmpDir, dir);")) {
+		const codes = 'const TRANSIENT_RENAME_CODES = new Set(["ENOENT", "EPERM", "EBUSY", "EXDEV"';
+		if (content.split(codes).length !== 2 || !content.includes("TRANSIENT_RENAME_CODES.has(") || !content.includes("retry)(() => fs.rename(src, dest)")) {
+			throw new Error(SHAPE_ERROR);
+		}
+		if (content.includes(codes + ', "EACCES"]);')) return content;
+		if (!content.includes(codes + "]);")) throw new Error(SHAPE_ERROR);
+		return content.replace(codes, codes + ', "EACCES"');
+	}
 	const matches = [...content.matchAll(RENAME_CALL_PATTERN)];
 	if (matches.length !== 1) {
 		throw new Error(`${SHAPE_ERROR}（rename 锚点数量 ${matches.length}，期望 1）`);

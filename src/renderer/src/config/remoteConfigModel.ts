@@ -12,14 +12,7 @@ import { REMOTE_CONFIG_CODES, isPiConfigFileKey, type PiConfigFileKey, type Remo
  */
 
 export type RemoteConfigErrorKey =
-	| "remoteConfig.errorTargetInvalid"
-	| "remoteConfig.errorHostNotReady"
-	| "remoteConfig.errorUnavailable"
-	| "remoteConfig.errorUnsupported"
-	| "remoteConfig.errorFileInvalid"
-	| "remoteConfig.errorVersionConflict"
-	| "remoteConfig.errorResultUnconfirmed"
-	| "remoteConfig.errorProviderUnsupported";
+	"remoteConfig.errorTargetInvalid" | "remoteConfig.errorHostNotReady" | "remoteConfig.errorUnavailable" | "remoteConfig.errorUnsupported" | "remoteConfig.errorFileInvalid" | "remoteConfig.errorVersionConflict" | "remoteConfig.errorResultUnconfirmed" | "remoteConfig.errorProviderUnsupported";
 
 export type RemoteConfigPanelPhase = "loading" | "ready" | "saving" | "conflict" | "unconfirmed" | "failed" | "unsupported";
 

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import vm from "node:vm";
-import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sidebarModel } from "./helpers/rightSidebarModel.mjs";
 
 function loadModule() {
 	const source = readFileSync("src/renderer/src/components/session/trajectory/buildTrajectory.ts", "utf8");
@@ -151,19 +151,30 @@ test("trajectory lives in the right drawer, not the session surface", () => {
 	const sessionView = readFileSync("src/renderer/src/components/session/SessionView.tsx", "utf8");
 	const stage = readFileSync("src/renderer/src/components/session/SessionSurfaceStage.tsx", "utf8");
 	const header = readFileSync("src/renderer/src/components/session/SessionHeader.tsx", "utf8");
-	const app = rendererAppSource;
+	const app = readFileSync("src/renderer/src/components/workspace/rightSidebarTabAssembly.tsx", "utf8");
 	const drawer = readFileSync("src/renderer/src/components/workspace/DrawerSurface.tsx", "utf8");
 	const hook = readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8");
 	assert.match(sessionView, /SessionSurfaceStage/);
 	assert.doesNotMatch(sessionView, /sessionSurfaceViewByIdAtomFamily/);
 	assert.doesNotMatch(stage, /SessionTrajectoryView/);
 	assert.doesNotMatch(header, /session.view.trajectory/);
-	assert.match(hook, /"trajectory"/);
-	assert.match(app, /id: "trajectory"/);
-	const rail = app.slice(app.indexOf("WorkspaceDrawerRail"));
-	const trajectoryAt = rail.indexOf('id: "trajectory"');
-	const browserAt = rail.indexOf('id: "browser"');
-	assert.ok(trajectoryAt >= 0 && browserAt > trajectoryAt, "trajectory tab must sit before the built-in browser");
+	assert.ok(hook.includes("activateDrawerPanel"));
+	assert.ok(app.includes('id: "trajectory"'));
+	// 标签顺序由用户打开顺序决定：先开轨迹则排在浏览器之前，反过来也一样。
+	for (const openPanels of [
+		["trajectory", "browser"],
+		["browser", "trajectory"],
+	]) {
+		const { tabs } = sidebarModel({ openPanels, drawer: "trajectory" });
+		assert.deepEqual(
+			tabs.map((tab) => tab.id),
+			openPanels,
+		);
+		assert.deepEqual(
+			tabs.filter((tab) => tab.active).map((tab) => tab.id),
+			["trajectory"],
+		);
+	}
 	assert.match(drawer, /SessionTrajectoryPanel/);
 	assert.match(drawer, /drawer === "trajectory"/);
 });
