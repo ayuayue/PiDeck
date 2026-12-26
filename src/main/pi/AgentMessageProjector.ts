@@ -11,6 +11,7 @@ import {
 	type ToolDetailStatus,
 } from "../../shared/formatToolDetail";
 import { extractMessageText } from "./messageContent";
+import { assistantTopologyKey, type AssistantTopology } from "./sessionReader/sessionAssistantTopology";
 import { stripAnsiCsi as stripAnsi } from "../../shared/ansiText";
 import { reasoningText } from "../../shared/reasoningText";
 import { chatUsageFromPiUsage } from "./messageUsage";
@@ -131,6 +132,7 @@ export class AgentMessageProjector {
 						const taken = takeActiveEntryId(activeEntryIds, entryIndex);
 						entryIndex = taken.nextIndex;
 						const currentEntryId = taken.entryId;
+						const deferred = (typed as { [assistantTopologyKey]?: AssistantTopology })[assistantTopologyKey];
 						const thinking = this.extractThinking(typed.content);
 						// 生图等 PiDeck 本地落盘的 assistant 消息可能只有图片块、没有文本。
 						const images = this.extractImages(typed.content);
@@ -156,19 +158,19 @@ export class AgentMessageProjector {
 						const recoveredImageGen = imageGenMeta && typeof imageGenMeta.prompt === "string" ? imageGenMeta : isLegacyImageGen ? { status: "complete", prompt: prompt || this.deps.translate("session.imagePlaceholder") } : undefined;
 						const text = this.extractText(typed.content) || (recoveredImageGen ? this.deps.translate("session.imagePlaceholder") : "");
 						// 无文本、无 thinking、无图片时才是真正的空消息，跳过。
-						if (!text.trim() && !thinking?.trim() && images.length === 0) return [];
+						if (!deferred && !text.trim() && !thinking?.trim() && images.length === 0) return [];
 						// 思考区间：pi 的 assistant 消息持久化 timestamp（请求开始）与 durationMs（本次调用
 						// 实测耗时），相加即本条写完时刻。上游不存思考段的精确边界，所以对同时含
 						// thinking 与正文的消息，这个区间是「本条调用总时长」，比思考本身偏大；
 						// 选它是因为另一个选项是 0ms——渲染层回落到 message.timestamp 兜底时两端同值，
 						// 用户看到「思考了 0ms」（2026-11 反馈：一停止就归零）。
-						const hasThinking = Boolean(thinking?.trim());
+						const hasThinking = Boolean(deferred?.thinking || thinking?.trim());
 						// stopReason（provider 归一化）：历史 JSONL 已持久化，
 						// 渲染层据此精确区分中间/最终回复（与 live 路径同源）。
 						// 归一：被打断的纯文本回复在 pi 里记成 toolUse 但没有 toolCall 块，见 normalizePiStopReason。
 						// v2 Kimi 导入把阶段正文和随后的工具调用写在同一条 toolUse 中。
 						// 历史投影用 stop 标出正文边界，让后面的工具归到下一段执行过程。
-						const kimiTextBoundary = typed.api === "kimi-import" && typed.stopReason === "toolUse" && text.trim() && hasPiToolCallBlock(typed.content);
+						const kimiTextBoundary = typed.api === "kimi-import" && typed.stopReason === "toolUse" && (deferred?.text || text.trim()) && hasPiToolCallBlock(typed.content);
 						const stopReason = kimiTextBoundary ? "stop" : normalizePiStopReason(typeof typed.stopReason === "string" && typed.stopReason ? typed.stopReason : undefined, hasPiToolCallBlock(typed.content));
 						// 本条消息用的模型：pi 会话文件每条 assistant 消息自带 provider/model。
 						// 同一会话里用户会频繁换模型，时间线按条展示需要这个字段。
@@ -195,6 +197,8 @@ export class AgentMessageProjector {
 								meta: {
 									...(currentEntryId ? { entryId: currentEntryId } : {}),
 									_piDeckMsgSeq: index,
+									...(deferred?.text ? { timelineDeferredText: true } : {}),
+									...(deferred?.thinking ? { timelineDeferredThinking: true } : {}),
 									...(recoveredImageGen && (recoveredImageGen.status === "complete" || recoveredImageGen.status === "generating" || recoveredImageGen.status === "error") ? { imageGen: recoveredImageGen } : {}),
 									...(usage ? { usage } : {}),
 									...(measuredDurationMs !== undefined ? { durationMs: measuredDurationMs } : {}),
@@ -326,7 +330,7 @@ export class AgentMessageProjector {
 				// thinking-only assistant turns intentionally carry an empty visible text field.
 				// Keep them so renderer grouping can render the reasoning between tool steps.
 				// 生图等本地落盘的纯图片 assistant 消息（无 text/thinking 但有 images）同样保留。
-				.filter((message: ChatMessage) => Boolean(message.text.trim() || message.thinking?.trim() || (message.images?.length ?? 0) > 0))
+				.filter((message: ChatMessage) => Boolean(message.meta?.timelineDeferredText === true || message.meta?.timelineDeferredThinking === true || message.text.trim() || message.thinking?.trim() || (message.images?.length ?? 0) > 0))
 		);
 	}
 

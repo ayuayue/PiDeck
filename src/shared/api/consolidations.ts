@@ -46,6 +46,7 @@ export const SESSIONS_SUBDOMAINS = {
 		"onCatalogRefreshed",
 		"prepareCatalogResend",
 		"readRecordMessagePage",
+		"readTimelineNode",
 		"readRecordMessages",
 		"removeCatalogMessageImage",
 		"searchContent",

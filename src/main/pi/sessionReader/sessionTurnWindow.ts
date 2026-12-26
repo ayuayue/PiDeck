@@ -72,7 +72,7 @@ export function clampTurnWindowStart(start: number, before: number): number {
  * 且没有数值游标时，旧写法让游标落回 total（文件尾部），表现是「点加载更多反而跳回最新」，
  * 比原地踏步更糟（#474 记录）。这里改成显式失败，让界面停下来而不是反向跳。
  */
-export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: ReadonlyMap<string, number>): number | null {
+export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: Pick<ReadonlyMap<string, number>, "get">): number | null {
 	let resolved = before;
 	if (beforeEntryId) {
 		const position = entryPositions ? (entryPositions.get(beforeEntryId) ?? -1) : entries.findIndex((entry) => entry.id === beforeEntryId);

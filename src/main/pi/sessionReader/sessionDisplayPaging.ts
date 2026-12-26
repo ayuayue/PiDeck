@@ -1,7 +1,9 @@
+import { appendSnapshot } from "./appendSnapshot";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import type { SessionArchiveData, SessionDisplayEntry, SessionDisplayIndex } from "../SessionHistoryReader";
 import type { SessionCardProjector } from "./sessionCardProjection";
 import type { SessionDisplayReadOptions } from "./sessionEntryParsing";
+import { readTimelinePageMessageSource } from "./sessionTimelinePageProjection";
 import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryIds } from "./sessionMessageProjection";
 import { boundTurnWindowStart, clampTurnWindowStart, turnIndex, resolveTurnPageBefore } from "./sessionTurnWindow";
 
@@ -12,30 +14,82 @@ export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<Sessio
 }
 
 // 只索引边界，不缓存正文。一个回复可有多个被中间正文分开的过程组。
-type Reply = { id: string; finished: boolean };
-type ProcessSpan = { start: number; reply: Reply; id: string };
+type Reply = { id: string; finished: boolean; hasTools: boolean; toolResultCount: number; canDeferAssistantBodies: boolean };
+type ProcessSpan = { start: number; reply: Reply; id: string; toolPositions: number[] };
 const processSpans = new WeakMap<SessionDisplayEntry[], ProcessSpan[]>();
+/** Re-project at most the open reply. A tail completion updates the counts
+ * of every span of that reply, never those of an older snapshot. */
+export function appendActiveMessages(previous: Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById">, tail: SessionDisplayEntry[]) {
+	const added = tail.filter((entry) => entry.type === "message" && entry.hasMessage);
+	if (!added.length) return { activeMessageEntries: previous.activeMessageEntries, activeMessagePositionById: previous.activeMessagePositionById };
+	const base = previous.activeMessageEntries;
+	const activeMessageEntries = base.concat(added);
+	const positions = new Map(added.map((entry, i) => [entry.id, base.length + i]));
+	const activeMessagePositionById = appendSnapshot(previous.activeMessagePositionById, positions);
+	const old = processSpans.get(base);
+	if (old) {
+		let retain = old.length;
+		const last = old.at(-1)?.reply;
+		if (last && !last.finished) while (retain > 0 && old[retain - 1].reply === last) retain--;
+		extendSpans(activeMessageEntries, old.slice(0, retain), old[retain]?.start ?? base.length);
+	}
+	return { activeMessageEntries, activeMessagePositionById };
+}
 
 function spansOf(entries: SessionDisplayEntry[]) {
 	const cached = processSpans.get(entries);
 	if (cached) return cached;
 	const ranges: ProcessSpan[] = [];
+	return extendSpans(entries, ranges, 0);
+}
+function extendSpans(entries: SessionDisplayEntry[], ranges: ProcessSpan[], from: number) {
 	let reply: Reply | undefined;
 	let startGroup = true;
-	for (const [start, entry] of entries.entries()) {
+	for (let start = from; start < entries.length; start++) {
+		const entry = entries[start];
 		if (entry.role === "user") reply = undefined;
 		if (entry.role !== "assistant" && entry.role !== "toolResult") continue;
 		if (!reply || reply.finished) {
-			reply = { id: entry.id, finished: false };
+			reply = { id: entry.id, finished: false, hasTools: false, toolResultCount: 0, canDeferAssistantBodies: true };
 			startGroup = true;
 		}
 		// 消息自带的思考仍属于前组，正文之后的工具才开启下一组。
-		if (startGroup) ranges.push({ start, reply, id: entry.id });
+		if (startGroup) ranges.push({ start, reply, id: entry.id, toolPositions: [] });
+		// Treat unsupported rich entries and oversized records as a reply-wide
+		// fallback. Otherwise a legacy card could inherit a body-only placeholder.
+		reply.canDeferAssistantBodies &&= entry.role === "assistant" ? Boolean(entry.assistantTopology && !entry.oversized) : Boolean(entry.plainToolCallId && !entry.oversized);
+		if (entry.role === "toolResult") {
+			reply.hasTools = true;
+			reply.toolResultCount++;
+			ranges.at(-1)?.toolPositions.push(start);
+		}
 		startGroup = entry.processBoundary === "text";
 		if (entry.processBoundary === "stop") reply.finished = true;
 	}
 	processSpans.set(entries, ranges);
 	return ranges;
+}
+
+function processSpanAt(ranges: readonly ProcessSpan[], position: number): ProcessSpan | undefined {
+	let low = 0,
+		high = ranges.length;
+	while (low < high) {
+		const mid = (low + high) >>> 1;
+		if (ranges[mid].start <= position) low = mid + 1;
+		else high = mid;
+	}
+	return ranges[low - 1];
+}
+
+function countEarlierTools(positions: readonly number[], position: number): number {
+	let low = 0;
+	let high = positions.length;
+	while (low < high) {
+		const mid = (low + high) >>> 1;
+		if (positions[mid] < position) low = mid + 1;
+		else high = mid;
+	}
+	return low;
 }
 
 export function identifyReplies(index: Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById">, messages: ChatMessage[]) {
@@ -46,17 +100,65 @@ export function identifyReplies(index: Pick<SessionDisplayIndex, "activeMessageE
 		const id = message.meta?.entryId;
 		const pos = typeof id === "string" ? index.activeMessagePositionById.get(id) : undefined;
 		if (pos === undefined) return message;
-		let low = 0,
-			high = ranges.length;
-		while (low < high) {
-			const mid = (low + high) >>> 1;
-			if (ranges[mid].start <= pos) low = mid + 1;
-			else high = mid;
-		}
-		const span = ranges[low - 1];
-		return span ? { ...message, meta: { ...message.meta, historyReplyId: span.reply.id, historyReplyFinished: span.reply.finished, historyGroupId: span.id } } : message;
+		const span = processSpanAt(ranges, pos);
+		return span
+			? {
+					...message,
+					meta: {
+						...message.meta,
+						historyReplyId: span.reply.id,
+						historyReplyFinished: span.reply.finished,
+						historyReplyHasTools: span.reply.hasTools,
+						// A snapshot owns its observed count even when the next user turn
+						// interrupted the process. Completion still gates deferred body reads.
+						...(span.reply.finished || span.reply.hasTools ? { historyReplyToolCount: span.reply.toolResultCount } : {}),
+						historyGroupId: span.id,
+						historyOrder: {
+							source: pos,
+							group: span.start,
+							toolsBefore: countEarlierTools(span.toolPositions, pos),
+							hasTools: span.toolPositions.length > 0,
+						},
+					},
+				}
+			: message;
 	});
 }
+
+export interface HistoryToolNodeHeader {
+	readonly entryId: string;
+	readonly order: number;
+	readonly toolName?: string;
+}
+
+export interface HistoryProcessNodeHeader {
+	readonly groupId: string;
+	readonly replyId: string;
+	readonly order: number;
+	readonly tools: readonly HistoryToolNodeHeader[];
+	readonly finished: boolean;
+}
+
+/** First metadata-only adapter for the flat model. Tool-leaf identities come
+ * from the source entry and the same full-branch spans as message projection.
+ * No page or tool payload is read here; other node kinds are not projected yet. */
+export function indexHistoryProcessNodeHeaders(index: Pick<SessionDisplayIndex, "activeMessageEntries">): readonly HistoryProcessNodeHeader[] {
+	const ranges = spansOf(index.activeMessageEntries);
+	const groups = new Map<string, Omit<HistoryProcessNodeHeader, "tools"> & { tools: HistoryToolNodeHeader[] }>();
+	for (const [order, entry] of index.activeMessageEntries.entries()) {
+		if (entry.role !== "toolResult") continue;
+		const span = processSpanAt(ranges, order);
+		if (!span) continue;
+		let group = groups.get(span.id);
+		if (!group) {
+			group = { groupId: span.id, replyId: span.reply.id, order: span.start, tools: [], finished: span.reply.finished };
+			groups.set(span.id, group);
+		}
+		group.tools.push({ entryId: entry.id, order, ...(entry.toolName ? { toolName: entry.toolName } : {}) });
+	}
+	return [...groups.values()];
+}
+
 /**
  * 三个「显示读」入口与轮次页预取：整分支读取、加载窗口、轮次分页。
  *
@@ -156,16 +258,38 @@ export class SessionDisplayPaging {
 		const branchPosition = index.activeBranch.indexOf(card);
 		return index.activeBranch.slice(0, branchPosition).filter((entry) => entry.type === "message" && entry.hasMessage).length;
 	}
-	private async readRange(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[]): Promise<SessionMessagePage> {
+	private async readRange(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[], sourceMode?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
 		const total = index.activeMessageEntries.length;
 		const entries = index.activeMessageEntries.slice(start, end);
-		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
+		const readRanges = (selected: SessionDisplayEntry[]) => this.host.readSessionMessages(index.hostPath, selected);
+		const source =
+			(sourceMode?.deferPlainToolBodies || sourceMode?.deferAssistantBodies) && !index.hasCompaction && index.contextEdits.excludedEntryIds.length === 0 && index.contextEdits.replacedEntryIds.length === 0
+				? await readTimelinePageMessageSource(
+						entries,
+						readRanges,
+						(entry) => {
+							const position = index.activeMessagePositionById.get(entry.id);
+							const reply = position === undefined ? undefined : processSpanAt(spansOf(index.activeMessageEntries), position)?.reply;
+							if (!reply?.finished) return false;
+							return Boolean((sourceMode.deferPlainToolBodies && entry.plainToolCallId) || (sourceMode.deferAssistantBodies && reply.hasTools && reply.canDeferAssistantBodies && entry.assistantTopology));
+						},
+						sourceMode.deferAssistantBodies,
+					)
+				: undefined;
+		const rawMessages = source?.messages ?? (await readRanges(entries));
 		const messages = index.hasCompaction ? await this.host.cards.convertCompactionPageMessages(index, agentId, rawMessages, roleMessageEntryIds(entries), start, entries) : this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries));
 		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, { start, end, isTailWindow: end >= total, entryRendererTypes });
 		const projected = this.host.cards.applyCustomMessageCards(messages, cards, entries, start, index.hasCompaction ? this.host.cards.resolveCompactionInsertOffset(index) : undefined);
 		const nextAfterEntryId = end > start && end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
+		const delivered = identifyReplies(index, applySessionContextEdits(projected, index.contextEdits));
+		const deferred = source?.deferredEntryIds;
 		return {
-			messages: identifyReplies(index, applySessionContextEdits(projected, index.contextEdits)),
+			messages: deferred?.size
+				? delivered.map((message) => {
+						const id = message.meta?.entryId;
+						return typeof id === "string" && deferred.has(id) ? { ...message, meta: { ...message.meta, timelineBodyDeferred: true } } : message;
+					})
+				: delivered,
 			total,
 			nextBefore: start > 0 ? start : null,
 			nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined,
@@ -344,6 +468,7 @@ export class SessionDisplayPaging {
 			if (start === undefined) return { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			const rendererTypes = options.entryRendererTypes ?? [];
+			if (options.deferPlainToolBodies || options.deferAssistantBodies) return this.readRange(index, agentId, start, this.forwardPageEnd(index, start, boundedTurnCount), rendererTypes, options);
 			const read = this.getForwardPage(sessionPath, index, agentId, start, boundedTurnCount, rendererTypes);
 			// The stable index tells us the exact next bounds without waiting for
 			// projection. Keep only a bounded look-ahead, with no recursive enqueue.
@@ -368,7 +493,7 @@ export class SessionDisplayPaging {
 			const earliest = boundTurnWindowStart(entries, end, boundedTurnCount, this.host.maxPageWindowEntries);
 			let start = targetPosition;
 			while (start > earliest && (bytes += entries[start - 1].byteLength) <= SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) start--;
-			return this.readRange(index, agentId, start, end, options.entryRendererTypes ?? []);
+			return this.readRange(index, agentId, start, end, options.entryRendererTypes ?? [], options);
 		}
 		const boundedBefore = beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById);
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。
@@ -378,6 +503,7 @@ export class SessionDisplayPaging {
 
 		// 预取命中：直接返回缓存页（键 = 文件版本 + 游标 + 页大小，版本变化即失效）。
 		const entryRendererTypes = options?.entryRendererTypes ?? [];
+		if (options?.deferPlainToolBodies || options?.deferAssistantBodies) return this.readTurnPageCore(index, agentId, boundedBefore, boundedTurnCount, entryRendererTypes, options);
 		const prefetchKey = this.buildPrefetchKey(sessionPath, index, boundedBefore, boundedTurnCount, entryRendererTypes);
 		if (prefetchKey) {
 			const cached = this.prefetchCache.get(prefetchKey);
@@ -399,9 +525,9 @@ export class SessionDisplayPaging {
 	 * 读单页核心实现（无缓存、不触发预取）：预取调用本方法而非公共分页方法，
 	 * 保证「预取不再触发预取」，避免连锁递归读盘。
 	 */
-	private async readTurnPageCore(index: SessionDisplayIndex, agentId: string, boundedBefore: number, boundedTurnCount: number, entryRendererTypes: readonly string[]): Promise<SessionMessagePage> {
+	private async readTurnPageCore(index: SessionDisplayIndex, agentId: string, boundedBefore: number, boundedTurnCount: number, entryRendererTypes: readonly string[], sourceMode?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
 		const start = clampTurnWindowStart(boundTurnWindowStart(index.activeMessageEntries, boundedBefore, boundedTurnCount, this.host.maxPageWindowEntries), boundedBefore);
-		return this.readRange(index, agentId, start, boundedBefore, entryRendererTypes);
+		return this.readRange(index, agentId, start, boundedBefore, entryRendererTypes, sourceMode);
 	}
 
 	/**

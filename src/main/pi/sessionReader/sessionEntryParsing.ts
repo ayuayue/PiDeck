@@ -1,4 +1,5 @@
 import type { SessionDisplayEntry } from "../SessionHistoryReader";
+import { decodeAssistantTopology } from "./sessionAssistantTopology";
 
 /**
  * 单行条目与条目表的解析/校验：预览文本（导轨卡片标题）、session-store sidecar
@@ -160,6 +161,8 @@ export function parseIndexTableEntry(value: unknown): SessionDisplayEntry | null
 		entry[key] = field;
 	}
 	if (value.processBoundary === "stop" || value.processBoundary === "text") entry.processBoundary = value.processBoundary;
+	if (entry.role === "toolResult" && typeof value.plainToolCallId === "string" && value.plainToolCallId) entry.plainToolCallId = value.plainToolCallId;
+	if (entry.role === "assistant") entry.assistantTopology = decodeAssistantTopology(value.assistantTopology);
 	const optionalBooleans = ["customDisplay", "contextEditExcludes", "subagentCandidate"] as const;
 	for (const key of optionalBooleans) {
 		const field = value[key];
@@ -178,6 +181,7 @@ export function parseIndexTableEntry(value: unknown): SessionDisplayEntry | null
 }
 
 // 与历史正文投影一致：无调用的 toolUse 是纯文本收尾，导入的 Kimi 正文也单独收尾。
+
 export function processBoundaryOf(message: Record<string, unknown> | undefined) {
 	if (message?.role !== "assistant") return undefined;
 	const { content, stopReason } = message;
@@ -209,7 +213,7 @@ export const INTERNAL_CUSTOM_TYPE_PREFIXES: readonly string[] = ["subagents:", "
 
 /** 显示读入口（时间线窗口/分页）的投影上下文：entryRendererTypes 是「本次会话加载的扩展源码里
  * registerEntryRenderer 注册的 customType 集合」，由调用方按项目扩展配置扫描（extensionEntryRendererScan.ts）。 */
-export type SessionDisplayReadOptions = { entryRendererTypes?: readonly string[]; includeBeforeEntry?: boolean; afterEntryId?: string };
+export type SessionDisplayReadOptions = { entryRendererTypes?: readonly string[]; deferPlainToolBodies?: boolean; deferAssistantBodies?: boolean; includeBeforeEntry?: boolean; afterEntryId?: string };
 /** 扩展输出卡片的 data 载荷上限（序列化后字符数）：超出则不携带原始数据、只带标题，避免大体量快照进渲染层。 */
 export const CUSTOM_ENTRY_DATA_MAX_JSON_LENGTH = 16 * 1024;
 

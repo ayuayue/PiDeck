@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import * as fsPromises from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { deferred } from "./helpers/sessionRunControlHarness.mjs";
@@ -8,7 +10,7 @@ const AGENT_ID = "history-owner";
 const snapshotResponse = () => ({ success: true, data: { messages: [{ role: "user", content: [{ type: "text", text: "snapshot history" }] }] } });
 
 /** 暂停真实 loadMessages 的读盘步骤；不启动 pi，也不读取用户会话。 */
-function harness({ waitAt } = {}) {
+function harness({ waitAt, realFile = false } = {}) {
 	const entered = deferred();
 	const release = deferred();
 	const effects = [];
@@ -20,7 +22,7 @@ function harness({ waitAt } = {}) {
 		return value;
 	};
 	const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts", {
-		stubs: { "node:fs/promises": { ...fsPromises, stat: () => pause("stat", { mtimeMs: 1, size: 64 }) } },
+		stubs: realFile ? {} : { "node:fs/promises": { ...fsPromises, stat: () => pause("stat", { mtimeMs: 1, size: 64 }) } },
 	});
 	const process = { client: { request: async () => ({ success: true, data: {} }) } };
 	const runtime = {
@@ -39,10 +41,12 @@ function harness({ waitAt } = {}) {
 	manager.messageHeadOffsetByAgent.set(AGENT_ID, 7);
 	manager.sessionFileVersionByAgent.set(AGENT_ID, "current-version");
 	manager.abortedDuringAsk.add(AGENT_ID);
-	manager.readRecentMessagesFromSessionFile = () => pause("messages", snapshotResponse());
-	manager.sessionHistoryReader.getRecentActiveEntryIds = () => pause("entryIds", ["u1"]);
-	manager.sessionHistoryReader.getActiveEntryCount = () => pause("entryCount", 1);
-	manager.scanCompactions = () => pause("archives", { compactions: [{ id: "compact-1", summary: "summary", firstKeptEntryId: "u1", tokensBefore: 12 }] });
+	if (!realFile) {
+		manager.readRecentMessagesFromSessionFile = () => pause("messages", snapshotResponse());
+		manager.sessionHistoryReader.getRecentActiveEntryIds = () => pause("entryIds", ["u1"]);
+		manager.sessionHistoryReader.getActiveEntryCount = () => pause("entryCount", 1);
+		manager.scanCompactions = () => pause("archives", { compactions: [{ id: "compact-1", summary: "summary", firstKeptEntryId: "u1", tokensBefore: 12 }] });
+	}
 	manager.messageEmit.setWindowStart = () => effects.push("window");
 	manager.rebindInFlightMessages = () => effects.push("rebind");
 	manager.refreshAutoTitle = () => effects.push("title");
@@ -158,4 +162,54 @@ test("an uninterrupted history load publishes messages and pagination from the s
 	assert.equal(h.manager.abortedDuringAsk.has(AGENT_ID), false);
 	assert.equal(h.runtime.tab.compactionCount, 1);
 	assert.ok(h.effects.includes("messages"));
+});
+
+test("an obsolete I/O failure is cancellation, not a failure of the new runtime window", async () => {
+	const h = harness();
+	const failed = deferred();
+	const old = outcome(h.manager.loadMessages(AGENT_ID, true, failed.promise));
+	const current = await h.manager.loadMessages(AGENT_ID);
+	failed.reject(Object.assign(new Error("busy"), { code: "EBUSY" }));
+	const stale = await old;
+	assert.match(stale.error?.message ?? "", /superseded/);
+	assert.equal(h.manager.messages.get(AGENT_ID), current);
+	await assert.rejects(h.manager.loadMessages(AGENT_ID, true, Promise.reject(new Error("busy"))), /busy/);
+});
+
+test("an older read cannot republish after a newer read on the same runtime", async () => {
+	const h = harness({ waitAt: "messages" });
+	const old = outcome(h.manager.loadMessages(AGENT_ID));
+	await h.entered.promise;
+	const latest = snapshotResponse();
+	latest.data.messages[0].content[0].text = "latest";
+	const current = await h.manager.loadMessages(AGENT_ID, true, Promise.resolve(latest));
+	const published = h.effects.slice();
+	h.release.resolve();
+	await old;
+	assert.equal(h.manager.messages.get(AGENT_ID).at(-1).text, "latest");
+	assert.equal(h.manager.messages.get(AGENT_ID), current);
+	assert.deepEqual(h.effects, published);
+});
+
+test("append after a file read cannot rebind its messages, cursor, version or compaction to the new tail", async (t) => {
+	const dir = await fsPromises.mkdtemp(join(tmpdir(), "pideck-history-window-"));
+	t.after(() => fsPromises.rm(dir, { recursive: true, force: true }));
+	const path = join(dir, "session.jsonl");
+	const entry = (id, parentId, role = "user") => JSON.stringify({ type: "message", id, parentId, message: { role, content: [{ type: "text", text: id }] } }) + "\n";
+	await fsPromises.writeFile(path, entry("u0", null) + entry("a0", "u0", "assistant") + entry("u1", "a0"));
+	const version = await fsPromises.stat(path);
+	const h = harness({ realFile: true });
+	h.runtime.tab.sessionPath = path;
+	const response = await h.manager.sessionHistoryReader.readRecentMessages(path, 1);
+	assert.equal(response.data.messages.length, 1);
+	await fsPromises.appendFile(path, entry("u2", "u1") + JSON.stringify({ type: "compaction", id: "c1", parentId: "u2", summary: "later" }) + "\n");
+	const messages = await h.manager.loadMessages(AGENT_ID, true, Promise.resolve(response));
+	assert.equal(messages.at(-1).text, "u1");
+	assert.equal(messages.at(-1).meta.entryId, "u1");
+	assert.equal(h.manager.messageHeadOffsetByAgent.get(AGENT_ID), 2);
+	assert.equal(h.manager.sessionFileVersionByAgent.get(AGENT_ID), `${version.mtimeMs}:${version.size}`);
+	assert.equal(messages.length, 1);
+	const newer = await h.manager.loadMessages(AGENT_ID);
+	assert.equal(newer.at(-1).meta.entryId, "u2");
+	assert.equal(h.runtime.tab.compactionCount, 1);
 });

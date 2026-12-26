@@ -8,6 +8,7 @@ import { SessionHistoryReader, applySessionContextEdits, boundTurnWindowStart } 
 import type { StoppedMessageIdentityCache } from "./stoppedMessageIdentity";
 import { mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { isRoleMessageRole } from "./sessionEntryIds";
+import { HistoryLoadCancelled, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
 import { estimateMessagesPayloadBytes } from "./messagePayloadSize";
 import { countRoleMessagesBefore, stripToolResultForDelivery, trimHistoryMessages, turnTrimStartIndex } from "./agentUtils";
 
@@ -50,6 +51,8 @@ export interface RuntimeHistoryLoaderHost {
 export class RuntimeHistoryLoader {
 	/** 压缩成功后的在途重载集合（单飞锁），语义见 reloadMessagesAfterCompaction 注释。 */
 	private readonly compactionReloadInFlight = new Set<string>();
+	/** 同一运行时也会重叠读盘。后发的读取独占发布权，旧任务即使最后返回也不能改写窗口。 */
+	private readonly latestRead = new WeakMap<object, symbol>();
 
 	constructor(private readonly host: RuntimeHistoryLoaderHost) {}
 
@@ -170,6 +173,8 @@ export class RuntimeHistoryLoader {
 			return this.host.messages.get(agentId) ?? [];
 		}
 
+		const read = Symbol();
+		this.latestRead.set(runtime, read);
 		const process = runtime.process;
 		const { deckSessionId, sessionPath } = runtime.tab;
 		// create() 起步的后台历史加载先于协调器 bind 启动：捕获到的 runtimeGeneration 是
@@ -180,9 +185,10 @@ export class RuntimeHistoryLoader {
 		let expectedGeneration = runtime.tab.runtimeGeneration;
 		const assertCurrentRuntime = () => {
 			// 历史读取跨多个 await；发布消息、分页游标和压缩计数前必须仍属于原运行时。
-			if (this.host.agents.get(agentId) !== runtime || runtime.process !== process || runtime.tab.deckSessionId !== deckSessionId || runtime.tab.sessionPath !== sessionPath) throw new Error("History load cancelled: runtime changed");
+			if (this.host.agents.get(agentId) !== runtime || runtime.process !== process || runtime.tab.deckSessionId !== deckSessionId || runtime.tab.sessionPath !== sessionPath) throw new HistoryLoadCancelled("runtime changed");
 			if (expectedGeneration === undefined) expectedGeneration = runtime.tab.runtimeGeneration;
-			else if (runtime.tab.runtimeGeneration !== expectedGeneration) throw new Error("History load cancelled: runtime changed");
+			else if (runtime.tab.runtimeGeneration !== expectedGeneration) throw new HistoryLoadCancelled("runtime changed");
+			if (this.latestRead.get(runtime) !== read) throw new HistoryLoadCancelled("superseded");
 		};
 
 		// 有会话文件时禁止再发 get_messages：pi 会把整段历史打成单行 JSON，
@@ -210,15 +216,20 @@ export class RuntimeHistoryLoader {
 				});
 		}
 
-		const [response, entriesResult] = await Promise.all([messagesPromise, entriesPromise ?? Promise.resolve(undefined)]);
+		const [response, entriesResult] = await Promise.all([messagesPromise, entriesPromise ?? Promise.resolve(undefined)]).catch((error) => {
+			// 后台加载失败也可能迟到，不能把新窗口的加载占位符改为错误卡。
+			assertCurrentRuntime();
+			throw error;
+		});
 		assertCurrentRuntime();
 		const t1 = Date.now();
 
 		const rawMessages = (response.data as { messages?: unknown[] } | undefined)?.messages ?? [];
 
 		// 解析 entryId 列表（需要先于 convertAgentMessages，用于把消息关联到 pi 的会话分支）。
-		let activeEntryIds: string[] | undefined;
-		if (useFileEntryIds && sessionPath) {
+		const snapshot = recentHistorySnapshot(response, sessionPath);
+		let activeEntryIds = snapshot?.entryIds;
+		if (!snapshot && useFileEntryIds && sessionPath) {
 			// 只数消费 entryId 槽位的角色消息：getRecentActiveEntryIds 按同一规则过滤
 			// （pi 0.86 的 role:"system" 条目不算槽位，见 sessionEntryIds.isRoleMessageRole）。
 			const roleCount = rawMessages.reduce<number>((count, message) => {
@@ -255,7 +266,9 @@ export class RuntimeHistoryLoader {
 		// 更新条目，少算会让「加载更多」锚点前移。（trimmedStart 之前的条目已滑出窗口）
 		const windowEntryCount = Math.max(0, rawMessages.length - trimmedStart);
 		let headOffset: number;
-		if (useFileEntryIds && sessionPath && activeEntryIds) {
+		if (snapshot) {
+			headOffset = Math.max(0, snapshot.entryCount - windowEntryCount);
+		} else if (useFileEntryIds && sessionPath && activeEntryIds) {
 			// 文件 entryId 已是尾部窗口，不是全量分支：headOffset 必须用
 			// 文件总数 - 窗口条数，否则「加载更多」会以为已经在文件头。
 			const activeFileCount = await this.sessionHistoryReader.getActiveEntryCount(sessionPath).catch(() => activeEntryIds.length);
@@ -279,7 +292,7 @@ export class RuntimeHistoryLoader {
 		// 应用与停止态同一份投影过滤，否则启动 Agent 后被删消息「复活」、编辑回退原文
 		// （issue #482）。只过滤投影后的消息，rawMessages / activeEntryIds /
 		// windowStartFilePos 仍按原始条数计算（getRecentActiveEntryIds 槽位对齐依赖它）。
-		const contextEdits = useFileEntryIds && sessionPath ? await this.sessionHistoryReader.getSessionContextEdits(sessionPath).catch(() => undefined) : undefined;
+		const contextEdits = snapshot ? snapshot.contextEdits : useFileEntryIds && sessionPath ? await this.sessionHistoryReader.getSessionContextEdits(sessionPath).catch(() => undefined) : undefined;
 		assertCurrentRuntime();
 
 		// 解析会话文件里的压缩记录：拿到所有压缩段摘要 + 归档消息。
@@ -296,14 +309,16 @@ export class RuntimeHistoryLoader {
 			rawMessageCount: rawMessages.length,
 		});
 		if (sessionPath) {
-			const archiveData = await this.host.scanCompactions(sessionPath).catch((err) => {
-				void this.host.appLogger?.warn("agent", "Failed to parse session archives", {
-					agentId,
-					sessionPath: runtime.tab.sessionPath,
-					error: err instanceof Error ? err.message : String(err),
-				});
-				return null;
-			});
+			const archiveData =
+				snapshot?.archives ??
+				(await this.host.scanCompactions(sessionPath).catch((err) => {
+					void this.host.appLogger?.warn("agent", "Failed to parse session archives", {
+						agentId,
+						sessionPath: runtime.tab.sessionPath,
+						error: err instanceof Error ? err.message : String(err),
+					});
+					return null;
+				}));
 			assertCurrentRuntime();
 			if (archiveData && archiveData.compactions.length > 0) {
 				void this.host.appLogger?.info("agent", "Session archives parsed", {
@@ -335,8 +350,8 @@ export class RuntimeHistoryLoader {
 		// 将压缩摘要插到消息最前面（在 trim 之后，避免被按 user 轮次切掉）。
 		const finalRaw = compactionSummaryRaw ? [compactionSummaryRaw, ...trimmed] : trimmed;
 		// 文件版本与投影作为同一快照发布；stat 之后不再 await，避免读盘期间清理的状态被补回。
-		let fileVersion: string | undefined;
-		if (sessionPath) {
+		let fileVersion = snapshot?.fileVersion;
+		if (sessionPath && !snapshot) {
 			try {
 				const version = await stat(this.host.toSessionHostPath(sessionPath));
 				fileVersion = `${version.mtimeMs}:${version.size}`;

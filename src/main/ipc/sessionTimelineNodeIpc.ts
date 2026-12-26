@@ -1,0 +1,44 @@
+import { ipcMain } from "electron";
+import { ipcChannels } from "../../shared/ipc";
+import type { TimelineNodeReply, TimelineNodeRequest } from "../../shared/timelineNodeReads";
+import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
+import type { SessionMessageReadIpcDeps } from "./sessionMessageReadIpc";
+
+function isTimelineKey(input: unknown): input is string {
+	return typeof input === "string" && input.length > 0 && input.length <= 512;
+}
+
+export function parseTimelineNodeRequest(input: unknown): TimelineNodeRequest {
+	if (!isRecord(input)) throw new Error("SESSION_TIMELINE_NODE_INVALID_REQUEST");
+	const { kind } = input;
+	if (kind === "groups" && isTimelineKey(input.replyId)) return { kind, replyId: input.replyId };
+	if (kind === "assistant-body" && isTimelineKey(input.entryId) && (input.part === "text" || input.part === "thinking")) return { kind, entryId: input.entryId, part: input.part };
+	if (kind === "tool-result" && isTimelineKey(input.entryId)) return { kind, entryId: input.entryId };
+	const { groupId, revision } = input;
+	if (isTimelineKey(groupId) && isTimelineKey(revision)) {
+		if (kind === "children" && typeof input.start === "number" && Number.isSafeInteger(input.start) && input.start >= 0 && typeof input.count === "number" && Number.isSafeInteger(input.count) && input.count > 0 && input.count <= 128) {
+			return { kind, groupId, revision, start: input.start, count: input.count };
+		}
+		if ((kind === "tool-header" || kind === "tool-body") && isTimelineKey(input.entryId)) {
+			return { kind, groupId, revision, entryId: input.entryId };
+		}
+	}
+	throw new Error("SESSION_TIMELINE_NODE_INVALID_REQUEST");
+}
+
+export function registerSessionTimelineNodeIpc({ sessionCatalog, agentManager }: Pick<SessionMessageReadIpcDeps, "sessionCatalog" | "agentManager">) {
+	ipcMain.handle(ipcChannels.sessionsCatalogReadTimelineNode, async (_event, rawSessionId: unknown, rawRequest: unknown): Promise<TimelineNodeReply> => {
+		const sessionId = parseSessionId(rawSessionId);
+		const request = parseTimelineNodeRequest(rawRequest);
+		const entry = sessionCatalog.get(sessionId);
+		if (!entry?.filePath || entry.locator?.kind === "ssh" || (entry.backend !== undefined && entry.backend !== "pi")) return { kind: "unsupported" };
+		const reader = agentManager.timelineNodes;
+		const { kind } = request;
+		if (kind === "assistant-body") return { kind, value: await reader.readTimelineAssistantBody(entry.filePath, request.entryId, request.part) };
+		if (kind === "tool-result") return { kind, value: await reader.readTimelineToolResult(entry.filePath, request.entryId) };
+		if (kind === "groups") return { kind, value: await reader.readTimelineProcessGroups(entry.filePath, request.replyId) };
+		if (kind === "children") return { kind, value: await reader.readTimelineProcessChildren(entry.filePath, request, request.start, request.count) };
+		if (kind === "tool-header") return { kind, value: await reader.readTimelineToolHeader(entry.filePath, request) };
+		return { kind, value: await reader.readTimelineToolBody(entry.filePath, request) };
+	});
+}
