@@ -94,26 +94,32 @@ export function WorkspaceDrawerHost(props: WorkspaceDrawerHostProps) {
 						    tab 栏低 40px，看起来就是「线不齐」（2026-10 用户反馈）。
 						    右边距扣掉窗口控件宽度：控件容器自己补的底边线接着画到窗口右缘，两段不重叠
 						    （壁纸模式窗口控件背景透明，重叠会叠出更深的双线）。
-						    原生标题栏下 --window-drag-height 为 0，元素不占高也不画线；simple 模式
-						    没有 40px 标题栏行，同样不画线（见 styles/tailwind.css 的 workspace-titlebar）。 */}
-						<div className="relative z-[905] flex h-[var(--window-drag-height)] min-h-10 min-w-0 shrink-0 items-center overflow-hidden border-b border-border/40 bg-bg-page [-webkit-app-region:drag] mr-[var(--window-controls-width,0px)] workspace-titlebar:mr-[var(--window-controls-width)] workspace-titlebar:border-b workspace-titlebar:border-border/40">
-							{props.onClose && (
-								<div className="hidden shrink-0 pl-2 workspace-titlebar:block">
-									<Button
-										data-close-action={!props.pinned ? "true" : undefined}
-										type="button"
-										variant="ghost"
-										size="icon"
-										className="drawer-titlebar-close size-7 shrink-0 text-text-secondary [-webkit-app-region:no-drag] hover:text-text-primary"
-										title={t("app.closeDrawer")}
-										aria-label={t("app.closeDrawer")}
-										onClick={props.onClose}
-									>
-										<PanelRight size={16} aria-hidden="true" />
-									</Button>
+						    以扣除窗口按钮后的真实宽度做容器查询。窄栏将标签移到下一行，
+						    不压缩标题栏或让滚动区遮住固定按钮。 */}
+						<div className="@container/drawer-head relative z-[905] flex min-w-0 shrink-0 flex-col bg-bg-page workspace-titlebar:mr-[var(--window-controls-width)]">
+							<div className="relative hidden h-[var(--window-drag-height)] shrink-0 items-center [-webkit-app-region:drag] workspace-titlebar:flex workspace-titlebar:border-b workspace-titlebar:border-border/40">
+								{props.onClose && (
+									<div className="hidden shrink-0 pl-2 workspace-titlebar:block">
+										<Button
+											data-close-action={!props.pinned ? "true" : undefined}
+											type="button"
+											variant="ghost"
+											size="icon"
+											className="drawer-titlebar-close size-7 shrink-0 text-text-secondary [-webkit-app-region:no-drag] hover:text-text-primary"
+											title={t("app.closeDrawer")}
+											aria-label={t("app.closeDrawer")}
+											onClick={props.onClose}
+										>
+											<PanelRight size={16} aria-hidden="true" />
+										</Button>
+									</div>
+								)}
+							</div>
+							{open && props.rail && (
+								<div className="relative flex h-10 min-w-0 items-center border-b border-border/40 workspace-titlebar:-mr-[var(--window-controls-width)] workspace-titlebar:@min-[14rem]/drawer-head:-mt-[var(--window-drag-height)] workspace-titlebar:@min-[14rem]/drawer-head:mr-0 workspace-titlebar:@min-[14rem]/drawer-head:ml-10 workspace-titlebar:@min-[14rem]/drawer-head:border-transparent">
+									{props.rail}
 								</div>
 							)}
-							{open && props.rail}
 						</div>
 						<div className="drawer-content-frame flex min-h-0 flex-1 flex-col overflow-hidden">
 							<div

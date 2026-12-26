@@ -293,7 +293,10 @@ test("titlebar bottom rule stays continuous across drawer and window controls", 
 	assert.match(spacer, /h-\[var\(--window-drag-height\)\]/);
 	// 右边距扣掉窗口控件宽度：控件容器补的底边线接着画到窗口右缘，两段不在同一像素行重叠
 	//（壁纸模式窗口控件背景透明，重叠会叠出更深的双线）。
-	assert.match(spacer, /workspace-titlebar:mr-\[var\(--window-controls-width\)\]/);
+	const inset = host.match(/<div className="@container\/drawer-head [^"]+">/)?.[0];
+	assert.ok(inset, "measure space left after the fixed window controls");
+	assert.match(inset, /workspace-titlebar:mr-\[var\(--window-controls-width\)\]/);
+	assert.ok(host.includes("workspace-titlebar:@min-[14rem]/drawer-head:mr-0"));
 	assert.match(spacer, /workspace-titlebar:border-b/);
 	assert.match(spacer, /workspace-titlebar:border-border\/40/);
 	// 变体只服务标准工作台：小任务窗口的 list-toolbar 线本就铺满控件区、simple 外壳没有

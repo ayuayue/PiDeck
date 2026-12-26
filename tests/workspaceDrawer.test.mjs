@@ -187,7 +187,7 @@ test("drawer host renders an injected activity rail while open", () => {
 	assert.match(rail, /onToggleLauncher/);
 	// host：打开期间渲染注入的 rail
 	assert.match(host, /rail\?: ReactNode/);
-	assert.match(host, /\{open && props\.rail\}/);
+	assert.match(host, /\{open && props\.rail && \(\s*<div [^>]+>\s*\{props\.rail\}\s*<\/div>\s*\)\}/);
 	// shell：drawerRail 透传
 	assert.match(shell, /drawerRail\?: ReactNode/);
 	assert.match(shell, /rail=\{drawerRail\}/);
