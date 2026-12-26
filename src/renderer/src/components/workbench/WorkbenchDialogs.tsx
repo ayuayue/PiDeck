@@ -1,3 +1,5 @@
+import { useAtomValue } from "jotai";
+import { currentSessionSendStateAtom } from "../../atoms/composer-atoms";
 import type { useCuaApproval } from "../overlays/CuaApprovalDialog";
 import { CuaApprovalDialog } from "../overlays/CuaApprovalDialog";
 import { MobilePairingApprovalDialog } from "../overlays/MobilePairingApprovalDialog";
@@ -34,6 +36,11 @@ export interface WorkbenchDialogsProps {
 export function WorkbenchDialogs({ palette, cuaApproval }: WorkbenchDialogsProps) {
 	const { commandPaletteOpen, setCommandPaletteOpen, commandPaletteCommands, openCommandPalette, activeProjectId, activeProjectHasBusyAgent, settingsPageActive, quickTaskActive } = palette;
 
+	// 输入框失焦后、运行时上报忙碌前，发送已经开始。整个发送周期都卸载引导，
+	// 而不是只取消定时器，避免保留刚刚打开的弹窗和旧项目的倒计时。
+	const { status } = useAtomValue(currentSessionSendStateAtom);
+	const canOfferOnboarding = activeProjectId && !quickTaskActive && !commandPaletteOpen && !settingsPageActive && !activeProjectHasBusyAgent && status !== "activating" && status !== "sending";
+
 	return (
 		<>
 			{/* 命令面板（Ctrl/Cmd+P）：模糊搜索设置项并跳转 + 执行操作，根级渲染 */}
@@ -42,7 +49,7 @@ export function WorkbenchDialogs({ palette, cuaApproval }: WorkbenchDialogsProps
 			{/* 命令面板首次引导：它是纯键盘入口，没有任何可点的 affordance，
         不主动提示就等于不存在。看完即写 localStorage，只弹一次。
         空状态（没项目）不弹——那时面板本身也没什么可搜的。 */}
-			{!quickTaskActive && <CommandPaletteOnboarding enabled={Boolean(activeProjectId) && !activeProjectHasBusyAgent && !commandPaletteOpen && !settingsPageActive} onTryNow={openCommandPalette} />}
+			{canOfferOnboarding && <CommandPaletteOnboarding key={activeProjectId} onTryNow={openCommandPalette} />}
 
 			{/* 数据环境弹窗族：首启数据模式选择（内含导入向导）与目录标记警告，事件/atom 驱动 */}
 			<DataModeChoiceDialog />

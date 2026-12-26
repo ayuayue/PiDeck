@@ -69,11 +69,6 @@ function ExampleRow(props: { icon: LucideIcon; label: string; description: strin
  * 「每次启动都弹」，比不弹更烦人。
  */
 export function CommandPaletteOnboarding(props: {
-	/**
-	 * 是否允许自动弹出。由宿主判定：应用已就绪 + 已有项目/会话。
-	 * 空状态下弹「搜索设置和操作」没有意义——面板本身也没什么可搜的。
-	 */
-	enabled: boolean;
 	/** 「立即试试」：先记账再关引导，然后立刻打开命令面板 */
 	onTryNow: () => void;
 }) {
@@ -83,7 +78,7 @@ export function CommandPaletteOnboarding(props: {
 	const shortcut = bindings ? formatAccelerator(bindings.openCommandPalette, platform) : "Ctrl+P";
 
 	useEffect(() => {
-		if (!props.enabled || hasSeenOnboarding()) return;
+		if (hasSeenOnboarding()) return;
 		let timer: number;
 		const schedule = () => {
 			timer = window.setTimeout(() => {
@@ -99,9 +94,23 @@ export function CommandPaletteOnboarding(props: {
 				setOpen(true);
 			}, ONBOARDING_DELAY_MS);
 		};
-		schedule();
-		return () => window.clearTimeout(timer);
-	}, [props.enabled]);
+		// 冷启动可能比引导延迟还长。只有工作台实际可见，才开始计算首次阅读时间。
+		const container = document.getElementById("boot-overlay")?.parentNode;
+		if (!container) {
+			schedule();
+			return () => window.clearTimeout(timer);
+		}
+		const observer = new MutationObserver(() => {
+			if (document.getElementById("boot-overlay")) return;
+			observer.disconnect();
+			schedule();
+		});
+		observer.observe(container, { childList: true });
+		return () => {
+			observer.disconnect();
+			window.clearTimeout(timer);
+		};
+	}, []);
 
 	const close = useCallback(
 		(tryNow: boolean) => {
