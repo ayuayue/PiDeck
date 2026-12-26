@@ -133,12 +133,12 @@ test("ACP restore loading uses its own anchor and shows the tool name during act
 	assert.equal(resolveAcpRestoreHint(record, { status: "starting" }, tools)?.activating, true);
 	assert.equal(resolveAcpRestoreHint(record, { status: "error" }, tools)?.activating, false);
 
-	// 统一等待动画同时接到所有后端「发送后、首个助手骨架到达前」的占位回复行。
+	// 占位行和真实助手行共用等待判定，收到空骨架时保持可见。
 	const timelineSource = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	const turnRowSource = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
-	assert.match(timelineSource, /awaitingReply=\{isPendingAssistant\}/);
-	assert.match(turnRowSource, /props\.awaitingReply && <SessionReplyLoading \/>/);
-	assert.match(turnRowSource, /prev\.awaitingReply === next\.awaitingReply/);
+	assert.match(timelineSource, /agentRunning=\{isPendingAssistant \|\| isRunStreaming\}/);
+	assert.match(turnRowSource, /shouldShowReplyLoading\(displayItems, isRunLive, liveInterimId\)/);
+	assert.match(turnRowSource, /showReplyLoading && <SessionReplyLoading \/>/);
 });
 
 test("awaiting reply shares the opening dot wave and skeleton, wired to the pending assistant turn", () => {
@@ -151,9 +151,9 @@ test("awaiting reply shares the opening dot wave and skeleton, wired to the pend
 	const { SessionReplyLoading } = load("src/renderer/src/components/session/SessionTimelineOpeningState.tsx");
 	const html = renderToStaticMarkup(createElement(SessionReplyLoading));
 	assert.match(html, /data-testid="session-reply-loading"/);
-	assert.match(html, /agent\.loading\.waitingResponse/);
+	assert.match(html, /aria-label="agent\.loading\.waitingResponse"/);
 	assert.match(html, /animate-pideck-dot/);
-	assert.match(html, /animate-pideck-surface-in/);
+	assert.doesNotMatch(html, /animate-pideck-surface-in/, "真实助手行接替占位时不可再次从透明淡入");
 	assert.match(html, /history-loading-placeholder/);
 	assert.match(html, /skeleton-line/);
 	assert.doesNotMatch(html, /session-timeline-opening|session-acp-restore-loading|logo-stub/);

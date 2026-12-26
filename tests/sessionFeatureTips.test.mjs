@@ -70,8 +70,8 @@ test("功能提示受「功能模块」开关控制（源码形状）", () => {
 	assert.match(component, /respondingTipsHiddenAtom/, "读取 respondingTips 隐藏开关");
 	// hook 全部执行完之后才允许提前返回：开关在响应中被改时 hook 数量变化会直接抛错
 	const prematureReturn = component.indexOf("if (hidden) return null;");
-	assert.ok(prematureReturn > component.indexOf("useEffect("), "提前返回必须在全部 hook 之后");
-	assert.ok(prematureReturn < component.indexOf("<span"), "提前返回必须挡在渲染之前");
+	assert.ok(prematureReturn > component.lastIndexOf("useState("), "提前返回必须在全部 hook 之后");
+	assert.ok(prematureReturn < component.indexOf("<Tooltip"), "提前返回必须挡在渲染之前");
 
 	const modules = readFileSync("src/renderer/src/components/app/settings/ModuleVisibilitySection.tsx", "utf8");
 	assert.match(modules, /respondingTips: "settings\.modules\.respondingTips"/, "功能模块设置页列出功能提示开关");

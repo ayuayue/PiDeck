@@ -549,24 +549,13 @@
   color: var(--color-text-tertiary);
 }
 
-/* 窄列收缩顺序（三处都必须 min-width:0，否则内容最小宽度会把整行撑破）：
-   功能提示先截断（自带 truncate 省略号）→ 状态后缀裁剪 → 主状态文案最后才收窄。 */
+/* 窄列优先收起时间和附加指标，保留当前动作和提示入口。 */
 .responding-status {
   flex: 0 1 auto;
   min-width: 0;
   flex-shrink: 0.1;
 }
-.responding-tips {
-  flex: 0 1 auto;
-  min-width: 0;
-  flex-shrink: 1000;
-}
 
-/* 尾部事实后缀（已运行时长 / 重试倒计时 / 上下文压力）：
-   与主文案同行、降一级颜色，tabular-nums 让每秒跳动的数字不推动布局；
-   每段自带左侧竖线（与 RespondingTips 的分隔线同规格 4px + 10px），
-   整行读成「正在执行命令… | 已运行 12s | 3 秒后 | 上下文 82% | 提示」；
-   窄面板下宁可截断也不把消息流撑宽。 */
 .responding-suffix {
   display: inline-flex;
   align-items: center;
@@ -580,12 +569,13 @@
 }
 
 .responding-fact {
-  /* 数字是重点，不参与收缩：窄面板下让右侧功能提示先截断（它有 truncate） */
   flex: 0 0 auto;
   white-space: nowrap;
-  margin-left: var(--space-1);
-  padding-left: var(--space-2);
-  border-left: 1px solid var(--color-border-subtle);
+}
+
+.responding-fact + .responding-fact::before {
+  content: "·";
+  margin-inline: var(--space-2);
 }
 
 /* 用户偏好减少动态效果时，状态仍通过颜色、图标和文案表达，不能依赖动画才能识别。 */

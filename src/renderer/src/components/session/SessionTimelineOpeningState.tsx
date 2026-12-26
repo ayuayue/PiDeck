@@ -79,17 +79,12 @@ export function SessionAcpRestoreLoading(props: { toolName: string }) {
 }
 
 /**
- * 发送后、首个助手骨架到达前的统一等待动画。
- * 与历史读盘 / ACP 恢复共用五点波浪、骨架卡片和入场淡入；放在助手行头下方，
- * 与正文左对齐，不再重复一次品牌大标（行头已显示当前后端 / ACP 工具 logo）。
+ * 等到助手有内容可显示。占位行换成真实行时组件会重挂，避免重新从透明淡入。
  */
 export function SessionReplyLoading() {
 	return (
-		<div role="status" data-testid="session-reply-loading" aria-live="polite" className="flex min-w-0 flex-col items-start gap-3 py-1 animate-pideck-surface-in">
-			<div className="flex items-center gap-2">
-				<OpeningDots />
-				<span className="text-caption text-muted-foreground">{t("agent.loading.waitingResponse")}</span>
-			</div>
+		<div role="status" data-testid="session-reply-loading" aria-live="polite" aria-label={t("agent.loading.waitingResponse")} className="flex min-w-0 flex-col items-start gap-3 py-1">
+			<OpeningDots />
 			<div aria-hidden="true" className="history-loading-placeholder flex w-full max-w-[380px] flex-col gap-2 rounded-lg border border-border-subtle/60 bg-bg-muted/40 px-4 py-3">
 				<div className="skeleton-line" />
 				<div className="skeleton-line" />

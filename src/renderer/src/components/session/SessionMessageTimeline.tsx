@@ -629,7 +629,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			// 不翻转位置 props，memo 保持生效。busy 仍按「最后一条显示条目」判定
 			// （用户发送后激活等待期不把已完成回答当 live，见组件内注释）。
 			const isPendingAssistant = item.id === pendingAssistantRun?.id;
-			const isRunStreaming = isPendingAssistant || (isTurnRunning && item.id === lastDisplayedItemId);
+			const isRunStreaming = isTurnRunning && item.id === lastDisplayedItemId;
 			return (
 				<TurnRow
 					key={item.id}
@@ -647,7 +647,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					// 否则流结束而 History 未到时会提前卸思考步导致 remount dump。
 					liveThinkingId={liveThinkingId}
 					isRuntimeBusy={isRuntimeBusy}
-					agentRunning={isRunStreaming}
+					agentRunning={isPendingAssistant || isRunStreaming}
 					isLatestRun={item.id === lastDisplayedItemId}
 					isLastAgentRun={item.id === latestAgentRunId}
 					onOpenExternal={props.onOpenExternal}
@@ -659,7 +659,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					onFavoriteReply={handleFavoriteReply}
 					favoritedMessageKeys={favoritedMessageKeys}
 					pendingHistoryMutation={pendingForSession}
-					awaitingReply={isPendingAssistant}
 				/>
 			);
 		}

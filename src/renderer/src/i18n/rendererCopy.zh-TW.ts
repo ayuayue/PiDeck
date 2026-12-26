@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: fa51ba7fc28dbeb7e26ecbd6e71d385664fe2e788f445cc15c66f5296d76b899（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 5330e0bc94ae26cd08d5959c76b91df3016e468696e7c30eb08346b7efb85e00（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6227,7 +6227,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.modules.dsh": "DSH 後端",
 	"settings.modules.dshDesc": "配置管理的 DSH 分頁、輸入框的 DSH 後端選項",
 	"settings.modules.respondingTips": "功能提示",
-	"settings.modules.respondingTipsDesc": "流式響應狀態條右側輪播的功能提示；只關掉這幾行提示本身，不影響提示裡提到的任何功能",
+	"settings.modules.respondingTipsDesc": "懸停或聚焦回覆狀態旁的燈泡可檢視提示。隱藏燈泡不影響相關功能。",
 	"settings.modules.automationDesc": "側欄「定時任務」入口與專案選單入口；已建任務照常按計劃執行，命令面板（Ctrl+P）仍可開啟頁面",
 	"settings.modules.agentsDesc": "側欄「智慧體」入口；已儲存的智慧體與會話繫結照常生效，命令面板（Ctrl+P）仍可開啟頁面",
 	"settings.modules.favoritesDesc": "側欄「收藏」入口；已收藏內容儲存在本機、不受影響，命令面板（Ctrl+P）仍可開啟頁面",
@@ -6878,7 +6878,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"activity.warningCount": "{count} 個需留意",
 	"activity.executionTitle": "執行過程",
 	"activity.executionSummary": "執行過程: {summary}",
-	"activity.executionToolCount": "{count}個工具呼叫",
+	"activity.executionToolCount": "{count} 次工具呼叫",
 	"activity.executionThinkingCount": "{count}次思考",
 	"activity.executionInterimCount": "{count}段中間回覆",
 	"activity.executionRetryCount": "{count}次重試",
@@ -6944,8 +6944,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agent.loading.startingProcess": "正在啟動 Agent 程序",
 	"agent.loading.initializing": "程序已啟動，正在完成握手",
 	"agent.loading.processingRequest": "請求已接收，正在準備傳送給 Agent",
-	"agent.loading.waitingResponse": "請求已發給 Agent，正在等待響應",
-	"agent.loading.waitingOutput": "Agent 已返回響應，正在處理結果",
+	"agent.loading.waitingResponse": "正在等待響應",
+	"agent.loading.waitingOutput": "正在處理響應",
 	"agent.loading.executing1": "執行工具",
 	"agent.loading.executing2": "讀取檔案",
 	"agent.loading.executing3": "應用改動",

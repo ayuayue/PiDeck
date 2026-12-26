@@ -77,8 +77,8 @@ test("RespondingIndicator 使用真实阶段短语和分段计时，久等仅作
 	const now = Date.now();
 	const html = renderRespondingIndicator({ phase: "waiting_response", totalStartedAt: now - 40_000, phaseStartedAt: now - 25_000 });
 	assert.match(html, /agent\.loading\.waitingResponse/);
-	assert.match(html, /agent\.loading\.totalElapsed/);
-	assert.match(html, /agent\.loading\.phaseElapsed/);
+	assert.match(html, /title="agent\.loading\.hint\.totalElapsed · agent\.loading\.phaseElapsed">4\ds<\/span>/);
+	assert.doesNotMatch(html, />agent\.loading\.phaseElapsed/);
 	assert.match(html, /agent\.loading\.stallNotice/);
 	assert.match(html, /agent\.loading\.hint\.stallNotice/);
 	assert.match(html, /data-kind="waiting"/);
