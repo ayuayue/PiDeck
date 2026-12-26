@@ -63,7 +63,7 @@ PiDeck 是 Electron 桌面应用：在多个项目目录间管理和运行 AI Ag
 | CSS / Tailwind / shadcn / beUI / 布局 | `docs/ui-and-css.md` |
 | Go sidecar、商店、搜索、会话存储、插件、公告、发版 | `docs/maintenance-domains.md`（先看顶部速查表） |
 | 大文件域迁移 / 文件拆分 | `docs/mega-file-split-plan.md`（波次排期 + `check:file-size` 门禁；前三份 `main-index/app-tsx/agent-manager-split-plan.md` 已转历史勘界图） |
-| pi 发新版 / 上游语义对齐 / pi-ai 目录升级 | `docs/pi-compatibility.md`（兼容账本：当前基线 + 逐版审计矩阵 + 本机实测记录） |
+| pi / ACP 第三方 CLI 发新版、上游语义对齐、pi-ai 目录升级 | `docs/pi-compatibility.md`、`docs/acp-compatibility.md`（兼容账本：基线 + 审计矩阵 + 实测） |
 | 社区 PR 审查 / 合并门禁 / 回归复盘 | `docs/pr-merge-gate.md`（首筛 `node scripts/prGate.mjs --pr <n>`） |
 
 ## 协作
