@@ -54,7 +54,7 @@ export function resolveClipboardSelectionCandidate(input: ClipboardSelectionCand
 
 export type ClipboardSelectionWatcherDeps = {
 	/** 读取剪贴板纯文本；失败可由调用方返回空串。 */
-	readText: () => string;
+	readText: () => Promise<string>;
 	/** 自己的任一窗口是否有焦点（主窗口 / 系统划词浮窗 / 其它 PiDeck 窗口）。 */
 	isOwnWindowFocused: () => boolean;
 	onCaptured: (text: string) => void;
@@ -71,14 +71,14 @@ export type ClipboardSelectionWatcherDeps = {
  */
 export class ClipboardSelectionWatcher {
 	private readonly intervalMs: number;
-	private lastText: string;
+	private lastText: string | undefined;
+	private reading: symbol | undefined;
 	private timer: ReturnType<typeof setInterval> | null = null;
 	private suppressedUntil = 0;
 	private disposed = false;
 
 	constructor(private readonly deps: ClipboardSelectionWatcherDeps) {
 		this.intervalMs = Math.max(100, deps.intervalMs ?? CLIPBOARD_SELECTION_POLL_INTERVAL_MS);
-		this.lastText = normalizeClipboardText(this.readTextSafely());
 	}
 
 	/** 开关：启动时以当前剪贴板为基线，已有文本不会立即触发。 */
@@ -89,12 +89,14 @@ export class ClipboardSelectionWatcher {
 
 	start(): void {
 		if (this.disposed || this.timer) return;
-		this.lastText = normalizeClipboardText(this.readTextSafely());
+		this.lastText = undefined;
 		this.suppressedUntil = 0;
-		this.timer = setInterval(() => this.pollOnce(), this.intervalMs);
+		this.timer = setInterval(() => void this.pollOnce(), this.intervalMs);
+		void this.pollOnce();
 	}
 
 	stop(): void {
+		this.reading = undefined;
 		if (!this.timer) return;
 		clearInterval(this.timer);
 		this.timer = null;
@@ -107,14 +109,31 @@ export class ClipboardSelectionWatcher {
 	}
 
 	/** 单次轮询（测试入口）：更新基线，必要时回调。 */
-	pollOnce(): void {
-		if (this.disposed) return;
-		const now = this.deps.now?.() ?? Date.now();
+	async pollOnce(): Promise<void> {
+		if (this.disposed || this.reading) return;
+		const ticket = Symbol();
+		this.reading = ticket;
+		const started = this.deps.now?.() ?? Date.now();
+		const wasFocused = this.isOwnWindowFocusedSafely();
+		let text: string;
+		try {
+			text = await this.deps.readText();
+			if (this.reading !== ticket) return;
+		} catch (error) {
+			this.deps.logger?.warn?.("Clipboard read failed", { error: error instanceof Error ? error.message : String(error) });
+			return;
+		} finally {
+			if (this.reading === ticket) this.reading = undefined;
+		}
+		if (this.lastText === undefined) {
+			this.lastText = normalizeClipboardText(text);
+			return;
+		}
 		const candidate = resolveClipboardSelectionCandidate({
-			currentText: this.readTextSafely(),
+			currentText: text,
 			lastText: this.lastText,
-			ownWindowFocused: this.isOwnWindowFocusedSafely(),
-			suppressed: now < this.suppressedUntil,
+			ownWindowFocused: wasFocused || this.isOwnWindowFocusedSafely(),
+			suppressed: started < this.suppressedUntil,
 			minChars: this.deps.minChars,
 			maxChars: this.deps.maxChars,
 		});
@@ -130,15 +149,6 @@ export class ClipboardSelectionWatcher {
 	dispose(): void {
 		this.disposed = true;
 		this.stop();
-	}
-
-	private readTextSafely(): string {
-		try {
-			return this.deps.readText() ?? "";
-		} catch (error) {
-			this.deps.logger?.warn?.("Clipboard read failed", { error: error instanceof Error ? error.message : String(error) });
-			return "";
-		}
 	}
 
 	private isOwnWindowFocusedSafely(): boolean {

@@ -13,20 +13,20 @@ export type ClipboardIpcDeps = {
  * 读取用 sendSync（粘贴菜单/Ctrl+V 需要同步）；写入图片用 invoke（data URL 可能较大）。
  */
 export function registerClipboardIpc({ appLogger }: ClipboardIpcDeps): void {
-	ipcMain.on(ipcChannels.clipboardReadText, (event) => {
-		event.returnValue = readClipboardText();
+	ipcMain.on(ipcChannels.clipboardReadText, async (event) => {
+		event.returnValue = await readClipboardText();
 	});
-	ipcMain.on(ipcChannels.clipboardReadHtml, (event) => {
-		event.returnValue = readClipboardHtml();
+	ipcMain.on(ipcChannels.clipboardReadHtml, async (event) => {
+		event.returnValue = await readClipboardHtml();
 	});
-	ipcMain.on(ipcChannels.clipboardReadImage, (event) => {
-		event.returnValue = readClipboardImageDataUrl();
+	ipcMain.on(ipcChannels.clipboardReadImage, async (event) => {
+		event.returnValue = await readClipboardImageDataUrl();
 	});
-	ipcMain.on(ipcChannels.clipboardReadFilePaths, (event) => {
-		event.returnValue = readClipboardFilePaths();
+	ipcMain.on(ipcChannels.clipboardReadFilePaths, async (event) => {
+		event.returnValue = await readClipboardFilePaths();
 	});
 	ipcMain.handle(ipcChannels.clipboardWriteImage, async (_event, dataUrl: unknown) => {
-		const result = writeClipboardImageDataUrl(dataUrl);
+		const result = await writeClipboardImageDataUrl(dataUrl);
 		if (!result.ok) {
 			void appLogger.warn("clipboard", "native writeImage failed", {
 				reason: result.reason,
@@ -38,7 +38,7 @@ export function registerClipboardIpc({ appLogger }: ClipboardIpcDeps): void {
 	// 写文本：诊断报告/AI 提示词可达数十 KB，渲染进程直连 clipboard 在 Electron 38 已废弃，
 	// 大文本会静默失败（用户以为复制成功，实际剪贴板还是旧内容）。
 	ipcMain.handle(ipcChannels.clipboardWriteText, async (_event, value: unknown) => {
-		const result = writeClipboardText(value);
+		const result = await writeClipboardText(value);
 		if (!result.ok) {
 			void appLogger.warn("clipboard", "native writeText failed", {
 				reason: result.reason,

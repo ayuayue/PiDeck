@@ -1,4 +1,4 @@
-import { clipboard, nativeImage } from "electron";
+import { clipboard, ClipboardItem, nativeImage } from "electron";
 import { parseClipboardImageDataUrl } from "../../shared/clipboardImage";
 import { fileUrlToPath, parseCfHdrop } from "./clipboardFilePaths";
 
@@ -10,26 +10,29 @@ export type ClipboardImageWriteResult = {
 	reason?: string;
 };
 
-export function readClipboardText(): string {
+export async function readClipboardText(): Promise<string> {
 	try {
-		return clipboard.readText() || "";
+		return await clipboard.readText();
 	} catch {
 		return "";
 	}
 }
 
-export function readClipboardHtml(): string {
+export async function readClipboardHtml(): Promise<string> {
 	try {
-		return clipboard.readHTML() || "";
+		const html = await readFormat(await clipboard.read(), "text/html");
+		return html ? await html.text() : "";
 	} catch {
 		return "";
 	}
 }
 
 /** 读位图槽；无图返回空串。 */
-export function readClipboardImageDataUrl(): string {
+export async function readClipboardImageDataUrl(): Promise<string> {
 	try {
-		const image = clipboard.readImage();
+		const png = await readFormat(await clipboard.read(), "image/png");
+		if (!png?.size) return "";
+		const image = nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer()));
 		return image.isEmpty() ? "" : image.toDataURL();
 	} catch {
 		return "";
@@ -41,7 +44,7 @@ export function readClipboardImageDataUrl(): string {
  * 必须在主进程执行：Electron 38 起渲染进程/preload 访问 clipboard 已废弃，
  * Windows 上 writeImage 可能静默失败，因此写完再回读确认。
  */
-export function writeClipboardImageDataUrl(dataUrl: unknown): ClipboardImageWriteResult {
+export async function writeClipboardImageDataUrl(dataUrl: unknown): Promise<ClipboardImageWriteResult> {
 	if (typeof dataUrl !== "string" || !dataUrl) {
 		return { ok: false, reason: "empty-payload" };
 	}
@@ -53,8 +56,9 @@ export function writeClipboardImageDataUrl(dataUrl: unknown): ClipboardImageWrit
 	try {
 		const image = nativeImage.createFromBuffer(Buffer.from(parsed.base64, "base64"));
 		if (image.isEmpty()) return { ok: false, reason: "empty-native-image" };
-		clipboard.writeImage(image);
-		if (clipboard.readImage().isEmpty()) return { ok: false, reason: "write-not-readable" };
+		const png = new Blob([new Uint8Array(image.toPNG())], { type: "image/png" });
+		await clipboard.write([new ClipboardItem({ "image/png": png })]);
+		if (!(await readFormat(await clipboard.read(), "image/png"))?.size) return { ok: false, reason: "write-not-readable" };
 		return { ok: true };
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
@@ -63,74 +67,68 @@ export function writeClipboardImageDataUrl(dataUrl: unknown): ClipboardImageWrit
 }
 
 /** 写纯文本到系统剪贴板。大文本（诊断报告/AI 提示词）必须走主进程，渲染进程直连已在 Electron 38 废弃。 */
-export function writeClipboardText(value: unknown): ClipboardImageWriteResult {
+export async function writeClipboardText(value: unknown): Promise<ClipboardImageWriteResult> {
 	if (typeof value !== "string" || !value) {
 		return { ok: false, reason: "empty-payload" };
 	}
 	try {
-		clipboard.writeText(value);
+		await clipboard.writeText(value);
 		// 写完回读确认：Windows 上剪贴板会被第三方工具抢占，静默失败时用户拿到的是旧内容。
-		return clipboard.readText() === value ? { ok: true } : { ok: false, reason: "verify-mismatch" };
+		return (await clipboard.readText()) === value ? { ok: true } : { ok: false, reason: "verify-mismatch" };
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		return { ok: false, reason: `native-exception:${message}` };
 	}
 }
 
-/**
- * 读取资源管理器「复制文件」的本地路径。
- * 浏览器 ClipboardEvent 通常拿不到 kind=file，粘贴文件引用依赖此 API。
- */
-export function readClipboardFilePaths(): string[] {
+// Electron 45 maps native file lists to text/uri-list. Keep platform fallbacks
+// for clipboard producers exposing only their native format, on the same read.
+async function readFormat(items: readonly ClipboardItem[], format: string): Promise<Blob | undefined> {
+	const item = items.find((candidate) => candidate.types.includes(format));
+	const value = await item?.getType(format);
+	return value instanceof Blob ? value : undefined;
+}
+
+export async function readClipboardFilePaths(): Promise<string[]> {
 	try {
+		const items = await clipboard.read();
+		const uris = await readFormat(items, "text/uri-list");
+		if (uris) {
+			const paths = parseUris(await uris.text());
+			if (paths.length) return paths;
+		}
+		const native = (name: string) => readFormat(items, `electron application/osclipboard;format="${name}"`);
 		if (process.platform === "win32") {
 			try {
-				const drop = clipboard.readBuffer("CF_HDROP");
-				if (drop && drop.length > 0) {
-					const paths = parseCfHdrop(drop);
-					if (paths.length > 0) return paths;
+				const drop = await native("CF_HDROP");
+				if (drop) {
+					const paths = parseCfHdrop(Buffer.from(await drop.arrayBuffer()));
+					if (paths.length) return paths;
 				}
 			} catch {
-				// 部分环境无 CF_HDROP，回退 FileNameW
+				// Some applications only provide FileNameW.
 			}
-			if (clipboard.has("FileNameW")) {
-				const raw = clipboard.readBuffer("FileNameW").toString("ucs2");
-				const path = raw.replace(/\0/g, "").trim();
-				if (path) return [path];
-			}
-			return [];
+			const file = await native("FileNameW");
+			const path =
+				file &&
+				Buffer.from(await file.arrayBuffer())
+					.toString("ucs2")
+					.replace(/\0/g, "")
+					.trim();
+			return path ? [path] : [];
 		}
-
-		if (process.platform === "darwin") {
-			const url = clipboard.read("public.file-url");
-			if (url) {
-				const path = fileUrlToPath(url);
-				return path ? [path] : [];
-			}
-			return [];
-		}
-
-		if (clipboard.has("text/uri-list")) {
-			const text = clipboard.read("text/uri-list");
-			return text
-				.split(/\r?\n/)
-				.map((line) => line.trim())
-				.filter((line) => line.startsWith("file://") && !line.startsWith("#"))
-				.map(fileUrlToPath)
-				.filter(Boolean);
-		}
-		if (clipboard.has("x-special/gnome-copied-files")) {
-			const text = clipboard.read("x-special/gnome-copied-files");
-			return text
-				.split(/\r?\n/)
-				.slice(1)
-				.map((line) => line.trim())
-				.filter((line) => line.startsWith("file://"))
-				.map(fileUrlToPath)
-				.filter(Boolean);
-		}
+		const files = await native(process.platform === "darwin" ? "public.file-url" : "x-special/gnome-copied-files");
+		return files ? parseUris(await files.text()) : [];
 	} catch {
-		// 剪贴板格式不可用时静默失败，回退为普通文本粘贴
+		return [];
 	}
-	return [];
+}
+
+function parseUris(text: string): string[] {
+	return text
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line.startsWith("file://"))
+		.map(fileUrlToPath)
+		.filter(Boolean);
 }
