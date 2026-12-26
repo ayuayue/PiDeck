@@ -1,8 +1,8 @@
 {
-	"version": "1.67.0",
-	"archive": "feishu-sdk-1.67.0.tar.gz",
-	"sha256": "87f8cf340062da9efe4b04098f058dca02ffd42c17f50e7ee629c93f94abe52f",
-	"bytes": 974049,
+	"version": "1.78.0",
+	"archive": "feishu-sdk-1.78.0.tar.gz",
+	"sha256": "27b8d1d4695c1d2bc20fafe03f59fe00205e196537a2b7fb32637884f814d223",
+	"bytes": 1399327,
 	"packages": [
 		"@larksuiteoapi/node-sdk",
 		"@protobufjs/aspromise",
@@ -15,11 +15,13 @@
 		"@protobufjs/pool",
 		"@protobufjs/utf8",
 		"@types/node",
+		"agent-base",
 		"asynckit",
 		"axios",
 		"call-bind-apply-helpers",
 		"call-bound",
 		"combined-stream",
+		"debug",
 		"delayed-stream",
 		"dunder-proto",
 		"es-define-property",
@@ -35,6 +37,7 @@
 		"has-symbols",
 		"has-tostringtag",
 		"hasown",
+		"https-proxy-agent",
 		"lodash.identity",
 		"lodash.merge",
 		"lodash.pickby",
@@ -42,9 +45,9 @@
 		"math-intrinsics",
 		"mime-db",
 		"mime-types",
+		"ms",
 		"object-inspect",
 		"protobufjs",
-		"proxy-from-env",
 		"qs",
 		"side-channel",
 		"side-channel-list",
@@ -53,5 +56,5 @@
 		"undici-types",
 		"ws"
 	],
-	"files": 567
+	"files": 657
 }
