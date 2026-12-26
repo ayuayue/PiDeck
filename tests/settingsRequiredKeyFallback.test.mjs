@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import ts from "typescript";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 /**
  * AppSettings 必填键兜底守卫（稳定性约束 4「向后兼容」的可判定化）：
@@ -9,8 +13,6 @@ import { readFileSync } from "node:fs";
  * 否则升级后该键 = undefined，UI/主进程静默漂移（AGENTS 明令禁止的一类回归）。
  * 可选键（?:）按设计允许缺省，消费侧自行 ?? 兜底。
  */
-const TYPES = readFileSync("src/shared/types/settings.ts", "utf8");
-const REMOTE_TYPES = readFileSync("src/shared/types/webRemoteSettings.ts", "utf8");
 const STORE = readFileSync("src/main/settings/SettingsStore.ts", "utf8");
 // 外网访问族的归一化搬到了独立模块（SettingsStore 只留一行调用），守卫要跟着读那份源码。
 const REMOTE_SANITIZE = readFileSync("src/main/settings/webRemoteSettingsSanitize.ts", "utf8");
@@ -40,17 +42,51 @@ function topLevelKeys(body) {
 	return [...body.matchAll(/^\t([A-Za-z_][A-Za-z0-9_]*)(\?)?:/gm)].map((m) => ({ name: m[1], optional: Boolean(m[2]) }));
 }
 
-/**
- * AppSettings 由 `WebRemoteSettings & { ... }` 组成（外网访问族字段在子契约文件里）：
- * 必填键必须把两段都算上，否则拆文件就等于绕过守卫。
- */
+// 由编译器展开所有交叉类型。拆出下一组设置时不再依赖声明所在的文件和缩进。
 function appSettingsTypeKeys() {
-	return [...topLevelKeys(stripComments(extractBody(TYPES, "export type AppSettings = WebRemoteSettings & {"))), ...topLevelKeys(stripComments(extractBody(REMOTE_TYPES, "export type WebRemoteSettings = {")))];
+	const file = "src/shared/types/settings.ts";
+	const program = ts.createProgram([file], { types: [], noLib: true, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler });
+	const checker = program.getTypeChecker();
+	const declaration = program.getSourceFile(file).statements.find((node) => ts.isTypeAliasDeclaration(node) && node.name.text === "AppSettings");
+	const keys = checker
+		.getTypeAtLocation(declaration)
+		.getProperties()
+		.map((key) => ({ name: key.name, optional: Boolean(key.flags & ts.SymbolFlags.Optional) }));
+	for (const name of ["sessionAutoArchiveEnabled", "chatContentWidthPct", "webServiceEnabled"])
+		assert.ok(
+			keys.some((key) => key.name === name),
+			name,
+		);
+	return keys;
 }
+
+const { createDefaultSessionAutoArchiveSettings } = loadTsCommonJs("src/shared/types/sessionAutoArchive.ts");
+
+test("旧版空配置在隔离目录加载后，所有必填设置都具备实际值", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pideck-settings-fallback-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	writeFileSync(join(root, "settings.json"), "{}");
+	const { SettingsStore } = loadTsCommonJs("src/main/settings/SettingsStore.ts", {
+		stubs: {
+			electron: { app: { getPath: () => root }, BrowserWindow: class {}, Menu: { setApplicationMenu: () => undefined } },
+			"../logging/sharedLogger": { getAppLogger: () => undefined },
+			"../git/gitExecutable": { setConfiguredGitPath: () => undefined },
+		},
+	});
+	const store = new SettingsStore();
+	await store.load();
+	const actual = store.get();
+	const missing = appSettingsTypeKeys().filter(({ name, optional }) => !optional && actual[name] === undefined);
+	assert.deepEqual(missing, []);
+});
 
 test("AppSettings 每个必填键都有 defaultSettings 兜底或 load 归一化显式赋值", () => {
 	const typeKeys = appSettingsTypeKeys();
 	const defaultKeys = new Set(topLevelKeys(stripComments(extractBody(STORE, "const defaultSettings: AppSettings = {"))).map((k) => k.name));
+	const defaults = extractBody(STORE, "const defaultSettings: AppSettings = {");
+	if (stripComments(defaults).includes("...createDefaultSessionAutoArchiveSettings()")) {
+		for (const key of Object.keys(createDefaultSessionAutoArchiveSettings())) defaultKeys.add(key);
+	}
 	// load 路径里的显式归一：this.settings.x = ... 与 this.settings.x ??= ...（惰性生成）；
 	// 外网访问族在独立模块里用 target.x = ... 写回同一份 settings。
 	const normalized = new Set([...STORE.matchAll(/this\.settings\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?\?=|=[^=])/g), ...REMOTE_SANITIZE.matchAll(/target\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?\?=|=[^=])/g)].map((m) => m[1]));

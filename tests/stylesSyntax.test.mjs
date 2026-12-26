@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import test from "node:test";
+import tailwindcss from "@tailwindcss/vite";
 import postcss from "postcss";
 import { build, createLogger, createServer } from "vite";
 import { readRendererStyles } from "./helpers/rendererStyles.mjs";
@@ -30,8 +32,9 @@ test("sidebar canvas logo keeps the main dev dimensions", async () => {
 
 test("renderer stylesheet passes the real Vite CSS pipeline", async () => {
 	const server = await createServer({
-		root: process.cwd(),
+		root: resolve("src/renderer"),
 		configFile: false,
+		plugins: [tailwindcss()],
 		logLevel: "silent",
 		// 只做一次 transformRequest，不需要 HMR；默认 watcher 会 crawl 整个工作区，
 		// 撞上 .alma 下 Portable/Chromium 的锁文件（Cookies）即 EBUSY。
@@ -39,7 +42,7 @@ test("renderer stylesheet passes the real Vite CSS pipeline", async () => {
 	});
 
 	try {
-		const result = await server.transformRequest("/src/renderer/src/styles.css");
+		const result = await server.transformRequest("/src/styles.css");
 		assert.ok(result, "Vite should transform the renderer stylesheet");
 	} finally {
 		await server.close();
@@ -51,14 +54,18 @@ test("renderer stylesheet passes the real Vite CSS pipeline", async () => {
 	logger.warnOnce = logger.warn;
 
 	await build({
-		root: process.cwd(),
+		root: resolve("src/renderer"),
 		configFile: false,
+		plugins: [tailwindcss()],
 		customLogger: logger,
 		build: {
-			minify: "esbuild",
+			cssMinify: "esbuild",
 			write: false,
-			rollupOptions: {
-				input: "src/renderer/src/styles.css",
+			rolldownOptions: {
+				input: resolve("src/renderer/src/styles.css"),
+				// Keep CSS diagnostics independent of host load. Rolldown otherwise emits
+				// plugin timing tables as warnings when Tailwind dominates this CSS-only build.
+				checks: { bundlerTimings: false },
 			},
 		},
 	});
