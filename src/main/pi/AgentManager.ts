@@ -47,7 +47,7 @@ import type { PiCliFlavor } from "./piRpcArgs";
 import { resolveWhitelistSkipCopy } from "./whitelistSkipNotice";
 import { APP_DISPLAY_NAME } from "../utils/appBrand";
 import { isMainWindowFocused, shouldAlertNow } from "../notifications/alertFocusGate";
-import { clampNotificationTitle, showAgentToast, type AgentToastDeps } from "../notifications/agentToast";
+import { clampNotificationTitle, isSystemToastSupported, showAgentToast, type AgentToastDeps } from "../notifications/agentToast";
 import type { PiCompactionOwnership } from "./compactionOwner";
 import { CompactionRunner } from "./compactionRunner";
 import { ProcessReattach } from "./processReattach";
@@ -4426,7 +4426,7 @@ export class AgentManager {
 			if (!settings.askNotificationEnabled) return;
 			// 仅失焦提醒：窗口在前台时用户就在看，不再弹系统通知（设置默认关闭时不生效）
 			if (!shouldAlertNow(settings.alertOnlyWhenUnfocused, isMainWindowFocused(this.getWindow()))) return;
-			if (!Notification.isSupported()) return;
+			if (!isSystemToastSupported({ electronSupported: () => Notification.isSupported() })) return;
 			if (!this.agentToastDeps || this.notifiedAskAgents.has(agentId)) return;
 			this.notifiedAskAgents.add(agentId);
 
@@ -4443,7 +4443,7 @@ export class AgentManager {
 
 	/**
 	 * 会话结束时发送系统通知。
-	 * 仅在设置中启用通知且 Electron Notification 可用时触发，
+	 * 仅在设置中启用通知且系统通知通道可用时触发，
 	 * 通知用户 agent 已完成响应，可以查看结果或继续对话；
 	 * 点击通知会聚焦主窗口并切换到对应会话。
 	 */
@@ -4453,7 +4453,7 @@ export class AgentManager {
 			if (!settings.enableNotifications) return;
 			// 仅失焦提醒：窗口在前台时不弹系统通知（设置默认关闭时不生效）
 			if (!shouldAlertNow(settings.alertOnlyWhenUnfocused, isMainWindowFocused(this.getWindow()))) return;
-			if (!Notification.isSupported()) return;
+			if (!isSystemToastSupported({ electronSupported: () => Notification.isSupported() })) return;
 
 			const body = this.translate("mainNotification.sessionDone", { title: clampNotificationTitle(sessionTitle || APP_DISPLAY_NAME) });
 			// 会话结束时 runtime 一定已绑定会话；跳转目标用 record.id（renderer 按它索引会话），

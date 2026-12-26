@@ -11,7 +11,7 @@ import type { SecurityConfig } from "./security";
 import type { CustomThemeSnapshot } from "../customThemes";
 import { createDefaultSoundAlertSettings, type SoundAlertSettings } from "./soundAlert";
 import type { WebRemoteSettings } from "./webRemoteSettings";
-
+import { createDefaultSessionAutoArchiveSettings, type SessionAutoArchiveSettings } from "./sessionAutoArchive";
 // 外网访问族的字段与枚举在独立子契约里（settings.ts 是存量巨文件，只准降不准升）。
 export { WEB_REMOTE_CLOUDFLARED_PROTOCOLS, type WebRemoteCloudflaredProtocol, type WebRemoteSettings } from "./webRemoteSettings";
 
@@ -155,8 +155,9 @@ export type DisabledExtensionEntry = {
 	source: string;
 };
 
-/** 外网访问（Web 服务 / 隧道 / 组网 / Lite 兼容）字段见 webRemoteSettings.ts。 */
-export type AppSettings = WebRemoteSettings & {
+/** 外网访问与会话自动归档字段见各自子契约。 */
+type AppSettingsMixins = WebRemoteSettings & SessionAutoArchiveSettings;
+export type AppSettings = AppSettingsMixins & {
 	useNativeTitleBar: boolean;
 	showNativeMenu: boolean;
 	sendShortcut: SendShortcutMode;
@@ -1261,7 +1262,6 @@ export function createDefaultAppSettings(): AppSettings {
 		sessionTabMaxWidth: SESSION_TAB_MAX_WIDTH_DEFAULT,
 		maxEditorFileSizeMB: 5,
 		externalEditors: createDefaultExternalEditorSettings(),
-
 		// 桌面宠物默认关闭：关闭后应用与现状完全一致，零回归
 		petEnabled: false,
 		petId: "clawd",
@@ -1279,6 +1279,7 @@ export function createDefaultAppSettings(): AppSettings {
 		idleAgentAutoRelease: true,
 		idleAgentKeepCount: 1,
 		idleAgentTimeoutMin: 5,
+		...createDefaultSessionAutoArchiveSettings(),
 		liteMode: false, // 默认关；开启后由 SettingsStore.get() 叠加覆盖，不改写其余默认值
 		standbyRuntimeEnabled: false,
 		// session-store 读取路径默认开启（条目表落盘后收益已证明，见 docs/archive/plans/session-data-plane-plan.md §8.11）：

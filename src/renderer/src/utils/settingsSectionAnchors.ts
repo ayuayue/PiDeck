@@ -27,6 +27,7 @@ export const SETTINGS_SECTION_ANCHORS = [
 	{ tab: "common", slug: "common-quick-messages-section", labelKey: "settings.quickMessagesSection", keywords: ["快捷消息", "常用语", "预设短语", "quick messages"] },
 	{ tab: "common", slug: "common-reply-actions-section", labelKey: "settings.replyActionsSection", keywords: ["回复快捷操作", "回复动作", "reply actions"] },
 	{ tab: "common", slug: "common-idle-agent", labelKey: "settings.idleAgentSection", keywords: ["闲置 agent", "内存优化", "内存占用", "idle agent", "memory"] },
+	{ tab: "common", slug: "common-session-auto-archive", labelKey: "settings.sessionAutoArchiveSection", keywords: ["自动归档", "会话归档", "清理会话", "auto archive", "session archive"] },
 	{ tab: "common", slug: "common-floating-ball", labelKey: "settings.floatingBallSection", keywords: ["悬浮球", "桌面悬浮", "floating ball"] },
 	{ tab: "common", slug: "common-cua", labelKey: "settings.cuaSection", keywords: ["cua", "桌面操作", "电脑操作", "自动操作", "computer use"] },
 	{ tab: "common", slug: "common-browser-agent", labelKey: "settings.browserAgentSection", keywords: ["浏览器 agent", "浏览器操作", "内置浏览器操作", "网页操作", "browser agent", "browser automation"] },

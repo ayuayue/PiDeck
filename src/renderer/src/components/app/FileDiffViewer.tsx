@@ -1,4 +1,5 @@
 import type { ProjectFileAccessScope, ProjectFileTarget } from "../../../../shared/types";
+import type { UseFileEditorOutput } from "../../hooks/useFileEditor";
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSetAtom, useStore } from "jotai";
 import { t } from "../../i18n";
@@ -82,7 +83,7 @@ export function FileDiffViewer(props: {
 	onCloseTab?: (id: string) => void;
 	/** 双击预览 Tab → 常驻 */
 	onPromotePreviewTab?: (id: string) => void;
-	readContent: (path: string | ProjectFileTarget, maxBytes?: number, scope?: ProjectFileAccessScope) => Promise<string>;
+	readContent: UseFileEditorOutput["readEditorFileContent"];
 	/** 项目文件读取授权；存在时 read/stat/base64 都由主进程限制到该项目根。 */
 	fileAccessScope?: ProjectFileAccessScope;
 	/** 从会话消息 meta 中提取的工具执行前原始内容，优先于 Git HEAD。 */
@@ -91,7 +92,7 @@ export function FileDiffViewer(props: {
 	modifiedContent?: string;
 	/** 读取文件的 Git HEAD 原始内容，供差异模式左侧基准列使用。 */
 	readOriginalContent?: (target?: ProjectFileTarget) => Promise<string>;
-	saveContent?: (path: string | ProjectFileTarget, content: string, scope?: ProjectFileAccessScope, expectedRevision?: string) => Promise<void>;
+	saveContent?: UseFileEditorOutput["saveEditorFileContent"];
 	/**
 	 * 只读 tab 的显式解锁：点击头部「转为可编辑」并二次确认后调用，宿主把该 tab
 	 * 的 allowSave 翻成 true，之后才挂自动保存与 Ctrl+S。
@@ -267,8 +268,9 @@ export function FileDiffViewer(props: {
 				// 修改后内容优先使用会话记录（modifiedContent），历史会话恢复时磁盘可能已变化。
 				const contentPromise = props.modifiedContent !== undefined ? Promise.resolve(props.modifiedContent) : props.readContent(fileAccessPath, maxFileSize, props.fileAccessScope);
 				const originalPromise = isDiffMode && props.originalContent !== undefined ? Promise.resolve(props.originalContent) : isDiffMode && props.readOriginalContent ? props.readOriginalContent(props.fileTarget).catch(() => "") : Promise.resolve("");
-				const [result, originalResult] = await Promise.all([contentPromise, originalPromise]);
+				const [loaded, originalResult] = await Promise.all([contentPromise, originalPromise]);
 				if (!cancelled) {
+					const result = typeof loaded === "string" ? loaded : loaded.content;
 					const largestContentSize = Math.max(result.length, originalResult.length);
 					// Diff 任一侧超过上限都不加载编辑器；删除文件虽右侧为空，左侧仍可能很大。
 					if (largestContentSize > maxFileSize) {
@@ -281,19 +283,16 @@ export function FileDiffViewer(props: {
 						setLoading(false);
 						return;
 					}
+					// 文档与基准一起生效，避免旧摘要迟到或其他预览把当前标签的版本换掉。
+					const revision = typeof loaded === "string" ? await contentRevision(result) : loaded.version;
+					if (cancelled) return;
+					baselineRevisionRef.current = revision;
 					contentRef.current = result;
 					lineSeparatorRef.current = result.includes("\r\n") ? "\r\n" : "\n";
 					setContent(result);
-					// 自动保存基准快照：加载完成即视为「已落盘」状态，避免打开后无改动就触发写盘
 					lastSavedRef.current = result;
-					void contentRevision(result).then((revision) => {
-						if (!cancelled) baselineRevisionRef.current = revision;
-					});
 					setOriginal(originalResult);
-					// 空内容二次校验（仅绝对路径 + 查看/编辑模式）：主进程 readContent 对
-					// ENOENT 返回 ""（为「新建文件」流程保留的语义），死链直接渲染就是
-					// 一片空白。但 AI 回复链接打开的路径必须给明确反馈——已解析成绝对路径
-					// 仍读到空串，大概率是模型给的路径本就不存在；再确认一次并展示错误态。
+					// 本机 ENOENT 也返回空串，二次校验区分空文件和失效链接。
 					let missing = false;
 					if (result === "" && !isDiffMode && (props.fileTarget || /^([A-Za-z]:[\\/]|\/)/.test(props.filePath))) {
 						try {
@@ -376,7 +375,7 @@ export function FileDiffViewer(props: {
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	// 最近一次落盘内容快照：内容未变时跳过保存，避免重复写盘
 	const lastSavedRef = useRef("");
-	// 落盘基准指纹（sha256）：保存时带上它，盘上已被外部改过就拒绝，而不是静默覆盖。
+	// 每个标签独立持有本机内容指纹或远端文档令牌。
 	const baselineRevisionRef = useRef<string | undefined>(undefined);
 	// FileDiffViewer 在切换 Tab 时复用实例；用代数阻止旧文件的异步保存结果污染新 Tab。
 	const saveGenerationRef = useRef(0);
@@ -405,9 +404,10 @@ export function FileDiffViewer(props: {
 						setSaveError(null);
 						return true;
 					}
-					await saveContent(savePath, latest, props.fileAccessScope, baselineRevisionRef.current);
+					const saved = await saveContent(savePath, latest, props.fileAccessScope, baselineRevisionRef.current);
+					const revision = saved?.version ?? (await contentRevision(latest));
 					if (saveGeneration !== saveGenerationRef.current) return false;
-					baselineRevisionRef.current = await contentRevision(latest);
+					baselineRevisionRef.current = revision;
 					lastSavedRef.current = latest;
 				}
 				return false;

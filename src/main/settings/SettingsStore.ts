@@ -8,6 +8,7 @@ import { migrateBrandLogo, sanitizeBrandingPatch } from "./brandingSettings";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../shared/imageGenParams";
 import { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, normalizeSidebarPageSize } from "../../shared/sidebarPaging";
 import { createDefaultExternalEditorSettings, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, TOAST_DURATION_STICKY_MS, normalizeSoundAlertSettings, type AppSettings, type TerminalConfirmCloseMode, type TerminalCursorStyle, type TerminalThemeId } from "../../shared/types";
+import { applySessionAutoArchiveSettingsFromDisk, createDefaultSessionAutoArchiveSettings, sanitizeSessionAutoArchivePatch } from "../../shared/types/sessionAutoArchive";
 import { normalizePinnedSessionIds } from "../../shared/pinnedSessions";
 import { normalizeSessionSortMode } from "../../shared/sessionSort";
 import { normalizeProjectSortMode } from "../../shared/projectSort";
@@ -23,7 +24,7 @@ import { normalizeEnhanceModel } from "../../shared/enhanceModelPreference";
 import { applyEnhanceSystemPromptPatch, sanitizeEnhanceSystemPrompt } from "../../shared/enhanceSystemPrompt";
 import { normalizeQuickMessages } from "../../shared/quickMessages";
 import { sanitizePiCustomPaths } from "../pi/piCustomPaths";
-import { sanitizeOptionalPositiveIntMs, sanitizeOptionalRetryCount } from "./settingsSanitizers";
+import { normalizeProxyList, sanitizeOptionalPositiveIntMs, sanitizeOptionalRetryCount } from "./settingsSanitizers";
 import { applyWebRemoteSettingsFromDisk, sanitizeWebRemoteSettingsPatch } from "./webRemoteSettingsSanitize";
 import { sanitizeCustomThemeSnapshot } from "../../shared/customThemes";
 import { normalizeThemeAppearance } from "../../shared/themeSkinMigration";
@@ -301,6 +302,7 @@ Gitmoji 对应关系：
 	idleAgentAutoRelease: true,
 	idleAgentKeepCount: 1,
 	idleAgentTimeoutMin: 5,
+	...createDefaultSessionAutoArchiveSettings(),
 	// 极简模式默认关。开启后的覆盖不写回这些字段，关掉开关即恢复用户原值。
 	liteMode: false,
 
@@ -683,6 +685,7 @@ export class SettingsStore {
 			this.settings.themeScheduleDarkStart = schedule.darkStart;
 			// 置顶状态只接受稳定、非空的 SessionRecord id；旧设置缺省时自然回落为空。
 			this.settings.pinnedSessionIds = normalizePinnedSessionIds(parsed.pinnedSessionIds);
+			applySessionAutoArchiveSettingsFromDisk(this.settings, parsed);
 			this.settings.sessionSortMode = normalizeSessionSortMode(parsed.sessionSortMode);
 			this.settings.projectSortMode = normalizeProjectSortMode(parsed.projectSortMode);
 			this.settings.acpEnabled = parsed.acpEnabled === true;
@@ -1194,6 +1197,7 @@ export class SettingsStore {
 			const n = Math.floor(Number(safePatch.idleAgentTimeoutMin));
 			safePatch.idleAgentTimeoutMin = Number.isFinite(n) ? Math.min(24 * 60, Math.max(1, n)) : 5;
 		}
+		sanitizeSessionAutoArchivePatch(safePatch);
 		// DSH 手动停止标记来自渲染层，入参不可信：只接受布尔值，非法值不落盘，
 		// 避免脏值把 host 永久锁死在「已停止」态。
 		if ("dshManualStopped" in safePatch && typeof safePatch.dshManualStopped !== "boolean") {
@@ -1493,20 +1497,4 @@ export class SettingsStore {
 
 		await this.save(() => ({ installationType }));
 	}
-}
-
-/**
- * 归一化代理白名单（供应商/模型共用）：过滤非字符串、去空白、去重、保留顺序。
- * 非法值（非数组）一律回落空数组，避免坏数据写入磁盘。
- */
-function normalizeProxyList(raw: unknown): string[] {
-	if (!Array.isArray(raw)) return [];
-	const dedup = new Set<string>();
-	for (const item of raw) {
-		if (typeof item !== "string") continue;
-		const trimmed = item.trim();
-		if (!trimmed) continue;
-		dedup.add(trimmed);
-	}
-	return [...dedup];
 }

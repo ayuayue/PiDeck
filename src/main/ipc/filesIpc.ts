@@ -604,14 +604,10 @@ export function registerFilesIpc({ fileSystemService, projectStore, settingsStor
 		if (typeof input !== "string") {
 			if (scope !== undefined) throw new Error("INVALID_PROJECT_FILE_ACCESS_SCOPE");
 			if (remoteTextTarget(input.projectId)) {
-				if (!remoteFiles?.openText || !remoteFiles.saveText) throw new Error("UNSUPPORTED_PROJECT_LOCATION");
-				// 远端令牌是 main 现签的 32 位身份。渲染层可能带来本机的内容指纹（sha256:…）：那不是远端
-				// 令牌，不能混用——只有 32 位十六进制才当令牌。没有令牌时先取「读到这份内容时」签出的那一枚
-				// （lastTextVersion），最后才退回现读一次；现读会让冲突检测恒成立，别人的改动被静默覆盖。
-				const remoteVersion = revision !== undefined && /^[a-f0-9]{32}$/.test(revision) ? revision : remoteFiles.lastTextVersion?.(event.sender.id, input.projectId, input.relativePath);
-				const version = remoteVersion ?? (await remoteFiles.openText(event.sender.id, input.projectId, input.relativePath)).version;
-				if (typeof version !== "string" || version.length === 0) throw new Error("REMOTE_FILE_VERSION_REQUIRED");
-				await remoteFiles.saveText(event.sender.id, input.projectId, input.relativePath, content, version);
+				if (!remoteFiles?.saveText) throw new Error("UNSUPPORTED_PROJECT_LOCATION");
+				// 只能用编辑该文档时取得的令牌。预览或写前重读可能已读到外部修改，不能替旧编辑更新基准。
+				if (revision === undefined || !/^[a-f0-9]{32}$/.test(revision)) throw new Error("REMOTE_FILE_VERSION_INVALID");
+				await remoteFiles.saveText(event.sender.id, input.projectId, input.relativePath, content, revision);
 				void appLogger.info("file", "Remote project file written", { target: input, bytes: Buffer.byteLength(content, "utf8") });
 				return;
 			}

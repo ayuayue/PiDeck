@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 82c7af6fc138367d1ff38670340a17e2118e5e9ebb248e2067b15d289d5c1d7e（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: d4996cf846a40e8f04807115835e5e76b036d384bed52bdc3a9c1be758444214（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import type { MainProcessTranslationKey } from "./mainProcessCopy";
 
@@ -332,6 +332,7 @@ export const mainProcessZhTW: Record<MainProcessTranslationKey, string> = {
 	"mainNotification.askQuestion": "「{title}」正在詢問：{question}",
 	"mainNotification.automationDone": "定時任務「{name}」執行完成",
 	"mainNotification.automationFailed": "定時任務「{name}」執行失敗：{error}",
+	"mainNotification.open": "開啟",
 	"automation.queuedProjectChanged": "任務在排隊期間更換了關聯專案，本次未執行。請確認專案後重新執行。",
 	"shellMenu.openWithPiDeck": "用 PiDeck 開啟",
 	"shellMenu.quickTask": "使用 PiDeck 發起任務",

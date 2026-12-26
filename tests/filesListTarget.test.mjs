@@ -398,40 +398,51 @@ test("files:list preserves the existing local absolute-directory adapter", async
 	}
 });
 
-test("远端项目的正文读/写走远端文本端口，而不是「不支持」", async () => {
+test("远端正文保存只接受显式令牌，不得用预览或写前重读的版本代替", async () => {
 	const fixture = mkdtempSync(join(tmpdir(), "pideck-files-remote-text-"));
 	const root = join(fixture, "remote-project");
 	mkdirSync(root);
 	const calls = [];
+	const versions = ["a".repeat(32), "b".repeat(32)];
+	let current = 0;
+	let lastRead;
 	const remoteFiles = {
 		openText: async (senderId, projectId, path) => {
 			calls.push({ kind: "open", senderId, projectId, path });
-			return { content: "remote body", version: "0123456789abcdef0123456789abcdef" };
+			lastRead = versions[current];
+			return { content: current === 0 ? "old body" : "external change", version: lastRead };
 		},
+		lastTextVersion: () => lastRead,
 		saveText: async (senderId, projectId, path, content, version) => {
 			calls.push({ kind: "save", senderId, projectId, path, content, version });
+			if (version !== versions[current]) throw new Error("REMOTE_FILE_CHANGED");
 		},
 	};
 	const remote = projectFixture(root, { locator: { kind: "ssh", hostId: "host-1", remotePath: "/home/u/project" } });
 	const { readContentHandler, writeContentHandler } = createFilesIpc(root, remote, remoteFiles);
 	const target = { projectId: "project-1", relativePath: "src/main.ts" };
 	try {
-		assert.equal(await readContentHandler({ sender: { id: 7 } }, target), "remote body");
-		// 不带版本：先读一次拿到远端令牌，再按该令牌写——绝不无版本硬写。
-		await writeContentHandler({ sender: { id: 7 } }, target, "next");
+		const event = { sender: { id: 7 } };
+		const original = await readContentHandler(event, target);
+		assert.equal(original, "old body");
+		const localRevision = "sha256:" + createHash("sha256").update(original).digest("hex");
+		current++;
+		assert.equal(await readContentHandler(event, target), "external change");
+		await assert.rejects(writeContentHandler(event, target, "next", undefined, localRevision), /REMOTE_FILE_VERSION_INVALID/);
+		lastRead = undefined;
+		await assert.rejects(writeContentHandler(event, target, "next"), /REMOTE_FILE_VERSION_INVALID/);
 		assert.deepEqual(
 			calls.map((call) => call.kind),
-			["open", "open", "save"],
+			["open", "open"],
 		);
-		assert.equal(calls[2].version, "0123456789abcdef0123456789abcdef");
-		// 带版本：直接写，不再多读一次。
+		// 显式版本交由服务校验，过期版本的冲突不能被吞掉。
 		calls.length = 0;
-		await writeContentHandler({ sender: { id: 7 } }, target, "again", undefined, "fedcba9876543210fedcba9876543210");
+		await assert.rejects(writeContentHandler(event, target, "next", undefined, versions[0]), /REMOTE_FILE_CHANGED/);
+		await writeContentHandler(event, target, "again", undefined, versions[1]);
 		assert.deepEqual(
-			calls.map((call) => call.kind),
-			["save"],
+			calls.map((call) => call.version),
+			versions,
 		);
-		assert.equal(calls[0].version, "fedcba9876543210fedcba9876543210");
 	} finally {
 		rmSync(fixture, { recursive: true, force: true });
 	}

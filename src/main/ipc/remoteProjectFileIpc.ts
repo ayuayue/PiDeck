@@ -18,12 +18,6 @@ import { isUncertainWrite } from "../remote/RemoteProjectWriteFacts";
 export type RemoteProjectTextPort = {
 	openText(senderId: number, projectId: string, path: string): Promise<{ content: string; version?: string }>;
 	saveText(senderId: number, projectId: string, path: string, content: string, version: string): Promise<void>;
-	/**
-	 * 最近一次 `openText` 签出的令牌：中央编辑器保存时用它，而不是现读一次再写。
-	 * 写前再 openText 拿到的是**当下**磁盘内容的令牌，冲突检测恒成立——别人的改动被静默覆盖；
-	 * 所以令牌留在 main（它不出进程），抽屉与中央栏共用同一条安全边界。
-	 */
-	lastTextVersion?(senderId: number, projectId: string, path: string): string | undefined;
 	/** 远端二进制读（图片/PDF/Office/压缩包预览）：裸 base64，超限抛 `FILE_TOO_LARGE:size:max`。 */
 	readBase64?(senderId: number, projectId: string, path: string, maxBytes: number): Promise<string>;
 };
@@ -50,13 +44,6 @@ export function registerRemoteProjectFileIpc(input: {
 		},
 	});
 	const senders = new Set<number>();
-	/** 中央编辑器最近一次读到的远端令牌（按发送方分组，随 sender 销毁清空）。 */
-	const openTokens = new Map<string, string>();
-	const tokenKey = (senderId: number, projectId: string, path: string) => `${senderId}\u0000${projectId}\u0000${path}`;
-	function rememberToken(senderId: number, projectId: string, relative: string, token: string | undefined): void {
-		if (typeof token === "string" && token.length > 0) openTokens.set(tokenKey(senderId, projectId, relative), token);
-		else openTokens.delete(tokenKey(senderId, projectId, relative));
-	}
 	/** 端口方法共用的路径校验：回收站是文件面的保留命名空间，文本读/写与二进制读一律拒绝（§4.3）。 */
 	function portPath(path: string): string {
 		const relative = validateRemoteProjectTextPath(path);
@@ -73,7 +60,6 @@ export function registerRemoteProjectFileIpc(input: {
 			sender.once("destroyed", () => {
 				files.releaseSender(sender.id);
 				senders.delete(sender.id);
-				for (const key of openTokens.keys()) if (key.startsWith(`${sender.id}\u0000`)) openTokens.delete(key);
 			});
 		}
 		return { senderId: sender.id, projectId, relative: path };
@@ -113,20 +99,13 @@ export function registerRemoteProjectFileIpc(input: {
 				}
 			}),
 	);
-	// 中央编辑器这条路走同一个服务实例：令牌表、正文上限、事实失效钩子都只有一份。
+	// 普通预览不持有编辑器的保存基准，文档令牌由每个编辑器自行传回。
 	return {
-		openText: async (senderId, projectId, path) => {
-			const relative = portPath(path);
-			const opened = await files.open(senderId, projectId, relative);
-			rememberToken(senderId, projectId, relative, opened.version);
-			return opened;
-		},
-		lastTextVersion: (senderId, projectId, path) => openTokens.get(tokenKey(senderId, projectId, path)),
+		openText: async (senderId, projectId, path) => files.open(senderId, projectId, portPath(path)),
 		readBase64: (senderId, projectId, path, maxBytes) => files.readBase64(senderId, projectId, portPath(path), maxBytes),
 		saveText: async (senderId, projectId, path, content, version) => {
 			const relative = portPath(path);
-			const saved = await files.save(senderId, projectId, relative, content, version);
-			rememberToken(senderId, projectId, relative, saved.version);
+			await files.save(senderId, projectId, relative, content, version);
 			input.afterWrite?.(projectId, [relative]);
 		},
 	};

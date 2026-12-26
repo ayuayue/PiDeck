@@ -18,6 +18,7 @@ import { VoiceTranscriptionSettingsSection } from "./VoiceTranscriptionSettingsS
 import { QuickTaskMenuSetting } from "./QuickTaskMenuSetting";
 import { QuickMessagesSetting } from "./QuickMessagesSetting";
 import { ReplyActionsSetting } from "./ReplyActionsSetting";
+import { SessionAutoArchiveSection } from "./SessionAutoArchiveSection";
 
 type CommonTabProps = {
 	draft: AppSettings;
@@ -453,6 +454,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 				</SettingRow>
 			</SettingsSection>
 
+			<SessionAutoArchiveSection draft={draft} updateDraft={updateDraft} isDirty={isDirty} />
 			{/* 悬浮球：主窗口可隐藏为屏幕角落的 64px 常驻小圆点，点开展开小任务浮窗/工作台 */}
 			<SettingsSection id="settings-section-common-floating-ball" title={t("settings.floatingBallSection")} description={t("settings.floatingBallSectionDesc")}>
 				<SettingSwitchRow

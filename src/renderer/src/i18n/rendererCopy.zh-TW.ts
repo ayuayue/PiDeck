@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: c658a2bfe3bbd13ad873b9a79f73addf768315ce4dd18314d2fc4f5c90f4a69a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 42118d1ca9f08c9d31079c68ec72a7a056889c2d57b6603f30e5dcb1653360ec（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2678,6 +2678,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.notionHint": "Notion 官方遠端服務：語義搜尋工作區、用 Markdown 讀寫頁面。OAuth 授權後自動沿用帳號權限。",
 	"config.mcp.catalog.taskade": "Taskade",
 	"config.mcp.catalog.taskadeHint": "Taskade 官方遠端服務：專案、任務、AI 智慧體與自動化的讀寫。儲存後在狀態區點「登入」完成授權。",
+	"config.mcp.catalog.roam": "Roam Virtual Office",
+	"config.mcp.catalog.roamHint": "Roam 官方遠端服務：會議、轉寫與聊天的搜尋和讀取，日曆檢視與訊息傳送。儲存後在狀態區點「登入」完成授權；Roam 管理員可能需要先批准連線。",
 	"config.mcp.catalog.questionpunk": "QuestionPunk",
 	"config.mcp.catalog.questionpunkHint": "QuestionPunk 官方遠端服務：建立、編輯問卷與 AI 訪談，讀取回答與報告。語音訪談、高階 AI 模型、AI 虛擬受訪者測試和 AI 分析會消耗積分。",
 	"config.mcp.catalog.baizhi": "百智雲 Agent 工具包",
@@ -6028,6 +6030,18 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.idleAgentTimeoutMin": "閒置判定時長",
 	"settings.idleAgentTimeoutMinDesc": "Agent 連續閒置超過該時長才可被釋放；當前正在檢視的會話即使閒置超時也不會釋放（範圍 1-1440 分鐘）",
 	"settings.idleAgentTimeoutUnit": "分鐘",
+	"settings.sessionAutoArchiveSection": "會話自動歸檔",
+	"settings.sessionAutoArchiveSectionDesc": "定期將長期未活動的本機 Pi 會話移入歸檔區（不刪除記錄，可隨時在歸檔列表恢復）；僅在啟動後與每日低頻檢查，跳過執行中、開啟中和父子仍活躍的會話。",
+	"settings.sessionAutoArchiveEnabled": "自動歸檔閒置會話",
+	"settings.sessionAutoArchiveEnabledDesc": "預設關閉。開啟後不會強停任何執行中的 Agent；仍在執行的會話會跳過，待釋放或關閉後的下一輪檢查再歸檔。",
+	"settings.sessionAutoArchiveOlderThanDays": "未活動閾值",
+	"settings.sessionAutoArchiveOlderThanDaysDesc": "按會話最後更新時間（及其子會話最晚更新時間）判定，超過該天數且無活躍程序時自動歸檔。",
+	"settings.sessionAutoArchivePresetDays": "{days} 天",
+	"settings.sessionAutoArchiveCustom": "自定義",
+	"settings.sessionAutoArchiveDaysUnit": "天",
+	"settings.sessionAutoArchiveDaysInvalid": "請輸入 {min}–{max} 之間的整數，當前已回退預設值 {fallback} 天。",
+	"settings.sessionAutoArchiveExcludePinned": "跳過置頂會話",
+	"settings.sessionAutoArchiveExcludePinnedDesc": "開啟後，置頂的會話（及其所在父子會話樹）不會被自動歸檔。",
 	"settings.standbyRuntimeEnabled": "新會話預熱（standby 程序池）",
 	"settings.standbyRuntimeEnabledDesc": "空閒時預先啟動一個已就緒的 Pi 程序（約 300MB 記憶體，3 分鐘未使用自動回收），新建會話啟用近即時；關閉可省記憶體，但新建會話需等待數秒啟動",
 	"cua.approval.title": "CUA 操作審批",
