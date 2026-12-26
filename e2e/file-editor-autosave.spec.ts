@@ -34,7 +34,7 @@ test("markdown 预览转源码后自动保存，Ctrl+S 立即落盘", async ({ w
 	await toggle.click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
-	await window.getByTestId("drawer-rail-files").click();
+	await window.getByTestId("drawer-launcher-files").click();
 	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
 
 	const refreshButton = drawer.getByRole("button", { name: /刷新/ }).first();

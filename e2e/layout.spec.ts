@@ -41,8 +41,12 @@ test("layout: drawer open/switch", async ({ window }) => {
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 5000 });
 
-	// 切换 tab：点击当前未选中的 tab，aria-selected 随之移动；
-	// 注意点击已激活 tab 会关闭抽屉（toggle 语义），不能乱点。
+	// 启动台初始没有标签；先按用户路径打开两个面板，再检查切换。
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
+	await window.getByTestId("drawer-rail-add").click();
+	await window.getByTestId("drawer-launcher-browser").click();
+	await expect(window.getByTestId("drawer-rail-browser")).toHaveAttribute("aria-selected", "true");
 	const rail = window.locator(".drawer-activity-rail");
 	const tabs = rail.locator("[role='tab']");
 	const count = await tabs.count();

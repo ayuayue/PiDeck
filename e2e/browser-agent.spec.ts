@@ -87,9 +87,7 @@ test("browser agent end-to-end: register, snapshot, click and wait over a real w
 		await openFirstSession(window);
 		await window.locator(".header-drawer-toggle").first().click();
 		await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true");
-		await window.getByRole("button", { name: "添加常驻面板" }).click();
-		await window.getByRole("menuitemcheckbox", { name: "内置浏览器" }).click();
-		await window.keyboard.press("Escape");
+		await window.getByTestId("drawer-launcher-browser").click();
 		const browserRail = window.getByTestId("drawer-rail-browser");
 		await expect(browserRail).toBeVisible();
 		await browserRail.click();

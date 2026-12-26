@@ -48,12 +48,9 @@ async function openSeededSession(window: import("@playwright/test").Page) {
 	await expect(window.locator(".detail-drawer").first()).toHaveAttribute("data-open", "true", { timeout: 5000 });
 }
 
-/** 用活动栏「+」把分支面板加进常驻并打开。 */
+/** 从右栏启动台打开分支面板。 */
 async function openBranchPanel(window: import("@playwright/test").Page) {
-	await window.getByRole("button", { name: "添加常驻面板" }).click();
-	// 勾选只把面板加进常驻栏（不自动切过去，便于一次加多个）；要打开还得点活动栏按钮。
-	await window.getByRole("menuitemcheckbox", { name: "分支" }).click();
-	await window.getByTestId("drawer-rail-branchTree").click();
+	await window.getByTestId("drawer-launcher-branchTree").click();
 	await expect(window.getByTestId("drawer-rail-branchTree")).toHaveAttribute("aria-selected", "true", { timeout: 5000 });
 }
 
@@ -100,7 +97,7 @@ test("branch panel folds assistant steps, indents only at branch points and clos
 
 	// X 关掉当前打开的分支面板（不只是取消常驻）
 	const railTab = window.getByTestId("drawer-rail-branchTree");
-	await window.locator('div.group:has([data-testid="drawer-rail-branchTree"]) .drawer-rail-remove').first().click();
+	await window.getByTestId("drawer-rail-close-branchTree").click();
 	await expect(window.locator(".detail-drawer").first()).toHaveAttribute("data-open", "false", { timeout: 5000 });
 	await expect(railTab).toHaveCount(0);
 });
