@@ -89,6 +89,7 @@ export interface UiMessage {
   // 服务端可能到 assistant_end 才给出正式 id；保留已挂载行的展开状态。
   renderKey?: string;
   images?: ChatImage[];
+  imageCount?: number;
   kind: "user" | "assistant" | "notice";
   text?: string;
   blocks?: MessageBlock[];
@@ -181,6 +182,7 @@ export interface Workbench {
   historyStart: Signal<number>;
   historyLoadingMore: Signal<boolean>;
   loadEarlier: () => Promise<void>;
+  readImages: (message: UiMessage) => Promise<ChatImage[] | null>;
   draft: Signal<string>;
   images: () => ChatImage[];
   setImages: (images: ChatImage[]) => void;
@@ -403,6 +405,7 @@ function toUiMessage(item: HistoryItem): UiMessage {
     id: item.id,
     kind: item.kind,
     text: item.text,
+    imageCount: item.imageCount,
     timestamp: item.timestamp,
     tone: item.tone,
   };
@@ -2932,6 +2935,27 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     })();
   }
 
+  // 同一消息的预览、重新编辑可共用在途读取；收起缩略图后不在时间线常驻原图。
+  const imageReads = new WeakMap<UiMessage, Promise<ChatImage[] | null>>();
+  function readImages(message: UiMessage): Promise<ChatImage[] | null> {
+    const pending = imageReads.get(message);
+    if (pending) return pending;
+    const id = selectedSessionId();
+    const seq = historySeq;
+    const current = () => seq === historySeq && selectedSessionId() === id && timeline().includes(message);
+    if (!id || !current() || !message.imageCount) return Promise.resolve(null);
+    const request = api.messageImages(id, message.id).then((items) => {
+      if (!current()) return null;
+      if (items.length !== message.imageCount) throw new Error("图片数量已变化，请重新打开会话");
+      return items;
+    }).catch((error) => {
+      if (current()) showToast(`读取图片失败：${errorMessage(error)}`, "danger");
+      return null;
+    }).finally(() => imageReads.delete(message));
+    imageReads.set(message, request);
+    return request;
+  }
+
   async function loadEarlier() {
     if (historyLoadingMore() || !historyHasMore()) return;
     const session = selectedSession();
@@ -3324,6 +3348,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historyStart,
     historyLoadingMore,
     loadEarlier,
+    readImages,
     draft,
     images,
     setImages,

@@ -1,9 +1,17 @@
 import { mount, signal, Text, View } from "nsh";
+import { coreApi } from "../ui/api";
 import { Timeline } from "../ui/Timeline";
 import { LIGHT } from "../ui/theme";
 import { createWorkbench, type UiMessage } from "../ui/workbench";
 
-const wb = createWorkbench();
+const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
+const wb = createWorkbench({
+  ...coreApi,
+  async messageImages(_sessionId, messageId) {
+    if (messageId === "history-image") return [{ type: "image", mimeType: "image/png", data: png }];
+    throw new Error("unavailable");
+  },
+});
 const match = signal<string | null>(null);
 const rows = (from: number, count: number): UiMessage[] =>
   Array.from({ length: count }, (_, i) => ({ id: `${from + i}`, kind: "user", text: `消息 ${from + i}` }));
@@ -27,6 +35,16 @@ function fail(notice: boolean) {
 
 const actions = {
   fail: () => fail(false),
+  historyImages: () => {
+    wb.selectedSessionId.set("s1");
+    wb.draft.set("");
+    wb.setImages([]);
+    wb.timeline.set([
+      ...rows(1, 2),
+      { id: "history-image", kind: "user", text: "看图", imageCount: 1 },
+      { id: "error", kind: "assistant", errorMessage: "回答中断", blocks: [{ type: "text", text: "部分回复" }] },
+    ]);
+  },
   notice: () => fail(true),
   lock: () => readOnly.set(!readOnly()),
   busy: () => wb.chat.streaming.set(!wb.chat.streaming()),
@@ -55,6 +73,7 @@ function Preview() {
         <Timeline wb={wb} p={LIGHT} activeMatchId={match} readOnly={readOnly()} />
       </View>
       <Text testID="draft">{wb.draft()}</Text>
+      <Text testID="images">{String(wb.images().length)}</Text>
     </View>
   );
 }

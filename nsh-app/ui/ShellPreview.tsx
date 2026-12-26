@@ -1229,6 +1229,7 @@ const api: PideckApi = {
     };
     return { ok: true, sessionId: newId, projectId, filePath: newFile, title, forkedFrom: messageId };
   },
+  messageImages: async () => { throw new Error("预览会话没有图片附件"); },
   history: async (filePath, _limit, _archivePath, beforeIndex) => {
     const res = historyByFile[filePath];
     if (!res) throw new Error(`fixture 中没有历史：${filePath}`);

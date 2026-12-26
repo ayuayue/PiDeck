@@ -867,7 +867,14 @@ fn collect_export_payload(root: &Path, state_dir: &Path, session_id: &str) -> Re
     } else {
         return Err("当前会话没有可导出的历史记录".to_owned());
     };
-    let items = value.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut items = value.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    for item in &mut items {
+        let count = item["imageCount"].as_u64().unwrap_or(0);
+        if count > 0 {
+            let text = item["text"].as_str().unwrap_or_default();
+            item["text"] = json!(format!("{text}\n[图片 ×{count}]").trim_start_matches('\n'));
+        }
+    }
     let truncated = value.get("hasMore").and_then(Value::as_bool).unwrap_or(false);
     Ok(ExportPayload { session, items, truncated })
 }
@@ -1201,6 +1208,15 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "index.rebuild" => {
             let status = index::rebuild(root, state_dir);
             serde_json::to_string(&status).map_err(|e| format!("序列化索引状态失败: {e}"))
+        }
+        "sessions.messageImages" => {
+            let session_id = payload["sessionId"].as_str().unwrap_or_default();
+            let message_id = payload["messageId"].as_str().unwrap_or_default();
+            let session = find_session_any(root, state_dir, session_id)?;
+            if session.backend != "pi" || session.file_path.trim().is_empty() {
+                return Err("仅支持查看本地 pi 会话图片".into());
+            }
+            Ok(Value::Array(history::read_message_images(&session.file_path, message_id)?).to_string())
         }
         "sessions.history" => {
             let limit = payload.get("limit").and_then(Value::as_u64).map(|n| n as usize);

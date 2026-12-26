@@ -79,6 +79,21 @@ test("失败提示仅在可编辑且空闲时提供重新编辑，后续消息�
   expect(app.texts("id:draft")).toContain("未发送的草稿");
 });
 
+test("历史图片点开后读取，可预览并重新编辑带图消息", async () => {
+  const app = await preview();
+  await app.press("label:historyImages");
+  expect(app.shows("label:查看历史图片 1 张")).toBe(true);
+  expect(app.shows("label:查看图片 1")).toBe(false);
+  await app.press("label:查看历史图片 1 张");
+  await app.waitFor("label:查看图片 1");
+  await app.press("label:查看图片 1");
+  await app.waitFor("label:关闭图片预览");
+  await app.press("label:关闭图片预览");
+  await app.press("label:重新编辑");
+  await app.waitUntil(() => app.texts("id:draft").join("") === "看图");
+  expect(app.texts("id:images")).toContain("1");
+});
+
 test("代码块只复制代码，不包含正文或 Markdown 围栏", async () => {
   const app = await preview();
   await app.press("label:done");

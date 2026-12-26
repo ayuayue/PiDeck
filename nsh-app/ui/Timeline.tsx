@@ -22,7 +22,7 @@ import {
   Terminal,
   Wrench,
 } from "nsh-icon-lucide";
-import type { MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import type { ChatImage, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration } from "./theme";
 import type { UiMessage, Workbench } from "./workbench";
@@ -724,8 +724,43 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
 
 const reeditLabel = "重新编辑";
 
+// 历史图片按需读取：未点开时只显示数量，不把原图塞进时间线或草稿。
+function HistoryImages(props: { wb: Workbench; p: Palette; message: () => UiMessage }) {
+  const p = props.p;
+  const items = signal<ChatImage[] | null>(null);
+  const loading = signal(false);
+  const load = async () => {
+    if (loading()) return;
+    loading.set(true);
+    const res = await props.wb.readImages(props.message());
+    loading.set(false);
+    if (res) items.set(res);
+  };
+  return (
+    <If when={!!items()} else={
+      <View
+        role="button"
+        accessible
+        accessibilityLabel={"查看历史图片 " + (props.message().imageCount ?? 0) + " 张"}
+        tooltip={tip(p, "点开后读取原图")}
+        onPress={() => void load()}
+        style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: p.ash, opacity: loading() ? 0.6 : 1 }}
+        hoverStyle={{ backgroundColor: p.ashHover }}
+        activeStyle={{ backgroundColor: p.ashActive }}
+      >
+        <Text style={{ fontSize: 12, lineHeight: 17, color: p.inkStrong }}>
+          {loading() ? "正在读取图片…" : "查看图片 · " + (props.message().imageCount ?? 0) + " 张"}
+        </Text>
+      </View>
+    }>
+      {() => <ChatImages p={p} images={items() ?? []} />}
+    </If>
+  );
+}
+
 function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean }) {
   const { wb, p } = props;
+  const reediting = signal(false);
   const request = computed(() => {
     const items = wb.timeline();
     const last = items[items.length - 1];
@@ -738,6 +773,22 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
     }
     return null;
   });
+  const fill = async (item: UiMessage) => {
+    let attached = item.images ?? [];
+    if (!attached.length && item.imageCount) {
+      reediting.set(true);
+      const res = await wb.readImages(item);
+      reediting.set(false);
+      if (!res) return;
+      if (wb.draft() || wb.images().length) {
+        wb.showToast("草稿已修改，未回填原消息", "info");
+        return;
+      }
+      attached = res;
+    }
+    wb.draft.set(item.text ?? "");
+    wb.setImages(attached);
+  };
   return (
     <If when={!!request()}>
       {() => (
@@ -745,18 +796,16 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
           role="button"
           accessible
           accessibilityLabel={reeditLabel}
+          tooltip={tip(p, reediting() ? "正在读取图片…" : "把这条消息放回输入框")}
           onPress={() => {
             const item = request();
-            if (item) {
-              wb.draft.set(item.text ?? "");
-              wb.setImages(item.images ?? []);
-            }
+            if (item && !reediting()) void fill(item);
           }}
-          style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: p.ash }}
+          style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: p.ash, opacity: reediting() ? 0.6 : 1 }}
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Text style={{ fontSize: 12, lineHeight: 17, color: p.inkStrong }}>{reeditLabel}</Text>
+          <Text style={{ fontSize: 12, lineHeight: 17, color: p.inkStrong }}>{reediting() ? "正在读取图片…" : reeditLabel}</Text>
         </View>
       )}
     </If>
@@ -959,6 +1008,9 @@ export function Timeline(props: {
                           >
                             <If when={!!message().images?.length}>
                               {() => <ChatImages p={p} images={message().images ?? []} />}
+                            </If>
+                            <If when={!message().images?.length && !!message().imageCount}>
+                              {() => <HistoryImages wb={wb} p={p} message={message} />}
                             </If>
                             <If when={!!message().text}>
                               <Text

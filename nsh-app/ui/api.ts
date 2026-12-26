@@ -194,6 +194,7 @@ export type MessageBlock = TextBlock | ThinkingBlock | ToolBlock;
 
 export interface HistoryItem {
   id: string;
+  imageCount?: number;
   kind: "user" | "assistant" | "notice";
   text?: string;
   blocks?: MessageBlock[];
@@ -545,6 +546,7 @@ export interface PideckApi {
   exportSessionHtml(sessionId: string): Promise<SessionExportResponse>;
   exportSessionMarkdown(sessionId: string): Promise<SessionExportResponse>;
   forkSession(sessionId: string, messageId: string): Promise<SessionForkResponse>;
+  messageImages(sessionId: string, messageId: string): Promise<ChatImage[]>;
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
@@ -647,6 +649,7 @@ export const coreApi: PideckApi = {
   exportSessionHtml: (sessionId) => request<SessionExportResponse>("sessions.exportHtml", { sessionId }),
   exportSessionMarkdown: (sessionId) => request<SessionExportResponse>("sessions.exportMarkdown", { sessionId }),
   forkSession: (sessionId, messageId) => request<SessionForkResponse>("sessions.fork", { sessionId, messageId }),
+  messageImages: (sessionId, messageId) => request<ChatImage[]>("sessions.messageImages", { sessionId, messageId }),
   history: (filePath, limit, archivePath, beforeIndex) =>
     request<HistoryResponse>("sessions.history", {
       filePath,

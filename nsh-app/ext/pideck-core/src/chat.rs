@@ -892,12 +892,10 @@ pub fn state() -> Result<Value, String> {
 }
 
 fn make_prompt(body: &Value, model: Option<&Value>) -> Result<Value, String> {
-    use base64::prelude::*;
-    const MIB: usize = 1024 * 1024;
     let message = body["message"].as_str().unwrap_or_default().trim();
     let images = match body.get("images") {
         None => &[][..],
-        Some(Value::Array(items)) if items.len() <= 4 => items.as_slice(),
+        Some(Value::Array(items)) => items.as_slice(),
         _ => return Err("每条消息最多添加 4 张图片".into()),
     };
     let mut prompt = json!({"type": "prompt", "message": message});
@@ -913,9 +911,19 @@ fn make_prompt(body: &Value, model: Option<&Value>) -> Result<Value, String> {
     if message.starts_with('/') {
         return Err("斜杠命令不能携带图片".into());
     }
+    prompt["images"] = Value::Array(checked_images(images.iter())?);
+    Ok(prompt)
+}
+
+pub(crate) fn checked_images<'a>(images: impl Iterator<Item = &'a Value>) -> Result<Vec<Value>, String> {
+    use base64::prelude::*;
+    const MIB: usize = 1024 * 1024;
     let mut total = 0;
     let mut checked = Vec::new();
     for image in images {
+        if checked.len() >= 4 {
+            return Err("每条消息最多添加 4 张图片".into());
+        }
         let data = image["data"].as_str().unwrap_or_default();
         if data.len() > (4 * MIB).div_ceil(3) * 4 {
             return Err("单张图片不能超过 4 MiB".into());
@@ -937,8 +945,7 @@ fn make_prompt(body: &Value, model: Option<&Value>) -> Result<Value, String> {
         }
         checked.push(json!({"type": "image", "data": data, "mimeType": mime}));
     }
-    prompt["images"] = Value::Array(checked);
-    Ok(prompt)
+    Ok(checked)
 }
 
 pub fn send(body: &Value) -> Result<Value, String> {

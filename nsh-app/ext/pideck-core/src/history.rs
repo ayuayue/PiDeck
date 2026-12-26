@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -6,14 +7,14 @@ use serde_json::{Value, json};
 const MAX_ITEMS: usize = 240;
 const TOOL_PREVIEW_CHARS: usize = 4000;
 
-fn text_of_content(content: &Value) -> String {
+fn text_of_content(content: &Value, markers: bool) -> String {
     match content {
         Value::String(text) => text.clone(),
         Value::Array(blocks) => blocks
             .iter()
             .filter_map(|block| match block.get("type").and_then(Value::as_str) {
                 Some("text") => block.get("text").and_then(Value::as_str).map(str::to_owned),
-                Some("image") => Some("[图片]".to_owned()),
+                Some("image") if markers => Some("[图片]".to_owned()),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -79,11 +80,10 @@ fn normalize_assistant_blocks(message: &Value) -> Vec<Value> {
     blocks
 }
 
-#[derive(Debug, Clone)]
-struct RawEntry {
-    id: String,
-    parent_id: Option<String>,
-    value: Value,
+struct SessionBranch {
+    session_id: String,
+    cwd: String,
+    messages: Vec<Value>,
 }
 
 /// 按绝对索引从活动分支中切出一页：`before_index` 为空时取最后一页，
@@ -97,73 +97,105 @@ fn page_items(items: Vec<Value>, max_items: Option<usize>, before_index: Option<
     (items[start..end].to_vec(), start, has_more)
 }
 
+// 普通分页只留图片块类型；显式点开才为指定消息保留数据。两条路径共用分支和编辑投影。
+fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBranch, String> {
+    let path = Path::new(file_path);
+    if file_path.trim().is_empty() || !path.is_file() {
+        return Err(format!("会话文件不存在：{file_path}"));
+    }
+    let file = std::fs::File::open(path).map_err(|e| format!("读取会话文件失败：{e}"))?;
+    let mut reader = BufReader::new(file);
+    let mut session_id = String::new();
+    let mut cwd = String::new();
+    let mut entries = HashMap::new();
+    let mut leaf = None;
+    let mut line = Vec::new();
+    const LINE_LIMIT: u64 = 64 * 1024 * 1024;
+    loop {
+        line.clear();
+        let size = reader.by_ref().take(LINE_LIMIT + 1).read_until(b'\n', &mut line)
+            .map_err(|e| format!("读取会话文件失败：{e}"))?;
+        if size == 0 { break; }
+        if size as u64 > LINE_LIMIT { return Err("会话单行超过 64 MiB，无法安全读取".into()); }
+        let Ok(mut value) = serde_json::from_slice::<Value>(&line) else { continue };
+        let Some(id) = value["id"].as_str().map(str::to_owned) else { continue };
+        if value["type"] == "session" {
+            session_id = id;
+            cwd = value["cwd"].as_str().unwrap_or_default().to_owned();
+            continue;
+        }
+        let edit = value["type"] == "context_edit";
+        let target = if edit { value["targetId"].as_str() } else { Some(id.as_str()) };
+        if image_target.is_none() || target != image_target {
+            let field = if edit { "replacement" } else { "message" };
+            if let Some(blocks) = value.get_mut(field).and_then(|v| v.get_mut("content")).and_then(Value::as_array_mut) {
+                for block in blocks.iter_mut().filter(|b| b["type"] == "image") {
+                    *block = json!({"type":"image"});
+                }
+            }
+        }
+        leaf = Some(id.clone());
+        entries.insert(id, value);
+    }
+
+    // 倒序只采纳最近一次有效编辑。逐条移出索引也避免坏文件的 parentId 环重复显示。
+    let mut messages = Vec::new();
+    let mut edits = HashMap::new();
+    while let Some(mut entry) = leaf.and_then(|id| entries.remove(&id)) {
+        leaf = entry["parentId"].as_str().map(str::to_owned);
+        match entry["type"].as_str() {
+            Some("context_edit") => {
+                let Some(target) = entry["targetId"].as_str().map(str::to_owned) else { continue };
+                match entry.get_mut("replacement") {
+                    Some(Value::Null) => { edits.entry(target).or_insert(None); }
+                    Some(replacement) if replacement["content"].is_array() || replacement["content"].is_string() => {
+                        edits.entry(target).or_insert_with(|| Some(replacement["content"].take()));
+                    }
+                    _ => {}
+                }
+            }
+            Some("message") => {
+                if let Some(edit) = edits.remove(entry["id"].as_str().unwrap_or_default()) {
+                    let Some(content) = edit else { continue };
+                    if !entry["message"].is_object() { continue; }
+                    entry["message"]["content"] = content;
+                }
+                messages.push(entry);
+            }
+            Some("compaction") => messages.push(entry),
+            _ => {}
+        }
+    }
+    messages.reverse();
+    Ok(SessionBranch { session_id, cwd, messages })
+}
+
+fn image_blocks(content: &Value) -> impl Iterator<Item = &Value> {
+    content.as_array().into_iter().flatten().filter(|block| block["type"] == "image")
+}
+
+pub fn read_message_images(file_path: &str, message_id: &str) -> Result<Vec<Value>, String> {
+    if message_id.trim().is_empty() { return Err("缺少 messageId".into()); }
+    let branch = read_branch(file_path, Some(message_id))?;
+    let entry = branch.messages.iter().find(|entry| {
+        entry["id"] == message_id && entry["type"] == "message" && entry["message"]["role"] == "user"
+    }).ok_or("当前分支未找到该用户消息")?;
+    let images = crate::chat::checked_images(image_blocks(&entry["message"]["content"]))?;
+    if images.is_empty() { return Err("消息中没有可读取的图片".into()); }
+    Ok(images)
+}
+
 /// 读取 pi 会话 JSONL，沿 parentId 链还原当前活动分支并投影为界面时间线。
 pub fn read_session_history(
     file_path: &str,
     max_items: Option<usize>,
     before_index: Option<usize>,
 ) -> Result<Value, String> {
-    let path = Path::new(file_path);
-    if file_path.trim().is_empty() || !path.is_file() {
-        return Err(format!("会话文件不存在：{file_path}"));
-    }
-    let raw = std::fs::read_to_string(path).map_err(|e| format!("读取会话文件失败：{e}"))?;
-
-    let mut session_id = String::new();
-    let mut cwd = String::new();
-    let mut entries: Vec<RawEntry> = Vec::new();
-    for line in raw.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        match value.get("type").and_then(Value::as_str) {
-            Some("session") => {
-                session_id = value.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
-                cwd = value.get("cwd").and_then(Value::as_str).unwrap_or_default().to_owned();
-            }
-            _ => {
-                let Some(id) = value.get("id").and_then(Value::as_str) else {
-                    continue;
-                };
-                entries.push(RawEntry {
-                    id: id.to_owned(),
-                    parent_id: value.get("parentId").and_then(Value::as_str).map(str::to_owned),
-                    value,
-                });
-            }
-        }
-    }
-
-    // 沿最后一条 entry 的 parentId 回溯活动分支；父链断开时退回全量顺序。
-    let by_id: HashMap<&str, &RawEntry> = entries.iter().map(|e| (e.id.as_str(), e)).collect();
-    let mut branch: Vec<&RawEntry> = Vec::new();
-    if let Some(last) = entries.last() {
-        let mut cursor = Some(last.id.as_str());
-        let mut guard = 0usize;
-        while let Some(id) = cursor {
-            guard += 1;
-            if guard > entries.len() + 2 {
-                break;
-            }
-            let Some(entry) = by_id.get(id) else { break };
-            branch.push(entry);
-            cursor = entry.parent_id.as_deref();
-        }
-        branch.reverse();
-    }
-    if branch.is_empty() {
-        branch = entries.iter().collect();
-    }
-
+    let SessionBranch { session_id, cwd, messages } = read_branch(file_path, None)?;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
 
-    for entry in branch {
-        let value = &entry.value;
+    for value in &messages {
         match value.get("type").and_then(Value::as_str) {
             Some("message") => {
                 let Some(message) = value.get("message") else { continue };
@@ -171,13 +203,16 @@ pub fn read_session_history(
                 let timestamp = value.get("timestamp").cloned().unwrap_or(Value::Null);
                 match role {
                     "user" => {
-                        let text = text_of_content(message.get("content").unwrap_or(&Value::Null));
-                        if text.trim().is_empty() {
+                        let content = &message["content"];
+                        let text = text_of_content(content, false);
+                        let image_count = image_blocks(content).count();
+                        if image_count == 0 && text.trim().is_empty() {
                             continue;
                         }
                         items.push(json!({
                             "kind": "user",
-                            "id": entry.id,
+                            "id": value["id"],
+                            "imageCount": image_count,
                             "text": text,
                             "timestamp": timestamp,
                         }));
@@ -196,7 +231,7 @@ pub fn read_session_history(
                         }
                         items.push(json!({
                             "kind": "assistant",
-                            "id": entry.id,
+                            "id": value["id"],
                             "blocks": blocks,
                             "timestamp": timestamp,
                             "stopReason": message.get("stopReason").cloned().unwrap_or(Value::Null),
@@ -206,7 +241,7 @@ pub fn read_session_history(
                     }
                     "toolResult" => {
                         let tool_call_id = message.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-                        let preview = truncate_chars(&text_of_content(message.get("content").unwrap_or(&Value::Null)), TOOL_PREVIEW_CHARS);
+                        let preview = truncate_chars(&text_of_content(&message["content"], true), TOOL_PREVIEW_CHARS);
                         let is_error = message.get("isError").and_then(Value::as_bool).unwrap_or(false);
                         if let Some((_, index)) = assistant_tool_index.iter().rev().find(|(id, _)| id == tool_call_id) {
                             if let Some(blocks) = items[*index].get_mut("blocks").and_then(Value::as_array_mut) {
@@ -228,7 +263,7 @@ pub fn read_session_history(
             Some("compaction") => {
                 items.push(json!({
                     "kind": "notice",
-                    "id": entry.id,
+                    "id": value["id"],
                     "text": "上下文已压缩",
                     "timestamp": value.get("timestamp").cloned().unwrap_or(Value::Null),
                 }));
@@ -401,6 +436,36 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-{}", std::process::id(), name));
         fs::create_dir_all(&dir).unwrap();
         dir.join("session.jsonl")
+    }
+
+    #[test]
+    fn history_images_follow_visible_edits_and_never_enter_pages() {
+        let file = temp_file("images");
+        let path = file.to_str().unwrap();
+        let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
+        let image = json!({"type":"image","mimeType":"image/png","data":data});
+        let user = |id: &str, parent: &str| json!({"type":"message","id":id,"parentId":parent,
+            "message":{"role":"user","content":[image]}});
+        let lines = [
+            user("first", ""), user("side", "first"), user("removed", "first"), user("edited", "removed"),
+            json!({"type":"context_edit","id":"delete","parentId":"edited","targetId":"removed","replacement":null}),
+            json!({"type":"context_edit","id":"edit","parentId":"delete","targetId":"edited",
+                "replacement":{"content":[{"type":"text","text":"保留 [图片]"},image,image]}}),
+            json!({"type":"message","id":"bad","parentId":"edit","message":{"role":"user",
+                "content":[{"type":"image","mimeType":"image/png","data":"bad"}]}}),
+        ];
+        fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        let page = read_session_history(path, Some(2), Some(2)).unwrap();
+        assert_eq!(page["total"], 3);
+        assert!(!page.to_string().contains(data));
+        assert_eq!(page["items"][0]["text"], "");
+        assert_eq!(page["items"][0]["imageCount"], 1);
+        assert_eq!(page["items"][1]["text"], "保留 [图片]");
+        assert_eq!(page["items"][1]["imageCount"], 2);
+        assert_eq!(read_message_images(path, "edited").unwrap(), vec![image.clone(), image]);
+        for id in ["side", "removed", "bad", "missing", ""] {
+            assert!(read_message_images(path, id).is_err());
+        }
     }
 
     #[test]
