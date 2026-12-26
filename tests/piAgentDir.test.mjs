@@ -125,5 +125,5 @@ test("本机技能导入允许用户主目录以外的显式 Pi 配置目录", a
 		"node:os": { ...os, homedir: () => separateHome },
 	});
 
-	assert.equal(await new SkillManager().resolveImportLocationPath("pi-global"), realpathSync(skills));
+	assert.equal(realpathSync.native(await new SkillManager().resolveImportLocationPath("pi-global")), realpathSync.native(skills));
 });

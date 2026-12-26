@@ -32,6 +32,7 @@ function loadEditorDetector(fsStub, platform = "win32") {
 		require: (name) => {
 			if (name === "node:fs/promises") return fsStub;
 			if (name === "node:path") return winPath;
+			if (name === "./raiseEditorWindow") return { raiseEditorWindow: () => assert.fail("detection must not raise a window") };
 			if (name === "node:child_process") {
 				return {
 					// 假 reg 进程：spawn 后立刻模拟进程结束（无输出），

@@ -82,3 +82,38 @@ test("appearance theme switch applies data-appearance and bundled accent", async
 	await expect(window.locator("html")).toHaveAttribute("data-palette", "fresh-green");
 	await expect(window.locator("html")).toHaveAttribute("data-accent", "green");
 });
+
+// 保存后同时检查 Electron 的菜单和可见布局，不能只看草稿开关。
+test("聊天布局与桌面菜单同次保存后生效，切换极简模式不丢失选择", async ({ window, app }) => {
+	test.setTimeout(150_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
+	const roles = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.map((item) => item.role?.toLowerCase()) ?? []);
+	expect(await roles()).toEqual([]);
+	const modal = window.locator(".settings-modal");
+	const toggle = (name: string) => modal.locator("#settings-section-appearance-" + name).getByRole("switch");
+	const open = async () => {
+		await openSettings(window);
+		await modal.getByText("外观设置", { exact: true }).first().click();
+	};
+	for (const enabled of [true, false]) {
+		await open();
+		for (const [key, value] of [
+			["native-menu", enabled],
+			["scroll-on-send", !enabled],
+			["session-status-placement", enabled],
+			["sidebar-scrollbar", !enabled],
+			["lite-mode", enabled],
+		] as const) {
+			const row = toggle(key);
+			await expect(row).toHaveCount(1);
+			expect(await row.isChecked(), key).toBe(!value);
+			await row.click();
+			await expect.poll(() => row.isChecked()).toBe(value);
+		}
+		await modal.getByRole("button", { name: "保存", exact: true }).click();
+		await expect.poll(roles).toEqual(enabled ? expect.arrayContaining(["editmenu"]) : []);
+		await expect(window.locator("html")).toHaveAttribute("data-sidebar-scrollbar", enabled ? "off" : "on");
+		await modal.getByRole("button", { name: "关闭", exact: true }).first().click();
+		await expect(modal).toHaveCount(0);
+	}
+});

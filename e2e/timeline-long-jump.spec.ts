@@ -9,7 +9,7 @@ async function geometry(window: Page, turn: number) {
 		const view = timeline.getBoundingClientRect();
 		const row = Array.from(timeline.querySelectorAll<HTMLElement>("article.user-turn")).find((node) => node.textContent?.includes("checkpoint-" + index + ":"));
 		const rect = row?.getBoundingClientRect();
-		const mounted = Array.from(timeline.querySelectorAll<HTMLElement>("[data-virtual-run-id], [data-solid-run-id]"));
+		const mounted = Array.from(timeline.querySelectorAll<HTMLElement>("[data-timeline-row-id]"));
 		return {
 			offset: rect ? rect.top - view.top : null,
 			height: rect?.height ?? 0,

@@ -337,8 +337,8 @@ test("直发契约：overrideText 不消费草稿/附件，也不清空或回填
 	assert.match(source, /const rawDraft = overrideText \?\?/);
 	assert.match(source, /keepDraft \? \[\] :/);
 	// 清空/回填都要被 keepDraft 挡住
-	assert.match(source, /function clearComposerSnapshot\(targetSessionId: string, keepDraft: boolean\) \{\s*if \(keepDraft\) return;/);
-	assert.match(source, /function restoreRejectedPrompt\([\s\S]{0,120}?keepDraft: boolean[\s\S]{0,120}?\) \{\s*if \(keepDraft\) return;/);
+	assert.match(source, /function clearComposerSnapshot\(targetSessionId: string,\s*keepDraft: boolean,[^{}]+\)\s*\{\s*if\s*\(!keepDraft\)\s*clearSnapshot\(targetSessionId,/);
+	assert.match(source, /function restoreRejectedPrompt\([^{}]+\)\s*\{\s*if\s*\(!keepDraft\)\s*restoreRejectedSnapshot\(targetSessionId,/);
 });
 
 test("弹框：清单来自配置文件（useQuickMessages），不再订阅 settings 快照", () => {

@@ -212,7 +212,8 @@ async function wheel(window: Page, deltaY: number, steps = 24) {
 	}
 }
 async function expectTail(window: Page) {
-	await expect(window.locator("[data-solid-run-id] .turn-row")).toHaveCount(3);
+	await expect(window.locator("[data-flat-timeline-viewport]")).toHaveAttribute("data-timeline-following", "true");
+	await expect(window.locator("[data-timeline-row-id]").last()).toBeInViewport();
 	await expect.poll(async () => Math.abs((await geometry(window)).dist)).toBeLessThanOrEqual(2);
 }
 
@@ -254,19 +255,19 @@ test("go-bottom survives shrink clamp; real browsing still expands and relocks",
 
 	// ── 活动 run 内容收缩（clamp scrollTop 上移）：不得误扩窗或弹出按钮 ──
 	await composer.click();
-	await composer.fill("SLOWDRIP THINK TOOL 活动运行中的收缩回归");
+	await composer.fill("SLOWDRIP THINK TOOL 活动运行中的收缩回归 " + "stream ".repeat(32));
 	await window.keyboard.press("Enter");
-	await expect(window.getByRole("button", { name: "停止", exact: true })).toBeVisible({ timeout: 10_000 });
+	await expect(window.getByRole("button", { name: "停止回答", exact: true })).toBeVisible({ timeout: 10_000 });
 	await expect(window.locator(".message-timeline")).toContainText("Mock 回复：「SLOWDRIP", {
 		timeout: 25_000,
 	});
 	// 不追加 steer：当前版本将它作为新一轮，改变了收缩样本。
 	await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setBounds({ width: 1280, height: 1170 }));
 	const activeFitted = await fitNearTopBottom(app, window);
-	await expect(window.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+	await expect(window.getByRole("button", { name: "停止回答", exact: true })).toBeVisible();
 	expect(activeFitted.maxTop).toBeLessThan(activeFitted.expandThreshold);
 	await pulseShrink(window, 180);
-	await expect(window.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+	await expect(window.getByRole("button", { name: "停止回答", exact: true })).toBeVisible();
 	await expectTail(window);
 	await expect(bottomButton(window), "active shrink clamp must not re-show the go-bottom button").toHaveCount(0);
 	const afterShrink = await geometry(window);
@@ -275,7 +276,7 @@ test("go-bottom survives shrink clamp; real browsing still expands and relocks",
 	// 流式弹簧滞后 ~36px 时，1px 触控板抖动不得逃逸（commit 56dc1d90 回归）。
 	const jitter = await onePixelNudgeDuringLag(window, 36);
 	expect(jitter.buttonVisible, "1px up-nudge during stream lag must not escape follow").toBe(false);
-	await expect(window.getByRole("button", { name: "停止", exact: true })).toBeVisible();
+	await expect(window.getByRole("button", { name: "停止回答", exact: true })).toBeVisible();
 
 	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", {
 		timeout: 40_000,

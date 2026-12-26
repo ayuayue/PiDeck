@@ -83,6 +83,8 @@ function createDeferred() {
 
 function createSendHarness(initial = {}) {
 	const atoms = {
+		...loadTsCommonJs("src/renderer/src/atoms/browser-annotation-atoms.ts"),
+		currentSessionIdAtom: {},
 		sessionDraftByIdAtom: {},
 		sessionAttachmentsByIdAtom: {},
 		sessionQuotesByIdAtom: {},
@@ -114,6 +116,8 @@ function createSendHarness(initial = {}) {
 	};
 	const state = new Map([
 		[atoms.sessionDraftByIdAtom, { ...(initial.drafts ?? {}) }],
+		[atoms.currentSessionIdAtom, initial.sessionId ?? null],
+		[atoms.activeBrowserAnnotationsAtom, { tabId: null, url: "", items: [] }],
 		[atoms.sessionAttachmentsByIdAtom, { ...(initial.attachments ?? {}) }],
 		[atoms.sessionQuotesByIdAtom, { ...(initial.quotes ?? {}) }],
 		[atoms.sessionComposerModeByIdAtom, { ...(initial.modes ?? {}) }],
@@ -378,7 +382,12 @@ test("Composer identity is session-only and send snapshots address the captured 
 	assert.match(source, /store\.get\(sessionDraftByIdAtom\)\[sourceSessionId\]/);
 	assert.match(source, /store\.get\(sessionAttachmentsByIdAtom\)\[sourceSessionId\]/);
 	assert.match(source, /options\.ensureSessionId\s*\? await options\.ensureSessionId\(sourceSessionId\)/);
-	assert.doesNotMatch(source, /currentSessionIdAtom|selectedSessionId|getComposerText|liveDraftsRef|runtimeAgentId\?:/);
+	// The selected session gates browser annotations only; it cannot select the draft or delivery destination.
+	assert.match(source, /const activeBrowserSession\s*=\s*store\.get\(currentSessionIdAtom\);/);
+	assert.match(source, /activeBrowserSession\s*===\s*sourceSessionId\)\s*\?\s*getUsableBrowserAnnotations/);
+	assert.equal(source.match(/\bactiveBrowserSession\b/g)?.length, 3);
+	assert.equal(source.match(/\bcurrentSessionIdAtom\b/g)?.length, 2);
+	assert.doesNotMatch(source, /selectedSessionId|getComposerText|liveDraftsRef|runtimeAgentId\?:/);
 	assert.doesNotMatch(source, /setActiveAgentId/);
 });
 
@@ -389,10 +398,10 @@ test("A/B switching cannot clear or restore the other Session draft", () => {
 	assert.match(source, /clearComposerSnapshot\(sessionId, keepDraft\)/);
 	// 拒绝恢复用原始草稿（rawDraft，含引用 token）：保留 chip 形态供用户修改重发；
 	// unknown 快照仍存展开后文本（已实际投递的内容）
-	assert.match(source, /restoreRejectedPrompt\(\s*sessionId\s*,\s*keepDraft\s*,\s*rawDraft\s*,\s*imageSnapshot\s*,\s*quoteMap\s*\)/);
-	assert.match(source, /restoreRejectedSnapshot\(\s*targetSessionId\s*,\s*message\s*,\s*imageSnapshot\s*,\s*quoteSnapshot\s*\)/);
+	assert.match(source, /restoreRejectedPrompt\(\s*sessionId\s*,\s*keepDraft\s*,\s*rawDraft\s*,\s*originalImages\s*,\s*quoteMap\s*,\s*restoreAnns\s*\)/);
+	assert.match(source, /restoreRejectedSnapshot\(\s*targetSessionId\s*,\s*message\s*,\s*imageSnapshot\s*,\s*quoteSnapshot\s*,\s*onRestore\s*\)/);
 	// 输入框临时 UI（↑ 历史、DOM 草稿镜像）同样必须留 keepDraft 出口，否则直发会把用户草稿镜像置空
-	assert.match(source, /function resetComposerEphemeralUi\(keepDraft: boolean\) \{\s*if \(keepDraft\) return;/);
+	assert.match(source, /function resetComposerEphemeralUi\(keepDraft: boolean\)\s*\{\s*if\s*\(!keepDraft\)\s*options\.resetComposerUi/);
 	assert.equal(source.match(/options\.resetComposerUi\?\.\(\)/g)?.length, 1, "resetComposerUi 必须统一走 resetComposerEphemeralUi 收口");
 	assert.match(source, /setDraft\(\{\s*sessionId: targetSessionId/);
 	assert.match(source, /setAttachments\(\{\s*sessionId: targetSessionId/);
@@ -912,5 +921,5 @@ test("quote tokens expand at the send entry before any snapshot is published", (
 	// 审计定稿：读取草稿后立即展开（乐观缓存/队列/历史全部消费展开后文本），
 	// 且「只有引用没有正文」在发送前被拦截
 	assert.match(source, /expandQuoteTokens\(rawDraft, \(id\) => quoteMap\?\.\[id\]\)/);
-	assert.match(source, /!stripQuoteTokens\(rawDraft\)\.trim\(\) && !imageSnapshot/);
+	assert.match(source, /!stripQuoteTokens\(rawDraft\)\.trim\(\) && !originalImages && pendingAnns\.length === 0/);
 });

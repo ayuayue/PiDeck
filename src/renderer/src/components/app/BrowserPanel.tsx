@@ -142,7 +142,9 @@ export function BrowserPanel(props: {
 	const [tabs, setTabs] = useState<TabEntry[]>(() => [...moduleState.tabs]);
 	const [activeTabId, setActiveTabId] = useState<string | null>(() => moduleState.activeTabId);
 	const [url, setUrl] = useState(initialTab.url);
-	const [inputValue, setInputValue] = useState(() => displayInputUrl(initialTab.url));
+	// 地址栏草稿和页面实际地址不是同一个值。初始 about:blank 的通知可以晚于首次输入。
+	const [addressDraft, setAddressDraft] = useState<string | null>(null);
+	const inputValue = addressDraft ?? displayInputUrl(url);
 	const [canGoBack, setCanGoBack] = useState(false);
 	const [canGoForward, setCanGoForward] = useState(false);
 	const [isLoading, setIsLoading] = useState(false);
@@ -183,7 +185,7 @@ export function BrowserPanel(props: {
 			if (!wv?.isConnected || !webviewReadyRef.current) return;
 			applyDeviceUserAgent(wv, nextDevice);
 			setUrl(targetUrl);
-			setInputValue(displayInputUrl(targetUrl));
+			setAddressDraft(null);
 			// loadURL 返回 Promise；切 tab、刷新或连续跳转会让旧请求以 ERR_ABORTED reject。
 			// 这里必须在 webview 边界消费该可预期取消，否则会触发 renderer unhandledrejection。
 			void wv.loadURL(targetUrl).catch((error: unknown) => {
@@ -220,7 +222,6 @@ export function BrowserPanel(props: {
 			// 导航成功即清除错误页（重试/新导航生效）
 			setLoadError(null);
 			setUrl(nextUrl);
-			setInputValue(displayInputUrl(nextUrl));
 			updateNavigationState();
 			updateActiveTab({ url: nextUrl });
 		};
@@ -229,7 +230,6 @@ export function BrowserPanel(props: {
 			if (!evt.isMainFrame) return;
 			setLoadError(null);
 			setUrl(evt.url);
-			setInputValue(displayInputUrl(evt.url));
 			updateActiveTab({ url: evt.url });
 		};
 		const onDidStartLoading = () => setIsLoading(true);
@@ -325,6 +325,7 @@ export function BrowserPanel(props: {
 			// 复用外部导航的 pendingNavigate 队列：就绪后自动补导航（e2e 实测单次回车不可靠）。
 			const wv = webviewRef.current;
 			if (!wv?.isConnected || !webviewReadyRef.current) {
+				setAddressDraft(null);
 				pendingNavigateUrl = finalUrl;
 				pendingNavigateListener?.();
 				return;
@@ -438,6 +439,10 @@ export function BrowserPanel(props: {
 
 	const handleKeyDown = useCallback(
 		(event: React.KeyboardEvent) => {
+			if (event.key === "Escape") {
+				setAddressDraft(null);
+				return;
+			}
 			if (event.key !== "Enter") return;
 			event.preventDefault();
 			navigate();
@@ -480,9 +485,10 @@ export function BrowserPanel(props: {
 					<Input
 						ref={urlInputRef}
 						type="text"
-						className="h-6 w-full border-0 bg-transparent px-0 text-[12.5px] text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus-visible:border-0 focus-visible:ring-0"
+						className="h-6 w-full border-0 bg-transparent px-0 text-control text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus-visible:border-0 focus-visible:ring-0"
 						value={inputValue}
-						onChange={(event) => setInputValue(event.target.value)}
+						onChange={(event) => setAddressDraft(event.target.value)}
+						onBlur={() => setAddressDraft(null)}
 						onKeyDown={handleKeyDown}
 						onFocus={(event) => event.target.select()}
 						placeholder={browserHtmlPreviewFileName(url) ?? t("browser.urlPlaceholder")}

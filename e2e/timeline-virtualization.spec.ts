@@ -1,5 +1,6 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { test, expect } from "./mock-pi-fixture";
+import { sendLongTurn } from "./send-long-turn";
 
 /**
  * 历史轮虚拟化（#401）的真机契约。
@@ -8,16 +9,11 @@ import { test, expect } from "./mock-pi-fixture";
  * 才能验的三件事：
  * 1. 扩窗到阈值以上后只挂视口附近的轮，虚拟区靠估值撑总高（不是退化成实挂全部）；
  * 2. 无用户输入时视口内容不漂移，连续上滚后旧行被回收；
- * 3. 「显示更早」插页与会话恢复落位期间，钉住的行保持在原偏移（±28px，与既有
- *    session-scroll-anchor.spec.ts 同一容差）。
+ * 3. 调整窗口或关闭多选后，钉住的行保持在原偏移，额外位移小于 1 CSS px。
  *
  * mock pi 实际发送 15 轮，每轮 120 行，覆盖从实时尾部进入虚拟历史的过程。
- *
- * known limitations（本轮未重构，登记在此；与 VirtualRunList 顶部注释同源）：
- * - solid 期（多选导出 / 锚点恢复 / 挂起跳转）整表真实渲染，turn 窗口轮数无上限：长历史上
- *   打开多选可能一次挂出全部已加载轮（回到 #213 治理前的全量挂载形态）；
- * - solid 与虚拟分支的 DOM 层级不同，同一 id 的行在切换时会被卸载重建，行内局部展开态
- *   （过程组批次计数、组内滚动位置）随之重置。
+ * The flat viewport owns all rows. The compatibility renderer is used
+ * only during an explicit image capture, not while browsing the picker.
  */
 const TURN_COUNT = 15;
 
@@ -43,25 +39,12 @@ async function openFreshSession(window: Page) {
 
 const turnLabel = (index: number) => `轮次-${String(index).padStart(2, "0")}`;
 
-/** 发一轮 LONG（120 行正文）：mock 流完 + 发送按钮回到空闲才算本轮结束。 */
-async function sendLongTurn(window: Page, index: number) {
-	const composer = window.locator(".composer .rich-input");
-	await composer.click();
-	await composer.fill(`LONG ${turnLabel(index)}`);
-	await window.getByRole("button", { name: "发送", exact: true }).click();
-	const turn = window.locator("article.user-turn", { hasText: turnLabel(index) });
-	await expect(turn).toHaveCount(1, { timeout: 20000 });
-	// 首次握手期间发送按钮也可能显示空闲。不能把上一轮的回复当作本轮已完成。
-	await expect(turn.locator("xpath=ancestor::*[@data-solid-run-id][1]/following-sibling::*[1]").locator(".assistant-text")).toContainText("第 120 行", { timeout: 30000 });
-	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", { timeout: 30_000 });
-}
-
 async function buildHistory(window: Page, mode: "long" | "short" = "long", turns = TURN_COUNT) {
 	const composer = await openFreshSession(window);
 	await expect(composer).toHaveAttribute("contenteditable", "true");
 	for (let index = 1; index <= turns; index += 1) {
 		if (mode === "long") {
-			await sendLongTurn(window, index);
+			await sendLongTurn(window, turnLabel(index));
 			continue;
 		}
 		await composer.click();
@@ -88,15 +71,15 @@ async function expandIntoVirtualRegion(window: Page) {
 	for (let attempt = 0; attempt < 20; attempt++) {
 		await window.mouse.wheel(0, -600);
 		await window.waitForTimeout(150);
-		const count = await window.locator("[data-virtual-run-id]").count();
+		const count = await window.locator("[data-timeline-row-id]").count();
 		if (count > 0) return count;
 	}
-	return window.locator("[data-virtual-run-id]").count();
+	return window.locator("[data-timeline-row-id]").count();
 }
 async function virtualStats(window: Page) {
 	return window.locator(".message-timeline").evaluate((timeline) => {
-		const rows = Array.from(timeline.querySelectorAll<HTMLElement>("[data-virtual-run-id]"));
-		const container = rows[0]?.parentElement ?? null;
+		const rows = Array.from(timeline.querySelectorAll<HTMLElement>("[data-timeline-row-id], [data-virtual-run-id]"));
+		const container = rows[0]?.closest("[data-flat-timeline-rows]") ?? rows[0]?.parentElement ?? null;
 		const mountedHeight = rows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
 		return {
 			virtualRows: rows.length,
@@ -117,22 +100,22 @@ async function placeAtMiddle(window: Page, ratio = 0.35) {
 		timeline.dispatchEvent(new Event("scroll", { bubbles: true }));
 		const viewport = timeline.getBoundingClientRect();
 		const middle = viewport.top + viewport.height / 2;
-		const rows = Array.from(timeline.querySelectorAll<HTMLElement>("[data-virtual-run-id]"));
+		const rows = Array.from(timeline.querySelectorAll<HTMLElement>("[data-timeline-row-id], [data-virtual-run-id]"));
 		// 长回答的行高可能超过一屏：取「覆盖视口中线」的那一行，而不是要求完整可见。
 		for (const row of rows) {
 			const rect = row.getBoundingClientRect();
 			if (rect.top <= middle && rect.bottom >= middle) {
-				return { id: row.dataset.virtualRunId ?? "", top: rect.top - viewport.top };
+				return { id: row.dataset.timelineRowId ?? row.dataset.virtualRunId ?? "", top: rect.top - viewport.top };
 			}
 		}
 		const first = rows[0];
-		return first ? { id: first.dataset.virtualRunId ?? "", top: first.getBoundingClientRect().top - viewport.top } : null;
+		return first ? { id: first.dataset.timelineRowId ?? first.dataset.virtualRunId ?? "", top: first.getBoundingClientRect().top - viewport.top } : null;
 	}, ratio);
 }
 
 async function rowOffset(window: Page, id: string): Promise<number> {
 	return window.locator(".message-timeline").evaluate((timeline, runId) => {
-		const row = timeline.querySelector<HTMLElement>(`[data-virtual-run-id="${runId}"], [data-solid-run-id="${runId}"]`);
+		const row = timeline.querySelector<HTMLElement>(`[data-timeline-row-id="${CSS.escape(runId)}"], [data-virtual-run-id="${CSS.escape(runId)}"], [data-solid-run-id="${CSS.escape(runId)}"]`);
 		if (!row) return Number.NaN;
 		return row.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
 	}, id);
@@ -145,13 +128,13 @@ test("expanded history mounts viewport rows only, not every turn", async ({ app,
 	const virtualRows = await expandIntoVirtualRegion(window);
 	expect(virtualRows).toBeGreaterThan(0);
 
-	// 停到中部再量：视口附近只挂少量行，尾部 3 轮始终真实渲染。
+	// 停到中部再量：视口附近只挂少量行，尾部也服从相同挂载预算。
 	await placeAtMiddle(window);
 	await window.waitForTimeout(600);
 	const stats = await virtualStats(window);
-	// 尾部真实区的「行」条目不等于轮数：每轮含 user 气泡 + agent-run（尾部 3 轮 ≈ 6 条）。
-	expect(stats.solidRows).toBeGreaterThanOrEqual(3);
-	expect(stats.solidRows).toBeLessThanOrEqual(8);
+	// 单视口没有常驻尾部。
+	expect(stats.solidRows).toBe(0);
+	await expect(window.locator("[data-flat-timeline-viewport]")).toHaveCount(1);
 	expect(stats.virtualRows).toBeGreaterThan(0);
 	expect(stats.virtualRows).toBeLessThanOrEqual(10);
 	// 虚拟区容器高度必须显著高于「已挂载行高度 + 一屏」：剩余高度由估值撑起，
@@ -192,7 +175,7 @@ test("scrolling the virtualized history stays put and recycles earlier rows", as
 	await window.waitForTimeout(300);
 	const after = await virtualStats(window);
 	expect(after.virtualRows).toBeLessThanOrEqual(10);
-	expect(await window.locator(`[data-virtual-run-id="${pinned.id}"]`).count()).toBe(0);
+	expect(await window.locator("[data-timeline-row-id]").evaluateAll((nodes, id) => nodes.some((el) => el.getAttribute("data-timeline-row-id") === id), pinned.id)).toBe(false);
 });
 
 test("resizing a virtualized history keeps the pinned row at the same viewport offset", async ({ app, window }) => {
@@ -217,7 +200,7 @@ test("resizing a virtualized history keeps the pinned row at the same viewport o
 
 	const after = await rowOffset(window, pinned.id);
 	expect(Number.isNaN(after)).toBe(false);
-	expect(Math.abs(after - pinned.top)).toBeLessThanOrEqual(28);
+	expect(Math.abs(after - pinned.top)).toBeLessThan(1);
 });
 
 test("returning to the live edge and back keeps the virtual region usable", async ({ app, window }) => {
@@ -265,6 +248,18 @@ test("closing multi-select keeps a row scrolled outside the turn window", async 
 		await window.waitForTimeout(60);
 	}
 	await window.waitForTimeout(600);
+	// A long answer can fill the entire paint window. Scroll until the
+	// real user action is mounted, rather than depending on a permanent tail.
+	await expect
+		.poll(
+			async () => {
+				if (await timeline.locator(".user-turn-action-btn").count()) return true;
+				await window.mouse.wheel(0, -270);
+				return false;
+			},
+			{ intervals: [60], timeout: 15000 },
+		)
+		.toBe(true);
 
 	// 多选入口是 user-turn 上的「多选分享」按钮（hover 才显形）。DOM click 不会滚动，
 	// 所以取第一个有尺寸的按钮即可（不要求落在视口内，避免长回答跨屏时找不到）。
@@ -281,8 +276,7 @@ test("closing multi-select keeps a row scrolled outside the turn window", async 
 	await expect(dialog).toBeVisible({ timeout: 10_000 });
 	await window.waitForTimeout(600);
 
-	// 多选打开时 runs 仍是全量（只是走虚拟化）：滚到「当前 turn 窗口之外」再关。
-	// 若 retain 失效，displayRuns 会缩回尾部 3 轮，这一行消失 → rowOffset 返回 NaN，用例变红。
+	// Move the same viewport while the dialog is open; closing cannot reset that position.
 	await placeAtMiddle(window, 0.08);
 	await window.waitForTimeout(800);
 	const pinned = await placeAtMiddle(window, 0.08);
@@ -296,7 +290,7 @@ test("closing multi-select keeps a row scrolled outside the turn window", async 
 	await window.waitForTimeout(1200);
 	const after = await rowOffset(window, pinned.id);
 	expect(Number.isNaN(after)).toBe(false);
-	expect(Math.abs(after - pinned.top)).toBeLessThanOrEqual(28);
+	expect(Math.abs(after - pinned.top)).toBeLessThan(1);
 	const stats = await virtualStats(window);
 	expect(stats.virtualRows).toBeGreaterThan(0);
 });
@@ -324,7 +318,7 @@ test("entryId reveal brings a virtual-region row back into view", async ({ app, 
 		const row = element.querySelector<HTMLElement>("article.user-turn[data-message-id]");
 		// 会话 id 必须取时间线内部的持有者：文档里别处的 data-session-id 可能是条目 id，
 		// 与 props.sessionId 不等会让监听端把请求存成「跨会话待重放」，永不落地。
-		const holder = element.querySelector<HTMLElement>("[data-session-id]");
+		const holder = element.closest<HTMLElement>("[data-session-id]") ?? element.querySelector<HTMLElement>("[data-session-id]");
 		return { id: row?.dataset.messageId ?? "", sessionId: holder?.dataset.sessionId ?? "" };
 	});
 	expect(early.id).not.toBe("");
@@ -381,7 +375,7 @@ test("entryId reveal for another session does not steal the viewport", async ({ 
 	await window.waitForTimeout(400);
 	const early = await timeline.evaluate((element) => {
 		const row = element.querySelector<HTMLElement>("article.user-turn[data-message-id]");
-		const holder = element.querySelector<HTMLElement>("[data-session-id]");
+		const holder = element.closest<HTMLElement>("[data-session-id]") ?? element.querySelector<HTMLElement>("[data-session-id]");
 		return { id: row?.dataset.messageId ?? "", sessionId: holder?.dataset.sessionId ?? "" };
 	});
 	expect(early.id).not.toBe("");

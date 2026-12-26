@@ -29,13 +29,12 @@ import { execFileSync } from "node:child_process";
 const root = "src/renderer/src";
 
 function listTsx() {
-	return (
-		execFileSync("git", ["ls-files", "src/renderer/src"], { encoding: "utf8" })
-			.split("\n")
-			// `git ls-files` 列的是索引里的文件：本任务里已删但尚未暂存的文件仍在索引中，
-			// 读盘会 ENOENT。清扫型改动（删文件）不应把这条纪律测试卡成假红。
-			.filter((path) => path.endsWith(".tsx") && path.startsWith("src/renderer/src/") && existsSync(path))
-	);
+	const paths = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", root], { encoding: "utf8" })
+		.split("\0")
+		// 未暂存的新组件也要守同一规则；索引里已删除的文件不在本次源码中。
+		.filter((path) => path.endsWith(".tsx") && path.startsWith(root + "/") && existsSync(path));
+	assert.ok(paths.includes(root + "/App.tsx"), "前端源码清单不能为空或缺少入口");
+	return paths;
 }
 
 /** 白名单：文件 → 允许出现的裸时长集合。 */

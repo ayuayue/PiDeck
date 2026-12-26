@@ -32,7 +32,7 @@ export function BrowserAnnotationActionPill(props: { rect: BrowserAnnotationRect
 			<button type="button" data-browser-annotation-action-comment="" className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-hover" onClick={props.onComment}>
 				<MessageSquarePlus size={12} aria-hidden="true" />
 				<span>{t("browser.annotation.actionComment")}</span>
-				<kbd className="rounded bg-bg-subtle px-1 py-px font-mono text-[10px] leading-none text-text-tertiary">C</kbd>
+				<kbd className="rounded bg-bg-subtle px-1 py-px font-mono text-widget-item leading-none text-text-tertiary">C</kbd>
 			</button>
 			<span className="mx-0.5 h-3.5 w-px bg-border-subtle" aria-hidden="true" />
 			<button type="button" data-browser-annotation-action-quote="" className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary" onClick={props.onQuote}>
@@ -58,7 +58,7 @@ export function BrowserAnnotationCommentBubble(props: { draft: BrowserAnnotation
 			onPointerDown={(event) => event.stopPropagation()}
 			onClick={(event) => event.stopPropagation()}
 		>
-			<div className="flex items-center justify-between gap-2 text-[11px]">
+			<div className="flex items-center justify-between gap-2 text-micro">
 				<span className="min-w-0 truncate font-medium text-text-secondary" title={targetLabel}>
 					{targetLabel}
 				</span>
@@ -89,7 +89,7 @@ export function BrowserAnnotationCommentBubble(props: { draft: BrowserAnnotation
 					}
 				}}
 			/>
-			{draft.error ? <div className="mt-1 text-[11px] text-red-500">{draft.error}</div> : null}
+			{draft.error ? <div className="mt-1 text-micro text-red-500">{draft.error}</div> : null}
 			<div className="mt-1.5 flex items-center justify-between gap-1.5">
 				<Button
 					type="button"
@@ -99,17 +99,17 @@ export function BrowserAnnotationCommentBubble(props: { draft: BrowserAnnotation
 					aria-pressed={draft.includeScreenshot}
 					disabled={draft.saving}
 					title={t("browser.annotation.attachScreenshot")}
-					className={`h-6 gap-1 rounded-full px-2 text-[11px] ${draft.includeScreenshot ? "bg-[var(--color-accent)]/12 text-[var(--color-accent)] hover:bg-[var(--color-accent)]/18" : "text-text-tertiary hover:bg-bg-hover hover:text-text-primary"}`}
+					className={`h-6 gap-1 rounded-full px-2 text-micro ${draft.includeScreenshot ? "bg-[var(--color-accent)]/12 text-[var(--color-accent)] hover:bg-[var(--color-accent)]/18" : "text-text-tertiary hover:bg-bg-hover hover:text-text-primary"}`}
 					onClick={props.onToggleScreenshot}
 				>
 					<Camera size={12} aria-hidden="true" />
 					<span>{t("browser.annotation.screenshotShort")}</span>
 				</Button>
 				<div className="flex items-center gap-1">
-					<Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" disabled={draft.saving} onClick={props.onCancel}>
+					<Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-micro" disabled={draft.saving} onClick={props.onCancel}>
 						{t("browser.annotation.cancel")}
 					</Button>
-					<Button type="button" size="sm" className="h-6 gap-1 px-2.5 text-[11px]" data-browser-annotation-save="" disabled={draft.saving || !draft.comment.trim()} onClick={props.onSave}>
+					<Button type="button" size="sm" className="h-6 gap-1 px-2.5 text-micro" data-browser-annotation-save="" disabled={draft.saving || !draft.comment.trim()} onClick={props.onSave}>
 						{draft.saving ? <LoaderCircle className="animate-pideck-spin" size={11} aria-hidden="true" /> : null}
 						{draft.saving ? t("browser.annotation.saving") : t("browser.annotation.save")}
 					</Button>

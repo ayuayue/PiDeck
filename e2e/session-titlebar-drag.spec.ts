@@ -84,8 +84,7 @@ for (const navigationMode of ["tabs", "simple"] as const) {
 			await window.getByRole("button", { name: "Titlebar history", exact: false }).first().click();
 			const timeline = window.locator(".message-timeline");
 			await expect(timeline).toContainText("answer-2", { timeout: 20_000 });
-			const processToggle = window.locator(".execution-summary-toggle").first();
-			await expect(window.locator(".execution-summary-toggle")).toHaveCount(3);
+			const processToggle = timeline.locator("[data-stored-execution], .execution-summary-toggle").first();
 
 			const mainWindow = await app.browserWindow(window);
 			// Remain invisible and unfocused even while exercising genuine maximize geometry.
@@ -100,20 +99,39 @@ for (const navigationMode of ["tabs", "simple"] as const) {
 			await window.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 			// Establish reading intent directly: this transparent window ignores OS mouse input.
 			await timeline.dispatchEvent("wheel", { deltaY: -300, bubbles: true });
+			// 跨屏的三个过程按钮不再同时挂载。逐个查验实际控件，再回到首行做原生命中测试。
+			const controls = await timeline.evaluate(async (el) => {
+				const ids = new Set<string>();
+				const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+				for (let step = 0; step < 100; step += 1) {
+					el.scrollTop = Math.max(0, el.scrollTop - el.clientHeight / 2);
+					await frame();
+					for (const button of el.querySelectorAll("[data-stored-execution], .execution-summary-toggle")) {
+						const id = button.closest("[data-timeline-row-id]")?.getAttribute("data-timeline-row-id");
+						if (id) ids.add(id);
+					}
+					if (el.scrollTop < 1) break;
+				}
+				return [...ids];
+			});
+			expect(controls).toHaveLength(3);
+			await timeline.dispatchEvent("wheel", { deltaY: -300, bubbles: true });
 			await expect
 				.poll(async () =>
 					timeline.evaluate((element) => {
-						const button = element.querySelector(".execution-summary-toggle");
+						const button = element.querySelector("[data-stored-execution], .execution-summary-toggle");
 						if (!button) throw new Error("process toggle missing");
 						// Its un-clipped box overlaps the titlebar, but the timeline clips it completely.
-						element.scrollTop += button.getBoundingClientRect().top - 4;
-						return Math.abs(button.getBoundingClientRect().top - 4);
+						const bottom = Math.min(32, element.getBoundingClientRect().top - 2);
+						element.scrollTop += button.getBoundingClientRect().bottom - bottom;
+						return Math.abs(button.getBoundingClientRect().bottom - bottom);
 					}),
 				)
-				.toBeLessThan(2);
+				.toBeLessThan(1);
 			await expect(processToggle).not.toBeInViewport();
 			const point = await processToggle.evaluate((element) => {
 				const rect = element.getBoundingClientRect();
+				if (!(rect.top < 20 && rect.bottom > 20)) throw new Error("control must geometrically overlap the drag point");
 				return { x: rect.x + rect.width / 2, y: 20 };
 			});
 			const hit = await window.evaluate(({ x, y }) => ({ point: { x, y }, target: document.elementFromPoint(x, y)?.getAttribute("class"), titlebar: Boolean(document.elementFromPoint(x, y)?.closest(".session-tabs-bar, .window-drag-layer")) }), point);
@@ -139,6 +157,7 @@ for (const navigationMode of ["tabs", "simple"] as const) {
 			}
 
 			await drawerToggle.click();
+			await window.getByTestId("drawer-launcher-files").click();
 			await window.locator(".detail-drawer .file-node-row", { hasText: "hello.ts" }).first().click();
 			await expect(window.locator(".workbench-stage-with-content")).toBeVisible();
 			await expect.poll(() => nativeHitTest(app, window, point)).toBe(HTCAPTION);

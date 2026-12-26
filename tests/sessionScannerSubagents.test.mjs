@@ -358,6 +358,11 @@ test("groups WSL child sessions with POSIX parent paths", async () => {
 		const scanner = new SessionScanner();
 		scanner.wslConfig = { distro: "Ubuntu", user: "dev", home: "/home/dev" };
 		scanner.collectWslJsonl = async () => [...files.keys()];
+		// 批量指纹也必须使用内存夹具，不能启动宿主的真实 WSL。实际预热另见 wslSessionStatBatch。
+		let primed;
+		scanner.primeWslFileVersions = async (paths) => {
+			primed = new Set(paths);
+		};
 		const fullReadCount = new Map();
 		scanner.readWslFile = async (filePath) => {
 			fullReadCount.set(filePath, (fullReadCount.get(filePath) ?? 0) + 1);
@@ -379,6 +384,7 @@ test("groups WSL child sessions with POSIX parent paths", async () => {
 		scanner.existsWslDir = async () => false;
 
 		const summaries = await scanner.list(selectedProjectPath);
+		assert.deepEqual(primed, new Set(files.keys()));
 		assert.equal(summaries.length, 4);
 		assert.equal(summaries.find((item) => item.filePath === childFile)?.parentSessionPath, parentFile);
 		// 仅 header 引用的 fork 父路径要读正文；列表扫描只认磁盘嵌套，这里保持平铺。

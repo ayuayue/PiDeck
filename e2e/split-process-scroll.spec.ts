@@ -38,7 +38,7 @@ test("scrolling across a partial run keeps its disclosure without opening anothe
 		.first()
 		.click();
 	const timeline = window.locator(".message-timeline");
-	const newer = timeline.getByTestId("timeline-load-newer");
+	const newer = window.locator("[data-timeline-pages]").getByRole("button", { name: "读取更新的对话" });
 	const tail = "end-of-dense-turn-2";
 	await expect(timeline).toContainText(tail, { timeout: 30_000 });
 	await expect(newer).toHaveCount(0);
@@ -46,20 +46,28 @@ test("scrolling across a partial run keeps its disclosure without opening anothe
 		.getByRole("button", { name: /执行过程/ })
 		.last()
 		.click();
-	await expect(timeline.locator(".execution-summary-details").last()).toHaveAttribute("data-state", "open");
+	await expect(timeline.locator("[data-stored-execution]").last()).toHaveAttribute("aria-expanded", "true");
+	await expect(timeline.locator("[data-stored-execution]").last()).toContainText("535个工具调用");
 	const bounds = await timeline.boundingBox();
 	if (!bounds) throw new Error("Timeline viewport is missing");
 	await window.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2);
 
-	const open = timeline.locator('.execution-summary-details[data-state="open"]');
+	const open = timeline.locator('[data-stored-execution][aria-expanded="true"]');
 	await window.mouse.wheel(0, -100_000);
-	await expect(newer).toBeAttached({ timeout: 20_000 });
+	await expect(newer).toBeAttached({ timeout: 20000 });
 	await expect(timeline).not.toContainText(tail);
 	await expect(open).toHaveCount(1);
-	await expect(open).toContainText("section-");
+	await expect(open).toContainText("535个工具调用");
+	await expect(timeline).toContainText("section-");
 	await window.mouse.wheel(0, 100_000);
 	await expect(timeline).toContainText(tail, { timeout: 20_000 });
+	// The header is virtualized at the other end of the process. Verify the
+	// last expanded step here, then return to the very same disclosure.
+	await expect(timeline.getByText("section-535", { exact: true })).toBeInViewport();
+	await expect(newer).toHaveCount(0);
+	await window.mouse.wheel(0, 260 - (await timeline.evaluate((node) => node.scrollTop)));
 	await expect(open).toHaveCount(1);
+	await expect(open).toContainText("535个工具调用");
 	await timeline
 		.getByRole("button", { name: /执行过程/ })
 		.last()

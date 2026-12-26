@@ -53,7 +53,10 @@ test("first content delta (text or thinking) stamps firstDeltaAt once", () => {
 	assert.match(noteDeltaBody, /if \(perf && perf\.firstTextAt === 0\)/);
 	assert.match(noteDeltaBody, /perf\.firstTextAt = Date\.now\(\);/);
 	const agentManager = readAgentManager();
-	const textDeltaBranch = agentManager.slice(agentManager.indexOf('eventType === "text_delta"'), agentManager.indexOf('eventType === "thinking_delta"'));
+	const start = agentManager.search(/if\s*\(\s*eventType\s*===\s*"text_delta"\s*\)\s*\{/);
+	const end = agentManager.search(/if\s*\(\s*eventType\s*===\s*"thinking_delta"\s*\)\s*\{/);
+	assert.ok(start >= 0 && end > start);
+	const textDeltaBranch = agentManager.slice(start, end);
 	assert.match(textDeltaBranch, /this\.messagePerf\.noteDelta\(agentId\);/);
 	assert.match(textDeltaBranch, /this\.messagePerf\.markFirstText\(agentId\);/);
 });
@@ -97,7 +100,7 @@ test("perf timer starts from the sendPrompt request time, consumed once", () => 
 	assert.match(manager, /if \(!alreadyBusy\) this\.messagePerf\.notePromptRequested\(input\.agentId, rpcStartedAt\);/);
 	assert.match(manager, /typed\.type === "turn_start" && runtime && !this\.isAgentStreamSealed\(agentId\)/);
 	// agent_end（含 willRetry）作废未结算起点：重试从新的 turn_start 重新计时
-	assert.match(manager, /typed\.type === "agent_end"\) \{\n(?:\s*\/\/[^\n]*\n)*\s*this\.messagePerf\.discardInFlight\(agentId\);/);
+	assert.match(manager, /typed\.type === "agent_end"\) \{\r?\n(?:\s*\/\/[^\n]*\n)*\s*this\.messagePerf\.discardInFlight\(agentId\);/);
 	// 起表时消费请求起点：消费后删除，防止工具后续答回合误用上一次请求起点（应回退事件时刻）
 	const ensure = source.slice(source.indexOf("ensureTimer(agentId: string): void {"), source.indexOf("settle(agentId: string"));
 	assert.match(ensure, /const requestedAt = this\.promptRequestedAtByAgent\.get\(agentId\);/);

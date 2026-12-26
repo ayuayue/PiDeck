@@ -1,5 +1,6 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { test, expect } from "./mock-pi-fixture";
+import { openSettings } from "./open-session";
 
 const SOURCE_TURNS = ["scroll-anchor-source-one", "scroll-anchor-source-two", "scroll-anchor-source-three", "scroll-anchor-source-four", "scroll-anchor-source-five", "scroll-anchor-source-six", "scroll-anchor-source-seven"];
 // 早期轮：只有主动扩窗后才会出现在 DOM。共 7 轮而扩窗后只挂 6 轮，
@@ -127,7 +128,7 @@ async function readAnchorOffset(window: Page, anchorText = ANCHOR_TEXT): Promise
 
 /** 等待 rAF 恢复真实落位，再由调用方断言后续窗口/流式变化不会二次漂移。 */
 async function waitForAnchorRestore(window: Page, anchorText: string, expectedOffset: number) {
-	await expect.poll(async () => Math.abs((await readAnchorOffset(window, anchorText)) - expectedOffset), { timeout: 5_000, intervals: [100, 250, 500] }).toBeLessThanOrEqual(28);
+	await expect.poll(async () => Math.abs((await readAnchorOffset(window, anchorText)) - expectedOffset), { timeout: 5_000, intervals: [100, 250, 500] }).toBeLessThan(1);
 }
 
 async function placeAnchorInViewport(window: Page, desiredOffset: number, anchorText = ANCHOR_TEXT): Promise<number> {
@@ -185,7 +186,7 @@ test("session switch restores a historical viewport after turn-window expansion"
 	await waitForAnchorRestore(window, ANCHOR_TEXT, beforeOffset);
 	await window.waitForTimeout(700);
 	const afterOffset = await readAnchorOffset(window);
-	expect(Math.abs(afterOffset - beforeOffset)).toBeLessThanOrEqual(28);
+	expect(Math.abs(afterOffset - beforeOffset)).toBeLessThan(1);
 });
 
 test("a streaming agent does not pull restored historical reading position to the bottom", async ({ app, window }) => {
@@ -226,12 +227,12 @@ test("a streaming agent does not pull restored historical reading position to th
 	await waitForAnchorRestore(window, TAIL_WINDOW_ANCHOR_TEXT, beforeOffset);
 
 	const restoredOffset = await readAnchorOffset(window, TAIL_WINDOW_ANCHOR_TEXT);
-	expect(Math.abs(restoredOffset - beforeOffset)).toBeLessThanOrEqual(28);
+	expect(Math.abs(restoredOffset - beforeOffset)).toBeLessThan(1);
 	// Let more streamed content arrive after restoration. The reader remains
 	// escaped from the live edge, so a growing final run cannot re-pin the view.
 	await window.waitForTimeout(1200);
 	const stableOffset = await readAnchorOffset(window, TAIL_WINDOW_ANCHOR_TEXT);
-	expect(Math.abs(stableOffset - beforeOffset)).toBeLessThanOrEqual(28);
+	expect(Math.abs(stableOffset - beforeOffset)).toBeLessThan(1);
 });
 
 test("a reader can escape the live edge with gradual wheel scrolling while an agent streams", async ({ app, window }) => {
@@ -257,6 +258,7 @@ test("a reader can escape the live edge with gradual wheel scrolling while an ag
 	for (let attempt = 0; attempt < 30; attempt += 1) {
 		await window.mouse.wheel(0, -40);
 		await window.waitForTimeout(90);
+		if ((await anchorRow.count()) && (await anchorRow.evaluate((el) => el.getBoundingClientRect().bottom > el.closest(".message-timeline")!.getBoundingClientRect().top))) break;
 	}
 	await expect(anchorRow).toBeVisible({ timeout: 10_000 });
 
@@ -272,11 +274,11 @@ test("a reader can escape the live edge with gradual wheel scrolling while an ag
 	await expect(anchorRow).toBeVisible({ timeout: 15_000 });
 	await waitForAnchorRestore(window, WHEEL_ANCHOR_TEXT, beforeOffset);
 	const restoredOffset = await readAnchorOffset(window, WHEEL_ANCHOR_TEXT);
-	expect(Math.abs(restoredOffset - beforeOffset)).toBeLessThanOrEqual(28);
+	expect(Math.abs(restoredOffset - beforeOffset)).toBeLessThan(1);
 
 	await window.waitForTimeout(650);
 	const afterGrowthOffset = await readAnchorOffset(window, WHEEL_ANCHOR_TEXT);
-	expect(Math.abs(afterGrowthOffset - beforeOffset)).toBeLessThanOrEqual(28);
+	expect(Math.abs(afterGrowthOffset - beforeOffset)).toBeLessThan(1);
 });
 
 test("an immediate session switch captures the latest historical scroll anchor", async ({ app, window }) => {
@@ -303,7 +305,7 @@ test("an immediate session switch captures the latest historical scroll anchor",
 	await window.waitForTimeout(700);
 
 	const restoredOffset = await readAnchorOffset(window, TAIL_WINDOW_ANCHOR_TEXT);
-	expect(Math.abs(restoredOffset - beforeOffset)).toBeLessThanOrEqual(28);
+	expect(Math.abs(restoredOffset - beforeOffset)).toBeLessThan(1);
 });
 
 test("session switch restores an anchor older than the first screen page", async ({ app, window }) => {
@@ -344,7 +346,7 @@ test("session switch restores an anchor older than the first screen page", async
 	await waitForAnchorRestore(window, anchorText, beforeOffset);
 	await window.waitForTimeout(700);
 	const afterOffset = await readAnchorOffset(window, anchorText);
-	expect(Math.abs(afterOffset - beforeOffset)).toBeLessThanOrEqual(28);
+	expect(Math.abs(afterOffset - beforeOffset)).toBeLessThan(1);
 });
 
 // 此用例依赖运行中展开的工具组；用户默认设置为收起。
@@ -366,7 +368,12 @@ test.describe("expanded tool tail", () => {
 		const composer = window.locator(".composer .rich-input");
 		await composer.fill("SLOW TOOLMANY 40 工具尾部恢复");
 		await window.getByRole("button", { name: "发送", exact: true }).click();
-		await expect(timeline.locator(".tool-card").first()).toBeVisible({ timeout: 10_000 });
+		await expect(
+			timeline
+				.getByRole("button", { name: /^执行 echo step-[0-9]+$/ })
+				.and(timeline.locator('button[data-runtime-tool][title^="bash"]'))
+				.first(),
+		).toBeVisible({ timeout: 10_000 });
 
 		// 先用真实滚轮退出跟底，等引擎确认后再放置可重复测量的阅读锚。
 		const box = await timeline.boundingBox();
@@ -375,9 +382,9 @@ test.describe("expanded tool tail", () => {
 		await window.mouse.wheel(0, -240);
 		await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
 		const beforeOffset = await placeAnchorInViewport(window, 96, TAIL_WINDOW_ANCHOR_TEXT);
-		expect(Math.abs(beforeOffset - 96)).toBeLessThanOrEqual(28);
+		expect(Math.abs(beforeOffset - 96)).toBeLessThan(1);
 		await window.waitForTimeout(350);
-		expect(Math.abs((await readAnchorOffset(window, TAIL_WINDOW_ANCHOR_TEXT)) - beforeOffset)).toBeLessThanOrEqual(28);
+		expect(Math.abs((await readAnchorOffset(window, TAIL_WINDOW_ANCHOR_TEXT)) - beforeOffset)).toBeLessThan(1);
 
 		await openChatSession(window);
 		const sourceTab = window.locator('.session-tab[aria-selected="false"]').first();
@@ -386,8 +393,69 @@ test.describe("expanded tool tail", () => {
 		await expect(anchorRow).toBeVisible({ timeout: 15_000 });
 		await waitForAnchorRestore(window, TAIL_WINDOW_ANCHOR_TEXT, beforeOffset);
 
-		await expect(timeline.locator(".tool-card").last()).toBeVisible();
+		await expect(
+			timeline
+				.getByRole("button", { name: /^执行 echo step-[0-9]+$/ })
+				.and(timeline.locator('button[data-runtime-tool][title^="bash"]'))
+				.last(),
+		).toBeVisible();
 		await expect.poll(() => timeline.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeGreaterThan(16);
 		await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
 	});
+});
+
+test("关闭发送跟随后保留阅读锚点，重新开启不补滚旧消息，下一次发送才回底", async ({ app, window }) => {
+	test.setTimeout(180_000);
+	await constrainTimelineViewport(app);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+
+	const sourceComposer = await openChatSession(window);
+	await expect(sourceComposer).toHaveAttribute("contenteditable", "true");
+	for (const prompt of SOURCE_TURNS) {
+		await sendTurn(window, prompt);
+	}
+
+	const timeline = window.locator(".message-timeline");
+	// 数据首开可达 9 轮，但 DOM 基础窗口仍为尾部 3 轮；先走真实的本地扩窗入口。
+	await expandTurnWindow(window, ANCHOR_TEXT);
+	const anchorRow = timeline.locator("article.user-turn", { hasText: ANCHOR_TEXT }).first();
+	await expect(anchorRow).toBeVisible({ timeout: 10_000 });
+
+	// 发送动画占用滚动时行也可能已挂载；先进入阅读模式。
+	await timeline.hover();
+	await window.mouse.wheel(0, -120);
+	await window.waitForTimeout(100);
+	const beforeOffset = await placeAnchorInViewport(window, 96);
+	expect(beforeOffset).toBeGreaterThanOrEqual(40);
+	expect(beforeOffset).toBeLessThanOrEqual(150);
+	const change = async (value: boolean) => {
+		await openSettings(window);
+		const modal = window.locator(".settings-modal");
+		await modal.getByText("外观设置", { exact: true }).first().click();
+		const toggle = modal.locator("#settings-section-appearance-scroll-on-send").getByRole("switch");
+		expect(await toggle.isChecked()).toBe(!value);
+		await toggle.click();
+		await modal.getByRole("button", { name: "保存", exact: true }).click();
+		await modal.getByRole("button", { name: "关闭", exact: true }).first().click();
+		await expect(modal).toHaveCount(0);
+		expect(await window.evaluate(async () => (await window.piDesktop.settings.get()).scrollToLatestOnSend)).toBe(value);
+	};
+	const assertReading = async () => {
+		await expect(timeline).not.toHaveAttribute("data-timeline-following", "true");
+		const error = Math.abs((await readAnchorOffset(window, ANCHOR_TEXT)) - beforeOffset);
+		console.log("FOLLOW_OFFSET", error);
+		expect(error).toBeLessThan(1);
+	};
+	await change(false);
+	await assertReading();
+	await sourceComposer.fill("send-without-jump");
+	await window.getByRole("button", { name: "发送", exact: true }).click();
+	await expect(window.getByRole("button", { name: "send-without-jump", exact: true })).toHaveCount(1);
+	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送");
+	await assertReading();
+	await change(true);
+	await assertReading();
+	await sendTurn(window, "send-with-jump");
+	await expect(timeline).toHaveAttribute("data-timeline-following", "true");
+	await expect.poll(() => timeline.evaluate((el) => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThan(1);
 });

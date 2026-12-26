@@ -30,7 +30,13 @@ function history(count: number, withSibling = false) {
 const shortCount = 16;
 test.use({ seedProjects: [project], seedSessionFiles: history(shortCount), seedSettings: { standbyRuntimeEnabled: false, showThinking: true, expandLatestProcessGroup: true } });
 
-async function openTimeline(window: Page) {
+async function openTimeline(window: Page, engine: "flat" | "nested") {
+	if (engine === "nested") {
+		// 旧版内层滚动区专用守卫仍需独立通过。默认路径使用下方的扁平树用例。
+		const url = new URL(window.url());
+		url.searchParams.set("storedHistoryPilot", "0");
+		await window.goto(url.href);
+	} else expect(new URL(window.url()).searchParams.has("storedHistoryPilot")).toBe(false);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	await window
@@ -45,7 +51,7 @@ async function openTimeline(window: Page) {
 }
 
 async function openGroup(window: Page) {
-	const { source, timeline } = await openTimeline(window);
+	const { source, timeline } = await openTimeline(window, "nested");
 	for (const selector of [".execution-summary-toggle", "[data-process-group-head]"]) {
 		const toggle = timeline.locator(selector).first();
 		await expect(toggle).toBeVisible();
@@ -56,7 +62,7 @@ async function openGroup(window: Page) {
 }
 
 test("opening the outer fold keeps the latest inner group collapsed", async ({ window }) => {
-	const { timeline } = await openTimeline(window);
+	const { timeline } = await openTimeline(window, "nested");
 	const outer = timeline.locator(".execution-summary-toggle").first();
 	const groupHead = timeline.locator("[data-process-group-head]").first();
 	if ((await outer.getAttribute("aria-expanded")) === "true") await outer.click();
@@ -84,7 +90,7 @@ test.describe("sibling process groups", () => {
 	test.use({ seedSessionFiles: history(2, true) });
 
 	test("reopening one group leaves its offscreen sibling and tool details open", async ({ window }) => {
-		const { timeline } = await openTimeline(window);
+		const { timeline } = await openTimeline(window, "nested");
 		const outer = timeline.locator(".execution-summary-toggle");
 		await expect(outer).toHaveCount(2);
 		for (const toggle of await outer.all()) {
@@ -177,10 +183,20 @@ test("switch back to an open group and scroll through long reasoning", async ({ 
 	await expect.poll(() => group.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(2);
 });
 
+// 首次展开应直接显示末尾。再用真实滚轮往返，验证读者主动离开并回到底部后，切回仍保留位置。
+async function readToEnd(group: import("@playwright/test").Locator) {
+	await expect.poll(() => group.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
+	await group.hover();
+	await group.page().mouse.wheel(0, -100000);
+	await expect.poll(() => group.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(2);
+	await group.page().mouse.wheel(0, 100000);
+	await expect.poll(() => group.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2);
+}
 test.describe("virtualized process history", () => {
 	test.use({ seedSessionFiles: history(120) });
-	test("切回自动展开的长工具组时，首次跟底不能留下空窗", async ({ window }) => {
+	test("切回已读到末尾的长工具组时，首次跟底不能留下空窗", async ({ window }) => {
 		const { source, timeline, group } = await openGroup(window);
+		await readToEnd(group);
 		await expect(group).toContainText("step-119");
 		await window.getByRole("button", { name: "新建会话", exact: true }).first().click();
 		await expect(timeline.getByText("process end")).toHaveCount(0);
@@ -240,6 +256,7 @@ for (const count of [22, 320]) {
 			const active = window.locator("[role=tab][data-session-id][aria-selected=true]");
 			const source = window.locator(`[role=tab][data-session-id="${await active.getAttribute("data-session-id")}"]`);
 			await source.dblclick(); // 固定预览标签，防止第二个会话直接替换第一个。
+			await readToEnd(group);
 			await expect(group).toContainText(`step-${count - 1}`);
 			const body = await group.elementHandle();
 			if (!body) throw new Error("missing process group");
@@ -252,20 +269,25 @@ for (const count of [22, 320]) {
 					await expect.poll(() => group.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(80);
 				}
 				await frames();
-				const before = await body.evaluate((el) => ({ top: el.scrollTop, height: el.clientHeight }));
+				const before = await body.evaluate((el) => {
+					const y = el.getBoundingClientRect().top;
+					const row = Array.from(el.querySelectorAll("[data-process-entry-header]")).find((h) => h.getBoundingClientRect().bottom > y);
+					if (!row) throw new Error("missing reading row before switching tabs");
+					return { top: el.scrollTop, height: el.clientHeight, label: row.textContent, gap: row.getBoundingClientRect().top - y };
+				});
 				await other.click();
 				await expect(source).toHaveAttribute("aria-selected", "false");
 				await frames();
 				expect(await body.evaluate((el) => el.isConnected && !el.getClientRects().length)).toBe(true);
 				// 首次有盒即采样，不能等到有高度或滚动后才检查：空栈可能一直是 0px。
 				const first = await body.evaluateHandle((el) => {
-					const samples: { top: number; height: number; gap: number }[] = [];
+					const samples: { top: number; height: number; label: string | null | undefined; gap: number }[] = [];
 					const observer = new ResizeObserver(() => {
 						if (!el.getClientRects().length) return;
 						observer.disconnect();
 						const y = el.getBoundingClientRect().top;
-						const row = Array.from(el.querySelectorAll("[data-process-entry-header]"), (h) => h.getBoundingClientRect()).find((r) => r.bottom > y);
-						samples.push({ top: el.scrollTop, height: el.clientHeight, gap: row ? row.top - y : Infinity });
+						const row = Array.from(el.querySelectorAll("[data-process-entry-header]")).find((h) => h.getBoundingClientRect().bottom > y);
+						samples.push({ top: el.scrollTop, height: el.clientHeight, label: row?.textContent, gap: row ? row.getBoundingClientRect().top - y : Infinity });
 					});
 					observer.observe(el);
 					return samples;
@@ -275,12 +297,42 @@ for (const count of [22, 320]) {
 				const [frame] = await first.jsonValue();
 				await first.dispose();
 				expect(frame.height).toBe(before.height);
-				expect(frame.gap).toBeLessThanOrEqual(8);
-				expect(Math.abs(frame.top - before.top)).toBeLessThanOrEqual(2);
+				// 裁剪线可落在原有 4px 行距内。既检查首帧没有空洞，又检查同一行没有额外位移。
+				expect(frame.label).toBe(before.label);
+				expect(frame.gap).toBeLessThanOrEqual(4);
+				expect(Math.abs(frame.gap - before.gap)).toBeLessThan(1);
+				expect(Math.abs(frame.top - before.top)).toBeLessThan(1);
 				await frames();
-				expect(Math.abs((await body.evaluate((el) => el.scrollTop)) - before.top)).toBeLessThanOrEqual(2);
+				expect(Math.abs((await body.evaluate((el) => el.scrollTop)) - before.top)).toBeLessThan(1);
 				await expect(group.locator("[data-process-entry-header]").first()).toBeVisible();
 			}
 		});
 	});
 }
+
+test("默认单视口：重开只重置所收起分支，工具计数和正文不变", async ({ window }) => {
+	const { timeline } = await openTimeline(window, "flat");
+	const outer = timeline.locator("[data-stored-execution]");
+	const group = timeline.locator('[data-stored-timeline-row="group"] button').first();
+	const member = timeline.locator('[data-stored-timeline-row="header"] button').first();
+	await expect(outer).toContainText(shortCount + "个工具调用");
+	await outer.click();
+	await expect(group).toHaveAttribute("aria-expanded", "false");
+	await group.click();
+	for (const fold of [group, outer]) {
+		await expect(member).toHaveAttribute("aria-expanded", "false");
+		await member.click();
+		await expect(timeline.getByText("output", { exact: true })).toBeVisible();
+		await fold.click();
+		await expect(member).toHaveCount(0);
+		await fold.click();
+		if (fold === outer) {
+			await expect(group).toHaveAttribute("aria-expanded", "false");
+			await group.click();
+		}
+		await expect(member).toHaveAttribute("aria-expanded", "false");
+		await expect(outer).toContainText(shortCount + "个工具调用");
+	}
+	await expect(timeline.locator("[data-process-group-scroller]")).toHaveCount(0);
+	await expect(timeline).toContainText("process end");
+});
