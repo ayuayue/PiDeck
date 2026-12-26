@@ -94,13 +94,33 @@ type MdNode = {
 	value?: string;
 	url?: string;
 	children?: MdNode[];
+	position?: { start: { offset?: number }; end: { offset?: number } };
 	__segs?: MdNode[];
 	__fileLink?: MdNode;
 	[key: string]: unknown;
 };
 
+// CommonMark 把反斜杠加下划线当作转义，Windows 路径会因此少一级目录。
+// 只有原始节点与解析文本的差异恰好是盘符路径内的这些分隔符，才按原路径链接。
+function restorePathSeparators(node: MdNode, value: string, source: string): string {
+	const start = node.position?.start.offset;
+	const end = node.position?.end.offset;
+	if (start === undefined || end === undefined || end - start <= value.length || !value.includes("_")) return value;
+	const raw = source.slice(start, end);
+	if (!raw.includes("\\_")) return value;
+	let expected = "";
+	let cursor = 0;
+	for (const match of matchPlainFilePaths(raw)) {
+		if (!/^[a-z]:\\/i.test(match.path)) continue;
+		expected += raw.slice(cursor, match.start) + match.path.replaceAll("\\_", "_");
+		cursor = match.end;
+	}
+	return expected + raw.slice(cursor) === value ? raw : value;
+}
+
 export const remarkLinkifyPaths = () => {
-	return (tree: MdNode) => {
+	return (tree: MdNode, file?: { value?: unknown }) => {
+		const source = typeof file?.value === "string" ? file.value : "";
 		const visit = (node: MdNode) => {
 			if (!node || typeof node !== "object") return;
 			const type: string = node.type;
@@ -116,7 +136,7 @@ export const remarkLinkifyPaths = () => {
 				return;
 			}
 			if (type === "text" && typeof node.value === "string") {
-				const text: string = node.value;
+				const text = restorePathSeparators(node, node.value, source);
 				const matches = matchPlainFilePaths(text);
 				if (matches.length === 0) return;
 				const segs: MdNode[] = [];

@@ -25,7 +25,7 @@ import { remarkLinkifyPaths } from "../src/renderer/src/components/session/Markd
 /** 与 MarkdownStream 相同的插件顺序（singleTilde:false 见 markdownTildePath.test.mjs） */
 function runPipeline(markdown) {
 	const processor = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).use(remarkLinkifyPaths);
-	return processor.runSync(processor.parse(markdown));
+	return processor.runSync(processor.parse(markdown), markdown);
 }
 
 /** mdast → 渲染后可见文本（text/inlineCode/link 文本都算可见） */
@@ -137,3 +137,12 @@ function collectTexts(node, out) {
 	if (node.type === "text") out.push(node.value ?? "");
 	if (Array.isArray(node.children)) node.children.forEach((child) => collectTexts(child, out));
 }
+
+test("Windows directory starting with an underscore keeps the separator in the visible path and target", () => {
+	const path = "C:\\project\\_delivery\\test.md";
+	const tree = runPipeline("请读 " + path + " 然后继续");
+	assert.equal(renderTree(tree), "请读 " + path + " 然后继续");
+	const link = tree.children[0].children.find((item) => item.type === "link");
+	assert.equal(decodeURIComponent(link.url.slice("file://".length)), path);
+	assert.equal(renderTree(runPipeline("plain\\_text and &amp; values")), "plain_text and & values");
+});
