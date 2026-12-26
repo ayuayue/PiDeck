@@ -232,6 +232,6 @@ test("TurnRow mounts the preserve hook exactly once with the row ref", () => {
 	assert.match(TURN_ROW_SOURCE, /useStreamSelectionPreserve\(rowRef\)/);
 	// hooks 必须在「无内容提前 return null」之前调用（TurnRow 会先渲染空壳再长出正文）
 	const hookIndex = TURN_ROW_SOURCE.indexOf("useStreamSelectionPreserve(rowRef)");
-	const earlyReturnIndex = TURN_ROW_SOURCE.indexOf("if (displayItems.length === 0 && allImages.length === 0) return null;");
+	const earlyReturnIndex = TURN_ROW_SOURCE.indexOf("if (!showReplyLoading && displayItems.length === 0 && allImages.length === 0) return null;");
 	assert.ok(hookIndex > 0 && earlyReturnIndex > hookIndex, "hook 必须在提前 return 之前调用");
 });

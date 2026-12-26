@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import * as answerText from "../../src/renderer/src/components/session/timeline/answerText.ts";
 
 /**
  * 会话 atoms 源码聚合：入口 `session-atoms.ts` + 按域拆出的同级 `session-*.ts`。
@@ -58,7 +59,8 @@ export function sessionAtomsLoaderImports({ compileModule, imports, entrySpecifi
 	const loaded = new Map();
 	// 入口模块exports：域模块（如 vanished-session-runtimes）会反查它的 atom。
 	const entryExports = {};
-	const bridge = new Proxy(imports, {
+	const dependencies = { "../components/session/timeline/answerText": answerText, ...imports };
+	const bridge = new Proxy(dependencies, {
 		get(target, specifier) {
 			if (typeof specifier !== "string") return Reflect.get(target, specifier);
 			const known = Reflect.get(target, specifier);
