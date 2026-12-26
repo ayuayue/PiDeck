@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { Virtualizer } from "@tanstack/virtual-core";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 
 /**
  * 渲染层虚拟化的两个新件（2026-10）的行为测试。
@@ -13,9 +15,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
  *
  * 这里补上能真跑的那一半：
  * - `structureReuse` 与 `fileChanges` 的文本缓存是纯逻辑、零运行时依赖，直接加载真跑；
- * - `virtual-stack.tsx` 依赖 React 运行时，node 单测只能对「纯导出与源码契约」做断言，
- *   行为面（测量、overscan、滚动回收）由 e2e/timeline-virtualization.spec.ts 覆盖——
- *   本文件不假装覆盖了那里。
+ * - `virtual-stack.tsx` 用真实 Virtualizer 验证换行后的布局，DOM 测量和滚动回收由 E2E 覆盖。
  */
 
 /**
@@ -270,6 +270,37 @@ test("VirtualStack 的短列表门槛是 16 行", () => {
 		},
 	});
 	assert.equal(exports.VIRTUAL_STACK_MIN_ROWS, 16, "门槛变更会影响 7 处接入点的 DOM 形态，必须显式改这条测试");
+});
+
+test("VirtualStack 等长窗口前移时，截图高度跟随原记录，后续行不重叠也不留空", () => {
+	const host = quickMessageHookHost();
+	let instance;
+	const { VirtualStack } = loadTs(VIRTUAL_STACK, {
+		stubs: {
+			react: host.react,
+			"@tanstack/react-virtual": {
+				useVirtualizer(options) {
+					if (instance) instance.setOptions(options);
+					else instance = new Virtualizer(options);
+					return instance;
+				},
+			},
+		},
+	});
+	const render = (start) => {
+		const items = Array.from({ length: 32 }, (_, i) => ({ id: `row-${start + i}` }));
+		return host.render(() => VirtualStack({ items, getKey: (item) => item.id, renderItem: (item) => item.id, scrollRef: { current: null }, initialViewportHeight: 640, estimateHeight: 34, anchorTo: "start" })).props.children;
+	};
+	render(0);
+	instance.resizeItem(3, 134);
+	const rows = render(1);
+	assert.equal(rows[2].props.children, "row-3");
+	assert.equal(rows[3].props.style.transform, "translateY(202px)", "截图后的第一行应留足 134px");
+	assert.equal(rows[4].props.style.transform, "translateY(236px)", "普通行恢复 34px");
+	const getItemKey = instance.options.getItemKey;
+	render(1);
+	assert.equal(instance.options.getItemKey, getItemKey, "行标识不变时复用测量缓存");
+	host.unmount();
 });
 
 test("VirtualStack 虚拟化行带 data-index（virtual-core 靠它定位）", () => {
