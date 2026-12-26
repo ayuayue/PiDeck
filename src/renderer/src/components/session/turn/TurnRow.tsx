@@ -1,5 +1,5 @@
 import { messageEntryId } from "../../../utils/sessionCommands";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atom, useAtomValue, useSetAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import type { AgentBackend, ChatMessage, ImageContent } from "../../../../../shared/types";
@@ -7,7 +7,7 @@ import { liveTextActiveBySessionAtom, newTurnCollapseTickBySessionIdAtomFamily, 
 import { timelineRevealRequestsAtom, type TimelineRevealRequest } from "../../../atoms/timeline-reveal-atoms";
 import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
 import { useStreamSelectionPreserve } from "../../../hooks/useStreamSelectionPreserve";
-import { usePauseSessionFollow } from "../../agents/message-scroller-context";
+import { MessageScrollerGeometryContext, usePauseSessionFollow } from "../../agents/message-scroller-context";
 import { Collapsible, CollapsibleContent } from "../../ui-shadcn/collapsible";
 import { stripMarkdown } from "../SurfaceComponents";
 import { favoriteMessageKey } from "../../favorites/favoriteIdentity";
@@ -32,6 +32,7 @@ import { TurnAuthorHeader } from "./TurnAuthorHeader";
 import { SessionReplyLoading } from "../SessionTimelineOpeningState";
 import { TurnFileChanges } from "./TurnFileChanges";
 import { useTurnExecution } from "./useTurnExecution";
+import { animateExecutionReveal, shouldKeepFollowingOnExpand } from "./executionReveal";
 import type { DiffFileHandler } from "../ToolCallComponents";
 
 /** sessionId 为空时的占位 atom：恒 false（无会话不挂 live）。 */
@@ -220,9 +221,21 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		},
 		[props.sessionId, disclosureId, setRunStepsMemoryAtom],
 	);
-	// 展开「执行过程」会当场把会话内容撑高：先停会话跟底，否则跟底引擎会把刚展开的
-	// 折叠头拽出视口（2026-11 用户反馈「点开就跑到下面去了」）。收起不产生增高，不停。
+	// 展开「执行过程」会当场把会话内容撑高。跟底且正在跑的最新轮保留跟底（逐帧贴底、继续跟随）；
+	// 其它情形沿用旧阅读语义：解锁跟底、视口停在原地，只平滑撑开高度（策略见 executionReveal.ts）。
+	const geometry = useContext(MessageScrollerGeometryContext);
 	const pauseSessionFollow = usePauseSessionFollow();
+	const executionDetailsRef = useRef<HTMLDivElement | null>(null);
+	const cancelExecutionRevealRef = useRef<(() => void) | null>(null);
+	// 用户点开折叠时记下：点之前 controller 是否在跟底（restoreAt 之后读不到原值）。
+	const pendingExecutionRevealRef = useRef<{ following: boolean; at: number } | null>(null);
+	useEffect(
+		() => () => {
+			cancelExecutionRevealRef.current?.();
+			cancelExecutionRevealRef.current = null;
+		},
+		[],
+	);
 	const { stepsVisible, setStepsVisibleFromUser } = useTurnExecution({
 		runId: disclosureId,
 		agentRunning: props.agentRunning,
@@ -298,15 +311,60 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		[latestProcessGroupId, resetNestedReading, resetProcessGroups],
 	);
 	const setExecutionOpen = (open: boolean) => {
+		cancelExecutionRevealRef.current?.();
+		cancelExecutionRevealRef.current = null;
 		if (open) {
-			pauseSessionFollow();
+			// 先记下读者点开前是否真的在跟底（引擎 isAtBottom 且 controller autoScroll，可选链在无几何时返回 undefined→false）。
+			pendingExecutionRevealRef.current = { following: geometry?.isFollowing?.() === true, at: Date.now() };
 			suppressAutoOnOuterOpenRef.current = true;
 			finishNestedReset(true);
 		} else {
+			pendingExecutionRevealRef.current = null;
+			pauseSessionFollow();
 			pendingNestedReset.current = { latestGroupId: latestProcessGroupId };
 		}
 		setStepsVisibleFromUser(open);
 	};
+	// 用户点开外层折叠后，在同一提交的布局阶段决定「保留跟底 / 解锁停在原地」并启动高度动画。
+	// 自动展开（流式/跳转揭示）不置 pending 标记，保持原行为不走动画。
+	useLayoutEffect(() => {
+		const pending = pendingExecutionRevealRef.current;
+		if (!stepsVisible || !pending) return;
+		pendingExecutionRevealRef.current = null;
+		// 过期标记（点击后 stepsVisible 并未变真）：丢弃，不让之后的自动展开误用旧跟底状态。
+		if (Date.now() - pending.at > 1000) return;
+		const scroller = geometry?.scrollRef.current;
+		const block = executionDetailsRef.current;
+		if (!scroller || !block || !geometry) return;
+		const scrollerRect = scroller.getBoundingClientRect();
+		const blockRect = block.getBoundingClientRect();
+		const blockBottom = blockRect.bottom - scrollerRect.top + scroller.scrollTop;
+		const belowBlockPx = scroller.scrollHeight - blockBottom;
+		// 首次挂载时 Radix 已把 inline animationName 置 none（块为自然全高）；二次展开时 CSS 动画在 0% 起点、
+		// scrollHeight 仍能给出完整内容高度。两种情形都取「完整展开高度」参与可容纳判定。
+		const blockHeightPx = Math.max(blockRect.height, block.scrollHeight);
+		// 正在跑的最新轮：还没有最终回答，折叠栏下面的 live 中间段属于同一轮的过程输出。
+		const liveLatest = props.isLatestRun === true && !hasFinalAnswer && Boolean(props.agentRunning || props.isStreaming);
+		const keepFollowing = shouldKeepFollowingOnExpand({
+			following: pending.following,
+			liveLatest,
+			virtualRow: block.closest("[data-virtual-run-id]") !== null,
+			blockHeightPx,
+			belowBlockPx,
+			clientHeightPx: scroller.clientHeight,
+		});
+		// 不保留跟底：先解锁并停在原地（旧语义），只让高度平滑撑开；不把摘要/最终回答滚走。
+		if (!keepFollowing) geometry.restoreAt(scroller.scrollTop);
+		cancelExecutionRevealRef.current?.();
+		cancelExecutionRevealRef.current = animateExecutionReveal({ block });
+	}, [stepsVisible, geometry]);
+	// 收起（手动点收起、自动收起、新一轮收起）时取消在途的首次展开 WAAPI，让 CSS 收起动画接管。
+	useLayoutEffect(() => {
+		if (stepsVisible) return;
+		pendingExecutionRevealRef.current = null;
+		cancelExecutionRevealRef.current?.();
+		cancelExecutionRevealRef.current = null;
+	}, [stepsVisible]);
 	useEffect(() => {
 		if (!stepsVisible) return;
 		if (suppressAutoOnOuterOpenRef.current) {
@@ -404,7 +462,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 					>
 						<ProcessSummaryToggle summary={processSummary} expanded={stepsVisible} onToggle={() => setExecutionOpen(!stepsVisible)} />
 						{(stepsVisible || processMounted) && (
-							<CollapsibleContent inert={!stepsVisible} className="execution-summary-details data-[state=open]:overflow-visible">
+							<CollapsibleContent ref={executionDetailsRef} inert={!stepsVisible} motionClassName="motion-safe:data-[state=open]:animate-pideck-execution-expand motion-safe:data-[state=closed]:animate-pideck-execution-collapse" className="execution-summary-details data-[state=open]:overflow-visible">
 								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
 								<ReadingScope.Provider value={readingScope}>
 									<ProcessFold

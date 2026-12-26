@@ -5,6 +5,8 @@ export type MessageScrollerGeometry = {
 	scrollRef: RefObject<HTMLElement | null>;
 	restoreAt: (scrollTop: number) => void;
 	subscribeGeometry: (listener: () => void) => () => void;
+	/** controller 与引擎一致认为读者在跟底（引擎 isAtBottom 且 autoScroll 仍为 true）；程序化 restoreAt 后立即为 false。 */
+	isFollowing?: () => boolean;
 };
 
 export const MessageScrollerGeometryContext = createContext<MessageScrollerGeometry | null>(null);
@@ -25,7 +27,7 @@ export function usePauseSessionFollow(): () => void {
 }
 
 /** 一个会话共用一条 scroll 监听、一份尺寸观察与一帧调度。 */
-export function useMessageScrollerGeometry(scrollRef: RefObject<HTMLElement | null>, contentRef: RefObject<HTMLElement | null>, restoreAt: (scrollTop: number) => void): MessageScrollerGeometry {
+export function useMessageScrollerGeometry(scrollRef: RefObject<HTMLElement | null>, contentRef: RefObject<HTMLElement | null>, restoreAt: (scrollTop: number) => void, follow?: { isFollowing: () => boolean }): MessageScrollerGeometry {
 	const listeners = useRef(new Set<() => void>());
 	const frame = useRef<number | null>(null);
 	const active = useRef(false);
@@ -69,5 +71,5 @@ export function useMessageScrollerGeometry(scrollRef: RefObject<HTMLElement | nu
 		};
 	}, [scrollRef, contentRef, schedule]);
 
-	return useMemo(() => ({ scrollRef, restoreAt, subscribeGeometry }), [scrollRef, restoreAt, subscribeGeometry]);
+	return useMemo(() => ({ scrollRef, restoreAt, subscribeGeometry, isFollowing: follow?.isFollowing }), [scrollRef, restoreAt, subscribeGeometry, follow]);
 }

@@ -259,6 +259,10 @@
      防止 animationend → React hidden 之间 1 帧回弹闪烁）。 */
   --animate-pideck-collapsible-down: pideck-collapsible-down 280ms var(--ease-out-quint);
   --animate-pideck-collapsible-up: pideck-collapsible-up var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  /* 外层「执行过程」大折叠（TurnRow）：一次撑开可能上千 px，展开拉长到 360ms 可感知的减速曲线。
+     时长/曲线写字面量：@theme inline reference 不输出 ease/duration 主题变量，引用 var 会让整条 animation 失效。 */
+  --animate-pideck-execution-expand: pideck-collapsible-down 360ms cubic-bezier(0.3, 0.85, 0.35, 1);
+  --animate-pideck-execution-collapse: pideck-collapsible-up 200ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
   /* 工作中状态条 / 新增过程与工具卡片 / 折叠思维链换段入场：
      - step-clip-in：块级新动作行专用纯合成层底部剪裁滑入渐入，不改变布局高度（避免扰动
        VirtualStack 行高测量导致图片预览等高行错位，也不需要双层包裹避免切换卸载重挂）；
