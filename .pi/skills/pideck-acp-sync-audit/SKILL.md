@@ -1,13 +1,13 @@
 ---
 name: pideck-acp-sync-audit
-description: PiDeck 维护者的 ACP 第三方 CLI 兼容审计流程——某个 ACP 工具（agy / codex-acp / codex app-server / codebuddy / qoder / gemini / kimi / claude-agent / opencode / omp …）发新版、用户报障 ACP 行为异常（命令菜单消失、用量不显示、权限档切不动、待办或子代理不显示、历史会话列不出来）、新增 ACP 预设、或核对/更新 docs/acp-compatibility.md 兼容账本时加载。含只读握手探针、三档分类、回归集与记账要求。
+description: "PiDeck 维护者的 ACP 第三方 CLI 兼容审计流程——某个 ACP 工具（agy / codex-acp / codex app-server / codebuddy / qoder / gemini / kimi / claude-agent / opencode / omp …）发新版、用户报障 ACP 行为异常（命令菜单消失、用量不显示、权限档切不动、待办或子代理不显示、历史会话列不出来）、新增 ACP 预设、或核对/更新 docs/acp-compatibility.md 兼容账本时加载。含只读握手探针、三档分类、回归集与记账要求。Use when auditing ACP third-party CLI updates, regressions, presets, or updating docs/acp-compatibility.md."
 ---
 
 # PiDeck：ACP 第三方 CLI 兼容审计
 
 > 路径一律相对 **PiDeck 仓库根**。只改 PiDeck；不改对方 CLI；不替对方实现功能。
 > 主输出 = 三档结论（无需改动 / 宽容层已覆盖 / 必须适配）+ 必要时 PiDeck 侧改动 + `docs/acp-compatibility.md` 账本更新 + 验证证据。
-> 参考文件：`references/evidence-gathering.md`（探针 / 生成类型 / fake CLI / 回归集命令）。
+> 参考文件：`references/evidence-gathering.md`（跨平台探针 / 生成类型 / fake CLI / 回归集命令）。
 
 ## 红线
 
@@ -33,7 +33,7 @@ description: PiDeck 维护者的 ACP 第三方 CLI 兼容审计流程——某�
 |---|---|
 | 对方发新版 | 查版本：`npm view <package> version` 或 `<cmd> --version`；对照账本 §1 基线 |
 | 用户报障 | 按症状定位面（见下表），直接查 §2 对应面 + §3 该工具行 |
-| 新增 ACP 预设 | 走全流程：§2.1 握手 → §2.3 权限 → §2.5 发现 → §2.6 预设 |
+| 新增 ACP 预设 | 走全流程：§2.1 握手 → §2.3 权限 → §2.5 发现 → §2.6 预设（若涉新 IPC/配置契约，同步走 `pideck-feature-spec`） |
 | 定期核对 / 升 SDK | §2.8 SDK 对照 + 对本地已装 CLI 跑探针 |
 
 症状 → 面速查：
@@ -58,13 +58,13 @@ description: PiDeck 维护者的 ACP 第三方 CLI 兼容审计流程——某�
    #     node scripts/acpHandshakeProbe.mjs npx -y @agentclientprotocol/codex-acp
    ```
 
-   输出一段 JSON：`initialize`（protocolVersion / agentInfo / agentCapabilities）、`session/new` 结果（modes / configOptions / models）、握手期 `session/update` 的 kind 计数与 `available_commands_update` 的键名/命令名。`sessionId` 已归一为 `<session>`，可直接跨版本 diff。
-   探针的 `clientCapabilities` 与生产 `AcpHandshake.ts` 对齐（不声明 fs/terminal，声明 `elicitation.form` 与 CodeBuddy `_meta` 两键）——**改了生产握手声明要同步改 `scripts/acpHandshakeProbe.mjs`**。
+   输出一段 JSON：`initialize`（protocolVersion / agentInfo / agentCapabilities）、`session/new` 结果（modes / configOptions / models）、握手期 `session/update` 的 kind 计数、`available_commands_update`（规范键 `availableCommands` 优先，双键共存标 `availableCommands+commands`）以及顶层 `config_option_update`（`updates.configOptionUpdates`）。`sessionId` 已归一为 `<session>`，可直接跨版本 diff。
+   探针的 `clientCapabilities` 与生产 `src/main/acp/AcpHandshake.ts` 对齐（不声明 fs/terminal，声明 `elicitation.form` 与 CodeBuddy `_meta` 两键）——**改了生产握手声明要同步改 `scripts/acpHandshakeProbe.mjs`**。
    失败时 `ok:false` + `stderrTail`（常见：需要先登录、命令不在 PATH、npx 首次下载超时）。
 
-2. **上游源码 / 类型**（探针不够时）：`npm pack <pkg>@<版本>` 解包对比 `dist`；或查本机安装目录；Codex App Server 用 `codex app-server generate-ts --out <临时目录>` 生成类型，对照 `src/main/codex/` 实际调用的方法与字段（命令见 `references/evidence-gathering.md`）。
+2. **上游源码 / 类型**（探针不够时）：`npm pack <pkg>@<版本>` 到系统临时目录解包对比 `dist`；或查本机安装目录；Codex App Server 用 `codex app-server generate-ts --out <临时目录>` 生成类型，对照 `src/main/codex/` 实际调用的方法与字段（跨平台命令见 `references/evidence-gathering.md`）。
 
-3. **现有测试**：先跑相关回归集确认基线（见 §4），再用 `tests/helpers/acpAgentHarness.mjs` 的 fake CLI 把新观察到的帧形状固化成测试。
+3. **现有测试**：先跑相关回归集确认基线，再用 `tests/helpers/acpAgentHarness.mjs` 的 fake CLI 把新观察到的帧形状固化成测试。
 
 ## 3. 三档分类（先分类，再动手）
 
@@ -79,34 +79,40 @@ description: PiDeck 维护者的 ACP 第三方 CLI 兼容审计流程——某�
 ## 4. 改动落地（仅 A 档）
 
 - 按面找唯一收口（账本 §2 每面第一行的「代码」），不要在各调用点散改：
-  - 协议类型 / 握手：`src/main/acp/acpProtocol.ts`、`AcpHandshake.ts`（含握手期早到通知缓冲：`session/new` 响应前的 `session/update` / `config_option_update` 先缓冲、拿到 sessionId 后重放）
-  - 入站宽容：`src/main/acp/acpWireTolerance.ts`（投影器是唯一消费方）
-  - 权限：`src/shared/acpPermissionLevels.ts`（声明表）+ `AcpConfigOptions.ts`（通道）+ `AcpPermissionRequests.ts`（兜底）
+  - 协议类型 / 握手：`src/main/acp/acpProtocol.ts`、`src/main/acp/AcpHandshake.ts`（含握手期早到通知缓冲：`session/new` 响应前的 `session/update` / `config_option_update` 先缓冲、拿到 sessionId 后重放）
+  - 入站宽容 / 投影：`src/main/acp/acpWireTolerance.ts`、`src/main/acp/AcpEventProjector.ts`（投影器是唯一消费方）
+  - 工具配置 / 策略：`src/main/acp/acpToolConfig.ts`、`src/main/acp/AcpSessionPolicy.ts`
+  - 权限：`src/shared/acpPermissionLevels.ts`（声明表）+ `src/main/acp/AcpConfigOptions.ts`（通道）+ `src/main/acp/AcpPermissionRequests.ts`（兜底）
   - 工具推导：`src/shared/toolActivityDerivation.ts`
-  - 发现：`AcpSessionDiscovery.ts` / `codeBuddySessionDiscovery.ts` / `codexSessionDiscovery.ts`
+  - 发现：`src/main/acp/AcpSessionDiscovery.ts` / `src/main/acp/codeBuddySessionDiscovery.ts` / `src/main/acp/codexSessionDiscovery.ts`
   - 预设：`src/shared/acpToolPresets.ts`
   - Codex 原生：`src/main/codex/`
 - 权限相关：声明表只收文档/握手实测值；`acpPermissionDelivery` 仍是 UI + 主进程唯一口径；新增/修改档位或通道要补 `tests/acpPermissionLevels.test.mjs` 与 `tests/acpAgentManager.test.mjs`。
+- 涉及 PiDeck 本地复刻的上游规则对齐（工具活动推导、命令过滤等）时，同步参考 `pideck-upstream-parity-review`。
 - 预设变更补 `tests/acpToolPresets.test.mjs`；wire 宽容变更补 `tests/acpCompatibility.test.mjs` / `tests/acpEventProjector.test.mjs`；工具推导补 `tests/toolActivityDerivation.test.mjs`。
 - 出站协议不变：只做入站宽容，不把非标准字段写回请求。
 
 ## 5. 验证门禁
 
-必跑：
+必跑（**注意：`src/main/acp/AcpAgentManager.ts` 贴近体量基线，严防净增长**）：
 
 ```bash
 npm run typecheck
-npm run check:format
+npm run check:file-size
+npm run check:test-shape
+node node_modules/@biomejs/biome/bin/biome format --write --no-errors-on-unmatched <本任务改动文件>
 ```
 
 按触达域挑针对性测试（完整清单见账本 §2 各面「测试」行；常用集合）：
 
 ```bash
-node --test tests/acpCompatibility.test.mjs tests/acpPermissionLevels.test.mjs tests/acpToolConfig.test.mjs tests/acpEventProjector.test.mjs tests/acpAgentManager.test.mjs tests/acpSessionDiscovery.test.mjs tests/acpToolPresets.test.mjs tests/toolActivityDerivation.test.mjs
+node --test tests/acpCompatibility.test.mjs tests/acpPermissionLevels.test.mjs tests/acpToolConfig.test.mjs tests/acpEventProjector.test.mjs tests/acpAgentManager.test.mjs tests/acpRuntimeLifecycle.test.mjs tests/acpSessionDiscovery.test.mjs tests/acpToolPresets.test.mjs tests/toolActivityDerivation.test.mjs
 ```
 
+- 涉及 Web 端 ACP 投影差分流时：加跑 `tests/webAcp*.test.mjs`。
 - 改了 `scripts/acpHandshakeProbe.mjs`：`node --check scripts/acpHandshakeProbe.mjs`，并对一个本地已装 CLI 实跑一次。
 - 改了 Codex 原生链路：加跑 `tests/codex*.test.mjs`。
+- 并行脏工作树下优先只检查本任务改动文件格式，勿跑全仓 `npm run format`。
 - 真实 CLI smoke 需要登录 + 模型调用，不进 CI；改动涉及投影/宽容时按 `references/evidence-gathering.md` 手动跑受影响工具。
 - 红灯先用改动前基线复跑判定归属；不要为了消红弱化断言。
 

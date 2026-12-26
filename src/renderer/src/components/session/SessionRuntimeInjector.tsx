@@ -4,7 +4,8 @@ import { resolvePaneTerminal, terminalOwnerKey, shouldMountPaneTerminalDock } fr
 import { settingsOpenAtom } from "../../atoms";
 import { claimSessionRuntimeUiResponseAtom, rollbackSessionRuntimeUiResponseAtom, setSessionHistoryMutationOverlayAtom } from "../../atoms/session-atoms";
 import { recordAskEchoAtom } from "../../atoms/ask-echo-atoms";
-import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRuntimeUiBySessionIdAtomFamily } from "../../atoms/session-selectors";
+import { sessionIsRemoteAtomFamily, sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRuntimeUiBySessionIdAtomFamily } from "../../atoms/session-selectors";
+import { setSessionAttachmentsAtom, setSessionDraftAtom, setSessionQuotesAtom } from "../../atoms/composer-atoms";
 import { projectByIdAtomFamily } from "../../atoms/project-atoms";
 import { isRemoteProject } from "../../../../shared/projectLocation";
 import { useSessionRuntimeController } from "../../hooks/useSessionRuntimeController";
@@ -19,13 +20,15 @@ import { usePaneGitInfo } from "../../hooks/usePaneGitInfo";
 import { useSessionCommandNames } from "../../hooks/useSessionCommandNames";
 import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
-import { requireSessionCommand, resolveSessionReloadMode, sessionCommandFailureToast, toSessionRuntimeTarget } from "../../utils/sessionCommands";
-import type { SessionMenuModel, SessionMenuRunControl } from "./SessionActionsMenu";
+import { isLiveRuntimeStatus, requireSessionCommand, resolveSessionReloadMode, sessionCommandFailureToast, toSessionRuntimeTarget } from "../../utils/sessionCommands";
+import { runForkAfterAssistant } from "../../utils/assistantTurnFork";
+import { runUserTurnUndo } from "../../utils/userTurnUndo";
 import { pickCheckpointForMessage } from "./rewindCheckpointPick";
+import { UserTurnUndoDialog } from "./UserTurnUndoDialog";
+import { extractQuoteTokens, pruneUnreferencedQuotes, rehydrateDraftFromMessage } from "./composer/quoteChip";
+import type { SessionMenuModel, SessionMenuRunControl } from "./SessionActionsMenu";
 import { resolveActiveAskRequest } from "../../utils/askUi";
-import { formatRelativeTime } from "../../utils/relativeTime";
-import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
-import type { ChatMessage, RewindCheckpointSummary } from "../../../../shared/types";
+import type { ChatMessage, ImageContent } from "../../../../shared/types";
 
 export type SessionRuntimeInjectorProps = {
 	currentSessionId: string;
@@ -56,6 +59,26 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 	const services = useSessionPaneServices();
 	const settingsOpen = useAtomValue(settingsOpenAtom);
 	const sessionRecord = useAtomValue(sessionRecordByIdAtomFamily(currentSessionId));
+	const isRemoteSession = useAtomValue(sessionIsRemoteAtomFamily(currentSessionId));
+	const setSessionDraft = useSetAtom(setSessionDraftAtom);
+	const setSessionAttachments = useSetAtom(setSessionAttachmentsAtom);
+	const setSessionQuotes = useSetAtom(setSessionQuotesAtom);
+	// 按指定 sessionId 精准写草稿/附件/引用 chip atom（不写全局 composer、不串其他分屏栏）。
+	const fillDraftForSession = React.useCallback(
+		(sessionId: string, text: string, images?: ImageContent[]) => {
+			const { draft, quotes } = rehydrateDraftFromMessage(text);
+			setSessionAttachments({ sessionId, value: [...(images ?? [])] });
+			if (quotes.length > 0) {
+				const referencedIds = new Set(extractQuoteTokens(draft).map((occurrence) => occurrence.id));
+				setSessionQuotes({
+					sessionId,
+					value: (current) => ({ ...pruneUnreferencedQuotes(current, referencedIds), ...Object.fromEntries(quotes.map((snippet) => [snippet.id, snippet])) }),
+				});
+			}
+			setSessionDraft({ sessionId, value: draft });
+		},
+		[setSessionAttachments, setSessionDraft, setSessionQuotes],
+	);
 	const currentSessionRuntime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(currentSessionId));
 	const currentSessionRuntimeUi = useAtomValue(sessionRuntimeUiBySessionIdAtomFamily(currentSessionId));
 	const claimSessionUiResponse = useSetAtom(claimSessionRuntimeUiResponseAtom);
@@ -187,12 +210,13 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 	const activeAgent = runtime.activeAgentId ? services.agents.find((a) => a.id === runtime.activeAgentId) : undefined;
 	const canMutateActiveMessages = runtime.canMutateActiveMessages;
 	// 未启动时 activeAgent 为空，必须看 catalog backend，不能只看 live tab。
-	// DSH 本轮不做编辑/删除/重发（无 JSONL 离线改写）；ACP 历史存 agent 侧，
-	// PiDeck 无法重写（editMessage/deleteMessage/重发/fork/rewind 主进程均抛不支持），
-	// 入口不隐藏只会变成死胡同 toast。
-	// fork 对 pi/DSH 都始终提供入口：DSH 未激活时由 forkFromUserMessage 内部
-	// 先 activateRuntime 再 fork，不再用 canMutateActiveMessages 门控——否则打开
-	// 历史 DSH 会话（runtime 懒启动）时 fork 入口时有时无。
+	// 两排分工后的能力门：
+	// - AI 栏「分叉」（含本条回复 fork/clone 新会话）与「撤销」对话回退（fork 到该 user 之前 + 原文回填输入框）：
+	//   pi（含远端 SSH runtime）与 DSH 支持 fork，冷会话内部先 activateRuntime；ACP 无 fork/clone，一律隐藏。
+	// - 用户栏「重发」：仅非 DSH / 非 ACP（与旧口径一致）。
+	// - AI 栏「删除」：仅非 DSH / 非 ACP（context_edit 连带清理过程节点）。
+	// - 用户栏「撤销」：仅【本机 pi】（非 DSH / 非 ACP / 非远端 SSH）开放，走 pi 原生 navigateTree 在当前会话内原地回退；
+	//   确认框可勾选「同时回滚代码文件」（默认不勾）；不再复用会新建分支文件的 forkFromUserMessage。
 	const isDshBackend = sessionRecord?.backend === "dsh" || activeAgent?.backend === "dsh";
 	const isAcpBackend = sessionRecord?.backend === "acp" || activeAgent?.backend === "acp";
 	const canEditOrDeleteMessages = !isDshBackend && !isAcpBackend;
@@ -217,57 +241,107 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 	// 会话操作菜单（原 Tab 栏「⋯」）：会话操作 / 代理 / 工具开关，按本栏会话现算。
 	const paneMenu: SessionMenuModel | undefined = services.getSessionMenu?.(currentSessionId);
 
-	// ── 回退到此消息：解析最近检查点 + 确认回退（仅 pi 后端注入入口）──
-	const [rewindConfirm, setRewindConfirm] = React.useState<RewindCheckpointSummary | null>(null);
-	const [rewinding, setRewinding] = React.useState(false);
-	const handleRewindToMessage = React.useCallback(
-		async (message: ChatMessage) => {
-			const target = toSessionRuntimeTarget(currentSessionId, currentSessionRuntime);
-			if (!target) {
-				services.showToast(t("rewind.unavailable"));
+	// AI 回复左下角「分叉」：包含本条回复分叉到新会话（非末轮 fork 下一条 user 的父节点，末轮 clone），输入框留空。
+	const assistantForkingRef = React.useRef(false);
+	const handleForkAfterAssistant = React.useCallback(
+		(nextUserMessage: ChatMessage | undefined) => {
+			if (assistantForkingRef.current) return;
+			const projectId = sessionRecord?.projectId ?? services.activeProjectId;
+			if (!projectId) {
+				services.showToast(t("app.forkFailed", { error: t("rewind.unavailable") }), 4000);
 				return;
 			}
-			let list: RewindCheckpointSummary[];
-			try {
-				// rewind-to-message 需要全量最近检查点（无 limit → 后端返回全部）。
-				list = requireSessionCommand(await desktopApi.sessions.listRewindCheckpoints(target)).value.items;
-			} catch (error) {
-				services.showToast(
-					sessionCommandFailureToast(error, (raw) => t("rewind.loadFailed", { error: raw })),
-					4000,
-				);
-				return;
-			}
-			const nearest = pickCheckpointForMessage(list, message.timestamp);
-			if (!nearest) {
-				services.showToast(t("rewind.empty"), 3000);
-				return;
-			}
-			setRewindConfirm(nearest);
+			assistantForkingRef.current = true;
+			void runForkAfterAssistant(
+				{
+					sessionId: currentSessionId,
+					projectId,
+					isLive: () => isLiveRuntimeStatus(runtimeRef.current?.status),
+					getLiveTarget: () => toSessionRuntimeTarget(currentSessionId, runtimeRef.current),
+					activateRuntime: async (sessionId) => {
+						const activated = requireSessionCommand(await desktopApi.sessions.activateRuntime(sessionId));
+						return { agentId: activated.agentId, runtimeGeneration: activated.runtimeGeneration };
+					},
+					forkRuntimeSession: async (target, entryId) => requireSessionCommand(await desktopApi.sessions.forkRuntimeSession(target, entryId)),
+					cloneRuntime: async (target) => requireSessionCommand(await desktopApi.sessions.cloneRuntime(target)),
+					getForkMessages: async (target) => {
+						const wrapped = requireSessionCommand(await desktopApi.sessions.getRuntimeForkMessages(target));
+						// IPC 形状兼容（与 useSessionHistoryMutations 同口径）：SessionTargetedValue<Array> 或已拆数组。
+						return Array.isArray(wrapped) ? wrapped : wrapped.value;
+					},
+					openSession: async (pid, targetSessionId) => {
+						// 与 runExplicitFork / cloneAgentSession 同一换绑链路：不依赖侧栏缓存已包含新 fork 记录
+						if (!services.openReplacedRuntimeSession) throw new Error("openReplacedRuntimeSession unavailable");
+						await services.openReplacedRuntimeSession(pid, targetSessionId);
+					},
+					fillComposerForSession: fillDraftForSession,
+					showToast: (msg, dur, kind) => {
+						services.showNotice(msg, dur, kind);
+					},
+					setOverlayKind: (kind) => setHistoryMutationOverlay({ sessionId: currentSessionId, kind }),
+				},
+				nextUserMessage,
+			).finally(() => {
+				assistantForkingRef.current = false;
+			});
 		},
-		[currentSessionId, currentSessionRuntime, services],
+		[currentSessionId, fillDraftForSession, sessionRecord?.projectId, services, setHistoryMutationOverlay],
 	);
-	const performRewindRestore = React.useCallback(async () => {
-		if (!rewindConfirm) return;
-		const target = toSessionRuntimeTarget(currentSessionId, currentSessionRuntime);
-		if (!target) return;
-		setRewinding(true);
-		// 确认后即时反馈：文件回退可能上秒级，遮罩盖在时间线上（此前只在恢复完 toast，干等）。
-		setHistoryMutationOverlay({ sessionId: currentSessionId, kind: "rewinding" });
-		try {
-			await requireSessionCommand(await desktopApi.sessions.restoreRewindCheckpoint(target, rewindConfirm.id, "files"));
-			services.showToast(t("rewind.restoreDone", { id: rewindConfirm.id }));
-		} catch (error) {
-			services.showToast(
-				sessionCommandFailureToast(error, (raw) => t("rewind.restoreFailed", { error: raw })),
-				4000,
-			);
-		} finally {
-			setHistoryMutationOverlay({ sessionId: currentSessionId, kind: null });
-			setRewinding(false);
-			setRewindConfirm(null);
-		}
-	}, [currentSessionId, currentSessionRuntime, rewindConfirm, services, setHistoryMutationOverlay]);
+
+	// ── 用户栏「撤销」（方案 A+）：当前会话原地回退 + 确认框可选回滚代码文件 ──
+	const canLocalTreeUndo = !isDshBackend && !isAcpBackend && !isRemoteSession;
+	const [undoTargetMessage, setUndoTargetMessage] = React.useState<ChatMessage | null>(null);
+	const [undoRunning, setUndoRunning] = React.useState(false);
+	const undoInFlightRef = React.useRef(false);
+	const handleRequestUndo = React.useCallback((message: ChatMessage) => {
+		if (!undoInFlightRef.current) setUndoTargetMessage(message);
+	}, []);
+	const handleConfirmUndo = React.useCallback(
+		(revertFiles: boolean) => {
+			const targetMessage = undoTargetMessage;
+			if (!targetMessage || undoInFlightRef.current) return;
+			undoInFlightRef.current = true;
+			setUndoRunning(true);
+			setUndoTargetMessage(null);
+			void runUserTurnUndo(
+				{
+					sessionId: currentSessionId,
+					isLive: () => isLiveRuntimeStatus(runtimeRef.current?.status),
+					getLiveTarget: () => toSessionRuntimeTarget(currentSessionId, runtimeRef.current),
+					activateRuntime: async (sessionId) => {
+						const activated = requireSessionCommand(await desktopApi.sessions.activateRuntime(sessionId));
+						return { sessionId, agentId: activated.agentId, runtimeGeneration: activated.runtimeGeneration };
+					},
+					listCheckpoints: async (target) => requireSessionCommand(await desktopApi.sessions.listRewindCheckpoints(target)).value.items,
+					pickFileCheckpoint: (list, timestamp) => pickCheckpointForMessage(list, timestamp),
+					restoreFiles: async (target, checkpointId) => {
+						requireSessionCommand(await desktopApi.sessions.restoreRewindCheckpoint(target, checkpointId, "files"));
+					},
+					treeRewind: async (target, entryId) => requireSessionCommand(await desktopApi.sessions.treeRewindRuntimeSession(target, entryId)),
+					getForkMessages: async (target) => {
+						const wrapped = requireSessionCommand(await desktopApi.sessions.getRuntimeForkMessages(target));
+						return Array.isArray(wrapped) ? wrapped : wrapped.value;
+					},
+					fillComposer: (text: string, images?: ImageContent[]) => {
+						fillDraftForSession(currentSessionId, text, images);
+						requestAnimationFrame(() => {
+							props.composerRef.current?.querySelector<HTMLElement>(".rich-input, textarea")?.focus();
+						});
+					},
+					showToast: (msg, dur, kind) => {
+						services.showNotice(msg, dur, kind);
+					},
+					setOverlay: (kind) => setHistoryMutationOverlay({ sessionId: currentSessionId, kind }),
+					formatError: (error) => sessionCommandFailureToast(error, (raw) => raw),
+				},
+				{ message: targetMessage, revertFiles },
+			).finally(() => {
+				undoInFlightRef.current = false;
+				setUndoRunning(false);
+			});
+		},
+		[currentSessionId, fillDraftForSession, props.composerRef, services, setHistoryMutationOverlay, undoTargetMessage],
+	);
 
 	return (
 		<FileLinkBaseProvider baseDir={paneFileContext.baseDir} projectId={paneFileContext.projectId} projectRoot={paneFileContext.projectRoot} remoteRoot={paneRemoteRoot} sessionId={currentSessionId}>
@@ -299,11 +373,10 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 					onOpenFile={openPaneFile}
 					onDiffFile={services.onDiffFile}
 					onResendUserMessage={canResend ? services.resendUserMessage : undefined}
-					onEditMessage={canEditOrDeleteMessages ? services.editMessage : undefined}
 					onDeleteMessage={canEditOrDeleteMessages ? services.deleteMessage : undefined}
 					onRemoveMessageImage={!services.isLanWeb && (!sessionRecord?.backend || sessionRecord.backend === "pi") && sessionRecord?.filePath && services.removeMessageImage ? (message, index) => services.removeMessageImage?.(currentSessionId, message, index) : undefined}
-					onForkMessage={isAcpBackend ? undefined : services.forkFromUserMessage}
-					onRewindToMessage={isDshBackend || isAcpBackend ? undefined : handleRewindToMessage}
+					onUndoUserMessage={canLocalTreeUndo ? handleRequestUndo : undefined}
+					onForkAssistantTurn={isAcpBackend ? undefined : handleForkAfterAssistant}
 					pendingHistoryMutation={services.pendingHistoryMutation}
 					onToast={(message: string) => services.showToast(message)}
 					onQuickPrompt={(message) => services.insertQuickPrompt(currentSessionId, message)}
@@ -351,19 +424,7 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 					pinBottomComposer={pinBottomComposer}
 					emptyStateOverride={emptyStateOverride}
 				/>
-				{rewindConfirm && (
-					<ConfirmDialog
-						title={t("rewind.restoreConfirmTitle")}
-						message={t("rewind.restoreConfirmMessage", {
-							id: rewindConfirm.id,
-							time: formatRelativeTime(rewindConfirm.timestamp),
-						})}
-						confirmLabel={t("rewind.restoreConfirmRestore")}
-						danger
-						onConfirm={() => void performRewindRestore()}
-						onCancel={() => setRewindConfirm(null)}
-					/>
-				)}
+				{undoTargetMessage && <UserTurnUndoDialog messagePreview={undoTargetMessage.text} busy={undoRunning} onConfirm={handleConfirmUndo} onCancel={() => setUndoTargetMessage(null)} />}
 			</>
 		</FileLinkBaseProvider>
 	);

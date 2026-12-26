@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createStore } from "jotai/vanilla";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
@@ -102,10 +101,10 @@ test("replay still rebuilds quote chips alongside images and unregisters on unmo
 	assert.equal(h.listenerCount(), 0);
 });
 
-test("user bubble edit replay includes images in its event", () => {
-	const source = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
-	assert.match(source, /new\s+CustomEvent\(\s*"user-message-edit",\s*\{\s*detail:\s*\{\s*text:\s*message\.text,\s*images:\s*message\.images\s*\}/);
-});
+// 覆盖迁移说明（用户消息操作栏精简）：原 UserPen「放回输入框」按钮已从用户气泡契约移除，
+// 该按钮直接 dispatch user-message-edit 的旧断言随之退役；「原文 + 图片回填输入框」能力由
+// 保留的「撤销 / 分叉」（forkFromUserMessage → user-message-edit 事件）承接，
+// 由下方「fork replay carries message attachments to the new session composer」行为测试继续覆盖。
 
 /** Exercise forkFromUserMessage rather than matching its implementation text. */
 test("fork replay carries message attachments to the new session composer", async () => {

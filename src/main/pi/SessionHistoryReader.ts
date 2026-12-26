@@ -695,7 +695,7 @@ export class SessionHistoryReader {
 		return page;
 	}
 
-	private async getSessionDisplayIndex(sessionPath: string, source?: { value: DisplayIndexSource }): Promise<SessionDisplayIndex> {
+	async getSessionDisplayIndex(sessionPath: string, source?: { value: DisplayIndexSource }): Promise<SessionDisplayIndex> {
 		// toHostPath 只在 inner 解析一次：调用次数是可观测契约（诊断测试按调用序断言）
 		return this.getSessionDisplayIndexInner(sessionPath, 0, new Set(), undefined, source);
 	}

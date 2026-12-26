@@ -80,11 +80,12 @@ export type SessionViewProps = {
 	onOpenFile?: (path: string) => void;
 	onDiffFile?: (path: string) => void;
 	onResendUserMessage?: (message: ChatMessage) => void;
-	onEditMessage?: (message: ChatMessage, newText: string) => void;
 	onDeleteMessage?: (messageId: string, entryId?: string) => void;
 	onRemoveMessageImage?: (message: ChatMessage, index: number) => void;
-	onForkMessage?: (message: ChatMessage) => void;
-	onRewindToMessage?: (message: ChatMessage) => void;
+	/** 用户栏「撤销」：回到这条消息之前重来（fork 新分支并回填原文到输入框）。 */
+	onUndoUserMessage?: (message: ChatMessage) => void;
+	/** AI 回复栏「分叉」：包含本条回复分叉（参数为紧随其后的用户消息，undefined = 最后一轮走 clone）。 */
+	onForkAssistantTurn?: (nextUserMessage: ChatMessage | undefined) => void;
 	pendingHistoryMutation?: PendingHistoryMutation | null;
 	onToast: (message: string) => void;
 	onQuickPrompt?: (prompt: string) => void;
@@ -165,11 +166,10 @@ export function SessionView({
 	onOpenFile,
 	onDiffFile,
 	onResendUserMessage,
-	onEditMessage,
 	onDeleteMessage,
 	onRemoveMessageImage,
-	onForkMessage,
-	onRewindToMessage,
+	onUndoUserMessage,
+	onForkAssistantTurn,
 	pendingHistoryMutation,
 	onToast,
 	onQuickPrompt,
@@ -293,11 +293,10 @@ export function SessionView({
 			onOpenFile,
 			onDiffFile,
 			onResendUserMessage,
-			onEditMessage,
 			onDeleteMessage,
 			onRemoveMessageImage,
-			onForkMessage,
-			onRewindToMessage,
+			onUndoUserMessage,
+			onForkAssistantTurn,
 			pendingHistoryMutation,
 			onToast,
 			onQuickPrompt,
@@ -316,11 +315,10 @@ export function SessionView({
 			onOpenFile,
 			onDiffFile,
 			onResendUserMessage,
-			onEditMessage,
 			onDeleteMessage,
 			onRemoveMessageImage,
-			onForkMessage,
-			onRewindToMessage,
+			onUndoUserMessage,
+			onForkAssistantTurn,
 			pendingHistoryMutation,
 			onToast,
 			onQuickPrompt,

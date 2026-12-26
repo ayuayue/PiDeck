@@ -160,3 +160,6 @@ docs-site/guide/host-plugins.md
 # 本地验收证据（截图、运行报告与线上探测结果不入库）
 /PiDeck-Mobile-Evidence-1.0.8/
 /PiDeck-Public-Relay-Evidence/
+
+# pi-design-mode 本地设计工作台临时目录
+.pi-design/

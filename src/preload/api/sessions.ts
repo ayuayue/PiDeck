@@ -406,6 +406,8 @@ export const sessionsApi = {
 					[key: string]: unknown;
 				}>
 			>,
+		/** 会话内原地树回退到目标用户消息之前（pi 内部扩展 navigateTree，不换 sessionId）。 */
+		treeRewindRuntimeSession: (target: SessionRuntimeTarget, entryId: string) => ipcRenderer.invoke(ipcChannels.sessionsRuntimeTreeRewind, target, entryId) as Promise<SessionCommandResult<{ cancelled?: boolean; leafId?: string | null }>>,
 	},
 	usageStats: {
 		detect: () => ipcRenderer.invoke(ipcChannels.usageStatsDetect) as Promise<import("../../shared/types").UsageStatsDetectResult>,

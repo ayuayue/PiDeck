@@ -1,18 +1,14 @@
 ---
 name: pideck-upstream-parity-review
-description: PiDeck 里「上游语义对齐 + 代码自查」的固定套路——凡是 PiDeck 自己重写了 pi / DSH 的规则（模板展开、命令分发、frontmatter、消息投影、压缩/分支等），用它做对照审计、分级、修复、复盘与记账。当任务涉及「审核代码 / 自查这次改动 / 为什么和 pi 行为不一样 / 对齐上游 / 迁移 pi 的某个规则 / chip 与命令语义 / 上游发版后核对 / 把研究方法记下来」时加载。
+description: "PiDeck 本地复刻 pi / DSH 上游语义（模板展开、frontmatter、命令保留集、会话投影、资源过滤规则等）时的上游源码对拍与行为一致性审计流程。纯发版跟进改用 pideck-pi-version-sync 或 pideck-acp-sync-audit；普通社区 PR 审查改用 docs/pr-merge-gate.md（scripts/prGate.mjs）。Use when comparing PiDeck's reimplemented pi/DSH semantics against upstream source packages with real oracle tests."
 ---
 
-# PiDeck：上游语义对齐与自查
+# PiDeck：上游语义对拍与一致性审计
 
-## 什么时候用
+> 路径一律相对 **PiDeck 仓库根**。只用于**「PiDeck 自己复刻了一遍 pi / DSH 上游规则」**的对拍审计。
+> 路由边界：纯版本跟进 → `pideck-pi-version-sync` / `pideck-acp-sync-audit`；普通社区 PR 审查 → `docs/pr-merge-gate.md`（`node scripts/prGate.mjs --pr <n>`）；新功能设计 → `pideck-feature-spec`。
 
-- 用户说「审核下代码」「自查」「有没有类似的小毛病」。
-- 发现 PiDeck 的输出与 pi / DSH 本机行为不一致（同一条输入，两边落盘不同）。
-- 要把 pi 的某套规则搬到 PiDeck（模板优先级、参数、frontmatter…）。
-- 复盘一轮改动，需要把结论留给下一个人（记账）。
-
-**前提认知**：PiDeck 与具体后端之间只有两条通道（stdio RPC / 宿主桥），凡是「PiDeck 自己实现一遍上游规则」的地方，都有静默走偏的风险。这类点永远优先从**上游源码**取证，而不是从我们的实现反推。
+**前提认知**：PiDeck 运行五类后端（`pi` / `dsh` / `acp` / `imagegen` / `videogen`），与宿主仅通过 `docs/host-boundaries.md` 列出的受限通道通信。凡是「PiDeck 自己实现一遍上游规则」的地方，都有静默走偏的风险——永远优先从**上游真实源码/包**取证，而不是从我们的实现反推。
 
 ## 六步法
 
@@ -26,32 +22,31 @@ description: PiDeck 里「上游语义对齐 + 代码自查」的固定套路—
 
 判据：**这段规则的上游版本在哪？我们有没有第二份实现？**
 
+- 在仓库里查我们的实现（例如用编辑器搜索或 `git grep -n "expandPromptTemplates\|stripFrontmatter\|parseArgumentHint" src/renderer/src`）。
+- 动态定位上游包（**禁止写死任何个人本机绝对路径**）：
+
 ```bash
-# 我们的实现
-grep -rn "expandPromptTemplates\|stripFrontmatter\|parseArgumentHint" src/renderer/src
-# 上游的同一规则（pi dist）
-grep -rn "expandPromptTemplate\|substituteArgs\|stripFrontmatter" \
-  D:/nodejs/npm-global/node_modules/@earendil-works/pi-coding-agent/dist
+node -e "const cp=require('child_process'),path=require('path'),fs=require('fs');const g=cp.execSync('npm root -g',{encoding:'utf8'}).trim();const p=path.join(g,'@earendil-works/pi-coding-agent/dist');console.log(fs.existsSync(p)?p:'NOT_FOUND (use npm pack into os.tmpdir())');"
 ```
 
 走 RPC 的（compact / fork / clone）天然对齐；**自己拼字符串、自己解析文本**的才需要审计。
 
 ### 3) 以上游为期望值，跑一次真实对拍
 
-不要读代码猜行为——**直接 import 上游实现跑**，把输出写进测试期望：
+不要读代码猜行为——**用 `pathToFileURL` 动态加载上游实现做 oracle 对拍**（仅在临时脚本或以 `existsSync` 优雅降级时使用）：
 
-```js
-import { stripFrontmatter as piStrip } from "file:///D:/nodejs/npm-global/node_modules/@earendil-works/pi-coding-agent/dist/utils/frontmatter.js";
+```bash
+node -e "const cp=require('child_process'),path=require('path'),{pathToFileURL}=require('url');(async()=>{const g=cp.execSync('npm root -g',{encoding:'utf8'}).trim();const mod=await import(pathToFileURL(path.join(g,'@earendil-works/pi-coding-agent/dist/utils/frontmatter.js')).href);console.log(mod.stripFrontmatter('\uFEFF---\r\nname: x\r\n---\r\nhello'));})();"
 ```
 
-（ESM 里用 `file:///D:/…`，写 `/d/…` 会被解析成 `C:\d\…`。）
+> **红线**：**严禁把任何个人本机绝对路径（`file:///`、盘符、个人家目录）提交进 `tests/*.test.mjs`**，否则跨机/CI 必炸或静默跳过。
 
 对拍矩阵至少覆盖该类规则的**边界**：BOM、裸 `\r`、尾空格、空输入、缺字段、引号、越界索引。
 
 ### 4) 回归测试用真实产物，不用编的样本
 
 - 模板类：拿真实模板文件（如 pi-subagents 的 `parallel-review`，结尾是 `$@`）。
-- 会话类：拿真实会话 JSONL。
+- 会话类：拿真实会话 JSONL（脱敏后）。
 - 渲染类：走真实管线（`parse → toHast`），不要只喂 mdast。
 
 ### 5) 三角度自查（同日一轮，各自独立取证）
@@ -67,16 +62,21 @@ import { stripFrontmatter as piStrip } from "file:///D:/nodejs/npm-global/node_m
 ### 6) 修完复验 + 记账
 
 ```bash
-npm run typecheck                # 硬门禁
-node --test tests/<相关>.test.mjs   # 针对性
-npx playwright test e2e/<相关>.spec.ts   # 涉及真实渲染/IPC 时
-npm run check:format
+npm run typecheck
+npm run check:file-size
+npm run check:test-shape
+npm run check:hooks
+node --test tests/<相关>.test.mjs
+# 涉及真实渲染/IPC 的 E2E 前，必须先跑 npm run build:fast
+npm run build:fast
+npx playwright test e2e/<相关>.spec.ts
+node node_modules/@biomejs/biome/bin/biome format --write --no-errors-on-unmatched <本任务改动文件>
 ```
 
-记账落点：
-- 硬约束 → `docs/maintenance-domains.md`（每次会话都注入，只放一两行底线）。
-- 矩阵 / 对账清单 / 缺口台账 → `docs/<domain>-plan.md`（如 chip 的 §10–§12）。
-- 用户明确说「记一下这个方法」→ 本 skill。
+记账落点（遵守 `docs/README.md` 治理规则）：
+- 长期硬约束 → `docs/maintenance-domains.md`。
+- 兼容矩阵与事实账本 → `docs/pi-compatibility.md` 或 `docs/acp-compatibility.md`。
+- 阶段性实施计划完成后标 `Historical` 并移入 `docs/archive/plans/`（现状只写进 Current 文档）。
 
 ## 本次实证（可直接当范例读）
 
@@ -99,13 +99,16 @@ npm run check:format
 
 ## 复核入口（下一轮直接照这里读）
 
-```
-pi  : dist/core/prompt-templates.js   # expandPromptTemplate / _expandSkillCommand / substituteArgs
+```text
+pi（通过 npm root -g 动态定位，或 npm pack 到系统临时目录查阅 dist/）：
+      dist/core/prompt-templates.js   # expandPromptTemplate / _expandSkillCommand / substituteArgs
       dist/core/resource-loader.js    # resourcePrecedenceRank / dedupePrompts
       dist/utils/frontmatter.js       # stripBom / extractFrontmatter / stripFrontmatter
       dist/modes/rpc/rpc-mode.js      # get_commands（只报 extension / prompt / skill）
       dist/core/slash-commands.js     # BUILTIN_SLASH_COMMANDS（RPC 不执行）
-DSH : src/main/dsh/hostEntry.ts       # 生成的 pideck-slash-bridge（agent/pre-step）
-      packages/skill/tool-skill/src/index.ts   # SKILL_GESTURE / skill-invocation 注入
-      packages/goal/command-goal/src/index.ts  # /goal 文法
+DSH（本仓 node_modules 或 npm pack @deepseek-ai/<pkg> 到系统临时目录）：
+      src/main/dsh/hostEntry.ts
+      src/main/dsh/pideckCommandsBridge.ts
+      node_modules/@deepseek-ai/dsh-tool-skill/lib/index.js
+      node_modules/@deepseek-ai/dsh-command-goal/lib/index.js
 ```

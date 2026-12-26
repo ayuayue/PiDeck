@@ -3,7 +3,7 @@
 > **Status: Current（2026-12-25 核对；以代码与测试为准）**
 
 
-> 这是一份**兼容账本**，不是 PiDeck 的功能设计文档。每次升级 Pi CLI 时，先把上游行为、PiDeck 处理方式和兼容代码的移除条件记在这里。
+> 这是一份**兼容账本**，不是 PiDeck 的功能设计文档。每次升级 Pi CLI 时，先把上游行为、PiDeck 处理方式和兼容代码的移除条件记在这里。配套流程：`.pi/skills/pideck-pi-version-sync/SKILL.md`（版本同步）、`.pi/skills/pideck-upstream-parity-review/SKILL.md`（语义对拍）。
 >
 > 模型能力、思考档位和多模态配置的详细链路与重构方案见 [`docs/archive/plans/pi-model-capability-plan.md`](./archive/plans/pi-model-capability-plan.md)。
 

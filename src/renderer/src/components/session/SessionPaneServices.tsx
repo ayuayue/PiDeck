@@ -73,6 +73,8 @@ export type SessionPaneServices = {
 	/** 历史消息进行中（重发/编辑/删除/fork）：消息按钮 spinner + 遮罩的 UI 依据。 */
 	pendingHistoryMutation?: PendingHistoryMutation | null;
 	openSidebarSessionById?: (projectId: string, sessionId: string) => Promise<void>;
+	/** fork/clone 后的官方换绑入口（与 runExplicitFork 同源：刷新 + 注册 Tab + selectSessionCommand），不受侧栏缓存未就绪竞态影响。 */
+	openReplacedRuntimeSession?: (projectId: string | undefined, sessionId: string | undefined) => Promise<void>;
 	/** 后台 Ask toast「前往会话」：按 sessionId 聚焦目标会话并登记常驻 Tab（App 级实现） */
 	focusAskSessionById?: (sessionId: string) => void;
 	agents: AgentTab[];
