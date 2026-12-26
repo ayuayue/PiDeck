@@ -11,7 +11,7 @@ import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { build, transform } from "esbuild";
 import { unzipSync } from "fflate";
-import { Agent } from "undici";
+import { Agent, fetch as undiciFetch } from "undici";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 
@@ -198,7 +198,8 @@ async function sample(context, hostname = "127.0.0.1") {
 	origin = `https://${hostname}:${server.address().port}`;
 	const stored = new Map();
 	const storage = { get: async (key) => stored.get(key) ?? null, set: async (key, value) => stored.set(key, value), remove: async (key) => stored.delete(key) };
-	const nativeFetch = (url, init) => fetch(url, { ...init, dispatcher });
+	// Keep the local TLS transport and dispatcher on one API version (Node 26 bundles Undici 8).
+	const nativeFetch = (url, init) => undiciFetch(url, { ...init, dispatcher });
 	return { origin, calls, live, prompts, approvals, stored, storage, nativeFetch, emit, devices: async () => (await manager.manageMobile({ action: "status" })).devices, invite: async () => (await manager.manageMobile({ action: "invite" })).invite };
 }
 
