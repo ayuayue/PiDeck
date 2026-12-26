@@ -1784,6 +1784,7 @@ export function App() {
 		buildTabsSessionActions,
 		createSessionDraftWithTab,
 		openSidebarSessionByIdWithTab,
+		openReplacedRuntimeSession,
 		openProviderLogin,
 		jumpToAskSession,
 		ensureSessionForSend,

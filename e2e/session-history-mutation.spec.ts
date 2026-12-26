@@ -10,12 +10,12 @@ import type { Page } from "@playwright/test";
  * - 有会话文件 + agent 已停止：直接改 JSONL → 立即重载。
  * - 匿名会话：编辑/删除明确告知不支持（toast），不做无意义的 runtime 调用。
  *
- * 三个用例分别验证：
- * 1) 连续两次删除都即时生效（首次删后缓存已切 disk 源，第二次删除是 revision 守卫
- *    回归点——修复前 force disk 重载被守卫吞掉，表现为「删了没反应」）；
- *    且时间线无重复消息。
- * 2) 编辑立即生效：新文本出现、旧文本消失。
- * 3) 重发：截断旧轮次后重发，最终只有一份回复（无重复）。
+ * 三个用例分别验证（已按两排精简契约更新入口）：
+ * 1) 连续两次删除 AI 回复都即时生效（首次 live 停 Agent 后删最后一条，缓存切 disk 源；第二次在
+ *    非 live 下删另一条 AI 回复是 revision 守卫回归点——修复前 force disk 重载被守卫吞掉，
+ *    表现为「删了没反应」）；两次删除均保留用户提问且时间线无重复。
+ * 2) AI 回复栏「分叉」（新契约）：包含本条回复分叉出新会话（不含下一轮提问、输入框留空、原会话保留）。
+ * 3) 重发：fork 截断旧轮次后重发，最终只有一份回复（无重复）。
  */
 async function startAgent(window: Page) {
 	// UI 2.0 合成器优先欢迎页：不再有「启动 Agent」按钮，首次输入即激活 runtime
@@ -44,7 +44,7 @@ async function countOccurrences(window: Page, text: string): Promise<number> {
 
 /** 等待 agent 空闲（操作栏按钮只在非运行态渲染；发送键 busy 时切换为「停止」）。 */
 async function waitIdle(window: Page) {
-	const sendControl = window.locator(".composer-send-primary");
+	const sendControl = window.locator(".composer-send-primary:visible");
 	await expect(sendControl).toHaveAttribute("aria-label", "发送", { timeout: 20_000 });
 }
 
@@ -72,57 +72,114 @@ test("delete: repeated deletes apply immediately with no duplicates", async ({ w
 	await expect(timeline).not.toContainText(reply2, { timeout: 30_000 });
 	await expect(timeline).toContainText(reply1);
 
-	// ── 第二次删除：第一轮 user 消息。删除语义 = 移除该消息本身，后续对话
-	//    重新挂到父节点保留（SessionFileEditor 的 reparent 设计，见
-	//    tests/sessionFileEditor.test.mjs「delete tombstones the target, reparents direct children」）
-	//    agent 已停止 → 弹「删除后该消息将从会话中移除…」确认，点「删除」。
+	// ── 第二次删除：第一条 AI 回复。agent 已在上次删除时停止 → 弹「删除后该消息将从会话中移除…」确认。
 	//    修复前：缓存已切 disk 源但 revision 不清零，force disk 重载被 revision 守卫
 	//    吞掉 → 文件已删、时间线不变（「删除没反应」）；修复后立即生效。
-	const firstUser = timeline.locator(".user-turn").filter({ hasText: "第一轮问题" });
-	await firstUser.locator(".user-turn-actions").getByTitle("删除").click();
+	const firstReplyTurn = timeline.locator(".turn-row").filter({ hasText: reply1 });
+	await firstReplyTurn.hover();
+	await firstReplyTurn.getByTitle("删除").click();
 	await expect(stopDialog).toBeVisible({ timeout: 10_000 });
 	await expect(stopDialog).toContainText("删除后该消息将从会话中移除");
 	await stopDialog.getByRole("button", { name: "删除" }).click();
 
-	// 用户消息被移除（按 user-turn 气泡断言，避免撞上回复正文里的同名字串）；
-	// 其后续回复按 reparent 语义保留（第一段回复仍可见，仅此一份）
-	await expect(timeline.locator(".user-turn").filter({ hasText: "第一轮问题" })).toHaveCount(0, { timeout: 30_000 });
-	await expect(timeline).toContainText(reply1);
-	expect(await countOccurrences(window, "第一轮问题")).toBe(1); // 仅剩回复正文里的引用
-	expect(await countOccurrences(window, reply2)).toBe(0);
-
-	// ── 无重复：每条回复恰好一份
-	expect(await countOccurrences(window, reply1)).toBe(1);
+	// AI 删除只移出回答、保留用户提问；两次删除后两条回复均消失，两条用户气泡仍在且各一份
+	await expect(timeline).not.toContainText(reply1, { timeout: 30_000 });
+	await expect(window.locator(".message-timeline:visible .user-turn")).toHaveCount(2, { timeout: 10_000 });
+	expect(await countOccurrences(window, "Mock 回复：「第一轮问题」流式渲染验证完成。")).toBe(0);
 	expect(await countOccurrences(window, reply2)).toBe(0);
 });
 
-test("edit: assistant text changes in place after stopping the live runtime", async ({ window }) => {
+test("fork reply: includes this AI reply in the new branch, omits later turns, prefills next user prompt", async ({ window }) => {
 	test.setTimeout(180_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	await startAgent(window);
-	const timeline = window.locator(".message-timeline");
+	// 分叉后原会话 Tab 可能保留挂载，所有断言只针对当前可见时间线 / 输入框
+	const timeline = window.locator(".message-timeline:visible");
 
-	const reply1 = await sendTurn(window, "编辑测试问题");
-	await sendTurn(window, "第二段问题");
+	const reply1 = await sendTurn(window, "分叉测试第一问");
+	const reply2 = await sendTurn(window, "分叉后续第二问");
 	await waitIdle(window);
+	const originSessionId = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
 
-	// 第一轮已是历史轮，悬停后操作栏才接收点击；保存时仍需确认停止 Agent。
+	// 点第一轮 AI 回复左下角的「分叉」（非最后一轮 → fork 到下一条 user 的父节点 = 本轮回复末尾）
 	const firstTurn = timeline.locator(".turn-row").filter({ hasText: reply1 });
 	await firstTurn.hover();
-	await firstTurn.getByTitle("编辑", { exact: true }).click();
-	const editArea = timeline.locator("textarea");
-	await expect(editArea).toBeVisible({ timeout: 10_000 });
-	await editArea.fill("这是修改后的回复内容");
-	// 编辑态会替换掉回复正文，hasText 过滤器失效；时间线里唯一的「保存」按钮就在编辑框旁
-	await timeline.getByRole("button", { name: "保存" }).click();
+	await firstTurn.locator('[data-turn-action="fork-reply"]').click();
 
-	const dialog = window.getByRole("alertdialog");
-	await expect(dialog).toContainText("编辑消息会先停止 Agent");
-	await dialog.getByRole("button", { name: "停止", exact: true }).click();
-	await expect(timeline).toContainText("这是修改后的回复内容", { timeout: 45_000 });
-	await expect(timeline).not.toContainText(reply1, { timeout: 10_000 });
-	await expect(timeline.locator(".user-turn").filter({ hasText: "这是修改后的回复内容" })).toHaveCount(0);
-	await expect(timeline).toContainText("Mock 回复：「第二段问题」流式渲染验证完成。");
+	// 切到新的 fork 会话：包含第一条回复，不含下一轮提问；下一轮提问原话已预填进新窗口输入框但未自动发出
+	await expect(window.locator(".composer[data-session-id]:visible")).not.toHaveAttribute("data-session-id", originSessionId ?? "", { timeout: 30_000 });
+	await expect(timeline).toContainText(reply1, { timeout: 30_000 });
+	await expect(timeline).not.toContainText(reply2, { timeout: 15_000 });
+	const activeComposer = window.locator(".composer .rich-input:visible");
+	await expect(activeComposer).toContainText("分叉后续第二问", { timeout: 15_000 });
+	await expect(timeline.locator(".user-turn").filter({ hasText: "分叉后续第二问" })).toHaveCount(0);
+
+	// 在新分支输入框写新方向直接发送：上下文基于第一条回复之后继续
+	await activeComposer.fill("从第一条回复换个方向走");
+	await window.locator(".composer-send-primary:visible").click();
+	await expect(timeline).toContainText("Mock 回复：「从第一条回复换个方向走」流式渲染验证完成。", { timeout: 45_000 });
+	await waitIdle(window);
+
+	// 再测最后一轮 AI 回复上的「分叉」（后面没有下一条 user → 走 clone RPC）：
+	// 新分支保留全部已完成轮次（含本轮回复），输入框仍留空，sessionId 再次变化。
+	const branchSessionId = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
+	const lastTurn = timeline.locator(".turn-row").last();
+	await lastTurn.hover();
+	await lastTurn.locator('[data-turn-action="fork-reply"]').click();
+	await expect(window.locator(".composer[data-session-id]:visible")).not.toHaveAttribute("data-session-id", branchSessionId ?? "", { timeout: 30_000 });
+	await expect(timeline).toContainText("从第一条回复换个方向走", { timeout: 30_000 });
+	await expect(timeline).toContainText("Mock 回复：「从第一条回复换个方向走」流式渲染验证完成。", { timeout: 30_000 });
+	await expect(window.locator(".composer .rich-input:visible")).not.toContainText("从第一条回复换个方向走", { timeout: 10_000 });
+});
+
+test("in-place undo: rewinds current session without forking, keeps sessionId, disk reload does not resurrect", async ({ window }) => {
+	test.setTimeout(180_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+	await startAgent(window);
+	const timeline = window.locator(".message-timeline:visible");
+
+	await sendTurn(window, "更早的基线轮");
+	const targetReply = await sendTurn(window, "原地撤销测试问题");
+	await waitIdle(window);
+
+	const originSessionId = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
+	const sidebarCountBefore = await window.locator(".conversation").count();
+
+	const userBubble = timeline.locator(".user-turn").filter({ hasText: "原地撤销测试问题" }).last();
+	await userBubble.hover();
+	await userBubble.locator('[data-user-action="undo"]').click();
+
+	// 反重力式确认框：说明「原地回退」，含默认未勾选的「同时回滚代码文件」复选框
+	const dialog = window.getByRole("dialog");
+	await expect(dialog).toBeVisible({ timeout: 10_000 });
+	await expect(dialog).toContainText("原地回退");
+	await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+	await dialog.screenshot({ path: ".tmp/undo-dialog-inplace-real.png" });
+	await dialog.getByRole("button", { name: "撤销", exact: true }).click();
+
+	// 1) 原话回填当前输入框、旧问答从当前界面消失
+	const composer = window.locator(".composer .rich-input:visible");
+	await expect(composer).toContainText("原地撤销测试问题", { timeout: 30_000 });
+	await expect(timeline).not.toContainText(targetReply, { timeout: 30_000 });
+	await expect(timeline.locator(".user-turn").filter({ hasText: "原地撤销测试问题" })).toHaveCount(0, { timeout: 10_000 });
+	// 更早的基线轮保留
+	await expect(timeline).toContainText("Mock 回复：「更早的基线轮」流式渲染验证完成。", { timeout: 10_000 });
+
+	// 2) 不分叉：sessionId 不变、侧栏会话行数不增加
+	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", originSessionId ?? "", { timeout: 10_000 });
+	expect(await window.locator(".conversation").count()).toBe(sidebarCountBefore);
+
+	// 3) 持久化不回弹：直接调只读磁盘投影接口重读会话，被撤销的轮次也不会复活
+	const diskTexts: string[] = await window.evaluate(async (sid) => {
+		const page = await window.piDesktop.sessions.readRecordMessagePage(sid, undefined, 50);
+		return page.messages.map((m) => m.text ?? "");
+	}, originSessionId);
+	expect(diskTexts.some((t) => t.includes("原地撤销测试问题"))).toBe(false);
+
+	// 4) 继续在当前会话把输入框里的原话发出去 → 正常拿到新回复且仍是同一个 sessionId
+	await window.locator(".composer-send-primary:visible").click();
+	await expect(timeline.locator(".turn-row").filter({ hasText: "Mock 回复：「原地撤销测试问题」流式渲染验证完成。" })).toHaveCount(1, { timeout: 45_000 });
+	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", originSessionId ?? "", { timeout: 15_000 });
 });
 
 test("resend: truncates the old turn and re-sends without duplicates", async ({ window }) => {
@@ -136,10 +193,10 @@ test("resend: truncates the old turn and re-sends without duplicates", async ({ 
 	const reply2 = await sendTurn(window, "重发目标消息");
 	await waitIdle(window);
 
-	// 重发最后一条 user 消息：pi 会话走 fork（不弹「先停止 Agent」确认，fork 自行中断 turn）→
-	// 在新分支上重发同一条用户消息 → mock 再流式回复一次。旧分支之后的回复不再出现在当前分支。
+	// 原地重发（新契约）：先在本会话内原地退到这句之前再自动投递原话，不换 sessionId、不分叉。
+	const sidBeforeResend = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
 	const lastUser = timeline.locator(".user-turn").filter({ hasText: "重发目标消息" });
-	await lastUser.locator(".user-turn-actions").getByTitle("用同一条用户消息再次发送给 AI").click();
+	await lastUser.locator('[data-user-action="resend"]').click();
 
 	// 截断旧轮次后重发：旧回复先消失（截断生效），随后重新流式输出新回复 → 恰好一份
 	//（若截断未生效，时间线始终保留旧回复，下面的「先消失」断言会失败——防止假绿）。
@@ -149,4 +206,5 @@ test("resend: truncates the old turn and re-sends without duplicates", async ({ 
 	expect(await countOccurrences(window, reply2)).toBe(1);
 	// 第一段不受影响
 	expect(await countOccurrences(window, "Mock 回复：「重发第一段」流式渲染验证完成。")).toBe(1);
+	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", sidBeforeResend ?? "", { timeout: 15_000 });
 });

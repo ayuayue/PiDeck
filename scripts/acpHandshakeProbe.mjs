@@ -68,17 +68,25 @@ const conn = new AcpConnection(proc.stdin, proc.stdout);
 /** 握手期（session/new 返回前后）收到的 session/update 摘要：只看帧形状，不投影。 */
 const updateKinds = {};
 const availableCommands = [];
+const configOptionUpdates = [];
 conn.on("notification", (notification) => {
+	if (notification.method === "config_option_update") {
+		configOptionUpdates.push(notification.params ?? null);
+		return;
+	}
 	if (notification.method !== "session/update") return;
 	const update = notification.params?.update;
 	if (!update || typeof update !== "object") return;
 	const kind = typeof update.sessionUpdate === "string" ? update.sessionUpdate : "(missing)";
 	updateKinds[kind] = (updateKinds[kind] ?? 0) + 1;
 	if (kind === "available_commands_update") {
-		// 两种键名（commands / availableCommands）都收，审计时看实际发的是哪种
-		const raw = update.commands ?? update.availableCommands;
+		// 规范键 availableCommands 优先（与生产 acpWireTolerance.ts 对齐），双键共存时标出
+		const hasCanonical = Array.isArray(update.availableCommands);
+		const hasLegacy = Array.isArray(update.commands);
+		const raw = hasCanonical ? update.availableCommands : update.commands;
 		if (Array.isArray(raw)) {
-			availableCommands.push({ key: update.commands !== undefined ? "commands" : "availableCommands", names: raw.map((item) => item?.name).filter((name) => typeof name === "string") });
+			const key = hasCanonical ? (hasLegacy ? "availableCommands+commands" : "availableCommands") : "commands";
+			availableCommands.push({ key, names: raw.map((item) => item?.name).filter((name) => typeof name === "string") });
 		}
 	}
 });
@@ -133,7 +141,7 @@ try {
 				agentCapabilities: init?.agentCapabilities ?? null,
 			},
 			sessionNew: sessionResult,
-			updates: { kinds: updateKinds, availableCommands },
+			updates: { kinds: updateKinds, availableCommands, configOptionUpdates },
 			stderrTail: stderrTail.trim(),
 		},
 		0,

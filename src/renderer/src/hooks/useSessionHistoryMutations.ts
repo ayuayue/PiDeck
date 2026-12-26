@@ -13,7 +13,7 @@ import { sessionDiskPageCursor } from "../utils/sessionDiskPageCursor";
 import type { NoticeKind } from "../utils/notice";
 import { messageEntryId } from "../utils/sessionCommands";
 import { useSessionMessageImageRemoval } from "./useSessionMessageImageRemoval";
-
+import { runInPlaceResend } from "../utils/userTurnUndo";
 type ConfirmConfig = {
 	title: string;
 	message: string;
@@ -21,7 +21,6 @@ type ConfirmConfig = {
 	danger?: boolean;
 	confirmLabel?: string;
 };
-
 export interface SessionHistoryMutationsDeps {
 	currentSessionId: string | undefined;
 	getRuntimeTargetForSession: (sessionId: string | undefined) => SessionRuntimeTarget | undefined;
@@ -51,7 +50,6 @@ export interface SessionHistoryMutationsDeps {
 	/** 生图重发：把失败消息的提示词（+参考图）放回输入框供一键重试，代替对不存在的 pi 文件做截断。 */
 	restoreImageGenTurn?: (sessionId: string, text: string, images?: ImageContent[]) => void;
 }
-
 /**
  * pi 历史消息改写：用户消息编辑/重发走 fork 化重试（fork 到目标 entry → 子会话立即重发，旧分支完整保留在原文件，旧会话记录打 supersededBy 从列表隐藏）；
  * 删除与 assistant 编辑走 catalog 追加 context_edit（有 runtime 先停 writer）；DSH 不迁移（策略层返回 catalog legacy，且入口按
@@ -71,7 +69,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 	const overlaySessionsRef = useRef<Set<string>>(new Set());
 	const depsRef = useRef(deps);
 	depsRef.current = deps;
-
 	const showOverlay = useCallback(
 		(sessionId: string, kind: SessionHistoryMutationOverlayKind) => {
 			overlaySessionsRef.current.add(sessionId);
@@ -79,7 +76,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[setOverlay],
 	);
-
 	const hideOverlay = useCallback(
 		(sessionId: string) => {
 			overlaySessionsRef.current.delete(sessionId);
@@ -87,27 +83,22 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[setOverlay],
 	);
-
 	const beginPending = useCallback((sessionId: string, messageId: string, kind: PendingHistoryMutationKind) => {
 		setPendingHistoryMutation({ sessionId, messageId, kind });
 	}, []);
-
 	const clearPending = useCallback(() => {
 		setPendingHistoryMutation(null);
 	}, []);
-
 	useEffect(() => {
 		return () => {
 			for (const sessionId of overlaySessionsRef.current) setOverlay({ sessionId, kind: null });
 			overlaySessionsRef.current.clear();
 		};
 	}, [setOverlay]);
-
 	const failToast = useCallback((prefix: string, error: unknown) => {
 		const latest = depsRef.current;
 		latest.showToast(`${prefix}: ${sessionCommandFailureToast(error, latest.translateAgentErrorMessage)}`, 5000);
 	}, []);
-
 	const reloadTimelineFromDisk = useCallback(
 		async (sessionId: string) => {
 			showOverlay(sessionId, "reloading");
@@ -132,7 +123,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[cacheMessages, setLoadState, showOverlay],
 	);
-
 	/** live 运行时（starting/idle/running）才先停：error/closed 终态进程已死，先 stop 会误报（且产品上无需停）。 */
 	const stopIfRunning = useCallback(
 		async (sessionId: string) => {
@@ -148,7 +138,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[showOverlay],
 	);
-
 	const confirmStopIfRunning = useCallback((sessionId: string, copy: { title: string; message: string; confirmLabel: string }, onConfirmed: () => Promise<void>) => {
 		const latest = depsRef.current;
 		// live 运行时（starting/idle/running）才需先停：error/closed 终态进程已死，直接改文件即可。
@@ -169,7 +158,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 			},
 		});
 	}, []);
-
 	const runFileMutation = useCallback(
 		async (sessionId: string, work: () => Promise<void>, overlayKind: SessionHistoryMutationOverlayKind = "mutating") => {
 			try {
@@ -183,9 +171,7 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[hideOverlay, reloadTimelineFromDisk, showOverlay, stopIfRunning],
 	);
-
 	const removeMessageImage = useSessionMessageImageRemoval({ deps, runFileMutation, onFailure: failToast });
-
 	/**
 	 * 解析 fork 锚点 entryId。
 	 * - pi：优先 meta.entryId，其次消息 id 的 "-history-" 后缀，最后 getForkMessages 文本回退匹配。
@@ -225,7 +211,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		}
 		return undefined;
 	}, []);
-
 	/**
 	 * fork 化重试（重发/编辑迁移，zcode retryTurn 同构）：fork 到该消息 entry → 子会话
 	 * 立即以原文（重发）或新文本（编辑）重发。旧分支完整留在原文件（不截断、不丢数据），
@@ -305,7 +290,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[beginPending, clearPending, hideOverlay, resolveForkEntryId, showOverlay],
 	);
-
 	const editMessage = useCallback(
 		async (message: ChatMessage, newText: string) => {
 			const latest = depsRef.current;
@@ -371,7 +355,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[beginPending, clearPending, confirmStopIfRunning, failToast, hideOverlay, runFileMutation, runForkMutation],
 	);
-
 	const deleteMessage = useCallback(
 		(messageId: string, entryId?: string) => {
 			const latest = depsRef.current;
@@ -420,7 +403,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[beginPending, clearPending, failToast, runFileMutation],
 	);
-
 	const resendUserMessage = useCallback(
 		(message: ChatMessage) => {
 			const latest = depsRef.current;
@@ -469,22 +451,41 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 				}
 				return;
 			}
-			// fork 化重发（pi）：fork 到该消息 + 立即以原文重发。旧分支完整留在原文件，
-			// 无需 prepare/truncate，发送失败也不丢历史。
+			// 原地重发（本机持久化 pi）：与「撤销」同一条原地 treeRewind 链路退回这句之前，再自动投递原话。
+			// 不新建分支文件、不换 sessionId、不隐藏旧会话（与原地撤销只差「自动发 vs 回填输入框手动发」）。
 			if (path.path === "fork-mutation") {
 				const run = async () => {
 					resendingIdsRef.current.add(message.id);
 					setTimeout(() => resendingIdsRef.current.delete(message.id), 30_000);
+					beginPending(sessionId, message.id, "resend");
 					try {
-						await runForkMutation(sessionId, "resend", message);
-					} catch (error) {
-						failToast(t("message.resendFailed"), error);
+						await runInPlaceResend(
+							{
+								sessionId,
+								isLive: () => depsRef.current.isSessionRuntimeLive(sessionId),
+								getLiveTarget: () => depsRef.current.getRuntimeTargetForSession(sessionId),
+								activateRuntime: async (sid) => {
+									const a = requireSessionCommand(await api.sessions.activateRuntime(sid));
+									return { sessionId: sid, agentId: a.agentId, runtimeGeneration: a.runtimeGeneration };
+								},
+								treeRewind: async (t, eid) => requireSessionCommand(await api.sessions.treeRewindRuntimeSession(t, eid)),
+								getForkMessages: async (t) => {
+									const w = requireSessionCommand(await api.sessions.getRuntimeForkMessages(t));
+									return Array.isArray(w) ? w : w.value;
+								},
+								submitPrompt: (text, images) => depsRef.current.submitPromptSnapshot(sessionId, text, images, { requireAppliedModel: true }),
+								showToast: depsRef.current.showToast,
+								setOverlay: (kind) => setOverlay({ sessionId, kind }),
+								formatError: (e) => sessionCommandFailureToast(e, depsRef.current.translateAgentErrorMessage),
+							},
+							message,
+						);
 					} finally {
 						resendingIdsRef.current.delete(message.id);
+						clearPending();
 						hideOverlay(sessionId);
 					}
 				};
-				// 与编辑同源：pi 的 fork 自己 abort 当前 turn 并在同进程换会话文件，无需确认弹窗。
 				void run();
 				return;
 			}
@@ -531,7 +532,6 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[beginPending, clearPending, confirmStopIfRunning, failToast, hideOverlay, runFileMutation, runForkMutation, showOverlay],
 	);
-
 	/** 显式分支的共享生命周期：消息锚点解析与分支树条目都绑定发起时的会话快照。 */
 	const runExplicitFork = useCallback(
 		async (entryOrMessage: string | ChatMessage, fallbackText: string, busyKey: string, images?: ImageContent[]) => {
@@ -618,13 +618,10 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 		},
 		[beginPending, clearPending, hideOverlay, resolveForkEntryId, showOverlay],
 	);
-
 	/** 分支树直接给出条目 ID，与消息入口共用防重入及清理边界。 */
 	const forkAtEntry = useCallback((entryId: string, fallbackText: string, busyKey: string, images?: ImageContent[]) => runExplicitFork(entryId, fallbackText, busyKey, images), [runExplicitFork]);
-
 	/** 时间线入口在同一快照内完成激活、解析和分支，不在 await 后重新读取焦点。 */
 	const forkFromUserMessage = useCallback((message: ChatMessage) => runExplicitFork(message, message.text, message.id, message.images), [runExplicitFork]);
-
 	/** 供 App 派生兼容：旧的 forkingMessageId 只读自 fork 进行中的消息（测试与未来调用方共用）。 */
 	const forkingMessageId = pendingHistoryMutation?.kind === "fork" ? pendingHistoryMutation.messageId : null;
 	return {

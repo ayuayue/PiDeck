@@ -385,4 +385,18 @@ export function registerSessionRuntimeCommandIpc(deps: SessionRuntimeCommandIpcD
 	ipcMain.handle(ipcChannels.sessionsRuntimeFork, (_event, target: SessionRuntimeTarget, entryId: string, options?: { mutationFork?: boolean; branchMode?: boolean }) =>
 		handleSessionCommandResult(appLogger, "forkRuntimeSession", target, { entryId, mutationFork: options?.mutationFork === true, branchMode: options?.branchMode === true }, () => deps.sessionForkCommands.forkRuntimeSession(target, entryId, options)),
 	);
+	// 会话内原地树回退（pi 扩展命令 navigateTree，不换 sessionId 不新建文件；仅本机 pi 开放）
+	ipcMain.handle(ipcChannels.sessionsRuntimeTreeRewind, (_event, target: SessionRuntimeTarget, entryId: string) =>
+		handleSessionCommandResult(appLogger, "treeRewindToUserEntry", target, { entryId }, async () => {
+			if (typeof entryId !== "string" || !entryId.trim() || entryId.length > 128) return { ok: false as const, error: { code: "SESSION_COMMAND_FAILED" as const, debugDetails: "Invalid entryId for in-place rewind" } };
+			const validated = sessionRuntimeCoordinator.validateTarget(target);
+			if (!validated.ok) return validated;
+			try {
+				const value = await agentManager.treeRewindToUserEntry(validated.value.agentId, entryId.trim());
+				return { ok: true as const, value };
+			} catch (error) {
+				return { ok: false as const, error: { code: "SESSION_COMMAND_FAILED" as const, debugDetails: error instanceof Error ? error.message : String(error) } };
+			}
+		}),
+	);
 }

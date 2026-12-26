@@ -332,6 +332,10 @@ export function createSessionsPreview(): Pick<PiDesktopApi, "sessions" | "usageS
 				ok: true,
 				value: { targetSessionId: `${target.sessionId}:copy` },
 			}),
+			treeRewindRuntimeSession: async () => ({
+				ok: true,
+				value: { cancelled: false },
+			}),
 		},
 		usageStats: {
 			detect: async () => ({

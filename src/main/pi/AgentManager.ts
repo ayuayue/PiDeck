@@ -111,6 +111,7 @@ import { AbortStreamGateController } from "./abortStreamGateController";
 import { MessageEmitBatcher } from "./messageEmitBatcher";
 import { ToolMessageAssembler } from "./toolMessageAssembler";
 import { RuntimeHistoryLoader } from "./runtimeHistoryLoader";
+import { executeTreeRewindRpc, createTreeRewindFileDeps, type TreeRewindResult, type TreeRewindHost } from "./treeRewindCommand";
 import { RuntimeStateReader, normalizedRuntimeName } from "./runtimeStateReader";
 import type { CacheHitStats } from "./cacheHitStats";
 import {
@@ -324,7 +325,6 @@ export class AgentManager {
 	private readonly pendingCompactProcesses = new Map<string, PiProcess>();
 	/** 正在执行手动压缩操作的 agent，用于区分手动压缩重启和异常崩溃 */
 	private readonly compactingAgents = new Set<string>();
-
 	/** 手动压缩等待超时过、后台结果尚未反馈的 agent：compaction_end 成功时补发
 	 * 「压缩完成」系统消息（超时路径 RPC 已 reject，正常 toast 链不会再走，#303）。
 	 * 失败/中止的 compaction_end 只清标记不补发（失败已有既有提示路径）。 */
@@ -412,10 +412,8 @@ export class AgentManager {
 			}),
 		noteStillStreamingAfterAbort: (agentId) => this.noteStillStreamingAfterAbort(agentId),
 	});
-
 	/** 连点退避窗口：覆盖上一次 abort 的 clear_queue(3s)+abort(10s) 链，窗口内只补发 abort RPC。 */
 	private static readonly ABORT_REPEAT_COOLDOWN_MS = 2000;
-
 	/** 流式性能计时（TTFT/总耗时/TPS，起点为请求发出时刻）收口在 MessagePerfTracker。 */
 	private readonly messagePerf = new MessagePerfTracker();
 	/** 最近一次完整 runtime 快照（按 agent）：流式结算拿不到 RPC，只能从这里取模型事实。 */
@@ -428,7 +426,6 @@ export class AgentManager {
 	 */
 	private readonly lastStreamingPatchByAgent = new Map<string, { signature: string; at: number }>();
 	/** 同值补丁心跳：5s 未发就重发一次当前状态（渲染层 reload 后自愈）。 */
-
 	/**
 	 * 最近一次用户 abort 的时刻（毫秒）。退出处理器用它识别「终止窗口内的进程退出」：
 	 * pi 在处理 abort 时可能自行崩溃（上游 #2716 族：abort 期间 unhandled rejection
@@ -463,7 +460,6 @@ export class AgentManager {
 	/** 进行中的 standby 预热跟踪：ensure 去重、claim 等待、目标接力、取消（见 standbyWarmup.ts）。 */
 	private readonly standbyWarmup = new StandbyWarmupTracker();
 	private wslEnvironment: WslEnvironment | null = null;
-
 	/**
 	 * 用户配置的 RPC 超时（默认 600s，SettingsStore 另有「低于 600s 自动提升」保险）。
 	 * 发送消息等用户可感知的长任务等待路径统一吃该配置，
@@ -473,7 +469,6 @@ export class AgentManager {
 	private get rpcTimeoutMs(): number {
 		return this.settingsStore.get().rpcTimeout;
 	}
-
 	/**
 	 * 启动握手（首次 get_state）的等待上限。
 	 *
@@ -485,12 +480,10 @@ export class AgentManager {
 	 * 因此实际生效值就是本常量）。
 	 */
 	private static readonly STARTUP_HANDSHAKE_TIMEOUT_MS = 90_000;
-
 	/** 启动握手实际超时：rpcTimeout 与启动上限取小（见 STARTUP_HANDSHAKE_TIMEOUT_MS）。 */
 	private get startupHandshakeTimeoutMs(): number {
 		return Math.min(this.rpcTimeoutMs, AgentManager.STARTUP_HANDSHAKE_TIMEOUT_MS);
 	}
-
 	constructor(
 		private readonly getProject: (id: string) => Project | undefined,
 		private readonly getWindow: () => BrowserWindow | null,
@@ -704,7 +697,6 @@ export class AgentManager {
 			resolveCompactCancelMessage: (agentId, errorMessage) => this.resolveCompactCancelMessage(agentId, errorMessage),
 			compactionCancelEvidence: (agentId) => this.compactionCancelEvidence(agentId),
 		});
-
 		// 进程重挂接域（拆分第九刀）：跨域集合由本类持有（stop/abort/压缩/握手直接读写），按引用注入；
 		// `reattachProcess` 仍走本类同名薄包装——压缩域与行为测试都按实例属性替换它来观察重连。
 		this.processReattach = new ProcessReattach({
@@ -732,7 +724,6 @@ export class AgentManager {
 			clearAgentState: (agentId) => this.clearAgentState(agentId),
 			emitState: () => this.emitState(),
 		});
-
 		// 运行时状态读取域（拆分第八刀）：过程集合由本类持有（事件/清理路径直接读写），按引用注入；
 		// getSessionCacheHitStats 走宿主同名薄包装，行为测试按实例属性替换读取器时仍然生效。
 		this.runtimeState = new RuntimeStateReader({
@@ -758,7 +749,6 @@ export class AgentManager {
 			lastRuntimeStateByAgent: this.lastRuntimeStateByAgent,
 			emit: (channel, payload) => this.emit(channel, payload),
 		});
-
 		// 创建域（拆分第十刀）：agents / messages 恒由本类持有，按引用注入；
 		// create 入口、standby 认领与同名薄包装留在本类（测试按实例属性替换 createUnlocked）。
 		const agentFactoryHost: AgentFactoryHost = {
@@ -798,7 +788,6 @@ export class AgentManager {
 		// 远端流水线是 local 的转交目标（isRemoteProject ⇒ createRemoteUnlocked），两者共用同一份窄接口。
 		this.agentFactoryRemote = new AgentFactoryRemote(agentFactoryHost);
 		this.agentFactoryLocal = new AgentFactoryLocal(agentFactoryHost, (input, project) => this.agentFactoryRemote.create(input, project));
-
 		// prompt 派发域（拆分第十刀 · 第二刀）：sendPrompt 编排随域走，`!`/`!!` 命令执行与
 		// 「pi 接受 prompt 后的收尾」（settleAcceptedPrompt）仍在宿主，按引用注入。
 		this.promptDispatch = new PromptDispatch({
@@ -819,7 +808,6 @@ export class AgentManager {
 			clearActivity: (agentId) => this.clearActivity(agentId),
 			emitState: () => this.emitState(),
 		});
-
 		// 会话文件编辑域（拆分第十一刀）：agents / messages / 会话读写器由本类持有，按引用传入；
 		// wslEnvironment 经 getter 延迟读取（configureWsl 晚于装配），否则文件引用会固定成构造期环境。
 		this.sessionMessageEditor = new SessionMessageEditor({
@@ -837,7 +825,6 @@ export class AgentManager {
 			loadMessages: (agentId) => this.loadMessages(agentId),
 			scheduleMessageEmit: (agentId, immediate) => this.scheduleMessageEmit(agentId, immediate),
 		});
-
 		// 会话文件写盘域（拆分第十一刀）：catalog 级改写与本地条目追加；文件引用/空闲闸/重读一律
 		// 复用会话文件编辑域的原语，不在此重建第二套。
 		this.sessionFileWriter = new SessionFileWriter({
@@ -854,7 +841,6 @@ export class AgentManager {
 			ensureAgentIdle: (agentId) => this.sessionMessageEditor.ensureAgentIdle(agentId),
 			loadMessages: (agentId) => this.loadMessages(agentId),
 		});
-
 		// 本地 bash 命令域（拆分第十一刀）：进程与会话状态仍归属本类，这里只传读写入口。
 		this.bashCommands = new BashCommandRunner({
 			appLogger: this.appLogger,
@@ -2890,6 +2876,24 @@ export class AgentManager {
 	 * 的 basename 确认命令来自本扩展，并用 pi 实际分配的 invocationName 发送（重名时
 	 * pi 会给后缀，避免误执行用户扩展的同名命令）。
 	 */
+	/** 会话内原地树回退到指定用户消息之前（host-boundaries 例外十；不换 sessionId、不新建文件）。 */
+	/** 会话内原地树回退到指定用户消息之前（host-boundaries 例外十；不换 sessionId、不新建文件）。 */
+	async treeRewindToUserEntry(agentId: string, entryId: string): Promise<TreeRewindResult> {
+		const runtime = this.requireRuntime(agentId);
+		if (this.isRemoteRuntime(runtime.tab.projectId)) throw new Error("In-place rewind is only available for local pi sessions.");
+		const hostSessionPath = runtime.tab.sessionPath ? this.toSessionHostPath(runtime.tab.sessionPath) : "";
+		const fileDeps = createTreeRewindFileDeps(this.sessionHistoryReader, hostSessionPath);
+		const host: TreeRewindHost = {
+			isLive: () => this.agents.get(agentId) === runtime && runtime.process.isRunning(),
+			getTabStatus: () => runtime.tab.status,
+			hasPendingUI: () => this.uiGate.hasPendingUIRequests(agentId),
+			request: (c, t) => runtime.process.client.request(c, t),
+			lookupTarget: fileDeps.lookupTarget,
+			readLastPersistedEntry: fileDeps.readLastPersistedEntry,
+			reloadMessages: () => this.loadMessages(agentId, false),
+		};
+		return executeTreeRewindRpc(entryId, host);
+	}
 	async reloadResources(agentId: string): Promise<PiCommand[]> {
 		const runtime = this.requireRuntime(agentId);
 		if (!runtime.process.isRunning()) throw new Error("Agent process is not running");
@@ -3012,13 +3016,15 @@ export class AgentManager {
 	}
 
 	/**
-	 * 找检查点时刻前最近的、带 entryId 的消息作为会话回退的 fork 锚点。
+	 * 找检查点时刻前最近的、带 entryId 的用户消息作为会话回退的 fork 锚点。
+	 * pi fork RPC 只接受 user 条目（assistant / toolResult 会被拒 "Invalid entry ID for forking"）。
 	 * live 消息（本轮未 settle）没有 entryId，回退到最近一条已落盘消息是合理近似：
 	 * 即「该检查点之后的对话内容从 fork 会话里去掉」。
 	 */
 	private async resolveForkEntryBeforeCheckpoint(agentId: string, beforeTimestamp: number): Promise<string | undefined> {
 		const pick = (messages: ChatMessage[]): string | undefined =>
 			messages
+				.filter((m) => m.role === "user")
 				.map((m) => ({
 					ts: m.timestamp,
 					// entryId 在 meta 里（live 消息未落盘投影时缺失），见 loadMessages 的定位逻辑。

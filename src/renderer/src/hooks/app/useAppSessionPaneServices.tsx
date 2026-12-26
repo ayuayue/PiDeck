@@ -46,6 +46,7 @@ export interface AppSessionPaneServicesDeps {
 	buildTabsSessionActions: ReturnType<typeof useSessionTabsAssembly>["buildTabsSessionActions"];
 	createSessionDraftWithTab: (projectId?: string) => Promise<unknown>;
 	openSidebarSessionByIdWithTab: (projectId: string, sessionId: string, tabMode?: "preview" | "permanent") => Promise<string | undefined>;
+	openReplacedRuntimeSession: (projectId: string | undefined, sessionId: string | undefined) => Promise<void>;
 	openProviderLogin: SessionPaneServices["openProviderLogin"];
 	jumpToAskSession: SessionPaneServices["focusAskSessionById"];
 	ensureSessionForSend: SessionPaneServices["ensureSessionId"];
@@ -105,6 +106,7 @@ export function useAppSessionPaneServices(deps: AppSessionPaneServicesDeps): App
 		buildTabsSessionActions,
 		createSessionDraftWithTab,
 		openSidebarSessionByIdWithTab,
+		openReplacedRuntimeSession,
 		openProviderLogin,
 		jumpToAskSession,
 		ensureSessionForSend,
@@ -207,6 +209,7 @@ export function useAppSessionPaneServices(deps: AppSessionPaneServicesDeps): App
 			openSidebarSessionById: async (projectId: string, sessionId: string) => {
 				await openSidebarSessionByIdWithTab(projectId, sessionId, "permanent");
 			},
+			openReplacedRuntimeSession,
 			focusAskSessionById: jumpToAskSession,
 			agents: displayAgents,
 			queuedPromptsBySession: queue.queuedPrompts,
@@ -267,6 +270,7 @@ export function useAppSessionPaneServices(deps: AppSessionPaneServicesDeps): App
 			jumpToAskSession,
 			jumpToMessageRef,
 			openExternalEditorChooser,
+			openReplacedRuntimeSession,
 			openSidebarSessionByIdWithTab,
 			paneLayoutRefs,
 			queue.discardQueuedPrompt,

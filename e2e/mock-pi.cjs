@@ -865,7 +865,7 @@ function handleCommand(cmd) {
 			// 路径固定取项目内 .pi/e2e-template.md（用例负责写入）；文件不存在时主进程
 			// 读正文会跳过，渲染层退回「交给 pi 展开」——不影响其他用例。
 			const templatePath = path.join(process.cwd(), ".pi", "e2e-template.md");
-			const commands = [];
+			const commands = [{ name: "pideck-tree-rewind", description: "Mock in-place tree rewind", source: "extension", sourceInfo: { path: path.resolve(__dirname, "../resources/extensions/pi-deck-tree-rewind.ts") } }];
 			if (fs.existsSync(templatePath)) commands.push({ name: "e2e-template", description: "E2E 模板", source: "prompt", sourceInfo: { path: templatePath } });
 			respond(cmd, { commands });
 			return;
@@ -891,6 +891,53 @@ function handleCommand(cmd) {
 			return;
 		}
 		case "prompt": {
+			// 模拟内部扩展 pi-deck-tree-rewind（真实 pi 里是扩展调 ctx.navigateTree + pi.appendEntry）：
+			// 不新建会话文件、不换 sessionId；文件末尾追加 parentId = 目标父节点的 custom 标记（持久化 leaf），
+			// 内存上下文截断到目标 user 之前；回 disposition=handled，不触发 mock LLM 推流。
+			if (typeof cmd.message === "string" && cmd.message.startsWith("/pideck-tree-rewind ")) {
+				const anchorId = cmd.message.slice("/pideck-tree-rewind ".length).trim();
+				const userIdx = userEntryIds.indexOf(anchorId);
+				if (sessionFile && fs.existsSync(sessionFile) && userIdx >= 0) {
+					try {
+						const lines = fs.readFileSync(sessionFile, "utf8").split("\n").filter(Boolean);
+						let expectedParent = null;
+						let found = false;
+						for (const line of lines) {
+							try {
+								const e = JSON.parse(line);
+								if (e.id === anchorId) {
+									expectedParent = typeof e.parentId === "string" ? e.parentId : null;
+									found = true;
+									break;
+								}
+							} catch {
+								/* 跳过坏行 */
+							}
+						}
+						if (found) {
+							const marker = { type: "custom", customType: "pi-deck-tree-rewind", id: "rw" + crypto.randomBytes(4).toString("hex"), parentId: expectedParent, timestamp: new Date().toISOString(), data: { targetUserId: anchorId } };
+							const nextContent = [...lines, JSON.stringify(marker)].join("\n") + "\n";
+							fs.writeFileSync(sessionFile, nextContent);
+							if (PROJECT_SESSION_FILE_PATH && PROJECT_SESSION_FILE_PATH !== sessionFile) {
+								try {
+									fs.writeFileSync(PROJECT_SESSION_FILE_PATH, nextContent);
+								} catch {
+									/* 镜像失败忽略 */
+								}
+							}
+							userPrompts.length = userIdx;
+							userEntryIds.length = userIdx;
+							conversationMessages.length = Math.min(conversationMessages.length, userIdx * 2);
+							lastEntryId = marker.id;
+							sessionHeaderWritten = true;
+						}
+					} catch {
+						/* 出错时返回 handled 但不写 marker，由宿主 leafId 核验判失败 */
+					}
+				}
+				respond(cmd, { disposition: "handled" });
+				return;
+			}
 			// 先回 success（桌面端据此认为已受理），再异步推流
 			respond(cmd, {});
 			const text = typeof cmd.message === "string" ? cmd.message : "";
@@ -1046,6 +1093,48 @@ function handleCommand(cmd) {
 			}
 			// 桌面端读取 result.text 预填回输入框；cancelled 为空对象语义
 			respond(cmd, { text: found ?? "" });
+			return;
+		}
+		case "clone": {
+			// 仿真真实 pi 的 clone（runtimeHost.fork(leafId, { position: "at" })）：全量复制当前分支
+			// 到新会话文件 + 新 sessionId，进程切到新会话；不截断内存消息、不返回 prompt 文本
+			// （桌面端 AI 回复栏「最后一轮分叉」走 clone 时要求输入框留空）。
+			if (sessionFile) {
+				try {
+					const newId = "mock-" + crypto.randomBytes(5).toString("hex");
+					const newPath = path.join(path.dirname(sessionFile), newId + ".jsonl");
+					const lines = fs.readFileSync(sessionFile, "utf8").split("\n").filter(Boolean);
+					const kept = lines.length > 0 ? lines.join("\n") + "\n" : "";
+					fs.writeFileSync(newPath, kept);
+					let newLeafId = null;
+					for (let i = lines.length - 1; i >= 0; i--) {
+						try {
+							const keptEntry = JSON.parse(lines[i]);
+							if (keptEntry.type !== "deleted" && typeof keptEntry.id === "string") {
+								newLeafId = keptEntry.id;
+								break;
+							}
+						} catch {
+							/* 跳过坏行 */
+						}
+					}
+					sessionFile = newPath;
+					sessionId = newId;
+					sessionHeaderWritten = lines.length > 0;
+					lastEntryId = newLeafId;
+					const projectMirror = path.join(PROJECT_SESSIONS_DIR, newId + ".jsonl");
+					try {
+						fs.mkdirSync(PROJECT_SESSIONS_DIR, { recursive: true });
+						fs.writeFileSync(projectMirror, kept);
+						PROJECT_SESSION_FILE_PATH = projectMirror;
+					} catch {
+						/* 镜像写失败不影响 runtime 语义 */
+					}
+				} catch {
+					/* 落盘失败时保持原 sessionFile，由上层 identity 校验暴露 */
+				}
+			}
+			respond(cmd, { cancelled: false });
 			return;
 		}
 		case "abort":

@@ -38,7 +38,7 @@
 | i18n 文案 | 改任何 zh-CN 词典（rendererCopy / mainProcessCopy / WebI18n / FeishuI18n）后必须重跑 `node scripts/genZhTwCopy.mjs`；四份 `*.zh-TW.ts` 是生成物禁止手改（漏跑：先 typecheck 报 TS2739，改值不加键则由 `source-sha256` 指纹门禁拦下） | 本文「繁体中文」 |
 | AI 协助（issue/PR） | 只评论不合并；未配 `ANTHROPIC_API_KEY` 静默跳过；**禁止 `pull_request_target`**（fork PR 会拿走写权限 token + secrets）；`@claude` 只认 OWNER/MEMBER/COLLABORATOR | `docs/ai-assist.md` |
 | 发版 | CHANGELOG 中英一致 → sync-release-notes → sync-workflow-choices → 打包人工 smoke | `docs/release-process.md` |
-| 宿主通道 / 侧车 / MCP | 六条例外各只允许一种用途，禁止扩成通用桥；新增工具先改文档再改代码 | `docs/host-boundaries.md` |
+| 宿主通道 / 侧车 / MCP | 既有例外各只允许一种用途，禁止扩成通用桥；新增工具先改文档再改代码 | `docs/host-boundaries.md` |
 | Pi 配置管理（环境） | 整个 Pi 面板只服务一个环境（本机/SSH 主机/WSL 发行版），唯一切换点 = Pi 分页上的环境下拉；ssh 经 helper 的脱敏快照、版本化文档替换、专属 auth 替换与固定用户资源域，wsl 走 UNC 读 + 发行版内原子写；改 helper 配置/资源域必须同步 bump `RemoteHelperEntry`/冻结源码版本与 sha256 摘要 | `docs/config-environments.md` |
 
 ## 应用命名与历史数据目录迁移

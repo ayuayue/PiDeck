@@ -17,7 +17,7 @@ import { sameTurnDisplayItem, sameTurnProcessNode } from "../timeline/structureR
 import { useLazyValue, useReusedList } from "../../../lib/hooks/use-render-reuse";
 import { resolveLiveInterimId } from "../timeline/liveMount";
 import { buildProcessSummary } from "../timeline/segmentSummary";
-import { pickEditableAssistantMessage, visibleAssistantText } from "../timeline/editableAnswerTarget";
+import { pickEditableAssistantMessage, visibleAssistantText } from "../timeline/editableAnswerTarget"; // visibleAssistantText 用于最终回答正文提取
 import type { AgentRunItem, MessageItem } from "../timeline/types";
 import { sameAgentRunForRender } from "../../app/AppUtils";
 import { runContainsMessage } from "../timeline/runMessageLookup";
@@ -75,8 +75,11 @@ export type TurnRowProps = {
 	onOpenFile?: (path: string, line?: number) => void;
 	onDiffFile?: DiffFileHandler;
 	onResendUserMessage?: (message: never) => void;
-	onEditMessage?: (message: ChatMessage, newText: string) => void;
 	onDeleteMessage?: (messageId: string, entryId?: string) => void;
+	/** 从本轮回复之后分叉：nextUserMessage 为紧随其后的用户消息（undefined = 最后一轮，上层走 clone）。 */
+	onForkAssistantTurn?: (nextUserMessage: ChatMessage | undefined) => void;
+	/** 紧随本轮回复之后的下一条用户消息（由时间线预计算，引用稳定）。 */
+	forkNextUserMessage?: ChatMessage;
 	/** 当前模型回合活跃时为 true，驱动正文/过程的 live 渲染与完成判定。 */
 	agentRunning?: boolean;
 	/** 会话 runtime 仍被占用（如压缩）；仅阻止会改写历史的操作，不把已结束回答重置为 live。 */
@@ -101,15 +104,6 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 流式期间保持划选（MarkdownStream 每帧重渲染会挤掉浏览器选区，见 hook 头注释）。
 	// 挂在本轮容器上：live 正文与 settled 正文都在 rowRef 内，流式 churn 与 settle 换树都能覆盖。
 	useStreamSelectionPreserve(rowRef);
-	const [editing, setEditing] = useState(false);
-	const [editText, setEditText] = useState("");
-	const editAreaRef = useRef<HTMLDivElement | null>(null);
-	// 激活编辑时自动滚动到编辑区（避免 textarea 超出可视区域）
-	useEffect(() => {
-		if (editing && editAreaRef.current) {
-			editAreaRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
-		}
-	}, [editing]);
 
 	const isComplete = run.endedAt > 0;
 	// 结束判定不能依赖 isComplete：groupToolMessages 里 endedAt 永远是最后一条消息时间戳，
@@ -359,7 +353,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 			allImages: images,
 			mergedText: merged,
 			containsImageGen: messages.some((item) => Boolean(item.message.meta?.imageGen)),
-			// 编辑目标与编辑初值同源：最后一条有可见正文的 assistant 消息，加载/保存/按钮显隐都指向它
+			// 收藏与删除的身份锚点：最后一条有可见正文的 assistant 消息（与 replyText 同源指向它）
 			editableMessage: pickEditableAssistantMessage(messages),
 			turnModel: model,
 		};
@@ -380,18 +374,6 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	const showReplyLoading = allImages.length === 0 && shouldShowReplyLoading(displayItems, isRunLive, liveInterimId);
 	if (!showReplyLoading && displayItems.length === 0 && allImages.length === 0) return null;
 
-	const startEditing = () => {
-		// 只加载编辑目标自身的正文；mergedText 聚合了中间回复，当初值会在原样保存时把
-		// 中间回复重复写进末条 entry（issue #310），禁止回退到聚合初值
-		setEditText(visibleAssistantText(editableMessage?.message.text ?? ""));
-		setEditing(true);
-	};
-	const saveEdit = () => {
-		if (editableMessage && props.onEditMessage) {
-			props.onEditMessage(editableMessage.message, editText);
-			setEditing(false);
-		}
-	};
 	const deleteMessage = () => {
 		const targetId = assistantMessages.at(-1)?.message.id;
 		if (targetId) props.onDeleteMessage?.(targetId, messageEntryId(assistantMessages.at(-1)?.message));
@@ -456,23 +438,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 				{/* 最终回答：本轮最后一条 assistant 文本，常驻、永不折叠 */}
 				{finalItems.map((item) => (
 					<div key={item.id} data-final-answer={run.id} data-message-id={item.id}>
-						<FinalAnswer
-							sessionId={props.sessionId}
-							message={item.message}
-							images={allImages}
-							isStreaming={props.isStreaming ?? false}
-							settle={settleId === item.id}
-							editing={editing}
-							editText={editText}
-							editAreaRef={editAreaRef}
-							onEditTextChange={setEditText}
-							onStartEdit={startEditing}
-							onCancelEdit={() => setEditing(false)}
-							onSaveEdit={saveEdit}
-							onPreviewImage={props.onPreviewImage}
-							onOpenExternal={props.onOpenExternal}
-							onOpenFile={props.onOpenFile}
-						/>
+						<FinalAnswer sessionId={props.sessionId} message={item.message} images={allImages} isStreaming={props.isStreaming ?? false} settle={settleId === item.id} onPreviewImage={props.onPreviewImage} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 					</div>
 				))}
 
@@ -484,7 +450,6 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 
 				<TurnRowActions
 					replyText={replyText}
-					editing={editing}
 					containsImageGen={containsImageGen}
 					resolvePlainText={resolvePlainText}
 					targetRef={rowRef}
@@ -492,7 +457,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 					replyMessageId={replyMessageId}
 					onFavoriteReply={props.onFavoriteReply}
 					onEnterMultiSelect={props.onEnterMultiSelect}
-					onStartEdit={!props.isStreaming && !props.isRuntimeBusy && Boolean(editableMessage?.message.id) && props.onEditMessage ? startEditing : undefined}
+					onForkReply={!props.isStreaming && !props.isRuntimeBusy && props.onForkAssistantTurn ? () => props.onForkAssistantTurn?.(props.forkNextUserMessage) : undefined}
 					onDeleteReply={!props.isStreaming && !props.isRuntimeBusy && Boolean(editableMessage?.message.id) && props.onDeleteMessage ? deleteMessage : undefined}
 					showDuration={showDuration}
 					duration={duration}
@@ -534,6 +499,8 @@ function turnRowPropsEqual(prev: TurnRowProps, next: TurnRowProps): boolean {
 		prev.favoritedMessageKeys === next.favoritedMessageKeys &&
 		// pending 翻转必须重渲染：否则 spinner 永不出现（pending 是唯一会变的对象引用）。
 		prev.pendingHistoryMutation === next.pendingHistoryMutation &&
-		prev.onOpenFile === next.onOpenFile
+		prev.onOpenFile === next.onOpenFile &&
+		prev.forkNextUserMessage === next.forkNextUserMessage &&
+		prev.onForkAssistantTurn === next.onForkAssistantTurn
 	);
 }

@@ -155,9 +155,9 @@ PiDeck 的界面像一张摊开的制图台：纸是白的，线是墨的，工�
 
 ### Neutral
 - **Paper** (#ffffff): 应用底、面板底、卡片底。浅色主题里"内容"就是纸。
-- **Rail** (#f0f0f0): 左侧项目 / 会话栏。比纸暗一档，形成"轨道"而不是"另一个面板"。
-- **Canvas** (`color-mix(in srgb, #ffffff 55%, #f0f0f0)`): 会话画布。白卡（消息气泡、输入框）浮在它上面，这是全系统最重要的一次色阶差。
-- **Canvas Raised** (`color-mix(in srgb, #ffffff 72%, #f0f0f0)`): 右抽屉的提亮半档，比画布更接近白。
+- **Rail** (#f7f7f7): 左侧项目 / 会话栏。比纸暗一档，形成"轨道"而不是"另一个面板"。
+- **Canvas** (`#ffffff`, 对齐 `--color-bg-page`): 会话画布。卡片与浮层通过细墨线和底色阶梯与画布分层。
+- **Canvas Raised** (`color-mix(in srgb, var(--color-bg-sidebar) 62.5%, var(--color-bg-panel))`, 约 `#fafafa`): 右抽屉的提亮近白面，介于侧栏与主画布之间。
 - **Ash** (#f4f4f4): 弱面——行内代码底、引用块、徽章底、空态底。
 - **Ash Hover** (#eaeaea) / **Ash Active** (#e4e4e4): 悬停与选中。列表行默认无底，hover 才出现。
 - **Soft Charcoal** (#202124): 主文字。不是纯黑——纯黑在长阅读里太硬。

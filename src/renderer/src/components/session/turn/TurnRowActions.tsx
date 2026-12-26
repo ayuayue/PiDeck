@@ -1,4 +1,4 @@
-import { Clock, Loader2, Share, SquarePen, Star, Trash } from "lucide-react";
+import { Clock, Loader2, Share, Star, Trash } from "lucide-react";
 import type { RefObject } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { PendingHistoryMutationKind } from "../../../atoms/session-atoms";
@@ -6,6 +6,7 @@ import { t } from "../../../i18n";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../ui-shadcn/button";
 import { CopyMenu } from "../SurfaceComponents";
+import { ForkBranchIcon } from "../ForkBranchIcon";
 import { formatDuration } from "../TimelineFormat";
 
 export type TurnRowActionsProps = {
@@ -14,7 +15,6 @@ export type TurnRowActionsProps = {
 	 * 为空时整栏只剩耗时/模型。
 	 */
 	replyText: string;
-	editing: boolean;
 	containsImageGen: boolean;
 	/** 惰性求值的纯文本（只在点「复制为文本」时解析 Markdown）。 */
 	resolvePlainText: () => string;
@@ -24,8 +24,8 @@ export type TurnRowActionsProps = {
 	replyMessageId: string | null;
 	onFavoriteReply?: (text: string, messageId: string | null) => void;
 	onEnterMultiSelect?: () => void;
-	/** 进入编辑态；undefined = 不显示编辑按钮（流式中 / 无可编辑目标 / 上层没给回调）。 */
-	onStartEdit?: () => void;
+	/** 从本轮 AI 回复之后分叉出新会话（含本条回复，输入框留空）；undefined = 不显示（流式中 / 不支持 fork 的后端）。 */
+	onForkReply?: () => void;
 	/** 删除本轮回复；undefined = 不显示删除按钮，判据同上。 */
 	onDeleteReply?: () => void;
 	showDuration: boolean;
@@ -39,7 +39,8 @@ export type TurnRowActionsProps = {
 };
 
 /**
- * 轮尾操作栏：复制（文本 / 图片）/ 收藏 / 多选 / 编辑 / 删除，以及行末的耗时与模型名。
+ * 轮尾操作栏：复制（文本 / 图片）/ 分叉 / 收藏 / 多选 / 删除，以及行末的耗时与模型名。
+ * 分叉紧跟复制（对齐主流 Agent 放在 AI 回复左下角的习惯），不再提供「编辑 AI 正文」（只改字不重跑，易与分叉/撤销混淆）。
  *
  * 为什么单独一个组件：TurnRow 是「一轮怎么组织」，这里是「一轮结束后给用户哪些动作」。
  * 抽出来之前这段 60 多行的 JSX 与折叠栏、最终回答、文件清单挤在同一个 return 里，
@@ -65,7 +66,7 @@ function ZoneDivider() {
 export function TurnRowActions(props: TurnRowActionsProps) {
 	// 旧导入文件保存了占位模型名，轮尾与新导入统一显示来源名称。
 	const turnModelLabel = props.turnModel?.provider === "kimi" && props.turnModel.modelId === "kimi-import" ? "kimi code" : props.turnModel?.modelId;
-	const showActions = Boolean(props.replyText) && !props.editing && !props.pendingKind;
+	const showActions = Boolean(props.replyText) && !props.pendingKind;
 	if (props.pendingKind) {
 		return (
 			<div className="flex min-h-6 items-center gap-1 text-xs text-text-secondary" role="status">
@@ -91,6 +92,20 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 			{showActions && (
 				<span className="flex items-center gap-1">
 					{!props.containsImageGen && <CopyMenu resolveText={props.resolvePlainText} markdown={props.replyText} targetRef={props.targetRef} />}
+					{props.onForkReply && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
+							data-turn-action="fork-reply"
+							onClick={props.onForkReply}
+							title={t("app.forkFromReplyTitle")}
+							aria-label={t("app.forkFromReply")}
+						>
+							<ForkBranchIcon size={14} />
+						</Button>
+					)}
 					{/* 收藏整轮回复：与复制同源（最终回答的 Markdown 源码），快照落本机收藏页；入口不依赖编辑权限。
 						    已收藏显示实心星（与右键菜单同一身份），再点即取消。 */}
 					{props.onFavoriteReply && (
@@ -110,11 +125,6 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 					<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
 						<Share size={14} />
 					</Button>
-					{props.onStartEdit && (
-						<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onStartEdit} title={t("common.edit")}>
-							<SquarePen size={14} />
-						</Button>
-					)}
 					{props.onDeleteReply && (
 						<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onDeleteReply} title={t("common.delete")}>
 							<Trash size={14} />

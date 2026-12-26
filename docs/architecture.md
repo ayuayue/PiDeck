@@ -4,7 +4,7 @@
 
 
 > 改 `src/main/index.ts`、`src/main/ipc/`、`src/shared/`、新增领域模块或调整后端适配层前读本文。
-> 铁律与路由见根 `AGENTS.md`；Electron 运行时细节见 `docs/electron-playbook.md`。
+> 铁律与路由见根 `AGENTS.md`；Electron 运行时细节见 `docs/electron-playbook.md`。配套流程：`.pi/skills/pideck-feature-spec/SKILL.md`。
 
 ## 后端矩阵（PiDeck 不只跑 pi）
 

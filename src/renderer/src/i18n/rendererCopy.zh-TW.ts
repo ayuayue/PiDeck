@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 176682513977278c8a81c365b40a4bbc233262720e62ac7f4238e2ffa7b42a25（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2a9f0bb044de9a53c5f4375496f39ad5c32df108788560bd94044274e5a91b80（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -780,6 +780,22 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.forkFromMessageTitle": "從此訊息 fork 為新會話（可改後重發）",
 	"app.forkBusyTitle": "回覆結束後即可 fork 為新會話",
 	"app.forkDone": "已 fork 為新會話，原文已放入輸入框",
+	"app.forkFromReply": "分叉",
+	"app.forkFromReplyTitle": "分叉",
+	"app.forkFromReplyDoneWithDraft": "已分叉為新會話，下一輪提問原文已放入輸入框",
+	"app.forkFromReplyDone": "已包含這條回覆分叉為新會話（原會話保留）",
+	"app.forkEmptyTarget": "未返回目標會話",
+	"app.undoUserTurn": "撤銷",
+	"app.undoUserTurnTitle": "撤銷",
+	"app.treeUndoDialogTitle": "撤銷到這條訊息之前？",
+	"app.treeUndoDialogDesc": "將在當前會話內原地回退（不分叉、不新建會話，側欄不變）。這條訊息的原話會放回輸入框，方便你修改後重發或直接重試。",
+	"app.treeUndoRevertFilesLabel": "同時回滾程式碼檔案到最近檢查點",
+	"app.treeUndoRevertFilesHint": "預設不勾選（只回退對話、保留檔案改動）。勾選後先備份並回滾程式碼；若無可用檢查點則只回退對話並提示。",
+	"app.treeUndoDone": "已原地回退到這條訊息之前，原話已放回輸入框",
+	"app.treeUndoDoneNoCheckpoint": "已原地回退對話；未找到可用的程式碼檢查點，程式碼檔案未改動",
+	"app.treeUndoFailed": "撤銷未完成：{error}",
+	"app.treeUndoFileFailed": "程式碼檔案回滾失敗，對話未改動：{error}",
+	"app.treeUndoFilesOnlyDone": "程式碼檔案已回滾，但對話回退未完成：{error}",
 	"app.forkCancelled": "Fork 已取消",
 	"app.forkMissingEntryId": "該訊息無法 fork（缺少會話 entryId）",
 	"app.forkFailed": "Fork 失敗：{error}",
@@ -1229,7 +1245,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.newChatCreateFailed": "建立會話失敗，請重試",
 	"app.newChatRuntimeTimeout": "會話啟動超時，請稍後重試",
 	"app.resend": "重發",
-	"app.resendTitle": "用同一條使用者訊息再次傳送給 AI",
+	"app.resendTitle": "重發",
 	"app.editAndResend": "在輸入框中編輯",
 	"app.editAndResendTitle": "放回輸入框編輯，手動傳送",
 	"app.resizeComposer": "拖動調整輸入框高度",
@@ -1665,7 +1681,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"copy.asImageCopied": "已複製為圖片",
 	"copy.success": "已複製",
 	"copy.failed": "複製失敗",
-	"copy.moreOptions": "更多複製選項（Markdown / 圖片）",
+	"copy.moreOptions": "更多",
 	"copy.formula": "複製公式",
 	"copy.formulaCopied": "已複製公式",
 	"common.copyAll": "複製全部",
@@ -7048,6 +7064,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"message.deleteTitle": "刪除訊息",
 	"message.deleteReloadPrompt": "刪除後該訊息將從會話中移除，後續對話內容保留。此操作不可撤銷。確定繼續？",
 	"message.deleteFailed": "刪除失敗",
+	"app.resendNotDelivered": "重發未送出，請稍後重試",
 	"message.resendFailed": "重發失敗",
 	"message.resendSendFailedRolledBack": "重發未送出：模型拒絕了該請求。會話已在新分支開啟（原歷史完整保留），可直接重新發送。",
 	"message.editSendFailedRolledBack": "編輯未送出：模型拒絕了新內容。原歷史完整保留在新分支裡，可直接重新發送。",

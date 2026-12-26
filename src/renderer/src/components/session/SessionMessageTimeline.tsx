@@ -33,6 +33,7 @@ import { chatContentWidthStyle } from "./chatContentWidth";
 import { useSessionVisionBridgeExpected } from "../../hooks/useSessionVisionBridgeExpected";
 import { useAcpRestoreHint } from "../../hooks/useAcpRestoreHint";
 import { findAgentRunIndexByItemId } from "./timeline/turnRenderWindow";
+import { buildNextUserMessageByRunId } from "./timeline/nextUserByRun";
 import { VirtualRunList } from "./timeline/VirtualRunList";
 import { StoredHistoryTimelinePilot, type StoredHistoryTimelinePilotHandle } from "./timeline/StoredHistoryTimelinePilot";
 import { isRenderableRunItem } from "./timeline/virtualTimelinePolicy";
@@ -90,11 +91,10 @@ type TimelineInteractionProps = {
 	onOpenFile?: (path: string) => void;
 	onDiffFile?: TurnRowProps["onDiffFile"];
 	onResendUserMessage?: UserBubbleProps["onResendUserMessage"];
-	onEditMessage?: TurnRowProps["onEditMessage"];
 	onDeleteMessage?: TurnRowProps["onDeleteMessage"];
 	onRemoveMessageImage?: UserBubbleProps["onRemoveMessageImage"];
-	onForkMessage?: UserBubbleProps["onForkMessage"];
-	onRewindToMessage?: UserBubbleProps["onRewindToMessage"];
+	onUndoUserMessage?: UserBubbleProps["onUndoMessage"];
+	onForkAssistantTurn?: TurnRowProps["onForkAssistantTurn"];
 	pendingHistoryMutation?: PendingHistoryMutation | null;
 	onToast: (message: string) => void;
 	/** 新建 Agent 的空时间线快捷操作：只写入 composer，不自动投递。 */
@@ -426,6 +426,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		[hasActiveConversation, controller.hasNewerMessages, isTurnRunning, sendState?.status, pendingAssistantSource],
 	);
 	const displayRuns = useMemo(() => (pendingAssistantRun ? [...reconciledRuns, pendingAssistantRun] : reconciledRuns), [reconciledRuns, pendingAssistantRun]);
+	// 每轮 AI 回复的「下一条用户消息」锚点：预计算一次，供 AI 栏「分叉」使用（最后一轮不在表中 → clone）。
+	const nextUserByRunId = useMemo(() => buildNextUserMessageByRunId(reconciledRuns), [reconciledRuns]);
 	useEffect(() => {
 		// 恢复跟随时释放多选临时保留的完整轮次。
 		if (!multiSelectOpen && followingForTurnWindow) setRetainFullRuns(false);
@@ -707,8 +709,9 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					onOpenExternal={props.onOpenExternal}
 					onOpenFile={props.onOpenFile}
 					onDiffFile={props.onDiffFile}
-					onEditMessage={props.onEditMessage}
 					onDeleteMessage={props.onDeleteMessage}
+					onForkAssistantTurn={props.onForkAssistantTurn}
+					forkNextUserMessage={nextUserByRunId.get(item.id)}
 					onEnterMultiSelect={handleEnterMultiSelect}
 					onFavoriteReply={handleFavoriteReply}
 					favoritedMessageKeys={favoritedMessageKeys}
@@ -728,17 +731,13 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					onPreviewImage={props.onPreviewImage}
 					onOpenFile={props.onOpenFile}
 					onResendUserMessage={props.onResendUserMessage}
-					onEditMessage={props.onEditMessage}
-					onDeleteMessage={props.onDeleteMessage}
-					onForkMessage={props.onForkMessage}
-					onRewindToMessage={props.onRewindToMessage}
+					onUndoMessage={props.onUndoUserMessage}
 					pendingKind={pendingForSession?.messageId === message.id ? pendingForSession.kind : null}
 					agentRunning={isRuntimeBusy}
 					isLastUserMessage={message.id === lastUserMessageId}
 					showResendButton={resendableMessageIds.has(message.id)}
 					validCommandNames={props.validCommandNames}
 					validFilePaths={props.validFilePaths}
-					onEnterMultiSelect={handleEnterMultiSelect}
 					// 生图参考图永远不触发视觉桥（参考图直接进供应商 API）
 					visionBridgeExpected={imageGenUserMessageIds.has(message.id) ? false : visionBridgeExpected}
 				/>
