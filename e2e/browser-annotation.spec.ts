@@ -42,9 +42,7 @@ test("supports Route A quote and inline dot annotations synced directly with the
 		await composer.fill("已有草稿：请处理下面的页面批注");
 		await window.locator(".header-drawer-toggle").first().click();
 		await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true");
-		await window.getByRole("button", { name: "添加常驻面板" }).click();
-		await window.getByRole("menuitemcheckbox", { name: "内置浏览器" }).click();
-		await window.keyboard.press("Escape");
+		await window.getByTestId("drawer-launcher-browser").click();
 		const browserRail = window.getByTestId("drawer-rail-browser");
 		await expect(browserRail).toBeVisible();
 		await browserRail.click();
@@ -54,8 +52,11 @@ test("supports Route A quote and inline dot annotations synced directly with the
 		const urlInput = panel.locator("input[type=text]");
 		await urlInput.click();
 		await urlInput.fill(pageUrl);
-		await urlInput.press("Enter");
 		const webview = panel.locator("webview.browser-webview");
+		// 重放首屏通知晚于用户输入的顺序；仍须按一次 Enter 就能访问真实回环页面。
+		await webview.evaluate((node) => node.dispatchEvent(Object.assign(new Event("did-navigate"), { url: "about:blank" })));
+		await expect(urlInput).toHaveValue(pageUrl);
+		await urlInput.press("Enter");
 		const runInPage = (code: string) => webview.evaluate((node, script) => (node as unknown as { executeJavaScript: (s: string) => Promise<unknown> }).executeJavaScript(script), code);
 		await expect.poll(() => runInPage("document.getElementById('cta')?.textContent || ''"), { timeout: 20_000 }).toBe("Start trial");
 
