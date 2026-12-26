@@ -10,13 +10,13 @@ Add `mobileWebPlugin()` to the mobile Vite build's plugins. It injects mobile tr
 import { bindMobileWeb, createMobileService } from "../../src/renderer/src/mobile";
 
 const service = createMobileService({
-  origin: "https://desktop.example",
-  storage: secureCredentials,
-  nativeFetch,
-  onUnauthorized: showPairingScreen,
+	origin: "https://desktop.example",
+	storage: secureCredentials,
+	nativeFetch,
+	onUnauthorized: showPairingScreen,
 });
 if (!(await service.restore())) {
-  await service.pair(invitationOrCode, deviceName);
+	await service.pair(invitationOrCode, deviceName);
 }
 const release = bindMobileWeb(service);
 // Mount the existing WebChatApp after binding.
@@ -27,9 +27,9 @@ const release = bindMobileWeb(service);
 
 ```ts
 type Storage = {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
-  remove(key: string): Promise<void>;
+	get(key: string): Promise<string | null>;
+	set(key: string, value: string): Promise<void>;
+	remove(key: string): Promise<void>;
 };
 type NativeFetch = typeof fetch;
 ```

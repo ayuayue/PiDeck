@@ -22,9 +22,7 @@ export type ExternalStreamFrame = Record<string, unknown>;
 
 /** 合并器维护的一条外部流式消息的形态（UIMessage parts 形状对齐 WebTimeline 的消费口径）。 */
 export type ExternalReplyPart =
-	| { type: "text"; text: string }
-	| { type: "reasoning"; text: string; state: "streaming" | "done" }
-	| { type: "tool-invocation"; toolCallId: string; toolName: string; state: "input-streaming" | "input-available" | "output-available" | "output-error"; input?: unknown; output?: unknown; errorText?: string };
+	{ type: "text"; text: string } | { type: "reasoning"; text: string; state: "streaming" | "done" } | { type: "tool-invocation"; toolCallId: string; toolName: string; state: "input-streaming" | "input-available" | "output-available" | "output-error"; input?: unknown; output?: unknown; errorText?: string };
 
 /** 合并结果快照：null = 尚无帧到达。 */
 export type ExternalReplySnapshot = { message: UIMessage; finished: boolean; errorText: string | null };

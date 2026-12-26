@@ -494,12 +494,7 @@ export interface CloudSyncMissingExtension {
 }
 
 export type CloudSyncProviderConfigInput =
-	| { provider: "webdav"; config: WebDAVConfig }
-	| { provider: "s3"; config: S3Config }
-	| { provider: "github"; config: GithubGistConfig }
-	| { provider: "local"; config: LocalFolderConfig }
-	| { provider: "onedrive"; config: OneDriveConfig }
-	| { provider: "google"; config: GoogleDriveConfig };
+	{ provider: "webdav"; config: WebDAVConfig } | { provider: "s3"; config: S3Config } | { provider: "github"; config: GithubGistConfig } | { provider: "local"; config: LocalFolderConfig } | { provider: "onedrive"; config: OneDriveConfig } | { provider: "google"; config: GoogleDriveConfig };
 
 export type CloudSyncSecurityState = "NO_KEY" | "LOCKED" | "UNLOCKED";
 
