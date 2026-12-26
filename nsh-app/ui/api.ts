@@ -206,7 +206,16 @@ export interface HistoryItem {
   tone?: string;
 }
 
+export interface HistoryTurn {
+  id: string;
+  offset: number;
+  preview: string;
+  timestamp?: number;
+}
+
 export interface HistoryResponse {
+  /** 首屏之前的用户发言索引，不包含工具结果或原图。 */
+  earlierTurns?: HistoryTurn[];
   sessionId: string;
   cwd: string;
   items: HistoryItem[];
@@ -586,7 +595,7 @@ export interface PideckApi {
   exportSessionMarkdown(sessionId: string): Promise<SessionExportResponse>;
   forkSession(sessionId: string, messageId: string): Promise<SessionForkResponse>;
   messageImages(sessionId: string, messageId: string): Promise<ChatImage[]>;
-  history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number): Promise<HistoryResponse>;
+  history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number, turnLimit?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
   fileSearch(projectId: string, query: string, limit?: number): Promise<FileSearchResponse>;
@@ -690,12 +699,13 @@ export const coreApi: PideckApi = {
   exportSessionMarkdown: (sessionId) => request<SessionExportResponse>("sessions.exportMarkdown", { sessionId }),
   forkSession: (sessionId, messageId) => request<SessionForkResponse>("sessions.fork", { sessionId, messageId }),
   messageImages: (sessionId, messageId) => request<ChatImage[]>("sessions.messageImages", { sessionId, messageId }),
-  history: (filePath, limit, archivePath, beforeIndex) =>
+  history: (filePath, limit, archivePath, beforeIndex, turnLimit) =>
     request<HistoryResponse>("sessions.history", {
       filePath,
       ...(limit ? { limit } : {}),
       ...(archivePath ? { archivePath } : {}),
       ...(beforeIndex !== undefined ? { beforeIndex } : {}),
+      ...(turnLimit !== undefined ? { turnLimit } : {}),
     }),
   fileTree: (projectId, path = "") => request<FileTreeResponse>("files.tree", { projectId, path }),
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),

@@ -1,4 +1,4 @@
-import type { MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import type { HistoryTurn, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
 import type { UiMessage } from "./workbench";
 
 export type ToolCategory =
@@ -133,6 +133,8 @@ export interface AssistantTurnEntry {
 export type TimelineEntry = UserTimelineEntry | NoticeTimelineEntry | AssistantTurnEntry;
 
 export interface TurnAnchor {
+  /** 尚未加载正文时，用绝对消息索引定位。 */
+  offset?: number;
   /** 0-based 轮次索引 */
   index: number;
   /** 对应用户消息 id（用于定位与高亮） */
@@ -411,6 +413,27 @@ export function extractTurnAnchors(entries: readonly TimelineEntry[]): TurnAncho
   return anchors;
 }
 
+export function sameTurnAnchors(previous: TurnAnchor[], next: TurnAnchor[]): boolean {
+  return previous.length === next.length && previous.every((a, i) => {
+    const b = next[i];
+    return a.id === b.id && a.renderKey === b.renderKey && a.preview === b.preview &&
+      a.timestamp === b.timestamp && a.streaming === b.streaming && a.hasError === b.hasError;
+  });
+}
+
+export function mergeTurnAnchors(anchors: TurnAnchor[], earlier: readonly HistoryTurn[]): TurnAnchor[] {
+  if (!earlier.length) return anchors;
+  const loaded = new Map(anchors.map((turn) => [turn.id, turn]));
+  const turns = earlier.map((turn, index): TurnAnchor => {
+    const row = loaded.get(turn.id);
+    if (!row) return { ...turn, renderKey: turn.id, index, streaming: false, hasError: false };
+    loaded.delete(turn.id);
+    return { ...row, index };
+  });
+  for (const turn of loaded.values()) turns.push({ ...turn, index: turns.length });
+  return turns;
+}
+
 /**
  * 超长会话刻度采样：保留首轮、末轮与当前活动轮，均匀抽取其余刻度，
  * 避免上百轮对话把刻度条撑出视口。完整轮次列表仍可在目录浮层里滚动查看。
@@ -420,7 +443,9 @@ export function sampleRulerTicks(
   activeIndex: number,
   maxTicks: number,
 ): TurnAnchor[] {
-  if (turns.length <= maxTicks || maxTicks <= 2) return turns.slice();
+  if (turns.length <= maxTicks) return turns.slice();
+  if (maxTicks <= 1) return turns.slice(Math.max(0, activeIndex), Math.max(0, activeIndex) + 1);
+  if (maxTicks === 2) return [turns[0], turns[turns.length - 1]];
   const picked = new Set<number>([0, turns.length - 1]);
   if (activeIndex >= 0 && activeIndex < turns.length) picked.add(activeIndex);
   const remaining = Math.max(0, maxTicks - picked.size);

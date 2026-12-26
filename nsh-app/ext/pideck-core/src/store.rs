@@ -1221,6 +1221,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "sessions.history" => {
             let limit = payload.get("limit").and_then(Value::as_u64).map(|n| n as usize);
             let before_index = payload.get("beforeIndex").and_then(Value::as_u64).map(|n| n as usize);
+            let turns = payload.get("turnLimit").and_then(Value::as_u64).map(|n| n as usize);
             let archive_path = payload.get("archivePath").and_then(Value::as_str).unwrap_or_default();
             let value = if !archive_path.trim().is_empty() {
                 let archive_dir = root.join("acp-sessions");
@@ -1233,10 +1234,10 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 if !inside_legacy && !acp::archive_is_within_state(state_dir, archive_path) {
                     return Err("归档路径不在 PiDeck 或 NSH 状态目录内".to_owned());
                 }
-                history::read_acp_archive(archive_path, limit, before_index)?
+                history::read_timeline(archive_path, true, limit, before_index, turns)?
             } else {
                 let file_path = payload.get("filePath").and_then(Value::as_str).unwrap_or_default();
-                history::read_session_history(file_path, limit, before_index)?
+                history::read_timeline(file_path, false, limit, before_index, turns)?
             };
             Ok(value.to_string())
         }

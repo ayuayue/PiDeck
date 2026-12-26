@@ -86,15 +86,87 @@ struct SessionBranch {
     messages: Vec<Value>,
 }
 
-/// 按绝对索引从活动分支中切出一页：`before_index` 为空时取最后一页，
-/// 否则取该索引之前的最近一页。返回 `(items, start, has_more)`。
-fn page_items(items: Vec<Value>, max_items: Option<usize>, before_index: Option<usize>) -> (Vec<Value>, usize, bool) {
-    let total = items.len();
-    let limit = max_items.unwrap_or(MAX_ITEMS).clamp(1, 1000);
-    let end = before_index.map(|index| index.min(total)).unwrap_or(total);
-    let start = end.saturating_sub(limit);
-    let has_more = start > 0;
-    (items[start..end].to_vec(), start, has_more)
+struct History {
+    session_id: String,
+    cwd: String,
+    items: Vec<Value>,
+}
+
+impl History {
+    fn page(&self, max_items: Option<usize>, before: Option<usize>, turn_limit: Option<usize>) -> Value {
+        let total = self.items.len();
+        let end = before.unwrap_or(total).min(total);
+        let mut start = end.saturating_sub(max_items.unwrap_or(MAX_ITEMS).clamp(1, 1000));
+        if let Some(turns) = turn_limit {
+            // 尽量在预算内从用户发言开始。仅当最近一轮本身超出预算时放宽到硬上限。
+            let floor = end.saturating_sub(1000);
+            let mut first = None;
+            for i in (floor..end).rev().filter(|&i| self.items[i]["kind"] == "user").take(turns.clamp(1, 1000)) {
+                if i < start && first.is_some() { break; }
+                first = Some(i);
+                if i <= start { break; }
+            }
+            start = first.unwrap_or(floor);
+            if start > 0 && floor == 0 && end <= max_items.unwrap_or(MAX_ITEMS)
+                && !self.items[..start].iter().any(|item| item["kind"] == "user") {
+                start = 0;
+            }
+        }
+        let mut page = json!({
+            "sessionId": self.session_id, "cwd": self.cwd, "total": total,
+            "items": &self.items[start..end], "start": start, "hasMore": start > 0,
+        });
+        if turn_limit.is_some() && before.is_none() {
+            let mut turns = Vec::new();
+            for (offset, item) in self.items[..start].iter().enumerate() {
+                if item["kind"] != "user" { continue; }
+                let text = item["text"].as_str().unwrap_or_default().trim();
+                let preview = if text.is_empty() {
+                    match item["imageCount"].as_u64().unwrap_or_default() {
+                        0 => "空消息".to_owned(), 1 => "[图片]".to_owned(), n => format!("[图片 ×{n}]"),
+                    }
+                } else {
+                    truncate_chars(text, 64).split_whitespace().collect::<Vec<_>>().join(" ")
+                };
+                turns.push(json!({ "offset": offset, "id": item["id"], "preview": preview, "timestamp": item["timestamp"] }));
+            }
+            page["earlierTurns"] = Value::Array(turns);
+        }
+        page
+    }
+}
+
+// 只复用最近一次打开的投影，翻页前校验文件版本。首次打开、重新挂载和导出都重读磁盘。
+#[derive(PartialEq)]
+struct HistoryKey {
+    path: String,
+    archive: bool,
+    size: u64,
+    modified: std::time::SystemTime,
+}
+
+fn history_key(path: &str, archive: bool) -> Option<HistoryKey> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > 32 * 1024 * 1024 { return None; }
+    Some(HistoryKey { path: path.to_owned(), archive, size: meta.len(), modified: meta.modified().ok()? })
+}
+
+pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<Value, String> {
+    use std::sync::{Arc, Mutex};
+    static LAST: Mutex<Option<(HistoryKey, Arc<History>)>> = Mutex::new(None);
+    let key = history_key(path, archive);
+    if before.is_some() && let Some(key) = &key {
+        let cached = LAST.lock().ok().and_then(|last| last.as_ref()
+            .filter(|(saved, _)| saved == key).map(|(_, history)| Arc::clone(history)));
+        if let Some(history) = cached { return Ok(history.page(limit, before, turns)); }
+    }
+    let history = if archive { project_acp(path)? } else { project_session(path)? };
+    let page = history.page(limit, before, turns);
+    if let Ok(mut last) = LAST.lock() {
+        *last = key.filter(|k| history_key(path, archive).as_ref() == Some(k) && (before.is_some() || page["hasMore"] == true))
+            .map(|k| (k, Arc::new(history)));
+    }
+    Ok(page)
 }
 
 // 普通分页只留图片块类型；显式点开才为指定消息保留数据。两条路径共用分支和编辑投影。
@@ -191,6 +263,10 @@ pub fn read_session_history(
     max_items: Option<usize>,
     before_index: Option<usize>,
 ) -> Result<Value, String> {
+    Ok(project_session(file_path)?.page(max_items, before_index, None))
+}
+
+fn project_session(file_path: &str) -> Result<History, String> {
     let SessionBranch { session_id, cwd, messages } = read_branch(file_path, None)?;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
@@ -284,17 +360,7 @@ pub fn read_session_history(
         }
     }
 
-    let total = items.len();
-    let (items, start, has_more) = page_items(items, max_items, before_index);
-
-    Ok(json!({
-        "sessionId": session_id,
-        "cwd": cwd,
-        "items": items,
-        "total": total,
-        "start": start,
-        "hasMore": has_more,
-    }))
+    Ok(History { session_id, cwd, items })
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
@@ -305,13 +371,17 @@ pub fn read_acp_archive(
     max_items: Option<usize>,
     before_index: Option<usize>,
 ) -> Result<Value, String> {
+    Ok(project_acp(archive_path)?.page(max_items, before_index, None))
+}
+
+fn project_acp(archive_path: &str) -> Result<History, String> {
     let path = Path::new(archive_path);
     if archive_path.trim().is_empty() || !path.is_file() {
         return Err(format!("会话归档不存在：{archive_path}"));
     }
     let raw = std::fs::read_to_string(path).map_err(|e| format!("读取会话归档失败：{e}"))?;
     let payload: Value = serde_json::from_str(&raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
-    let messages = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+    let messages = payload.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let session_id = payload.get("acpSessionId").and_then(Value::as_str).unwrap_or_default().to_owned();
 
     let mut items: Vec<Value> = Vec::new();
@@ -352,7 +422,7 @@ pub fn read_acp_archive(
                 items.push(json!({ "kind": "assistant", "id": id, "blocks": blocks, "timestamp": timestamp }));
             }
             "tool" => {
-                let meta = message.get("meta").cloned().unwrap_or(Value::Null);
+                let meta = &message["meta"];
                 let kind = meta.get("kind").and_then(Value::as_str).unwrap_or_default();
                 let raw_name = meta
                     .get("toolName")
@@ -414,17 +484,7 @@ pub fn read_acp_archive(
         }
     }
 
-    let total = items.len();
-    let (items, start, has_more) = page_items(items, max_items, before_index);
-
-    Ok(json!({
-        "sessionId": session_id,
-        "cwd": "",
-        "items": items,
-        "total": total,
-        "start": start,
-        "hasMore": has_more,
-    }))
+    Ok(History { session_id, cwd: String::new(), items })
 }
 
 #[cfg(test)]
@@ -494,6 +554,67 @@ mod tests {
         assert_eq!(items[1]["blocks"][1]["result"], json!("file-body"));
         assert_eq!(items[1]["blocks"][1]["done"], json!(true));
         assert_eq!(items[3]["blocks"][0]["text"], json!("完成"));
+        let _ = fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn timeline_indexes_older_turns_and_keeps_dense_turn_intact() {
+        let file = temp_file("dense");
+        let path = file.to_str().unwrap();
+        let mut lines = Vec::new();
+        for i in 0..=455 {
+            let message = if i < 36 {
+                json!({"role":"user","content":format!("问题 {i}")})
+            } else {
+                json!({"role":"assistant","content":[{"type":"toolCall","id":format!("t{i}"),"name":"read"}]})
+            };
+            lines.push(json!({"type":"message","id":format!("m{i}"),"parentId":format!("m{}", i - 1),"message":message}).to_string());
+        }
+        fs::write(&file, lines.join("\n")).unwrap();
+        let now = std::time::Instant::now();
+        let page = read_timeline(path, false, Some(200), None, Some(24)).unwrap();
+        let first = now.elapsed();
+        let now = std::time::Instant::now();
+        let prev = read_timeline(path, false, Some(200), page["start"].as_u64().map(|n| n as usize), Some(24)).unwrap();
+        eprintln!("dense: initial {first:?}, previous {:?}, start {}, previous start {}", now.elapsed(), page["start"], prev["start"]);
+        assert_eq!(page["items"][0]["id"], "m35");
+        assert_eq!(page["earlierTurns"].as_array().unwrap().len(), 35);
+        assert_eq!(page["earlierTurns"][0]["preview"], "问题 0");
+        assert_eq!(page["earlierTurns"][34]["offset"], 34);
+        assert_eq!(prev["items"].as_array().unwrap().len(), 24);
+        assert!(prev.get("earlierTurns").is_none());
+        let _ = fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn very_long_turn_is_bounded_and_can_be_read_to_the_start() {
+        let mut items = vec![json!({"kind":"user", "id":"first", "imageCount":1})];
+        items.extend((1..=1200).map(|i| json!({"kind":"assistant", "id":i})));
+        let history = History { session_id: String::new(), cwd: String::new(), items };
+        let tail = history.page(Some(200), None, Some(24));
+        assert_eq!(tail["items"].as_array().unwrap().len(), 1000);
+        assert_eq!(tail["start"], 201);
+        assert_eq!(tail["earlierTurns"][0]["preview"], "[图片]");
+        let first = history.page(Some(200), Some(201), Some(24));
+        assert_eq!(first["start"], 0);
+        assert_eq!(first["items"][0]["id"], "first");
+        assert_eq!(first["items"][200]["id"], 200);
+        assert_eq!(tail["items"][0]["id"], 201);
+    }
+
+    #[test]
+    fn archive_change_invalidates_paging_cache() {
+        let file = temp_file("acp-cache");
+        let path = file.to_str().unwrap();
+        let write = |text: &str| fs::write(&file, json!({"messages":[
+            {"role":"user", "id":"a", "text":text}, {"role":"user", "id":"b", "text":"尾页"}
+        ]}).to_string()).unwrap();
+        write("旧内容");
+        let tail = read_timeline(path, true, Some(200), None, Some(1)).unwrap();
+        assert_eq!(tail["earlierTurns"][0]["preview"], "旧内容");
+        write("更新后的内容");
+        let prev = read_timeline(path, true, Some(200), Some(1), Some(1)).unwrap();
+        assert_eq!(prev["items"][0]["text"], "更新后的内容");
         let _ = fs::remove_dir_all(file.parent().unwrap());
     }
 

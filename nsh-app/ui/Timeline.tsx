@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, linkedSignal, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
+import { cleanup, computed, effect, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { TextView } from "nsh/base";
 import { ChatImages } from "./ImageStrip";
 import { Icon } from "./icon";
@@ -31,6 +31,8 @@ import {
   buildTimelineEntries,
   classifyTool,
   extractTurnAnchors,
+  mergeTurnAnchors,
+  sameTurnAnchors,
   sampleRulerTicks,
   type AssistantTurnEntry,
   type ProcessGroupSegment,
@@ -39,7 +41,7 @@ import {
   type ToolCategory,
   type TurnAnchor,
 } from "./timelineModel";
-import type { UiMessage, Workbench } from "./workbench";
+import type { HistoryGap, UiMessage, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
 const TOOL_CATEGORY_ICON: Record<ToolCategory, any> = {
@@ -902,6 +904,7 @@ function TurnRuler(props: {
   activeIndex: () => number;
   viewportHeight: () => number;
   directoryOpen: () => boolean;
+  loading: () => boolean;
   onToggleDirectory: () => void;
   onCloseDirectory: () => void;
   onJump: (turn: TurnAnchor) => void;
@@ -911,7 +914,7 @@ function TurnRuler(props: {
   const maxTicks = computed(() => {
     const h = props.viewportHeight();
     if (h <= 0) return 24;
-    return Math.max(8, Math.min(44, Math.floor((h - 110) / 10)));
+    return Math.max(3, Math.min(44, Math.floor((h - 84) / 10)));
   });
   const ticks = computed(() => sampleRulerTicks(props.turns(), props.activeIndex(), maxTicks()));
   const total = () => props.turns().length;
@@ -980,101 +983,105 @@ function TurnRuler(props: {
                   </View>
                 </View>
 
-                <Scroll style={{ maxHeight: Math.max(140, props.viewportHeight() - 88) }}>
-                  <View style={{ padding: 6, gap: 2 }}>
-                    <Each of={props.turns()} key={(item) => item.renderKey}>
-                      {(item) => {
-                        const isActive = () => item().index === props.activeIndex();
-                        return (
-                          <View
-                            role="button"
-                            accessible
-                            accessibilityLabel={`目录跳到第 ${item().index + 1} 轮：${item().preview}`}
-                            onPress={() => {
-                              props.onJump(item());
-                              props.onCloseDirectory();
-                            }}
-                            hoverStyle={{ backgroundColor: isActive() ? p.ashActive : p.ashHover }}
-                            activeStyle={{ backgroundColor: p.ashActive }}
+                <List
+                  testID="turn-directory"
+                  each={props.turns()}
+                  keyExtractor={(item) => item.renderKey}
+                  estimatedItemSize={44}
+                  initialScrollIndex={Math.max(0, props.activeIndex() - 2)}
+                  style={{ height: Math.min(total() * 46 + 12, Math.max(100, props.viewportHeight() - 88)) }}
+                  contentStyle={{ padding: 6, gap: 2 }}
+                >
+                  {(item) => {
+                    const isActive = () => item().index === props.activeIndex();
+                    return (
+                      <View
+                        role="button"
+                        accessible
+                        accessibilityLabel={`目录跳到第 ${item().index + 1} 轮：${item().preview}`}
+                        onPress={() => {
+                          props.onJump(item());
+                          props.onCloseDirectory();
+                        }}
+                        hoverStyle={{ backgroundColor: isActive() ? p.ashActive : p.ashHover }}
+                        activeStyle={{ backgroundColor: p.ashActive }}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                          paddingHorizontal: 8,
+                          paddingVertical: 7,
+                          borderRadius: 8,
+                          borderCurve: "continuous",
+                          backgroundColor: isActive() ? p.ash : "transparent",
+                          ...EASE_OUT,
+                        }}
+                      >
+                        <View
+                          style={{
+                            minWidth: 22,
+                            height: 18,
+                            paddingHorizontal: 4,
+                            borderRadius: 5,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            backgroundColor: item().streaming
+                              ? p.brandSoft
+                              : item().hasError
+                                ? p.dangerBg
+                                : isActive()
+                                  ? p.inkStrong
+                                  : p.ash,
+                          }}
+                        >
+                          <Text
                             style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              gap: 8,
-                              paddingHorizontal: 8,
-                              paddingVertical: 7,
-                              borderRadius: 8,
-                              borderCurve: "continuous",
-                              backgroundColor: isActive() ? p.ash : "transparent",
-                              ...EASE_OUT,
+                              fontSize: 10.5,
+                              lineHeight: 13,
+                              fontWeight: 600,
+                              fontVariant: ["tabular-nums"],
+                              color: item().streaming
+                                ? p.info
+                                : item().hasError
+                                  ? p.danger
+                                  : isActive()
+                                    ? p.paper
+                                    : p.graphite,
                             }}
                           >
-                            <View
+                            {item().index + 1}
+                          </Text>
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              lineHeight: 16,
+                              fontWeight: isActive() ? 600 : 400,
+                              color: isActive() ? p.inkStrong : p.charcoal,
+                              fontFamily: FONT_SANS,
+                              numberOfLines: 1,
+                            }}
+                          >
+                            {item().preview}
+                          </Text>
+                          <If when={!!formatMessageTime(item().timestamp)}>
+                            <Text
                               style={{
-                                minWidth: 22,
-                                height: 18,
-                                paddingHorizontal: 4,
-                                borderRadius: 5,
-                                alignItems: "center",
-                                justifyContent: "center",
-                                backgroundColor: item().streaming
-                                  ? p.brandSoft
-                                  : item().hasError
-                                    ? p.dangerBg
-                                    : isActive()
-                                      ? p.inkStrong
-                                      : p.ash,
+                                fontSize: 10,
+                                lineHeight: 13,
+                                color: p.mist,
+                                fontVariant: ["tabular-nums"],
                               }}
                             >
-                              <Text
-                                style={{
-                                  fontSize: 10.5,
-                                  lineHeight: 13,
-                                  fontWeight: 600,
-                                  fontVariant: ["tabular-nums"],
-                                  color: item().streaming
-                                    ? p.info
-                                    : item().hasError
-                                      ? p.danger
-                                      : isActive()
-                                        ? p.paper
-                                        : p.graphite,
-                                }}
-                              >
-                                {item().index + 1}
-                              </Text>
-                            </View>
-                            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                              <Text
-                                style={{
-                                  fontSize: 12,
-                                  lineHeight: 16,
-                                  fontWeight: isActive() ? 600 : 400,
-                                  color: isActive() ? p.inkStrong : p.charcoal,
-                                  fontFamily: FONT_SANS,
-                                  numberOfLines: 1,
-                                }}
-                              >
-                                {item().preview}
-                              </Text>
-                              <If when={!!formatMessageTime(item().timestamp)}>
-                                <Text
-                                  style={{
-                                    fontSize: 10,
-                                    lineHeight: 13,
-                                    color: p.mist,
-                                    fontVariant: ["tabular-nums"],
-                                  }}
-                                >
-                                  {formatMessageTime(item().timestamp)}
-                                </Text>
-                              </If>
-                            </View>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </View>
-                </Scroll>
+                              {formatMessageTime(item().timestamp)}
+                            </Text>
+                          </If>
+                        </View>
+                      </View>
+                    );
+                  }}
+                </List>
               </View>
             )}
           </If>
@@ -1086,7 +1093,7 @@ function TurnRuler(props: {
               top: 12,
               bottom: 12,
               right: 6,
-              width: 28,
+              width: 34,
               alignItems: "flex-end",
               justifyContent: "center",
               gap: 6,
@@ -1102,7 +1109,7 @@ function TurnRuler(props: {
               hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineStrong }}
               activeStyle={{ backgroundColor: p.ashActive }}
               style={{
-                paddingHorizontal: 5,
+                paddingHorizontal: 3,
                 paddingVertical: 2,
                 borderRadius: 6,
                 borderWidth: 1,
@@ -1113,6 +1120,7 @@ function TurnRuler(props: {
             >
               <Text
                 style={{
+                  textAlign: "center",
                   fontSize: 9.5,
                   lineHeight: 13,
                   fontWeight: 600,
@@ -1121,7 +1129,7 @@ function TurnRuler(props: {
                   fontFamily: FONT_SANS,
                 }}
               >
-                {displayCurrent()}/{total()}
+                {props.loading() ? "…" : total() > 99 ? `${displayCurrent()}\n${total()}` : `${displayCurrent()}/${total()}`}
               </Text>
             </View>
 
@@ -1171,6 +1179,41 @@ function TurnRuler(props: {
   );
 }
 
+function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; onPress: () => void }) {
+  const p = props.p;
+  const label = () => props.gap ? `加载中间消息（还剩 ${props.gap.end - props.gap.start} 条）` : "加载更早消息";
+  return (
+    <View style={{ alignItems: "center" }}>
+      <View
+        role="button"
+        accessible
+        accessibilityLabel={label()}
+        onPress={props.onPress}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: p.hairlineStrong,
+          backgroundColor: p.paper,
+        }}
+        hoverStyle={{ borderColor: p.hairlineBold }}
+        activeStyle={{ backgroundColor: p.ash }}
+      >
+        <If when={props.busy} else={<Icon icon={History} size={12} style={{ color: p.graphite }} />}>
+          {() => <Spinner p={p} size={12} />}
+        </If>
+        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+          {props.busy ? "正在加载…" : label()}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export function Timeline(props: {
   wb: Workbench;
   p: Palette;
@@ -1204,11 +1247,16 @@ export function Timeline(props: {
   });
   const rowRefs = new Map<string, ViewRef>();
   const rowOffsets = new Map<string, number>();
-  let pendingAnchor: { offset: number; height: number } | null = null;
+  let pendingAnchor: { y: number; height: number } | null = null;
+  let navigation = 0;
+  cleanup(() => { navigation++; });
   let lastContext = "";
 
   const entries = computed(() => buildTimelineEntries(wb.timeline()));
-  const turns = computed(() => extractTurnAnchors(entries()));
+  // 流式正文变化时只检查已加载的轮次，刻度信息变化后才重建完整目录。
+  const anchors = computed(() => extractTurnAnchors(entries()), { equals: sameTurnAnchors });
+  const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
+  const loadedTurns = computed(() => turns().filter((turn) => turn.offset === undefined));
   const showPendingThinking = computed(() => {
     if (!wb.chat.sending() && !wb.chat.streaming()) return false;
     const list = entries();
@@ -1226,33 +1274,24 @@ export function Timeline(props: {
       if (idx >= 0) return idx;
     }
     if (follow()) return list.length - 1;
-    const probeY = scrollOffset() + Math.min(viewportHeight() * 0.35, 160);
-    const base = listTopOffset();
-    let active = 0;
-    for (let i = 0; i < list.length; i += 1) {
-      const y = rowOffsets.get(list[i].id);
-      if (y !== undefined && base + y <= probeY) active = i;
+    // 与跳转时预留的顶部间距对齐，避免短消息刚定位就高亮下一轮。
+    const probeY = scrollOffset() + 32;
+    const visible = loadedTurns();
+    let active = visible[0]?.index ?? list.length - 1;
+    for (const turn of visible) {
+      const y = rowOffsets.get(turn.id);
+      if (y === undefined) continue;
+      if (listTopOffset() + y > probeY) break;
+      active = turn.index;
     }
     return active;
-  });
-
-  // 加载更早消息并前插后，用内容高度差补回滚动偏移，保持当前阅读位置不跳动。
-  effect(() => {
-    const height = contentHeight();
-    if (!pendingAnchor || height <= 0) return;
-    const anchor = pendingAnchor;
-    if (Math.abs(height - anchor.height) < 0.5) return;
-    pendingAnchor = null;
-    const target = Math.max(0, anchor.offset + (height - anchor.height));
-    requestAnimationFrame(() => {
-      scrollRef?.scrollTo({ y: target, animated: false });
-    });
   });
 
   effect(() => {
     const context = contextKey();
     if (context !== lastContext) {
       lastContext = context;
+      navigation++;
       pendingAnchor = null;
       rowOffsets.clear();
       rowRefs.clear();
@@ -1274,36 +1313,69 @@ export function Timeline(props: {
     });
   });
 
-  const loadEarlier = () => {
+  const loadEarlier = async (gap?: HistoryGap) => {
     if (wb.historyLoadingMore() || !wb.historyHasMore()) return;
+    const token = ++navigation;
+    const list = wb.timeline();
+    const from = gap ? list.findIndex((row) => row.historyGap === gap) + 1 : 0;
+    const id = list.slice(from).find((row) => row.kind === "user")?.id;
+    const anchor = { y: id ? rowOffsets.get(id) ?? 0 : 0, height: contentHeight() };
+    pendingAnchor = anchor;
+    const wasFollowing = follow();
     follow.set(false);
     manualActiveId.set(null);
-    pendingAnchor = { offset: scrollOffset(), height: contentHeight() };
-    const anchor = pendingAnchor;
-    setTimeout(() => {
-      if (pendingAnchor === anchor) pendingAnchor = null;
-    }, 1500);
-    void wb.loadEarlier();
+    const loaded = await wb.loadEarlier(undefined, gap);
+    if (token !== navigation) return;
+    if (!loaded) {
+      pendingAnchor = null;
+      follow.set(wasFollowing);
+      return;
+    }
+    // 等待插入后的布局再补偿。用原有用户行作锚点，避免把实时回复增长也算进前插高度。
+    requestAnimationFrame(() => {
+      if (pendingAnchor !== anchor || token !== navigation) return;
+      pendingAnchor = null;
+      const y = id ? rowOffsets.get(id) : undefined;
+      const delta = y === undefined ? contentHeight() - anchor.height : y - anchor.y;
+      const overlap = Math.min(88, viewportHeight() * 0.45);
+      const target = y !== undefined && !gap ? listTopOffset() + y - overlap : scrollOffset() + delta - overlap;
+      scrollRef?.scrollTo({ y: Math.max(0, target), animated: false });
+    });
   };
 
   const jumpToLatest = () => {
+    navigation++;
     manualActiveId.set(null);
     follow.set(true);
     pendingAnchor = null;
     scrollRef?.scrollToEnd({ animated: true });
   };
 
-  const jumpToTurn = (turn: TurnAnchor) => {
+  const jumpToTurn = async (turn: TurnAnchor) => {
+    if (turn.offset !== undefined && wb.historyLoadingMore()) return;
+    const token = ++navigation;
+    const wasFollowing = follow();
     follow.set(false);
     pendingAnchor = null;
     manualActiveId.set(turn.id);
-    const measuredY = rowOffsets.get(turn.id);
-    if (measuredY !== undefined && scrollRef) {
-      const maxScroll = Math.max(0, contentHeight() - viewportHeight());
-      const target = Math.min(maxScroll, Math.max(0, listTopOffset() + measuredY - 18));
-      scrollRef.scrollTo({ y: target, animated: true });
+    if (turn.offset !== undefined) {
+      const loaded = await wb.loadEarlier(turn.offset);
+      if (token !== navigation) return;
+      if (!loaded) {
+        manualActiveId.set(null);
+        follow.set(wasFollowing);
+        return;
+      }
+      requestAnimationFrame(() => {
+        if (token === navigation) rowRefs.get(turn.id)?.reveal({ vertical: "start", animated: false });
+      });
     } else {
-      rowRefs.get(turn.id)?.reveal({ vertical: "start", animated: true });
+      const y = rowOffsets.get(turn.id);
+      if (y !== undefined && scrollRef) {
+        scrollRef.scrollTo({ y: Math.max(0, listTopOffset() + y - 18), animated: true });
+      } else {
+        rowRefs.get(turn.id)?.reveal({ vertical: "start", animated: true });
+      }
     }
   };
 
@@ -1367,35 +1439,8 @@ export function Timeline(props: {
             }}
             style={{ width: "100%", maxWidth: 720, gap: 24 }}
           >
-            <If when={wb.historyHasMore()}>
-              <View style={{ alignItems: "center" }}>
-                <View
-                  role="button"
-                  accessible
-                  accessibilityLabel="加载更早消息"
-                  onPress={loadEarlier}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    borderColor: p.hairlineStrong,
-                    backgroundColor: p.paper,
-                  }}
-                  hoverStyle={{ borderColor: p.hairlineBold }}
-                  activeStyle={{ backgroundColor: p.ash }}
-                >
-                  <If when={wb.historyLoadingMore()} else={<Icon icon={History} size={12} style={{ color: p.graphite }} />}>
-                    {() => <Spinner p={p} size={12} />}
-                  </If>
-                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                    {wb.historyLoadingMore() ? "正在加载更早消息…" : "加载更早消息"}
-                  </Text>
-                </View>
-              </View>
+            <If when={wb.historyStart() > 0}>
+              <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => void loadEarlier()} />
             </If>
 
             <If
@@ -1423,6 +1468,7 @@ export function Timeline(props: {
               {() => (
                 <Each of={entries()} key={(entry) => entry.renderKey}>
                   {(entry) => {
+                    const notice = () => (entry() as Extract<ReturnType<typeof entry>, { kind: "notice" }>).message;
                     const isMatch = () => {
                       const active = props.activeMatchId?.();
                       if (!active) return false;
@@ -1439,7 +1485,14 @@ export function Timeline(props: {
                       >
                         <If
                           when={entry().kind !== "notice"}
-                          else={<NoticeRow p={p} message={() => (entry() as Extract<typeof entry extends () => infer T ? T : never, { kind: "notice" }>).message} />}
+                          else={
+                            <If when={!!notice().historyGap} else={<NoticeRow p={p} message={notice} />}>
+                              {() => (
+                                <HistoryButton p={p} busy={wb.historyLoadingMore()} gap={notice().historyGap}
+                                  onPress={() => void loadEarlier(notice().historyGap)} />
+                              )}
+                            </If>
+                          }
                         >
                           <If
                             when={entry().kind === "user"}
@@ -1542,6 +1595,7 @@ export function Timeline(props: {
         activeIndex={activeTurnIndex}
         viewportHeight={viewportHeight}
         directoryOpen={directoryOpen}
+        loading={wb.historyLoadingMore}
         onToggleDirectory={() => directoryOpen.set(!directoryOpen())}
         onCloseDirectory={() => directoryOpen.set(false)}
         onJump={jumpToTurn}

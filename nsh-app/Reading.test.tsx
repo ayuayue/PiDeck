@@ -140,6 +140,52 @@ test("多步思考与工具调用合并为一个可折叠过程组，展开后�
   await app.waitUntil(() => app.shows("第一步先读配置。") && app.shows("第二步修改字段。"));
 });
 
+test("顶部只点一次，新旧轮次同时可见，刻度总数保持不变", async () => {
+  const app = await preview();
+  await app.press("label:paged");
+  await app.waitUntil(() => visible(app, 98));
+  await app.wheel("id:reader", { y: -3000 });
+  await app.waitUntil(() => visible(app, 81));
+  await app.press("label:加载更早消息");
+  await app.waitUntil(() => visible(app, 80) && visible(app, 81));
+  expect(app.shows("80/98") || app.shows("81/98")).toBe(true);
+});
+
+test("首屏刻度包含未加载的历史，点第一轮一次即可定位并返回最新", async () => {
+  const app = await preview();
+  await app.press("label:paged");
+  await app.waitUntil(() => visible(app, 98));
+  expect(app.shows("98/98")).toBe(true);
+  expect(app.texts()).not.toContain("消息 1");
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1));
+  expect(app.shows("1/98")).toBe(true);
+  await app.press("label:会话刻度目录");
+  await app.waitUntil(() => app.shows("会话刻度 · 98 轮"));
+  await app.press("label:关闭会话目录");
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 98) && app.shows("98/98"));
+});
+
+test("目录可跨页跳到未加载的轮次，点中间加载后保留两边正文", async () => {
+  const app = await preview();
+  await app.press("label:paged");
+  await app.waitUntil(() => visible(app, 98));
+  await app.press("label:会话刻度目录");
+  await app.wheel("id:turn-directory", { y: -5000 });
+  await app.press("label:目录跳到第 3 轮：消息 3");
+  await app.waitUntil(() => visible(app, 3) && !app.shows("会话刻度 · 98 轮"));
+  expect(app.shows("3/98")).toBe(true);
+  const gap = "label:加载中间消息（还剩 54 条）";
+  const viewport = app.layout("id:reader")!;
+  await app.wheel("id:reader", { y: app.layout(gap)!.y - viewport.y - 60 });
+  await app.press(gap);
+  await app.waitUntil(() => visible(app, 80) && visible(app, 81));
+  expect(app.shows("加载中间消息（还剩 30 条）")).toBe(true);
+  expect(app.texts().filter((item) => item === "消息 3").length).toBe(1);
+  expect(app.texts().filter((item) => item === "消息 98").length).toBe(1);
+});
+
 test("右侧会话刻度可点击跳转，也可打开会话目录定位轮次", async () => {
   const app = await preview();
   await app.waitUntil(() => visible(app, 18));
@@ -148,6 +194,7 @@ test("右侧会话刻度可点击跳转，也可打开会话目录定位轮次",
   await app.waitUntil(() => visible(app, 1));
   await app.press("label:会话刻度目录");
   await app.waitUntil(() => app.shows("会话刻度 · 18 轮"));
+  await app.wheel("id:turn-directory", { y: 900 });
   await app.press("label:目录跳到第 18 轮：消息 18");
   await app.waitUntil(() => visible(app, 18));
   expect(app.shows("会话刻度 · 18 轮")).toBe(false);

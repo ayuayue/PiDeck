@@ -53,6 +53,71 @@ function setup(overrides: Partial<PideckApi> = {}) {
   return { wb, select };
 }
 
+test("远处刻度一次定向读取，保留最新消息，空缺可按页补齐", async () => {
+  const calls: number[] = [];
+  const items = Array.from({ length: 502 }, (_, offset) => ({ id: String(offset), kind: "user" as const, text: String(offset) }));
+  const { wb, select } = setup({
+    async history(file, limit, _archive, before) {
+      const end = before ?? items.length;
+      calls.push(end);
+      const start = before === undefined ? 500 : Math.max(0, end - (limit ?? 200));
+      return { sessionId: file, cwd: "", total: items.length, start, hasMore: start > 0,
+        items: items.slice(start, end), earlierTurns: before === undefined
+          ? items.slice(0, start).map(({ id, text }, offset) => ({ id, offset, preview: text })) : undefined };
+    },
+  });
+  try {
+    await select("a");
+    await wb.loadEarlier(0);
+    expect(calls.length).toBe(2);
+    expect(calls[1] <= 200).toBe(true);
+    expect(wb.timeline()[0].id).toBe("0");
+    expect(wb.timeline().at(-1)?.id).toBe("501");
+    expect(wb.historyStart()).toBe(0);
+    expect(wb.historyHasMore()).toBe(true);
+    expect(await wb.loadEarlier(250)).toBe(true);
+    expect(wb.timeline().filter((row) => row.historyGap).length).toBe(2);
+    while (wb.historyHasMore() && calls.length < 10) {
+      const gap = wb.timeline().find((row) => row.historyGap)?.historyGap;
+      if (!gap) break;
+      await wb.loadEarlier(undefined, gap);
+    }
+    expect(wb.timeline().map((row) => row.id)).toEqual(items.map((row) => row.id));
+    expect(wb.historyHasMore()).toBe(false);
+    await select("b");
+    expect(wb.timeline().length).toBe(2);
+  } finally { wb.goHome(); }
+});
+
+test("旧会话的分页返回不会覆盖新会话或解除新会话的加载状态", async () => {
+  const a = deferred<void>();
+  const b = deferred<void>();
+  const { wb, select } = setup({
+    async history(file, _limit, _archive, before) {
+      const start = before === undefined ? 1 : 0;
+      if (!start) await (file === "a.jsonl" ? a : b).promise;
+      return { sessionId: file, cwd: "", total: 2, start, hasMore: !!start,
+        items: [{ id: file + start, kind: "user", text: file }],
+        earlierTurns: [{ id: file + 0, offset: 0, preview: file }] };
+    },
+  });
+  try {
+    await select("a");
+    const old = wb.loadEarlier(0);
+    await select("b");
+    const current = wb.loadEarlier();
+    a.resolve();
+    expect(await old).toBe(false);
+    expect(wb.historyLoadingMore()).toBe(true);
+    expect(wb.historyTurns()[0].id).toBe("b.jsonl0");
+    expect(wb.timeline().map((row) => row.id)).toEqual(["b.jsonl1"]);
+    b.resolve();
+    expect(await current).toBe(true);
+    expect(wb.historyLoadingMore()).toBe(false);
+    expect(wb.timeline().map((row) => row.id)).toEqual(["b.jsonl0", "b.jsonl1"]);
+  } finally { wb.goHome(); }
+});
+
 // 只放行一次真实轮询；每个用例结束时都卸载引擎，避免定时器串入后续测试。
 function controlledPoll() {
   const started = deferred<void>();

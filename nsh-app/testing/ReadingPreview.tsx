@@ -7,6 +7,12 @@ import { createWorkbench, type UiMessage } from "../ui/workbench";
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
 const wb = createWorkbench({
   ...coreApi,
+  async history(file, limit, _archive, before, turns) {
+    const start = before === undefined ? 80 : Math.max(0, before - Math.min(turns ?? 200, limit ?? 200));
+    return { sessionId: file, cwd: "", total: 98, start, hasMore: start > 0,
+      items: rows(start + 1, (before ?? 98) - start),
+      earlierTurns: before === undefined ? rows(1, 80).map(({ id, text }, offset) => ({ id, preview: text!, offset })) : undefined };
+  },
   async messageImages(_sessionId, messageId) {
     if (messageId === "history-image") return [{ type: "image", mimeType: "image/png", data: png }];
     throw new Error("unavailable");
@@ -45,6 +51,11 @@ const actions = {
       ]);
       wb.historyStatus.set("ready");
     });
+  },
+  paged: () => {
+    wb.sessions.set([{ id: "paged", title: "paged", projectId: "p", source: "pi", backend: "pi", filePath: "paged.jsonl",
+      archivePath: "", status: "ready", updatedAt: 1, model: "", provider: "" }]);
+    wb.selectSession("paged");
   },
   fail: () => fail(false),
   historyImages: () => {

@@ -13,6 +13,8 @@ import {
   type GitBranches,
   type GitStatus,
   type HistoryItem,
+  type HistoryResponse,
+  type HistoryTurn,
   type IndexStatus,
   type MessageBlock,
   type ModelInfo,
@@ -85,7 +87,13 @@ export interface PermissionRequest {
   options: PermissionOption[];
 }
 
+export interface HistoryGap {
+  start: number;
+  end: number;
+}
+
 export interface UiMessage {
+  historyGap?: HistoryGap;
   id: string;
   // 服务端可能到 assistant_end 才给出正式 id；保留已挂载行的展开状态。
   renderKey?: string;
@@ -191,7 +199,8 @@ export interface Workbench {
   historyHasMore: Signal<boolean>;
   historyStart: Signal<number>;
   historyLoadingMore: Signal<boolean>;
-  loadEarlier: () => Promise<void>;
+  historyTurns: Signal<HistoryTurn[]>;
+  loadEarlier: (offset?: number, gap?: HistoryGap) => Promise<boolean>;
   readImages: (message: UiMessage) => Promise<ChatImage[] | null>;
   draft: Signal<string>;
   images: () => ChatImage[];
@@ -464,6 +473,7 @@ export function mergeLiveTurnMessages(existing: UiMessage[], live: HistoryItem[]
 }
 
 const HISTORY_PAGE_SIZE = 200;
+const HISTORY_TURNS = 24;
 
 export function createWorkbench(api: PideckApi = coreApi): Workbench {
   // ---------- shell data ----------
@@ -517,6 +527,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const historyHasMore = signal(false);
   const historyStart = signal(0);
   const historyLoadingMore = signal(false);
+  const historyTurns = signal<HistoryTurn[]>([]);
   const drafts = createChatDrafts(selectedProjectId, selectedSessionId);
   const { draft, queued, images, setImages } = drafts;
   // 队列内容属于会话，自动发送许可只属于当前挂载；切回来也必须手动继续。
@@ -771,6 +782,31 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let searchTimer: number | undefined;
   let indexTimer: number | undefined;
   let historySeq = 0;
+  function resetHistory() {
+    historySeq++;
+    timeline.set([]);
+    historyStart.set(0);
+    historyHasMore.set(false);
+    historyLoadingMore.set(false);
+    historyTurns.set([]);
+    historyError.set("");
+  }
+
+  function applyHistory(res: HistoryResponse) {
+    const items = res.items.map(toUiMessage);
+    // 后台结算和 ACP 重放只更新重叠的尾页，已翻过的历史与缺口仍可继续阅读。
+    const overlap = items.length ? timeline().findIndex((row) => row.id === items[0].id) : -1;
+    if (overlap > 0 && res.start > historyStart()) {
+      timeline.set([...timeline().slice(0, overlap), ...items]);
+    } else {
+      historyTurns.set(res.earlierTurns ?? []);
+      historyStart.set(res.start);
+      historyHasMore.set(res.hasMore);
+      timeline.set(items);
+    }
+    historyStatus.set("ready");
+    historyError.set("");
+  }
   let openSeq = 0;
   let openPromiseSeq = -1;
   let openPromise: Promise<boolean> | null = null;
@@ -1070,11 +1106,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         selectedProjectId.set(next);
         selectedSessionId.set(null);
         newSessionMode.set(false);
-        timeline.set([]);
-        historyStart.set(0);
-        historyHasMore.set(false);
-        historyLoadingMore.set(false);
-        historySeq++;
+        resetHistory();
         detachEngine();
         resetProjectPanels();
       }
@@ -2466,13 +2498,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const seq = historySeq;
     const engineSeq = openSeq;
     try {
-      const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined);
+      const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined, undefined, HISTORY_TURNS);
       if (seq !== historySeq || engineSeq !== openSeq || selectedSessionId() !== session.id || chat.streaming() || chat.sending()) return;
-      timeline.set(res.items.map(toUiMessage));
-      historyStart.set(res.start ?? 0);
-      historyHasMore.set(res.hasMore);
-      historyStatus.set("ready");
-      historyError.set("");
+      applyHistory(res);
     } catch {
       // 刷新失败时保留当前时间线，不打断界面。
     }
@@ -3005,13 +3033,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     sessionTotal.set(cached?.length ?? 0);
     sessionStatus.set(cached ? "ready" : "loading");
     setSearchQuery("");
-    timeline.set([]);
+    resetHistory();
     historyStatus.set("idle");
-    historyError.set("");
-    historyHasMore.set(false);
-    historyStart.set(0);
-    historyLoadingMore.set(false);
-    historySeq++;
     detachEngine();
     resetProjectPanels();
     void loadSessionsFor(id, !!cached);
@@ -3046,13 +3069,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     selectedSessionId.set(null);
     newSessionMode.set(false);
     liveSessionId.set(null);
-    timeline.set([]);
-    historyStart.set(0);
-    historyHasMore.set(false);
-    historyLoadingMore.set(false);
-    historySeq++;
+    resetHistory();
     historyStatus.set("idle");
-    historyError.set("");
     detachEngine();
   }
 
@@ -3078,13 +3096,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     selectedSessionId.set(null);
     chatSearchOpen.set(false);
     liveSessionId.set(null);
-    timeline.set([]);
+    resetHistory();
     historyStatus.set("ready");
-    historyError.set("");
-    historyHasMore.set(false);
-    historyStart.set(0);
-    historyLoadingMore.set(false);
-    historySeq++;
     chat.error.set("");
     chat.stopping.set(false);
     return attachEngine(projectId, null);
@@ -3102,13 +3115,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     selectedSessionId.set(id);
     chatSearchOpen.set(false);
     newSessionMode.set(false);
-    historySeq++;
+    resetHistory();
     const seq = historySeq;
-    timeline.set([]);
-    historyError.set("");
-    historyHasMore.set(false);
-    historyStart.set(0);
-    historyLoadingMore.set(false);
     chat.error.set("");
     chat.stopping.set(false);
 
@@ -3137,12 +3145,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         try {
           // 读取期间后台也可能已结算，以请求开始时间判断这份历史是否可能过期。
           historyLoadedAt = Date.now();
-          const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined);
+          const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined, undefined, HISTORY_TURNS);
           if (seq !== historySeq || selectedSessionId() !== id) return;
-          timeline.set(res.items.map(toUiMessage));
-          historyStart.set(res.start ?? 0);
-          historyHasMore.set(res.hasMore);
-          historyStatus.set("ready");
+          applyHistory(res);
         } catch (e) {
           if (seq !== historySeq || selectedSessionId() !== id) return;
           historyStatus.set("error");
@@ -3175,12 +3180,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         if (seq !== historySeq || selectedSessionId() !== id) return;
         if (archivePath) {
           try {
-            const res = await api.history("", HISTORY_PAGE_SIZE, archivePath);
+            const res = await api.history("", HISTORY_PAGE_SIZE, archivePath, undefined, HISTORY_TURNS);
             if (seq !== historySeq || selectedSessionId() !== id) return;
-            timeline.set(res.items.map(toUiMessage));
-            historyStart.set(res.start ?? 0);
-            historyHasMore.set(res.hasMore);
-            historyStatus.set("ready");
+            applyHistory(res);
           } catch (e) {
             if (seq !== historySeq || selectedSessionId() !== id) return;
             historyStatus.set("error");
@@ -3219,35 +3221,67 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     return request;
   }
 
-  async function loadEarlier() {
-    if (historyLoadingMore() || !historyHasMore()) return;
+  function gapRow(start: number, end: number): UiMessage {
+    return { id: `history-gap:${start}:${end}`, kind: "notice", historyGap: { start, end } };
+  }
+
+  async function loadEarlier(offset?: number, gap?: HistoryGap): Promise<boolean> {
+    if (historyLoadingMore() || !historyHasMore()) return false;
     const session = selectedSession();
-    if (!session) return;
-    const start = historyStart();
-    if (start <= 0) {
-      historyHasMore.set(false);
-      return;
+    if (!session) return false;
+    const archive = session.backend === "acp" ? session.archivePath : undefined;
+    if (offset !== undefined && offset >= historyStart()) {
+      gap = timeline().find(({ historyGap: g }) => g && offset >= g.start && offset < g.end)?.historyGap;
+      if (!gap) return false;
     }
-    const hasArchive = session.backend === "acp" && !!session.archivePath;
-    const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
-    if (!hasArchive && !hasFile) return;
+    const start = gap?.start ?? 0;
+    const end = gap?.end ?? historyStart();
+    if (end <= start) return false;
+    let before = end;
+    let limit = Math.min(end - start, HISTORY_PAGE_SIZE);
+    const index = historyTurns();
+    const target = offset === undefined ? -1 : index.findIndex((turn) => turn.offset === offset);
+    if (offset !== undefined) {
+      if (target < 0) return false;
+      // 直接读取目标及其附近的完整轮次，跳过中间区域，保留正在接收增量的尾部。
+      before = Math.min(end, offset + 1000);
+      for (let i = target + 1; i <= target + HISTORY_TURNS; i++) {
+        const next = Math.min(index[i]?.offset ?? end, end);
+        if (next - offset > HISTORY_PAGE_SIZE) {
+          before = i === target + 1 ? Math.min(before, next) : index[i - 1].offset;
+          break;
+        }
+        before = next;
+        if (before === end) break;
+      }
+      limit = before - offset;
+    }
     const seq = historySeq;
     historyLoadingMore.set(true);
     try {
-      const res = await api.history(
-        session.filePath,
-        HISTORY_PAGE_SIZE,
-        hasArchive ? session.archivePath : undefined,
-        start,
-      );
-      if (seq !== historySeq || selectedSessionId() !== session.id) return;
-      const existing = new Set(timeline().map((message) => message.id));
-      const older = res.items.map(toUiMessage).filter((message) => !existing.has(message.id));
-      timeline.set([...older, ...timeline()]);
-      historyStart.set(res.start ?? 0);
-      historyHasMore.set(res.hasMore && res.start < start);
+      const res = await api.history(session.filePath, limit, archive || undefined, before,
+        offset === undefined ? HISTORY_TURNS : undefined);
+      if (seq !== historySeq || selectedSessionId() !== session.id || index !== historyTurns()) return false;
+      const current = timeline();
+      const at = gap ? current.findIndex((row) => row.historyGap === gap) : 0;
+      if (at < 0 || (!gap && end !== historyStart())) return false;
+      const from = Math.max(start, res.start);
+      const page = res.items.slice(from - res.start);
+      if (page.length !== before - from || !page.length || (target >= 0 && page[0].id !== index[target].id)) {
+        throw new Error("会话内容已变化，请重新打开会话");
+      }
+      const existing = new Set(current.map((row) => row.id));
+      const rows = page.filter((item) => !existing.has(item.id)).map(toUiMessage);
+      if (gap && from > start) rows.unshift(gapRow(start, from));
+      if (before < end) rows.push(gapRow(before, end));
+      const next = [...current.slice(0, at), ...rows, ...current.slice(at + (gap ? 1 : 0))];
+      if (!gap) historyStart.set(from);
+      timeline.set(next);
+      historyHasMore.set(historyStart() > 0 || next.some((row) => !!row.historyGap));
+      return true;
     } catch (e) {
       if (seq === historySeq) showToast(`加载更早消息失败：${errorMessage(e)}`, "danger");
+      return false;
     } finally {
       if (seq === historySeq) historyLoadingMore.set(false);
     }
@@ -3265,13 +3299,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       selectedSessionId.set(null);
       newSessionMode.set(false);
       liveSessionId.set(null);
-      timeline.set([]);
+      resetHistory();
       historyStatus.set("idle");
-      historyError.set("");
-      historyHasMore.set(false);
-      historyStart.set(0);
-      historyLoadingMore.set(false);
-      historySeq++;
       detachEngine();
       resetProjectPanels();
       const cached = projectSessions()[session.projectId];
@@ -3680,6 +3709,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historyHasMore,
     historyStart,
     historyLoadingMore,
+    historyTurns,
     loadEarlier,
     readImages,
     draft,
