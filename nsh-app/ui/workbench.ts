@@ -5,6 +5,7 @@ import {
   type AppInfo,
   type ChatCommandInfo,
   type ChatEvent,
+  type ChatImage,
   type ChatState,
   type FileContent,
   type FileEntry,
@@ -87,6 +88,7 @@ export interface UiMessage {
   id: string;
   // 服务端可能到 assistant_end 才给出正式 id；保留已挂载行的展开状态。
   renderKey?: string;
+  images?: ChatImage[];
   kind: "user" | "assistant" | "notice";
   text?: string;
   blocks?: MessageBlock[];
@@ -180,6 +182,10 @@ export interface Workbench {
   historyLoadingMore: Signal<boolean>;
   loadEarlier: () => Promise<void>;
   draft: Signal<string>;
+  images: () => ChatImage[];
+  setImages: (images: ChatImage[]) => void;
+  beginImageRead: ReturnType<typeof createChatDrafts>["beginImageRead"];
+  imageError: () => string;
   chat: {
     status: Signal<string>;
     streaming: Signal<boolean>;
@@ -453,7 +459,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const historyStart = signal(0);
   const historyLoadingMore = signal(false);
   const drafts = createChatDrafts(selectedProjectId, selectedSessionId);
-  const { draft, queued } = drafts;
+  const { draft, queued, images, setImages } = drafts;
   // 队列内容属于会话，自动发送许可只属于当前挂载；切回来也必须手动继续。
   const queuePaused = signal(true);
   let turnBlocked = false;
@@ -711,7 +717,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let openKey = "";
   let attachedKey = "";
   let attachedProject = "";
-  let pendingSend: { localId: string; owner: string; original: string; confirmed: boolean; item?: QueuedMessage } | null = null;
+  let pendingSend: { localId: string; owner: string; original: string; images: ChatImage[]; confirmed: boolean; item?: QueuedMessage } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   let reattachedStreaming = false;
@@ -2008,7 +2014,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         const last = list[list.length - 1];
         const pending = pendingSend;
         const index = pending ? list.findIndex((m) => m.id === pending.localId) : -1;
-        if (pending && index >= 0 && pending.original.trim() === text.trim()) {
+        // pi 在正文后逐行追加图片占位符，不能仅凭数量确认另一条图文消息。
+        const expected = pending && [pending.original.trim(), ...pending.images.map(() => "[图片]")].join("\n").trim();
+        if (pending && index >= 0 && expected === text.trim() && pending.images.length === (ev.imageCount ?? 0)) {
           const copy = list.slice();
           copy[index] = { ...copy[index], id: String(ev.id || copy[index].id) };
           timeline.set(copy);
@@ -2202,7 +2210,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     pendingSend = null;
     if (pending && interrupted && !pending.confirmed) {
       if (pending.item) drafts.requeue(pending.owner, pending.item);
-      else drafts.restore(pending.owner, pending.original);
+      else drafts.restore(pending.owner, pending.original, pending.images);
       timeline.set(timeline().filter((m) => m.id !== pending.localId));
     }
     // 结算后，先前尚未返回的发送请求不再负责回滚。
@@ -2990,18 +2998,36 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   // ---------- chat actions ----------
+  function imageError() {
+    const defaults = settings()?.settings;
+    const acp = view() === "session" ? selectedSession()?.backend === "acp"
+      : defaults?.acpEnabled && defaults.defaultBackend === "acp" && defaults.defaultAcpToolId;
+    if (acp) return "当前 ACP 会话暂不支持图片";
+    const model = chat.model();
+    const supports = model?.supportsImages ?? chat.models().find((m) => m.id === model?.id && m.provider === model.provider)?.supportsImages;
+    return supports === false ? "当前模型不支持图片，请切换模型" : "";
+  }
+
+  function canSubmit(text: string, attached: ChatImage[]) {
+    if (!attached.length) return !!text;
+    const error = text.startsWith("/") ? "斜杠命令不能携带图片" : imageError();
+    if (error) showToast(error, "danger");
+    return !error;
+  }
+
   async function send(recalled?: string) {
     if (chat.streaming() && !chat.stopping() && !chat.preparing() && !chat.permission()) {
       const original = recalled ?? draft();
       const text = original.trim();
-      if (!text) return;
+      const attached = recalled === undefined ? images() : [];
+      if (!canSubmit(text, attached)) return;
       if (text.startsWith("/")) {
         showToast("命令不能排队，请等当前回复结束后再发送", "info");
         return;
       }
       if (!queued().length) queuePaused.set(turnBlocked);
-      drafts.enqueue(original);
-      if (recalled === undefined) draft.set("");
+      drafts.enqueue(original, attached);
+      if (recalled === undefined) drafts.clear();
       return;
     }
     await dispatchMessage(undefined, recalled);
@@ -3016,8 +3042,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   async function dispatchMessage(item?: QueuedMessage, recalled?: string) {
     const original = item?.text ?? recalled ?? draft();
+    const attached = item?.images ?? (recalled === undefined ? images() : []);
     const text = original.trim();
-    if (!text) return;
+    if (!canSubmit(text, attached)) {
+      if (item) blockQueue();
+      return;
+    }
     const projectId = selectedProjectId();
     const selectedProject = projects().find((item) => item.id === projectId);
     if (!projectId || !selectedProject) {
@@ -3071,15 +3101,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (item) {
       drafts.remove(item.id);
       queuePaused.set(false);
-    } else if (recalled === undefined) draft.set("");
+    } else if (recalled === undefined) drafts.clear();
     turnBlocked = false;
     sendSeq++;
     chat.sending.set(true);
     const localId = `local-${Date.now()}`;
-    const attempt = { localId, owner, original, item, confirmed: false };
+    const attempt = { localId, owner, original, images: attached, item, confirmed: false };
     if (!compactMatch) {
       pendingSend = attempt;
-      timeline.set([...timeline(), { id: localId, kind: "user", text, timestamp: Date.now() }]);
+      timeline.set([...timeline(), { id: localId, kind: "user", text, images: attached, timestamp: Date.now() }]);
     }
 
     // attachEngine 可能同步开启新一代挂载，必须在调用后、await 前记录它。
@@ -3088,7 +3118,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const restore = () => {
       if (attempt.confirmed) return;
       if (item) drafts.requeue(attempt.owner, item);
-      else drafts.restore(attempt.owner, original);
+      else drafts.restore(attempt.owner, original, attached);
       if (seq !== openSeq) return;
       blockQueue();
       chat.sending.set(false);
@@ -3109,7 +3139,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
           showToast("上下文压缩已完成", "success");
         }
       } else {
-        const result = await api.chatSend(text);
+        const error = attached.length && imageError();
+        if (error) throw new Error(error);
+        const result = attached.length ? await api.chatSend(text, attached, chat.engineId() ?? undefined) : await api.chatSend(text);
         if (!result.ok) throw new Error("消息未发送");
       }
     } catch (e) {
@@ -3293,6 +3325,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historyLoadingMore,
     loadEarlier,
     draft,
+    images,
+    setImages,
+    beginImageRead: drafts.beginImageRead,
+    imageError,
     chat,
     busy,
     queued,

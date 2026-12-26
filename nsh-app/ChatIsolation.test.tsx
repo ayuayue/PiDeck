@@ -92,6 +92,104 @@ function queueSetup(overrides: Partial<PideckApi> = {}) {
 }
 
 const settled = { kind: "settled", aborted: false };
+const screenshot = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=" } as const;
+
+test("读取图片期间切换会话或恢复其他附件，不覆盖当前草稿", async () => {
+  const { wb, select } = setup();
+  try {
+    await select("a");
+    const first = wb.beginImageRead();
+    await select("b");
+    first.apply([screenshot]);
+    expect(wb.images().length).toBe(0);
+    await select("a");
+    expect(wb.images().length).toBe(0);
+    const second = wb.beginImageRead();
+    wb.setImages([screenshot, screenshot]);
+    second.apply([screenshot]);
+    expect(wb.images().length).toBe(2);
+  } finally { wb.goHome(); }
+});
+
+test("图文发送失败时保留新草稿，原图文进入暂停队列", async () => {
+  const send = deferred<{ ok: boolean }>();
+  const { wb, select } = setup({ chatSend: () => send.promise });
+  try {
+    await select("a");
+    wb.draft.set("看图");
+    wb.setImages([screenshot]);
+    const result = wb.send();
+    await Promise.resolve();
+    wb.draft.set("下一条");
+    send.reject(new Error("offline"));
+    await result;
+    expect(wb.draft()).toBe("下一条");
+    expect(wb.images().length).toBe(0);
+    expect(wb.queuePaused()).toBe(true);
+    expect(wb.queued()[0].text).toBe("看图");
+    expect(wb.queued()[0].images[0].data).toBe(screenshot.data);
+    expect(wb.timeline().length).toBe(0);
+  } finally { wb.goHome(); }
+});
+
+test("图文回显只更新消息 ID，保留原图且不重复显示占位符", async () => {
+  const { wb, select, poll } = queueSetup();
+  try {
+    await select("a");
+    wb.draft.set("看图");
+    wb.setImages([screenshot]);
+    await wb.send();
+    await poll.deliver({ events: [{ kind: "user_message", id: "echo", text: "看图\n[图片]", imageCount: 1 }] });
+    expect(wb.timeline().length).toBe(1);
+    expect(wb.timeline()[0].id).toBe("echo");
+    expect(wb.timeline()[0].text).toBe("看图");
+    expect(wb.timeline()[0].images?.[0].data).toBe(screenshot.data);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("纯图片排队后按原图发送，不带入新草稿", async () => {
+  let sent = "";
+  const { wb, select, poll } = queueSetup({ chatSend: async (_, images) => {
+    sent = images?.[0]?.data ?? "";
+    return { ok: true };
+  } });
+  try {
+    await select("a");
+    wb.chat.streaming.set(true);
+    wb.setImages([screenshot]);
+    await wb.send();
+    expect(wb.images().length).toBe(0);
+    expect(wb.queued()[0].images.length).toBe(1);
+    wb.draft.set("下一条");
+    await poll.deliver({ events: [settled] });
+    await Promise.resolve();
+    expect(sent).toBe(screenshot.data);
+    expect(wb.draft()).toBe("下一条");
+    expect(wb.timeline()[0].images?.length).toBe(1);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("图片发送失败只恢复到原会话，纯文本模型不会丢图发送", async () => {
+  let sends = 0;
+  const { wb, select } = setup({ chatSend: async () => { sends++; throw new Error("offline"); } });
+  try {
+    await select("a");
+    wb.draft.set("看图");
+    wb.setImages([screenshot]);
+    await wb.send();
+    expect(sends).toBe(1);
+    await select("b");
+    expect(wb.images().length).toBe(0);
+    await select("a");
+    expect(wb.draft()).toBe("看图");
+    expect(wb.images()[0].data).toBe(screenshot.data);
+    wb.chat.model.set({ id: "txt", provider: "mock", name: "txt", reasoning: false, supportsImages: false });
+    await wb.send();
+    expect(sends).toBe(1);
+    expect(wb.images().length).toBe(1);
+    expect(wb.toast()?.text).toContain("不支持图片");
+  } finally { wb.goHome(); }
+});
 
 test("正常结算只发送队首，不覆盖输入框；允许取消剩余消息", async () => {
   const { wb, start, poll, sent } = queueSetup();

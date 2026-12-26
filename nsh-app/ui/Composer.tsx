@@ -1,7 +1,9 @@
-import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { InputRef } from "nsh";
 import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fileReferences";
+import { ChatImages } from "./ImageStrip";
+import { addImages, IMAGE_LIMIT, pickImages, type ImageSource } from "./chatImages";
 import { Icon } from "./icon";
 import {
   ArrowUp,
@@ -9,6 +11,7 @@ import {
   CircleAlert,
   FileText,
   Folder,
+  ImagePlus,
   Lightbulb,
   Sparkles,
   Square,
@@ -100,7 +103,14 @@ export function Composer(props: {
     const current = recall();
     return current ? current.entries[current.index] : wb.draft();
   };
-  const ready = () => inputText().trim().length > 0;
+  const reading = linkedSignal(() => {
+    void wb.selectedProjectId();
+    void wb.selectedSessionId();
+    return null as object | null;
+  });
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+  const ready = () => !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
   const canQueue = () => wb.chat.streaming() && !wb.chat.stopping() && !wb.chat.preparing() && !wb.chat.permission();
   const submit = () => {
     if (props.disabled || !ready() || (wb.busy() && !canQueue())) return;
@@ -278,8 +288,33 @@ export function Composer(props: {
     if (current?.kind === "file") insertFiles([path], current);
   }
 
+  async function attach(sources?: ImageSource[]) {
+    if (props.disabled) return;
+    if (reading()) return wb.showToast("正在读取图片，请稍后再添加");
+    const request = wb.beginImageRead();
+    const activeRead = () => !disposed && reading() === request;
+    reading.set(request);
+    recall.set(null);
+    try {
+      const files = sources ?? await pickImages();
+      if (!files.length || !activeRead()) return;
+      const next = await addImages(request.current, files);
+      if (activeRead() && !props.disabled) request.apply(next);
+    } catch (e) {
+      if (activeRead()) {
+        const message = e instanceof Error && /^(单张图片|每条消息|图片格式)/.test(e.message) ? e.message : "图片读取失败，请点击添加图片重新选择";
+        wb.showToast(message, "danger");
+      }
+    } finally {
+      if (activeRead()) reading.set(null);
+    }
+  }
+
   function insertLocalFiles(uris: string[]) {
     if (props.disabled) return;
+    const pictures = uris.filter((uri) => /^file:\/\/\/.*\.(png|jpe?g|webp)$/i.test(uri));
+    if (pictures.length) void attach(pictures);
+    uris = uris.filter((uri) => !pictures.includes(uri));
     const root = project()?.path ?? "";
     const paths = uris.map((uri) => projectFilePath(root, uri)).filter((path): path is string => !!path);
     insertFiles([...new Set(paths)]);
@@ -391,7 +426,7 @@ export function Composer(props: {
                     <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <Text style={{ fontSize: 11, color: p.mist }}>{index() + 1}</Text>
                       <Text style={{ flex: 1, fontSize: 12, color: p.charcoal, numberOfLines: 1 }}>
-                        {item().text.trim().slice(0, 180)}
+                        {(item().images.length ? item().images.length + " 张图片" + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
                       </Text>
                       <IconButton p={p} icon={X} size={24} iconSize={13} tooltip="取消排队"
                         accessibilityLabel={"取消排队 " + (index() + 1)} onPress={() => wb.cancelQueued(item().id)} />
@@ -424,7 +459,8 @@ export function Composer(props: {
             if (props.disabled) return;
             if (uris.length) insertLocalFiles(uris);
             else if (links.length) inputRef?.insertText(links.join(" "));
-            else if (files.length) wb.showToast("未添加附件，请从项目文件树拖入文件");
+            else if (files.some((entry) => !entry.file)) wb.showToast("图片过大，未添加");
+            else if (files.length) void attach(files.map((entry) => entry.file!));
           }}
           style={{
             backgroundColor: p.paper,
@@ -587,6 +623,21 @@ export function Composer(props: {
             )}
           </If>
 
+          <If when={!recall() && wb.images().length > 0}>
+            {() => (
+              <View style={{ paddingHorizontal: 14, paddingTop: 10, gap: 6 }}>
+                <ChatImages images={wb.images()} p={p} remove={(i) => {
+                  if (!reading()) wb.setImages(wb.images().filter((_, index) => index !== i));
+                }} />
+                <If when={!!wb.imageError()}>
+                  <Text style={{ color: p.danger, fontSize: 12 }}>{wb.imageError()}</Text>
+                </If>
+              </View>
+            )}
+          </If>
+          <If when={!!reading()}>
+            <Text style={{ paddingLeft: 14, paddingTop: 8, color: p.graphite, fontSize: 12 }}>正在读取图片…</Text>
+          </If>
           <Input
             ref={(ref) => {
               inputRef = ref;
@@ -603,12 +654,13 @@ export function Composer(props: {
               wb.draft.set(value);
             }}
             pasteBehavior="report"
-            pasteMaxSize={0}
+            pasteMaxSize={IMAGE_LIMIT}
             onPaste={({ text, uris, files, tooLarge }) => {
               if (props.disabled) return;
               if (uris.length) return insertLocalFiles(uris);
               if (text) inputRef?.insertText(text);
-              if (files.length || tooLarge.length) wb.showToast("未添加图片或附件，目前只能引用项目文件路径");
+              if (tooLarge.length) wb.showToast("单张图片不能超过 4 MiB，本次图片未添加");
+              else if (files.length) void attach(files);
             }}
             onSelectionChange={({ start, end }) => {
               selectionStart = start;
@@ -655,6 +707,8 @@ export function Composer(props: {
               paddingTop: 2,
             }}
           >
+            <IconButton p={p} icon={ImagePlus} size={28} iconSize={16} accessibilityLabel="添加图片"
+              tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
             {/* 模型 */}
             <View
               role="button"

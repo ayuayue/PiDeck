@@ -265,6 +265,7 @@ fn normalize_event(msg: &Value) -> Option<Value> {
                     "kind": "user_message",
                     "id": id,
                     "text": content_text(message.get("content").unwrap_or(&Value::Null)),
+                    "imageCount": message["content"].as_array().map_or(0, |parts| parts.iter().filter(|part| part["type"] == "image").count()),
                 })),
                 "assistant" => Some(json!({ "kind": "assistant_start", "id": id })),
                 _ => None,
@@ -717,17 +718,7 @@ fn spawn_engine(
         .unwrap_or_default();
     let models: Vec<Value> = models_raw
         .into_iter()
-        .filter_map(|model| {
-            let provider = model.get("provider").and_then(Value::as_str)?;
-            let id = model.get("id").and_then(Value::as_str)?;
-            let name = model.get("name").and_then(Value::as_str).unwrap_or(id);
-            Some(json!({
-                "provider": provider,
-                "id": id,
-                "name": name,
-                "reasoning": model.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
-            }))
-        })
+        .filter_map(|model| normalize_model(Some(&model)))
         .collect();
 
     // pi 只返回扩展/提示词/技能命令；桌面内置命令（/new、/compact）由前端补齐。
@@ -783,6 +774,7 @@ fn normalize_model(value: Option<&Value>) -> Option<Value> {
         "id": id,
         "name": model.get("name").and_then(Value::as_str).unwrap_or(id),
         "reasoning": model.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
+        "supportsImages": model.get("input").and_then(Value::as_array).map(|inputs| inputs.iter().any(|v| v == "image")),
     }))
 }
 
@@ -899,15 +891,63 @@ pub fn state() -> Result<Value, String> {
     }))
 }
 
-pub fn send(body: &Value) -> Result<Value, String> {
-    let message = body.get("message").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-    if message.is_empty() {
-        return Err("消息不能为空".to_owned());
+fn make_prompt(body: &Value, model: Option<&Value>) -> Result<Value, String> {
+    use base64::prelude::*;
+    const MIB: usize = 1024 * 1024;
+    let message = body["message"].as_str().unwrap_or_default().trim();
+    let images = match body.get("images") {
+        None => &[][..],
+        Some(Value::Array(items)) if items.len() <= 4 => items.as_slice(),
+        _ => return Err("每条消息最多添加 4 张图片".into()),
+    };
+    let mut prompt = json!({"type": "prompt", "message": message});
+    if images.is_empty() {
+        if message.is_empty() {
+            return Err("消息不能为空".into());
+        }
+        return Ok(prompt);
     }
+    if model.is_some_and(|m| m["supportsImages"] == false) {
+        return Err("当前模型不支持图片，请切换模型".into());
+    }
+    if message.starts_with('/') {
+        return Err("斜杠命令不能携带图片".into());
+    }
+    let mut total = 0;
+    let mut checked = Vec::new();
+    for image in images {
+        let data = image["data"].as_str().unwrap_or_default();
+        if data.len() > (4 * MIB).div_ceil(3) * 4 {
+            return Err("单张图片不能超过 4 MiB".into());
+        }
+        let bytes = BASE64_STANDARD.decode(data).map_err(|_| "图片编码无效")?;
+        total += bytes.len();
+        if bytes.len() > 4 * MIB || total > 8 * MIB {
+            return Err("单张图片上限 4 MiB，合计上限 8 MiB".into());
+        }
+        let mime = image["mimeType"].as_str().unwrap_or_default();
+        let valid = match mime {
+            "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+            "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+            _ => false,
+        };
+        if !valid || image["type"] != "image" {
+            return Err("图片格式无效，请使用 PNG、JPEG 或 WebP".into());
+        }
+        checked.push(json!({"type": "image", "data": data, "mimeType": mime}));
+    }
+    prompt["images"] = Value::Array(checked);
+    Ok(prompt)
+}
+
+pub fn send(body: &Value) -> Result<Value, String> {
     let guard = engine_slot().lock().unwrap();
     let Some(engine) = guard.as_ref() else {
         return Err("还没有打开会话".to_owned());
     };
+    let model = engine.shared.lock().unwrap().model.clone();
+    let prompt = make_prompt(body, model.as_ref())?;
     {
         let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
@@ -918,7 +958,7 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.streaming = true;
         shared.status = "streaming".to_owned();
     }
-    match engine.request(json!({ "type": "prompt", "message": message }), Duration::from_secs(30)) {
+    match engine.request(prompt, Duration::from_secs(30)) {
         Ok(data) => Ok(json!({ "ok": true, "disposition": data.get("disposition").cloned().unwrap_or(Value::Null) })),
         Err(err) => {
             let mut shared = engine.shared.lock().unwrap();
@@ -1035,4 +1075,35 @@ pub fn sync() -> Result<Value, String> {
 pub fn close() -> Result<Value, String> {
     shutdown_current();
     Ok(json!({ "ok": true }))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_prompt_keeps_only_pi_fields_and_checks_capability() {
+        let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
+        let image = json!({"type":"image", "data":data, "mimeType":"image/png"});
+        let mut body = json!({"message":"", "images":[image]});
+        body["images"][0]["path"] = json!("never forward");
+        let model = normalize_model(Some(&json!({"id":"vision", "input":["text", "image"]}))).unwrap();
+        assert_eq!(model["supportsImages"], true);
+        let prompt = make_prompt(&body, Some(&model)).unwrap();
+        assert_eq!(prompt["images"], json!([image]));
+        assert_eq!(prompt["type"], "prompt");
+        let echo = normalize_event(&json!({
+            "type": "message_start",
+            "message": {"role": "user", "id": "u1", "content": prompt["images"]}
+        })).unwrap();
+        assert_eq!(echo, json!({"kind":"user_message", "id":"u1", "text":"[图片]", "imageCount":1}));
+        assert!(make_prompt(&json!({"message":"/new", "images":[image]}), None).is_err());
+        let text_only = normalize_model(Some(&json!({"id":"text", "input":["text"]}))).unwrap();
+        assert!(make_prompt(&body, Some(&text_only)).is_err());
+        assert_eq!(make_prompt(&json!({"message":" hi "}), None).unwrap(), json!({"type":"prompt", "message":"hi"}));
+        assert!(make_prompt(&json!({"images":vec![image; 5]}), None).is_err());
+        for invalid in ["not base64", "dGV4dA=="] {
+            body["images"][0]["data"] = json!(invalid);
+            assert!(make_prompt(&body, None).is_err());
+        }
+    }
 }

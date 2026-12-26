@@ -1,5 +1,6 @@
 import { cleanup, computed, effect, linkedSignal, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
 import { TextView } from "nsh/base";
+import { ChatImages } from "./ImageStrip";
 import { Icon } from "./icon";
 import {
   ArrowDown,
@@ -724,10 +725,10 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
     const last = items[items.length - 1];
     const failed = last?.kind === "assistant" ? !!last.errorMessage && !last.streaming
       : last?.kind === "notice" && last.tone === "danger";
-    if (!failed || props.readOnly || wb.busy() || wb.chat.retry() || wb.draft()) return null;
+    if (!failed || props.readOnly || wb.busy() || wb.chat.retry() || wb.draft() || wb.images().length) return null;
     if (wb.historyStatus() === "loading" || wb.historyStatus() === "error") return null;
     for (let i = items.length - 2; i >= 0; i--) {
-      if (items[i].kind === "user") return items[i].text ?? null;
+      if (items[i].kind === "user") return items[i];
     }
     return null;
   });
@@ -739,8 +740,11 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
           accessible
           accessibilityLabel={reeditLabel}
           onPress={() => {
-            const text = request();
-            if (text) wb.draft.set(text);
+            const item = request();
+            if (item) {
+              wb.draft.set(item.text ?? "");
+              wb.setImages(item.images ?? []);
+            }
           }}
           style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: p.ash }}
           hoverStyle={{ backgroundColor: p.ashHover }}
@@ -946,16 +950,21 @@ export function Timeline(props: {
                               paddingVertical: 10,
                             }}
                           >
-                            <Text
-                              style={{
-                                fontSize: 15,
-                                lineHeight: 24,
-                                color: p.charcoal,
-                                fontFamily: FONT_SANS,
-                              }}
-                            >
-                              {message().text}
-                            </Text>
+                            <If when={!!message().images?.length}>
+                              {() => <ChatImages p={p} images={message().images ?? []} />}
+                            </If>
+                            <If when={!!message().text}>
+                              <Text
+                                style={{
+                                  fontSize: 15,
+                                  lineHeight: 24,
+                                  color: p.charcoal,
+                                  fontFamily: FONT_SANS,
+                                }}
+                              >
+                                {message().text}
+                              </Text>
+                            </If>
                           </View>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginRight: -4 }}>
                             <If when={!!formatMessageTime(message().timestamp)}>
@@ -971,13 +980,17 @@ export function Timeline(props: {
                                 {formatMessageTime(message().timestamp)}
                               </Text>
                             </If>
-                            <MessageAction
-                              p={p}
-                              icon={Copy}
-                              label={`复制消息 ${index() + 1}`}
-                              tipText="复制这条消息"
-                              onPress={() => void wb.copyText(message().text ?? "", "已复制消息")}
-                            />
+                            <If when={!!message().text}>
+                              {() => (
+                                <MessageAction
+                                  p={p}
+                                  icon={Copy}
+                                  label={`复制消息 ${index() + 1}`}
+                                  tipText="复制消息文字"
+                                  onPress={() => void wb.copyText(message().text ?? "", "已复制消息")}
+                                />
+                              )}
+                            </If>
                           </View>
                         </View>
                       </If>

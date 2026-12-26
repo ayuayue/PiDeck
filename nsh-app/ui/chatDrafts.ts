@@ -1,6 +1,9 @@
 import { signal, type Signal } from "nsh";
 
+import type { ChatImage } from "./api";
+
 export interface QueuedMessage {
+  images: ChatImage[];
   id: number;
   text: string;
 }
@@ -13,6 +16,16 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
     const id = sessionId();
     return id ? sessionKey(id) : `new:${projectId() ?? ""}`;
   };
+
+  const attachments = signal(new Map<string, ChatImage[]>());
+  const images = () => attachments().get(key()) ?? [];
+  function writeImages(owner: string, items: ChatImage[]) {
+    if (!items.length && !attachments().has(owner)) return;
+    const next = new Map(attachments());
+    if (items.length) next.set(owner, items);
+    else next.delete(owner);
+    attachments.set(next);
+  }
 
   const queues = signal(new Map<string, QueuedMessage[]>());
   let nextId = 0;
@@ -43,8 +56,25 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
     draft,
     key,
     queued,
-    enqueue(text: string) {
-      setQueue(key(), [...queued(), { id: ++nextId, text }]);
+    images,
+    setImages: (items: ChatImage[]) => writeImages(key(), items),
+    beginImageRead() {
+      const owner = key();
+      const before = attachments().get(owner);
+      return {
+        current: before ?? [],
+        apply(items: ChatImage[]) {
+          // 文件选择与读取可能跨过切换会话、重新编辑或发送失败回填。
+          if (owner === key() && attachments().get(owner) === before) writeImages(owner, items);
+        },
+      };
+    },
+    clear() {
+      draft.set("");
+      writeImages(key(), []);
+    },
+    enqueue(text: string, images: ChatImage[]) {
+      setQueue(key(), [...queued(), { id: ++nextId, text, images }]);
     },
     remove(id: number) {
       setQueue(key(), queued().filter((item) => item.id !== id));
@@ -53,8 +83,14 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
       setQueue(owner, [item, ...(queues().get(owner) ?? [])]);
     },
     // 发送失败时按发起位置还原，不覆盖用户在等待期间新写的内容。
-    restore(owner: string, text: string) {
-      if (!texts().has(owner)) write(owner, text);
+    restore(owner: string, text: string, images: ChatImage[]) {
+      if (!texts().has(owner) && !attachments().has(owner)) {
+        write(owner, text);
+        writeImages(owner, images);
+      } else if (images.length) {
+        // 新草稿已经存在，不能把上次失败的图片混到下一条里。
+        setQueue(owner, [{ id: ++nextId, text, images }, ...(queues().get(owner) ?? [])]);
+      }
     },
     // 首轮结算时用户可能已经写好下一条，把它一起带到正式会话。
     adopt(id: string) {
@@ -63,6 +99,10 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
         setQueue(sessionKey(id), [...(queues().get(sessionKey(id)) ?? []), ...items]);
         setQueue(key(), []);
       }
+      if (images().length) {
+        writeImages(sessionKey(id), images());
+        writeImages(key(), []);
+      }
       const text = read();
       if (!text) return;
       write(sessionKey(id), text);
@@ -70,6 +110,7 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
     },
     forget(id: string) {
       write(sessionKey(id), "");
+      writeImages(sessionKey(id), []);
       setQueue(sessionKey(id), []);
     },
   };

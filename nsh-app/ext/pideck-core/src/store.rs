@@ -1457,6 +1457,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "chat.send" => {
             if current_chat_backend() == "acp" {
+                if payload.get("images").is_some() {
+                    return Err("当前 ACP 会话暂不支持图片".into());
+                }
                 Ok(acp::send(&payload)?.to_string())
             } else {
                 Ok(chat::send(&payload)?.to_string())

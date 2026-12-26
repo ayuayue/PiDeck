@@ -24,11 +24,28 @@ test("拖入本地文件替换选区，不触发发送", async () => {
   expect(app.texts("id:count")).toContain("0");
 });
 
-test("直接粘贴截图反馈未添加，保留草稿", async () => {
+const png = new URL("./assets/pideck-app-icon.png", import.meta.url).href;
+
+test("拖入图片可直接排队，不插入本地路径", async () => {
+  const app = await preview();
+  await app.dropFiles(input, [png]);
+  await app.waitFor("label:加入队列");
+  await app.press("label:加入队列");
+  expect(app.texts("id:count")).toContain("1");
+  expect(app.shows("label:移除图片 1")).toBe(false);
+  expect(app.shows("1 张图片")).toBe(true);
+});
+
+test("粘贴截图可查看、移除，保留文字草稿", async () => {
   const app = await preview();
   await app.type(input, "原文");
-  await app.paste("text:原文", { files: [new URL("./assets/pideck-app-icon.png", import.meta.url).href] });
-  expect(app.texts("id:notice").join("")).toContain("图片");
+  await app.paste("text:原文", { files: [png] });
+  await app.waitFor("label:查看图片 1");
+  await app.press("label:查看图片 1");
+  await app.waitFor("label:关闭图片预览");
+  await app.keyboard.press("escape");
+  await app.press("label:移除图片 1");
+  expect(app.shows("label:查看图片 1")).toBe(false);
   expect(app.shows("text:原文")).toBe(true);
 });
 

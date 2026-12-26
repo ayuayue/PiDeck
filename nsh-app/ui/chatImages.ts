@@ -1,0 +1,51 @@
+import { Buffer } from "buffer";
+import { readFile, stat } from "fs/promises";
+import { fileURLToPath } from "url";
+import { FileDialog } from "nsh/desktop";
+import type { ChatImage } from "./api";
+
+export const IMAGE_LIMIT = 4 * 1024 * 1024;
+export type ImageSource = File | string;
+
+export function pickImages() {
+  return FileDialog.openFiles({ title: "添加图片", filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }] });
+}
+
+function checkSize(size: number) {
+  if (size > IMAGE_LIMIT) throw new Error("单张图片不能超过 4 MiB");
+}
+
+async function readBytes(source: ImageSource) {
+  if (typeof source !== "string") {
+    checkSize(source.size);
+    return source.bytes();
+  }
+  // 只使用 NSH 授予的本地文件权限；不读取网络链接，也不请求全盘权限。
+  const path = /^file:/i.test(source) ? fileURLToPath(source) : source;
+  const info = await stat(path);
+  if (!info.isFile()) throw new Error("请选择图片文件");
+  checkSize(info.size);
+  return readFile(path);
+}
+
+function mime(bytes: Uint8Array): ChatImage["mimeType"] {
+  const header = Buffer.from(bytes.subarray(0, 12)).toString("hex");
+  if (header.startsWith("89504e470d0a1a0a")) return "image/png";
+  if (header.startsWith("ffd8ff")) return "image/jpeg";
+  if (header.startsWith("52494646") && header.endsWith("57454250")) return "image/webp";
+  throw new Error("图片格式无效，请使用 PNG、JPEG 或 WebP");
+}
+
+export async function addImages(current: ChatImage[], sources: ImageSource[]): Promise<ChatImage[]> {
+  if (current.length + sources.length > 4) throw new Error("每条消息最多添加 4 张图片");
+  const next = current.slice();
+  let total = current.reduce((sum, image) => sum + Math.floor(image.data.replace(/=+$/, "").length * 3 / 4), 0);
+  for (const source of sources) {
+    const bytes = await readBytes(source);
+    checkSize(bytes.length);
+    total += bytes.length;
+    if (total > 2 * IMAGE_LIMIT) throw new Error("每条消息的图片合计不能超过 8 MiB");
+    next.push({ type: "image", mimeType: mime(bytes), data: Buffer.from(bytes).toString("base64") });
+  }
+  return next;
+}

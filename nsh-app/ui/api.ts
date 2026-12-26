@@ -278,7 +278,14 @@ export interface PiStatus {
   agentDir: string;
 }
 
+export interface ChatImage {
+  type: "image";
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  data: string;
+}
+
 export interface ModelInfo {
+  supportsImages?: boolean | null;
   provider: string;
   id: string;
   name: string;
@@ -570,7 +577,7 @@ export interface PideckApi {
     options?: { backend?: string; sessionId?: string; acpToolId?: string },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number): Promise<ChatPollResponse>;
-  chatSend(message: string): Promise<{ ok: boolean; disposition?: unknown }>;
+  chatSend(message: string, images?: ChatImage[], runtimeId?: number): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(): Promise<{ ok: boolean }>;
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
   chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
@@ -685,7 +692,9 @@ export const coreApi: PideckApi = {
       ...(options?.acpToolId ? { acpToolId: options.acpToolId } : {}),
     }),
   chatPoll: (since) => request<ChatPollResponse>("chat.poll", { since }),
-  chatSend: (message) => request<{ ok: boolean; disposition?: unknown }>("chat.send", { message }),
+  chatSend: (message, images, runtimeId) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {
+    message, ...(images?.length ? { images, runtimeId } : {}),
+  }),
   chatAbort: () => request<{ ok: boolean }>("chat.abort"),
   chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
   chatSetModel: (provider, modelId) =>
