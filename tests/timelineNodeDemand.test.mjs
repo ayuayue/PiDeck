@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
@@ -116,4 +117,30 @@ test("body reads share the limit, abandon queued work and never release a retire
 	assert.equal(issued[3].request.entryId, "speculative");
 	issued[3].resolve(value("ok"));
 	await tick();
+});
+
+test("reset detaches queued and issued body readers from a surviving signal without freeing the IPC slot", async () => {
+	const { queue, issued, received } = fixture();
+	queue.sync([], 1);
+	const { signal } = new AbortController();
+	const request = (entryId) => queue.readBody({ kind: "tool-result", entryId }, signal);
+	const active = request("active");
+	const waiting = request("waiting");
+	await tick();
+	assert.equal(issued.length, 1);
+	queue.reset();
+	assert.deepEqual(await Promise.all([active, waiting]), [undefined, undefined]);
+	assert.equal(getEventListeners(signal, "abort").length, 0);
+	queue.sync([body("replacement")], 1);
+	await tick();
+	assert.equal(issued.length, 1);
+	issued[0].resolve(value("obsolete"));
+	await tick();
+	assert.equal(issued[1].request.entryId, "replacement");
+	issued[1].resolve(value("new"));
+	await tick();
+	assert.deepEqual(
+		received.map((item) => item.request.entryId),
+		["replacement"],
+	);
 });

@@ -86,9 +86,13 @@ export class TimelineNodeDemand {
 	readBody(request: Extract<TimelineNodeRequest, { kind: "assistant-body" | "tool-result" }>, signal: AbortSignal): Promise<TimelineNodeReply | undefined> {
 		if (signal.aborted) return Promise.resolve(undefined);
 		return new Promise((resolve, reject) => {
+			const detach = () => {
+				signal.removeEventListener("abort", cancel);
+				this.bodyOwners.delete(cancel);
+			};
 			const cancel = () => {
 				this.waitingBodies.delete(start);
-				this.bodyOwners.delete(cancel);
+				detach();
 				resolve(undefined);
 			};
 			const start = async () => {
@@ -99,8 +103,7 @@ export class TimelineNodeDemand {
 				} catch (error) {
 					reject(error);
 				} finally {
-					signal.removeEventListener("abort", cancel);
-					this.bodyOwners.delete(cancel);
+					detach();
 				}
 			};
 			this.bodyOwners.add(cancel);
