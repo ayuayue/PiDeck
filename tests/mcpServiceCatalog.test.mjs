@@ -40,6 +40,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"openagentforum",
 		"figma",
 		"mint",
+		"martllm",
 		"qcc",
 	]);
 	assert.equal(new Set(ids).size, ids.length);
@@ -52,7 +53,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 
 test("auth kind, credential fields, and requiredness are declared consistently", () => {
 	// OAuth 服务：无凭据字段，交给 pi 的 MCP OAuth 登录流。
-	for (const id of ["linear", "notion", "taskade", "roam", "questionpunk", "sentry", "supabase", "figma", "mint"]) {
+	for (const id of ["linear", "notion", "taskade", "roam", "questionpunk", "sentry", "supabase", "figma", "mint", "martllm"]) {
 		assert.equal(byId[id].auth, "oauth", id);
 		assert.equal(catalogNeedsCredential(byId[id]), false, id);
 		assert.equal(byId[id].credentials, undefined, id);
@@ -172,7 +173,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	for (const id of branded) assert.ok(ids.has(id), `orphan brand icon: ${id}`);
 	// simple-icons 未收录的服务回退 lucide（官方未收录则不硬造 logo）；钉钉/飞书用 ant-design / 飞书官方 CDN 图形。
 	const fallbacks = [...ids].filter((id) => !branded.has(id)).sort();
-	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "openagentforum", "rail12306", "roam", "taskade", "tencent-map"]);
+	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "martllm", "openagentforum", "rail12306", "roam", "taskade", "tencent-map"]);
 	// 新增条目必须带官方图形：tavily/exa 用官方 SVG（各自声明原始画板），
 	// 腾讯文档/企查查/百度网盘官方只发位图 → 内联官方 app 图标（data URI）；
 	// piDeck 的 π 标归一到 24 网格，与其它品牌图标同为 14px 满格。
