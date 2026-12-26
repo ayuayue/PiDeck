@@ -3,6 +3,7 @@ import { Check, ClipboardList, SkipForward } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAtom } from "jotai";
 import { EASE_OUT, SPRING_LAYOUT } from "../../lib/ease";
+import { PresenceGate } from "../../lib/presence-gate";
 import { DrawCheck } from "../motion/draw-check";
 import type { AgentUiBatchQuestion, AgentUiRequest, AgentUiResponse } from "../../../../shared/types";
 import { askDraftAnswerContentChanged, createAskTimeoutToucher } from "../../utils/askTimeoutTouch";
@@ -95,6 +96,18 @@ function initialBatchDraft(questions: ReadonlyArray<AgentUiBatchQuestion>): AskB
 /** 草稿写盘函数：值或函数式更新（与 jotai setAtom 的 SetStateAction 同构）。 */
 export type AskDraftSetter = (draft: AskInteractionDraft | ((current: AskInteractionDraft | undefined) => AskInteractionDraft)) => void;
 
+// 等待退场的旧题仍在 DOM 中，但不能再响应新题的点击、回车或读屏操作。
+function BatchPane({ children, className, reduce }: { children: React.ReactNode; className?: string; reduce: boolean }) {
+	return (
+		<PresenceGate>
+			{({ gate }) => (
+				<motion.div {...gate} className={className} initial={reduce ? { opacity: 1 } : { opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={reduce ? { opacity: 0 } : { opacity: 0, x: -6 }} transition={{ duration: reduce ? 0 : 0.2, ease: EASE_OUT }}>
+					{children}
+				</motion.div>
+			)}
+		</PresenceGate>
+	);
+}
 function BatchAskInlineBar(props: {
 	request: AgentUiRequest;
 	responding: boolean;
@@ -323,7 +336,7 @@ function BatchAskInlineBar(props: {
 
 			<AnimatePresence initial={false} mode="wait">
 				{reviewTab ? (
-					<motion.div key="ask-review" className="flex flex-col gap-1" initial={reduce ? { opacity: 1 } : { opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={reduce ? { opacity: 0 } : { opacity: 0, x: -6 }} transition={{ duration: reduce ? 0 : 0.2, ease: EASE_OUT }}>
+					<BatchPane key="ask-review" className="flex flex-col gap-1" reduce={reduce}>
 						<div className="inline-flex items-center gap-1 text-control font-semibold text-text-primary">
 							<ClipboardList size={16} aria-hidden="true" />
 							<span>{t("ask.batchReviewTitle")}</span>
@@ -349,9 +362,9 @@ function BatchAskInlineBar(props: {
 						<Button className="w-full" variant="default" disabled={!allSettled || props.responding} onClick={() => submitAnswers()}>
 							{t("ask.batchSubmitAll")}
 						</Button>
-					</motion.div>
+					</BatchPane>
 				) : currentQuestion ? (
-					<motion.div key={`ask-q-${currentQuestion.id}`} initial={reduce ? { opacity: 1 } : { opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={reduce ? { opacity: 0 } : { opacity: 0, x: -6 }} transition={{ duration: reduce ? 0 : 0.2, ease: EASE_OUT }}>
+					<BatchPane key={`ask-q-${currentQuestion.id}`} reduce={reduce}>
 						<BatchQuestion
 							question={currentQuestion}
 							questionIndex={currentTab}
@@ -382,7 +395,7 @@ function BatchAskInlineBar(props: {
 							nextDisabled={finalStep && !props.request.batchReview && !allSettled}
 							finalLabel={finalStep && !props.request.batchReview ? t("ask.batchSubmitAll") : undefined}
 						/>
-					</motion.div>
+					</BatchPane>
 				) : null}
 			</AnimatePresence>
 		</ApprovalCard>
