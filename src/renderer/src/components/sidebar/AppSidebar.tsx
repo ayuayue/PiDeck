@@ -132,7 +132,7 @@ export function AppSidebar(props: AppSidebarProps) {
 						    简洁模式只去掉底边线（面板间靠底色差分区），高度/内边距/对齐与标签模式完全一致。
 						    左内距 15px + 18px logo + 7px 间距：logo 中线落在 24px 图标列，字标 x=40px
 						    与下方动作行（16px 图标居中 → 24px，gap-2 → 字标 x=40px）共用同一条光学基准线。 */}
-						<div className={cn("list-toolbar flex h-[var(--window-drag-height)] shrink-0 items-center gap-1 pr-2 pl-[max(0.9375rem,var(--traffic-lights-width,0px))]", props.simple ? "border-b border-transparent" : "border-b border-border/40")}>
+						<div className={cn("list-toolbar flex h-10 shrink-0 items-center gap-1 pr-2 pl-[max(0.9375rem,var(--traffic-lights-width,0px))]", props.simple ? "border-b border-transparent" : "border-b border-border/40")}>
 							{/* min-w-0 flex-1 必须给到 MorphPopover 根：它默认 inline-flex（min-width:auto），
 							    不改就无法收缩，长应用名会把字标顶出标题行、折叠按钮被挤到栏外。
 							    这层只负责占位与 mac 居中，不能当点击热区：foundation.css 把 .app-badge 置为
