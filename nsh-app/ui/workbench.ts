@@ -1,4 +1,5 @@
 import { Clipboard, colorScheme, computed, setColorScheme, signal, type Signal } from "nsh";
+import { createChatDrafts } from "./chatDrafts";
 import {
   coreApi,
   type AppInfo,
@@ -414,7 +415,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const historyHasMore = signal(false);
   const historyStart = signal(0);
   const historyLoadingMore = signal(false);
-  const draft = signal("");
+  const drafts = createChatDrafts(selectedProjectId, selectedSessionId);
+  const { draft } = drafts;
   const chat = {
     status: signal("idle"),
     streaming: signal(false),
@@ -665,7 +667,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let attachedKey = "";
   let attachedProject = "";
   let pendingUserText: string | null = null;
-  let pollBusy = false;
+  let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   let updaterPollTimer: any = undefined;
   let updaterAutoCheckStarted = false;
@@ -1725,7 +1727,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.retry.set(state.retry ?? null);
   }
 
-  function detachEngine() {
+  function detachEngine(close = true) {
     openSeq++;
     openPromise = null;
     openPromiseSeq = -1;
@@ -1743,6 +1745,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.retry.set(null);
     chat.sessionFile.set(null);
     chat.sessionId.set(null);
+    chat.model.set(null);
+    chat.models.set([]);
+    chat.thinkingLevel.set("high");
     chat.commands.set([]);
     chat.permission.set(null);
     chat.permissionSending.set(false);
@@ -1751,7 +1756,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       clearInterval(pollTimer);
       pollTimer = undefined;
     }
-    void api.chatClose().catch(() => undefined);
+    if (close) void api.chatClose().catch(() => undefined);
   }
 
   function attachEngine(projectId: string, sessionFile: string | null, acpSession: Session | null = null): Promise<boolean> {
@@ -2199,21 +2204,21 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   async function onSettled() {
+    const seq = openSeq;
     try {
       const res = await api.chatSync();
+      if (seq !== openSeq) return;
       applyChatState(res.state);
     } catch {
       // pi 可能刚好退出；保留当前界面状态。
     }
     const projectId = selectedProjectId();
-    if (!projectId) return;
+    if (seq !== openSeq || !projectId) return;
     await loadSessionsFor(projectId, true);
+    if (seq !== openSeq) return;
     void loadGlobalAndPinned();
     void loadChatSessions();
-    if (renderNewSessionAdopt()) {
-      void refreshGit(true);
-      return;
-    }
+    renderNewSessionAdopt();
     void refreshGit(true);
   }
 
@@ -2227,6 +2232,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         (sid && s.id === sid),
     );
     if (!match) return false;
+    drafts.adopt(match.id);
     liveSessionId.set(match.id);
     selectedSessionId.set(match.id);
     newSessionMode.set(false);
@@ -2235,11 +2241,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   // ---------- polling ----------
   async function pollOnce() {
-    if (pollBusy || chat.engineId() === null) return;
-    pollBusy = true;
+    // 同一个后台运行时也可能被重新挂载。旧请求既不能写新时间线，也不能占住新挂载的轮询锁。
+    const seq = openSeq;
+    if (pollingSeq === seq || chat.preparing() || chat.engineId() === null) return;
+    pollingSeq = seq;
     try {
       const res = await api.chatPoll(chat.cursor());
-      if (chat.engineId() === null) return;
+      if (seq !== openSeq) return;
       if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
       if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
       if (res.commands && res.commands.length > 0 && chat.commands().length === 0) chat.commands.set(res.commands);
@@ -2252,7 +2260,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     } catch {
       // 轮询失败不打断界面；下一次继续。
     } finally {
-      pollBusy = false;
+      if (pollingSeq === seq) pollingSeq = null;
     }
   }
 
@@ -2334,14 +2342,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     try {
       await api.archiveSession(session.id, archived);
       if (archived && selectedSessionId() === session.id) {
-        selectedSessionId.set(null);
-        newSessionMode.set(false);
-        liveSessionId.set(null);
-        timeline.set([]);
-        historyStatus.set("idle");
-        historyHasMore.set(false);
-        historySeq++;
-        detachEngine();
+        goHome();
       }
       if (archived) {
         pinnedSessionIds.set(pinnedSessionIds().filter((id) => id !== session.id));
@@ -2378,16 +2379,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       const nextKnown = { ...knownSessions() };
       delete nextKnown[session.id];
       knownSessions.set(nextKnown);
-      if (selectedSessionId() === session.id) {
-        selectedSessionId.set(null);
-        newSessionMode.set(false);
-        liveSessionId.set(null);
-        timeline.set([]);
-        historyStatus.set("idle");
-        historyHasMore.set(false);
-        historySeq++;
-        detachEngine();
-      }
+      drafts.forget(session.id);
+      if (selectedSessionId() === session.id) goHome();
       sessionDialog.set(null);
       void syncWorkspace().catch(() => undefined);
       void loadGlobalAndPinned();
@@ -2704,6 +2697,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
     // 已处于新会话草稿态时复用当前引擎启动，避免清空已输入的上下文或重复拉起 pi。
     if (view() === "new") return attachEngine(projectId, null);
+    detachEngine(false);
     newSessionMode.set(true);
     selectedSessionId.set(null);
     chatSearchOpen.set(false);
@@ -2727,6 +2721,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const session = sessions().find((s) => s.id === id);
     if (!session) return;
     rememberSessions([session]);
+    detachEngine(false);
     liveSessionId.set(null);
     selectedSessionId.set(id);
     chatSearchOpen.set(false);
@@ -2747,8 +2742,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
     const acpResumable = session.backend === "acp" && !!session.acpResumable;
     const hasArchive = session.backend === "acp" && !!session.archivePath;
-    // 只读会话（项目缺失/目录不存在/旧版归档/DSH）不拉起任何引擎，避免覆盖只读状态或误报启动失败。
-    if (!ownerReady || (!hasFile && !acpResumable)) detachEngine();
+    if (!ownerReady || (!hasFile && !acpResumable)) void api.chatClose().catch(() => undefined);
 
     void (async () => {
       if (!hasFile && !hasArchive && !acpResumable) {
@@ -2906,6 +2900,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       return;
     }
     if (busy()) return;
+    if (view() === "session" && historyStatus() === "loading") {
+      showToast("会话历史正在加载，请稍后再发送", "info");
+      return;
+    }
     if (text === "/new") {
       draft.set("");
       await startNewSession();
@@ -2938,53 +2936,47 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         showToast("当前 ACP 会话不支持本地上下文压缩", "danger");
         return;
       }
-      draft.set("");
-      chat.sending.set(true);
-      const ok = await attachEngine(projectId, targetFile);
-      if (!ok) {
-        chat.sending.set(false);
-        if (!draft()) draft.set(text);
-        return;
-      }
-      try {
-        await api.chatCompact(compactMatch[1]?.trim() || undefined);
-        showToast("上下文压缩已完成", "success");
-      } catch (e) {
-        showToast(`压缩上下文失败：${errorMessage(e)}`, "danger");
-        if (!draft()) draft.set(text);
-      } finally {
-        chat.sending.set(false);
-      }
-      return;
     }
 
+    const owner = drafts.key();
+    const original = draft();
     draft.set("");
-    pendingUserText = text;
-    const localId = `local-${Date.now()}`;
-    timeline.set([
-      ...timeline(),
-      { id: localId, kind: "user", text, timestamp: Date.now() },
-    ]);
     chat.sending.set(true);
+    const localId = `local-${Date.now()}`;
+    if (!compactMatch) {
+      pendingUserText = text;
+      timeline.set([...timeline(), { id: localId, kind: "user", text, timestamp: Date.now() }]);
+    }
 
+    // attachEngine 可能同步开启新一代挂载，必须在调用后、await 前记录它。
+    const opening = attachEngine(projectId, targetFile, targetAcp);
+    const seq = openSeq;
     const restore = () => {
-      pendingUserText = null;
+      drafts.restore(owner, original);
+      if (seq !== openSeq) return;
       chat.sending.set(false);
-      const list = timeline();
-      if (list.some((m) => m.id === localId)) timeline.set(list.filter((m) => m.id !== localId));
-      if (!draft()) draft.set(text);
+      if (!compactMatch) {
+        pendingUserText = null;
+        timeline.set(timeline().filter((m) => m.id !== localId));
+      }
     };
-
-    const ok = await attachEngine(projectId, targetFile, targetAcp);
-    if (!ok) {
+    if (!(await opening) || seq !== openSeq) {
       restore();
       return;
     }
     try {
-      await api.chatSend(text);
+      if (compactMatch) {
+        await api.chatCompact(compactMatch[1]?.trim() || undefined);
+        if (seq === openSeq) {
+          chat.sending.set(false);
+          showToast("上下文压缩已完成", "success");
+        }
+      } else {
+        await api.chatSend(text);
+      }
     } catch (e) {
       restore();
-      showToast(errorMessage(e), "danger");
+      if (seq === openSeq) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
     }
   }
 
@@ -2998,19 +2990,24 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     );
   }
 
-  function closeAgent(session: Session) {
+  async function closeAgent(session: Session) {
     if (!hasLiveAgent(session.id)) return;
-    detachEngine();
+    const seq = openSeq;
+    await api.chatClose().catch(() => undefined);
+    if (seq !== openSeq || selectedSessionId() !== session.id) return;
+    detachEngine(false);
     if (liveSessionId() === session.id) liveSessionId.set(null);
     showToast("已关闭 Agent，会话记录保留", "success");
   }
 
   async function stop() {
-    if (chat.preparing()) return;
+    if (chat.preparing() || chat.engineId() === null) return;
+    const seq = openSeq;
     chat.stopping.set(true);
     try {
       await api.chatAbort();
     } catch (e) {
+      if (seq !== openSeq) return;
       chat.stopping.set(false);
       showToast(errorMessage(e), "danger");
     }
@@ -3019,34 +3016,38 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   async function respondPermission(optionId: string) {
     const current = chat.permission();
     if (!current || chat.permissionSending()) return;
+    const seq = openSeq;
     chat.permissionSending.set(true);
     try {
       await api.chatPermission(current.id, optionId);
-      if (chat.permission()?.id === current.id) chat.permission.set(null);
+      if (seq === openSeq && chat.permission() === current) chat.permission.set(null);
     } catch (e) {
-      showToast(errorMessage(e), "danger");
+      if (seq === openSeq) showToast(errorMessage(e), "danger");
     } finally {
-      chat.permissionSending.set(false);
+      if (seq === openSeq) chat.permissionSending.set(false);
     }
   }
 
-  async function setModel(provider: string, modelId: string) {
+  /** 模型和思考档位返回完整会话状态，过期响应不能覆盖新挂载的生成状态。 */
+  async function updateChatSettings(request: () => Promise<{ state: ChatState }>, success?: string) {
+    if (chat.engineId() === null || chat.preparing()) return;
+    const seq = openSeq;
     try {
-      const res = await api.chatSetModel(provider, modelId);
+      const res = await request();
+      if (seq !== openSeq) return;
       applyChatState(res.state);
-      showToast("已切换模型", "success");
+      if (success) showToast(success, "success");
     } catch (e) {
-      showToast(errorMessage(e), "danger");
+      if (seq === openSeq) showToast(errorMessage(e), "danger");
     }
   }
 
-  async function setThinking(level: string) {
-    try {
-      const res = await api.chatSetThinking(level);
-      applyChatState(res.state);
-    } catch (e) {
-      showToast(errorMessage(e), "danger");
-    }
+  function setModel(provider: string, modelId: string) {
+    return updateChatSettings(() => api.chatSetModel(provider, modelId), "已切换模型");
+  }
+
+  function setThinking(level: string) {
+    return updateChatSettings(() => api.chatSetThinking(level));
   }
 
   function toggleDrawer() {
