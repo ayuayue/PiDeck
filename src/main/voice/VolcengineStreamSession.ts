@@ -1,11 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { VOICE_STREAM_MAX_FRAMES, type VOLC_STREAM_ENDPOINT } from "../../shared/voiceTranscriptionConfig";
+import { VOICE_STREAM_MAX_FRAMES } from "../../shared/voiceTranscriptionConfig";
 import type { VoiceTranscriptionErrorCode, VoiceTranscriptionFailureDetail, VoiceTranscriptionResult, VoiceTranscriptionStreamStartResult } from "../../shared/types/voiceTranscription";
-import { classifyVolcFailure, volcFailureDetail } from "./volcErrorCodes";
+import { classifyVolcFailure, classifyVolcHandshakeFailure, volcFailureDetail } from "./volcErrorCodes";
 import { decodeVolcStreamPacket, encodeVolcStreamAudio, encodeVolcStreamInit } from "./volcStreamProtocol";
-
-/** 端点由共享层常量提供（不开放自定义），这里只取它的类型。 */
-type VolcStreamEndpoint = typeof VOLC_STREAM_ENDPOINT;
 
 /** 握手 + init 首帧的上界：正常在几百毫秒内完成，超时即按网络问题处理。 */
 const DEFAULT_OPEN_TIMEOUT_MS = 10_000;
@@ -76,7 +73,7 @@ export class VolcengineStreamSession {
 	constructor(
 		private readonly deps: VolcStreamSessionDeps,
 		private readonly credentials: VolcStreamCredentials,
-		private readonly url: VolcStreamEndpoint,
+		private readonly url: string,
 	) {}
 
 	/** 建立连接并发出整包；只有拿到服务端第一帧（ACK 或结果帧）才算成功。 */
@@ -85,7 +82,7 @@ export class VolcengineStreamSession {
 		this.socket = socket;
 		socket.on("open", () => this.handleSocketOpen());
 		socket.on("message", (value) => this.handleMessage(value));
-		socket.on("error", () => this.fail({ error: "network" }));
+		socket.on("error", (value) => this.failFromSocketError(value));
 		socket.on("close", (code) => this.handleClose(code));
 		return new Promise((resolve) => {
 			this.settleOpen = resolve;
@@ -237,6 +234,27 @@ export class VolcengineStreamSession {
 		} catch {
 			this.fail({ error: "network" });
 		}
+	}
+
+	/**
+	 * 握手期的 socket 错误带着探测到的 HTTP 状态；连上之后的错误没有这个信息，仍按断线处理。
+	 * 这条路径之前把 401/403 也记成 network，设置页只能提示「无法连接」，日志里也没有失败记录。
+	 */
+	private failFromSocketError(value: unknown): void {
+		if (this.status !== "opening") {
+			this.fail({ error: "network" });
+			return;
+		}
+		const classified = classifyVolcHandshakeFailure(value);
+		const detail = classified.detail ? { ...classified.detail, logId: this.requestLogId } : undefined;
+		this.deps.log("volcengine stream handshake failed", {
+			error: classified.error,
+			httpStatus: classified.httpStatus,
+			statusCode: detail?.statusCode,
+			message: detail?.message,
+			logId: this.requestLogId,
+		});
+		this.fail(detail ? { error: classified.error, detail } : { error: classified.error });
 	}
 
 	private handleClose(code: unknown): void {

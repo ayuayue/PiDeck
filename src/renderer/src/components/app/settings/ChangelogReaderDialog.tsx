@@ -14,7 +14,7 @@ import { formatI18nDateTime, t } from "../../../i18n";
  * - 渲染安全边界不变：正文一律经 MarkdownStream sanitize 管线（外部数据），
  *   禁止 dangerouslySetInnerHTML；
  * - 降级语义不变：拉不到内容不打断用户，给「在浏览器查看」入口；
- * - max-width 写法必须保持 `sm:max-w-[min(760px,calc(100vw-48px))]`：
+ * - max-width 写法必须保持 `sm:max-w-[min(760px,calc(100vw-var(--space-12)))]`：
  *   Tailwind v4 按类名字母序产出规则，`min(...)`（m）才能压过 DialogContent
  *   基类的 `sm:max-w-lg`（详见 ChangelogDialog 历史注释）。
  *
@@ -40,7 +40,7 @@ export function ChangelogReaderDialog(props: {
 }) {
 	return (
 		<Dialog open={props.open} onOpenChange={props.onOpenChange}>
-			<DialogContent className="flex max-h-[80vh] flex-col overflow-hidden sm:max-w-[min(760px,calc(100vw-48px))]" dismissExemptOnOutside={props.dismissExemptOnOutside}>
+			<DialogContent className="flex max-h-[80vh] flex-col overflow-hidden sm:max-w-[min(760px,calc(100vw-var(--space-12)))]" dismissExemptOnOutside={props.dismissExemptOnOutside}>
 				<DialogHeader>
 					<DialogTitle>{props.title}</DialogTitle>
 					<DialogDescription>{props.subtitle}</DialogDescription>

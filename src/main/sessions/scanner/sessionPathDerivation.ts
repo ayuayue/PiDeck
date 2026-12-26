@@ -30,11 +30,11 @@ export function findSessionsRootForFile(host: SessionScanRootsHost, filePath: st
 
 export function inferProjectPathFromFile(filePath: string): string | undefined {
 	const normalized = filePath.replace(/\\/g, "/");
-	// 默认布局：~/.pi/agent/sessions/<encoded-cwd>/...
-	const marker = "/.pi/agent/sessions/";
-	const index = normalized.toLowerCase().indexOf(marker);
-	if (index !== -1) {
-		const encoded = normalized.slice(index + marker.length).split("/")[0];
+	// 默认布局：~/.pi/agent/sessions/<encoded-cwd>/... 与 omp 的 ~/.omp/agent/sessions/<encoded-cwd>/...
+	// 目录编码规则相同（--D--project--），只是根目录名不同。
+	const marker = normalized.toLowerCase().match(/\/\.(?:pi|omp)\/agent\/sessions\//);
+	if (marker?.index !== undefined) {
+		const encoded = normalized.slice(marker.index + marker[0].length).split("/")[0];
 		return decodeSessionDirName(encoded);
 	}
 	// 常见项目级 sessionDir：<project>/.pi/sessions/...

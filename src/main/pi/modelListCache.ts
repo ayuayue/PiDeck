@@ -488,6 +488,10 @@ export function invalidateModelListCache(): void {
 	modelListGeneration++;
 }
 
+export function getModelListGeneration(): number {
+	return modelListGeneration;
+}
+
 /** 获取当前缓存的模型列表（不触发新的 fork）。 */
 export function getCachedModelList(): AvailableModel[] | null {
 	return cachedListModels;

@@ -57,6 +57,7 @@ export * from "./types/agentProfile";
 export * from "./types/favorites";
 export * from "./types/sessionGroups";
 export * from "./types/selectionTool";
+export * from "./types/browserAnnotation";
 export * from "./types/contentUpdate";
 export * from "./types/piAuth";
 export * from "./types/quickMessages";

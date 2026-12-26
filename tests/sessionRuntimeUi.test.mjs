@@ -72,6 +72,7 @@ function loadAtoms() {
 	});
 	const composer = compileModule("src/renderer/src/atoms/composer-atoms.ts", {
 		"./session-atoms": sessions,
+		"../utils/composerDraftPersistence": compileModule("src/renderer/src/utils/composerDraftPersistence.ts"),
 	});
 	Object.assign(composerExports, composer);
 	return sessions;

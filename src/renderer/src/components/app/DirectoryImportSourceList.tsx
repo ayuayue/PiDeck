@@ -49,6 +49,7 @@ function DirectoryImportSourceRow(props: { source: DirectorySessionSourceDir; on
 			<span className="flex min-w-0 flex-1 flex-col gap-1">
 				<span className="flex min-w-0 items-center gap-2">
 					<strong className="truncate text-control font-semibold text-text-primary">{source.projectPath ? compactPath(source.projectPath) : t("directoryImport.originUnknown")}</strong>
+					{source.origin === "omp" && <span className="codex-status shrink-0">omp</span>}
 					{!source.projectPathExists && <span className="codex-status outdated shrink-0">{t("directoryImport.originMissing")}</span>}
 				</span>
 				<span className="truncate text-caption tabular-nums text-text-secondary">

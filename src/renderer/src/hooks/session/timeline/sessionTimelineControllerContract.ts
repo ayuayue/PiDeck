@@ -84,8 +84,10 @@ export type SessionTimelineController = {
 	isSurfaceLoading: boolean;
 	/** 有界磁盘页与初次恢复使用真实行高；长实时列表仍启用虚拟化。 */
 	navBlockingVirtualization: boolean;
-	/** 当前钉住行的 messageId（浏览态）；无钉行时为 null。读 ref，不触发渲染。 */
+	/** 当前浏览锚；无钉行时为 null。读 ref，不触发渲染。 */
 	readPinnedMessageId: () => string | null;
+	/** 同一分页提交内仍可能存活的其他锚。 */
+	readPinnedMessageIds: () => readonly string[];
 	settleFrozenRow: () => void;
 	isReadingRowFrozen: () => boolean;
 	/** 跳转锚点（state）：窗口依它切到目标轮，ref 变化不会触发渲染。 */

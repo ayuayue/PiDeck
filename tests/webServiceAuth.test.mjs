@@ -20,8 +20,14 @@ async function withManager(context, host, run, requiresAuth, startPolicy) {
 		subscribePiEvents: () => () => undefined,
 	});
 	await manager.start(host, 0, requiresAuth, startPolicy);
-	const baseUrl = `http://127.0.0.1:${manager.current.port}`;
 	try {
+		// Windows 可从 1024 起分配动态端口。Fetch 拒绝其中部分端口（最高 10080），
+		// 在执行任何请求前重新绑定；不重试鉴权断言或真实网络错误。
+		for (let attempt = 0; manager.current.port <= 10080 && attempt < 8; attempt++) {
+			await manager.stop();
+			await manager.start(host, 0, requiresAuth, startPolicy);
+		}
+		const baseUrl = `http://127.0.0.1:${manager.current.port}`;
 		await mobileLoopbackReady(context, manager.server);
 		await run({ manager, baseUrl });
 	} finally {

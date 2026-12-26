@@ -28,7 +28,7 @@ export function createDragGhost(source: HTMLElement): { node: HTMLDivElement; x:
 		else target.value = input.value;
 	});
 	const node = document.createElement("div");
-	node.style.cssText = `position:fixed;top:-9999px;left:-9999px;width:${rect.width}px;pointer-events:none;border-radius:8px;border:1px solid var(--color-border-subtle);background:var(--color-bg-panel);box-shadow:0 12px 28px rgb(0 0 0 / 0.28);`;
+	node.style.cssText = `position:fixed;top:-9999px;left:-9999px;width:${rect.width}px;pointer-events:none;border-radius:var(--radius-md);border:1px solid var(--color-border-subtle);background:var(--color-bg-panel);box-shadow:var(--shadow-xl);`;
 	if (clone instanceof HTMLTableRowElement) {
 		const table = document.createElement("table");
 		const tbody = document.createElement("tbody");

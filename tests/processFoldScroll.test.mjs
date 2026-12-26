@@ -13,6 +13,7 @@ function foldHarness(count = 6) {
 			react: { ...host.react, memo: (component) => component },
 			"react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
 			"lucide-react": { ChevronUp: "icon" },
+			"../timeline/useReadingState": { useReadingState: () => host.react.useState(undefined) },
 			"../../../i18n": { t: (key) => key },
 			"../../../lib/hooks/use-render-reuse": { useStableKeyedHandlers: (factory) => factory },
 			"../../../lib/stick-to-bottom": {

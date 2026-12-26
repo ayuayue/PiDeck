@@ -8,10 +8,11 @@
 // 3. 预览卡垂直位置用纯计算 + 钳制（`resolveCardTop`），不量 DOM——本组件在 PiDeck 的
 //    挂载点传了 `min-h-0`，导轨高度恰好等于 `条数 × itemSize`，与卡片容器高度一致；
 // 4. 预览卡在相邻刻度间移动补 140ms 过渡（官方版瞬移），减少动态偏好下关闭；
-// 5. `role`：用户/助手刻度用宽高区分（用户更宽更深、助手更细更淡），不改变交互；
-// 6. 悬停不给每个刻度跑 JS 动画：刻度是 memo 子组件，缩放走 CSS `transition-transform`，
-//    移入只重渲染高亮附近的几根；预览卡去掉了 layoutId/AnimatePresence（FLIP + 等退出
-//    再进入的双重动画，跨刻度悬停会排队）。见 2026-11「移入动画卡顿」。
+// 5. `role` 与标尺形态：贴边右/左对齐（按 previewSide）的圆头细胶囊，静止态仅当前活动项
+//    以主题色突出，悬停/聚焦时才产生柔和邻域延展；用户/助手用长度与粗细区分；
+// 6. 悬停不给每个刻度跑 JS 动画：刻度是 memo 子组件，宽高/色值走 CSS transition +
+//    `[contain:layout_style]`，移入只重渲染指针邻域的几根；预览卡去掉了 layoutId/AnimatePresence
+//    （FLIP + 等退出再进入的双重动画，跨刻度悬停会排队）。见 2026-11「移入动画卡顿」。
 
 import { type MouseEvent, type PointerEvent, type ReactNode, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
@@ -69,8 +70,8 @@ function resolveCardTop(index: number, itemSize: number, count: number): number 
 
 function DefaultPreview({ item }: { item: PreviewRailItem }) {
 	return (
-		<div data-slot="preview-rail-card" className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-			<p data-slot="preview-rail-title" className="font-medium text-card-foreground">
+		<div data-slot="preview-rail-card" className="rounded-xl border border-border/80 bg-bg-popover p-4 shadow-[var(--shadow-popover)]">
+			<p data-slot="preview-rail-title" className="font-medium text-popover-foreground">
 				{item.label}
 			</p>
 			{item.description ? (
@@ -82,13 +83,27 @@ function DefaultPreview({ item }: { item: PreviewRailItem }) {
 	);
 }
 
+type TickProximity = 0 | 1 | 2 | null;
+
+/**
+ * [PiDeck local] 按角色、当前激活态与指针邻近度计算整数像素刻度长度。
+ * 用整数 px 宽度配合 `rounded-full` 替代 `scaleX`：既避免圆角被压扁成尖角，
+ * 也消除亚像素缩放导致的灰糊边缘。
+ */
+function resolveTickLength(role: PreviewRailItem["role"], active: boolean, proximity: TickProximity): number {
+	const [base, near2, near1, activeLen, target] = role === "user" ? [8, 10, 14, 16, 22] : role === "assistant" ? [6, 8, 11, 12, 16] : [6, 9, 12, 14, 18];
+	const hoverLen = proximity === 0 ? target : proximity === 1 ? near1 : proximity === 2 ? near2 : base;
+	return active ? Math.max(activeLen, hoverLen) : hoverLen;
+}
+
 type PreviewRailTickProps = {
 	item: PreviewRailItem;
 	itemSize: number;
 	selected: boolean;
-	highlighted: boolean;
-	scale: number;
+	active: boolean;
+	proximity: TickProximity;
 	isHorizontal: boolean;
+	alignEnd: boolean;
 	reduce: boolean;
 	onPointerEnter: (item: PreviewRailItem, event: PointerEvent<HTMLElement>) => void;
 	onPointerDown: (item: PreviewRailItem, event: PointerEvent<HTMLElement>) => void;
@@ -101,29 +116,43 @@ type PreviewRailTickProps = {
 /**
  * [PiDeck local] 一根刻度。
  *
- * 单独 memo：悬停只改变高亮项与它两侧的 scale，其余刻度的 props 全等。
- * 不 memo 时每次 pointerenter 都要重建全部刻度的 React 元素与样式（30~60 根），
- * 快速划过整列时就是用户看到的「移入卡顿」。
+ * 单独 memo：悬停只改变指针邻域（±2）刻度的 proximity，滚动只改变新旧活动项的 active，
+ * 其余刻度的 props 全等。不 memo 时每次 pointerenter 都要重建全部刻度的 React 元素
+ * 与样式（30~60 根），快速划过整列时就是用户看到的「移入卡顿」。
  */
-const PreviewRailTick = memo(function PreviewRailTick({ item, itemSize, selected, highlighted, scale, isHorizontal, reduce, onPointerEnter, onPointerDown, onPointerCancel, onKeyDown, onFocus, onSelect }: PreviewRailTickProps) {
-	// 用户/助手用宽高区分：用户更宽更深（主消息），助手更细更淡（回复），
-	// 目录里未加载的占位项没有 role，保持中间宽度。
-	const tickToneClass = isHorizontal ? "h-12 w-0.5 origin-bottom" : item.role === "user" ? "h-[3px] w-7 origin-center" : item.role === "assistant" ? "h-0.5 w-5 origin-center" : "h-0.5 w-6 origin-center";
+const PreviewRailTick = memo(function PreviewRailTick({ item, itemSize, selected, active, proximity, isHorizontal, alignEnd, reduce, onPointerEnter, onPointerDown, onPointerCancel, onKeyDown, onFocus, onSelect }: PreviewRailTickProps) {
+	const lengthPx = resolveTickLength(item.role, active, proximity);
+	// 用户/助手用粗细与长度区分：用户 2px 胶囊、助手 1.5px 细线；目录占位项无 role 保持 2px 短胶囊。
+	const tickThicknessClass = isHorizontal ? (item.role === "assistant" ? "w-[1.5px]" : "w-[2px]") : item.role === "assistant" ? "h-[1.5px]" : "h-[2px]";
+	// 色彩阶梯：活动轮始终保持主题主色（不被悬停其他项淹没），指针目标项高对比前景色，
+	// 邻域柔顺渐变，静止普通项轻盈克制。
+	const tickColorClass = active
+		? "bg-primary"
+		: proximity === 0
+			? "bg-foreground"
+			: proximity === 1
+				? "bg-foreground/50"
+				: proximity === 2
+					? "bg-foreground/34"
+					: item.role === "user"
+						? "bg-foreground/22 group-hover/rail:bg-foreground/32 group-focus-within/rail:bg-foreground/32"
+						: item.role === "assistant"
+							? "bg-foreground/15 group-hover/rail:bg-foreground/24 group-focus-within/rail:bg-foreground/24"
+							: "bg-foreground/18 group-hover/rail:bg-foreground/28 group-focus-within/rail:bg-foreground/28";
 	const tick = (
 		<span
 			data-slot="preview-rail-tick"
 			aria-hidden="true"
-			// CSS transition 而不是 motion spring：transform 在合成器上跑，不占主线程。
-			// 每个刻度都挂 spring 时，一次移入要同时驱动几十条弹簧，正是卡顿来源。
-			style={{ transform: isHorizontal ? `scaleY(${scale})` : `scaleX(${scale})` }}
-			className={cn("block bg-current transition-transform duration-150 ease-out", reduce && "transition-none", tickToneClass, highlighted ? "text-foreground" : undefined)}
+			// CSS transition 而不是 motion spring；配合父项 contain: layout style，仅影响本根刻度，
+			// 不触发时间线重排，同时保持整数像素与真圆角胶囊。
+			style={isHorizontal ? { height: `${lengthPx}px` } : { width: `${lengthPx}px` }}
+			className={cn("block shrink-0 rounded-full transition-[width,height,background-color,opacity] duration-150 ease-out", reduce && "transition-none", tickThicknessClass, tickColorClass)}
 		/>
 	);
 
 	const sharedClassName = cn(
-		"relative flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-		isHorizontal ? "h-12 w-6 items-end justify-center" : "h-6 w-12 items-center",
-		item.role === "user" ? "text-foreground/80" : "text-muted-foreground",
+		"relative flex cursor-pointer [contain:layout_style] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-[var(--space-1)] focus-visible:ring-offset-background",
+		isHorizontal ? "h-12 w-6 items-end justify-center" : cn("h-6 w-12 items-center", alignEnd ? "justify-end" : "justify-start"),
 		item.muted && "opacity-60",
 	);
 	const sharedStyle = isHorizontal ? { width: itemSize } : { height: itemSize };
@@ -223,14 +252,13 @@ export function PreviewRail({
 	const requestedActiveId = activeId ?? internalActiveId;
 	const selectedId = items.some((item) => item.id === requestedActiveId) ? requestedActiveId : (items[0]?.id ?? "");
 	const displayedId = hoveredId ?? pinnedId ?? focusedId ?? "";
-	const highlightedId = displayedId || (highlightActive ? selectedId : "");
-	// 刻度缩放跟「高亮项」（悬停/固定/聚焦，没有才是当前活动项）；预览卡只跟「真正指向的那一项」。
-	// 两者混用会让卡片在没有悬停时也常显在活动刻度上（2026-10 用户反馈）。
-	const displayedIndex = items.findIndex((item) => item.id === highlightedId);
+	// 指针邻域波纹与预览卡都只跟「真正指向的那一项」（displayedId）：
+	// 静止态不给活动刻度周围画梯形裙边，卡片也不在未悬停时常显（2026-10 用户反馈）。
 	const previewIndex = displayedId ? items.findIndex((item) => item.id === displayedId) : -1;
 	const previewItem = previewIndex >= 0 ? items[previewIndex] : undefined;
 	const rowTemplate = items.length ? `repeat(${items.length}, ${itemSize}px)` : undefined;
 	const isHorizontal = orientation === "horizontal";
+	const alignEnd = previewSide === "before";
 
 	const handlePointerEnter = useCallback(
 		(item: PreviewRailItem, event: PointerEvent<HTMLElement>) => {
@@ -300,13 +328,13 @@ export function PreviewRail({
 					if (hover.leave(event)) setHoveredId(null);
 				}}
 				style={isHorizontal ? { gridTemplateColumns: rowTemplate } : { gridTemplateRows: rowTemplate }}
-				className={cn("relative z-10 grid shrink-0", isHorizontal ? "h-12 w-fit max-w-full self-center justify-center" : "w-12 content-center", railClassName)}
+				className={cn("group/rail relative z-10 grid shrink-0", isHorizontal ? "h-12 w-fit max-w-full self-center justify-center" : "w-12 content-center", railClassName)}
 			>
 				{items.map((item, index) => {
 					const selected = item.id === selectedId;
-					const highlighted = item.id === highlightedId;
-					const distance = displayedIndex < 0 ? Number.POSITIVE_INFINITY : Math.abs(index - displayedIndex);
-					const scale = highlighted ? 1 : distance === 1 ? 0.68 : distance === 2 ? 0.44 : 0.25;
+					const active = highlightActive && selected;
+					const distance = previewIndex < 0 ? Number.POSITIVE_INFINITY : Math.abs(index - previewIndex);
+					const proximity: TickProximity = distance === 0 ? 0 : distance === 1 ? 1 : distance === 2 ? 2 : null;
 
 					return (
 						<PreviewRailTick
@@ -314,9 +342,10 @@ export function PreviewRail({
 							item={item}
 							itemSize={itemSize}
 							selected={selected}
-							highlighted={highlighted}
-							scale={scale}
+							active={active}
+							proximity={proximity}
 							isHorizontal={isHorizontal}
+							alignEnd={alignEnd}
 							reduce={reduce === true}
 							onPointerEnter={handlePointerEnter}
 							onPointerDown={handlePointerDown}

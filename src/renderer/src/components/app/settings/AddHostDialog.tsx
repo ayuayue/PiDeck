@@ -476,7 +476,7 @@ export function AddHostDialog(props: {
 			}}
 		>
 			{/* 头/尾固定、只让表单滚动：内容再长，底部按钮也始终在视口里（整页滚动会把按钮推出屏幕）。 */}
-			<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+			<DialogContent className="flex max-h-[calc(100dvh-var(--space-8))] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
 				<DialogHeader className="shrink-0 gap-1 border-b border-border-subtle px-6 pt-5 pr-14 pb-4">
 					<DialogTitle className="text-lg font-medium">{editing === undefined ? t("settings.connections.add.title") : t("settings.connections.edit.title")}</DialogTitle>
 					<DialogDescription className={cn("break-all font-mono text-label", previewHost.length > 0 ? "text-foreground" : "text-muted-foreground")}>{preview}</DialogDescription>

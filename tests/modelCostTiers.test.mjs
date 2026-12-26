@@ -23,8 +23,20 @@ test("normalizeTiers: keeps valid rows and sorts by threshold ascending", () => 
 		{ ...fullDraft, inputTokensAbove: "272000" },
 	]);
 	assert.deepEqual(plain(result), [
-		{ inputTokensAbove: 272000, input: 2.5, output: 10, cacheRead: 0.25, cacheWrite: 2.5 },
-		{ inputTokensAbove: 400000, input: 2.5, output: 10, cacheRead: 0.25, cacheWrite: 2.5 },
+		{
+			inputTokensAbove: 272000,
+			input: 2.5,
+			output: 10,
+			cacheRead: 0.25,
+			cacheWrite: 2.5,
+		},
+		{
+			inputTokensAbove: 400000,
+			input: 2.5,
+			output: 10,
+			cacheRead: 0.25,
+			cacheWrite: 2.5,
+		},
 	]);
 });
 
@@ -46,7 +58,20 @@ test("normalizeTiers: empty input yields empty list", () => {
 
 test("toTierDrafts: undefined tiers yields empty drafts; numbers become strings", () => {
 	assert.deepEqual(plain(toTierDrafts(undefined)), []);
-	assert.deepEqual(plain(toTierDrafts([{ inputTokensAbove: 272000, input: 2.5, output: 10, cacheRead: 0.25, cacheWrite: 2.5 }])), [fullDraft]);
+	assert.deepEqual(
+		plain(
+			toTierDrafts([
+				{
+					inputTokensAbove: 272000,
+					input: 2.5,
+					output: 10,
+					cacheRead: 0.25,
+					cacheWrite: 2.5,
+				},
+			]),
+		),
+		[fullDraft],
+	);
 });
 
 test("ModelsTable renders tiered pricing UI in the cost dialog (Table + add button + threshold column)", () => {
@@ -61,8 +86,12 @@ test("ModelsTable renders tiered pricing UI in the cost dialog (Table + add butt
 	assert.match(source, /config\.costTierThreshold/);
 	assert.match(source, /t\("config\.costTierThreshold"\)/);
 	assert.match(source, /Trash2/);
-	// 计费弹窗加宽以容纳 6 列梯度表
+	// 计费弹窗固定头部/操作栏，长阶梯只在中间正文滚动；图标按钮保留可访问名称。
 	assert.match(source, /sm:max-w-3xl/);
+	assert.match(source, /max-h-\[85dvh\] flex-col overflow-hidden/);
+	assert.match(source, /<div className="min-h-0 space-y-3 overflow-y-auto pr-1">/);
+	assert.match(source, /t\("common\.delete"\)/);
+	assert.match(source, /t\("config\.deleteModel"\)/);
 	// 纯函数与 UI 接线：添加/删除/更新都经 normalizeTiers 落盘
 	assert.match(source, /normalizeTiers/);
 });

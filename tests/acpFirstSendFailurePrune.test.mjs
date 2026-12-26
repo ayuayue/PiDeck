@@ -21,7 +21,7 @@ test("useSessionSend: 拒收时对从未激活的 acp draft 会话触发回收",
 	assert.match(sendHook, /!staleRuntime && !result\.agentId && record\?\.backend === "acp" && record\.status === "draft"/);
 	assert.match(sendHook, /options\.pruneFailedAcpDraft\?\.\(sessionId\)/);
 	// 回收成功立即结算：后续 sendState 不再写给已删除的会话
-	assert.match(sendHook, /if \(pruned\) \{\s*\n\s*sendingSessionIdsRef\.current\.delete\(sourceSessionId\);\s*\n\s*return;/);
+	assert.match(sendHook, /if \(pruned\) \{\s*\n\s*releaseSendLock\(\);\s*\n\s*return;/);
 });
 
 test("controller: 回调先搬草稿回引导页再删会话（反序丢输入）", () => {

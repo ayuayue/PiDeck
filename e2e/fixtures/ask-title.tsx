@@ -33,7 +33,7 @@ createRoot(root).render(
 					sessionId="ask-title-session"
 					runtime={{ agentId: request.agentId, runtimeGeneration: 1, status: "running", updatedAt: 0 }}
 					ui={{ agentId: request.agentId, runtimeGeneration: 1, requests: { [request.requestId]: { request, status: "pending" } }, widgets: {} }}
-					responder={{ respond: async () => true }}
+					responder={{ respond: async () => true, touch: () => undefined }}
 				/>
 			</main>
 		</TooltipProvider>

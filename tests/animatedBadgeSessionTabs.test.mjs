@@ -41,8 +41,10 @@ test("session tab uses AnimatedBadge instead of raw pulse dot", () => {
 	const statusSource = readFileSync("src/renderer/src/utils/sessionStatusBadge.ts", "utf8");
 	assert.match(source, /import \{ AnimatedBadge \} from "\.\.\/motion\/animated-badge";/);
 	assert.match(source, /import \{ sessionStatusBadge \} from "\.\.\/\.\.\/utils\/sessionStatusBadge";/);
-	// 旧的裸圆点渲染已移除
-	assert.doesNotMatch(source, /size-1\.5 shrink-0 rounded-full/);
+	// 裸圆点仅用于草稿标记；会话状态必须走 AnimatedBadge，不能退回独立状态圆点。
+	const rawDotLines = source.split("\n").filter((line) => /size-1\.5 shrink-0 rounded-full/.test(line));
+	assert.ok(rawDotLines.length > 0, "草稿圆点仍应保留");
+	for (const line of rawDotLines) assert.match(line, /hasDraft/, "裸圆点只能表达草稿，不能表达会话状态");
 	// AnimatedBadge 自身关闭脉冲；停止操作图标仍可使用独立的 animate-pulse 提示进行中。
 	assert.match(source, /pulse=\{false\}/);
 	// 新渲染：bare 裸图标模式（无胶囊）+ [&_svg] 缩图标 + 运行中黄色覆盖
@@ -52,7 +54,7 @@ test("session tab uses AnimatedBadge instead of raw pulse dot", () => {
 	assert.match(source, /pulse=\{false\}/);
 	assert.match(source, /\[&_svg\]:h-2\.5 \[&_svg\]:w-2\.5/);
 	assert.match(statusSource, /text-warning/);
-	// 状态映射（颜色语义：启动/运行黄旋转 / 空闲蓝圆环 / 失败红）
+	// 状态映射（颜色语义：启动/运行黄旋转 / 空闲蓝点 / 失败红）
 	assert.match(statusSource, /export function sessionStatusBadge\(/);
 	assert.match(statusSource, /case "error":\s*\n\s*return \{ status: "danger" \};/);
 	assert.match(statusSource, /case "idle":\s*\n\s*return \{ status: "neutral", colorClass: "text-info" \};/);

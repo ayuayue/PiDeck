@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { readFileSync } from "node:fs";
 import { appUtilsSource } from "./helpers/appUtilsSources.mjs";
 
@@ -59,24 +62,36 @@ test("stale running tools stay stopped when a newer run starts", () => {
 	assert.doesNotMatch(processGroupSource, /stopped=\{Boolean\(props\.isLatestRun/);
 });
 
-test("execution summary toggle uses the beUI-style activity ledger hierarchy", () => {
+test("execution summary aligns with the answer and wraps whole stats before a single trailing hairline", () => {
 	const css = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
-	const summaryToggle = readFileSync("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx", "utf8");
-	const toggleRule = css.match(/\.execution-summary-toggle \{[\s\S]*?\n\}/)?.[0] ?? "";
-	assert.ok(toggleRule, ".execution-summary-toggle rule must exist");
-	// 与 shadcn rounded-md 同档（--radius-md: 8px），不再用全圆 pill。
-	assert.match(toggleRule, /border-radius: var\(--radius-md\)/);
-	assert.doesNotMatch(toggleRule, /999px/);
-	// 参考 beUI AgentActivity：固定标题、统计徽章和独立展开反馈，避免长句挤成一条。
-	assert.match(summaryToggle, /execution-summary-title/);
-	assert.match(summaryToggle, /execution-summary-stats/);
-	assert.match(summaryToggle, /execution-summary-state/);
-	assert.match(toggleRule, /min-height: 32px/);
-	assert.match(css, /\.execution-summary-stat\.is-warning/);
-	assert.match(css, /\.execution-summary-stat\.is-danger/);
-	// 中间回复的统计图标＝对话气泡（语义是「回复消息」），不复用折叠头的 ListTree 树形图标
-	assert.match(summaryToggle, /interimCount[\s\S]{0,40}?icon: MessagesSquare/);
-	assert.doesNotMatch(summaryToggle, /interimCount[\s\S]{0,40}?icon: ListTree/);
+	const load = createTsSandbox({
+		stubs: {
+			react: React,
+			"../../agents/message-scroller-context": { MessageScrollerGeometryContext: React.createContext(null) },
+			"../../../i18n": { t: (key, args) => args?.summary ?? (args?.count ? key + ":" + args.count : key) },
+		},
+	});
+	const { buildProcessSummary } = load("src/renderer/src/components/session/timeline/segmentSummary.ts");
+	const { ProcessSummaryToggle } = load("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx");
+	const messages = ["running", "error", "done"].map((status) => ({ role: "tool", meta: { status, toolName: "read" } }));
+	const summary = buildProcessSummary([{ kind: "process-entry", entry: { kind: "tool-entry", group: { messages } } }], true);
+	const render = (data) => renderToStaticMarkup(React.createElement(ProcessSummaryToggle, { summary: data, expanded: false, onToggle() {} }));
+	const html = render(summary);
+	assert.match(html, /class="execution-summary-toggle[^"]*w-full[^"]*border-0[^"]*bg-transparent/);
+	assert.doesNotMatch(html, /rounded-/);
+	assert.equal(html.match(/h-px flex-1 bg-border-subtle/g)?.length, 1);
+	assert.match(html, /execution-summary-stats[^"]*flex-wrap/);
+	assert.match(html, /execution-summary-title[^"]*text-chat-row/, "摘要标题必须与下级组头同档（text-chat-row），不能比它小一档");
+	assert.ok(html.indexOf("execution-summary-title") < html.indexOf("h-px flex-1"));
+	assert.match(html, /animate-pideck-spin/);
+	assert.match(html, /timeline.processGroup.running.read/);
+	assert.match(html, /activity.executionToolCount:3/);
+	assert.match(html, /text-danger[^>]*>1tool.failedSuffix/);
+	const settled = render({ ...summary, activity: undefined, retryCount: 1, interimCount: 2 });
+	assert.doesNotMatch(settled, /animate-pideck-spin/);
+	assert.match(settled, /text-warning/);
+	assert.match(settled, /activity.executionInterimCount:2/);
+	assert.doesNotMatch(css, /\.execution-summary-toggle\s*\{/);
 });
 
 // Chain of Thought 步骤化：执行过程折叠详情里，思考与工具同为「步骤」——
@@ -88,15 +103,16 @@ test("execution fold renders thinking as collapsed CoT steps", () => {
 
 	const cards = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
 	assert.match(cards, /defaultExpanded\?: boolean/);
-	assert.match(cards, /useState\(props\.defaultExpanded \?\? false\)/);
+	assert.ok(cards.includes('expanded = props.defaultExpanded ?? false, setExpanded] = useReadingState("expanded", props.messageId)'));
 	assert.doesNotMatch(cards, /if \(props\.isStreaming\) setExpanded\(true\)/);
 	// 折叠预览与「思考了 Xs」同一行，不再落到下方虚线框
 	assert.match(cards, /!expanded && \(?/);
 	assert.match(cards, /<SingleLinePreview/);
 	assert.doesNotMatch(cards.slice(cards.indexOf("function ThinkingBlock")), /border-dashed border-border-subtle/);
 
-	// 汇总按钮带步骤图标（ListTree），呼应 Chain of Thought 头部
-	assert.match(summaryToggleSource, /<ListTree size=\{13\}/);
+	// 汇总按钮保留可展开箭头与 aria-expanded（横线摘要淡入、箭头承担折叠反馈）
+	assert.match(summaryToggleSource, /<ChevronRight/);
+	assert.match(summaryToggleSource, /aria-expanded=\{props\.expanded\}/);
 });
 
 // 阶段 0：历史 run 跳过重渲染。TurnRow 用自定义 memo 比较（sameAgentRunForRender

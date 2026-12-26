@@ -92,8 +92,8 @@ test("ConfigModal：发现行打开位置按 physicalScope 决定项目读边界
 
 test("版本穿线：resolver → discovery → 共享类型", () => {
 	const resolver = read("src/main/packageResourceResolver.ts");
-	assert.match(resolver, /version: readPackageVersion\(path\)/, "解析时必须就近读包版本");
-	assert.match(resolver, /export function readPackageVersion/, "版本读取需导出可单测");
+	assert.match(resolver, /version: await readPackageVersion\(path\)/, "解析时必须就近读包版本");
+	assert.match(resolver, /export async function readPackageVersion/, "版本读取需导出可单测");
 	const discovery = read("src/main/resourceDiscovery.ts");
 	assert.match(discovery, /version: resource\.version/, "发现链路必须透传版本");
 	const shared = read("src/shared/types/app.ts");

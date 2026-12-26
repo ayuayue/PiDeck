@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import { useAtomValue } from "jotai";
 import type { AppSettings } from "../../../../../shared/types";
+import { isLiteModeOverridden } from "../../../../../shared/liteMode";
 import { dshUiVisibilityFor } from "../../../../../shared/types/dshRuntime";
 import { normalizeTpsDisplayMode } from "../../../../../shared/tps";
 import { dshRuntimeStatusAtom } from "../../../atoms";
@@ -33,6 +34,7 @@ type SelectOption = { value: string; label: string; disabled?: boolean };
  */
 export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 	const { draft, updateDraft, isDirty } = props;
+	const liteLocked = (field: Parameters<typeof isLiteModeOverridden>[1]) => isLiteModeOverridden(draft, field);
 	// DSH runtime 安装态：runtime 不可用时 dsh 选项禁选，
 	// 否则用户能选到一个「保存成功但新建会话必失败」的后端。
 	const dshRuntimeStatus = useAtomValue(dshRuntimeStatusAtom);
@@ -197,7 +199,15 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 						</SelectContent>
 					</Select>
 				</SettingRow>
-				<SettingSwitchRow anchor="common-auto-session-title" title={t("settings.autoSessionTitle")} description={t("settings.autoSessionTitleDesc")} checked={draft.autoSessionTitle ?? false} dirty={isDirty("autoSessionTitle")} onChange={(checked) => updateDraft({ autoSessionTitle: checked })} />
+				<SettingSwitchRow
+					anchor="common-auto-session-title"
+					title={t("settings.autoSessionTitle")}
+					description={liteLocked("autoSessionTitle") ? t("settings.liteMode.locked") : t("settings.autoSessionTitleDesc")}
+					checked={draft.autoSessionTitle ?? false}
+					disabled={liteLocked("autoSessionTitle")}
+					dirty={isDirty("autoSessionTitle")}
+					onChange={(checked) => updateDraft({ autoSessionTitle: checked })}
+				/>
 				<SettingRow
 					anchor="common-tps-display-mode"
 					title={
@@ -367,12 +377,21 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 
 			{/* 闲置 Agent 内存优化：自动释放长时间闲置的 agent 进程，降低多会话内存占用 */}
 			<SettingsSection id="settings-section-common-idle-agent" title={t("settings.idleAgentSection")} description={t("settings.idleAgentSectionDesc")}>
-				<SettingSwitchRow anchor="common-idle-agent-auto-release" title={t("settings.idleAgentAutoRelease")} description={t("settings.idleAgentAutoReleaseDesc")} checked={draft.idleAgentAutoRelease ?? true} dirty={isDirty("idleAgentAutoRelease")} onChange={(checked) => updateDraft({ idleAgentAutoRelease: checked })} />
+				<SettingSwitchRow
+					anchor="common-idle-agent-auto-release"
+					title={t("settings.idleAgentAutoRelease")}
+					description={liteLocked("idleAgentAutoRelease") ? t("settings.liteMode.locked") : t("settings.idleAgentAutoReleaseDesc")}
+					checked={draft.idleAgentAutoRelease ?? true}
+					disabled={liteLocked("idleAgentAutoRelease")}
+					dirty={isDirty("idleAgentAutoRelease")}
+					onChange={(checked) => updateDraft({ idleAgentAutoRelease: checked })}
+				/>
 				<SettingSwitchRow
 					anchor="common-standby-runtime-enabled"
 					title={t("settings.standbyRuntimeEnabled")}
-					description={t("settings.standbyRuntimeEnabledDesc")}
+					description={liteLocked("standbyRuntimeEnabled") ? t("settings.liteMode.locked") : t("settings.standbyRuntimeEnabledDesc")}
 					checked={draft.standbyRuntimeEnabled ?? false}
+					disabled={liteLocked("standbyRuntimeEnabled")}
 					dirty={isDirty("standbyRuntimeEnabled")}
 					onChange={(checked) => updateDraft({ standbyRuntimeEnabled: checked })}
 				/>
@@ -394,6 +413,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 							step={1}
 							className="w-24"
 							value={String(draft.idleAgentKeepCount ?? 1)}
+							disabled={liteLocked("idleAgentKeepCount")}
 							onChange={(event) => {
 								const n = parseInt(event.target.value, 10);
 								updateDraft({ idleAgentKeepCount: Number.isFinite(n) ? n : 1 });
@@ -421,6 +441,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 							step={5}
 							className="w-24"
 							value={String(draft.idleAgentTimeoutMin ?? 5)}
+							disabled={liteLocked("idleAgentTimeoutMin")}
 							onChange={(event) => {
 								const n = parseInt(event.target.value, 10);
 								updateDraft({ idleAgentTimeoutMin: Number.isFinite(n) ? n : 5 });

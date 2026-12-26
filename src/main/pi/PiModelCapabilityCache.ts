@@ -18,7 +18,8 @@ export type PiCapabilityRpcClient = {
 /** The temporary no-session Pi process owned only while a hydration is active. */
 export type PiCapabilityProcess = {
 	start(sessionPath?: string, trustOverride?: "approve" | "no-approve", noSession?: boolean): Promise<PiCapabilityRpcClient>;
-	stop(): void;
+	/** 停止探针；可返回 Promise，退出路径 dispose() 会 await 它直到进程真正收尾。 */
+	stop(): void | Promise<void>;
 };
 
 /**
@@ -215,24 +216,40 @@ export class PiModelCapabilityCache {
 		}
 	}
 
-	dispose(): void {
+	async dispose(): Promise<void> {
 		if (this.disposed) return;
 		this.disposed = true;
 		this.generation += 1;
 		this.snapshot = null;
 		this.failedGeneration = null;
-		this.activeProcess?.stop();
+		const active = this.activeProcess;
 		this.activeProcess = null;
 		this.closeWatcher();
+		// 必须 await：旧实现只调同步 stop()（内部关 stdin 后靠 unref 定时器兜底强杀），
+		// 主进程退出路径不等待就会先退，定时器不触发，探针 node 进程留成孤儿。
+		await this.stopProcess(active);
 	}
 
 	private invalidateInternal(): number {
 		this.generation += 1;
 		this.snapshot = null;
 		this.failedGeneration = null;
-		this.activeProcess?.stop();
+		const active = this.activeProcess;
 		this.activeProcess = null;
+		// 刷新/失效路径保持同步返回；停止在后台收尾（探针很快自行退出）。
+		void this.stopProcess(active);
 		return this.generation;
+	}
+
+	private async stopProcess(proc: PiCapabilityProcess | null): Promise<void> {
+		if (!proc) return;
+		try {
+			await proc.stop();
+		} catch (error) {
+			this.warn("Pi capability probe stop failed", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	private startRefresh(generation: number, loadExtensions: boolean): Promise<PiModelCapabilitySnapshot | null> {
@@ -281,8 +298,8 @@ export class PiModelCapabilityCache {
 			// A newer generation has already stopped and replaced this probe. Only the
 			// current owner may stop it here, otherwise refresh races double-kill it.
 			if (this.activeProcess === process) {
-				process.stop();
 				this.activeProcess = null;
+				await this.stopProcess(process);
 			}
 		}
 	}

@@ -67,6 +67,8 @@ export function collectTelemetrySnapshot(deps: TelemetrySnapshotDeps): Telemetry
 		feature_web_service: settings.webServiceEnabled,
 		feature_cua: settings.cuaEnabled,
 		feature_standby: settings.standbyRuntimeEnabled ?? false,
+		// 极简模式是「一个开关压住常驻开销」的采用度信号，与各功能开关分开报
+		feature_lite_mode: settings.liteMode === true,
 		feature_wsl: settings.wslEnabled,
 		feature_desktop_proxy: settings.desktopProxyEnabled,
 		feature_pi_proxy: settings.piProxyEnabled,

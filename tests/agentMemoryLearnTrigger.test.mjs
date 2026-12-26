@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { Worker } from "node:worker_threads";
+import { databasePath } from "../resources/agent-memory/paths.mjs";
 import * as db from "../resources/agent-memory/db.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
@@ -46,6 +49,80 @@ function fixture(t, backend) {
 		},
 	};
 }
+
+/** 独立连接占写锁，只有主线程能按时跑定时器，学习才不必等满 SQLite 的 5 秒超时。 */
+function holdWriteLock(root) {
+	assert.ok(db.openDatabase(root).db);
+	const lock = new DatabaseSync(databasePath(root));
+	lock.exec("BEGIN IMMEDIATE");
+	const start = performance.now();
+	return new Promise((resolve) => {
+		setTimeout(() => {
+			lock.exec("ROLLBACK");
+			lock.close();
+			resolve(performance.now() - start);
+		}, 150);
+	});
+}
+
+test("索引争写锁时主线程仍可解锁，单飞覆盖快照阶段", async (t) => {
+	const { root, tab, sources, writeTurns } = fixture(t, "pi");
+	writeTurns(12);
+	const deps = { root, sources, complete: async () => "[]" };
+	const unlocked = holdWriteLock(root);
+	const first = runLearnerForAgent(deps, tab);
+	const second = await runLearnerForAgent(deps, tab);
+	const result = await first;
+	const delay = await unlocked;
+	assert.ok(delay < 2000, `索引阻塞主线程，解锁耗时 ${delay}ms`);
+	assert.equal(second.skipped, "already-running");
+	assert.equal(result.userTurns, 12);
+	assert.equal(result.ran, true);
+});
+
+test("模型返回后写入记忆争锁也不能阻塞主线程", async (t) => {
+	const { root, tab, sources, writeTurns } = fixture(t, "pi");
+	writeTurns(12);
+	let unlocked;
+	const complete = async () => {
+		unlocked = holdWriteLock(root);
+		return JSON.stringify([{ target: "memory", content: "本项目使用 npm" }]);
+	};
+	const result = await runLearnerForAgent({ root, sources, complete }, tab);
+	const delay = await unlocked;
+	assert.ok(delay < 2000, `落盘阻塞主线程，解锁耗时 ${delay}ms`);
+	assert.equal(result.added, 1);
+});
+
+test("快照线程抛错或无回包退出时不调用模型、不推水位，释放单飞后可重试", async (t) => {
+	const { root, tab, sources, writeTurns } = fixture(t, "pi");
+	writeTurns(12);
+	const failures = ["throw new Error('snapshot-failed')", "process.exit(0)", "process.exit(2)"];
+	class TestWorker extends Worker {
+		constructor(path, options) {
+			const failure = failures.shift();
+			super(failure ?? path, { ...options, eval: Boolean(failure) });
+		}
+	}
+	const learner = loadTsCommonJs("src/main/agentMemory/agentMemoryLearner.ts", { stubs: { "node:worker_threads": { Worker: TestWorker } } });
+	let calls = 0;
+	const warnings = [];
+	const deps = {
+		root,
+		sources,
+		logger: { warn: (_channel, _message, meta) => warnings.push(meta.error), info: () => {} },
+		complete: async () => {
+			calls += 1;
+			return "[]";
+		},
+	};
+	for (let i = 0; i < 3; i++) assert.equal((await learner.runLearnerForAgent(deps, tab)).skipped, "index-unavailable");
+	assert.equal(calls, 0);
+	assert.equal(warnings.length, 3);
+	assert.equal(readLearnState(root).sessions[tab.sessionId], undefined);
+	assert.equal((await learner.runLearnerForAgent(deps, tab)).ran, true);
+	assert.equal(calls, 1);
+});
 
 for (const backend of ["pi", "acp", "dsh"]) {
 	test(`${backend} 结算：按后端 ID 索引、catalog ID 选模型，每新增 12 轮学习且失败可重试`, async (t) => {

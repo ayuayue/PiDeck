@@ -4,6 +4,7 @@ import test from "node:test";
 
 // 第二批内存优化契约：消息图片按需解码 + agentId 维度 atomFamily 随退出释放
 const surface = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
+const messageImage = readFileSync("src/renderer/src/components/session/MessageImage.tsx", "utf8");
 const runtimeAtoms = readFileSync("src/renderer/src/atoms/runtime-atoms.ts", "utf8");
 const bridge = readFileSync("src/renderer/src/hooks/useSessionRuntimeBridge.ts", "utf8");
 
@@ -12,11 +13,16 @@ test("message images decode lazily via IntersectionObserver", () => {
 	// 流式加载，base64 根本不进消息对象——这是 246 MB OOM 事故的根本修复）；
 	// 内联 base64 的图（正在生成/发送）仍受按需解码约束：解码位图是内存大头，
 	// 视口外不设 src（不解码），进入视口（200px 提前量）才挂载；占位高度防滚动跳动。
-	assert.match(surface, /function MessageImage\(/);
-	assert.match(surface, /src=\{inView \? props\.src : undefined\}/);
-	assert.match(surface, /rootMargin: \"200px\"/);
-	assert.match(surface, /decoding=\"async\"/);
+	assert.match(messageImage, /export function MessageImage\(/);
+	assert.match(messageImage, /rootMargin: \"200px\"/);
+	assert.match(messageImage, /decoding=\"async\"/);
+	assert.match(surface, /import \{ MessageImage \} from "\.\/MessageImage";/);
 	assert.match(surface, /placeholderClass=\"min-h-24\"/);
+	// 未挂载 src / 加载失败时 alt 必须为空（否则 Chromium 画出破图图标 + 文字残骸）
+	assert.match(messageImage, /alt=\{showAlt \? props\.alt : \"\"\}/);
+	// 不再叠原生 loading="lazy"：IO 已负责按需挂载，叠加会让自定义协议图在虚拟行里不发起请求
+	assert.doesNotMatch(messageImage, /<img[^>]*loading=\"lazy\"/);
+	assert.doesNotMatch(surface, /<img[^>]*loading=\"lazy\"/);
 	// 回归守卫：图片源必须经 imageContentSrc 解析。手写 data:${mimeType};base64,${data}
 	// 会让 ref 形态的历史图渲染成 `base64,undefined`（不报错、只是白图，极难排查）。
 	assert.match(surface, /import \{ imageContentSrc \} from "\.\.\/\.\.\/\.\.\/\.\.\/shared\/imageContentSrc";/);

@@ -88,7 +88,10 @@ function timelineHarness(options = {}) {
 			"../../hooks/useSessionVisionBridgeExpected": { useSessionVisionBridgeExpected: () => false },
 			// ACP 历史恢复窗口期（输入框宿主判定）与滚动重定位无关：恒 false 即保持原语义，
 			// 不 stub 会去加载真实 hooks/useAcpRestoreHint → 真实 atoms 图（jotai atomWithStorage）。
-			"../../hooks/useAcpRestoreHint": { useAcpHistoryRestorePending: () => options.restorePending ?? false },
+			"../../hooks/useAcpRestoreHint": {
+				useAcpHistoryRestorePending: () => options.restorePending ?? false,
+				useAcpRestoreHint: () => (options.restorePending ? { kind: "restore", toolName: "CodeBuddy", activating: true } : undefined),
+			},
 			// 收藏入口（useFavorites）会牵进 favorites-atoms → 真实 atoms 图（jotai atom），
 			// 与滚动重定位无关，这里只保留时间线读取的两个成员。
 			"../../hooks/useFavorites": { useFavorites: () => ({ favoritedMessageKeys: new Set(), toggleMessageFavorite: () => {} }) },
@@ -126,6 +129,17 @@ function timelineHarness(options = {}) {
 			"lucide-react": {},
 			"./timelineFailureNotice": { reduceFailureNoticePass: ({ state }) => ({ state, toasts: [] }) },
 			"./SessionStartSurface": { SessionStartSurface: "session-start-surface" },
+			"./SessionTimelineOpeningState": {
+				SessionTimelineOpeningState: function SessionTimelineOpeningState() {
+					return null;
+				},
+				SessionAcpRestoreLoading: function SessionAcpRestoreLoading() {
+					return null;
+				},
+				SessionReplyLoading: function SessionReplyLoading() {
+					return null;
+				},
+			},
 			"./NotifyMessageCard": {},
 			"../agents/message-scroller": {},
 		},
@@ -174,14 +188,17 @@ function nodes(tree, predicate) {
 }
 
 for (const backend of ["acp", "pi", "dsh"])
-	test(`${backend} empty opening stays in the transcript and stops on a terminal runtime`, () => {
+	test(`${backend} empty view keeps responding status out of the timeline after terminal runtime`, () => {
 		const h = timelineHarness({ messages: [], runtime: { agentId: "", status: "starting" }, restorePending: backend === "acp", record: { backend } });
 		try {
 			let tree = h.render();
 			const opening = nodes(tree, (node) => node.type?.name === "SessionTimelineOpeningState");
-			assert.equal(opening.length, 1);
-			assert.equal(nodes(opening, (node) => node.type === "responding-indicator")[0].props.isStarting, true);
-			assert.equal(opening[0].props.loading, false);
+			const startSurface = nodes(tree, (node) => node.type === "session-start-surface");
+			// ACP 历史重放期间不挂起始页；pi/dsh 正常空态仍有起始页。两处都不自行占有响应状态。
+			assert.equal(opening.length, 0);
+			assert.equal(startSurface.length, backend === "acp" ? 0 : 1);
+			if (backend !== "acp") assert.ok(startSurface[0].props.sessionTimeline);
+			assert.equal(nodes(tree, (node) => node.type === "responding-indicator").length, 0, "时间线不能重复渲染响应状态");
 			for (const status of ["error", "closed", "detached", "idle"]) {
 				h.setRuntime({ agentId: "", status });
 				tree = h.render();
@@ -192,12 +209,12 @@ for (const backend of ["acp", "pi", "dsh"])
 		}
 	});
 
-test("loading history has one opening surface, while warm history keeps status after messages", () => {
+test("loading history has one opening surface, while warm history has no empty opening surface", () => {
 	for (const options of [{ messages: [], loadStatus: "loading" }, {}]) {
 		const h = timelineHarness({ ...options, runtime: { agentId: "agent", status: "starting", activity: { phase: "initializing", totalStartedAt: 1, phaseStartedAt: 1 } } });
 		try {
 			const tree = h.render();
-			assert.equal(nodes(tree, (node) => node.type === "responding-indicator").length, 1);
+			assert.equal(nodes(tree, (node) => node.type === "responding-indicator").length, 0);
 			const opening = nodes(tree, (node) => node.type?.name === "SessionTimelineOpeningState");
 			assert.equal(opening.length, options.loadStatus ? 1 : 0);
 		} finally {

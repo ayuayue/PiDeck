@@ -230,7 +230,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 
 			{/* Token 鉴权开关 */}
 			<SettingSwitchRow anchor="web-use-token-auth" title={t("settings.webUseTokenAuth")} description={t("settings.webUseTokenAuthDesc")} checked={draft.webServiceRequiresAuth} onChange={(checked) => updateDraft({ webServiceRequiresAuth: checked })} />
-			{!draft.webServiceRequiresAuth && isPublicBindHost(draft.webServiceHost) && <p className="-mt-1.5 ml-1 text-caption text-warning">{t("settings.webAuthOffWarning")}</p>}
+			{!draft.webServiceRequiresAuth && isPublicBindHost(draft.webServiceHost) && <p className="-mt-1 ml-1 text-caption text-warning">{t("settings.webAuthOffWarning")}</p>}
 			{draft.webServiceRequiresAuth && webStatus?.running && (
 				<div className="ml-1 mt-1">
 					<SettingBox>

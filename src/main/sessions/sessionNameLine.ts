@@ -32,6 +32,44 @@ export function isLegacySessionNameLine(line: string): boolean {
 	}
 }
 
+/** omp 的标题头行：`{type:"title", title}`。它不是旧版私有行，但写在 session 头之前时 pi 会拒载。 */
+export function isOmpTitleLine(line: string): boolean {
+	try {
+		const parsed = JSON.parse(line) as Record<string, unknown>;
+		return parsed.type === "title" && typeof parsed.title === "string";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * 把 session 头之前的 omp title 行挪到第一条 type:session 之后。
+ * pi 只认「第一条可解析记录是 session」；omp 把 title 写在最前，用 pi 打开会被拒。
+ * 标题内容原样保留，omp 再打开仍能读到。没有 title 前缀或找不到 session 头时返回 null。
+ */
+export function moveLeadingOmpTitleAfterSession(raw: string): string | null {
+	const lines = raw.split(/\r?\n/);
+	const leading: string[] = [];
+	let index = 0;
+	while (index < lines.length && lines[index].trim() === "") index += 1;
+	while (index < lines.length && isOmpTitleLine(lines[index].trim())) {
+		leading.push(lines[index].trim());
+		index += 1;
+		while (index < lines.length && lines[index].trim() === "") index += 1;
+	}
+	if (leading.length === 0 || index >= lines.length) return null;
+	let sessionLine: string | undefined;
+	try {
+		const parsed = JSON.parse(lines[index]) as Record<string, unknown>;
+		if (parsed.type === "session" && typeof parsed.id === "string") sessionLine = lines[index].trim();
+	} catch {
+		return null;
+	}
+	if (!sessionLine) return null;
+	const rest = lines.slice(index + 1).filter((line) => line.trim() !== "");
+	return `${[sessionLine, ...leading, ...rest].join("\n")}\n`;
+}
+
 /**
  * 检测「首行被写成 <任意前缀>.jsonl{JSON} 粘连」的损坏模式，返回剥离后的首行 JSON，否则 null。
  *
@@ -94,6 +132,8 @@ export type SessionScanMessage = {
 export type SessionScanLine = {
 	type?: string;
 	customType?: string;
+	/** omp 的 type:title 头行字段。 */
+	title?: string;
 	/** fork/clone 产物判定用：复制来的父历史行时间戳必然早于本文件头。 */
 	timestamp?: string;
 	name?: string;
@@ -261,6 +301,7 @@ export type SessionTitleInference = {
 export function inferSessionTitleFromLines(lines: readonly string[], extractText: (content: unknown) => string = extractTextFromContent): SessionTitleInference {
 	const forkBoundary = readForkHistoryBoundary(lines);
 	let latestSessionInfoName: string | undefined;
+	let ompTitle: string | undefined;
 	let copiedParentInfoName: string | undefined;
 	let name: string | undefined;
 	let firstUserText = "";
@@ -278,6 +319,11 @@ export function inferSessionTitleFromLines(lines: readonly string[], extractText
 		}
 		if (!isSessionScanLine(parsed)) continue;
 		const entry = parsed;
+		// omp 把标题写在独立的 type:title 头行（{type, v, title, updatedAt, pad}）。后写的覆盖先写的。
+		if (entry.type === "title" && typeof entry.title === "string") {
+			ompTitle = entry.title;
+			continue;
+		}
 		if (entry.type === "session_info") {
 			// Forked sessions may contain an older copied name; only the latest marker is authoritative.
 			const candidate = typeof entry.name === "string" ? entry.name : entry.data?.name;
@@ -317,7 +363,7 @@ export function inferSessionTitleFromLines(lines: readonly string[], extractText
 	// 此时它不再能作为 session_info 标题使用。
 	// 弱候选的次序仍是「本文件 session_info 名 > 复制来的父会话名 > 其它字段名」：
 	// 复制来的父名虽然不能当权威名，但作为显示兜底仍比首条消息更像会话名。
-	const authoritativeInfoName = cleanSessionTitleCandidate(latestSessionInfoName);
+	const authoritativeInfoName = cleanSessionTitleCandidate(ompTitle) || cleanSessionTitleCandidate(latestSessionInfoName);
 	// 旧版私有 sessionName 行（无 type）与 header/session 名字字段仍按历史上「名字即权威」处理：
 	// dev 的 fork 降级只针对**复制来的父会话 session_info**（它不会进入 name），不能顺手改变
 	// 旧数据的 catalog 所有权语义（#266 存量自愈依赖 fromSessionInfo）。

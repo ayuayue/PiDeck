@@ -75,13 +75,13 @@ import { isMainWindowFocused } from "./notifications/alertFocusGate";
 import { resolveNotificationLogoUri } from "./notifications/notificationToast";
 import { notifyAutomationRunFinished } from "./notifications/automationToast";
 import { createNotificationActivation, type AgentToastDeps } from "./notifications/agentToast";
-import { configureWindowsToastHost, consumeToastHostReveal, stopWindowsToastHost } from "./notifications/windowsToastHost";
+import { configureWindowsToastHost, stopWindowsToastHost } from "./notifications/windowsToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
 import type { DataEnvMode } from "../shared/types/dataEnv";
 import { applyTrayLogoStyle, applyWindowLogoStyle } from "./appWindowLogo";
-import { registerTaskbarIdentityAumid, resolveAppUserModelId, syncTaskbarShortcutIcon } from "./appTaskbarIdentity";
+import { ownsTaskbarShortcutIdentity, registerTaskbarIdentityAumid, resolveAppUserModelId, syncTaskbarShortcutIcon } from "./appTaskbarIdentity";
 
 // 构建标记：npm run dist:*:dev 打包时由 vite define 注入 true（构建期替换，非运行时环境变量）。
 declare const __PIDECK_DEV_BUILD__: boolean;
@@ -203,9 +203,8 @@ app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 if (process.platform === "win32") {
 	const appUserModelId = resolveAppUserModelId({ isDevBuild, devUserDataDirName, devGitBranch });
 	app.setAppUserModelId(appUserModelId);
-	// dev 通道（未打包与 dev 安装包）与未打包 Electron 共用 AUMID，foreground toast 可能被开始菜单里
-	// 目标为裸 electron.exe 的 Electron.lnk 接走；dev 通道保留 Electron 自带 protocol 深链唤回。
-	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null), isDevBuild);
+	// 所有通道都在进程外弹通知。Dev 与裸 Electron 共用身份，快捷方式未确认归属时保留协议点击。
+	configureWindowsToastHost(appUserModelId, () => app.isPackaged && (!isDevBuild || ownsTaskbarShortcutIdentity()));
 	// 任务栏按钮的身份（图标）靠更新「开始菜单里目标为本程序」的快捷方式，登记 AUMID 供其匹配，
 	// 见 appTaskbarIdentity.ts（注册表 DisplayName/IconUri 只作用于通知，别往那条路上走）。
 	registerTaskbarIdentityAumid(appUserModelId);
@@ -369,6 +368,7 @@ import { SessionCatalog, canAttachRuntimeMetadata } from "./sessions/SessionCata
 import { waitForSessionRunEnd } from "./sessions/sessionRunWaiter";
 import { aggregateDshProxyMode, buildHostProxyEnvPatch, resolveAcpProxySettings, resolveDshHostProxyMode, resolveEffectiveSessionProxyMode } from "./sessions/sessionProxyPolicy";
 import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "./sessions/SessionRuntimeCoordinator";
+import { attachRuntimeEventBacklogEmitter, runtimeEventBacklog } from "./sessions/runtimeEventBacklog";
 import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "./sessions/runtime/activationRuntimeEvents";
 import { emitReplacementSnapshot } from "./sessions/runtime/replacementRuntimeSnapshot";
 import { migrateMergedSessionPinnedIds } from "./sessions/sessionPinnedIdsMigration";
@@ -393,6 +393,7 @@ import { CursorSessionImporter } from "./sessions/CursorSessionImporter";
 import { KimiSessionImporter } from "./sessions/KimiSessionImporter";
 import { KimiWorkSessionImporter } from "./sessions/KimiWorkSessionImporter";
 import { MinimaxSessionImporter } from "./sessions/MinimaxSessionImporter";
+import { DoubaoWorkSessionImporter } from "./sessions/DoubaoWorkSessionImporter";
 import { DirectorySessionImporter } from "./sessions/DirectorySessionImporter";
 import { normalizeSessionPathKey } from "./sessions/directorySessionImport";
 import { SettingsStore } from "./settings/SettingsStore";
@@ -594,7 +595,8 @@ import { registerEditorsIpc } from "./ipc/editorsIpc";
 import { registerPiAuthIpc } from "./ipc/piAuthIpc";
 import { registerEnhanceIpc } from "./ipc/enhanceIpc";
 import { registerPromptSuggestionIpc } from "./ipc/promptSuggestionIpc";
-import { detectExternalEditors, listConfiguredExternalEditors, mergeDetectedExternalEditors, openProjectInEditor, validateExternalEditorCommand } from "./editors/EditorDetector";
+import { listConfiguredExternalEditors, openProjectInEditor, validateExternalEditorCommand } from "./editors/EditorDetector";
+import { runExternalEditorAutoDetection } from "./editors/ExternalEditorAutoDetection";
 import { FeishuBridge, type SessionRuntimeBindingGateway } from "./feishu/FeishuBridge";
 import { feishuT, normalizeFeishuLocale, type FeishuLocale } from "./feishu/FeishuI18n";
 import { wantsFeishuDoc } from "./feishu/docActions";
@@ -780,6 +782,8 @@ let kimiSessionImporter: KimiSessionImporter;
 let kimiWorkSessionImporter: KimiWorkSessionImporter;
 /** MinimaxCode（CLI）会话导入；数据目录固定 ~/.minimax，无探测链。 */
 let minimaxSessionImporter: MinimaxSessionImporter;
+/** 豆包工作（DoubaoWork）会话导入；数据目录固定在应用 User Data 下。 */
+let doubaoWorkSessionImporter: DoubaoWorkSessionImporter;
 /** 外置目录会话导入（项目目录移动/改名后找回历史）；只建 catalog 引用，不复制文件。 */
 let directorySessionImporter: DirectorySessionImporter;
 let settingsStore: SettingsStore;
@@ -1344,7 +1348,7 @@ function setupLinkedSessions(): void {
 
 function emitSessionRuntimeEvent(agentId: string, sourceChannel: string, payload: unknown): boolean {
 	const runtimeBinding = sessionRuntimeCoordinator.getRuntimeBinding(agentId);
-	if (!runtimeBinding) return false;
+	if (!runtimeBinding) return runtimeEventBacklog.buffer(agentId, sourceChannel, payload);
 	const event: SessionRuntimeEvent = {
 		kind: "event",
 		sessionId: runtimeBinding.sessionId,
@@ -1396,6 +1400,8 @@ function emitSessionRuntimeEvent(agentId: string, sourceChannel: string, payload
 	return true;
 }
 
+// #775：bind() 建立绑定后把缓冲的无绑定事件按新绑定重投。
+attachRuntimeEventBacklogEmitter((agentId, sourceChannel, payload) => emitSessionRuntimeEvent(agentId, sourceChannel, payload));
 function emitSessionRuntimeDetach(binding: SessionRuntimeBinding): void {
 	sendSessionRuntimeEnvelope({
 		kind: "detach",
@@ -2273,11 +2279,6 @@ function trackMainWindowVisualIntent(window: BrowserWindow): void {
  */
 function revealMainWindow(window: BrowserWindow): void {
 	if (window.isDestroyed()) return;
-	// 宿主已前置时不打断系统动画；窗口重建或仍隐藏时不能吞掉唤回请求。
-	if (process.platform === "win32" && consumeToastHostReveal() && !window.isMinimized() && window.isVisible()) {
-		if (typeof window.setSkipTaskbar === "function") window.setSkipTaskbar(false);
-		return;
-	}
 	const plan = planMainWindowReveal(mainWindowVisualIntent, { minimized: window.isMinimized(), maximized: window.isMaximized(), fullscreen: window.isFullScreen() }, { e2e: isE2E });
 	if (plan.restore) window.restore();
 	if (typeof window.setSkipTaskbar === "function") {
@@ -3165,6 +3166,7 @@ function registerIpc() {
 		kimiWorkSessionImporter,
 		mainCopy: mainCopy as (key: string, params?: Record<string, string | number>) => string,
 		minimaxSessionImporter,
+		doubaoWorkSessionImporter,
 		notifyCatalogRefreshed,
 		openCodeSessionImporter,
 		projectPathsForContentSearch,
@@ -3342,6 +3344,7 @@ function registerIpc() {
 		gitService,
 		mainCopy,
 		getMainWindow: () => mainWindow,
+		getBrowserAgentService: () => browserAgentService,
 		openExternalUrl,
 		piModelCapabilityCache,
 		piResourcePool,
@@ -3414,17 +3417,6 @@ function sendTelemetryHeartbeat() {
 	void telemetry.sendHeartbeat().catch(() => undefined);
 }
 
-async function detectExternalEditorsOnFirstLaunch() {
-	const current = settingsStore.get().externalEditors;
-	if (Object.values(current).some((editor) => editor.command)) return;
-	const detected = await detectExternalEditors();
-	if (detected.length === 0) return;
-	await settingsStore.update({
-		externalEditors: mergeDetectedExternalEditors(current, detected),
-	});
-	void appLogger.info("editor", "External editors detected on first launch", { count: detected.length });
-}
-
 // 换肤背景图/宠物雪碧图/声音提醒/生图历史图片协议：自定义 scheme 必须在 ready 前注册特权声明（secure 以便渲染层 CSS/图片/音频引用）
 protocol.registerSchemesAsPrivileged([
 	{ scheme: "pideck-plugin", privileges: { secure: true, standard: true, supportFetchAPI: true, corsEnabled: false } },
@@ -3475,6 +3467,7 @@ app
 			kimiSessionImporter,
 			kimiWorkSessionImporter,
 			minimaxSessionImporter,
+			doubaoWorkSessionImporter,
 			directorySessionImporter,
 			settingsStore,
 			securityStore,
@@ -4708,8 +4701,8 @@ app
 			pendingFocusTarget = null;
 			return target;
 		});
-		void detectExternalEditorsOnFirstLaunch().catch((error) => {
-			void appLogger.warn("editor", "External editor first launch detection failed", error);
+		void runExternalEditorAutoDetection({ settingsStore, appLogger }).catch((error) => {
+			void appLogger.warn("editor", "External editor auto-detection failed", error);
 		});
 
 		// 桌面宠物系统：新增模块，默认关闭（petEnabled=false），不触碰现有 IPC 与主窗逻辑
@@ -4752,8 +4745,7 @@ app
 		// `pideck-cua` MCP（主进程内 StreamableHTTP 端点）调用。默认关闭（cuaEnabled=false）：
 		// 只有开启时才监听本地端点并写入 ~/.pi/agent/mcp.json，关闭时零副作用（不监听、不改 pi 配置）。
 		// 真实输入注入另有「每次操作审批门 + 全局/会话杀开关」双重兜底（见 cua/CuaGate.ts）。
-		// 浏览器 Agent：主进程 CDP 驱动内置 webview 的 browser_* 工具。
-		// 与 CUA 共用同一个 MCP host 与 mcp.json 条目，但开关、审批门、autoApprove 独立；
+		// 浏览器 Agent：主进程 CDP 驱动内置 webview 的 browser_* 工具；与 CUA 共用 MCP host 入口，但开关、审批门、autoApprove 独立，
 		// 默认关闭，页面内容按不可信数据处理（docs/archive/plans/browser-agent-plan.md）。
 		browserAgentService = new BrowserAgentService({
 			listAllWebContents: () => webContents.getAllWebContents(),

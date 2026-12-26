@@ -10,6 +10,53 @@ export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<Sessio
 	const activeMessagePositionById = new Map(activeMessageEntries.map((entry, position) => [entry.id, position]));
 	return { activeMessageEntries, activeMessagePositionById };
 }
+
+// 只索引边界，不缓存正文。一个回复可有多个被中间正文分开的过程组。
+type Reply = { id: string; finished: boolean };
+type ProcessSpan = { start: number; reply: Reply; id: string };
+const processSpans = new WeakMap<SessionDisplayEntry[], ProcessSpan[]>();
+
+function spansOf(entries: SessionDisplayEntry[]) {
+	const cached = processSpans.get(entries);
+	if (cached) return cached;
+	const ranges: ProcessSpan[] = [];
+	let reply: Reply | undefined;
+	let startGroup = true;
+	for (const [start, entry] of entries.entries()) {
+		if (entry.role === "user") reply = undefined;
+		if (entry.role !== "assistant" && entry.role !== "toolResult") continue;
+		if (!reply || reply.finished) {
+			reply = { id: entry.id, finished: false };
+			startGroup = true;
+		}
+		// 消息自带的思考仍属于前组，正文之后的工具才开启下一组。
+		if (startGroup) ranges.push({ start, reply, id: entry.id });
+		startGroup = entry.processBoundary === "text";
+		if (entry.processBoundary === "stop") reply.finished = true;
+	}
+	processSpans.set(entries, ranges);
+	return ranges;
+}
+
+export function identifyReplies(index: Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById">, messages: ChatMessage[]) {
+	const ranges = spansOf(index.activeMessageEntries);
+	// 历史投影会插入卡片、合并工具，不能按渲染行号回推文件位置。
+	return messages.map((message) => {
+		if (message.role !== "assistant" && message.role !== "tool") return message;
+		const id = message.meta?.entryId;
+		const pos = typeof id === "string" ? index.activeMessagePositionById.get(id) : undefined;
+		if (pos === undefined) return message;
+		let low = 0,
+			high = ranges.length;
+		while (low < high) {
+			const mid = (low + high) >>> 1;
+			if (ranges[mid].start <= pos) low = mid + 1;
+			else high = mid;
+		}
+		const span = ranges[low - 1];
+		return span ? { ...message, meta: { ...message.meta, historyReplyId: span.reply.id, historyReplyFinished: span.reply.finished, historyGroupId: span.id } } : message;
+	});
+}
 /**
  * 三个「显示读」入口与轮次页预取：整分支读取、加载窗口、轮次分页。
  *
@@ -44,14 +91,59 @@ export type SessionDisplayPagingHost = {
 
 export class SessionDisplayPaging {
 	private static readonly MAX_FORWARD_PAGE_BYTES = 4 * 1024 * 1024;
+	private static readonly FORWARD_SCROLL_BYTES = 4 * 1024 * 1024;
+	private static readonly FORWARD_SCROLL_ENTRIES = 4096;
 	/** 轮次分页预取缓存上限（页数）。 */
-	private static readonly PREFETCH_CACHE_LIMIT = 2;
+	private static readonly PREFETCH_CACHE_LIMIT = 3;
 	/**
 	 * 轮次分页预取缓存（2026-09 上滚丝滑）：disk 路径翻页时在后台读取下一页
 	 * 并暂存（键含文件版本/游标/页大小，pi 追加消息后自动失效），用户继续上滚时
 	 * 命中缓存免磁盘 IO。只在「上一页已返回且还有下一页」时预取一页，不连锁递归。
 	 */
 	private readonly prefetchCache = new Map<string, SessionMessagePage>();
+	private readonly forwardPrefetch = new Map<string, Promise<SessionMessagePage>>();
+
+	private forwardPageEnd(index: SessionDisplayIndex, start: number, count: number): number {
+		const entries = index.activeMessageEntries;
+		const turns = turnIndex(entries);
+		const startRank = turns.rankBefore(start + 1);
+		const maxEntries = Math.min(this.host.maxPageWindowEntries, SessionDisplayPaging.FORWARD_SCROLL_ENTRIES);
+		let end = start;
+		let bytes = 0;
+		let loadedEntries = 0;
+
+		for (let offset = 0; offset < count; offset++) {
+			const turnEnd = turns.at(startRank + offset + 1);
+			if (turnEnd <= end) continue;
+			let turnBytes = 0;
+			for (let position = end; position < turnEnd; position++) turnBytes += entries[position].byteLength;
+			const turnEntries = turnEnd - end;
+			// Keep a turn atomic: admit at least one whole turn, then stop before the next
+			// turn would exceed either budget. No cursor may strand the rest of a tool round.
+			if (end > start && (bytes + turnBytes > SessionDisplayPaging.FORWARD_SCROLL_BYTES || loadedEntries + turnEntries > maxEntries)) break;
+			end = turnEnd;
+			bytes += turnBytes;
+			loadedEntries += turnEntries;
+		}
+		return end;
+	}
+
+	private getForwardPage(sessionPath: string, index: SessionDisplayIndex, agentId: string, start: number, count: number, rendererTypes: readonly string[]): Promise<SessionMessagePage> {
+		// Index version and viewer identity are both part of the projection key.
+		const key = JSON.stringify([sessionPath, index.mtimeMs, index.size, agentId, start, count, rendererTypes]);
+		const cached = this.forwardPrefetch.get(key);
+		if (cached) return cached;
+		const read = this.readRange(index, agentId, start, this.forwardPageEnd(index, start, count), rendererTypes);
+		this.forwardPrefetch.set(key, read);
+		if (this.forwardPrefetch.size > 4) {
+			const oldest = this.forwardPrefetch.keys().next().value;
+			if (oldest !== undefined) this.forwardPrefetch.delete(oldest);
+		}
+		void read.catch(() => {
+			if (this.forwardPrefetch.get(key) === read) this.forwardPrefetch.delete(key);
+		});
+		return read;
+	}
 
 	/** 稳定的卡片 id 表示原始消息之间的边界，不占消息索引位置。 */
 	private resolveMessageBoundary(index: SessionDisplayIndex, id: string, after: boolean): number | undefined {
@@ -72,7 +164,15 @@ export class SessionDisplayPaging {
 		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, { start, end, isTailWindow: end >= total, entryRendererTypes });
 		const projected = this.host.cards.applyCustomMessageCards(messages, cards, entries, start, index.hasCompaction ? this.host.cards.resolveCompactionInsertOffset(index) : undefined);
 		const nextAfterEntryId = end > start && end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
-		return { messages: applySessionContextEdits(projected, index.contextEdits), total, nextBefore: start > 0 ? start : null, nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+		return {
+			messages: identifyReplies(index, applySessionContextEdits(projected, index.contextEdits)),
+			total,
+			nextBefore: start > 0 ? start : null,
+			nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined,
+			...(nextAfterEntryId ? { nextAfterEntryId } : {}),
+			indexVersion: `${index.mtimeMs}:${index.size}`,
+			...index.metadata,
+		};
 	}
 
 	constructor(private readonly host: SessionDisplayPagingHost) {}
@@ -218,7 +318,7 @@ export class SessionDisplayPaging {
 		});
 		const messages = this.host.convertMessages(agentId, finalRaw, roleMessageEntryIds(entries));
 		return {
-			messages: this.host.cards.applyCustomMessageCards(messages, cards, entries, windowStart, this.host.cards.resolveCompactionInsertOffset(index)),
+			messages: identifyReplies(index, this.host.cards.applyCustomMessageCards(messages, cards, entries, windowStart, this.host.cards.resolveCompactionInsertOffset(index))),
 			total,
 			windowStart,
 		};
@@ -243,17 +343,17 @@ export class SessionDisplayPaging {
 			const start = this.resolveMessageBoundary(index, options.afterEntryId, true);
 			if (start === undefined) return { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
-			const turns = turnIndex(index.activeMessageEntries);
-			const turnEnd = turns.at(turns.rankBefore(start + 1) + boundedTurnCount);
-			const entryEnd = Math.min(turnEnd, start + this.host.maxPageWindowEntries);
-			let end = start + 1;
-			let bytes = index.activeMessageEntries[start].byteLength;
-			while (end < entryEnd) {
-				bytes += index.activeMessageEntries[end].byteLength;
-				if (bytes > SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) break;
-				end += 1;
+			const rendererTypes = options.entryRendererTypes ?? [];
+			const read = this.getForwardPage(sessionPath, index, agentId, start, boundedTurnCount, rendererTypes);
+			// The stable index tells us the exact next bounds without waiting for
+			// projection. Keep only a bounded look-ahead, with no recursive enqueue.
+			let next = start;
+			for (let depth = 0; depth < 2; depth++) {
+				next = this.forwardPageEnd(index, next, boundedTurnCount);
+				if (next >= total) break;
+				void this.getForwardPage(sessionPath, index, agentId, next, boundedTurnCount, rendererTypes);
 			}
-			return this.readRange(index, agentId, start, end, options.entryRendererTypes ?? []);
+			return read;
 		}
 		// 目标优先，超出预算的回答由稳定的消息游标续读。
 		if (options?.includeBeforeEntry && targetPosition !== undefined && targetPosition < total) {

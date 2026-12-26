@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { initialAcpProjection, projectAcpSessionUpdate, settleAcpTurn, appendAcpUserPrompt, rollbackAcpUserPrompt, acpPromptBlocks, ACP_TOOL_RESULT_MAX_CHARS } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
+const { initialAcpProjection, projectAcpSessionUpdate, settleAcpTurn, appendAcpUserPrompt, rollbackAcpUserPrompt, acpPromptBlocks, ACP_TOOL_RESULT_MAX_CHARS, upsertAcpRetryStatus, settleAcpRetrySuccess } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
 
 const AGENT = "agent-1";
 
@@ -659,4 +659,26 @@ test("user_message_chunk respects protocol messageId and preserves path/image-co
 	assert.equal(slashWithImage.messages.length, 1);
 	assert.equal(slashWithImage.messages[0].text, "/review 这张图");
 	assert.equal(slashWithImage.messages[0].images?.[0].mimeType, "image/png");
+});
+
+test("重试尝试产出首帧即把进行中的重试卡收口为成功", () => {
+	let state = upsertAcpRetryStatus(initialAcpProjection(), { agentId: AGENT, status: "running", attempt: 2, maxAttempts: 2, delayMs: 2000, errorMessage: "network: read ECONNRESET" });
+	assert.equal(state.messages[0].meta.status, "running");
+	const cardId = state.messages[0].id;
+
+	state = settleAcpRetrySuccess(state, AGENT);
+	assert.equal(state.messages.length, 1, "原地改写同一张卡，不新建");
+	assert.equal(state.messages[0].id, cardId);
+	assert.equal(state.messages[0].meta.status, "success");
+	assert.equal(state.messages[0].meta.i18nKey, "diagnostic.retrySucceeded");
+	assert.equal(state.messages[0].meta.attempt, 2);
+	assert.equal(state.messages[0].meta.maxAttempts, 2);
+	assert.equal(state.messages[0].meta.delayMs, 0, "成功态不再倒计时");
+	assert.match(state.messages[0].text, /^自动重试成功/);
+
+	// 已收口后再调用不改写（幂等）
+	assert.equal(settleAcpRetrySuccess(state, AGENT), state);
+	// 无进行中重试卡时不动消息
+	const plain = initialAcpProjection();
+	assert.equal(settleAcpRetrySuccess(plain, AGENT), plain);
 });

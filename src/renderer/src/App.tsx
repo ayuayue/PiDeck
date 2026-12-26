@@ -123,7 +123,7 @@ import {
 	replaceProjectInventoryAtom,
 	dropSessionRuntimesAtom,
 	replaceProjectSessionsAtom,
-	sessionStatusInSidebarAtom,
+	sessionStatusOverviewOnlyAtom,
 	sessionRecordByIdAtomFamily,
 	sessionRecordsByProjectIdAtomFamily,
 	sessionIdByRuntimeAgentIdAtomFamily,
@@ -157,6 +157,8 @@ import { useDshRuntimeMigrationNotice } from "./hooks/useDshRuntimeMigrationNoti
 import { useDshRuntimeInstallProgressSync } from "./hooks/useDshRuntimeInstallProgressSync";
 import { useWorktreeActions } from "./hooks/useWorktreeActions";
 import { ChatSessionPane } from "./components/session/ChatSessionPane";
+import { RemoteSessionPane } from "./components/session/RemoteSessionPane";
+import { remoteSessionViewAtom } from "./components/sidebar/remoteSessionView";
 import { SoloSessionPane } from "./components/session/SoloSessionPane";
 import { shouldAnimateSessionPaneSwitch } from "./components/session/sessionPaneSwitchMotion";
 import { SessionSplitStage } from "./components/session/SessionSplitStage";
@@ -188,7 +190,7 @@ import { usePiEnvironmentGuide } from "./hooks/usePiEnvironmentGuide";
 import { navigateTo } from "./components/app/BrowserPanel";
 import { BrowserLinkContext } from "./components/app/BrowserLinkContext";
 import { createDefaultAppSettings } from "../../shared/types";
-import { parseSessionStatusPlacement, placementShowsSidebarPanel } from "../../shared/sessionStatusPlacement";
+import { parseSessionStatusPlacement, placementOnlyInOverview } from "../../shared/sessionStatusPlacement";
 import type {
 	AgentRuntimeState,
 	AgentTab,
@@ -426,13 +428,13 @@ export function App() {
 	});
 	const drawer = workspace.drawer;
 	const drawerCollapsed = workspace.drawerCollapsed;
-	// 右侧栏总开关：已打开则关闭，否则打开 files（默认关闭，手动打开）
+	// 右侧栏总开关：已打开则关闭，否则打开 overview（默认关闭，手动打开）
 	const toggleRightDrawer = useCallback(() => {
 		if (workspace.drawer) {
 			workspace.closeDrawer();
 			return;
 		}
-		workspace.openDrawer("files");
+		workspace.openDrawer("overview");
 	}, [workspace]);
 	const browserFullscreen = workspace.browserFullscreen;
 	const externalEditors = workspace.externalEditors;
@@ -552,12 +554,14 @@ export function App() {
 		importKimiWorkSessionsApi: api.kimiWorkSessions.import,
 		scanMinimaxSessions: api.minimaxSessions.scan,
 		importMinimaxSessionsApi: api.minimaxSessions.import,
+		scanDoubaoWorkSessions: api.doubaoworkSessions.scan,
+		importDoubaoWorkSessionsApi: api.doubaoworkSessions.import,
 		getSettings: api.settings.get,
 		updateSettings: api.settings.update,
 		t,
 	});
 	// 这里只取侧栏/空态要用的打开命令；弹窗本身挂在 AppOverlays，直接吃 importFlow 整组。
-	const { openCodexImport, openClaudeImport, openQoderImport, openOpenCodeImport, openZCodeImport, openWorkBuddyImport, openCodeBuddyImport, openCursorImport, openKimiImport, openKimiWorkImport, openMinimaxImport } = importFlow;
+	const { openCodexImport, openClaudeImport, openQoderImport, openOpenCodeImport, openZCodeImport, openWorkBuddyImport, openCodeBuddyImport, openCursorImport, openKimiImport, openKimiWorkImport, openMinimaxImport, openDoubaoWorkImport } = importFlow;
 
 	// === 外置目录会话导入（目录移动/改名后找回历史）===
 	const directoryImport = useDirectoryImport({
@@ -951,18 +955,21 @@ export function App() {
 	const activeQueuedPrompts = currentSessionId ? (queue.queuedPrompts[currentSessionId] ?? []) : [];
 
 	const enqueueSessionPrompt = useCallback(
-		(sessionId: string, snapshot: { displayText: string; message: string; images?: ImageContent[]; agentMode: string; behavior?: "steer" | "followUp" }) => {
+		(sessionId: string, snapshot: { displayText: string; message: string; images?: ImageContent[]; agentMode: string; behavior?: "steer" | "followUp"; atFront?: boolean }) => {
 			if (!store.get(sessionRuntimeBySessionIdAtomFamily(sessionId))?.agentId) return false;
-			return queue.enqueueQueuedPrompt(sessionId, {
-				id: crypto.randomUUID(),
-				message: snapshot.message,
-				displayText: snapshot.displayText,
-				images: snapshot.images,
-				// 未指定行为时按「忙碌时投递行为」设置兜底（pi/dsh 统一，不再按后端分叉）。
-				behavior: snapshot.behavior ?? store.get(busySendDeliveryAtom),
-				agentMode: snapshot.agentMode as ComposerAgentMode,
-				timestamp: Date.now(),
-			});
+			return queue.enqueueQueuedPrompt(
+				sessionId,
+				{
+					id: crypto.randomUUID(),
+					message: snapshot.message,
+					displayText: snapshot.displayText,
+					images: snapshot.images,
+					behavior: snapshot.behavior ?? store.get(busySendDeliveryAtom), // pi/dsh 共用忙碌时投递设置。
+					agentMode: snapshot.agentMode as ComposerAgentMode,
+					timestamp: Date.now(),
+				},
+				snapshot.atFront === true,
+			);
 		},
 		[store, queue.enqueueQueuedPrompt],
 	);
@@ -1810,9 +1817,12 @@ export function App() {
 		setPreviewImage,
 	});
 
+	const remoteSessionView = useAtomValue(remoteSessionViewAtom);
 	const chatPaneSessionNode = (
 		<SessionPaneServicesProvider value={sessionPaneServices}>
-			{currentSessionId ? (
+			{remoteSessionView ? (
+				<RemoteSessionPane view={remoteSessionView} />
+			) : currentSessionId ? (
 				<div ref={chatPaneContentRef} className="flex h-full min-h-0 min-w-0 flex-col">
 					<SessionSplitStage
 						layout={
@@ -1874,10 +1884,10 @@ export function App() {
 	// 会话状态显示位置：首屏设置未拉到 / 预览环境缺字段时按默认值处理
 	const sessionStatusPlacement = parseSessionStatusPlacement(settings.sessionStatusPlacement);
 	// 输入框上方的待办/子代理横栏只看设置：选「右侧边栏」就始终让位，与面板此刻展开还是收起无关。
-	const setSessionStatusInSidebar = useSetAtom(sessionStatusInSidebarAtom);
+	const setSessionStatusOverviewOnly = useSetAtom(sessionStatusOverviewOnlyAtom);
 	useEffect(() => {
-		setSessionStatusInSidebar(placementShowsSidebarPanel(sessionStatusPlacement));
-	}, [sessionStatusPlacement, setSessionStatusInSidebar]);
+		setSessionStatusOverviewOnly(placementOnlyInOverview(sessionStatusPlacement));
+	}, [sessionStatusPlacement, setSessionStatusOverviewOnly]);
 
 	// ── 命令面板（Ctrl/Cmd+P）────────────────────────────────────────────
 	//
@@ -1995,7 +2005,7 @@ export function App() {
 			readOriginalContent={readEditorOriginalContent}
 			saveContent={saveEditorFileContent}
 			onAllowSaveTab={allowSaveEditorTab}
-			onOpenInBrowser={openInBrowser}
+			{...{ onOpenInBrowser: openInBrowser, onOpenExternalEditorChooser: workspace.openExternalEditorChooser }}
 		/>
 	) : null;
 
@@ -2122,7 +2132,7 @@ export function App() {
 					listCollapsed,
 					listWidth,
 					drawer: { workspace, drawer, drawerCollapsed, drawerWidth, drawerPorts, scratchPad, sideTasks, forkAtEntry },
-					panes: { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth: workbench.contentWidth + sideChatWidth, sidebarContentNode, chatPaneContentNode, sessionStatusPlacement },
+					panes: { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth: workbench.contentWidth + sideChatWidth, sidebarContentNode, chatPaneContentNode },
 					rewindSupported,
 					rpcLogTabTargetAgentId,
 				}}

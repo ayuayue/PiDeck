@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
 // 过程组渲染的**结构性契约**（源码级断言）。
 //
@@ -103,7 +104,8 @@ test("过程组模式复用既有行组件，不新造行样", () => {
 test("组开合走手风琴 hook，且大折叠栏关闭时清空两个通道", () => {
 	assert.match(turnRowSource, /useProcessGroupOpenState\(/);
 	assert.match(turnRowSource, /syncLatestProcessGroup\(latestProcessGroupId\)/);
-	assert.match(turnRowSource, /resetProcessGroups\(\)/);
+	assert.match(turnRowSource, /resetProcessGroups\(pending\?\.latestGroupId \?\? latestProcessGroupId\)/);
+	assert.match(turnRowSource, /resetNestedReading\(\)/);
 	// 最新组必须按 id 判定（按下标会在尾部切片后错位）
 	assert.match(foldSource, /node\.id === runningGroupId/);
 });
@@ -126,8 +128,10 @@ test("组头不得小于组体里的行（用户反馈：容器比内容小 = �
 // 原则冲突。现在改为从 --font-size-chat 派生三档，层级由固定偏移量保证。
 // 这条守卫防两类回归：(1) 有人图省事把某行改回界面轨道 class；
 // (2) 偏移量被改坏，导致「正文 > 标题 > 详情 > 徽章」的层阶不再成立。
-test("过程层字号派生自会话正文：层阶恒定，且默认档与迁移前的 13/12/11 逐像素等价", () => {
-	const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
+test("过程层字号派生自会话正文：解析间距变量后仍保持标题和详情两档", () => {
+	const css = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
+	const spaces = new Map([...css.matchAll(/(--space-\d+):\s*(\d+px);/g)].map(([, key, value]) => [key, value]));
+	const foundation = css.replace(/var\((--space-\d+)\)/g, (raw, key) => spaces.get(key) ?? raw);
 	const offsetOf = (tier, floor) => {
 		const m = foundation.match(new RegExp(`--font-size-chat-${tier}:\\s*max\\(\\s*${floor}px\\s*,\\s*calc\\(\\s*var\\(--font-size-chat\\)\\s*-\\s*(\\d+)px\\s*\\)\\s*\\)`));
 		return m ? Number(m[1]) : null;
@@ -138,7 +142,14 @@ test("过程层字号派生自会话正文：层阶恒定，且默认档与迁�
 	assert.doesNotMatch(foundation, /--font-size-chat-micro:/, "过程层只保留两档：徽章并入详情档，不再有第三档");
 
 	// 会话正文必须是 4 档、等距 2px（旧的 5 档 14/15/16/18/20 里有 1px 步长，相邻档肉眼分不出）
-	const chatSizes = [...new Set([...foundation.matchAll(/--font-size-chat:\s*(\d+)px/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
+	const load = createTsSandbox({ stubs: { "../../themeAppearance": {}, "../../../../shared/themeSchedule": {}, "../../i18n": {}, "./appearanceTransition": {}, "./videoWallpaper": {} } });
+	const { applyFontSizeAttributes } = load("src/renderer/src/hooks/appearance/useAppAppearance.ts");
+	const chatSizes = ["compact", "medium", "large", "xlarge"].map((chatFontSize) => {
+		const root = { dataset: {} };
+		applyFontSizeAttributes(root, { fontSize: "medium", uiFontSize: "compact", chatFontSize });
+		const rule = foundation.split(`:root[data-chat-font-size="${root.dataset.chatFontSize}"]`)[1]?.split("}")[0];
+		return Number(rule?.match(/--font-size-chat:\s*(\d+)px/)?.[1]);
+	});
 	assert.deepEqual(chatSizes, [14, 16, 18, 20], "字号档位必须是紧凑 14 / 中 16 / 大 18 / 特大 20");
 
 	for (const chat of chatSizes) {
@@ -214,13 +225,13 @@ test("组头不得靠填充/字号抢戏：无实心色块 + 静止降色且仍�
 test("运行中组头报「正在」必须用当前工具类别，不能用整组摘要", () => {
 	// 2026-08 审计：组内从搜索切到读取后，用摘要（topActivityKinds 首位）会写「正在搜索代码」，
 	// 而右侧实时详情（lastToolLoadingLabel）已是「正在读取 main.ts」——同一行自相矛盾。
-	assert.match(groupSource, /props\.running \? lastToolCategory\(props\.group\.members\) : undefined/);
-	assert.doesNotMatch(groupSource, /lastToolCategory\(props\.group\.members\) \?\? topKind/);
+	assert.match(groupSource, /props\.running \? lastRunningTool\(props\.group\.members\) : undefined/);
+	assert.match(groupSource, /runningTool \? toolActivityCategory\(getToolName\(runningTool\)\) : undefined/);
 	assert.match(groupSource, /const runningLabel = props\.running \? runningGroupLabel\(runningKind\) : ""/);
 	// 已结束的组仍是摘要（doneLabel），不能改成最后一个工具
 	assert.match(groupSource, /const doneLabel = props\.running \? "" : doneGroupLabel\(props\.group\)/);
-	// 最后一个成员是思考时，旧工具的实时详情也必须一并消失。
-	assert.match(groupSource, /if \(current\?\.kind !== "tool-entry"\) return undefined/);
+	// 详情与类别必须消费同一个调用，不能各自取数组末项。
+	assert.match(groupSource, /lastToolDetail\(runningTool\)/);
 });
 
 test("running 只看尾部节点是不是该组：尾部追加中间回复 / 重试后旧组不得再 shimmer", () => {

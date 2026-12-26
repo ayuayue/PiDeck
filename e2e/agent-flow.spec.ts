@@ -205,16 +205,19 @@ test("agent flow: compact nothing-to-do shows friendly notice", async ({ window 
  * 排队可撤回（#113 3.2-10）：慢速流中再发一条进入排队条，点「丢弃」后条消失，
  * 且后续时间线不应出现被丢弃消息的回复。
  */
-test("agent flow: queued prompt can be discarded", async ({ window }) => {
+const queueTest = test.extend({ seedSettings: { busySendDelivery: "followUp" } });
+queueTest("agent flow: queued prompt can be discarded", async ({ window }) => {
 	test.setTimeout(120_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	const composer = await startAgent(window);
 	const timeline = window.locator(".message-timeline");
 
 	await composer.click();
-	await window.keyboard.type("SLOW 撤回底");
+	await window.keyboard.type("SLOWDRIP 撤回底");
 	await window.keyboard.press("Enter");
-	await expect(timeline).toContainText("Mock 回复：「SLOW 撤回底」", { timeout: 10_000 });
+	// 首段输出后立即入队，给丢弃操作留出流式窗口。
+	await expect(timeline).toContainText("Mock 回复", { timeout: 10_000 });
+	await expect(window.getByRole("button", { name: "停止回答" })).toBeVisible();
 
 	// 第二段入队
 	await composer.click();
@@ -230,7 +233,7 @@ test("agent flow: queued prompt can be discarded", async ({ window }) => {
 	await expect(queuedTrack).toBeHidden({ timeout: 5000 });
 
 	// 第一段结束后，被丢弃的消息不应再被回答
-	await expect(timeline).toContainText("SLOW 撤回底」流式渲染验证完成", { timeout: 20_000 });
+	await expect(timeline).toContainText("SLOWDRIP 撤回底」流式渲染验证完成", { timeout: 30_000 });
 	await expect(timeline).not.toContainText("Mock 回复：「待丢弃消息」");
 });
 

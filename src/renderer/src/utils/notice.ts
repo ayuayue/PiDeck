@@ -148,7 +148,19 @@ function ensureFallbackHost() {
 	host.setAttribute("aria-live", "polite");
 	// 与 sonner 的 top-right 位置和宽度保持一致；兜底只在 Toaster 尚未挂载时短暂使用，
 	// 也必须限制超长标题，否则首屏异常提示会再次撑成横条。
-	host.style.cssText = ["position:fixed", "top:calc(var(--window-drag-height, 0px) + 12px)", "right:16px", "z-index:2147483000", "display:flex", "flex-direction:column", "align-items:flex-end", "gap:8px", "pointer-events:none", "width:min(420px, calc(100vw - 32px))", "-webkit-app-region:no-drag"].join(";");
+	host.style.cssText = [
+		"position:fixed",
+		"top:calc(var(--window-drag-height, 0px) + var(--space-3))",
+		"right:var(--space-4)",
+		"z-index:2147483000",
+		"display:flex",
+		"flex-direction:column",
+		"align-items:flex-end",
+		"gap:var(--space-2)",
+		"pointer-events:none",
+		"width:min(420px, calc(100vw - var(--space-8)))",
+		"-webkit-app-region:no-drag",
+	].join(";");
 	document.body.appendChild(host);
 	fallbackHost = host;
 	return host;
@@ -181,9 +193,9 @@ function showFallbackNotice(message: string, duration: number, kind: NoticeKind 
 	item.style.cssText = [
 		"display:flex",
 		"align-items:flex-start",
-		"gap:12px",
+		"gap:var(--space-3)",
 		"pointer-events:auto",
-		"padding:14px",
+		"padding:var(--space-4)",
 		"border-radius:var(--radius-lg, 10px)",
 		"background:var(--color-bg-panel)",
 		"border:1px solid var(--color-border-subtle, rgba(0,0,0,0.08))",
@@ -220,7 +232,7 @@ function showFallbackNotice(message: string, duration: number, kind: NoticeKind 
 	if (actions) {
 		// 按钮区：次按钮（cancel）在左、主按钮（action）在右，点击后先执行回调再收起 toast
 		const buttons = document.createElement("div");
-		buttons.style.cssText = ["display:flex", "gap:8px", "justify-content:flex-end", "margin-top:8px"].join(";");
+		buttons.style.cssText = ["display:flex", "gap:var(--space-2)", "justify-content:flex-end", "margin-top:var(--space-2)"].join(";");
 		for (const key of ["cancel", "action"] as const) {
 			const action = actions[key];
 			if (!action) continue;

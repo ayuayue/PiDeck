@@ -27,6 +27,7 @@ test("add host dialog: test connection shows a readable reason", async ({ window
 	const tab = modal.getByRole("tab", { name: "连接", exact: true });
 	await expect(tab).toBeVisible({ timeout: 15_000 });
 	await tab.click();
+	await modal.getByRole("tab", { name: "SSH", exact: true }).click();
 	await modal.getByRole("button", { name: "新建连接" }).click();
 
 	const dialog = window.getByRole("dialog").filter({ hasText: "新建连接" }).first();
@@ -65,6 +66,7 @@ test("save and check: failure still keeps an editable connection", async ({ wind
 	const tab = modal.getByRole("tab", { name: "连接", exact: true });
 	await expect(tab).toBeVisible({ timeout: 15_000 });
 	await tab.click();
+	await modal.getByRole("tab", { name: "SSH", exact: true }).click();
 	await modal.getByRole("button", { name: "新建连接" }).click();
 
 	const dialog = window.getByRole("dialog").filter({ hasText: "新建连接" }).first();

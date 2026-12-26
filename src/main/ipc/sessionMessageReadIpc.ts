@@ -28,14 +28,24 @@ function parseSessionPageSize(value: unknown): number | undefined {
 	return value;
 }
 
-function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string } | undefined {
+function parseSessionPageOptions(value: unknown):
+	| {
+			beforeEntryId?: string;
+			includeBeforeEntry?: boolean;
+			afterEntryId?: string;
+	  }
+	| undefined {
 	if (value === undefined) return undefined;
 	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.beforeEntryId !== undefined && (typeof value.beforeEntryId !== "string" || !value.beforeEntryId.trim() || value.beforeEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (typeof value.afterEntryId !== "string" || !value.afterEntryId.trim() || value.afterEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.includeBeforeEntry !== undefined && typeof value.includeBeforeEntry !== "boolean") throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (value.beforeEntryId !== undefined || value.includeBeforeEntry === true)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
-	return { ...(typeof value.beforeEntryId === "string" ? { beforeEntryId: value.beforeEntryId } : {}), ...(value.includeBeforeEntry === true ? { includeBeforeEntry: true } : {}), ...(typeof value.afterEntryId === "string" ? { afterEntryId: value.afterEntryId } : {}) };
+	return {
+		...(typeof value.beforeEntryId === "string" ? { beforeEntryId: value.beforeEntryId } : {}),
+		...(value.includeBeforeEntry === true ? { includeBeforeEntry: true } : {}),
+		...(typeof value.afterEntryId === "string" ? { afterEntryId: value.afterEntryId } : {}),
+	};
 }
 
 export type SessionMessageReadIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | "sessionRuntimeCoordinator" | "agentManager" | "appLogger" | "getMainWindow" | "readImageSessionMessages" | "readRemoteSessionHistoryPage" | "readVideoSessionMessages"> & {
@@ -111,7 +121,10 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			if (!current || current.backend !== "dsh") return;
 			const patch = dshSessionModelPatch(current, selection);
 			if (!patch) return;
-			const updated = await sessionCatalog.update(sessionId, { ...patch, updatedAt: current.updatedAt });
+			const updated = await sessionCatalog.update(sessionId, {
+				...patch,
+				updatedAt: current.updatedAt,
+			});
 			const window = getMainWindow();
 			if (window && !window.isDestroyed()) {
 				window.webContents.send(ipcChannels.sessionsCatalogRefreshed, {
@@ -139,7 +152,9 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		// DSH 会话没有 pi 会话文件：全量读走 host 历史事件流（一次拉最大页），
 		// 与分页路径同源；未装配 readDshHistoryPage 时返回空数组。
 		if (entry?.backend === "dsh" && entry.dshSessionId && readDshHistoryPage) {
-			const page = await readDshHistoryPage(entry.dshSessionId, undefined, { maxMessages: 1000 });
+			const page = await readDshHistoryPage(entry.dshSessionId, undefined, {
+				maxMessages: 1000,
+			});
 			// 与分页路径同源：打开会话顺带补录 host 会话模型（冷读，不激活）。
 			void backfillDshSessionModel(sessionId);
 			return page.messages;
@@ -219,7 +234,9 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			childByFilePath.set(canonicalizeSessionPath(filePath, getSessionEnvironment(child)), child);
 		}
 		// 提示路径来自父会话的编排结果，环境也按父会话算（WSL 项目的子会话同样是 WSL 路径）。
-		const parentEnvironment = getSessionEnvironment({ wsl: entry.environment === "wsl" });
+		const parentEnvironment = getSessionEnvironment({
+			wsl: entry.environment === "wsl",
+		});
 		for (const record of records) {
 			const namePrefix = `${record.type}#${record.id.slice(0, 8)}`;
 			const hintedChild = record.childSessionPath ? childByFilePath.get(canonicalizeSessionPath(record.childSessionPath, parentEnvironment)) : undefined;
@@ -231,7 +248,9 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		// 列举子代理时顺带刷新会话级性能区间（按 id 幂等覆盖，重复列举不会膨胀）；
 		// 读接口不推状态事件，避免把「看子代理列表」变成高频 runtime 推送。
 		if (liveTarget?.agentId) {
-			agentManager.syncSubagentPerfSpans(liveTarget.agentId, records, { emit: false });
+			agentManager.syncSubagentPerfSpans(liveTarget.agentId, records, {
+				emit: false,
+			});
 		}
 		return records;
 	});
@@ -292,7 +311,9 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		// 第三条参数在 pi 路径是「轮数」，所以 DSH 这里按 turnCount 传（main 侧换算消息预算）。
 		if (entry?.backend === "dsh" && entry.dshSessionId && readDshHistoryPage) {
 			try {
-				const page = await readDshHistoryPage(entry.dshSessionId, before, { turnCount: pageSize });
+				const page = await readDshHistoryPage(entry.dshSessionId, before, {
+					turnCount: pageSize,
+				});
 				// 打开会话（首屏/上翻）顺带把 host 会话模型补录回 catalog：
 				// 冷会话真值只在 host 投影里，缺 model 时底栏会错误显示全局部署默认。
 				void backfillDshSessionModel(sessionId);
@@ -313,14 +334,8 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// imagegen/videogen 后端会话（可能残留无意义 pi filePath）或纯生图草稿：
 			// 走独立存储恢复历史（生图 ImageSession / 生视频 VideoSession），避免落到不存在的 pi 文件
 			const independentMessages = entry?.backend === "videogen" ? ((await readVideoSessionMessages?.(sessionId)) ?? []) : ((await readImageSessionMessages?.(sessionId)) ?? []);
-			if (independentMessages.length > 0) {
-				return {
-					messages: independentMessages,
-					total: independentMessages.length,
-					nextBefore: null,
-				};
-			}
-			return { messages: [], total: 0, nextBefore: null };
+			// 游标是这条独立时间线的消息数组下标；必须与首屏及上翻按完整轮次对齐。
+			return acpMessagePage(independentMessages, before, pageSize);
 		}
 		// 读盘失败（文件被删/路径失效/解析异常）不能静默：渲染层靠 reject 显示明确错误态，
 		// 否则「正在加载历史」骨架无限滞留（2026-08 生图会话文件缺失反馈）。
@@ -345,7 +360,11 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 					if (cached) return cached;
 				}
 			}
-			page = await agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, options?.beforeEntryId, { projectId: entry.projectId, includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
+			page = await agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, options?.beforeEntryId, {
+				projectId: entry.projectId,
+				includeBeforeEntry: options?.includeBeforeEntry,
+				afterEntryId: options?.afterEntryId,
+			});
 			await backfillHistoricalSessionMetadata(sessionId, page);
 			return page;
 		} catch (error) {
@@ -361,11 +380,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 都无记录才按失败处理（渲染层显示明确错误态 + 日志）。
 			const imageSessionMessages = (await readImageSessionMessages?.(sessionId)) ?? [];
 			if (imageSessionMessages.length > 0) {
-				return {
-					messages: imageSessionMessages,
-					total: imageSessionMessages.length,
-					nextBefore: null,
-				};
+				return acpMessagePage(imageSessionMessages, before, pageSize);
 			}
 			appLogger.warn("session", "Read message page failed", {
 				sessionId,

@@ -5,6 +5,9 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { resolveAcpConfigSelect, flattenAcpConfigOptions, isRenderableAcpConfigEntry, splitAcpConfigEntries } = loadTsCommonJs("src/renderer/src/components/session/acpConfigSelect.ts");
@@ -119,4 +122,97 @@ test("底栏分组：没有模型时保留第一项；长枚举优先留底栏�
 	]);
 	assert.deepEqual(plain(splitAcpConfigEntries(withLong).inline.map((entry) => entry.option.id)), ["agent", "mode"]);
 	assert.deepEqual(plain(splitAcpConfigEntries(withLong).overflow.map((entry) => entry.option.id)), ["delegate"]);
+});
+
+test("回归：ACP 模型可搜索下拉在 body portal 内不得引用局部 --drawer-width，必须受可用高度约束并避让标题栏", () => {
+	const captured = {
+		popoverContent: null,
+		command: null,
+		commandList: null,
+		dropdownContent: null,
+	};
+	const passthrough = (tag) => (props) => createElement(tag, null, props.children);
+	const icon = () => createElement("span", null);
+	const loadUi = createTsSandbox({
+		stubs: {
+			"lucide-react": { Check: icon, Lock: icon, SlidersHorizontal: icon },
+			"../../i18n": { t: (key) => key },
+			"../../lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
+			"../../lib/titlebarInset": { titlebarCollisionPadding: () => ({ top: 38 }) },
+			"./AcpConfigGlyph": { AcpConfigGlyph: icon },
+			"./AcpModelRateBadge": { AcpModelRateBadge: () => null },
+			"../ui-shadcn/popover": {
+				Popover: passthrough("div"),
+				PopoverTrigger: passthrough("div"),
+				PopoverContent: (props) => {
+					captured.popoverContent = props;
+					return createElement("div", { className: props.className }, props.children);
+				},
+			},
+			"../ui-shadcn/command": {
+				Command: (props) => {
+					captured.command = props;
+					return createElement("div", { className: props.className }, props.children);
+				},
+				CommandInput: () => createElement("input", null),
+				CommandList: (props) => {
+					captured.commandList = props;
+					return createElement("div", { className: props.className }, props.children);
+				},
+				CommandEmpty: passthrough("div"),
+				CommandItem: passthrough("div"),
+			},
+			"../ui-shadcn/select": {
+				Select: passthrough("div"),
+				SelectTrigger: passthrough("button"),
+				SelectContent: passthrough("div"),
+				SelectItem: passthrough("div"),
+			},
+			"../ui-shadcn/dropdown-menu": {
+				DropdownMenu: passthrough("div"),
+				DropdownMenuTrigger: passthrough("div"),
+				DropdownMenuContent: (props) => {
+					captured.dropdownContent = props;
+					return createElement("div", { className: props.className }, props.children);
+				},
+				DropdownMenuLabel: passthrough("div"),
+				DropdownMenuCheckboxItem: passthrough("div"),
+				DropdownMenuRadioGroup: passthrough("div"),
+				DropdownMenuRadioItem: passthrough("div"),
+				DropdownMenuSub: passthrough("div"),
+				DropdownMenuSubTrigger: passthrough("div"),
+				DropdownMenuSubContent: passthrough("div"),
+			},
+		},
+	});
+	const { AcpConfigControls } = loadUi("src/renderer/src/components/session/AcpConfigControls.tsx");
+	renderToStaticMarkup(
+		createElement(AcpConfigControls, {
+			options: [
+				{ id: "model", name: "Model", type: "select", currentValue: "opus", options: VALUES },
+				{ id: "mode", name: "Mode", type: "select", currentValue: "sonnet", options: VALUES },
+				{ id: "delegate", name: "Delegate", type: "boolean", currentValue: false },
+			],
+			onSet: () => {},
+		}),
+	);
+
+	// 即使仅有 2 个模型且未声明 category="model"，id==="model" 也应走可搜索下拉
+	assert.ok(captured.popoverContent, "model 选项应渲染 AcpConfigSearchSelect 的 PopoverContent");
+	assert.ok(captured.commandList, "model 选项应渲染 CommandList");
+	assert.ok(captured.dropdownContent, "溢出选项应渲染 DropdownMenuContent");
+
+	// --drawer-width 只定义在 .wechat-shell 上，Popover/DropdownMenu portal 到 body 后会触发 IACVT，
+	// 使 max-height 退化为 none，长模型列表一路顶到屏幕顶部且无溢出滚动条。
+	assert.doesNotMatch(captured.commandList.className, /var\(--drawer-width\)/);
+	assert.doesNotMatch(captured.dropdownContent.className, /var\(--drawer-width\)/);
+	assert.match(captured.commandList.className, /--radix-popover-content-available-height/);
+	assert.match(captured.commandList.className, /overscroll-contain/);
+	assert.equal(captured.popoverContent.side, "top");
+	assert.equal(captured.popoverContent.sideOffset, 6);
+	assert.equal(captured.popoverContent.collisionPadding.top, 46, "顶部碰撞留白应叠加标题栏高度 (38 + 8)");
+
+	// 精确子串过滤：命中的返回 1，非连续子序列不误命中
+	assert.equal(captured.command.filter("opus", "pu"), 1);
+	assert.equal(captured.command.filter("opus", "os"), 0);
 });

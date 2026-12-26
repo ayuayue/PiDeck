@@ -417,7 +417,7 @@ export class PiExtensionCatalog {
 	private async scanLocalExtensions(): Promise<PiExtensionSummary[]> {
 		const extensionsDir = join(this.agentDir(), "extensions");
 		const roots = new Map<string, string>();
-		for (const entryPath of discoverExtensionEntries(extensionsDir)) {
+		for (const entryPath of await discoverExtensionEntries(extensionsDir)) {
 			const relativePath = relative(extensionsDir, entryPath);
 			const firstSegment = relativePath.split(sep)[0];
 			// Manifest entries must resolve back to one direct child. Besides matching the

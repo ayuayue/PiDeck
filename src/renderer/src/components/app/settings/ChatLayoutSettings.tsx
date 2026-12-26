@@ -1,8 +1,7 @@
 import type { AppSettings } from "../../../../../shared/types";
 import { t } from "../../../i18n";
 import { SettingsSection } from "./SettingsStorageTab";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
-import { DirtyMarker, SettingRow, SettingSwitchRow } from "./SettingRows";
+import { SettingRow, SettingSwitchRow } from "./SettingRows";
 import { SidebarListSettings } from "./SidebarListSettings";
 
 /**
@@ -21,27 +20,16 @@ export function ChatLayoutSettings(props: { draft: AppSettings; updateDraft: (pa
 					<span className="min-w-8 shrink-0 text-right font-brand text-sm text-muted-foreground tabular-nums">{draft.chatContentWidthPct}%</span>
 				</div>
 			</SettingRow>
-			{/* 会话状态（待办/修改文件/子代理）显示位置：右侧边栏下半区 / 输入框上方，二选一 */}
-			<SettingRow
+			{/* 待办 / 子代理：默认输入框上方与右侧「概要」都显示；开启后仅在「概要」显示 */}
+			<SettingSwitchRow
 				anchor="appearance-session-status-placement"
-				title={
-					<>
-						<span>{t("settings.sessionStatusPlacement")}</span>
-						<DirtyMarker dirty={isDirty("sessionStatusPlacement")} label={t("settings.sessionStatusPlacement")} />
-					</>
-				}
+				title={t("settings.sessionStatusPlacement")}
 				description={t("settings.sessionStatusPlacementDesc")}
-			>
-				<Select value={draft.sessionStatusPlacement} onValueChange={(value) => updateDraft({ sessionStatusPlacement: value as AppSettings["sessionStatusPlacement"] })}>
-					<SelectTrigger className="w-40">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="sidebar">{t("settings.sessionStatusPlacementSidebar")}</SelectItem>
-						<SelectItem value="composer">{t("settings.sessionStatusPlacementComposer")}</SelectItem>
-					</SelectContent>
-				</Select>
-			</SettingRow>
+				checked={draft.sessionStatusPlacement === "overview-only"}
+				dirty={isDirty("sessionStatusPlacement")}
+				dirtyLabel={t("settings.sessionStatusPlacement")}
+				onChange={(checked) => updateDraft({ sessionStatusPlacement: checked ? "overview-only" : "composer" })}
+			/>
 			{/* 发送后回底：默认开启（历史行为），关掉后上翻读历史时发送不会被拽回底部 */}
 			<SettingSwitchRow
 				anchor="appearance-scroll-on-send"

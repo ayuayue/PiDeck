@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { REMOTE_APP_DATA_DIR_NAME, readPinnedHostKeyFingerprint, runRemoteCommand, test, type RemoteAcceptanceCredentials } from "./remote-fixtures";
+import { REMOTE_APP_DATA_DIR_NAME, readRemoteAcceptanceCredentials, runRemoteCommand, test, type RemoteAcceptanceCredentials } from "./remote-fixtures";
 
 /**
  * 真实 rebind 迁移验收（隔离 profile · 同一测试机的两个主机条目）。
@@ -63,7 +63,10 @@ async function addHostViaIpc(window: Page, credentials: RemoteAcceptanceCredenti
 }
 
 test.describe("rebind 真实迁移（隔离 profile）", () => {
-	test("两个条目互迁：记录 hostId 改写、来源退役、目标保留", async ({ remoteWindow, remoteUserDataRoot, remoteCredentials }) => {
+	// 在 fixture setup 前门控；无完整真机凭据时不创建 profile、不启动 Electron。
+	test.skip(readRemoteAcceptanceCredentials(process.env) === undefined, "真实迁移需要完整的 SSH 验收凭据");
+
+	test("两个条目互迁：记录 hostId 改写、来源退役、目标保留", async ({ remoteCredentials, remoteWindow, remoteUserDataRoot }) => {
 		// 远端目录必须先存在（enroll 会 canonical 化校验）。
 		await runRemoteCommand(remoteCredentials, `mkdir -p ${REBIND_TEST_PATH}`, 30_000);
 

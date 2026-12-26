@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import { useAtomValue } from "jotai";
 import type { AppSettings } from "../../../../../shared/types";
 import { HIDEABLE_MODULE_IDS, isModuleHidden, toggleHiddenModule, type HideableModuleId } from "../../../../../shared/hiddenModules";
+import { isLiteModeOverridden, LITE_MODE_HIDDEN_MODULES } from "../../../../../shared/liteMode";
 import { t, type TranslationKey } from "../../../i18n";
 import { automationActiveRunsAtom, imageGenConfigAtom, videoGenConfigAtom, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../../../atoms";
 import { useFeishuBridge } from "../../../hooks/useFeishuBridge";
@@ -135,6 +136,7 @@ export const ModuleVisibilitySection = memo(function ModuleVisibilitySection(pro
 				const hidden = isModuleHidden(hiddenModules, moduleId);
 				const label = t(MODULE_LABEL_KEYS[moduleId]);
 				const badgeKey = activeBadge(moduleId);
+				const lockedByLite = isLiteModeOverridden(draft, "hiddenModules") && (LITE_MODE_HIDDEN_MODULES as readonly string[]).includes(moduleId);
 				return (
 					<SettingRow
 						key={moduleId}
@@ -149,9 +151,9 @@ export const ModuleVisibilitySection = memo(function ModuleVisibilitySection(pro
 								) : null}
 							</>
 						}
-						description={t(MODULE_DESC_KEYS[moduleId])}
+						description={lockedByLite ? t("settings.liteMode.locked") : t(MODULE_DESC_KEYS[moduleId])}
 					>
-						<Switch checked={!hidden} onCheckedChange={(checked) => updateDraft({ hiddenModules: toggleHiddenModule(hiddenModules, moduleId, !checked) })} aria-label={label} />
+						<Switch checked={!hidden} disabled={lockedByLite} onCheckedChange={(checked) => updateDraft({ hiddenModules: toggleHiddenModule(hiddenModules, moduleId, !checked) })} aria-label={label} />
 					</SettingRow>
 				);
 			})}

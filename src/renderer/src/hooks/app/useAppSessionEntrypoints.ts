@@ -205,7 +205,11 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 				// 后端取引导页输入框当前选择（composer 经 ensureSessionId 传入，已做可用性
 				// 回落）；没有显式选择就是设置默认后端。不再读 localStorage 的「上次选择」。
 				// 远端项目只跑主机上的 pi：即使欢迎页残留 dsh/acp 偏好，也不能把本地 runtime 绑到远端项目。
-				const draftBackend = isRemoteProject(project) ? "pi" : (target?.backend ?? effectiveAgentBackend);
+				// 首次发送可能仍来自刚切完后端的引导页；它的 target 尚未携带显式选择时，
+				// 读取当前已选中的迟到草稿，而不是退回默认后端并覆盖这次选择。
+				const liveSessionId = store.get(currentSessionIdAtom);
+				const adoptedSession = liveSessionId && liveSessionId === lastCreatedDraftIdRef.current ? store.get(sessionRecordByIdAtomFamily(liveSessionId)) : undefined;
+				const draftBackend = isRemoteProject(project) ? "pi" : (target?.backend ?? adoptedSession?.backend ?? effectiveAgentBackend);
 				const acpToolId = target?.acpToolId;
 				// 模型偏好按后端分开取（issue #253）：DSH 的模型是 host route 名，不在 models.json，
 				// 必须作为显式 model 直接带给 host；pi 的偏好走 welcomeModel（launchDefaults 会按
@@ -239,26 +243,33 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 				// 「+」/侧栏新建刚落地、并且已经顶掉引导页（currentSessionId 指向它）：这条发送
 				// 来自即将卸载的输入框，消息要落进那条会话。只认「最近新建的那条」，用户手动
 				// 切到的其它会话不会被误当成新建目标。
-				const liveSessionId = store.get(currentSessionIdAtom);
-				const adoptedSession = liveSessionId && liveSessionId === lastCreatedDraftIdRef.current ? store.get(sessionRecordByIdAtomFamily(liveSessionId)) : undefined;
 				const draftCandidate = inFlightDraft ? await inFlightDraft : adoptedSession;
 				// 目录已切换时，旧项目迟到的创建结果不能接管这次发送。
 				const adoptedDraft = draftCandidate?.projectId === project.id ? draftCandidate : undefined;
 				const session =
-					adoptedDraft ??
-					(await createSessionOnce(pendingDraftCreationRef.current, project.id, async () => {
-						const created = await api.sessions.createDraft({
-							projectId: project.id,
-							title: pendingAgent ? buildAgentSessionTitle(pendingAgent) : draftBackend === "dsh" ? `${project.name} DSH` : (acpToolName ?? `${project.name} agent`),
-							backend: draftBackend,
-							...(draftBackend === "acp" && acpToolId ? { acpToolId } : {}),
-							...(draftPrefs.model ? { model: draftPrefs.model } : {}),
-							...(draftPrefs.welcomeModel ? { welcomeModel: draftPrefs.welcomeModel } : {}),
-							...(draftPrefs.thinkingLevel ? { thinkingLevel: draftPrefs.thinkingLevel } : {}),
-						});
-						upsertSession(created);
-						return created;
-					}));
+					adoptedDraft && adoptedDraft.status === "draft" && adoptedDraft.backend !== draftBackend
+						? await api.sessions.updateRecord(adoptedDraft.id, {
+								// 新建的默认后端草稿可能在用户切换后才落地。复用它去重时必须带入
+								// 当前显式后端，否则界面显示 DSH 却经旧 pi 草稿首发。
+								backend: draftBackend,
+								model: draftPrefs.model ?? null,
+								thinkingLevel: draftPrefs.thinkingLevel ?? null,
+							})
+						: (adoptedDraft ??
+							(await createSessionOnce(pendingDraftCreationRef.current, project.id, async () => {
+								const created = await api.sessions.createDraft({
+									projectId: project.id,
+									title: pendingAgent ? buildAgentSessionTitle(pendingAgent) : draftBackend === "dsh" ? `${project.name} DSH` : (acpToolName ?? `${project.name} agent`),
+									backend: draftBackend,
+									...(draftBackend === "acp" && acpToolId ? { acpToolId } : {}),
+									...(draftPrefs.model ? { model: draftPrefs.model } : {}),
+									...(draftPrefs.welcomeModel ? { welcomeModel: draftPrefs.welcomeModel } : {}),
+									...(draftPrefs.thinkingLevel ? { thinkingLevel: draftPrefs.thinkingLevel } : {}),
+								});
+								upsertSession(created);
+								return created;
+							})));
+				if (session && adoptedDraft && session !== adoptedDraft) upsertSession(session);
 				if (!session) throw new Error(t("app.sessionCreateFailed"));
 				if (pendingAgent) {
 					// 绑定失败不阻断发送（会话已存在，用户还能在输入框上方的提示条里再绑）；

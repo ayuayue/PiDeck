@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, FileText } from "lucide-react";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../../ui-shadcn/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../../ui-shadcn/context-menu";
 import { collectRunFileChanges, fileChangeDelta } from "../TimelineFormat";
 import { hasFileChangePayload } from "../../../../../shared/fileChanges";
 import type { AgentRunItem } from "../timeline/types";
@@ -8,11 +8,15 @@ import type { DiffFileHandler } from "../ToolCallComponents";
 import { getFileIconColor, getFileIconSeti } from "../../../fileIcons";
 import { fitOneRow } from "./chipRowFit";
 import { t } from "../../../i18n";
+import { useChatFileActions } from "../../../hooks/useChatFileActions";
+import { canCopyFileTargetPath, canOpenFileTargetWithEditor, canRevealFileTarget, resolveFileActionTarget, resolveMenuTriggerAnchor, type FileActionContext, type FileActionTarget } from "../../../utils/chatFileActions";
+import { useFileLinkContext } from "../FileLinkBase";
+import { useOptionalSessionPaneServices } from "../SessionPaneServices";
 
-/** chip 之间的间距（px），与 className 的 gap-1 必须一致——装箱计算要用真实值。 */
-const CHIP_GAP = 4;
+/** chip 之间的间距（px），与 className 的 gap-1.5 必须一致——装箱计算要用真实值。 */
+const CHIP_GAP = 6;
 /** chip 行的类名常量：折叠态不换行，展开态换行。 */
-const ROW_BASE = "flex items-center gap-1";
+const ROW_BASE = "flex items-center gap-1.5";
 const ROW_COLLAPSED = `${ROW_BASE} flex-nowrap`;
 const ROW_EXPANDED = `${ROW_BASE} flex-wrap`;
 
@@ -39,12 +43,11 @@ function attachMeasured(node: HTMLDivElement | null, nodeRef: { current: HTMLDiv
 }
 
 /**
- * 轮末「修改的文件」chip 行（2px 虚线分隔 + chip 横排）。
+ * 轮末「修改的文件」chip 行。
  *
  * 为什么在这个位置：一轮的产物（改了哪些文件）属于该轮结论，而不是下一轮的输入。
  * 旧实现把它做成 composer 上方的常驻卡片，位置和轮次脱节、还和待办/子代理条抢空间。
- * 这里贴在正文之后、操作栏之前，用 2px 虚线分隔
- * 把「执行过程 / 结论 / 产物」三段切开——无边框、无折叠头、无卡片。
+ * 正文与文件行之间沿用 TurnRow 的间距，只加一条与执行摘要同色的细线。
  *
  * 左对齐：**不加左内缩**。TurnRow 里正文与操作栏都从 0 开始，若按「正文缩进在
  * 头像右侧」的版式凭空加 46px，chip 行会比正文和操作栏都往右偏
@@ -76,6 +79,12 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 	onDiffFile?: DiffFileHandler;
 }) {
 	const files = useMemo(() => collectRunFileChanges(props.run), [props.run]);
+	// 右键菜单的定位 / 打开方式 / 复制路径：上下文取本栏 cwd/project/会话，外部编辑器选择器来自 App 级唯一挂载点。
+	const fileLinkContext = useFileLinkContext();
+	const paneServices = useOptionalSessionPaneServices();
+	const fileActions = useChatFileActions({ context: fileLinkContext, openExternalEditorChooser: paneServices?.openExternalEditorChooser });
+	// 宿主是否提供外部编辑器选择器：没有时右键菜单不展示「打开方式」。
+	const canOpenWithEditor = Boolean(paneServices?.openExternalEditorChooser);
 	const [expanded, setExpanded] = useState(false);
 	const rowRef = useRef<HTMLDivElement | null>(null);
 	// 不可见测量层：折叠态只渲染了 visibleCount 个 chip，但装箱需要**全部** chip 的宽度
@@ -135,13 +144,11 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 	const shown = visibleCount === null || expanded ? files : files.slice(0, visibleCount);
 
 	return (
-		<div className="mt-3" data-testid="turn-file-changes">
-			{/* 虚线分隔：2px dashed 上边框。用 2px 是为了在 1px 边框体系里
-			    一眼看出「这是分隔，不是卡片边界」。 */}
-			<div className="border-t-2 border-dashed border-border-subtle pt-3">
+		<div className="min-w-0 border-t border-border-subtle pt-2" data-testid="turn-file-changes">
+			<div className="overflow-clip p-0.5 -m-0.5">
 				<div ref={attachRow} className={expanded ? ROW_EXPANDED : ROW_COLLAPSED}>
 					{shown.map((entry) => (
-						<FileChangeChip key={entry.path} entry={entry} onOpenFile={props.onOpenFile} onDiffFile={props.onDiffFile} />
+						<FileChangeChip key={entry.path} entry={entry} onOpenFile={props.onOpenFile} onDiffFile={props.onDiffFile} context={fileLinkContext} actions={fileActions} canOpenWithEditor={canOpenWithEditor} />
 					))}
 					{/* +N / 收起：与文件 chip 同形但虚线描边——它是控件不是文件，必须一眼区分。
 					    折叠态只在确实有隐藏时才出现；展开态总是提供收起入口。 */}
@@ -151,7 +158,7 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 							onClick={toggle}
 							aria-expanded={expanded}
 							title={expanded ? t("common.collapse") : t("sessionFiles.moreChipsHint", { count: hiddenCount })}
-							className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-dashed border-border-strong px-1.5 py-0.5 text-caption font-semibold text-text-tertiary tabular-nums transition-colors duration-fast hover:border-solid hover:border-text-tertiary hover:bg-bg-muted hover:text-text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-dashed border-border-strong px-1.5 py-0.5 text-caption font-semibold text-text-tertiary tabular-nums transition-colors duration-fast hover:border-solid hover:border-text-tertiary hover:bg-bg-muted hover:text-text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 							data-testid="turn-file-changes-more"
 						>
 							{expanded ? (
@@ -176,11 +183,12 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 			    注意：w-max（max-content）尺寸计算时百分比 max-width 按 CSS 规范视为 none，
 			    测出的宽度可能大于可见行里被 280px 截断后的真实宽度——这种偏差只会让装箱偏保守
 			    （少放一个进 +N），不会溢出，所以接受。 */}
-			<div ref={attachProbe} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 -z-10 flex w-max gap-1">
+			<div ref={attachProbe} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 -z-10 flex w-max gap-1.5">
 				{files.map((entry) => (
 					<FileChangeChip key={entry.path} entry={entry} noInteract />
 				))}
 			</div>
+			{fileActions.externalPathOpenDialog}
 		</div>
 	);
 });
@@ -189,7 +197,7 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
  * 单个文件 chip：图标 + 文件名 + 修改次数 + 增/删行数。
  *
  * 尺寸（2027-03 用户反馈「太大、太显眼，不是主要关注元素」）：12px 文字 + 2px 纵向内边距
- * （22px 高，原 13px/4px → 28px）、14px 图标、4px 间距。它是轮末副产物，亮度要低于正文
+ * （22px 高，原 13px/4px → 28px）、14px 图标、6px 间距。它是轮末副产物，亮度要低于正文
  * 与操作栏，靠图标原色和 +N/−N 状态色保留可读性。
  *
  * 配色（F）：底色用主题 accent 混 4%（随 data-accent 走，看得出「这是本轮产物」但不抢视线），
@@ -200,8 +208,26 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
  *
  * data-file-chip：装箱计算靠它取每个 chip 的自然宽度，改名需同步 chipRowFit 的用量处。
  */
-const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; onOpenFile?: (path: string, line?: number) => void; onDiffFile?: DiffFileHandler; noInteract?: boolean }) {
+type FileChangeActions = {
+	revealTarget: (target: FileActionTarget) => void;
+	openTargetWithEditor: (target: FileActionTarget, anchor?: { x: number; y: number }) => void;
+	copyTargetPath: (target: FileActionTarget) => void;
+};
+
+const FileChangeChip = memo(function FileChangeChip(props: {
+	entry: FileEntry;
+	onOpenFile?: (path: string, line?: number) => void;
+	onDiffFile?: DiffFileHandler;
+	noInteract?: boolean;
+	/** 本栏文件解析上下文（baseDir / 项目根 / 远端根 / scope / sessionId） */
+	context?: FileActionContext;
+	actions?: FileChangeActions;
+	/** 宿主是否提供外部编辑器选择器：没有时右键菜单不展示「打开方式」 */
+	canOpenWithEditor?: boolean;
+}) {
 	const { entry } = props;
+	const actionAnchorRef = useRef<{ x: number; y: number }>({ x: 80, y: 80 });
+	const actionTarget = useMemo(() => (props.context ? resolveFileActionTarget(entry.path, props.context) : null), [entry.path, props.context]);
 	const fileName = entry.path.split(/[/\\]/).pop() || entry.path;
 	// ACP 的编辑工具可能只上报路径（wire 上没有旧/新文本）：文件照样进清单，
 	// 但没有增删行数可算，也没有 diff 可打开——左键退回打开文件本体。
@@ -211,8 +237,21 @@ const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; o
 	// 只接了 onOpenFile 的宿主面（onDiffFile 缺省）左键退回打开文件本体。
 	const canDiff = !props.noInteract && Boolean(props.onDiffFile) && hasPayload;
 	const canOpen = !props.noInteract && Boolean(props.onOpenFile);
+	// 打开与定位：远端项目与解析不出路径的文件不提供本机定位 / 外部编辑器动作。
+	const canReveal = !props.noInteract && actionTarget !== null && canRevealFileTarget(actionTarget);
+	const canEditor = !props.noInteract && Boolean(props.canOpenWithEditor) && actionTarget !== null && canOpenFileTargetWithEditor(actionTarget);
+	const canCopyPath = !props.noInteract && actionTarget !== null && canCopyFileTargetPath(actionTarget);
 	const handleOpenDiff = () => props.onDiffFile?.(entry.path, entry.originalContent, entry.content);
 	const handleOpenFile = () => props.onOpenFile?.(entry.path);
+	const handleReveal = () => {
+		if (actionTarget) props.actions?.revealTarget(actionTarget);
+	};
+	const handleOpenWithEditor = () => {
+		if (actionTarget) props.actions?.openTargetWithEditor(actionTarget, actionAnchorRef.current);
+	};
+	const handleCopyPath = () => {
+		if (actionTarget) props.actions?.copyTargetPath(actionTarget);
+	};
 
 	const chip = (
 		<button
@@ -225,14 +264,30 @@ const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; o
 			// title 给完整相对路径：chip 只显示文件名，同名文件（多个 index.ts）靠悬停区分
 			title={props.noInteract ? undefined : entry.path}
 			onClick={props.noInteract ? undefined : canDiff ? handleOpenDiff : handleOpenFile}
-			className="inline-flex min-w-0 max-w-[min(100%,280px)] shrink-0 cursor-pointer items-center gap-1 rounded-xs bg-[color:color-mix(in_srgb,var(--color-accent)_4%,transparent)] px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-accent)_8%,transparent)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-70"
+			onContextMenu={
+				props.noInteract
+					? undefined
+					: (event) => {
+							actionAnchorRef.current = resolveMenuTriggerAnchor(event, actionAnchorRef.current);
+						}
+			}
+			onKeyDown={
+				props.noInteract
+					? undefined
+					: (event) => {
+							if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+								actionAnchorRef.current = resolveMenuTriggerAnchor(event, actionAnchorRef.current);
+							}
+						}
+			}
+			className="inline-flex min-w-0 max-w-[min(100%,280px)] shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-[color:color-mix(in_srgb,var(--color-accent)_4%,transparent)] px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-accent)_8%,transparent)] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-70"
 		>
 			<FileTypeGlyph fileName={fileName} />
 			<span className="min-w-0 truncate">{fileName}</span>
 			{/* 同文件本轮被改多次：次数跟在文件名后，避免误以为只有一次编辑 */}
-			{entry.count > 1 && <span className="shrink-0 text-micro font-normal tabular-nums opacity-55">×{entry.count}</span>}
+			{entry.count > 1 && <span className="shrink-0 text-micro font-normal text-text-tertiary tabular-nums">×{entry.count}</span>}
 			{delta && (
-				<span className="shrink-0 text-micro font-semibold tabular-nums">
+				<span className="shrink-0 font-mono text-micro font-medium tabular-nums">
 					<span className="text-success">+{delta.added}</span>
 					{delta.removed > 0 && <span className="ml-1 text-danger">−{delta.removed}</span>}
 				</span>
@@ -250,6 +305,10 @@ const FileChangeChip = memo(function FileChangeChip(props: { entry: FileEntry; o
 				{/* 菜单顺序跟默认操作一致：diff 打头，预览（打开文件本体）是用户在右键里选的第二入口 */}
 				{canDiff && <ContextMenuItem onSelect={handleOpenDiff}>{t("sessionFiles.openInDiffViewer")}</ContextMenuItem>}
 				{canOpen && <ContextMenuItem onSelect={handleOpenFile}>{t("sessionFiles.previewFile")}</ContextMenuItem>}
+				{(canReveal || canEditor || canCopyPath) && <ContextMenuSeparator />}
+				{canReveal && <ContextMenuItem onSelect={handleReveal}>{t("menu.revealFile")}</ContextMenuItem>}
+				{canEditor && <ContextMenuItem onSelect={handleOpenWithEditor}>{t("app.openWithEditor")}</ContextMenuItem>}
+				{canCopyPath && <ContextMenuItem onSelect={handleCopyPath}>{t("menu.copyPath")}</ContextMenuItem>}
 			</ContextMenuContent>
 		</ContextMenu>
 	);

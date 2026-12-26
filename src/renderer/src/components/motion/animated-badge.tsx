@@ -120,6 +120,9 @@ export function AnimatedBadge({ status = "neutral", size = "md", children, icon,
 	const reduce = useReducedMotion();
 	const Icon = ICONS[status];
 	const resolvedContentKey = contentKey ?? (typeof children === "string" || typeof children === "number" ? children : status);
+	// 空闲态实心点：直接渲染纯圆点，不走滚动动画层与 overflow-hidden 裁切
+	// （6px 圆点落在合成层里在非整数 DPI 下会被裁掉右侧/底部，视觉上变成缺角的方块）。
+	const bareNeutralDot = bare && status === "neutral" && !icon;
 
 	return (
 		<motion.span
@@ -127,11 +130,12 @@ export function AnimatedBadge({ status = "neutral", size = "md", children, icon,
 			transition={{ type: "spring", stiffness: 420, damping: 30, mass: 0.7 }}
 			className={cn(
 				"relative inline-flex shrink-0 items-center overflow-hidden whitespace-nowrap rounded-full border font-medium tabular-nums",
-				"transition-colors duration-300",
+				"transition-colors duration-slow",
 				STATUS_CLASS[status],
 				SIZE_CLASS[size],
 				// bare：无胶囊外观，仅图标（tailwind-merge 消解与 STATUS_CLASS/SIZE_CLASS 的冲突）
 				bare && "h-auto gap-0 rounded-none border-0 bg-transparent p-0",
+				bareNeutralDot && "overflow-visible",
 				className,
 			)}
 			{...rest}
@@ -143,21 +147,25 @@ export function AnimatedBadge({ status = "neutral", size = "md", children, icon,
 				<span aria-hidden className="absolute inset-0 rounded-full bg-current opacity-10 animate-pideck-pulse" />
 			) : null}
 			{showIcon ? (
-				<span className="relative z-10 inline-flex items-center justify-center overflow-hidden">
-					<AnimatePresence mode="popLayout" initial={false}>
-						<motion.span key={status} aria-hidden data-badge-icon variants={ICON_ROLL_VARIANTS} initial={reduce ? false : "initial"} animate={reduce ? { opacity: 1 } : "animate"} exit={reduce ? undefined : "exit"} className="inline-flex will-change-transform">
-							{status === "loading" && !icon ? (
-								/* 加载圈是进行中操作的状态反馈，需在 reduced-motion 下继续旋转；
+				bareNeutralDot ? (
+					<span className="relative z-10 inline-block size-1.5 shrink-0 rounded-full bg-current" />
+				) : (
+					<span className="relative z-10 inline-flex items-center justify-center overflow-hidden">
+						<AnimatePresence mode="popLayout" initial={false}>
+							<motion.span key={status} aria-hidden data-badge-icon variants={ICON_ROLL_VARIANTS} initial={reduce ? false : "initial"} animate={reduce ? { opacity: 1 } : "animate"} exit={reduce ? undefined : "exit"} className="inline-flex will-change-transform">
+								{status === "loading" && !icon ? (
+									/* 加载圈是进行中操作的状态反馈，需在 reduced-motion 下继续旋转；
                    进出场与 pulse 等装饰性 Motion 动效仍由上层 reduce 分支控制。 */
-								<span className="inline-flex animate-pideck-spin">
-									<Icon className={ICON_CLASS[size]} />
-								</span>
-							) : (
-								(icon ?? <Icon className={ICON_CLASS[size]} />)
-							)}
-						</motion.span>
-					</AnimatePresence>
-				</span>
+									<span className="inline-flex animate-pideck-spin">
+										<Icon className={ICON_CLASS[size]} />
+									</span>
+								) : (
+									(icon ?? <Icon className={ICON_CLASS[size]} />)
+								)}
+							</motion.span>
+						</AnimatePresence>
+					</span>
+				)
 			) : null}
 			{children != null ? (
 				<span className="relative z-10 inline-flex overflow-hidden">

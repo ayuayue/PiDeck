@@ -6,7 +6,7 @@ import { projectDshEvent } from "../dshEventProjector";
 import { collectDshProcessEvent, pushDshProcessEvent } from "../dshProcessEvents";
 import { applyDshControlEvent, type DshControlState } from "../dshRuntimeControl";
 import type { DshAgentRuntime } from "./dshAgentRuntime";
-import { applyDshProjectionBaseline, applyDshProjectionFrame, type DshProjectionFrameHost } from "./dshProjectionFrames";
+import { acceptsDshProjectionFrame, applyDshProjectionBaseline, applyDshProjectionFrame, type DshProjectionFrameHost } from "./dshProjectionFrames";
 
 /**
  * 帧分发的宿主出口：会话 map、审批/提问 pending、输出通道等共享状态留在
@@ -75,6 +75,8 @@ export function dispatchDshMuxFrame(host: DshMuxFrameHost, frame: { rpcId?: unkn
 	// 更新 runtime tab + 写回 catalog（侧栏运行中行实时、历史行/重启后持久），
 	// 不投影消息、不影响流式状态机。
 	if (event?.type === "session/title" && event.data !== null && typeof event.data === "object" && typeof (event.data as { title?: unknown }).title === "string" && (event.data as { title: string }).title.trim()) {
+		// list 已折叠的旧标题不能再异步写回 catalog，否则可能覆盖重启时读到的最终标题。
+		if (!acceptsDshProjectionFrame(runtime, "title", event.seq)) return;
 		const title = (event.data as { title: string }).title.trim();
 		if (runtime.tab.title !== title) {
 			runtime.tab.title = title;

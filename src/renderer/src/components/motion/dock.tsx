@@ -52,7 +52,14 @@ export function DockItem({ children, className, onClick, active, ...rest }: Dock
 
 	if (onClick) {
 		return (
-			<button type="button" onClick={onClick} aria-label={rest["aria-label"]} aria-pressed={active} style={sharedStyle} className={cn(sharedClass, "cursor-pointer border-0 bg-transparent p-0 outline-none", "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background")}>
+			<button
+				type="button"
+				onClick={onClick}
+				aria-label={rest["aria-label"]}
+				aria-pressed={active}
+				style={sharedStyle}
+				className={cn(sharedClass, "cursor-pointer border-0 bg-transparent p-0 outline-none", "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-[var(--space-1)] focus-visible:ring-offset-background")}
+			>
 				{pill}
 				{children}
 			</button>

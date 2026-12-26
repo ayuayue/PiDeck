@@ -30,7 +30,13 @@ export function imageBlobUrl(ref: string): string {
  */
 export function imageContentSrc(image: Pick<ImageContent, "data" | "mimeType" | "ref"> | null | undefined): string | null {
 	if (!image) return null;
-	if (image.data) return `data:${image.mimeType};base64,${image.data}`;
+	if (image.data) {
+		// 个别来源（如 ACP 回传的 image 块）可能直接给完整 data URL；再拼一层前缀会变成
+		// `data:image/png;base64,data:image/png;base64,…`，Chromium 解不出图。
+		if (image.data.startsWith("data:")) return image.data;
+		const mimeType = image.mimeType?.trim() || "image/png";
+		return `data:${mimeType};base64,${image.data}`;
+	}
 	if (image.ref) return imageBlobUrl(image.ref);
 	return null;
 }

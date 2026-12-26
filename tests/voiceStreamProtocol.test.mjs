@@ -117,5 +117,9 @@ test("畸形帧一律收敛成 unknown，绝不抛出打断正在进行的录音
 test("上行帧长与共享层常量同口径（worklet 出帧字节数必须等于协议帧长）", () => {
 	assert.equal(shared.VOICE_STREAM_FRAME_BYTES, ((shared.VOICE_STREAM_SAMPLE_RATE * shared.VOICE_STREAM_FRAME_MS) / 1000) * 2, "16bit 单声道：采样数 × 2 字节");
 	assert.equal(shared.VOICE_STREAM_FRAME_BYTES, 6400);
-	assert.equal(shared.VOLC_STREAM_ENDPOINT, "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel");
+	assert.equal(shared.VOLC_STREAM_ENDPOINT, "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async");
+	assert.equal(shared.VOLC_STREAM_ENDPOINT_LEGACY, "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel");
+	// #764 两种资源 ID 与端点一一绑定，迁移默认资源时不能误改旧账户的通路。
+	assert.equal(shared.resolveVolcStreamEndpoint(shared.VOLC_STREAM_RESOURCE_ID), shared.VOLC_STREAM_ENDPOINT);
+	assert.equal(shared.resolveVolcStreamEndpoint(shared.VOLC_STREAM_RESOURCE_ID_LEGACY), shared.VOLC_STREAM_ENDPOINT_LEGACY);
 });

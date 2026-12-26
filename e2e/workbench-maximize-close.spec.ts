@@ -36,8 +36,7 @@ async function openNoteFile(window: import("@playwright/test").Page) {
 	await toggle.click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
-	const refreshButton = drawer.getByRole("button", { name: /刷新/ }).first();
-	await refreshButton.click().catch(() => undefined);
+	// 文件在启动前已写入；额外刷新会弹出遮挡工作台按钮的通知。
 	const fileRow = drawer.locator(".file-node-row", { hasText: "note.md" }).first();
 	await expect(fileRow).toBeVisible({ timeout: 15_000 });
 	await fileRow.click();
@@ -46,7 +45,7 @@ async function openNoteFile(window: import("@playwright/test").Page) {
 /** 会话面板占整条工作台宽度的比例。 */
 function sessionRatio(window: import("@playwright/test").Page) {
 	return async () => {
-		const box = await window.locator(".workbench-session-pane").first().boundingBox();
+		const box = await window.locator(".workbench-stage-split > [data-panel] > .workbench-session-pane").boundingBox();
 		const stageBox = await window.locator(".workbench-stage-split").first().boundingBox();
 		if (!box || !stageBox || stageBox.width === 0) return 0;
 		return box.width / stageBox.width;
@@ -99,6 +98,14 @@ test("maximize → restore split still returns the session pane to ~48%", async 
 	await expect.poll(ratio, { timeout: 5_000 }).toBeLessThan(0.05);
 
 	// 反向路径（workbench-split.spec 记录的回归点）：恢复分屏必须回到 ~48%，不能只剩窄缝。
+	const closeToast = window.locator("[data-sonner-toast]").getByRole("button", { name: "关闭", exact: true }).first();
+	await window.addLocatorHandler(
+		closeToast,
+		async () => {
+			await closeToast.click();
+		},
+		{ noWaitAfter: true },
+	);
 	await window.getByRole("button", { name: "恢复分屏" }).click();
 	await expect.poll(ratio, { timeout: 5_000 }).toBeGreaterThan(0.4);
 });

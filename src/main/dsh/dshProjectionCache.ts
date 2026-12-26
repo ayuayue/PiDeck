@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
@@ -58,6 +59,30 @@ export function parseProjectionTitles(raw: string): Map<string, string> {
 		if (title) titles.set(sessionId, title);
 	}
 	return titles;
+}
+
+/** 异步扫描只读同一文件句柄上的有界快照；缓存缺失、超限或读写冲突时回退到日志。 */
+export async function readSessionProjectionTitlesAsync(dshHome: string): Promise<Map<string, string>> {
+	try {
+		const file = await open(join(dshHome, DSH_PROJECTION_CACHE_RELATIVE), "r");
+		try {
+			const stat = await file.stat();
+			if (!stat.isFile() || !stat.size || stat.size > DSH_PROJECTION_CACHE_MAX_BYTES) return new Map();
+			// 多探一个字节检测并发增长，避免 stat 后文件变大导致无界整读或解析截断的快照。
+			const bytes = Buffer.allocUnsafe(stat.size + 1);
+			let offset = 0;
+			while (offset < bytes.length) {
+				const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
+				if (!bytesRead) break;
+				offset += bytesRead;
+			}
+			return offset === stat.size ? parseProjectionTitles(bytes.toString("utf8", 0, offset)) : new Map();
+		} finally {
+			await file.close();
+		}
+	} catch {
+		return new Map();
+	}
 }
 
 /** 读 DSH_HOME 上的官方投影缓存标题（文件缺失/超限/不可读 = 空表）。 */

@@ -1,3 +1,5 @@
+import { isChatModel } from "./modelType";
+
 /**
  * 「按模型/供应商走代理」名单是否已启用（纯函数，主进程策略与渲染层设置页共用）。
  *
@@ -29,7 +31,10 @@ export function configuredProviderSummariesFromModelsConfig(modelsFile: unknown)
 	for (const [name, config] of Object.entries(providers)) {
 		if (!name) continue;
 		const models = config && typeof config === "object" && !Array.isArray(config) ? (config as { models?: unknown }).models : undefined;
-		summaries.push({ name, modelCount: Array.isArray(models) ? models.length : 0 });
+		// 与 modelsFromPiConfig 同口径：只数会被 pi 列进聊天选择器的 chat 模型
+		// （1.11.0 起 models 可声明 type: "image" | "classifier"，它们不算「有聊天模型」）。
+		const modelCount = Array.isArray(models) ? models.filter((model) => Boolean(model) && typeof model === "object" && !Array.isArray(model) && typeof (model as { id?: unknown }).id === "string" && (model as { id: string }).id.length > 0 && isChatModel(model as { type?: unknown })).length : 0;
+		summaries.push({ name, modelCount });
 	}
 	return summaries.sort((a, b) => a.name.localeCompare(b.name));
 }

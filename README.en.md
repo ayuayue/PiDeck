@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.6-blue)
+![Version](https://img.shields.io/badge/version-0.15.0-blue)
 
 <!-- star-history:start -->
 <picture>
@@ -42,7 +42,7 @@
   - [📑 Table of Contents](#-table-of-contents)
   - [✨ Highlights](#-highlights)
   - [📋 Changelog](#-changelog)
-    - [v0.14.3 Release Highlights](#v0143-release-highlights)
+    - [v0.15.0 Release Highlights](#v0150-release-highlights)
   - [🧩 Features](#-features)
     - [Workspace & Projects](#workspace--projects)
     - [Sessions & Conversation](#sessions--conversation)
@@ -83,18 +83,23 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.14.6** (2026-12-18)
+> **Latest: v0.15.0** (2026-12-25)
 
-### v0.14.6 Release Highlights
-- 🚀 **See how each paired phone is connected**
-- 🚀 **Optional official relay, desktop connects out and the phone scans**
-- 🚀 **Disconnect, switch, and reconnect from connection history**
-- 🚀 **Prefer the local network, fall back to the original channel**
-- 🚀 **Configurable agent thinking intensity**
-- ✨ **Usage logs resume from the bytes already consumed**
-- ✨ **Scheduled tasks reach the scheduler only after a successful save**
-- ✨ **Session outline search stays accurate**
-- ✨ **macOS Dock icons follow Apple's icon grid**
+### v0.15.0 Release Highlights
+- 🚀 **Phone connections**
+- 🚀 **Session overview panel**
+- 🚀 **Built-in browser element annotations and local HTML**
+- 🚀 **Locate and open modified chat files**
+- 🚀 **Model vendor icons and thinking-effort slider**
+- 🚀 **Selection side chat**
+- 🚀 **Lite mode**
+- 🚀 **omp support**
+- 🚀 **DoubaoWork import**
+- 🚀 **ACP and MCP additions**
+- ✨ **pi 1.11 model compatibility**
+- ✨ **Drafts and navigation**
+- ✨ **Immediate send feedback and status alignment**
+- ✨ **Timeline and Markdown**
 
 [View Full Changelog →](CHANGELOG.md)
 

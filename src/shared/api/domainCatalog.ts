@@ -100,7 +100,8 @@ export const DOMAIN_CATALOG = [
 	{ id: "imagegen", group: "content", manager: "ImagegenService + 三个图存储 Store", ipcFile: ["ipc/imagegenIpc.ts"], preloadNamespaces: ["imagegen"], channelPrefix: ["imagegen"], aggregation: "aggregate" },
 	{ id: "videogen", group: "content", manager: "VideoJobRunner + IlinkClient + VideoJobStore/VideoBlobStore/VideoSessionStore/VideoGenConfigStore", ipcFile: ["ipc/videogenIpc.ts"], preloadNamespaces: ["videogen"], channelPrefix: ["videogen"], aggregation: "aggregate" },
 	// ── config ──────────────────────────────────────────────────────────────────
-	{ id: "settings", group: "config", manager: "SettingsStore + VisionBridgeConfigManager", ipcFile: ["ipc/systemIpc.ts"], preloadNamespaces: ["settings"], channelPrefix: ["settings"], aggregation: "aggregate" },
+	// remote-computers:* 在 settings 命名空间下提供另一台 PiDeck 的配对与远程会话方法。
+	{ id: "settings", group: "config", manager: "SettingsStore + VisionBridgeConfigManager + RemoteComputerStore/RemoteComputerStream", ipcFile: ["ipc/systemIpc.ts", "ipc/remoteComputerIpc.ts"], preloadNamespaces: ["settings"], channelPrefix: ["settings", "remote-computers"], aggregation: "aggregate" },
 	// 裁决：config 行认领 config/mcp/pi-resources/vision 四前缀（config 命名空间 47 方法 =
 	// config:35 + mcp:4 + pi-resources:2 + vision:6）；config-backup 前缀与 configBackups
 	// 命名空间（7 方法）归 config-backup 行，不进本行（F1-6 双认领违例）。

@@ -361,3 +361,18 @@ test("claimed rows leave the queue panel while delivery waits for turn settlemen
 	// 计数也只算可见行，否则折叠头会显示 N 条却列出 N-1 条。
 	assert.equal(visibleQueuedPrompts(queues.a).length, getQueuedPromptView(visibleQueuedPrompts(queues.a), 3).visible.length);
 });
+
+test("atFront 入队（跨停止边界的新发）排到队首，成为下一个回合的首条", () => {
+	let queues = {};
+	queues = enqueuePrompt(queues, "a", prompt("old-head"));
+	queues = enqueuePrompt(queues, "a", prompt("old-tail"));
+	queues = enqueuePrompt(queues, "a", prompt("post-abort-1"), Infinity, true);
+	queues = enqueuePrompt(queues, "a", prompt("post-abort-2"), Infinity, true);
+	assert.deepEqual(
+		queues.a.map((item) => item.id),
+		["post-abort-1", "post-abort-2", "old-head", "old-tail"],
+	);
+	// 默认仍 append
+	queues = enqueuePrompt(queues, "a", prompt("normal-new"));
+	assert.equal(queues.a.at(-1).id, "normal-new");
+});

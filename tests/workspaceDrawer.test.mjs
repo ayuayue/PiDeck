@@ -194,6 +194,12 @@ test("drawer host renders an injected activity rail while open", () => {
 	const fileLinks = readFileSync("src/renderer/src/hooks/workspace/useSessionFileLinks.ts", "utf8");
 	assert.match(fileLinks, /handleToolDrawerAction\s*=\s*useCallback\(\s*\(panel: WorkspaceDrawerPanel\)\s*=>/);
 	assert.match(app, /const toggleRightDrawer = useCallback\(\(\) => \{\n\s*if \(workspace\.drawer\) \{\n\s*workspace\.closeDrawer\(\);/);
+	// 抽屉关闭时点全局开关默认展开概览（不是文件/Git）
+	assert.match(app, /workspace\.openDrawer\("overview"\)/);
+	// 概览 tab 使用仪表盘图标（LayoutList 看起来像列表/文件，不能表达概览）
+	const shellSource = readFileSync("src/renderer/src/components/workbench/WorkbenchShell.tsx", "utf8");
+	const overviewTab = shellSource.slice(shellSource.indexOf('id: "overview"'), shellSource.indexOf('id: "files"'));
+	assert.match(overviewTab, /<LayoutDashboard size=\{16\} \/>/);
 });
 
 // 回归：项目上下文水合（null → 首个 projectId）不得重置用户已打开的抽屉；

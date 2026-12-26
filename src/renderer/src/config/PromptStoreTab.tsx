@@ -55,6 +55,7 @@ export function PromptStoreTab(props: {
 	const [importingId, setImportingId] = useState<string | null>(null);
 	/* toast 已改用 sonner 实现 */
 	const searchInputRef = useRef<HTMLInputElement>(null);
+	const searchRequestRef = useRef(0);
 
 	// 自动聚焦搜索框
 	useEffect(() => {
@@ -69,6 +70,7 @@ export function PromptStoreTab(props: {
 		async (searchQuery: string) => {
 			const q = searchQuery.trim();
 			if (!q) return;
+			const requestId = ++searchRequestRef.current;
 			// 立即清除旧结果，避免用户看到上一次搜索的残留数据
 			setResult(null);
 			setPreviewItem(null);
@@ -76,14 +78,16 @@ export function PromptStoreTab(props: {
 			setSearching(true);
 			try {
 				const [data, installed] = await Promise.all([api.promptStore.search(q, { limit: 20 }), getInstalledPromptNames(api, props.projectId)]);
+				if (requestId !== searchRequestRef.current) return;
 				setResult(data);
 				setInstalledNames(installed);
 			} catch (err) {
+				if (requestId !== searchRequestRef.current) return;
 				console.error("[PromptStore] Search failed", err);
 				setError(t("config.promptStoreError"));
 				setResult(null);
 			} finally {
-				setSearching(false);
+				if (requestId === searchRequestRef.current) setSearching(false);
 			}
 		},
 		[api, props.projectId],
@@ -227,63 +231,65 @@ export function PromptStoreTab(props: {
 					{/* 错误提示 */}
 					{error && <div className="mb-3 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
 
-					{/* Toast 已改用 sonner */}
-					{/* 搜索结果 */}
-					{searching && <div className="py-12 text-center text-control text-text-tertiary">{t("config.promptStoreSearching")}</div>}
+					{/* 搜索状态与结果统一向读屏公布。 */}
+					<div aria-live="polite" aria-busy={searching}>
+						{searching && <div className="py-12 text-center text-control text-text-tertiary">{t("config.promptStoreSearching")}</div>}
 
-					{result && !searching && result.count === 0 && <div className="py-12 text-center text-control text-text-tertiary">{t("config.promptStoreSearchEmpty")}</div>}
+						{result && !searching && result.count === 0 && <div className="py-12 text-center text-control text-text-tertiary">{t("config.promptStoreSearchEmpty")}</div>}
 
-					{result && result.count > 0 && (
-						<div className="prompt-store-results">
-							<small className="prompt-store-result-count">{t("config.promptStoreResultCount", { count: result.count })}</small>
-							{result.prompts.map((item) => (
-								<article key={item.id} className="prompt-store-card" onClick={() => showPreview(item)}>
-									<div className="prompt-store-card-main">
-										<strong className="prompt-store-card-title">
-											{item.title}
-											{installedNames.has(predictImportName(item.title)) && (
-												<span className="prompt-store-installed-badge">
-													<Check size={11} /> {t("config.installed")}
-												</span>
-											)}
-										</strong>
-										<p className="prompt-store-card-desc">{item.description}</p>
-										<div className="prompt-store-card-meta">
-											<span>{item.author}</span>
-											<span className="prompt-store-card-category">{item.category}</span>
-										</div>
-									</div>
-									<div className="prompt-store-card-actions">
-										<Button
-											variant="ghost"
-											size="icon-sm"
-											className="size-7"
-											title={t("config.promptStorePreview")}
-											onClick={(e) => {
-												e.stopPropagation();
-												showPreview(item);
-											}}
-										>
-											<ExternalLink size={14} strokeWidth={1.8} />
-										</Button>
-										{!installedNames.has(predictImportName(item.title)) && (
+						{result && result.count > 0 && (
+							<div className="prompt-store-results">
+								<small className="prompt-store-result-count">{t("config.promptStoreResultCount", { count: result.count })}</small>
+								{result.prompts.map((item) => (
+									<article key={item.id} className="prompt-store-card" onClick={() => showPreview(item)}>
+										<button type="button" className="prompt-store-card-main" onClick={() => showPreview(item)}>
+											<strong className="prompt-store-card-title">
+												{item.title}
+												{installedNames.has(predictImportName(item.title)) && (
+													<span className="prompt-store-installed-badge">
+														<Check size={11} /> {t("config.installed")}
+													</span>
+												)}
+											</strong>
+											<p className="prompt-store-card-desc">{item.description}</p>
+											<div className="prompt-store-card-meta">
+												<span>{item.author}</span>
+												<span className="prompt-store-card-category">{item.category}</span>
+											</div>
+										</button>
+										<div className="prompt-store-card-actions">
 											<Button
-												variant="default"
-												size="sm"
+												variant="ghost"
+												size="icon-sm"
+												className="size-7"
+												title={t("config.promptStorePreview")}
+												aria-label={t("config.promptStorePreview")}
 												onClick={(e) => {
 													e.stopPropagation();
-													void handleImport(item);
+													showPreview(item);
 												}}
-												disabled={importingId === item.id}
 											>
-												{importingId === item.id ? t("config.promptStoreImporting") : t("config.promptStoreImport")}
+												<ExternalLink size={14} strokeWidth={1.8} />
 											</Button>
-										)}
-									</div>
-								</article>
-							))}
-						</div>
-					)}
+											{!installedNames.has(predictImportName(item.title)) && (
+												<Button
+													variant="default"
+													size="sm"
+													onClick={(e) => {
+														e.stopPropagation();
+														void handleImport(item);
+													}}
+													disabled={importingId === item.id}
+												>
+													{importingId === item.id ? t("config.promptStoreImporting") : t("config.promptStoreImport")}
+												</Button>
+											)}
+										</div>
+									</article>
+								))}
+							</div>
+						)}
+					</div>
 				</>
 			)}
 		</div>

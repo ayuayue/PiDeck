@@ -9,6 +9,7 @@ import { fileLoadErrorMessage } from "../fileLoadErrorMessage";
 // 每个预览器都是独立 chunk：docx-preview（+jszip）、SheetJS、fflate 都只在内置预览
 // 真正打开时才下载/解析，不进首屏主 chunk。
 const DocxPreview = lazy(() => import("./DocxPreview"));
+const DocPreview = lazy(() => import("./DocPreview"));
 const SheetPreview = lazy(() => import("./SheetPreview"));
 const ArchivePreview = lazy(() => import("./ArchivePreview"));
 
@@ -87,5 +88,5 @@ export function BinaryFilePreview(props: {
 			</span>
 		</div>
 	);
-	return <Suspense fallback={fallback}>{props.kind === "docx" ? <DocxPreview bytes={state.bytes} /> : props.kind === "spreadsheet" ? <SheetPreview bytes={state.bytes} /> : props.kind === "archive" ? <ArchivePreview bytes={state.bytes} /> : null}</Suspense>;
+	return <Suspense fallback={fallback}>{props.kind === "doc" ? <DocPreview bytes={state.bytes} /> : props.kind === "docx" ? <DocxPreview bytes={state.bytes} /> : props.kind === "spreadsheet" ? <SheetPreview bytes={state.bytes} /> : props.kind === "archive" ? <ArchivePreview bytes={state.bytes} /> : null}</Suspense>;
 }

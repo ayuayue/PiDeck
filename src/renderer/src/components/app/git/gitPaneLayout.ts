@@ -18,8 +18,8 @@ export const PANE_MIN_BODY_HEIGHT = 24;
 // 头部实际高度 h-8 = 32px（Tailwind rem 基准 16px）。早期按 26px 预算：
 // 折叠时溢出 6px 被 overflow-hidden 裁掉，折叠按钮视觉偏下且底部被切。
 export const PANE_HEADER_HEIGHT = 32;
-/* 分支栏大约高度，用于 fitPaneHeights 中从可用空间预减，避免未计入分支栏高度导致 pane body 溢出 */
-export const BRANCH_BAR_HEIGHT = 36;
+/* 分支栏高度（py-1 8px + 24px 图标按钮），与 PaneHeader 同为 32px；fitPaneHeights 预减，避免 pane body 溢出 */
+export const BRANCH_BAR_HEIGHT = 32;
 export const PANE_RESIZE_STEP = 20;
 export const PANE_RESIZE_LARGE_STEP = 60;
 

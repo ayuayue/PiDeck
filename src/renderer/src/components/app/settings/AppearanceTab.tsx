@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { AppSettings } from "../../../../../shared/types";
+
 import type { AppPaletteId, AppStyleId } from "../../../../../shared/types/settings";
 import { t } from "../../../i18n";
 import { desktopApi } from "../../../desktopApi";
@@ -482,6 +483,11 @@ export const AppearanceTab = memo(function AppearanceTab(props: AppearanceTabPro
 			{/* 聊天排版（内容宽度 / 侧栏行为 / 代码块换行）：独立组件，避免本文件继续变长 */}
 			<ChatLayoutSettings draft={draft} updateDraft={updateDraft} isDirty={isDirty} />
 
+			{/* 极简模式：一个开关压住常驻开销。放在窗口样式前，低内存用户不用翻到页尾。 */}
+			<SettingsSection id="settings-section-appearance-lite-mode" title={t("settings.liteMode.section")} description={t("settings.liteMode.sectionDesc")}>
+				<SettingSwitchRow anchor="appearance-lite-mode" title={t("settings.liteMode.title")} description={t("settings.liteMode.desc")} checked={draft.liteMode === true} dirty={isDirty("liteMode")} onChange={(checked) => updateDraft({ liteMode: checked })} />
+			</SettingsSection>
+
 			{/* 窗口样式 */}
 			<SettingsSection id="settings-section-appearance-window-style" title={t("settings.sectionWindowStyle")}>
 				{/* 会话 Tab 宽度上限：仅封顶不设最小宽，Tab 仍按内容收缩；拖动时先本地夹取预览，保存时主进程再归一化。 */}
@@ -557,7 +563,7 @@ const AppearanceStylePicker = memo(function AppearanceStylePicker(props: { value
 							)}
 						</span>
 						<span className="text-control leading-tight text-foreground">{t(preset.labelKey)}</span>
-						{selected && <Check className="absolute right-1.5 top-1.5 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
+						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
 					</button>
 				);
 			})}
@@ -603,7 +609,7 @@ const AppearancePalettePicker = memo(function AppearancePalettePicker(props: { v
 							</span>
 						</span>
 						<span className="text-control leading-tight text-foreground">{t(preset.labelKey)}</span>
-						{selected && <Check className="absolute right-1.5 top-1.5 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
+						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
 					</button>
 				);
 			})}

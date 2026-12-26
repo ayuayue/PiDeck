@@ -54,6 +54,7 @@ import { RuntimeBinding } from "./runtime/runtimeBinding";
 import { buildRuntimeInfo } from "./runtime/runtimeInfo";
 import { SessionRuntimeCommandError } from "./runtime/sessionRuntimeCommandError";
 import { RuntimeStopReclaim, type StopReservation } from "./runtime/runtimeStopReclaim";
+import { runtimeEventBacklog } from "./runtimeEventBacklog";
 
 import { PromptDelivery, pruneDeliveryCache } from "./runtime/promptDelivery";
 
@@ -1119,6 +1120,23 @@ export class SessionRuntimeCoordinator {
 	}
 
 	/**
+	 * 用户仍在作答：为提问卡续期兜底超时。
+	 *
+	 * 与 `respondToUi` 共用同一套绑定校验（会话 / 代数 / agentId 任一不符就丢弃），但**不消费**
+	 * `pendingUiRequests`：续期只是推迟超时，请求仍等待用户真正作答。
+	 * 找不到 pending（已作答 / 已取消 / 已被替换）时静默返回，这是正常竞态而非错误。
+	 */
+	touchUiRequest(input: Omit<SessionUiResponseInput, "response">): boolean {
+		const binding = this.getRuntimeBinding(input.agentId);
+		if (!binding || binding.sessionId !== input.sessionId || binding.runtimeGeneration !== input.runtimeGeneration || this.agentIdBySession.get(input.sessionId) !== input.agentId) {
+			return false;
+		}
+		const pending = this.pendingUiRequests.get(this.uiRequestKey(input.sessionId, input.requestId));
+		if (!pending || pending.agentId !== input.agentId || pending.runtimeGeneration !== input.runtimeGeneration) return false;
+		return this.agents.touchUIRequest?.(input.agentId, input.requestId) ?? false;
+	}
+
+	/**
 	 * 激活前合成事件用的当前代数（bind 递增前的值）：IPC 层在激活窗口发 session 级
 	 * starting 事件时，需要与渲染层已存的代数对齐才能压住旧 runtime 的迟到事件。
 	 * 实现见 `runtime/runtimeBinding.ts`。
@@ -1470,7 +1488,7 @@ export class SessionRuntimeCoordinator {
 		// 之后若再失败，那是真失败，IPC 要照常弹错误态。
 		this.cancelledActivationReports.delete(sessionId);
 		const entry = this.catalog.get(sessionId);
-		if (!entry) throw new Error(`Session not found: ${sessionId}`);
+		if (!entry || entry.backend === "imagegen" || entry.backend === "videogen") throw new Error(!entry ? `Session not found: ${sessionId}` : `Generation Sessions do not use an agent runtime: ${sessionId}`);
 		const locator = this.catalog.getLocator(sessionId);
 		// 远端会话（ssh locator，或属于远端项目的草稿）走**同一条**运行时链路，不另开一套准备逻辑：
 		// 进程怎么起来、cwd/plan/launcher 怎么定全在 `AgentManager.createRemoteUnlocked` 里（它才是远端
@@ -1791,6 +1809,7 @@ export class SessionRuntimeCoordinator {
 		this.generationBySession.set(sessionId, runtimeGeneration);
 		this.agentIdBySession.set(sessionId, agentId);
 		this.sessionIdByAgent.set(agentId, sessionId);
+		runtimeEventBacklog.replay(agentId);
 		const tab = this.agents.list().find((candidate) => candidate.id === agentId);
 		if (tab) tab.runtimeGeneration = runtimeGeneration;
 		return runtimeGeneration;
@@ -1859,6 +1878,7 @@ export class SessionRuntimeCoordinator {
 	private failClosedRuntimeReplacement(replacement: RuntimeReplacement): void {
 		this.requireCurrentReplacement(replacement);
 		this.releaseRuntimeReplacement(replacement);
+		runtimeEventBacklog.discard(replacement.agentId);
 	}
 
 	private releaseRuntimeReplacement(replacement: RuntimeReplacement): void {

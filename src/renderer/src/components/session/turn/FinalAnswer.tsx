@@ -258,5 +258,5 @@ export const FinalAnswer = memo(function FinalAnswer(props: {
 	if (videoGenMeta) {
 		return <VideoGenMessage meta={videoGenMeta} videos={props.message.videos} />;
 	}
-	return <AssistantText text={props.message.text} images={props.images} onPreviewImage={props.onPreviewImage} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} isStreaming={props.isStreaming ?? false} settle={props.settle} />;
+	return <AssistantText messageId={props.message.id} text={props.message.text} images={props.images} onPreviewImage={props.onPreviewImage} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} isStreaming={props.isStreaming ?? false} settle={props.settle} />;
 });

@@ -151,7 +151,7 @@ export const PetTab = memo(function PetTab(props: PetTabProps) {
 					return (
 						<>
 							{selected && (
-								<div className="pet-chooser-preview-row" style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginTop: 8 }}>
+								<div className="pet-chooser-preview-row" style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginTop: "var(--space-2)" }}>
 									<PetChooserPreview pet={selected} mode={petPreviewMode} />
 									<div style={{ minWidth: 0, flex: 1 }}>
 										<strong style={{ display: "block", fontSize: "var(--font-size-control)", color: "var(--color-text-primary)" }}>{selected.displayName}</strong>

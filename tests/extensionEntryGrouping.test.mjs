@@ -45,6 +45,14 @@ function runItemKinds(run) {
 	return Array.from(run.items, (item) => item.kind);
 }
 
+test("a history viewport seam preserves the painted reply fragment when earlier tools are prepended", () => {
+	const previous = { ...toolMessage("painted-tool"), meta: { ...toolMessage("painted-tool").meta, historyReplyId: "reply" } };
+	const older = { ...toolMessage("older-tool"), meta: { ...toolMessage("older-tool").meta, historyReplyId: "reply" } };
+	const runIds = (rows) => Array.from(groupToolMessagesCached(rows), (item) => item.id);
+	assert.deepEqual(runIds([previous]), ["painted-tool"]);
+	assert.deepEqual(runIds([older, previous]), ["older-tool"]);
+	assert.deepEqual(runIds([older, { ...previous, meta: { ...previous.meta, historyViewportSeam: true } }]), ["older-tool", "painted-tool"]);
+});
 test("工具回合内的扩展输出折进 agent-run 的 extension-entries 组员", () => {
 	const entry = extensionEntry("e1");
 	const result = groupToolMessages([userMessage("u1"), assistantMessage("a1", "先看文件", "toolUse"), toolMessage("t1"), entry, assistantMessage("a2", "最终回答", "stop")]);

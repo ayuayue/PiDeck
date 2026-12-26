@@ -12,6 +12,47 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { parseNotifySummary, isNotifiableCustomType, NOTIFY_CUSTOM_TYPES } = loadTsCommonJs("src/renderer/src/components/session/notifySummary.ts");
 
+test("子代理回报提取任务、结果与用量，不把协议首行或尾部路径当成摘要", () => {
+	const summary = parseNotifySummary(`\n<task-notification>
+<task-id>abc</task-id>
+<status>Done</status>
+<summary>Agent "定位文件行和快捷回复" completed</summary>
+<result>**改动文件**：a.ts & b.ts
+<status>failed</status></result>
+<usage><total_tokens>43373</total_tokens><tool_uses>16</tool_uses><duration_ms>42914</duration_ms></usage>
+</task-notification>
+Full transcript available at: local.output`);
+	assert.equal(summary.kind, "subagent");
+	assert.equal(summary.status, "completed");
+	assert.deepEqual([...summary.agents], ["定位文件行和快捷回复"]);
+	assert.equal(summary.body, "**改动文件**：a.ts & b.ts\n<status>failed</status>");
+	assert.equal(summary.toolUses, 16);
+	assert.equal(summary.durationMs, 42914);
+});
+
+test("结构化状态优先于标题；未知状态、残缺回报不能从结果猜成功", () => {
+	const failed = parseNotifySummary('<task-notification><status>Failed</status><summary>Agent "completed" failed</summary><result>done</result></task-notification>');
+	assert.equal(failed.status, "failed");
+	assert.equal(failed.agents[0], "completed");
+	for (const [status, expected] of [
+		["Paused", "paused"],
+		["Cancelled", "stopped"],
+		["Incomplete", "unknown"],
+	]) {
+		const summary = parseNotifySummary(`<task-notification><status>${status}</status><summary>检查提交</summary><result>completed`);
+		assert.equal(summary.status, expected);
+		assert.equal(summary.headline, "检查提交");
+		assert.equal(summary.body, "");
+	}
+});
+
+test("普通通知提到完成或引用协议示例，不当作子代理回报", () => {
+	const summary = parseNotifySummary("扩展更新已完成：**索引**\n<task-notification>示例</task-notification>");
+	assert.equal(summary.kind, "extension");
+	assert.equal(summary.status, "unknown");
+	assert.deepEqual([...summary.agents], []);
+});
+
 test("单个后台任务完成：解析出状态与子代理名，正文分段", () => {
 	const summary = parseNotifySummary("Background task completed: **delegate** (task 3)\n\ndelegate: implemented\nfiles: 2");
 	assert.equal(summary.status, "completed");

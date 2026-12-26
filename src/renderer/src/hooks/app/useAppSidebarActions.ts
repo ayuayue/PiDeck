@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { isLocalProject } from "../../../../shared/projectLocation";
 import type { AppSettings, Project, SessionRecord } from "../../../../shared/types";
 import type { PiDesktopApi } from "../../../../preload";
+import { desktopApi } from "../../desktopApi";
 import type { SidebarActions } from "../../components/sidebar/SidebarContent";
 import type { useWorkspacePanels } from "../useWorkspacePanels";
 import type { useSessionWorkspaceChrome } from "../useSessionWorkspaceChrome";
@@ -17,8 +18,11 @@ import type { useWorktreeActions } from "../useWorktreeActions";
 import type { useProjectSync } from "../useProjectSync";
 import type { useAppProjectActions } from "./useAppProjectActions";
 
-/** 会话导入向导的 11 个入口（每个来源一个向导），由 useImportFlow 一次性提供。 */
-type SessionImportOpeners = Pick<ReturnType<typeof useImportFlow>, "openCodexImport" | "openClaudeImport" | "openQoderImport" | "openOpenCodeImport" | "openZCodeImport" | "openWorkBuddyImport" | "openCodeBuddyImport" | "openCursorImport" | "openKimiImport" | "openKimiWorkImport" | "openMinimaxImport">;
+/** 会话导入向导的入口（每个来源一个向导），由 useImportFlow 一次性提供。 */
+type SessionImportOpeners = Pick<
+	ReturnType<typeof useImportFlow>,
+	"openCodexImport" | "openClaudeImport" | "openQoderImport" | "openOpenCodeImport" | "openZCodeImport" | "openWorkBuddyImport" | "openCodeBuddyImport" | "openCursorImport" | "openKimiImport" | "openKimiWorkImport" | "openMinimaxImport" | "openDoubaoWorkImport"
+>;
 
 export interface AppSidebarActionsDeps {
 	api: Pick<PiDesktopApi, "files" | "sessions" | "rpcLogs">;
@@ -37,7 +41,7 @@ export interface AppSidebarActionsDeps {
 	upsertSession: (session: SessionRecord) => void;
 	setProxyDialogSessionId: (sessionId: string | null) => void;
 	patchRpcLoggingAgentIds: (agentId: string, enabled: boolean) => void;
-	openDirectoryImport: (project: Project) => void;
+	openDirectoryImport: (project: Project, presetDirectory?: string) => void;
 	openProjectResources: (project: Project) => void;
 	openAutomations: (projectId: string) => void;
 	projectActions: Pick<ReturnType<typeof useAppProjectActions>, "addProject" | "ensureProjectCatalogLoaded" | "reorderProjects" | "setProjectPinned" | "removeSidebarProject" | "removeSidebarProjects" | "deleteDraftSession" | "changeChatPath">;
@@ -135,9 +139,18 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 				if (source === "kimi") return importFlow.openKimiImport(project);
 				if (source === "kimiwork") return importFlow.openKimiWorkImport(project);
 				if (source === "minimax") return importFlow.openMinimaxImport(project);
+				if (source === "doubaowork") return importFlow.openDoubaoWorkImport(project);
 				return importFlow.openOpenCodeImport(project);
 			},
 			importDirectorySessions: (project) => openDirectoryImport(project),
+			importOmpSessions: async (project) => {
+				const { ompRoot } = await desktopApi.directorySessions.listSources();
+				if (!ompRoot) {
+					showToast(t("directoryImport.ompMissing"));
+					return;
+				}
+				openDirectoryImport(project, ompRoot);
+			},
 			manageResources: (project) => openProjectResources(project),
 			manageAutomations: (projectId) => openAutomations(projectId),
 			toggleWorktree: toggleProjectWorktree,

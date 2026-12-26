@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Home, Maximize2, Minus, Plus, RefreshCw, Smartphone, Tablet, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, FileCode2, Globe, Home, Lock, MessageSquarePlus, Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
 import { browserHtmlPreviewFileName } from "../../../../shared/htmlPreview";
+import { isAllowedLocalFileHtmlUrl, windowsPathToFileUrl } from "../../../../shared/browserLocalFile";
+import { showNotice } from "../../utils/notice";
 import { t } from "../../i18n";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { Button } from "../ui-shadcn/button";
 import { Input } from "../ui-shadcn/input";
 import { useBrowserTabCloseShortcut } from "./useBrowserTabCloseShortcut";
+import { BrowserLoadErrorOverlay } from "./BrowserLoadErrorOverlay";
+import { BrowserStartOverlay } from "./BrowserStartOverlay";
+import { BrowserTabBar } from "./BrowserTabBar";
+import { BrowserAnnotationSurface } from "./browserAnnotation/BrowserAnnotationSurface";
+import { BrowserAnnotationToolbarBadge } from "./browserAnnotation/BrowserAnnotationListPopover";
+import { useBrowserAnnotations } from "./browserAnnotation/useBrowserAnnotations";
 
 // Button 收口状态（P0）：工具栏/导航/UA 菜单按钮已换 shadcn Button（ghost/outline + 原尺寸 class 保留）。
 // 保留原生：.browser-tab-close（16px 微型关闭钮，Button 最小档 icon-xs 24px 无法替代）。
@@ -106,6 +114,15 @@ type WebviewEvent<T extends string> = T extends "did-fail-load"
 						? { progress: number }
 						: Event;
 
+/** 空白页和单文件预览不在地址栏回显内部地址（`about:blank` / 快照 token），改由 placeholder 承载。 */
+function displayInputUrl(targetUrl: string): string {
+	return targetUrl === DEFAULT_HOME || browserHtmlPreviewFileName(targetUrl) ? "" : targetUrl;
+}
+
+function isLocalDocumentUrl(targetUrl: string): boolean {
+	return Boolean(browserHtmlPreviewFileName(targetUrl)) || /^file:/i.test(targetUrl);
+}
+
 export function BrowserPanel(props: {
 	isFullscreen?: boolean;
 	onClose?: () => void;
@@ -118,13 +135,14 @@ export function BrowserPanel(props: {
 	const { onClose, onMinimize, onToggleFullscreen } = props;
 	const [initialTab] = useState(() => getInitialActiveTab());
 	const webviewRef = useRef<WebviewElement | null>(null);
+	const urlInputRef = useRef<HTMLInputElement | null>(null);
 	// DOM ref 就位不代表 Electron guest 可用；就绪状态只随该 webview 挂载生命周期重置。
 	const webviewReadyRef = useRef(false);
 	const defaultUARef = useRef<string | null>(null);
 	const [tabs, setTabs] = useState<TabEntry[]>(() => [...moduleState.tabs]);
 	const [activeTabId, setActiveTabId] = useState<string | null>(() => moduleState.activeTabId);
 	const [url, setUrl] = useState(initialTab.url);
-	const [inputValue, setInputValue] = useState(() => (browserHtmlPreviewFileName(initialTab.url) ? "" : initialTab.url));
+	const [inputValue, setInputValue] = useState(() => displayInputUrl(initialTab.url));
 	const [canGoBack, setCanGoBack] = useState(false);
 	const [canGoForward, setCanGoForward] = useState(false);
 	const [isLoading, setIsLoading] = useState(false);
@@ -132,6 +150,8 @@ export function BrowserPanel(props: {
 	const [device, setDevice] = useState<DeviceType>(() => moduleState.device);
 	// 主框架加载失败（DNS/SSL/超时等非 -3）：显示错误页替代空白 webview，附重试
 	const [loadError, setLoadError] = useState<{ code: number; description: string; url: string } | null>(null);
+	const annotation = useBrowserAnnotations({ webviewRef, tabId: activeTabId, url, device, fullscreen: Boolean(props.isFullscreen), disabled: isLoading || Boolean(loadError) || url === DEFAULT_HOME || !activeTabId });
+	const handleAnnotationTabClosed = annotation.handleTabClosed;
 
 	const persistTabs = useCallback((nextTabs: TabEntry[], nextActiveId: string | null) => {
 		moduleState.tabs = nextTabs;
@@ -163,7 +183,7 @@ export function BrowserPanel(props: {
 			if (!wv?.isConnected || !webviewReadyRef.current) return;
 			applyDeviceUserAgent(wv, nextDevice);
 			setUrl(targetUrl);
-			setInputValue(browserHtmlPreviewFileName(targetUrl) ? "" : targetUrl);
+			setInputValue(displayInputUrl(targetUrl));
 			// loadURL 返回 Promise；切 tab、刷新或连续跳转会让旧请求以 ERR_ABORTED reject。
 			// 这里必须在 webview 边界消费该可预期取消，否则会触发 renderer unhandledrejection。
 			void wv.loadURL(targetUrl).catch((error: unknown) => {
@@ -200,7 +220,7 @@ export function BrowserPanel(props: {
 			// 导航成功即清除错误页（重试/新导航生效）
 			setLoadError(null);
 			setUrl(nextUrl);
-			setInputValue(browserHtmlPreviewFileName(nextUrl) ? "" : nextUrl);
+			setInputValue(displayInputUrl(nextUrl));
 			updateNavigationState();
 			updateActiveTab({ url: nextUrl });
 		};
@@ -209,7 +229,7 @@ export function BrowserPanel(props: {
 			if (!evt.isMainFrame) return;
 			setLoadError(null);
 			setUrl(evt.url);
-			setInputValue(browserHtmlPreviewFileName(evt.url) ? "" : evt.url);
+			setInputValue(displayInputUrl(evt.url));
 			updateActiveTab({ url: evt.url });
 		};
 		const onDidStartLoading = () => setIsLoading(true);
@@ -251,11 +271,11 @@ export function BrowserPanel(props: {
 			const evt = event as unknown as WebviewEvent<"new-window">;
 			// 始终阻止默认弹窗行为，由我们接管分发
 			evt.preventDefault();
-			if (evt.url.startsWith("http://") || evt.url.startsWith("https://")) {
-				// 页面内 target="_blank" 或 window.open 链接在浏览器新 tab 中打开
+			if (/^https?:\/\//i.test(evt.url) || isAllowedLocalFileHtmlUrl(evt.url)) {
+				// 页面内 target="_blank" 或 window.open 链接在浏览器新 tab 中打开（HTTP(S) 或本地 HTML 文件）
 				navigateTo(evt.url);
 			} else {
-				// 非 http 协议（mailto: 等）走系统默认浏览器
+				// 非 http / 本地 HTML 协议（mailto: 等）走系统默认浏览器
 				void window.piDesktop.browser.openExternal(evt.url);
 			}
 		};
@@ -289,10 +309,17 @@ export function BrowserPanel(props: {
 
 	const navigate = useCallback(
 		(targetUrl?: string) => {
-			let finalUrl = targetUrl ?? inputValue.trim();
+			let finalUrl = (targetUrl ?? inputValue).trim();
 			if (!finalUrl) return;
-			if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(finalUrl)) {
+			const winFileUrl = windowsPathToFileUrl(finalUrl);
+			if (winFileUrl) {
+				finalUrl = winFileUrl;
+			} else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(finalUrl)) {
 				finalUrl = `https://${finalUrl}`;
+			}
+			if (/^file:/i.test(finalUrl) && !isAllowedLocalFileHtmlUrl(finalUrl)) {
+				showNotice(t("browser.localFileNotAllowed"), 5000, "warning");
+				return;
 			}
 			// 面板刚挂载、webview 未 dom-ready 时 loadUrl 会静默丢弃——用户敲的地址无声丢失。
 			// 复用外部导航的 pendingNavigate 队列：就绪后自动补导航（e2e 实测单次回车不可靠）。
@@ -370,9 +397,11 @@ export function BrowserPanel(props: {
 			const current = moduleState.tabs;
 			if (!current.some((tab) => tab.id === tabId)) return;
 			if (current.length <= 1) {
-				// 关闭最后一个 tab：清空 moduleState 与本地 tabs 状态，避免旧 tab 残留显示
+				// 关闭最后一个 tab：清空 moduleState、批注缓存与本地 tabs 状态，避免旧 tab 残留显示
 				// （onClose 触发的 state 更新可能是同值 no-op，React 会跳过重渲染，必须显式同步）。
 				// onClose 语义 = 关闭整个浏览器面板：抽屉模式收起侧边栏，全屏模式退出全屏并收起侧边栏。
+				for (const tab of current) handleAnnotationTabClosed(tab.id);
+				void window.piDesktop.browser.annotation.setPins({ pins: [] }).catch(() => {});
 				moduleState.tabs = [];
 				moduleState.activeTabId = null;
 				pendingNavigateUrl = null;
@@ -381,6 +410,7 @@ export function BrowserPanel(props: {
 				onClose?.();
 				return;
 			}
+			handleAnnotationTabClosed(tabId);
 			const index = current.findIndex((tab) => tab.id === tabId);
 			const nextTabs = current.filter((tab) => tab.id !== tabId);
 			let nextActiveId = moduleState.activeTabId;
@@ -391,7 +421,7 @@ export function BrowserPanel(props: {
 			const nextTab = nextTabs.find((tab) => tab.id === nextActiveId);
 			if (tabId === activeTabId && nextTab) loadUrl(nextTab.url);
 		},
-		[activeTabId, loadUrl, onClose, persistTabs],
+		[activeTabId, handleAnnotationTabClosed, loadUrl, onClose, persistTabs],
 	);
 
 	const { panelRef, confirmClose } = useBrowserTabCloseShortcut(activeTabId, isLoading, closeTab);
@@ -417,88 +447,40 @@ export function BrowserPanel(props: {
 
 	const panelClass = `browser-panel${props.isFullscreen ? " is-fullscreen" : ""} device-${device}`;
 	const activeDevicePreset = DEVICE_PRESETS.find((preset) => preset.id === device) ?? DEVICE_PRESETS[0];
-	const deviceIcon = device === "mobile" ? <Smartphone size={13} /> : device === "tablet" ? <Tablet size={13} /> : null;
+	const deviceIcon = device === "mobile" ? <Smartphone size={14} aria-hidden="true" /> : device === "tablet" ? <Tablet size={14} aria-hidden="true" /> : <Monitor size={14} aria-hidden="true" />;
+	const urlIcon = isLocalDocumentUrl(url) ? <FileCode2 size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : /^https:\/\//i.test(url) ? <Lock size={12} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : <Globe size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" />;
+	const isBlankPage = url === DEFAULT_HOME;
+	const canOpenExternal = /^https?:\/\//i.test(url);
+	const navButtonClass = "size-6 rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30";
 
 	return (
 		<div ref={panelRef} data-close-scope="local" className={panelClass} onClick={(event) => event.stopPropagation()}>
 			{confirmClose}
-			<div className="flex shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-border/40 px-2 py-1 [scrollbar-width:thin]" role="tablist" aria-label={t("browser.tabsAriaLabel")}>
-				{tabs.map((tab) => (
-					<div
-						key={tab.id}
-						/* 标签页可键盘到达：tablist/tab 语义 + Enter/Space 激活（焦点环沿仓库惯例 shadow-[var(--focus-ring)]） */
-						role="tab"
-						data-close-scope="local-tab"
-						data-close-id={tab.id}
-						aria-selected={tab.id === activeTabId}
-						tabIndex={0}
-						/* 外观对齐中间栏文件 tab（rounded + 选中底色，不用侧边框/下缘指示条） */
-						className={`flex max-w-48 shrink-0 cursor-pointer items-center gap-1 rounded px-2 py-1 text-xs whitespace-nowrap select-none focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none${tab.id === activeTabId ? " bg-bg-active text-text-primary" : " text-muted-foreground hover:bg-bg-hover hover:text-text-primary"}`}
-						onKeyDown={(e) => {
-							if (e.key === "Enter" || e.key === " ") {
-								e.preventDefault();
-								switchTab(tab.id);
-							}
-						}}
-						onClick={() => switchTab(tab.id)}
-					>
-						<span className="min-w-0 truncate">{tab.title || browserHtmlPreviewFileName(tab.url) || tab.url}</span>
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							className="browser-tab-close"
-							onClick={(event) => {
-								event.stopPropagation();
-								closeTab(tab.id);
-							}}
-							title={t("browser.closeTab")}
-						>
-							<X size={12} />
-						</Button>
-					</div>
-				))}
-				<Button variant="ghost" size="icon-sm" className="size-7 text-text-tertiary hover:text-text-primary" onClick={addTab} title={t("browser.newTab")}>
-					<Plus size={14} />
-				</Button>
-				{!props.isFullscreen && (
-					<div className="ml-auto flex shrink-0 items-center gap-1 pr-1">
-						<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-tertiary hover:bg-bg-hover hover:text-text-primary" onClick={onToggleFullscreen} title={t("browser.fullscreen")}>
-							<Maximize2 size={13} />
-						</Button>
-						{/* 统一 drawer chrome 已提供关闭；此处仅在独立/旧布局时保留 */}
-						{!props.hideChromeClose && (
-							<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-tertiary hover:bg-bg-hover hover:text-text-primary" onClick={onClose} title={t("common.close")}>
-								<X size={14} />
-							</Button>
-						)}
-					</div>
-				)}
-			</div>
+			{/* Row 1：轻量标签栏（胶囊标签 + 右侧窗口控制，去除多余底线避免与地址栏双线叠加） */}
+			<BrowserTabBar tabs={tabs} activeTabId={activeTabId} defaultHome={DEFAULT_HOME} isFullscreen={props.isFullscreen} hideChromeClose={props.hideChromeClose} onSwitchTab={switchTab} onCloseTab={closeTab} onAddTab={addTab} onToggleFullscreen={onToggleFullscreen} onMinimize={onMinimize} onClose={onClose} />
 
-			<div className="flex shrink-0 items-center gap-1 border-b border-border/40 px-2 py-1">
-				<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" disabled={!canGoBack} onClick={() => webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.goBack()} title={t("browser.back")}>
-					<ArrowLeft size={14} />
-				</Button>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30"
-					disabled={!canGoForward}
-					onClick={() => webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.goForward()}
-					title={t("browser.forward")}
-				>
-					<ArrowRight size={14} />
-				</Button>
-				<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" onClick={() => webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.reload()} title={t("browser.reload")}>
-					<RefreshCw size={14} />
-				</Button>
-				<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" onClick={() => loadUrl(DEFAULT_HOME)} title={t("browser.home")}>
-					<Home size={14} />
-				</Button>
-				<div className="min-w-0 flex-1">
+			{/* Row 2：胶囊地址栏 + 紧凑图标工具组（容器查询在 320px 窄抽屉下渐进收起低频按钮，进度条贴底覆盖消除加载跳动） */}
+			<div className="@container relative flex shrink-0 items-center gap-1 border-b border-border-subtle/80 bg-bg-panel px-1.5 py-1.5">
+				<div className="flex shrink-0 items-center gap-0.5">
+					<Button variant="ghost" size="icon-sm" className={navButtonClass} disabled={!canGoBack} onClick={() => webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.goBack()} title={t("browser.back")}>
+						<ArrowLeft size={13} />
+					</Button>
+					<Button variant="ghost" size="icon-sm" className={navButtonClass} disabled={!canGoForward} onClick={() => webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.goForward()} title={t("browser.forward")}>
+						<ArrowRight size={13} />
+					</Button>
+					<Button variant="ghost" size="icon-sm" className={navButtonClass} onClick={() => webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.reload()} title={t("browser.reload")}>
+						<RefreshCw size={12} className={isLoading ? "animate-pideck-spin" : undefined} />
+					</Button>
+					<Button variant="ghost" size="icon-sm" className={`${navButtonClass} hidden @[380px]:inline-flex`} disabled={isBlankPage && !loadError} onClick={() => loadUrl(DEFAULT_HOME)} title={t("browser.home")}>
+						<Home size={12} />
+					</Button>
+				</div>
+				<div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-full border border-transparent bg-bg-subtle/85 px-2 transition-colors hover:bg-bg-subtle focus-within:border-[var(--color-accent)]/60 focus-within:bg-bg-input focus-within:shadow-[var(--focus-ring)]">
+					{urlIcon}
 					<Input
+						ref={urlInputRef}
 						type="text"
-						className="h-[30px] w-full rounded-md border border-border-subtle bg-bg-input px-2 text-sm text-text-primary outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-[3px] focus-visible:ring-ring/50"
+						className="h-6 w-full border-0 bg-transparent px-0 text-[12.5px] text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus-visible:border-0 focus-visible:ring-0"
 						value={inputValue}
 						onChange={(event) => setInputValue(event.target.value)}
 						onKeyDown={handleKeyDown}
@@ -506,77 +488,73 @@ export function BrowserPanel(props: {
 						placeholder={browserHtmlPreviewFileName(url) ?? t("browser.urlPlaceholder")}
 					/>
 				</div>
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							className="h-7 min-w-[68px] gap-1 border border-border-subtle bg-bg-panel px-2 text-xs text-text-secondary outline-none focus-visible:shadow-[var(--focus-ring)] hover:border-[var(--color-accent)] hover:bg-bg-hover hover:text-[color:var(--color-accent)] data-[state=open]:border-[var(--color-accent)] data-[state=open]:bg-bg-hover data-[state=open]:text-[color:var(--color-accent)]"
-							title={t("browser.deviceLabel")}
-						>
-							{deviceIcon}
-							<span>{t(activeDevicePreset.label as Parameters<typeof t>[0])}</span>
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end" className="min-w-[112px]">
-						{DEVICE_PRESETS.map((preset) => (
-							<DropdownMenuItem key={preset.id} className={`h-[30px] items-center gap-2 rounded-sm px-2 text-xs text-text-secondary text-left${preset.id === device ? " bg-bg-active text-[color:var(--color-accent)]" : ""}`} onClick={() => selectDevice(preset.id)}>
-								{preset.id === "mobile" ? <Smartphone size={13} /> : preset.id === "tablet" ? <Tablet size={13} /> : <span className="size-[13px] rounded-[3px] border border-current" />}
-								<span>{t(preset.label as Parameters<typeof t>[0])}</span>
-							</DropdownMenuItem>
-						))}
-					</DropdownMenuContent>
-				</DropdownMenu>
-				{props.isFullscreen ? (
-					<>
-						<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" onClick={onMinimize} title={t("browser.minimize")}>
-							<Minus size={15} />
-						</Button>
-						<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" onClick={onClose} title={t("browser.close")}>
-							<X size={15} />
-						</Button>
-					</>
+				<div className="flex shrink-0 items-center gap-0.5">
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								className={`size-6 rounded-full outline-none focus-visible:shadow-[var(--focus-ring)]${device !== "pc" ? " bg-bg-active text-text-primary hover:bg-bg-active" : " text-text-secondary hover:bg-bg-hover hover:text-text-primary"}`}
+								title={`${t("browser.deviceLabel")}: ${t(activeDevicePreset.label as Parameters<typeof t>[0])}`}
+								aria-label={`${t("browser.deviceLabel")}: ${t(activeDevicePreset.label as Parameters<typeof t>[0])}`}
+							>
+								{deviceIcon}
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="min-w-[116px]">
+							{DEVICE_PRESETS.map((preset) => (
+								<DropdownMenuItem key={preset.id} className={`h-[30px] items-center gap-2 rounded-sm px-2 text-xs text-text-secondary text-left${preset.id === device ? " bg-bg-active text-text-primary font-medium" : ""}`} onClick={() => selectDevice(preset.id)}>
+									{preset.id === "mobile" ? <Smartphone size={13} /> : preset.id === "tablet" ? <Tablet size={13} /> : <Monitor size={13} />}
+									<span>{t(preset.label as Parameters<typeof t>[0])}</span>
+								</DropdownMenuItem>
+							))}
+						</DropdownMenuContent>
+					</DropdownMenu>
+					<BrowserAnnotationToolbarBadge items={annotation.items} onReveal={(id) => void annotation.revealAnnotation(id)} onEdit={(id) => void annotation.openEditInPlace(id)} onRemove={annotation.removeAnnotation} onClear={annotation.clearAnnotations} />
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						className={`size-6 rounded-full ${annotation.phase !== "idle" ? "bg-[var(--color-accent)] text-white shadow-sm hover:bg-[var(--color-accent-strong)] hover:text-white" : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"} disabled:opacity-30`}
+						disabled={isLoading || Boolean(loadError) || url === DEFAULT_HOME || !activeTabId}
+						onClick={annotation.togglePicking}
+						title={annotation.phase !== "idle" ? t("browser.annotation.exit") : t("browser.annotation.toggle")}
+						aria-pressed={annotation.phase !== "idle"}
+						data-testid="browser-annotation-toggle"
+					>
+						<MessageSquarePlus size={13} aria-hidden="true" />
+					</Button>
+					<Button type="button" variant="ghost" size="icon-sm" className={`${navButtonClass} hidden @[420px]:inline-flex`} disabled={!canOpenExternal} onClick={() => void window.piDesktop.browser.openExternal(url)} title={t("browser.openExternal")}>
+						<ExternalLink size={12} aria-hidden="true" />
+					</Button>
+				</div>
+				{isLoading ? (
+					<div className="pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] overflow-hidden bg-transparent">
+						<div className="h-full bg-[var(--color-accent)] transition-[width] duration-fast" style={{ width: `${Math.max(8, loadProgress * 100)}%` }} />
+					</div>
 				) : null}
 			</div>
-
-			{isLoading && (
-				<div className="h-0.5 shrink-0 overflow-hidden bg-bg-subtle">
-					<div className="h-full bg-[var(--color-accent)] transition-[width] duration-fast" style={{ width: `${Math.max(5, loadProgress * 100)}%` }} />
-				</div>
-			)}
 
 			<div className="relative flex min-h-0 flex-1 justify-center overflow-hidden bg-bg-subtle">
 				<webview
 					ref={(el) => {
 						webviewRef.current = el;
 					}}
-					className="browser-webview"
+					className={`browser-webview${annotation.phase !== "idle" ? " pointer-events-none" : ""}`}
 					src={initialTab.url}
 				/>
-				{loadError && (
-					<div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-bg-page px-6 text-center" role="alert">
-						<TriangleAlert className="text-text-secondary" size={28} aria-hidden="true" />
-						<div className="text-sm font-medium text-text-primary">{t("browser.loadFailedTitle")}</div>
-						<div className="max-w-md break-all text-xs text-text-tertiary" title={browserHtmlPreviewFileName(loadError.url) ?? loadError.url}>
-							{browserHtmlPreviewFileName(loadError.url) ?? loadError.url}
-							{loadError.description ? <span className="ml-1 text-text-quaternary">({loadError.description})</span> : null}
-						</div>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							className="h-7 gap-1 px-2 text-xs"
-							onClick={() => {
-								setLoadError(null);
-								webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.reload();
-							}}
-						>
-							<RefreshCw size={12} aria-hidden="true" />
-							{t("common.retry")}
-						</Button>
-					</div>
-				)}
+				{isBlankPage && !loadError && !isLoading ? <BrowserStartOverlay onNavigate={(target) => navigate(target)} onFocusUrl={() => urlInputRef.current?.focus()} /> : null}
+				{loadError ? (
+					<BrowserLoadErrorOverlay
+						error={loadError}
+						onRetry={() => {
+							setLoadError(null);
+							webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.reload();
+						}}
+					/>
+				) : null}
+				<BrowserAnnotationSurface annotation={annotation} webviewRef={webviewRef} layoutKey={`${activeTabId ?? ""}:${device}:${url}:${Boolean(props.isFullscreen)}`} />
 			</div>
 		</div>
 	);

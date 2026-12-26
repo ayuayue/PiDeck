@@ -18,7 +18,11 @@ test("settings select: option is clickable through dialog layers", async ({ wind
 
 	// 主题 Select 已移入外观设置 tab（主题字段迁移后）
 	await modal.getByText("外观设置").click();
-	const trigger = modal.locator("[data-slot='select-trigger']").first();
+	const trigger = modal
+		.getByRole("tabpanel", { name: "外观设置" })
+		.locator("div.grid")
+		.filter({ has: window.getByText("主题", { exact: true }) })
+		.getByRole("combobox");
 	await trigger.click();
 	const content = window.locator("[data-slot='select-content']");
 	await expect(content).toBeVisible();
@@ -33,7 +37,7 @@ test("settings select: option is clickable through dialog layers", async ({ wind
 	await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme), { timeout: 5000 }).toBe("dark");
 
 	// 恢复亮色，避免影响同 worker 的其他用例
-	await modal.locator("[data-slot='select-trigger']").first().click();
+	await trigger.click();
 	await window.locator("[data-slot='select-content']").getByText("浅色").click();
 	await modal.getByRole("button", { name: "保存" }).click();
 	await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme), { timeout: 5000 }).toBe("light");

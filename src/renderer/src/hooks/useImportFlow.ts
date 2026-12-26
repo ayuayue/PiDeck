@@ -22,6 +22,8 @@ import type {
 	KimiWorkShareRootInfo,
 	MinimaxImportReport,
 	MinimaxSessionSummary,
+	DoubaoWorkImportReport,
+	DoubaoWorkSessionSummary,
 	Project,
 } from "../../../shared/types";
 import { useImportSource, type ImportController } from "./useImportSource";
@@ -87,6 +89,10 @@ export interface UseImportFlowInput {
 	scanMinimaxSessions: (projectId: string) => Promise<MinimaxSessionSummary[]>;
 	/** API: import MinimaxCode sessions */
 	importMinimaxSessionsApi: (projectId: string, sourcePaths: string[]) => Promise<MinimaxImportReport>;
+	/** API: scan 豆包工作 sessions */
+	scanDoubaoWorkSessions: (projectId: string) => Promise<DoubaoWorkSessionSummary[]>;
+	/** API: import 豆包工作 sessions */
+	importDoubaoWorkSessionsApi: (projectId: string, sourcePaths: string[]) => Promise<DoubaoWorkImportReport>;
 	/** Translation function */
 	t: Parameters<typeof useImportSource<CodexSessionSummary, CodexImportReport>>[0]["t"];
 }
@@ -114,6 +120,8 @@ export interface UseImportFlowOutput {
 	setKimiWorkImportProject: React.Dispatch<React.SetStateAction<Project | null>>;
 	minimaxImportProject: Project | null;
 	setMinimaxImportProject: React.Dispatch<React.SetStateAction<Project | null>>;
+	doubaoWorkImportProject: Project | null;
+	setDoubaoWorkImportProject: React.Dispatch<React.SetStateAction<Project | null>>;
 	codexImportController: ImportController<CodexSessionSummary, CodexImportReport>;
 	claudeImportController: ImportController<ClaudeSessionSummary, ClaudeImportReport>;
 	qoderImportController: ImportController<QoderSessionSummary, QoderImportReport>;
@@ -125,6 +133,7 @@ export interface UseImportFlowOutput {
 	kimiImportController: ImportController<KimiSessionSummary, KimiImportReport>;
 	kimiWorkImportController: KimiWorkImportController;
 	minimaxImportController: ImportController<MinimaxSessionSummary, MinimaxImportReport>;
+	doubaoWorkImportController: ImportController<DoubaoWorkSessionSummary, DoubaoWorkImportReport>;
 	openCodexImport: (project: Project) => Promise<void>;
 	openClaudeImport: (project: Project) => Promise<void>;
 	openQoderImport: (project: Project) => Promise<void>;
@@ -136,10 +145,11 @@ export interface UseImportFlowOutput {
 	openKimiImport: (project: Project) => Promise<void>;
 	openKimiWorkImport: (project: Project) => Promise<void>;
 	openMinimaxImport: (project: Project) => Promise<void>;
+	openDoubaoWorkImport: (project: Project) => Promise<void>;
 }
 
 /**
- * 汇总导入源（Codex / Claude / Qoder / OpenCode / ZCode / WorkBuddy / CodeBuddy / Cursor / Kimi / Kimi Work）的会话导入流程。
+ * 汇总导入源（Codex / Claude / Qoder / OpenCode / ZCode / WorkBuddy / CodeBuddy / Cursor / Kimi / Kimi Work / MinimaxCode / 豆包工作）的会话导入流程。
  * 每个源的状态机由 useImportSource 提供，本 hook 只负责把 API 与文案前缀装配进来。
  * Kimi Work（桌面版）额外叠加数据目录探测/手动指定（useKimiWorkImport）。
  */
@@ -236,6 +246,14 @@ export function useImportFlow(input: UseImportFlowInput): UseImportFlowOutput {
 		importSessions: input.importMinimaxSessionsApi,
 	});
 
+	// 豆包工作数据目录固定在应用 User Data 下，会话按全局工作区存放，无 describe 步骤
+	const doubaoWork = useImportSource<DoubaoWorkSessionSummary, DoubaoWorkImportReport>({
+		...base,
+		copyPrefix: "doubaowork",
+		scan: input.scanDoubaoWorkSessions,
+		importSessions: input.importDoubaoWorkSessionsApi,
+	});
+
 	return {
 		codexImportProject: codex.project,
 		setCodexImportProject: codex.setProject,
@@ -259,6 +277,8 @@ export function useImportFlow(input: UseImportFlowInput): UseImportFlowOutput {
 		setKimiWorkImportProject: kimiWork.setProject,
 		minimaxImportProject: minimax.project,
 		setMinimaxImportProject: minimax.setProject,
+		doubaoWorkImportProject: doubaoWork.project,
+		setDoubaoWorkImportProject: doubaoWork.setProject,
 		codexImportController: codex.controller,
 		claudeImportController: claude.controller,
 		qoderImportController: qoder.controller,
@@ -270,6 +290,7 @@ export function useImportFlow(input: UseImportFlowInput): UseImportFlowOutput {
 		kimiImportController: kimi.controller,
 		kimiWorkImportController: kimiWork.controller,
 		minimaxImportController: minimax.controller,
+		doubaoWorkImportController: doubaoWork.controller,
 		openCodexImport: codex.open,
 		openClaudeImport: claude.open,
 		openQoderImport: qoder.open,
@@ -281,5 +302,6 @@ export function useImportFlow(input: UseImportFlowInput): UseImportFlowOutput {
 		openKimiImport: kimi.open,
 		openKimiWorkImport: kimiWork.open,
 		openMinimaxImport: minimax.open,
+		openDoubaoWorkImport: doubaoWork.open,
 	};
 }

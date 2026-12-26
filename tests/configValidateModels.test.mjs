@@ -70,9 +70,16 @@ function compile() {
 		// 内置 provider 的默认 api 兜底：validateModels 用它区分「内置继承」与「自定义漏填」。
 		if (specifier === "../pi/piAiBuiltinCatalog") {
 			const builtin = new Map([["openai", new Map([["gpt-4o", { api: "openai-completions" }]])]]);
+			const entries = [
+				{ provider: "openai", id: "gpt-4o", api: "openai-completions", type: "chat" },
+				{ provider: "typesafe", id: "jev-latest", api: "typesafe-system-one", type: "classifier" },
+				{ provider: "cloudflare-workers-ai", id: "@cf/cloudflare/clef-2", api: "cloudflare-workers-ai-system-one", type: "classifier" },
+				{ provider: "openrouter", id: "meta/muse-image-2", api: "openrouter-images", type: "image" },
+			];
 			return {
-				getPiAiCatalogIndex: () => ({ byProviderId: builtin }),
+				getPiAiCatalogIndex: () => ({ byProviderId: builtin, entries }),
 				lookupPiAiCatalogProviderApi: (index, name) => index.byProviderId.get(name)?.values().next().value?.api,
+				piAiCatalogEntryType: (entry) => (entry.type === "image" || entry.type === "classifier" ? entry.type : "chat"),
 			};
 		}
 		if (specifier.includes("mainProcessCopy")) {
@@ -493,4 +500,88 @@ test("可探测协议不受影响：OpenAI / Anthropic / Google 仍正常发请�
 		assert.equal(result.success, true, `${api} 应能正常拉取`);
 		assert.ok(requested.length > 0, `${api} 应发出请求`);
 	}
+});
+
+// ── pi 1.11.0：models.json 的 type: image / classifier 与对应覆盖映射 ──────────
+
+test("image / classifier 模型必须自带 api（provider 级 api 只服务 chat），否则被拒", async () => {
+	const ok = {
+		providers: {
+			custom: {
+				baseUrl: "https://api.example.com/v1",
+				api: "openai-completions",
+				models: [
+					{ type: "image", id: "img-1", api: "pi-image" },
+					{ type: "classifier", id: "cls-1", api: "typesafe-system-one", contextWindow: 32768 },
+				],
+			},
+		},
+	};
+	assert.equal((await manager.saveModelsConfig(ok)).valid, true);
+	for (const model of [
+		{ type: "image", id: "img-1" },
+		{ type: "classifier", id: "cls-1", contextWindow: 32768 },
+	]) {
+		const data = { providers: { custom: { baseUrl: "https://api.example.com/v1", api: "openai-completions", models: [model] } } };
+		const result = await manager.saveModelsConfig(data);
+		assert.equal(result.valid, false, `${model.type} 缺 api 即使 provider 有 api 也必须被拒`);
+		assert.match(result.error, /modelApiRequiredNonChat/);
+	}
+});
+
+test("image / classifier 替换内置同类型同 id 模型时允许省略 api", async () => {
+	for (const data of [
+		{ providers: { typesafe: { models: [{ type: "classifier", id: "jev-latest", contextWindow: 32768 }] } } },
+		{ providers: { "cloudflare-workers-ai": { models: [{ type: "classifier", id: "@cf/cloudflare/clef-2", contextWindow: 65536 }] } } },
+		{ providers: { openrouter: { models: [{ type: "image", id: "meta/muse-image-2" }] } } },
+	]) {
+		assert.equal((await manager.saveModelsConfig(data)).valid, true);
+	}
+});
+
+test("classifier 模型必须带正数 contextWindow（pi schema 必填），否则被拒", async () => {
+	for (const model of [
+		{ type: "classifier", id: "cls-1", api: "typesafe-system-one" },
+		{ type: "classifier", id: "cls-1", api: "typesafe-system-one", contextWindow: 0 },
+		{ type: "classifier", id: "cls-1", api: "typesafe-system-one", contextWindow: "32768" },
+	]) {
+		const data = { providers: { custom: { baseUrl: "https://api.example.com/v1", models: [model] } } };
+		const result = await manager.saveModelsConfig(data);
+		assert.equal(result.valid, false);
+		assert.match(result.error, /modelClassifierContextWindowRequired/);
+	}
+});
+
+test("非法 type 被拒（否则 pi 会拒绝整份 models.json）", async () => {
+	const data = { providers: { custom: { baseUrl: "https://api.example.com/v1", api: "openai-completions", models: [{ id: "m1", type: "video" }] } } };
+	const result = await manager.saveModelsConfig(data);
+	assert.equal(result.valid, false);
+	assert.match(result.error, /modelTypeInvalid/);
+});
+
+test("normalizeModelsForPi 保留 type / output / cost.imageOutput 与 image/classifier 覆盖映射", () => {
+	const data = {
+		providers: {
+			home: {
+				baseUrl: "https://api.example.com/v1",
+				api: "openai-completions",
+				apiKey: "k",
+				imageModelOverrides: { "img-1": { name: "Img", cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, imageOutput: 2.5 } } },
+				classifierModelOverrides: { "cls-1": { contextWindow: 32768 } },
+				models: [{ id: "chat-1" }, { type: "image", id: "img-1", api: "pi-image", output: ["image"], cost: { input: 0.1, output: 0.2, cacheRead: 0, cacheWrite: 0, imageOutput: 2.5 } }, { type: "classifier", id: "cls-1", api: "typesafe-system-one", contextWindow: 32768, compat: { imageInput: "images" } }],
+			},
+		},
+	};
+	const result = manager.normalizeModelsForPi(data);
+	const provider = result.providers.home;
+	const image = provider.models.find((m) => m.type === "image");
+	const classifier = provider.models.find((m) => m.type === "classifier");
+	assert.equal(image.api, "pi-image");
+	assert.equal(JSON.stringify(image.output), JSON.stringify(["image"]));
+	assert.equal(image.cost.imageOutput, 2.5, "imageOutput 不能因保存归一化被删掉");
+	assert.equal(classifier.api, "typesafe-system-one");
+	assert.equal(classifier.contextWindow, 32768);
+	assert.equal(JSON.stringify(classifier.compat), JSON.stringify({ imageInput: "images" }));
+	assert.equal(JSON.stringify(provider.imageModelOverrides), JSON.stringify(data.providers.home.imageModelOverrides));
+	assert.equal(JSON.stringify(provider.classifierModelOverrides), JSON.stringify(data.providers.home.classifierModelOverrides));
 });

@@ -12,15 +12,20 @@ function basicHandler(frame) {
 	return undefined;
 }
 
-/** Windows 树杀出口的替身：spawn("taskkill", [..., pid, ...]) 时杀掉对应假进程并记账。 */
+/**
+ * Windows 树杀出口的替身：spawn("taskkill", [..., pid, ...]) 时杀掉对应假进程并记账。
+ * taskkill 现在是 await 其 close 的：按真实子进程语义在下一个宏任务发 close。
+ */
 function taskkillStub(kills, findProc) {
-	const killer = Object.assign(new EventEmitter(), { pid: 9999, exitCode: 0, kill() {} });
 	return {
 		"node:child_process": {
 			spawn: (command, args) => {
+				const killer = Object.assign(new EventEmitter(), { pid: 9999, exitCode: null, signalCode: null, kill() {} });
 				if (command === "taskkill") {
 					kills.push(args);
 					findProc(Number(args?.[1]))?.kill();
+					killer.exitCode = 0;
+					setImmediate(() => killer.emit("close", 0, null));
 				}
 				return killer;
 			},
@@ -78,15 +83,67 @@ test("有序停止：宽限到点仍未退出才 taskkill /T /F", async () => {
 	assert.equal(proc.killCalls, 1);
 });
 
-test("有序停止：进程已退出时既不关 stdin 也不强杀", async () => {
+test("有序停止：进程已退出时既不关 stdin 也不强杀，但仍清扫 Job 残留子孙", async () => {
 	const kills = [];
 	let proc;
-	const { shutdownAcpProcess } = loadTsCommonJs("src/main/acp/AcpProcessHost.ts", { stubs: taskkillStub(kills, () => proc) });
+	const jobCalls = [];
+	const stubs = {
+		...taskkillStub(kills, () => proc),
+		"../process/win32ProcessJob": {
+			attachProcessToKillOnCloseJob: () => true,
+			terminateProcessJob: (target) => {
+				jobCalls.push(target);
+				return true;
+			},
+			releaseProcessJob: () => true,
+		},
+	};
+	const { shutdownAcpProcess } = loadTsCommonJs("src/main/acp/AcpProcessHost.ts", { stubs });
 	proc = fakeProc();
 	proc.exitCode = 0;
 	await shutdownAcpProcess(proc, { platform: "win32", gracefulExitMs: 5 });
 	assert.equal(proc.stdin.writableEnded, false);
 	assert.equal(kills.length, 0);
+	assert.equal(jobCalls.length, 1, "根已退（如 cmd 垫片先退）时仍须终止 Job 清掉孙进程");
+});
+
+test("有序停止：宽限到点后必须等 taskkill 跑完才返回（不再 fire-and-forget）", async () => {
+	let proc;
+	let releaseTaskkill;
+	const taskkillGate = new Promise((resolve) => {
+		releaseTaskkill = resolve;
+	});
+	const spawnCalls = [];
+	const stubs = {
+		"node:child_process": {
+			spawn: (command, args) => {
+				spawnCalls.push({ command, args });
+				const killer = Object.assign(new EventEmitter(), { pid: 9999, exitCode: null, signalCode: null, kill() {} });
+				if (command === "taskkill") {
+					void taskkillGate.then(() => {
+						proc.kill();
+						killer.exitCode = 0;
+						killer.emit("close", 0, null);
+					});
+				}
+				return killer;
+			},
+		},
+	};
+	const { shutdownAcpProcess } = loadTsCommonJs("src/main/acp/AcpProcessHost.ts", { stubs });
+	proc = fakeProc();
+	let resolved = false;
+	const stopping = shutdownAcpProcess(proc, { platform: "win32", gracefulExitMs: 5 }).then(() => {
+		resolved = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(spawnCalls.length, 1, "宽限到点应启动 taskkill");
+	assert.equal(resolved, false, "taskkill 尚未结束前 shutdown 不得提前返回");
+	assert.equal(proc.killCalls, 0);
+	releaseTaskkill();
+	await stopping;
+	assert.equal(resolved, true);
+	assert.equal(proc.killCalls, 1);
 });
 
 test("非 Windows 保持原停止语义（SIGTERM 已是优雅信号，不多等宽限）", async () => {

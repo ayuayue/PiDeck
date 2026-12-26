@@ -49,7 +49,8 @@ test("in-app brand surfaces use the Pi glyph, not the spider mark", () => {
 	assert.match(shimmer, /enabled \? TEXT_SHIMMER_CLASS_NAME : "text-foreground"/);
 	assert.match(shimmer, /enabled \? <style>\{TEXT_SHIMMER_KEYFRAMES\}<\/style> : null/);
 	assert.match(shimmer, /enabled \? textShimmerStyle\(duration\) : undefined/);
-	assert.match(app, PI_GLYPH);
+	// App 不再内嵌 SVG；字形单源在 LogoMark，这里仍禁止 App 混入旧 spider path。
+	assert.doesNotMatch(app, /M7\.5 15\.5C3\.5 14/);
 	assert.match(boot, /fill="#18181b"/);
 	assert.match(boot, PI_GLYPH);
 	// Web 品牌位与桌面同构，标题栏只展示紧凑主体。

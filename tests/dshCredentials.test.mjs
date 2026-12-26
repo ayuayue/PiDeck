@@ -3,6 +3,17 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { credentialValueFromDocument, isValidCredentialRef } = loadTsCommonJs("src/main/dsh/dshCredentials.ts");
+const { describeDshCredentials } = loadTsCommonJs("src/main/dsh/dshHostSettings.ts");
+
+test("describeDshCredentials preserves the direct credential-ref map returned by the DSH remote", async () => {
+	const refs = { DEEPSEEK_API_KEY: { configured: true, source: "store", writable: true } };
+	const host = {
+		async ensureStarted() {},
+		getHomeDir: () => "/isolated-dsh-home",
+		getClient: () => ({ credentialsDescribe: async () => ({ result: { ok: true, value: refs } }) }),
+	};
+	assert.deepEqual(await describeDshCredentials(host, ["DEEPSEEK_API_KEY"]), refs);
+});
 
 test("credentialValueFromDocument: 解析严格 ref→value 映射", () => {
 	const doc = ["# credentials document", "DEEPSEEK_API_KEY: sk-abc123", 'OPENCODE_API_KEY: "quoted-value"', ""].join("\n");

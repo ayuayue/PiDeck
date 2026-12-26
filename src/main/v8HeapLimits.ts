@@ -135,6 +135,9 @@ export function rendererProcessHeapMb(env: HeapEnv = process.env): number {
 	return resolveHeapOverrideMb(env, RENDERER_HEAP_ENV, RENDERER_MAX_OLD_SPACE_MB, RENDERER_HEAP_BOUNDS);
 }
 
+/** 本地 pi RPC 仅优化空间占用：大历史在握手前就可能耗尽固定的老生代上限。 */
+export const PI_RPC_NODE_ARGS = ["--optimize-for-size", "--max-semi-space-size=1"] as const;
+
 /** 主进程要写入 `--js-flags` 的 V8 参数（由 app.commandLine 在 ready 前安装）。 */
 export function mainProcessJsFlags(env: HeapEnv = process.env): string {
 	return `--max-old-space-size=${mainProcessHeapMb(env)} --optimize-for-size --max-semi-space-size=1`;

@@ -73,9 +73,9 @@ test("CSV 单元格编辑只在可保存的文件上开放，且走统一的脏/
 	assert.match(source, /contentRef\.current = value;\n\t\t\tsetContent\(value\);\n\t\t\treportDirty\(true\);/);
 });
 
-test("docx/xlsx 提供「用系统程序编辑」入口（预览本身只读）", () => {
-	// 这两个格式 PiDeck 内无法回写，只能交给本机 Office/WPS：入口必须真实调起主进程 files:open。
-	assert.match(source, /const officeEditHint = officePreviewKind === "docx" \|\| officePreviewKind === "spreadsheet"/);
+test("doc/docx/xlsx 提供「用系统程序编辑」入口（预览本身只读）", () => {
+	// 这些格式 PiDeck 内无法回写，只能交给本机 Office/WPS：入口必须真实调起主进程 files:open。
+	assert.match(source, /const officeEditHint = officePreviewKind === "doc" \|\| officePreviewKind === "docx" \|\| officePreviewKind === "spreadsheet"/);
 	assert.match(source, /window\.piDesktop\?\.files\?\.open/);
 	assert.match(source, /t\("editor\.editInOfficeApp"\)/);
 	assert.match(source, /t\("editor\.openWithSystemHint"\)/);

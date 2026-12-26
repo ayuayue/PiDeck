@@ -1,7 +1,6 @@
-import { test, expect } from "./fixtures";
-import { mkdtempSync, copyFileSync, existsSync, readFileSync } from "node:fs";
-import { tmpdir, homedir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { test, expect, openIsolatedDshSession, LOCAL_MODEL_TITLE } from "./dsh-runtime-fixture";
 
 /**
  * DSH 标题同步回归（用户 bug：「新建会话之后，发送消息标题没有同步的更改」）。
@@ -14,26 +13,16 @@ import { join } from "node:path";
  */
 test("DSH 标题同步诊断", async ({ window, userDataRoot }) => {
 	test.setTimeout(240_000);
-	const dshHome = mkdtempSync(join(tmpdir(), "pideck-e2e-dsh-"));
-	const realSettings = join(homedir(), ".dsh", "settings.yaml");
-	if (existsSync(realSettings)) copyFileSync(realSettings, join(dshHome, "settings.yaml"));
-	await window.evaluate(async (dir) => {
-		await (window as unknown as { piDesktop: { settings: { update: (patch: { dshHomeDir?: string }) => Promise<unknown> } } }).piDesktop.settings.update({ dshHomeDir: dir });
-	}, dshHome);
-
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
-	// 新会话默认 DSH 后端（其他 Agent 已移除专用 DSH 按钮）
-	const newDsh = window.getByRole("button", { name: "新会话", exact: true });
-	await expect(newDsh).toBeVisible({ timeout: 15_000 });
-	await newDsh.click();
-	const composer = window.locator(".composer .rich-input");
-	await expect(composer).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
+	const composer = await openIsolatedDshSession(window);
 	await composer.click();
-	await window.keyboard.type("帮我看看这个报错");
+	await composer.fill("帮我看看这个报错");
+	await expect(composer).toHaveText("帮我看看这个报错");
 	await window.keyboard.press("Enter");
+	await expect.poll(async () => await window.evaluate(async () => (await window.piDesktop.sessions.listRuntimes()).some((runtime) => runtime.agentId.startsWith("dsh:"))), { timeout: 30_000 }).toBe(true);
 
-	// host 生成标题（fallback = 首条消息文本），侧栏行与 catalog 都应同步
-	await expect(window.locator(".chat-list-pane")).toContainText("帮我看看这个报错", { timeout: 30_000 });
+	// host 生成标题（本地确定性模型标题），侧栏行与 catalog 都应同步
+	await expect(window.locator(".chat-list-pane")).toContainText(LOCAL_MODEL_TITLE, { timeout: 30_000 });
 
 	const dump = await window.evaluate(async () => {
 		const pi = (window as unknown as { piDesktop: { sessions: { listCatalog: (projectId: string, opts?: unknown) => Promise<Array<{ id: string; title: string; dshSessionId?: string; backend?: string }>> } } }).piDesktop;
@@ -48,7 +37,7 @@ test("DSH 标题同步诊断", async ({ window, userDataRoot }) => {
 	expect(Array.isArray(dump) && dump.length === 1).toBe(true);
 	const record = Array.isArray(dump) ? dump[0] : undefined;
 	expect(record?.backend).toBe("dsh");
-	expect(record?.title).toBe("帮我看看这个报错");
+	expect(record?.title).toBe(LOCAL_MODEL_TITLE);
 	// 核心断言：dshSessionId 已持久化（标题同步 + 重启后 attach 恢复依赖它）
 	expect(record?.dsh).toBeTruthy();
 

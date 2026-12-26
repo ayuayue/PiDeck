@@ -17,11 +17,10 @@ const follow = compile("src/renderer/src/lib/stick-to-bottom/followState.ts");
 const engineSource = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
 
 test("down-wheel at physical bottom relocks without requiring a scroll event (bug 2)", () => {
-	assert.equal(follow.shouldRelockFromDownInput(0, 25), true);
-	assert.equal(follow.shouldRelockFromDownInput(10), true);
-	assert.equal(follow.shouldRelockFromDownInput(25), true);
-	assert.equal(follow.shouldRelockFromDownInput(26), false);
-	assert.equal(follow.shouldRelockFromDownInput(100), false);
+	assert.equal(follow.shouldRelockFromDownInput(0), true);
+	assert.equal(follow.shouldRelockFromDownInput(1), true);
+	assert.equal(follow.shouldRelockFromDownInput(2), false);
+	assert.equal(follow.shouldRelockFromDownInput(10), false);
 });
 
 test("engine reports user intent only from confirmed input", () => {
@@ -37,6 +36,7 @@ test("MessageScroller wires user scroll intent from engine to the timeline contr
 	const timelineSource = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	assert.match(scrollerSource, /onUserScrollIntent\?: \(intent: ScrollUserIntent, source: ScrollIntentSource\) => void/);
 	assert.match(scrollerSource, /onUserIntent: onUserScrollIntent,/);
-	assert.match(scrollerSource, /engineNoteWheel\(event\.deltaY, event\.target\)/);
+	assert.match(engineSource, /addEventListener\("wheel", handleNativeWheel, \{ passive: false \}\)/);
+	assert.doesNotMatch(scrollerSource, /engineNoteWheel\(event/);
 	assert.match(timelineSource, /onUserScrollIntent=\{controller\.setUserScrollIntent\}/);
 });

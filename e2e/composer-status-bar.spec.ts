@@ -128,7 +128,9 @@ test("external footer omits directory context and keeps a compact, configurable 
 	const trust = window.getByRole("button", { name: "本次信任", exact: true });
 	if (await trust.isVisible().catch(() => false)) await trust.click();
 	await window.getByRole("button", { name: "发送", exact: true }).click();
-	await expect(window.locator(".message-timeline")).toContainText(`Mock 回复：「${prompt}」`, { timeout: 20_000 });
+	// Wait for the mock's final state so it cannot overwrite the fixture metrics.
+	await expect(window.locator(".message-timeline")).toContainText(`Mock 回复：「${prompt}」流式渲染验证完成`, { timeout: 20_000 });
+	await expect(composer.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送");
 	const sessionId = await composer.getAttribute("data-session-id");
 	if (!sessionId) throw new Error("The created session has no id");
 	const runtime = await window.evaluate(async (id) => (await window.piDesktop.sessions.listRuntimes()).find((item) => item.sessionId === id) ?? null, sessionId);

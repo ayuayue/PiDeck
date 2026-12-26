@@ -90,7 +90,7 @@ function presetUpdateErrorMessage(error: unknown): string {
  *  不覆盖的话 10px 字旁边会撑出 10px 横向内边距。
  *  min-w-0：embedded 时胶囊落在 .chat-header-actions 内，legacy 规则给那里的 button
  *  加了 min-width:60px（topbar 快捷钮定制），会把胶囊撑成固定宽度。 */
-const PRESET_CHIP_BASE = "h-[18px] min-w-0 shrink-0 gap-1 rounded-full border px-1 has-[>svg]:px-1 text-micro font-semibold leading-none";
+const PRESET_CHIP_BASE = "h-[var(--line-height-caption)] min-w-0 shrink-0 gap-1 rounded-full border px-1 has-[>svg]:px-1 text-micro font-semibold leading-none";
 
 export function DshAgentPresetControl(props: { sessionId: string; disabled?: boolean }) {
 	const record = useAtomValue(sessionRecordByIdAtomFamily(props.sessionId));
@@ -190,7 +190,7 @@ export function DshAgentPresetControl(props: { sessionId: string; disabled?: boo
 					if (!next) setOpen(false);
 				}}
 			>
-				<DialogContent showCloseButton={false} className="dsh-preset-picker flex max-h-[min(680px,calc(100vh-48px))] flex-col overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-48px))]">
+				<DialogContent showCloseButton={false} className="dsh-preset-picker flex max-h-[min(680px,calc(100vh-var(--space-12)))] flex-col overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-var(--space-12)))]">
 					<CommandPickerPanel title={t("dshPreset.menuTitle")} hint={t("dshPreset.menuHint")} searchPlaceholder={t("app.commandPickerSearch")} emptyLabel={t("app.commandPickerEmpty")} value={presetId ?? ""} onClose={() => setOpen(false)}>
 						{selectable.map((preset) => {
 							const itemSelected = presetId === preset.id;

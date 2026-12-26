@@ -6,8 +6,8 @@ import type { MessageScrollerScrollApi } from "../../../components/agents/messag
 import { browsePinScrollTop, browsePinTarget, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
 import { latestConfirmedUserMessageId, latestUserMessage, resolveSendBaselineTransition, type SendMessageBaseline, type SendScrollPositioner } from "../../timeline/sendScroll";
 import { shouldIgnoreFollowReport } from "../../timelineJumpGuard";
-import type { VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
-import { findBrowsePin } from "./timelineSurfacePolicy";
+import { ROOT_ROW_SELECTOR, type VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
+import { findBrowsePin, timelineViewportTop } from "./timelineSurfacePolicy";
 
 /** 只需读能力的 jotai store（与 useStore() 的返回值结构兼容）。 */
 export type TimelineAtomStore = { get: <Value>(atom: Atom<Value>) => Value };
@@ -58,8 +58,9 @@ export interface TimelineScrollOwnership {
 	scrollToBottom: () => void;
 	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
-	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => void;
-	pinBrowseRow: (direction?: "newer") => void;
+	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }, direction?: "newer") => void;
+	pinBrowseRow: (direction?: "older" | "newer") => void;
+	readPinnedMessageIds: () => readonly string[];
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
 }
 
@@ -108,6 +109,27 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		setSendPinAnimating,
 	} = options;
 
+	const reserveRef = useRef({ start: 0, end: 0 });
+	const setPageReserve = useCallback(
+		(end: number | null, start: number | null = end === 0 ? 0 : null) => {
+			const setHeight = (edge: "start" | "end", height: number | null, selector: string) => {
+				const previous = reserveRef.current[edge];
+				if (height === null || height === previous) return 0;
+				const reserve = timelineRef.current?.querySelector<HTMLElement>(selector);
+				if (!reserve) return 0;
+				reserve.style.height = height + "px";
+				reserveRef.current[edge] = height;
+				return height - previous;
+			};
+			const delta = setHeight("start", start, "[data-history-start-reserve]");
+			setHeight("end", end, "[data-history-scroll-reserve]");
+			return delta;
+		},
+		[timelineRef],
+	);
+	useLayoutEffect(() => {
+		setPageReserve(0);
+	}, [ownerKey, setPageReserve]);
 	const scrollToBottom = useCallback(() => {
 		const requestOwnerKey = ownerKey;
 		if (ownerKeyRef.current !== requestOwnerKey) return;
@@ -116,6 +138,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 触发一次大幅 scrollTop clamp 并派发 scroll；若此刻仍有在途 rAF 扩窗或
 		// 待消费批次，会把刚收回的窗口又扩回去（「回底按钮连点无效」的直接根因）。
 		invalidateHistoryBrowsing();
+		setPageReserve(0);
 		// 显式点击「回到底部」必须清掉发送定位残留垫片（cancel() 为防上滚 clamp 会保留留白，
 		// 但点回底按钮就是要看对话真实末尾，不该滚进一片空白垫片里）。
 		sendScrollRef.current.reset();
@@ -140,7 +163,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			top: timeline.scrollHeight,
 			behavior: reduceMotion ? "instant" : "smooth",
 		});
-	}, [invalidateHistoryBrowsing, markProgrammaticScroll, ownerKey]);
+	}, [invalidateHistoryBrowsing, markProgrammaticScroll, ownerKey, setPageReserve]);
 
 	/**
 	 * The outline rail is a sibling of the scroll viewport, so its wheel event
@@ -148,6 +171,8 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 */
 	const remainder = useRef<{ owner: string; pixels: number; request?: object } | null>(null);
 	const pendingOlder = useRef<object | undefined>(undefined);
+	const pagePins = useRef<BrowsePin[]>([]);
+	const collapsedPagePins = useRef<Array<{ replyId: string; edge: number }>>([]);
 	const scrollTimelineBy = useCallback(
 		(deltaY: number, precise?: boolean) => {
 			const requestOwnerKey = ownerKey;
@@ -188,7 +213,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[markProgrammaticScroll],
 	);
 
-	const captureBrowsePin = useCallback((freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => {
+	const captureBrowsePin: TimelineScrollOwnership["captureBrowsePin"] = useCallback((freeze, older, direction) => {
 		if (older?.phase === "begin") {
 			pendingOlder.current = older.request;
 			if (remainder.current && !remainder.current.request) remainder.current.request = older.request;
@@ -200,10 +225,43 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			if (pendingOlder.current === older.request) pendingOlder.current = undefined;
 			return;
 		}
+		pagePins.current = [];
+		collapsedPagePins.current = [];
 		if (skipBrowsePinRef.current || autoScrollRef.current) return;
-		const next = findBrowsePin(timelineRef.current, freeze ? undefined : readVisibleRowsRef.current());
+		const timeline = timelineRef.current;
+		let next = findBrowsePin(timeline, freeze ? undefined : readVisibleRowsRef.current());
 		if (!next) return;
-		if (carry && carry.owner === ownerKeyRef.current && (timelineRef.current?.scrollTop ?? Infinity) <= 1) next.expectedViewportTop -= carry.pixels;
+		const wheelDelta = carry && carry.owner === ownerKeyRef.current && (timeline?.scrollTop ?? Infinity) <= 1 ? carry.pixels : 0;
+		if ((direction === "newer" || older?.phase === "apply") && timeline) {
+			// Keep alternatives from the same frame; clipping can change which row owns
+			// the start of the window. A fractured first row can keep its ID but lose
+			// height. When advancing, prefer the visible boundary after that row.
+			const viewportTop = timelineViewportTop(timeline);
+			const candidates: BrowsePin[] = [];
+			let clippedReplyPin = false;
+			for (const row of timeline.querySelectorAll<HTMLElement>(ROOT_ROW_SELECTOR)) {
+				const { messageId, collapsedHistoryReplyId } = row.dataset;
+				if (!messageId) continue;
+				const { top, bottom } = row.getBoundingClientRect();
+				if (top >= viewportTop + timeline.clientHeight) break;
+				if (bottom <= viewportTop) continue;
+				if (messageId === next.messageId) clippedReplyPin = Boolean(collapsedHistoryReplyId && top < viewportTop);
+				else candidates.push({ messageId, expectedViewportTop: top - viewportTop });
+				if (collapsedHistoryReplyId) {
+					const edge = direction === "newer" ? top : bottom;
+					collapsedPagePins.current.push({ replyId: collapsedHistoryReplyId, edge: edge - viewportTop - wheelDelta });
+				}
+			}
+			const successor = candidates[0];
+			if (direction === "newer" && clippedReplyPin && successor && successor.expectedViewportTop >= 0) {
+				candidates.shift();
+				candidates.push(next);
+				next = successor;
+			}
+			pagePins.current = candidates.map((candidate) => ({ ...candidate, expectedViewportTop: candidate.expectedViewportTop - wheelDelta }));
+		}
+		next.expectedViewportTop -= wheelDelta;
+		if (!freeze && timeline) next.contentTop = timeline.scrollTop + next.expectedViewportTop;
 		browsePinRef.current = next;
 		if (freeze) browsePinFrozenRef.current = true;
 	}, []);
@@ -213,7 +271,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * 必须走 restoreAt。人手滚动不走这里（只更新 expected，见 handleTimelineScroll）。
 	 */
 	const pinBrowseRow = useCallback(
-		(direction?: "newer") => {
+		(direction?: "older" | "newer") => {
 			// 消费式读取放在最前面：本函数任何一条出口都算结算了这一帧的插入标记。
 			// 标记由 consumeExpandBatch 每帧置 true（只要有 pending），所以这里清掉不会
 			// 永久丢信号 —— 下一帧还在扩窗就会重新置上。
@@ -224,14 +282,39 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			const expanding = expandInsertedRef.current;
 			expandInsertedRef.current = false;
 			if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
-			const pin = browsePinRef.current;
+			let pin = browsePinRef.current;
 			const timeline = timelineRef.current;
 			if (!timeline || !timeline.getClientRects().length) return;
-			const currentTop = pin ? measurePinnedRowTop(timeline, pin.messageId) : null;
-			if (direction === "newer" && currentTop === null) {
-				pinViewportAfterPrepend(0);
-				browsePinRef.current = findBrowsePin(timeline);
-				browsePinFrozenRef.current = browsePinRef.current !== null;
+			let currentTop = pin ? measurePinnedRowTop(timeline, pin.messageId) : null;
+			for (const candidate of direction ? pagePins.current : []) {
+				if (currentTop !== null) break;
+				currentTop = measurePinnedRowTop(timeline, candidate.messageId);
+				if (currentTop !== null) browsePinRef.current = pin = candidate;
+			}
+			if (direction) pagePins.current = [];
+			// Joining fragments of the same collapsed reply can replace the wrapper ID.
+			// For prepends, the trailing edge stays beside the previously visible content.
+			const collapsed = direction ? collapsedPagePins.current : [];
+			if (direction) collapsedPagePins.current = [];
+			if (direction && currentTop === null && collapsed.length > 0) {
+				const viewportTop = timelineViewportTop(timeline);
+				for (const candidate of collapsed) {
+					if (collapsed.filter((item) => item.replyId === candidate.replyId).length !== 1) continue;
+					const matches = timeline.querySelectorAll<HTMLElement>(`[data-collapsed-history-reply-id="${CSS.escape(candidate.replyId)}"]`);
+					if (matches.length !== 1 || !matches[0].dataset.messageId) continue;
+					const rect = matches[0].getBoundingClientRect();
+					const expectedViewportTop = candidate.edge - (direction === "older" ? rect.height : 0);
+					browsePinRef.current = pin = { messageId: matches[0].dataset.messageId, expectedViewportTop };
+					currentTop = rect.top - viewportTop;
+					break;
+				}
+			}
+			if (direction && currentTop === null) {
+				setPageReserve(0);
+				if (direction === "newer") pinViewportAfterPrepend(0);
+				// 无重叠时旧锚已离开数据窗，不能在将来重新出现时反拉视口。
+				browsePinRef.current = null;
+				browsePinFrozenRef.current = false;
 				pinFallbackHeightRef.current = timeline.scrollHeight;
 				return;
 			}
@@ -254,13 +337,35 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				return;
 			}
 			pinFallbackHeightRef.current = nextHeight;
-			const expectedViewportTop = browsePinTarget(pin, timeline.scrollTop, expanding || browsePinFrozenRef.current);
-			if (!shouldCompensateBrowsePin({ following: autoScrollRef.current, currentViewportTop: currentTop, expectedViewportTop })) return;
-			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, expectedViewportTop));
-			if (pin.contentTop !== undefined) pin.contentTop = timeline.scrollTop + expectedViewportTop;
-			// 临时高度不足导致的位置截断不应改写用户选定的偏移。
+			const scrollTop = timeline.scrollTop;
+			const expectedViewportTop = browsePinTarget(pin, scrollTop, expanding || browsePinFrozenRef.current);
+			if (!direction && !shouldCompensateBrowsePin({ following: autoScrollRef.current, currentViewportTop: currentTop, expectedViewportTop })) return;
+			let targetTop = browsePinScrollTop(scrollTop, currentTop, expectedViewportTop);
+			let leadingShift = 0;
+			if (direction) {
+				const viewport = timeline.clientHeight;
+				// If front eviction would make the desired scroll offset negative, use
+				// geometry rather than requiring another source row to fit in the window.
+				const leading = Math.max(0, Math.min(viewport, reserveRef.current.start - targetTop));
+				leadingShift = setPageReserve(null, leading);
+				targetTop += leadingShift;
+				// scrollHeight is floored at clientHeight: temporarily measure past it.
+				if (targetTop > 0 && timeline.scrollHeight <= viewport) setPageReserve(viewport);
+				const naturalHeight = timeline.scrollHeight - reserveRef.current.end;
+				const needed = targetTop > 0 ? Math.max(0, Math.ceil(targetTop + viewport - naturalHeight)) : 0;
+				setPageReserve(Math.min(viewport, needed), null);
+			}
+			const reachableTop = Math.max(0, Math.min(targetTop, timeline.scrollHeight - timeline.clientHeight));
+			// Rebase from the actual content coordinate after resizing the leading reserve.
+			const contentTop = currentTop + scrollTop + leadingShift;
+			if (Math.abs(timeline.scrollTop - reachableTop) > 1) pinViewportAfterPrepend(reachableTop);
+			if (direction) {
+				pin.expectedViewportTop = contentTop - reachableTop;
+				browsePinFrozenRef.current = false;
+			}
+			if (direction || pin.contentTop !== undefined) pin.contentTop = contentTop;
 		},
-		[pinViewportAfterPrepend],
+		[pinViewportAfterPrepend, setPageReserve],
 	);
 
 	const setAutoScrollFromScroller = useCallback(
@@ -271,12 +376,15 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			if (sendScrollRef.current.isAnimating) return;
 			// 从历史浏览回到跟随时，先同步关闭旧浏览事务；不能等 autoScroll effect，
 			// 否则同一帧内的扩窗 rAF 或迟到分页仍可覆盖这次重锁。
-			if (following && !autoScrollRef.current) invalidateHistoryBrowsing();
+			if (following && !autoScrollRef.current) {
+				invalidateHistoryBrowsing();
+				setPageReserve(0);
+			}
 			autoScrollRef.current = following;
 			setAutoScroll(following);
 			setShowScrollToBottom(!following);
 		},
-		[invalidateHistoryBrowsing],
+		[invalidateHistoryBrowsing, setPageReserve],
 	);
 
 	const sendMessage = latestUserMessage(messages);
@@ -404,5 +512,6 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[],
 	);
 
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, setAutoScrollFromScroller };
+	const readPinnedMessageIds = () => [browsePinRef.current?.messageId, ...pagePins.current.map((pin) => pin.messageId)].filter((id): id is string => Boolean(id));
+	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, readPinnedMessageIds, setAutoScrollFromScroller };
 }

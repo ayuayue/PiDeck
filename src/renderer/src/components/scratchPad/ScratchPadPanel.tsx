@@ -154,7 +154,7 @@ export const ScratchPadPanel = memo(function ScratchPadPanel(props: ScratchPadPa
 			className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-0 overflow-hidden bg-transparent"
 			data-testid="scratch-pad-panel"
 		>
-			<header className="flex h-10 min-w-0 shrink-0 items-center gap-1 border-b border-border px-2">
+			<header className="flex h-[var(--window-drag-height)] min-w-0 shrink-0 items-center gap-1 border-b border-border px-2">
 				<div className="flex min-w-0 flex-1 items-center gap-1 text-sm font-medium text-foreground">
 					<Pencil size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 					<span className="truncate">{t("scratchPad.title")}</span>

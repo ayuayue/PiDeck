@@ -16,13 +16,15 @@ test("parsePreflightArgs：默认值与各开关", () => {
 	assert.equal(defaults.testConcurrency, 4);
 	assert.deepEqual([...defaults.only], []);
 	assert.deepEqual([...defaults.skip], []);
+	assert.equal(defaults.e2eTimeoutMinutes, 30);
 
-	const full = parsePreflightArgs(["--e2e", "--list", "--only", "typecheck,release", "--skip", "unit-tests", "--test-concurrency", "8"]);
+	const full = parsePreflightArgs(["--e2e", "--e2e-timeout-minutes", "180", "--list", "--only", "typecheck,release", "--skip", "unit-tests", "--test-concurrency", "8"]);
 	assert.equal(full.e2e, true);
 	assert.equal(full.list, true);
 	assert.deepEqual([...full.only], ["typecheck", "release"]);
 	assert.deepEqual([...full.skip], ["unit-tests"]);
 	assert.equal(full.testConcurrency, 8);
+	assert.equal(full.e2eTimeoutMinutes, 180);
 });
 
 test("parsePreflightArgs：非法输入抛错并带提示", () => {
@@ -30,6 +32,7 @@ test("parsePreflightArgs：非法输入抛错并带提示", () => {
 	assert.throws(() => parsePreflightArgs(["--only"]), /--only 需要/);
 	assert.throws(() => parsePreflightArgs(["--test-concurrency", "0"]), /正整数/);
 	assert.throws(() => parsePreflightArgs(["--test-concurrency", "x"]), /正整数/);
+	assert.throws(() => parsePreflightArgs(["--e2e-timeout-minutes", "0"]), /正整数/);
 });
 
 test("buildLanes：四条基础泳道 + e2e 开关 + 单测并发透传", () => {
@@ -43,7 +46,8 @@ test("buildLanes：四条基础泳道 + e2e 开关 + 单测并发透传", () => 
 		false,
 	);
 
-	const withE2e = buildLanes({ testConcurrency: 2, e2e: true });
+	const withE2e = buildLanes({ testConcurrency: 2, e2e: true, e2eTimeoutMinutes: 180 });
+	assert.equal(withE2e.find((lane) => lane.id === "e2e").timeoutMs, 180 * 60_000);
 	assert.equal(
 		withE2e.some((lane) => lane.id === "e2e"),
 		true,

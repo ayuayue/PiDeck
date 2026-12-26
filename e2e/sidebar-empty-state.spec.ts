@@ -10,6 +10,7 @@ test("sidebar shows the add-directory guide when only the built-in Chat exists",
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	// 内置 Chat 分组存在（标题「聊天」；Chat 是固定父项目，没有独立项目行）
 	await expect(window.getByText("聊天").first()).toBeVisible({ timeout: 20_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	// 空态引导可见（标题 + 说明 + 按钮）——getByText 会命中多个包含元素，取 first
 	await expect(window.getByText("添加你的项目目录").first()).toBeVisible({ timeout: 10_000 });
 	// 项目分组（空态）中只有引导卡片，没有项目行

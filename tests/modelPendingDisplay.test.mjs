@@ -112,8 +112,8 @@ test("契约: 记录缺 model 时用 runtime 兜底（pi/DSH），有记录时�
 	const state = readFileSync("src/renderer/src/hooks/useSessionPreferenceState.ts", "utf8");
 	// pi 的 runtime.state 是执行态，不能覆盖用户保存的选择；但新建会话/历史目录缺 model 时
 	// 必须拿它兜底，否则底栏永远显示裸「模型: -」（agent-flow e2e 的初始模型断言）。
-	assert.match(components, /const runtimeModel = props\.state\s*\?\s*\{ provider: props\.state\.provider/);
-	assert.match(components, /runtime:\s*isDsh\s*\|\|\s*!props\.record\?\.model\s*\?\s*runtimeModel\s*:\s*undefined/);
+	// 组件的 runtime 选择已收敛到 resolveComposerLiveModel：上面的纯函数用例覆盖
+	// 「记录优先 / 缺记录才回退 runtime」，这里只保留尚未抽出的偏好状态边界，避免重复绑定排版。
 	assert.match(state, /runtime:\s*isDshSession\s*&&\s*runtime\?\.state\s*\?/);
 	// 思考档位同源：记录缺档位时 DSH 用 host 投影档位，而不是部署默认档位。
 	assert.match(state, /record:\s*record\?\.thinkingLevel\s*\?\?\s*\(isDshSession\s*\?\s*runtime\?\.state\?\.thinkingLevel\s*:\s*undefined\)/);

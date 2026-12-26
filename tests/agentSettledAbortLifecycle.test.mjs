@@ -109,6 +109,43 @@ test("#726: a late abort settlement releases the new turn without ending it", as
 	assert.equal(completions.length, 1);
 });
 
+test("settled publishes the entry-bound history without replaying the unchanged window first", async (t) => {
+	const { manager, runtime, completions } = createManager();
+	t.after(() => manager.stopAll());
+	const path = join(mkdtempSync(join(tmpdir(), "pideck-settled-")), "session.jsonl");
+	runtime.tab.sessionPath = path;
+	const message = { role: "assistant", content: [{ type: "text", text: "finished" }] };
+	await writeFile(path, JSON.stringify({ id: "entry-final", type: "message", parentId: null, message }) + "\n");
+	manager.addMessage("agent-1", "assistant", "finished");
+	const snapshots = [];
+	const projected = Promise.withResolvers();
+	manager.onOutput((channel, payload) => {
+		if (channel !== "agents:message") return;
+		snapshots.push(payload);
+		if (payload.messages.at(-1)?.meta?.entryId === "entry-final") projected.resolve();
+	});
+	manager.handlePiEvent("agent-1", { type: "agent_settled" });
+	assert.equal(completions.length, 1);
+	await projected.promise;
+	assert.equal(snapshots.length, 1);
+	assert.equal(snapshots[0].messages.at(-1).text, "finished");
+});
+
+test("settled flushes pending changes before completion even without message_end", async (t) => {
+	const { manager, runtime } = createManager();
+	t.after(() => manager.stopAll());
+	runtime.tab.sessionPath = join(mkdtempSync(join(tmpdir(), "pideck-pending-")), "session.jsonl");
+	manager.addMessage("agent-1", "user", "start");
+	const events = [];
+	manager.onOutput((channel, payload) => {
+		if (channel === "agents:message") events.push(payload.messages.at(-1)?.text);
+	});
+	manager.onAgentSettled(() => events.push("complete"));
+	manager.upsertAssistantMessage("agent-1", { role: "assistant", content: [{ type: "text", text: "last delta" }] });
+	manager.handlePiEvent("agent-1", { type: "agent_settled" });
+	assert.deepEqual(events, ["last delta", "complete"]);
+});
+
 test("#726: large persisted tool images are retrievable without resending them in every runtime window", async (context) => {
 	const { manager, runtime } = createManager();
 	context.after(() => manager.stopAll());

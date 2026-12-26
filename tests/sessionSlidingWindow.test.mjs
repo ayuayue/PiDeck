@@ -26,7 +26,9 @@ async function traverse(path, t) {
 		const bytes = window.messages.reduce((sum, m) => sum + messagePayloadBytes(m), 0);
 		peakCount = Math.max(peakCount, window.messages.length);
 		peakBytes = Math.max(peakBytes, bytes);
-		assert.ok(window.messages.length <= HISTORY_WINDOW_MESSAGE_LIMIT);
+		const rows = window.messages.filter((m, i, list) => m.role !== "tool" || list[i - 1]?.role !== "tool" || !m.meta?.historyGroupId || m.meta.historyGroupId !== list[i - 1].meta?.historyGroupId);
+		assert.ok(rows.length <= HISTORY_WINDOW_MESSAGE_LIMIT);
+		assert.ok(window.messages.length <= 2 * HISTORY_WINDOW_MESSAGE_LIMIT);
 		assert.ok(bytes <= HISTORY_WINDOW_BYTE_BUDGET || window.messages.length === 1);
 		assert.equal(new Set(ids(window.messages)).size, window.messages.length);
 	};
@@ -131,6 +133,61 @@ test("连续 user 消息（含夹在其中的系统项）在历史窗口中属�
 	const result = boundHistoryWindow(messages, page, "newer");
 	assert.deepEqual(ids(result.messages), ids(messages));
 	assert.equal(result.page, page);
+});
+
+test("连续工具结果不挤掉短窗口中仍在阅读的正文，原始条数和字节仍受限", () => {
+	const tool = (i, group) => ({ role: "tool", text: "ok", meta: { entryId: "t" + i, historyGroupId: group } });
+	const results = Array.from({ length: 1200 }, (_, i) => tool(i, "batch"));
+	const page = { nextBefore: null, total: 1201 };
+	const tail = { role: "assistant", text: "answer", meta: { entryId: "tail" } };
+	const short = [...results.slice(0, 720), tail];
+	for (const direction of ["older", "newer"]) {
+		const retained = boundHistoryWindow(short, page, direction);
+		assert.equal(retained.messages, short);
+		assert.equal(retained.page.nextAfterEntryId, undefined);
+		assert.equal(boundHistoryWindow(results, page, direction).messages.length, 1024);
+		assert.equal(boundHistoryWindow(results, page, direction, undefined, true).messages.length, 512);
+		const different = results.map((_, i) => tool(i, i % 2 ? "a" : "b"));
+		assert.equal(boundHistoryWindow(different, page, direction).messages.length, 512);
+		const large = results.slice(0, 12).map((m) => ({ ...m, text: "x".repeat(500_000) }));
+		assert.equal(boundHistoryWindow(large, page, direction).messages.length, 8);
+	}
+});
+
+test("an oversized collapsed group can slide in either direction without losing the seam or skipping entries", () => {
+	const messages = Array.from({ length: 54 }, (_, i) => ({
+		id: "tool-" + i,
+		role: "tool",
+		text: "x".repeat(400_000),
+		meta: { entryId: "entry-" + i, historyGroupId: "collapsed" },
+	}));
+	const page = { total: messages.length, nextBefore: 10, nextBeforeEntryId: "before", nextAfterEntryId: "after" };
+	for (const direction of ["older", "newer"]) {
+		const split = direction === "older" ? 5 : messages.length - 5;
+		const { messages: resident, page: cursors } = boundHistoryWindow(messages, page, direction, undefined, false, Infinity, { visibleMessageIds: ["collapsed"], split });
+		assert.ok(resident.includes(messages[split - 1]));
+		assert.ok(resident.includes(messages[split]));
+		const start = messages.indexOf(resident[0]);
+		const end = start + resident.length;
+		assert.deepEqual(resident, messages.slice(start, end));
+		assert.ok(resident.reduce((bytes, message) => bytes + messagePayloadBytes(message), 0) <= HISTORY_WINDOW_BYTE_BUDGET * 2);
+		assert.equal(cursors.nextBeforeEntryId, start > 0 ? messages[start].meta.entryId : "before");
+		assert.equal(cursors.nextAfterEntryId, end < messages.length ? messages[end - 1].meta.entryId : "after");
+	}
+});
+test("a visible collapsed reply retains its earlier fragments when they fit", () => {
+	const messages = Array.from({ length: 18 }, (_, i) => ({
+		id: "tool-" + i,
+		role: "tool",
+		text: "x".repeat(300_000),
+		meta: { entryId: "entry-" + i, historyReplyId: i < 12 ? "reply" : "other" },
+	}));
+	const page = { total: messages.length, nextBefore: 10, nextBeforeEntryId: "before", nextAfterEntryId: "after" };
+	const { messages: retained } = boundHistoryWindow(messages, page, "newer", undefined, false, Infinity, { visibleMessageIds: ["tool-9", "history-reply:reply", "tool-13"], split: 16 });
+	assert.equal(retained[0], messages[0]);
+	assert.ok(retained.includes(messages[13]));
+	assert.ok(retained.includes(messages[16]));
+	assert.deepEqual(retained, messages.slice(0, retained.length));
 });
 
 test("window budget rejects three broken implementations", () => {

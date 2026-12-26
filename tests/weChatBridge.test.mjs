@@ -1077,3 +1077,46 @@ test("切换渠道后端（pi → dsh）：跨引擎的模型 pin 不跟着换�
 	harness.finishPendingRun();
 	await harness.bridge.stop();
 });
+
+/** 会话里已有的历史：时间戳递增，都早于本轮。 */
+function historyMessages(count) {
+	return Array.from({ length: count }, (_, index) => ({ id: `old-${index}`, role: index % 2 === 0 ? "user" : "assistant", text: `历史消息 ${index}`, timestamp: 1_000 + index }));
+}
+
+for (const { name, before, keptHistory } of [
+	{ name: "变短", before: 98, keptHistory: 90 },
+	{ name: "条数不变", before: 98, keptHistory: 96 },
+	{ name: "变短且提交前的消息都被裁掉", before: 98, keptHistory: 0 },
+]) {
+	test(`收口时历史窗口整体替换（${name}），本轮回复照常送达`, async () => {
+		// pi 收口时会用会话文件的最近窗口替换消息数组（#777）：按提交前的条数切片会得到空数组。
+		const harness = createHarness({ allowedUsers: ["wxid_me"], batches: [{ msgs: [userMessage({ text: "新问题" })] }] });
+		const history = historyMessages(before);
+		harness.messages.set("a1", history);
+		await harness.start();
+		await waitFor(() => harness.prompts.length === 1, "the prompt");
+
+		harness.messages.set("a1", [...history.slice(before - keptHistory), { id: "new-user", role: "user", text: "新问题", timestamp: 5_000 }, { id: "new-answer", role: "assistant", text: "新回答", timestamp: 5_001 }]);
+		harness.emitAgentEvent("a1", { type: "agent_end" });
+
+		await waitFor(() => harness.client.calls.sent.length === 1, "the reply");
+		assert.equal(harness.client.calls.sent[0].text, "新回答");
+		await harness.bridge.stop();
+	});
+}
+
+test("收口时历史窗口整体替换，本轮没有正文就不能把旧回答再发一遍", async () => {
+	const harness = createHarness({ allowedUsers: ["wxid_me"], batches: [{ msgs: [userMessage({ text: "新问题" })] }] });
+	const history = historyMessages(98);
+	harness.messages.set("a1", history);
+	await harness.start();
+	await waitFor(() => harness.prompts.length === 1, "the prompt");
+
+	// 提交前的最后一条没有落盘（id 找不到），但更早的旧回答还在窗口里。
+	harness.messages.set("a1", [...history.slice(50, 97), { id: "new-user", role: "user", text: "新问题", timestamp: 5_000 }]);
+	harness.emitAgentEvent("a1", { type: "agent_end" });
+
+	await waitFor(() => harness.client.calls.sent.length === 1, "the reply");
+	assert.ok(harness.client.calls.sent[0].text.includes("没有可回复的文本"));
+	await harness.bridge.stop();
+});

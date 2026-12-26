@@ -26,6 +26,11 @@ test("imageContentSrc：data 优先于 ref；两者都没有返回 null（不能
 	assert.equal(imageContentSrc(undefined), null);
 });
 
+test("imageContentSrc：data 已是完整 data URL 时不重复拼前缀，空 mimeType 兜底 image/png", () => {
+	assert.equal(imageContentSrc({ data: "data:image/png;base64,QUJD", mimeType: "image/png" }), "data:image/png;base64,QUJD");
+	assert.equal(imageContentSrc({ data: "QUJD", mimeType: "" }), "data:image/png;base64,QUJD");
+});
+
 test("hasImageSource：有 data 或 ref 才算可显示", () => {
 	assert.equal(hasImageSource({ data: "QUJD" }), true);
 	assert.equal(hasImageSource({ ref: REF }), true);

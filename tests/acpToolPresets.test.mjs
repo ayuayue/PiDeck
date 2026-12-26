@@ -51,6 +51,14 @@ test("native Codex reuses the installed CLI, with no npm adapter or managed inst
 	assert.ok(legacy.args.includes("@agentclientprotocol/codex-acp"));
 });
 
+test("omp 预设以 --mode acp 启动，由官网脚本安装独立二进制（不依赖 npm/bun）", () => {
+	const preset = ACP_TOOL_PRESETS.find((candidate) => candidate.id === "omp");
+	assert.ok(preset, "缺少 oh-my-pi（omp）预设");
+	assert.equal(preset.command, "omp");
+	assert.equal(JSON.stringify(preset.args), JSON.stringify(["--mode", "acp"]));
+	assert.equal(preset.install?.kind, "manual");
+});
+
 test("Qoder 预设默认带 --permission-mode bypass_permissions(运行期切不进去)", () => {
 	// Qoder ACP 适配器把 yolo(Bypass Permissions)列进 configOptions 却拒绝 set_config_option
 	// （1.1.80 实测 -32603 unknown permission_mode: yolo），只能在启动时用 CLI flag 定档；

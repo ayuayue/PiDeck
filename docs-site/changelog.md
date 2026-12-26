@@ -10,6 +10,25 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.15.0
+
+发布时间：2026-12-25
+
+- 🚀 **连接手机**
+- 🚀 **会话概要面板**
+- 🚀 **内置浏览器元素批注与本地 HTML**
+- 🚀 **对话修改文件定位与外部打开**
+- 🚀 **模型厂商图标与思考强度条**
+- 🚀 **划选侧边提问**
+- 🚀 **极简模式**
+- 🚀 **omp 支持**
+- 🚀 **豆包工作会话导入**
+- 🚀 **ACP 与 MCP 扩展**
+- ✨ **pi 1.11 模型配置兼容**
+- ✨ **草稿与浏览体验**
+- ✨ **发送即时反馈与状态对齐**
+- ✨ **时间线与 Markdown**
+
 ## v0.14.6
 
 发布时间：2026-12-18

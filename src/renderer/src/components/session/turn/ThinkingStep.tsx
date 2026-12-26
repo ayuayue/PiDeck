@@ -15,7 +15,16 @@ import type { ThinkingGroupItem } from "../timeline/types";
  * 仅允许 live.streaming 通道或未封口且未停止的 pending 思考（group.endedAt <= 0 && !stopped）
  * 驱动实时秒表与流式预览，避免「两段一起打字」。
  */
-export const ThinkingStep = memo(function ThinkingStep(props: { group: ThinkingGroupItem; hidden: boolean; stopped?: boolean; showThinking?: boolean; onOpenExternal: (url: string) => void; onOpenFile?: (path: string) => void }) {
+export const ThinkingStep = memo(function ThinkingStep(props: {
+	group: ThinkingGroupItem;
+	hidden: boolean;
+	stopped?: boolean;
+	showThinking?: boolean;
+	/** 是否为运行中刚到达的新思考步骤：仅在真正有可见文本挂载时播放底部剪裁滑入，避免空文本提前消耗动画。 */
+	fresh?: boolean;
+	onOpenExternal: (url: string) => void;
+	onOpenFile?: (path: string) => void;
+}) {
 	// 按渲染模式读 atom：active 正常订阅；background 1s 粗采样；折叠行直接按 hidden 冻结。
 	// 数据仍进 atom，展开/聚焦时一次追平。
 	const renderMode = useSessionPaneRenderMode();
@@ -25,20 +34,28 @@ export const ThinkingStep = memo(function ThinkingStep(props: { group: ThinkingG
 	const endedAt = live ? live.endedAt : props.group.endedAt;
 	const isStreaming = Boolean((live?.streaming && live.endedAt <= 0) || (!live && !props.stopped && props.group.endedAt <= 0));
 
+	if (!props.showThinking || !text.trim()) return null;
+
+	const content = (
+		<ThinkingBlock
+			text={text}
+			messageId={props.group.id}
+			startedAt={startedAt}
+			endedAt={endedAt}
+			showThinking={props.showThinking}
+			isStreaming={isStreaming}
+			paused={renderMode === "hidden" || props.hidden}
+			background={renderMode === "background" && !props.hidden}
+			// 不传 defaultExpanded：永远默认单行跑马灯，用户点开才展开正文。
+			onOpenExternal={props.onOpenExternal}
+			onOpenFile={props.onOpenFile}
+		/>
+	);
+
+	// 保持单一稳定外层 div（仅切换纯合成层剪裁滑入类），避免 fresh true→false 时改变层级导致 ThinkingBlock 卸载重挂。
 	return (
-		<div style={{ display: props.hidden ? "none" : undefined }}>
-			<ThinkingBlock
-				text={text}
-				startedAt={startedAt}
-				endedAt={endedAt}
-				showThinking={props.showThinking}
-				isStreaming={isStreaming}
-				paused={renderMode === "hidden" || props.hidden}
-				background={renderMode === "background" && !props.hidden}
-				// 不传 defaultExpanded：永远默认单行跑马灯，用户点开才展开正文。
-				onOpenExternal={props.onOpenExternal}
-				onOpenFile={props.onOpenFile}
-			/>
+		<div className={props.fresh && !props.hidden ? "motion-safe:animate-pideck-step-clip-in" : undefined} style={{ display: props.hidden ? "none" : undefined }}>
+			{content}
 		</div>
 	);
 });

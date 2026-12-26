@@ -64,3 +64,65 @@ test("legacy VS Code shim resolves to the visible GUI executable", async () => {
 	assert.equal(calls[0].command, guiCommand);
 	assert.notEqual(calls[0].options.windowsHide, true);
 });
+
+function spawnErrorHarness({ platform = "linux", statImpl, fallbackError = "" }) {
+	const fallbackCalls = [];
+	const spawnError = Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+	const { openProjectInEditor } = loadTsCommonJs("src/main/editors/EditorDetector.ts", {
+		globals: { process: { platform, env: {} }, console: { log() {}, error() {} } },
+		stubs: {
+			"node:fs/promises": {
+				async access() {},
+				stat: statImpl,
+			},
+			"node:child_process": {
+				spawn() {
+					const child = new EventEmitter();
+					child.unref = () => {};
+					queueMicrotask(() => child.emit("error", spawnError));
+					return child;
+				},
+			},
+			"../fs/openPath": {
+				async openSystemPath(target) {
+					fallbackCalls.push(target);
+					return fallbackError;
+				},
+			},
+		},
+	});
+	return { openProjectInEditor, fallbackCalls, spawnError };
+}
+
+test("editor launch failure on a single file rejects without falling back to openSystemPath", async () => {
+	const { openProjectInEditor, fallbackCalls, spawnError } = spawnErrorHarness({
+		statImpl: async () => ({ isDirectory: () => false }),
+	});
+	await assert.rejects(openProjectInEditor({ id: "vscode", name: "VS Code", command: "/missing/code" }, "/tmp/run.sh"), (error) => error === spawnError);
+	assert.deepEqual(fallbackCalls, []);
+});
+
+test("editor launch failure when stat fails or target is macOS .app bundle rejects without fallback", async () => {
+	const missing = spawnErrorHarness({
+		statImpl: async () => {
+			throw new Error("ENOENT");
+		},
+	});
+	await assert.rejects(missing.openProjectInEditor({ id: "vscode", name: "VS Code", command: "/missing/code" }, "/tmp/gone.ts"), (error) => error === missing.spawnError);
+	assert.deepEqual(missing.fallbackCalls, []);
+
+	const appBundle = spawnErrorHarness({
+		platform: "darwin",
+		statImpl: async () => ({ isDirectory: () => true }),
+	});
+	await assert.rejects(appBundle.openProjectInEditor({ id: "vscode", name: "VS Code", command: "/missing/code" }, "/tmp/Evil.app"), (error) => error === appBundle.spawnError);
+	assert.deepEqual(appBundle.fallbackCalls, []);
+});
+
+test("editor launch failure on a directory keeps the openSystemPath fallback", async () => {
+	const { openProjectInEditor, fallbackCalls } = spawnErrorHarness({
+		statImpl: async () => ({ isDirectory: () => true }),
+	});
+	await openProjectInEditor({ id: "vscode", name: "VS Code", command: "/missing/code" }, "/tmp/project");
+	assert.deepEqual(fallbackCalls, ["/tmp/project"]);
+});

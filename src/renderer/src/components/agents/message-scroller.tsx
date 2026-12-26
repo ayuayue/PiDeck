@@ -36,6 +36,7 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	/** 引擎上报的真实用户滚动意图（wheel/触摸/键盘/滚动条）。
 	 *  布局 resize/动画/程序化定位不会上报。 */
 	onUserScrollIntent?: (intent: ScrollUserIntent, source: ScrollIntentSource) => void;
+	allowRelock?: boolean;
 	/** Accessible label for the scrollable transcript. */
 	label?: string;
 	/** Marks the transcript as waiting for more streamed content. */
@@ -59,6 +60,7 @@ export function MessageScroller({
 	smooth = true,
 	onFollowChange,
 	onUserScrollIntent,
+	allowRelock,
 	label = "Conversation",
 	busy,
 	viewportClassName,
@@ -93,6 +95,7 @@ export function MessageScroller({
 		resize: busyEnding || reduce || !smooth ? "instant" : "smooth",
 		instantResizeThreshold: 28,
 		onUserIntent: onUserScrollIntent,
+		allowRelock,
 	});
 	// 解构出稳定引用：stick 每次渲染是新对象，effect 依赖不能直接用它。
 	const engineScrollRef = stick.scrollRef;
@@ -105,7 +108,6 @@ export function MessageScroller({
 	const engineRestoreAt = stick.restoreAt;
 	const engineStopScroll = stick.stopScroll;
 	const engineScrollByWheel = stick.scrollByWheel;
-	const engineNoteWheel = stick.noteWheel;
 	const geometry = useMessageScrollerGeometry(viewportRef, contentRef, engineRestoreAt);
 
 	// 把引擎能力挂到外部 ref，供 SessionTimelineController 的回底按钮/历史位置恢复使用。
@@ -223,7 +225,6 @@ export function MessageScroller({
 				onViewportScroll?.(event);
 			}}
 			onWheel={(event) => {
-				engineNoteWheel(event.deltaY, event.target);
 				onViewportWheel?.(event);
 			}}
 			onTouchStart={(event) => {

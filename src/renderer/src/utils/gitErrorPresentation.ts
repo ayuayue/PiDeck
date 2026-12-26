@@ -1,4 +1,14 @@
-import { t } from "../i18n";
+import type { LocalGitHistoryErrorCode } from "../../../shared/types";
+import { t, type TranslationKey } from "../i18n";
+
+/** 本机提交图谱改写的闭集码 → 文案（主进程抛出的 Error.message 就是码本身）。 */
+const LOCAL_GIT_HISTORY_ERROR_KEYS: Record<LocalGitHistoryErrorCode, TranslationKey> = {
+	GIT_DROP_NOT_ON_BRANCH: "git.historyError.dropNotOnBranch",
+	GIT_DROP_ROOT_COMMIT: "git.historyError.dropRootCommit",
+	GIT_DROP_MERGES: "git.historyError.dropMerges",
+	GIT_SEQUENCER_IN_PROGRESS: "git.historyError.sequencerInProgress",
+	GIT_HISTORY_ABORTED: "git.historyError.aborted",
+};
 
 /**
  * Local Git errors retain cleaned command output because repository-specific detail is
@@ -10,6 +20,8 @@ export function localGitOperationErrorText(caught: unknown): string {
 	if (message === "GIT_STAGED_OUTSIDE_PROJECT" || message === "Error: GIT_STAGED_OUTSIDE_PROJECT") {
 		return `${t("git.stagedChanges")} · ${t("mainProjectResource.pathOutsideProject")}\ngit diff --cached --no-relative --name-status -- :/`;
 	}
+	const code = message.replace(/^Error:\s+/, "");
+	if (Object.hasOwn(LOCAL_GIT_HISTORY_ERROR_KEYS, code)) return t(LOCAL_GIT_HISTORY_ERROR_KEYS[code as LocalGitHistoryErrorCode]);
 	return message.replace(/^Error:\s+Command failed:\s+[^\n]*\n?/i, "").trim();
 }
 

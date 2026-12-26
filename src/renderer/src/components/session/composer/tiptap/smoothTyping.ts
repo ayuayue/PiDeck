@@ -110,6 +110,51 @@ export function applySmoothTyping(tr: Transaction, prev: InkState): InkState {
 	return { decos, pending };
 }
 
+/**
+ * 解析平滑光标坐标；在紧贴不可编辑原子节点（如末尾无空格的引用 chip）时，
+ * Chromium 的 coordsAtPos 可能返回高度为 0 的退化矩形——借相邻节点盒模型恢复高度与位置，
+ * 避免 SmoothCaret 画成 1px 不可见小点同时又把原生 caret 置透明。
+ */
+export function resolveSmoothCaretCoords(view: EditorView, pos: number, tracking: boolean): { left: number; top: number; bottom: number } | null {
+	let coords: { left: number; top: number; bottom: number };
+	const glyph = tracking ? view.domAtPos(pos, -1).node.parentElement : null;
+	if (glyph?.classList.contains(INK_CLASS)) {
+		const { top, bottom } = view.coordsAtPos(pos, -1);
+		coords = { top, bottom, left: glyph.getBoundingClientRect().right };
+	} else {
+		coords = view.coordsAtPos(pos);
+	}
+	if (coords.bottom - coords.top >= 2) return coords;
+
+	const $pos = view.state.doc.resolve(pos);
+	const before = $pos.nodeBefore;
+	if (before?.isInline && before.isAtom) {
+		const el = view.nodeDOM(pos - before.nodeSize);
+		if (el && typeof (el as HTMLElement).getBoundingClientRect === "function") {
+			const rect = (el as HTMLElement).getBoundingClientRect();
+			if (rect.height >= 2) {
+				if (coords.top >= rect.bottom - 2 && coords.left < rect.left + 8) {
+					const parsedLineHeight = typeof getComputedStyle === "function" ? Number.parseFloat(getComputedStyle(view.dom).lineHeight) : Number.NaN;
+					const lineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight >= 2 ? parsedLineHeight : rect.height;
+					return { left: coords.left, top: rect.bottom, bottom: rect.bottom + lineHeight };
+				}
+				return { left: Math.max(coords.left, rect.right + 1), top: rect.top, bottom: rect.bottom };
+			}
+		}
+	}
+	const after = $pos.nodeAfter;
+	if (after?.isInline && after.isAtom) {
+		const el = view.nodeDOM(pos);
+		if (el && typeof (el as HTMLElement).getBoundingClientRect === "function") {
+			const rect = (el as HTMLElement).getBoundingClientRect();
+			if (rect.height >= 2) {
+				return { left: Math.min(coords.left, rect.left), top: rect.top, bottom: rect.bottom };
+			}
+		}
+	}
+	return null;
+}
+
 class SmoothCaretView {
 	private readonly caret: HTMLDivElement;
 	private frame = 0;
@@ -260,16 +305,13 @@ class SmoothCaretView {
 		if (!motionAllowed() || !view.editable || !focused || view.composing || !selection.empty) return this.hide();
 		const tracking = this.trackingUntil > 0 && this.trackingUntil + SETTLE_MS > performance.now();
 		if (tracking) this.schedule();
-		let coords: { left: number; top: number; bottom: number };
+		let coords: { left: number; top: number; bottom: number } | null;
 		try {
-			const glyph = tracking ? view.domAtPos(selection.head, -1).node.parentElement : null;
-			if (glyph?.classList.contains(INK_CLASS)) {
-				const { top, bottom } = view.coordsAtPos(selection.head, -1);
-				coords = { top, bottom, left: glyph.getBoundingClientRect().right };
-			} else coords = view.coordsAtPos(selection.head);
+			coords = resolveSmoothCaretCoords(view, selection.head, tracking);
 		} catch {
 			return this.hide();
 		}
+		if (!coords) return this.hide();
 		const box = view.dom.getBoundingClientRect();
 		if (coords.bottom <= box.top || coords.top >= box.bottom) return this.hide();
 		const host = (this.caret.offsetParent as HTMLElement | null) ?? parent;

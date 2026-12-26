@@ -7,7 +7,7 @@ export const EDITOR_TAB_LIMIT = 5;
 export const EDITOR_TAB_TEXT_BUDGET = 24 * 1024 * 1024;
 
 /** rpcLog 是临时面板：绑定 agentId 的实时日志，关闭即还原打开前的面板，不参与项目持久化 */
-export type WorkspaceDrawerPanel = "files" | "sessions" | "browser" | "git" | "trajectory" | "branchTree" | "rewind" | "scratchPad" | "rpcLog" | "sideTask";
+export type WorkspaceDrawerPanel = "overview" | "files" | "sessions" | "browser" | "git" | "trajectory" | "branchTree" | "rewind" | "scratchPad" | "rpcLog" | "sideTask";
 export type WorkspaceEditorMode = "view" | "diff";
 
 export type WorkspaceEditorTab = {
@@ -88,7 +88,7 @@ function readDrawerState(storage: WorkspacePanelOptions["storage"], key: string)
 		if (!parsed || typeof parsed !== "object") return null;
 		const value = parsed as { panel?: unknown; pinned?: unknown; pinnedPanels?: unknown; drawerPinned?: unknown };
 		const panel = value.panel === "editor" ? "files" : value.panel;
-		const validPanels = ["files", "sessions", "browser", "git", "trajectory", "branchTree", "rewind", "scratchPad", "sideTask"];
+		const validPanels = ["overview", "files", "sessions", "browser", "git", "trajectory", "branchTree", "rewind", "scratchPad", "sideTask"];
 		const validPanel = panel === null || validPanels.includes(String(panel));
 		const pinnedPanels = Array.isArray(value.pinnedPanels) ? value.pinnedPanels.filter((item): item is WorkspaceDrawerPanel => typeof item === "string" && validPanels.includes(item)) : typeof value.pinned === "boolean" && value.pinned && validPanel && panel ? [panel as WorkspaceDrawerPanel] : undefined;
 		// drawerPinned（工作区钉住）只能来自显式持久化；旧存档无此字段 → false（见下方水合注释）。
@@ -477,6 +477,8 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 	const [externalEditorsOpen, setExternalEditorsOpen] = useState(false);
 	const [externalEditorsAnchor, setExternalEditorsAnchor] = useState<{ x: number; y: number } | null>(null);
 	const [externalEditorsTargetPath, setExternalEditorsTargetPath] = useState<string | null>(null);
+	// 选择器的目标是项目目录还是单个文件：文件模式下编辑器打开该文件，不显示打开文件管理器入口。
+	const [externalEditorsTargetKind, setExternalEditorsTargetKind] = useState<"project" | "file">("project");
 	const editorRequestRef = useRef(0);
 	const loadExternalEditors = useCallback(async (forProjectId = projectIdRef.current) => {
 		const request = ++editorRequestRef.current;
@@ -487,8 +489,9 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		return next;
 	}, []);
 	const openExternalEditorChooser = useCallback(
-		(projectPath: string, anchor?: { x: number; y: number }) => {
+		(projectPath: string, anchor?: { x: number; y: number }, targetKind: "project" | "file" = "project") => {
 			setExternalEditorsTargetPath(projectPath);
+			setExternalEditorsTargetKind(targetKind);
 			setExternalEditorsAnchor(anchor ?? null);
 			setExternalEditorsOpen(true);
 			void loadExternalEditors();
@@ -500,6 +503,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		setExternalEditorsOpen(false);
 		setExternalEditorsAnchor(null);
 		setExternalEditorsTargetPath(null);
+		setExternalEditorsTargetKind("project");
 	}, []);
 	const externalEditorsTargetPathRef = useRef<string | null>(null);
 	externalEditorsTargetPathRef.current = externalEditorsTargetPath;
@@ -513,6 +517,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		if (request !== editorRequestRef.current || projectIdRef.current !== id) return;
 		setExternalEditorsAnchor(null);
 		setExternalEditorsTargetPath(null);
+		setExternalEditorsTargetKind("project");
 	}, []);
 
 	useEffect(() => {
@@ -522,6 +527,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		setExternalEditorsOpen(false);
 		setExternalEditorsAnchor(null);
 		setExternalEditorsTargetPath(null);
+		setExternalEditorsTargetKind("project");
 	}, [invalidateGitDiff, projectId]);
 
 	return {
@@ -558,6 +564,7 @@ export function useWorkspacePanels(options: WorkspacePanelOptions = {}) {
 		externalEditorsOpen,
 		externalEditorsAnchor,
 		externalEditorsTargetPath,
+		externalEditorsTargetKind,
 		loadExternalEditors,
 		openExternalEditorChooser,
 		closeExternalEditorChooser,

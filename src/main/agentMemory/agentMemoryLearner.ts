@@ -13,9 +13,8 @@
 
 import type { AgentMemorySource } from "./agentMemoryMounts";
 import type { AgentTab } from "../../shared/types/agent";
-import { addMemory, MemoryToolError, type AddMemoryResult } from "../../../resources/agent-memory/tools.mjs";
-import { indexSources } from "../../../resources/agent-memory/sessions.mjs";
-import { sessionMessages } from "../../../resources/agent-memory/db.mjs";
+import type { AddMemoryResult } from "../../../resources/agent-memory/tools.mjs";
+import { runLearnWorker, type LearnWriteEntry } from "./learnWorker";
 import { exportEntryId } from "../../../resources/agent-memory/sync.mjs";
 import { AUTO_LEARN_MESSAGE_LIMIT, AUTO_LEARN_SYSTEM_PROMPT, buildTranscript, parseLearnedEntries, readLearnState, shouldLearn, markLearned, writeLearnState, type LearnState } from "./autoLearn";
 
@@ -37,7 +36,7 @@ export type LearnerDeps = {
 	logger?: LearnerLogger;
 	now?: () => Date;
 	/** 便于单测替换写入口；默认就是工具层 addMemory。 */
-	addEntry?: (input: { target: string; content: string; category?: string; projectId: string }) => Pick<AddMemoryResult, "duplicate" | "scope" | "projectId">;
+	addEntry?: (input: LearnWriteEntry) => Pick<AddMemoryResult, "duplicate" | "scope" | "projectId">;
 };
 
 export type LearnerOutcome = {
@@ -83,14 +82,15 @@ async function runPass(deps: LearnerDeps, input: { sessionId?: string; projectId
 	const now = deps.now?.() ?? new Date();
 	const root = deps.root;
 
-	// 索引是懒的：增量索引成本按「文件大小/mtime 未变就跳过」计，通常只有当前会话变脏。
+	// 增量索引仍会遍历来源目录，且 SQLite 可能长时间等锁。失败也不回退到主线程。
+	let snapshot;
 	try {
-		indexSources(root, deps.sources);
+		snapshot = await runLearnWorker({ kind: "snapshot", root, sources: deps.sources, sessionId, limit: AUTO_LEARN_MESSAGE_LIMIT });
 	} catch (error) {
-		deps.logger?.warn("agent-memory", "learn: index failed", { error: describe(error) });
+		deps.logger?.warn("agent-memory", "learn: snapshot worker failed", { error: describe(error) });
+		return { ran: false, skipped: "index-unavailable" };
 	}
-
-	const snapshot = sessionMessages(root, sessionId, { limit: AUTO_LEARN_MESSAGE_LIMIT });
+	if (snapshot.indexError) deps.logger?.warn("agent-memory", "learn: index failed", { error: snapshot.indexError });
 	if (!snapshot.ok) return { ran: false, skipped: "index-unavailable" };
 
 	const state: LearnState = readLearnState(root);
@@ -114,21 +114,17 @@ async function runPass(deps: LearnerDeps, input: { sessionId?: string; projectId
 	let added = 0;
 	let duplicate = 0;
 	const addedEntryIds: string[] = [];
-	for (const entry of parsed.entries) {
-		// target=project 需要真实项目 id：没有项目上下文时退化成全局经验，
-		// 而不是当失败丢弃——模型无从得知当前是哪个项目。
-		const target = entry.target === "project" && !projectId ? "memory" : entry.target;
-		try {
-			const outcome = deps.addEntry ? deps.addEntry({ target, content: entry.content, category: entry.category, projectId }) : addMemory(root, { target, content: entry.content, category: entry.category, projectId });
-			if (outcome.duplicate) duplicate += 1;
-			else {
-				added += 1;
-				// 用写入口返回的真实作用域，避免把全局 user/memory 错记到当前项目。
-				addedEntryIds.push(exportEntryId({ target: target === "project" ? "memory" : target, scope: outcome.scope, projectKey: outcome.projectId, content: entry.content }));
-			}
-		} catch (error) {
-			// 工具层闸门（扫描命中注入/密钥、预算裁剪、目标非法）在这里统一拒收。
-			rejected.push(error instanceof MemoryToolError ? error.message : describe(error));
+	// 无项目上下文时 project 退化成全局经验。addMemory 也会同步写 SQLite，整批交给同一线程。
+	const entries = parsed.entries.map(({ target, content, category }) => ({ target: target === "project" && !projectId ? "memory" : target, content, category, projectId }));
+	const outcomes = await writeEntries(deps, entries);
+	for (const [index, outcome] of outcomes.entries()) {
+		if ("error" in outcome) rejected.push(outcome.error);
+		else if (outcome.duplicate) duplicate += 1;
+		else {
+			added += 1;
+			// 用写入口返回的真实作用域，避免把全局 user/memory 错记到当前项目。
+			const { target, content } = entries[index];
+			addedEntryIds.push(exportEntryId({ target: target === "project" ? "memory" : target, scope: outcome.scope, projectKey: outcome.projectId, content }));
 		}
 	}
 
@@ -140,6 +136,26 @@ async function runPass(deps: LearnerDeps, input: { sessionId?: string; projectId
 	}
 	deps.logger?.info("agent-memory", "learn pass done", { sessionId, userTurns, added, duplicate, rejected: rejected.length });
 	return { ran: true, userTurns, added, duplicate, rejected };
+}
+
+/** 模型已成功时逐条计入拒收；写线程异常不自动重放可能已经落盘的批次。 */
+async function writeEntries({ root, addEntry, logger }: LearnerDeps, entries: LearnWriteEntry[]) {
+	if (!entries.length) return [];
+	if (addEntry) {
+		return entries.map((entry) => {
+			try {
+				return addEntry(entry);
+			} catch (error) {
+				return { error: describe(error) };
+			}
+		});
+	}
+	try {
+		return await runLearnWorker({ kind: "write", root, entries });
+	} catch (error) {
+		logger?.warn("agent-memory", "learn: write worker failed", { error: describe(error) });
+		return entries.map(() => ({ error: describe(error) }));
+	}
 }
 
 function describe(error: unknown): string {

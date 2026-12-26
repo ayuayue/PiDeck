@@ -12,32 +12,44 @@ export type VoiceTranscriptionEngine = "cloud" | "local";
 export type VoiceTranscriptionCloudProvider = "openai" | "volcengine";
 
 /**
- * 火山豆包语音在桌面端有两条可用协议，靠**资源 ID** 选择（资源 ID 同时决定服务端按哪套报文解析）：
- * - `volc.bigasr.sauc.duration`：「豆包流式语音识别模型 2.0 · 小时版」，WebSocket 自定义二进制帧，
- *   边录边推、每帧回一次**整段累积文本**，因此能做到「边说边出字」；
+ * 火山豆包语音在桌面端有三条已实现的协议，靠**资源 ID** 选择（资源 ID 同时决定服务端按哪套报文解析，
+ * 流式两条还各自绑定一个不能混用的 WebSocket 端点）：
+ * - `volc.seedasr.sauc.duration`：「豆包流式语音识别模型 2.0 · 小时版」当前开通资源，端点 `/sauc/bigmodel_async`；
+ * - `volc.bigasr.sauc.duration`：同一模型的旧资源 ID，端点 `/sauc/bigmodel`。2026-12 之后新开通的应用
+ *   不再授予它；已开通的不能改走新端点（新 ID 配旧端点回 400，旧 ID 配新端点回 403）；
  * - `volc.bigasr.auc_turbo`：「大模型录音文件识别极速版」，一次 HTTP 请求带整段 base64 音频。
+ *   新开通应用通常不再授予，已开通的仍可继续用，因此不从清单里删。
  *
- * 两者是**各自独立计费、各自单独开通**的资源：同一对 App ID / Access Token，
+ * 三者是**各自独立计费、各自单独开通**的资源：同一对 App ID / Access Token，
  * 一边开通另一边没开通是常态（实测未开通方回 45000030 `requested resource not granted`）。
  * 标准版 `auc/bigmodel/submit` 只接受公网音频 URL，本地录音不适用，故不开放。
  */
-export const VOLC_STREAM_RESOURCE_ID = "volc.bigasr.sauc.duration";
+export const VOLC_STREAM_RESOURCE_ID = "volc.seedasr.sauc.duration";
+export const VOLC_STREAM_RESOURCE_ID_LEGACY = "volc.bigasr.sauc.duration";
 export const VOLC_FLASH_RESOURCE_ID = "volc.bigasr.auc_turbo";
 
 /**
- * 客户端已实现的资源清单，顺序即设置页下拉顺序：**流式 2.0 排在首位作为首选默认**。
- * 已保存的配置里若写着清单外的值（手改文件、旧版本残留）一律回落到首位，
- * 因为「回到推荐项」比「保留一个服务端解不了的值」更可诊断。
+ * 客户端已实现的资源清单，顺序即设置页下拉顺序：**当前流式 2.0 排在首位作为首选默认**。
+ * 已保存的旧流式 ID 仍在清单内，读盘时保持不变——把它洗成新 ID 会让已开通旧资源的用户连不上。
+ * 清单外的值（手改文件、更旧的残留）才回落到首位。
  */
-export const VOLC_SUPPORTED_RESOURCE_IDS = [VOLC_STREAM_RESOURCE_ID, VOLC_FLASH_RESOURCE_ID] as const;
+export const VOLC_SUPPORTED_RESOURCE_IDS = [VOLC_STREAM_RESOURCE_ID, VOLC_STREAM_RESOURCE_ID_LEGACY, VOLC_FLASH_RESOURCE_ID] as const;
 
-/** 资源 ID → 该走哪条通路。只认清单内的值，其余按极速版（与历史行为一致）。 */
+/** 资源 ID → 该走哪条通路。只认清单内的两个流式 ID，其余按极速版（与历史行为一致）。 */
 export function resolveVolcProtocol(resourceId: string): "stream" | "flash" {
-	return resourceId === VOLC_STREAM_RESOURCE_ID ? "stream" : "flash";
+	return resourceId === VOLC_STREAM_RESOURCE_ID || resourceId === VOLC_STREAM_RESOURCE_ID_LEGACY ? "stream" : "flash";
 }
 
-/** 流式 2.0 的固定端点（与资源 ID 一样由官方指定，不开放自定义）。 */
-export const VOLC_STREAM_ENDPOINT = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel";
+/**
+ * 流式端点由资源 ID 决定，不开放自定义，也不能交叉：
+ * 新资源走 `bigmodel_async`，旧资源走 `bigmodel`。
+ */
+export const VOLC_STREAM_ENDPOINT = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
+export const VOLC_STREAM_ENDPOINT_LEGACY = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel";
+
+export function resolveVolcStreamEndpoint(resourceId: string): typeof VOLC_STREAM_ENDPOINT | typeof VOLC_STREAM_ENDPOINT_LEGACY {
+	return resourceId === VOLC_STREAM_RESOURCE_ID_LEGACY ? VOLC_STREAM_ENDPOINT_LEGACY : VOLC_STREAM_ENDPOINT;
+}
 /** 流式上行音频规格：官方只吃 16bit 小端 PCM，采样率与本地引擎、极速版转码保持一致口径。 */
 export const VOICE_STREAM_SAMPLE_RATE = 16000;
 /** 单个 WS 音频帧时长：200ms = 3200 样本 = 6400 字节，兼顾请求数与首字延迟。 */
@@ -95,8 +107,9 @@ export type SanitizedVoiceTranscriptionConfig = {
  * 目录内的模型 id 与合法的自定义路径，不强制 baseUrl/model。
  *
  * cloud=volcengine 是例外：它没有 baseUrl/model 概念（端点与模型名由官方固定），
- * 资源 ID 只接受客户端已实现的那两个（流式 2.0 / 极速版），其余（手改配置文件、旧版本残留）
- * 一律回落清单首位即流式——让它归零到可用默认，比整次保存被判 invalidConfig 更好排查。
+ * 资源 ID 只接受客户端已实现的清单（当前流式 / 旧流式 / 极速版），其余（手改配置文件、更旧的残留）
+ * 一律回落清单首位即当前流式——让它归零到可用默认，比整次保存被判 invalidConfig 更好排查。
+ * 已保存的旧流式 ID 在清单内，不会被这条回落洗掉。
  * 凭据是否齐全在运行时按 notConfigured 处理。
  */
 export function sanitizeVoiceTranscriptionConfig(input: unknown): SanitizedVoiceTranscriptionConfig | null {

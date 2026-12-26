@@ -111,7 +111,13 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		selected.current = undefined;
 		if (frozenRef.current?.() && activeIdRef.current) return;
 
-		updateActiveId(resolveActiveOutlineItemId(positionsRef.current, timeline.scrollTop + OUTLINE_VIEWPORT_ANCHOR_OFFSET));
+		updateActiveId(
+			resolveActiveOutlineItemId(positionsRef.current, timeline.scrollTop + OUTLINE_VIEWPORT_ANCHOR_OFFSET, {
+				scrollTop: timeline.scrollTop,
+				clientHeight: timeline.clientHeight,
+				scrollHeight: timeline.scrollHeight,
+			}),
+		);
 	}, [timelineRef, updateActiveId]);
 
 	// 只在首屏同步测量。换页时先让正文锚点结算，后续由下方观察器在帧内合并测量。

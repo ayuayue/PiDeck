@@ -1,5 +1,7 @@
 import { ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
-import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ReadingScope, nestedReadingScope, useReadingState, useResetReadingScope } from "../timeline/useReadingState";
+import { memo, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ChatMessage } from "../../../../../shared/types";
 import { getToolName } from "../../../../../shared/fileChanges";
 import { t } from "../../../i18n";
 import { cn } from "../../../lib/utils";
@@ -7,8 +9,8 @@ import { CollapseMotion, useCollapsePresence } from "../../motion/collapse-motio
 import { ShimmerText } from "../ShimmerText";
 import { RowText } from "../RowText";
 import type { TurnProcessNode } from "../timeline/groupTurnProcess";
-import { lastToolCategory } from "../timeline/groupTurnProcess";
-import { activityCategoryLabelKey, topActivityKinds, type ToolActivityCategory } from "../timeline/toolCategory";
+import { lastRunningTool } from "../timeline/groupTurnProcess";
+import { activityCategoryLabelKey, toolActivityCategory, topActivityKinds, type ToolActivityCategory } from "../timeline/toolCategory";
 import { getToolPhraseFromArgs } from "../timeline/toolPhrase";
 import { boundMountedSteps, PROCESS_GROUP_MEMBER_LIMIT } from "../timeline/turnMountBudget";
 import type { TurnProcessEntry } from "../timeline/types";
@@ -146,10 +148,7 @@ function extensionLabel(count: number): string {
  *
  * 若最新成员已切回思考，旧工具详情必须一起消失。
  */
-function lastToolDetail(members: readonly TurnProcessEntry[]): string | undefined {
-	const current = members[members.length - 1];
-	if (current?.kind !== "tool-entry") return undefined;
-	const message = current.group.messages[current.group.messages.length - 1];
+function lastToolDetail(message: ChatMessage | undefined): string | undefined {
 	if (!message) return undefined;
 	const name = getToolName(message);
 	// 带 meta.kind：ACP 的 toolName 是 agent 标题，靠类别取动词/对象，不把标题拼两遍。
@@ -159,16 +158,19 @@ function lastToolDetail(members: readonly TurnProcessEntry[]): string | undefine
 // 与组体 max-h-[min(640px,60vh)] 和成员标题 min-h-7（28px）对应，按最矮的行预留一屏。
 const GROUP_MAX_HEIGHT = 640;
 const TAIL_SCREEN_ROWS = Math.ceil(GROUP_MAX_HEIGHT / 28);
+// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
+const GROUP_VIRTUAL_MIN_ROWS = 20;
 
 export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGroupStepProps) {
 	// 组体 id 走 useId：同页多组共存时 aria-controls 不会串。
 	const bodyId = useId();
 
-	// 与 TurnRow 的 expandedSteps 同款模式：存展开下界的原点与批次数，而不是布尔量。
-	// 下界锚在首次点击时的成员总数上：之后追加新成员不会把已展开的旧成员挤回去；
-	// 组 id 变化时判定自动回到未展开（state 里保留的旧值不会误匹配）。
-	const [expandedMembers, setExpandedMembers] = useState<{ groupId: string; anchor: number; batches: number } | undefined>(undefined);
-	const memberExpansion = expandedMembers?.groupId === props.group.id ? expandedMembers : undefined;
+	const parentScope = useContext(ReadingScope);
+	const groupScope = useMemo(() => nestedReadingScope(parentScope, "process-group", props.group.id), [parentScope, props.group.id]);
+	const resetInnerReading = useResetReadingScope(groupScope);
+	const pendingInnerReset = useRef(false);
+	const [memberGeneration, setMemberGeneration] = useState(0);
+	const [memberExpansion, setExpandedMembers] = useReadingState("steps", props.group.id, groupScope);
 	const mounted = useMemo(() => boundMountedSteps(props.group.members, PROCESS_GROUP_MEMBER_LIMIT, memberExpansion), [props.group.members, memberExpansion]);
 
 	// ── 组体限高视口（滚动条隐藏）──
@@ -246,7 +248,6 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const wasOpenRef = useRef(false);
 	useLayoutEffect(() => {
 		if (!props.open) {
-			if (wasOpenRef.current) setExpandedRows(new Set());
 			wasOpenRef.current = false;
 			return;
 		}
@@ -255,12 +256,23 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 		if (props.autoOpen) stickScrollToBottom({ animation: "instant" });
 		else stickRestoreAt(0);
 	}, [props.open, props.autoOpen, stickScrollToBottom, stickRestoreAt]);
+	// 收起动画彻底播完卸载后再清空展开行集合，避免收起第 0 帧触发 VirtualStack 重算跳变。
+	useLayoutEffect(() => {
+		if (!bodyPresence.mounted) {
+			if (pendingInnerReset.current) {
+				pendingInnerReset.current = false;
+				resetInnerReading();
+			}
+			setExpandedRows((prev) => (prev.size === 0 ? prev : new Set()));
+		}
+	}, [bodyPresence.mounted, resetInnerReading]);
 
 	const topKind = topActivityKinds(props.group.counts, 1)[0];
 	// 运行中的「正在…」必须用**当前**工具类别，不能用 topKind（整组摘要）：
 	// 组内从搜索切到读取后，摘要仍是搜索 → 组头写「正在搜索代码」，右侧实时详情却是
 	// 「正在读取 main.ts」，同一行自相矛盾（2026-08 审计）。已结束的组头仍用摘要。
-	const runningKind = props.running ? lastToolCategory(props.group.members) : undefined;
+	const runningTool = props.running ? lastRunningTool(props.group.members) : undefined;
+	const runningKind = runningTool ? toolActivityCategory(getToolName(runningTool)) : undefined;
 	const headKind = props.running ? runningKind : topKind;
 	// 纯扩展组（无工具类别）：已结束用 Puzzle 标识来源；运行中退回 Sparkles（无工具活动可报）。
 	const Icon = headKind ? CATEGORY_ICONS[headKind] : !props.running && props.group.extensionCount > 0 ? Puzzle : Sparkles;
@@ -269,14 +281,14 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// - 展开后组体里就有那条运行中的工具行（命令 + 状态 + 活秒表），组头再报一遍同一命令，
 	//   等于同一行「执行 …」在一屏里出现两次，长命令还会铺满整行挤压右侧 chevron
 	//   （2026-11 用户截图反馈）。收起时组体不可见，组头才是唯一的实时线索。
-	const detail = props.running && !props.open ? lastToolDetail(props.group.members) : undefined;
+	const detail = props.running && !props.open ? lastToolDetail(runningTool) : undefined;
 	const runningLabel = props.running ? runningGroupLabel(runningKind) : "";
 	const doneLabel = props.running ? "" : doneGroupLabel(props.group);
 
-	const renderMember = (entry: TurnProcessEntry): ReactNode => {
+	const renderMember = (entry: TurnProcessEntry, fresh: boolean): ReactNode => {
 		// 组员有思考/工具/扩展输出三类（重试/错误是组边界，由分组层挡在外面）；其余分支兜底跳过。
 		if (entry.kind === "thinking-entry") {
-			return <ThinkingStep group={entry.group} hidden={false} stopped={!props.running} showThinking={props.showThinking} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
+			return <ThinkingStep group={entry.group} hidden={false} stopped={!props.running} showThinking={props.showThinking} fresh={fresh} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
 		}
 		if (entry.kind === "tool-entry") {
 			return <ToolStep group={entry.group} hidden={false} stopped={!props.running} sessionId={props.sessionId} onOpenFile={props.onOpenFile} />;
@@ -314,12 +326,21 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 			<button
 				type="button"
 				data-process-group-head=""
-				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md pl-1 pr-2 text-left text-chat-row font-medium text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-text-primary)_4%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md pl-1 pr-2 text-left text-chat-row font-medium text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-text-primary)_4%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 				aria-expanded={props.open}
 				aria-controls={bodyId}
 				onClick={() => {
 					// 只会变大时才停：收起不会把读者拽走，停了反而要多点一次回底。
-					if (!props.open) pauseFollowForGrowth();
+					if (props.open) {
+						pendingInnerReset.current = true;
+					} else {
+						pauseFollowForGrowth();
+						// A rapid reopen may interrupt the close animation before it unmounts the body.
+						pendingInnerReset.current = false;
+						resetInnerReading();
+						setExpandedRows((prev) => (prev.size === 0 ? prev : new Set()));
+						setMemberGeneration((prev) => prev + 1);
+					}
 					props.onToggle(!props.open);
 				}}
 			>
@@ -369,7 +390,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 								data-process-group-scroller=""
 								// 锁底时禁用浏览器锚定：预算替换顶部旧成员而总高度不变时，锚定会把视口挪离底部。
 								// 上滚阅读后恢复锚定，旧成员移出窗口时继续保留正在看的行。
-								className={`flex max-h-[min(640px,60vh)] flex-col overflow-y-auto [scrollbar-width:none] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${stick.isAtBottom ? "[overflow-anchor:none]" : ""}`}
+								className={`flex max-h-[min(640px,60vh)] flex-col overflow-y-auto [scrollbar-width:none] focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${stick.isAtBottom ? "[overflow-anchor:none]" : ""}`}
 								onWheel={(event) => stickNoteWheel(event.deltaY, event.target)}
 								// 隐藏滚动条后键盘是另一条入口：仅当真有可滚内容时才能 Tab 进来（不占无谓标签位）。
 								tabIndex={overflow.up || overflow.down ? 0 : undefined}
@@ -385,7 +406,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 											onClick={() => {
 												// 这是真实的长高动作（下方多挂一批成员）：先停组体跟底，阅读位置才不会被抽走。
 												pauseFollowForGrowth();
-												setExpandedMembers((prev) => (prev?.groupId === props.group.id ? { ...prev, batches: prev.batches + 1 } : { groupId: props.group.id, anchor: props.group.members.length, batches: 1 }));
+												setExpandedMembers((prev) => ({ anchor: prev?.anchor ?? props.group.members.length, batches: (prev?.batches ?? 0) + 1 }));
 											}}
 											title={t("timeline.showEarlierSteps", { count: Math.min(PROCESS_GROUP_MEMBER_LIMIT, mounted.hiddenCount) })}
 										>
@@ -393,36 +414,47 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 											<span>{t("timeline.showEarlierSteps", { count: Math.min(PROCESS_GROUP_MEMBER_LIMIT, mounted.hiddenCount) })}</span>
 										</button>
 									)}
-									<VirtualStack
-										items={rows}
-										scrollRef={stickScrollRef}
-										estimateHeight={34}
-										overscan={3}
-										// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
-										minRows={20}
-										initialViewportHeight={GROUP_MAX_HEIGHT}
-										anchorTo={stick.isAtBottom ? "start" : "end"}
-										getKey={(entry) => entry.id}
-										pinnedIndexes={pinned}
-										renderItem={(entry) => (
-											<div
-												className={freshRowIds.has(entry.id) ? "shrink-0 motion-safe:animate-pideck-step-in" : "shrink-0"}
-												onClickCapture={(event) => {
-													const control = (event.target as Element).closest("button[aria-expanded]");
-													if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
-													const opening = control.getAttribute("aria-expanded") === "false";
-													setExpandedRows((prev) => {
-														const next = new Set(prev);
-														if (opening) next.add(entry.id);
-														else next.delete(entry.id);
-														return next;
-													});
-												}}
-											>
-												{renderMember(entry)}
-											</div>
-										)}
-									/>
+									<ReadingScope.Provider key={memberGeneration} value={groupScope}>
+										<VirtualStack
+											items={rows}
+											scrollRef={stickScrollRef}
+											estimateHeight={34}
+											overscan={3}
+											// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
+											minRows={GROUP_VIRTUAL_MIN_ROWS}
+											initialViewportHeight={GROUP_MAX_HEIGHT}
+											anchorTo={stick.isAtBottom ? "start" : "end"}
+											getKey={(entry) => entry.id}
+											pinnedIndexes={pinned}
+											renderItem={(entry) => {
+												const isFresh = freshRowIds.has(entry.id);
+												// 思考行可能先以空文本入列，把入场动画交给 ThinkingStep 在首次有文本时挂载；
+												// 工具/扩展行统一走纯合成层底部剪裁滑入：VirtualStack 在 initialViewportHeight 下
+												// 从第 1 行就用 ResizeObserver 实测并缓存行高，避免 0fr→1fr 改高污染 itemSizeCache
+												// （尤其是读取图片 ToolResultImages 等高行错位），也避免跨 20 行或运行结束时切换包裹层触发重挂。
+												const animateOuter = isFresh && entry.kind !== "thinking-entry";
+												const memberNode = renderMember(entry, isFresh);
+												return (
+													<div
+														className={animateOuter ? "shrink-0 motion-safe:animate-pideck-step-clip-in" : "shrink-0"}
+														onClickCapture={(event) => {
+															const control = (event.target as Element).closest("button[aria-expanded]");
+															if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
+															const opening = control.getAttribute("aria-expanded") === "false";
+															setExpandedRows((prev) => {
+																const next = new Set(prev);
+																if (opening) next.add(entry.id);
+																else next.delete(entry.id);
+																return next;
+															});
+														}}
+													>
+														{memberNode}
+													</div>
+												);
+											}}
+										/>
+									</ReadingScope.Provider>
 								</div>
 							</div>
 							{/* 方向提示：只沿左侧竖线画两条渐隐，不盖文字、不占高度、不报数字。

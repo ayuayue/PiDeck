@@ -195,7 +195,8 @@ function watchUrgentAnswer(root: Element, node: Element, reveal: () => void) {
 /** 按实际像素距离回收纯文本/数学排版。保留原文和实测高度，不回收交互组件或选区。 */
 const AnswerSection = memo(function AnswerSection(props: { text: string; pipe: StreamdownPipe }) {
 	const ref = useRef<HTMLDivElement>(null);
-	const [height, setHeight] = useState<number | null>(0);
+	// 首次按实际 Markdown 布局；只在拿到真实高度后才回收。
+	const [height, setHeight] = useState<number | null>(null);
 	useEffect(() => {
 		const node = ref.current;
 		if (!node) return;

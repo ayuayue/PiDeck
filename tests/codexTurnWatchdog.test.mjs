@@ -114,12 +114,22 @@ test("explicit Codex stall threshold publishes idle after partial cancellation a
 	assert.equal((await next).accepted, true);
 });
 
-test("a different ACP named Codex CLI retains the three-minute stall guard", async (context) => {
-	const adapter = await startAdapter(context, { tool: { ...CODEX, name: "Codex CLI", command: "other-agent", args: [] } });
+test("non-Codex ACP tools also survive silent gaps beyond three minutes by default and still honor explicit stall thresholds", async (context) => {
+	const settings = {};
+	const adapter = await startAdapter(context, { tool: { ...CODEX, name: "CodeBuddy", command: "other-agent", args: [] }, settings });
+	context.mock.timers.tick(5 * MINUTE);
+	assert.equal(adapter.cli.methodFrames("session/cancel").length, 0);
+	adapter.update("after deep thinking");
+	adapter.complete("end_turn");
+	assert.equal((await adapter.pending).accepted, true);
+
+	settings.promptStallTimeoutMs = 3 * MINUTE;
+	const next = adapter.send();
+	await drain();
 	context.mock.timers.tick(3 * MINUTE);
 	assert.equal(adapter.cli.methodFrames("session/cancel")[0]?.params.reason, "stall");
 	adapter.complete("cancelled");
-	assert.equal((await adapter.pending).i18nKey, "acp.emptyTurn");
+	assert.equal((await next).i18nKey, "acp.emptyTurn");
 });
 
 test("manual cancellation near the stall deadline must not be cancelled a second time", async (context) => {

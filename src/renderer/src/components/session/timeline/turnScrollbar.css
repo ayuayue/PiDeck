@@ -25,7 +25,7 @@ input[type="range"].turn-scrollbar::-webkit-slider-thumb {
   border: 0;
   /* 16px 可抓取，6px 可见；悬停、拖动只变色。 */
   border-block: 5px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-text-tertiary) 52%, transparent) padding-box;
 }
 input[type="range"].turn-scrollbar:is(:hover,:active,:focus-visible)::-webkit-slider-thumb { background-color: var(--color-text-secondary); }

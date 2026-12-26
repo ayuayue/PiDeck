@@ -492,9 +492,10 @@ export type AppSettings = WebRemoteSettings & {
 	idleAgentAutoRelease: boolean;
 	/** 保留的闲置 agent 数量，默认 1：超出该数量的闲置 agent（且满足闲置时长）按闲置最久优先释放 */
 	idleAgentKeepCount: number;
-	/** 闲置判定时长（分钟），默认 5：agent 连续闲置超过该时长才可被释放 */
+	/** 闲置判定时长（分钟），默认 5：agent 连续闲置超过该时长才可被释放。极简模式打开后读到的是 1。 */
 	idleAgentTimeoutMin: number;
-
+	/** 极简模式：读取时覆盖 standby/输入预测/自动标题/公告/闲置释放，并隐藏一批模块入口。磁盘只存这个开关，关掉即恢复原值。 */
+	liteMode: boolean;
 	// ── standby 预热池：空闲时预先启动一个已握手的 pi 进程，新建/草稿会话激活近即时 ──
 	/** 是否启用 standby 预热（默认 false）：单槽位，约 300MB 内存，3 分钟未使用自动回收。
 	 *  修改后只影响下一次预热/认领（进程 spawn 参数无法热更，指纹不匹配自动回退正常创建）。 */
@@ -987,9 +988,9 @@ export type AppSettings = WebRemoteSettings & {
 	 */
 	acpToolConfigDefaults?: Record<string, Record<string, string | boolean>>;
 	/**
-	 * ACP 回合 stall 静默判定阈值（ms）：回合内无任何 session/update、无挂起审批且无在途
-	 * 工具调用的全静默超过该值，先补发 session/cancel 再升级强杀。缺省 undefined = 代码内
-	 * 默认 180_000（acpTurnWatchdog.PROMPT_STALL_TIMEOUT_MS）。变更后新回合生效，不需要重启。
+	 * ACP 回合 stall 静默判定阈值（ms，可选）：回合内无任何 session/update、无挂起审批且无在途
+	 * 工具调用的全静默超过该值，先补发 session/cancel 再升级强杀。缺省 undefined = 不启用短静默
+	 * 判定，所有 ACP 工具统一只用下方滚动的 acpPromptTurnTimeoutMs（默认 15 分钟）。变更后新回合生效，不需要重启。
 	 */
 	acpPromptStallTimeoutMs?: number;
 	/**
@@ -1278,6 +1279,7 @@ export function createDefaultAppSettings(): AppSettings {
 		idleAgentAutoRelease: true,
 		idleAgentKeepCount: 1,
 		idleAgentTimeoutMin: 5,
+		liteMode: false, // 默认关；开启后由 SettingsStore.get() 叠加覆盖，不改写其余默认值
 		standbyRuntimeEnabled: false,
 		// session-store 读取路径默认开启（条目表落盘后收益已证明，见 docs/archive/plans/session-data-plane-plan.md §8.11）：
 		// 渲染层不展示这个开关，但默认值必须与 main SettingsStore 一致，避免读到 undefined 而误判为关闭。

@@ -21,6 +21,7 @@ import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
 import { requireSessionCommand, resolveSessionReloadMode, sessionCommandFailureToast, toSessionRuntimeTarget } from "../../utils/sessionCommands";
 import type { SessionMenuModel, SessionMenuRunControl } from "./SessionActionsMenu";
+import { pickCheckpointForMessage } from "./rewindCheckpointPick";
 import { resolveActiveAskRequest } from "../../utils/askUi";
 import { formatRelativeTime } from "../../utils/relativeTime";
 import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
@@ -160,6 +161,8 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 			claim: claimSessionUiResponse,
 			rollback: rollbackSessionUiResponse,
 			send: services.api.sessions.sendUiResponse,
+			// 用户继续编辑提问卡时续期兜底超时（只续期，不结算请求）。
+			touch: services.api.sessions.touchUiRequest,
 			// 应答成功后捕获回显（recordAskEchoAtom 内部按 backend 门控：pi 的回显由 _askCard 工具卡承担）
 			onAccepted: (request, response) => setRecordAskEcho({ sessionId: currentSessionId, request, response }),
 			onError: (error) => services.showToast(error instanceof Error ? error.message : String(error), 4000),
@@ -235,9 +238,7 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 				);
 				return;
 			}
-			// 最近的、时刻不晚于该消息的检查点 ≈ 该消息开始动文件之前的状态；
-			// 该轮没有文件类工具时自然落到上一轮的检查点，语义仍成立（撤销本消息起的改动）。
-			const nearest = [...list].sort((a, b) => b.timestamp - a.timestamp).find((cp) => cp.timestamp <= message.timestamp);
+			const nearest = pickCheckpointForMessage(list, message.timestamp);
 			if (!nearest) {
 				services.showToast(t("rewind.empty"), 3000);
 				return;

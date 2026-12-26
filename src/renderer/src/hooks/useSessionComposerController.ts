@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom, useStore } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { AgentBackend, ChatMessage, ComposerAgentMode, FileTreeNode, ImageContent, PiCommand, ResolvedLaunchDefaults, SessionRuntimeTarget, SessionSummary } from "../../../shared/types";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../../shared/imageGenParams";
 import { resolveBusySendDelivery } from "../../../shared/busySendDelivery";
@@ -17,11 +17,14 @@ import { sessionComposerContextLockedAtomFamily } from "../atoms/session-compose
 import type { ImageGenMeta } from "../../../shared/types/imagegen";
 import type { VideoGenMeta } from "../../../shared/types/videogen";
 import {
+	activeBrowserAnnotationsAtom,
 	busySendDeliveryAtom,
 	cacheSessionMessagesAtom,
 	effectiveAgentBackendAtom,
 	enhanceModelAtom,
 	enhanceIncludeContextAtom,
+	getUsableBrowserAnnotations,
+	hydrateSessionDraftAtom,
 	promptSuggestionEnabledAtom,
 	promptSuggestionModelAtom,
 	imageGenConfigAtom,
@@ -90,6 +93,7 @@ import { PASTE_TO_FILE_MIN_CHARS } from "../rendererUtils";
 import { resolveBackendSwitchDefaults } from "../utils/backendSwitchDefaults";
 import { GUIDE_BOOTSTRAP_SESSION_ID, readWelcomeDshModelPreference, readWelcomeModelPreference, resolveGuidePageBackend, resolveNewSessionTarget, type NewSessionBackendTarget } from "../utils/chatSessionBootstrap";
 import { expandSessionReferences } from "../sending/outgoingExpansion";
+import { armAbortSlowNotice } from "../utils/abortSlowNotice";
 import { showNotice } from "../utils/notice";
 import { requireSessionCommand, toSessionRuntimeTarget } from "../utils/sessionCommands";
 import { collectReservedCommandNames, needsTemplateRefetch } from "../utils/reservedCommandNames";
@@ -298,6 +302,10 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	const ensureSessionIdRef = useRef(ensureSessionId);
 	ensureSessionIdRef.current = ensureSessionId;
 	const store = useStore();
+	// 跨重启草稿：在首帧绘制前按会话补拉上次退出前的未发送文本，避免输入框先空后跳。
+	useLayoutEffect(() => {
+		if (sessionId) store.set(hydrateSessionDraftAtom, sessionId);
+	}, [sessionId, store]);
 	const record = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const enhanceModelConfig = useAtomValue(enhanceModelAtom);
 	const enhanceIncludeContext = useAtomValue(enhanceIncludeContextAtom);
@@ -992,7 +1000,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		if (!sessionQuotes) return undefined;
 		const entries = Object.entries(sessionQuotes);
 		if (entries.length === 0) return undefined;
-		return new Map(entries.map(([id, snippet]) => [id, truncateQuoteLabel(snippet.text)]));
+		return new Map(entries.map(([id, snippet]) => [id, snippet.label ?? truncateQuoteLabel(snippet.text)]));
 	}, [sessionQuotes]);
 	const draftResourceCommands = draftResourceCommandsForProject(draftResourceCommandSnapshot, effectiveProjectId);
 	const standbyPreviewCommands = standbyPreviewCommandsForProject(standbyPreviewCommandSnapshot, effectiveProjectId);
@@ -1074,7 +1082,10 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	// 输入框底栏同时显示初始化指示。**发送不被它拦住**：主进程的激活闸门（ensureRuntime 复用同一条
 	// pending activation）会把这一发排到握手之后，用户不用先等选项落地再按发送。
 	const isAcpInitializing = isAcpComposerInitializing(isAcpBackend, runtime?.status);
-	const hasContent = Boolean(draft.trim() || attachments.length || pasteFiles.length);
+	const activeBrowserAnnotations = useAtomValue(activeBrowserAnnotationsAtom);
+	const currentActiveSessionId = useAtomValue(currentSessionIdAtom);
+	const hasBrowserAnnotations = (!currentActiveSessionId || currentActiveSessionId === sessionId) && getUsableBrowserAnnotations(activeBrowserAnnotations.items).length > 0;
+	const hasContent = Boolean(draft.trim() || attachments.length || pasteFiles.length || hasBrowserAnnotations);
 
 	const resetEphemeralUi = useCallback(() => {
 		setHistoryIndex(-1);
@@ -1157,7 +1168,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		[sessionId, store],
 	);
 
-	const send = useSessionSend({
+	const { send, resetActiveSend, getActiveSendRequestId } = useSessionSend({
 		sessionId,
 		sendPrompt: (input) => desktopApi.sessions.sendPrompt(input),
 		// 引导页首次发送：把本页当前后端选择（含 ACP 工具）带给创建链路，
@@ -1342,14 +1353,22 @@ export function useSessionComposerController(options: UseSessionComposerControll
 			// 用户意图先落地（先于 IPC）：与 useSessionRunControl.abortAgent 同口径——
 			// abort 结算后队列不得自动续发；会话再次变忙时由 useQueuedPrompt 自动解除。
 			suppressQueuedDrain?.(sessionId);
-			requireSessionCommand(await desktopApi.sessions.abortRuntime(target));
+			const activeSendRequestId = getActiveSendRequestId(sessionId);
+			const clearSlowNotice = armAbortSlowNotice(showNotice);
+			try {
+				requireSessionCommand(await desktopApi.sessions.abortRuntime(target));
+			} finally {
+				clearSlowNotice();
+			}
+			// 只复位停止开始时捕获的那条发送；旧发送或 abort 回包不能覆盖后来开始的发送。
+			resetActiveSend(sessionId, activeSendRequestId);
 		} catch (error) {
 			// abort 失败必须可见：之前这里直接 throw 变成未处理 rejection，
 			// 用户点停止后毫无反馈、agent 继续运行，表现为「停止不了」。
 			// 异常常驻提示，直到用户手动关闭。
 			showNotice(error instanceof Error ? error.message : String(error), Number.POSITIVE_INFINITY);
 		}
-	}, [runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
+	}, [getActiveSendRequestId, resetActiveSend, runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
 
 	const acknowledgeUnknownDelivery = useCallback(() => {
 		setSendStateAtom({ sessionId, state: { status: "idle" } });

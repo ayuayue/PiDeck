@@ -106,7 +106,7 @@ export function useDirectoryImport(input: UseDirectoryImportInput): UseDirectory
 	const loadSources = useCallback(async () => {
 		setSourcesLoading(true);
 		try {
-			setSources(await desktopApi.directorySessions.listSources());
+			setSources((await desktopApi.directorySessions.listSources()).sources);
 		} catch (error) {
 			setSources([]);
 			showToast(
@@ -207,19 +207,20 @@ export function useDirectoryImport(input: UseDirectoryImportInput): UseDirectory
 	}, [project, directory, selectedPaths, scan, refreshProjectSessions, showToast]);
 
 	const open = useCallback(
-		(next: Project) => {
+		(next: Project, presetDirectory?: string) => {
 			setProjectMenu(null);
 			setProject(next);
-			setDirectory(null);
+			setDirectory(presetDirectory ?? null);
 			setSessions([]);
 			setScanKind(null);
 			setSelected([]);
 			setReport(null);
-			setOnlyMissingCwd(true);
-			// 首屏就是「会话目录列表」，开弹窗即拉一次（列表来自扫描器缓存，成本低）。
+			// omp 入口是明确要导入那棵树，默认全列；普通目录导入仍只看原目录已失效的。
+			setOnlyMissingCwd(!presetDirectory);
 			void loadSources();
+			if (presetDirectory) void scan(next, presetDirectory);
 		},
-		[setProjectMenu, loadSources],
+		[setProjectMenu, loadSources, scan],
 	);
 
 	const controller = useMemo<DirectoryImportController>(

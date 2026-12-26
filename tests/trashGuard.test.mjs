@@ -167,8 +167,12 @@ test("isGuardEnabled / platformTrashKind", () => {
 	assert.equal(ext.platformTrashKind("freebsd"), "unsupported");
 });
 
-test("trash-guard 扩展已注册进 BUILT_IN_EXTENSIONS", () => {
+test("trash-guard 扩展已注册进 BUILT_IN_EXTENSIONS 且不使用原生 cpSync", () => {
 	assert.ok(BUILT_IN_EXTENSIONS.includes("pi-deck-trash-guard.ts"));
+	const source = readFileSync("resources/extensions/pi-deck-trash-guard.ts", "utf8");
+	// 防止回归：Node < 24.15.0 的 fs.cpSync 在 Windows 中文源目录路径下会原生崩溃（0xC0000409）
+	const codeWithoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+	assert.doesNotMatch(codeWithoutComments, /\bcpSync\b/);
 });
 
 // ── 默认导出行为测试 ──
@@ -218,6 +222,58 @@ test("tool_call: 非 bash 工具与非删除命令不触发备份", async () => 
 	await handlers.tool_call({ toolName: "write", input: { filePath: "x.txt" } }, { cwd: "." });
 	await handlers.tool_call({ toolName: "bash", input: { command: "echo hi > hi.txt" } }, { cwd: "." });
 	assert.equal(calls.length, 0);
+});
+
+test("tool_call: rm 中文空目录与嵌套中文目录可安全递归备份（win32 走 DeleteDirectory）", async () => {
+	const { calls, fakeSpawn } = makeFakeSpawn();
+	const ext = compileExtension(fakeSpawn, "win32");
+	const dir = mkdtempSync(join(tmpdir(), "trash-guard-zh-"));
+	const stagingDir = join(dir, "staging");
+	const prevStaging = process.env.PIDECK_TRASH_GUARD_STAGING_DIR;
+	process.env.PIDECK_TRASH_GUARD_STAGING_DIR = stagingDir;
+
+	const emptyZhDir = join(dir, "中文目录测试", "empty");
+	const nestedZhDir = join(dir, "中文目录测试", "嵌套目录");
+	const nestedZhFile = join(nestedZhDir, "子目录", "测试文件.txt");
+	mkdirSync(emptyZhDir, { recursive: true });
+	mkdirSync(join(nestedZhDir, "子目录"), { recursive: true });
+	writeFileSync(nestedZhFile, "中文内容验证");
+
+	const handlers = {};
+	await ext.default({ on: (event, handler) => (handlers[event] = handler) });
+
+	try {
+		const res1 = await handlers.tool_call({ toolName: "bash", input: { command: `rm -rf "${emptyZhDir}"` } }, { cwd: dir });
+		assert.equal(res1, undefined);
+		assert.equal(existsSync(emptyZhDir), true, "原空目录必须保持不动");
+
+		const res2 = await handlers.tool_call({ toolName: "bash", input: { command: `rm -rf "${nestedZhDir}"` } }, { cwd: dir });
+		assert.equal(res2, undefined);
+		assert.equal(existsSync(nestedZhFile), true, "原嵌套文件必须保持不动");
+
+		assert.equal(calls.length, 2);
+		for (const call of calls) {
+			assert.equal(call.file, "powershell.exe");
+			const encoded = call.args[call.args.indexOf("-EncodedCommand") + 1];
+			const script = Buffer.from(encoded, "base64").toString("utf16le");
+			assert.match(script, /DeleteDirectory\('/);
+			assert.match(script, /SendToRecycleBin/);
+		}
+
+		const script2 = Buffer.from(calls[1].args[calls[1].args.indexOf("-EncodedCommand") + 1], "base64").toString("utf16le");
+		const stagedNested = script2.match(/DeleteDirectory\('([^']+)'/)?.[1];
+		assert.ok(stagedNested, "脚本应包含暂存目录路径");
+		assert.equal(readFileSync(join(stagedNested, "子目录", "测试文件.txt"), "utf8"), "中文内容验证");
+
+		// 直接验证 copyRecursiveSync 空目录与嵌套目录
+		const directDest = join(dir, "direct-empty");
+		ext.copyRecursiveSync(emptyZhDir, directDest);
+		assert.equal(existsSync(directDest), true);
+	} finally {
+		if (prevStaging === undefined) delete process.env.PIDECK_TRASH_GUARD_STAGING_DIR;
+		else process.env.PIDECK_TRASH_GUARD_STAGING_DIR = prevStaging;
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("PIDECK_TRASH_GUARD=off 时不注册处理器", async () => {

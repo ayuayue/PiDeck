@@ -227,7 +227,7 @@ function FileContentRow(props: { hit: FileContentSearchHit; onViewFile?: (path: 
 				<span className="truncate text-xs">{hit.relativePath}</span>
 				<span className="ml-auto shrink-0 text-micro tabular-nums text-muted-foreground">{hit.line}</span>
 			</span>
-			<span className="w-full shrink-0 truncate pl-[19px] text-micro text-muted-foreground">{hit.snippet}</span>
+			<span className="w-full shrink-0 truncate pl-5 text-micro text-muted-foreground">{hit.snippet}</span>
 		</button>
 	);
 }
@@ -244,7 +244,7 @@ function MatchedName(props: { name: string; query: string }) {
 	return (
 		<>
 			{props.name.slice(0, index)}
-			<mark className="bg-transparent font-semibold text-foreground underline decoration-2 underline-offset-2">{props.name.slice(index, index + props.query.length)}</mark>
+			<mark className="bg-transparent font-semibold text-foreground underline decoration-2 underline-offset-[var(--space-1)]">{props.name.slice(index, index + props.query.length)}</mark>
 			{props.name.slice(index + props.query.length)}
 		</>
 	);

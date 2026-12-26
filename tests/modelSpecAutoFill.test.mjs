@@ -5,31 +5,11 @@
  * 例外：自适应未匹配时默认开放思考（reasoning:true + 全部档位），用户至少有得选。
  */
 
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import ts from "typescript";
-import vm from "node:vm";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const nodeRequire = createRequire(import.meta.url);
-const __dirname = dirname(fileURLToPath(import.meta.url));
-void join;
-
-function compileModule(filePath) {
-	const source = readFileSync(filePath, "utf8");
-	const output = ts.transpileModule(source, {
-		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-		fileName: filePath,
-	}).outputText;
-	const module = { exports: {} };
-	vm.runInNewContext(output, { module, exports: module.exports, require: nodeRequire, console }, { filename: filePath });
-	return module.exports;
-}
-
-const mod = compileModule("src/renderer/src/utils/modelSpecAutoFill.ts");
+const mod = loadTsCommonJs("src/renderer/src/utils/modelSpecAutoFill.ts");
 const { computeModelSpecPatches, collectModelSpecPatches, deriveProviderCompat, looksDeepSeekBacked } = mod;
 
 function assertUpdates(updates, expected) {
@@ -323,6 +303,26 @@ test("collectModelSpecPatches: 批量补全、计数、不修改入参、未命�
 	assert.equal(models.providers.relay.models[0].contextWindow, undefined);
 	assert.equal(models.providers.other.models[0].reasoning, undefined);
 	assert.equal(providers.relay.baseUrl, "https://relay.example");
+});
+
+test("1.11.0 非聊天模型（image / classifier）不参与聊天能力补全与自适应模板", async () => {
+	const image = { type: "image", id: "img-1", api: "pi-image", output: ["image"] };
+	const classifier = { type: "classifier", id: "cls-1", api: "typesafe-system-one", contextWindow: 32768 };
+	assert.equal(computeModelSpecPatches(image, fullSpec()).length, 0);
+	assert.equal(computeModelSpecPatches(classifier, fullSpec()).length, 0);
+	const reset = mod.applyAdaptiveTemplateReset(image, mod.mergeAdaptiveModelTemplate(fullSpec(), fullSpec(), "img-1"));
+	assert.equal(JSON.stringify(reset), JSON.stringify(image));
+	const modelsFile = { providers: { home: { baseUrl: "https://x/v1", api: "openai-completions", models: [{ id: "chat-1" }, image, classifier] } } };
+	const lookups = [];
+	const { providers, filledCount } = await collectModelSpecPatches(modelsFile, async (provider, modelId) => {
+		lookups.push(`${provider}/${modelId}`);
+		return fullSpec();
+	});
+	assert.equal(JSON.stringify(lookups), JSON.stringify(["home/chat-1"]), "只为 chat 模型查询能力目录");
+	assert.equal(filledCount, 1);
+	assert.equal(JSON.stringify(providers.home.models[1]), JSON.stringify(image), "image 条目原样保留");
+	assert.equal(JSON.stringify(providers.home.models[2]), JSON.stringify(classifier), "classifier 条目原样保留");
+	assert.equal(providers.home.models[0].reasoning, true);
 });
 
 test("collectModelSpecPatches: lookup 抛错按未命中处理，不阻断保存，只补默认思考开放", async () => {

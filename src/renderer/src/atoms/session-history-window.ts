@@ -56,9 +56,23 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 		start = first === 0 ? 0 : turns[first];
 		end = turns[first + budget] ?? messages.length;
 	}
-	for (let i = start; i < end; i++) bytes += messagePayloadBytes(messages[i]);
-	while (end - start > 1 && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT / divisor || bytes > byteLimit)) {
-		if (direction === "older" || start === target) bytes -= messagePayloadBytes(messages[--end]);
+	// 同一工具组的连续结果共享一行。按原始条数截断会把短短几行拆成多页，
+	// 上翻补页时甚至挤掉正在阅读的正文。字节仍逐条计入，原始条数也有硬上限。
+	const startsRow = (i: number) => {
+		if (messages[i].role !== "tool" || messages[i - 1].role !== "tool") return true;
+		const group = messages[i].meta?.historyGroupId;
+		return typeof group !== "string" || !group || group !== messages[i - 1]?.meta?.historyGroupId;
+	};
+	let rows = 1;
+	for (let i = start; i < end; i++) {
+		bytes += messagePayloadBytes(messages[i]);
+		if (i > start && startsRow(i)) rows++;
+	}
+	const limit = HISTORY_WINDOW_MESSAGE_LIMIT / divisor;
+	while (end - start > 1 && (rows > limit || end - start > 2 * limit || bytes > byteLimit)) {
+		const trimEnd = direction === "older" || start === target;
+		if (startsRow(trimEnd ? end - 1 : start + 1)) rows--;
+		if (trimEnd) bytes -= messagePayloadBytes(messages[--end]);
 		else bytes -= messagePayloadBytes(messages[start++]);
 	}
 	// 定位窗口从完整提问开始，避免前一轮的半段回答在上翻合并时更换行编号。
@@ -71,10 +85,63 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 	}
 	return { messages, start, end };
 }
+type HistoryOverlap = { visibleMessageIds: readonly string[]; split: number };
+/** Keep a contiguous source interval and at least one new entry. A painted
+ * collapsed row does not require its entire source group to remain resident. */
+function retainVisibleEntries(messages: ChatMessage[], start: number, end: number, direction: "older" | "newer", overlap: HistoryOverlap): [number, number] {
+	const { visibleMessageIds, split } = overlap;
+	if (!visibleMessageIds.length || split <= 0 || split >= messages.length) return [start, end];
+	const ids = new Set(visibleMessageIds.map((id) => (id.startsWith("msg-thinking-") ? id.slice("msg-thinking-".length) : id)));
+	const oldStart = direction === "older" ? split : 0;
+	const oldEnd = direction === "older" ? messages.length : split;
+	const bytes = [0];
+	for (const message of messages) bytes.push(bytes[bytes.length - 1] + messagePayloadBytes(message));
+	const fits = (lo: number, hi: number) => bytes[hi] - bytes[lo] <= HISTORY_WINDOW_BYTE_BUDGET * 2 && hi - lo <= HISTORY_WINDOW_MESSAGE_LIMIT * 16;
+	const groups = new Map<string, number>();
+	const visibleById = new Map<string, number>();
+	let firstPainted = oldEnd;
+	let lastPainted = -1;
+	for (let i = oldStart; i < oldEnd; i++) {
+		const { id, meta } = messages[i];
+		const { historyGroupId, historyReplyId } = meta ?? {};
+		const group = typeof historyReplyId === "string" && ids.has("history-reply:" + historyReplyId) ? "history-reply:" + historyReplyId : typeof historyGroupId === "string" && ids.has(historyGroupId) ? historyGroupId : undefined;
+		if (ids.has(id)) visibleById.set(id, i);
+		else if (!group) continue;
+		firstPainted = Math.min(firstPainted, i);
+		lastPainted = i;
+		if (group && (direction === "newer" || !groups.has(group))) groups.set(group, i);
+	}
+	if (lastPainted < 0) return [start, end];
+	let lo = Math.min(firstPainted, split - 1);
+	let hi = Math.max(lastPainted + 1, split + 1);
+	if (!fits(lo, hi)) {
+		const concrete = [...visibleById.values(), ...groups.values()];
+		lo = Math.min(split - 1, ...concrete);
+		hi = Math.max(split + 1, ...concrete.map((index) => index + 1));
+		if (!fits(lo, hi)) {
+			// Preserve the first available painted anchor and the immediate continuation.
+			// A single source message can itself exceed the soft residency limit.
+			const pin = [...ids].map((id) => visibleById.get(id) ?? groups.get(id)).find((index) => index !== undefined);
+			lo = Math.min(split - 1, pin ?? split);
+			hi = Math.max(split + 1, (pin ?? split) + 1);
+		}
+	}
+	start = Math.min(start, lo);
+	end = Math.max(end, hi);
+	while (!fits(start, end)) {
+		if (direction === "older" && start < lo) start++;
+		else if (end > hi) end--;
+		else if (start < lo) start++;
+		else break;
+	}
+	return [start, end];
+}
 
 /** 文件分页不能伪造条目 ID。连续摘要卡没有文件身份，使用靠窗口内部的第一条正文。 */
-export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18): { messages: ChatMessage[]; page: Cursor } {
-	const { messages, start, end } = historyRange(input, direction, targetEntryId, reserveOverlap, turnLimit, page.nextBefore);
+export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18, overlap?: HistoryOverlap): { messages: ChatMessage[]; page: Cursor } {
+	const range = historyRange(input, direction, targetEntryId, reserveOverlap, turnLimit, page.nextBefore);
+	const { messages } = range;
+	const [start, end] = overlap ? retainVisibleEntries(messages, range.start, range.end, direction, overlap) : [range.start, range.end];
 	if (start === 0 && end === messages.length) return { messages, page };
 	const retained = messages.slice(start, end);
 	// 工具结果可能并入上一条回复而没有独立 entryId；保留展示行，以相邻文件条目

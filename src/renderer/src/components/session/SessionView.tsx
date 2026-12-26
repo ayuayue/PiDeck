@@ -17,6 +17,7 @@ import { SessionTodoStrip } from "./SessionTodoStrip";
 import { SessionTeamStrip } from "./SessionTeamStrip";
 import { SessionAcpRestoreStrip } from "./SessionAcpRestoreStrip";
 import { SessionQueuedMessagesStrip } from "./SessionQueuedMessagesStrip";
+import { SessionRespondingIndicator } from "./SessionRespondingIndicator";
 import { SessionSurfaceStage } from "./SessionSurfaceStage";
 import { ComposerArea } from "./ComposerArea";
 import { FloatingAskLayer } from "./FloatingAskLayer";
@@ -27,7 +28,7 @@ import { TerminalDockPanel, TERMINAL_PANEL_COLLAPSED_SIZE, TERMINAL_PANEL_MIN_SI
 import type { TerminalDockSettings } from "../terminal/TerminalDock";
 import { useSessionPaneServices } from "./SessionPaneServices";
 import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT, TIMELINE_MIN_HEIGHT, displayProjectDirectoryName, redistributeTerminalAgainstTimeline, shouldMountBottomComposer, sessionResizableGroupKey, sessionGroupDefaultLayout } from "../../rendererUtils";
-import { outlineItemsBySessionIdAtomFamily, projectByIdAtomFamily, sessionRecordByIdAtomFamily, sessionStatusInSidebarAtom, type PendingHistoryMutation } from "../../atoms";
+import { outlineItemsBySessionIdAtomFamily, projectByIdAtomFamily, sessionRecordByIdAtomFamily, sessionStatusOverviewOnlyAtom, type PendingHistoryMutation } from "../../atoms";
 import type { EnqueuePromptSnapshot } from "../../hooks/useSessionSend";
 import { countUserTurns } from "./timeline/turnRenderWindow";
 import { sessionTurnCountOf } from "./timeline/outlineRailTicks";
@@ -260,9 +261,8 @@ export function SessionView({
 			isConversationLoading: sessionTimeline.isSurfaceLoading,
 			isHistoryRestorePending: acpRestorePending,
 		});
-	// 右侧边栏「会话状态」面板正可见地展示本会话时，输入框上方的待办/子代理折叠条让位给面板
-	//（文件修改已改由每轮末尾的 chip 行走轮次上下文，不再经过面板与 latestAgentRun）。
-	const statusInSidebar = useAtomValue(sessionStatusInSidebarAtom);
+	// 设置开启「仅在概览中显示」时，输入框上方的待办/子代理折叠条让位给右侧抽屉概要页。
+	const statusOverviewOnly = useAtomValue(sessionStatusOverviewOnlyAtom);
 	const sessionPanels = { terminal: terminalPanelVisible };
 	const timelineColumnMinSize = bottomComposerVisible ? TIMELINE_MIN_HEIGHT + COMPOSER_MIN_HEIGHT : TIMELINE_MIN_HEIGHT;
 	const timelineColumnStyle = {
@@ -423,15 +423,16 @@ export function SessionView({
 								compact={compact}
 								widgets={
 									<>
+										<SessionRespondingIndicator sessionId={sessionId} controller={sessionTimeline} />
 										{/* ACP 激活重放期间输入框已经在底部：恢复提示条跟着搬到这一侧，位置不变 */}
 										<SessionAcpRestoreStrip sessionId={sessionId} />
 										<SessionQueuedMessagesStrip sessionId={sessionId} />
-										{!statusInSidebar && <SessionTodoStrip sessionId={sessionId} />}
+										{!statusOverviewOnly && <SessionTodoStrip sessionId={sessionId} />}
 										<SessionTeamStrip sessionId={sessionId} />
 										{/* 「修改的文件」已改为每轮末尾的 chip 行（TurnFileChanges），
 										    不再作为 composer 上方的常驻卡片：它属于本轮结论，而不是下一轮的输入。
 										    右侧状态面板的「文件」tab 也已移除，那条链路（含会话级 IPC）整体下线。 */}
-										{!statusInSidebar && <SessionSubagentsStrip sessionId={sessionId} onOpenChildSession={onOpenBranchSession} />}
+										{!statusOverviewOnly && <SessionSubagentsStrip sessionId={sessionId} onOpenChildSession={onOpenBranchSession} />}
 										<SessionGoalStrip sessionId={sessionId} />
 									</>
 								}

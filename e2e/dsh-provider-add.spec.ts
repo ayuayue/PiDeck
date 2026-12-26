@@ -1,4 +1,4 @@
-import { test, expect } from "./mock-pi-fixture";
+import { test, expect } from "./dsh-runtime-fixture";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createServer } from "node:http";
@@ -36,13 +36,14 @@ test("DSH 添加页走真实 host 发现/保存，校验失败保留草稿，顶
 		await expect(config).toBeVisible();
 		await config.getByRole("tab", { name: "配置管理", exact: true }).click();
 		await config.getByRole("tab", { name: "DSH 配置管理", exact: true }).click();
-		await config.getByRole("button", { name: "启动 host", exact: true }).click();
+		const startHost = config.getByRole("button", { name: "启动 host", exact: true });
+		if (await startHost.isVisible()) await startHost.click();
 		const modelTab = config.getByRole("navigation", { name: "DSH 配置管理" }).getByRole("button", { name: "模型", exact: true });
 		await expect(modelTab).toBeEnabled({ timeout: 35_000 });
 		await modelTab.click();
 		await config.getByRole("button", { name: "添加 provider", exact: true }).click();
 		const page = config.locator(".provider-add-page");
-		await expect(page).toContainText("credentials");
+		await expect(page.getByRole("textbox", { name: "供应商名称", exact: true })).toBeVisible();
 		await page.getByRole("textbox", { name: "供应商名称", exact: true }).fill("中文 DSH");
 		await page.getByRole("textbox", { name: "Base URL", exact: true }).fill(`http://127.0.0.1:${address.port}/v1`);
 		await page.locator("input[type=password]").fill("e2e-local-key");
@@ -61,7 +62,7 @@ test("DSH 添加页走真实 host 发现/保存，校验失败保留草稿，顶
 		const contextInput = page.locator("label").filter({ hasText: "上下文" }).locator("input");
 		await contextInput.fill("1.5");
 		await page.getByRole("textbox", { name: "供应商名称", exact: true }).click();
-		await expect(page.getByRole("button", { name: "添加", exact: true })).toBeDisabled();
+		await expect(page.getByRole("button", { name: "添加", exact: true }).last()).toBeDisabled();
 		await config.getByRole("button", { name: "保存", exact: true }).first().click();
 		await expect(page.getByRole("alert")).toBeVisible({ timeout: 15_000 });
 		await expect(page.getByRole("textbox", { name: "供应商名称", exact: true })).toHaveValue("中文 DSH");

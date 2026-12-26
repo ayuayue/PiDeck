@@ -6,6 +6,7 @@ import type { SessionTimelineController } from "../../hooks/useSessionTimelineCo
 import type { SessionMessageTimelineProps } from "./SessionMessageTimeline";
 import { SessionMessageTimeline } from "./SessionMessageTimeline";
 import { outlineItemsBySessionIdAtomFamily, sessionHistoryMutationOverlayBySessionIdAtomFamily } from "../../atoms";
+import { ReadingSession } from "./timeline/useReadingState";
 import { isPendingRailItemId, mergeOutlineRailItems, pendingEntryIdOf } from "./timeline/outlineRailTicks";
 import type { SessionOutlineEntry } from "../../../../shared/types/outline";
 import { formatTime, summarizeMessage } from "../app/AppUtils";
@@ -86,6 +87,7 @@ export function SessionSurfaceStage(props: {
 		[sessionTimeline],
 	);
 	const mutationKind = useAtomValue(sessionHistoryMutationOverlayBySessionIdAtomFamily(sessionId));
+	const showScrollToBottom = sessionTimeline.showScrollToBottom;
 	// 热重载（扩展/技能）不重启进程、也不改会话文件，但它会重建扩展运行时；
 	// 只转小按钮时用户看不出会话侧有任何变化，所以同样落一层「正在重载」遮罩。
 	const liveOverlayVisible = isRestarting || isReloading || Boolean(mutationKind);
@@ -132,7 +134,9 @@ export function SessionSurfaceStage(props: {
 				items={railItems}
 				onJump={pendingRailJump}
 			/>
-			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
+			<ReadingSession value={sessionId}>
+				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
+			</ReadingSession>
 
 			{sessionTimeline.showScrollToBottom && (
 				// 右下角小圆形按钮，跟随消息列/输入框列宽（chatContentWidthStyle 同一基准），

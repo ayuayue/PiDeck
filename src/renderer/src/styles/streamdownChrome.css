@@ -17,8 +17,8 @@
 .message-timeline .math-display:not(:has(> [data-math-copy-btn]))::after {
   content: "";
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: var(--line-height-input);
+  height: var(--line-height-input);
 }
 /*
  * 会话正文密度：Streamdown 根节点默认 space-y-4，标题 mt-6 + text-3xl，
@@ -68,8 +68,8 @@
 }
 .markdown-body [data-streamdown="unordered-list"] {
   list-style-position: outside;
-  /* 列表上下边距加大、缩进放宽（1.35→1.5em），多条列表更易逐条扫读（beui pl-5 + my-3）。 */
-  margin: 0.55em 0 0.75em;
+  /* 列表上下边距与正文段距同档，缩进放宽到 1.5em 便于扫读。 */
+  margin: 0.5em 0 0.65em;
   padding-left: 1.5em;
 }
 /*
@@ -85,7 +85,7 @@
  */
 .markdown-body [data-streamdown="ordered-list"] {
   list-style-position: outside;
-  margin: 0.55em 0 0.75em;
+  margin: 0.5em 0 0.65em;
   padding-left: 2.2em;
 }
 .markdown-body [data-streamdown="ordered-list"]:not([start]) {
@@ -109,6 +109,12 @@
   /* 列表项行间留白略增（0.12em→0.2em）。 */
   margin: 0.2em 0;
   padding-block: 0;
+}
+/* 嵌套列表收紧：默认与外层列表共用 0.5em/0.65em 上下边距会让二级条目像另起一段。 */
+.markdown-body [data-streamdown="list-item"] > [data-streamdown="unordered-list"],
+.markdown-body [data-streamdown="list-item"] > [data-streamdown="ordered-list"] {
+  margin: 0.2em 0 0.15em;
+  padding-left: 1.4em;
 }
 .markdown-body [data-streamdown="horizontal-rule"] {
   margin-block: 1.1em;
@@ -135,11 +141,21 @@
   color: var(--color-accent);
   text-decoration-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
 }
-/* 行内代码：streamdown 只给了背景/间距 utility，文字色无冲突，这里显式写出
-   以免将来 streamdown 加 text-* class 时静默失联。 */
+/* 行内代码：统一为「无边框、弱底、相对字号」标准 chip。
+   streamdown 自带 utility（bg-muted / px-1.5 py-0.5 / text-sm 固定14px）会压过 legacy，
+   与 legacy 的 border 叠加成又厚又大的灰盒子；这里同层收口：字号 0.875em 随会话正文缩放、
+   行内上下留白压到几乎为零避免撑高行盒子，保留皮肤可换的 --color-md-inline-code-bg。 */
 .markdown-body [data-streamdown="inline-code"] {
   color: var(--color-md-code);
   background-color: var(--color-md-inline-code-bg);
+  border: 0;
+  border-radius: var(--radius-xs);
+  padding: 0.08em 0.38em;
+  font-family: var(--font-family-mono);
+  font-size: 0.875em;
+  line-height: 1.45;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 /* 加粗/斜体/删除线：CSS 默认继承正文色，皮肤要单独提色时用 md 语义色接管。
    strong 在 streamdown 里只带 font-semibold（无 color class），放在 utilities 层
@@ -196,7 +212,7 @@
   display: flex;
   width: 100%;
   flex-direction: column;
-  margin: 0.85rem 0;
+  margin: var(--space-4) 0;
   gap: 0;
   padding: 0;
   overflow: hidden;
@@ -209,11 +225,11 @@
 [data-streamdown="code-block-header"] {
   display: flex;
   box-sizing: border-box;
-  height: 34px;
-  min-height: 34px;
-  max-height: 34px;
+  height: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  max-height: var(--control-height-lg);
   align-items: center;
-  padding: 0 4.75rem 0 0.85rem;
+  padding: 0 4.75rem 0 var(--space-4);
   border: 0;
   border-bottom: 1px solid var(--color-border-subtle);
   border-radius: 0;
@@ -247,13 +263,13 @@
   display: flex;
   box-sizing: border-box;
   width: auto;
-  height: 34px;
-  min-height: 34px;
-  max-height: 34px;
+  height: var(--control-height-lg);
+  min-height: var(--control-height-lg);
+  max-height: var(--control-height-lg);
   margin: 0;
   align-items: center;
   justify-content: flex-end;
-  padding: 0 0.45rem;
+  padding: 0 var(--space-2);
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -291,8 +307,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
   padding: 0;
   border: 0;
   border-radius: var(--radius-xs);
@@ -301,8 +317,8 @@
   box-shadow: none;
   cursor: pointer;
   transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 [data-streamdown="code-block-actions"] button:hover,
@@ -322,8 +338,8 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  padding: 0.75rem 0.9rem;
-  font-size: 0.8125rem;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-control);
   line-height: 1.6;
   box-shadow: none;
 }
@@ -358,7 +374,7 @@
    下载按钮的格式菜单是 absolute 下拉，圆角裁剪交给头部条与画布各自负责。 */
 [data-streamdown="mermaid-block"] {
   gap: 0;
-  margin: 0.85rem 0;
+  margin: var(--space-4) 0;
   padding: 0;
   border: 1px solid var(--color-md-frame);
   border-radius: var(--radius-xl);
@@ -367,8 +383,8 @@
 
 [data-streamdown="mermaid-block"] > div:first-child {
   box-sizing: border-box;
-  height: 34px;
-  padding: 0 0.85rem;
+  height: var(--control-height-lg);
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--color-border-subtle);
   border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
   background: var(--color-surface-ink-subtle);
@@ -384,9 +400,9 @@
 
 /* 工具条官方用 -mt-10 对齐「h-8 标题 + gap-2」；改成 34px 头部条、gap 0 后对应收成 -34px。 */
 [data-streamdown="mermaid-block"] > div:has(> [data-streamdown="mermaid-block-actions"]) {
-  height: 34px;
-  margin-top: -34px;
-  padding: 0 0.45rem;
+  height: var(--control-height-lg);
+  margin-top: calc(var(--control-height-lg) * -1);
+  padding: 0 var(--space-2);
 }
 
 [data-streamdown="mermaid-block-actions"] {
@@ -403,14 +419,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
   padding: 0;
   border-radius: var(--radius-xs);
   color: var(--color-text-tertiary);
   transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 [data-streamdown="mermaid-block-actions"] > button:hover,
@@ -430,7 +446,7 @@
 /* ── 表格（与代码块同属「单卡片」皮） ───────────────────── */
 [data-streamdown="table-wrapper"] {
   position: relative;
-  margin: 0.85rem 0;
+  margin: var(--space-4) 0;
   padding: 0;
   gap: 0;
   /* 不能用 overflow:hidden 收圆角：顶栏里复制/下载按钮的下拉菜单（复制为
@@ -448,8 +464,8 @@
   /* 工具钮浮在右上角（压在表头行里），不再单独占一条 34px 的空白工具带。
      absolute + z-index 同时保证打开的下拉菜单（内部 z-20）盖住表格内容（否则字重叠）。 */
   position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
+  top: var(--space-1);
+  right: var(--space-1);
   z-index: 1;
   box-sizing: border-box;
   height: auto;
@@ -478,8 +494,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -492,8 +508,8 @@
   opacity: 0;
   transition:
     opacity 0.15s ease,
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 [data-streamdown="table-wrapper"]:hover > div:first-child > button,
@@ -527,7 +543,7 @@
   margin: 0;
   border-collapse: collapse;
   background: var(--color-chat-table-bg, var(--color-bg-panel));
-  font-size: 0.8125rem;
+  font-size: var(--font-size-control);
 }
 
 [data-streamdown="table-wrapper"] thead {
@@ -536,7 +552,7 @@
 
 [data-streamdown="table-wrapper"] th,
 [data-streamdown="table-wrapper"] td {
-  padding: 0.45rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-md-table-border);
   text-align: left;
   vertical-align: top;
@@ -564,7 +580,7 @@
 @keyframes pideck-md-block-in {
   from {
     opacity: 0.45;
-    transform: translateY(4px);
+    transform: translateY(var(--space-1));
   }
   to {
     opacity: 1;
@@ -589,11 +605,11 @@
 }
 
 .markdown-body [data-md-format-in="block"] {
-  animation: pideck-md-block-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pideck-md-block-in 240ms var(--ease-out-quint) both;
 }
 
 .markdown-body [data-md-format-in="inline"] {
-  transition: color 200ms ease-out, background-color 200ms ease-out;
+  transition: color var(--duration-base) ease-out, background-color var(--duration-base) ease-out;
 }
 
 .markdown-body [data-md-syntax-out] {
@@ -611,7 +627,7 @@
   font-style: normal;
   color: var(--color-text-tertiary);
   white-space: nowrap;
-  animation: pideck-md-syntax-fade 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pideck-md-syntax-fade 240ms var(--ease-out-quint) both;
 }
 
 :root[data-motion="reduced"] .markdown-body [data-md-syntax-out]::before {

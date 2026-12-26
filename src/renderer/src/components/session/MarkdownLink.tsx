@@ -219,7 +219,7 @@ export function MarkdownLink(
 			return isFileLink ? <>{children}</> : <span className="text-text-tertiary">{children}</span>;
 		}
 	}
-	const linkClass = [className, isFileLink || isLocalRef ? "cursor-pointer font-mono text-[var(--color-accent)] underline decoration-[var(--color-accent)]/50 underline-offset-2 hover:decoration-[var(--color-accent)]" : undefined].filter(Boolean).join(" ") || undefined;
+	const linkClass = [className, isFileLink || isLocalRef ? "cursor-pointer font-mono text-[var(--color-accent)] underline decoration-[var(--color-accent)]/50 underline-offset-[var(--space-1)] hover:decoration-[var(--color-accent)]" : undefined].filter(Boolean).join(" ") || undefined;
 	return (
 		<>
 			<a

@@ -246,3 +246,43 @@ test("a refresh invalidates a stale hydration generation before it can publish",
 	assert.equal(firstStopped, 1);
 	assert.equal(cache.getSnapshot().models[0].id, "fresh");
 });
+
+test("dispose waits for the active probe process to stop before resolving", async () => {
+	let releaseStop;
+	const stopGate = new Promise((resolve) => {
+		releaseStop = resolve;
+	});
+	let stopCalls = 0;
+	let markStarted;
+	const started = new Promise((resolve) => {
+		markStarted = resolve;
+	});
+	const probe = {
+		async start() {
+			markStarted();
+			return {
+				async request() {
+					return response({ models: [] });
+				},
+			};
+		},
+		stop() {
+			stopCalls += 1;
+			return stopGate;
+		},
+	};
+	const cache = new PiModelCapabilityCache({ createProcess: () => probe });
+	const hydrating = cache.ensure();
+	await started;
+	let disposed = false;
+	const disposing = cache.dispose().then(() => {
+		disposed = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.equal(stopCalls, 1, "dispose 必须主动停止探针进程");
+	assert.equal(disposed, false, "探针 stop 未完成前 dispose 不得提前 resolve（否则主进程先退会留孤儿）");
+	releaseStop();
+	await disposing;
+	assert.equal(disposed, true);
+	assert.equal(await hydrating, null, "已 dispose 的 hydration 不得发布快照");
+});

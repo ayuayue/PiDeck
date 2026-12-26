@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { access, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { readSettingsObject, readStringArray, resolveFromBase, splitResourceEntries, applyPatterns, SKILL_FILE } from "./resourceWhitelist";
+import { readSettingsObjectAsync, readStringArray, resolveFromBase, splitResourceEntries, applyPatterns, SKILL_FILE } from "./resourceWhitelist";
 import { projectResourceEnabled } from "./config/piResourceRules";
 import { resolvePiAgentDirForHome } from "./config/localPiAgentDir";
 import { resolveConfiguredPackageResources } from "./packageResourceResolver";
@@ -96,15 +96,15 @@ function nativeResourceEnabled(options: { entries: readonly string[]; baseEntrie
 	return projectResourceEnabled({ entries: options.entries, baseEntries: options.baseEntries, value: options.value, baseDir: options.baseDir });
 }
 
-export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSkillResource[] {
+export async function discoverSkills(options: ResourceDiscoveryOptions): Promise<DiscoveredSkillResource[]> {
 	const home = options.agentHomeDir?.trim() || homedir();
 	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
 
-	const userSettings = readSettingsObject(join(agentDir, "settings.json"));
-	const projectSettings = includeProjectResources ? readSettingsObject(join(projectBaseDir, "settings.json")) : {};
+	const userSettings = await readSettingsObjectAsync(join(agentDir, "settings.json"));
+	const projectSettings = includeProjectResources ? await readSettingsObjectAsync(join(projectBaseDir, "settings.json")) : {};
 	const disabledGlobalKeys = new Set((options.disabledSkillNames ?? []).map((name) => name.toLowerCase()));
 	const disabledProjectKeys = new Set((options.disabledProjectSkillNames ?? []).map((name) => name.toLowerCase()));
 	const isGlobalSkillEnabled = (name: string) => !disabledGlobalKeys.has(name.toLowerCase());
@@ -124,8 +124,8 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	// settings.skills 显式路径（user + project），按 settings 过滤后作为 managed 条目。
 	const { plain: userPlain, patterns: userPatterns } = splitResourceEntries(Array.isArray(userSettings.skills) ? userSettings.skills : []);
 	const { plain: projectPlain, patterns: projectPatterns } = splitResourceEntries(Array.isArray(projectSettings.skills) ? projectSettings.skills : []);
-	for (const item of collectSettingsSkillFiles(agentDir, userPlain, userPatterns)) {
-		const name = readSkillName(item);
+	for (const item of await collectSettingsFiles(agentDir, userPlain, userPatterns, (directory) => collectMarkdown(directory, "pi"))) {
+		const { name, description, userOnly } = await readMetadata(item);
 		add({
 			id: `settings-user:${name}`,
 			name,
@@ -133,15 +133,15 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 			dir: dirname(item),
 			sourceId: "settings-user",
 			sourceLabel: "settings.skills",
-			description: readSkillDescription(item),
-			userOnly: readSkillUserOnly(item),
+			description,
+			userOnly,
 			enabled: isGlobalSkillEnabled(name) && nativeResourceEnabled({ entries: userSkills, value: item, baseDir: agentDir }),
 			managed: true,
 		});
 	}
 	if (includeProjectResources) {
-		for (const item of collectSettingsSkillFiles(projectBaseDir, projectPlain, projectPatterns)) {
-			const name = readSkillName(item);
+		for (const item of await collectSettingsFiles(projectBaseDir, projectPlain, projectPatterns, (directory) => collectMarkdown(directory, "pi"))) {
+			const { name, description, userOnly } = await readMetadata(item);
 			add({
 				id: `settings-project:${name}`,
 				name,
@@ -149,8 +149,8 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 				dir: dirname(item),
 				sourceId: "settings-project",
 				sourceLabel: "settings.skills",
-				description: readSkillDescription(item),
-				userOnly: readSkillUserOnly(item),
+				description,
+				userOnly,
 				enabled: isProjectSkillEnabled(name) && nativeResourceEnabled({ entries: projectSkills, baseEntries: userSkills, value: item, baseDir: projectBaseDir }),
 				managed: true,
 			});
@@ -163,8 +163,8 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	// 否则同一份 SKILL.md 会以「本地行 + 只读发现行」出现两次。
 	if (includeProjectResources) {
 		const locallyManagedAgentsDirs = [join(cwd, ".agents", "skills"), join(home, ".agents", "skills")];
-		for (const item of collectAncestorAgentSkillFiles(cwd, locallyManagedAgentsDirs, (dir) => collectSkillDirFiles(dir, "agents"))) {
-			const name = readSkillName(item);
+		for (const item of await collectAncestorAgentSkillFiles(cwd, locallyManagedAgentsDirs, (dir) => collectMarkdown(dir, "agents"))) {
+			const { name, description, userOnly } = await readMetadata(item);
 			add({
 				id: `ancestor-agents:${name}`,
 				name,
@@ -172,8 +172,8 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 				dir: dirname(item),
 				sourceId: "ancestor-agents",
 				sourceLabel: ".agents/skills",
-				description: readSkillDescription(item),
-				userOnly: readSkillUserOnly(item),
+				description,
+				userOnly,
 				enabled: isProjectSkillEnabled(name) && nativeResourceEnabled({ entries: projectSkills, baseEntries: userSkills, value: item, baseDir: projectBaseDir }),
 				managed: true,
 			});
@@ -181,15 +181,15 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	}
 
 	// Package skills.
-	for (const resource of resolveConfiguredPackageResources({
+	for (const resource of await resolveConfiguredPackageResources({
 		resourceType: "skills",
 		userSettingsFile: join(agentDir, "settings.json"),
 		userBaseDir: agentDir,
 		projectSettingsFile: includeProjectResources ? join(projectBaseDir, "settings.json") : undefined,
 		projectBaseDir: includeProjectResources ? projectBaseDir : undefined,
-		collectDirectory: (directory) => collectSkillDirFiles(directory, "pi"),
+		collectDirectory: (directory) => collectMarkdown(directory, "pi"),
 	})) {
-		const name = readSkillName(resource.path);
+		const { name, description, userOnly } = await readMetadata(resource.path);
 		add({
 			id: `${resource.scope === "project" ? "package-project" : "package-user"}:${name}`,
 			name,
@@ -197,8 +197,8 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 			dir: dirname(resource.path),
 			sourceId: resource.scope === "project" ? "package-project" : "package-user",
 			sourceLabel: resource.scope === "project" ? "package (project)" : "package (user)",
-			description: readSkillDescription(resource.path),
-			userOnly: readSkillUserOnly(resource.path),
+			description,
+			userOnly,
 			packageSource: resource.source,
 			packageRelativePath: resource.relativePath,
 			enabled: resource.enabled && (resource.scope === "project" ? isProjectSkillEnabled(name) : isGlobalSkillEnabled(name)),
@@ -209,14 +209,14 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPromptResource[] {
+export async function discoverPrompts(options: ResourceDiscoveryOptions): Promise<DiscoveredPromptResource[]> {
 	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
 
-	const userSettings = readSettingsObject(join(agentDir, "settings.json"));
-	const projectSettings = includeProjectResources ? readSettingsObject(join(projectBaseDir, "settings.json")) : {};
+	const userSettings = await readSettingsObjectAsync(join(agentDir, "settings.json"));
+	const projectSettings = includeProjectResources ? await readSettingsObjectAsync(join(projectBaseDir, "settings.json")) : {};
 	const disabledGlobalKeys = new Set((options.disabledPromptNames ?? []).map((name) => name.toLowerCase()));
 	const disabledProjectKeys = new Set((options.disabledProjectPromptNames ?? []).map((name) => name.toLowerCase()));
 	const userPrompts = (Array.isArray(userSettings.prompts) ? userSettings.prompts : []).filter((entry): entry is string => typeof entry === "string");
@@ -239,40 +239,40 @@ export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPr
 
 	const { plain: userPlain, patterns: userPatterns } = splitResourceEntries(Array.isArray(userSettings.prompts) ? userSettings.prompts : []);
 	const { plain: projectPlain, patterns: projectPatterns } = splitResourceEntries(Array.isArray(projectSettings.prompts) ? projectSettings.prompts : []);
-	for (const item of collectSettingsPromptFiles(agentDir, userPlain, userPatterns)) {
+	for (const item of await collectSettingsFiles(agentDir, userPlain, userPatterns, (directory) => collectMarkdown(directory, "prompts"))) {
 		const name = promptName(item);
 		add({
 			name,
 			path: item,
 			sourceId: "settings-user",
 			sourceLabel: "settings.prompts",
-			description: readPromptDescription(item),
+			description: (await readMetadata(item)).description,
 			enabled: isGlobalPromptEnabled(name) && nativeResourceEnabled({ entries: userPrompts, value: item, baseDir: agentDir }),
 			managed: true,
 		});
 	}
 	if (includeProjectResources) {
-		for (const item of collectSettingsPromptFiles(projectBaseDir, projectPlain, projectPatterns)) {
+		for (const item of await collectSettingsFiles(projectBaseDir, projectPlain, projectPatterns, (directory) => collectMarkdown(directory, "prompts"))) {
 			const name = promptName(item);
 			add({
 				name,
 				path: item,
 				sourceId: "settings-project",
 				sourceLabel: "settings.prompts",
-				description: readPromptDescription(item),
+				description: (await readMetadata(item)).description,
 				enabled: isProjectPromptEnabled(name) && nativeResourceEnabled({ entries: projectPrompts, baseEntries: userPrompts, value: item, baseDir: projectBaseDir }),
 				managed: true,
 			});
 		}
 	}
 
-	for (const resource of resolveConfiguredPackageResources({
+	for (const resource of await resolveConfiguredPackageResources({
 		resourceType: "prompts",
 		userSettingsFile: join(agentDir, "settings.json"),
 		userBaseDir: agentDir,
 		projectSettingsFile: includeProjectResources ? join(projectBaseDir, "settings.json") : undefined,
 		projectBaseDir: includeProjectResources ? projectBaseDir : undefined,
-		collectDirectory: (directory) => collectPromptDirFiles(directory),
+		collectDirectory: (directory) => collectMarkdown(directory, "prompts"),
 	})) {
 		const name = promptName(resource.path);
 		add({
@@ -280,7 +280,7 @@ export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPr
 			path: resource.path,
 			sourceId: resource.scope === "project" ? "package-project" : "package-user",
 			sourceLabel: resource.scope === "project" ? "package (project)" : "package (user)",
-			description: readPromptDescription(resource.path),
+			description: (await readMetadata(resource.path)).description,
 			enabled: resource.enabled && (resource.scope === "project" ? isProjectPromptEnabled(name) : isGlobalPromptEnabled(name)),
 			managed: true,
 		});
@@ -289,14 +289,14 @@ export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPr
 	return result.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function discoverExtensions(options: ResourceDiscoveryOptions): DiscoveredExtensionResource[] {
+export async function discoverExtensions(options: ResourceDiscoveryOptions): Promise<DiscoveredExtensionResource[]> {
 	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
 
-	const userSettings = readSettingsObject(join(agentDir, "settings.json"));
-	const projectSettings = includeProjectResources ? readSettingsObject(join(projectBaseDir, "settings.json")) : {};
+	const userSettings = await readSettingsObjectAsync(join(agentDir, "settings.json"));
+	const projectSettings = includeProjectResources ? await readSettingsObjectAsync(join(projectBaseDir, "settings.json")) : {};
 	const disabledKeys = new Set((options.disabledExtensions ?? []).map((entry) => `${entry.scope}:${entry.source.trim()}`));
 
 	const result: DiscoveredExtensionResource[] = [];
@@ -312,7 +312,7 @@ export function discoverExtensions(options: ResourceDiscoveryOptions): Discovere
 	const { plain: projectPlain, patterns: projectPatterns } = splitResourceEntries(Array.isArray(projectSettings.extensions) ? projectSettings.extensions : []);
 	const userExtensions = (Array.isArray(userSettings.extensions) ? userSettings.extensions : []).filter((entry): entry is string => typeof entry === "string");
 	const projectExtensions = (Array.isArray(projectSettings.extensions) ? projectSettings.extensions : []).filter((entry): entry is string => typeof entry === "string");
-	for (const item of collectSettingsExtensionFiles(agentDir, userPlain, userPatterns)) {
+	for (const item of await collectSettingsFiles(agentDir, userPlain, userPatterns, collectExtensionEntryFiles)) {
 		const source = extensionSource(item);
 		add({
 			source,
@@ -325,7 +325,7 @@ export function discoverExtensions(options: ResourceDiscoveryOptions): Discovere
 		});
 	}
 	if (includeProjectResources) {
-		for (const item of collectSettingsExtensionFiles(projectBaseDir, projectPlain, projectPatterns)) {
+		for (const item of await collectSettingsFiles(projectBaseDir, projectPlain, projectPatterns, collectExtensionEntryFiles)) {
 			const source = extensionSource(item);
 			add({
 				source,
@@ -339,7 +339,7 @@ export function discoverExtensions(options: ResourceDiscoveryOptions): Discovere
 		}
 	}
 
-	for (const resource of resolveConfiguredPackageResources({
+	for (const resource of await resolveConfiguredPackageResources({
 		resourceType: "extensions",
 		userSettingsFile: join(agentDir, "settings.json"),
 		userBaseDir: agentDir,
@@ -363,270 +363,102 @@ export function discoverExtensions(options: ResourceDiscoveryOptions): Discovere
 	return result.sort((a, b) => a.source.localeCompare(b.source));
 }
 
-function readSkillName(path: string): string {
+async function readMetadata(path: string) {
+	const fields = new Map<string, string>();
 	try {
-		const raw = readFileSync(path, "utf8");
-		const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
-		if (match) {
-			for (const line of match[1].split(/\r?\n/)) {
-				const index = line.indexOf(":");
-				if (index === -1) continue;
-				if (line.slice(0, index).trim() === "name") {
-					return (
-						line
-							.slice(index + 1)
-							.trim()
-							.replace(/^['"]|['"]$/g, "") || basename(dirname(path))
-					);
-				}
-			}
-		}
-	} catch {
-		// fall through to directory-name fallback
-	}
-	return basename(dirname(path));
-}
-
-function readSkillUserOnly(path: string): boolean {
-	try {
-		const raw = readFileSync(path, "utf8");
-		const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
-		if (!match) return false;
-		for (const line of match[1].split(/\r?\n/)) {
+		const raw = await readFile(path, "utf8");
+		const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1];
+		for (const line of header?.split(/\r?\n/) ?? []) {
 			const index = line.indexOf(":");
-			if (index === -1 || line.slice(0, index).trim() !== "disable-model-invocation") continue;
-			return (
-				line
-					.slice(index + 1)
-					.trim()
-					.replace(/^['"]|['"]$/g, "") === "true"
-			);
-		}
-	} catch {
-		// Unreadable skill: retain it as an ordinary user-invocable skill candidate.
-	}
-	return false;
-}
-
-function readSkillDescription(path: string): string {
-	try {
-		const raw = readFileSync(path, "utf8");
-		const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
-		if (match) {
-			for (const line of match[1].split(/\r?\n/)) {
-				const index = line.indexOf(":");
-				if (index === -1) continue;
-				if (line.slice(0, index).trim() === "description") {
-					return line
+			if (index < 0) continue;
+			const key = line.slice(0, index).trim();
+			if (!fields.has(key))
+				fields.set(
+					key,
+					line
 						.slice(index + 1)
 						.trim()
-						.replace(/^['"]|['"]$/g, "");
-				}
-			}
+						.replace(/^['"]|['"]$/g, ""),
+				);
 		}
 	} catch {
-		// unreadable skill: return empty description
+		// 不可读的文件仍保留候选项，沿用目录名与默认元数据。
 	}
-	return "";
+	return { name: fields.get("name") || basename(dirname(path)), description: fields.get("description") ?? "", userOnly: fields.get("disable-model-invocation") === "true" };
 }
 
 function promptName(path: string): string {
 	return basename(path).replace(/\.md$/i, "");
 }
 
-function readPromptDescription(path: string): string {
-	try {
-		const raw = readFileSync(path, "utf8");
-		const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
-		if (match) {
-			for (const line of match[1].split(/\r?\n/)) {
-				const index = line.indexOf(":");
-				if (index === -1) continue;
-				if (line.slice(0, index).trim() === "description") {
-					return line
-						.slice(index + 1)
-						.trim()
-						.replace(/^['"]|['"]$/g, "");
+async function collectSettingsFiles(base: string, plain: string[], patterns: string[], collectDirectory: (path: string) => Promise<string[]>): Promise<string[]> {
+	const files: string[] = [];
+	for (const rawPath of plain) {
+		const resolved = resolveFromBase(rawPath, base);
+		if (!resolved) continue;
+		try {
+			if ((await stat(resolved)).isDirectory()) files.push(...(await collectDirectory(resolved)));
+			else files.push(resolved);
+		} catch {
+			// 显式路径失效时忽略该项。
+		}
+	}
+	const enabled = applyPatterns(files, patterns, base);
+	return files.filter((file) => enabled.has(file));
+}
+
+// 每个声明根独立防环。保留链接的逻辑路径供原生过滤，实际目录只遍历一次。
+async function collectMarkdown(root: string, mode: "pi" | "agents" | "prompts"): Promise<string[]> {
+	const files: string[] = [];
+	const visited = new Set<string>();
+	async function walk(dir: string): Promise<void> {
+		const canonical = await realpath(dir).catch(() => undefined);
+		if (!canonical || visited.has(canonical)) return;
+		visited.add(canonical);
+		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+		if (mode !== "prompts") {
+			const skill = entries.find((entry) => entry.name === SKILL_FILE);
+			if (skill) {
+				const path = join(dir, skill.name);
+				if (skill.isFile() || (skill.isSymbolicLink() && (await stat(path).catch(() => undefined))?.isFile())) files.push(path);
+				return;
+			}
+		}
+		for (const entry of entries) {
+			if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+			const path = join(dir, entry.name);
+			const info = entry.isSymbolicLink() ? await stat(path).catch(() => undefined) : entry;
+			if (info?.isDirectory()) await walk(path);
+			else if (info?.isFile() && entry.name.toLowerCase().endsWith(".md") && (mode !== "agents" || dir !== root)) files.push(path);
+		}
+	}
+	await walk(root);
+	return files;
+}
+
+async function collectExtensionEntryFiles(dir: string): Promise<string[]> {
+	const files: string[] = [];
+	const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+	for (const entry of entries) {
+		if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name.endsWith(".d.ts")) continue;
+		const path = join(dir, entry.name);
+		const info = entry.isSymbolicLink() ? await stat(path).catch(() => undefined) : entry;
+		if (info?.isDirectory()) {
+			for (const index of ["index.ts", "index.js"]) {
+				const candidate = join(path, index);
+				if (
+					await access(candidate).then(
+						() => true,
+						() => false,
+					)
+				) {
+					files.push(candidate);
+					break;
 				}
 			}
-		}
-	} catch {
-		// unreadable prompt: return empty description
+		} else if (entry.name.endsWith(".ts") || entry.name.endsWith(".js")) files.push(path);
 	}
-	return "";
-}
-
-function collectSettingsSkillFiles(base: string, plain: string[], patterns: string[]): string[] {
-	const allFiles: string[] = [];
-	for (const rawPath of plain) {
-		const resolved = resolveFromBase(rawPath, base);
-		if (!resolved || !existsSync(resolved)) continue;
-		try {
-			if (statSync(resolved).isDirectory()) {
-				allFiles.push(...collectSkillDirFiles(resolved, "pi"));
-			} else {
-				allFiles.push(resolved);
-			}
-		} catch {
-			// unreadable explicit paths are ignored, as in the pi resolver
-		}
-	}
-	const { applyPatterns: applyFilter } = requirePatterns();
-	const enabled = applyFilter(allFiles, patterns, base);
-	return allFiles.filter((file) => enabled.has(file));
-}
-
-function collectSettingsPromptFiles(base: string, plain: string[], patterns: string[]): string[] {
-	const allFiles: string[] = [];
-	for (const rawPath of plain) {
-		const resolved = resolveFromBase(rawPath, base);
-		if (!resolved || !existsSync(resolved)) continue;
-		try {
-			if (statSync(resolved).isDirectory()) {
-				allFiles.push(...collectPromptDirFiles(resolved));
-			} else {
-				allFiles.push(resolved);
-			}
-		} catch {
-			// unreadable explicit paths are ignored, as in the pi resolver
-		}
-	}
-	const { applyPatterns: applyFilter } = requirePatterns();
-	const enabled = applyFilter(allFiles, patterns, base);
-	return allFiles.filter((file) => enabled.has(file));
-}
-
-function collectSettingsExtensionFiles(base: string, plain: string[], patterns: string[]): string[] {
-	const candidates: string[] = [];
-	for (const source of plain) {
-		const resolved = resolveFromBase(source, base);
-		if (!resolved || !existsSync(resolved)) continue;
-		try {
-			if (statSync(resolved).isDirectory()) {
-				candidates.push(...collectExtensionEntryFiles(resolved));
-			} else {
-				candidates.push(resolved);
-			}
-		} catch {
-			// unreadable explicit paths are ignored, as in the pi resolver
-		}
-	}
-	const { applyPatterns: applyFilter } = requirePatterns();
-	const enabled = applyFilter(candidates, patterns, base);
-	return candidates.filter((file) => enabled.has(file));
-}
-
-/** applyPatterns 已静态导入；此函数仅为保留清晰的过滤意图。 */
-function requirePatterns(): { applyPatterns: typeof applyPatterns } {
-	return { applyPatterns };
-}
-
-/** 枚举目录下全部技能文件（pi 模式，无 ignore——与 pi 的 collectResourceFiles 一致）。 */
-function collectSkillDirFiles(dir: string, mode: "pi" | "agents"): string[] {
-	const files: string[] = [];
-	collectSkillDir(dir, mode, (path) => files.push(path), dir);
 	return files;
-}
-
-function collectSkillDir(dir: string, mode: "pi" | "agents", addPath: (path: string) => void, root = dir): void {
-	let entries;
-	try {
-		entries = readdirSync(dir, { withFileTypes: true });
-	} catch {
-		return;
-	}
-	for (const entry of entries) {
-		if (entry.name !== SKILL_FILE) continue;
-		const fullPath = join(dir, entry.name);
-		if (isFile(fullPath)) addPath(fullPath);
-		return;
-	}
-	for (const entry of entries) {
-		const fullPath = join(dir, entry.name);
-		if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-		if (isDirectory(fullPath)) {
-			collectSkillDir(fullPath, mode, addPath, root);
-			continue;
-		}
-		if (!isFile(fullPath)) continue;
-		if (!entry.name.toLowerCase().endsWith(".md")) continue;
-		// 顶层 .md 根技能：pi 模式算；agents 模式只认嵌套（由递归进入的子目录提供）。
-		if (mode === "pi" || dir !== root) addPath(fullPath);
-	}
-}
-
-/** 递归收集全部 .md 模板（与 pi 的 collectFiles 对齐）。 */
-function collectPromptDirFiles(dir: string): string[] {
-	const files: string[] = [];
-	collectPromptDir(dir, (path) => files.push(path));
-	return files;
-}
-
-function collectPromptDir(dir: string, addPath: (path: string) => void): void {
-	let entries;
-	try {
-		entries = readdirSync(dir, { withFileTypes: true });
-	} catch {
-		return;
-	}
-	for (const entry of entries) {
-		const fullPath = join(dir, entry.name);
-		if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-		if (isDirectory(fullPath)) {
-			collectPromptDir(fullPath, addPath);
-			continue;
-		}
-		if (!isFile(fullPath)) continue;
-		if (!entry.name.toLowerCase().endsWith(".md")) continue;
-		addPath(fullPath);
-	}
-}
-
-/** 与 pi 的 collectFilesFromPaths 对齐：递归收集显式扩展目录的入口文件。 */
-function collectExtensionEntryFiles(dir: string): string[] {
-	const result: string[] = [];
-	let entries;
-	try {
-		entries = readdirSync(dir, { withFileTypes: true });
-	} catch {
-		return result;
-	}
-	for (const entry of entries) {
-		const fullPath = join(dir, entry.name);
-		if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name.endsWith(".d.ts")) continue;
-		if (isDirectory(fullPath)) {
-			if (existsSync(join(fullPath, "index.ts")) || existsSync(join(fullPath, "index.js"))) {
-				result.push(...resolveExtensionEntryPoints(fullPath));
-			}
-			continue;
-		}
-		if (entry.name.endsWith(".ts") || entry.name.endsWith(".js")) result.push(fullPath);
-	}
-	return result;
-}
-
-function resolveExtensionEntryPoints(dir: string): string[] {
-	for (const index of ["index.ts", "index.js"]) {
-		const path = join(dir, index);
-		if (existsSync(path)) return [path];
-	}
-	return [];
-}
-
-function isFile(path: string): boolean {
-	try {
-		return statSync(path).isFile();
-	} catch {
-		return false;
-	}
-}
-
-function isDirectory(path: string): boolean {
-	try {
-		return statSync(path).isDirectory();
-	} catch {
-		return false;
-	}
 }
 
 function extensionSource(path: string): string {

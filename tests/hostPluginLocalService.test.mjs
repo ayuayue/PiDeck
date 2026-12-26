@@ -467,7 +467,7 @@ test("服务面板入口：侧栏一行 + 浮层，rail 永远显示活动面板
 	assert.match(dock, /presentation === "popover"[\s\S]{0,900}<PopoverTrigger asChild>/);
 	assert.match(dock, /onClick=\{row\.presentation === "popover" \? undefined/);
 	// HostPluginSurface 内部是 flex-1，浮层里必须给一个定高 flex 列，否则 webview 高度塌成 0。
-	assert.match(dock, /flex h-\[280px\] flex-col/);
+	assert.match(dock, /flex h-\[var\(--drawer-width\)\] flex-col/);
 });
 
 test("the billion-context example is a loadable package that only talks to window.pideck", async () => {

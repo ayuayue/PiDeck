@@ -11,7 +11,7 @@
 import type { AcpToolConfig } from "../../../../shared/types/acp";
 import { isAntigravityAcpCommand } from "../../../../shared/acpToolPresets";
 
-export type AcpToolBrand = "gemini" | "antigravity" | "claude" | "codex" | "kimi" | "qwen" | "qoder" | "opencode" | "cursor" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "generic";
+export type AcpToolBrand = "gemini" | "antigravity" | "omp" | "claude" | "codex" | "kimi" | "qwen" | "qoder" | "opencode" | "cursor" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "generic";
 
 /**
  * 关键词表，**顺序敏感**：
@@ -21,6 +21,8 @@ export type AcpToolBrand = "gemini" | "antigravity" | "claude" | "codex" | "kimi
  */
 const BRAND_KEYWORDS: ReadonlyArray<readonly [AcpToolBrand, readonly string[]]> = [
 	["antigravity", ["antigravity"]],
+	// omp 命令名短（`omp`），只在用户改过命令/包装名时用包名或仓库名兜底；`omp` 不参与子串匹配，防止误伤其它命令。
+	["omp", ["oh-my-pi"]],
 	["claude", ["claude"]],
 	["codex", ["codex"]],
 	["codebuddy", ["codebuddy"]],
@@ -42,9 +44,15 @@ const BRAND_KEYWORDS: ReadonlyArray<readonly [AcpToolBrand, readonly string[]]> 
 	["cursor", ["cursor", "agent acp"]],
 ];
 
+/** omp（oh-my-pi）启动器：`omp` / `omp.cmd` / `omp.exe`（含绝对路径）。 */
+function isOmpAcpCommand(command: string): boolean {
+	return /(?:^|[/\\])omp(?:\.(?:exe|cmd|bat))?$/i.test(command.trim());
+}
+
 /** 判定文本 = 命令 + 参数 + 显示名（小写）：npx 包名里就是品牌名，用户改的显示名也算线索。 */
 export function resolveAcpToolBrand(tool: Pick<AcpToolConfig, "command" | "args" | "name">): AcpToolBrand {
 	if (isAntigravityAcpCommand(tool.command)) return "antigravity";
+	if (isOmpAcpCommand(tool.command)) return "omp";
 	const haystack = [tool.command, ...tool.args, tool.name].join(" ").toLowerCase();
 	for (const [brand, keywords] of BRAND_KEYWORDS) {
 		if (keywords.some((keyword) => haystack.includes(keyword))) return brand;

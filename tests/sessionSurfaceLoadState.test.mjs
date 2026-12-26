@@ -5,6 +5,7 @@ import test from "node:test";
 import { createStore } from "jotai/vanilla";
 import { selectAtom } from "jotai/utils";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -91,7 +92,12 @@ test("timeline controller exposes surface loading for the bottom composer gate",
 });
 
 test("timeline skeleton copy is history loading, not agent starting", () => {
-	const load = createTsSandbox({ stubs: { "../../i18n": { t: (key) => key } } });
+	const load = createTsSandbox({
+		stubs: {
+			"../../i18n": { t: (key) => key },
+			"../app/LogoMark": { LogoMark: () => createElement("span", { className: "logo-stub" }) },
+		},
+	});
 	const { SessionTimelineOpeningState } = load("src/renderer/src/components/session/SessionTimelineOpeningState.tsx");
 	const html = renderToStaticMarkup(createElement(SessionTimelineOpeningState, { loading: true }));
 	const zh = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
@@ -100,8 +106,57 @@ test("timeline skeleton copy is history loading, not agent starting", () => {
 	assert.doesNotMatch(html, /app\.agentStarting/);
 	assert.match(html, /role="status"/);
 	assert.match(html, /skeleton-bubble/);
+	assert.match(html, /animate-pideck-dot/);
+	assert.match(html, /animate-pideck-pulse/);
+	assert.match(html, /logo-stub/);
 	assert.match(zh, /"app\.historyLoading": "正在加载历史…"/);
 	assert.match(en, /"app\.historyLoading": "Loading history…"/);
+});
+
+test("ACP restore loading uses its own anchor and shows the tool name during activation only", () => {
+	const load = createTsSandbox({
+		stubs: {
+			"../../i18n": { t: (key, params) => (params?.tool ? `${key}:${params.tool}` : key) },
+			"../app/LogoMark": { LogoMark: () => createElement("span", { className: "logo-stub" }) },
+		},
+	});
+	const { SessionAcpRestoreLoading } = load("src/renderer/src/components/session/SessionTimelineOpeningState.tsx");
+	const html = renderToStaticMarkup(createElement(SessionAcpRestoreLoading, { toolName: "CodeBuddy" }));
+	assert.match(html, /data-testid="session-acp-restore-loading"/);
+	assert.match(html, /acp\.restoringHistory:CodeBuddy/);
+	assert.match(html, /animate-pideck-dot/);
+	assert.doesNotMatch(html, /session-timeline-opening/);
+
+	const { resolveAcpRestoreHint } = loadTsCommonJs("src/renderer/src/utils/acpSessionRestore.ts");
+	const record = { backend: "acp", acpSessionId: "native-1", acpToolId: "cb" };
+	const tools = [{ id: "cb", name: "CodeBuddy", command: "codebuddy", args: [], enabled: true }];
+	assert.equal(resolveAcpRestoreHint(record, { status: "starting" }, tools)?.activating, true);
+	assert.equal(resolveAcpRestoreHint(record, { status: "error" }, tools)?.activating, false);
+
+	// 统一等待动画同时接到所有后端「发送后、首个助手骨架到达前」的占位回复行。
+	const timelineSource = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+	const turnRowSource = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
+	assert.match(timelineSource, /awaitingReply=\{isPendingAssistant\}/);
+	assert.match(turnRowSource, /props\.awaitingReply && <SessionReplyLoading \/>/);
+	assert.match(turnRowSource, /prev\.awaitingReply === next\.awaitingReply/);
+});
+
+test("awaiting reply shares the opening dot wave and skeleton, wired to the pending assistant turn", () => {
+	const load = createTsSandbox({
+		stubs: {
+			"../../i18n": { t: (key) => key },
+			"../app/LogoMark": { LogoMark: () => createElement("span", { className: "logo-stub" }) },
+		},
+	});
+	const { SessionReplyLoading } = load("src/renderer/src/components/session/SessionTimelineOpeningState.tsx");
+	const html = renderToStaticMarkup(createElement(SessionReplyLoading));
+	assert.match(html, /data-testid="session-reply-loading"/);
+	assert.match(html, /agent\.loading\.waitingResponse/);
+	assert.match(html, /animate-pideck-dot/);
+	assert.match(html, /animate-pideck-surface-in/);
+	assert.match(html, /history-loading-placeholder/);
+	assert.match(html, /skeleton-line/);
+	assert.doesNotMatch(html, /session-timeline-opening|session-acp-restore-loading|logo-stub/);
 });
 
 test("unloaded session with no load state must not flash the start surface", () => {

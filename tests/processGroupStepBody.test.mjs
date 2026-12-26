@@ -53,14 +53,15 @@ function stepHarness(options = {}) {
 	const load = createTsSandbox({
 		stubs: {
 			react: { ...host.react, memo: (component) => component },
+			"../timeline/useReadingState": { useReadingState: () => host.react.useState(undefined), ReadingScope: { _currentValue: undefined, Provider: "reading-scope-provider" }, nestedReadingScope: (parent, namespace, id) => [...(parent ?? []), namespace, id], useResetReadingScope: () => () => {} },
 			"react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
 			"lucide-react": Object.fromEntries(LUCIDE_ICONS.map((name) => [name, name])),
 			"../../../../../shared/fileChanges": { getToolName: () => "bash" },
 			"../../../i18n": { t: (key) => key },
 			"../ShimmerText": { ShimmerText: "shimmer" },
 			"../RowText": { RowText: "row-text" },
-			"../timeline/groupTurnProcess": { lastToolCategory: () => "commands" },
-			"../timeline/toolCategory": { activityCategoryLabelKey: () => "label", topActivityKinds: () => [] },
+			"../timeline/groupTurnProcess": { lastRunningTool: () => ({ meta: { toolName: "bash" } }) },
+			"../timeline/toolCategory": { toolActivityCategory: () => "commands", activityCategoryLabelKey: () => "label", topActivityKinds: () => [] },
 			"../timeline/toolPhrase": { getToolPhraseFromArgs: () => ({ object: "" }) },
 			"./ThinkingStep": { ThinkingStep: "thinking" },
 			"./ToolStep": { ToolStep: "tool" },
@@ -265,5 +266,30 @@ test("组体把让位标记与自身几何交给组内行（吸顶 / 回到开�
 	assert.ok(content, "组内内容盒必须存在（跳转露出与跟底都观察它）");
 	// 几何 provider 必须把内容盒包在里面，否则组内行拿不到视口几何。
 	assert.ok(descendants(geometryContext).includes(content));
+	h.unmount();
+});
+
+test("新增工具行统一走单层纯合成层底部剪裁滑入，不改布局高度也不在结束或跨 20 行时换包裹层", () => {
+	const h = stepHarness();
+	const runningShort = h.render({ ...baseProps, group: groupOf(2), running: true, open: true, autoOpen: true });
+	const shortRows = descendants(runningShort).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
+	assert.equal(shortRows.length, 2);
+	for (const row of shortRows) {
+		assert.match(row.props.className, /animate-pideck-step-clip-in/);
+		assert.doesNotMatch(row.props.className, /\bstep-enter\b/, "VirtualStack 测量行内禁止 0fr→1fr 改高动画");
+		assert.equal(row.props.children.type, "tool", "不得在工具行外多包一层条件 div");
+	}
+
+	// 增长跨过 20 行进入虚拟化，以及运行结束 running=false 时，外层仍保持单层 div 直挂 tool，避免卸载重挂图片预览与展开态
+	const runningLong = h.render({ ...baseProps, group: groupOf(25), running: true, open: true, autoOpen: true });
+	const longRows = descendants(runningLong).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
+	assert.equal(longRows.length, 25);
+	assert.equal(longRows[0].props.children.type, "tool");
+	assert.match(longRows[24].props.className, /animate-pideck-step-clip-in/);
+
+	const finished = h.render({ ...baseProps, group: groupOf(25), running: false, open: true, autoOpen: false });
+	const doneRows = descendants(finished).find((node) => node?.type === "virtual-stack")?.props?.children ?? [];
+	assert.equal(doneRows[0].props.className, "shrink-0");
+	assert.equal(doneRows[0].props.children.type, "tool", "运行结束后不得改变包裹层深度");
 	h.unmount();
 });

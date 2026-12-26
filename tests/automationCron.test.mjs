@@ -16,6 +16,16 @@ test("automation cron parses lists, ranges, steps and Sunday alias", () => {
 	assert.equal(cron.dayOfWeek.values.has(6), false);
 });
 
+test("a single start value with a step runs from that value to the end of the field", () => {
+	const values = (expression, field) => [...parseAutomationCron(expression)[field].values].sort((left, right) => left - right).join(",");
+	assert.equal(values("0/15 * * * *", "minute"), "0,15,30,45");
+	assert.equal(values("5/20,50 * * * *", "minute"), "5,25,45,50");
+	assert.equal(values("0 8/4 * * *", "hour"), "8,12,16,20");
+	assert.equal(values("0 9 * * 1/2", "dayOfWeek"), "1,3,5");
+	assert.equal(values("5 * * * *", "minute"), "5");
+	assert.equal(nextAutomationCronOccurrence("0/15 * * * *", local(2026, 6, 20, 8, 0))?.getTime(), local(2026, 6, 20, 8, 15).getTime());
+});
+
 test("automation cron rejects malformed or out-of-range fields", () => {
 	assert.throws(() => parseAutomationCron("0 9 * *"), /exactly 5 fields/);
 	assert.throws(() => parseAutomationCron("60 9 * * *"), /between 0 and 59/);

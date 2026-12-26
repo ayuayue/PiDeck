@@ -18,6 +18,7 @@ export const SOURCE_FILTER_LABELS: Record<SessionFilterPill, string> = {
 	kimi: t("sessionSource.kimi"),
 	kimiwork: t("sessionSource.kimiwork"),
 	minimax: t("sessionSource.minimax"),
+	doubaowork: t("sessionSource.doubaowork"),
 	dsh: t("sessionBackend.dsh"),
 	acp: t("sessionBackend.acp"),
 	imagegen: t("sessionBackend.imagegen"),

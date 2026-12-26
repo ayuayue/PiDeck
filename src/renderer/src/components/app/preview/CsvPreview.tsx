@@ -67,7 +67,7 @@ export default function CsvPreview(props: { content: string; onChange?: (next: s
 						<tr>
 							<th className="sticky left-0 top-0 z-20 w-10 border border-border bg-muted px-2 py-1 text-right font-normal text-muted-foreground">#</th>
 							{Array.from({ length: colCount }, (_, colIndex) => (
-								<th key={colIndex} className="sticky top-0 z-10 max-w-[320px] truncate border border-border bg-muted px-2 py-1 text-left font-medium text-foreground">
+								<th key={colIndex} className="sticky top-0 z-10 max-w-[var(--drawer-width)] truncate border border-border bg-muted px-2 py-1 text-left font-medium text-foreground">
 									{cellBody({ row: -1, col: colIndex }, grid.header[colIndex] ?? "")}
 								</th>
 							))}
@@ -78,7 +78,7 @@ export default function CsvPreview(props: { content: string; onChange?: (next: s
 							<tr key={rowIndex} className="hover:bg-muted/40">
 								<th className="sticky left-0 z-10 border border-border bg-muted px-2 py-1 text-right font-normal text-muted-foreground">{rowIndex + 1}</th>
 								{Array.from({ length: colCount }, (_, colIndex) => (
-									<td key={colIndex} className="max-w-[320px] truncate border border-border px-2 py-1 align-top whitespace-pre">
+									<td key={colIndex} className="max-w-[var(--drawer-width)] truncate border border-border px-2 py-1 align-top whitespace-pre">
 										{cellBody({ row: rowIndex, col: colIndex }, row[colIndex] ?? "")}
 									</td>
 								))}

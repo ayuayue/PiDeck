@@ -1,8 +1,8 @@
-import { useAtomValue } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { groupAcpTools } from "../../../../shared/acpToolPresets";
 import { Check, ChevronDown, ChevronRight, CircleStop, CircleX, Copy, FileDown, FileText, Fingerprint, Folder, Globe, Link2, ListChecks, MessagesSquare, Pencil, PanelLeft, PanelRight, Pin, PinOff, ListRestart, Play, Plus, RefreshCcw, RotateCw, Star, StarOff, Target, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRecordsAtom, projectInventoryByIdAtom, projectByIdAtomFamily, acpEnabledAtom, acpToolsAtom } from "../../atoms";
+import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRecordsAtom, projectInventoryByIdAtom, projectByIdAtomFamily, acpEnabledAtom, acpToolsAtom, sessionDraftBySessionIdAtomFamily, hydrateSessionDraftAtom } from "../../atoms";
 import { t } from "../../i18n";
 import { displayProjectDirectoryName } from "../../rendererUtils";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
@@ -46,9 +46,11 @@ const SPLIT_GROUP_COLOR_NAMES = ["blue", "green", "yellow", "orange", "red", "pu
  * 匹配不到自己，两者必须都写。`focus-visible:outline-none` 由关闭钮自己抵消
  * foundation.css legacy 层的 button 黑色外环，避免双环。
  */
-const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring";
+const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[var(--space-1)] has-[:focus-visible]:outline-ring";
 /** Tab 关闭钮的键盘可见性：焦点到它就直接显形，不用先 hover。 */
 const TAB_CLOSE_KEYBOARD_CLASS = "focus-visible:opacity-100 focus-visible:outline-none";
+// border-strong 在默认皮肤是半透明色。按栏底色混合出实色，避免分隔线透出底下的内容。
+const TAB_DIVIDER_CLASS = "mx-1 h-5 w-px shrink-0 bg-[color-mix(in_srgb,var(--color-text-primary)_18%,var(--color-bg-page))]";
 
 /**
  * 色值来源是 utils/sessionTabGroups 的 GROUP_COLOR_VALUES（项目分组与分屏组共用同一套）。
@@ -479,12 +481,12 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 	return (
 		<div
 			className={cn(
-				"session-tabs-bar flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-[max(0.5rem,var(--session-tabs-left-inset,0.5rem))]",
+				"session-tabs-bar flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-[max(var(--space-2),var(--session-tabs-left-inset,var(--space-2)))]",
 				// 简洁模式与会话栏同高（40px），去掉底边线靠底色差分区。
 				// 左内距只在侧栏展开时固定 16px：侧栏收起后本栏顶到窗口左缘，mac 上必须
 				// 让位系统红绿灯——留给 foundation.css 的 .list-collapsed 规则算
 				// calc(红绿灯宽 + 8px)，这里写死会把它盖掉（utilities 层高于 legacy）。
-				props.simple && cn("simple-session-header border-0 bg-transparent", !props.listCollapsed && "[--session-tabs-left-inset:16px]"),
+				props.simple && cn("simple-session-header border-0 bg-transparent", !props.listCollapsed && "[--session-tabs-left-inset:var(--space-4)]"),
 			)}
 			style={
 				{
@@ -578,11 +580,11 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 						// 分隔线策略：单元边界插线（进入/离开分组、分屏组之间），连续两个自由 Tab 之间不插；
 						// 同一项目分组内相邻 Tab 不插线（保持组内连续），避免浏览器式分隔线把分组切散。
 						// 强度：border-default（#dfdfdf）再打五折后与白底几乎无差（用户报「看不清」），
-						// 必须用不透明的 border-strong（浅 #d7d7d7 / 暗 #3a3a3a），高度也从 h-4 提到 h-5。
+						// 保持实色分隔线，高度 h-5。
 						const nodes: ReactNode[] = [];
 						const emitDivider = () => {
 							if (nodes.length > 0) {
-								nodes.push(<span key={`tab-sep:${nodes.length}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />);
+								nodes.push(<span key={`tab-sep:${nodes.length}`} className={TAB_DIVIDER_CLASS} aria-hidden="true" />);
 							}
 						};
 						// 分屏组节点：胶囊 +（展开时）组内全部 Tab；组内顺序 = 传入的 sessionIds（分屏 layout 视觉顺序）。
@@ -698,7 +700,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 															});
 														}}
 														onClick={() => props.onSplitGroupColorChange?.(c.value)}
-														className={cn("size-5 rounded-full transition-transform hover:scale-110", groupColor === c.value && "ring-2 ring-offset-2 ring-offset-popover")}
+														className={cn("size-5 rounded-full transition-transform hover:scale-110", groupColor === c.value && "ring-2 ring-offset-[var(--space-1)] ring-offset-popover")}
 														style={{
 															backgroundColor: c.value,
 															...(groupColor === c.value ? { boxShadow: `0 0 0 1px ${c.value}` } : {}),
@@ -742,29 +744,29 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 					{/* 页面式工作区 Tab（定时任务 / 智能体）：与会话 Tab 同栏并列，可关闭、不参与会话拖拽/固定 */}
 					{!props.simple && props.pageTabs && props.pageTabs.length > 0 ? (
 						<>
-							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className={TAB_DIVIDER_CLASS} aria-hidden="true" />
 							{props.pageTabs.flatMap((tab, index) => {
 								const node = <WorkspacePageTab key={tab.id} tab={tab} />;
 								if (index === 0) return [node];
-								return [<span key={`page-tab-sep:${tab.id}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
+								return [<span key={`page-tab-sep:${tab.id}`} className={TAB_DIVIDER_CLASS} aria-hidden="true" />, node];
 							})}
 						</>
 					) : null}
 					{/* 页面式插件面板伪 Tab：始终选中态（它就是当前呈现的视图），与会话 Tab 之间加竖线分隔 */}
 					{!props.simple && props.pluginTab ? (
 						<>
-							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className={TAB_DIVIDER_CLASS} aria-hidden="true" />
 							<HostPluginTab tab={props.pluginTab} />
 						</>
 					) : null}
 					{/* 文件/Diff 与会话共用本栏：同一套 session-tab 皮，不另开绿条栏 */}
 					{props.editorTabs && props.editorTabs.length > 0 ? (
 						<>
-							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className={TAB_DIVIDER_CLASS} aria-hidden="true" />
 							{props.editorTabs.flatMap((tab, index) => {
 								const node = <EditorWorkbenchTab key={tab.id} tab={tab} onSelect={props.onSelectEditorTab} onClose={props.onCloseEditorTab} onPromotePreview={props.onPromoteEditorPreview} />;
 								if (index === 0) return [node];
-								return [<span key={`editor-tab-sep:${tab.id}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
+								return [<span key={`editor-tab-sep:${tab.id}`} className={TAB_DIVIDER_CLASS} aria-hidden="true" />, node];
 							})}
 						</>
 					) : null}
@@ -1029,6 +1031,11 @@ function SessionTab(props: {
 	runControl?: SessionRunControlView;
 }) {
 	const { sessionId, active, pinned, preview, dragging } = props;
+	const store = useStore();
+	// 跨重启草稿：每个打开的 Tab 挂载时就水合本会话草稿，后台 Tab 的草稿点不必等输入框挂载。
+	useEffect(() => {
+		store.set(hydrateSessionDraftAtom, sessionId);
+	}, [sessionId, store]);
 	const record = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const runtime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(sessionId));
 	// 收藏态与收藏页共用同一 atom；每个 Tab 只读一个 Set，写入走同一条 toggle 链路。
@@ -1047,6 +1054,10 @@ function SessionTab(props: {
 		isReloading: props.isReloading,
 	});
 	const title = sessionDisplayName(record?.title, record?.forked) || t("common.untitled");
+	// 未发送草稿标记：订阅本会话草稿切片，只在本 Tab 有草稿时显示一个小圆点。
+	const draft = useAtomValue(sessionDraftBySessionIdAtomFamily(sessionId));
+	const hasDraft = draft.trim().length > 0;
+	const ariaLabel = `${workspaceName ? `${title} — ${workspaceName}` : title}${hasDraft ? ` · ${t("tabs.hasDraft")}` : ""}`;
 	// DSH/生图徽标与计划/目标模式 chip 都是不可压缩的固定宽度内容。
 	// 上限收窄史：峰值 208/256 → 176/224（用户反馈「Tab 变长了」）→ 116/148（再收 1/3）
 	// → 104/132px（视觉上再小一档）。固定开销约 54px（px-2 16 + 状态点 10 + 关闭按钮 16 +
@@ -1062,10 +1073,11 @@ function SessionTab(props: {
 
 	if (props.simple)
 		return (
-			<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" aria-label={workspaceName ? `${title} — ${workspaceName}` : title}>
+			<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" aria-label={ariaLabel}>
 				<SessionActivityIndicator status={status} sessionId={sessionId} busy={props.isRestarting || props.isStopping || props.isReloading} />
 				{pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				<span className="min-w-0 flex-1 truncate font-bold">{title}</span>
+				{hasDraft && <span aria-hidden="true" title={t("tabs.hasDraft")} className="size-1.5 shrink-0 rounded-full bg-warning" />}
 				{record?.backend === "acp" ? (
 					// ACP 会话用工具品牌图标（Claude/Codex/CodeBuddy…），与消息区作者标同源；
 					// 通用「Agent CLI」文字徽标认不出具体 CLI（用户反馈 tab logo 不对）。
@@ -1098,7 +1110,7 @@ function SessionTab(props: {
 					data-close-id={sessionId}
 					aria-selected={active}
 					data-session-id={sessionId}
-					aria-label={workspaceName ? `${title} — ${workspaceName}` : title}
+					aria-label={ariaLabel}
 					draggable
 					onDragStart={props.onDragStart}
 					onDragEnd={props.onDragEnd}
@@ -1170,6 +1182,7 @@ function SessionTab(props: {
 							</span>
 						)}
 						<span className={cn("min-w-0 flex-1 truncate", active ? "font-medium" : "font-normal", preview && "italic")}>{title}</span>
+						{hasDraft && <span aria-hidden="true" title={t("tabs.hasDraft")} className="size-1.5 shrink-0 rounded-full bg-warning" />}
 						{!pinned && (
 							<button
 								type="button"

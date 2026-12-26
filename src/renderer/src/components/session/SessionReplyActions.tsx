@@ -1,5 +1,4 @@
 import { createPortal } from "react-dom";
-import { MessagesSquare } from "lucide-react";
 import type { ChatMessage } from "../../../../shared/types";
 import type { ReplyActionRule } from "../../../../shared/types/replyActions";
 import { replyActionTextsForMessages } from "../../utils/replyActionRules";
@@ -20,11 +19,20 @@ export function SessionReplyActions(props: { sessionId: string; messages: readon
 	if (props.hidden || !props.target || props.target.dataset.sessionId !== props.sessionId || texts.length === 0) return null;
 
 	return createPortal(
-		<div data-testid="session-reply-action-strip" role="group" aria-label={t("replySuggest.aria")} className="flex min-w-0 flex-wrap items-center gap-1 pt-2">
+		<div data-testid="session-reply-action-strip" role="group" aria-label={t("replySuggest.aria")} className="-mt-3 flex min-w-0 flex-wrap items-center gap-1.5">
 			{texts.map((text) => (
-				<Button key={text} type="button" variant="outline" size="xs" className="rounded-full" disabled={props.sendDisabled} title={text} onClick={() => props.onSend(text)}>
-					<MessagesSquare data-icon="inline-start" aria-hidden="true" />
-					<span>{text}</span>
+				<Button
+					key={text}
+					type="button"
+					variant="ghost"
+					size="xs"
+					className="h-auto min-h-7 max-w-full rounded-md border border-border-default bg-bg-panel px-2.5 py-0.5 font-medium whitespace-normal text-text-secondary shadow-xs hover:border-border-strong hover:bg-bg-hover hover:text-text-primary dark:hover:bg-bg-hover"
+					style={{ fontSize: "var(--font-size-caption)", lineHeight: "var(--line-height-caption)" }}
+					disabled={props.sendDisabled}
+					title={text}
+					onClick={() => props.onSend(text)}
+				>
+					<span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
 				</Button>
 			))}
 		</div>,

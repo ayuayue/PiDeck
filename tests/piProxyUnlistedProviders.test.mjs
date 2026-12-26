@@ -69,6 +69,19 @@ test("configuredProviderSummariesFromModelsConfig: 只认 providers[name].models
 	]);
 });
 
+test("configuredProviderSummariesFromModelsConfig: 只数 chat 模型，纯 image/classifier 供应商按无聊天模型归类（pi 1.11.0）", () => {
+	const summaries = configuredProviderSummariesFromModelsConfig({
+		providers: {
+			"image-only": { models: [{ id: "img", type: "image", api: "pi-image" }] },
+			mixed: { models: [{ id: "shared" }, { id: "shared", type: "classifier", api: "typesafe-system-one" }, { id: "img", type: "image", api: "pi-image" }] },
+		},
+	});
+	assert.deepEqual(plain(summaries), [
+		{ name: "image-only", modelCount: 0 },
+		{ name: "mixed", modelCount: 1 },
+	]);
+});
+
 test("configuredProviderSummariesFromModelsConfig: 非法/空输入返回空数组（配置损坏时不炸设置页）", () => {
 	for (const input of [undefined, null, "text", 42, [], { providers: null }, { providers: [] }, {}]) {
 		assert.deepEqual(plain(configuredProviderSummariesFromModelsConfig(input)), []);

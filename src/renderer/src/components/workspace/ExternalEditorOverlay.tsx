@@ -8,6 +8,8 @@ const EDITOR_LOGO_URLS: Record<string, string> = {
 	cursor: new URL("../../assets/editors/cursor.png", import.meta.url).href,
 	zed: new URL("../../assets/editors/zed.png", import.meta.url).href,
 	idea: new URL("../../assets/editors/idea.svg", import.meta.url).href,
+	openidea: new URL("../../assets/editors/openidea.png", import.meta.url).href,
+	winc: new URL("../../assets/editors/winc.png", import.meta.url).href,
 	webstorm: new URL("../../assets/editors/webstorm.svg", import.meta.url).href,
 	phpstorm: new URL("../../assets/editors/phpstorm.svg", import.meta.url).href,
 	pycharm: new URL("../../assets/editors/pycharm.svg", import.meta.url).href,
@@ -18,6 +20,8 @@ export type ExternalEditorOverlayProps = {
 	editors: ExternalEditor[];
 	anchor: { x: number; y: number } | null;
 	projectPath: string | null;
+	/** 目标类型：project=打开项目目录（默认）；file=用编辑器打开单个文件（不回退打开文件管理器）。 */
+	targetKind?: "project" | "file";
 	onClose: () => void;
 	onOpenProject: (editor: ExternalEditor, projectPath: string) => void | Promise<void>;
 	onError?: (error: unknown) => void;
@@ -60,7 +64,7 @@ function LinuxFileManagerLogo() {
  */
 function FileManagerLogo({ info }: { info: FileManagerInfo }) {
 	if (info.iconDataUrl) {
-		return <img src={info.iconDataUrl} alt="" className="size-[14px] object-contain" />;
+		return <img src={info.iconDataUrl} alt="" className="size-[var(--font-size-body)] object-contain" />;
 	}
 	return info.id === "windows-explorer" ? <WindowsExplorerLogo /> : <LinuxFileManagerLogo />;
 }
@@ -80,10 +84,11 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 	// 首帧用原始锚点渲染，layout effect 里实测尺寸后立即钳制（paint 前完成，无跳动）
 	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
+	const isFileTarget = props.targetKind === "file";
 	// 打开气泡时检测系统文件管理器（Windows 固定资源管理器；Linux 按 PATH 探测）。
-	// 检测失败不阻断气泡：只隐藏文件管理器入口。
+	// 文件目标不展示文件管理器入口，直接跳过 IPC 探测；检测失败不阻断气泡。
 	useEffect(() => {
-		if (!props.open) {
+		if (!props.open || isFileTarget) {
 			setFileManager(null);
 			return;
 		}
@@ -99,7 +104,7 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 		return () => {
 			cancelled = true;
 		};
-	}, [props.open]);
+	}, [isFileTarget, props.open]);
 
 	useEffect(() => {
 		if (!props.open) return;
@@ -216,7 +221,7 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 								disabled={!canOpen || Boolean(openingId)}
 								onClick={() => choose(editor)}
 								role="menuitem"
-								title={t("app.openProjectInEditor")}
+								title={isFileTarget ? t("app.openWithEditor") : t("app.openProjectInEditor")}
 							>
 								<span className={`editor-logo ${editor.id}`}>{logo ? <img src={logo} alt="" /> : editor.id.slice(0, 2).toUpperCase()}</span>
 								<span className="truncate">{editor.name}</span>
@@ -224,7 +229,9 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 						);
 					})
 				)}
-				{fileManager && (
+				{/* 文件目标不提供「文件管理器」入口：主进程的 openFileManager 对文件路径会走默认应用打开，
+				    与「在文件夹中显示」语义不同；定位入口已在调用方的打开与定位菜单里。 */}
+				{fileManager && !isFileTarget && (
 					<>
 						{/* 编辑器与文件管理器之间的分隔线：文件管理器是补充入口，不属于编辑器列表 */}
 						<div className="mx-1 my-1 h-px bg-border/60" aria-hidden="true" />

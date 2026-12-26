@@ -1405,3 +1405,21 @@ test("parseDshInboxProjection：单项非法只跳过该项（id 非字符串无
 	assert.equal(parsed.length, 1);
 	assert.deepEqual({ ...parsed[0] }, { id: "q1", target: "next-turn", text: "ok" });
 });
+
+test("llm/retry 卡在首个流式增量即收口成功；流中断再次重试可重新打开同一张卡", () => {
+	const retryEvent = (seq, retry) => event("llm/retry", seq, { retryId: "chain-delta", retry, maxRetries: 5, delayMs: 500, failure: { message: "boom", code: "SERVER" } });
+	let p = projectDshEvent(undefined, retryEvent(40, 1), AGENT);
+	assert.equal(p.messages[0].meta.status, "running");
+	p = projectDshEvent(p, event("assistant/chunk", 41, { chunk: { type: "text-delta", text: "hi" } }), AGENT);
+	assert.equal(p.messages.find((m) => m.id === "dsh:retry:chain-delta").meta.status, "success", "首帧增量即停掉重试运行态");
+	assert.equal(p.openRetryCardIds.length, 0, "结算后不再待收口");
+
+	// 首帧后流中断触发同一链第 2 次重试：同一张卡重新进入待收口状态，后续增量仍能收口。
+	p = projectDshEvent(p, retryEvent(42, 2), AGENT);
+	const reopened = p.messages.find((m) => m.id === "dsh:retry:chain-delta");
+	assert.equal(reopened.meta.status, "running");
+	assert.equal(reopened.meta.attempt, 2);
+	assert.deepEqual([...p.openRetryCardIds], ["dsh:retry:chain-delta"]);
+	p = projectDshEvent(p, event("assistant/chunk", 43, { chunk: { type: "text-delta", text: "done" } }), AGENT);
+	assert.equal(p.messages.find((m) => m.id === "dsh:retry:chain-delta").meta.status, "success");
+});

@@ -17,7 +17,7 @@ export function SoloSessionPane(props: { activeSessionId: string; retainIds: rea
 			{ids.toSorted().map((sessionId) => {
 				const active = sessionId === props.activeSessionId;
 				return (
-					<div key={sessionId} className={active ? "flex h-full min-h-0 flex-1 flex-col" : "hidden"} hidden={!active} inert={!active}>
+					<div key={sessionId} className={active ? "session-pane-enter flex h-full min-h-0 flex-1 flex-col" : "hidden"} hidden={!active} inert={!active}>
 						<ChatSessionPane sessionId={sessionId} focused={active} parked={!active} onFocusPane={() => props.onFocusPane(sessionId)} splitPane={false} />
 					</div>
 				);

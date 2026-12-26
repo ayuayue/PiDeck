@@ -4,7 +4,7 @@ import { t, translateI18nDescriptor } from "../../i18n";
 import { desktopApi as api } from "../../desktopApi";
 import { applyDshGoalSendTransform, buildComposerPromptSubmission } from "../../composerBehavior";
 import { resolveBusySendDelivery } from "../../../../shared/busySendDelivery";
-import { PromptDeliveryUnknownError, PromptDeferralError } from "../../utils/promptErrors";
+import { PromptCancelledError, PromptDeliveryUnknownError, PromptDeferralError } from "../../utils/promptErrors";
 import { busySendDeliveryAtom, bumpNewTurnCollapseTickAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily } from "../../atoms";
 import { isSessionRuntimeBusy } from "./timeline/timelineSurfacePolicy";
 import { isInterruptedTurn } from "./composerSendGuards";
@@ -97,6 +97,7 @@ export function useSessionPromptDispatch({ store, setSessionDraft, currentSessio
 				throw new PromptDeliveryUnknownError(error instanceof Error ? error.message : String(error));
 			}
 			if (!result.accepted) {
+				if ("cancelled" in result && result.cancelled) throw new PromptCancelledError();
 				const localizedError = translateI18nDescriptor(result, result.error);
 				if (result.delivery === "unknown") {
 					throw new PromptDeliveryUnknownError(localizedError, isInterruptedTurn(result));
@@ -104,7 +105,7 @@ export function useSessionPromptDispatch({ store, setSessionDraft, currentSessio
 				// 宿主判定「此刻不可投递」（压缩上下文）：消息确定没送到，不能当失败，
 				// 也不能当未知——调用方据此把快照留在队列里等下一次投递机会。
 				if (result.deferral) {
-					throw new PromptDeferralError(localizedError);
+					throw new PromptDeferralError(localizedError, result.deferral);
 				}
 				throw new Error(localizedError);
 			}

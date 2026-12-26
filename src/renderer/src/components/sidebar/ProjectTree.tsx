@@ -1,9 +1,10 @@
-import { ChevronRight, ChevronsDownUp, Ellipsis, Filter, Folder, FolderOpen, FolderPlus, MessageSquarePlus, Pin, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, Ellipsis, Filter, Folder, FolderOpen, MessageSquarePlus, Pin, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useMemo, useState, type DragEvent } from "react";
 import { BatchRemoveProjectsDialog } from "./BatchRemoveProjectsDialog";
 import { SidebarRemovalList, SidebarRemovalRow } from "./SidebarRemovalRow";
 import { CollapseMotion } from "../motion/collapse-motion";
 import { useAtomValue } from "jotai";
+import { computerScopeAtom } from "../../atoms/computer-scope-atom";
 import type { Project, WorktreeEntry } from "../../../../shared/types";
 import type { SidebarController } from "../../hooks/useSidebarController";
 import { t } from "../../i18n";
@@ -38,6 +39,8 @@ import { cn } from "../../lib/utils";
 import { SIDEBAR_ICON_ACTION_CLASS } from "./sidebarRowStyles";
 import { ProjectSortMenu } from "./ProjectSortMenu";
 import { sortSidebarProjects } from "../../projectSortModes";
+import { projectsInComputerScope } from "./computerScope";
+import { EmptyProjectsState } from "./EmptyProjectsState";
 import { sessionActivityAnchorByIdAtom } from "../../atoms/sessionActivityAtoms";
 import { useCachedProjectActivity } from "../../hooks/sidebar/useCachedProjectActivity";
 import { showNotice } from "../../utils/notice";
@@ -129,7 +132,10 @@ export function ProjectTree(props: {
 	const { projects, sessionsByProject } = props.controller.catalog;
 	const cachedActivity = useCachedProjectActivity(projects, props.controller.projectSortMode === "updatedAt", desktopApi.sessions.listCatalog, (error) => showNotice(t("app.projectActivityLoadFailed", { error: error instanceof Error ? error.message : String(error) }), undefined, "error"));
 	const sortedProjects = useMemo(() => sortSidebarProjects(projects, sessionsByProject, props.controller.projectSortMode, activityAnchors, cachedActivity), [projects, sessionsByProject, props.controller.projectSortMode, activityAnchors, cachedActivity]);
-	const rootProjects = sortedProjects.filter((project) => matchesProject(project, props.controller.search.trim(), props.controller));
+	// 电脑范围只过滤视图：本机看本机（含 WSL 与 Chat），选中一台远程电脑只看登记在它上面的项目。
+	const computerScope = useAtomValue(computerScopeAtom);
+	const scopedProjects = projectsInComputerScope(sortedProjects, computerScope);
+	const rootProjects = scopedProjects.filter((project) => matchesProject(project, props.controller.search.trim(), props.controller));
 	const canDragProjects = props.controller.projectSortMode === "manual" && !props.controller.search.trim();
 	// 项目拖拽不再要求静止长按：原生 HTML5 拖拽自带 ~4px 启动阈值，天然区分点按与拖动
 	//（2027-03 用户反馈「拖动行为不好用」：旧逻辑要先静止长按 350ms 才变 draggable，
@@ -548,32 +554,7 @@ export function ProjectTree(props: {
 			</SidebarRemovalList>
 			{/* 无任何工作区项目（新用户只有内置 Chat）：显式渲染空态引导。
           此前该分组整体不渲染，用户不知道可以添加项目目录，误以为只能聊天（issue #149）。 */}
-			{workspaceProjects.length === 0 && (
-				<div className="mt-1">
-					<div className="flex items-center justify-between px-1 pb-1">
-						<span className="text-caption font-medium text-muted-foreground">{t("app.sidebarProjects")}</span>
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button type="button" variant="ghost" size="icon-xs" className={SIDEBAR_ICON_ACTION_CLASS} aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
-									<Ellipsis size={14} aria-hidden="true" />
-								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end" sideOffset={4} className="min-w-36">
-								<DropdownMenuItem onSelect={() => void props.actions.projects.refreshAll()}>
-									<RefreshCw className="size-3.5" aria-hidden="true" />
-									{t("app.projectRefreshAll")}
-								</DropdownMenuItem>
-							</DropdownMenuContent>
-						</DropdownMenu>
-					</div>
-					<div className="mx-1 rounded-lg border border-dashed border-border-subtle bg-muted/20 px-3 py-4 text-center">
-						<FolderPlus className="mx-auto mb-2 size-5 text-muted-foreground" aria-hidden="true" />
-						<div className="text-body font-medium text-foreground">{t("sidebar.emptyProjectsTitle")}</div>
-						<p className="mt-1 text-caption text-muted-foreground">{t("sidebar.emptyProjectsDesc")}</p>
-						<AddProjectMenu onAddLocal={() => void props.actions.projects.add()} labeled />
-					</div>
-				</div>
-			)}
+			{workspaceProjects.length === 0 && <EmptyProjectsState scope={computerScope} onAddLocal={() => void props.actions.projects.add()} onRefreshAll={() => void props.actions.projects.refreshAll()} />}
 			{batchRemoveOpen ? <BatchRemoveProjectsDialog projects={workspaceProjects} onRemove={props.actions.projects.removeMany} onClose={() => setBatchRemoveOpen(false)} /> : null}
 		</section>
 	);

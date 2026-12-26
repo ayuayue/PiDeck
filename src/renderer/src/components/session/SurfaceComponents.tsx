@@ -1,3 +1,4 @@
+import { useReadingState } from "./timeline/useReadingState";
 import { Fragment, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { messageEntryId } from "../../utils/sessionCommands";
 import { writeClipboard } from "../../utils/clipboard";
@@ -22,40 +23,7 @@ import type { TpsDisplayMode } from "../../../../shared/types/settings";
 import { tpsDisplayModeAtom } from "../../atoms/tps-atoms";
 import { buildTpsDisplay } from "../../utils/tpsDisplay";
 import "katex/dist/katex.min.css";
-
-/**
- * 消息图片按需解码：base64 data URL 的字符串已在消息对象中（无法省字符串），
- * 但解码出的位图是内存大头（一张截图 1~5MB）——视口外不设 src 不解码，
- * 进入视口（含 200px 提前量）才挂载 src；未加载时占位高度避免滚动跳动。
- * decoding="async" 保证解码不阻塞渲染主线程。
- */
-function MessageImage(props: {
-	src: string;
-	alt: string;
-	className: string;
-	onClick?: () => void;
-	/** 未加载时的占位高度类（无固定尺寸的图片防滚动跳动；固定尺寸缩略图无需传） */
-	placeholderClass?: string;
-}) {
-	const ref = useRef<HTMLImageElement>(null);
-	const [inView, setInView] = useState(false);
-	useEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (entries[0]?.isIntersecting) {
-					setInView(true);
-					observer.disconnect();
-				}
-			},
-			{ rootMargin: "200px" },
-		);
-		observer.observe(el);
-		return () => observer.disconnect();
-	}, []);
-	return <img ref={ref} src={inView ? props.src : undefined} alt={props.alt} className={`${props.className}${!inView && props.placeholderClass ? ` ${props.placeholderClass}` : ""}`} loading="lazy" decoding="async" onClick={props.onClick} />;
-}
+import { MessageImage } from "./MessageImage";
 import { summarizeMessage, type RenderMessage, type ComposerSuggestionResult, type ComposerTrigger, groupToolMessages, buildOutline, detectTrigger, applySuggestion, clearSuggestionTrigger, buildSuggestionItems, mergeCommands, matches, displayPath, flattenFiles } from "../app/AppUtils";
 import { Textarea } from "../ui-shadcn/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
@@ -166,7 +134,7 @@ export { stripMarkdown };
 // - 已换装 shadcn Button：turn-row-action-btn / user-turn-action-btn / copy-menu-trigger
 //   （ghost + size-7 + hover:bg-muted，对齐旧透明小钮；避免 hover:bg-accent 绿底）。
 // - 保留原生 button（样式完全由自定义 CSS 驱动，直接换装会被 Tailwind utilities 覆盖默认尺寸
-//   导致回归，需先做 CSS→utility 迁移）：code-copy、execution-summary-toggle/collapse、
+//   导致回归，需先做 CSS→utility 迁移）：code-copy、execution-summary-collapse、
 //   image-preview-close、outline-* 系列、scratch/terminal/files/git/editors/browser-entry、
 //   空状态创建按钮。迁移路径见 P2 CSS 收口。
 //   （copy-menu-popover 菜单项已于 2026-08 迁移到 shadcn DropdownMenu，保留锚点类仅用于
@@ -360,7 +328,7 @@ export function SessionStatus(props: {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>{statusInner}</TooltipTrigger>
-			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(320px,calc(100vw-24px))] !rounded-md !border !border-border !bg-popover !px-3 !py-2 !text-popover-foreground !shadow-md">
+			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(var(--drawer-width),calc(100vw-var(--space-6)))] !rounded-md !border !border-border !bg-popover !px-3 !py-2 !text-popover-foreground !shadow-md">
 				<div className="grid gap-2">
 					<div className="flex items-center justify-between gap-4 border-b border-border/70 pb-2">
 						<span className="text-caption font-semibold text-popover-foreground">{t("ctx.detail.title")}</span>
@@ -563,6 +531,7 @@ export function CopyMenu(props: { text?: string; resolveText?: () => string; mar
 export const AssistantText = memo(
 	function AssistantText(props: {
 		text: string;
+		messageId?: string;
 		images?: ImageContent[];
 		onPreviewImage: (image: ImageContent) => void;
 		onOpenExternal: (url: string) => void;
@@ -589,7 +558,7 @@ export const AssistantText = memo(
 					</div>
 				)}
 				{!props.isStreaming && shouldCollapseSettledText(cleanText.length) ? (
-					<SettledLongAnswer text={cleanText} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+					<SettledLongAnswer text={cleanText} messageId={props.messageId} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				) : (
 					<MarkdownStream answer text={cleanText} isStreaming={Boolean(props.isStreaming)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				)}
@@ -686,7 +655,7 @@ export const UserBubble = memo(function UserBubble(props: {
 	const editAreaRef = useRef<HTMLDivElement | null>(null);
 	// 长消息折叠（2026-08）：超过 8 行（line-clamp-8）折叠为预览，避免超长发送全量铺开；
 	// 溢出检测用 ResizeObserver 对比 scrollHeight/clientHeight，折叠态下才测量（展开态保持按钮可见）。
-	const [messageExpanded, setMessageExpanded] = useState(false);
+	const [messageExpanded = false, setMessageExpanded] = useReadingState("expanded", message.id);
 	const [messageOverflowing, setMessageOverflowing] = useState(false);
 	// 文件 chip 右键菜单：记录光标坐标（Radix 受控 dropdown 按不可见 Trigger 矩形定位）
 	const [fileChipMenu, setFileChipMenu] = useState<{ path: string; x: number; y: number } | null>(null);
@@ -868,7 +837,7 @@ export const UserBubble = memo(function UserBubble(props: {
 							<div key={index} className="group/img relative">
 								<MessageImage src={src} alt={t("app.imageAlt", { index: index + 1 })} className="size-16 max-h-40 cursor-pointer rounded-md border border-border object-cover transition-colors duration-fast hover:border-border-strong" onClick={() => props.onPreviewImage(img)} />
 								{/* 上传图片此前只有点击预览、无复制/保存入口（2026-10 用户反馈）；hover 动作条与生图卡片同规格 */}
-								<div className="absolute -top-2.5 right-0 z-10 opacity-0 transition-opacity duration-fast group-hover/img:opacity-100 focus-within:opacity-100" onClick={(event) => event.stopPropagation()}>
+								<div className="absolute -top-2 right-0 z-10 opacity-0 transition-opacity duration-fast group-hover/img:opacity-100 focus-within:opacity-100" onClick={(event) => event.stopPropagation()}>
 									<ImageActionButtons image={img} onRemove={props.onRemoveMessageImage && img.data ? () => props.onRemoveMessageImage?.(message, index) : undefined} />
 								</div>
 							</div>
@@ -1002,7 +971,7 @@ export const UserBubble = memo(function UserBubble(props: {
 						{messageExpanded && bubbleContent.length === 1 && typeof bubbleContent[0] === "string" ? plainReadingBlocks(bubbleContent[0]) : bubbleContent}
 					</div>
 					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度；收起过渡期间跟底收缩，结束无缝回右下角。 */}
-					{messageOverflowing && (
+					{(messageExpanded || messageOverflowing) && (
 						<div className={messageClampMotion.clamped ? "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1" : "relative mt-1 flex justify-end"}>
 							{/* 折叠态底部渐变提示还有内容；展开态不需要 */}
 							{messageClampMotion.clamped && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
@@ -1027,7 +996,7 @@ export const UserBubble = memo(function UserBubble(props: {
 				<div className="flex w-full min-w-0 flex-col gap-2 rounded-md border border-border-subtle bg-[color:color-mix(in_srgb,var(--color-accent)_3%,var(--color-bg-panel))] pl-2" ref={editAreaRef}>
 					<div className="flex items-center gap-1 text-xs font-medium text-[var(--color-accent)] before:content-['✎'] before:text-sm">{t("common.edit")}</div>
 					<Textarea
-						className="min-h-[100px] max-h-[400px] w-full resize-y rounded-sm border border-[var(--color-accent)] bg-bg-panel p-2 font-mono text-sm leading-relaxed text-text-primary outline-none focus:border-[var(--color-accent)] focus:shadow-[0_0_0_2px_var(--focus-ring)]"
+						className="min-h-[100px] max-h-[400px] w-full resize-y rounded-sm border border-[var(--color-accent)] bg-bg-panel p-2 font-mono text-sm leading-relaxed text-text-primary outline-none focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
 						value={editText}
 						onChange={(e) => setEditText(e.target.value)}
 						onKeyDown={(e) => {
@@ -1480,10 +1449,11 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 								setRailActiveId(item.id);
 								props.onJump(item.id);
 							}}
-							/* 刻度轴固定 30px 宽；min-h-0 抵消组件自带的演示高度 */
-							className="pointer-events-auto min-h-0 w-[30px] opacity-45 transition-opacity duration-base hover:opacity-100 focus-within:opacity-100"
-							railClassName="w-full content-center [&_[data-slot=preview-rail-item]]:w-full [&_[data-slot=preview-rail-item]]:justify-center"
-							previewContainerClassName="inset-y-0 right-7 left-auto w-64"
+							/* 刻度轴固定 28px 热区宽；min-h-0 抵消组件自带的演示高度。不再整体压 opacity-45，
+							   由刻度自身区分静默淡墨与活动主色，避免静止时活动项与普通项糊成一片灰。 */
+							className="pointer-events-auto min-h-0 w-7"
+							railClassName="w-full content-center [&_[data-slot=preview-rail-item]]:w-full"
+							previewContainerClassName="inset-y-0 right-8 left-auto w-64"
 							previewClassName="[&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-1 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"
 						/>
 					)}

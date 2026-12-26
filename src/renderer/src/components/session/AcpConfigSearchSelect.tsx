@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Lock } from "lucide-react";
 import { t } from "../../i18n";
+import { titlebarCollisionPadding } from "../../lib/titlebarInset";
 import { cn } from "../../lib/utils";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "../ui-shadcn/command";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui-shadcn/popover";
@@ -22,12 +23,18 @@ export function AcpConfigSearchSelect(props: { option: { id: string; name: strin
 	const [open, setOpen] = useState(false);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
-	// cmdk 用 defaultValue 选中当前项，但列表仍从顶部开始：打开时把选中行滚进视野，
-	// 否则几十个模型的列表里根本看不到「现在用的是哪个」。
+	// cmdk 用 defaultValue 选中当前项，但列表仍从顶部开始：打开时只滚动列表容器自身把选中行居中，
+	// 避免 scrollIntoView 连带滚偏外层视口。
 	useEffect(() => {
 		if (!open) return;
 		const frame = window.requestAnimationFrame(() => {
-			listRef.current?.querySelector<HTMLElement>('[data-selected="true"]')?.scrollIntoView({ block: "center" });
+			const list = listRef.current;
+			const selected = list?.querySelector<HTMLElement>('[data-selected="true"]');
+			if (!list || !selected) return;
+			const listRect = list.getBoundingClientRect();
+			const selectedRect = selected.getBoundingClientRect();
+			const targetTop = list.scrollTop + (selectedRect.top - listRect.top) - (listRect.height - selectedRect.height) / 2;
+			list.scrollTop = Math.max(0, targetTop);
 		});
 		return () => window.cancelAnimationFrame(frame);
 	}, [open]);
@@ -36,6 +43,7 @@ export function AcpConfigSearchSelect(props: { option: { id: string; name: strin
 	const currentValue = props.select.values.find((value) => value.value === props.select.value);
 	const locked = props.option.lockedReason;
 	const title = `${props.option.name}: ${props.select.label}${currentValue?.description ? ` — ${currentValue.description}` : ""}${props.option.description ? ` — ${props.option.description}` : ""}${locked === undefined ? "" : ` — ${locked}`}`;
+	const titlebarTop = titlebarCollisionPadding()?.top ?? 0;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
@@ -53,7 +61,7 @@ export function AcpConfigSearchSelect(props: { option: { id: string; name: strin
 					{locked === undefined ? null : <Lock size={12} strokeWidth={1.8} className="shrink-0 text-muted-foreground" aria-hidden="true" />}
 				</button>
 			</PopoverTrigger>
-			<PopoverContent align="start" side="top" className="w-[min(360px,calc(100vw-24px))] p-0">
+			<PopoverContent align="start" side="top" sideOffset={6} collisionPadding={{ top: titlebarTop + 8, right: 8, bottom: 8, left: 8 }} className="w-[min(360px,calc(100vw-var(--space-6)))] overflow-hidden p-0">
 				<Command
 					defaultValue={props.select.value || undefined}
 					filter={(itemValue, search) => {
@@ -66,30 +74,30 @@ export function AcpConfigSearchSelect(props: { option: { id: string; name: strin
 					className="rounded-none"
 				>
 					<CommandInput placeholder={t("app.modelPickerSearch")} autoFocus />
-					<div ref={listRef}>
-						<CommandList className="max-h-[min(320px,50vh)]">
-							<CommandEmpty>{t("app.modelPickerEmpty")}</CommandEmpty>
-							{props.select.values.map((value) => (
-								<CommandItem
-									key={value.value}
-									value={value.value}
-									keywords={value.description ? [value.name, value.description] : [value.name]}
-									onSelect={() => {
-										// 再点当前项等价于「保持不变」：不发 IPC（与 Radix Select 分支同口径）。
-										if (value.value !== props.select.value) props.onPick(value.value);
-										setOpen(false);
-									}}
-								>
-									<Check className={cn("size-4 shrink-0", value.value === props.select.value ? "opacity-100" : "opacity-0")} aria-hidden="true" />
-									<span className="flex min-w-0 flex-1 flex-col" title={value.description ? `${value.name} — ${value.description}` : value.name}>
-										<span className="truncate">{value.name}</span>
-										{value.description ? <span className="truncate text-micro text-muted-foreground">{value.description}</span> : null}
-									</span>
-									<AcpModelRateBadge rate={value.rate} />
-								</CommandItem>
-							))}
-						</CommandList>
-					</div>
+					{/* Portal 到 body 不在 .wechat-shell 子树内，禁止借用 --drawer-width（会 IACVT 退化为 max-height:none 导致撑破视口且无法滚动）；
+					    同时受 --radix-popover-content-available-height 约束，矮窗口/高输入框下也不顶出屏幕顶部。 */}
+					<CommandList ref={listRef} className="max-h-[min(360px,50vh,max(96px,calc(var(--radix-popover-content-available-height,50vh)-3rem)))] overscroll-contain p-1">
+						<CommandEmpty>{t("app.modelPickerEmpty")}</CommandEmpty>
+						{props.select.values.map((value) => (
+							<CommandItem
+								key={value.value}
+								value={value.value}
+								keywords={value.description ? [value.name, value.description] : [value.name]}
+								onSelect={() => {
+									// 再点当前项等价于「保持不变」：不发 IPC（与 Radix Select 分支同口径）。
+									if (value.value !== props.select.value) props.onPick(value.value);
+									setOpen(false);
+								}}
+							>
+								<Check className={cn("size-4 shrink-0", value.value === props.select.value ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+								<span className="flex min-w-0 flex-1 flex-col" title={value.description ? `${value.name} — ${value.description}` : value.name}>
+									<span className="truncate">{value.name}</span>
+									{value.description ? <span className="truncate text-micro text-muted-foreground">{value.description}</span> : null}
+								</span>
+								<AcpModelRateBadge rate={value.rate} />
+							</CommandItem>
+						))}
+					</CommandList>
 				</Command>
 			</PopoverContent>
 		</Popover>

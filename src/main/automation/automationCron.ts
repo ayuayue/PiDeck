@@ -110,7 +110,11 @@ function parseField(source: string, definition: FieldDefinition): AutomationCron
 		const [base, rawStep, ...extra] = segment.split("/");
 		if (extra.length > 0) throw new Error(`Cron ${definition.name} has an invalid step`);
 		const step = rawStep === undefined ? 1 : parseNumber(rawStep, 1, definition.max - definition.min + 1, definition.name);
-		const [start, end] = parseRange(base, definition);
+		const [start, rangeEnd] = parseRange(base, definition);
+		// "5/15" means "from 5, every 15": the range is open-ended, not the single value 5.
+		// A normalized field (day of week) stops before its alias, so 7 does not add an extra Sunday.
+		const openEnded = rawStep !== undefined && /^\d+$/.test(base);
+		const end = openEnded ? Math.max(start, definition.normalize ? definition.max - 1 : definition.max) : rangeEnd;
 		for (let value = start; value <= end; value += step) {
 			values.add(definition.normalize?.(value) ?? value);
 		}

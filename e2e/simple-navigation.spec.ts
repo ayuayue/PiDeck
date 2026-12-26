@@ -45,7 +45,7 @@ fixture("simple layout: right file tabs, expand/restore, switch modes without re
 	await editor.evaluate((element) => {
 		element.setAttribute("data-instance-proof", "original");
 	});
-	const ratio = async () => window.locator(".workbench-session-pane").evaluate((element) => element.getBoundingClientRect().width / element.closest(".workbench-stage-split")!.getBoundingClientRect().width);
+	const ratio = async () => window.locator(".workbench-stage-split > [data-panel] > .workbench-session-pane").evaluate((element) => element.getBoundingClientRect().width / element.closest(".workbench-stage-split")!.getBoundingClientRect().width);
 	await expect.poll(ratio).toBeGreaterThan(0.35);
 	await window.getByRole("button", { name: "占满中间栏", exact: true }).click();
 	await expect.poll(ratio).toBeLessThan(0.05);

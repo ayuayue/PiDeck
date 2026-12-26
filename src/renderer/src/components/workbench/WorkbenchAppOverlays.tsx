@@ -21,7 +21,6 @@ import { HostPluginPanelHost } from "../plugins/HostPluginPanelHost";
 import { SelectionToolHost } from "../selectionTool/SelectionToolHost";
 import { SessionProxyDialog } from "../session/SessionProxyDialog";
 import { RemoteProjectEnrollDialog } from "../sidebar/RemoteProjectEnrollDialog";
-import { ConnectedWorkbenchDialog } from "./ConnectedWorkbenchDialog";
 import { WslProjectPickerDialog } from "../sidebar/WslProjectPickerDialog";
 import { NoticeHistoryDialog } from "../ui-shadcn/notice-history-dialog";
 import { ExternalEditorOverlay } from "../workspace/ExternalEditorOverlay";
@@ -112,6 +111,8 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 		setKimiWorkImportProject,
 		minimaxImportProject,
 		setMinimaxImportProject,
+		doubaoWorkImportProject,
+		setDoubaoWorkImportProject,
 		codexImportController,
 		claudeImportController,
 		qoderImportController,
@@ -123,6 +124,7 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 		kimiImportController,
 		kimiWorkImportController,
 		minimaxImportController,
+		doubaoWorkImportController,
 	} = importFlow;
 	const { project: directoryImportProject, setProject: setDirectoryImportProject, controller: directoryImportController } = directoryImport;
 	const { overlays, handleFeedbackCreateSession, previewImage, setPreviewImage, externalPathOpenDialog, proxyDialogSessionId, setProxyDialogSessionId, activeProject, currentSessionId, handleAgentSendToSession, editorsOpen, externalEditors, editorsAnchor, editorsTargetPath, workspace } = session;
@@ -275,11 +277,9 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 			{kimiImportProject && <ImportOverlayHost kind="kimi" project={kimiImportProject} controller={kimiImportController} onClose={() => setKimiImportProject(null)} />}
 			{kimiWorkImportProject && <ImportOverlayHost kind="kimiwork" project={kimiWorkImportProject} controller={kimiWorkImportController} onClose={() => setKimiWorkImportProject(null)} />}
 			{minimaxImportProject && <ImportOverlayHost kind="minimax" project={minimaxImportProject} controller={minimaxImportController} onClose={() => setMinimaxImportProject(null)} />}
+			{doubaoWorkImportProject && <ImportOverlayHost kind="doubaowork" project={doubaoWorkImportProject} controller={doubaoWorkImportController} onClose={() => setDoubaoWorkImportProject(null)} />}
 			{directoryImportProject && <ImportOverlayHost kind="directory" project={directoryImportProject} controller={directoryImportController} onClose={() => setDirectoryImportProject(null)} />}
 			<AcpImportModal showToast={events.showToast} />
-
-			{/* 连接工作台：本机/远程只读浏览选择器；全应用唯一挂载点，不写入本地选中态。 */}
-			<ConnectedWorkbenchDialog onSwitchProject={selectProjectCommand} onSwitchSession={selectSessionCommand} />
 
 			{/* 划词工具：全局唯一挂载点（划选浮出按钮 + 原地工具栏） */}
 			<SelectionToolHost onSendToSession={handleAgentSendToSession} />
@@ -296,6 +296,7 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 				editors={externalEditors}
 				anchor={editorsAnchor}
 				projectPath={editorsTargetPath}
+				targetKind={workspace.externalEditorsTargetKind}
 				onClose={() => workspace.closeExternalEditorChooser()}
 				onOpenProject={(editor, path) => workspace.openProjectInExternalEditor(editor)}
 				onError={(error) => showToast(t("app.openEditorFailed", { error: String(error) }), 3000)}

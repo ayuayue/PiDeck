@@ -2,7 +2,9 @@ import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { openConfigPane } from "./open-session";
+import { makeSeedProject, openConfigPane } from "./open-session";
+
+test.use({ seedProjects: [makeSeedProject("VisualTour")] });
 
 /**
  * 视觉巡检（#115 U5 收口后）：对启动页与各主要页面截图，
@@ -68,7 +70,8 @@ test("visual tour: light + dark", async ({ window }) => {
 
 	// ── 亮色 ──
 	await shot(window, "01-workbench-light");
-	await openContextMenu(window, ".project-group", "02-menu-project-light");
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	await openContextMenu(window, ".project-group > .conversation", "02-menu-project-light");
 	// 会话右键（真实会话列表来自 ~/.pi，可能没有；有则截）
 	const sessionRow = window.locator(".session-card, .session-row, [class*='session-item']").first();
 	if (await sessionRow.count()) {
@@ -87,7 +90,7 @@ test("visual tour: light + dark", async ({ window }) => {
 	await window.waitForTimeout(300);
 	await shot(window, "06-settings-storage-light");
 	// Select 展开
-	const trigger = modal.locator("[data-slot='select-trigger']").first();
+	const trigger = modal.locator("[data-slot='select-trigger']:visible").first();
 	if (await trigger.count()) {
 		await trigger.click();
 		await window.waitForTimeout(400);
@@ -98,8 +101,7 @@ test("visual tour: light + dark", async ({ window }) => {
 
 	// ConfigModal：模型 / 认证
 	await dismissOverlays(window);
-	await openConfigPane(window);
-	const config = window.locator(".config-modal");
+	const config = await openConfigPane(window);
 	await expect(config).toBeVisible({ timeout: 5000 });
 	await window.waitForTimeout(500);
 	await shot(window, "08-config-models-light");
@@ -134,7 +136,8 @@ test("visual tour: light + dark", async ({ window }) => {
 	});
 	await window.waitForTimeout(400);
 	await shot(window, "20-workbench-dark");
-	await openContextMenu(window, ".project-group", "21-menu-project-dark");
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	await openContextMenu(window, ".project-group > .conversation", "21-menu-project-dark");
 	const modal2 = await openSettings(window);
 	await shot(window, "22-settings-common-dark");
 	await closeSettings(window);

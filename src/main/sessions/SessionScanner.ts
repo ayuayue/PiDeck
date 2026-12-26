@@ -23,11 +23,8 @@ import {
 	inferSessionTitleFromLines,
 	isCopiedParentSessionInfo,
 	isLegacySessionNameEntry,
-	isLegacySessionNameLine,
 	isSessionScanLine,
 	readForkHistoryBoundary,
-	stripLegacySessionNameLine,
-	tryRestorePathGluedHeader,
 	type ForkHistoryBoundary,
 	type SessionScanLine,
 	type SessionScanMessage,
@@ -45,6 +42,7 @@ import { WslFileVersionBatch } from "./scanner/wslFileStatBatch";
 import { hasSessionHeader, isSessionFile, listPathSummary, optionalString, readLocalFileHead, readLocalFilePrefix, readLocalFileSuffix, readSessionSummary, type SessionSummaryReadHost } from "./scanner/sessionSummaryRead";
 import { FIRST_MESSAGE_TITLE_MAX_BYTES, inferFirstMessageTitle, inferSessionNameAndValidity, inferSessionNameFromFile, probeTintinwebSubagentParent, readArchivedSubagentReference, type SessionTitleProbeHost } from "./scanner/sessionTitleProbe";
 import { findSessionsRootForFile, forkParentCandidates, inferProjectPathFromFile, isSameProject, isUnderProjectSessionDir, looksLikeNestedSessionPath, normalizeSessionPath, sessionPathToken, type SessionScanRootsHost } from "./scanner/sessionPathDerivation";
+import { appendNativeOmpRoot, existingOmpSessionRoot, repairedSessionHeader } from "./scanner/ompSessionRoots";
 
 type SessionScannerCopyKey = Extract<MainProcessTranslationKey, "session.untitled" | "session.emptyPreview" | "session.copyTitle" | "session.fileTooLargeForWholeRead" | "session.deleteFileBusy">;
 
@@ -71,24 +69,10 @@ function errorCodeOf(error: unknown): string | undefined {
 	return typeof code === "string" ? code : undefined;
 }
 
-/**
- * 在文本片段（通常是文件头 4KB）中探测旧版私有 sessionName 行。
- * 只对可解析的行判定；片段末尾可能截断行，解析失败时保守跳过（不影响判定）。
- */
-function hasLegacySessionNameLine(text: string): boolean {
-	for (const line of text.split(/\r?\n/)) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-		if (isLegacySessionNameLine(trimmed)) return true;
-		// 遇到首条非私有行即可停止：私有行只可能出现在头部（旧版前置插入），
-		// 首条正常记录之后的区域无需继续探测。
-		return false;
-	}
-	return false;
-}
-
 export class SessionScanner {
 	private readonly root = join(app.getPath("home"), ".pi", "agent", "sessions");
+	/** oh-my-pi 把会话写在 ~/.omp/agent/sessions，编码规则与 pi 相同。只在目录存在时并入扫描根。 */
+	private readonly ompRoot = join(app.getPath("home"), ".omp", "agent", "sessions");
 	private readonly codexRoot = join(app.getPath("home"), ".codex", "sessions");
 	/** WSL 配置由主进程统一解析；内部保留 home 字段以维持扫描代码的单一 Linux 路径语义。 */
 	private wslConfig: { distro: string; user: string; home: string } | null = null;
@@ -215,6 +199,14 @@ export class SessionScanner {
 		return this.wslConfig ? this.wslSessionsDir : this.root;
 	}
 
+	private nativeSessionRoots(): string[] {
+		return [this.root, existingOmpSessionRoot(this.ompRoot)].filter((root): root is string => Boolean(root));
+	}
+
+	private appendOmpRoot(roots: string[]): void {
+		appendNativeOmpRoot(roots, { wsl: Boolean(this.wslConfig), piRoot: this.root, ompRoot: this.ompRoot, normalize: (path) => this.normalize(path) });
+	}
+
 	/**
 	 * 跨会话全文搜索（session-index sidecar）的**全局**扫描根：全局默认根 + 全局
 	 * settings 的 sessionDir（若存在）。项目级 .pi/settings.json 的 sessionDir 不在这里，
@@ -225,6 +217,7 @@ export class SessionScanner {
 	async resolveGlobalSearchRoots(): Promise<string[]> {
 		if (this.wslConfig) return [];
 		const roots = [this.defaultSessionsRoot];
+		this.appendOmpRoot(roots);
 		// 全局 settings：~/.pi/agent/settings.json（与 resolveConfiguredSessionDir 的全局分支同源）
 		const globalSettingsPath = join(dirname(this.root), "settings.json");
 		const globalRaw = await this.readSessionDirSettingLocal(globalSettingsPath);
@@ -623,6 +616,7 @@ export class SessionScanner {
 	 */
 	private async resolveScanRoots(hostProjectPath?: string, runtimeProjectPath?: string): Promise<string[]> {
 		const roots: string[] = [this.defaultSessionsRoot];
+		this.appendOmpRoot(roots);
 		if (!hostProjectPath || !runtimeProjectPath) return roots;
 
 		const configured = await this.resolveConfiguredSessionDir(hostProjectPath, runtimeProjectPath);
@@ -788,17 +782,13 @@ export class SessionScanner {
 		const hostPath = this.hostPathFor(filePath);
 		const head = await this.readFileHeadNative(hostPath, 4096);
 
-		const restoredFirstLine = tryRestorePathGluedHeader(head);
-		if (restoredFirstLine === null && !hasLegacySessionNameLine(head)) return false;
-
 		const target = await realpath(hostPath);
 		await this.assertInMemoryReadSafe(target);
 		// 与原先的就地修复一样要求目标可写，但在替换前只读取原始字节。
 		const original = await readFile(target, { flag: "r+" });
 		if (original.subarray(0, 4096).toString("utf8") !== head) throw new Error("Session header changed during repair");
-		const raw = original.toString("utf8");
-		const output = restoredFirstLine === null ? stripLegacySessionNameLine(raw) : raw.replace(/^[^\n]*/, () => restoredFirstLine);
-		if (output === raw) return false;
+		const output = repairedSessionHeader(original.toString("utf8"), head);
+		if (!output) return false;
 
 		// 私有临时目录与会话同卷；完整写入后才替换，提交前复查原文件以保留并发追加。
 		const staging = await mkdtemp(join(dirname(target), ".pideck-repair-"));
@@ -957,11 +947,16 @@ export class SessionScanner {
 		return [this.defaultSessionsRoot];
 	}
 
+	/** oh-my-pi 会话根。目录不存在时返回 undefined，导入菜单据此隐藏入口。 */
+	ompSessionsRoot(): string | undefined {
+		return existingOmpSessionRoot(this.ompRoot);
+	}
+
 	/** 列出当前环境全部已归档会话（摘要从 JSONL 的 cwd 取 projectPath；原路径供恢复索引） */
 	async listArchived(): Promise<ArchivedPiSession[]> {
 		// 归档目录可能分布在任意扫描根下（默认全局根 + 项目 sessionDir），
 		// 用最近一次 list() 记录的扫描根集合遍历；未扫描过时退回默认根。
-		const roots = this.activeScanRoots.length > 0 ? this.activeScanRoots : this.wslConfig ? [this.wslSessionsDir] : [this.root];
+		const roots = this.activeScanRoots.length > 0 ? this.activeScanRoots : this.wslConfig ? [this.wslSessionsDir] : this.nativeSessionRoots();
 		// 归档索引一次读齐（archivedPath → originalPath），避免逐文件反查重复读盘。
 		const index = await this.readArchiveIndex(Boolean(this.wslConfig)).catch(() => ({}) as Record<string, string>);
 		const results: ArchivedPiSession[] = [];
@@ -1035,7 +1030,7 @@ export class SessionScanner {
 
 	/** 读归档索引（JSON：{ archivedPath: originalPath }） */
 	private async readArchiveIndex(wsl: boolean): Promise<Record<string, string>> {
-		const roots = wsl ? [this.wslSessionsDir] : [this.root];
+		const roots = wsl ? [this.wslSessionsDir] : this.nativeSessionRoots();
 		const merged: Record<string, string> = {};
 		for (const root of roots) {
 			const indexPath = this.joinRuntimePath(root, SessionScanner.ARCHIVE_DIR_NAME, SessionScanner.ARCHIVE_INDEX_NAME);

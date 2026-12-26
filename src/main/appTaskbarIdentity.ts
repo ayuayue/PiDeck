@@ -48,6 +48,14 @@ const SHORTCUT_SCAN_MAX_DEPTH = 4;
 /** 本进程生效的 AUMID；未登记前同步视为不适用并跳过。 */
 let registeredAumid: string | null = null;
 
+// 复用启动时的快捷方式扫描，不在弹通知时同步扫描开始菜单。未确认归属前保留协议激活。
+let ownsShortcutIdentity = false;
+
+/** Dev 与裸 Electron 共用 AUMID；只有快捷方式明确、无冲突时才允许直接激活。 */
+export function ownsTaskbarShortcutIdentity(): boolean {
+	return ownsShortcutIdentity;
+}
+
 /** 上一次已同步的签名，避免同一次启动里重复落盘与重写快捷方式。 */
 let lastAppliedSignature: string | null = null;
 
@@ -65,6 +73,7 @@ export function resolveAppUserModelId(input: { isDevBuild: boolean; devUserDataD
 /** 启动时在 app.setAppUserModelId 同一处登记进程身份；只登记一次，运行期不变。 */
 export function registerTaskbarIdentityAumid(aumid: string): void {
 	registeredAumid = aumid;
+	ownsShortcutIdentity = false;
 	lastAppliedSignature = null;
 }
 
@@ -215,12 +224,19 @@ function removeStaleTaskbarLogoIcos(currentPath: string): void {
 function updateOwnShortcutIcons(input: { aumid: string; iconPath: string; resolved: LogoStyle }): { matched: number; failed: number } {
 	let matched = 0;
 	let failed = 0;
-	for (const file of listShortcutFiles(taskbarShortcutDirCandidates())) {
+	let owned = false;
+	let conflict = false;
+	const files = listShortcutFiles(taskbarShortcutDirCandidates());
+	for (const file of files) {
 		let details: ShortcutDetails;
 		try {
 			details = shell.readShortcutLink(file);
 		} catch {
 			continue; // 损坏/非法的 .lnk：跳过，不影响其余条目
+		}
+		if (details.appUserModelId?.trim().toLowerCase() === input.aumid.toLowerCase()) {
+			if (sameWindowsPath(details.target, process.execPath)) owned = true;
+			else conflict = true;
 		}
 		const next = planShortcutIconUpdate({ details, execPath: process.execPath, aumid: input.aumid, iconPath: input.iconPath });
 		if (!next) {
@@ -236,6 +252,7 @@ function updateOwnShortcutIcons(input: { aumid: string; iconPath: string; resolv
 			void getAppLogger()?.warn("app-logo", "Failed to update taskbar shortcut icon", { file, resolved: input.resolved, error: error instanceof Error ? error.message : String(error) });
 		}
 	}
+	ownsShortcutIdentity = owned && !conflict && files.length < SHORTCUT_SCAN_LIMIT;
 	// 一条自己的快捷方式都没有（win-unpacked 直接跑、用户没建过快捷方式）：任务栏图标退回 exe/窗口图标，
 	// 给一行日志，免得下次又从头查一遍「为什么任务栏不是我的 logo」
 	if (matched === 0) void getAppLogger()?.info("app-logo", "No start menu shortcut owned by this app; taskbar icon falls back to the exe and window icon", { aumid: input.aumid });

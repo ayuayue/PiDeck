@@ -24,7 +24,7 @@ export type StoreSearchBarProps = {
 	onSearch?: () => void;
 	/** 搜索按钮禁用条件（如空输入 / 加载中）。 */
 	searchDisabled?: boolean;
-	/** 搜索进行中：输入框禁用 + 按钮转 spinner。 */
+	/** 搜索进行中：保持输入可编辑，仅右侧按钮变为 spinner。 */
 	searching?: boolean;
 	/** 热门搜索建议 chips（可选）。 */
 	suggestions?: string[];
@@ -39,13 +39,12 @@ export const StoreSearchBar = forwardRef<HTMLInputElement, StoreSearchBarProps>(
 		<div className={cn("flex min-w-0 flex-col gap-2", className)}>
 			<div className="flex min-w-0 items-center gap-2">
 				{/* beui input 胶囊搜索框：h-9 对齐应用控件节奏（官方默认 h-11 偏大）；
-					    disabled/autoFocus/onKeyDown 均透传，受控值走 value+onChange。 */}
+					    搜索期间不失焦，autoFocus/onKeyDown 均透传，受控值走 value+onChange。 */}
 				<MotionInput
 					ref={ref}
 					value={value}
 					onChange={onChange}
 					placeholder={placeholder}
-					disabled={searching}
 					autoFocus={autoFocus}
 					onKeyDown={onKeyDown}
 					leftIcon={<Search />}

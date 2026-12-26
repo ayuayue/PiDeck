@@ -26,13 +26,23 @@ function isCjkChar(code: number): boolean {
  */
 export function estimateTokensFromText(text: string): number {
 	if (!text) return 0;
+	// 回合结束统计工具输出时，代码/日志常有数 MiB。低于首个 CJK 区间的字符
+	// 都是单码元、同一权重，跳过整段前缀，避免逐字符创建字符串。
+	const start = text.search(/[\u1100-\uffff]/);
+	if (start < 0) return Math.ceil(text.length / 4);
 	let cjk = 0;
-	let other = 0;
-	for (const ch of text) {
-		if (isCjkChar(ch.codePointAt(0) ?? 0)) cjk++;
-		else other++;
+	let count = text.length;
+	for (let i = start; i < text.length; i++) {
+		const code = text.codePointAt(i) ?? 0;
+		if (code < 0x1100) continue;
+		if (isCjkChar(code)) cjk++;
+		else if (code > 0xffff) {
+			// 补充平面字符（如 emoji）占两个码元，但沿用原来 for…of 的单码点计数。
+			count--;
+			i++;
+		}
 	}
-	return Math.ceil(cjk / 1.5 + other / 4);
+	return Math.ceil(cjk / 1.5 + (count - cjk) / 4);
 }
 
 /**

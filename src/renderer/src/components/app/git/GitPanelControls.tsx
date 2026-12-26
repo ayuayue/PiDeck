@@ -10,7 +10,7 @@ export function PaneHeader(props: { id: string; title: string; count?: number; o
 			{/* 标题不参与压缩：「源代码管理图」等固定文案必须完整可见，不能被右侧筛选挤成「源…」。 */}
 			<button
 				type="button"
-				className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-medium text-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent active:scale-[0.98]"
+				className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 py-0 text-left text-control font-semibold text-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent active:scale-[0.98]"
 				aria-expanded={props.open}
 				aria-controls={`git-pane-${props.id}`}
 				onClick={props.onToggle}
@@ -70,7 +70,7 @@ export function GitCompactFilter(props: { value: string; options: { value: strin
 					<span className="min-w-0 truncate">{selected?.label ?? props.value}</span>
 				</SelectValue>
 			</SelectTrigger>
-			<SelectContent position="popper" align="end" className="max-w-[min(20rem,calc(100vw-16px))]">
+			<SelectContent position="popper" align="end" className="max-w-[min(20rem,calc(100vw-var(--space-4)))]">
 				{props.options.map((option) => (
 					<SelectItem key={option.value || EMPTY_FILTER_VALUE} value={toSelectValue(option.value)}>
 						<span className="min-w-0 [overflow-wrap:anywhere]">{option.label}</span>

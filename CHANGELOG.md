@@ -1,3 +1,56 @@
+## v0.15.0 (2026-12-25)
+
+PiDeck 0.15.0 adds a session overview panel, built-in browser element annotations, quick actions for modified chat files, model vendor icons and a thinking-effort slider, selection side chat, Lite mode, and omp and DoubaoWork support, while making long-session scrolling, image loading, ACP reliability, mobile reconnects, Git rollback safety, and model configuration more reliable.
+
+### 🚀 New Features
+- **Phone connections** — Unify the phone pairing entry, keep saved connection records, and add the browser web endpoint.
+- **Session overview panel** — Add and default the right drawer to an Overview tab aggregating the workspace folder, session file path, context and session tools, to-dos, subagents, and background commands, with folder copy/open and expandable full lists.
+- **Built-in browser element annotations and local HTML** — Open local HTML files in the built-in browser and annotate page elements with dual-action pills and numbered badges synced live with composer quotes, with fixes for overlay occlusion, fullscreen re-anchoring, high-DPI screenshot cropping, and post-quote caret/chip sync.
+- **Locate and open modified chat files** — Add Reveal in Folder, Open With external editor, and Copy Path actions to modified-file chips and diff/preview headers, keeping remote projects to Copy Path while enforcing project path and file boundaries.
+- **Model vendor icons and thinking-effort slider** — Show icons for 41 model vendors in the model picker, composer model button, and settings model lists, switching between color marks and monochrome masks for light and dark themes. The thinking-level popover becomes an effort slider with drag, wheel, keyboard, and tick-click control, five-tier colors, landing effects, and an apex dot-matrix flow, while respecting reduced-motion preferences.
+- **Selection side chat** — Ask about selected messages or code in a middle-pane chat, with draft reuse, tabs, promotion to a full session, and incremental Q&A handoff back to the main composer.
+- **Lite mode** — Disable standby pooling, predictions, automatic titles, announcements, and nonessential surfaces; release idle sessions after one minute and restore prior settings when disabled.
+- **omp support** — Run omp through Pi compatibility, discover its ACP executable, and import omp sessions from the project menu.
+- **DoubaoWork import** — Import `assignment.md` and `trajectory.jsonl` sessions, including user requests and tool activity, with per-workspace filtering.
+- **ACP and MCP additions** — Persist per-session and per-tool ACP safety policies across restarts, and add HealthVietnam, Taskade, Mint, battle.training, QuestionPunk, and OpenAgentForum remote MCP presets.
+
+### ✨ Improvements
+- **pi 1.11 model compatibility** — Support image and classifier model entries, overrides, and image output costs without mixing non-chat entries into chat model selection. Pi CLI remains separately installed.
+- **Drafts and navigation** — Preserve composer drafts across restarts, remember settings scroll positions, and remove tab-transition ghosts and swallowed double-clicks.
+- **Immediate send feedback and status alignment** — Show the assistant reply header with the current backend mark and time immediately on send, unify opening loading animations across replies, history reads, and ACP activation recovery, settle retry status cards on the first frame, and align the responding status row optically with cards and the composer.
+- **Timeline and Markdown** — Add smoother collapse, expand, and streaming motion, use compositor clip-in for process actions to avoid image preview misalignment, stabilize CJK bold formatting, improve ACP thinking and execute rendering, and unify execution summaries and tool counts.
+- **Prompt enhancement** — Anchor the default enhancement template to the user’s original wording and append that wording verbatim.
+- **Legacy Word preview** — Preview legacy `.doc` files read-only inside PiDeck; selection actions now include Copy.
+- **Performance** — Parse long histories in batches, reduce duplicate updates and token estimates, and enable V8 memory optimizations for local Pi RPC. Text-only sessions no longer preload vision request dependencies; automatic-learning indexing and memory writes move to a Worker, and resource, skill, prompt, extension, Git ref, and DSH cloud-sync scans run asynchronously to avoid blocking the main process.
+- **Workspace controls** — Add Winc editor support, Winc and OpenIDEA icons, multi-pass background external-editor detection, and window foregrounding after launching Winc; refine outline rail pill styling, idle-session status dots, the terminal dock, model list, and prompt store, and add accessible labels to quick message inputs.
+- **Brand and system integration** — Introduce the PD identity across platforms and migrate old defaults; Windows notifications no longer block the main thread and return to sessions faster.
+
+### 🐛 Fixes
+- **Missing streams after edit-and-resend** — Buffer runtime events during fork and rebind, replay them after binding, and prevent stale disk pages from replacing live streams.
+- **Long-session scrolling and paging** — Fix short-history whitespace, paging jumps, extra visible drift or >16 MiB aborts during continuous paging, and jumps, blank groups, or duplicated replies after upward scrolling, marker jumps, or tab switches, and highlight short trailing turns at the bottom of the outline rail.
+- **Tool groups and process folding** — Reset nested tool details only when a middle tool group is explicitly collapsed and reopened, without affecting neighboring groups; completed turns can auto-collapse while manual reopening is respected.
+- **Messages lost immediately after Stop** — Correct abort races, steering behavior, queue ordering, and send-lock state, with feedback while tools finish stopping.
+- **Timed-out question cards losing answers** — Extend the fallback timeout while the user is actively answering.
+- **Image loading and data URL prefixes** — Fix duplicated data URL prefixes and broken or stuck lazy-loaded images.
+- **Wayland window minimize and maximize** — Skip window zoom animations under native Wayland and invoke native minimize/maximize directly to prevent sizing glitches.
+- **ACP session reliability and model picker** — Disable short idle watchdogs by default across ACP tools in favor of rolling turn timeouts; fix false interruption errors on immediate queued sends after stopping, runaway Portal heights in the ACP model dropdown, and process cleanup by binding Windows ACP process trees to kill-on-close Job objects and awaiting Pi capability-probe shutdown.
+- **Unsafe rewind and checkpoints** — Preserve later commits, create real pre-restore backups, and reject incomplete checkpoints when `git status` fails.
+- **Dangerous Git history deletion** — Validate branch and merge ancestry and automatically roll back conflicts.
+- **Unauthenticated Web exposure** — Block cross-site requests, DNS rebinding, and unauthenticated public tunnels.
+- **Doubao speech recognition** — Support the new resource ID and endpoint, retain legacy configurations, and distinguish authorization errors from network failures.
+- **Manual automations becoming scheduled** — Preserve manual-only triggers unless the user explicitly selects Cron.
+- **Automation cron steps** — Single start values with steps such as `0/15 * * * *` and `5/15 * * * *` now run from that value to the end of the field; `5`, `*/15`, and `10-40/15` keep their previous behavior.
+- **Mobile and Web history** — Deduplicate reconnected replies, preserve reading position, prefer LAN, and handle QR pairing failures without crashing.
+- **Feishu and WeChat replies** — Still return the last reply after the message window is replaced at the end of a run instead of an empty message.
+- **ACP usage polling** — Avoid redundant spawns and implicit agy updates, and correct Windows executable arguments and console behavior.
+- **Session status regressions** — Restore long image-generation histories, refresh standby models, align the responding status row, restore settings after Lite mode, and improve subagent and tool status reporting.
+- **DSH sessions and credentials** — Honor the DSH backend selected before the first message, preserve generated titles on session restart, and stop reporting saved keys as missing.
+- **Bundled extension backup and exit diagnostics** — Replace `fs.cpSync` in `pi-deck-trash-guard` with a pure-JS recursive copy to avoid native crashes on Windows non-ASCII paths; distinguish Pi runtime crashes from RPC startup failures and include hex exit codes on Windows failures.
+
+Thanks to **ayuayue**, **15066212pp**, **lamugu**, **bfzha**, **CMSMortal-chen**, **magpie-san**, **ZedingZhang**, **Crystalpiny**, **xfurqan0**, **carrabre**, **johnxie**, **imssurya**, **bergvictor**, **livejake**, **devtino2605**, **zujianzhao4-coder** and **and910805** for contributing to this release.
+
+Thanks also to **橘子** and **微时** for providing model services.
+
 ## v0.14.6 (2026-12-18)
 
 PiDeck 0.14.6 connects phones through an optional official relay, keeps connection history, and uses the local network when the phone and desktop are on the same LAN.

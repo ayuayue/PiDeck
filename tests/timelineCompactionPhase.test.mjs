@@ -47,8 +47,18 @@ test("context compaction keeps the runtime busy but closes the preceding model t
 	);
 });
 
-test("timeline uses turn activity for folding while retaining the compression status", () => {
+test("timeline folds completed turns and composer owns the compression indicator", async () => {
+	const { resolveActivityIndicatorPlacement } = await import("../src/renderer/src/components/session/timeline/activityIndicatorPlacement.ts");
+	// 手动压缩先于 running 到达时，仍应显示在输入区，结束后立即撤下。
+	for (const isCompacting of [true, false]) {
+		const activity = deriveTimelineRunActivity({ isRuntimeBusy: false, isCompacting });
+		assert.equal(activity.isTurnRunning, false);
+		assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: activity.isRuntimeBusy }), isCompacting ? "composer" : undefined);
+	}
 	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+	const responding = readFileSync("src/renderer/src/components/session/SessionRespondingIndicator.tsx", "utf8");
+	const sessionView = readFileSync("src/renderer/src/components/session/SessionView.tsx", "utf8");
+	const startSurface = readFileSync("src/renderer/src/components/session/SessionStartSurface.tsx", "utf8");
 	const cards = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
 	const turnRow = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
 	const agentManager = agentManagerSource;
@@ -58,7 +68,13 @@ test("timeline uses turn activity for folding while retaining the compression st
 	// 判定，compaction 阶段（isTurnRunning=false）不把已完成的回答当 live。
 	assert.match(timeline, /isRunStreaming = isTurnRunning && item\.id === lastDisplayedItemId/);
 	assert.match(timeline, /isRuntimeBusy=\{isRuntimeBusy\}/);
-	assert.match(timeline, /isCompacting=\{isCompacting\}/);
+	// 压缩状态条已迁到 composer 固定首项；标志从 runtime 派生并交给真正的响应条，
+	// 消息流只保留轮次折叠状态，不能把已完成的回答当作正在输出。
+	assert.match(responding, /isCompacting: runtime\?\.state\?\.isCompacting/);
+	assert.match(responding, /<RespondingIndicator[\s\S]*?isCompacting=\{isCompacting\}/);
+	assert.match(sessionView, /widgets=\{[\s\S]*?<SessionRespondingIndicator sessionId=\{sessionId\} controller=\{sessionTimeline\}/);
+	assert.match(startSurface, /widgets=\{[\s\S]*?<SessionRespondingIndicator sessionId=\{props\.sessionId\} controller=\{props\.sessionTimeline\}/);
+	assert.doesNotMatch(timeline, /<RespondingIndicator/);
 	assert.match(cards, /agent\.loading\.compacting/);
 	assert.match(turnRow, /isRuntimeBusy\?: boolean/);
 	assert.match(turnRow, /!props\.isRuntimeBusy/);

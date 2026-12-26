@@ -554,11 +554,11 @@ test("真实生成 catalog：1.9.0/1.9.1 的新 provider、新协议与上下架
 	const index = getPiAiCatalogIndex();
 	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
 
-	// 新 provider `google-ai-ultra`（1.9.0 Google AI Ultra 订阅）：4 条 chat 模型全部走 1.9.0
+	// 新 provider `google-ai-ultra`（1.9.0 Google AI Ultra 订阅）：全部 chat 模型走 1.9.0
 	// 新增协议 `google-interactions`，baseUrl 带 /v1beta，订阅额度内成本记 0。
-	// 认证面见 AuthTab 预设测试（只有 OAuth，没有 API key 环境变量）。
+	// 1.11.0 追加 gemini-helium（并成为该订阅默认模型）。认证面见 AuthTab 预设测试（只有 OAuth，没有 API key 环境变量）。
 	const ultra = rawEntries.filter((entry) => entry.provider === "google-ai-ultra");
-	assert.deepEqual(ultra.map((entry) => entry.id).sort(), ["gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]);
+	assert.deepEqual(ultra.map((entry) => entry.id).sort(), ["gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium"]);
 	for (const entry of ultra) {
 		assert.equal(entry.api, "google-interactions", `${entry.id} 应走 google-interactions`);
 		assert.equal(entry.baseUrl, "https://generativelanguage.googleapis.com/v1beta");
@@ -588,8 +588,8 @@ test("真实生成 catalog：1.9.0/1.9.1 的新 provider、新协议与上下架
 	assert.equal(index.byProviderId.get("github-copilot")?.has("kimi-k3"), false);
 	assert.ok(lookupPiAiCatalogEntry(index, "opencode", "deepseek-v4.1-flash-ultra-fast"), "opencode 新上线快档模型");
 
-	// 分类模型条数不变（104）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
-	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 104);
+	// 分类模型条数（当前目录 1.11.0 已扩到 122）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
+	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 122);
 });
 
 /**
@@ -653,8 +653,108 @@ test("真实生成 catalog：1.10.0 的 GPT-6.3 Astra 与思考档位收敛已�
 	assert.equal(index.byProviderId.get("openrouter")?.has("openai/gpt-5-pro"), false, "openrouter gpt-5-pro 已下线");
 	assert.equal(index.byProviderId.get("openrouter")?.has("openai/o3"), false, "openrouter o3 已下线");
 	assert.equal(index.byProviderId.get("vercel-ai-gateway")?.has("openai/o3"), false, "vercel o3 已下线");
-	assert.equal(index.entries.filter((entry) => entry.type === "image").length, 88, "生图条目 89 → 88");
+	assert.equal(index.entries.filter((entry) => entry.type === "image").length, 90, "当前目录生图条目（1.11.0 已从 88 增到 90）");
 
-	// 分类模型条数不变（104）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
-	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 104);
+	// 分类模型条数（当前目录 1.11.0 已扩到 122）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
+	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 122);
+});
+
+/**
+ * 1.11.0 目录变化（pi-ai 1.10.0 → 1.11.0）：条目 1885 → 1964（chat 1693→1752 /
+ * classifier 104→122 / image 88→90），新增 142 / 移除 63 / 字段变更 179，
+ * **`baseUrl` 与 `api` 零变化、新增/下线 host 各 0、聊天协议集合不变**。
+ * 锁的是「PiDeck 会读到的那部分事实」：新模型能力/档位、上下架、分类与生图扩面。
+ */
+test("真实生成 catalog：1.11.0 的新模型、上下架与分类/生图扩面已随目录同步", () => {
+	const index = getPiAiCatalogIndex();
+	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
+
+	// 条目总数与类型分布
+	assert.equal(rawEntries.length, 1964);
+	assert.equal(rawEntries.filter((entry) => (entry.type ?? "chat") === "chat").length, 1752);
+	assert.equal(rawEntries.filter((entry) => entry.type === "classifier").length, 122);
+	assert.equal(rawEntries.filter((entry) => entry.type === "image").length, 90);
+
+	// anthropic 新增 Claude Opus 5.6 / Sonnet 5.6：1M 上下文 / 128K 输出，effort 档位 low..max（off/minimal 不提供）。
+	for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+		const entry = rawEntries.find((item) => item.provider === "anthropic" && item.id === id);
+		assert.ok(entry, `anthropic 应带 ${id}`);
+		assert.equal(entry.api, "anthropic-messages");
+		assert.equal(entry.contextWindow, 1000000);
+		assert.equal(entry.maxTokens, 128000);
+		assert.equal(entry.reasoning, true);
+		assert.equal(entry.thinkingLevelMap?.off, null);
+		assert.equal(entry.thinkingLevelMap?.minimal, null);
+		assert.equal(entry.thinkingLevelMap?.low, "low");
+		assert.equal(entry.thinkingLevelMap?.max, "max");
+	}
+
+	// Gemini Helium 上线（google / google-ai-ultra / github-copilot / opencode / openrouter / radius / vercel-ai-gateway）；
+	// google-ai-ultra 仍走 google-interactions，订阅额度内零价格，5 条 chat 模型（新增 helium，保留 hydrogen）。
+	const ultra = rawEntries.filter((entry) => entry.provider === "google-ai-ultra");
+	assert.equal(ultra.length, 5);
+	const ultraHelium = ultra.find((entry) => entry.id === "gemini-helium");
+	assert.equal(ultraHelium?.api, "google-interactions");
+	assert.equal(ultraHelium?.baseUrl, "https://generativelanguage.googleapis.com/v1beta");
+	assert.equal(ultraHelium?.cost?.input, 0);
+	assert.equal(lookupPiAiCatalogEntry(index, "google", "gemini-helium")?.api, "google-generative-ai");
+
+	// 分类/生图扩面：Clef 2（cloudflare-workers-ai，最多 32 张图，compat.imageInput=images）；
+	// OpenRouter 新增 classifier 与 2 条 image 条目（muse-image-2 / remove-background）。
+	const clef2 = rawEntries.find((entry) => entry.provider === "cloudflare-workers-ai" && entry.id === "@cf/cloudflare/clef-2");
+	assert.equal(clef2?.type, "classifier");
+	assert.equal(clef2?.api, "cloudflare-workers-ai-system-one");
+	assert.deepEqual(clef2?.inputLimits?.images, { maxPerRequest: 32 });
+	assert.equal(clef2?.compat?.imageInput, "images");
+	const openrouterImages = rawEntries.filter((entry) => entry.provider === "openrouter" && entry.type === "image");
+	assert.equal(openrouterImages.length, 79);
+	assert.ok(
+		openrouterImages.some((entry) => entry.id === "meta/muse-image-2" && typeof entry.cost?.imageOutput === "number" && entry.cost.imageOutput > 0),
+		"新 image 条目保留 imageOutput 费率",
+	);
+
+	// 下架：openai / azure 的 gpt-5 与 o3 系列移出目录；openrouter 的 glm-4.5 等同步下架。
+	assert.equal(
+		rawEntries.some((entry) => entry.provider === "openai" && entry.id === "gpt-5"),
+		false,
+	);
+	assert.equal(
+		rawEntries.some((entry) => entry.provider === "openai" && entry.id === "o3"),
+		false,
+	);
+	assert.equal(
+		rawEntries.some((entry) => entry.provider === "azure" && entry.id === "gpt-5"),
+		false,
+	);
+	assert.equal(index.byProviderId.get("openrouter")?.has("z-ai/glm-4.5"), false);
+
+	// 思考档位修复：google/gemini-flash-latest 不再提供 minimal；openrouter 的 ~google/gemini-flash-latest 补回 minimal；
+	// radius/mistral-large-4 的 off 由 "none" 改为 null（不再把 off 发成 none）。
+	assert.equal(index.byProviderId.get("google")?.get("gemini-flash-latest")?.thinkingLevelMap?.minimal, null);
+	assert.equal(index.byProviderId.get("openrouter")?.get("~google/gemini-flash-latest")?.thinkingLevelMap?.minimal, "minimal");
+	assert.equal(index.byProviderId.get("radius")?.get("mistral-large-4")?.thinkingLevelMap?.off, null);
+
+	// 协议集合零变化：仍只有 11 个聊天协议 + 7 个非聊天协议（无新增 api），
+	// PROVIDER_API_OPTIONS / baseUrlPath 策略 / NO_MODEL_LIST_APIS / 端点与探针白名单无需改动。
+	const apis = [...new Set(rawEntries.map((entry) => entry.api))].sort();
+	assert.deepEqual(apis, [
+		"anthropic-messages",
+		"azure-openai-responses",
+		"bedrock-converse-stream",
+		"cloudflare-workers-ai-system-one",
+		"google-generative-ai",
+		"google-interactions",
+		"google-vertex",
+		"mistral-conversations",
+		"openai-codex-responses",
+		"openai-completions",
+		"openai-decisions",
+		"openai-responses",
+		"openrouter-chat-images",
+		"openrouter-images",
+		"pi-decision",
+		"pi-image",
+		"pi-messages",
+		"typesafe-system-one",
+	]);
 });

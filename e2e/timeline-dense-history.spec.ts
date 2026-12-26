@@ -52,6 +52,12 @@ test("a 35 MB two-turn session pages forward without jumping to the latest turn"
 	await window.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2);
 	await window.mouse.wheel(0, -100_000);
 	await expect(newer).toBeAttached({ timeout: 20_000 });
+	// A viewport-preserving prepend can retain a suffix almost at the file tail.
+	// Move the window farther back so one forward page cannot already end at EOF.
+	for (let step = 0; step < 4; step += 1) {
+		await window.mouse.wheel(0, -100_000);
+		await window.waitForTimeout(250);
+	}
 	await expect(timeline).not.toContainText(tail);
 	const latestRenderedMessage = () => timeline.locator(".message-list").evaluate((list) => Array.from(list.querySelectorAll<HTMLElement>("[data-message-id]"), (node) => node.dataset.messageId).at(-1));
 	const previousMessage = await latestRenderedMessage();

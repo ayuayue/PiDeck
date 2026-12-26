@@ -17,8 +17,8 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const realmGlobals = { globals: { Uint8Array, ArrayBuffer } };
 const { VolcengineStreamSession } = loadTsCommonJs("src/main/voice/VolcengineStreamSession.ts", realmGlobals);
 
-const CREDENTIALS = { appId: "app-1", accessToken: "tok-1", resourceId: "volc.bigasr.sauc.duration", language: "zh" };
-const ENDPOINT = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel";
+const CREDENTIALS = { appId: "app-1", accessToken: "tok-1", resourceId: "volc.seedasr.sauc.duration", language: "zh" };
+const ENDPOINT = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
 const MESSAGE_INIT = 0b0001;
 const MESSAGE_AUDIO = 0b0010;
 
@@ -98,7 +98,7 @@ test("握手成功才回 ok，鉴权头与资源 ID 挂在升级请求上，首�
 	assert.equal(socket.url, ENDPOINT);
 	assert.equal(socket.headers["X-Api-App-Key"], "app-1");
 	assert.equal(socket.headers["X-Api-Access-Key"], "tok-1");
-	assert.equal(socket.headers["X-Api-Resource-Id"], "volc.bigasr.sauc.duration");
+	assert.equal(socket.headers["X-Api-Resource-Id"], "volc.seedasr.sauc.duration");
 	assert.match(socket.headers["X-Api-Request-Id"], /^[0-9a-f-]{36}$/);
 	handshake(socket);
 	assert.deepEqual({ ...(await started) }, { ok: true });
@@ -136,6 +136,39 @@ test("握手期失败立刻结算开流，不让设置页等满超时", async ()
 	const started = session.open();
 	sockets[0].emit("error", undefined);
 	assert.deepEqual({ ...(await started) }, { ok: false, error: "network" });
+});
+
+test("握手 403 正文带 requested resource not granted 时是没开通，不是连不上", async () => {
+	const logs = [];
+	const { session, sockets } = createSession({ log: (message, details) => logs.push({ message, details }) });
+	const started = session.open();
+	sockets[0].emit("error", { httpStatus: 403, body: JSON.stringify({ error: "[resource_id=volc.seedasr.sauc.duration] requested resource not granted" }) });
+	const result = await started;
+	assert.equal(result.ok, false);
+	assert.equal(result.error, "notGranted");
+	assert.equal(result.detail.statusCode, "45000030");
+	assert.match(result.detail.message, /requested resource not granted/);
+	assert.equal(logs[0]?.message, "volcengine stream handshake failed");
+	assert.equal(logs[0]?.details.httpStatus, 403);
+	assert.equal("accessToken" in (logs[0]?.details ?? {}), false, "日志不能带密钥");
+});
+
+test("握手 401 是凭据无效，连上之后的 socket 错误仍按断线", async () => {
+	const { session, sockets } = createSession();
+	const started = session.open();
+	sockets[0].emit("error", { httpStatus: 401, body: "unauthorized" });
+	const rejected = await started;
+	assert.equal(rejected.ok, false);
+	assert.equal(rejected.error, "invalidKey");
+
+	const live = createSession();
+	const opened = live.session.open();
+	handshake(live.sockets[0]);
+	assert.equal((await opened).ok, true);
+	live.sockets[0].emit("error", { httpStatus: 403, body: "requested resource not granted" });
+	const finished = await live.session.finish();
+	assert.equal(finished.ok, false);
+	assert.equal(finished.error, "network", "已经 open 的错误没有握手响应，不能再按 403 正文改判");
 });
 
 test("服务端错误帧按业务码分类：45000030 是「没开通」不是「Key 无效」", async () => {

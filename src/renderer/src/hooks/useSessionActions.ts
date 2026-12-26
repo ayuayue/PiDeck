@@ -73,6 +73,7 @@ export function useSessionActions(options: UseSessionActionsOptions) {
 	const { openSessionRequestRef, creatingSessionDraftRef, activeProjectId, sessionsProjectId, projects, setActiveProjectId, setCurrentSessionId, getSessionRecord, getProjectSessionRecords, upsertSession, removeSessionState, removeSessionComposerState, closeTabs, refreshProjectSessions, api, showToast } = options;
 
 	function commitSessionSelection(projectId: string, sessionId: string | undefined, scrollToEnd: boolean) {
+		// 不走原生 View Transition：过渡期会拦截页面点击，双击 Tab/侧栏固定常驻时第二下会被吞掉。
 		setActiveProjectId(projectId);
 		setCurrentSessionId(sessionId);
 		void scrollToEnd;

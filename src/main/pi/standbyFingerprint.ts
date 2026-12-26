@@ -33,6 +33,8 @@ export interface StandbyFingerprintInput {
 	modelTraceAvailable: boolean;
 	modelTracePort: string;
 	autoSessionTitle: boolean;
+	/** 配置保存/强制刷新会递增；已启动进程的模型快照无法热更新。 */
+	modelListGeneration: number;
 }
 
 export function computeStandbyFingerprint(input: StandbyFingerprintInput): string {
@@ -55,6 +57,7 @@ export function computeStandbyFingerprint(input: StandbyFingerprintInput): strin
 		modelTraceAvailable: input.modelTraceAvailable,
 		modelTracePort: input.modelTracePort,
 		autoSessionTitle: input.autoSessionTitle,
+		modelListGeneration: input.modelListGeneration,
 	};
 	return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }

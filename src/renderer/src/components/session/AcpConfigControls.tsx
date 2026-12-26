@@ -69,7 +69,7 @@ function AcpConfigControl(props: { entry: AcpConfigEntry; disabled?: boolean; on
 	const currentValue = select.values.find((value) => value.value === select.value);
 	// 模型列表按 agent 不同可达几十项：换可搜索下拉，避免平铺滚动找模型。
 	// 模式/思考档等短枚举仍用 Select（选项少时搜索框只是噪音）。
-	if (entry.option.category === "model" || entry.values.length > 10) {
+	if (entry.option.category === "model" || entry.option.id === "model" || entry.values.length > 10) {
 		return <AcpConfigSearchSelect option={entry.option} select={select} disabled={disabled} onPick={(value) => props.onSet(entry.option.id, value)} />;
 	}
 	return (
@@ -125,7 +125,7 @@ function AcpConfigOverflowMenu(props: { entries: AcpConfigEntry[]; disabled?: bo
 					<span className="rounded-sm bg-muted px-1 text-micro tabular-nums leading-4 text-muted-foreground">{props.entries.length}</span>
 				</button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" side="top" sideOffset={6} className="min-w-56 max-w-[min(320px,calc(100vw-24px))]">
+			<DropdownMenuContent align="start" side="top" sideOffset={6} className="min-w-56 max-w-[min(320px,calc(100vw-var(--space-6)))]">
 				<DropdownMenuLabel>{title}</DropdownMenuLabel>
 				{props.entries.map((entry) => {
 					const locked = entry.option.lockedReason;

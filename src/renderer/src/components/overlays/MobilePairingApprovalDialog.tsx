@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Smartphone } from "lucide-react";
+import { MonitorSmartphone } from "lucide-react";
 import type { MobilePairingApprovalRequest } from "../../../../shared/types/mobilePairing";
 import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle } from "../ui-shadcn/alert-dialog";
 
 /**
- * 手机扫码后的连接确认。根级挂载，设置页打开时也能看见。
+ * 手机或远程电脑配对时的连接确认。根级挂载，设置页打开时也能看见。
  * 关闭、拒绝和超时都拒绝；只有明确点允许才放行。
  */
 export function MobilePairingApprovalDialog() {
@@ -53,7 +53,7 @@ export function MobilePairingApprovalDialog() {
 			<AlertDialogContent>
 				<AlertDialogHeader>
 					<AlertDialogMedia>
-						<Smartphone aria-hidden="true" />
+						<MonitorSmartphone aria-hidden="true" />
 					</AlertDialogMedia>
 					<AlertDialogTitle>{t("settings.mobile.approvalTitle")}</AlertDialogTitle>
 					<AlertDialogDescription>{t("settings.mobile.approvalDetail")}</AlertDialogDescription>

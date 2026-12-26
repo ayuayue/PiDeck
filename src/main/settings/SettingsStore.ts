@@ -31,6 +31,7 @@ import { sanitizeAcpToolConfigDefaults, sanitizeAcpTools } from "../acp/acpToolC
 import { normalizeFontSizeMode, normalizeOptionalFontSizeMode } from "../../shared/fontSize";
 import { normalizeChatLineHeightMode } from "../../shared/chatLineHeight";
 import { clampSessionTabMaxWidth, SESSION_TAB_MAX_WIDTH_DEFAULT } from "../../shared/sessionTabWidth";
+import { applyLiteMode, filterLiteModeOverriddenPatch, normalizeLiteMode } from "../../shared/liteMode";
 import { getAppLogger } from "../logging/sharedLogger";
 import { normalizeRemoteProjectTrustRecords } from "../remote/RemoteProjectTrust";
 import { setConfiguredGitPath } from "../git/gitExecutable";
@@ -301,6 +302,8 @@ Gitmoji 对应关系：
 	idleAgentAutoRelease: true,
 	idleAgentKeepCount: 1,
 	idleAgentTimeoutMin: 5,
+	// 极简模式默认关。开启后的覆盖不写回这些字段，关掉开关即恢复用户原值。
+	liteMode: false,
 
 	// 默认按需启动，避免静置时常驻备用进程；可在设置开启预热
 	standbyRuntimeEnabled: false,
@@ -607,6 +610,10 @@ export class SettingsStore {
 			if (typeof this.settings.announcementNotificationEnabled !== "boolean") {
 				this.settings.announcementNotificationEnabled = defaultSettings.announcementNotificationEnabled;
 			}
+			// 极简模式同理：旧配置缺字段/脏值回落 false，避免字符串被当成已开启。
+			if (typeof this.settings.liteMode !== "boolean") {
+				this.settings.liteMode = defaultSettings.liteMode;
+			}
 			// 仅失焦提醒开关同理：旧配置缺字段回落 false（默认照常提醒），脏数据也回落，避免真值误静音全程。
 			if (typeof this.settings.alertOnlyWhenUnfocused !== "boolean") {
 				this.settings.alertOnlyWhenUnfocused = defaultSettings.alertOnlyWhenUnfocused;
@@ -685,7 +692,7 @@ export class SettingsStore {
 			this.settings.acpTools = sanitizeAcpTools(parsed.acpTools);
 			// ACP 工具级配置记忆：手改 settings.json 的脏工具/脏选项在加载边界归一。
 			this.settings.acpToolConfigDefaults = sanitizeAcpToolConfigDefaults(parsed.acpToolConfigDefaults);
-			// ACP 超时口径：正整数毫秒；脏值丢弃回落代码内默认（stall 90s / turn 10min）。
+			// ACP 超时口径：正整数毫秒；脏值丢弃回落代码内默认（stall 默认关闭 / turn 15min）。
 			this.settings.acpPromptStallTimeoutMs = sanitizeOptionalPositiveIntMs(parsed.acpPromptStallTimeoutMs);
 			this.settings.acpPromptTurnTimeoutMs = sanitizeOptionalPositiveIntMs(parsed.acpPromptTurnTimeoutMs);
 			// ACP 自动重试：开关只认真布尔（缺省 undefined = 默认开启），次数/退避为整数，脏值丢弃回落默认。
@@ -851,13 +858,15 @@ export class SettingsStore {
 		void this.save().catch(() => undefined);
 	}
 
-	get() {
-		// showThinking 由 pi agent 的 hideThinkingBlock 动态决定，每次 get() 都重新读取
+	/** 磁盘原值（不叠加极简模式覆盖）：设置草稿恢复用户原值用。 */
+	getRaw() {
 		const computed = readPiAgentShowThinking();
-		if (computed !== undefined) {
-			return { ...this.settings, showThinking: computed };
-		}
-		return { ...this.settings };
+		return computed !== undefined ? { ...this.settings, showThinking: computed } : { ...this.settings };
+	}
+	get() {
+		// showThinking 由 pi agent 的 hideThinkingBlock 动态决定，每次 get() 都重新读取。
+		// 极简模式同在读取边界叠加：磁盘仍是用户原值，关掉开关后下一轮 get() 不再覆盖。
+		return applyLiteMode(this.getRaw());
 	}
 
 	async update(patch: SettingsPatch | SettingsChange) {
@@ -1015,11 +1024,11 @@ export class SettingsStore {
 		if ("acpToolConfigDefaults" in safePatch) {
 			safePatch.acpToolConfigDefaults = sanitizeAcpToolConfigDefaults(safePatch.acpToolConfigDefaults);
 		}
-		// ACP 超时口径来自渲染层/手改，入参不可信：非法值删键不落盘（保留既有合法值或回落默认），
-		// 合法值 floor 成整数——同一口径在加载边界与写入边界都归一，避免两条路径漂移。
+		// ACP 超时口径来自渲染层/手改，非法值删键保留原值，合法值取整；acpPromptStallTimeoutMs 传 undefined/null 表示关闭短静默判定。
 		if ("acpPromptStallTimeoutMs" in safePatch) {
-			const stallMs = sanitizeOptionalPositiveIntMs(safePatch.acpPromptStallTimeoutMs);
-			if (stallMs === undefined) delete safePatch.acpPromptStallTimeoutMs;
+			const raw = safePatch.acpPromptStallTimeoutMs;
+			const stallMs = raw == null ? undefined : sanitizeOptionalPositiveIntMs(raw);
+			if (stallMs === undefined && raw != null) delete safePatch.acpPromptStallTimeoutMs;
 			else safePatch.acpPromptStallTimeoutMs = stallMs;
 		}
 		if ("acpPromptTurnTimeoutMs" in safePatch) {
@@ -1172,10 +1181,15 @@ export class SettingsStore {
 		if ("terminalCopyOnSelect" in safePatch && typeof safePatch.terminalCopyOnSelect !== "boolean") {
 			delete safePatch.terminalCopyOnSelect;
 		}
+		// 极简模式只接受布尔；脏值不落盘，避免字符串把开关误开。
+		if ("liteMode" in safePatch) {
+			if (typeof safePatch.liteMode !== "boolean") delete safePatch.liteMode;
+		}
 		// 闲置 agent 释放参数来自渲染层，钳制到合理范围避免非法值（0/负数/超大）写入磁盘
 		if ("idleAgentKeepCount" in safePatch) {
 			const n = Math.floor(Number(safePatch.idleAgentKeepCount));
-			safePatch.idleAgentKeepCount = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 1;
+			// 下限 0：极简模式要求一个不留。正在看的会话仍由释放器豁免，0 不会杀正在用的那个。
+			safePatch.idleAgentKeepCount = Number.isFinite(n) ? Math.min(20, Math.max(0, n)) : 1;
 		}
 		if ("idleAgentTimeoutMin" in safePatch) {
 			const n = Math.floor(Number(safePatch.idleAgentTimeoutMin));
@@ -1239,8 +1253,9 @@ export class SettingsStore {
 			safePatch.themeScheduleLightStart = schedule.lightStart;
 			safePatch.themeScheduleDarkStart = schedule.darkStart;
 		}
-		// 所有字段都被去重剔除后没有可写内容，整批为空时跳过写盘。
-		return Object.keys(safePatch).length ? safePatch : undefined;
+		// 极简模式生效时草稿覆盖值不落盘；所有字段被剔除后整批为空则跳过写盘。
+		const normalized = filterLiteModeOverriddenPatch(safePatch, current);
+		return Object.keys(normalized).length ? normalized : undefined;
 	}
 
 	/**

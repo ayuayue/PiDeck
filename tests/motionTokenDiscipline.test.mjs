@@ -154,6 +154,7 @@ test("三档时长 @utility 是唯一真源（tailwind.css）", () => {
 		["duration-base", "200ms"],
 		["duration-slow", "320ms"],
 	]) {
-		assert.match(source, new RegExp("@utility " + name + " \\{[\\s\\S]{0,80}?transition-duration: " + value + ";"), name + " 必须仍是 " + value);
+		assert.match(source, new RegExp("@utility " + name + " \\{[\\s\\S]{0,80}?transition-duration: var\\(--" + name + "\\);"), name + " 必须引用对应时长变量");
+		assert.match(source, new RegExp("--" + name + ":\\s*" + value + ";"), name + " 默认值必须仍是 " + value);
 	}
 });

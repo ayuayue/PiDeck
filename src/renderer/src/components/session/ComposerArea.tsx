@@ -12,7 +12,7 @@ import { ComposerPickerHost } from "./ComposerPickerHost";
 import { SecurityControl } from "./SecurityControl";
 import { QuickMessageMenu } from "./QuickMessageMenu";
 import { modelPendingByIdAtom } from "../../atoms/composer-atoms";
-import { acpToolsAtom, replaceSessionRuntimesAtom, sessionRecordsAtom } from "../../atoms";
+import { acpToolsAtom, activeBrowserAnnotationsAtom, browserAnnotationCommandAtom, clearActiveBrowserAnnotationsAtom, createBrowserAnnotationCommand, currentSessionIdAtom, removeBrowserAnnotationAtom, removeBrowserAnnotationScreenshotAtom, replaceSessionRuntimesAtom, sessionRecordsAtom } from "../../atoms";
 import { ComposerRuntimeIntegrations } from "./ComposerRuntimeIntegrations";
 import { useSessionPaneServices } from "./SessionPaneServices";
 import { desktopApi } from "../../desktopApi";
@@ -151,6 +151,13 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 	const modelPendingMap = useAtomValue(modelPendingByIdAtom);
 	const sessionRecords = useAtomValue(sessionRecordsAtom);
 	const acpTools = useAtomValue(acpToolsAtom);
+	const activeBrowserAnnotations = useAtomValue(activeBrowserAnnotationsAtom);
+	const currentActiveSessionId = useAtomValue(currentSessionIdAtom);
+	const removeBrowserAnnotation = useSetAtom(removeBrowserAnnotationAtom);
+	const removeBrowserAnnotationScreenshot = useSetAtom(removeBrowserAnnotationScreenshotAtom);
+	const clearActiveBrowserAnnotations = useSetAtom(clearActiveBrowserAnnotationsAtom);
+	const setBrowserAnnotationCommand = useSetAtom(browserAnnotationCommandAtom);
+	const browserAnnotationsForSession = !currentActiveSessionId || currentActiveSessionId === props.sessionId ? activeBrowserAnnotations.items : [];
 	const acpUsageToolId = useMemo(() => {
 		if (composer.backend !== "acp" || !composer.acpTool?.toolId) return undefined;
 		const tool = findAcpTool(acpTools, composer.acpTool.toolId);
@@ -185,6 +192,8 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 		// 命中热 runtime。键含工具 id：换工具（changeBackend 链会停旧 runtime）
 		// 与「切走再切回」都能重新预热。load 失败回退 session/new 的抹屏风险由
 		// 主进程快照播种兑住（AcpAgentManager handshake 回退分支）。
+		// 生图/生视频只有独立生成队列，没有 pi ACP 会话或可在输入时预热的 Agent。
+		if (composer.backend === "imagegen" || composer.backend === "videogen") return;
 		if (composer.backend === "acp") {
 			const acpPrewarmToolId = composer.acpTool?.toolId;
 			if (!acpPrewarmToolId) return;
@@ -268,7 +277,9 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 											: composer.mode === "goal"
 												? t("app.composerGoalPlaceholder")
 												: composer.acpToolName
-													? t("app.composerAcpPlaceholder", { tool: composer.acpToolName })
+													? t("app.composerAcpPlaceholder", {
+															tool: composer.acpToolName,
+														})
 													: t("app.composerEnterPlaceholder")
 					}
 					onFocus={composer.editor.onFocus}
@@ -343,8 +354,22 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 									agentBar={<SessionAgentPromptBar sessionId={props.sessionId} />}
 									deliveryNotice={<SessionDeliveryNotice status={composer.sendState.status} {...composer.sendState.unknownSnapshot} error={composer.sendState.error} turnInterrupted={composer.sendState.turnInterrupted} onAcknowledge={composer.delivery.acknowledgeUnknown} />}
 									attachmentBar={
-										composer.attachments.length > 0 || composer.pasteFiles.files.length > 0 ? (
-											<ComposerAttachmentBar images={composer.attachments} onPreview={composer.images.preview} onRemove={composer.images.remove} onClear={composer.images.clear} pasteFiles={composer.pasteFiles.files} onRemovePasteFile={composer.pasteFiles.remove} onClearPasteFiles={composer.pasteFiles.clear} />
+										composer.attachments.length > 0 || composer.pasteFiles.files.length > 0 || browserAnnotationsForSession.length > 0 ? (
+											<ComposerAttachmentBar
+												images={composer.attachments}
+												onPreview={composer.images.preview}
+												onRemove={composer.images.remove}
+												onClear={composer.images.clear}
+												pasteFiles={composer.pasteFiles.files}
+												onRemovePasteFile={composer.pasteFiles.remove}
+												onClearPasteFiles={composer.pasteFiles.clear}
+												browserAnnotations={browserAnnotationsForSession}
+												onRevealBrowserAnnotation={(id) => setBrowserAnnotationCommand(createBrowserAnnotationCommand("reveal", id))}
+												onEditBrowserAnnotation={(id) => setBrowserAnnotationCommand(createBrowserAnnotationCommand("edit", id))}
+												onRemoveBrowserAnnotation={removeBrowserAnnotation}
+												onRemoveBrowserAnnotationScreenshot={removeBrowserAnnotationScreenshot}
+												onClearBrowserAnnotations={clearActiveBrowserAnnotations}
+											/>
 										) : null
 									}
 									composerBox={
@@ -392,7 +417,14 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 											enhance={composerFeatureVisible("enhance") ? composer.enhance : undefined}
 											onChangeBackend={composer.changeBackend}
 											acpTool={composer.acpTool}
-											acpConfig={composer.backend === "acp" && acpConfig.options ? { options: acpConfig.options, onSet: (optionId, value) => void acpConfig.setOption(optionId, value) } : undefined}
+											acpConfig={
+												composer.backend === "acp" && acpConfig.options
+													? {
+															options: acpConfig.options,
+															onSet: (optionId, value) => void acpConfig.setOption(optionId, value),
+														}
+													: undefined
+											}
 											acpInitializing={composer.isAcpInitializing}
 											feishuIndicator={feishuIndicator}
 											securityControl={securityControl}
@@ -468,7 +500,15 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 							</footer>
 							{composer.previewImage ? <ImagePreviewModal image={composer.previewImage} onClose={composer.modals.closePreview} /> : null}
 							{composer.delivery.videoConfirmPending ? (
-								<ConfirmDialog title={t("videogen.confirm.title")} message={t("videogen.confirm.body", { model: composer.delivery.videoGenConfig.activeModel })} confirmLabel={t("videogen.confirm.ok")} onConfirm={() => composer.delivery.confirmVideoGen()} onCancel={() => composer.delivery.cancelVideoGen()} />
+								<ConfirmDialog
+									title={t("videogen.confirm.title")}
+									message={t("videogen.confirm.body", {
+										model: composer.delivery.videoGenConfig.activeModel,
+									})}
+									confirmLabel={t("videogen.confirm.ok")}
+									onConfirm={() => composer.delivery.confirmVideoGen()}
+									onCancel={() => composer.delivery.cancelVideoGen()}
+								/>
 							) : null}
 							{composer.sessionReference ? (
 								<SessionReferenceModal

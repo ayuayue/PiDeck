@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
+import type { Dirent } from "node:fs";
+import { access, readFile, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 /** pi 0.85 treats only TypeScript and JavaScript files as direct extension entries. */
@@ -14,24 +15,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Resolve one extension directory exactly like pi: manifest entries first, then index.ts/index.js.
  * A malformed manifest or one with no existing entries falls back to the conventional index files.
  */
-export function resolveExtensionEntryPoints(dir: string): string[] | null {
+export async function resolveExtensionEntryPoints(dir: string): Promise<string[] | null> {
 	const packageJsonPath = join(dir, "package.json");
-	if (existsSync(packageJsonPath)) {
-		try {
-			const parsed: unknown = JSON.parse(readFileSync(packageJsonPath, "utf8").replace(/^\uFEFF/, ""));
-			const pi = isRecord(parsed) && isRecord(parsed.pi) ? parsed.pi : null;
-			const declared = pi?.extensions;
-			if (Array.isArray(declared) && declared.every((entry): entry is string => typeof entry === "string")) {
-				const paths = declared.map((entry) => resolve(dir, entry)).filter(existsSync);
-				if (paths.length > 0) return paths;
+
+	try {
+		const parsed: unknown = JSON.parse((await readFile(packageJsonPath, "utf8")).replace(/^\uFEFF/, ""));
+		const pi = isRecord(parsed) && isRecord(parsed.pi) ? parsed.pi : null;
+		const declared = pi?.extensions;
+		if (Array.isArray(declared) && declared.every((entry): entry is string => typeof entry === "string")) {
+			const paths: string[] = [];
+			for (const entry of declared) {
+				const path = resolve(dir, entry);
+				if (
+					await access(path).then(
+						() => true,
+						() => false,
+					)
+				)
+					paths.push(path);
 			}
-		} catch {
-			// A damaged package manifest falls back to index.ts/index.js, matching pi.
+			if (paths.length > 0) return paths;
 		}
+	} catch {
+		// A damaged package manifest falls back to index.ts/index.js, matching pi.
 	}
 	for (const index of ["index.ts", "index.js"]) {
 		const path = join(dir, index);
-		if (existsSync(path)) return [path];
+		if (
+			await access(path).then(
+				() => true,
+				() => false,
+			)
+		)
+			return [path];
 	}
 	return null;
 }
@@ -40,11 +56,10 @@ export function resolveExtensionEntryPoints(dir: string): string[] | null {
  * Discover one level of local extensions using pi's automatic discovery rules.
  * Symlinked files/directories are retained because pi also follows them at load time.
  */
-export function discoverExtensionEntries(dir: string): string[] {
-	if (!existsSync(dir)) return [];
+export async function discoverExtensionEntries(dir: string): Promise<string[]> {
 	let entries: Dirent<string>[];
 	try {
-		entries = readdirSync(dir, { withFileTypes: true });
+		entries = await readdir(dir, { withFileTypes: true });
 	} catch {
 		return [];
 	}
@@ -60,13 +75,13 @@ export function discoverExtensionEntries(dir: string): string[] {
 		let isDirectory = entry.isDirectory();
 		if (entry.isSymbolicLink()) {
 			try {
-				isDirectory = statSync(entryPath).isDirectory();
+				isDirectory = (await stat(entryPath)).isDirectory();
 			} catch {
 				continue;
 			}
 		}
 		if (!isDirectory) continue;
-		const entryPoints = resolveExtensionEntryPoints(entryPath);
+		const entryPoints = await resolveExtensionEntryPoints(entryPath);
 		if (entryPoints) discovered.push(...entryPoints);
 	}
 	return discovered;

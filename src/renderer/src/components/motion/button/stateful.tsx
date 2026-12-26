@@ -42,7 +42,7 @@ const ICON_VARIANTS: Variants = {
 	initial: { opacity: 0, width: 0, scale: 0.7, filter: ROLL_BLUR },
 	animate: {
 		opacity: 1,
-		width: "1.5rem",
+		width: "var(--space-6)",
 		scale: 1,
 		filter: "blur(0px)",
 		transition: SPRING_SWAP,

@@ -249,7 +249,7 @@ export function FloatingAskLayer(props: { children: ReactNode }) {
 	return (
 		<div
 			ref={layerRef}
-			className="session-v-ask session-v-ask--floating absolute z-30 flex min-h-0 flex-col overflow-hidden rounded-lg shadow-[0_12px_32px_-8px_rgb(0_0_0/0.35)]"
+			className="session-v-ask session-v-ask--floating absolute z-30 flex min-h-0 flex-col overflow-hidden rounded-lg shadow-xl"
 			style={
 				frame
 					? {

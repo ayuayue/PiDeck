@@ -3,7 +3,10 @@ import type { PiDesktopApi } from "../../../preload";
 /**
  * 外部 CLI 会话来源桩（codex/claude/cursor/kimi 等）：预览环境没有历史文件，一律空列表。
  */
-export function createSessionSourcesPreview(): Pick<PiDesktopApi, "codexSessions" | "claudeSessions" | "qoderSessions" | "openCodeSessions" | "zcodeSessions" | "workbuddySessions" | "codebuddySessions" | "cursorSessions" | "kimiSessions" | "kimiWorkSessions" | "minimaxSessions" | "directorySessions"> {
+export function createSessionSourcesPreview(): Pick<
+	PiDesktopApi,
+	"codexSessions" | "claudeSessions" | "qoderSessions" | "openCodeSessions" | "zcodeSessions" | "workbuddySessions" | "codebuddySessions" | "cursorSessions" | "kimiSessions" | "kimiWorkSessions" | "minimaxSessions" | "doubaoworkSessions" | "directorySessions"
+> {
 	return {
 		codexSessions: {
 			scan: async () => [],
@@ -51,9 +54,14 @@ export function createSessionSourcesPreview(): Pick<PiDesktopApi, "codexSessions
 			scan: async () => [],
 			import: async () => ({ results: [], imported: 0, failed: 0 }),
 		},
+		// 豆包工作导入预览桩：预览环境无本地会话目录
+		doubaoworkSessions: {
+			scan: async () => [],
+			import: async () => ({ results: [], imported: 0, failed: 0 }),
+		},
 		directorySessions: {
 			scan: async () => ({ sessions: [], kind: "none" }),
-			listSources: async () => [],
+			listSources: async () => ({ sources: [], ompRoot: null }),
 			import: async () => ({ results: [], imported: 0, failed: 0 }),
 		},
 	};

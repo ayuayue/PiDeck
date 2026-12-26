@@ -73,6 +73,11 @@ export class MessageEmitBatcher {
 		this.flushTimers.set(agentId, timer);
 	}
 
+	/** 本地 settled 后文件投影会全量校准；仅在仍有未送达的内容时提前 flush。 */
+	hasPendingChanges(agentId: string): boolean {
+		return this.pendingAgents.has(agentId) || this.dirtyFromByAgent.has(agentId) || this.pendingSlideOutByAgent.has(agentId) || this.displayWindowComputedLengthByAgent.get(agentId) !== this.host.getMessages(agentId).length;
+	}
+
 	/** 立即 flush：清 pending 定时器，按 dirtyFrom/窗口推进构造 payload 并发射。 */
 	flush(agentId: string): void {
 		const timer = this.flushTimers.get(agentId);

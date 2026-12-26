@@ -16,7 +16,7 @@ test("ThinkingStep only types an open live entry or a pending unstopped projecti
 			"../sessionPaneActive": { useSessionPaneRenderMode: () => "active", usePacedAtomValue: () => live },
 		},
 	});
-	const streaming = (endedAt, stopped = false) => ThinkingStep({ group: { id: "step", text: "content", startedAt: 1, endedAt }, hidden: false, isStreaming: true, stopped }).props.children.props.isStreaming;
+	const streaming = (endedAt, stopped = false) => ThinkingStep({ group: { id: "step", text: "content", startedAt: 1, endedAt }, hidden: false, isStreaming: true, stopped, showThinking: true }).props.children.props.isStreaming;
 	assert.equal(streaming(2), false);
 	assert.equal(streaming(0), true);
 	assert.equal(streaming(0, true), false);

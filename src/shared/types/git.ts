@@ -23,6 +23,12 @@ export type GitRepoInfo = {
 	path?: string;
 };
 
+/**
+ * 本机提交图谱改写（drop / cherry-pick / revert）被拒或已回滚时主进程抛出的闭集码（Error.message 即码），
+ * 渲染层按码本地化（gitErrorPresentation）。规则见 src/main/git/localGitHistoryRewrite.ts。
+ */
+export type LocalGitHistoryErrorCode = "GIT_DROP_NOT_ON_BRANCH" | "GIT_DROP_ROOT_COMMIT" | "GIT_DROP_MERGES" | "GIT_SEQUENCER_IN_PROGRESS" | "GIT_HISTORY_ABORTED";
+
 /** AI 生成提交摘要的结果：结构化错误码供渲染层区分“未配置/忙碌/超时”，避免透传 pi 英文错误。 */
 /**
  * AI 生成提交摘要的结果。

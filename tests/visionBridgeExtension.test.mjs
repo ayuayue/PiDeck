@@ -22,7 +22,7 @@ const EXT_PATH = "resources/extensions/pi-deck-vision.ts";
 /** 沙箱内 fetch 的可替换 stub（describeImage 测试用）。 */
 let fetchStub;
 
-function compile(filePath) {
+function compile(filePath, onUndiciLoad) {
 	const source = readFileSync(filePath, "utf8");
 	const output = ts.transpileModule(source, {
 		compilerOptions: {
@@ -38,6 +38,7 @@ function compile(filePath) {
 		// undici 的 fetch 由测试注入（describeImage 测试前必须替换 fetchStub），
 		// 与全局 fetch 注入等价，但验证的是扩展走显式 dispatcher 的路径
 		if (specifier === "undici") {
+			onUndiciLoad?.();
 			return { Agent: class {}, fetch: (...args) => fetchStub(...args) };
 		}
 		return {};
@@ -535,7 +536,7 @@ const endpointOpenAI = {
 function makeFetchStub(sequence) {
 	const calls = [];
 	fetchStub = async (url, opts) => {
-		calls.push({ url, body: JSON.parse(opts.body) });
+		calls.push({ url, body: JSON.parse(opts.body), dispatcher: opts.dispatcher });
 		const next = sequence[Math.min(calls.length - 1, sequence.length - 1)];
 		return {
 			ok: true,
@@ -553,6 +554,32 @@ function makeFetchStub(sequence) {
 	};
 	return calls;
 }
+
+test("视觉桥注册时不加载 undici，首次并发请求复用直连 dispatcher", async () => {
+	let loaded = false;
+	const bridge = compile(EXT_PATH, () => {
+		loaded = true;
+	});
+	bridge.default({ on() {} });
+	assert.equal(loaded, false);
+	const calls = makeFetchStub([{ content: "猫" }]);
+	const results = await Promise.all([imageA, imageB].map((image) => bridge.describeImage(endpointOpenAI, image, "描述", { maxTokens: 1024, timeoutMs: 5000 })));
+	assert.equal(loaded, true);
+	assert.ok(results.every((result) => result.ok));
+	assert.equal(calls.length, 2);
+	assert.ok(calls[0].dispatcher);
+	assert.equal(calls[0].dispatcher, calls[1].dispatcher);
+});
+
+test("undici 缺失时只让视觉请求失败，不影响扩展注册", async () => {
+	const bridge = compile(EXT_PATH, () => {
+		throw new Error("missing undici");
+	});
+	bridge.default({ on() {} });
+	const result = await bridge.describeImage(endpointOpenAI, imageA, "描述", { maxTokens: 1024, timeoutMs: 5000 });
+	assert.equal(result.ok, false);
+	assert.match(result.text, /missing undici/);
+});
 
 test("describeImage: retries with reasoning_effort none when content empty", async () => {
 	const calls = makeFetchStub([{ content: "" }, { content: "图片里是一个绿色图标" }]);

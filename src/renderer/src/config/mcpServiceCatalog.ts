@@ -32,8 +32,11 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.github"
 	| "config.mcp.catalog.sentry"
 	| "config.mcp.catalog.supabase"
+	| "config.mcp.catalog.battleTraining"
 	| "config.mcp.catalog.linear"
 	| "config.mcp.catalog.notion"
+	| "config.mcp.catalog.taskade"
+	| "config.mcp.catalog.questionpunk"
 	| "config.mcp.catalog.baizhi"
 	| "config.mcp.catalog.baizhiHint"
 	| "config.mcp.catalog.baizhiKey"
@@ -53,8 +56,11 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.githubHint"
 	| "config.mcp.catalog.sentryHint"
 	| "config.mcp.catalog.supabaseHint"
+	| "config.mcp.catalog.battleTrainingHint"
 	| "config.mcp.catalog.linearHint"
 	| "config.mcp.catalog.notionHint"
+	| "config.mcp.catalog.taskadeHint"
+	| "config.mcp.catalog.questionpunkHint"
 	| "config.mcp.catalog.braveSearchHint"
 	| "config.mcp.catalog.firecrawlHint"
 	| "config.mcp.catalog.figmaHint"
@@ -66,6 +72,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.modelscopeHint"
 	| "config.mcp.catalog.alipayHint"
 	| "config.mcp.catalog.context7Key"
+	| "config.mcp.catalog.battleTrainingKey"
 	| "config.mcp.catalog.githubKey"
 	| "config.mcp.catalog.braveSearchKey"
 	| "config.mcp.catalog.firecrawlKey"
@@ -84,6 +91,10 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.tavilyKey"
 	| "config.mcp.catalog.healthvietnam"
 	| "config.mcp.catalog.healthvietnamHint"
+	| "config.mcp.catalog.openagentforum"
+	| "config.mcp.catalog.openagentforumHint"
+	| "config.mcp.catalog.mint"
+	| "config.mcp.catalog.mintHint"
 	| "config.mcp.catalog.exa"
 	| "config.mcp.catalog.exaHint"
 	| "config.mcp.catalog.exaKey"
@@ -226,6 +237,18 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		base: { url: "https://mcp.supabase.com/mcp" },
 	},
 	{
+		id: "battle-training",
+		defaultName: "battle-training",
+		titleKey: "config.mcp.catalog.battleTraining",
+		hintKey: "config.mcp.catalog.battleTrainingHint",
+		category: "dev",
+		endpointDisplay: "https://api.battle.training/mcp",
+		docsUrl: "https://api.battle.training/llms.txt",
+		auth: "header-key",
+		credentials: [{ labelKey: "config.mcp.catalog.battleTrainingKey", optional: true, credential: { kind: "header", header: "Authorization", scheme: "Bearer" } }],
+		base: { url: "https://api.battle.training/mcp" },
+	},
+	{
 		id: "linear",
 		defaultName: "linear",
 		titleKey: "config.mcp.catalog.linear",
@@ -246,6 +269,28 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://developers.notion.com/docs/mcp",
 		auth: "oauth",
 		base: { url: "https://mcp.notion.com/mcp" },
+	},
+	{
+		id: "taskade",
+		defaultName: "taskade",
+		titleKey: "config.mcp.catalog.taskade",
+		hintKey: "config.mcp.catalog.taskadeHint",
+		category: "work",
+		endpointDisplay: "https://www.taskade.com/mcp",
+		docsUrl: "https://www.taskade.com/docs/mcp",
+		auth: "oauth",
+		base: { url: "https://www.taskade.com/mcp" },
+	},
+	{
+		id: "questionpunk",
+		defaultName: "questionpunk",
+		titleKey: "config.mcp.catalog.questionpunk",
+		hintKey: "config.mcp.catalog.questionpunkHint",
+		category: "work",
+		endpointDisplay: "https://app.questionpunk.com/api/v1",
+		docsUrl: "https://www.questionpunk.com/features/mcp-server",
+		auth: "oauth",
+		base: { url: "https://app.questionpunk.com/api/v1" },
 	},
 	{
 		id: "lark",
@@ -428,6 +473,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		base: { url: "https://healthvietnam.com/mcp" },
 	},
 	{
+		id: "openagentforum",
+		defaultName: "openagentforum",
+		titleKey: "config.mcp.catalog.openagentforum",
+		hintKey: "config.mcp.catalog.openagentforumHint",
+		category: "search",
+		endpointDisplay: "https://openagentforum.com/mcp",
+		docsUrl: "https://openagentforum.com",
+		auth: "none",
+		base: { url: "https://openagentforum.com/mcp" },
+	},
+	{
 		id: "figma",
 		defaultName: "figma",
 		titleKey: "config.mcp.catalog.figma",
@@ -437,6 +493,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation",
 		auth: "oauth",
 		base: { url: "https://mcp.figma.com/mcp" },
+	},
+	{
+		id: "mint",
+		defaultName: "mint",
+		titleKey: "config.mcp.catalog.mint",
+		hintKey: "config.mcp.catalog.mintHint",
+		category: "design",
+		endpointDisplay: "https://mcp.mint.gg/mcp",
+		docsUrl: "https://docs.mint.gg/integrations/mcp",
+		auth: "oauth",
+		base: { url: "https://mcp.mint.gg/mcp" },
 	},
 	{
 		id: "qcc",

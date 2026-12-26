@@ -32,7 +32,7 @@ export function DiscoveredAcpCount(props: { projects: readonly Project[]; projec
 		<span className="ml-2 inline-flex items-center gap-1 text-caption text-muted-foreground">
 			{count > 0 ? <span>{t("acp.discoveredSessionsCount", { count })}</span> : null}
 			{canImportAcp && targetProject ? (
-				<button type="button" className="cursor-pointer underline decoration-border underline-offset-2 hover:text-foreground" onClick={() => setImportProject(targetProject)}>
+				<button type="button" className="cursor-pointer underline decoration-border underline-offset-[var(--space-1)] hover:text-foreground" onClick={() => setImportProject(targetProject)}>
 					{t("acp.importEntryButton")}
 				</button>
 			) : null}

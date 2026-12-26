@@ -1,10 +1,12 @@
 import { gitPanelChannels } from "./ipcGitPanelChannels";
 import { windowChannels } from "./ipcWindowChannels";
 import { piResourceChannels } from "./ipcPiResourceChannels";
-
+import { remoteComputerIpc } from "./remoteComputerIpc";
+import { doubaoworkImportIpc } from "./doubaoworkImportIpc";
 export const ipcChannels = {
-	// Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
-	...gitPanelChannels,
+	...gitPanelChannels, // Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
+	...remoteComputerIpc,
+	...doubaoworkImportIpc,
 	remoteHostsList: "remote:hosts-list",
 	/** 连接一台已 pin 的主机（会启动真实 SSH；失败返回稳定码）。 */
 	remoteHostConnect: "remote:connect",
@@ -220,8 +222,7 @@ export const ipcChannels = {
 	/** 回复快捷操作：用系统默认程序打开规则文件（路径由主进程解析，渲染层不传路径） */
 	replyActionsOpenFile: "reply-actions:open-file",
 	sessionsList: "sessions:list",
-	/** Session-first catalog APIs. */
-	sessionsCatalogList: "sessions:catalog-list",
+	sessionsCatalogList: "sessions:catalog-list", // Session-first catalog APIs.
 	/** 后台扫描完成后主进程 → 渲染层的推送（目录缓存已合并，渲染层应重新拉取）。 */
 	sessionsCatalogRefreshed: "sessions:catalog-refreshed",
 	sessionsCatalogCreateDraft: "sessions:catalog-create-draft",
@@ -290,6 +291,7 @@ export const ipcChannels = {
 	sessionsSendPrompt: "sessions:send-prompt",
 	sessionsRuntimeEvent: "sessions:runtime-event",
 	sessionsUiResponse: "sessions:ui-response",
+	sessionsUiTouch: "sessions:ui-touch", // ui-touch 只续期兜底超时
 	sessionsRuntimeList: "sessions:runtime-list",
 	sessionsRuntimeActivate: "sessions:runtime-activate",
 	sessionsRuntimeStop: "sessions:runtime-stop",
@@ -820,7 +822,6 @@ export const ipcChannels = {
 	rpcLoggingGet: "rpc-logs:logging-get",
 	/** 登记「实时日志面板是否在看」：主进程据此决定是否广播（落盘不受影响） */
 	rpcLogsSetWatching: "rpc-logs:set-watching",
-
 	// 窗口控件/状态通道（appWindow*）集中在 ipcWindowChannels.ts。
 	...windowChannels,
 	/** 主进程 → 渲染：窗口缩放比例变化。缩放快捷键在主进程直接改 zoomFactor
@@ -832,12 +833,10 @@ export const ipcChannels = {
 	projectsListModelsReport: "projects:list-models-report",
 	/** 模型规格查询：pi-ai 内置目录按模型 id 精确匹配，中转站通用 */
 	projectsGetModelSpec: "projects:get-model-spec",
-
 	/** 项目信任确认：主进程 → 渲染进程，启动 Agent 前请求用户对含 .pi 资源的项目做信任决策 */
 	projectsTrustRequest: "projects:trust-request",
 	/** 项目信任确认：渲染进程 → 主进程，回传用户的信任选择（trust-remember/trust-session/deny） */
 	projectsTrustResponse: "projects:trust-response",
-
 	/** 预览可互迁的单供应商（pi → DSH 或 DSH → pi）。 */
 	configPreviewProviderMigration: "config:preview-provider-migration",
 	/** 执行单供应商互迁（覆盖同名目标前由渲染层确认）。 */
@@ -950,7 +949,6 @@ export const ipcChannels = {
 	securitySetSessionLevel: "security:set-session-level",
 	/** 安全配置变更广播（任一端修改后通知桌面渲染层刷新菜单；载荷为空，接收方重拉配置） */
 	securityConfigChanged: "security:config-changed",
-
 	/** 视觉桥：读取当前配置 + 可选模型列表 */
 	visionGetConfig: "vision:get-config",
 	/** 视觉桥：保存配置到 ~/.pi/agent/pi-deck-vision.json */
@@ -963,7 +961,6 @@ export const ipcChannels = {
 	visionClearEvents: "vision:clear-events",
 	/** 视觉桥：清空运行日志 */
 	visionClearLog: "vision:clear-log",
-
 	/** 切换开发者控制台 */
 	appToggleDevTools: "app:toggle-devtools",
 
@@ -1187,6 +1184,10 @@ export const ipcChannels = {
 	// ===== 内置浏览器 =====
 	browserOpenExternal: "browser:open-external",
 	browserStageHtmlPreview: "browser:stage-html-preview",
+	browserAnnotationInspect: "browser:annotation-inspect",
+	browserAnnotationSetPins: "browser:annotation-set-pins",
+	browserAnnotationScroll: "browser:annotation-scroll",
+	browserAnnotationCapture: "browser:annotation-capture",
 	// ===== 用量统计（usage-stats） =====
 	usageStatsDetect: "usage-stats:detect",
 	usageStatsRefresh: "usage-stats:refresh",

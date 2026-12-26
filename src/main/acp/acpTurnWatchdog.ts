@@ -16,11 +16,6 @@ import { CodexTurnWait } from "../codex/CodexTurnWait";
 
 /** abort 后等 CLI 自行收口的宽限;超时回合仍未结算则升级强杀(CLI wedged 不处理 cancel 的实测兑底)。 */
 const ABORT_ESCALATION_MS = 5_000;
-/** 回合内全静默(无任何 session/update、无挂起审批也无在途工具调用)的 stall 判定阈值。
- *  取 3 分钟：实测 intra-turn 静默峰值约 53s（CodeBuddy 归档 1096 条消息，>90s 的空隙全部是回合结束后
- *  等用户输入），留 3 倍余量；审批与在途工具另有豁免（见 armStallWatchdog）。
- *  真卡死时多等 90s 只影响收口速度，不影响正确性。 */
-const PROMPT_STALL_TIMEOUT_MS = 180_000;
 
 export function isCodexRuntime(runtime: AcpAgentRuntime): boolean {
 	const agent = resolveAcpPermissionAgent(runtime.tool);
@@ -36,7 +31,7 @@ export type AcpTurnWatchdogHost = {
 	logger?: { info(channel: string, message: string, meta?: Record<string, unknown>): void; warn(channel: string, message: string, meta?: Record<string, unknown>): void };
 	/** abort 升级强杀宽限(默认 5s)。测试注入短值验证升级路径。 */
 	abortEscalationMs?: number;
-	/** 回合无输出 stall 判定阈值(默认 180s)。测试注入短值验证看门狗。 */
+	/** 回合无输出 stall 判定阈值(默认关闭，只用连接层滚动回合超时)。显式设置时启用更短的静默看门狗。 */
 	promptStallTimeoutMs?: number;
 };
 
@@ -100,8 +95,10 @@ export class AcpTurnWatchdog {
 			runtime.codexWait.schedule();
 			return;
 		}
-		// Codex 深度推理可能不推任何可见内容。默认只用连接层的滚动截止，仍保留审批续时和用户显式设置的短阈值。
-		const timeoutMs = this.host.promptStallTimeoutMs ?? (isCodexRuntime(runtime) ? undefined : PROMPT_STALL_TIMEOUT_MS);
+		// 大上下文（260K–488K）或深思/非流式模型单步推理可超过 3 分钟无任何 session/update：
+		// 所有 ACP 工具默认只用连接层的滚动回合无进展上限（默认 15 分钟），仍保留审批续时；
+		// 仅当用户（或测试）显式设置了 promptStallTimeoutMs 时才启用更短的全静默看门狗。
+		const timeoutMs = this.host.promptStallTimeoutMs;
 		const intervalMs = timeoutMs === undefined ? 5_000 : Math.max(50, Math.min(5_000, Math.floor(timeoutMs / 3)));
 		runtime.stallTimer = setInterval(() => {
 			if (!this.host.ownsRuntime(runtime) || !runtime.turnActive || runtime.cancelling) {
@@ -140,7 +137,7 @@ export class AcpTurnWatchdog {
 			tool: runtime.tool.name,
 			sessionId: runtime.acpSessionId,
 			silentMs: runtime.codexWaitFailure?.silentMs ?? Date.now() - runtime.lastUpdateAt,
-			timeoutMs: runtime.codexWaitFailure?.timeoutMs ?? this.host.promptStallTimeoutMs ?? PROMPT_STALL_TIMEOUT_MS,
+			timeoutMs: runtime.codexWaitFailure?.timeoutMs ?? this.host.promptStallTimeoutMs,
 			updateKinds: Object.fromEntries(runtime.turnUpdateKinds),
 		});
 		runtime.cancelling = true;

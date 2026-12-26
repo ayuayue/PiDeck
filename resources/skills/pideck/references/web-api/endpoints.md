@@ -122,6 +122,7 @@
 | 状态 | 码 | 出现条件 |
 | --- | --- | --- |
 | 401 | `webError.unauthorized` | 令牌缺或错；`WebServiceManager.ts:364` |
+| 403 | `webError.untrustedRequest` | 鉴权关闭时拒绝跨站浏览器请求与域名 Host（只认 IP / localhost / 单标签名 / `.local`）；改用 IP 访问或开启鉴权；`WebUnauthenticatedAccess.ts` |
 | 403 | `webError.fileAccessDenied` | 安全策略拒绝该路径；`WebWorkspaceRoutes.ts:358` |
 | 403 | `webError.fileAccessNeedsConfirm` | 读该路径需要先确认；`WebWorkspaceRoutes.ts:362` |
 | 404 | `webError.fileNotFound` | 工作区文件不存在；`WebWorkspaceRoutes.ts:346` |

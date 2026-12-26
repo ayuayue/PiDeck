@@ -99,6 +99,7 @@ for (const mode of ["滚轮", "刻度跳转"])
 		await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "停止");
 		// 停止时宿主重发的尾部窗口会向前多覆盖一轮，不能把正在看的首条裁掉。
 		const y = () => first.evaluate((el) => el.getBoundingClientRect().top);
+		expect(await timeline.evaluate((el) => el.scrollTop)).toBeLessThan(2);
 		const top = await y();
 		const send = window.locator(".composer-send-primary");
 		await send.click();

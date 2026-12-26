@@ -24,8 +24,8 @@ body,
 /* 降级形态：不支持透明窗时（Linux Wayland / Windows 远程桌面），退化为圆角小窗 */
 .pet-root--rounded {
   background: #eef0f3;
-  border-radius: 14px;
-  box-shadow: 0 2px 16px rgba(0,0,0,0.12);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
   overflow: hidden; /* 圆角裁切 canvas 边角 */
 }
 .pet-root--rounded canvas {

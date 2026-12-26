@@ -17,7 +17,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, e
 	});
 	let seq = 0;
 	const messages = [{ id: "tail" }];
-	const timeline = { scrollTop: 0, clientHeight: 100, scrollHeight: 300 };
+	const timeline = { scrollTop: 0, clientHeight: 100, scrollHeight: 300, clientTop: 0, getBoundingClientRect: () => ({ top: 0 }), querySelectorAll: () => [] };
 	const write = (input) => {
 		writes.push(input);
 		return !reject;
@@ -35,6 +35,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, e
 		autoScroll: following,
 		autoScrollRef: { current: following },
 		historyBrowseGenerationRef: generation,
+		forwardIntentRef: { current: null },
 		loadMoreAnchorRef: {},
 		windowExpandableRef: { current: expandable },
 		escapeAutoScroll() {},

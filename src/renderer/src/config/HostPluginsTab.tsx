@@ -349,7 +349,7 @@ export function HostPluginsTab() {
 					if (!open) setGithubUrl("");
 				}}
 			>
-				<DialogContent className="max-w-[min(560px,calc(100vw-48px))]">
+				<DialogContent className="max-w-[min(560px,calc(100vw-var(--space-12)))]">
 					<DialogHeader>
 						<DialogTitle>{t("hostPlugins.githubTitle")}</DialogTitle>
 						<DialogDescription>{t("hostPlugins.githubDescription")}</DialogDescription>
@@ -388,7 +388,7 @@ export function HostPluginsTab() {
 			{/* 只生成静态页面与示例 JS，不执行生成物、不启动服务；网络目的地随后仍需显式授权。 */}
 			<Dialog open={createOpen} onOpenChange={setCreateOpen}>
 				{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-				<DialogContent className="flex max-h-[calc(100vh-64px)] max-w-[min(600px,calc(100vw-48px))] flex-col gap-4 overflow-y-auto">
+				<DialogContent className="flex max-h-[calc(100vh-64px)] max-w-[min(600px,calc(100vw-var(--space-12)))] flex-col gap-4 overflow-y-auto">
 					<DialogHeader>
 						<DialogTitle>{t("hostPlugins.scaffoldTitle")}</DialogTitle>
 						<DialogDescription>{t("hostPlugins.scaffoldDescription")}</DialogDescription>

@@ -23,11 +23,13 @@ import { sameAgentRunForRender } from "../../app/AppUtils";
 import { runContainsMessage } from "../timeline/runMessageLookup";
 import { FinalAnswer } from "./FinalAnswer";
 import { InterimAnswer } from "./InterimAnswer";
+import { ReadingScope, useResetReadingScope, type ReadingScopePath } from "../timeline/useReadingState";
 import { ProcessFold } from "./ProcessFold";
 import { ProcessSummaryToggle } from "./ProcessSummaryToggle";
 import { TurnRowActions } from "./TurnRowActions";
 import { useProcessGroupOpenState } from "./useProcessGroupState";
 import { TurnAuthorHeader } from "./TurnAuthorHeader";
+import { SessionReplyLoading } from "../SessionTimelineOpeningState";
 import { TurnFileChanges } from "./TurnFileChanges";
 import { useTurnExecution } from "./useTurnExecution";
 import type { DiffFileHandler } from "../ToolCallComponents";
@@ -91,6 +93,8 @@ export type TurnRowProps = {
 	favoritedMessageKeys?: ReadonlySet<string>;
 	/** 历史进行中（本轮回复编辑/删除时，动作栏替换为 spinner；重发/fork 归用户气泡）。 */
 	pendingHistoryMutation?: PendingHistoryMutation | null;
+	/** 发送后、首个助手骨架到达前：在行头下方显示与历史读盘 / ACP 恢复统一的等待动画。 */
+	awaitingReply?: boolean;
 };
 
 export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
@@ -141,7 +145,6 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		sameTurnDisplayItem,
 	);
 
-	const processSummary = useMemo(() => buildProcessSummary(displayItems), [displayItems]);
 	const showProcessToggle = hasFoldableContent(displayItems);
 
 	// 流式中最后一条中间回答 id（Live 挂载锚点）。
@@ -176,6 +179,8 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		});
 	}, [props.sessionId, props.agentRunning, props.isStreaming, props.isLastAgentRun, lastInterimId, displayItems, liveTextActive]);
 
+	const processSummary = useMemo(() => buildProcessSummary(displayItems, isRunLive, liveInterimId), [displayItems, isRunLive, liveInterimId]);
+
 	// live plain 卸下 → settled Markdown 挂上：只给刚卸下的那条 id 打一次 settle 淡入。
 	const prevLiveIdRef = useRef<string | undefined>(undefined);
 	const [settleId, setSettleId] = useState<string | undefined>(undefined);
@@ -194,7 +199,11 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 
 	// run 级折叠状态（一个开关控制全部思考/工具/中间回答步骤）
 	// 最终回答在过程之外；只有它到达才结束本轮自动展开。
-	const hasFinalAnswer = displayItems.some((item) => item.kind === "final-answer");
+	// 翻页会改变行首、React key 和 DOM 锚点，但不会产生一次新的回复。
+	const first = run.items[0];
+	const owner = first && ("messages" in first ? first.messages[0] : first.message)?.meta;
+	const disclosureId = typeof owner?.historyReplyId === "string" ? "history:" + owner.historyReplyId : run.id;
+	const hasFinalAnswer = owner?.historyReplyFinished === true || displayItems.some((item) => item.kind === "final-answer");
 	// 流式对话行为设置（App 同步写入）+ 新一轮信号（composer 发送成功后 bump）。
 	// 设置变化低频；tick 经 atomFamily selectAtom 隔离，跨会话 bump 不触发本行重渲染。
 	const flowSettings = useAtomValue(turnFlowSettingsAtom);
@@ -202,12 +211,12 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 发送置顶动画进行中：此时收起上一轮会让上方内容骤缩，视口先向上再向下（见 useTurnExecution）。
 	const sendPinAnimating = useAtomValue(props.sessionId ? sendPinAnimatingBySessionIdAtomFamily(props.sessionId) : NO_SEND_PIN_ANIMATING_ATOM);
 	// 只记录用户操作，按会话与回复隔离。
-	const stepsVisibleMemoryAtom = useMemo(() => (props.sessionId ? selectAtom(runStepsVisibleMemoryBySessionIdAtomFamily(props.sessionId), (map) => map[run.id] ?? undefined, Object.is) : NO_STEPS_MEMORY_ATOM), [props.sessionId, run.id]);
+	const stepsVisibleMemoryAtom = useMemo(() => (props.sessionId ? selectAtom(runStepsVisibleMemoryBySessionIdAtomFamily(props.sessionId), (map) => map[disclosureId] ?? undefined, Object.is) : NO_STEPS_MEMORY_ATOM), [props.sessionId, disclosureId]);
 	const stepsVisibleMemory = useAtomValue(stepsVisibleMemoryAtom);
 	const setRunStepsMemoryAtom = useSetAtom(runStepsVisibleMemoryBySessionIdAtomFamily(props.sessionId ?? ""));
 	const onStepsVisibleMemoryChange = useCallback(
 		(entry: RunStepsVisibleMemoryEntry | undefined) => {
-			const runId = run.id;
+			const runId = disclosureId;
 			if (!props.sessionId || !runId) return;
 			setRunStepsMemoryAtom((prev) => {
 				if (!entry && !prev[runId]) return prev;
@@ -217,13 +226,13 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 				return next;
 			});
 		},
-		[props.sessionId, run.id, setRunStepsMemoryAtom],
+		[props.sessionId, disclosureId, setRunStepsMemoryAtom],
 	);
 	// 展开「执行过程」会当场把会话内容撑高：先停会话跟底，否则跟底引擎会把刚展开的
 	// 折叠头拽出视口（2026-11 用户反馈「点开就跑到下面去了」）。收起不产生增高，不停。
 	const pauseSessionFollow = usePauseSessionFollow();
-	const { stepsVisible, setStepsVisibleFromUser, toggleSteps } = useTurnExecution({
-		runId: run.id,
+	const { stepsVisible, setStepsVisibleFromUser } = useTurnExecution({
+		runId: disclosureId,
 		agentRunning: props.agentRunning,
 		hasFinalAnswer,
 		isLatestRun: props.isLatestRun,
@@ -270,8 +279,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	 * - 开关「自动展开最新过程组」开启时，自动槽指向**最新**的那个过程组；
 	 * - 出现新组 → 槽位推进 → 上一个自动组随之关闭；用户手动打开的组不受影响；
 	 * - 开关关闭（默认）→ 自动槽永远为空，所有组保持折叠，只能手动点开；
-	 * - 大折叠栏关闭 → 两通道一起清空。组内卡片的展开态不需要额外代码：Radix 折叠时
-	 *   子树整体卸载（children: isOpen && children），组件内部 state 随之销毁。
+	 * - 大折叠栏关闭 → 退场后清空两通道；翻页导致的展开态卸载则保留组开合记忆。
 	 */
 	// 同上一层的道理：`groupTurnProcess` 每次新建过程组节点对象，成员引用相同时也一样。
 	const processNodes = useReusedList(() => groupTurnProcess(displayItems), [displayItems], sameTurnProcessNode);
@@ -281,10 +289,38 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	useEffect(() => {
 		if (stepsVisible) setProcessMounted(true);
 	}, [stepsVisible]);
-	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, run.id);
+	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, disclosureId);
+	const readingScope = useMemo<ReadingScopePath>(() => [disclosureId], [disclosureId]);
+	const resetNestedReading = useResetReadingScope(readingScope);
+	// Let only the outer fold animate. A quick reopen applies the pending reset before showing the subtree.
+	const pendingNestedReset = useRef<{ latestGroupId: string | undefined } | undefined>(undefined);
+	const suppressAutoOnOuterOpenRef = useRef(false);
+	const finishNestedReset = useCallback(
+		(force = false) => {
+			const pending = pendingNestedReset.current;
+			if (!pending && !force) return;
+			pendingNestedReset.current = undefined;
+			resetNestedReading();
+			resetProcessGroups(pending?.latestGroupId ?? latestProcessGroupId);
+		},
+		[latestProcessGroupId, resetNestedReading, resetProcessGroups],
+	);
+	const setExecutionOpen = (open: boolean) => {
+		if (open) {
+			pauseSessionFollow();
+			suppressAutoOnOuterOpenRef.current = true;
+			finishNestedReset(true);
+		} else {
+			pendingNestedReset.current = { latestGroupId: latestProcessGroupId };
+		}
+		setStepsVisibleFromUser(open);
+	};
 	useEffect(() => {
-		if (!stepsVisible) {
-			resetProcessGroups();
+		if (!stepsVisible) return;
+		if (suppressAutoOnOuterOpenRef.current) {
+			if (latestProcessGroupId === undefined) return;
+			suppressAutoOnOuterOpenRef.current = false;
+			resetProcessGroups(latestProcessGroupId);
 			return;
 		}
 		// 关闭自动展开：只清掉自动槽（已亲手点开的组保持打开），之后新组也不再自动弹开。
@@ -363,11 +399,17 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	const pendingAssistantKind = props.pendingHistoryMutation && (props.pendingHistoryMutation.kind === "edit" || props.pendingHistoryMutation.kind === "delete") && runContainsMessage(run, props.pendingHistoryMutation.messageId) ? props.pendingHistoryMutation.kind : null;
 
 	return (
-		<article ref={rowRef} className={`turn-row group/turn mb-6 w-full min-w-0 max-w-full ${props.agentRunning && !isComplete ? "turn-row--running" : isComplete ? "turn-row--complete" : "turn-row--pending"} ${props.fresh ? "turn-row--fresh" : ""}`} data-message-id={run.id}>
+		<article
+			ref={rowRef}
+			className={`turn-row group/turn mb-6 w-full min-w-0 max-w-full ${props.agentRunning && !isComplete ? "turn-row--running" : isComplete ? "turn-row--complete" : "turn-row--pending"} ${props.fresh ? "turn-row--fresh" : ""}`}
+			data-message-id={run.id}
+			data-collapsed-history-reply-id={!stepsVisible && typeof owner?.historyReplyId === "string" ? owner.historyReplyId : undefined}
+		>
 			<div className="flex min-w-0 flex-col gap-3">
 				{/* 行头：头像 + Pi/DSH 署名 + 时间。耗时与本轮模型名都不放行头——回复生成时用户视线在底部，
 				    统一显示在 turn 尾部（见底部耗时行），不用翻回开头看跑了多久、用的是哪个模型。 */}
 				<TurnAuthorHeader backend={props.backend} acpToolId={props.acpToolId} endedAt={run.endedAt} />
+				{props.awaitingReply && <SessionReplyLoading />}
 
 				{/* 执行过程折叠栏：中间内容（思考/工具/中间回答）统一收进容器，
 				    由 stepsVisible 整体控制显隐；最终回答在容器外常驻。
@@ -378,36 +420,30 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 						className="execution-summary"
 						open={stepsVisible}
 						// Radix 传入目标 open；必须 set 而非 toggle，否则受控更新会把状态打反。
-						onOpenChange={(open) => {
-							if (open) pauseSessionFollow();
-							setStepsVisibleFromUser(open);
-						}}
+						onOpenChange={setExecutionOpen}
 					>
-						<ProcessSummaryToggle
-							summary={processSummary}
-							expanded={stepsVisible}
-							onToggle={() => {
-								if (!stepsVisible) pauseSessionFollow();
-								toggleSteps();
-							}}
-						/>
+						<ProcessSummaryToggle summary={processSummary} expanded={stepsVisible} onToggle={() => setExecutionOpen(!stepsVisible)} />
 						{(stepsVisible || processMounted) && (
 							<CollapsibleContent inert={!stepsVisible} className="execution-summary-details data-[state=open]:overflow-visible">
 								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
-								<ProcessFold
-									nodes={processNodes}
-									stepsVisible={stepsVisible}
-									agentRunning={props.agentRunning}
-									showThinking={props.showThinking}
-									sessionId={props.sessionId}
-									liveInterimId={liveInterimId}
-									groupState={processGroupState}
-									revealMessageId={revealRequest?.messageId}
-									onToggleGroup={toggleProcessGroup}
-									onOpenFile={props.onOpenFile}
-									onOpenExternal={props.onOpenExternal}
-									onCollapse={toggleSteps}
-								/>
+								<ReadingScope.Provider value={readingScope}>
+									<ProcessFold
+										nodes={processNodes}
+										readingId={disclosureId}
+										stepsVisible={stepsVisible}
+										agentRunning={props.agentRunning}
+										showThinking={props.showThinking}
+										sessionId={props.sessionId}
+										liveInterimId={liveInterimId}
+										groupState={processGroupState}
+										revealMessageId={revealRequest?.messageId}
+										onToggleGroup={toggleProcessGroup}
+										onOpenFile={props.onOpenFile}
+										onOpenExternal={props.onOpenExternal}
+										onCollapse={() => setExecutionOpen(false)}
+										onUnmount={finishNestedReset}
+									/>
+								</ReadingScope.Provider>
 							</CollapsibleContent>
 						)}
 					</Collapsible>
@@ -437,7 +473,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 					</div>
 				))}
 
-				{/* 本轮产物：修改的文件 chip 行（左缩进对齐正文列，虚线分隔）。
+				{/* 本轮产物：修改的文件 chip 行（与正文左对齐，细线分隔）。
 				    位置：正文之后、操作栏之前——「改了哪些文件」属于本轮结论，
 				    而非下一轮的输入（旧实现在 composer 上方的常驻卡片里，与轮次脱节）。
 				    流式中不渲染：文件列表还在长，逐条冒出来会让正文区持续抖动。 */}
@@ -495,6 +531,7 @@ function turnRowPropsEqual(prev: TurnRowProps, next: TurnRowProps): boolean {
 		prev.favoritedMessageKeys === next.favoritedMessageKeys &&
 		// pending 翻转必须重渲染：否则 spinner 永不出现（pending 是唯一会变的对象引用）。
 		prev.pendingHistoryMutation === next.pendingHistoryMutation &&
+		prev.awaitingReply === next.awaitingReply &&
 		prev.onOpenFile === next.onOpenFile
 	);
 }

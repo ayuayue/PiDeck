@@ -125,7 +125,7 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 
 	return (
 		<Dialog open onOpenChange={(next) => !next && onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(860px,calc(100vw-48px))]", "h-[min(640px,calc(100vh-80px))]")}>
+			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(860px,calc(100vw-var(--space-12)))]", "h-[min(640px,calc(100vh-80px))]")}>
 				<DialogHeader className="flex-row items-center justify-between border-b px-4 py-3">
 					<div className="min-w-0 flex-1">
 						<DialogTitle className="flex items-center gap-2 text-base">

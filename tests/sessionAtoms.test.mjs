@@ -363,15 +363,18 @@ test("force disk write replaces a live runtime cache after history mutation", ()
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].messages[0].text, "edited");
 });
 
-test("allows a richer disk write to replace a leaner runtime cache", () => {
-	// If disk has strictly more messages than the runtime cache, the overwrite is
-	// real progress (e.g. runtime missed early windowed messages), so allow it.
+test("a late disk page cannot replace a non-empty runtime cache (fork mount race)", () => {
+	// fork 换代后时间线挂载会发起初始磁盘读；若首个 runtime 快照已先到，迟到的磁盘页
+	// 即使条数更多也不能把 source 切回 disk——否则后续增量 agents:message flush 全部
+	// 被丢弃，界面表现为「正在执行但会话流不加载」，直到回合结束整窗重载才补齐。
 	const atoms = loadAtoms();
 	const store = createStore();
 	store.set(atoms.cacheSessionMessagesAtom, {
 		sessionId: "session-b",
 		messages: [{ id: "r1", role: "assistant", text: "live" }],
 		source: "runtime",
+		windowStart: 2,
+		cardCount: 1,
 	});
 	const applied = store.set(atoms.cacheSessionMessagesAtom, {
 		sessionId: "session-b",
@@ -381,9 +384,14 @@ test("allows a richer disk write to replace a leaner runtime cache", () => {
 		],
 		source: "disk",
 		expectedRevision: 0,
+		page: { total: 20, nextBefore: 0 },
 	});
-	assert.equal(applied, true);
-	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-b"].messages.length, 2);
+	assert.equal(applied, false);
+	const entry = store.get(atoms.sessionMessagesCacheAtom)["session-b"];
+	assert.equal(entry.source, "runtime");
+	assert.equal(entry.messages.length, 1);
+	assert.equal(entry.windowStart, 2);
+	assert.equal(entry.cardCount, 1);
 });
 
 test("rejects a late disk page continuation whose revision does not match", () => {
@@ -779,6 +787,22 @@ test("incremental message flush merges tail upserts and discards non-contiguous 
 	assert.deepEqual([...readMessages().map((m) => m.text)], ["q", "final"]);
 });
 
+test("absolute runtime upserts do not count or duplicate client-only pending users", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-a";
+	const emit = (payload) => store.set(atoms.applySessionRuntimeEventAtom, { sessionId, agentId: "agent-a", runtimeGeneration: 1, sourceChannel: "agents:message", payload });
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const before = chatMessage("old", "user", "Earlier question");
+	const later = chatMessage("checkpoint", "user", "Runtime continuation");
+	const optimistic = { ...chatMessage("request-1", "user", "Local submission"), meta: { pendingUserMessage: true, requestId: "request-1" } };
+	emit({ agentId: "agent-a", windowStart: 5, totalLength: 6, messages: [before] });
+	store.set(atoms.cacheSessionMessagesAtom, { ...entry(), sessionId, messages: [before, optimistic] });
+	emit({ agentId: "agent-a", upsertFrom: 6, totalLength: 7, messages: [later] });
+	assert.deepEqual([...entry().messages.map((m) => m.id)], ["old", "request-1", "checkpoint"]);
+	emit({ agentId: "agent-a", upsertFrom: 7, totalLength: 8, messages: [chatMessage("answer", "assistant", "Answer")] });
+	assert.deepEqual([...entry().messages.map((m) => m.id)], ["old", "request-1", "checkpoint", "answer"]);
+});
 test("runtime assistant tail upserts preserve the outline revision", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
@@ -1289,6 +1313,25 @@ test("full flush merges trim slide-out turns into the history prefix (H2 regress
 	// 压缩改写 + 滑出轮：文件版本变化 → 旧前缀整段失效，仅以滑出轮重建前缀
 	emit({ agentId: "agent-a", windowStart: 1, totalLength: 3, fileVersion: "200:800", slideOut: [{ id: "m1", role: "user", text: "kept", meta: { entryId: "n1" } }], messages: [{ id: "c1", role: "user", text: "after-compaction", meta: { entryId: "n2" } }] });
 	assert.deepEqual([...entry().history.messages.map((m) => m.meta.entryId)], ["n1"]);
+});
+
+test("streaming upsert does not reinsert a user message already present in the paged prefix", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	const emit = (payload) => store.set(atoms.applySessionRuntimeEventAtom, { sessionId: "session-a", agentId: "agent-a", runtimeGeneration: 1, sourceChannel: "agents:message", payload });
+	const message = (id, role, entryId, text = id) => ({ id, role, text, meta: { entryId } });
+	const live = message("running", "assistant", "e3");
+	emit({ windowStart: 2, totalLength: 3, messages: [live] });
+	const earlier = message("older", "user", "e1", "same text");
+	const paged = message("page", "user", "e2", "same text");
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId: "session-a", expectedRevision: entry().revision, page: { messages: [earlier, paged], total: 3, nextBefore: null } }), true);
+	emit({ upsertFrom: 2, totalLength: 4, messages: [live, message("live-user", "user", "e2", "same text")] });
+	assert.deepEqual(
+		[...entry().history.messages, ...entry().messages].map((m) => m.meta.entryId),
+		["e1", "e3", "e2"],
+	);
+	assert.equal(entry().messages.at(-1).id, "page");
 });
 
 test("空历史页到文件头后保留终止游标，不因后续 flush 或回底清理反复出现加载入口", () => {
@@ -2133,6 +2176,54 @@ test("scroll pages retain nine turns and can reverse direction at either edge", 
 	);
 });
 
+test("prepending a visible reply fragment marks its join without rewriting source messages", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session";
+	const part = (id) => ({ id, role: "tool", text: id, meta: { entryId: id, historyReplyId: "reply" } });
+	const older = part("older");
+	const painted = part("painted");
+	const original = [painted, part("latest")];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "disk", messages: original, page: { total: 3, nextBefore: 1, nextBeforeEntryId: "painted" } });
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const actual = store.set(atoms.prependSessionMessagePageAtom, { sessionId, before: 1, scrolling: true, visibleMessageIds: ["painted"], expectedRevision: entry().revision, page: { total: 3, messages: [older], nextBefore: null } });
+	assert.equal(actual, true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => [m.id, m.meta.historyViewportSeam === true]),
+		[
+			["older", false],
+			["painted", true],
+			["latest", false],
+		],
+	);
+	assert.equal(painted.meta.historyViewportSeam, undefined);
+});
+test("disk paging can temporarily retain the visible turns outside the normal nine-turn window", () => {
+	const atoms = loadAtoms();
+	const all = Array.from({ length: 40 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", text: "body", meta: { entryId: "e" + i } }));
+	const sessionId = "session";
+	const store = createStore();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "disk", messages: all.slice(22), page: { total: 40, nextBefore: 22, nextBeforeEntryId: "e22" } });
+	assert.equal(store.set(atoms.prependSessionMessagePageAtom, { sessionId, before: 22, expectedRevision: entry().revision, scrolling: true, visibleMessageIds: ["m38", "m39"], page: { total: 40, messages: all.slice(18, 22), nextBefore: 18, nextBeforeEntryId: "e18" } }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		all.slice(18).map((m) => m.id),
+	);
+	assert.equal(entry().page.nextBeforeEntryId, "e18");
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "disk", messages: all.slice(18, 36), page: { total: 40, nextBefore: 18, nextBeforeEntryId: "e18", nextAfterEntryId: "e35" } });
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId, afterEntryId: "e35", expectedRevision: entry().revision, scrolling: true, visibleMessageIds: ["msg-thinking-m19", "m20"], page: { total: 40, messages: all.slice(36), nextBefore: 36 } }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		all.slice(19).map((m) => m.id),
+	);
+	assert.equal(entry().page.nextBeforeEntryId, "e19");
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+});
+
 test("forward disk paging evicts complete turns and retains the previous cursor", () => {
 	const atoms = loadAtoms(),
 		store = createStore();
@@ -2184,6 +2275,28 @@ test("disk history sliding window preserves requested pages and both recovery ed
 	assert.ok(entry().page.nextBeforeEntryId);
 });
 
+test("a clipped forward page exposes an unmounted suffix without skipping its entries", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-remainder";
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const row = (i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", text: "x".repeat(96_000), meta: { entryId: "e" + i } });
+	const all = Array.from({ length: 33 }, (_, i) => row(i));
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, messages: all.slice(0, 1), source: "disk", page: { total: all.length, nextBefore: null, nextAfterEntryId: "e0", indexVersion: "1:20000" } });
+	const remainder = {};
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId, afterEntryId: "e0", expectedRevision: entry().revision, scrolling: true, page: { messages: all.slice(1), total: all.length, nextBefore: 1, indexVersion: "1:20000" }, remainder }), true);
+	assert.ok(remainder.value);
+	assert.equal(remainder.value.cursor, entry().page.nextAfterEntryId);
+	assert.equal(remainder.value.revision, entry().revision);
+	const start = Number(remainder.value.cursor.slice(1)) + 1;
+	assert.deepEqual(
+		Array.from(remainder.value.page.messages, (m) => m.id),
+		all.slice(start).map((m) => m.id),
+	);
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId, afterEntryId: remainder.value.cursor, expectedRevision: remainder.value.revision, scrolling: true, page: remainder.value.page }), true);
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+	assert.equal(entry().messages.at(-1).id, "m32");
+});
 test("bidirectional disk page merge advances only the entry anchor and preserves the older cursor", () => {
 	const atoms = loadAtoms();
 	const store = createStore();

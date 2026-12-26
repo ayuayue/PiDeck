@@ -84,7 +84,7 @@ export function BatchRemoveProjectsDialog(props: { projects: readonly Project[];
 				if (!next && !removing) props.onClose();
 			}}
 		>
-			<DialogContent showCloseButton={false} className="flex max-h-[min(760px,calc(100vh-48px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(820px,calc(100vw-48px))]">
+			<DialogContent showCloseButton={false} className="flex max-h-[min(760px,calc(100vh-var(--space-12)))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(820px,calc(100vw-var(--space-12)))]">
 				<DialogHeader className="flex-row items-start justify-between gap-3 px-5 py-4">
 					<div className="flex min-w-0 flex-col gap-1 text-left">
 						<DialogTitle>{t("app.projectsBatchRemoveTitle")}</DialogTitle>

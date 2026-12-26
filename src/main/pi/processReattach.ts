@@ -4,6 +4,7 @@ import type { AppLogger } from "../logging/AppLogger";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { describeExtensionFallbackSkip } from "./extensionStartupFallback";
 import type { PiProcess } from "./PiProcess";
+import { formatRuntimeExitMessage } from "./piRuntimeExitMessage";
 import type { PiRuntimeLauncher, RemoteSshPiRuntimeLaunchPlan } from "./PiSpawnHandle";
 import type { RpcResponse } from "./PiRpcClient";
 import { REMOTE_RUNTIME_CODES, type RemoteRuntimePort } from "./remoteRuntimePort";
@@ -360,11 +361,11 @@ export class ProcessReattach {
 			return;
 		}
 		tab.status = "closed";
-		// 非 0 退出且还没写过错误卡时，补一条可排查信息（避免用户只看到 closed）。
-		if (payload.code !== 0 && payload.code !== null) {
+		// 非 0 退出且还没写过错误卡时，补一条运行期异常退出诊断（不误报为启动失败）。
+		if ((payload.code !== 0 && payload.code !== null) || Boolean(payload.signal)) {
 			const runtime = this.agents.get(agentId);
 			const diag = runtime?.process.getDiagnostics() ?? null;
-			this.addMessage(agentId, "error", this.buildStartupFailureMessage(`pi 进程退出 code=${payload.code}${payload.signal ? ` signal=${payload.signal}` : ""}`, diag));
+			this.addMessage(agentId, "error", formatRuntimeExitMessage(payload, diag));
 		}
 		// 最终停止（无重连路径）：统一清理该 agent 的运行态键，避免慢泄漏
 		this.clearAgentState(agentId);
@@ -459,6 +460,10 @@ export class ProcessReattach {
 			signal: payload.signal,
 			sessionPath: runtime.tab.sessionPath,
 		});
+		if ((payload.code !== 0 && payload.code !== null) || Boolean(payload.signal)) {
+			const diag = runtime.process.getDiagnostics() ?? null;
+			this.addMessage(agentId, "error", formatRuntimeExitMessage(payload, diag));
+		}
 		this.clearAgentState(agentId);
 		this.emitState();
 	}

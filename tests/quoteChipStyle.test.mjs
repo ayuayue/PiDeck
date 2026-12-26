@@ -17,7 +17,7 @@ test("inline chips follow the shared skeleton (tinted, borderless, compact)", ()
 		"display: inline-flex",
 		"align-items: center",
 		"gap: 2px",
-		"padding: 1px 4px 1px 2px",
+		"padding: 1px var(--space-1) 1px 2px",
 		"border: none",
 		"border-radius: var(--radius-xs)",
 		"font-size: var(--font-size-control)",
@@ -29,9 +29,9 @@ test("inline chips follow the shared skeleton (tinted, borderless, compact)", ()
 	]) {
 		assert.ok(baseRule.includes(prop), `shared chip rule must contain "${prop}", got: ${baseRule}`);
 	}
-	// 图标 12px + inline（不再单独染色，颜色继承文字色）
+	// 图标随 caption token（默认 --space-3 = 12px），保持 inline。
 	const iconRule = timelineCss.match(/\.composer \.input-chip__icon,\s*\.user-turn-text \.input-chip__icon\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-	for (const prop of ["display: inline-block", "width: 12px", "height: 12px"]) {
+	for (const prop of ["display: inline-block", "width: var(--font-size-caption)", "height: var(--font-size-caption)"]) {
 		assert.ok(iconRule.includes(prop), `chip icon rule must contain "${prop}"`);
 	}
 	// 四类引用各自「底色 + 文字色同源」（同一 token 派生浅底）
@@ -49,6 +49,10 @@ test("inline chips follow the shared skeleton (tinted, borderless, compact)", ()
 	}
 	// 渲染端 class 拼接与样式选择器保持同名（input-chip--quote）
 	assert.match(mentionChip, /input-chip--\$\{kind\}|input-chip--quote/);
+	// 窄输入框下给 chip 后方的空格与光标预留空间，避免被 .ProseMirror overflow-x:hidden 裁掉
+	const composerChipRule = timelineCss.match(/\.composer \.input-chip\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+	assert.ok(composerChipRule.includes("box-sizing: border-box"), composerChipRule);
+	assert.ok(composerChipRule.includes("max-width: min(calc(100% - 12px), 280px)"), composerChipRule);
 });
 
 /**
@@ -58,8 +62,7 @@ test("inline chips follow the shared skeleton (tinted, borderless, compact)", ()
  */
 test("bubble renders chips in original order, never lifted above the text", () => {
 	assert.match(surfaceComponents, /buildBubbleRefSegments\(cleanText\)/);
-	// 第二参已改为展开 props（含 onFileContextMenu 等菜单接线）：只锚定首参不变
-	assert.match(surfaceComponents, /renderBubbleSegments\(bubbleSegments,/);
+	assert.match(surfaceComponents, /renderBubbleSegments\(buildBubbleRefSegments\(cleanText\),/);
 	// 不能再出现「引用单独一行提前」的布局
 	assert.doesNotMatch(surfaceComponents, /buildBubbleRefLayout|bubbleLayout\.quotes/);
 });

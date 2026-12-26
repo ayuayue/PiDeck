@@ -3,9 +3,15 @@ import { useRef } from "react";
 import type { ChatMessage, ComposerAgentMode, ImageContent, SendSessionPromptInput, SendSessionPromptResult, SessionRuntimeTarget } from "../../../shared/types";
 import { classifyComposerSlashCommand } from "../utils/composerSlashCommand";
 import {
+	activeBrowserAnnotationsAtom,
 	bindSessionRuntimeAtom,
 	bumpNewTurnCollapseTickAtom,
 	cacheSessionMessagesAtom,
+	consumeActiveBrowserAnnotations,
+	currentSessionIdAtom,
+	getUsableBrowserAnnotations,
+	restoreActiveBrowserAnnotations,
+	type ActiveBrowserAnnotationsSnapshot,
 	sessionAttachmentsByIdAtom,
 	sessionMessagesCacheAtom,
 	sessionComposerModeByIdAtom,
@@ -26,6 +32,8 @@ import {
 	removePendingUserMessages,
 } from "../atoms";
 import { applyDshGoalSendTransform, buildComposerPromptSubmission, deriveComposerAgentMode, expandPromptTemplates } from "../composerBehavior";
+import { describeBrowserAnnotationTarget } from "../../../shared/browserAnnotation";
+import { planBrowserAnnotationSubmission } from "../utils/browserAnnotationDraft";
 import { expandQuoteTokens, stripQuoteTokens } from "../components/session/composer/quoteChip";
 import { t, translateI18nDescriptor } from "../i18n";
 import { DSH_INSTALL_SETTINGS_TARGET, maybeHintMissingDshRunnerNode, showDshRuntimeBlockHint } from "../utils/dshRuntimeHint";
@@ -36,6 +44,7 @@ import { shouldMarkRuntimeRunningAfterSend } from "../utils/sessionActivityClock
 import { composeSideChatPendingContext } from "../utils/sideChatPrompt";
 import { dshSendBlockReason } from "../../../shared/types/dshRuntime";
 import { classifySessionPromptResult, createSessionSendLock, isInterruptedTurn } from "./session/composerSendGuards";
+import { PromptCancelledError } from "../utils/promptErrors";
 
 export { classifySessionPromptResult, createSessionSendLock };
 
@@ -46,6 +55,8 @@ export type EnqueuePromptSnapshot = {
 	agentMode: string;
 	/** 排队投递策略，决定在 agent busy/idle 哪个阶段排空。 */
 	behavior?: "steer" | "followUp";
+	/** 排到队首（跨停止边界用户刚发的那条）：它成为下一个回合的首条，并解除「停止后暂停」。 */
+	atFront?: boolean;
 };
 
 type PromptTemplate = {
@@ -126,7 +137,27 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	const setSendState = useSetAtom(setSessionSendStateAtom);
 	const bindRuntime = useSetAtom(bindSessionRuntimeAtom);
 	const upsertSession = useSetAtom(upsertSessionAtom);
-	const sendingSessionIdsRef = useRef<Set<string>>(new Set());
+	const activeSendRequestIdsRef = useRef<Map<string, string>>(new Map());
+
+	/** 返回停止动作开始时所拥有的发送 token，供异步 abort 回包做归属校验。 */
+	const getActiveSendRequestId = (targetSessionId: string) => activeSendRequestIdsRef.current.get(targetSessionId) ?? store.get(sessionSendStateByIdAtom)[targetSessionId]?.requestId;
+
+	/**
+	 * 外部中断（停止会话 / 重启 runtime）后复位本地发送状态。
+	 *
+	 * 调用方必须传入开始停止时捕获的 requestId。abort 回包可能晚于旧发送的 finally，
+	 * 也可能晚于下一次发送；只有 token 仍属于同一条发送时，才能释放锁和清空状态。
+	 */
+	const resetActiveSend = (targetSessionId: string, expectedRequestId?: string) => {
+		if (!expectedRequestId) return;
+		const currentState = store.get(sessionSendStateByIdAtom)[targetSessionId];
+		const activeRequestId = activeSendRequestIdsRef.current.get(targetSessionId);
+		// 组件重挂载后 ref 可能没有旧锁，但 atom 仍保留 requestId；此时以 atom 作为
+		// 归属来源。只要两处都存在，就必须同时指向同一条发送。
+		if (currentState?.requestId !== expectedRequestId || (activeRequestId && activeRequestId !== expectedRequestId)) return;
+		activeSendRequestIdsRef.current.delete(targetSessionId);
+		setSendState({ sessionId: targetSessionId, state: { status: "idle" } });
+	};
 
 	// 本地发送只改消息内容，不替换宿主维护的分页窗口。
 	function updateLocalMessages(sessionId: string, update: (previous: ChatMessage[]) => ChatMessage[]) {
@@ -137,30 +168,19 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		setCacheMessages({ sessionId, messages, source: "runtime", windowStart: entry?.windowStart, windowStartFilePos: entry?.windowStartFilePos, cardCount: entry?.cardCount, history: entry?.history });
 	}
 
-	function clearSnapshot(targetSessionId: string) {
+	function clearSnapshot(targetSessionId: string, onConsume?: () => void) {
 		options.onDraftMutation?.(targetSessionId);
 		setDraft({ sessionId: targetSessionId, value: "" });
 		setAttachments({ sessionId: targetSessionId, value: [] });
-		// 草稿已清空，快照随之清理：避免会话内孤儿引用无限堆积
 		setQuotes({ sessionId: targetSessionId, value: {} });
+		onConsume?.();
 	}
-
-	function restoreRejectedSnapshot(targetSessionId: string, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap) {
+	function restoreRejectedSnapshot(targetSessionId: string, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap, onRestore?: () => void) {
 		options.onDraftMutation?.(targetSessionId);
-		setDraft({
-			sessionId: targetSessionId,
-			value: (current) => [message, current].filter((text) => text.trim()).join("\n\n"),
-		});
-		if (imageSnapshot) {
-			setAttachments({
-				sessionId: targetSessionId,
-				value: (current) => [...imageSnapshot, ...current],
-			});
-		}
-		if (quoteSnapshot) {
-			// token 与全文必须一同回填；发送期间新增的引用保留，以免重试变成孤儿 token。
-			setQuotes({ sessionId: targetSessionId, value: (current) => ({ ...quoteSnapshot, ...current }) });
-		}
+		setDraft({ sessionId: targetSessionId, value: (current) => [message, current].filter((text) => text.trim()).join("\n\n") });
+		if (imageSnapshot) setAttachments({ sessionId: targetSessionId, value: (current) => [...imageSnapshot, ...current] });
+		if (quoteSnapshot) setQuotes({ sessionId: targetSessionId, value: (current) => ({ ...quoteSnapshot, ...current }) });
+		onRestore?.();
 	}
 
 	/**
@@ -192,46 +212,32 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	 * keepDraft=true（快捷消息直发）时跳过：那条路径消费的是外部文本，
 	 * 用户正在写的草稿/附件/引用必须原样保留。
 	 */
-	function clearComposerSnapshot(targetSessionId: string, keepDraft: boolean) {
-		if (keepDraft) return;
-		clearSnapshot(targetSessionId);
+	function clearComposerSnapshot(targetSessionId: string, keepDraft: boolean, onConsume?: () => void) {
+		if (!keepDraft) clearSnapshot(targetSessionId, onConsume);
 	}
-
-	/**
-	 * 清空输入框的临时 UI 状态（↑ 历史游标、联想菜单、DOM 草稿镜像等）。
-	 * keepDraft=true（快捷消息直发）时跳过：这些状态全属于用户正在编辑的那份草稿，
-	 * 把 liveDomDraftRef 置空会让后续发送误以为输入框是空的。
-	 */
 	function resetComposerEphemeralUi(keepDraft: boolean) {
-		if (keepDraft) return;
-		options.resetComposerUi?.();
+		if (!keepDraft) options.resetComposerUi?.();
+	}
+	function restoreRejectedPrompt(targetSessionId: string, keepDraft: boolean, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap, onRestore?: () => void) {
+		if (!keepDraft) restoreRejectedSnapshot(targetSessionId, message, imageSnapshot, quoteSnapshot, onRestore);
 	}
 
-	/**
-	 * 投递被拒时把原文回填草稿，供用户修改重发。
-	 * keepDraft=true（快捷消息直发）时跳过：那段文字原本不在草稿里，回填会污染用户输入
-	 * （弹框里点一下就能重发，代价远低于把用户写了一半的内容顶下去）。
-	 */
-	function restoreRejectedPrompt(targetSessionId: string, keepDraft: boolean, message: string, imageSnapshot?: ImageContent[], quoteSnapshot?: SessionQuoteMap) {
-		if (keepDraft) return;
-		restoreRejectedSnapshot(targetSessionId, message, imageSnapshot, quoteSnapshot);
-	}
-
-	return async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
+	const sendSessionPrompt = async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
 		const sourceSessionId = options.sessionId;
 		// atom 随 bootstrap 提升且跨 Composer 重挂载保留；局部 ref 只守当前实例。
 		const existingSend = store.get(sessionSendStateByIdAtom)[sourceSessionId];
 		// 忙碌排队必须在发送锁之前判定：ACP 的 sessions.sendPrompt 是「整回合 IPC」
-		// （等 session/prompt 返回才 resolve，见下方 ACP 注释），回合期间 sendingSessionIdsRef
+		// （等 session/prompt 返回才 resolve，见下方 ACP 注释），回合期间 activeSendRequestIdsRef
 		// 与 sendState=sending 恒为真。若让锁先返回，回合中第二次发送会被静默丢弃——既不排队
 		// 也无任何提示，用户只能等回合结束再重发。锁只约束「空闲直发」。
 		const queueingWhileBusy = Boolean(options.enqueue && (streamingBehavior === "steer" || streamingBehavior === "followUp"));
-		// 本次调用之前锁是否已被别的发送持有：队列路径不改动别人的锁，退出时也不能替它释放。
-		const sendLockHeldBeforeCall = sendingSessionIdsRef.current.has(sourceSessionId);
+		const activeSendRequestId = activeSendRequestIdsRef.current.get(sourceSessionId);
+		if (!queueingWhileBusy && (activeSendRequestId || existingSend?.status === "activating" || existingSend?.status === "sending")) return;
+		const ownsSendLock = !queueingWhileBusy;
+		const requestId = crypto.randomUUID();
 		const releaseSendLock = () => {
-			if (!sendLockHeldBeforeCall) sendingSessionIdsRef.current.delete(sourceSessionId);
+			if (ownsSendLock && activeSendRequestIdsRef.current.get(sourceSessionId) === requestId) activeSendRequestIdsRef.current.delete(sourceSessionId);
 		};
-		if (!queueingWhileBusy && (sendLockHeldBeforeCall || existingSend?.status === "activating" || existingSend?.status === "sending")) return;
 		// 热重载会拆掉扩展运行时；期间禁止并发发送（含再次 /reload），避免把 handler 拆掉或让命令排队。
 		if (store.get(sessionReloadingByIdAtom)[sourceSessionId]) {
 			options.showError?.(t("sessionCommand.reloadResourcesBusy"), 3000);
@@ -245,15 +251,13 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		const keepDraft = overrideText !== undefined;
 		const rawDraft = overrideText ?? store.get(sessionDraftByIdAtom)[sourceSessionId] ?? "";
 		const attachmentSnapshot = keepDraft ? [] : (store.get(sessionAttachmentsByIdAtom)[sourceSessionId] ?? []);
-		const imageSnapshot = attachmentSnapshot.length ? [...attachmentSnapshot] : undefined;
-		if (!hasComposerSubmission(rawDraft, imageSnapshot)) return;
-		// 引用展开唯一咽喉点（审计定稿）：后续乐观缓存/队列快照/历史记录全部消费自包含块文本，
-		// #q token 永不出现在时间线气泡或发给 pi 的内容里。气泡只解析块的 label，模型仍读取全文。
-		// 与斜杠命令混写时仍按普通消息继续走后续模板/会话引用展开（有意为之）。
+		const originalImages = attachmentSnapshot.length ? [...attachmentSnapshot] : undefined;
+		const activeBrowserSession = store.get(currentSessionIdAtom);
+		const pendingAnns = !keepDraft && (!activeBrowserSession || activeBrowserSession === sourceSessionId) ? getUsableBrowserAnnotations(store.get(activeBrowserAnnotationsAtom).items) : [];
+		if (!hasComposerSubmission(rawDraft, originalImages) && pendingAnns.length === 0) return;
 		const quoteMap = store.get(sessionQuotesByIdAtom)[sourceSessionId];
-		const message = expandQuoteTokens(rawDraft, (id) => quoteMap?.[id]) ?? rawDraft;
-		// 只有引用没有任何正文/图片：引用是上下文不是消息，拦下并提示先写问题
-		if (!stripQuoteTokens(rawDraft).trim() && !imageSnapshot) {
+		const baseMessage = expandQuoteTokens(rawDraft, (id) => quoteMap?.[id]) ?? rawDraft;
+		if (!stripQuoteTokens(rawDraft).trim() && !originalImages && pendingAnns.length === 0) {
 			options.showError?.(t("app.quoteNeedsQuestion"), 4000);
 			return;
 		}
@@ -302,11 +306,25 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			});
 		};
 
-		sendingSessionIdsRef.current.add(sourceSessionId);
-		const requestId = crypto.randomUUID();
-		const trimmedMessage = message.trim();
-		// 接管类命令统一由纯函数分类：这里只分派，不再散落正则（见 utils/composerSlashCommand.ts）。
-		const slashCommand = classifyComposerSlashCommand(trimmedMessage);
+		// 队列路径不拥有空闲发送锁；只有直发请求注册自己的 requestId，迟到 finally 才能
+		// 只释放自己那一代，不能删除随后开始的发送。
+		if (ownsSendLock) activeSendRequestIdsRef.current.set(sourceSessionId, requestId);
+		const slashCommand = classifyComposerSlashCommand(baseMessage.trim());
+		const isChromeSlash = slashCommand.kind === "login" || slashCommand.kind === "hotkeys" || slashCommand.kind === "reload" || slashCommand.kind === "new" || slashCommand.kind === "compact";
+		const annPlan = !isChromeSlash && pendingAnns.length > 0 ? planBrowserAnnotationSubmission({ annotations: pendingAnns, message: baseMessage, existingImages: originalImages ?? [], labelFor: (a) => t("browser.annotation.chipLabel", { target: describeBrowserAnnotationTarget(a.target) }) }) : null;
+		const message = annPlan ? annPlan.message : baseMessage;
+		const imageSnapshot = annPlan?.imagesToAdd.length ? [...(originalImages ?? []), ...annPlan.imagesToAdd] : originalImages;
+		if (annPlan && annPlan.skippedImages > 0) options.showError?.(t("browser.annotation.addedSkippedImages", { count: annPlan.skippedImages }), 5000);
+		let consumedAnns: ActiveBrowserAnnotationsSnapshot | null = null;
+		const consumeAnns = () => {
+			if (annPlan) consumedAnns = consumeActiveBrowserAnnotations(store);
+		};
+		const restoreAnns = () => {
+			if (consumedAnns) {
+				restoreActiveBrowserAnnotations(store, consumedAnns);
+				consumedAnns = null;
+			}
+		};
 		if (slashCommand.kind === "login") {
 			// `/login` 同样不是发给模型的消息：不写乐观用户气泡、不 ensureSessionId，
 			// 也不占 sending 锁（弹框里的登录与后续发送互不干扰）。
@@ -372,7 +390,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		// 在任何异步准备之前消费本次快照；后续入队或队列满转直发不能再次清空新输入。
 		const consumeSnapshot = (targetSessionId: string) => {
 			if (snapshotConsumed) return;
-			clearComposerSnapshot(targetSessionId, keepDraft);
+			clearComposerSnapshot(targetSessionId, keepDraft, consumeAnns);
 			resetComposerEphemeralUi(keepDraft);
 			snapshotConsumed = true;
 		};
@@ -423,7 +441,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			if (releaseIfRetired()) return;
 			// 仅恢复已消费的快照；尚未消费的 /compact 不能重复回填。
 			if (snapshotConsumed) {
-				restoreRejectedPrompt(sourceSessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				restoreRejectedPrompt(sourceSessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 				dropPendingUserMessage(sourceSessionId, requestId);
 			}
 			const errorMessage = error instanceof Error ? error.message : String(error);
@@ -483,7 +501,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			if (releaseIfRetired()) return;
 			const expanded = expandPromptTemplates(preparedMessage, options.getTemplates(), { reservedNames: options.getReservedCommandNames?.() });
 			if (expanded.emptyTemplateName) {
-				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 				dropPendingUserMessage(sessionId, requestId);
 				rejectEmptyTemplate(sessionId, expanded.emptyTemplateName);
 				releaseSendLock();
@@ -515,7 +533,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		} catch (error) {
 			if (releaseIfRetired()) return;
 			// 准备或入队失败：恢复原始 token/图片，与等待期间新增的内容合并。
-			restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+			restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 			dropPendingUserMessage(sessionId, requestId);
 			const errorMessage = error instanceof Error ? error.message : String(error);
 			setSendState({ sessionId, state: { status: "error", requestId, error: errorMessage } });
@@ -625,9 +643,11 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (record) options.refreshProject?.(record.projectId);
 			} else if (outcome === "deferred") {
-				// 压缩窗口：宿主确实没收这条（它不会进会话日志），但用户按的是一次正常发送，
-				// 不该看到「发送失败」。撤掉乐观气泡后改排本地队列，压缩结束的 drain 自动补发；
-				// 队列不可用（未注入/已满）时把原文还给输入框，用户压缩结束后自己重发。
+				// 宿主判定此刻不可投递（压缩中 / abort 在飞）：它确实没收这条（不会进会话日志），
+				// 但用户按的是一次正常发送，不该看到「发送失败」。撤掉乐观气泡后改排本地队列，
+				// 等不可投递的原因消失后由队列 drain 自动补发；队列不可用（未注入/已满）时把原文
+				// 还给输入框，用户回头自己重发。
+				const deferredByAbort = !result.accepted && result.delivery !== "unknown" && result.deferral === "abort-in-progress";
 				dropPendingUserMessage(sessionId, requestId);
 				const queued = options.enqueue?.(sessionId, {
 					displayText: message,
@@ -635,15 +655,17 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					images: imageSnapshot,
 					agentMode: sendMode,
 					behavior: "followUp",
+					// abort 在飞时被退回的那条：它是用户停止后的新发，排到队首（旧队列）并由它重开回合。
+					atFront: deferredByAbort,
 				});
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (queued) {
-					options.showError?.(t("app.promptQueuedForCompaction"), 4000);
+					options.showError?.(t(deferredByAbort ? "app.promptQueuedForAbort" : "app.promptQueuedForCompaction"), 4000);
 					return;
 				}
 				restorePendingSideContext();
-				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
-				options.showError?.(t("app.compactInProgress"), 4000);
+				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
+				options.showError?.(deferredByAbort ? deliveryError : t("app.compactInProgress"), 4000);
 			} else if (outcome === "unknown") {
 				const turnInterrupted = isInterruptedTurn(result);
 				setSendState({
@@ -663,7 +685,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			} else {
 				restorePendingSideContext();
 				// 拒绝时回填原始草稿（含 token）保留 chip 形态；unknown 快照仍存展开后文本（已实际投递的内容）
-				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, originalImages, quoteMap, restoreAnns);
 				// 宿主明确拒绝 = 消息不会进日志：撤掉乐观气泡，避免幽灵消息。
 				dropPendingUserMessage(sessionId, requestId);
 				setSendState({
@@ -682,13 +704,20 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				if (!staleRuntime && !result.agentId && record?.backend === "acp" && record.status === "draft") {
 					const pruned = await options.pruneFailedAcpDraft?.(sessionId);
 					if (pruned) {
-						sendingSessionIdsRef.current.delete(sourceSessionId);
+						releaseSendLock();
 						return;
 					}
 				}
 			}
 		} catch (error) {
 			if (!isCurrentRequest()) return;
+			// 用户主动停止（ACP "Interrupted by user"）：与 pi/DSH abort 同语义——
+			// 用户消息留在时间线，草稿不回填、不弹错，发送锁立刻释放。
+			if (error instanceof PromptCancelledError) {
+				setSendState({ sessionId, state: { status: "idle" } });
+				releaseSendLock();
+				return;
+			}
 			restorePendingSideContext();
 			setSendState({
 				sessionId,
@@ -707,4 +736,6 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			releaseSendLock();
 		}
 	};
+
+	return { send: sendSessionPrompt, resetActiveSend, getActiveSendRequestId };
 }

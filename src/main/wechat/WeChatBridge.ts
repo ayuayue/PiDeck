@@ -26,7 +26,7 @@ import type { AgentRuntimeState, AgentTab, ImChannelBackend, WeChatBindingModel,
 import { IlinkClient, IlinkError, type IlinkLogFn } from "./IlinkClient";
 import { ILINK_CHANNEL_VERSION, ITEM_TYPE_FILE, ITEM_TYPE_IMAGE, ITEM_TYPE_VIDEO, ITEM_TYPE_VOICE, MESSAGE_TYPE_USER, POLL_RETRY_FAST_MS, POLL_RETRY_SLOW_AFTER, POLL_RETRY_SLOW_MS, extractMessageText, extractVoiceTranscript, unsupportedItemTypes, type IlinkMessage, type IlinkSession } from "./ilinkProtocol";
 import type { SessionRuntimeBindingGateway } from "../sessions/sessionRuntimeBinding";
-import type { SessionRunOutcome } from "../sessions/sessionRunWaiter";
+import { captureTurnAnchor, messagesAfterAnchor, type SessionRunOutcome, type TurnAnchor } from "../sessions/sessionRunWaiter";
 import { getAccount, getBinding, getDecryptedBotToken, getCursor, getPublicAccount, getSettings, isAllowedUser, loadBindings, markNeedsRelogin, normalizeModelChain, removeBinding, removeBindingsBySessionId, setCursor, updateSettings, upsertBinding } from "./WeChatConfig";
 import { normalizeWeChatLocale, weChatLanguage, wechatT, type WeChatLocale, type WeChatTranslationKey } from "./WeChatI18n";
 import { pickLatestAssistantText, pickLatestFailureText, prepareOutgoingText, splitForWeChat } from "./weChatText";
@@ -75,7 +75,7 @@ const LATE_DELIVERY_MAX_MS = 60 * 60 * 1000;
 const TYPING_TICKET_TTL_MS = 30_000;
 
 /** 一次 prompt 提交的结局。只有 failed 会触发模型顺延；sendError 是提交链路本身失败。 */
-type RunAttemptOutcome = { kind: "ok"; sinceIndex: number } | { kind: "failed"; message?: string } | { kind: "sendError"; message: string } | { kind: "timeout"; sinceIndex: number };
+type RunAttemptOutcome = { kind: "ok"; anchor: TurnAnchor | undefined } | { kind: "failed"; message?: string } | { kind: "sendError"; message: string } | { kind: "timeout"; anchor: TurnAnchor | undefined };
 
 /** 超时后仍在跑的 run：它迟到收口时补发结果（对象身份就是取消凭证）。 */
 type LateRunRecord = { sessionId: string; chatId: string; contextToken: string; startedAt: number; runId?: string; generation: number };
@@ -391,13 +391,13 @@ export class WeChatBridge {
 					const record: LateRunRecord = { sessionId: binding.sessionId, chatId, contextToken, startedAt: Date.now(), runId, generation };
 					this.lateRuns.set(binding.sessionId, record);
 					this.activeRun = null;
-					void this.deliverLateResult(record, outcome.sinceIndex).catch((error) => this.deps.logger?.("warn", "微信迟到补发失败", error instanceof Error ? error.message : String(error)));
+					void this.deliverLateResult(record, outcome.anchor).catch((error) => this.deps.logger?.("warn", "微信迟到补发失败", error instanceof Error ? error.message : String(error)));
 					await this.sendSafe(chatId, contextToken, this.t("run.timeout"), runId);
 					return;
 				}
 				if (outcome.kind === "ok") {
 					this.activeRun = null;
-					await this.deliverResult({ sessionId: binding.sessionId, chatId, contextToken, runId }, outcome.sinceIndex);
+					await this.deliverResult({ sessionId: binding.sessionId, chatId, contextToken, runId }, outcome.anchor);
 					return;
 				}
 				lastFailure = outcome.message;
@@ -422,8 +422,8 @@ export class WeChatBridge {
 	 */
 	private async submitRun(binding: WeChatChatBinding, text: string): Promise<RunAttemptOutcome> {
 		const sessionId = binding.sessionId;
-		const sinceIndex = this.deps.runtimeBindings.getRuntimeMessages(sessionId).length;
-		const waitOutcome = this.deps.runtimeBindings.waitForRunEnd({ sessionId, sinceIndex, timeoutMs: RUN_TIMEOUT_MS });
+		const anchor = captureTurnAnchor(this.deps.runtimeBindings.getRuntimeMessages(sessionId));
+		const waitOutcome = this.deps.runtimeBindings.waitForRunEnd({ sessionId, anchor, timeoutMs: RUN_TIMEOUT_MS });
 		try {
 			await this.deps.runtimeBindings.sendPrompt({
 				sessionId,
@@ -440,13 +440,13 @@ export class WeChatBridge {
 			// 等待器不该抛；真抛了按提交失败处理，不能让这一轮静默消失。
 			return { kind: "sendError", message: error instanceof Error ? error.message : String(error) };
 		}
-		if (outcome.kind === "timeout") return { kind: "timeout", sinceIndex };
+		if (outcome.kind === "timeout") return { kind: "timeout", anchor };
 		await sleep(RESULT_SETTLE_MS);
 		if (outcome.failed) {
 			this.deps.logger?.("warn", "微信 run 以错误结束", outcome.errorMessage ?? "unknown");
 			return { kind: "failed", message: outcome.errorMessage };
 		}
-		return { kind: "ok", sinceIndex };
+		return { kind: "ok", anchor };
 	}
 
 	/**
@@ -574,9 +574,9 @@ export class WeChatBridge {
 	 * 消息里（可能晚于 idle 快照到达）。只回一句「任务已完成但没有文本」会让用户以为成功——
 	 * 错误原文才是他要的信息。
 	 */
-	private async deliverResult(target: { sessionId: string; chatId: string; contextToken: string; runId?: string }, sinceIndex = 0): Promise<void> {
-		// sinceIndex：顺延重试时只认本轮新产生的消息，否则会把上一次失败留下的错误文本当成结果回信。
-		const readTurnMessages = () => this.deps.runtimeBindings.getRuntimeMessages(target.sessionId).slice(sinceIndex);
+	private async deliverResult(target: { sessionId: string; chatId: string; contextToken: string; runId?: string }, anchor: TurnAnchor | undefined): Promise<void> {
+		// anchor：顺延重试时只认本轮新产生的消息，否则会把上一次失败留下的错误文本当成结果回信。
+		const readTurnMessages = () => messagesAfterAnchor(this.deps.runtimeBindings.getRuntimeMessages(target.sessionId), anchor);
 		let messages = readTurnMessages();
 		let raw = pickLatestAssistantText(messages);
 		if (!raw && !pickLatestFailureText(messages)) {
@@ -839,8 +839,8 @@ export class WeChatBridge {
 	 * 迟到的收口事件即使唤醒等待器也不会再回信。投递窗口有上限：回信必须带该条
 	 * 消息的 context_token，过期后发出去也会被服务端丢弃，所以超窗直接放弃。
 	 */
-	private async deliverLateResult(record: LateRunRecord, sinceIndex: number): Promise<void> {
-		const outcome = await this.deps.runtimeBindings.waitForRunEnd({ sessionId: record.sessionId, sinceIndex, timeoutMs: LATE_DELIVERY_MAX_MS });
+	private async deliverLateResult(record: LateRunRecord, anchor: TurnAnchor | undefined): Promise<void> {
+		const outcome = await this.deps.runtimeBindings.waitForRunEnd({ sessionId: record.sessionId, anchor, timeoutMs: LATE_DELIVERY_MAX_MS });
 		if (outcome.kind === "timeout") return;
 		if (this.lateRuns.get(record.sessionId) !== record) return;
 		this.lateRuns.delete(record.sessionId);
@@ -850,7 +850,7 @@ export class WeChatBridge {
 			return;
 		}
 		await sleep(RESULT_SETTLE_MS);
-		await this.deliverResult(record, sinceIndex);
+		await this.deliverResult(record, anchor);
 	}
 
 	// ===== 发送 =====

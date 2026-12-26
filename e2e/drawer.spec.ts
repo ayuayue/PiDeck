@@ -14,10 +14,10 @@ for (let i = 0; i < MANY_FILES; i++) {
 
 /**
  * 右侧抽屉 + 活动栏（#113 parity 修复的回归守卫）：
- * 打开抽屉默认 files；活动栏可切 browser 并切回。
- * 注：seed 项目无 git 上下文，这里只断言 files/browser。
+ * 打开抽屉默认 overview（b6c77a760 起）；活动栏可切 files / browser 并切回。
+ * 注：seed 项目无 git 上下文，这里只断言 overview/files/browser。
  */
-test("right drawer opens on files and the activity rail switches panels", async ({ window }) => {
+test("right drawer opens on overview and the activity rail switches panels", async ({ window }) => {
 	// 新建会话打开工作台后，头部抽屉开关才出现
 	await openFirstSession(window);
 	const toggle = window.locator(".header-drawer-toggle").first();
@@ -26,9 +26,13 @@ test("right drawer opens on files and the activity rail switches panels", async 
 
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
-	// 活动栏常驻：files 默认钉住，browser 需从「添加常驻面板」加入（78df99e38 起可自定义）
+	// 活动栏常驻：overview 默认打开，files 默认钉住，browser 需从「添加常驻面板」加入（78df99e38 起可自定义）
+	const overviewTab = window.getByTestId("drawer-rail-overview");
+	await expect(overviewTab).toBeVisible();
+	await expect(overviewTab).toHaveAttribute("aria-selected", "true");
 	const filesTab = window.getByTestId("drawer-rail-files");
 	await expect(filesTab).toBeVisible();
+	await filesTab.click();
 	await expect(filesTab).toHaveAttribute("aria-selected", "true");
 	await window.getByRole("button", { name: "添加常驻面板" }).click();
 	await window.getByRole("menuitemcheckbox", { name: "内置浏览器" }).click();
@@ -61,6 +65,9 @@ test("drawer content width stays constant across tab switches (no scrollbar jitt
 	await window.locator(".header-drawer-toggle").first().click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 5000 });
+	// 抽屉默认落在概览页，本回归测文件树滚动条宽度稳定性，先切到文件面板
+	await window.getByTestId("drawer-rail-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
 	await window.waitForTimeout(1500);
 
 	// 稳定态：文件树滚动条已出现，内容宽度收敛为单一值

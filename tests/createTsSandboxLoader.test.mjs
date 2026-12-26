@@ -58,3 +58,17 @@ test("循环依赖：后填入的导出对先读到的那一侧可见", (t) => {
 	assert.equal(load(join(dir, "a.ts")).call(), 2);
 	assert.equal(load(join(dir, "b.ts")).ping(5), 6);
 });
+
+test("@/ 别名解析到 src/renderer/src/，且显式 stubs 优先级高于别名解析", (t) => {
+	const dir = fixture({
+		"entry.ts": 'export { cn } from "@/lib/utils";\n',
+	});
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const realUtils = createTsSandbox()(join(dir, "entry.ts"));
+	assert.equal(typeof realUtils.cn, "function");
+	assert.equal(realUtils.cn("a", "b"), "a b");
+
+	const stubCn = () => "stubbed";
+	const stubbed = createTsSandbox({ stubs: { "@/lib/utils": { cn: stubCn } } })(join(dir, "entry.ts"));
+	assert.equal(stubbed.cn, stubCn);
+});
