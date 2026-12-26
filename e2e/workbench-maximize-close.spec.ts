@@ -36,6 +36,8 @@ async function openNoteFile(window: import("@playwright/test").Page) {
 	await toggle.click();
 	const drawer = window.locator(".detail-drawer");
 	await expect(drawer).toHaveAttribute("data-open", "true");
+	await window.getByTestId("drawer-launcher-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 	// 文件在启动前已写入；额外刷新会弹出遮挡工作台按钮的通知。
 	const fileRow = drawer.locator(".file-node-row", { hasText: "note.md" }).first();
 	await expect(fileRow).toBeVisible({ timeout: 15_000 });
