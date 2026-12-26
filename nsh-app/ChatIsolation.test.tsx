@@ -67,6 +67,101 @@ function controlledPoll() {
   };
 }
 
+function queueSetup(overrides: Partial<PideckApi> = {}) {
+  const poll = controlledPoll();
+  const sent: string[] = [];
+  const { wb, select } = setup({
+    chatPoll: poll.chatPoll,
+    chatAbort: async () => ({ ok: true }),
+    chatSync: async () => ({ state: ready }),
+    chatSend: async (text) => { sent.push(text); return { ok: true }; },
+    sessions: async () => ({ sessions: [session("a"), session("b")], total: 2 }),
+    ...overrides,
+  });
+  async function start() {
+    await select("a");
+    wb.chat.streaming.set(true);
+    for (const text of ["第二条", "第三条"]) {
+      wb.draft.set(text);
+      await wb.send();
+      expect(wb.draft()).toBe("");
+    }
+    wb.draft.set("写到一半");
+  }
+  return { wb, select, start, sent, poll };
+}
+
+const settled = { kind: "settled", aborted: false };
+
+test("正常结算只发送队首，不覆盖输入框；允许取消剩余消息", async () => {
+  const { wb, start, poll, sent } = queueSetup();
+  try {
+    await start();
+    expect(sent.length).toBe(0);
+    await poll.deliver({ events: [settled] });
+    await Promise.resolve();
+    expect(sent.join()).toBe("第二条");
+    expect(wb.draft()).toBe("写到一半");
+    expect(wb.queued()[0].text).toBe("第三条");
+    wb.cancelQueued(wb.queued()[0].id);
+    expect(wb.queued().length).toBe(0);
+  } finally { wb.goHome(); }
+}, 3000);
+
+for (const reason of ["主动停止", "后端取消", "生成失败", "漏事件", "切换会话"]) {
+  test(reason + "后不自动发送，队列仍留在原会话", async () => {
+    const { wb, start, select, poll, sent } = queueSetup();
+    try {
+      await start();
+      if (reason === "主动停止") await wb.stop();
+      if (reason === "切换会话") {
+        await select("b");
+        expect(wb.queued().length).toBe(0);
+        await select("a");
+      }
+      await poll.deliver({
+        skipped: reason === "漏事件",
+        events: [
+          ...(reason === "生成失败" ? [{ kind: "assistant_end", stopReason: "error" }] : []),
+          { kind: "settled", aborted: reason === "后端取消" },
+        ],
+      });
+      await Promise.resolve();
+      expect(sent.length).toBe(0);
+      expect(wb.queuePaused()).toBe(true);
+      expect(wb.queued().length).toBe(2);
+      await wb.resumeQueue();
+      expect(sent.join()).toBe("第二条");
+      expect(wb.draft()).toBe("写到一半");
+    } finally { wb.goHome(); }
+  }, 3000);
+}
+
+test("自动发送失败把原文放回队首，暂停后续项，不吞新草稿", async () => {
+  const { wb, start, poll } = queueSetup({ chatSend: async () => { throw new Error("发送失败"); } });
+  try {
+    await start();
+    await poll.deliver({ events: [settled] });
+    await Promise.resolve();
+    expect(wb.queued().map((item) => item.text).join()).toBe("第二条,第三条");
+    expect(wb.queuePaused()).toBe(true);
+    expect(wb.draft()).toBe("写到一半");
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("上一轮迟到的同步快照不会覆盖队首发送后的生成状态", async () => {
+  const sync = deferred<{ state: typeof ready }>();
+  const { wb, start, poll } = queueSetup({ chatSync: () => sync.promise });
+  try {
+    await start();
+    await poll.deliver({ events: [settled] });
+    wb.chat.streaming.set(true);
+    sync.resolve({ state: ready });
+    await Promise.resolve();
+    expect(wb.chat.streaming()).toBe(true);
+  } finally { wb.goHome(); }
+}, 3000);
+
 const exited = { status: "error", streaming: false, error: "pi 进程已意外退出" };
 
 test("首次发送未收到回显就退出：恢复原稿，手动重发时重新打开引擎", async () => {

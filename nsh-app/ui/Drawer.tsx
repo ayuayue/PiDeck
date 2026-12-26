@@ -177,7 +177,8 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
             role="button"
             accessible
             accessibilityLabel={`文件 ${value.name}`}
-            tooltip={tip(p, value.path)}
+            dragValue={{ projectId: wb.selectedProjectId(), filePath: value.path }}
+            tooltip={tip(p, `${value.path} · 拖到输入框引用`)}
             onPress={() => void wb.openFile(value.path)}
             style={{
               height: 28,

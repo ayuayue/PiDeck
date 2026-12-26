@@ -1,5 +1,5 @@
 import { Clipboard, colorScheme, computed, setColorScheme, signal, type Signal } from "nsh";
-import { createChatDrafts } from "./chatDrafts";
+import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import {
   coreApi,
   type AppInfo,
@@ -198,7 +198,11 @@ export interface Workbench {
     permissionSending: Signal<boolean>;
   };
   busy: () => boolean;
-  send: () => Promise<void>;
+  queued: () => QueuedMessage[];
+  queuePaused: () => boolean;
+  cancelQueued: (id: number) => void;
+  resumeQueue: () => Promise<void>;
+  send: (recalled?: string) => Promise<void>;
   stop: () => Promise<void>;
   respondPermission: (optionId: string) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
@@ -449,7 +453,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const historyStart = signal(0);
   const historyLoadingMore = signal(false);
   const drafts = createChatDrafts(selectedProjectId, selectedSessionId);
-  const { draft } = drafts;
+  const { draft, queued } = drafts;
+  // 队列内容属于会话，自动发送许可只属于当前挂载；切回来也必须手动继续。
+  const queuePaused = signal(true);
+  let turnBlocked = false;
+  let sendSeq = 0;
+  function blockQueue() {
+    turnBlocked = true;
+    queuePaused.set(true);
+  }
   const chat = {
     status: signal("idle"),
     streaming: signal(false),
@@ -699,7 +711,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let openKey = "";
   let attachedKey = "";
   let attachedProject = "";
-  let pendingSend: { localId: string; owner: string; original: string; confirmed: boolean } | null = null;
+  let pendingSend: { localId: string; owner: string; original: string; confirmed: boolean; item?: QueuedMessage } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   let reattachedStreaming = false;
@@ -1764,6 +1776,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   function detachEngine(close = true) {
+    queuePaused.set(true);
+    turnBlocked = false;
     openSeq++;
     openPromise = null;
     openPromiseSeq = -1;
@@ -2086,6 +2100,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         const merged = mergeAssistantBlocks(placeholder?.blocks ?? [], rawBlocks);
         const errorText =
           typeof ev.errorMessage === "string" && ev.errorMessage.trim() ? ev.errorMessage : null;
+        if (errorText || ["error", "aborted", "cancelled", "refusal", "max_tokens", "length"].includes(String(ev.stopReason))) blockQueue();
         if (merged.length === 0) {
           if (placeholder) {
             const copy = list.slice();
@@ -2122,10 +2137,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "stream_error": {
+        blockQueue();
         pushNotice(String(ev.error ?? "模型输出失败"), "danger");
         break;
       }
       case "notice": {
+        if (ev.tone === "danger") blockQueue();
         pushNotice(String(ev.text ?? ""), String(ev.tone ?? "muted"));
         break;
       }
@@ -2169,9 +2186,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "settled": {
+        if (ev.aborted || chat.stopping()) blockQueue();
         finishTurn(false);
         if (ev.aborted) pushNotice("已停止生成", "muted");
-        void onSettled();
         break;
       }
       default:
@@ -2184,7 +2201,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const pending = pendingSend;
     pendingSend = null;
     if (pending && interrupted && !pending.confirmed) {
-      drafts.restore(pending.owner, pending.original);
+      if (pending.item) drafts.requeue(pending.owner, pending.item);
+      else drafts.restore(pending.owner, pending.original);
       timeline.set(timeline().filter((m) => m.id !== pending.localId));
     }
     // 结算后，先前尚未返回的发送请求不再负责回滚。
@@ -2240,10 +2258,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   async function onSettled() {
     const seq = openSeq;
+    const turn = sendSeq;
     try {
       const res = await api.chatSync();
       if (seq !== openSeq) return;
-      applyChatState(res.state);
+      if (turn === sendSeq) applyChatState(res.state);
     } catch {
       // pi 可能刚好退出；保留当前界面状态。
     }
@@ -2267,7 +2286,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         (sid && s.id === sid),
     );
     if (!match) return false;
+    // 新会话落盘只是同一引擎改名，不能为下一条消息重新打开进程。
+    attachedKey = match.backend === "acp" ? `acp|${match.id}` : `${match.projectId}|${match.filePath.toLowerCase()}`;
     drafts.adopt(match.id);
+    if (pendingSend) pendingSend.owner = "session:" + match.id;
     liveSessionId.set(match.id);
     selectedSessionId.set(match.id);
     newSessionMode.set(false);
@@ -2287,6 +2309,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
       if (res.commands && res.commands.length > 0 && chat.commands().length === 0) chat.commands.set(res.commands);
       let settledReattached = false;
+      const settled = res.events.some((ev) => ev.kind === "settled");
+      if (res.skipped || res.state.error) blockQueue();
       for (const ev of res.events) {
         if (reattachedStreaming) {
           if (ev.kind === "settled") {
@@ -2326,10 +2350,18 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (reattachedStreaming && !res.state.streaming && res.state.status === "ready") {
         reattachedStreaming = false;
         settledReattached = true;
+        blockQueue();
         finishTurn(false);
       }
       if (settledReattached) {
         await reloadSelectedHistory();
+        if (seq !== openSeq) return;
+      }
+      // 消化整个批次后再放行一条；不能在 settled 回调中抢在退出/错误快照之前发送。
+      if (settled) {
+        if (busy() || chat.status() !== "ready" || chat.retry()) blockQueue();
+        void onSettled();
+        if (!queuePaused() && queued().length) void resumeQueue();
       }
     } catch {
       // 轮询失败不打断界面；下一次继续。
@@ -2958,8 +2990,33 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   // ---------- chat actions ----------
-  async function send() {
-    const text = draft().trim();
+  async function send(recalled?: string) {
+    if (chat.streaming() && !chat.stopping() && !chat.preparing() && !chat.permission()) {
+      const original = recalled ?? draft();
+      const text = original.trim();
+      if (!text) return;
+      if (text.startsWith("/")) {
+        showToast("命令不能排队，请等当前回复结束后再发送", "info");
+        return;
+      }
+      if (!queued().length) queuePaused.set(turnBlocked);
+      drafts.enqueue(original);
+      if (recalled === undefined) draft.set("");
+      return;
+    }
+    await dispatchMessage(undefined, recalled);
+  }
+
+  async function resumeQueue() {
+    const item = queued()[0];
+    if (!item || busy()) return;
+    queuePaused.set(true);
+    await dispatchMessage(item);
+  }
+
+  async function dispatchMessage(item?: QueuedMessage, recalled?: string) {
+    const original = item?.text ?? recalled ?? draft();
+    const text = original.trim();
     if (!text) return;
     const projectId = selectedProjectId();
     const selectedProject = projects().find((item) => item.id === projectId);
@@ -2977,7 +3034,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       return;
     }
     if (text === "/new") {
-      draft.set("");
+      if (recalled === undefined) draft.set("");
       await startNewSession();
       return;
     }
@@ -3011,11 +3068,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
 
     const owner = drafts.key();
-    const original = draft();
-    draft.set("");
+    if (item) {
+      drafts.remove(item.id);
+      queuePaused.set(false);
+    } else if (recalled === undefined) draft.set("");
+    turnBlocked = false;
+    sendSeq++;
     chat.sending.set(true);
     const localId = `local-${Date.now()}`;
-    const attempt = { localId, owner, original, confirmed: false };
+    const attempt = { localId, owner, original, item, confirmed: false };
     if (!compactMatch) {
       pendingSend = attempt;
       timeline.set([...timeline(), { id: localId, kind: "user", text, timestamp: Date.now() }]);
@@ -3026,15 +3087,17 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const seq = openSeq;
     const restore = () => {
       if (attempt.confirmed) return;
-      drafts.restore(owner, original);
+      if (item) drafts.requeue(attempt.owner, item);
+      else drafts.restore(attempt.owner, original);
       if (seq !== openSeq) return;
+      blockQueue();
       chat.sending.set(false);
       if (!compactMatch) {
         pendingSend = null;
         timeline.set(timeline().filter((m) => m.id !== localId));
       }
     };
-    if (!(await opening) || seq !== openSeq) {
+    if (!(await opening) || seq !== openSeq || chat.stopping() || chat.streaming()) {
       restore();
       return;
     }
@@ -3046,7 +3109,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
           showToast("上下文压缩已完成", "success");
         }
       } else {
-        await api.chatSend(text);
+        const result = await api.chatSend(text);
+        if (!result.ok) throw new Error("消息未发送");
       }
     } catch (e) {
       restore();
@@ -3075,8 +3139,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   async function stop() {
-    if (chat.preparing() || chat.engineId() === null) return;
+    if (chat.preparing() || chat.stopping() || chat.engineId() === null) return;
     const seq = openSeq;
+    blockQueue();
     chat.stopping.set(true);
     try {
       await api.chatAbort();
@@ -3230,6 +3295,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     draft,
     chat,
     busy,
+    queued,
+    queuePaused,
+    cancelQueued: drafts.remove,
+    resumeQueue,
     send,
     stop,
     respondPermission,

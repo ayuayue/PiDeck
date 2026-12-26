@@ -1,5 +1,7 @@
-import { computed, effect, keymap, linkedSignal, signal, Text, View } from "nsh";
+import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import type { InputRef } from "nsh";
+import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fileReferences";
 import { Icon } from "./icon";
 import {
   ArrowUp,
@@ -44,17 +46,8 @@ function detectTrigger(text: string, rawCaret: number): Trigger | null {
   const caret = Math.max(0, Math.min(rawCaret, text.length));
   const before = text.slice(0, caret);
   const after = text.slice(caret);
-  const fileMatch = before.match(/(^|[\s(])@([^\s@]*)$/);
-  if (fileMatch && after.match(/^[^\s@]*$/)) {
-    const query = fileMatch[2] ?? "";
-    const tail = after.match(/^[^\s@]*/)?.[0] ?? "";
-    return {
-      kind: "file",
-      query: query + tail,
-      start: caret - query.length - 1,
-      end: caret + tail.length,
-    };
-  }
+  const file = fileTrigger(text, caret);
+  if (file) return file;
   const slashMatch = before.match(/^\/([^\s]*)$/);
   if (slashMatch && after.match(/^\S*$/)) {
     const query = slashMatch[1] ?? "";
@@ -96,14 +89,34 @@ export function Composer(props: {
   const contentHeight = signal(24);
   const focused = signal(false);
   const height = () => Math.min(168, Math.max(42, contentHeight() + 18));
-  const ready = () => wb.draft().trim().length > 0;
+  // 浏览历史只替换输入框展示，切换会话或退出浏览时原稿仍在。
+  const recall = linkedSignal(() => {
+    void wb.selectedProjectId();
+    void wb.selectedSessionId();
+    void wb.draft();
+    return null as { entries: string[]; index: number } | null;
+  });
+  const inputText = () => {
+    const current = recall();
+    return current ? current.entries[current.index] : wb.draft();
+  };
+  const ready = () => inputText().trim().length > 0;
+  const canQueue = () => wb.chat.streaming() && !wb.chat.stopping() && !wb.chat.preparing() && !wb.chat.permission();
+  const submit = () => {
+    if (props.disabled || !ready() || (wb.busy() && !canQueue())) return;
+    const recalled = recall() ? inputText() : undefined;
+    recall.set(null);
+    void wb.send(recalled);
+  };
   const active = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.stopping();
   const preparing = () => wb.chat.preparing() && !active();
   const modelName = () => wb.chat.model()?.name ?? "";
   const project = wb.selectedProject;
 
   // ---------- `/` 命令与 `@` 文件引用建议 ----------
-  let inputRef: any = null;
+  let inputRef: InputRef | null = null;
+  let selectionStart = wb.draft().length;
+  const dragging = signal(false);
   const caret = signal(wb.draft().length);
   const dismissed = linkedSignal(() => {
     void wb.draft();
@@ -115,11 +128,7 @@ export function Composer(props: {
     void caret();
     return 0;
   });
-  const fileItems = signal<FileEntry[]>([]);
-  const fileLoading = signal(false);
-  let fileSearchSeq = 0;
-
-  const trigger = computed(() => detectTrigger(wb.draft(), caret()));
+  const trigger = computed(() => recall() ? null : detectTrigger(wb.draft(), caret()));
   const projectReady = () => {
     const current = project();
     return !!current && (current.exists !== false || current.kind === "chat");
@@ -163,6 +172,14 @@ export function Composer(props: {
   const slashOpen = computed(() => !props.disabled && trigger()?.kind === "slash");
   const fileOpen = computed(() => !props.disabled && trigger()?.kind === "file" && projectReady());
   const menuOpen = computed(() => !dismissed() && (slashOpen() || fileOpen()));
+  // 查询一变就丢弃旧候选，不能在防抖窗口里用 Enter 选中上一次的结果。
+  const fileResult = linkedSignal(() => {
+    void trigger();
+    void project();
+    return null as { items: FileEntry[]; failed: boolean } | null;
+  });
+  const fileItems = () => fileResult()?.items ?? [];
+  const fileLoading = () => fileOpen() && !fileResult();
   const entryCount = computed(() => (slashOpen() ? slashItems().length : fileOpen() ? fileItems().length : 0));
   const selectedIndex = computed(() => Math.min(activeIndex(), Math.max(0, entryCount() - 1)));
   const rows = computed<MenuRow[]>(() =>
@@ -191,40 +208,15 @@ export function Composer(props: {
   effect(() => {
     const current = trigger();
     const activeProject = project();
-    const seq = ++fileSearchSeq;
+    if (!fileOpen() || current?.kind !== "file" || !activeProject || dismissed()) return;
     let cancelled = false;
-    const invalid =
-      !current ||
-      current.kind !== "file" ||
-      props.disabled ||
-      !activeProject ||
-      (activeProject.exists === false && activeProject.kind !== "chat");
-    if (invalid) {
-      const clearTimer = setTimeout(() => {
-        if (cancelled || seq !== fileSearchSeq) return;
-        fileItems.set([]);
-        fileLoading.set(false);
-      }, 0);
-      return () => {
-        cancelled = true;
-        clearTimeout(clearTimer);
-      };
-    }
-    const timer = setTimeout(() => {
-      if (cancelled || seq !== fileSearchSeq || !current || current.kind !== "file" || !activeProject) return;
-      fileLoading.set(true);
-      wb.api
-        .fileSearch(activeProject.id, current.query, 6)
-        .then((res) => {
-          if (cancelled || seq !== fileSearchSeq) return;
-          fileItems.set(res.items);
-          fileLoading.set(false);
-        })
-        .catch(() => {
-          if (cancelled || seq !== fileSearchSeq) return;
-          fileItems.set([]);
-          fileLoading.set(false);
-        });
+    const timer = setTimeout(async () => {
+      try {
+        const { items } = await wb.api.fileSearch(activeProject.id, current.query, 6);
+        if (!cancelled) fileResult.set({ items, failed: false });
+      } catch {
+        if (!cancelled) fileResult.set({ items: [], failed: true });
+      }
     }, 80);
     return () => {
       cancelled = true;
@@ -239,6 +231,30 @@ export function Composer(props: {
     }, 0);
   };
 
+  function browse(direction: number) {
+    const current = recall();
+    if (!current && direction < 0) return;
+    const entries = current?.entries ?? wb.timeline()
+      .filter((m) => m.kind === "user" && !!m.text?.trim())
+      .map((m) => m.text!)
+      .reverse();
+    if (!entries.length) return;
+    const index = Math.min(entries.length - 1, (current?.index ?? -1) + direction);
+    recall.set(index < 0 ? null : { entries, index });
+    const position = inputText().length;
+    caret.set(position);
+    inputRef?.setSelection?.(position, position);
+  }
+
+  effect(() => {
+    if (!focused() || props.disabled || menuOpen()) return;
+    const options = { when: "always", overFocused: true } as const;
+    const up = keymap.bind("alt+up", () => browse(1), options);
+    const down = keymap.bind("alt+down", () => browse(-1), options);
+    const escape = recall() ? keymap.bind("escape", () => recall.set(null), options) : null;
+    return () => { up?.(); down?.(); escape?.(); };
+  });
+
   const applySlash = (name: string) => {
     const next = `/${name} `;
     wb.draft.set(next);
@@ -246,16 +262,35 @@ export function Composer(props: {
     focusAt(next.length);
   };
 
-  const applyFile = (path: string) => {
+  function insertFiles(paths: string[], replace?: Trigger) {
+    if (props.disabled || !paths.length || !inputRef) return;
+    const text = inputText();
+    const start = replace?.start ?? selectionStart;
+    const end = replace?.end ?? caret();
+    inputRef.focus();
+    if (replace) inputRef.setSelection(start, end);
+    inputRef.insertText(referenceText(text, start, end, paths));
+    dismissed.set(true);
+  }
+
+  function applyFile(path: string) {
     const current = trigger();
-    if (!current || current.kind !== "file") return;
-    const text = wb.draft();
-    const next = `${text.slice(0, current.start)}@${path} ${text.slice(current.end)}`;
-    const position = current.start + path.length + 2;
-    wb.draft.set(next);
-    caret.set(position);
-    focusAt(position);
-  };
+    if (current?.kind === "file") insertFiles([path], current);
+  }
+
+  function insertLocalFiles(uris: string[]) {
+    if (props.disabled) return;
+    const root = project()?.path ?? "";
+    const paths = uris.map((uri) => projectFilePath(root, uri)).filter((path): path is string => !!path);
+    insertFiles([...new Set(paths)]);
+    if (paths.length < uris.length) wb.showToast("已跳过项目外或无法识别的路径，请选择当前项目中的文件");
+  }
+
+  function drawerPath(value: unknown): string | null {
+    if (props.disabled || !value || typeof value !== "object" || !("filePath" in value) ||
+      !("projectId" in value) || !projectReady() || value.projectId !== project()?.id) return null;
+    return typeof value.filePath === "string" && validFilePath(value.filePath) ? value.filePath : null;
+  }
 
   const closeMenu = () => dismissed.set(true);
   const chooseEntry = (index: number) => {
@@ -272,8 +307,14 @@ export function Composer(props: {
 
   // 菜单打开期间临时接管方向键 / Enter / Tab / Esc；关闭后立即释放，不影响输入框原有按键。
   effect(() => {
-    if (!menuOpen() || entryCount() === 0) return;
+    if (!focused() || !menuOpen()) return;
     const count = entryCount();
+    if (!count) {
+      const options = { when: "always", overFocused: true } as const;
+      const escape = keymap.bind("escape", closeMenu, options);
+      const enter = fileOpen() ? keymap.bind("enter", () => {}, options) : null;
+      return () => { escape?.(); enter?.(); };
+    }
     const clamp = () => Math.min(activeIndex(), count - 1);
     const offs = [
       keymap.bind("down", () => activeIndex.set((clamp() + 1) % count), {
@@ -329,13 +370,66 @@ export function Composer(props: {
           )}
         </If>
 
+        <If when={wb.queued().length > 0}>
+          {() => (
+            <View style={{ gap: 4, paddingHorizontal: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={{ fontSize: 12, color: p.graphite }}>
+                  {wb.queuePaused() ? "排队已暂停" : "等待发送"} · {wb.queued().length}
+                </Text>
+                <If when={wb.queuePaused() && !wb.busy() && !props.disabled}>
+                  {() => (
+                    <View role="button" accessible accessibilityLabel="继续发送" onPress={() => void wb.resumeQueue()}>
+                      <Text style={{ fontSize: 12, color: p.brand }}>继续发送</Text>
+                    </View>
+                  )}
+                </If>
+              </View>
+              <Scroll style={{ height: Math.min(wb.queued().length, 3) * 26 }}>
+                <Each of={wb.queued()} key={(item) => item.id}>
+                  {(item, index) => (
+                    <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Text style={{ fontSize: 11, color: p.mist }}>{index() + 1}</Text>
+                      <Text style={{ flex: 1, fontSize: 12, color: p.charcoal, numberOfLines: 1 }}>
+                        {item().text.trim().slice(0, 180)}
+                      </Text>
+                      <IconButton p={p} icon={X} size={24} iconSize={13} tooltip="取消排队"
+                        accessibilityLabel={"取消排队 " + (index() + 1)} onPress={() => wb.cancelQueued(item().id)} />
+                    </View>
+                  )}
+                </Each>
+              </Scroll>
+            </View>
+          )}
+        </If>
+        <If when={!!recall()}>
+          {() => <Text style={{ fontSize: 12, color: p.graphite }}>输入历史 · Alt ↑ / ↓ 浏览 · Esc 返回草稿</Text>}
+        </If>
+
         {/* 输入卡片：统一表面，菜单以浮层形式从上方展开，避免输入区跳动 */}
         <View style={{ position: "relative" }}>
         <View
+          canDrop={(value) => !!drawerPath(value)}
+          onDragEnter={() => dragging.set(true)}
+          onDragLeave={() => dragging.set(false)}
+          onDrop={({ value }) => {
+            dragging.set(false);
+            const path = drawerPath(value);
+            if (path) insertFiles([path]);
+          }}
+          onFileDragEnter={() => dragging.set(!props.disabled)}
+          onFileDragLeave={() => dragging.set(false)}
+          onFileDrop={({ uris, files, links }) => {
+            dragging.set(false);
+            if (props.disabled) return;
+            if (uris.length) insertLocalFiles(uris);
+            else if (links.length) inputRef?.insertText(links.join(" "));
+            else if (files.length) wb.showToast("未添加附件，请从项目文件树拖入文件");
+          }}
           style={{
             backgroundColor: p.paper,
             borderWidth: 1,
-            borderColor: focused() ? p.hairlineBold : p.hairlineStrong,
+            borderColor: dragging() ? p.brand : focused() ? p.hairlineBold : p.hairlineStrong,
             borderRadius: 18,
             boxShadow: focused()
               ? `0 0 0 3px ${p.brandSoft}, ${p.shadowComposerLift}`
@@ -392,7 +486,7 @@ export function Composer(props: {
                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
                     {!slashOpen() && fileLoading() && entryCount() === 0
                       ? "正在搜索…"
-                      : `${entryCount()} 项 · ↑↓ 选择 · Enter 确认 · Esc 关闭`}
+                      : !entryCount() ? "Esc 关闭" : `${entryCount()} 项 · ↑↓ 选择 · Enter 确认 · Esc 关闭`}
                   </Text>
                 </View>
 
@@ -404,7 +498,7 @@ export function Composer(props: {
                           ? "没有匹配的命令，直接发送会作为普通消息"
                           : fileLoading()
                             ? "正在搜索项目文件…"
-                            : "没有匹配的文件"}
+                            : fileResult()?.failed ? "文件搜索失败，请重新输入关键词" : "没有匹配的文件"}
                       </Text>
                     </View>
                   )}
@@ -501,14 +595,26 @@ export function Composer(props: {
             autoFocus
             readonly={!!props.disabled}
             submitBehavior="submit"
-            value={wb.draft()}
+            value={inputText()}
             onFocus={() => focused.set(true)}
             onBlur={() => focused.set(false)}
-            onChange={({ value }) => wb.draft.set(value)}
-            onSelectionChange={({ end }) => caret.set(end)}
-            onSubmit={() => {
-              if (!props.disabled && !wb.busy()) void wb.send();
+            onChange={({ value }) => {
+              recall.set(null);
+              wb.draft.set(value);
             }}
+            pasteBehavior="report"
+            pasteMaxSize={0}
+            onPaste={({ text, uris, files, tooLarge }) => {
+              if (props.disabled) return;
+              if (uris.length) return insertLocalFiles(uris);
+              if (text) inputRef?.insertText(text);
+              if (files.length || tooLarge.length) wb.showToast("未添加图片或附件，目前只能引用项目文件路径");
+            }}
+            onSelectionChange={({ start, end }) => {
+              selectionStart = start;
+              caret.set(end);
+            }}
+            onSubmit={submit}
             onContentSizeChange={({ size }) => {
               const next = Math.round(size.height);
               if (next !== contentHeight()) contentHeight.set(next);
@@ -660,9 +766,7 @@ export function Composer(props: {
                   accessible
                   accessibilityLabel={ready() ? "发送消息" : "输入消息后可发送"}
                   tooltip={tip(p, "发送（Enter）")}
-                  onPress={() => {
-                    if (!props.disabled && ready() && !wb.busy()) void wb.send();
-                  }}
+                  onPress={submit}
                   style={{
                     width: 32,
                     height: 32,
@@ -699,6 +803,14 @@ export function Composer(props: {
                   </If>
                   <If when={preparing()}>
                     {() => <Spinner p={p} size={14} />}
+                  </If>
+                  <If when={canQueue() && !props.disabled && ready()}>
+                    {() => (
+                      <View role="button" accessible accessibilityLabel="加入队列" tooltip={tip(p, "加入队列（Enter）")}
+                        onPress={submit} style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
+                        <Text style={{ fontSize: 12, color: p.brand }}>排队</Text>
+                      </View>
+                    )}
                   </If>
                   <If when={!preparing()}>
                     {() => (
