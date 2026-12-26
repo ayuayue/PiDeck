@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"regexp"
@@ -29,33 +30,35 @@ import (
 
 // displayEntry 是 TS SessionDisplayEntry 的镜像。
 type displayEntry struct {
-	ID                  string          `json:"id"`
-	ParentID            *string         `json:"parentId"`
-	Type                string          `json:"type"`
-	Offset              int64           `json:"offset"`
-	ByteLength          int64           `json:"byteLength"`
-	HasMessage          bool            `json:"hasMessage"`
-	ModelChangeProvider *string         `json:"modelChangeProvider,omitempty"`
-	ModelChangeID       *string         `json:"modelChangeId,omitempty"`
-	AssistantModel      *assistantModel `json:"assistantModel,omitempty"`
-	ThinkingLevel       *string         `json:"thinkingLevel,omitempty"`
-	CustomType          *string         `json:"customType,omitempty"`
-	CustomDisplay       *bool           `json:"customDisplay,omitempty"`
-	Role                *string         `json:"role,omitempty"`
-	ProcessBoundary     *string         `json:"processBoundary,omitempty"`
-	ToolName            *string         `json:"toolName,omitempty"`
-	MessageID           *string         `json:"messageId,omitempty"`
-	MessageTimestamp    *float64        `json:"messageTimestamp,omitempty"`
-	Oversized           *bool           `json:"oversized,omitempty"`
-	SubagentCandidate   *bool           `json:"subagentCandidate,omitempty"`
-	Summary             *string         `json:"summary,omitempty"`
-	FirstKeptEntryID    *string         `json:"firstKeptEntryId,omitempty"`
-	Timestamp           *string         `json:"timestamp,omitempty"`
-	TokensBefore        *float64        `json:"tokensBefore,omitempty"`
-	ParentSession       *string         `json:"parentSession,omitempty"`
-	ContextEditTargetID *string         `json:"contextEditTargetId,omitempty"`
-	ContextEditExcludes *bool           `json:"contextEditExcludes,omitempty"`
-	ContextEditText     *string         `json:"contextEditText,omitempty"`
+	ID                  string             `json:"id"`
+	ParentID            *string            `json:"parentId"`
+	Type                string             `json:"type"`
+	Offset              int64              `json:"offset"`
+	ByteLength          int64              `json:"byteLength"`
+	HasMessage          bool               `json:"hasMessage"`
+	ModelChangeProvider *string            `json:"modelChangeProvider,omitempty"`
+	ModelChangeID       *string            `json:"modelChangeId,omitempty"`
+	AssistantModel      *assistantModel    `json:"assistantModel,omitempty"`
+	ThinkingLevel       *string            `json:"thinkingLevel,omitempty"`
+	CustomType          *string            `json:"customType,omitempty"`
+	CustomDisplay       *bool              `json:"customDisplay,omitempty"`
+	Role                *string            `json:"role,omitempty"`
+	ProcessBoundary     *string            `json:"processBoundary,omitempty"`
+	ToolName            *string            `json:"toolName,omitempty"`
+	PlainToolCallID     *string            `json:"plainToolCallId,omitempty"`
+	AssistantTopology   *assistantTopology `json:"assistantTopology,omitempty"`
+	MessageID           *string            `json:"messageId,omitempty"`
+	MessageTimestamp    *float64           `json:"messageTimestamp,omitempty"`
+	Oversized           *bool              `json:"oversized,omitempty"`
+	SubagentCandidate   *bool              `json:"subagentCandidate,omitempty"`
+	Summary             *string            `json:"summary,omitempty"`
+	FirstKeptEntryID    *string            `json:"firstKeptEntryId,omitempty"`
+	Timestamp           *string            `json:"timestamp,omitempty"`
+	TokensBefore        *float64           `json:"tokensBefore,omitempty"`
+	ParentSession       *string            `json:"parentSession,omitempty"`
+	ContextEditTargetID *string            `json:"contextEditTargetId,omitempty"`
+	ContextEditExcludes *bool              `json:"contextEditExcludes,omitempty"`
+	ContextEditText     *string            `json:"contextEditText,omitempty"`
 	// Preview 用户消息首段文本（空白压成单空格，≤120 字），导轨/大纲直接用。
 	//
 	// 为什么在建索引时拿走：整行本来就要 JSON 解析（message.content 已在内存），
@@ -161,8 +164,7 @@ func parseTimestampMs(value string) (float64, bool) {
 	return 0, false
 }
 
-func subagentDerivationCandidate(object jsonObject) bool {
-	message := childObject(object, "message")
+func subagentDerivationCandidate(message jsonObject) bool {
 	role, ok := rawString(message, "role")
 	if !ok {
 		return false
@@ -257,6 +259,46 @@ func processBoundary(message map[string]json.RawMessage) *string {
 }
 
 // parseIndexEntry 解析单行 JSONL；损坏行 / 缺 id 返回 false（TS 的 null）。
+// Keep parity with indexToolFieldsOf. The table records only a call identity,
+// never a copy or preview of a tool result.
+func plainToolCallID(message jsonObject) *string {
+	role, _ := rawString(message, "role")
+	name, _ := rawString(message, "toolName")
+	callID, _ := rawString(message, "toolCallId")
+	if role != "toolResult" || name == "" || callID == "" || rawTrue(message, "isError") {
+		return nil
+	}
+	if raw, ok := message["images"]; ok && !isNullRaw(raw) {
+		return nil
+	}
+	if raw, ok := message["details"]; ok && !isNullRaw(raw) {
+		details, valid := decodeObject(raw)
+		if name != "codemode" || !valid || len(details) != 1 || !bytes.HasPrefix(bytes.TrimSpace(details["calls"]), []byte("[")) {
+			return nil
+		}
+	}
+	if _, ok := rawString(message, "content"); ok {
+		return optionalString(callID)
+	}
+	content := message["content"]
+	if len(content) == 0 || isNullRaw(content) {
+		return nil
+	}
+	var blocks []json.RawMessage
+	if err := json.Unmarshal(content, &blocks); err != nil {
+		return nil
+	}
+	for _, raw := range blocks {
+		block, ok := decodeObject(raw)
+		kind, _ := rawString(block, "type")
+		_, hasText := rawString(block, "text")
+		if !ok || kind != "text" || !hasText {
+			return nil
+		}
+	}
+	return optionalString(callID)
+}
+
 func parseIndexEntry(line string, offset int64, byteLength int64) (displayEntry, bool) {
 	trimmed := strings.TrimSuffix(line, "\r")
 	object, ok := decodeObject([]byte(trimmed))
@@ -270,6 +312,7 @@ func parseIndexEntry(line string, offset int64, byteLength int64) (displayEntry,
 	data := childObject(object, "data")
 	// 与 TS 同序：parsed.message → data.message → （旧格式）整行自带 role
 	message := childObject(object, "message")
+	directMessage := message
 	if message == nil {
 		message = childObject(data, "message")
 	}
@@ -279,8 +322,7 @@ func parseIndexEntry(line string, offset int64, byteLength int64) (displayEntry,
 		}
 	}
 	entryType, _ := rawString(object, "type")
-
-	entry := displayEntry{ID: id, Type: entryType, Offset: offset, ByteLength: byteLength, SubagentCandidate: optionalBool(subagentDerivationCandidate(object))}
+	entry := displayEntry{ID: id, Type: entryType, Offset: offset, ByteLength: byteLength, SubagentCandidate: optionalBool(subagentDerivationCandidate(directMessage))}
 	if parentID, ok := rawString(object, "parentId"); ok {
 		entry.ParentID = optionalString(parentID)
 	}
@@ -341,6 +383,7 @@ func parseIndexEntry(line string, offset int64, byteLength int64) (displayEntry,
 			entry.Role = optionalString(role)
 			if role == "assistant" {
 				entry.ProcessBoundary = processBoundary(message)
+				entry.AssistantTopology = indexAssistantTopology(message)
 				provider, hasProvider := rawString(message, "provider")
 				modelID, hasModel := rawString(message, "model")
 				if hasProvider && hasModel && provider != "" && modelID != "" {
@@ -348,6 +391,7 @@ func parseIndexEntry(line string, offset int64, byteLength int64) (displayEntry,
 				}
 			}
 		}
+		entry.PlainToolCallID = plainToolCallID(message)
 		if toolName, ok := rawString(message, "toolName"); ok {
 			entry.ToolName = optionalString(toolName)
 		}
@@ -595,6 +639,9 @@ func scanTable(path string, size int64, mtimeMs float64) (table, error) {
 // 只用于「上次扫描以换行结尾、文件只变长」的追加场景（持久化条目表的增量路径）：
 // start 必须落在完整行边界，否则残行会被当成整行固化。调用方负责守这个前提。
 func scanTableFrom(path string, size int64, mtimeMs float64, start int64, entries []displayEntry, lastEntryID string, oversizedLines int) (table, error) {
+	if start < 0 || size < start {
+		return table{}, fmt.Errorf("invalid session snapshot range: %d..%d", start, size)
+	}
 	handle, err := os.Open(path)
 	if err != nil {
 		return table{}, err
@@ -613,19 +660,11 @@ func scanTableFrom(path string, size int64, mtimeMs float64, start int64, entrie
 	var pendingBytes int64
 	var offset int64 = start
 	oversize := false
+	var batch indexBatch
 
 	// flushLine 结算一行；terminated = 该行以 \n 结尾（决定 offset 是否多推进一字节）
 	flushLine := func(terminated bool) {
-		if oversize {
-			result.OversizedLines++
-			if entry, ok := parseOversizedEntry(string(pending), offset, pendingBytes); ok {
-				result.Entries = append(result.Entries, entry)
-				result.LastEntryID = entry.ID
-			}
-		} else if entry, ok := parseIndexEntry(string(pending), offset, pendingBytes); ok {
-			result.Entries = append(result.Entries, entry)
-			result.LastEntryID = entry.ID
-		}
+		batch.add(&result, pending, offset, pendingBytes, oversize)
 		offset += pendingBytes
 		if terminated {
 			offset++
@@ -635,8 +674,11 @@ func scanTableFrom(path string, size int64, mtimeMs float64, start int64, entrie
 		pending = pending[:0]
 	}
 
+	// The generation was captured by stat. A writer appending during a cold or tail
+	// scan must not leak newer entries into this generation or move its cursors.
+	snapshot := io.LimitReader(handle, size-start)
 	for {
-		read, readErr := handle.Read(buffer)
+		read, readErr := snapshot.Read(buffer)
 		scannedBytes += int64(read)
 		chunk := buffer[:read]
 		for len(chunk) > 0 {
@@ -659,12 +701,17 @@ func scanTableFrom(path string, size int64, mtimeMs float64, start int64, entrie
 		}
 	}
 
+	if scannedBytes != size-start {
+		return table{}, io.ErrUnexpectedEOF
+	}
+
 	trailingBytes := pendingBytes
 	if trailingBytes > 0 {
 		// 末尾残行（pi 正在追加）：照常解析（历史要能看到），但宿主侧不得据此做增量追加
 		flushLine(false)
 	}
 	// 与 jsonlLineStream 同口径：空文件（一个字节都没读到）不算以换行结尾
+	batch.commit(&result)
 	result.EndsWithNewline = scannedBytes > 0 && trailingBytes == 0
 	return result, nil
 }

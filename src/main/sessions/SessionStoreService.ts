@@ -114,6 +114,7 @@ const STORE_PROCESS_KEY = "session-store";
 export class SessionStoreService extends GoSidecarClient {
 	private readonly statePath: string;
 	private readonly tablesDir: string;
+	private readonly coldIndexTimeoutMs: number;
 
 	constructor(options: SessionStoreServiceOptions) {
 		super({
@@ -151,6 +152,7 @@ export class SessionStoreService extends GoSidecarClient {
 				options.logger?.info(`session-store ready：快照 ${snapshotFiles} 文件，boot ${bootMs}ms`);
 			},
 		});
+		this.coldIndexTimeoutMs = options.timeouts?.request ?? 240_000;
 		this.statePath = options.statePath;
 		this.tablesDir = options.tablesDir ?? "";
 	}
@@ -208,7 +210,24 @@ export class SessionStoreService extends GoSidecarClient {
 		if (!hostPath) return { ok: false, reason: "not-ready", message: "会话文件路径为空" };
 		const boot = await this.ensureStoreReady();
 		if (!boot.ok) return boot;
-		return this.request<SessionStoreIndexTable>({ cmd: "get-index", roots: [], path: hostPath });
+		// Keep the 32 MiB transport guard. Only the metadata is assembled here;
+		// the child retains one immutable generation while the host drains it.
+		const pageSize = 2048;
+		type Chunk = SessionStoreIndexTable & { offset?: number; total?: number };
+		const first = await this.request<Chunk>({ cmd: "get-index", roots: [], path: hostPath, pageSize }, this.coldIndexTimeoutMs);
+		if (!first.ok || first.value.total === undefined) return first;
+		const { total, offset, ...table } = first.value;
+		const invalid = (): SessionStoreCallResult<SessionStoreIndexTable> => ({ ok: false, reason: "protocol", message: "Invalid index page or mixed snapshot" });
+		if (offset !== 0 || table.path !== hostPath || !Number.isSafeInteger(total) || total < 0 || !Array.isArray(table.entries) || table.entries.length !== Math.min(total, pageSize)) return invalid();
+		while (table.entries.length < total) {
+			const next = table.entries.length;
+			const result = await this.request<Chunk>({ cmd: "get-index", roots: [], path: hostPath, pageSize, offset: next, snapshotSize: table.size, snapshotMtime: table.mtimeMs });
+			if (!result.ok) return result;
+			const page = result.value;
+			if (page.path !== hostPath || page.offset !== next || page.total !== total || page.size !== table.size || page.mtimeMs !== table.mtimeMs || page.lastEntryId !== table.lastEntryId || !Array.isArray(page.entries) || page.entries.length !== Math.min(total - next, pageSize)) return invalid();
+			table.entries.push(...page.entries);
+		}
+		return { ok: true, value: table };
 	}
 
 	/** 进程无复用键：启动一次后一直复用，参数只在 spawn 时取。 */

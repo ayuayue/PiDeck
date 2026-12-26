@@ -305,6 +305,36 @@ test("get-index：带上路径请求并回传未校验的条目表", async () =>
 	assert.equal(result.value.endsWithNewline, true);
 });
 
+test("get-index reassembles bounded pages and rejects mixed snapshots", async () => {
+	for (const mixed of [true, false]) {
+		const { service, harnesses } = createService();
+		const path = "/fixture/large.jsonl";
+		const pending = service.getIndex(path);
+		await tick();
+		const child = harnesses[0];
+		bootReady(child);
+		await tick();
+		const first = child.commands()[0];
+		assert.equal(first.pageSize, 2048);
+		const table = { path, size: 10_602_845_606, mtimeMs: 42, lastEntryId: "last", endsWithNewline: true, total: first.pageSize + 1, oversizedLines: 0 };
+		child.emitLine({ type: "response", id: first.id, ok: true, result: { ...table, offset: 0, entries: Array.from({ length: first.pageSize }, (_, order) => ({ order })) } });
+		await tick();
+		const next = child.commands()[1];
+		assert.equal(next.offset, first.pageSize);
+		assert.equal(next.snapshotSize, table.size);
+		assert.equal(next.snapshotMtime, table.mtimeMs);
+		child.emitLine({ type: "response", id: next.id, ok: true, result: { ...table, mtimeMs: mixed ? 43 : 42, offset: next.offset, entries: [{ id: "last" }] } });
+		const result = await pending;
+		assert.equal(result.ok, !mixed);
+		if (mixed) assert.equal(result.reason, "protocol");
+		else {
+			assert.equal(result.value.entries.length, table.total);
+			assert.equal(result.value.entries.at(-1).id, "last");
+		}
+		service.dispose();
+	}
+});
+
 test("get-index：空路径不拉进程直接 not-ready", async () => {
 	const { service, spawnCalls } = createService();
 	const result = await service.getIndex("");
