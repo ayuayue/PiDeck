@@ -108,8 +108,11 @@ test("已安装的 app-builder-lib 可被补丁（结构变化必须红灯而不
 	}
 	const original = fs.readFileSync(entry, "utf8");
 	const patched = patchElectronGetRename(original);
-	assert.equal((patched.match(/await renameWithRetry\(tmpDir, dir\);/g) ?? []).length, 1);
-	assert.equal((patched.match(/await fs\.rename\(tmpDir, dir\);/g) ?? []).length, 1);
+	assert.equal(patchElectronGetRename(patched), patched);
+	assert.equal(patched.split("await moveDirAtomic(tmpDir, dir);").length - 1, 1);
+	assert.equal(patched.split("retry)(() => fs.rename(src, dest)").length - 1, 1);
+	assert.ok(patched.includes('new Set(["ENOENT", "EPERM", "EBUSY", "EXDEV", "EACCES"])'));
+	assert.throws(() => patchElectronGetRename(original.replace("TRANSIENT_RENAME_CODES =", "OTHER_CODES =")));
 });
 
 test("applyElectronBuilderRenameRetryPatch 对临时副本：首跑 patched，再跑 already-patched", () => {

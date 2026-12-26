@@ -40,7 +40,9 @@ const SHAPE_ERROR = "app-builder-lib 的 macCodeSign 结构与补丁预期不符
  * @throws 锚点缺失/重复时抛错（结构变化 = 补丁静默失效 = mac 签名又开始失败）
  */
 function patchMacCodeSignKeychainPassword(content) {
-	if (content.includes(PATCH_MARKER)) {
+	// 26.18 已合入修复，不再重写它的 macCodeSign.js。三个环节必须同时匹配。
+	const upstream = [IMPORT_CERTS_CALL.replace("cscPasswords);", "cscPasswords, keychainPassword);"), IMPORT_CERTS_SIGNATURE.replace("keyPasswords)", "keyPasswords, keychainPassword)"), PARTITION_LIST_CALL.replace("password, keychainFile", "keychainPassword, keychainFile")];
+	if (upstream.every((line) => content.split(line).length === 2) && !content.includes(PARTITION_LIST_CALL)) {
 		return content;
 	}
 	const anchors = [
