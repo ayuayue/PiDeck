@@ -8,8 +8,10 @@ function editorHarness() {
 	const load = createTsSandbox({
 		stubs: {
 			react: host.react,
-			jotai: { useSetAtom: () => () => {} },
+			jotai: { useSetAtom: () => () => {}, useStore: () => ({ get: () => undefined }) },
 			"../atoms/app-ui-atoms": { activeEditorFileAtom: {} },
+			"../atoms/project-atoms": { projectByIdAtomFamily: (id) => id },
+			"../desktopApi": { desktopApi: {} },
 		},
 	});
 	const { useFileEditor } = load("src/renderer/src/hooks/useFileEditor.ts");

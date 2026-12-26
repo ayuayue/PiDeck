@@ -24,16 +24,9 @@ export type RemoteFilePort = {
 	 * 而不是失败——"这个位置只支持文件名"是能力边界，不是错误。未装配该方法时同样按不支持处理。
 	 */
 	searchContent?(projectId: string, query: string): Promise<{ ok: true; value: FileContentSearchResult | null } | { ok: false; code: string }>;
-	/** 远端正文读/写（中央编辑器用）：与抽屉编辑器共用同一份远端文本服务与令牌表。 */
+	/** 通用正文端口与编辑器共用远端文本服务，写入必须显式携带文档版本。 */
 	openText?(senderId: number, projectId: string, path: string): Promise<{ content: string; version?: string }>;
 	saveText?(senderId: number, projectId: string, path: string, content: string, version: string): Promise<void>;
-	/**
-	 * 最近一次 `openText` 签出的令牌（中央编辑器保存的乐观锁）。
-	 *
-	 * 为什么需要它：写前再 openText 一次拿到的是**当下**磁盘内容的令牌，冲突检测恒成立，
-	 * 别人的改动会被静默覆盖。缺省时退回旧行为（写前现读），装了它才是真乐观锁。
-	 */
-	lastTextVersion?(senderId: number, projectId: string, path: string): string | undefined;
 	/**
 	 * 远端二进制读（`files:read-base64` 的远端分支）：图片/PDF/Office/压缩包预览用裸 base64，
 	 * 与本机 backend 同形（超限抛 `FILE_TOO_LARGE:size:max`）。未装配时该通道对 ssh 项目返回稳定码。

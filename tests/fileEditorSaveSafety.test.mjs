@@ -266,6 +266,77 @@ test("只打开 CRLF 文件并等待防抖：零保存；真实编辑保留 CRLF
 	}
 });
 
+/** 让真实的 useFileEditor 和 FileDiffViewer 共用同一个远端文本替身，预览仍只读正文。 */
+async function remoteEditorHarness(t) {
+	const host = quickMessageHookHost();
+	const target = { projectId: "remote", relativePath: "demo.ts" };
+	const project = { id: target.projectId, locator: { kind: "ssh", hostId: "host", remotePath: "/project" } };
+	const versions = ["a".repeat(32), "b".repeat(32), "c".repeat(32)];
+	const saves = [];
+	let content = "original";
+	let index = 0;
+	const remoteHosts = {
+		openProjectText: async () => ({ ok: true, value: { document: { content, version: versions[index] } } }),
+		saveProjectText: async (projectId, path, text, version) => {
+			assert.equal(projectId, target.projectId);
+			assert.equal(path, target.relativePath);
+			saves.push(version);
+			if (version !== versions[index]) return { ok: false, code: "REMOTE_FILE_CHANGED" };
+			content = text;
+			return { ok: true, value: { version: versions[++index] } };
+		},
+	};
+	const { useFileEditor } = loadTsCommonJs("src/renderer/src/hooks/useFileEditor.ts", {
+		stubs: {
+			react: host.react,
+			jotai: { useSetAtom: () => () => {}, useStore: () => ({ get: (id) => (id === target.projectId ? project : undefined) }) },
+			"../atoms/app-ui-atoms": { activeEditorFileAtom: {} },
+			"../atoms/project-atoms": { projectByIdAtomFamily: (id) => id },
+			"../desktopApi": { desktopApi: { remoteHosts } },
+		},
+	});
+	const readFileContent = async () => (await remoteHosts.openProjectText()).value.document.content;
+	const editor = host.render(() => useFileEditor({ contentOpenMode: "split", activeProjectId: "other", readFileContent, writeFileContent: async () => assert.fail("远端保存不能使用无版本回执的写入") }));
+	const viewer = viewerHarness({ filePath: target.relativePath, fileTarget: target, readContent: editor.readEditorFileContent, saveContent: editor.saveEditorFileContent });
+	t.after(() => {
+		viewer.unmount();
+		host.unmount();
+	});
+	viewer.render();
+	await viewer.settle();
+	function changeExternally() {
+		content = "external";
+		index++;
+	}
+	return { viewer, versions, saves, preview: readFileContent, changeExternally };
+}
+
+test("同一窗口预览了外部修改后，旧编辑仍按打开版本报冲突并保留未保存内容", async (t) => {
+	const { viewer, changeExternally, preview, saves, versions } = await remoteEditorHarness(t);
+	changeExternally();
+	assert.equal(await preview(), "external");
+	viewer.editor().props.onChange("my edit");
+	viewer.render();
+	await viewer.advance();
+	assert.deepEqual(saves, [versions[0]]);
+	assert.equal(await preview(), "external");
+	assert.equal(viewer.editor().props.value, "my edit");
+	assert.deepEqual(viewer.dirtyChanges, [true]);
+	assert.ok(findElement(viewer.alert(), (node) => node.props?.title === "editor.fileChangedOnDisk"));
+});
+
+test("远端编辑连续保存时，下一次保存使用上一次成功返回的新版本", async (t) => {
+	const { viewer, preview, saves, versions } = await remoteEditorHarness(t);
+	for (const text of ["first", "second"]) {
+		viewer.editor().props.onChange(text);
+		viewer.render();
+		await viewer.advance();
+	}
+	assert.deepEqual(saves, versions.slice(0, 2));
+	assert.equal(await preview(), "second");
+	assert.deepEqual(viewer.dirtyChanges, [true, false, true, false]);
+});
+
 test("保存进行中再次编辑：串行保存最新内容，安装前置任务等待最新内容落盘", async () => {
 	const pending = [];
 	const viewer = viewerHarness({
