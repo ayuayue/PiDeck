@@ -97,6 +97,23 @@ test("pi skill invocations stay chips even when runtime only exposes generic com
 	);
 });
 
+test("timeline preserves Windows placeholders, XML entities and the prose after them", () => {
+	for (const placeholder of ["<运行号>", "&lt;运行号&gt;", "&#60;运行号&#62;", "&#x3c;运行号&#x3E;", "&amp;lt;运行号&amp;gt;"]) {
+		const text = "新产物放在其 runs\\" + placeholder + "。读取 custom-asset.md &真实会话 继续";
+		const chips = parseRichInputChips(text);
+		assertJsonEqual(
+			chips.map((chip) => chip.raw),
+			["&真实会话"],
+		);
+		assert.equal(chips[0].start, text.indexOf("&真实会话"));
+	}
+	assertJsonEqual(parseRichInputChips("&quot;示例&quot; &nbsp; &amp; &copy; R&D foo&bar"), []);
+	assertJsonEqual(
+		parseRichInputChips("&amp;", undefined, undefined, new Set(["amp;"])).map((chip) => chip.raw),
+		["&amp;"],
+	);
+});
+
 test("session chip with whitelist Set only matches known names", () => {
 	const sessions = new Set(["alpha", "beta long"]);
 	const chips = parseRichInputChips("参考 &alpha 和 &beta long 还有 &ghost 以及 && cmd&x", undefined, undefined, sessions);
