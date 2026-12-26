@@ -99,9 +99,10 @@ async function sendTurnBegin(window: Page, text: string) {
 }
 
 // ──────────────────────────────────────────────────────────────
-// 状态二：崩溃后（closed）→ 不要求先停止，删除/编辑直接改文件生效
+// 状态二：崩溃后（closed）→ 删除回复不要求先停止，确认后直接改文件生效
+// （新操作栏契约：AI 栏保留「删除」；AI 编辑正文与 用户栏删除入口已移除）
 // ──────────────────────────────────────────────────────────────
-test("after agent crash: delete and edit apply directly without stop prompt", async ({ window }) => {
+test("after agent crash: reply delete applies directly without stop prompt", async ({ window }) => {
 	test.setTimeout(180_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	await startAgent(window);
@@ -114,25 +115,18 @@ test("after agent crash: delete and edit apply directly without stop prompt", as
 	// 等桌面端识别进程退出并清理 runtime（发送键回归「发送」）
 	await waitIdle(window);
 
-	// 崩溃后删除：不再弹「先停止 Agent」，直接是删除确认
-	const firstUser = timeline.locator(".user-turn").filter({ hasText: "崩溃前完整轮" });
-	await firstUser.locator(".user-turn-actions").getByTitle("删除").click();
+	// 崩溃后删除 AI 回复：不再弹「先停止 Agent」，直接是删除确认；你的提问保留
+	const turn = timeline.locator(".turn-row").filter({ hasText: reply1 });
+	await turn.hover();
+	await turn.getByTitle("删除").click();
 	const dialog = window.getByRole("alertdialog");
 	await expect(dialog).toBeVisible({ timeout: 10_000 });
 	await expect(dialog).toContainText("删除后该消息将从会话中移除");
 	await dialog.getByRole("button", { name: "删除" }).click();
-	await expect(timeline.locator(".user-turn").filter({ hasText: "崩溃前完整轮" })).toHaveCount(0, { timeout: 30_000 });
-
-	// 崩溃后编辑：无任何确认弹窗，保存即生效
-	const turn = timeline.locator(".turn-row").filter({ hasText: reply1 });
-	await turn.getByTitle("编辑").click();
-	await expect(timeline.locator("textarea")).toBeVisible({ timeout: 10_000 });
-	await timeline.locator("textarea").fill("崩溃后修改的回复内容");
-	await timeline.getByRole("button", { name: "保存" }).click();
-	// 非 live 路径不弹停止确认：直接改文件 → 立即生效
 	await expect(window.getByRole("alertdialog")).toHaveCount(0, { timeout: 5_000 });
-	await expect(timeline).toContainText("崩溃后修改的回复内容", { timeout: 30_000 });
+	await expect(timeline).not.toContainText(reply1, { timeout: 30_000 });
 	expect(await countOccurrences(window, reply1)).toBe(0);
+	await expect(timeline.locator(".user-turn").filter({ hasText: "崩溃前完整轮" })).toHaveCount(1);
 });
 
 // ──────────────────────────────────────────────────────────────
@@ -188,7 +182,7 @@ test.use({
 	],
 });
 
-test("never-started session: delete confirms, edit applies directly, resend auto-activates runtime", async ({ window }) => {
+test("never-started session: delete confirms, resend and undo auto-activate runtime", async ({ window }) => {
 	test.setTimeout(180_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 
@@ -218,19 +212,9 @@ test("never-started session: delete confirms, edit applies directly, resend auto
 	await dialog.getByRole("button", { name: "删除" }).click();
 	await expect(timeline).not.toContainText("未启动回复二", { timeout: 30_000 });
 
-	// ── 编辑：无 runtime → 无任何确认弹窗，保存即生效 ──
-	const firstTurn = timeline.locator(".turn-row").filter({ hasText: "未启动回复一" });
-	await firstTurn.hover();
-	await firstTurn.getByTitle("编辑", { exact: true }).click();
-	await expect(timeline.locator("textarea")).toBeVisible({ timeout: 10_000 });
-	await timeline.locator("textarea").fill("未启动编辑后的回复");
-	await timeline.getByRole("button", { name: "保存" }).click();
-	await expect(window.getByRole("alertdialog")).toHaveCount(0, { timeout: 5_000 });
-	await expect(timeline).toContainText("未启动编辑后的回复", { timeout: 30_000 });
-
 	// ── 重发：无 runtime → 直接截断 + 自动激活 runtime（spawn mock pi）→ 恰好一份新回复 ──
 	const lastUser = timeline.locator(".user-turn").filter({ hasText: "未启动第二问" });
-	await lastUser.locator(".user-turn-actions").getByTitle("用同一条用户消息再次发送给 AI").click();
+	await lastUser.locator('[data-user-action="resend"]').click();
 	// 重发 spawn mock pi（activateRuntime）。项目信任已由 fixture 预写 trust.json（tmpdir 根）
 	// 静默放行，不再弹「项目信任确认」（见 mock-pi-fixture.ts），故无需点弹框。
 	// 截断旧轮次：原「未启动回复二」已删，重发后旧轮从时间线移除，随后新回复出现（唯一一份）。
@@ -239,29 +223,28 @@ test("never-started session: delete confirms, edit applies directly, resend auto
 	const fullReply = "Mock 回复：「未启动第二问」流式渲染验证完成。";
 	await expect(timeline.getByText(fullReply)).toHaveCount(1, { timeout: 45_000 });
 	await window.waitForTimeout(1500);
-	// pi fork 取锚点父链的当时状态；后来追加在 leaf 的 context_edit 留在源分支。
-	// 因此新分支保留第一轮原文（不是把源分支后来的编辑偷偷带进较早锚点）。
+	// pi fork 取锚点父链的当时状态：新分支保留第一轮原文。
 	await expect(timeline.getByText("未启动回复一", { exact: true })).toHaveCount(1, { timeout: 10_000 });
-	await expect(timeline.getByText("未启动编辑后的回复", { exact: true })).toHaveCount(0, { timeout: 10_000 });
 	// 旧回复（已被删除）绝不再出现
 	await expect(timeline.getByText("未启动回复二")).toHaveCount(0, { timeout: 10_000 });
 
-	// ── 编辑 user 消息：pi 会话走 fork（position "before"）→ 锚点消息被移出分支，
-	// 新文本重发并自动激活 runtime。fork 会丢弃锚点之后的轮次，所以这一步放在最后，
-	// 免得把上面「重发」要用的轮次先切掉。
+	// ── 用户栏「撤销」：确认后在当前会话文件内原地退回这条之前并把原文放进输入框（不分叉、sessionId 不变），
+	// 改字后发送自动激活 runtime 并产出新回复。回退会截掉锚点之后的轮次，所以这一步放在最后。
 	const firstUserTurn = timeline.locator(".user-turn").filter({ hasText: "未启动会话锚点" });
-	await firstUserTurn.locator(".user-turn-actions").getByTitle("编辑", { exact: true }).click();
-	await expect(timeline.locator("textarea")).toBeVisible({ timeout: 10_000 });
-	await timeline.locator("textarea").fill("未启动编辑后的用户消息");
-	// user 消息的编辑提交按钮跟 composer 走同一套语义（fork + 立即重发），文案是「发送」；
-	// 键帽是 aria-hidden 的装饰，可访问名仍是「发送」，所以这里不写 ↵。
-	// exact: true —— 时间线里还有「用同一条用户消息再次发送给 AI」等按钮，
-	// 子串匹配会把它们一并命中（strict mode violation，实测 4 个）。
-	await timeline.getByRole("button", { name: "发送", exact: true }).click();
+	const sidBeforeUndo = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
+	await firstUserTurn.locator('[data-user-action="undo"]').click();
+	const undoDialog = window.getByRole("dialog");
+	await expect(undoDialog).toBeVisible({ timeout: 10_000 });
+	await undoDialog.getByRole("button", { name: "撤销", exact: true }).click();
+	const activeComposer = window.locator(".composer .rich-input:visible");
+	await expect(activeComposer).toContainText("未启动会话锚点", { timeout: 45_000 });
+	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", sidBeforeUndo ?? "", { timeout: 15_000 });
+	await activeComposer.fill("撤销后修改的用户消息");
+	await window.locator(".composer-send-primary:visible").click();
 	await expect(window.getByRole("alertdialog")).toHaveCount(0, { timeout: 5_000 });
-	await expect(timeline).toContainText("未启动编辑后的用户消息", { timeout: 30_000 });
-	await expect(timeline.getByText("未启动会话锚点")).toHaveCount(0, { timeout: 10_000 });
-	await expect(timeline).toContainText("Mock 回复：「未启动编辑后的用户消息」流式渲染验证完成。", { timeout: 45_000 });
+	await expect(timeline).toContainText("撤销后修改的用户消息", { timeout: 30_000 });
+	await expect(timeline.getByText("未启动会话锚点", { exact: true })).toHaveCount(0, { timeout: 10_000 });
+	await expect(timeline).toContainText("Mock 回复：「撤销后修改的用户消息」流式渲染验证完成。", { timeout: 45_000 });
 });
 
 // ──────────────────────────────────────────────────────────────

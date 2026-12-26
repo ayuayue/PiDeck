@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22",
-  "bundleSha256": "b724047c67d4509e27713c146b15ea5d3a5278c58b8557433f00c411713a8243",
-  "fileCount": 17,
+  "bundleSha256": "f397fae988c5e6e73d7cc0f30cf113c32ce4787ff658c1e9b574f56cefaeed20",
+  "fileCount": 18,
   "files": [
     {
       "name": "pi-deck-ask-question.ts",
@@ -83,6 +83,11 @@
       "name": "pi-deck-trash-guard.ts",
       "sha256": "d81e30a8ecc7c91058e1650f52e8bb7338152fd880b4532ebc8c05ca7e98e73f",
       "bytes": 21695
+    },
+    {
+      "name": "pi-deck-tree-rewind.ts",
+      "sha256": "d07eed8fb844f3564db2637a8a9e16d97649da9733cadecf6ba5bd44d00faf3d",
+      "bytes": 2263
     },
     {
       "name": "pi-deck-vision.ts",

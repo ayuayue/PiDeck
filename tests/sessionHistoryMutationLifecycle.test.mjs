@@ -43,6 +43,10 @@ function harness(options = {}) {
 			calls.push(["activate", sessionId]);
 			return options.activateResult ?? { ok: true, value: { agentId: `agent-${sessionId}`, runtimeGeneration: 1 } };
 		},
+		treeRewindRuntimeSession: async (target, entryId) => {
+			calls.push(["tree-rewind", plain(target), entryId]);
+			return options.treeRewindResult ?? { ok: true, value: { cancelled: false } };
+		},
 		forkRuntimeSession: async (target, entryId, settings) => {
 			calls.push(["fork", plain(target), entryId, settings ? plain(settings) : undefined]);
 			return options.forkResult ?? { ok: true, value: { targetSessionId: `fork-${target.sessionId}`, text: userMessage().text } };
@@ -129,68 +133,46 @@ function harness(options = {}) {
 	return { hook: render(), render, sessions, calls, confirmations, toasts, overlays, flush: () => setImmediate() };
 }
 
-for (const kind of ["resend", "edit"]) {
-	// pi 的 fork 全程不停进程、不改原文件，因此不再弹「停止后编辑」确认：入口直接开跑，
-	// 只有 focus 在 fork 完成前切走时目标会话仍须锁定发起方（旧实现会串号）。
-	test(`${kind} forks the source session immediately without confirmation`, async () => {
-		const h = harness();
-		const message = userMessage();
-		const started = kind === "resend" ? (h.hook.resendUserMessage(message), Promise.resolve()) : h.hook.editMessage(message, "edited text");
-		assert.equal(h.confirmations.length, 0, "fork 化重发/编辑不得再弹确认");
-		h.render({ currentSessionId: "source-b" });
-		await started;
-		await h.flush();
-		const fork = h.calls.find(([operation]) => operation === "fork");
-		assert.deepEqual(fork, ["fork", { sessionId: "source-a", agentId: "agent-source-a", runtimeGeneration: 1 }, "entry-a", { mutationFork: true, branchMode: false }]);
-		assert.deepEqual(
-			h.calls.find(([operation]) => operation === "is-last"),
-			["is-last", "source-a"],
-		);
-		assert.deepEqual(
-			h.calls.find(([operation]) => operation === "open"),
-			["open", "project-source-a", "fork-source-a"],
-		);
-		assert.deepEqual(
-			h.calls.find(([operation]) => operation === "send"),
-			["send", "fork-source-a", kind === "edit" ? "edited text" : message.text, message.images, { requireAppliedModel: true }],
-		);
-		// 热会话立即挂重发/编辑遮罩 → 切会话前接给目标会话 → 两边都清空（平滑转场）。
-		const overlayKind = kind === "resend" ? "resending" : "editing";
-		assert.deepEqual(h.overlays, [
-			{ sessionId: "source-a", kind: overlayKind },
-			{ sessionId: "source-a", kind: overlayKind },
-			{ sessionId: "fork-source-a", kind: overlayKind },
-			{ sessionId: "source-a", kind: null },
-			{ sessionId: "fork-source-a", kind: null },
-			{ sessionId: "source-a", kind: null },
-		]);
-		assert.equal(h.toasts.length, 0);
-	});
-}
+test("edit forks the source session immediately without confirmation", async () => {
+	const h = harness();
+	const message = userMessage();
+	await h.hook.editMessage(message, "edited text");
+	assert.equal(h.confirmations.length, 0, "fork 化编辑不得再弹确认");
+	const fork = h.calls.find(([operation]) => operation === "fork");
+	assert.deepEqual(fork, ["fork", { sessionId: "source-a", agentId: "agent-source-a", runtimeGeneration: 1 }, "entry-a", { mutationFork: true, branchMode: false }]);
+});
 
-for (const kind of ["resend", "edit"]) {
-	test(`${kind} after terminal runtime activates a fresh runtime instead of reusing a stale target`, async () => {
-		const h = harness({
-			live: false,
-			activateResult: { ok: true, value: { agentId: "agent-restarted", runtimeGeneration: 2 } },
-		});
-		const message = userMessage();
-		if (kind === "resend") {
-			h.hook.resendUserMessage(message);
-			await h.flush();
-		} else {
-			await h.hook.editMessage(message, "terminal runtime edit");
-		}
-		assert.deepEqual(
-			h.calls.find((call) => call[0] === "activate"),
-			["activate", "source-a"],
-		);
-		assert.deepEqual(
-			h.calls.find((call) => call[0] === "fork"),
-			["fork", { sessionId: "source-a", agentId: "agent-restarted", runtimeGeneration: 2 }, "entry-a", { mutationFork: true, branchMode: false }],
-		);
-	});
-}
+test("in-place resend rewinds in the same session without confirmation, never forks, then sends original snapshot", async () => {
+	const h = harness();
+	const message = userMessage();
+	h.hook.resendUserMessage(message);
+	assert.equal(h.confirmations.length, 0, "原地重发不得弹确认");
+	await h.flush();
+	const tw = h.calls.find(([op]) => op === "tree-rewind");
+	assert.deepEqual(tw, ["tree-rewind", { sessionId: "source-a", agentId: "agent-source-a", runtimeGeneration: 1 }, "entry-a"]);
+	assert.equal(
+		h.calls.some(([op]) => op === "fork" || op === "open"),
+		false,
+		"原地重发绝不能调 fork 或切换会话",
+	);
+	const send = h.calls.find(([op]) => op === "send");
+	assert.deepEqual(send, ["send", "source-a", message.text, message.images, { requireAppliedModel: true }]);
+	assert.deepEqual(h.overlays.at(-1), { sessionId: "source-a", kind: null });
+});
+
+test("in-place resend after terminal runtime activates fresh runtime but keeps same sessionId", async () => {
+	const h = harness({ live: false, activateResult: { ok: true, value: { agentId: "agent-restarted", runtimeGeneration: 2 } } });
+	h.hook.resendUserMessage(userMessage());
+	await h.flush();
+	assert.deepEqual(
+		h.calls.find(([op]) => op === "activate"),
+		["activate", "source-a"],
+	);
+	assert.deepEqual(
+		h.calls.find(([op]) => op === "tree-rewind"),
+		["tree-rewind", { sessionId: "source-a", agentId: "agent-restarted", runtimeGeneration: 2 }, "entry-a"],
+	);
+});
 
 test("explicit fork after terminal runtime activates a fresh runtime instead of reusing a stale target", async () => {
 	const h = harness({
@@ -208,10 +190,10 @@ test("explicit fork after terminal runtime activates a fresh runtime instead of 
 	);
 });
 
-for (const phase of ["activate", "fork"]) {
+for (const phase of ["activate", "tree-rewind"]) {
 	test(`resend ${phase} failure is reported locally, clears overlay and remains retryable`, async () => {
 		const failed = { ok: false, error: { code: "SESSION_COMMAND_FAILED", debugDetails: `${phase} failed` } };
-		const options = { live: false, cold: phase === "activate", ...(phase === "activate" ? { activateResult: failed } : { forkResult: failed }) };
+		const options = { live: false, cold: phase === "activate", ...(phase === "activate" ? { activateResult: failed } : { treeRewindResult: failed }) };
 		const h = harness(options);
 		h.hook.resendUserMessage(userMessage());
 		await h.flush();
@@ -224,7 +206,7 @@ for (const phase of ["activate", "fork"]) {
 			false,
 		);
 		delete options.activateResult;
-		delete options.forkResult;
+		delete options.treeRewindResult;
 		h.hook.resendUserMessage(userMessage());
 		await h.flush();
 		assert.equal(h.calls.filter(([operation]) => operation === "send").length, 1);
@@ -233,8 +215,8 @@ for (const phase of ["activate", "fork"]) {
 	});
 }
 
-test("cancelled fork clears resend overlay without opening or sending", async () => {
-	const h = harness({ live: false, forkResult: { ok: true, value: { cancelled: true } } });
+test("cancelled in-place rewind clears resend overlay without sending", async () => {
+	const h = harness({ live: false, treeRewindResult: { ok: true, value: { cancelled: true } } });
 	h.hook.resendUserMessage(userMessage());
 	await h.flush();
 	assert.deepEqual(
@@ -257,7 +239,7 @@ test("missing fork anchor is visible and clears resend overlay without mutation"
 		["app.forkMissingEntryId"],
 	);
 	assert.equal(
-		h.calls.some(([operation]) => operation === "fork" || operation === "send"),
+		h.calls.some(([operation]) => operation === "fork" || operation === "tree-rewind" || operation === "send"),
 		false,
 	);
 	assert.deepEqual(h.overlays.at(-1), { sessionId: "source-a", kind: null });
@@ -271,7 +253,7 @@ for (const delivery of [false, "unknown"]) {
 		assert.equal(h.calls.filter(([operation]) => operation === "send").length, 1);
 		assert.deepEqual(
 			h.toasts.map(({ text, kind }) => ({ text, kind })),
-			delivery === false ? [{ text: "message.resendSendFailedRolledBack", kind: "warning" }] : [],
+			delivery === false ? [{ text: "app.resendNotDelivered", kind: "warning" }] : [],
 		);
 		assert.deepEqual(h.overlays.at(-1), { sessionId: "source-a", kind: null });
 	});

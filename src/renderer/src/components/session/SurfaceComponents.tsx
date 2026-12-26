@@ -1,6 +1,5 @@
 import { useReadingState } from "./timeline/useReadingState";
 import { Fragment, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { messageEntryId } from "../../utils/sessionCommands";
 import { writeClipboard } from "../../utils/clipboard";
 import { copyElementAsPng as copyElementAsPngImpl } from "../../utils/exportImageCopy";
 import { MarkdownStream } from "./MarkdownStream";
@@ -16,16 +15,12 @@ import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailAct
 import { useTimelineOutlineActiveId } from "./timeline/useTimelineOutlineActiveId";
 import { useLazyValue } from "../../lib/hooks/use-render-reuse";
 import { useAtomValue } from "jotai";
-import { getComposerEnterIntent } from "../../composerBehavior";
-import { sendShortcutAtom } from "../../atoms/composer-atoms";
-import { useSendShortcutKeyHint } from "../../hooks/settings/useSendShortcut";
 import type { TpsDisplayMode } from "../../../../shared/types/settings";
 import { tpsDisplayModeAtom } from "../../atoms/tps-atoms";
 import { buildTpsDisplay } from "../../utils/tpsDisplay";
 import "katex/dist/katex.min.css";
 import { MessageImage } from "./MessageImage";
 import { summarizeMessage, type RenderMessage, type ComposerSuggestionResult, type ComposerTrigger, groupToolMessages, buildOutline, detectTrigger, applySuggestion, clearSuggestionTrigger, buildSuggestionItems, mergeCommands, matches, displayPath, flattenFiles } from "../app/AppUtils";
-import { Textarea } from "../ui-shadcn/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
 
 // Mermaid 库体积数 MB，仅在真正出现 mermaid 代码块时才动态加载，
@@ -61,13 +56,8 @@ import {
 	Star,
 	FolderOpen,
 	Copy,
-	Trash,
-	Share,
 	Undo2,
-	SquarePen,
 	Send,
-	UserPen,
-	GitFork,
 	LoaderCircle,
 	Sparkles,
 	MessageSquare,
@@ -608,8 +598,9 @@ function VisionBridgeDetail(props: { events: VisionEventsInfo | null; loading: b
 	);
 }
 
-/** 用户消息：右对齐气泡 + 附件 + hover 显隐操作栏（复制/编辑/删除/重发/修改输入框）。
- * 编辑分两种：原地编辑（修改 JSONL + 重载会话）和修改输入框（放回 composer 不自动发送）。 */
+/** 用户消息：右对齐气泡 + 附件 + hover 显隐精简操作栏（复制 / 撤销到这句之前 / 按需重发）。
+ * 分工：用户栏只处理「我这句怎么重来」；分叉移到 AI 回复左下角，多选分享统一放在 AI 栏。
+ * 「撤销」走 pi 原生 fork RPC（position: before）新建分支并回填原文到输入框，不改代码文件、不写 context_edit。 */
 export const UserBubble = memo(function UserBubble(props: {
 	message: ChatMessage;
 	/** 新消息入场动画：发送后乐观上屏的用户消息播放一次 */
@@ -617,27 +608,19 @@ export const UserBubble = memo(function UserBubble(props: {
 	onPreviewImage: (image: ImageContent) => void;
 	onOpenFile?: (path: string) => void;
 	onResendUserMessage?: (message: ChatMessage) => void;
-	onEditMessage?: (message: ChatMessage, newText: string) => void;
-	onDeleteMessage?: (messageId: string, entryId?: string) => void;
 	onRemoveMessageImage?: (message: ChatMessage, index: number) => void;
-	/** 从该用户消息 fork 新会话；忙碌时不展示入口 */
-	onForkMessage?: (message: ChatMessage) => void;
-	/** 回退工作区文件到该消息时刻前最近的检查点；仅 pi 后端注入（rewind 能力） */
-	onRewindToMessage?: (message: ChatMessage) => void;
+	/** 撤销到该用户消息之前重来（fork 新分支 + 原文回填输入框）；不支持 fork 的后端传 undefined 隐藏入口 */
+	onUndoMessage?: (message: ChatMessage) => void;
 	/** 是否为最后一条用户消息，用于控制重发按钮的显隐 */
 	isLastUserMessage?: boolean;
 	/** 仅当该消息后出现 error/abort 时显示重发（取代无条件 isLastUserMessage） */
 	showResendButton?: boolean;
 	validCommandNames?: Set<string>;
 	validFilePaths?: Set<string>;
-	/** Agent 正在处理请求或流式输出中时禁用编辑/删除等操作按钮 */
+	/** Agent 正在处理请求或流式输出中时禁用撤销 */
 	agentRunning?: boolean;
-	/** fork 进行中：仅当前消息禁用按钮，避免连点重复 fork */
-	forking?: boolean;
-	/** 历史进行中种类（重发/编辑/删除/fork）：动作行整组替换为 spinner + 文案（与 Web pending 同口径）。 */
+	/** 历史进行中种类（重发/撤销 fork）：动作行整组替换为 spinner + 文案 */
 	pendingKind?: import("../../atoms/session-atoms").PendingHistoryMutationKind | null;
-	/** 打开多选分享弹框 */
-	onEnterMultiSelect?: () => void;
 	/**
 	 * 本会话发图时视觉桥是否会真正跑。
 	 * false = 模型已支持看图 / DSH 不跑 pi 扩展；null = 模型目录尚未解析。
@@ -646,13 +629,7 @@ export const UserBubble = memo(function UserBubble(props: {
 	visionBridgeExpected?: boolean | null;
 }) {
 	const { message } = props;
-	// fork 入口始终展示（hover 可见）；忙碌/进行中仅禁用而非隐藏，避免用户误以为入口「时有时无」。
-	// entryId 解析放到点击时做（meta 缺失时走 getForkMessages 回退）。
-	const canFork = Boolean(props.onForkMessage);
 	const rowRef = useRef<HTMLElement | null>(null);
-	const [editing, setEditing] = useState(false);
-	const [editText, setEditText] = useState("");
-	const editAreaRef = useRef<HTMLDivElement | null>(null);
 	// 长消息折叠（2026-08）：超过 8 行（line-clamp-8）折叠为预览，避免超长发送全量铺开；
 	// 溢出检测用 ResizeObserver 对比 scrollHeight/clientHeight，折叠态下才测量（展开态保持按钮可见）。
 	const [messageExpanded = false, setMessageExpanded] = useReadingState("expanded", message.id);
@@ -703,12 +680,6 @@ export const UserBubble = memo(function UserBubble(props: {
 			cancelled = true;
 		};
 	}, [message.images]);
-	// 激活编辑时自动滚动到编辑区
-	useEffect(() => {
-		if (editing && editAreaRef.current) {
-			editAreaRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
-		}
-	}, [editing]);
 	// 长消息折叠溢出检测：折叠态 clamp 生效后 scrollHeight > clientHeight 即溢出；
 	// 窗口缩放/内容变化（chips 换行）都会经 ResizeObserver 重新测量。
 	useLayoutEffect(() => {
@@ -723,7 +694,7 @@ export const UserBubble = memo(function UserBubble(props: {
 		const observer = new ResizeObserver(check);
 		observer.observe(el);
 		return () => observer.disconnect();
-	}, [messageExpanded, messageClampMotion.clamped, editing, message.text]);
+	}, [messageExpanded, messageClampMotion.clamped, message.text]);
 	// 视觉桥块：pi-deck-vision 扩展把用户消息里的图片换成描述文本时，会在消息里
 	// 留下「[图片 #N（视觉桥已查看...）]」/失败标记。先剥出块，渲染成可视化卡片，
 	// 用户才能直观看到「走了视觉桥」以及转换结果/失败原因，而不是一段方括号文本。
@@ -806,25 +777,6 @@ export const UserBubble = memo(function UserBubble(props: {
 	// 返回的函数引用稳定，`CopyMenu` 的 memo 不受影响。
 	const resolveMarkdown = useLazyValue(() => replaceExpandedRefBlocksWithLabels(message.text), [message.text]);
 	const resolvePlain = useLazyValue(() => stripMarkdown(replaceExpandedRefBlocksWithLabels(cleanText)), [cleanText]);
-	// 编辑框的提交键帽跟随「发送快捷键」设置（与下方 onKeyDown 的判定同源）。
-	const sendShortcut = useAtomValue(sendShortcutAtom);
-	const editSendKeyHint = useSendShortcutKeyHint();
-	/** 原地编辑不影响输入框；先提交给确认弹窗。 */
-	const handleSaveEdit = () => {
-		if (!props.onEditMessage) return;
-		// 空文本 = 放弃编辑（退出编辑态、保留原文），不让按钮无响应。
-		if (!editText.trim()) {
-			setEditing(false);
-			return;
-		}
-		props.onEditMessage(message, editText);
-		setEditing(false);
-	};
-	/** 编辑后重发：放回 composer 输入框，由用户自行修改后发送。 */
-	const handleEditAndResend = () => {
-		document.querySelector<HTMLElement>(".composer-box:not([inert] *) .rich-input, .composer-box:not([inert] *) textarea")?.focus();
-		window.dispatchEvent(new CustomEvent("user-message-edit", { detail: { text: message.text, images: message.images } }));
-	};
 	return (
 		<article /* user-turn 为 e2e 选择器锚点 */ ref={rowRef} className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}`} data-message-id={message.id}>
 			{message.images && message.images.length > 0 && (
@@ -957,7 +909,7 @@ export const UserBubble = memo(function UserBubble(props: {
 					)}
 				</div>
 			)}
-			{cleanText && !editing && (
+			{cleanText && (
 				<div className="user-turn-bubble relative w-fit min-w-0 max-w-[min(82%,64ch)] rounded-[14px] border px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere] break-words">
 					<div
 						ref={userTextRef}
@@ -992,37 +944,6 @@ export const UserBubble = memo(function UserBubble(props: {
 					)}
 				</div>
 			)}
-			{editing && (
-				<div className="flex w-full min-w-0 flex-col gap-2 rounded-md border border-border-subtle bg-[color:color-mix(in_srgb,var(--color-accent)_3%,var(--color-bg-panel))] pl-2" ref={editAreaRef}>
-					<div className="flex items-center gap-1 text-xs font-medium text-[var(--color-accent)] before:content-['✎'] before:text-sm">{t("common.edit")}</div>
-					<Textarea
-						className="min-h-[100px] max-h-[400px] w-full resize-y rounded-sm border border-[var(--color-accent)] bg-bg-panel p-2 font-mono text-sm leading-relaxed text-text-primary outline-none focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
-						value={editText}
-						onChange={(e) => setEditText(e.target.value)}
-						onKeyDown={(e) => {
-							// 与 composer 同一套判定：编辑框的提交键跟随「发送快捷键」设置，
-							// 不再写死 Ctrl/⌘+Enter（设置成 Enter 发送却按 Enter 只换行会很割裂）。
-							if (getComposerEnterIntent(e, sendShortcut) === "send") {
-								e.preventDefault();
-								handleSaveEdit();
-							}
-							if (e.key === "Escape") setEditing(false);
-						}}
-						autoFocus
-					/>
-					<div className="flex justify-end gap-2">
-						<Button variant="outline" size="sm" className="h-auto border-[var(--color-accent)] px-3 py-1 text-xs text-[var(--color-accent)] shadow-none hover:text-[var(--color-accent)]" onClick={handleSaveEdit} title={`${t("app.send")} ${editSendKeyHint}`}>
-							{t("app.send")}
-							<kbd aria-hidden="true" className="ml-1 rounded border border-current/30 px-1 py-px font-mono text-micro leading-none opacity-70">
-								{editSendKeyHint}
-							</kbd>
-						</Button>
-						<Button variant="outline" size="sm" className="h-auto px-3 py-1 text-xs shadow-none" onClick={() => setEditing(false)}>
-							{t("common.cancel")}
-						</Button>
-					</div>
-				</div>
-			)}
 			<div className="mt-1 inline-flex items-center gap-2 text-micro tabular-nums text-text-tertiary">
 				<time>{formatTime(message.timestamp)}</time>
 			</div>
@@ -1034,70 +955,25 @@ export const UserBubble = memo(function UserBubble(props: {
 			) : (
 				<div className="user-turn-actions flex min-h-6 items-center gap-1 opacity-0 transition-opacity duration-fast group-hover/user:opacity-100 focus-within:opacity-100">
 					<CopyMenu resolveText={resolvePlain} resolveMarkdown={resolveMarkdown} targetRef={rowRef} />
-					<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
-						<Share size={14} />
-					</Button>
-					{/* fork 忙碌时也不隐藏、仅禁用：入口稳定可见，避免用户误以为「时有时无」 */}
-					{!editing && canFork && (
+					{props.onUndoMessage && (
 						<Button
 							type="button"
 							variant="ghost"
 							size="icon-sm"
 							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
-							disabled={props.agentRunning || props.forking}
-							onClick={() => props.onForkMessage?.(message)}
-							title={props.agentRunning ? t("app.forkBusyTitle") : t("app.forkFromMessageTitle")}
-							aria-label={t("app.forkFromMessage")}
-						>
-							<GitFork size={14} strokeWidth={1.8} aria-hidden="true" />
-						</Button>
-					)}
-					{/* 回退到此消息：把工作区文件恢复到该消息时刻前最近的检查点（见 injector 的最近点解析） */}
-					{!editing && props.onRewindToMessage && (
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-sm"
-							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
+							data-user-action="undo"
 							disabled={props.agentRunning}
-							onClick={() => props.onRewindToMessage?.(message)}
-							title={props.agentRunning ? t("app.forkBusyTitle") : t("rewind.restoreTitle")}
-							aria-label={t("rewind.restore")}
+							onClick={() => props.onUndoMessage?.(message)}
+							title={t("app.undoUserTurnTitle")}
+							aria-label={t("app.undoUserTurn")}
 						>
 							<Undo2 size={14} strokeWidth={1.8} aria-hidden="true" />
 						</Button>
 					)}
-					{!editing && !props.agentRunning && (
-						<>
-							{props.onEditMessage && (
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-sm"
-									className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
-									onClick={() => {
-										setEditText(cleanText);
-										setEditing(true);
-									}}
-									title={t("common.edit")}
-								>
-									<SquarePen size={14} />
-								</Button>
-							)}
-							<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={handleEditAndResend} title={t("app.editAndResendTitle")}>
-								<UserPen size={14} />
-							</Button>
-							{props.onDeleteMessage && (
-								<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={() => props.onDeleteMessage?.(message.id, messageEntryId(message))} title={t("common.delete")}>
-									<Trash size={14} />
-								</Button>
-							)}
-							{(props.isLastUserMessage || props.showResendButton) && props.onResendUserMessage && (
-								<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={() => props.onResendUserMessage?.(message)} title={t("app.resendTitle")}>
-									<Send size={14} />
-								</Button>
-							)}
-						</>
+					{(props.isLastUserMessage || props.showResendButton) && props.onResendUserMessage && (
+						<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" data-user-action="resend" onClick={() => props.onResendUserMessage?.(message)} title={t("app.resendTitle")}>
+							<Send size={14} />
+						</Button>
 					)}
 				</div>
 			)}

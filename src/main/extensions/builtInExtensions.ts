@@ -36,10 +36,12 @@ export const BUILT_IN_EXTENSIONS = [
  * - `pi-deck-runtime.ts`：RPC 模式没有原生 `/reload`，该扩展只注册一个 `reload`
  *   命令并调用 pi 的 `ctx.reload()`；宿主经专用 IPC 发送，不写会话消息。
  * - `pi-deck-shell-proxy.ts`：把模型代理与 agent shell 命令的代理作用域隔开。
+ * - `pi-deck-tree-rewind.ts`：RPC 原地会话树回退适配（只注册 `pideck-tree-rewind` 命令，
+ *   固定 `summarize: false` 调 `ctx.navigateTree`，见 `docs/host-boundaries.md` 例外十）。
  *
  * 内部适配器始终随 RPC 注入（除非 `piRpcNoExtensions`），不受用户移除列表影响。
  */
-export const INTERNAL_BUILT_IN_EXTENSIONS = ["pi-deck-runtime.ts", "pi-deck-shell-proxy.ts"] as const;
+export const INTERNAL_BUILT_IN_EXTENSIONS = ["pi-deck-runtime.ts", "pi-deck-shell-proxy.ts", "pi-deck-tree-rewind.ts"] as const;
 const ALL_BUILT_IN_EXTENSIONS = [...BUILT_IN_EXTENSIONS, ...INTERNAL_BUILT_IN_EXTENSIONS] as const;
 
 export type BuiltInExtensionName = (typeof BUILT_IN_EXTENSIONS | typeof INTERNAL_BUILT_IN_EXTENSIONS)[number];

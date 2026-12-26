@@ -52,4 +52,6 @@ export const REMOTE_EXTENSION_DISPOSITIONS = {
 	// 纯 RPC 侧 `reload` 命令（ctx.reload()）：宿主经专用 IPC 触发，远端 pi 同样没有原生 /reload，
 	// 且它不依赖任何本机资源，因此可以注入。
 	"pi-deck-runtime.ts": "remote",
+	// 用户栏「原地撤销」仅对本机 pi 开放（远端缓存重投影链路不同，见 docs/host-boundaries.md 例外十）。
+	"pi-deck-tree-rewind.ts": "local-only",
 } as const;

@@ -93,6 +93,19 @@
 - 禁止项：只能对**与调用方直接关联**的会话（自己的子会话或自己的父会话）发消息；不暴露删除会话、改设置、读任意会话正文、跨项目建会话；不用于 DSH / ACP / 远端 SSH 会话（远端快照标 `local-only`，端点未就绪或 env 缺失时扩展不注册任何工具）。回报文本是不可信数据，原样转交、不解析成指令。
 - 守卫测试：`tests/linkedSessionsExtension.test.mjs`（env 缺失不注册、帧字段与共享类型对齐）、`tests/linkedSessionStore.test.mjs`（提议状态机、防空转计数、落盘可重入）、`tests/linkedSessionReview.test.mjs`（回合文本基线、额度退还、每回合只报一次、回滚）、`tests/sessionCatalogRowsRemoved.test.mjs`（会话行移除的集中通知）。
 
+## 例外十：会话内原地树回退命令（`pi-deck-tree-rewind.ts`，只允许原地 `navigateTree`）
+
+- 用途：用户消息操作栏「撤销」需要像 pi TUI `/tree` / 反重力「仅回退对话」那样在**同一个会话文件内原地退回**到某条用户消息之前（不新建 JSONL、不换 `sessionId`、侧栏不多会话、原话回填输入框）。pi RPC 顶层只有会新建分支文件的 `fork`/`clone`，但 RPC 的 `commandContextActions.navigateTree` 已把扩展 `ctx.navigateTree` 接到 `AgentSession.navigateTree`（实测 pi 1.12.0：回退后 `get_messages` 只剩新 leaf 前缀、`sessionId`/`sessionFile` 不变、JSONL 只追加 pi 自己的 leaf 记录且原行不删）。
+- 扩展只注册一个命令（建议名 `pideck-tree-rewind`）：参数只接受 `/^[A-Za-z0-9_-]{1,128}$/` 的单个 `entryId`；`ctx.isIdle()` 为 false 直接抛错拒绝；固定调用 `ctx.navigateTree(entryId, { summarize: false })`（不做 AI 摘要），未取消时立即调官方 `pi.appendEntry("pi-deck-tree-rewind", { targetUserId: entryId })` 往当前新 leaf 追加一条 `custom` 标记。不注册工具、不注册 renderer。
+- **为什么必须追加这条 `custom` 标记**（实测 pi 1.12 源码对拍结论）：`navigateTree` 内部 `sessionManager.branch()` 只改内存 `leafId` 不写指针记录，而 pi `_buildIndex` 重开 JSONL 时把 `leafId` 设为**文件最后一个非 session 条目**——不追加标记时重启/重开会回弹到旧文件末尾，PiDeck `SessionHistoryReader` 也会把被撤轮次读回来。追加这条 `custom` 条目后它成为文件末尾且 `parentId` 指向回退位置：① `custom` 不进 LLM 上下文（官方 `pi.appendEntry` 定位就是 "durable data that should not reach the model"）；② 未注册 renderer 且 `pi-deck-` 前缀命中 `INTERNAL_CUSTOM_TYPE_PREFIXES`，不显示为卡片；③ 原 JSONL 行一字不删（append-only，旧分支完整保留在同文件树里）。
+- 宿主权威判据（不发全量 `get_entries` RPC，与 `runtimeHistoryLoader` 防大卡 JSON 卡主进程纪律一致）：主进程发送前用本地 `SessionHistoryReader.getSessionDisplayIndex` 索引核对目标是当前活动分支的 user 消息并取 `expectedParentId = parentId`；发送后**有界读取会话 JSONL 末尾 64KB**，按 pi `_buildIndex` 同口径取「最后一个非 session 条目」，断言它正是 `customType === "pi-deck-tree-rewind"`、`data.targetUserId === entryId` 且 `parentId === expectedParentId`；同时用 `get_state` 核对 `sessionId`/`sessionFile` 未变。任一不符均报失败且不刷新缓存。
+- 宿主入口：专用 IPC `sessions:runtime-tree-rewind` → `sessionRunIpc` → `AgentManager.treeRewindToUserEntry` → `src/main/pi/treeRewindCommand.ts`：校验 target（`sessionRuntimeCoordinator.validateTarget`）、仅本机 pi（拒绝 DSH/ACP/远端 SSH runtime）、idle 与无挂起 UI 请求、`get_state` 非流式/非压缩；按 `get_commands` 的 `sourceInfo.path` basename 核对命令来自 `pi-deck-tree-rewind.ts` 并用 pi 分配的 `name` 发送（防同名扩展冒充）；发**裸 RPC `prompt`**（**禁止复用 `sendPrompt`**，避免写入乐观用户消息），发前 `get_entries` 验证目标是当前活动分支上的 user 消息并记录其 `parentId` 为 `expectedLeafId`，发后核对 `leafId === expectedLeafId` 且 `sessionId`/`sessionFile` 未变（否则报取消/未完成，不谎报成功）；最后调 `loadMessages` 刷新主进程消息缓存并走标准 flush 下发渲染层。渲染层在同一 `sessionId` 下把原话回填当前输入框。
+- 代码文件回滚（方案 A+ 确认框可选项）不在扩展内：用户勾选时由渲染层先调现有 `restoreRewindCheckpoint(target, checkpointId, "files")`（自带 `before-restore` 备份与分支守卫），**成功后再**调对话原地回退；文件回滚失败直接中止不动对话。因 `sessionId` 不变，检查点过滤不受换分支影响。无可用检查点时确认框与 toast 如实说明仅回退对话。
+- 用户栏「重发」也复用同一 `treeRewind` 原地回退链路（`runInPlaceResend`）：退回该用户消息之前后直接调标准 `submitPromptSnapshot` 自动投递原文（`requireAppliedModel: true`），与「撤销」只差「自动发 vs 回填输入框手动发」，同样不新建文件、不换 `sessionId`；仅本机持久化 pi 走此分支（匿名/生图/远端 SSH 保持各自原有分支）。
+- 注入与覆盖层：加入 `INTERNAL_BUILT_IN_EXTENSIONS`（始终随 RPC 注入，除 `piRpcNoExtensions`；不进设置页、不受用户移除列表影响），同步进 `resources/extensions/extensions-manifest.json`；旧覆盖层缺该文件时 `resolveBuiltInExtensionPath` 按既有规则回落随包文件。
+- 禁止项：禁止把此扩展扩成任意 `ctx` 调用桥；禁止开启 `summarize: true`（禁止后台静默触发 LLM 摘要计费）；禁止改写/删除会话 JSONL 原有行；禁止对非本机 pi 后端开放入口。
+- 守卫测试：`tests/piDeckTreeRewind.test.mjs`（扩展参数/idle 门控、主进程 `executeTreeRewindRpc` 的 leafId 校验与来源校验、渲染层 `runUserTurnUndo` 先文件后对话顺序与失败中止）+ 内置扩展清单/manifest 门禁。
+
 ## 侧车通用规则
 
 ### Linux 系统通知侧车（`linux-notification-host.mjs`）

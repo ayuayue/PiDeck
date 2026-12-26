@@ -85,6 +85,7 @@
 | [project-panel-service-seam-adr.md](project-panel-service-seam-adr.md) | Phase A 已落地、A0 纯 stat 已修；S 契约已冻结（并行交接 §8.2），B 的 UI 迁移待 F/G |
 | [remote-project-parallel-handoff.md](remote-project-parallel-handoff.md) | 远程多项目并行入口：A0/P/S/T 已整合（§8），S 契约冻结、F/G 可开工、V 未核验；含基线同步（§8.4）与可复制提示词 |
 | [remote-access-plan.md](remote-access-plan.md) | 远程/多设备访问对标 t3code：A 身份与幂等、B 路由与重连、C 自建 relay；A/B 纯开发，C 需账号 |
+| [skill-sedimentation-plan.md](skill-sedimentation-plan.md) | 技能沉淀（Skill Sedimentation）提案制设计方案（Draft，基于 skill-sedimentation-research.md，待评审按 Wave 实施） |
 
 ## 4. 代码/测试引用与归档
 
