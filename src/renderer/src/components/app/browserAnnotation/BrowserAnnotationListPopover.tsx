@@ -49,6 +49,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 			{items.length === 0 ? (
 				<div className="px-3 py-4 text-center text-[11px] text-text-tertiary">{t("browser.annotation.listEmpty")}</div>
 			) : (
+				/* scroll-ok: transient —— Popover 浮层内的批注清单，关闭即卸载且条数受 BROWSER_ANNOTATION_LIMITS.maxAnnotations（100）上限约束。 */
 				<div className="max-h-60 overflow-y-auto p-1.5">
 					{items.map((item) => (
 						<div key={item.id} className="group flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-bg-hover/70" data-browser-annotation-item={item.id}>

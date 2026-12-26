@@ -37,6 +37,9 @@ test("file tree mounts root rows in batches instead of all at once", async ({ wi
 	await projectItem.click();
 	await window.locator(".header-drawer-toggle").first().click();
 	await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true", { timeout: 5000 });
+	// 抽屉默认落在概览页（b6c77a760 起），本回归测文件树渲染预算，先切到文件面板
+	await window.getByTestId("drawer-rail-files").click();
+	await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true", { timeout: 3000 });
 
 	const panel = window.locator(".files-panel");
 	const rows = panel.locator(".file-node-row");

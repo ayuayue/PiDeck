@@ -31,6 +31,7 @@ test("right drawer opens on launcher and opens switchable tabs", async ({ window
 	await window.getByTestId("drawer-launcher-files").click();
 	const filesTab = window.getByTestId("drawer-rail-files");
 	await expect(filesTab).toBeVisible();
+	await filesTab.click();
 	await expect(filesTab).toHaveAttribute("aria-selected", "true");
 
 	// Open launcher via + button and add browser tab
