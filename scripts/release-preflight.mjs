@@ -342,7 +342,7 @@ async function main() {
 	if (allEnv) {
 		console.log("\n⚠ 环境不全（这些步骤没跑成，不是代码不合格）：");
 		for (const g of envGaps) console.log("  " + g.lane + " / " + g.step.label + " → 缺 " + (g.hit[1] || "依赖"));
-		console.log("先修环境再跑：npx -y npm@11.6.2 ci（本机 npm 主版本与 engines 不一致时用这个）");
+		console.log("先修环境再跑：npx -y npm@12.2.3 ci（本机 npm 主版本与 engines 不一致时用这个）");
 	}
 	console.log(allEnv ? "⚠ 环境不全" : ok ? "✅ 全部通过" : "❌ " + failures.length + " 个步骤失败");
 	process.exitCode = ok ? 0 : allEnv ? 2 : 1;

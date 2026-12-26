@@ -130,20 +130,13 @@ const pkgJsonByDir = new Map(); // 包目录 → 该包第一个 package.json �
 let manifest = null;
 let entryCount = 0;
 
-await tar.t({
+await tar.list({
 	file: archivePath,
-	onReadEntry(entry) {
+	async onEntry(entry) {
 		entryCount += 1;
-		const path = entry.path.replaceAll("\\", "/");
-		if (path.endsWith("/manifest.json")) {
-			entry.on("data", (chunk) => {
-				try {
-					manifest = JSON.parse(chunk.toString("utf8"));
-				} catch {
-					/* 解析失败会在下面的校验里报出来 */
-				}
-			});
-			entry.resume();
+		const path = entry.path.replaceAll("\\", "/").replaceAll("/./", "/");
+		if (path === "dsh-runtime/manifest.json") {
+			manifest = JSON.parse(await entry.text());
 			return;
 		}
 		// 包目录 = 任意 node_modules 段之后的名字（支持嵌套 node_modules）
@@ -155,17 +148,7 @@ await tar.t({
 		const relSet = presentRelByDir.get(dir);
 		if (rest && !rest.endsWith("/")) relSet.add(rest);
 		if (rest === "package.json" && !pkgJsonByDir.has(dir)) {
-			let raw = "";
-			entry.on("data", (chunk) => {
-				raw += chunk.toString("utf8");
-			});
-			entry.on("end", () => {
-				try {
-					pkgJsonByDir.set(dir, JSON.parse(raw));
-				} catch {
-					/* 解析失败跳过入口校验 */
-				}
-			});
+			pkgJsonByDir.set(dir, JSON.parse(await entry.text()));
 		}
 		// 顶层包（prefix 不含 node_modules 段 = 归档根下直接一级）计入包名单
 		if (!prefix.includes("node_modules/")) {

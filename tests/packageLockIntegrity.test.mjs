@@ -17,8 +17,12 @@ test("lockfile bundles emnapi packages required by native wasm dependencies", ()
 	// 也不展开到 node_modules——旧断言期待独立 lockfile 条目已过时，2026 年起改为
 	// 校验 bundle 声明 + 平台变体 optional 标记，打包后才不会缺 wasm 依赖）。
 	const wasmOxide = getLockedPackage("node_modules/@tailwindcss/oxide-wasm32-wasi");
-	assert.equal(wasmOxide.optional, true, "wasm 平台变体必须是 optional（非目标平台不安装）");
-	assert.ok(Array.isArray(wasmOxide.cpu) && wasmOxide.cpu.includes("wasm32"), "wasm 平台变体必须声明 cpu=wasm32");
+	assert.equal(wasmOxide.optional, true, "wasm 平台变体必须是 optional（不强制为启动依赖）");
+	// 4.3.5 取消了 cpu 限制，允许原生绑定不可用时选择 WASM。必须仍由 oxide 的可选边引入。
+	const oxide = getLockedPackage("node_modules/@tailwindcss/oxide");
+	assert.equal(oxide.optionalDependencies["@tailwindcss/oxide-wasm32-wasi"], wasmOxide.version);
+	assert.equal(oxide.version, wasmOxide.version);
+	if (wasmOxide.cpu !== undefined) assert.deepEqual(wasmOxide.cpu, ["wasm32"]);
 	const bundled = wasmOxide.bundleDependencies ?? [];
 	for (const name of ["@emnapi/core", "@emnapi/runtime", "@emnapi/wasi-threads", "@napi-rs/wasm-runtime", "@tybys/wasm-util"]) {
 		assert.ok(bundled.includes(name), `wasm bundle missing ${name}`);
