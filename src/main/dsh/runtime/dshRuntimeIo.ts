@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { clearTimeout, setTimeout } from "node:timers";
 import { net } from "electron";
-import * as tar from "tar";
 import type { DshRuntimeReleaseIndex } from "../../../shared/types/dshRuntimeManifest";
 import type { DshRunnerNodeReleaseIndex } from "../../../shared/types/dshRunnerNodeRelease";
 import { isSafeArchiveEntry, type DshRuntimeDownloader, type DshRuntimeExtractor } from "./DshRuntimeManager";
@@ -72,6 +71,7 @@ export function createTarExtractor(log?: (scope: string, message: string, detail
 				});
 			}
 		}
+		const tar = await import("tar");
 		await tar.x({
 			file: archivePath,
 			cwd: destDir,

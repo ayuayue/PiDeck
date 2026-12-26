@@ -159,7 +159,7 @@ test("parseProviderConfigInput accepts local and rejects invalid shapes", () => 
 });
 
 test("factory creates the local folder adapter for provider local", async () => {
-	const storage = createCloudSyncObjectStorage("local", { folderPath: "C:\\sync" });
+	const storage = await createCloudSyncObjectStorage("local", { folderPath: "C:\\sync" });
 	assert.ok(storage instanceof LocalFolderObjectStorage);
 	assert.equal(storage.providerId, "local");
 });

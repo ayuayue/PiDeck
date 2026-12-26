@@ -188,7 +188,7 @@ test("incremental rescan recovers from non-append replacement", () => {
 });
 
 test("MarkdownStream streams through frozen prefix + tail split", () => {
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	assert.match(stream, /IncrementalMarkdownFrontier/);
 	assert.match(stream, /FrozenMarkdownChunk/);
 	assert.match(stream, /UNSTABLE_TAIL_BLOCKS/);
@@ -199,7 +199,7 @@ test("MarkdownStream keeps streaming plugin arrays as stable module references",
 	// 防回归：流式精简插件若内联 []（每帧新引用），pipe 的 useMemo 依赖随之变化
 	// → pipe 每帧重建 → FrozenMarkdownChunk 的 memo 比较 props.pipe 引用变化
 	// → 冻结 prefix 每帧全量重解析（掉帧/抖动/GC 压力的根源）。
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	assert.match(stream, /NO_STREAM_REMARK_PLUGINS/);
 	assert.match(stream, /NO_STREAM_REHYPE_PLUGINS/);
 	// 流式分支必须引用常量，不得内联新数组
@@ -211,7 +211,7 @@ test("MarkdownStream keeps streaming plugin arrays as stable module references",
 test("MarkdownStream plain fallback splits into frozen + live spans (split-plain)", () => {
 	// 防回归：纯文本兜底路径必须拆分冻结/活动两段，防止大文本每次内容到达
 	// 整体替换文本节点导致 layout O(n) 每帧重排（IPC 积压 → 原生内存爬升的根源之一）。
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	assert.match(stream, /PlainStreamSplit/);
 	assert.match(stream, /data-md-plain-frozen/);
 	assert.match(stream, /data-md-plain-live/);

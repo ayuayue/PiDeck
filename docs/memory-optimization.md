@@ -181,3 +181,10 @@ node node_modules/@playwright/test/cli.js test e2e/memory-process-tree-benchmark
 
 本次未运行 72 小时 soak，也未在真实裸机 Linux/macOS 上运行 benchmark；仅验证入口、报告计算与单元测试。
 
+## 2026-12-26 启动按需加载与 sidecar 延迟预热（未整树复测）
+
+- 主进程可选依赖按需加载：`cloudSync` 的 S3 / WebDAV adapter 改为工厂内动态 import（工厂改为 async），`acpElicitationForm` 的 `@agentclientprotocol/sdk` 改为 `createRequire(__filename)` 惰性加载（保持 request 同步语义），`tar` 在 DSH runtime/plugin 解包路径动态 import。本机 Node 24.19 测量入口原先会顶层 require 的 10 个外部包合计约 238ms、RSS 50.3→106.5 MiB（纯 Node 对照，不是 Electron 整树降幅）；`npm run build:main` 后 `out/main/index.js` 顶层 require 已不再包含 `@agentclientprotocol/sdk`、`@aws-sdk/client-s3`、`@smithy/node-http-handler`、`webdav`，并拆出 `S3ObjectStorage-*.js` / `WebDAVObjectStorage-*.js` 动态 chunk。
+- Go sidecar 预热延后（`src/main/startup/sidecarWarmup.ts`）：session-store 从 whenReady 立即预热改为约 10s 后（仍每次现读 `sessionStoreEnabled`），session-index 从 5s 改为约 15s 后、且到点再解析 roots；session-index 首次搜索的按需 `warmup(roots)` 保留。新增 `tests/sidecarWarmup.test.mjs` 覆盖延迟错峰、设置现读、空 roots 与错误收口。
+- 渲染层 Markdown 栈（`MarkdownStream.tsx` → `MarkdownStreamImpl.tsx`）：入口改为 `React.lazy + Suspense` 按首次正文渲染拉取实现，Suspense 占位保留原文与 `data-markdown-pending`（避免零高度占位/导出空白），局部 ErrorBoundary 在 chunk 两次读取失败时降级纯文本，避免冒泡到根错误页触发整页 reload。构建对照：首屏 HTML JS preload 合计 12,421,865 → 10,713,755 字节（-1.63 MiB，-13.7%）；但 `FileDiffViewer` / `ScratchPadPanel` 仍静态 import `rehype-katex`/`remark-*`，`markdownPlainText` 仍静态 import `remark-parse`/`unified`，所以 `vendor-markdown` 1.7 MiB 仍被首屏 modulepreload，**未宣称整块移除**。
+- 以上改动已通过 `npm run typecheck` 与相关单测（ACP elicitation、cloudSync adapter、DSH tar/plugin、Markdown 源契约、sidecar warmup）；尚无本轮改动后的 Electron 整树或长测数据，需按上文复测命令重新取证据。
+

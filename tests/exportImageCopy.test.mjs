@@ -6,7 +6,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // 1) html-to-image 会把 font-size 改成 floor(px) - 0.1（16px → 15.9px），整段拉丁文字宽等比收缩；
 //    修法是把 "font-size" 从 includeStyleProperties 摘掉，并由我们自己把计算字号钉成 inline style。
 // 2) 执行过程折叠栏会被一起截进图里，同一轮展开/收起导出两张不同的图；修法是克隆阶段整体摘掉。
-const { EXPORT_EXCLUDED_SELECTORS, isExportExcludedNode, exportImageFilter, exportIncludeStyleProperties, pinExportTypography, prepareExportClone } = loadTsCommonJs("src/renderer/src/utils/exportImageCopy.ts");
+const { EXPORT_EXCLUDED_SELECTORS, isExportExcludedNode, exportImageFilter, exportIncludeStyleProperties, pinExportTypography, prepareExportClone, hasPendingAnswerLayout } = loadTsCommonJs("src/renderer/src/utils/exportImageCopy.ts");
 
 /* ── 假 DOM：只实现被测函数真正用到的那几个成员（style / querySelectorAll / remove） ── */
 
@@ -108,4 +108,17 @@ test("html-to-image 只能从本模块调用：它的 includeStyleProperties 是
 		.filter((file) => !file.replace(/\\/g, "/").endsWith("utils/exportImageCopy.ts"))
 		.filter((file) => /from\s+"html-to-image"|import\(\s*"html-to-image"\s*\)/.test(readFileSync(file, "utf8")));
 	assert.deepEqual(offenders, [], "其它文件直接调 html-to-image 会让导出字号修复失效（请走 utils/exportImageCopy）");
+});
+
+test("导出前置等待同时识别 Markdown 动态 chunk 占位（防止冷启动首次导出空白图）", () => {
+	let seen = "";
+	const root = {
+		querySelector(selector) {
+			seen = selector;
+			return selector.includes("[data-markdown-pending]") ? { dataset: { markdownPending: "1" } } : null;
+		},
+	};
+	assert.equal(hasPendingAnswerLayout(root), true);
+	assert.match(seen, /\[data-answer-pending\], \[data-markdown-pending\]/);
+	assert.equal(hasPendingAnswerLayout({ querySelector: () => null }), false);
 });

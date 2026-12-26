@@ -91,7 +91,7 @@ test("pruneDangerousHtml 返回摘除个数并连内容一起丢", () => {
 });
 
 test("会话/文件预览都接上统一净化序列（源码契约）", () => {
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	assert.match(stream, /UNTRUSTED_MARKDOWN_REHYPE_PLUGINS/);
 	// 只挂 raw 不挂 sanitize 就是 #397 的原始写法，禁止回退
 	assert.doesNotMatch(stream, /\[\s*defaultRehypePlugins\.raw\s*\]/);

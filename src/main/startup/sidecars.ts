@@ -13,6 +13,7 @@ import { SessionIndexService } from "../sessions/SessionIndexService";
 import type { SessionScanner } from "../sessions/SessionScanner";
 import { SessionStoreService } from "../sessions/SessionStoreService";
 import type { SettingsStore } from "../settings/SettingsStore";
+import { scheduleDeferredSidecarWarmup } from "./sidecarWarmup";
 
 /**
  * 本块真正用到的装配输入。sidecar 实例本身是 index.ts 的模块级 `let`（多处 IPC 读它们），
@@ -168,16 +169,13 @@ export function startSidecars(ctx: SidecarsContext): void {
 		sessionStoreService.dispose();
 		ctx.assign({ sessionStoreService: null });
 	});
-	// Wave 2 读取路径默认关（收益门禁未过，见 docs/archive/plans/session-data-plane-plan.md §8.10）。
-	// 开关打开时才预热：读者侧只在 sidecar 已就绪时问，不预热的话这条路径永远不会生效；
-	// 预热本身只拉进程 + 载入快照（毫秒级），真正的条目解析由 get-index 触发。
-	if (settingsStore.get().sessionStoreEnabled) sessionStoreService.warmup();
-	// 后台预热：首次全量建索引可达十余秒，启动后稍等即预热，避免用户首搜撞上
-	// 冷启动（预热失败静默——运行时搜索会再试）
-	setTimeout(() => {
-		void sessionScanner
-			.resolveContentSearchRoots(projectPathsForContentSearch())
-			.then((roots) => sessionIndexService?.warmup(roots))
-			.catch(() => {});
-	}, 5_000);
+	// session-store（开关默认 true）与 session-index（首次搜索另有按需 warmup 兜底）
+	// 都延迟到首帧后的空窗再预热，避免启动期同时拉起两个常驻 Go 进程与首屏抢 I/O。
+	scheduleDeferredSidecarWarmup({
+		sessionStoreEnabled: () => settingsStore.get().sessionStoreEnabled === true,
+		warmSessionStore: () => sessionStoreService.warmup(),
+		loadIndexRoots: () => sessionScanner.resolveContentSearchRoots(projectPathsForContentSearch()),
+		warmSessionIndex: (roots) => sessionIndexService.warmup(roots),
+		onError: (error, source) => void appLogger.warn(source, "Deferred sidecar warmup failed", { error: error instanceof Error ? error.message : String(error) }),
+	});
 }

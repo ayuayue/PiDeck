@@ -9,7 +9,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { isBuiltin as builtinIsBuiltin } from "node:module";
 import { dirname, join } from "node:path";
-import * as tar from "tar";
 import type { DshPluginNpmRunner } from "./dshPluginNpmRunner";
 
 export type PackedTgz = {
@@ -69,6 +68,7 @@ const MAX_TARBALL_TOTAL_BYTES = 256 * 1024 * 1024;
  * 产物不含 symlink，拦住的是 tar-slip 变体攻击面（先解 symlink 成员、再经它写目录外）。
  */
 export async function extractTgz(tarPath: string, destDir: string): Promise<void> {
+	const tar = await import("tar");
 	mkdirSync(destDir, { recursive: true });
 	let entryCount = 0;
 	let totalBytes = 0;

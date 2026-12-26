@@ -95,15 +95,21 @@ export function prepareExportClone(clone: HTMLElement, readStyle?: (element: HTM
 	pinExportTypography(clone, readStyle);
 }
 
+/** 导出前是否还有未完成的答案布局（延迟渲染区或 Markdown 动态 chunk 尚未就绪）。 */
+export function hasPendingAnswerLayout(root: Pick<HTMLElement, "querySelector">): boolean {
+	return Boolean(root.querySelector("[data-answer-pending], [data-markdown-pending]"));
+}
+
 /** 导出要克隆完整排版，不能把屏外临时原文当成最终图像。 */
 async function renderAnswerSections(root: HTMLElement): Promise<void> {
+	if (hasPendingAnswerLayout(root)) throw new Error("Answer layout is not ready");
 	const pending = root.querySelectorAll("[data-answer-pending]");
 	if (!pending.length) return;
 	const { flushSync } = await import("react-dom");
 	flushSync(() => {
 		for (const section of pending) section.dispatchEvent(new Event("pideck:render-answer"));
 	});
-	if (root.querySelector("[data-answer-pending]")) throw new Error("Answer layout is not ready");
+	if (hasPendingAnswerLayout(root)) throw new Error("Answer layout is not ready");
 }
 /**
  * 单轮「复制为图片」：克隆 → 内边距/底色 → 摘除折叠栏与操作栏 → 固化排版 → 写剪贴板。

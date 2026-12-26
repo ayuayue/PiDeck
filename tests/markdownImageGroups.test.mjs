@@ -5,7 +5,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { imageCountInChildren } = loadTsCommonJs("src/renderer/src/components/session/MarkdownImageGroup.tsx");
 
-const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 const image = readFileSync("src/renderer/src/components/session/MarkdownImage.tsx", "utf8");
 const plugins = readFileSync("src/renderer/src/utils/markdownPlugins.ts", "utf8");
 

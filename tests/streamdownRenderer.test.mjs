@@ -8,7 +8,7 @@ import test from "node:test";
 // 代码块不再包 details 折叠（Chrome 中文会露出默认「详情」disclosure）。
 // 锚点：mermaid/math 由 @streamdown/* 插件接管；a 仍走 MarkdownLink
 // （file:// 打开 + 系统浏览器）；Tailwind 已扫描 streamdown 类名保证控件样式完整。
-const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 const surface = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
 const link = readFileSync("src/renderer/src/components/session/MarkdownLink.tsx", "utf8");
 const linkCore = readFileSync("src/renderer/src/components/session/MarkdownLinkCore.ts", "utf8");
@@ -187,7 +187,7 @@ test("markdown-bearing static scenes share the Streamdown engine", () => {
 });
 
 test("streaming overlong guard: plain-text fallback above STREAM_LIGHT_MAX_CHARS", () => {
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	const policy = readFileSync("src/renderer/src/components/session/markdownStreamPolicy.ts", "utf8");
 	// 阈值常量迁到纯策略模块（行为单测见 markdownStreamPolicy.test.mjs），MarkdownStream 兼容再导出
 	assert.match(policy, /export const STREAM_LIGHT_MAX_CHARS = 40_000/);
@@ -227,7 +227,7 @@ test("streaming overlong guard: plain-text fallback above STREAM_LIGHT_MAX_CHARS
 });
 
 test("settle full render is deferred to idle (no long task during interaction)", () => {
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	// settle 全量渲染（元素树+高亮，实测 70-100ms 长任务）必须延迟到浏览器空闲，
 	// 避免在用户滚动/交互期间卡帧造成滚动跳动
 	assert.match(stream, /wasStreamingRef = useRef\(false\)/);

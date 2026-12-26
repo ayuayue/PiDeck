@@ -74,7 +74,7 @@ test("暂停打字机：数据继续更新但不推进画面，恢复时一次�
 });
 
 test("非激活栏 Markdown 保持轻量渲染，恢复后才调度 settle 全量", () => {
-	const stream = stripCodeComments(readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8"));
+	const stream = stripCodeComments(readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8"));
 	// paused/background 时即使 isStreaming 已结束也读冻结的 displayedContent，不能直接铺 props.text。
 	assert.match(stream, /const rawDisplayText = props\.paused \|\| props\.background \? displayedContent/);
 	// 轻量插件链保留既有前缀（props.light || isStreamingNow || !settleFull），paused 追加在其后。
@@ -109,7 +109,7 @@ test("可见未聚焦栏走 1s 粗刷新：停 rAF 但不冻结文本", () => {
 	// 后台/暂停都不挂 rAF。
 	assert.match(code, /if \(disabled \|\| paused \|\| background\) return;/);
 	assert.match(code, /if \(pausedRef\.current \|\| backgroundRef\.current\) \{/);
-	const stream = stripCodeComments(readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8"));
+	const stream = stripCodeComments(readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8"));
 	assert.match(stream, /background: Boolean\(props\.background\)/);
 	assert.match(stream, /props\.light \|\| isStreamingNow \|\| !settleFull \|\| Boolean\(props\.paused\) \|\| Boolean\(props\.background\)/);
 });

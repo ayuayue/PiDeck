@@ -1,9 +1,23 @@
 /** Convert ACP primitive form schemas to existing batch questions and validate their answers. */
-import { CreateElicitationRequest, ElicitationPropertySchema, MultiSelectItems } from "@agentclientprotocol/sdk";
+import { createRequire } from "node:module";
+import type { ElicitationPropertySchema } from "@agentclientprotocol/sdk";
 import { z } from "zod";
 import type { AgentUiBatchQuestion, AgentUiResponse } from "../../shared/types/agent";
 import type { AcpElicitationContentValue, AcpElicitationResult } from "./acpProtocol";
 import { AcpRpcError } from "./AcpConnection";
+
+type AcpSdk = typeof import("@agentclientprotocol/sdk");
+let acpSdk: AcpSdk | undefined;
+
+/**
+ * ACP SDK 仅在实际收到 form elicitation 时才需要：入口顶层静态 import 会让所有用户
+ * 冷启动都付一份 5.7MB 包的 require 成本（本机实测 ~76ms）。这里沿用原生模块的
+ * createRequire 惰性加载，保持 request 同步语义不变。
+ */
+function loadAcpSdk(): AcpSdk {
+	acpSdk ??= createRequire(__filename)("@agentclientprotocol/sdk") as AcpSdk;
+	return acpSdk;
+}
 
 type FormField = { key: string; question: AgentUiBatchQuestion; parse(value: unknown): AcpElicitationContentValue | undefined };
 export type AcpElicitationForm = { title: string; fields: FormField[]; required: Set<string> };
@@ -16,6 +30,7 @@ function invalidForm(): AcpRpcError {
 }
 
 function compileField(key: string, property: ElicitationPropertySchema, index: number): FormField {
+	const { ElicitationPropertySchema, MultiSelectItems } = loadAcpSdk();
 	const question: AgentUiBatchQuestion = { id: `field-${index}`, type: "input", question: key };
 	let schema: z.ZodType<AcpElicitationContentValue>;
 	let numeric = false;
@@ -74,9 +89,11 @@ function compileField(key: string, property: ElicitationPropertySchema, index: n
 
 export function compileAcpElicitationForm(params: Record<string, unknown>): AcpElicitationForm {
 	if (typeof params.sessionId !== "string" || typeof params.mode !== "string" || typeof params.message !== "string") throw invalidForm();
+	// SDK missing/unloadable must surface before the invalid-form try/catch so requiring failures stay internal errors.
+	const sdk = loadAcpSdk();
 	// The SDK guards validate known payloads, including custom-schema fallbacks, without casting raw wire data.
 	const candidate = { ...params, sessionId: params.sessionId, mode: params.mode, message: params.message };
-	if (!CreateElicitationRequest.isForm(candidate)) throw invalidForm();
+	if (!sdk.CreateElicitationRequest.isForm(candidate)) throw invalidForm();
 	const properties = candidate.requestedSchema.properties ?? {};
 	const required = new Set(candidate.requestedSchema.required ?? []);
 	if ([...required].some((key) => !Object.hasOwn(properties, key))) throw invalidForm();
