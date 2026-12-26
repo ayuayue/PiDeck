@@ -160,6 +160,7 @@ class SmoothCaretView {
 	private frame = 0;
 	private idleTimer: ReturnType<typeof setTimeout> | null = null;
 	private expireTimer: ReturnType<typeof setTimeout> | null = null;
+	private deferredExpiry: AbortController | null = null;
 	private trackingUntil = 0;
 	private settledThrough = -1;
 	private readonly animations = new WeakMap<HTMLElement, Animation>();
@@ -234,6 +235,7 @@ class SmoothCaretView {
 		window.removeEventListener("focus", this.schedule);
 		window.removeEventListener("blur", this.schedule);
 		this.resizeObserver?.disconnect();
+		this.deferredExpiry?.abort();
 		if (this.frame) cancelAnimationFrame(this.frame);
 		for (const timer of [this.idleTimer, this.expireTimer]) if (timer) clearTimeout(timer);
 		delete dom.dataset.smoothCaret;
@@ -267,6 +269,8 @@ class SmoothCaretView {
 	};
 
 	private scheduleExpire(): void {
+		this.deferredExpiry?.abort();
+		this.deferredExpiry = null;
 		if (this.expireTimer) return;
 		const delay = Math.max(SETTLE_MS, this.trackingUntil + SETTLE_MS - performance.now());
 		this.expireTimer = setTimeout(() => {
@@ -275,6 +279,22 @@ class SmoothCaretView {
 			if (view.isDestroyed) return;
 			// 合成中摘装饰会重绘相邻文本节点，推迟到合成结束。
 			if (view.composing) return;
+			// 方向键和拖选先改 DOM，selectionchange 稍后才把新选区写进 ProseMirror。
+			// 此时派发一次纯装饰事务也会用旧 state 重建选区。让原生选区先被消费，
+			// 不手动设置光标，也不靠持续轮询猜测输入何时结束。
+			const doc = view.dom.ownerDocument;
+			const selection = doc.getSelection();
+			if (view.hasFocus() && selection?.anchorNode && selection.focusNode && view.dom.contains(selection.anchorNode) && view.dom.contains(selection.focusNode)) {
+				const { anchor, head } = view.state.selection;
+				if (view.posAtDOM(selection.anchorNode, selection.anchorOffset) !== anchor || view.posAtDOM(selection.focusNode, selection.focusOffset) !== head) {
+					this.deferredExpiry = new AbortController();
+					const { signal } = this.deferredExpiry;
+					const resume = () => this.scheduleExpire();
+					doc.addEventListener("selectionchange", resume, { signal });
+					view.dom.addEventListener("blur", resume, { signal });
+					return;
+				}
+			}
 			view.dispatch(
 				view.state.tr
 					.setMeta(smoothTypingKey, {

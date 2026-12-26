@@ -18,9 +18,13 @@ test.beforeEach(async ({ page }) => {
 	await page.addStyleTag({ path: "src/renderer/src/styles/timeline.css" });
 	await page.addStyleTag({ content: ":root { --font-size-input: 20px; --line-height-input: 1.5; --color-text-primary: #222; }" });
 	await page.addScriptTag({ content: bundle.outputFiles[0].text });
-	await page.locator(".rich-input").focus();
-	await page.keyboard.press("Home");
-	await page.keyboard.press("ArrowRight");
+	// 动画测试从“前|后”开始，不与编辑器异步创建或首个焦点事件争抢选区。
+	const editor = page.locator(".rich-input");
+	await expect.poll(() => editor.evaluate((dom) => (dom as HTMLElement & { editor: { isInitialized: boolean } }).editor.isInitialized)).toBe(true);
+	await editor.focus();
+	await editor.evaluate((dom) => (dom as HTMLElement & { editor: { commands: { setTextSelection: (pos: number) => boolean } } }).editor.commands.setTextSelection(2));
+	await expect.poll(() => editor.evaluate((dom) => (dom as HTMLElement & { editor: { state: { selection: { head: number } } } }).editor.state.selection.head)).toBe(2);
+	await expect.poll(() => page.evaluate(() => document.getSelection()?.anchorOffset)).toBe(1);
 	await expect(page.locator(".composer-smooth-caret")).toBeVisible();
 });
 
@@ -127,3 +131,33 @@ test("快速连打不漏字，动画收尾后可继续在原位编辑", async ({
 	await page.keyboard.press("Backspace");
 	await expect(editor).toHaveText("前abc后");
 });
+
+for (const backward of [false, true]) {
+	test("动画收尾不能覆盖先于 selectionchange 到达的" + (backward ? "反向选区" : "光标"), async ({ page }) => {
+		const editor = page.locator(".rich-input");
+		await page.keyboard.type("abcd");
+		await expect(editor).toHaveText("前abcd后");
+		const held = await editor.evaluate(async (dom, backward) => {
+			// 模拟用户移动后 Chromium 还没把 selectionchange 交给编辑器，期间装饰计时器先到期。
+			const block = (event: Event) => event.stopImmediatePropagation();
+			const selection = document.getSelection()!;
+			const glyph = dom.querySelector(".composer-ink-fresh")?.firstChild;
+			if (!glyph) throw new Error("缺少待收尾的字符装饰");
+			document.addEventListener("selectionchange", block, true);
+			try {
+				selection.setBaseAndExtent(glyph, backward ? 1 : 0, glyph, 0);
+				const read = () => [selection.anchorNode === glyph, selection.anchorOffset, selection.focusNode === glyph, selection.focusOffset];
+				const before = read();
+				await new Promise((resolve) => setTimeout(resolve, 500)); // 超过展开、错峰和回收的总时长。
+				return { before, after: read() };
+			} finally {
+				document.removeEventListener("selectionchange", block, true);
+				document.dispatchEvent(new Event("selectionchange"));
+			}
+		}, backward);
+		expect(held.after).toEqual(held.before);
+		await expect(editor.locator(".composer-ink-fresh")).toHaveCount(0);
+		await page.keyboard.type("X");
+		await expect(editor).toHaveText(backward ? "前Xbcd后" : "前Xabcd后");
+	});
+}
