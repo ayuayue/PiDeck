@@ -1,8 +1,7 @@
 # AGENTS.md
 
-PiDeck 的开发规则入口。每次会话注入，只放**铁律 + 路由**；细节按「改动前先读」到 `docs/` 取。
-维护纪律：新增规则先问「是否每次会话都适用」——否则写进 docs 并在路由表加一行；每条规则必须可判定（触发条件 + 动作 + 验证方式）；失效引用当次删除。本文件上限 **120 行 / 8KB**。
-本项目只维护根这一份 `AGENTS.md`，不在子目录生成规则文件；`~/.pi/agent/AGENTS.md` 的通用规则（中文、先读后改、最小改动、专用工具优先）仍然生效，冲突时以本文件为准；与代码实际类型/API 冲突时以代码为准。
+本仓库唯一规则入口（上限 **120 行 / 8KB**），只放**铁律 + 路由**，细节按路由表查 `docs/`。新增规则须每次会话适用且可判定；失效引用当次删除。
+不在子目录建规则文件；`~/.pi/agent/AGENTS.md` 通用规则仍生效，冲突时以本文件为准，与代码冲突时以代码为准。
 
 ## 项目
 
@@ -21,13 +20,13 @@ PiDeck 是 Electron 桌面应用：在多个项目目录间管理和运行 AI Ag
 | 全量单测（仅跨域大改 / 合并前） | `npm test` |
 | 单测串行（排查并发干扰） | `npm run test:serial` |
 | 格式化 | `npm run format`（CI 用 `npm run check:format`） |
+| 结构门禁 | `npm run check:hooks` / `check:ipc-wiring` / `check:file-size` / `check:test-shape`（commit 钩子查后两项 + format） |
 | 本地启动 | `npm run dev` |
-| 构建 | 只跑改动涉及的子构建；**禁止全量 `npm run build`**（含 4 个 Go sidecar、packages/catalog/SDK、runtime 打包、vite），除非用户明确要求 |
-| E2E（窗口默认屏幕外、不打扰；需要看窗口设 `PIDECK_E2E_WINDOW_MODE=visible`） | `npx playwright test e2e/<相关>.spec.ts` |
+| 构建 | 只跑涉及的子构建；**禁全量 `npm run build`**（含 Go sidecar/runtime/vite），除非明确要求 |
+| E2E（默认屏幕外；`PIDECK_E2E_WINDOW_MODE=visible` 可见） | `npx playwright test e2e/<相关>.spec.ts` |
 
-- **门禁**：合并前 `typecheck` + 改动涉及的针对性测试全绿；纯 UI 样式微调至少 typecheck。禁止「先合再修」。
-- **退出码**：门禁命令禁止用管道吞 rc（`npm run typecheck | tail` 返回的是 tail 的 0）。用 `set -o pipefail` 或重定向后查 `$?`——测试经沙箱 TS 转译对语法错误容错，可能假绿。
-- **bash 禁用管道**（`| tail` / `| grep` / `| head`）：rtk 包装下管道无 EOF 会挂死（已复现 7 次）。要截取就直出：`grep -n` / `grep -c` / `tail -n 20 <file>`。
+- **门禁**：合并前 `typecheck` + 相关单测全绿；纯样式微调至少 typecheck。禁止「先合再修」。
+- **退出码与管道**：门禁命令直出，禁管道吞 rc（`npm run typecheck | tail` 返回 0，测试经沙箱转译可能假绿）；bash/rtk 禁 `| tail`/`| grep`/`| head`（无 EOF 易挂死），改用 `grep -n`/`tail -n`；PowerShell 5.1 用 `;` + `$LASTEXITCODE` 替代 `&&`。
 
 ## 铁律
 
@@ -56,15 +55,15 @@ PiDeck 是 Electron 桌面应用：在多个项目目录间管理和运行 AI Ag
 
 | 改动涉及 | 先读 |
 |---|---|
-| `resources/*.mjs`、`resources/extensions/**`、`src/main/pi/**`、MCP host、spawn 侧车 | `docs/host-boundaries.md` |
-| 窗口 / webview / preload / 打包 / 原生模块 / 跨平台路径 / git 子进程 / 终端（node-pty） | `docs/electron-playbook.md` |
-| `src/main/index.ts`、`src/main/ipc/**`、`src/shared/**`、会话链路（`SessionRuntimeCoordinator`/`SessionScanner`）、renderer 组件逻辑与状态、新增领域模块、文件拆分 | `docs/architecture.md` |
-| 写代码/写测试/补注释、改错误处理、动安全边界、改持久化/设置、i18n | `docs/engineering-standards.md` |
-| CSS / Tailwind / shadcn / beUI / 布局 | `docs/ui-and-css.md` |
-| Go sidecar、商店、搜索、会话存储、插件、公告、发版 | `docs/maintenance-domains.md`（先看顶部速查表） |
-| 大文件域迁移 / 文件拆分 | `docs/mega-file-split-plan.md`（波次排期 + `check:file-size` 门禁；前三份 `main-index/app-tsx/agent-manager-split-plan.md` 已转历史勘界图） |
-| pi / ACP 第三方 CLI 发新版、上游语义对齐、pi-ai 目录升级 | `docs/pi-compatibility.md`、`docs/acp-compatibility.md`（兼容账本：基线 + 审计矩阵 + 实测） |
-| 社区 PR 审查 / 合并门禁 / 回归复盘 | `docs/pr-merge-gate.md`（首筛 `node scripts/prGate.mjs --pr <n>`） |
+| `resources/*.mjs`、`resources/extensions/**`、`src/main/pi/**`、MCP host、侧车 | `docs/host-boundaries.md` |
+| 窗口 / webview / preload / 打包 / 原生模块 / 路径 / git / 终端 | `docs/electron-playbook.md` |
+| `src/main/index.ts`、`ipc/**`、`shared/**`、会话链路、renderer 状态、拆分 | `docs/architecture.md` |
+| 写代码/测试/注释、错误处理、安全边界、持久化/设置、i18n | `docs/engineering-standards.md` |
+| UI 视觉规范 / CSS / Tailwind / shadcn / beUI / 布局 | `DESIGN.md`（设计语言/色板/字号/组件）+ `docs/ui-and-css.md`（双轨/热区/皮肤/壁纸） |
+| Go sidecar、商店、搜索、会话存储、插件、公告、发版 | `docs/maintenance-domains.md`（先看速查表） |
+| 大文件域迁移 / 文件拆分 | `docs/mega-file-split-plan.md`（排期 + `check:file-size`） |
+| pi / ACP 第三方 CLI 升级对齐、pi-ai 目录 | `docs/pi-compatibility.md`、`docs/acp-compatibility.md` |
+| 社区 PR 审查 / 合并门禁 / 回归复盘 | `docs/pr-merge-gate.md`（`node scripts/prGate.mjs --pr <n>`） |
 
 ## 协作
 

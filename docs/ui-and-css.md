@@ -1,16 +1,17 @@
 # UI 与样式（Tailwind v4 + shadcn + 旧轨迁移）
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
-
+> **Status: Current（2026-12-26 核对；以代码与测试为准）**
 
 > 改渲染层布局、颜色、组件样式、引入 UI 依赖前读本文。
+> **分工**：根 [`DESIGN.md`](../DESIGN.md) 管审美与设计语言（色板、四档字号、阴影配给、组件原则、Named Rules；豁免清单见 `.impeccable/config.json`）；本文管技术落地（Tailwind v4、CSS 双轨、标题栏热区、主题皮肤、壁纸透明契约）。
 
 ## 基本约定
 
 - 新增 UI 复用 `src/renderer/src/components/ui-shadcn/` 共享原语；不用原生 `<select>`、不裸写 `<input>`。
 - 普通图标默认使用 `lucide-react`，品牌 Logo 用 `LogoMark`。Kubai 试点限于智能体市场空态（机器人 / 望远镜，64px）。Kubai 均按单图标深路径导入，MIT 许可随 renderer 产物发布；扩大范围前先做实际尺寸与主题视觉回归。
 - 颜色/圆角/字号复用 `styles/` 语义 token，暗色模式自然适配。
-- 布局保持桌面工作台结构：左列表 / 中会话 / 右抽屉 / 底终端。
+- 布局保持桌面工作台结构：左列表 / 中会话 / 右多 Tab 抽屉（启动页 + 主会话绑定侧边提问 + 右上角 `⋯` 快捷栏 + 窄宽图标压缩与溢出菜单，纯策略见 `utils/rightSidebarTabs.ts`、`utils/rightSidebarQuickBar.ts`）/ 底终端。
+- **交互方案分歧先出原型**：涉及多种可行交互形态或窄宽手感难以仅靠文字判断的 UI 改动，先出单文件 HTML 交互原型供用户实操确认，再落 React 生产代码。
 - 跨组件状态只用 Jotai（`atoms/` 按域建 atom）；副作用放 hook，视图放 component；禁止引入第二种全局状态方案。
 - 文案走 i18n（见 `docs/engineering-standards.md` §i18n）。
 - **顶部 40px 是拖拽热区，不是可用布局区**：frameless 自绘标题栏下 `.window-drag-layer` 是一条 `-webkit-app-region: drag` 的 fixed 透明矩形。拖拽命中**与 z-index 无关**：Electron 把页面报上来的 app-region 矩形按顺序合成一张 SkRegion（drag 并集 / no-drag 差集，后出现的矩形覆盖先出现的，见 `ui/gfx/draggable_region.h`），矩形由 Blink 按布局树（DOM 顺序）收集，所以压在热区上的浮层「画得上去却点不动」，抬 z-index 也没用。两条必做：① portal 到 body 的 Radix 浮层显式 `no-drag`（`foundation.css` 的 `[data-radix-popper-content-wrapper] *`，与 toast 同款；portal 排在 shell 之后，所以能反超热区）；② 靠 Radix 排布的菜单把热区高度算进碰撞边界——`titlebarCollisionPadding()`（`lib/titlebarInset.ts`）返回 `{ top: 热区高度 }`（正好一个热区，不加呼吸间距，否则标题栏按钮的下拉菜单会被推离触发器）。坑：`.custom-titlebar-enabled` 作用域规则对 portal 出来的浮层一律失效；子菜单 `SubContent` 不走 portal 也拿不到该 padding，全靠 ① 兜底；非 Radix 的 `createPortal` 浮层（FeishuLinkIndicator / morphing-search 等）不在 ① 的选择器内，压在热区上需各自声明。守卫：`tests/titlebarFloatingHitTest.test.mjs`（规则/取值）+ `e2e/titlebar-floating-menu.spec.ts`（真实窗口里的菜单几何）。
@@ -19,7 +20,7 @@
 
 ## CSS 双轨
 
-旧轨 = 手写语义 class（`styles/{foundation,timeline,surfaces,integrations,workspace}.css`）；新轨 = Tailwind v4 + shadcn（`styles/tailwind.css`、`components/ui-shadcn/`）。
+旧轨 = 手写语义 class（`styles/{foundation,timeline,surfaces,integrations,workspace,usageStats}.css`）；新轨 = Tailwind v4 + shadcn（`styles/tailwind.css`、`components/ui-shadcn/`）。独立窗口入口（`floater/floater.css`、`selection-tool/selection-tool.css`）复用同一层序与 `foundation.css` + `tailwind.css`。
 
 **禁止 big-bang 全量重写，禁止第三套视觉语言。** 口诀：视觉上「新学旧」，代码上「改到哪，旧迁新到哪」。
 
@@ -31,6 +32,14 @@
 6. **限高 flex 列的子项必须 `shrink-0`**（近期排版事故）：`overflow-y-auto` + `max-h-*` 容器里，子项带 `overflow:hidden` 后 `min-height:auto` 被清零 → 内容被线性压缩成横条且滚动条不出现。给限高容器子项加 `overflow-hidden` 时必须同步 `shrink-0`。守卫：`tests/sessionTodoStrip.test.mjs` + `e2e/todo-strip-scrollbar.spec.ts`。
 7. **utility「看不见」时用 DevTools 看胜出规则来自哪一层**，先处理冲突源再改 class。
 8. **常驻循环动画走 CSS keyframes，不用 Motion 的 `repeat: Infinity`**：Motion 只把 opacity/backgroundColor 交给 WAAPI，`transform` 仍由自己的 rAF 循环每帧写内联样式（issue #510 实测：一个九点等待指示器 2s 内 1006 次 style 写入 → 改 CSS 后 0 次）。写法：`@theme { --animate-xxx: xxx 1.1s cubic-bezier(...) infinite; @keyframes xxx {...} }` + `animate-xxx`；错峰用 `animation-delay`，并在 token 里带 `backwards` 填充，否则延迟期会先显示基准样式。token 里的缓动**写字面量**，不要 `var(--ease-*)`——Tailwind 只输出被 utility 直接引用的 theme 变量，引用未输出的变量会让整条 `animation` 简写静默失效。守卫：`tests/runStateAnimation.test.mjs`。
+
+## 壁纸模式透明 Chrome 契约
+
+守卫：`tests/wallpaperChromeTransparency.test.mjs`。壁纸启用（`:root[data-bg-image="on"]`）时，磨砂灰白补丁来自「背景未按所在层透明化」或「弹窗内外两层白底叠加」：
+
+- **utilities 层透明化**：背景来自 Tailwind utility 的元素（`.session-tabs-bar`、`.chat-header`、`.drawer-activity-rail`、`.window-controls`、`.composer-box`、`.user-turn-bubble`、`.tool-card`），必须在 `tailwind.css` 的 `@layer utilities` 内设 `background: transparent`；放 legacy 层会被 `utilities` 压住导致静默失效。
+- **legacy 层透明化**：背景写在手写 CSS 的元素（如 `.project-avatar`），在 `foundation.css` 用 `:root[data-bg-image="on"]` 透明化。
+- **浮层与工作台弹框**：`.ctx-detail-tooltip` 与 `.copy-menu-popover` 的 `--color-bg-popover` 降到 `--wallpaper-panel-alpha` 档；`config-modal` 等工作台弹框需将内部卡片/列表底色透明化，避免与弹窗自身半透明底叠加成双层白。
 
 ## Markdown 语义色（`--color-md-*`）
 

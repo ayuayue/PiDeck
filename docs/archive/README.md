@@ -67,6 +67,13 @@
 | remote | `docs/archive/remote/remote-trust-plan.md` → [`docs/archive/remote/remote-trust-plan.md`](remote/remote-trust-plan.md) |
 | remote | `docs/archive/remote/remote-write-plan.md` → [`docs/archive/remote/remote-write-plan.md`](remote/remote-write-plan.md) |
 | remote | `docs/archive/remote/remote-wsl-functional-hardening-handoff.md` → [`docs/archive/remote/remote-wsl-functional-hardening-handoff.md`](remote/remote-wsl-functional-hardening-handoff.md) |
+| plans | `docs/git-panel-phase-c-plan.md` → [`docs/archive/plans/git-panel-phase-c-plan.md`](plans/git-panel-phase-c-plan.md) |
+| plans | `docs/mac-isolated-upgrade-test.md` → [`docs/archive/plans/mac-isolated-upgrade-test.md`](plans/mac-isolated-upgrade-test.md) |
+| plans | `docs/release-0.13-readiness.md` → [`docs/archive/plans/release-0.13-readiness.md`](plans/release-0.13-readiness.md) |
+| plans | `docs/release-0.14-readiness.md` → [`docs/archive/plans/release-0.14-readiness.md`](plans/release-0.14-readiness.md) |
+| plans | `docs/release-0.14.1-readiness.md` → [`docs/archive/plans/release-0.14.1-readiness.md`](plans/release-0.14.1-readiness.md) |
+| plans | `docs/release-0.14.4-readiness.md` → [`docs/archive/plans/release-0.14.4-readiness.md`](plans/release-0.14.4-readiness.md) |
+| research | `docs/cloud-sync-research.md` → [`docs/archive/research/cloud-sync-research.md`](research/cloud-sync-research.md) |
 | research | `docs/archive/research/ub-mode.SKILL.original.md` → [`docs/archive/research/ub-mode.SKILL.original.md`](research/ub-mode.SKILL.original.md) |
 | research | `docs/archive/research/zcode-design-analysis.md` → [`docs/archive/research/zcode-design-analysis.md`](research/zcode-design-analysis.md) |
 

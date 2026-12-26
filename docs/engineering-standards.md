@@ -1,6 +1,6 @@
 # 工程标准（代码 / 测试 / 安全 / 兼容）
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+> **Status: Current（2026-12-26 核对；以代码与测试为准）**
 
 
 > 写代码、写测试、改 IPC 边界或处理用户数据前读本文。
@@ -125,7 +125,7 @@
 - 提交前 `npm run format`；CI 跑 `npm run check:format`，未格式化红灯。
 - 本地 `git commit` 会跑 `.githooks/pre-commit`（实现见 `scripts/preCommitGate.mjs`）：`check:file-size` + `check:test-shape` + **本次暂存文件**的 biome 格式，全仓扫描但只查暂存文件，约 1–2 秒。跳过：`PI_DECK_SKIP_PRECOMMIT=1 git commit …`（CI 仍会再挡一次，且跳过不该成为常态）。
 - **新增源码正则扫描契约测试时，正则必须空白容忍**：用 `\s*` 而非字面空格，定位代码块用 `^[\t ]*` 锚点。否则改一次格式整组断言失败。
-- `linter` 仍为 `enabled: false`；lint 规则按触达面增量启用，不一次性引入存量告警。
+- `biome.jsonc` 中通用 `linter` 仍为 `enabled: false`（按触达面增量启用，不一次性引入存量告警）；但已另配 `biome.hooks.jsonc`（`npm run check:hooks`），对 `src/` 强制启用 `correctness/useHookAtTopLevel: "error"`（显式豁免 `src/renderer/src/App.tsx`）以防 React #310 hooks 顺序崩溃。
 
 ## 注释
 
@@ -137,7 +137,7 @@
 
 测试在 `tests/*.test.mjs`（node --test）。日常只跑**针对性测试**；全量 `npm test` 仅跨域大改动或合并前最终确认时运行。
 
-1. **必过门禁**：合并前 `npm run typecheck` + 改动涉及的针对性测试全绿，不许「先合再修」。
+1. **必过门禁**：合并前 `npm run typecheck` + 改动涉及的针对性测试全绿，不许「先合再修」。涉及结构/IPC/hook/滚动容器改动时同步跑对应门禁脚本：`npm run check:hooks`、`check:ipc-wiring`、`check:file-size`、`check:test-shape`、`check:scroll-containers`（`git commit` 钩子自动拦截 `check:file-size`、`check:test-shape` 与暂存文件 format）。
    整链路回归由 CI 的**冒烟 e2e 集**守住（8 条 spec / 11 个 case，约 1.2 分钟）：冷启动、会话首发提升、预热历史+光标、markdown 图片、Git 面板、设置弹框、右抽屉、文件树 DOM 预算。环境依赖型 spec（`dsh-restart`、`remote*Acceptance`）刻意不在其中——它们要真实 DSH/SSH 环境，属人工验收。
    - **未进 CI 的 e2e 是未验证资产，引用前先跑**（2026-11-13 体检结论）：抽 15 条与重构面相关的 spec（39 个 case）在本机跑，14 条失败；在**重构前的基线 commit** 上重跑同样 14 条，**全部一样失败** → 与代码改动无关，属存量欠账。其中 12 条的失败症状统一是「Agent 卡在启动中、mock pi 一帧不回」（应用 spawn 临时 `.cmd` shim 跑 `e2e/mock-pi.cjs` 的链路在本机走不通；同一 shim 手工走 `cmd.exe /d /s /c` 是通的，说明问题在测试环境而非 mock 本身），2 条是 UI 断言漂移（`tab-context-menu` 的颜色值），1 条 flaky（`session-removal`）。**不要把它们当成产品缺陷清单，也不要在拆分 PR 上顺手「修绿」——先单独定位测试环境。**
 2. **何时必须写**：修 bug 先写复现测试（红）再修到绿，持续保留仍有效的回归覆盖（用例可按第 6 条演进）；新增主进程业务逻辑、数据转换/解析/状态机必须有单测；交互状态流转的 hook 应有测试，纯 UI 布局不强求。

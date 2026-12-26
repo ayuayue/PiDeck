@@ -1,6 +1,6 @@
 # 架构与跨层契约
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+> **Status: Current（2026-12-26 核对；以代码与测试为准）**
 
 
 > 改 `src/main/index.ts`、`src/main/ipc/`、`src/shared/`、新增领域模块或调整后端适配层前读本文。
@@ -64,7 +64,7 @@ src/
 │   ├── browser/ cua/  # 内置浏览器 / CUA 桌面输入（pideck-cua MCP 工具面）
 │   ├── memory/        # 内存剖析（MemoryMonitor / DOM 归属 / 内存画像 CSV）
 │   ├── agentMemory/   # 智能体长期记忆：stdio MCP 服务器挂载（脚本在 resources/agent-memory/）
-│   ├── feishu/ pet/ web/ ipc/ ipc/                      # IM、桌宠、Web 服务、IPC 域
+│   ├── feishu/ pet/ web/                               # IM、桌宠、Web 服务
 │   └── ipc/           # ★ *Ipc.ts 只做入参校验与转发
 ├── preload/           # contextBridge 暴露最小 PiDesktopApi
 ├── renderer/src/      # atoms/ components/<域>/ hooks/ i18n/ styles/
@@ -105,7 +105,7 @@ src/
 
 ## 文件体量（增量门禁，防回流）
 
-存量现实（2026-10 核对）：`main/index.ts` 6724 行、`AgentManager.ts` 6439、`App.tsx` 3722，全仓 **86 个文件 >600 行**；三份拆分计划落地后都出现回涨。
+存量现实（2026-12 核对）：`main/index.ts` 4285 行、`AgentManager.ts` 4007、`App.tsx` 1984，全仓 **82 个文件 >600 行**（前期多波拆分已显著瘦身，继续以门禁防回流）。
 
 因此规则按「增量」执行，不再承诺全局 ≤400：
 
