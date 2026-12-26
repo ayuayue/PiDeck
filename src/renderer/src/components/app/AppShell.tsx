@@ -6,6 +6,7 @@ import { RightSidebarStack } from "../workspace/RightSidebarStack";
 import { WorkspaceDrawerHost } from "../workspace/WorkspaceDrawerHost";
 import { useNotifyLayoutResized } from "../../hooks/useNotifyLayoutResized";
 import { LIST_WIDTH_MIN, LIST_WIDTH_MAX } from "../../hooks/useResize";
+import { useSidebarToggleShortcut } from "../../hooks/useSidebarToggleShortcut";
 import { DRAWER_WIDTH_MIN, DRAWER_WIDTH_MIN_PINNED, DRAWER_WIDTH_MAX, type WorkspaceDrawerPanel } from "../../hooks/useWorkspacePanels";
 import { cn } from "../../lib/utils";
 import { shouldCommitPanelPixels } from "../../lib/shellPanelLayout";
@@ -177,6 +178,7 @@ export function AppShell(props: AppShellProps) {
 	listWidthRef.current = listWidth;
 	drawerWidthRef.current = drawerWidth;
 	const notifyLayoutResized = useNotifyLayoutResized();
+	useSidebarToggleShortcut({ enabled: !props.compactContent, onToggle: onToggleListCollapsed });
 
 	// 抽屉/侧栏“刚打开”标志：closed→open 时给内容容器挂一次进入动画类；
 	// 动画结束（onAnimationEnd）移除。面板库 collapse/expand 是即时宽度，

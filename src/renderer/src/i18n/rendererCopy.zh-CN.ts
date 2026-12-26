@@ -5208,6 +5208,8 @@ export const zhCN = {
 	"settings.shortcuts.cycleSessionTabsReverseDesc": "反向循环切换会话标签页。默认 Ctrl+Shift+Tab（macOS 为 ⌃⇧Tab）。",
 	"settings.shortcuts.closeSessionTabLabel": "关闭焦点所在单元",
 	"settings.shortcuts.closeSessionTabDesc": "关闭焦点所在的标签页、面板或弹层。焦点在窗口时收起窗口。默认 Ctrl+W（macOS ⌘W）。",
+	"settings.shortcuts.toggleSidebarLabel": "切换左侧边栏",
+	"settings.shortcuts.toggleSidebarDesc": "展开或收起左侧边栏；输入框聚焦时同样生效。默认 Ctrl+B（macOS ⌘B）。",
 	"settings.shortcuts.zoomInLabel": "放大窗口",
 	"settings.shortcuts.zoomInDesc": "放大整个窗口界面（含图标与间距）。默认 Ctrl+=（macOS ⌘=）。",
 	"settings.shortcuts.zoomOutLabel": "缩小窗口",

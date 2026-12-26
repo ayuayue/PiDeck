@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePersistedPanelWidth } from "./usePersistedPanelWidth";
 
 // Keep the default workbench geometry aligned with the main dev branch. The
@@ -56,6 +56,14 @@ export function writeListWidth(storage: UseResizeOptions["storage"] | undefined,
 	}
 }
 
+/** 侧栏收起时只释放落在侧栏（.shell-panel-list）内的焦点，避免快捷键收起时把输入框/编辑器光标踢掉。 */
+export function blurIfInsideSidebar(activeElement: { closest?: (selector: string) => unknown; blur?: () => void } | null | undefined): boolean {
+	if (!activeElement || typeof activeElement.closest !== "function" || typeof activeElement.blur !== "function") return false;
+	if (!activeElement.closest(".shell-panel-list")) return false;
+	activeElement.blur();
+	return true;
+}
+
 /**
  * 侧栏宽度/折叠状态（#115 U5 起拖拽交互由 react-resizable-panels 承担，
  * 本 hook 只保留状态与折叠切换；composer 拖拽逻辑已随布局换装删除）。
@@ -71,6 +79,8 @@ export function useResize(options: UseResizeOptions = {}) {
 	storageRef.current = options.storage ?? (typeof window !== "undefined" ? window.localStorage : undefined);
 	const [listWidth, setListWidth] = useState(() => readListWidth(storageRef.current));
 	const [listCollapsed, setListCollapsed] = useState(false);
+	const listCollapsedRef = useRef(listCollapsed);
+	listCollapsedRef.current = listCollapsed;
 	useEffect(() => {
 		writeListWidth(storageRef.current, listWidth);
 	}, [listWidth]);
@@ -82,14 +92,14 @@ export function useResize(options: UseResizeOptions = {}) {
 		persistWidth: options.persistWidth,
 	});
 
-	function toggleListCollapsed() {
-		const nextCollapsed = !listCollapsed;
+	const toggleListCollapsed = useCallback(() => {
+		const nextCollapsed = !listCollapsedRef.current;
+		listCollapsedRef.current = nextCollapsed;
 		if (nextCollapsed) {
-			// 收起后焦点仍可能留在侧栏中的控件上；先释放，避免隐藏内容保留键盘焦点。
-			(document.activeElement as HTMLElement | null)?.blur();
+			blurIfInsideSidebar(typeof document !== "undefined" ? document.activeElement : null);
 		}
 		setListCollapsed(nextCollapsed);
-	}
+	}, []);
 
 	return {
 		listWidth,

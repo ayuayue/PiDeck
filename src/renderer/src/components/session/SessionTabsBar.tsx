@@ -24,6 +24,7 @@ import { SessionHeader } from "./SessionHeader";
 import type { SessionMenuRunControl } from "./SessionActionsMenu";
 import { SessionActivityIndicator } from "./SessionActivityIndicator";
 import { useFavorites } from "../../hooks/useFavorites";
+import { sidebarToggleTitle, useSidebarShortcutHint } from "../../hooks/useSidebarToggleShortcut";
 import { TAB_CLOSE_BUTTON_CLASS } from "../../utils/tabCloseButton";
 import { handleTabActivationKeys, isTabCloseActivationKey } from "../../utils/tabActivationKeys";
 
@@ -247,6 +248,7 @@ export type SessionTabActions = {
 };
 
 export function SessionTabsBar(props: SessionTabsBarProps) {
+	const { kbd: sidebarShortcutKbd, aria: sidebarShortcutAria } = useSidebarShortcutHint();
 	const embeddedHeaderRef = useRef<HTMLDivElement>(null);
 	const { tabs, pinnedTabs, currentSessionId, previewTabId, tabMaxWidth } = props;
 	const dragSourceRef = useRef<string | null>(null);
@@ -499,7 +501,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 		>
 			{/* 侧栏收起后的唯一恢复入口：简洁模式同样需要（该模式不再有独立的顶部导航行）。 */}
 			{props.listCollapsed && props.onToggleListCollapsed ? (
-				<Button type="button" variant="ghost" size="icon-sm" className="list-toggle-native size-7 shrink-0" aria-label={t("app.expandList")} title={t("app.expandList")} onClick={props.onToggleListCollapsed}>
+				<Button type="button" variant="ghost" size="icon-sm" className="list-toggle-native size-7 shrink-0" aria-label={t("app.expandList")} aria-keyshortcuts={sidebarShortcutAria} title={sidebarToggleTitle(true, sidebarShortcutKbd)} onClick={props.onToggleListCollapsed}>
 					<PanelLeft className="size-3.5" aria-hidden="true" />
 				</Button>
 			) : null}

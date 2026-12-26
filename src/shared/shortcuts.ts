@@ -32,6 +32,7 @@ export type ShortcutId =
 	| "cycleSessionTabs"
 	| "cycleSessionTabsReverse"
 	| "closeSessionTab"
+	| "toggleSidebar"
 	| "zoomIn"
 	| "zoomOut"
 	| "openSelectionTool";
@@ -164,6 +165,15 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
 		descriptionKey: "settings.shortcuts.closeSessionTabDesc",
 		// 保留 id 以兼容用户已保存的键位。主进程匹配，渲染层按焦点选定关闭目标。
 		defaultAccelerator: { darwin: "Cmd+W", other: "Ctrl+W" },
+	},
+	{
+		id: "toggleSidebar",
+		group: "general",
+		labelKey: "settings.shortcuts.toggleSidebarLabel",
+		descriptionKey: "settings.shortcuts.toggleSidebarDesc",
+		// 与 VSCode/IDE 惯例一致：Cmd/Ctrl+B 切换展开/收起左侧边栏。
+		// 输入框聚焦时仍生效（Composer 已禁用 bold，无富文本加粗冲突）。
+		defaultAccelerator: { darwin: "Cmd+B", other: "Ctrl+B" },
 	},
 	{
 		id: "zoomIn",

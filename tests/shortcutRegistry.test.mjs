@@ -195,6 +195,7 @@ test("resolveShortcutBindings：覆盖 ∪ 默认；非法覆盖回退默认；�
 		cycleSessionTabs: "Ctrl+Tab",
 		cycleSessionTabsReverse: "Ctrl+Shift+Tab",
 		closeSessionTab: "Ctrl+W",
+		toggleSidebar: "Ctrl+B",
 		zoomIn: "Ctrl+=",
 		zoomOut: "Ctrl+-",
 		// 系统级划词（唯一 globalShortcut）：默认 Ctrl+Shift+X
@@ -241,6 +242,7 @@ test("平台默认键列表完整（覆盖表之外不丢键）", () => {
 		cycleSessionTabs: "Ctrl+Tab",
 		cycleSessionTabsReverse: "Ctrl+Shift+Tab",
 		closeSessionTab: "Ctrl+W",
+		toggleSidebar: "Ctrl+B",
 		zoomIn: "Ctrl+=",
 		zoomOut: "Ctrl+-",
 		openSelectionTool: "Ctrl+Shift+X",
@@ -263,6 +265,7 @@ test("平台默认键列表完整（覆盖表之外不丢键）", () => {
 		cycleSessionTabsReverse: "Ctrl+Shift+Tab",
 		// 主窗口无原生菜单，⌘W 不会被 Chromium 关窗，可安全接管为关标签页
 		closeSessionTab: "Cmd+W",
+		toggleSidebar: "Cmd+B",
 		zoomIn: "Cmd+=",
 		zoomOut: "Cmd+-",
 		// 系统级划词：macOS 用 ⌘⇧X

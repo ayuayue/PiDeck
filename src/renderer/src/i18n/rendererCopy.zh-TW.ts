@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: fbf61f6b9169deaeedcd2fe47fa9e24eccddd88e41db7f2348c11ee9b95eac41（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 8fbe87a19ef78088b9d7ea5b1ab54939e34c173b5f9369ebae63a100124f4852（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5215,6 +5215,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.shortcuts.cycleSessionTabsReverseDesc": "反向迴圈切換會話標籤頁。預設 Ctrl+Shift+Tab（macOS 為 ⌃⇧Tab）。",
 	"settings.shortcuts.closeSessionTabLabel": "關閉焦點所在單元",
 	"settings.shortcuts.closeSessionTabDesc": "關閉焦點所在的標籤頁、面板或彈層。焦點在視窗時收起視窗。預設 Ctrl+W（macOS ⌘W）。",
+	"settings.shortcuts.toggleSidebarLabel": "切換左側邊欄",
+	"settings.shortcuts.toggleSidebarDesc": "展開或收起左側邊欄；輸入框聚焦時同樣生效。預設 Ctrl+B（macOS ⌘B）。",
 	"settings.shortcuts.zoomInLabel": "放大視窗",
 	"settings.shortcuts.zoomInDesc": "放大整個視窗介面（含圖示與間距）。預設 Ctrl+=（macOS ⌘=）。",
 	"settings.shortcuts.zoomOutLabel": "縮小視窗",

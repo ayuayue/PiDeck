@@ -5230,6 +5230,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.shortcuts.cycleSessionTabsReverseDesc": "Cycles session tabs in reverse order. Default Ctrl+Shift+Tab (⌃⇧Tab on macOS).",
 	"settings.shortcuts.closeSessionTabLabel": "Close focused item",
 	"settings.shortcuts.closeSessionTabDesc": "Closes the focused tab, panel, or overlay. Minimizes the window when window chrome is focused. Default: Ctrl+W (⌘W on macOS).",
+	"settings.shortcuts.toggleSidebarLabel": "Toggle Left Sidebar",
+	"settings.shortcuts.toggleSidebarDesc": "Expands or collapses the left sidebar; works even while an input is focused. Default Ctrl+B (⌘B on macOS).",
 	"settings.shortcuts.zoomInLabel": "Zoom In",
 	"settings.shortcuts.zoomInDesc": "Zooms the whole window in (icons and spacing included). Default Ctrl+= (⌘= on macOS).",
 	"settings.shortcuts.zoomOutLabel": "Zoom Out",

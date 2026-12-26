@@ -4,6 +4,7 @@ import { PanelLeft } from "lucide-react";
 import { SidebarContent, type SidebarActions } from "./SidebarContent";
 import type { AppInfo, AppThemeMode, ProjectSortModeId, SessionSortModeId, WorktreeEntry } from "../../../../shared/types";
 import { useSidebarController } from "../../hooks/useSidebarController";
+import { sidebarToggleTitle, useSidebarShortcutHint } from "../../hooks/useSidebarToggleShortcut";
 import type { SidebarNavTab } from "../../utils/sidebarNavTab";
 import { BrandLockup } from "../app/AppParts";
 import { AboutPopover } from "../app/AboutPopover";
@@ -58,6 +59,7 @@ interface AppSidebarProps {
 }
 
 export function AppSidebar(props: AppSidebarProps) {
+	const { kbd: sidebarShortcutKbd, aria: sidebarShortcutAria } = useSidebarShortcutHint();
 	const setSettingsOpen = useSetAtom(settingsOpenAtom); // 快速连续点击展开/折叠会触发多次 IPC；按顺序写入可避免旧请求最后完成后覆盖新集合。
 	const expandedProjectsSaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 	const navTabSaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -160,7 +162,16 @@ export function AppSidebar(props: AppSidebarProps) {
 							{/* 折叠/展开按钮两种模式同位置（标题行右端）：简洁模式不再单独占一条顶部导航行，
 							    否则按钮会浮在品牌行上方、与 mac 红绿灯错开。面板收起后本按钮随面板隐藏，
 							    恢复入口统一由会话 Tab 栏左侧提供（见 SessionTabsBar）。 */}
-							<Button type="button" variant="ghost" size="icon-sm" className="icon-button list-toggle-native size-7 shrink-0" aria-label={props.listCollapsed ? t("app.expandList") : t("app.collapseList")} title={props.listCollapsed ? t("app.expandList") : t("app.collapseList")} onClick={props.toggleListCollapsed}>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								className="icon-button list-toggle-native size-7 shrink-0"
+								aria-label={props.listCollapsed ? t("app.expandList") : t("app.collapseList")}
+								aria-keyshortcuts={sidebarShortcutAria}
+								title={sidebarToggleTitle(props.listCollapsed, sidebarShortcutKbd)}
+								onClick={props.toggleListCollapsed}
+							>
 								<PanelLeft size={14} strokeWidth={2} aria-hidden="true" />
 							</Button>
 						</div>

@@ -228,6 +228,13 @@ export function configureBrowserPanelWebviewHost(window: BrowserWindow, ctx: Bro
 				window.webContents.send(ipcChannels.appShortcutTriggered, "closeSessionTab");
 				return;
 			}
+			// 内置浏览器聚焦时同样支持切换左侧边栏（与切/关标签页同属窗口外壳动作）。
+			if (isShortcutInput("toggleSidebar", input)) {
+				event.preventDefault();
+				if (input.isAutoRepeat || !window || window.isDestroyed()) return;
+				window.webContents.send(ipcChannels.appShortcutTriggered, "toggleSidebar");
+				return;
+			}
 			if (!isShortcutInput("toggleDevTools", input)) return;
 			event.preventDefault();
 			toggleMainWindowDevTools(window);

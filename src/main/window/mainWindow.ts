@@ -445,6 +445,13 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
 			mainWindow.webContents.send(ipcChannels.appShortcutTriggered, "closeSessionTab");
 			return;
 		}
+		// 切换左侧边栏展开/收起（VSCode 惯例 Ctrl/Cmd+B）；吞掉长按重复避免连续抖动。
+		if (isShortcutInput("toggleSidebar", input)) {
+			event.preventDefault();
+			if (input.isAutoRepeat) return;
+			mainWindow.webContents.send(ipcChannels.appShortcutTriggered, "toggleSidebar");
+			return;
+		}
 		if (isShortcutInput("toggleDevTools", input)) {
 			event.preventDefault();
 			toggleMainWindowDevTools(mainWindow);
