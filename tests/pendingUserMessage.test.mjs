@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { atom } from "jotai/vanilla";
-import { atomFamily, selectAtom } from "jotai/vanilla/utils";
+import { selectAtom } from "jotai/vanilla/utils";
+import { atomFamily } from "jotai-family";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { sessionAtomsSource } from "./helpers/sessionAtomsSources.mjs";
 
@@ -25,7 +26,8 @@ import { sessionAtomsSource } from "./helpers/sessionAtomsSources.mjs";
 const load = createTsSandbox({
 	stubs: {
 		jotai: { atom, useStore: () => ({}), useSetAtom: () => () => {}, useAtomValue: () => undefined },
-		"jotai/utils": { atomFamily, selectAtom, atomWithStorage: (_key, initial) => atom(initial) },
+		"jotai-family": { atomFamily },
+		"jotai/utils": { selectAtom, atomWithStorage: (_key, initial) => atom(initial) },
 	},
 });
 const { PENDING_USER_MESSAGE_META, carryPendingUserMessages, isPendingUserMessage, removePendingUserMessages } = load("src/renderer/src/atoms/session-atoms.ts");

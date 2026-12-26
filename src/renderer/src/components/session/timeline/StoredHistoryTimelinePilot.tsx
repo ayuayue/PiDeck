@@ -2,7 +2,7 @@ import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, use
 import { atom, useAtom, useAtomValue } from "jotai";
 import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
 import { liveTextActiveBySessionAtom } from "../../../atoms/session-atoms";
-import { atomFamily } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
 import { chatContentWidthStyle } from "../chatContentWidth";

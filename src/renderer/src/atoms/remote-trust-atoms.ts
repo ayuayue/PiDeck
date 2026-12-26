@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import { atomFamily } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import { isRemoteProject } from "../../../shared/projectLocation";
 import type { RemoteProjectTrustEntry } from "../../../shared/types/remoteTrust";
 import { projectByIdAtomFamily } from "./project-atoms";

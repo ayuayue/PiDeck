@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { atom, createStore } from "jotai/vanilla";
-import { atomFamily } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import * as jotai from "jotai";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";

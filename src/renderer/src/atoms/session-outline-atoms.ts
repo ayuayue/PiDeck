@@ -14,7 +14,7 @@
  * 否则 App 根会因每 50ms 一条新消息数组而全量重渲。
  */
 import { atom, type Getter } from "jotai";
-import { atomFamily } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import { registerSessionFamilyForDisposal } from "./session-family-registry";
 import type { ChatMessage } from "../../../shared/types";
 import type { SessionModifiedFile } from "../components/app/AppParts";

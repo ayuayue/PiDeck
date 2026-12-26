@@ -6,7 +6,8 @@
  * entry 状态机：null（未查过）→ loading → ready | error；fetchedAt 供 TTL 判断。
  */
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import type { ProviderUsageResult, UsageProbeProviderState } from "../../../shared/types/providerUsage";
 
 export type ProviderUsageEntry = {

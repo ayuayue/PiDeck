@@ -1,5 +1,6 @@
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 
 /** Runtime-scoped Pi capability result. A replacement process must never reuse it. */
 export type PiRuntimeThinkingLevelsEntry = {

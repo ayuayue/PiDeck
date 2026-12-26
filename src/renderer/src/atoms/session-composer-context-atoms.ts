@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import { atomFamily } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import { sessionSendStateBySessionIdAtomFamily } from "./composer-atoms";
 import { registerSessionFamilyForDisposal } from "./session-family-registry";
 import { sessionMessagesCacheAtom, sessionRecordsAtom } from "./session-state-atoms";

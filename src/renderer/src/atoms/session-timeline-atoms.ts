@@ -7,7 +7,8 @@
  * 入口 `session-atoms.ts` 用 `export *` 转出，所有既有 import 不变。
  */
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import type { StreamingThinkingEntry } from "./session-atoms-types";
 
 /** 时间线改写过程遮罩：停 Agent / 写 JSONL / 重载 / 激活 / fork / 重发 / 编辑 / 删除 / 回退，按 sessionId 隔离。 */

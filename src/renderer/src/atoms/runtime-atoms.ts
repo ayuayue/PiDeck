@@ -1,5 +1,6 @@
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai-family";
 import type { AgentRuntimeState, AgentStatus, AgentTab, SessionRecord } from "../../../shared/types";
 import { buildSessionIdAliasMap } from "../../../shared/sessionIdAliases";
 import { sessionRecordsAtom, sessionRuntimeByIdAtom, type SessionRuntimeViewState } from "./session-atoms";
