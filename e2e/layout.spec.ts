@@ -33,6 +33,23 @@ test("layout: sidebar collapse/expand", async ({ window }) => {
 	expect(widthRestored).toBeGreaterThan(widthCollapsed);
 });
 
+for (const useNativeTitleBar of [true, false]) {
+	test.describe(useNativeTitleBar ? "native title bar" : "custom title bar", () => {
+		test.use({ seedSettings: { useNativeTitleBar, navigationMode: "tabs" } });
+
+		test("layout: toolbar rows stay full height regardless of the drag region", async ({ window }) => {
+			await openFirstSession(window);
+			await window.locator(".header-drawer-toggle").first().click();
+			await expect(window.locator(".session-tabs-bar")).toHaveCSS("height", "40px");
+			await expect(window.locator(".list-toolbar")).toHaveCSS("height", "40px");
+			await expect(window.locator(".detail-drawer > :has(> .drawer-activity-rail)")).toHaveCSS("height", "40px");
+			await expect(window.locator(useNativeTitleBar ? ".drawer-rail-close" : ".drawer-titlebar-close")).toBeVisible();
+			await window.getByTestId("drawer-launcher-scratchPad").click();
+			await expect(window.getByTestId("scratch-pad-panel").locator(":scope > header")).toHaveCSS("height", "40px");
+		});
+	});
+}
+
 test("layout: drawer open/switch", async ({ window }) => {
 	// 新建会话打开工作台后，头部抽屉开关才出现
 	await openFirstSession(window);

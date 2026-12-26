@@ -1619,7 +1619,6 @@ select:focus-visible {
 .custom-titlebar-enabled .list-toolbar {
   position: relative;
   z-index: 930;
-  height: var(--window-drag-height);
   -webkit-app-region: drag;
 }
 /* Tab 栏高于拖拽层(900)、低于窗口控件(940)。

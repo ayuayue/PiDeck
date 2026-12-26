@@ -219,7 +219,7 @@ test("brand lockup is larger inside the 40px titlebar", () => {
 	assert.match(brand, /brand-wordmark/);
 	assert.match(brand, /const displayName = useAppDisplayName\(\)/);
 	assert.match(brand, /\$\{displayName\} · \$\{branch\}/);
-	assert.match(sidebar, /list-toolbar flex h-\[var\(--window-drag-height\)\]/);
+	// 品牌行实际高度由 e2e/layout.spec.ts 在原生和自绘标题栏下分别验证。
 	assert.doesNotMatch(sidebar, /list-toggle-native floating/);
 });
 
