@@ -85,6 +85,8 @@ export interface PermissionRequest {
 
 export interface UiMessage {
   id: string;
+  // 服务端可能到 assistant_end 才给出正式 id；保留已挂载行的展开状态。
+  renderKey?: string;
   kind: "user" | "assistant" | "notice";
   text?: string;
   blocks?: MessageBlock[];
@@ -341,6 +343,37 @@ function normalizeBlock(raw: MessageBlock): MessageBlock {
     done: tool.done ?? true,
     isError: tool.isError ?? false,
   };
+}
+
+function mergeAssistantBlocks(previous: MessageBlock[], incoming: MessageBlock[]): MessageBlock[] {
+  const tools = new Map<string, ToolBlock>();
+  for (const block of previous) {
+    if (block.type === "tool") tools.set(block.id, block);
+  }
+  const merged = incoming.map((block) => {
+    if (block.type !== "tool") return block;
+    const prior = tools.get(block.id);
+    if (!prior) return normalizeBlock(block);
+    tools.delete(block.id);
+    // pi 只回传调用参数，ACP 则可能在这里才给出完整结果。先合并再补默认值。
+    const name = block.name || prior.name;
+    const args = block.args ?? prior.args;
+    return normalizeBlock({
+      ...block,
+      name,
+      args,
+      summary: block.summary || (block.args == null ? prior.summary : undefined) || summarizeTool(name, args),
+      done: prior.done || block.done || false,
+      isError: prior.isError || block.isError,
+      result: block.result || prior.result,
+      durationMs: block.durationMs ?? prior.durationMs,
+    });
+  });
+  // 仅收到执行事件的工具可能不在最终消息中，尽量保留原来的位置。
+  previous.forEach((block, index) => {
+    if (block.type === "tool" && tools.delete(block.id)) merged.splice(index, 0, block);
+  });
+  return merged;
 }
 
 function toUiMessage(item: HistoryItem): UiMessage {
@@ -666,14 +699,17 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let openKey = "";
   let attachedKey = "";
   let attachedProject = "";
-  let pendingUserText: string | null = null;
+  let pendingSend: { localId: string; owner: string; original: string; confirmed: boolean } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
+  let reattachedStreaming = false;
   let updaterPollTimer: any = undefined;
   let updaterAutoCheckStarted = false;
   let toastTimer: number | undefined;
   let noticeSeq = 0;
-  const pendingToolNames: Record<string, string> = {};
+  const pendingToolNames = new Map<string, string>();
+  let assistantSeq = 0;
+  const nextAssistantId = () => `assistant-${Date.now()}-${++assistantSeq}`;
 
   const selectedProject = computed(() => projects().find((p) => p.id === selectedProjectId()) ?? null);
   const selectedProjectReady = () => {
@@ -1734,6 +1770,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     openKey = "";
     attachedKey = "";
     attachedProject = "";
+    reattachedStreaming = false;
     chat.engineId.set(null);
     chat.cursor.set(0);
     chat.status.set("idle");
@@ -1751,7 +1788,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.commands.set([]);
     chat.permission.set(null);
     chat.permissionSending.set(false);
-    pendingUserText = null;
+    pendingSend = null;
+    pendingToolNames.clear();
     if (pollTimer !== undefined) {
       clearInterval(pollTimer);
       pollTimer = undefined;
@@ -1801,6 +1839,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         ensurePolling();
         attachedKey = key;
         attachedProject = projectId;
+        reattachedStreaming = !useAcp && res.reused && res.state.streaming;
         return true;
       } catch (e) {
         if (seq === openSeq) {
@@ -1842,6 +1881,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   function lastStreamingAssistantIndex(list: UiMessage[]): number {
     for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i].kind === "user") break;
       if (list[i].kind === "assistant" && list[i].streaming) return i;
     }
     return -1;
@@ -1851,16 +1891,14 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (!delta) return;
     const list = timeline();
     const copy = list.slice();
-    let index = lastStreamingAssistantIndex(copy);
+    const index = lastStreamingAssistantIndex(copy);
     if (index < 0) {
       copy.push({
-        id: `assistant-${Date.now()}`,
-        kind: "assistant",
-        blocks: [],
-        streaming: true,
-        timestamp: Date.now(),
+        id: nextAssistantId(), kind: "assistant", blocks: [{ type: kind, text: delta }],
+        streaming: true, timestamp: Date.now(),
       });
-      index = copy.length - 1;
+      timeline.set(copy);
+      return;
     }
     const message = copy[index];
     const blocks = (message.blocks ?? []).slice();
@@ -1885,27 +1923,23 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   function upsertTool(toolId: string, patch: Partial<ToolBlock>, fallbackName = "tool") {
     if (!toolId) return;
     const list = timeline();
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const message = list[i];
-      if (message.kind !== "assistant" || !message.blocks) continue;
-      const blockIndex = message.blocks.findIndex((b) => b.type === "tool" && (b as ToolBlock).id === toolId);
-      if (blockIndex >= 0) {
-        const blocks = message.blocks.slice();
-        const existing = blocks[blockIndex] as ToolBlock;
-        blocks[blockIndex] = { ...existing, ...patch };
-        const copy = list.slice();
-        copy[i] = { ...message, blocks };
-        timeline.set(copy);
-        return;
-      }
-    }
-    // 没找到 ToolCall 块（极少数服务端直接发执行事件）：补在最后一条助手消息里。
+    // 同一轮里执行事件可能晚于 assistant_end，但不能改写上一轮的同 ID 调用。
     let index = -1;
     for (let i = list.length - 1; i >= 0; i -= 1) {
-      if (list[i].kind === "assistant") {
-        index = i;
-        break;
-      }
+      const message = list[i];
+      if (message.kind === "user") break;
+      if (message.kind !== "assistant") continue;
+      if (index < 0) index = i;
+      const blocks = message.blocks ?? [];
+      const blockIndex = blocks.findIndex((b) => b.type === "tool" && b.id === toolId);
+      if (blockIndex < 0) continue;
+      const existing = blocks[blockIndex] as ToolBlock;
+      const updated = blocks.slice();
+      updated[blockIndex] = { ...existing, ...patch };
+      const copy = list.slice();
+      copy[i] = { ...message, blocks: updated };
+      timeline.set(copy);
+      return;
     }
     const block: ToolBlock = {
       type: "tool",
@@ -1920,7 +1954,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const copy = list.slice();
     if (index < 0) {
       copy.push({
-        id: `assistant-${Date.now()}`,
+        id: nextAssistantId(),
         kind: "assistant",
         blocks: [block],
         streaming: true,
@@ -1933,32 +1967,19 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     timeline.set(copy);
   }
 
-  function ensureAssistantPlaceholder(id: string): UiMessage {
+  function ensureAssistantPlaceholder(id: string) {
     const list = timeline();
-    let index = id ? list.findIndex((m) => m.id === id) : -1;
-    if (index < 0) index = lastStreamingAssistantIndex(list);
-    if (index >= 0) {
-      const found = list[index];
-      if (!found.streaming) {
-        const copy = list.slice();
-        copy[index] = { ...found, streaming: true };
-        timeline.set(copy);
-        return copy[index];
-      }
-      return found;
-    }
-    const created: UiMessage = {
-      id: id || `assistant-${Date.now()}`,
-      kind: "assistant",
-      blocks: [],
-      streaming: true,
-      timestamp: Date.now(),
-    };
-    timeline.set([...list, created]);
-    return created;
+    if (id ? list.some((m) => m.id === id) : lastStreamingAssistantIndex(list) >= 0) return;
+    timeline.set([...list, {
+      id: id || nextAssistantId(), kind: "assistant", blocks: [], streaming: true, timestamp: Date.now(),
+    }]);
   }
 
   function applyEvent(ev: ChatEvent) {
+    // 有实际输出也说明本轮已被接收，不能因稍后 RPC 报错而重复恢复原文。
+    if (pendingSend && ["assistant_start", "text_delta", "thinking_delta", "tool_start", "permission_request"].includes(ev.kind)) {
+      pendingSend.confirmed = true;
+    }
     switch (ev.kind) {
       case "agent_start": {
         chat.streaming.set(true);
@@ -1971,16 +1992,14 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         const text = String(ev.text ?? "");
         const list = timeline();
         const last = list[list.length - 1];
-        if (
-          pendingUserText !== null &&
-          last &&
-          last.kind === "user" &&
-          String(last.text ?? "").trim() === pendingUserText.trim()
-        ) {
+        const pending = pendingSend;
+        const index = pending ? list.findIndex((m) => m.id === pending.localId) : -1;
+        if (pending && index >= 0 && pending.original.trim() === text.trim()) {
           const copy = list.slice();
-          copy[copy.length - 1] = { ...last, id: String(ev.id || last.id) };
+          copy[index] = { ...copy[index], id: String(ev.id || copy[index].id) };
           timeline.set(copy);
-          pendingUserText = null;
+          pending.confirmed = true;
+          pendingSend = null;
         } else if (!last || last.kind !== "user" || last.text !== text) {
           timeline.set([
             ...list,
@@ -1994,14 +2013,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         chat.streaming.set(true);
         chat.sending.set(false);
         chat.stopping.set(false);
-        const id = String(ev.id || `assistant-${Date.now()}`);
-        const list = timeline();
-        if (!list.some((m) => m.id === id)) {
-          timeline.set([
-            ...list,
-            { id, kind: "assistant", blocks: [], streaming: true, timestamp: Date.now() },
-          ]);
-        }
+        ensureAssistantPlaceholder(String(ev.id || ""));
         break;
       }
       case "text_delta": {
@@ -2014,13 +2026,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       }
       case "toolcall_start": {
         const id = String(ev.id ?? "");
-        if (id) pendingToolNames[id] = String(ev.name ?? "tool");
+        if (id) pendingToolNames.set(id, String(ev.name ?? "tool"));
         break;
       }
       case "toolcall": {
         const id = String(ev.id ?? "");
-        const name = String(ev.name || pendingToolNames[id] || "tool");
-        delete pendingToolNames[id];
+        const name = String(ev.name || pendingToolNames.get(id) || "tool");
+        pendingToolNames.delete(id);
         if (!id) break;
         ensureAssistantPlaceholder("");
         const args = ev.args;
@@ -2048,19 +2060,18 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "tool_update": {
-        upsertTool(String(ev.toolCallId ?? ""), { result: String(ev.preview ?? "") });
+        if (ev.preview) upsertTool(String(ev.toolCallId ?? ""), { result: String(ev.preview) });
         break;
       }
       case "tool_end": {
         const id = String(ev.toolCallId ?? "");
-        const duration = typeof ev.durationMs === "number" ? ev.durationMs : null;
         upsertTool(
           id,
           {
             done: true,
             isError: !!ev.isError,
-            result: String(ev.preview ?? ""),
-            durationMs: duration,
+            ...(ev.preview ? { result: String(ev.preview) } : {}),
+            ...(typeof ev.durationMs === "number" ? { durationMs: ev.durationMs } : {}),
           },
           String(ev.toolName ?? "tool"),
         );
@@ -2068,29 +2079,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       }
       case "assistant_end": {
         const rawBlocks = Array.isArray(ev.blocks) ? (ev.blocks as MessageBlock[]) : [];
-        const incoming: MessageBlock[] = rawBlocks.map(normalizeBlock);
         const list = timeline();
         let index = ev.id ? list.findIndex((m) => m.id === String(ev.id)) : lastStreamingAssistantIndex(list);
         if (index < 0) index = lastStreamingAssistantIndex(list);
         const placeholder = index >= 0 ? list[index] : null;
-        const previousTools: Record<string, ToolBlock> = {};
-        for (const block of placeholder?.blocks ?? []) {
-          if (block.type === "tool") previousTools[(block as ToolBlock).id] = block as ToolBlock;
-        }
-        const merged = incoming.map((block) => {
-          if (block.type !== "tool") return block;
-          const tool = block as ToolBlock;
-          const previous = previousTools[tool.id];
-          if (!previous) return tool;
-          return {
-            ...tool,
-            done: previous.done,
-            isError: previous.isError,
-            result: previous.result,
-            durationMs: previous.durationMs,
-            summary: tool.summary || previous.summary,
-          } as ToolBlock;
-        });
+        const merged = mergeAssistantBlocks(placeholder?.blocks ?? [], rawBlocks);
         const errorText =
           typeof ev.errorMessage === "string" && ev.errorMessage.trim() ? ev.errorMessage : null;
         if (merged.length === 0) {
@@ -2105,6 +2098,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
           copy[index] = {
             ...placeholder,
             id: ev.id ? String(ev.id) : placeholder.id,
+            renderKey: placeholder.renderKey ?? placeholder.id,
             blocks: merged,
             streaming: false,
             stopReason: typeof ev.stopReason === "string" ? ev.stopReason : null,
@@ -2115,7 +2109,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
           timeline.set([
             ...list,
             {
-              id: ev.id ? String(ev.id) : `assistant-${Date.now()}`,
+              id: ev.id ? String(ev.id) : nextAssistantId(),
               kind: "assistant",
               blocks: merged,
               streaming: false,
@@ -2175,31 +2169,72 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "settled": {
-        chat.streaming.set(false);
-        chat.stopping.set(false);
-        chat.sending.set(false);
-        chat.retry.set(null);
-        chat.permission.set(null);
-        chat.permissionSending.set(false);
-        const list = timeline();
-        let changed = false;
-        const cleaned: UiMessage[] = [];
-        for (const message of list) {
-          if (message.kind === "assistant" && message.streaming) {
-            changed = true;
-            if ((message.blocks ?? []).length === 0) continue;
-            cleaned.push({ ...message, streaming: false });
-          } else {
-            cleaned.push(message);
-          }
-        }
-        if (changed) timeline.set(cleaned);
+        finishTurn(false);
         if (ev.aborted) pushNotice("已停止生成", "muted");
         void onSettled();
         break;
       }
       default:
         break;
+    }
+  }
+
+  /** 进程退出不一定会先发 settled；两条结束路径都要释放输入和审批状态。 */
+  function finishTurn(interrupted: boolean) {
+    const pending = pendingSend;
+    pendingSend = null;
+    if (pending && interrupted && !pending.confirmed) {
+      drafts.restore(pending.owner, pending.original);
+      timeline.set(timeline().filter((m) => m.id !== pending.localId));
+    }
+    // 结算后，先前尚未返回的发送请求不再负责回滚。
+    if (pending) pending.confirmed = true;
+    pendingToolNames.clear();
+    chat.streaming.set(false);
+    chat.stopping.set(false);
+    chat.sending.set(false);
+    chat.retry.set(null);
+    chat.permission.set(null);
+    chat.permissionSending.set(false);
+    const list = timeline();
+    const cleaned = list.slice();
+    // 文字流结束不代表工具已返回；到整轮结算仍未收到结果的调用不能一直显示运行中。
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const message = list[i];
+      if (message.kind === "user") break;
+      if (message.kind !== "assistant") continue;
+      if (message.streaming && !message.blocks?.length) {
+        cleaned.splice(i, 1);
+        continue;
+      }
+      if (!message.streaming && !message.blocks?.some((b) => b.type === "tool" && b.done === false)) continue;
+      const blocks = message.blocks?.map((block) =>
+        block.type === "tool" && block.done === false ? { ...block, done: true, isError: true } : block,
+      );
+      cleaned[i] = { ...message, blocks, streaming: false };
+    }
+    if (cleaned.length !== list.length || cleaned.some((message, i) => message !== list[i])) timeline.set(cleaned);
+  }
+
+  /** 后台运行中的会话重新挂载后，结算时用磁盘上的完整历史替换增量拼接的时间线。 */
+  async function reloadSelectedHistory() {
+    if (view() !== "session" || chat.streaming() || chat.sending()) return;
+    const session = selectedSession();
+    if (!session) return;
+    const hasArchive = session.backend === "acp" && !!session.archivePath;
+    if (!session.filePath && !hasArchive) return;
+    const seq = historySeq;
+    const engineSeq = openSeq;
+    try {
+      const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined);
+      if (seq !== historySeq || engineSeq !== openSeq || selectedSessionId() !== session.id || chat.streaming() || chat.sending()) return;
+      timeline.set(res.items.map(toUiMessage));
+      historyStart.set(res.start ?? 0);
+      historyHasMore.set(res.hasMore);
+      historyStatus.set("ready");
+      historyError.set("");
+    } catch {
+      // 刷新失败时保留当前时间线，不打断界面。
     }
   }
 
@@ -2251,12 +2286,51 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
       if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
       if (res.commands && res.commands.length > 0 && chat.commands().length === 0) chat.commands.set(res.commands);
-      let settled = false;
+      let settledReattached = false;
       for (const ev of res.events) {
-        if (ev.kind === "settled") settled = true;
+        if (reattachedStreaming) {
+          if (ev.kind === "settled") {
+            reattachedStreaming = false;
+            settledReattached = true;
+            applyEvent(ev);
+            continue;
+          }
+          // 只关心仍需用户处理/状态类事件；半截文本与工具输出等结算后统一从历史刷新。
+          if (
+            ev.kind === "permission_request" ||
+            ev.kind === "permission_resolved" ||
+            ev.kind === "retry" ||
+            ev.kind === "stream_error" ||
+            ev.kind === "notice" ||
+            ev.kind === "thinking_changed"
+          ) {
+            applyEvent(ev);
+          }
+          continue;
+        }
         applyEvent(ev);
       }
       applyChatState(res.state);
+      const ended = !res.state.streaming && ["error", "stopped", "idle"].includes(res.state.status);
+      if (ended) {
+        const message = res.state.error || "会话连接已断开，请检查最后一条消息是否已送达";
+        const reload = reattachedStreaming || settledReattached;
+        finishTurn(true);
+        detachEngine();
+        chat.status.set("error");
+        chat.error.set(message);
+        if (reload) await reloadSelectedHistory();
+        return;
+      }
+      // 事件缓冲区可能已经滚过 settled。重新挂载时以快照为准，避免永久丢弃后续增量。
+      if (reattachedStreaming && !res.state.streaming && res.state.status === "ready") {
+        reattachedStreaming = false;
+        settledReattached = true;
+        finishTurn(false);
+      }
+      if (settledReattached) {
+        await reloadSelectedHistory();
+      }
     } catch {
       // 轮询失败不打断界面；下一次继续。
     } finally {
@@ -2711,7 +2785,6 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historySeq++;
     chat.error.set("");
     chat.stopping.set(false);
-    pendingUserText = null;
     return attachEngine(projectId, null);
   }
 
@@ -2735,7 +2808,6 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historyLoadingMore.set(false);
     chat.error.set("");
     chat.stopping.set(false);
-    pendingUserText = null;
 
     const owner = projects().find((item) => item.id === session.projectId);
     const ownerReady = !!owner && (owner.exists !== false || owner.kind === "chat");
@@ -2943,8 +3015,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     draft.set("");
     chat.sending.set(true);
     const localId = `local-${Date.now()}`;
+    const attempt = { localId, owner, original, confirmed: false };
     if (!compactMatch) {
-      pendingUserText = text;
+      pendingSend = attempt;
       timeline.set([...timeline(), { id: localId, kind: "user", text, timestamp: Date.now() }]);
     }
 
@@ -2952,11 +3025,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const opening = attachEngine(projectId, targetFile, targetAcp);
     const seq = openSeq;
     const restore = () => {
+      if (attempt.confirmed) return;
       drafts.restore(owner, original);
       if (seq !== openSeq) return;
       chat.sending.set(false);
       if (!compactMatch) {
-        pendingUserText = null;
+        pendingSend = null;
         timeline.set(timeline().filter((m) => m.id !== localId));
       }
     };
@@ -2976,7 +3050,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       }
     } catch (e) {
       restore();
-      if (seq === openSeq) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
+      if (seq === openSeq && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
     }
   }
 

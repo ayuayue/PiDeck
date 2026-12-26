@@ -53,6 +53,197 @@ function setup(overrides: Partial<PideckApi> = {}) {
   return { wb, select };
 }
 
+// 只放行一次真实轮询；每个用例结束时都卸载引擎，避免定时器串入后续测试。
+function controlledPoll() {
+  const started = deferred<void>();
+  const result = deferred<ChatPollResponse>();
+  return {
+    chatPoll: () => { started.resolve(); return result.promise; },
+    async deliver(response: Partial<ChatPollResponse>) {
+      await started.promise;
+      result.resolve({ ...emptyPoll, ...response });
+      await Promise.resolve();
+    },
+  };
+}
+
+const exited = { status: "error", streaming: false, error: "pi 进程已意外退出" };
+
+test("首次发送未收到回显就退出：恢复原稿，手动重发时重新打开引擎", async () => {
+  const poll = controlledPoll();
+  const sent: string[] = [];
+  let opens = 0;
+  const { wb, select } = setup({
+    chatPoll: poll.chatPoll,
+    chatOpen: async (_, file) => ({ ...emptyPoll, reused: false, engineId: ++opens, state: { ...ready, sessionFile: file } }),
+    chatSend: async (text) => { sent.push(text); return { ok: true }; },
+  });
+  try {
+    await select("a");
+    wb.draft.set("  重新发送\n");
+    await wb.send();
+    await poll.deliver({ state: exited, events: [{ kind: "notice", text: exited.error, tone: "danger" }] });
+    expect(wb.busy()).toBe(false);
+    expect(wb.draft()).toBe("  重新发送\n");
+    expect(wb.timeline().filter((item) => item.kind === "user").length).toBe(0);
+    expect(wb.timeline().filter((item) => item.text === exited.error).length).toBe(1);
+    expect(sent.length).toBe(1);
+    await wb.send();
+    expect(opens).toBe(2);
+    expect(sent.join(",")).toBe("重新发送,重新发送");
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("停止期间进程退出：保留部分回复，结束工具与重试状态，不重发已确认消息", async () => {
+  const poll = controlledPoll();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll, chatAbort: async () => ({ ok: true }) });
+  try {
+    await select("a");
+    wb.draft.set("问题");
+    await wb.send();
+    await wb.stop();
+    await poll.deliver({
+      state: { ...exited, retry: { attempt: 1, maxAttempts: 2, delayMs: 200, errorMessage: "重试" } },
+      events: [
+        { kind: "user_message", text: "问题", id: "user-1" },
+        { kind: "text_delta", delta: "半条回复" },
+        { kind: "tool_start", toolCallId: "t", toolName: "read" },
+      ],
+    });
+    expect(wb.busy()).toBe(false);
+    expect(wb.chat.retry()).toBe(null);
+    expect(wb.draft()).toBe("");
+    const answer = wb.timeline().find((item) => item.kind === "assistant");
+    expect(answer?.streaming).toBe(false);
+    const [text, tool] = answer?.blocks ?? [];
+    expect(text?.type === "text" && text.text).toBe("半条回复");
+    expect(tool?.type === "tool" && tool.done && tool.isError).toBe(true);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("ACP 最终工具结果覆盖短预览，保留已上报的耗时和失败状态", async () => {
+  const poll = controlledPoll();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll });
+  try {
+    await select("a");
+    await poll.deliver({ events: [
+      { kind: "assistant_start", id: "temp" },
+      { kind: "tool_update", toolCallId: "t", preview: "片段" },
+      { kind: "tool_end", toolCallId: "u", toolName: "read", preview: "找不到文件", durationMs: 35, isError: true },
+      { kind: "assistant_end", id: "a1", blocks: [
+        { type: "tool", id: "t", name: "bash", result: "片段和后续输出", done: true, isError: true, durationMs: 61 },
+        { type: "tool", id: "u", name: "read", args: { path: "a.txt" }, durationMs: null },
+      ] },
+    ] });
+    expect(wb.timeline()[0].id).toBe("a1");
+    expect(wb.timeline()[0].renderKey).toBe("temp");
+    const [first, second] = wb.timeline()[0].blocks ?? [];
+    expect(first.type === "tool" && first.result).toBe("片段和后续输出");
+    expect(first.type === "tool" && first.done && first.isError && first.durationMs).toBe(61);
+    expect(second.type === "tool" && second.done && second.isError && second.durationMs).toBe(35);
+    expect(second.type === "tool" && second.result).toBe("找不到文件");
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("pi 文字结束后工具仍在执行：退出时结束工具，保留输出和已完成的调用", async () => {
+  const poll = controlledPoll();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll });
+  try {
+    await select("a");
+    await poll.deliver({ state: exited, events: [
+      { kind: "assistant_start", id: "a1" },
+      { kind: "assistant_end", id: "a1", blocks: [
+        { type: "tool", id: "t", name: "bash" }, { type: "tool", id: "u", name: "read" },
+      ] },
+      { kind: "tool_start", toolCallId: "t", toolName: "bash" },
+      { kind: "tool_update", toolCallId: "t", preview: "部分输出" },
+      { kind: "tool_end", toolCallId: "u", toolName: "read", preview: "成功", durationMs: 12 },
+    ] });
+    const [first, second] = wb.timeline()[0].blocks ?? [];
+    expect(first.type === "tool" && first.done && first.isError).toBe(true);
+    expect(first.type === "tool" && first.result).toBe("部分输出");
+    expect(second.type === "tool" && !second.isError && second.durationMs).toBe(12);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("结束事件缺少输出或工具块时，不丢执行记录，也不写回上一轮同名调用", async () => {
+  const poll = controlledPoll();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll });
+  try {
+    await select("a");
+    await poll.deliver({ events: [
+      { kind: "assistant_end", id: "a1", blocks: [{ type: "tool", id: "t", name: "read", done: true, result: "旧输出" }] },
+      { kind: "user_message", id: "u2", text: "再查一次" },
+      { kind: "assistant_start", id: "a2" },
+      { kind: "tool_start", toolCallId: "t", toolName: "read", args: { path: "a.txt" } },
+      { kind: "tool_update", toolCallId: "t", preview: "新输出" },
+      { kind: "tool_end", toolCallId: "t", preview: "", durationMs: 9 },
+      { kind: "assistant_end", id: "a2", blocks: [{ type: "text", text: "已读" }] },
+    ] });
+    const tools = wb.timeline().flatMap((m) => m.blocks ?? []).filter((b) => b.type === "tool");
+    expect(tools.map((b) => b.result).join(",")).toBe("旧输出,新输出");
+    expect(tools[1].durationMs).toBe(9);
+    expect(tools[1].summary).toBe("a.txt");
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("重新挂载的会话丢失 settled 时仍补齐历史，后续增量不再被忽略", async () => {
+  const poll = controlledPoll();
+  const next = controlledPoll();
+  let calls = 0;
+  let reads = 0;
+  const { wb, select } = setup({
+    chatOpen: async (_, file) => ({ ...emptyPoll, reused: true, engineId: 1, state: { status: "streaming", streaming: true, sessionFile: file } }),
+    history: async () => ({
+      sessionId: "a", cwd: "", start: 0, hasMore: false, total: 1,
+      items: [{ id: "reply", kind: "assistant", blocks: [{ type: "text", text: ++reads === 1 ? "前半" : "完整回复" }] }],
+    }),
+    chatPoll: () => ++calls === 1 ? poll.chatPoll() : next.chatPoll(),
+  });
+  try {
+    await select("a");
+    await poll.deliver({ skipped: true, cursor: 20, state: ready });
+    await next.deliver({ cursor: 21, events: [{ kind: "text_delta", delta: "新回复" }], state: { status: "streaming", streaming: true } });
+    expect(reads).toBe(2);
+    const texts = wb.timeline().flatMap((item) => item.blocks ?? []).map((block) => block.type === "text" ? block.text : "");
+    expect(texts.join(",")).toBe("完整回复,新回复");
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("消息已回显后 RPC 才报错，不将已发送的原文放回草稿", async () => {
+  const poll = controlledPoll();
+  const send = deferred<{ ok: boolean }>();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll, chatSend: () => send.promise });
+  try {
+    await select("a");
+    wb.draft.set("已送达");
+    const done = wb.send();
+    await poll.deliver({
+      state: { status: "streaming", streaming: true },
+      events: [{ kind: "notice", text: "正在处理" }, { kind: "user_message", id: "confirmed", text: "已送达" }],
+    });
+    send.reject(new Error("请求超时"));
+    await done;
+    expect(wb.draft()).toBe("");
+    expect(wb.timeline().filter((m) => m.kind === "user").length).toBe(1);
+    expect(wb.timeline()[0].id).toBe("confirmed");
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("自动重试期间的 stream_error 不是进程退出", async () => {
+  const poll = controlledPoll();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll });
+  try {
+    await select("a");
+    await poll.deliver({
+      events: [{ kind: "stream_error", error: "暂时不可用" }],
+      state: { status: "streaming", streaming: true, retry: { attempt: 1, maxAttempts: 2, delayMs: 200, errorMessage: "重试" } },
+    });
+    expect(wb.busy()).toBe(true);
+    expect(wb.chat.retry()?.attempt).toBe(1);
+  } finally { wb.goHome(); }
+}, 3000);
+
 test("切换会话分别保留输入中的草稿", async () => {
   const { wb, select } = setup();
   await select("a");

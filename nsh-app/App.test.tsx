@@ -33,6 +33,26 @@ test("formats relative time, durations and path tails", () => {
   expect(tailPath("", 2)).toBe("");
 });
 
+test("流式工具切换正式消息 ID 后保持展开，可查看和复制预览以外的结果", async () => {
+  const app = await open("./testing/TimelinePreview.tsx", { width: 660, height: 820, platform: "windows" });
+  await app.press("运行命令");
+  await app.waitUntil(() => app.texts().includes("检查中"));
+  await app.press("label:finish");
+  await app.waitUntil(() => app.texts().includes("失败"));
+  expect(app.texts()).toContain("结果");
+  expect(app.texts()).toContain("123ms");
+  expect(app.texts()).not.toContain("运行中");
+  const hasLastLine = () => app.texts().some((text) => text.includes("诊断 15"));
+  expect(hasLastLine()).toBe(false);
+  await app.press("label:复制工具结果");
+  await app.waitUntil(() => !!app.clipboard()?.includes("诊断 15"));
+  expect(app.clipboard()).toBe(Array.from({ length: 15 }, (_, i) => `诊断 ${i + 1}`).join("\n"));
+  await app.press("label:展开工具结果");
+  await app.waitUntil(hasLastLine);
+  await app.press("label:收起工具结果");
+  await app.waitUntil(() => !hasLastLine());
+});
+
 test("shell renders workspace scopes, content search, groups and streams a reply", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1280,

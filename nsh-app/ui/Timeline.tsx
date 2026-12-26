@@ -77,18 +77,20 @@ function safeStringify(value: unknown, max = 1400): string {
   return text.length > max ? `${text.slice(0, max)}\n…` : text;
 }
 
-function summarizeResult(block: ToolBlock): string {
-  const raw = block.result ?? "";
-  if (!raw.trim()) return "";
-  const lines = raw.split(/\r?\n/);
-  const shown = lines.slice(0, 12).join("\n");
-  return lines.length > 12 ? `${shown}\n… 共 ${lines.length} 行` : shown;
-}
+const toolResultLabels = {
+  expand: "展开工具结果", collapse: "收起工具结果", less: "收起",
+  more: (count: number) => `展开全部 ${count} 行`,
+  copy: "复制工具结果", copied: "已复制工具结果",
+};
 
-function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
+function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
   const p = props.p;
   const block = props.block;
   const expanded = signal(false);
+  const showAll = signal(false);
+  const output = () => block().result ?? "";
+  const lines = computed(() => output().split(/\r?\n/));
+  const preview = () => showAll() || lines().length <= 12 ? output() : `${lines().slice(0, 12).join("\n")}\n…`;
   const meta = () => toolMeta(block().name);
   const done = () => block().done ?? true;
   const failed = () => !!block().isError;
@@ -101,6 +103,7 @@ function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
         role="button"
         accessible
         accessibilityLabel={`${meta().label} ${block().summary ?? ""}`}
+        accessibilityState={{ expanded: expanded() }}
         onPress={() => expanded.set(!expanded())}
         style={{
           minHeight: 28,
@@ -149,7 +152,7 @@ function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
         <If when={done() && failed()}>
           <Text style={{ fontSize: 11, lineHeight: 14, color: p.danger, flexShrink: 0 }}>失败</Text>
         </If>
-        <If when={done() && !failed() && (block().durationMs ?? 0) > 0}>
+        <If when={done() && (block().durationMs ?? 0) > 0}>
           <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
             {formatDuration(block().durationMs ?? 0)}
           </Text>
@@ -203,9 +206,35 @@ function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
               )}
             </If>
             <View style={{ gap: 3 }}>
-              <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
-                结果
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                  结果
+                </Text>
+                <If when={lines().length > 12}>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel={showAll() ? toolResultLabels.collapse : toolResultLabels.expand}
+                    accessibilityState={{ expanded: showAll() }}
+                    onPress={() => showAll.set(!showAll())}
+                    style={{ paddingHorizontal: 6, paddingVertical: 4, borderRadius: 6 }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                  >
+                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                      {showAll() ? toolResultLabels.less : toolResultLabels.more(lines().length)}
+                    </Text>
+                  </View>
+                </If>
+                <If when={!!output().trim()}>
+                  <MessageAction
+                    p={p}
+                    icon={Copy}
+                    label={toolResultLabels.copy}
+                    tipText={toolResultLabels.copy}
+                    onPress={() => void props.wb.copyText(output(), toolResultLabels.copied)}
+                  />
+                </If>
+              </View>
               <View
                 style={{
                   backgroundColor: p.paper,
@@ -224,7 +253,7 @@ function ToolRow(props: { p: Palette; block: () => ToolBlock }) {
                     color: failed() ? p.danger : p.slate,
                   }}
                 >
-                  {summarizeResult(block()) || (running() ? "等待工具返回…" : "（无输出）")}
+                  {output().trim() ? preview() : running() ? "等待工具返回…" : "（无输出）"}
                 </Text>
               </View>
             </View>
@@ -398,7 +427,7 @@ function BlockItem(props: {
             </View>
           }
         >
-          {() => <ToolRow p={p} block={() => props.block() as ToolBlock} />}
+          {() => <ToolRow wb={props.wb} p={p} block={() => props.block() as ToolBlock} />}
         </If>
       }
     >
@@ -860,7 +889,7 @@ export function Timeline(props: {
               }
             >
               {() => (
-                <Each of={wb.timeline()} key={(message) => message.id}>
+                <Each of={wb.timeline()} key={(message) => message.renderKey ?? message.id}>
                   {(message, index) => (
                     <View
                       onLayout={(e) => {
