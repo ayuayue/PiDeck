@@ -37,6 +37,42 @@ for (const useNativeTitleBar of [true, false]) {
 	test.describe(useNativeTitleBar ? "native title bar" : "custom title bar", () => {
 		test.use({ seedSettings: { useNativeTitleBar, navigationMode: "tabs" } });
 
+		test("layout: drawer tabs stay reachable when the rail narrows and expands", async ({ window }) => {
+			await openFirstSession(window);
+			await window.locator(".header-drawer-toggle").first().click();
+			const drawer = window.locator(".detail-drawer");
+			const resize = (width: number) => drawer.evaluate((element, px) => (element.style.width = `${px}px`), width);
+			const add = window.getByTestId("drawer-rail-add");
+			const menu = window.getByTestId("drawer-rail-overflow");
+			const files = window.getByTestId("drawer-rail-files");
+			const overview = window.getByTestId("drawer-rail-overview");
+			await resize(320);
+			await window.getByTestId("drawer-launcher-files").click();
+			await add.click();
+			await window.getByTestId("drawer-launcher-overview").click();
+			await files.click();
+			await expect(files).toHaveAttribute("aria-selected", "true");
+			await expect(files.locator(".truncate")).toBeInViewport({ ratio: 1 });
+			await expect(window.getByTestId("drawer-rail-close-files")).toBeInViewport({ ratio: 1 });
+			await expect(overview).toBeInViewport({ ratio: 1 });
+			await expect(menu).toHaveCount(0);
+
+			await resize(240);
+			await expect(add).toBeInViewport({ ratio: 1 });
+			if (!useNativeTitleBar && process.platform !== "darwin") {
+				await menu.click();
+				await window.getByRole("menuitem", { name: /概要/ }).click();
+			} else {
+				await overview.click();
+			}
+			await resize(320);
+			await expect(overview).toHaveAttribute("aria-selected", "true");
+			await expect(menu).toHaveCount(0);
+			await window.getByTestId("drawer-rail-close-overview").click();
+			await expect(overview).toHaveCount(0);
+			await expect(files).toBeInViewport({ ratio: 1 });
+		});
+
 		test("layout: toolbar rows stay full height regardless of the drag region", async ({ window }) => {
 			await openFirstSession(window);
 			await window.locator(".header-drawer-toggle").first().click();

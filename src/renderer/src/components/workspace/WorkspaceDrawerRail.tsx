@@ -29,6 +29,7 @@ export type WorkspaceDrawerTabItem = {
 
 /**
  * Unified right-sidebar multi-tab bar (Scheme C):
+ * - Very narrow rails use the menu alone or show the active icon and close button.
  * - In narrow rails, only the active tab expands its short label + `×`; inactive tabs
  *   collapse to crisp 28×28 icon pills with full tooltips and middle-click close.
  * - In wide rails, every tab expands its short label + `×`.
@@ -42,9 +43,17 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 	const [overflowing, setOverflowing] = useState(false);
 	const railRef = useRef<HTMLDivElement>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
+	const menuRef = useRef<HTMLButtonElement>(null);
 
 	const activeTabId = props.tabs.find((tab) => tab.active)?.id ?? null;
 	const isWide = isWideDrawerTabStrip(railWidth);
+	// 紧凑布局下，内边距和加号占 36px，菜单占 32px，图标与关闭钮连同留白需要 50px。
+	const menuOnly = railWidth < 118;
+	const compact = railWidth < 180;
+	// 双标签时只让选中项收窄，给另一个图标留足空间，避免再挤入溢出菜单。
+	const paired = !isWide && props.tabs.length === 2;
+	const iconsOnly = compact && (props.tabs.length > 2 || (paired && railWidth < 136));
+	const showTabs = props.tabs.length > 0 && !menuOnly;
 
 	// Measure the tab rail container itself (excludes Windows/native titlebar controls).
 	useLayoutEffect(() => {
@@ -65,13 +74,18 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 			setOverflowing(false);
 			return;
 		}
-		const check = () => setOverflowing(el.scrollWidth > el.clientWidth + 1);
+		const check = () => {
+			// 按隐藏菜单后能放下多少标签来判断，避免菜单挤占的宽度让它无法消失。
+			const menu = menuRef.current;
+			const reclaimed = menu ? menu.getBoundingClientRect().right - el.getBoundingClientRect().right : 0;
+			setOverflowing(el.scrollWidth > el.clientWidth + reclaimed + 1);
+		};
 		check();
 		if (typeof ResizeObserver === "undefined") return;
 		const observer = new ResizeObserver(check);
 		observer.observe(el);
 		return () => observer.disconnect();
-	}, [props.tabs, isWide, activeTabId]);
+	}, [props.tabs, isWide, compact, showTabs]);
 
 	// Always keep the active tab scrolled inside the visible strip area.
 	useLayoutEffect(() => {
@@ -82,9 +96,8 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 		const cRect = container.getBoundingClientRect();
 		const tRect = target.getBoundingClientRect();
 		if (tRect.left >= cRect.left - 1 && tRect.right <= cRect.right + 1) return;
-		const left = target.offsetLeft - (container.clientWidth - target.offsetWidth) / 2;
-		container.scrollLeft = Math.max(0, left);
-	}, [activeTabId, props.tabs.length, isWide]);
+		container.scrollLeft += tRect.left < cRect.left ? tRect.left - cRect.left : tRect.right - cRect.right;
+	}, [activeTabId, props.tabs.length, railWidth, overflowing]);
 
 	// Convert vertical wheel scrolling to horizontal scrolling when tabs overflow.
 	const handleWheel = useCallback((event: WheelEvent) => {
@@ -105,12 +118,12 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 		if (!el) return;
 		el.addEventListener("wheel", handleWheel, { passive: false });
 		return () => el.removeEventListener("wheel", handleWheel);
-	}, [handleWheel]);
+	}, [handleWheel, showTabs]);
 
 	const tabStopId = props.tabs.find((tab) => tab.id === focusedId)?.id ?? activeTabId ?? props.tabs[0]?.id;
 
 	return (
-		<div ref={railRef} className="drawer-activity-rail flex h-full min-w-0 flex-1 items-center gap-1 pr-2 pl-1">
+		<div ref={railRef} className={cn("drawer-activity-rail flex h-full min-w-0 flex-1 items-center", menuOnly ? "gap-0.5" : compact ? "gap-1 px-0.5" : "gap-1 pr-2 pl-1")}>
 			{/* Native-titlebar fallback close button: hidden under custom titlebar where .drawer-titlebar-close takes over. */}
 			{props.onClose ? (
 				<span className="flex shrink-0 items-center pl-2 workspace-titlebar:hidden">
@@ -121,7 +134,7 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 				</span>
 			) : null}
 
-			{props.tabs.length > 0 ? (
+			{showTabs ? (
 				<div
 					ref={scrollRef}
 					role="tablist"
@@ -133,6 +146,7 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 				>
 					{props.tabs.map((tab) => {
 						const expanded = isWide || tab.active;
+						const hideLabel = iconsOnly && Boolean(tab.icon);
 						return (
 							<div
 								key={tab.id}
@@ -146,7 +160,9 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 								data-collapsed={!expanded || undefined}
 								className={cn(
 									"drawer-activity-rail-button group relative flex h-7 shrink-0 cursor-pointer select-none items-center rounded-md border border-transparent text-[length:var(--font-size-tab)] leading-(--line-height-tab) [-webkit-app-region:no-drag] transition-[color,background-color,border-color] duration-fast",
-									expanded ? "w-fit max-w-[116px] px-2" : "w-7 justify-center px-0",
+									expanded ? "w-fit" : "w-7 justify-center px-0",
+									expanded && (compact ? "px-1" : "px-2"),
+									expanded && (paired ? "min-w-0 max-w-[116px] shrink" : "max-w-[min(116px,100%)]"),
 									TAB_KEYBOARD_FOCUS_CLASS,
 									tab.active ? "active font-medium text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
 								)}
@@ -174,7 +190,7 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 									});
 								}}
 							>
-								<span className={cn("relative z-10 flex min-w-0 items-center", expanded ? "flex-1 gap-1.5" : "justify-center")}>
+								<span className={cn("relative z-10 flex min-w-0 items-center", expanded ? "flex-1" : "justify-center", expanded && (compact ? "gap-0.5" : "gap-1.5"))}>
 									{tab.icon ? (
 										<span className="flex shrink-0 items-center" aria-hidden="true">
 											{tab.icon}
@@ -182,7 +198,7 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 									) : null}
 									{expanded ? (
 										<>
-											<span className={cn("min-w-0 flex-1 truncate", tab.active ? "font-medium" : "font-normal")}>{tab.label}</span>
+											{!hideLabel && <span className={cn("min-w-0 flex-1 truncate", tab.active ? "font-medium" : "font-normal")}>{tab.label}</span>}
 											{tab.canClose && tab.onClose ? (
 												<button
 													type="button"
@@ -214,11 +230,20 @@ export function WorkspaceDrawerRail(props: { tabs: readonly WorkspaceDrawerTabIt
 				</div>
 			) : null}
 
-			{overflowing && props.tabs.length > 0 ? (
+			{(menuOnly || overflowing) && props.tabs.length > 0 ? (
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<Button type="button" variant="ghost" size="sm" data-testid="drawer-rail-overflow" className="h-7 shrink-0 gap-0.5 rounded-md px-1.5 text-xs text-muted-foreground [-webkit-app-region:no-drag] hover:text-foreground" title={t("drawer.openTabsMenu")} aria-label={t("drawer.openTabsMenu")}>
-							<span className="font-mono tabular-nums">{props.tabs.length}</span>
+						<Button
+							ref={menuRef}
+							type="button"
+							variant="ghost"
+							size="icon"
+							data-testid="drawer-rail-overflow"
+							className={cn("h-7 shrink-0 gap-0.5 rounded-md text-xs text-muted-foreground [-webkit-app-region:no-drag] hover:text-foreground", compact ? "w-7" : "w-auto px-1.5")}
+							title={t("drawer.openTabsMenu")}
+							aria-label={t("drawer.openTabsMenu")}
+						>
+							{!compact && <span className="font-mono tabular-nums">{props.tabs.length}</span>}
 							<ChevronDown size={12} aria-hidden="true" />
 						</Button>
 					</DropdownMenuTrigger>
