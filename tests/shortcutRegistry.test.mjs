@@ -263,7 +263,7 @@ test("平台默认键列表完整（覆盖表之外不丢键）", () => {
 		// macOS 的 ⌘Tab 被系统应用切换器占用，跟随 Chromium 系惯例用 Control+Tab
 		cycleSessionTabs: "Ctrl+Tab",
 		cycleSessionTabsReverse: "Ctrl+Shift+Tab",
-		// 主窗口无原生菜单，⌘W 不会被 Chromium 关窗，可安全接管为关标签页
+		// 菜单不注册关闭窗口项，⌘W 由会话标签处理。
 		closeSessionTab: "Cmd+W",
 		toggleSidebar: "Cmd+B",
 		zoomIn: "Cmd+=",

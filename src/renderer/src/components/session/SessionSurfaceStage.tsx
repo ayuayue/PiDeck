@@ -2,6 +2,7 @@ import { CircleArrowDown } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
+import { REVEAL_TIMELINE_ENTRY_EVENT } from "../../hooks/timeline/timelineRevealChannel";
 import type { SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import type { SessionMessageTimelineProps } from "./SessionMessageTimeline";
 import { SessionMessageTimeline } from "./SessionMessageTimeline";
@@ -52,7 +53,11 @@ export function SessionSurfaceStage(props: {
 		},
 		[timelineRef],
 	);
-	const outlineViewport = useMemo(() => ({ current: viewport }), [viewport]);
+	// Never give the legacy position writer a reference to a flat viewport.
+	const flat = sessionTimeline.flatTimelineRef;
+	const [flatViewport, attachFlatViewport] = useState<HTMLDivElement | null>(null);
+	const [flatFollowing, reportFlatFollow] = useState(true);
+	const outlineViewport = useMemo(() => ({ current: flatViewport ?? viewport }), [flatViewport, viewport]);
 	// Assistant streaming rebuilds the derived array; equal user checkpoints should not rerender the rail.
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
 	const outlineItems = useAtomValue(outlineItemsAtom);
@@ -82,12 +87,14 @@ export function SessionSurfaceStage(props: {
 	const pendingRailJump = useCallback(
 		(id: string) => {
 			const target = isPendingRailItemId(id) ? pendingEntryIdOf(id) : id;
-			if (target) sessionTimeline.jumpToMessage(target);
+			if (!target) return;
+			if (!flat.current) sessionTimeline.jumpToMessage(target);
+			else window.dispatchEvent(new CustomEvent(REVEAL_TIMELINE_ENTRY_EVENT, { detail: { sessionId, entryId: target } }));
 		},
-		[sessionTimeline],
+		[sessionId, sessionTimeline],
 	);
 	const mutationKind = useAtomValue(sessionHistoryMutationOverlayBySessionIdAtomFamily(sessionId));
-	const showScrollToBottom = sessionTimeline.showScrollToBottom;
+	const showScrollToBottom = flatViewport ? !flatFollowing : sessionTimeline.showScrollToBottom;
 	// 热重载（扩展/技能）不重启进程、也不改会话文件，但它会重建扩展运行时；
 	// 只转小按钮时用户看不出会话侧有任何变化，所以同样落一层「正在重载」遮罩。
 	const liveOverlayVisible = isRestarting || isReloading || Boolean(mutationKind);
@@ -130,15 +137,15 @@ export function SessionSurfaceStage(props: {
 				directoryKey={directory.length ? sessionId : undefined}
 				className="session-outline-pane"
 				timelineRef={outlineViewport}
-				onTimelineWheel={sessionTimeline.scrollTimelineBy}
+				onTimelineWheel={flatViewport ? (delta) => flat.current?.wheelBy(delta) : sessionTimeline.scrollTimelineBy}
 				items={railItems}
 				onJump={pendingRailJump}
 			/>
 			<ReadingSession value={sessionId}>
-				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
+				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} readingViewport={outlineViewport} viewportRef={attachViewport} flatRef={flat} onFlatViewport={attachFlatViewport} onFlatFollowing={reportFlatFollow} />
 			</ReadingSession>
 
-			{sessionTimeline.showScrollToBottom && (
+			{showScrollToBottom && (
 				// 右下角小圆形按钮，跟随消息列/输入框列宽（chatContentWidthStyle 同一基准），
 				// 不贴面板最右：输入框宽度可设比例，按钮右缘必须与内容列右缘对齐。
 				// 外层 pointer-events-none 不影响时间线交互；按钮自身恢复接收点击。
@@ -153,7 +160,7 @@ export function SessionSurfaceStage(props: {
 							// 浮动提问卡压住列底中线时由 FloatingAskLayer 下发抬高量，按钮停在卡片上方而不是被盖住。
 							style={{ bottom: "calc(0.375rem + var(--ask-float-scroll-lift, 0px))" }}
 							className="pointer-events-auto absolute left-1/2 size-8 -translate-x-1/2 border border-border-strong bg-bg-panel text-text-secondary shadow-md backdrop-blur-sm animate-in fade-in-0 zoom-in-90 slide-in-from-bottom-2 transition-[background-color,color,border-color,box-shadow,transform] duration-fast ease-out-quint hover:-translate-y-0.5 hover:border-accent hover:bg-bg-hover hover:text-foreground active:translate-y-0 active:scale-95"
-							onClick={sessionTimeline.scrollToBottom}
+							onClick={flatViewport ? () => flat.current?.followLatest() : sessionTimeline.scrollToBottom}
 							title={t("app.scrollToBottom")}
 							aria-label={t("app.scrollToBottom")}
 						>

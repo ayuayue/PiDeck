@@ -54,7 +54,7 @@ async function startTools(window: Page, prompt: string, count: number) {
 	// 虚拟列表只挂可见行；按工具序号而非 DOM 总数等待流式进度。
 	await expect(
 		window
-			.locator(".message-timeline:not([inert] *) .tool-card")
+			.locator("[data-flat-timeline-viewport]:not([inert] *) [data-runtime-tool]")
 			.filter({ hasText: "echo step-" + (count - 1) })
 			.first(),
 	).toBeAttached({ timeout: 20000 });
@@ -71,25 +71,20 @@ async function scrollMetrics(window: Page) {
 	});
 }
 
-test("运行中的组体限高且滚动条隐藏，整条会话只有组体这一条内层滚轮", async ({ app, window }) => {
+test("运行中的工具组由唯一会话视口滚动，虚拟行不再创建内层纵向滚轮", async ({ app, window }) => {
 	test.setTimeout(90_000);
 	await openRunningProject(app, window);
 	await openSeeded(window, "Running A");
 	await startTools(window, "SLOW TOOLMANY 40 running-scrollbar", 20);
-	const styles = await window
-		.locator("[data-process-group-scroller]")
-		.first()
-		.evaluate((element) => {
-			const style = getComputedStyle(element);
-			return { scrollbarWidth: style.scrollbarWidth, overflowY: style.overflowY, maxHeight: Number.parseFloat(style.maxHeight), overscrollY: style.overscrollBehaviorY };
-		});
-	// 限高 ≈ min(640px, 60vh) ≈ 22 行；滚动条隐藏；不写 contain（到边把滚轮交还会话）。
-	expect(styles.overflowY).toBe("auto");
-	expect(styles.scrollbarWidth).toBe("none");
-	expect(styles.maxHeight).toBeGreaterThan(200);
-	expect(styles.maxHeight).toBeLessThanOrEqual(640);
-	expect(styles.overscrollY).toBe("auto");
-	// 组内工具输出让位（不自转纵向滚轮）：会话里溢出的滚动容器只能是组体这一个。
+	const viewport = window.locator("[data-flat-timeline-viewport]:not([inert] *)");
+	await expect(viewport).toHaveCount(1);
+	await expect(viewport.locator("[data-process-group-scroller]")).toHaveCount(0);
+	await expect(viewport.locator("[data-runtime-tool]").last()).toBeInViewport();
+	const before = await viewport.evaluate((node) => node.scrollTop);
+	expect(before).toBeGreaterThan(0);
+	await viewport.hover({ position: { x: 100, y: 100 } });
+	await window.mouse.wheel(0, -80);
+	await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBeLessThan(before);
 	const nested = await window
 		.locator(".message-timeline:not([inert] *)")
 		.first()
@@ -99,9 +94,9 @@ test("运行中的组体限高且滚动条隐藏，整条会话只有组体这�
 					const style = getComputedStyle(child);
 					return /auto|scroll/.test(style.overflowY) && child.scrollHeight - child.clientHeight > 2;
 				})
-				.map((child) => child.hasAttribute("data-process-group-scroller")),
+				.map((child) => child.className),
 		);
-	expect(nested).toEqual([true]);
+	expect(nested).toEqual([]);
 });
 
 test("两个运行中工具会话切回时持续跟随，且不误显回底按钮", async ({ app, window }) => {
@@ -147,7 +142,14 @@ test("运行中工具尾部在历史阅读切回后保持锚点与回底入口",
 	// 自然高度的工具组继续增长时，引擎会按仍在跟随的状态把程序定位带回尾部。
 	const timeline = window.locator(".message-timeline:not([inert] *)");
 	await timeline.hover({ position: { x: 100, y: 100 } });
-	await window.mouse.wheel(0, -200);
+	await window.mouse.wheel(0, -120);
+	// 工具行不再挤在定高组体里，先用滚轮把目标读入挂载窗口。
+	const target = timeline.locator("article.user-turn", { hasText: "running-anchor-seven" });
+	for (let step = 0; step < 15 && !(await target.count()); step++) {
+		await window.mouse.wheel(0, -180);
+		await window.waitForTimeout(65);
+	}
+	await expect(target).toBeAttached();
 	await expect(window.locator("[data-scroll-to-bottom]:not([inert] *)")).toBeVisible();
 	const readOffset = () =>
 		window.evaluate(() => {

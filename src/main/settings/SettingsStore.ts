@@ -267,8 +267,7 @@ Gitmoji 对应关系：
 	linkOpenMode: "external",
 	workspaceContentOpenMode: "split",
 	contentMaxWidth: 1800,
-	// 内容区宽度默认 80%：轻微留白兼顾阅读舒适（1826px 面板 → 内容 1461px）；
-	// 分屏窄栏时由容器查询自动收敛，详见 foundation.css --chat-content-pct。
+	// 聊天内容宽度按当前栏的可用宽度计算，边距由 chatContentWidthStyle 统一限制。
 	chatContentWidthPct: 80,
 	// 会话状态默认显示在输入框上方折叠条（另一选项：右侧边栏下半区）
 	sessionStatusPlacement: "composer",
@@ -742,7 +741,7 @@ export class SettingsStore {
 			this.settings.enhanceSystemPrompt = sanitizeEnhanceSystemPrompt(parsed.enhanceSystemPrompt) ?? null;
 			// 输入预测只有显式 false 才关闭：老设置缺字段按默认开启处理。
 			this.settings.promptSuggestionEnabled = parsed.promptSuggestionEnabled !== false;
-			// 发送后回底同规则：老 settings.json 缺字段 = 开启（保持现有行为，零迁移）。
+			this.settings.showNativeMenu = parsed.showNativeMenu === true;
 			this.settings.scrollToLatestOnSend = parsed.scrollToLatestOnSend !== false;
 			// 预测模型与增强模型同形态：脏值（缺字段/非字符串）一律回落 null = 跟随会话模型。
 			this.settings.promptSuggestionModel = normalizeEnhanceModel(this.settings.promptSuggestionModel);
@@ -1212,10 +1211,8 @@ export class SettingsStore {
 		if ("promptSuggestionEnabled" in safePatch && typeof safePatch.promptSuggestionEnabled !== "boolean") {
 			delete safePatch.promptSuggestionEnabled;
 		}
-		// 发送后回底开关同规则：只认布尔，脏值不落盘（缺失 = 保持当前值）。
-		if ("scrollToLatestOnSend" in safePatch && typeof safePatch.scrollToLatestOnSend !== "boolean") {
-			delete safePatch.scrollToLatestOnSend;
-		}
+		// 缺失或非法值保持原开关，不把字符串当成布尔值。
+		for (const key of ["showNativeMenu", "scrollToLatestOnSend"] as const) if (typeof safePatch[key] !== "boolean") delete safePatch[key];
 		// 外网访问族（Lite 开关 / EasyTier / 自定义公网地址）的门禁规则见 webRemoteSettingsSanitize。
 		sanitizeWebRemoteSettingsPatch(safePatch);
 		// 自定义增强模板来自渲染层，入参不可信；归一规则与读盘同源（shared/enhanceSystemPrompt）。
@@ -1290,8 +1287,8 @@ export class SettingsStore {
 	}
 
 	applyMenu() {
-		// 菜单属于 Electron 外壳设置，不影响 pi agent；默认隐藏以获得更接近独立工具的观感。
-		Menu.setApplicationMenu(null);
+		// 不注册关闭窗口的菜单项，Cmd/Ctrl+W 仍由会话标签处理。
+		Menu.setApplicationMenu(this.settings.showNativeMenu === true ? Menu.buildFromTemplate(process.platform === "darwin" ? [{ role: "appMenu" }, { role: "editMenu" }] : [{ role: "editMenu" }]) : null);
 	}
 
 	createWindowOptions() {
@@ -1371,7 +1368,7 @@ export class SettingsStore {
 		if (next !== this.settings) {
 			await this.writeAtomic(next);
 			this.settings = next;
-			this.applyMenu();
+			if (previous.showNativeMenu !== next.showNativeMenu) this.applyMenu();
 			// 审计只记已提交的键，代理 URL 等值不进日志。
 			void getAppLogger()?.info("settings", "Settings updated", { keys: Object.keys(safePatch) });
 		}

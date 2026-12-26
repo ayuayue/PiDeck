@@ -59,7 +59,7 @@ export interface AppShellProps {
 
 	chatPaneRef: React.RefObject<HTMLElement | null>;
 	terminalRowHeight: number;
-	/** 聊天内容区占面板百分比（60–100），注入 --chat-content-pct-set，由 CSS 容器查询自适应分屏 */
+	/** 传递面板宽度百分比（60–100），各栏内的 chatContentWidthStyle 负责居中和安全边距。 */
 	chatContentWidthPct: number;
 	/** 工作台内容区宽度（文件/Diff 分屏时 >0）：右缘刻度轴需右移该宽度贴到消息区右缘 */
 	outlineContentOffset: number;

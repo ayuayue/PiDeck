@@ -13,11 +13,11 @@ import { useMessageContextMenu, type MessageContextMenuState } from "../../../ho
 import { planMessageContextMenuCopyKinds, type MessageContextMenuCopyKind } from "./messageContextMenuPolicy";
 
 /** 右键只更新菜单。消息列表作为 children 原样复用，避免重新计算虚拟行。 */
-export function MessageMenuBoundary({ children, ...options }: Parameters<typeof useMessageContextMenu>[0] & { children: ReactNode }) {
+export function MessageMenuBoundary({ children, flat, ...options }: Parameters<typeof useMessageContextMenu>[0] & { children: ReactNode; flat?: boolean }) {
 	const menu = useMessageContextMenu(options);
 	return (
 		<>
-			<div className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast" onContextMenu={menu.handleContextMenu}>
+			<div className={flat ? "contents" : "message-list min-w-0 w-full mx-auto transition-opacity duration-fast"} onContextMenu={menu.handleContextMenu}>
 				{children}
 			</div>
 			<MessageContextMenu state={menu.state} onCopy={menu.copy} onSelectAll={menu.selectAll} onFavorite={menu.favorite} onClose={menu.close} />
