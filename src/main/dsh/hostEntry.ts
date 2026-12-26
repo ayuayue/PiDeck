@@ -16,7 +16,7 @@
  * 注意：本文件被 electron-vite 主进程构建打包（rollup 多入口），产物为 CJS；
  * @deepseek-ai/* 全部 externalize，运行时动态 import() 加载（与 DshHost 一致）。
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -70,7 +70,12 @@ async function main(): Promise<void> {
 	const args = parseArgv(process.argv.slice(2));
 	const dshHome = args["dsh-home"];
 	const configDir = args["dsh-config"];
-	const nodeModulesUrl = args["dsh-node-modules"];
+	const runtimeUrl = args["dsh-node-modules"];
+	// Windows TEMP may use an 8.3 alias. Cordis and preset plugins must resolve
+	// dsh-scope to one ESM URL: two copies create different Symbol("dsh.scope")
+	// keys. Canonicalize before the first require/import, not after host boot.
+	const runtimePath = runtimeUrl && fileURLToPath(runtimeUrl);
+	const nodeModulesUrl = runtimePath && process.platform === "win32" && !/[\\/]app\.asar[\\/]/i.test(runtimePath) ? pathToFileURL(realpathSync.native(runtimePath) + "/").href : runtimeUrl;
 	if (!dshHome || !configDir || !nodeModulesUrl) {
 		console.error("[dsh-host-entry] missing required args", { dshHome, configDir, nodeModulesUrl });
 		process.exit(1);
