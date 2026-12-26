@@ -315,7 +315,7 @@ test("默认单视口：重开只重置所收起分支，工具计数和正文�
 	const outer = timeline.locator("[data-stored-execution]");
 	const group = timeline.locator('[data-stored-timeline-row="group"] button').first();
 	const member = timeline.locator('[data-stored-timeline-row="header"] button').first();
-	await expect(outer).toContainText(shortCount + "个工具调用");
+	await expect(outer).toContainText(shortCount + " 次工具调用");
 	await outer.click();
 	await expect(group).toHaveAttribute("aria-expanded", "false");
 	await group.click();
@@ -331,7 +331,7 @@ test("默认单视口：重开只重置所收起分支，工具计数和正文�
 			await group.click();
 		}
 		await expect(member).toHaveAttribute("aria-expanded", "false");
-		await expect(outer).toContainText(shortCount + "个工具调用");
+		await expect(outer).toContainText(shortCount + " 次工具调用");
 	}
 	await expect(timeline.locator("[data-process-group-scroller]")).toHaveCount(0);
 	await expect(timeline).toContainText("process end");

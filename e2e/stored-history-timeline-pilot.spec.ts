@@ -132,7 +132,7 @@ test.describe("live history after compaction", () => {
 		await expect(busy).toBeVisible();
 		await expect.poll(size).toBeGreaterThan(initial);
 		await window.evaluate(() => globalThis.dispatchEvent(new CustomEvent("pideck:reveal-timeline-entry", { detail: { entryId: "result-0" } })));
-		const execution = viewport.locator("[data-stored-execution]").filter({ hasText: "60个工具调用" });
+		const execution = viewport.locator("[data-stored-execution]").filter({ hasText: "60 次工具调用" });
 		await expect(execution).toBeInViewport();
 		await execution.click();
 		await viewport.locator('[data-stored-timeline-row="group"] button').first().click();

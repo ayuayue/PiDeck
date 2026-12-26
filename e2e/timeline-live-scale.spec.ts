@@ -89,7 +89,7 @@ for (const active of [false, true]) {
 		await expect(viewport.getByText("Scale question " + dense, { exact: true })).toBeInViewport({ timeout: 25_000 });
 		const execution = viewport
 			.locator("[data-stored-execution]")
-			.filter({ hasText: calls + "个工具调用" })
+			.filter({ hasText: calls + " 次工具调用" })
 			.first();
 		await expect(execution).toBeVisible();
 		const begin = statSync(file).size;

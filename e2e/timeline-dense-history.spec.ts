@@ -74,7 +74,7 @@ test("a 35 MB two-turn session pages forward without jumping to the latest turn"
 	await expect(newer).toBeEnabled();
 	// Both completed replies own 120 tool results, even when the page only
 	// retained a fragment. This is a real wheel event, not a scrollTop write.
-	const snapshotToolLabels = () => timeline.getByRole("button", { name: /执行过程/ }).evaluateAll((buttons) => buttons.map((button) => button.textContent?.match(/(\d+)个工具调用/)?.[1]).filter(Boolean));
+	const snapshotToolLabels = () => timeline.getByRole("button", { name: /执行过程/ }).evaluateAll((buttons) => buttons.map((button) => button.textContent?.match(/(\d+)\s*次工具调用/)?.[1]).filter(Boolean));
 	for (const delta of [12, -12, 7, -7, 21, -21, 9, -9]) {
 		await window.mouse.wheel(0, delta);
 		await timeline.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
