@@ -159,6 +159,11 @@ export function buildTurnDisplay(
 	return items;
 }
 
+/** message_start 只创建挂载点。占位行被真实行替换后，继续等首段可见内容。 */
+export function shouldShowReplyLoading(items: readonly TurnDisplayItem[], running: boolean, liveInterimId?: string): boolean {
+	return running && !liveInterimId && items.every((item) => item.kind === "interim-answer" && !item.message.images?.length && !item.message.meta?.imageGen && !cleanAnswerText(item.message.text));
+}
+
 /** 本轮是否存在「可折叠」内容（思考/工具/有文本的中间回答之一），决定是否渲染汇总按钮。 */
 export function hasFoldableContent(items: TurnDisplayItem[]): boolean {
 	return items.some((item) => {

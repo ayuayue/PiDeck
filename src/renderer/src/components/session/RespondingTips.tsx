@@ -1,53 +1,36 @@
 import { Lightbulb } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAtomValue } from "jotai";
 import { formatAccelerator, resolveShortcutBindings } from "../../../../shared/shortcuts";
 import { useShortcutBindings } from "../../hooks/useShortcutBindings";
 import { t } from "../../i18n";
 import { respondingTipsHiddenAtom } from "../../atoms";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
 import { SESSION_FEATURE_TIPS } from "./sessionFeatureTips";
 
-/** 每条提示的停留时长：状态条自身 1.8s 轮一句，提示必须明显更慢，否则两处文字同时跳会很吵。 */
-const TIP_INTERVAL_MS = 7000;
-
-/**
- * 流式响应状态条下方的功能提示轮播（内容见 sessionFeatureTips.ts）。
- *
- * 视觉：跟状态同行、顺排在事实之后；一个灯泡图标 + 一行更淡的小字，不做卡片、
- * 不加背景、不画分隔线——去掉和状态事实同规格的竖线，靠更低的对比度退成轻旁注，
- * 既不挤成「第四个状态事实」，也不额外占一行高度，更不悬空在右侧。
- * 限宽 + 截断：提示是单行 nowrap 的旁注，窄窗口下宁可截断也不能把消息流撑宽。
- *
- * 可在设置 → 外观 → 功能模块里关掉（默认显示）：该开关只停提示本身，不影响提示里
- * 提到的任何功能，与其他「隐藏模块」一致。
- */
+/** 只在悬停或聚焦时展示提示，关闭后再换下一条，阅读中不轮播。 */
 export function RespondingTips() {
 	const hidden = useAtomValue(respondingTipsHiddenAtom);
 	const { bindings, platform } = useShortcutBindings();
-	// 随机起点：短回复往往撑不过一轮轮播，固定从第一条开始等于只有第一条有曝光
 	const [index, setIndex] = useState(() => Math.floor(Math.random() * SESSION_FEATURE_TIPS.length));
-
-	useEffect(() => {
-		const timer = window.setInterval(() => setIndex((current) => (current + 1) % SESSION_FEATURE_TIPS.length), TIP_INTERVAL_MS);
-		return () => window.clearInterval(timer);
-	}, []);
-
-	// 提前返回必须放在全部 hook 之后：开关在响应过程中被改时，hook 数量变化会直接抛
-	// 「Rendered fewer hooks than expected」
 	if (hidden) return null;
 
-	const tip = SESSION_FEATURE_TIPS[index % SESSION_FEATURE_TIPS.length];
-	// 设置未到手时用平台默认键位兜底：带 {shortcut} 的文案不能空着，否则会露出占位符
+	const tip = SESSION_FEATURE_TIPS[index];
 	const shortcutTable = bindings ?? resolveShortcutBindings(undefined, platform);
 	const shortcut = tip.shortcutId ? formatAccelerator(shortcutTable[tip.shortcutId], platform) : undefined;
 
 	return (
-		<span className="responding-tips flex min-w-0 items-center gap-1 text-micro text-muted-foreground/70">
-			<Lightbulb className="size-3 shrink-0 opacity-60" aria-hidden="true" />
-			{/* key=index 让新提示重新挂载，触发一次淡入；motion-safe 保证「减少动态效果」下不闪 */}
-			<span key={index} className="max-w-[min(30rem,100%)] truncate motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">
+		<Tooltip
+			onOpenChange={(open) => {
+				if (!open) setIndex((current) => (current + 1) % SESSION_FEATURE_TIPS.length);
+			}}
+		>
+			<TooltipTrigger type="button" aria-label={t("settings.modules.respondingTips")} className="ml-auto inline-flex h-6 w-7 shrink-0 cursor-help items-center justify-center rounded-sm text-text-tertiary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]">
+				<Lightbulb className="size-3.5" aria-hidden="true" />
+			</TooltipTrigger>
+			<TooltipContent side="top" sideOffset={4} className="max-w-xs">
 				{t(tip.textKey, shortcut ? { shortcut } : undefined)}
-			</span>
-		</span>
+			</TooltipContent>
+		</Tooltip>
 	);
 }

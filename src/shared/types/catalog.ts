@@ -3,7 +3,7 @@
  *
  * 目录文件是构建期从 @earendil-works/pi-ai 提取的静态 artifact（resources/），
  * 打包态只读，因此更新版写入 userData 覆盖层；运行时 piAiBuiltinCatalog
- * 按「覆盖层 → 内置」顺序消费，两层都过 manifest 校验。
+ * 采用通过 manifest 校验的较新目录，版本相同时优先覆盖层。
  */
 
 /** 某个目录来源的摘要（内置 resources 或 userData 覆盖层）。 */
@@ -46,7 +46,7 @@ export type CatalogUpdateResult =
 			skipped?: "already-latest" | "remote-behind";
 			/** updated=false 时远端源给出的版本，供 UI 说明「谁落后」 */
 			remoteVersion?: string | null;
-			/** updated=false 时当前生效版本（覆盖层优先，否则内置） */
+			/** updated=false 时当前生效版本（有效目录中的较新版本） */
 			localVersion?: string | null;
 	  }
 	| { ok: false; code: CatalogUpdateFailCode; message: string };

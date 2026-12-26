@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { sessionAtomsSource } from "./helpers/sessionAtomsSources.mjs";
 import test from "node:test";
+import { createStore } from "jotai";
 
 const scrollerSource = readFileSync("src/renderer/src/components/agents/message-scroller.tsx", "utf8");
 const engineSource = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
@@ -151,11 +152,26 @@ test("TurnRow liveInterimId requires an active text stream", () => {
 	assert.match(turnSource, /resolveLiveInterimId\(\{/);
 	const liveMountSource = readFileSync("src/renderer/src/components/session/timeline/liveMount.ts", "utf8");
 	assert.match(liveMountSource, /if \(!input\.liveTextActive\) return undefined;/);
-	// 派生 atom 输出 streaming 或 held 位（session 级单槽）
+	// 只有能渲染出正文的 streaming 或 held 槽才能接手。
 	const atomsSource = sessionAtomsSource;
 	assert.match(atomsSource, /liveTextStreamingBySessionAtom = atomFamily/);
 	assert.match(atomsSource, /liveTextActiveBySessionAtom = atomFamily/);
-	assert.match(atomsSource, /map\[sessionId\]\?\.streaming === true \|\| map\[sessionId\]\?\.held === true/);
+	const { streamingTextByIdAtom, liveTextActiveBySessionAtom } = loadTsCommonJs("src/renderer/src/atoms/session-timeline-atoms.ts");
+	const store = createStore();
+	const active = liveTextActiveBySessionAtom("session");
+	const changes = [];
+	const unsubscribe = store.sub(active, () => changes.push(store.get(active)));
+	const update = (content, streaming, held = false) => store.set(streamingTextByIdAtom, { session: { content, streaming, held } });
+	update(" ", true);
+	update("<thinking>hidden</thinking>", true);
+	assert.equal(store.get(active), false);
+	update("first", true);
+	update("first chunk", true);
+	update("first chunk", false, true);
+	assert.equal(store.get(active), true);
+	update("first chunk", false);
+	unsubscribe();
+	assert.deepEqual(changes, [true, false], "首字和移交各通知一次，正文增量和 held 交接不刷新整行");
 	// 会话移除时成对清理 family（防 atomFamily Map 泄漏）
 	assert.match(atomsSource, /liveTextStreamingBySessionAtom\.remove\(sessionId\)/);
 	assert.match(atomsSource, /liveTextActiveBySessionAtom\.remove\(sessionId\)/);
