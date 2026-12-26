@@ -25,6 +25,22 @@ test("real catalog cached resolver matches uncached results for provider, relay,
 	}
 });
 
+test("Kimi 3.2 Flash 连写、路径和显示名采用同一目录规格，不误配 K3 或其他变体", () => {
+	const lookup = (modelId, modelName) => resolveModelSpecFromCatalogs({ providerName: "relay", modelId, modelName }, index);
+	const canonical = lookup("kimi-k3.2-flash");
+	assert.match(canonical.matchedId, /kimi-k3\.2-flash$/i);
+	for (const id of ["kimi3.2flash", "Kimi 3.2 Flash", "relay/kimi-3.2-flash", "kimi-k3.2flash"]) {
+		const spec = lookup(id);
+		assert.equal(spec?.matchedId, canonical.matchedId, id);
+		assert.equal(spec.maxTokens, canonical.maxTokens);
+		assert.deepEqual(spec.thinkingLevelMap, canonical.thinkingLevelMap);
+	}
+	assert.equal(lookup("route-abc", "Kimi3.2Flash")?.matchedId, canonical.matchedId);
+	assert.equal(lookup("kimi3.2flash-vision"), null);
+	assert.equal(lookup("kimi3.2flashlight"), null);
+	assert.equal(lookup("kimi3.2pro"), null);
+});
+
 test("catalog object identity scopes cache and replacement index refreshes capabilities", () => {
 	const first = buildPiAiCatalogIndex([{ provider: "provider", id: "cache-check", contextWindow: 1000 }]);
 	const second = buildPiAiCatalogIndex([{ provider: "provider", id: "cache-check", contextWindow: 2000 }]);

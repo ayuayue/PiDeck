@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import type { FetchedModel } from "../../shared/types/fetchedModel";
 import type { ModelCompatFlags, ThinkingLevelMap } from "../../shared/types/modelSpecs";
 import { parseThinkingLevelMap } from "./modelCapabilityMatch";
+import { compareSemver } from "./piAiCatalogGenerate";
 
 /** 官方 pi-ai 模型类型：chat 可缺省（缺省即 chat），image / classifier 显式声明。 */
 export type PiAiModelType = "chat" | "image" | "classifier";
@@ -304,31 +305,37 @@ export function resolveBuiltinPiAiCatalogArtifactPaths(): PiAiCatalogArtifactPat
  */
 export function readBuiltinPiAiCatalogVersion(): string | undefined {
 	const builtin = resolveBuiltinPiAiCatalogArtifactPaths();
-	if (!builtin) return undefined;
+	return builtin && readCatalogVersion(builtin);
+}
+
+function readCatalogVersion(paths: PiAiCatalogArtifactPaths): string | undefined {
 	try {
-		const manifest: unknown = JSON.parse(readFileSync(builtin.manifestPath, "utf8"));
-		if (typeof manifest === "object" && manifest !== null && "source" in manifest && typeof (manifest as { source?: unknown }).source === "object" && (manifest as { source?: unknown }).source !== null) {
-			const packageVersion = (manifest as { source?: { packageVersion?: unknown } }).source?.packageVersion;
-			return typeof packageVersion === "string" ? packageVersion : undefined;
-		}
-		return undefined;
+		return manifestPackageVersion(readFileSync(paths.manifestPath, "utf8")) ?? undefined;
 	} catch {
 		return undefined;
 	}
 }
 
-/**
- * 解析全部候选路径（优先级从高到低）：userData 覆盖层 → 打包/项目内置。
- * 覆盖层文件存在性决定是否入列；有效性由 loadPiAiCatalogEntries 逐一校验，
- * 损坏的覆盖层会自动落回内置（覆盖层坏数据不会遮蔽内置目录）。
- */
-export function resolvePiAiCatalogArtifactCandidates(): PiAiCatalogArtifactPaths[] {
-	const candidates: PiAiCatalogArtifactPaths[] = [];
-	const overlay = overlayArtifactPaths();
-	if (overlay) candidates.push(overlay);
+/** 仅用于排序和展示，完整性由 parsePiAiCatalogArtifact 校验。 */
+export function manifestPackageVersion(manifestRaw: string): string | null {
+	try {
+		const manifest: unknown = JSON.parse(manifestRaw);
+		const source = isRecord(manifest) ? manifest.source : undefined;
+		return isRecord(source) && typeof source.packageVersion === "string" && source.packageVersion ? source.packageVersion : null;
+	} catch {
+		return null;
+	}
+}
+
+/** 应用升级可能让旧覆盖层落后于内置目录。仅按清单排序，同版仍优先覆盖层，读取时逐份校验并回退。 */
+export function resolvePiAiCatalogArtifactCandidates(userDataDir = userDataOverrideDir): PiAiCatalogArtifactPaths[] {
+	const overlay = userDataDir ? artifactPathsIn(userDataDir) : undefined;
 	const builtin = resolveBuiltinPiAiCatalogArtifactPaths();
-	if (builtin) candidates.push(builtin);
-	return candidates;
+	if (!overlay) return builtin ? [builtin] : [];
+	if (!builtin) return [overlay];
+	const overlayVersion = readCatalogVersion(overlay);
+	const builtinVersion = readCatalogVersion(builtin);
+	return builtinVersion && overlayVersion && compareSemver(builtinVersion, overlayVersion) > 0 ? [builtin, overlay] : [overlay, builtin];
 }
 
 /** 兼容旧调用：返回优先级最高的候选（无则 undefined）。 */
@@ -362,7 +369,7 @@ let cachedIndex: PiAiCatalogIndex | undefined;
 let userDataOverrideDir: string | undefined;
 
 /**
- * 注入 userData 目录，使覆盖层目录参与 artifact 解析（覆盖层优先、内置兑底）。
+ * 注入 userData 目录，使覆盖层目录参与 artifact 版本比较和校验。
  * 目录切换意味着覆盖层内容可能变化，因此同时使索引缓存失效，下次读取重新加载。
  */
 export function setPiAiCatalogUserDataDir(dir: string | undefined): void {
@@ -373,11 +380,6 @@ export function setPiAiCatalogUserDataDir(dir: string | undefined): void {
 /** 使进程内索引缓存失效（目录更新/还原后调用），下次 getPiAiCatalogIndex() 重新读取。 */
 export function invalidatePiAiCatalogIndex(): void {
 	cachedIndex = undefined;
-}
-
-function overlayArtifactPaths(): PiAiCatalogArtifactPaths | undefined {
-	if (!userDataOverrideDir) return undefined;
-	return artifactPathsIn(userDataOverrideDir);
 }
 
 /** 进程内单例索引；测试可 resetPiAiCatalogIndexForTests() */

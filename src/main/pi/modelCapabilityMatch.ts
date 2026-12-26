@@ -64,11 +64,13 @@ export function parseThinkingLevelMap(value: unknown): ThinkingLevelMap | undefi
  * token boundary representation while still preserving version components.
  */
 export function normalizeModelIdentity(value: string): string {
+	// 部分中转省略 K 或连写 Flash；保留版本与变体边界，避免 2flash 被当成 K3 的路由后缀。
 	return value
 		.trim()
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "");
+		.replace(/^-+|-+$/g, "")
+		.replace(/^kimi-?k?3-2-?flash(?=-|$)/, "kimi-k3-2-flash");
 }
 
 /** 路径尾段：`deepseek-ai/DeepSeek-V4.1-Flash` → `DeepSeek-V4.1-Flash`。 */

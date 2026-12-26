@@ -340,6 +340,27 @@ test("catalog:resolveEffectiveCatalogPath 覆盖层优先，无覆盖回落内�
 	}
 });
 
+test("catalog: 旧覆盖存在时打开文件、检查更新和防降级均以较新的内置目录为准", async () => {
+	const dir = tempDir();
+	try {
+		const updater = new PiAiCatalogUpdater({ userDataDir: dir, fetchImpl: makeFetch(makeArtifact("1.11.1")), timeoutMs: 200 });
+		const builtinPath = updater.resolveEffectiveCatalogPath();
+		const builtinVersion = updater.getStatus().builtin.packageVersion;
+		const old = makeArtifact("1.11.0");
+		writeFileSync(join(dir, "pi-ai-catalog.json"), old.catalogRaw);
+		writeFileSync(join(dir, "pi-ai-catalog.manifest.json"), old.manifestRaw);
+		assert.equal(updater.resolveEffectiveCatalogPath(), builtinPath);
+		const check = await updater.checkRemote("main");
+		assert.equal(check.localVersion, builtinVersion);
+		assert.equal(check.hasUpdate, false);
+		const result = await updater.update("main");
+		assert.equal(result.skipped, "remote-behind");
+		assert.equal(updater.getStatus().overlay?.packageVersion, "1.11.0");
+	} finally {
+		cleanup(dir);
+	}
+});
+
 test("catalog: 无效覆盖时 openFile 解析回落内置（不指向坏文件）", async () => {
 	const dir = tempDir();
 	try {
