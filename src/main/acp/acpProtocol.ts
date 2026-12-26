@@ -227,9 +227,10 @@ export type AcpSessionPromptResult = PromptResponse;
 // ── session/update 通知载荷（联合本地：宽容优先）────────────────────────────
 
 /**
- * 本地保留原因：SDK 1.4 联合是新一代 schema（ContentChunk 带 messageId、
- * plan_update/compaction_* 新变体、config_option_update 换判别形状），而 PiDeck
- * 面向 v1 实测流量 + 未知变体透传，末臂宽容必须保留。
+ * 本地保留原因：SDK 1.4 的联合类型是完整 schema（含 plan_update/plan_removed/usage_update 等），
+ * 而 PiDeck 面向真实流量：入站字段存在实现间变体（availableCommands 之外的 commands、
+ * title 之外的 sessionTitle、entries 之外的 plan、usage 嵌套/裸数字 cost），且未知 update
+ * 类型必须原样透传/忽略。因此这里保留本地宽容联合，末臂兜底。
  */
 export type AcpPlanEntry = {
 	content: string;
@@ -249,13 +250,15 @@ export type AcpToolCallUpdate = Omit<ToolCallUpdate, "content"> & {
 
 export type AcpSessionUpdate =
 	| { sessionUpdate: "user_message_chunk"; content: AcpContentBlock; messageId?: string | null }
-	| { sessionUpdate: "agent_message_chunk"; content: AcpContentBlock }
-	| { sessionUpdate: "agent_thought_chunk"; content: AcpTextBlock | { type: "reasoning"; text: string } }
+	| { sessionUpdate: "agent_message_chunk"; content: AcpContentBlock; messageId?: string | null }
+	| { sessionUpdate: "agent_thought_chunk"; content: AcpTextBlock | { type: "reasoning"; text: string }; messageId?: string | null }
 	| AcpToolCallUpdate
 	| { sessionUpdate: "plan"; entries: AcpPlanEntry[] }
 	| { sessionUpdate: "current_mode_update"; currentModeId: string }
-	| { sessionUpdate: "available_commands_update"; commands: Array<{ name: string; description?: string; _meta?: Record<string, unknown> }> }
-	| { sessionUpdate: "session_info_update"; title?: string | null; updatedAt?: string | null; _meta?: Record<string, unknown> }
+	/** 规范字段是 availableCommands；commands 是旧实现/草稿变体，宽容读。 */
+	| { sessionUpdate: "available_commands_update"; availableCommands?: Array<{ name: string; description?: string; _meta?: Record<string, unknown> }>; commands?: Array<{ name: string; description?: string; _meta?: Record<string, unknown> }> }
+	| { sessionUpdate: "usage_update"; used?: number; size?: number; cost?: number | { amount?: number; currency?: string } | null; _meta?: Record<string, unknown> }
+	| { sessionUpdate: "session_info_update"; title?: string | null; sessionTitle?: string | null; updatedAt?: string | null; _meta?: Record<string, unknown> }
 	| { sessionUpdate: "config_option_update"; configOptions: AcpConfigOption[] }
 	/** 未知/后续版本新增的 update：保留原值，由投影层决定忽略。 */
 	| ({ sessionUpdate: string } & Record<string, unknown>);

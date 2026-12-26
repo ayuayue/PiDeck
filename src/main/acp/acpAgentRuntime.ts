@@ -223,7 +223,7 @@ export function buildAgentRuntimeState(runtime: AcpAgentRuntime): AgentRuntimeSt
 		provider: "acp",
 		modelId: runtime.tool.id,
 		todos: runtime.projection.todos,
-		// usage_update（opencode/kimi 等非标准但广泛流传的会话用量通知）→ 上下文仪表数据源。
+		// usage_update（ACP v1 规范字段，实现间有顶层/usage 嵌套变体）→ 上下文仪表数据源。
 		...(usage?.used !== undefined ? { contextTokens: usage.used } : {}),
 		...(usage?.size !== undefined ? { contextWindow: usage.size } : {}),
 		...(usage?.used !== undefined && usage?.size !== undefined ? { contextPercent: Math.max(0, Math.min(100, Math.round((usage.used / usage.size) * 1000) / 10)) } : {}),

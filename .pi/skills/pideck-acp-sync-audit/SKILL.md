@@ -40,7 +40,7 @@ description: PiDeck 维护者的 ACP 第三方 CLI 兼容审计流程——某�
 
 | 症状 | 先看 |
 |---|---|
-| 命令菜单 `/` 里没有该 CLI 的命令 | §2.2 `available_commands_update` 键名 |
+| 命令菜单 `/` 里没有该 CLI 的命令 | §2.2 `available_commands_update` 键名（规范 `availableCommands`）；偶发缺失先看 §2.1 握手期早到通知缓冲 |
 | 上下文/用量/费用不显示 | §2.2 `usage_update` 形状、`_meta.usage.model_calls` |
 | 权限档选不动 / 选了不生效 / 每条还弹审批 | §2.3 枚举值、下发通道、`permissionLevelReached` |
 | 待办 / 子代理不显示 | §2.4 工具名 + 参数形状 |
@@ -79,7 +79,7 @@ description: PiDeck 维护者的 ACP 第三方 CLI 兼容审计流程——某�
 ## 4. 改动落地（仅 A 档）
 
 - 按面找唯一收口（账本 §2 每面第一行的「代码」），不要在各调用点散改：
-  - 协议类型 / 握手：`src/main/acp/acpProtocol.ts`、`AcpHandshake.ts`
+  - 协议类型 / 握手：`src/main/acp/acpProtocol.ts`、`AcpHandshake.ts`（含握手期早到通知缓冲：`session/new` 响应前的 `session/update` / `config_option_update` 先缓冲、拿到 sessionId 后重放）
   - 入站宽容：`src/main/acp/acpWireTolerance.ts`（投影器是唯一消费方）
   - 权限：`src/shared/acpPermissionLevels.ts`（声明表）+ `AcpConfigOptions.ts`（通道）+ `AcpPermissionRequests.ts`（兜底）
   - 工具推导：`src/shared/toolActivityDerivation.ts`

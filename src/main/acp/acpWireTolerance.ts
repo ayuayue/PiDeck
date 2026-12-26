@@ -2,14 +2,14 @@
  * ACP 线格式宽容层：各 CLI 对 session/update 字段位形的实测偏差收拢于此。
  *
  * 目录（按 CLI 归因，改动前先看对应实测注释）：
- * - parseUsageUpdate：usage_update 字段在顶层或 usage 子对象、cost 是数字或 {amount,currency}
- *   ——opencode/kimi 等非标准但广泛流传的会话用量通知（ACP v1 规范未定义 usage_update，
- *   社区实现先各自为政再互相抄袭，字段位形两代并存）。
- * - readAcpCommandsUpdate：available_commands_update 的命令数组键，规范 SDK 是 commands，
- *   opencode 等实现实际发 availableCommands（2027-02 live smoke 实测）。
+ * - parseUsageUpdate：usage_update 是 ACP v1 规范字段（used/size/cost），但实现间有偏差：
+ *   字段在顶层或 usage 子对象、cost 是数字或 {amount,currency}；`_meta.usage.model_calls`
+ *   是 CodeBuddy ≥2.184 的非标准扩展（需 initialize 声明 modelCallMetrics 才下发）。
+ * - readAcpCommandsUpdate：available_commands_update 的命令数组，规范字段是 availableCommands
+ *   （SDK SessionUpdate / ACP v1 schema）；兼容旧实现/草稿的 commands 键。
  * - readAcpSessionTitle：session_info_update 的标题键 title | sessionTitle 双读
  *   ——实现间遗留两种命名。
- * - readAcpPlanEntries：plan 的条目键 entries | plan 双读。
+ * - readAcpPlanEntries：plan 的条目键 entries | plan 双读（规范字段是 entries）。
  *
  * 原则：只做只读兼容，不改出站协议；读不出的字段按缺省处理（不抛错、不告警）。
  * 投影器（AcpEventProjector）是唯一消费方。
@@ -79,19 +79,22 @@ export function parseUsageUpdate(update: Record<string, unknown>): AcpSessionUsa
 	return usage.used !== undefined || usage.size !== undefined || usage.costAmount !== undefined || usage.modelCalls !== undefined ? usage : undefined;
 }
 
-/** available_commands_update 的命令数组双键读：commands（规范）| availableCommands（opencode 实测）。 */
+/** available_commands_update 的命令数组：规范字段 availableCommands；兼容旧实现/草稿的 commands。 */
 export function readAcpCommandsUpdate(update: Record<string, unknown>): Array<{ name?: unknown; description?: unknown }> {
-	const raw = update.commands ?? update.availableCommands;
+	const raw = update.availableCommands ?? update.commands;
 	return Array.isArray(raw) ? (raw as Array<{ name?: unknown; description?: unknown }>) : [];
 }
 
 /** commands 原始条目 → PiCommand 归一化（name 缺省为空串，description 仅在非空时携带）。 */
 export function toAcpCommands(raw: Array<{ name?: unknown; description?: unknown }>): PiCommand[] {
-	return raw.map((command) => ({
-		name: typeof command?.name === "string" ? command.name : "",
-		...(typeof command?.description === "string" && command.description ? { description: command.description } : {}),
-		source: "acp",
-	}));
+	return raw
+		.map((command) => ({
+			// 规范要求命令名不带前导 `/`（菜单展示时统一拼 `/`）；个别实现带 `/` 时归一掉，避免菜单出现 `//name`。
+			name: typeof command?.name === "string" ? command.name.trim().replace(/^\/+/, "") : "",
+			...(typeof command?.description === "string" && command.description ? { description: command.description } : {}),
+			source: "acp",
+		}))
+		.filter((command) => command.name.length > 0);
 }
 
 /** session_info_update 标题双键读（title | sessionTitle）；空串/非字符串视为未提供。 */

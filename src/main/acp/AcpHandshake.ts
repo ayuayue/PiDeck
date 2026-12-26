@@ -16,6 +16,9 @@ import { initialAcpProjection, settleAcpTurn } from "./AcpEventProjector";
 /** initialize/session-new/load 握手超时:CLI 冷启动(npm 包)可能要十几秒。 */
 const HANDSHAKE_TIMEOUT_MS = 60_000;
 
+/** session/new 响应前缓冲的通知上限：正常只有少数帧，超限说明 CLI 异常，直接丢弃多的。 */
+const EARLY_NOTIFICATION_BUFFER_LIMIT = 256;
+
 export type AcpHandshakeDeps = {
 	handshakeTimeoutMs?: number;
 	logger?: { info(channel: string, message: string, meta?: Record<string, unknown>): void; warn(channel: string, message: string, meta?: Record<string, unknown>): void };
@@ -52,7 +55,15 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 	if (!conn) throw new Error("ACP connection missing");
 	const timeoutMs = deps.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
 	// 通知在握手后才有意义,但先注册分发(部分 CLI 握手期即可能推 update)。
-	conn.on("notification", (notification: { method?: string }) => {
+	//
+	// session/new 响应到达前 client 还不知道 sessionId，而部分 CLI（如 codex-acp 的异步
+	// available_commands_update，见 .pi/skills/pideck-acp-sync-audit）会在响应前就推
+	// session/update。此时按 sessionId 过滤会把它们整批丢掉（命令菜单/用量等静默缺失）。
+	// 先按原序缓冲，设置 runtime.acpSessionId 之后统一重放；session/load 路径在请求前已
+	// 挂上旧 sessionId，不进入缓冲（重放历史照常即时处理）。
+	const earlyNotifications: AcpRpcNotification[] = [];
+	let earlyNotificationsBuffered = true;
+	const dispatchNotification = (notification: AcpRpcNotification): void => {
 		// config_option_update:agent 主动推送配置变更(如限流降级模型),不进投影链,
 		// 直接整表替换并通知渲染层(会话期可能无 in-flight set 请求,不能只在响应里更新)
 		if (notification.method === "config_option_update") {
@@ -63,7 +74,14 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 			}
 			return;
 		}
-		deps.onNotification(runtime, notification as AcpRpcNotification);
+		deps.onNotification(runtime, notification);
+	};
+	conn.on("notification", (notification: { method?: string }) => {
+		if (earlyNotificationsBuffered && !runtime.acpSessionId) {
+			if (earlyNotifications.length < EARLY_NOTIFICATION_BUFFER_LIMIT) earlyNotifications.push(notification as AcpRpcNotification);
+			return;
+		}
+		dispatchNotification(notification as AcpRpcNotification);
 	});
 	conn.on("protocol-error", (line: unknown) => {
 		// stdout 混入非 JSON(CLI banner/进度条):不致命,记录即可;ACP 规范允许 client 忽略。
@@ -168,6 +186,9 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 	// （configOptions 里没有 mode 项时由 acpToolConfig.resolveAcpModeChannel 选中该通道）。
 	// 空枚举/脏帧当作没有：留着会让改档走错通道。
 	runtime.sessionModes = readAcpSessionModes(setup) ?? runtime.sessionModes;
+	// 拿到 sessionId 后按原序重放握手期缓冲的通知（sessionId 不匹配的仍由下游过滤丢弃）。
+	earlyNotificationsBuffered = false;
+	for (const pending of earlyNotifications.splice(0)) dispatchNotification(pending);
 	await runtime.updateChain;
 	runtime.projection = settleAcpTurn(runtime.projection, "end_turn");
 }

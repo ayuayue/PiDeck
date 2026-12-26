@@ -42,7 +42,7 @@ export type AcpProjectionState = {
 	commands: PiCommand[];
 	/** 最近一次 session_info_update 的标题(供 catalog 回写)。 */
 	title?: string;
-	/** 非标准但广泛流传(opencode/kimi)的 usage_update 投影:上下文用量 + 费用,manager 映射进 runtime.state 上下文仪表。 */
+	/** usage_update（ACP v1 规范字段，实现间有顶层/usage 嵌套变体）投影:上下文用量 + 费用,manager 映射进 runtime.state 上下文仪表。 */
 	usage?: AcpSessionUsage;
 	/**
 	 * 本地 prompt 回显待去重队列（文本 + agent 已回显的字符数）。

@@ -188,14 +188,19 @@ test("plan and available_commands_update project last-wins", () => {
 	state = step(state, { sessionUpdate: "plan", plan: [{ content: "only", status: "completed" }] });
 	assert.equal(state.todos.length, 1);
 	assert.equal(state.todos[0].status, "completed");
-	state = step(state, { sessionUpdate: "available_commands_update", commands: [{ name: "/run", description: "run it" }] });
+	// 规范字段是 availableCommands（ACP v1 schema）；命令名不带前导 `/`。
+	state = step(state, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "run", description: "run it" }] });
 	assert.equal(state.commands.length, 1);
-	assert.equal(state.commands[0].name, "/run");
+	assert.equal(state.commands[0].name, "run");
 	assert.equal(state.commands[0].source, "acp");
-	// opencode 等实现实际发 availableCommands（2027-02 live smoke 实测）：必须等价投影。
-	state = step(state, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "/review", description: "review changes" }] });
+	// 旧实现/草稿的 commands 键仍宽容读；个别实现带前导 `/` 时归一掉（菜单统一拼 `/`，否则出现 `//name`）。
+	state = step(state, { sessionUpdate: "available_commands_update", commands: [{ name: "/review", description: "review changes" }] });
 	assert.equal(state.commands.length, 1);
-	assert.equal(state.commands[0].name, "/review");
+	assert.equal(state.commands[0].name, "review");
+	// 两个键同时出现时规范字段优先
+	state = step(state, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "standard" }], commands: [{ name: "legacy" }] });
+	assert.equal(state.commands.length, 1);
+	assert.equal(state.commands[0].name, "standard");
 });
 
 test("usage_update 投影为 runtime 上下文仪表数据源（opencode 顶层形态 + usage 嵌套形态）", () => {

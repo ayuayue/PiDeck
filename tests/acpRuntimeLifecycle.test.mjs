@@ -142,20 +142,42 @@ test("a pending approval keeps the turn alive past the turn timeout", async (t) 
 // 健康长回合在墙钟到点时砍断（归档里该回合有 283 条 session/update，一直流到最后）。
 // 新口径是「无进展静默上限」：回合内有产出就顺延截止。
 test("a turn that keeps streaming updates outlives the configured turn timeout", async (t) => {
-	const { manager, createAgent, lastProc } = harness(t, { handler: basicHandler }, { promptTurnTimeoutMs: 80, promptStallTimeoutMs: 5_000 });
+	// 超时与间隔留足余量（400ms vs 100ms × 6）：全量并行跑测试时 sleep 会被调度拖长，
+	// 80ms/30ms 的旧参数在并发负载下会把测试自己的 sleep 拖过截止时间而假红。
+	const { manager, createAgent, lastProc } = harness(t, { handler: basicHandler }, { promptTurnTimeoutMs: 400, promptStallTimeoutMs: 5_000 });
 	const tab = await createAgent();
 	const sending = manager.sendPrompt({ agentId: tab.id, message: "Long task" });
 	await waitFor(() => lastProc().methodFrames("session/prompt").length === 1);
 	const cli = lastProc();
-	// 80ms 上限下持续产出 6 × 30ms = 180ms，仍在原截止之后才收口。
+	// 400ms 上限下持续产出 6 × 100ms = 600ms，仍在原截止之后才收口。
 	for (let i = 0; i < 6; i += 1) {
-		await sleep(30);
+		await sleep(100);
 		sessionUpdate(cli.writeFromCli, "session-1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `chunk ${i} ` } });
 	}
 	cli.writeFromCli({ jsonrpc: "2.0", id: cli.methodFrames("session/prompt")[0].id, result: { stopReason: "end_turn" } });
 	const result = await sending;
 	assert.equal(result.accepted, true, `a streaming turn must not be killed by the deadline: ${JSON.stringify(result)}`);
 	assert.match(manager.readMessages(tab.id).at(-1).text, /chunk 5/);
+});
+
+test("session/update arriving before the session/new response is buffered and replayed", async (t) => {
+	// codex-acp 等会在 session/new 响应前就异步推 available_commands_update；此时 client 还
+	// 不知道 sessionId，按 sessionId 过滤会把它整批丢掉（命令菜单/配置更新静默缺失）。
+	const handler = (frame, { writeFromCli }) => {
+		if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+		if (frame.method === "session/new") {
+			sessionUpdate(writeFromCli, "session-1", { sessionUpdate: "available_commands_update", availableCommands: [{ name: "review", description: "review changes" }] });
+			writeFromCli({ jsonrpc: "2.0", method: "config_option_update", params: { sessionId: "session-1", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "m1", options: [{ value: "m1", name: "M1" }] }] } });
+			return { sessionId: "session-1" };
+		}
+		return undefined;
+	};
+	const { manager, createAgent } = harness(t, { handler });
+	const tab = await createAgent();
+	const commands = await manager.getCommands(tab.id);
+	assert.equal(commands.length, 1);
+	assert.equal(commands[0].name, "review");
+	assert.equal(manager.getSessionConfigOptions(tab.id)?.[0]?.currentValue, "m1");
 });
 
 test("a turn that goes silent after progress still hits the turn timeout", async (t) => {
