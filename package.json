@@ -147,6 +147,7 @@
     "docx-preview": "^0.4.1",
     "electron-updater": "^6.8.9",
     "fflate": "^0.8.3",
+    "graceful-fs": "^4.2.11",
     "ignore": "^5.3.2",
     "koffi": "^3.2.1",
     "minimatch": "^10.2.5",
