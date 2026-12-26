@@ -198,6 +198,7 @@ export interface HistoryItem {
   kind: "user" | "assistant" | "notice";
   text?: string;
   blocks?: MessageBlock[];
+  streaming?: boolean;
   timestamp?: number;
   stopReason?: string | null;
   errorMessage?: string | null;
@@ -325,11 +326,49 @@ export interface ChatOpenResponse {
   reused: boolean;
   backend?: "pi" | "acp" | string;
   engineId: number;
+  runtimeId?: number;
+  staleHistory?: boolean;
   cursor: number;
   events: ChatEvent[];
+  liveMessages?: HistoryItem[];
   state: ChatState;
   models: ModelInfo[];
   commands?: ChatCommandInfo[];
+}
+
+export interface ChatRuntime {
+  runtimeId: number;
+  backend: "pi" | string;
+  key?: string;
+  projectId: string;
+  cwd?: string;
+  pid?: number;
+  alive?: boolean;
+  active?: boolean;
+  status: string;
+  streaming: boolean;
+  error?: string | null;
+  sessionFile?: string | null;
+  sessionId?: string | null;
+  model?: ModelInfo | null;
+  thinkingLevel?: string | null;
+  updatedAt?: number;
+  cursor?: number;
+  bufferSize?: number;
+}
+
+export interface ChatRuntimesResponse {
+  runtimes: ChatRuntime[];
+  activeRuntimeId?: number | null;
+  maxRuntimes?: number;
+}
+
+export interface ChatCloseTarget {
+  runtimeId?: number;
+  projectId?: string;
+  sessionFile?: string;
+  sessionId?: string;
+  backend?: string;
 }
 
 export interface AcpToolInfo {
@@ -576,17 +615,18 @@ export interface PideckApi {
   chatOpen(
     projectId: string,
     sessionFile?: string,
-    options?: { backend?: string; sessionId?: string; acpToolId?: string },
+    options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number },
   ): Promise<ChatOpenResponse>;
-  chatPoll(since: number): Promise<ChatPollResponse>;
+  chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number): Promise<{ ok: boolean; disposition?: unknown }>;
-  chatAbort(): Promise<{ ok: boolean }>;
+  chatAbort(runtimeId?: number): Promise<{ ok: boolean }>;
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
   chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
   chatCompact(customInstructions?: string): Promise<{ ok: boolean; compaction?: unknown }>;
   chatSync(): Promise<{ state: ChatState }>;
-  chatClose(): Promise<{ ok: boolean }>;
+  chatRuntimes(): Promise<ChatRuntimesResponse>;
+  chatClose(target?: ChatCloseTarget): Promise<{ ok: boolean; closed?: number[] }>;
   settingsGet(): Promise<SettingsResponse>;
   settingsUpdate(patch: Record<string, unknown>): Promise<{ ok: boolean; settings: unknown }>;
   updaterStatus(): Promise<UpdateStatus>;
@@ -693,12 +733,14 @@ export const coreApi: PideckApi = {
       ...(options?.backend ? { backend: options.backend } : {}),
       ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options?.acpToolId ? { acpToolId: options.acpToolId } : {}),
+      ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
     }),
-  chatPoll: (since) => request<ChatPollResponse>("chat.poll", { since }),
+  chatPoll: (since, runtimeId) =>
+    request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),
   chatSend: (message, images, runtimeId) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {
     message, ...(images?.length ? { images, runtimeId } : {}),
   }),
-  chatAbort: () => request<{ ok: boolean }>("chat.abort"),
+  chatAbort: (runtimeId) => request<{ ok: boolean }>("chat.abort", runtimeId !== undefined ? { runtimeId } : {}),
   chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
   chatSetModel: (provider, modelId) =>
     request<{ ok: boolean; state: ChatState }>("chat.set_model", { provider, modelId }),
@@ -708,7 +750,8 @@ export const coreApi: PideckApi = {
       ...(customInstructions?.trim() ? { customInstructions } : {}),
     }),
   chatSync: () => request<{ state: ChatState }>("chat.sync"),
-  chatClose: () => request<{ ok: boolean }>("chat.close"),
+  chatRuntimes: () => request<ChatRuntimesResponse>("chat.runtimes"),
+  chatClose: (target) => request<{ ok: boolean; closed?: number[] }>("chat.close", (target ?? {}) as Record<string, unknown>),
   settingsGet: () => request<SettingsResponse>("settings.get"),
   settingsUpdate: (patch) => request<{ ok: boolean; settings: unknown }>("settings.update", patch),
   updaterStatus: () => request<UpdateStatus>("updater.status"),

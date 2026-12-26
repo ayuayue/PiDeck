@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, linkedSignal, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef } from "nsh";
+import { cleanup, computed, effect, linkedSignal, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { TextView } from "nsh/base";
 import { ChatImages } from "./ImageStrip";
 import { Icon } from "./icon";
@@ -16,51 +16,49 @@ import {
   GitBranch,
   Globe,
   History,
+  Layers,
   Lightbulb,
   ListTodo,
   Search,
   Terminal,
   Wrench,
+  X,
 } from "nsh-icon-lucide";
-import type { ChatImage, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import type { ChatImage, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration } from "./theme";
+import {
+  buildTimelineEntries,
+  classifyTool,
+  extractTurnAnchors,
+  sampleRulerTicks,
+  type AssistantTurnEntry,
+  type ProcessGroupSegment,
+  type ProcessStep,
+  type TextSegment,
+  type ToolCategory,
+  type TurnAnchor,
+} from "./timelineModel";
 import type { UiMessage, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
+const TOOL_CATEGORY_ICON: Record<ToolCategory, any> = {
+  command: Terminal,
+  read: FileText,
+  write: FilePlus,
+  edit: FilePenLine,
+  search: Search,
+  find: FolderSearch,
+  web: Globe,
+  todo: ListTodo,
+  agent: Bot,
+  code: FileCode,
+  other: Wrench,
+};
+
 function toolMeta(name: string): { icon: any; label: string } {
-  const n = (name || "tool").toLowerCase();
-  if (["bash", "shell", "exec", "run", "terminal", "execute_command"].some((k) => n.includes(k))) {
-    return { icon: Terminal, label: "运行命令" };
-  }
-  if (["read", "cat", "view_file", "open_file"].some((k) => n.includes(k))) {
-    return { icon: FileText, label: "读取文件" };
-  }
-  if (["write", "create_file"].some((k) => n.includes(k))) {
-    return { icon: FilePlus, label: "写入文件" };
-  }
-  if (["edit", "replace", "patch", "apply_patch", "modify"].some((k) => n.includes(k))) {
-    return { icon: FilePenLine, label: "编辑文件" };
-  }
-  if (["grep", "rg", "search", "find_text"].some((k) => n.includes(k))) {
-    return { icon: Search, label: "搜索内容" };
-  }
-  if (["glob", "find", "ls", "list_dir", "list_files"].some((k) => n.includes(k))) {
-    return { icon: FolderSearch, label: "查找文件" };
-  }
-  if (["web", "fetch", "browse", "http", "url"].some((k) => n.includes(k))) {
-    return { icon: Globe, label: "访问网络" };
-  }
-  if (["todo", "plan", "checklist"].some((k) => n.includes(k))) {
-    return { icon: ListTodo, label: "任务清单" };
-  }
-  if (["task", "agent", "subagent"].some((k) => n.includes(k))) {
-    return { icon: Bot, label: "子代理" };
-  }
-  if (["code", "skill"].some((k) => n.includes(k))) {
-    return { icon: FileCode, label: name };
-  }
-  return { icon: Wrench, label: name };
+  const info = classifyTool(name);
+  return { icon: TOOL_CATEGORY_ICON[info.category], label: info.label };
 }
 
 function safeStringify(value: unknown, max = 1400): string {
@@ -84,7 +82,7 @@ const toolResultLabels = {
   copy: "复制工具结果", copied: "已复制工具结果",
 };
 
-function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
+function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onInspect?: () => void }) {
   const p = props.p;
   const block = props.block;
   const expanded = signal(false);
@@ -105,15 +103,19 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
         accessible
         accessibilityLabel={`${meta().label} ${block().summary ?? ""}`}
         accessibilityState={{ expanded: expanded() }}
-        onPress={() => expanded.set(!expanded())}
+        onPress={() => {
+          const next = !expanded();
+          expanded.set(next);
+          if (next) props.onInspect?.();
+        }}
         style={{
-          minHeight: 30,
+          minHeight: 28,
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
+          gap: 7,
           paddingLeft: 4,
           paddingRight: 8,
-          paddingVertical: 4,
+          paddingVertical: 3,
           marginLeft: -4,
           borderRadius: 7,
           borderCurve: "continuous",
@@ -122,11 +124,11 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
         hoverStyle={{ backgroundColor: p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
-        <Icon icon={meta().icon} size={13.5} style={{ color: statusColor() }} />
+        <Icon icon={meta().icon} size={13} style={{ color: statusColor(), flexShrink: 0 }} />
         <Text
           style={{
-            fontSize: 13,
-            lineHeight: 18,
+            fontSize: 12.5,
+            lineHeight: 17,
             fontWeight: 500,
             letterSpacing: -0.1,
             color: failed() ? p.danger : p.charcoal,
@@ -139,8 +141,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
         <Text
           style={{
             flex: 1,
-            fontSize: 12.5,
-            lineHeight: 18,
+            fontSize: 12,
+            lineHeight: 17,
             color: failed() ? p.danger : p.graphite,
             fontFamily: FONT_SANS,
             numberOfLines: 1,
@@ -164,7 +166,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
         </If>
         <Icon
           icon={ChevronRight}
-          size={12}
+          size={11.5}
           style={{
             color: p.mist,
             flexShrink: 0,
@@ -180,7 +182,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
         {() => (
           <View
             style={{
-              marginLeft: 23,
+              marginLeft: 20,
               marginTop: 2,
               marginBottom: 6,
               paddingLeft: 10,
@@ -269,51 +271,113 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock }) {
   );
 }
 
-function ThinkingBlockView(props: {
+/** 合并连续的思考过程与工具调用，避免一轮对话被拆成多块零散卡片。 */
+function ProcessGroupView(props: {
+  wb: Workbench;
   p: Palette;
-  text: string;
-  live: boolean;
-  messageId: string;
-  index: number;
+  segment: () => ProcessGroupSegment;
 }) {
   const p = props.p;
+  const seg = props.segment;
   const override = signal<boolean | null>(null);
-  const open = () => override() ?? props.live;
+  const open = () => override() ?? seg().live;
+  const pureThinking = () => seg().isPureThinking;
+  const hasFailure = () => seg().failedCount > 0;
+  const headerToneColor = () =>
+    hasFailure() ? p.danger : pureThinking() ? p.thinking : seg().live ? p.inkStrong : p.slate;
+
   return (
-    <View style={{ gap: 0 }}>
+    <View style={{ gap: 2 }}>
       <View
         role="button"
         accessible
-        accessibilityLabel="思考过程"
+        accessibilityLabel={pureThinking() ? "思考过程" : `执行过程 ${seg().summary}`}
         accessibilityState={{ expanded: open() }}
         onPress={() => override.set(!open())}
         style={{
-          alignSelf: "flex-start",
+          alignSelf: pureThinking() && !open() ? "flex-start" : "stretch",
+          minHeight: 30,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingVertical: 4,
-          paddingRight: 8,
-          paddingLeft: 2,
-          marginLeft: -2,
-          borderRadius: 6,
+          gap: 7,
+          paddingHorizontal: 10,
+          paddingVertical: 5,
+          borderRadius: 9,
+          borderCurve: "continuous",
+          borderWidth: 1,
+          borderColor: open() ? p.hairline : p.hairline,
+          backgroundColor: open() ? p.ash : p.paper,
           ...EASE_OUT,
         }}
-        hoverStyle={{ backgroundColor: p.thinkingBg }}
+        hoverStyle={{ backgroundColor: pureThinking() ? p.thinkingBg : p.ashHover, borderColor: p.hairlineStrong }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
-        <Icon icon={Lightbulb} size={13} style={{ color: p.thinking }} />
-        <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 500, color: p.thinking }}>
-          {props.live ? "正在思考" : "思考过程"}
-        </Text>
-        <If when={props.live}>
-          <Spinner p={p} color={p.thinking} size={11} />
+        <If
+          when={seg().live}
+          else={
+            <Icon
+              icon={hasFailure() ? CircleAlert : pureThinking() ? Lightbulb : Layers}
+              size={13}
+              style={{ color: hasFailure() ? p.danger : pureThinking() ? p.thinking : p.graphite, flexShrink: 0 }}
+            />
+          }
+        >
+          {() => <Spinner p={p} color={pureThinking() ? p.thinking : p.info} size={11.5} />}
         </If>
+
+        <Text
+          style={{
+            flex: pureThinking() && !open() ? undefined : 1,
+            minWidth: 0,
+            fontSize: 12.5,
+            lineHeight: 17,
+            fontWeight: 500,
+            letterSpacing: -0.1,
+            color: headerToneColor(),
+            fontFamily: FONT_SANS,
+            numberOfLines: 1,
+          }}
+        >
+          {seg().summary}
+        </Text>
+
+        <If when={!seg().live && hasFailure()}>
+          <View
+            style={{
+              paddingHorizontal: 6,
+              paddingVertical: 1,
+              borderRadius: 999,
+              backgroundColor: p.dangerBg,
+              flexShrink: 0,
+            }}
+          >
+            <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.danger }}>
+              {seg().failedCount} 项失败
+            </Text>
+          </View>
+        </If>
+
+        <If when={!seg().live && seg().totalDurationMs > 0}>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 14,
+              color: p.mist,
+              fontFamily: FONT_SANS,
+              fontVariant: ["tabular-nums"],
+              flexShrink: 0,
+            }}
+          >
+            {formatDuration(seg().totalDurationMs)}
+          </Text>
+        </If>
+
         <Icon
           icon={ChevronRight}
           size={12}
           style={{
-            color: p.thinking,
+            color: pureThinking() ? p.thinking : p.mist,
+            flexShrink: 0,
             transform: open() ? "rotate(90deg)" : "rotate(0deg)",
             transitionProperty: "transform",
             transitionDuration: 160,
@@ -321,28 +385,59 @@ function ThinkingBlockView(props: {
           }}
         />
       </View>
+
       <If when={open()}>
         {() => (
           <View
             style={{
-              marginLeft: 7,
+              marginLeft: 13,
               marginTop: 2,
-              marginBottom: 6,
-              paddingLeft: 10,
-              borderLeftWidth: 2,
-              borderLeftColor: p.accentBorder,
+              marginBottom: 4,
+              paddingLeft: 12,
+              paddingVertical: 2,
+              borderLeftWidth: 1.5,
+              borderLeftColor: pureThinking() ? p.accentBorder : p.hairlineStrong,
+              gap: 6,
             }}
           >
-            <Text
-              style={{
-                fontSize: 13,
-                lineHeight: 21,
-                color: p.slate,
-                fontFamily: FONT_SANS,
-              }}
-            >
-              {props.text}
-            </Text>
+            <Each of={seg().steps} key={(step) => step.key}>
+              {(step) => (
+                <If
+                  when={step().kind === "thinking"}
+                  else={
+                    <ToolRow
+                      wb={props.wb}
+                      p={p}
+                      block={() => (step() as Extract<ProcessStep, { kind: "tool" }>).block}
+                      onInspect={() => override.set(true)}
+                    />
+                  }
+                >
+                  {() => {
+                    const thought = () => (step() as Extract<ProcessStep, { kind: "thinking" }>).block.text;
+                    return (
+                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, paddingVertical: 1 }}>
+                        <If when={!pureThinking()}>
+                          <Icon icon={Lightbulb} size={12} style={{ color: p.thinking, marginTop: 4, flexShrink: 0 }} />
+                        </If>
+                        <Text
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            fontSize: 12.5,
+                            lineHeight: 20,
+                            color: p.slate,
+                            fontFamily: FONT_SANS,
+                          }}
+                        >
+                          {thought()}
+                        </Text>
+                      </View>
+                    );
+                  }}
+                </If>
+              )}
+            </Each>
           </View>
         )}
       </If>
@@ -395,77 +490,15 @@ function textViewStyles(p: Palette) {
   };
 }
 
-function BlockItem(props: {
+function AssistantTurnView(props: {
   wb: Workbench;
   p: Palette;
-  block: () => MessageBlock;
-  live: boolean;
-  messageId: string;
-  index: number;
-}) {
-  const p = props.p;
-  return (
-    <If
-      when={props.block().type === "thinking"}
-      else={
-        <If
-          when={props.block().type === "tool"}
-          else={
-            <View style={{ paddingTop: 6 }}>
-              <TextView
-                markdown={(props.block() as TextBlock).text}
-                selectable
-                options={{ streaming: props.live }}
-                codeBlockActions={codeBlockActions}
-                styles={textViewStyles(p)}
-                streamingCaret={
-                  props.live ? (
-                    <View
-                      style={{
-                        width: 7,
-                        height: 15,
-                        marginLeft: 3,
-                        borderRadius: 2,
-                        backgroundColor: p.ink,
-                      }}
-                    />
-                  ) : undefined
-                }
-                onLinkPress={({ url }) => {
-                  props.wb.showToast(`链接：${url}`, "info");
-                }}
-              />
-            </View>
-          }
-        >
-          {() => <ToolRow wb={props.wb} p={p} block={() => props.block() as ToolBlock} />}
-        </If>
-      }
-    >
-      {() => (
-        <ThinkingBlockView
-          p={p}
-          text={(props.block() as ThinkingBlock).text}
-          live={props.live}
-          messageId={props.messageId}
-          index={props.index}
-        />
-      )}
-    </If>
-  );
-}
-
-function AssistantMessage(props: {
-  wb: Workbench;
-  p: Palette;
-  message: () => UiMessage;
-  index: number;
+  turn: () => AssistantTurnEntry;
   activeMatch?: boolean;
 }) {
   const p = props.p;
-  const msg = props.message;
-  const blocks = () => msg().blocks ?? [];
-  const streaming = () => !!msg().streaming;
+  const turn = props.turn;
+  const streaming = () => turn().streaming;
   const session = () => props.wb.selectedSession();
   const canFork = () => {
     const current = session();
@@ -483,20 +516,14 @@ function AssistantMessage(props: {
   };
   const forkDisabled = () =>
     !!props.wb.sessionAction() || props.wb.chat.streaming() || props.wb.chat.preparing();
-  const thinking = () => {
-    if (!streaming()) return false;
-    if (blocks().length === 0) return true;
-    const last = blocks()[blocks().length - 1];
-    if (last.type === "text" || last.type === "thinking") return last.text.length === 0;
-    return false;
-  };
+  const awaitingFirstContent = () => streaming() && !turn().hasVisibleBlocks;
 
   return (
     <View
       style={{
         flex: 1,
         minWidth: 0,
-        gap: 6,
+        gap: 8,
         borderRadius: 10,
         borderWidth: 1,
         borderColor: props.activeMatch ? p.brandBorder : "transparent",
@@ -505,113 +532,138 @@ function AssistantMessage(props: {
         margin: props.activeMatch ? -10 : 0,
       }}
     >
-        <Each
-          of={blocks()}
-          key={(block, index) => {
-            if (block.type === "tool") return `tool-${(block as ToolBlock).id || index}`;
-            return `${block.type}-${index}`;
-          }}
-        >
-          {(block, index) => (
-            <BlockItem
-              wb={props.wb}
-              p={p}
-              block={block}
-              live={streaming() && index() === blocks().length - 1}
-              messageId={msg().id}
-              index={index()}
-            />
-          )}
-        </Each>
-
-        <If when={thinking() && !msg().errorMessage}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
-            <Spinner p={p} color={p.graphite} size={13} />
-            <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
-              {props.wb.chat.retry()
-                ? `连接异常，${Math.max(1, Math.round((props.wb.chat.retry()?.delayMs ?? 1000) / 1000))} 秒后重试（${props.wb.chat.retry()?.attempt ?? 1}/${props.wb.chat.retry()?.maxAttempts ?? 3}）`
-                : "正在思考…"}
-            </Text>
-          </View>
-        </If>
-
-        <If when={!!msg().errorMessage}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "flex-start",
-              gap: 6,
-              backgroundColor: p.dangerBg,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              marginTop: 2,
-            }}
-          >
-            <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
-            <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
-              {msg().errorMessage}
-            </Text>
-          </View>
-        </If>
-
-        <If when={!streaming() && blocks().length > 0 && msg().stopReason === "length" && !msg().errorMessage}>
-          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
-            回复达到长度上限，已截断。
-          </Text>
-        </If>
-
-        <If when={!streaming() && (blocks().length > 0 || !!msg().errorMessage)}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 2,
-              marginTop: 2,
-              marginLeft: -4,
-            }}
-          >
-            <If when={!!formatMessageTime(msg().timestamp)}>
-              <Text
-                style={{
-                  fontSize: 10.5,
-                  lineHeight: 15,
-                  color: p.mist,
-                  fontVariant: ["tabular-nums"],
-                  marginRight: 4,
-                }}
-              >
-                {formatMessageTime(msg().timestamp)}
-              </Text>
-            </If>
-            <MessageAction
-              p={p}
-              icon={Copy}
-              label={`复制回复 ${props.index + 1}`}
-              tipText="复制这条回复的正文"
-              onPress={() => void props.wb.copyText(assistantCopyText(msg()), "已复制回复")}
-            />
-            <If when={canFork()}>
-              {() => (
-                <MessageAction
-                  p={p}
-                  icon={GitBranch}
-                  label={`从此处分叉 ${props.index + 1}`}
-                  tipText={
-                    forkDisabled() ? "正在生成回答，结束后再分叉" : "从这里分叉出一个新会话，继续往下聊"
+      <Each of={turn().segments} key={(seg) => seg.key}>
+        {(seg) => (
+          <If
+            when={seg().kind === "process-group"}
+            else={
+              <View style={{ paddingTop: 2 }}>
+                <TextView
+                  markdown={(seg() as TextSegment).block.text}
+                  selectable
+                  options={{ streaming: (seg() as TextSegment).live }}
+                  codeBlockActions={codeBlockActions}
+                  styles={textViewStyles(p)}
+                  streamingCaret={
+                    (seg() as TextSegment).live ? (
+                      <View
+                        style={{
+                          width: 7,
+                          height: 15,
+                          marginLeft: 3,
+                          borderRadius: 2,
+                          backgroundColor: p.ink,
+                        }}
+                      />
+                    ) : undefined
                   }
-                  disabled={forkDisabled()}
-                  busy={forkBusy()}
-                  onPress={() => {
-                    const current = session();
-                    if (current) void props.wb.forkSessionAt(current, msg().id);
+                  onLinkPress={({ url }) => {
+                    props.wb.showToast(`链接：${url}`, "info");
                   }}
                 />
-              )}
-            </If>
-          </View>
-        </If>
-      </View>
+              </View>
+            }
+          >
+            {() => <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment} />}
+          </If>
+        )}
+      </Each>
+
+      <If when={awaitingFirstContent() && !turn().errorMessage}>
+        <PendingThinkingRow wb={props.wb} p={p} />
+      </If>
+
+      <If when={!!turn().errorMessage}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 6,
+            backgroundColor: p.dangerBg,
+            borderRadius: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            marginTop: 2,
+          }}
+        >
+          <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+          <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
+            {turn().errorMessage}
+          </Text>
+        </View>
+      </If>
+
+      <If when={!streaming() && turn().hasVisibleBlocks && turn().stopReason === "length" && !turn().errorMessage}>
+        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
+          回复达到长度上限，已截断。
+        </Text>
+      </If>
+
+      <If when={!streaming() && (turn().hasVisibleBlocks || !!turn().errorMessage)}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 2,
+            marginTop: 2,
+            marginLeft: -4,
+          }}
+        >
+          <If when={!!formatMessageTime(turn().timestamp)}>
+            <Text
+              style={{
+                fontSize: 10.5,
+                lineHeight: 15,
+                color: p.mist,
+                fontVariant: ["tabular-nums"],
+                marginRight: 4,
+              }}
+            >
+              {formatMessageTime(turn().timestamp)}
+            </Text>
+          </If>
+          <MessageAction
+            p={p}
+            icon={Copy}
+            label={`复制回复 ${turn().lastIndex + 1}`}
+            tipText="复制这条回复的正文"
+            onPress={() => void props.wb.copyText(turnCopyText(turn()), "已复制回复")}
+          />
+          <If when={canFork()}>
+            {() => (
+              <MessageAction
+                p={p}
+                icon={GitBranch}
+                label={`从此处分叉 ${turn().lastIndex + 1}`}
+                tipText={
+                  forkDisabled() ? "正在生成回答，结束后再分叉" : "从这里分叉出一个新会话，继续往下聊"
+                }
+                disabled={forkDisabled()}
+                busy={forkBusy()}
+                onPress={() => {
+                  const current = session();
+                  if (current) void props.wb.forkSessionAt(current, turn().id);
+                }}
+              />
+            )}
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
+  const p = props.p;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+      <Spinner p={p} color={p.graphite} size={13} />
+      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite, fontFamily: FONT_SANS }}>
+        {props.wb.chat.retry()
+          ? `连接异常，${Math.max(1, Math.round((props.wb.chat.retry()?.delayMs ?? 1000) / 1000))} 秒后重试（${props.wb.chat.retry()?.attempt ?? 1}/${props.wb.chat.retry()?.maxAttempts ?? 3}）`
+          : "正在思考…"}
+      </Text>
+    </View>
   );
 }
 
@@ -633,8 +685,9 @@ function formatMessageTime(timestamp?: number): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-function assistantCopyText(message: UiMessage): string {
-  return (message.blocks ?? [])
+function turnCopyText(turn: AssistantTurnEntry): string {
+  return turn.messages
+    .flatMap((msg) => msg.blocks ?? [])
     .filter((block): block is TextBlock => block.type === "text")
     .map((block) => block.text.trim())
     .filter(Boolean)
@@ -812,13 +865,310 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
   );
 }
 
-// 让命中行在布局完成后自行定位，避免缓存旧会话坐标或在流式消息改名后丢失定位。
-function SearchableRow(props: { active: boolean; children?: JSX.Element }) {
+// 让命中行在布局完成后自行定位，同时登记轮次坐标供右侧会话刻度跳转与高亮。
+function TimelineRow(props: {
+  active: boolean;
+  anchorId?: string;
+  onRegisterRef?: (id: string, ref: ViewRef | undefined) => void;
+  onMeasureY?: (id: string, y: number) => void;
+  children?: JSX.Element;
+}) {
   let row: ViewRef | undefined;
   effect(() => {
     if (props.active) row?.reveal({ vertical: "start", animated: false });
   });
-  return <View ref={(ref) => { row = ref; }}>{props.children}</View>;
+  cleanup(() => {
+    if (props.anchorId) props.onRegisterRef?.(props.anchorId, undefined);
+  });
+  return (
+    <View
+      ref={(ref) => {
+        row = ref;
+        if (props.anchorId) props.onRegisterRef?.(props.anchorId, ref);
+      }}
+      onLayout={(e) => {
+        if (props.anchorId) props.onMeasureY?.(props.anchorId, e.bounds.origin.y);
+      }}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/** 右侧会话刻度条 + 可滚动画册目录浮层：每轮一条刻度，支持点击跳转与滚轮滚动。 */
+function TurnRuler(props: {
+  p: Palette;
+  turns: () => TurnAnchor[];
+  activeIndex: () => number;
+  viewportHeight: () => number;
+  directoryOpen: () => boolean;
+  onToggleDirectory: () => void;
+  onCloseDirectory: () => void;
+  onJump: (turn: TurnAnchor) => void;
+  onWheel: (e: WheelEvent) => void;
+}) {
+  const p = props.p;
+  const maxTicks = computed(() => {
+    const h = props.viewportHeight();
+    if (h <= 0) return 24;
+    return Math.max(8, Math.min(44, Math.floor((h - 110) / 10)));
+  });
+  const ticks = computed(() => sampleRulerTicks(props.turns(), props.activeIndex(), maxTicks()));
+  const total = () => props.turns().length;
+  const displayCurrent = () => Math.min(total(), Math.max(1, props.activeIndex() + 1));
+
+  return (
+    <If when={total() > 0}>
+      {() => (
+        <>
+          <If when={props.directoryOpen()}>
+            {() => (
+              <View
+                style={{
+                  position: "absolute",
+                  top: 14,
+                  right: 38,
+                  width: 268,
+                  maxHeight: Math.max(180, props.viewportHeight() - 36),
+                  backgroundColor: p.paper,
+                  borderWidth: 1,
+                  borderColor: p.hairlineStrong,
+                  borderRadius: 12,
+                  borderCurve: "continuous",
+                  boxShadow: p.shadowPopover,
+                  overflow: "hidden",
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    borderBottomWidth: 1,
+                    borderBottomColor: p.hairline,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: 600,
+                      color: p.inkStrong,
+                      fontFamily: FONT_SANS,
+                    }}
+                  >
+                    会话刻度 · {total()} 轮
+                  </Text>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="关闭会话目录"
+                    onPress={props.onCloseDirectory}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 6,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Icon icon={X} size={12} style={{ color: p.graphite }} />
+                  </View>
+                </View>
+
+                <Scroll style={{ maxHeight: Math.max(140, props.viewportHeight() - 88) }}>
+                  <View style={{ padding: 6, gap: 2 }}>
+                    <Each of={props.turns()} key={(item) => item.renderKey}>
+                      {(item) => {
+                        const isActive = () => item().index === props.activeIndex();
+                        return (
+                          <View
+                            role="button"
+                            accessible
+                            accessibilityLabel={`目录跳到第 ${item().index + 1} 轮：${item().preview}`}
+                            onPress={() => {
+                              props.onJump(item());
+                              props.onCloseDirectory();
+                            }}
+                            hoverStyle={{ backgroundColor: isActive() ? p.ashActive : p.ashHover }}
+                            activeStyle={{ backgroundColor: p.ashActive }}
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 8,
+                              paddingHorizontal: 8,
+                              paddingVertical: 7,
+                              borderRadius: 8,
+                              borderCurve: "continuous",
+                              backgroundColor: isActive() ? p.ash : "transparent",
+                              ...EASE_OUT,
+                            }}
+                          >
+                            <View
+                              style={{
+                                minWidth: 22,
+                                height: 18,
+                                paddingHorizontal: 4,
+                                borderRadius: 5,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                backgroundColor: item().streaming
+                                  ? p.brandSoft
+                                  : item().hasError
+                                    ? p.dangerBg
+                                    : isActive()
+                                      ? p.inkStrong
+                                      : p.ash,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 10.5,
+                                  lineHeight: 13,
+                                  fontWeight: 600,
+                                  fontVariant: ["tabular-nums"],
+                                  color: item().streaming
+                                    ? p.info
+                                    : item().hasError
+                                      ? p.danger
+                                      : isActive()
+                                        ? p.paper
+                                        : p.graphite,
+                                }}
+                              >
+                                {item().index + 1}
+                              </Text>
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  lineHeight: 16,
+                                  fontWeight: isActive() ? 600 : 400,
+                                  color: isActive() ? p.inkStrong : p.charcoal,
+                                  fontFamily: FONT_SANS,
+                                  numberOfLines: 1,
+                                }}
+                              >
+                                {item().preview}
+                              </Text>
+                              <If when={!!formatMessageTime(item().timestamp)}>
+                                <Text
+                                  style={{
+                                    fontSize: 10,
+                                    lineHeight: 13,
+                                    color: p.mist,
+                                    fontVariant: ["tabular-nums"],
+                                  }}
+                                >
+                                  {formatMessageTime(item().timestamp)}
+                                </Text>
+                              </If>
+                            </View>
+                          </View>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                </Scroll>
+              </View>
+            )}
+          </If>
+
+          <View
+            onWheel={props.onWheel}
+            style={{
+              position: "absolute",
+              top: 12,
+              bottom: 12,
+              right: 6,
+              width: 28,
+              alignItems: "flex-end",
+              justifyContent: "center",
+              gap: 6,
+            }}
+          >
+            <View
+              role="button"
+              accessible
+              accessibilityLabel="会话刻度目录"
+              accessibilityState={{ expanded: props.directoryOpen() }}
+              tooltip={tip(p, `第 ${displayCurrent()} / ${total()} 轮 · 点击展开会话目录`)}
+              onPress={props.onToggleDirectory}
+              hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineStrong }}
+              activeStyle={{ backgroundColor: p.ashActive }}
+              style={{
+                paddingHorizontal: 5,
+                paddingVertical: 2,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: props.directoryOpen() ? p.hairlineBold : p.hairline,
+                backgroundColor: props.directoryOpen() ? p.ash : p.paper,
+                ...EASE_OUT,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 9.5,
+                  lineHeight: 13,
+                  fontWeight: 600,
+                  color: props.directoryOpen() ? p.inkStrong : p.graphite,
+                  fontVariant: ["tabular-nums"],
+                  fontFamily: FONT_SANS,
+                }}
+              >
+                {displayCurrent()}/{total()}
+              </Text>
+            </View>
+
+            <View style={{ alignItems: "flex-end", gap: 0 }}>
+              <Each of={ticks()} key={(item) => item.renderKey}>
+                {(item) => {
+                  const isActive = () => item().index === props.activeIndex();
+                  return (
+                    <View
+                      role="button"
+                      accessible
+                      accessibilityLabel={`跳到第 ${item().index + 1} 轮：${item().preview}`}
+                      tooltip={tip(p, `#${item().index + 1} · ${item().preview}`)}
+                      onPress={() => props.onJump(item())}
+                      style={{
+                        width: 24,
+                        height: 10,
+                        alignItems: "flex-end",
+                        justifyContent: "center",
+                        paddingRight: 2,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: isActive() ? 18 : 10,
+                          height: isActive() ? 3 : 2,
+                          borderRadius: 999,
+                          backgroundColor: item().streaming
+                            ? p.info
+                            : item().hasError
+                              ? p.danger
+                              : isActive()
+                                ? p.inkStrong
+                                : p.hairlineBold,
+                          opacity: isActive() ? 1 : 0.72,
+                        }}
+                      />
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          </View>
+        </>
+      )}
+    </If>
+  );
 }
 
 export function Timeline(props: {
@@ -839,11 +1189,52 @@ export function Timeline(props: {
     void contextKey();
     return true;
   });
+  const directoryOpen = linkedSignal(() => {
+    void contextKey();
+    return false;
+  });
   const scrollOffset = signal(0);
   const contentHeight = signal(0);
   const viewportHeight = signal(0);
+  const listTopOffset = signal(30);
+  const layoutTick = signal(0);
+  const manualActiveId = linkedSignal<string | null>(() => {
+    void contextKey();
+    return null;
+  });
+  const rowRefs = new Map<string, ViewRef>();
+  const rowOffsets = new Map<string, number>();
   let pendingAnchor: { offset: number; height: number } | null = null;
   let lastContext = "";
+
+  const entries = computed(() => buildTimelineEntries(wb.timeline()));
+  const turns = computed(() => extractTurnAnchors(entries()));
+  const showPendingThinking = computed(() => {
+    if (!wb.chat.sending() && !wb.chat.streaming()) return false;
+    const list = entries();
+    const last = list[list.length - 1];
+    return !(last && last.kind === "assistant-turn" && last.streaming);
+  });
+
+  const activeTurnIndex = computed(() => {
+    void layoutTick();
+    const list = turns();
+    if (list.length === 0) return -1;
+    const pinned = manualActiveId();
+    if (pinned) {
+      const idx = list.findIndex((item) => item.id === pinned);
+      if (idx >= 0) return idx;
+    }
+    if (follow()) return list.length - 1;
+    const probeY = scrollOffset() + Math.min(viewportHeight() * 0.35, 160);
+    const base = listTopOffset();
+    let active = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      const y = rowOffsets.get(list[i].id);
+      if (y !== undefined && base + y <= probeY) active = i;
+    }
+    return active;
+  });
 
   // 加载更早消息并前插后，用内容高度差补回滚动偏移，保持当前阅读位置不跳动。
   effect(() => {
@@ -863,9 +1254,13 @@ export function Timeline(props: {
     if (context !== lastContext) {
       lastContext = context;
       pendingAnchor = null;
+      rowOffsets.clear();
+      rowRefs.clear();
     }
     void wb.timeline();
     void wb.chat.retry();
+    void wb.chat.sending();
+    void wb.chat.streaming();
     void wb.historyStatus();
     void wb.historyStart();
     // 历史消息排版和输入区布局可能晚于数据到达，按最终尺寸再次对齐。
@@ -882,6 +1277,7 @@ export function Timeline(props: {
   const loadEarlier = () => {
     if (wb.historyLoadingMore() || !wb.historyHasMore()) return;
     follow.set(false);
+    manualActiveId.set(null);
     pendingAnchor = { offset: scrollOffset(), height: contentHeight() };
     const anchor = pendingAnchor;
     setTimeout(() => {
@@ -891,9 +1287,47 @@ export function Timeline(props: {
   };
 
   const jumpToLatest = () => {
+    manualActiveId.set(null);
     follow.set(true);
     pendingAnchor = null;
     scrollRef?.scrollToEnd({ animated: true });
+  };
+
+  const jumpToTurn = (turn: TurnAnchor) => {
+    follow.set(false);
+    pendingAnchor = null;
+    manualActiveId.set(turn.id);
+    const measuredY = rowOffsets.get(turn.id);
+    if (measuredY !== undefined && scrollRef) {
+      const maxScroll = Math.max(0, contentHeight() - viewportHeight());
+      const target = Math.min(maxScroll, Math.max(0, listTopOffset() + measuredY - 18));
+      scrollRef.scrollTo({ y: target, animated: true });
+    } else {
+      rowRefs.get(turn.id)?.reveal({ vertical: "start", animated: true });
+    }
+  };
+
+  const forwardWheelFromRuler = (e: WheelEvent) => {
+    if (!scrollRef) return;
+    const step = e.deltaMode === "lines" ? e.delta.y * 36 : e.delta.y;
+    const maxScroll = Math.max(0, contentHeight() - viewportHeight());
+    const nextY = Math.min(maxScroll, Math.max(0, scrollOffset() + step));
+    manualActiveId.set(null);
+    follow.set(maxScroll - nextY <= 56);
+    scrollRef.scrollTo({ y: nextY, animated: false });
+  };
+
+  const registerRowRef = (id: string, ref: ViewRef | undefined) => {
+    if (ref) rowRefs.set(id, ref);
+    else rowRefs.delete(id);
+  };
+
+  const recordRowY = (id: string, y: number) => {
+    const prev = rowOffsets.get(id);
+    if (prev === undefined || Math.abs(prev - y) > 0.5) {
+      rowOffsets.set(id, y);
+      layoutTick.update((n) => n + 1);
+    }
   };
 
   return (
@@ -905,6 +1339,7 @@ export function Timeline(props: {
         onLayout={(e) => viewportHeight.set(e.bounds.size.height)}
         onScroll={(e) => {
           const movedUp = e.offset.y < scrollOffset();
+          if (Math.abs(e.offset.y - scrollOffset()) > 2) manualActiveId.set(null);
           scrollOffset.set(e.offset.y);
           contentHeight.set(e.contentSize.height);
           const distance = e.contentSize.height - (e.offset.y + e.size.height);
@@ -920,12 +1355,18 @@ export function Timeline(props: {
           style={{
             width: "100%",
             alignItems: "center",
-            paddingHorizontal: 28,
+            paddingLeft: 28,
+            paddingRight: 40,
             paddingTop: 30,
             paddingBottom: 28,
           }}
         >
-          <View style={{ width: "100%", maxWidth: 720, gap: 28 }}>
+          <View
+            onLayout={(e) => {
+              if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
+            }}
+            style={{ width: "100%", maxWidth: 720, gap: 24 }}
+          >
             <If when={wb.historyHasMore()}>
               <View style={{ alignItems: "center" }}>
                 <View
@@ -958,7 +1399,7 @@ export function Timeline(props: {
             </If>
 
             <If
-              when={wb.timeline().length > 0}
+              when={entries().length > 0}
               else={
                 <View style={{ alignItems: "center", paddingTop: 40, gap: 8 }}>
                   <If when={wb.historyStatus() === "loading"}>
@@ -980,100 +1421,136 @@ export function Timeline(props: {
               }
             >
               {() => (
-                <Each of={wb.timeline()} key={(message) => message.renderKey ?? message.id}>
-                  {(message, index) => (
-                    <SearchableRow active={props.activeMatchId?.() === message().id}>
-                    <If
-                      when={message().kind !== "notice"}
-                      else={<NoticeRow p={p} message={message} />}
-                    >
-                      <If
-                        when={message().kind === "user"}
-                        else={
-                          <AssistantMessage
-                            wb={wb}
-                            p={p}
-                            message={message}
-                            index={index()}
-                            activeMatch={props.activeMatchId?.() === message().id}
-                          />
-                        }
+                <Each of={entries()} key={(entry) => entry.renderKey}>
+                  {(entry) => {
+                    const isMatch = () => {
+                      const active = props.activeMatchId?.();
+                      if (!active) return false;
+                      const current = entry();
+                      if (current.kind === "assistant-turn") return current.ids.includes(active);
+                      return current.id === active;
+                    };
+                    return (
+                      <TimelineRow
+                        active={isMatch()}
+                        anchorId={entry().kind === "user" ? entry().id : undefined}
+                        onRegisterRef={registerRowRef}
+                        onMeasureY={recordRowY}
                       >
-                        <View style={{ alignItems: "flex-end", gap: 4 }}>
-                          <View
-                            style={{
-                              maxWidth: "76%",
-                              backgroundColor: props.activeMatchId?.() === message().id ? p.brandSoft : p.bubbleBg,
-                              borderWidth: 1,
-                              borderColor: props.activeMatchId?.() === message().id ? p.brandBorder : p.hairline,
-                              borderRadius: 18,
-                              borderCurve: "continuous",
-                              borderBottomRightRadius: 6,
-                              paddingHorizontal: 16,
-                              paddingVertical: 10,
-                            }}
+                        <If
+                          when={entry().kind !== "notice"}
+                          else={<NoticeRow p={p} message={() => (entry() as Extract<typeof entry extends () => infer T ? T : never, { kind: "notice" }>).message} />}
+                        >
+                          <If
+                            when={entry().kind === "user"}
+                            else={
+                              <AssistantTurnView
+                                wb={wb}
+                                p={p}
+                                turn={() => entry() as AssistantTurnEntry}
+                                activeMatch={isMatch()}
+                              />
+                            }
                           >
-                            <If when={!!message().images?.length}>
-                              {() => <ChatImages p={p} images={message().images ?? []} />}
-                            </If>
-                            <If when={!message().images?.length && !!message().imageCount}>
-                              {() => <HistoryImages wb={wb} p={p} message={message} />}
-                            </If>
-                            <If when={!!message().text}>
-                              <Text
-                                style={{
-                                  fontSize: 14.5,
-                                  lineHeight: 23,
-                                  color: p.charcoal,
-                                  fontFamily: FONT_SANS,
-                                }}
-                              >
-                                {message().text}
-                              </Text>
-                            </If>
-                          </View>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginRight: -4 }}>
-                            <If when={!!formatMessageTime(message().timestamp)}>
-                              <Text
-                                style={{
-                                  fontSize: 10.5,
-                                  lineHeight: 15,
-                                  color: p.mist,
-                                  fontVariant: ["tabular-nums"],
-                                  marginRight: 4,
-                                }}
-                              >
-                                {formatMessageTime(message().timestamp)}
-                              </Text>
-                            </If>
-                            <If when={!!message().text}>
-                              {() => (
-                                <MessageAction
-                                  p={p}
-                                  icon={Copy}
-                                  label={`复制消息 ${index() + 1}`}
-                                  tipText="复制消息文字"
-                                  onPress={() => void wb.copyText(message().text ?? "", "已复制消息")}
-                                />
-                              )}
-                            </If>
-                          </View>
-                        </View>
-                      </If>
-                    </If>
-                    </SearchableRow>
-                  )}
+                            {() => {
+                              const userEntry = () => entry() as Extract<ReturnType<typeof entry>, { kind: "user" }>;
+                              const message = () => userEntry().message;
+                              return (
+                                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                                  <View
+                                    style={{
+                                      maxWidth: "76%",
+                                      backgroundColor: isMatch() ? p.brandSoft : p.bubbleBg,
+                                      borderWidth: 1,
+                                      borderColor: isMatch() ? p.brandBorder : p.hairline,
+                                      borderRadius: 18,
+                                      borderCurve: "continuous",
+                                      borderBottomRightRadius: 6,
+                                      paddingHorizontal: 16,
+                                      paddingVertical: 10,
+                                    }}
+                                  >
+                                    <If when={!!message().images?.length}>
+                                      {() => <ChatImages p={p} images={message().images ?? []} />}
+                                    </If>
+                                    <If when={!message().images?.length && !!message().imageCount}>
+                                      {() => <HistoryImages wb={wb} p={p} message={message} />}
+                                    </If>
+                                    <If when={!!message().text}>
+                                      <Text
+                                        style={{
+                                          fontSize: 14.5,
+                                          lineHeight: 23,
+                                          color: p.charcoal,
+                                          fontFamily: FONT_SANS,
+                                        }}
+                                      >
+                                        {message().text}
+                                      </Text>
+                                    </If>
+                                  </View>
+                                  <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginRight: -4 }}>
+                                    <If when={!!formatMessageTime(message().timestamp)}>
+                                      <Text
+                                        style={{
+                                          fontSize: 10.5,
+                                          lineHeight: 15,
+                                          color: p.mist,
+                                          fontVariant: ["tabular-nums"],
+                                          marginRight: 4,
+                                        }}
+                                      >
+                                        {formatMessageTime(message().timestamp)}
+                                      </Text>
+                                    </If>
+                                    <If when={!!message().text}>
+                                      {() => (
+                                        <MessageAction
+                                          p={p}
+                                          icon={Copy}
+                                          label={`复制消息 ${userEntry().messageIndex + 1}`}
+                                          tipText="复制消息文字"
+                                          onPress={() => void wb.copyText(message().text ?? "", "已复制消息")}
+                                        />
+                                      )}
+                                    </If>
+                                  </View>
+                                </View>
+                              );
+                            }}
+                          </If>
+                        </If>
+                      </TimelineRow>
+                    );
+                  }}
                 </Each>
               )}
             </If>
+
+            <If when={showPendingThinking()}>
+              {() => <PendingThinkingRow wb={wb} p={p} />}
+            </If>
+
             <ReeditRequest wb={wb} p={p} readOnly={props.readOnly} />
           </View>
         </View>
       </Scroll>
 
+      <TurnRuler
+        p={p}
+        turns={turns}
+        activeIndex={activeTurnIndex}
+        viewportHeight={viewportHeight}
+        directoryOpen={directoryOpen}
+        onToggleDirectory={() => directoryOpen.set(!directoryOpen())}
+        onCloseDirectory={() => directoryOpen.set(false)}
+        onJump={jumpToTurn}
+        onWheel={forwardWheelFromRuler}
+      />
+
       <If when={!follow() && !(props.activeMatchId?.() ?? null) && wb.timeline().length > 0}>
         {() => (
-          <View style={{ position: "absolute", bottom: 14, right: 24 }}>
+          <View style={{ position: "absolute", bottom: 14, right: turns().length > 0 ? 40 : 24 }}>
             <View
               role="button"
               accessible

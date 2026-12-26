@@ -6,6 +6,7 @@ import {
   type ChatCommandInfo,
   type ChatEvent,
   type ChatImage,
+  type ChatRuntime,
   type ChatState,
   type FileContent,
   type FileEntry,
@@ -88,8 +89,8 @@ export interface UiMessage {
   id: string;
   // 服务端可能到 assistant_end 才给出正式 id；保留已挂载行的展开状态。
   renderKey?: string;
-  images?: ChatImage[];
   imageCount?: number;
+  images?: ChatImage[];
   kind: "user" | "assistant" | "notice";
   text?: string;
   blocks?: MessageBlock[];
@@ -146,8 +147,11 @@ export interface Workbench {
   exportSessionMarkdown: (session: Session) => Promise<void>;
   forkSessionAt: (session: Session, messageId: string) => Promise<Session | null>;
   copyText: (text: string, successMessage: string) => Promise<boolean>;
+  runtimes: Signal<ChatRuntime[]>;
+  runtimeForSession: (sessionId: string) => ChatRuntime | null;
   hasLiveAgent: (sessionId: string) => boolean;
-  closeAgent: (session: Session) => void;
+  stopSession: (session: Session) => Promise<void>;
+  closeAgent: (session: Session) => Promise<void>;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
   removeProjectById: (id: string) => Promise<boolean>;
   projectDialog: Signal<{ projectId: string } | null>;
@@ -162,6 +166,12 @@ export interface Workbench {
   startNewChat: () => Promise<boolean>;
   selectedProjectId: Signal<string | null>;
   selectedProject: () => Project | null;
+  expandedProjectIds: Signal<Record<string, boolean>>;
+  projectSessions: Signal<Record<string, Session[]>>;
+  projectSessionsLoading: Signal<Record<string, boolean>>;
+  toggleProjectExpanded: (projectId: string) => void;
+  openSession: (session: Session) => void;
+  startNewSessionFor: (projectId: string) => Promise<boolean>;
   sessions: Signal<Session[]>;
   sessionTotal: Signal<number>;
   sessionStatus: Signal<"idle" | "loading" | "ready" | "error">;
@@ -190,6 +200,7 @@ export interface Workbench {
   imageError: () => string;
   chat: {
     status: Signal<string>;
+    runtimeId: Signal<number | null>;
     streaming: Signal<boolean>;
     preparing: Signal<boolean>;
     sending: Signal<boolean>;
@@ -398,7 +409,7 @@ function toUiMessage(item: HistoryItem): UiMessage {
       stopReason: item.stopReason,
       errorMessage: item.errorMessage,
       model: item.model,
-      streaming: false,
+      streaming: !!item.streaming,
     };
   }
   return {
@@ -409,6 +420,47 @@ function toUiMessage(item: HistoryItem): UiMessage {
     timestamp: item.timestamp,
     tone: item.tone,
   };
+}
+
+function normalizeUserCompareText(text?: string): string {
+  return (text ?? "")
+    .replace(/\[图片\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** 把后台运行中的实时快照合并到磁盘历史尾部，避免重复渲染已落盘的本轮消息。 */
+export function mergeLiveTurnMessages(existing: UiMessage[], live: HistoryItem[]): UiMessage[] {
+  if (live.length === 0) return existing;
+  const converted = live.map((item) => {
+    const ui = toUiMessage(item);
+    return { ...ui, renderKey: ui.id };
+  });
+  const first = converted[0];
+  let cutIndex = -1;
+  const searchStart = Math.max(0, existing.length - Math.max(live.length + 4, 8));
+
+  for (let i = existing.length - 1; i >= searchStart; i -= 1) {
+    const candidate = existing[i];
+    if (first.id && !first.id.startsWith("live-") && candidate.id === first.id) {
+      cutIndex = i;
+      break;
+    }
+    if (first.kind === "user" && candidate.kind === "user") {
+      const sameText = normalizeUserCompareText(candidate.text) === normalizeUserCompareText(first.text);
+      const candidateImages = candidate.images?.length ?? candidate.imageCount ?? 0;
+      const firstImages = first.images?.length ?? first.imageCount ?? 0;
+      if (sameText && candidateImages === firstImages) {
+        cutIndex = i;
+        break;
+      }
+      // 遇到更早的不同用户消息则停止回溯，不误删前几轮历史。
+      break;
+    }
+  }
+
+  const base = cutIndex >= 0 ? existing.slice(0, cutIndex) : existing.slice();
+  return [...base, ...converted];
 }
 
 const HISTORY_PAGE_SIZE = 200;
@@ -447,6 +499,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const searchResults = signal<SearchResult[]>([]);
   const searchStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
   const selectedProjectId = signal<string | null>(null);
+  const expandedProjectIds = signal<Record<string, boolean>>({});
+  const projectSessions = signal<Record<string, Session[]>>({});
+  const projectSessionsLoading = signal<Record<string, boolean>>({});
   const sessions = signal<Session[]>([]);
   const sessionTotal = signal(0);
   const sessionStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
@@ -455,6 +510,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const liveSessionId = signal<string | null>(null);
 
   // ---------- chat ----------
+  const runtimes = signal<ChatRuntime[]>([]);
   const timeline = signal<UiMessage[]>([]);
   const historyStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
   const historyError = signal("");
@@ -479,6 +535,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     stopping: signal(false),
     error: signal(""),
     engineId: signal<number | null>(null),
+    runtimeId: signal<number | null>(null),
     cursor: signal(0),
     model: signal<ModelInfo | null>(null),
     models: signal<ModelInfo[]>([]),
@@ -723,7 +780,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   let pendingSend: { localId: string; owner: string; original: string; images: ChatImage[]; confirmed: boolean; item?: QueuedMessage } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
+  let runtimePollTimer: any = undefined;
+  let runtimesBusy = false;
   let reattachedStreaming = false;
+  let reattachedLive = false;
   let updaterPollTimer: any = undefined;
   let updaterAutoCheckStarted = false;
   let toastTimer: number | undefined;
@@ -907,6 +967,54 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  function setProjectSessionsCache(projectId: string, list: Session[]) {
+    projectSessions.set({ ...projectSessions(), [projectId]: list });
+  }
+
+  function ensureProjectExpanded(projectId: string) {
+    if (!projectId || expandedProjectIds()[projectId]) return;
+    expandedProjectIds.set({ ...expandedProjectIds(), [projectId]: true });
+  }
+
+  async function loadProjectSessions(projectId: string, silent = false) {
+    if (!projectId) return;
+    if (!silent) {
+      projectSessionsLoading.set({ ...projectSessionsLoading(), [projectId]: true });
+    }
+    try {
+      const response = await api.sessions({ projectId, limit: 400 });
+      const next = response.sessions.slice();
+      if (selectedProjectId() === projectId) {
+        const active = selectedSession();
+        if (active && !next.some((item) => item.id === active.id)) next.unshift(active);
+        sessions.set(next);
+        sessionTotal.set(response.total);
+        sessionStatus.set("ready");
+      }
+      setProjectSessionsCache(projectId, next);
+      rememberSessions(next);
+      if (projectId === chatProjectId() || projects().find((p) => p.id === projectId)?.kind === "chat") {
+        chatSessions.set(next.filter((item) => item.projectId === projectId));
+      }
+    } catch {
+      // 保留已有缓存，不打断侧边栏浏览。
+    } finally {
+      if (projectSessionsLoading()[projectId]) {
+        const nextLoading = { ...projectSessionsLoading() };
+        delete nextLoading[projectId];
+        projectSessionsLoading.set(nextLoading);
+      }
+    }
+  }
+
+  function toggleProjectExpanded(projectId: string) {
+    const open = !!expandedProjectIds()[projectId];
+    expandedProjectIds.set({ ...expandedProjectIds(), [projectId]: !open });
+    if (!open) {
+      void loadProjectSessions(projectId, !!projectSessions()[projectId]);
+    }
+  }
+
   // ---------- shell loading ----------
   async function loadSessionsFor(projectId: string, silent = false) {
     const seq = ++sessionSeq;
@@ -922,6 +1030,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       sessions.set(next);
       sessionTotal.set(response.total);
       sessionStatus.set("ready");
+      setProjectSessionsCache(projectId, next);
       rememberSessions(next);
       if (projectId === chatProjectId() || projects().find((p) => p.id === projectId)?.kind === "chat") {
         chatSessions.set(next.filter((item) => item.projectId === projectId));
@@ -972,6 +1081,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       status.set("ready");
       startWatch();
       if (next) {
+        ensureProjectExpanded(next);
         await loadSessionsFor(next);
         if (drawerOpen()) refreshProjectPanels();
         void pollWatch();
@@ -986,6 +1096,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       void reloadSettings();
       void initUpdater();
       refreshIndexStatus();
+      ensureRuntimePolling();
     } catch (e) {
       if (seq !== refreshSeq) return;
       status.set("error");
@@ -1784,7 +1895,61 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.retry.set(state.retry ?? null);
   }
 
-  function detachEngine(close = true) {
+  function normalizePathKey(path: string) {
+    return path.replace(/\//g, "\\").toLowerCase();
+  }
+
+  /** 找到会话当前存活的后台 pi 运行时（按文件路径、会话 ID 或当前激活运行时匹配）。 */
+  function runtimeForSession(sessionId: string): ChatRuntime | null {
+    const session =
+      sessions().find((s) => s.id === sessionId) ??
+      knownSessions()[sessionId] ??
+      archivedSessions().find((s) => s.id === sessionId);
+    if (!session) return null;
+    const list = runtimes();
+    const file = session.filePath ? normalizePathKey(session.filePath) : "";
+    if (file) {
+      const byFile = list.find((rt) => rt.sessionFile && normalizePathKey(rt.sessionFile) === file);
+      if (byFile) return byFile;
+    }
+    const byId = list.find((rt) => rt.sessionId === session.id);
+    if (byId) return byId;
+    const activeRid = chat.runtimeId();
+    if (activeRid !== null && selectedSessionId() === sessionId && view() === "session") {
+      return list.find((rt) => rt.runtimeId === activeRid) ?? null;
+    }
+    return null;
+  }
+
+  function scheduleRuntimePolling() {
+    if (runtimePollTimer !== undefined) return;
+    runtimePollTimer = setTimeout(() => {
+      runtimePollTimer = undefined;
+      void refreshRuntimes();
+    }, 700);
+    // Node/测试环境里避免定时器阻止进程退出；桌面 WebView 中无 unref 时按普通定时器运行。
+    (runtimePollTimer as { unref?: () => void } | undefined)?.unref?.();
+  }
+
+  async function refreshRuntimes() {
+    if (runtimesBusy) return;
+    runtimesBusy = true;
+    try {
+      const res = await api.chatRuntimes();
+      runtimes.set(Array.isArray(res.runtimes) ? res.runtimes : []);
+    } catch {
+      // 后端暂不可用时保留上一次运行时快照。
+    } finally {
+      runtimesBusy = false;
+    }
+    if (runtimes().length > 0 || chat.engineId() !== null) scheduleRuntimePolling();
+  }
+
+  function ensureRuntimePolling() {
+    void refreshRuntimes();
+  }
+
+  function detachEngine() {
     queuePaused.set(true);
     turnBlocked = false;
     openSeq++;
@@ -1794,7 +1959,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     attachedKey = "";
     attachedProject = "";
     reattachedStreaming = false;
+    reattachedLive = false;
     chat.engineId.set(null);
+    chat.runtimeId.set(null);
     chat.cursor.set(0);
     chat.status.set("idle");
     chat.streaming.set(false);
@@ -1817,10 +1984,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       clearInterval(pollTimer);
       pollTimer = undefined;
     }
-    if (close) void api.chatClose().catch(() => undefined);
+    // 仅解除前端挂载，不再关闭后端运行时：后台会话继续生成，切回时复用。
   }
 
-  function attachEngine(projectId: string, sessionFile: string | null, acpSession: Session | null = null): Promise<boolean> {
+  function attachEngine(
+    projectId: string,
+    sessionFile: string | null,
+    acpSession: Session | null = null,
+    historyLoadedAt?: number,
+  ): Promise<boolean> {
     const defaults = settings()?.settings;
     const autoAcp =
       !acpSession &&
@@ -1852,9 +2024,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
               ...(acpSession ? { sessionId: acpSession.id } : {}),
               ...(acpToolId ? { acpToolId } : {}),
             }
-          : { backend: "pi" });
+          : {
+              backend: "pi",
+              ...(historyLoadedAt !== undefined ? { historyLoadedAt } : {}),
+            });
         if (seq !== openSeq) return false;
         chat.engineId.set(res.engineId);
+        chat.runtimeId.set(useAcp ? null : (res.runtimeId ?? res.engineId ?? null));
         chat.cursor.set(res.cursor);
         chat.models.set(res.models);
         chat.commands.set(res.commands ?? []);
@@ -1862,7 +2038,27 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         ensurePolling();
         attachedKey = key;
         attachedProject = projectId;
-        reattachedStreaming = !useAcp && res.reused && res.state.streaming;
+        reattachedStreaming = false;
+        reattachedLive = false;
+        if (!useAcp && res.reused) {
+          if (res.state.streaming) {
+            if (Array.isArray(res.liveMessages)) {
+              // 后端提供了本轮实时快照：直接拼接到时间线尾部，继续实时渲染后续增量。
+              if (res.liveMessages.length > 0) {
+                timeline.set(mergeLiveTurnMessages(timeline(), res.liveMessages));
+              }
+              reattachedLive = true;
+            } else {
+              // 兼容未提供 liveMessages 的旧实现/测试桩：等结算后补齐完整历史。
+              reattachedStreaming = true;
+              pushNotice("该会话仍在后台运行，完成后会自动刷新完整内容。", "info");
+            }
+          } else if (res.staleHistory && !chat.sending()) {
+            // 历史读取后后台恰好结束：补一次刷新，拿到最终输出。
+            void reloadSelectedHistory();
+          }
+        }
+        void refreshRuntimes();
         return true;
       } catch (e) {
         if (seq === openSeq) {
@@ -2051,7 +2247,22 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       }
       case "toolcall_start": {
         const id = String(ev.id ?? "");
-        if (id) pendingToolNames.set(id, String(ev.name ?? "tool"));
+        const name = String(ev.name ?? "tool");
+        if (id) {
+          pendingToolNames.set(id, name);
+          ensureAssistantPlaceholder("");
+          upsertTool(
+            id,
+            {
+              name,
+              summary: name,
+              done: false,
+              isError: false,
+              result: "",
+            },
+            name,
+          );
+        }
         break;
       }
       case "toolcall": {
@@ -2270,6 +2481,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   async function onSettled() {
     const seq = openSeq;
     const turn = sendSeq;
+    void refreshRuntimes();
     try {
       const res = await api.chatSync();
       if (seq !== openSeq) return;
@@ -2314,7 +2526,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (pollingSeq === seq || chat.preparing() || chat.engineId() === null) return;
     pollingSeq = seq;
     try {
-      const res = await api.chatPoll(chat.cursor());
+      const targetRuntime = chat.runtimeId() ?? undefined;
+      const res = targetRuntime !== undefined ? await api.chatPoll(chat.cursor(), targetRuntime) : await api.chatPoll(chat.cursor());
       if (seq !== openSeq) return;
       if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
       if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
@@ -2322,6 +2535,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       let settledReattached = false;
       const settled = res.events.some((ev) => ev.kind === "settled");
       if (res.skipped || res.state.error) blockQueue();
+      if (res.skipped && !reattachedStreaming) reattachedLive = true;
       for (const ev of res.events) {
         if (reattachedStreaming) {
           if (ev.kind === "settled") {
@@ -2349,7 +2563,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       const ended = !res.state.streaming && ["error", "stopped", "idle"].includes(res.state.status);
       if (ended) {
         const message = res.state.error || "会话连接已断开，请检查最后一条消息是否已送达";
-        const reload = reattachedStreaming || settledReattached;
+        const reload = reattachedStreaming || reattachedLive || settledReattached;
         finishTurn(true);
         detachEngine();
         chat.status.set("error");
@@ -2363,10 +2577,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         settledReattached = true;
         blockQueue();
         finishTurn(false);
+      } else if (reattachedLive && (settled || (!res.state.streaming && res.state.status === "ready"))) {
+        reattachedLive = false;
+        settledReattached = true;
+        if (!settled) finishTurn(false);
       }
       if (settledReattached) {
         await reloadSelectedHistory();
         if (seq !== openSeq) return;
+        void refreshRuntimes();
       }
       // 消化整个批次后再放行一条；不能在 settled 回调中抢在退出/错误快照之前发送。
       if (settled) {
@@ -2385,7 +2604,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (pollTimer === undefined) {
       pollTimer = setInterval(() => {
         void pollOnce();
-      }, 130);
+      }, 65);
     }
   }
 
@@ -2430,6 +2649,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chatSessions.set(rename(chatSessions()));
     globalSessions.set(rename(globalSessions()));
     searchResults.set(searchResults().map((item) => (item.id === sessionId ? { ...item, title } : item)));
+    const nextCache: Record<string, Session[]> = {};
+    for (const [pid, list] of Object.entries(projectSessions())) nextCache[pid] = rename(list);
+    projectSessions.set(nextCache);
     const current = knownSessions()[sessionId];
     if (current) rememberSessions([{ ...current, title }]);
   }
@@ -2452,14 +2674,17 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   async function archiveSession(session: Session, archived: boolean) {
-    if (busy() && selectedSessionId() === session.id) {
+    const runtime = runtimeForSession(session.id);
+    if (runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
       showToast("当前会话正在运行，请先停止后再归档", "danger");
       return;
     }
     try {
       await api.archiveSession(session.id, archived);
-      if (archived && selectedSessionId() === session.id) {
-        goHome();
+      if (archived) {
+        await closeSessionRuntime(session);
+        if (selectedSessionId() === session.id) goHome();
+        void refreshRuntimes();
       }
       if (archived) {
         pinnedSessionIds.set(pinnedSessionIds().filter((id) => id !== session.id));
@@ -2467,6 +2692,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (selectedProjectId() === session.projectId) {
         await loadSessionsFor(session.projectId, true);
       } else {
+        void loadProjectSessions(session.projectId, true);
         void loadArchivedSessions(session.projectId);
       }
       void loadGlobalAndPinned();
@@ -2479,18 +2705,24 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   async function deleteSession(session: Session) {
-    if (busy() && selectedSessionId() === session.id) {
+    const runtime = runtimeForSession(session.id);
+    if (runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
       showToast("当前会话正在运行，请先停止后再删除", "danger");
       return;
     }
     try {
       await api.deleteSession(session.id);
+      // 列表移除前先关闭该会话的空闲运行时（关闭后 runtimeForSession 仍能按当前会话兜底）。
+      await closeSessionRuntime(session);
       const drop = (list: Session[]) => list.filter((item) => item.id !== session.id);
       sessions.set(drop(sessions()));
       archivedSessions.set(drop(archivedSessions()));
       chatSessions.set(drop(chatSessions()));
       globalSessions.set(drop(globalSessions()));
       searchResults.set(drop(searchResults()));
+      const nextCache: Record<string, Session[]> = {};
+      for (const [pid, list] of Object.entries(projectSessions())) nextCache[pid] = drop(list);
+      projectSessions.set(nextCache);
       pinnedSessionIds.set(pinnedSessionIds().filter((id) => id !== session.id));
       sessionTotal.set(Math.max(0, sessionTotal() - 1));
       const nextKnown = { ...knownSessions() };
@@ -2498,6 +2730,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       knownSessions.set(nextKnown);
       drafts.forget(session.id);
       if (selectedSessionId() === session.id) goHome();
+      void refreshRuntimes();
       sessionDialog.set(null);
       void syncWorkspace().catch(() => undefined);
       void loadGlobalAndPinned();
@@ -2515,6 +2748,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       const res = await api.copySession(session.id);
       if (selectedProjectId() === res.projectId) {
         await loadSessionsFor(res.projectId, true);
+      } else {
+        void loadProjectSessions(res.projectId, true);
       }
       void loadGlobalAndPinned();
       void loadChatSessions();
@@ -2754,6 +2989,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   // ---------- navigation ----------
   function selectProject(id: string) {
+    ensureProjectExpanded(id);
     if (selectedProjectId() === id && view() === "home") return;
     stashTerminal(selectedProjectId());
     resetWatchBaseline();
@@ -2761,12 +2997,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     selectedSessionId.set(null);
     newSessionMode.set(false);
     liveSessionId.set(null);
-    sessions.set([]);
+    const cached = projectSessions()[id];
+    sessions.set(cached ?? []);
     archivedSessions.set([]);
     archivedOpen.set(false);
     sessionDialog.set(null);
-    sessionTotal.set(0);
-    sessionStatus.set("loading");
+    sessionTotal.set(cached?.length ?? 0);
+    sessionStatus.set(cached ? "ready" : "loading");
     setSearchQuery("");
     timeline.set([]);
     historyStatus.set("idle");
@@ -2777,10 +3014,32 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historySeq++;
     detachEngine();
     resetProjectPanels();
-    void loadSessionsFor(id);
+    void loadSessionsFor(id, !!cached);
     if (drawerOpen()) refreshProjectPanels();
     void pollWatch();
     if (drawerOpen() && drawerTab() === "terminal") void ensureTerminal();
+  }
+
+  /** 在指定项目直接开启新会话，不经过中间项目总览页。 */
+  function startNewSessionFor(projectId: string): Promise<boolean> {
+    ensureProjectExpanded(projectId);
+    if (selectedProjectId() !== projectId) {
+      stashTerminal(selectedProjectId());
+      resetWatchBaseline();
+      selectedProjectId.set(projectId);
+      const cached = projectSessions()[projectId];
+      sessions.set(cached ?? []);
+      archivedSessions.set([]);
+      archivedOpen.set(false);
+      sessionTotal.set(cached?.length ?? 0);
+      sessionStatus.set(cached ? "ready" : "loading");
+      resetProjectPanels();
+      void loadSessionsFor(projectId, !!cached);
+      if (drawerOpen()) refreshProjectPanels();
+      void pollWatch();
+      if (drawerOpen() && drawerTab() === "terminal") void ensureTerminal();
+    }
+    return startNewSession();
   }
 
   function goHome() {
@@ -2814,7 +3073,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
     // 已处于新会话草稿态时复用当前引擎启动，避免清空已输入的上下文或重复拉起 pi。
     if (view() === "new") return attachEngine(projectId, null);
-    detachEngine(false);
+    detachEngine();
     newSessionMode.set(true);
     selectedSessionId.set(null);
     chatSearchOpen.set(false);
@@ -2837,7 +3096,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const session = sessions().find((s) => s.id === id);
     if (!session) return;
     rememberSessions([session]);
-    detachEngine(false);
+    // 先解除前端旧挂载（停止旧轮询并清空旧引擎标识），但不关闭后端进程，后台可继续生成。
+    detachEngine();
     liveSessionId.set(null);
     selectedSessionId.set(id);
     chatSearchOpen.set(false);
@@ -2857,7 +3117,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
     const acpResumable = session.backend === "acp" && !!session.acpResumable;
     const hasArchive = session.backend === "acp" && !!session.archivePath;
-    if (!ownerReady || (!hasFile && !acpResumable)) void api.chatClose().catch(() => undefined);
+    // 只读会话（项目缺失/目录不存在/旧版归档/DSH）不拉起任何引擎，避免覆盖只读状态或误报启动失败。
+    let historyLoadedAt: number | undefined;
 
     void (async () => {
       if (!hasFile && !hasArchive && !acpResumable) {
@@ -2874,6 +3135,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (hasFile || hasArchive) {
         historyStatus.set("loading");
         try {
+          // 读取期间后台也可能已结算，以请求开始时间判断这份历史是否可能过期。
+          historyLoadedAt = Date.now();
           const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined);
           if (seq !== historySeq || selectedSessionId() !== id) return;
           timeline.set(res.items.map(toUiMessage));
@@ -2893,7 +3156,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       }
       if (seq !== historySeq || selectedSessionId() !== id) return;
       // pi 直连会话（有 JSONL 文件）拉起 pi RPC；NSH 管理的 ACP 会话可恢复；旧版 ACP 归档只读浏览。
-      if (hasFile && ownerReady) await attachEngine(session.projectId, session.filePath);
+      if (hasFile && ownerReady) await attachEngine(session.projectId, session.filePath, null, historyLoadedAt);
       else if (acpResumable && ownerReady) {
         const opened = await attachEngine(session.projectId, null, session);
         if (!opened || seq !== historySeq || selectedSessionId() !== id) return;
@@ -2990,11 +3253,14 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
-  /** 从全局搜索结果进入会话：必要时切换项目，并把搜索结果先放入当前列表以便立即展示。 */
-  function openSearchSession(session: Session) {
+  /** 从侧边栏项目树或全局搜索直接进入指定会话：必要时切换项目，但不闪回项目总览页。 */
+  function openSession(session: Session) {
     rememberSessions([session]);
+    ensureProjectExpanded(session.projectId);
     const projectChanged = selectedProjectId() !== session.projectId;
     if (projectChanged) {
+      stashTerminal(selectedProjectId());
+      resetWatchBaseline();
       selectedProjectId.set(session.projectId);
       selectedSessionId.set(null);
       newSessionMode.set(false);
@@ -3008,17 +3274,28 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       historySeq++;
       detachEngine();
       resetProjectPanels();
-      sessions.set([session]);
-      sessionTotal.set(1);
+      const cached = projectSessions()[session.projectId];
+      const seed = cached && cached.length > 0
+        ? (cached.some((item) => item.id === session.id) ? cached : [session, ...cached])
+        : [session];
+      sessions.set(seed);
+      sessionTotal.set(seed.length);
       sessionStatus.set("ready");
       void loadSessionsFor(session.projectId, true);
       if (drawerOpen()) refreshProjectPanels();
+      void pollWatch();
+      if (drawerOpen() && drawerTab() === "terminal") void ensureTerminal();
     } else if (!sessions().some((item) => item.id === session.id)) {
       sessions.set([session, ...sessions()]);
       sessionTotal.set(sessionTotal() + 1);
     }
-    setSearchQuery("");
     selectSession(session.id);
+  }
+
+  /** 从全局搜索结果进入会话：切换并清空搜索词。 */
+  function openSearchSession(session: Session) {
+    setSearchQuery("");
+    openSession(session);
   }
 
   // ---------- chat actions ----------
@@ -3165,7 +3442,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       } else {
         const error = attached.length && imageError();
         if (error) throw new Error(error);
-        const result = attached.length ? await api.chatSend(text, attached, chat.engineId() ?? undefined) : await api.chatSend(text);
+        const targetRuntime = chat.runtimeId() ?? chat.engineId() ?? undefined;
+        const result = attached.length
+          ? await api.chatSend(text, attached, targetRuntime)
+          : targetRuntime !== undefined
+            ? await api.chatSend(text, undefined, targetRuntime)
+            : await api.chatSend(text);
         if (!result.ok) throw new Error("消息未发送");
       }
     } catch (e) {
@@ -3175,22 +3457,63 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   function hasLiveAgent(sessionId: string): boolean {
+    if (runtimeForSession(sessionId)) return true;
     if (selectedSessionId() !== sessionId || view() !== "session") return false;
     return (
       chat.preparing() ||
+      chat.engineId() !== null ||
       chat.status() === "ready" ||
-      chat.status() === "streaming" ||
-      chat.engineId() !== null
+      chat.status() === "streaming"
     );
   }
 
-  async function closeAgent(session: Session) {
+  /** 关闭指定会话的 Agent 运行时；只影响该会话，不波及后台其他会话。 */
+  async function closeSessionRuntime(session: Session | null): Promise<void> {
+    const runtime = session ? runtimeForSession(session.id) : null;
+    if (runtime) {
+      await api.chatClose({ runtimeId: runtime.runtimeId }).catch(() => undefined);
+      return;
+    }
+    if (session && selectedSessionId() === session.id && view() === "session") {
+      if (chat.runtimeId() !== null) {
+        await api.chatClose({ runtimeId: chat.runtimeId()! }).catch(() => undefined);
+      } else if (chat.engineId() !== null) {
+        // ACP 或旧后端单例：关闭当前激活引擎，不触碰 pi 后台运行时。
+        await api.chatClose().catch(() => undefined);
+      }
+    }
+  }
+
+  async function stopSession(session: Session): Promise<void> {
+    if (selectedSessionId() === session.id && view() === "session") {
+      await stop();
+      void refreshRuntimes();
+      return;
+    }
+    let runtime = runtimeForSession(session.id);
+    if (!runtime) {
+      await refreshRuntimes();
+      runtime = runtimeForSession(session.id);
+    }
+    if (!runtime || !runtime.streaming) return;
+    try {
+      await api.chatAbort(runtime.runtimeId);
+      showToast("已向后台会话发送停止指令", "info");
+      void refreshRuntimes();
+    } catch (e) {
+      showToast(`停止后台会话失败：${errorMessage(e)}`, "danger");
+    }
+  }
+
+  async function closeAgent(session: Session): Promise<void> {
     if (!hasLiveAgent(session.id)) return;
     const seq = openSeq;
-    await api.chatClose().catch(() => undefined);
-    if (seq !== openSeq || selectedSessionId() !== session.id) return;
-    detachEngine(false);
-    if (liveSessionId() === session.id) liveSessionId.set(null);
+    await closeSessionRuntime(session);
+    if (seq === openSeq && selectedSessionId() === session.id) {
+      detachEngine();
+      if (liveSessionId() === session.id) liveSessionId.set(null);
+    }
+    await refreshRuntimes();
     showToast("已关闭 Agent，会话记录保留", "success");
   }
 
@@ -3200,7 +3523,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     blockQueue();
     chat.stopping.set(true);
     try {
-      await api.chatAbort();
+      await api.chatAbort(chat.runtimeId() ?? undefined);
+      void refreshRuntimes();
     } catch (e) {
       if (seq !== openSeq) return;
       chat.stopping.set(false);
@@ -3313,7 +3637,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     exportSessionMarkdown,
     forkSessionAt,
     copyText,
+    runtimes,
+    runtimeForSession,
     hasLiveAgent,
+    stopSession,
     closeAgent,
     addLocalProject,
     removeProjectById,
@@ -3329,6 +3656,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     startNewChat,
     selectedProjectId,
     selectedProject,
+    expandedProjectIds,
+    projectSessions,
+    projectSessionsLoading,
+    toggleProjectExpanded,
+    openSession,
+    startNewSessionFor,
     sessions,
     sessionTotal,
     sessionStatus,

@@ -403,6 +403,75 @@ test("重新挂载的会话丢失 settled 时仍补齐历史，后续增量不�
   } finally { wb.goHome(); }
 }, 3000);
 
+test("重新挂载带 liveMessages 快照时直接实时续流，不重复历史并实时接收增量", async () => {
+  const poll = controlledPoll();
+  const next = controlledPoll();
+  let calls = 0;
+  let reads = 0;
+  const { wb, select } = setup({
+    chatOpen: async (_, file) => ({
+      ...emptyPoll,
+      reused: true,
+      engineId: 2,
+      runtimeId: 2,
+      cursor: 5,
+      state: { status: "streaming", streaming: true, sessionFile: file },
+      liveMessages: [
+        { id: "live-u1", kind: "user", text: "帮我检查" },
+        {
+          id: "live-a1",
+          kind: "assistant",
+          streaming: true,
+          blocks: [
+            { type: "thinking", text: "先读文件" },
+            { type: "text", text: "第一段" },
+          ],
+        },
+      ],
+    }),
+    history: async () => ({
+      sessionId: "a",
+      cwd: "",
+      start: 0,
+      hasMore: false,
+      total: 2,
+      items: ++reads === 1
+        ? [
+            { id: "h-u0", kind: "user", text: "历史提问" },
+            { id: "h-u1", kind: "user", text: "帮我检查" },
+          ]
+        : [
+            { id: "h-u0", kind: "user", text: "历史提问" },
+            { id: "h-u1", kind: "user", text: "帮我检查" },
+            { id: "h-a1", kind: "assistant", blocks: [{ type: "text", text: "第一段后续内容" }] },
+          ],
+    }),
+    chatPoll: () => (++calls === 1 ? poll.chatPoll() : next.chatPoll()),
+  });
+  try {
+    await select("a");
+    // 磁盘里已有的本轮用户消息应去重，且无“完成后会自动刷新”提示
+    expect(wb.timeline().filter((m) => m.kind === "notice").length).toBe(0);
+    expect(wb.timeline().filter((m) => m.kind === "user").length).toBe(2);
+    await poll.deliver({
+      cursor: 6,
+      state: { status: "streaming", streaming: true },
+      events: [
+        { kind: "toolcall_start", id: "tc-1", name: "read" },
+        { kind: "text_delta", delta: "后续内容" },
+      ],
+    });
+    const liveAssistant = wb.timeline()[wb.timeline().length - 1];
+    expect(liveAssistant.kind).toBe("assistant");
+    expect(liveAssistant.blocks?.some((b) => b.type === "tool" && b.id === "tc-1" && b.done === false)).toBe(true);
+    expect(liveAssistant.blocks?.some((b) => b.type === "text" && b.text.includes("后续内容"))).toBe(true);
+    await next.deliver({ cursor: 7, state: ready, events: [{ kind: "settled", aborted: false }] });
+    await Promise.resolve();
+    expect(reads).toBe(2);
+    expect(wb.timeline()[wb.timeline().length - 1].id).toBe("h-a1");
+  } finally { wb.goHome(); }
+}, 3000);
+
 test("消息已回显后 RPC 才报错，不将已发送的原文放回草稿", async () => {
   const poll = controlledPoll();
   const send = deferred<{ ok: boolean }>();

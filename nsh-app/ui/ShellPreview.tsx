@@ -5,10 +5,13 @@ import type {
   AcpPresetInfo,
   AcpToolInfo,
   AppSettings,
+  ChatCloseTarget,
   ChatCommandInfo,
   ChatEvent,
   ChatOpenResponse,
   ChatPollResponse,
+  ChatRuntime,
+  ChatRuntimesResponse,
   ChatState,
   FileEntry,
   GitBranches,
@@ -326,8 +329,61 @@ let liveState: ChatState = {
   updatedAt: now,
 };
 
+// 夹具里的后台运行时：用于验证切换会话后 Agent 继续运行、活动面板与定向关闭。
+let fixtureActiveRuntimeId: number | null = null;
+let fixtureActiveProjectId = "";
+let fixtureBackgroundRuntime: ChatRuntime | null = null;
+let fixtureBackgroundPollTicks = 0;
+let fixtureBackgroundSettled = false;
+
 function snapshot(): ChatState {
   return { ...liveState, retry: null };
+}
+
+function normalizeFixturePath(path: string): string {
+  return path.replace(/\//g, "\\").toLowerCase();
+}
+
+function fixtureRuntimesResponse(): ChatRuntimesResponse {
+  const list: ChatRuntime[] = [];
+  const activeId = fixtureActiveRuntimeId;
+  if (fixtureBackgroundRuntime) {
+    const meta = fixtureBackgroundRuntime;
+    const isActive = activeId === meta.runtimeId;
+    if (!isActive || !liveState.sessionFile) {
+      list.push({ ...meta, active: isActive });
+    } else {
+      list.push({
+        ...meta,
+        active: true,
+        streaming: liveState.streaming,
+        status: liveState.status,
+        error: liveState.error,
+        updatedAt: liveState.updatedAt ?? meta.updatedAt,
+      });
+    }
+  }
+  if (activeId !== null && liveState.sessionFile && liveState.status !== "idle" && activeId !== fixtureBackgroundRuntime?.runtimeId) {
+    list.push({
+      runtimeId: activeId,
+      backend: "pi",
+      projectId: fixtureActiveProjectId,
+      cwd: `C:\\work\\${fixtureActiveProjectId}`,
+      alive: true,
+      active: true,
+      status: liveState.status,
+      streaming: !!liveState.streaming,
+      error: liveState.error ?? null,
+      sessionFile: liveState.sessionFile,
+      sessionId: liveState.sessionId,
+      model: liveState.model ?? null,
+      thinkingLevel: liveState.thinkingLevel ?? null,
+      updatedAt: liveState.updatedAt ?? Date.now(),
+      cursor: chatEvents.length,
+      bufferSize: chatEvents.length,
+    });
+  }
+  return { runtimes: list, activeRuntimeId: activeId, maxRuntimes: 8 };
 }
 
 const piStatus: PiStatus = {
@@ -1356,8 +1412,61 @@ const api: PideckApi = {
     };
   },
   piStatus: async () => piStatus,
-  chatOpen: async (_projectId, sessionFile): Promise<ChatOpenResponse> => {
+  chatOpen: async (projectId, sessionFile): Promise<ChatOpenResponse> => {
+    if (
+      fixtureBackgroundRuntime &&
+      sessionFile &&
+      fixtureBackgroundRuntime.sessionFile &&
+      normalizeFixturePath(fixtureBackgroundRuntime.sessionFile) === normalizeFixturePath(sessionFile)
+    ) {
+      const bg = fixtureBackgroundRuntime;
+      engineId = Math.max(engineId, bg.runtimeId);
+      fixtureActiveRuntimeId = bg.runtimeId;
+      fixtureActiveProjectId = projectId;
+      fixtureBackgroundPollTicks = 0;
+      fixtureBackgroundSettled = false;
+      chatEvents = [];
+      liveState = {
+        ...liveState,
+        status: "streaming",
+        streaming: true,
+        error: null,
+        sessionFile: bg.sessionFile ?? null,
+        sessionId: bg.sessionId ?? null,
+        model: bg.model ?? models[0],
+        retry: null,
+        updatedAt: Date.now(),
+      };
+      fixtureBackgroundRuntime = { ...bg, status: "streaming", streaming: true, active: true };
+      return {
+        reused: true,
+        runtimeId: bg.runtimeId,
+        engineId: bg.runtimeId,
+        staleHistory: false,
+        cursor: 0,
+        events: [],
+        liveMessages: [
+          { kind: "user", id: "live-u-bg", text: "继续同步 Beta 规划", timestamp: Date.now() },
+          {
+            kind: "assistant",
+            id: "live-a-bg",
+            streaming: true,
+            timestamp: Date.now(),
+            blocks: [
+              { type: "thinking", text: "正在核对发布清单。" },
+              { type: "tool", id: "bg-t1", name: "read", summary: "README.md", done: true, isError: false, result: "# Beta" },
+              { type: "text", text: "后台实时片段：" },
+            ],
+          },
+        ],
+        state: snapshot(),
+        models,
+        commands,
+      };
+    }
     engineId += 1;
+    fixtureActiveRuntimeId = engineId;
+    fixtureActiveProjectId = projectId;
     chatEvents = [];
     const file = sessionFile ?? "C:\\fixture\\sessions\\live.jsonl";
     liveState = {
@@ -1368,10 +1477,13 @@ const api: PideckApi = {
       sessionFile: file,
       sessionId: sessionFile ? `live-${sessionFile}` : "live-new",
       retry: null,
+      updatedAt: Date.now(),
     };
     return {
       reused: false,
+      runtimeId: engineId,
       engineId,
+      staleHistory: false,
       cursor: 0,
       events: [],
       state: snapshot(),
@@ -1379,7 +1491,45 @@ const api: PideckApi = {
       commands,
     };
   },
+  chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
   chatPoll: async (since): Promise<ChatPollResponse> => {
+    if (
+      fixtureBackgroundRuntime &&
+      fixtureActiveRuntimeId === fixtureBackgroundRuntime.runtimeId &&
+      !fixtureBackgroundSettled
+    ) {
+      fixtureBackgroundPollTicks += 1;
+      let events: ChatEvent[] = [];
+      if (fixtureBackgroundPollTicks === 2) {
+        events = [{ kind: "text_delta", delta: "已增量同步。" }];
+      } else if (fixtureBackgroundPollTicks >= 6) {
+        fixtureBackgroundSettled = true;
+        events = [
+          {
+            kind: "assistant_end",
+            id: "live-a-bg",
+            blocks: [
+              { type: "thinking", text: "正在核对发布清单。" },
+              { type: "tool", id: "bg-t1", name: "read", summary: "README.md", done: true, isError: false, result: "# Beta" },
+              { type: "text", text: "后台实时片段：已增量同步。" },
+            ],
+            stopReason: "stop",
+          },
+          { kind: "settled", aborted: false },
+        ];
+        const updatedAt = Date.now();
+        liveState = { ...liveState, status: "ready", streaming: false, updatedAt };
+        fixtureBackgroundRuntime = { ...fixtureBackgroundRuntime, status: "ready", streaming: false, updatedAt };
+      }
+      return {
+        cursor: fixtureBackgroundPollTicks,
+        events,
+        skipped: false,
+        state: snapshot(),
+        models,
+        commands,
+      };
+    }
     const events = chatEvents.slice(since);
     return {
       cursor: chatEvents.length,
@@ -1445,14 +1595,52 @@ const api: PideckApi = {
       },
       { kind: "settled", aborted: false },
     ];
+    // 可选夹具：模拟另一项目的会话仍在后台生成，用于验证活动面板与定向关闭。
+    if (message.includes("后台任务") && fixtureActiveRuntimeId !== fixtureBackgroundRuntime?.runtimeId) {
+      fixtureBackgroundRuntime = {
+        runtimeId: 9100,
+        backend: "pi",
+        projectId: "p2",
+        cwd: "C:\\work\\beta",
+        alive: true,
+        active: false,
+        status: "streaming",
+        streaming: true,
+        error: null,
+        sessionFile: "C:\\sessions\\s4.jsonl",
+        sessionId: "s4",
+        model: models[1],
+        thinkingLevel: "high",
+        updatedAt: Date.now(),
+        cursor: 0,
+        bufferSize: 0,
+      };
+    }
     return { ok: true };
   },
-  chatAbort: async () => {
+  chatAbort: async (runtimeId) => {
+    if (
+      runtimeId !== undefined &&
+      fixtureBackgroundRuntime &&
+      runtimeId === fixtureBackgroundRuntime.runtimeId
+    ) {
+      if (fixtureActiveRuntimeId === runtimeId && !fixtureBackgroundSettled) {
+        fixtureBackgroundSettled = true;
+        const updatedAt = Date.now();
+        fixtureBackgroundRuntime = { ...fixtureBackgroundRuntime, status: "ready", streaming: false, updatedAt };
+        liveState = { ...liveState, status: "ready", streaming: false, updatedAt };
+        chatEvents = [{ kind: "settled", aborted: true }];
+      } else {
+        fixtureBackgroundRuntime = { ...fixtureBackgroundRuntime, status: "ready", streaming: false, updatedAt: Date.now() };
+      }
+      return { ok: true };
+    }
     chatEvents = [
       ...chatEvents,
       { kind: "permission_resolved", id: "perm-fixture-1", optionId: "reject" },
       { kind: "settled", aborted: true },
     ];
+    liveState = { ...liveState, status: "ready", streaming: false, updatedAt: Date.now() };
     return { ok: true };
   },
   chatPermission: async (id, optionId) => {
@@ -1487,9 +1675,29 @@ const api: PideckApi = {
     return { ok: true, compaction: { summary: text } };
   },
   chatSync: async () => ({ state: snapshot() }),
-  chatClose: async () => {
+  chatClose: async (target?: ChatCloseTarget) => {
+    const rid = target?.runtimeId;
+    if (fixtureBackgroundRuntime) {
+      const bg = fixtureBackgroundRuntime;
+      const matchesBackground =
+        rid === bg.runtimeId ||
+        (!!target?.sessionFile && !!bg.sessionFile && normalizeFixturePath(target.sessionFile) === normalizeFixturePath(bg.sessionFile)) ||
+        (!!target?.sessionId && target.sessionId === bg.sessionId);
+      if (matchesBackground) {
+        fixtureBackgroundRuntime = null;
+        if (fixtureActiveRuntimeId === bg.runtimeId) {
+          fixtureActiveRuntimeId = null;
+          liveState = { ...liveState, status: "idle", streaming: false, error: null, sessionFile: null, sessionId: null };
+          chatEvents = [];
+        }
+        return { ok: true, closed: [bg.runtimeId] };
+      }
+    }
+    if (rid !== undefined && rid !== fixtureActiveRuntimeId) return { ok: true, closed: [] };
+    fixtureActiveRuntimeId = null;
     chatEvents = [];
-    return { ok: true };
+    liveState = { ...liveState, status: "idle", streaming: false, error: null, sessionFile: null, sessionId: null };
+    return { ok: true, closed: rid !== undefined ? [rid] : [] };
   },
 };
 

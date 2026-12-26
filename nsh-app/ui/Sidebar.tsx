@@ -104,6 +104,7 @@ function SessionRow(props: {
   projectName?: string;
   showPinAction?: boolean;
   archived?: boolean;
+  compact?: boolean;
   onPress?: () => void;
 }) {
   const wb = props.wb;
@@ -111,8 +112,13 @@ function SessionRow(props: {
   const session = props.session;
   const selected = () => wb.selectedSessionId() === session.id;
   const pinned = () => wb.pinnedSessionIds().includes(session.id);
-  const live = () => selected() && wb.busy() && wb.view() !== "new";
-  const isLive = () => {
+  const runtime = () => wb.runtimeForSession(session.id);
+  const rtStreaming = () => !!runtime()?.streaming;
+  const live = () => (selected() && wb.busy() && wb.view() !== "new") || rtStreaming();
+  const agentAlive = () => {
+    const rt = runtime();
+    if (rt) return rt.alive !== false && rt.status !== "stopped";
+    if (!selected()) return false;
     const currentFile = wb.chat.sessionFile();
     return (
       !!currentFile &&
@@ -174,17 +180,17 @@ function SessionRow(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          gap: 3,
+          paddingHorizontal: props.compact ? 8 : 10,
+          paddingVertical: props.compact ? 6 : 8,
+          gap: props.compact ? 1 : 3,
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text
             style={{
               flex: 1,
-              fontSize: 13,
-              lineHeight: 18,
+              fontSize: props.compact ? 12.5 : 13,
+              lineHeight: props.compact ? 17 : 18,
               fontWeight: selected() || live() ? 600 : 500,
               letterSpacing: -0.1,
               color: selected() ? p.inkStrong : p.charcoal,
@@ -194,31 +200,38 @@ function SessionRow(props: {
           >
             {session.title}
           </Text>
-          <If when={live() || isLive()}>
+          <If when={live() || agentAlive()}>
             <Dot color={live() ? p.info : p.success} size={6} pulse={live()} />
           </If>
           <If when={!props.showPinAction && pinned()}>
             <Icon icon={Pin} size={11} style={{ color: p.warning }} />
           </If>
+          <If when={!!props.compact}>
+            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
+              {relTime(session.updatedAt, props.now)}
+            </Text>
+          </If>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text
-            style={{
-              flex: 1,
-              fontSize: 11,
-              lineHeight: 15,
-              fontWeight: 400,
-              color: p.mist,
-              fontFamily: FONT_SANS,
-              numberOfLines: 1,
-            }}
-          >
-            {sessionSubtitle(session, props.projectName)}
-          </Text>
-          <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
-            {relTime(session.updatedAt, props.now)}
-          </Text>
-        </View>
+        <If when={!props.compact}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 11,
+                lineHeight: 15,
+                fontWeight: 400,
+                color: p.mist,
+                fontFamily: FONT_SANS,
+                numberOfLines: 1,
+              }}
+            >
+              {sessionSubtitle(session, props.projectName)}
+            </Text>
+            <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
+              {relTime(session.updatedAt, props.now)}
+            </Text>
+          </View>
+        </If>
       </View>
       <If when={!!props.showPinAction}>
         <IconButton
@@ -303,7 +316,7 @@ function SessionRow(props: {
         icon={CircleStop}
         label={wb.chat.preparing() && selected() ? "停止回答（准备中）" : "停止回答"}
         disabled={!running() || (selected() && wb.chat.preparing())}
-        onSelect={() => void wb.stop()}
+        onSelect={() => void wb.stopSession(session)}
       />
       <SessionMenuItem
         p={p}
@@ -554,6 +567,74 @@ function ScopeTab(props: {
   );
 }
 
+type RunningItem = {
+  key: string;
+  runtimeId?: number;
+  title: string;
+  statusText: string;
+  tone: "info" | "success" | "danger";
+  streaming: boolean;
+  sub: string;
+  onPress: () => void;
+};
+
+function RunningCard(props: { p: Palette; item: RunningItem }) {
+  const p = props.p;
+  const item = props.item;
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={`运行中会话 ${item.title}`}
+      onPress={item.onPress}
+      hoverStyle={{ borderColor: p.hairlineBold }}
+      style={{
+        borderRadius: 10,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: p.hairline,
+        backgroundColor: p.paper,
+        paddingHorizontal: 11,
+        paddingVertical: 10,
+        gap: 5,
+        boxShadow: p.shadowCard,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+        <Dot
+          color={item.tone === "danger" ? p.danger : item.streaming ? p.info : p.success}
+          size={6.5}
+          pulse={item.streaming}
+        />
+        <Text
+          style={{
+            flex: 1,
+            fontSize: 13,
+            lineHeight: 18,
+            fontWeight: 600,
+            letterSpacing: -0.1,
+            color: p.inkStrong,
+            fontFamily: FONT_SANS,
+            numberOfLines: 1,
+          }}
+        >
+          {item.title}
+        </Text>
+        <Pill p={p} tone={item.tone}>
+          {item.statusText}
+        </Pill>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+        <Icon icon={Radio} size={11} style={{ color: p.mist }} />
+        <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
+          {item.sub}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
   const wb = props.wb;
   const p = props.p;
@@ -562,8 +643,6 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
     const project = wb.selectedProject();
     return wb.view() === "new" && !!project && (wb.busy() || wb.chat.status() !== "idle");
   };
-  const engineHealthy = () => wb.chat.status() !== "error" && wb.chat.status() !== "idle";
-  const running = () => !!activeSession() && engineHealthy();
   const stateLabel = () => {
     if (wb.chat.preparing()) return "准备中";
     if (wb.chat.streaming()) return "正在生成";
@@ -571,72 +650,101 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
     if (wb.chat.stopping()) return "停止中";
     return "已连接 · 等待输入";
   };
-  const runningTitle = () => activeSession()?.title ?? "新会话草稿";
-  const runningProject = () => {
-    const session = activeSession();
-    if (session) {
-      return wb.projects().find((project) => project.id === session.projectId)?.name ?? "未归属项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
+  const normPath = (value: string) => value.replace(/\//g, "\\").toLowerCase();
+  const findSessionForRuntime = (rt: { sessionFile?: string | null; sessionId?: string | null; runtimeId: number }) => {
+    const pool = [...Object.values(wb.knownSessions()), ...wb.sessions(), ...wb.globalSessions(), ...wb.chatSessions()];
+    const file = rt.sessionFile ? normPath(rt.sessionFile) : "";
+    if (file) {
+      const byFile = pool.find((s) => s.filePath && normPath(s.filePath) === file);
+      if (byFile) return byFile;
     }
-    return wb.selectedProject()?.name ?? "工作区";
+    if (rt.sessionId) {
+      const byId = pool.find((s) => s.id === rt.sessionId);
+      if (byId) return byId;
+    }
+    if (rt.runtimeId === wb.chat.runtimeId() && activeSession()) return activeSession();
+    return null;
+  };
+  const runningItems = (): RunningItem[] => {
+    const items: RunningItem[] = [];
+    const active = activeSession();
+    const runtimeList = wb.runtimes();
+    const activeRid = wb.chat.runtimeId();
+    const hasActiveRuntime = activeRid !== null && runtimeList.some((rt) => rt.runtimeId === activeRid);
+    const activeConnected = () => {
+      if (!active || hasActiveRuntime) return false;
+      if (wb.busy() || wb.chat.preparing() || wb.chat.streaming() || wb.chat.sending()) return true;
+      if (activeRid !== null) return true;
+      return wb.chat.status() === "ready" || wb.chat.status() === "streaming" || wb.chat.status() === "error";
+    };
+    if (active && activeConnected()) {
+      const streaming = wb.busy();
+      items.push({
+        key: `active-${active.id}`,
+        runtimeId: activeRid ?? undefined,
+        title: active.title,
+        statusText: stateLabel(),
+        tone: streaming ? "info" : wb.chat.status() === "error" ? "danger" : "success",
+        streaming,
+        sub: `${projectName(active.projectId)} · ${streaming ? shortModel(active.model ?? wb.chat.model()?.id ?? "") : "等待输入"}`,
+        onPress: () => wb.openSearchSession(active),
+      });
+    } else if (!active && draftActive()) {
+      const project = wb.selectedProject();
+      items.push({
+        key: "draft",
+        runtimeId: activeRid ?? undefined,
+        title: "新会话草稿",
+        statusText: wb.chat.status() === "idle" ? "准备中" : stateLabel(),
+        tone: wb.busy() ? "info" : "success",
+        streaming: wb.busy(),
+        sub: `${project?.name ?? "工作区"} · ${wb.busy() ? shortModel(wb.chat.model()?.id ?? "") : "等待输入"}`,
+        onPress: () => {
+          if (!wb.view().startsWith("session")) void wb.startNewSession();
+        },
+      });
+    }
+    for (const rt of runtimeList) {
+      if (rt.alive === false) continue;
+      if (rt.status !== "streaming" && rt.status !== "ready" && rt.status !== "error") continue;
+      const session = findSessionForRuntime(rt);
+      const isActive = activeRid !== null && rt.runtimeId === activeRid && !!active && session?.id === active.id;
+      if (items.some((item) => item.runtimeId === rt.runtimeId || (session && item.key === `active-${session.id}`))) continue;
+      const streaming = !!rt.streaming;
+      const errored = rt.status === "error";
+      const rtProject = projectName(rt.projectId);
+      const rtModel = shortModel(session?.model ?? rt.model?.id ?? "");
+      items.push({
+        key: `runtime-${rt.runtimeId}`,
+        runtimeId: rt.runtimeId,
+        title: session?.title ?? (rt.sessionFile ? "后台会话" : "新会话草稿"),
+        statusText: streaming ? "正在生成" : errored ? "已退出" : "已连接 · 等待输入",
+        tone: errored ? "danger" : streaming ? "info" : "success",
+        streaming,
+        sub: `${rtProject} · ${rtModel || "后台"}${isActive ? " · 当前" : " · 后台"}`,
+        onPress: () => {
+          if (session) wb.openSearchSession(session);
+          else if (!rt.sessionFile) void wb.startNewSession();
+        },
+      });
+    }
+    return items;
   };
   const recent = () => wb.globalSessions().slice(0, 60);
   const groups = () => groupSessionsByDate(recent(), props.now);
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
 
   return (
     <View style={{ paddingBottom: 8 }}>
-      <SectionLabel p={p} label="运行中" count={running() || draftActive() ? 1 : 0} />
-      <View style={{ paddingHorizontal: 8, paddingBottom: 6 }}>
+      <SectionLabel p={p} label="运行中" count={runningItems().length} />
+      <View style={{ paddingHorizontal: 10, paddingBottom: 4, gap: 6 }}>
         <If
-          when={running() || draftActive()}
-          else={<EmptyHint p={p} text="当前没有运行中的会话。打开会话或新建会话后会显示在这里。" />}
+          when={runningItems().length > 0}
+          else={<EmptyHint p={p} text="当前没有运行中的会话。运行中的会话会留在后台，并显示在这里。" />}
         >
-          {() => (
-            <View
-              role="button"
-              focusable
-              accessible
-              accessibilityLabel="运行中会话"
-              onPress={() => {
-                if (draftActive() && !wb.view().startsWith("session")) void wb.startNewSession();
-              }}
-              style={{
-                borderRadius: 9,
-                borderWidth: 1,
-                borderColor: p.hairlineStrong,
-                backgroundColor: p.paper,
-                paddingHorizontal: 10,
-                paddingVertical: 9,
-                gap: 4,
-                boxShadow: "0 1px 2px rgba(9,9,11,0.05)",
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                <Dot color={wb.busy() ? p.info : p.success} size={7} pulse={wb.busy()} />
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 12.5,
-                    lineHeight: 17,
-                    fontWeight: 600,
-                    color: p.inkStrong,
-                    numberOfLines: 1,
-                  }}
-                >
-                  {draftActive() && !running() ? "新会话草稿" : runningTitle()}
-                </Text>
-                <Pill p={p} tone={wb.busy() ? "info" : "success"}>
-                  {wb.view() === "new" && wb.chat.status() === "idle" ? "准备中" : stateLabel()}
-                </Pill>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                <Icon icon={Radio} size={11} style={{ color: p.mist }} />
-                <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
-                  {runningProject()} · {running() ? shortModel(activeSession()?.model ?? "") : "等待输入"}
-                </Text>
-              </View>
-            </View>
-          )}
+          <Each of={runningItems()} key={(item) => `${item.key}:${item.statusText}:${item.sub}`}>
+            {(getItem) => <RunningCard p={p} item={getItem()} />}
+          </Each>
         </If>
       </View>
 
@@ -784,6 +892,7 @@ function ProjectRow(props: {
   wb: Workbench;
   p: Palette;
   project: Project;
+  now: number;
   inGroup?: boolean;
 }) {
   const wb = props.wb;
@@ -791,100 +900,191 @@ function ProjectRow(props: {
   const projectId = props.project.id;
   const fallback = props.project;
   const project = () => wb.projects().find((item) => item.id === projectId) ?? fallback;
-  const selected = () => wb.selectedProjectId() === projectId && wb.view() === "home";
+  const expanded = () => !!wb.expandedProjectIds()[projectId];
+  const projectList = () => {
+    const cached = wb.projectSessions()[projectId];
+    if (cached) return cached;
+    if (wb.selectedProjectId() === projectId) return wb.sessions();
+    return [];
+  };
+  const loadingSessions = () =>
+    !!wb.projectSessionsLoading()[projectId] ||
+    (wb.selectedProjectId() === projectId && wb.sessionStatus() === "loading" && projectList().length === 0);
+  const activeProject = () => wb.selectedProjectId() === projectId;
+  const selected = () => activeProject() && wb.view() === "home";
   const missing = () => !project().exists && project().kind !== "chat";
+  const liveCount = () =>
+    wb.runtimes().filter((rt) => rt.projectId === projectId && rt.streaming).length;
+
   return (
-    <View
-      hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
-      activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        borderRadius: 9,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: selected() ? p.hairline : "transparent",
-        backgroundColor: selected() ? p.paper : "transparent",
-        boxShadow: selected() ? p.shadowCard : undefined,
-        overflow: "hidden",
-        paddingRight: 4,
-        ...EASE_OUT,
-      }}
-    >
+    <View style={{ gap: 2 }}>
       <View
-        role="button"
-        focusable
-        accessible
-        accessibilityLabel={`项目 ${project().name}`}
-        tooltip={tip(p, `${project().path || "PiDeck Chat"}\n${project().sessionCount} 个会话${project().origin === "local" ? " · 本地目录" : ""}`)}
-        onPress={() => wb.selectProject(projectId)}
+        hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+        activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
         style={{
-          flex: 1,
-          minWidth: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 9,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
+          borderRadius: 9,
+          borderCurve: "continuous",
+          borderWidth: 1,
+          borderColor: selected() ? p.hairline : "transparent",
+          backgroundColor: selected() ? p.paper : "transparent",
+          boxShadow: selected() ? p.shadowCard : undefined,
+          overflow: "hidden",
+          paddingRight: 4,
+          ...EASE_OUT,
         }}
       >
-        <Icon
-          icon={selected() ? FolderOpen : Folder}
-          size={14}
-          style={{ color: selected() ? p.inkStrong : missing() ? p.warning : p.graphite, flexShrink: 0 }}
-        />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <Text
-              style={{
-                flex: 1,
-                fontSize: 13,
-                lineHeight: 18,
-                fontWeight: selected() ? 600 : 500,
-                letterSpacing: -0.1,
-                color: selected() ? p.inkStrong : p.charcoal,
-                fontFamily: FONT_SANS,
-                numberOfLines: 1,
-              }}
-            >
-              {project().name}
-            </Text>
-            <If when={project().origin === "local"}>
-              <View
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel={`项目 ${project().name}`}
+          accessibilityState={{ expanded: expanded() }}
+          tooltip={tip(p, `${project().path || "PiDeck Chat"}\n点击${expanded() ? "收起" : "展开"}全部会话（${project().sessionCount} 个）${project().origin === "local" ? " · 本地目录" : ""}`)}
+          onPress={() => wb.toggleProjectExpanded(projectId)}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingLeft: 8,
+            paddingRight: 4,
+            paddingVertical: 7,
+          }}
+        >
+          <Icon
+            icon={expanded() ? ChevronDown : ChevronRight}
+            size={12}
+            style={{ color: p.mist, flexShrink: 0 }}
+          />
+          <Icon
+            icon={expanded() ? FolderOpen : Folder}
+            size={14}
+            style={{ color: activeProject() || expanded() ? p.inkStrong : missing() ? p.warning : p.graphite, flexShrink: 0 }}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <Text
                 style={{
-                  paddingHorizontal: 5,
-                  paddingVertical: 1,
-                  borderRadius: 4,
-                  borderCurve: "continuous",
-                  backgroundColor: p.ash,
+                  flex: 1,
+                  fontSize: 13,
+                  lineHeight: 18,
+                  fontWeight: activeProject() || expanded() ? 600 : 500,
+                  letterSpacing: -0.1,
+                  color: activeProject() || expanded() ? p.inkStrong : p.charcoal,
+                  fontFamily: FONT_SANS,
+                  numberOfLines: 1,
                 }}
               >
-                <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
-                  本地
+                {project().name}
+              </Text>
+              <If when={liveCount() > 0}>
+                <Dot color={p.info} size={6} pulse />
+              </If>
+              <If when={project().origin === "local"}>
+                <View
+                  style={{
+                    paddingHorizontal: 5,
+                    paddingVertical: 1,
+                    borderRadius: 4,
+                    borderCurve: "continuous",
+                    backgroundColor: p.ash,
+                  }}
+                >
+                  <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
+                    本地
+                  </Text>
+                </View>
+              </If>
+              <If when={missing()}>
+                <Icon icon={CircleAlert} size={11} style={{ color: p.warning }} />
+              </If>
+              <If when={project().pinned}>
+                <Icon icon={Pin} size={10} style={{ color: p.warning }} />
+              </If>
+            </View>
+            <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], numberOfLines: 1 }}>
+              {missing() ? "目录不存在" : `${tailPath(project().path, 22)} · ${project().sessionCount}`}
+            </Text>
+          </View>
+        </View>
+        <IconButton
+          p={p}
+          icon={Plus}
+          size={22}
+          iconSize={12}
+          tooltip={`在 ${project().name} 新建会话`}
+          accessibilityLabel={`在 ${project().name} 新建会话`}
+          onPress={() => void wb.startNewSessionFor(projectId)}
+        />
+        <IconButton
+          p={p}
+          icon={Ellipsis}
+          size={22}
+          iconSize={12}
+          tooltip="项目设置（重命名 / 固定 / 移除）"
+          accessibilityLabel={`项目设置 ${project().name}`}
+          onPress={() => wb.openProjectDialog(project())}
+        />
+      </View>
+
+      <If when={expanded()}>
+        {() => (
+          <View
+            style={{
+              marginLeft: 14,
+              paddingLeft: 8,
+              paddingTop: 1,
+              paddingBottom: 4,
+              borderLeftWidth: 1,
+              borderLeftColor: p.hairline,
+              gap: 1,
+            }}
+          >
+            <If when={loadingSessions() && projectList().length === 0}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 6 }}>
+                <Spinner p={p} size={11} />
+                <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS }}>
+                  正在加载会话…
                 </Text>
               </View>
             </If>
-            <If when={missing()}>
-              <Icon icon={CircleAlert} size={11} style={{ color: p.warning }} />
+            <If when={!loadingSessions() && projectList().length === 0}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8, paddingVertical: 5 }}>
+                <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS }}>
+                  暂无会话
+                </Text>
+                <View
+                  role="button"
+                  accessible
+                  accessibilityLabel={`新建会话 ${project().name}`}
+                  onPress={() => void wb.startNewSessionFor(projectId)}
+                  hoverStyle={{ backgroundColor: p.ashHover }}
+                  style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 }}
+                >
+                  <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
+                    + 新建
+                  </Text>
+                </View>
+              </View>
             </If>
-            <If when={project().pinned}>
-              <Icon icon={Pin} size={10} style={{ color: p.warning }} />
-            </If>
+            <Each of={projectList()} key={sessionRowKey}>
+              {(getSession) => (
+                <SessionRow
+                  wb={wb}
+                  p={p}
+                  session={getSession()}
+                  now={props.now}
+                  compact
+                  onPress={() => wb.openSession(getSession())}
+                />
+              )}
+            </Each>
           </View>
-          <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], numberOfLines: 1 }}>
-            {missing() ? "目录不存在" : `${tailPath(project().path, 24)} · ${project().sessionCount} 个会话`}
-          </Text>
-        </View>
-      </View>
-      <IconButton
-        p={p}
-        icon={Ellipsis}
-        size={22}
-        iconSize={12}
-        tooltip="项目设置（重命名 / 固定 / 移除）"
-        accessibilityLabel={`项目设置 ${project().name}`}
-        onPress={() => wb.openProjectDialog(project())}
-      />
+        )}
+      </If>
     </View>
   );
 }
@@ -893,6 +1093,7 @@ function ProjectGroupSection(props: {
   wb: Workbench;
   p: Palette;
   groupId: string;
+  now: number;
   onEdit: (group: ProjectGroup) => void;
 }) {
   const wb = props.wb;
@@ -981,7 +1182,7 @@ function ProjectGroupSection(props: {
             <EmptyHint p={p} text="分组里还没有目录，点右上角设置加入项目。" />
           </If>
           <Each of={members()} key={(project) => project.id}>
-            {(getProject) => <ProjectRow wb={wb} p={p} project={getProject()} inGroup />}
+            {(getProject) => <ProjectRow wb={wb} p={p} project={getProject()} now={props.now} inGroup />}
           </Each>
         </View>
       </If>
@@ -1080,6 +1281,7 @@ function ProjectsContent(props: {
               wb={wb}
               p={p}
               groupId={getGroup().id}
+              now={props.now}
               onEdit={props.onEditGroup}
             />
           )}
@@ -1099,7 +1301,7 @@ function ProjectsContent(props: {
       </If>
       <View style={{ paddingHorizontal: 8, gap: 2 }}>
         <Each of={ungrouped()} key={(project) => project.id}>
-          {(getProject) => <ProjectRow wb={wb} p={p} project={getProject()} />}
+          {(getProject) => <ProjectRow wb={wb} p={p} project={getProject()} now={props.now} />}
         </Each>
       </View>
 

@@ -1448,7 +1448,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 request["cwd"] = json!(root_path.to_string_lossy());
             }
             if backend == "acp" {
-                let _ = chat::close();
+                // 打开 ACP 归档/会话只切换激活后端，不关闭后台仍在运行的 pi 运行时。
                 set_chat_backend("acp");
                 Ok(acp::open(&request)?.to_string())
             } else {
@@ -1457,6 +1457,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::open(&request)?.to_string())
             }
         }
+        "chat.runtimes" => Ok(chat::runtimes()?.to_string()),
         "chat.poll" => {
             if current_chat_backend() == "acp" {
                 Ok(acp::poll(&payload)?.to_string())
@@ -1468,7 +1469,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             if current_chat_backend() == "acp" {
                 Ok(acp::state()?.to_string())
             } else {
-                Ok(chat::state()?.to_string())
+                Ok(chat::state(&payload)?.to_string())
             }
         }
         "chat.send" => {
@@ -1482,10 +1483,15 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
         }
         "chat.abort" => {
-            if current_chat_backend() == "acp" {
+            // 显式指定 runtimeId 时直接定向停止后台 pi 运行时，即使当前激活的是 ACP。
+            if payload.get("runtimeId").and_then(Value::as_u64).is_some()
+                || payload.get("engineId").and_then(Value::as_u64).is_some()
+            {
+                Ok(chat::abort(&payload)?.to_string())
+            } else if current_chat_backend() == "acp" {
                 Ok(acp::abort()?.to_string())
             } else {
-                Ok(chat::abort()?.to_string())
+                Ok(chat::abort(&payload)?.to_string())
             }
         }
         "chat.permission" => Ok(acp::respond_permission(&payload)?.to_string()),
@@ -1514,14 +1520,43 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             if current_chat_backend() == "acp" {
                 Ok(acp::sync()?.to_string())
             } else {
-                Ok(chat::sync()?.to_string())
+                Ok(chat::sync(&payload)?.to_string())
             }
         }
         "chat.close" => {
-            let _ = acp::close();
-            let _ = chat::close();
-            set_chat_backend("pi");
-            Ok(json!({ "ok": true }).to_string())
+            let targeted = payload.get("runtimeId").and_then(Value::as_u64).is_some()
+                || payload.get("engineId").and_then(Value::as_u64).is_some()
+                || payload
+                    .get("sessionFile")
+                    .and_then(Value::as_str)
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false)
+                || payload
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false)
+                || payload
+                    .get("projectId")
+                    .and_then(Value::as_str)
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false)
+                || payload.get("backend").and_then(Value::as_str) == Some("acp");
+            if targeted {
+                if payload.get("backend").and_then(Value::as_str) == Some("acp") {
+                    let _ = acp::close();
+                    set_chat_backend("pi");
+                    return Ok(json!({ "ok": true, "closed": [] }).to_string());
+                }
+                return Ok(chat::close(&payload)?.to_string());
+            }
+            if current_chat_backend() == "acp" {
+                let _ = acp::close();
+                set_chat_backend("pi");
+                Ok(json!({ "ok": true, "closed": [] }).to_string())
+            } else {
+                Ok(chat::close(&payload)?.to_string())
+            }
         }
         "updater.status" => updater::status(state_dir).map(|value| value.to_string()),
         "updater.check" => updater::check(state_dir).map(|value| value.to_string()),

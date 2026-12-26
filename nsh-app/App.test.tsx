@@ -90,12 +90,14 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.press("返回文件树");
   await app.waitUntil(() => app.texts().includes("src"));
 
-  // 从「活动」最近历史打开 pi 会话，阅读历史，展开工具调用
+  // 从「活动」最近历史打开 pi 会话，阅读历史，展开合并后的过程组与工具调用
   await app.press("label:活动");
   await app.waitUntil(() => app.shows("label:会话 重构 PiDeck"), { timeout: 3000 });
   await app.press("label:会话 重构 PiDeck");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已读取")));
   expect(app.texts()).toContain("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。");
+  await app.press("label:执行过程 已思考 · 读取文件 1 · 运行命令 1");
+  await app.waitUntil(() => app.shows("读取文件"));
   await app.press("读取文件");
   await app.waitUntil(() => app.texts().includes("参数"));
   expect(app.texts()).toContain("结果");
@@ -153,12 +155,12 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.press("label:创建分组");
   await app.waitUntil(() => app.shows("label:编辑分组 新分组"), { timeout: 3000 });
 
-  // 项目切换与旧版 ACP 归档只读提示
-  await app.press("label:项目 Alpha");
-  await app.waitUntil(() => app.texts().includes("项目总览"));
-  await app.press("label:项目 Beta");
-  await app.waitUntil(() => app.texts().includes("Beta 会话"));
-  await app.press("label:打开会话 Beta 会话");
+  // 项目展开内联显示所有会话，直接打开旧版 ACP 归档并显示只读提示
+  if (!app.shows("label:会话 Beta 会话")) {
+    await app.press("label:项目 Beta");
+  }
+  await app.waitUntil(() => app.shows("label:会话 Beta 会话"), { timeout: 3000 });
+  await app.press("label:会话 Beta 会话");
   await app.waitUntil(() => app.texts().some((text) => text.includes("旧版 PiDeck 的 ACP 后端保存")));
   expect(app.texts()).toContain("只读会话 · 旧版 ACP 归档缺失，续聊请在当前项目新建会话");
 });

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -10,14 +10,69 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 const MAX_EVENT_BUFFER: usize = 4000;
+const MAX_RUNTIMES: usize = 8;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(25);
 
-static ENGINE: OnceLock<Mutex<Option<Engine>>> = OnceLock::new();
+/// 后台会话运行时注册表：每个 pi 会话拥有独立的子进程、事件缓冲和状态，
+/// 切换会话不会杀掉正在生成的 Agent，空闲运行时按 LRU 淘汰。
+struct RuntimeRegistry {
+    active_id: Option<u64>,
+    runtimes: Vec<Arc<Engine>>,
+}
+
+impl RuntimeRegistry {
+    fn new() -> Self {
+        Self { active_id: None, runtimes: Vec::new() }
+    }
+
+    fn get(&self, id: u64) -> Option<Arc<Engine>> {
+        self.runtimes.iter().find(|engine| engine.id == id).cloned()
+    }
+
+    fn active(&self) -> Option<Arc<Engine>> {
+        self.active_id.and_then(|id| self.get(id))
+    }
+
+    fn remove_active(&mut self) -> Option<Arc<Engine>> {
+        let id = self.active_id?;
+        self.remove(id)
+    }
+
+    fn remove(&mut self, id: u64) -> Option<Arc<Engine>> {
+        let Some(pos) = self.runtimes.iter().position(|engine| engine.id == id) else {
+            return None;
+        };
+        let engine = self.runtimes.remove(pos);
+        if self.active_id == Some(id) {
+            self.active_id = None;
+        }
+        Some(engine)
+    }
+
+    /// 挑选可淘汰的运行时：先清理已退出进程，再按最久未更新时间淘汰空闲会话；
+    /// 正在生成（streaming）的会话永不淘汰。
+    fn evict_candidate(&self, exclude: Option<u64>) -> Option<u64> {
+        if let Some(dead) = self.runtimes.iter().find(|engine| Some(engine.id) != exclude && !engine.alive()) {
+            return Some(dead.id);
+        }
+        self.runtimes
+            .iter()
+            .filter(|engine| Some(engine.id) != exclude && !engine.shared.lock().unwrap().streaming)
+            .min_by(|a, b| {
+                let at = a.shared.lock().unwrap().updated_at;
+                let bt = b.shared.lock().unwrap().updated_at;
+                at.partial_cmp(&bt).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|engine| engine.id)
+    }
+}
+
+static RUNTIMES: OnceLock<Mutex<RuntimeRegistry>> = OnceLock::new();
 static NEXT_ENGINE_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
-fn engine_slot() -> &'static Mutex<Option<Engine>> {
-    ENGINE.get_or_init(|| Mutex::new(None))
+fn runtime_slot() -> &'static Mutex<RuntimeRegistry> {
+    RUNTIMES.get_or_init(|| Mutex::new(RuntimeRegistry::new()))
 }
 
 fn now_ms() -> f64 {
@@ -25,6 +80,10 @@ fn now_ms() -> f64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0)
+}
+
+fn normalize_session_path(path: &str) -> String {
+    path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
 fn configure_hidden(cmd: &mut Command) {
@@ -409,6 +468,419 @@ fn normalize_event(msg: &Value) -> Option<Value> {
     }
 }
 
+struct LiveTurn {
+    active: bool,
+    next_seq: u64,
+    messages: Vec<Value>,
+    pending_tool_names: HashMap<String, String>,
+}
+
+impl LiveTurn {
+    fn new() -> Self {
+        Self {
+            active: false,
+            next_seq: 0,
+            messages: Vec::new(),
+            pending_tool_names: HashMap::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.active = false;
+        self.messages.clear();
+        self.pending_tool_names.clear();
+    }
+
+    fn next_id(&mut self, prefix: &str) -> String {
+        self.next_seq += 1;
+        format!("live-{prefix}-{}", self.next_seq)
+    }
+
+    fn begin_user(&mut self, text: &str, image_count: usize) {
+        self.clear();
+        self.active = true;
+        self.messages.push(json!({
+            "id": "",
+            "kind": "user",
+            "text": text,
+            "imageCount": image_count,
+            "timestamp": now_ms(),
+        }));
+    }
+
+    fn last_streaming_assistant_index(&self) -> Option<usize> {
+        for (idx, msg) in self.messages.iter().enumerate().rev() {
+            if msg.get("kind").and_then(Value::as_str) == Some("user") {
+                break;
+            }
+            if msg.get("kind").and_then(Value::as_str) == Some("assistant")
+                && msg.get("streaming").and_then(Value::as_bool) == Some(true)
+            {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    fn ensure_streaming_assistant(&mut self, id: &str) -> usize {
+        if !id.is_empty() {
+            if let Some(idx) = self
+                .messages
+                .iter()
+                .rposition(|m| m.get("kind").and_then(Value::as_str) == Some("assistant") && m.get("id").and_then(Value::as_str) == Some(id))
+            {
+                return idx;
+            }
+        }
+        if let Some(idx) = self.last_streaming_assistant_index() {
+            return idx;
+        }
+        let assigned = if id.is_empty() { self.next_id("assistant") } else { id.to_owned() };
+        self.messages.push(json!({
+            "id": assigned,
+            "kind": "assistant",
+            "blocks": [],
+            "streaming": true,
+            "timestamp": now_ms(),
+        }));
+        self.messages.len() - 1
+    }
+
+    fn append_delta(&mut self, block_type: &str, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        self.active = true;
+        let idx = self.ensure_streaming_assistant("");
+        if let Some(blocks) = self.messages[idx].get_mut("blocks").and_then(Value::as_array_mut) {
+            if let Some(last) = blocks.last_mut() {
+                if last.get("type").and_then(Value::as_str) == Some(block_type) {
+                    if let Some(existing) = last.get("text").and_then(Value::as_str) {
+                        let mut combined = String::with_capacity(existing.len() + delta.len());
+                        combined.push_str(existing);
+                        combined.push_str(delta);
+                        last["text"] = Value::String(combined);
+                        return;
+                    }
+                }
+            }
+            blocks.push(json!({ "type": block_type, "text": delta }));
+        }
+    }
+
+    fn upsert_tool(&mut self, tool_id: &str, patch: Value, fallback_name: &str) {
+        if tool_id.is_empty() {
+            return;
+        }
+        self.active = true;
+        let mut fallback_idx: Option<usize> = None;
+        for idx in (0..self.messages.len()).rev() {
+            let role = self.messages[idx].get("kind").and_then(Value::as_str);
+            if role == Some("user") {
+                break;
+            }
+            if role != Some("assistant") {
+                continue;
+            }
+            if fallback_idx.is_none() {
+                fallback_idx = Some(idx);
+            }
+            if let Some(blocks) = self.messages[idx].get_mut("blocks").and_then(Value::as_array_mut) {
+                if let Some(block) = blocks.iter_mut().find(|b| {
+                    b.get("type").and_then(Value::as_str) == Some("tool")
+                        && b.get("id").and_then(Value::as_str) == Some(tool_id)
+                }) {
+                    if let (Some(dst), Some(src)) = (block.as_object_mut(), patch.as_object()) {
+                        for (k, v) in src {
+                            dst.insert(k.clone(), v.clone());
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+        let mut block = json!({
+            "type": "tool",
+            "id": tool_id,
+            "name": fallback_name,
+            "summary": fallback_name,
+            "done": false,
+            "isError": false,
+            "result": "",
+        });
+        if let (Some(dst), Some(src)) = (block.as_object_mut(), patch.as_object()) {
+            for (k, v) in src {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+        let target_idx = match fallback_idx {
+            Some(idx) => idx,
+            None => self.ensure_streaming_assistant(""),
+        };
+        if let Some(blocks) = self.messages[target_idx].get_mut("blocks").and_then(Value::as_array_mut) {
+            blocks.push(block);
+        }
+    }
+
+    fn merge_assistant_blocks(existing: &[Value], incoming: &[Value]) -> Vec<Value> {
+        let mut tool_map: HashMap<String, Value> = HashMap::new();
+        for b in existing {
+            if b.get("type").and_then(Value::as_str) == Some("tool") {
+                if let Some(id) = b.get("id").and_then(Value::as_str) {
+                    if !id.is_empty() {
+                        tool_map.insert(id.to_owned(), b.clone());
+                    }
+                }
+            }
+        }
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut merged: Vec<Value> = Vec::new();
+        for b in incoming {
+            if b.get("type").and_then(Value::as_str) == Some("tool") {
+                let id = b.get("id").and_then(Value::as_str).unwrap_or_default();
+                if !id.is_empty() {
+                    seen.insert(id.to_owned());
+                    if let Some(prev) = tool_map.get(id) {
+                        let mut combined = prev.clone();
+                        if let (Some(dst), Some(src)) = (combined.as_object_mut(), b.as_object()) {
+                            for (k, v) in src {
+                                dst.insert(k.clone(), v.clone());
+                            }
+                            if let Some(done) = prev.get("done") {
+                                dst.insert("done".to_owned(), done.clone());
+                            }
+                            if let Some(is_err) = prev.get("isError") {
+                                dst.insert("isError".to_owned(), is_err.clone());
+                            }
+                            if let Some(res) = prev.get("result") {
+                                if !res.as_str().unwrap_or_default().is_empty() {
+                                    dst.insert("result".to_owned(), res.clone());
+                                }
+                            }
+                            if let Some(dur) = prev.get("durationMs") {
+                                dst.insert("durationMs".to_owned(), dur.clone());
+                            }
+                        }
+                        merged.push(combined);
+                        continue;
+                    }
+                }
+            }
+            merged.push(b.clone());
+        }
+        for b in existing {
+            if b.get("type").and_then(Value::as_str) == Some("tool") {
+                let id = b.get("id").and_then(Value::as_str).unwrap_or_default();
+                if !id.is_empty() && !seen.contains(id) {
+                    merged.push(b.clone());
+                }
+            }
+        }
+        if merged.is_empty() && !existing.is_empty() {
+            return existing.to_vec();
+        }
+        merged
+    }
+
+    fn apply_event(&mut self, event: &Value) {
+        let Some(kind) = event.get("kind").and_then(Value::as_str) else { return };
+        match kind {
+            "agent_start" => {
+                self.active = true;
+            }
+            "user_message" => {
+                self.active = true;
+                let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
+                let text = event.get("text").and_then(Value::as_str).unwrap_or_default();
+                let image_count = event.get("imageCount").and_then(Value::as_u64).unwrap_or(0) as usize;
+                if let Some(last) = self.messages.last_mut() {
+                    if last.get("kind").and_then(Value::as_str) == Some("user")
+                        && last.get("id").and_then(Value::as_str).unwrap_or_default().is_empty()
+                    {
+                        if !id.is_empty() {
+                            last["id"] = json!(id);
+                        }
+                        if image_count == 0 && !text.is_empty() {
+                            last["text"] = json!(text);
+                        }
+                        return;
+                    }
+                }
+                let assigned = if id.is_empty() { self.next_id("user") } else { id.to_owned() };
+                self.messages.push(json!({
+                    "id": assigned,
+                    "kind": "user",
+                    "text": text,
+                    "imageCount": image_count,
+                    "timestamp": now_ms(),
+                }));
+            }
+            "assistant_start" => {
+                self.active = true;
+                let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
+                self.ensure_streaming_assistant(id);
+            }
+            "text_delta" => {
+                let delta = event.get("delta").and_then(Value::as_str).unwrap_or_default();
+                self.append_delta("text", delta);
+            }
+            "thinking_delta" => {
+                let delta = event.get("delta").and_then(Value::as_str).unwrap_or_default();
+                self.append_delta("thinking", delta);
+            }
+            "toolcall_start" => {
+                let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
+                let name = event.get("name").and_then(Value::as_str).unwrap_or("tool");
+                if !id.is_empty() {
+                    self.pending_tool_names.insert(id.to_owned(), name.to_owned());
+                    self.upsert_tool(
+                        id,
+                        json!({
+                            "name": name,
+                            "summary": name,
+                            "done": false,
+                            "isError": false,
+                            "result": "",
+                        }),
+                        name,
+                    );
+                }
+            }
+            "toolcall" => {
+                let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
+                let fallback = self.pending_tool_names.remove(id).unwrap_or_else(|| "tool".to_owned());
+                let name = event
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&fallback);
+                let args = event.get("args").cloned().unwrap_or_else(|| json!({}));
+                let summary = event
+                    .get("summary")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(name);
+                self.upsert_tool(
+                    id,
+                    json!({
+                        "name": name,
+                        "args": args,
+                        "summary": summary,
+                        "done": false,
+                        "isError": false,
+                    }),
+                    name,
+                );
+            }
+            "tool_start" => {
+                let id = event.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
+                let name = event.get("toolName").and_then(Value::as_str).unwrap_or("tool");
+                let args = event.get("args").cloned().unwrap_or_else(|| json!({}));
+                let summary = event
+                    .get("summary")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(name);
+                self.upsert_tool(
+                    id,
+                    json!({
+                        "name": name,
+                        "args": args,
+                        "summary": summary,
+                        "done": false,
+                        "isError": false,
+                    }),
+                    name,
+                );
+            }
+            "tool_update" => {
+                let id = event.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
+                if let Some(preview) = event.get("preview").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    self.upsert_tool(id, json!({ "result": preview }), "tool");
+                }
+            }
+            "tool_end" => {
+                let id = event.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
+                let name = event.get("toolName").and_then(Value::as_str).unwrap_or("tool");
+                let is_error = event.get("isError").and_then(Value::as_bool).unwrap_or(false);
+                let mut patch = json!({ "done": true, "isError": is_error });
+                if let Some(preview) = event.get("preview").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    patch["result"] = json!(preview);
+                }
+                if let Some(dur) = event.get("durationMs").filter(|v| v.is_number()) {
+                    patch["durationMs"] = dur.clone();
+                }
+                self.upsert_tool(id, patch, name);
+            }
+            "assistant_end" => {
+                let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
+                let incoming = event.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
+                let idx = if !id.is_empty() {
+                    self.messages
+                        .iter()
+                        .rposition(|m| m.get("kind").and_then(Value::as_str) == Some("assistant") && m.get("id").and_then(Value::as_str) == Some(id))
+                        .or_else(|| self.last_streaming_assistant_index())
+                } else {
+                    self.last_streaming_assistant_index()
+                };
+                let existing = idx
+                    .and_then(|i| self.messages[i].get("blocks").and_then(Value::as_array))
+                    .cloned()
+                    .unwrap_or_default();
+                let merged = Self::merge_assistant_blocks(&existing, &incoming);
+                let stop_reason = event.get("stopReason").cloned().unwrap_or(Value::Null);
+                let error_message = event.get("errorMessage").cloned().unwrap_or(Value::Null);
+                if merged.is_empty() {
+                    if let Some(i) = idx {
+                        self.messages.remove(i);
+                    }
+                } else if let Some(i) = idx {
+                    if !id.is_empty() {
+                        self.messages[i]["id"] = json!(id);
+                    }
+                    self.messages[i]["blocks"] = Value::Array(merged);
+                    self.messages[i]["streaming"] = json!(false);
+                    self.messages[i]["stopReason"] = stop_reason;
+                    self.messages[i]["errorMessage"] = error_message;
+                } else {
+                    let assigned = if id.is_empty() { self.next_id("assistant") } else { id.to_owned() };
+                    self.messages.push(json!({
+                        "id": assigned,
+                        "kind": "assistant",
+                        "blocks": merged,
+                        "streaming": false,
+                        "stopReason": stop_reason,
+                        "errorMessage": error_message,
+                        "timestamp": now_ms(),
+                    }));
+                }
+            }
+            "settled" => {
+                self.clear();
+            }
+            _ => {}
+        }
+    }
+
+    fn snapshot(&self) -> Vec<Value> {
+        if !self.active {
+            return Vec::new();
+        }
+        self.messages
+            .iter()
+            .enumerate()
+            .map(|(idx, msg)| {
+                let mut cloned = msg.clone();
+                if cloned.get("id").and_then(Value::as_str).unwrap_or_default().is_empty() {
+                    let kind = cloned.get("kind").and_then(Value::as_str).unwrap_or("msg");
+                    cloned["id"] = json!(format!("live-{kind}-{idx}"));
+                }
+                cloned
+            })
+            .collect()
+    }
+}
+
 struct SharedState {
     cursor: u64,
     events: VecDeque<Value>,
@@ -421,6 +893,7 @@ struct SharedState {
     thinking_level: Option<String>,
     retry: Option<Value>,
     updated_at: f64,
+    live_turn: LiveTurn,
 }
 
 impl SharedState {
@@ -437,6 +910,7 @@ impl SharedState {
             thinking_level: None,
             retry: None,
             updated_at: now_ms(),
+            live_turn: LiveTurn::new(),
         }
     }
 
@@ -466,6 +940,7 @@ impl SharedState {
             }
             _ => {}
         }
+        self.live_turn.apply_event(&event);
         self.cursor += 1;
         self.events.push_back(event);
         while self.events.len() > MAX_EVENT_BUFFER {
@@ -491,6 +966,7 @@ impl SharedState {
 
 struct Engine {
     id: u64,
+    key: String,
     project_id: String,
     cwd: String,
     session_key: String,
@@ -551,6 +1027,35 @@ impl Engine {
         self.shared.lock().unwrap().to_json()
     }
 
+    fn meta_json(&self, active: bool) -> Value {
+        let (alive, pid) = {
+            let mut child = self.child.lock().unwrap();
+            (matches!(child.try_wait(), Ok(None)), child.id())
+        };
+        let shared = self.shared.lock().unwrap();
+        json!({
+            "runtimeId": self.id,
+            "backend": "pi",
+            "key": self.key,
+            "projectId": self.project_id,
+            "cwd": self.cwd,
+            "pid": pid,
+            "alive": alive,
+            "active": active,
+            "status": shared.status,
+            "streaming": shared.streaming,
+            "error": shared.error,
+            "sessionFile": shared.session_file,
+            "sessionId": shared.session_id,
+            "model": shared.model,
+            "thinkingLevel": shared.thinking_level,
+            "retry": shared.retry,
+            "updatedAt": shared.updated_at,
+            "cursor": shared.cursor,
+            "bufferSize": shared.events.len(),
+        })
+    }
+
     fn stop(&self) {
         self.closed.store(true, Ordering::SeqCst);
         let mut stdin_guard = self.stdin.lock().unwrap();
@@ -593,6 +1098,13 @@ fn spawn_engine(
     if !cwd_path.is_dir() {
         return Err(format!("项目目录不存在：{cwd}"));
     }
+    let engine_id = NEXT_ENGINE_ID.fetch_add(1, Ordering::Relaxed);
+    let session_key = session_file.map(normalize_session_path).unwrap_or_default();
+    let key = if session_key.is_empty() {
+        format!("pi:{project_id}:__new__:{engine_id}")
+    } else {
+        format!("pi:{project_id}:{session_key}")
+    };
     let cli = locate_pi()?;
     let mut cmd = Command::new(&cli.program);
     cmd.args(&cli.prefix)
@@ -654,6 +1166,7 @@ fn spawn_engine(
                 let tail = stderr_tail_text(&stderr_tail);
                 let mut s = shared.lock().unwrap();
                 s.streaming = false;
+                s.live_turn.clear();
                 if s.status != "stopped" && s.status != "error" {
                     s.status = "error".to_owned();
                     let message = if tail.trim().is_empty() {
@@ -686,10 +1199,11 @@ fn spawn_engine(
     }
 
     let engine = Engine {
-        id: NEXT_ENGINE_ID.fetch_add(1, Ordering::Relaxed),
+        id: engine_id,
+        key,
         project_id: project_id.to_owned(),
         cwd: cwd.to_owned(),
-        session_key: session_file.unwrap_or("").to_lowercase(),
+        session_key,
         stdin: Mutex::new(Some(stdin)),
         child: Mutex::new(child),
         pending,
@@ -778,50 +1292,119 @@ fn normalize_model(value: Option<&Value>) -> Option<Value> {
     }))
 }
 
-fn shutdown_current() {
-    let taken = engine_slot().lock().unwrap().take();
-    if let Some(engine) = taken {
-        engine.stop();
-    }
-}
-
 fn key_of(session_file: Option<&str>) -> String {
-    session_file.unwrap_or("").replace('/', "\\").to_lowercase()
+    session_file.map(normalize_session_path).unwrap_or_default()
 }
 
-/// 打开（或复用）一个 pi RPC 会话。
+fn idle_state() -> Value {
+    json!({ "status": "idle", "streaming": false })
+}
+
+fn runtime_id_from(body: &Value) -> Option<u64> {
+    body.get("runtimeId").or_else(|| body.get("engineId")).and_then(Value::as_u64)
+}
+
+/// 解析本次 RPC 的目标运行时：显式 runtimeId 找不到时报错，不静默落到当前激活会话。
+fn resolve_target(body: &Value) -> Result<Option<Arc<Engine>>, String> {
+    let reg = runtime_slot().lock().unwrap();
+    if let Some(id) = runtime_id_from(body) {
+        return reg.get(id).map(Some).ok_or_else(|| format!("运行时 {id} 已关闭"));
+    }
+    Ok(reg.active())
+}
+
+/// 复用条件：同项目、同工作目录、同会话文件；若引擎是从新会话草稿启动，
+/// 首次发送后 pi 回填的 sessionFile 也可命中，避免回到该会话时重复拉起进程。
+fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_file: &str) -> Option<Arc<Engine>> {
+    if wanted_file.is_empty() {
+        return None;
+    }
+    let mut dead: Vec<u64> = Vec::new();
+    let mut found: Option<Arc<Engine>> = None;
+    for engine in &reg.runtimes {
+        if !engine.alive() {
+            dead.push(engine.id);
+            continue;
+        }
+        if engine.project_id != project_id || !engine.cwd.eq_ignore_ascii_case(cwd) {
+            continue;
+        }
+        let live_file = engine
+            .shared
+            .lock()
+            .unwrap()
+            .session_file
+            .as_deref()
+            .map(normalize_session_path)
+            .unwrap_or_default();
+        if engine.session_key == wanted_file || (!live_file.is_empty() && live_file == wanted_file) {
+            found = Some(engine.clone());
+            break;
+        }
+    }
+    for id in dead {
+        reg.remove(id);
+    }
+    if let Some(engine) = &found {
+        reg.active_id = Some(engine.id);
+    }
+    found
+}
+
+fn prune_excess(exclude: u64) -> Vec<Arc<Engine>> {
+    let mut to_stop = Vec::new();
+    let mut reg = runtime_slot().lock().unwrap();
+    while reg.runtimes.len() > MAX_RUNTIMES {
+        let Some(id) = reg.evict_candidate(Some(exclude)) else {
+            break;
+        };
+        if let Some(engine) = reg.remove(id) {
+            to_stop.push(engine);
+        }
+    }
+    to_stop
+}
+
+/// 打开（或复用）一个 pi RPC 会话，并把它设为当前激活运行时；
+/// 其他会话的 pi 进程继续在后台运行，不会被关闭。
 pub fn open(body: &Value) -> Result<Value, String> {
     let cwd = body.get("cwd").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let session_file = body.get("sessionFile").and_then(Value::as_str).map(str::to_owned).filter(|s| !s.trim().is_empty());
+    let session_file = body
+        .get("sessionFile")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .filter(|s| !s.trim().is_empty());
     if cwd.is_empty() {
         return Err("缺少项目工作目录".to_owned());
     }
-    let wanted_key = key_of(session_file.as_deref());
+    let wanted_file = key_of(session_file.as_deref());
+    let history_loaded_at = body.get("historyLoadedAt").and_then(Value::as_f64);
 
-    {
-        let guard = engine_slot().lock().unwrap();
-        if let Some(engine) = guard.as_ref() {
-            if engine.alive()
-                && engine.cwd.eq_ignore_ascii_case(&cwd)
-                && engine.session_key == wanted_key
-                && engine.project_id == project_id
-            {
-                let shared = engine.shared.lock().unwrap();
-                return Ok(json!({
-                    "reused": true,
-                    "engineId": engine.id,
-                    "cursor": shared.cursor,
-                    "events": [],
-                    "state": shared.to_json(),
-                    "models": engine.models,
-                    "commands": engine.commands,
-                }));
-            }
-        }
+    let existing = {
+        let mut reg = runtime_slot().lock().unwrap();
+        find_reusable(&mut reg, &project_id, &cwd, &wanted_file)
+    };
+    if let Some(engine) = existing {
+        let (cursor, state, stale, live_messages) = {
+            let shared = engine.shared.lock().unwrap();
+            let stale = history_loaded_at.map(|t| shared.updated_at > t + 0.5).unwrap_or(false);
+            (shared.cursor, shared.to_json(), stale, shared.live_turn.snapshot())
+        };
+        return Ok(json!({
+            "reused": true,
+            "runtimeId": engine.id,
+            "engineId": engine.id,
+            "cursor": cursor,
+            "events": [],
+            "liveMessages": live_messages,
+            "state": state,
+            "models": engine.models,
+            "commands": engine.commands,
+            "staleHistory": stale,
+        }));
     }
 
-    shutdown_current();
     let engine = spawn_engine(&project_id, &cwd, session_file.as_deref())?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
@@ -830,26 +1413,66 @@ pub fn open(body: &Value) -> Result<Value, String> {
     let models = engine.models.clone();
     let commands = engine.commands.clone();
     let engine_id = engine.id;
-    *engine_slot().lock().unwrap() = Some(engine);
+    let engine = Arc::new(engine);
+
+    // 并发打开同一会话时，优先复用先到的引擎，停掉重复拉起的进程。
+    let duplicate = {
+        let mut reg = runtime_slot().lock().unwrap();
+        if let Some(existing) = find_reusable(&mut reg, &project_id, &cwd, &wanted_file) {
+            let shared = existing.shared.lock().unwrap();
+            Some((existing.clone(), shared.cursor, shared.to_json()))
+        } else {
+            reg.runtimes.push(engine.clone());
+            reg.active_id = Some(engine_id);
+            None
+        }
+    };
+    if let Some((existing, duplicate_cursor, duplicate_state)) = duplicate {
+        engine.stop();
+        let (stale, live_messages) = {
+            let shared = existing.shared.lock().unwrap();
+            let stale = history_loaded_at.map(|t| shared.updated_at > t + 0.5).unwrap_or(false);
+            (stale, shared.live_turn.snapshot())
+        };
+        return Ok(json!({
+            "reused": true,
+            "runtimeId": existing.id,
+            "engineId": existing.id,
+            "cursor": duplicate_cursor,
+            "events": [],
+            "liveMessages": live_messages,
+            "state": duplicate_state,
+            "models": existing.models,
+            "commands": existing.commands,
+            "staleHistory": stale,
+        }));
+    }
+    let evicted = prune_excess(engine_id);
+    for old in evicted {
+        old.stop();
+    }
     Ok(json!({
         "reused": false,
+        "runtimeId": engine_id,
         "engineId": engine_id,
         "cursor": cursor,
         "events": [],
+        "liveMessages": [],
         "state": state,
         "models": models,
         "commands": commands,
+        "staleHistory": false,
     }))
 }
 
 pub fn poll(body: &Value) -> Result<Value, String> {
     let since = body.get("since").and_then(Value::as_u64).unwrap_or(0);
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let engine = resolve_target(body).ok().flatten();
+    let Some(engine) = engine else {
         return Ok(json!({
             "cursor": since,
             "events": [],
-            "state": { "status": "idle", "streaming": false },
+            "state": idle_state(),
             "models": [],
             "commands": [],
         }));
@@ -877,10 +1500,10 @@ pub fn poll(body: &Value) -> Result<Value, String> {
     }))
 }
 
-pub fn state() -> Result<Value, String> {
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
-        return Ok(json!({ "state": { "status": "idle", "streaming": false }, "models": [], "commands": [] }));
+pub fn state(body: &Value) -> Result<Value, String> {
+    let engine = resolve_target(body).ok().flatten();
+    let Some(engine) = engine else {
+        return Ok(json!({ "cursor": 0, "state": idle_state(), "models": [], "commands": [] }));
     };
     let shared = engine.shared.lock().unwrap();
     Ok(json!({
@@ -888,6 +1511,22 @@ pub fn state() -> Result<Value, String> {
         "state": shared.to_json(),
         "models": engine.models,
         "commands": engine.commands,
+    }))
+}
+
+/// 列出全部 pi 后台运行时（含尚未激活的会话），供活动面板和右键定向操作使用。
+pub fn runtimes() -> Result<Value, String> {
+    let reg = runtime_slot().lock().unwrap();
+    let active_id = reg.active_id;
+    let list: Vec<Value> = reg
+        .runtimes
+        .iter()
+        .map(|engine| engine.meta_json(active_id == Some(engine.id)))
+        .collect();
+    Ok(json!({
+        "runtimes": list,
+        "activeRuntimeId": active_id,
+        "maxRuntimes": MAX_RUNTIMES,
     }))
 }
 
@@ -949,12 +1588,16 @@ pub(crate) fn checked_images<'a>(images: impl Iterator<Item = &'a Value>) -> Res
 }
 
 pub fn send(body: &Value) -> Result<Value, String> {
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
+    if !engine.alive() {
+        return Err("pi 进程已退出".to_owned());
+    }
     let model = engine.shared.lock().unwrap().model.clone();
     let prompt = make_prompt(body, model.as_ref())?;
+    let prompt_text = prompt.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let prompt_images = prompt.get("images").and_then(Value::as_array).map_or(0, Vec::len);
     {
         let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
@@ -964,12 +1607,15 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.retry = None;
         shared.streaming = true;
         shared.status = "streaming".to_owned();
+        shared.live_turn.begin_user(&prompt_text, prompt_images);
+        shared.updated_at = now_ms();
     }
     match engine.request(prompt, Duration::from_secs(30)) {
         Ok(data) => Ok(json!({ "ok": true, "disposition": data.get("disposition").cloned().unwrap_or(Value::Null) })),
         Err(err) => {
             let mut shared = engine.shared.lock().unwrap();
             shared.streaming = false;
+            shared.live_turn.clear();
             if shared.status == "streaming" {
                 shared.status = "ready".to_owned();
             }
@@ -978,12 +1624,15 @@ pub fn send(body: &Value) -> Result<Value, String> {
     }
 }
 
-pub fn abort() -> Result<Value, String> {
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+pub fn abort(body: &Value) -> Result<Value, String> {
+    let Some(engine) = resolve_target(body)? else {
         return Ok(json!({ "ok": true }));
     };
+    if !engine.alive() {
+        return Err("pi 进程已退出".to_owned());
+    }
     engine.request(json!({ "type": "abort" }), Duration::from_secs(20))?;
+    engine.shared.lock().unwrap().updated_at = now_ms();
     Ok(json!({ "ok": true }))
 }
 
@@ -994,8 +1643,7 @@ pub fn compact(body: &Value) -> Result<Value, String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
     if !engine.alive() {
@@ -1018,8 +1666,7 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
     if provider.is_empty() || model_id.is_empty() {
         return Err("缺少模型 provider 或 modelId".to_owned());
     }
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
     let data = engine.request(json!({ "type": "set_model", "provider": provider, "modelId": model_id }), Duration::from_secs(15))?;
@@ -1037,8 +1684,7 @@ pub fn set_thinking(body: &Value) -> Result<Value, String> {
     if level.is_empty() {
         return Err("缺少 thinking level".to_owned());
     }
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
     engine.request(json!({ "type": "set_thinking_level", "level": level }), Duration::from_secs(10))?;
@@ -1051,10 +1697,10 @@ pub fn set_thinking(body: &Value) -> Result<Value, String> {
 }
 
 /// 主动向 pi 重新读取状态（新会话拿到 sessionFile、模型变更同步）。
-pub fn sync() -> Result<Value, String> {
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
-        return Ok(json!({ "state": { "status": "idle", "streaming": false } }));
+pub fn sync(body: &Value) -> Result<Value, String> {
+    let engine = resolve_target(body).ok().flatten();
+    let Some(engine) = engine else {
+        return Ok(json!({ "state": idle_state() }));
     };
     let data = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
     let mut shared = engine.shared.lock().unwrap();
@@ -1079,13 +1725,88 @@ pub fn sync() -> Result<Value, String> {
     Ok(json!({ "state": shared.to_json() }))
 }
 
-pub fn close() -> Result<Value, String> {
-    shutdown_current();
-    Ok(json!({ "ok": true }))
+/// 关闭运行时：
+/// - 传 runtimeId：只关闭该运行时；
+/// - 传 sessionFile / sessionId / projectId：关闭匹配的会话运行时；
+/// - 不传目标：只关闭当前激活运行时（不影响后台其他会话）。
+pub fn close(body: &Value) -> Result<Value, String> {
+    let mut removed: Vec<Arc<Engine>> = Vec::new();
+    {
+        let mut reg = runtime_slot().lock().unwrap();
+        if let Some(id) = runtime_id_from(body) {
+            if let Some(engine) = reg.remove(id) {
+                removed.push(engine);
+            }
+        } else {
+            let wanted_file = body
+                .get("sessionFile")
+                .and_then(Value::as_str)
+                .map(normalize_session_path)
+                .unwrap_or_default();
+            let wanted_session = body.get("sessionId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            let wanted_project = body.get("projectId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            let has_target = !wanted_file.is_empty() || !wanted_session.is_empty() || !wanted_project.is_empty();
+            if !has_target {
+                if let Some(engine) = reg.remove_active() {
+                    removed.push(engine);
+                }
+            } else {
+                let active_id = reg.active_id;
+                let ids: Vec<u64> = reg
+                    .runtimes
+                    .iter()
+                    .filter(|engine| {
+                        let shared = engine.shared.lock().unwrap();
+                        if !wanted_file.is_empty() {
+                            let live_file = shared.session_file.as_deref().map(normalize_session_path).unwrap_or_default();
+                            if engine.session_key == wanted_file || (!live_file.is_empty() && live_file == wanted_file) {
+                                return true;
+                            }
+                        }
+                        if !wanted_session.is_empty() {
+                            if shared.session_id.as_deref() == Some(wanted_session.as_str()) || engine.session_key == wanted_session.to_lowercase() {
+                                return true;
+                            }
+                        }
+                        !wanted_project.is_empty() && engine.project_id == wanted_project && active_id == Some(engine.id)
+                    })
+                    .map(|engine| engine.id)
+                    .collect();
+                for id in ids {
+                    if let Some(engine) = reg.remove(id) {
+                        removed.push(engine);
+                    }
+                }
+            }
+        }
+    }
+    let closed: Vec<u64> = removed.iter().map(|engine| engine.id).collect();
+    for engine in removed {
+        engine.stop();
+    }
+    let active_id = runtime_slot().lock().unwrap().active_id;
+    Ok(json!({ "ok": true, "closed": closed, "activeRuntimeId": active_id }))
 }
+
+/// 关闭全部 pi 运行时（测试与进程退出清理用）。
+#[allow(dead_code)]
+pub fn close_all() -> Result<Value, String> {
+    let removed: Vec<Arc<Engine>> = {
+        let mut reg = runtime_slot().lock().unwrap();
+        reg.active_id = None;
+        std::mem::take(&mut reg.runtimes)
+    };
+    let closed: Vec<u64> = removed.iter().map(|engine| engine.id).collect();
+    for engine in removed {
+        engine.stop();
+    }
+    Ok(json!({ "ok": true, "closed": closed, "activeRuntimeId": Value::Null }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn image_prompt_keeps_only_pi_fields_and_checks_capability() {
@@ -1111,6 +1832,299 @@ mod tests {
         for invalid in ["not base64", "dGV4dA=="] {
             body["images"][0]["data"] = json!(invalid);
             assert!(make_prompt(&body, None).is_err());
+        }
+    }
+
+    const MOCK_PI: &str = r#"
+const readline = require("readline");
+const path = require("path");
+const args = process.argv.slice(2);
+let sessionFile = "";
+const idx = args.indexOf("--session");
+if (idx >= 0) sessionFile = args[idx + 1];
+if (!sessionFile) sessionFile = path.join(process.cwd(), ".mock-session-" + process.pid + ".jsonl");
+let sessionId = "sid-" + path.basename(sessionFile).replace(/[^a-zA-Z0-9]/g, "-");
+let streaming = false;
+let aborted = false;
+let timers = [];
+const model = { provider: "mock", id: "mock-1", name: "Mock 1", reasoning: false };
+function send(obj) { process.stdout.write(JSON.stringify(obj) + "\n"); }
+function respond(id, data) { send({ type: "response", id, success: true, data }); }
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const cmd = JSON.parse(line);
+  const id = cmd.id;
+  if (cmd.type === "get_state") { respond(id, { sessionFile, sessionId, model, thinkingLevel: "medium", isStreaming: streaming }); return; }
+  if (cmd.type === "get_available_models") { respond(id, { models: [model] }); return; }
+  if (cmd.type === "get_commands") { respond(id, { commands: [] }); return; }
+  if (cmd.type === "set_model") { respond(id, model); return; }
+  if (cmd.type === "set_thinking_level") { respond(id, { level: cmd.level }); return; }
+  if (cmd.type === "compact") { respond(id, { summary: "compacted" }); return; }
+  if (cmd.type === "abort") {
+    aborted = true;
+    for (const t of timers) clearTimeout(t);
+    timers = [];
+    streaming = false;
+    respond(id, {});
+    send({ type: "agent_settled", aborted: true });
+    return;
+  }
+  if (cmd.type === "prompt") {
+    respond(id, { disposition: "queued" });
+    streaming = true;
+    aborted = false;
+    send({ type: "agent_start" });
+    send({ type: "message_start", message: { role: "assistant", id: "a-" + Date.now() } });
+    const hold = String(cmd.message).includes("hold");
+    const slow = hold || String(cmd.message).includes("slow");
+    timers.push(setTimeout(() => {
+      if (!aborted) send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "chunk-0 " } });
+    }, 30));
+    if (hold) {
+      timers.push(setTimeout(() => {
+        if (!aborted) {
+          send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "still-running" } });
+          streaming = false;
+          send({ type: "agent_settled", aborted: false });
+        }
+      }, 60000));
+    } else if (slow) {
+      timers.push(setTimeout(() => {
+        if (!aborted) send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "chunk-1 " } });
+      }, 220));
+      timers.push(setTimeout(() => {
+        if (!aborted) {
+          send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "chunk-2" } });
+          streaming = false;
+          send({ type: "agent_settled", aborted: false });
+        }
+      }, 900));
+    } else {
+      timers.push(setTimeout(() => {
+        if (!aborted) { streaming = false; send({ type: "agent_settled", aborted: false }); }
+      }, 70));
+    }
+    return;
+  }
+  respond(id, {});
+});
+"#;
+
+    struct EnvGuard {
+        old_node: Option<String>,
+        old_cli: Option<String>,
+    }
+
+    impl EnvGuard {
+        fn set(node: &str, cli: &str) -> Self {
+            let old_node = std::env::var("PIDECK_PI_NODE").ok();
+            let old_cli = std::env::var("PIDECK_PI_CLI").ok();
+            unsafe {
+                std::env::set_var("PIDECK_PI_NODE", node);
+                std::env::set_var("PIDECK_PI_CLI", cli);
+            }
+            Self { old_node, old_cli }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            unsafe {
+                match &self.old_node {
+                    Some(value) => std::env::set_var("PIDECK_PI_NODE", value),
+                    None => std::env::remove_var("PIDECK_PI_NODE"),
+                }
+                match &self.old_cli {
+                    Some(value) => std::env::set_var("PIDECK_PI_CLI", value),
+                    None => std::env::remove_var("PIDECK_PI_CLI"),
+                }
+            }
+        }
+    }
+
+    fn runtime_by_id(id: u64) -> Value {
+        let list = runtimes().expect("runtimes");
+        list["runtimes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["runtimeId"].as_u64() == Some(id))
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    fn wait_until<F: FnMut() -> bool>(timeout_ms: u64, mut check: F) -> bool {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        loop {
+            if check() {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    /// 端到端验证多会话运行时：后台继续消费输出、复用、定向停止/关闭、过期历史提示与空闲 LRU 淘汰。
+    #[test]
+    fn session_runtime_service_lifecycle() {
+        let tmp = std::env::temp_dir().join(format!("pideck-runtime-test-{}-{}", std::process::id(), now_ms() as u64));
+        let cwd_a = tmp.join("a");
+        let cwd_b = tmp.join("b");
+        fs::create_dir_all(&cwd_a).unwrap();
+        fs::create_dir_all(&cwd_b).unwrap();
+        let mock_cli = tmp.join("mock-pi.js");
+        fs::write(&mock_cli, MOCK_PI).unwrap();
+        let _guard = EnvGuard::set("node", &mock_cli.to_string_lossy());
+        let _ = close_all();
+
+        let a_cwd = cwd_a.to_string_lossy().to_string();
+        let b_cwd = cwd_b.to_string_lossy().to_string();
+        let file_a = tmp.join("sessions").join("alpha.jsonl").to_string_lossy().to_string();
+        let file_b = tmp.join("sessions").join("beta.jsonl").to_string_lossy().to_string();
+
+        // 1. 打开会话 A 并发送慢任务，随后立即切换到会话 B。
+        let open_a = open(&json!({ "projectId": "p", "cwd": a_cwd, "sessionFile": file_a })).expect("open A");
+        assert_eq!(open_a["reused"], json!(false));
+        let id_a = open_a["runtimeId"].as_u64().expect("runtime A");
+        send(&json!({ "runtimeId": id_a, "message": "slow task A" })).expect("send A");
+
+        let open_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b })).expect("open B");
+        assert_eq!(open_b["reused"], json!(false));
+        let id_b = open_b["runtimeId"].as_u64().expect("runtime B");
+        assert_ne!(id_a, id_b);
+        let listed = runtimes().expect("runtimes");
+        assert_eq!(listed["activeRuntimeId"], json!(id_b));
+        assert_eq!(listed["runtimes"].as_array().unwrap().len(), 2);
+        assert_eq!(listed["maxRuntimes"], json!(MAX_RUNTIMES));
+
+        // 2. 切走后 A 仍在后台运行并继续消费事件。
+        assert!(wait_until(1500, || {
+            let polled = poll(&json!({ "runtimeId": id_a, "since": 0 })).expect("poll A");
+            polled["events"].as_array().map(|e| e.iter().any(|x| x["kind"] == "text_delta")).unwrap_or(false)
+        }));
+        let meta_a = runtime_by_id(id_a);
+        assert_eq!(meta_a["streaming"], json!(true));
+        assert_eq!(meta_a["alive"], json!(true));
+        assert_eq!(meta_a["active"], json!(false));
+        // 当前激活的 B 不受 A 的事件影响。
+        let poll_b = poll(&json!({ "since": 0 })).expect("poll active B");
+        assert!(poll_b["events"].as_array().unwrap().is_empty());
+
+        // 3. 回到 A：复用同一运行时，光标已推进，返回当前轮 liveMessages 快照，且历史读取时间早于后台更新时会提示过期。
+        let reopen_a = open(&json!({
+            "projectId": "p", "cwd": a_cwd, "sessionFile": file_a, "historyLoadedAt": 0.0
+        }))
+        .expect("reopen A");
+        assert_eq!(reopen_a["reused"], json!(true));
+        assert_eq!(reopen_a["runtimeId"], json!(id_a));
+        assert_eq!(reopen_a["staleHistory"], json!(true));
+        assert!(reopen_a["cursor"].as_u64().unwrap() > 0);
+        let live_msgs = reopen_a["liveMessages"].as_array().expect("liveMessages array");
+        assert!(live_msgs.iter().any(|m| m["kind"] == "user" && m["text"] == "slow task A"), "missing live user msg: {live_msgs:?}");
+        assert!(
+            live_msgs.iter().any(|m| {
+                m["kind"] == "assistant"
+                    && m["streaming"] == true
+                    && m["blocks"]
+                        .as_array()
+                        .map(|bs| bs.iter().any(|b| b["type"] == "text" && b["text"].as_str().unwrap_or("").contains("chunk-0")))
+                        .unwrap_or(false)
+            }),
+            "missing live assistant chunk-0: {live_msgs:?}"
+        );
+        // 从 reopen 返回的光标继续轮询，能实时拿到后续 chunk-1 / chunk-2，直到结算清空 liveMessages。
+        let mut cursor_a = reopen_a["cursor"].as_u64().unwrap();
+        let mut tail_text = String::new();
+        assert!(wait_until(2000, || {
+            let polled = poll(&json!({ "runtimeId": id_a, "since": cursor_a })).expect("poll tail A");
+            cursor_a = polled["cursor"].as_u64().unwrap();
+            for ev in polled["events"].as_array().unwrap() {
+                if ev["kind"] == "text_delta" {
+                    tail_text.push_str(ev["delta"].as_str().unwrap_or(""));
+                }
+            }
+            !polled["state"]["streaming"].as_bool().unwrap_or(true)
+        }));
+        assert!(tail_text.contains("chunk-2"), "expected live tail chunk-2, got: {tail_text:?}");
+        let reopen_a_settled = open(&json!({
+            "projectId": "p", "cwd": a_cwd, "sessionFile": file_a, "historyLoadedAt": now_ms() + 10_000.0
+        }))
+        .expect("reopen settled A");
+        assert!(reopen_a_settled["liveMessages"].as_array().unwrap().is_empty());
+        let reopen_a_fresh = open(&json!({
+            "projectId": "p", "cwd": a_cwd, "sessionFile": file_a, "historyLoadedAt": now_ms() + 1000.0
+        }))
+        .expect("reopen A fresh");
+        assert_eq!(reopen_a_fresh["staleHistory"], json!(false));
+        let active_a = runtime_by_id(id_a);
+        assert_eq!(active_a["active"], json!(true));
+
+        // 4. 等待 A 结算，再切回 B 验证同样复用。
+        assert!(wait_until(2500, || {
+            let state = state(&json!({ "runtimeId": id_a })).expect("state A");
+            state["state"]["streaming"] == json!(false) && state["state"]["status"] == json!("ready")
+        }));
+        let reopen_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b })).expect("reopen B");
+        assert_eq!(reopen_b["reused"], json!(true));
+        assert_eq!(reopen_b["runtimeId"], json!(id_b));
+
+        // 5. 定向停止后台运行时：激活的是 A 时也能停掉 B。
+        send(&json!({ "runtimeId": id_b, "message": "slow task B" })).expect("send B");
+        let reopen_a2 = open(&json!({ "projectId": "p", "cwd": a_cwd, "sessionFile": file_a })).expect("open A2");
+        assert_eq!(reopen_a2["runtimeId"], json!(id_a));
+        abort(&json!({ "runtimeId": id_b })).expect("abort B");
+        assert!(wait_until(1500, || {
+            let meta = runtime_by_id(id_b);
+            meta["streaming"] == json!(false) && meta["status"] == json!("ready")
+        }));
+        let state_a = state(&json!({ "since": 0 })).expect("state active A");
+        assert_eq!(state_a["state"]["streaming"], json!(false));
+
+        // 6. 容量淘汰：A 正在后台生成时连续打开 8 个空闲会话，A 不会被淘汰，空闲会话按 LRU 淘汰。
+        send(&json!({ "runtimeId": id_a, "message": "hold task A2" })).expect("send A2");
+        let mut extra_ids = Vec::new();
+        for index in 0..8 {
+            let cwd = tmp.join(format!("c{index}"));
+            fs::create_dir_all(&cwd).unwrap();
+            let opened = open(&json!({
+                "projectId": "p",
+                "cwd": cwd.to_string_lossy(),
+                "sessionFile": tmp.join("sessions").join(format!("extra-{index}.jsonl")).to_string_lossy(),
+            }))
+            .expect("open extra");
+            extra_ids.push(opened["runtimeId"].as_u64().unwrap());
+        }
+        let listed = runtimes().expect("runtimes after eviction");
+        let ids: Vec<u64> = listed["runtimes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["runtimeId"].as_u64().unwrap())
+            .collect();
+        assert!(ids.contains(&id_a), "streaming runtime must survive eviction: {ids:?}");
+        assert!(ids.len() <= MAX_RUNTIMES + 1, "runtime count should stay bounded: {ids:?}");
+        assert_eq!(runtime_by_id(id_a)["streaming"], json!(true));
+        assert!(extra_ids.iter().any(|id| !ids.contains(id)), "some idle runtimes should be evicted");
+
+        // 7. 定向关闭与全部关闭。
+        let closed = close(&json!({ "runtimeId": id_a })).expect("close A");
+        assert_eq!(closed["closed"], json!([id_a]));
+        assert_eq!(runtime_by_id(id_a), Value::Null);
+        let _ = close_all().expect("close all");
+        assert!(runtimes().expect("empty").runtimes_empty());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    trait EmptyRuntimes {
+        fn runtimes_empty(&self) -> bool;
+    }
+
+    impl EmptyRuntimes for Value {
+        fn runtimes_empty(&self) -> bool {
+            self["runtimes"].as_array().map(|list| list.is_empty()).unwrap_or(false)
         }
     }
 }

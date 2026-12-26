@@ -67,12 +67,36 @@ const actions = {
   think: () => think("思路一"),
   delta: () => think("思路二"),
   done: () => think("思路三", true),
+  process: () => {
+    wb.timeline.set([
+      { id: "u-proc", kind: "user", text: "帮我检查并修改配置" },
+      {
+        id: "a-step-1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "第一步先读配置。" },
+          { type: "tool", id: "t-read", name: "read", summary: "config.json", done: true, isError: false, durationMs: 120, result: "{}" },
+        ],
+      },
+      {
+        id: "a-step-2",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "第二步修改字段。" },
+          { type: "tool", id: "t-edit", name: "edit", summary: "config.json", done: true, isError: false, durationMs: 280, result: "ok" },
+          { type: "text", text: "配置已修改完成。" },
+        ],
+      },
+    ]);
+  },
 };
 
 function Preview() {
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         <Each of={Object.keys(actions)}>
           {(name) => (
             <View role="button" accessible accessibilityLabel={name()} onPress={() => actions[name() as keyof typeof actions]()}>

@@ -288,3 +288,79 @@ e2eTest("Composer @ 文件引用建议可筛选并插入路径", async (d) => {
   await d.key("enter");
   await d.waitIncludes("已收到：看看 @README.md");
 });
+
+e2eTest("后台会话在活动面板可见，重新挂载后结算并刷新完整历史", async (d) => {
+  await d.openScope("活动");
+  await d.tap("会话 重构 PiDeck");
+  const placeholder = "给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）";
+  await d.step("发送消息并触发另一项目的后台运行时", async () => {
+    await d.type(placeholder, "执行后台任务");
+    await d.key("enter");
+    await d.waitIncludes("已收到：执行后台任务。");
+  });
+
+  await d.step("活动面板同时列出当前会话与后台运行会话", async () => {
+    await d.openScope("活动");
+    await d.waitText("正在生成");
+    await d.waitText("已连接 · 等待输入");
+    await d.waitIncludes("· 后台");
+    await d.waitLabel("运行中会话 Beta 规划");
+    await d.waitLabel("运行中会话 重构 PiDeck");
+  });
+
+  await d.step("点击后台会话重新挂载，立即实时渲染并在结算后同步完整内容", async () => {
+    await d.tap("运行中会话 Beta 规划");
+    await d.waitIncludes("后台实时片段：");
+    await d.waitNoIncludes("该会话仍在后台运行，完成后会自动刷新完整内容。");
+    await d.waitNoText("正在生成", 5000);
+    await d.waitText("已连接 · 等待输入", 5000);
+    await d.waitIncludes("发布清单已整理", 5000);
+  });
+});
+
+e2eTest("项目目录展开内联展示所有会话，可直接跨项目切换", async (d) => {
+  await d.openScope("活动");
+  await d.tap("会话 重构 PiDeck");
+  await d.waitIncludes("继续重构 PiDeck 的 NSH 外壳");
+
+  await d.openScope("项目");
+  await d.step("展开 Beta 目录在侧边栏展示其会话，不打断当前阅读", async () => {
+    await d.tap("项目 Beta");
+    await d.waitLabel("会话 Beta 规划");
+    await d.waitIncludes("继续重构 PiDeck 的 NSH 外壳");
+  });
+
+  await d.step("直接点击展开的会话切换到 Beta 规划", async () => {
+    await d.tap("会话 Beta 规划");
+    await d.waitIncludes("发布清单已整理");
+  });
+});
+
+e2eTest("右键菜单可定向停止与关闭后台会话，不影响当前会话", async (d) => {
+  await d.openScope("活动");
+  await d.tap("会话 重构 PiDeck");
+  const placeholder = "给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）";
+  await d.type(placeholder, "后台任务目标");
+  await d.key("enter");
+  await d.waitIncludes("已收到：后台任务目标。");
+  await d.openScope("活动");
+  await d.waitLabel("运行中会话 Beta 规划");
+
+  await d.step("右键停止后台会话", async () => {
+    await d.waitText("正在生成");
+    await d.rightClick("label:会话 Beta 规划");
+    await d.press("停止回答");
+    await d.waitIncludes("已向后台会话发送停止指令");
+    await d.waitNoText("正在生成", 4000);
+    await d.waitLabel("运行中会话 重构 PiDeck");
+  });
+
+  await d.step("右键关闭后台 Agent，当前会话仍保留", async () => {
+    await d.rightClick("label:会话 Beta 规划");
+    await d.press("关闭 Agent");
+    await d.waitIncludes("已关闭 Agent，会话记录保留");
+    await d.waitNoLabel("运行中会话 Beta 规划");
+    await d.waitLabel("运行中会话 重构 PiDeck");
+    await d.waitText("已连接 · 等待输入");
+  });
+});

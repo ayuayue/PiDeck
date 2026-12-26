@@ -1,0 +1,436 @@
+import type { MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import type { UiMessage } from "./workbench";
+
+export type ToolCategory =
+  | "command"
+  | "read"
+  | "write"
+  | "edit"
+  | "search"
+  | "find"
+  | "web"
+  | "todo"
+  | "agent"
+  | "code"
+  | "other";
+
+export interface ToolCategoryInfo {
+  category: ToolCategory;
+  label: string;
+  countNoun: string;
+  activeLabel: string;
+}
+
+export function classifyTool(name: string): ToolCategoryInfo {
+  const n = (name || "tool").toLowerCase();
+  if (["bash", "shell", "exec", "run", "terminal", "execute_command"].some((k) => n.includes(k))) {
+    return { category: "command", label: "运行命令", countNoun: "条命令", activeLabel: "正在运行命令" };
+  }
+  if (["read", "cat", "view_file", "open_file"].some((k) => n.includes(k))) {
+    return { category: "read", label: "读取文件", countNoun: "个文件", activeLabel: "正在读取文件" };
+  }
+  if (["write", "create_file"].some((k) => n.includes(k))) {
+    return { category: "write", label: "写入文件", countNoun: "个文件", activeLabel: "正在写入文件" };
+  }
+  if (["edit", "replace", "patch", "apply_patch", "modify"].some((k) => n.includes(k))) {
+    return { category: "edit", label: "编辑文件", countNoun: "个文件", activeLabel: "正在编辑文件" };
+  }
+  if (["grep", "rg", "search", "find_text"].some((k) => n.includes(k))) {
+    return { category: "search", label: "搜索内容", countNoun: "次搜索", activeLabel: "正在搜索内容" };
+  }
+  if (["glob", "find", "ls", "list_dir", "list_files"].some((k) => n.includes(k))) {
+    return { category: "find", label: "查找文件", countNoun: "次查找", activeLabel: "正在查找文件" };
+  }
+  if (["web", "fetch", "browse", "http", "url"].some((k) => n.includes(k))) {
+    return { category: "web", label: "访问网络", countNoun: "次访问", activeLabel: "正在访问网络" };
+  }
+  if (["todo", "plan", "checklist"].some((k) => n.includes(k))) {
+    return { category: "todo", label: "任务清单", countNoun: "次更新", activeLabel: "正在更新任务清单" };
+  }
+  if (["task", "agent", "subagent"].some((k) => n.includes(k))) {
+    return { category: "agent", label: "子代理", countNoun: "次委派", activeLabel: "正在运行子代理" };
+  }
+  if (["code", "skill"].some((k) => n.includes(k))) {
+    return { category: "code", label: name || "工具", countNoun: "次调用", activeLabel: `正在调用 ${name || "工具"}` };
+  }
+  return { category: "other", label: name || "工具", countNoun: "次调用", activeLabel: `正在调用 ${name || "工具"}` };
+}
+
+export type ProcessStep =
+  | {
+      kind: "thinking";
+      key: string;
+      messageId: string;
+      blockIndex: number;
+      block: ThinkingBlock;
+    }
+  | {
+      kind: "tool";
+      key: string;
+      messageId: string;
+      blockIndex: number;
+      block: ToolBlock;
+    };
+
+export interface ProcessGroupSegment {
+  kind: "process-group";
+  key: string;
+  steps: ProcessStep[];
+  thinkingCount: number;
+  toolCount: number;
+  failedCount: number;
+  totalDurationMs: number;
+  runningTool: ToolBlock | null;
+  isPureThinking: boolean;
+  summary: string;
+  live: boolean;
+}
+
+export interface TextSegment {
+  kind: "text";
+  key: string;
+  messageId: string;
+  blockIndex: number;
+  block: TextBlock;
+  live: boolean;
+}
+
+export type AssistantTurnSegment = ProcessGroupSegment | TextSegment;
+
+export interface UserTimelineEntry {
+  kind: "user";
+  id: string;
+  renderKey: string;
+  message: UiMessage;
+  messageIndex: number;
+  turnIndex: number;
+}
+
+export interface NoticeTimelineEntry {
+  kind: "notice";
+  id: string;
+  renderKey: string;
+  message: UiMessage;
+  messageIndex: number;
+}
+
+export interface AssistantTurnEntry {
+  kind: "assistant-turn";
+  id: string;
+  ids: string[];
+  renderKey: string;
+  messages: UiMessage[];
+  firstIndex: number;
+  lastIndex: number;
+  segments: AssistantTurnSegment[];
+  streaming: boolean;
+  hasVisibleBlocks: boolean;
+  errorMessage: string | null;
+  stopReason: string | null;
+  timestamp?: number;
+}
+
+export type TimelineEntry = UserTimelineEntry | NoticeTimelineEntry | AssistantTurnEntry;
+
+export interface TurnAnchor {
+  /** 0-based 轮次索引 */
+  index: number;
+  /** 对应用户消息 id（用于定位与高亮） */
+  id: string;
+  renderKey: string;
+  /** 单行摘要 */
+  preview: string;
+  timestamp?: number;
+  streaming: boolean;
+  hasError: boolean;
+}
+
+function summarizeProcessGroup(
+  steps: ProcessStep[],
+  thinkingCount: number,
+  toolCount: number,
+  runningTool: ToolBlock | null,
+  live: boolean,
+): string {
+  if (toolCount === 0) {
+    if (live) return "正在思考";
+    return thinkingCount > 1 ? `思考过程 · ${thinkingCount} 步` : "思考过程";
+  }
+
+  const parts: string[] = [];
+  if (thinkingCount > 0) parts.push("已思考");
+
+  const order: ToolCategory[] = [];
+  const counts = new Map<ToolCategory, { label: string; count: number }>();
+  for (const step of steps) {
+    if (step.kind !== "tool") continue;
+    const info = classifyTool(step.block.name);
+    const existing = counts.get(info.category);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      order.push(info.category);
+      counts.set(info.category, {
+        label: info.category === "other" || info.category === "code" ? "调用工具" : info.label,
+        count: 1,
+      });
+    }
+  }
+
+  for (const cat of order.slice(0, 3)) {
+    const item = counts.get(cat)!;
+    parts.push(`${item.label} ${item.count}`);
+  }
+  if (order.length > 3) {
+    let rest = 0;
+    for (const cat of order.slice(3)) rest += counts.get(cat)!.count;
+    if (rest > 0) parts.push(`其余 ${rest} 项`);
+  }
+
+  if (runningTool) {
+    const active = classifyTool(runningTool.name).activeLabel;
+    const target = (runningTool.summary ?? "").trim();
+    const liveHint = target && target !== runningTool.name ? `${active} · ${target}` : `${active}…`;
+    return parts.length > 0 ? `${parts.join(" · ")} · ${liveHint}` : liveHint;
+  }
+
+  return parts.join(" · ");
+}
+
+function buildAssistantTurn(messages: UiMessage[], firstIndex: number, lastIndex: number): AssistantTurnEntry {
+  const first = messages[0];
+  const last = messages[messages.length - 1];
+  const streaming = messages.some((m) => !!m.streaming);
+  const renderKey = first.renderKey ?? first.id;
+
+  const flat: Array<{ messageId: string; blockIndex: number; block: MessageBlock }> = [];
+  for (const msg of messages) {
+    const blocks = msg.blocks ?? [];
+    for (let bi = 0; bi < blocks.length; bi += 1) {
+      flat.push({ messageId: msg.id, blockIndex: bi, block: blocks[bi] });
+    }
+  }
+
+  const segments: AssistantTurnSegment[] = [];
+  let pendingSteps: ProcessStep[] = [];
+  let groupSeq = 0;
+
+  const flushGroup = (isTail: boolean) => {
+    if (pendingSteps.length === 0) return;
+    const steps = pendingSteps;
+    pendingSteps = [];
+    let thinkingCount = 0;
+    let toolCount = 0;
+    let failedCount = 0;
+    let totalDurationMs = 0;
+    let runningTool: ToolBlock | null = null;
+
+    for (const step of steps) {
+      if (step.kind === "thinking") {
+        thinkingCount += 1;
+      } else {
+        toolCount += 1;
+        if (step.block.isError) failedCount += 1;
+        if (typeof step.block.durationMs === "number" && step.block.durationMs > 0) {
+          totalDurationMs += step.block.durationMs;
+        }
+        if (step.block.done === false) {
+          runningTool = step.block;
+        }
+      }
+    }
+
+    const live = (streaming && isTail) || runningTool !== null;
+    const isPureThinking = toolCount === 0 && thinkingCount > 0;
+    const key = `${renderKey}:pg-${groupSeq}`;
+    groupSeq += 1;
+    segments.push({
+      kind: "process-group",
+      key,
+      steps,
+      thinkingCount,
+      toolCount,
+      failedCount,
+      totalDurationMs,
+      runningTool,
+      isPureThinking,
+      summary: summarizeProcessGroup(steps, thinkingCount, toolCount, runningTool, live),
+      live,
+    });
+  };
+
+  for (let i = 0; i < flat.length; i += 1) {
+    const item = flat[i];
+    const isLast = i === flat.length - 1;
+    if (item.block.type === "thinking") {
+      if (!item.block.text && !streaming) continue;
+      pendingSteps.push({
+        kind: "thinking",
+        key: `${renderKey}:th-${i}`,
+        messageId: item.messageId,
+        blockIndex: item.blockIndex,
+        block: item.block,
+      });
+    } else if (item.block.type === "tool") {
+      pendingSteps.push({
+        kind: "tool",
+        key: `tool-${item.block.id || `${item.messageId}-${item.blockIndex}`}`,
+        messageId: item.messageId,
+        blockIndex: item.blockIndex,
+        block: item.block,
+      });
+    } else if (item.block.type === "text") {
+      if (!item.block.text.trim()) {
+        // 空白占位文本不切断思考与工具调用合并组。
+        continue;
+      }
+      flushGroup(false);
+      segments.push({
+        kind: "text",
+        key: `${renderKey}:txt-${segments.length}`,
+        messageId: item.messageId,
+        blockIndex: item.blockIndex,
+        block: item.block,
+        live: streaming && isLast,
+      });
+    }
+  }
+  flushGroup(true);
+
+  let errorMessage: string | null = null;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const err = messages[i].errorMessage;
+    if (typeof err === "string" && err.trim()) {
+      errorMessage = err;
+      break;
+    }
+  }
+
+  return {
+    kind: "assistant-turn",
+    id: last.id,
+    ids: messages.map((m) => m.id),
+    renderKey,
+    messages,
+    firstIndex,
+    lastIndex,
+    segments,
+    streaming,
+    hasVisibleBlocks: segments.length > 0,
+    errorMessage,
+    stopReason: last.stopReason ?? null,
+    timestamp: last.timestamp ?? first.timestamp,
+  };
+}
+
+/**
+ * 把原始消息时间线归并为渲染条目：
+ * - 连续多条 assistant 消息（多步工具调用）合并为同一轮 `assistant-turn`；
+ * - 同一轮内连续的思考与工具调用合并为 `process-group`，正文按时序穿插。
+ */
+export function buildTimelineEntries(messages: readonly UiMessage[]): TimelineEntry[] {
+  const entries: TimelineEntry[] = [];
+  let turnIndex = 0;
+  let i = 0;
+
+  while (i < messages.length) {
+    const msg = messages[i];
+    if (msg.kind === "user") {
+      entries.push({
+        kind: "user",
+        id: msg.id,
+        renderKey: msg.renderKey ?? msg.id,
+        message: msg,
+        messageIndex: i,
+        turnIndex,
+      });
+      turnIndex += 1;
+      i += 1;
+      continue;
+    }
+    if (msg.kind === "notice") {
+      entries.push({
+        kind: "notice",
+        id: msg.id,
+        renderKey: msg.renderKey ?? msg.id,
+        message: msg,
+        messageIndex: i,
+      });
+      i += 1;
+      continue;
+    }
+
+    const start = i;
+    const run: UiMessage[] = [];
+    while (i < messages.length && messages[i].kind === "assistant") {
+      run.push(messages[i]);
+      i += 1;
+    }
+    entries.push(buildAssistantTurn(run, start, i - 1));
+  }
+
+  return entries;
+}
+
+function userPreview(message: UiMessage): string {
+  const cleaned = (message.text ?? "").replace(/\s+/g, " ").trim();
+  if (cleaned) return cleaned.length > 64 ? `${cleaned.slice(0, 63)}…` : cleaned;
+  const images = message.images?.length ?? message.imageCount ?? 0;
+  if (images > 0) return images > 1 ? `[图片 ×${images}]` : "[图片]";
+  return "空消息";
+}
+
+/** 提取右侧会话刻度的每一轮次锚点（每个用户发言开启一轮）。 */
+export function extractTurnAnchors(entries: readonly TimelineEntry[]): TurnAnchor[] {
+  const anchors: TurnAnchor[] = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (entry.kind !== "user") continue;
+    let streaming = false;
+    let hasError = false;
+    for (let j = i + 1; j < entries.length; j += 1) {
+      const next = entries[j];
+      if (next.kind === "user") break;
+      if (next.kind === "assistant-turn") {
+        if (next.streaming) streaming = true;
+        if (next.errorMessage) hasError = true;
+      } else if (next.kind === "notice" && next.message.tone === "danger") {
+        hasError = true;
+      }
+    }
+    anchors.push({
+      index: entry.turnIndex,
+      id: entry.id,
+      renderKey: entry.renderKey,
+      preview: userPreview(entry.message),
+      timestamp: entry.message.timestamp,
+      streaming,
+      hasError,
+    });
+  }
+  return anchors;
+}
+
+/**
+ * 超长会话刻度采样：保留首轮、末轮与当前活动轮，均匀抽取其余刻度，
+ * 避免上百轮对话把刻度条撑出视口。完整轮次列表仍可在目录浮层里滚动查看。
+ */
+export function sampleRulerTicks(
+  turns: readonly TurnAnchor[],
+  activeIndex: number,
+  maxTicks: number,
+): TurnAnchor[] {
+  if (turns.length <= maxTicks || maxTicks <= 2) return turns.slice();
+  const picked = new Set<number>([0, turns.length - 1]);
+  if (activeIndex >= 0 && activeIndex < turns.length) picked.add(activeIndex);
+  const remaining = Math.max(0, maxTicks - picked.size);
+  if (remaining > 0) {
+    const step = (turns.length - 1) / (remaining + 1);
+    for (let k = 1; k <= remaining; k += 1) {
+      picked.add(Math.min(turns.length - 1, Math.max(0, Math.round(step * k))));
+    }
+  }
+  return Array.from(picked)
+    .sort((a, b) => a - b)
+    .map((idx) => turns[idx]);
+}

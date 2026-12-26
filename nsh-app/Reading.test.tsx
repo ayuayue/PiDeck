@@ -127,3 +127,28 @@ test("代码块只复制代码，不包含正文或 Markdown 围栏", async () =
   await app.press("label:复制代码");
   expect(app.clipboard()?.trim()).toBe("const n = 42;");
 });
+
+test("多步思考与工具调用合并为一个可折叠过程组，展开后可查看明细", async () => {
+  const app = await preview();
+  await app.press("label:process");
+  await app.waitUntil(() => app.shows("配置已修改完成。"));
+  // 完成后过程组默认收起，合并摘要可见但步骤正文默认隐藏
+  expect(app.shows("已思考 · 读取文件 1 · 编辑文件 1")).toBe(true);
+  expect(app.shows("第一步先读配置。")).toBe(false);
+  expect(app.shows("第二步修改字段。")).toBe(false);
+  await app.press("label:执行过程 已思考 · 读取文件 1 · 编辑文件 1");
+  await app.waitUntil(() => app.shows("第一步先读配置。") && app.shows("第二步修改字段。"));
+});
+
+test("右侧会话刻度可点击跳转，也可打开会话目录定位轮次", async () => {
+  const app = await preview();
+  await app.waitUntil(() => visible(app, 18));
+  expect(visible(app, 1)).toBe(false);
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1));
+  await app.press("label:会话刻度目录");
+  await app.waitUntil(() => app.shows("会话刻度 · 18 轮"));
+  await app.press("label:目录跳到第 18 轮：消息 18");
+  await app.waitUntil(() => visible(app, 18));
+  expect(app.shows("会话刻度 · 18 轮")).toBe(false);
+});
