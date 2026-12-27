@@ -348,7 +348,7 @@ function turnIndexAtTime(turns: TrajectoryTurn[], at: number): number {
 
 function insertModelTraces(turns: TrajectoryTurn[], traces: TrajectoryModelTraceSummary[]): void {
 	if (traces.length === 0) return;
-	const ordered = [...traces].sort((left, right) => left.time - right.time);
+	const ordered = traces.toSorted((left, right) => left.time - right.time);
 	for (const trace of ordered) {
 		const target = turnIndexAtTime(turns, trace.time);
 		if (target < 0) {
@@ -417,7 +417,7 @@ export function buildTrajectory(messages: ChatMessage[], now = Date.now(), extra
 	let turnId = "";
 	let sawUser = false;
 	// dsh-web 先按 seq 排再折叠；历史页/窗口拼接若乱序，按数组走会把后到的重试/助手拆到轮首。
-	const orderedMessages = [...messages].sort((left, right) => {
+	const orderedMessages = messages.toSorted((left, right) => {
 		const leftSeq = seqOfMessage(left);
 		const rightSeq = seqOfMessage(right);
 		if (leftSeq !== undefined && rightSeq !== undefined && leftSeq !== rightSeq) {

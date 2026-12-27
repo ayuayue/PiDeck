@@ -104,7 +104,7 @@ export function orderProviderGroups(providers: string[], recentProviders?: strin
 	recent.forEach((provider, index) => {
 		if (!recentIndex.has(provider)) recentIndex.set(provider, index);
 	});
-	return [...providers].sort((a, b) => {
+	return providers.toSorted((a, b) => {
 		// other 恒最后：不受最近使用影响（它是白名单外兜底，不是用户选的供应商）。
 		if (a === "other") return 1;
 		if (b === "other") return -1;

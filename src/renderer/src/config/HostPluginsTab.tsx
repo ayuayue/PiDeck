@@ -8,6 +8,7 @@ import { settingsOpenAtom } from "../atoms/app-ui-atoms";
 import { desktopApi } from "../desktopApi";
 import { t, type TranslationKey } from "../i18n";
 import { showNotice } from "../utils/notice";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { Alert, AlertDescription } from "../components/ui-shadcn/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../components/ui-shadcn/alert-dialog";
 import { Button } from "../components/ui-shadcn/button";
@@ -365,7 +366,7 @@ export function HostPluginsTab() {
 							value={githubUrl}
 							onChange={(event) => setGithubUrl(event.target.value)}
 							onKeyDown={(event) => {
-								if (event.key === "Enter" && githubUrl.trim() && !busy) void installFromGitHub();
+								if (event.key === "Enter" && !isComposingImeEvent(event) && githubUrl.trim() && !busy) void installFromGitHub();
 							}}
 						/>
 						<span id="host-plugin-github-url-hint" className="text-xs text-muted-foreground">

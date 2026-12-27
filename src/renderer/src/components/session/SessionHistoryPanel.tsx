@@ -11,6 +11,7 @@ import { PathTooltip } from "../ui-shadcn/PathTooltip";
 import { Collapsible, CollapsibleContent } from "../ui-shadcn/collapsible";
 import { t } from "../../i18n";
 import { showNotice } from "../../utils/notice";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import type { Project, SessionSummary } from "../../../../shared/types";
 
 // 会话历史（抽屉里的会话面板 + 历史弹窗）整块从 WorkspaceSurface.tsx 迁出，行为零变化。
@@ -117,7 +118,7 @@ export function SessionsPanel(props: {
 										value={editValue}
 										onChange={(e) => setEditValue(e.target.value)}
 										onKeyDown={(e) => {
-											if (e.key === "Enter") confirmRename();
+											if (e.key === "Enter" && !isComposingImeEvent(e)) confirmRename();
 											if (e.key === "Escape") {
 												setRenamingPath(null);
 												setEditValue("");

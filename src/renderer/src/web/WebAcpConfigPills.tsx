@@ -23,7 +23,7 @@ function pillRank(entry: AcpConfigEntry): number {
 }
 
 function pickPills(entries: AcpConfigEntry[]): { inline: AcpConfigEntry[]; overflow: AcpConfigEntry[] } {
-	const ordered = [...entries].sort((left, right) => pillRank(left) - pillRank(right));
+	const ordered = entries.toSorted((left, right) => pillRank(left) - pillRank(right));
 	return { inline: ordered.slice(0, 2), overflow: ordered.slice(2) };
 }
 

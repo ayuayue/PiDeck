@@ -3,6 +3,7 @@ import { Button } from "../components/ui-shadcn/button";
 import { Input } from "../components/ui-shadcn/input";
 import { Label } from "../components/ui-shadcn/label";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { isValidProviderName } from "../../../shared/providerName";
 import { FetchedModelCombobox } from "./FetchedModelCombobox";
 import { buildModelsFromFetchedSelection } from "./modelsUtils";
@@ -21,8 +22,7 @@ import { getModelUserAgentOverride, readModelOverrides, setModelUserAgentOverrid
 import { pickProviderHiddenIds } from "./hiddenModels";
 import { useConfigEditor } from "./useConfigEditorApi";
 
-/** 共享供应商表单：页内草稿交给宿主统一保存，取消不落盘。 */
-/** 页面模式：add=新增空草稿；edit=预填现有 provider（含改名）。 */
+/** 共享供应商表单：页内草稿交给宿主统一保存，取消不落盘。页面模式：add=新增空草稿；edit=预填现有 provider（含改名）。 */
 export type ProviderDialogMode = "add" | "edit";
 
 /** 编辑模式预填数据（现有 provider 配置）。 */
@@ -457,7 +457,7 @@ export function AddProviderDialog(props: {
 								autoFocus
 								onChange={(e) => setName(e.target.value)}
 								onKeyDown={(e) => {
-									if (e.key === "Enter") submit();
+									if (e.key === "Enter" && !isComposingImeEvent(e)) submit();
 								}}
 							/>
 							{trimmedName !== "" && !nameValid && <span className="text-micro leading-relaxed text-destructive">{t("config.providerNameRule")}</span>}

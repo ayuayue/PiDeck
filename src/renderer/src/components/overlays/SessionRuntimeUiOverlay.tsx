@@ -535,7 +535,7 @@ function BatchQuestion(props: {
 									disabled={props.responding}
 									onChange={(event) => props.onInputChange(event.target.value)}
 									onKeyDown={(event) => {
-										if (event.key === "Enter") {
+										if (event.key === "Enter" && !isComposingKeyboardEvent(event)) {
 											event.preventDefault();
 											submitInput();
 										}

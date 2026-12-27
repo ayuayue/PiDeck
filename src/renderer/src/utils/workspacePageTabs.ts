@@ -18,7 +18,7 @@ export const WORKSPACE_PAGE_ORDER: readonly WorkspacePageId[] = ["settings", "au
 
 /** 按固定顺序整理已打开的页面 id（不改变状态里的打开记录，只影响 Tab 栏呈现顺序）。 */
 export function sortWorkspacePageIds(ids: readonly WorkspacePageId[]): WorkspacePageId[] {
-	return [...ids].sort((left, right) => WORKSPACE_PAGE_ORDER.indexOf(left) - WORKSPACE_PAGE_ORDER.indexOf(right));
+	return ids.toSorted((left, right) => WORKSPACE_PAGE_ORDER.indexOf(left) - WORKSPACE_PAGE_ORDER.indexOf(right));
 }
 
 export type WorkspacePageTabState = {

@@ -8,5 +8,5 @@ import type { RewindCheckpointSummary } from "../../../../shared/types";
  * 需要找回时由用户在检查点列表里显式选择。
  */
 export function pickCheckpointForMessage(checkpoints: readonly RewindCheckpointSummary[], messageTimestamp: number): RewindCheckpointSummary | undefined {
-	return [...checkpoints].sort((a, b) => b.timestamp - a.timestamp).find((cp) => cp.trigger !== "before-restore" && cp.timestamp <= messageTimestamp);
+	return checkpoints.toSorted((a, b) => b.timestamp - a.timestamp).find((cp) => cp.trigger !== "before-restore" && cp.timestamp <= messageTimestamp);
 }

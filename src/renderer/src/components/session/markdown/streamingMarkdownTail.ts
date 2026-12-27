@@ -52,7 +52,7 @@ function isEscapedAt(text: string, index: number): boolean {
 /** 合并并按起点排序区间列表，确保 insideRanges 可提前终止。 */
 function mergeRanges(ranges: ReadonlyArray<Range>): Range[] {
 	if (ranges.length <= 1) return ranges.map(([s, e]) => [s, e]);
-	const sorted = [...ranges].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+	const sorted = ranges.toSorted((a, b) => a[0] - b[0] || a[1] - b[1]);
 	const merged: Range[] = [[sorted[0][0], sorted[0][1]]];
 	for (let i = 1; i < sorted.length; i += 1) {
 		const [start, end] = sorted[i];

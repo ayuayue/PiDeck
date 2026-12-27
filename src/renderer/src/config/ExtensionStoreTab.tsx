@@ -1,6 +1,7 @@
 import { Button } from "../components/ui-shadcn/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui-shadcn/select";
 import { showNotice } from "../utils/notice";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { writeClipboard } from "../utils/clipboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Copy, Download, ExternalLink } from "lucide-react";
@@ -185,7 +186,7 @@ export function ExtensionStoreTab(props: {
 					placeholder={t("config.extensionStoreSearchPlaceholder")}
 					searching={loading}
 					onKeyDown={(e) => {
-						if (e.key === "Enter") submitSearch();
+						if (e.key === "Enter" && !isComposingImeEvent(e)) submitSearch();
 					}}
 					onSearch={() => submitSearch(true)}
 					className="min-w-0 flex-1"

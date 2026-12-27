@@ -48,6 +48,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui-shadcn/dialog";
 import { X } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { Button } from "../ui-shadcn/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui-shadcn/table";
@@ -1306,7 +1307,7 @@ export function WorktreeCreateDialog(props: { projectId: string; creating: boole
 					value={name}
 					onChange={(e) => setName(e.target.value)}
 					onKeyDown={(e) => {
-						if (e.key === "Enter" && name.trim()) {
+						if (e.key === "Enter" && !isComposingImeEvent(e) && name.trim()) {
 							props.onCreate(name.trim());
 						}
 						if (e.key === "Escape") props.onClose();

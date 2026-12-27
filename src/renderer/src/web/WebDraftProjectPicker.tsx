@@ -13,7 +13,7 @@ export function WebDraftProjectPicker(props: { projects: WebProject[]; projectId
 	const [open, setOpen] = useState(false);
 	const current = props.projects.find((project) => project.id === props.projectId);
 	if (!current) return null;
-	const projects = [...props.projects].sort((a, b) => Number(b.kind === "chat") - Number(a.kind === "chat") || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0));
+	const projects = props.projects.toSorted((a, b) => Number(b.kind === "chat") - Number(a.kind === "chat") || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0));
 	return (
 		<>
 			<button type="button" className="mx-3 mb-1 flex h-11 shrink-0 items-center gap-2 rounded-xl border border-border bg-bg-panel px-3 text-left text-sm" onClick={() => setOpen(true)} data-testid="draft-project-picker">

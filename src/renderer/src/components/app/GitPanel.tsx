@@ -6,6 +6,7 @@ import { Button } from "../ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../ui-shadcn/alert-dialog";
 import { LOCAL_GIT_AUTO_REFRESH, useGitAutoRefresh, type GitAutoRefreshCapabilities } from "../../hooks/git/useGitAutoRefresh";
 import { createGitOperationGate } from "../../utils/gitOperationGate";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui-shadcn/context-menu";
 import { ConfirmDialog } from "./AppParts";
 import { showNotice, dismissNotice } from "../../utils/notice";
@@ -779,7 +780,7 @@ export function GitPanel(props: GitPanelProps) {
 												value={newBranchName}
 												onChange={(e) => setNewBranchName(e.target.value)}
 												onKeyDown={(e) => {
-													if (e.key === "Enter" && newBranchName.trim()) {
+													if (e.key === "Enter" && !isComposingImeEvent(e) && newBranchName.trim()) {
 														props.onCreateBranch?.(newBranchName.trim());
 														setBranchCreating(false);
 														setNewBranchName("");

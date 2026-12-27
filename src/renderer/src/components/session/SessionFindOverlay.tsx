@@ -7,6 +7,7 @@ import { SESSION_FIND_MIN_QUERY_LENGTH, useSessionMessageSearch } from "../../ho
 import { resolveSessionFindAnchor, type SessionFindAnchor } from "./sessionFindAnchor";
 import { useDismiss } from "../../lib/hooks/use-dismiss";
 import { formatAbsoluteTime, formatRelativeTime } from "../../utils/relativeTime";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { Button } from "../ui-shadcn/button";
 import { Input } from "../ui-shadcn/input";
 import { VirtualStack } from "../ui-shadcn/virtual-stack";
@@ -180,7 +181,7 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 							close();
 							return;
 						}
-						if (event.key === "Enter") {
+						if (event.key === "Enter" && !isComposingImeEvent(event)) {
 							event.preventDefault();
 							step(event.shiftKey ? -1 : 1);
 						}

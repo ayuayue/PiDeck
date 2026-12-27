@@ -48,7 +48,7 @@ export async function computeClientSha256Hex(text: string): Promise<string> {
 export async function computeClientApprovalHash(markdown: string, references?: readonly SkillSedimentReferenceFile[]): Promise<string> {
 	if (!references || references.length === 0) return computeClientSha256Hex(markdown);
 	const normalizedMd = markdown.replace(/\r\n/g, "\n");
-	const sorted = [...references].sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
+	const sorted = references.toSorted((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
 	const parts = [normalizedMd, ...sorted.map((ref) => `\0REF:${ref.filename}\0${ref.content.replace(/\r\n/g, "\n")}`)];
 	return computeClientSha256Hex(parts.join("\n"));
 }

@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui-shadcn/d
 import { Input } from "../ui-shadcn/input";
 import { Progress } from "../ui-shadcn/progress";
 import { VirtualStack } from "../ui-shadcn/virtual-stack";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 
 /**
  * DSH 会话工具面板（G5/G6/G7）：目标管理 + 子代理呈现 + 技能目录。
@@ -145,7 +146,7 @@ function GoalsPanel(props: { sessionId: string; agentId: string }) {
 					onChange={(event) => setObjective(event.target.value)}
 					placeholder={t("dshTools.goalPlaceholder")}
 					onKeyDown={(event) => {
-						if (event.key === "Enter") create();
+						if (event.key === "Enter" && !isComposingImeEvent(event)) create();
 					}}
 				/>
 				<Button size="sm" className="shrink-0 gap-1" disabled={busy || !objective.trim()} onClick={create}>

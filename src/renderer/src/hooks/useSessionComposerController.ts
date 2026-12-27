@@ -286,7 +286,7 @@ export function createSessionReferenceSelection(selectedIndices: number[], selec
 }
 
 export function selectedSessionReferenceMessages(selection: SessionReferenceSelection): SessionReferenceMessage[] {
-	return [...selection.entries].sort((left, right) => left.index - right.index).map((entry) => entry.message);
+	return selection.entries.toSorted((left, right) => left.index - right.index).map((entry) => entry.message);
 }
 
 function getBangMode(text: string): "none" | "bang" | "bang-bang" {

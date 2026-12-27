@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, HelpCircle } from "lucide-react";
 import { t, type TranslationKey } from "../i18n";
 import { writeClipboard } from "../utils/clipboard";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { PROVIDER_API_OPTIONS, DSH_PROVIDER_API_OPTIONS, API_TYPE_LABELS, getApiTypeDescription } from "./providerHeaders";
 import { Button } from "../components/ui-shadcn/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui-shadcn/select";
@@ -227,7 +228,7 @@ export function ConfigComboboxInput(props: { value: string; options: Array<{ val
 						onKeyDown={(event) => {
 							// 无匹配时 Enter 提交手输值（自定义 provider / model id）；
 							// 有匹配时交给 cmdk 的选中项提交，避免双重提交。
-							if (event.key === "Enter" && filtered.length === 0 && filter.trim()) {
+							if (event.key === "Enter" && !isComposingImeEvent(event) && filtered.length === 0 && filter.trim()) {
 								event.preventDefault();
 								commit(filter.trim());
 							}

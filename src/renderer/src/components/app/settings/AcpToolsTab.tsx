@@ -10,6 +10,7 @@ import { Switch } from "../../ui-shadcn/switch";
 import { Badge } from "../../ui-shadcn/badge";
 import { AcpPresetChips } from "./AcpPresetChips";
 import { SectionHeading } from "../../ui-shadcn/section-heading";
+import { isComposingImeEvent } from "../../../utils/imeKeyboard";
 import { Button } from "../../ui-shadcn/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../ui-shadcn/collapsible";
 import { Input } from "../../ui-shadcn/input";
@@ -317,7 +318,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 
 /** 脏标记投影:参数顺序无关(重排行不算脏),字段稳定序列化即可;入参放宽到字段子集,已存表投影无需补 draftKey。 */
 function serializeRows(rows: Array<Pick<AcpToolRow, "id" | "name" | "command" | "args" | "protocol" | "envText" | "permissionLevel">>): string {
-	return JSON.stringify(rows.map((row) => ({ id: row.id ?? "", name: row.name, command: row.command, args: [...row.args].sort(), protocol: row.protocol ?? "acp", envText: row.envText, permissionLevel: row.permissionLevel ?? "" })));
+	return JSON.stringify(rows.map((row) => ({ id: row.id ?? "", name: row.name, command: row.command, args: row.args.toSorted(), protocol: row.protocol ?? "acp", envText: row.envText, permissionLevel: row.permissionLevel ?? "" })));
 }
 
 /**
@@ -430,7 +431,7 @@ function AcpTimeoutSettings() {
 							onChange={(event) => setTurnDraft(event.target.value)}
 							onBlur={() => void commitTurn(turnDraft)}
 							onKeyDown={(event) => {
-								if (event.key === "Enter") event.currentTarget.blur();
+								if (event.key === "Enter" && !isComposingImeEvent(event)) event.currentTarget.blur();
 							}}
 						/>
 						<span className="text-micro text-muted-foreground">{t("acp.timeoutUnitMinutes")}</span>
@@ -453,7 +454,7 @@ function AcpTimeoutSettings() {
 							onChange={(event) => setStallDraft(event.target.value)}
 							onBlur={() => void commitStall(stallDraft)}
 							onKeyDown={(event) => {
-								if (event.key === "Enter") event.currentTarget.blur();
+								if (event.key === "Enter" && !isComposingImeEvent(event)) event.currentTarget.blur();
 							}}
 						/>
 						<span className="text-micro text-muted-foreground">{t("acp.timeoutUnitSeconds")}</span>
@@ -598,7 +599,7 @@ function AcpRetrySettings() {
 							onChange={(event) => setMaxRetriesDraft(event.target.value)}
 							onBlur={() => void commitMaxRetries(maxRetriesDraft)}
 							onKeyDown={(event) => {
-								if (event.key === "Enter") event.currentTarget.blur();
+								if (event.key === "Enter" && !isComposingImeEvent(event)) event.currentTarget.blur();
 							}}
 						/>
 						<span className="text-micro text-muted-foreground">{t("acp.retryUnitTimes")}</span>
@@ -620,7 +621,7 @@ function AcpRetrySettings() {
 							onChange={(event) => setBaseDelayDraft(event.target.value)}
 							onBlur={() => void commitBaseDelay(baseDelayDraft)}
 							onKeyDown={(event) => {
-								if (event.key === "Enter") event.currentTarget.blur();
+								if (event.key === "Enter" && !isComposingImeEvent(event)) event.currentTarget.blur();
 							}}
 						/>
 						<span className="text-micro text-muted-foreground">{t("acp.timeoutUnitSeconds")}</span>

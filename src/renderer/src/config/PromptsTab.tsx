@@ -8,6 +8,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { Loader2, Check, FileEdit, FileText, Pencil, ShoppingBag, Trash2, X } from "lucide-react";
 import type { PiPromptTemplateListResult, PiPromptTemplateSummary, ProjectResourceOverrides } from "../../../shared/types";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { CodeMirrorEditor } from "../components/app/CodeMirrorEditor";
 import { PromptStoreTab } from "./PromptStoreTab";
 import { ContentTabs } from "./ContentTabs";
@@ -236,7 +237,7 @@ export function PromptsTab(props: {
 									value={renameValue}
 									onChange={(e) => setRenameValue(e.target.value)}
 									onKeyDown={(e) => {
-										if (e.key === "Enter") void handleRename();
+										if (e.key === "Enter" && !isComposingImeEvent(e)) void handleRename();
 										if (e.key === "Escape") setRenamingTemplate(null);
 									}}
 									autoFocus

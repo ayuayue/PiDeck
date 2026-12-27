@@ -8,6 +8,7 @@ import { formatPromptTemplateBlock } from "./components/session/composer/referen
 import { extractFrontmatter, stripFrontmatter } from "./utils/frontmatter";
 import { computeProtectedRanges, overlapsProtected } from "./utils/protectedText";
 import { parseCommandArgs, substituteArgs } from "./utils/templateArgs";
+import { isComposingImeEvent } from "./utils/imeKeyboard";
 
 // 标记字面量定义搬到 `@shared/composerModeMarkers`（主进程发送边界兜底要用同一份），这里只转出，
 // 保持既有导入路径不变（renderer 内部与测试仍从本模块取）。
@@ -206,7 +207,7 @@ export function expandPromptTemplates(message: string, templates: PromptTemplate
 	const reserved = options?.reservedNames;
 
 	// 按 name 长度降序排序，确保正则交替时最长匹配优先
-	const sorted = [...templates].sort((a, b) => b.name.length - a.name.length);
+	const sorted = templates.toSorted((a, b) => b.name.length - a.name.length);
 	const nameToContent = new Map(sorted.map((t) => [t.name, t.content]));
 	const nameToDescription = new Map(sorted.map((t) => [t.name, t.description]));
 
@@ -449,8 +450,7 @@ export function isPlanModeSendKey(event: ComposerKeyboardState): boolean {
 export function isComposingKeyboardEvent(event: ComposerKeyboardState) {
 	// Shift+Enter 不可能是 IME 合成，直接跳过检测
 	if (event.shiftKey) return false;
-	// keyCode/which=229 是部分 Chromium/macOS 输入法在 composition 期间的兼容信号。
-	return Boolean(event.isComposing || event.nativeEvent?.isComposing || event.key === "Process" || event.keyCode === 229 || event.which === 229 || event.nativeEvent?.keyCode === 229 || event.nativeEvent?.which === 229);
+	return isComposingImeEvent(event);
 }
 
 /**

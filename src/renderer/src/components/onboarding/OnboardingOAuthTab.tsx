@@ -52,7 +52,7 @@ export function OnboardingOAuthTab({ onConfigured }: OnboardingProviderTabProps)
 
 	const loggedIn = providers.filter((provider) => Boolean(provider.credential));
 	const loginable = providers.filter((provider) => Boolean(provider.oauth) || provider.apiKey?.canLogin === true);
-	const ordered = [...loginable].sort((a, b) => {
+	const ordered = loginable.toSorted((a, b) => {
 		const ai = PREFERRED_IDS.indexOf(a.id);
 		const bi = PREFERRED_IDS.indexOf(b.id);
 		if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);

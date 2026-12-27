@@ -32,7 +32,7 @@ export type SessionReferenceTarget = {
  */
 export async function expandSessionReferences(message: string, sessions: readonly SessionReferenceTarget[], resolveContext: (session: SessionReferenceTarget) => Promise<string> | string): Promise<string> {
 	if (!message.includes("&") || sessions.length === 0) return message;
-	const byLongestName = [...sessions].sort((left, right) => right.name.length - left.name.length);
+	const byLongestName = sessions.toSorted((left, right) => right.name.length - left.name.length);
 	let resolved = message;
 	for (const session of byLongestName) {
 		const raw = `&${session.name}`;

@@ -6,6 +6,7 @@ import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessi
 import { t } from "../../i18n";
 import { displayProjectDirectoryName } from "../../rendererUtils";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { motion, useReducedMotion } from "motion/react";
 import { AnimatedBadge } from "../motion/animated-badge";
 import { EASE_OUT } from "../../lib/ease";
@@ -657,7 +658,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 												aria-label={t("session.splitGroup.rename")}
 												onChange={(event) => setSplitGroupNameDraft(event.target.value)}
 												onKeyDown={(event) => {
-													if (event.key === "Enter") {
+													if (event.key === "Enter" && !isComposingImeEvent(event)) {
 														event.currentTarget.blur();
 													}
 												}}
