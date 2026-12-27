@@ -58,6 +58,9 @@ struct EditorSpec {
     jetbrains_toolbox_app: Option<&'static str>,
     jetbrains_mac_exe: Option<&'static str>,
     win_registry_names: &'static [&'static str],
+    /// 卸载项只登记了图标或卸载器、没有 InstallLocation 时，从这些兄弟文件名反推安装目录。
+    /// 例：Winc 的 DisplayIcon 是 `D:\software\winc\winc.ico`，主程序是同目录的 `winc.exe`。
+    win_install_sibling_exes: &'static [&'static str],
     line_style: LineArgStyle,
 }
 
@@ -87,6 +90,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: None,
         win_registry_names: &["visual studio code", "microsoft visual studio code"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::VscodeGoto,
     },
     EditorSpec {
@@ -107,6 +111,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: None,
         win_registry_names: &["cursor"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::VscodeGoto,
     },
     EditorSpec {
@@ -126,6 +131,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: None,
         win_registry_names: &["windsurf"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::VscodeGoto,
     },
     EditorSpec {
@@ -142,6 +148,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: None,
         win_registry_names: &["zed"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::ColonSuffix,
     },
     EditorSpec {
@@ -158,6 +165,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: None,
         win_registry_names: &["trae"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::VscodeGoto,
     },
     EditorSpec {
@@ -174,6 +182,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: Some("openidea"),
         win_registry_names: &["openidea"],
+        win_install_sibling_exes: &["openidea.exe"],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -190,6 +199,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("IDEA-U"),
         jetbrains_mac_exe: Some("idea"),
         win_registry_names: &["intellij idea"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -206,6 +216,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("WebStorm"),
         jetbrains_mac_exe: Some("webstorm"),
         win_registry_names: &["webstorm"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -222,6 +233,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("PyCharm-P"),
         jetbrains_mac_exe: Some("pycharm"),
         win_registry_names: &["pycharm"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -238,6 +250,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("Goland"),
         jetbrains_mac_exe: Some("goland"),
         win_registry_names: &["goland"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -254,6 +267,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("RustRover"),
         jetbrains_mac_exe: Some("rustrover"),
         win_registry_names: &["rustrover"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -270,6 +284,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("PhpStorm"),
         jetbrains_mac_exe: Some("phpstorm"),
         win_registry_names: &["phpstorm"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -286,6 +301,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("CLion"),
         jetbrains_mac_exe: Some("clion"),
         win_registry_names: &["clion"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -302,6 +318,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("Rider"),
         jetbrains_mac_exe: Some("rider"),
         win_registry_names: &["jetbrains rider", "rider"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
     },
     EditorSpec {
@@ -318,6 +335,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: Some("Fleet"),
         jetbrains_mac_exe: Some("Fleet"),
         win_registry_names: &["jetbrains fleet", "fleet"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::ColonSuffix,
     },
     EditorSpec {
@@ -334,6 +352,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: None,
         win_registry_names: &["sublime text"],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::ColonSuffix,
     },
     EditorSpec {
@@ -350,7 +369,27 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         jetbrains_toolbox_app: None,
         jetbrains_mac_exe: None,
         win_registry_names: &[],
+        win_install_sibling_exes: &[],
         line_style: LineArgStyle::JetBrainsLine,
+    },
+    EditorSpec {
+        id: "winc",
+        name: "Winc",
+        short_name: "Winc",
+        // bin\winc.cmd 会带 --launcher 立即返回；裸 winc 也可能命中同目录的无扩展名脚本。
+        commands: &["winc.cmd", "winc"],
+        win_rel_paths: &["Programs\\Winc\\winc.exe", "Winc\\winc.exe"],
+        win_gui_exes: &["winc.exe"],
+        mac_paths: &["/Applications/Winc.app/Contents/MacOS/winc"],
+        linux_paths: &["/usr/bin/winc", "/usr/local/bin/winc"],
+        jetbrains_prefixes: &[],
+        jetbrains_exe: None,
+        jetbrains_toolbox_app: None,
+        jetbrains_mac_exe: None,
+        // 显示名是 "Winc"；"winc" 会误中 "wincmd" 一类名字，用词边界在匹配时收紧。
+        win_registry_names: &["winc"],
+        win_install_sibling_exes: &["winc.exe"],
+        line_style: LineArgStyle::ColonSuffix,
     },
 ];
 
@@ -479,6 +518,115 @@ struct RegistryApp {
     display_name: String,
     install_location: Option<String>,
     display_icon: Option<String>,
+    uninstall_string: Option<String>,
+}
+
+/// 注册表显示名是否命中编辑器名。短名（如 winc）要求词边界，避免 `wincmd` 误中。
+fn registry_name_matches(display_name: &str, needle: &str) -> bool {
+    let name = display_name.to_lowercase();
+    let needle = needle.to_lowercase();
+    if needle.len() <= 4 {
+        return name.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| part == needle);
+    }
+    name.contains(&needle)
+}
+
+fn strip_reg_quotes(value: &str) -> String {
+    value.trim().trim_matches('"').trim().to_owned()
+}
+
+/// `"D:\\software\\winc\\uninstall.exe" /S` → 可执行文件路径。
+fn uninstall_executable(value: &str) -> Option<PathBuf> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let raw = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("").to_owned()
+    } else {
+        trimmed.split_whitespace().next().unwrap_or("").to_owned()
+    };
+    let path = PathBuf::from(strip_reg_quotes(&raw));
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn registry_launch_target(app: &RegistryApp, spec: &EditorSpec) -> Option<PathBuf> {
+    let siblings = if spec.win_install_sibling_exes.is_empty() {
+        spec.win_gui_exes
+    } else {
+        spec.win_install_sibling_exes
+    };
+    if let Some(icon) = &app.display_icon {
+        let icon_path = PathBuf::from(icon);
+        if icon_path.is_file() && icon_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+            return Some(icon_path);
+        }
+        if let Some(found) = sibling_gui_exe(&icon_path, siblings) {
+            return Some(found);
+        }
+    }
+    if let Some(loc) = &app.install_location {
+        if let Some(found) = sibling_gui_exe(Path::new(loc), spec.win_gui_exes) {
+            return Some(found);
+        }
+    }
+    if let Some(uninstall) = app.uninstall_string.as_deref().and_then(uninstall_executable) {
+        if let Some(found) = sibling_gui_exe(&uninstall, siblings) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn sibling_gui_exe(anchor: &Path, gui_exes: &[&str]) -> Option<PathBuf> {
+    let dir = if anchor.is_dir() {
+        anchor.to_path_buf()
+    } else {
+        anchor.parent()?.to_path_buf()
+    };
+    for exe in gui_exes {
+        for candidate in [dir.join(exe), dir.join("bin").join(exe)] {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn windows_app_paths_exe(exe_name: &str) -> Option<PathBuf> {
+    for key in [
+        format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"),
+        format!(r"HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"),
+    ] {
+        let mut cmd = Command::new("reg");
+        cmd.args(["query", &key, "/ve"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW);
+        let Ok(out) = cmd.output() else { continue };
+        if !out.status.success() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let trimmed = line.trim();
+            let Some(pos) = trimmed.find("REG_SZ") else { continue };
+            let value = strip_reg_quotes(&trimmed[pos + 6..]);
+            let path = PathBuf::from(&value);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(windows)]
@@ -518,7 +666,7 @@ fn read_windows_uninstall_apps() -> Vec<RegistryApp> {
                 }
                 let lower = display_name.to_lowercase();
                 let interesting = EDITOR_SPECS.iter().any(|spec| {
-                    spec.win_registry_names.iter().any(|needle| lower.contains(needle))
+                    spec.win_registry_names.iter().any(|needle| registry_name_matches(&lower, needle))
                 });
                 if !interesting {
                     continue;
@@ -533,6 +681,7 @@ fn read_windows_uninstall_apps() -> Vec<RegistryApp> {
                     .creation_flags(CREATE_NO_WINDOW);
                 let mut install_location = None;
                 let mut display_icon = None;
+                let mut uninstall_string = None;
                 if let Ok(detail) = detail_cmd.output() {
                     let text = String::from_utf8_lossy(&detail.stdout);
                     for dline in text.lines() {
@@ -554,6 +703,13 @@ fn read_windows_uninstall_apps() -> Vec<RegistryApp> {
                                     display_icon = Some(cleaned);
                                 }
                             }
+                        } else if dt.starts_with("UninstallString") {
+                            if let Some(p) = dt.find("REG_") {
+                                let rest = dt[p..].splitn(2, char::is_whitespace).nth(1).unwrap_or("").trim();
+                                if !rest.is_empty() {
+                                    uninstall_string = Some(rest.to_owned());
+                                }
+                            }
                         }
                     }
                 }
@@ -561,6 +717,7 @@ fn read_windows_uninstall_apps() -> Vec<RegistryApp> {
                     display_name: lower,
                     install_location,
                     display_icon,
+                    uninstall_string,
                 });
             }
         }
@@ -642,38 +799,30 @@ fn detect_single(
         if !spec.win_registry_names.is_empty() {
             let apps = reg_apps.get_or_insert_with(read_windows_uninstall_apps);
             for app in apps.iter() {
-                if !spec.win_registry_names.iter().any(|n| app.display_name.contains(n)) {
+                if !spec.win_registry_names.iter().any(|n| registry_name_matches(&app.display_name, n)) {
                     continue;
                 }
-                if let Some(icon) = &app.display_icon {
-                    let p = PathBuf::from(icon);
-                    if p.is_file() && p.extension().map(|e| e.eq_ignore_ascii_case("exe")).unwrap_or(false) {
-                        return Some(DetectedEditor {
-                            id: spec.id.to_owned(),
-                            name: spec.name.to_owned(),
-                            short_name: spec.short_name.to_owned(),
-                            command: p.to_string_lossy().into_owned(),
-                            source: "registry".to_owned(),
-                            line_style: spec.line_style,
-                        });
-                    }
+                if let Some(found) = registry_launch_target(app, spec) {
+                    return Some(DetectedEditor {
+                        id: spec.id.to_owned(),
+                        name: spec.name.to_owned(),
+                        short_name: spec.short_name.to_owned(),
+                        command: found.to_string_lossy().into_owned(),
+                        source: "registry".to_owned(),
+                        line_style: spec.line_style,
+                    });
                 }
-                if let Some(loc) = &app.install_location {
-                    let base = PathBuf::from(loc);
-                    for exe in spec.win_gui_exes {
-                        for candidate in [base.join(exe), base.join("bin").join(exe)] {
-                            if candidate.is_file() {
-                                return Some(DetectedEditor {
-                                    id: spec.id.to_owned(),
-                                    name: spec.name.to_owned(),
-                                    short_name: spec.short_name.to_owned(),
-                                    command: candidate.to_string_lossy().into_owned(),
-                                    source: "registry".to_owned(),
-                                    line_style: spec.line_style,
-                                });
-                            }
-                        }
-                    }
+            }
+            for exe in spec.win_gui_exes {
+                if let Some(found) = windows_app_paths_exe(exe) {
+                    return Some(DetectedEditor {
+                        id: spec.id.to_owned(),
+                        name: spec.name.to_owned(),
+                        short_name: spec.short_name.to_owned(),
+                        command: found.to_string_lossy().into_owned(),
+                        source: "app-paths".to_owned(),
+                        line_style: spec.line_style,
+                    });
                 }
             }
         }
@@ -1168,6 +1317,51 @@ mod tests {
 
         let found = scan_jetbrains_versioned_dirs(&root, &["IntelliJ IDEA"], "idea64.exe").unwrap();
         assert!(found.to_string_lossy().contains("2026.1"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn matches_short_registry_names_on_word_boundaries() {
+        assert!(registry_name_matches("Winc", "winc"));
+        assert!(registry_name_matches("Winc 0.3", "winc"));
+        assert!(!registry_name_matches("WinCmd", "winc"));
+        assert!(!registry_name_matches("Open Design", "openidea"));
+        assert!(registry_name_matches("OpenIDEA", "openidea"));
+        assert!(registry_name_matches("Microsoft Visual Studio Code (User)", "visual studio code"));
+    }
+
+    #[test]
+    fn recovers_gui_exe_from_icon_and_uninstaller_siblings() {
+        let root = std::env::temp_dir().join(format!("pideck-editor-sib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let gui = root.join("winc.exe");
+        let icon = root.join("winc.ico");
+        let uninstaller = root.join("uninstall.exe");
+        std::fs::write(&gui, b"").unwrap();
+        std::fs::write(&icon, b"").unwrap();
+        std::fs::write(&uninstaller, b"").unwrap();
+
+        assert_eq!(sibling_gui_exe(&icon, &["winc.exe"]).as_deref(), Some(gui.as_path()));
+        let quoted = format!("\"{}\" /S", uninstaller.display());
+        let parsed = uninstall_executable(&quoted).unwrap();
+        assert_eq!(sibling_gui_exe(&parsed, &["winc.exe"]).as_deref(), Some(gui.as_path()));
+        assert!(uninstall_executable("").is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn upgrades_bin_cmd_shim_to_parent_gui_exe() {
+        let root = std::env::temp_dir().join(format!("pideck-editor-shim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let gui = root.join("winc.exe");
+        let shim = root.join("bin").join("winc.cmd");
+        std::fs::write(&gui, b"").unwrap();
+        std::fs::write(&shim, b"").unwrap();
+
+        assert_eq!(upgrade_win_cli_shim(shim, &["winc.exe"]), gui);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
