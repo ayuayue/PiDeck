@@ -6,6 +6,10 @@
  * 社论衬线展示标题 + 清晰系统正文。
  */
 
+import geistMono from "../assets/fonts/GeistMono-Variable.woff2";
+import geistSans from "../assets/fonts/Geist-Variable.woff2";
+import miSans from "../assets/fonts/MiSansVF.ttf";
+
 export interface Palette {
   paper: string;
   rail: string;
@@ -156,12 +160,12 @@ export const DARK: Palette = {
   overlay: "rgba(0,0,0,0.52)",
 };
 
-export const FONT_SANS =
-  '"Segoe UI Variable Text", "SF Pro Text", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif';
-export const FONT_SERIF =
-  '"Segoe UI Variable Display", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif';
-export const FONT_MONO =
-  '"Cascadia Mono", "Cascadia Code", "SF Mono", "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace';
+const quoteFont = (name: string) =>
+  name.includes(" ") && !name.startsWith('"') && !name.startsWith("'") ? `"${name}"` : name;
+
+export const FONT_SANS = `${quoteFont(geistSans)}, ${quoteFont(miSans)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
+export const FONT_SERIF = `${quoteFont(geistSans)}, ${quoteFont(miSans)}, "PingFang SC", "Segoe UI Variable Display", "Microsoft YaHei UI", system-ui, sans-serif`;
+export const FONT_MONO = `${quoteFont(geistMono)}, ${quoteFont(miSans)}, "Cascadia Mono", "SF Mono", Consolas, monospace`;
 
 /** 统一字阶与行高节奏：micro 11 / caption 12 / control 13 / body 14 / chat 15/26 / display 30/38。 */
 export const TYPE = {

@@ -15,8 +15,8 @@
     "cssVars": {
       "theme": {
         "radius": "8px",
-        "font-sans": "\"Segoe UI Variable Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei UI\", \"Noto Sans SC\", system-ui, sans-serif",
-        "font-mono": "\"Cascadia Mono\", \"Cascadia Code\", \"JetBrains Mono\", Consolas, \"Microsoft YaHei UI\", monospace"
+        "font-sans": "Geist, \"MiSans VF\", \"PingFang SC\", \"Segoe UI Variable Text\", \"Microsoft YaHei UI\", \"Noto Sans SC\", system-ui, sans-serif",
+        "font-mono": "\"Geist Mono\", \"MiSans VF\", \"Cascadia Mono\", \"SF Mono\", Consolas, monospace"
       },
       "light": {
         "background": "#faf9f6",

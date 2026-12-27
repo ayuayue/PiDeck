@@ -2072,6 +2072,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <Row p={p} title="旧版 PiDeck 数据（只读复用）" desc={data()?.paths.legacyDataDir ?? wb.info()?.dataDir ?? "—"} last />
                   </Card>
                 </View>
+
+                <View>
+                  <SectionTitle p={p} title="字体许可" />
+                  <Card p={p}>
+                    <Row p={p} title="Geist / Geist Mono" desc="Vercel · SIL Open Font License 1.1（免费商用）" />
+                    <Row p={p} title="MiSans" desc="小米科技有限责任公司 · MiSans 字体知识产权许可协议（免费商用）" />
+                    <Row p={p} title="Departure Mono" desc="Helena Zhang · SIL Open Font License 1.1（标题字标）" last />
+                  </Card>
+                </View>
               </View>
             </Scroll>
           </If>
