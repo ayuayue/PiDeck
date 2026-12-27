@@ -1,5 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
+// 本地和 CI 共用。测试旧安装包时也覆盖内置项目 key，避免临时 profile 上报真实心跳。
+process.env.POSTHOG_PROJECT_KEY = "";
+
 /**
  * Playwright Electron E2E 配置（UI 2.0 / issue #115 U6）。
  *

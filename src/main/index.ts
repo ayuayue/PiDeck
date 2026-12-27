@@ -3380,15 +3380,14 @@ function registerIpc() {
 function sendTelemetryHeartbeat() {
 	const telemetry = new TelemetryService({
 		settingsStore,
-		config: {
-			projectKey: POSTHOG_PROJECT_KEY,
-			host: POSTHOG_HOST,
-		},
+		config: { projectKey: POSTHOG_PROJECT_KEY, host: POSTHOG_HOST },
 		metadata: {
 			appVersion: app.getVersion(),
 			platform: process.platform,
 			arch: process.arch,
 			packaged: app.isPackaged,
+			isE2E,
+			ci: process.env.CI,
 		},
 		// 匿名快照：功能开关状态与规模计数，不碰路径/项目名/内容/凭据（口径见设置页遥测文案）
 		snapshot: () => {
@@ -4658,8 +4657,8 @@ app
 		projectStoreReady = projectStoreLoadPromise.catch(() => undefined);
 		// 心跳快照里的 projects_total 取自 projectStore.list()，必须等项目表加载结束再发，
 		// 否则恒为空表、projects_total 恒为 0（2026-10 线上 389 条快照全部为 0 即此因）。
-		// projectStoreReady 已吞掉加载失败，失败时也照发（快照按空表上报）。
-		void projectStoreReady.then(() => sendTelemetryHeartbeat());
+		// 项目表加载失败时跳过本次快照，避免把未知项目数上报成 0。
+		void projectStoreLoadPromise.then(() => sendTelemetryHeartbeat()).catch(() => undefined);
 		void projectStoreLoadPromise
 			.then(async () => {
 				// 启动时自动收敛一次残留 rebind（设计 Q8）：两个 store 都已 load，失败只留横幅。

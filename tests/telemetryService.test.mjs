@@ -1,23 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import ts from "typescript";
-import vm from "node:vm";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function loadTelemetryModule() {
-	const source = readFileSync("src/main/telemetry/TelemetryService.ts", "utf8");
-	const { outputText } = ts.transpileModule(source, {
-		compilerOptions: {
-			module: ts.ModuleKind.CommonJS,
-			target: ts.ScriptTarget.ES2022,
-		},
-	});
-	const sandbox = { exports: {}, URL };
-	vm.runInNewContext(outputText, sandbox, {
-		filename: "TelemetryService.ts",
-	});
-	return sandbox.exports;
-}
+const { TelemetryService } = loadTsCommonJs("src/main/telemetry/TelemetryService.ts");
 
 function createSettingsStore(initial = {}) {
 	let settings = {
@@ -34,8 +19,42 @@ function createSettingsStore(initial = {}) {
 	};
 }
 
+for (const flags of [{ isE2E: true }, { ci: "1" }, { ci: "true" }]) {
+	test(`packaged automation skips capture, snapshot and identity creation for ${JSON.stringify(flags)}`, async () => {
+		const store = createSettingsStore();
+		const service = new TelemetryService({
+			settingsStore: store,
+			config: { projectKey: "test", host: "https://example.test" },
+			metadata: { appVersion: "1", platform: "win32", arch: "x64", packaged: true, isE2E: false, ...flags },
+			createInstallId: () => assert.fail("unexpected install id"),
+			snapshot: () => assert.fail("unexpected snapshot"),
+			capture: async () => assert.fail("unexpected capture"),
+		});
+		await service.sendHeartbeat();
+		assert.deepEqual(store.read(), { telemetryEnabled: true });
+	});
+}
+
+test("a lost response leaves the day retryable with the same persisted install id", async () => {
+	const store = createSettingsStore();
+	const ids = [];
+	const options = {
+		settingsStore: store,
+		config: { projectKey: "test", host: "https://example.test" },
+		metadata: { appVersion: "1", platform: "win32", arch: "x64", packaged: true, isE2E: false, ci: "false" },
+		createInstallId: () => `install-${ids.length + 1}`,
+		capture: async ({ body }) => {
+			ids.push(body.distinct_id);
+			if (ids.length === 1) throw new Error("lost response");
+		},
+	};
+	await assert.rejects(new TelemetryService(options).sendHeartbeat(), /lost response/);
+	assert.equal(store.read().telemetryLastHeartbeatDate, undefined);
+	await new TelemetryService(options).sendHeartbeat();
+	assert.deepEqual(ids, ["install-1", "install-1"]);
+});
+
 test("does not send heartbeat without a PostHog project key", async () => {
-	const { TelemetryService } = loadTelemetryModule();
 	const store = createSettingsStore();
 	const calls = [];
 	const service = new TelemetryService({
@@ -59,7 +78,6 @@ test("does not send heartbeat without a PostHog project key", async () => {
 });
 
 test("sends one anonymous heartbeat per local date", async () => {
-	const { TelemetryService } = loadTelemetryModule();
 	const store = createSettingsStore();
 	const calls = [];
 	const service = new TelemetryService({
@@ -108,7 +126,6 @@ test("sends one anonymous heartbeat per local date", async () => {
 });
 
 test("skips heartbeat when telemetry is disabled", async () => {
-	const { TelemetryService } = loadTelemetryModule();
 	const store = createSettingsStore({ telemetryEnabled: false });
 	const calls = [];
 	const service = new TelemetryService({
@@ -134,7 +151,6 @@ test("skips heartbeat when telemetry is disabled", async () => {
 });
 
 test("skips heartbeat outside packaged builds", async () => {
-	const { TelemetryService } = loadTelemetryModule();
 	const store = createSettingsStore();
 	const calls = [];
 	const service = new TelemetryService({
@@ -160,7 +176,6 @@ test("skips heartbeat outside packaged builds", async () => {
 });
 
 test("merges snapshot into properties and $set with fixed fields winning collisions", async () => {
-	const { TelemetryService } = loadTelemetryModule();
 	const store = createSettingsStore();
 	const calls = [];
 	let snapshotCalls = 0;
@@ -206,7 +221,6 @@ test("merges snapshot into properties and $set with fixed fields winning collisi
 });
 
 test("does not invoke snapshot when heartbeat gates fail", async () => {
-	const { TelemetryService } = loadTelemetryModule();
 	const store = createSettingsStore({ telemetryEnabled: false });
 	const calls = [];
 	let snapshotCalls = 0;
