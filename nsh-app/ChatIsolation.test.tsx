@@ -770,6 +770,60 @@ test("A 的延迟轮询不得写入 B 的消息、游标和状态", async () => 
   wb.goHome();
 }, 3000);
 
+test("首轮身份同步晚于切换时更新原标签，不改变当前会话", async () => {
+  const sync = deferred<{ state: typeof ready & { sessionId: string; sessionFile: string } }>();
+  const { wb } = setup({ chatSync: () => sync.promise });
+  await wb.startNewSession();
+  wb.draft.set("延迟同步标题");
+  await wb.send();
+  wb.selectSession("b");
+  sync.resolve({ state: { ...ready, sessionId: "late", sessionFile: "late.jsonl" } });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(wb.sessionTabIds()).toEqual(["late", "b"]);
+  expect(wb.sessionById("late")?.title).toBe("延迟同步标题");
+  expect(wb.selectedSessionId()).toBe("b");
+  expect(wb.chat.sessionId()).toBe(null);
+  wb.goHome();
+});
+
+test("重新打开占位标题的会话，使用完整历史首条用户消息恢复标题", async () => {
+  const { wb } = setup({
+    history: async (file) => ({ sessionId: file, cwd: "", total: 1, start: 0, hasMore: false,
+      items: [{ id: "u", kind: "user", text: "已保存的主题", timestamp: 1 }] }),
+  });
+  wb.sessions.set([{ ...session("a"), title: "新会话" }]);
+  wb.selectSession("a");
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(wb.selectedSession()?.title).toBe("已保存的主题");
+  wb.goHome();
+});
+
+test("首轮列表迟到或只有占位标题，切走仍保留标签且不抢焦点", async () => {
+  const persisted = deferred<Session[]>();
+  const identity = { ...ready, sessionFile: "first.jsonl", sessionId: "first" };
+  const { wb } = setup({
+    chatOpen: async () => ({ ...emptyPoll, reused: false, engineId: 42, state: identity }),
+    chatSync: async () => ({ state: identity }),
+    sessions: async (q) => q?.archived ? { sessions: [], total: 0 } : { sessions: await persisted.promise, total: 3 },
+  });
+  await wb.startNewSession();
+  wb.draft.set("首轮  同步");
+  await wb.send();
+  wb.draft.set("继续追问");
+  wb.selectSession("a");
+  expect(wb.sessionTabIds()).toContain("first");
+  expect(wb.projectSessions().p?.find((s) => s.id === "first")?.title).toBe("首轮 同步");
+  persisted.resolve([{ ...session("first"), title: "新会话" }, session("a"), session("b")]);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(wb.selectedSessionId()).toBe("a");
+  expect(wb.sessionById("first")?.title).toBe("首轮 同步");
+  expect(wb.sessions().filter((s) => s.id === "first").length).toBe(1);
+  wb.activateSessionTab("first");
+  expect(wb.draft()).toBe("继续追问");
+  wb.goHome();
+});
+
 test("新会话首条消息发出后仍在流式生成时即可由列表刷新认领并更新 Tab 标题", async () => {
   const persisted = deferred<Session[]>();
   const syncRuntimeIds: Array<number | undefined> = [];

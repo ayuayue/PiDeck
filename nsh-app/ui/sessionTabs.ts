@@ -8,6 +8,11 @@
  * - 渲染、Ctrl+Tab 循环切换、关闭当前 Tab 后的回退目标，均消费同一份显示顺序。
  */
 
+// 草稿只在标签栏有身份，不能把它当成后端会话传给历史、重命名等接口。
+const DRAFT_PREFIX = "\0draft:";
+export const draftTabId = (projectId: string) => DRAFT_PREFIX + projectId;
+export const draftTabProject = (id: string) => id.startsWith(DRAFT_PREFIX) ? id.slice(DRAFT_PREFIX.length) : undefined;
+
 export type SessionTabEntry =
   | { kind: "tab"; sessionId: string }
   | { kind: "project"; projectId: string; sessionIds: string[] };

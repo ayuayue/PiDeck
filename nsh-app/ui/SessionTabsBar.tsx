@@ -21,8 +21,53 @@ import {
 import type { Project, Session } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { draftTabProject } from "./sessionTabs";
 import type { Workbench } from "./workbench";
 import { Dot, Pill, Spinner, tip } from "./widgets";
+
+function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: string }) {
+  const { wb, p, id, projectId } = props;
+  const active = () => wb.view() === "new" && wb.selectedProjectId() === projectId;
+  const name = () => wb.projects().find((item) => item.id === projectId)?.name ?? projectId;
+  return (
+    <View
+      style={{
+        flexDirection: "row", alignItems: "center", height: 30, maxWidth: 168, flexShrink: 0,
+        borderRadius: 7, borderCurve: "continuous", borderWidth: 1,
+        borderColor: active() ? p.hairlineStrong : "transparent",
+        backgroundColor: active() ? p.paper : "transparent",
+        boxShadow: active() ? p.shadowCard : undefined,
+        paddingLeft: 8, paddingRight: 4, gap: 5,
+      }}
+      hoverStyle={active() ? undefined : { backgroundColor: p.ashHover }}
+    >
+      <View
+        role="button" focusable accessible
+        accessibilityLabel={`标签 新会话 ${name()}`}
+        onPress={() => wb.activateSessionTab(id)}
+        style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, height: "100%" }}
+      >
+        <Icon icon={Sparkles} size={12.5} style={{ color: p.brand, flexShrink: 0 }} />
+        <Text style={{
+          fontSize: 12.5, lineHeight: 16, fontWeight: active() ? 600 : 500, letterSpacing: -0.1,
+          color: active() ? p.inkStrong : p.slate, fontFamily: FONT_SANS, numberOfLines: 1, flexShrink: 1,
+        }}>
+          {active() ? wb.newSessionTitle() : `${name()} / 新会话`}
+        </Text>
+      </View>
+      <View
+        role="button" focusable accessible accessibilityLabel="关闭新会话标签"
+        tooltip={tip(p, "关闭标签 (Ctrl+W)")}
+        onPress={() => wb.closeSessionTab(id)}
+        style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: 0.72, ...EASE_OUT }}
+        hoverStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
+        activeStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
+      >
+        <Icon icon={X} size={11} style={{ color: p.graphite }} />
+      </View>
+    </View>
+  );
+}
 
 type TabStripItem =
   | { key: string; kind: "divider" }
@@ -650,6 +695,10 @@ export function SessionTabsBar(props: {
           <Each of={stripItems()} key={(item) => item.key}>
             {(getItem) => {
               const item = getItem();
+              if (item.kind === "tab") {
+                const projectId = draftTabProject(item.sessionId);
+                if (projectId) return <DraftTab wb={wb} p={p} id={item.sessionId} projectId={projectId} />;
+              }
               return item.kind === "divider" ? (
                 <View
                   style={{
@@ -671,82 +720,6 @@ export function SessionTabsBar(props: {
               );
             }}
           </Each>
-
-          <If when={view() === "new"}>
-            {() => (
-              <>
-                <If when={stripItems().length > 0}>
-                  {() => (
-                    <View
-                      style={{
-                        width: 1,
-                        height: 18,
-                        backgroundColor: p.hairlineStrong,
-                        marginHorizontal: 2,
-                        flexShrink: 0,
-                      }}
-                    />
-                  )}
-                </If>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    height: 30,
-                    maxWidth: 168,
-                    flexShrink: 0,
-                    borderRadius: 7,
-                    borderCurve: "continuous",
-                    borderWidth: 1,
-                    borderColor: p.hairlineStrong,
-                    backgroundColor: p.paper,
-                    boxShadow: p.shadowCard,
-                    paddingLeft: 8,
-                    paddingRight: 4,
-                    gap: 5,
-                  }}
-                >
-                  <Icon icon={Sparkles} size={12.5} style={{ color: p.brand, flexShrink: 0 }} />
-                  <Text
-                    style={{
-                      fontSize: 12.5,
-                      lineHeight: 16,
-                      fontWeight: 600,
-                      letterSpacing: -0.1,
-                      color: p.inkStrong,
-                      fontFamily: FONT_SANS,
-                      numberOfLines: 1,
-                      flexShrink: 1,
-                    }}
-                  >
-                    {wb.newSessionTitle()}
-                  </Text>
-                  <View
-                    role="button"
-                    focusable
-                    accessible
-                    accessibilityLabel="关闭新会话标签"
-                    tooltip={tip(p, "关闭标签 (Ctrl+W)")}
-                    onPress={() => wb.closeNewSessionTab()}
-                    style={{
-                      width: 18,
-                      height: 18,
-                      borderRadius: 4,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      opacity: 0.72,
-                      ...EASE_OUT,
-                    }}
-                    hoverStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
-                    activeStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
-                  >
-                    <Icon icon={X} size={11} style={{ color: p.graphite }} />
-                  </View>
-                </View>
-              </>
-            )}
-          </If>
 
           <NewTabButton wb={wb} p={p} />
         </Scroll>

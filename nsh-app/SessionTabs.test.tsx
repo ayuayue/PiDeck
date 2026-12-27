@@ -185,6 +185,40 @@ test("multi-tab session bar switches, cycles, pins, opens new tab and closes tab
   await app.waitUntil(() => app.texts().includes("项目总览"), { timeout: 4000 });
 });
 
+test("未发送的项目草稿切走仍有标签，切回保留输入，关闭后不再出现", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows" });
+  await app.waitUntil(() => app.shows("label:会话 重构 PiDeck"));
+  await app.press("label:新建会话");
+  await app.type("text:在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）", "待发送草稿");
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:标签 重构 PiDeck"));
+  expect(app.shows("label:关闭新会话标签")).toBe(true);
+  await app.keyboard.press("ctrl+tab");
+  await app.waitUntil(() => app.texts().includes("Alpha / 新会话"));
+  expect(app.shows("text:待发送草稿")).toBe(true);
+  await app.press("label:关闭新会话标签");
+  await app.waitUntil(() => app.texts().includes("Alpha / 重构 PiDeck"));
+  expect(app.shows("label:关闭新会话标签")).toBe(false);
+});
+
+test("聊天首轮尚未收录时切回每日聊天，首条消息仍显示在标签和聊天列表", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows" });
+  await app.waitUntil(() => app.shows("label:聊天"));
+  await app.press("label:聊天");
+  await app.press("label:新建聊天");
+  await app.waitUntil(() => app.texts().includes("Chat / 新会话"));
+  await app.type("text:在 Chat 里给 pi 发指令…（/ 命令 · @ 引用文件）", "安排周末行程");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().includes("已收到：安排周末行程。"));
+  await app.press("label:会话 每日聊天");
+  await app.waitUntil(() => app.shows("label:标签 每日聊天"));
+  expect(app.shows("label:标签 安排周末行程")).toBe(true);
+  expect(app.shows("label:会话 安排周末行程")).toBe(true);
+  await app.press("label:标签 安排周末行程");
+  await app.waitUntil(() => app.texts().includes("Chat / 安排周末行程"));
+  expect(app.texts()).toContain("已收到：安排周末行程。");
+});
+
 test("新建会话发送消息后顶部标签栏无需切换即同步真实标题与自动改名", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1280,

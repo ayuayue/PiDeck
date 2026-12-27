@@ -1669,14 +1669,14 @@ const api: PideckApi = {
     fixtureActiveRuntimeId = engineId;
     fixtureActiveProjectId = projectId;
     chatEvents = [];
-    const file = sessionFile ?? "C:\\fixture\\sessions\\live.jsonl";
+    const file = sessionFile ?? `C:\\fixture\\sessions\\live-${engineId}.jsonl`;
     liveState = {
       ...liveState,
       status: "ready",
       streaming: false,
       error: null,
       sessionFile: file,
-      sessionId: sessionFile ? `live-${sessionFile}` : "live-new",
+      sessionId: sessionFile ? `live-${sessionFile}` : `live-new-${engineId}`,
       retry: null,
       updatedAt: Date.now(),
     };
@@ -1787,6 +1787,15 @@ const api: PideckApi = {
           archivePath: "",
         });
       }
+    }
+    if (liveState.sessionFile && liveState.sessionId?.startsWith("live-new-")) {
+      historyByFile[liveState.sessionFile] = {
+        sessionId: liveState.sessionId, cwd: "", total: 2, start: 0, hasMore: false,
+        items: [
+          { id: "first", kind: "user", text: message, timestamp: Date.now() },
+          { id: "reply", kind: "assistant", blocks: [{ type: "text", text: reply }], timestamp: Date.now() },
+        ],
+      };
     }
     const turnId = chatEvents.length + 1;
     chatEvents = [
