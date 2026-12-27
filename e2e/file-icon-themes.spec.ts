@@ -90,8 +90,8 @@ async function iconSources(window: Page): Promise<string[]> {
 
 type SettingsPage = Awaited<ReturnType<typeof openSettings>>;
 
-async function openAppearanceTab(settings: SettingsPage) {
-	await settings.getByRole("tab", { name: "外观设置", exact: true }).click();
+async function openFileIconTab(settings: SettingsPage) {
+	await settings.getByRole("tab", { name: "文件图标", exact: true }).click();
 	await expect(settings.getByTestId("file-icon-theme-select")).toBeVisible();
 	await expect(settings.getByTestId("file-icon-size-select")).toBeVisible();
 }
@@ -129,7 +129,22 @@ test.describe("内置 A / B / C 图标主题与尺寸控制", () => {
 		await window.screenshot({ path: testInfo.outputPath("drawer-material-warm-beige.png") });
 
 		const settings = await openSettings(window);
-		await openAppearanceTab(settings);
+		// 1) 外观设置里不再包含任何文件图标设置
+		await settings.getByRole("tab", { name: "外观设置", exact: true }).click();
+		await expect(settings.getByTestId("file-icon-theme-select")).toHaveCount(0);
+		await expect(settings.getByTestId("file-icon-size-select")).toHaveCount(0);
+		// 2) 左侧独立一级「文件图标」Tab 存在，切过去后有全部控件
+		await openFileIconTab(settings);
+
+		// 3) 按钮组在右侧列，末位按钮右缘与上方下拉框右缘对齐（误差 ≤2px）
+		const selectBox = await settings.getByTestId("file-icon-theme-select").boundingBox();
+		const licenseBtnBox = await settings.getByTestId("file-icon-licenses").boundingBox();
+		const folderBtnBox = await settings.getByTestId("file-icon-import-folder").boundingBox();
+		if (!selectBox || !licenseBtnBox || !folderBtnBox) throw new Error("missing bounding box for alignment assertion");
+		const selectRight = selectBox.x + selectBox.width;
+		const buttonsRight = licenseBtnBox.x + licenseBtnBox.width;
+		expect(Math.abs(buttonsRight - selectRight)).toBeLessThanOrEqual(2);
+		expect(Math.abs(licenseBtnBox.y - folderBtnBox.y)).toBeLessThanOrEqual(1, "三个按钮保持在同一水平行不折行");
 
 		await settings.getByTestId("file-icon-theme-select").click();
 		const options = window.getByRole("option");
@@ -153,6 +168,7 @@ test.describe("内置 A / B / C 图标主题与尺寸控制", () => {
 			})
 			.toBe(24);
 
+		await expect(window.locator('[role="listbox"]')).toHaveCount(0, { timeout: 5_000 });
 		await window.screenshot({ path: testInfo.outputPath("settings-appearance-dropdowns.png") });
 		await saveSettings(settings, userDataRoot, { fileIconTheme: "catppuccin", fileIconSize: 24 });
 		await closeSettings(settings);
@@ -176,7 +192,7 @@ test.describe("B Catppuccin 暗色风味与 C Symbols 切换", () => {
 		await window.screenshot({ path: testInfo.outputPath("drawer-catppuccin-mocha-dark.png") });
 
 		const settings = await openSettings(window);
-		await openAppearanceTab(settings);
+		await openFileIconTab(settings);
 		await settings.getByTestId("file-icon-theme-select").click();
 		await window.getByRole("option", { name: "Symbols（简洁现代）" }).click();
 		await expect(window.locator("html")).toHaveAttribute("data-file-icon-theme", "symbols");
@@ -211,7 +227,7 @@ test("导入第三方 .vsix：进入无缩略图下拉框，经 pideck-icon-them
 	}, vsixPath);
 
 	const settings = await openSettings(window);
-	await openAppearanceTab(settings);
+	await openFileIconTab(settings);
 	await settings.getByTestId("file-icon-import-archive").click();
 
 	await expect(settings.getByTestId("file-icon-theme-select")).toContainText("Demo Custom Icons", { timeout: 15_000 });

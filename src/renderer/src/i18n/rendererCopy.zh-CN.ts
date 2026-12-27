@@ -5132,6 +5132,7 @@ export const zhCN = {
 	"settings.tabs.common": "常用设置",
 	"settings.tabs.shortcuts": "快捷键",
 	"settings.tabs.notification": "通知设置",
+	"settings.tabs.fileIcons": "文件图标",
 	"settings.tabs.appearance": "外观设置",
 	"settings.tabs.terminal": "终端",
 	"settings.tabs.base": "基础设置",

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 1792c9be278cd937ed5e1d9c182d45bb17b174884efc4f7ea866428ec16e60da（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: ab318fe9ad3c7f940147473033d5c2c89ec34aba303ba37083cf414b9ede1983（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5139,6 +5139,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.tabs.common": "常用設定",
 	"settings.tabs.shortcuts": "快捷鍵",
 	"settings.tabs.notification": "通知設定",
+	"settings.tabs.fileIcons": "檔案圖示",
 	"settings.tabs.appearance": "外觀設定",
 	"settings.tabs.terminal": "終端",
 	"settings.tabs.base": "基礎設定",

@@ -5153,6 +5153,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.tabs.common": "General",
 	"settings.tabs.shortcuts": "Shortcuts",
 	"settings.tabs.notification": "Notifications",
+	"settings.tabs.fileIcons": "File Icons",
 	"settings.tabs.appearance": "Appearance",
 	"settings.tabs.terminal": "Terminal",
 	"settings.tabs.base": "General",

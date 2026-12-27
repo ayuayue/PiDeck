@@ -7,10 +7,10 @@ import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 // settingsTabLayout.ts 只含 type-only import（编译期擦除），无运行时依赖，可直接加载。
 const { SETTINGS_TAB_LAYOUT, SETTINGS_TAB_IDS, HIDDEN_SETTINGS_TAB_IDS } = loadTsCommonJs("src/renderer/src/components/app/settings/settingsTabLayout.ts");
 
-test("布局覆盖全部 23 个可见 tab 且不重复", () => {
+test("布局覆盖全部 24 个可见 tab 且不重复", () => {
 	// loadTsCommonJs 在 vm 里执行，数组原型属于另一 realm，先展开到测试侧再比较
 	const ids = [...SETTINGS_TAB_LAYOUT.map((entry) => entry.id)];
-	assert.equal(ids.length, 23);
+	assert.equal(ids.length, 24);
 	assert.equal(ids.includes("web"), false, "Web 服务已并入连接，不应再占独立 tab");
 	assert.equal(ids.includes("phone"), false, "连接手机已并入连接，不应再占独立 tab");
 	assert.equal(new Set(ids).size, ids.length);
@@ -24,7 +24,7 @@ test("布局覆盖全部 23 个可见 tab 且不重复", () => {
 test("展示顺序按 基础 → 扩展集成 → 开发者工具 → 开发与维护 排列", () => {
 	assert.deepEqual(
 		[...SETTINGS_TAB_LAYOUT.map((entry) => entry.id)],
-		["common", "shortcuts", "notification", "appearance", "terminal", "memory", "skillsediment", "proxy", "connections", "im", "pet", "vision", "imagegen", "videogen", "acp", "hostplugins", "editors", "git", "dev", "usage", "process", "storage", "backup"],
+		["common", "shortcuts", "notification", "appearance", "fileIcons", "terminal", "memory", "skillsediment", "proxy", "connections", "im", "pet", "vision", "imagegen", "videogen", "acp", "hostplugins", "editors", "git", "dev", "usage", "process", "storage", "backup"],
 	);
 });
 

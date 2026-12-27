@@ -150,19 +150,19 @@ export function FileIconThemeSettings({ draft, updateDraft, isDirty }: Props) {
 			</SettingRow>
 
 			<SettingRow title={t("settings.fileIconThemeImportLabel")} description={t("settings.fileIconThemeImportDesc")} stacked>
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex w-full flex-wrap items-center justify-end gap-2" data-testid="file-icon-import-buttons">
 					<Button type="button" size="sm" variant="outline" disabled={busy} data-testid="file-icon-import-archive" onClick={() => void handleImport("archive")}>
 						{t("settings.fileIconThemeImportArchive")}
 					</Button>
-					<Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleImport("directory")}>
+					<Button type="button" size="sm" variant="outline" disabled={busy} data-testid="file-icon-import-folder" onClick={() => void handleImport("directory")}>
 						{t("settings.fileIconThemeImportFolder")}
 					</Button>
-					<Button type="button" size="sm" variant="ghost" onClick={() => setLicensesOpen(true)}>
+					<Button type="button" size="sm" variant="ghost" data-testid="file-icon-licenses" onClick={() => setLicensesOpen(true)}>
 						{t("settings.fileIconThemeLicenses")}
 					</Button>
 				</div>
 				{packs.length > 0 ? (
-					<ul className="mt-2 space-y-1">
+					<ul className="mt-2 w-full space-y-1">
 						{packs.map((p) => (
 							<li key={p.key} className="flex items-center justify-between gap-2 rounded-sm border border-border px-2 py-1 text-xs text-foreground">
 								<span className="min-w-0 truncate" title={`${p.packLabel}${p.version ? ` ${p.version}` : ""}`}>

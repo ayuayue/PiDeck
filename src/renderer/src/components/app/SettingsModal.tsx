@@ -12,6 +12,7 @@ import {
 	PawPrint,
 	Bell,
 	Trash2,
+	Shapes,
 	Brush,
 	Eye,
 	ChartColumnBig,
@@ -67,6 +68,7 @@ const AgentMemoryTab = lazy(() => import("./settings/AgentMemoryTab").then((m) =
 const SkillSedimentTab = lazy(() => import("./settings/SkillSedimentTab").then((m) => ({ default: m.SkillSedimentTab })));
 const ShortcutsTab = lazy(() => import("./settings/ShortcutsTab").then((m) => ({ default: m.ShortcutsTab })));
 const AppearanceTab = lazy(() => import("./settings/AppearanceTab").then((m) => ({ default: m.AppearanceTab })));
+const FileIconTab = lazy(() => import("./settings/FileIconTab").then((m) => ({ default: m.FileIconTab })));
 const ProxyTab = lazy(() => import("./settings/ProxyTab").then((m) => ({ default: m.ProxyTab })));
 const ConnectionsTab = lazy(() => import("./settings/ConnectionsTab").then((m) => ({ default: m.ConnectionsTab })));
 const EditorsTab = lazy(() => import("./settings/EditorsTab").then((m) => ({ default: m.EditorsTab })));
@@ -276,6 +278,7 @@ const TAB_META: Record<SettingsTabId, { labelKey: TranslationKey; icon: ReactNod
 	common: { labelKey: SETTINGS_TAB_LABEL_KEYS.common, icon: <Settings2 size={16} /> },
 	shortcuts: { labelKey: SETTINGS_TAB_LABEL_KEYS.shortcuts, icon: <Keyboard size={16} /> },
 	appearance: { labelKey: SETTINGS_TAB_LABEL_KEYS.appearance, icon: <Brush size={16} /> },
+	fileIcons: { labelKey: SETTINGS_TAB_LABEL_KEYS.fileIcons, icon: <Shapes size={16} /> },
 	terminal: { labelKey: SETTINGS_TAB_LABEL_KEYS.terminal, icon: <TerminalSquare size={16} /> },
 	proxy: { labelKey: SETTINGS_TAB_LABEL_KEYS.proxy, icon: <Network size={16} /> },
 	connections: { labelKey: SETTINGS_TAB_LABEL_KEYS.connections, icon: <Plug size={16} /> },
@@ -893,7 +896,6 @@ function SettingsModalContent(props: SettingsModalProps) {
 									</Suspense>
 								</TabsContent>
 							)}
-
 							{/* ── 外观设置 tab ── */}
 							{activeTab === "appearance" && (
 								<TabsContent value="appearance" className="settings-panel min-w-0">
@@ -902,7 +904,13 @@ function SettingsModalContent(props: SettingsModalProps) {
 									</Suspense>
 								</TabsContent>
 							)}
-
+							{activeTab === "fileIcons" && (
+								<TabsContent value="fileIcons" className="settings-panel min-w-0">
+									<Suspense fallback={<SettingsTabLoading />}>
+										<FileIconTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />
+									</Suspense>
+								</TabsContent>
+							)}
 							{/* ── 终端设置 tab ── */}
 							{activeTab === "terminal" && (
 								<TabsContent value="terminal" className="settings-panel min-w-0">
