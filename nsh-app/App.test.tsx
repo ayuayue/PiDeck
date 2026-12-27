@@ -36,6 +36,20 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
   expect(wide.resume.x).toBeGreaterThan(wide.create.x + wide.create.width);
 });
 
+test("最小窗口新会话的开场建议完整显示在输入框上方", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:新建会话");
+  await app.press("label:新建会话");
+  await app.waitFor("label:找出最值得补测试的模块");
+  const input = app.layout("text:在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）");
+  if (!input) throw new Error("缺少新会话输入框");
+  for (const label of ["梳理这个项目的结构", "查看当前改动并给出下一步", "找出最值得补测试的模块"]) {
+    const suggestion = app.layout(`label:${label}`);
+    if (!suggestion) throw new Error(`缺少开场建议 ${label}`);
+    expect(input.y).toBeGreaterThan(suggestion.y + suggestion.height + 8);
+  }
+});
+
 test("formats relative time, durations and path tails", () => {
   const now = 1_800_000_000_000;
   expect(relTime(now - 30_000, now)).toBe("刚刚");

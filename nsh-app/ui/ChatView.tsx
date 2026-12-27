@@ -378,7 +378,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: 124, paddingBottom: 36 }}>
+        <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xxl * 2, paddingBottom: SPACE.xl }}>
           <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: SPACE.xxl, ...enter.style }}>
             {/* 社论风居首引导：克制、呼吸感、与下方 Composer 构成一体焦点 */}
             <View style={{ alignItems: "center", gap: 11 }}>
@@ -500,7 +500,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
             </If>
 
             <View style={{ gap: 12 }}>
-              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.mist, fontFamily: FONT_SANS, paddingLeft: 2 }}>
+              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.graphite, fontFamily: FONT_SANS, paddingLeft: SPACE.xxs }}>
                 试试这样开场
               </Text>
               <View style={{ flexDirection: "row", gap: 12 }}>
