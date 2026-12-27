@@ -50,6 +50,28 @@ test("providerMark 识别厂商与 ACP 通道，未知名称用首字母", () =>
   expect(providerMark("unknown").acp).toBe(false);
 });
 
+test("中转模型按 ID、显示名和供应商依次识别品牌，避免误认短词", () => {
+  expect(providerMark("api.example", "gpt-6.3-astra").logo).toBe(providerMark("openai").logo);
+  expect(providerMark("magpie", "remote/relay/auto/gemini-4-neon").logo).toBe(providerMark("google").logo);
+  expect(providerMark("xai").logo).toBeTruthy();
+  expect(providerMark("magpie", "sub2api/grok-4.7").logo).toBe(providerMark("xai").logo);
+  expect(providerMark("magpie", "route-2", "Claude Sonnet").logo).toBe(providerMark("anthropic").logo);
+  expect(providerMark("openai", "deepseek-v4", "GPT compatible").logo).toBe(providerMark("deepseek").logo);
+  expect(providerMark("magpie", "auto", "中转ds · remote").logo).toBe(providerMark("deepseek").logo);
+  expect(providerMark("magpie", "tools/mygptserver").letter).toBe("MA");
+});
+
+test("中转模型：收藏、供应商分组和切换后的当前模型不再误用中转站缩写", async () => {
+  const app = await open("./testing/RelayModelsPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.press("label:切换模型");
+  await app.waitUntil(() => app.texts().includes("已收藏"));
+  expect(app.texts()).not.toContain("AP");
+  expect(app.texts()).not.toContain("MA");
+  await app.press("label:Grok 4.7");
+  await app.waitUntil(() => !app.texts().includes("已收藏") && app.texts().includes("Grok 4.7"));
+  expect(app.texts()).not.toContain("MA");
+});
+
 test("thinkingSliderIndex 把当前级别映射到可见档位", () => {
   expect(thinkingSliderIndex("high", THINKING_LEVELS)).toBe(4);
   expect(thinkingSliderIndex("missing", THINKING_LEVELS)).toBe(3);
@@ -186,13 +208,13 @@ test("输入框模型与思考强度改为普通下拉，支持搜索、收藏�
   // 2. 搜索过滤模型，再清空搜索
   await app.type("label:搜索模型", "claude");
   await app.waitUntil(() => !app.texts().includes("GPT-5.4"), { timeout: 2000 });
-  expect(app.texts()).toContain("Claude Sonnet");
+  expect(app.texts()).toContain("Claude Sonnet 4.6");
   await app.press("label:清空模型搜索");
   await app.waitUntil(() => app.texts().includes("GPT-5.4"));
 
   // 3. 切换「仅看收藏」筛选，只保留已收藏模型
   await app.press("label:仅看收藏模型");
-  await app.waitUntil(() => !app.texts().includes("Claude Sonnet"), { timeout: 2000 });
+  await app.waitUntil(() => !app.texts().includes("Claude Sonnet 4.6"), { timeout: 2000 });
   expect(app.texts()).toContain("GPT-5.4");
 
   // 4. 点选已收藏模型，下拉关闭并生效

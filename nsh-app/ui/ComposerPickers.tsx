@@ -1,11 +1,12 @@
 import { cleanup, computed, Image, keymap, Scroll, signal, Text, View, type ImageAsset, type InputRef } from "nsh";
 import { Input, Popover, Slider } from "nsh/base";
 import { Icon } from "./icon";
-import { Check, ChevronDown, ChevronUp, Lightbulb, Search, Star, X } from "nsh-icon-lucide";
+import { Check, ChevronDown, ChevronUp, Layers, Lightbulb, Search, Settings, Star, X } from "nsh-icon-lucide";
 import anthropicLogo from "../assets/brands/anthropic.svg";
 import codexLogo from "../assets/brands/codex.svg";
 import deepseekLogo from "../assets/brands/deepseek.svg";
 import googleLogo from "../assets/brands/google.svg";
+import grokLogo from "../assets/brands/grok.svg";
 import kimiLogo from "../assets/brands/kimi.svg";
 import minimaxLogo from "../assets/brands/minimax.svg";
 import mistralLogo from "../assets/brands/mistral.svg";
@@ -59,6 +60,8 @@ const PROVIDER_LOGOS: Record<string, ImageAsset> = {
   "claude-code": anthropicLogo,
   google: googleLogo,
   gemini: googleLogo,
+  grok: grokLogo,
+  xai: grokLogo,
   "gemini-cli": googleLogo,
   deepseek: deepseekLogo,
   dsh: deepseekLogo,
@@ -84,9 +87,24 @@ const ACP_PROVIDER_IDS = new Set([
   "acp", "claude", "claude-code", "codex", "gemini-cli", "cursor", "opencode", "qoder", "agy", "dsh", "omp",
 ]);
 
-export function providerMark(provider: string): ProviderMark {
+// 中转站的路由可以有多层前缀，优先识别最靠近末尾的模型族。
+function modelLogo(value: string): ImageAsset | undefined {
+  const tokens = value.toLowerCase().match(/[a-z]+[0-9]*/g) ?? [];
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const token = tokens[i];
+    if (/^(gpt[0-9]*|chatgpt|o[134])$/.test(token)) return openaiLogo;
+    if (token === "ds") return deepseekLogo;
+    const family = token.replace(/[0-9]+$/, "");
+    if (/^(claude|gemini|grok|deepseek|qwen|kimi|minimax|mistral|codex)$/.test(family)) {
+      return PROVIDER_LOGOS[family];
+    }
+  }
+  return undefined;
+}
+
+export function providerMark(provider: string, modelId = "", name = ""): ProviderMark {
   const key = provider.trim().toLowerCase();
-  const logo = PROVIDER_LOGOS[key];
+  const logo = modelLogo(modelId) ?? modelLogo(name) ?? (Object.hasOwn(PROVIDER_LOGOS, key) ? PROVIDER_LOGOS[key] : undefined);
   const acp = ACP_PROVIDER_IDS.has(key) || key.startsWith("acp") || key.endsWith("-agent");
   const letter = (key.replace(/[^a-z0-9]/g, "").slice(0, 2) || "?").toUpperCase();
   return {
@@ -376,7 +394,11 @@ export function ModelPickerPanel(props: {
                           paddingBottom: 2,
                         }}
                       >
-                        <If when={section().isFavorites} else={<ProviderBadge provider={section().title} size={14} />}>
+                        <If when={section().isFavorites} else={
+                          <If when={!!providerMark(section().title).logo} else={<Icon icon={Layers} size={14} style={{ color: p.graphite }} />}>
+                            <ProviderBadge provider={section().title} size={14} />
+                          </If>
+                        }>
                           <Icon icon={StarFilled} size={10.5} style={{ color: p.warning, flexShrink: 0 }} />
                         </If>
                         <Text
@@ -450,7 +472,7 @@ export function ModelPickerPanel(props: {
                                   paddingVertical: 6,
                                 }}
                               >
-                                <ProviderBadge provider={model().provider} />
+                                <ProviderBadge provider={model().provider} modelId={model().id} name={label()} />
                                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                                   <Text
                                     style={{
@@ -516,6 +538,46 @@ export function ModelPickerPanel(props: {
             </Scroll>
           )}
         </If>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: p.hairline,
+            paddingHorizontal: 8,
+            paddingVertical: 6,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <View
+            role="button"
+            focusable
+            accessible
+            accessibilityLabel="管理模型与供应商"
+            onPress={() => {
+              props.onClose();
+              wb.settingsCategory.set("models");
+              wb.settingsOpen.set(true);
+            }}
+            style={{
+              flex: 1,
+              height: 26,
+              paddingHorizontal: 8,
+              borderRadius: 6,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              ...EASE_OUT,
+            }}
+            hoverStyle={{ backgroundColor: p.ashHover }}
+            activeStyle={{ backgroundColor: p.ashActive }}
+          >
+            <Icon icon={Settings} size={12.5} style={{ color: p.graphite }} />
+            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>
+              模型与供应商设置…
+            </Text>
+          </View>
+        </View>
       </View>
   );
 }
@@ -579,7 +641,12 @@ export function ModelDropdown(props: {
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <ProviderBadge provider={wb.chat.model()?.provider || ""} size={16} />
+          <ProviderBadge
+            provider={wb.chat.model()?.provider || ""}
+            modelId={wb.chat.model()?.id}
+            name={props.displayName()}
+            size={16}
+          />
           <Text
             style={{
               fontSize: 12,
@@ -620,32 +687,9 @@ export function ModelDropdown(props: {
   );
 }
 
-function ProviderBadge(props: { provider: string; size?: number }) {
-  const mark = providerMark(props.provider);
+export function ProviderBadge(props: { provider: string; modelId?: string; name?: string; size?: number }) {
+  const mark = computed(() => providerMark(props.provider, props.modelId, props.name));
   const size = props.size ?? 18;
-  if (mark.logo) {
-    return (
-      <View
-        style={{
-          width: size,
-          height: size,
-          borderRadius: Math.max(4, Math.round(size * 0.28)),
-          borderCurve: "continuous",
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-          overflow: "hidden",
-          backgroundColor: "#f4f4f5",
-        }}
-      >
-        <Image
-          src={mark.logo}
-          style={{ width: size - 2, height: size - 2, objectFit: "contain" }}
-        />
-      </View>
-    );
-  }
-  const compact = mark.letter.length > 1;
   return (
     <View
       style={{
@@ -656,20 +700,25 @@ function ProviderBadge(props: { provider: string; size?: number }) {
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
-        backgroundColor: mark.color,
+        overflow: "hidden",
+        backgroundColor: mark().logo ? "#f4f4f5" : mark().color,
       }}
     >
-      <Text
-        style={{
-          fontSize: compact ? Math.max(7, size * 0.38) : Math.max(9, size * 0.52),
-          lineHeight: size,
-          fontWeight: 700,
-          color: mark.onColor,
-          fontFamily: FONT_SANS,
-        }}
-      >
-        {mark.letter}
-      </Text>
+      <If when={!!mark().logo} else={
+        <Text
+          style={{
+            fontSize: mark().letter.length > 1 ? Math.max(7, size * 0.38) : Math.max(9, size * 0.52),
+            lineHeight: size,
+            fontWeight: 700,
+            color: mark().onColor,
+            fontFamily: FONT_SANS,
+          }}
+        >
+          {mark().letter}
+        </Text>
+      }>
+        {() => <Image src={mark().logo} style={{ width: size - 2, height: size - 2, objectFit: "contain" }} />}
+      </If>
     </View>
   );
 }
