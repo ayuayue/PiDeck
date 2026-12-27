@@ -223,6 +223,31 @@ export interface HistoryTurn {
   timestamp?: number;
 }
 
+export interface SessionStats {
+  turns?: number | null;
+  modelCalls?: number | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  cacheRead?: number | null;
+  cacheWrite?: number | null;
+  cacheTotal?: number | null;
+  totalTokens?: number | null;
+  requestTokens?: number | null;
+  contextTokens?: number | null;
+  contextWindow?: number | null;
+  contextPercent?: number | null;
+  contextMessageTokens?: number | null;
+  cacheHitPercent?: number | null;
+  cacheHitAveragePercent?: number | null;
+  cacheHitSampleCount?: number | null;
+  cost?: number | null;
+  ttftMs?: number | null;
+  totalMs?: number | null;
+  tps?: number | null;
+  endToEndTps?: number | null;
+  sessionTps?: number | null;
+}
+
 export interface HistoryResponse {
   /** 首屏之前的用户发言索引，不包含工具结果或原图。 */
   earlierTurns?: HistoryTurn[];
@@ -233,6 +258,7 @@ export interface HistoryResponse {
   /** 本页第一条消息在活动分支中的绝对索引。 */
   start: number;
   hasMore: boolean;
+  stats?: SessionStats | null;
 }
 
 export interface FileEntry {
@@ -346,6 +372,7 @@ export interface ModelInfo {
   id: string;
   name: string;
   reasoning: boolean;
+  contextWindow?: number | null;
 }
 
 export interface ChatRetryState {
@@ -367,6 +394,7 @@ export interface ChatState {
   thinkingLevel?: string | null;
   retry?: ChatRetryState | null;
   updatedAt?: number;
+  stats?: SessionStats | null;
 }
 
 export interface ChatEvent {
@@ -725,7 +753,7 @@ export interface PideckApi {
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
   chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
-  chatCompact(customInstructions?: string): Promise<{ ok: boolean; compaction?: unknown }>;
+  chatCompact(customInstructions?: string): Promise<{ ok: boolean; compaction?: unknown; state?: ChatState }>;
   chatSync(runtimeId?: number): Promise<{ state: ChatState }>;
   chatRuntimes(): Promise<ChatRuntimesResponse>;
   chatClose(target?: ChatCloseTarget): Promise<{ ok: boolean; closed?: number[] }>;
@@ -864,7 +892,7 @@ export const coreApi: PideckApi = {
     request<{ ok: boolean; state: ChatState }>("chat.set_model", { provider, modelId }),
   chatSetThinking: (level) => request<{ ok: boolean; state: ChatState }>("chat.set_thinking", { level }),
   chatCompact: (customInstructions) =>
-    request<{ ok: boolean; compaction?: unknown }>("chat.compact", {
+    request<{ ok: boolean; compaction?: unknown; state?: ChatState }>("chat.compact", {
       ...(customInstructions?.trim() ? { customInstructions } : {}),
     }),
   chatSync: (runtimeId) =>

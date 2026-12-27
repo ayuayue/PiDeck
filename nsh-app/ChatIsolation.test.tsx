@@ -917,3 +917,155 @@ test("重试发出后切为进行中，收到工具或正文即刻清除重试�
     expect(notices[0].text).toBe("重试失败：503 Service Unavailable");
   } finally { wb.goHome(); }
 }, 3000);
+
+test("Agent 启动期间可直接发送并排队后续消息，就绪后自动发出且不重复启动", async () => {
+  const openGate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  let opens = 0;
+  const sent: string[] = [];
+  const { wb } = setup({
+    chatOpen: () => {
+      opens++;
+      return openGate.promise;
+    },
+    chatSend: async (text) => {
+      sent.push(text);
+      return { ok: true };
+    },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    await Promise.resolve();
+    wb.warmupEngine();
+    expect(wb.chat.preparing()).toBe(true);
+    expect(opens).toBe(1);
+
+    // 启动尚未完成即可直接发送：立刻清空草稿并展示乐观用户消息
+    wb.draft.set("先发再等启动");
+    const sending = wb.send();
+    expect(wb.draft()).toBe("");
+    expect(wb.chat.sending()).toBe(true);
+    expect(wb.timeline().some((m) => m.kind === "user" && m.text === "先发再等启动")).toBe(true);
+    expect(opens).toBe(1);
+    expect(sent).toEqual([]);
+
+    // 第一条等待启动期间继续输入，可以直接加入排队
+    wb.draft.set("紧跟第二条");
+    await wb.send();
+    expect(wb.draft()).toBe("");
+    expect(wb.queued().map((q) => q.text)).toEqual(["紧跟第二条"]);
+
+    // Agent 启动完成：自动把第一条发出，不触发第二次 chatOpen
+    openGate.resolve({
+      reused: false,
+      engineId: 11,
+      runtimeId: 11,
+      cursor: 0,
+      models: [],
+      events: [],
+      state: { ...ready, sessionFile: "a.jsonl" },
+    });
+    await sending;
+    expect(opens).toBe(1);
+    expect(wb.chat.preparing()).toBe(false);
+    expect(sent).toEqual(["先发再等启动"]);
+  } finally { wb.goHome(); }
+});
+
+test("等待启动发送期间点击停止可立即撤回草稿，且启动完成后不再误发", async () => {
+  const openGate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const sent: string[] = [];
+  const { wb } = setup({
+    chatOpen: () => openGate.promise,
+    chatSend: async (text) => {
+      sent.push(text);
+      return { ok: true };
+    },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    await Promise.resolve();
+    wb.warmupEngine();
+    wb.draft.set("临时取消的消息");
+    const sending = wb.send();
+    expect(wb.chat.preparing()).toBe(true);
+    expect(wb.chat.sending()).toBe(true);
+
+    await wb.stop();
+    expect(wb.chat.sending()).toBe(false);
+    expect(wb.draft()).toBe("临时取消的消息");
+    expect(wb.timeline().length).toBe(0);
+
+    openGate.resolve({
+      reused: false,
+      engineId: 12,
+      runtimeId: 12,
+      cursor: 0,
+      models: [],
+      events: [],
+      state: { ...ready, sessionFile: "a.jsonl" },
+    });
+    await sending;
+    expect(sent).toEqual([]);
+    expect(wb.chat.status()).toBe("ready");
+  } finally { wb.goHome(); }
+});
+
+test("启动期间发送遇到启动失败时自动恢复草稿并移除乐观消息", async () => {
+  const openGate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const { wb } = setup({ chatOpen: () => openGate.promise });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    await Promise.resolve();
+    wb.warmupEngine();
+    wb.draft.set("失败应回滚");
+    const sending = wb.send();
+    expect(wb.timeline().length).toBe(1);
+
+    openGate.reject(new Error("spawn failed"));
+    await sending;
+    expect(wb.chat.sending()).toBe(false);
+    expect(wb.chat.preparing()).toBe(false);
+    expect(wb.draft()).toBe("失败应回滚");
+    expect(wb.timeline().length).toBe(0);
+  } finally { wb.goHome(); }
+});
+
+test("重连期间提前发送的消息在发现会话仍在流式回复时自动转入排队", async () => {
+  const openGate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const sent: string[] = [];
+  const { wb } = setup({
+    chatOpen: () => openGate.promise,
+    chatSend: async (text) => {
+      sent.push(text);
+      return { ok: true };
+    },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    await Promise.resolve();
+    wb.warmupEngine();
+    wb.draft.set("等当前回复结束再发");
+    const sending = wb.send();
+
+    openGate.resolve({
+      reused: true,
+      engineId: 13,
+      runtimeId: 13,
+      cursor: 0,
+      models: [],
+      events: [],
+      liveMessages: [],
+      state: { status: "streaming", streaming: true, sessionFile: "a.jsonl" },
+    });
+    await sending;
+    expect(sent).toEqual([]);
+    expect(wb.chat.sending()).toBe(false);
+    expect(wb.timeline().some((m) => m.text === "等当前回复结束再发")).toBe(false);
+    expect(wb.queued().map((q) => q.text)).toEqual(["等当前回复结束再发"]);
+    expect(wb.toast()?.text).toContain("加入排队");
+  } finally { wb.goHome(); }
+});

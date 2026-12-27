@@ -6,6 +6,314 @@ use serde_json::{Value, json};
 
 const MAX_ITEMS: usize = 240;
 const TOOL_PREVIEW_CHARS: usize = 4000;
+const ESTIMATE_JSON_CAP: usize = 64 * 1024;
+
+fn is_cjk_char(ch: char) -> bool {
+    let code = ch as u32;
+    (0x4e00..=0x9fff).contains(&code)
+        || (0x3400..=0x4dbf).contains(&code)
+        || (0x3000..=0x303f).contains(&code)
+        || (0xff00..=0xffef).contains(&code)
+        || (0x3040..=0x30ff).contains(&code)
+        || (0xac00..=0xd7af).contains(&code)
+        || (0x1100..=0x11ff).contains(&code)
+}
+
+/// 与原版 PiDeck `tokenEstimate.ts` 同口径：CJK 按 1.5 字/token，其余按 4 字符/token。
+fn estimate_tokens_from_text(text: &str) -> u64 {
+    if text.is_empty() {
+        return 0;
+    }
+    let mut cjk = 0usize;
+    let mut total = 0usize;
+    for ch in text.chars() {
+        total += 1;
+        if is_cjk_char(ch) {
+            cjk += 1;
+        }
+    }
+    let non_cjk = total.saturating_sub(cjk);
+    ((cjk as f64) / 1.5 + (non_cjk as f64) / 4.0).ceil() as u64
+}
+
+fn estimate_tokens_from_json(value: &Value) -> u64 {
+    if value.is_null() {
+        return 0;
+    }
+    let raw = match value {
+        Value::String(s) => s.clone(),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    };
+    if raw.len() <= ESTIMATE_JSON_CAP {
+        estimate_tokens_from_text(&raw)
+    } else {
+        let mut end = ESTIMATE_JSON_CAP;
+        while end > 0 && !raw.is_char_boundary(end) {
+            end -= 1;
+        }
+        estimate_tokens_from_text(&raw[..end])
+    }
+}
+
+fn estimate_message_tokens(message: &Value) -> u64 {
+    let mut tokens = 0u64;
+    if let Some(text) = message.get("text").and_then(Value::as_str) {
+        tokens += estimate_tokens_from_text(text);
+    }
+    if let Some(thinking) = message.get("thinking").and_then(Value::as_str) {
+        tokens += estimate_tokens_from_text(thinking);
+    }
+    match message.get("content") {
+        Some(Value::String(text)) => {
+            tokens += estimate_tokens_from_text(text);
+        }
+        Some(Value::Array(blocks)) => {
+            for part in blocks {
+                match part.get("type").and_then(Value::as_str) {
+                    Some("text") => {
+                        if let Some(t) = part.get("text").and_then(Value::as_str) {
+                            tokens += estimate_tokens_from_text(t);
+                        }
+                    }
+                    Some("toolCall") => {
+                        if let Some(args) = part.get("arguments") {
+                            tokens += estimate_tokens_from_json(args);
+                        }
+                    }
+                    Some("toolResult") | Some("resource") => {
+                        if let Some(args) = part.get("arguments") {
+                            tokens += estimate_tokens_from_json(args);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    if message.get("role").and_then(Value::as_str) == Some("toolResult") {
+        if let Some(details) = message.get("details") {
+            tokens += estimate_tokens_from_json(details);
+        }
+    }
+    tokens
+}
+
+fn pick_u64(values: &[Option<&Value>]) -> Option<u64> {
+    for candidate in values {
+        if let Some(v) = candidate {
+            if let Some(n) = v.as_u64() {
+                return Some(n);
+            }
+            if let Some(f) = v.as_f64() {
+                if f.is_finite() && f >= 0.0 {
+                    return Some(f.round() as u64);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn pick_f64(values: &[Option<&Value>]) -> Option<f64> {
+    for candidate in values {
+        if let Some(v) = candidate {
+            if let Some(f) = v.as_f64() {
+                if f.is_finite() && f >= 0.0 {
+                    return Some(f);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 从单条 assistant 消息的 `usage` 对象提取用量与成本（兼容 pi / OpenAI / Anthropic 字段名）。
+pub(crate) struct UsageSample {
+    pub input: Option<u64>,
+    pub output: Option<u64>,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
+    pub total_tokens: Option<u64>,
+    pub cost: Option<f64>,
+}
+
+pub(crate) fn extract_usage_sample(usage: &Value) -> Option<UsageSample> {
+    let obj = usage.as_object()?;
+    let cache = obj.get("cache").and_then(Value::as_object);
+    let input = pick_u64(&[
+        obj.get("input"),
+        obj.get("inputTokens"),
+        obj.get("input_tokens"),
+        obj.get("prompt"),
+        obj.get("promptTokens"),
+        obj.get("prompt_tokens"),
+    ]);
+    let output = pick_u64(&[
+        obj.get("output"),
+        obj.get("outputTokens"),
+        obj.get("output_tokens"),
+        obj.get("completion"),
+        obj.get("completionTokens"),
+        obj.get("completion_tokens"),
+    ]);
+    let cache_read = pick_u64(&[
+        obj.get("cacheRead"),
+        obj.get("cache_read"),
+        obj.get("cacheReadInputTokens"),
+        obj.get("cache_read_input_tokens"),
+        cache.and_then(|c| c.get("read")),
+    ]);
+    let cache_write = pick_u64(&[
+        obj.get("cacheWrite"),
+        obj.get("cache_write"),
+        obj.get("cacheCreationInputTokens"),
+        obj.get("cache_creation_input_tokens"),
+        cache.and_then(|c| c.get("write")),
+    ]);
+    let total_tokens = pick_u64(&[
+        obj.get("totalTokens"),
+        obj.get("total_tokens"),
+        obj.get("total"),
+    ]);
+    let cost_val = obj.get("cost");
+    let cost = match cost_val {
+        Some(Value::Object(map)) => pick_f64(&[map.get("total")]),
+        Some(other) => pick_f64(&[Some(other)]),
+        None => None,
+    };
+    if input.is_none()
+        && output.is_none()
+        && cache_read.is_none()
+        && cache_write.is_none()
+        && total_tokens.is_none()
+        && cost.is_none()
+    {
+        return None;
+    }
+    Some(UsageSample {
+        input,
+        output,
+        cache_read,
+        cache_write,
+        total_tokens,
+        cost,
+    })
+}
+
+#[derive(Debug, Default, Clone)]
+struct SessionStats {
+    turns: usize,
+    model_calls: usize,
+    has_input: bool,
+    input_tokens: u64,
+    has_output: bool,
+    output_tokens: u64,
+    has_cache_read: bool,
+    cache_read: u64,
+    has_cache_write: bool,
+    cache_write: u64,
+    has_cost: bool,
+    cost: f64,
+    request_tokens: Option<u64>,
+    context_tokens: Option<u64>,
+    context_message_tokens: u64,
+    cache_hit_latest: Option<f64>,
+    cache_hit_sum: f64,
+    cache_hit_samples: usize,
+}
+
+impl SessionStats {
+    fn record_usage(&mut self, sample: &UsageSample, aborted_or_error: bool) {
+        if let Some(n) = sample.input {
+            self.has_input = true;
+            self.input_tokens = self.input_tokens.saturating_add(n);
+        }
+        if let Some(n) = sample.output {
+            self.has_output = true;
+            self.output_tokens = self.output_tokens.saturating_add(n);
+        }
+        if let Some(n) = sample.cache_read {
+            self.has_cache_read = true;
+            self.cache_read = self.cache_read.saturating_add(n);
+        }
+        if let Some(n) = sample.cache_write {
+            self.has_cache_write = true;
+            self.cache_write = self.cache_write.saturating_add(n);
+        }
+        if let Some(c) = sample.cost {
+            self.has_cost = true;
+            self.cost += c;
+        }
+        let prompt = sample.input.unwrap_or(0)
+            .saturating_add(sample.cache_read.unwrap_or(0))
+            .saturating_add(sample.cache_write.unwrap_or(0));
+        if prompt > 0 {
+            let hit = ((sample.cache_read.unwrap_or(0) as f64) / (prompt as f64) * 100.0).clamp(0.0, 100.0);
+            self.cache_hit_latest = Some(hit);
+            self.cache_hit_sum += hit;
+            self.cache_hit_samples += 1;
+            if !aborted_or_error {
+                self.request_tokens = Some(prompt);
+                self.context_tokens = Some(prompt);
+            } else if self.request_tokens.is_none() {
+                self.request_tokens = Some(prompt);
+            }
+        } else if !aborted_or_error {
+            if let Some(total) = sample.total_tokens.filter(|&n| n > 0) {
+                let req = total.saturating_sub(sample.output.unwrap_or(0));
+                if req > 0 {
+                    self.request_tokens = Some(req);
+                    self.context_tokens = Some(req);
+                }
+            }
+        }
+    }
+
+    fn on_compaction(&mut self, summary_text: Option<&str>) {
+        self.context_tokens = None;
+        self.context_message_tokens = summary_text.map(estimate_tokens_from_text).unwrap_or(0);
+    }
+
+    fn to_json(&self) -> Value {
+        let input = self.has_input.then_some(self.input_tokens);
+        let output = self.has_output.then_some(self.output_tokens);
+        let cache_read = self.has_cache_read.then_some(self.cache_read);
+        let cache_write = self.has_cache_write.then_some(self.cache_write);
+        let cache_total = (self.has_cache_read || self.has_cache_write)
+            .then_some(self.cache_read.saturating_add(self.cache_write));
+        let total_tokens = (self.has_input || self.has_output || self.has_cache_read || self.has_cache_write)
+            .then_some(
+                self.input_tokens
+                    .saturating_add(self.output_tokens)
+                    .saturating_add(self.cache_read)
+                    .saturating_add(self.cache_write),
+            );
+        let cache_hit_avg = if self.cache_hit_samples > 0 {
+            Some((self.cache_hit_sum / (self.cache_hit_samples as f64)).clamp(0.0, 100.0))
+        } else {
+            None
+        };
+        let context_msg = (self.context_message_tokens > 0).then_some(self.context_message_tokens);
+        json!({
+            "turns": self.turns,
+            "modelCalls": self.model_calls,
+            "inputTokens": input,
+            "outputTokens": output,
+            "cacheRead": cache_read,
+            "cacheWrite": cache_write,
+            "cacheTotal": cache_total,
+            "totalTokens": total_tokens,
+            "requestTokens": self.request_tokens,
+            "contextTokens": self.context_tokens,
+            "contextMessageTokens": context_msg,
+            "cacheHitPercent": self.cache_hit_latest,
+            "cacheHitAveragePercent": cache_hit_avg,
+            "cacheHitSampleCount": self.cache_hit_samples,
+            "cost": self.has_cost.then_some(self.cost),
+        })
+    }
+}
 
 fn text_of_content(content: &Value, markers: bool) -> String {
     match content {
@@ -90,6 +398,7 @@ struct History {
     session_id: String,
     cwd: String,
     items: Vec<Value>,
+    stats: SessionStats,
 }
 
 impl History {
@@ -115,6 +424,7 @@ impl History {
         let mut page = json!({
             "sessionId": self.session_id, "cwd": self.cwd, "total": total,
             "items": &self.items[start..end], "start": start, "hasMore": start > 0,
+            "stats": self.stats.to_json(),
         });
         if turn_limit.is_some() && before.is_none() {
             let mut turns = Vec::new();
@@ -266,10 +576,17 @@ pub fn read_session_history(
     Ok(project_session(file_path)?.page(max_items, before_index, None))
 }
 
+/// 读取 pi 会话 JSONL 的聚合统计（缓存命中率、请求大小、累计用量与轮次）。
+/// 供 `chat.rs` 补齐 `get_session_stats` 未返回的平均缓存命中率与最新请求大小。
+pub(crate) fn read_session_stats(file_path: &str) -> Option<Value> {
+    project_session(file_path).ok().map(|h| h.stats.to_json())
+}
+
 fn project_session(file_path: &str) -> Result<History, String> {
     let SessionBranch { session_id, cwd, messages } = read_branch(file_path, None)?;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
+    let mut stats = SessionStats::default();
 
     for value in &messages {
         match value.get("type").and_then(Value::as_str) {
@@ -277,6 +594,9 @@ fn project_session(file_path: &str) -> Result<History, String> {
                 let Some(message) = value.get("message") else { continue };
                 let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
                 let timestamp = value.get("timestamp").cloned().unwrap_or(Value::Null);
+                stats.context_message_tokens = stats
+                    .context_message_tokens
+                    .saturating_add(estimate_message_tokens(message));
                 match role {
                     "user" => {
                         let content = &message["content"];
@@ -285,6 +605,7 @@ fn project_session(file_path: &str) -> Result<History, String> {
                         if image_count == 0 && text.trim().is_empty() {
                             continue;
                         }
+                        stats.turns += 1;
                         items.push(json!({
                             "kind": "user",
                             "id": value["id"],
@@ -294,6 +615,12 @@ fn project_session(file_path: &str) -> Result<History, String> {
                         }));
                     }
                     "assistant" => {
+                        stats.model_calls += 1;
+                        let stop_reason = message.get("stopReason").and_then(Value::as_str).unwrap_or_default();
+                        let aborted_or_error = matches!(stop_reason, "aborted" | "error");
+                        if let Some(usage) = message.get("usage").and_then(extract_usage_sample) {
+                            stats.record_usage(&usage, aborted_or_error);
+                        }
                         let blocks = normalize_assistant_blocks(message);
                         let index = items.len();
                         for block in &blocks {
@@ -337,6 +664,8 @@ fn project_session(file_path: &str) -> Result<History, String> {
                 }
             }
             Some("compaction") => {
+                let summary_text = value.get("summary").and_then(Value::as_str);
+                stats.on_compaction(summary_text);
                 items.push(json!({
                     "kind": "notice",
                     "id": value["id"],
@@ -360,7 +689,7 @@ fn project_session(file_path: &str) -> Result<History, String> {
         }
     }
 
-    Ok(History { session_id, cwd, items })
+    Ok(History { session_id, cwd, items, stats })
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
@@ -385,6 +714,7 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
     let session_id = payload.get("acpSessionId").and_then(Value::as_str).unwrap_or_default().to_owned();
 
     let mut items: Vec<Value> = Vec::new();
+    let mut stats = SessionStats::default();
     for (idx, message) in messages.iter().enumerate() {
         let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
         let id = message
@@ -393,6 +723,9 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("acp-{idx}"));
         let timestamp = message.get("timestamp").cloned().unwrap_or(Value::Null);
+        stats.context_message_tokens = stats
+            .context_message_tokens
+            .saturating_add(estimate_message_tokens(message));
         match role {
             "user" => {
                 let mut text = message.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
@@ -404,9 +737,14 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
                 if text.is_empty() {
                     continue;
                 }
+                stats.turns += 1;
                 items.push(json!({ "kind": "user", "id": id, "text": text, "timestamp": timestamp }));
             }
             "assistant" => {
+                stats.model_calls += 1;
+                if let Some(usage) = message.get("usage").and_then(extract_usage_sample) {
+                    stats.record_usage(&usage, false);
+                }
                 let mut blocks: Vec<Value> = Vec::new();
                 let thinking = message.get("thinking").and_then(Value::as_str).unwrap_or_default();
                 if !thinking.trim().is_empty() {
@@ -484,7 +822,7 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
         }
     }
 
-    Ok(History { session_id, cwd: String::new(), items })
+    Ok(History { session_id, cwd: String::new(), items, stats })
 }
 
 #[cfg(test)]
@@ -590,7 +928,12 @@ mod tests {
     fn very_long_turn_is_bounded_and_can_be_read_to_the_start() {
         let mut items = vec![json!({"kind":"user", "id":"first", "imageCount":1})];
         items.extend((1..=1200).map(|i| json!({"kind":"assistant", "id":i})));
-        let history = History { session_id: String::new(), cwd: String::new(), items };
+        let history = History {
+            session_id: String::new(),
+            cwd: String::new(),
+            items,
+            stats: SessionStats::default(),
+        };
         let tail = history.page(Some(200), None, Some(24));
         assert_eq!(tail["items"].as_array().unwrap().len(), 1000);
         assert_eq!(tail["start"], 201);
@@ -600,6 +943,51 @@ mod tests {
         assert_eq!(first["items"][0]["id"], "first");
         assert_eq!(first["items"][200]["id"], 200);
         assert_eq!(tail["items"][0]["id"], 201);
+    }
+
+    #[test]
+    fn aggregates_session_stats_usage_cache_and_compaction() {
+        let file = temp_file("stats");
+        let path = file.to_str().unwrap();
+        let lines = [
+            r#"{"type":"session","id":"s-stats","cwd":"C:\\work"}"#,
+            r#"{"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"第一轮问题"}}"#,
+            r#"{"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"回答一"}],"usage":{"input":1000,"output":200,"cacheRead":3000,"cacheWrite":1000,"cost":{"total":0.0125}}}}"#,
+            r#"{"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":"第二轮问题"}}"#,
+            r#"{"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","content":[{"type":"text","text":"回答二"}],"usage":{"input":500,"output":300,"cacheRead":4500,"cacheWrite":0,"cost":0.0075}}}"#,
+            // 被中止的调用不覆盖 requestTokens/contextTokens，但计入样本和累计用量
+            r#"{"type":"message","id":"a3","parentId":"a2","message":{"role":"assistant","stopReason":"aborted","content":[{"type":"text","text":"中途停止"}],"usage":{"input":100,"output":20,"cacheRead":0,"cacheWrite":0}}}"#,
+        ];
+        fs::write(&file, lines.join("\n")).unwrap();
+        let page = read_session_history(path, None, None).unwrap();
+        let stats = &page["stats"];
+        assert_eq!(stats["turns"], json!(2));
+        assert_eq!(stats["modelCalls"], json!(3));
+        assert_eq!(stats["inputTokens"], json!(1600));
+        assert_eq!(stats["outputTokens"], json!(520));
+        assert_eq!(stats["cacheRead"], json!(7500));
+        assert_eq!(stats["cacheWrite"], json!(1000));
+        assert_eq!(stats["cacheTotal"], json!(8500));
+        assert_eq!(stats["totalTokens"], json!(10620));
+        assert_eq!(stats["requestTokens"], json!(5000));
+        assert_eq!(stats["contextTokens"], json!(5000));
+        assert_eq!(stats["cacheHitSampleCount"], json!(3));
+        assert!((stats["cost"].as_f64().unwrap() - 0.02).abs() < 1e-9);
+        assert!(stats["contextMessageTokens"].as_u64().unwrap() > 0);
+
+        // 压缩后 contextTokens 重置为 null，直到新回复到来
+        let compacted = [
+            lines[0],
+            lines[1],
+            lines[2],
+            r#"{"type":"compaction","id":"c1","parentId":"a1","summary":"已压缩摘要内容"}"#,
+        ];
+        fs::write(&file, compacted.join("\n")).unwrap();
+        let stats_after = read_session_stats(path).unwrap();
+        assert!(stats_after["contextTokens"].is_null());
+        assert_eq!(stats_after["requestTokens"], json!(5000));
+        assert_eq!(stats_after["cacheHitPercent"].as_f64().unwrap(), 60.0);
+        let _ = fs::remove_dir_all(file.parent().unwrap());
     }
 
     #[test]

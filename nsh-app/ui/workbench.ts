@@ -16,6 +16,11 @@ import {
   type SessionTabEntry,
 } from "./sessionTabs";
 import {
+  computeMetricsSnapshot,
+  mergeSessionStats,
+  type SessionMetricsSnapshot,
+} from "./sessionMetrics";
+import {
   coreApi,
   type AppInfo,
   type ChatCommandInfo,
@@ -38,6 +43,7 @@ import {
   type IndexStatus,
   type LocalImageData,
   type MessageBlock,
+  type SessionStats,
   type ModelCatalogResponse,
   type ModelInfo,
   type PideckApi,
@@ -230,8 +236,11 @@ export interface Workbench {
   sessionIndicator: (sessionId: string) => SessionIndicatorState;
   activeViewIndicator: () => SessionIndicatorState;
   hasLiveAgent: (sessionId: string) => boolean;
+  canRestartAgent: (session?: Session | null) => boolean;
   stopSession: (session: Session) => Promise<void>;
   closeAgent: (session: Session) => Promise<void>;
+  restartAgent: (session?: Session | null) => Promise<boolean>;
+  compactContext: (customInstructions?: string) => Promise<boolean>;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
   removeProjectById: (id: string) => Promise<boolean>;
   projectDialog: Signal<{ projectId: string } | null>;
@@ -307,6 +316,8 @@ export interface Workbench {
     runtimeId: Signal<number | null>;
     streaming: Signal<boolean>;
     preparing: Signal<boolean>;
+    restarting: Signal<boolean>;
+    compacting: Signal<boolean>;
     sending: Signal<boolean>;
     stopping: Signal<boolean>;
     error: Signal<string>;
@@ -320,7 +331,9 @@ export interface Workbench {
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
     lastSend: Signal<{ seq: number; key: string } | null>;
+    stats: Signal<SessionStats | null>;
   };
+  sessionMetrics: () => SessionMetricsSnapshot;
   busy: () => boolean;
   queued: () => QueuedMessage[];
   queuePaused: () => boolean;
@@ -766,14 +779,18 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const queuePaused = signal(true);
   let turnBlocked = false;
   let sendSeq = 0;
+  let cancelPreparingSend: (() => void) | null = null;
   function blockQueue() {
     turnBlocked = true;
     queuePaused.set(true);
   }
+  const historyStats = signal<SessionStats | null>(null);
   const chat = {
     status: signal("idle"),
     streaming: signal(false),
     preparing: signal(false),
+    restarting: signal(false),
+    compacting: signal(false),
     sending: signal(false),
     stopping: signal(false),
     error: signal(""),
@@ -790,7 +807,40 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
     lastSend: signal<{ seq: number; key: string } | null>(null),
+    stats: signal<SessionStats | null>(null),
   };
+
+  const sessionMetrics = computed<SessionMetricsSnapshot>(() => {
+    const merged = mergeSessionStats(historyStats(), chat.stats());
+    const activeModel = chat.model();
+    let resolvedModel = activeModel;
+    if (resolvedModel && !resolvedModel.contextWindow) {
+      const fromList = chat
+        .models()
+        .find((m) => m.provider === resolvedModel!.provider && m.id === resolvedModel!.id);
+      if (fromList?.contextWindow) resolvedModel = fromList;
+    } else if (!resolvedModel) {
+      const ses = selectedSession();
+      if (ses?.model) {
+        resolvedModel =
+          chat
+            .models()
+            .find(
+              (m) =>
+                (ses.provider ? m.provider === ses.provider : true) &&
+                (m.id === ses.model || m.name === ses.model),
+            ) ?? null;
+      }
+    }
+    const list = timeline();
+    let tlTurns = historyTurns().length;
+    let tlCalls = 0;
+    for (const msg of list) {
+      if (msg.kind === "user") tlTurns += 1;
+      else if (msg.kind === "assistant") tlCalls += 1;
+    }
+    return computeMetricsSnapshot(merged, resolvedModel, { turns: tlTurns, modelCalls: tlCalls });
+  });
 
   // ---------- panels ----------
   const drawerOpen = signal(true);
@@ -1084,6 +1134,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     historyHasMore.set(false);
     historyLoadingMore.set(false);
     historyTurns.set([]);
+    historyStats.set(null);
     historyError.set("");
   }
 
@@ -1134,6 +1185,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       historyStart.set(res.start);
       historyHasMore.set(res.hasMore);
       timeline.set(items);
+    }
+    if (res.stats) {
+      historyStats.set(res.stats);
     }
     historyStatus.set("ready");
     historyError.set("");
@@ -1201,6 +1255,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const busy = computed(
     () => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping() || chat.permission() !== null,
   );
+  const sendBlocked = () =>
+    chat.streaming() || chat.sending() || chat.stopping() || chat.permission() !== null;
   const sessionGroups = computed(() => groupSessionsByDate(sessions(), Date.now()));
   const filePanelOpen = computed(() => files.previewPath() !== null);
 
@@ -2740,6 +2796,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     } else if (!state.streaming && state.status !== "streaming") {
       setRetryState(null);
     }
+    if (state.stats) {
+      chat.stats.set(state.stats);
+    }
   }
 
   function normalizePathKey(path: string) {
@@ -2913,6 +2972,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   function detachEngine() {
     queuePaused.set(true);
     turnBlocked = false;
+    cancelPreparingSend = null;
     openSeq++;
     openPromise = null;
     openPromiseSeq = -1;
@@ -2945,6 +3005,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.permission.set(null);
     chat.permissionSending.set(false);
     chat.lastSend.set(null);
+    chat.stats.set(null);
     pendingSend = null;
     pendingToolNames.clear();
     clearNewSessionAdoptTimer();
@@ -4550,7 +4611,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   async function send(recalled?: string) {
-    if (chat.streaming() && !chat.stopping() && !chat.preparing() && !chat.permission()) {
+    if ((chat.streaming() || chat.sending()) && !chat.stopping() && !chat.permission()) {
       const original = recalled ?? draft();
       const text = original.trim();
       const attached = recalled === undefined ? images() : [];
@@ -4569,7 +4630,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   async function resumeQueue() {
     const item = queued()[0];
-    if (!item || busy()) return;
+    if (!item || sendBlocked()) return;
     queuePaused.set(true);
     await dispatchMessage(item);
   }
@@ -4592,7 +4653,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       showToast("项目目录不存在，无法发送消息", "danger");
       return;
     }
-    if (busy()) return;
+    if (sendBlocked()) return;
     if (view() === "session" && historyStatus() === "loading") {
       showToast("会话历史正在加载，请稍后再发送", "info");
       return;
@@ -4658,29 +4719,60 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     // attachEngine 可能同步开启新一代挂载，必须在调用后、await 前记录它。
     const opening = attachEngine(projectId, targetFile, targetAcp, selectedHistoryLoadedAt);
     const seq = openSeq;
+    let cancelled = false;
+    const clearPendingBubble = () => {
+      if (compactMatch) return;
+      if (pendingSend === attempt) pendingSend = null;
+      if (chat.lastSend()?.key === localId) chat.lastSend.set(null);
+      timeline.set(timeline().filter((m) => m.id !== localId));
+    };
     const restore = () => {
       if (attempt.confirmed) return;
+      if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
       if (item) drafts.requeue(attempt.owner, item);
       else drafts.restore(attempt.owner, original, attached);
       if (seq !== openSeq) return;
       blockQueue();
       chat.sending.set(false);
-      if (!compactMatch) {
-        pendingSend = null;
-        if (chat.lastSend()?.key === localId) chat.lastSend.set(null);
-        timeline.set(timeline().filter((m) => m.id !== localId));
-      }
+      clearPendingBubble();
     };
-    if (!(await opening) || seq !== openSeq || chat.stopping() || chat.streaming()) {
+    const cancelSend = () => {
+      if (cancelled || attempt.confirmed) return;
+      cancelled = true;
+      restore();
+    };
+    cancelPreparingSend = cancelSend;
+    const opened = await opening;
+    if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
+    if (cancelled) return;
+    if (!opened || seq !== openSeq || chat.stopping()) {
+      restore();
+      return;
+    }
+    if (chat.streaming()) {
+      if (!compactMatch && !text.startsWith("/") && !chat.permission()) {
+        chat.sending.set(false);
+        clearPendingBubble();
+        if (item) drafts.requeue(attempt.owner, item);
+        else {
+          if (!queued().length) queuePaused.set(turnBlocked);
+          drafts.enqueue(original, attached);
+        }
+        showToast("当前会话正在回复，消息已加入排队", "info");
+        return;
+      }
       restore();
       return;
     }
     try {
       if (compactMatch) {
-        await api.chatCompact(compactMatch[1]?.trim() || undefined);
+        const res = await api.chatCompact(compactMatch[1]?.trim() || undefined);
         if (seq === openSeq) {
+          if (res.state) applyChatState(res.state);
           chat.sending.set(false);
           showToast("上下文压缩已完成", "success");
+          void reloadSelectedHistory();
+          if (!queuePaused() && queued().length) void resumeQueue();
         }
       } else {
         const error = attached.length && imageError();
@@ -4751,6 +4843,154 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  function canRestartAgent(session?: Session | null): boolean {
+    const target = session !== undefined ? session : view() === "session" ? selectedSession() : null;
+    if (target) {
+      if (target.backend === "dsh") return false;
+      if (target.backend === "acp" && !target.acpResumable) return false;
+      return true;
+    }
+    return view() === "new" && !!selectedProjectId();
+  }
+
+  async function restartAgent(session?: Session | null): Promise<boolean> {
+    if (chat.restarting()) return false;
+    const explicit = session !== undefined ? session : null;
+    const isCurrentSession =
+      (!explicit && (view() === "session" || view() === "new")) ||
+      (!!explicit && view() === "session" && selectedSessionId() === explicit.id);
+
+    if (!isCurrentSession && explicit) {
+      if (!canRestartAgent(explicit)) {
+        showToast("该会话为只读归档，不支持重启 Agent", "info");
+        return false;
+      }
+      const runtime = runtimeForSession(explicit.id);
+      if (runtime?.streaming) {
+        await api.chatAbort(runtime.runtimeId).catch(() => undefined);
+      }
+      await closeSessionRuntime(explicit);
+      clearSessionStatus(explicit.id);
+      try {
+        const isAcp = explicit.backend === "acp";
+        await api.chatOpen(explicit.projectId, isAcp ? undefined : explicit.filePath || undefined, isAcp
+          ? {
+              backend: "acp",
+              sessionId: explicit.id,
+              ...(explicit.acpToolId ? { acpToolId: explicit.acpToolId } : {}),
+            }
+          : { backend: "pi" });
+        await refreshRuntimes();
+        showToast("已重启 Agent", "success");
+        return true;
+      } catch (e) {
+        markSessionFailed(explicit.id);
+        await refreshRuntimes();
+        showToast(`重启 Agent 失败：${errorMessage(e)}`, "danger");
+        return false;
+      }
+    }
+
+    const active = view() === "session" ? selectedSession() : null;
+    const projectId = active?.projectId ?? selectedProjectId();
+    if (!projectId) {
+      showToast("请先选择项目或会话", "info");
+      return false;
+    }
+    if (active && !canRestartAgent(active)) {
+      showToast("该会话为只读归档，不支持重启 Agent", "info");
+      return false;
+    }
+
+    const prevModel = chat.model();
+    const prevThinking = chat.thinkingLevel();
+    const prevHistoryLoadedAt = selectedHistoryLoadedAt;
+    chat.restarting.set(true);
+    try {
+      if (chat.streaming() || chat.sending()) {
+        const targetRuntime = chat.runtimeId() ?? undefined;
+        await (targetRuntime !== undefined ? api.chatAbort(targetRuntime) : api.chatAbort()).catch(() => undefined);
+      }
+      if (active) {
+        await closeSessionRuntime(active);
+      } else if (chat.runtimeId() !== null) {
+        await api.chatClose({ runtimeId: chat.runtimeId()! }).catch(() => undefined);
+      } else if (chat.engineId() !== null) {
+        await api.chatClose().catch(() => undefined);
+      }
+      detachEngine();
+      selectedHistoryLoadedAt = prevHistoryLoadedAt;
+      if (prevModel) {
+        chat.model.set(prevModel);
+        pendingModelSelection = { provider: prevModel.provider, modelId: prevModel.id };
+      }
+      if (prevThinking) {
+        chat.thinkingLevel.set(prevThinking);
+        pendingThinkingSelection = prevThinking;
+      }
+      if (active) {
+        clearSessionStatus(active.id);
+      } else {
+        newSessionCompleted.set(false);
+      }
+      const isAcp = active?.backend === "acp";
+      const ok = await attachEngine(
+        projectId,
+        active && !isAcp ? active.filePath || null : null,
+        isAcp ? active : null,
+        active ? prevHistoryLoadedAt : undefined,
+      );
+      await refreshRuntimes();
+      if (ok) {
+        showToast("已重启 Agent", "success");
+      } else {
+        showToast(`重启 Agent 失败：${chat.error() || "引擎未能启动"}`, "danger");
+      }
+      return ok;
+    } catch (e) {
+      showToast(`重启 Agent 失败：${errorMessage(e)}`, "danger");
+      return false;
+    } finally {
+      chat.restarting.set(false);
+    }
+  }
+
+  async function compactContext(customInstructions?: string): Promise<boolean> {
+    if (chat.compacting() || chat.streaming() || chat.sending()) return false;
+    const active = view() === "session" ? selectedSession() : null;
+    const projectId = active?.projectId ?? selectedProjectId();
+    if (!projectId) return false;
+    if (active && !canRestartAgent(active)) {
+      showToast("该会话为只读归档，无法压缩上下文", "info");
+      return false;
+    }
+    const seq = openSeq;
+    chat.compacting.set(true);
+    try {
+      if (chat.engineId() === null || chat.status() === "idle" || chat.status() === "error") {
+        const isAcp = active?.backend === "acp";
+        const ok = await attachEngine(
+          projectId,
+          active && !isAcp ? active.filePath || null : null,
+          isAcp ? active : null,
+          active ? selectedHistoryLoadedAt : undefined,
+        );
+        if (!ok || seq !== openSeq) return false;
+      }
+      const res = await api.chatCompact(customInstructions?.trim() || undefined);
+      if (seq !== openSeq) return false;
+      if (res.state) applyChatState(res.state);
+      showToast("上下文压缩已完成", "success");
+      void reloadSelectedHistory();
+      return true;
+    } catch (e) {
+      if (seq === openSeq) showToast(`压缩上下文失败：${errorMessage(e)}`, "danger");
+      return false;
+    } finally {
+      chat.compacting.set(false);
+    }
+  }
+
   async function closeAgent(session: Session): Promise<void> {
     if (!hasLiveAgent(session.id)) return;
     const seq = openSeq;
@@ -4765,6 +5005,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   async function stop() {
+    if (chat.preparing() && chat.sending() && cancelPreparingSend) {
+      cancelPreparingSend();
+      return;
+    }
     if (chat.preparing() || chat.stopping() || chat.engineId() === null) return;
     const seq = openSeq;
     blockQueue();
@@ -5219,8 +5463,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     sessionIndicator,
     activeViewIndicator,
     hasLiveAgent,
+    canRestartAgent,
     stopSession,
     closeAgent,
+    restartAgent,
+    compactContext,
     addLocalProject,
     removeProjectById,
     projectDialog,
@@ -5291,6 +5538,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     beginImageRead: drafts.beginImageRead,
     imageError,
     chat,
+    sessionMetrics,
     busy,
     queued,
     queuePaused,

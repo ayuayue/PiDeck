@@ -111,12 +111,19 @@ fn normalize_local_model(provider: &str, item: &Value) -> Option<Value> {
         .get("input")
         .and_then(Value::as_array)
         .map(|inputs| inputs.iter().any(|v| v.as_str() == Some("image")));
+    let context_window = obj
+        .get("contextWindow")
+        .or_else(|| obj.get("context_window"))
+        .or_else(|| obj.get("maxContextTokens"))
+        .and_then(Value::as_u64)
+        .filter(|&n| n > 0);
     Some(json!({
         "provider": prov,
         "id": id,
         "name": name,
         "reasoning": reasoning,
         "supportsImages": supports_images,
+        "contextWindow": context_window,
     }))
 }
 

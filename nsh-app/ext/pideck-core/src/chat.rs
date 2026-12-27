@@ -379,6 +379,7 @@ fn normalize_event(msg: &Value) -> Option<Value> {
                 "blocks": normalize_blocks(message),
                 "stopReason": message.get("stopReason").cloned().unwrap_or(Value::Null),
                 "errorMessage": message.get("errorMessage").cloned().unwrap_or(Value::Null),
+                "usage": message.get("usage").cloned().unwrap_or(Value::Null),
             }))
         }
         "tool_execution_start" => {
@@ -429,7 +430,7 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             "finalError": msg.get("finalError").and_then(Value::as_str).unwrap_or_default(),
         })),
         "compaction_start" => Some(json!({ "kind": "notice", "tone": "muted", "text": "正在压缩上下文…" })),
-        "compaction_end" => Some(json!({ "kind": "notice", "tone": "muted", "text": "上下文压缩完成" })),
+        "compaction_end" => Some(json!({ "kind": "notice", "tone": "muted", "text": "上下文压缩完成", "compacted": true })),
         "thinking_level_changed" => Some(json!({
             "kind": "thinking_changed",
             "level": msg.get("level").and_then(Value::as_str).unwrap_or_default(),
@@ -877,6 +878,366 @@ impl LiveTurn {
     }
 }
 
+#[derive(Default)]
+struct LiveStats {
+    turns: usize,
+    model_calls: usize,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    cache_read: Option<u64>,
+    cache_write: Option<u64>,
+    cache_total: Option<u64>,
+    total_tokens: Option<u64>,
+    request_tokens: Option<u64>,
+    context_tokens: Option<u64>,
+    context_window: Option<u64>,
+    context_percent: Option<f64>,
+    context_message_tokens: Option<u64>,
+    cache_hit_percent: Option<f64>,
+    cache_hit_average_percent: Option<f64>,
+    cache_hit_sample_count: usize,
+    cache_hit_sum: f64,
+    cost: Option<f64>,
+    ttft_ms: Option<f64>,
+    total_ms: Option<f64>,
+    tps: Option<f64>,
+    end_to_end_tps: Option<f64>,
+    session_tps: Option<f64>,
+    turn_started_at: Option<f64>,
+    first_token_at: Option<f64>,
+    session_output_tokens: u64,
+    session_stream_ms: f64,
+}
+
+impl LiveStats {
+    fn recompute_context_percent(&mut self) {
+        if let (Some(used), Some(window)) = (self.context_tokens, self.context_window) {
+            if window > 0 {
+                self.context_percent = Some(((used as f64) / (window as f64) * 100.0).clamp(0.0, 100.0));
+            }
+        }
+    }
+
+    fn set_context_window_from_model(&mut self, model: Option<&Value>) {
+        if let Some(win) = model
+            .and_then(|m| m.get("contextWindow"))
+            .and_then(Value::as_u64)
+            .filter(|&w| w > 0)
+        {
+            self.context_window = Some(win);
+            self.recompute_context_percent();
+        }
+    }
+
+    fn on_user_send(&mut self) {
+        self.turns += 1;
+        self.turn_started_at = Some(now_ms());
+        self.first_token_at = None;
+    }
+
+    fn on_turn_start(&mut self) {
+        if self.turn_started_at.is_none() {
+            self.turn_started_at = Some(now_ms());
+        }
+        self.first_token_at = None;
+    }
+
+    fn on_first_token(&mut self) {
+        if self.turn_started_at.is_some() && self.first_token_at.is_none() {
+            self.first_token_at = Some(now_ms());
+        }
+    }
+
+    fn on_assistant_end(&mut self, event: &Value, model: Option<&Value>) {
+        self.set_context_window_from_model(model);
+        let now = now_ms();
+        let started = self.turn_started_at.take();
+        let first_tok = self.first_token_at.take();
+        let stop_reason = event.get("stopReason").and_then(Value::as_str).unwrap_or_default();
+        let aborted_or_error = matches!(stop_reason, "aborted" | "error");
+        let mut reply_output: Option<u64> = None;
+
+        if let Some(usage_val) = event.get("usage").filter(|v| v.is_object()) {
+            if let Some(sample) = crate::history::extract_usage_sample(usage_val) {
+                self.model_calls += 1;
+                if let Some(n) = sample.input {
+                    self.input_tokens = Some(self.input_tokens.unwrap_or(0).saturating_add(n));
+                }
+                if let Some(n) = sample.output {
+                    reply_output = Some(n);
+                    self.output_tokens = Some(self.output_tokens.unwrap_or(0).saturating_add(n));
+                }
+                if let Some(n) = sample.cache_read {
+                    self.cache_read = Some(self.cache_read.unwrap_or(0).saturating_add(n));
+                }
+                if let Some(n) = sample.cache_write {
+                    self.cache_write = Some(self.cache_write.unwrap_or(0).saturating_add(n));
+                }
+                if self.cache_read.is_some() || self.cache_write.is_some() {
+                    self.cache_total = Some(self.cache_read.unwrap_or(0).saturating_add(self.cache_write.unwrap_or(0)));
+                }
+                if self.input_tokens.is_some()
+                    || self.output_tokens.is_some()
+                    || self.cache_read.is_some()
+                    || self.cache_write.is_some()
+                {
+                    self.total_tokens = Some(
+                        self.input_tokens
+                            .unwrap_or(0)
+                            .saturating_add(self.output_tokens.unwrap_or(0))
+                            .saturating_add(self.cache_read.unwrap_or(0))
+                            .saturating_add(self.cache_write.unwrap_or(0)),
+                    );
+                }
+                if let Some(c) = sample.cost {
+                    self.cost = Some(self.cost.unwrap_or(0.0) + c);
+                }
+                let prompt = sample
+                    .input
+                    .unwrap_or(0)
+                    .saturating_add(sample.cache_read.unwrap_or(0))
+                    .saturating_add(sample.cache_write.unwrap_or(0));
+                if prompt > 0 {
+                    let hit = ((sample.cache_read.unwrap_or(0) as f64) / (prompt as f64) * 100.0).clamp(0.0, 100.0);
+                    self.cache_hit_percent = Some(hit);
+                    self.cache_hit_sum += hit;
+                    self.cache_hit_sample_count += 1;
+                    self.cache_hit_average_percent =
+                        Some((self.cache_hit_sum / (self.cache_hit_sample_count as f64)).clamp(0.0, 100.0));
+                    if !aborted_or_error {
+                        self.request_tokens = Some(prompt);
+                        self.context_tokens = Some(prompt);
+                        self.recompute_context_percent();
+                    }
+                }
+            }
+        }
+
+        if let Some(start) = started {
+            let total_ms = (now - start).max(0.0);
+            if total_ms > 0.0 {
+                self.total_ms = Some(total_ms);
+            }
+            if let Some(ft) = first_tok {
+                let ttft = (ft - start).max(0.0);
+                self.ttft_ms = Some(ttft);
+                if let Some(out) = reply_output.filter(|&n| n > 0) {
+                    let stream_ms = (now - ft).max(1.0);
+                    self.tps = Some((out as f64) / (stream_ms / 1000.0));
+                    self.session_output_tokens = self.session_output_tokens.saturating_add(out);
+                    self.session_stream_ms += stream_ms;
+                    if self.session_stream_ms > 0.0 {
+                        self.session_tps = Some((self.session_output_tokens as f64) / (self.session_stream_ms / 1000.0));
+                    }
+                }
+            }
+            if let Some(out) = reply_output.filter(|&n| n > 0) {
+                if total_ms > 0.0 {
+                    self.end_to_end_tps = Some((out as f64) / (total_ms / 1000.0));
+                }
+            }
+        }
+    }
+
+    fn apply_file_stats(&mut self, file_stats: &Value) {
+        if let Some(t) = file_stats.get("turns").and_then(Value::as_u64) {
+            self.turns = self.turns.max(t as usize);
+        }
+        if let Some(c) = file_stats.get("modelCalls").and_then(Value::as_u64) {
+            self.model_calls = self.model_calls.max(c as usize);
+        }
+        if let Some(v) = file_stats.get("inputTokens").and_then(Value::as_u64) {
+            self.input_tokens = Some(v);
+        }
+        if let Some(v) = file_stats.get("outputTokens").and_then(Value::as_u64) {
+            self.output_tokens = Some(v);
+        }
+        if let Some(v) = file_stats.get("cacheRead").and_then(Value::as_u64) {
+            self.cache_read = Some(v);
+        }
+        if let Some(v) = file_stats.get("cacheWrite").and_then(Value::as_u64) {
+            self.cache_write = Some(v);
+        }
+        if let Some(v) = file_stats.get("cacheTotal").and_then(Value::as_u64) {
+            self.cache_total = Some(v);
+        }
+        if let Some(v) = file_stats.get("totalTokens").and_then(Value::as_u64) {
+            self.total_tokens = Some(v);
+        }
+        if let Some(v) = file_stats.get("requestTokens").and_then(Value::as_u64) {
+            self.request_tokens = Some(v);
+        }
+        if let Some(v) = file_stats.get("contextTokens").and_then(Value::as_u64) {
+            self.context_tokens = Some(v);
+        }
+        if let Some(v) = file_stats.get("contextMessageTokens").and_then(Value::as_u64) {
+            self.context_message_tokens = Some(v);
+        }
+        if let Some(v) = file_stats.get("cacheHitPercent").and_then(Value::as_f64) {
+            self.cache_hit_percent = Some(v);
+        }
+        if let Some(v) = file_stats.get("cacheHitAveragePercent").and_then(Value::as_f64) {
+            self.cache_hit_average_percent = Some(v);
+        }
+        if let Some(n) = file_stats.get("cacheHitSampleCount").and_then(Value::as_u64) {
+            self.cache_hit_sample_count = n as usize;
+            if let Some(avg) = self.cache_hit_average_percent {
+                self.cache_hit_sum = avg * (n as f64);
+            }
+        }
+        if let Some(v) = file_stats.get("cost").and_then(Value::as_f64) {
+            self.cost = Some(v);
+        }
+        self.recompute_context_percent();
+    }
+
+    fn apply_rpc_stats(&mut self, stats: &Value, model: Option<&Value>) {
+        self.set_context_window_from_model(model);
+        let Some(obj) = stats.as_object() else { return };
+        if let Some(u) = obj.get("userMessages").and_then(Value::as_u64) {
+            self.turns = u as usize;
+        }
+        if let Some(a) = obj.get("assistantMessages").and_then(Value::as_u64) {
+            self.model_calls = a as usize;
+        }
+        let tokens = obj.get("tokens").and_then(Value::as_object);
+        let usage = obj.get("usage").and_then(Value::as_object);
+        let token_cache = tokens.and_then(|t| t.get("cache")).and_then(Value::as_object);
+        let pick_u = |vals: &[Option<&Value>]| -> Option<u64> {
+            for cand in vals {
+                if let Some(v) = cand {
+                    if let Some(n) = v.as_u64() {
+                        return Some(n);
+                    }
+                    if let Some(f) = v.as_f64() {
+                        if f.is_finite() && f >= 0.0 {
+                            return Some(f.round() as u64);
+                        }
+                    }
+                }
+            }
+            None
+        };
+        if let Some(v) = pick_u(&[
+            tokens.and_then(|t| t.get("input")),
+            tokens.and_then(|t| t.get("inputTokens")),
+            tokens.and_then(|t| t.get("prompt")),
+            obj.get("inputTokens"),
+            usage.and_then(|u| u.get("input")),
+        ]) {
+            self.input_tokens = Some(v);
+        }
+        if let Some(v) = pick_u(&[
+            tokens.and_then(|t| t.get("output")),
+            tokens.and_then(|t| t.get("outputTokens")),
+            tokens.and_then(|t| t.get("completion")),
+            obj.get("outputTokens"),
+            usage.and_then(|u| u.get("output")),
+        ]) {
+            self.output_tokens = Some(v);
+        }
+        if let Some(v) = pick_u(&[
+            tokens.and_then(|t| t.get("cacheRead")),
+            token_cache.and_then(|c| c.get("read")),
+            obj.get("cacheRead"),
+            usage.and_then(|u| u.get("cacheRead")),
+        ]) {
+            self.cache_read = Some(v);
+        }
+        if let Some(v) = pick_u(&[
+            tokens.and_then(|t| t.get("cacheWrite")),
+            token_cache.and_then(|c| c.get("write")),
+            obj.get("cacheWrite"),
+            usage.and_then(|u| u.get("cacheWrite")),
+        ]) {
+            self.cache_write = Some(v);
+        }
+        if self.cache_read.is_some() || self.cache_write.is_some() {
+            self.cache_total = Some(self.cache_read.unwrap_or(0).saturating_add(self.cache_write.unwrap_or(0)));
+        }
+        if let Some(v) = pick_u(&[
+            tokens.and_then(|t| t.get("total")),
+            tokens.and_then(|t| t.get("totalTokens")),
+            obj.get("totalTokens"),
+        ]) {
+            self.total_tokens = Some(v);
+        } else if self.input_tokens.is_some()
+            || self.output_tokens.is_some()
+            || self.cache_read.is_some()
+            || self.cache_write.is_some()
+        {
+            self.total_tokens = Some(
+                self.input_tokens
+                    .unwrap_or(0)
+                    .saturating_add(self.output_tokens.unwrap_or(0))
+                    .saturating_add(self.cache_read.unwrap_or(0))
+                    .saturating_add(self.cache_write.unwrap_or(0)),
+            );
+        }
+        if let Some(cost_val) = obj.get("cost") {
+            let c = match cost_val {
+                Value::Object(m) => m.get("total").and_then(Value::as_f64),
+                other => other.as_f64(),
+            };
+            if let Some(c) = c.filter(|v| v.is_finite() && *v >= 0.0) {
+                self.cost = Some(c);
+            }
+        }
+        if let Some(ctx) = obj.get("contextUsage").and_then(Value::as_object) {
+            if let Some(tok) = pick_u(&[ctx.get("tokens")]) {
+                self.context_tokens = Some(tok);
+                if self.request_tokens.is_none() && tok > 0 {
+                    self.request_tokens = Some(tok);
+                }
+            }
+            if let Some(win) = pick_u(&[ctx.get("contextWindow")]).filter(|&w| w > 0) {
+                self.context_window = Some(win);
+            }
+            if let Some(pct) = ctx.get("percent").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                self.context_percent = Some(pct.clamp(0.0, 100.0));
+            } else {
+                self.recompute_context_percent();
+            }
+        }
+        let direct_hit = tokens
+            .and_then(|t| t.get("cacheHitPercent"))
+            .and_then(Value::as_f64)
+            .or_else(|| tokens.and_then(|t| t.get("cacheHitRate")).and_then(Value::as_f64).map(|r| r * 100.0))
+            .or_else(|| obj.get("cacheHitPercent").and_then(Value::as_f64))
+            .or_else(|| obj.get("cacheHitRate").and_then(Value::as_f64).map(|r| r * 100.0));
+        if let Some(hit) = direct_hit.filter(|v| v.is_finite()) {
+            self.cache_hit_percent = Some(hit.clamp(0.0, 100.0));
+        }
+    }
+
+    fn to_json(&self) -> Value {
+        json!({
+            "turns": self.turns,
+            "modelCalls": self.model_calls,
+            "inputTokens": self.input_tokens,
+            "outputTokens": self.output_tokens,
+            "cacheRead": self.cache_read,
+            "cacheWrite": self.cache_write,
+            "cacheTotal": self.cache_total,
+            "totalTokens": self.total_tokens,
+            "requestTokens": self.request_tokens,
+            "contextTokens": self.context_tokens,
+            "contextWindow": self.context_window,
+            "contextPercent": self.context_percent,
+            "contextMessageTokens": self.context_message_tokens,
+            "cacheHitPercent": self.cache_hit_percent,
+            "cacheHitAveragePercent": self.cache_hit_average_percent,
+            "cacheHitSampleCount": self.cache_hit_sample_count,
+            "cost": self.cost,
+            "ttftMs": self.ttft_ms,
+            "totalMs": self.total_ms,
+            "tps": self.tps,
+            "endToEndTps": self.end_to_end_tps,
+            "sessionTps": self.session_tps,
+        })
+    }
+}
+
 struct SharedState {
     cursor: u64,
     events: VecDeque<Value>,
@@ -890,6 +1251,7 @@ struct SharedState {
     retry: Option<Value>,
     updated_at: f64,
     live_turn: LiveTurn,
+    stats: LiveStats,
 }
 
 impl SharedState {
@@ -907,6 +1269,7 @@ impl SharedState {
             retry: None,
             updated_at: now_ms(),
             live_turn: LiveTurn::new(),
+            stats: LiveStats::default(),
         }
     }
 
@@ -916,6 +1279,7 @@ impl SharedState {
                 self.streaming = true;
                 self.status = "streaming".to_owned();
                 self.error = None;
+                self.stats.on_turn_start();
                 if let Some(retry) = self.retry.as_mut().and_then(Value::as_object_mut) {
                     retry.insert("inFlight".to_owned(), json!(true));
                 }
@@ -930,10 +1294,11 @@ impl SharedState {
                 self.streaming = true;
                 self.status = "streaming".to_owned();
             }
+            Some("text_delta") | Some("thinking_delta") | Some("toolcall_start") => {
+                self.retry = None;
+                self.stats.on_first_token();
+            }
             Some("retry_end")
-            | Some("text_delta")
-            | Some("thinking_delta")
-            | Some("toolcall_start")
             | Some("toolcall")
             | Some("tool_start")
             | Some("tool_update")
@@ -943,6 +1308,14 @@ impl SharedState {
             Some("assistant_end") => {
                 if event.get("stopReason").and_then(Value::as_str) != Some("error") {
                     self.retry = None;
+                }
+                let model = self.model.clone();
+                self.stats.on_assistant_end(&event, model.as_ref());
+            }
+            Some("notice") => {
+                if event.get("compacted").and_then(Value::as_bool) == Some(true) {
+                    self.stats.context_tokens = None;
+                    self.stats.context_percent = None;
                 }
             }
             Some("thinking_changed") => {
@@ -974,6 +1347,7 @@ impl SharedState {
             "thinkingLevel": self.thinking_level,
             "retry": self.retry,
             "updatedAt": self.updated_at,
+            "stats": self.stats.to_json(),
         })
     }
 }
@@ -1276,6 +1650,8 @@ fn spawn_engine(
         s.session_file = state.get("sessionFile").and_then(Value::as_str).map(str::to_owned);
         s.session_id = state.get("sessionId").and_then(Value::as_str).map(str::to_owned);
         s.model = normalize_model(state.get("model"));
+        let model_copy = s.model.clone();
+        s.stats.set_context_window_from_model(model_copy.as_ref());
         s.thinking_level = state.get("thinkingLevel").and_then(Value::as_str).map(str::to_owned);
         let streaming = state.get("isStreaming").and_then(Value::as_bool).unwrap_or(false);
         s.streaming = streaming;
@@ -1283,10 +1659,35 @@ fn spawn_engine(
         s.updated_at = now_ms();
     }
 
+    refresh_engine_stats(&engine);
+
     let mut engine = engine;
     engine.models = models;
     engine.commands = commands;
     Ok(engine)
+}
+
+fn refresh_engine_stats(engine: &Engine) {
+    let rpc_stats = engine
+        .request(json!({ "type": "get_session_stats" }), Duration::from_secs(6))
+        .ok();
+    let (session_file, model) = {
+        let s = engine.shared.lock().unwrap();
+        (s.session_file.clone(), s.model.clone())
+    };
+    let file_stats = session_file
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .and_then(crate::history::read_session_stats);
+    let mut s = engine.shared.lock().unwrap();
+    if let Some(fs) = file_stats.as_ref() {
+        s.stats.apply_file_stats(fs);
+    }
+    if let Some(rs) = rpc_stats.as_ref() {
+        s.stats.apply_rpc_stats(rs, model.as_ref());
+    } else {
+        s.stats.set_context_window_from_model(model.as_ref());
+    }
 }
 
 /// 轻量无会话探测 pi：获取权威可用模型列表与默认模型/思考档位。
@@ -1416,6 +1817,7 @@ fn normalize_model(value: Option<&Value>) -> Option<Value> {
         "name": model.get("name").and_then(Value::as_str).unwrap_or(id),
         "reasoning": model.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
         "supportsImages": model.get("input").and_then(Value::as_array).map(|inputs| inputs.iter().any(|v| v == "image")),
+        "contextWindow": model.get("contextWindow").or_else(|| model.get("context_window")).and_then(Value::as_u64).filter(|&n| n > 0),
     }))
 }
 
@@ -1735,6 +2137,7 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.streaming = true;
         shared.status = "streaming".to_owned();
         shared.live_turn.begin_user(&prompt_text, prompt_images);
+        shared.stats.on_user_send();
         shared.updated_at = now_ms();
     }
     match engine.request(prompt, Duration::from_secs(30)) {
@@ -1784,7 +2187,8 @@ pub fn compact(body: &Value) -> Result<Value, String> {
         command["customInstructions"] = json!(instructions);
     }
     let data = engine.request(command, Duration::from_secs(240))?;
-    Ok(json!({ "ok": true, "compaction": data }))
+    refresh_engine_stats(&engine);
+    Ok(json!({ "ok": true, "compaction": data, "state": engine.state_json() }))
 }
 
 pub fn set_model(body: &Value) -> Result<Value, String> {
@@ -1800,7 +2204,8 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
     let model = normalize_model(Some(&data)).or_else(|| Some(json!({ "provider": provider, "id": model_id, "name": model_id, "reasoning": false })));
     {
         let mut shared = engine.shared.lock().unwrap();
-        shared.model = model;
+        shared.model = model.clone();
+        shared.stats.set_context_window_from_model(model.as_ref());
         shared.updated_at = now_ms();
     }
     Ok(json!({ "ok": true, "state": engine.state_json() }))
@@ -1830,26 +2235,30 @@ pub fn sync(body: &Value) -> Result<Value, String> {
         return Ok(json!({ "state": idle_state() }));
     };
     let data = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
-    let mut shared = engine.shared.lock().unwrap();
-    if let Some(file) = data.get("sessionFile").and_then(Value::as_str) {
-        shared.session_file = Some(file.to_owned());
+    {
+        let mut shared = engine.shared.lock().unwrap();
+        if let Some(file) = data.get("sessionFile").and_then(Value::as_str) {
+            shared.session_file = Some(file.to_owned());
+        }
+        if let Some(id) = data.get("sessionId").and_then(Value::as_str) {
+            shared.session_id = Some(id.to_owned());
+        }
+        if let Some(model) = normalize_model(data.get("model")) {
+            shared.model = Some(model.clone());
+            shared.stats.set_context_window_from_model(Some(&model));
+        }
+        if let Some(level) = data.get("thinkingLevel").and_then(Value::as_str) {
+            shared.thinking_level = Some(level.to_owned());
+        }
+        let streaming = data.get("isStreaming").and_then(Value::as_bool).unwrap_or(shared.streaming);
+        shared.streaming = streaming;
+        if !streaming && shared.status == "streaming" {
+            shared.status = "ready".to_owned();
+        }
+        shared.updated_at = now_ms();
     }
-    if let Some(id) = data.get("sessionId").and_then(Value::as_str) {
-        shared.session_id = Some(id.to_owned());
-    }
-    if let Some(model) = normalize_model(data.get("model")) {
-        shared.model = Some(model);
-    }
-    if let Some(level) = data.get("thinkingLevel").and_then(Value::as_str) {
-        shared.thinking_level = Some(level.to_owned());
-    }
-    let streaming = data.get("isStreaming").and_then(Value::as_bool).unwrap_or(shared.streaming);
-    shared.streaming = streaming;
-    if !streaming && shared.status == "streaming" {
-        shared.status = "ready".to_owned();
-    }
-    shared.updated_at = now_ms();
-    Ok(json!({ "state": shared.to_json() }))
+    refresh_engine_stats(&engine);
+    Ok(json!({ "state": engine.state_json() }))
 }
 
 /// 关闭运行时：

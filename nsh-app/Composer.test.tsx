@@ -150,3 +150,25 @@ test("输入框渲染自定义打字机平滑光标与拖影层", async () => {
   expect(app.layout("id:composer-caret")).not.toBeNull();
   expect(app.layout("id:composer-caret-trail")).not.toBeNull();
 });
+
+test("Agent 启动期间输入即可直接发送，且在时间线展示启动等待提示并在就绪后自动发出", async () => {
+  const app = await open("./testing/PreparingSendPreview.tsx", { width: 820, height: 520, platform: "windows" });
+  await app.type(input, "不用等启动，先发出去");
+  await app.waitUntil(() => app.texts("id:preparing-flag").includes("prep:1"));
+  expect(app.shows("启动中…")).toBe(true);
+  expect(app.layout("label:发送消息")).not.toBeNull();
+
+  // 按 Enter 立即发送，不用等 Agent 启动完成
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("不用等启动，先发出去"));
+  expect(app.shows("正在启动 Agent，就绪后自动发送…")).toBe(true);
+  expect(app.shows("等待启动…")).toBe(true);
+  expect(app.layout("label:取消发送")).not.toBeNull();
+  expect(app.texts("id:sent-count")).toContain("sent:0");
+
+  // 启动完成后自动触发 chatSend，并切为常规思考态
+  await app.press("label:完成启动");
+  await app.waitUntil(() => app.texts("id:sent-count").includes("sent:1"));
+  expect(app.texts("id:preparing-flag")).toContain("prep:0");
+  expect(app.shows("正在思考…")).toBe(true);
+});

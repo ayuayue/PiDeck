@@ -251,15 +251,19 @@ export function Composer(props: {
   let disposed = false;
   cleanup(() => { disposed = true; });
   const ready = () => !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
-  const canQueue = () => wb.chat.streaming() && !wb.chat.stopping() && !wb.chat.preparing() && !wb.chat.permission();
+  const canQueue = () =>
+    (wb.chat.streaming() || wb.chat.sending()) && !wb.chat.stopping() && !wb.chat.permission();
+  const sendBlocked = () =>
+    wb.chat.streaming() || wb.chat.sending() || wb.chat.stopping() || wb.chat.permission() !== null;
   const submit = () => {
-    if (props.disabled || !ready() || (wb.busy() && !canQueue())) return;
+    if (props.disabled || !ready() || (sendBlocked() && !canQueue())) return;
     const recalled = recall() ? inputText() : undefined;
     recall.set(null);
     void wb.send(recalled);
   };
   const active = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.stopping();
   const preparing = () => wb.chat.preparing() && !active();
+  const waitingStartToSend = () => wb.chat.preparing() && wb.chat.sending() && !wb.chat.stopping();
   const modelName = () => wb.chat.model()?.name ?? "";
   const project = wb.selectedProject;
 
@@ -552,7 +556,7 @@ export function Composer(props: {
                 <Text style={{ fontSize: 12, color: p.graphite }}>
                   {wb.queuePaused() ? "排队已暂停" : "等待发送"} · {wb.queued().length}
                 </Text>
-                <If when={wb.queuePaused() && !wb.busy() && !props.disabled}>
+                <If when={wb.queuePaused() && !sendBlocked() && !props.disabled}>
                   {() => (
                     <View role="button" accessible accessibilityLabel="继续发送" onPress={() => void wb.resumeQueue()}>
                       <Text style={{ fontSize: 12, color: p.brand }}>继续发送</Text>
@@ -963,51 +967,61 @@ export function Composer(props: {
 
             {/* 发送 / 停止 */}
             <If
-              when={active() || preparing()}
+              when={active()}
               else={
-                <View
-                  role="button"
-                  accessible
-                  accessibilityLabel={ready() ? "发送消息" : "输入消息后可发送"}
-                  tooltip={tip(p, "发送（Enter）")}
-                  onPress={submit}
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 10,
-                    borderCurve: "continuous",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: ready() && !props.disabled ? p.brand : p.ash,
-                    transform: "scale(1)",
-                    ...SPRING_SOFT,
-                  }}
-                  hoverStyle={{
-                    backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashHover,
-                    transform: ready() && !props.disabled ? "scale(1.03)" : "scale(1)",
-                  }}
-                  activeStyle={{
-                    backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashActive,
-                    transform: "scale(0.96)",
-                  }}
-                >
-                  <Icon
-                    icon={ArrowUp}
-                    size={15}
-                    style={{ color: ready() && !props.disabled ? p.onBrand : p.mist }}
-                  />
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <If when={preparing()}>
+                    {() => (
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginRight: 2 }}>
+                        <Spinner p={p} size={12} color={p.graphite} />
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>启动中…</Text>
+                      </View>
+                    )}
+                  </If>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel={ready() ? "发送消息" : "输入消息后可发送"}
+                    tooltip={tip(p, preparing() ? "发送（Enter · 启动完成后自动发出）" : "发送（Enter）")}
+                    onPress={submit}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 10,
+                      borderCurve: "continuous",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: ready() && !props.disabled ? p.brand : p.ash,
+                      transform: "scale(1)",
+                      ...SPRING_SOFT,
+                    }}
+                    hoverStyle={{
+                      backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashHover,
+                      transform: ready() && !props.disabled ? "scale(1.03)" : "scale(1)",
+                    }}
+                    activeStyle={{
+                      backgroundColor: ready() && !props.disabled ? p.brandHover : p.ashActive,
+                      transform: "scale(0.96)",
+                    }}
+                  >
+                    <Icon
+                      icon={ArrowUp}
+                      size={15}
+                      style={{ color: ready() && !props.disabled ? p.onBrand : p.mist }}
+                    />
+                  </View>
                 </View>
               }
             >
               {() => (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <If when={preparing()}>
+                  <If when={waitingStartToSend()}>
                     {() => (
-                      <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>启动 pi…</Text>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginRight: 2 }}>
+                        <Spinner p={p} size={12} color={p.graphite} />
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>等待启动…</Text>
+                      </View>
                     )}
-                  </If>
-                  <If when={preparing()}>
-                    {() => <Spinner p={p} size={14} />}
                   </If>
                   <If when={canQueue() && !props.disabled && ready()}>
                     {() => (
@@ -1017,38 +1031,34 @@ export function Composer(props: {
                       </View>
                     )}
                   </If>
-                  <If when={!preparing()}>
-                    {() => (
-                      <View
-                        role="button"
-                        accessible
-                        accessibilityLabel="停止生成"
-                        tooltip={tip(p, "停止生成")}
-                        onPress={() => void wb.stop()}
-                        style={{
-                          width: 32,
-                          height: 32,
-                          borderRadius: 10,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          backgroundColor: wb.chat.stopping() ? p.ash : p.ink,
-                          opacity: wb.chat.stopping() ? 0.65 : 1,
-                          ...SPRING_SOFT,
-                        }}
-                        hoverStyle={{ backgroundColor: wb.chat.stopping() ? p.ash : p.slate }}
-                        activeStyle={{ backgroundColor: p.charcoal }}
-                      >
-                        <If
-                          when={wb.chat.stopping()}
-                          else={
-                            <Icon icon={Square} size={13} style={{ color: onAccent(p, scheme) }} />
-                          }
-                        >
-                          {() => <Spinner p={p} color={p.slate} size={13} />}
-                        </If>
-                      </View>
-                    )}
-                  </If>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel={waitingStartToSend() ? "取消发送" : "停止生成"}
+                    tooltip={tip(p, waitingStartToSend() ? "取消待发送消息" : "停止生成")}
+                    onPress={() => void wb.stop()}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 10,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: wb.chat.stopping() ? p.ash : p.ink,
+                      opacity: wb.chat.stopping() ? 0.65 : 1,
+                      ...SPRING_SOFT,
+                    }}
+                    hoverStyle={{ backgroundColor: wb.chat.stopping() ? p.ash : p.slate }}
+                    activeStyle={{ backgroundColor: p.charcoal }}
+                  >
+                    <If
+                      when={wb.chat.stopping()}
+                      else={
+                        <Icon icon={Square} size={13} style={{ color: onAccent(p, scheme) }} />
+                      }
+                    >
+                      {() => <Spinner p={p} color={p.slate} size={13} />}
+                    </If>
+                  </View>
                 </View>
               )}
             </If>
