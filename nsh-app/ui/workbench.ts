@@ -734,6 +734,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const pinnedSessionTabIds = signal<string[]>([]);
   const newSessionMode = signal(false);
   const liveSessionId = signal<string | null>(null);
+  const sessionById = (id: string): Session | null =>
+    sessions().find((s) => s.id === id) ?? knownSessions()[id] ?? null;
+  const selectedSession = computed(() => {
+    const id = selectedSessionId();
+    return id ? sessionById(id) : null;
+  });
 
   // ---------- chat ----------
   const runtimes = signal<ChatRuntime[]>([]);
@@ -1171,12 +1177,6 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const chatProject = computed(() => {
     const id = chatProjectId();
     return projects().find((p) => p.id === id) ?? projects().find((p) => p.kind === "chat") ?? null;
-  });
-  const sessionById = (id: string): Session | null =>
-    sessions().find((s) => s.id === id) ?? knownSessions()[id] ?? null;
-  const selectedSession = computed(() => {
-    const id = selectedSessionId();
-    return id ? sessionById(id) : null;
   });
   const sessionTabEntries = computed(() =>
     buildSessionTabEntries(sessionTabIds(), pinnedSessionTabIds(), (id) => sessionById(id)?.projectId),
