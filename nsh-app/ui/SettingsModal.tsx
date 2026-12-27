@@ -351,6 +351,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const acp = () => data()?.acp;
   const tools = () => acp()?.tools ?? [];
   const enabledTools = () => tools().filter((tool) => tool.enabled);
+  const defaultAcpTool = () => tools().find((tool) => tool.id === prefs()?.defaultAcpToolId) ?? enabledTools()[0];
   const presets = () => data()?.presets?.presets ?? [];
 
   function flash(text: string, tone: "success" | "danger" | "info" = "success") {
@@ -965,43 +966,18 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <Row p={p} title="启用 ACP 协议支持" desc="开启后可在顶部“聊天后端”选择 ACP，并在新建会话时自动拉起默认工具。">
                       <Toggle p={p} checked={!!prefs()?.acpEnabled} onChange={toggleAcp} disabled={busy() === "acpEnabled"} label="启用 ACP 协议支持" />
                     </Row>
-                    <Row p={p} title="默认 ACP 工具" desc={enabledTools().length === 0 ? "尚未添加可用工具，请先到“ACP 工具”添加预设或自定义 CLI。" : "使用 ACP 后端新建会话时默认拉起的工具。"}>
-                      <If
-                        when={enabledTools().length > 0}
-                        else={<Btn p={p} label="前往 ACP 工具" small onPress={() => wb.settingsCategory.set("acp")} />}
-                      >
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5, justifyContent: "flex-end", maxWidth: 340 }}>
-                          {enabledTools().map((tool) => {
-                            const active = () => prefs()?.defaultAcpToolId === tool.id;
-                            return (
-                              <View
-                                role="button"
-                                focusable
-                                accessible
-                                accessibilityLabel={`设为默认工具 ${tool.name}`}
-                                onPress={() => selectDefaultTool(tool.id)}
-                                style={{
-                                  paddingHorizontal: 8,
-                                  paddingVertical: 4,
-                                  borderRadius: 6,
-                                  borderWidth: 1,
-                                  borderColor: active() ? p.accentBorder : p.hairline,
-                                  backgroundColor: active() ? p.accentSoft : p.paper,
-                                  flexDirection: "row",
-                                  alignItems: "center",
-                                  gap: 4,
-                                }}
-                                hoverStyle={{ borderColor: p.hairlineBold }}
-                              >
-                                <If when={active()}>
-                                  <Icon icon={Check} size={11} style={{ color: p.ink }} />
-                                </If>
-                                <Text style={{ fontSize: 11.5, lineHeight: 15, color: active() ? p.inkStrong : p.charcoal }}>{tool.name}</Text>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      </If>
+                    <Row p={p} title="默认 ACP 工具" desc={defaultAcpTool() ? "使用 ACP 后端新建会话时拉起这一个。换工具在「ACP 工具」里设为默认。" : "尚未设定。在「ACP 工具」里添加并启用后，把其中一个设为默认。"}>
+                      <Btn
+                        p={p}
+                        label={defaultAcpTool()?.name ?? "前往 ACP 工具"}
+                        icon={defaultAcpTool() ? Check : undefined}
+                        small
+                        accessibilityLabel={defaultAcpTool() ? `默认 ACP 工具 ${defaultAcpTool()?.name}` : "前往 ACP 工具"}
+                        onPress={() => {
+                          acpTab.set("tools");
+                          wb.settingsCategory.set("acp");
+                        }}
+                      />
                     </Row>
                   </Card>
                   <If when={!!prefs()?.defaultAcpToolId && tools().some((tool) => tool.id === prefs()?.defaultAcpToolId && tool.status === "missing")}>

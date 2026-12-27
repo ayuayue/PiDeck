@@ -141,7 +141,7 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
     await d.tap("已添加的 ACP 工具");
     await d.waitText("首次启动自动下载");
     await d.tap("设置分类 通用");
-    await d.waitLabel("设为默认工具 Claude Agent");
+    await d.waitLabel("默认 ACP 工具 Claude Agent");
     await d.tap("默认使用 ACP 后端");
     await d.waitIncludes("默认聊天后端已切换为 ACP");
     // 停用 ACP 时后端自动回退到 pi，并保持已有工具配置。
