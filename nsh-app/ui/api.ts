@@ -531,8 +531,8 @@ export interface DetectedEditor {
 }
 
 export interface OpenInEditorInput {
-  targetPath: string;
-  editorId?: string;
+  path: string;
+  editorId: string;
   line?: number;
   column?: number;
 }
@@ -782,9 +782,9 @@ export interface PideckApi {
     sessions: Array<{ sessionId: string; cwd: string; title?: string; createdAt?: number | null; updatedAt?: number | null }>;
   }): Promise<AcpImportReport>;
   detectEditors?(): Promise<{ editors: DetectedEditor[] }>;
-  openInEditor?(input: OpenInEditorInput): Promise<{ ok: boolean; editorId: string; editorName: string; targetPath: string }>;
+  openInEditor?(input: OpenInEditorInput): Promise<{ ok: boolean; editorId: string; editorName: string; path: string }>;
   openImageData?(input: { dataUrl: string; name?: string }): Promise<{ ok: boolean; path: string }>;
-  readLocalImage?(input: { projectRoot?: string; path: string }): Promise<LocalImageData>;
+  readLocalImage?(input: { projectId?: string; path: string }): Promise<LocalImageData>;
 }
 
 async function request<T>(route: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -921,9 +921,9 @@ export const coreApi: PideckApi = {
   acpImportSessions: (input) => request<AcpImportReport>("acp.importSessions", input),
   detectEditors: () => request<{ editors: DetectedEditor[] }>("editors.detect"),
   openInEditor: (input) =>
-    request<{ ok: boolean; editorId: string; editorName: string; targetPath: string }>(
+    request<{ ok: boolean; editorId: string; editorName: string; path: string }>(
       "editors.open",
-      input as unknown as Record<string, unknown>,
+      { ...input },
     ),
   openImageData: (input) => request<{ ok: boolean; path: string }>("images.openData", input),
   readLocalImage: (input) => request<LocalImageData>("images.readLocal", input),

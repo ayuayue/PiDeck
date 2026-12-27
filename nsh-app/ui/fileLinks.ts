@@ -125,6 +125,8 @@ const KNOWN_BARE_FILENAMES = new Set([
   "procfile",
   "rakefile",
   "vagrantfile",
+  ".env",
+  ".gitignore",
 ]);
 
 export function isExternalWebUrl(rawUrl: string): boolean {
@@ -133,9 +135,7 @@ export function isExternalWebUrl(rawUrl: string): boolean {
 }
 
 export function isLocalImageSrc(src: string): boolean {
-  const trimmed = src.trim();
-  if (!trimmed) return false;
-  return !/^(?:https?:|data:|blob:|asset:)/i.test(trimmed);
+  return parseFileLinkTarget(src) !== null;
 }
 
 export function isImageFilePath(path: string): boolean {
@@ -153,8 +153,14 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
+/** Markdown 裸目的地以右括号结尾；encodeURIComponent 本身不转义括号。 */
+function escapeDestination(value: string): string {
+  return value.replace(/\(/g, "%28").replace(/\)/g, "%29");
+}
+
 export function encodePideckFileUrl(target: string): string {
-  return `${PIDECK_FILE_SCHEME}${encodeURIComponent(target)}`;
+  if (target.startsWith(PIDECK_FILE_SCHEME)) return escapeDestination(target);
+  return PIDECK_FILE_SCHEME + escapeDestination(encodeURIComponent(target));
 }
 
 export function decodePideckFileUrl(url: string): string | null {
@@ -167,7 +173,7 @@ function isWindowsDrivePath(path: string): boolean {
 }
 
 function isUncPath(path: string): boolean {
-  return /^\\\\[^\\]+\\[^\\]+/.test(path);
+  return /^\\\\[^\\/]+[\\/][^\\/]+/.test(path);
 }
 
 function isAbsolutePath(path: string): boolean {
@@ -225,7 +231,7 @@ function normalizePathWithSep(rawPath: string, preferBackslash: boolean): string
     const parts = rawPath.replace(/^\\\\/, "").split(/[\\/]+/);
     const host = parts.shift() ?? "";
     const share = parts.shift() ?? "";
-    const rest = normalizePosixSegments(parts, false);
+    const rest = normalizePosixSegments(parts, true).slice(1);
     const sep = preferBackslash ? "\\" : "/";
     return `\\\\${host}${sep}${share}${rest ? sep + rest.replace(/\//g, sep) : ""}`;
   }
@@ -262,22 +268,17 @@ function fileBasename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
-function parseFileUrlToPath(fileUrl: string): string {
-  // file:///C:/Users/... or file://localhost/Users/... or file:///Users/...
-  let rest = fileUrl.replace(/^file:\/\//i, "");
-  if (rest.toLowerCase().startsWith("localhost/")) {
-    rest = rest.slice("localhost".length);
+const FILE_URL = /^file:\/\//i;
+const SCHEME = /^[a-z][a-z\d+.-]*:/i;
+
+/** file URL 的主机只在此处转 UNC；普通 /C:/ 也可能来自 Markdown 渲染器。 */
+function decodeFilePath(raw: string): string {
+  const local = raw.replace(/^file:\/\/(?:localhost(?=\/))?/i, "");
+  const path = safeDecodeURIComponent(local).replace(/^\/(?=[A-Za-z]:[\\/])/, "");
+  if (FILE_URL.test(raw) && !isAbsolutePath(path) && path.includes("/") && !SCHEME.test(path)) {
+    return `\\\\${path.replace(/\//g, "\\")}`;
   }
-  const decoded = safeDecodeURIComponent(rest);
-  // /C:/foo -> C:/foo
-  if (/^\/[A-Za-z]:[\\/]/.test(decoded)) {
-    return decoded.slice(1);
-  }
-  // UNC file://server/share/path -> \\server\share\path
-  if (!decoded.startsWith("/") && !isWindowsDrivePath(decoded) && decoded.includes("/")) {
-    return `\\\\${decoded.replace(/\//g, "\\")}`;
-  }
-  return decoded;
+  return path;
 }
 
 /**
@@ -289,9 +290,8 @@ export function parseFileLinkTarget(rawUrl: string, projectRoot?: string | null)
   if (!initial || initial.startsWith("#")) return null;
 
   const unwrapped = decodePideckFileUrl(initial) ?? initial;
-  const trimmed = unwrapped.trim();
-  if (!trimmed || trimmed.startsWith("#")) return null;
-  if (/^(?:https?:|mailto:|tel:|data:|javascript:|blob:)/i.test(trimmed)) return null;
+  const trimmed = unwrapped.trim().replace(/^<(.+)>$/, "$1");
+  if (!trimmed || trimmed.startsWith("#") || /[\x00-\x1f]/.test(trimmed)) return null;
 
   let working = trimmed;
   let line: number | undefined;
@@ -313,11 +313,10 @@ export function parseFileLinkTarget(rawUrl: string, projectRoot?: string | null)
     working = working.slice(0, queryIndex);
   }
 
-  if (/^file:\/\//i.test(working)) {
-    working = parseFileUrlToPath(working);
-  } else {
-    working = safeDecodeURIComponent(working);
-  }
+  working = decodeFilePath(working);
+  if (/[\x00-\x1f]/.test(working) || working.startsWith("//")) return null;
+  // javascript:1 等不能先被剥掉数字后缀而变成普通文件名。
+  if (/^(?:https?|mailto|tel|data|javascript|vbscript|blob|asset|file):/i.test(working)) return null;
 
   // 再解析 `:line[:col]` 后缀
   const stripped = stripLineColSuffix(working);
@@ -327,12 +326,12 @@ export function parseFileLinkTarget(rawUrl: string, projectRoot?: string | null)
     column = stripped.column;
   }
 
-  if (!working) return null;
-  // 排除未知协议（如 foo://bar），但保留 Windows 盘符 C:\ 或 C:/
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(working)) return null;
+  if (!working || working.startsWith("#")) return null;
+  // 解码后再判协议，不能把自定义协议或编码过的 javascript: 当作项目相对路径。
+  if (SCHEME.test(working) && (!isWindowsDrivePath(working) || working.startsWith("://", 1))) return null;
 
   const root = projectRoot?.trim() || "";
-  const preferBackslash = root ? root.includes("\\") : working.includes("\\");
+  const preferBackslash = isUncPath(working) || (root ? root.includes("\\") : working.includes("\\"));
 
   let absolutePath: string;
   let relativePath: string | undefined;
@@ -350,8 +349,8 @@ export function parseFileLinkTarget(rawUrl: string, projectRoot?: string | null)
     if (rel) relativePath = rel;
   } else {
     absolutePath = normalizePathWithSep(working, preferBackslash);
-    const cleanRel = working.replace(/^\.\//, "").replace(/\\/g, "/");
-    if (cleanRel && !cleanRel.startsWith("../")) relativePath = cleanRel;
+    const cleanRel = absolutePath.replace(/\\/g, "/");
+    if (cleanRel && cleanRel !== ".." && !cleanRel.startsWith("../")) relativePath = cleanRel;
   }
 
   const base = fileBasename(absolutePath);
@@ -381,70 +380,110 @@ function hasKnownFileExtension(pathWithoutLoc: string): boolean {
 
 /** 判断一段行内代码文本是否整体是可点击的本地文件路径。 */
 export function isLikelyInlineCodeFilePath(code: string): boolean {
-  const trimmed = code.trim();
-  if (!trimmed || trimmed.length > 260) return false;
-  if (/[\r\n\t]/.test(trimmed)) return false;
-  if (/^(?:https?:|mailto:|tel:|data:|javascript:)/i.test(trimmed)) return false;
-  if (/^file:\/\//i.test(trimmed)) return true;
-
-  // 含空格的只有绝对路径（如 C:\Program Files\... 或 /Users/...）才放行，避免把命令如 `git status` 误判
-  const hasSpace = /\s/.test(trimmed);
-  const strippedHash = trimmed.replace(/#L?\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "");
-  const { path } = stripLineColSuffix(strippedHash);
-  if (!path) return false;
-
-  if (hasSpace) {
-    return (isWindowsDrivePath(path) || path.startsWith("/")) && hasKnownFileExtension(path);
-  }
-
-  // 排除纯版本号 / 域名样式（例如 v1.2.3、foo.bar.baz 没有已知扩展名）
-  if (!hasKnownFileExtension(path)) return false;
-  // 含路径分隔符或单独已知文件名（如 README.md、App.tsx、package.json）均视为文件路径
-  if (/[\\/]/.test(path)) return true;
-  return /^[A-Za-z0-9_.-]+$/.test(path);
+  return isFileCandidate(code.trim(), true);
 }
 
-const PLAIN_PATH_RE =
-  /(file:\/\/\/[^\s<>()[\]"'`]+|(?:[A-Za-z]:[\\/][^\s<>()[\]"'`,;!?]+|(?:\.{0,2}\/)?(?:[A-Za-z0-9_@.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+)(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L?\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)?)/g;
-
-function trimTrailingPunctuation(token: string): { core: string; trailing: string } {
-  let core = token;
-  let trailing = "";
-  while (core.length > 0 && /[.,;:!?)\]}，。；：！？】》」』]+$/.test(core)) {
-    const last = core[core.length - 1];
-    core = core.slice(0, -1);
-    trailing = last + trailing;
-  }
-  return { core, trailing };
+/** 明确的 file URL 可指向无扩展名文件，但有空格歧义时优先读到已知文件名。 */
+function isFileCandidate(trimmed: string, allowFileUrl: boolean): boolean {
+  if (!trimmed || trimmed.length > 4096 || /[\r\n\t<>"`|]/.test(trimmed)) return false;
+  if (trimmed.startsWith(PIDECK_FILE_SCHEME) || /\s(?:&&|;|[\\/]|[a-z]:[\\/])/i.test(trimmed)) return false;
+  const parsed = parseFileLinkTarget(trimmed);
+  if (!parsed) return false;
+  if (FILE_URL.test(trimmed)) return isAbsolutePath(parsed.path) && (allowFileUrl || hasKnownFileExtension(parsed.path));
+  if (!hasKnownFileExtension(parsed.path)) return false;
+  // 相对路径允许目录后的空格，不把 `git diff src/a.ts` 或邮箱当作文件名。
+  if (/^[^\s\\/]+[\\/]/.test(trimmed) || isAbsolutePath(trimmed)) return true;
+  return /^[\p{L}\p{N}_.%()（）+-]+$/u.test(parsed.path);
 }
 
+/** 只为完整 HTTP(S) 地址生成外部链接，保持已有 %xx、query 和 fragment。 */
+function webDestination(token: string): string | null {
+  if (!/^https?:\/\/[^/?#\s<>`"\\()]+(?:[/?#][^\s<>`"\\]*)?$/i.test(token)) return null;
+  return escapeDestination(token);
+}
+
+/** 只去掉句末标点和外层括号，保留文件名和网址中的成对括号。 */
+function trimEnd(token: string): string {
+  let depth = 0;
+  for (let i = 0; i < token.length; i++) {
+    if (token[i] === "(") depth++;
+    if (token[i] === ")" && --depth < 0) return token.slice(0, i).replace(/[.,;:!?]+$/, "");
+  }
+  return token.replace(/[.,;:!?]+$/, "");
+}
+
+/** 从带目录的路径起点向后试到第一个完整文件名；不会跨过另一条绝对路径或 URL。 */
+function plainTarget(text: string, start: number, first: string): string | null {
+  const core = trimEnd(first);
+  if (webDestination(core) || isFileCandidate(core, false)) return core;
+  if (core !== first || !/[\\/]\S/.test(core) || core.startsWith("//")) return null;
+  if (SCHEME.test(core) && !isWindowsDrivePath(core) && !FILE_URL.test(core)) return null;
+
+  let end = start + core.length;
+  while (text[end] === " " && end - start < 4096) {
+    const next = text.slice(end, start + 4096).match(/^ +([^\s<>[\]"'`|，。；：！？、（）【】《》「」『』“”‘’,;]+)/);
+    if (!next || isAbsolutePath(next[1]) || SCHEME.test(next[1])) break;
+    end += next[0].length;
+    const candidate = trimEnd(text.slice(start, end));
+    if (isFileCandidate(candidate, false)) return candidate;
+    if (candidate.length < end - start) break;
+  }
+  return FILE_URL.test(core) && isLikelyInlineCodeFilePath(core) ? core : null;
+}
+
+/** 整个 token 一次消费，避免把 URL、邮箱或未知协议中的子串再解释成文件。 */
 function linkifyPlainSegment(text: string): string {
-  return text.replace(PLAIN_PATH_RE, (full, _group, offset: number, source: string) => {
-    // 若前面紧跟 ://、@、字母数字或 /（避免误切 URL 或路径中间段），跳过
-    if (offset > 0) {
-      const prev = source[offset - 1];
-      if (/[A-Za-z0-9_/@:]/.test(prev)) return full;
-    }
-    const { core, trailing } = trimTrailingPunctuation(full);
-    if (!core) return full;
-    if (/^file:\/\//i.test(core)) {
-      return `[${core}](${encodePideckFileUrl(core)})${trailing}`;
-    }
-    const strippedHash = core.replace(/#L?\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i, "");
-    const { path } = stripLineColSuffix(strippedHash);
-    if (!hasKnownFileExtension(path)) return full;
-    return `[${core}](${encodePideckFileUrl(core)})${trailing}`;
-  });
+  const tokens = /(?:javascript|vbscript|data):[^\s<>`]+|https?:\/\/[^\s<>[\]"'`|，。；：！？、（）【】《》「」『』“”‘’]+|(?:[^\s<>[\]"'`|，。；：！？、（）【】《》「」『』“”‘’,;]|（[^（）\s]*）(?=[.\\/]))+/gi;
+  let result = "";
+  let from = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokens.exec(text))) {
+    const first = match[0].replace(/^[({]+/, "").replace(/^[\u3400-\u9fff]+(?=(?:https?|file):\/\/|[A-Za-z]:[\\/])/i, "");
+    const start = tokens.lastIndex - first.length;
+    const target = plainTarget(text, start, first);
+    if (!target) continue;
+    const href = webDestination(target) ?? encodePideckFileUrl(target);
+    result += text.slice(from, start) + `[${target}](${href})`;
+    from = start + target.length;
+    tokens.lastIndex = from;
+  }
+  return result + text.slice(from);
 }
 
-function linkifyLine(line: string): string {
-  // 按 token 扫描：保留已有 Markdown 链接/图片/尖括号自链，处理行内代码与纯文本路径
+/** 跳过转义字符及嵌套括号，避免把目的地中间的右括号当成链接结尾。 */
+function closingDelimiter(text: string, start: number, close: string): number {
+  let depth = 1;
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\") i++;
+    else if (close === ")" && (ch === "<" || ((ch === '"' || ch === "'") && /\s/.test(text[i - 1])))) {
+      // <目的地> 或引号标题中的括号不参与 Markdown 链接的配对。
+      const end = text.indexOf(ch === "<" ? ">" : ch, i + 1);
+      if (end >= 0) i = end;
+    }
+    else if (ch === text[start]) depth++;
+    else if (text[i] === close && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** 图片和普通链接共用目的地边界，标题不属于路径。 */
+function imageRef(alt: string, destination: string): MarkdownImageRef | null {
+  const body = destination.trim();
+  const title = body.match(/\s+(["'])(.*?)\1$/);
+  const src = body.slice(0, title?.index).trim().replace(/^<(.+)>$/, "$1").replace(/\\([()])/g, "$1");
+  return src ? { alt, src, title: title?.[2] || undefined } : null;
+}
+
+/** 提取模式只收集图片，不改写文本；两种模式共享 Markdown 保护范围。 */
+function scanLine(line: string, images?: MarkdownImageRef[]): string {
+  if (/^\s{0,3}\[[^\]]+\]:/.test(line)) return line;
   let out = "";
   let i = 0;
   const n = line.length;
 
   const flushPlain = (start: number, end: number) => {
-    if (end > start) {
+    if (!images && end > start) {
       out += linkifyPlainSegment(line.slice(start, end));
     }
   };
@@ -462,17 +501,12 @@ function linkifyLine(line: string): string {
       if (closeIdx >= 0) {
         flushPlain(plainStart, i);
         const rawCodeSpan = line.slice(i, closeIdx + tickCount);
-        const inner = line.slice(i + tickCount, closeIdx);
-        // 若已经在 `[`...`](...)` 链接内部（粗判后方紧跟 `](`），则不二次包裹
-        const afterEnd = closeIdx + tickCount;
-        const alreadyLinked =
-          i > 0 && line[i - 1] === "[" && line.slice(afterEnd, afterEnd + 2) === "](";
-        if (!alreadyLinked && tickCount === 1 && isLikelyInlineCodeFilePath(inner)) {
-          out += `[${rawCodeSpan}](${encodePideckFileUrl(inner.trim())})`;
-        } else {
-          out += rawCodeSpan;
+        if (!images) {
+          const inner = line.slice(i + tickCount, closeIdx).trim();
+          const href = webDestination(inner) ?? (isLikelyInlineCodeFilePath(inner) ? encodePideckFileUrl(inner) : null);
+          out += href ? `[${rawCodeSpan}](${href})` : rawCodeSpan;
         }
-        i = afterEnd;
+        i = closeIdx + tickCount;
         plainStart = i;
         continue;
       }
@@ -481,24 +515,20 @@ function linkifyLine(line: string): string {
     // 2. 已有 Markdown 图片或链接：![...](...) 或 [...](...)
     if ((ch === "!" && i + 1 < n && line[i + 1] === "[") || ch === "[") {
       const startBracket = ch === "!" ? i + 1 : i;
-      const closeBracket = line.indexOf("]", startBracket + 1);
-      if (closeBracket > startBracket && closeBracket + 1 < n && line[closeBracket + 1] === "(") {
-        let depth = 0;
-        let closeParen = -1;
-        for (let j = closeBracket + 1; j < n; j++) {
-          if (line[j] === "(") depth++;
-          else if (line[j] === ")") {
-            depth--;
-            if (depth === 0) {
-              closeParen = j;
-              break;
-            }
-          }
-        }
-        if (closeParen > closeBracket + 1) {
+      const closeBracket = closingDelimiter(line, startBracket, "]");
+      const open = closeBracket + 1;
+      if (closeBracket > startBracket && (line[open] === "(" || line[open] === "[")) {
+        const end = closingDelimiter(line, open, line[open] === "(" ? ")" : "]");
+        if (end > open) {
           flushPlain(plainStart, i);
-          out += line.slice(i, closeParen + 1);
-          i = closeParen + 1;
+          if (!images) out += line.slice(i, end + 1);
+          else if (ch === "!" && line[open] === "(") {
+            const ref = imageRef(line.slice(startBracket + 1, closeBracket), line.slice(open + 1, end));
+            if (ref) images.push(ref);
+          } else if (ch === "[" && line.slice(i, closeBracket).includes("![")) {
+            scanLine(line.slice(i + 1, closeBracket), images);
+          }
+          i = end + 1;
           plainStart = i;
           continue;
         }
@@ -510,9 +540,9 @@ function linkifyLine(line: string): string {
       const closeAngle = line.indexOf(">", i + 1);
       if (closeAngle > i + 1) {
         const inner = line.slice(i + 1, closeAngle);
-        if (/^(?:https?|file|mailto):/i.test(inner) && !/\s/.test(inner)) {
+        if (SCHEME.test(inner) || inner.includes("@")) {
           flushPlain(plainStart, i);
-          if (/^file:\/\//i.test(inner)) {
+          if (!images && FILE_URL.test(inner) && isLikelyInlineCodeFilePath(inner)) {
             out += `[${inner}](${encodePideckFileUrl(inner)})`;
           } else {
             out += line.slice(i, closeAngle + 1);
@@ -528,14 +558,11 @@ function linkifyLine(line: string): string {
   }
 
   flushPlain(plainStart, n);
-  return out;
+  return images ? line : out;
 }
 
-/**
- * 将 Markdown 中可识别的本地文件路径（含行内代码路径与 `file://` 链接）转为可点击的 `pideck-file://` 链接。
- * 跳过围栏代码块、已有 Markdown 链接与图片语法。
- */
-export function linkifyLocalFilePaths(markdown: string): string {
+/** 仅处理围栏之外的正文，结束围栏必须同类且不短于开始围栏。 */
+function scanMarkdown(markdown: string, images?: MarkdownImageRef[]): string {
   if (!markdown) return markdown;
   const lines = markdown.split("\n");
   let inFence = false;
@@ -559,51 +586,20 @@ export function linkifyLocalFilePaths(markdown: string): string {
       continue;
     }
     if (inFence) continue;
-    lines[idx] = linkifyLine(line);
+    lines[idx] = scanLine(line, images);
   }
 
-  return lines.join("\n");
+  return images ? markdown : lines.join("\n");
 }
 
-/** 从 Markdown 文本中提取所有图片引用（跳过围栏代码块），用于灯箱多图切换。 */
+/** 正文与行内代码中的本地路径走 pideck-file，HTTP(S) 地址直接交给外部打开。 */
+export function linkifyLocalFilePaths(markdown: string): string {
+  return scanMarkdown(markdown);
+}
+
+/** 从 Markdown 正文中提取图片引用，用于灯箱多图切换。 */
 export function extractMarkdownImages(markdown: string): MarkdownImageRef[] {
-  if (!markdown) return [];
   const results: MarkdownImageRef[] = [];
-  const lines = markdown.split("\n");
-  let inFence = false;
-  let fenceChar = "";
-  let fenceLen = 0;
-
-  const imgRe = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g;
-
-  for (const line of lines) {
-    const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!inFence) {
-        inFence = true;
-        fenceChar = marker[0];
-        fenceLen = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLen && /^\s*$/.test(line.slice(fenceMatch[0].length))) {
-        inFence = false;
-        fenceChar = "";
-        fenceLen = 0;
-      }
-      continue;
-    }
-    if (inFence) continue;
-    let match: RegExpExecArray | null;
-    imgRe.lastIndex = 0;
-    while ((match = imgRe.exec(line)) !== null) {
-      const src = match[2].replace(/^<|>$/g, "").trim();
-      if (!src) continue;
-      results.push({
-        alt: match[1] ?? "",
-        src,
-        title: match[3] || undefined,
-      });
-    }
-  }
-
+  scanMarkdown(markdown, results);
   return results;
 }

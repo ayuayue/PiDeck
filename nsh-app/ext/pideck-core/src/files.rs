@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::fmt::Write;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -7,6 +9,8 @@ use serde_json::{Value, json};
 
 const MAX_TREE_ENTRIES: usize = 400;
 const MAX_FILE_BYTES: usize = 512 * 1024;
+const BINARY_PROBE_BYTES: u64 = 8192;
+const MAX_BINARY_BYTES: usize = 1024;
 
 const IGNORED_DIRS: &[&str] = &[
     ".git",
@@ -109,6 +113,53 @@ pub fn list_tree(root: &Path, rel: &str) -> Result<Value, String> {
     }))
 }
 
+/// 仅匹配文件头，不依赖扩展名；PDF 等二进制格式的开头可能完全是文本。
+fn binary_format(bytes: &[u8]) -> Option<&'static str> {
+    const SIGNATURES: &[(&[u8], &str)] = &[
+        (b"%PDF-", "PDF"),
+        (b"PK\x03\x04", "ZIP"),
+        (b"PK\x05\x06", "ZIP"),
+        (b"PK\x07\x08", "ZIP"),
+        (b"\x1f\x8b\x08", "gzip"),
+        (b"7z\xbc\xaf\x27\x1c", "7z"),
+        (b"Rar!\x1a\x07", "RAR"),
+        (b"\x89PNG\r\n\x1a\n", "PNG"),
+        (b"\xff\xd8\xff", "JPEG"),
+        (b"GIF87a", "GIF"),
+        (b"GIF89a", "GIF"),
+        (b"\x7fELF", "ELF"),
+        (b"SQLite format 3\0", "SQLite"),
+    ];
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return Some("WebP");
+    }
+    SIGNATURES.iter().find_map(|&(magic, name)| bytes.starts_with(magic).then_some(name))
+}
+
+/// 窄栏每行 8 字节；末行补齐十六进制列，不把控制字符带入预览。
+fn hex_preview(bytes: &[u8], format: Option<&str>) -> String {
+    const WIDTH: usize = 8;
+    let mut out = String::from(format.unwrap_or_default());
+    for (i, row) in bytes.chunks(WIDTH).enumerate() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        write!(out, "{:04x}", i * WIDTH).unwrap();
+        for byte in row {
+            write!(out, " {byte:02x}").unwrap();
+        }
+        for _ in row.len()..WIDTH {
+            out.push_str("   ");
+        }
+        out.push_str(" |");
+        for &byte in row {
+            out.push(if (b' '..=b'~').contains(&byte) { char::from(byte) } else { '.' });
+        }
+        out.push('|');
+    }
+    out
+}
+
 pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
     if !root.is_dir() {
         return Err(format!("项目目录不存在：{}", root.display()));
@@ -117,33 +168,36 @@ pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
     if !path.is_file() {
         return Err("目标不是文件".to_owned());
     }
-    let meta = path.metadata().map_err(|e| format!("读取文件信息失败：{e}"))?;
-    let size = meta.len();
-    let bytes = std::fs::read(&path).map_err(|e| format!("读取文件失败：{e}"))?;
-    let truncated = bytes.len() > MAX_FILE_BYTES;
-    let slice = if truncated { &bytes[..MAX_FILE_BYTES] } else { &bytes[..] };
-    let binary = slice.iter().take(8192).any(|b| *b == 0);
+    let read_error = |e| format!("读取文件失败：{e}");
+    let file = std::fs::File::open(&path).map_err(read_error)?;
+    let size = file.metadata().map_err(|e| format!("读取文件信息失败：{e}"))?.len();
+    // 保留原来的 8 KiB NUL 探测范围。只有文本继续读，多读一个字节判断是否截断。
+    let mut reader = file.take(MAX_FILE_BYTES as u64 + 1);
+    let mut bytes = Vec::new();
+    reader.by_ref().take(BINARY_PROBE_BYTES).read_to_end(&mut bytes).map_err(read_error)?;
+    let format = binary_format(&bytes);
+    let binary = format.is_some() || bytes.contains(&0);
+    let (content, truncated) = if binary {
+        let truncated = bytes.len() > MAX_BINARY_BYTES;
+        bytes.truncate(MAX_BINARY_BYTES);
+        (hex_preview(&bytes, format), truncated)
+    } else {
+        reader.read_to_end(&mut bytes).map_err(read_error)?;
+        let truncated = bytes.len() > MAX_FILE_BYTES;
+        bytes.truncate(MAX_FILE_BYTES);
+        let mut content = String::from_utf8_lossy(&bytes).into_owned();
+        if truncated {
+            // 截断可能落在多字节字符中间；lossy 已经替换为 U+FFFD，直接保留即可。
+            content.push_str("\n\n…（文件过大，仅预览前 512 KB）");
+        }
+        (content, truncated)
+    };
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    if binary {
-        return Ok(json!({
-            "path": relative_string(root, &path),
-            "name": name,
-            "size": size,
-            "binary": true,
-            "truncated": false,
-            "content": "",
-        }));
-    }
-    let mut content = String::from_utf8_lossy(slice).into_owned();
-    if truncated {
-        // 截断可能落在多字节字符中间；lossy 已经替换为 U+FFFD，直接保留即可。
-        content.push_str("\n\n…（文件过大，仅预览前 512 KB）");
-    }
     Ok(json!({
         "path": relative_string(root, &path),
         "name": name,
         "size": size,
-        "binary": false,
+        "binary": binary,
         "truncated": truncated,
         "content": content,
     }))
@@ -317,6 +371,75 @@ pub fn search_files(root: &Path, query: &str, limit: usize) -> Result<Value, Str
 mod tests {
     use super::*;
     use std::fs;
+
+    fn read_fixture(bytes: &[u8]) -> Value {
+        let id = std::thread::current().id();
+        let root = std::env::temp_dir().join(format!("pideck-preview-{}-{id:?}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("sample"), bytes).unwrap();
+        let result = read_file(&root, "sample");
+        fs::remove_dir_all(root).unwrap();
+        result.unwrap()
+    }
+
+    #[test]
+    fn binary_preview_aligns_hex_and_printable_ascii() {
+        let file = read_fixture(b"\0A\n\xff ~!Bz");
+        assert_eq!(file, json!({
+            "path": "sample", "name": "sample", "size": 9,
+            "binary": true, "truncated": false,
+            "content": "0000 00 41 0a ff 20 7e 21 42 |.A.. ~!B|\n0008 7a                      |z|",
+        }));
+    }
+
+    #[test]
+    fn binary_preview_stops_at_one_kib_even_with_a_late_nul() {
+        for size in [1024, 1025, 8192] {
+            let mut bytes = vec![b'a'; size];
+            bytes[size - 1] = 0;
+            let file = read_fixture(&bytes);
+            assert_eq!(file["binary"], true);
+            assert_eq!(file["size"], size);
+            assert_eq!(file["truncated"], size > 1024);
+            let content = file["content"].as_str().unwrap();
+            assert_eq!(content.lines().count(), 128);
+            assert!(content.lines().last().unwrap().starts_with("03f8 "));
+            assert!(content.ends_with(if size == 1024 { "|aaaaaaa.|" } else { "|aaaaaaaa|" }));
+        }
+    }
+
+    #[test]
+    fn magic_recognizes_binary_files_without_nul_or_extension() {
+        for (bytes, format) in [
+            (b"%PDF-1.7\n".as_slice(), "PDF"),
+            (b"PK\x03\x04archive", "ZIP"),
+            (b"PK\x05\x06", "ZIP"),
+            (b"\x89PNG\r\n\x1a\n", "PNG"),
+            (b"GIF89a", "GIF"),
+            (b"\xff\xd8\xff\xe1", "JPEG"),
+            (b"RIFF1234WEBP", "WebP"),
+        ] {
+            let file = read_fixture(bytes);
+            assert_eq!(file["binary"], true, "{format}");
+            assert_eq!(file["truncated"], false);
+            assert!(file["content"].as_str().unwrap().starts_with(&format!("{format}\n0000 ")));
+        }
+    }
+
+    #[test]
+    fn text_keeps_lossy_decoding_and_the_existing_limit() {
+        let text = "PK 说明：%PDF-1.7\n";
+        assert_eq!(read_fixture(text.as_bytes())["content"], text);
+        let mut bytes = vec![b'x'; 512 * 1024];
+        assert_eq!(read_fixture(&bytes)["truncated"], false);
+        bytes.pop();
+        bytes.extend_from_slice("中".as_bytes());
+        let file = read_fixture(&bytes);
+        assert_eq!(file["binary"], false);
+        assert_eq!(file["truncated"], true);
+        let content = file["content"].as_str().unwrap();
+        assert_eq!(&content[512 * 1024 - 1..], "\u{fffd}\n\n…（文件过大，仅预览前 512 KB）");
+    }
 
     #[test]
     fn tree_and_read_stay_inside_root() {

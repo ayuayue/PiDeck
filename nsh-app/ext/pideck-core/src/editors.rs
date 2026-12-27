@@ -1045,7 +1045,10 @@ fn ext_to_image_mime(ext: &str) -> Option<&'static str> {
 
 /// 读取本地图片文件并编码为 base64 data URL（供 Markdown 本地图片与灯箱预览/复制使用）。
 pub fn read_local_image(project_root: Option<&Path>, raw_path: &str) -> Result<Value, String> {
-    let target = resolve_target_path(project_root, raw_path)?;
+    let target = match project_root {
+        Some(root) => crate::files::resolve_inside(root, raw_path)?,
+        None => resolve_target_path(None, raw_path)?,
+    };
     if !target.is_file() {
         return Err("目标不是图片文件".to_owned());
     }
@@ -1069,7 +1072,8 @@ pub fn read_local_image(project_root: Option<&Path>, raw_path: &str) -> Result<V
     Ok(json!({
         "dataUrl": data_url,
         "mimeType": mime,
-        "path": target.to_string_lossy(),
+        // 对外保留项目路径，避免 Windows canonicalize 的扩展路径前缀污染 file URL。
+        "path": project_root.map(|root| root.join(raw_path)).unwrap_or(target).to_string_lossy(),
         "name": name,
         "size": bytes.len(),
     }))

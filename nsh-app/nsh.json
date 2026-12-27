@@ -117,7 +117,15 @@
   "capabilities": {
     "windows": true,
     "picker": true,
-    "clipboard": true
+    "clipboard": true,
+    "openUrl": {
+      "schemes": [
+        "https",
+        "http",
+        "mailto",
+        "tel"
+      ]
+    }
   },
   "dependencies": {
     "pideck-core": {

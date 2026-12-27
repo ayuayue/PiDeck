@@ -1430,7 +1430,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = if project_id.trim().is_empty() {
                 None
             } else {
-                project_root(root, state_dir, project_id).ok()
+                Some(project_root(root, state_dir, project_id)?)
             };
             Ok(editors::read_local_image(root_path.as_deref(), path)?.to_string())
         }
@@ -2097,6 +2097,15 @@ mod tests {
         let file = call("files.read", json!({ "projectId": local_id, "path": "src/main.txt" }));
         assert_eq!(file["binary"], json!(false));
         assert_eq!(file["content"], json!("hello flow\n"));
+
+        let image_path = "src/图 片.png";
+        fs::write(local_dir.join(image_path), b"\x89PNG\r\n\x1a\n").unwrap();
+        let image = call("images.readLocal", json!({ "projectId": local_id, "path": image_path }));
+        assert_eq!(image["dataUrl"], json!("data:image/png;base64,iVBORw0KGgo="));
+        assert_eq!(image["name"], json!("图 片.png"));
+        fs::write(root.join("outside.png"), b"outside").unwrap();
+        let escape = json!({ "projectId": local_id, "path": "../outside.png" });
+        assert!(dispatch_in(&root, &state, "images.readLocal", &escape.to_string()).is_err());
 
         // 2. 分组、重命名、固定：旧数据保持不变，本地项目可成为分组固定成员。
         let group = call("projectGroups.create", json!({ "name": "全流程", "projectIds": ["p1", local_id] }));

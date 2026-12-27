@@ -1,5 +1,6 @@
 import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { TextView, type TextViewImage, type TextViewImageContext } from "nsh/base";
+import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import {
   extractMarkdownImages,
@@ -499,7 +500,7 @@ function ProcessGroupView(props: {
 
 const codeBlockActions = [{ id: "copy", label: "复制代码" }];
 
-function textViewStyles(p: Palette) {
+export function textViewStyles(p: Palette) {
   return {
     // TextView 自身已对 root / list / listItemContent 按列排布，间距统一由 gap 控节奏，
     // 避免 paragraph.marginBottom 在列表项与引用块内双重叠加出大片空行。
@@ -547,11 +548,12 @@ function textViewStyles(p: Palette) {
   };
 }
 
-function MarkdownImageNode(props: {
+export function MarkdownImageNode(props: {
   wb: Workbench;
   p: Palette;
   image: TextViewImage;
   context: TextViewImageContext;
+  projectOnly?: boolean;
   onOpen: (image: TextViewImage) => void;
 }) {
   const { wb, p, image, context } = props;
@@ -561,7 +563,7 @@ function MarkdownImageNode(props: {
   const failed = signal(false);
 
   if (local) {
-    void wb.readLocalImage(image.src).then((data) => {
+    void wb.readLocalImage(image.src, props.projectOnly).then((data) => {
       loading.set(false);
       if (data?.dataUrl) {
         resolvedSrc.set(data.dataUrl);
@@ -571,11 +573,11 @@ function MarkdownImageNode(props: {
     });
   }
 
-  const label = image.alt || image.title || image.src;
+  const label = image.alt || image.title || (image.src.startsWith("data:") ? "图片" : image.src);
   const width = typeof image.width === "number" && image.width > 0 ? Math.min(image.width, 520) : 340;
   const height = typeof image.height === "number" && image.height > 0 ? Math.min(image.height, 320) : 210;
 
-  return (
+  const trigger = (
     <If
       when={!failed()}
       else={
@@ -659,6 +661,7 @@ function MarkdownImageNode(props: {
         >
           <Image
             src={resolvedSrc()}
+            onError={() => failed.set(true)}
             style={{
               width,
               height,
@@ -670,6 +673,7 @@ function MarkdownImageNode(props: {
       </If>
     </If>
   );
+  return <ResourceMenu wb={wb} p={p} url={image.src} trigger={trigger} />;
 }
 
 function turnHasRunningTool(turn: AssistantTurnEntry): boolean {
@@ -684,6 +688,7 @@ function AssistantTurnView(props: {
   activeMatch?: boolean;
 }) {
   const p = props.p;
+  const links = linkActions(props.wb);
   const turn = props.turn;
   const streaming = () => turn().streaming;
   const turnInProgress = () =>
@@ -827,9 +832,9 @@ function AssistantTurnView(props: {
                   onImagePress={({ image }) => {
                     void openMarkdownImage(image, (seg() as TextSegment).block.text);
                   }}
-                  onLinkPress={({ url }) => {
-                    void props.wb.openFileLink(url);
-                  }}
+                  contextMenu={linkMenu}
+                  onContextMenuSelect={links.select}
+                  onLinkPress={links.press}
                 />
               </View>
             }

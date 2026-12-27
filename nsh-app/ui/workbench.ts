@@ -496,7 +496,7 @@ export interface Workbench {
   registerLightboxHost: () => () => void;
   openImageLightbox: (items: LightboxImageItem[], startIndex?: number) => void;
   closeImageLightbox: () => void;
-  readLocalImage: (rawPath: string) => Promise<LocalImageData | null>;
+  readLocalImage: (rawPath: string, projectOnly?: boolean) => Promise<LocalImageData | null>;
   openImageExternal: (item: LightboxImageItem) => Promise<void>;
 }
 
@@ -1899,8 +1899,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (!selectedProjectId() || !selectedProjectReady()) return;
     files.tree.set({});
     files.expanded.set({});
-    files.preview.set(null);
-    files.previewPath.set(null);
+    closePreview();
     files.error.set("");
     files.fileError.set("");
     void loadDir("");
@@ -1916,22 +1915,24 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const projectId = selectedProjectId();
     if (!projectId) return;
     files.previewPath.set(path);
+    files.preview.set(null);
     files.loadingFile.set(true);
     files.fileError.set("");
     try {
       const res = await api.fileRead(projectId, path);
-      if (files.previewPath() !== path) return;
+      if (selectedProjectId() !== projectId || files.previewPath() !== path) return;
       files.preview.set(res);
     } catch (e) {
-      if (files.previewPath() !== path) return;
+      if (selectedProjectId() !== projectId || files.previewPath() !== path) return;
       files.preview.set(null);
       files.fileError.set(errorMessage(e));
     } finally {
-      files.loadingFile.set(false);
+      if (selectedProjectId() === projectId && files.previewPath() === path) files.loadingFile.set(false);
     }
   }
 
   function closePreview() {
+    files.loadingFile.set(false);
     files.previewPath.set(null);
     files.preview.set(null);
     files.fileError.set("");
@@ -5347,7 +5348,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const chosenId = explicitId || preferredEditor()?.id || "system";
     try {
       const res = await api.openInEditor({
-        targetPath: target.path,
+        path: target.path,
         editorId: chosenId,
         ...(target.line !== undefined ? { line: target.line } : {}),
         ...(target.column !== undefined ? { column: target.column } : {}),
@@ -5381,6 +5382,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (!parsed) {
       showToast(`链接：${trimmed}`, "info");
       return;
+    }
+    if (parsed.isImage) {
+      const data = await readLocalImage(trimmed);
+      if (data) {
+        openImageLightbox([{ src: data.dataUrl, rawSrc: trimmed, path: data.path, name: data.name }]);
+        return;
+      }
     }
     await openTargetInEditor({
       path: parsed.absolutePath,
@@ -5420,18 +5428,21 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     lightboxIndex.set(0);
   }
 
-  async function readLocalImage(rawPath: string): Promise<LocalImageData | null> {
+  async function readLocalImage(rawPath: string, projectOnly = false): Promise<LocalImageData | null> {
     const trimmed = rawPath.trim();
     if (!trimmed || !api.readLocalImage) return null;
     const projectRoot = selectedProject()?.path ?? "";
-    const key = `${projectRoot}\0${trimmed}`;
+    const parsed = parseFileLinkTarget(trimmed, projectRoot);
+    if (!parsed?.isImage) return null;
+    const projectId = selectedProjectId();
+    const scoped = projectId && parsed.relativePath ? { projectId, path: parsed.relativePath } : null;
+    if (projectOnly && !scoped) return null;
+    const key = parsed.absolutePath;
     const cached = localImageCache.get(key);
     if (cached) return cached;
     try {
-      const data = await api.readLocalImage({
-        ...(projectRoot ? { projectRoot } : {}),
-        path: trimmed,
-      });
+      const data = await api.readLocalImage(scoped ?? { path: parsed.absolutePath });
+      if (localImageCache.size >= 8) localImageCache.clear();
       localImageCache.set(key, data);
       return data;
     } catch {
@@ -5442,7 +5453,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   async function openImageExternal(item: LightboxImageItem): Promise<void> {
     if (item.path && api.openInEditor) {
       try {
-        await api.openInEditor({ targetPath: item.path, editorId: "system" });
+        await api.openInEditor({ path: item.path, editorId: "system" });
         showToast(`已打开原图 ${item.name || ""}`.trim(), "success");
         return;
       } catch (e) {

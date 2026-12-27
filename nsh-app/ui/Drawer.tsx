@@ -1,5 +1,8 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
-import { Input, Editor, Menu, MenuItem, MenuSeparator, Tab, Tabs } from "nsh/base";
+import { isImageFilePath } from "./fileLinks";
+import { FilePreview } from "./FilePreview";
+import { fileUrl, ResourceMenu } from "./LinkActions";
+import { Input, Menu, MenuItem, MenuSeparator, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
 import {
   ArrowLeft,
@@ -175,7 +178,7 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
             </View>
           );
         }
-        return (
+        const row = (
           <View
             role="button"
             accessible
@@ -220,6 +223,8 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
             </Text>
           </View>
         );
+        const url = fileUrl(joinProjectPath(wb.selectedProject()?.path ?? "", value.path));
+        return <ResourceMenu wb={wb} p={p} url={url} trigger={row} />;
       }}
     </Each>
   );
@@ -699,7 +704,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   {preview() ? formatBytes(preview()?.size ?? 0) : ""}
                 </Text>
               </View>
-              <If when={!!preview()?.truncated}>
+              <If when={!!preview()?.truncated && !isImageFilePath(preview()?.name ?? "")}>
                 <Pill p={p} tone="warning">
                   已截断
                 </Pill>
@@ -756,43 +761,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 )}
               </If>
               <If when={!wb.files.loadingFile() && !wb.files.fileError() && preview() !== null}>
-                {() => (
-                  <If
-                    when={preview()?.binary}
-                    else={
-                      <View style={{ flex: 1, minHeight: 0 }}>
-                        <Editor
-                          value={preview()?.content ?? ""}
-                          language={preview()?.name ?? "text"}
-                          readOnly
-                          lineNumbers
-                          softWrap
-                          folding={false}
-                          activeLine={false}
-                          fontSize={12.5}
-                          lineHeight={20}
-                          fontFamily={FONT_MONO}
-                          style={{
-                            flex: 1,
-                            minHeight: 0,
-                            backgroundColor: p.paper,
-                          }}
-                        />
-                      </View>
-                    }
-                  >
-                    {() => (
-                      <View style={{ padding: 16, gap: 8 }}>
-                        <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.inkStrong }}>
-                          二进制文件，无法预览
-                        </Text>
-                        <Text style={{ fontSize: 12, lineHeight: 18, color: p.graphite }}>
-                          {preview()?.name} · {formatBytes(preview()?.size ?? 0)}
-                        </Text>
-                      </View>
-                    )}
-                  </If>
-                )}
+                {() => <FilePreview wb={wb} p={p} />}
               </If>
             </View>
           </View>

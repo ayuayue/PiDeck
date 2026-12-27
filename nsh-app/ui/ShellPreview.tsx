@@ -294,6 +294,9 @@ const treeByDir: Record<string, FileEntry[]> = {
     { name: "src", path: "src", isDir: true, size: 0 },
     { name: "README.md", path: "README.md", isDir: false, size: 1840 },
     { name: "package.json", path: "package.json", isDir: false, size: 620 },
+    { name: "index.html", path: "index.html", isDir: false, size: 180 },
+    { name: "logo.png", path: "logo.png", isDir: false, size: 157 },
+    { name: "archive.zip", path: "archive.zip", isDir: false, size: 4096 },
   ],
   src: [
     { name: "main.ts", path: "src/main.ts", isDir: false, size: 320 },
@@ -302,6 +305,9 @@ const treeByDir: Record<string, FileEntry[]> = {
 };
 
 const fileContents: Record<string, string> = {
+  "index.html": '<head><style>body { color: red }</style></head><h1>Alpha 文档</h1><p>查看 <a href="./README.md">项目说明</a> &amp; 示例。</p><script>hiddenScript()</script>',
+  "logo.png": "PNG · 32 × 32\n0000  89 50 4e 47 0d 0a 1a 0a",
+  "archive.zip": "ZIP\n0000  50 4b 03 04 00 00 00 00  PK......",
   "README.md": "# Alpha\n\nPiDeck NSH 重构夹具项目。\n\n- 三栏工作台\n- 会话时间线\n- 文件与 Git 抽屉\n",
   "package.json": '{\n  "name": "alpha-fixture",\n  "version": "0.1.0",\n  "private": true\n}\n',
   "src/main.ts": 'import { mount } from "nsh";\nimport { App } from "./App";\n\nmount(App);\n',
@@ -468,9 +474,10 @@ const fixtureEditors: DetectedEditor[] = [
   { id: "zed", name: "Zed", command: "zed", platform: "windows" },
   { id: "idea", name: "IntelliJ IDEA", command: "idea64.exe", platform: "windows" },
   { id: "system", name: "系统默认程序", command: "", platform: "windows", isSystem: true },
+  { id: "file-manager", name: "文件管理器", command: "", platform: "windows", isSystem: true },
 ];
 const FIXTURE_PNG_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=";
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAACVBMVEUZGBftZjD//PR+5Ut9AAAAT0lEQVR4nOXQORIAIAgDwMj/H21jgSSSGUtNy3oE4KFEigXShBMVkCCgf7JRW6kBuAEjRb4hgL2hAarFOorjHhjAgNq8AlpNATTPgIc/ZAKQ4gGRh/75sQAAAABJRU5ErkJggg==";
 const fixtureTools: AcpToolInfo[] = [];
 const fixturePresetBase: AcpPresetInfo[] = [
   {
@@ -1448,9 +1455,9 @@ const api: PideckApi = {
     return {
       path,
       name: path.split("/").pop() ?? path,
-      size: text.length,
-      binary: false,
-      truncated: false,
+      size: treeByDir[""]?.find((item) => item.path === path)?.size ?? text.length,
+      binary: /\.(png|zip)$/.test(path),
+      truncated: path === "archive.zip",
       content: text,
     };
   },
@@ -1761,7 +1768,9 @@ const api: PideckApi = {
       ];
       return { ok: true };
     }
-    const reply = message.includes("文件链接与图片")
+    const reply = message.includes("测试链接操作")
+      ? "[项目入口](src/main.ts:12) 和 [官方网站](https://example.com/a?q=1)\n\n[查看标志](logo.png)"
+      : message.includes("文件链接与图片")
       ? `请检查 \`src/main.ts:12\` 与 [README.md](file:///C:/work/alpha/README.md#L3)。\n\n![架构图](assets/arch.png)\n\n![截图](${FIXTURE_PNG_DATA_URL})`
       : `已收到：${message}。\n\n- 工具读取完成\n- 步骤已记录`;
     const renamedTitle = message.includes("自动改名") ? "自动总结后的标题" : null;
@@ -1948,7 +1957,7 @@ const api: PideckApi = {
       ok: true,
       editorId: editor.id,
       editorName: editor.name,
-      targetPath: input.targetPath,
+      path: input.path,
     };
   },
   openImageData: async (input) => ({
@@ -1956,18 +1965,18 @@ const api: PideckApi = {
     path: `C:\\Temp\\${input.name || "pideck-image.png"}`,
   }),
   readLocalImage: async (input) => {
-    const clean = input.path.replace(/^file:\/\//i, "").replace(/^\/([A-Za-z]:)/, "$1");
+    const clean = input.path;
     const name = clean.split(/[\\/]/).pop() || "image.png";
     const resolvedPath =
       /^[A-Za-z]:[\\/]/.test(clean) || clean.startsWith("/")
         ? clean
-        : `${input.projectRoot || "C:\\work\\alpha"}\\${clean.replace(/\//g, "\\")}`;
+        : `C:\\work\\alpha\\${clean.replace(/\//g, "\\")}`;
     return {
       dataUrl: FIXTURE_PNG_DATA_URL,
       mimeType: "image/png",
       path: resolvedPath,
       name,
-      size: 68,
+      size: 157,
     };
   },
 };
