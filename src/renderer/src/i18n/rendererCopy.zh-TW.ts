@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 2747dfde879fe71ef6d5bb0e9243fea0cb26d35a7d04eca237bcb64f5999c7b9（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 9c27ca0d6bbe34e041485e00bbdbdf57570e13c993f7ad612f76b88300bc9267（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2721,6 +2721,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.figmaHint": "Figma 官方遠端服務：把設計稿上下文接入開發工作流。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.mint": "Mint",
 	"config.mcp.catalog.mintHint": "Mint 官方遠端服務：生成、修改並下載帶貼圖的 3D 模型（GLB）。生成會消耗付費的 Mint 點數（Credits）。儲存後在狀態區點「登入」完成授權。",
+	"config.mcp.catalog.martllm": "MartLLM",
+	"config.mcp.catalog.martllmHint": "MartLLM 遠端服務：用一個 API 金鑰生成和編輯圖片、影片、音樂、語音與文本。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.lark": "飛書 (Lark)",
 	"config.mcp.catalog.larkHint": "飛書官方 OpenAPI 服務：雲文件、訊息、日曆、多維表格等。需在飛書開放平臺建立自建應用、獲取 App ID / App Secret 並開通所需權限後填入。",
 	"config.mcp.catalog.larkAppId": "飛書 App ID",
