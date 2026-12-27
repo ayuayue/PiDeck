@@ -1,7 +1,20 @@
-import { cleanup, computed, keymap, Scroll, signal, Text, View, type InputRef } from "nsh";
-import { Input, Popover } from "nsh/base";
+import { cleanup, computed, Image, keymap, Scroll, signal, Text, View, type ImageAsset, type InputRef } from "nsh";
+import { Input, Popover, Slider } from "nsh/base";
 import { Icon } from "./icon";
-import { Check, ChevronDown, ChevronUp, Lightbulb, Search, Sparkles, Star, X } from "nsh-icon-lucide";
+import { Check, ChevronDown, ChevronUp, Lightbulb, Search, Star, X } from "nsh-icon-lucide";
+import anthropicLogo from "../assets/brands/anthropic.svg";
+import codexLogo from "../assets/brands/codex.svg";
+import deepseekLogo from "../assets/brands/deepseek.svg";
+import googleLogo from "../assets/brands/google.svg";
+import kimiLogo from "../assets/brands/kimi.svg";
+import minimaxLogo from "../assets/brands/minimax.svg";
+import mistralLogo from "../assets/brands/mistral.svg";
+import ompLogo from "../assets/brands/acp.svg";
+import openaiLogo from "../assets/brands/openai.svg";
+import opencodeLogo from "../assets/brands/opencode.svg";
+import cursorLogo from "../assets/brands/cursor.svg";
+import piLogo from "../assets/brands/pi.svg";
+import qwenLogo from "../assets/brands/qwen.svg";
 import type { ModelInfo } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
@@ -28,6 +41,66 @@ export function shortModelName(name: string): string {
   if (!name) return "默认模型";
   const tail = name.split("/").filter(Boolean).pop() ?? name;
   return tail.length > 26 ? `${tail.slice(0, 25)}…` : tail;
+}
+
+export interface ProviderMark {
+  /** 品牌 SVG。没有时用 letter 色块。 */
+  logo?: ImageAsset;
+  letter: string;
+  color: string;
+  onColor: string;
+  acp?: boolean;
+}
+
+const PROVIDER_LOGOS: Record<string, ImageAsset> = {
+  openai: openaiLogo,
+  anthropic: anthropicLogo,
+  claude: anthropicLogo,
+  "claude-code": anthropicLogo,
+  google: googleLogo,
+  gemini: googleLogo,
+  "gemini-cli": googleLogo,
+  deepseek: deepseekLogo,
+  dsh: deepseekLogo,
+  codex: codexLogo,
+  "openai-codex": codexLogo,
+  qwen: qwenLogo,
+  alibaba: qwenLogo,
+  dashscope: qwenLogo,
+  opencode: opencodeLogo,
+  cursor: cursorLogo,
+  "cursor-agent": cursorLogo,
+  kimi: kimiLogo,
+  moonshot: kimiLogo,
+  minimax: minimaxLogo,
+  mistral: mistralLogo,
+  pi: piLogo,
+  acp: ompLogo,
+  omp: ompLogo,
+  agy: ompLogo,
+};
+
+const ACP_PROVIDER_IDS = new Set([
+  "acp", "claude", "claude-code", "codex", "gemini-cli", "cursor", "opencode", "qoder", "agy", "dsh", "omp",
+]);
+
+export function providerMark(provider: string): ProviderMark {
+  const key = provider.trim().toLowerCase();
+  const logo = PROVIDER_LOGOS[key];
+  const acp = ACP_PROVIDER_IDS.has(key) || key.startsWith("acp") || key.endsWith("-agent");
+  const letter = (key.replace(/[^a-z0-9]/g, "").slice(0, 2) || "?").toUpperCase();
+  return {
+    logo,
+    letter: logo ? "" : letter,
+    color: "#4b525c",
+    onColor: "#f7f6f2",
+    acp,
+  };
+}
+
+export function thinkingSliderIndex(level: string, levels: { level: string }[]): number {
+  const index = levels.findIndex((item) => item.level === level);
+  return index >= 0 ? index : Math.min(3, Math.max(0, levels.length - 1));
 }
 
 interface ModelSection {
@@ -303,7 +376,7 @@ export function ModelPickerPanel(props: {
                           paddingBottom: 2,
                         }}
                       >
-                        <If when={section().isFavorites}>
+                        <If when={section().isFavorites} else={<ProviderBadge provider={section().title} size={14} />}>
                           <Icon icon={StarFilled} size={10.5} style={{ color: p.warning, flexShrink: 0 }} />
                         </If>
                         <Text
@@ -377,6 +450,7 @@ export function ModelPickerPanel(props: {
                                   paddingVertical: 6,
                                 }}
                               >
+                                <ProviderBadge provider={model().provider} />
                                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                                   <Text
                                     style={{
@@ -505,7 +579,7 @@ export function ModelDropdown(props: {
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Icon icon={Sparkles} size={12.5} style={{ color: open() ? p.inkStrong : p.graphite, flexShrink: 0 }} />
+          <ProviderBadge provider={wb.chat.model()?.provider || ""} size={16} />
           <Text
             style={{
               fontSize: 12,
@@ -546,6 +620,154 @@ export function ModelDropdown(props: {
   );
 }
 
+function ProviderBadge(props: { provider: string; size?: number }) {
+  const mark = providerMark(props.provider);
+  const size = props.size ?? 18;
+  if (mark.logo) {
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.max(4, Math.round(size * 0.28)),
+          borderCurve: "continuous",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          overflow: "hidden",
+          backgroundColor: "#f4f4f5",
+        }}
+      >
+        <Image
+          src={mark.logo}
+          style={{ width: size - 2, height: size - 2, objectFit: "contain" }}
+        />
+      </View>
+    );
+  }
+  const compact = mark.letter.length > 1;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.max(4, Math.round(size * 0.28)),
+        borderCurve: "continuous",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        backgroundColor: mark.color,
+      }}
+    >
+      <Text
+        style={{
+          fontSize: compact ? Math.max(7, size * 0.38) : Math.max(9, size * 0.52),
+          lineHeight: size,
+          fontWeight: 700,
+          color: mark.onColor,
+          fontFamily: FONT_SANS,
+        }}
+      >
+        {mark.letter}
+      </Text>
+    </View>
+  );
+}
+
+export function ThinkingPanel(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const p = props.p;
+  const current = wb.chat.thinkingLevel;
+  const items = () => {
+    const activeLevels = wb.thinkingLevels();
+    const visible =
+      activeLevels.length > 0
+        ? THINKING_LEVELS.filter((item) => activeLevels.includes(item.level))
+        : THINKING_LEVELS;
+    return visible.length > 0 ? visible : THINKING_LEVELS;
+  };
+  const index = () => thinkingSliderIndex(current() || "high", items());
+  const active = () => items()[index()] ?? items()[0];
+  const progress = () => index() / Math.max(1, items().length - 1);
+  const apply = (next: number) => {
+    const list = items();
+    const item = list[Math.max(0, Math.min(list.length - 1, Math.round(next)))];
+    if (item && item.level !== (current() || "high")) void wb.setThinking(item.level);
+  };
+  return (
+    <View style={{ width: "100%", padding: 12, gap: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Icon icon={Lightbulb} size={14} style={{ color: p.graphite, flexShrink: 0 }} />
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text style={{ fontSize: 13, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+            {active() ? `${active().label} · ${active().level}` : "思考强度"}
+          </Text>
+          <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+            {active()?.hint ?? ""}
+          </Text>
+        </View>
+      </View>
+      <View style={{ position: "relative", height: 16, justifyContent: "center" }}>
+        <Slider
+          accessibilityLabel="思考强度"
+          min={0}
+          max={Math.max(0, items().length - 1)}
+          step={1}
+          value={index()}
+          disabled={items().length < 2}
+          onChange={({ value }) => apply(typeof value === "number" ? value : value[0])}
+          style={{ width: "100%" }}
+          trackClass="h-4 justify-center"
+          indicatorStyle={{ height: 10, borderRadius: 999, backgroundColor: p.ashActive }}
+          rangeStyle={{
+            borderRadius: 999,
+            backgroundImage: `linear-gradient(90deg, ${p.success}, color-mix(in srgb, ${p.success}, ${p.info} ${Math.round(progress() * 100)}%))`,
+          }}
+          thumbStyle={{
+            width: 16,
+            height: 16,
+            borderRadius: 8,
+            backgroundColor: p.paper,
+            borderWidth: 2,
+            borderColor: p.accent,
+            boxShadow: p.shadowCard,
+          }}
+        />
+      </View>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 2 }}>
+        <Each of={items()} key={(item) => item.level}>
+          {(item, i) => (
+            <View
+              role="button"
+              accessible
+              accessibilityLabel={`${item().label}（${item().level}）`}
+              onPress={() => apply(i())}
+              style={{
+                flex: 1,
+                height: 22,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 10,
+                  lineHeight: 13,
+                  fontWeight: i() === index() ? 650 : 450,
+                  color: i() === index() ? p.inkStrong : p.mist,
+                  fontFamily: FONT_SANS,
+                }}
+              >
+                {item().label}
+              </Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
+  );
+}
+
 export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
@@ -572,7 +794,7 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
       closeOnPressOutside
       onOpenChange={({ open: next }) => open.set(next)}
       popupStyle={{
-        width: 228,
+        width: 280,
         backgroundColor: p.paper,
         borderWidth: 1,
         borderColor: p.hairlineStrong,
@@ -602,17 +824,24 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
           activeStyle={{ backgroundColor: p.ashActive }}
         >
           <Icon icon={Lightbulb} size={12.5} style={{ color: open() ? p.thinking : p.graphite, flexShrink: 0 }} />
-          <Text
-            style={{
-              fontSize: 12,
-              lineHeight: 16,
-              fontWeight: 500,
-              color: open() ? p.inkStrong : p.slate,
-              fontFamily: FONT_SANS,
-            }}
-          >
-            {current() || "high"}
-          </Text>
+          {() => {
+            const items = levels();
+            const index = thinkingSliderIndex(current() || "high", items);
+            const active = items[index] ?? items[0];
+            return (
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  fontWeight: 500,
+                  color: open() ? p.inkStrong : p.slate,
+                  fontFamily: FONT_SANS,
+                }}
+              >
+                {active?.label || current() || "high"}
+              </Text>
+            );
+          }}
           <Icon
             icon={open() ? ChevronUp : ChevronDown}
             size={11}
@@ -624,76 +853,7 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
         </View>
       }
     >
-      <View style={{ width: "100%" }}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 11,
-            paddingVertical: 8,
-            borderBottomWidth: 1,
-            borderBottomColor: p.hairline,
-            backgroundColor: p.canvasRaised,
-          }}
-        >
-          <Icon icon={Lightbulb} size={12} style={{ color: p.thinking, flexShrink: 0 }} />
-          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-            思考强度
-          </Text>
-        </View>
-        <View style={{ padding: 5, gap: 2 }}>
-          <Each of={levels()} key={(item) => item.level}>
-            {(item) => {
-              const selected = () => (current() || "high") === item().level;
-              return (
-                <View
-                  role="button"
-                  accessible
-                  accessibilityLabel={`${item().label}（${item().level}）`}
-                  onPress={() => {
-                    open.set(false);
-                    void wb.setThinking(item().level);
-                  }}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                    paddingHorizontal: 9,
-                    paddingVertical: 6,
-                    borderRadius: 7,
-                    borderCurve: "continuous",
-                    backgroundColor: selected() ? p.brandSoft : "transparent",
-                    ...EASE_OUT,
-                  }}
-                  hoverStyle={{ backgroundColor: selected() ? p.brandSoft : p.ash }}
-                  activeStyle={{ backgroundColor: p.ashActive }}
-                >
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 12.5,
-                        lineHeight: 17,
-                        fontWeight: selected() ? 600 : 500,
-                        color: selected() ? p.inkStrong : p.charcoal,
-                        fontFamily: FONT_SANS,
-                      }}
-                    >
-                      {`${item().label}（${item().level}）`}
-                    </Text>
-                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-                      {item().hint}
-                    </Text>
-                  </View>
-                  <If when={selected()}>
-                    <Icon icon={Check} size={13.5} style={{ color: p.brand, flexShrink: 0 }} />
-                  </If>
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </View>
+      <ThinkingPanel wb={wb} p={p} />
     </Popover>
   );
 }

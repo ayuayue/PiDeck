@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import type { ModelInfo } from "./ui/api";
-import { buildModelSections, modelFavoriteKey, shortModelName } from "./ui/ComposerPickers";
+import { buildModelSections, modelFavoriteKey, providerMark, shortModelName, thinkingSliderIndex, THINKING_LEVELS } from "./ui/ComposerPickers";
 import {
   buildTimelineEntries,
   computeTimelinePaddingRight,
@@ -36,6 +36,26 @@ test("buildModelSections 置顶已收藏模型并保持收藏顺序，支持搜�
   expect(shortModelName("provider/very-long-model-name-that-exceeds-limit")).toBe(
     "very-long-model-name-that…",
   );
+});
+
+test("providerMark 识别厂商与 ACP 通道，未知名称用首字母", () => {
+  expect(providerMark("OpenAI").logo).toBeTruthy();
+  expect(providerMark("anthropic").logo).toBeTruthy();
+  expect(providerMark("acp").acp).toBe(true);
+  expect(providerMark("acp").logo).toBeTruthy();
+  expect(providerMark("claude-code").logo).toBe(providerMark("anthropic").logo);
+  expect(providerMark("cursor-agent").acp).toBe(true);
+  expect(providerMark("unknown").letter).toBe("UN");
+  expect(providerMark("unknown").logo).toBeUndefined();
+  expect(providerMark("unknown").acp).toBe(false);
+});
+
+test("thinkingSliderIndex 把当前级别映射到可见档位", () => {
+  expect(thinkingSliderIndex("high", THINKING_LEVELS)).toBe(4);
+  expect(thinkingSliderIndex("missing", THINKING_LEVELS)).toBe(3);
+  const visible = THINKING_LEVELS.filter((item) => ["off", "low", "high"].includes(item.level));
+  expect(thinkingSliderIndex("low", visible)).toBe(1);
+  expect(thinkingSliderIndex("max", visible)).toBe(2);
 });
 
 test("buildTimelineEntries 在流式思考末尾展示实时思考状态", () => {
@@ -180,10 +200,10 @@ test("输入框模型与思考强度改为普通下拉，支持搜索、收藏�
   await app.waitUntil(() => !app.texts().includes("已收藏"), { timeout: 2000 });
   await app.waitUntil(() => app.texts().includes("GPT-5.4"));
 
-  // 5. 打开思考强度下拉并切换至高强度
+  // 5. 打开思考强度滑块并点选高强度
   await app.press("label:切换思考强度");
-  await app.waitUntil(() => app.texts().includes("不做显式推理"));
+  await app.waitUntil(() => app.texts().includes("平衡速度与质量"));
   await app.press("label:高（high）");
-  await app.waitUntil(() => !app.texts().includes("不做显式推理"), { timeout: 2000 });
-  await app.waitUntil(() => app.texts().includes("high"));
+  await app.waitUntil(() => app.texts().includes("更充分的推理"));
+  expect(app.texts()).toContain("高 · high");
 });
