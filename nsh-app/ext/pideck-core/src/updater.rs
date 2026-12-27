@@ -52,6 +52,8 @@ pub struct UpdateState {
     #[serde(default = "default_true")]
     pub auto_download: bool,
     #[serde(default)]
+    pub custom_feed_url: String,
+    #[serde(default)]
     pub last_check_at: f64,
     #[serde(default)]
     pub last_check_result: String,
@@ -82,6 +84,7 @@ impl Default for UpdateState {
             channel: default_channel(),
             auto_check: true,
             auto_download: true,
+            custom_feed_url: String::new(),
             last_check_at: 0.0,
             last_check_result: String::new(),
             release: None,
@@ -103,10 +106,12 @@ pub fn load(state_dir: &Path) -> UpdateState {
         let keep_channel = state.channel.clone();
         let keep_auto_check = state.auto_check;
         let keep_auto_download = state.auto_download;
+        let keep_custom_feed_url = state.custom_feed_url.clone();
         state = UpdateState::default();
         state.channel = normalize_channel(&keep_channel);
         state.auto_check = keep_auto_check;
         state.auto_download = keep_auto_download;
+        state.custom_feed_url = keep_custom_feed_url;
     }
     if state.installed_version.trim().is_empty() {
         state.installed_version = ACTUAL_VERSION.to_owned();
@@ -217,6 +222,7 @@ fn state_value(state: &UpdateState) -> Value {
         "channel": state.channel,
         "autoCheck": state.auto_check,
         "autoDownload": state.auto_download,
+        "customFeedUrl": state.custom_feed_url,
         "lastCheckAt": state.last_check_at,
         "lastCheckResult": state.last_check_result,
         "latestVersion": latest,
@@ -318,10 +324,12 @@ pub fn reset(state_dir: &Path) -> Result<Value, String> {
     let channel = state.channel.clone();
     let auto_check = state.auto_check;
     let auto_download = state.auto_download;
+    let custom_feed_url = state.custom_feed_url.clone();
     state = UpdateState::default();
     state.channel = channel;
     state.auto_check = auto_check;
     state.auto_download = auto_download;
+    state.custom_feed_url = custom_feed_url;
     save(state_dir, &state)?;
     Ok(state_value(&state))
 }
@@ -343,6 +351,15 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     }
     if let Some(value) = payload.get("autoDownload").and_then(Value::as_bool) {
         state.auto_download = value;
+    }
+    if let Some(url) = payload.get("customFeedUrl").and_then(Value::as_str) {
+        let trimmed = url.trim().to_owned();
+        if trimmed != state.custom_feed_url {
+            state.custom_feed_url = trimmed;
+            state.release = None;
+            state.last_check_at = 0.0;
+            state.last_check_result = String::new();
+        }
     }
     save(state_dir, &state)?;
     Ok(state_value(&state))
@@ -419,14 +436,24 @@ mod tests {
     #[test]
     fn channel_and_prefs_roundtrip() {
         let dir = temp_dir("prefs");
-        let beta = update_prefs(&dir, &json!({ "channel": "beta", "autoDownload": false })).expect("prefs");
+        let beta = update_prefs(
+            &dir,
+            &json!({
+                "channel": "beta",
+                "autoDownload": false,
+                "customFeedUrl": " http://127.0.0.1:4173/latest.json "
+            }),
+        )
+        .expect("prefs");
         assert_eq!(beta["channel"], "beta");
         assert_eq!(beta["autoDownload"], false);
+        assert_eq!(beta["customFeedUrl"], "http://127.0.0.1:4173/latest.json");
         assert_eq!(beta["latestVersion"], "0.2.0-beta.1");
         let checked = check(&dir).expect("check");
         assert_eq!(checked["release"]["version"], "0.2.0-beta.1");
-        let switched = update_prefs(&dir, &json!({ "channel": "stable" })).expect("switch");
+        let switched = update_prefs(&dir, &json!({ "channel": "stable", "customFeedUrl": "" })).expect("switch");
         assert_eq!(switched["channel"], "stable");
+        assert_eq!(switched["customFeedUrl"], "");
         assert!(switched["release"].is_null());
         assert_eq!(switched["latestVersion"], "0.2.0");
         let _ = std::fs::remove_dir_all(&dir);

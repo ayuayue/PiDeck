@@ -136,5 +136,22 @@
   },
   "window": {
     "title": "PiDeck · NSH"
+  },
+  "updater": {
+    "url": "https://github.com/ayuayue/PiDeck/releases/download/nsh-latest/latest.json",
+    "channels": {
+      "stable": "https://github.com/ayuayue/PiDeck/releases/download/nsh-latest/latest.json",
+      "beta": "https://github.com/ayuayue/PiDeck/releases/download/nsh-beta/latest.json"
+    },
+    "source": "runtime",
+    "allowHttp": true,
+    "publicKey": "A3q3m0mXMxtFcy2XVmJLSVIEy+CdXuAzygoD7N3WLeU=",
+    "packages": {
+      "roots": [
+        "Lk+sR4cdz1FNrH9RZiE6MEPfTFCy3iSsqkLTAL8f61M="
+      ],
+      "source": "runtime",
+      "allowHttp": true
+    }
   }
 }

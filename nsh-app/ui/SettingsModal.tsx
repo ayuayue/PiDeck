@@ -27,6 +27,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { AcpDiscoveryResponse, AcpImportReport, AcpPresetInfo, AcpToolInfo, ImportReport, ImportScanResponse, ImportSessionSummary, ImportsSourcesResponse } from "./api";
+import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
@@ -37,7 +38,7 @@ const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title:
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
   { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
-  { id: "update", label: "软件更新", icon: CloudDownload, hint: "模拟检测更新、自动下载与安装重启", title: "软件更新", subtitle: "本地模拟发布通道：演练检测、下载、安装与重启，不联网也不替换真实程序" },
+  { id: "update", label: "软件更新", icon: CloudDownload, hint: "NSH 代码热更新、外壳增量更新与源配置", title: "软件更新", subtitle: "支持 NSH 签名代码热更新（.nshpkg 增量补丁）与外壳整包更新；开发态自动回退到本地模拟通道" },
   { id: "about", label: "关于", icon: Info, hint: "版本与工作台信息", title: "关于", subtitle: "PiDeck NSH 重构版" },
 ];
 
@@ -706,6 +707,21 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const up = () => wb.updater.status();
   const upBusy = () => wb.updater.busy();
   const upRelease = () => up()?.release ?? null;
+  const isNativeUpdater = () => up()?.simulated === false;
+  const customFeedDraft = signal(wb.updater.status()?.customFeedUrl ?? "");
+  let syncedFeedUrl = wb.updater.status()?.customFeedUrl ?? "";
+  const syncFeedDraft = () => {
+    const remote = wb.updater.status()?.customFeedUrl ?? "";
+    if (remote !== syncedFeedUrl) {
+      syncedFeedUrl = remote;
+      customFeedDraft.set(remote);
+    }
+  };
+  const deltaSavedPercent = () => {
+    const rel = upRelease();
+    if (!rel || !rel.transferredBytes || !rel.size || rel.transferredBytes >= rel.size) return null;
+    return Math.max(1, Math.round((1 - rel.transferredBytes / rel.size) * 100));
+  };
   const project = () => wb.projects().find((item) => item.id === importProjectId()) ?? null;
   const source = () => importSources()?.sources.find((item) => item.id === importSource()) ?? null;
   const filteredPresets = () => {
@@ -1852,357 +1868,522 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             </Scroll>
           </If>
 
-          {/* 软件更新（模拟发布通道） */}
+          {/* 软件更新（打包态使用 NSH 真实热更新/外壳增量更新；开发态回退模拟通道） */}
           <If when={category() === "update"}>
-            <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 16 }}>
-                <Card p={p} style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
-                  <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.ink, alignItems: "center", justifyContent: "center" }}>
-                    <Icon icon={CloudDownload} size={19} style={{ color: p.paper }} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
-                      <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: p.ash }}>
-                        <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.graphite }}>模拟发布</Text>
+            {() => {
+              syncFeedDraft();
+              return (
+                <Scroll style={{ flex: 1, minHeight: 0 }}>
+                  <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 16 }}>
+                    <Card p={p} style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
+                      <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.ink, alignItems: "center", justifyContent: "center" }}>
+                        <Icon icon={CloudDownload} size={19} style={{ color: p.paper }} />
                       </View>
-                    </View>
-                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>
-                      当前版本 v{up()?.currentVersion ?? wb.info()?.version ?? "0.1.0"} · 构建 {up()?.build ?? 1}
-                      <If when={!!up() && up()?.actualVersion !== up()?.currentVersion}>
-                        {" · "}真实程序版本 v{up()?.actualVersion}
-                      </If>
-                    </Text>
-                  </View>
-                  <Btn
-                    p={p}
-                    tone="primary"
-                    label={upBusy() === "check" ? "检测中…" : "检测更新"}
-                    icon={RefreshCw}
-                    disabled={upBusy() !== "" || upRelease()?.phase === "downloading" || upRelease()?.phase === "ready"}
-                    onPress={() => void wb.checkUpdate()}
-                    accessibilityLabel="检测更新"
-                  />
-                </Card>
-
-                <Card p={p} style={{ padding: 12, flexDirection: "row", alignItems: "flex-start", gap: 9, backgroundColor: p.ash }}>
-                  <Icon icon={Info} size={14} style={{ color: p.graphite, marginTop: 1 }} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>本地模拟发布通道</Text>
-                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                      {up()?.feed ?? "所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。"}
-                    </Text>
-                  </View>
-                </Card>
-
-                <If when={!!wb.updater.notice()}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, backgroundColor: p.successBg }}>
-                    <Icon icon={CircleCheck} size={14} style={{ color: p.success }} />
-                    <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.success }}>{wb.updater.notice()}</Text>
-                  </View>
-                </If>
-
-                <If when={!!wb.updater.error()}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, backgroundColor: p.dangerBg }}>
-                    <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
-                    <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{wb.updater.error()}</Text>
-                  </View>
-                </If>
-
-                <View>
-                  <SectionTitle
-                    p={p}
-                    title="更新状态"
-                    desc="通道决定模拟生成的下一版本号；可随时重置回真实应用版本。"
-                    right={
+                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
+                          <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: isNativeUpdater() ? p.brandSoft : p.ash }}>
+                            <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: isNativeUpdater() ? p.brand : p.graphite }}>
+                              {isNativeUpdater() ? "NSH 热更新" : "模拟发布"}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>
+                          当前版本 v{up()?.currentVersion ?? wb.info()?.version ?? "0.1.0"} · 构建 {up()?.build ?? 1}
+                          <If when={isNativeUpdater() && !!up()?.runningPackage}>
+                            {" · "}热更包已激活（外壳 v{up()?.shellVersion ?? up()?.actualVersion} · b{up()?.shellBuild ?? 1}）
+                          </If>
+                          <If when={isNativeUpdater() && !up()?.runningPackage}>
+                            {" · "}外壳内置代码（NSH {up()?.nshVersion ?? "0.11.0"}）
+                          </If>
+                          <If when={!isNativeUpdater() && !!up() && up()?.actualVersion !== up()?.currentVersion}>
+                            {" · "}真实程序版本 v{up()?.actualVersion}
+                          </If>
+                        </Text>
+                      </View>
                       <Btn
                         p={p}
-                        tone="ghost"
-                        small
-                        label="重置模拟"
-                        icon={RotateCcw}
-                        disabled={upBusy() !== ""}
-                        onPress={() => void wb.resetUpdate()}
-                        accessibilityLabel="重置模拟更新"
+                        tone="primary"
+                        label={upBusy() === "check" ? "检测中…" : "检测更新"}
+                        icon={RefreshCw}
+                        disabled={upBusy() !== "" || upRelease()?.phase === "downloading" || upRelease()?.phase === "ready"}
+                        onPress={() => void wb.checkUpdate()}
+                        accessibilityLabel="检测更新"
                       />
-                    }
-                  />
-                  <Card p={p}>
-                    <If when={!up()}>
-                      <View style={{ paddingHorizontal: 14, paddingVertical: 16, flexDirection: "row", alignItems: "center", gap: 8 }}>
-                        <Spinner p={p} size={13} />
-                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>正在读取模拟更新状态…</Text>
+                    </Card>
+
+                    <Card p={p} style={{ padding: 12, flexDirection: "row", alignItems: "flex-start", gap: 9, backgroundColor: p.ash }}>
+                      <Icon icon={Info} size={14} style={{ color: p.graphite, marginTop: 1 }} />
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
+                          {isNativeUpdater()
+                            ? (up()?.customFeedUrl ? "自定义热更新源（Ed25519 签名校验 + 增量补丁）" : "GitHub Release 更新通道（Ed25519 签名校验 + 增量补丁）")
+                            : "本地模拟发布通道"}
+                        </Text>
+                        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: isNativeUpdater() ? FONT_MONO : FONT_SANS }}>
+                          {up()?.feed ?? "所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。"}
+                        </Text>
+                      </View>
+                    </Card>
+
+                    <If when={!!wb.updater.notice()}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, backgroundColor: p.successBg }}>
+                        <Icon icon={CircleCheck} size={14} style={{ color: p.success }} />
+                        <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.success }}>{wb.updater.notice()}</Text>
                       </View>
                     </If>
-                    <If when={!!up()}>
-                      <Row
-                        p={p}
-                        title="发布通道"
-                        desc={up()?.channel === "beta" ? "测试版：按 beta 序号递增，可转正为同核心版本号的稳定版" : "稳定版：每次检测生成下一个次版本号（如 0.1.0 → 0.2.0）"}
-                      >
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <View
-                            role="button"
-                            focusable
-                            accessible
-                            accessibilityLabel="更新通道 稳定版"
-                            onPress={() => {
-                              if (upBusy() === "" && up()?.channel !== "stable") void wb.updateUpdaterPrefs({ channel: "stable" });
-                            }}
-                            style={{
-                              paddingHorizontal: 8,
-                              paddingVertical: 4,
-                              borderRadius: 6,
-                              backgroundColor: up()?.channel === "stable" ? p.ink : "transparent",
-                              borderWidth: 1,
-                              borderColor: up()?.channel === "stable" ? p.ink : p.hairline,
-                            }}
-                          >
-                            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "stable" ? p.paper : p.graphite }}>稳定版</Text>
-                          </View>
-                          <View
-                            role="button"
-                            focusable
-                            accessible
-                            accessibilityLabel="更新通道 测试版"
-                            onPress={() => {
-                              if (upBusy() === "" && up()?.channel !== "beta") void wb.updateUpdaterPrefs({ channel: "beta" });
-                            }}
-                            style={{
-                              paddingHorizontal: 8,
-                              paddingVertical: 4,
-                              borderRadius: 6,
-                              backgroundColor: up()?.channel === "beta" ? p.ink : "transparent",
-                              borderWidth: 1,
-                              borderColor: up()?.channel === "beta" ? p.ink : p.hairline,
-                            }}
-                          >
-                            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "beta" ? p.paper : p.graphite }}>测试版</Text>
-                          </View>
-                        </View>
-                      </Row>
 
-                      <If when={upBusy() === "check"}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                          <Spinner p={p} size={13} />
-                          <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>正在检测模拟发布通道…</Text>
-                        </View>
-                      </If>
-
-                      <If when={upBusy() === "install"}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                          <Spinner p={p} size={13} />
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>正在安装并重启（模拟）…</Text>
-                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>不会退出或替换当前程序，仅写入模拟安装记录。</Text>
-                          </View>
-                        </View>
-                      </If>
-
-                      <If when={upBusy() !== "check" && upBusy() !== "install"}>
-                        <If when={!upRelease()}>
-                          <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 4, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                              <Icon
-                                icon={up()?.lastCheckResult === "installed" ? CircleCheck : Info}
-                                size={14}
-                                style={{ color: up()?.lastCheckResult === "installed" ? p.success : p.graphite }}
-                              />
-                              <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
-                                {up()?.lastCheckResult === "installed"
-                                  ? `已通过模拟安装切换到 v${up()?.currentVersion}`
-                                  : up()?.lastCheckAt
-                                    ? "已是最新版本"
-                                    : "尚未检测更新"}
-                              </Text>
-                            </View>
-                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                              {up()?.lastCheckResult === "installed"
-                                ? "模拟安装记录已保存；再次检测会基于当前模拟版本生成下一版本。"
-                                : up()?.lastCheckAt
-                                  ? "模拟通道当前没有可用更新。"
-                                  : "点击右上角「检测更新」，按当前通道生成一个模拟新版本。"}
-                            </Text>
-                          </View>
-                        </If>
-
-                        <If when={upRelease()?.phase === "available"}>
-                          <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                              <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: "rgba(29,78,216,0.08)" }}>
-                                <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, color: p.info }}>发现新版本</Text>
-                              </View>
-                              <Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_MONO }}>
-                                v{upRelease()?.version}
-                              </Text>
-                            </View>
-                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                              约 {bytesText(upRelease()?.size ?? 0)} · 模拟发布于 {new Date(upRelease()?.releasedAt ?? 0).toLocaleDateString("zh-CN")}
-                              {up()?.autoDownload ? " · 自动下载已开启" : ""}
-                            </Text>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                              <Btn
-                                p={p}
-                                tone="primary"
-                                small
-                                label={upBusy() === "download" ? "下载中…" : "立即下载"}
-                                icon={CloudDownload}
-                                disabled={upBusy() !== ""}
-                                onPress={() => void wb.downloadUpdate()}
-                                accessibilityLabel="下载模拟更新"
-                              />
-                            </View>
-                          </View>
-                        </If>
-
-                        <If when={upRelease()?.phase === "downloading"}>
-                          <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 9, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                              <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
-                                正在下载 v{upRelease()?.version}（模拟）
-                              </Text>
-                              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_MONO }}>
-                                {Math.round(upRelease()?.progress ?? 0)}%
-                              </Text>
-                            </View>
-                            <Progress
-                              value={Math.max(0, Math.min(100, upRelease()?.progress ?? 0))}
-                              accessibilityLabel={`更新下载进度 ${Math.round(upRelease()?.progress ?? 0)}%`}
-                              trackStyle={{ height: 6, borderRadius: 999, backgroundColor: p.ash, overflow: "hidden" }}
-                              indicatorStyle={{
-                                height: 6,
-                                borderRadius: 999,
-                                backgroundColor: p.brand,
-                                transitionProperty: "all",
-                                transitionDuration: 220,
-                                transitionTimingFunction: "ease-out",
-                              }}
-                            />
-                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                              <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                                进度由本地状态机推进，不会发起网络请求。
-                              </Text>
-                              <Btn
-                                p={p}
-                                tone="ghost"
-                                small
-                                label="取消下载"
-                                disabled={upBusy() !== ""}
-                                onPress={() => void wb.cancelUpdateDownload()}
-                                accessibilityLabel="取消下载模拟更新"
-                              />
-                            </View>
-                          </View>
-                        </If>
-
-                        <If when={upRelease()?.phase === "ready"}>
-                          <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                              <Icon icon={PackageCheck} size={15} style={{ color: p.success }} />
-                              <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
-                                v{upRelease()?.version} 已下载并完成模拟校验
-                              </Text>
-                            </View>
-                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                              点击「重启并安装」会写入模拟安装记录并切换到新版本号，不会关闭应用或修改真实文件。
-                            </Text>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                              <Btn
-                                p={p}
-                                tone="primary"
-                                small
-                                label="重启并安装（模拟）"
-                                icon={PackageCheck}
-                                disabled={upBusy() !== ""}
-                                onPress={() => void wb.installUpdate()}
-                                accessibilityLabel="重启并安装模拟更新"
-                              />
-                              <Btn
-                                p={p}
-                                tone="ghost"
-                                small
-                                label="稍后安装"
-                                disabled={upBusy() !== ""}
-                                onPress={() => wb.showToast("已保留下载完成的模拟更新，可随时回来安装", "info")}
-                                accessibilityLabel="稍后安装模拟更新"
-                              />
-                            </View>
-                          </View>
-                        </If>
-                      </If>
+                    <If when={!!wb.updater.error()}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, backgroundColor: p.dangerBg }}>
+                        <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
+                        <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{wb.updater.error()}</Text>
+                      </View>
                     </If>
-                  </Card>
-                </View>
 
-                <If when={!!upRelease()}>
-                  <View>
-                    <SectionTitle p={p} title={`更新内容 · v${upRelease()?.version}`} desc="模拟发布说明，仅用于演练更新流程与展示。" />
-                    <Card p={p}>
-                      <Each of={upRelease()?.notes ?? []} key={(note) => note}>
-                        {(getNote, index) => (
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "flex-start",
-                              gap: 8,
-                              paddingHorizontal: 14,
-                              paddingVertical: 9,
-                              borderTopWidth: index() === 0 ? 0 : 1,
-                              borderTopColor: p.hairline,
-                            }}
-                          >
-                            <View style={{ width: 4, height: 4, borderRadius: 999, backgroundColor: p.mist, marginTop: 6 }} />
-                            <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: p.charcoal }}>{getNote()}</Text>
+                    <View>
+                      <SectionTitle
+                        p={p}
+                        title="更新状态"
+                        desc={isNativeUpdater()
+                          ? "优先通过 .nshpkg 增量热更新前端代码；若涉及 Rust/外壳升级则走整包增量更新。"
+                          : "通道决定模拟生成的下一版本号；可随时重置回真实应用版本。"}
+                        right={
+                          <If when={!isNativeUpdater()}>
+                            <Btn
+                              p={p}
+                              tone="ghost"
+                              small
+                              label="重置模拟"
+                              icon={RotateCcw}
+                              disabled={upBusy() !== ""}
+                              onPress={() => void wb.resetUpdate()}
+                              accessibilityLabel="重置模拟更新"
+                            />
+                          </If>
+                        }
+                      />
+                      <Card p={p}>
+                        <If when={!up()}>
+                          <View style={{ paddingHorizontal: 14, paddingVertical: 16, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                            <Spinner p={p} size={13} />
+                            <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>正在读取更新状态…</Text>
                           </View>
-                        )}
-                      </Each>
-                    </Card>
+                        </If>
+                        <If when={!!up()}>
+                          <Row
+                            p={p}
+                            title="发布通道"
+                            desc={isNativeUpdater()
+                              ? (up()?.channel === "beta" ? "测试版：订阅 GitHub Release nsh-beta 通道（预发布）" : "稳定版：订阅 GitHub Release nsh-latest 通道")
+                              : (up()?.channel === "beta" ? "测试版：按 beta 序号递增，可转正为同核心版本号的稳定版" : "稳定版：每次检测生成下一个次版本号（如 0.1.0 → 0.2.0）")}
+                          >
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                              <View
+                                role="button"
+                                focusable
+                                accessible
+                                accessibilityLabel="更新通道 稳定版"
+                                onPress={() => {
+                                  if (upBusy() === "" && up()?.channel !== "stable") void wb.updateUpdaterPrefs({ channel: "stable" });
+                                }}
+                                style={{
+                                  paddingHorizontal: 8,
+                                  paddingVertical: 4,
+                                  borderRadius: 6,
+                                  backgroundColor: up()?.channel === "stable" ? p.ink : "transparent",
+                                  borderWidth: 1,
+                                  borderColor: up()?.channel === "stable" ? p.ink : p.hairline,
+                                }}
+                              >
+                                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "stable" ? p.paper : p.graphite }}>稳定版</Text>
+                              </View>
+                              <View
+                                role="button"
+                                focusable
+                                accessible
+                                accessibilityLabel="更新通道 测试版"
+                                onPress={() => {
+                                  if (upBusy() === "" && up()?.channel !== "beta") void wb.updateUpdaterPrefs({ channel: "beta" });
+                                }}
+                                style={{
+                                  paddingHorizontal: 8,
+                                  paddingVertical: 4,
+                                  borderRadius: 6,
+                                  backgroundColor: up()?.channel === "beta" ? p.ink : "transparent",
+                                  borderWidth: 1,
+                                  borderColor: up()?.channel === "beta" ? p.ink : p.hairline,
+                                }}
+                              >
+                                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "beta" ? p.paper : p.graphite }}>测试版</Text>
+                              </View>
+                            </View>
+                          </Row>
+
+                          <If when={isNativeUpdater()}>
+                            <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>自定义更新源 URL（本地热更测试）</Text>
+                                  <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
+                                    填入本地脚本输出的 latest.json 地址即可实时测试热更新；留空恢复使用上方 GitHub 通道。
+                                  </Text>
+                                </View>
+                                <Btn
+                                  p={p}
+                                  tone="ghost"
+                                  small
+                                  label="本机 4173"
+                                  disabled={upBusy() !== ""}
+                                  onPress={() => {
+                                    customFeedDraft.set(DEFAULT_LOCAL_FEED_URL);
+                                    void wb.updateUpdaterPrefs({ customFeedUrl: DEFAULT_LOCAL_FEED_URL });
+                                  }}
+                                  accessibilityLabel="使用本机测试更新源"
+                                />
+                              </View>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <Input
+                                  value={customFeedDraft()}
+                                  placeholder="http://127.0.0.1:4173/latest.json（留空使用 GitHub Release）"
+                                  accessibilityLabel="自定义更新源地址"
+                                  onChange={({ value }) => customFeedDraft.set(value)}
+                                  style={{ ...inputStyle(p), flex: 1, minWidth: 0, height: 30, fontFamily: FONT_MONO }}
+                                />
+                                <Btn
+                                  p={p}
+                                  tone="primary"
+                                  small
+                                  label="应用"
+                                  disabled={upBusy() !== "" || customFeedDraft().trim() === (up()?.customFeedUrl ?? "").trim()}
+                                  onPress={() => void wb.updateUpdaterPrefs({ customFeedUrl: customFeedDraft().trim() })}
+                                  accessibilityLabel="保存自定义更新源"
+                                />
+                                <If when={!!(up()?.customFeedUrl ?? "").trim()}>
+                                  <Btn
+                                    p={p}
+                                    tone="ghost"
+                                    small
+                                    label="清空"
+                                    disabled={upBusy() !== ""}
+                                    onPress={() => {
+                                      customFeedDraft.set("");
+                                      void wb.updateUpdaterPrefs({ customFeedUrl: "" });
+                                    }}
+                                    accessibilityLabel="清空自定义更新源"
+                                  />
+                                </If>
+                              </View>
+                            </View>
+                          </If>
+
+                          <If when={upBusy() === "check"}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                              <Spinner p={p} size={13} />
+                              <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>
+                                {isNativeUpdater() ? "正在拉取并验签更新清单…" : "正在检测模拟发布通道…"}
+                              </Text>
+                            </View>
+                          </If>
+
+                          <If when={upBusy() === "install"}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                              <Spinner p={p} size={13} />
+                              <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
+                                  {isNativeUpdater()
+                                    ? (upRelease()?.kind === "package" ? "正在切换热更代码包并重启…" : "正在安装外壳更新并重启…")
+                                    : "正在安装并重启（模拟）…"}
+                                </Text>
+                                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                                  {isNativeUpdater()
+                                    ? "应用将自动重启并加载已校验的新版本。"
+                                    : "不会退出或替换当前程序，仅写入模拟安装记录。"}
+                                </Text>
+                              </View>
+                            </View>
+                          </If>
+
+                          <If when={upBusy() !== "check" && upBusy() !== "install"}>
+                            <If when={!upRelease()}>
+                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 4, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                                  <Icon
+                                    icon={up()?.lastCheckResult === "installed" || up()?.lastCheckResult === "up-to-date" ? CircleCheck : Info}
+                                    size={14}
+                                    style={{ color: up()?.lastCheckResult === "installed" || up()?.lastCheckResult === "up-to-date" ? p.success : p.graphite }}
+                                  />
+                                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
+                                    {up()?.lastCheckResult === "installed"
+                                      ? `已通过模拟安装切换到 v${up()?.currentVersion}`
+                                      : up()?.lastCheckAt
+                                        ? "已是最新版本"
+                                        : "尚未检测更新"}
+                                  </Text>
+                                </View>
+                                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                                  {isNativeUpdater()
+                                    ? (up()?.lastCheckAt
+                                        ? "当前运行版本已是更新源中的最新版本。"
+                                        : "点击右上角「检测更新」，自动检查代码热更新与外壳更新。")
+                                    : (up()?.lastCheckResult === "installed"
+                                        ? "模拟安装记录已保存；再次检测会基于当前模拟版本生成下一版本。"
+                                        : up()?.lastCheckAt
+                                          ? "模拟通道当前没有可用更新。"
+                                          : "点击右上角「检测更新」，按当前通道生成一个模拟新版本。")}
+                                </Text>
+                              </View>
+                            </If>
+
+                            <If when={upRelease()?.phase === "available"}>
+                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                  <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: "rgba(29,78,216,0.08)" }}>
+                                    <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, color: p.info }}>
+                                      {isNativeUpdater()
+                                        ? (upRelease()?.kind === "package" ? "代码热更新" : "外壳整包更新")
+                                        : "发现新版本"}
+                                    </Text>
+                                  </View>
+                                  <Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_MONO }}>
+                                    v{upRelease()?.version}
+                                    <If when={isNativeUpdater() && upRelease()?.kind === "package" && !!upRelease()?.build}>
+                                      {" "}· build {upRelease()?.build}
+                                    </If>
+                                  </Text>
+                                </View>
+                                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                                  {isNativeUpdater()
+                                    ? (upRelease()?.kind === "package"
+                                        ? `完整包 ${bytesText(upRelease()?.size ?? 0)} · 若本地已有上一版热更包将自动优先下载增量补丁 (.nshpatch)`
+                                        : `外壳整包更新 · 支持二进制增量补丁与签名校验${upRelease()?.shellOnly ? "（代码已最新，仅升级外壳）" : ""}`)
+                                    : `约 ${bytesText(upRelease()?.size ?? 0)} · 模拟发布于 ${new Date(upRelease()?.releasedAt ?? 0).toLocaleDateString("zh-CN")}${up()?.autoDownload ? " · 自动下载已开启" : ""}`}
+                                </Text>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                  <Btn
+                                    p={p}
+                                    tone="primary"
+                                    small
+                                    label={upBusy() === "download" ? "下载中…" : "立即下载"}
+                                    icon={CloudDownload}
+                                    disabled={upBusy() !== "" || upRelease()?.canInstall === false}
+                                    onPress={() => void wb.downloadUpdate()}
+                                    accessibilityLabel={isNativeUpdater() ? "下载更新" : "下载模拟更新"}
+                                  />
+                                </View>
+                              </View>
+                            </If>
+
+                            <If when={upRelease()?.phase === "downloading"}>
+                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 9, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                  <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
+                                    {isNativeUpdater()
+                                      ? `正在下载 v${upRelease()?.version}${upRelease()?.kind === "package" ? "（热更包）" : "（外壳包）"}`
+                                      : `正在下载 v${upRelease()?.version}（模拟）`}
+                                  </Text>
+                                  <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_MONO }}>
+                                    {Math.round(upRelease()?.progress ?? 0)}%
+                                  </Text>
+                                </View>
+                                <Progress
+                                  value={Math.max(0, Math.min(100, upRelease()?.progress ?? 0))}
+                                  accessibilityLabel={`更新下载进度 ${Math.round(upRelease()?.progress ?? 0)}%`}
+                                  trackStyle={{ height: 6, borderRadius: 999, backgroundColor: p.ash, overflow: "hidden" }}
+                                  indicatorStyle={{
+                                    height: 6,
+                                    borderRadius: 999,
+                                    backgroundColor: p.brand,
+                                    transitionProperty: "all",
+                                    transitionDuration: 220,
+                                    transitionTimingFunction: "ease-out",
+                                  }}
+                                />
+                                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                  <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: isNativeUpdater() ? FONT_MONO : FONT_SANS }}>
+                                    {isNativeUpdater()
+                                      ? (upRelease()?.totalBytes
+                                          ? `${bytesText(upRelease()?.receivedBytes ?? 0)} / ${bytesText(upRelease()?.totalBytes ?? 0)}`
+                                          : `已接收 ${bytesText(upRelease()?.receivedBytes ?? 0)}`)
+                                      : "进度由本地状态机推进，不会发起网络请求。"}
+                                  </Text>
+                                  <If when={!isNativeUpdater() || upRelease()?.kind === "shell"}>
+                                    <Btn
+                                      p={p}
+                                      tone="ghost"
+                                      small
+                                      label="取消下载"
+                                      disabled={!isNativeUpdater() && upBusy() !== ""}
+                                      onPress={() => void wb.cancelUpdateDownload()}
+                                      accessibilityLabel={isNativeUpdater() ? "取消下载更新" : "取消下载模拟更新"}
+                                    />
+                                  </If>
+                                </View>
+                              </View>
+                            </If>
+
+                            <If when={upRelease()?.phase === "ready"}>
+                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                                  <Icon icon={PackageCheck} size={15} style={{ color: p.success }} />
+                                  <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
+                                    {isNativeUpdater()
+                                      ? `v${upRelease()?.version}${upRelease()?.build ? ` (build ${upRelease()?.build})` : ""} 已下载并完成 Ed25519 签名校验`
+                                      : `v${upRelease()?.version} 已下载并完成模拟校验`}
+                                  </Text>
+                                </View>
+                                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                                  {isNativeUpdater()
+                                    ? (deltaSavedPercent() !== null
+                                        ? `增量补丁生效：实际仅下载 ${bytesText(upRelease()?.transferredBytes ?? 0)}（完整包 ${bytesText(upRelease()?.size ?? 0)}，节省 ${deltaSavedPercent()}%）。`
+                                        : upRelease()?.transferredBytes
+                                          ? `实际下载 ${bytesText(upRelease()?.transferredBytes ?? 0)}，校验通过，重启后立即生效。`
+                                          : "校验通过，重启后立即生效。")
+                                    : "点击「重启并安装」会写入模拟安装记录并切换到新版本号，不会关闭应用或修改真实文件。"}
+                                </Text>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                  <Btn
+                                    p={p}
+                                    tone="primary"
+                                    small
+                                    label={isNativeUpdater()
+                                      ? (upRelease()?.kind === "package" ? "立即重启生效" : "安装并重启")
+                                      : "重启并安装（模拟）"}
+                                    icon={PackageCheck}
+                                    disabled={upBusy() !== ""}
+                                    onPress={() => void wb.installUpdate()}
+                                    accessibilityLabel={isNativeUpdater() ? "立即重启并应用更新" : "重启并安装模拟更新"}
+                                  />
+                                  <If when={isNativeUpdater() && upRelease()?.kind === "shell"}>
+                                    <Btn
+                                      p={p}
+                                      tone="ghost"
+                                      small
+                                      label="退出时安装"
+                                      disabled={upBusy() !== ""}
+                                      onPress={() => void wb.installUpdateOnQuit()}
+                                      accessibilityLabel="退出时安装更新"
+                                    />
+                                  </If>
+                                  <If when={!isNativeUpdater()}>
+                                    <Btn
+                                      p={p}
+                                      tone="ghost"
+                                      small
+                                      label="稍后安装"
+                                      disabled={upBusy() !== ""}
+                                      onPress={() => wb.showToast("已保留下载完成的模拟更新，可随时回来安装", "info")}
+                                      accessibilityLabel="稍后安装模拟更新"
+                                    />
+                                  </If>
+                                </View>
+                              </View>
+                            </If>
+                          </If>
+                        </If>
+                      </Card>
+                    </View>
+
+                    <If when={!!upRelease() && (upRelease()?.notes?.length ?? 0) > 0}>
+                      <View>
+                        <SectionTitle
+                          p={p}
+                          title={`更新内容 · v${upRelease()?.version}`}
+                          desc={isNativeUpdater() ? "来自已验签的更新清单发布说明。" : "模拟发布说明，仅用于演练更新流程与展示。"}
+                        />
+                        <Card p={p}>
+                          <Each of={upRelease()?.notes ?? []} key={(note) => note}>
+                            {(getNote, index) => (
+                              <View
+                                style={{
+                                  flexDirection: "row",
+                                  alignItems: "flex-start",
+                                  gap: 8,
+                                  paddingHorizontal: 14,
+                                  paddingVertical: 9,
+                                  borderTopWidth: index() === 0 ? 0 : 1,
+                                  borderTopColor: p.hairline,
+                                }}
+                              >
+                                <View style={{ width: 4, height: 4, borderRadius: 999, backgroundColor: p.mist, marginTop: 6 }} />
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: p.charcoal }}>{getNote()}</Text>
+                              </View>
+                            )}
+                          </Each>
+                        </Card>
+                      </View>
+                    </If>
+
+                    <View>
+                      <SectionTitle p={p} title="自动更新" desc="控制启动自动检查与发现更新后自动下载行为。" />
+                      <Card p={p}>
+                        <Row p={p} title="启动时自动检查更新" desc="应用启动后静默检测一次；有新版本时按下方偏好处理。">
+                          <Toggle
+                            p={p}
+                            checked={!!up()?.autoCheck}
+                            disabled={upBusy() !== ""}
+                            label="启动时自动检查更新"
+                            onChange={(next) => void wb.updateUpdaterPrefs({ autoCheck: next })}
+                          />
+                        </Row>
+                        <Row p={p} title="检测到更新后自动下载" desc="发现可用版本后自动下载，完成后等待你确认重启生效。" last>
+                          <Toggle
+                            p={p}
+                            checked={!!up()?.autoDownload}
+                            disabled={upBusy() !== ""}
+                            label="检测到更新后自动下载"
+                            onChange={(next) => void wb.updateUpdaterPrefs({ autoDownload: next })}
+                          />
+                        </Row>
+                      </Card>
+                    </View>
+
+                    <View>
+                      <SectionTitle
+                        p={p}
+                        title="版本记录"
+                        desc={isNativeUpdater()
+                          ? "热更新仅替换签名代码包，原生外壳版本号保持独立显示。"
+                          : "模拟安装只影响这里的版本号，不会改变打包版本元数据。"}
+                      />
+                      <Card p={p}>
+                        <Row
+                          p={p}
+                          title={isNativeUpdater() ? "当前运行版本" : "模拟当前版本"}
+                          desc={isNativeUpdater()
+                            ? (up()?.runningPackage ? "来自当前激活的热更新 .nshpkg 代码包。" : "当前直接运行原生外壳内置代码。")
+                            : "安装模拟更新后递增；重置模拟可回到真实应用版本。"}
+                        >
+                          <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_MONO }}>
+                            v{up()?.currentVersion ?? wb.info()?.version ?? "0.1.0"} · b{up()?.build ?? 1}
+                          </Text>
+                        </Row>
+                        <Row
+                          p={p}
+                          title={isNativeUpdater() ? "原生外壳版本" : "真实应用版本"}
+                          desc={isNativeUpdater()
+                            ? `NSH runtime ${up()?.nshVersion ?? "0.11.0"} · 热更新支持：${up()?.packagesSupported ? "已开启" : "未开启"}`
+                            : "来自打包元数据，模拟安装不会修改它。"}
+                          last
+                        >
+                          <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite, fontFamily: FONT_MONO }}>
+                            v{up()?.shellVersion ?? up()?.actualVersion ?? wb.info()?.version ?? "0.1.0"}
+                            <If when={isNativeUpdater()}>
+                              {" "}· b{up()?.shellBuild ?? 1}
+                            </If>
+                          </Text>
+                        </Row>
+                      </Card>
+                    </View>
+
+                    <If when={up()?.lastCheckAt}>
+                      <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
+                        上次检查：{relTime(up()?.lastCheckAt ?? 0)} · 上次结果：{up()?.lastCheckResult === "installed" ? "模拟安装完成" : up()?.lastCheckResult === "available" ? "发现可用更新" : "已是最新版本"}
+                      </Text>
+                    </If>
                   </View>
-                </If>
-
-                <View>
-                  <SectionTitle p={p} title="自动更新" desc="控制模拟通道下的自动检查与自动下载行为。" />
-                  <Card p={p}>
-                    <Row p={p} title="启动时自动检查更新" desc="应用启动后静默检测一次；有新版本时按下方偏好处理。">
-                      <Toggle
-                        p={p}
-                        checked={!!up()?.autoCheck}
-                        disabled={upBusy() !== ""}
-                        label="启动时自动检查更新"
-                        onChange={(next) => void wb.updateUpdaterPrefs({ autoCheck: next })}
-                      />
-                    </Row>
-                    <Row p={p} title="检测到更新后自动下载" desc="发现可用版本后自动开始模拟下载，完成后等待你确认安装。" last>
-                      <Toggle
-                        p={p}
-                        checked={!!up()?.autoDownload}
-                        disabled={upBusy() !== ""}
-                        label="检测到更新后自动下载"
-                        onChange={(next) => void wb.updateUpdaterPrefs({ autoDownload: next })}
-                      />
-                    </Row>
-                  </Card>
-                </View>
-
-                <View>
-                  <SectionTitle p={p} title="版本记录" desc="模拟安装只影响这里的版本号，不会改变打包版本元数据。" />
-                  <Card p={p}>
-                    <Row p={p} title="模拟当前版本" desc="安装模拟更新后递增；重置模拟可回到真实应用版本。">
-                      <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_MONO }}>v{up()?.currentVersion ?? wb.info()?.version ?? "0.1.0"}</Text>
-                    </Row>
-                    <Row p={p} title="真实应用版本" desc="来自打包元数据，模拟安装不会修改它。" last>
-                      <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite, fontFamily: FONT_MONO }}>v{up()?.actualVersion ?? wb.info()?.version ?? "0.1.0"}</Text>
-                    </Row>
-                  </Card>
-                </View>
-
-                <If when={up()?.lastCheckAt}>
-                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
-                    上次检查：{relTime(up()?.lastCheckAt ?? 0)} · 上次结果：{up()?.lastCheckResult === "installed" ? "模拟安装完成" : up()?.lastCheckResult === "available" ? "发现可用更新" : "无可用更新"}
-                  </Text>
-                </If>
-              </View>
-            </Scroll>
+                </Scroll>
+              );
+            }}
           </If>
 
           {/* 关于 */}

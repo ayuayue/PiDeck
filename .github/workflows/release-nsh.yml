@@ -51,6 +51,20 @@ on:
         required: false
         type: boolean
         default: false
+      hot_only:
+        description: "仅发布签名代码热更新（.nshpkg + 增量补丁 + latest.json），跳过 5 平台外壳构建"
+        required: false
+        type: boolean
+        default: false
+      channel:
+        description: "NSH 更新通道（auto：含预发布后缀走 nsh-beta，否则走 nsh-latest）"
+        required: false
+        type: choice
+        default: auto
+        options:
+          - auto
+          - stable
+          - beta
       require_signing:
         description: "macOS 强制 Developer ID 签名并公证（缺证书/公证 secrets 时失败；取消勾选可打 ad-hoc 测试包）"
         required: false
@@ -80,6 +94,8 @@ jobs:
       ref: ${{ steps.resolve.outputs.ref }}
       target_commitish: ${{ steps.resolve.outputs.target_commitish }}
       publish: ${{ steps.resolve.outputs.publish }}
+      hot_only: ${{ steps.resolve.outputs.hot_only }}
+      feed_tag: ${{ steps.resolve.outputs.feed_tag }}
       require_signing: ${{ steps.resolve.outputs.require_signing }}
       matrix: ${{ steps.resolve.outputs.matrix }}
     steps:
@@ -99,6 +115,8 @@ jobs:
           INPUT_PLATFORMS: ${{ inputs.platforms }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish_release }}
+          INPUT_HOT_ONLY: ${{ inputs.hot_only }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_REQUIRE_SIGNING: ${{ inputs.require_signing }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
@@ -110,6 +128,8 @@ jobs:
             VERSION="${TAG#nsh-v}"
             REF="$GITHUB_REF_VALUE"
             PUBLISH="true"
+            HOT_ONLY="false"
+            CHANNEL_INPUT="auto"
             REQUIRE_SIGNING="true"
             SELECTED_PLATFORMS="all"
           else
@@ -123,8 +143,20 @@ jobs:
             VERSION="${VERSION#v}"
             TAG="nsh-v${VERSION}"
             PUBLISH="${INPUT_PUBLISH:-false}"
+            HOT_ONLY="${INPUT_HOT_ONLY:-false}"
+            CHANNEL_INPUT="${INPUT_CHANNEL:-auto}"
             REQUIRE_SIGNING="${INPUT_REQUIRE_SIGNING:-true}"
             SELECTED_PLATFORMS="${INPUT_PLATFORMS:-all}"
+          fi
+
+          if [ "$CHANNEL_INPUT" = "beta" ]; then
+            FEED_TAG="nsh-beta"
+          elif [ "$CHANNEL_INPUT" = "stable" ]; then
+            FEED_TAG="nsh-latest"
+          elif [[ "$VERSION" == *-* ]]; then
+            FEED_TAG="nsh-beta"
+          else
+            FEED_TAG="nsh-latest"
           fi
 
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
@@ -152,6 +184,8 @@ jobs:
             echo "ref=$REF"
             echo "target_commitish=$(git rev-parse HEAD)"
             echo "publish=$PUBLISH"
+            echo "hot_only=$HOT_ONLY"
+            echo "feed_tag=$FEED_TAG"
             echo "require_signing=$REQUIRE_SIGNING"
             echo "matrix=$MATRIX"
           } >> "$GITHUB_OUTPUT"
@@ -161,13 +195,15 @@ jobs:
             echo ""
             echo "- 版本：\`$VERSION\`（tag：\`$TAG\`，build：\`$RUN_NUMBER\`）"
             echo "- 源码 ref：\`$REF\`"
-            echo "- 发布 Pre-release：\`$PUBLISH\`，macOS 强制签名/公证：\`$REQUIRE_SIGNING\`"
+            echo "- 发布 Pre-release：\`$PUBLISH\`，仅代码热更：\`$HOT_ONLY\`，更新通道 tag：\`$FEED_TAG\`"
+            echo "- macOS 强制签名/公证：\`$REQUIRE_SIGNING\`"
             echo "- 平台矩阵：\`$MATRIX\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: ${{ matrix.id }}
     needs: meta
+    if: needs.meta.outputs.hot_only != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     permissions:
@@ -286,7 +322,7 @@ jobs:
   release:
     name: Publish GitHub Pre-release
     needs: [meta, build]
-    if: needs.meta.outputs.publish == 'true'
+    if: always() && needs.meta.result == 'success' && (needs.build.result == 'success' || (needs.meta.outputs.hot_only == 'true' && needs.build.result == 'skipped')) && (needs.meta.outputs.publish == 'true' || needs.meta.outputs.hot_only == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -294,14 +330,134 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+
+      - name: Setup NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "v0.11.0"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
 
       - name: Download all artifacts
+        if: needs.meta.outputs.hot_only != 'true'
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
+      - name: Prepare dist directory (hot-only)
+        if: needs.meta.outputs.hot_only == 'true'
+        shell: bash
+        run: mkdir -p dist
+
+      - name: Build NSH updater manifest and delta patches
+        id: updater_feed
+        shell: bash
+        env:
+          NSH_MANIFEST_SECRET: ${{ secrets.NSH_MANIFEST_SECRET }}
+          NSH_RELEASE_SECRET: ${{ secrets.NSH_RELEASE_SECRET }}
+          NSH_RELEASE_CERT: ${{ secrets.NSH_RELEASE_CERT }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          FEED_TAG: ${{ needs.meta.outputs.feed_tag }}
+          HOT_ONLY: ${{ needs.meta.outputs.hot_only }}
+          BUILD_NUM: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NSH_MANIFEST_SECRET:-}" ]; then
+            if [ "$HOT_ONLY" = "true" ]; then
+              echo "hot_only 模式需要配置 NSH_MANIFEST_SECRET / NSH_RELEASE_SECRET / NSH_RELEASE_CERT 三个 Secrets" >&2
+              exit 1
+            fi
+            echo "未配置 NSH_MANIFEST_SECRET，跳过 NSH 更新清单（latest.json）生成。" >> "$GITHUB_STEP_SUMMARY"
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KEYS_DIR="$RUNNER_TEMP/nsh-updater-keys"
+          mkdir -p "$KEYS_DIR"
+          printf '%s' "$NSH_MANIFEST_SECRET" > "$KEYS_DIR/manifest.secret"
+          HAS_RELEASE_KEY="false"
+          if [ -n "${NSH_RELEASE_SECRET:-}" ] && [ -n "${NSH_RELEASE_CERT:-}" ]; then
+            printf '%s' "$NSH_RELEASE_SECRET" > "$KEYS_DIR/release.secret"
+            printf '%s' "$NSH_RELEASE_CERT" > "$KEYS_DIR/release.cert"
+            HAS_RELEASE_KEY="true"
+          elif [ "$HOT_ONLY" = "true" ]; then
+            echo "hot_only 模式缺少 NSH_RELEASE_SECRET 或 NSH_RELEASE_CERT" >&2
+            exit 1
+          fi
+
+          # 尽力拉取上一版渠道清单与前序包/归档，以自动生成增量补丁（失败不阻塞发布）
+          PREV_DIR="$RUNNER_TEMP/nsh-prev"
+          mkdir -p "$PREV_DIR/shells" "$PREV_DIR/packages"
+          PREV_MANIFEST="$PREV_DIR/prev-latest.json"
+          PREV_PKG_ARGS=()
+          if curl -fsSL "https://github.com/${REPO}/releases/download/${FEED_TAG}/latest.json" -o "$PREV_MANIFEST" 2>/dev/null; then
+            if [ "$HAS_RELEASE_KEY" = "true" ]; then
+              PREV_PKG_URL="$(node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(m.package&&m.package.url?String(m.package.url):"")' "$PREV_MANIFEST" || true)"
+              if [ -n "$PREV_PKG_URL" ] && [[ "$PREV_PKG_URL" == https://* ]]; then
+                PREV_PKG_FILE="$PREV_DIR/packages/$(basename "$PREV_PKG_URL")"
+                if curl -fsSL "$PREV_PKG_URL" -o "$PREV_PKG_FILE" 2>/dev/null; then
+                  PREV_PKG_ARGS+=(--previous-pkg "$PREV_PKG_FILE")
+                fi
+              fi
+            fi
+            if [ "$HOT_ONLY" != "true" ]; then
+              while IFS= read -r url; do
+                [ -z "$url" ] && continue
+                [[ "$url" == https://* ]] || continue
+                curl -fsSL "$url" -o "$PREV_DIR/shells/$(basename "$url")" 2>/dev/null || true
+              done < <(node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));for(const a of Object.values(m.platforms||{})){if(a&&a.url)console.log(a.url);}' "$PREV_MANIFEST" || true)
+            fi
+          fi
+
+          FEED_OUT="$GITHUB_WORKSPACE/dist-feed"
+          BASE_URL="https://github.com/${REPO}/releases/download/${TAG}/"
+          if [ "$HOT_ONLY" = "true" ]; then
+            node nsh-app/scripts/updater.mjs publish-hot \
+              --version "$VERSION" \
+              --build "$BUILD_NUM" \
+              --keys-dir "$KEYS_DIR" \
+              --base-url "$BASE_URL" \
+              --out "$FEED_OUT" \
+              "${PREV_PKG_ARGS[@]}"
+          else
+            CMD=(node nsh-app/scripts/updater.mjs publish-shell
+              --version "$VERSION"
+              --build "$BUILD_NUM"
+              --keys-dir "$KEYS_DIR"
+              --archives "$GITHUB_WORKSPACE/dist"
+              --previous-dir "$PREV_DIR/shells"
+              --base-url "$BASE_URL"
+              --out "$FEED_OUT")
+            if [ "$HAS_RELEASE_KEY" = "true" ]; then
+              CMD+=(--include-package)
+              CMD+=("${PREV_PKG_ARGS[@]}")
+            fi
+            "${CMD[@]}"
+          fi
+
+          # 把清单、签名、.nshpkg、增量补丁和规范命名平台归档一并收入版本 Release
+          cp -f "$FEED_OUT"/* "$GITHUB_WORKSPACE/dist/"
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload hot-only feed artifact
+        if: needs.meta.outputs.hot_only == 'true' && steps.updater_feed.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pideck-nsh-hot-${{ needs.meta.outputs.version }}
+          path: dist-feed/*
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build combined checksums
+        if: needs.meta.outputs.hot_only != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -320,6 +476,7 @@ jobs:
           fi
 
       - name: Create or update GitHub Pre-release
+        if: needs.meta.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.RELEASE_PAT }}
@@ -332,4 +489,29 @@ jobs:
           files: |
             dist/PiDeck-*
             dist/PiDeck_*
+            dist/*.nshpkg
+            dist/*.nshpatch
+            dist/*.patch
+            dist/*.nshdelta
+            dist/latest.json
+            dist/latest.json.sig
+            dist/notes*.md
             dist/SHA256SUMS.txt
+
+      - name: Update rolling NSH updater channel release
+        if: needs.meta.outputs.publish == 'true' && steps.updater_feed.outputs.generated == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.RELEASE_PAT }}
+          tag_name: ${{ needs.meta.outputs.feed_tag }}
+          target_commitish: ${{ needs.meta.outputs.target_commitish }}
+          name: PiDeck NSH Feed (${{ needs.meta.outputs.feed_tag }})
+          body: |
+            NSH 自动更新通道指针（当前指向 `${{ needs.meta.outputs.tag }}`，build `${{ github.run_number }}`）。
+            客户端通过本 Release 中的 `latest.json` 与 `latest.json.sig` 拉取已签名清单，实际包体托管在对应版本 Release 下。
+          prerelease: true
+          make_latest: "false"
+          files: |
+            dist-feed/latest.json
+            dist-feed/latest.json.sig
+            dist-feed/notes*.md

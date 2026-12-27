@@ -22,14 +22,40 @@ export interface UpdateRelease {
   releasedAt: number;
   phase: "available" | "downloading" | "ready";
   progress: number;
+  /** 真实 NSH 更新类型：package=代码热更 (.nshpkg)，shell=外壳整包更新。 */
+  kind?: "package" | "shell";
+  /** 热更包目标 build 号（package 更新时有效）。 */
+  build?: number;
+  /** 外壳更新是否支持应用内直接替换安装。 */
+  canInstall?: boolean;
+  /** true 表示当前热更代码包已覆盖该版本，仅外壳需要更新。 */
+  shellOnly?: boolean;
+  /** 真实下载过程中已接收的字节数。 */
+  receivedBytes?: number;
+  /** 真实下载过程中服务端给出的总字节数（走增量补丁时为补丁大小）。 */
+  totalBytes?: number | null;
+  /** 下载完成后实际传输的总字节数（用于与全量包大小对比展示增量节省）。 */
+  transferredBytes?: number;
+}
+
+export interface UpdateRunningPackage {
+  version: string;
+  build: number;
 }
 
 export interface UpdateStatus {
   simulated: boolean;
+  mode?: "native" | "simulated";
   feed: string;
+  customFeedUrl?: string;
   currentVersion: string;
   actualVersion: string;
   build: number;
+  shellVersion?: string;
+  shellBuild?: number;
+  runningPackage?: UpdateRunningPackage | null;
+  nshVersion?: string;
+  packagesSupported?: boolean;
   channel: "stable" | "beta";
   autoCheck: boolean;
   autoDownload: boolean;
@@ -764,7 +790,12 @@ export interface PideckApi {
   updaterDownload(): Promise<UpdateStatus>;
   updaterCancelDownload(): Promise<UpdateStatus>;
   updaterInstall(): Promise<UpdateStatus>;
-  updaterUpdatePrefs(patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean }): Promise<UpdateStatus>;
+  updaterUpdatePrefs(patch: {
+    channel?: "stable" | "beta";
+    autoCheck?: boolean;
+    autoDownload?: boolean;
+    customFeedUrl?: string;
+  }): Promise<UpdateStatus>;
   updaterReset(): Promise<UpdateStatus>;
   acpPresets(): Promise<{ presets: AcpPresetInfo[] }>;
   acpTools(): Promise<AcpToolState>;

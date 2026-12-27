@@ -2,6 +2,12 @@ import { Clipboard, computed, openUrl, setColorScheme, signal, type Signal } fro
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import { isExternalWebUrl, parseFileLinkTarget } from "./fileLinks";
 import type { GitViewMode } from "./gitTree";
+import {
+  defaultNativeUpdaterDriver,
+  resolveFeedUrl,
+  splitReleaseNotes,
+  type NativeUpdaterDriver,
+} from "./nativeUpdater";
 import { DEFAULT_THEME, normalizeThemeId, type ThemeId } from "./theme";
 import {
   buildSessionTabEntries,
@@ -467,8 +473,14 @@ export interface Workbench {
   downloadUpdate: () => Promise<void>;
   cancelUpdateDownload: () => Promise<void>;
   installUpdate: () => Promise<void>;
+  installUpdateOnQuit: () => Promise<void>;
   resetUpdate: () => Promise<void>;
-  updateUpdaterPrefs: (patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean }) => Promise<void>;
+  updateUpdaterPrefs: (patch: {
+    channel?: "stable" | "beta";
+    autoCheck?: boolean;
+    autoDownload?: boolean;
+    customFeedUrl?: string;
+  }) => Promise<void>;
 
   editors: {
     list: Signal<DetectedEditor[]>;
@@ -685,7 +697,11 @@ function sliceSessionsToRootLimit(list: Session[], limit: number): Session[] {
   return list.filter((item) => keptRootIds.has(rootOf(item)));
 }
 
-export function createWorkbench(api: PideckApi = coreApi): Workbench {
+export function createWorkbench(
+  api: PideckApi = coreApi,
+  options?: { nativeUpdater?: NativeUpdaterDriver },
+): Workbench {
+  const nativeUpdater = options?.nativeUpdater ?? defaultNativeUpdaterDriver;
   // ---------- theme ----------
   const theme = signal<ThemeId>(DEFAULT_THEME);
   let lastLightTheme: Exclude<ThemeId, "dark"> = "bright-white";
@@ -973,7 +989,59 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
-  // ---------- 模拟应用更新 ----------
+  // ---------- 应用更新（打包态走 NSH 真实热更新/外壳增量更新，开发态保留模拟回退） ----------
+  let nativeUpdaterActive = false;
+  let nativeDownloadAbort: AbortController | null = null;
+
+  function readNativeRuntime() {
+    try {
+      const shell = nativeUpdater.shellInfo();
+      if (!shell || shell.version === null) return null;
+      const pkg = nativeUpdater.runningPackage();
+      return { shell, pkg };
+    } catch {
+      return null;
+    }
+  }
+
+  function buildNativeStatus(
+    prefs: Pick<UpdateStatus, "channel" | "autoCheck" | "autoDownload" | "customFeedUrl">,
+    prev?: UpdateStatus | null,
+    resetRelease = false,
+  ): UpdateStatus | null {
+    const rt = readNativeRuntime();
+    if (!rt) return null;
+    const shellVersion = rt.shell.version ?? "0.1.0";
+    const shellBuild = rt.shell.build ?? 1;
+    const runningPkg = rt.pkg ? { version: rt.pkg.version, build: rt.pkg.build } : null;
+    const currentVersion = runningPkg?.version ?? shellVersion;
+    const build = runningPkg?.build ?? shellBuild;
+    const customFeedUrl = (prefs.customFeedUrl ?? "").trim();
+    const channel: "stable" | "beta" = prefs.channel === "beta" ? "beta" : "stable";
+    return {
+      simulated: false,
+      mode: "native",
+      feed: resolveFeedUrl(channel, customFeedUrl),
+      customFeedUrl,
+      currentVersion,
+      actualVersion: shellVersion,
+      build,
+      shellVersion,
+      shellBuild,
+      runningPackage: runningPkg,
+      nshVersion: rt.shell.nshVersion,
+      packagesSupported: rt.shell.packages,
+      channel,
+      autoCheck: prefs.autoCheck,
+      autoDownload: prefs.autoDownload,
+      lastCheckAt: resetRelease ? 0 : (prev?.lastCheckAt ?? 0),
+      lastCheckResult: resetRelease ? "" : (prev?.lastCheckResult ?? ""),
+      latestVersion: resetRelease ? currentVersion : (prev?.latestVersion ?? currentVersion),
+      downloadMs: 0,
+      release: resetRelease ? null : (prev?.release ?? null),
+    };
+  }
+
   function stopUpdaterPoll() {
     if (updaterPollTimer !== undefined) {
       clearInterval(updaterPollTimer);
@@ -983,7 +1051,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   function applyUpdater(next: UpdateStatus) {
     updater.status.set(next);
-    if (next.release?.phase === "downloading") {
+    if (next.simulated && next.release?.phase === "downloading") {
       if (updaterPollTimer === undefined) {
         updaterPollTimer = setInterval(() => {
           if (updater.busy() === "install" || updater.busy() === "reset") return;
@@ -1007,6 +1075,79 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     updater.error.set("");
     updater.notice.set("");
     try {
+      if (nativeUpdaterActive) {
+        const current = updater.status();
+        if (!current) return;
+        const customUrl = (current.customFeedUrl ?? "").trim();
+        let release: UpdateStatus["release"] = null;
+
+        // NSH 规则：同一时刻只允许一个更新操作在途，因此顺序先检查代码热更新，再检查外壳整包更新。
+        if (current.packagesSupported) {
+          const pkgOpts = customUrl
+            ? { url: customUrl }
+            : current.channel === "beta"
+              ? { url: resolveFeedUrl("beta") }
+              : undefined;
+          const pkg = await nativeUpdater.checkForPackage(pkgOpts);
+          if (pkg) {
+            release = {
+              kind: "package",
+              version: pkg.version,
+              build: pkg.build,
+              notes: splitReleaseNotes(pkg.notes),
+              size: pkg.size ?? 0,
+              releasedAt: Date.now(),
+              phase: "available",
+              progress: 0,
+              canInstall: true,
+              shellOnly: false,
+            };
+          }
+        }
+
+        if (!release) {
+          const appOpts = customUrl ? { url: customUrl } : { channel: current.channel };
+          const appUpdate = await nativeUpdater.checkForUpdate(appOpts);
+          if (appUpdate) {
+            release = {
+              kind: "shell",
+              version: appUpdate.version,
+              notes: splitReleaseNotes(appUpdate.notes),
+              size: 0,
+              releasedAt: Date.now(),
+              phase: "available",
+              progress: 0,
+              canInstall: appUpdate.canInstall,
+              shellOnly: appUpdate.shell,
+            };
+          }
+        }
+
+        const next: UpdateStatus = {
+          ...current,
+          lastCheckAt: Date.now(),
+          lastCheckResult: release ? "available" : "up-to-date",
+          latestVersion: release?.version ?? current.currentVersion,
+          release,
+        };
+        updater.status.set(next);
+
+        if (release && next.autoDownload && release.canInstall !== false) {
+          const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `外壳更新 v${release.version}`;
+          if (!options?.silent) showToast(`发现${label}，正在自动下载`, "info");
+          updater.busy.set("");
+          await downloadUpdate();
+        } else if (!options?.silent) {
+          if (release) {
+            const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `外壳更新 v${release.version}`;
+            showToast(`发现${label}`, "info");
+          } else {
+            showToast("已是最新版本", "success");
+          }
+        }
+        return;
+      }
+
       const next = await api.updaterCheck();
       applyUpdater(next);
       const version = next.release?.version ?? "";
@@ -1027,13 +1168,75 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   async function downloadUpdate() {
     if (updater.busy() === "install" || updater.busy() === "reset") return;
     updater.error.set("");
+    updater.notice.set("");
     updater.busy.set("download");
     try {
+      if (nativeUpdaterActive) {
+        const current = updater.status();
+        const release = current?.release;
+        if (!current || !release) throw new Error("请先检测更新，再下载更新");
+        if (release.phase === "ready") return;
+
+        let lastReceived = 0;
+        let lastTotal: number | null = null;
+        const patchRelease = (partial: Partial<NonNullable<UpdateStatus["release"]>>) => {
+          const latest = updater.status();
+          if (!latest || !latest.release) return;
+          updater.status.set({
+            ...latest,
+            release: { ...latest.release, ...partial },
+          });
+        };
+
+        patchRelease({ phase: "downloading", progress: 0, receivedBytes: 0, totalBytes: null });
+        const onProgress = (p: { received: number; total?: number | null }) => {
+          const total = p.total ?? null;
+          lastReceived = p.received;
+          lastTotal = total;
+          const pct = total && total > 0 ? Math.min(100, (p.received / total) * 100) : 0;
+          patchRelease({
+            phase: "downloading",
+            progress: Math.round(pct * 10) / 10,
+            receivedBytes: p.received,
+            totalBytes: total,
+          });
+        };
+
+        try {
+          if (release.kind === "package") {
+            await nativeUpdater.downloadPackage(onProgress);
+          } else {
+            nativeDownloadAbort = new AbortController();
+            await nativeUpdater.downloadUpdate(onProgress, { signal: nativeDownloadAbort.signal });
+          }
+          const transferred = lastTotal && lastTotal > 0 ? lastTotal : lastReceived;
+          patchRelease({
+            phase: "ready",
+            progress: 100,
+            receivedBytes: transferred,
+            totalBytes: lastTotal,
+            transferredBytes: transferred,
+          });
+          showToast(`v${release.version} 已下载并完成签名校验，可立即重启生效`, "success");
+        } catch (err) {
+          const aborted = nativeDownloadAbort?.signal.aborted === true;
+          patchRelease({ phase: "available", progress: 0, receivedBytes: 0, totalBytes: null });
+          if (aborted) {
+            showToast("已取消下载更新", "info");
+          } else {
+            throw err;
+          }
+        } finally {
+          nativeDownloadAbort = null;
+        }
+        return;
+      }
+
       const next = await api.updaterDownload();
       applyUpdater(next);
     } catch (e) {
       updater.error.set(errorMessage(e));
-      showToast(`下载模拟更新失败：${errorMessage(e)}`, "danger");
+      showToast(`下载更新失败：${errorMessage(e)}`, "danger");
     } finally {
       if (updater.busy() === "download") updater.busy.set("");
     }
@@ -1042,6 +1245,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   async function cancelUpdateDownload() {
     if (updater.busy() === "install" || updater.busy() === "reset") return;
     updater.error.set("");
+    if (nativeUpdaterActive) {
+      if (nativeDownloadAbort) {
+        nativeDownloadAbort.abort();
+      }
+      return;
+    }
     updater.busy.set("download");
     try {
       const next = await api.updaterCancelDownload();
@@ -1059,6 +1268,19 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     updater.error.set("");
     updater.notice.set("");
     try {
+      if (nativeUpdaterActive) {
+        const release = updater.status()?.release;
+        if (!release) return;
+        if (release.kind === "package") {
+          updater.notice.set(`正在切换到代码热更新 v${release.version} (build ${release.build ?? ""}) 并重启…`);
+          await nativeUpdater.restartToPackage();
+        } else {
+          updater.notice.set(`正在安装外壳更新 v${release.version} 并重启…`);
+          await nativeUpdater.installAndRestart();
+        }
+        return;
+      }
+
       // 留出“安装并重启”的可见过程，再写入模拟安装结果。
       await new Promise<void>((resolve) => setTimeout(resolve, 520));
       const next = await api.updaterInstall();
@@ -1067,13 +1289,33 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       showToast(`模拟安装完成：已更新到 v${next.currentVersion}`, "success");
     } catch (e) {
       updater.error.set(errorMessage(e));
-      showToast(`模拟安装失败：${errorMessage(e)}`, "danger");
+      showToast(`安装更新失败：${errorMessage(e)}`, "danger");
+    } finally {
+      if (updater.busy() === "install") updater.busy.set("");
+    }
+  }
+
+  async function installUpdateOnQuit() {
+    if (!nativeUpdaterActive || updater.busy()) return;
+    const release = updater.status()?.release;
+    if (!release || release.phase !== "ready" || release.kind !== "shell") return;
+    updater.busy.set("install");
+    updater.error.set("");
+    updater.notice.set("");
+    try {
+      await nativeUpdater.installOnQuit();
+      updater.notice.set(`已安排在退出 PiDeck 时自动安装外壳更新 v${release.version}`);
+      showToast(`已安排在退出时安装 v${release.version}`, "success");
+    } catch (e) {
+      updater.error.set(errorMessage(e));
+      showToast(`安排退出安装失败：${errorMessage(e)}`, "danger");
     } finally {
       if (updater.busy() === "install") updater.busy.set("");
     }
   }
 
   async function resetUpdate() {
+    if (nativeUpdaterActive) return;
     stopUpdaterPoll();
     updater.busy.set("reset");
     updater.error.set("");
@@ -1090,11 +1332,40 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
-  async function updateUpdaterPrefs(patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean }) {
+  async function updateUpdaterPrefs(patch: {
+    channel?: "stable" | "beta";
+    autoCheck?: boolean;
+    autoDownload?: boolean;
+    customFeedUrl?: string;
+  }) {
     updater.error.set("");
+    updater.notice.set("");
     updater.busy.set("prefs");
     try {
+      const prev = updater.status();
       const next = await api.updaterUpdatePrefs(patch);
+      if (nativeUpdaterActive) {
+        const sourceChanged =
+          (patch.channel !== undefined && patch.channel !== prev?.channel) ||
+          (patch.customFeedUrl !== undefined && patch.customFeedUrl.trim() !== (prev?.customFeedUrl ?? "").trim());
+        const merged = buildNativeStatus(next, prev, sourceChanged);
+        if (merged) {
+          updater.status.set(merged);
+          if (sourceChanged) {
+            showToast(
+              merged.customFeedUrl
+                ? `已切换自定义更新源：${merged.customFeedUrl}`
+                : `已切换至 GitHub ${merged.channel === "beta" ? "测试版" : "稳定版"}源`,
+              "success",
+            );
+          }
+          if (patch.autoDownload === true && merged.release?.phase === "available") {
+            updater.busy.set("");
+            await downloadUpdate();
+          }
+        }
+        return;
+      }
       applyUpdater(next);
       if (patch.autoDownload === true && next.release?.phase === "available") {
         await downloadUpdate();
@@ -1109,11 +1380,24 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   async function initUpdater() {
     try {
-      const next = await api.updaterStatus();
-      applyUpdater(next);
+      const persisted = await api.updaterStatus();
+      const nativeStatus = buildNativeStatus(persisted, null, true);
+      if (nativeStatus) {
+        nativeUpdaterActive = true;
+        updater.status.set(nativeStatus);
+        if (!updaterAutoCheckStarted) {
+          updaterAutoCheckStarted = true;
+          if (nativeStatus.autoCheck) {
+            void checkUpdate({ silent: true });
+          }
+        }
+        return;
+      }
+      nativeUpdaterActive = false;
+      applyUpdater({ ...persisted, mode: "simulated" });
       if (!updaterAutoCheckStarted) {
         updaterAutoCheckStarted = true;
-        if (next.autoCheck && next.lastCheckAt === 0 && !next.release) {
+        if (persisted.autoCheck && persisted.lastCheckAt === 0 && !persisted.release) {
           void checkUpdate({ silent: true });
         }
       }
@@ -5723,6 +6007,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     downloadUpdate,
     cancelUpdateDownload,
     installUpdate,
+    installUpdateOnQuit,
     resetUpdate,
     updateUpdaterPrefs,
     editors,

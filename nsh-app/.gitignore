@@ -1,2 +1,6 @@
 .nsh/
 target/
+dist/
+.nsh-updater-keys/
+.nsh-update-feed/
+

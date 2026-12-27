@@ -935,6 +935,12 @@ const api: PideckApi = {
     }
     if (patch.autoCheck !== undefined) next.autoCheck = patch.autoCheck;
     if (patch.autoDownload !== undefined) next.autoDownload = patch.autoDownload;
+    if (patch.customFeedUrl !== undefined) {
+      const url = patch.customFeedUrl.trim();
+      if (url !== (snapshot.customFeedUrl ?? "")) {
+        next = { ...next, customFeedUrl: url, release: null, lastCheckAt: 0, lastCheckResult: "" };
+      }
+    }
     fixtureUpdate = next;
     return fixtureUpdateWithRelease();
   },
