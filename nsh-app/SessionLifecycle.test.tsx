@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import {
   coreApi,
   type ChatPollResponse,
@@ -408,4 +408,96 @@ test("4 套内置主题：默认亮白色、调色板区分及明暗记忆切换
   expect(wb.theme()).toBe("dark");
   wb.toggleTheme();
   expect(wb.theme()).toBe("parchment");
+});
+
+test("侧栏子代理默认折叠可展开收起，且加载更多后支持收起到首页", async () => {
+  const app = await open("./testing/SidebarSubagentPaginationPreview.tsx", {
+    width: 340,
+    height: 760,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  // 1. 项目会话默认展示前 10 条主会话，子代理会话默认折叠隐藏
+  await app.waitUntil(() => app.shows("label:会话 项目会话 1"), { timeout: 4000 });
+  expect(app.shows("label:会话 项目会话 10")).toBe(true);
+  expect(app.shows("label:会话 项目会话 11")).toBe(false);
+  expect(app.shows("label:会话 研究子代理")).toBe(false);
+  expect(app.shows("label:会话 代码审查子代理")).toBe(false);
+  expect(app.shows("label:展开 2 个子代理")).toBe(true);
+  expect(app.shows("label:加载更多会话 Alpha")).toBe(true);
+  expect(app.shows("label:收起会话 Alpha")).toBe(false);
+
+  // 点击子代理折叠徽章展开，再点一次恢复折叠
+  await app.press("label:展开 2 个子代理");
+  await app.waitUntil(() => app.shows("label:会话 研究子代理"), { timeout: 3000 });
+  expect(app.shows("label:会话 代码审查子代理")).toBe(true);
+  expect(app.shows("label:收起 2 个子代理")).toBe(true);
+
+  await app.press("label:收起 2 个子代理");
+  await app.waitUntil(() => !app.shows("label:会话 研究子代理"), { timeout: 3000 });
+  expect(app.shows("label:展开 2 个子代理")).toBe(true);
+
+  // 2. 项目会话：第一次加载更多（10 -> 30）同时展示「加载更多」与「收起」；第 12 条的子代理同样默认折叠
+  await app.press("label:加载更多会话 Alpha");
+  await app.waitUntil(() => app.shows("label:会话 项目会话 30"), { timeout: 4000 });
+  expect(app.shows("label:会话 项目会话 31")).toBe(false);
+  expect(app.shows("label:会话 分页内子代理")).toBe(false);
+  expect(app.shows("label:展开 1 个子代理")).toBe(true);
+  expect(app.shows("label:加载更多会话 Alpha")).toBe(true);
+  expect(app.shows("label:收起会话 Alpha")).toBe(true);
+
+  // 第二次加载更多（30 -> 34）全部加载后只保留「收起」
+  await app.press("label:加载更多会话 Alpha");
+  await app.waitUntil(() => app.shows("label:会话 项目会话 34"), { timeout: 4000 });
+  expect(app.shows("label:加载更多会话 Alpha")).toBe(false);
+  expect(app.shows("label:收起会话 Alpha")).toBe(true);
+
+  // 点击「收起」回到首页前 10 条主会话，恢复「加载更多」并隐藏「收起」
+  await app.press("label:收起会话 Alpha");
+  await app.waitUntil(() => !app.shows("label:会话 项目会话 11"), { timeout: 4000 });
+  expect(app.shows("label:会话 项目会话 10")).toBe(true);
+  expect(app.shows("label:加载更多会话 Alpha")).toBe(true);
+  expect(app.shows("label:收起会话 Alpha")).toBe(false);
+
+  // 3. 已归档会话：子代理默认折叠，加载更多后支持收起
+  await app.press("label:已归档会话");
+  await app.waitUntil(() => app.shows("label:会话 归档会话 1"), { timeout: 4000 });
+  expect(app.shows("label:会话 归档子代理")).toBe(false);
+  expect(app.shows("label:加载更多已归档会话")).toBe(true);
+  expect(app.shows("label:收起已归档会话")).toBe(false);
+  await app.press("label:加载更多已归档会话");
+  await app.waitUntil(() => app.shows("label:会话 归档会话 18"), { timeout: 4000 });
+  expect(app.shows("label:加载更多已归档会话")).toBe(false);
+  expect(app.shows("label:收起已归档会话")).toBe(true);
+  await app.press("label:收起已归档会话");
+  await app.waitUntil(() => !app.shows("label:会话 归档会话 16"), { timeout: 4000 });
+  expect(app.shows("label:加载更多已归档会话")).toBe(true);
+  expect(app.shows("label:收起已归档会话")).toBe(false);
+
+  // 4. 活动（最近历史）：子代理默认折叠，多页加载后支持收起
+  await app.press("label:活动");
+  await app.waitUntil(() => app.shows("label:加载更多最近历史"), { timeout: 4000 });
+  expect(app.shows("label:会话 研究子代理")).toBe(false);
+  expect(app.shows("label:收起最近历史")).toBe(false);
+  await app.press("label:加载更多最近历史");
+  await app.waitUntil(() => app.shows("label:收起最近历史"), { timeout: 4000 });
+  expect(app.shows("label:加载更多最近历史")).toBe(true);
+  await app.press("label:收起最近历史");
+  await app.waitUntil(() => !app.shows("label:收起最近历史"), { timeout: 4000 });
+  expect(app.shows("label:加载更多最近历史")).toBe(true);
+
+  // 5. 聊天列表：子代理默认折叠，加载更多后支持收起
+  await app.press("label:聊天");
+  await app.waitUntil(() => app.shows("label:会话 聊天会话 1"), { timeout: 4000 });
+  expect(app.shows("label:会话 聊天子代理")).toBe(false);
+  expect(app.shows("label:加载更多聊天会话")).toBe(true);
+  expect(app.shows("label:收起聊天会话")).toBe(false);
+  await app.press("label:加载更多聊天会话");
+  await app.waitUntil(() => app.shows("label:会话 聊天会话 20"), { timeout: 4000 });
+  expect(app.shows("label:加载更多聊天会话")).toBe(false);
+  expect(app.shows("label:收起聊天会话")).toBe(true);
+  await app.press("label:收起聊天会话");
+  await app.waitUntil(() => !app.shows("label:会话 聊天会话 16"), { timeout: 4000 });
+  expect(app.shows("label:加载更多聊天会话")).toBe(true);
+  expect(app.shows("label:收起聊天会话")).toBe(false);
 });

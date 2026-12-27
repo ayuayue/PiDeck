@@ -1,4 +1,4 @@
-import { Clipboard, signal, Scroll, Text, View } from "nsh";
+import { Clipboard, signal, Scroll, Text, View, type Signal } from "nsh";
 import { ContextMenu, Input, MenuItem, MenuSeparator, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   CircleAlert,
   CircleStop,
   Clock,
@@ -43,7 +44,7 @@ import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
-import { groupSessionsByDate, type SessionIndicatorState, type WorkspaceScope } from "./workbench";
+import { type SessionIndicatorState, type WorkspaceScope } from "./workbench";
 import type { Workbench } from "./workbench";
 import { Dot, IconButton, Pill, Spinner, tip } from "./widgets";
 
@@ -85,6 +86,31 @@ export function buildSessionTree(list: Session[]): SessionTreeNode[] {
     };
   };
   return roots.map((root) => build(root, new Set([root.id])));
+}
+
+function groupSessionTreeByDate(
+  nodes: SessionTreeNode[],
+  now = Date.now(),
+): Array<{ key: string; label: string; items: SessionTreeNode[] }> {
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = startOfToday.getTime();
+  const yesterday = today - 86_400_000;
+  const week = today - 6 * 86_400_000;
+  const buckets: Array<{ key: string; label: string; items: SessionTreeNode[] }> = [
+    { key: "today", label: "今天", items: [] },
+    { key: "yesterday", label: "昨天", items: [] },
+    { key: "week", label: "近 7 天", items: [] },
+    { key: "older", label: "更早", items: [] },
+  ];
+  for (const node of nodes) {
+    const ts = node.session.updatedAt;
+    if (ts >= today) buckets[0].items.push(node);
+    else if (ts >= yesterday) buckets[1].items.push(node);
+    else if (ts >= week) buckets[2].items.push(node);
+    else buckets[3].items.push(node);
+  }
+  return buckets.filter((bucket) => bucket.items.length > 0);
 }
 
 export function acpBadgeLabel(session: Session): string {
@@ -332,17 +358,18 @@ function SessionRow(props: {
           focusable
           accessible
           accessibilityLabel={`${props.childrenExpanded?.() ? "收起" : "展开"} ${props.childCount} 个子代理`}
+          accessibilityState={{ expanded: !!props.childrenExpanded?.() }}
           tooltip={tip(p, `${props.childrenExpanded?.() ? "收起" : "展开"} ${props.childCount} 个子代理会话`)}
           onPress={() => props.onToggleChildren?.()}
           hoverStyle={{ backgroundColor: p.ashActive }}
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 2,
+            gap: 2.5,
             paddingHorizontal: 5,
-            paddingVertical: 2,
+            paddingVertical: 2.5,
             marginRight: 4,
-            borderRadius: 4,
+            borderRadius: 5,
             borderCurve: "continuous",
             backgroundColor: p.ash,
             flexShrink: 0,
@@ -353,6 +380,7 @@ function SessionRow(props: {
             size={9.5}
             style={{ color: p.graphite }}
           />
+          <Icon icon={Bot} size={9.5} style={{ color: p.graphite }} />
           <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"] }}>
             {props.childCount}
           </Text>
@@ -478,9 +506,119 @@ function SessionRow(props: {
   );
 }
 
-function ArchivedSection(props: { wb: Workbench; p: Palette; now: number }) {
+function SessionPaginationFooter(props: {
+  p: Palette;
+  hasMore: boolean;
+  canCollapse: boolean;
+  remaining: number;
+  loading: boolean;
+  loadMoreLabel: string;
+  collapseLabel: string;
+  compact?: boolean;
+  onLoadMore: () => void;
+  onCollapse: () => void;
+}) {
+  const p = props.p;
+  if (!props.hasMore && !props.canCollapse) return null;
+  const buttonStyle = {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: props.compact ? 5 : 6,
+    borderRadius: 7,
+    borderCurve: "continuous" as const,
+    borderWidth: 1,
+    borderColor: p.hairline,
+    backgroundColor: "transparent",
+    ...EASE_OUT,
+  };
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        marginTop: props.compact ? 2 : 4,
+        marginHorizontal: props.compact ? 0 : 8,
+      }}
+    >
+      <If when={props.hasMore}>
+        <View
+          role="button"
+          focusable={!props.loading}
+          accessible
+          accessibilityLabel={props.loadMoreLabel}
+          accessibilityState={{ disabled: props.loading, busy: props.loading }}
+          onPress={() => {
+            if (!props.loading) props.onLoadMore();
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+          style={{ ...buttonStyle, flex: 1, minWidth: 0 }}
+        >
+          <If
+            when={props.loading}
+            else={<Icon icon={ChevronDown} size={12} style={{ color: p.mist, flexShrink: 0 }} />}
+          >
+            <Spinner p={p} size={11} />
+          </If>
+          <Text
+            style={{
+              fontSize: 11.5,
+              lineHeight: 15,
+              fontWeight: 500,
+              color: p.graphite,
+              fontFamily: FONT_SANS,
+              numberOfLines: 1,
+            }}
+          >
+            {props.loading ? "正在加载更多…" : props.remaining > 0 ? `加载更多（还有 ${props.remaining} 条）` : "加载更多"}
+          </Text>
+        </View>
+      </If>
+      <If when={props.canCollapse}>
+        <View
+          role="button"
+          focusable={!props.loading}
+          accessible
+          accessibilityLabel={props.collapseLabel}
+          accessibilityState={{ disabled: props.loading }}
+          tooltip={tip(p, "收起已展开的更多会话")}
+          onPress={() => {
+            if (!props.loading) props.onCollapse();
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+          style={{
+            ...buttonStyle,
+            flex: props.hasMore ? undefined : 1,
+            flexShrink: 0,
+            opacity: props.loading ? 0.55 : 1,
+          }}
+        >
+          <Icon icon={ChevronUp} size={12} style={{ color: p.mist, flexShrink: 0 }} />
+          <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
+            收起
+          </Text>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function ArchivedSection(props: {
+  wb: Workbench;
+  p: Palette;
+  now: number;
+  expandedSubagentIds: Signal<Record<string, boolean>>;
+}) {
   const wb = props.wb;
   const p = props.p;
+  const archivedCount = () => Math.max(wb.archivedSessionTotal(), wb.archivedSessions().length);
+  const archivedRemaining = () => Math.max(0, wb.archivedSessionTotal() - wb.archivedSessions().length);
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
   return (
     <If when={wb.archivedSessions().length > 0}>
       <View style={{ marginTop: 6 }}>
@@ -510,24 +648,44 @@ function ArchivedSection(props: { wb: Workbench; p: Palette; now: number }) {
             已归档
           </Text>
           <Text style={{ fontSize: 10.5, lineHeight: 13, color: p.mist }}>
-            {wb.archivedSessions().length}
+            {archivedCount()}
           </Text>
         </View>
         <If when={wb.archivedOpen()}>
           <View style={{ paddingHorizontal: 6, gap: 1 }}>
-            <Each of={wb.archivedSessions()} key={sessionRowKey}>
-              {(getSession) => (
-                <SessionRow
+            <Each
+              of={buildSessionTree(wb.archivedSessions())}
+              key={(node) => `${sessionRowKey(node.session)}:${node.children.length}`}
+            >
+              {(getNode) => (
+                <SessionTreeBranch
                   wb={wb}
                   p={p}
-                  session={getSession()}
+                  node={getNode()}
                   now={props.now}
                   archived
-                  projectName={wb.projects().find((project) => project.id === getSession().projectId)?.name ?? "未归属项目"}
-                  onPress={() => wb.openSearchSession(getSession())}
+                  projectName={projectName}
+                  expandedSubagentIds={props.expandedSubagentIds}
+                  onPressSession={(ses) => wb.openSearchSession(ses)}
                 />
               )}
             </Each>
+            <If when={wb.archivedSessionsHasMore() || wb.archivedSessionsCanCollapse()}>
+              {() => (
+                <SessionPaginationFooter
+                  p={p}
+                  hasMore={wb.archivedSessionsHasMore()}
+                  canCollapse={wb.archivedSessionsCanCollapse()}
+                  remaining={archivedRemaining()}
+                  loading={wb.archivedLoadingMore()}
+                  loadMoreLabel="加载更多已归档会话"
+                  collapseLabel="收起已归档会话"
+                  compact
+                  onLoadMore={() => void wb.loadMoreArchivedSessions()}
+                  onCollapse={() => wb.collapseArchivedSessions()}
+                />
+              )}
+            </If>
           </View>
         </If>
       </View>
@@ -761,7 +919,12 @@ function RunningCard(props: { p: Palette; item: RunningItem }) {
   );
 }
 
-function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
+function ActivityContent(props: {
+  wb: Workbench;
+  p: Palette;
+  now: number;
+  expandedSubagentIds: Signal<Record<string, boolean>>;
+}) {
   const wb = props.wb;
   const p = props.p;
   const activeSession = () => (wb.view() === "session" ? wb.selectedSession() : null);
@@ -855,8 +1018,10 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
     }
     return items;
   };
-  const recent = () => wb.globalSessions().slice(0, 60);
-  const groups = () => groupSessionsByDate(recent(), props.now);
+  const recent = () => wb.globalSessions();
+  const recentTotal = () => Math.max(wb.globalSessionTotal(), recent().length);
+  const recentRemaining = () => Math.max(0, wb.globalSessionTotal() - recent().length);
+  const groups = () => groupSessionTreeByDate(buildSessionTree(recent()), props.now);
 
   return (
     <View style={{ paddingBottom: 8 }}>
@@ -872,7 +1037,7 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
         </If>
       </View>
 
-      <SectionLabel p={p} label="最近历史" count={recent().length} />
+      <SectionLabel p={p} label="最近历史" count={recentTotal()} />
       <If when={groups().length === 0}>
         <EmptyHint p={p} text="还没有会话记录" />
       </If>
@@ -885,14 +1050,15 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
               </Text>
             </View>
             <View style={{ paddingHorizontal: 8, gap: 2 }}>
-              <Each of={getGroup().items} key={sessionRowKey}>
-                {(getSession) => (
-                  <SessionRow
+              <Each of={getGroup().items} key={(node) => `${sessionRowKey(node.session)}:${node.children.length}`}>
+                {(getNode) => (
+                  <SessionTreeBranch
                     wb={wb}
                     p={p}
-                    session={getSession()}
+                    node={getNode()}
                     now={props.now}
-                    projectName={projectName(getSession().projectId)}
+                    projectName={projectName}
+                    expandedSubagentIds={props.expandedSubagentIds}
                   />
                 )}
               </Each>
@@ -900,20 +1066,46 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
           </View>
         )}
       </Each>
+      <If when={wb.globalSessionsHasMore() || wb.globalSessionsCanCollapse()}>
+        {() => (
+          <SessionPaginationFooter
+            p={p}
+            hasMore={wb.globalSessionsHasMore()}
+            canCollapse={wb.globalSessionsCanCollapse()}
+            remaining={recentRemaining()}
+            loading={wb.globalSessionsLoadingMore()}
+            loadMoreLabel="加载更多最近历史"
+            collapseLabel="收起最近历史"
+            onLoadMore={() => void wb.loadMoreGlobalSessions()}
+            onCollapse={() => wb.collapseGlobalSessions()}
+          />
+        )}
+      </If>
 
-      <ArchivedSection wb={wb} p={p} now={props.now} />
+      <ArchivedSection wb={wb} p={p} now={props.now} expandedSubagentIds={props.expandedSubagentIds} />
     </View>
   );
 }
 
-function ChatContent(props: { wb: Workbench; p: Palette; now: number }) {
+function ChatContent(props: {
+  wb: Workbench;
+  p: Palette;
+  now: number;
+  expandedSubagentIds: Signal<Record<string, boolean>>;
+}) {
   const wb = props.wb;
   const p = props.p;
   const chatProject = () => wb.chatProject();
   const pinned = () => wb.pinnedSessions();
   const others = () => {
     const pinnedIds = new Set(wb.pinnedSessionIds());
-    return wb.chatSessions().filter((session) => !pinnedIds.has(session.id)).slice(0, 50);
+    return wb.chatSessions().filter((session) => !pinnedIds.has(session.id));
+  };
+  const chatRemaining = () => Math.max(0, wb.chatSessionTotal() - wb.chatSessions().length);
+  const othersTotal = () => {
+    const chatId = chatProject()?.id;
+    const pinnedInChat = chatId ? pinned().filter((s) => s.projectId === chatId).length : 0;
+    return Math.max(others().length, wb.chatSessionTotal() - pinnedInChat);
   };
   const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
 
@@ -990,23 +1182,43 @@ function ChatContent(props: { wb: Workbench; p: Palette; now: number }) {
         </Each>
       </View>
 
-      <SectionLabel p={p} label="Chat 最近会话" count={others().length} />
+      <SectionLabel p={p} label="Chat 最近会话" count={othersTotal()} />
       <If when={others().length === 0}>
         <EmptyHint p={p} text={chatProject() ? "点击右上角「新建聊天」开始对话。" : "没有可用的 Chat 项目。"} />
       </If>
       <View style={{ paddingHorizontal: 6, gap: 1 }}>
-        <Each of={others()} key={sessionRowKey}>
-          {(getSession) => (
-            <SessionRow
+        <Each
+          of={buildSessionTree(others())}
+          key={(node) => `${sessionRowKey(node.session)}:${node.children.length}`}
+        >
+          {(getNode) => (
+            <SessionTreeBranch
               wb={wb}
               p={p}
-              session={getSession()}
+              node={getNode()}
               now={props.now}
               showPinAction
-              onPress={() => wb.openSearchSession(getSession())}
+              expandedSubagentIds={props.expandedSubagentIds}
+              onPressSession={(ses) => wb.openSearchSession(ses)}
             />
           )}
         </Each>
+        <If when={wb.chatSessionsHasMore() || wb.chatSessionsCanCollapse()}>
+          {() => (
+            <SessionPaginationFooter
+              p={p}
+              hasMore={wb.chatSessionsHasMore()}
+              canCollapse={wb.chatSessionsCanCollapse()}
+              remaining={chatRemaining()}
+              loading={wb.chatSessionsLoadingMore()}
+              loadMoreLabel="加载更多聊天会话"
+              collapseLabel="收起聊天会话"
+              compact
+              onLoadMore={() => void wb.loadMoreChatSessions()}
+              onCollapse={() => wb.collapseChatSessions()}
+            />
+          )}
+        </If>
       </View>
     </View>
   );
@@ -1018,11 +1230,26 @@ function SessionTreeBranch(props: {
   node: SessionTreeNode;
   now: number;
   depth?: number;
-  onPressSession: (session: Session) => void;
+  compact?: boolean;
+  archived?: boolean;
+  showPinAction?: boolean;
+  projectName?: (projectId: string) => string;
+  expandedSubagentIds?: Signal<Record<string, boolean>>;
+  onPressSession?: (session: Session) => void;
 }) {
   const depth = props.depth ?? 0;
   const node = props.node;
-  const expanded = signal(true);
+  const localExpanded = signal(false);
+  const isExpanded = () =>
+    props.expandedSubagentIds ? !!props.expandedSubagentIds()[node.session.id] : localExpanded();
+  const toggleExpanded = () => {
+    if (props.expandedSubagentIds) {
+      const current = props.expandedSubagentIds();
+      props.expandedSubagentIds.set({ ...current, [node.session.id]: !current[node.session.id] });
+    } else {
+      localExpanded.set(!localExpanded());
+    }
+  };
   return (
     <View style={{ gap: 1 }}>
       <SessionRow
@@ -1030,14 +1257,17 @@ function SessionTreeBranch(props: {
         p={props.p}
         session={node.session}
         now={props.now}
-        compact
+        compact={props.compact}
+        archived={props.archived}
+        showPinAction={props.showPinAction}
+        projectName={props.projectName?.(node.session.projectId)}
         isSubagentChild={depth > 0}
         childCount={node.children.length}
-        childrenExpanded={expanded}
-        onToggleChildren={() => expanded.set(!expanded())}
-        onPress={() => props.onPressSession(node.session)}
+        childrenExpanded={isExpanded}
+        onToggleChildren={toggleExpanded}
+        onPress={props.onPressSession ? () => props.onPressSession!(node.session) : undefined}
       />
-      <If when={node.children.length > 0 && expanded()}>
+      <If when={node.children.length > 0 && isExpanded()}>
         {() => (
           <View
             style={{
@@ -1056,6 +1286,11 @@ function SessionTreeBranch(props: {
                   node={getChild()}
                   now={props.now}
                   depth={depth + 1}
+                  compact={props.compact}
+                  archived={props.archived}
+                  showPinAction={props.showPinAction}
+                  projectName={props.projectName}
+                  expandedSubagentIds={props.expandedSubagentIds}
                   onPressSession={props.onPressSession}
                 />
               )}
@@ -1073,6 +1308,7 @@ function ProjectRow(props: {
   project: Project;
   now: number;
   inGroup?: boolean;
+  expandedSubagentIds: Signal<Record<string, boolean>>;
 }) {
   const wb = props.wb;
   const p = props.p;
@@ -1120,7 +1356,7 @@ function ProjectRow(props: {
           accessible
           accessibilityLabel={`项目 ${project().name}`}
           accessibilityState={{ expanded: expanded() }}
-          tooltip={tip(p, `${project().path || "PiDeck Chat"}\n点击${expanded() ? "收起" : "展开"}全部会话（${project().sessionCount} 个）${project().origin === "local" ? " · 本地目录" : ""}`)}
+          tooltip={tip(p, `${project().path || "PiDeck Chat"}\n点击${expanded() ? "收起" : "展开"}会话列表（${project().sessionCount} 个）${project().origin === "local" ? " · 本地目录" : ""}`)}
           onPress={() => wb.toggleProjectExpanded(projectId)}
           style={{
             flex: 1,
@@ -1256,10 +1492,28 @@ function ProjectRow(props: {
                   p={p}
                   node={getNode()}
                   now={props.now}
+                  compact
+                  expandedSubagentIds={props.expandedSubagentIds}
                   onPressSession={(ses) => wb.openSession(ses)}
                 />
               )}
             </Each>
+            <If when={wb.projectSessionsHasMore(projectId) || wb.projectSessionsCanCollapse(projectId)}>
+              {() => (
+                <SessionPaginationFooter
+                  p={p}
+                  hasMore={wb.projectSessionsHasMore(projectId)}
+                  canCollapse={wb.projectSessionsCanCollapse(projectId)}
+                  remaining={wb.projectSessionsRemaining(projectId)}
+                  loading={!!wb.projectSessionsLoadingMore()[projectId]}
+                  loadMoreLabel={`加载更多会话 ${project().name}`}
+                  collapseLabel={`收起会话 ${project().name}`}
+                  compact
+                  onLoadMore={() => void wb.loadMoreProjectSessions(projectId)}
+                  onCollapse={() => wb.collapseProjectSessions(projectId)}
+                />
+              )}
+            </If>
           </View>
         )}
       </If>
@@ -1272,6 +1526,7 @@ function ProjectGroupSection(props: {
   p: Palette;
   groupId: string;
   now: number;
+  expandedSubagentIds: Signal<Record<string, boolean>>;
   onEdit: (group: ProjectGroup) => void;
 }) {
   const wb = props.wb;
@@ -1360,7 +1615,16 @@ function ProjectGroupSection(props: {
             <EmptyHint p={p} text="分组里还没有目录，点右上角设置加入项目。" />
           </If>
           <Each of={members()} key={(project) => project.id}>
-            {(getProject) => <ProjectRow wb={wb} p={p} project={getProject()} now={props.now} inGroup />}
+            {(getProject) => (
+              <ProjectRow
+                wb={wb}
+                p={p}
+                project={getProject()}
+                now={props.now}
+                inGroup
+                expandedSubagentIds={props.expandedSubagentIds}
+              />
+            )}
           </Each>
         </View>
       </If>
@@ -1372,6 +1636,7 @@ function ProjectsContent(props: {
   wb: Workbench;
   p: Palette;
   now: number;
+  expandedSubagentIds: Signal<Record<string, boolean>>;
   onAdd: () => void;
   onCreateGroup: () => void;
   onEditGroup: (group: ProjectGroup) => void;
@@ -1460,6 +1725,7 @@ function ProjectsContent(props: {
               p={p}
               groupId={getGroup().id}
               now={props.now}
+              expandedSubagentIds={props.expandedSubagentIds}
               onEdit={props.onEditGroup}
             />
           )}
@@ -1479,11 +1745,19 @@ function ProjectsContent(props: {
       </If>
       <View style={{ paddingHorizontal: 8, gap: 2 }}>
         <Each of={ungrouped()} key={(project) => project.id}>
-          {(getProject) => <ProjectRow wb={wb} p={p} project={getProject()} now={props.now} />}
+          {(getProject) => (
+            <ProjectRow
+              wb={wb}
+              p={p}
+              project={getProject()}
+              now={props.now}
+              expandedSubagentIds={props.expandedSubagentIds}
+            />
+          )}
         </Each>
       </View>
 
-      <ArchivedSection wb={wb} p={p} now={props.now} />
+      <ArchivedSection wb={wb} p={p} now={props.now} expandedSubagentIds={props.expandedSubagentIds} />
     </View>
   );
 }
@@ -1582,6 +1856,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
   const now = Date.now();
   const dialog = signal<"add" | "group" | null>(null);
   const editingGroup = signal<ProjectGroup | null>(null);
+  const expandedSubagentIds = signal<Record<string, boolean>>({});
   const searchActive = () => wb.searchQuery().trim().length > 0;
   const openGroupDialog = (group: ProjectGroup | null) => {
     editingGroup.set(group);
@@ -1710,10 +1985,10 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
           {() => (
             <View>
               <If when={wb.scope() === "activity"}>
-                {() => <ActivityContent wb={wb} p={p} now={now} />}
+                {() => <ActivityContent wb={wb} p={p} now={now} expandedSubagentIds={expandedSubagentIds} />}
               </If>
               <If when={wb.scope() === "chat"}>
-                {() => <ChatContent wb={wb} p={p} now={now} />}
+                {() => <ChatContent wb={wb} p={p} now={now} expandedSubagentIds={expandedSubagentIds} />}
               </If>
               <If when={wb.scope() === "projects"}>
                 {() => (
@@ -1721,6 +1996,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
                     wb={wb}
                     p={p}
                     now={now}
+                    expandedSubagentIds={expandedSubagentIds}
                     onAdd={() => dialog.set("add")}
                     onCreateGroup={() => openGroupDialog(null)}
                     onEditGroup={(group) => openGroupDialog(group)}

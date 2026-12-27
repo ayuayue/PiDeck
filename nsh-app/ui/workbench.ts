@@ -140,6 +140,12 @@ export interface Workbench {
   chatProjectId: Signal<string>;
   chatProject: () => Project | null;
   chatSessions: Signal<Session[]>;
+  chatSessionTotal: Signal<number>;
+  chatSessionsLoadingMore: Signal<boolean>;
+  chatSessionsHasMore: () => boolean;
+  chatSessionsCanCollapse: () => boolean;
+  loadMoreChatSessions: () => Promise<void>;
+  collapseChatSessions: () => void;
   pinnedSessionIds: Signal<string[]>;
   pinnedSessions: () => Session[];
   knownSessions: Signal<Record<string, Session>>;
@@ -147,6 +153,12 @@ export interface Workbench {
   scope: Signal<WorkspaceScope>;
   setScope: (scope: WorkspaceScope) => void;
   globalSessions: Signal<Session[]>;
+  globalSessionTotal: Signal<number>;
+  globalSessionsLoadingMore: Signal<boolean>;
+  globalSessionsHasMore: () => boolean;
+  globalSessionsCanCollapse: () => boolean;
+  loadMoreGlobalSessions: () => Promise<void>;
+  collapseGlobalSessions: () => void;
   searchQuery: Signal<string>;
   setSearchQuery: (value: string) => void;
   searchResults: Signal<SearchResult[]>;
@@ -157,7 +169,13 @@ export interface Workbench {
   openSearchSession: (session: Session) => void;
   pinSession: (session: Session, pinned: boolean) => Promise<void>;
   archivedSessions: Signal<Session[]>;
+  archivedSessionTotal: Signal<number>;
   archivedLoading: Signal<boolean>;
+  archivedLoadingMore: Signal<boolean>;
+  archivedSessionsHasMore: () => boolean;
+  archivedSessionsCanCollapse: () => boolean;
+  loadMoreArchivedSessions: () => Promise<void>;
+  collapseArchivedSessions: () => void;
   archivedOpen: Signal<boolean>;
   toggleArchived: () => void;
   sessionDialog: Signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>;
@@ -196,7 +214,14 @@ export interface Workbench {
   selectedProject: () => Project | null;
   expandedProjectIds: Signal<Record<string, boolean>>;
   projectSessions: Signal<Record<string, Session[]>>;
+  projectSessionTotals: Signal<Record<string, number>>;
   projectSessionsLoading: Signal<Record<string, boolean>>;
+  projectSessionsLoadingMore: Signal<Record<string, boolean>>;
+  projectSessionsHasMore: (projectId: string) => boolean;
+  projectSessionsCanCollapse: (projectId: string) => boolean;
+  projectSessionsRemaining: (projectId: string) => number;
+  loadMoreProjectSessions: (projectId: string) => Promise<void>;
+  collapseProjectSessions: (projectId: string) => void;
   toggleProjectExpanded: (projectId: string) => void;
   openSession: (session: Session) => void;
   startNewSessionFor: (projectId: string) => Promise<boolean>;
@@ -515,8 +540,49 @@ export function mergeLiveTurnMessages(existing: UiMessage[], live: HistoryItem[]
 
 const HISTORY_PAGE_SIZE = 200;
 const HISTORY_TURNS = 24;
+const PROJECT_SESSION_INITIAL_LIMIT = 10;
+const GLOBAL_SESSION_INITIAL_LIMIT = 15;
+const CHAT_SESSION_INITIAL_LIMIT = 15;
+const ARCHIVED_SESSION_INITIAL_LIMIT = 15;
+const SESSION_LOAD_MORE_STEP = 20;
+const MAX_SESSION_LIMIT = 2000;
 const DEFAULT_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const CATALOG_SYNC_INTERVAL_MS = 10 * 60_000;
+
+/** 按主会话数量统计（忽略已有父会话在列表内的子代理），与后端 sessions.list 分页口径保持一致。 */
+function countRootSessions(list: Session[]): number {
+  const byId = new Set(list.map((item) => item.id));
+  let roots = 0;
+  for (const item of list) {
+    const pid = item.parentSessionId?.trim() || "";
+    if (!pid || pid === item.id || !byId.has(pid)) roots += 1;
+  }
+  return roots;
+}
+
+/** 将会话列表收起到前 `limit` 条主会话，并保留这些主会话关联的子代理会话。 */
+function sliceSessionsToRootLimit(list: Session[], limit: number): Session[] {
+  if (list.length <= limit) return list.slice();
+  const byId = new Map<string, Session>();
+  for (const item of list) byId.set(item.id, item);
+  const rootOf = (item: Session): string => {
+    const seen = new Set<string>([item.id]);
+    let cur = item;
+    while (cur.parentSessionId && byId.has(cur.parentSessionId) && !seen.has(cur.parentSessionId)) {
+      seen.add(cur.parentSessionId);
+      cur = byId.get(cur.parentSessionId)!;
+    }
+    return cur.id;
+  };
+  const keptRootIds = new Set<string>();
+  for (const item of list) {
+    const rid = rootOf(item);
+    if (rid === item.id && keptRootIds.size < limit) {
+      keptRootIds.add(item.id);
+    }
+  }
+  return list.filter((item) => keptRootIds.has(rootOf(item)));
+}
 
 export function createWorkbench(api: PideckApi = coreApi): Workbench {
   // ---------- theme ----------
@@ -533,9 +599,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const groups = signal<ProjectGroup[]>([]);
   const chatProjectId = signal("");
   const chatSessions = signal<Session[]>([]);
+  const chatSessionTotal = signal(0);
+  const chatSessionsLoadingMore = signal(false);
+  const chatSessionLimit = signal(CHAT_SESSION_INITIAL_LIMIT);
   const pinnedSessionIds = signal<string[]>([]);
   const archivedSessions = signal<Session[]>([]);
+  const archivedSessionTotal = signal(0);
   const archivedLoading = signal(false);
+  const archivedLoadingMore = signal(false);
+  const archivedSessionLimit = signal(ARCHIVED_SESSION_INITIAL_LIMIT);
   const archivedOpen = signal(false);
   const sessionDialog = signal<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
   const sessionAction = signal<{ sessionId: string; kind: "copy" | "export" | "markdown" | "fork" } | null>(null);
@@ -545,6 +617,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const device = signal<WorkspaceDevice | null>(null);
   const scope = signal<WorkspaceScope>("projects");
   const globalSessions = signal<Session[]>([]);
+  const globalSessionTotal = signal(0);
+  const globalSessionsLoadingMore = signal(false);
+  const globalSessionLimit = signal(GLOBAL_SESSION_INITIAL_LIMIT);
   const indexState = signal<IndexStatus>({
     ready: false,
     indexing: false,
@@ -560,7 +635,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const selectedProjectId = signal<string | null>(null);
   const expandedProjectIds = signal<Record<string, boolean>>({});
   const projectSessions = signal<Record<string, Session[]>>({});
+  const projectSessionTotals = signal<Record<string, number>>({});
+  const projectSessionFetched = signal<Record<string, number>>({});
+  const projectSessionLimits = signal<Record<string, number>>({});
   const projectSessionsLoading = signal<Record<string, boolean>>({});
+  const projectSessionsLoadingMore = signal<Record<string, boolean>>({});
   const sessions = signal<Session[]>([]);
   const sessionTotal = signal(0);
   const sessionStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
@@ -1054,48 +1133,146 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     return response;
   }
 
-  async function loadGlobalAndPinned() {
+  function projectLimitFor(projectId: string): number {
+    return projectSessionLimits()[projectId] ?? PROJECT_SESSION_INITIAL_LIMIT;
+  }
+
+  function setProjectSessionMeta(projectId: string, fetched: number, total: number) {
+    projectSessionFetched.set({ ...projectSessionFetched(), [projectId]: fetched });
+    projectSessionTotals.set({ ...projectSessionTotals(), [projectId]: total });
+  }
+
+  function projectSessionsRemaining(projectId: string): number {
+    const total = projectSessionTotals()[projectId] ?? 0;
+    const fetched = projectSessionFetched()[projectId] ?? (projectSessions()[projectId]?.length ?? 0);
+    return Math.max(0, total - fetched);
+  }
+
+  function projectSessionsHasMore(projectId: string): boolean {
+    if (projectLimitFor(projectId) >= MAX_SESSION_LIMIT) return false;
+    return projectSessionsRemaining(projectId) > 0;
+  }
+
+  function projectSessionsCanCollapse(projectId: string): boolean {
+    if (projectLimitFor(projectId) <= PROJECT_SESSION_INITIAL_LIMIT) return false;
+    const list = projectSessions()[projectId] ?? (selectedProjectId() === projectId ? sessions() : []);
+    return countRootSessions(list) > PROJECT_SESSION_INITIAL_LIMIT;
+  }
+
+  const globalSessionsHasMore = () =>
+    globalSessionLimit() < MAX_SESSION_LIMIT && globalSessions().length < globalSessionTotal();
+
+  const globalSessionsCanCollapse = () =>
+    globalSessionLimit() > GLOBAL_SESSION_INITIAL_LIMIT && countRootSessions(globalSessions()) > GLOBAL_SESSION_INITIAL_LIMIT;
+
+  const chatSessionsHasMore = () =>
+    chatSessionLimit() < MAX_SESSION_LIMIT && chatSessions().length < chatSessionTotal();
+
+  const chatSessionsCanCollapse = () =>
+    chatSessionLimit() > CHAT_SESSION_INITIAL_LIMIT && countRootSessions(chatSessions()) > CHAT_SESSION_INITIAL_LIMIT;
+
+  const archivedSessionsHasMore = () =>
+    archivedSessionLimit() < MAX_SESSION_LIMIT && archivedSessions().length < archivedSessionTotal();
+
+  const archivedSessionsCanCollapse = () =>
+    archivedSessionLimit() > ARCHIVED_SESSION_INITIAL_LIMIT && countRootSessions(archivedSessions()) > ARCHIVED_SESSION_INITIAL_LIMIT;
+
+  async function loadGlobalAndPinned(loadingMore = false) {
+    if (loadingMore) globalSessionsLoadingMore.set(true);
     try {
       const pinnedIds = pinnedSessionIds();
       const [global, pinned] = await Promise.all([
-        api.sessions({ limit: 200 }),
+        api.sessions({ limit: globalSessionLimit() }),
         pinnedIds.length > 0 ? api.sessionsByIds(pinnedIds) : Promise.resolve({ total: 0, sessions: [] }),
       ]);
       globalSessions.set(global.sessions);
+      globalSessionTotal.set(global.total);
       rememberSessions(global.sessions);
       if (pinned.sessions.length > 0) rememberSessions(pinned.sessions);
     } catch {
       // 活动/固定列表加载失败不阻塞主工作台。
+    } finally {
+      if (loadingMore) globalSessionsLoadingMore.set(false);
     }
   }
 
-  async function loadChatSessions() {
+  async function loadMoreGlobalSessions() {
+    if (globalSessionsLoadingMore() || !globalSessionsHasMore()) return;
+    globalSessionLimit.set(Math.min(MAX_SESSION_LIMIT, globalSessionLimit() + SESSION_LOAD_MORE_STEP));
+    await loadGlobalAndPinned(true);
+  }
+
+  function collapseGlobalSessions() {
+    if (globalSessionsLoadingMore()) return;
+    globalSessionLimit.set(GLOBAL_SESSION_INITIAL_LIMIT);
+    globalSessions.set(sliceSessionsToRootLimit(globalSessions(), GLOBAL_SESSION_INITIAL_LIMIT));
+  }
+
+  async function loadChatSessions(loadingMore = false) {
     const id = chatProjectId() || projects().find((p) => p.kind === "chat")?.id || "";
     if (!id) {
       chatSessions.set([]);
+      chatSessionTotal.set(0);
       return;
     }
+    if (loadingMore) chatSessionsLoadingMore.set(true);
     try {
-      const response = await api.sessions({ projectId: id, limit: 120 });
+      const response = await api.sessions({ projectId: id, limit: chatSessionLimit() });
       chatSessions.set(response.sessions);
+      chatSessionTotal.set(response.total);
       rememberSessions(response.sessions);
     } catch {
       // Chat 列表失败保留现有数据。
+    } finally {
+      if (loadingMore) chatSessionsLoadingMore.set(false);
     }
   }
 
-  async function loadArchivedSessions(projectId: string) {
-    archivedLoading.set(true);
+  async function loadMoreChatSessions() {
+    if (chatSessionsLoadingMore() || !chatSessionsHasMore()) return;
+    chatSessionLimit.set(Math.min(MAX_SESSION_LIMIT, chatSessionLimit() + SESSION_LOAD_MORE_STEP));
+    await loadChatSessions(true);
+  }
+
+  function collapseChatSessions() {
+    if (chatSessionsLoadingMore()) return;
+    chatSessionLimit.set(CHAT_SESSION_INITIAL_LIMIT);
+    chatSessions.set(sliceSessionsToRootLimit(chatSessions(), CHAT_SESSION_INITIAL_LIMIT));
+  }
+
+  async function loadArchivedSessions(projectId: string, loadingMore = false) {
+    if (loadingMore) archivedLoadingMore.set(true);
+    else archivedLoading.set(true);
     try {
-      const response = await api.sessions({ projectId, limit: 200, archived: true });
+      const response = await api.sessions({ projectId, limit: archivedSessionLimit(), archived: true });
       if (selectedProjectId() !== projectId) return;
       archivedSessions.set(response.sessions);
+      archivedSessionTotal.set(response.total);
       rememberSessions(response.sessions);
     } catch {
-      if (selectedProjectId() === projectId) archivedSessions.set([]);
+      if (selectedProjectId() === projectId && !loadingMore) {
+        archivedSessions.set([]);
+        archivedSessionTotal.set(0);
+      }
     } finally {
-      if (selectedProjectId() === projectId) archivedLoading.set(false);
+      if (selectedProjectId() === projectId) {
+        if (loadingMore) archivedLoadingMore.set(false);
+        else archivedLoading.set(false);
+      }
     }
+  }
+
+  async function loadMoreArchivedSessions() {
+    const projectId = selectedProjectId();
+    if (!projectId || archivedLoadingMore() || !archivedSessionsHasMore()) return;
+    archivedSessionLimit.set(Math.min(MAX_SESSION_LIMIT, archivedSessionLimit() + SESSION_LOAD_MORE_STEP));
+    await loadArchivedSessions(projectId, true);
+  }
+
+  function collapseArchivedSessions() {
+    if (archivedLoadingMore()) return;
+    archivedSessionLimit.set(ARCHIVED_SESSION_INITIAL_LIMIT);
+    archivedSessions.set(sliceSessionsToRootLimit(archivedSessions(), ARCHIVED_SESSION_INITIAL_LIMIT));
   }
 
   function setProjectSessionsCache(projectId: string, list: Session[]) {
@@ -1197,13 +1374,17 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
-  async function loadProjectSessions(projectId: string, silent = false) {
+  async function loadProjectSessions(projectId: string, silent = false, loadingMore = false) {
     if (!projectId) return;
-    if (!silent) {
+    if (loadingMore) {
+      projectSessionsLoadingMore.set({ ...projectSessionsLoadingMore(), [projectId]: true });
+    } else if (!silent) {
       projectSessionsLoading.set({ ...projectSessionsLoading(), [projectId]: true });
     }
     try {
-      const response = await api.sessions({ projectId, limit: 400 });
+      const limit = projectLimitFor(projectId);
+      const response = await api.sessions({ projectId, limit });
+      const fetchedCount = response.sessions.length;
       const next = response.sessions.slice();
       if (selectedProjectId() === projectId) {
         const active = selectedSession();
@@ -1213,9 +1394,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         sessionStatus.set("ready");
       }
       setProjectSessionsCache(projectId, next);
+      setProjectSessionMeta(projectId, fetchedCount, response.total);
       rememberSessions(next);
       if (projectId === chatProjectId() || projects().find((p) => p.id === projectId)?.kind === "chat") {
         chatSessions.set(next.filter((item) => item.projectId === projectId));
+        chatSessionTotal.set(response.total);
       }
       if (selectedProjectId() === projectId) {
         renderNewSessionAdopt();
@@ -1223,12 +1406,46 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     } catch {
       // 保留已有缓存，不打断侧边栏浏览。
     } finally {
-      if (projectSessionsLoading()[projectId]) {
+      if (loadingMore && projectSessionsLoadingMore()[projectId]) {
+        const nextMore = { ...projectSessionsLoadingMore() };
+        delete nextMore[projectId];
+        projectSessionsLoadingMore.set(nextMore);
+      }
+      if (!loadingMore && projectSessionsLoading()[projectId]) {
         const nextLoading = { ...projectSessionsLoading() };
         delete nextLoading[projectId];
         projectSessionsLoading.set(nextLoading);
       }
     }
+  }
+
+  async function loadMoreProjectSessions(projectId: string) {
+    if (!projectId || projectSessionsLoadingMore()[projectId] || !projectSessionsHasMore(projectId)) return;
+    projectSessionLimits.set({
+      ...projectSessionLimits(),
+      [projectId]: Math.min(MAX_SESSION_LIMIT, projectLimitFor(projectId) + SESSION_LOAD_MORE_STEP),
+    });
+    await loadProjectSessions(projectId, true, true);
+  }
+
+  function collapseProjectSessions(projectId: string) {
+    if (!projectId || projectSessionsLoadingMore()[projectId]) return;
+    const nextLimits = { ...projectSessionLimits() };
+    delete nextLimits[projectId];
+    projectSessionLimits.set(nextLimits);
+    const current = projectSessions()[projectId] ?? (selectedProjectId() === projectId ? sessions() : []);
+    const base = sliceSessionsToRootLimit(current, PROJECT_SESSION_INITIAL_LIMIT);
+    const next = base.slice();
+    if (selectedProjectId() === projectId) {
+      const active = selectedSession();
+      if (active && active.projectId === projectId && !next.some((item) => item.id === active.id)) {
+        next.unshift(active);
+      }
+      sessions.set(next);
+    }
+    setProjectSessionsCache(projectId, next);
+    const total = projectSessionTotals()[projectId] ?? current.length;
+    setProjectSessionMeta(projectId, base.length, total);
   }
 
   function toggleProjectExpanded(projectId: string) {
@@ -1246,9 +1463,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (!silent) sessionStatus.set("loading");
     void loadArchivedSessions(projectId);
     try {
-      const response = await api.sessions({ projectId, limit: 400 });
+      const limit = projectLimitFor(projectId);
+      const response = await api.sessions({ projectId, limit });
       if (seq !== sessionSeq || selectedProjectId() !== projectId) return;
-      // 全局搜索可能进入前 400 条之外的旧会话：保留当前会话，避免栏表刷新后被丢掉。
+      // 全局搜索可能进入已加载页之外的旧会话：保留当前会话，避免列表刷新后被丢掉。
+      const fetchedCount = response.sessions.length;
       const active = selectedSession();
       const next = response.sessions.slice();
       if (active && !next.some((item) => item.id === active.id)) next.unshift(active);
@@ -1256,9 +1475,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       sessionTotal.set(response.total);
       sessionStatus.set("ready");
       setProjectSessionsCache(projectId, next);
+      setProjectSessionMeta(projectId, fetchedCount, response.total);
       rememberSessions(next);
       if (projectId === chatProjectId() || projects().find((p) => p.id === projectId)?.kind === "chat") {
         chatSessions.set(next.filter((item) => item.projectId === projectId));
+        chatSessionTotal.set(response.total);
       }
       renderNewSessionAdopt();
     } catch (e) {
@@ -3190,8 +3411,16 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       const nextCache: Record<string, Session[]> = {};
       for (const [pid, list] of Object.entries(projectSessions())) nextCache[pid] = drop(list);
       projectSessions.set(nextCache);
+      if (projectSessionTotals()[session.projectId] !== undefined) {
+        setProjectSessionMeta(
+          session.projectId,
+          Math.max(0, (projectSessionFetched()[session.projectId] ?? 0) - 1),
+          Math.max(0, (projectSessionTotals()[session.projectId] ?? 0) - 1),
+        );
+      }
       pinnedSessionIds.set(pinnedSessionIds().filter((id) => id !== session.id));
       sessionTotal.set(Math.max(0, sessionTotal() - 1));
+      globalSessionTotal.set(Math.max(0, globalSessionTotal() - 1));
       const nextKnown = { ...knownSessions() };
       delete nextKnown[session.id];
       knownSessions.set(nextKnown);
@@ -3470,9 +3699,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const cached = projectSessions()[id];
     sessions.set(cached ?? []);
     archivedSessions.set([]);
+    archivedSessionTotal.set(0);
+    archivedSessionLimit.set(ARCHIVED_SESSION_INITIAL_LIMIT);
     archivedOpen.set(false);
     sessionDialog.set(null);
-    sessionTotal.set(cached?.length ?? 0);
+    sessionTotal.set(projectSessionTotals()[id] ?? cached?.length ?? 0);
     sessionStatus.set(cached ? "ready" : "loading");
     setSearchQuery("");
     resetHistory();
@@ -4250,6 +4481,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chatProjectId,
     chatProject,
     chatSessions,
+    chatSessionTotal,
+    chatSessionsLoadingMore,
+    chatSessionsHasMore,
+    chatSessionsCanCollapse,
+    loadMoreChatSessions,
+    collapseChatSessions,
     pinnedSessionIds,
     pinnedSessions,
     knownSessions,
@@ -4257,6 +4494,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     scope,
     setScope,
     globalSessions,
+    globalSessionTotal,
+    globalSessionsLoadingMore,
+    globalSessionsHasMore,
+    globalSessionsCanCollapse,
+    loadMoreGlobalSessions,
+    collapseGlobalSessions,
     searchQuery,
     setSearchQuery,
     searchResults,
@@ -4267,7 +4510,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     openSearchSession,
     pinSession,
     archivedSessions,
+    archivedSessionTotal,
     archivedLoading,
+    archivedLoadingMore,
+    archivedSessionsHasMore,
+    archivedSessionsCanCollapse,
+    loadMoreArchivedSessions,
+    collapseArchivedSessions,
     archivedOpen,
     toggleArchived,
     sessionDialog,
@@ -4306,7 +4555,14 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     selectedProject,
     expandedProjectIds,
     projectSessions,
+    projectSessionTotals,
     projectSessionsLoading,
+    projectSessionsLoadingMore,
+    projectSessionsHasMore,
+    projectSessionsCanCollapse,
+    projectSessionsRemaining,
+    loadMoreProjectSessions,
+    collapseProjectSessions,
     toggleProjectExpanded,
     openSession,
     startNewSessionFor,
