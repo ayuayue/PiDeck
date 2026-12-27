@@ -1561,22 +1561,48 @@ const api: PideckApi = {
       return { ok: true };
     }
     const reply = `已收到：${message}。\n\n- 工具读取完成\n- 步骤已记录`;
+    const renamedTitle = message.includes("自动改名") ? "自动总结后的标题" : null;
+    if ((message.includes("落盘标题") || renamedTitle) && liveState.sessionId && liveState.sessionFile) {
+      const pid = fixtureActiveProjectId;
+      const list = sessionsByProject[pid] ?? (sessionsByProject[pid] = []);
+      const existing = list.find((item) => item.id === liveState.sessionId);
+      if (existing) {
+        existing.title = renamedTitle ?? message;
+        existing.updatedAt = Date.now();
+      } else {
+        list.unshift({
+          id: liveState.sessionId,
+          projectId: pid,
+          title: renamedTitle ?? message,
+          source: "pi",
+          status: "active",
+          updatedAt: Date.now(),
+          model: liveState.model?.id ?? models[0].id,
+          provider: liveState.model?.provider ?? models[0].provider,
+          filePath: liveState.sessionFile,
+          backend: "pi",
+          archivePath: "",
+        });
+      }
+    }
+    const turnId = chatEvents.length + 1;
     chatEvents = [
-      { kind: "user_message", id: "u-live", text: message },
-      { kind: "assistant_start", id: "a-live" },
+      ...chatEvents,
+      { kind: "user_message", id: `u-live-${turnId}`, text: message },
+      { kind: "assistant_start", id: `a-live-${turnId}` },
       { kind: "thinking_delta", delta: "先检查文件，再给出结论。" },
       { kind: "text_delta", delta: "已收到：" },
       { kind: "text_delta", delta: `${message}。` },
       {
         kind: "tool_start",
-        toolCallId: "tl1",
+        toolCallId: `tl-${turnId}`,
         toolName: "read",
         args: { path: "README.md" },
         summary: "README.md",
       },
       {
         kind: "tool_end",
-        toolCallId: "tl1",
+        toolCallId: `tl-${turnId}`,
         toolName: "read",
         isError: false,
         durationMs: 18,
@@ -1585,14 +1611,15 @@ const api: PideckApi = {
       { kind: "text_delta", delta: "\n\n- 工具读取完成\n- 步骤已记录" },
       {
         kind: "assistant_end",
-        id: "a-live",
+        id: `a-live-${turnId}`,
         blocks: [
           { type: "thinking", text: "先检查文件，再给出结论。" },
           { type: "text", text: reply },
-          { type: "tool", id: "tl1", name: "read", args: { path: "README.md" }, summary: "README.md", done: true, isError: false, durationMs: 18, result: "# Alpha\n\nPiDeck NSH 重构夹具项目。" },
+          { type: "tool", id: `tl-${turnId}`, name: "read", args: { path: "README.md" }, summary: "README.md", done: true, isError: false, durationMs: 18, result: "# Alpha\n\nPiDeck NSH 重构夹具项目。" },
         ],
         stopReason: "stop",
       },
+      ...(renamedTitle ? [{ kind: "session_renamed", name: renamedTitle } as ChatEvent] : []),
       { kind: "settled", aborted: false },
     ];
     // 可选夹具：模拟另一项目的会话仍在后台生成，用于验证活动面板与定向关闭。

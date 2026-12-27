@@ -214,6 +214,7 @@ export interface Workbench {
   cycleSessionTab: (direction: 1 | -1) => void;
   closeActiveSessionTab: () => void;
   view: () => ViewMode;
+  newSessionTitle: () => string;
   refresh: () => void;
   selectProject: (id: string) => void;
   selectSession: (id: string) => void;
@@ -885,6 +886,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const view = computed<ViewMode>(() =>
     selectedSessionId() ? "session" : newSessionMode() ? "new" : "home",
   );
+  const newSessionTitle = computed(() => {
+    if (view() !== "new") return "新会话";
+    const firstUser = timeline().find((item) => item.kind === "user" && !!item.text?.trim());
+    if (!firstUser?.text) return "新会话";
+    const collapsed = firstUser.text.trim().replace(/\s+/g, " ");
+    return collapsed.length > 48 ? `${collapsed.slice(0, 48)}…` : collapsed;
+  });
   const busy = computed(
     () => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping() || chat.permission() !== null,
   );
@@ -1070,6 +1078,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (projectId === chatProjectId() || projects().find((p) => p.id === projectId)?.kind === "chat") {
         chatSessions.set(next.filter((item) => item.projectId === projectId));
       }
+      if (selectedProjectId() === projectId) {
+        renderNewSessionAdopt();
+      }
     } catch {
       // 保留已有缓存，不打断侧边栏浏览。
     } finally {
@@ -1109,6 +1120,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (projectId === chatProjectId() || projects().find((p) => p.id === projectId)?.kind === "chat") {
         chatSessions.set(next.filter((item) => item.projectId === projectId));
       }
+      renderNewSessionAdopt();
     } catch (e) {
       if (seq !== sessionSeq || selectedProjectId() !== projectId) return;
       if (!silent) {
@@ -2050,6 +2062,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.permissionSending.set(false);
     pendingSend = null;
     pendingToolNames.clear();
+    clearNewSessionAdoptTimer();
     if (pollTimer !== undefined) {
       clearInterval(pollTimer);
       pollTimer = undefined;
@@ -2477,6 +2490,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         if (level) chat.thinkingLevel.set(level);
         break;
       }
+      case "session_renamed": {
+        const name = String(ev.name ?? "").trim();
+        const id = selectedSessionId() ?? chat.sessionId();
+        if (name && id) applySessionTitle(id, name);
+        break;
+      }
       case "settled": {
         if (ev.aborted || chat.stopping()) blockQueue();
         finishTurn(false);
@@ -2544,14 +2563,49 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     }
   }
 
+  function applyChatIdentity(state: ChatState) {
+    if (state.sessionFile !== undefined && state.sessionFile !== null) chat.sessionFile.set(state.sessionFile);
+    if (state.sessionId !== undefined && state.sessionId !== null) chat.sessionId.set(state.sessionId);
+  }
+
+  let newSessionAdoptTimer: ReturnType<typeof setTimeout> | undefined;
+  function clearNewSessionAdoptTimer() {
+    if (newSessionAdoptTimer !== undefined) {
+      clearTimeout(newSessionAdoptTimer);
+      newSessionAdoptTimer = undefined;
+    }
+  }
+
+  /** 新会话首条消息发出后尽快同步会话标识并刷新列表，让顶部 Tab 与左侧会话栏同步切到真实标题。 */
+  async function syncAndAdoptNewSession(seq: number, projectId: string, retry = true) {
+    if (seq !== openSeq || view() !== "new" || selectedProjectId() !== projectId) return;
+    try {
+      const res = await api.chatSync(chat.runtimeId() ?? undefined);
+      if (seq !== openSeq) return;
+      applyChatIdentity(res.state);
+    } catch {
+      // 引擎尚未就绪或已退出时忽略，由后续 watch / settled 兜底。
+    }
+    if (seq !== openSeq || view() !== "new" || selectedProjectId() !== projectId) return;
+    await loadSessionsFor(projectId, true);
+    if (!retry || seq !== openSeq || view() !== "new" || selectedProjectId() !== projectId) return;
+    clearNewSessionAdoptTimer();
+    newSessionAdoptTimer = setTimeout(() => {
+      newSessionAdoptTimer = undefined;
+      void syncAndAdoptNewSession(seq, projectId, false);
+    }, 350);
+    (newSessionAdoptTimer as { unref?: () => void } | undefined)?.unref?.();
+  }
+
   async function onSettled() {
     const seq = openSeq;
     const turn = sendSeq;
     void refreshRuntimes();
     try {
-      const res = await api.chatSync();
+      const res = await api.chatSync(chat.runtimeId() ?? undefined);
       if (seq !== openSeq) return;
       if (turn === sendSeq) applyChatState(res.state);
+      else applyChatIdentity(res.state);
     } catch {
       // pi 可能刚好退出；保留当前界面状态。
     }
@@ -2572,14 +2626,21 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   function renderNewSessionAdopt(): boolean {
     if (view() !== "new") return false;
+    if (timeline().length === 0 && !chat.streaming() && !chat.sending()) return false;
+    const projectId = selectedProjectId();
+    if (!projectId || (attachedProject && attachedProject !== projectId)) return false;
     const sf = chat.sessionFile();
     const sid = chat.sessionId();
+    if (!sf && !sid) return false;
+    const normSf = sf ? normalizePathKey(sf) : "";
     const match = sessions().find(
       (s) =>
-        (sf && s.filePath.toLowerCase().replace(/\//g, "\\") === sf.toLowerCase().replace(/\//g, "\\")) ||
-        (sid && s.id === sid),
+        s.projectId === projectId &&
+        ((normSf && !!s.filePath && normalizePathKey(s.filePath) === normSf) ||
+          (!!sid && s.id === sid)),
     );
     if (!match) return false;
+    clearNewSessionAdoptTimer();
     // 新会话落盘只是同一引擎改名，不能为下一条消息重新打开进程。
     attachedKey = match.backend === "acp" ? `acp|${match.id}` : `${match.projectId}|${match.filePath.toLowerCase()}`;
     adoptDraft(match.id);
@@ -2623,7 +2684,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
             ev.kind === "retry" ||
             ev.kind === "stream_error" ||
             ev.kind === "notice" ||
-            ev.kind === "thinking_changed"
+            ev.kind === "thinking_changed" ||
+            ev.kind === "session_renamed"
           ) {
             applyEvent(ev);
           }
@@ -3629,6 +3691,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
             ? await api.chatSend(text, undefined, targetRuntime)
             : await api.chatSend(text);
         if (!result.ok) throw new Error("消息未发送");
+        if (seq === openSeq && view() === "new") {
+          void syncAndAdoptNewSession(seq, projectId);
+        }
       }
     } catch (e) {
       restore();
@@ -3864,6 +3929,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     cycleSessionTab,
     closeActiveSessionTab,
     view,
+    newSessionTitle,
     refresh: () => void refreshShell(),
     selectProject,
     selectSession,

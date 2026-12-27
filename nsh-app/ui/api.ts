@@ -633,7 +633,7 @@ export interface PideckApi {
   chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
   chatCompact(customInstructions?: string): Promise<{ ok: boolean; compaction?: unknown }>;
-  chatSync(): Promise<{ state: ChatState }>;
+  chatSync(runtimeId?: number): Promise<{ state: ChatState }>;
   chatRuntimes(): Promise<ChatRuntimesResponse>;
   chatClose(target?: ChatCloseTarget): Promise<{ ok: boolean; closed?: number[] }>;
   settingsGet(): Promise<SettingsResponse>;
@@ -748,7 +748,9 @@ export const coreApi: PideckApi = {
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),
   chatSend: (message, images, runtimeId) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {
-    message, ...(images?.length ? { images, runtimeId } : {}),
+    message,
+    ...(images?.length ? { images } : {}),
+    ...(runtimeId !== undefined ? { runtimeId } : {}),
   }),
   chatAbort: (runtimeId) => request<{ ok: boolean }>("chat.abort", runtimeId !== undefined ? { runtimeId } : {}),
   chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
@@ -759,7 +761,8 @@ export const coreApi: PideckApi = {
     request<{ ok: boolean; compaction?: unknown }>("chat.compact", {
       ...(customInstructions?.trim() ? { customInstructions } : {}),
     }),
-  chatSync: () => request<{ state: ChatState }>("chat.sync"),
+  chatSync: (runtimeId) =>
+    request<{ state: ChatState }>("chat.sync", runtimeId !== undefined ? { runtimeId } : {}),
   chatRuntimes: () => request<ChatRuntimesResponse>("chat.runtimes"),
   chatClose: (target) => request<{ ok: boolean; closed?: number[] }>("chat.close", (target ?? {}) as Record<string, unknown>),
   settingsGet: () => request<SettingsResponse>("settings.get"),

@@ -298,11 +298,20 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
                 .and_then(|stem| stem.rsplit_once('_').map(|(_, id)| id.to_owned()))
         })?;
     let mut title = String::new();
+    let mut session_name = String::new();
     let mut provider = String::new();
     let mut model = String::new();
     for line in lines {
         let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
         match value.get("type").and_then(Value::as_str) {
+            Some("session_info") => {
+                if let Some(name) = value.get("name").and_then(Value::as_str) {
+                    let cleaned = name.trim();
+                    if !cleaned.is_empty() {
+                        session_name = cleaned.to_owned();
+                    }
+                }
+            }
             Some("model_change") => {
                 if let Some(p) = value.get("provider").and_then(Value::as_str) {
                     provider = p.to_owned();
@@ -324,10 +333,17 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
             _ => {}
         }
     }
+    let resolved_title = if !session_name.is_empty() {
+        session_name
+    } else if !title.is_empty() {
+        title
+    } else {
+        "新会话".to_owned()
+    };
     Some(SessionView {
         id,
         project_id: project_id.to_owned(),
-        title: if title.is_empty() { "新会话".to_owned() } else { title },
+        title: resolved_title,
         source: "pi".to_owned(),
         status: "active".to_owned(),
         updated_at,
@@ -2099,6 +2115,33 @@ mod tests {
     fn listed_from(root: &Path, state: &Path, route: &str) -> Value {
         let raw = dispatch_in(root, state, route, "{}").unwrap();
         serde_json::from_str(&raw).unwrap()
+    }
+
+    #[test]
+    fn scanned_session_prefers_session_info_name_over_first_user_message() {
+        let root = fixture();
+        let file = root.join("session.jsonl");
+        let content = [
+            r#"{"type":"session","id":"sess-info-1"}"#,
+            r#"{"type":"message","message":{"role":"user","content":"原始首条提问"}}"#,
+            r#"{"type":"session_info","name":"总结后的标题"}"#,
+        ]
+        .join("\n");
+        fs::write(&file, content).unwrap();
+        let view = read_scanned_session(&file, "p1").expect("should scan session");
+        assert_eq!(view.id, "sess-info-1");
+        assert_eq!(view.title, "总结后的标题");
+
+        let fallback_file = root.join("fallback.jsonl");
+        let fallback = [
+            r#"{"type":"session","id":"sess-info-2"}"#,
+            r#"{"type":"message","message":{"role":"user","content":"仅首条提问"}}"#,
+        ]
+        .join("\n");
+        fs::write(&fallback_file, fallback).unwrap();
+        let fallback_view = read_scanned_session(&fallback_file, "p1").expect("should scan fallback");
+        assert_eq!(fallback_view.title, "仅首条提问");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

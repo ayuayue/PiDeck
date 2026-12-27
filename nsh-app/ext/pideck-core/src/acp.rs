@@ -1655,6 +1655,33 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
         Err(err) => ("error".to_owned(), Some(err)),
     };
     let aborted = stop_reason == "cancelled";
+    // 先归档落盘再发 settled，确保前端收到结算后立刻刷新会话列表时就能认领到新会话。
+    let ts = now_ms();
+    let arch_messages = archive_messages_from_blocks(&blocks, &assistant_id, ts, &stop_reason);
+    shared.messages.extend(arch_messages);
+    shared.turn_blocks.clear();
+    let snapshot = AcpShared {
+        cursor: shared.cursor,
+        events: VecDeque::new(),
+        status: "ready".to_owned(),
+        streaming: false,
+        error: error_text.clone(),
+        session_id: shared.session_id.clone(),
+        acp_session_id: shared.acp_session_id.clone(),
+        archive_path: shared.archive_path.clone(),
+        model: shared.model.clone(),
+        updated_at: ts,
+        messages: shared.messages.clone(),
+        turn_blocks: Vec::new(),
+        assistant_id: shared.assistant_id.clone(),
+        title: shared.title.clone(),
+        created_at: shared.created_at,
+        replay: ReplayState::default(),
+    };
+    drop(shared);
+    let _ = persist_archive(engine, &snapshot);
+
+    let mut shared = engine.shared.lock().unwrap();
     shared.push(json!({
         "kind": "assistant_end",
         "id": assistant_id,
@@ -1667,32 +1694,6 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
         shared.error = Some(err.clone());
     }
     shared.push(json!({ "kind": "settled", "aborted": aborted }));
-
-    // 归档：把本轮块序列拆成旧版归档兼容的扁平消息（assistant 文本/思考段 + tool 条目）。
-    let ts = now_ms();
-    let arch_messages = archive_messages_from_blocks(&blocks, &assistant_id, ts, &stop_reason);
-    shared.messages.extend(arch_messages);
-    shared.turn_blocks.clear();
-    let snapshot = AcpShared {
-        cursor: shared.cursor,
-        events: VecDeque::new(),
-        status: shared.status.clone(),
-        streaming: shared.streaming,
-        error: shared.error.clone(),
-        session_id: shared.session_id.clone(),
-        acp_session_id: shared.acp_session_id.clone(),
-        archive_path: shared.archive_path.clone(),
-        model: shared.model.clone(),
-        updated_at: shared.updated_at,
-        messages: shared.messages.clone(),
-        turn_blocks: Vec::new(),
-        assistant_id: shared.assistant_id.clone(),
-        title: shared.title.clone(),
-        created_at: shared.created_at,
-        replay: ReplayState::default(),
-    };
-    drop(shared);
-    let _ = persist_archive(engine, &snapshot);
 }
 
 pub fn send(body: &Value) -> Result<Value, String> {

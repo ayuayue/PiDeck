@@ -184,3 +184,33 @@ test("multi-tab session bar switches, cycles, pins, opens new tab and closes tab
   await app.waitUntil(() => !app.shows("label:标签 Beta 规划"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().includes("项目总览"), { timeout: 4000 });
 });
+
+test("新建会话发送消息后顶部标签栏无需切换即同步真实标题与自动改名", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.shows("label:新建会话"));
+  await app.press("label:新建会话");
+  await app.waitUntil(() => app.shows("label:关闭新会话标签"), { timeout: 4000 });
+  expect(app.texts()).toContain("新会话");
+
+  const input = "text:在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）";
+  await app.type(input, "检查落盘标题同步");
+  await app.keyboard.press("enter");
+
+  // 无需切换会话：顶部 Tab 立即由「新会话」转为真实会话标签并展示新标题
+  await app.waitUntil(() => app.shows("label:标签 检查落盘标题同步"), { timeout: 4000 });
+  expect(app.shows("label:关闭新会话标签")).toBe(false);
+  expect(app.texts()).not.toContain("新会话");
+
+  // 收到 session_renamed 自动总结标题事件后，当前 Tab 与侧栏同步刷新标题
+  const activeInput = "text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）";
+  await app.waitUntil(() => app.shows(activeInput), { timeout: 4000 });
+  await app.type(activeInput, "继续处理并触发自动改名");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("label:标签 自动总结后的标题"), { timeout: 4000 });
+  expect(app.shows("label:会话 自动总结后的标题")).toBe(true);
+});

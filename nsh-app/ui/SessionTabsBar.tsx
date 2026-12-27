@@ -729,7 +729,7 @@ export function SessionTabsBar(props: {
                       flexShrink: 1,
                     }}
                   >
-                    新会话
+                    {wb.newSessionTitle()}
                   </Text>
                   <View
                     role="button"

@@ -760,3 +760,62 @@ test("A 的延迟轮询不得写入 B 的消息、游标和状态", async () => 
   expect(wb.chat.streaming()).toBe(false);
   wb.goHome();
 }, 3000);
+
+test("新会话首条消息发出后仍在流式生成时即可由列表刷新认领并更新 Tab 标题", async () => {
+  const persisted = deferred<Session[]>();
+  const syncRuntimeIds: Array<number | undefined> = [];
+  const sendRuntimeIds: Array<number | undefined> = [];
+  const { wb } = setup({
+    chatOpen: async () => ({
+      reused: false,
+      runtimeId: 42,
+      engineId: 42,
+      cursor: 0,
+      models: [],
+      events: [],
+      state: { ...ready, sessionFile: "new-live.jsonl", sessionId: "new-live" },
+    }),
+    chatSend: async (_msg, _images, runtimeId) => {
+      sendRuntimeIds.push(runtimeId);
+      return { ok: true };
+    },
+    chatSync: async (runtimeId) => {
+      syncRuntimeIds.push(runtimeId);
+      return { state: { status: "streaming", streaming: true, sessionFile: "new-live.jsonl", sessionId: "new-live" } };
+    },
+    chatPoll: async () => ({
+      events: [],
+      cursor: 0,
+      skipped: false,
+      state: { status: "streaming", streaming: true, sessionFile: "new-live.jsonl", sessionId: "new-live" },
+      models: [],
+    }),
+    sessions: async () => ({ sessions: await persisted.promise, total: 3 }),
+  });
+
+  await wb.startNewSession();
+  expect(wb.view()).toBe("new");
+  expect(wb.newSessionTitle()).toBe("新会话");
+
+  wb.draft.set("排查 Tab 标题同步问题");
+  await wb.send();
+
+  // 磁盘尚未返回前，新会话标签即时展示首条消息标题，且 runtimeId 正确透传。
+  expect(wb.newSessionTitle()).toBe("排查 Tab 标题同步问题");
+  expect(sendRuntimeIds).toEqual([42]);
+
+  // 仍在流式生成（未收到 settled），会话列表扫描到新会话后立即认领为正式 Tab。
+  persisted.resolve([
+    { ...session("new-live"), title: "排查 Tab 标题同步问题", filePath: "new-live.jsonl" },
+    session("a"),
+    session("b"),
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  expect(syncRuntimeIds).toEqual([42]);
+  expect(wb.view()).toBe("session");
+  expect(wb.selectedSessionId()).toBe("new-live");
+  expect(wb.sessionTabIds()).toContain("new-live");
+  expect(wb.selectedSession()?.title).toBe("排查 Tab 标题同步问题");
+  wb.goHome();
+}, 3000);

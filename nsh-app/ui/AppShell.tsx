@@ -102,7 +102,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
     view() === "session"
       ? `${project()?.name ?? "未归属项目"} / ${session()?.title ?? ""}`
       : view() === "new"
-        ? `${project()?.name ?? "未归属项目"} / 新会话`
+        ? `${project()?.name ?? "未归属项目"} / ${wb.newSessionTitle()}`
         : project()?.name ?? "PiDeck";
 
   // 应用级快捷键：即使焦点在 Composer 输入框里也生效。
