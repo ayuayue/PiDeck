@@ -1,0 +1,93 @@
+/**
+ * 技能沉淀前端能力判定与纯工具（零 React 依赖）。
+ *
+ * 与 docs/skill-sedimentation-plan.md §3 能力矩阵一一对应：
+ * 不支持的组合在 UI 层直接隐藏入口，不渲染点不了的假按钮。
+ */
+
+import type { SessionRecord } from "../../../shared/types";
+import type { SkillTargetKind } from "../../../shared/types/skillSediment";
+
+export type SkillSedimentProjectLike = { kind?: "chat" | "project"; locator?: { kind?: string } };
+
+/** 判断某个会话是否支持技能沉淀（手动触发 / 自动发现）。 */
+export function supportsSkillSediment(session: Pick<SessionRecord, "backend" | "noSession" | "locator"> | null | undefined, project?: SkillSedimentProjectLike | null): boolean {
+	if (!session) return false;
+	if (session.noSession === true) return false;
+	if (session.locator?.kind === "ssh") return false;
+	if (project?.locator?.kind === "ssh") return false;
+	const backend = session.backend ?? "pi";
+	return backend === "pi" || backend === "dsh" || backend === "acp";
+}
+
+/** 返回当前上下文可选的目标写入目录白名单（永不含 pideck-global）。 */
+export function availableSkillTargetKinds(project?: SkillSedimentProjectLike | null): SkillTargetKind[] {
+	const canProject = Boolean(project && project.locator?.kind !== "ssh" && project.kind !== "chat");
+	return canProject ? ["project-agents", "project-pi", "global-agents", "global-pi"] : ["global-agents", "global-pi"];
+}
+
+/** 前端 SHA-256（与主进程 computeSha256 同口径：先统一 CRLF 为 LF）。 */
+export async function computeClientSha256Hex(text: string): Promise<string> {
+	const normalized = text.replace(/\r\n/g, "\n");
+	const bytes = new TextEncoder().encode(normalized);
+	const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** 稳定错误码 → i18n key 映射表。 */
+const ERROR_COPY_KEYS: Readonly<Record<string, string>> = {
+	"no-model": "skillSediment.error.noModel",
+	"not-worthy": "skillSediment.error.notWorthy",
+	busy: "skillSediment.error.busy",
+	aborted: "skillSediment.error.aborted",
+	"empty-transcript": "skillSediment.error.emptyTranscript",
+	"session-not-found": "skillSediment.error.sessionUnavailable",
+	"session-unreadable": "skillSediment.error.sessionUnavailable",
+	"remote-unsupported": "skillSediment.error.remoteUnsupported",
+	"project-untrusted": "skillSediment.error.projectUntrusted",
+	"chat-project-unsupported": "skillSediment.error.chatProjectUnsupported",
+	"project-missing": "skillSediment.error.projectMissing",
+	"skill-already-exists": "skillSediment.error.alreadyExists",
+	"target-skill-not-found": "skillSediment.error.targetNotFound",
+	"unmanaged-skill-protected": "skillSediment.error.unmanagedProtected",
+	"base-content-changed": "skillSediment.error.baseChanged",
+	"approval-hash-mismatch": "skillSediment.error.approvalMismatch",
+	"target-forbidden": "skillSediment.error.targetForbidden",
+	"path-outside-root": "skillSediment.error.pathOutsideRoot",
+	"invalid-skill-name": "skillSediment.error.invalidName",
+	"invalid-frontmatter": "skillSediment.error.invalidFrontmatter",
+	"frontmatter-name-mismatch": "skillSediment.error.nameMismatch",
+	"description-required": "skillSediment.error.descriptionRequired",
+	"description-too-long": "skillSediment.error.descriptionTooLong",
+	"body-empty": "skillSediment.error.bodyEmpty",
+	"body-too-large": "skillSediment.error.bodyTooLarge",
+	"body-too-long": "skillSediment.error.bodyTooLong",
+	"content-empty": "skillSediment.error.bodyEmpty",
+	"content-invisible-chars": "skillSediment.error.contentInvisible",
+	"content-control-chars": "skillSediment.error.contentControl",
+	"content-injection": "skillSediment.error.contentInjection",
+	"content-secret": "skillSediment.error.contentSecret",
+	"post-write-verify-failed": "skillSediment.error.postWriteVerifyFailed",
+	"invalid-model-output": "skillSediment.error.invalidModelOutput",
+	"already-approved": "skillSediment.error.alreadyApproved",
+	unsupported: "skillSediment.error.unsupported",
+};
+
+export function resolveSkillSedimentErrorKey(code: string): string {
+	return ERROR_COPY_KEYS[code] ?? "skillSediment.error.generic";
+}
+
+export function formatSkillSedimentError(code: string, translate: (key: string) => string, detail?: string): string {
+	const base = translate(resolveSkillSedimentErrorKey(code));
+	if (code === "not-worthy" && detail) return `${base} ${detail}`;
+	return base;
+}
+
+/** 根据 SKILL.md 原文计算正文部分字节数与行数（不含 frontmatter，与主进程验证同口径）。 */
+export function measureSkillBody(markdown: string): { bytes: number; lines: number } {
+	const normalized = markdown.replace(/\r\n/g, "\n");
+	const match = normalized.match(/^---\n[\s\S]*?\n---\n?([\s\S]*)$/);
+	const body = (match ? match[1] : normalized).trim();
+	if (!body) return { bytes: 0, lines: 0 };
+	return { bytes: new TextEncoder().encode(body).byteLength, lines: body.split("\n").length };
+}

@@ -557,24 +557,12 @@ const SETTINGS_ROW_ANCHORS = [
 	{ tab: "phone", slug: "web-lite-compat", labelKey: "settings.remote.lite.title", keywords: ["PiDeck Lite", "lite 兼容", "手机 App", "移动端兼容", "go 客户端"] },
 
 	// ── 代理 ─────────────────────────────────────────────────────────
-	{
-		tab: "proxy",
-		slug: "proxy-enable-pi",
-		labelKey: "settings.enablePiProxy",
-		keywords: ["pi 代理", "模型代理", "网络代理", "proxy", "翻墙", "走代理"],
-	},
-	{
-		tab: "proxy",
-		slug: "proxy-enable-acp",
-		labelKey: "settings.enableAcpProxy",
-		keywords: ["acp 代理", "cli 代理", "codebuddy 代理", "claude 代理", "acp proxy"],
-	},
-	{
-		tab: "proxy",
-		slug: "proxy-enable-desktop",
-		labelKey: "settings.enableDesktopProxy",
-		keywords: ["桌面代理", "应用代理", "desktop proxy", "全局代理", "更新代理"],
-	},
+	{ tab: "proxy", slug: "proxy-enable-pi", labelKey: "settings.enablePiProxy", keywords: ["pi 代理", "模型代理", "网络代理", "proxy", "翻墙", "走代理"] },
+	{ tab: "proxy", slug: "proxy-enable-acp", labelKey: "settings.enableAcpProxy", keywords: ["acp 代理", "cli 代理", "codebuddy 代理", "claude 代理", "acp proxy"] },
+	{ tab: "proxy", slug: "proxy-enable-desktop", labelKey: "settings.enableDesktopProxy", keywords: ["桌面代理", "应用代理", "desktop proxy", "全局代理", "更新代理"] },
+	// ── 技能沉淀 ──────────────────────────────────────────────────────
+	{ tab: "skillsediment", slug: "skillsediment-auto", labelKey: "skillSediment.settings.autoTitle", keywords: ["自动发现", "自动沉淀", "技能沉淀", "auto propose", "skill sediment"] },
+	{ tab: "skillsediment", slug: "skillsediment-min-tools", labelKey: "skillSediment.settings.minToolsLabel", keywords: ["最少工具调用", "触发阈值", "沉淀阈值", "min tool calls", "skill sediment"] },
 ] as const satisfies readonly SettingsFieldAnchor[];
 
 /**

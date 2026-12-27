@@ -20,6 +20,7 @@ export const SETTINGS_TAB_LAYOUT: readonly SettingsTabLayoutEntry[] = [
 	{ id: "appearance" },
 	{ id: "terminal" },
 	{ id: "memory" },
+	{ id: "skillsediment" },
 	{ id: "proxy" },
 	{ id: "connections" },
 	{ id: "im", dividerBefore: true, groupLabel: "settings.group.integrations" },
@@ -84,6 +85,7 @@ export const SETTINGS_TAB_LABEL_KEYS: Record<SettingsTabId, TranslationKey> = {
 	acp: "settings.tabs.acp",
 	hostplugins: "settings.tabs.hostplugins",
 	memory: "settings.tabs.memory",
+	skillsediment: "settings.tabs.skillsediment",
 };
 
 /**
@@ -115,4 +117,5 @@ export const SETTINGS_TAB_KEYWORDS: Record<SettingsTabId, readonly string[]> = {
 	acp: ["acp", "agent", "cli", "工具", "外部 agent", "gemini", "kimi", "claude code", "opencode"],
 	hostplugins: ["插件", "宿主插件", "工作台插件", "plugin", "host plugin", "扩展安装", "pideck 插件"],
 	memory: ["记忆", "长期记忆", "memory", "agent memory", "记忆条目", "记忆导出", "记忆导入", "session_search", "学习"],
+	skillsediment: ["技能沉淀", "沉淀", "提案", "skill", "skills", "sediment", "skill sediment", "auto skill", "提案收件箱", "提炼技能"],
 };

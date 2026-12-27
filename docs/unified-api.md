@@ -19,6 +19,7 @@ PiDeck 桌面能力面统一门面 `piDeckApi` 的契约文档。三层结构：
 - 2026-11-02 合并 origin/dev：并入 agent-memory 域（PiDeck 本地记忆与索引），通道 796→808、前缀 91→92、命名空间 79→80，目录现为 68 域 + 11 导入器。
 - 2026-11-04 本地 dev 集成：并入 cloud-sync 域（端到端加密同步、Provider 适配器与挂载映射），通道 811→843、前缀 93→94、命名空间 82→83，目录现为 69 域 + 11 导入器。
 - 2026-11-08 关联会话（子对话，host-boundaries 例外九）：新增 linked-sessions 域，通道 816→820、前缀 93→94、命名空间 82→83，目录现为 69 域 + 11 导入器。
+- 2026-12-27 技能沉淀（host-boundaries 例外四独立补全侧车）：新增 `skill-sediment` 域，通道 894→904、前缀 98→99、命名空间 87→88，目录现为 71 域 + 11 导入器。
 
 ## 按域调用面
 
@@ -58,6 +59,7 @@ PiDeck 桌面能力面统一门面 `piDeckApi` 的契约文档。三层结构：
 | `skills` | content | SkillManager + skillStoreUpdater | ipc/systemIpc.ts | `skills` | `skills` | `aggregate` |
 | `skill-store` | content | skillStoreUpdater（技能商店条目检索与导入） | ipc/storeIpc.ts | `skillStore` | `skill-store` | `aggregate` |
 | `skill-hub` | content | SkillHub 检索与安装 | ipc/storeIpc.ts | `skillHub` | `skill-hub` | `aggregate` |
+| `skill-sediment` | content | SkillSedimentService（技能沉淀提案制，复用例外四独立补全侧车） | ipc/skillSedimentIpc.ts | `skillSediment` | `skill-sediment` | `aggregate` |
 | `content-store` | content | BuiltinContentUpdater（prompts-store/skills-store 两通道域共用同一更新器） | ipc/contentStoreIpc.ts | `contentStore` | `prompts-store`, `skills-store` | `aggregate` |
 | `extensions` | content | ExtensionManager + BuiltInExtensionsUpdater | ipc/storeIpc.ts, ipc/builtInExtensionIpc.ts | `extensions` | `extensions` | `aggregate` |
 | `favorites` | content | FavoritesStore（`<userData>/favorites.json` 本机快照；正文只在收藏动作发生时由渲染层提交，不动会话文件） | ipc/favoritesIpc.ts | `favorites` | `favorites` | `aggregate` |

@@ -16,6 +16,7 @@ export * from "./types/remoteAccess";
 export * from "./types/git";
 export * from "./types/prompts";
 export * from "./types/skills";
+export * from "./types/skillSediment";
 export * from "./types/subagents";
 export * from "./types/fileChanges";
 export * from "./types/sessionTodo";

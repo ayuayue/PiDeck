@@ -12,7 +12,7 @@ import type { CustomThemeSnapshot } from "../customThemes";
 import { createDefaultSoundAlertSettings, type SoundAlertSettings } from "./soundAlert";
 import type { WebRemoteSettings } from "./webRemoteSettings";
 import { createDefaultSessionAutoArchiveSettings, type SessionAutoArchiveSettings } from "./sessionAutoArchive";
-// 外网访问族的字段与枚举在独立子契约里（settings.ts 是存量巨文件，只准降不准升）。
+import { createDefaultSkillSedimentSettings, type SkillSedimentSettings } from "./skillSediment";
 export { WEB_REMOTE_CLOUDFLARED_PROTOCOLS, type WebRemoteCloudflaredProtocol, type WebRemoteSettings } from "./webRemoteSettings";
 
 export type SendShortcutMode = "enter-send" | "ctrl-enter-send" | "shift-enter-send";
@@ -156,7 +156,7 @@ export type DisabledExtensionEntry = {
 };
 
 /** 外网访问与会话自动归档字段见各自子契约。 */
-type AppSettingsMixins = WebRemoteSettings & SessionAutoArchiveSettings;
+type AppSettingsMixins = WebRemoteSettings & SessionAutoArchiveSettings & { skillSediment: SkillSedimentSettings };
 export type AppSettings = AppSettingsMixins & {
 	useNativeTitleBar: boolean;
 	showNativeMenu: boolean;
@@ -1290,9 +1290,9 @@ export function createDefaultAppSettings(): AppSettings {
 		// 浏览器 Agent 默认关闭；开启后写动作默认免审批（与 CUA 一致），可关闭改为逐次确认。
 		browserAgentEnabled: false,
 		browserAgentAutoApprove: true,
-		// 智能体记忆默认关闭：关闭时不注册、不改动 pi 的 mcp.json，与引入前完全一致
 		agentMemoryEnabled: false,
 		agentMemoryAutoLearnEnabled: false,
+		skillSediment: createDefaultSkillSedimentSettings(),
 		favoriteModels: [],
 
 		// 字体配置：与 main SettingsStore 默认值保持一致，避免启动时闪烁

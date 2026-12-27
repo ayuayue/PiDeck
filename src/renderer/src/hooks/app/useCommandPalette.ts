@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAtomValue, useStore } from "jotai";
-import { Bot, CircleStop, Clock, Fingerprint, Puzzle, RefreshCw, RotateCw, Settings2, SquarePen, Star, Wrench } from "lucide-react";
+import { Bot, CircleStop, Clock, Fingerprint, Puzzle, RefreshCw, RotateCw, Settings2, Sparkles, SquarePen, Star, Wrench } from "lucide-react";
+import { projectByIdAtomFamily, sessionRecordByIdAtomFamily, triggerSkillSedimentForSessionAtom } from "../../atoms";
+import { supportsSkillSediment } from "../../utils/skillSedimentCapabilities";
 import { buildSettingsCommands, type PaletteCommand } from "../../utils/commandPaletteCommands";
 import { markCommandPaletteOnboardingSeen } from "../../components/overlays/CommandPaletteOnboarding";
 import { openSettingsAtom } from "../../atoms/app-ui-atoms";
@@ -168,7 +170,29 @@ export function useCommandPalette({ activeProjectId, currentSessionId, activeAge
 				icon: RefreshCw,
 				run: () => void actions.runSessionControl(currentSessionId, "reload"),
 			});
+			const currentRecord = store.get(sessionRecordByIdAtomFamily(currentSessionId));
+			const currentProject = currentRecord?.projectId ? store.get(projectByIdAtomFamily(currentRecord.projectId)) : undefined;
+			if (supportsSkillSediment(currentRecord, currentProject)) {
+				commands.push({
+					id: "action:skill-sediment-session",
+					group: actionGroup,
+					title: t("command.actionSedimentSkill"),
+					subtitle: t("command.actionSedimentSkillDesc"),
+					keywords: ["skill", "sediment", "沉淀", "提取", "技能", "learn"],
+					icon: Sparkles,
+					run: () => void store.set(triggerSkillSedimentForSessionAtom, currentSessionId),
+				});
+			}
 		}
+		commands.push({
+			id: "action:skill-sediment-inbox",
+			group: actionGroup,
+			title: t("command.actionSedimentInbox"),
+			subtitle: t("command.actionSedimentInboxDesc"),
+			keywords: ["skill", "proposal", "inbox", "沉淀", "提案", "收件箱", "技能"],
+			icon: Sparkles,
+			run: () => store.set(openSettingsAtom, { tab: "skillsediment" }),
+		});
 
 		// 复制 Agent ID：无绑定（从未启动/已解绑）时没有可复制的值，不列出来
 		if (activeAgentId) {

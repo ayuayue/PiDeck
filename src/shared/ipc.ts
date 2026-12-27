@@ -3,10 +3,12 @@ import { windowChannels } from "./ipcWindowChannels";
 import { piResourceChannels } from "./ipcPiResourceChannels";
 import { remoteComputerIpc } from "./remoteComputerIpc";
 import { doubaoworkImportIpc } from "./doubaoworkImportIpc";
+import { skillSedimentIpc } from "./skillSedimentIpc";
 export const ipcChannels = {
 	...gitPanelChannels, // Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
 	...remoteComputerIpc,
 	...doubaoworkImportIpc,
+	...skillSedimentIpc,
 	remoteHostsList: "remote:hosts-list",
 	/** 连接一台已 pin 的主机（会启动真实 SSH；失败返回稳定码）。 */
 	remoteHostConnect: "remote:connect",
@@ -1463,18 +1465,10 @@ export const ipcChannels = {
 	acpSessionsImport: "acp:sessions-import",
 } as const;
 
-/**
- * Agent 事件标签（**不是 IPC 通道**）。
- *
- * 这些名字是 AgentManager / AcpAgentManager / DshAgentManager 对宿主 `emit()` 的第一个参数：
- * 主进程的 `emitSessionRuntimeEvent(agentId, sourceChannel, payload)` 把它们聚合成唯一一条
- * `ipcChannels.sessionsRuntimeEvent` 再推给渲染层。
- *
- * 为什么不能混进 `ipcChannels`：铁律「新 IPC 三处同步」的口径是「主进程注册 + preload 转发」，
- * 而这 8 个两边都不出现。混放会让任何机械校验要么误报、要么被迫开白名单，规则就退化成靠人记。
- * - 新增 `ipcChannels` 条目 → 必须主进程注册 + preload 转发（`npm run check:ipc-wiring`）；
- * - 新增 `agentEventTags` 条目 → 只在主进程内部流转，preload 不得出现（同一条校验）。
- */
+/** Agent 事件标签（**不是 IPC 通道**）：AgentManager/AcpAgentManager/DshAgentManager 调 emit() 的标签，
+ * 由 emitSessionRuntimeEvent 聚合成唯一通道 ipcChannels.sessionsRuntimeEvent 推出。
+ * - 新增 ipcChannels 条目 → 须主进程注册 + preload 转发（npm run check:ipc-wiring）；
+ * - 新增 agentEventTags 条目 → 仅主进程内部流转，preload 不得出现。 */
 export const agentEventTags = {
 	/** 运行态快照（底栏状态 / 上下文仪表数据源） */
 	agentsRuntimeState: "agents:runtime-state",

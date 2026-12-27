@@ -35,6 +35,8 @@ export const SETTINGS_SECTION_ANCHORS = [
 	{ tab: "memory", slug: "memory-standing", labelKey: "settings.agentMemoryStandingSection", keywords: ["常驻指令", "STANDING", "每条会话注入", "standing instructions", "记忆编辑"] },
 	{ tab: "memory", slug: "memory-status", labelKey: "settings.agentMemoryStatus", keywords: ["记忆状态", "记忆用量", "索引规模", "导出记忆", "导入记忆", "清空索引", "memory status"] },
 	{ tab: "memory", slug: "memory-entries", labelKey: "settings.agentMemoryEntries", keywords: ["智能体记忆", "长期记忆", "agent memory", "memory", "session_search", "跨后端记忆", "记忆条目"] },
+	{ tab: "skillsediment", slug: "skillsediment-settings", labelKey: "skillSediment.settings.sectionTitle", keywords: ["技能沉淀", "自动发现", "自动沉淀", "沉淀阈值", "skill sediment", "auto propose"] },
+	{ tab: "skillsediment", slug: "skillsediment-inbox", labelKey: "skillSediment.inbox.sectionTitle", keywords: ["技能提案", "提案收件箱", "冷却", "受管技能", "skill proposals", "sediment inbox"] },
 	{ tab: "common", slug: "common-shell-integration", labelKey: "settings.shellContextMenuSection", keywords: ["右键菜单", "资源管理器", "文件夹右键", "context menu", "explorer"] },
 	{ tab: "common", slug: "common-window", labelKey: "settings.sectionWindow", keywords: ["窗口", "托盘", "关闭行为", "window", "tray"] },
 	{ tab: "common", slug: "common-prompt-enhance", labelKey: "settings.enhance.section", keywords: ["提示词增强", "提示词优化", "prompt 增强", "enhance"] },

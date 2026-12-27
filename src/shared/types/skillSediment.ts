@@ -1,0 +1,143 @@
+/**
+ * 技能沉淀（Skill Sedimentation）共享契约与设置子契约。
+ *
+ * 设计真源：docs/skill-sedimentation-plan.md。
+ * 纯契约层：不反向 import 任何运行时层。
+ */
+
+export const SKILL_SEDIMENT_MIN_TOOL_CALLS_DEFAULT = 8;
+export const SKILL_SEDIMENT_MIN_TOOL_CALLS_MIN = 3;
+export const SKILL_SEDIMENT_MIN_TOOL_CALLS_MAX = 50;
+export const SKILL_SEDIMENT_MAX_BODY_BYTES = 8 * 1024;
+export const SKILL_SEDIMENT_MAX_BODY_LINES = 200;
+export const SKILL_SEDIMENT_PROPOSAL_TTL_MS = 14 * 24 * 60 * 60_000;
+export const SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS = 30 * 24 * 60 * 60_000;
+export const SKILL_SEDIMENT_MAX_PROPOSALS = 100;
+export const SKILL_SEDIMENT_MAX_DISMISSED_FINGERPRINTS = 500;
+export const SKILL_SEDIMENT_COOLDOWN_DAYS = [1, 3, 7, 14, 30] as const;
+
+/** 允许写入的技能目录白名单；永不包含随包只读的 pideck-global。 */
+export const SKILL_TARGET_KINDS = ["project-agents", "project-pi", "global-agents", "global-pi"] as const;
+export type SkillTargetKind = (typeof SKILL_TARGET_KINDS)[number];
+
+export type SkillSedimentModelRef = {
+	provider: string;
+	modelId: string;
+};
+
+export type SkillSedimentSettings = {
+	autoProposeEnabled: boolean;
+	minToolCalls: number;
+	model: SkillSedimentModelRef | null;
+};
+
+export function createDefaultSkillSedimentSettings(): SkillSedimentSettings {
+	return {
+		autoProposeEnabled: false,
+		minToolCalls: SKILL_SEDIMENT_MIN_TOOL_CALLS_DEFAULT,
+		model: null,
+	};
+}
+
+export type SkillSedimentProposalAction = "create" | "update";
+export type SkillSedimentProposalStatus = "pending-brief" | "materializing" | "ready" | "approved" | "dismissed" | "expired";
+export type SkillSedimentConfidence = "high" | "medium" | "low";
+
+export type SkillSedimentEvidenceQuote = {
+	quote: string;
+	turnRange?: [number, number];
+};
+
+export type SkillSedimentDraft = {
+	name: string;
+	description: string;
+	whenToUse: string;
+	procedure: string[];
+	pitfalls: string[];
+	verification: string[];
+	markdown: string;
+	approvalHash: string;
+	baseHash?: string;
+	baseContent?: string;
+};
+
+export type SkillSedimentProposal = {
+	id: string;
+	action: SkillSedimentProposalAction;
+	status: SkillSedimentProposalStatus;
+	confidence: SkillSedimentConfidence;
+	scope: "project" | "global";
+	suggestedTargetKind: SkillTargetKind;
+	name: string;
+	description: string;
+	reason: string;
+	targetSkill?: string;
+	sessionId: string;
+	backend: "pi" | "dsh" | "acp";
+	projectId?: string;
+	sessionTitle?: string;
+	evidenceQuotes: SkillSedimentEvidenceQuote[];
+	fingerprint: string;
+	createdAt: number;
+	updatedAt: number;
+	expiresAt: number;
+	draft?: SkillSedimentDraft;
+	savedPath?: string;
+	savedTargetKind?: SkillTargetKind;
+};
+
+export type SkillSedimentManagedEntry = {
+	id: string;
+	name: string;
+	path: string;
+	scope: "project" | "global";
+	targetKind: SkillTargetKind;
+	projectId?: string;
+	sourceSessionId?: string;
+	contentHash: string;
+	createdAt: number;
+	updatedAt: number;
+};
+
+export type SkillSedimentStatus = {
+	running: boolean;
+	runningKind: "auto" | "manual" | null;
+	autoProposeEnabled: boolean;
+	minToolCalls: number;
+	pendingCount: number;
+	consecutiveDismisses: number;
+	cooldownUntil: number;
+	mutedSessionCount: number;
+	lastRunAt: number | null;
+	lastSkipReason: string | null;
+};
+
+export type SkillSedimentListFilter = {
+	status?: SkillSedimentProposalStatus | "active" | "all";
+	sessionId?: string;
+};
+
+export type SkillSedimentApproveInput = {
+	proposalId: string;
+	targetKind: SkillTargetKind;
+	name: string;
+	markdown: string;
+	approvalHash: string;
+	expectedBaseHash?: string;
+	confirmUnmanagedOverwrite?: boolean;
+};
+
+export type SkillSedimentApproveOutcome = {
+	proposal: SkillSedimentProposal;
+	managed: SkillSedimentManagedEntry;
+	path: string;
+	canReloadPi: boolean;
+};
+
+export type SkillSedimentChangedEvent = {
+	reason: "proposal-created" | "proposal-updated" | "proposal-approved" | "proposal-dismissed" | "status-changed" | "cooldown-reset";
+	proposalId?: string;
+	sessionId?: string;
+};
+
+export type SkillSedimentResult<T> = { ok: true; value: T } | { ok: false; code: string; detail?: string };

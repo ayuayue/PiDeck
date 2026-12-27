@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import type { createStore } from "jotai";
 import { Bot, Clock, Settings2, Star, type LucideIcon } from "lucide-react";
-import { sessionRecordsAtom, sessionRuntimeBySessionIdAtomFamily } from "../../atoms";
+import { projectByIdAtomFamily, sessionRecordsAtom, sessionRuntimeBySessionIdAtomFamily, triggerSkillSedimentForSessionAtom } from "../../atoms";
+import { supportsSkillSediment } from "../../utils/skillSedimentCapabilities";
 import { isLiveRuntimeStatus, resolveSessionReloadMode, type SessionRunAction, type SessionRunControlView } from "../../utils/sessionCommands";
 import { sortWorkspacePageIds, type WorkspacePageId } from "../../utils/workspacePageTabs";
 import { splitLayoutSessionIds } from "../../utils/sessionSplitEdge";
@@ -143,6 +144,7 @@ export function useSessionTabsAssembly(deps: SessionTabsAssemblyDeps) {
 					}
 				: undefined,
 			onExportSessionHtml: () => void runExportSidebarSession(record.projectId, { ...record, name: record.title, filePath: record.filePath ?? "" }),
+			onSedimentSkill: supportsSkillSediment(record, store.get(projectByIdAtomFamily(record.projectId))) ? () => void store.set(triggerSkillSedimentForSessionAtom, sessionId) : undefined,
 			onRename: canRename
 				? () => {
 						// live 会话用 agent 重命名（与侧栏 AgentContextMenu 同源，改名同步运行时标题）；

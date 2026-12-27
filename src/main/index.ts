@@ -918,17 +918,12 @@ let agentInvokeService: AgentInvokeService | null = null;
  * 单飞语义下共用会让预测把用户正在跑的增强打断（同 agentInvokeCompletionService 的理由）。
  */
 let promptSuggestionService: EnhancePromptService | null = null;
-/**
- * 智能体调用专用侧车实例。与提示词增强共用同一套 pi-enhance-host 协议，但必须是
- * **独立进程**：EnhancePromptService 是「新 run 打断旧 run」的单飞语义，共用实例会
- * 让划词翻译把用户正在跑的输入框增强打断（见 AGENTS.md 例外四）。
- */
+// 智能体调用专用侧车（独立进程，单飞语义；见 host-boundaries 例外四）。
 let agentInvokeCompletionService: EnhancePromptService | null = null;
-/**
- * 记忆学习循环专用侧车实例。同样的单飞语义理由：与提示词增强/输入预测共用实例，
- * 学习跑一次就会把用户正在用的增强打断（学习是后台行为，用户看不见它为什么卡住）。
- */
+// 记忆学习循环与技能沉淀各自使用独立补全侧车实例（见 host-boundaries 例外四）。
 let agentMemoryLearnService: EnhancePromptService | null = null;
+let skillSedimentCompletionService: EnhancePromptService | null = null;
+let skillSedimentHandle: { handleAgentSettled: (tab: AgentTab) => Promise<void> } | null = null;
 /** 系统级划词浮窗（全局快捷键触发的独立 BrowserWindow）；null = 尚未装配/装配失败。 */
 let selectionToolWindow: SelectionToolWindow | null = null;
 /** 系统级划词服务：取词、浮窗展示与全局快捷键注册的唯一归属地。 */
@@ -3085,6 +3080,10 @@ function registerIpc() {
 		remoteHostService: getRemoteHostService(),
 		remoteProjectIpc,
 		remoteProjectTransfers,
+		skillManager,
+		configManager,
+		skillSedimentCompletionService,
+		setSkillSedimentHandle: (handle) => (skillSedimentHandle = handle),
 	});
 
 	// 视觉桥配置（~/.pi/agent/pi-deck-vision.json）界面化编辑；运行时由 pi-deck-vision 扩展消费
@@ -3487,6 +3486,7 @@ app
 			enhancePromptService,
 			promptSuggestionService,
 			agentMemoryLearnService,
+			skillSedimentCompletionService,
 			configManager,
 			configBackupManager,
 		} = startCoreServices({
@@ -4271,6 +4271,7 @@ app
 			emitSessionRuntimeDetach,
 			getRemoteSessionMessageMutation: () => remoteSessionMessageMutation,
 			memoryLearnComplete,
+			onSkillSedimentSettled: (tab) => skillSedimentHandle?.handleAgentSettled(tab),
 			projectStore,
 			sendAgentPromptWithIntegrations,
 			sessionCatalog,

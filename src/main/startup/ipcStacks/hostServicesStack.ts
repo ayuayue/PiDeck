@@ -49,6 +49,10 @@ import { NoticeHistoryStore } from "../../notices/NoticeHistoryStore";
 import type { AppLogger } from "../../logging/AppLogger";
 import type { QuitCleanupRegistry } from "../../lifecycle/QuitCleanupRegistry";
 import type { RemoteProjectIpcHandle } from "../../ipc/remoteProjectIpc";
+import { wireSkillSediment, type SkillSedimentWiringHandle } from "../skillSedimentWiring";
+import type { ConfigManager } from "../../config/ConfigManager";
+import type { SkillManager } from "../../skills/SkillManager";
+import type { EnhancePromptService } from "../../pi/enhance/EnhancePromptService";
 import type { RemoteProjectTransferJobIpcHandle } from "../../ipc/remoteProjectTransferJobIpc";
 
 /**
@@ -85,6 +89,10 @@ export interface HostServicesStackContext {
 	readonly remoteHostService: import("../../remote/RemoteHostConnectionService").RemoteHostConnectionService | undefined;
 	readonly remoteProjectIpc: RemoteProjectIpcHandle;
 	readonly remoteProjectTransfers: RemoteProjectTransferJobIpcHandle;
+	readonly skillManager: SkillManager;
+	readonly configManager: ConfigManager;
+	readonly skillSedimentCompletionService: EnhancePromptService | null;
+	readonly setSkillSedimentHandle: (handle: SkillSedimentWiringHandle | null) => void;
 }
 
 export function registerHostServicesStack(ctx: HostServicesStackContext): void {
@@ -113,6 +121,10 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 		remoteHostService,
 		remoteProjectIpc,
 		remoteProjectTransfers,
+		skillManager,
+		configManager,
+		skillSedimentCompletionService,
+		setSkillSedimentHandle,
 	} = ctx;
 
 	const localServices = new LocalServiceRegistry([
@@ -276,6 +288,27 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 	});
 	quitCleanup.register("agent-memory-ipc", () => {
 		unregisterAgentMemoryIpc();
+	});
+	const skillSediment = wireSkillSediment({
+		getMainWindow: () => ctx.getMainWindow(),
+		settingsStore,
+		sessionCatalog,
+		projectStore,
+		skillManager,
+		configManager,
+		completionService: skillSedimentCompletionService,
+		appLogger,
+		getSessionRuntimeState: (sessionId) => {
+			const info = sessionRuntimeCoordinator.listRuntimes().find((item) => item.sessionId === sessionId);
+			if (!info) return undefined;
+			const record = sessionCatalog.get(sessionId);
+			return { backend: record?.backend ?? "pi", isStreaming: info.status !== "idle", isCompacting: info.activity?.phase === "compacting" };
+		},
+	});
+	setSkillSedimentHandle(skillSediment);
+	quitCleanup.register("skill-sediment-ipc", () => {
+		skillSediment.unregisterIpc();
+		setSkillSedimentHandle(null);
 	});
 	quitCleanup.register("host-plugins", () => {
 		unregisterHostPlugins();

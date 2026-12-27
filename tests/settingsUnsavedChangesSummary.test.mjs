@@ -95,6 +95,15 @@ test("终端字段纳入关闭确认摘要与侧栏黄点（Wave 6）", () => {
 	assert.ok(tabs.has("terminal"), "terminal 必须出现在黄点集合");
 });
 
+test("skillSediment 字段纳入关闭确认摘要与侧栏黄点", () => {
+	const summary = summarizeSettingsUnsavedChanges({ dirtyFields: ["skillSediment"] });
+	assert.ok(summary);
+	assert.equal(summary.totalCount, 1);
+	assert.deepEqual(JSON.parse(JSON.stringify(summary.items.map((i) => [i.tabKey, i.itemKey]))), [["settings.tabs.skillsediment", "settings.tabs.skillsediment"]]);
+	const tabs = dirtySettingsTabIds({ dirtyFields: ["skillSediment"] });
+	assert.ok(tabs.has("skillsediment"));
+});
+
 test("SettingsModal 关闭确认渲染完整变更列表（intro + 两区分区 items 合并）", () => {
 	assert.match(settingsModal, /formatSettingsUnsavedMessage/);
 	assert.match(settingsModal, /summarizeSettingsUnsavedChanges/);

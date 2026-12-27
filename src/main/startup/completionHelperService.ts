@@ -12,7 +12,7 @@ import { EnhancePromptService, PI_ENHANCE_HOST_FILENAME } from "../pi/enhance/En
 import type { PiLocator } from "../pi/PiLocator";
 import type { SettingsStore } from "../settings/SettingsStore";
 
-export type CompletionHelperNamespace = "enhance" | "agent-invoke" | "suggest" | "agent-memory";
+export type CompletionHelperNamespace = "enhance" | "agent-invoke" | "suggest" | "agent-memory" | "skill-sediment";
 
 export function createCompletionHelperServiceFactory(deps: { getAppLogger: () => AppLogger | undefined; getSettingsStore: () => SettingsStore; getPiLocator: () => PiLocator }): (namespace: CompletionHelperNamespace) => EnhancePromptService {
 	return (namespace) => {

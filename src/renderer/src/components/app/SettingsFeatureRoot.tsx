@@ -9,6 +9,7 @@ import { desktopApi as api } from "../../desktopApi";
 import type { PiUpdateController } from "../../hooks/usePiUpdate";
 import { t } from "../../i18n";
 import { showNotice } from "../../utils/notice";
+import { SkillSedimentFeatureRoot } from "../skills/SkillSedimentFeatureRoot";
 
 const SettingsModal = lazy(() => import("./SettingsModal").then((module) => ({ default: module.SettingsModal })));
 
@@ -219,15 +220,18 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 		],
 	);
 
-	if (!open) return null;
+	if (!open) return <SkillSedimentFeatureRoot />;
 
 	// 页面宿主与其它工作区页面同构（绝对定位覆盖会话列、失活 hidden 保挂载），
 	// 区别只在于设置页自己管着一批内存草稿：关闭 Tab 前必须先走未保存确认。
 	return (
-		<div data-close-scope="page" data-close-id="settings" className={cn("absolute inset-0 z-30 flex flex-col bg-background", active && "animate-pideck-surface-in", !active && "hidden")} role="region" aria-label={t("settings.title")}>
-			<Suspense fallback={null}>
-				<SettingsModal {...modalProps} />
-			</Suspense>
-		</div>
+		<>
+			<SkillSedimentFeatureRoot />
+			<div data-close-scope="page" data-close-id="settings" className={cn("absolute inset-0 z-30 flex flex-col bg-background", active && "animate-pideck-surface-in", !active && "hidden")} role="region" aria-label={t("settings.title")}>
+				<Suspense fallback={null}>
+					<SettingsModal {...modalProps} />
+				</Suspense>
+			</div>
+		</>
 	);
 }

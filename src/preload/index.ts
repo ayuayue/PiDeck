@@ -16,6 +16,7 @@ import { sessionGroupsApi } from "./api/sessionGroups";
 import { sessionSourcesApi } from "./api/sessionSources";
 import { sessionsApi } from "./api/sessions";
 import { settingsApi } from "./api/settings";
+import { skillSedimentApi } from "./api/skillSediment";
 import { workspaceApi } from "./api/workspace";
 
 /**
@@ -33,6 +34,7 @@ const api = {
 	...remoteApi,
 	...runtimeApi,
 	...resourcesApi,
+	...skillSedimentApi,
 	...settingsApi,
 	...configApi,
 	...chatApi,

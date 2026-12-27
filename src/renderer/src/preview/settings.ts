@@ -1,5 +1,5 @@
 import type { PiDesktopApi } from "../../../preload";
-import { createDefaultExternalEditorSettings, createDefaultSecurityConfig, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, emptyRemoteAccessState } from "../../../shared/types";
+import { createDefaultExternalEditorSettings, createDefaultSecurityConfig, createDefaultSkillSedimentSettings, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, emptyRemoteAccessState } from "../../../shared/types";
 import { SESSION_TAB_MAX_WIDTH_DEFAULT } from "../../../shared/sessionTabWidth";
 import type { AppSettings } from "../../../shared/types";
 import { t } from "../i18n";
@@ -16,6 +16,7 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 		defaultAgentBackend: "pi",
 		agentMemoryEnabled: false,
 		agentMemoryAutoLearnEnabled: false,
+		skillSediment: createDefaultSkillSedimentSettings(),
 		floatingBallShowRunningBadge: true,
 		theme: "system",
 		themeScheduleLightStart: "07:00",

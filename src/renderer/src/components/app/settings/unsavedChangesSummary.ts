@@ -6,7 +6,7 @@ import { t, type TranslationKey } from "../../../i18n";
  * 用户可能先改外观再改语言，但「常用设置」里的项更容易对上导航。
  */
 
-export type SettingsUnsavedTabId = "common" | "phone" | "shortcuts" | "appearance" | "terminal" | "proxy" | "editors" | "git" | "dev" | "im" | "pet" | "notification" | "storage" | "usage" | "process" | "vision" | "imagegen" | "videogen" | "acp";
+export type SettingsUnsavedTabId = "common" | "phone" | "shortcuts" | "appearance" | "terminal" | "skillsediment" | "proxy" | "editors" | "git" | "dev" | "im" | "pet" | "notification" | "storage" | "usage" | "process" | "vision" | "imagegen" | "videogen" | "acp";
 
 /** 单条变更项：tab 名 + 字段名（均为 i18n key，渲染时再翻译）。 */
 export type SettingsUnsavedItem = {
@@ -32,6 +32,7 @@ const TAB_LABEL_KEYS: Record<SettingsUnsavedTabId, TranslationKey> = {
 	shortcuts: "settings.tabs.shortcuts",
 	appearance: "settings.tabs.appearance",
 	terminal: "settings.tabs.terminal",
+	skillsediment: "settings.tabs.skillsediment",
 	proxy: "settings.tabs.proxy",
 	phone: "settings.tabs.phone",
 	editors: "settings.tabs.editors",
@@ -83,6 +84,7 @@ const FIELD_CATALOG: readonly FieldCatalogEntry[] = [
 	{ field: "terminalCopyOnSelect", tab: "terminal", itemKey: "settings.terminal.copyOnSelect" },
 	{ field: "terminalConfirmClose", tab: "terminal", itemKey: "settings.terminal.confirmClose" },
 	{ field: "terminalStartupCommand", tab: "terminal", itemKey: "settings.terminal.startupCommand" },
+	{ field: "skillSediment", tab: "skillsediment", itemKey: "settings.tabs.skillsediment" },
 	{ field: "enableNotifications", tab: "notification", itemKey: "settings.enableNotifications" },
 	{ field: "askNotificationEnabled", tab: "notification", itemKey: "settings.askNotification" },
 	{ field: "alertOnlyWhenUnfocused", tab: "notification", itemKey: "settings.alertOnlyWhenUnfocused" },

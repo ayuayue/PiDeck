@@ -13,7 +13,7 @@ import type { RemoteSessionMessageMutationPort } from "../remote/RemoteSessionHi
 import type { SessionCatalog } from "../sessions/SessionCatalog";
 import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "../sessions/SessionRuntimeCoordinator";
 import type { SettingsStore } from "../settings/SettingsStore";
-import type { SendPromptInput, SendPromptResult } from "../../shared/types";
+import type { AgentTab, SendPromptInput, SendPromptResult } from "../../shared/types";
 
 /**
  * 多后端会话协调装配（自 index.ts 的 whenReady 装配体就地外移，行为零变化）：
@@ -29,6 +29,7 @@ export interface SessionRuntimeContext {
 	readonly emitSessionRuntimeDetach: (binding: SessionRuntimeBinding) => void;
 	readonly getRemoteSessionMessageMutation: () => RemoteSessionMessageMutationPort | undefined;
 	readonly memoryLearnComplete: (sessionId: string, input: { systemPrompt: string; text: string }) => Promise<string>;
+	readonly onSkillSedimentSettled?: (tab: AgentTab) => Promise<void> | void;
 	readonly projectStore: ProjectStore;
 	readonly sendAgentPromptWithIntegrations: (input: SendPromptInput) => Promise<SendPromptResult>;
 	readonly sessionCatalog: SessionCatalog;
@@ -41,7 +42,7 @@ export interface SessionRuntimeHandle {
 }
 
 export function startSessionRuntime(ctx: SessionRuntimeContext): SessionRuntimeHandle {
-	const { acpAgentManager, agentManager, agentToastDeps, appLogger, createAgentMemoryMount, dshAgentManager, emitSessionRuntimeDetach, getRemoteSessionMessageMutation, memoryLearnComplete, projectStore, sendAgentPromptWithIntegrations, sessionCatalog, settingsStore } = ctx;
+	const { acpAgentManager, agentManager, agentToastDeps, appLogger, createAgentMemoryMount, dshAgentManager, emitSessionRuntimeDetach, getRemoteSessionMessageMutation, memoryLearnComplete, onSkillSedimentSettled, projectStore, sendAgentPromptWithIntegrations, sessionCatalog, settingsStore } = ctx;
 
 	const compositeAgentGateway = new CompositeAgentGateway([agentManager, dshAgentManager, acpAgentManager]);
 	// 非 pi 后端没有 AgentManager 的内部完成通知：这里统一补「会话完成」。
@@ -75,6 +76,18 @@ export function startSessionRuntime(ctx: SessionRuntimeContext): SessionRuntimeH
 			void appLogger.warn("agent-memory", "learn pass crashed", { error: error instanceof Error ? error.message : String(error) });
 		});
 	});
+	// 技能沉淀自动发现：独立于记忆开关；默认关闭，失败仅记日志。
+	if (onSkillSedimentSettled) {
+		compositeAgentGateway.onAgentSettled((info) => {
+			const settings = settingsStore?.get();
+			if (!settings?.skillSediment?.autoProposeEnabled || settings.liteMode) return;
+			const tab = compositeAgentGateway?.list().find((candidate) => candidate.id === info.agentId);
+			if (!tab) return;
+			void Promise.resolve(onSkillSedimentSettled(tab)).catch((error: unknown) => {
+				void appLogger.warn("skill-sediment", "auto pass crashed", { error: error instanceof Error ? error.message : String(error) });
+			});
+		});
+	}
 	// 项目位置注入给会话协调器：远端会话在 pi 上报会话文件之前没有 ssh 身份，"这条会话的 runtime
 	// 在哪台机器上"只能由项目 locator 回答（AgentManager 也按它路由 runtime）。位置真相同的单一
 	// 来源仍然是 projectStore，这里只给一个只读取值器。
