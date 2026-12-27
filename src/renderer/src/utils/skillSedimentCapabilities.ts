@@ -6,7 +6,7 @@
  */
 
 import type { SessionRecord } from "../../../shared/types";
-import type { SkillTargetKind } from "../../../shared/types/skillSediment";
+import type { SkillSedimentReferenceFile, SkillTargetKind } from "../../../shared/types/skillSediment";
 
 export type SkillSedimentProjectLike = { kind?: "chat" | "project"; locator?: { kind?: string } };
 
@@ -32,6 +32,15 @@ export async function computeClientSha256Hex(text: string): Promise<string> {
 	const bytes = new TextEncoder().encode(normalized);
 	const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** 前端审批哈希（与主进程 computeApprovalHash 逐字节一致：无附件时退化为 computeClientSha256Hex）。 */
+export async function computeClientApprovalHash(markdown: string, references?: readonly SkillSedimentReferenceFile[]): Promise<string> {
+	if (!references || references.length === 0) return computeClientSha256Hex(markdown);
+	const normalizedMd = markdown.replace(/\r\n/g, "\n");
+	const sorted = [...references].sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
+	const parts = [normalizedMd, ...sorted.map((ref) => `\0REF:${ref.filename}\0${ref.content.replace(/\r\n/g, "\n")}`)];
+	return computeClientSha256Hex(parts.join("\n"));
 }
 
 /** 稳定错误码 → i18n key 映射表。 */
@@ -67,6 +76,12 @@ const ERROR_COPY_KEYS: Readonly<Record<string, string>> = {
 	"content-control-chars": "skillSediment.error.contentControl",
 	"content-injection": "skillSediment.error.contentInjection",
 	"content-secret": "skillSediment.error.contentSecret",
+	"reference-too-many": "skillSediment.error.referenceTooMany",
+	"invalid-reference-name": "skillSediment.error.invalidReferenceName",
+	"duplicate-reference-name": "skillSediment.error.duplicateReferenceName",
+	"reference-empty": "skillSediment.error.referenceEmpty",
+	"reference-too-large": "skillSediment.error.referenceTooLarge",
+	"reference-too-many-lines": "skillSediment.error.referenceTooManyLines",
 	"post-write-verify-failed": "skillSediment.error.postWriteVerifyFailed",
 	"invalid-model-output": "skillSediment.error.invalidModelOutput",
 	"already-approved": "skillSediment.error.alreadyApproved",

@@ -9,12 +9,13 @@
 
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { ipcChannels } from "../../shared/ipc";
-import { SKILL_TARGET_KINDS, type SkillSedimentApproveInput, type SkillSedimentListFilter, type SkillSedimentProposalStatus, type SkillSedimentResult, type SkillTargetKind } from "../../shared/types/skillSediment";
+import { SKILL_SEDIMENT_MAX_REFERENCES, SKILL_TARGET_KINDS, type SkillSedimentApproveInput, type SkillSedimentListFilter, type SkillSedimentProposalStatus, type SkillSedimentReferenceFile, type SkillSedimentResult, type SkillTargetKind } from "../../shared/types/skillSediment";
 import type { SkillSedimentService } from "../skillSediment/SkillSedimentService";
 
 const VALID_LIST_STATUSES = new Set<string>(["all", "active", "pending-brief", "materializing", "ready", "approved", "dismissed", "expired"]);
 const MAX_ID_CHARS = 200;
 const MAX_MARKDOWN_CHARS = 64 * 1024;
+const MAX_REFERENCE_CHARS = 32 * 1024;
 const HASH_RE = /^[a-f0-9]{64}$/;
 
 export type SkillSedimentIpcDeps = {
@@ -63,6 +64,15 @@ function parseApproveInput(raw: unknown): SkillSedimentApproveInput {
 	const expectedBaseHash = raw.expectedBaseHash === undefined ? undefined : typeof raw.expectedBaseHash === "string" && HASH_RE.test(raw.expectedBaseHash) ? raw.expectedBaseHash : null;
 	if (expectedBaseHash === null) throw new Error("invalid-input");
 	const confirmUnmanagedOverwrite = raw.confirmUnmanagedOverwrite === true;
+	let references: SkillSedimentReferenceFile[] | undefined;
+	if (raw.references !== undefined) {
+		if (!Array.isArray(raw.references) || raw.references.length > SKILL_SEDIMENT_MAX_REFERENCES) throw new Error("invalid-input");
+		references = raw.references.map((item) => {
+			if (!isPlainRecord(item) || typeof item.filename !== "string" || typeof item.content !== "string") throw new Error("invalid-input");
+			if (!item.filename.trim() || item.filename.length > 100 || item.content.length > MAX_REFERENCE_CHARS) throw new Error("invalid-input");
+			return { filename: item.filename.trim(), content: item.content };
+		});
+	}
 	return {
 		proposalId,
 		targetKind,
@@ -71,6 +81,7 @@ function parseApproveInput(raw: unknown): SkillSedimentApproveInput {
 		approvalHash: raw.approvalHash,
 		...(expectedBaseHash ? { expectedBaseHash } : {}),
 		...(confirmUnmanagedOverwrite ? { confirmUnmanagedOverwrite } : {}),
+		...(references && references.length > 0 ? { references } : {}),
 	};
 }
 

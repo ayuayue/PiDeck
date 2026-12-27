@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 81e38602cc21e00ada138627206c7c3438a6aae05f1668f99ed39f175622ea46（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: bc305e4d3a18865927609097f99aea580c5f18dbefaf1ebdb7102704669c6427（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -8906,6 +8906,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.settings.minToolsDesc": "單個會話達到至少多少次工具呼叫（且至少 2 種不同工具）後才執行自動初篩，範圍 3–50。",
 	"skillSediment.settings.sectionTitle": "自動發現與觸發條件",
 	"skillSediment.settings.sectionDesc": "控制回合結束後是否自動篩選值得沉澱為 Skill 的工作流；需點選右上角「儲存」生效。",
+	"skillSediment.settings.modelLabel": "專用分析模型",
+	"skillSediment.settings.modelDesc": "可選固定用於技能沉澱判別與草稿生成的模型；預設跟隨提示詞增強或當前會話模型。",
+	"skillSediment.settings.modelDefault": "跟隨預設模型（增強 / 當前會話）",
 	"skillSediment.inbox.sectionTitle": "提案收件箱與受管技能",
 	"skillSediment.inbox.sectionDesc": "審閱待處理的沉澱建議、管理冷卻期，以及檢視由 PiDeck 建立或更新的技能。",
 	"skillSediment.settings.saved": "技能沉澱設定已儲存",
@@ -8924,13 +8927,24 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.preview.acpCompatHint": "已檢測到 ACP 會話：寫入 .agents/skills 後是否自動載入取決於外部 CLI。",
 	"skillSediment.preview.evidenceLabel": "檢視來源依據 ({count})",
 	"skillSediment.preview.markdownLabel": "SKILL.md 內容（儲存前可編輯）",
+	"skillSediment.preview.modeDiff": "差異對比",
+	"skillSediment.preview.modeEdit": "編輯正文",
+	"skillSediment.preview.noChanges": "與磁碟原文相比暫無文本變更。",
+	"skillSediment.references.title": "附帶 references/ 檔案 ({selected}/{total})",
+	"skillSediment.references.hint": "僅勾選的檔案會寫入技能目錄下的 references/，儲存前同樣經過長度與安全掃描。",
+	"skillSediment.references.preview": "預覽",
+	"skillSediment.references.hide": "收起",
+	"skillSediment.strip.aria": "技能沉澱提案提示",
+	"skillSediment.strip.label": "可沉澱為 Skill：{reason}",
+	"skillSediment.strip.disableAuto": "關閉自動提示",
+	"skillSediment.strip.autoDisabled": "已關閉技能沉澱自動發現，可隨時在「系統設定 → 技能沉澱」重新開啟。",
 	"skillSediment.preview.sizeCounter": "正文 {bytes}/{maxBytes} B · {lines}/{maxLines} 行",
 	"skillSediment.preview.confirmUnmanaged": "目標技能並非由 PiDeck 自動沉澱，我確認覆蓋該已有檔案。",
 	"skillSediment.preview.savedTitle": "已儲存技能「{name}」",
 	"skillSediment.preview.reloadReadyHint": "當前 pi 會話處於空閒狀態，可立即重載資源使其生效。",
 	"skillSediment.preview.nextSessionHint": "該技能將在新會話中自動被發現與載入。",
 	"skillSediment.preview.reloadNow": "立即重載資源",
-	"skillSediment.notice.proposalCreated": "發現一條新的技能沉澱提案，可在「配置 → 技能 → 沉澱提案」或命令面板中檢視。",
+	"skillSediment.notice.proposalCreated": "發現一條新的技能沉澱提案，可在「系統設定 → 技能沉澱」或命令面板中檢視。",
 	"skillSediment.notice.saved": "已儲存 Skill「{name}」",
 	"skillSediment.notice.dismissed": "已忽略提案；本會話將不再自動提醒。",
 	"skillSediment.notice.cooldownReset": "已重置冷卻與連續忽略計數。",
@@ -8965,6 +8979,12 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.error.contentControl": "檢測到非法控制字元，已攔截寫入。",
 	"skillSediment.error.contentInjection": "檢測到疑似提示注入指令，已攔截寫入。",
 	"skillSediment.error.contentSecret": "檢測到疑似金鑰或私鑰內容，已攔截寫入。",
+	"skillSediment.error.referenceTooMany": "references/ 附件數量超過上限（最多 4 個）。",
+	"skillSediment.error.invalidReferenceName": "references/ 檔名不合法（僅允許小寫字母/數字/._-，副檔名限 md/txt/json/yaml/yml/sh/ps1）。",
+	"skillSediment.error.duplicateReferenceName": "存在重名的 references/ 附件。",
+	"skillSediment.error.referenceEmpty": "references/ 附件內容不能為空。",
+	"skillSediment.error.referenceTooLarge": "單個 references/ 附件超過 16 KiB 上限。",
+	"skillSediment.error.referenceTooManyLines": "單個 references/ 附件超過 400 行上限。",
 	"skillSediment.error.postWriteVerifyFailed": "寫入後重讀校驗失敗，已自動回滾原狀態。",
 	"skillSediment.error.invalidModelOutput": "模型未返回符合格式要求的 JSON，請重試。",
 	"skillSediment.error.alreadyApproved": "該提案已經儲存過。",

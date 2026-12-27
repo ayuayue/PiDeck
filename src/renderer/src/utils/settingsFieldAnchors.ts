@@ -563,6 +563,7 @@ const SETTINGS_ROW_ANCHORS = [
 	// ── 技能沉淀 ──────────────────────────────────────────────────────
 	{ tab: "skillsediment", slug: "skillsediment-auto", labelKey: "skillSediment.settings.autoTitle", keywords: ["自动发现", "自动沉淀", "技能沉淀", "auto propose", "skill sediment"] },
 	{ tab: "skillsediment", slug: "skillsediment-min-tools", labelKey: "skillSediment.settings.minToolsLabel", keywords: ["最少工具调用", "触发阈值", "沉淀阈值", "min tool calls", "skill sediment"] },
+	{ tab: "skillsediment", slug: "skillsediment-model", labelKey: "skillSediment.settings.modelLabel", keywords: ["沉淀模型", "分析模型", "技能沉淀模型", "sediment model", "skill sediment"] },
 ] as const satisfies readonly SettingsFieldAnchor[];
 
 /**

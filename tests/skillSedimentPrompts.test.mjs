@@ -91,3 +91,48 @@ test("contentScan blocks invisible chars, injection, and secrets without leaking
 	assert.equal(mdIssue.code, "content-secret");
 	assert.ok(!String(mdIssue.detail ?? "").includes(fakeSecret));
 });
+
+test("Stage 2 references parsing, validation, and approvalHash tamper detection", () => {
+	const rules = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
+	const parsed = prompts.parseStage2Output(
+		JSON.stringify({
+			name: "bundle-skill",
+			description: "Skill with checklist",
+			whenToUse: "Use for complex checklists.",
+			procedure: ["Read references/checklist.md"],
+			pitfalls: [],
+			verification: ["Checklist complete"],
+			references: [
+				{ filename: "checklist.md", content: "- Step A\n- Step B\n" },
+				{ filename: "../escape.md", content: "bad path" },
+				{ filename: "checklist.md", content: "duplicate ignored" },
+			],
+		}),
+	);
+	assert.equal(parsed.references.length, 1);
+	assert.equal(parsed.references[0].filename, "checklist.md");
+
+	const draftNoRef = prompts.buildSedimentDraft({ ...parsed, references: undefined });
+	assert.equal(draftNoRef.approvalHash, rules.computeSha256(draftNoRef.markdown));
+
+	const draftWithRef = prompts.buildSedimentDraft(parsed);
+	assert.notEqual(draftWithRef.approvalHash, rules.computeSha256(draftWithRef.markdown));
+	assert.equal(draftWithRef.approvalHash, rules.computeApprovalHash(draftWithRef.markdown, parsed.references));
+	assert.notEqual(draftWithRef.approvalHash, rules.computeApprovalHash(draftWithRef.markdown, [{ filename: "checklist.md", content: "- tampered\n" }]));
+
+	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: "ok" }]).ok, true);
+	assert.equal(prompts.validateReferenceFiles(Array.from({ length: 5 }, (_, i) => ({ filename: `f${i}.md`, content: "ok" }))).code, "reference-too-many");
+	assert.equal(prompts.validateReferenceFiles([{ filename: "../bad.md", content: "ok" }]).code, "invalid-reference-name");
+	assert.equal(prompts.validateReferenceFiles([{ filename: "A.md", content: "1" }]).code, "invalid-reference-name");
+	assert.equal(
+		prompts.validateReferenceFiles([
+			{ filename: "a.md", content: "1" },
+			{ filename: "a.md", content: "2" },
+		]).code,
+		"duplicate-reference-name",
+	);
+	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: "   " }]).code, "reference-empty");
+	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: "x".repeat(16 * 1024 + 1) }]).code, "reference-too-large");
+	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: Array.from({ length: 401 }, () => "x").join("\n") }]).code, "reference-too-many-lines");
+	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: "key=sk-ant-1234567890abcdefghijklmnop" }]).code, "content-secret");
+});

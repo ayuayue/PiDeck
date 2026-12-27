@@ -880,7 +880,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 							{activeTab === "skillsediment" && (
 								<TabsContent value="skillsediment" className="settings-panel min-w-0">
 									<Suspense fallback={<SettingsTabLoading />}>
-										<SkillSedimentTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />
+										<SkillSedimentTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} models={gitModels} />
 									</Suspense>
 								</TabsContent>
 							)}

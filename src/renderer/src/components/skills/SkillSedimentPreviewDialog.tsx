@@ -3,7 +3,7 @@
  * 保存前实时重算 approvalHash，以及保存后对本机 idle pi 会话提供一键重载资源。
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { AlertCircle, CheckCircle2, ChevronDown, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { SKILL_SEDIMENT_MAX_BODY_BYTES, SKILL_SEDIMENT_MAX_BODY_LINES, type SkillTargetKind } from "../../../../shared/types/skillSediment";
@@ -11,7 +11,7 @@ import { projectByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, skillSedime
 import { desktopApi } from "../../desktopApi";
 import { t, type TranslationKey } from "../../i18n";
 import { showNotice } from "../../utils/notice";
-import { availableSkillTargetKinds, computeClientSha256Hex, formatSkillSedimentError, measureSkillBody } from "../../utils/skillSedimentCapabilities";
+import { availableSkillTargetKinds, computeClientApprovalHash, formatSkillSedimentError, measureSkillBody } from "../../utils/skillSedimentCapabilities";
 import { Alert, AlertDescription } from "../ui-shadcn/alert";
 import { Badge } from "../ui-shadcn/badge";
 import { Button } from "../ui-shadcn/button";
@@ -21,6 +21,9 @@ import { Input } from "../ui-shadcn/input";
 import { Label } from "../ui-shadcn/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui-shadcn/select";
 import { Textarea } from "../ui-shadcn/textarea";
+import { SkillSedimentReferencesSection } from "./SkillSedimentReferencesSection";
+
+const CodeDiffView = lazy(() => import("../app/CodeDiffView").then((m) => ({ default: m.CodeDiffView })));
 
 const TARGET_LABEL_KEYS: Record<SkillTargetKind, TranslationKey> = {
 	"project-agents": "skillSediment.target.projectAgents",
@@ -53,6 +56,11 @@ export function SkillSedimentPreviewDialog() {
 	const [reloading, setReloading] = useState(false);
 	const [inlineError, setInlineError] = useState<string | null>(null);
 	const [needsUnmanagedConfirm, setNeedsUnmanagedConfirm] = useState(false);
+	const [viewMode, setViewMode] = useState<"diff" | "edit">("edit");
+	const [selectedRefNames, setSelectedRefNames] = useState<Set<string>>(() => new Set());
+
+	const hasBaseDiff = proposal?.action === "update" && typeof proposal.draft?.baseContent === "string";
+	const draftRefs = proposal?.draft?.references ?? [];
 
 	useEffect(() => {
 		if (!dialog?.open || dialog.mode !== "ready" || !proposal?.draft) return;
@@ -63,7 +71,9 @@ export function SkillSedimentPreviewDialog() {
 		setConfirmOverwrite(false);
 		setNeedsUnmanagedConfirm(false);
 		setInlineError(null);
-	}, [dialog?.open, dialog?.mode, proposal?.id, proposal?.draft?.approvalHash, proposal?.suggestedTargetKind, allowedTargets]);
+		setViewMode(proposal.action === "update" && typeof proposal.draft.baseContent === "string" ? "diff" : "edit");
+		setSelectedRefNames(new Set((proposal.draft.references ?? []).map((ref) => ref.filename)));
+	}, [dialog?.open, dialog?.mode, proposal?.id, proposal?.action, proposal?.draft?.approvalHash, proposal?.suggestedTargetKind, allowedTargets]);
 
 	if (!dialog?.open) return null;
 
@@ -87,12 +97,22 @@ export function SkillSedimentPreviewDialog() {
 		setMarkdown((prev) => syncFrontmatterName(prev, nextName.trim()));
 	};
 
+	const handleToggleReference = (filename: string, checked: boolean) => {
+		setSelectedRefNames((prev) => {
+			const next = new Set(prev);
+			if (checked) next.add(filename);
+			else next.delete(filename);
+			return next;
+		});
+	};
+
 	const handleApprove = async () => {
 		if (!proposal || submitting) return;
 		setSubmitting(true);
 		setInlineError(null);
 		try {
-			const approvalHash = await computeClientSha256Hex(markdown);
+			const includedRefs = draftRefs.filter((ref) => selectedRefNames.has(ref.filename));
+			const approvalHash = await computeClientApprovalHash(markdown, includedRefs);
 			const res = await desktopApi.skillSediment.approve({
 				proposalId: proposal.id,
 				targetKind,
@@ -101,6 +121,7 @@ export function SkillSedimentPreviewDialog() {
 				approvalHash,
 				...(proposal.draft?.baseHash ? { expectedBaseHash: proposal.draft.baseHash } : {}),
 				...(confirmOverwrite ? { confirmUnmanagedOverwrite: true } : {}),
+				...(includedRefs.length > 0 ? { references: includedRefs } : {}),
 			});
 			if (!res.ok) {
 				if (res.code === "unmanaged-skill-protected") setNeedsUnmanagedConfirm(true);
@@ -155,7 +176,7 @@ export function SkillSedimentPreviewDialog() {
 
 	return (
 		<Dialog open onOpenChange={(next) => !next && close()}>
-			<DialogContent className="flex max-h-[min(86vh,820px)] max-w-2xl flex-col gap-4 overflow-hidden">
+			<DialogContent data-testid="skill-sediment-preview-dialog" className="flex max-h-[min(86vh,820px)] max-w-2xl flex-col gap-4 overflow-hidden">
 				<DialogHeader className="shrink-0 text-left">
 					<DialogTitle className="flex items-center gap-2 text-base">
 						<Sparkles className="size-4 text-primary" aria-hidden="true" />
@@ -276,10 +297,22 @@ export function SkillSedimentPreviewDialog() {
 							) : null}
 
 							<div className="flex flex-col gap-1.5">
-								<div className="flex items-center justify-between gap-2">
-									<Label htmlFor="skill-sediment-markdown" className="text-caption">
-										{t("skillSediment.preview.markdownLabel")}
-									</Label>
+								<div className="flex flex-wrap items-center justify-between gap-2">
+									<div className="flex items-center gap-2">
+										<Label htmlFor="skill-sediment-markdown" className="text-caption">
+											{t("skillSediment.preview.markdownLabel")}
+										</Label>
+										{hasBaseDiff ? (
+											<div className="flex items-center gap-1 rounded-md border border-border-subtle bg-muted/40 p-0.5">
+												<Button type="button" variant={viewMode === "diff" ? "secondary" : "ghost"} size="xs" onClick={() => setViewMode("diff")}>
+													{t("skillSediment.preview.modeDiff")}
+												</Button>
+												<Button type="button" variant={viewMode === "edit" ? "secondary" : "ghost"} size="xs" onClick={() => setViewMode("edit")}>
+													{t("skillSediment.preview.modeEdit")}
+												</Button>
+											</div>
+										) : null}
+									</div>
 									<span className={overBytes || overLines ? "font-mono text-micro text-destructive" : "font-mono text-micro text-muted-foreground"}>
 										{t("skillSediment.preview.sizeCounter", {
 											bytes: bodyMetrics.bytes,
@@ -289,9 +322,23 @@ export function SkillSedimentPreviewDialog() {
 										})}
 									</span>
 								</div>
-								{/* scroll-ok: text */}
-								<Textarea id="skill-sediment-markdown" value={markdown} onChange={(e) => setMarkdown(e.target.value)} className="min-h-[260px] resize-y overflow-y-auto font-mono text-caption leading-relaxed" />
+								{hasBaseDiff && viewMode === "diff" ? (
+									<div data-testid="skill-sediment-diff-view" className="flex flex-col gap-1">
+										{proposal.draft.baseContent!.replace(/\r\n/g, "\n") === markdown.replace(/\r\n/g, "\n") ? <p className="text-micro text-muted-foreground">{t("skillSediment.preview.noChanges")}</p> : null}
+										{/* scroll-ok: bounded */}
+										<div className="max-h-[340px] min-h-[220px] overflow-auto rounded-md border border-border-subtle bg-bg-panel">
+											<Suspense fallback={<div className="grid min-h-[220px] place-items-center text-caption text-muted-foreground">{t("common.loading")}</div>}>
+												<CodeDiffView oldContent={proposal.draft.baseContent!} newContent={markdown} filePath={`${name.trim() || proposal.name}/SKILL.md`} viewMode="unified" wordWrap />
+											</Suspense>
+										</div>
+									</div>
+								) : (
+									/* scroll-ok: text */
+									<Textarea data-testid="skill-sediment-markdown-input" id="skill-sediment-markdown" value={markdown} onChange={(e) => setMarkdown(e.target.value)} className="min-h-[260px] resize-y overflow-y-auto font-mono text-caption leading-relaxed" />
+								)}
 							</div>
+
+							<SkillSedimentReferencesSection references={draftRefs} selectedNames={selectedRefNames} onToggle={handleToggleReference} />
 
 							{needsUnmanagedConfirm ? (
 								<label className="flex cursor-pointer items-center gap-2 rounded-md border border-border-default bg-muted/30 p-2 text-caption text-foreground">
@@ -302,14 +349,14 @@ export function SkillSedimentPreviewDialog() {
 						</div>
 
 						<DialogFooter className="shrink-0 gap-2 sm:justify-between">
-							<Button type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => void handleDismiss()}>
+							<Button data-testid="skill-sediment-dismiss-btn" type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => void handleDismiss()}>
 								{t("skillSediment.action.dismiss")}
 							</Button>
 							<div className="flex items-center gap-2">
 								<Button type="button" variant="outline" size="sm" disabled={submitting} onClick={close}>
 									{t("common.cancel")}
 								</Button>
-								<Button type="button" size="sm" disabled={submitting || !name.trim() || !markdown.trim() || overBytes || overLines} onClick={() => void handleApprove()}>
+								<Button data-testid="skill-sediment-approve-btn" type="button" size="sm" disabled={submitting || !name.trim() || !markdown.trim() || overBytes || overLines} onClick={() => void handleApprove()}>
 									{submitting ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
 									{t("skillSediment.action.approveSave")}
 								</Button>

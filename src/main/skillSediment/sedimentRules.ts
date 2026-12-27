@@ -4,10 +4,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { SKILL_SEDIMENT_COOLDOWN_DAYS, SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS, SKILL_SEDIMENT_MIN_TOOL_CALLS_MAX, SKILL_SEDIMENT_MIN_TOOL_CALLS_MIN } from "../../shared/types/skillSediment";
+import { SKILL_SEDIMENT_COOLDOWN_DAYS, SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS, SKILL_SEDIMENT_MIN_TOOL_CALLS_MAX, SKILL_SEDIMENT_MIN_TOOL_CALLS_MIN, type SkillSedimentReferenceFile } from "../../shared/types/skillSediment";
 
 export const SKILL_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SKILL_SLUG_MAX_CHARS = 64;
+export const SKILL_REFERENCE_FILENAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}\.(md|txt|json|yaml|yml|sh|ps1)$/;
 
 export const TRANSCRIPT_RECENT_COUNT = 8;
 export const TRANSCRIPT_RECENT_ITEM_CHARS = 3000;
@@ -59,6 +60,25 @@ export type AutoTriggerGateResult =
 /** 规范化换行后计算 sha256，保证 Windows/POSIX 哈希一致。 */
 export function computeSha256(text: string): string {
 	return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
+}
+
+/** 校验 references/ 下的文件名（禁路径分隔符与 ..）。 */
+export function isValidReferenceFilename(filename: string): boolean {
+	if (typeof filename !== "string") return false;
+	if (filename.includes("..") || filename.includes("/") || filename.includes("\\")) return false;
+	return SKILL_REFERENCE_FILENAME_RE.test(filename);
+}
+
+/**
+ * 计算审批绑定哈希：无 references 时退化为 computeSha256(markdown)，完全兼容 Phase 1。
+ * 有 references 时按 filename 升序拼接，保证任何附件增删改都会触发哈希失配。
+ */
+export function computeApprovalHash(markdown: string, references?: readonly SkillSedimentReferenceFile[]): string {
+	if (!references || references.length === 0) return computeSha256(markdown);
+	const normalizedMd = markdown.replace(/\r\n/g, "\n");
+	const sorted = [...references].sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
+	const parts = [normalizedMd, ...sorted.map((ref) => `\0REF:${ref.filename}\0${ref.content.replace(/\r\n/g, "\n")}`)];
+	return computeSha256(parts.join("\n"));
 }
 
 export function isValidSkillSlug(slug: string): boolean {

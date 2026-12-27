@@ -45,4 +45,18 @@ test("resolveSkillSedimentErrorKey, formatSkillSedimentError, and measureSkillBo
 	const size = caps.measureSkillBody("---\nname: test\ndescription: d\n---\n\nline1\r\nline2\n");
 	assert.equal(size.lines, 2);
 	assert.equal(size.bytes, Buffer.byteLength("line1\nline2", "utf8"));
+	assert.equal(caps.resolveSkillSedimentErrorKey("reference-too-large"), "skillSediment.error.referenceTooLarge");
+	assert.equal(caps.resolveSkillSedimentErrorKey("invalid-reference-name"), "skillSediment.error.invalidReferenceName");
+});
+
+test("computeClientApprovalHash matches main computeApprovalHash byte-for-byte", async () => {
+	const rules = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
+	const md = "---\nname: s\ndescription: d\n---\n\nbody\r\n";
+	assert.equal(await caps.computeClientApprovalHash(md), rules.computeApprovalHash(md));
+	assert.equal(await caps.computeClientApprovalHash(md, []), rules.computeApprovalHash(md, []));
+	const refs = [
+		{ filename: "z.txt", content: "last\r\n" },
+		{ filename: "a.md", content: "first\n" },
+	];
+	assert.equal(await caps.computeClientApprovalHash(md, refs), rules.computeApprovalHash(md, refs));
 });

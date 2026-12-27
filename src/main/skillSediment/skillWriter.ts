@@ -14,10 +14,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
-import { SKILL_TARGET_KINDS, type SkillSedimentManagedEntry, type SkillSedimentProposalAction, type SkillTargetKind } from "../../shared/types/skillSediment";
+import { SKILL_TARGET_KINDS, type SkillSedimentManagedEntry, type SkillSedimentProposalAction, type SkillSedimentReferenceFile, type SkillTargetKind } from "../../shared/types/skillSediment";
 import { parseSkillFrontmatter } from "../skills/skillCatalog";
-import { validateRenderedSkillMarkdown } from "./sedimentPrompts";
-import { computeSha256 } from "./sedimentRules";
+import { validateReferenceFiles, validateRenderedSkillMarkdown } from "./sedimentPrompts";
+import { computeApprovalHash, computeSha256 } from "./sedimentRules";
 
 const SKILL_FILE = "SKILL.md";
 
@@ -35,6 +35,7 @@ export type SkillWriteRequest = {
 	approvalHash: string;
 	expectedBaseHash?: string;
 	confirmUnmanagedOverwrite?: boolean;
+	references?: readonly SkillSedimentReferenceFile[];
 	isProjectTrusted: () => Promise<boolean>;
 	isChatProject?: boolean;
 	registry: readonly SkillSedimentManagedEntry[];
@@ -42,7 +43,7 @@ export type SkillWriteRequest = {
 	onAfterWrite?: () => void;
 };
 
-export type SkillWriteResult = { ok: true; path: string; scope: "project" | "global"; contentHash: string } | { ok: false; code: string; detail?: string };
+export type SkillWriteResult = { ok: true; path: string; scope: "project" | "global"; contentHash: string; references?: string[] } | { ok: false; code: string; detail?: string };
 
 function isPathInside(root: string, target: string): boolean {
 	const r = process.platform === "win32" ? resolve(root).toLowerCase() : resolve(root);
@@ -134,7 +135,7 @@ async function verifyWrittenSkill(skillFile: string, expectedName: string): Prom
 
 /** 原子写单个文件（同目录临时文件 + rename）。 */
 async function writeFileAtomic(targetFile: string, content: string): Promise<void> {
-	const tmp = join(dirname(targetFile), `.${SKILL_FILE}.${randomUUID()}.tmp`);
+	const tmp = join(dirname(targetFile), `.${randomUUID()}.tmp`);
 	try {
 		await writeFile(tmp, content, { encoding: "utf8", flag: "wx" });
 		await rename(tmp, targetFile);
@@ -143,18 +144,31 @@ async function writeFileAtomic(targetFile: string, content: string): Promise<voi
 	}
 }
 
+async function restoreUpdatedReferences(snapshots: Map<string, string | null>): Promise<void> {
+	for (const [refFile, previous] of snapshots) {
+		if (previous === null) await rm(refFile, { force: true }).catch(() => undefined);
+		else await writeFileAtomic(refFile, previous).catch(() => undefined);
+	}
+}
+
 /** 执行 7 步确定性技能落盘。 */
 export async function writeSedimentSkill(req: SkillWriteRequest): Promise<SkillWriteResult> {
-	// Step 1: 批准哈希绑定
-	if (computeSha256(req.markdown) !== req.approvalHash) {
+	// Step 1: 批准哈希绑定（含可选 references/）
+	if (computeApprovalHash(req.markdown, req.references) !== req.approvalHash) {
 		return { ok: false, code: "approval-hash-mismatch" };
 	}
 
-	// Step 2: 格式/长度/行数/安全扫描
+	// Step 2: 格式/长度/行数/安全扫描（SKILL.md 与全部 references/）
 	const validation = validateRenderedSkillMarkdown(req.name, req.markdown);
 	if (!validation.ok) {
 		return { ok: false, code: validation.code, ...(validation.detail ? { detail: validation.detail } : {}) };
 	}
+	const refValidation = validateReferenceFiles(req.references);
+	if (!refValidation.ok) {
+		return { ok: false, code: refValidation.code, ...(refValidation.detail ? { detail: refValidation.detail } : {}) };
+	}
+	const validatedRefs = refValidation.files;
+	const refFilenames = validatedRefs.map((ref) => ref.filename);
 
 	// Step 3: targetKind 白名单（永不含 pideck-global）
 	if (!(SKILL_TARGET_KINDS as readonly string[]).includes(req.targetKind)) {
@@ -191,6 +205,13 @@ export async function writeSedimentSkill(req: SkillWriteRequest): Promise<SkillW
 		try {
 			await mkdir(tmpDir, { recursive: false });
 			await writeFile(join(tmpDir, SKILL_FILE), normalizedContent, { encoding: "utf8", flag: "wx" });
+			if (validatedRefs.length > 0) {
+				const tmpRefsDir = join(tmpDir, "references");
+				await mkdir(tmpRefsDir, { recursive: false });
+				for (const ref of validatedRefs) {
+					await writeFile(join(tmpRefsDir, ref.filename), ref.content, { encoding: "utf8", flag: "wx" });
+				}
+			}
 			if ((await resolveSafeDirectory(targetBase.boundaryRoot, targetBase.skillsDir)) !== safeSkillsDir) {
 				return { ok: false, code: "path-outside-root" };
 			}
@@ -201,7 +222,7 @@ export async function writeSedimentSkill(req: SkillWriteRequest): Promise<SkillW
 			return { ok: false, code: "write-failed", detail: error instanceof Error ? error.message : String(error) };
 		}
 
-		// Step 7: 写后重读校验，失败自动回滚（删除新建目录）
+		// Step 7: 写后重读校验，失败自动回滚（删除新建目录，含 references/）
 		try {
 			req.onAfterWrite?.();
 			const ok = await verifyWrittenSkill(targetFile, req.name);
@@ -214,7 +235,7 @@ export async function writeSedimentSkill(req: SkillWriteRequest): Promise<SkillW
 			await rm(targetDir, { recursive: true, force: true }).catch(() => undefined);
 			return { ok: false, code: "post-write-verify-failed" };
 		}
-		return { ok: true, path: targetFile, scope: targetBase.scope, contentHash };
+		return { ok: true, path: targetFile, scope: targetBase.scope, contentHash, ...(refFilenames.length > 0 ? { references: refFilenames } : {}) };
 	}
 
 	// Update 分支
@@ -243,12 +264,31 @@ export async function writeSedimentSkill(req: SkillWriteRequest): Promise<SkillW
 		return { ok: false, code: "base-content-changed" };
 	}
 
+	const refSnapshots = new Map<string, string | null>();
 	try {
 		if ((await resolveSafeDirectory(targetBase.boundaryRoot, join(safeSkillsDir, req.name))) !== targetDir) {
 			return { ok: false, code: "path-outside-root" };
 		}
+		if (validatedRefs.length > 0) {
+			const lexicalRefsDir = join(targetDir, "references");
+			const initialRefsDir = await resolveSafeDirectory(targetBase.boundaryRoot, lexicalRefsDir);
+			if (!initialRefsDir) return { ok: false, code: "path-outside-root" };
+			await mkdir(initialRefsDir, { recursive: true });
+			const safeRefsDir = await resolveSafeDirectory(targetBase.boundaryRoot, lexicalRefsDir);
+			if (!safeRefsDir) return { ok: false, code: "path-outside-root" };
+			for (const ref of validatedRefs) {
+				const refFile = join(safeRefsDir, ref.filename);
+				const refStat = await lstat(refFile).catch(() => null);
+				if (refStat && (refStat.isSymbolicLink() || !refStat.isFile())) return { ok: false, code: "path-outside-root" };
+				refSnapshots.set(refFile, refStat ? await readFile(refFile, "utf8") : null);
+			}
+			for (const ref of validatedRefs) {
+				await writeFileAtomic(join(safeRefsDir, ref.filename), ref.content);
+			}
+		}
 		await writeFileAtomic(targetFile, normalizedContent);
 	} catch (error) {
+		await restoreUpdatedReferences(refSnapshots);
 		return { ok: false, code: "write-failed", detail: error instanceof Error ? error.message : String(error) };
 	}
 
@@ -257,12 +297,14 @@ export async function writeSedimentSkill(req: SkillWriteRequest): Promise<SkillW
 		const ok = await verifyWrittenSkill(targetFile, req.name);
 		if (!ok) {
 			await writeFileAtomic(targetFile, previousContent).catch(() => undefined);
+			await restoreUpdatedReferences(refSnapshots);
 			req.onAfterWrite?.();
 			return { ok: false, code: "post-write-verify-failed" };
 		}
 	} catch {
 		await writeFileAtomic(targetFile, previousContent).catch(() => undefined);
+		await restoreUpdatedReferences(refSnapshots);
 		return { ok: false, code: "post-write-verify-failed" };
 	}
-	return { ok: true, path: targetFile, scope: targetBase.scope, contentHash };
+	return { ok: true, path: targetFile, scope: targetBase.scope, contentHash, ...(refFilenames.length > 0 ? { references: refFilenames } : {}) };
 }

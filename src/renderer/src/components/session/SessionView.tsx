@@ -12,6 +12,7 @@ import { RemoteSessionConnectionNotice } from "./RemoteSessionConnectionNotice";
 import { CodexWaitBanner } from "./CodexWaitBanner";
 import { RemoteSessionTrustNotice } from "./RemoteSessionTrustNotice";
 import { SessionGoalStrip } from "./SessionGoalStrip";
+import { SessionSkillSedimentStrip } from "./SessionSkillSedimentStrip";
 import { SessionSubagentsStrip } from "./SessionSubagentsStrip";
 import { SessionTodoStrip } from "./SessionTodoStrip";
 import { SessionTeamStrip } from "./SessionTeamStrip";
@@ -432,6 +433,7 @@ export function SessionView({
 										    右侧状态面板的「文件」tab 也已移除，那条链路（含会话级 IPC）整体下线。 */}
 										{!statusOverviewOnly && <SessionSubagentsStrip sessionId={sessionId} onOpenChildSession={onOpenBranchSession} />}
 										<SessionGoalStrip sessionId={sessionId} />
+										<SessionSkillSedimentStrip sessionId={sessionId} />
 									</>
 								}
 								replyActionMessages={sessionTimeline.messages}

@@ -349,6 +349,7 @@ export class SkillSedimentService {
 			approvalHash: input.approvalHash,
 			expectedBaseHash: input.expectedBaseHash ?? target.draft?.baseHash,
 			confirmUnmanagedOverwrite: input.confirmUnmanagedOverwrite,
+			references: input.references,
 			isProjectTrusted: async () => (project && isLocalProject(project) ? this.deps.isProjectTrusted(project) : false),
 			isChatProject: project?.kind === "chat",
 			registry,
@@ -369,6 +370,7 @@ export class SkillSedimentService {
 			...(writeResult.scope === "project" && target.projectId ? { projectId: target.projectId } : {}),
 			sourceSessionId: target.sessionId,
 			contentHash: writeResult.contentHash,
+			...(writeResult.references?.length ? { references: writeResult.references } : {}),
 			createdAt: existingEntry?.createdAt ?? now,
 			updatedAt: now,
 		};

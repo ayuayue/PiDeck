@@ -4,9 +4,20 @@
  * systemPrompt 只能由本文件（主进程）注入，渲染层永远无权传入。
  */
 
-import { SKILL_SEDIMENT_MAX_BODY_BYTES, SKILL_SEDIMENT_MAX_BODY_LINES, type SkillSedimentConfidence, type SkillSedimentDraft, type SkillSedimentEvidenceQuote, type SkillSedimentProposalAction } from "../../shared/types/skillSediment";
+import {
+	SKILL_SEDIMENT_MAX_BODY_BYTES,
+	SKILL_SEDIMENT_MAX_BODY_LINES,
+	SKILL_SEDIMENT_MAX_REFERENCE_BYTES,
+	SKILL_SEDIMENT_MAX_REFERENCE_LINES,
+	SKILL_SEDIMENT_MAX_REFERENCES,
+	type SkillSedimentConfidence,
+	type SkillSedimentDraft,
+	type SkillSedimentEvidenceQuote,
+	type SkillSedimentProposalAction,
+	type SkillSedimentReferenceFile,
+} from "../../shared/types/skillSediment";
 import { scanSkillContent } from "./contentScan";
-import { computeSha256, isValidSkillSlug, normalizeSkillSlug } from "./sedimentRules";
+import { computeApprovalHash, isValidReferenceFilename, isValidSkillSlug, normalizeSkillSlug } from "./sedimentRules";
 
 export const SKILL_DESCRIPTION_MAX_CHARS = 1024;
 const EVIDENCE_MAX_ITEMS = 4;
@@ -45,6 +56,7 @@ export const SKILL_SEDIMENT_STAGE2_SYSTEM_PROMPT = `你是 PiDeck 的技能草�
 2. 精简干练，保证渲染后的 SKILL.md 正文不超过 200 行、8 KiB。
 3. 若为更新模式，在保留原有有效内容的前提下做增量合并，不要无故删掉已有验证步骤。
 4. description 必须是触发导向的一句话（推荐 ≤ 200 字符，硬上限 1024）。
+5. references 为可选字段，默认省略或 []；仅当存在较长可复用模板/检查清单、放进 SKILL.md 会超 200 行时，才拆出最多 4 个 references/ 文件（文件名小写字母/数字/点/下划线/短横线，扩展名限定 md/txt/json/yaml/yml/sh/ps1，单文件 ≤ 16 KiB / 400 行）。
 
 ## 输出格式（严格单个 JSON 对象）
 {
@@ -53,7 +65,8 @@ export const SKILL_SEDIMENT_STAGE2_SYSTEM_PROMPT = `你是 PiDeck 的技能草�
   "whenToUse": "适用场景与不适用边界",
   "procedure": ["步骤 1（含关键命令）", "步骤 2"],
   "pitfalls": ["坑与规避方式"],
-  "verification": ["验证命令与期望结果"]
+  "verification": ["验证命令与期望结果"],
+  "references": [{ "filename": "checklist.md", "content": "..." }]
 }`;
 
 export type ExistingSkillSummary = {
@@ -82,6 +95,7 @@ export type ParsedStage2Result = {
 	procedure: string[];
 	pitfalls: string[];
 	verification: string[];
+	references?: SkillSedimentReferenceFile[];
 };
 
 export type SkillMarkdownValidation = { ok: true; name: string; description: string; body: string } | { ok: false; code: string; detail?: string };
@@ -183,6 +197,50 @@ function parseStringList(raw: unknown, maxItems = 20): string[] {
 	return out;
 }
 
+function parseReferenceFiles(raw: unknown): SkillSedimentReferenceFile[] {
+	if (!Array.isArray(raw)) return [];
+	const out: SkillSedimentReferenceFile[] = [];
+	const seen = new Set<string>();
+	for (const item of raw) {
+		if (out.length >= SKILL_SEDIMENT_MAX_REFERENCES) break;
+		if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+		const rec = item as Record<string, unknown>;
+		const filename = typeof rec.filename === "string" ? rec.filename.trim() : "";
+		const content = typeof rec.content === "string" ? rec.content.replace(/\r\n/g, "\n") : "";
+		if (!isValidReferenceFilename(filename) || !content.trim()) continue;
+		const key = filename.toLowerCase();
+		if (seen.has(key)) continue;
+		if (Buffer.byteLength(content, "utf8") > SKILL_SEDIMENT_MAX_REFERENCE_BYTES) continue;
+		if (content.split("\n").length > SKILL_SEDIMENT_MAX_REFERENCE_LINES) continue;
+		seen.add(key);
+		out.push({ filename, content });
+	}
+	return out;
+}
+
+/** 校验落盘前的 references/ 附件集合：数量、文件名、查重、大小/行数与安全扫描。 */
+export function validateReferenceFiles(references: readonly SkillSedimentReferenceFile[] | undefined): { ok: true; files: SkillSedimentReferenceFile[] } | { ok: false; code: string; detail?: string } {
+	if (!references || references.length === 0) return { ok: true, files: [] };
+	if (references.length > SKILL_SEDIMENT_MAX_REFERENCES) return { ok: false, code: "reference-too-many" };
+	const seen = new Set<string>();
+	const files: SkillSedimentReferenceFile[] = [];
+	for (const item of references) {
+		const filename = typeof item.filename === "string" ? item.filename.trim() : "";
+		if (!isValidReferenceFilename(filename)) return { ok: false, code: "invalid-reference-name" };
+		const key = filename.toLowerCase();
+		if (seen.has(key)) return { ok: false, code: "duplicate-reference-name" };
+		if (typeof item.content !== "string" || !item.content.trim()) return { ok: false, code: "reference-empty" };
+		const normalized = item.content.replace(/\r\n/g, "\n");
+		if (Buffer.byteLength(normalized, "utf8") > SKILL_SEDIMENT_MAX_REFERENCE_BYTES) return { ok: false, code: "reference-too-large" };
+		if (normalized.split("\n").length > SKILL_SEDIMENT_MAX_REFERENCE_LINES) return { ok: false, code: "reference-too-many-lines" };
+		const scanIssue = scanSkillContent(normalized);
+		if (scanIssue) return { ok: false, code: scanIssue.code, ...(scanIssue.detail ? { detail: scanIssue.detail } : {}) };
+		seen.add(key);
+		files.push({ filename, content: normalized });
+	}
+	return { ok: true, files };
+}
+
 /** 解析 Stage 2 草稿合成结果。 */
 export function parseStage2Output(raw: string): ParsedStage2Result | null {
 	const obj = extractJsonObject(raw);
@@ -193,9 +251,10 @@ export function parseStage2Output(raw: string): ParsedStage2Result | null {
 	const procedure = parseStringList(obj.procedure);
 	const pitfalls = parseStringList(obj.pitfalls);
 	const verification = parseStringList(obj.verification);
+	const references = parseReferenceFiles(obj.references);
 	if (!name || !isValidSkillSlug(name) || !description || description.length > SKILL_DESCRIPTION_MAX_CHARS) return null;
 	if (!whenToUse || procedure.length === 0) return null;
-	return { name, description, whenToUse, procedure, pitfalls, verification };
+	return { name, description, whenToUse, procedure, pitfalls, verification, ...(references.length > 0 ? { references } : {}) };
 }
 
 /** YAML frontmatter 标量转义：折叠换行，含特殊字符时用双引号安全包裹。 */
@@ -222,10 +281,12 @@ export function renderSkillMarkdown(draft: ParsedStage2Result): string {
 /** 由 Stage 2 结构生成带 approvalHash 的完整草稿对象。 */
 export function buildSedimentDraft(parsed: ParsedStage2Result, base?: { content: string; hash: string }): SkillSedimentDraft {
 	const markdown = renderSkillMarkdown(parsed);
+	const refs = parsed.references && parsed.references.length > 0 ? parsed.references : undefined;
 	return {
 		...parsed,
+		...(refs ? { references: refs } : {}),
 		markdown,
-		approvalHash: computeSha256(markdown),
+		approvalHash: computeApprovalHash(markdown, refs),
 		...(base ? { baseContent: base.content, baseHash: base.hash } : {}),
 	};
 }

@@ -10,6 +10,9 @@ export const SKILL_SEDIMENT_MIN_TOOL_CALLS_MIN = 3;
 export const SKILL_SEDIMENT_MIN_TOOL_CALLS_MAX = 50;
 export const SKILL_SEDIMENT_MAX_BODY_BYTES = 8 * 1024;
 export const SKILL_SEDIMENT_MAX_BODY_LINES = 200;
+export const SKILL_SEDIMENT_MAX_REFERENCES = 4;
+export const SKILL_SEDIMENT_MAX_REFERENCE_BYTES = 16 * 1024;
+export const SKILL_SEDIMENT_MAX_REFERENCE_LINES = 400;
 export const SKILL_SEDIMENT_PROPOSAL_TTL_MS = 14 * 24 * 60 * 60_000;
 export const SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS = 30 * 24 * 60 * 60_000;
 export const SKILL_SEDIMENT_MAX_PROPOSALS = 100;
@@ -48,6 +51,11 @@ export type SkillSedimentEvidenceQuote = {
 	turnRange?: [number, number];
 };
 
+export type SkillSedimentReferenceFile = {
+	filename: string;
+	content: string;
+};
+
 export type SkillSedimentDraft = {
 	name: string;
 	description: string;
@@ -59,6 +67,7 @@ export type SkillSedimentDraft = {
 	approvalHash: string;
 	baseHash?: string;
 	baseContent?: string;
+	references?: SkillSedimentReferenceFile[];
 };
 
 export type SkillSedimentProposal = {
@@ -95,6 +104,7 @@ export type SkillSedimentManagedEntry = {
 	projectId?: string;
 	sourceSessionId?: string;
 	contentHash: string;
+	references?: string[];
 	createdAt: number;
 	updatedAt: number;
 };
@@ -125,6 +135,7 @@ export type SkillSedimentApproveInput = {
 	approvalHash: string;
 	expectedBaseHash?: string;
 	confirmUnmanagedOverwrite?: boolean;
+	references?: SkillSedimentReferenceFile[];
 };
 
 export type SkillSedimentApproveOutcome = {

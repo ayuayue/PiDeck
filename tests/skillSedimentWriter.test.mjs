@@ -6,7 +6,7 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { writeSedimentSkill } = loadTsCommonJs("src/main/skillSediment/skillWriter.ts");
-const { computeSha256 } = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
+const { computeApprovalHash, computeSha256 } = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
 
 function makeEnv(t) {
 	const base = mkdtempSync(join(tmpdir(), "pideck-sediment-writer-"));
@@ -212,4 +212,101 @@ test("writeSedimentSkill protects unmanaged skills, enforces CAS on update, and 
 	});
 	assert.equal(confirmed.ok, true);
 	assert.equal(readFileSync(skillFile, "utf8"), next);
+});
+
+test("writeSedimentSkill writes references/ atomically, rolls back on verify failure, and rejects symlinked references dir", async (t) => {
+	const env = makeEnv(t);
+	const md = makeMd("bundle-skill", "Has references");
+	const refs = [{ filename: "checklist.md", content: "- Check 1\n- Check 2\n" }];
+	const created = await writeSedimentSkill({
+		action: "create",
+		targetKind: "project-agents",
+		name: "bundle-skill",
+		markdown: md,
+		references: refs,
+		approvalHash: computeApprovalHash(md, refs),
+		isProjectTrusted: async () => true,
+		registry: [],
+		roots: env,
+	});
+	assert.equal(created.ok, true);
+	assert.deepEqual([...created.references], ["checklist.md"]);
+	const skillDir = join(env.projectRoot, ".agents", "skills", "bundle-skill");
+	const skillFile = join(skillDir, "SKILL.md");
+	const checklistFile = join(skillDir, "references", "checklist.md");
+	assert.equal(readFileSync(checklistFile, "utf8"), "- Check 1\n- Check 2\n");
+
+	// Update with modified existing ref + new ref -> verify throws -> both restored/removed.
+	const registry = [{ id: "m-ref", name: "bundle-skill", path: skillFile, scope: "project", targetKind: "project-agents", contentHash: computeSha256(md), createdAt: 1, updatedAt: 1 }];
+	const updatedMd = makeMd("bundle-skill", "Updated with refs");
+	const updatedRefs = [
+		{ filename: "checklist.md", content: "- Modified\n" },
+		{ filename: "extra.md", content: "Extra note\n" },
+	];
+	let calls = 0;
+	const rollback = await writeSedimentSkill({
+		action: "update",
+		targetKind: "project-agents",
+		name: "bundle-skill",
+		markdown: updatedMd,
+		references: updatedRefs,
+		approvalHash: computeApprovalHash(updatedMd, updatedRefs),
+		expectedBaseHash: computeSha256(md),
+		isProjectTrusted: async () => true,
+		registry,
+		roots: env,
+		onAfterWrite: () => {
+			calls += 1;
+			if (calls === 1) throw new Error("verify boom");
+		},
+	});
+	assert.equal(rollback.ok, false);
+	assert.equal(rollback.code, "post-write-verify-failed");
+	assert.equal(readFileSync(skillFile, "utf8"), md);
+	assert.equal(readFileSync(checklistFile, "utf8"), "- Check 1\n- Check 2\n");
+	assert.equal(existsSync(join(skillDir, "references", "extra.md")), false);
+
+	// Create failure rollback removes entire directory including references/.
+	const failMd = makeMd("rollback-bundle", "Fails verify");
+	const failCreate = await writeSedimentSkill({
+		action: "create",
+		targetKind: "project-agents",
+		name: "rollback-bundle",
+		markdown: failMd,
+		references: refs,
+		approvalHash: computeApprovalHash(failMd, refs),
+		isProjectTrusted: async () => true,
+		registry: [],
+		roots: env,
+		onAfterWrite: () => {
+			throw new Error("create boom");
+		},
+	});
+	assert.equal(failCreate.ok, false);
+	assert.equal(failCreate.code, "post-write-verify-failed");
+	assert.equal(existsSync(join(env.projectRoot, ".agents", "skills", "rollback-bundle")), false);
+
+	// Symlinked references directory is rejected.
+	const outsideDir = join(env.base, "outside-refs");
+	mkdirSync(outsideDir, { recursive: true });
+	rmSync(join(skillDir, "references"), { recursive: true, force: true });
+	try {
+		symlinkSync(outsideDir, join(skillDir, "references"), "junction");
+		const escapeRes = await writeSedimentSkill({
+			action: "update",
+			targetKind: "project-agents",
+			name: "bundle-skill",
+			markdown: updatedMd,
+			references: updatedRefs,
+			approvalHash: computeApprovalHash(updatedMd, updatedRefs),
+			expectedBaseHash: computeSha256(md),
+			isProjectTrusted: async () => true,
+			registry,
+			roots: env,
+		});
+		assert.equal(escapeRes.ok, false);
+		assert.equal(escapeRes.code, "path-outside-root");
+	} catch {
+		// Ignore environments forbidding symlink/junction creation.
+	}
 });
