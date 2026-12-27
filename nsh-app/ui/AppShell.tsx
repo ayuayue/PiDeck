@@ -1,6 +1,5 @@
 import { createMotion, Image, keymap, signal, Text, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, TitleBar, Toast } from "nsh/base";
-import wordmarkFont from "../assets/fonts/DepartureMono-Regular.woff2";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
 import { Icon } from "./icon";
@@ -24,7 +23,7 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_MONO, FONT_SANS, LIGHT, PARCHMENT, RADIUS } from "./theme";
+import { BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_SANS, LIGHT, PARCHMENT, RADIUS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd, tip } from "./widgets";
 
@@ -203,36 +202,21 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         >
           <Image
             src={scheme === "dark" ? markDark : markLight}
-            style={{ width: 16, height: 16, objectFit: "contain", flexShrink: 0 }}
+            style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }}
           />
           <Text
             style={{
-              fontSize: 13.5,
+              fontSize: 13,
               lineHeight: 16,
-              fontWeight: 700,
-              letterSpacing: -0.2,
-              marginTop: 1,
+              fontWeight: 650,
+              letterSpacing: -0.28,
+              marginTop: -0.5,
               color: p.inkStrong,
-              fontFamily: wordmarkFont,
+              fontFamily: FONT_SANS,
             }}
           >
             PiDeck
           </Text>
-          <View
-            style={{
-              height: 18,
-              paddingHorizontal: 5,
-              borderRadius: RADIUS.xs,
-              borderCurve: "continuous",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: p.ash,
-            }}
-          >
-            <Text style={{ fontSize: 10, lineHeight: 12, fontWeight: 500, marginTop: -0.5, color: p.graphite, fontFamily: FONT_MONO }}>
-              nsh
-            </Text>
-          </View>
         </View>
 
         <View style={{ width: 1, height: 14, backgroundColor: p.hairlineStrong, marginHorizontal: 2, flexShrink: 0 }} />

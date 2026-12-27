@@ -7,7 +7,7 @@
 
 ## 设计系统：Ink Workbench
 
-- 品牌标识：沿用原版 PiDeck 默认 P 字标（橙色内芯，浅色 `#16222D/#ED5528`、深色 `#FAF8F2/#FF7445`，见 `assets/pideck-mark-*.svg`）与 DepartureMono 字标字体；标题栏使用 18px 透明底 inline 形态，与原版一致。
+- 品牌标识：沿用 Electron 版精修后的 PD 字标（浅色 D `#15222E` / 橙芯渐变 `#F56534→#E04A1D`，深色 D `#FFFFFF→#F6F3EC` / 橙芯 `#FF8657→#F35C2B`，见 `assets/pideck-mark-*.svg`）；标题栏用 18px 透明底字标加 Geist 字标，不再挂 DepartureMono。
 - 墨阶中性色 + 品牌靛蓝强调色（`ui/theme.ts` 与 `nsh.json` 同步定义 `brand / brand-hover / brand-soft / brand-border / on-brand`，浅色 `#4f46e5`、深色 `#818cf8`，默认跟随系统）。
 - 透明墨线边框、白卡浮于画布、紧凑字号、静默界面：没有渐变、玻璃拟态和彩色图标墙，品牌色只用于当前范围、选中会话、主操作与焦点描边。
 - 组件基于 NSH 官方 `nsh/base`（View/Text/Scroll/Input/ResizablePanelGroup/TitleBar、`ToggleGroup` + `Toggle` 范围切换、`Tabs` + `Tab` 原生弹簧指示条、`Switch`、`Progress`、`Toast`、`Tooltip`）与 `nsh/desktop`，社区 `nsh-icon-lucide` 图标；`ui/widgets.tsx` 提供项目内的 Pill、Dot、Spinner、IconButton、IconTile、Tooltip 封装。统一交互过渡（`EASE_OUT` / `SPRING_SOFT`）覆盖按钮、卡片、列表与折叠箭头；新会话 Hero 与轻提示使用 `createMotion` 的 `fadeInUp` 入场，命令面板选中行与设置分类指示条使用官方组件原生动效。

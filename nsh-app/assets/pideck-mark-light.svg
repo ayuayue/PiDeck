@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="2.5 2.5 11 11" width="64" height="64">
   <title>PiDeck</title>
-  <path fill="#16222D" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
-  <path fill="#ED5528" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
+  <defs>
+    <linearGradient id="pdl-p" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F56534"/>
+      <stop offset="100%" stop-color="#E04A1D"/>
+    </linearGradient>
+  </defs>
+  <path fill="#15222E" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
+  <path fill="url(#pdl-p)" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
 </svg>
