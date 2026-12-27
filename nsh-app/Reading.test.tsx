@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { computeRulerTickVisual, RULER_TICK_ACTIVE_SCALE, RULER_TICK_BASE_SCALE } from "./ui/timelineModel";
 
 function visible(app: Awaited<ReturnType<typeof preview>>, n: number) {
   const row = app.layout(`消息 ${n}`);
@@ -198,4 +199,27 @@ test("右侧会话刻度可点击跳转，也可打开会话目录定位轮次",
   await app.press("label:目录跳到第 18 轮：消息 18");
   await app.waitUntil(() => visible(app, 18));
   expect(app.shows("会话刻度 · 18 轮")).toBe(false);
+});
+
+test("右侧刻度在悬停移动与静息态下按距离平滑变长变短", () => {
+  const idleActive = computeRulerTickVisual(5, 5, null);
+  const idleNear = computeRulerTickVisual(4, 5, null);
+  const idleFar = computeRulerTickVisual(1, 5, null);
+  expect(idleActive.scaleX).toBe(RULER_TICK_ACTIVE_SCALE);
+  expect(idleNear.scaleX).toBeGreaterThan(idleFar.scaleX);
+  expect(idleFar.scaleX).toBe(RULER_TICK_BASE_SCALE);
+
+  const center = computeRulerTickVisual(8, 17, 8);
+  const neighbor1 = computeRulerTickVisual(9, 17, 8);
+  const neighbor2 = computeRulerTickVisual(10, 17, 8);
+  const far = computeRulerTickVisual(14, 17, 8);
+  const pinnedActive = computeRulerTickVisual(17, 17, 8);
+  expect(center.scaleX).toBe(1);
+  expect(center.tone).toBe(2);
+  expect(neighbor1.scaleX).toBeGreaterThan(neighbor2.scaleX);
+  expect(neighbor1.tone).toBe(1);
+  expect(neighbor2.scaleX).toBeGreaterThan(far.scaleX);
+  expect(far.scaleX).toBe(RULER_TICK_BASE_SCALE);
+  expect(pinnedActive.scaleX).toBeGreaterThan(far.scaleX);
+  expect(pinnedActive.tone).toBe(2);
 });

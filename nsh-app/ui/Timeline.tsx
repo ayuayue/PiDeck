@@ -30,8 +30,11 @@ import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, TYPE } from "./theme";
 import {
   buildTimelineEntries,
   classifyTool,
+  computeRulerTickVisual,
   extractTurnAnchors,
   mergeTurnAnchors,
+  RULER_TICK_MAX_WIDTH,
+  RULER_TICK_SLOT,
   sameTurnAnchors,
   sampleRulerTicks,
   type AssistantTurnEntry,
@@ -918,10 +921,15 @@ function TurnRuler(props: {
   const p = props.p;
   const maxTicks = computed(() => {
     const h = props.viewportHeight();
-    if (h <= 0) return 24;
-    return Math.max(3, Math.min(44, Math.floor((h - 84) / 10)));
+    if (h <= 0) return 20;
+    return Math.max(3, Math.min(34, Math.floor((h - 96) / RULER_TICK_SLOT)));
   });
   const ticks = computed(() => sampleRulerTicks(props.turns(), props.activeIndex(), maxTicks()));
+  const activeTickIndex = computed(() => {
+    const active = props.activeIndex();
+    return ticks().findIndex((item) => item.index === active);
+  });
+  const hoverPos = signal<number | null>(null);
   const total = () => props.turns().length;
   const displayCurrent = () => Math.min(total(), Math.max(1, props.activeIndex() + 1));
 
@@ -935,7 +943,7 @@ function TurnRuler(props: {
                 style={{
                   position: "absolute",
                   top: 14,
-                  right: 38,
+                  right: 54,
                   width: 268,
                   maxHeight: Math.max(180, props.viewportHeight() - 36),
                   backgroundColor: p.paper,
@@ -1097,11 +1105,11 @@ function TurnRuler(props: {
               position: "absolute",
               top: 12,
               bottom: 12,
-              right: 6,
-              width: 34,
+              right: 10,
+              width: 42,
               alignItems: "flex-end",
               justifyContent: "center",
-              gap: 6,
+              gap: 8,
             }}
           >
             <View
@@ -1109,7 +1117,7 @@ function TurnRuler(props: {
               accessible
               accessibilityLabel="会话刻度目录"
               accessibilityState={{ expanded: props.directoryOpen() }}
-              tooltip={tip(p, `第 ${displayCurrent()} / ${total()} 轮 · 点击展开会话目录`)}
+              tooltip={tip(p, `第 ${displayCurrent()} / ${total()} 轮 · 点击展开会话目录`, { placement: "left", offset: 8 })}
               onPress={props.onToggleDirectory}
               hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineStrong }}
               activeStyle={{ backgroundColor: p.ashActive }}
@@ -1138,20 +1146,42 @@ function TurnRuler(props: {
               </Text>
             </View>
 
-            <View style={{ alignItems: "flex-end", gap: 0 }}>
+            <View
+              onMouseMove={(e) => {
+                const count = ticks().length;
+                if (count <= 0) return;
+                const pos = (e.position.y - RULER_TICK_SLOT / 2) / RULER_TICK_SLOT;
+                hoverPos.set(Math.max(0, Math.min(count - 1, pos)));
+              }}
+              onMouseLeave={() => hoverPos.set(null)}
+              style={{ alignItems: "flex-end", gap: 0 }}
+            >
               <Each of={ticks()} key={(item) => item.renderKey}>
-                {(item) => {
-                  const isActive = () => item().index === props.activeIndex();
+                {(item, tickIndex) => {
+                  const visual = computed(() => {
+                    const count = ticks().length;
+                    const rawHover = hoverPos();
+                    const clampedHover =
+                      rawHover === null || count <= 0 ? null : Math.max(0, Math.min(count - 1, rawHover));
+                    return computeRulerTickVisual(tickIndex(), activeTickIndex(), clampedHover);
+                  });
+                  const tickColor = () => {
+                    if (item().streaming) return p.info;
+                    if (item().hasError) return p.danger;
+                    const tone = visual().tone;
+                    return tone === 2 ? p.inkStrong : tone === 1 ? p.slate : p.hairlineBold;
+                  };
                   return (
                     <View
                       role="button"
                       accessible
                       accessibilityLabel={`跳到第 ${item().index + 1} 轮：${item().preview}`}
-                      tooltip={tip(p, `#${item().index + 1} · ${item().preview}`)}
+                      tooltip={tip(p, `#${item().index + 1} · ${item().preview}`, { placement: "left", offset: 8, delay: 120 })}
+                      onMouseEnter={() => hoverPos.set(tickIndex())}
                       onPress={() => props.onJump(item())}
                       style={{
-                        width: 24,
-                        height: 10,
+                        width: 38,
+                        height: RULER_TICK_SLOT,
                         alignItems: "flex-end",
                         justifyContent: "center",
                         paddingRight: 2,
@@ -1159,17 +1189,16 @@ function TurnRuler(props: {
                     >
                       <View
                         style={{
-                          width: isActive() ? 18 : 10,
-                          height: isActive() ? 3 : 2,
+                          width: RULER_TICK_MAX_WIDTH,
+                          height: 2.5,
                           borderRadius: 999,
-                          backgroundColor: item().streaming
-                            ? p.info
-                            : item().hasError
-                              ? p.danger
-                              : isActive()
-                                ? p.inkStrong
-                                : p.hairlineBold,
-                          opacity: isActive() ? 1 : 0.72,
+                          backgroundColor: tickColor(),
+                          opacity: visual().opacity,
+                          transformOrigin: "100% 50%",
+                          transform: `scaleX(${visual().scaleX}) scaleY(${visual().scaleY})`,
+                          transitionProperty: "transform, opacity, background-color",
+                          transitionDuration: 180,
+                          transitionTimingFunction: "spring(420, 32)",
                         }}
                       />
                     </View>
@@ -1415,13 +1444,20 @@ export function Timeline(props: {
         }}
         onLayout={(e) => viewportHeight.set(e.bounds.size.height)}
         onScroll={(e) => {
-          const movedUp = e.offset.y < scrollOffset();
-          if (Math.abs(e.offset.y - scrollOffset()) > 2) manualActiveId.set(null);
+          const prevOffset = scrollOffset();
+          const movedUp = e.offset.y < prevOffset;
+          const movedDown = e.offset.y > prevOffset;
+          if (Math.abs(e.offset.y - prevOffset) > 2) manualActiveId.set(null);
           scrollOffset.set(e.offset.y);
           contentHeight.set(e.contentSize.height);
           const distance = e.contentSize.height - (e.offset.y + e.size.height);
-          // 尺寸变化也会触发 onScroll，离底变远不等于用户主动上翻。
-          if (!pendingAnchor && (movedUp || distance <= 56)) follow.set(distance <= 56);
+          // 尺寸变化也会触发 onScroll，离底变远不等于用户主动上翻；
+          // 从底部启动动画跳转时首帧仍在底阈内，上移过程不能反手重新开启自动跟随。
+          if (!pendingAnchor) {
+            if (e.contentSize.height <= e.size.height + 56) follow.set(true);
+            else if (movedUp && distance > 56) follow.set(false);
+            else if (movedDown && distance <= 56) follow.set(true);
+          }
         }}
         style={{ flex: 1, minHeight: 0 }}
       >
@@ -1433,7 +1469,7 @@ export function Timeline(props: {
             width: "100%",
             alignItems: "center",
             paddingLeft: 28,
-            paddingRight: 40,
+            paddingRight: 56,
             paddingTop: 30,
             paddingBottom: 28,
           }}
@@ -1609,7 +1645,7 @@ export function Timeline(props: {
 
       <If when={!follow() && !(props.activeMatchId?.() ?? null) && wb.timeline().length > 0}>
         {() => (
-          <View style={{ position: "absolute", bottom: 14, right: turns().length > 0 ? 40 : 24 }}>
+          <View style={{ position: "absolute", bottom: 14, right: turns().length > 0 ? 56 : 24 }}>
             <View
               role="button"
               accessible

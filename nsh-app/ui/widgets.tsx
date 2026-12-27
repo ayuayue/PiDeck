@@ -1,15 +1,29 @@
-import { Text, View } from "nsh";
+import { Text, View, type Placement } from "nsh";
 import { Tooltip } from "nsh/base";
 import { Icon } from "./icon";
 import { LoaderCircle as ICON_LOADER } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, SPACE, TYPE } from "./theme";
 
-export function tip(p: Palette, text: string) {
+export function tip(
+  p: Palette,
+  text: string,
+  options?: { placement?: Placement; offset?: number; delay?: number },
+) {
+  const placement = options?.placement;
+  const shift =
+    placement === "left"
+      ? "translateX(3px) scale(0.97)"
+      : placement === "right"
+        ? "translateX(-3px) scale(0.97)"
+        : "translateY(2px) scale(0.96)";
   return (
     <Tooltip
-      startingStyle={{ opacity: 0, transform: "translateY(2px) scale(0.96)" }}
-      endingStyle={{ opacity: 0, transform: "translateY(2px) scale(0.96)" }}
+      placement={placement}
+      offset={options?.offset}
+      delay={options?.delay}
+      startingStyle={{ opacity: 0, transform: shift }}
+      endingStyle={{ opacity: 0, transform: shift }}
       style={{
         backgroundColor: p.inkStrong,
         borderWidth: 1,

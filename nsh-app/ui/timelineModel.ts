@@ -434,6 +434,86 @@ export function mergeTurnAnchors(anchors: TurnAnchor[], earlier: readonly Histor
   return turns;
 }
 
+export const RULER_TICK_SLOT = 15;
+export const RULER_TICK_MAX_WIDTH = 30;
+export const RULER_TICK_BASE_SCALE = 0.5;
+export const RULER_TICK_ACTIVE_SCALE = 0.84;
+
+export interface RulerTickVisual {
+  scaleX: number;
+  scaleY: number;
+  opacity: number;
+  /** 颜色强调档位：2 = 主焦点（墨黑），1 = 邻近过渡（中灰），0 = 静息浅灰。 */
+  tone: 0 | 1 | 2;
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+function rulerWave(distance: number, sigma: number): number {
+  if (distance > 3.2) return 0;
+  return Math.exp(-(distance * distance) / (2 * sigma * sigma));
+}
+
+/**
+ * 计算会话刻度单根刻度线的缩放、透明度与颜色档位：
+ * - 鼠标悬停移动时，以连续指针位置为中心形成平滑高斯波峰（当前最长，上下邻近逐级变长/变短）；
+ * - 未悬停时，当前活动轮次拉长并带动紧邻两根轻微抬升，切换轮次时产生柔和起伏。
+ */
+export function computeRulerTickVisual(
+  tickIndex: number,
+  activeTickIndex: number,
+  hoverPos: number | null,
+): RulerTickVisual {
+  const isActive = tickIndex === activeTickIndex;
+  if (hoverPos !== null) {
+    const dist = Math.abs(tickIndex - hoverPos);
+    const wave = rulerWave(dist, 1.18);
+    let scaleX = RULER_TICK_BASE_SCALE + (1 - RULER_TICK_BASE_SCALE) * wave;
+    let scaleY = 1 + 0.24 * wave;
+    let opacity = 0.58 + 0.42 * wave;
+    let tone: 0 | 1 | 2 = dist < 0.55 ? 2 : dist < 1.55 ? 1 : 0;
+
+    if (isActive) {
+      scaleX = Math.max(scaleX, 0.78);
+      scaleY = Math.max(scaleY, 1.16);
+      opacity = Math.max(opacity, 0.95);
+      tone = 2;
+    }
+
+    return {
+      scaleX: round3(scaleX),
+      scaleY: round3(scaleY),
+      opacity: round3(opacity),
+      tone,
+    };
+  }
+
+  if (isActive) {
+    return {
+      scaleX: RULER_TICK_ACTIVE_SCALE,
+      scaleY: 1.2,
+      opacity: 1,
+      tone: 2,
+    };
+  }
+
+  if (activeTickIndex >= 0 && Math.abs(tickIndex - activeTickIndex) === 1) {
+    return {
+      scaleX: 0.62,
+      scaleY: 1.05,
+      opacity: 0.8,
+      tone: 0,
+    };
+  }
+
+  return {
+    scaleX: RULER_TICK_BASE_SCALE,
+    scaleY: 1,
+    opacity: 0.68,
+    tone: 0,
+  };
+}
+
 /**
  * 超长会话刻度采样：保留首轮、末轮与当前活动轮，均匀抽取其余刻度，
  * 避免上百轮对话把刻度条撑出视口。完整轮次列表仍可在目录浮层里滚动查看。
