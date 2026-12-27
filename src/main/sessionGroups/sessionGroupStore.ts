@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { rename, writeFile } from "node:fs/promises";
-import { SESSION_GROUP_COLORS, SESSION_GROUP_COUNT_LIMIT, SESSION_GROUP_DIRS_MAX_KEYS, SESSION_GROUP_META_MAX_CHARS, SESSION_GROUP_NAME_MAX_CHARS, SESSION_GROUP_SESSION_LIMIT, type SaveSessionGroupInput, type SessionGroup, type SessionGroupColor } from "../../shared/types";
+import { SESSION_GROUP_COLORS, SESSION_GROUP_COUNT_LIMIT, SESSION_GROUP_DIRS_MAX_KEYS, SESSION_GROUP_META_MAX_CHARS, SESSION_GROUP_NAME_MAX_CHARS, SESSION_GROUP_SESSION_LIMIT, type SaveSessionGroupInput, type SessionGroup, type SessionGroupColor, type SessionGroupScope } from "../../shared/types";
 import { readRepairableJsonFile } from "../persistence/durableJsonStore";
 
 const STORE_VERSION = 1;
@@ -23,6 +23,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isSessionGroupColor(value: unknown): value is SessionGroupColor {
 	return typeof value === "string" && (SESSION_GROUP_COLORS as readonly string[]).includes(value);
+}
+
+function isSessionGroupScope(value: unknown): value is SessionGroupScope {
+	return value === "chat" || value === "project";
 }
 
 /** 字符串列表归一化：非字符串项丢弃、裁长度、去重、限量。 */
@@ -48,6 +52,7 @@ function normalizeGroup(raw: unknown, fallbackColor: SessionGroupColor): Session
 	const name = typeof raw.name === "string" ? raw.name.trim().slice(0, SESSION_GROUP_NAME_MAX_CHARS) : "";
 	if (!id || !name) return null;
 	const createdAt = typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) ? raw.createdAt : 0;
+	const scope = isSessionGroupScope(raw.scope) ? raw.scope : undefined;
 	return {
 		id,
 		name,
@@ -55,6 +60,7 @@ function normalizeGroup(raw: unknown, fallbackColor: SessionGroupColor): Session
 		createdAt,
 		sessionIds: normalizeStringList(raw.sessionIds, SESSION_GROUP_META_MAX_CHARS, SESSION_GROUP_SESSION_LIMIT),
 		dirs: normalizeStringList(raw.dirs, SESSION_GROUP_META_MAX_CHARS, SESSION_GROUP_DIRS_MAX_KEYS),
+		...(scope ? { scope } : {}),
 	};
 }
 
@@ -148,6 +154,9 @@ export class SessionGroupStore {
 		const id = typeof input.id === "string" && input.id.trim() ? input.id.trim().slice(0, SESSION_GROUP_META_MAX_CHARS) : randomUUID();
 		const name = (typeof input.name === "string" ? input.name.trim() : "").slice(0, SESSION_GROUP_NAME_MAX_CHARS);
 		if (!name) throw new Error("invalid-session-group");
+		const existing = this.state.groups.find((candidate) => candidate.id === id);
+		// 旧插件整组保存不带 scope：保留已有归属，不能被它抹掉；显式非法值不写入。
+		const scope = input.scope === undefined ? existing?.scope : isSessionGroupScope(input.scope) ? input.scope : undefined;
 		const group: SessionGroup = {
 			id,
 			name,
@@ -155,6 +164,7 @@ export class SessionGroupStore {
 			createdAt: typeof input.createdAt === "number" && Number.isFinite(input.createdAt) ? input.createdAt : Date.now(),
 			sessionIds: normalizeStringList(input.sessionIds, SESSION_GROUP_META_MAX_CHARS, SESSION_GROUP_SESSION_LIMIT),
 			dirs: normalizeStringList(input.dirs, SESSION_GROUP_META_MAX_CHARS, SESSION_GROUP_DIRS_MAX_KEYS),
+			...(scope ? { scope } : {}),
 		};
 		await this.mutate(() => {
 			if (this.state.groups.length >= SESSION_GROUP_COUNT_LIMIT && !this.state.groups.some((existing) => existing.id === id)) throw new Error("session-groups-full");

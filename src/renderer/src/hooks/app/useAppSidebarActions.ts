@@ -36,7 +36,7 @@ export interface AppSidebarActionsDeps {
 	/** 会话打开链路（选中 + Tab 登记）；侧栏 `open` 按导航模式决定 preview|permanent。 */
 	openSessionInTab: (projectId: string, sessionId: string, tabMode?: "preview" | "permanent") => Promise<string | undefined>;
 	refreshProjectSessions: (projectId: string, silent?: boolean) => Promise<unknown>;
-	createSessionDraftWithTab: (projectId?: string) => Promise<unknown>;
+	createSessionDraftWithTab: (projectId?: string) => Promise<SessionRecord | undefined>;
 	createAnonymousSessionWithTab: (projectId?: string) => Promise<unknown>;
 	upsertSession: (session: SessionRecord) => void;
 	setProxyDialogSessionId: (sessionId: string | null) => void;
@@ -181,9 +181,7 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 			},
 			beginDrag: chrome.beginDrag,
 			endDrag: chrome.endDrag,
-			createDraft: async (projectId) => {
-				await createSessionDraftWithTab(projectId);
-			},
+			createDraft: (projectId) => createSessionDraftWithTab(projectId),
 			// 侧边任务：建带标记的会话 + 打开抽屉面板。刻意不选会话、不登记主区 Tab——
 			// 侧边任务与主工作区互不打扰是这条链路的底线（面板自己按 sessionId 寻址）。
 			createSideTask: async (projectId, backend) => {

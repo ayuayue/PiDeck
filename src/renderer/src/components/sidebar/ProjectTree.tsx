@@ -29,7 +29,8 @@ import { displayProjectDirectoryName, isChatProject } from "../../rendererUtils"
 import { sessionRecordsAtom, sessionRuntimeUiByIdAtom } from "../../atoms/session-atoms";
 import { projectInventoryByIdAtom } from "../../atoms/project-atoms";
 import { useSessionGroups } from "../../hooks/sidebar/useSessionGroups";
-import { buildSessionGroupNodes, collectGroupedSessionIds } from "./sessionGroupsModel";
+import { hostPluginCatalogAtom } from "../../atoms/host-plugin-atoms";
+import { buildSessionGroupNodes, collectGroupedSessionIds, isSessionGroupsPluginEnabled } from "./sessionGroupsModel";
 import { countPendingAsksForSessions, findFirstPendingAskSessionId, hasPendingAskForSession } from "../../utils/askUi";
 import type { AskRequestEntry } from "../../utils/askUi";
 import { PendingAskBadge } from "./PendingAskBadge";
@@ -112,6 +113,8 @@ export function ProjectTree(props: {
 	const projectsById = useAtomValue(projectInventoryByIdAtom);
 	const sessionRecords = useAtomValue(sessionRecordsAtom);
 	const sessionGroups = useSessionGroups();
+	const sessionGroupsPluginEnabled = isSessionGroupsPluginEnabled(useAtomValue(hostPluginCatalogAtom).catalog);
+	const showEmptyGroupHeader = !props.simple && sessionGroupsPluginEnabled;
 	// 分组按栏目拆两份：聊天栏目只列 Chat 项目的会话，项目栏目只列工作区项目的会话。
 	// 活动栏目不挂分组——活动/最近会话本就是跨项目的实时视图，再叠一份分组只是重复。
 	// 隐藏判定用两份合并（= 全量会话集）：一个会话只会出现在它所属栏目的分组里。
@@ -492,13 +495,24 @@ export function ProjectTree(props: {
 	});
 
 	// 聊天栏目的分组区：只列内置 Chat 项目的会话（项目栏目的分组在 projectsSection 内）。
-	const chatGroupsSection = <SessionGroupsSection nodes={chatSessionGroupNodes} projectsById={projectsById} controller={props.controller} actions={props.actions} currentSessionId={props.currentSessionId} />;
+	const chatGroupsSection = (
+		<SessionGroupsSection nodes={chatSessionGroupNodes} projectsById={projectsById} controller={props.controller} actions={props.actions} currentSessionId={props.currentSessionId} currentProjectId={props.currentProjectId} scope="chat" showEmptyHeader={showEmptyGroupHeader && chatSessionGroupNodes.length === 0} />
+	);
 
 	const projectsSection = (
 		<section aria-label={t("app.sidebarProjects")} role="tree">
-			{/* 会话分组树（只读浏览，数据在宿主 store，写入方是分组插件页）：只列工作区项目的会话；
+			{/* 会话分组树（数据在宿主 store，侧栏与分组插件页共用读写）：只列工作区项目的会话；
 			   聊天栏目的分组在 chatSection 上方单独渲染。置于普通项目之上 */}
-			<SessionGroupsSection nodes={projectSessionGroupNodes} projectsById={projectsById} controller={props.controller} actions={props.actions} currentSessionId={props.currentSessionId} />
+			<SessionGroupsSection
+				nodes={projectSessionGroupNodes}
+				projectsById={projectsById}
+				controller={props.controller}
+				actions={props.actions}
+				currentSessionId={props.currentSessionId}
+				currentProjectId={props.currentProjectId}
+				scope="project"
+				showEmptyHeader={showEmptyGroupHeader && projectSessionGroupNodes.length === 0}
+			/>
 			{/* 分组标题栏：左侧「项目」标题，右侧 = 「+ 添加项目」+ 全部折叠/展开（高频操作外露）
             + 「⋯ 更多操作」。目录存在性重扫属于低频维护动作，收进菜单避免挤占窄侧栏。
             开启冻结时给这层纯逻辑包裹加 display:contents：它不生成盒子，里面的标题栏

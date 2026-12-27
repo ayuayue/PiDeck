@@ -1,26 +1,33 @@
 /**
- * 侧栏「分组」区：会话分组的两层列表（分组 → 会话），只读浏览。
+ * 侧栏「分组」区：会话分组的两层列表（分组 → 会话），支持：
+ * - 拖入：项目列表/最近会话/活动页的会话行拖到分组上加入该组（会话 id 引用，不动项目归属）；
+ * - 分组内「+」：选择所属项目后新建一个会话并直接加入本组；
+ * - 分组标题右侧的悬停「+」：新建分组（色标自动取下一个）。
  *
- * 数据在宿主 session-groups.json（userData/session-groups.json），写入方是会话分组插件页；
- * 取数与订阅由 useSessionGroups 统一提供，装配成节点放在 ProjectTree（同一份数据还要用于
- * 「项目列表里隐藏已入组会话」），本组件只负责渲染。
+ * 数据在宿主 session-groups.json，读写统一走 desktopApi.sessionGroups（写入前 list 取最新
+ * 快照，见 sessionGroupClient）；订阅与刷新由 useSessionGroups 提供，装配成节点放在 ProjectTree
+ * （同一份数据还要用于「项目列表里隐藏已入组会话」），本组件只负责渲染与交互。
  * 点击会话走侧栏同一条打开链路（选中 + 按设置登记 Tab）；右键复用项目树的会话菜单
- * （Agent 菜单 / 会话菜单同一判定，见 openSessionRowMenu）；增删改管理仍在插件页（v1 约定）。
- * 没有分组（插件未启用 / 全部失效 / 本栏目裁剪后没有会话）时整块不渲染：不留一个永远空着的区。
- * 渲染范围由调用方传入的 nodes 决定：聊天栏目只给 Chat 会话节点，项目栏目只给工作区会话节点
- * （见 sessionGroupsModel.buildSessionGroupNodes 的 scope），活动栏目不挂本区。
+ * （Agent 菜单 / 会话菜单同一判定，见 openSessionRowMenu）。
  */
-import { ChevronRight, Ellipsis } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, Ellipsis, Plus } from "lucide-react";
+import { useAtomValue } from "jotai";
+import { useState, type DragEvent } from "react";
 import type { Project, SessionGroupColor } from "../../../../shared/types";
+import { sessionRecordsAtom } from "../../atoms/session-atoms";
 import type { SidebarController } from "../../hooks/useSidebarController";
 import { useSessionActivityAt } from "../../hooks/sidebar/useSessionActivityClock";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { showNotice } from "../../utils/notice";
+import { SESSION_TAB_DRAG_MIME } from "../../utils/sessionSplitEdge";
 import { CollapseMotion } from "../motion/collapse-motion";
 import { Button } from "../ui-shadcn/button";
 import type { SidebarActions } from "./SidebarContent";
-import { projectDirectoryLabel, type SessionGroupNode } from "./sessionGroupsModel";
+import { SessionGroupCreateDialog } from "./SessionGroupCreateDialog";
+import { SessionGroupNewSessionDialog } from "./SessionGroupNewSessionDialog";
+import { addSessionToGroup } from "./sessionGroupClient";
+import { projectDirectoryLabel, type SessionGroupNode, type SessionGroupScope } from "./sessionGroupsModel";
 import { openSessionRowMenu } from "./sessionRowMenu";
 import { SidebarRowTime } from "./SidebarRowTime";
 import { SessionRuntimeStatusDot } from "./SidebarStatusDot";
@@ -57,14 +64,34 @@ function writeIdSet(key: string, ids: Set<string>): void {
 	}
 }
 
-/** 分组标题行：比会话行略低密度（无时间列、无更多按钮），只做折叠开关。 */
-const groupRowClass = "relative flex min-h-7 w-full cursor-pointer select-none items-center gap-1 rounded-lg border border-transparent px-2 py-0 text-left text-caption font-medium text-foreground transition-[background-color,border-color] duration-base hover:border-border-subtle hover:bg-bg-hover";
+/** 分组标题行：低密度，右侧留出悬停「+ 新建会话」按钮的位置。 */
+const groupRowClass = "relative flex min-h-7 w-full cursor-pointer select-none items-center gap-1 rounded-lg border border-transparent py-0 pr-7 pl-2 text-left text-caption font-medium text-foreground transition-[background-color,border-color] duration-base hover:border-border-subtle hover:bg-bg-hover";
 
-export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]; projectsById: Readonly<Record<string, Project>>; controller: SidebarController; actions: SidebarActions; currentSessionId?: string }) {
+function isSessionDrag(dataTransfer: DataTransfer | null): boolean {
+	if (!dataTransfer) return false;
+	return Array.from(dataTransfer.types).includes(SESSION_TAB_DRAG_MIME);
+}
+
+export function SessionGroupsSection(props: {
+	nodes: readonly SessionGroupNode[];
+	projectsById: Readonly<Record<string, Project>>;
+	controller: SidebarController;
+	actions: SidebarActions;
+	currentSessionId?: string;
+	currentProjectId?: string;
+	scope: SessionGroupScope;
+	/** 插件已启用但没有任何分组时，仍渲染标题行（带新建分组「+」入口）。 */
+	showEmptyHeader?: boolean;
+}) {
 	const [sectionCollapsed, setSectionCollapsed] = useState(() => readIdSet(SECTION_COLLAPSED_KEY).has("section"));
 	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => readIdSet(GROUP_COLLAPSED_KEY));
+	const [createOpen, setCreateOpen] = useState(false);
+	const [newSessionGroupId, setNewSessionGroupId] = useState<string | null>(null);
+	const [dropGroupId, setDropGroupId] = useState<string | null>(null);
 	const activityAt = useSessionActivityAt();
-	if (props.nodes.length === 0) return null;
+	const sessionRecords = useAtomValue(sessionRecordsAtom);
+	const newSessionNode = newSessionGroupId ? props.nodes.find((node) => node.group.id === newSessionGroupId) : undefined;
+	if (props.nodes.length === 0 && !props.showEmptyHeader) return null;
 
 	const toggleGroup = (groupId: string) => {
 		setCollapsedGroups((current) => {
@@ -76,26 +103,95 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 		});
 	};
 
+	const expandGroup = (groupId: string) => {
+		setCollapsedGroups((current) => {
+			if (!current.has(groupId)) return current;
+			const next = new Set(current);
+			next.delete(groupId);
+			writeIdSet(GROUP_COLLAPSED_KEY, next);
+			return next;
+		});
+	};
+
+	const onGroupDragOver = (event: DragEvent<HTMLDivElement>, groupId: string) => {
+		if (!isSessionDrag(event.dataTransfer)) return;
+		event.preventDefault();
+		event.dataTransfer.dropEffect = "move";
+		if (dropGroupId !== groupId) setDropGroupId(groupId);
+	};
+
+	const onGroupDragLeave = (event: DragEvent<HTMLDivElement>, groupId: string) => {
+		if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+		setDropGroupId((current) => (current === groupId ? null : current));
+	};
+
+	const onGroupDrop = (event: DragEvent<HTMLDivElement>, groupId: string, groupName: string) => {
+		if (!isSessionDrag(event.dataTransfer)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		setDropGroupId(null);
+		const sessionId = event.dataTransfer.getData(SESSION_TAB_DRAG_MIME) || event.dataTransfer.getData("text/plain");
+		if (!sessionId) return;
+		expandGroup(groupId);
+		const session = sessionRecords[sessionId];
+		const project = session ? props.projectsById[session.projectId] : undefined;
+		void addSessionToGroup(groupId, sessionId, session, project)
+			.then((result) => {
+				if (result.changed) showNotice(t("sidebar.sessionGroupSessionAdded", { name: result.groupName ?? groupName }), 2500);
+			})
+			.catch((error: unknown) => showNotice(t("sidebar.sessionGroupSaveFailed", { error: error instanceof Error ? error.message : String(error) }), 5000, "error"));
+	};
+
 	return (
-		<section aria-label={t("sidebar.sessionGroups")} className="mb-4">
+		<section aria-label={t("sidebar.sessionGroups")} className="group/section mb-4">
 			<div className="flex items-center justify-between px-1 pb-1">
 				<button type="button" className="flex min-w-0 items-center gap-1 text-caption font-medium text-muted-foreground" aria-expanded={!sectionCollapsed} onClick={() => setSectionCollapsed((value) => !value)}>
 					<ChevronRight size={12} className={cn("shrink-0 transition-transform duration-base ease-out-quint", !sectionCollapsed && "rotate-90")} aria-hidden="true" />
 					<span className="truncate">{t("sidebar.sessionGroups")}</span>
-					<span className="text-muted-foreground/70">{props.nodes.length}</span>
 				</button>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					className="pointer-events-none grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-fast group-hover/section:pointer-events-auto group-hover/section:opacity-100 group-focus-within/section:pointer-events-auto group-focus-within/section:opacity-100 focus-visible:opacity-100"
+					aria-label={t("sidebar.newSessionGroup")}
+					title={t("sidebar.newSessionGroup")}
+					onClick={() => {
+						setSectionCollapsed(false);
+						setCreateOpen(true);
+					}}
+				>
+					<Plus size={14} aria-hidden="true" />
+				</Button>
 			</div>
 			<CollapseMotion open={!sectionCollapsed} overflowVisibleWhenOpen contentClassName="space-y-1">
-				{props.nodes.map(({ group, total, projectCount, sessions }) => {
+				{props.nodes.map(({ group, projectCount, sessions }) => {
 					const collapsed = collapsedGroups.has(group.id);
+					const dropActive = dropGroupId === group.id;
 					return (
-						<div key={group.id}>
-							<button type="button" className={groupRowClass} aria-expanded={!collapsed} onClick={() => toggleGroup(group.id)}>
-								<ChevronRight size={12} className={cn("shrink-0 text-muted-foreground transition-transform duration-base ease-out-quint", !collapsed && "rotate-90")} aria-hidden="true" />
-								<span className="size-2 shrink-0 rounded-full" style={{ background: GROUP_COLOR_HEX[group.color] }} aria-hidden="true" />
-								<span className="min-w-0 flex-1 truncate">{group.name}</span>
-								<span className="shrink-0 text-muted-foreground/70">{total}</span>
-							</button>
+						<div key={group.id} className={cn("rounded-lg transition-colors", dropActive && "bg-bg-hover/70 ring-1 ring-primary/30")} onDragOver={(event) => onGroupDragOver(event, group.id)} onDragLeave={(event) => onGroupDragLeave(event, group.id)} onDrop={(event) => onGroupDrop(event, group.id, group.name)}>
+							<div className={ROW_CONTAINER_CLASS}>
+								<button type="button" className={groupRowClass} aria-expanded={!collapsed} onClick={() => toggleGroup(group.id)}>
+									<ChevronRight size={12} className={cn("shrink-0 text-muted-foreground transition-transform duration-base ease-out-quint", !collapsed && "rotate-90")} aria-hidden="true" />
+									<span className="size-2 shrink-0 rounded-full" style={{ background: GROUP_COLOR_HEX[group.color] }} aria-hidden="true" />
+									<span className="min-w-0 flex-1 truncate">{group.name}</span>
+								</button>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-xs"
+									className={ROW_MORE_ACTIONS_CLASS}
+									aria-label={t("sidebar.sessionGroupNewSession")}
+									title={t("sidebar.sessionGroupNewSession")}
+									onClick={(event) => {
+										event.stopPropagation();
+										expandGroup(group.id);
+										setNewSessionGroupId(group.id);
+									}}
+								>
+									<Plus size={14} aria-hidden="true" />
+								</Button>
+							</div>
 							{/* 组内会话行距必须小于组与组的 space-y-1；行本身 min-h-8 撑点击区。 */}
 							<CollapseMotion open={!collapsed} overflowVisibleWhenOpen contentClassName="ml-3 space-y-0 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong">
 								{sessions.length === 0 && <div className="px-2 py-1 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
@@ -145,6 +241,8 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 					);
 				})}
 			</CollapseMotion>
+			{createOpen ? <SessionGroupCreateDialog scope={props.scope} onClose={() => setCreateOpen(false)} /> : null}
+			{newSessionNode ? <SessionGroupNewSessionDialog group={newSessionNode.group} scope={props.scope} projectsById={props.projectsById} activeProjectId={props.currentProjectId} createDraft={props.actions.sessions.createDraft} onClose={() => setNewSessionGroupId(null)} /> : null}
 		</section>
 	);
 }

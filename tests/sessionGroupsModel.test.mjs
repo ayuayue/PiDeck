@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { buildSessionGroupNodes, collectGroupedSessionIds, isSessionGroupsPluginEnabled, projectDirectoryLabel, shouldHideGroupedSession } = loadTsCommonJs("src/renderer/src/components/sidebar/sessionGroupsModel.ts");
+const { buildSessionGroupNodes, collectGroupedSessionIds, isSessionGroupsPluginEnabled, projectDirectoryLabel, projectsInSessionGroupScope, shouldHideGroupedSession } = loadTsCommonJs("src/renderer/src/components/sidebar/sessionGroupsModel.ts");
 
 const RECORD = (id, projectId, updatedAt) => ({ id, projectId, title: id, updatedAt });
 const PROJECT = (id, name, path) => ({ id, name, path });
@@ -148,6 +148,43 @@ test("分组插件未启用时侧栏不展示分组的会话", () => {
 	assert.equal(isSessionGroupsPluginEnabled(catalog([plugin("billion-context", true)])), false);
 	// catalog 尚未加载（undefined）按关闭处理：fail-closed，避免插件关掉后旧分组先闪一下。
 	assert.equal(isSessionGroupsPluginEnabled(undefined), false);
+});
+
+test("新建的空分组保留在侧栏：有创建栏目归属时只出现在对应栏目，无归属时两栏都显示", () => {
+	const projects = { p1: PROJECT("p1", "P", "D:\\p"), pc: { ...PROJECT("pc", "Chat", "chat://"), kind: "chat" } };
+	const base = { id: "empty", name: "空组", color: "blue", createdAt: 1, sessionIds: [], dirs: [] };
+	// 旧数据/插件页创建：没有栏目归属，两个栏目都保留供添加会话。
+	for (const scope of ["chat", "project"]) {
+		const nodes = buildSessionGroupNodes([base], {}, projects, scope);
+		assert.deepEqual(
+			nodes.map((node) => node.group.id),
+			["empty"],
+		);
+		assert.equal(nodes[0].total, 0);
+	}
+	// 侧栏在项目栏目创建的空分组只进项目栏目，在聊天栏目创建的只进聊天栏目。
+	const projectGroup = { ...base, id: "empty-project", scope: "project" };
+	const chatGroup = { ...base, id: "empty-chat", scope: "chat" };
+	assert.deepEqual(
+		buildSessionGroupNodes([projectGroup, chatGroup], {}, projects, "project").map((node) => node.group.id),
+		["empty-project"],
+	);
+	assert.deepEqual(
+		buildSessionGroupNodes([projectGroup, chatGroup], {}, projects, "chat").map((node) => node.group.id),
+		["empty-chat"],
+	);
+	// 不传 scope（简洁壳/全量调用）仍保留全部。
+	assert.equal(buildSessionGroupNodes([projectGroup, chatGroup], {}, projects).length, 2);
+});
+
+test("projectsInSessionGroupScope：项目栏目列工作区项目、聊天栏目只列 Chat，按名称排序", () => {
+	const projects = {
+		b: PROJECT("b", "Beta", "D:\\b"),
+		chat: { ...PROJECT("chat", "Chat", "chat://"), kind: "chat" },
+		a: PROJECT("a", "Alpha", "D:\\a"),
+	};
+	assert.deepEqual([...projectsInSessionGroupScope(projects, "project").map((project) => project.id)], ["a", "b"]);
+	assert.deepEqual([...projectsInSessionGroupScope(projects, "chat").map((project) => project.id)], ["chat"]);
 });
 
 test("projectDirectoryLabel：远端项目给远端路径", () => {

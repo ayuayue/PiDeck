@@ -57,6 +57,29 @@ test("save 已知 id 按位替换（保持显示顺序），未知 id 追加到�
 	assert.deepEqual(groups[0].sessionIds, ["s9"]);
 });
 
+test("scope：新建保存栏目归属；整组保存省略 scope 时保留原值，显式非法值不写入", async () => {
+	const { storePath } = await makeRoot();
+	const store = new SessionGroupStore(storePath);
+	await store.load();
+	await store.save(GROUP({ id: "chat-group", name: "聊天组", scope: "chat" }));
+	let groups = plain(await store.list());
+	assert.equal(groups[0].scope, "chat");
+	// 旧插件不带 scope 的整组保存（改名/换色）：已有归属不能被抹掉。
+	await store.save(GROUP({ id: "chat-group", name: "改名", color: "red" }));
+	groups = plain(await store.list());
+	assert.equal(groups[0].scope, "chat");
+	assert.equal(groups[0].name, "改名");
+	// 非法值不落盘。
+	await store.save(GROUP({ id: "chat-group", name: "改名", scope: "bogus" }));
+	groups = plain(await store.list());
+	assert.equal(groups[0].scope, undefined);
+	// 重启读盘仍保留合法 scope。
+	await store.save(GROUP({ id: "proj-group", name: "项目组", scope: "project" }));
+	const reloaded = new SessionGroupStore(storePath);
+	await reloaded.load();
+	assert.equal(plain(await reloaded.list()).find((group) => group.id === "proj-group").scope, "project");
+});
+
 test("delete / reorder：未知 id 容错，未列出的组按原序追加", async () => {
 	const { storePath } = await makeRoot();
 	const store = new SessionGroupStore(storePath);

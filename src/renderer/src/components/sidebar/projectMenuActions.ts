@@ -12,7 +12,7 @@ type ProjectMenuHost = {
 		openWithEditor: (project: Project) => void;
 	};
 	sessions: {
-		createDraft: (projectId: string) => Promise<void> | void;
+		createDraft: (projectId: string) => Promise<unknown> | void;
 		createAnonymous: (projectId: string) => Promise<void> | void;
 	};
 	closeMenu: () => void;

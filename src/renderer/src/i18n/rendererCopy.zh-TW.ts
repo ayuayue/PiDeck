@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 472233547cbb60bff42ee80d50d870409bec926e4e6e7729badf0e5064514463（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: f22895059bdcb3be581b2ba185a9f583a9a97730076fd94b49f58715177df61d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -491,6 +491,23 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sidebar.moreActions": "更多操作",
 	"sidebar.sessionGroups": "分組",
 	"sidebar.sessionGroupsEmpty": "組內沒有可用會話",
+	"sidebar.newSessionGroup": "新建分組",
+	"sidebar.sessionGroupCreateDesc": "輸入名稱建立空分組，再到分組裡新增會話或直接拖入會話。",
+	"sidebar.sessionGroupNameLabel": "分組名稱",
+	"sidebar.sessionGroupNamePlaceholder": "輸入分組名稱",
+	"sidebar.sessionGroupCreateConfirm": "建立",
+	"sidebar.sessionGroupCreated": "已建立分組「{name}」",
+	"sidebar.sessionGroupCreateFailed": "建立分組失敗：{error}",
+	"sidebar.sessionGroupNewSession": "新建會話",
+	"sidebar.sessionGroupNewSessionTitle": "在「{name}」中新建會話",
+	"sidebar.sessionGroupNewSessionDesc": "選擇新會話所屬的專案。會話建立後會直接加入這個分組；一個會話只歸屬於一個專案。",
+	"sidebar.sessionGroupNewSessionCurrent": "當前專案",
+	"sidebar.sessionGroupNewSessionNoProjects": "沒有可用的專案",
+	"sidebar.sessionGroupNewSessionCreateEmpty": "未能建立會話",
+	"sidebar.sessionGroupNewSessionFailed": "新建會話失敗：{error}",
+	"sidebar.sessionGroupSessionCreated": "已在分組「{name}」中新建會話",
+	"sidebar.sessionGroupSaveFailed": "儲存分組失敗：{error}",
+	"sidebar.sessionGroupSessionAdded": "已加入分組「{name}」",
 	"sidebar.sessionsOnlyInGroups": "會話都在分組裡",
 	"sidebar.childGroupLinked": "關聯會話",
 	"sidebar.childGroupAgents": "子智慧體",

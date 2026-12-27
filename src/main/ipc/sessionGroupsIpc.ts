@@ -1,7 +1,7 @@
 /**
  * 会话分组 IPC：只做边界适配（入参校验 / 日志），业务在 SessionGroupStore。
  *
- * 侧栏是只读消费方（v1），写入方是宿主插件页（sessionGroups.manage）；两条写路径
+ * 侧栏（桌面 IPC）与宿主插件页（sessionGroups.manage）都是写入方，两条写路径
  * 都收口到同一个 store，store.onChanged 由装配层转成 session-groups:changed 广播。
  */
 import { ipcMain } from "electron";
@@ -23,6 +23,7 @@ function parseSaveInput(value: unknown): SaveSessionGroupInput {
 	if (raw.id !== undefined && (typeof raw.id !== "string" || raw.id.length > 200)) throw new Error("invalid-session-group");
 	if (raw.sessionIds !== undefined && (!Array.isArray(raw.sessionIds) || raw.sessionIds.length > 30_000)) throw new Error("invalid-session-group");
 	if (raw.dirs !== undefined && (!Array.isArray(raw.dirs) || raw.dirs.length > 1_000)) throw new Error("invalid-session-group");
+	if (raw.scope !== undefined && raw.scope !== "chat" && raw.scope !== "project") throw new Error("invalid-session-group");
 	return raw as unknown as SaveSessionGroupInput;
 }
 

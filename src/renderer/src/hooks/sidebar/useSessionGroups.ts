@@ -7,6 +7,8 @@ import { isSessionGroupsPluginEnabled } from "../../components/sidebar/sessionGr
 
 /**
  * 分组数据（宿主 store）：分组插件启用时取数并订阅 onChanged，停用/未安装返回空数组。
+ * 侧栏的写入（新建分组、新建会话入组、拖入会话）统一由 sessionGroupClient 在最新 list 上落盘，
+ * store 广播 onChanged 后这里自动刷新。
  *
  * 侧栏分组树与「项目列表去重」共用这一份数据：两处各自拉取会出现插件页保存后
  * 「分组里已出现、项目列表里还没消失」的短暂不一致。

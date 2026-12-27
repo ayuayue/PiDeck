@@ -94,7 +94,8 @@ export type SidebarActions = {
 		/** 侧栏会话开始拖拽（与 Tab 栏共用 MIME，可拖到聊天区边缘分屏） */
 		beginDrag?: (sessionId: string) => void;
 		endDrag?: () => void;
-		createDraft: (projectId: string) => Promise<void>;
+		/** 在指定项目新建草稿会话；返回新会话记录供调用方（如分组新建会话）继续引用。 */
+		createDraft: (projectId: string) => Promise<SessionRecord | undefined>;
 		/** 新建侧边任务：在该会话所属项目建一条带标记的会话，由右侧抽屉「侧边任务」面板承载。 */
 		createSideTask: (projectId: string, backend?: AgentBackend) => Promise<void>;
 		createAnonymous: (projectId: string) => Promise<void>;

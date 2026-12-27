@@ -10,7 +10,7 @@ import type { AnswerLinkedSessionProposalInput, AnswerLinkedSessionProposalResul
 import type { SessionGroup } from "../../shared/types/sessionGroups";
 
 export const sessionGroupsApi = {
-	// ── 会话分组（userData/session-groups.json）：侧栏只读消费，写入方是插件页 ──
+	// ── 会话分组（userData/session-groups.json）：侧栏与插件页共用同一份宿主数据 ──
 	sessionGroups: {
 		list: () => ipcRenderer.invoke(ipcChannels.sessionGroupsList) as Promise<SessionGroup[]>,
 		save: (input: unknown) => ipcRenderer.invoke(ipcChannels.sessionGroupsSave, input) as Promise<SessionGroup[]>,

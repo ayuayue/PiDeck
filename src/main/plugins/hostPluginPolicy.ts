@@ -100,6 +100,7 @@ export function parsePluginRequest(value: unknown): HostPluginRequest {
 		if (raw.createdAt !== undefined && (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt))) throw new Error("invalid-request");
 		if (raw.sessionIds !== undefined && (!Array.isArray(raw.sessionIds) || raw.sessionIds.length > 30_000 || raw.sessionIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 200))) throw new Error("invalid-request");
 		if (raw.dirs !== undefined && (!Array.isArray(raw.dirs) || raw.dirs.length > 1_000 || raw.dirs.some((key) => typeof key !== "string" || key.length < 1 || key.length > 200))) throw new Error("invalid-request");
+		if (raw.scope !== undefined && raw.scope !== "chat" && raw.scope !== "project") throw new Error("invalid-request");
 		return { method: value.method, group: raw as unknown as SaveSessionGroupInput };
 	}
 	if (value.method === "sessionGroups.delete") {
