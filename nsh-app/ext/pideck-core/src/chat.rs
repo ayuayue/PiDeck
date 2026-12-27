@@ -1273,6 +1273,117 @@ fn spawn_engine(
     Ok(engine)
 }
 
+/// 轻量无会话探测 pi：获取权威可用模型列表与默认模型/思考档位。
+/// 不使用 `RUNTIMES` 锁，也不落盘会话文件，可由后台线程安全调用。
+pub(crate) fn probe_catalog() -> Result<Value, String> {
+    let cli = locate_pi()?;
+    let mut cmd = Command::new(&cli.program);
+    cmd.args(&cli.prefix)
+        .args([
+            "--mode",
+            "rpc",
+            "--no-session",
+            "--no-skills",
+            "--no-tools",
+            "--no-themes",
+            "--offline",
+        ])
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .env("PI_OFFLINE", "1")
+        .env("NO_COLOR", "1");
+    configure_hidden(&mut cmd);
+
+    let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi 探测模型：{e}"))?;
+    let mut stdin = child.stdin.take().ok_or_else(|| "无法连接探测进程 stdin".to_owned())?;
+    let stdout = child.stdout.take().ok_or_else(|| "无法连接探测进程 stdout".to_owned())?;
+
+    let (tx, rx) = mpsc::channel::<Value>();
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines() {
+            let Ok(line) = line else { break };
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                if val.get("type").and_then(Value::as_str) == Some("response") {
+                    if tx.send(val).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let write_req = |stdin: &mut ChildStdin, payload: &Value| -> Result<(), String> {
+        let mut line = serde_json::to_string(payload).map_err(|e| format!("序列化探测请求失败：{e}"))?;
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).map_err(|e| format!("写入探测 stdin 失败：{e}"))?;
+        stdin.flush().map_err(|e| format!("刷新探测 stdin 失败：{e}"))?;
+        Ok(())
+    };
+
+    let _ = write_req(&mut stdin, &json!({ "id": "probe-state", "type": "get_state" }));
+    let _ = write_req(&mut stdin, &json!({ "id": "probe-models", "type": "get_available_models" }));
+    drop(stdin);
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut state_data: Option<Value> = None;
+    let mut models_data: Option<Value> = None;
+    while (state_data.is_none() || models_data.is_none()) && Instant::now() < deadline {
+        let remain = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(remain.min(Duration::from_secs(5))) {
+            Ok(resp) => match resp.get("id").and_then(Value::as_str) {
+                Some("probe-state") => {
+                    if resp.get("success").and_then(Value::as_bool) != Some(false) {
+                        state_data = resp.get("data").cloned();
+                    } else {
+                        state_data = Some(Value::Null);
+                    }
+                }
+                Some("probe-models") => {
+                    if resp.get("success").and_then(Value::as_bool) != Some(false) {
+                        models_data = resp.get("data").cloned();
+                    } else {
+                        models_data = Some(Value::Null);
+                    }
+                }
+                _ => {}
+            },
+            Err(_) => break,
+        }
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+
+    let models: Vec<Value> = models_data
+        .as_ref()
+        .and_then(|d| d.get("models"))
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|m| normalize_model(Some(m))).collect())
+        .unwrap_or_default();
+    let default_model = state_data.as_ref().and_then(|d| normalize_model(d.get("model")));
+    let default_thinking = state_data
+        .as_ref()
+        .and_then(|d| d.get("thinkingLevel"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+
+    if models.is_empty() && default_model.is_none() {
+        return Err("pi 未返回模型目录".to_owned());
+    }
+    Ok(json!({
+        "models": models,
+        "defaultModel": default_model,
+        "defaultThinkingLevel": default_thinking,
+    }))
+}
+
 fn normalize_model(value: Option<&Value>) -> Option<Value> {
     let model = value?;
     if !model.is_object() {

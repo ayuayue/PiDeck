@@ -6,6 +6,7 @@
 use nsh_core::prelude::*;
 
 mod acp;
+mod catalog;
 mod chat;
 mod export;
 mod files;

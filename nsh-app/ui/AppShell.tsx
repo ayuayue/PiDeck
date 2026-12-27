@@ -22,7 +22,7 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { CONTROL, DARK, EASE_OUT, FONT_MONO, FONT_SANS, LIGHT, RADIUS } from "./theme";
+import { BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_MONO, FONT_SANS, LIGHT, PARCHMENT, RADIUS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd, tip } from "./widgets";
 
@@ -377,8 +377,22 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
 export function AppShell(props: { wb: Workbench }) {
   return (
     <If
-      when={props.wb.scheme() === "dark"}
-      else={<ShellBody wb={props.wb} p={LIGHT} scheme="light" />}
+      when={props.wb.theme() === "dark"}
+      else={
+        <If
+          when={props.wb.theme() === "parchment"}
+          else={
+            <If
+              when={props.wb.theme() === "light"}
+              else={<ShellBody wb={props.wb} p={BRIGHT_WHITE} scheme="light" />}
+            >
+              {() => <ShellBody wb={props.wb} p={LIGHT} scheme="light" />}
+            </If>
+          }
+        >
+          {() => <ShellBody wb={props.wb} p={PARCHMENT} scheme="light" />}
+        </If>
+      }
     >
       {() => <ShellBody wb={props.wb} p={DARK} scheme="dark" />}
     </If>

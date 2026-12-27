@@ -1,5 +1,5 @@
 import { Icon as NshIcon } from "nsh-icon";
-import { DARK, LIGHT, type Palette } from "./theme";
+import { BRIGHT_WHITE, DARK, LIGHT, PARCHMENT, type Palette } from "./theme";
 
 /**
  * NSH 图标继承文字颜色，颜色只能由 class 决定。
@@ -15,6 +15,7 @@ const FIELD_CLASS: [keyof Palette, string][] = [
   ["danger", "text-destructive"],
   ["success", "text-success"],
   ["warning", "text-warning"],
+  ["statusRunning", "text-warning"],
   ["info", "text-info"],
   ["thinking", "text-thinking"],
   ["brand", "text-brand"],
@@ -24,7 +25,7 @@ const FIELD_CLASS: [keyof Palette, string][] = [
 ];
 
 const COLOR_CLASS: Record<string, string> = {};
-for (const palette of [LIGHT, DARK]) {
+for (const palette of [BRIGHT_WHITE, LIGHT, PARCHMENT, DARK]) {
   for (const [field, cls] of FIELD_CLASS) {
     COLOR_CLASS[String(palette[field]).toLowerCase()] = cls;
   }

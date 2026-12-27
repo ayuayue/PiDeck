@@ -393,18 +393,22 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   backgroundColor: p.ash,
                 }}
               >
-                <Dot
-                  color={preparing() ? p.info : error() ? p.danger : p.success}
-                  size={6}
-                  pulse={preparing()}
-                />
+                <If when={wb.activeViewIndicator() !== "none"}>
+                  {() => {
+                    const st = wb.activeViewIndicator();
+                    const color = st === "running" ? p.statusRunning : st === "failed" ? p.danger : p.info;
+                    return <Dot color={color} size={6} pulse={st === "running"} />;
+                  }}
+                </If>
                 <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: error() && !preparing() ? p.danger : p.slate, fontFamily: FONT_SANS }}>
                   {project() ? `${project()?.name} · ` : ""}
                   {preparing()
                     ? "正在准备会话运行时…"
                     : error()
                       ? `${backendLabel()} 启动失败`
-                      : `${backendLabel()} 就绪，可读写文件、执行命令`}
+                      : wb.activeViewIndicator() === "completed"
+                        ? `${backendLabel()} 已就绪`
+                        : `输入消息后启动 ${backendLabel()}`}
                 </Text>
               </View>
 

@@ -2,7 +2,7 @@
 //!
 //! 包含全局偏好、ACP 工具登记与预设目录。所有写操作走 NSH 状态目录。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -67,6 +67,9 @@ pub struct SettingsFile {
     pub kimi_work_share_root: String,
     #[serde(default)]
     pub custom_pi_session_dir: String,
+    /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ dark（暗色）。
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 fn default_version() -> u32 {
@@ -77,6 +80,19 @@ fn default_backend() -> String {
 }
 fn default_true() -> bool {
     true
+}
+fn default_theme() -> String {
+    "bright-white".to_owned()
+}
+
+pub fn normalize_theme(raw: &str) -> &'static str {
+    match raw.trim() {
+        "bright-white" => "bright-white",
+        "light" => "light",
+        "parchment" => "parchment",
+        "dark" => "dark",
+        _ => "bright-white",
+    }
 }
 
 impl Default for SettingsFile {
@@ -89,6 +105,7 @@ impl Default for SettingsFile {
             acp_tools: Vec::new(),
             kimi_work_share_root: String::new(),
             custom_pi_session_dir: String::new(),
+            theme: default_theme(),
         }
     }
 }
@@ -107,6 +124,7 @@ pub fn load(state_dir: &Path) -> SettingsFile {
                 // 默认不强行选中；只做字段合法性收敛。
             }
             settings.version = 1;
+            settings.theme = normalize_theme(&settings.theme).to_owned();
             settings
         })
         .unwrap_or_default()
@@ -483,8 +501,40 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     if let Some(dir) = payload.get("customPiSessionDir").and_then(Value::as_str) {
         settings.custom_pi_session_dir = dir.trim().to_owned();
     }
+    if let Some(theme) = payload.get("theme").and_then(Value::as_str) {
+        let trimmed = theme.trim();
+        if !matches!(trimmed, "bright-white" | "light" | "parchment" | "dark") {
+            return Err("未知主题标识".to_owned());
+        }
+        settings.theme = trimmed.to_owned();
+    }
     save(state_dir, &settings)?;
     Ok(json!({ "ok": true, "settings": settings }))
+}
+
+/// 从旧版 PiDeck `settings.json` 读取 `acpTools` 的 id -> 显示名映射（只读），用于展示旧版 ACP 会话工具名。
+pub fn legacy_acp_tool_names(legacy_root: &Path) -> HashMap<String, String> {
+    let path = legacy_root.join("settings.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return HashMap::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return HashMap::new();
+    };
+    let Some(items) = value.get("acpTools").and_then(Value::as_array) else {
+        return HashMap::new();
+    };
+    let mut map = HashMap::new();
+    for item in items {
+        let Some(id) = item.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(name) = item.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        map.insert(id.to_owned(), name.to_owned());
+    }
+    map
 }
 
 pub fn tools_payload(state_dir: &Path) -> Value {
@@ -523,6 +573,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "acpEnabled": settings.acp_enabled,
             "kimiWorkShareRoot": settings.kimi_work_share_root,
             "customPiSessionDir": settings.custom_pi_session_dir,
+            "theme": settings.theme,
             "acpToolCount": settings.acp_tools.len(),
         },
         "paths": {

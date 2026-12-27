@@ -27,7 +27,7 @@ import {
 } from "nsh-icon-lucide";
 import type { FileEntry, GitFile } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, tailPath } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, tailPath, themeOption } from "./theme";
 import type { DrawerTab, Workbench } from "./workbench";
 import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
 
@@ -1531,7 +1531,7 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
           <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="应用" value={wb.info()?.name ? `${wb.info()?.name} ${wb.info()?.version ?? ""}` : "PiDeck"} />
             <InfoRow p={p} label="外壳" value="NSH（Native Shell）· Ink Workbench" />
-            <InfoRow p={p} label="主题" value={wb.scheme() === "dark" ? "深色" : "浅色"} />
+            <InfoRow p={p} label="主题" value={themeOption(wb.theme()).label} />
             <InfoRow p={p} label="数据目录" value={wb.info()?.dataDir ?? ""} mono />
           </View>
         </View>

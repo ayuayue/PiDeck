@@ -48,6 +48,9 @@ function setup(overrides: Partial<PideckApi> = {}) {
     wb.selectSession(id);
     await Promise.resolve();
     await Promise.resolve();
+    wb.warmupEngine();
+    await Promise.resolve();
+    await Promise.resolve();
     expect(wb.chat.sessionFile()).toBe(`${id}.jsonl`);
   }
   return { wb, select };
@@ -174,7 +177,11 @@ test("首轮未收录时新建会话使用独立运行时，旧轮询不能回�
   });
   try {
     await wb.startNewSession();
+    expect(opens).toBe(0);
     wb.draft.set("第一轮");
+    wb.warmupEngine();
+    await Promise.resolve();
+    await Promise.resolve();
     await wb.startNewSessionFor("p");
     expect(opens).toBe(1);
     expect(wb.draft()).toBe("第一轮");
@@ -185,7 +192,7 @@ test("首轮未收录时新建会话使用独立运行时，旧轮询不能回�
     await wb.send();
     wb.draft.set("旧草稿");
     await wb.startNewSession();
-    expect(wb.chat.runtimeId()).toBe(2);
+    expect(wb.chat.runtimeId()).toBe(null);
     await poll.deliver({ cursor: 1, events: [{ kind: "text_delta", delta: "旧响应" }] });
     expect(wb.timeline()).toEqual([]);
     expect(wb.queued()).toEqual([]);
@@ -193,6 +200,7 @@ test("首轮未收录时新建会话使用独立运行时，旧轮询不能回�
     expect(wb.busy()).toBe(false);
     wb.draft.set("第二轮");
     await wb.send();
+    expect(wb.chat.runtimeId()).toBe(2);
     expect(sent).toEqual([1, 2]);
     wb.sessions.set([session("live-1")]);
     wb.selectSession("live-1");

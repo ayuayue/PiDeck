@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::acp;
+use crate::catalog;
 use crate::chat;
 use crate::export;
 use crate::files as file_ops;
@@ -39,7 +40,7 @@ fn current_chat_backend() -> String {
 }
 
 const DEFAULT_SESSION_LIMIT: usize = 200;
-const MAX_SESSION_LIMIT: usize = 1000;
+const MAX_SESSION_LIMIT: usize = 2000;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -209,13 +210,18 @@ fn attach_acp_archives(root: &Path, sessions: &mut [SessionView]) {
 }
 
 fn collect_jsonl_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 2 {
+    // 支持深层子代理会话目录（如 `<session>/<subId>/run-0/session.jsonl`），跳过归档与临时产物目录。
+    if depth > 5 {
         return;
     }
     let Ok(read) = std::fs::read_dir(dir) else { return };
     for entry in read.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if matches!(name.as_str(), ".trash" | ".pideck-archive" | "subagent-artifacts" | "node_modules") {
+                continue;
+            }
             collect_jsonl_files(&path, out, depth + 1);
         } else if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
             out.push(path);
@@ -223,26 +229,35 @@ fn collect_jsonl_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     }
 }
 
-fn count_pi_session_files(project_path: &str) -> usize {
+fn collect_project_pi_files(project_path: &str) -> Vec<PathBuf> {
     if project_path.trim().is_empty() {
-        return 0;
+        return Vec::new();
     }
-    let sessions_root = pi_sessions_dir();
-    let Ok(read) = std::fs::read_dir(&sessions_root) else {
-        return 0;
-    };
-    let expected = session_dir_name_for_path(project_path).to_lowercase();
     let mut files = Vec::new();
-    for entry in read.flatten() {
-        if !entry.path().is_dir() {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name == expected {
-            collect_jsonl_files(&entry.path(), &mut files, 0);
+    let sessions_root = pi_sessions_dir();
+    if let Ok(read) = std::fs::read_dir(&sessions_root) {
+        let expected = session_dir_name_for_path(project_path).to_lowercase();
+        for entry in read.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if name == expected {
+                collect_jsonl_files(&path, &mut files, 0);
+            }
         }
     }
-    files.len()
+    // 同时扫描项目内置 `.pi/sessions/`（Electron PiDeck 项目级会话与子代理常用落点）。
+    let local_sessions = Path::new(project_path).join(".pi").join("sessions");
+    if local_sessions.is_dir() {
+        collect_jsonl_files(&local_sessions, &mut files, 0);
+    }
+    files
+}
+
+fn count_pi_session_files(project_path: &str) -> usize {
+    collect_project_pi_files(project_path).len()
 }
 
 fn content_to_text(content: &Value) -> String {
@@ -297,6 +312,14 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
                 .and_then(|s| s.to_str())
                 .and_then(|stem| stem.rsplit_once('_').map(|(_, id)| id.to_owned()))
         })?;
+    let parent_session_path = header
+        .get("parentSession")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
+    let header_is_subagent = !parent_session_path.is_empty()
+        || header.get("origin").and_then(Value::as_str) == Some("subagent");
     let mut title = String::new();
     let mut session_name = String::new();
     let mut provider = String::new();
@@ -356,33 +379,19 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
         acp_tool_id: String::new(),
         acp_resumable: false,
         pinned: false,
+        parent_session_path,
+        parent_session_id: String::new(),
+        is_subagent: header_is_subagent,
     })
 }
 
 fn scan_project_sessions(project_id: &str, project_path: &str, known_paths: &HashSet<String>) -> Vec<SessionView> {
-    if project_path.trim().is_empty() {
-        return Vec::new();
-    }
-    let sessions_root = pi_sessions_dir();
-    let Ok(read) = std::fs::read_dir(&sessions_root) else {
-        return Vec::new();
-    };
-    let expected = session_dir_name_for_path(project_path).to_lowercase();
-    let mut files: Vec<PathBuf> = Vec::new();
-    for entry in read.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name == expected {
-            collect_jsonl_files(&path, &mut files, 0);
-        }
-    }
+    let files = collect_project_pi_files(project_path);
     let mut found = Vec::new();
+    let mut local_seen: HashSet<String> = HashSet::new();
     for file in files {
         let key = normalize_path_key(&file.to_string_lossy());
-        if known_paths.contains(&key) {
+        if known_paths.contains(&key) || !local_seen.insert(key) {
             continue;
         }
         if let Some(view) = read_scanned_session(&file, project_id) {
@@ -477,11 +486,53 @@ fn collect_sessions(
     let ws = workspace::load(state_dir);
     let entries = visible_entries(root, &ws)?;
     let hidden: HashSet<&str> = ws.hidden_project_ids.iter().map(String::as_str).collect();
+    let visible_ids: HashSet<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+    let mut path_to_project: HashMap<String, String> = HashMap::new();
+    for entry in &entries {
+        if !entry.path.trim().is_empty() {
+            path_to_project.insert(normalize_path_key(&entry.path), entry.id.clone());
+        }
+    }
+    let mut acp_tool_names = settings::legacy_acp_tool_names(root);
+    let nsh_settings = settings::load(state_dir);
+    for tool in &nsh_settings.acp_tools {
+        acp_tool_names.insert(tool.id.clone(), tool.name.clone());
+    }
+
     let mut sessions: Vec<SessionView> = load_sessions(root)?
         .into_iter()
-        .map(RawSession::into_view)
-        .filter(|session| project_filter.is_none_or(|id| session.project_id == id))
-        .filter(|session| !hidden.contains(session.project_id.as_str()))
+        .filter_map(|raw| {
+            let acp_cwd = raw
+                .acp_origin
+                .as_ref()
+                .and_then(|o| o.cwd.clone())
+                .unwrap_or_default();
+            let mut view = raw.into_view();
+            // 若旧版会话所属 projectId 不在可见项目里，尝试按 ACP origin cwd 匹配到当前工作区项目。
+            if (!visible_ids.contains(view.project_id.as_str()) || view.project_id.is_empty())
+                && !acp_cwd.trim().is_empty()
+            {
+                if let Some(mapped) = path_to_project.get(&normalize_path_key(&acp_cwd)) {
+                    view.project_id = mapped.clone();
+                }
+            }
+            if hidden.contains(view.project_id.as_str()) {
+                return None;
+            }
+            if let Some(filter) = project_filter {
+                if view.project_id != filter {
+                    return None;
+                }
+            }
+            if view.backend == "acp" && !view.acp_tool_id.is_empty() {
+                if let Some(name) = acp_tool_names.get(&view.acp_tool_id) {
+                    if view.provider.is_empty() || view.provider.eq_ignore_ascii_case("acp") {
+                        view.provider = name.clone();
+                    }
+                }
+            }
+            Some(view)
+        })
         .collect();
 
     let known_paths: HashSet<String> = sessions
@@ -526,6 +577,9 @@ fn collect_sessions(
             acp_tool_id: String::new(),
             acp_resumable: false,
             pinned: false,
+            parent_session_path: String::new(),
+            parent_session_id: String::new(),
+            is_subagent: false,
         });
     }
 
@@ -556,6 +610,9 @@ fn collect_sessions(
             acp_tool_id: meta.tool_id,
             acp_resumable: true,
             pinned: false,
+            parent_session_path: String::new(),
+            parent_session_id: String::new(),
+            is_subagent: false,
         });
     }
 
@@ -574,6 +631,39 @@ fn collect_sessions(
     } else {
         sessions.retain(|session| !archived.contains(session.id.as_str()));
     }
+
+    // 解析子代理的父会话 ID（支持 pi parentSessionPath 与 Codex threadId）。
+    let mut id_by_path: HashMap<String, String> = HashMap::new();
+    let mut id_by_acp: HashMap<String, String> = HashMap::new();
+    let mut existing_ids: HashSet<String> = HashSet::new();
+    for session in &sessions {
+        existing_ids.insert(session.id.clone());
+        if !session.file_path.is_empty() {
+            id_by_path.insert(normalize_path_key(&session.file_path), session.id.clone());
+        }
+        if !session.acp_session_id.is_empty() {
+            id_by_acp.insert(session.acp_session_id.clone(), session.id.clone());
+        }
+    }
+    for session in &mut sessions {
+        if !session.parent_session_path.is_empty() {
+            if let Some(parent_id) = id_by_path.get(&normalize_path_key(&session.parent_session_path)) {
+                if parent_id != &session.id {
+                    session.parent_session_id = parent_id.clone();
+                    session.is_subagent = true;
+                }
+            }
+        } else if !session.parent_session_id.is_empty() {
+            if let Some(mapped) = id_by_acp.get(&session.parent_session_id) {
+                if mapped != &session.id {
+                    session.parent_session_id = mapped.clone();
+                }
+            } else if !existing_ids.contains(&session.parent_session_id) {
+                session.parent_session_id.clear();
+            }
+        }
+    }
+
     sessions.sort_by(|a, b| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal));
     Ok(sessions)
 }
@@ -630,6 +720,8 @@ fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result
         "chatProjectId": chat_project_id,
         "pinnedSessions": ws.pinned_sessions,
         "device": ws.device,
+        "lastSelectedProjectId": ws.last_selected_project_id,
+        "expandedProjectIds": ws.expanded_project_ids,
         "stateFile": workspace::state_file(state_dir).to_string_lossy(),
     }))
 }
@@ -1046,6 +1138,17 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             workspace::delete_group(state_dir, id)?;
             Ok(json!({ "ok": true }).to_string())
         }
+        "workspace.sidebarState" => {
+            let selected = payload.get("selectedProjectId").map(|v| v.as_str());
+            let expanded: Option<Vec<String>> = payload
+                .get("expandedProjectIds")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+            workspace::set_sidebar_state(state_dir, selected, expanded.as_deref())?;
+            Ok(json!({ "ok": true }).to_string())
+        }
+        "models.catalog" => Ok(catalog::catalog(state_dir).to_string()),
+        "models.sync" => Ok(catalog::sync(state_dir).to_string()),
         "sessions.list" => {
             let query: SessionsQuery = serde_json::from_value(payload).map_err(|e| format!("sessions.list 入参错误: {e}"))?;
             let limit = query.limit.unwrap_or(DEFAULT_SESSION_LIMIT).clamp(1, MAX_SESSION_LIMIT);
@@ -1060,7 +1163,26 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 });
             }
             let total = sessions.len();
-            sessions.truncate(limit);
+            if sessions.len() > limit {
+                // 保留前 `limit` 条主会话，同时把属于这些主会话的子代理会话一并保留，防止父会话丢失子代理。
+                let mut kept_root_ids: HashSet<String> = HashSet::new();
+                let mut root_count = 0usize;
+                for s in &sessions {
+                    if s.parent_session_id.is_empty() {
+                        if root_count < limit {
+                            kept_root_ids.insert(s.id.clone());
+                            root_count += 1;
+                        }
+                    }
+                }
+                sessions.retain(|s| {
+                    if s.parent_session_id.is_empty() {
+                        kept_root_ids.contains(&s.id)
+                    } else {
+                        kept_root_ids.contains(&s.parent_session_id)
+                    }
+                });
+            }
             Ok(json!({ "total": total, "sessions": sessions }).to_string())
         }
         "sessions.byIds" => {
@@ -1135,6 +1257,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                             acp_tool_id: String::new(),
                             acp_resumable: false,
                             pinned: pinned.contains(fallback_id.as_str()),
+                            parent_session_path: String::new(),
+                            parent_session_id: String::new(),
+                            is_subagent: false,
                         }
                     }
                 };
@@ -1471,7 +1596,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             } else {
                 let _ = acp::close();
                 set_chat_backend("pi");
-                Ok(chat::open(&request)?.to_string())
+                let res = chat::open(&request)?;
+                catalog::merge_from_open(state_dir, &res);
+                Ok(res.to_string())
             }
         }
         "chat.runtimes" => Ok(chat::runtimes()?.to_string()),

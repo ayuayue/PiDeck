@@ -26,6 +26,7 @@ import {
   Wrench,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
+import { THEME_OPTIONS, type ThemeId } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd } from "./widgets";
 
@@ -101,7 +102,7 @@ function commandIcon(id: string, dark: boolean): any {
   if (id === "action:drawer") return PanelRight;
   if (id === "action:model") return Sparkles;
   if (id === "action:thinking") return Lightbulb;
-  if (id === "action:theme") return dark ? Sun : Moon;
+  if (id === "action:theme" || id.startsWith("theme:")) return dark ? Sun : Moon;
   if (id === "action:settings") return Settings;
   if (id === "action:acp-tools") return Wrench;
   if (id === "action:imports") return Archive;
@@ -156,6 +157,13 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       { id: "action:model", label: "切换模型…", group: "操作", keywords: ["model", "moxing"] },
       { id: "action:thinking", label: "切换思考强度…", group: "操作", keywords: ["thinking", "reasoning", "siskao"] },
       { id: "action:theme", label: wb.scheme() === "dark" ? "切换到浅色主题" : "切换到深色主题", group: "操作", keywords: ["theme", "dark", "light", "zhuti"] },
+      ...THEME_OPTIONS.map((opt) => ({
+        id: `theme:${opt.id}`,
+        label: `主题：${opt.label}`,
+        group: "主题",
+        keywords: ["theme", "zhuti", opt.id, opt.label, opt.desc],
+        checked: wb.theme() === opt.id,
+      })),
       { id: "action:settings", label: "打开设置", group: "操作", keywords: ["settings", "preferences", "shezhi", "acp", "import"], shortcut: "mod+," },
       { id: "action:acp-tools", label: "管理 ACP 工具", group: "操作", keywords: ["acp", "agent", "tool", "gongju"] },
       { id: "action:imports", label: "导入外部会话…", group: "操作", keywords: ["import", "sessions", "daoru"] },
@@ -226,11 +234,16 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       wb.toggleDrawer();
     } else if (id === "action:model") {
       if (wb.chat.models().length > 0) wb.picker.set("model");
-      else wb.showToast("模型列表尚未就绪，先打开一个会话", "info");
+      else {
+        void wb.syncModelCatalog({ silent: true });
+        wb.showToast("正在同步模型列表，请稍候再试", "info");
+      }
     } else if (id === "action:thinking") {
       wb.picker.set("thinking");
     } else if (id === "action:theme") {
       wb.toggleTheme();
+    } else if (id.startsWith("theme:")) {
+      wb.setTheme(id.slice("theme:".length) as ThemeId);
     } else if (id === "action:settings" || id === "action:acp-tools" || id === "action:imports") {
       wb.settingsCategory.set(id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : "general");
       wb.settingsOpen.set(true);
@@ -570,7 +583,14 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
   const close = () => wb.picker.set(null);
   const current = wb.chat.thinkingLevel;
 
-  return (
+  const activeLevels = wb.thinkingLevels();
+    const visibleLevels =
+      activeLevels.length > 0
+        ? THINKING_LEVELS.filter((item) => activeLevels.includes(item.level))
+        : THINKING_LEVELS;
+    const list = visibleLevels.length > 0 ? visibleLevels : THINKING_LEVELS;
+
+    return (
     <Dialog
       open
       animation="fade"
@@ -584,7 +604,7 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
     >
       <View style={{ width: "100%" }}>
         <Command
-          items={THINKING_LEVELS.map((item) => ({
+          items={list.map((item) => ({
             id: item.level,
             label: `${item.label} · ${item.level}`,
             keywords: [item.hint, item.level],

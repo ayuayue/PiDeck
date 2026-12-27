@@ -410,6 +410,11 @@ function allSessions(archived = false): Session[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+let fixtureSidebarState: { lastSelectedProjectId: string | null; expandedProjectIds: string[] } = {
+  lastSelectedProjectId: null,
+  expandedProjectIds: [],
+};
+
 function projectsResponse() {
   return {
     schemaVersion: 2,
@@ -419,6 +424,10 @@ function projectsResponse() {
     groups: projectGroups.map((group) => ({ ...group, projectIds: [...group.projectIds] })),
     chatProjectId: "chat",
     pinnedSessions: [...pinnedIds],
+    sidebarState: {
+      lastSelectedProjectId: fixtureSidebarState.lastSelectedProjectId,
+      expandedProjectIds: [...fixtureSidebarState.expandedProjectIds],
+    },
     device: { id: "local", name: "FIXTURE-PC", kind: "local" },
     stateFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
   };
@@ -442,6 +451,7 @@ const fixturePrefs: AppSettings = {
   acpEnabled: true,
   kimiWorkShareRoot: "",
   customPiSessionDir: "",
+  theme: "bright-white",
   acpToolCount: 0,
 };
 const fixtureTools: AcpToolInfo[] = [];
@@ -852,6 +862,7 @@ const api: PideckApi = {
     if (typeof patch.acpEnabled === "boolean") fixturePrefs.acpEnabled = patch.acpEnabled;
     if (typeof patch.kimiWorkShareRoot === "string") fixturePrefs.kimiWorkShareRoot = patch.kimiWorkShareRoot;
     if (typeof patch.customPiSessionDir === "string") fixturePrefs.customPiSessionDir = patch.customPiSessionDir;
+    if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
     return { ok: true, settings: { ...fixturePrefs } };
   },
   acpPresets: async () => ({
@@ -977,6 +988,33 @@ const api: PideckApi = {
     workspaceFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
     indexFile: "C:\\fixture\\nsh-state\\session-index.nsh.json",
   }),
+  saveSidebarState: async (patch) => {
+    if (patch.selectedProjectId !== undefined) {
+      fixtureSidebarState.lastSelectedProjectId = patch.selectedProjectId ?? null;
+    }
+    if (Array.isArray(patch.expandedProjectIds)) {
+      fixtureSidebarState.expandedProjectIds = [...patch.expandedProjectIds];
+    }
+    return { ok: true };
+  },
+  modelCatalog: async () => ({
+    models: models.map((m) => ({ ...m })),
+    thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+    defaultModel: models[0] ? { ...models[0] } : null,
+    defaultThinkingLevel: "medium",
+    syncedAt: now,
+    syncing: false,
+    error: null,
+  }),
+  modelCatalogSync: async () => ({
+    models: models.map((m) => ({ ...m })),
+    thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+    defaultModel: models[0] ? { ...models[0] } : null,
+    defaultThinkingLevel: "medium",
+    syncedAt: Date.now(),
+    syncing: false,
+    error: null,
+  }),
   projects: async () => projectsResponse(),
   sessions: async (query = {}) => {
     const base = query.projectId
@@ -999,7 +1037,23 @@ const api: PideckApi = {
             session.provider.toLowerCase().includes(needle),
         )
       : list;
-    return { total: filtered.length, sessions: filtered };
+    const total = filtered.length;
+    const limit = typeof query.limit === "number" && query.limit > 0 ? Math.floor(query.limit) : total;
+    let limited = filtered;
+    if (filtered.length > limit) {
+      const keptRoots = new Set<string>();
+      let rootCount = 0;
+      for (const s of filtered) {
+        if (!s.parentSessionId) {
+          if (rootCount < limit) {
+            keptRoots.add(s.id);
+            rootCount += 1;
+          }
+        }
+      }
+      limited = filtered.filter((s) => (!s.parentSessionId ? keptRoots.has(s.id) : keptRoots.has(s.parentSessionId)));
+    }
+    return { total, sessions: limited };
   },
   sessionsByIds: async (ids) => {
     const found = allSessions().filter((session) => ids.includes(session.id));

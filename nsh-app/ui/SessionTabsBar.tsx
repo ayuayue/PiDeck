@@ -131,20 +131,16 @@ function SessionTabPill(props: {
   const active = () => wb.view() === "session" && wb.selectedSessionId() === sessionId;
   const pinned = () => wb.pinnedSessionTabIds().includes(sessionId);
   const hasDraft = () => wb.hasSessionDraft(sessionId);
-  const runtime = () => wb.runtimeForSession(sessionId);
-  const streaming = () => (active() && wb.busy()) || !!runtime()?.streaming;
-  const alive = () => {
-    const rt = runtime();
-    if (rt) return rt.alive !== false && rt.status !== "stopped";
-    if (!active()) return false;
-    const ses = session();
-    const currentFile = wb.chat.sessionFile();
-    return (
-      !!currentFile &&
-      !!ses?.filePath &&
-      currentFile.toLowerCase().replace(/\//g, "\\") === ses.filePath.toLowerCase().replace(/\//g, "\\")
-    );
-  };
+  const statusIndicator = () => wb.sessionIndicator(sessionId);
+  const dotColor = () =>
+    statusIndicator() === "running"
+      ? p.statusRunning
+      : statusIndicator() === "completed"
+        ? p.info
+        : statusIndicator() === "failed"
+          ? p.danger
+          : null;
+  const streaming = () => statusIndicator() === "running";
   const owner = () => {
     const pid = session()?.projectId;
     return pid ? wb.projects().find((item) => item.id === pid) ?? null : null;
@@ -270,11 +266,8 @@ function SessionTabPill(props: {
           paddingRight: pinned() ? 8 : 4,
         }}
       >
-        <If when={streaming()}>
-          {() => <Spinner p={p} color={p.info} size={10} />}
-        </If>
-        <If when={!streaming() && alive()}>
-          {() => <Dot color={p.success} size={5.5} />}
+        <If when={dotColor() !== null}>
+          {() => <Dot color={dotColor()!} size={6} pulse={streaming()} />}
         </If>
         <If when={pinned()}>
           {() => <Icon icon={Pin} size={10.5} style={{ color: p.warning, flexShrink: 0 }} />}
@@ -310,9 +303,6 @@ function SessionTabPill(props: {
         >
           {title()}
         </Text>
-        <If when={hasDraft()}>
-          {() => <Dot color={p.warning} size={5.5} />}
-        </If>
       </View>
 
       <If when={!pinned()}>
@@ -815,57 +805,74 @@ export function SessionTabsBar(props: {
           )}
         </If>
 
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-            paddingHorizontal: 6,
-            paddingVertical: 2,
-            borderRadius: 999,
-            backgroundColor: props.headerActive()
-              ? p.accentSoft
-              : props.headerError()
-                ? p.dangerBg
-                : "transparent",
-            flexShrink: 0,
+        <If when={props.readOnly() || wb.activeViewIndicator() !== "none"}>
+          {() => {
+            const state = () => wb.activeViewIndicator();
+            const dot = () =>
+              state() === "running"
+                ? p.statusRunning
+                : state() === "completed"
+                  ? p.info
+                  : state() === "failed"
+                    ? p.danger
+                    : null;
+            const bg = () =>
+              state() === "running"
+                ? p.warningBg
+                : state() === "failed"
+                  ? p.dangerBg
+                  : "transparent";
+            const fg = () =>
+              state() === "running"
+                ? p.warning
+                : state() === "completed"
+                  ? p.info
+                  : state() === "failed"
+                    ? p.danger
+                    : p.graphite;
+            const label = () =>
+              props.readOnly()
+                ? "只读"
+                : state() === "running"
+                  ? streaming()
+                    ? "运行中"
+                    : preparing()
+                      ? "启动中"
+                      : "发送中"
+                  : state() === "failed"
+                    ? "启动失败"
+                    : "已完成";
+            return (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  backgroundColor: bg(),
+                  flexShrink: 0,
+                }}
+              >
+                <If when={!props.readOnly() && dot() !== null}>
+                  {() => <Dot color={dot()!} size={6} pulse={state() === "running"} />}
+                </If>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 14,
+                    fontWeight: 500,
+                    fontFamily: FONT_SANS,
+                    color: fg(),
+                  }}
+                >
+                  {label()}
+                </Text>
+              </View>
+            );
           }}
-        >
-          <If when={props.headerActive()}>
-            {() => <Spinner p={p} color={streaming() ? p.info : p.graphite} size={10.5} />}
-          </If>
-          <If when={!props.headerActive()}>
-            {() => (
-              <Dot
-                color={props.readOnly() ? p.mist : props.headerError() ? p.danger : view() === "home" ? p.mist : p.success}
-                size={5.5}
-              />
-            )}
-          </If>
-          <Text
-            style={{
-              fontSize: 11,
-              lineHeight: 14,
-              fontWeight: 500,
-              fontFamily: FONT_SANS,
-              color: props.headerActive() && streaming() ? p.info : props.headerError() ? p.danger : p.graphite,
-            }}
-          >
-            {props.readOnly()
-              ? "只读"
-              : props.headerActive()
-                ? streaming()
-                  ? "运行中"
-                  : preparing()
-                    ? "启动中"
-                    : "发送中"
-                : props.headerError()
-                  ? "出错"
-                  : view() === "home"
-                    ? "待命"
-                    : "就绪"}
-          </Text>
-        </View>
+        </If>
 
         <If when={view() === "session" && !!session()}>
           {() => {

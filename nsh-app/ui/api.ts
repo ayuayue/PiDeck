@@ -85,12 +85,20 @@ export interface Session {
   backend: string;
   /** ACP 归档路径（仅 backend 为 acp 且归档存在时非空）。 */
   archivePath: string;
+  /** ACP 外部会话 ID。 */
+  acpSessionId?: string;
   /** ACP 实际使用的工具 id（仅 backend 为 acp 时非空）。 */
   acpToolId?: string;
   /** true：NSH 管理的 ACP 会话可继续对话；false：旧版只读归档。 */
   acpResumable?: boolean;
   /** 是否在聊天区固定。 */
   pinned?: boolean;
+  /** 子代理父会话文件路径。 */
+  parentSessionPath?: string;
+  /** 子代理父会话 ID。 */
+  parentSessionId?: string;
+  /** 是否为子代理会话。 */
+  isSubagent?: boolean;
 }
 
 export interface SessionCopyResponse {
@@ -123,6 +131,8 @@ export interface ProjectsResponse {
   chatProjectId?: string;
   pinnedSessions?: string[];
   device?: WorkspaceDevice;
+  lastSelectedProjectId?: string | null;
+  expandedProjectIds?: string[];
   stateFile?: string;
 }
 
@@ -420,6 +430,15 @@ export interface AcpPresetInfo {
   added: boolean;
 }
 
+export interface ModelCatalogResponse {
+  models: ModelInfo[];
+  thinkingLevels: string[];
+  defaultModel?: ModelInfo | null;
+  defaultThinkingLevel?: string;
+  syncedAt: number;
+  source?: string;
+}
+
 export interface AppSettings {
   version: number;
   defaultBackend: "pi" | "acp" | string;
@@ -427,6 +446,7 @@ export interface AppSettings {
   acpEnabled: boolean;
   kimiWorkShareRoot: string;
   customPiSessionDir: string;
+  theme?: string;
   acpToolCount: number;
 }
 
@@ -586,6 +606,9 @@ export interface PideckApi {
     patch: { name?: string; projectIds?: string[]; collapsed?: boolean },
   ): Promise<{ ok: boolean }>;
   deleteProjectGroup(id: string): Promise<{ ok: boolean }>;
+  saveSidebarState?(patch: { selectedProjectId?: string | null; expandedProjectIds?: string[] }): Promise<{ ok: boolean }>;
+  modelCatalog?(): Promise<ModelCatalogResponse>;
+  modelCatalogSync?(): Promise<ModelCatalogResponse>;
   pinSession(sessionId: string, pinned: boolean): Promise<{ ok: boolean }>;
   renameSession(sessionId: string, title: string): Promise<{ ok: boolean; title: string }>;
   archiveSession(sessionId: string, archived: boolean): Promise<{ ok: boolean; archived: boolean }>;
@@ -690,6 +713,9 @@ export const coreApi: PideckApi = {
   updateProjectGroup: (id, patch) =>
     request<{ ok: boolean }>("projectGroups.update", { id, ...patch }),
   deleteProjectGroup: (id) => request<{ ok: boolean }>("projectGroups.delete", { id }),
+  saveSidebarState: (patch) => request<{ ok: boolean }>("workspace.sidebarState", patch),
+  modelCatalog: () => request<ModelCatalogResponse>("models.catalog"),
+  modelCatalogSync: () => request<ModelCatalogResponse>("models.sync"),
   pinSession: (sessionId, pinned) => request<{ ok: boolean }>("sessions.pin", { sessionId, pinned }),
   renameSession: (sessionId, title) => request<{ ok: boolean; title: string }>("sessions.rename", { sessionId, title }),
   archiveSession: (sessionId, archived) => request<{ ok: boolean; archived: boolean }>("sessions.archive", { sessionId, archived }),

@@ -94,6 +94,12 @@ pub struct WorkspaceFile {
     /// 项目固定状态覆盖（任意项目都写在 NSH 工作区）。
     #[serde(default)]
     pub project_pins: HashMap<String, bool>,
+    /// 上次选中的项目 id（用于重启后恢复侧边栏定位）。
+    #[serde(default)]
+    pub last_selected_project_id: Option<String>,
+    /// 侧边栏上次展开的项目 id 列表。
+    #[serde(default)]
+    pub expanded_project_ids: Vec<String>,
 }
 
 fn default_version() -> u32 {
@@ -114,6 +120,8 @@ impl Default for WorkspaceFile {
             hidden_project_ids: Vec::new(),
             project_names: HashMap::new(),
             project_pins: HashMap::new(),
+            last_selected_project_id: None,
+            expanded_project_ids: Vec::new(),
         }
     }
 }
@@ -451,4 +459,42 @@ pub fn set_project_pinned(state_dir: &Path, project_id: &str, pinned: bool) -> R
     }
     save(state_dir, &workspace)?;
     Ok(true)
+}
+
+/// 持久化侧边栏记忆（上次选中的项目与展开的项目列表）。
+pub fn set_sidebar_state(
+    state_dir: &Path,
+    selected_project_id: Option<Option<&str>>,
+    expanded_project_ids: Option<&[String]>,
+) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut workspace = load(state_dir);
+    let mut changed = false;
+    if let Some(selected) = selected_project_id {
+        let next = selected
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned);
+        if workspace.last_selected_project_id != next {
+            workspace.last_selected_project_id = next;
+            changed = true;
+        }
+    }
+    if let Some(expanded) = expanded_project_ids {
+        let mut deduped: Vec<String> = Vec::new();
+        for id in expanded {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() && !deduped.iter().any(|existing| existing == trimmed) {
+                deduped.push(trimmed.to_owned());
+            }
+        }
+        if workspace.expanded_project_ids != deduped {
+            workspace.expanded_project_ids = deduped;
+            changed = true;
+        }
+    }
+    if changed {
+        save(state_dir, &workspace)?;
+    }
+    Ok(())
 }

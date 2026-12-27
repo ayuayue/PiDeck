@@ -44,12 +44,12 @@ e2eTest("导航、文件预览、抽屉与主题切换可完整操作", async (d
   await d.step("主题切换并在设置中反映", async () => {
     await d.tap("切换主题");
     await d.openSettings();
-    await d.waitText("深色");
+    await d.waitIncludes("当前主题：暗色");
     await d.closeSettings();
 
     await d.tap("切换主题");
     await d.openSettings();
-    await d.waitText("浅色");
+    await d.waitIncludes("当前主题：亮白色");
     await d.closeSettings();
   });
 });
@@ -149,13 +149,17 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
 
   await d.step("通用页切换主题且设置弹窗保持打开", async () => {
     await d.tap("设置分类 通用");
-    await d.waitText("浅色");
+    await d.waitIncludes("当前主题：亮白色");
     await d.press("label:设置 >> label:切换主题");
-    await d.waitText("深色");
+    await d.waitIncludes("当前主题：暗色");
     await d.waitLabel("关闭设置");
     await d.press("label:设置 >> label:切换主题");
-    await d.waitText("浅色");
+    await d.waitIncludes("当前主题：亮白色");
     await d.waitLabel("关闭设置");
+    await d.press("label:设置 >> text:羊毛纸");
+    await d.waitIncludes("当前主题：羊毛纸");
+    await d.press("label:设置 >> text:亮白色");
+    await d.waitIncludes("当前主题：亮白色");
   });
 
   await d.step("数据与索引页刷新和重建索引", async () => {

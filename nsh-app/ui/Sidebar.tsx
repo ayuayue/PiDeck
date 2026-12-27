@@ -5,6 +5,8 @@ import {
   Activity,
   Archive,
   ArchiveRestore,
+  Bot,
+  Check,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -23,6 +25,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   Moon,
+  Palette as PaletteIcon,
   Pencil,
   Pin,
   PinOff,
@@ -38,11 +41,60 @@ import {
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
-import { groupSessionsByDate, type WorkspaceScope } from "./workbench";
+import { groupSessionsByDate, type SessionIndicatorState, type WorkspaceScope } from "./workbench";
 import type { Workbench } from "./workbench";
 import { Dot, IconButton, Pill, Spinner, tip } from "./widgets";
+
+function indicatorColor(p: Palette, state: SessionIndicatorState): string | null {
+  if (state === "running") return p.statusRunning;
+  if (state === "completed") return p.info;
+  if (state === "failed") return p.danger;
+  return null;
+}
+
+export interface SessionTreeNode {
+  session: Session;
+  children: SessionTreeNode[];
+}
+
+/** 按 parentSessionId 组装父子会话树；父会话不在当前列表中的孤立子代理保持在顶层可见。 */
+export function buildSessionTree(list: Session[]): SessionTreeNode[] {
+  const byId = new Map<string, Session>();
+  for (const s of list) byId.set(s.id, s);
+  const childrenMap = new Map<string, Session[]>();
+  const roots: Session[] = [];
+  for (const s of list) {
+    const pid = s.parentSessionId?.trim() || "";
+    if (pid && pid !== s.id && byId.has(pid)) {
+      const arr = childrenMap.get(pid);
+      if (arr) arr.push(s);
+      else childrenMap.set(pid, [s]);
+    } else {
+      roots.push(s);
+    }
+  }
+  const build = (session: Session, seen: Set<string>): SessionTreeNode => {
+    const kids = (childrenMap.get(session.id) ?? []).filter((child) => !seen.has(child.id));
+    const nextSeen = new Set(seen);
+    nextSeen.add(session.id);
+    return {
+      session,
+      children: kids.map((child) => build(child, nextSeen)),
+    };
+  };
+  return roots.map((root) => build(root, new Set([root.id])));
+}
+
+export function acpBadgeLabel(session: Session): string {
+  if (session.backend !== "acp") return "";
+  const provider = session.provider?.trim();
+  if (provider && provider.toLowerCase() !== "acp") {
+    return provider.length > 14 ? `${provider.slice(0, 13)}…` : provider;
+  }
+  return "ACP";
+}
 
 function shortModel(model: string): string {
   if (!model) return "默认模型";
@@ -51,8 +103,17 @@ function shortModel(model: string): string {
 }
 
 function sessionSubtitle(session: Session, projectName?: string): string {
-  const model = session.source === "pi" || !session.source ? shortModel(session.model) : `${session.source} · ${shortModel(session.model)}`;
-  return projectName ? `${projectName} · ${model}` : model;
+  const tag =
+    session.backend === "acp"
+      ? (session.provider && session.provider.toLowerCase() !== "acp" ? `ACP · ${session.provider}` : "ACP")
+      : session.isSubagent
+        ? "子代理"
+        : session.source === "pi" || !session.source
+          ? ""
+          : session.source;
+  const model = session.model ? shortModel(session.model) : (tag ? "" : "默认模型");
+  const parts = [projectName, tag, model].filter(Boolean);
+  return parts.join(" · ") || "默认模型";
 }
 
 /** 标题变化时让会话行重新挂载，保证无障碍标签与右键菜单拿到新标题。 */
@@ -107,6 +168,10 @@ function SessionRow(props: {
   showPinAction?: boolean;
   archived?: boolean;
   compact?: boolean;
+  isSubagentChild?: boolean;
+  childCount?: number;
+  childrenExpanded?: () => boolean;
+  onToggleChildren?: () => void;
   onPress?: () => void;
 }) {
   const wb = props.wb;
@@ -114,20 +179,9 @@ function SessionRow(props: {
   const session = props.session;
   const selected = () => wb.selectedSessionId() === session.id;
   const pinned = () => wb.pinnedSessionIds().includes(session.id);
-  const runtime = () => wb.runtimeForSession(session.id);
-  const rtStreaming = () => !!runtime()?.streaming;
-  const live = () => (selected() && wb.busy() && wb.view() !== "new") || rtStreaming();
-  const agentAlive = () => {
-    const rt = runtime();
-    if (rt) return rt.alive !== false && rt.status !== "stopped";
-    if (!selected()) return false;
-    const currentFile = wb.chat.sessionFile();
-    return (
-      !!currentFile &&
-      !!session.filePath &&
-      currentFile.toLowerCase().replace(/\//g, "\\") === session.filePath.toLowerCase().replace(/\//g, "\\")
-    );
-  };
+  const indicator = () => wb.sessionIndicator(session.id);
+  const dotColor = () => indicatorColor(p, indicator());
+  const live = () => indicator() === "running";
   const hasLiveAgent = () => wb.hasLiveAgent(session.id);
   const hasFilePath = () => !!(session.filePath || session.archivePath);
   const canCopy = () =>
@@ -137,6 +191,8 @@ function SessionRow(props: {
     return current?.sessionId === session.id && current.kind === kind;
   };
   const running = () => live();
+  const acpTag = acpBadgeLabel(session);
+  const showSubagentTag = !props.isSubagentChild && !!session.isSubagent;
   const copySessionPath = async () => {
     const path = session.filePath || session.archivePath;
     if (!path) {
@@ -187,23 +243,58 @@ function SessionRow(props: {
           gap: props.compact ? 1 : 3,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <If when={!!props.isSubagentChild || showSubagentTag}>
+            <Icon icon={Bot} size={11.5} style={{ color: p.graphite, flexShrink: 0 }} />
+          </If>
           <Text
             style={{
               flex: 1,
-              fontSize: props.compact ? 12.5 : 13,
-              lineHeight: props.compact ? 17 : 18,
-              fontWeight: selected() || live() ? 600 : 500,
+              fontSize: props.isSubagentChild ? 12 : props.compact ? 12.5 : 13,
+              lineHeight: props.isSubagentChild ? 16 : props.compact ? 17 : 18,
+              fontWeight: selected() || live() ? 600 : props.isSubagentChild ? 400 : 500,
               letterSpacing: -0.1,
-              color: selected() ? p.inkStrong : p.charcoal,
+              color: selected() ? p.inkStrong : props.isSubagentChild ? p.slate : p.charcoal,
               fontFamily: FONT_SANS,
               numberOfLines: 1,
             }}
           >
             {session.title}
           </Text>
-          <If when={live() || agentAlive()}>
-            <Dot color={live() ? p.info : p.success} size={6} pulse={live()} />
+          <If when={!!acpTag && !!props.compact}>
+            <View
+              style={{
+                paddingHorizontal: 4.5,
+                paddingVertical: 1,
+                borderRadius: 4,
+                borderCurve: "continuous",
+                backgroundColor: p.ash,
+                flexShrink: 0,
+              }}
+            >
+              <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
+                {acpTag}
+              </Text>
+            </View>
+          </If>
+          <If when={showSubagentTag && !!props.compact}>
+            <View
+              style={{
+                paddingHorizontal: 4.5,
+                paddingVertical: 1,
+                borderRadius: 4,
+                borderCurve: "continuous",
+                backgroundColor: p.ash,
+                flexShrink: 0,
+              }}
+            >
+              <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
+                子代理
+              </Text>
+            </View>
+          </If>
+          <If when={dotColor() !== null}>
+            <Dot color={dotColor()!} size={6} pulse={live()} />
           </If>
           <If when={!props.showPinAction && pinned()}>
             <Icon icon={Pin} size={11} style={{ color: p.warning }} />
@@ -235,6 +326,38 @@ function SessionRow(props: {
           </View>
         </If>
       </View>
+      <If when={(props.childCount ?? 0) > 0 && !!props.onToggleChildren}>
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel={`${props.childrenExpanded?.() ? "收起" : "展开"} ${props.childCount} 个子代理`}
+          tooltip={tip(p, `${props.childrenExpanded?.() ? "收起" : "展开"} ${props.childCount} 个子代理会话`)}
+          onPress={() => props.onToggleChildren?.()}
+          hoverStyle={{ backgroundColor: p.ashActive }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 2,
+            paddingHorizontal: 5,
+            paddingVertical: 2,
+            marginRight: 4,
+            borderRadius: 4,
+            borderCurve: "continuous",
+            backgroundColor: p.ash,
+            flexShrink: 0,
+          }}
+        >
+          <Icon
+            icon={props.childrenExpanded?.() ? ChevronDown : ChevronRight}
+            size={9.5}
+            style={{ color: p.graphite }}
+          />
+          <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"] }}>
+            {props.childCount}
+          </Text>
+        </View>
+      </If>
       <If when={!!props.showPinAction}>
         <IconButton
           p={p}
@@ -889,6 +1012,61 @@ function ChatContent(props: { wb: Workbench; p: Palette; now: number }) {
   );
 }
 
+function SessionTreeBranch(props: {
+  wb: Workbench;
+  p: Palette;
+  node: SessionTreeNode;
+  now: number;
+  depth?: number;
+  onPressSession: (session: Session) => void;
+}) {
+  const depth = props.depth ?? 0;
+  const node = props.node;
+  const expanded = signal(true);
+  return (
+    <View style={{ gap: 1 }}>
+      <SessionRow
+        wb={props.wb}
+        p={props.p}
+        session={node.session}
+        now={props.now}
+        compact
+        isSubagentChild={depth > 0}
+        childCount={node.children.length}
+        childrenExpanded={expanded}
+        onToggleChildren={() => expanded.set(!expanded())}
+        onPress={() => props.onPressSession(node.session)}
+      />
+      <If when={node.children.length > 0 && expanded()}>
+        {() => (
+          <View
+            style={{
+              marginLeft: 12,
+              paddingLeft: 8,
+              borderLeftWidth: 1,
+              borderLeftColor: props.p.hairline,
+              gap: 1,
+            }}
+          >
+            <Each of={node.children} key={(child) => `${sessionRowKey(child.session)}:${child.children.length}`}>
+              {(getChild) => (
+                <SessionTreeBranch
+                  wb={props.wb}
+                  p={props.p}
+                  node={getChild()}
+                  now={props.now}
+                  depth={depth + 1}
+                  onPressSession={props.onPressSession}
+                />
+              )}
+            </Each>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
 function ProjectRow(props: {
   wb: Workbench;
   p: Palette;
@@ -982,7 +1160,7 @@ function ProjectRow(props: {
                 {project().name}
               </Text>
               <If when={liveCount() > 0}>
-                <Dot color={p.info} size={6} pulse />
+                <Dot color={p.statusRunning} size={6} pulse />
               </If>
               <If when={project().origin === "local"}>
                 <View
@@ -1071,15 +1249,14 @@ function ProjectRow(props: {
                 </View>
               </View>
             </If>
-            <Each of={projectList()} key={sessionRowKey}>
-              {(getSession) => (
-                <SessionRow
+            <Each of={buildSessionTree(projectList())} key={(node) => `${sessionRowKey(node.session)}:${node.children.length}`}>
+              {(getNode) => (
+                <SessionTreeBranch
                   wb={wb}
                   p={p}
-                  session={getSession()}
+                  node={getNode()}
                   now={props.now}
-                  compact
-                  onPress={() => wb.openSession(getSession())}
+                  onPressSession={(ses) => wb.openSession(ses)}
                 />
               )}
             </Each>
@@ -1597,15 +1774,43 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
             accessibilityLabel="刷新项目与会话"
             onPress={() => wb.refresh()}
           />
-          <IconButton
-            p={p}
-            icon={scheme === "dark" ? Sun : Moon}
-            size={26}
-            iconSize={14}
-            tooltip={scheme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-            accessibilityLabel="切换主题"
-            onPress={() => wb.toggleTheme()}
-          />
+          <ContextMenu
+            trigger={
+              <IconButton
+                p={p}
+                icon={scheme === "dark" ? Sun : Moon}
+                size={26}
+                iconSize={14}
+                tooltip={`主题：${themeOption(wb.theme()).label}（点击切换明暗，右键选 4 套主题）`}
+                accessibilityLabel="切换主题"
+                onPress={() => wb.toggleTheme()}
+              />
+            }
+            popupStyle={{
+              width: 176,
+              padding: 5,
+              backgroundColor: p.paper,
+              borderWidth: 1,
+              borderColor: p.hairlineStrong,
+              borderRadius: 10,
+              boxShadow: p.shadowModal,
+            }}
+          >
+            <Each of={THEME_OPTIONS} key={(opt) => opt.id}>
+              {(getOpt) => {
+                const opt = getOpt();
+                const active = () => wb.theme() === opt.id;
+                return (
+                  <SessionMenuItem
+                    p={p}
+                    icon={active() ? Check : PaletteIcon}
+                    label={opt.label}
+                    onSelect={() => wb.setTheme(opt.id)}
+                  />
+                );
+              }}
+            </Each>
+          </ContextMenu>
           <IconButton
             p={p}
             icon={Settings}

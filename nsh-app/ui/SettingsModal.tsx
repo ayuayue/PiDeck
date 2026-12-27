@@ -28,7 +28,7 @@ import {
 } from "nsh-icon-lucide";
 import type { AcpDiscoveryResponse, AcpImportReport, AcpPresetInfo, AcpToolInfo, ImportReport, ImportScanResponse, ImportSessionSummary, ImportsSourcesResponse } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, relTime, tailPath } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -999,15 +999,72 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 </View>
 
                 <View>
-                  <SectionTitle p={p} title="外观" desc="主题会立即应用到整个工作台" />
+                  <SectionTitle p={p} title="外观" desc="内置 4 套主题，默认亮白色，切换后立即生效并自动保存" />
                   <Card p={p}>
-                    <Row p={p} title="配色主题" desc="当前跟随手动切换；浅色与深色共用同一套 Ink Workbench 设计令牌。">
+                    <Row p={p} title="快捷切换" desc={`当前主题：${themeOption(wb.theme()).label}（${themeOption(wb.theme()).desc}）`}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                         <Icon icon={scheme === "dark" ? Moon : Sun} size={14} style={{ color: p.graphite }} />
-                        <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>{scheme === "dark" ? "深色" : "浅色"}</Text>
+                        <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>{themeOption(wb.theme()).label}</Text>
                         <Btn p={p} label="切换主题" small onPress={() => wb.toggleTheme()} />
                       </View>
                     </Row>
+                    <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8 }}>
+                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>内置主题</Text>
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                        <Each of={THEME_OPTIONS} key={(opt) => opt.id}>
+                          {(getOpt) => {
+                            const opt = getOpt();
+                            const active = () => wb.theme() === opt.id;
+                            return (
+                              <View
+                                role="button"
+                                focusable
+                                accessible
+                                accessibilityLabel={`主题：${opt.label}`}
+                                onPress={() => wb.setTheme(opt.id)}
+                                hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
+                                style={{
+                                  width: 146,
+                                  padding: 9,
+                                  borderRadius: 10,
+                                  borderCurve: "continuous",
+                                  borderWidth: active() ? 1.5 : 1,
+                                  borderColor: active() ? p.brand : p.hairlineStrong,
+                                  backgroundColor: active() ? p.brandSoft : p.canvas,
+                                  gap: 7,
+                                  ...EASE_OUT,
+                                }}
+                              >
+                                <View
+                                  style={{
+                                    height: 28,
+                                    borderRadius: 6,
+                                    overflow: "hidden",
+                                    flexDirection: "row",
+                                    borderWidth: 1,
+                                    borderColor: p.hairlineStrong,
+                                  }}
+                                >
+                                  <View style={{ width: 34, backgroundColor: opt.railSwatch }} />
+                                  <View style={{ flex: 1, backgroundColor: opt.swatch }} />
+                                </View>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                                  <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
+                                    {opt.label}
+                                  </Text>
+                                  <If when={active()}>
+                                    <Icon icon={Check} size={12} style={{ color: p.brand }} />
+                                  </If>
+                                </View>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+                                  {opt.desc}
+                                </Text>
+                              </View>
+                            );
+                          }}
+                        </Each>
+                      </View>
+                    </View>
                   </Card>
                 </View>
               </View>

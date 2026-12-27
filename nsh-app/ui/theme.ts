@@ -95,7 +95,7 @@ export interface ThemeOption {
 export const DEFAULT_THEME: ThemeId = "bright-white";
 
 export const THEME_OPTIONS: ThemeOption[] = [
-  { id: "bright-white", label: "亮白色", desc: "纯净白底，清晰利落（默认）", scheme: "light", swatch: "#ffffff", railSwatch: "#f7f7f8" },
+  { id: "bright-white", label: "亮白色", desc: "纯净白底，清晰利落", scheme: "light", swatch: "#ffffff", railSwatch: "#f7f7f8" },
   { id: "light", label: "亮色", desc: "柔和中性灰白，层次分明", scheme: "light", swatch: "#f8f9fb", railSwatch: "#eef0f4" },
   { id: "parchment", label: "羊毛纸", desc: "温润纸白，柔和护眼", scheme: "light", swatch: "#faf9f6", railSwatch: "#f3f2ee" },
   { id: "dark", label: "暗色", desc: "曜石黑墨阶，低眩光", scheme: "dark", swatch: "#1a1917", railSwatch: "#141413" },

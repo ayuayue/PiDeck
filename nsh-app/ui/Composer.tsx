@@ -706,6 +706,9 @@ export function Composer(props: {
                 recall.set(null);
                 wb.draft.set(value);
                 markTyping();
+                if (!props.disabled && value.trim().length > 0) {
+                  wb.warmupEngine();
+                }
               }}
               onCompositionChange={({ composing: active }) => {
                 composing.set(active);
@@ -829,17 +832,12 @@ export function Composer(props: {
               accessibilityLabel="切换模型"
               tooltip={tip(p, "切换模型")}
               onPress={() => {
-                if (wb.chat.models().length > 0 || wb.view() === "session" || wb.timeline().length > 0) {
-                  if (wb.chat.models().length > 0) wb.picker.set("model");
-                  else wb.showToast("模型列表尚未就绪，请稍后再试或检查 pi 配置", "info");
+                if (wb.chat.models().length > 0) {
+                  wb.picker.set("model");
                   return;
                 }
-                void (async () => {
-                  const ok = await wb.startNewSession();
-                  if (!ok) return;
-                  if (wb.chat.models().length > 0) wb.picker.set("model");
-                  else wb.showToast("模型列表为空，请检查 pi 的模型配置", "info");
-                })();
+                void wb.syncModelCatalog({ silent: true });
+                wb.showToast("正在同步模型列表，请稍候再试", "info");
               }}
               style={{
                 flexDirection: "row",
@@ -869,14 +867,7 @@ export function Composer(props: {
               accessibilityLabel="切换思考强度"
               tooltip={tip(p, "思考强度")}
               onPress={() => {
-                if (wb.view() === "home") {
-                  void (async () => {
-                    const ok = await wb.startNewSession();
-                    if (ok) wb.picker.set("thinking");
-                  })();
-                } else {
-                  wb.picker.set("thinking");
-                }
+                wb.picker.set("thinking");
               }}
               style={{
                 flexDirection: "row",

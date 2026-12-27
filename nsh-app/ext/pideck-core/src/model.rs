@@ -46,6 +46,12 @@ pub struct SessionView {
     pub acp_resumable: bool,
     /// 是否在聊天区固定。
     pub pinned: bool,
+    /// 子代理父会话文件路径（pi subagent / fork）。
+    pub parent_session_path: String,
+    /// 解析后的父会话 ID（同一项目会话列表中可归组展开）。
+    pub parent_session_id: String,
+    /// 是否为子代理会话（pi subagent 或 Codex subagent）。
+    pub is_subagent: bool,
 }
 
 /// `projects.json` 的顶层结构（只关心 v2 字段，未知字段忽略）。
@@ -101,6 +107,15 @@ pub struct SessionCatalogFile {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RawAcpOrigin {
+    #[serde(default)]
+    pub namespace: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RawSession {
     pub id: String,
     #[serde(default)]
@@ -119,6 +134,16 @@ pub struct RawSession {
     pub backend: Option<String>,
     #[serde(default)]
     pub acp_session_id: Option<String>,
+    #[serde(default)]
+    pub acp_tool_id: Option<String>,
+    #[serde(default)]
+    pub acp_origin: Option<RawAcpOrigin>,
+    #[serde(default)]
+    pub parent_session_path: Option<String>,
+    #[serde(default)]
+    pub codex_thread_source: Option<String>,
+    #[serde(default)]
+    pub codex_parent_thread_id: Option<String>,
     #[serde(default)]
     pub model: Option<RawModel>,
 }
@@ -155,6 +180,21 @@ impl RawSession {
             model_id: None,
             model_name: None,
         });
+        let backend = self.backend.unwrap_or_else(|| "pi".to_owned());
+        let acp_origin_ns = self
+            .acp_origin
+            .as_ref()
+            .and_then(|o| o.namespace.clone())
+            .unwrap_or_default();
+        let provider = model
+            .provider
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| if backend == "acp" { acp_origin_ns } else { String::new() });
+        let parent_session_path = self.parent_session_path.unwrap_or_default();
+        let codex_parent = self.codex_parent_thread_id.unwrap_or_default();
+        let is_subagent = !parent_session_path.trim().is_empty()
+            || !codex_parent.trim().is_empty()
+            || self.codex_thread_source.as_deref() == Some("subagent");
         SessionView {
             id: self.id,
             project_id: self.project_id.unwrap_or_default(),
@@ -169,14 +209,17 @@ impl RawSession {
                 .model_name
                 .or(model.model_id)
                 .unwrap_or_default(),
-            provider: model.provider.unwrap_or_default(),
+            provider,
             file_path: self.file_path.unwrap_or_default(),
-            backend: self.backend.unwrap_or_else(|| "pi".to_owned()),
+            backend,
             archive_path: String::new(),
             acp_session_id: self.acp_session_id.unwrap_or_default(),
-            acp_tool_id: String::new(),
+            acp_tool_id: self.acp_tool_id.unwrap_or_default(),
             acp_resumable: false,
             pinned: false,
+            parent_session_path,
+            parent_session_id: codex_parent,
+            is_subagent,
         }
     }
 }
