@@ -22,6 +22,7 @@ import {
 	type SkillSedimentStatus,
 	type SkillTargetKind,
 } from "../../shared/types/skillSediment";
+import { resolveSkillSedimentAutoEnabled } from "../../shared/types/skillSediment";
 import { buildMemoryStage1UserPrompt, collectMemoryClusterDigest, SKILL_SEDIMENT_MEMORY_STAGE1_SYSTEM_PROMPT } from "./memoryCluster";
 import type { RemoteExistingSkill } from "./remoteSkillSediment";
 import { describeError, isActiveProposal, targetFileForKind } from "./sedimentHelpers";
@@ -82,6 +83,8 @@ export class SkillSedimentService {
 	private readonly now: () => number;
 	private runningKind: "auto" | "manual" | null = null;
 	private runGeneration = 0;
+	/** 当前自动 run 所属项目：项目级开关中途变化时 assertCurrent 必须能按同一口径中止。 */
+	private autoProjectId: string | undefined;
 
 	constructor(private readonly deps: SkillSedimentServiceDeps) {
 		this.now = deps.now ?? (() => Date.now());
@@ -150,14 +153,25 @@ export class SkillSedimentService {
 	async handleAgentSettled(input: { sessionId: string; backend: AgentBackend; projectId?: string; stopReason?: string }): Promise<{ ran: boolean; reason?: string; proposalId?: string }> {
 		if (this.runningKind !== null) return { ran: false, reason: "busy" };
 		const settings = this.deps.getSettings();
-		if (!settings.skillSediment?.autoProposeEnabled || settings.liteMode) return { ran: false, reason: settings.liteMode ? "lite-mode" : "disabled" };
+		let requestedPolicy: ReturnType<SkillSedimentService["autoPolicy"]>;
+		try {
+			const requestedProject = input.projectId ? this.deps.getProject(input.projectId) : undefined;
+			requestedPolicy = this.autoPolicy(requestedProject, settings);
+		} catch (error) {
+			return { ran: false, reason: describeError(error) };
+		}
+		if (!requestedPolicy.enabled) return { ran: false, reason: requestedPolicy.reason };
 
 		const gen = this.beginRun("auto");
+		this.autoProjectId = input.projectId;
 		try {
 			const source = await this.sources.session(input.sessionId);
 			const { project, backend, remoteHostId, snapshot } = source;
 			const projectId = project?.id;
 			if (input.projectId && input.projectId !== projectId) return { ran: false, reason: "source-changed" };
+			this.autoProjectId = projectId;
+			const policy = this.autoPolicy(project, settings);
+			if (!policy.enabled) return { ran: false, reason: policy.reason };
 			const cumulativeToolCalls = snapshot.cumulativeToolCalls ?? snapshot.totalToolCalls;
 			if (gen !== this.runGeneration) return { ran: false, reason: "preempted" };
 			await this.persistence.recordUsage(input.sessionId, projectId, remoteHostId, snapshot.messages);
@@ -170,7 +184,7 @@ export class SkillSedimentService {
 				proposals = this.store.readProposals();
 			const prevSession = state.sessions[input.sessionId];
 			const gate = evaluateAutoTriggerGate({
-				autoProposeEnabled: settings.skillSediment.autoProposeEnabled,
+				autoProposeEnabled: policy.enabled,
 				liteMode: settings.liteMode,
 				runtimeStopReason: input.stopReason ?? snapshot.lastAssistantStopReason,
 				lastRole: snapshot.lastRole,
@@ -270,7 +284,9 @@ export class SkillSedimentService {
 		if (gen !== this.runGeneration) throw new Error("aborted");
 		if (this.runningKind === "auto") {
 			const settings = this.deps.getSettings();
-			if (!settings.skillSediment?.autoProposeEnabled || settings.liteMode) throw new Error("disabled");
+			const project = this.autoProjectId ? this.deps.getProject(this.autoProjectId) : undefined;
+			const policy = this.autoPolicy(project, settings);
+			if (!policy.enabled) throw new Error(policy.reason ?? "disabled");
 		}
 	}
 	private async analyze(gen: number, source: AnalysisSource, input: { systemPrompt: string; text: string }, briefId?: string) {
@@ -441,6 +457,18 @@ export class SkillSedimentService {
 		return { ok: true, value: updated };
 	}
 
+	/** 自动提案的生效策略：全局默认 + 项目（含 worktree 父项目）覆盖，liteMode 优先关闭。 */
+	private autoPolicy(project: Project | undefined, settings: AppSettings): { enabled: boolean; reason?: "disabled" | "lite-mode" | "project-disabled" } {
+		if (settings.liteMode) return { enabled: false, reason: "lite-mode" };
+		const parent = project && isLocalProject(project) && project.worktreeParentId ? this.deps.getProject(project.worktreeParentId) : undefined;
+		const projectOverride = project?.skillSedimentAuto;
+		const parentOverride = parent?.skillSedimentAuto;
+		const enabled = resolveSkillSedimentAutoEnabled({ globalDefault: settings.skillSediment?.autoProposeEnabled === true, projectOverride, parentOverride });
+		if (enabled) return { enabled: true };
+		const explicitOff = projectOverride === false || (projectOverride === undefined && parentOverride === false);
+		return { enabled: false, reason: explicitOff ? "project-disabled" : "disabled" };
+	}
+
 	private async listSkillsForContext(projectId: string | undefined, remoteHostId: string | undefined): Promise<Array<ExistingSkillSummary & { path: string; content?: string; version?: string }>> {
 		const registry = this.store.readRegistry();
 		if (remoteHostId) {
@@ -458,6 +486,7 @@ export class SkillSedimentService {
 	private beginRun(kind: "auto" | "manual"): number {
 		this.runGeneration += 1;
 		this.runningKind = kind;
+		if (kind === "manual") this.autoProjectId = undefined;
 		this.deps.emitChanged({ reason: "status-changed" });
 		return this.runGeneration;
 	}
@@ -465,6 +494,7 @@ export class SkillSedimentService {
 	private endRun(gen: number): void {
 		if (gen === this.runGeneration && this.runningKind !== null) {
 			this.runningKind = null;
+			this.autoProjectId = undefined;
 			this.deps.emitChanged({ reason: "status-changed" });
 		}
 	}

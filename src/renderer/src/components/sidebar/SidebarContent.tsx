@@ -63,6 +63,8 @@ export type SidebarActions = {
 		reorder: (sourceProjectId: string, targetProjectId: string, position?: "before" | "after") => Promise<void>;
 		/** 置顶/取消置顶普通项目；聊天项目与 worktree 子项目由菜单层隐藏入口。 */
 		setPinned: (project: Project, pinned: boolean) => Promise<void>;
+		/** 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局默认。 */
+		setSkillSedimentAuto: (project: Project, value: boolean | null) => Promise<void>;
 		reveal: (project: Project) => Promise<void>;
 		openWithEditor: (project: Project) => void;
 		importSessions: (project: Project, source: "codex" | "claude" | "qoder" | "opencode" | "zcode" | "workbuddy" | "codebuddy" | "cursor" | "kimi" | "kimiwork" | "minimax" | "doubaowork") => void;
@@ -185,6 +187,8 @@ export type SidebarContentProps = {
 	/** 底栏主题切换：当前主题模式 + 点击循环（浅色→暗色→跟随系统），由 App 提供。 */
 	themeMode?: AppThemeMode;
 	onToggleTheme?: () => void;
+	/** 技能沉淀全局默认开关（已保存设置）：项目右键菜单「跟随全局」显示当前状态用。 */
+	skillSedimentAutoDefault?: boolean;
 };
 
 export function SidebarContent(props: SidebarContentProps) {
@@ -692,6 +696,11 @@ export function SidebarContent(props: SidebarContentProps) {
 								}
 							: undefined
 					}
+					skillSedimentAutoDefault={props.skillSedimentAutoDefault === true}
+					onSetSkillSedimentAuto={(value) => {
+						void actions.projects.setSkillSedimentAuto(menuProject, value);
+						controller.closeMenu();
+					}}
 					onRemoveProject={() => {
 						void actions.projects.remove(menuProject);
 						controller.closeMenu();

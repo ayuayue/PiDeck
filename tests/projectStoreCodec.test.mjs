@@ -124,3 +124,18 @@ test("invalid snapshots and revisions fail closed", () => {
 	assert.throws(() => decodeProjectStoreSnapshot([project({ path: "" })]), /PROJECT_STORE_INVALID_PROJECT/);
 	assert.throws(() => encodeProjectStoreSnapshot([], 0), /PROJECT_STORE_INVALID_REVISION/);
 });
+
+test("project skillSedimentAuto override is an optional boolean that round-trips and rejects invalid values", () => {
+	const source = [project({ skillSedimentAuto: true }), project({ id: "p-off", skillSedimentAuto: false }), project({ id: "p-inherit" })];
+	const decoded = decodeProjectStoreSnapshot(plain(encodeProjectStoreSnapshot(source, 3)));
+	assert.equal(decoded.projects[0].skillSedimentAuto, true);
+	assert.equal(decoded.projects[1].skillSedimentAuto, false);
+	assert.equal(Object.hasOwn(decoded.projects[2], "skillSedimentAuto"), false);
+
+	const remote = { schemaVersion: 2, revision: 1, projects: [{ id: "remote-1", name: "repo", lastOpenedAt: 1, skillSedimentAuto: false, locator: { kind: "ssh", hostId: SSH_HOST_ID, remotePath: "/srv/repo" } }] };
+	assert.equal(decodeProjectStoreSnapshot(remote).projects[0].skillSedimentAuto, false);
+
+	for (const invalid of ["true", 1, null, {}]) {
+		assert.throws(() => decodeProjectStoreSnapshot({ schemaVersion: 2, revision: 1, projects: [{ id: "p-1", name: "p", lastOpenedAt: 1, skillSedimentAuto: invalid, locator: { kind: "local", environment: "native", localPath: "/tmp/p" } }] }), /PROJECT_STORE_INVALID_V2_PROJECT/);
+	}
+});

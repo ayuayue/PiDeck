@@ -26,6 +26,8 @@ export type ProjectMetadata = {
 	createdAt?: number;
 	pinned?: boolean;
 	sortOrder?: number;
+	/** 技能沉淀自动发现的覆盖开关：缺省跟随全局默认，true/false 强制开启/关闭。 */
+	skillSedimentAuto?: boolean;
 	/** 项目目录在磁盘上不存在（被删除/移动/未挂载）。列表保留记录并标记。 */
 	missing?: boolean;
 };

@@ -281,6 +281,7 @@ export interface CloudSyncProject {
 		sortOrder?: number;
 		worktreeEnabled?: boolean;
 		worktreeParentId?: string;
+		skillSedimentAuto?: boolean;
 	};
 	resources?: CloudSyncProjectResources;
 	sessions?: CloudSyncSessionRef[];

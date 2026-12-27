@@ -16,7 +16,8 @@
 - 受管身份按主机、项目、根目录、文件名及内容版本核验。手写文件替换原路径后重新要求覆盖确认，身份不符不可归档。恢复前检查信任和跨根重名。仅在撤销刚刚失败的归档时容许保留原先的跨根重名，禁止覆盖新占用的目录。
 - 同一服务串行处理写入、移动和计数，最近 4000 个引用消息摘要用于去重。登记前核验发布内容，回滚只处理仍由本次写入的文件。临时恢复记录位于 `userData/skill-sediment/`。完整本机发布补登记；正文仍为原版本时，在核对当前路径、信任和版本后恢复中断的附件。跨盘移动先核对目录清单与文件内容，只清理核对通过的源文件。移动中断仅对账。外部修改、身份不明或无法安全恢复时保留凭据供核对。
 - 已确认的 SSH 结果独立于提案过期与列表裁剪。启动不连接远端；用户重试未确认操作时，只读核对同一目标，匹配则补登记，其他版本提示冲突，通信仍失败时禁止重复写入。兼容记录见 [数据迁移登记](data-migrations.md)。
-- 回归入口为 `tests/skillSediment*.test.mjs`、`tests/piDeckMcpSkillSediment.test.mjs` 和 `e2e/skill-sediment.spec.ts`。本节优先于下方历史分期设计。
+- 自动提案支持项目级三态覆盖：`ProjectMetadata.skillSedimentAuto`（缺省跟随全局默认，`true`/`false` 强制开/关；worktree 子项目未设置时先继承父项目覆盖）。项目关闭只阻止自动提案，手动入口仍可用；`liteMode` 与后端/位置能力闸门不变。项目右键菜单与「设置 → 技能沉淀」均提供覆盖入口，判定统一收口在 `SkillSedimentService.autoPolicy`（纯解析见 `resolveSkillSedimentAutoEnabled`）。
+- 回归入口为 `tests/skillSediment*.test.mjs`、`tests/projectSkillSedimentAuto.test.mjs`、`tests/piDeckMcpSkillSediment.test.mjs` 和 `e2e/skill-sediment.spec.ts`。本节优先于下方历史分期设计。
 
 ## 1. 目标、验收判据与非目标
 
@@ -105,7 +106,7 @@
 
 **自动触发的 5 道零成本本地闸门（全部通过才调 Stage 1 模型，0 token 预筛）**：
 
-1. **开关与模式**：`settings.skillSediment.autoProposeEnabled === true`（默认 `false`）且 `!settings.liteMode`；会话属于受支持的后端与位置（见 §3）。
+1. **开关与模式**：全局默认 `settings.skillSediment.autoProposeEnabled`（默认 `false`）叠加项目覆盖（`resolveSkillSedimentAutoEnabled`：项目 > worktree 父项目 > 全局），生效为开启且 `!settings.liteMode`；会话属于受支持的后端与位置（见 §3）。
 2. **正常收口 + 复杂度阈值**：
    - 最后一条 assistant 回合正常结束（`stopReason === "stop"`，非中断/失败/截断/空响应）；
    - 会话累计工具调用数 `totalToolCalls >= minToolCalls`（默认 **`8`**，可配置范围 `3–50`）；

@@ -48,12 +48,19 @@ function makeFixture(t, options = {}) {
 	const service = new SkillSedimentService({
 		root,
 		getSettings: () => settings,
-		getSessionRecord: (id) => (id === "s1" ? { id: "s1", projectId: "p1", title: "Session 1", backend: "pi", filePath: sessionFile } : undefined),
-		getProject: (id) => (id === "p1" ? { id: "p1", name: "proj", path: projectRoot } : undefined),
+		getSessionRecord: (id) => (id === "s1" ? { id: "s1", projectId: options.projectId ?? "p1", title: "Session 1", backend: "pi", filePath: sessionFile } : undefined),
+		getProject:
+			options.getProject ??
+			((id) => {
+				if (id === "p1") return { id: "p1", name: "proj", path: projectRoot, ...(options.projectOverride !== undefined ? { skillSedimentAuto: options.projectOverride } : {}) };
+				if (id === "p-parent") return { id: "p-parent", name: "parent", path: projectRoot, ...(options.parentOverride !== undefined ? { skillSedimentAuto: options.parentOverride } : {}) };
+				if (id === "p-child") return { id: "p-child", name: "child", path: projectRoot, worktreeParentId: "p-parent", ...(options.childOverride !== undefined ? { skillSedimentAuto: options.childOverride } : {}) };
+				return undefined;
+			}),
 		resolveSessionFile: () => ({ backend: "pi", filePath: sessionFile }),
 		resolveTargetRoots: () => ({ globalHome, globalAgentDir, projectRoot }),
 		isProjectTrusted: async () => true,
-		listExistingSkills: async () => options.existingSkills ?? [],
+		listExistingSkills: async () => (options.listExistingSkills ? options.listExistingSkills() : (options.existingSkills ?? [])),
 		snapshotSkillRoots: async () => options.snapshotHash ?? "snap-1",
 		complete: async (_sessionId, input) => {
 			calls.push(input);
@@ -232,4 +239,74 @@ test("normalizePathKey canonicalizes native paths for existing and sibling files
 	assert.equal(normalizePathKey(file), normalizePathKey(realpathSync.native(file)));
 	const missingSibling = join(base, "NEXT.md");
 	assert.equal(normalizePathKey(missingSibling), normalizePathKey(join(realpathSync.native(base), "NEXT.md")));
+});
+
+test("project override can enable auto pass while global default is off, and manual trigger still bypasses project-off", async (t) => {
+	const enabledByProject = makeFixture(t, { autoEnabled: false, projectOverride: true });
+	const ran = await enabledByProject.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p1", stopReason: "stop" });
+	assert.equal(ran.ran, true);
+
+	const blockedByProject = makeFixture(t, { autoEnabled: true, projectOverride: false });
+	const skipped = await blockedByProject.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p1", stopReason: "stop" });
+	assert.equal(skipped.ran, false);
+	assert.equal(skipped.reason, "project-disabled");
+	assert.equal(blockedByProject.calls.length, 0);
+
+	const manual = await blockedByProject.service.triggerManual("s1");
+	assert.equal(manual.ok, true);
+	assert.equal(manual.value.status, "ready");
+});
+
+test("worktree child inherits parent project override before falling back to global", async (t) => {
+	const inheritedOff = makeFixture(t, { autoEnabled: true, projectId: "p-child", parentOverride: false });
+	const skipped = await inheritedOff.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p-child", stopReason: "stop" });
+	assert.equal(skipped.reason, "project-disabled");
+
+	const childOverrideOn = makeFixture(t, { autoEnabled: true, projectId: "p-child", parentOverride: false, childOverride: true });
+	const ran = await childOverrideOn.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p-child", stopReason: "stop" });
+	assert.equal(ran.ran, true);
+
+	const liteMode = makeFixture(t, { autoEnabled: true, projectOverride: true });
+	liteMode.settings.liteMode = true;
+	const skippedLite = await liteMode.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p1", stopReason: "stop" });
+	assert.equal(skippedLite.reason, "lite-mode");
+});
+
+test("project override turned off during analysis aborts before model call with project-disabled reason", async (t) => {
+	const entered = Promise.withResolvers();
+	const release = Promise.withResolvers();
+	const options = {
+		projectOverride: true,
+		listExistingSkills: async () => {
+			entered.resolve();
+			await release.promise;
+			return [];
+		},
+	};
+	const fx = makeFixture(t, options);
+	const run = fx.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p1", stopReason: "stop" });
+	await entered.promise;
+	options.projectOverride = false;
+	release.resolve();
+	const result = await run;
+	assert.equal(result.ran, false);
+	assert.equal(result.reason, "project-disabled");
+	assert.equal(fx.calls.length, 0);
+});
+
+test("worktree child inherits parent override on when global default is off", async (t) => {
+	const fx = makeFixture(t, { autoEnabled: false, projectId: "p-child", parentOverride: true });
+	const result = await fx.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p-child", stopReason: "stop" });
+	assert.equal(result.ran, true);
+});
+
+test("project lookup failure during auto precheck resolves as skipped instead of throwing", async (t) => {
+	const fx = makeFixture(t, {
+		getProject: () => {
+			throw new Error("PROJECT_STORE_NEEDS_REPAIR");
+		},
+	});
+	const result = await fx.service.handleAgentSettled({ sessionId: "s1", backend: "pi", projectId: "p1", stopReason: "stop" });
+	assert.equal(result.ran, false);
+	assert.equal(fx.calls.length, 0);
 });

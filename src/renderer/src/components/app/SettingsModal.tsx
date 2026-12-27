@@ -55,6 +55,7 @@ import type { SettingsSearchEntry } from "./settings/settingsSearch";
 import { isSettingsTabHidden, resolveInitialSettingsTab, resolveVisibleSettingsTabs } from "./settings/settingsTabVisibility";
 import { showNotice } from "../../utils/notice";
 import { useGitModels } from "./settings/gitModels.ts";
+import { pickGitCommitModel, toggleFavoriteModel } from "./settings/settingsModelActions.ts";
 import { formatSettingsUnsavedMessage, summarizeSettingsUnsavedChanges } from "./settings/unsavedChangesSummary.ts";
 import { UpdateInstallUnsavedDialog } from "./settings/UpdateInstallUnsavedDialog.tsx";
 import type { AppSettings, AppInfo, AvailableModel, PiInstallation, PiInstallStatus, PiUpdateCheckResult, PiCliUpdateResult, Project } from "../../../../shared/types";
@@ -175,8 +176,8 @@ type SettingsModalProps = {
 	onChange: (patch: Partial<AppSettings>) => Promise<boolean>;
 	/** 当前项目身份：项目资源操作只使用主进程登记的 id。 */
 	projectId?: string;
-	/** PiDeck 当前加载的全部项目（作用域下拉展示；Chat 项目除外）。 */
-	projects?: Array<{ id: string; name: string; kind?: Project["kind"] }>;
+	projects?: Project[];
+	onSetProjectSkillSedimentAuto?: (project: Project, value: boolean | null) => Promise<void>;
 	/** Chat workspace has no project resource scope. */
 	projectKind?: Project["kind"];
 	/** 当前项目名称：作用域选择器显示用。 */
@@ -633,28 +634,10 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const { gitModels, report: gitModelsReport, refreshing: gitModelsRefreshing, reload: reloadGitModels, gitModelPickerOpen, openPicker: openGitModelPicker, closePicker: closeGitModelPicker } = useGitModels();
 
 	/** 选择提交信息模型：写入草稿并关闭选择器 */
-	const handlePickGitModel = useCallback(
-		(model: AvailableModel) => {
-			updateDraft({
-				gitCommitMessageProvider: model.provider,
-				gitCommitMessageModel: model.id,
-			});
-			closeGitModelPicker();
-		},
-		[updateDraft, closeGitModelPicker],
-	);
+	const handlePickGitModel = useCallback((model: AvailableModel) => pickGitCommitModel(model, updateDraft, closeGitModelPicker), [updateDraft, closeGitModelPicker]);
 
 	/** 收藏/取消收藏设置页模型（Git 摘要、技能沉淀共用，落盘到 settings.favoriteModels） */
-	const handleToggleModelFavorite = useCallback(
-		(provider: string, modelId: string) => {
-			const key = `${provider}/${modelId}`;
-			const favorites = draftSettings.favoriteModels ?? [];
-			updateDraft({
-				favoriteModels: favorites.includes(key) ? favorites.filter((item) => item !== key) : [...favorites, key],
-			});
-		},
-		[draftSettings.favoriteModels, updateDraft],
-	);
+	const handleToggleModelFavorite = useCallback((provider: string, modelId: string) => toggleFavoriteModel(provider, modelId, draftSettings.favoriteModels, updateDraft), [draftSettings.favoriteModels, updateDraft]);
 
 	// 侧栏条目经隐藏模块过滤后拼上元数据；远端不可用时仍保留「连接」供手机配对。
 	const remoteAvailable = useRemoteFeatureAvailable();
@@ -880,7 +863,17 @@ function SettingsModalContent(props: SettingsModalProps) {
 							{activeTab === "skillsediment" && (
 								<TabsContent value="skillsediment" className="settings-panel min-w-0">
 									<Suspense fallback={<SettingsTabLoading />}>
-										<SkillSedimentTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} models={gitModels} modelsReport={gitModelsReport} modelsRefreshing={gitModelsRefreshing} onRefreshModels={() => reloadGitModels(true)} onToggleModelFavorite={handleToggleModelFavorite} />
+										<SkillSedimentTab
+											draft={draftSettings}
+											updateDraft={updateDraft}
+											isDirty={isDirty}
+											models={gitModels}
+											modelsReport={gitModelsReport}
+											modelsRefreshing={gitModelsRefreshing}
+											onRefreshModels={() => reloadGitModels(true)}
+											onToggleModelFavorite={handleToggleModelFavorite}
+											{...{ projects: props.projects, onSetProjectSkillSedimentAuto: props.onSetProjectSkillSedimentAuto, savedGlobalDefault: props.settings.skillSediment?.autoProposeEnabled === true }}
+										/>
 									</Suspense>
 								</TabsContent>
 							)}

@@ -3,6 +3,7 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const rules = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
+const policy = loadTsCommonJs("src/shared/types/skillSediment.ts");
 
 function baseGateInput(overrides = {}) {
 	return {
@@ -123,4 +124,13 @@ test("slug validation, snapshot hashing, and transcript bounding", () => {
 	assert.ok(bounded.startsWith("…（前文省略）"));
 	assert.ok(bounded.length <= 14_020);
 	assert.ok(bounded.includes("h-9-"));
+});
+
+test("resolveSkillSedimentAutoEnabled prefers project override, then parent override, then global default", () => {
+	assert.equal(policy.resolveSkillSedimentAutoEnabled({ globalDefault: false }), false);
+	assert.equal(policy.resolveSkillSedimentAutoEnabled({ globalDefault: false, projectOverride: true }), true);
+	assert.equal(policy.resolveSkillSedimentAutoEnabled({ globalDefault: true, projectOverride: false }), false);
+	assert.equal(policy.resolveSkillSedimentAutoEnabled({ globalDefault: true, projectOverride: null }), true);
+	assert.equal(policy.resolveSkillSedimentAutoEnabled({ globalDefault: true, parentOverride: false }), false);
+	assert.equal(policy.resolveSkillSedimentAutoEnabled({ globalDefault: false, parentOverride: false, projectOverride: true }), true);
 });

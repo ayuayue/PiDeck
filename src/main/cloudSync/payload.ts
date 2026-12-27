@@ -257,6 +257,7 @@ export function buildCloudSyncProject(project: Project, options: CloudSyncProjec
 			...(project.sortOrder !== undefined ? { sortOrder: project.sortOrder } : {}),
 			...(project.worktreeEnabled !== undefined ? { worktreeEnabled: project.worktreeEnabled } : {}),
 			...(project.worktreeParentId ? { worktreeParentId: project.worktreeParentId } : {}),
+			...(project.skillSedimentAuto !== undefined ? { skillSedimentAuto: project.skillSedimentAuto } : {}),
 		},
 		...(options.resources ? { resources: options.resources } : {}),
 		...(options.sessions ? { sessions: options.sessions } : {}),

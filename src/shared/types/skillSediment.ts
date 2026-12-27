@@ -34,6 +34,17 @@ export type SkillSedimentSettings = {
 	model: SkillSedimentModelRef | null;
 };
 
+/**
+ * 解析项目是否开启「自动发现」：
+ * 项目显式覆盖 > 父项目（worktree）显式覆盖 > 全局默认。
+ * 只决定自动提案；手动沉淀始终可用，liteMode/后端能力等闸门由调用方另行判断。
+ */
+export function resolveSkillSedimentAutoEnabled(input: { globalDefault: boolean; projectOverride?: boolean | null; parentOverride?: boolean | null }): boolean {
+	if (typeof input.projectOverride === "boolean") return input.projectOverride;
+	if (typeof input.parentOverride === "boolean") return input.parentOverride;
+	return input.globalDefault === true;
+}
+
 export function createDefaultSkillSedimentSettings(): SkillSedimentSettings {
 	return {
 		autoProposeEnabled: false,

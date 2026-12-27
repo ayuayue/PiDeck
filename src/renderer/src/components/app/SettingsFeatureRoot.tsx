@@ -22,8 +22,10 @@ type SettingsFeatureRootProps = {
 	onChange: (patch: Partial<AppSettings>) => Promise<boolean>;
 	/** 当前项目身份：项目资源 IPC 只接受主进程登记的 id。 */
 	projectId?: string;
-	/** PiDeck 当前加载的全部项目（作用域下拉展示；Chat 项目除外）。 */
-	projects?: Array<{ id: string; name: string; kind?: Project["kind"] }>;
+	/** PiDeck 当前加载的全部项目（作用域下拉与项目级技能沉淀覆盖列表共用）。 */
+	projects?: Project[];
+	/** 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局。 */
+	onSetProjectSkillSedimentAuto?: (project: Project, value: boolean | null) => Promise<void>;
 	/** Chat workspace has no project resource scope. */
 	projectKind?: Project["kind"];
 	/** 当前项目名称：作用域选择器显示用。 */
@@ -173,6 +175,7 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 			projectKind: props.projectKind,
 			projectName: props.projectName,
 			projects: props.projects,
+			onSetProjectSkillSedimentAuto: props.onSetProjectSkillSedimentAuto,
 			active,
 			closeRequestRef: props.closeRequestRef,
 		}),
@@ -212,6 +215,7 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 			props.projectKind,
 			props.projectName,
 			props.projects,
+			props.onSetProjectSkillSedimentAuto,
 			active,
 			props.closeRequestRef,
 			installAppUpdate,

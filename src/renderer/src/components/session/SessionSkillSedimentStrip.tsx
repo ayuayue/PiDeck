@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Sparkles } from "lucide-react";
-import { openSkillSedimentProposalPreviewAtom, skillSedimentProposalsAtom } from "../../atoms";
+import { openSkillSedimentProposalPreviewAtom, projectInventoryAtom, replaceProjectInventoryAtom, sessionRecordByIdAtomFamily, skillSedimentProposalsAtom } from "../../atoms";
 import { desktopApi, isLanWeb } from "../../desktopApi";
 import { t, type TranslationKey } from "../../i18n";
 import { showNotice } from "../../utils/notice";
@@ -17,6 +17,9 @@ import { ComposerWidgetFrame } from "./ComposerWidgetLayout";
 
 export function SessionSkillSedimentStrip(props: { sessionId: string }) {
 	const proposals = useAtomValue(skillSedimentProposalsAtom);
+	const sessionRecord = useAtomValue(sessionRecordByIdAtomFamily(props.sessionId));
+	const projects = useAtomValue(projectInventoryAtom);
+	const replaceProjects = useSetAtom(replaceProjectInventoryAtom);
 	const openPreview = useSetAtom(openSkillSedimentProposalPreviewAtom);
 	const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [busy, setBusy] = useState(false);
@@ -48,6 +51,17 @@ export function SessionSkillSedimentStrip(props: { sessionId: string }) {
 		if (busy) return;
 		setBusy(true);
 		try {
+			// 项目显式开启会覆盖全局关闭，因此当前会话有归属项目时关闭该项目的覆盖开关。
+			const project = sessionRecord?.projectId ? projects.find((candidate) => candidate.id === sessionRecord.projectId) : undefined;
+			if (project) {
+				if (project.skillSedimentAuto !== false) {
+					const saved = await desktopApi.projects.setSkillSedimentAuto(project.id, false);
+					replaceProjects(saved);
+				}
+				setHiddenIds((prev) => new Set(prev).add(proposal.id));
+				showNotice(t("skillSediment.strip.autoDisabledProject"), 3500);
+				return;
+			}
 			const current = await desktopApi.settings.get();
 			await desktopApi.settings.update({
 				skillSediment: {

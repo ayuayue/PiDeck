@@ -1446,7 +1446,7 @@ export function App() {
 
 	// 项目记录域（入库/移除/排序/置顶、Chat 记录目录切换、草稿会话删除、catalog 按需预热）
 	// 收口到 useAppProjectActions：App 只接 IO 接口与选中态，动作实现与文案都在 hook 内。
-	const { announceProjectAdded, addProject, updateAfterProjectRemoved, deleteDraftSession, reorderProjects, setProjectPinned, removeSidebarProject, removeSidebarProjects, changeChatPath, ensureProjectCatalogLoaded } = useAppProjectActions({
+	const { announceProjectAdded, addProject, updateAfterProjectRemoved, deleteDraftSession, reorderProjects, setProjectPinned, setSkillSedimentAuto, removeSidebarProject, removeSidebarProjects, changeChatPath, ensureProjectCatalogLoaded } = useAppProjectActions({
 		store,
 		api,
 		showToast,
@@ -1586,7 +1586,7 @@ export function App() {
 		openDirectoryImport,
 		openProjectResources: setProjectResourcesProject,
 		openAutomations: openAutomationPage,
-		projectActions: { addProject, ensureProjectCatalogLoaded, reorderProjects, setProjectPinned, removeSidebarProject, removeSidebarProjects, deleteDraftSession, changeChatPath },
+		projectActions: { addProject, ensureProjectCatalogLoaded, reorderProjects, setProjectPinned, setSkillSedimentAuto, removeSidebarProject, removeSidebarProjects, deleteDraftSession, changeChatPath },
 		sync: { refreshProjectTree, refreshAllProjects },
 		sessionActions: { copySidebarSession: runCopySidebarSession, exportSidebarSession: runExportSidebarSession },
 		archiveActions,
@@ -1622,6 +1622,7 @@ export function App() {
 			settingsPinnedSessionIds={settings.pinnedSessionIds}
 			settingsSessionSortMode={settings.sessionSortMode}
 			settingsProjectSortMode={settings.projectSortMode}
+			skillSedimentAutoDefault={settings.skillSediment?.autoProposeEnabled === true}
 			stickyGroupHeaders={settings.sidebarStickyGroupHeaders === true}
 			sessionPageSize={settings.sidebarSessionPageSize}
 			recentPageSize={settings.sidebarRecentPageSize}
@@ -2039,6 +2040,7 @@ export function App() {
 						appInfo={appInfo}
 						onChange={updateSettings}
 						projects={projects}
+						onSetProjectSkillSedimentAuto={setSkillSedimentAuto}
 						projectId={activeProject?.id}
 						projectKind={activeProject?.kind}
 						projectName={activeProject?.name}

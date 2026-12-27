@@ -129,6 +129,8 @@ export const ipcChannels = {
 	projectsRename: "projects:rename",
 	// 项目置顶：置顶项目固定排在普通项目之前（聊天项目恒置顶，主进程拒绝对其置顶）
 	projectsSetPinned: "projects:set-pinned",
+	// 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局默认
+	projectsSetSkillSedimentAuto: "projects:set-skill-sediment-auto",
 	projectsChanged: "projects:changed",
 	projectResourcesList: "project-resources:list",
 	projectResourcesOpenDirectory: "project-resources:open-directory",

@@ -80,7 +80,9 @@ export function startSessionRuntime(ctx: SessionRuntimeContext): SessionRuntimeH
 	if (onSkillSedimentSettled) {
 		compositeAgentGateway.onAgentSettled((info) => {
 			const settings = settingsStore?.get();
-			if (!settings?.skillSediment?.autoProposeEnabled || settings.liteMode) return;
+			// 全局默认关闭时项目仍可单独开启，所以这里只做 liteMode 快速预筛；
+			// 全局默认与项目覆盖的最终判定统一收口在 SkillSedimentService.autoPolicy。
+			if (settings?.liteMode) return;
 			const tab = compositeAgentGateway?.list().find((candidate) => candidate.id === info.agentId);
 			if (!tab) return;
 			void Promise.resolve(onSkillSedimentSettled(tab)).catch((error: unknown) => {

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: f22895059bdcb3be581b2ba185a9f583a9a97730076fd94b49f58715177df61d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 13e9ea50807460b2f84f35c514767ba935513115cc87e2b50a25ab079b933995（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5006,6 +5006,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"menu.pinProject": "置頂專案",
 	"menu.unpinProject": "取消置頂",
 	"menu.sessionSortMode": "會話排序",
+	"menu.skillSedimentAuto": "技能沉澱自動發現",
+	"menu.skillSedimentAutoFollowGlobal": "跟隨全域（當前：{state}）",
+	"menu.skillSedimentAutoFollowParent": "跟隨父專案/全域",
+	"menu.skillSedimentAutoOn": "開啟",
+	"menu.skillSedimentAutoOff": "關閉",
 	"menu.projectSortMode": "專案排序",
 	"app.projectSortMode.manual": "手動排序（可拖拽）",
 	"app.sessionSortMode.updatedAt": "最近活躍",
@@ -9212,8 +9217,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.status.running": "分析中…",
 	"skillSediment.filter.active": "待處理 ({count})",
 	"skillSediment.filter.all": "全部 ({count})",
-	"skillSediment.settings.autoTitle": "回合結算後自動發現提案",
-	"skillSediment.settings.autoDesc": "滿足下方條件後，僅生成提案摘要。檢視預覽時再起草，批准後才寫入技能目錄。",
+	"skillSediment.settings.autoTitle": "全域預設：回合結算後自動發現提案",
+	"skillSediment.settings.autoDesc": "全域預設策略；可在專案右鍵選單或下方按專案覆蓋。滿足條件後僅生成提案摘要，檢視預覽時再起草，批准後才寫入技能目錄。",
 	"skillSediment.settings.minToolsLabel": "觸發工具呼叫閾值",
 	"skillSediment.settings.minToolsDesc": "單個會話達到至少多少次工具呼叫（且至少 2 種不同工具）後才執行自動初篩，範圍 3–50。",
 	"skillSediment.settings.sectionTitle": "自動發現與觸發條件",
@@ -9221,6 +9226,13 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.settings.modelLabel": "專用分析模型",
 	"skillSediment.settings.modelDesc": "可選固定用於技能沉澱判別與草稿生成的模型；預設跟隨提示詞增強或當前會話模型。",
 	"skillSediment.settings.modelDefault": "跟隨預設模型（增強 / 當前會話）",
+	"skillSediment.settings.projectOverridesTitle": "專案級覆蓋",
+	"skillSediment.settings.projectOverridesDesc": "按專案強制開啟或關閉自動發現；修改即時生效。關閉只停自動提案，手動沉澱仍可用。未覆蓋時跟隨全域（worktree 子專案優先跟隨父專案）。",
+	"skillSediment.settings.projectFollowGlobal": "跟隨全域（當前：{state}）",
+	"skillSediment.settings.projectFollowParent": "跟隨父專案/全域",
+	"skillSediment.settings.projectOn": "開啟",
+	"skillSediment.settings.projectOff": "關閉",
+	"skillSediment.settings.projectSaveFailed": "更新專案技能沉澱設定失敗：{error}",
 	"skillSediment.inbox.sectionTitle": "提案收件箱與受管技能",
 	"skillSediment.inbox.sectionDesc": "審閱待處理的沉澱建議、管理冷卻期，以及檢視由 PiDeck 建立或更新的技能。",
 	"skillSediment.settings.saved": "技能沉澱設定已儲存",
@@ -9260,6 +9272,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.strip.label": "可沉澱為 Skill：{reason}",
 	"skillSediment.strip.disableAuto": "關閉自動提示",
 	"skillSediment.strip.autoDisabled": "已關閉技能沉澱自動發現，可隨時在「系統設定 → 技能沉澱」重新開啟。",
+	"skillSediment.strip.autoDisabledProject": "已關閉本專案的技能沉澱自動發現，可隨時在專案右鍵選單或「系統設定 → 技能沉澱」重新開啟。",
 	"skillSediment.preview.sizeCounter": "正文 {bytes}/{maxBytes} B · {lines}/{maxLines} 行",
 	"skillSediment.preview.confirmUnmanaged": "目標技能並非由 PiDeck 自動沉澱，我確認覆蓋該已有檔案。",
 	"skillSediment.preview.savedTitle": "已儲存技能「{name}」",

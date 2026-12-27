@@ -57,6 +57,7 @@ import { SESSION_SORT_MODES, resolveSessionSortMode } from "../../sessionSortMod
 import { worktreeSlugify } from "../../../../shared/worktreeSlug";
 import { SessionSourceBadge, SessionBackendMark, SessionChannelMark, SideTaskMark, DshSourceBadge, AcpSourceBadge, ImageGenSourceBadge } from "../session/SessionSourceBadge";
 import { SOURCE_FILTER_LABELS } from "./sourceFilterLabels";
+import { SkillSedimentProjectMenu } from "./SkillSedimentProjectMenu";
 import { Checkbox } from "../ui-shadcn/checkbox";
 import { Input } from "../ui-shadcn/input";
 import { Label } from "../../components/ui-shadcn/label";
@@ -719,6 +720,10 @@ export function ProjectContextMenu(props: {
 	onRemoveWorktree?: () => void;
 	/** 聊天项目目录设置（仅内置 Chat 项目展示；调整会话存储目录，主进程校验不与已注册项目重叠）。 */
 	onChatSettings?: () => void;
+	/** 技能沉淀全局默认开关（已保存设置），用于「跟随全局」显示当前状态。 */
+	skillSedimentAutoDefault?: boolean;
+	/** 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局。 */
+	onSetSkillSedimentAuto?: (value: boolean | null) => void;
 }) {
 	const isWorktreeEnabled = props.menu.project.worktreeEnabled ?? false;
 	return (
@@ -790,6 +795,7 @@ export function ProjectContextMenu(props: {
 					{t("menu.projectResources")}
 				</DropdownMenuItem>
 			)}
+			{props.onSetSkillSedimentAuto && <SkillSedimentProjectMenu project={props.menu.project} globalDefault={props.skillSedimentAutoDefault === true} onChange={props.onSetSkillSedimentAuto} />}
 			<DropdownMenuItem onSelect={props.onFilterSessions}>
 				<Filter className="size-3.5" aria-hidden="true" />
 				{t("menu.filterSessions")}

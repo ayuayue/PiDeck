@@ -36,6 +36,7 @@ export const SETTINGS_SECTION_ANCHORS = [
 	{ tab: "memory", slug: "memory-status", labelKey: "settings.agentMemoryStatus", keywords: ["记忆状态", "记忆用量", "索引规模", "导出记忆", "导入记忆", "清空索引", "memory status"] },
 	{ tab: "memory", slug: "memory-entries", labelKey: "settings.agentMemoryEntries", keywords: ["智能体记忆", "长期记忆", "agent memory", "memory", "session_search", "跨后端记忆", "记忆条目"] },
 	{ tab: "skillsediment", slug: "skillsediment-settings", labelKey: "skillSediment.settings.sectionTitle", keywords: ["技能沉淀", "自动发现", "自动沉淀", "沉淀阈值", "skill sediment", "auto propose"] },
+	{ tab: "skillsediment", slug: "skillsediment-projects", labelKey: "skillSediment.settings.projectOverridesTitle", keywords: ["项目级覆盖", "项目覆盖", "技能沉淀", "per-project", "project override"] },
 	{ tab: "skillsediment", slug: "skillsediment-inbox", labelKey: "skillSediment.inbox.sectionTitle", keywords: ["技能提案", "提案收件箱", "冷却", "受管技能", "skill proposals", "sediment inbox"] },
 	{ tab: "common", slug: "common-shell-integration", labelKey: "settings.shellContextMenuSection", keywords: ["右键菜单", "资源管理器", "文件夹右键", "context menu", "explorer"] },
 	{ tab: "common", slug: "common-window", labelKey: "settings.sectionWindow", keywords: ["窗口", "托盘", "关闭行为", "window", "tray"] },

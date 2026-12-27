@@ -189,3 +189,19 @@ test("merging another resource preserves unselected cloud pi settings without wr
 		assert.equal(result.transfers.piSettingsUpload, false);
 	}
 });
+
+test("project metadata merges skillSedimentAuto override", () => {
+	const base = makeIndex({ projectMetadata: { skillSedimentAuto: false } });
+	const local = makeIndex({ projectMetadata: { skillSedimentAuto: true } });
+	const remote = makeIndex({ projectMetadata: { skillSedimentAuto: false } });
+	const adopted = mergeSyncIndexes(base, local, remote, "smartMerge");
+	const proj = adopted.merged.projects.find((project) => project.projectId === "proj-a");
+	assert.equal(proj.metadata.skillSedimentAuto, true);
+	assert.equal(adopted.conflicts.length, 0);
+
+	const conflictRemote = makeIndex({ projectMetadata: { skillSedimentAuto: false } });
+	const localConflict = makeIndex({ projectMetadata: { skillSedimentAuto: true } });
+	const conflictBase = makeIndex({ projectMetadata: {} });
+	const conflict = mergeSyncIndexes(conflictBase, localConflict, conflictRemote, "smartMerge");
+	assert.ok(conflict.conflicts.some((item) => item.id === "project:proj-a:skillSedimentAuto"));
+});

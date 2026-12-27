@@ -44,7 +44,7 @@ export interface AppSidebarActionsDeps {
 	openDirectoryImport: (project: Project, presetDirectory?: string) => void;
 	openProjectResources: (project: Project) => void;
 	openAutomations: (projectId: string) => void;
-	projectActions: Pick<ReturnType<typeof useAppProjectActions>, "addProject" | "ensureProjectCatalogLoaded" | "reorderProjects" | "setProjectPinned" | "removeSidebarProject" | "removeSidebarProjects" | "deleteDraftSession" | "changeChatPath">;
+	projectActions: Pick<ReturnType<typeof useAppProjectActions>, "addProject" | "ensureProjectCatalogLoaded" | "reorderProjects" | "setProjectPinned" | "setSkillSedimentAuto" | "removeSidebarProject" | "removeSidebarProjects" | "deleteDraftSession" | "changeChatPath">;
 	sync: Pick<ReturnType<typeof useProjectSync>, "refreshProjectTree" | "refreshAllProjects">;
 	sessionActions: Pick<ReturnType<typeof useSessionActions>, "copySidebarSession" | "exportSidebarSession">;
 	archiveActions: ReturnType<typeof useSidebarArchiveActions>;
@@ -94,7 +94,7 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 		rename,
 		sideTasks,
 	} = deps;
-	const { addProject, ensureProjectCatalogLoaded, reorderProjects, setProjectPinned, removeSidebarProject, removeSidebarProjects, deleteDraftSession, changeChatPath } = projectActions;
+	const { addProject, ensureProjectCatalogLoaded, reorderProjects, setProjectPinned, setSkillSedimentAuto, removeSidebarProject, removeSidebarProjects, deleteDraftSession, changeChatPath } = projectActions;
 	const { refreshProjectTree, refreshAllProjects } = sync;
 	const { copySidebarSession, exportSidebarSession } = sessionActions;
 	const { archiveSidebarSession, unarchiveSidebarSession, unarchiveDshSidebarSession, listArchivedSidebarSessions, deleteArchivedSidebarSession, listArchivedDshSidebarSessions, deleteArchivedDshSidebarSession, requestDeleteSidebarSession } = archiveActions;
@@ -119,6 +119,7 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 			refreshAll: refreshAllProjects,
 			reorder: reorderProjects,
 			setPinned: setProjectPinned,
+			setSkillSedimentAuto,
 			reveal: (project) => {
 				// 本机文件处理器不接受远端路径：远端项目不提供「在文件夹中显示」。
 				if (!isLocalProject(project)) return Promise.resolve();

@@ -46,6 +46,8 @@ export const workspaceApi = {
 		reorder: (projectIds: string[]) => ipcRenderer.invoke(ipcChannels.projectsReorder, projectIds) as Promise<Project[]>,
 		// 置顶/取消置顶普通项目；返回更新后的项目列表
 		setPinned: (projectId: string, pinned: boolean) => ipcRenderer.invoke(ipcChannels.projectsSetPinned, projectId, pinned) as Promise<Project[]>,
+		// 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局默认；返回更新后的项目列表
+		setSkillSedimentAuto: (projectId: string, value: boolean | null) => ipcRenderer.invoke(ipcChannels.projectsSetSkillSedimentAuto, projectId, value) as Promise<Project[]>,
 		// 重命名项目显示名（仅改 label，不动磁盘目录）；返回更新后的项目列表
 		rename: (id: string, name: string) => ipcRenderer.invoke(ipcChannels.projectsRename, id, name) as Promise<Project[]>,
 		onChanged: (callback: (projects: Project[]) => void) => subscribe(ipcChannels.projectsChanged, callback),
