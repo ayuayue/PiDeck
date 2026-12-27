@@ -644,8 +644,8 @@ function SettingsModalContent(props: SettingsModalProps) {
 		[updateDraft, closeGitModelPicker],
 	);
 
-	/** 收藏/取消收藏提交信息模型 */
-	const handleToggleGitModelFavorite = useCallback(
+	/** 收藏/取消收藏设置页模型（Git 摘要、技能沉淀共用，落盘到 settings.favoriteModels） */
+	const handleToggleModelFavorite = useCallback(
 		(provider: string, modelId: string) => {
 			const key = `${provider}/${modelId}`;
 			const favorites = draftSettings.favoriteModels ?? [];
@@ -880,7 +880,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 							{activeTab === "skillsediment" && (
 								<TabsContent value="skillsediment" className="settings-panel min-w-0">
 									<Suspense fallback={<SettingsTabLoading />}>
-										<SkillSedimentTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} models={gitModels} />
+										<SkillSedimentTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} models={gitModels} modelsReport={gitModelsReport} modelsRefreshing={gitModelsRefreshing} onRefreshModels={() => reloadGitModels(true)} onToggleModelFavorite={handleToggleModelFavorite} />
 									</Suspense>
 								</TabsContent>
 							)}
@@ -954,7 +954,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 											onOpenGitModelPicker={openGitModelPicker}
 											onCloseGitModelPicker={closeGitModelPicker}
 											onPickGitModel={handlePickGitModel}
-											onToggleGitModelFavorite={handleToggleGitModelFavorite}
+											onToggleGitModelFavorite={handleToggleModelFavorite}
 										/>
 									</Suspense>
 								</TabsContent>
