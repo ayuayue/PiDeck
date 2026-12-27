@@ -213,6 +213,16 @@
   --color-sidebar: var(--color-bg-sidebar);
   --color-sidebar-foreground: var(--color-text-primary);
   --color-bg-subtle: var(--color-bg-muted);
+  /* 动效与字号运行时兜底：@theme inline reference 仅在构建期内联进 utility，不会输出到 :root；
+     @theme 动画简写、@utility duration-*、TSX 任意值与 legacy CSS 在运行时直接引用
+     var(--ease-*) / var(--duration-*) / var(--text-micro)，缺失会触发 IACVT 导致整条
+     animation / transition / font 声明静默失效。 */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --text-micro: var(--font-size-micro);
 }
 
 /* 动效时长 utility（唯一真源，对应 AGENTS.md 三档时长）：
