@@ -169,7 +169,14 @@ export function SessionGroupsSection(props: {
 					const collapsed = collapsedGroups.has(group.id);
 					const dropActive = dropGroupId === group.id;
 					return (
-						<div key={group.id} className={cn("rounded-lg transition-colors", dropActive && "bg-bg-hover/70 ring-1 ring-primary/30")} onDragOver={(event) => onGroupDragOver(event, group.id)} onDragLeave={(event) => onGroupDragLeave(event, group.id)} onDrop={(event) => onGroupDrop(event, group.id, group.name)}>
+						<div
+							key={group.id}
+							// 负外边距 + 等量内边距把拖拽热区/高亮框扩到侧栏左右留白，拖到分组左侧边缘也能命中。
+							className={cn("-mx-3 rounded-lg px-3 transition-colors", dropActive && "bg-bg-hover/70 ring-1 ring-primary/30")}
+							onDragOver={(event) => onGroupDragOver(event, group.id)}
+							onDragLeave={(event) => onGroupDragLeave(event, group.id)}
+							onDrop={(event) => onGroupDrop(event, group.id, group.name)}
+						>
 							<div className={ROW_CONTAINER_CLASS}>
 								<button type="button" className={groupRowClass} aria-expanded={!collapsed} onClick={() => toggleGroup(group.id)}>
 									<ChevronRight size={12} className={cn("shrink-0 text-muted-foreground transition-transform duration-base ease-out-quint", !collapsed && "rotate-90")} aria-hidden="true" />
