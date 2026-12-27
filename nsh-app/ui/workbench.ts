@@ -1,4 +1,4 @@
-import { Clipboard, computed, openUrl, setColorScheme, signal, type Signal } from "nsh";
+import { Clipboard, computed, openUrl, platform, setColorScheme, signal, type Signal } from "nsh";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import { isExternalWebUrl, parseFileLinkTarget } from "./fileLinks";
 import type { GitViewMode } from "./gitTree";
@@ -91,6 +91,13 @@ export interface EditorOpenTarget {
   column?: number;
   label?: string;
   kind?: "file" | "directory";
+}
+
+export function fileManagerAction(kind: EditorOpenTarget["kind"], label?: string): string {
+  const manager = platform.os === "windows" ? "文件资源管理器" : platform.os === "macos" ? "访达" : "文件管理器";
+  const reveal = kind === "file" && platform.os !== "linux";
+  const location = kind === "file" && !reveal ? (label ? " 所在目录" : "所在目录") : "";
+  return `在${manager}中${reveal ? "显示" : "打开"}${label ? ` ${label}` : ""}${location}`;
 }
 
 export interface EditorPickerRequest {
@@ -5614,10 +5621,10 @@ export function createWorkbench(
       showToast("缺少目标路径，无法打开", "danger");
       return false;
     }
-    if (!editorsLoaded()) {
+    const explicitId = options?.editorId?.trim();
+    if (!explicitId && !editorsLoaded()) {
       await refreshEditors({ silent: true });
     }
-    const explicitId = options?.editorId?.trim();
     if (!explicitId && (options?.forceAsk || editorOpenModeSig() === "ask")) {
       editorPickerRequest.set({
         target,
@@ -5638,7 +5645,10 @@ export function createWorkbench(
         ...(target.column !== undefined ? { column: target.column } : {}),
       });
       const label = target.label || target.path;
-      showToast(`已在 ${res.editorName} 中打开 ${label}`, "success");
+      const message = chosenId === "file-manager"
+        ? `已${fileManagerAction(target.kind, label)}`
+        : `已在 ${res.editorName} 中打开 ${label}`;
+      showToast(message, "success");
       return true;
     } catch (e) {
       showToast(`打开失败：${errorMessage(e)}`, "danger");

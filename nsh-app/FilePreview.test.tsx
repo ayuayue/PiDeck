@@ -38,6 +38,25 @@ async function workbench() {
   return app;
 }
 
+for (const [platform, manager] of [["windows", "文件资源管理器"], ["macos", "访达"], ["linux", "文件管理器"]] as const) {
+  test(`文件抽屉：${platform} 用${manager}打开项目、定位预览文件，不改变默认编辑器`, async () => {
+    const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform });
+    await app.waitUntil(() => app.shows("label:新建会话"));
+    await app.press("文件");
+    await app.press("label:选择编辑器打开");
+    expect(app.texts()).toContain(`在${manager}中打开`);
+    await app.press(`在${manager}中打开`);
+    await app.waitUntil(() => app.texts().includes(`已在${manager}中打开 Alpha`));
+    await app.press("archive.zip");
+    await app.waitUntil(() => app.texts().includes("已截断"));
+    await app.press("label:选择编辑器打开");
+    await app.press(platform === "linux" ? "在文件管理器中打开所在目录" : `在${manager}中显示`);
+    await app.waitUntil(() => app.texts().includes(platform === "linux" ? "已在文件管理器中打开 archive.zip 所在目录" : `已在${manager}中显示 archive.zip`));
+    await app.press("label:以默认编辑器打开");
+    await app.waitUntil(() => app.texts().includes("已在 VS Code 中打开 archive.zip"));
+  });
+}
+
 test("文件抽屉：Markdown 和 HTML 支持预览与源码，文档内链接可跳转", async () => {
   const app = await workbench();
   await app.press("文件");
@@ -64,7 +83,7 @@ test("文件抽屉：图片放大、二进制十六进制，文件树右键定�
   await app.press("label:返回文件树");
   await app.rightClick("label:文件 archive.zip");
   await app.press("打开文件位置");
-  await app.waitUntil(() => app.texts().some(t => t.includes("文件管理器")));
+  await app.waitUntil(() => app.texts().includes("已在文件资源管理器中显示 archive.zip"));
   await app.press("archive.zip");
   await app.waitUntil(() => app.texts().some(t => t.includes("50 4b 03 04")));
   expect(app.texts()).toContain("已截断");

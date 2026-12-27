@@ -474,7 +474,6 @@ const fixtureEditors: DetectedEditor[] = [
   { id: "zed", name: "Zed", command: "zed", platform: "windows" },
   { id: "idea", name: "IntelliJ IDEA", command: "idea64.exe", platform: "windows" },
   { id: "system", name: "系统默认程序", command: "", platform: "windows", isSystem: true },
-  { id: "file-manager", name: "文件管理器", command: "", platform: "windows", isSystem: true },
 ];
 const FIXTURE_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAACVBMVEUZGBftZjD//PR+5Ut9AAAAT0lEQVR4nOXQORIAIAgDwMj/H21jgSSSGUtNy3oE4KFEigXShBMVkCCgf7JRW6kBuAEjRb4hgL2hAarFOorjHhjAgNq8AlpNATTPgIc/ZAKQ4gGRh/75sQAAAABJRU5ErkJggg==";
@@ -1955,6 +1954,9 @@ const api: PideckApi = {
   },
   detectEditors: async () => ({ editors: fixtureEditors }),
   openInEditor: async (input) => {
+    if (input.editorId === "file-manager") {
+      return { ok: true, editorId: input.editorId, editorName: "文件管理器", path: input.path };
+    }
     const editor =
       fixtureEditors.find((item) => item.id === input.editorId) ??
       fixtureEditors.find((item) => item.id === fixturePrefs.defaultEditorId) ??

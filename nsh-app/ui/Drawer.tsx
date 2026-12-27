@@ -33,7 +33,7 @@ import type { FileEntry } from "./api";
 import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, tailPath, themeOption } from "./theme";
-import type { DrawerTab, Workbench } from "./workbench";
+import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
 import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
 
 function formatBytes(size: number): string {
@@ -404,6 +404,13 @@ function OpenWithEditorButton(props: {
           boxShadow: p.shadowModal,
         }}
       >
+        <OpenWithEditorMenuItem
+          p={p}
+          icon={FolderOpen}
+          label={fileManagerAction(props.kind)}
+          onSelect={() => openWithSpecific("file-manager")}
+        />
+        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
         <Text
           style={{
             fontSize: 10.5,
