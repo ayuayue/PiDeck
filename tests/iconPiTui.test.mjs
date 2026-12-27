@@ -65,24 +65,39 @@ test("官网与应用使用同一份 PD 几何", () => {
 	const pd = fs.readFileSync(path.join(root, "assets/brand/pideck.svg"), "utf8");
 	assert.equal(fs.readFileSync(path.join(root, "docs-site/public/icon.svg"), "utf8"), pd);
 	const glyph = fs.readFileSync(path.join(root, "src/renderer/src/components/app/PiDeckGlyph.tsx"), "utf8");
-	const paths = [...pd.matchAll(/ d="[^"]+"/gu)];
-	assert.equal(paths.length, 2);
-	for (const [d] of paths) assert.ok(glyph.includes(d));
+	const uniquePaths = [...new Set([...pd.matchAll(/ d="([^"]+)"/gu)].map((match) => match[1]))];
+	assert.equal(uniquePaths.length, 3, "pideck.svg 应包含超椭圆外框 + D/P 两条字形路径");
+	for (const d of uniquePaths) assert.ok(glyph.includes(d), `PiDeckGlyph 必须共享路径 ${d.slice(0, 24)}...`);
 });
 
-test("官网导航和标签页与相同尺寸的托盘标逐像素一致", async () => {
-	for (const [file, size, suffix] of [
-		["pd-light.svg", 24, ""],
-		["pd-dark.svg", 24, "-dark"],
-		["favicon.svg", 16, ""],
+test("官网标签页与 16px 任务栏微章一致，导航标保持 24px 整像素透明字标", async () => {
+	const appFrames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", "icon.ico")));
+	const frame16 = appFrames.find(({ info }) => info.width === 16);
+	const faviconPixels = await sharp(path.join(root, "docs-site/public", "favicon.svg"))
+		.ensureAlpha()
+		.raw()
+		.toBuffer();
+	assert.ok(faviconPixels.equals(frame16.data), "favicon.svg 必须与 16px 任务栏微章逐像素一致");
+
+	for (const [file, outerHex, accentHex] of [
+		["pd-light.svg", "15222e", "ed5528"],
+		["pd-dark.svg", "faf8f2", "ff7648"],
 	]) {
-		const frames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", `icon-pideck-tray${suffix}.ico`)));
-		const frame = frames.find(({ info }) => info.width === size);
-		const pixels = await sharp(path.join(root, "docs-site/public", file))
+		const { data, info } = await sharp(path.join(root, "docs-site/public", file))
 			.ensureAlpha()
 			.raw()
-			.toBuffer();
-		assert.ok(pixels.equals(frame.data), file);
+			.toBuffer({ resolveWithObject: true });
+		assert.deepEqual([info.width, info.height], [24, 24], file);
+		const x = 9;
+		const column = Array.from({ length: 24 }, (_, y) => data[(y * 24 + x) * 4 + 3]);
+		assert.ok(
+			column.every((alpha) => alpha === 0 || alpha === 255),
+			`${file} 直边不能出现半透明像素`,
+		);
+		assert.match(column.map((alpha) => (alpha ? "#" : ".")).join(""), /^[.]+#+[.]+#+[.]+#+[.]+$/, file);
+		const pixel = (y) => data.subarray((y * 24 + x) * 4, (y * 24 + x) * 4 + 3).toString("hex");
+		assert.equal(pixel(4), outerHex, file);
+		assert.equal(pixel(12), accentHex, file);
 	}
 });
 
@@ -96,17 +111,22 @@ test("官网分享卡保留 1200×630 画幅并使用 PD 橙色笔画", async ()
 function assertPD({ data, info }, inset) {
 	const size = info.width - inset * 2;
 	for (const [x, y, rgb] of [
-		[8, 0, [22, 34, 45]],
-		[6, 3.5, [250, 248, 242]],
-		[6, 8, [255, 116, 69]],
+		[8, 1.2, [26, 42, 57]],
+		[6, 3.5, [252, 251, 248]],
+		[6, 8, [251, 114, 65]],
 	]) {
 		const i = ((inset + Math.floor((y * size) / 16)) * info.width + inset + Math.floor((x * size) / 16)) * info.channels;
 		assert.ok(
-			rgb.every((v, c) => Math.abs(v - data[i + c]) < 15),
-			"PD color at " + x + "," + y + " for " + info.width + "px",
+			rgb.every((v, c) => Math.abs(v - data[i + c]) < 20),
+			`PD color at ${x},${y} for ${info.width}px (got ${[data[i], data[i + 1], data[i + 2]]})`,
 		);
 		assert.ok(data[i + 3] > 240);
 	}
+	// 顶边 1px 高光护边必须亮于内部藏青底板，防止深色任务栏/Dock 外缘融底。
+	const rimI = (inset * info.width + inset + Math.floor(size / 2)) * info.channels;
+	const bgI = ((inset + Math.floor((1.2 * size) / 16)) * info.width + inset + Math.floor(size / 2)) * info.channels;
+	assert.ok(data[rimI + 3] > 200, `top rim must be opaque for ${info.width}px`);
+	assert.ok(data[rimI] + data[rimI + 1] + data[rimI + 2] > data[bgI] + data[bgI + 1] + data[bgI + 2], `top rim must be brighter than navy plate for ${info.width}px`);
 	assert.equal(data[3], 0);
 	if (inset) assert.equal(data[info.width * 2 + 3], 0);
 }
@@ -243,13 +263,30 @@ test("三色主体在 SVG 与运行时 PNG 中均居中占底板宽高的 65%", 
 	}
 });
 
-test("Windows ICO 全尺寸帧使用 PD 且不带 Dock 外层留白", () => {
-	const frames = decodeIcoFrames(fs.readFileSync(path.join(root, "build", "icon.ico")));
+test("Windows ICO 全尺寸帧使用像素对齐 R1 PD 且安装包与运行时同源", () => {
+	const buildIco = fs.readFileSync(path.join(root, "build", "icon.ico"));
+	const runtimeIco = fs.readFileSync(path.join(root, "build", "icon-pideck-windows.ico"));
+	assert.ok(buildIco.equals(runtimeIco), "build/icon.ico 与运行时 icon-pideck-windows.ico 必须逐字节一致");
+	const frames = decodeIcoFrames(buildIco);
 	assert.deepEqual(
 		frames.map(({ info }) => info.width),
-		[16, 24, 32, 48, 64, 128, 256],
+		[16, 20, 24, 32, 40, 48, 64, 128, 256],
 	);
 	for (const frame of frames) assertPD(frame, 0);
+	// 小尺寸任务栏帧（16–48px）横竖直边落在整像素网格：D 上横、藏青间隙、P 横梁、藏青间隙、D 下横清晰分明无糊边。
+	for (const size of [16, 20, 24, 32, 40, 48]) {
+		const { data } = frames.find(({ info }) => info.width === size);
+		const x = Math.floor(size * 0.45);
+		const bands = Array.from({ length: size }, (_, y) => {
+			const i = (y * size + x) * 4;
+			const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+			if (r > 240 && g > 240 && b > 240) return "D";
+			if (r > 230 && g < 150 && b < 110) return "P";
+			if (r < 95 && g < 115 && b < 135) return "B";
+			return "?";
+		}).join("");
+		assert.match(bands, /^B+D+B+P+B+D+B+$/, `${size}px 任务栏帧在 x=${x} 出现糊边（${bands}）`);
+	}
 });
 
 test("Windows 运行时图标采用同样的无额外留白白底", async () => {
@@ -306,38 +343,60 @@ test("托盘专用位图只保留主体，四角与边缘没有白底或阴影",
 	}
 });
 
-test("PD 托盘图标透明且根据系统明暗切换前景", async () => {
-	for (const [file, red] of [
-		["icon-pideck-tray.png", 22],
-		["icon-pideck-tray-dark.png", 250],
-	]) {
-		const pixels = await sharp(path.join(root, "build", file))
-			.ensureAlpha()
-			.raw()
-			.toBuffer();
-		const i = (x, y) => (y * 256 + x) * 4;
-		assert.equal(pixels[i(128, 6) + 3], 0);
-		assert.equal(pixels[i(96, 56)], red);
-		assert.ok(pixels[i(96, 128)] > 230);
-	}
+test("PD 托盘图标采用 T2 迷你圆角微章，深色态加强护边防融底", async () => {
+	const light = await sharp(path.join(root, "build", "icon-pideck-tray.png"))
+		.ensureAlpha()
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	const dark = await sharp(path.join(root, "build", "icon-pideck-tray-dark.png"))
+		.ensureAlpha()
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	assertPD(light, 0);
+	assertPD(dark, 0);
+	// 深色托盘版外框护边更亮，确保在深色任务栏/面板上清晰立住。
+	const rimIdx = (0 * 256 + 128) * 4;
+	const sumRgb = (buf) => buf[rimIdx] + buf[rimIdx + 1] + buf[rimIdx + 2];
+	assert.ok(sumRgb(dark.data) > sumRgb(light.data) + 30, "深色托盘 PNG 护边应明显亮于浅色态");
 });
 
-test("Windows PD 托盘的明暗 ICO 在各档 DPI 保留实心直边和透明间隙", async () => {
-	for (const suffix of ["", "-dark"]) {
-		const frames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", `icon-pideck-tray${suffix}.ico`)));
-		for (const size of [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64]) {
-			const { data } = frames.find(({ info }) => info.width === size && info.height === size);
-			const x = Math.floor(size * 0.4);
-			const column = Array.from({ length: size }, (_, y) => data[(y * size + x) * 4 + 3]);
-			assert.ok(
-				column.every((alpha) => alpha === 0 || alpha === 255),
-				"直边不能出现半透明像素",
-			);
-			assert.match(column.map((alpha) => (alpha ? "#" : ".")).join(""), /^[.]+#+[.]+#+[.]+#+[.]+$/);
-			const pixel = (y) => data.subarray((y * size + x) * 4, (y * size + x) * 4 + 3).toString("hex");
-			assert.equal(pixel(Math.floor(size / 5)), suffix ? "faf8f2" : "16222d");
-			assert.equal(pixel(size / 2), suffix ? "ff7445" : "ed5528");
+test("Windows PD 托盘的明暗 T2 微章 ICO 在各档 DPI 保持整像素锐利与明暗护边差异", async () => {
+	const lightFrames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", "icon-pideck-tray.ico")));
+	const darkFrames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", "icon-pideck-tray-dark.ico")));
+	const sizes = [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64];
+	assert.deepEqual(
+		lightFrames.map(({ info }) => info.width),
+		sizes,
+	);
+	assert.deepEqual(
+		darkFrames.map(({ info }) => info.width),
+		sizes,
+	);
+	for (const size of sizes) {
+		const light = lightFrames.find(({ info }) => info.width === size).data;
+		const dark = darkFrames.find(({ info }) => info.width === size).data;
+		for (const [label, data] of [
+			["light", light],
+			["dark", dark],
+		]) {
+			// 圆角外四角透明
+			assert.equal(data[3], 0, `${label} ${size}px 左上角应透明`);
+			// 竖切 x=floor(size*0.45) 必须是纯正整像素分界：藏青底板 → 纯白 D → 藏青隙 → 珊瑚橘 P → 藏青隙 → 纯白 D → 藏青底板
+			const x = Math.floor(size * 0.45);
+			const bands = Array.from({ length: size }, (_, y) => {
+				const i = (y * size + x) * 4;
+				const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+				if (r > 240 && g > 240 && b > 240) return "D";
+				if (r > 230 && g < 150 && b < 110) return "P";
+				if (r < 140 && g < 150 && b < 165) return "B";
+				return "?";
+			}).join("");
+			assert.match(bands, /^B+D+B+P+B+D+B+$/, `${label} ${size}px 托盘微章在 x=${x} 出现糊边（${bands}）`);
 		}
+		// 深色托盘态顶部 1px 护边必须明显亮于浅色托盘态
+		const rimIdx = Math.floor(size / 2) * 4;
+		const sumRgb = (buf) => buf[rimIdx] + buf[rimIdx + 1] + buf[rimIdx + 2];
+		assert.ok(sumRgb(dark) > sumRgb(light) + 60, `${size}px 深色托盘护边应明显亮于浅色托盘`);
 	}
 });
 

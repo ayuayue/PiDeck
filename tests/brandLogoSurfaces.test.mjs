@@ -26,10 +26,14 @@ function renderMark(style = "pideck", size = 40, customImage = "", props = {}) {
 test("默认 PD 适配明暗配色，标题栏只展示字母", () => {
 	const icon = renderMark();
 	assert.match(icon, /viewBox="0 0 16 16" width="40" height="40"/u);
-	for (const hex of ['fill="#FFFFFF"', 'fill="#16222D"', 'fill="#ED5528"', "dark:fill-[#16222D]", "dark:fill-[#FAF8F2]", "dark:fill-[#FF7445]"]) assert.ok(icon.includes(hex));
+	for (const token of ["clipPath", 'transform="translate(0.25 0)"', 'class="dark:hidden"', 'class="hidden dark:block"', 'fill="#15222E"', 'stop-color="#F56534"', 'stop-color="#1C2D3D"', 'stop-color="#FF8657"']) {
+		assert.ok(icon.includes(token), `framed PD icon should include ${token}`);
+	}
 	const inline = renderMark("pideck", 18, "", { variant: "inline", playOnClick: true });
 	assert.match(inline, /viewBox="2.5 2.5 11 11" width="18" height="18"/u);
 	assert.match(inline, /fill="currentColor"/u);
+	assert.match(inline, /fill="#ED5528"/u);
+	assert.ok(inline.includes("dark:fill-[#FF7445]"));
 	assert.doesNotMatch(inline, /<rect|shadow-sm|bg-white/u);
 });
 

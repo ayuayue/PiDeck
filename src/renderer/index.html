@@ -57,10 +57,11 @@
         display: grid;
         place-items: center;
         border-radius: 22.265625%;
-        background: #16222d;
+        background: linear-gradient(180deg, #1c2d3d 0%, #15222e 52%, #0f1923 100%);
         box-shadow:
-          0 8px 24px rgba(15, 23, 42, 0.1),
-          0 1px 3px rgba(15, 23, 42, 0.06);
+          inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+          0 8px 24px rgba(15, 23, 42, 0.14),
+          0 1px 3px rgba(15, 23, 42, 0.08);
       }
       .boot-logo::after {
         content: "";
@@ -185,9 +186,15 @@
       }
 
       @media (prefers-color-scheme: light) {
-        .boot-logo { background: #fff; }
-        .boot-logo-pideck path:first-child { fill: #16222d; }
-        .boot-logo-pideck path:last-child { fill: #ed5528; }
+        .boot-logo {
+          background: linear-gradient(180deg, #ffffff 0%, #f6f8fa 100%);
+          box-shadow:
+            inset 0 0 0 1px rgba(15, 25, 35, 0.1),
+            0 8px 24px rgba(15, 23, 42, 0.08),
+            0 1px 3px rgba(15, 23, 42, 0.05);
+        }
+        .boot-logo-pideck path:first-of-type { fill: #15222e; }
+        .boot-logo-pideck path:last-of-type { fill: #ed5528; }
       }
       @media (prefers-color-scheme: dark) {
         .boot-logo::after { border-color: rgba(255, 255, 255, 0.16); }
@@ -263,9 +270,19 @@
     <div id="boot-overlay">
       <div class="boot-brand">
         <div class="boot-logo">
-          <svg class="boot-logo-pideck" viewBox="2.5 2.5 11 11" aria-hidden="true">
-            <path fill="#FAF8F2" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
-            <path fill="#FF7445" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
+          <svg class="boot-logo-pideck" viewBox="2.25 2.5 11 11" aria-hidden="true">
+            <defs>
+              <linearGradient id="boot-pd-d" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#FFFFFF"/>
+                <stop offset="100%" stop-color="#F6F3EC"/>
+              </linearGradient>
+              <linearGradient id="boot-pd-p" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#FF8657"/>
+                <stop offset="100%" stop-color="#F35C2B"/>
+              </linearGradient>
+            </defs>
+            <path fill="url(#boot-pd-d)" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
+            <path fill="url(#boot-pd-p)" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
           </svg>
           <svg class="boot-logo-classic" viewBox="165.29 165.29 469.43 469.43" aria-hidden="true">
             <path fill="#18181b" fill-rule="evenodd" d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z"/>

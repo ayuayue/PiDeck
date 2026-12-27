@@ -1,6 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 16 16">
   <title>PiDeck</title>
-  <rect width="16" height="16" rx="3.5625" fill="#16222D"/>
-  <path fill="#FAF8F2" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
-  <path fill="#FF7445" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
+  <defs>
+    <clipPath id="pd-clip">
+      <path d="M8 0C12.375 0 13.8 0 14.9 1.1C16 2.2 16 3.625 16 8C16 12.375 16 13.8 14.9 14.9C13.8 16 12.375 16 8 16C3.625 16 2.2 16 1.1 14.9C0 13.8 0 12.375 0 8C0 3.625 0 2.2 1.1 1.1C2.2 0 3.625 0 8 0Z"/>
+    </clipPath>
+    <linearGradient id="pd-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1C2D3D"/>
+      <stop offset="52%" stop-color="#15222E"/>
+      <stop offset="100%" stop-color="#0F1923"/>
+    </linearGradient>
+    <linearGradient id="pd-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.22)"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0.06)"/>
+    </linearGradient>
+    <linearGradient id="pd-d" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F6F3EC"/>
+    </linearGradient>
+    <linearGradient id="pd-p" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF8657"/>
+      <stop offset="100%" stop-color="#F35C2B"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#pd-clip)">
+    <rect width="16" height="16" fill="url(#pd-bg)"/>
+    <g transform="translate(0.25 0)">
+      <path fill="url(#pd-d)" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
+      <path fill="url(#pd-p)" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
+    </g>
+    <path d="M8 0C12.375 0 13.8 0 14.9 1.1C16 2.2 16 3.625 16 8C16 12.375 16 13.8 14.9 14.9C13.8 16 12.375 16 8 16C3.625 16 2.2 16 1.1 14.9C0 13.8 0 12.375 0 8C0 3.625 0 2.2 1.1 1.1C2.2 0 3.625 0 8 0Z" fill="none" stroke="url(#pd-rim)" stroke-width="0.4"/>
+  </g>
 </svg>

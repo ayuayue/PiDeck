@@ -3,7 +3,8 @@ import { getAppLogger } from "./logging/sharedLogger";
 import { DEFAULT_LOGO_STYLE, resolveLogoStyle, type LogoStyle } from "../shared/types/settings";
 // electron-vite ?asset：构建时复制到输出目录并返回运行时路径（与 index.ts 的 iconPath 同模式）
 import pdIconPath from "../../build/icons/512x512.png?asset";
-import pdWindowsIconPath from "../../build/icon-pideck-windows.png?asset";
+// Windows 任务栏/标题栏从真实文件路径按系统图标尺寸读取多尺寸像素对齐 ICO，避免把 256px PNG 二次缩放发糊。
+import pdWindowsIconPath from "../../build/icon-pideck-windows.ico?asset&asarUnpack";
 import pdMacIconPath from "../../build/icon-pideck-mac.png?asset";
 import pdTrayIconPath from "../../build/icon-pideck-tray.png?asset";
 import pdTrayDarkIconPath from "../../build/icon-pideck-tray-dark.png?asset";
