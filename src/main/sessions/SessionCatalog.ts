@@ -50,7 +50,7 @@ import type { AcpImportSessionInput, AcpImportSessionsResult, AcpSessionProvenan
 import { acpSessionArchiveFilePath } from "../acp/AcpSessionArchive";
 import type { DiscoveredAcpSession } from "../acp/AcpSessionDiscovery";
 import { migrateLoadedCatalogEntries } from "./catalog/catalogLoadMigration";
-import { mergeScannedIntoCatalog, type ScannedMergeOptions } from "./catalog/catalogScannedMerge";
+import { mergeScannedIntoCatalog, restoredSessionSummary, type ScannedMergeOptions } from "./catalog/catalogScannedMerge";
 import { assignTitleOrigin, catalogDisplayTitle, claimAutomaticTitle, isPlaceholderCatalogTitle, isTitleLocked, resolveTitleOrigin } from "./catalog/catalogTitleOwnership";
 
 /** 端口边界只允许稳定码（设计 §4.4）：recorder 自己的 needs-repair 码 + 收敛侧的"结果未知"。 */
@@ -1529,6 +1529,22 @@ export class SessionCatalog implements HostRebindStorePort {
 			const { changed, ...result } = importAcpSessionsIntoCatalog(entries, projectId, sessions, namespaces, (id) => this.sessionLivenessProbe?.(id) ?? false, this.dismissedAcpSessionIds);
 			return { value: result, changed };
 		});
+	}
+
+	/**
+	 * 归档恢复专用：文件已经移回原路径，但归档时 removeWithDescendants 把 catalog 行摘掉了。
+	 * 侧栏只读 catalog，所以必须在这里把行补回去——否则刷新和重启都看不到这个会话。
+	 * 已有同路径记录（用户恢复前自己建过）时不新增，返回既有记录。
+	 */
+	async restoreArchivedSession(input: { projectId: string; filePath: string; title: string; updatedAt: number; wsl?: boolean }): Promise<SessionRecord> {
+		this.assertLoaded();
+		const environment: SessionEnvironment = input.wsl ? "wsl" : "native";
+		const existing = this.findByFilePath(input.filePath, environment);
+		if (existing) return recordFromEntry(existing);
+		const [record] = await this.mergeScanned(input.projectId, [restoredSessionSummary(input.filePath, input.updatedAt, input.wsl)], input.wsl ? { wslDistro: this.identityContext.wslDistro, wslUser: this.identityContext.wslUser } : {});
+		if (!record) throw new Error("restored session was not registered");
+		// update 写标题即锁成 manual：归档时刻的名字是用户看到的名字，不能被首条消息弱回退盖掉。
+		return this.update(record.id, { title: input.title, updatedAt: input.updatedAt });
 	}
 
 	async mergeScanned(projectId: string, summaries: SessionSummary[], context: SessionCatalogContext = this.identityContext, options: ScannedMergeOptions = {}): Promise<SessionRecord[]> {

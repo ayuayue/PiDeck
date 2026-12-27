@@ -480,6 +480,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		sessionScanner,
 		mainCopy,
 		appLogger,
+		getMainWindow,
 		archiveRemoteSession,
 		unarchiveRemoteSession,
 		deleteArchivedRemoteSession,

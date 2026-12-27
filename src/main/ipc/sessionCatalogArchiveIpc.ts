@@ -3,6 +3,8 @@
  * 从 sessionIpc.ts 按通道域拆出（纯搬迁：通道常量、入参校验、错误文案与注册顺序不变）。
  */
 
+import { stat } from "node:fs/promises";
+import { basename, extname } from "node:path";
 import { ipcMain, type WebContents } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import { REMOTE_SESSION_DELETE_CODES } from "../../shared/sessionDeleteCodes";
@@ -11,12 +13,14 @@ import type { ArchivedRemoteSessionEntry } from "../sessions/SessionCatalog";
 import { createRemoteArchivedSessionDelete } from "../sessions/RemoteArchivedSessionDelete";
 import { REMOTE_SESSION_ARCHIVE_CODES } from "../remote/RemoteSessionArchive";
 import { runForScatteredSubtreeFiles } from "../sessions/sessionSubtreeFiles";
+import { inferProjectPathFromFile } from "../sessions/scanner/sessionPathDerivation";
 import { sendAgentsNotice } from "./agentsNotice";
 import type { DshBackendIpcDeps, SessionIpcDeps } from "./sessionIpc";
 import { parseSessionId } from "./sessionIpcInputGuards";
 
 /** 本组 handler 真正用到的依赖：catalog / 运行时绑定判定 / 项目 / scanner / 归档链路 / 文案 / 日志。 */
-export type SessionCatalogArchiveIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | "sessionRuntimeCoordinator" | "projectStore" | "sessionScanner" | "mainCopy" | "appLogger" | "archiveRemoteSession" | "unarchiveRemoteSession" | "deleteArchivedRemoteSession"> & Pick<DshBackendIpcDeps, "archiveDshSession">;
+export type SessionCatalogArchiveIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | "sessionRuntimeCoordinator" | "projectStore" | "sessionScanner" | "mainCopy" | "appLogger" | "getMainWindow" | "archiveRemoteSession" | "unarchiveRemoteSession" | "deleteArchivedRemoteSession"> &
+	Pick<DshBackendIpcDeps, "archiveDshSession">;
 
 /**
  * 本机归档索引里的一条**远端归档**→ 列表行（`ArchivedPiSession`）。
@@ -42,7 +46,7 @@ function remoteArchivedRow(entry: ArchivedRemoteSessionEntry): ArchivedPiSession
 
 export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcDeps) {
 	let revision = 0;
-	const { sessionCatalog, sessionRuntimeCoordinator, projectStore, sessionScanner, mainCopy, appLogger, archiveRemoteSession, unarchiveRemoteSession, deleteArchivedRemoteSession, archiveDshSession } = deps;
+	const { sessionCatalog, sessionRuntimeCoordinator, projectStore, sessionScanner, mainCopy, appLogger, getMainWindow, archiveRemoteSession, unarchiveRemoteSession, deleteArchivedRemoteSession, archiveDshSession } = deps;
 	/**
 	 * 远端归档会话永久删除（Phase 5）：main 持有一步式确认状态（sender 绑定/60s/一次性），
 	 * 请求只收 id，执行目标由本机归档索引给出。窗口销毁时撤销该 sender 的待确认请求。
@@ -175,9 +179,48 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 			throw new Error(mainCopy("session.invalidArchivePath"));
 		}
 		const restoredPath = await sessionScanner.unarchive(archivedPath);
-		void appLogger.info("session", "Session restored from archive", { restoredPath });
+		// 归档时 removeWithDescendants 把 catalog 行摘掉了，只把文件搬回来侧栏仍然看不见：
+		// 侧栏读的是 catalog，不是硬盘。必须在这里把行补回去。
+		const restored = await registerRestoredSession(restoredPath);
+		void appLogger.info("session", "Session restored from archive", { restoredPath, projectId: restored.projectId });
 		revision++;
 		return true;
+	}
+
+	/**
+	 * 恢复后的文件重新登记进 catalog。项目归属按会话目录编码反推，对不上已注册项目时
+	 * 挂到「外部会话」兑底项目——不能丢进随便一个项目，也不能因为没项目就放弃登记。
+	 */
+	async function registerRestoredSession(restoredPath: string) {
+		const wsl = typeof sessionScanner.isWslPath === "function" && sessionScanner.isWslPath(restoredPath);
+		const inferred = inferProjectPathFromFile(restoredPath);
+		const matched = inferred && typeof projectStore.findByPath === "function" ? projectStore.findByPath(inferred) : null;
+		const project = matched ?? (typeof projectStore.ensureExternalSessionsProject === "function" ? await projectStore.ensureExternalSessionsProject(mainCopy("project.externalSessions")) : undefined);
+		if (!project) {
+			// 文件已经移回原位；没有可挂的项目时不谎称失败，留给下一次扫描补登记。
+			void appLogger.warn("session", "Restored session has no project to register under", { restoredPath });
+			return { projectId: undefined };
+		}
+		const updatedAt = await stat(restoredPath)
+			.then((info) => info.mtimeMs)
+			.catch(() => Date.now());
+		const stem = basename(restoredPath, extname(restoredPath));
+		if (typeof sessionCatalog.restoreArchivedSession !== "function") {
+			void appLogger.warn("session", "Restored session file has no catalog registrar", { restoredPath });
+			return { projectId: project.id };
+		}
+		const record = await sessionCatalog.restoreArchivedSession({
+			projectId: project.id,
+			filePath: restoredPath,
+			title: stem || mainCopy("session.newTitle"),
+			updatedAt,
+			...(wsl ? { wsl: true } : {}),
+		});
+		const window = getMainWindow();
+		if (window && !window.isDestroyed()) {
+			window.webContents.send(ipcChannels.sessionsCatalogRefreshed, { projectId: record.projectId });
+		}
+		return record;
 	}
 	/**
 	 * 远端会话取消归档（P4.5b）：入参是**本机 catalog 会话 id**，不是路径。
