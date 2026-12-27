@@ -1082,11 +1082,47 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   }
 
   function applyHistory(res: HistoryResponse) {
-    const items = res.items.map(toUiMessage);
+    const prev = timeline();
+    const prevKeys = new Map<string, string>();
+    for (const row of prev) {
+      if (row.renderKey) prevKeys.set(row.id, row.renderKey);
+    }
+    const items = res.items.map((raw) => {
+      const ui = toUiMessage(raw);
+      const existingKey = prevKeys.get(ui.id);
+      return existingKey ? { ...ui, renderKey: existingKey } : ui;
+    });
+    // 后台重挂载结算后磁盘历史会用正式 id 替换 live-*/assistant-* 临时行；
+    // 若尾轮属于同一条用户提问，保留首条 assistant 的 renderKey，避免过程卡片重挂丢失展开状态。
+    if (prev.length > 0 && items.length > 0) {
+      const lastUserIndex = (rows: readonly UiMessage[]) => {
+        for (let i = rows.length - 1; i >= 0; i -= 1) {
+          if (rows[i].kind === "user") return i;
+        }
+        return -1;
+      };
+      const prevUserIdx = lastUserIndex(prev);
+      const nextUserIdx = lastUserIndex(items);
+      const sameTailUser =
+        prevUserIdx >= 0 &&
+        nextUserIdx >= 0 &&
+        (prev[prevUserIdx].id === items[nextUserIdx].id ||
+          normalizeUserCompareText(prev[prevUserIdx].text) === normalizeUserCompareText(items[nextUserIdx].text));
+      if (sameTailUser) {
+        const prevFirstAssistant = prev.slice(prevUserIdx + 1).find((row) => row.kind === "assistant");
+        const nextFirstAssistantIdx = items.findIndex((row, idx) => idx > nextUserIdx && row.kind === "assistant");
+        if (prevFirstAssistant && nextFirstAssistantIdx >= 0 && !items[nextFirstAssistantIdx].renderKey) {
+          items[nextFirstAssistantIdx] = {
+            ...items[nextFirstAssistantIdx],
+            renderKey: prevFirstAssistant.renderKey ?? prevFirstAssistant.id,
+          };
+        }
+      }
+    }
     // 后台结算和 ACP 重放只更新重叠的尾页，已翻过的历史与缺口仍可继续阅读。
-    const overlap = items.length ? timeline().findIndex((row) => row.id === items[0].id) : -1;
+    const overlap = items.length ? prev.findIndex((row) => row.id === items[0].id) : -1;
     if (overlap > 0 && res.start > historyStart()) {
-      timeline.set([...timeline().slice(0, overlap), ...items]);
+      timeline.set([...prev.slice(0, overlap), ...items]);
     } else {
       historyTurns.set(res.earlierTurns ?? []);
       historyStart.set(res.start);

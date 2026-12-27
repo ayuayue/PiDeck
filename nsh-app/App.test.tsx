@@ -269,3 +269,30 @@ test("侧边栏会话默认按页加载，项目、已归档、活动与聊天�
   await app.waitUntil(() => app.shows("label:会话 聊天会话 20"), { timeout: 4000 });
   expect(app.shows("label:加载更多聊天会话")).toBe(false);
 });
+
+test("默认窗口下会话消息列与底部输入框光学居中对齐", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1440,
+    height: 900,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitFor("label:继续最近会话");
+  await app.press("label:继续最近会话");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("已读取")));
+
+  const checkAligned = () => {
+    const timelineCol = app.layout("id:timeline-column");
+    const composerCard = app.layout("id:composer-card");
+    if (!timelineCol || !composerCard) throw new Error("缺少时间线列或输入卡片");
+    expect(Math.abs(timelineCol.x - composerCard.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(timelineCol.width - composerCard.width)).toBeLessThanOrEqual(1);
+  };
+
+  // 右抽屉开启（中栏宽约 864）时与输入框左右边界一致
+  checkAligned();
+  // 关闭右抽屉后（中栏宽约 1184）仍保持左右边界一致
+  await app.press("label:关闭抽屉");
+  await app.wait(60);
+  checkAligned();
+});

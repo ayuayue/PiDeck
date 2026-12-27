@@ -33,12 +33,13 @@ import {
 } from "nsh-icon-lucide";
 import type { ChatImage, ChatRetryState, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, TYPE } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, TYPE } from "./theme";
 import {
   buildTimelineEntries,
   classifyTool,
   computeRulerTickVisual,
   computeSendPinSpacer,
+  computeTimelinePaddingRight,
   extractTurnAnchors,
   mergeTurnAnchors,
   RULER_TICK_MAX_WIDTH,
@@ -1000,7 +1001,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
               fontFamily: FONT_SANS,
             }}
           >
-            正在思考…
+            {props.wb.chat.preparing() ? "正在启动 Agent，就绪后自动发送…" : "正在思考…"}
           </Text>
         </View>
       }
@@ -1761,6 +1762,7 @@ export function Timeline(props: {
     return 0;
   });
   const viewportHeight = signal(0);
+  const viewportWidth = signal(0);
   const listTopOffset = signal(30);
   const layoutTick = signal(0);
   const manualActiveId = linkedSignal<string | null>(() => {
@@ -1822,11 +1824,16 @@ export function Timeline(props: {
     });
   });
 
-  const entries = computed(() => buildTimelineEntries(wb.timeline()));
+  const entries = computed(() =>
+    buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() }),
+  );
   // 流式正文变化时只检查已加载的轮次，刻度信息变化后才重建完整目录。
   const anchors = computed(() => extractTurnAnchors(entries()), { equals: sameTurnAnchors });
   const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
   const loadedTurns = computed(() => turns().filter((turn) => turn.offset === undefined));
+  const contentPaddingRight = computed(() =>
+    computeTimelinePaddingRight(viewportWidth(), turns().length > 0, LAYOUT.contentMax, LAYOUT.gutter),
+  );
   const showPendingThinking = computed(() => {
     const retry = wb.chat.retry();
     if (!retry && !wb.chat.sending() && !wb.chat.streaming()) return false;
@@ -1837,6 +1844,8 @@ export function Timeline(props: {
       if (last.streaming && !last.hasVisibleBlocks && !last.errorMessage) return false;
       if (retry) return true;
       if (last.streaming || turnHasRunningTool(last)) return false;
+      const lastSeg = last.segments[last.segments.length - 1];
+      if (lastSeg?.kind === "process-group" && lastSeg.live) return false;
     }
     return true;
   });
@@ -2100,7 +2109,10 @@ export function Timeline(props: {
         ref={(ref) => {
           scrollRef = ref;
         }}
-        onLayout={(e) => viewportHeight.set(e.bounds.size.height)}
+        onLayout={(e) => {
+          viewportHeight.set(e.bounds.size.height);
+          viewportWidth.set(e.bounds.size.width);
+        }}
         onScroll={(e) => {
           const prevOffset = scrollOffset();
           const movedUp = e.offset.y < prevOffset;
@@ -2142,17 +2154,18 @@ export function Timeline(props: {
             style={{
               width: "100%",
               alignItems: "center",
-              paddingLeft: 28,
-              paddingRight: 56,
+              paddingLeft: LAYOUT.gutter,
+              paddingRight: contentPaddingRight(),
               paddingTop: 30,
               paddingBottom: 28,
             }}
           >
             <View
+              testID="timeline-column"
               onLayout={(e) => {
                 if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
               }}
-              style={{ width: "100%", maxWidth: 720, gap: 24 }}
+              style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: 24 }}
             >
             <If when={wb.historyStart() > 0}>
               <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => void loadEarlier()} />

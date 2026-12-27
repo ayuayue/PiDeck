@@ -599,11 +599,11 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
         const req = current()!;
         const sending = () => wb.chat.permissionSending();
         return (
-          <View style={{ paddingHorizontal: 24, paddingBottom: 8, alignItems: "center" }}>
+          <View style={{ paddingHorizontal: LAYOUT.gutter, paddingBottom: 8, alignItems: "center" }}>
             <View
               style={{
                 width: "100%",
-                maxWidth: 780,
+                maxWidth: LAYOUT.contentMax,
                 borderRadius: 12,
                 borderWidth: 1,
                 borderColor: p.warningBorder,
@@ -739,15 +739,15 @@ function SessionFindBar(props: {
         borderBottomWidth: 1,
         borderBottomColor: p.hairline,
         backgroundColor: p.canvasRaised,
+        paddingHorizontal: LAYOUT.gutter,
       }}
     >
       <View
         style={{
           height: 46,
           width: "100%",
-          maxWidth: 780,
+          maxWidth: LAYOUT.contentMax,
           alignSelf: "center",
-          paddingHorizontal: 24,
           flexDirection: "row",
           alignItems: "center",
           gap: 8,

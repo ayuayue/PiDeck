@@ -1,7 +1,12 @@
 import { expect, open, test } from "nsh/test";
 import type { ModelInfo } from "./ui/api";
 import { buildModelSections, modelFavoriteKey, shortModelName } from "./ui/ComposerPickers";
-import { buildTimelineEntries, type AssistantTurnEntry, type ProcessGroupSegment } from "./ui/timelineModel";
+import {
+  buildTimelineEntries,
+  computeTimelinePaddingRight,
+  type AssistantTurnEntry,
+  type ProcessGroupSegment,
+} from "./ui/timelineModel";
 
 const sampleModels: ModelInfo[] = [
   { provider: "deepseek", id: "deepseek-v4", name: "DeepSeek V4", reasoning: true },
@@ -86,6 +91,60 @@ test("buildTimelineEntries 在流式思考末尾展示实时思考状态", () =>
     },
   ]);
   expect(firstProcess(doneMixed).summary).toBe("已思考 · 读取文件 1");
+});
+
+test("buildTimelineEntries 在多步工具空窗期保持末尾过程组为 live，并按视口宽度计算对称右边距", () => {
+  const firstProcess = (entries: ReturnType<typeof buildTimelineEntries>): ProcessGroupSegment => {
+    const turn = entries[0] as AssistantTurnEntry;
+    return turn.segments[0] as ProcessGroupSegment;
+  };
+
+  // 工具刚结束、尚未收到下一步 assistant_start 时，单条消息 streaming=false 且 runningTool=null，
+  // 但整轮 activeTurn=true 时末尾过程组必须保持 live，不能闪折后再展开。
+  const toolGap = buildTimelineEntries(
+    [
+      {
+        id: "m-gap",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "先读取配置" },
+          { type: "tool", id: "t1", name: "read", summary: "config.json", done: true },
+        ],
+      },
+    ],
+    { activeTurn: true },
+  );
+  expect(firstProcess(toolGap).live).toBe(true);
+  expect(firstProcess(toolGap).summary).toBe("已思考 · 读取文件 1 · 思考中…");
+
+  // 正文到达后，前面的过程组不再是末尾段，即使整轮仍在 activeTurn 也会收口为非 live。
+  const withText = buildTimelineEntries(
+    [
+      {
+        id: "m-gap",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "先读取配置" },
+          { type: "tool", id: "t1", name: "read", summary: "config.json", done: true },
+          { type: "text", text: "已经检查完毕。" },
+        ],
+      },
+    ],
+    { activeTurn: true },
+  );
+  expect(firstProcess(withText).live).toBe(false);
+  expect(firstProcess(withText).summary).toBe("已思考 · 读取文件 1");
+
+  // 宽屏（>= 832）保持对称 28px 与输入框光学对齐；中屏平滑过渡；窄屏留足 56px 避让刻度条。
+  expect(computeTimelinePaddingRight(1100, true)).toBe(28);
+  expect(computeTimelinePaddingRight(864, true)).toBe(28);
+  expect(computeTimelinePaddingRight(832, true)).toBe(28);
+  expect(computeTimelinePaddingRight(818, true)).toBe(42);
+  expect(computeTimelinePaddingRight(804, true)).toBe(56);
+  expect(computeTimelinePaddingRight(640, true)).toBe(56);
+  expect(computeTimelinePaddingRight(640, false)).toBe(28);
 });
 
 test("输入框模型与思考强度改为普通下拉，支持搜索、收藏与切换", async () => {

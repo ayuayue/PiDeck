@@ -145,6 +145,7 @@ const actions = {
   delta: () => think("思路二"),
   done: () => think("思路三", true),
   process: () => {
+    wb.chat.streaming.set(false);
     wb.timeline.set([
       { id: "u-proc", kind: "user", text: "帮我检查并修改配置" },
       {
@@ -164,6 +165,71 @@ const actions = {
           { type: "thinking", text: "第二步修改字段。" },
           { type: "tool", id: "t-edit", name: "edit", summary: "config.json", done: true, isError: false, durationMs: 280, result: "ok" },
           { type: "text", text: "配置已修改完成。" },
+        ],
+      },
+    ]);
+  },
+  toolGap: () => {
+    wb.chat.streaming.set(true);
+    wb.timeline.set([
+      { id: "u-gap", kind: "user", text: "检查并更新配置" },
+      {
+        id: "a-gap-1",
+        renderKey: "a-gap-1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "第一步先读配置。" },
+          { type: "tool", id: "t-gap-1", name: "read", summary: "config.json", done: true, isError: false, durationMs: 12, result: "{}" },
+        ],
+      },
+    ]);
+  },
+  toolNext: () => {
+    wb.chat.streaming.set(true);
+    wb.timeline.set([
+      { id: "u-gap", kind: "user", text: "检查并更新配置" },
+      {
+        id: "a-gap-1",
+        renderKey: "a-gap-1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "第一步先读配置。" },
+          { type: "tool", id: "t-gap-1", name: "read", summary: "config.json", done: true, isError: false, durationMs: 12, result: "{}" },
+        ],
+      },
+      {
+        id: "a-gap-2",
+        renderKey: "a-gap-2",
+        kind: "assistant",
+        streaming: true,
+        blocks: [{ type: "thinking", text: "第二步继续分析。" }],
+      },
+    ]);
+  },
+  toolDone: () => {
+    wb.chat.streaming.set(false);
+    wb.timeline.set([
+      { id: "u-gap", kind: "user", text: "检查并更新配置" },
+      {
+        id: "a-gap-1",
+        renderKey: "a-gap-1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "第一步先读配置。" },
+          { type: "tool", id: "t-gap-1", name: "read", summary: "config.json", done: true, isError: false, durationMs: 12, result: "{}" },
+        ],
+      },
+      {
+        id: "a-gap-2",
+        renderKey: "a-gap-2",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "thinking", text: "第二步继续分析。" },
+          { type: "text", text: "全部更新完成。" },
         ],
       },
     ]);

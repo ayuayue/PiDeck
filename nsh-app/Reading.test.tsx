@@ -149,6 +149,23 @@ test("多步思考与工具调用合并为一个可折叠过程组，展开后�
   await app.waitUntil(() => app.shows("第一步先读配置。") && app.shows("第二步修改字段。"));
 });
 
+test("多步工具往返空窗期保持过程卡片稳定展开，不闪折且不重复冒出等待行", async () => {
+  const app = await preview();
+  await app.press("label:toolGap");
+  await app.waitUntil(() => app.shows("第一步先读配置。"));
+  expect(app.shows("已思考 · 读取文件 1 · 思考中…")).toBe(true);
+  // 过程卡片已处于 live 展开态，不应额外在底部弹出重复的「思考中…」等待行
+  expect(app.texts().filter((t) => t === "思考中…").length).toBe(0);
+
+  await app.press("label:toolNext");
+  await app.waitUntil(() => app.shows("第二步继续分析。"));
+  expect(app.shows("第一步先读配置。")).toBe(true);
+
+  await app.press("label:toolDone");
+  await app.waitUntil(() => app.shows("全部更新完成。"));
+  expect(app.shows("第一步先读配置。")).toBe(false);
+});
+
 test("顶部只点一次，新旧轮次同时可见，刻度总数保持不变", async () => {
   const app = await preview();
   await app.press("label:paged");

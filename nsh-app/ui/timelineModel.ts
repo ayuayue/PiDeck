@@ -196,17 +196,23 @@ function summarizeProcessGroup(
     return parts.length > 0 ? `${parts.join(" · ")} · ${liveHint}` : liveHint;
   }
 
-  if (live && steps[steps.length - 1]?.kind === "thinking") {
+  if (live) {
     return parts.length > 0 ? `${parts.join(" · ")} · 思考中…` : "正在思考";
   }
 
   return parts.join(" · ");
 }
 
-function buildAssistantTurn(messages: UiMessage[], firstIndex: number, lastIndex: number): AssistantTurnEntry {
+function buildAssistantTurn(
+  messages: UiMessage[],
+  firstIndex: number,
+  lastIndex: number,
+  activeTail = false,
+): AssistantTurnEntry {
   const first = messages[0];
   const last = messages[messages.length - 1];
   const streaming = messages.some((m) => !!m.streaming);
+  const groupActive = streaming || activeTail;
   const renderKey = first.renderKey ?? first.id;
 
   const flat: Array<{ messageId: string; blockIndex: number; block: MessageBlock }> = [];
@@ -246,7 +252,7 @@ function buildAssistantTurn(messages: UiMessage[], firstIndex: number, lastIndex
       }
     }
 
-    const live = (streaming && isTail) || runningTool !== null;
+    const live = (groupActive && isTail) || runningTool !== null;
     const isPureThinking = toolCount === 0 && thinkingCount > 0;
     const key = `${renderKey}:pg-${groupSeq}`;
     groupSeq += 1;
@@ -334,7 +340,10 @@ function buildAssistantTurn(messages: UiMessage[], firstIndex: number, lastIndex
  * - 连续多条 assistant 消息（多步工具调用）合并为同一轮 `assistant-turn`；
  * - 同一轮内连续的思考与工具调用合并为 `process-group`，正文按时序穿插。
  */
-export function buildTimelineEntries(messages: readonly UiMessage[]): TimelineEntry[] {
+export function buildTimelineEntries(
+  messages: readonly UiMessage[],
+  options?: { activeTurn?: boolean },
+): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
   let turnIndex = 0;
   let i = 0;
@@ -372,7 +381,8 @@ export function buildTimelineEntries(messages: readonly UiMessage[]): TimelineEn
       run.push(messages[i]);
       i += 1;
     }
-    entries.push(buildAssistantTurn(run, start, i - 1));
+    const isActiveTail = Boolean(options?.activeTurn) && i === messages.length;
+    entries.push(buildAssistantTurn(run, start, i - 1, isActiveTail));
   }
 
   return entries;
@@ -398,7 +408,9 @@ export function extractTurnAnchors(entries: readonly TimelineEntry[]): TurnAncho
       const next = entries[j];
       if (next.kind === "user") break;
       if (next.kind === "assistant-turn") {
-        if (next.streaming) streaming = true;
+        if (next.streaming || next.segments.some((seg) => seg.kind === "process-group" && seg.live)) {
+          streaming = true;
+        }
         if (next.errorMessage) hasError = true;
       } else if (next.kind === "notice" && next.message.tone === "danger") {
         hasError = true;
@@ -442,6 +454,24 @@ export const RULER_TICK_SLOT = 15;
 export const RULER_TICK_MAX_WIDTH = 30;
 export const RULER_TICK_BASE_SCALE = 0.5;
 export const RULER_TICK_ACTIVE_SCALE = 0.84;
+export const TIMELINE_RULER_CLEARANCE = 56;
+
+/**
+ * 计算时间线右侧留白：
+ * - 宽屏下居中 contentMax 列右侧已有足够余量避让 TurnRuler 时，与输入框保持对称 gutter（28px），消除光学左偏；
+ * - 中窄屏按实际宽度平滑让位给右侧刻度条，最多留白 rulerClearance（56px）。
+ */
+export function computeTimelinePaddingRight(
+  viewportWidth: number,
+  hasRuler: boolean,
+  contentMax = 720,
+  gutter = 28,
+  rulerClearance = TIMELINE_RULER_CLEARANCE,
+): number {
+  if (!hasRuler || viewportWidth <= 0) return gutter;
+  const needed = contentMax + 2 * rulerClearance + gutter - viewportWidth;
+  return Math.round(Math.max(gutter, Math.min(rulerClearance, needed)));
+}
 
 export interface RulerTickVisual {
   scaleX: number;

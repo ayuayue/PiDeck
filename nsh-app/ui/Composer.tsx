@@ -584,6 +584,7 @@ export function Composer(props: {
         {/* 输入卡片：统一表面，菜单以浮层形式从上方展开，避免输入区跳动 */}
         <View style={{ position: "relative" }}>
         <View
+          testID="composer-card"
           canDrop={(value) => !!drawerPath(value)}
           onDragEnter={() => dragging.set(true)}
           onDragLeave={() => dragging.set(false)}
