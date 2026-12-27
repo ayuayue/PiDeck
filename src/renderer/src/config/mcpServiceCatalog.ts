@@ -99,6 +99,8 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.mintHint"
 	| "config.mcp.catalog.martllm"
 	| "config.mcp.catalog.martllmHint"
+	| "config.mcp.catalog.haryai"
+	| "config.mcp.catalog.haryaiHint"
 	| "config.mcp.catalog.exa"
 	| "config.mcp.catalog.exaHint"
 	| "config.mcp.catalog.exaKey"
@@ -530,6 +532,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://martllm.com/docs/mcp",
 		auth: "oauth",
 		base: { url: "https://api.martllm.com/mcp/connect" },
+	},
+	{
+		id: "haryai",
+		defaultName: "haryai",
+		titleKey: "config.mcp.catalog.haryai",
+		hintKey: "config.mcp.catalog.haryaiHint",
+		category: "design",
+		endpointDisplay: "https://haryai.com/api/mcp",
+		docsUrl: "https://haryai.com/mcp",
+		auth: "oauth",
+		base: { url: "https://haryai.com/api/mcp" },
 	},
 	{
 		id: "qcc",
