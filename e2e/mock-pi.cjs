@@ -149,6 +149,7 @@ if (!resumeSessionPath && forkSourcePath && fs.existsSync(forkSourcePath)) {
 			});
 		const branchPath = path.join(path.dirname(forkSourcePath), branchId + ".jsonl");
 		fs.writeFileSync(branchPath, srcLines.join("\n") + "\n");
+		PROJECT_SESSION_FILE_PATH = branchPath; // 镜像路径同步指向新分支文件，绝不写原会话镜像路径
 		sessionFile = branchPath;
 		sessionHeaderWritten = true;
 	} catch {

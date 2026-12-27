@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "version": "1.0.22",
-  "bundleSha256": "f397fae988c5e6e73d7cc0f30cf113c32ce4787ff658c1e9b574f56cefaeed20",
+  "version": "1.0.23",
+  "bundleSha256": "132a5666c40c999264ed1d2d5c3326973c89c309be4408365b858ab73e08af32",
   "fileCount": 18,
   "files": [
     {
@@ -11,8 +11,8 @@
     },
     {
       "name": "pi-deck-goal-mode.ts",
-      "sha256": "682cf2fc61cdbc8de826a7e276d29009382bea268ba20c5c77e27fab42c964f8",
-      "bytes": 15156
+      "sha256": "31a63aec8afdcced52304a4c221e69dc1a4a63f321f6e7e8912b0c153dc28fcd",
+      "bytes": 15361
     },
     {
       "name": "pi-deck-linked-sessions.ts",
@@ -31,8 +31,8 @@
     },
     {
       "name": "pi-deck-plan-mode.ts",
-      "sha256": "a6b42533e73e84798c1f31881d8562b46b09bee2c4cc084be73bd46bd05e2a6d",
-      "bytes": 20564
+      "sha256": "ebd156ebcc35b78a7bfcff0a6866a9af8a9ea505e4a4a67d0a8a4707af425e1f",
+      "bytes": 20757
     },
     {
       "name": "pi-deck-request-size-recovery.ts",

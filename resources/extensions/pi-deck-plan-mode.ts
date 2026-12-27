@@ -340,16 +340,16 @@ export default function piDeckPlanModeExtension(pi: ExtensionAPI): void {
 
 	pi.on("context", async (event) => {
 		if (planModeEnabled || executionMode) return;
-		return {
-			messages: event.messages.filter((message) => {
-				const typed = message as AgentMessage & { customType?: string };
-				// Plan/execution prompts are transient mode instructions; when the mode ends, keep them out of future context.
-				return ![
-					"pi-deck-plan-mode-context",
-					"pi-deck-plan-execution-context",
-				].includes(String(typed.customType ?? ""));
-			}),
-		};
+		const messages = event.messages.filter((message) => {
+			const typed = message as AgentMessage & { customType?: string };
+			// Plan/execution prompts are transient mode instructions; when the mode ends, keep them out of future context.
+			return ![
+				"pi-deck-plan-mode-context",
+				"pi-deck-plan-execution-context",
+			].includes(String(typed.customType ?? ""));
+		});
+		// 与 todo 扩展同口径：没有实际剥离残留消息时返回 undefined，不复制上下文也不向 pi 误报变更。
+		return messages.length !== event.messages.length ? { messages } : undefined;
 	});
 
 	pi.on("before_agent_start", async (event) => {
