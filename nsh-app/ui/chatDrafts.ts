@@ -113,5 +113,13 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
       writeImages(sessionKey(id), []);
       setQueue(sessionKey(id), []);
     },
+    hasDraft(id: string) {
+      const owner = sessionKey(id);
+      return (
+        !!texts().get(owner)?.trim() ||
+        (attachments().get(owner)?.length ?? 0) > 0 ||
+        (queues().get(owner)?.length ?? 0) > 0
+      );
+    },
   };
 }

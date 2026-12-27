@@ -1,0 +1,168 @@
+import { expect, open, test } from "nsh/test";
+import {
+  buildSessionTabEntries,
+  closeOtherSessionTabs,
+  closeSessionTabs,
+  cycleSessionTab,
+  flattenSessionTabEntries,
+  openSessionTab,
+  pickFallbackTabAfterClose,
+  reorderSessionTabsByDisplayOrder,
+  togglePinSessionTab,
+} from "./ui/sessionTabs";
+
+test("sessionTabs pure helpers maintain pin, project grouping, cycling, fallback and drag reorder", () => {
+  const projectMap: Record<string, string | undefined> = {
+    a1: "alpha",
+    a2: "alpha",
+    b1: "beta",
+    b2: "beta",
+    u1: undefined,
+  };
+  const projectOf = (id: string) => projectMap[id];
+
+  // 打开去重 + 固定前置 + 同项目聚拢
+  let tabs: string[] = [];
+  let pinned: string[] = [];
+  tabs = openSessionTab(tabs, pinned, "a1");
+  tabs = openSessionTab(tabs, pinned, "b1");
+  tabs = openSessionTab(tabs, pinned, "a2");
+  tabs = openSessionTab(tabs, pinned, "b2");
+  tabs = openSessionTab(tabs, pinned, "a1"); // 重复打开不改顺序
+  expect(tabs).toEqual(["a1", "b1", "a2", "b2"]);
+
+  const entries = buildSessionTabEntries(tabs, pinned, projectOf);
+  expect(entries).toEqual([
+    { kind: "project", projectId: "alpha", sessionIds: ["a1", "a2"] },
+    { kind: "project", projectId: "beta", sessionIds: ["b1", "b2"] },
+  ]);
+  expect(flattenSessionTabEntries(entries)).toEqual(["a1", "a2", "b1", "b2"]);
+
+  // 固定 b2 后，b2 平铺在最前，普通区继续按项目聚拢
+  ({ tabs, pinned } = togglePinSessionTab(tabs, pinned, "b2"));
+  expect(pinned).toEqual(["b2"]);
+  const pinnedOrder = flattenSessionTabEntries(buildSessionTabEntries(tabs, pinned, projectOf));
+  expect(pinnedOrder).toEqual(["b2", "a1", "a2", "b1"]);
+
+  // Ctrl+Tab / Ctrl+Shift+Tab 按显示顺序环绕切换
+  expect(cycleSessionTab(pinnedOrder, "b2", 1)).toBe("a1");
+  expect(cycleSessionTab(pinnedOrder, "b2", -1)).toBe("b1");
+  expect(cycleSessionTab(pinnedOrder, "b1", 1)).toBe("b2");
+  expect(cycleSessionTab(["a1"], "a1", 1)).toBeNull();
+
+  // 关闭当前标签的相邻回退：优先同位右侧，末尾回退左侧
+  expect(pickFallbackTabAfterClose(pinnedOrder, ["a1"], "a1")).toBe("a2");
+  expect(pickFallbackTabAfterClose(pinnedOrder, ["b1"], "b1")).toBe("a2");
+  expect(pickFallbackTabAfterClose(["a1"], ["a1"], "a1")).toBeNull();
+
+  // 跨项目拖拽：整组挪到目标组之后
+  const reordered = reorderSessionTabsByDisplayOrder(
+    ["a1", "a2", "b1", "b2"],
+    [],
+    projectOf,
+    "a1",
+    "b1",
+    "after",
+  );
+  expect(reordered).not.toBeNull();
+  expect(
+    flattenSessionTabEntries(buildSessionTabEntries(reordered!.tabs, reordered!.pinned, projectOf)),
+  ).toEqual(["b1", "b2", "a1", "a2"]);
+
+  // 同项目内拖拽：交换组内位置
+  const intra = reorderSessionTabsByDisplayOrder(
+    ["a1", "a2", "b1"],
+    [],
+    projectOf,
+    "a2",
+    "a1",
+    "before",
+  );
+  expect(intra?.tabs).toEqual(["a2", "a1", "b1"]);
+
+  // 普通 Tab 拖到固定区：自动固定
+  const pinByDrag = reorderSessionTabsByDisplayOrder(
+    ["b2", "a1", "a2"],
+    ["b2"],
+    projectOf,
+    "a1",
+    "b2",
+    "before",
+  );
+  expect(pinByDrag?.pinned).toEqual(["a1", "b2"]);
+  expect(pinByDrag?.tabs).toEqual(["a1", "b2", "a2"]);
+
+  // 关闭单个 & 关闭其他
+  const closed = closeSessionTabs(["b2", "a1", "a2"], ["b2"], ["b2"]);
+  expect(closed).toEqual({ tabs: ["a1", "a2"], pinned: [] });
+  const onlyOne = closeOtherSessionTabs(["b2", "a1", "a2"], ["b2"], "a1");
+  expect(onlyOne).toEqual({ tabs: ["a1"], pinned: [] });
+});
+
+test("multi-tab session bar switches, cycles, pins, opens new tab and closes tabs", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1280,
+    height: 820,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
+
+  // 从「活动」打开两个跨项目会话，两个标签页同时驻留在多 Tab 栏
+  await app.press("label:活动");
+  await app.waitUntil(() => app.shows("label:会话 重构 PiDeck"), { timeout: 4000 });
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:标签 重构 PiDeck"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。"), { timeout: 4000 });
+
+  await app.press("label:会话 Beta 规划");
+  await app.waitUntil(() => app.shows("label:标签 Beta 规划"), { timeout: 4000 });
+  expect(app.shows("label:标签 重构 PiDeck")).toBe(true);
+  expect(app.shows("label:标签 Beta 规划")).toBe(true);
+
+  // 点击前一个标签快速切回，原会话内容立即呈现且两个标签都保留
+  await app.press("label:标签 重构 PiDeck");
+  await app.waitUntil(() => app.texts().includes("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。"), { timeout: 4000 });
+  expect(app.shows("label:标签 Beta 规划")).toBe(true);
+
+  // Ctrl+Tab 切换到下一个标签，Ctrl+Shift+Tab 切回
+  await app.keyboard.press("ctrl+tab");
+  await app.waitUntil(() => !app.texts().includes("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。"), { timeout: 4000 });
+  await app.keyboard.press("ctrl+shift+tab");
+  await app.waitUntil(() => app.texts().includes("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。"), { timeout: 4000 });
+
+  // 右键固定标签：关闭按钮隐藏，Ctrl+W 提示不可直接关闭；取消固定后恢复
+  await app.rightClick("label:标签 重构 PiDeck");
+  await app.waitUntil(() => app.texts().includes("固定标签"), { timeout: 4000 });
+  await app.press("固定标签");
+  await app.waitUntil(() => !app.shows("label:关闭标签 重构 PiDeck"), { timeout: 4000 });
+
+  await app.keyboard.press("mod+w");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已固定的标签页请先取消固定后再关闭")), { timeout: 4000 });
+  expect(app.shows("label:标签 重构 PiDeck")).toBe(true);
+
+  await app.rightClick("label:标签 重构 PiDeck");
+  await app.waitUntil(() => app.texts().includes("取消固定标签"), { timeout: 4000 });
+  await app.press("取消固定标签");
+  await app.waitUntil(() => app.shows("label:关闭标签 重构 PiDeck"), { timeout: 4000 });
+
+  // 点击「+」新建标签页 → 选项目进入新会话标签 → 关闭新会话标签回到前一个会话
+  await app.press("label:新建标签页");
+  await app.waitUntil(() => app.texts().includes("在「Alpha」新建会话"), { timeout: 4000 });
+  await app.press("在「Alpha」新建会话");
+  await app.waitUntil(() => app.shows("label:关闭新会话标签"), { timeout: 4000 });
+  expect(app.texts()).toContain("开始一个新会话");
+
+  await app.press("label:关闭新会话标签");
+  await app.waitUntil(() => !app.shows("label:关闭新会话标签"), { timeout: 4000 });
+
+  // 关闭一个标签回退到另一个，关闭全部标签回到项目总览
+  await app.press("label:关闭标签 重构 PiDeck");
+  await app.waitUntil(() => !app.shows("label:标签 重构 PiDeck"), { timeout: 4000 });
+  expect(app.shows("label:标签 Beta 规划")).toBe(true);
+
+  await app.press("label:关闭标签 Beta 规划");
+  await app.waitUntil(() => !app.shows("label:标签 Beta 规划"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("项目总览"), { timeout: 4000 });
+});

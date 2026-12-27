@@ -116,9 +116,30 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
 
   const items = () => {
     const inSession = wb.view() === "session" && !!wb.selectedSessionId();
+    const activeTabId = inSession ? wb.selectedSessionId() : null;
+    const tabCount = wb.sessionTabIds().length;
+    const isPinnedTab = !!activeTabId && wb.pinnedSessionTabIds().includes(activeTabId);
     const commandItems = [
       ...(inSession
-        ? [{ id: "action:find", label: "在当前会话中查找", group: "操作", keywords: ["find", "search", "chazhao", "sousuo"], shortcut: "mod+f" }]
+        ? [
+            { id: "action:find", label: "在当前会话中查找", group: "操作", keywords: ["find", "search", "chazhao", "sousuo"], shortcut: "mod+f" },
+            { id: "tab:pin", label: isPinnedTab ? "取消固定当前标签" : "固定当前标签", group: "标签", keywords: ["tab", "pin", "guding", "biaoqian"] },
+          ]
+        : []),
+      ...(inSession || wb.view() === "new"
+        ? [{ id: "tab:close", label: "关闭当前标签", group: "标签", keywords: ["tab", "close", "guanbi", "biaoqian"], shortcut: "mod+w" }]
+        : []),
+      ...(tabCount > 1
+        ? [
+            { id: "tab:next", label: "切换到下一个标签", group: "标签", keywords: ["tab", "next", "xiayige", "biaoqian"], shortcut: "ctrl+tab" },
+            { id: "tab:prev", label: "切换到上一个标签", group: "标签", keywords: ["tab", "prev", "shangyige", "biaoqian"], shortcut: "ctrl+shift+tab" },
+            ...(activeTabId
+              ? [{ id: "tab:close-others", label: "关闭其他标签", group: "标签", keywords: ["tab", "close", "others", "qita"] }]
+              : []),
+          ]
+        : []),
+      ...(tabCount > 0
+        ? [{ id: "tab:close-all", label: "关闭全部标签", group: "标签", keywords: ["tab", "close", "all", "quanbu"] }]
         : []),
       { id: "scope:activity", label: "切换到活动", group: "导航", keywords: ["activity", "huodong", "running"], shortcut: "mod+1" },
       { id: "scope:chat", label: "切换到聊天", group: "导航", keywords: ["chat", "liaotian", "pinned"], shortcut: "mod+2" },
@@ -161,6 +182,20 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
     close();
     if (id === "action:find") {
       if (wb.view() === "session" && wb.selectedSessionId()) wb.chatSearchOpen.set(true);
+    } else if (id === "tab:pin") {
+      const cur = wb.selectedSessionId();
+      if (wb.view() === "session" && cur) wb.togglePinSessionTab(cur);
+    } else if (id === "tab:close") {
+      wb.closeActiveSessionTab();
+    } else if (id === "tab:next") {
+      wb.cycleSessionTab(1);
+    } else if (id === "tab:prev") {
+      wb.cycleSessionTab(-1);
+    } else if (id === "tab:close-others") {
+      const cur = wb.selectedSessionId();
+      if (cur) wb.closeOtherSessionTabs(cur);
+    } else if (id === "tab:close-all") {
+      wb.closeAllSessionTabs();
     } else if (id === "scope:activity") {
       wb.setScope("activity");
     } else if (id === "scope:chat") {

@@ -7,67 +7,21 @@ import {
   ChevronDown,
   ChevronUp,
   CircleAlert,
-  CopyPlus,
-  FileDown,
-  FolderOpen,
   GitBranch,
   MessageSquare,
   MessageSquarePlus,
-  Pencil,
-  Pin,
   Search,
   Sparkles,
-  Trash2,
   X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, FONT_SERIF, relTime, SPRING_SOFT, tailPath } from "./theme";
 import type { PermissionOption, UiMessage, Workbench } from "./workbench";
 import { Composer } from "./Composer";
+import { SessionTabsBar } from "./SessionTabsBar";
 import { searchableMessageText, Timeline } from "./Timeline";
 import { Dot, IconTile, Kbd, Pill, Spinner, tip } from "./widgets";
 import { DeleteSessionDialog, RenameSessionDialog } from "./WorkspaceDialogs";
-
-function HeaderAction(props: {
-  p: Palette;
-  icon: any;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  busy?: boolean;
-}) {
-  const p = props.p;
-  return (
-    <View
-      role="button"
-      focusable
-      accessible
-      accessibilityLabel={props.label}
-      tooltip={tip(p, props.label)}
-      onPress={() => {
-        if (!props.disabled && !props.busy) props.onPress();
-      }}
-      style={{
-        width: 26,
-        height: 26,
-        borderRadius: 6,
-        alignItems: "center",
-        justifyContent: "center",
-        opacity: props.disabled ? 0.35 : 1,
-        ...EASE_OUT,
-      }}
-      hoverStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashHover }}
-      activeStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashActive }}
-    >
-      <If
-        when={!!props.busy}
-        else={<Icon icon={props.icon} size={13.5} style={{ color: p.graphite }} />}
-      >
-        {() => <Spinner p={p} color={p.graphite} size={12} />}
-      </If>
-    </View>
-  );
-}
 
 const SUGGESTIONS: { title: string; hint: string; prompt: string; icon: any }[] = [
   {
@@ -917,9 +871,6 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
     const owner = sessionOwner();
     return !!owner && (owner.exists !== false || owner.kind === "chat");
   };
-  const project = () => (view() === "session" ? sessionOwner() ?? wb.selectedProject() : wb.selectedProject());
-  const gitStatus = wb.git.status;
-  const now = Date.now();
 
   const canChat = () =>
     view() === "session" &&
@@ -979,33 +930,6 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
     findQuery.set("");
   };
 
-  const title = () =>
-    view() === "session"
-      ? session()?.title || "会话"
-      : view() === "new"
-        ? "新会话"
-        : project()
-          ? "项目总览"
-          : "PiDeck";
-
-  const subtitle = () => {
-    if (view() === "session") {
-      const ses = session();
-      const backend = ses?.backend && ses.backend !== "pi" && ses.backend !== ses.source ? ` · ${ses.backend}` : "";
-      const updated = ses ? ` · 更新于 ${relTime(ses.updatedAt, now)}` : "";
-      return `${project()?.name ?? "未归属项目"} · ${ses?.source ?? "pi"}${backend}${updated}`;
-    }
-    return view() === "new"
-      ? (wb.settings()?.settings.acpEnabled &&
-        wb.settings()?.settings.defaultBackend === "acp" &&
-        !!wb.settings()?.settings.defaultAcpToolId
-          ? `${project()?.name ?? "未选择项目"} · 新 ACP 会话`
-          : `${project()?.name ?? "未选择项目"} · 新 pi 会话`)
-      : project()
-        ? "会话、文件与 Git"
-        : "选择一个项目开始";
-  };
-
   const streaming = wb.chat.streaming;
   const preparing = wb.chat.preparing;
   const chatError = wb.chat.error;
@@ -1023,250 +947,14 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
         backgroundColor: p.canvas,
       }}
     >
-      {/* 会话头部：与右侧抽屉 48px 对齐，去重去噪、轻盈克制 */}
-      <View
-        style={{
-          height: 48,
-          flexShrink: 0,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          paddingHorizontal: 20,
-          borderBottomWidth: 1,
-          borderBottomColor: p.hairline,
-          backgroundColor: p.canvas,
-        }}
-      >
-        <Icon
-          icon={view() === "session" ? MessageSquare : view() === "new" ? Sparkles : FolderOpen}
-          size={14.5}
-          style={{ color: view() === "new" ? p.brand : p.graphite, flexShrink: 0 }}
-        />
-
-        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text
-            style={{
-              fontSize: 14,
-              lineHeight: 19,
-              fontWeight: 600,
-              letterSpacing: -0.15,
-              color: p.inkStrong,
-              fontFamily: FONT_SANS,
-              numberOfLines: 1,
-              flexShrink: 1,
-            }}
-          >
-            {title()}
-          </Text>
-          <If
-            when={view() === "session" && !!session()}
-            else={
-              <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist, numberOfLines: 1, flexShrink: 1 }}>
-                · {subtitle()}
-              </Text>
-            }
-          >
-            {() => {
-              const ses = () => session() as NonNullable<ReturnType<typeof session>>;
-              return (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
-                  <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist, numberOfLines: 1, maxWidth: 140 }}>
-                    · {view() === "session" && !!session() ? sessionOwner()?.name ?? "未归属项目" : project()?.name ?? "工作区"}
-                  </Text>
-                  <View
-                    style={{
-                      paddingHorizontal: 5,
-                      paddingVertical: 1,
-                      borderRadius: 4,
-                      borderCurve: "continuous",
-                      backgroundColor: p.ash,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_MONO }}>
-                      {ses().source || "pi"}
-                    </Text>
-                  </View>
-                  <If when={!!ses().pinned}>
-                    {() => <Icon icon={Pin} size={11} style={{ color: p.graphite, flexShrink: 0 }} />}
-                  </If>
-                  <If when={readOnly()}>
-                    {() => (
-                      <Pill p={p} tone="warning">
-                        只读
-                      </Pill>
-                    )}
-                  </If>
-                  <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
-                    更新于 {relTime(ses().updatedAt, now)}
-                  </Text>
-                </View>
-              );
-            }}
-          </If>
-        </View>
-
-        <If when={view() === "session" && !!gitStatus()?.isRepo}>
-          {() => (
-            <View
-              role="button"
-              accessible
-              accessibilityLabel="查看 Git 改动"
-              tooltip={tip(p, "打开 Git 面板")}
-              onPress={() => {
-                if (!wb.drawerOpen()) wb.toggleDrawer();
-                wb.setDrawerTab("git");
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                borderRadius: 7,
-                borderCurve: "continuous",
-                backgroundColor: p.ash,
-                maxWidth: 180,
-                flexShrink: 0,
-                ...EASE_OUT,
-              }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
-              activeStyle={{ backgroundColor: p.ashActive }}
-            >
-              <Icon icon={GitBranch} size={12} style={{ color: p.graphite }} />
-              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1 }}>
-                {gitStatus()?.branch || "HEAD"}
-              </Text>
-              <If when={!gitStatus()?.clean}>
-                <Pill p={p} tone="warning">
-                  {gitStatus()?.files.length ?? 0}
-                </Pill>
-              </If>
-            </View>
-          )}
-        </If>
-
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 5,
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-            borderRadius: 999,
-            backgroundColor: headerActive()
-              ? p.accentSoft
-              : headerError()
-                ? p.dangerBg
-                : "transparent",
-            flexShrink: 0,
-          }}
-        >
-          <If when={headerActive()}>
-            {() => <Spinner p={p} color={streaming() ? p.info : p.graphite} size={11} />}
-          </If>
-          <If when={!headerActive()}>
-            {() => (
-              <Dot
-                color={readOnly() ? p.mist : headerError() ? p.danger : view() === "home" ? p.mist : p.success}
-                size={6}
-              />
-            )}
-          </If>
-          <Text
-            style={{
-              fontSize: 11,
-              lineHeight: 14,
-              fontWeight: 500,
-              color: headerActive() && streaming() ? p.info : headerError() ? p.danger : p.graphite,
-            }}
-          >
-            {readOnly()
-              ? "只读"
-              : headerActive()
-                ? streaming()
-                  ? "运行中"
-                  : preparing()
-                    ? "启动中"
-                    : "发送中"
-                : headerError()
-                  ? "出错"
-                  : view() === "home"
-                    ? "待命"
-                    : "就绪"}
-          </Text>
-        </View>
-
-        <If when={view() === "session" && !!session()}>
-          {() => {
-            const ses = () => session() as NonNullable<ReturnType<typeof session>>;
-            const canCopy = () =>
-              ses().backend === "pi" &&
-              ses().source === "pi" &&
-              ses().provider !== "imported" &&
-              !!ses().filePath &&
-              !!sessionOwner() &&
-              sessionOwner()?.exists !== false;
-            const hasFile = () => !!(ses().filePath || ses().archivePath);
-            const actionBusy = (kind: "copy" | "export") => {
-              const current = wb.sessionAction();
-              return current?.sessionId === ses().id && current.kind === kind;
-            };
-            return (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 0,
-                  flexShrink: 0,
-                }}
-              >
-                <HeaderAction
-                  p={p}
-                  icon={Search}
-                  label="在会话中查找"
-                  onPress={() => wb.chatSearchOpen.set(!wb.chatSearchOpen())}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={CopyPlus}
-                  label="复制会话"
-                  disabled={!canCopy() || !!wb.sessionAction()}
-                  busy={actionBusy("copy")}
-                  onPress={() => void wb.copySession(ses())}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={FileDown}
-                  label="导出会话 HTML"
-                  disabled={!hasFile() || !!wb.sessionAction()}
-                  busy={actionBusy("export")}
-                  onPress={() => void wb.exportSession(ses())}
-                />
-                <View style={{ width: 1, height: 14, backgroundColor: p.hairline, marginHorizontal: 2 }} />
-                <HeaderAction
-                  p={p}
-                  icon={Pencil}
-                  label="重命名会话"
-                  onPress={() => wb.openSessionDialog("rename", ses())}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={Archive}
-                  label="归档会话"
-                  onPress={() => void wb.archiveSession(ses(), true)}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={Trash2}
-                  label="删除会话"
-                  onPress={() => wb.openSessionDialog("delete", ses())}
-                />
-              </View>
-            );
-          }}
-        </If>
-      </View>
+      {/* 会话多 Tab 栏（对齐原版 PiDeck：固定前置、按项目聚拢、中键关闭、拖拽排序、右侧紧凑操作） */}
+      <SessionTabsBar
+        wb={wb}
+        p={p}
+        readOnly={readOnly}
+        headerActive={headerActive}
+        headerError={headerError}
+      />
 
       <If when={view() === "session" && !!session() && wb.chatSearchOpen()}>
         {() => (

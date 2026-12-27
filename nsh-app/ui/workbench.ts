@@ -1,6 +1,18 @@
 import { Clipboard, colorScheme, computed, setColorScheme, signal, type Signal } from "nsh";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import {
+  buildSessionTabEntries,
+  closeOtherSessionTabs as closeOtherTabsState,
+  closeSessionTabs as closeTabsState,
+  cycleSessionTab as cycleSessionTabId,
+  flattenSessionTabEntries,
+  openSessionTab as openTabState,
+  pickFallbackTabAfterClose,
+  reorderSessionTabsByDisplayOrder,
+  togglePinSessionTab as togglePinTabState,
+  type SessionTabEntry,
+} from "./sessionTabs";
+import {
   coreApi,
   type AppInfo,
   type ChatCommandInfo,
@@ -186,6 +198,21 @@ export interface Workbench {
   sessionGroups: () => SessionGroup[];
   selectedSession: () => Session | null;
   selectedSessionId: Signal<string | null>;
+  sessionById: (id: string) => Session | null;
+  sessionTabIds: Signal<string[]>;
+  pinnedSessionTabIds: Signal<string[]>;
+  sessionTabEntries: () => SessionTabEntry[];
+  sessionTabDisplayOrder: () => string[];
+  hasSessionDraft: (sessionId: string) => boolean;
+  activateSessionTab: (sessionId: string) => void;
+  closeSessionTab: (sessionId: string) => void;
+  closeOtherSessionTabs: (sessionId: string) => void;
+  closeAllSessionTabs: () => void;
+  closeNewSessionTab: () => void;
+  togglePinSessionTab: (sessionId: string) => void;
+  reorderSessionTab: (sourceId: string, targetId: string, position: "before" | "after") => void;
+  cycleSessionTab: (direction: 1 | -1) => void;
+  closeActiveSessionTab: () => void;
   view: () => ViewMode;
   refresh: () => void;
   selectProject: (id: string) => void;
@@ -516,6 +543,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const sessionTotal = signal(0);
   const sessionStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
   const selectedSessionId = signal<string | null>(null);
+  const sessionTabIds = signal<string[]>([]);
+  const pinnedSessionTabIds = signal<string[]>([]);
   const newSessionMode = signal(false);
   const liveSessionId = signal<string | null>(null);
 
@@ -837,7 +866,16 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     const id = chatProjectId();
     return projects().find((p) => p.id === id) ?? projects().find((p) => p.kind === "chat") ?? null;
   });
-  const selectedSession = computed(() => sessions().find((s) => s.id === selectedSessionId()) ?? null);
+  const sessionById = (id: string): Session | null =>
+    sessions().find((s) => s.id === id) ?? knownSessions()[id] ?? null;
+  const selectedSession = computed(() => {
+    const id = selectedSessionId();
+    return id ? sessionById(id) : null;
+  });
+  const sessionTabEntries = computed(() =>
+    buildSessionTabEntries(sessionTabIds(), pinnedSessionTabIds(), (id) => sessionById(id)?.projectId),
+  );
+  const sessionTabDisplayOrder = computed(() => flattenSessionTabEntries(sessionTabEntries()));
   const pinnedSessions = computed(() => {
     const map = knownSessions();
     return pinnedSessionIds()
@@ -2541,6 +2579,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     attachedKey = match.backend === "acp" ? `acp|${match.id}` : `${match.projectId}|${match.filePath.toLowerCase()}`;
     drafts.adopt(match.id);
     if (pendingSend) pendingSend.owner = "session:" + match.id;
+    rememberSessions([match]);
+    ensureSessionTab(match.id);
     liveSessionId.set(match.id);
     selectedSessionId.set(match.id);
     newSessionMode.set(false);
@@ -2711,7 +2751,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       await api.archiveSession(session.id, archived);
       if (archived) {
         await closeSessionRuntime(session);
-        if (selectedSessionId() === session.id) goHome();
+        removeSessionTab(session.id);
         void refreshRuntimes();
       }
       if (archived) {
@@ -2757,7 +2797,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       delete nextKnown[session.id];
       knownSessions.set(nextKnown);
       drafts.forget(session.id);
-      if (selectedSessionId() === session.id) goHome();
+      removeSessionTab(session.id);
       void refreshRuntimes();
       sessionDialog.set(null);
       void syncWorkspace().catch(() => undefined);
@@ -3103,12 +3143,129 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     return attachEngine(projectId, null);
   }
 
+  function ensureSessionTab(sessionId: string) {
+    const current = sessionTabIds();
+    const next = openTabState(current, pinnedSessionTabIds(), sessionId);
+    if (next !== current) sessionTabIds.set(next);
+  }
+
+  function removeSessionTab(sessionId: string) {
+    const wasSelected = selectedSessionId() === sessionId && view() === "session";
+    const order = sessionTabDisplayOrder();
+    if (sessionTabIds().includes(sessionId)) {
+      const next = closeTabsState(sessionTabIds(), pinnedSessionTabIds(), [sessionId]);
+      sessionTabIds.set(next.tabs);
+      pinnedSessionTabIds.set(next.pinned);
+    }
+    if (!wasSelected) return;
+    const fallback = pickFallbackTabAfterClose(order, [sessionId], sessionId);
+    if (fallback && sessionById(fallback)) {
+      activateSessionTab(fallback);
+    } else {
+      goHome();
+    }
+  }
+
+  function activateSessionTab(sessionId: string) {
+    if (selectedSessionId() === sessionId && view() === "session") return;
+    const target = sessionById(sessionId);
+    if (!target) {
+      removeSessionTab(sessionId);
+      return;
+    }
+    openSession(target);
+  }
+
+  function closeSessionTab(sessionId: string) {
+    removeSessionTab(sessionId);
+  }
+
+  function closeOtherSessionTabs(sessionId: string) {
+    const next = closeOtherTabsState(sessionTabIds(), pinnedSessionTabIds(), sessionId);
+    sessionTabIds.set(next.tabs);
+    pinnedSessionTabIds.set(next.pinned);
+    if (next.tabs.includes(sessionId)) {
+      if (selectedSessionId() !== sessionId || view() !== "session") {
+        activateSessionTab(sessionId);
+      }
+    } else if (view() !== "home") {
+      goHome();
+    }
+  }
+
+  function closeAllSessionTabs() {
+    sessionTabIds.set([]);
+    pinnedSessionTabIds.set([]);
+    if (view() !== "home") goHome();
+  }
+
+  function closeNewSessionTab() {
+    if (view() !== "new") return;
+    const order = sessionTabDisplayOrder();
+    const fallback = order[order.length - 1];
+    if (fallback && sessionById(fallback)) {
+      activateSessionTab(fallback);
+    } else {
+      goHome();
+    }
+  }
+
+  function togglePinSessionTab(sessionId: string) {
+    const next = togglePinTabState(sessionTabIds(), pinnedSessionTabIds(), sessionId);
+    sessionTabIds.set(next.tabs);
+    pinnedSessionTabIds.set(next.pinned);
+  }
+
+  function reorderSessionTab(sourceId: string, targetId: string, position: "before" | "after") {
+    const next = reorderSessionTabsByDisplayOrder(
+      sessionTabIds(),
+      pinnedSessionTabIds(),
+      (id) => sessionById(id)?.projectId,
+      sourceId,
+      targetId,
+      position,
+    );
+    if (!next) return;
+    sessionTabIds.set(next.tabs);
+    pinnedSessionTabIds.set(next.pinned);
+  }
+
+  function cycleSessionTab(direction: 1 | -1) {
+    const target = cycleSessionTabId(
+      sessionTabDisplayOrder(),
+      view() === "session" ? selectedSessionId() : null,
+      direction,
+    );
+    if (target) activateSessionTab(target);
+  }
+
+  function closeActiveSessionTab() {
+    if (view() === "new") {
+      closeNewSessionTab();
+      return;
+    }
+    const id = selectedSessionId();
+    if (view() !== "session" || !id) return;
+    if (pinnedSessionTabIds().includes(id)) {
+      showToast("已固定的标签页请先取消固定后再关闭", "info");
+      return;
+    }
+    closeSessionTab(id);
+  }
+
   function selectSession(id: string) {
-    if (selectedSessionId() === id && liveSessionId() === id) return;
-    if (selectedSessionId() === id && historyStatus() === "ready") return;
-    const session = sessions().find((s) => s.id === id);
+    if (selectedSessionId() === id && liveSessionId() === id) {
+      ensureSessionTab(id);
+      return;
+    }
+    if (selectedSessionId() === id && historyStatus() === "ready") {
+      ensureSessionTab(id);
+      return;
+    }
+    const session = sessions().find((s) => s.id === id) ?? knownSessions()[id];
     if (!session) return;
     rememberSessions([session]);
+    ensureSessionTab(id);
     // 先解除前端旧挂载（停止旧轮询并清空旧引擎标识），但不关闭后端进程，后台可继续生成。
     detachEngine();
     liveSessionId.set(null);
@@ -3697,6 +3854,21 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     sessionGroups,
     selectedSession,
     selectedSessionId,
+    sessionById,
+    sessionTabIds,
+    pinnedSessionTabIds,
+    sessionTabEntries,
+    sessionTabDisplayOrder,
+    hasSessionDraft: drafts.hasDraft,
+    activateSessionTab,
+    closeSessionTab,
+    closeOtherSessionTabs,
+    closeAllSessionTabs,
+    closeNewSessionTab,
+    togglePinSessionTab,
+    reorderSessionTab,
+    cycleSessionTab,
+    closeActiveSessionTab,
     view,
     refresh: () => void refreshShell(),
     selectProject,

@@ -131,6 +131,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           wb.picker.set("project");
         }
       },
+      "ctrl+tab": () => wb.cycleSessionTab(1),
+      "ctrl+shift+tab": () => wb.cycleSessionTab(-1),
+      "mod+w": () => wb.closeActiveSessionTab(),
       "mod+1": () => wb.setScope("activity"),
       "mod+2": () => wb.setScope("chat"),
       "mod+3": () => wb.setScope("projects"),
