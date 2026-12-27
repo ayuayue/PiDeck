@@ -1,31 +1,9 @@
 /**
- * 文件图标映射模块
- * 使用本地许可的 Seti-UI 数据快照（VS Code Seti 主题同源图标）。
+ * 文件图标与类型标签门面模块。
+ * 图标渲染统一走 <FileTypeIcon>（内置 A Material / B Catppuccin / C Symbols + 第三方导入包，官方 manifest 驱动）。
  */
-import { getSetiIcon, type SetiIconColor } from "./vendor/seti-icons";
-
-const SETI_COLOR_TO_CSS: Record<SetiIconColor, string> = {
-	blue: "var(--file-icon-blue)",
-	grey: "var(--file-icon-grey)",
-	"grey-light": "var(--file-icon-grey-light)",
-	green: "var(--file-icon-green)",
-	orange: "var(--file-icon-orange)",
-	pink: "var(--file-icon-pink)",
-	purple: "var(--file-icon-purple)",
-	red: "var(--file-icon-red)",
-	white: "var(--file-icon-white)",
-	yellow: "var(--file-icon-yellow)",
-	ignore: "var(--file-icon-ignore)",
-};
-
-export function getFileIconSeti(fileName: string): { svg: string; colorName: SetiIconColor } {
-	const result = getSetiIcon(fileName);
-	return { svg: result.svg, colorName: result.color };
-}
-
-export function getFileIconColor(colorName: SetiIconColor): string {
-	return SETI_COLOR_TO_CSS[colorName];
-}
+export { FileTypeIcon } from "./fileIconTheme/FileTypeIcon";
+export type { FileTypeIconProps } from "./fileIconTheme/FileTypeIcon";
 
 export function getFileTypeLabel(fileName: string): string {
 	const base = fileName.split("/").pop()?.split("\\").pop() ?? fileName;

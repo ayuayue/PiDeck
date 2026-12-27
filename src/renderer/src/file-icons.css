@@ -3,7 +3,7 @@
 :root {
   /* 文件图标使用稳定的 CSS 像素尺寸；系统缩放会自动适配高 DPI，面板宽度变化只影响文件名区域。
      24px：相对旧 20 更易辨认；须配合树行 Button 解除 [&_svg]:size-4 才能真正生效。 */
-  --file-type-icon-size: 24px;
+  --file-type-icon-size: 20px;
   --file-icon-blue: #519aba;
   --file-icon-cyan: #38a3a5;
   --file-icon-green: #80a665;
@@ -66,19 +66,12 @@
   flex-shrink: 0;
 }
 
-/* ── seti-icons SVG 图标 ── */
-.file-node-seti-icon {
+/* ── 文件类型图标（<FileTypeIcon> 组件容器） ── */
+.file-type-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--file-type-icon-size);
-  height: var(--file-type-icon-size);
-  color: inherit;
-}
-.file-node-seti-icon svg {
-  width: 100%;
-  height: 100%;
-  fill: currentColor;
+  flex-shrink: 0;
 }
 
 /* ── Git 状态小圆点 ── */

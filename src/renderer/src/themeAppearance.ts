@@ -3,7 +3,7 @@ import type { AppSettings, AppThemeMode } from "../../shared/types";
 import { PALETTE_PRESETS } from "./themePresets";
 
 /** 外观相关设置子集：明暗（含跟随时间）、样式、配色、主色 */
-export type AppearanceSettings = Pick<AppSettings, "theme" | "themeScheduleLightStart" | "themeScheduleDarkStart" | "themeStyle" | "themePalette" | "accent">;
+export type AppearanceSettings = Pick<AppSettings, "theme" | "themeScheduleLightStart" | "themeScheduleDarkStart" | "themeStyle" | "themePalette" | "accent"> & { fileIconTheme?: string; fileIconSize?: number };
 
 /**
  * 底栏 dock 主题按钮：点击在浅色/暗色之间翻转。
@@ -39,6 +39,8 @@ export function applyAppearanceAttributes(root: HTMLElement, settings: Appearanc
 	root.dataset.theme = resolvedTheme;
 	root.dataset.appearance = settings.themeStyle;
 	root.dataset.palette = settings.themePalette;
+	root.dataset.fileIconTheme = settings.fileIconTheme || "material";
+	root.dataset.fileIconSize = String(settings.fileIconSize || 20);
 	const palettePreset = PALETTE_PRESETS.find((p) => p.id === settings.themePalette);
 	// custom 配色没有内置色板，主色交回用户自己的 settings.accent。
 	root.dataset.accent = palettePreset?.accent ?? settings.accent;

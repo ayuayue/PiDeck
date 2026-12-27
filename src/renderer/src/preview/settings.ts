@@ -24,6 +24,8 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 		accent: "default",
 		themeStyle: "classic",
 		themePalette: "classic-green",
+		fileIconTheme: "material",
+		fileIconSize: 20,
 		customThemeOverrides: {},
 		backgroundImage: "",
 		backgroundImageOpacity: 0.8,

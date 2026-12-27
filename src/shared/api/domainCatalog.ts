@@ -116,7 +116,7 @@ export const DOMAIN_CATALOG = [
 		aggregation: "consolidate",
 	},
 	{ id: "config-backup", group: "config", manager: "ConfigBackupManager", ipcFile: ["ipc/backupIpc.ts"], preloadNamespaces: ["configBackups"], channelPrefix: ["config-backup"], aggregation: "aggregate" },
-	{ id: "custom-themes", group: "config", manager: "自定义主题包读写", ipcFile: ["ipc/themesIpc.ts"], preloadNamespaces: ["customThemes"], channelPrefix: ["themes"], aggregation: "aggregate" },
+	{ id: "custom-themes", group: "config", manager: "自定义主题包读写", ipcFile: ["ipc/themesIpc.ts", "ipc/fileIconThemeIpc.ts"], preloadNamespaces: ["customThemes"], channelPrefix: ["themes"], aggregation: "aggregate" },
 	{ id: "catalog", group: "config", manager: "PiAiCatalogUpdater（模型目录更新，分支白名单 main/dev）", ipcFile: ["ipc/catalogIpc.ts"], preloadNamespaces: ["catalog"], channelPrefix: ["catalog"], aggregation: "aggregate" },
 	{ id: "pi-auth", group: "config", manager: "PiAuthService（NDJSON 子进程 pi-auth-host.mjs）", ipcFile: ["ipc/piAuthIpc.ts"], preloadNamespaces: ["piAuth"], channelPrefix: ["pi-auth"], aggregation: "redline" },
 	// ── integration ─────────────────────────────────────────────────────────────

@@ -296,7 +296,7 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.doesNotMatch(graph, /role="treeitem"/);
 		assert.match(graph, /function CommitFileRow/);
 		assert.match(graph, /function GraphContinuation/);
-		assert.match(gitSurface, /getFileIconSeti\(name\)/);
+		assert.match(gitSurface, /<FileTypeIcon name=\{name\}/);
 		assert.doesNotMatch(graph, /title=\{`\$\{commit\.message\}/);
 		assert.match(app, /gitApi:/);
 		assert.match(app, /<ProjectGitDrawer/);

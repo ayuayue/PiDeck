@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: ac6c0fa0d0b60baa63efd0011edb8465e819d9420ae19725c872f3ae3b8aa01a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 1792c9be278cd937ed5e1d9c182d45bb17b174884efc4f7ea866428ec16e60da（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5939,6 +5939,26 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.wallpaperEngineUnsupported": "此裝置不支援播放",
 	"settings.wallpaperEnginePlaybackFailed": "影片桌布無法在此裝置上播放（可能缺少對應解碼器），改為顯示預覽圖；沒有預覽圖時不顯示桌布",
 	"settings.wallpaperEngineUnreadable": "無法讀取該目錄",
+	"settings.fileIconTheme": "檔案圖示主題",
+	"settings.fileIconThemeDesc": "用於檔案面板、Git 變更、檔案搜尋與編輯器標籤頁；改選後可直接看真實檔案列表效果。",
+	"settings.fileIconThemeOptionMaterial": "Material Icon Theme（預設）",
+	"settings.fileIconThemeOptionCatppuccin": "Catppuccin Icons（柔彩圓潤）",
+	"settings.fileIconThemeOptionSymbols": "Symbols（簡潔現代）",
+	"settings.fileIconSize": "檔案圖示大小",
+	"settings.fileIconSizeDesc": "調整檔案與資料夾圖示的顯示尺寸，不改變行高。",
+	"settings.fileIconThemeImportLabel": "第三方圖示主題包",
+	"settings.fileIconThemeImportDesc": "支援匯入 VS Code 標準圖示主題包（.vsix / .zip）或主題資料夾；匯入後自動加入上方下拉框，圖示只從本機載入。",
+	"settings.fileIconThemeImportArchive": "匯入 .vsix / .zip 包…",
+	"settings.fileIconThemeImportFolder": "匯入資料夾…",
+	"settings.fileIconThemeRemove": "移除圖示主題包",
+	"settings.fileIconThemeImportSuccess": "圖示主題包已匯入並加入下拉框，可即時預覽，儲存設定後保留。",
+	"settings.fileIconThemeErrorInvalidZip": "壓縮包無法讀取或格式不受支援（僅支援 .vsix / .zip）。",
+	"settings.fileIconThemeErrorTooLarge": "圖示主題包體積或檔案數量超出安全限制。",
+	"settings.fileIconThemeErrorNoTheme": "沒有找到圖示主題定義（需要 VS Code icon-theme.json 或擴充套件 package.json）。",
+	"settings.fileIconThemeErrorNoIcons": "沒有找到可用的 SVG/PNG 圖示（暫不支援純字型圖示主題）。",
+	"settings.fileIconThemeErrorGeneric": "匯入圖示主題包失敗，請檢查檔案權限或包內容。",
+	"settings.fileIconThemeLicenses": "檢視圖示許可",
+	"settings.fileIconThemeLicensesTitle": "內建圖示第三方許可宣告",
 	"settings.sectionCustomThemes": "自定義主題",
 	"settings.customThemesDesc": "主題是 userData/custom-themes/ 目錄下的 JSON 檔案（token 白名單色板，亮暗雙檔）。可在此新建/編輯，或點「AI 開發指南」生成指南讓 AI 幫你寫。",
 	"settings.customThemesNew": "新建主題",

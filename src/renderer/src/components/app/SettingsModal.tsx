@@ -438,7 +438,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 		// 自定义主题包快照同样实时预览：与 App 的 useAppAppearance 共用注入实现
 		// （data-theme 先由 applyAppearanceAttributes 写好，再按当前亮暗选档注入）。
 		applyCustomThemeTokens(root, draftSettings, root.dataset.theme === "dark");
-	}, [draftSettings.theme, draftSettings.themeScheduleLightStart, draftSettings.themeScheduleDarkStart, draftSettings.themeStyle, draftSettings.themePalette, draftSettings.accent, draftSettings.customTheme, draftSettings.customThemeOverrides]);
+	}, [draftSettings.theme, draftSettings.themeScheduleLightStart, draftSettings.themeScheduleDarkStart, draftSettings.themeStyle, draftSettings.themePalette, draftSettings.accent, draftSettings.customTheme, draftSettings.customThemeOverrides, draftSettings.fileIconTheme, draftSettings.fileIconSize]);
 
 	/** 字号档位草稿实时预览；取消时由 restoreAppearanceFromSnapshot 回滚。 */
 	useEffect(() => {

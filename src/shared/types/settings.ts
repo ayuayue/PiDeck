@@ -13,12 +13,11 @@ import { createDefaultSoundAlertSettings, type SoundAlertSettings } from "./soun
 import type { WebRemoteSettings } from "./webRemoteSettings";
 import { createDefaultSessionAutoArchiveSettings, type SessionAutoArchiveSettings } from "./sessionAutoArchive";
 import { createDefaultSkillSedimentSettings, type SkillSedimentSettings } from "./skillSediment";
+import type { FileIconThemeSettings } from "./fileIconTheme";
 export { WEB_REMOTE_CLOUDFLARED_PROTOCOLS, type WebRemoteCloudflaredProtocol, type WebRemoteSettings } from "./webRemoteSettings";
-
 export type SendShortcutMode = "enter-send" | "ctrl-enter-send" | "shift-enter-send";
 /** TPS 展示口径：流式生成速度 / 含首 token 等待的单次模型调用速度。 */
 export type TpsDisplayMode = "streaming" | "endToEnd";
-
 /** 新项目插入位置：队首（top）/ 末尾（bottom，历史行为）。 */
 export type ProjectInsertPosition = "top" | "bottom";
 
@@ -156,7 +155,8 @@ export type DisabledExtensionEntry = {
 };
 
 /** 外网访问与会话自动归档字段见各自子契约。 */
-type AppSettingsMixins = WebRemoteSettings & SessionAutoArchiveSettings & { skillSediment: SkillSedimentSettings };
+type AppSettingsMixins = WebRemoteSettings & SessionAutoArchiveSettings & { skillSediment: SkillSedimentSettings } & FileIconThemeSettings;
+
 export type AppSettings = AppSettingsMixins & {
 	useNativeTitleBar: boolean;
 	showNativeMenu: boolean;

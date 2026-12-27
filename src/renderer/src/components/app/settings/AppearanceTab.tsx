@@ -18,6 +18,7 @@ import { ModuleVisibilitySection } from "./ModuleVisibilitySection";
 import { ChatLayoutSettings } from "./ChatLayoutSettings";
 import { ComposerFeaturesSection } from "./ComposerFeaturesSection";
 import { CustomThemeSection } from "./CustomThemeSection";
+import { FileIconThemeSettings } from "./FileIconThemeSettings";
 import { WallpaperEngineSection } from "./WallpaperEngineSection";
 import { Check, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -184,6 +185,7 @@ export const AppearanceTab = memo(function AppearanceTab(props: AppearanceTabPro
 				>
 					<CustomThemeSection draft={draft} updateDraft={updateDraft} />
 				</SettingRow>
+				<FileIconThemeSettings draft={draft} updateDraft={updateDraft} isDirty={isDirty} />
 				{/* 背景图片：pideck-bg:// 协议加载 userData/backgrounds/ 下文件 */}
 				<SettingRow
 					title={

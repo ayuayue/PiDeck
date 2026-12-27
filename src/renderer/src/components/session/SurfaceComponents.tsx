@@ -63,7 +63,6 @@ import {
 	Quote,
 	EyeOff,
 } from "lucide-react";
-import { getFileIconSeti, getFileIconColor, getFileTypeLabel } from "../../fileIcons";
 import { normalizeSessionPathForCompare } from "../../agentListDisplay";
 import { getI18nLocale, t } from "../../i18n";
 import { cn } from "../../lib/utils";

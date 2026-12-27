@@ -1,11 +1,11 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, FileText } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../../ui-shadcn/context-menu";
 import { collectRunFileChanges, fileChangeDelta } from "../TimelineFormat";
 import { hasFileChangePayload } from "../../../../../shared/fileChanges";
 import type { AgentRunItem } from "../timeline/types";
 import type { DiffFileHandler } from "../ToolCallComponents";
-import { getFileIconColor, getFileIconSeti } from "../../../fileIcons";
+import { FileTypeIcon } from "../../../fileIcons";
 import { fitOneRow } from "./chipRowFit";
 import { t } from "../../../i18n";
 import { useChatFileActions } from "../../../hooks/useChatFileActions";
@@ -314,18 +314,7 @@ const FileChangeChip = memo(function FileChangeChip(props: {
 	);
 });
 
-/**
- * 文件类型图标（Seti 图标集，与文件抽屉/Git 面板同源）。
- * chip 内的图标是「身份标记」而非文字，保留原色才让 ts/tsx/json 一眼可分；
- * 与输入框内 input-chip 的 currentColor 单色图标不同——那里图标是语法组成部分，这里是列表项标识。
- */
+/** 文件类型图标（与文件抽屉/Git 面板同源主题）：chip 内保持 14px 紧凑尺寸。 */
 function FileTypeGlyph({ fileName }: { fileName: string }) {
-	try {
-		const { svg, colorName } = getFileIconSeti(fileName);
-		// 14px：与 chip 的 12px 文件名同档略大，图标仍是身份标记；原 16px 配 13px 文字是
-		// 28px chip 的比例，chip 收紧到 22px 后 16px 会顶满行高、显得比文件名还重。
-		return <span aria-hidden="true" className="inline-flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-full [&_svg]:fill-current" style={{ color: getFileIconColor(colorName) }} dangerouslySetInnerHTML={{ __html: svg }} />;
-	} catch {
-		return <FileText aria-hidden="true" className="size-3.5 shrink-0" />;
-	}
+	return <FileTypeIcon name={fileName} size={14} />;
 }

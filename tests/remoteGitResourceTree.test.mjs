@@ -9,7 +9,7 @@ const primitive = ({ children, ...props }) => React.createElement("div", props, 
 const { FileTree } = loadTsCommonJs("src/renderer/src/components/app/git/GitResourceTree.tsx", {
 	stubs: {
 		"../../../i18n": { t: (key) => key },
-		"../../../fileIcons": { getFileIconColor: () => "", getFileIconSeti: () => "file" },
+		"../../../fileIcons": { FileTypeIcon: () => null },
 		"../../ui-shadcn/button": { Button: ({ children, ...props }) => React.createElement("button", props, children) },
 		"../../ui-shadcn/context-menu": { ContextMenu: primitive, ContextMenuContent: primitive, ContextMenuItem: primitive, ContextMenuTrigger: primitive },
 	},
