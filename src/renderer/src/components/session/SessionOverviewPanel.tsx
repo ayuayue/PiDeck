@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useAtomValue } from "jotai";
-import { Bot, ChevronDown, ChevronUp, Copy, Cpu, ExternalLink, FileText, FolderOpen, Gauge, GitBranch, LayoutDashboard, ListChecks, Network, Radar, Search, SquarePen, Terminal, Wrench } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, CircleGauge, Copy, Cpu, ExternalLink, FileText, FolderOpen, Gauge, GitBranch, ListChecks, Network, Radar, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { sessionMessageCacheBySessionIdAtomFamily, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../../atoms";
 import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
@@ -198,7 +198,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 			{!sessionId ? (
 				<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
 					<span className="grid size-10 place-items-center rounded-xl border border-border-subtle/80 bg-bg-panel text-text-tertiary shadow-xs" aria-hidden="true">
-						<LayoutDashboard size={17} strokeWidth={1.7} />
+						<CircleGauge size={17} strokeWidth={1.7} />
 					</span>
 					<div className="flex flex-col gap-1">
 						<p className="text-control font-medium text-foreground">{t("sessionOverview.title")}</p>

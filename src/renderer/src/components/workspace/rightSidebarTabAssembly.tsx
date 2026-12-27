@@ -1,4 +1,4 @@
-import { Activity, FolderOpen, GitBranch, Globe, History, LayoutDashboard, ListTree, MessageSquarePlus, Pencil, Rocket, ScrollText } from "lucide-react";
+import { Activity, CircleGauge, FolderOpen, GitBranch, Globe, History, ListTree, MessageSquarePlus, Pencil, Rocket, ScrollText } from "lucide-react";
 import { AnimatedBadge } from "../motion/animated-badge";
 import { cn } from "../../lib/utils";
 import { t } from "../../i18n";
@@ -55,7 +55,7 @@ export function getAvailableRightSidebarPanels(input: { enableGit: boolean; acti
 function panelMeta(panel: WorkspacePanelTabId) {
 	switch (panel) {
 		case "overview":
-			return { label: t("drawer.overview"), shortLabel: t("drawer.overview"), icon: <LayoutDashboard size={14} /> };
+			return { label: t("drawer.overview"), shortLabel: t("drawer.overview"), icon: <CircleGauge size={14} /> };
 		case "files":
 			return { label: t("app.files"), shortLabel: t("app.files"), icon: <FolderOpen size={14} /> };
 		case "git":
@@ -223,7 +223,7 @@ export function buildRightSidebarLauncherItems(input: BuildRightSidebarUiInput):
 			group: "core",
 			label: t("drawer.overview"),
 			description: t("drawer.launcherDesc.overview"),
-			icon: <LayoutDashboard size={16} />,
+			icon: <CircleGauge size={16} />,
 			opened: input.openPanels.includes("overview"),
 			...pinProps("overview"),
 			onSelect: () => input.onActivatePanel("overview"),
