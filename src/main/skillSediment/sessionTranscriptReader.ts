@@ -1,7 +1,7 @@
 /**
  * 单会话只读转录解析器（零 SQLite / 零 Electron 依赖）。
  *
- * 与 agent-memory 解耦：按目标单会话文件直接读取并解析（O(1) 开销），
+ * 与 agent-memory 解耦：按目标单会话文件直接读取并解析，
  * 解析口径与 resources/agent-memory/sessions.mjs 对齐：
  * - 单文件硬上限 64 MiB，拒绝符号链接（lstat），保留最近 2000 条消息；
  * - 跳过 system 消息与工具结果正文，保留 user/assistant 文本与工具调用名；
@@ -10,16 +10,20 @@
 
 import { lstatSync, readFileSync } from "node:fs";
 import { zstdDecompressSync } from "node:zlib";
+import { Assembler } from "stream-json/core/assembler.js";
+import { jsonParser, type Token } from "stream-json/core/parser.js";
 import { isLocalProject } from "../../shared/projectLocation";
 import type { Project, SessionRecord } from "../../shared/types";
 import { acpSessionArchiveFilePath } from "../acp/AcpSessionArchive";
 import { findDshSessionDir, findDshSessionLogFile } from "../dsh/dshSessionPath";
-import { buildSessionProjection, parseSessionEntries } from "../pi/sessionContextProjection";
+import { buildSessionProjection, buildTimelineProjection, parseSessionEntries, type SessionEntryLike } from "../pi/sessionContextProjection";
 import type { TranscriptMessage } from "./sedimentRules";
 
 export const SEDIMENT_MAX_SESSION_FILE_BYTES = 64 * 1024 * 1024;
 export const SEDIMENT_MAX_MESSAGES = 2000;
-const MAX_LINE_CHARS = 512 * 1024;
+const DSH_MAX_LINE_CHARS = 512 * 1024;
+const PI_CHUNK_BYTES = 32 * 1024;
+const PI_PROJECTION_FIELDS = new Set(["type", "id", "parentId", "targetId", "firstKeptEntryId", "message", "replacement", "role", "stopReason", "content", "text", "name"]);
 const MAX_MESSAGE_CHARS = 8000;
 const ZSTD_MAGIC = 0xfd2fb528;
 const MAX_FRAME_OUTPUT_BYTES = 8 * 1024 * 1024;
@@ -27,6 +31,8 @@ const MAX_FRAME_OUTPUT_BYTES = 8 * 1024 * 1024;
 export type SessionTranscriptSnapshot = {
 	messages: TranscriptMessage[];
 	totalToolCalls: number;
+	/** pi 当前活动分支应用编辑后的累计值，包含已被压缩的调用。 */
+	cumulativeToolCalls?: number;
 	distinctToolNames: number;
 	lastRole?: "user" | "assistant";
 	lastAssistantStopReason?: string;
@@ -117,9 +123,10 @@ function zstdLogToText(buffer: Buffer): string {
 	return parts.join("\n");
 }
 
-function finalizeSnapshot(messages: TranscriptMessage[], totalToolCalls: number, distinctTools: Set<string>, lastAssistantStopReason?: string): SessionTranscriptSnapshot {
-	const bounded = messages.slice(-SEDIMENT_MAX_MESSAGES);
-	const lastRole = bounded.length > 0 ? bounded[bounded.length - 1].role : undefined;
+function finalizeSnapshot(messages: TranscriptMessage[], totalToolCalls: number, distinctTools: Set<string>, lastRole: SessionTranscriptSnapshot["lastRole"], lastAssistantStopReason?: string, anchor?: string): SessionTranscriptSnapshot {
+	// 编辑仍由最新活动分支决定，只把截取窗口的末端固定到原来的最后一条消息。
+	const end = anchor ? messages.findIndex((m) => m.messageId === anchor) + 1 : messages.length;
+	const bounded = messages.slice(Math.max(0, end - SEDIMENT_MAX_MESSAGES), end);
 	return {
 		messages: bounded,
 		totalToolCalls,
@@ -129,18 +136,73 @@ function finalizeSnapshot(messages: TranscriptMessage[], totalToolCalls: number,
 	};
 }
 
-/** 读取并解析 pi JSONL 单会话文件。 */
-export function readPiSessionTranscript(filePath: string): SessionTranscriptSnapshot | null {
-	const buffer = readRegularFileBounded(filePath);
-	if (!buffer) return null;
-	const text = buffer.toString("utf8");
-	const messages: TranscriptMessage[] = [];
-	const distinctTools = new Set<string>();
-	let totalToolCalls = 0;
-	let lastAssistantStopReason: string | undefined;
+/** 分块解码时保留跨块的多字节字符，交给同一个 JSON 解析器校验。 */
+function* piLineTokens(line: Buffer): Generator<Token> {
+	const parse = jsonParser({ streamKeys: false, packStrings: false, packNumbers: false });
+	const decoder = new TextDecoder();
+	for (let start = 0; start < line.length; start += PI_CHUNK_BYTES) {
+		const end = start + PI_CHUNK_BYTES;
+		const tokens = parse(decoder.decode(line.subarray(start, end), { stream: end < line.length }));
+		if (typeof tokens !== "symbol") yield* tokens.values;
+	}
+}
 
-	// 只读取当前分支上仍对模型可见的消息。旧版无父链的顺序日志先补齐链路，避免回退到扫描原文。
-	const entries = parseSessionEntries(text.split("\n").filter((line) => line.length <= MAX_LINE_CHARS)).filter((entry) => entry.type !== "session");
+/** 大行逐块校验完整 JSON，只组装投影字段；图片、工具参数、摘要不随父链常驻。 */
+function parseLargePiEntry(line: Buffer): SessionEntryLike | undefined | null {
+	const entry = new Assembler();
+	let skippedDepth = 0;
+	let skipValue = false;
+	let value = "";
+	try {
+		for (const token of piLineTokens(line)) {
+			const open = token.name === "startObject" || token.name === "startArray";
+			const close = token.name === "endObject" || token.name === "endArray";
+			if (skippedDepth > 0) {
+				if (open) skippedDepth++;
+				if (close) skippedDepth--;
+				continue;
+			}
+			if (token.name === "keyValue") skipValue = !PI_PROJECTION_FIELDS.has(token.value);
+			if (close) skipValue = false;
+			if (skipValue) {
+				if (open) skippedDepth = 1;
+				continue;
+			}
+			if (token.name === "stringChunk") {
+				if (entry.key === "content" || entry.key === "text") {
+					// 普通块保留原有缩进；超出窗口时先移除开头空白，以免有效正文被裁掉。
+					const joined = value + token.value;
+					value = joined.length > MAX_MESSAGE_CHARS ? joined.trimStart().slice(0, MAX_MESSAGE_CHARS + 1) : joined;
+				} else if (entry.key) value += token.value;
+			} else if (token.name === "endString") {
+				entry.consume({ name: "stringValue", value });
+				value = "";
+			} else entry.consume(token);
+		}
+	} catch (error) {
+		// 坏行可跳过。解析器资源限制可能截断合法编辑，此时整次读取失败，避免回退到旧内容。
+		return error instanceof RangeError ? null : undefined;
+	}
+	return entry.done && entry.current && typeof entry.current === "object" && !Array.isArray(entry.current) ? entry.current : undefined;
+}
+
+/** 按字节切行，避免同时保留整份 UTF-8、解码字符串及所有原始大对象。 */
+function readPiEntries(buffer: Buffer): SessionEntryLike[] | null {
+	const entries: SessionEntryLike[] = [];
+	for (let start = 0; start < buffer.length; ) {
+		const newline = buffer.indexOf(10, start);
+		const end = newline < 0 ? buffer.length : newline;
+		const entry = end - start > PI_CHUNK_BYTES ? parseLargePiEntry(buffer.subarray(start, end)) : parseSessionEntries([buffer.toString("utf8", start, end)])[0];
+		start = end + 1;
+		if (entry === null) return null;
+		if (!entry || entry.type === "session") continue;
+		if (entry.type === "message" && entry.message && typeof entry.message === "object" && "role" in entry.message) {
+			const { role } = entry.message;
+			if (role !== "user" && role !== "assistant") entry.message = { role };
+		}
+		entries.push(entry);
+	}
+	// 旧版无父链的顺序日志先补齐链路，避免回退到扫描原文。
 	if (!entries.some((entry) => "parentId" in entry)) {
 		let parentId: string | null = null;
 		for (const [index, entry] of entries.entries()) {
@@ -150,28 +212,50 @@ export function readPiSessionTranscript(filePath: string): SessionTranscriptSnap
 			parentId = id;
 		}
 	}
-	for (const { messages: projected, entryId } of buildSessionProjection(entries).projectedEntries) {
-		const [value] = projected;
-		if (!value || typeof value !== "object") continue;
-		const msg = value as Record<string, unknown>;
-		const role = msg.role;
-		if (role !== "user" && role !== "assistant") continue;
-		const { text: contentText, tools } = extractBlocks(msg.content);
-		for (const tool of tools) {
-			totalToolCalls += 1;
-			distinctTools.add(tool);
-		}
-		if (role === "assistant" && typeof msg.stopReason === "string" && msg.stopReason) {
-			lastAssistantStopReason = msg.stopReason;
-		}
-		if (!contentText && tools.length === 0) continue;
-		messages.push({ messageId: entryId, role, content: clipMessage(contentText), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
+	return entries;
+}
+
+/** 两个投影共用同一角色和工具识别口径。 */
+function piMessage(value: unknown) {
+	if (!value || typeof value !== "object" || !("role" in value)) return;
+	const role = value.role;
+	if (role !== "user" && role !== "assistant") return;
+	const stopReason = "stopReason" in value && typeof value.stopReason === "string" ? value.stopReason : undefined;
+	return { role, stopReason, ...extractBlocks("content" in value ? value.content : undefined) } as const;
+}
+
+/** 读取并解析 pi JSONL 单会话文件。 */
+export function readPiSessionTranscript(filePath: string, anchor?: string): SessionTranscriptSnapshot | null {
+	const buffer = readRegularFileBounded(filePath);
+	if (!buffer) return null;
+	const entries = readPiEntries(buffer);
+	if (!entries) return null;
+	const projection = buildSessionProjection(entries);
+	const messages: TranscriptMessage[] = [];
+	const distinctTools = new Set<string>();
+	let totalToolCalls = 0;
+	let lastRole: SessionTranscriptSnapshot["lastRole"];
+	let lastAssistantStopReason: string | undefined;
+	for (const { messages: projected, entryId } of projection.projectedEntries) {
+		const message = piMessage(projected[0]);
+		if (!message) continue;
+		const { role, stopReason, text, tools } = message;
+		totalToolCalls += tools.length;
+		for (const tool of tools) distinctTools.add(tool);
+		// 空终态不进入转录，也不能借用上一次工具调用的助手身份通过自动闸门。
+		lastRole = text ? role : undefined;
+		if (role === "assistant") lastAssistantStopReason = stopReason;
+		if (!text && tools.length === 0) continue;
+		messages.push({ messageId: entryId, role, content: clipMessage(text), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
 	}
-	return finalizeSnapshot(messages, totalToolCalls, distinctTools, lastAssistantStopReason);
+	const snapshot = finalizeSnapshot(messages, totalToolCalls, distinctTools, lastRole, lastAssistantStopReason, anchor);
+	// 未压缩时两个投影完全相同，无须再建一次父链与编辑索引。
+	snapshot.cumulativeToolCalls = projection.path.some((entry) => entry.type === "compaction") ? buildTimelineProjection(projection.path).messages.reduce<number>((count, value) => count + (piMessage(value)?.tools.length ?? 0), 0) : totalToolCalls;
+	return snapshot;
 }
 
 /** 读取并解析 ACP 本地归档 JSON。 */
-export function readAcpSessionTranscript(filePath: string): SessionTranscriptSnapshot | null {
+export function readAcpSessionTranscript(filePath: string, anchor?: string): SessionTranscriptSnapshot | null {
 	const buffer = readRegularFileBounded(filePath);
 	if (!buffer) return null;
 	let payload: unknown;
@@ -186,6 +270,7 @@ export function readAcpSessionTranscript(filePath: string): SessionTranscriptSna
 	const distinctTools = new Set<string>();
 	let totalToolCalls = 0;
 	let pendingTools: string[] = [];
+	let lastRole: SessionTranscriptSnapshot["lastRole"];
 	let lastAssistantStopReason: string | undefined;
 
 	for (const item of rawMessages) {
@@ -204,28 +289,29 @@ export function readAcpSessionTranscript(filePath: string): SessionTranscriptSna
 		}
 		if (role !== "user" && role !== "assistant") continue;
 		const content = typeof msg.text === "string" ? msg.text.trim() : "";
-		if (role === "assistant" && typeof msg.stopReason === "string" && msg.stopReason) {
-			lastAssistantStopReason = msg.stopReason;
-		}
+		lastRole = content ? role : undefined;
+		if (role === "assistant") lastAssistantStopReason = typeof msg.stopReason === "string" ? msg.stopReason : undefined;
 		if (!content && pendingTools.length === 0) continue;
 		const toolCalls = role === "assistant" && pendingTools.length > 0 ? pendingTools : undefined;
 		if (role === "assistant") pendingTools = [];
 		messages.push({ ...(typeof msg.id === "string" ? { messageId: msg.id } : {}), role, content: clipMessage(content), ...(toolCalls ? { toolCalls } : {}) });
 	}
-	return finalizeSnapshot(messages, totalToolCalls, distinctTools, lastAssistantStopReason);
+	return finalizeSnapshot(messages, totalToolCalls, distinctTools, lastRole, lastAssistantStopReason, anchor);
 }
 
 /** 读取并解析 DSH 单会话事件日志（支持明文 .jsonl 与分帧 .jsonl.zstd；跳过派生/subagent 会话）。 */
-export function readDshSessionTranscript(filePath: string): SessionTranscriptSnapshot | null {
+export function readDshSessionTranscript(filePath: string, anchor?: string): SessionTranscriptSnapshot | null {
 	const buffer = readRegularFileBounded(filePath);
 	if (!buffer) return null;
 	const text = buffer.length >= 4 && buffer.readUInt32LE(0) === ZSTD_MAGIC ? zstdLogToText(buffer) : buffer.toString("utf8");
 	const messages: TranscriptMessage[] = [];
 	const distinctTools = new Set<string>();
 	let totalToolCalls = 0;
+	let lastRole: SessionTranscriptSnapshot["lastRole"];
+	let lastAssistantStopReason: string | undefined;
 
 	for (const rawLine of text.split("\n")) {
-		if (!rawLine || rawLine.length > MAX_LINE_CHARS) continue;
+		if (!rawLine || rawLine.length > DSH_MAX_LINE_CHARS) continue;
 		let entry: unknown;
 		try {
 			entry = JSON.parse(rawLine);
@@ -256,10 +342,13 @@ export function readDshSessionTranscript(filePath: string): SessionTranscriptSna
 			totalToolCalls += 1;
 			distinctTools.add(tool);
 		}
-		if (!contentText && tools.length === 0) continue;
-		messages.push({ ...(typeof rec.seq === "number" ? { messageId: String(rec.seq) } : {}), role: isUser ? "user" : "assistant", content: clipMessage(contentText), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
+		const role = isUser ? "user" : "assistant";
+		lastRole = contentText || tools.length ? role : undefined;
+		lastAssistantStopReason = lastRole === "assistant" ? (tools.length ? "toolUse" : "stop") : undefined;
+		if (!lastRole) continue;
+		messages.push({ ...(typeof rec.seq === "number" ? { messageId: String(rec.seq) } : {}), role, content: clipMessage(contentText), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
 	}
-	return finalizeSnapshot(messages, totalToolCalls, distinctTools, messages.at(-1)?.role === "assistant" ? (messages.at(-1)?.toolCalls?.length ? "toolUse" : "stop") : undefined);
+	return finalizeSnapshot(messages, totalToolCalls, distinctTools, lastRole, lastAssistantStopReason, anchor);
 }
 
 /** 按会话记录与项目位置定位本地可读会话文件；远端/匿名/生成类会话返回 null。 */
@@ -298,8 +387,8 @@ export function resolveLocalSessionTranscriptPath(input: {
 }
 
 /** 统一分发读取单会话转录。 */
-export function readSessionTranscript(backend: "pi" | "acp" | "dsh", filePath: string): SessionTranscriptSnapshot | null {
-	if (backend === "pi") return readPiSessionTranscript(filePath);
-	if (backend === "acp") return readAcpSessionTranscript(filePath);
-	return readDshSessionTranscript(filePath);
+export function readSessionTranscript(backend: "pi" | "acp" | "dsh", filePath: string, anchor?: string): SessionTranscriptSnapshot | null {
+	if (backend === "pi") return readPiSessionTranscript(filePath, anchor);
+	if (backend === "acp") return readAcpSessionTranscript(filePath, anchor);
+	return readDshSessionTranscript(filePath, anchor);
 }

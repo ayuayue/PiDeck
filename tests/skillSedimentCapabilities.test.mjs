@@ -65,3 +65,33 @@ test("computeClientApprovalHash matches main computeApprovalHash byte-for-byte",
 	];
 	assert.equal(await caps.computeClientApprovalHash(md, refs), rules.computeApprovalHash(md, refs));
 });
+
+test("availableSkillTargetKinds never redirects a missing project proposal to a global root", () => {
+	const project = { scope: "project", suggestedTargetKind: "project-pi" };
+	for (const missing of [null, undefined, { kind: "chat" }, { kind: "project", missing: true }]) {
+		assert.deepEqual([...caps.availableSkillTargetKinds(missing, project)], []);
+		assert.deepEqual([...caps.availableSkillTargetKinds(missing, { scope: "global", suggestedTargetKind: "global-pi" })], ["global-agents", "global-pi"]);
+	}
+	assert.deepEqual([...caps.availableSkillTargetKinds({ kind: "project" }, project)], ["project-agents", "project-pi", "global-agents", "global-pi"]);
+});
+
+test("syncSkillDraftName follows the template heading through clearing and retyping, preserving all other text", () => {
+	const template = (name) => `---\nname: ${name}\ndescription: release-check\n---\n\n# ${name}\n\nMore notes\n\n# release-check\n`;
+	const cleared = caps.syncSkillDraftName(template("release-check").replaceAll("\n", "\r\n"), "release-check", "");
+	assert.equal(cleared, template(""));
+	assert.equal(caps.syncSkillDraftName(cleared, "", "renamed-workflow"), template("renamed-workflow"));
+});
+
+test("syncSkillDraftName preserves custom headings, extra metadata and non-template bodies", () => {
+	for (const body of ["# release-check notes", "# Other", "# release-check ", "## release-check", "Intro\n\n# release-check", "No title"]) {
+		const draft = `---\nname: release-check\ncustom: release-check\n---\n\n${body}\n`;
+		assert.equal(caps.syncSkillDraftName(draft, "release-check", "renamed"), draft.replace("name: release-check", "name: renamed"));
+	}
+	assert.equal(caps.syncSkillDraftName("# release-check", "release-check", "renamed"), "# release-check");
+});
+
+test("sediment errors distinguish source, managed identity, reference and registration failures", () => {
+	for (const [code, key] of Object.entries({ "source-changed": "sourceChanged", "managed-skill-changed": "managedSkillChanged", "reference-invalid": "referenceInvalid", "remote-registration-failed": "remoteRegistrationFailed", "write-recovery-required": "writeRecoveryRequired" })) {
+		assert.equal(caps.resolveSkillSedimentErrorKey(code), `skillSediment.error.${key}`);
+	}
+});

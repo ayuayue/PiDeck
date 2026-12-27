@@ -6,9 +6,9 @@
  */
 
 import type { SessionRecord } from "../../../shared/types";
-import type { SkillSedimentReferenceFile, SkillTargetKind } from "../../../shared/types/skillSediment";
+import type { SkillSedimentProposal, SkillSedimentReferenceFile, SkillTargetKind } from "../../../shared/types/skillSediment";
 
-export type SkillSedimentProjectLike = { kind?: "chat" | "project"; locator?: { kind?: string } };
+export type SkillSedimentProjectLike = { missing?: boolean; kind?: "chat" | "project"; locator?: { kind?: string } };
 
 /** 判断某个会话是否支持技能沉淀（手动触发 / 自动发现）：含本地 pi/dsh/acp 与远端 SSH pi。 */
 export function supportsSkillSediment(session: Pick<SessionRecord, "backend" | "noSession" | "locator"> | null | undefined, project?: SkillSedimentProjectLike | null): boolean {
@@ -21,9 +21,19 @@ export function supportsSkillSediment(session: Pick<SessionRecord, "backend" | "
 }
 
 /** 返回当前上下文可选的目标写入目录白名单（永不含 pideck-global）。 */
-export function availableSkillTargetKinds(project?: SkillSedimentProjectLike | null): SkillTargetKind[] {
-	const canProject = Boolean(project && project.kind !== "chat");
+export function availableSkillTargetKinds(project?: SkillSedimentProjectLike | null, proposal?: Pick<SkillSedimentProposal, "scope" | "suggestedTargetKind">): SkillTargetKind[] {
+	const canProject = Boolean(project && !project.missing && project.kind !== "chat");
+	if (!canProject && (proposal?.scope === "project" || proposal?.suggestedTargetKind.startsWith("project-"))) return [];
 	return canProject ? ["project-agents", "project-pi", "global-agents", "global-pi"] : ["global-agents", "global-pi"];
+}
+
+/** 仅同步正文开头仍与上一次名称完全一致的模板标题，保留用户自定义标题与后文。 */
+export function syncSkillDraftName(markdown: string, previousName: string, nextName: string): string {
+	const normalized = markdown.replace(/\r\n/g, "\n");
+	const header = /^---\n[\s\S]*?\n---(?=\n|$)/.exec(normalized)?.[0];
+	if (!header) return normalized;
+	const body = normalized.slice(header.length).replace(/^(\n+)# ([^\n]*)/, (line, spacing, title) => (title === previousName ? `${spacing}# ${nextName}` : line));
+	return header.replace(/^name:.*$/m, () => `name: ${nextName}`) + body;
 }
 
 /** 前端 SHA-256（与主进程 computeSha256 同口径：先统一 CRLF 为 LF）。 */
@@ -60,6 +70,11 @@ const ERROR_COPY_KEYS: Readonly<Record<string, string>> = {
 	"target-skill-not-found": "skillSediment.error.targetNotFound",
 	"unmanaged-skill-protected": "skillSediment.error.unmanagedProtected",
 	"base-content-changed": "skillSediment.error.baseChanged",
+	"source-changed": "skillSediment.error.sourceChanged",
+	"managed-skill-changed": "skillSediment.error.managedSkillChanged",
+	"reference-invalid": "skillSediment.error.referenceInvalid",
+	"remote-registration-failed": "skillSediment.error.remoteRegistrationFailed",
+	"write-recovery-required": "skillSediment.error.writeRecoveryRequired",
 	"approval-hash-mismatch": "skillSediment.error.approvalMismatch",
 	"target-forbidden": "skillSediment.error.targetForbidden",
 	"path-outside-root": "skillSediment.error.pathOutsideRoot",

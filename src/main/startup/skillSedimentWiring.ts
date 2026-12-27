@@ -28,9 +28,10 @@ import type { SessionCatalog } from "../sessions/SessionCatalog";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { dshSkillRoots, scanSkillRoots } from "../skills/skillCatalog";
 import type { SkillManager } from "../skills/SkillManager";
-import { buildTranscriptFromChatMessages, listRemoteExistingSkills, writeRemoteSedimentSkill } from "../skillSediment/remoteSkillSediment";
+import { buildTranscriptFromChatMessages, listRemoteExistingSkills, writeRemoteSedimentSkill, remoteRootForTargetKind } from "../skillSediment/remoteSkillSediment";
 import { resolveLocalSessionTranscriptPath } from "../skillSediment/sessionTranscriptReader";
 import { normalizePathKey } from "../skillSediment/sedimentHelpers";
+import { matchesSkillFile } from "../skillSediment/skillIdentity";
 import { computeSkillRootsSnapshotHash, type SkillSnapshotEntry } from "../skillSediment/sedimentRules";
 import { SkillSedimentService } from "../skillSediment/SkillSedimentService";
 import type { ExistingSkillSummary } from "../skillSediment/sedimentPrompts";
@@ -190,7 +191,11 @@ export function wireSkillSediment(deps: SkillSedimentWiringDeps): SkillSedimentW
 			return (await configManager.getProjectTrustDecision(project.path)) === true;
 		},
 		listExistingSkills: async (projectId, registry: readonly SkillSedimentManagedEntry[]) => {
-			const managedPaths = new Set(registry.filter((entry) => !entry.hostId && !entry.archivedAt).map((entry) => normalizePathKey(entry.path)));
+			const managedPaths = new Map(registry.filter((entry) => !entry.hostId && !entry.archivedAt && (entry.scope === "global" || entry.projectId === projectId)).map((entry) => [normalizePathKey(entry.path), entry]));
+			const insert = (item: { name: string; description: string; path: string }) => {
+				const owner = managedPaths.get(normalizePathKey(item.path));
+				byName.set(item.name.toLowerCase(), { name: item.name, description: item.description, path: item.path, managed: !!owner && matchesSkillFile(owner, item.path) });
+			};
 			const project = projectId ? projectStore.get(projectId) : undefined;
 			const projectRoot = project && isLocalProject(project) && project.kind !== "chat" ? project.path : undefined;
 			const home = app.getPath("home");
@@ -202,12 +207,10 @@ export function wireSkillSediment(deps: SkillSedimentWiringDeps): SkillSedimentW
 			const byName = new Map<string, ExistingSkillSummary & { path: string }>();
 			for (const item of piGlobal.skills) {
 				if (item.sourceId === "pideck-global") continue;
-				byName.set(item.name.toLowerCase(), { name: item.name, description: item.description, path: item.path, managed: managedPaths.has(normalizePathKey(item.path)) });
+				insert(item);
 			}
 			for (const item of localSkills) {
-				if (item.source.startsWith("project-") || !byName.has(item.name.toLowerCase())) {
-					byName.set(item.name.toLowerCase(), { name: item.name, description: item.description, path: item.path, managed: managedPaths.has(normalizePathKey(item.path)) });
-				}
+				if (item.source.startsWith("project-") || !byName.has(item.name.toLowerCase())) insert(item);
 			}
 			return [...byName.values()];
 		},
@@ -227,11 +230,17 @@ export function wireSkillSediment(deps: SkillSedimentWiringDeps): SkillSedimentW
 		},
 		...(remoteBackend
 			? {
-					readRemoteTranscript: async (record, project) => {
+					readRemoteTranscript: async (record, project, anchor) => {
 						const reader = deps.getReadRemoteSessionHistoryPage?.();
 						if (!reader || !isRemoteProject(project) || !record.locator || record.locator.kind !== "ssh") return null;
 						const page = await reader({ hostId: project.locator.hostId, locator: record.locator });
-						return buildTranscriptFromChatMessages(page.messages);
+						return buildTranscriptFromChatMessages(page.messages, anchor);
+					},
+					readRemoteSkill: async (hostId, projectId, kind, name) => {
+						const { scope, root } = remoteRootForTargetKind(kind);
+						const result = await remoteBackend.execute(hostId, { action: "list", scope, ...(scope === "project" ? { projectId } : {}) });
+						if (!("files" in result)) throw new Error("remote-unavailable");
+						return result.files.find((file) => file.root === root && file.path === name + "/SKILL.md")?.content ?? null;
 					},
 					listRemoteSkills: async (hostId, projectId, registry) => listRemoteExistingSkills({ backend: remoteBackend, hostId, projectId, registry }),
 					writeRemoteSkill: async (req) => writeRemoteSedimentSkill({ backend: remoteBackend, ...req }),

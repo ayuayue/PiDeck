@@ -103,6 +103,23 @@ test("readAcpSessionTranscript parses archive messages and tool metadata", (t) =
 	assert.ok(!snap.messages.some((m) => m.content.includes("huge log")));
 });
 
+test("blank ACP and DSH responses cannot inherit an earlier assistant ending", (t) => {
+	const dir = makeDir(t);
+	const acp = join(dir, "acp.json");
+	const dsh = join(dir, "dsh.jsonl");
+	const messages = [
+		{ role: "assistant", text: "working" },
+		{ role: "tool", meta: { toolName: "read" } },
+		{ role: "assistant", text: " ", stopReason: "stop" },
+	];
+	writeFileSync(acp, JSON.stringify({ messages }));
+	const snapshot = reader.readAcpSessionTranscript(acp);
+	assert.equal(snapshot.lastRole, undefined);
+	assert.equal(snapshot.totalToolCalls, 1);
+	writeFileSync(dsh, ["working", " "].map((content) => JSON.stringify({ type: "assistant/message", data: { message: { content } } })).join("\n"));
+	assert.equal(reader.readDshSessionTranscript(dsh).lastRole, undefined);
+});
+
 test("readDshSessionTranscript parses plain and zstd logs and skips subagent sessions", (t) => {
 	const dir = makeDir(t);
 	const projectDir = join(dir, "proj");

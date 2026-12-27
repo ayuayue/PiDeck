@@ -88,6 +88,11 @@ export type SkillSedimentProposal = {
 	sessionId: string;
 	backend: "pi" | "dsh" | "acp" | "memory";
 	sourceKind?: "session" | "memory" | "mcp";
+	/** 旧提案无此字段。自动摘要再次请求模型时必须能核对生成它的有效上下文。 */
+	discovery?: { version: string; messageCount: number; lastMessageId?: string; managedId?: string; contentHash?: string };
+	/** 仅保存位置标识的摘要，项目重定位后拒绝沿用旧批准。 */
+	projectVersion?: string;
+	manual?: boolean;
 	remoteHostId?: string;
 	projectId?: string;
 	sessionTitle?: string;

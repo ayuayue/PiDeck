@@ -3,15 +3,15 @@
  * 保存前实时重算 approvalHash，以及保存后对本机 idle pi 会话提供一键重载资源。
  */
 
-import { useEffect, useMemo, useState } from "react";
-import { useAtom, useAtomValue } from "jotai";
+import { useRef, useState } from "react";
+import { useAtomValue, useSetAtom } from "jotai";
 import { AlertCircle, Check, CheckCircle2, ChevronDown, FolderOpen, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { SKILL_SEDIMENT_MAX_BODY_BYTES, SKILL_SEDIMENT_MAX_BODY_LINES, type SkillTargetKind } from "../../../../shared/types/skillSediment";
-import { projectByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, skillSedimentPreviewDialogAtom } from "../../atoms";
+import { projectByIdAtomFamily, refreshSkillSedimentPreviewAtom, sessionRuntimeBySessionIdAtomFamily, skillSedimentPreviewDialogAtom, type SkillSedimentPreviewDialogState } from "../../atoms";
 import { desktopApi } from "../../desktopApi";
 import { t, type TranslationKey } from "../../i18n";
 import { showNotice } from "../../utils/notice";
-import { availableSkillTargetKinds, computeClientApprovalHash, formatSkillSedimentError, measureSkillBody } from "../../utils/skillSedimentCapabilities";
+import { availableSkillTargetKinds, computeClientApprovalHash, formatSkillSedimentError, measureSkillBody, syncSkillDraftName } from "../../utils/skillSedimentCapabilities";
 import { Alert, AlertDescription } from "../ui-shadcn/alert";
 import { Badge } from "../ui-shadcn/badge";
 import { Button } from "../ui-shadcn/button";
@@ -31,51 +31,38 @@ const TARGET_LABEL_KEYS: Record<SkillTargetKind, TranslationKey> = {
 	"global-pi": "skillSediment.target.globalPi",
 };
 
-function syncFrontmatterName(markdown: string, nextName: string): string {
-	const normalized = markdown.replace(/\r\n/g, "\n");
-	const match = normalized.match(/^---\n([\s\S]*?)\n---/);
-	if (!match) return normalized;
-	const lines = match[1].split("\n").map((line) => (/^name:\s*/.test(line) ? `name: ${nextName}` : line));
-	return normalized.replace(match[0], `---\n${lines.join("\n")}\n---`);
+export function SkillSedimentPreviewDialog() {
+	const dialog = useAtomValue(skillSedimentPreviewDialogAtom);
+	if (!dialog?.open) return null;
+	// 刷新只更换磁盘基线，表单在关闭或切换提案时才重建。
+	return <SkillSedimentPreview key={dialog.mode + ":" + dialog.proposal?.id} dialog={dialog} />;
 }
 
-export function SkillSedimentPreviewDialog() {
-	const [dialog, setDialog] = useAtom(skillSedimentPreviewDialogAtom);
-	const proposal = dialog?.proposal;
+function SkillSedimentPreview({ dialog }: { dialog: SkillSedimentPreviewDialogState }) {
+	const setDialog = useSetAtom(skillSedimentPreviewDialogAtom);
+	const refreshPreview = useSetAtom(refreshSkillSedimentPreviewAtom);
+	const workspace = useRef<HTMLDivElement>(null);
+	const proposal = dialog.proposal;
 	const project = useAtomValue(projectByIdAtomFamily(proposal?.projectId ?? ""));
-	const runtime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(dialog?.sessionId ?? ""));
-
-	const allowedTargets = useMemo(() => availableSkillTargetKinds(project ?? null), [project?.kind, project?.id]);
-	const [targetKind, setTargetKind] = useState<SkillTargetKind>("global-agents");
-	const [name, setName] = useState("");
-	const [markdown, setMarkdown] = useState("");
-	const [confirmOverwrite, setConfirmOverwrite] = useState(false);
-
-	const [submitting, setSubmitting] = useState(false);
-	const [reloading, setReloading] = useState(false);
-	const [inlineError, setInlineError] = useState<string | null>(null);
-	const [needsUnmanagedConfirm, setNeedsUnmanagedConfirm] = useState(false);
-	const [viewMode, setViewMode] = useState<SkillDocumentMode>("read");
-	const [selectedRefNames, setSelectedRefNames] = useState<Set<string>>(() => new Set());
-
+	const runtime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(dialog.sessionId ?? ""));
 	const updating = proposal?.action === "update";
 	const isRemoteProposal = Boolean(proposal?.remoteHostId);
 	const draftRefs = isRemoteProposal ? [] : (proposal?.draft?.references ?? []);
-
-	useEffect(() => {
-		if (!dialog?.open || dialog.mode !== "ready" || !proposal?.draft) return;
-		const initialTarget = proposal.action === "update" || allowedTargets.includes(proposal.suggestedTargetKind) ? proposal.suggestedTargetKind : allowedTargets[0];
-		setTargetKind(initialTarget);
-		setName(proposal.draft.name);
-		setMarkdown(proposal.draft.markdown);
-		setConfirmOverwrite(false);
-		setNeedsUnmanagedConfirm(false);
-		setInlineError(null);
-		setViewMode(proposal.action === "update" && typeof proposal.draft.baseContent === "string" ? "diff" : "read");
-		setSelectedRefNames(new Set((proposal.draft.references ?? []).map((ref) => ref.filename)));
-	}, [dialog?.open, dialog?.mode, proposal?.id, proposal?.action, proposal?.draft?.approvalHash, proposal?.draft?.previewId, proposal?.suggestedTargetKind, allowedTargets]);
-
-	if (!dialog?.open) return null;
+	const allowedTargets = availableSkillTargetKinds(project, proposal);
+	const [inlineError, setInlineError] = useState<{ code: string; detail?: string } | null>(null);
+	const [selectedTarget, setSelectedTarget] = useState<SkillTargetKind>(proposal?.suggestedTargetKind ?? "project-agents");
+	const projectMissing = allowedTargets.length === 0 || inlineError?.code === "project-missing";
+	const targetKind = projectMissing && proposal ? proposal.suggestedTargetKind : selectedTarget;
+	const targetUnavailable = projectMissing || !allowedTargets.includes(targetKind);
+	const [name, setName] = useState(proposal?.draft?.name ?? "");
+	const [markdown, setMarkdown] = useState(proposal?.draft?.markdown ?? "");
+	const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+	const [submitting, setSubmitting] = useState(false);
+	const [reloading, setReloading] = useState(false);
+	const [needsUnmanagedConfirm, setNeedsUnmanagedConfirm] = useState(false);
+	const [needsRefresh, setNeedsRefresh] = useState(false);
+	const [viewMode, setViewMode] = useState<SkillDocumentMode>(updating && proposal.draft?.baseContent !== undefined ? "diff" : "read");
+	const [selectedRefNames, setSelectedRefNames] = useState(() => new Set(draftRefs.map((ref) => ref.filename)));
 
 	const close = () => {
 		if (submitting) return;
@@ -89,7 +76,7 @@ export function SkillSedimentPreviewDialog() {
 
 	const handleNameChange = (nextName: string) => {
 		setName(nextName);
-		setMarkdown((prev) => syncFrontmatterName(prev, nextName.trim()));
+		setMarkdown((prev) => syncSkillDraftName(prev, name.trim(), nextName.trim()));
 	};
 
 	const handleToggleReference = (filename: string, checked: boolean) => {
@@ -101,8 +88,30 @@ export function SkillSedimentPreviewDialog() {
 		});
 	};
 
+	const handleRefresh = async () => {
+		if (submitting || !needsRefresh || targetUnavailable) return;
+		setSubmitting(true);
+		try {
+			const result = await refreshPreview();
+			if (!result) return;
+			if (!result.ok) {
+				setInlineError(result);
+				return;
+			}
+			setNeedsRefresh(false);
+			setInlineError(null);
+			setViewMode("diff");
+			workspace.current?.scrollTo({ top: 0 });
+		} catch {
+			setInlineError({ code: "operation-failed" });
+		} finally {
+			setSubmitting(false);
+		}
+	};
+
+	const canApprove = !submitting && !targetUnavailable && !needsRefresh && !!name.trim() && !!markdown.trim() && !overBytes && !overLines && (!needsUnmanagedConfirm || confirmOverwrite);
 	const handleApprove = async () => {
-		if (!proposal || submitting) return;
+		if (!proposal || !canApprove) return;
 		setSubmitting(true);
 		setInlineError(null);
 		try {
@@ -120,12 +129,16 @@ export function SkillSedimentPreviewDialog() {
 			});
 			if (!res.ok) {
 				if (res.code === "unmanaged-skill-protected") setNeedsUnmanagedConfirm(true);
-				setInlineError(formatSkillSedimentError(res.code, (key) => t(key as TranslationKey), res.detail));
+				if (updating && (res.code === "base-content-changed" || res.code === "managed-skill-changed")) {
+					setNeedsRefresh(true);
+					setConfirmOverwrite(false);
+				}
+				setInlineError(res);
 				return;
 			}
 			setDialog((current) => (current === dialog ? { ...dialog, savedOutcome: res.value } : current));
 		} catch {
-			setInlineError(t("skillSediment.error.generic"));
+			setInlineError({ code: "operation-failed" });
 		} finally {
 			setSubmitting(false);
 		}
@@ -137,7 +150,7 @@ export function SkillSedimentPreviewDialog() {
 		try {
 			const res = await desktopApi.skillSediment.dismiss(proposal.id);
 			if (!res.ok) {
-				setInlineError(formatSkillSedimentError(res.code, (key) => t(key as TranslationKey), res.detail));
+				setInlineError(res);
 				return;
 			}
 			showNotice(t("skillSediment.notice.dismissed"), 3500);
@@ -165,6 +178,7 @@ export function SkillSedimentPreviewDialog() {
 		}
 	};
 
+	const error = targetUnavailable ? t("skillSediment.error.projectMissing") : inlineError && formatSkillSedimentError(inlineError.code, (key) => t(key as TranslationKey), inlineError.detail);
 	const saved = dialog.savedOutcome;
 	const showAgentsHint = targetKind === "project-agents" || targetKind === "global-agents";
 	const reviewing = dialog.mode === "ready" && proposal?.draft && !saved;
@@ -239,8 +253,8 @@ export function SkillSedimentPreviewDialog() {
 				) : proposal?.draft ? (
 					<>
 						{/* scroll-ok: bounded */}
-						<div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_336px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden" data-testid="skill-sediment-workspace">
-							<SkillSedimentDocument markdown={markdown} name={name.trim() || proposal.name} baseContent={updating ? proposal.draft.baseContent : undefined} mode={viewMode} onMode={setViewMode} onChange={setMarkdown} disabled={submitting} />
+						<div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_336px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden" ref={workspace} data-testid="skill-sediment-workspace">
+							<SkillSedimentDocument key={proposal.draft.previewId} markdown={markdown} name={name.trim() || proposal.name} baseContent={updating ? proposal.draft.baseContent : undefined} mode={viewMode} onMode={setViewMode} onChange={setMarkdown} disabled={submitting} />
 							{/* scroll-ok: bounded */}
 							<aside className="min-w-0 shrink-0 space-y-5 border-t border-border-subtle bg-muted/40 p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l">
 								<div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
@@ -256,14 +270,14 @@ export function SkillSedimentPreviewDialog() {
 										</Label>
 										<Select
 											value={targetKind}
-											disabled={updating || submitting}
+											disabled={updating || submitting || projectMissing}
 											onValueChange={(value) => {
 												const kind = allowedTargets.find((k) => k === value);
-												if (kind) setTargetKind(kind);
+												if (kind) setSelectedTarget(kind);
 											}}
 										>
 											<SelectTrigger id="skill-sediment-target" className="w-full min-w-0 bg-background disabled:opacity-100 [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:truncate">
-												<SelectValue />
+												<SelectValue>{t(TARGET_LABEL_KEYS[targetKind])}</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
 												{allowedTargets.map((kind) => (
@@ -307,21 +321,38 @@ export function SkillSedimentPreviewDialog() {
 								<SkillSedimentReferencesSection baseHashes={proposal.draft.baseReferenceHashes} references={draftRefs} selectedNames={selectedRefNames} onToggle={handleToggleReference} disabled={submitting} />
 							</aside>
 						</div>
-						{inlineError ? (
+						{error || needsUnmanagedConfirm ? (
 							<div className="shrink-0 border-t border-border-subtle bg-background px-5 py-3" role="alert">
-								<div className="flex items-center gap-2 text-control text-destructive">
-									<AlertCircle aria-hidden="true" className="size-4 shrink-0" />
-									{inlineError}
-								</div>
-								{needsUnmanagedConfirm ? (
-									<Label className="mt-2 flex cursor-pointer items-center gap-2 text-control">
-										<Checkbox disabled={submitting} checked={confirmOverwrite} onCheckedChange={(checked) => setConfirmOverwrite(checked === true)} />
+								{error ? (
+									<div className="flex items-center gap-2 text-control text-destructive">
+										<AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+										<span className="flex-1">{error}</span>
+										{needsRefresh && !targetUnavailable ? (
+											<Button type="button" variant="outline" size="sm" className="shrink-0 text-foreground" disabled={submitting} onClick={() => void handleRefresh()}>
+												<RefreshCw aria-hidden="true" className="size-4" />
+												{t("skillSediment.action.refreshDiff")}
+											</Button>
+										) : null}
+									</div>
+								) : null}
+								{needsUnmanagedConfirm && !needsRefresh && !targetUnavailable ? (
+									<Label className="flex cursor-pointer items-center gap-2 text-control leading-relaxed not-first:mt-2">
+										<Checkbox aria-label={t("skillSediment.preview.confirmUnmanaged")} disabled={submitting} checked={confirmOverwrite} onCheckedChange={(checked) => setConfirmOverwrite(checked === true)} />
 										{t("skillSediment.preview.confirmUnmanaged")}
 									</Label>
 								) : null}
 							</div>
 						) : null}
 						<DialogFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-5 py-3 sm:justify-between">
+							<div data-testid="skill-sediment-final-target" className="flex min-w-0 basis-full items-start gap-2 text-caption lg:hidden">
+								<span className="shrink-0 font-medium">
+									{isRemoteProposal ? t("skillSediment.source.remote") + " · " : ""}
+									{t(targetKind.startsWith("project-") ? "common.project" : "common.global")}
+								</span>
+								<span className="line-clamp-2 min-w-0 select-text font-mono break-all text-muted-foreground" title={targetPath}>
+									{targetPath}
+								</span>
+							</div>
 							<div className="flex flex-wrap items-center gap-3">
 								<Button data-testid="skill-sediment-dismiss-btn" type="button" variant="ghost" size="sm" disabled={submitting} onClick={() => void handleDismiss()}>
 									{t("skillSediment.action.dismiss")}
@@ -334,7 +365,7 @@ export function SkillSedimentPreviewDialog() {
 								<Button type="button" variant="outline" disabled={submitting} onClick={close}>
 									{t("common.cancel")}
 								</Button>
-								<Button data-testid="skill-sediment-approve-btn" type="button" loading={submitting} disabled={!name.trim() || !markdown.trim() || overBytes || overLines || (needsUnmanagedConfirm && !confirmOverwrite)} onClick={() => void handleApprove()}>
+								<Button data-testid="skill-sediment-approve-btn" type="button" loading={submitting} disabled={!canApprove} onClick={() => void handleApprove()}>
 									{!submitting ? <Check aria-hidden="true" className="size-4" /> : null}
 									{t("skillSediment.action.approveSave")}
 								</Button>

@@ -47,3 +47,54 @@ test("ready updates refresh their base before opening, create drafts do not call
 	await store.set(atoms.openSkillSedimentProposalPreviewAtom, create);
 	assert.equal(store.get(dialog).proposal, create);
 });
+
+function updatePreview() {
+	const fixture = dialogFixture();
+	const proposal = { id: "p", status: "ready", action: "update", scope: "project", suggestedTargetKind: "project-pi", projectId: "project", draft: { name: "release", previewId: "old", markdown: "initial", baseContent: "old base", baseHash: "old hash", basePath: "/project/.pi/skills/release/SKILL.md" } };
+	const current = { mode: "ready", open: true, proposal };
+	fixture.store.set(fixture.dialog, current);
+	const refreshed = { ...proposal, draft: { ...proposal.draft, previewId: "new", baseContent: "external edit", baseHash: "new hash", baseReferenceHashes: { "check.md": "updated" } } };
+	return { ...fixture, current, refreshed };
+}
+
+test("refreshSkillSedimentPreviewAtom keeps the ready dialog mounted and replaces the entire approval baseline", async () => {
+	const { store, dialog, atoms, completion, current, refreshed } = updatePreview();
+	const pending = store.set(atoms.refreshSkillSedimentPreviewAtom);
+	assert.equal(store.get(dialog), current);
+	completion.resolve({ ok: true, value: refreshed });
+	assert.equal((await pending).ok, true);
+	assert.equal(store.get(dialog).mode, "ready");
+	assert.equal(store.get(dialog).proposal, refreshed);
+});
+
+test("refreshSkillSedimentPreviewAtom leaves edits open on failure and cannot retarget the proposal", async () => {
+	for (const changedTarget of [false, true]) {
+		const { store, dialog, atoms, completion, current, refreshed } = updatePreview();
+		const pending = store.set(atoms.refreshSkillSedimentPreviewAtom);
+		completion.resolve(changedTarget ? { ok: true, value: { ...refreshed, scope: "global", suggestedTargetKind: "global-pi" } } : { ok: false, code: "project-missing" });
+		assert.equal((await pending).ok, false);
+		assert.equal(store.get(dialog), current);
+	}
+});
+
+test("refreshSkillSedimentPreviewAtom rejects stale versions, incomplete baselines and relocated files", async () => {
+	for (const change of [{ previewId: "old" }, { baseContent: undefined }, { baseHash: undefined }, { basePath: "/other/.pi/skills/release/SKILL.md" }]) {
+		const { store, dialog, atoms, completion, current, refreshed } = updatePreview();
+		const pending = store.set(atoms.refreshSkillSedimentPreviewAtom);
+		completion.resolve({ ok: true, value: { ...refreshed, draft: { ...refreshed.draft, ...change } } });
+		assert.equal((await pending).ok, false);
+		assert.equal(store.get(dialog), current);
+	}
+});
+
+test("refreshSkillSedimentPreviewAtom ignores a response after closing or replacing the same proposal", async () => {
+	for (const close of [true, false]) {
+		const { store, dialog, atoms, completion, current, refreshed } = updatePreview();
+		const pending = store.set(atoms.refreshSkillSedimentPreviewAtom);
+		const next = close ? null : { ...current };
+		store.set(dialog, next);
+		completion.resolve({ ok: true, value: refreshed });
+		await pending;
+		assert.equal(store.get(dialog), next);
+	}
+});

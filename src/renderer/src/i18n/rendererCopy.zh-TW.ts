@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 38d2bf79512576042598acc89cf568dc535dffe0aebd886549b93a31bb49e438（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: ac6c0fa0d0b60baa63efd0011edb8465e819d9420ae19725c872f3ae3b8aa01a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -9146,8 +9146,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.action.approveSave": "批准並儲存",
 	"skillSediment.action.generatePreview": "生成預覽",
 	"skillSediment.action.viewPreview": "檢視預覽",
+	"skillSediment.action.refreshDiff": "重新整理差異",
 	"skillSediment.action.resetCooldown": "重置冷卻",
 	"skillSediment.action.clusterMemory": "從長期記憶聚類提煉",
+	"skillSediment.memoryScope": "將全域、本機和所有專案的經驗與失敗記錄摘要傳送給分析模型。",
 	"skillSediment.action.archive": "歸檔",
 	"skillSediment.action.restore": "恢復",
 	"skillSediment.source.memory": "記憶聚類",
@@ -9243,11 +9245,16 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.error.remoteUnsupported": "遠端 SSH 會話暫不支援技能沉澱。",
 	"skillSediment.error.projectUntrusted": "當前專案尚未被信任，請先信任專案或改為儲存到全域目錄。",
 	"skillSediment.error.chatProjectUnsupported": "純聊天工作區不支援專案級技能，請選擇全域目錄。",
-	"skillSediment.error.projectMissing": "未找到對應的本地專案目錄。",
+	"skillSediment.error.projectMissing": "原專案不可用，無法批准此提案。請先恢復專案。",
 	"skillSediment.error.alreadyExists": "已有同名技能，請檢查專案和全域技能目錄。",
 	"skillSediment.error.targetNotFound": "未找到要更新的目標技能檔案。",
 	"skillSediment.error.unmanagedProtected": "該技能不是 PiDeck 託管的自動技能，預設受到保護；如需覆蓋請勾選確認。",
-	"skillSediment.error.baseChanged": "技能正文或附件已變更，請重新開啟預覽，核對差異後再儲存。",
+	"skillSediment.error.baseChanged": "技能正文或附件已變更。請重新整理差異後再儲存，本次編輯和附件選擇會保留。",
+	"skillSediment.error.sourceChanged": "來源內容已變更，請重新提煉技能。",
+	"skillSediment.error.managedSkillChanged": "技能與受管記錄不符，請核對目標檔案和版本。",
+	"skillSediment.error.referenceInvalid": "附件無效或正文引用的附件缺失，請核對附件和正文。",
+	"skillSediment.error.remoteRegistrationFailed": "遠端檔案已儲存，本地登記失敗。請檢查本機儲存，避免重複寫入遠端。",
+	"skillSediment.error.writeRecoveryRequired": "上次寫入尚未恢復。請檢查技能檔案和本機儲存，暫勿重複儲存。",
 	"skillSediment.error.approvalMismatch": "待儲存內容與校驗雜湊不一致，請重新點選儲存。",
 	"skillSediment.error.targetForbidden": "禁止寫入該受保護目錄（例如內建 pideck-global）。",
 	"skillSediment.error.pathOutsideRoot": "檢測到異常路徑或符號連結逃逸，已拒絕寫入。",

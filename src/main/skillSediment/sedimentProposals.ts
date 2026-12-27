@@ -6,9 +6,26 @@ import { randomUUID } from "node:crypto";
 import { isLocalProject } from "../../shared/projectLocation";
 import type { Project } from "../../shared/types";
 import { SKILL_SEDIMENT_PROPOSAL_TTL_MS, type SkillSedimentManagedEntry, type SkillSedimentProposal, type SkillSedimentProposalAction, type SkillSedimentReferenceFile, type SkillSedimentResult } from "../../shared/types/skillSediment";
+import { scanSkillContent } from "./contentScan";
 import { defaultTargetKind } from "./sedimentHelpers";
 import { buildSedimentDraft, validateReferenceFiles, validateRenderedSkillMarkdown, type ParsedStage1Result, type ParsedStage2Result } from "./sedimentPrompts";
 import { computeProposalFingerprint, computeSha256, detectMentionedManagedSkills, isValidSkillSlug, normalizeSkillSlug, type TranscriptMessage } from "./sedimentRules";
+
+/** 写提案前也要检查摘要、证据与会被单独保存的结构化字段，不能只扫最终 Markdown。 */
+export function validateModelProposal(proposal: SkillSedimentProposal): void {
+	const { draft } = proposal;
+	const fields = [proposal.name, proposal.description, proposal.reason, proposal.targetSkill, ...proposal.evidenceQuotes.map((item) => item.quote)];
+	if (draft) {
+		fields.push(draft.name, draft.description, draft.whenToUse, ...(draft.procedure ?? []), ...(draft.pitfalls ?? []), ...(draft.verification ?? []), draft.markdown, draft.baseContent);
+		const refs = validateReferenceFiles(draft.references, Boolean(proposal.remoteHostId));
+		if (!refs.ok) throw new Error(refs.code.startsWith("content-") ? refs.code : "reference-invalid");
+	}
+	for (const field of fields) {
+		if (field === undefined) continue;
+		const issue = scanSkillContent(field);
+		if (issue) throw new Error(issue.code);
+	}
+}
 
 export function buildMcpSkillProposal(input: {
 	name: string;
@@ -26,12 +43,20 @@ export function buildMcpSkillProposal(input: {
 	project?: Project;
 	now: number;
 }): SkillSedimentResult<SkillSedimentProposal> {
+	if (input.scope === "project" || input.projectId !== undefined) {
+		if (typeof input.projectId !== "string" || !input.projectId.trim() || input.project?.id !== input.projectId || input.project.missing) return { ok: false, code: "project-missing" };
+		if (input.scope === "project" && input.project.kind === "chat") return { ok: false, code: "chat-project-unsupported" };
+	}
+	// slug 归一和 YAML 转义可能破坏凭据形态，原字段也要先检查。
+	const issue = scanSkillContent(input.name) ?? scanSkillContent(input.description) ?? (input.reason?.trim() ? scanSkillContent(input.reason) : null);
+	if (issue) return { ok: false, code: issue.code };
 	const name = normalizeSkillSlug(input.name);
 	if (!isValidSkillSlug(name)) return { ok: false, code: "invalid-skill-name" };
-	const refCheck = validateReferenceFiles(input.references);
-	if (!refCheck.ok) return { ok: false, code: refCheck.code, ...(refCheck.detail ? { detail: refCheck.detail } : {}) };
+	const remoteHostId = input.project && !isLocalProject(input.project) ? input.project.locator.hostId : undefined;
+	const refCheck = validateReferenceFiles(input.references, Boolean(remoteHostId));
+	if (!refCheck.ok) return { ok: false, code: refCheck.code };
 	const canProject = Boolean(input.project && input.project.kind !== "chat");
-	const scope = canProject && input.scope === "project" ? "project" : "global";
+	const scope = input.scope ?? "global";
 	const draft = buildSedimentDraft({
 		name,
 		description: input.description.replace(/\s+/g, " ").trim(),
@@ -42,10 +67,9 @@ export function buildMcpSkillProposal(input: {
 		...(refCheck.files.length > 0 ? { references: refCheck.files } : {}),
 	});
 	const mdCheck = validateRenderedSkillMarkdown(name, draft.markdown);
-	if (!mdCheck.ok) return { ok: false, code: mdCheck.code, ...(mdCheck.detail ? { detail: mdCheck.detail } : {}) };
+	if (!mdCheck.ok) return { ok: false, code: mdCheck.code };
 	const action: SkillSedimentProposalAction = input.action === "update" ? "update" : "create";
 	if (action === "update" && input.targetSkill && normalizeSkillSlug(input.targetSkill) !== name) return { ok: false, code: "frontmatter-name-mismatch" };
-	const remoteHostId = input.project && !isLocalProject(input.project) ? input.project.locator.hostId : undefined;
 	return {
 		ok: true,
 		value: {
@@ -69,7 +93,7 @@ export function buildMcpSkillProposal(input: {
 			createdAt: input.now,
 			updatedAt: input.now,
 			expiresAt: input.now + SKILL_SEDIMENT_PROPOSAL_TTL_MS,
-			draft: remoteHostId ? { ...draft, references: undefined } : draft,
+			draft,
 		},
 	};
 }
@@ -87,7 +111,8 @@ export function buildReadyProposalFromStages(input: {
 	canProject: boolean;
 	now: number;
 }): SkillSedimentProposal {
-	const stage2 = input.remoteHostId ? { ...input.stage2, references: undefined } : input.stage2;
+	const { stage2 } = input;
+	if (input.remoteHostId && stage2.references?.length) throw new Error("remote-references-unsupported");
 	const scope = input.canProject ? input.stage1.scope : "global";
 	return {
 		id: randomUUID(),

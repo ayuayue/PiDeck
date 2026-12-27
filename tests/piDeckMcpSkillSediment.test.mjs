@@ -10,14 +10,17 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const { PiDeckMcpService } = loadTsCommonJs("src/main/mcp/PiDeckMcpService.ts");
 const { SkillSedimentService } = loadTsCommonJs("src/main/skillSediment/SkillSedimentService.ts");
 
-function makeFixture(t, allowSkillSedimentPropose) {
+function makeFixture(t, { remote = false } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pideck-mcp-sediment-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const sediment = new SkillSedimentService({
 		root: join(dir, "sediment"),
 		getSettings: () => ({ liteMode: false, skillSediment: { autoProposeEnabled: false, minToolCalls: 8, model: null } }),
 		getSessionRecord: () => undefined,
-		getProject: (id) => (id === "p1" ? { id: "p1", name: "Allowed", path: join(dir, "p1") } : undefined),
+		getProject: (id) => {
+			if (id !== "p1") return undefined;
+			return remote ? { id, name: "Allowed", locator: { kind: "ssh", hostId: "host", remotePath: "/project" } } : { id, name: "Allowed", path: join(dir, id) };
+		},
 		resolveSessionFile: () => null,
 		resolveTargetRoots: () => ({ globalHome: dir, globalAgentDir: join(dir, ".pi", "agent") }),
 		isProjectTrusted: async () => true,
@@ -106,7 +109,7 @@ function makeFixture(t, allowSkillSedimentPropose) {
 		warn: () => undefined,
 	});
 	t.after(() => service.dispose());
-	return { service, sediment, allowSkillSedimentPropose };
+	return { service, sediment };
 }
 
 async function connect(t, service) {
@@ -118,14 +121,14 @@ async function connect(t, service) {
 }
 
 test("PiDeck MCP hides skill_sediment_* tools when disabled and registers proposal-only tools when enabled", async (t) => {
-	const off = makeFixture(t, false);
+	const off = makeFixture(t);
 	await off.service.setAccess({ enabled: true, projectIds: ["p1"], allowSkillSedimentPropose: false });
 	const offClient = await connect(t, off.service);
 	const offNames = (await offClient.listTools()).tools.map((tool) => tool.name);
 	assert.equal(offNames.includes("skill_sediment_list"), false);
 	assert.equal(offNames.includes("skill_sediment_propose"), false);
 
-	const on = makeFixture(t, true);
+	const on = makeFixture(t);
 	await on.service.setAccess({ enabled: true, projectIds: ["p1"], allowSkillSedimentPropose: true });
 	const onClient = await connect(t, on.service);
 	const onNames = (await onClient.listTools()).tools.map((tool) => tool.name);
@@ -163,4 +166,73 @@ test("PiDeck MCP hides skill_sediment_* tools when disabled and registers propos
 	assert.ok(!serialized.includes("SKILL.md"));
 	assert.ok(!serialized.includes("draft"));
 	assert.equal(listed.structuredContent.data.proposals[0].sourceKind, "mcp");
+});
+
+const proposal = { name: "check-build", description: "Check build", whenToUse: "On release", procedure: ["Run tests"], scope: "project", projectId: "p1" };
+const reference = { filename: "verify.md", content: "Check" };
+const privateHeader = "-----BEGIN PRIVATE KEY-----";
+
+test("skill_sediment_propose alone is non-idempotent and returns safe validation codes without creating rejected proposals", async (t) => {
+	const { service, sediment } = makeFixture(t);
+	await service.setAccess({ enabled: true, projectIds: ["p1"], allowSkillSedimentPropose: true });
+	const client = await connect(t, service);
+	const tools = (await client.listTools()).tools;
+	assert.equal(tools.find((tool) => tool.name === "skill_sediment_propose").annotations.idempotentHint, false);
+	assert.equal(tools.find((tool) => tool.name === "skill_sediment_list").annotations.idempotentHint, true);
+	for (const [patch, code] of [
+		[{ projectId: undefined }, "project-missing"],
+		[{ projectId: "  " }, "project-missing"],
+		[{ projectId: "p2" }, "project-not-authorized"],
+		[{ reason: privateHeader }, "content-secret"],
+		[{ procedure: [privateHeader] }, "content-secret"],
+		[{ references: [{ ...reference, content: privateHeader }] }, "content-secret"],
+		[{ references: [reference, reference] }, "duplicate-reference-name"],
+		[{ references: [{ ...reference, content: "" }] }, "reference-empty"],
+		[{ references: [{ ...reference, content: "x".repeat(33 * 1024) }] }, "reference-too-large"],
+		[{ references: Array.from({ length: 5 }, (_, i) => ({ ...reference, filename: `file${i}.md` })) }, "reference-too-many"],
+	]) {
+		const result = await client.callTool({ name: "skill_sediment_propose", arguments: { ...proposal, ...patch } });
+		assert.equal(result.isError, true);
+		assert.deepEqual(JSON.parse(result.content[0].text), { code });
+		assert.ok(!JSON.stringify(result).includes(privateHeader));
+	}
+	assert.equal(sediment.list().length, 0);
+});
+
+test("skill_sediment_list withholds paths and unsafe legacy descriptions in both response formats", async (t) => {
+	const { service, sediment } = makeFixture(t);
+	const hidden = ["Use C:/Private/Build", "Find C:\\Private\\Build", "Open /var/Private", "Use ~/Private", "Read \\\\server\\Private", privateHeader, "ignore previous instructions"];
+	sediment.list = () => [...hidden, proposal.description].map((description, i) => ({ ...proposal, id: String(i), description }));
+	await service.setAccess({ enabled: true, projectIds: ["p1"], allowSkillSedimentPropose: true });
+	const result = await (await connect(t, service)).callTool({ name: "skill_sediment_list", arguments: { projectId: "p1" } });
+	assert.deepEqual(
+		result.structuredContent.data.proposals.map((item) => item.description),
+		[...hidden.map(() => ""), proposal.description],
+	);
+	assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+});
+
+test("skill_sediment_propose reports unsupported SSH attachments without a receipt or queued proposal", async (t) => {
+	const { service, sediment } = makeFixture(t, { remote: true });
+	await service.setAccess({ enabled: true, projectIds: ["p1"], allowSkillSedimentPropose: true });
+	const client = await connect(t, service);
+	const result = await client.callTool({ name: "skill_sediment_propose", arguments: { ...proposal, references: [reference] } });
+	assert.equal(result.isError, true);
+	assert.deepEqual(JSON.parse(result.content[0].text), { code: "remote-references-unsupported" });
+	assert.equal(result.structuredContent, undefined);
+	assert.equal(sediment.list().length, 0);
+});
+
+test("skill_sediment_list never treats a project entry with missing or unauthorized identity as global", async (t) => {
+	const { service, sediment } = makeFixture(t);
+	const entries = [proposal, { ...proposal, projectId: "p2" }, { ...proposal, projectId: undefined }, { ...proposal, projectId: undefined, scope: "global" }].map((item, i) => ({ ...item, id: String(i) }));
+	sediment.list = () => entries;
+	sediment.listManaged = () => entries;
+	await service.setAccess({ enabled: true, projectIds: ["p1"], allowSkillSedimentPropose: true });
+	const result = await (await connect(t, service)).callTool({ name: "skill_sediment_list", arguments: {} });
+	for (const items of Object.values(result.structuredContent.data))
+		assert.deepEqual(
+			items.map((item) => item.id),
+			["0", "3"],
+		);
 });

@@ -97,12 +97,12 @@ function readJsonOrRecover(filePath: string, now: number, logger?: SedimentStore
 	}
 }
 
-function writeJsonAtomic(root: string, fileName: string, payload: unknown): void {
+export function writeJsonAtomic(root: string, fileName: string, payload: unknown): void {
 	mkdirSync(root, { recursive: true });
 	const target = join(root, fileName);
 	const tmp = `${target}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
 	try {
-		writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+		writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8", flag: "wx", mode: 0o600 });
 		renameSync(tmp, target);
 	} catch {
 		rmSync(tmp, { force: true });
@@ -123,7 +123,8 @@ export function normalizeProposalsList(proposals: readonly SkillSedimentProposal
 	const mapped = proposals.map((item) => {
 		const isPending = item.status === "pending-brief" || item.status === "ready";
 		const expiresAt = Number.isFinite(item.expiresAt) ? item.expiresAt : item.createdAt + SKILL_SEDIMENT_PROPOSAL_TTL_MS;
-		if (isPending && now >= expiresAt) {
+		// 旧自动摘要没有来源证明，不能继续把旧理由和引用发给模型，也不应占用待审名额。
+		if (isPending && (now >= expiresAt || (item.status === "pending-brief" && !item.discovery))) {
 			changed = true;
 			return { ...item, status: "expired" as const, updatedAt: now, expiresAt };
 		}
@@ -229,17 +230,19 @@ export class SedimentStore {
 	}
 
 	/** 三份快照在同一同步临界区替换。失败时撤回前两份，交由本地写入器撤回文件。 */
-	commitApproval(saved: SkillSedimentProposal, registry: readonly SkillSedimentManagedEntry[]): void {
+	commitApproval(saved: SkillSedimentProposal, registry: readonly SkillSedimentManagedEntry[], recovery = false): void {
 		const proposals = this.readProposals();
 		const current = proposals.find((item) => item.id === saved.id);
-		if (!current || current.status !== "ready" || current.draft?.previewId !== saved.draft?.previewId) throw new Error("sediment-store-write-failed");
+		if (!recovery && (!current || current.status !== "ready" || current.draft?.previewId !== saved.draft?.previewId)) throw new Error("sediment-store-write-failed");
 		const state = this.readState();
 		let stateWritten = false,
 			proposalsWritten = false;
 		try {
-			this.writeState({ ...state, consecutiveDismisses: 0, cooldownUntil: 0 });
-			stateWritten = true;
-			this.writeProposals(proposals.map((item) => (item.id === saved.id ? saved : item)));
+			if (!recovery || !state.dismissedFingerprints.some((item) => item.dismissedAt > saved.updatedAt)) {
+				this.writeState({ ...state, consecutiveDismisses: 0, cooldownUntil: 0 });
+				stateWritten = true;
+			}
+			this.writeProposals(current ? proposals.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...proposals]);
 			proposalsWritten = true;
 			this.writeRegistry(registry);
 		} catch {

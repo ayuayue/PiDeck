@@ -10,6 +10,22 @@ function makeMd(name = "remote-check", desc = "Remote skill.") {
 	return `---\nname: ${name}\ndescription: ${desc}\n---\n\n# ${name}\n\n## Procedure\n\n1. Run check.\n`;
 }
 
+test("empty visible response does not fall back to the unfiltered remote message", () => {
+	const snap = buildTranscriptFromChatMessages([
+		{ id: "u", role: "user", text: "prompt" },
+		{ id: "a", role: "assistant", textWithoutThinking: "", text: "private notes", stopReason: "stop" },
+	]);
+	assert.equal(snap.lastRole, undefined);
+	assert.equal(snap.messages.length, 1);
+});
+
+test("an SSH brief keeps the original ending if the history window moves", () => {
+	const messages = Array.from({ length: 2001 }, (_, i) => ({ id: String(i), role: "assistant", text: "row" + i }));
+	const before = buildTranscriptFromChatMessages(messages.slice(0, -1));
+	const after = buildTranscriptFromChatMessages(messages, "1999");
+	assert.deepEqual(after.messages, before.messages);
+});
+
 test("buildTranscriptFromChatMessages converts history messages and extracts tool calls", () => {
 	const snap = buildTranscriptFromChatMessages([
 		{ id: "1", role: "system", content: "ignored" },
@@ -38,7 +54,7 @@ test("listRemoteExistingSkills tolerates one failing scope and marks managed ent
 	const res = await listRemoteExistingSkills({
 		hostId: "host-1",
 		projectId: "p-1",
-		registry: [{ id: "m1", name: "managed-r", path: canonical, hostId: "host-1", scope: "project", projectId: "p-1", targetKind: "project-agents", contentHash: "x", createdAt: 1, updatedAt: 1 }],
+		registry: [{ id: "m1", name: "managed-r", path: canonical, hostId: "host-1", scope: "project", projectId: "p-1", targetKind: "project-agents", contentHash: computeSha256(md), createdAt: 1, updatedAt: 1 }],
 		backend: {
 			execute: async (_hostId, input) => {
 				if (input.scope === "global") throw new Error(REMOTE_RESOURCE_CODES.unavailable);

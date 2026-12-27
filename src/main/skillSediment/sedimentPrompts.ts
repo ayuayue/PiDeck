@@ -139,6 +139,24 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 	}
 }
 
+/** 模型文本可能被记录为跳过原因或再传给下一阶段，只抛稳定码。 */
+function checkModelText(...fields: unknown[]): void {
+	for (const field of fields) {
+		if (typeof field !== "string" || !field.trim()) continue;
+		const issue = scanSkillContent(field);
+		if (issue) throw new Error(issue.code);
+	}
+}
+
+/** 折叠空白可能拼出完整的凭据标记，截断则可能破坏标记。两次扫描都在截断前。 */
+function parseSummaryText(raw: unknown): string {
+	if (typeof raw !== "string") return "";
+	const text = raw.replace(/\s+/g, " ").trim();
+	checkModelText(raw);
+	if (text !== raw) checkModelText(text);
+	return text;
+}
+
 function parseEvidenceQuotes(raw: unknown): SkillSedimentEvidenceQuote[] {
 	if (!Array.isArray(raw)) return [];
 	const out: SkillSedimentEvidenceQuote[] = [];
@@ -146,7 +164,7 @@ function parseEvidenceQuotes(raw: unknown): SkillSedimentEvidenceQuote[] {
 		if (out.length >= EVIDENCE_MAX_ITEMS) break;
 		if (!item || typeof item !== "object" || Array.isArray(item)) continue;
 		const rec = item as Record<string, unknown>;
-		const quote = typeof rec.quote === "string" ? rec.quote.replace(/\s+/g, " ").trim().slice(0, EVIDENCE_MAX_CHARS) : "";
+		const quote = parseSummaryText(rec.quote).slice(0, EVIDENCE_MAX_CHARS);
 		if (!quote) continue;
 		const range = Array.isArray(rec.turnRange) && rec.turnRange.length === 2 && Number.isFinite(rec.turnRange[0]) && Number.isFinite(rec.turnRange[1]) ? ([Math.floor(Number(rec.turnRange[0])), Math.floor(Number(rec.turnRange[1]))] as [number, number]) : undefined;
 		out.push(range ? { quote, turnRange: range } : { quote });
@@ -159,19 +177,20 @@ export function parseStage1Output(raw: string): ParsedStage1Result | null {
 	const obj = extractJsonObject(raw);
 	if (!obj) return null;
 	const decision = typeof obj.decision === "string" ? obj.decision.trim() : "";
-	const reason = typeof obj.reason === "string" ? obj.reason.replace(/\s+/g, " ").trim().slice(0, 400) : "";
+	const reason = parseSummaryText(obj.reason).slice(0, 400);
 	if (decision === "skip") return { decision: "skip", reason: reason || "not-worthy" };
 	if (decision !== "create" && decision !== "update") return null;
 
 	const rawName = typeof obj.name === "string" ? obj.name : "";
 	const name = normalizeSkillSlug(rawName);
-	const description = typeof obj.description === "string" ? obj.description.replace(/\s+/g, " ").trim() : "";
+	const description = parseSummaryText(obj.description);
 	if (!name || !isValidSkillSlug(name) || !description || description.length > SKILL_DESCRIPTION_MAX_CHARS) return null;
 
 	const scope = obj.scope === "global" ? "global" : "project";
 	const confidence: SkillSedimentConfidence = obj.confidence === "high" || obj.confidence === "low" ? obj.confidence : "medium";
 	const targetSkill = typeof obj.targetSkill === "string" ? normalizeSkillSlug(obj.targetSkill) : "";
 	if (decision === "update" && !targetSkill) return null;
+	checkModelText(rawName, obj.targetSkill, name, targetSkill);
 
 	return {
 		decision,
@@ -197,34 +216,17 @@ function parseStringList(raw: unknown, maxItems = 20): string[] {
 	return out;
 }
 
-function parseReferenceFiles(raw: unknown): SkillSedimentReferenceFile[] {
-	if (!Array.isArray(raw)) return [];
-	const out: SkillSedimentReferenceFile[] = [];
-	const seen = new Set<string>();
-	for (const item of raw) {
-		if (out.length >= SKILL_SEDIMENT_MAX_REFERENCES) break;
-		if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-		const rec = item as Record<string, unknown>;
-		const filename = typeof rec.filename === "string" ? rec.filename.trim() : "";
-		const content = typeof rec.content === "string" ? rec.content.replace(/\r\n/g, "\n") : "";
-		if (!isValidReferenceFilename(filename) || !content.trim()) continue;
-		const key = filename.toLowerCase();
-		if (seen.has(key)) continue;
-		if (Buffer.byteLength(content, "utf8") > SKILL_SEDIMENT_MAX_REFERENCE_BYTES) continue;
-		if (content.split("\n").length > SKILL_SEDIMENT_MAX_REFERENCE_LINES) continue;
-		seen.add(key);
-		out.push({ filename, content });
-	}
-	return out;
-}
-
 /** 校验落盘前的 references/ 附件集合：数量、文件名、查重、大小/行数与安全扫描。 */
-export function validateReferenceFiles(references: readonly SkillSedimentReferenceFile[] | undefined): { ok: true; files: SkillSedimentReferenceFile[] } | { ok: false; code: string; detail?: string } {
-	if (!references || references.length === 0) return { ok: true, files: [] };
+export function validateReferenceFiles(references: unknown, remote = false): { ok: true; files: SkillSedimentReferenceFile[] } | { ok: false; code: string; detail?: string } {
+	if (references === undefined) return { ok: true, files: [] };
+	if (!Array.isArray(references)) return { ok: false, code: "reference-invalid" };
+	if (remote && references.length > 0) return { ok: false, code: "remote-references-unsupported" };
 	if (references.length > SKILL_SEDIMENT_MAX_REFERENCES) return { ok: false, code: "reference-too-many" };
 	const seen = new Set<string>();
 	const files: SkillSedimentReferenceFile[] = [];
-	for (const item of references) {
+	const entries: readonly unknown[] = references;
+	for (const item of entries) {
+		if (!item || typeof item !== "object" || Array.isArray(item) || !("filename" in item) || !("content" in item) || Object.keys(item).length !== 2) return { ok: false, code: "reference-invalid" };
 		const filename = typeof item.filename === "string" ? item.filename.trim() : "";
 		if (!isValidReferenceFilename(filename)) return { ok: false, code: "invalid-reference-name" };
 		const key = filename.toLowerCase();
@@ -233,8 +235,8 @@ export function validateReferenceFiles(references: readonly SkillSedimentReferen
 		const normalized = item.content.replace(/\r\n/g, "\n");
 		if (Buffer.byteLength(normalized, "utf8") > SKILL_SEDIMENT_MAX_REFERENCE_BYTES) return { ok: false, code: "reference-too-large" };
 		if (normalized.split("\n").length > SKILL_SEDIMENT_MAX_REFERENCE_LINES) return { ok: false, code: "reference-too-many-lines" };
-		const scanIssue = scanSkillContent(normalized);
-		if (scanIssue) return { ok: false, code: scanIssue.code, ...(scanIssue.detail ? { detail: scanIssue.detail } : {}) };
+		const scanIssue = scanSkillContent(filename) ?? scanSkillContent(normalized);
+		if (scanIssue) return { ok: false, code: scanIssue.code };
 		seen.add(key);
 		files.push({ filename, content: normalized });
 	}
@@ -242,18 +244,22 @@ export function validateReferenceFiles(references: readonly SkillSedimentReferen
 }
 
 /** 解析 Stage 2 草稿合成结果。 */
-export function parseStage2Output(raw: string): ParsedStage2Result | null {
+export function parseStage2Output(raw: string, remote = false): ParsedStage2Result | null {
 	const obj = extractJsonObject(raw);
 	if (!obj) return null;
+	// 附件按整包接收，否则正文里可能留有指向已丢弃文件的链接。
+	const checked = validateReferenceFiles(obj.references, remote);
+	if (!checked.ok) throw new Error(checked.code);
+	const references = checked.files;
 	const name = normalizeSkillSlug(typeof obj.name === "string" ? obj.name : "");
-	const description = typeof obj.description === "string" ? obj.description.replace(/\s+/g, " ").trim() : "";
+	const description = parseSummaryText(obj.description);
 	const whenToUse = typeof obj.whenToUse === "string" ? obj.whenToUse.trim() : "";
 	const procedure = parseStringList(obj.procedure);
 	const pitfalls = parseStringList(obj.pitfalls);
 	const verification = parseStringList(obj.verification);
-	const references = parseReferenceFiles(obj.references);
 	if (!name || !isValidSkillSlug(name) || !description || description.length > SKILL_DESCRIPTION_MAX_CHARS) return null;
 	if (!whenToUse || procedure.length === 0) return null;
+	checkModelText(obj.name, name, whenToUse, ...procedure, ...pitfalls, ...verification);
 	return { name, description, whenToUse, procedure, pitfalls, verification, ...(references.length > 0 ? { references } : {}) };
 }
 

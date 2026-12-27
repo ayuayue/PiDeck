@@ -39,6 +39,8 @@ export type AutoTriggerGateInput = {
 	runtimeStopReason?: string;
 	lastRole?: "user" | "assistant";
 	totalToolCalls: number;
+	/** 当前分支含已压缩历史的调用数，仅用于增量水位。 */
+	cumulativeToolCalls?: number;
 	distinctToolNames: number;
 	minToolCalls: number;
 	lastAnalyzedToolCalls: number;
@@ -150,7 +152,8 @@ export function evaluateAutoTriggerGate(input: AutoTriggerGateInput): AutoTrigge
 	if (input.distinctToolNames < 2) return { allow: false, reason: "below-tool-diversity" };
 
 	const last = Math.max(0, Math.floor(input.lastAnalyzedToolCalls));
-	if (last > 0 && input.totalToolCalls - last < Math.max(minTools, last)) {
+	const cumulative = input.cumulativeToolCalls ?? input.totalToolCalls;
+	if (last > 0 && cumulative - last < Math.max(minTools, last)) {
 		return { allow: false, reason: "below-watermark" };
 	}
 

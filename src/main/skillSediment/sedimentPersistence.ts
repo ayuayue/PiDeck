@@ -1,14 +1,15 @@
 /** 受管技能的所有登记变更共用一个顺序队列，避免异步保存、归档和计数互相覆盖。 */
 import { join } from "node:path";
-import { existsSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
-import { SKILL_TARGET_KINDS } from "../../shared/types/skillSediment";
+import { SedimentJournal, mergeRegistration, type Receipt } from "./sedimentJournal";
+import { validateRenderedSkillMarkdown, parseSimpleFrontmatter } from "./sedimentPrompts";
 import { isLocalProject } from "../../shared/projectLocation";
 import type { SkillSedimentApproveInput, SkillSedimentApproveOutcome, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentResult } from "../../shared/types/skillSediment";
 import type { SkillSedimentServiceDeps } from "./SkillSedimentService";
-import { matchesRemoteSkill, remoteSkillCanonicalPath } from "./remoteSkillSediment";
-import { normalizePathKey } from "./sedimentHelpers";
+import { remoteSkillCanonicalPath } from "./remoteSkillSediment";
+import { sameLocation } from "./skillIdentity";
+import { projectVersion } from "./sedimentSources";
 import { buildManagedEntryRecord, incrementMentionedUsage } from "./sedimentProposals";
-import { isValidSkillSlug, type TranscriptMessage } from "./sedimentRules";
+import { computeApprovalHash, computeSha256, type TranscriptMessage } from "./sedimentRules";
 import type { SedimentStore } from "./sedimentStore";
 import { archiveManagedSkill, restoreManagedSkill } from "./skillArchive";
 import { writeSedimentSkill, type SkillWriteResult } from "./skillWriter";
@@ -18,33 +19,14 @@ type SavedSkill = Extract<SkillWriteResult, { ok: true }>;
 export class SedimentPersistence {
 	private queue: Promise<void> = Promise.resolve();
 	private readonly saving = new Set<string>();
-	private readonly pendingFile: string;
+	private readonly journal: SedimentJournal;
 	constructor(
 		private readonly deps: SkillSedimentServiceDeps,
 		private readonly store: SedimentStore,
 		private readonly now: () => number,
 	) {
-		this.pendingFile = join(deps.root, "remote-registration.json");
-		this.recoverRemote();
-	}
-
-	/** 仅重放已确认的远端写入的本地登记，绝不重发 SSH 请求。 */
-	private recoverRemote(): boolean {
-		if (!existsSync(this.pendingFile)) return true;
-		try {
-			const pending = JSON.parse(readFileSync(this.pendingFile, "utf8"));
-			const target = this.store.readProposals().find((p) => p.id === pending.proposalId);
-			if (!target?.remoteHostId || !target.projectId || !SKILL_TARGET_KINDS.includes(pending.targetKind) || typeof pending.name !== "string" || !isValidSkillSlug(pending.name) || typeof pending.contentHash !== "string" || !/^[a-f0-9]{64}$/.test(pending.contentHash)) return false;
-			if (target.status !== "approved") {
-				const path = remoteSkillCanonicalPath(target.remoteHostId, pending.targetKind, pending.name);
-				this.register(target, pending, { ok: true, contentHash: pending.contentHash, scope: pending.targetKind.startsWith("project-") ? "project" : "global", path }, this.store.readRegistry());
-			}
-			rmSync(this.pendingFile, { force: true });
-			return true;
-		} catch {
-			this.deps.logger?.warn("skill-sediment remote registration pending");
-			return false;
-		}
+		this.journal = new SedimentJournal(deps, store);
+		this.queue = this.journal.undoInterruptedUpdates();
 	}
 	private enqueue<T>(run: () => Promise<T>): Promise<T> {
 		const next = this.queue.then(run);
@@ -54,10 +36,22 @@ export class SedimentPersistence {
 		);
 		return next;
 	}
+	whenRecovered() {
+		return this.queue;
+	}
 	isSaving(id: string) {
-		return this.saving.has(id);
+		return this.saving.has(id) || !!this.journal.pending(id);
 	}
 
+	/** 从收件箱主动重开未确认的远端更新时，与批准操作共用同一顺序队列。 */
+	async reconcilePreview(id: string) {
+		if (this.saving.has(id) || !this.journal.pending(id)) return;
+		return this.enqueue(async () => {
+			this.journal.recover();
+			await this.journal.reconcileRemote(id);
+			if (!this.journal.pending(id)) this.deps.emitChanged({ reason: "proposal-updated", proposalId: id });
+		});
+	}
 	approve(input: SkillSedimentApproveInput): Promise<SkillSedimentResult<SkillSedimentApproveOutcome>> {
 		return this.enqueue(async () => {
 			this.saving.add(input.proposalId);
@@ -69,7 +63,11 @@ export class SedimentPersistence {
 		});
 	}
 	private async save(input: SkillSedimentApproveInput): Promise<SkillSedimentResult<SkillSedimentApproveOutcome>> {
-		if (!this.recoverRemote() && this.store.readProposals().some((p) => p.id === input.proposalId && p.remoteHostId)) return { ok: false, code: "remote-registration-pending" };
+		this.journal.recover();
+		const conflict = await this.journal.reconcileRemote(input.proposalId);
+		if (conflict) return { ok: false, code: conflict };
+		const pending = this.journal.pending(input.proposalId);
+		if (pending) return { ok: false, code: pending.phase === "confirmed" ? "remote-registration-pending" : "write-recovery-required" };
 		const target = this.store.readProposals().find((item) => item.id === input.proposalId);
 		if (!target) return { ok: false, code: "proposal-not-found" };
 		if (target.status === "approved") return { ok: false, code: "already-approved" };
@@ -78,57 +76,106 @@ export class SedimentPersistence {
 		const project = target.projectId ? this.deps.getProject(target.projectId) : undefined;
 		const hostId = project && !isLocalProject(project) ? project.locator.hostId : undefined;
 		if (target.remoteHostId !== hostId) return { ok: false, code: "remote-unavailable" };
-		if (input.targetKind.startsWith("project-") && !project) return { ok: false, code: "project-missing" };
+		if ((target.scope === "project" || input.targetKind.startsWith("project-")) && (!project || project.missing || project.kind === "chat")) return { ok: false, code: "project-missing" };
+		if (target.projectVersion && projectVersion(project) !== target.projectVersion) return { ok: false, code: "source-changed" };
 		if (target.action === "update") {
 			if (!draft.previewId || input.previewId !== draft.previewId || !draft.baseHash || input.expectedBaseHash !== draft.baseHash || !draft.basePath || input.name !== target.targetSkill || input.targetKind !== target.suggestedTargetKind) return { ok: false, code: "base-content-changed" };
 			if (hostId && draft.basePath !== remoteSkillCanonicalPath(hostId, input.targetKind, input.name)) return { ok: false, code: "base-content-changed" };
 		}
+		const version = projectVersion(project);
+		const checkProject = () => {
+			const latest = target.projectId ? this.deps.getProject(target.projectId) : undefined;
+			if (target.projectId && (!latest || latest.missing)) return "project-missing";
+			if (projectVersion(latest) !== version) return "source-changed";
+			return undefined;
+		};
 		const registry = this.store.readRegistry();
 		if (target.action === "create") {
 			const skills = hostId && target.projectId ? await this.deps.listRemoteSkills?.(hostId, target.projectId, registry) : await this.deps.listExistingSkills(target.projectId, registry);
 			if (skills?.some((item) => item.name.toLowerCase() === input.name)) return { ok: false, code: "skill-already-exists" };
 		}
+		const changed = checkProject();
+		if (changed) return { ok: false, code: changed };
 		const request = { ...input, action: target.action, expectedBaseHash: draft.baseHash, registry };
-		let outcome: SkillSedimentApproveOutcome | undefined;
-		const register = (result: SavedSkill) => {
-			outcome = this.register(target, input, result, registry);
+		const approvedDraft = { ...draft, name: input.name, markdown: input.markdown.replace(/\r\n/g, "\n"), approvalHash: input.approvalHash, references: (input.references ?? []).map((ref) => ({ ...ref, content: ref.content.replace(/\r\n/g, "\n") })) };
+		const proposal = { ...target, draft: approvedDraft };
+		const prepare = (result: SavedSkill, previousRefs?: Record<string, string | null>): Receipt => {
+			const changed = checkProject();
+			if (changed) throw new Error(changed);
+			const receipt = this.receipt(proposal, input, result, registry);
+			receipt.previousRefs = previousRefs;
+			this.journal.prepare(receipt);
+			return receipt;
 		};
+		let saved: Receipt | undefined;
 		if (hostId) {
 			if (!this.deps.writeRemoteSkill || !target.projectId) return { ok: false, code: "remote-unavailable" };
-			const result = await this.deps.writeRemoteSkill({ ...request, hostId, projectId: target.projectId });
-			if (!result.ok) return result;
-			try {
-				register(result);
-			} catch {
-				// 远端已确认写入，禁止用户重试时再次写入。保留结果用于恢复登记。
-				const tmp = this.pendingFile + ".tmp";
-				writeFileSync(tmp, JSON.stringify({ proposalId: target.id, targetKind: input.targetKind, name: input.name, contentHash: result.contentHash }));
-				renameSync(tmp, this.pendingFile);
-				return { ok: false, code: "remote-registration-pending" };
+			if (input.references?.length) return { ok: false, code: "remote-references-unsupported" };
+			const checked = validateRenderedSkillMarkdown(input.name, input.markdown);
+			if (!checked.ok) return checked;
+			if (computeApprovalHash(input.markdown) !== input.approvalHash) return { ok: false, code: "approval-hash-mismatch" };
+			const path = remoteSkillCanonicalPath(hostId, input.targetKind, input.name);
+			const resultShape: SavedSkill = { ok: true, scope: input.targetKind.startsWith("project-") ? "project" : "global", path, contentHash: computeSha256(input.markdown) };
+			const receipt = prepare(resultShape);
+			const result = await this.deps.writeRemoteSkill({ ...request, hostId, projectId: target.projectId }).catch(() => ({ ok: false as const, code: "post-write-verify-failed" }));
+			if (!result.ok) {
+				if (result.code === "post-write-verify-failed") return { ok: false, code: "write-recovery-required" };
+				this.journal.finish(target.id);
+				return result;
 			}
+			if (result.path !== path || result.scope !== resultShape.scope || result.contentHash !== resultShape.contentHash) return { ok: false, code: "write-recovery-required" };
+			// 在外部确认后先保存独立凭据，补登记即使跨过原提案有效期也能收敛。
+			let durable = true;
+			try {
+				this.journal.confirm(receipt);
+			} catch {
+				durable = false;
+				this.deps.logger?.warn("skill-sediment remote confirmation journal unavailable");
+			}
+			try {
+				this.store.commitApproval(receipt.proposal, mergeRegistration(registry, receipt.managed), true);
+			} catch {
+				return { ok: false, code: durable ? "remote-registration-pending" : "remote-registration-failed" };
+			}
+			saved = receipt;
 		} else {
-			const result = await writeSedimentSkill({
-				...request,
-				expectedPath: draft.basePath,
-				baseReferenceHashes: draft.baseReferenceHashes,
-				isProjectTrusted: async () => (project && isLocalProject(project) ? this.deps.isProjectTrusted(project) : false),
-				isChatProject: project?.kind === "chat",
-				roots: this.deps.resolveTargetRoots(project),
-				onAfterWrite: this.deps.invalidateSkillCache,
-				onVerified: register,
-			});
-			if (!result.ok) return result;
+			let retain = false;
+			try {
+				const result = await writeSedimentSkill({
+					...request,
+					projectId: target.projectId,
+					expectedPath: draft.basePath,
+					baseReferenceHashes: draft.baseReferenceHashes,
+					isProjectTrusted: async () => (project && isLocalProject(project) ? this.deps.isProjectTrusted(project) : false),
+					isChatProject: project?.kind === "chat",
+					roots: this.deps.resolveTargetRoots(project),
+					onAfterWrite: this.deps.invalidateSkillCache,
+					onPrepared: (result, previousRefs) => {
+						saved = prepare(result, previousRefs);
+					},
+					onVerified: () => {
+						if (!saved) throw new Error("sediment-store-write-failed");
+						this.store.commitApproval(saved.proposal, mergeRegistration(registry, saved.managed));
+					},
+				});
+				if (!result.ok) {
+					retain = result.code === "write-recovery-required";
+					return result;
+				}
+			} finally {
+				if (!retain) this.journal.finish(target.id);
+			}
 		}
-		if (!outcome) throw new Error("sediment-store-write-failed");
+		if (!saved) throw new Error("sediment-store-write-failed");
+		this.journal.finish(target.id);
 		this.deps.emitChanged({ reason: "proposal-approved", proposalId: target.id, sessionId: target.sessionId });
-		return { ok: true, value: outcome };
+		return { ok: true, value: { proposal: saved.proposal, managed: saved.managed, path: saved.managed.path, canReloadPi: !hostId && this.deps.canReloadPiSession(target.sessionId) } };
 	}
 
-	private register(target: SkillSedimentProposal, input: Pick<SkillSedimentApproveInput, "name" | "targetKind">, result: SavedSkill, registry: SkillSedimentManagedEntry[]): SkillSedimentApproveOutcome {
+	private receipt(target: SkillSedimentProposal, input: Pick<SkillSedimentApproveInput, "name" | "targetKind">, result: SavedSkill, registry: SkillSedimentManagedEntry[]): Receipt {
 		const now = this.now(),
 			host = target.remoteHostId;
-		const key = host ? result.path : normalizePathKey(result.path);
-		const previous = registry.find((entry) => (host ? matchesRemoteSkill(entry, host, target.projectId ?? "", result.scope, key) : !entry.hostId && !entry.archivedAt && normalizePathKey(entry.path) === key));
+		const previous = registry.find((entry) => sameLocation(entry, { name: input.name, kind: input.targetKind, hostId: host, projectId: target.projectId, path: result.path }));
 		const managed = buildManagedEntryRecord({
 			existingEntry: previous,
 			name: input.name,
@@ -142,10 +189,9 @@ export class SedimentPersistence {
 			writtenRefs: [...new Set([...(previous?.references ?? []), ...(result.references ?? [])])],
 			now,
 		});
-		const proposal: SkillSedimentProposal = { ...target, status: "approved", name: input.name, savedPath: result.path, savedTargetKind: input.targetKind, updatedAt: now };
-		const canReloadPi = !host && this.deps.canReloadPiSession(target.sessionId);
-		this.store.commitApproval(proposal, previous ? registry.map((item) => (item.id === managed.id ? managed : item)) : [managed, ...registry]);
-		return { proposal, managed, path: result.path, canReloadPi };
+		const description = parseSimpleFrontmatter(target.draft?.markdown ?? "")?.fields.description ?? target.description;
+		const proposal: SkillSedimentProposal = { ...target, status: "approved", name: input.name, description, scope: result.scope, savedPath: result.path, savedTargetKind: input.targetKind, updatedAt: now, draft: target.draft ? { ...target.draft, description } : undefined };
+		return { proposal, managed, phase: host ? "sending" : "local" };
 	}
 
 	recordUsage(sessionId: string, projectId: string | undefined, hostId: string | undefined, messages: readonly TranscriptMessage[]) {
@@ -161,18 +207,30 @@ export class SedimentPersistence {
 			const entry = registry.find((item) => item.id === id);
 			if (!entry) return { ok: false, code: "target-skill-not-found" };
 			const project = entry.projectId ? this.deps.getProject(entry.projectId) : undefined;
+			if (entry.hostId) return { ok: false, code: "remote-archive-unsupported" };
+			if (entry.targetKind.startsWith("project-")) {
+				if (!project || project.missing || !isLocalProject(project) || project.kind === "chat") return { ok: false, code: "project-missing" };
+				if (!(await this.deps.isProjectTrusted(project))) return { ok: false, code: "project-untrusted" };
+			}
+			if (restore && (await this.deps.listExistingSkills(entry.projectId, registry)).some((item) => item.name.toLowerCase() === entry.name)) return { ok: false, code: "skill-already-exists" };
 			const request = { entry, roots: this.deps.resolveTargetRoots(project), archiveRoot: join(this.deps.root, "archive") };
-			const result = restore ? await restoreManagedSkill(request) : await archiveManagedSkill(request);
-			if (!result.ok) return result;
 			const now = this.now();
+			this.journal.prepareMove(entry, restore, now);
+			const result = restore ? await restoreManagedSkill(request) : await archiveManagedSkill(request);
+			if (!result.ok) {
+				if (result.code !== "write-recovery-required") this.journal.finishMove();
+				return result;
+			}
 			const updated: SkillSedimentManagedEntry = "archivePath" in result ? { ...entry, archivedAt: now, archivePath: result.archivePath, updatedAt: now } : { ...entry, path: result.path, archivedAt: undefined, archivePath: undefined, updatedAt: now };
 			try {
 				this.deps.invalidateSkillCache();
 				this.store.writeRegistry(registry.map((item) => (item.id === id ? updated : item)));
 			} catch {
-				const rollback = restore ? await archiveManagedSkill({ ...request, entry: updated }) : await restoreManagedSkill({ ...request, entry: updated });
-				return { ok: false, code: rollback.ok ? "sediment-store-write-failed" : "write-failed" };
+				const rollback = restore ? await archiveManagedSkill({ ...request, entry: updated }) : await restoreManagedSkill({ ...request, entry: updated, undoArchive: true });
+				if (rollback.ok) this.journal.finishMove();
+				return { ok: false, code: rollback.ok ? "sediment-store-write-failed" : "write-recovery-required" };
 			}
+			this.journal.finishMove();
 			this.deps.emitChanged({ reason: restore ? "managed-restored" : "managed-archived" });
 			return { ok: true, value: updated };
 		});

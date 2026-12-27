@@ -117,4 +117,30 @@ export const openSkillSedimentProposalPreviewAtom = atom(null, async (get, set, 
 	await requestPreview(get, set, proposal.sessionId, () => desktopApi.skillSediment.materialize(proposal.id), proposal);
 });
 
+/** 冲突刷新始终留在同一份更新表单。仅同一目标的新预览可以替换审批基线。 */
+export const refreshSkillSedimentPreviewAtom = atom(null, async (get, set): Promise<SkillSedimentResult<SkillSedimentProposal> | undefined> => {
+	const dialog = get(skillSedimentPreviewDialogAtom);
+	const previous = dialog?.proposal;
+	if (!dialog?.open || dialog.mode !== "ready" || dialog.savedOutcome || previous?.action !== "update" || !previous.draft) return;
+	const result = await desktopApi.skillSediment.materialize(previous.id);
+	if (get(skillSedimentPreviewDialogAtom) !== dialog) return;
+	if (!result.ok) return result;
+	const next = result.value;
+	if (
+		next.id !== previous.id ||
+		next.action !== "update" ||
+		next.scope !== previous.scope ||
+		next.projectId !== previous.projectId ||
+		next.remoteHostId !== previous.remoteHostId ||
+		next.suggestedTargetKind !== previous.suggestedTargetKind ||
+		next.draft?.name !== previous.draft.name ||
+		next.draft.basePath !== previous.draft.basePath
+	) {
+		return { ok: false, code: "managed-skill-changed" };
+	}
+	if (!next.draft.previewId || next.draft.previewId === previous.draft.previewId || !next.draft.baseHash || next.draft.baseContent === undefined) return { ok: false, code: "base-content-changed" };
+	set(skillSedimentPreviewDialogAtom, { ...dialog, proposal: next });
+	return result;
+});
+
 export const proposeSkillSedimentFromMemoryAtom = atom(null, (get, set, projectId?: string) => requestPreview(get, set, projectId ? `memory:${projectId}` : "memory:global", () => desktopApi.skillSediment.proposeFromMemory(projectId ? { projectId } : undefined)));

@@ -102,11 +102,7 @@ test("Stage 2 references parsing, validation, and approvalHash tamper detection"
 			procedure: ["Read references/checklist.md"],
 			pitfalls: [],
 			verification: ["Checklist complete"],
-			references: [
-				{ filename: "checklist.md", content: "- Step A\n- Step B\n" },
-				{ filename: "../escape.md", content: "bad path" },
-				{ filename: "checklist.md", content: "duplicate ignored" },
-			],
+			references: [{ filename: "checklist.md", content: "- Step A\n- Step B\n" }],
 		}),
 	);
 	assert.equal(parsed.references.length, 1);
@@ -135,4 +131,42 @@ test("Stage 2 references parsing, validation, and approvalHash tamper detection"
 	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: "x".repeat(16 * 1024 + 1) }]).code, "reference-too-large");
 	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: Array.from({ length: 401 }, () => "x").join("\n") }]).code, "reference-too-many-lines");
 	assert.equal(prompts.validateReferenceFiles([{ filename: "a.md", content: "key=sk-ant-1234567890abcdefghijklmnop" }]).code, "content-secret");
+});
+
+const workflow = { name: "release-gate", description: "Verify a release", whenToUse: "Before shipping", procedure: ["Check gates"] };
+const checklist = { filename: "checklist.md", content: "Inspect\r\nVerify" };
+const secretHeader = "-----BEGIN PRIVATE KEY-----";
+
+test("parseStage2Output rejects the whole reference set on malformed, duplicate, oversized or unsafe files", () => {
+	const parse = (references, remote = false) => prompts.parseStage2Output(JSON.stringify({ ...workflow, references }), remote);
+	for (const [references, message] of [
+		[null, "reference-invalid"],
+		[{}, "reference-invalid"],
+		[[checklist, null], "reference-invalid"],
+		[[{ ...checklist, path: "../extra" }], "reference-invalid"],
+		[[checklist, { filename: "../escape.md", content: "bad path" }], "invalid-reference-name"],
+		[[checklist, checklist], "duplicate-reference-name"],
+		[[checklist, { filename: "empty.md", content: " " }], "reference-empty"],
+		[[{ ...checklist, content: "汉".repeat(6000) }], "reference-too-large"],
+		[[{ ...checklist, content: "1\n".repeat(400) }], "reference-too-many-lines"],
+		[Array.from({ length: 5 }, (_, i) => ({ ...checklist, filename: `step${i}.md` })), "reference-too-many"],
+		[[{ ...checklist, content: secretHeader }], "content-secret"],
+	]) {
+		assert.throws(() => parse(references), { message });
+	}
+	assert.throws(() => parse([checklist], true), { message: "remote-references-unsupported" });
+	assert.equal(parse([], true).references, undefined);
+	assert.equal(parse([checklist]).references[0].content, "Inspect\nVerify");
+});
+
+test("Stage 1 scans skip reasons, proposal metadata and evidence before they can be reused", () => {
+	for (const input of [{ name: secretHeader }, { decision: "skip", reason: secretHeader }, { decision: "skip", reason: secretHeader.replace(" ", "\n") }, { reason: secretHeader }, { description: secretHeader }, { evidenceQuotes: [{ quote: secretHeader }] }]) {
+		assert.throws(() => prompts.parseStage1Output(JSON.stringify({ ...workflow, decision: "create", ...input })), { message: "content-secret" });
+	}
+});
+
+test("Stage 2 rejects sensitive draft text with a code only", () => {
+	for (const input of [{ name: secretHeader }, { description: secretHeader }, { whenToUse: secretHeader }, { procedure: [secretHeader] }, { pitfalls: [secretHeader] }, { verification: [secretHeader] }]) {
+		assert.throws(() => prompts.parseStage2Output(JSON.stringify({ ...workflow, ...input })), { message: "content-secret" });
+	}
 });

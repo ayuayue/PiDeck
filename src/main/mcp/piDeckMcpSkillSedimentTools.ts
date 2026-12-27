@@ -9,6 +9,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { SKILL_SEDIMENT_MAX_REFERENCES, type SkillSedimentManagedEntry, type SkillSedimentProposal, type SkillSedimentProposalAction, type SkillSedimentReferenceFile, type SkillSedimentResult } from "../../shared/types/skillSediment";
+import { scanSkillContent } from "../skillSediment/contentScan";
 import { registerPiDeckMcpTool } from "./piDeckMcpToolKit";
 
 export type PiDeckMcpSkillSedimentPort = {
@@ -48,7 +49,8 @@ function projectProposalMeta(item: SkillSedimentProposal) {
 		status: item.status,
 		scope: item.scope,
 		...(item.projectId ? { projectId: item.projectId } : {}),
-		description: item.description,
+		// 旧提案也可能带路径或敏感片段。整句隐藏，避免带空格的路径被部分回显。
+		description: /[\\/]/.test(item.description) || scanSkillContent(item.description) ? "" : item.description,
 		sourceKind: item.sourceKind ?? "session",
 		updatedAt: item.updatedAt,
 	};
@@ -74,7 +76,7 @@ export function registerPiDeckMcpSkillSedimentTools(server: McpServer, deps: PiD
 		if (!port) throw new Error("skill-sediment-unavailable");
 		return port;
 	};
-	const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (args: z.output<z.ZodObject<S>>) => unknown | Promise<unknown>, options?: { write?: boolean }): void => registerPiDeckMcpTool(server, deps.authorize, name, description, shape, run, options);
+	const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (args: z.output<z.ZodObject<S>>) => unknown | Promise<unknown>, options?: { write?: boolean; idempotentHint?: boolean }): void => registerPiDeckMcpTool(server, deps.authorize, name, description, shape, run, options);
 
 	tool(
 		"skill_sediment_list",
@@ -86,15 +88,15 @@ export function registerPiDeckMcpSkillSedimentTools(server: McpServer, deps: PiD
 		({ projectId, status }) => {
 			const port = assertReady();
 			if (projectId) deps.authorize(projectId);
-			const visible = (entryProjectId?: string) => (projectId ? entryProjectId === projectId : !entryProjectId || deps.isProjectAuthorized(entryProjectId));
+			const visible = (item: SkillSedimentProposal | SkillSedimentManagedEntry) => {
+				if (projectId) return item.projectId === projectId;
+				return item.projectId ? deps.isProjectAuthorized(item.projectId) : item.scope === "global";
+			};
 			const proposals = port
 				.listProposals({ status: status ?? "active" })
-				.filter((item) => visible(item.projectId))
+				.filter(visible)
 				.map(projectProposalMeta);
-			const managed = port
-				.listManaged()
-				.filter((item) => visible(item.projectId))
-				.map(projectManagedMeta);
+			const managed = port.listManaged().filter(visible).map(projectManagedMeta);
 			return { proposals, managed };
 		},
 	);
@@ -110,33 +112,25 @@ export function registerPiDeckMcpSkillSedimentTools(server: McpServer, deps: PiD
 			pitfalls: z.array(longText).max(20).optional(),
 			verification: z.array(longText).max(20).optional(),
 			scope: z.enum(["project", "global"]).optional(),
-			projectId: shortText.optional(),
+			projectId: z.string().trim().max(200).optional(),
 			action: z.enum(["create", "update"]).optional(),
 			targetSkill: shortText.optional(),
 			reason: z.string().trim().min(1).max(400).optional(),
+			// SDK 校验结构，数量、文件名和 UTF-8 大小统一交给提案校验，保证返回明确错误码。
 			references: z
-				.array(
-					z
-						.object({
-							filename: z.string().trim().min(1).max(100),
-							content: z
-								.string()
-								.min(1)
-								.max(32 * 1024),
-						})
-						.strict(),
-				)
-				.max(SKILL_SEDIMENT_MAX_REFERENCES)
+				.array(z.object({ filename: z.string(), content: z.string() }).strict())
+				.describe(`Up to ${SKILL_SEDIMENT_MAX_REFERENCES} files. Unsupported for SSH projects.`)
 				.optional(),
 		},
 		(args) => {
 			const port = assertReady();
 			if (args.projectId) deps.authorize(args.projectId);
+			else if (args.scope === "project" || args.projectId !== undefined) throw new Error("project-missing");
 			const result = port.proposeFromMcp(args);
 			if (!result.ok) throw new Error(result.code);
 			if (args.projectId) deps.authorize(args.projectId);
 			return { proposalId: result.value.id, name: result.value.name, action: result.value.action, status: result.value.status };
 		},
-		{ write: true },
+		{ write: true, idempotentHint: false },
 	);
 }

@@ -1,4 +1,6 @@
 /** 更新提案只能覆盖用户看到的那一份文件。路径和基线始终由宿主重新定位。 */
+import { parseSkillFrontmatter } from "../skills/skillCatalog";
+import { scanSkillContent } from "./contentScan";
 import { randomUUID } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -11,19 +13,27 @@ import { resolveSafeDirectory, resolveTargetBase, type SkillWriterRoots } from "
 type Source = { name: string; path: string; content?: string };
 export type UpdateBase = { content: string; hash: string; path: string; kind: SkillTargetKind };
 
+function checkedBase(content: string, path: string, kind: SkillTargetKind, name: string): UpdateBase {
+	const parsed = parseSkillFrontmatter(content);
+	if (parsed.name !== name || !parsed.description?.trim()) throw new Error("managed-skill-changed");
+	const issue = scanSkillContent(content);
+	if (issue) throw new Error(issue.code);
+	return { content, hash: computeSha256(content), path, kind };
+}
+
 /** 远端的版本号按原始字节计算，内容校验使用与本地审批相同的换行语义。 */
-export async function readUpdateBase(roots: SkillWriterRoots, skills: readonly Source[], name: string | undefined, hostId?: string, preferred?: SkillTargetKind, scope?: "project" | "global"): Promise<UpdateBase> {
+export async function readUpdateBase(roots: SkillWriterRoots, skills: readonly Source[], name: string | undefined, hostId?: string, preferred?: SkillTargetKind, scope?: "project" | "global", allowDraftFallback = false): Promise<UpdateBase> {
 	if (!name || !isValidSkillSlug(name)) throw new Error("invalid-skill-name");
 	const match = skills.find((skill) => skill.name.toLowerCase() === name);
 	// 只有用户打开已有草稿时才允许按已选作用域从磁盘补齐旧基线，模型不能指名读取清单外的文件。
-	if (!match && !scope && !preferred) throw new Error("target-skill-not-found");
+	if (!match && !allowDraftFallback) throw new Error("target-skill-not-found");
 	const kinds = preferred ? [preferred] : SKILL_TARGET_KINDS;
 	for (const kind of kinds) {
 		if (scope && !kind.startsWith(scope + "-")) continue;
 		if (hostId) {
 			const path = remoteSkillCanonicalPath(hostId, kind, name);
 			const item = skills.find((skill) => skill.path === path && skill.name === name);
-			if (item?.content) return { content: item.content, hash: computeSha256(item.content), path, kind };
+			if (item?.content) return checkedBase(item.content, path, kind, name);
 			continue;
 		}
 		const base = resolveTargetBase(kind, roots);
@@ -35,7 +45,7 @@ export async function readUpdateBase(roots: SkillWriterRoots, skills: readonly S
 		const st = await lstat(file).catch(() => null);
 		if (!st?.isFile() || st.isSymbolicLink() || st.size > 256 * 1024) continue;
 		const content = await readFile(file, "utf8");
-		return { content, hash: computeSha256(content), path: normalizePathKey(file), kind };
+		return checkedBase(content, normalizePathKey(file), kind, name);
 	}
 	throw new Error("target-skill-not-found");
 }

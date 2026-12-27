@@ -3,7 +3,7 @@
  * 也可在命令面板呼出的弹窗里复用。
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Archive, BookOpen, ChevronDown, FileText, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import type { SkillSedimentProposal, SkillSedimentProposalStatus } from "../../../../shared/types/skillSediment";
@@ -38,6 +38,7 @@ export function SkillSedimentInboxPanel() {
 	const managed = useAtomValue(skillSedimentManagedAtom);
 	const openPreview = useSetAtom(openSkillSedimentProposalPreviewAtom);
 	const proposeFromMemory = useSetAtom(proposeSkillSedimentFromMemoryAtom);
+	const memoryScopeId = useId();
 	const [archivingId, setArchivingId] = useState<string | null>(null);
 
 	const [filter, setFilter] = useState<"active" | "all">("active");
@@ -111,8 +112,11 @@ export function SkillSedimentInboxPanel() {
 						{t("skillSediment.filter.all", { count: proposals.length })}
 					</Button>
 				</div>
-				<div className="flex items-center gap-2">
-					<Button type="button" variant="outline" size="sm" disabled={status.running} onClick={() => void proposeFromMemory(undefined)}>
+				<div className="flex flex-wrap items-center justify-end gap-2">
+					<span id={memoryScopeId} className="max-w-xs text-caption text-muted-foreground">
+						{t("skillSediment.memoryScope")}
+					</span>
+					<Button type="button" variant="outline" size="sm" aria-describedby={memoryScopeId} disabled={status.running} onClick={() => void proposeFromMemory(undefined)}>
 						<Sparkles className="size-3" aria-hidden="true" />
 						{t("skillSediment.action.clusterMemory")}
 					</Button>

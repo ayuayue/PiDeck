@@ -18,6 +18,7 @@ function makeProposal(overrides = {}) {
 		id: "p1",
 		action: "create",
 		status: "pending-brief",
+		discovery: { version: "test", messageCount: 1 },
 		confidence: "high",
 		scope: "project",
 		suggestedTargetKind: "project-agents",

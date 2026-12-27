@@ -3,20 +3,20 @@
  */
 
 import { realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { SkillSedimentProposal, SkillTargetKind } from "../../shared/types/skillSediment";
 import type { SkillWriterRoots } from "./skillWriter";
 
 export function normalizePathKey(p: string): string {
-	let canonical: string;
-	try {
-		canonical = realpathSync.native(p);
-	} catch {
-		const resolved = resolve(p);
+	// Windows 短路径与长路径在归档前后等价。文件和多层目录均可能已被移走。
+	const resolved = resolve(p);
+	let canonical = resolved;
+	for (let ancestor = resolved; ; ancestor = dirname(ancestor)) {
 		try {
-			canonical = join(realpathSync.native(dirname(resolved)), basename(resolved));
+			canonical = join(realpathSync.native(ancestor), relative(ancestor, resolved));
+			break;
 		} catch {
-			canonical = resolved;
+			if (dirname(ancestor) === ancestor) break;
 		}
 	}
 	return process.platform === "win32" ? canonical.toLowerCase() : canonical;
@@ -32,7 +32,10 @@ export function isActiveProposal(p: SkillSedimentProposal): boolean {
 }
 
 export function describeError(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
+	// 供应商异常可能包含请求原文、凭据或本地路径。状态文件与界面只接收短错误码。
+	const raw = error instanceof Error ? error.message : String(error);
+	const code = raw.split(":", 1)[0];
+	return /^(?:[a-z]+-)*[a-z]+$/.test(code) && code.length <= 56 ? code : "operation-failed";
 }
 
 export function targetFileForKind(roots: SkillWriterRoots, targetKind: SkillTargetKind, name: string): string | null {

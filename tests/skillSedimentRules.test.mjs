@@ -54,6 +54,15 @@ test("evaluateAutoTriggerGate enforces doubling watermark after first pass", () 
 	assert.equal(rules.evaluateAutoTriggerGate(baseGateInput({ lastAnalyzedToolCalls: 5, totalToolCalls: 13, minToolCalls: 8 })).allow, true);
 });
 
+test("evaluateAutoTriggerGate uses cumulative calls only for progress across compaction", () => {
+	const afterCompaction = { lastAnalyzedToolCalls: 16, totalToolCalls: 16, cumulativeToolCalls: 32 };
+	assert.equal(rules.evaluateAutoTriggerGate(baseGateInput(afterCompaction)).allow, true);
+	assert.equal(rules.evaluateAutoTriggerGate(baseGateInput({ ...afterCompaction, cumulativeToolCalls: 31 })).reason, "below-watermark");
+	assert.equal(rules.evaluateAutoTriggerGate(baseGateInput({ ...afterCompaction, totalToolCalls: 7 })).reason, "below-tool-threshold");
+	assert.equal(rules.evaluateAutoTriggerGate(baseGateInput({ ...afterCompaction, distinctToolNames: 1 })).reason, "below-tool-diversity");
+	assert.equal(rules.evaluateAutoTriggerGate(baseGateInput({ ...afterCompaction, lastRole: undefined })).reason, "not-assistant-end");
+});
+
 test("cooldown backoff follows [1, 3, 7, 14, 30] days and caps at 30 days", () => {
 	const day = 24 * 60 * 60_000;
 	const now = 10_000;

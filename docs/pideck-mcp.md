@@ -21,7 +21,7 @@ ACP 调用（默认关）只作用于 `backend=acp` 的会话，且只能引用�
    - 勾选“允许创建/编辑/删除定时任务、立即运行与中止” → 注册 `automation_task_create` / `automation_task_update` / `automation_task_delete` / `automation_task_run_now` / `automation_run_abort`（立即运行会真实启动会话并消耗模型额度）；
    - 勾选“允许新增/删除本机收藏（含任意文本）” → 注册 `favorites_add` / `favorites_remove`（收藏列表 `favorites_list` / `favorites_get` 始终可用）；
    - 勾选“允许通过 MCP 新建并驱动 ACP 会话” → 注册 `acp_tools_list` / `sessions_create` / `sessions_send` / `sessions_wait` / `sessions_messages` / `sessions_stop`（只会启动你在设置里登记的 ACP CLI，不能传任意命令；需要同时在 PiDeck 设置里开启 ACP 后端）。
-   - 勾选“允许读取并提议技能沉淀提案” → 注册 `skill_sediment_list` / `skill_sediment_propose`（只读元数据且不含磁盘路径；提议仅写入待审提案队列，绝不直接写入技能文件，仍需在 PiDeck 桌面端审批保存）。
+   - 勾选“允许读取并提议技能沉淀提案” → 注册 `skill_sediment_list` / `skill_sediment_propose`。列表只含元数据，含路径分隔符或命中敏感扫描的描述会被隐藏。提议工具声明为非幂等，请避免自动重试。显式项目请求必须提供有效且获授权的项目 ID。附件超限、格式无效或目标为 SSH 且携带附件时整包拒绝。创建提案后仍需在 PiDeck 桌面端审批保存。
 4. 接入 pi：点击“添加到当前 pi 配置（禁用）”。仅新增 `pideck` 条目，保留其他服务和配置；已存在本地或继承的同名条目时不覆盖。随后界面会直接落到该条目页：在「连接与认证」里点「启用」（与下方「启用」开关等价），由 **pi 原生 MCP 客户端**建立连接；新建或重启会话后生效。
 5. 接入其他客户端：点击“复制连接配置”，按客户端要求填写 **Streamable HTTP URL** 和 `Authorization` 请求头。`enabled`、`exposure` 是 pi 配置项，其他客户端可能不接受它们。
 

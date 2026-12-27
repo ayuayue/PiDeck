@@ -24,7 +24,8 @@ function extractChatMessageTextAndTools(message: ChatMessage): { text: string; t
 	const rec = message as unknown as Record<string, unknown>;
 	const parts: string[] = [];
 	const tools: string[] = [];
-	if (typeof message.textWithoutThinking === "string" && message.textWithoutThinking.trim()) {
+	// 空字符串表示剔除思考内容后没有可见正文，不能回退到包含思考的原文。
+	if (typeof message.textWithoutThinking === "string") {
 		parts.push(message.textWithoutThinking.trim());
 	} else if (typeof message.text === "string" && message.text.trim()) {
 		parts.push(message.text.trim());
@@ -55,7 +56,7 @@ function extractChatMessageTextAndTools(message: ChatMessage): { text: string; t
 }
 
 /** 将 RemoteSessionHistoryReader 返回的 ChatMessage 数组转换为统一的会话转录快照。 */
-export function buildTranscriptFromChatMessages(messages: readonly ChatMessage[]): SessionTranscriptSnapshot {
+export function buildTranscriptFromChatMessages(messages: readonly ChatMessage[], anchor?: string): SessionTranscriptSnapshot {
 	const extracted: TranscriptMessage[] = [];
 	const distinct = new Set<string>();
 	let totalToolCalls = 0;
@@ -66,14 +67,15 @@ export function buildTranscriptFromChatMessages(messages: readonly ChatMessage[]
 		if (message.role !== "user" && message.role !== "assistant") {
 			const metaTool = typeof message.meta?.toolName === "string" ? message.meta.toolName.trim() : "";
 			if (metaTool) {
+				lastRole = undefined;
 				totalToolCalls += 1;
 				distinct.add(metaTool);
 			}
 			continue;
 		}
 		const { text, tools } = extractChatMessageTextAndTools(message);
+		lastRole = text ? message.role : undefined;
 		if (!text && tools.length === 0) continue;
-		lastRole = message.role;
 		if (message.role === "assistant" && typeof message.stopReason === "string") {
 			lastAssistantStopReason = message.stopReason;
 		}
@@ -81,7 +83,8 @@ export function buildTranscriptFromChatMessages(messages: readonly ChatMessage[]
 		for (const tool of tools) distinct.add(tool);
 		extracted.push({ messageId: message.id, role: message.role, content: text, ...(tools.length > 0 ? { toolCalls: tools } : {}) });
 	}
-	const bounded = extracted.length > SEDIMENT_MAX_MESSAGES ? extracted.slice(extracted.length - SEDIMENT_MAX_MESSAGES) : extracted;
+	const end = anchor ? extracted.findIndex((message) => message.messageId === anchor) + 1 : extracted.length;
+	const bounded = extracted.slice(Math.max(0, end - SEDIMENT_MAX_MESSAGES), end);
 	return { messages: bounded, totalToolCalls, distinctToolNames: distinct.size, lastRole, lastAssistantStopReason };
 }
 
@@ -141,7 +144,7 @@ export async function listRemoteExistingSkills(input: { backend: RemotePiResourc
 						path: canonical,
 						content: file.content,
 						version: file.version,
-						managed: input.registry.some((entry) => matchesRemoteSkill(entry, input.hostId, input.projectId, item.scope, canonical)),
+						managed: input.registry.some((entry) => matchesRemoteSkill(entry, input.hostId, input.projectId, item.scope, canonical) && entry.name === name && entry.contentHash === computeSha256(file.content)),
 					});
 				}
 			}
@@ -200,14 +203,14 @@ export async function writeRemoteSedimentSkill(req: {
 				ref,
 				content: normalized,
 			});
-			if (!isRemoteFileResult(res)) return { ok: false, code: "post-write-verify-failed" };
+			if (!isRemoteFileResult(res) || res.path !== ref.path || res.root !== ref.root || res.content !== normalized) return { ok: false, code: "post-write-verify-failed" };
 			return { ok: true, path: canonicalPath, scope, contentHash: computeSha256(normalized) };
 		} catch (error) {
 			return { ok: false, code: mapRemoteError("create", error) };
 		}
 	}
 
-	const managed = req.registry.some((entry) => matchesRemoteSkill(entry, req.hostId, req.projectId, scope, canonicalPath));
+	const managed = req.registry.find((entry) => matchesRemoteSkill(entry, req.hostId, req.projectId, scope, canonicalPath) && entry.name === req.name && entry.targetKind === req.targetKind);
 	if (!managed && !req.confirmUnmanagedOverwrite) return { ok: false, code: "unmanaged-skill-protected" };
 
 	let remoteVersion: string;
@@ -222,6 +225,7 @@ export async function writeRemoteSedimentSkill(req: {
 		if (!req.expectedBaseHash || computeSha256(current.content) !== req.expectedBaseHash) {
 			return { ok: false, code: "base-content-changed" };
 		}
+		if (managed?.contentHash !== req.expectedBaseHash && !req.confirmUnmanagedOverwrite) return { ok: false, code: "unmanaged-skill-protected" };
 		remoteVersion = current.version;
 	} catch (error) {
 		const code = error instanceof Error ? error.message : "";
@@ -237,7 +241,7 @@ export async function writeRemoteSedimentSkill(req: {
 			content: normalized,
 			expectedVersion: remoteVersion,
 		});
-		if (!isRemoteFileResult(res)) return { ok: false, code: "post-write-verify-failed" };
+		if (!isRemoteFileResult(res) || res.path !== ref.path || res.root !== ref.root || res.content !== normalized) return { ok: false, code: "post-write-verify-failed" };
 		return { ok: true, path: canonicalPath, scope, contentHash: computeSha256(normalized) };
 	} catch (error) {
 		return { ok: false, code: mapRemoteError("update", error) };

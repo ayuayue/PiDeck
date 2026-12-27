@@ -6,7 +6,7 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { archiveManagedSkill, restoreManagedSkill } = loadTsCommonJs("src/main/skillSediment/skillArchive.ts");
-const { detectMentionedManagedSkills } = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
+const { detectMentionedManagedSkills, computeSha256 } = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
 
 function makeEnv(t) {
 	const base = mkdtempSync(join(tmpdir(), "pideck-sediment-archive-"));
@@ -29,7 +29,7 @@ test("archiveManagedSkill moves skill to archive and restoreManagedSkill brings 
 	writeFileSync(skillFile, md, "utf8");
 	writeFileSync(join(skillDir, "references", "checklist.md"), "- ok\n", "utf8");
 
-	const entry = { id: "m1", name: "deploy-check", path: skillFile, scope: "project", targetKind: "project-agents", contentHash: "a".repeat(64), createdAt: 1, updatedAt: 1 };
+	const entry = { id: "m1", name: "deploy-check", path: skillFile, scope: "project", targetKind: "project-agents", contentHash: computeSha256(md), createdAt: 1, updatedAt: 1 };
 	let invalidated = 0;
 
 	const remoteBlocked = await archiveManagedSkill({ entry: { ...entry, hostId: "h1" }, roots: env, archiveRoot: env.archiveRoot });
@@ -76,6 +76,46 @@ test("existing archive contents are never removed when a destination already exi
 	assert.equal(readFileSync(join(archived, "SKILL.md"), "utf8"), "original");
 	assert.equal(readFileSync(path, "utf8"), "new");
 });
+
+for (const mode of ["normal", "extra", "corrupt"])
+	test("cross-volume archive only removes verified originals · " + mode, async (t) => {
+		const roots = makeEnv(t),
+			name = "deploy-check";
+		const dir = join(roots.projectRoot, ".agents", "skills", name);
+		mkdirSync(dir, { recursive: true });
+		const path = join(dir, "SKILL.md");
+		const md = "---\nname: deploy-check\ndescription: run checks\n---\n# deploy-check\n";
+		writeFileSync(path, md);
+		writeFileSync(join(dir, "extra.md"), "original");
+		const fs = await import("node:fs/promises");
+		const { archiveManagedSkill: archive } = loadTsCommonJs("src/main/skillSediment/skillArchive.ts", {
+			stubs: {
+				"node:fs/promises": {
+					...fs,
+					rename: async (from, to) => {
+						if (from.endsWith(name) && to.endsWith(name)) throw Object.assign(Error("across drives"), { code: "EXDEV" });
+						await fs.rename(from, to);
+					},
+					cp: async (from, to, opts) => {
+						await fs.cp(from, to, opts);
+						if (mode === "extra") writeFileSync(join(from, "user-note.md"), "user");
+						if (mode === "corrupt") writeFileSync(join(to, "extra.md"), "wrong");
+					},
+				},
+			},
+		});
+		const result = await archive({ entry: { id: "test", name, path, targetKind: "project-agents", scope: "project", contentHash: computeSha256(md) }, archiveRoot: roots.archiveRoot, roots });
+		if (mode === "normal") {
+			assert.ok(result.ok);
+			assert.ok(!existsSync(dir));
+			assert.equal(readFileSync(join(result.archivePath, "extra.md"), "utf8"), "original");
+			return;
+		}
+		assert.equal(result.ok, false);
+		assert.equal(readFileSync(path, "utf8"), md);
+		assert.equal(readFileSync(join(dir, "extra.md"), "utf8"), "original");
+		if (mode === "extra") assert.equal(readFileSync(join(dir, "user-note.md"), "utf8"), "user");
+	});
 
 test("detectMentionedManagedSkills matches slash and path references and skips archived entries", () => {
 	const entries = [

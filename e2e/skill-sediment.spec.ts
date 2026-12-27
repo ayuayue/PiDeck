@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./mock-pi-fixture";
@@ -182,6 +182,7 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 					id: "prop-create-2",
 					action: "create",
 					status: "pending-brief",
+					discovery: { version: "dismiss-only", messageCount: 2 },
 					confidence: "medium",
 					scope: "project",
 					suggestedTargetKind: "project-agents",
@@ -247,6 +248,10 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	expect(readFileSync(externalRef, "utf8")).toBe("External checklist");
 	expect(readFileSync(skillFile, "utf8")).toBe(BASE_SKILL_CONTENT);
 	await capture(window, "04-conflict");
+	await expect(dialog.getByTestId("skill-sediment-approve-btn")).toBeDisabled();
+	await dialog.getByRole("button", { name: "刷新差异" }).click();
+	await expect(dialog.getByTestId("skill-sediment-diff-view")).toBeVisible();
+	await expect(dialog.getByText(/将覆盖同名附件/)).toBeVisible();
 	await dialog.getByRole("button", { name: "取消", exact: true }).click();
 	await strip.getByRole("button", { name: "查看预览" }).click();
 	await expect(dialog.getByTestId("skill-sediment-diff-view")).toBeVisible();
@@ -263,6 +268,7 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	const settings = await openSettings(window);
 	await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
 	await expect(settings.getByText("second-skill")).toBeVisible({ timeout: 10_000 });
+	await expect(settings.getByRole("button", { name: "从长期记忆聚类提炼" })).toHaveAccessibleDescription(/全局、本机和所有项目.*分析模型/);
 	await capture(window, "05-inbox");
 	await settings.locator("article", { hasText: "second-skill" }).getByRole("button", { name: "忽略" }).click();
 	const resetBtn = settings.getByRole("button", { name: "重置冷却" });
@@ -338,16 +344,135 @@ test.describe("readable skill review", () => {
 		draft: { name, description, markdown, references: refs, approvalHash: approvalHash(markdown, refs) },
 	};
 	test.use({ seedSkillSediment: { proposals: [proposal] } });
+
+	async function openReview(page: Page) {
+		await expect(page.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
+		const settings = await openSettings(page);
+		await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
+		await settings.locator("article", { hasText: name }).getByRole("button", { name: "查看预览" }).click();
+		return page.getByTestId("skill-sediment-preview-dialog");
+	}
+
+	test.describe("unavailable original project", () => {
+		test.use({ seedSkillSediment: { proposals: [{ ...proposal, projectId: "missing-project" }] } });
+		test("orphaned create keeps its original project location and cannot be approved", async ({ window }) => {
+			const dialog = await openReview(window);
+			await expect(dialog.getByRole("alert")).toContainText("原项目不可用");
+			await expect(dialog.locator("#skill-sediment-target")).toHaveText(/项目.*\.agents\/skills/);
+			await expect(dialog.locator("#skill-sediment-target")).toBeDisabled();
+			await expect(dialog.getByTestId("skill-sediment-approve-btn")).toBeDisabled();
+			await capture(window, "10-orphan");
+		});
+	});
+
+	test.describe("update conflict", () => {
+		const suggested = markdown.replace("在项目根目录运行 npm run typecheck。", "运行发布检查。");
+		const update = { ...proposal, action: "update", sourceKind: "mcp", targetSkill: name, draft: { ...proposal.draft, markdown: suggested, approvalHash: approvalHash(suggested, refs) } };
+		test.use({ seedSkillSediment: { proposals: [update] } });
+		test("refresh compares with the latest file, keeps edits and unchecked attachments and requires fresh consent", async ({ window }) => {
+			const dir = join(seedProject.path, ".agents", "skills", name);
+			const file = join(dir, "SKILL.md");
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(file, markdown);
+			const dialog = await openReview(window);
+			const approve = dialog.getByTestId("skill-sediment-approve-btn");
+			const attachment = dialog.getByRole("checkbox", { name: "checklist.md" });
+			const consent = dialog.getByRole("checkbox", { name: /确认覆盖/ });
+			await dialog.getByRole("button", { name: "编辑正文" }).click();
+			const edited = suggested + "\n手工补充的验收条件\n";
+			await dialog.getByTestId("skill-sediment-markdown-input").fill(edited);
+			await attachment.uncheck();
+			await approve.click();
+			await expect(consent).not.toBeChecked();
+			await consent.check();
+			const external = markdown + "\n外部编辑器的修改\n";
+			writeFileSync(file, external);
+			await approve.click();
+			await expect(dialog.getByRole("alert")).toContainText("正文或附件已变更");
+			await expect(approve).toBeDisabled();
+			await capture(window, "11-edit-conflict");
+			await dialog.getByRole("button", { name: "刷新差异" }).click();
+			const diff = dialog.getByTestId("skill-sediment-diff-view");
+			await expect(diff.getByText("外部编辑器的修改")).toBeVisible();
+			await expect(diff.getByText("手工补充的验收条件")).toBeVisible();
+			await expect(attachment).not.toBeChecked();
+			await expect(consent).not.toBeChecked();
+			await expect(approve).toBeDisabled();
+			expect(readFileSync(file, "utf8")).toBe(external);
+			await capture(window, "12-refreshed");
+			await consent.check();
+			await approve.click();
+			await expect(dialog.getByText("已保存技能「release-check」")).toBeVisible();
+			expect(readFileSync(file, "utf8")).toBe(edited);
+			expect(existsSync(join(dir, "references", "checklist.md"))).toBe(false);
+		});
+	});
+
+	test.describe("managed directory identity", () => {
+		const path = join(seedProject.path, ".agents", "skills", name, "SKILL.md");
+		const record = { id: "managed-release", name, path, scope: "project", targetKind: "project-agents", projectId: seedProject.id, contentHash: sha256(markdown), createdAt: now - 4000, updatedAt: now - 4000 };
+		const update = { ...proposal, action: "update", targetSkill: name, sourceKind: "mcp" };
+		test.use({ seedSkillSediment: { proposals: [update], registry: [record] } });
+		test("a handwritten replacement needs new consent and stays outside archive operations", async ({ window }) => {
+			const dir = join(seedProject.path, ".agents", "skills", name);
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(path, markdown);
+			renameSync(dir, join(seedProject.path, "previous-bundle"));
+			mkdirSync(dir);
+			const outside = markdown.replace("每次提交发布候选版本前执行。", "用户新建的独立手写版本。");
+			writeFileSync(path, outside);
+			const notes = join(dir, "notes.md");
+			writeFileSync(notes, "独立笔记");
+			const dialog = await openReview(window);
+			const approve = dialog.getByTestId("skill-sediment-approve-btn");
+			await approve.click();
+			await expect(dialog.getByRole("checkbox", { name: /确认覆盖/ })).not.toBeChecked();
+			await expect(approve).toBeDisabled();
+			expect(readFileSync(path, "utf8")).toBe(outside);
+			await capture(window, "14-handwritten");
+			await dialog.getByRole("button", { name: "取消", exact: true }).click();
+			await window.getByRole("button", { name: /已沉淀的受管技能/ }).click();
+			const row = window.getByTestId("skill-sediment-managed-release-check");
+			await row.getByRole("button", { name: "归档" }).click();
+			await expect(window.getByText(/技能与受管记录不符/).first()).toBeVisible();
+			expect(readFileSync(path, "utf8")).toBe(outside);
+			expect(readFileSync(notes, "utf8")).toBe("独立笔记");
+			await capture(window, "15-archive-guard");
+			renameSync(dir, join(seedProject.path, "handwritten-preserved"));
+		});
+		test("cross-root duplicate stops restoration and can be resolved without losing the old archive", async ({ window }) => {
+			mkdirSync(join(seedProject.path, ".agents", "skills", name), { recursive: true });
+			writeFileSync(path, markdown);
+			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
+			const settings = await openSettings(window);
+			await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
+			await settings.getByRole("button", { name: /已沉淀的受管技能/ }).click();
+			const row = settings.getByTestId("skill-sediment-managed-release-check");
+			await row.getByRole("button", { name: "归档" }).click();
+			await expect(row.getByText("已归档")).toBeVisible();
+			const other = join(seedProject.path, ".pi", "skills", name);
+			mkdirSync(other, { recursive: true });
+			const outside = markdown + "\n外部修改\n";
+			writeFileSync(join(other, "SKILL.md"), outside);
+			await row.getByRole("button", { name: "恢复" }).click();
+			await expect(window.getByText(/已有同名技能/).first()).toBeVisible();
+			await expect(row.getByText("已归档")).toBeVisible();
+			expect(existsSync(path)).toBe(false);
+			await capture(window, "16-restore-guard");
+			const kept = join(seedProject.path, "pi-preserved");
+			renameSync(other, kept);
+			await row.getByRole("button", { name: "恢复" }).click();
+			await expect(row.getByText("启用中")).toBeVisible();
+			expect(readFileSync(path, "utf8")).toBe(markdown);
+			expect(readFileSync(join(kept, "SKILL.md"), "utf8")).toBe(outside);
+		});
+	});
 	test("create preview adapts to narrow windows, preserves edits and keeps unchecked files off disk", async ({ app, window }) => {
 		test.setTimeout(90000);
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
 		const main = await app.browserWindow(window);
 		await main.evaluate((win) => win.setContentSize(1440, 900));
-		const settings = await openSettings(window);
-		await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
-		const card = settings.locator("article", { hasText: name });
-		await card.getByRole("button", { name: "查看预览" }).click();
-		const dialog = window.getByTestId("skill-sediment-preview-dialog");
+		const dialog = await openReview(window);
 		await expect(dialog.getByTestId("skill-sediment-document")).toContainText("执行步骤");
 		await expectReviewLayout(window);
 		await capture(window, "07-create");
@@ -369,18 +494,40 @@ test.describe("readable skill review", () => {
 		await dialog.getByTestId("skill-sediment-workspace").evaluate((el) => (el.scrollTop = 0));
 		await expect(dialog.getByTestId("skill-sediment-document")).toBeInViewport();
 		await capture(window, "09-narrow");
+		const renamed = "renamed-workflow";
+		const field = dialog.locator("#skill-sediment-name");
+		await field.fill(renamed);
+		await expect(dialog.getByTestId("skill-sediment-document")).not.toContainText(name);
 		await dialog.getByRole("button", { name: "编辑正文" }).click();
 		const text = dialog.getByTestId("skill-sediment-markdown-input");
-		await text.fill(markdown + "\n手动补充验证步骤。\n");
+		const renamedMarkdown = markdown.replaceAll(name, renamed);
+		await expect(text).toHaveValue(renamedMarkdown);
+		await text.fill(renamedMarkdown.replace(`# ${renamed}`, "# 自定义标题"));
+		await field.fill("another-workflow");
+		await expect(text).toHaveValue(/name: another-workflow[\s\S]*# 自定义标题/);
+		await field.fill(renamed);
+		await text.fill(renamedMarkdown + "\n手动补充验证步骤。\n");
 		await dialog.locator("section").getByRole("button", { name: "预览", exact: true }).click();
 		await expect(dialog.getByTestId("skill-sediment-document")).toContainText("手动补充验证步骤。");
 		await dialog.getByRole("checkbox", { name: "checklist.md" }).click();
 		await dialog.locator("#skill-sediment-target").click();
+		await window.getByRole("option", { name: /全局.*仅 pi/ }).click();
+		const target = dialog.getByTestId("skill-sediment-final-target");
+		await expect(target).toContainText(/全局.*~\/\.pi\/agent\/skills\/renamed-workflow\/SKILL\.md/);
+		await dialog.locator("#skill-sediment-target").click();
 		await window.getByRole("option", { name: /项目.*仅 pi/ }).click();
+		await main.evaluate((win) => win.setContentSize(470, 518));
+		await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThan(500);
+		await dialog.getByTestId("skill-sediment-workspace").evaluate((el) => (el.scrollTop = 0));
+		await expect(dialog.locator("#skill-sediment-target")).not.toBeInViewport();
+		await expect(target).toContainText(/项目.*\.pi\/skills\/renamed-workflow\/SKILL\.md/);
+		await expect(target).toBeInViewport({ ratio: 1 });
+		await expect(dialog.getByTestId("skill-sediment-approve-btn")).toBeInViewport({ ratio: 1 });
+		await capture(window, "13-narrow-target");
 		await dialog.getByTestId("skill-sediment-approve-btn").click();
-		await expect(dialog.getByText("已保存技能「release-check」")).toBeVisible();
-		const dir = join(seedProject.path, ".pi", "skills", name);
-		expect(readFileSync(join(dir, "SKILL.md"), "utf8")).toContain("手动补充验证步骤。");
+		await expect(dialog.getByText("已保存技能「renamed-workflow」")).toBeVisible();
+		const dir = join(seedProject.path, ".pi", "skills", renamed);
+		expect(readFileSync(join(dir, "SKILL.md"), "utf8")).toBe(renamedMarkdown + "\n手动补充验证步骤。\n");
 		expect(existsSync(join(dir, "references", "checklist.md"))).toBe(false);
 	});
 });
