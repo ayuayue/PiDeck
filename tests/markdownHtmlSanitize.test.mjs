@@ -96,5 +96,7 @@ test("会话/文件预览都接上统一净化序列（源码契约）", () => {
 	// 只挂 raw 不挂 sanitize 就是 #397 的原始写法，禁止回退
 	assert.doesNotMatch(stream, /\[\s*defaultRehypePlugins\.raw\s*\]/);
 	const preview = readFileSync("src/renderer/src/components/app/FileDiffViewer.tsx", "utf8");
-	assert.match(preview, /\.\.\.UNTRUSTED_MARKDOWN_REHYPE_PLUGINS/);
+	assert.match(preview, /preset="file-preview"/);
+	const presets = readFileSync("src/renderer/src/components/session/markdown/markdownPresets.ts", "utf8");
+	assert.match(presets, /FILE_PREVIEW_REHYPE_PLUGINS[^=]*=\s*\[\s*\.\.\.UNTRUSTED_MARKDOWN_REHYPE_PLUGINS/);
 });

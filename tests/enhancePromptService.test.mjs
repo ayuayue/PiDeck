@@ -11,7 +11,7 @@ import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { EnhancePromptService, MAX_ENHANCE_HOST_LINE_CHARS } = loadTsCommonJs("src/main/pi/enhance/EnhancePromptService.ts");
+const { EnhanceHostPool, EnhancePromptService, MAX_ENHANCE_HOST_LINE_CHARS, buildEnhanceHostArgs } = loadTsCommonJs("src/main/pi/enhance/EnhancePromptService.ts");
 const { DEFAULT_ENHANCE_SYSTEM_PROMPT } = loadTsCommonJs("src/shared/enhanceSystemPrompt.ts");
 
 const OK_LAUNCH = { ok: true, nodeExe: "node", helperPath: "/tmp/pi-enhance-host.mjs", sdkEntry: "/tmp/pi/dist/index.js", env: { PIDECK_PI_SDK_ENTRY: "/tmp/pi/dist/index.js" } };
@@ -31,6 +31,7 @@ function createHarness() {
 		return true;
 	};
 	child.killed = false;
+	child.pid = 10_000 + Math.floor(Math.random() * 50_000);
 	child.kill = () => {
 		child.killed = true;
 		return true;
@@ -71,7 +72,7 @@ function createService(overrides = {}) {
 		},
 		...(overrides.resolveSystemPrompt ? { resolveSystemPrompt: overrides.resolveSystemPrompt } : {}),
 		logger: overrides.logger ?? { debug: () => {}, warn: () => {}, error: () => {} },
-		timeouts: { boot: overrides.bootTimeout ?? 500, run: overrides.runTimeout ?? 5_000 },
+		timeouts: { boot: overrides.bootTimeout ?? 500, run: overrides.runTimeout ?? 5_000, ...(overrides.idleExit !== undefined ? { idleExit: overrides.idleExit } : {}) },
 	});
 	return { service, harnesses, spawnCalls, latest: () => harnesses.at(-1) };
 }
@@ -582,4 +583,209 @@ test("fatal：结算为 sdk-unavailable 并杀进程", async () => {
 	await Promise.resolve();
 	assert.deepEqual(recorder.events, [{ kind: "error", errorKind: "sdk-unavailable", message: "cannot import pi" }]);
 	assert.equal(harnesses[0].child.killed, true);
+});
+
+function createTimedService(overrides = {}) {
+	const { EnhancePromptService: TimedService } = loadTsCommonJs("src/main/pi/enhance/EnhancePromptService.ts");
+	const harnesses = [];
+	const spawnCalls = [];
+	const service = new TimedService({
+		resolveLaunch: overrides.resolveLaunch ?? (() => OK_LAUNCH),
+		spawnFn: (command, args, options) => {
+			spawnCalls.push({ command, args, options });
+			const harness = createHarness();
+			harnesses.push(harness);
+			return harness.child;
+		},
+		logger: overrides.logger ?? { debug: () => {}, warn: () => {}, error: () => {} },
+		timeouts: { boot: overrides.bootTimeout ?? 500, run: overrides.runTimeout ?? 10_000, ...(overrides.idleExit !== undefined ? { idleExit: overrides.idleExit } : {}) },
+	});
+	return { service, harnesses, spawnCalls, latest: () => harnesses.at(-1) };
+}
+
+test("空闲退出：run 结算后助手进程闲置到点被停掉，下次受理重新 spawn", async (t) => {
+	// mock.timers 必须在加载沙箱模块之前启用，这样 vm 上下文捕获到的才是假 setTimeout/clearTimeout。
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const { service, latest, spawnCalls, harnesses } = createTimedService({ idleExit: 1_000, runTimeout: 10_000 });
+	t.after(() => service.dispose());
+	const first = await acceptRun(service, latest);
+	// run 进行中不计时（tick 5s 小于 runTimeout 10s，不触发运行超时）
+	t.mock.timers.tick(5_000);
+	assert.equal(latest().child.killed, false);
+	latest().emitLine({ type: "done", id: first.result.runId, text: "ok" });
+	await new Promise((resolve) => setImmediate(resolve));
+	t.mock.timers.tick(999);
+	assert.equal(latest().child.killed, false);
+	t.mock.timers.tick(2);
+	assert.equal(latest().child.killed, true);
+	assert.equal(spawnCalls.length, 1);
+	const second = await acceptRun(service, latest);
+	assert.equal(second.result.ok, true);
+	assert.equal(spawnCalls.length, 2);
+	assert.equal(harnesses[1].child.killed, false);
+});
+
+test("空闲退出：新受理清除计时，idleExit=0 保持常驻", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const resident = createTimedService({ idleExit: 0, runTimeout: 10_000 });
+	t.after(() => resident.service.dispose());
+	const one = await acceptRun(resident.service, resident.latest);
+	resident.latest().emitLine({ type: "done", id: one.result.runId, text: "ok" });
+	await new Promise((resolve) => setImmediate(resolve));
+	t.mock.timers.tick(24 * 3_600_000);
+	assert.equal(resident.latest().child.killed, false);
+
+	const busy = createTimedService({ idleExit: 1_000, runTimeout: 10_000 });
+	t.after(() => busy.service.dispose());
+	const a = await acceptRun(busy.service, busy.latest);
+	busy.latest().emitLine({ type: "done", id: a.result.runId, text: "ok" });
+	await new Promise((resolve) => setImmediate(resolve));
+	t.mock.timers.tick(900);
+	// 新 run 在计时内到达：不得被旧计时杀掉
+	const pending = busy.service.enhance({ provider: "p", modelId: "m", userText: "again" }, createRecorder().callbacks);
+	await new Promise((resolve) => setImmediate(resolve));
+	t.mock.timers.tick(5_000);
+	const b = await pending;
+	assert.equal(b.ok, true);
+	assert.equal(busy.latest().child.killed, false);
+	assert.equal(busy.spawnCalls.length, 1);
+});
+
+test("buildEnhanceHostArgs：仅对 Node 运行时注入低内存 V8 旗标，bun 保持原样", () => {
+	assert.deepEqual(Array.from(buildEnhanceHostArgs("node", "/tmp/pi-enhance-host.mjs")), ["--optimize-for-size", "--max-semi-space-size=1", "/tmp/pi-enhance-host.mjs"]);
+	assert.deepEqual(Array.from(buildEnhanceHostArgs("D:\\nodejs\\node.exe", "D:\\PiDeck\\resources\\pi-enhance-host.mjs")), ["--optimize-for-size", "--max-semi-space-size=1", "D:\\PiDeck\\resources\\pi-enhance-host.mjs"]);
+	assert.deepEqual(Array.from(buildEnhanceHostArgs("C:\\Users\\a\\.bun\\bin\\bun.exe", "/tmp/pi-enhance-host.mjs")), ["/tmp/pi-enhance-host.mjs"]);
+	assert.deepEqual(Array.from(buildEnhanceHostArgs("bun", "/tmp/pi-enhance-host.mjs")), ["/tmp/pi-enhance-host.mjs"]);
+});
+
+function createSharedPoolHarness(overrides = {}) {
+	const harnesses = [];
+	const spawnCalls = [];
+	const pool = new EnhanceHostPool({
+		spawnFn: (command, args, options) => {
+			spawnCalls.push({ command, args, options });
+			const harness = createHarness();
+			harness.child.pid = 20_000 + harnesses.length;
+			harnesses.push(harness);
+			return harness.child;
+		},
+		bootTimeoutMs: overrides.bootTimeoutMs ?? 500,
+		idleExitMs: overrides.idleExitMs ?? 0,
+		logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+	});
+	const addLane = (laneOverrides = {}) =>
+		new EnhancePromptService({
+			pool,
+			resolveLaunch: laneOverrides.resolveLaunch ?? overrides.resolveLaunch ?? (() => OK_LAUNCH),
+			...(laneOverrides.resolveSystemPrompt ? { resolveSystemPrompt: laneOverrides.resolveSystemPrompt } : {}),
+			logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+			timeouts: { run: laneOverrides.runTimeout ?? 5_000 },
+		});
+	return { pool, harnesses, spawnCalls, addLane, latest: () => harnesses.at(-1) };
+}
+
+test("共享池：多命名空间并发共享 1 个进程，各自隔离 delta/done/cancel/systemPrompt 且同时 boot 只 spawn 一次", async (t) => {
+	const h = createSharedPoolHarness();
+	const suggest = h.addLane();
+	const enhance = h.addLane({ resolveSystemPrompt: () => "自定义增强模板" });
+	t.after(() => {
+		suggest.dispose();
+		enhance.dispose();
+	});
+
+	const r1 = createRecorder();
+	const r2 = createRecorder();
+	const p1 = suggest.enhance({ provider: "p", modelId: "m", userText: "ctx", systemPrompt: "预测模板", purpose: "suggest" }, r1.callbacks);
+	const p2 = enhance.enhance({ provider: "p", modelId: "m", userText: "草稿" }, r2.callbacks);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(h.spawnCalls.length, 1);
+	assert.deepEqual(Array.from(h.spawnCalls[0].args), ["--optimize-for-size", "--max-semi-space-size=1", OK_LAUNCH.helperPath]);
+	assert.deepEqual(Array.from(h.pool.getIdlePids()), [], "boot 中不应返回空闲 PID");
+
+	h.latest().emitLine({ type: "ready", protocolVersion: 1 });
+	const [a1, a2] = await Promise.all([p1, p2]);
+	assert.equal(a1.ok, true);
+	assert.equal(a2.ok, true);
+	assert.deepEqual(Array.from(h.pool.getIdlePids()), [], "存在活动 run 时不应返回空闲 PID");
+
+	const cmds = h.latest().commands();
+	assert.equal(cmds.find((c) => c.id === a1.runId).systemPrompt, "预测模板");
+	assert.equal(cmds.find((c) => c.id === a2.runId).systemPrompt, "自定义增强模板");
+
+	// 取消 suggest 不得打断 enhance；各自事件按 runId 隔离。
+	suggest.cancel();
+	assert.deepEqual(r1.events, [{ kind: "aborted" }]);
+	assert.deepEqual(r2.events, []);
+	h.latest().emitLine({ type: "delta", id: a1.runId, text: "过期预测" });
+	h.latest().emitLine({ type: "delta", id: a2.runId, text: "增强片段" });
+	h.latest().emitLine({ type: "done", id: a2.runId, text: "最终增强" });
+	await Promise.resolve();
+	assert.deepEqual(r1.events, [{ kind: "aborted" }]);
+	assert.deepEqual(r2.events, [
+		{ kind: "delta", text: "增强片段" },
+		{ kind: "done", text: "最终增强" },
+	]);
+	assert.deepEqual(Array.from(h.pool.getIdlePids()), [h.latest().child.pid]);
+});
+
+test("共享池：代理指纹变化时忙旧进程转 draining，不误杀同伴且完成后自退", async (t) => {
+	let proxyKey = "off";
+	const h = createSharedPoolHarness({
+		resolveLaunch: () => ({ ...OK_LAUNCH, proxyKey, env: { ...OK_LAUNCH.env, ...(proxyKey === "off" ? {} : { HTTPS_PROXY: "http://127.0.0.1:7890" }) } }),
+	});
+	const lane1 = h.addLane();
+	const lane2 = h.addLane();
+	t.after(() => {
+		lane1.dispose();
+		lane2.dispose();
+	});
+
+	const first = await acceptRun(lane1, h.latest, { provider: "deepseek", modelId: "chat", userText: "a" });
+	const worker1 = h.harnesses[0];
+	proxyKey = "on|http://127.0.0.1:7890|";
+	const second = await acceptRun(lane2, h.latest, { provider: "kimi", modelId: "k2", userText: "b" });
+	const worker2 = h.harnesses[1];
+	assert.equal(h.spawnCalls.length, 2);
+	assert.equal(worker1.child.killed, false, "忙旧进程不得被新指纹立即杀死");
+	assert.equal(second.result.ok, true);
+
+	worker1.emitLine({ type: "done", id: first.result.runId, text: "done-1" });
+	assert.deepEqual(first.recorder.events, [{ kind: "done", text: "done-1" }]);
+	assert.equal(worker1.child.killed, true, "旧进程排空后必须自动退出");
+	assert.equal(worker2.child.killed, false);
+
+	worker2.emitLine({ type: "done", id: second.result.runId, text: "done-2" });
+	assert.deepEqual(Array.from(h.pool.getIdlePids()), [worker2.child.pid]);
+});
+
+test("共享池：进程崩溃结算全部消费方并允许重拉；dispose 按 lane 引用计数收尾", async (t) => {
+	const h = createSharedPoolHarness();
+	const lane1 = h.addLane();
+	const lane2 = h.addLane();
+
+	const r1 = createRecorder();
+	const r2 = createRecorder();
+	const p1 = lane1.enhance({ provider: "p", modelId: "m", userText: "1" }, r1.callbacks);
+	const p2 = lane2.enhance({ provider: "p", modelId: "m", userText: "2" }, r2.callbacks);
+	await new Promise((resolve) => setImmediate(resolve));
+	const deadWorker = h.latest();
+	deadWorker.emitLine({ type: "ready", protocolVersion: 1 });
+	await Promise.all([p1, p2]);
+	deadWorker.emitClose(7);
+	assert.equal(r1.events.at(-1).kind, "error");
+	assert.equal(r2.events.at(-1).kind, "error");
+	assert.equal(r1.events.length, 1);
+	assert.equal(r2.events.length, 1);
+
+	const recovered = await acceptRun(lane2, h.latest, { provider: "p", modelId: "m", userText: "3" });
+	assert.equal(recovered.result.ok, true);
+	assert.equal(h.spawnCalls.length, 2);
+	const liveWorker = h.latest();
+	// 仅释放 lane1 不得杀掉 lane2 仍在用的共享进程。
+	lane1.dispose();
+	assert.equal(liveWorker.child.killed, false);
+	// 最后一个消费方释放后才杀进程。
+	lane2.dispose();
+	assert.equal(liveWorker.child.killed, true);
+	assert.deepEqual(recovered.recorder.events, [{ kind: "aborted" }]);
 });

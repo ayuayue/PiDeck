@@ -9,7 +9,7 @@ import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
 import { useStreamSelectionPreserve } from "../../../hooks/useStreamSelectionPreserve";
 import { MessageScrollerGeometryContext, usePauseSessionFollow } from "../../agents/message-scroller-context";
 import { Collapsible, CollapsibleContent } from "../../ui-shadcn/collapsible";
-import { stripMarkdown } from "../SurfaceComponents";
+import { stripMarkdownAsync } from "../../../utils/stripMarkdownAsync";
 import { favoriteMessageKey } from "../../favorites/favoriteIdentity";
 import { buildTurnDisplay, hasFoldableContent, shouldShowReplyLoading } from "../timeline/buildTurnDisplay";
 import { groupTurnProcess, lastProcessGroup } from "../timeline/groupTurnProcess";
@@ -415,8 +415,8 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 复制/收藏口径：有最终回答就只给最终回答（#601），否则回退整轮聚合。
 	const replyText = finalText || mergedText;
 	// 复制为文本需要 `stripMarkdown` 解析完整正文，只在用户点
-	// 「复制为文本」那一刻才需要。走 useLazyValue 推迟到点击时算，流式期间不再每 50ms 跑一遍。
-	const resolvePlainText = useLazyValue(() => (replyText ? stripMarkdown(replyText) : ""), [replyText]);
+	// 「复制为文本」那一刻才按需加载并解析，避免 remark-parse/unified 进首屏。
+	const resolvePlainText = useLazyValue(() => (replyText ? stripMarkdownAsync(replyText) : ""), [replyText]);
 	// 收藏身份与右键菜单同源（会话 + 消息 id）：星标显示实心即表示这条回复已在收藏里，再点即取消。
 	const replyMessageId = editableMessage?.message.id ?? null;
 	const replyFavoriteKey = replyMessageId ? favoriteMessageKey(props.sessionId ?? null, replyMessageId) : null;

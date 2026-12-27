@@ -75,7 +75,7 @@ import { isMainWindowFocused } from "./notifications/alertFocusGate";
 import { resolveNotificationLogoUri } from "./notifications/notificationToast";
 import { notifyAutomationRunFinished } from "./notifications/automationToast";
 import { createNotificationActivation, type AgentToastDeps } from "./notifications/agentToast";
-import { configureWindowsToastHost, stopSystemToastHost } from "./notifications/systemToastHost";
+import { configureWindowsToastHost, getSystemToastHostIdlePid, stopSystemToastHost } from "./notifications/systemToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
@@ -4343,7 +4343,10 @@ app
 		);
 		idleAgentReleaser.start();
 		if (["win32", "linux", "darwin"].includes(process.platform)) {
-			const stopTrim = startIdleMemoryTrim({ listAgentStatuses: () => compositeAgentGateway?.list().map((tab) => tab.status) });
+			const stopTrim = startIdleMemoryTrim({
+				listAgentStatuses: () => compositeAgentGateway?.list().map((tab) => tab.status),
+				listExtraPids: () => [getSystemToastHostIdlePid(), ...createCompletionHelperService.getIdlePids()],
+			});
 			quitCleanup.register("background-memory-trim", stopTrim);
 		}
 		quitCleanup.register("idle-agent-releaser", () => idleAgentReleaser?.stop());

@@ -214,6 +214,30 @@ test("Windows 只挑工作集大于 64MiB 的 Browser/Tab/GPU", () => {
 	dispose();
 });
 
+test("Windows 额外合并 listExtraPids 中的合法 PID 并吞掉枚举异常；Unix 忽略它", () => {
+	const win = makeHarness({ platform: "win32", pid: 900 });
+	let extra = [undefined, 0, -5, 1.5, 5555, 6666];
+	const disposeWin = win.start({ listExtraPids: () => extra });
+	win.setMetrics([{ pid: 3, type: "Tab", memory: { workingSetSize: 200 * 1024 } }]);
+	assert.deepEqual(pidsProbe(win)(), [3, 5555, 6666]);
+
+	const broken = makeHarness({ platform: "win32", pid: 900 });
+	const disposeBroken = broken.start({
+		listExtraPids: () => {
+			throw new Error("boom");
+		},
+	});
+	broken.setMetrics([{ pid: 4, type: "GPU", memory: { workingSetSize: 200 * 1024 } }]);
+	assert.deepEqual(pidsProbe(broken)(), [4]);
+	disposeWin();
+	disposeBroken();
+
+	const linux = makeHarness({ platform: "linux", pid: 777 });
+	const disposeLinux = linux.start({ listExtraPids: () => [5555] });
+	assert.deepEqual(pidsProbe(linux)(), [777]);
+	disposeLinux();
+});
+
 test("Unix 只回收主进程 pid，不读 app metrics", () => {
 	for (const platform of ["linux", "darwin"]) {
 		const harness = makeHarness({ platform, pid: 777 });

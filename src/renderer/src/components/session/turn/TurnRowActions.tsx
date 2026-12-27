@@ -16,8 +16,8 @@ export type TurnRowActionsProps = {
 	 */
 	replyText: string;
 	containsImageGen: boolean;
-	/** 惰性求值的纯文本（只在点「复制为文本」时解析 Markdown）。 */
-	resolvePlainText: () => string;
+	/** 惰性求值的纯文本（只在点「复制为文本」时按需加载并解析 Markdown）。 */
+	resolvePlainText: () => string | Promise<string>;
 	/** 复制为图片的截取目标（整轮 `<article>`）。 */
 	targetRef: RefObject<HTMLElement | null>;
 	replyFavorited: boolean;

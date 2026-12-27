@@ -6,7 +6,8 @@ import type { ComponentProps, ReactNode, Ref, RefObject } from "react";
 import type { ChatMessage, ImageContent } from "../../../../shared/types";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import { Button } from "../ui-shadcn/button";
-import { DiagnosticMessageCard, EmptyState, MultiSelectModal, TurnRow, UserBubble, stripMarkdown } from "./SurfaceParts";
+import { DiagnosticMessageCard, EmptyState, MultiSelectModal, TurnRow, UserBubble } from "./SurfaceParts";
+import { stripMarkdownAsync } from "../../utils/stripMarkdownAsync";
 import { getMultiSelectImageCaptureIds, groupToolMessages, groupToolMessagesCached, reconcileRuns, type RenderMessage } from "../app/AppUtils";
 import { liveThinkingIdBySessionIdAtomFamily, sessionMessageCacheBySessionIdAtomFamily, sessionMessageLoadStateAtom, sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionSendStateByIdAtom, type PendingHistoryMutation } from "../../atoms";
 import { copySelectedMessagesAsPng } from "../../utils/exportImageCopy";
@@ -549,16 +550,18 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		const separator = "\n\n---\n\n";
 		const content =
 			kind === "text"
-				? selected
-						.map((message) => {
-							// 多选复制也走与气泡/单条复制相同的展示折叠，不能让模型上下文 XML 漏出。
-							let text = replaceExpandedRefBlocksWithLabels(message.text);
-							text = text.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, "");
-							text = text.replace(/<thinking>[\s\S]*?<\/thinking>/g, "");
-							text = text.replace(/<skill\s+name="[^"]*"[^>]*>[\s\S]*?<\/skill>/gi, "");
-							return stripMarkdown(text);
-						})
-						.join(separator)
+				? (
+						await Promise.all(
+							selected.map(async (message) => {
+								// 多选复制也走与气泡/单条复制相同的展示折叠，不能让模型上下文 XML 漏出。
+								let text = replaceExpandedRefBlocksWithLabels(message.text);
+								text = text.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, "");
+								text = text.replace(/<thinking>[\s\S]*?<\/thinking>/g, "");
+								text = text.replace(/<skill\s+name="[^"]*"[^>]*>[\s\S]*?<\/skill>/gi, "");
+								return stripMarkdownAsync(text);
+							}),
+						)
+					).join(separator)
 				: selected.map((message) => replaceExpandedRefBlocksWithLabels(message.text)).join(separator);
 
 		await navigator.clipboard.writeText(content);

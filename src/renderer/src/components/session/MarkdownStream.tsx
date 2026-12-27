@@ -10,7 +10,7 @@ import { Component, lazy, Suspense, type ReactNode } from "react";
 import type { MarkdownStreamProps } from "./MarkdownStreamImpl";
 
 export { STREAM_LIGHT_MAX_CHARS } from "./markdownStreamPolicy";
-export type { MarkdownStreamProps } from "./MarkdownStreamImpl";
+export type { MarkdownStreamPreset, MarkdownStreamProps } from "./MarkdownStreamImpl";
 
 // Chunk 读取失败在 Electron/杀软环境下偶发；lazy 会缓存 rejected promise，
 // 因此局部兜底为纯文本，绝不让异常冒泡到根 AppErrorBoundary（会整页重载丢草稿）。

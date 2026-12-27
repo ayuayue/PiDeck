@@ -20,7 +20,7 @@ import { BulkSelectionBar } from "../common/BulkSelectionBar";
 import { RemovalList, RemovalRow } from "../removal/RemovalList";
 import { Drawer } from "../motion/drawer";
 import { MarkdownStream } from "../session/MarkdownStream";
-import { stripMarkdown } from "../session/SurfaceParts";
+import { stripMarkdown } from "../../utils/markdownPlainText";
 import { Badge } from "../ui-shadcn/badge";
 import { Button } from "../ui-shadcn/button";
 import { Checkbox } from "../ui-shadcn/checkbox";

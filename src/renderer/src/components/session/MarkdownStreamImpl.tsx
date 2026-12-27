@@ -1,7 +1,8 @@
 import { Fragment, startTransition, memo, useEffect, useMemo, useRef, useState } from "react";
+import "katex/dist/katex.min.css";
 import { flushSync } from "react-dom";
 import { Streamdown, defaultRemarkPlugins, type Components } from "streamdown";
-import { code, createCodePlugin } from "@streamdown/code";
+import { boundedCodePlugin, createBoundedCodePlugin } from "./markdown/boundedCodePlugin";
 import { mermaid } from "@streamdown/mermaid";
 import { createMathPlugin } from "@streamdown/math";
 import { MarkdownLink, remarkLinkifyPaths } from "./MarkdownLink";
@@ -27,6 +28,8 @@ import { PI_TUI_SHIKI_THEMES } from "./markdown/piTuiShikiThemes";
 import { IncrementalMarkdownFrontier, splitAnswerSections, splitMarkdownChunks } from "./markdown/incrementalMarkdown";
 import { createStreamFadeTracker, type StreamFadeTracker } from "./markdown/streamFadePlugin";
 import { stabilizeStreamingMarkdownTail } from "./markdown/streamingMarkdownTail";
+import { resolveMarkdownPresetPlugins, type MarkdownStreamPreset } from "./markdown/markdownPresets";
+export type { MarkdownStreamPreset } from "./markdown/markdownPresets";
 
 /**
  * 数学公式插件（KaTeX）。@streamdown/math 默认 singleDollarTextMath: false，
@@ -45,7 +48,7 @@ const mathPlugin = createMathPlugin({ singleDollarTextMath: true });
  * 高亮只能整块换主题（色板见 markdown/piTuiShikiThemes.ts）。其他配色继续用 @streamdown/code
  * 的内置 `code`，保证未选 tui 配色时零变化。
  */
-const piTuiCodePlugin = createCodePlugin({ themes: PI_TUI_SHIKI_THEMES });
+const piTuiCodePlugin = createBoundedCodePlugin({ themes: PI_TUI_SHIKI_THEMES });
 
 // 流式精简插件集合：必须是模块级稳定引用（不能每帧内联 []）——
 // pipe 的 useMemo 依赖 resolvedRemarkPlugins，内联新数组会让 pipe 每帧重建，
@@ -272,6 +275,8 @@ export type MarkdownStreamProps = {
 	/** 静态 Markdown 场景（FileDiffViewer/ScratchPad）可覆盖默认插件 */
 	remarkPlugins?: Parameters<typeof Streamdown>[0]["remarkPlugins"];
 	rehypePlugins?: Parameters<typeof Streamdown>[0]["rehypePlugins"];
+	/** 预设插件集合（实现位于 lazy chunk 内，避免静态面板把 vendor-markdown 拉进首屏）。 */
+	preset?: MarkdownStreamPreset;
 	urlTransform?: (url: string) => string;
 	components?: Parameters<typeof Streamdown>[0]["components"];
 	/** 是否禁用图表/代码高亮等重型渲染（静态小场景如更新日志可关以省内存） */
@@ -374,9 +379,10 @@ export const MarkdownStream = memo(function MarkdownStream(props: MarkdownStream
 			cancel(handle);
 		};
 	}, [settledChunks, mountedChunkCount, props.paused, props.background]);
-	// 流式用稳定的轻量插件，静态正文保留调用方指定的插件。
-	const resolvedRemarkPlugins = isStreamingNow ? NO_STREAM_REMARK_PLUGINS : (props.remarkPlugins ?? SETTLED_REMARK_PLUGINS);
-	const resolvedRehypePlugins = isStreamingNow ? NO_STREAM_REHYPE_PLUGINS : (props.rehypePlugins ?? READING_PLUGINS);
+	// 流式用稳定的轻量插件，静态正文保留调用方指定的插件或预设。
+	const presetPlugins = resolveMarkdownPresetPlugins(props.preset);
+	const resolvedRemarkPlugins = isStreamingNow ? NO_STREAM_REMARK_PLUGINS : (props.remarkPlugins ?? presetPlugins.remarkPlugins ?? SETTLED_REMARK_PLUGINS);
+	const resolvedRehypePlugins = isStreamingNow ? NO_STREAM_REHYPE_PLUGINS : (props.rehypePlugins ?? presetPlugins.rehypePlugins ?? READING_PLUGINS);
 	// 显式 Components 标注：让 a 的 props 走上下文类型推断（streamdown 的
 	// Components 是「具名槽位 | 索引签名」联合，直接内联会触发索引签名分支的类型不兼容）
 	// useMemo 依赖回调 props：回调引用变化时 components 重建，streamElement 随之重建，
@@ -428,7 +434,7 @@ export const MarkdownStream = memo(function MarkdownStream(props: MarkdownStream
 			plugins: (effectiveLight
 				? { math: mathPlugin }
 				: {
-						code: palette === "tui" ? piTuiCodePlugin : code,
+						code: palette === "tui" ? piTuiCodePlugin : boundedCodePlugin,
 						mermaid,
 						math: mathPlugin,
 					}) as Parameters<typeof Streamdown>[0]["plugins"],
@@ -444,7 +450,7 @@ export const MarkdownStream = memo(function MarkdownStream(props: MarkdownStream
 		[components, props.isStreaming, effectiveLight, resolvedRemarkPlugins, resolvedRehypePlugins, urlTransform, isDark, palette],
 	);
 	// 仅在活跃流式尾部启用出字淡入（冻结 prefix 与 settled 保持 0 span，不破坏 memo 与 TPS）。
-	const streamFadeActive = isStreamingNow && !streamPlain && !props.paused && !props.background && !props.light && !props.rehypePlugins;
+	const streamFadeActive = isStreamingNow && !streamPlain && !props.paused && !props.background && !props.light && !props.rehypePlugins && !props.preset;
 	const streamFadeRef = useRef<StreamFadeTracker | undefined>(undefined);
 	if (streamFadeActive && !streamFadeRef.current) streamFadeRef.current = createStreamFadeTracker();
 	const streamFadePlugins = streamFadeRef.current?.sync(streamFadeActive, frozenSplit ? `${frozenSplit.generation}:${frozenSplit.prefixEnd}` : "0:0", displayText.length > 24);

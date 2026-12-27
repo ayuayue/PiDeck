@@ -3,7 +3,7 @@ import test from "node:test";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
 const loadPolicy = createTsSandbox();
-const { planSessionCacheTrim, selectRetainedCacheEntryIds, selectByteBudgetEvictions, selectIdleCacheEntryIds, SESSION_IDLE_EVICTION_MS } = loadPolicy("src/renderer/src/atoms/session-cache-policy.ts");
+const { planSessionCacheTrim, selectRetainedCacheEntryIds, selectByteBudgetEvictions, selectIdleCacheEntryIds, estimateSessionCacheEntryBytes, SESSION_IDLE_EVICTION_MS, SESSION_CACHE_CLOSED_ENTRY_BYTE_BUDGET } = loadPolicy("src/renderer/src/atoms/session-cache-policy.ts");
 
 function oldPlan(input) {
 	const cacheIds = new Set(input.cacheIds);
@@ -124,4 +124,34 @@ test("selectIdleCacheEntryIds keeps the safe side of unknown age and clock skew"
 	}
 	assert.deepEqual([...selectIdleCacheEntryIds({ entries, protectedIds: new Set(), idleMs: 1_000, now: Number.NaN })], []);
 	assert.deepEqual([...selectIdleCacheEntryIds({ entries: [], protectedIds: new Set(), idleMs: 1_000, now })], []);
+});
+
+test("estimateSessionCacheEntryBytes counts nested meta strings and triggers closed byte budget eviction", () => {
+	const bigOld = "a".repeat(700_000);
+	const bigNew = "b".repeat(700_000);
+	const detail = "c".repeat(10_000);
+	const acpTool = {
+		id: "t1",
+		agentId: "acp:1",
+		role: "tool",
+		text: "edit",
+		timestamp: 1,
+		meta: {
+			args: { filePath: "/repo/a.ts", oldText: bigOld, newText: bigNew },
+			detailText: detail,
+			fullText: "d".repeat(5_000),
+		},
+	};
+	const estimated = estimateSessionCacheEntryBytes([acpTool]);
+	assert.ok(estimated >= (bigOld.length + bigNew.length + detail.length) * 2, `expected meta strings counted, got ${estimated}`);
+	// Repeated ACP-like sessions exceed the 64 MiB closed budget and evict oldest first.
+	const perSession = estimateSessionCacheEntryBytes(Array.from({ length: 16 }, () => acpTool));
+	const bytesById = new Map([
+		["closed-new", perSession],
+		["closed-old", perSession],
+	]);
+	assert.ok(perSession * 2 > SESSION_CACHE_CLOSED_ENTRY_BYTE_BUDGET);
+	const evicted = selectByteBudgetEvictions(["closed-new", "closed-old"], bytesById, new Set(), SESSION_CACHE_CLOSED_ENTRY_BYTE_BUDGET);
+	assert.deepEqual([...evicted.retained], ["closed-new"]);
+	assert.deepEqual([...evicted.evicted], ["closed-old"]);
 });

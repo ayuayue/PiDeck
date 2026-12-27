@@ -12,9 +12,6 @@ import { isAbsoluteFilePath, isFilePathInsideRoot, parentDirectoryOf, resolveFil
 import { resolveViewerFileActionTarget, type FileActionTarget } from "../../utils/chatFileActions";
 import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
 import { defaultUrlTransform } from "../session/MarkdownLinkCore";
-import { UNTRUSTED_MARKDOWN_REHYPE_PLUGINS } from "../session/markdownSanitize";
-import rehypeKatex from "rehype-katex";
-import { remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks } from "../../utils/markdownPlugins";
 import { imageMimeOrBinary } from "../../utils/imageMime";
 import { base64ToBytes } from "../../utils/base64Bytes";
 import { getBinaryPreviewKind, getMediaMimeForPath } from "../../utils/binaryPreview";
@@ -49,13 +46,6 @@ async function contentRevision(text: string): Promise<string> {
 }
 
 type ViewMode = "view" | "diff";
-
-// md 预览的插件列表必须提为模块级常量：内联数组/箭头函数在 FileDiffViewer 每次
-// 重新渲染时生成新引用，MarkdownStream 的 memo（浅比较）随即失效 → 整篇重新
-// 走 marked+shiki 解析（分屏下与会话流式渲染抢主线程，2027-02 卡顿实测根因之一）。
-const FILE_PREVIEW_REMARK_PLUGINS = [remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks];
-// 文件预览同样渲染不可信内容（模型写的 .md 就可能是当前打开的文件）：复用统一净化序列，KaTeX 产物在 sanitize 之后生成
-const FILE_PREVIEW_REHYPE_PLUGINS = [...UNTRUSTED_MARKDOWN_REHYPE_PLUGINS, rehypeKatex];
 
 export function FileDiffViewer(props: {
 	active?: boolean;
@@ -767,7 +757,7 @@ export function FileDiffViewer(props: {
 							// scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。
 							<div className="markdown-body markdown-preview-chrome h-full overflow-y-auto px-6 py-6 text-body text-text-primary font-sans">
 								<FileLinkBaseProvider baseDir={markdownPreviewBaseDir} projectId={props.fileTarget?.projectId ?? fileLinkContext.scope?.projectId} projectRoot={markdownPreviewProjectRoot} remoteRoot={fileLinkContext.remoteRoot} sessionId={fileLinkContext.sessionId}>
-									<MarkdownStream text={content} onOpenExternal={openPreviewExternal} remarkPlugins={FILE_PREVIEW_REMARK_PLUGINS} rehypePlugins={FILE_PREVIEW_REHYPE_PLUGINS} urlTransform={defaultUrlTransform} />
+									<MarkdownStream text={content} onOpenExternal={openPreviewExternal} preset="file-preview" urlTransform={defaultUrlTransform} />
 								</FileLinkBaseProvider>
 							</div>
 						)}

@@ -52,17 +52,56 @@ const CHAT_MESSAGE_FIXED_OVERHEAD_CHARS = 128;
 /** 图片 ref 形态（非 base64）的元数据量级估计（字符数）。 */
 const IMAGE_REF_OVERHEAD_CHARS = 64;
 
+/** 单容器最大遍历项数：避免异常大对象/数组拖慢每次写入估算。 */
+const META_ESTIMATE_MAX_ITEMS = 64;
+
+/**
+ * 有界浅层估算 `message.meta` 中的大字符串（深度最多 2，覆盖 ACP edit 的
+ * `meta.args.{oldText,newText}` 以及 `detailText` / `fullText` / `result`）。
+ * 无 meta 时返回 0，不做序列化，保持零额外分配。
+ */
+function estimateMetaChars(meta: ChatMessage["meta"]): number {
+	if (!meta) return 0;
+	let chars = 0;
+	let seen = 0;
+	for (const value of Object.values(meta)) {
+		if (++seen > META_ESTIMATE_MAX_ITEMS) break;
+		if (typeof value === "string") {
+			chars += value.length;
+		} else if (Array.isArray(value)) {
+			const limit = Math.min(value.length, META_ESTIMATE_MAX_ITEMS);
+			for (let i = 0; i < limit; i += 1) {
+				const item = value[i];
+				if (typeof item === "string") chars += item.length;
+				else if (item && typeof item === "object") {
+					let innerSeen = 0;
+					for (const inner of Object.values(item as Record<string, unknown>)) {
+						if (++innerSeen > META_ESTIMATE_MAX_ITEMS) break;
+						if (typeof inner === "string") chars += inner.length;
+					}
+				}
+			}
+		} else if (value && typeof value === "object") {
+			let innerSeen = 0;
+			for (const inner of Object.values(value as Record<string, unknown>)) {
+				if (++innerSeen > META_ESTIMATE_MAX_ITEMS) break;
+				if (typeof inner === "string") chars += inner.length;
+			}
+		}
+	}
+	return chars;
+}
+
 /**
  * 估算缓存条目的驻留字节量（UTF-16 口径：字符数 × 2，V8 两字节字符串上界）。
- * 只数大字段（text/thinking/images.data），不做序列化——估算值只服务预算淘汰，
- * 偏差一个量级不影响决策；length 读取是 O(1)，整遍扫描 O(消息数)，相对写入路径
- * 既有的整缓存浅拷贝可忽略。
+ * 覆盖大字段（text/thinking/images.data 以及有界浅层 meta 字符串），不做序列化——
+ * 估算值只服务预算淘汰，偏差一个量级不影响决策；length 读取是 O(1)。
  */
 export function estimateSessionCacheEntryBytes(messages: readonly ChatMessage[], history?: readonly ChatMessage[]): number {
 	let chars = 0;
 	const visit = (list: readonly ChatMessage[]) => {
 		for (const message of list) {
-			chars += CHAT_MESSAGE_FIXED_OVERHEAD_CHARS + message.text.length + (message.thinking?.length ?? 0);
+			chars += CHAT_MESSAGE_FIXED_OVERHEAD_CHARS + message.text.length + (message.thinking?.length ?? 0) + estimateMetaChars(message.meta);
 			// 图片：base64 data（正在生成/发送的临时形态）按字符串长度计；ref 形态
 			// 只有引用串（真实位图不在 JS 堆上），按常量量级计。
 			for (const image of message.images ?? []) {

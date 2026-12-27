@@ -33,12 +33,13 @@
 
 只允许「一次性单条补全请求」：提示词增强 + 智能体一次性调用 + 输入预测 + 记忆学习 + 技能沉淀复盘。
 
-- 主进程经常驻单进程 sidecar：`resources/pi-enhance-host.mjs`（stdout 只放 NDJSON，载入 `PIDECK_PI_SDK_ENTRY` 指向的 pi `dist/index.js` 建 `ModelRuntime`）。宿主收口 `src/main/pi/enhance/EnhancePromptService.ts`，启动参数定位复用 `piAuthHostLaunch` 的 `resolvePiAuthHostLaunch`；必须列进 `extraResources`。
-- 常驻单进程多 run：新 run 打断旧 run、显式 cancel、boot/run 超时、进程意外退出都在服务层结算（每 run 回调恰好一次）；显式 cancel 还须作废已经排队或正在等 boot 的请求，在下发 `complete` 前核对取消代数，不能等受理返回后才补取消。渲染层按 scopeKey 隔离，切会话作废进行中的 run，结果只回填发起方输入框。入口 `enhance:run` / `enhance:cancel` / `enhance:on-event`（`src/main/ipc/enhanceIpc.ts`；provider/modelId 只挡空白/控制字符/超长，`builtin:`、`https://`、`a/b` 形态必须放行）。
+- 主进程经常驻 sidecar 进程池：`resources/pi-enhance-host.mjs`（stdout 只放 NDJSON，载入 `PIDECK_PI_SDK_ENTRY` 指向的 pi `dist/index.js` 建 `ModelRuntime`）。宿主收口 `src/main/pi/enhance/EnhancePromptService.ts` + 共享池 `src/main/pi/enhance/EnhanceHostPool.ts`，启动参数定位复用 `piAuthHostLaunch` 的 `resolvePiAuthHostLaunch`；必须列进 `extraResources`。
+- 进程共享与并发安全：5 个消费者通过同一个 `EnhanceHostPool` 按启动指纹共享 1 个常驻工作进程（Node 运行时注入 `PI_RPC_NODE_ARGS` 低内存旗标 `--optimize-for-size --max-semi-space-size=1`，bun 等非 Node 运行时不注入；空闲 PID 经 `getIdlePids()` 纳入 Windows 工作集回收）。指纹变化时，空闲旧进程立即回收，仍在跑任务的旧进程进入 `draining` 排空并在最后一个 run 结束后自退。侧车侧 `refreshLocalConfig()` 将并发 `runtime.refresh({ allowNetwork: false })` 合并为串行单飞并按等待者引用计数取消，防止重叠调用互相踩 `ModelRuntime` 状态。
+- 消费者隔离：每个消费方仍拥有独立的 `EnhancePromptService` 单飞道（新 run 只打断本道旧 run、绝不打断其它命名空间）、独立的 `cancel()`（作废排队/boot 请求并核对取消代数）和独立的 `systemPrompt` 边界，事件按 `runId` 路由结算恰好一次，池子按 lane 引用计数回收（全部消费方 `dispose()` 后杀进程）。渲染层按 scopeKey 隔离，切会话作废进行中的 run，结果只回填发起方输入框。入口 `enhance:run` / `enhance:cancel` / `enhance:on-event`（`src/main/ipc/enhanceIpc.ts`；provider/modelId 只挡空白/控制字符/超长，`builtin:`、`https://`、`a/b` 形态必须放行）。
 - 常驻进程的启动指纹（node / 助手脚本 / SDK 入口 / 代理 env）在**每次受理时**重新求值，任一变化即重建进程：env 在 spawn 时定格，不重建会让用户「改了代理设置却还是旧出口」。代理按 `proxyModel` 走与 pi 会话同一套名单语义（`applyPiProxyModeWithProvider` + `computeGenProxyKey`），因此名单模式下换模型会在「走代理」和「直连」之间切换进程；未传模型时跟随全局开关（pi-auth 侧车即此情形）。
 - 目标模型优先级见 `src/shared/enhanceModelPreference.ts`：设置固定模型（`settings.enhanceModel`）> 会话记录 > 引导页点选 > 部署/主进程默认；默认跟随会话模型。
 - 增强系统提示词默认取内置常量 `src/shared/enhanceSystemPrompt.ts`（设置页用它展示「当前生效模板」）。用户可在设置里保存自定义模板到 `settings.enhanceSystemPrompt`，由主进程在受理时读取并注入；渲染层仍**不能**经 `enhance:run` 传 systemPrompt。智能体一次性调用 / 输入预测 / 记忆学习 / 技能沉淀复盘各自带主进程角色设定，优先级高于用户自定义模板，不受该设置影响。
-- **各消费者必须各用独立实例**（服务的单飞语义是「新 run 打断旧 run」，共用会互相打断）：
+- **各消费者必须各用独立 `EnhancePromptService` 实例**（单飞语义是「新 run 打断本道旧 run」；底层可经 `EnhanceHostPool` 共享同指纹常驻进程，但逻辑道、取消与系统提示词严格隔离）：
   - 输入框增强：`EnhancePromptService` 主实例（logger 默认命名空间），hook `usePromptEnhance`。
   - 智能体一次性调用：`src/main/agents/AgentInvokeService.ts` 注入另一个实例（logger / 退出清理名 `agent-invoke`）。入口 `agent-profiles:invoke` / `invoke-cancel` / `invoke-event`。`systemPrompt` 与可选 `thinkingLevel` 只能由主进程按 `agentId` 从 `AgentProfileStore`（`<userData>/agent-profiles.json`）解析，**渲染层不得传**（只传短 instruction、目标语言与 provider/modelId）。侧车 `complete` 帧新增可选字段 `thinkingLevel`（仅接受规范思考档位白名单），非 `"off"` 的有效档位作为 `streamSimple` 的 `reasoning` 选项传入，`"off"` 或未设置时不传 `reasoning`。
   - 输入预测：第三个实例（logger / 退出清理名 `prompt-suggestion`）。入口 `suggest:run` / `suggest:cancel` / `suggest:event`；`systemPrompt` / `userText` 由主进程常量（`src/main/pi/enhance/promptSuggestion.ts`）注入，渲染层禁传，并带 `purpose: "suggest"`。
