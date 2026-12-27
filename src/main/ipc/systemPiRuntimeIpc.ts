@@ -3,13 +3,13 @@
  * 通道：pi:runtime-node-check / pi:runtime-node-install / pi:runtime-pi-install /
  * pi:update-check / pi:update / pi:release-notes。
  */
-import { app, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain } from "electron";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { ipcChannels } from "../../shared/ipc";
-import type { NpmAvailabilityResult, PiInstallExecResult, PiRuntimeNodeInstallResult, PiRuntimeNodeStatus } from "../../shared/types";
+import type { NpmAvailabilityResult, PiInstallExecResult, PiRuntimeInstallProgressEvent, PiRuntimeNodeInstallResult, PiRuntimeNodeStatus } from "../../shared/types";
 import type { AppLogger } from "../logging/AppLogger";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { invalidatePiInstallationCache, type PiLocator } from "../pi/PiLocator";
@@ -40,6 +40,15 @@ export type SystemPiRuntimeIpcDeps = {
 
 export function registerSystemPiRuntimeIpc(deps: SystemPiRuntimeIpcDeps): void {
 	const { piLocator, settingsStore, appLogger, mainCopy, piRuntimeNodeInstaller, extensionManager, updateService, refreshPiModelCatalogs } = deps;
+
+	/** 向所有存活窗口推送 Pi 环境安装进度事件（只推阶段/字节/源，不带敏感路径或凭据）。 */
+	function broadcastInstallProgress(event: PiRuntimeInstallProgressEvent): void {
+		for (const win of BrowserWindow.getAllWindows()) {
+			if (!win.isDestroyed()) {
+				win.webContents.send(ipcChannels.piRuntimeInstallProgress, event);
+			}
+		}
+	}
 
 	/**
 	 * 探测系统 PATH 上的 node 版本（不含便携副本）。
@@ -114,9 +123,21 @@ export function registerSystemPiRuntimeIpc(deps: SystemPiRuntimeIpcDeps): void {
 				{
 					userDataPath: app.getPath("userData"),
 					log: (message, detail) => void appLogger.info("pi", message, { detail: detail ?? null }),
+					onProgress: (progress) => {
+						const percent = progress.stage === "download" && progress.totalBytes && progress.totalBytes > 0 ? Math.min(100, Math.round(((progress.receivedBytes ?? 0) * 100) / progress.totalBytes)) : undefined;
+						broadcastInstallProgress({
+							scope: "node",
+							stage: progress.stage,
+							percent,
+							receivedBytes: progress.receivedBytes,
+							totalBytes: progress.totalBytes,
+							source: progress.source,
+						});
+					},
 				},
 				piRuntimeNodeInstaller,
 			);
+			broadcastInstallProgress(result.ok ? { scope: "node", stage: "done", percent: 100 } : { scope: "node", stage: "error", detail: result.error });
 			void appLogger.info("pi", "Runtime node install completed", {
 				ok: result.ok,
 				source: result.source,
@@ -210,6 +231,7 @@ export function registerSystemPiRuntimeIpc(deps: SystemPiRuntimeIpcDeps): void {
 					// 显式适配后模块契约只需覆盖「数组传参 + utf8 回调」这一种形态。
 					execFileImpl: (command, args, options, callback) => execFile(command, args, options, callback),
 				});
+			broadcastInstallProgress({ scope: "pi", stage: "install", percent: 15, source: mirrorArg ? "npmmirror" : "npmjs" });
 			let outcome: Awaited<ReturnType<typeof runPiGlobalInstall>>;
 			let installMode: "system-global" | "pideck-prefix" = "pideck-prefix";
 			if (systemNpm.available) {
@@ -250,7 +272,12 @@ export function registerSystemPiRuntimeIpc(deps: SystemPiRuntimeIpcDeps): void {
 				stderrPreview: result.exitCode === -1 ? result.stderr.slice(0, 200) : undefined,
 			});
 			// 引导安装写完 pi 后必须让安装列表重新枚举，否则用户点「重新检测」看到的还是旧列表。
-			if (result.success && result.exitCode === 0) invalidatePiInstallationCache();
+			if (result.success && result.exitCode === 0) {
+				invalidatePiInstallationCache();
+				broadcastInstallProgress({ scope: "pi", stage: "done", percent: 100 });
+			} else {
+				broadcastInstallProgress({ scope: "pi", stage: "error", detail: result.stderr.slice(0, 200) || undefined });
+			}
 			return result;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);

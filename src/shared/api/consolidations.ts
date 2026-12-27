@@ -142,7 +142,7 @@ export const SESSIONS_SUBDOMAINS = {
 		"updateDshSettings",
 	],
 	import: ["describeDshCredentials", "describeDshSettings", "importDshForeignSession", "importDshRuntimeDir", "importDshRuntimeFile", "listDshForeignSessions", "searchDshSessions", "syncDshForeignSessions"],
-	rewind: ["getBranchTree", "getRewindCheckpointDiff", "listRewindCheckpoints", "restoreRewindCheckpoint"],
+	rewind: ["forkIndependentRuntimeSession", "getBranchTree", "getRewindCheckpointDiff", "listRewindCheckpoints", "restoreRewindCheckpoint", "treeRewindRuntimeSession"],
 } as const satisfies Record<SessionSubdomainId, readonly string[]>;
 
 /**

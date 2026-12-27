@@ -5,6 +5,7 @@ import { projectByIdAtomFamily, sessionRecordByIdAtomFamily, triggerSkillSedimen
 import { supportsSkillSediment } from "../../utils/skillSedimentCapabilities";
 import { buildSettingsCommands, type PaletteCommand } from "../../utils/commandPaletteCommands";
 import { markCommandPaletteOnboardingSeen } from "../../components/overlays/CommandPaletteOnboarding";
+import { openOnboardingAtom } from "../../atoms/onboarding-atoms";
 import { openSettingsAtom } from "../../atoms/app-ui-atoms";
 import { hostPluginCatalogAtom, openHostPluginPanelAtom } from "../../atoms/host-plugin-atoms";
 import { isModuleHidden } from "../../../../shared/hiddenModules";
@@ -79,6 +80,16 @@ export function useCommandPalette({ activeProjectId, currentSessionId, activeAge
 			keywords: ["settings", "设置", "偏好", "preferences", "配置"],
 			icon: Settings2,
 			run: () => store.set(openSettingsAtom, { tab: "common" }),
+		});
+
+		// 启动引导：完成后也可随时从命令面板重开，随时重新配置环境与供应商。
+		commands.push({
+			id: "action:onboarding-guide",
+			group: actionGroup,
+			title: t("command.actionOnboardingGuide"),
+			keywords: ["onboarding", "guide", "welcome", "引导", "上手", "开始", "setup", "配置"],
+			icon: Sparkles,
+			run: () => store.set(openOnboardingAtom, { initialStep: 0, source: "manual" }),
 		});
 
 		// Pi 环境检测：已装好 pi 的用户平时看不到这个弹窗，保留一个随时可打开的入口

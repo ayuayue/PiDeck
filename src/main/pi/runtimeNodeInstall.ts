@@ -25,7 +25,7 @@ import { promisify } from "node:util";
 import type { DshRuntimeDownloader, DshRuntimeExtractor } from "../dsh/runtime/DshRuntimeManager";
 import { sha256OfFile } from "../dsh/runtime/DshRuntimeManager";
 import { piRuntimeNodeBinDir, piRuntimeNodeExePath, piRuntimeRootDir } from "./piRuntimePaths";
-import { PI_RUNTIME_NODE_VERSION, PI_RUNTIME_NODE_SHA256, piRuntimeNodeArchiveName, piRuntimeNodeDownloadUrls, piRuntimeNodeInnerDir, toPiRuntimePlatform, toPiRuntimeArch, type PiRuntimeNodeInstallResult, type PiRuntimeNodeStatus } from "../../shared/types/piRuntimeNode";
+import { PI_RUNTIME_NODE_VERSION, PI_RUNTIME_NODE_SHA256, piRuntimeNodeArchiveName, piRuntimeNodeDownloadUrls, piRuntimeNodeInnerDir, toPiRuntimePlatform, toPiRuntimeArch, type PiRuntimeNodeInstallProgress, type PiRuntimeNodeInstallResult, type PiRuntimeNodeStatus } from "../../shared/types/piRuntimeNode";
 
 // 便携副本的路径约定（含 POSIX 的 bin/ 层级）统一在 ./piRuntimePaths，避免各处自己拼而漂移；
 // 这里 re-export 保持既有调用方（IPC / 测试）的 import 面不变。
@@ -139,6 +139,8 @@ export async function installPiRuntimeNode(
 		platform?: NodeJS.Platform;
 		arch?: string;
 		log?: (message: string, detail?: unknown) => void;
+		/** 安装阶段与下载字节进度回调（下载阶段自动节流，供 UI 渲染实时进度条）。 */
+		onProgress?: (progress: PiRuntimeNodeInstallProgress) => void;
 		signal?: AbortSignal;
 		/** 可替换的版本探测（测试注入）；缺省用真实 execFile 探测。 */
 		probeVersion?: (nodePath: string) => Promise<string | undefined>;
@@ -178,7 +180,30 @@ export async function installPiRuntimeNode(
 		for (const url of piRuntimeNodeDownloadUrls(contractPlatform, contractArch)) {
 			try {
 				input.log?.(`downloading node from ${url}`);
-				await deps.download(url, archivePath, undefined, input.signal);
+				let sourceHost = url;
+				try {
+					sourceHost = new URL(url).hostname;
+				} catch {
+					// 非标准 URL（测试桩）原样透传
+				}
+				let lastEmitAt = 0;
+				let lastEmitBytes = 0;
+				input.onProgress?.({ stage: "download", receivedBytes: 0, source: sourceHost });
+				await deps.download(
+					url,
+					archivePath,
+					(receivedBytes, totalBytes) => {
+						if (!input.onProgress) return;
+						const now = Date.now();
+						const finished = totalBytes !== undefined && totalBytes > 0 && receivedBytes >= totalBytes;
+						if (!finished && now - lastEmitAt < 100 && receivedBytes - lastEmitBytes < 65_536) return;
+						lastEmitAt = now;
+						lastEmitBytes = receivedBytes;
+						input.onProgress({ stage: "download", receivedBytes, totalBytes, source: sourceHost });
+					},
+					input.signal,
+				);
+				input.onProgress?.({ stage: "verify", source: sourceHost });
 				const actual = await sha256OfFile(archivePath);
 				if (actual.toLowerCase() !== expectedSha256.toLowerCase()) {
 					// 哈希不匹配：该镜像的文件不可信，换下一个源，绝不解压。
@@ -195,6 +220,7 @@ export async function installPiRuntimeNode(
 					extract: deps.extract,
 					probeVersion,
 					log: input.log,
+					onProgress: input.onProgress,
 				});
 			} catch (error) {
 				lastError = `${url}: ${error instanceof Error ? error.message : String(error)}`;
@@ -218,11 +244,13 @@ async function extractAndProbe(input: {
 	extract: DshRuntimeExtractor;
 	probeVersion: (nodePath: string) => Promise<string | undefined>;
 	log?: (message: string, detail?: unknown) => void;
+	onProgress?: (progress: PiRuntimeNodeInstallProgress) => void;
 }): Promise<PiRuntimeNodeInstallResult> {
 	// 解压目标用全新空目录（DshRuntimeExtractor 契约要求 destDir 为空），
 	// 解压后内层目录平铺移动到 destDir。
 	const extractRoot = await mkdtemp(join(tmpdir(), "pideck-node-extract-"));
 	try {
+		input.onProgress?.({ stage: "extract" });
 		mkdirSync(input.destDir, { recursive: true });
 		await input.extract(input.archivePath, extractRoot);
 		const innerDir = join(extractRoot, input.innerDir);
@@ -232,6 +260,7 @@ async function extractAndProbe(input: {
 		// 平铺移动：npm 必须与 node 同目录才能被 PATH 解析（pi 的 .cmd shim 也依赖
 		// 同目录 node），所以把内层目录所有条目移到 destDir 根，而不是只挪 node 单文件。
 		moveDirContents(innerDir, input.destDir);
+		input.onProgress?.({ stage: "probe" });
 		const version = await input.probeVersion(input.exePath);
 		if (!version) {
 			return { ok: false, error: "extracted node is not executable" };

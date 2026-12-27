@@ -422,16 +422,58 @@ test("IPC / preload 三处同步注册 pi 环境引导通道", () => {
 	assert.match(ipc, /piRuntimeNodeCheck:\s*"pi:runtime-node-check"/);
 	assert.match(ipc, /piRuntimeNodeInstall:\s*"pi:runtime-node-install"/);
 	assert.match(ipc, /piRuntimePiInstall:\s*"pi:runtime-pi-install"/);
+	const runtimeChannels = readFileSync("src/shared/ipcPiRuntimeChannels.ts", "utf8");
+	assert.match(runtimeChannels, /piRuntimeInstallProgress:\s*"pi:runtime-install-progress"/);
 	assert.match(systemIpc, /ipcChannels\.piRuntimeNodeCheck/);
 	assert.match(systemIpc, /ipcChannels\.piRuntimeNodeInstall/);
 	assert.match(systemIpc, /ipcChannels\.piRuntimePiInstall/);
+	assert.match(systemIpc, /ipcChannels\.piRuntimeInstallProgress/);
 	assert.match(systemIpc, /installPiRuntimeNode/);
 	assert.match(preload, /runtimeNodeCheck:\s*\(\)\s*=>/);
 	assert.match(preload, /runtimeNodeInstall:\s*\(\)\s*=>/);
 	assert.match(preload, /runtimePiInstall:\s*\(useMirror:\s*boolean\)/);
+	assert.match(preload, /onRuntimeInstallProgress:/);
 	// 收紧通道断言：pi 安装只接受镜像布尔意图，不再让渲染层传任意命令字符串
 	const body = preload.match(/runtimePiInstall:[\s\S]{0,220}/)?.[0] ?? "";
 	assert.match(body, /useMirror === true/);
+});
+
+test("installPiRuntimeNode：按顺序上报 download/verify/extract/probe 阶段进度", async () => {
+	const root = await mkdtemp(join(tmpdir(), "pideck-runtime-node-progress-"));
+	try {
+		const bytes = "archive-bytes";
+		const events = [];
+		const { deps, probeVersion } = fakeDeps();
+		const origDownload = deps.download;
+		deps.download = async (url, destPath, onProgress) => {
+			onProgress?.(512_000, 1_024_000);
+			onProgress?.(1_024_000, 1_024_000);
+			await origDownload(url, destPath);
+		};
+		const result = await installPiRuntimeNode(
+			{
+				userDataPath: root,
+				platform: "win32",
+				arch: "x64",
+				probeVersion,
+				expectedSha256: createHash("sha256").update(bytes).digest("hex"),
+				onProgress: (p) => events.push(p),
+			},
+			deps,
+		);
+		assert.equal(result.ok, true, result.error);
+		const stages = events.map((e) => e.stage);
+		assert.ok(stages.includes("download"), "should emit download");
+		assert.ok(stages.includes("verify"), "should emit verify");
+		assert.ok(stages.includes("extract"), "should emit extract");
+		assert.ok(stages.includes("probe"), "should emit probe");
+		const lastDownload = events.filter((e) => e.stage === "download").pop();
+		assert.equal(lastDownload?.receivedBytes, 1_024_000);
+		assert.equal(lastDownload?.totalBytes, 1_024_000);
+		assert.equal(lastDownload?.source, "npmmirror.com");
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 
 test("安装器复用 DSH runtime IO，index.ts 装配真实下载/解压实现", () => {

@@ -2155,7 +2155,7 @@ export function App() {
 					environment={{ environmentDialog, setEnvironmentDialog, piStatus, piChecking, piGuide, piUpdate, dshRuntimeStatus, settings, store, setSettings }}
 					enrollment={{ refreshProjects, selectProjectCommand, selectSessionCommand, requestSidebarRevealProject, syncDshForeignSessionsIfEnabled, announceProjectAdded, importFlow, directoryImport }}
 					session={{ overlays, handleFeedbackCreateSession, previewImage, setPreviewImage, externalPathOpenDialog, proxyDialogSessionId, setProxyDialogSessionId, activeProject, currentSessionId, handleAgentSendToSession, editorsOpen, externalEditors, editorsAnchor, editorsTargetPath, workspace }}
-					events={{ showToast }}
+					events={{ showToast, onOpenProject: () => void addProject() }}
 				/>
 			</WorkbenchShell>
 		</BrowserLinkContext.Provider>

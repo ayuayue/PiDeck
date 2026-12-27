@@ -115,8 +115,22 @@ export type PiRuntimeNodeInstallResult = {
 
 /** 便携 Node 安装进度事件（渲染层展示下载百分比）。 */
 export type PiRuntimeNodeInstallProgress = {
-	/** install | verify | extract | probe 阶段 */
+	/** download | verify | extract | probe 阶段 */
 	stage: "download" | "verify" | "extract" | "probe";
 	receivedBytes?: number;
 	totalBytes?: number;
+	/** 当前命中的镜像源标签，仅用于展示或日志。 */
+	source?: string;
+};
+
+/** Pi 一键安装实时进度推送（覆盖便携 Node 下载与 Pi CLI 安装全阶段）。 */
+export type PiRuntimeInstallProgressEvent = {
+	scope: "node" | "pi";
+	stage: "download" | "verify" | "extract" | "probe" | "install" | "done" | "error";
+	/** 0-100（字节进度可算时精确给出，否则由渲染层按阶段平滑估算）。 */
+	percent?: number;
+	receivedBytes?: number;
+	totalBytes?: number;
+	source?: string;
+	detail?: string;
 };

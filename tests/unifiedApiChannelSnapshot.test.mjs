@@ -102,9 +102,11 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // dev 另增远程电脑连接/会话流 9 条、豆包工作会话导入 2 条；#748 仅在 dev 的 889 条上增加 ui-touch。
 // 2026-12-24 内置浏览器页面批注（元素检查/编号层/滚动转发/按需局部截图）入场：890→894，browser 前缀与命名空间已存在，前缀数不变。
 // 2026-12-27 技能沉淀 Phase 1+3：skill-sediment:* 13 条通道入场（905→908，前缀 99 不变）。
-const CHANNEL_TOTAL = 908;
+// 2026-12-28 引导与并行分叉：pi:runtime-install-progress（启动引导实时安装进度）与
+// sessions:runtime-fork-independent（独立分叉会话）入场（908→910，前缀仍 99）。
+const CHANNEL_TOTAL = 910;
 const PREFIX_COUNT = 99;
-const CHANNEL_DIGEST = "1ba8180225d2e34d263c58b0104b44e3f4052541363c7d0c51b473c3058274fe";
+const CHANNEL_DIGEST = "b8bf4868956ceaf55f6494f7c1fdbce7245b0e72590e6932c0c67bc07c911273";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -169,7 +171,7 @@ test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => 
 	]);
 	for (const key of skillSedimentKeys) assert.ok(ipcChannels[key]?.startsWith("skill-sediment:"), key);
 	const annotationKeys = new Set(["browserAnnotationInspect", "browserAnnotationSetPins", "browserAnnotationScroll", "browserAnnotationCapture"]);
-	const extraKeys = new Set([...annotationKeys, ...skillSedimentKeys, "sessionsRuntimeTreeRewind"]);
+	const extraKeys = new Set([...annotationKeys, ...skillSedimentKeys, "sessionsRuntimeTreeRewind", "sessionsRuntimeForkIndependent", "piRuntimeInstallProgress"]);
 	const dev = entries.filter(([key]) => key !== "sessionsUiTouch" && !extraKeys.has(key));
 	assert.equal(dev.length, 889);
 	assert.equal(sortedDigest(dev), "a9d92f84609040241d9c5d26b43cfd8a3f17066018c7fcaa1f4dfe46c0090386");

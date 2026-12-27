@@ -16,6 +16,7 @@ import type {
 	PiInstallStatus,
 	PiInstallation,
 	PiReleaseNotesPayload,
+	PiRuntimeInstallProgressEvent,
 	PiRuntimeNodeInstallResult,
 	PiRuntimeNodeStatus,
 	PiUpdateCheckResult,
@@ -90,6 +91,8 @@ export const runtimeApi = {
 		runtimeNodeInstall: () => ipcRenderer.invoke(ipcChannels.piRuntimeNodeInstall) as Promise<PiRuntimeNodeInstallResult>,
 		/** 环境引导：全局安装 pi（收紧通道：只传镜像布尔意图，命令由主进程拼接） */
 		runtimePiInstall: (useMirror: boolean) => ipcRenderer.invoke(ipcChannels.piRuntimePiInstall, useMirror === true) as Promise<PiInstallExecResult>,
+		/** 环境引导：订阅便携 Node 与 Pi 的安装进度推送；返回退订函数 */
+		onRuntimeInstallProgress: (callback: (event: PiRuntimeInstallProgressEvent) => void) => subscribe<PiRuntimeInstallProgressEvent>(ipcChannels.piRuntimeInstallProgress, callback),
 	},
 	acp: {
 		/** ACP agent CLI 工具登记表（settings.acpTools 只读快照）。 */

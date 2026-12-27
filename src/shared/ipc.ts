@@ -4,11 +4,13 @@ import { piResourceChannels } from "./ipcPiResourceChannels";
 import { remoteComputerIpc } from "./remoteComputerIpc";
 import { doubaoworkImportIpc } from "./doubaoworkImportIpc";
 import { skillSedimentIpc } from "./skillSedimentIpc";
+import { piRuntimeChannels } from "./ipcPiRuntimeChannels";
 export const ipcChannels = {
 	...gitPanelChannels, // Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
 	...remoteComputerIpc,
 	...doubaoworkImportIpc,
 	...skillSedimentIpc,
+	...piRuntimeChannels,
 	remoteHostsList: "remote:hosts-list",
 	/** 连接一台已 pin 的主机（会启动真实 SSH；失败返回稳定码）。 */
 	remoteHostConnect: "remote:connect",

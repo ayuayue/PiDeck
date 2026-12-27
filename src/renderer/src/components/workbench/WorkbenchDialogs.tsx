@@ -7,6 +7,8 @@ import { DataEnvMismatchDialog } from "../app/DataEnvMismatchDialog";
 import { DataModeChoiceDialog } from "../app/DataModeChoiceDialog";
 import { t } from "../../i18n";
 import type { PaletteCommand } from "../../utils/commandPaletteCommands";
+import { useAtomValue } from "jotai";
+import { onboardingRequestAtom } from "../../atoms/onboarding-atoms";
 
 export interface WorkbenchDialogsProps {
 	/** 命令面板：开合状态、命令表，以及首次引导「现在该不该弹」的同一批门控。 */
@@ -33,6 +35,7 @@ export interface WorkbenchDialogsProps {
  */
 export function WorkbenchDialogs({ palette, cuaApproval }: WorkbenchDialogsProps) {
 	const { commandPaletteOpen, setCommandPaletteOpen, commandPaletteCommands, openCommandPalette, activeProjectId, activeProjectHasBusyAgent, settingsPageActive, quickTaskActive } = palette;
+	const onboardingOpen = useAtomValue(onboardingRequestAtom).open;
 
 	return (
 		<>
@@ -42,7 +45,7 @@ export function WorkbenchDialogs({ palette, cuaApproval }: WorkbenchDialogsProps
 			{/* 命令面板首次引导：它是纯键盘入口，没有任何可点的 affordance，
         不主动提示就等于不存在。看完即写 localStorage，只弹一次。
         空状态（没项目）不弹——那时面板本身也没什么可搜的。 */}
-			{!quickTaskActive && <CommandPaletteOnboarding enabled={Boolean(activeProjectId) && !activeProjectHasBusyAgent && !commandPaletteOpen && !settingsPageActive} onTryNow={openCommandPalette} />}
+			{!quickTaskActive && !onboardingOpen && <CommandPaletteOnboarding enabled={Boolean(activeProjectId) && !activeProjectHasBusyAgent && !commandPaletteOpen && !settingsPageActive} onTryNow={openCommandPalette} />}
 
 			{/* 数据环境弹窗族：首启数据模式选择（内含导入向导）与目录标记警告，事件/atom 驱动 */}
 			<DataModeChoiceDialog />
