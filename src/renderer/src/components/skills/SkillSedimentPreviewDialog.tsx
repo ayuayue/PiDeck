@@ -60,7 +60,8 @@ export function SkillSedimentPreviewDialog() {
 	const [selectedRefNames, setSelectedRefNames] = useState<Set<string>>(() => new Set());
 
 	const hasBaseDiff = proposal?.action === "update" && typeof proposal.draft?.baseContent === "string";
-	const draftRefs = proposal?.draft?.references ?? [];
+	const isRemoteProposal = Boolean(proposal?.remoteHostId);
+	const draftRefs = isRemoteProposal ? [] : (proposal?.draft?.references ?? []);
 
 	useEffect(() => {
 		if (!dialog?.open || dialog.mode !== "ready" || !proposal?.draft) return;
@@ -278,6 +279,7 @@ export function SkillSedimentPreviewDialog() {
 							</div>
 
 							{showAgentsHint ? <p className="text-micro text-muted-foreground">{t("skillSediment.preview.agentsSharedHint")}</p> : null}
+							{isRemoteProposal ? <p className="text-micro text-muted-foreground">{t("skillSediment.preview.remoteHint")}</p> : null}
 							{proposal.backend === "acp" ? <p className="text-micro text-muted-foreground">{t("skillSediment.preview.acpCompatHint")}</p> : null}
 
 							{proposal.evidenceQuotes.length > 0 ? (

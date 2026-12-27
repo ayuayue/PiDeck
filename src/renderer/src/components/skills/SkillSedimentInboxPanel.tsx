@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { ChevronDown, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { SKILL_SEDIMENT_MIN_TOOL_CALLS_MAX, SKILL_SEDIMENT_MIN_TOOL_CALLS_MIN, type SkillSedimentProposal, type SkillSedimentProposalStatus } from "../../../../shared/types/skillSediment";
-import { openSkillSedimentProposalPreviewAtom, skillSedimentManagedAtom, skillSedimentProposalsAtom, skillSedimentStatusAtom } from "../../atoms";
+import { openSkillSedimentProposalPreviewAtom, proposeSkillSedimentFromMemoryAtom, skillSedimentManagedAtom, skillSedimentProposalsAtom, skillSedimentStatusAtom } from "../../atoms";
 import { desktopApi } from "../../desktopApi";
 import { t, type TranslationKey } from "../../i18n";
 import { showNotice } from "../../utils/notice";
@@ -40,6 +40,8 @@ export function SkillSedimentInboxPanel(props: { onSkillSaved?: () => void; hide
 	const proposals = useAtomValue(skillSedimentProposalsAtom);
 	const managed = useAtomValue(skillSedimentManagedAtom);
 	const openPreview = useSetAtom(openSkillSedimentProposalPreviewAtom);
+	const proposeFromMemory = useSetAtom(proposeSkillSedimentFromMemoryAtom);
+	const [archivingId, setArchivingId] = useState<string | null>(null);
 
 	const [filter, setFilter] = useState<"active" | "all">("active");
 	const [autoEnabled, setAutoEnabled] = useState(false);
@@ -122,6 +124,24 @@ export function SkillSedimentInboxPanel(props: { onSkillSaved?: () => void; hide
 		showNotice(t("skillSediment.notice.dismissed"), 3000);
 	};
 
+	const handleArchiveToggle = async (managedId: string, restore: boolean) => {
+		if (archivingId) return;
+		setArchivingId(managedId);
+		try {
+			const res = restore ? await desktopApi.skillSediment.restore(managedId) : await desktopApi.skillSediment.archive(managedId);
+			if (!res.ok) {
+				showNotice(
+					formatSkillSedimentError(res.code, (key) => t(key as TranslationKey), res.detail),
+					4000,
+				);
+				return;
+			}
+			showNotice(t(restore ? "skillSediment.notice.restored" : "skillSediment.notice.archived", { name: res.value.name }), 3000);
+		} finally {
+			setArchivingId(null);
+		}
+	};
+
 	const visible = filter === "active" ? proposals.filter((item) => isActive(item.status)) : proposals;
 	const hasCooldown = status.cooldownUntil > Date.now() || status.mutedSessionCount > 0 || status.consecutiveDismisses > 0;
 
@@ -193,12 +213,18 @@ export function SkillSedimentInboxPanel(props: { onSkillSaved?: () => void; hide
 						{t("skillSediment.filter.all", { count: proposals.length })}
 					</Button>
 				</div>
-				{status.running ? (
-					<span className="inline-flex items-center gap-1 text-micro text-muted-foreground">
-						<Loader2 className="size-3 animate-spin" aria-hidden="true" />
-						{t("skillSediment.status.running")}
-					</span>
-				) : null}
+				<div className="flex items-center gap-2">
+					<Button type="button" variant="outline" size="xs" disabled={status.running} onClick={() => void proposeFromMemory(undefined)}>
+						<Sparkles className="size-3" aria-hidden="true" />
+						{t("skillSediment.action.clusterMemory")}
+					</Button>
+					{status.running ? (
+						<span className="inline-flex items-center gap-1 text-micro text-muted-foreground">
+							<Loader2 className="size-3 animate-spin" aria-hidden="true" />
+							{t("skillSediment.status.running")}
+						</span>
+					) : null}
+				</div>
 			</div>
 
 			{/* scroll-ok: bounded */}
@@ -222,6 +248,20 @@ export function SkillSedimentInboxPanel(props: { onSkillSaved?: () => void; hide
 										<Badge variant="secondary" className="text-micro font-normal">
 											{t(STATUS_LABEL_KEYS[proposal.status])}
 										</Badge>
+										{proposal.sourceKind === "memory" ? (
+											<Badge variant="outline" className="text-micro font-normal">
+												{t("skillSediment.source.memory")}
+											</Badge>
+										) : proposal.sourceKind === "mcp" ? (
+											<Badge variant="outline" className="text-micro font-normal">
+												{t("skillSediment.source.mcp")}
+											</Badge>
+										) : null}
+										{proposal.remoteHostId ? (
+											<Badge variant="outline" className="text-micro font-normal">
+												{t("skillSediment.source.remote")}
+											</Badge>
+										) : null}
 									</div>
 									<p className="mt-1 text-caption text-foreground">{proposal.description}</p>
 									<p className="mt-0.5 text-micro text-muted-foreground">
@@ -258,14 +298,34 @@ export function SkillSedimentInboxPanel(props: { onSkillSaved?: () => void; hide
 					{managed.length === 0 ? (
 						<p className="text-micro text-muted-foreground">{t("skillSediment.managed.empty")}</p>
 					) : (
-						managed.map((entry) => (
-							<div key={entry.id} className="flex items-center justify-between gap-2 rounded-md border border-border-subtle px-2.5 py-1.5 text-micro">
-								<span className="truncate font-mono text-foreground">{entry.name}</span>
-								<span className="truncate text-muted-foreground" title={entry.path}>
-									{entry.scope} · {entry.path}
-								</span>
-							</div>
-						))
+						managed.map((entry) => {
+							const isArchived = Boolean(entry.archivedAt);
+							const uses = entry.useCount ?? 0;
+							return (
+								<div key={entry.id} data-testid={`skill-sediment-managed-${entry.name}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle px-2.5 py-1.5 text-micro">
+									<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+										<span className="truncate font-mono text-foreground">{entry.name}</span>
+										<Badge variant={isArchived ? "secondary" : "outline"} className="text-micro font-normal">
+											{t(isArchived ? "skillSediment.managed.archived" : "skillSediment.managed.active")}
+										</Badge>
+										{entry.hostId ? (
+											<Badge variant="outline" className="text-micro font-normal">
+												{t("skillSediment.source.remote")}
+											</Badge>
+										) : null}
+										<span className="text-muted-foreground">{t("skillSediment.managed.usage", { count: uses })}</span>
+										<span className="truncate text-muted-foreground" title={entry.archivePath ?? entry.path}>
+											{entry.scope} · {entry.archivePath ?? entry.path}
+										</span>
+									</div>
+									{!entry.hostId ? (
+										<Button type="button" variant="ghost" size="xs" disabled={archivingId === entry.id} onClick={() => void handleArchiveToggle(entry.id, isArchived)}>
+											{t(isArchived ? "skillSediment.action.restore" : "skillSediment.action.archive")}
+										</Button>
+									) : null}
+								</div>
+							);
+						})
 					)}
 				</CollapsibleContent>
 			</Collapsible>

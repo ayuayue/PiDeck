@@ -87,7 +87,7 @@ const NS_LIST_SHA256 = "1b8de9e7e9ac0c6d041807a15938938ee3bf3a608228fbec3cb4e19f
 // 2026-12-19 dev 对齐：合入 countDiscoveredAcp（归 catalog），此处回溯摘要同时刷新，方法数锚点维持 124。
 // dev 新增 doubaoworkSessions（扫描/导入）和 settings 的原始配置读取、远程电脑连接与会话流。
 // 2026-12-24 browser.annotation 新增 inspect / setPins / scrollAt / capture（内置浏览器批注，命名空间数不变）。
-const FULL_METHODS_SHA256 = "a4b680f420684fe9e2a214a29fe9ab80fbd69a08632aecd2308faff219b6a42c";
+const FULL_METHODS_SHA256 = "f79b58ad34afb813059eae90dfebb5e6a6e7634a7c1f7978b8a578c175f2e4f9";
 const NAMESPACE_COUNT = 88;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -157,7 +157,7 @@ test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => 
 	assert.equal(typeof api.browser?.annotation?.scrollAt, "function");
 	assert.equal(typeof api.browser?.annotation?.capture, "function");
 	assert.equal(typeof api.sessions.treeRewindRuntimeSession, "function");
-	for (const method of ["status", "list", "trigger", "materialize", "approve", "dismiss", "cancel", "resetCooldown", "listManaged", "onChanged"]) {
+	for (const method of ["status", "list", "trigger", "materialize", "approve", "dismiss", "cancel", "resetCooldown", "listManaged", "archive", "restore", "proposeFromMemory", "onChanged"]) {
 		assert.equal(typeof api.skillSediment[method], "function", `skillSediment.${method}`);
 	}
 	const touch = "sessions.touchUiRequest";

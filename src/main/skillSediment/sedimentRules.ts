@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { SKILL_SEDIMENT_COOLDOWN_DAYS, SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS, SKILL_SEDIMENT_MIN_TOOL_CALLS_MAX, SKILL_SEDIMENT_MIN_TOOL_CALLS_MIN, type SkillSedimentReferenceFile } from "../../shared/types/skillSediment";
+import { SKILL_SEDIMENT_COOLDOWN_DAYS, SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS, SKILL_SEDIMENT_MIN_TOOL_CALLS_MAX, SKILL_SEDIMENT_MIN_TOOL_CALLS_MIN, type SkillSedimentManagedEntry, type SkillSedimentReferenceFile } from "../../shared/types/skillSediment";
 
 export const SKILL_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SKILL_SLUG_MAX_CHARS = 64;
@@ -214,4 +214,26 @@ export function buildSedimentTranscript(messages: readonly TranscriptMessage[], 
 	const earlyBudget = maxTotalChars - recentText.length - prefix.length - 2;
 	if (earlyBudget <= 0) return `${prefix}${recentText}`;
 	return `${prefix}${joinedEarly.slice(joinedEarly.length - earlyBudget)}\n\n${recentText}`;
+}
+
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 识别会话文本中被引用到的活跃受管技能（用于被动使用计数，绝不触发写盘）。 */
+export function detectMentionedManagedSkills(messages: readonly TranscriptMessage[], entries: readonly SkillSedimentManagedEntry[]): string[] {
+	const active = entries.filter((entry) => !entry.archivedAt && entry.name.trim().length > 0);
+	if (active.length === 0 || messages.length === 0) return [];
+	const haystack = messages
+		.map((msg) => msg.content)
+		.join("\n")
+		.toLowerCase();
+	if (!haystack) return [];
+	const matched: string[] = [];
+	for (const entry of active) {
+		const slug = escapeRegExp(entry.name.trim().toLowerCase());
+		const re = new RegExp(`(?:/skill:${slug}(?![a-z0-9-])|(?:\\.agents|\\.pi)?/skills/${slug}(?:/skill\\.md|(?![a-z0-9-])))`, "i");
+		if (re.test(haystack)) matched.push(entry.id);
+	}
+	return matched;
 }

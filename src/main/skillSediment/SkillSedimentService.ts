@@ -1,36 +1,52 @@
 /**
  * 技能沉淀编排服务（无 Electron 依赖，全依赖端口注入）。
- *
- * 职责：
- * - 回合结算自动触发（仅 Stage 1，省 token；受 5 道本地闸门 + 退避冷却控制）；
- * - 手动触发（可抢占在途自动任务，Stage 1 → Stage 2 直出完整预览）；
- * - 按需物化（materialize：待审 brief → Stage 2 草稿）；
- * - 确定性批准落盘（approve：调用 writeSedimentSkill、更新 registry、清零冷却）；
- * - 忽略（dismiss：幂等写入指纹墓碑、会话禁提、推进全局退避阶梯）。
+ * 涵盖 Phase 1–3：自动/手动复盘、记忆聚类升维、远端 SSH 适配、MCP 提议入口、被动使用计数与仅归档治理。
  */
 
-import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { isLocalProject } from "../../shared/projectLocation";
+import type { AgentBackend, AppSettings, Project, SessionRecord } from "../../shared/types";
+import type { AgentMemoryEntryList } from "../../shared/types/agentMemory";
 import {
-	SKILL_SEDIMENT_PROPOSAL_TTL_MS,
 	type SkillSedimentApproveInput,
 	type SkillSedimentApproveOutcome,
 	type SkillSedimentChangedEvent,
 	type SkillSedimentListFilter,
 	type SkillSedimentManagedEntry,
 	type SkillSedimentProposal,
+	type SkillSedimentProposalAction,
+	type SkillSedimentProposeFromMemoryInput,
+	type SkillSedimentReferenceFile,
 	type SkillSedimentResult,
 	type SkillSedimentStatus,
+	type SkillTargetKind,
 } from "../../shared/types/skillSediment";
-import type { AgentBackend, AppSettings, Project, SessionRecord } from "../../shared/types";
-import { defaultTargetKind, describeError, isActiveProposal, normalizePathKey, readExistingSkillBase, targetFileForKind } from "./sedimentHelpers";
+import { buildMemoryStage1UserPrompt, collectMemoryClusterDigest, SKILL_SEDIMENT_MEMORY_STAGE1_SYSTEM_PROMPT } from "./memoryCluster";
+import type { RemoteExistingSkill } from "./remoteSkillSediment";
+import { describeError, isActiveProposal, normalizePathKey, readExistingSkillBase, targetFileForKind } from "./sedimentHelpers";
+import { buildManagedEntryRecord, buildMcpSkillProposal, buildPendingBriefProposal, buildReadyProposalFromStages, incrementMentionedUsage } from "./sedimentProposals";
 import { buildSedimentDraft, buildStage1UserPrompt, buildStage2UserPrompt, parseStage1Output, parseStage2Output, SKILL_SEDIMENT_STAGE1_SYSTEM_PROMPT, SKILL_SEDIMENT_STAGE2_SYSTEM_PROMPT, type ExistingSkillSummary } from "./sedimentPrompts";
-import { buildSedimentTranscript, computeProposalFingerprint, evaluateAutoTriggerGate, isFingerprintDismissed, nextCooldownUntil } from "./sedimentRules";
+import { buildSedimentTranscript, computeProposalFingerprint, evaluateAutoTriggerGate, isFingerprintDismissed, nextCooldownUntil, type TranscriptMessage } from "./sedimentRules";
 import { SedimentStore, type SedimentStoreLogger } from "./sedimentStore";
 import { readSessionTranscript, type SessionTranscriptSnapshot } from "./sessionTranscriptReader";
+import { archiveManagedSkill, restoreManagedSkill } from "./skillArchive";
 import { writeSedimentSkill, type SkillWriterRoots } from "./skillWriter";
 
 export { targetFileForKind };
+
+export type RemoteSkillWritePort = (req: {
+	hostId: string;
+	projectId: string;
+	action: SkillSedimentProposalAction;
+	targetKind: SkillTargetKind;
+	name: string;
+	markdown: string;
+	approvalHash: string;
+	expectedBaseHash?: string;
+	confirmUnmanagedOverwrite?: boolean;
+	references?: readonly SkillSedimentReferenceFile[];
+	registry: readonly SkillSedimentManagedEntry[];
+}) => Promise<{ ok: true; path: string; scope: "project" | "global"; contentHash: string } | { ok: false; code: string; detail?: string }>;
 
 export type SkillSedimentServiceDeps = {
 	root: string;
@@ -47,8 +63,21 @@ export type SkillSedimentServiceDeps = {
 	invalidateSkillCache: () => void;
 	canReloadPiSession: (sessionId: string) => boolean;
 	emitChanged: (event: SkillSedimentChangedEvent) => void;
+	readMemoryEntries?: () => AgentMemoryEntryList | null;
+	resolveMemoryProjectKey?: (project: Project) => string;
+	readRemoteTranscript?: (record: SessionRecord, project: Project) => Promise<SessionTranscriptSnapshot | null>;
+	listRemoteSkills?: (hostId: string, projectId: string, registry: readonly SkillSedimentManagedEntry[]) => Promise<RemoteExistingSkill[]>;
+	writeRemoteSkill?: RemoteSkillWritePort;
 	logger?: SedimentStoreLogger & { info: (message: string, meta?: Record<string, unknown>) => void };
 	now?: () => number;
+};
+
+type LoadedSession = {
+	record: SessionRecord;
+	project: Project | undefined;
+	backend: "pi" | "dsh" | "acp";
+	remoteHostId?: string;
+	snapshot: SessionTranscriptSnapshot;
 };
 
 export class SkillSedimentService {
@@ -117,15 +146,16 @@ export class SkillSedimentService {
 		const settings = this.deps.getSettings();
 		if (!settings.skillSediment?.autoProposeEnabled || settings.liteMode) return { ran: false, reason: settings.liteMode ? "lite-mode" : "disabled" };
 
-		const loaded = this.loadReadableSession(input.sessionId);
+		const loaded = await this.loadReadableSession(input.sessionId);
 		if (!loaded.ok) return { ran: false, reason: loaded.code };
-		const { record, project, resolved, snapshot } = loaded;
+		const { record, project, backend, remoteHostId, snapshot } = loaded.value;
+		this.recordUsageFromTranscript(snapshot.messages);
 
 		const ts = this.now();
 		const state = this.store.readState();
 		const proposals = this.store.readProposals();
 		const prevSession = state.sessions[input.sessionId];
-		const currentSnapshotHash = await this.deps.snapshotSkillRoots(record.projectId);
+		const currentSnapshotHash = remoteHostId ? (prevSession?.skillSnapshotHash ?? "remote") : await this.deps.snapshotSkillRoots(record.projectId);
 		const gate = evaluateAutoTriggerGate({
 			autoProposeEnabled: settings.skillSediment.autoProposeEnabled,
 			liteMode: settings.liteMode,
@@ -153,7 +183,7 @@ export class SkillSedimentService {
 
 		const gen = this.beginRun("auto");
 		try {
-			const existingSkills = await this.deps.listExistingSkills(record.projectId, this.store.readRegistry());
+			const existingSkills = await this.listSkillsForContext(record.projectId, remoteHostId);
 			const raw = await this.deps.complete(input.sessionId, {
 				systemPrompt: SKILL_SEDIMENT_STAGE1_SYSTEM_PROMPT,
 				text: buildStage1UserPrompt({ transcript: buildSedimentTranscript(snapshot.messages), existingSkills, projectName: project?.name }),
@@ -190,33 +220,12 @@ export class SkillSedimentService {
 				}
 			}
 
-			const hasLocalProject = Boolean(project && isLocalProject(project) && project.kind !== "chat");
-			const proposal: SkillSedimentProposal = {
-				id: randomUUID(),
-				action: parsed.decision,
-				status: "pending-brief",
-				confidence: parsed.confidence,
-				scope: hasLocalProject ? parsed.scope : "global",
-				suggestedTargetKind: defaultTargetKind(parsed.scope, hasLocalProject),
-				name: parsed.name,
-				description: parsed.description,
-				reason: parsed.reason,
-				...(parsed.targetSkill ? { targetSkill: parsed.targetSkill } : {}),
-				sessionId: input.sessionId,
-				backend: resolved.backend,
-				...(record.projectId ? { projectId: record.projectId } : {}),
-				...(record.title ? { sessionTitle: record.title } : {}),
-				evidenceQuotes: parsed.evidenceQuotes,
-				fingerprint,
-				createdAt: nextState.lastRunAt,
-				updatedAt: nextState.lastRunAt,
-				expiresAt: nextState.lastRunAt + SKILL_SEDIMENT_PROPOSAL_TTL_MS,
-			};
+			const canProject = Boolean(project && project.kind !== "chat");
+			const proposal = buildPendingBriefProposal({ stage1: parsed, sessionId: input.sessionId, backend, projectId: record.projectId, sessionTitle: record.title, remoteHostId, canProject, fingerprint, now: nextState.lastRunAt });
 			this.store.writeProposals([proposal, ...this.store.readProposals()]);
 			nextState.lastSkipReason = null;
 			this.store.writeState(nextState);
 			this.deps.emitChanged({ reason: "proposal-created", proposalId: proposal.id, sessionId: input.sessionId });
-			this.deps.logger?.info("skill-sediment proposal created", { proposalId: proposal.id, name: proposal.name, action: proposal.action });
 			return { ran: true, proposalId: proposal.id };
 		} catch (error) {
 			if (gen !== this.runGeneration) return { ran: false, reason: "preempted" };
@@ -235,13 +244,14 @@ export class SkillSedimentService {
 	async triggerManual(sessionId: string): Promise<SkillSedimentResult<SkillSedimentProposal>> {
 		if (this.runningKind === "manual") return { ok: false, code: "busy" };
 		this.preemptAuto();
-		const loaded = this.loadReadableSession(sessionId);
+		const loaded = await this.loadReadableSession(sessionId);
 		if (!loaded.ok) return { ok: false, code: loaded.code };
-		const { record, project, resolved, snapshot } = loaded;
+		const { record, project, backend, remoteHostId, snapshot } = loaded.value;
+		this.recordUsageFromTranscript(snapshot.messages);
 
 		const gen = this.beginRun("manual");
 		try {
-			const existingSkills = await this.deps.listExistingSkills(record.projectId, this.store.readRegistry());
+			const existingSkills = await this.listSkillsForContext(record.projectId, remoteHostId);
 			const transcript = buildSedimentTranscript(snapshot.messages);
 			const stage1Raw = await this.deps.complete(sessionId, { systemPrompt: SKILL_SEDIMENT_STAGE1_SYSTEM_PROMPT, text: buildStage1UserPrompt({ transcript, existingSkills, projectName: project?.name }) });
 			if (gen !== this.runGeneration) return { ok: false, code: "aborted" };
@@ -249,9 +259,8 @@ export class SkillSedimentService {
 			if (!stage1) return { ok: false, code: "invalid-model-output" };
 			if (stage1.decision === "skip") return { ok: false, code: "not-worthy", detail: stage1.reason };
 
-			const hasLocalProject = Boolean(project && isLocalProject(project) && project.kind !== "chat");
-			const scope = hasLocalProject ? stage1.scope : "global";
-			const baseInfo = stage1.decision === "update" ? readExistingSkillBase(existingSkills, stage1.targetSkill) : undefined;
+			const canProject = Boolean(project && project.kind !== "chat");
+			const baseInfo = stage1.decision === "update" ? this.readBaseInfo(existingSkills, stage1.targetSkill, remoteHostId) : undefined;
 			const stage2Raw = await this.deps.complete(sessionId, {
 				systemPrompt: SKILL_SEDIMENT_STAGE2_SYSTEM_PROMPT,
 				text: buildStage2UserPrompt({ transcript, proposal: { action: stage1.decision, name: stage1.name, description: stage1.description, reason: stage1.reason, targetSkill: stage1.targetSkill }, existingContent: baseInfo?.content }),
@@ -261,28 +270,7 @@ export class SkillSedimentService {
 			if (!stage2) return { ok: false, code: "invalid-model-output" };
 
 			const now = this.now();
-			const proposal: SkillSedimentProposal = {
-				id: randomUUID(),
-				action: stage1.decision,
-				status: "ready",
-				confidence: stage1.confidence,
-				scope,
-				suggestedTargetKind: defaultTargetKind(scope, hasLocalProject),
-				name: stage2.name,
-				description: stage2.description,
-				reason: stage1.reason,
-				...(stage1.targetSkill ? { targetSkill: stage1.targetSkill } : {}),
-				sessionId,
-				backend: resolved.backend,
-				...(record.projectId ? { projectId: record.projectId } : {}),
-				...(record.title ? { sessionTitle: record.title } : {}),
-				evidenceQuotes: stage1.evidenceQuotes,
-				fingerprint: computeProposalFingerprint(stage2.name, stage2.description),
-				createdAt: now,
-				updatedAt: now,
-				expiresAt: now + SKILL_SEDIMENT_PROPOSAL_TTL_MS,
-				draft: buildSedimentDraft(stage2, baseInfo),
-			};
+			const proposal = buildReadyProposalFromStages({ stage1, stage2, baseInfo, sessionId, backend, sourceKind: "session", projectId: record.projectId, sessionTitle: record.title, remoteHostId, canProject, now });
 			this.store.writeProposals([proposal, ...this.store.readProposals()]);
 			const state = this.store.readState();
 			state.lastRunAt = now;
@@ -297,30 +285,105 @@ export class SkillSedimentService {
 		}
 	}
 
+	/** 聚类 agent-memory 的 failure/memory 条目生成待审 Skill 提案。 */
+	async proposeFromMemory(input?: SkillSedimentProposeFromMemoryInput): Promise<SkillSedimentResult<SkillSedimentProposal>> {
+		if (this.runningKind === "manual") return { ok: false, code: "busy" };
+		if (!this.deps.readMemoryEntries) return { ok: false, code: "unsupported" };
+		const list = this.deps.readMemoryEntries();
+		if (!list) return { ok: false, code: "memory-insufficient" };
+		const project = input?.projectId ? this.deps.getProject(input.projectId) : undefined;
+		const filterKey = project && this.deps.resolveMemoryProjectKey ? this.deps.resolveMemoryProjectKey(project) : undefined;
+		const cluster = collectMemoryClusterDigest(list, filterKey);
+		if (cluster.entryCount < 2) return { ok: false, code: "memory-insufficient" };
+
+		this.preemptAuto();
+		const gen = this.beginRun("manual");
+		try {
+			const existingSkills = await this.deps.listExistingSkills(input?.projectId, this.store.readRegistry());
+			const stage1Raw = await this.deps.complete("memory", {
+				systemPrompt: SKILL_SEDIMENT_MEMORY_STAGE1_SYSTEM_PROMPT,
+				text: buildMemoryStage1UserPrompt({ digest: cluster.digest, existingSkills, projectName: project?.name }),
+			});
+			if (gen !== this.runGeneration) return { ok: false, code: "aborted" };
+			const stage1 = parseStage1Output(stage1Raw);
+			if (!stage1) return { ok: false, code: "invalid-model-output" };
+			if (stage1.decision === "skip") return { ok: false, code: "not-worthy", detail: stage1.reason };
+
+			const canProject = Boolean(project && isLocalProject(project) && project.kind !== "chat");
+			const baseInfo = stage1.decision === "update" ? readExistingSkillBase(existingSkills, stage1.targetSkill) : undefined;
+			const stage2Raw = await this.deps.complete("memory", {
+				systemPrompt: SKILL_SEDIMENT_STAGE2_SYSTEM_PROMPT,
+				text: buildStage2UserPrompt({ transcript: cluster.digest, proposal: { action: stage1.decision, name: stage1.name, description: stage1.description, reason: stage1.reason, targetSkill: stage1.targetSkill }, existingContent: baseInfo?.content }),
+			});
+			if (gen !== this.runGeneration) return { ok: false, code: "aborted" };
+			const stage2 = parseStage2Output(stage2Raw);
+			if (!stage2) return { ok: false, code: "invalid-model-output" };
+
+			const now = this.now();
+			const sessionId = input?.projectId ? `memory:${input.projectId}` : "memory:global";
+			const proposal = buildReadyProposalFromStages({ stage1, stage2, baseInfo, sessionId, backend: "memory", sourceKind: "memory", projectId: input?.projectId, canProject, now });
+			this.store.writeProposals([proposal, ...this.store.readProposals()]);
+			const state = this.store.readState();
+			state.lastRunAt = now;
+			state.lastSkipReason = null;
+			this.store.writeState(state);
+			this.deps.emitChanged({ reason: "proposal-created", proposalId: proposal.id, sessionId });
+			return { ok: true, value: proposal };
+		} catch (error) {
+			return gen !== this.runGeneration ? { ok: false, code: "aborted" } : { ok: false, code: describeError(error) };
+		} finally {
+			this.endRun(gen);
+		}
+	}
+
+	/** PiDeck MCP 提议入口：仅校验并写入待审提案，绝不直接写入磁盘技能目录。 */
+	proposeFromMcp(input: {
+		name: string;
+		description: string;
+		whenToUse: string;
+		procedure: string[];
+		pitfalls?: string[];
+		verification?: string[];
+		scope?: "project" | "global";
+		projectId?: string;
+		action?: SkillSedimentProposalAction;
+		targetSkill?: string;
+		reason?: string;
+		references?: SkillSedimentReferenceFile[];
+	}): SkillSedimentResult<SkillSedimentProposal> {
+		const built = buildMcpSkillProposal({ ...input, project: input.projectId ? this.deps.getProject(input.projectId) : undefined, now: this.now() });
+		if (!built.ok) return built;
+		this.store.writeProposals([built.value, ...this.store.readProposals()]);
+		this.deps.emitChanged({ reason: "proposal-created", proposalId: built.value.id, sessionId: built.value.sessionId });
+		return built;
+	}
+
 	/** 按需将 pending-brief / ready 提案物化为带完整草稿与 approvalHash 的 ready 提案。 */
 	async materialize(proposalId: string): Promise<SkillSedimentResult<SkillSedimentProposal>> {
 		if (this.runningKind === "manual") return { ok: false, code: "busy" };
 		const target = this.store.readProposals().find((item) => item.id === proposalId);
 		if (!target) return { ok: false, code: "proposal-not-found" };
 		if (target.status !== "pending-brief" && target.status !== "ready") return { ok: false, code: "proposal-not-active" };
+		if (target.sourceKind === "memory" || target.sourceKind === "mcp") return { ok: true, value: target };
 		this.preemptAuto();
 
-		const loaded = this.loadReadableSession(target.sessionId);
+		const loaded = await this.loadReadableSession(target.sessionId);
 		if (!loaded.ok) return { ok: false, code: loaded.code };
 
 		const gen = this.beginRun("manual");
 		try {
-			const existingSkills = await this.deps.listExistingSkills(loaded.record.projectId, this.store.readRegistry());
-			const baseInfo = target.action === "update" ? readExistingSkillBase(existingSkills, target.targetSkill) : undefined;
+			const existingSkills = await this.listSkillsForContext(loaded.value.record.projectId, loaded.value.remoteHostId);
+			const baseInfo = target.action === "update" ? this.readBaseInfo(existingSkills, target.targetSkill, loaded.value.remoteHostId) : undefined;
 			const stage2Raw = await this.deps.complete(target.sessionId, {
 				systemPrompt: SKILL_SEDIMENT_STAGE2_SYSTEM_PROMPT,
-				text: buildStage2UserPrompt({ transcript: buildSedimentTranscript(loaded.snapshot.messages), proposal: target, existingContent: baseInfo?.content }),
+				text: buildStage2UserPrompt({ transcript: buildSedimentTranscript(loaded.value.snapshot.messages), proposal: target, existingContent: baseInfo?.content }),
 			});
 			if (gen !== this.runGeneration) return { ok: false, code: "aborted" };
 			const stage2 = parseStage2Output(stage2Raw);
 			if (!stage2) return { ok: false, code: "invalid-model-output" };
+			const normalizedStage2 = loaded.value.remoteHostId ? { ...stage2, references: undefined } : stage2;
 
-			const updated: SkillSedimentProposal = { ...target, status: "ready", name: stage2.name, description: stage2.description, draft: buildSedimentDraft(stage2, baseInfo), updatedAt: this.now() };
+			const updated: SkillSedimentProposal = { ...target, status: "ready", name: normalizedStage2.name, description: normalizedStage2.description, draft: buildSedimentDraft(normalizedStage2, baseInfo), updatedAt: this.now() };
 			this.store.writeProposals(this.store.readProposals().map((item) => (item.id === updated.id ? updated : item)));
 			this.deps.emitChanged({ reason: "proposal-updated", proposalId: updated.id, sessionId: updated.sessionId });
 			return { ok: true, value: updated };
@@ -331,49 +394,67 @@ export class SkillSedimentService {
 		}
 	}
 
-	/** 批准落盘：执行 7 步确定性校验/写入/回滚，并清零全局退避冷却。 */
+	/** 批准落盘：本机走 writeSedimentSkill，远端 SSH 走 writeRemoteSkill，并清零退避冷却。 */
 	async approve(input: SkillSedimentApproveInput): Promise<SkillSedimentResult<SkillSedimentApproveOutcome>> {
 		const target = this.store.readProposals().find((item) => item.id === input.proposalId);
 		if (!target) return { ok: false, code: "proposal-not-found" };
 		if (target.status === "approved") return { ok: false, code: "already-approved" };
 		const project = target.projectId ? this.deps.getProject(target.projectId) : undefined;
-		if ((input.targetKind === "project-agents" || input.targetKind === "project-pi") && (!project || !isLocalProject(project))) {
+		const remoteHostId = target.remoteHostId ?? (project && !isLocalProject(project) ? project.locator.hostId : undefined);
+		if ((input.targetKind === "project-agents" || input.targetKind === "project-pi") && !project) {
 			return { ok: false, code: "project-missing" };
 		}
 		const registry = this.store.readRegistry();
-		const writeResult = await writeSedimentSkill({
-			action: target.action,
-			targetKind: input.targetKind,
-			name: input.name,
-			markdown: input.markdown,
-			approvalHash: input.approvalHash,
-			expectedBaseHash: input.expectedBaseHash ?? target.draft?.baseHash,
-			confirmUnmanagedOverwrite: input.confirmUnmanagedOverwrite,
-			references: input.references,
-			isProjectTrusted: async () => (project && isLocalProject(project) ? this.deps.isProjectTrusted(project) : false),
-			isChatProject: project?.kind === "chat",
-			registry,
-			roots: this.deps.resolveTargetRoots(project),
-			onAfterWrite: () => this.deps.invalidateSkillCache(),
-		});
+		const writeResult = remoteHostId
+			? this.deps.writeRemoteSkill && target.projectId
+				? await this.deps.writeRemoteSkill({
+						hostId: remoteHostId,
+						projectId: target.projectId,
+						action: target.action,
+						targetKind: input.targetKind,
+						name: input.name,
+						markdown: input.markdown,
+						approvalHash: input.approvalHash,
+						expectedBaseHash: input.expectedBaseHash ?? target.draft?.baseHash,
+						confirmUnmanagedOverwrite: input.confirmUnmanagedOverwrite,
+						references: input.references,
+						registry,
+					})
+				: { ok: false as const, code: "remote-unavailable" }
+			: await writeSedimentSkill({
+					action: target.action,
+					targetKind: input.targetKind,
+					name: input.name,
+					markdown: input.markdown,
+					approvalHash: input.approvalHash,
+					expectedBaseHash: input.expectedBaseHash ?? target.draft?.baseHash,
+					confirmUnmanagedOverwrite: input.confirmUnmanagedOverwrite,
+					references: input.references,
+					isProjectTrusted: async () => (project && isLocalProject(project) ? this.deps.isProjectTrusted(project) : false),
+					isChatProject: project?.kind === "chat",
+					registry,
+					roots: this.deps.resolveTargetRoots(project),
+					onAfterWrite: () => this.deps.invalidateSkillCache(),
+				});
 		if (!writeResult.ok) return writeResult;
 
 		const now = this.now();
-		const key = normalizePathKey(writeResult.path);
-		const existingEntry = registry.find((entry) => normalizePathKey(entry.path) === key);
-		const managed: SkillSedimentManagedEntry = {
-			id: existingEntry?.id ?? randomUUID(),
+		const key = remoteHostId ? writeResult.path.toLowerCase() : normalizePathKey(writeResult.path);
+		const existingEntry = registry.find((entry) => (remoteHostId ? entry.hostId === remoteHostId && entry.path.toLowerCase() === key : !entry.hostId && normalizePathKey(entry.path) === key));
+		const writtenRefs = "references" in writeResult && Array.isArray(writeResult.references) ? writeResult.references : undefined;
+		const managed = buildManagedEntryRecord({
+			existingEntry,
 			name: input.name,
 			path: writeResult.path,
 			scope: writeResult.scope,
 			targetKind: input.targetKind,
-			...(writeResult.scope === "project" && target.projectId ? { projectId: target.projectId } : {}),
+			projectId: target.projectId,
+			remoteHostId,
 			sourceSessionId: target.sessionId,
 			contentHash: writeResult.contentHash,
-			...(writeResult.references?.length ? { references: writeResult.references } : {}),
-			createdAt: existingEntry?.createdAt ?? now,
-			updatedAt: now,
-		};
+			writtenRefs,
+			now,
+		});
 		this.store.writeRegistry(existingEntry ? registry.map((entry) => (entry.id === existingEntry.id ? managed : entry)) : [managed, ...registry]);
 		const savedProposal: SkillSedimentProposal = { ...target, status: "approved", name: input.name, savedPath: writeResult.path, savedTargetKind: input.targetKind, updatedAt: now };
 		this.store.writeProposals(this.store.readProposals().map((item) => (item.id === savedProposal.id ? savedProposal : item)));
@@ -382,7 +463,48 @@ export class SkillSedimentService {
 		state.cooldownUntil = 0;
 		this.store.writeState(state);
 		this.deps.emitChanged({ reason: "proposal-approved", proposalId: savedProposal.id, sessionId: savedProposal.sessionId });
-		return { ok: true, value: { proposal: savedProposal, managed, path: writeResult.path, canReloadPi: this.deps.canReloadPiSession(savedProposal.sessionId) } };
+		return { ok: true, value: { proposal: savedProposal, managed, path: writeResult.path, canReloadPi: !remoteHostId && this.deps.canReloadPiSession(savedProposal.sessionId) } };
+	}
+
+	/** 归档本机受管技能（只移动不删除）。 */
+	async archiveManaged(managedId: string): Promise<SkillSedimentResult<SkillSedimentManagedEntry>> {
+		const registry = this.store.readRegistry();
+		const entry = registry.find((item) => item.id === managedId);
+		if (!entry) return { ok: false, code: "target-skill-not-found" };
+		const project = entry.projectId ? this.deps.getProject(entry.projectId) : undefined;
+		const res = await archiveManagedSkill({
+			entry,
+			roots: this.deps.resolveTargetRoots(project),
+			archiveRoot: join(this.deps.root, "archive"),
+			onAfterWrite: () => this.deps.invalidateSkillCache(),
+		});
+		if (!res.ok) return res;
+		const now = this.now();
+		const updated: SkillSedimentManagedEntry = { ...entry, archivedAt: now, archivePath: res.archivePath, updatedAt: now };
+		this.store.writeRegistry(registry.map((item) => (item.id === updated.id ? updated : item)));
+		this.deps.emitChanged({ reason: "managed-archived" });
+		return { ok: true, value: updated };
+	}
+
+	/** 恢复已归档的本机受管技能。 */
+	async restoreManaged(managedId: string): Promise<SkillSedimentResult<SkillSedimentManagedEntry>> {
+		const registry = this.store.readRegistry();
+		const entry = registry.find((item) => item.id === managedId);
+		if (!entry) return { ok: false, code: "target-skill-not-found" };
+		const project = entry.projectId ? this.deps.getProject(entry.projectId) : undefined;
+		const res = await restoreManagedSkill({
+			entry,
+			roots: this.deps.resolveTargetRoots(project),
+			archiveRoot: join(this.deps.root, "archive"),
+			onAfterWrite: () => this.deps.invalidateSkillCache(),
+		});
+		if (!res.ok) return res;
+		const now = this.now();
+		const { archivedAt: _archivedAt, archivePath: _archivePath, ...rest } = entry;
+		const updated: SkillSedimentManagedEntry = { ...rest, path: res.path, updatedAt: now };
+		this.store.writeRegistry(registry.map((item) => (item.id === updated.id ? updated : item)));
+		this.deps.emitChanged({ reason: "managed-restored" });
+		return { ok: true, value: updated };
 	}
 
 	/** 忽略提案（幂等）：仅活跃提案首次 dismiss 时写墓碑、静音会话并推进冷却。 */
@@ -404,16 +526,45 @@ export class SkillSedimentService {
 		return { ok: true, value: updated };
 	}
 
-	private loadReadableSession(sessionId: string): { ok: true; record: SessionRecord; project: Project | undefined; resolved: { backend: "pi" | "acp" | "dsh"; filePath: string }; snapshot: SessionTranscriptSnapshot } | { ok: false; code: string } {
+	private recordUsageFromTranscript(messages: readonly TranscriptMessage[]): void {
+		const updated = incrementMentionedUsage(this.store.readRegistry(), messages, this.now());
+		if (updated) this.store.writeRegistry(updated);
+	}
+
+	private async listSkillsForContext(projectId: string | undefined, remoteHostId: string | undefined): Promise<Array<ExistingSkillSummary & { path: string; content?: string; version?: string }>> {
+		const registry = this.store.readRegistry();
+		if (remoteHostId && projectId && this.deps.listRemoteSkills) {
+			return this.deps.listRemoteSkills(remoteHostId, projectId, registry);
+		}
+		return this.deps.listExistingSkills(projectId, registry);
+	}
+
+	private readBaseInfo(existingSkills: ReadonlyArray<ExistingSkillSummary & { path: string; content?: string; version?: string }>, targetSkill: string | undefined, remoteHostId: string | undefined): { content: string; hash: string } | undefined {
+		if (!targetSkill) return undefined;
+		if (remoteHostId) {
+			const hit = existingSkills.find((item) => item.name.toLowerCase() === targetSkill.toLowerCase());
+			return hit?.content ? { content: hit.content, hash: hit.version ?? "" } : undefined;
+		}
+		return readExistingSkillBase(existingSkills, targetSkill);
+	}
+
+	private async loadReadableSession(sessionId: string): Promise<{ ok: true; value: LoadedSession } | { ok: false; code: string }> {
 		const record = this.deps.getSessionRecord(sessionId);
 		if (!record) return { ok: false, code: "session-not-found" };
 		const project = record.projectId ? this.deps.getProject(record.projectId) : undefined;
-		if (project && !isLocalProject(project)) return { ok: false, code: "remote-unsupported" };
+		const isRemote = Boolean((project && !isLocalProject(project)) || record.locator?.kind === "ssh");
+		if (isRemote) {
+			if ((record.backend ?? "pi") !== "pi") return { ok: false, code: "remote-unsupported" };
+			if (!project || !this.deps.readRemoteTranscript || isLocalProject(project)) return { ok: false, code: "remote-unavailable" };
+			const snapshot = await this.deps.readRemoteTranscript(record, project);
+			if (!snapshot?.messages.length) return { ok: false, code: "empty-transcript" };
+			return { ok: true, value: { record, project, backend: "pi", remoteHostId: project.locator.hostId, snapshot } };
+		}
 		const resolved = this.deps.resolveSessionFile(record, project);
 		if (!resolved) return { ok: false, code: "session-unreadable" };
 		const snapshot = readSessionTranscript(resolved.backend, resolved.filePath);
 		if (!snapshot?.messages.length) return { ok: false, code: "empty-transcript" };
-		return { ok: true, record, project, resolved, snapshot };
+		return { ok: true, value: { record, project, backend: resolved.backend, snapshot } };
 	}
 
 	private preemptAuto(): void {

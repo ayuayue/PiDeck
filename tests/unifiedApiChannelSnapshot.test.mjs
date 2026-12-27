@@ -101,11 +101,10 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // 2026-12-19：sessionsUiTouch（提问卡在用户继续作答时续期 30 分钟兜底超时）入场（878→879，前缀数不变）。
 // dev 另增远程电脑连接/会话流 9 条、豆包工作会话导入 2 条；#748 仅在 dev 的 889 条上增加 ui-touch。
 // 2026-12-24 内置浏览器页面批注（元素检查/编号层/滚动转发/按需局部截图）入场：890→894，browser 前缀与命名空间已存在，前缀数不变。
-// 2026-12-27 技能沉淀（host-boundaries 例外四独立补全侧车）：skill-sediment:* 10 条通道入场，
-// 并同时回溯已合入但漏刷快照的 sessionsRuntimeTreeRewind（894→895→905，前缀 98→99）。
-const CHANNEL_TOTAL = 905;
+// 2026-12-27 技能沉淀 Phase 1+3：skill-sediment:* 13 条通道入场（905→908，前缀 99 不变）。
+const CHANNEL_TOTAL = 908;
 const PREFIX_COUNT = 99;
-const CHANNEL_DIGEST = "6186deb183ec9c156f9bc2a58a16222f8f5ef8231f6e57fadf46ee8862ed9e4f";
+const CHANNEL_DIGEST = "1ba8180225d2e34d263c58b0104b44e3f4052541363c7d0c51b473c3058274fe";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -153,7 +152,21 @@ test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => 
 	assert.equal(ipcChannels.browserAnnotationScroll, "browser:annotation-scroll");
 	assert.equal(ipcChannels.browserAnnotationCapture, "browser:annotation-capture");
 	assert.equal(ipcChannels.sessionsRuntimeTreeRewind, "sessions:runtime-tree-rewind");
-	const skillSedimentKeys = new Set(["skillSedimentStatus", "skillSedimentList", "skillSedimentTrigger", "skillSedimentMaterialize", "skillSedimentApprove", "skillSedimentDismiss", "skillSedimentCancel", "skillSedimentResetCooldown", "skillSedimentListManaged", "skillSedimentChanged"]);
+	const skillSedimentKeys = new Set([
+		"skillSedimentStatus",
+		"skillSedimentList",
+		"skillSedimentTrigger",
+		"skillSedimentMaterialize",
+		"skillSedimentApprove",
+		"skillSedimentDismiss",
+		"skillSedimentCancel",
+		"skillSedimentResetCooldown",
+		"skillSedimentListManaged",
+		"skillSedimentArchive",
+		"skillSedimentRestore",
+		"skillSedimentProposeFromMemory",
+		"skillSedimentChanged",
+	]);
 	for (const key of skillSedimentKeys) assert.ok(ipcChannels[key]?.startsWith("skill-sediment:"), key);
 	const annotationKeys = new Set(["browserAnnotationInspect", "browserAnnotationSetPins", "browserAnnotationScroll", "browserAnnotationCapture"]);
 	const extraKeys = new Set([...annotationKeys, ...skillSedimentKeys, "sessionsRuntimeTreeRewind"]);

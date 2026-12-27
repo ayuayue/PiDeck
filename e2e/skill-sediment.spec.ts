@@ -224,4 +224,15 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	await expect(settings.getByText(/冷却至/)).toBeVisible();
 	await resetBtn.click();
 	await expect(settings.getByText(/冷却至/)).toHaveCount(0, { timeout: 10_000 });
+
+	// Expand managed skills -> archive demo-skill -> verify moved off disk -> restore -> verify back on disk.
+	await settings.getByRole("button", { name: /已沉淀的受管技能/ }).click();
+	const managedRow = settings.getByTestId("skill-sediment-managed-demo-skill");
+	await expect(managedRow).toBeVisible({ timeout: 10_000 });
+	await managedRow.getByRole("button", { name: "归档" }).click();
+	await expect(managedRow.getByText("已归档")).toBeVisible({ timeout: 10_000 });
+	expect(existsSync(skillFile)).toBe(false);
+	await managedRow.getByRole("button", { name: "恢复" }).click();
+	await expect(managedRow.getByText("启用中")).toBeVisible({ timeout: 10_000 });
+	expect(existsSync(skillFile)).toBe(true);
 });

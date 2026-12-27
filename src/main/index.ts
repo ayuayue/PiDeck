@@ -3048,9 +3048,7 @@ function registerIpc() {
 		updateChannel,
 		usageStatsService,
 	});
-	// Desktop plugins run without AgentManager/RPC; failure leaves the rest of PiDeck untouched.
-	// 项目显示名闭包在面板挂载时才求值：此处 projectStore 尚未装配。
-	// 本地服务（宿主插件可按名启停 + 开内置浏览器）：适配器与命令全在主进程，插件只能点名。
+	let readRemoteSessionHistoryPageRef: ((input: { hostId: string; locator: import("../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<import("../shared/types").SessionMessagePage>) | undefined;
 	registerHostServicesStack({
 		acpAgentManager,
 		agentManager,
@@ -3084,9 +3082,11 @@ function registerIpc() {
 		configManager,
 		skillSedimentCompletionService,
 		setSkillSedimentHandle: (handle) => (skillSedimentHandle = handle),
+		remoteFeatureEnabled,
+		remoteHostServiceIfEnabled,
+		runPinnedRemoteCommand,
+		getReadRemoteSessionHistoryPage: () => readRemoteSessionHistoryPageRef,
 	});
-
-	// 视觉桥配置（~/.pi/agent/pi-deck-vision.json）界面化编辑；运行时由 pi-deck-vision 扩展消费
 	const { imageSessionStore } = registerMediaStack({
 		getAcpImageBlobStore: () => acpImageBlobStore,
 		setAcpImageBlobStore: (value) => {
@@ -3103,12 +3103,7 @@ function registerIpc() {
 		resolveImageGenStorageRoots,
 		sessionCatalog,
 	});
-	/**
-	 * Phase 5 remote config scope (Batch A)：每个 ssh 目标都是某台就绪主机的一次 helper 请求，主机经与远端其它面
-	 * 相同的服务解析，断连/被替换时 fail closed 成 HOST_NOT_READY 而不是读本机；这一批只做路由与校验。
-	 */
 	const remotePiConfig = remoteFeatureEnabled ? createRemotePiConfigBackend(createRemotePiConfigTransport(remoteHostServiceIfEnabled)) : undefined;
-
 	const { readRemoteSessionHistoryPage, remotePiModelCatalog, remoteModelCatalogForProject, exportRemoteCatalogSessionHtml, remoteSessionArchive, remoteSessionDelete, videoSessionStore } = registerMediaSessionStack({
 		agentManager,
 		appLogger,
@@ -3128,6 +3123,7 @@ function registerIpc() {
 		remotePiConfig,
 		runPinnedRemoteCommand,
 	});
+	readRemoteSessionHistoryPageRef = readRemoteSessionHistoryPage;
 	const scheduleAcpCatalogRefresh = registerSessionsStack({
 		bindMobileArchives: (actions) => {
 			archiveSessionForAuto = actions.archive;

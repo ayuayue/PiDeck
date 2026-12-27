@@ -125,3 +125,18 @@ export const openSkillSedimentProposalPreviewAtom = atom(null, async (_get, set,
 		set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", sessionId: proposal.sessionId, proposal, errorCode: "operation-failed" });
 	}
 });
+
+/** 从长期记忆聚类提炼 Skill 提案并打开预览弹窗。 */
+export const proposeSkillSedimentFromMemoryAtom = atom(null, async (_get, set, projectId?: string) => {
+	set(skillSedimentPreviewDialogAtom, { open: true, mode: "loading", sessionId: projectId ? `memory:${projectId}` : "memory:global" });
+	try {
+		const res = await desktopApi.skillSediment.proposeFromMemory(projectId ? { projectId } : undefined);
+		if (!res.ok) {
+			set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", errorCode: res.code, errorDetail: res.detail });
+			return;
+		}
+		set(skillSedimentPreviewDialogAtom, { open: true, mode: "ready", sessionId: res.value.sessionId, proposal: res.value });
+	} catch {
+		set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", errorCode: "operation-failed" });
+	}
+});

@@ -8,7 +8,7 @@ import { previewApiSource } from "./helpers/previewApiSources.mjs";
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const plain = (v) => JSON.parse(JSON.stringify(v));
 // 宿主返回的状态必须带回全部字段：refresh/apply 会把它们写回草稿，缺字段会把草稿清成 undefined。
-const state = { enabled: false, running: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, projects: [{ id: "p1", name: "Project" }] };
+const state = { enabled: false, running: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false, projects: [{ id: "p1", name: "Project" }] };
 function harness(api) {
 	const host = quickMessageHookHost();
 	const { usePiDeckMcp } = loadTsCommonJs("src/renderer/src/hooks/usePiDeckMcp.ts", { stubs: { react: host.react, "../desktopApi": { desktopApi: { piDeckMcp: api } } } });
@@ -33,7 +33,7 @@ test("MCP consent hook keeps scope drafts explicit and prevents duplicate same-f
 	const view = h.render();
 	const first = view.apply(true);
 	await view.apply(true);
-	assert.deepEqual(calls, [{ enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false }]);
+	assert.deepEqual(calls, [{ enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false }]);
 	assert.equal(h.render().busy, true);
 	finish({ ok: true, value: { ...state, enabled: true, running: true, projectIds: ["p1"] } });
 	await first;
@@ -51,6 +51,7 @@ test("select-all / clear-selection data path: a draft holding every project id i
 		allowAutomationWrite: false,
 		allowFavoritesWrite: false,
 		allowAcpInvoke: false,
+		allowSkillSedimentPropose: false,
 		projects: [
 			{ id: "p1", name: "A" },
 			{ id: "p2", name: "B" },
@@ -73,13 +74,13 @@ test("select-all / clear-selection data path: a draft holding every project id i
 	h.render().setProjectIds([]);
 	await h.render().apply(true);
 	assert.deepEqual(calls, [
-		{ enabled: true, projectIds: ["p1", "p2", "p3"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false },
-		{ enabled: true, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false },
+		{ enabled: true, projectIds: ["p1", "p2", "p3"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false },
+		{ enabled: true, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false },
 	]);
 });
 
 test("通配授权与写开关随 apply 一起提交，关闭时一并撤回", async () => {
-	const wildcard = { enabled: true, running: true, projectIds: [], allProjects: true, allowControl: true, allowAgentWrite: true, allowAutomationWrite: true, allowFavoritesWrite: true, allowAcpInvoke: false, projects: [{ id: "p1", name: "A" }] };
+	const wildcard = { enabled: true, running: true, projectIds: [], allProjects: true, allowControl: true, allowAgentWrite: true, allowAutomationWrite: true, allowFavoritesWrite: true, allowAcpInvoke: false, allowSkillSedimentPropose: false, projects: [{ id: "p1", name: "A" }] };
 	const calls = [];
 	const h = harness({
 		getState: async () => ({ ok: true, value: wildcard }),
@@ -92,14 +93,14 @@ test("通配授权与写开关随 apply 一起提交，关闭时一并撤回", a
 	await flush();
 	// 通配模式下白名单可以为空：否则「所有项目」会被 project-required 卡在草稿里保存不了。
 	await h.render().apply(true);
-	assert.deepEqual(calls, [{ enabled: true, projectIds: [], allProjects: true, allowControl: true, allowAgentWrite: true, allowAutomationWrite: true, allowFavoritesWrite: true, allowAcpInvoke: false }]);
+	assert.deepEqual(calls, [{ enabled: true, projectIds: [], allProjects: true, allowControl: true, allowAgentWrite: true, allowAutomationWrite: true, allowFavoritesWrite: true, allowAcpInvoke: false, allowSkillSedimentPropose: false }]);
 	h.render().setAllProjects(false);
 	h.render().setAllowControl(false);
 	h.render().setAllowAgentWrite(false);
 	h.render().setAllowAutomationWrite(false);
 	await h.render().apply(false);
 	// 关闭 = 撤回全部授权：写开关必须落回安全默认，而不是留在磁盘上等下次启用。
-	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false });
+	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	assert.equal(h.render().allProjects, false);
 	assert.equal(h.render().allowControl, false);
 	assert.equal(h.render().allowAgentWrite, false);
@@ -183,7 +184,7 @@ test("saved consent remains revocable when its listener could not start", async 
 	assert.equal(disable.disabled, false);
 	disable.onClick();
 	await flush();
-	assert.deepEqual(updates, [{ enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false }]);
+	assert.deepEqual(updates, [{ enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false }]);
 	host.unmount();
 });
 
@@ -197,7 +198,17 @@ test("PiDeck catalog uses dedicated consent panel, native logo and localized con
 	for (const locale of ["zh-CN", "en-US", "zh-TW"]) assert.match(read(`src/renderer/src/i18n/rendererCopy.${locale}.ts`), /"config\.mcp\.pideck\.warning"\s*:/);
 	// 一键授权入口：按钮文案必须来自 i18n 词典，删掉按钮或硬编码文案都会红。
 	const panel = read("src/renderer/src/config/PiDeckMcpPanel.tsx");
-	for (const key of ["config.mcp.pideck.selectAll", "config.mcp.pideck.selectNone", "config.mcp.pideck.allProjects", "config.mcp.pideck.allowControl", "config.mcp.pideck.allowAgentWrite", "config.mcp.pideck.allowAutomationWrite", "config.mcp.pideck.allowFavoritesWrite", "config.mcp.pideck.allowAcpInvoke"])
+	for (const key of [
+		"config.mcp.pideck.selectAll",
+		"config.mcp.pideck.selectNone",
+		"config.mcp.pideck.allProjects",
+		"config.mcp.pideck.allowControl",
+		"config.mcp.pideck.allowAgentWrite",
+		"config.mcp.pideck.allowAutomationWrite",
+		"config.mcp.pideck.allowFavoritesWrite",
+		"config.mcp.pideck.allowAcpInvoke",
+		"config.mcp.pideck.allowSkillSedimentPropose",
+	])
 		assert.match(panel, new RegExp(`t\\(\\s*"${key.replace(/\./g, "\\.")}"`), `面板缺少 ${key}`);
 });
 
@@ -215,9 +226,9 @@ test("智能体写开关随 apply 提交，关闭时一并撤回", async () => {
 	h.render().setProjectIds(["p1"]);
 	h.render().setAllowAgentWrite(true);
 	await h.render().apply(true);
-	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: true, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false });
+	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: true, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	await h.render().apply(false);
-	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false });
+	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	assert.equal(h.render().allowAgentWrite, false);
 });
 
@@ -235,9 +246,9 @@ test("定时任务写开关随 apply 提交，关闭时一并撤回", async () =
 	h.render().setProjectIds(["p1"]);
 	h.render().setAllowAutomationWrite(true);
 	await h.render().apply(true);
-	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: true, allowFavoritesWrite: false, allowAcpInvoke: false });
+	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: true, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	await h.render().apply(false);
-	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false });
+	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	assert.equal(h.render().allowAutomationWrite, false);
 	assert.equal(h.render().allowFavoritesWrite, false);
 });
@@ -256,9 +267,9 @@ test("收藏写开关随 apply 提交，关闭时一并撤回", async () => {
 	h.render().setProjectIds(["p1"]);
 	h.render().setAllowFavoritesWrite(true);
 	await h.render().apply(true);
-	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: true, allowAcpInvoke: false });
+	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: true, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	await h.render().apply(false);
-	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false });
+	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	assert.equal(h.render().allowFavoritesWrite, false);
 });
 
@@ -276,9 +287,9 @@ test("ACP 调用开关随 apply 提交，关闭时一并撤回", async () => {
 	h.render().setProjectIds(["p1"]);
 	h.render().setAllowAcpInvoke(true);
 	await h.render().apply(true);
-	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: true });
+	assert.deepEqual(calls[0], { enabled: true, projectIds: ["p1"], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: true, allowSkillSedimentPropose: false });
 	await h.render().apply(false);
 	// 关闭 = 撤回全部授权：ACP 调用同样不能留在磁盘上等下次启用。
-	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false });
+	assert.deepEqual(calls[1], { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false });
 	assert.equal(h.render().allowAcpInvoke, false);
 });

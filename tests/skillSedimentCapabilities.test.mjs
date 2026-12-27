@@ -17,12 +17,14 @@ test("supportsSkillSediment enforces the 8-row backend x location matrix", () =>
 	assert.equal(caps.supportsSkillSediment({ backend: "imagegen" }, localProject), false);
 	assert.equal(caps.supportsSkillSediment({ backend: "videogen" }, localProject), false);
 	assert.equal(caps.supportsSkillSediment({ backend: "pi", noSession: true }, localProject), false);
-	assert.equal(caps.supportsSkillSediment({ backend: "pi", locator: { kind: "ssh", hostId: "h1" } }, localProject), false);
-	assert.equal(caps.supportsSkillSediment({ backend: "pi" }, remoteProject), false);
+	assert.equal(caps.supportsSkillSediment({ backend: "pi", locator: { kind: "ssh", hostId: "h1" } }, localProject), true);
+	assert.equal(caps.supportsSkillSediment({ backend: "pi" }, remoteProject), true);
+	assert.equal(caps.supportsSkillSediment({ backend: "dsh" }, remoteProject), false);
+	assert.equal(caps.supportsSkillSediment({ backend: "acp" }, remoteProject), false);
 	assert.equal(caps.supportsSkillSediment(null, localProject), false);
 });
 
-test("availableSkillTargetKinds excludes project targets for chat/remote/missing project and never includes pideck-global", () => {
+test("availableSkillTargetKinds excludes project targets for chat/missing project, allows remote SSH projects, and never includes pideck-global", () => {
 	const local = [...caps.availableSkillTargetKinds({ kind: "project" })];
 	assert.deepEqual(local, ["project-agents", "project-pi", "global-agents", "global-pi"]);
 	const chat = [...caps.availableSkillTargetKinds({ kind: "chat" })];
@@ -30,7 +32,7 @@ test("availableSkillTargetKinds excludes project targets for chat/remote/missing
 	const none = [...caps.availableSkillTargetKinds(null)];
 	assert.deepEqual(none, ["global-agents", "global-pi"]);
 	const remote = [...caps.availableSkillTargetKinds({ kind: "project", locator: { kind: "ssh", hostId: "h1", remotePath: "/x" } })];
-	assert.deepEqual(remote, ["global-agents", "global-pi"]);
+	assert.deepEqual(remote, ["project-agents", "project-pi", "global-agents", "global-pi"]);
 	assert.ok(!local.includes("pideck-global"));
 });
 
@@ -47,6 +49,9 @@ test("resolveSkillSedimentErrorKey, formatSkillSedimentError, and measureSkillBo
 	assert.equal(size.bytes, Buffer.byteLength("line1\nline2", "utf8"));
 	assert.equal(caps.resolveSkillSedimentErrorKey("reference-too-large"), "skillSediment.error.referenceTooLarge");
 	assert.equal(caps.resolveSkillSedimentErrorKey("invalid-reference-name"), "skillSediment.error.invalidReferenceName");
+	assert.equal(caps.resolveSkillSedimentErrorKey("already-archived"), "skillSediment.error.alreadyArchived");
+	assert.equal(caps.resolveSkillSedimentErrorKey("memory-insufficient"), "skillSediment.error.memoryInsufficient");
+	assert.equal(caps.resolveSkillSedimentErrorKey("remote-references-unsupported"), "skillSediment.error.remoteReferencesUnsupported");
 });
 
 test("computeClientApprovalHash matches main computeApprovalHash byte-for-byte", async () => {

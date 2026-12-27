@@ -12,5 +12,8 @@ export const skillSedimentIpc = {
 	skillSedimentCancel: "skill-sediment:cancel",
 	skillSedimentResetCooldown: "skill-sediment:reset-cooldown",
 	skillSedimentListManaged: "skill-sediment:list-managed",
+	skillSedimentArchive: "skill-sediment:archive",
+	skillSedimentRestore: "skill-sediment:restore",
+	skillSedimentProposeFromMemory: "skill-sediment:propose-from-memory",
 	skillSedimentChanged: "skill-sediment:changed",
 } as const;

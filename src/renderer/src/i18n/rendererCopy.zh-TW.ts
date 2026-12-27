@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: bc305e4d3a18865927609097f99aea580c5f18dbefaf1ebdb7102704669c6427（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 49f21e6f89b347b5e27e666d0c26d9f1c6d62f1d4269f45384db6a750d24b458（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2662,6 +2662,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.pideck.acpSection": "ACP 呼叫",
 	"config.mcp.pideck.allowAcpInvoke": "允許通過 MCP 新建並驅動 ACP 會話",
 	"config.mcp.pideck.allowAcpInvokeHint": "開啟後客戶端可新建 ACP 會話、傳送訊息、等待回合、讀取訊息與停止執行時。只能用你在設定裡登記的 ACP 工具，不能傳命令/引數/環境變數，也不能驅動 pi/DSH 會話；新建會話會啟動本機 CLI 程序並消耗該 CLI 自己的模型額度。",
+	"config.mcp.pideck.skillSedimentSection": "技能沉澱提議",
+	"config.mcp.pideck.allowSkillSedimentPropose": "允許讀取並提議技能沉澱提案",
+	"config.mcp.pideck.allowSkillSedimentProposeHint": "開啟後客戶端可查詢提案與受管技能後設資料（不含路徑），並提交待審提案；絕不會直接寫入 SKILL.md，仍需在 PiDeck 桌面端確認儲存。",
 	"config.mcp.pideck.apply": "應用授權並更新令牌",
 	"config.mcp.pideck.enable": "授權並啟用本地服務",
 	"config.mcp.pideck.disable": "關閉服務並撤銷令牌",
@@ -8884,6 +8887,15 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.action.generatePreview": "生成預覽",
 	"skillSediment.action.viewPreview": "檢視預覽",
 	"skillSediment.action.resetCooldown": "重置冷卻",
+	"skillSediment.action.clusterMemory": "從長期記憶聚類提煉",
+	"skillSediment.action.archive": "歸檔",
+	"skillSediment.action.restore": "恢復",
+	"skillSediment.source.memory": "記憶聚類",
+	"skillSediment.source.mcp": "Agent 提議",
+	"skillSediment.source.remote": "遠端 SSH",
+	"skillSediment.managed.active": "啟用中",
+	"skillSediment.managed.archived": "已歸檔",
+	"skillSediment.managed.usage": "引用 {count} 次",
 	"skillSediment.target.projectAgents": "專案 · .agents/skills（推薦，跨工具）",
 	"skillSediment.target.projectPi": "專案 · .pi/skills（僅 pi）",
 	"skillSediment.target.globalAgents": "全域 · ~/.agents/skills（推薦，跨工具）",
@@ -8925,6 +8937,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.preview.nameLabel": "技能名（kebab-case）",
 	"skillSediment.preview.agentsSharedHint": ".agents/skills 會同時被 pi、DSH 與其他相容該目錄的 CLI 發現。",
 	"skillSediment.preview.acpCompatHint": "已檢測到 ACP 會話：寫入 .agents/skills 後是否自動載入取決於外部 CLI。",
+	"skillSediment.preview.remoteHint": "遠端 SSH 會話：通過既有 SSH helper 僅寫入 SKILL.md（不支援附帶 references/）。",
 	"skillSediment.preview.evidenceLabel": "檢視來源依據 ({count})",
 	"skillSediment.preview.markdownLabel": "SKILL.md 內容（儲存前可編輯）",
 	"skillSediment.preview.modeDiff": "差異對比",
@@ -8949,6 +8962,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.notice.dismissed": "已忽略提案；本會話將不再自動提醒。",
 	"skillSediment.notice.cooldownReset": "已重置冷卻與連續忽略計數。",
 	"skillSediment.notice.reloaded": "已重載 pi 資源，新技能已生效。",
+	"skillSediment.notice.archived": "已歸檔技能「{name}」（可隨時恢復）。",
+	"skillSediment.notice.restored": "已恢復技能「{name}」。",
 	"skillSediment.error.generic": "技能沉澱操作失敗，請檢視日誌。",
 	"skillSediment.error.noModel": "未找到可用模型，請先為增強或當前會話配置模型。",
 	"skillSediment.error.notWorthy": "本次會話暫不適合沉澱為 Skill：",
@@ -8985,6 +9000,12 @@ export const zhTW: Record<TranslationKey, string> = {
 	"skillSediment.error.referenceEmpty": "references/ 附件內容不能為空。",
 	"skillSediment.error.referenceTooLarge": "單個 references/ 附件超過 16 KiB 上限。",
 	"skillSediment.error.referenceTooManyLines": "單個 references/ 附件超過 400 行上限。",
+	"skillSediment.error.alreadyArchived": "該技能已經處於歸檔狀態。",
+	"skillSediment.error.notArchived": "該技能尚未歸檔。",
+	"skillSediment.error.remoteArchiveUnsupported": "遠端 SSH 技能暫不支援自動歸檔或恢復。",
+	"skillSediment.error.remoteReferencesUnsupported": "遠端 SSH 技能暫不支援寫入 references/ 附件。",
+	"skillSediment.error.remoteUnavailable": "遠端 SSH 主機暫不可用，請檢查連線後重試。",
+	"skillSediment.error.memoryInsufficient": "可用於聚類的長期記憶條目不足（至少需要 2 條 memory/failure 記錄）。",
 	"skillSediment.error.postWriteVerifyFailed": "寫入後重讀校驗失敗，已自動回滾原狀態。",
 	"skillSediment.error.invalidModelOutput": "模型未返回符合格式要求的 JSON，請重試。",
 	"skillSediment.error.alreadyApproved": "該提案已經儲存過。",

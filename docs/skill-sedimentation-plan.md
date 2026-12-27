@@ -1,6 +1,6 @@
 # 技能沉淀（Skill Sedimentation）功能设计方案
 
-> **Status: Active plan（2026-12-27 · Phase 1 已提交 `4a7793fe1`，Phase 2 已实现待提交）**
+> **Status: Active plan（2026-12-27 · Phase 1 `4a7793fe1`、Phase 2 `cc030497c` 已提交，Phase 3 已实现待提交）**
 >
 > 前置调研：[skill-sedimentation-research.md](skill-sedimentation-research.md)（Hermes Agent、Qwen Code AutoSkill、Autoharness、Alma、`pi-hermes-memory` 对比与取舍结论）。
 > 本稿按 `.pi/skills/pideck-feature-spec/SKILL.md` 规范编写，作为可执行的设计与契约冻结规格书；未获评审确认前不进入业务代码实现。
@@ -335,11 +335,11 @@
     ```
 - **Wave 4 — Phase 2 演进**
   - 更新已有受管技能（Stage 2 喂旧文 + Unified Diff + `expectedBaseHash` CAS）；非阻塞时间线提议微条（参考 `linked-sessions`）；可选 `references/` 写入。
-- **远景 Phase 3（不在本次实施范围内）**
-  - 远端 SSH 项目接入既有 SSH helper `resources.*` 固定域契约；
-  - 打通 `agent-memory`（聚类高频 `failures.md` / `project/MEMORY.md` 升级为技能提案）；
-  - 评估可选 `pi` 扩展 `skill_manage` 前台工具（写入仍须经宿主同一校验与审批闸门）；
-  - 受管技能使用追踪与「只归档不删除」治理。
+- **远景 Phase 3（已实现，待评审提交）**
+  - [x] 远端 SSH 项目（`pi`）接入既有冻结 `resources.*` 域与 `RemoteSessionHistoryReader`（零 SSH helper 脚本改动）；
+  - [x] 打通 `agent-memory`（聚类 `failures.md` / `MEMORY.md` 升维生成待审技能提案）；
+  - [x] PiDeck MCP 服务新增默认关闭的 `allowSkillSedimentPropose` 开关，暴露只读元数据 `skill_sediment_list` 与仅入队列 `skill_sediment_propose`；
+  - [x] 受管技能被动引用计数与「仅归档不删除 / 可恢复」治理（`skillArchive.ts`）。
 
 ### 9.2 测试纪律与收尾
 

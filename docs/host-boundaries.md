@@ -42,7 +42,7 @@
   - 输入框增强：`EnhancePromptService` 主实例（logger 默认命名空间），hook `usePromptEnhance`。
   - 智能体一次性调用：`src/main/agents/AgentInvokeService.ts` 注入另一个实例（logger / 退出清理名 `agent-invoke`）。入口 `agent-profiles:invoke` / `invoke-cancel` / `invoke-event`。`systemPrompt` 与可选 `thinkingLevel` 只能由主进程按 `agentId` 从 `AgentProfileStore`（`<userData>/agent-profiles.json`）解析，**渲染层不得传**（只传短 instruction、目标语言与 provider/modelId）。侧车 `complete` 帧新增可选字段 `thinkingLevel`（仅接受规范思考档位白名单），非 `"off"` 的有效档位作为 `streamSimple` 的 `reasoning` 选项传入，`"off"` 或未设置时不传 `reasoning`。
   - 输入预测：第三个实例（logger / 退出清理名 `prompt-suggestion`）。入口 `suggest:run` / `suggest:cancel` / `suggest:event`；`systemPrompt` / `userText` 由主进程常量（`src/main/pi/enhance/promptSuggestion.ts`）注入，渲染层禁传，并带 `purpose: "suggest"`。
-  - 技能沉淀复盘：`src/main/skillSediment/SkillSedimentService.ts` 注入独立实例（`createCompletionHelperService("skill-sediment")`，退出清理名 `skill-sediment`）。入口 `skill-sediment:*`（`src/main/ipc/skillSedimentIpc.ts`）。仅用于一次性无工具两阶段补全（Stage 1 轻量判别 + Stage 2 按需草稿合成）；`systemPrompt` 只能由主进程常量（`src/main/skillSediment/sedimentPrompts.ts`）注入，渲染层禁传 `systemPrompt` 或任意文件路径；不改写活着的会话 JSONL，fail-safe（失败仅记日志不影响会话）。
+  - 技能沉淀复盘：`src/main/skillSediment/SkillSedimentService.ts` 注入独立实例（`createCompletionHelperService("skill-sediment")`，退出清理名 `skill-sediment`）。入口 `skill-sediment:*`（`src/main/ipc/skillSedimentIpc.ts`）。仅用于一次性无工具两阶段补全（Stage 1 轻量判别、记忆聚类 Stage 1 判别 `SKILL_SEDIMENT_MEMORY_STAGE1_SYSTEM_PROMPT` 与 Stage 2 按需草稿合成）；`systemPrompt` 只能由主进程常量（`src/main/skillSediment/sedimentPrompts.ts` / `memoryCluster.ts`）注入，渲染层禁传 `systemPrompt` 或任意文件路径；支持本机被动使用计数与仅归档不删除治理（`skillArchive.ts`）；远端 SSH `pi` 项目仅复用既有冻结 `resources.*` 与 `RemoteSessionHistoryReader`（零 helper 脚本改动）；不改写活着的会话 JSONL，fail-safe（失败仅记日志不影响会话）。
 - 边界：一次性、无工具、不碰会话文件；事件按 runId 配对，终态恰好一次；fail-safe 与 pi-auth 一致（sidecar 起不来只是按钮置灰/toast，不影响 pi 会话）。禁止扩展成通用模型 API 桥，禁止把 `agent-profiles:invoke` 或 `skill-sediment:*` 做成任意 systemPrompt 直通。
 - 输入预测只消费已完成的问答：当前会话存在用户消息，且末条为非空、`stopReason: "stop"` 的助手回复；新会话首发前、流式中、工具中间回复、失败/中断/截断或结束态未知均不调用，首轮正常回复完成后允许预测。不能把预热/激活的 `starting → idle` 当作回答完成；守卫 `tests/usePromptSuggestion.test.mjs`。
 - 输入预测的展示：ghost 文案是绝对定位视觉层，**不得写进 ProseMirror 文档**（不参与撤销/发送判定）；Tab / → 采纳时整体回填草稿，Esc 忽略，失败静默。开关 `settings.promptSuggestionEnabled`（缺省开，只有字面 false 能关）。
@@ -61,7 +61,7 @@
 - 能力各自有独立开关（`cuaEnabled` / `browserAgentEnabled`，默认都关）、独立 gate 与独立 autoApprove（默认自动放行，可关闭改为逐次确认）。host 只在任一能力启用时监听并写 mcp.json，两者都关时停监听并注销。工具按开关条件注册：**host 存活 ≠ 能力启用**。
 - 只读工具免审批；写工具 fail-closed（无 approval handler / 超时 / 拒绝即不执行）。页面与屏幕内容是不可信输入；工具输出不得包含凭据，日志不得写页面文本或截图内容。
 - 禁止扩展成通用宿主控制通道：不得暴露任意 JS 执行、文件系统、shell、任意 HTTP 代理、会话/模型控制。内置浏览器工具不得绕过 `isAllowedBrowserPanelUrl`、不得注入 preload / 放开 allowpopups、不得改 webview 安全档位。
-- 与 `pideck`（对外 MCP 服务，见 `docs/pideck-mcp.md`）是两个独立端点：CUA/浏览器工具只服务 pi；ACP 调用（`acp_tools_list` / `sessions_create` / `sessions_send` / `sessions_wait` / `sessions_messages` / `sessions_stop`）只存在于 `pideck`，由独立开关 `allowAcpInvoke` 约束，**不在本端点扩展**。
+- 与 `pideck`（对外 MCP 服务，见 `docs/pideck-mcp.md`）是两个独立端点：CUA/浏览器工具只服务 pi；ACP 调用（`acp_tools_list` / `sessions_create` / `sessions_send` / `sessions_wait` / `sessions_messages` / `sessions_stop`）与技能沉淀提议工具（`allowSkillSedimentPropose`，默认关：`skill_sediment_list` 只读元数据且不含路径，`skill_sediment_propose` 仅写入待审提案不落盘技能文件）只存在于 `pideck`，各自受独立开关约束，**不在本端点扩展**。
 - 详见 `docs/archive/plans/browser-agent-plan.md`（工具面、快照契约、风险与合并门禁）。
 
 ## 例外七：会话分组宿主数据（`sessionGroups.*`，只允许分组读写）

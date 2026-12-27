@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { SkillSedimentService } = loadTsCommonJs("src/main/skillSediment/SkillSedimentService.ts");
+const { normalizePathKey } = loadTsCommonJs("src/main/skillSediment/sedimentHelpers.ts");
 
 function writePiSession(filePath, toolCount = 8) {
 	const lines = [
@@ -221,4 +222,14 @@ test("manual trigger preempts running auto pass and materialize converts brief t
 	assert.equal(materialized.ok, true);
 	assert.equal(materialized.value.status, "ready");
 	assert.ok(materialized.value.draft?.markdown.includes("## When to Use"));
+});
+
+test("normalizePathKey canonicalizes native paths for existing and sibling files", (t) => {
+	const base = mkdtempSync(join(tmpdir(), "pideck-sediment-pathkey-"));
+	t.after(() => rmSync(base, { recursive: true, force: true }));
+	const file = join(base, "SKILL.md");
+	writeFileSync(file, "demo", "utf8");
+	assert.equal(normalizePathKey(file), normalizePathKey(realpathSync.native(file)));
+	const missingSibling = join(base, "NEXT.md");
+	assert.equal(normalizePathKey(missingSibling), normalizePathKey(join(realpathSync.native(base), "NEXT.md")));
 });

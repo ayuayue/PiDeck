@@ -42,6 +42,9 @@ export function createSkillSedimentPreview(): Pick<PiDesktopApi, "skillSediment"
 				},
 			}),
 			listManaged: async () => ({ ok: true as const, value: [] }),
+			archive: async () => ({ ok: false as const, code: "unsupported" }),
+			restore: async () => ({ ok: false as const, code: "unsupported" }),
+			proposeFromMemory: async () => ({ ok: false as const, code: "unsupported" }),
 			onChanged: noop,
 		},
 	};

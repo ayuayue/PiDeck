@@ -93,6 +93,10 @@ export interface HostServicesStackContext {
 	readonly configManager: ConfigManager;
 	readonly skillSedimentCompletionService: EnhancePromptService | null;
 	readonly setSkillSedimentHandle: (handle: SkillSedimentWiringHandle | null) => void;
+	readonly remoteFeatureEnabled?: boolean;
+	readonly remoteHostServiceIfEnabled?: () => Promise<import("../../remote/RemoteHostConnectionService").RemoteHostConnectionService> | undefined;
+	readonly runPinnedRemoteCommand?: (input: { hostId: string; remoteCommand: string; timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
+	readonly getReadRemoteSessionHistoryPage?: () => ((input: { hostId: string; locator: import("../../../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<import("../../../shared/types").SessionMessagePage>) | undefined;
 }
 
 export function registerHostServicesStack(ctx: HostServicesStackContext): void {
@@ -125,7 +129,12 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 		configManager,
 		skillSedimentCompletionService,
 		setSkillSedimentHandle,
+		remoteFeatureEnabled,
+		remoteHostServiceIfEnabled,
+		runPinnedRemoteCommand,
+		getReadRemoteSessionHistoryPage,
 	} = ctx;
+	let skillSedimentRef: SkillSedimentWiringHandle | null = null;
 
 	const localServices = new LocalServiceRegistry([
 		new BillionContextService({
@@ -237,6 +246,15 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 			settings: () => settingsStore?.get() ?? null,
 			getRuntimeMessages: (sessionId) => sessionRuntimeCoordinator.getRuntimeMessages(sessionId)?.value ?? [],
 		}),
+		skillSediment: () => {
+			const svc = skillSedimentRef?.service;
+			if (!svc) return null;
+			return {
+				listProposals: (filter) => svc.list(filter),
+				listManaged: () => svc.listManaged(),
+				proposeFromMcp: (input) => svc.proposeFromMcp(input),
+			};
+		},
 		warn: mcpWarning,
 	});
 	const unregisterPiDeckMcp = registerPiDeckMcpIpc(piDeckMcp, () => ctx.getMainWindow(), mcpWarning);
@@ -304,9 +322,15 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 			const record = sessionCatalog.get(sessionId);
 			return { backend: record?.backend ?? "pi", isStreaming: info.status !== "idle", isCompacting: info.activity?.phase === "compacting" };
 		},
+		remoteFeatureEnabled,
+		remoteHostServiceIfEnabled,
+		runPinnedRemoteCommand,
+		getReadRemoteSessionHistoryPage,
 	});
+	skillSedimentRef = skillSediment;
 	setSkillSedimentHandle(skillSediment);
 	quitCleanup.register("skill-sediment-ipc", () => {
+		skillSedimentRef = null;
 		skillSediment.unregisterIpc();
 		setSkillSedimentHandle(null);
 	});

@@ -4,7 +4,7 @@
 
 import { ipcRenderer } from "electron";
 import { ipcChannels } from "../../shared/ipc";
-import type { SkillSedimentApproveInput, SkillSedimentApproveOutcome, SkillSedimentChangedEvent, SkillSedimentListFilter, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentResult, SkillSedimentStatus } from "../../shared/types/skillSediment";
+import type { SkillSedimentApproveInput, SkillSedimentApproveOutcome, SkillSedimentChangedEvent, SkillSedimentListFilter, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentProposeFromMemoryInput, SkillSedimentResult, SkillSedimentStatus } from "../../shared/types/skillSediment";
 import { subscribe } from "./ipcHelpers";
 
 export const skillSedimentApi = {
@@ -18,6 +18,9 @@ export const skillSedimentApi = {
 		cancel: () => ipcRenderer.invoke(ipcChannels.skillSedimentCancel) as Promise<SkillSedimentResult<null>>,
 		resetCooldown: (sessionId?: string) => ipcRenderer.invoke(ipcChannels.skillSedimentResetCooldown, sessionId) as Promise<SkillSedimentResult<SkillSedimentStatus>>,
 		listManaged: () => ipcRenderer.invoke(ipcChannels.skillSedimentListManaged) as Promise<SkillSedimentResult<SkillSedimentManagedEntry[]>>,
+		archive: (managedId: string) => ipcRenderer.invoke(ipcChannels.skillSedimentArchive, managedId) as Promise<SkillSedimentResult<SkillSedimentManagedEntry>>,
+		restore: (managedId: string) => ipcRenderer.invoke(ipcChannels.skillSedimentRestore, managedId) as Promise<SkillSedimentResult<SkillSedimentManagedEntry>>,
+		proposeFromMemory: (input?: SkillSedimentProposeFromMemoryInput) => ipcRenderer.invoke(ipcChannels.skillSedimentProposeFromMemory, input) as Promise<SkillSedimentResult<SkillSedimentProposal>>,
 		onChanged: (callback: (event: SkillSedimentChangedEvent) => void) => subscribe(ipcChannels.skillSedimentChanged, callback),
 	},
 };

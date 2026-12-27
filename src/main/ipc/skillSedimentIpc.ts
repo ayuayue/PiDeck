@@ -96,6 +96,9 @@ export function registerSkillSedimentIpc(deps: SkillSedimentIpcDeps): () => void
 		ipcChannels.skillSedimentCancel,
 		ipcChannels.skillSedimentResetCooldown,
 		ipcChannels.skillSedimentListManaged,
+		ipcChannels.skillSedimentArchive,
+		ipcChannels.skillSedimentRestore,
+		ipcChannels.skillSedimentProposeFromMemory,
 	];
 
 	function assertAuthorized(event: IpcMainInvokeEvent): void {
@@ -140,6 +143,16 @@ export function registerSkillSedimentIpc(deps: SkillSedimentIpcDeps): () => void
 		}),
 	);
 	ipcMain.handle(ipcChannels.skillSedimentListManaged, (event) => wrap(event, () => ({ ok: true, value: deps.service.listManaged() })));
+	ipcMain.handle(ipcChannels.skillSedimentArchive, (event, managedId: unknown) => wrap(event, () => deps.service.archiveManaged(assertNonEmptyId(managedId, "invalid-input"))));
+	ipcMain.handle(ipcChannels.skillSedimentRestore, (event, managedId: unknown) => wrap(event, () => deps.service.restoreManaged(assertNonEmptyId(managedId, "invalid-input"))));
+	ipcMain.handle(ipcChannels.skillSedimentProposeFromMemory, (event, rawInput?: unknown) =>
+		wrap(event, () => {
+			if (rawInput === undefined || rawInput === null) return deps.service.proposeFromMemory();
+			if (!isPlainRecord(rawInput)) throw new Error("invalid-input");
+			const projectId = rawInput.projectId === undefined || rawInput.projectId === null || rawInput.projectId === "" ? undefined : assertNonEmptyId(rawInput.projectId, "invalid-input");
+			return deps.service.proposeFromMemory(projectId ? { projectId } : undefined);
+		}),
+	);
 
 	return () => {
 		for (const channel of channels) ipcMain.removeHandler(channel);

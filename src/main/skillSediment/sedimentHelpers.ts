@@ -2,16 +2,26 @@
  * SkillSedimentService 的纯辅助与提案构造工具（无 Electron 依赖）。
  */
 
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { SkillSedimentProposal, SkillTargetKind } from "../../shared/types/skillSediment";
 import type { ExistingSkillSummary } from "./sedimentPrompts";
 import { computeSha256 } from "./sedimentRules";
 import type { SkillWriterRoots } from "./skillWriter";
 
 export function normalizePathKey(p: string): string {
-	const resolved = resolve(p);
-	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+	let canonical: string;
+	try {
+		canonical = realpathSync.native(p);
+	} catch {
+		const resolved = resolve(p);
+		try {
+			canonical = join(realpathSync.native(dirname(resolved)), basename(resolved));
+		} catch {
+			canonical = resolved;
+		}
+	}
+	return process.platform === "win32" ? canonical.toLowerCase() : canonical;
 }
 
 export function defaultTargetKind(scope: "project" | "global", hasLocalProject: boolean): SkillTargetKind {

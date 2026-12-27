@@ -141,6 +141,7 @@ test("MCP is off by default, has no endpoint/credential and exports disabled con
 		allowAutomationWrite: false,
 		allowFavoritesWrite: false,
 		allowAcpInvoke: false,
+		allowSkillSedimentPropose: false,
 		running: false,
 		projects: [
 			{ id: "p1", name: "Allowed" },

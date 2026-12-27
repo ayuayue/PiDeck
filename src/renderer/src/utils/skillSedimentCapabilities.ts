@@ -10,19 +10,19 @@ import type { SkillSedimentReferenceFile, SkillTargetKind } from "../../../share
 
 export type SkillSedimentProjectLike = { kind?: "chat" | "project"; locator?: { kind?: string } };
 
-/** 判断某个会话是否支持技能沉淀（手动触发 / 自动发现）。 */
+/** 判断某个会话是否支持技能沉淀（手动触发 / 自动发现）：含本地 pi/dsh/acp 与远端 SSH pi。 */
 export function supportsSkillSediment(session: Pick<SessionRecord, "backend" | "noSession" | "locator"> | null | undefined, project?: SkillSedimentProjectLike | null): boolean {
 	if (!session) return false;
 	if (session.noSession === true) return false;
-	if (session.locator?.kind === "ssh") return false;
-	if (project?.locator?.kind === "ssh") return false;
 	const backend = session.backend ?? "pi";
+	const isRemote = session.locator?.kind === "ssh" || project?.locator?.kind === "ssh";
+	if (isRemote) return backend === "pi";
 	return backend === "pi" || backend === "dsh" || backend === "acp";
 }
 
 /** 返回当前上下文可选的目标写入目录白名单（永不含 pideck-global）。 */
 export function availableSkillTargetKinds(project?: SkillSedimentProjectLike | null): SkillTargetKind[] {
-	const canProject = Boolean(project && project.locator?.kind !== "ssh" && project.kind !== "chat");
+	const canProject = Boolean(project && project.kind !== "chat");
 	return canProject ? ["project-agents", "project-pi", "global-agents", "global-pi"] : ["global-agents", "global-pi"];
 }
 
@@ -82,6 +82,12 @@ const ERROR_COPY_KEYS: Readonly<Record<string, string>> = {
 	"reference-empty": "skillSediment.error.referenceEmpty",
 	"reference-too-large": "skillSediment.error.referenceTooLarge",
 	"reference-too-many-lines": "skillSediment.error.referenceTooManyLines",
+	"already-archived": "skillSediment.error.alreadyArchived",
+	"not-archived": "skillSediment.error.notArchived",
+	"remote-archive-unsupported": "skillSediment.error.remoteArchiveUnsupported",
+	"remote-references-unsupported": "skillSediment.error.remoteReferencesUnsupported",
+	"remote-unavailable": "skillSediment.error.remoteUnavailable",
+	"memory-insufficient": "skillSediment.error.memoryInsufficient",
 	"post-write-verify-failed": "skillSediment.error.postWriteVerifyFailed",
 	"invalid-model-output": "skillSediment.error.invalidModelOutput",
 	"already-approved": "skillSediment.error.alreadyApproved",

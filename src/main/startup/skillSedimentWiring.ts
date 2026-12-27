@@ -1,28 +1,36 @@
 /**
- * 技能沉淀主进程装配模块：把 SkillSedimentService 与 Electron/项目/技能目录/补全侧车接起来，
+ * 技能沉淀主进程装配模块：把 SkillSedimentService 与 Electron/项目/技能目录/补全侧车/记忆/远端 SSH 接起来，
  * 避免往 main/index.ts 或 hostServicesStack.ts 堆业务逻辑。
  */
 
 import { app, type BrowserWindow } from "electron";
 import { lstat, readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { projectKeyFromPath } from "../../../resources/agent-memory/paths.mjs";
+import { resolveAgentMemoryDir } from "../agentMemory/agentMemoryMounts";
 import { resolveEnhanceTargetModel } from "../../shared/enhanceModelPreference";
 import { ipcChannels } from "../../shared/ipc";
-import { isLocalProject } from "../../shared/projectLocation";
-import type { AgentTab, Project, SessionRecord } from "../../shared/types";
+import { isLocalProject, isRemoteProject, type SshSessionLocator } from "../../shared/projectLocation";
+import type { AgentTab, Project, SessionMessagePage, SessionRecord } from "../../shared/types";
+import { REMOTE_RESOURCE_CODES } from "../../shared/types/remotePiManagement";
 import type { SkillSedimentChangedEvent, SkillSedimentManagedEntry } from "../../shared/types/skillSediment";
+import { readAgentMemoryEntries } from "../agentMemory/agentMemoryEntries";
 import type { ConfigManager } from "../config/ConfigManager";
 import { resolvePiAgentDirForHome } from "../config/localPiAgentDir";
+import { createRemotePiResourceBackend } from "../config/RemotePiResourceBackend";
 import { resolveDshHomeDir } from "../dsh/dshHostEnv";
 import { registerSkillSedimentIpc } from "../ipc/skillSedimentIpc";
 import type { AppLogger } from "../logging/AppLogger";
 import type { EnhancePromptService } from "../pi/enhance/EnhancePromptService";
 import type { ProjectStore } from "../projects/ProjectStore";
+import type { RemoteHostConnectionService } from "../remote/RemoteHostConnectionService";
 import type { SessionCatalog } from "../sessions/SessionCatalog";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { dshSkillRoots, scanSkillRoots } from "../skills/skillCatalog";
 import type { SkillManager } from "../skills/SkillManager";
+import { buildTranscriptFromChatMessages, listRemoteExistingSkills, writeRemoteSedimentSkill } from "../skillSediment/remoteSkillSediment";
 import { resolveLocalSessionTranscriptPath } from "../skillSediment/sessionTranscriptReader";
+import { normalizePathKey } from "../skillSediment/sedimentHelpers";
 import { computeSkillRootsSnapshotHash, type SkillSnapshotEntry } from "../skillSediment/sedimentRules";
 import { SkillSedimentService } from "../skillSediment/SkillSedimentService";
 import type { ExistingSkillSummary } from "../skillSediment/sedimentPrompts";
@@ -39,6 +47,10 @@ export type SkillSedimentWiringDeps = {
 	appLogger: AppLogger;
 	getSessionRuntimeState?: (sessionId: string) => { backend?: string; isStreaming?: boolean; isCompacting?: boolean } | undefined;
 	resolveWslPath?: (filePath: string, record: SessionRecord, project: Project | undefined) => string | undefined;
+	remoteFeatureEnabled?: boolean;
+	remoteHostServiceIfEnabled?: () => Promise<RemoteHostConnectionService> | undefined;
+	runPinnedRemoteCommand?: (input: { hostId: string; remoteCommand: string; timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
+	getReadRemoteSessionHistoryPage?: () => ((input: { hostId: string; locator: SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<SessionMessagePage>) | undefined;
 };
 
 export type SkillSedimentWiringHandle = {
@@ -46,11 +58,6 @@ export type SkillSedimentWiringHandle = {
 	handleAgentSettled: (tab: AgentTab) => Promise<void>;
 	unregisterIpc: () => void;
 };
-
-function normalizePathKey(p: string): string {
-	const r = resolve(p);
-	return process.platform === "win32" ? r.toLowerCase() : r;
-}
 
 async function snapshotDirectory(dir: string, out: SkillSnapshotEntry[]): Promise<void> {
 	let entries;
@@ -65,14 +72,10 @@ async function snapshotDirectory(dir: string, out: SkillSnapshotEntry[]): Promis
 		if (entry.isDirectory()) {
 			const skillFile = join(full, "SKILL.md");
 			const st = await lstat(skillFile).catch(() => null);
-			if (st && st.isFile() && !st.isSymbolicLink()) {
-				out.push({ path: skillFile, mtimeMs: st.mtimeMs, size: st.size });
-			}
+			if (st && st.isFile() && !st.isSymbolicLink()) out.push({ path: skillFile, mtimeMs: st.mtimeMs, size: st.size });
 		} else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
 			const st = await lstat(full).catch(() => null);
-			if (st && st.isFile() && !st.isSymbolicLink()) {
-				out.push({ path: full, mtimeMs: st.mtimeMs, size: st.size });
-			}
+			if (st && st.isFile() && !st.isSymbolicLink()) out.push({ path: full, mtimeMs: st.mtimeMs, size: st.size });
 		}
 	}
 }
@@ -80,18 +83,48 @@ async function snapshotDirectory(dir: string, out: SkillSnapshotEntry[]): Promis
 export function wireSkillSediment(deps: SkillSedimentWiringDeps): SkillSedimentWiringHandle {
 	const { getMainWindow, settingsStore, sessionCatalog, projectStore, skillManager, configManager, completionService, appLogger } = deps;
 
+	const remoteBackend =
+		deps.remoteFeatureEnabled && deps.remoteHostServiceIfEnabled && deps.runPinnedRemoteCommand
+			? createRemotePiResourceBackend({
+					request: async (hostId, method, params) => {
+						const svc = await deps.remoteHostServiceIfEnabled?.();
+						if (!svc) throw new Error(REMOTE_RESOURCE_CODES.unavailable);
+						return svc.request(hostId, method, params, { timeoutMs: 30000 });
+					},
+					requestProject: async (hostId, root, method, params) => {
+						const svc = await deps.remoteHostServiceIfEnabled?.();
+						if (!svc) throw new Error(REMOTE_RESOURCE_CODES.unavailable);
+						const outcome = await svc.withProjectSession(hostId, root, (session) => session.request(method, params));
+						if (!outcome.ok) throw new Error(outcome.code);
+						return outcome.value;
+					},
+					resolveProject: async (projectId) => {
+						const project = projectStore.get(projectId);
+						if (!project || !isRemoteProject(project)) return { code: REMOTE_RESOURCE_CODES.invalid };
+						return { hostId: project.locator.hostId, root: project.locator.remotePath };
+					},
+					resolveFacts: async (hostId) => {
+						const svc = await deps.remoteHostServiceIfEnabled?.();
+						if (!svc) throw new Error(REMOTE_RESOURCE_CODES.unavailable);
+						const facts = await svc.remotePiRuntimeFacts(hostId);
+						const home = await svc.remoteHome(hostId);
+						if (!home) throw new Error(REMOTE_RESOURCE_CODES.unavailable);
+						return { ...facts, home };
+					},
+					run: deps.runPinnedRemoteCommand,
+				})
+			: null;
+
 	const emitChanged = (event: SkillSedimentChangedEvent) => {
 		const window = getMainWindow();
-		if (window && !window.isDestroyed()) {
-			window.webContents.send(ipcChannels.skillSedimentChanged, event);
-		}
+		if (window && !window.isDestroyed()) window.webContents.send(ipcChannels.skillSedimentChanged, event);
 	};
 
 	const complete = (sessionId: string, input: { systemPrompt: string; text: string }): Promise<string> => {
 		if (!completionService) return Promise.reject(new Error("service-unavailable"));
 		const settings = settingsStore.get();
 		const configured = settings.skillSediment?.model ?? settings.enhanceModel ?? null;
-		const recordModel = sessionCatalog.get(sessionId)?.model;
+		const recordModel = sessionId === "memory" ? undefined : sessionCatalog.get(sessionId)?.model;
 		const target = resolveEnhanceTargetModel({
 			configured,
 			recordModel: recordModel ? { provider: recordModel.provider, modelId: recordModel.modelId } : undefined,
@@ -152,50 +185,56 @@ export function wireSkillSediment(deps: SkillSedimentWiringDeps): SkillSedimentW
 			if (!isLocalProject(project)) return false;
 			if (project.environment === "wsl" && project.wslDistro) {
 				const wslEnv = { distro: project.wslDistro, user: project.wslUser ?? "", windowsHome: app.getPath("home"), linuxHome: "" };
-				const hostPath = toWindowsHostPath(project.path, wslEnv);
-				const linuxPath = toWslLinuxPath(hostPath, wslEnv);
-				return (await configManager.getProjectTrustDecision(linuxPath)) === true;
+				return (await configManager.getProjectTrustDecision(toWslLinuxPath(toWindowsHostPath(project.path, wslEnv), wslEnv))) === true;
 			}
 			return (await configManager.getProjectTrustDecision(project.path)) === true;
 		},
 		listExistingSkills: async (projectId, registry: readonly SkillSedimentManagedEntry[]) => {
-			const managedPaths = new Set(registry.map((entry) => normalizePathKey(entry.path)));
+			const managedPaths = new Set(registry.filter((entry) => !entry.hostId && !entry.archivedAt).map((entry) => normalizePathKey(entry.path)));
 			const project = projectId ? projectStore.get(projectId) : undefined;
 			const projectRoot = project && isLocalProject(project) && project.kind !== "chat" ? project.path : undefined;
 			const home = app.getPath("home");
 			const dshHome = resolveDshHomeDir(settingsStore.get().dshHomeDir ?? "", app.getPath("userData"));
 			const piGlobal = await skillManager.list();
 			const dshList = await scanSkillRoots(dshSkillRoots({ projectRoot, dshHome, agentsHome: join(home, ".agents") }));
-
 			const byName = new Map<string, ExistingSkillSummary & { path: string }>();
 			for (const item of piGlobal.skills) {
 				if (item.sourceId === "pideck-global") continue;
-				byName.set(item.name.toLowerCase(), {
-					name: item.name,
-					description: item.description,
-					path: item.path,
-					managed: managedPaths.has(normalizePathKey(item.path)),
-				});
+				byName.set(item.name.toLowerCase(), { name: item.name, description: item.description, path: item.path, managed: managedPaths.has(normalizePathKey(item.path)) });
 			}
 			for (const item of dshList) {
 				if (!byName.has(item.name.toLowerCase())) {
-					byName.set(item.name.toLowerCase(), {
-						name: item.name,
-						description: item.description,
-						path: item.path,
-						managed: managedPaths.has(normalizePathKey(item.path)),
-					});
+					byName.set(item.name.toLowerCase(), { name: item.name, description: item.description, path: item.path, managed: managedPaths.has(normalizePathKey(item.path)) });
 				}
 			}
 			return [...byName.values()];
 		},
 		snapshotSkillRoots: async (projectId) => {
 			const entries: SkillSnapshotEntry[] = [];
-			for (const dir of skillRootsForProject(projectId)) {
-				await snapshotDirectory(dir, entries);
-			}
+			for (const dir of skillRootsForProject(projectId)) await snapshotDirectory(dir, entries);
 			return computeSkillRootsSnapshotHash(entries);
 		},
+		readMemoryEntries: () =>
+			readAgentMemoryEntries({
+				root: resolveAgentMemoryDir(app.getPath("userData")),
+				projects: () => projectStore.list().map((project) => ({ name: project.name, path: "locator" in project ? project.locator.remotePath : project.path })),
+			}),
+		resolveMemoryProjectKey: (project) => {
+			const p = "locator" in project ? project.locator.remotePath : project.path;
+			return projectKeyFromPath(p);
+		},
+		...(remoteBackend
+			? {
+					readRemoteTranscript: async (record, project) => {
+						const reader = deps.getReadRemoteSessionHistoryPage?.();
+						if (!reader || !isRemoteProject(project) || !record.locator || record.locator.kind !== "ssh") return null;
+						const page = await reader({ hostId: project.locator.hostId, locator: record.locator });
+						return buildTranscriptFromChatMessages(page.messages);
+					},
+					listRemoteSkills: async (hostId, projectId, registry) => listRemoteExistingSkills({ backend: remoteBackend, hostId, projectId, registry }),
+					writeRemoteSkill: async (req) => writeRemoteSedimentSkill({ backend: remoteBackend, ...req }),
+				}
+			: {}),
 		complete,
 		cancelCompletion: () => completionService?.cancel(),
 		invalidateSkillCache: () => skillManager.invalidateListCache(),
@@ -223,11 +262,7 @@ export function wireSkillSediment(deps: SkillSedimentWiringDeps): SkillSedimentW
 	const handleAgentSettled = async (tab: AgentTab) => {
 		const sessionId = tab.deckSessionId;
 		if (!sessionId) return;
-		await service.handleAgentSettled({
-			sessionId,
-			backend: tab.backend ?? "pi",
-			projectId: tab.projectId,
-		});
+		await service.handleAgentSettled({ sessionId, backend: tab.backend ?? "pi", projectId: tab.projectId });
 	};
 
 	return { service, handleAgentSettled, unregisterIpc };

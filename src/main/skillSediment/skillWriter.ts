@@ -45,7 +45,7 @@ export type SkillWriteRequest = {
 
 export type SkillWriteResult = { ok: true; path: string; scope: "project" | "global"; contentHash: string; references?: string[] } | { ok: false; code: string; detail?: string };
 
-function isPathInside(root: string, target: string): boolean {
+export function isPathInside(root: string, target: string): boolean {
 	const r = process.platform === "win32" ? resolve(root).toLowerCase() : resolve(root);
 	const t = process.platform === "win32" ? resolve(target).toLowerCase() : resolve(target);
 	if (t === r) return true;
@@ -57,7 +57,7 @@ function hasErrno(error: unknown, code: string): boolean {
 	return typeof error === "object" && error !== null && Reflect.get(error, "code") === code;
 }
 
-function resolveTargetBase(targetKind: SkillTargetKind, roots: SkillWriterRoots): { boundaryRoot: string; skillsDir: string; scope: "project" | "global" } | null {
+export function resolveTargetBase(targetKind: SkillTargetKind, roots: SkillWriterRoots): { boundaryRoot: string; skillsDir: string; scope: "project" | "global" } | null {
 	if (targetKind === "global-agents") {
 		return { boundaryRoot: roots.globalHome, skillsDir: join(roots.globalHome, ".agents", "skills"), scope: "global" };
 	}
@@ -75,7 +75,7 @@ function resolveTargetBase(targetKind: SkillTargetKind, roots: SkillWriterRoots)
 }
 
 /** 校验 target 路径位于 boundaryRoot 之内且不经过逃逸的符号链接/junction。 */
-async function resolveSafeDirectory(boundaryRoot: string, lexicalTarget: string): Promise<string | null> {
+export async function resolveSafeDirectory(boundaryRoot: string, lexicalTarget: string): Promise<string | null> {
 	let canonicalBoundary: string;
 	try {
 		canonicalBoundary = await realpath(boundaryRoot);

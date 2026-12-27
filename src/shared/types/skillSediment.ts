@@ -82,7 +82,9 @@ export type SkillSedimentProposal = {
 	reason: string;
 	targetSkill?: string;
 	sessionId: string;
-	backend: "pi" | "dsh" | "acp";
+	backend: "pi" | "dsh" | "acp" | "memory";
+	sourceKind?: "session" | "memory" | "mcp";
+	remoteHostId?: string;
 	projectId?: string;
 	sessionTitle?: string;
 	evidenceQuotes: SkillSedimentEvidenceQuote[];
@@ -105,6 +107,11 @@ export type SkillSedimentManagedEntry = {
 	sourceSessionId?: string;
 	contentHash: string;
 	references?: string[];
+	useCount?: number;
+	lastUsedAt?: number;
+	archivedAt?: number;
+	archivePath?: string;
+	hostId?: string;
 	createdAt: number;
 	updatedAt: number;
 };
@@ -145,8 +152,12 @@ export type SkillSedimentApproveOutcome = {
 	canReloadPi: boolean;
 };
 
+export type SkillSedimentProposeFromMemoryInput = {
+	projectId?: string;
+};
+
 export type SkillSedimentChangedEvent = {
-	reason: "proposal-created" | "proposal-updated" | "proposal-approved" | "proposal-dismissed" | "status-changed" | "cooldown-reset";
+	reason: "proposal-created" | "proposal-updated" | "proposal-approved" | "proposal-dismissed" | "managed-archived" | "managed-restored" | "status-changed" | "cooldown-reset";
 	proposalId?: string;
 	sessionId?: string;
 };
