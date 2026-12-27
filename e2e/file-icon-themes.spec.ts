@@ -90,10 +90,17 @@ async function iconSources(window: Page): Promise<string[]> {
 
 type SettingsPage = Awaited<ReturnType<typeof openSettings>>;
 
-async function openFileIconTab(settings: SettingsPage) {
-	await settings.getByRole("tab", { name: "文件图标", exact: true }).click();
-	await expect(settings.getByTestId("file-icon-theme-select")).toBeVisible();
-	await expect(settings.getByTestId("file-icon-size-select")).toBeVisible();
+async function openAppearanceFileIconsSection(settings: SettingsPage) {
+	await settings.getByRole("tab", { name: "外观设置", exact: true }).click();
+	await expect(settings.getByRole("tab", { name: "文件图标", exact: true })).toHaveCount(0);
+	const themeBg = settings.locator("#settings-section-appearance-theme-background");
+	await expect(themeBg.getByTestId("file-icon-theme-select")).toHaveCount(0);
+	await expect(themeBg.getByTestId("file-icon-size-select")).toHaveCount(0);
+	const section = settings.locator("#settings-section-file-icons");
+	await expect(section).toBeVisible();
+	await section.scrollIntoViewIfNeeded();
+	await expect(section.getByTestId("file-icon-theme-select")).toBeVisible();
+	await expect(section.getByTestId("file-icon-size-select")).toBeVisible();
 }
 
 async function saveSettings(settings: SettingsPage, userDataRoot: string, expected: Record<string, unknown>): Promise<void> {
@@ -129,12 +136,7 @@ test.describe("内置 A / B / C 图标主题与尺寸控制", () => {
 		await window.screenshot({ path: testInfo.outputPath("drawer-material-warm-beige.png") });
 
 		const settings = await openSettings(window);
-		// 1) 外观设置里不再包含任何文件图标设置
-		await settings.getByRole("tab", { name: "外观设置", exact: true }).click();
-		await expect(settings.getByTestId("file-icon-theme-select")).toHaveCount(0);
-		await expect(settings.getByTestId("file-icon-size-select")).toHaveCount(0);
-		// 2) 左侧独立一级「文件图标」Tab 存在，切过去后有全部控件
-		await openFileIconTab(settings);
+		await openAppearanceFileIconsSection(settings);
 
 		// 3) 按钮组在右侧列，末位按钮右缘与上方下拉框右缘对齐（误差 ≤2px）
 		const selectBox = await settings.getByTestId("file-icon-theme-select").boundingBox();
@@ -192,7 +194,7 @@ test.describe("B Catppuccin 暗色风味与 C Symbols 切换", () => {
 		await window.screenshot({ path: testInfo.outputPath("drawer-catppuccin-mocha-dark.png") });
 
 		const settings = await openSettings(window);
-		await openFileIconTab(settings);
+		await openAppearanceFileIconsSection(settings);
 		await settings.getByTestId("file-icon-theme-select").click();
 		await window.getByRole("option", { name: "Symbols（简洁现代）" }).click();
 		await expect(window.locator("html")).toHaveAttribute("data-file-icon-theme", "symbols");
@@ -227,7 +229,7 @@ test("导入第三方 .vsix：进入无缩略图下拉框，经 pideck-icon-them
 	}, vsixPath);
 
 	const settings = await openSettings(window);
-	await openFileIconTab(settings);
+	await openAppearanceFileIconsSection(settings);
 	await settings.getByTestId("file-icon-import-archive").click();
 
 	await expect(settings.getByTestId("file-icon-theme-select")).toContainText("Demo Custom Icons", { timeout: 15_000 });

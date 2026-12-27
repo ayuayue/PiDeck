@@ -55,7 +55,6 @@ export type SettingsTabId =
 	| "shortcuts"
 	| "notification"
 	| "appearance"
-	| "fileIcons"
 	| "terminal"
 	| "memory"
 	| "skillsediment"

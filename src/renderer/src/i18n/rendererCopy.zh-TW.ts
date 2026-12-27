@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: ab318fe9ad3c7f940147473033d5c2c89ec34aba303ba37083cf414b9ede1983（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 472233547cbb60bff42ee80d50d870409bec926e4e6e7729badf0e5064514463（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5139,7 +5139,6 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.tabs.common": "常用設定",
 	"settings.tabs.shortcuts": "快捷鍵",
 	"settings.tabs.notification": "通知設定",
-	"settings.tabs.fileIcons": "檔案圖示",
 	"settings.tabs.appearance": "外觀設定",
 	"settings.tabs.terminal": "終端",
 	"settings.tabs.base": "基礎設定",
@@ -5940,6 +5939,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.wallpaperEngineUnsupported": "此裝置不支援播放",
 	"settings.wallpaperEnginePlaybackFailed": "影片桌布無法在此裝置上播放（可能缺少對應解碼器），改為顯示預覽圖；沒有預覽圖時不顯示桌布",
 	"settings.wallpaperEngineUnreadable": "無法讀取該目錄",
+	"settings.fileIconSectionTitle": "檔案圖示",
 	"settings.fileIconTheme": "檔案圖示主題",
 	"settings.fileIconThemeDesc": "用於檔案面板、Git 變更、檔案搜尋與編輯器標籤頁；改選後可直接看真實檔案列表效果。",
 	"settings.fileIconThemeOptionMaterial": "Material Icon Theme（預設）",
