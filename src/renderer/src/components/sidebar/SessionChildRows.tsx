@@ -77,6 +77,8 @@ export type SessionChildRowContext = {
 	openSession: (sessionId: string, tabMode?: "preview" | "permanent") => void;
 	openContext: (event: React.MouseEvent, session: SessionSummary, pinnable?: boolean) => void;
 	sessionRuntimeUiById: Parameters<typeof hasPendingAskForSession>[1];
+	/** 跨项目子项（如分组里的关联子会话归属另一项目）按 projectId 解析所属项目名；缺省回落 ctx.project.name。 */
+	projectNameOf?: (projectId: string | undefined) => string | undefined;
 };
 
 /** 父行右侧的分组计数 + 展开按钮：两类子项各一个，互不影响（收起 30 条会话不影响子智能体）。
@@ -181,7 +183,7 @@ function LinkedChildRow(props: { record: SessionRecord; link: LinkedSessionLink;
 			title={title}
 			titleClassName={cn(liveStatus ? "font-medium" : "font-normal text-muted-foreground/90")}
 			session={props.record}
-			projectName={props.ctx.project.name}
+			projectName={props.ctx.projectNameOf?.(props.record.projectId) ?? props.ctx.project.name}
 			status={dotStatus}
 			timeAt={props.ctx.activityAt(props.record.id, props.record.updatedAt)}
 			selected={props.record.id === props.ctx.currentSessionId}
@@ -213,7 +215,7 @@ function SubagentRow(props: { session: SessionSummary; codex: boolean; ctx: Sess
 			icon={<Bot className="size-3" aria-label={t("sidebar.childGroupAgents")} />}
 			title={title}
 			session={props.session}
-			projectName={props.ctx.project.name}
+			projectName={props.ctx.projectNameOf?.(props.session.projectId) ?? props.ctx.project.name}
 			timeAt={props.ctx.activityAt(props.session.id, props.session.updatedAt)}
 			selected={props.session.id === props.ctx.currentSessionId}
 			pendingAsk={hasPendingAskForSession(props.session.id, props.ctx.sessionRuntimeUiById)}
@@ -247,6 +249,8 @@ export type SessionChildBranchProps = {
 	/** 分组标题是否可点收起：孙会话分组没有自己的计数按钮，传 false 避免点了没反应。 */
 	interactive?: boolean;
 	depth?: number;
+	/** 子项自身已入组等「在别处单独展示」的情况：本分支及递归孙分支都跳过它，避免同一子项在两处重复出现。 */
+	isSessionHidden?: (sessionId: string) => boolean;
 };
 
 /**
@@ -255,9 +259,10 @@ export type SessionChildBranchProps = {
  */
 export function SessionChildBranch(props: SessionChildBranchProps) {
 	const { ctx } = props;
-	const linked = props.linkedChildren ?? [];
-	const allCodex = props.codexSubagents ?? [];
-	const allPi = props.piSubagents ?? [];
+	const isHidden = props.isSessionHidden;
+	const linked = (props.linkedChildren ?? []).filter((record) => !isHidden?.(record.id));
+	const allCodex = (props.codexSubagents ?? []).filter((session) => !isHidden?.(session.id));
+	const allPi = (props.piSubagents ?? []).filter((session) => !isHidden?.(session.id));
 	const totalAgents = allCodex.length + allPi.length;
 	if (linked.length === 0 && totalAgents === 0) return null;
 	// 收起态通过 CollapseMotion 播完收缩过渡后卸载，只靠父行计数表达「下面还有 N 条」。
@@ -275,7 +280,7 @@ export function SessionChildBranch(props: SessionChildBranchProps) {
 						const link = props.linkByChildId.get(record.id);
 						if (!link) return null;
 						// 孙会话分组没有自己的计数按钮，按默认规则展开（数量少就展开）。
-						const grandChildren = props.childrenByParent.get(record.id);
+						const grandChildren = props.childrenByParent.get(record.id)?.filter((child) => !isHidden?.(child.id));
 						return (
 							<div key={record.id} className="flex flex-col">
 								<LinkedChildRow record={record} link={link} ctx={ctx} moreActive={menu?.kind === "session" && menu.sessionId === record.id} />
@@ -291,6 +296,7 @@ export function SessionChildBranch(props: SessionChildBranchProps) {
 									groupKey={`${props.groupKey}:${record.id}`}
 									linkedChildren={grandChildren}
 									depth={depth + 1}
+									isSessionHidden={props.isSessionHidden}
 								/>
 							</div>
 						);

@@ -99,6 +99,8 @@ export function SessionTree(props: {
 	// 搜索是「按名字找回会话」的入口，命中时两边都给，否则越搜越找不到。
 	const groupedHiddenSummaries = summaries.filter((session) => shouldHideGroupedSession(session.id, props.groupedSessionIds, search));
 	const visibleSummaries = summaries.filter((session) => !shouldHideGroupedSession(session.id, props.groupedSessionIds, search));
+	// 子项自身已入组时归分组顶层行展示，不再挂在未入组父会话下面重复出现；计数与展开列表同步过滤。
+	const isGroupedHidden = (sessionId: string) => shouldHideGroupedSession(sessionId, props.groupedSessionIds, search);
 	const projectAgents = props.agents
 		.filter((agent) => agent.projectId === props.project.id)
 		.filter((agent) => !(agent.deckSessionId && sideChatIdSet.has(agent.deckSessionId)))
@@ -231,7 +233,7 @@ export function SessionTree(props: {
 			// session_info event, so only use it for an unbound runtime with no record.
 			const displayTitle = (agentSession ? ("title" in agentSession ? agentSession.title : agentSession.name || child.agent.title) : child.agent.title) || t("common.untitled");
 			// 父行只做汇总：关联子会话 + 子智能体各一个计数，具体内容交给子项分组标题。
-			const linkedChildren = agentSession ? linkedChildrenByParent.get(agentSession.id) : undefined;
+			const linkedChildren = agentSession ? linkedChildrenByParent.get(agentSession.id)?.filter((record) => !isGroupedHidden(record.id)) : undefined;
 			const linkedCount = linkedChildren?.length ?? 0;
 			const linkedExpanded = props.controller.childGroupExpanded(groupKey, "linked", linkedCount);
 			const agentsExpanded = props.controller.childGroupExpanded(groupKey, "agents", childCount);
@@ -313,6 +315,7 @@ export function SessionTree(props: {
 						linkedChildren={linkedChildren}
 						codexSubagents={child.codexSubagents}
 						piSubagents={child.piSubagents}
+						isSessionHidden={isGroupedHidden}
 					/>
 				</SidebarRemovalRow>
 			);
@@ -320,7 +323,7 @@ export function SessionTree(props: {
 		const runtime = getBoundSidebarRuntimeAgent(props.controller.catalog, child.session.id);
 		const runtimeSnapshot = props.controller.catalog.runtimeBySessionId[child.session.id];
 		const pinned = props.controller.isSessionPinned(child.session.id);
-		const linkedChildren = linkedChildrenByParent.get(child.session.id);
+		const linkedChildren = linkedChildrenByParent.get(child.session.id)?.filter((record) => !isGroupedHidden(record.id));
 		const linkedCount = linkedChildren?.length ?? 0;
 		const linkedExpanded = props.controller.childGroupExpanded(groupKey, "linked", linkedCount);
 		const agentsExpanded = props.controller.childGroupExpanded(groupKey, "agents", childCount);
@@ -401,6 +404,7 @@ export function SessionTree(props: {
 					linkedChildren={linkedChildren}
 					codexSubagents={child.codexSubagents}
 					piSubagents={child.piSubagents}
+					isSessionHidden={isGroupedHidden}
 				/>
 			</SidebarRemovalRow>
 		);

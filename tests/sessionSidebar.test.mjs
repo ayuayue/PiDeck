@@ -244,7 +244,7 @@ test("session context menu exposes archive and restores refresh the manager proj
 	assert.match(archiveSource, /unarchiveSidebarSession\(archived: ArchivedPiSession, projectId = activeProjectId\)/);
 	assert.match(archiveSource, /restoreArchivedPiSession\(archived, api\.sessions\)/);
 	assert.match(appWiring, /await unarchiveSidebarSession\(archived, projectId\)/);
-	assert.match(app, /archivedSessionToastMessage\(session\)/);
+	assert.match(app, /archivedSessionsToastMessage\(/);
 	assert.match(app, /ARCHIVED_SESSION_TOAST_MS/);
 });
 
@@ -271,13 +271,15 @@ test("sidebar archive and delete dismiss nested subagent chats instead of leavin
 	assert.match(chrome, /closeTab = useCallback\(\s*\(sessionId: string\) => \{\s*closeTabs\(\[sessionId\]\)/);
 	assert.match(app, /closeTabs: workspaceChrome\.closeTabs/);
 
-	const remove = appFunctionBlock(archiveHook, "deleteSidebarSession", "archiveSidebarSession");
-	const archive = appFunctionBlock(archiveHook, "archiveSidebarSession", "unarchiveSidebarSession");
+	const batch = appFunctionBlock(archiveHook, "runSessionBatch(?:<[^>]*>)?", "refreshBatchProjects");
+	assert.match(batch, /dismissSessionTree\(/, "batch session actions should dismiss the whole session tree");
+	const remove = appFunctionBlock(archiveHook, "deleteSidebarSessions", "deleteSidebarSession");
+	const archive = appFunctionBlock(archiveHook, "archiveSidebarSessions", "archiveSidebarSession");
 	for (const [name, block] of [
 		["delete", remove],
 		["archive", archive],
 	]) {
-		assert.match(block, /dismissSessionTree\(/, `${name} should dismiss the whole session tree`);
+		assert.match(block, /runSessionBatch\(/, `${name} should go through the shared batch path`);
 	}
 
 	assert.match(ipc, /sessionsCatalogArchive[\s\S]*removeWithDescendants\(sessionId\)/);
@@ -519,8 +521,9 @@ test("sidebar splits Chats/Projects by navTab without duplicating list logic", (
 	// 两份节点用同一份数据按栏目裁剪：聊天只取 Chat 项目，项目只取工作区项目。
 	assert.match(projectTree, /buildSessionGroupNodes\(sessionGroups, sessionRecords, projectsById, "chat"\)/);
 	assert.match(projectTree, /buildSessionGroupNodes\(sessionGroups, sessionRecords, projectsById, "project"\)/);
-	assert.match(projectTree, /<SessionGroupsSection nodes=\{chatSessionGroupNodes\}/);
-	assert.match(projectTree, /<SessionGroupsSection nodes=\{projectSessionGroupNodes\}/);
+	// 空白容忍：标签 props 单行或多行折行都不改变挂载契约。
+	assert.match(projectTree, /<SessionGroupsSection\s+nodes=\{chatSessionGroupNodes\}/);
+	assert.match(projectTree, /<SessionGroupsSection\s+nodes=\{projectSessionGroupNodes\}/);
 	assert.match(projectTree, /const chatSection = chatProjects\.map/);
 	assert.match(projectTree, /const projectsSection = \(/);
 	// 两区都不复制列表逻辑：会话树/项目行只出现一份
@@ -550,8 +553,9 @@ test("分组隐藏覆盖运行时 agent 行，分组行展示运行状态", () =
 	// 子项行的状态点同样只走共享组件（关联子会话可能带失败/运行态）。
 	assert.match(childRows, /<SessionRuntimeStatusDot status=\{props\.status\} \/>/);
 	assert.match(statusDot, /export function SessionRuntimeStatusDot/);
-	// agent 行被隐藏后，分组行就是该会话唯一的运行态入口。
-	assert.match(groups, /<SessionRuntimeStatusDot status=\{props\.controller\.catalog\.runtimeBySessionId\[session\.id\]\?\.status\} \/>/);
+	// agent 行被隐藏后，分组行就是该会话唯一的运行态入口（读同一 runtimeBySessionId 快照，走共享 SessionRuntimeStatusDot）。
+	assert.match(groups, /runtimeBySessionId\[session\.id\]/);
+	assert.match(groups, /<SessionRuntimeStatusDot\s+status=\{runtimeSnapshot\?\.status\}\s+\/>/);
 });
 
 test("sidebar nav rail stretches its tabs across the full width", () => {
