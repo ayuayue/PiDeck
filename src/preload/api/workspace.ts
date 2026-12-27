@@ -7,6 +7,7 @@ import { ipcRenderer, webUtils } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import { subscribe, clipboardSync } from "./ipcHelpers";
 import type { CustomThemeListItem } from "../../shared/customThemes";
+import type { ImportedFileIconThemeInfo, ImportFileIconThemesResult } from "../../shared/types/fileIconTheme";
 import type {
 	AvailableModel,
 	CreateProjectSkillInput,
@@ -184,5 +185,11 @@ export const workspaceApi = {
 		remove: (id: string) => ipcRenderer.invoke(ipcChannels.deleteCustomTheme, id) as Promise<void>,
 		/** 把 AI 主题开发指南写入主题目录并在资源管理器定位，返回文件路径 */
 		writeGuide: (locale: "zh-CN" | "en-US") => ipcRenderer.invoke(ipcChannels.writeCustomThemeGuide, locale) as Promise<string>,
+		/** 列出已导入的第三方文件图标主题包 */
+		listIconThemePacks: () => ipcRenderer.invoke(ipcChannels.listIconThemePacks) as Promise<ImportedFileIconThemeInfo[]>,
+		/** 通过原生选择框导入 .vsix/.zip 或文件夹形式的 VS Code 图标主题包 */
+		importIconThemePacks: (kind: "archive" | "directory") => ipcRenderer.invoke(ipcChannels.importIconThemePacks, kind) as Promise<ImportFileIconThemesResult>,
+		/** 将导入的图标主题包移入回收站并返回最新列表 */
+		removeIconThemePack: (key: string) => ipcRenderer.invoke(ipcChannels.removeIconThemePack, key) as Promise<ImportedFileIconThemeInfo[]>,
 	},
 };

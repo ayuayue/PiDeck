@@ -155,8 +155,7 @@ function renderResults(overrides = {}) {
 	const Button = (props) => React.createElement("button", null, props.children);
 	// seti 图标是 vendored TS，node 的 transpileModule 处理不了；搜索结果行本身不参与断言。
 	const FileIcons = {
-		getFileIconSeti: () => ({ svg: "", colorName: "default" }),
-		getFileIconColor: () => "currentColor",
+		FileTypeIcon: () => null,
 	};
 	const { FileSearchResults } = loadTsCommonJs("src/renderer/src/components/session/FileSearchResults.tsx", {
 		stubs: { react: React, "../ui-shadcn/button": { Button }, "../../fileIcons": FileIcons },

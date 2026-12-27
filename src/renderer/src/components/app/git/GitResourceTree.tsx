@@ -2,7 +2,7 @@ import { Fragment, memo, useMemo, useState, type ReactNode, type RefObject } fro
 import { ChevronDown, FileText, Loader2, Minus, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "../../ui-shadcn/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../../ui-shadcn/context-menu";
-import { getFileIconColor, getFileIconSeti } from "../../../fileIcons";
+import { FileTypeIcon } from "../../../fileIcons";
 import { cn } from "../../../lib/utils";
 import { t } from "../../../i18n";
 import { GitStatus, type GitDiscardResource, type GitFileStatus, type GitResource, type GitResourceGroupType, type ProjectFileTarget } from "../../../../../shared/types";
@@ -339,20 +339,13 @@ export function compareStatusLetter(status: GitFileStatus): string {
 	}
 }
 
-/** 图标槽 24px（与文件抽屉 --file-type-icon-size 同值）：className 可覆盖尺寸/右距（cn 同组后者胜） */
+/** 图标槽（与文件抽屉同源主题图标）：className 可覆盖尺寸/右距（cn 同组后者胜） */
 export function FileIcon({ name, className }: { name: string; className?: string }) {
-	try {
-		const { svg, colorName } = getFileIconSeti(name);
-		return <span aria-hidden="true" className={cn("mr-1 inline-flex size-5 shrink-0 items-center justify-center [&_svg]:size-full [&_svg]:fill-current", className)} style={{ color: getFileIconColor(colorName) }} dangerouslySetInnerHTML={{ __html: svg }} />;
-	} catch {
-		// 未知类型兜底：FileText 线性图标（16px，与 Seti 图标同槽位）而非空透明方块——
-		// 空方块在非代码文件密集的目录里像图标加载失败。
-		return (
-			<span aria-hidden="true" className={cn("mr-1 inline-flex size-5 shrink-0 items-center justify-center text-[var(--git-desc-fg)] [&_svg]:size-4", className)}>
-				<FileText />
-			</span>
-		);
-	}
+	return (
+		<span aria-hidden="true" className={cn("mr-1 inline-flex size-5 shrink-0 items-center justify-center", className)}>
+			<FileTypeIcon name={name} />
+		</span>
+	);
 }
 
 /** Mirrors VS Code's monaco-tl-twistie without importing structural icons. */

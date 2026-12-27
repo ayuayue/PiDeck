@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { ChevronRight, FileText, Folder, FolderOpen, LoaderCircle, Search, TriangleAlert, X } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui-shadcn/button";
-import { getFileIconSeti, getFileIconColor } from "../../fileIcons";
+import { FileTypeIcon } from "../../fileIcons";
 import { t } from "../../i18n";
 import type { FileContentSearchHit, FileContentSearchResult, FileSearchResult, ProjectFileTarget } from "../../../../shared/types";
 import { findFileNameMatchIndex } from "../../utils/fileSearchFilter";
@@ -317,16 +317,8 @@ function SearchDirectoryRow(props: SearchTreeRowProps & { entry: FileSearchTreeD
 function FileSearchRow(props: SearchTreeRowProps & { item: FileSearchResult }) {
 	const { item } = props;
 	const fileActionTarget = item.target ?? item.path;
-	// Seti 图标与文件树行同源，视觉上「搜索结果就是文件」而不是另一个列表
-	let icon: ReactNode = null;
-	if (item.type === "file") {
-		try {
-			const { svg, colorName } = getFileIconSeti(item.name);
-			icon = <span aria-hidden="true" className="file-node-seti-icon" style={{ color: getFileIconColor(colorName) }} dangerouslySetInnerHTML={{ __html: svg }} />;
-		} catch {
-			icon = null;
-		}
-	}
+	// 图标与文件树行同源，视觉上「搜索结果就是文件」而不是另一个列表
+	const icon: ReactNode = item.type === "file" ? <FileTypeIcon name={item.name} /> : null;
 	return (
 		<div className="file-node">
 			<button

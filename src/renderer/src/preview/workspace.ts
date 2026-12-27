@@ -175,6 +175,9 @@ export function createWorkspacePreview(): Pick<PiDesktopApi, "projects" | "proje
 			save: async () => ({ ok: false as const, errors: ["preview"] }),
 			remove: async () => undefined,
 			writeGuide: async () => "",
+			listIconThemePacks: async () => [],
+			importIconThemePacks: async () => ({ ok: false as const, imported: [], packs: [], errorCode: "invalid-source" as const }),
+			removeIconThemePack: async () => [],
 		},
 	};
 }

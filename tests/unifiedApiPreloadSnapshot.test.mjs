@@ -86,7 +86,7 @@ const NS_LIST_SHA256 = "4cb7a495d756a7cf7de98bc515297847398c5cfdf52dae9b8c73aadd
 // 2026-12-19 dev 对齐：合入 countDiscoveredAcp（归 catalog），此处回溯摘要同时刷新，方法数锚点维持 124。
 // dev 新增 doubaoworkSessions（扫描/导入）和 settings 的原始配置读取、远程电脑连接与会话流。
 // 2026-12-24 browser.annotation 新增 inspect / setPins / scrollAt / capture（内置浏览器批注，命名空间数不变）。
-const FULL_METHODS_SHA256 = "30a4d5483c771da97f1fbdae4cafd2e38a52247d931470d6eab37689d250d8b3";
+const FULL_METHODS_SHA256 = "07855418d50cba5d4a2b7e7edc86472396f6058b295f3adaaecf4da95b58e105";
 const NAMESPACE_COUNT = 87;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -148,6 +148,7 @@ test(`F8-1 preload 顶层命名空间数 === ${NAMESPACE_COUNT} 且排序清单�
 });
 
 test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => {
+	const latestIconPackAndRewindMethods = ["customThemes.listIconThemePacks", "customThemes.importIconThemePacks", "customThemes.removeIconThemePack", "sessions.treeRewindRuntimeSession"];
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
 	assert.equal(typeof api.sessions.touchUiRequest, "function");
 	assert.equal(typeof api.browser?.annotation?.inspect, "function");
@@ -155,14 +156,16 @@ test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => 
 	assert.equal(typeof api.browser?.annotation?.scrollAt, "function");
 	assert.equal(typeof api.browser?.annotation?.capture, "function");
 	const touch = "sessions.touchUiRequest";
-	assert.equal(sha256(snapshotLines(namespaces, [touch, ...annotationMethods]).join(";")), "20da39c2804b34e31af6a04e6e5a013933c3c534fc409caf4aeab6b8604e09f2", "仅剔除 touch 后必须回到 dev 暴露面");
+	assert.equal(sha256(snapshotLines(namespaces, [touch, ...annotationMethods, ...latestIconPackAndRewindMethods]).join(";")), "20da39c2804b34e31af6a04e6e5a013933c3c534fc409caf4aeab6b8604e09f2", "仅剔除 touch 后必须回到 dev 暴露面");
 	assert.deepEqual(sortedKeys(api.doubaoworkSessions), ["import", "scan"]);
 	assert.equal(typeof api.doubaoworkSessions.scan, "function");
 	assert.equal(typeof api.doubaoworkSessions.import, "function");
 	const settingsAdded = ["getRaw", "remoteComputers", "pairRemoteComputer", "removeRemoteComputer", "remoteComputerState", "remoteComputerMessages", "remoteComputerPrompt", "openRemoteComputerStream", "closeRemoteComputerStream", "onRemoteComputerStream"];
 	for (const method of settingsAdded) assert.equal(typeof api.settings[method], "function", `settings.${method}`);
 	const devMethods = settingsAdded.map((method) => `settings.${method}`);
-	const previousDigest = (exclude) => sha256(snapshotLines(priorNamespaces, [...devMethods, ...annotationMethods, ...exclude]).join(";"));
+	const previousDigest = (exclude) => sha256(snapshotLines(priorNamespaces, [...devMethods, ...annotationMethods, ...latestIconPackAndRewindMethods, ...exclude]).join(";"));
+	assert.equal(typeof api.sessions.treeRewindRuntimeSession, "function");
+	for (const m of ["listIconThemePacks", "importIconThemePacks", "removeIconThemePack"]) assert.equal(typeof api.customThemes[m], "function");
 	assert.equal(typeof api.acp.fetchToolUsage, "function");
 	assert.equal(typeof api.acp.scanProjectSessions, "function");
 	assert.equal(typeof api.acp.importSessions, "function");
@@ -184,8 +187,8 @@ test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => 
 	checkBaseline([...mobile, "acp.fetchToolUsage"], "919a40a6e389c3881073153758523d8e89a6762156e9863141c5fe3795fa4ba8", "f7e3f67023d4b640dfef2e572b1310940fa0634615f44cda1c664de0f6e175bf");
 });
 
-test("F8-3 数量锚点：sessions 124 / config 56 / git 71 / app 34", () => {
-	assert.equal(Object.keys(api.sessions).length, 124, "sessions 方法数漂移");
+test("F8-3 数量锚点：sessions 125 / config 56 / git 71 / app 34", () => {
+	assert.equal(Object.keys(api.sessions).length, 125, "sessions 方法数漂移（含上游 sessions.treeRewindRuntimeSession）");
 	assert.equal(Object.keys(api.config).length, 56, "config 方法数漂移");
 	assert.equal(Object.keys(api.git).length, 71, "git 方法数漂移");
 	assert.equal(Object.keys(api.app).length, 34, "app 方法数漂移");

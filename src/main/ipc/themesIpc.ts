@@ -6,10 +6,12 @@ import { ipcMain, shell } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import { buildCustomThemeGuideMarkdown, CUSTOM_THEME_GUIDE_FILENAME, type CustomThemeGuideLocale } from "../../shared/customThemeGuide";
 import { deleteCustomTheme, listCustomThemes, readCustomTheme, saveCustomTheme, customThemesDir } from "../themes/CustomThemeStore";
+import { registerFileIconThemeIpc } from "./fileIconThemeIpc";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export function registerThemesIpc(): void {
+	registerFileIconThemeIpc();
 	ipcMain.handle(ipcChannels.listCustomThemes, () => listCustomThemes());
 	ipcMain.handle(ipcChannels.readCustomTheme, (_event, id: unknown) => (typeof id === "string" ? readCustomTheme(id) : null));
 	ipcMain.handle(ipcChannels.saveCustomTheme, (_event, raw: unknown) => (typeof raw === "string" ? saveCustomTheme(raw) : Promise.resolve({ ok: false as const, errors: ["主题内容必须是 JSON 字符串"] })));

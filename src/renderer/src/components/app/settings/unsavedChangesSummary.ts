@@ -101,6 +101,8 @@ const FIELD_CATALOG: readonly FieldCatalogEntry[] = [
 	// 颜色两项归并到同一摘要，形状单独一条
 	{ field: "themeStyle", tab: "appearance", itemKey: "settings.appearanceStyle" },
 	{ field: "themePalette", tab: "appearance", itemKey: "settings.appearancePalette" },
+	{ field: "fileIconTheme", tab: "appearance", itemKey: "settings.fileIconTheme" },
+	{ field: "fileIconSize", tab: "appearance", itemKey: "settings.fileIconSize" },
 	// 自定义主题包快照与 themePalette 联动（应用即切 custom + 写快照），归并到同一摘要
 	{ field: "customTheme", tab: "appearance", itemKey: "settings.sectionCustomThemes" },
 	{ field: "backgroundImage", tab: "appearance", itemKey: "settings.backgroundImage" },

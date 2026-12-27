@@ -12,9 +12,9 @@ import type { CustomThemeSnapshot } from "../customThemes";
 import { createDefaultSoundAlertSettings, type SoundAlertSettings } from "./soundAlert";
 import type { WebRemoteSettings } from "./webRemoteSettings";
 import { createDefaultSessionAutoArchiveSettings, type SessionAutoArchiveSettings } from "./sessionAutoArchive";
+import type { FileIconThemeSettings } from "./fileIconTheme";
 // 外网访问族的字段与枚举在独立子契约里（settings.ts 是存量巨文件，只准降不准升）。
 export { WEB_REMOTE_CLOUDFLARED_PROTOCOLS, type WebRemoteCloudflaredProtocol, type WebRemoteSettings } from "./webRemoteSettings";
-
 export type SendShortcutMode = "enter-send" | "ctrl-enter-send" | "shift-enter-send";
 /** TPS 展示口径：流式生成速度 / 含首 token 等待的单次模型调用速度。 */
 export type TpsDisplayMode = "streaming" | "endToEnd";
@@ -156,7 +156,7 @@ export type DisabledExtensionEntry = {
 };
 
 /** 外网访问与会话自动归档字段见各自子契约。 */
-type AppSettingsMixins = WebRemoteSettings & SessionAutoArchiveSettings;
+type AppSettingsMixins = WebRemoteSettings & SessionAutoArchiveSettings & FileIconThemeSettings;
 export type AppSettings = AppSettingsMixins & {
 	useNativeTitleBar: boolean;
 	showNativeMenu: boolean;

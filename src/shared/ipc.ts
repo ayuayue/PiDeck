@@ -3,6 +3,7 @@ import { windowChannels } from "./ipcWindowChannels";
 import { piResourceChannels } from "./ipcPiResourceChannels";
 import { remoteComputerIpc } from "./remoteComputerIpc";
 import { doubaoworkImportIpc } from "./doubaoworkImportIpc";
+import { fileIconThemeChannels } from "./ipcFileIconThemeChannels";
 export const ipcChannels = {
 	...gitPanelChannels, // Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
 	...remoteComputerIpc,
@@ -864,6 +865,7 @@ export const ipcChannels = {
 	resourceImportApply: "resource-import:apply",
 	// pi 原生资源配置通道（piResources*）集中在 ipcPiResourceChannels.ts。
 	...piResourceChannels,
+	...fileIconThemeChannels,
 	/** 只读返回 pi 全局配置目录（渲染层展示源文件实际编辑位置）。 */
 	configGetDir: "config:get-dir",
 	configSaveModels: "config:save-models",
@@ -979,7 +981,6 @@ export const ipcChannels = {
 	terminalExit: "terminal:exit",
 	terminalShells: "terminal:shells",
 	terminalFonts: "terminal:fonts",
-
 	// ===== 飞书桥接 =====
 	feishuConnect: "feishu:connect",
 	/** 临时连接（不保存 bot 配置），用于首次添加 Bot 时先验证后保存 */
@@ -1006,7 +1007,6 @@ export const ipcChannels = {
 	feishuSessionBotSet: "feishu:session-bot-set",
 	/** 飞书 /whoami 结果推回前端 */
 	feishuWhoamiResult: "feishu:whoami-result",
-
 	// ===== 微信 iLink 桥接 =====
 	wechatGetSettings: "wechat:get-settings",
 	wechatSetEnabled: "wechat:set-enabled",

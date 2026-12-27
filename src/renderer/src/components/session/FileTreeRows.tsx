@@ -1,9 +1,9 @@
 import { cn } from "../../lib/utils";
 import { memo, useCallback, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
-import { ChevronRight, FileText, Folder, FolderOpen, LoaderCircle, TriangleAlert } from "lucide-react";
+import { ChevronRight, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui-shadcn/collapsible";
 import { FileTreeIndentGuides } from "./FileTreeIndentGuides";
-import { getFileIconSeti, getFileIconColor, getFileTypeLabel } from "../../fileIcons";
+import { FileTypeIcon, getFileTypeLabel } from "../../fileIcons";
 import { writeFileNodeDragPayload } from "../app/AppUtils";
 import { fileTreeNodeKey, isActiveFileTreeRow } from "../../utils/fileTreeLazy";
 import { t } from "../../i18n";
@@ -18,18 +18,7 @@ import { fileTreeGitStatusClass, fileTreeGitStatusLabelKey, type FileTreeGitStat
 // 行组件经 props 拿查表函数与回调（不逐行订阅 atom），memo 边界与 200 行分批窗口全部保持原样。
 
 export function fileIconElement(name: string, isDirectory: boolean, isExpanded: boolean) {
-	if (isDirectory) {
-		return isExpanded ? <FolderOpen size={18} aria-hidden="true" /> : <Folder size={18} aria-hidden="true" />;
-	}
-	try {
-		const { svg, colorName } = getFileIconSeti(name);
-		const color = getFileIconColor(colorName);
-		// SVG 只来自仓库内附带许可证的只读 Seti 数据快照，不接收文件内容或用户输入。
-		// 尺寸由 .file-node-seti-icon → --file-type-icon-size（24px）承担，与目录行共存于同一 24px 图标槽。
-		return <span aria-hidden="true" className="file-node-seti-icon" style={{ color }} dangerouslySetInnerHTML={{ __html: svg }} />;
-	} catch {
-		return <FileText size={16} aria-hidden="true" />;
-	}
+	return <FileTypeIcon name={name} isDirectory={isDirectory} isExpanded={isExpanded} />;
 }
 
 /* 行高与工具行高度各为 28px：目录吸顶在固定工具行下面，不与操作按钮重叠。 */

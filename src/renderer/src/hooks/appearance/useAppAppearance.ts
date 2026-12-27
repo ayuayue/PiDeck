@@ -331,6 +331,8 @@ export function useAppAppearance({ settings, systemLanguage, settingsLoaded }: {
 		settings.backgroundImageOpacity,
 		settings.weWorkshopDir,
 		settings.weWallpaperId,
+		settings.fileIconTheme,
+		settings.fileIconSize,
 		settingsLoaded,
 		systemPrefersDark,
 	]);

@@ -7,6 +7,7 @@ import { DEFAULT_LOGO_STYLE } from "../../shared/types/settings";
 import { migrateBrandLogo, sanitizeBrandingPatch } from "./brandingSettings";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../shared/imageGenParams";
 import { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, normalizeSidebarPageSize } from "../../shared/sidebarPaging";
+import { normalizeFileIconSize, normalizeFileIconTheme } from "../../shared/types/fileIconTheme";
 import { createDefaultExternalEditorSettings, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, TOAST_DURATION_STICKY_MS, normalizeSoundAlertSettings, type AppSettings, type TerminalConfirmCloseMode, type TerminalCursorStyle, type TerminalThemeId } from "../../shared/types";
 import { applySessionAutoArchiveSettingsFromDisk, createDefaultSessionAutoArchiveSettings, sanitizeSessionAutoArchivePatch } from "../../shared/types/sessionAutoArchive";
 import { normalizePinnedSessionIds } from "../../shared/pinnedSessions";
@@ -152,6 +153,8 @@ const defaultSettings: AppSettings = {
 	accent: "default",
 	themeStyle: "classic",
 	themePalette: "classic-green",
+	fileIconTheme: "material",
+	fileIconSize: 20,
 	logoStyle: DEFAULT_LOGO_STYLE,
 	logoStylePdMigrated: true,
 	// 自定义 logo 图（data URL）与显示名称：默认空 = 未启用，旧 settings.json 缺这两个键也走这里
@@ -568,6 +571,8 @@ export class SettingsStore {
 			const appearance = normalizeThemeAppearance(this.settings);
 			this.settings.themeStyle = appearance.themeStyle;
 			this.settings.themePalette = appearance.themePalette;
+			this.settings.fileIconTheme = normalizeFileIconTheme(this.settings.fileIconTheme);
+			this.settings.fileIconSize = normalizeFileIconSize(this.settings.fileIconSize);
 			delete this.settings.themeSkin;
 			// 兼容清理：过程组已转正为唯一展示方式（平铺渲染下线），旧 settings.json 里的
 			// processGroupDisplay 开关字段直接丢弃，不再回读、也不会被后续保存写回。
@@ -889,6 +894,8 @@ export class SettingsStore {
 		// remoteProjectTrust 同属「不能让通用设置补丁碰」的一段：它决定远端项目 `.pi` 资源是否执行，
 		// 写入必须走远端 trust 域（它持有 pin 事实与 key 计算），见 replaceRemoteProjectTrust。
 		const { showThinking: _, remoteProjectTrust: __, ...safePatch } = patch;
+		if ("fileIconTheme" in safePatch) safePatch.fileIconTheme = normalizeFileIconTheme(safePatch.fileIconTheme);
+		if ("fileIconSize" in safePatch) safePatch.fileIconSize = normalizeFileIconSize(safePatch.fileIconSize);
 		// 按供应商/模型代理白名单变更时做规范化（去重去空白），避免非法值写入磁盘。
 		if ("piProxyProviders" in safePatch) {
 			safePatch.piProxyProviders = normalizeProxyList(safePatch.piProxyProviders);

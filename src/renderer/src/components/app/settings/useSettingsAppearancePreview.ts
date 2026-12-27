@@ -57,6 +57,8 @@ export function useSettingsAppearancePreview(params: UseSettingsAppearancePrevie
 		draftSettings.backgroundImageOpacity,
 		draftSettings.weWorkshopDir,
 		draftSettings.weWallpaperId,
+		draftSettings.fileIconTheme,
+		draftSettings.fileIconSize,
 	]);
 
 	// 字号档位实时预览：草稿变化立即写入 <html> dataset（含 Tab 栏字号）。
