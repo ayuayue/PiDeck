@@ -114,7 +114,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const done = () => block().done ?? true;
   const failed = () => !!block().isError;
   const running = () => !done();
-  const statusColor = () => (failed() ? p.danger : running() ? p.info : p.graphite);
+  const statusColor = () => (failed() ? p.warning : running() ? p.info : p.graphite);
 
   return (
     <View
@@ -122,8 +122,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         borderRadius: 8,
         borderCurve: "continuous",
         borderWidth: 1,
-        borderColor: failed() ? p.danger : expanded() ? p.hairlineStrong : p.hairline,
-        backgroundColor: failed() ? p.dangerBg : p.canvasRaised,
+        borderColor: expanded() ? p.hairlineStrong : p.hairline,
+        backgroundColor: p.canvasRaised,
         overflow: "hidden",
       }}
     >
@@ -146,7 +146,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           paddingVertical: 5,
           ...EASE_OUT,
         }}
-        hoverStyle={{ backgroundColor: failed() ? p.dangerBg : p.ashHover }}
+        hoverStyle={{ backgroundColor: p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
         <View style={{ width: 15, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -158,7 +158,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
             lineHeight: 16,
             fontWeight: 600,
             letterSpacing: -0.1,
-            color: failed() ? p.danger : p.charcoal,
+            color: p.charcoal,
             fontFamily: FONT_SANS,
             flexShrink: 0,
           }}
@@ -172,7 +172,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
               minWidth: 0,
               fontSize: 11.5,
               lineHeight: 16,
-              color: failed() ? p.danger : p.graphite,
+              color: p.graphite,
               fontFamily: FONT_MONO,
               numberOfLines: 1,
             }}
@@ -190,7 +190,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           </View>
         </If>
         <If when={done() && failed()}>
-          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.danger, flexShrink: 0 }}>失败</Text>
+          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.warning, flexShrink: 0 }}>失败</Text>
         </If>
         <If when={done() && (block().durationMs ?? 0) > 0}>
           <Text
@@ -221,7 +221,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           <View
             style={{
               borderTopWidth: 1,
-              borderTopColor: failed() ? p.danger : p.hairline,
+              borderTopColor: p.hairline,
               paddingHorizontal: 10,
               paddingVertical: 8,
               backgroundColor: p.paper,
@@ -294,7 +294,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                     fontSize: 11.5,
                     lineHeight: 17,
                     fontFamily: FONT_MONO,
-                    color: failed() ? p.danger : p.slate,
+                    color: p.slate,
                   }}
                 >
                   {output().trim() ? preview() : running() ? "等待工具返回…" : "（无输出）"}
@@ -321,7 +321,7 @@ function ProcessGroupView(props: {
   const pureThinking = () => seg().isPureThinking;
   const hasFailure = () => seg().failedCount > 0;
   const headerToneColor = () =>
-    hasFailure() ? p.danger : pureThinking() ? p.thinking : seg().live ? p.inkStrong : p.slate;
+    pureThinking() ? p.thinking : seg().live ? p.inkStrong : p.slate;
 
   return (
     <View
@@ -330,7 +330,7 @@ function ProcessGroupView(props: {
         borderRadius: 10,
         borderCurve: "continuous",
         borderWidth: 1,
-        borderColor: hasFailure() ? p.danger : open() ? p.hairlineStrong : p.hairline,
+        borderColor: open() ? p.hairlineStrong : p.hairline,
         backgroundColor: open() ? p.canvasRaised : p.paper,
         overflow: "hidden",
       }}
@@ -358,9 +358,9 @@ function ProcessGroupView(props: {
             when={seg().live}
             else={
               <Icon
-                icon={hasFailure() ? CircleAlert : pureThinking() ? Lightbulb : Layers}
+                icon={pureThinking() ? Lightbulb : Layers}
                 size={13}
-                style={{ color: hasFailure() ? p.danger : pureThinking() ? p.thinking : p.graphite }}
+                style={{ color: pureThinking() ? p.thinking : p.graphite }}
               />
             }
           >
@@ -390,12 +390,12 @@ function ProcessGroupView(props: {
               paddingHorizontal: 6,
               paddingVertical: 1,
               borderRadius: 999,
-              backgroundColor: p.dangerBg,
+              backgroundColor: p.warningBg,
               flexShrink: 0,
             }}
           >
-            <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.danger }}>
-              {seg().failedCount} 项失败
+            <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>
+              {seg().failedCount} 项异常
             </Text>
           </View>
         </If>

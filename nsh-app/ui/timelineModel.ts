@@ -167,13 +167,14 @@ function summarizeProcessGroup(
   for (const step of steps) {
     if (step.kind !== "tool") continue;
     const info = classifyTool(step.block.name);
-    const existing = counts.get(info.category);
+    const groupKey: ToolCategory = info.category === "code" ? "other" : info.category;
+    const existing = counts.get(groupKey);
     if (existing) {
       existing.count += 1;
     } else {
-      order.push(info.category);
-      counts.set(info.category, {
-        label: info.category === "other" || info.category === "code" ? "调用工具" : info.label,
+      order.push(groupKey);
+      counts.set(groupKey, {
+        label: groupKey === "other" ? "调用工具" : info.label,
         count: 1,
       });
     }

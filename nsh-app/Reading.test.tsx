@@ -1,8 +1,10 @@
 import { expect, open, test } from "nsh/test";
 import { coreApi } from "./ui/api";
 import {
+  buildTimelineEntries,
   computeRulerTickVisual,
   computeSendPinSpacer,
+  extractTurnAnchors,
   RULER_TICK_ACTIVE_SCALE,
   RULER_TICK_BASE_SCALE,
   SEND_PIN_TOP_GAP,
@@ -405,4 +407,34 @@ test("workbench.send 记录发送置顶键，关闭会话内搜索，并在确�
   } finally {
     wb.goHome();
   }
+});
+
+test("过程摘要合并同类「调用工具」计数，单步工具失败不把整轮标记为会话错误", () => {
+  const entries = buildTimelineEntries([
+    { id: "u1", kind: "user", text: "检查一下" },
+    {
+      id: "a1",
+      kind: "assistant",
+      blocks: [
+        { type: "thinking", text: "先排查" },
+        { type: "tool", id: "t1", name: "mcp_custom", done: true, isError: false },
+        { type: "tool", id: "t2", name: "codemode", done: true, isError: true },
+        { type: "tool", id: "t3", name: "bash", done: true, isError: true },
+        { type: "text", text: "已经处理完成。" },
+      ],
+    },
+  ]);
+
+  const turn = entries.find((e) => e.kind === "assistant-turn");
+  expect(turn?.kind).toBe("assistant-turn");
+  if (turn?.kind !== "assistant-turn") return;
+  const pg = turn.segments.find((s) => s.kind === "process-group");
+  expect(pg?.kind).toBe("process-group");
+  if (pg?.kind !== "process-group") return;
+  expect(pg.failedCount).toBe(2);
+  expect(pg.summary).toBe("已思考 · 调用工具 2 · 运行命令 1");
+
+  const anchors = extractTurnAnchors(entries);
+  expect(anchors).toHaveLength(1);
+  expect(anchors[0].hasError).toBe(false);
 });
