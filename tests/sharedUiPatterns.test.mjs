@@ -128,3 +128,14 @@ test("回归：--drawer-width 是右抽屉运行时宽度（关闭时为 0px、p
 	// 定时任务空态不使用固定 h-64（与 AsyncEmptyBlock 的 py-16 叠加会在多行文案下裁切顶部）
 	assert.doesNotMatch(read("components/automation/AutomationTaskList.tsx"), /<AsyncEmptyBlock[\s\S]*?className="[^"]*(?<![\w-])h-64(?![\w-])/);
 });
+
+test("回归：Calendar 使用 Tailwind v4 变量简写并保留默认 root 类名（日期弹层不再塌缩）", () => {
+	const calendar = read("components/ui-shadcn/calendar.tsx");
+	// v3 的 `h-[--cell-size]` 在 v4 会输出非法声明 `height:--cell-size` 被浏览器丢弃；必须写 `(--cell-size)`。
+	assert.doesNotMatch(calendar, /\[--cell-size\]/, "不得使用 Tailwind v3 方括号变量简写 [--cell-size]");
+	for (const util of ["h-(--cell-size)", "w-(--cell-size)", "px-(--cell-size)", "min-w-(--cell-size)", "size-(--cell-size)"]) {
+		assert.ok(calendar.includes(util), `Calendar 需使用 v4 变量简写 ${util}`);
+	}
+	// 调用方传 `classNames={{ root: "w-full" }}` 固定弹层宽度时，不能把默认的 rdp-root / w-fit 覆盖丢掉。
+	assert.match(calendar, /root:\s*cn\("w-fit",\s*defaultClassNames\.root,\s*classNames\?\.root\)/, "Calendar 需合并调用方 root classNames");
+});
