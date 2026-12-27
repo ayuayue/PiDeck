@@ -26,7 +26,7 @@ import {
 } from "nsh-icon-lucide";
 import type { ChatImage, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, TYPE } from "./theme";
 import {
   buildTimelineEntries,
   classifyTool,
@@ -451,7 +451,7 @@ const codeBlockActions = [{ id: "copy", label: "复制代码" }];
 
 function textViewStyles(p: Palette) {
   return {
-    root: { fontFamily: FONT_SANS, fontSize: 15, lineHeight: 26, color: p.charcoal },
+    root: { fontFamily: FONT_SANS, fontSize: TYPE.chat, lineHeight: TYPE.chatLine, color: p.charcoal },
     paragraph: { marginBottom: 12 },
     heading: { color: p.inkStrong, fontWeight: 600 },
     heading1: { fontSize: 21, lineHeight: 29, marginTop: 18, marginBottom: 8 },

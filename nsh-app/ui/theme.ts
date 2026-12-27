@@ -69,7 +69,7 @@ export const LIGHT: Palette = {
   inkSoft: "#e5e3dc",
   charcoal: "#282724",
   slate: "#52504b",
-  graphite: "#716f69",
+  graphite: "#6d6b65",
   mist: "#9e9b93",
   hairline: "rgba(13,13,13,0.075)",
   hairlineStrong: "rgba(13,13,13,0.12)",
@@ -119,7 +119,7 @@ export const DARK: Palette = {
   inkSoft: "#2e2d29",
   charcoal: "#e3e1da",
   slate: "#b3b0a7",
-  graphite: "#8c8980",
+  graphite: "#959289",
   mist: "#67645d",
   hairline: "rgba(255,255,255,0.075)",
   hairlineStrong: "rgba(255,255,255,0.12)",
@@ -186,6 +186,10 @@ export const SPACE = {
   xl: 24,
   xxl: 32,
 } as const;
+
+export const RADIUS = { xs: 4, control: 8, panel: 12, card: 14, composer: 20, pill: 999 } as const;
+export const CONTROL = { sm: 28, md: 32, lg: 36 } as const;
+export const LAYOUT = { contentMax: 720, gutter: 28, actionMin: 288 } as const;
 
 /** 等宽数字，保证计数、时长、时间戳对齐不跳动。 */
 export const TABULAR_NUMS: ("tabular-nums")[] = ["tabular-nums"];

@@ -3,7 +3,7 @@ import { Tooltip } from "nsh/base";
 import { Icon } from "./icon";
 import { LoaderCircle as ICON_LOADER } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, SPACE, TYPE } from "./theme";
 
 export function tip(p: Palette, text: string) {
   return (
@@ -14,10 +14,10 @@ export function tip(p: Palette, text: string) {
         backgroundColor: p.inkStrong,
         borderWidth: 1,
         borderColor: p.hairlineBold,
-        borderRadius: 7,
+        borderRadius: RADIUS.control,
         borderCurve: "continuous",
-        paddingHorizontal: 8,
-        paddingVertical: 4.5,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.xs,
         boxShadow: p.shadowPopover,
         transitionProperty: "opacity, transform",
         transitionDuration: 130,
@@ -46,7 +46,7 @@ export function IconButton(props: {
   accessibilityLabel?: string;
 }) {
   const p = props.p;
-  const size = props.size ?? 28;
+  const size = props.size ?? CONTROL.sm;
   const iconSize = props.iconSize ?? 15;
   const variant = props.variant ?? "ghost";
   const bg =
@@ -84,7 +84,7 @@ export function IconButton(props: {
       style={{
         width: size,
         height: size,
-        borderRadius: 7,
+        borderRadius: RADIUS.control,
         borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
@@ -191,7 +191,7 @@ export function Pill(props: {
         gap: 4,
         paddingHorizontal: 6,
         paddingVertical: 2,
-        borderRadius: 999,
+        borderRadius: RADIUS.pill,
         backgroundColor: bg,
         borderWidth: tone === "outline" ? 1 : 0,
         borderColor: p.hairline,
@@ -200,7 +200,7 @@ export function Pill(props: {
     >
       <Text
         style={{
-          fontSize: 11,
+          fontSize: TYPE.micro,
           lineHeight: 14,
           fontWeight: 500,
           color: fg,
@@ -241,7 +241,7 @@ export function Kbd(props: { p: Palette; children?: any }) {
       style={{
         paddingHorizontal: 5,
         paddingVertical: 1.5,
-        borderRadius: 4,
+        borderRadius: RADIUS.xs,
         borderCurve: "continuous",
         backgroundColor: props.p.accentSoft,
       }}

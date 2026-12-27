@@ -41,7 +41,7 @@
   /* 文字层级（--dsw-alias-label-primary/secondary/tertiary） */
   --color-text-primary: #0f1115;  /* bluish-1000 */
   --color-text-secondary: #61666b; /* bluish-700 */
-  --color-text-tertiary: #81858c; /* bluish-500 */
+  --color-text-tertiary: #6c7079; /* 小字号时间戳在浅色背景上保持 4.5:1 */
   --color-text-inverse: #ffffff;
 
   /* 边框层级（--dsw-alias-border-l1..l4） */
@@ -92,7 +92,7 @@
 
   --color-text-primary: #e8eaf2;
   --color-text-secondary: #9aa1b5;
-  --color-text-tertiary: #6b7288;
+  --color-text-tertiary: #878fa4;
   --color-text-inverse: #ffffff;
 
   --color-border-subtle: rgb(255 255 255 / 6%);
@@ -278,6 +278,10 @@
   transition:
     border-color 160ms ease,
     box-shadow 160ms ease;
+}
+.web-app .composer-box textarea::placeholder {
+  color: var(--color-text-tertiary);
+  opacity: 1;
 }
 .web-app .composer-box:focus-within {
   border-color: color-mix(in srgb, var(--color-accent) 38%, transparent);

@@ -1,7 +1,6 @@
 # AGENTS.md
 
-PiDeck 的开发规则入口。每次会话注入，只放**铁律 + 路由**；细节按「改动前先读」到 `docs/` 取。
-维护纪律：新增规则先问「是否每次会话都适用」——否则写进 docs 并在路由表加一行；每条规则必须可判定（触发条件 + 动作 + 验证方式）；失效引用当次删除。本文件上限 **120 行 / 8KB**。
+PiDeck 每次会话注入本文，仅放铁律与路由，限 **120 行 / 8KB**。场景规则写进 docs 并加路由，注明触发、动作与验证，及时删除失效引用。
 本项目只维护根这一份 `AGENTS.md`，不在子目录生成规则文件；`~/.pi/agent/AGENTS.md` 的通用规则（中文、先读后改、最小改动、专用工具优先）仍然生效，冲突时以本文件为准；与代码实际类型/API 冲突时以代码为准。
 
 ## 项目
@@ -60,6 +59,7 @@ PiDeck 是 Electron 桌面应用：在多个项目目录间管理和运行 AI Ag
 | 窗口 / webview / preload / 打包 / 原生模块 / 跨平台路径 / git 子进程 / 终端（node-pty） | `docs/electron-playbook.md` |
 | `src/main/index.ts`、`src/main/ipc/**`、`src/shared/**`、会话链路（`SessionRuntimeCoordinator`/`SessionScanner`）、renderer 组件逻辑与状态、新增领域模块、文件拆分 | `docs/architecture.md` |
 | 写代码/写测试/补注释、改错误处理、动安全边界、改持久化/设置、i18n | `docs/engineering-standards.md` |
+| 任何前端页面或组件（含 NSH） | 先读 `DESIGN.md` 与 `.claude/skills/pideck-design/SKILL.md`，改后按 Skill 渲染、看截图、修复复验 |
 | CSS / Tailwind / shadcn / beUI / 布局 | `docs/ui-and-css.md` |
 | Go sidecar、商店、搜索、会话存储、插件、公告、发版 | `docs/maintenance-domains.md`（先看顶部速查表） |
 | 大文件域迁移 / 文件拆分 | `docs/mega-file-split-plan.md`（波次排期 + `check:file-size` 门禁；前三份 `main-index/app-tsx/agent-manager-split-plan.md` 已转历史勘界图） |

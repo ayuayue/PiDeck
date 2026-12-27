@@ -1497,7 +1497,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
               fontSize: 12.5,
               lineHeight: 18,
               fontFamily: FONT_SANS,
-              placeholderColor: p.mist,
+              placeholderColor: p.slate,
               caretColor: p.ink,
             }}
           />

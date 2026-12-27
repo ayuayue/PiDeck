@@ -20,7 +20,7 @@ import {
 } from "nsh-icon-lucide";
 import type { FileEntry } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_SANS, FONT_MONO, SPRING_SOFT, tailPath } from "./theme";
+import { EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, Spinner, onAccent, tip } from "./widgets";
 
@@ -372,8 +372,8 @@ export function Composer(props: {
   });
 
   return (
-    <View style={{ paddingHorizontal: 28, paddingTop: 8, paddingBottom: 22 }}>
-      <View style={{ width: "100%", maxWidth: 720, alignSelf: "center", gap: 8 }}>
+    <View style={{ paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.sm, paddingBottom: SPACE.xl }}>
+      <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", gap: SPACE.sm }}>
         <If when={!!wb.chat.error()}>
           {() => (
             <View
@@ -466,7 +466,7 @@ export function Composer(props: {
             backgroundColor: p.paper,
             borderWidth: 1,
             borderColor: dragging() ? p.brand : focused() ? p.hairlineBold : p.hairlineStrong,
-            borderRadius: 20,
+            borderRadius: RADIUS.composer,
             borderCurve: "continuous",
             boxShadow: focused()
               ? p.shadowComposerLift
@@ -690,10 +690,10 @@ export function Composer(props: {
               paddingBottom: 9,
               backgroundColor: "transparent",
               color: p.charcoal,
-              fontSize: 14.5,
+              fontSize: TYPE.body,
               lineHeight: 23,
               fontFamily: FONT_SANS,
-              placeholderColor: p.mist,
+              placeholderColor: p.graphite,
               caretColor: p.brand,
             }}
           />

@@ -15,7 +15,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, FONT_SERIF, relTime, SPRING_SOFT, tailPath } from "./theme";
+import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, FONT_SERIF, LAYOUT, RADIUS, relTime, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { PermissionOption, UiMessage, Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { SessionTabsBar } from "./SessionTabsBar";
@@ -50,12 +50,28 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
   const project = wb.selectedProject;
   const now = Date.now();
   const recent = () => wb.sessions().slice(0, 8);
+  const actionStyle = {
+    flexGrow: 1,
+    flexBasis: LAYOUT.actionMin,
+    backgroundColor: p.paper,
+    borderWidth: 1,
+    borderColor: p.hairline,
+    borderRadius: RADIUS.card,
+    borderCurve: "continuous",
+    paddingHorizontal: SPACE.lg,
+    paddingVertical: SPACE.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE.md,
+    boxShadow: p.shadowCard,
+    ...SPRING_SOFT,
+  } as const;
   const branch = () => (wb.git.status()?.isRepo ? wb.git.status()?.branch ?? "" : "");
 
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 28, paddingTop: 44, paddingBottom: 32 }}>
-        <View style={{ width: "100%", maxWidth: 720, gap: 28 }}>
+      <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.lg, paddingBottom: SPACE.xxl }}>
+        <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: SPACE.xl }}>
           <If
             when={project()}
             else={
@@ -72,10 +88,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
             }
           >
             {(proj) => (
-              <View style={{ gap: 22 }}>
-                <View style={{ gap: 6 }}>
+              <View style={{ gap: SPACE.lg }}>
+                <View style={{ gap: SPACE.xs }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.mist }}>
+                    <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
                       当前项目
                     </Text>
                     <If when={proj().pinned}>
@@ -174,7 +190,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 </If>
 
                 {/* 主入口：新建会话 / 继续最近会话 */}
-                <View style={{ flexDirection: "row", gap: 12 }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>
                   <View
                     role="button"
                     accessible
@@ -184,29 +200,17 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       else wb.showToast("项目目录不存在，无法开始新会话", "danger");
                     }}
                     style={{
-                      flex: 1,
-                      backgroundColor: p.paper,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      borderRadius: 14,
-                      borderCurve: "continuous",
-                      paddingHorizontal: 15,
-                      paddingVertical: 14,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      boxShadow: p.shadowCard,
+                      ...actionStyle,
                       opacity: proj().exists || proj().kind === "chat" ? 1 : 0.55,
-                      ...SPRING_SOFT,
                     }}
                     hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper, boxShadow: p.shadowComposer, transform: "translateY(-1px)" }}
                     activeStyle={{ backgroundColor: p.ash }}
                   >
                     <View
                       style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: 9,
+                        width: CONTROL.md,
+                        height: CONTROL.md,
+                        borderRadius: RADIUS.control,
                         borderCurve: "continuous",
                         backgroundColor: p.ink,
                         alignItems: "center",
@@ -217,10 +221,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={MessageSquarePlus} size={15} style={{ color: p.paper }} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text style={{ fontSize: 13.5, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
+                      <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
                         新建会话
                       </Text>
-                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
+                      <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite }}>
                         在当前项目拉起 pi 直接干活
                       </Text>
                     </View>
@@ -234,29 +238,15 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     onPress={() => {
                       if (recent().length > 0) wb.selectSession(recent()[0].id);
                     }}
-                    style={{
-                      flex: 1,
-                      backgroundColor: p.paper,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      borderRadius: 14,
-                      borderCurve: "continuous",
-                      paddingHorizontal: 15,
-                      paddingVertical: 14,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      boxShadow: p.shadowCard,
-                      ...SPRING_SOFT,
-                    }}
+                    style={actionStyle}
                     hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper, boxShadow: p.shadowComposer, transform: "translateY(-1px)" }}
                     activeStyle={{ backgroundColor: p.ash }}
                   >
                     <View
                       style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: 9,
+                        width: CONTROL.md,
+                        height: CONTROL.md,
+                        borderRadius: RADIUS.control,
                         borderCurve: "continuous",
                         backgroundColor: p.ash,
                         alignItems: "center",
@@ -266,10 +256,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={MessageSquare} size={15} style={{ color: p.slate }} />
                     </View>
                     <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
-                      <Text style={{ fontSize: 13.5, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
+                      <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
                         继续最近会话
                       </Text>
-                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
+                      <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
                         {recent().length > 0 ? recent()[0].title : "当前项目还没有会话"}
                       </Text>
                     </View>
@@ -280,10 +270,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 {/* 最近会话 */}
                 <View style={{ gap: 8 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.mist }}>
+                    <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
                       最近会话
                     </Text>
-                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>
+                    <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.graphite }}>
                       共 {wb.sessionTotal()} 条 · 全部会话在左侧按日期排列
                     </Text>
                   </View>
@@ -292,7 +282,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       backgroundColor: p.paper,
                       borderWidth: 1,
                       borderColor: p.hairline,
-                      borderRadius: 14,
+                      borderRadius: RADIUS.card,
                       borderCurve: "continuous",
                       boxShadow: p.shadowCard,
                       overflow: "hidden",
@@ -301,7 +291,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     <If
                       when={recent().length > 0}
                       else={
-                        <View style={{ paddingHorizontal: 14, paddingVertical: 16 }}>
+                        <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: 16 }}>
                           <Text style={{ fontSize: 12.5, lineHeight: 19, color: p.graphite }}>
                             {wb.sessionStatus() === "loading"
                               ? "正在读取会话目录…"
@@ -322,7 +312,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                 flexDirection: "row",
                                 alignItems: "center",
                                 gap: 10,
-                                paddingHorizontal: 14,
+                                paddingHorizontal: SPACE.lg,
                                 paddingVertical: 10,
                                 borderTopWidth: index() === 0 ? 0 : 1,
                                 borderTopColor: p.hairline,
@@ -334,7 +324,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                               <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                                 <Text
                                   style={{
-                                    fontSize: 13.5,
+                                    fontSize: TYPE.body,
                                     lineHeight: 19,
                                     fontWeight: 500,
                                     color: p.charcoal,
@@ -343,7 +333,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                 >
                                   {session().title}
                                 </Text>
-                                <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
+                                <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>
                                   {session().model || "默认模型"}
                                   {session().provider ? ` · ${session().provider}` : ""}
                                 </Text>
@@ -353,7 +343,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                   {session().source}
                                 </Pill>
                               </If>
-                              <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, flexShrink: 0 }}>
+                              <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite, flexShrink: 0 }}>
                                 {relTime(session().updatedAt, now)}
                               </Text>
                             </View>
@@ -388,8 +378,8 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 28, paddingTop: 124, paddingBottom: 36 }}>
-          <View style={{ width: "100%", maxWidth: 720, gap: 32, ...enter.style }}>
+        <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: 124, paddingBottom: 36 }}>
+          <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: SPACE.xxl, ...enter.style }}>
             {/* 社论风居首引导：克制、呼吸感、与下方 Composer 构成一体焦点 */}
             <View style={{ alignItems: "center", gap: 11 }}>
               <View
@@ -420,7 +410,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
 
               <Text
                 style={{
-                  fontSize: 30,
+                  fontSize: TYPE.display,
                   lineHeight: 38,
                   fontWeight: 600,
                   letterSpacing: -0.5,

@@ -127,6 +127,19 @@ components:
 
 ## Overview
 
+**开发前必读**　任何前端页面或共享组件改动先读本文与 [pideck-design](.claude/skills/pideck-design/SKILL.md)，完成后实际渲染、打开截图逐项检查并修复。下文的 YAML、CSS、组件样式和桌面尺寸描述 Electron / React。Web 沿用其语义，由 `src/renderer/src/web/web.css` 覆盖配色，按下方断点重排。原生桌面先读 [NSH 适配规范](nsh-app/DESIGN.md)，使用 NSH 自己的类型化令牌。
+
+PiDeck 面向频繁切换项目、阅读长会话、检查代码和 Git 变更的开发者。主任务是读写对话，项目导航与文件检查占用可调整的辅助空间。保留 Ink Workbench 视觉语言，以 Fluent 2 的布局节奏和 Atlassian 的语义间距为主。以下取舍只引入设计原则，不增加 UI 依赖。
+
+| 官方参考 | 在 PiDeck 中采用的规则 |
+| --- | --- |
+| [Fluent 2 · Layout](https://fluent2.microsoft.design/layout) | 4px 基数，固定工具区配弹性正文，图标按视觉中心对齐。 |
+| [Atlassian · Spacing](https://atlassian.design/foundations/spacing/) | 用令牌表达亲疏关系，同一组件跨页面复用同一组间距。 |
+| [Carbon · Spacing](https://carbondesignsystem.com/elements/spacing/overview/) | 父容器控制相邻项间距，2px 只作紧密元素微调，长列表保持统一密度。 |
+| [Ant Design · Layout](https://ant.design/docs/spec/layout) | 导航有边界，工作区流动。面板由用户拖拽，不把三栏锁到 24 等分。 |
+| [Apple HIG · Layout](https://developer.apple.com/design/human-interface-guidelines/layout) | 窗口缩放保持阅读顺序，避开系统按钮、安全区和软键盘。 |
+| [Material 3 · Breakpoints](https://m3.material.io/foundations/layout/breakpoints) | 按可用宽度决定同时出现的面板数，具体阈值取项目现有布局。 |
+
 **Creative North Star: "The Ink Workbench"**
 
 PiDeck 的界面像一张摊开的制图台：纸是白的，线是墨的，工具放在手边而不是摆在橱窗里。它默认不使用彩色——浅色主题是白纸、灰轨、近黑的动作色，深色主题是把同一张纸反相成 `#121212` 的炭面。颜色只在有语义的时候出现：成功、警告、危险、工具、思考。
@@ -234,7 +247,25 @@ PiDeck 的界面像一张摊开的制图台：纸是白的，线是墨的，工�
 
 ## Layout
 
-三栏可拖拽工作台，宽度以像素为单位而不是百分比：
+### 栅格、对齐与留白
+
+以左栏起点、正文列两边和抽屉内边为对齐线。标题、列表和输入区共用所属列的基线。同排文字对齐基线，图标和按钮在行内垂直居中，数值靠右、等宽数字。可伸缩文本设 `min-width: 0`，长标题允许省略并提供完整内容，主要动作与输入焦点必须可见。代码、表格在自身容器横滚，页面不得横滚。
+
+4px 用于图文紧组，8px 用于相邻控件，12–16px 用于面板内边和同级小组，24–32px 分隔任务区。标题上方留白大于下方，宽屏把多余宽度留给阅读列两翼。每区只突出一个主操作，按标题 → 正文与操作 → 元数据降低字重和对比度，状态要有文字或图形。正文与背景对比度至少 4.5:1，大字与必要控件轮廓至少 3:1。
+
+### 验收宽度与令牌
+
+| 表面 | 布局和检查点 |
+| --- | --- |
+| Web ≤760 CSS px | 单一主任务，导航按需覆盖，检查 320、390、760 宽。底部输入区避开安全区，主要触控目标优先 44×44，紧凑图标可扩展命中区域。 |
+| Web ≥761 CSS px | 回到宽屏布局，检查 761 和 1280 宽，不能挤掉输入或发送。JS 判断复用 `src/renderer/src/web/webViewport.ts`。 |
+| NSH 桌面 | 1040×640 起，1440×900 默认。按中栏可用宽度重排，详见 NSH 规范。 |
+
+React 与移动 Web 以 `src/renderer/src/styles/foundation.css` 为准，Tailwind 通过 `styles/tailwind.css` 映射。`--font-size-{micro,caption,control,body,chat}` 默认 11/12/13/14/16，尊重外观设置。`--radius-{xs,sm,md,lg,xl,pill}` 默认 4/6/8/10/12/999，`--control-height-{xs,sm,md,lg}` 为 24/28/32/36。优先复用共享组件，禁止在页面复制整套数值。
+
+### Electron 桌面三栏
+
+三栏可拖拽工作台，宽度以像素为单位。
 
 - **列表栏（List）** 默认 221px，范围 208–440px，可折叠到 0。项目树 + 会话列表住在里面，底色是 Rail。
 - **会话栏（Chat）** 最小 360px，占满剩余。内部是画布（Canvas）上的白卡序列：头部、时间线、底部输入框。正文列有最大阅读宽度，居中。

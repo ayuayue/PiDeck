@@ -17,6 +17,25 @@ test("ink workbench palettes and typography helpers", () => {
   expect(LIGHT.hairline).toContain("rgba(13,13,13");
 });
 
+test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并排", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:继续最近会话");
+  const actions = () => {
+    const create = app.layout("label:新建会话");
+    const resume = app.layout("label:继续最近会话");
+    if (!create || !resume) throw new Error("缺少总览入口");
+    expect(create.width).toBe(resume.width);
+    return { create, resume };
+  };
+  const narrow = actions();
+  expect(narrow.create.x).toBe(narrow.resume.x);
+  expect(narrow.resume.y).toBeGreaterThan(narrow.create.y + narrow.create.height);
+  await app.setViewport(1440, 900);
+  const wide = actions();
+  expect(wide.create.y).toBe(wide.resume.y);
+  expect(wide.resume.x).toBeGreaterThan(wide.create.x + wide.create.width);
+});
+
 test("formats relative time, durations and path tails", () => {
   const now = 1_800_000_000_000;
   expect(relTime(now - 30_000, now)).toBe("刚刚");
