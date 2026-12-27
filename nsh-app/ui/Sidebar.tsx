@@ -22,6 +22,7 @@ import {
   Layers,
   MessageSquare,
   MessageSquarePlus,
+  Moon,
   Pencil,
   Pin,
   PinOff,
@@ -31,6 +32,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Sun,
   Trash2,
   X,
 } from "nsh-icon-lucide";
@@ -555,6 +557,7 @@ function ScopeTab(props: {
           style={{
             fontSize: 12,
             lineHeight: 16,
+            marginTop: -0.5,
             fontWeight: props.active ? 600 : 500,
             color: props.active ? p.inkStrong : p.graphite,
             fontFamily: FONT_SANS,
@@ -1395,9 +1398,10 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
   );
 }
 
-export function Sidebar(props: { wb: Workbench; p: Palette }) {
+export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
   const wb = props.wb;
   const p = props.p;
+  const scheme = props.scheme;
   const now = Date.now();
   const dialog = signal<"add" | "group" | null>(null);
   const editingGroup = signal<ProjectGroup | null>(null);
@@ -1455,7 +1459,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
         </ToggleGroup>
       </View>
 
-      {/* 全局会话搜索：标题 + 模型 + 内容索引 */}
+      {/* 全局会话搜索：标题、模型或内容索引 */}
       <View style={{ paddingHorizontal: 12, paddingTop: 2, paddingBottom: 8 }}>
         <View
           style={{
@@ -1482,7 +1486,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
             onSubmit={() => {
               if (wb.searchQuery().trim()) void wb.setSearchQuery(wb.searchQuery().trim());
             }}
-            placeholder="搜索全部会话（标题 + 内容）"
+            placeholder="搜索全部会话（标题或内容）"
             style={{
               flex: 1,
               height: 30,
@@ -1551,32 +1555,72 @@ export function Sidebar(props: { wb: Workbench; p: Palette }) {
         </If>
       </Scroll>
 
-      {/* 底部：设备与工作区状态 */}
+      {/* 底部：设备与工作区状态 + 主题 / 设置 / 刷新 */}
       <View
         style={{
+          height: 40,
+          flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 7,
-          paddingHorizontal: 14,
-          paddingVertical: 8,
+          gap: 6,
+          paddingLeft: 12,
+          paddingRight: 8,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
           backgroundColor: p.rail,
         }}
       >
-        <View style={{ width: 6, height: 6, borderRadius: 6, backgroundColor: p.success, flexShrink: 0 }} />
-        <Text style={{ flex: 1, fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], numberOfLines: 1 }}>
-          {wb.device()?.name ?? "本机"} · {wb.projects().filter((project) => project.kind !== "chat").length} 个项目
-        </Text>
-        <IconButton
-          p={p}
-          icon={RefreshCw}
-          size={24}
-          iconSize={12}
-          tooltip="刷新项目与会话"
-          accessibilityLabel="刷新项目与会话"
-          onPress={() => wb.refresh()}
-        />
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 6, backgroundColor: p.success, flexShrink: 0 }} />
+          <Text
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: 11,
+              lineHeight: 15,
+              color: p.graphite,
+              fontFamily: FONT_SANS,
+              fontVariant: ["tabular-nums"],
+              numberOfLines: 1,
+            }}
+          >
+            {wb.device()?.name ?? "本机"} · {wb.projects().filter((project) => project.kind !== "chat").length} 个项目
+          </Text>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+          <IconButton
+            p={p}
+            icon={RefreshCw}
+            size={26}
+            iconSize={13}
+            tooltip="刷新项目与会话"
+            accessibilityLabel="刷新项目与会话"
+            onPress={() => wb.refresh()}
+          />
+          <IconButton
+            p={p}
+            icon={scheme === "dark" ? Sun : Moon}
+            size={26}
+            iconSize={14}
+            tooltip={scheme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+            accessibilityLabel="切换主题"
+            onPress={() => wb.toggleTheme()}
+          />
+          <IconButton
+            p={p}
+            icon={Settings}
+            size={26}
+            iconSize={14}
+            tooltip="设置 (Ctrl+,)"
+            accessibilityLabel="打开设置"
+            onPress={() => {
+              wb.paletteOpen.set(false);
+              wb.picker.set(null);
+              wb.settingsCategory.set("general");
+              wb.settingsOpen.set(true);
+            }}
+          />
+        </View>
       </View>
 
       <If when={dialog() === "add"}>

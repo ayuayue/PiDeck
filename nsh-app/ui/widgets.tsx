@@ -88,6 +88,7 @@ export function IconButton(props: {
         borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
+        flexShrink: 0,
         backgroundColor: bg,
         borderWidth: variant === "outline" ? 1 : 0,
         borderColor: p.hairline,
@@ -239,14 +240,17 @@ export function Kbd(props: { p: Palette; children?: any }) {
   return (
     <View
       style={{
+        height: 18,
         paddingHorizontal: 5,
-        paddingVertical: 1.5,
         borderRadius: RADIUS.xs,
         borderCurve: "continuous",
+        alignItems: "center",
+        justifyContent: "center",
         backgroundColor: props.p.accentSoft,
+        flexShrink: 0,
       }}
     >
-      <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: props.p.graphite, fontFamily: FONT_MONO }}>
+      <Text style={{ fontSize: 10, lineHeight: 12, fontWeight: 500, color: props.p.graphite, fontFamily: FONT_MONO }}>
         {props.children}
       </Text>
     </View>

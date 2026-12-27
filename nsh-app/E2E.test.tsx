@@ -184,7 +184,7 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
 
 e2eTest("全局搜索命中内容片段、空结果提示与清空恢复", async (d) => {
   await d.step("按会话内容搜索并跳转", async () => {
-    await d.type("搜索全部会话（标题 + 内容）", "代码签名");
+    await d.type("搜索全部会话（标题或内容）", "代码签名");
     await d.waitText("Beta 规划");
     await d.waitIncludes("发布清单：构建、代码签名");
     await d.waitIncludes("显示 1 条结果");
@@ -194,7 +194,7 @@ e2eTest("全局搜索命中内容片段、空结果提示与清空恢复", async
   });
 
   await d.step("空结果提示与清空", async () => {
-    await d.type("搜索全部会话（标题 + 内容）", "不存在的检索词xyz");
+    await d.type("搜索全部会话（标题或内容）", "不存在的检索词xyz");
     await d.waitText("没有找到匹配标题或内容的会话。");
     await d.tap("清空搜索");
     await d.waitNoText("没有找到匹配标题或内容的会话。");

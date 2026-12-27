@@ -1984,7 +1984,8 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          paddingLeft: 6,
+          gap: 4,
+          paddingLeft: 4,
           paddingRight: 8,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
@@ -1994,7 +1995,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
           orientation="horizontal"
           accessibilityLabel="抽屉标签"
           indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0, borderRadius: 999 }}
-          style={{ flex: 1, flexDirection: "row", alignItems: "stretch", height: 48 }}
+          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "stretch", height: 48 }}
         >
           <Each of={tabs} key={(item) => item.id}>
             {(item) => {
@@ -2007,24 +2008,26 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                     height: 48,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 5,
-                    paddingHorizontal: 10,
+                    paddingHorizontal: 6,
                     justifyContent: "center",
                     ...EASE_OUT,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                     <Icon
                       icon={item().icon}
-                      size={13}
-                      style={{ color: selected() ? p.inkStrong : p.graphite }}
+                      size={12}
+                      style={{ color: selected() ? p.inkStrong : p.graphite, flexShrink: 0 }}
                     />
                     <Text
                       style={{
-                        fontSize: 12.5,
-                        lineHeight: 17,
+                        fontSize: 12,
+                        lineHeight: 16,
+                        marginTop: -0.5,
                         fontWeight: selected() ? 600 : 500,
                         color: selected() ? p.inkStrong : p.graphite,
+                        fontFamily: FONT_SANS,
+                        numberOfLines: 1,
                       }}
                     >
                       {item().label}
@@ -2038,7 +2041,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         <IconButton
           p={p}
           icon={X}
-          size={26}
+          size={28}
           iconSize={14}
           tooltip="关闭抽屉"
           accessibilityLabel="关闭抽屉"

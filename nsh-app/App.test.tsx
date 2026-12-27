@@ -50,6 +50,23 @@ test("最小窗口新会话的开场建议完整显示在输入框上方", async
   }
 });
 
+test("右侧抽屉窄态下关闭按钮不遮挡上下文标签，设置与主题按钮位于左下角", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 940, height: 640, platform: "windows" });
+  await app.waitFor("label:关闭抽屉");
+  const contextTab = app.layout("text:上下文");
+  const closeBtn = app.layout("label:关闭抽屉");
+  if (!contextTab || !closeBtn) throw new Error("缺少抽屉标签或关闭按钮");
+  expect(contextTab.x + contextTab.width).toBeLessThan(closeBtn.x);
+
+  const themeBtn = app.layout("label:切换主题");
+  const settingsBtn = app.layout("label:打开设置");
+  if (!themeBtn || !settingsBtn) throw new Error("缺少左下角主题或设置按钮");
+  expect(themeBtn.y).toBeGreaterThan(560);
+  expect(settingsBtn.y).toBeGreaterThan(560);
+  expect(themeBtn.x + themeBtn.width).toBeLessThanOrEqual(settingsBtn.x);
+  expect(settingsBtn.x + settingsBtn.width).toBeLessThanOrEqual(260);
+});
+
 test("formats relative time, durations and path tails", () => {
   const now = 1_800_000_000_000;
   expect(relTime(now - 30_000, now)).toBe("刚刚");
@@ -142,7 +159,7 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   expect(app.texts()).toContain("工具读取完成");
 
   // 内容索引搜索：Beta 规划标题不含“发布清单”，靠会话内容命中并显示片段
-  await app.type("text:搜索全部会话（标题 + 内容）", "发布清单");
+  await app.type("text:搜索全部会话（标题或内容）", "发布清单");
   await app.waitUntil(() => app.texts().includes("内容"), { timeout: 3000 });
   await app.waitUntil(() => app.texts().some((text) => text.includes("Beta 发布清单")), { timeout: 3000 });
   await app.press("label:会话 Beta 规划");

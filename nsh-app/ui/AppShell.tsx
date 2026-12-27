@@ -8,11 +8,8 @@ import {
   Check,
   CircleAlert,
   Info,
-  Moon,
   PanelRight,
   Search,
-  Settings,
-  Sun,
 } from "nsh-icon-lucide";
 import { ChatView } from "./ChatView";
 import { SettingsModal } from "./SettingsModal";
@@ -25,7 +22,7 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { DARK, EASE_OUT, FONT_MONO, FONT_SANS, LIGHT } from "./theme";
+import { CONTROL, DARK, EASE_OUT, FONT_MONO, FONT_SANS, LIGHT, RADIUS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd, tip } from "./widgets";
 
@@ -177,7 +174,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            paddingLeft: 14,
+            paddingLeft: 12,
             paddingRight: 10,
           }}
         >
@@ -188,14 +185,15 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           tooltip={tip(p, "回到项目总览")}
           onPress={() => wb.goHome()}
           style={{
+            height: CONTROL.sm,
             flexDirection: "row",
             alignItems: "center",
             gap: 7,
             paddingHorizontal: 6,
-            paddingVertical: 4,
             marginLeft: -6,
-            borderRadius: 7,
+            borderRadius: RADIUS.control,
             borderCurve: "continuous",
+            flexShrink: 0,
             ...EASE_OUT,
           }}
           hoverStyle={{ backgroundColor: p.ashHover }}
@@ -203,14 +201,15 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         >
           <Image
             src={scheme === "dark" ? markDark : markLight}
-            style={{ width: 17, height: 17, objectFit: "contain" }}
+            style={{ width: 16, height: 16, objectFit: "contain", flexShrink: 0 }}
           />
           <Text
             style={{
               fontSize: 13.5,
-              lineHeight: 17,
+              lineHeight: 16,
               fontWeight: 700,
               letterSpacing: -0.2,
+              marginTop: 1,
               color: p.inkStrong,
               fontFamily: wordmarkFont,
             }}
@@ -219,23 +218,36 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           </Text>
           <View
             style={{
+              height: 18,
               paddingHorizontal: 5,
-              paddingVertical: 1,
-              borderRadius: 4,
+              borderRadius: RADIUS.xs,
               borderCurve: "continuous",
+              alignItems: "center",
+              justifyContent: "center",
               backgroundColor: p.ash,
             }}
           >
-            <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_MONO }}>
+            <Text style={{ fontSize: 10, lineHeight: 12, fontWeight: 500, marginTop: -0.5, color: p.graphite, fontFamily: FONT_MONO }}>
               nsh
             </Text>
           </View>
         </View>
 
-        <View style={{ width: 1, height: 13, backgroundColor: p.hairlineStrong, marginHorizontal: 2, flexShrink: 0 }} />
+        <View style={{ width: 1, height: 14, backgroundColor: p.hairlineStrong, marginHorizontal: 2, flexShrink: 0 }} />
 
-        <View style={{ flex: 1, minWidth: 0, paddingLeft: 2 }}>
-          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, letterSpacing: -0.1, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+        <View style={{ flex: 1, minWidth: 0, paddingLeft: 2, justifyContent: "center" }}>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 16,
+              fontWeight: 500,
+              letterSpacing: -0.1,
+              marginTop: -0.5,
+              color: p.graphite,
+              fontFamily: FONT_SANS,
+              numberOfLines: 1,
+            }}
+          >
             {crumb()}
           </Text>
         </View>
@@ -248,75 +260,28 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           tooltip={tip(p, "命令面板 (Ctrl+K)")}
           onPress={() => wb.paletteOpen.set(true)}
           style={{
-            height: 28,
+            height: CONTROL.sm,
             flexDirection: "row",
             alignItems: "center",
-            gap: 7,
-            paddingLeft: 10,
-            paddingRight: 6,
-            borderRadius: 7,
+            gap: 6,
+            paddingLeft: 9,
+            paddingRight: 5,
+            borderRadius: RADIUS.control,
             borderCurve: "continuous",
             backgroundColor: p.ash,
             borderWidth: 1,
             borderColor: p.hairline,
-            marginRight: 2,
             flexShrink: 0,
             ...EASE_OUT,
           }}
           hoverStyle={{ borderColor: p.hairlineStrong, backgroundColor: p.paper }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Icon icon={Search} size={12} style={{ color: p.graphite }} />
-          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>命令</Text>
+          <Icon icon={Search} size={13} style={{ color: p.graphite, flexShrink: 0 }} />
+          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, marginTop: -0.5, color: p.slate, fontFamily: FONT_SANS }}>
+            命令
+          </Text>
           <Kbd p={p}>Ctrl K</Kbd>
-        </View>
-
-        {/* 设置入口 */}
-        <View
-          role="button"
-          accessible
-          accessibilityLabel="打开设置"
-          tooltip={tip(p, "设置 (Ctrl+,)")}
-          onPress={() => {
-            wb.paletteOpen.set(false);
-            wb.picker.set(null);
-            wb.settingsCategory.set("general");
-            wb.settingsOpen.set(true);
-          }}
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 7,
-            borderCurve: "continuous",
-            alignItems: "center",
-            justifyContent: "center",
-            ...EASE_OUT,
-          }}
-          hoverStyle={{ backgroundColor: p.ashHover }}
-          activeStyle={{ backgroundColor: p.ashActive }}
-        >
-          <Icon icon={Settings} size={14.5} style={{ color: p.graphite }} />
-        </View>
-
-        <View
-          role="button"
-          accessible
-          accessibilityLabel="切换主题"
-          tooltip={tip(p, scheme === "dark" ? "切换到浅色主题" : "切换到深色主题")}
-          onPress={() => wb.toggleTheme()}
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 7,
-            borderCurve: "continuous",
-            alignItems: "center",
-            justifyContent: "center",
-            ...EASE_OUT,
-          }}
-          hoverStyle={{ backgroundColor: p.ashHover }}
-          activeStyle={{ backgroundColor: p.ashActive }}
-        >
-          <Icon icon={scheme === "dark" ? Sun : Moon} size={14.5} style={{ color: p.graphite }} />
         </View>
 
         <View
@@ -326,19 +291,20 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           tooltip={tip(p, "文件 / Git / 上下文 (Ctrl+B)")}
           onPress={() => wb.toggleDrawer()}
           style={{
-            width: 28,
-            height: 28,
-            borderRadius: 7,
+            width: CONTROL.sm,
+            height: CONTROL.sm,
+            borderRadius: RADIUS.control,
             borderCurve: "continuous",
             alignItems: "center",
             justifyContent: "center",
             backgroundColor: wb.drawerOpen() ? p.ashHover : "transparent",
+            flexShrink: 0,
             ...EASE_OUT,
           }}
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Icon icon={PanelRight} size={14.5} style={{ color: wb.drawerOpen() ? p.inkStrong : p.graphite }} />
+          <Icon icon={PanelRight} size={14} style={{ color: wb.drawerOpen() ? p.inkStrong : p.graphite }} />
         </View>
         </View>
       </TitleBar>
@@ -359,7 +325,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             onResize={({ size }) => leftSize.set(size)}
             style={{ minHeight: 0, backgroundColor: p.rail }}
           >
-            <Sidebar wb={wb} p={p} />
+            <Sidebar wb={wb} p={p} scheme={scheme} />
           </ResizablePanel>
 
           <ResizablePanel minSize={420} style={{ minHeight: 0, backgroundColor: p.canvas }}>
