@@ -451,13 +451,15 @@ const codeBlockActions = [{ id: "copy", label: "复制代码" }];
 
 function textViewStyles(p: Palette) {
   return {
-    root: { fontFamily: FONT_SANS, fontSize: TYPE.chat, lineHeight: TYPE.chatLine, color: p.charcoal },
-    paragraph: { marginBottom: 12 },
+    // TextView 自身已对 root / list / listItemContent 按列排布，间距统一由 gap 控节奏，
+    // 避免 paragraph.marginBottom 在列表项与引用块内双重叠加出大片空行。
+    root: { fontFamily: FONT_SANS, fontSize: TYPE.chat, lineHeight: TYPE.chatLine, color: p.charcoal, gap: 9 },
+    paragraph: { marginBottom: 0 },
     heading: { color: p.inkStrong, fontWeight: 600 },
-    heading1: { fontSize: 21, lineHeight: 29, marginTop: 18, marginBottom: 8 },
-    heading2: { fontSize: 17.5, lineHeight: 25, marginTop: 15, marginBottom: 6 },
-    heading3: { fontSize: 15.5, lineHeight: 23, marginTop: 12, marginBottom: 5 },
-    heading4: { fontSize: 14.5, lineHeight: 21, marginTop: 8, marginBottom: 4 },
+    heading1: { fontSize: 19, lineHeight: 26, marginTop: 8, marginBottom: 0 },
+    heading2: { fontSize: 16.5, lineHeight: 23, marginTop: 6, marginBottom: 0 },
+    heading3: { fontSize: 15, lineHeight: 22, marginTop: 4, marginBottom: 0 },
+    heading4: { fontSize: 14.5, lineHeight: 21, marginTop: 2, marginBottom: 0 },
     strong: { fontWeight: 600, color: p.inkStrong },
     link: { color: p.info, textDecorationLine: "underline" as const },
     code: {
@@ -469,26 +471,29 @@ function textViewStyles(p: Palette) {
     },
     codeBlock: {
       backgroundColor: p.codeSurface,
-      borderRadius: 12,
+      borderRadius: 10,
       borderWidth: 1,
       borderColor: p.hairline,
-      padding: 14,
-      marginTop: 6,
-      marginBottom: 12,
+      padding: 0,
+      marginTop: 2,
+      marginBottom: 2,
     },
     codeBlockCode: {
       fontFamily: FONT_MONO,
       fontSize: 13,
-      lineHeight: 21,
+      lineHeight: 20,
       color: p.codeInk,
     },
-    blockquote: { borderLeftColor: p.hairlineBold, color: p.slate },
-    list: { marginTop: 4, marginBottom: 10 },
-    listItem: { marginBottom: 4 },
-    table: { marginTop: 6, marginBottom: 12 },
-    tableCell: { fontSize: 13, lineHeight: 20 },
+    blockquote: { borderLeftColor: p.hairlineBold, color: p.slate, marginTop: 0, marginBottom: 0, gap: 6 },
+    list: { marginTop: 0, marginBottom: 0, gap: 4 },
+    listItem: { marginBottom: 0 },
+    listItemContent: { gap: 4 },
+    table: { marginTop: 2, marginBottom: 2 },
+    tableGrid: { borderColor: p.hairlineStrong },
+    tableHead: { backgroundColor: p.ash },
+    tableCell: { fontSize: 13, lineHeight: 20, borderColor: p.hairline, paddingHorizontal: 10, paddingVertical: 6 },
     tableHeaderCell: { fontSize: 13, lineHeight: 20, fontWeight: 600, color: p.inkStrong },
-    rule: { backgroundColor: p.hairline },
+    rule: { backgroundColor: p.hairline, marginTop: 2, marginBottom: 2 },
   };
 }
 

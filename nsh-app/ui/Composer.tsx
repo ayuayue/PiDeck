@@ -92,6 +92,49 @@ export function Composer(props: {
   const contentHeight = signal(24);
   const focused = signal(false);
   const height = () => Math.min(168, Math.max(48, contentHeight() + 24));
+  // 平滑打字机光标状态：隐藏原生硬跳光标，由 onCaretMove 驱动原生 UI 线程平滑滑动 + 停顿柔和呼吸闪烁。
+  const caretBox = signal<{ x: number; y: number; h: number } | null>(null);
+  const caretAnimated = signal(false);
+  const hasSelection = signal(false);
+  const composing = signal(false);
+  const typing = signal(false);
+  const caretIdle = computed(
+    () => focused() && !props.disabled && !typing() && !hasSelection() && !composing() && !!caretBox(),
+  );
+  const blinkOn = linkedSignal(() => {
+    void caretIdle();
+    return true;
+  });
+  let typingTimer: ReturnType<typeof setTimeout> | null = null;
+  let animateTimer: ReturnType<typeof setTimeout> | null = null;
+  const markTyping = () => {
+    typing.set(true);
+    if (typingTimer) clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => {
+      typingTimer = null;
+      typing.set(false);
+    }, 520);
+  };
+  cleanup(() => {
+    if (typingTimer) clearTimeout(typingTimer);
+    if (animateTimer) clearTimeout(animateTimer);
+  });
+  const caretVisible = () => focused() && !props.disabled && !hasSelection() && !!caretBox();
+  const caretScaleY = () => {
+    const box = caretBox();
+    return box ? Math.max(0.8, Math.min(1.25, (box.h - 2) / 20)) : 1;
+  };
+  const caretX = () => caretBox()?.x ?? 18;
+  const caretY = () => {
+    const box = caretBox();
+    return box ? box.y + (box.h - 20) / 2 : 16;
+  };
+  const caretOpacity = () => (caretVisible() ? (!caretIdle() || blinkOn() ? 1 : 0.14) : 0);
+  effect(() => {
+    if (!caretIdle()) return;
+    const timer = setInterval(() => blinkOn.update((v) => !v), 560);
+    return () => clearInterval(timer);
+  });
   // 浏览历史只替换输入框展示，切换会话或退出浏览时原稿仍在。
   const recall = linkedSignal(() => {
     void wb.selectedProjectId();
@@ -640,63 +683,131 @@ export function Composer(props: {
           <If when={!!reading()}>
             <Text style={{ paddingLeft: 14, paddingTop: 8, color: p.graphite, fontSize: 12 }}>正在读取图片…</Text>
           </If>
-          <Input
-            ref={(ref) => {
-              inputRef = ref;
-            }}
-            multiline
-            autoFocus
-            readonly={!!props.disabled}
-            submitBehavior="submit"
-            value={inputText()}
-            onFocus={() => focused.set(true)}
-            onBlur={() => focused.set(false)}
-            onChange={({ value }) => {
-              recall.set(null);
-              wb.draft.set(value);
-            }}
-            pasteBehavior="report"
-            pasteMaxSize={IMAGE_LIMIT}
-            onPaste={({ text, uris, files, tooLarge }) => {
-              if (props.disabled) return;
-              if (uris.length) return insertLocalFiles(uris);
-              if (text) inputRef?.insertText(text);
-              if (tooLarge.length) wb.showToast("单张图片不能超过 4 MiB，本次图片未添加");
-              else if (files.length) void attach(files);
-            }}
-            onSelectionChange={({ start, end }) => {
-              selectionStart = start;
-              caret.set(end);
-            }}
-            onSubmit={submit}
-            onContentSizeChange={({ size }) => {
-              const next = Math.round(size.height);
-              if (next !== contentHeight()) contentHeight.set(next);
-            }}
-            placeholder={
-              props.disabled
-                ? "该会话不可续聊，请在当前项目新建会话"
-                : wb.view() === "session"
-                  ? "给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）"
-                  : project()
-                    ? `在 ${project()?.name} 里给 pi 发指令…（/ 命令 · @ 引用文件）`
-                    : "给 pi 发指令…（/ 命令 · @ 引用文件）"
-            }
-            style={{
-              height: height(),
-              maxHeight: 168,
-              paddingHorizontal: 18,
-              paddingTop: 14,
-              paddingBottom: 9,
-              backgroundColor: "transparent",
-              color: p.charcoal,
-              fontSize: TYPE.body,
-              lineHeight: 23,
-              fontFamily: FONT_SANS,
-              placeholderColor: p.graphite,
-              caretColor: p.brand,
-            }}
-          />
+          <View style={{ position: "relative", overflow: "hidden" }}>
+            <Input
+              ref={(ref) => {
+                inputRef = ref;
+              }}
+              multiline
+              autoFocus
+              caret={false}
+              readonly={!!props.disabled}
+              submitBehavior="submit"
+              value={inputText()}
+              onFocus={() => {
+                focused.set(true);
+                markTyping();
+              }}
+              onBlur={() => {
+                focused.set(false);
+                caretAnimated.set(false);
+              }}
+              onChange={({ value }) => {
+                recall.set(null);
+                wb.draft.set(value);
+                markTyping();
+              }}
+              onCompositionChange={({ composing: active }) => {
+                composing.set(active);
+                if (active) markTyping();
+              }}
+              pasteBehavior="report"
+              pasteMaxSize={IMAGE_LIMIT}
+              onPaste={({ text, uris, files, tooLarge }) => {
+                if (props.disabled) return;
+                if (uris.length) return insertLocalFiles(uris);
+                if (text) inputRef?.insertText(text);
+                if (tooLarge.length) wb.showToast("单张图片不能超过 4 MiB，本次图片未添加");
+                else if (files.length) void attach(files);
+              }}
+              onSelectionChange={({ start, end }) => {
+                selectionStart = start;
+                caret.set(end);
+                hasSelection.set(start !== end);
+              }}
+              onCaretMove={({ bounds }) => {
+                const { x, y } = bounds.origin;
+                const h = bounds.size.height;
+                if (
+                  !Number.isFinite(x) ||
+                  !Number.isFinite(y) ||
+                  !Number.isFinite(h) ||
+                  x < 0 ||
+                  y < 0 ||
+                  h < 6 ||
+                  y > height() + 8
+                ) {
+                  return;
+                }
+                const hadBox = !!caretBox();
+                caretBox.set({ x, y, h });
+                markTyping();
+                if (!caretAnimated()) {
+                  if (hadBox) {
+                    caretAnimated.set(true);
+                  } else {
+                    if (animateTimer) clearTimeout(animateTimer);
+                    animateTimer = setTimeout(() => {
+                      animateTimer = null;
+                      if (focused()) caretAnimated.set(true);
+                    }, 32);
+                  }
+                }
+              }}
+              onSubmit={submit}
+              onContentSizeChange={({ size }) => {
+                const next = Math.round(size.height);
+                if (next !== contentHeight()) contentHeight.set(next);
+              }}
+              placeholder={
+                props.disabled
+                  ? "该会话不可续聊，请在当前项目新建会话"
+                  : wb.view() === "session"
+                    ? "给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）"
+                    : project()
+                      ? `在 ${project()?.name} 里给 pi 发指令…（/ 命令 · @ 引用文件）`
+                      : "给 pi 发指令…（/ 命令 · @ 引用文件）"
+              }
+              style={{
+                height: height(),
+                maxHeight: 168,
+                paddingHorizontal: 18,
+                paddingTop: 14,
+                paddingBottom: 9,
+                backgroundColor: "transparent",
+                color: p.charcoal,
+                fontSize: TYPE.body,
+                lineHeight: 22,
+                fontFamily: FONT_SANS,
+                placeholderColor: p.graphite,
+                caretColor: p.brand,
+              }}
+            />
+            <View
+              testID="composer-caret"
+              style={{
+                pointerEvents: "none",
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 2,
+                height: 20,
+                borderRadius: 1,
+                backgroundColor: p.brand,
+                opacity: caretOpacity(),
+                transform: [
+                  { translateX: caretX() },
+                  { translateY: caretY() },
+                  { scaleY: caretScaleY() },
+                ],
+                transitionProperty: caretAnimated() ? "transform, opacity" : "opacity",
+                transitionDuration: typing() ? 80 : 220,
+                transitionTimingFunction: typing()
+                  ? "cubic-bezier(0.2, 0.9, 0.25, 1)"
+                  : "ease-in-out",
+              }}
+            />
+          </View>
 
           <View
             style={{

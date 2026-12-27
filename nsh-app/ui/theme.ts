@@ -6,9 +6,28 @@
  * 社论衬线展示标题 + 清晰系统正文。
  */
 
-import geistMono from "../assets/fonts/GeistMono-Variable.woff2";
-import geistSans from "../assets/fonts/Geist-Variable.woff2";
-import miSans from "../assets/fonts/MiSansVF.ttf";
+import geistBold from "../assets/fonts/Geist-Bold.woff2";
+import geistMedium from "../assets/fonts/Geist-Medium.woff2";
+import geistRegular from "../assets/fonts/Geist-Regular.woff2";
+import geistSemiBold from "../assets/fonts/Geist-SemiBold.woff2";
+import geistMonoMedium from "../assets/fonts/GeistMono-Medium.woff2";
+import geistMonoRegular from "../assets/fonts/GeistMono-Regular.woff2";
+import geistMonoSemiBold from "../assets/fonts/GeistMono-SemiBold.woff2";
+import miSansMedium from "../assets/fonts/MiSans-Medium.woff2";
+import miSansRegular from "../assets/fonts/MiSans-Regular.woff2";
+import miSansSemiBold from "../assets/fonts/MiSans-Semibold.woff2";
+
+// 保持各字重静态字体被打包并注册到同一字体族（Windows RichEdit 不兼容私有可变字体）。
+const _registeredFontFaces = [
+  geistMedium,
+  geistSemiBold,
+  geistBold,
+  geistMonoMedium,
+  geistMonoSemiBold,
+  miSansMedium,
+  miSansSemiBold,
+];
+void _registeredFontFaces;
 
 export interface Palette {
   paper: string;
@@ -43,6 +62,8 @@ export interface Palette {
   warning: string;
   warningBg: string;
   warningBorder: string;
+  /** 会话运行中/启动中统一状态点颜色（明快黄色）。 */
+  statusRunning: string;
   info: string;
   thinking: string;
   thinkingBg: string;
@@ -60,7 +81,140 @@ export interface Palette {
   overlay: string;
 }
 
+export type ThemeId = "bright-white" | "light" | "parchment" | "dark";
+
+export interface ThemeOption {
+  id: ThemeId;
+  label: string;
+  desc: string;
+  scheme: "light" | "dark";
+  swatch: string;
+  railSwatch: string;
+}
+
+export const DEFAULT_THEME: ThemeId = "bright-white";
+
+export const THEME_OPTIONS: ThemeOption[] = [
+  { id: "bright-white", label: "亮白色", desc: "纯净白底，清晰利落（默认）", scheme: "light", swatch: "#ffffff", railSwatch: "#f7f7f8" },
+  { id: "light", label: "亮色", desc: "柔和中性灰白，层次分明", scheme: "light", swatch: "#f8f9fb", railSwatch: "#eef0f4" },
+  { id: "parchment", label: "羊毛纸", desc: "温润纸白，柔和护眼", scheme: "light", swatch: "#faf9f6", railSwatch: "#f3f2ee" },
+  { id: "dark", label: "暗色", desc: "曜石黑墨阶，低眩光", scheme: "dark", swatch: "#1a1917", railSwatch: "#141413" },
+];
+
+export function normalizeThemeId(value?: string | null): ThemeId {
+  if (value === "bright-white" || value === "light" || value === "parchment" || value === "dark") {
+    return value;
+  }
+  return DEFAULT_THEME;
+}
+
+export function themeOption(id: ThemeId): ThemeOption {
+  return THEME_OPTIONS.find((item) => item.id === id) ?? THEME_OPTIONS[0];
+}
+
+export const BRIGHT_WHITE: Palette = {
+  paper: "#ffffff",
+  rail: "#f7f7f8",
+  canvas: "#ffffff",
+  canvasRaised: "#fafafa",
+  ash: "#f1f2f4",
+  ashHover: "#e8eaed",
+  ashActive: "#dfe2e7",
+  ink: "#111317",
+  inkStrong: "#090a0c",
+  inkSoft: "#e5e7eb",
+  charcoal: "#1f2329",
+  slate: "#4b525c",
+  graphite: "#666e7a",
+  mist: "#939ba7",
+  hairline: "rgba(13,13,13,0.075)",
+  hairlineStrong: "rgba(13,13,13,0.12)",
+  hairlineBold: "rgba(13,13,13,0.18)",
+  accent: "#111317",
+  accentSoft: "rgba(17,19,23,0.05)",
+  accentBorder: "rgba(17,19,23,0.18)",
+  brand: "#c9512a",
+  brandHover: "#b24420",
+  onBrand: "#fefefe",
+  brandSoft: "rgba(201,81,42,0.08)",
+  brandBorder: "rgba(201,81,42,0.26)",
+  danger: "#dc2626",
+  dangerBg: "rgba(220,38,38,0.075)",
+  success: "#16794b",
+  successBg: "rgba(22,121,75,0.08)",
+  warning: "#b45309",
+  warningBg: "rgba(180,83,9,0.08)",
+  warningBorder: "rgba(180,83,9,0.24)",
+  statusRunning: "#e5a00d",
+  info: "#2563eb",
+  thinking: "#7c5cbf",
+  thinkingBg: "rgba(124,92,191,0.07)",
+  codeSurface: "#171716",
+  codeInk: "#e3e1da",
+  bubbleBorder: "rgba(13,13,13,0.08)",
+  bubbleBg: "#f3f4f6",
+  shadowComposer: "0 1px 2px rgba(15,23,42,0.04), 0 4px 16px rgba(15,23,42,0.05)",
+  shadowComposerLift: "0 2px 6px rgba(15,23,42,0.06), 0 12px 32px rgba(15,23,42,0.08)",
+  shadowSegment: "0 1px 2px rgba(15,23,42,0.08), 0 0 0 0.5px rgba(15,23,42,0.04)",
+  shadowCard: "0 1px 2px rgba(15,23,42,0.04)",
+  shadowPopover: "0 4px 12px rgba(15,23,42,0.08), 0 16px 36px rgba(15,23,42,0.12)",
+  shadowModal: "0 8px 24px rgba(15,23,42,0.12), 0 28px 64px rgba(15,23,42,0.18)",
+  scrollThumb: "rgba(13,13,13,0.15)",
+  overlay: "rgba(15,23,42,0.26)",
+};
+
 export const LIGHT: Palette = {
+  paper: "#ffffff",
+  rail: "#eef0f4",
+  canvas: "#f8f9fb",
+  canvasRaised: "#f3f5f8",
+  ash: "#e7eaf0",
+  ashHover: "#dde1ea",
+  ashActive: "#d2d7e2",
+  ink: "#14171c",
+  inkStrong: "#0b0d11",
+  inkSoft: "#e2e6ee",
+  charcoal: "#22262e",
+  slate: "#4e5562",
+  graphite: "#68707e",
+  mist: "#959dac",
+  hairline: "rgba(13,13,13,0.075)",
+  hairlineStrong: "rgba(13,13,13,0.12)",
+  hairlineBold: "rgba(13,13,13,0.18)",
+  accent: "#14171c",
+  accentSoft: "rgba(20,23,28,0.055)",
+  accentBorder: "rgba(20,23,28,0.18)",
+  brand: "#c9512a",
+  brandHover: "#b24420",
+  onBrand: "#fefefe",
+  brandSoft: "rgba(201,81,42,0.08)",
+  brandBorder: "rgba(201,81,42,0.26)",
+  danger: "#dc2626",
+  dangerBg: "rgba(220,38,38,0.075)",
+  success: "#16794b",
+  successBg: "rgba(22,121,75,0.08)",
+  warning: "#b45309",
+  warningBg: "rgba(180,83,9,0.08)",
+  warningBorder: "rgba(180,83,9,0.24)",
+  statusRunning: "#e5a00d",
+  info: "#2563eb",
+  thinking: "#7c5cbf",
+  thinkingBg: "rgba(124,92,191,0.07)",
+  codeSurface: "#171716",
+  codeInk: "#e3e1da",
+  bubbleBorder: "rgba(13,13,13,0.09)",
+  bubbleBg: "#eceff4",
+  shadowComposer: "0 1px 2px rgba(15,23,42,0.04), 0 4px 16px rgba(15,23,42,0.04)",
+  shadowComposerLift: "0 2px 6px rgba(15,23,42,0.06), 0 12px 32px rgba(15,23,42,0.08)",
+  shadowSegment: "0 1px 2px rgba(15,23,42,0.08), 0 0 0 0.5px rgba(15,23,42,0.04)",
+  shadowCard: "0 1px 2px rgba(15,23,42,0.04)",
+  shadowPopover: "0 4px 12px rgba(15,23,42,0.08), 0 16px 36px rgba(15,23,42,0.12)",
+  shadowModal: "0 8px 24px rgba(15,23,42,0.12), 0 28px 64px rgba(15,23,42,0.18)",
+  scrollThumb: "rgba(13,13,13,0.15)",
+  overlay: "rgba(15,23,42,0.26)",
+};
+
+export const PARCHMENT: Palette = {
   paper: "#ffffff",
   rail: "#f3f2ee",
   canvas: "#faf9f6",
@@ -93,6 +247,7 @@ export const LIGHT: Palette = {
   warning: "#9a5b13",
   warningBg: "rgba(154,91,19,0.08)",
   warningBorder: "rgba(154,91,19,0.24)",
+  statusRunning: "#e5a00d",
   info: "#2563eb",
   thinking: "#7c5cbf",
   thinkingBg: "rgba(124,92,191,0.07)",
@@ -143,6 +298,7 @@ export const DARK: Palette = {
   warning: "#fbbf24",
   warningBg: "rgba(251,191,36,0.10)",
   warningBorder: "rgba(251,191,36,0.28)",
+  statusRunning: "#facc15",
   info: "#60a5fa",
   thinking: "#a78bfa",
   thinkingBg: "rgba(167,139,250,0.12)",
@@ -163,11 +319,11 @@ export const DARK: Palette = {
 const quoteFont = (name: string) =>
   name.includes(" ") && !name.startsWith('"') && !name.startsWith("'") ? `"${name}"` : name;
 
-export const FONT_SANS = `${quoteFont(geistSans)}, ${quoteFont(miSans)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
-export const FONT_SERIF = `${quoteFont(geistSans)}, ${quoteFont(miSans)}, "PingFang SC", "Segoe UI Variable Display", "Microsoft YaHei UI", system-ui, sans-serif`;
-export const FONT_MONO = `${quoteFont(geistMono)}, ${quoteFont(miSans)}, "Cascadia Mono", "SF Mono", Consolas, monospace`;
+export const FONT_SANS = `${quoteFont(geistRegular)}, ${quoteFont(miSansRegular)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
+export const FONT_SERIF = `${quoteFont(geistRegular)}, ${quoteFont(miSansRegular)}, "PingFang SC", "Segoe UI Variable Display", "Microsoft YaHei UI", system-ui, sans-serif`;
+export const FONT_MONO = `${quoteFont(geistMonoRegular)}, ${quoteFont(miSansRegular)}, "Cascadia Mono", "SF Mono", Consolas, monospace`;
 
-/** 统一字阶与行高节奏：micro 11 / caption 12 / control 13 / body 14 / chat 15/26 / display 30/38。 */
+/** 统一字阶与行高节奏：micro 11 / caption 12 / control 13 / body 14 / chat 14.5/23 / display 30/38。 */
 export const TYPE = {
   micro: 11,
   caption: 12,
@@ -176,8 +332,8 @@ export const TYPE = {
   title: 16,
   heading: 20,
   display: 30,
-  chat: 15,
-  chatLine: 26,
+  chat: 14.5,
+  chatLine: 23,
 } as const;
 
 /** 4px 基数空间尺度（与 NSH Design Guides 空间语法对齐）。 */
@@ -215,8 +371,18 @@ export const SPRING_SOFT = {
   transitionTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)" as const,
 };
 
-export function paletteFor(scheme: "light" | "dark"): Palette {
-  return scheme === "dark" ? DARK : LIGHT;
+export const THEMES: Record<ThemeId, Palette> = {
+  "bright-white": BRIGHT_WHITE,
+  light: LIGHT,
+  parchment: PARCHMENT,
+  dark: DARK,
+};
+
+export function paletteFor(themeOrScheme: ThemeId | "light" | "dark"): Palette {
+  if (themeOrScheme === "dark") return DARK;
+  if (themeOrScheme === "light") return LIGHT;
+  if (themeOrScheme === "parchment") return PARCHMENT;
+  return BRIGHT_WHITE;
 }
 
 /** 相对时间（毫秒或秒时间戳兼容）。 */
