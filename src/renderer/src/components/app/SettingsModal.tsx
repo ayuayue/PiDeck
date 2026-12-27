@@ -4,7 +4,37 @@ import { useSettingsCloseRisk } from "../../hooks/settings/useSettingsCloseRisk"
 import { settingsFocusAtom, type SettingsPaneId, type SettingsSectionId, type SettingsTabId } from "../../atoms";
 import { hasPendingUpdateAtom, updateStatusAtom } from "../../atoms/update-atoms";
 import { useSettingsFocus } from "./settings/useSettingsFocus.ts";
-import { Settings2, Network, Plug, Wrench, PawPrint, Bell, Trash2, Brush, Eye, ChartColumnBig, Activity, MessageSquare, ImageIcon, DatabaseBackup, Smartphone, FileCode2, GitBranch, Loader2, SlidersHorizontal, MonitorCog, Keyboard, TerminalSquare, X, Bot, Puzzle, Clapperboard, Cloud, Brain } from "lucide-react";
+import {
+	Settings2,
+	Network,
+	Plug,
+	Wrench,
+	PawPrint,
+	Bell,
+	Trash2,
+	Brush,
+	Eye,
+	ChartColumnBig,
+	Activity,
+	MessageSquare,
+	ImageIcon,
+	DatabaseBackup,
+	Smartphone,
+	FileCode2,
+	GitBranch,
+	Loader2,
+	SlidersHorizontal,
+	MonitorCog,
+	Keyboard,
+	TerminalSquare,
+	X,
+	Bot,
+	Puzzle,
+	Clapperboard,
+	Cloud,
+	Brain,
+	Sparkles,
+} from "lucide-react";
 import { t, type TranslationKey } from "../../i18n";
 import { useSettingsAppearancePreview } from "./settings/useSettingsAppearancePreview";
 import { useRemoteFeatureAvailable } from "../../hooks/useRemoteFeatureAvailable";
@@ -24,16 +54,17 @@ import type { SettingsSearchEntry } from "./settings/settingsSearch";
 import { isSettingsTabHidden, resolveInitialSettingsTab, resolveVisibleSettingsTabs } from "./settings/settingsTabVisibility";
 import { showNotice } from "../../utils/notice";
 import { useGitModels } from "./settings/gitModels.ts";
+import { pickGitCommitModel, toggleFavoriteModel } from "./settings/settingsModelActions.ts";
 import { formatSettingsUnsavedMessage, summarizeSettingsUnsavedChanges } from "./settings/unsavedChangesSummary.ts";
 import { UpdateInstallUnsavedDialog } from "./settings/UpdateInstallUnsavedDialog.tsx";
 import type { AppSettings, AppInfo, AvailableModel, PiInstallation, PiInstallStatus, PiUpdateCheckResult, PiCliUpdateResult, Project } from "../../../../shared/types";
 import { useLiteModeDraft } from "./settings/useLiteModeDraft";
 import { useSettingsTabMemory } from "./settings/useSettingsTabMemory";
 
-// ── 各 tab 内容 lazy 加载：首开只下载壳 + 当前 tab 的 chunk（qrcode/表格/日志查看器等
-//    重依赖随各自 tab 拆包），切换到某 tab 时才加载其 chunk（本地文件，秒级以内）。──
+// 各 tab 内容 lazy 加载：首开只下载壳 + 当前 tab 的 chunk。
 const CommonTab = lazy(() => import("./settings/CommonTab").then((m) => ({ default: m.CommonTab })));
 const AgentMemoryTab = lazy(() => import("./settings/AgentMemoryTab").then((m) => ({ default: m.AgentMemoryTab })));
+const SkillSedimentTab = lazy(() => import("./settings/SkillSedimentTab").then((m) => ({ default: m.SkillSedimentTab })));
 const ShortcutsTab = lazy(() => import("./settings/ShortcutsTab").then((m) => ({ default: m.ShortcutsTab })));
 const AppearanceTab = lazy(() => import("./settings/AppearanceTab").then((m) => ({ default: m.AppearanceTab })));
 const ProxyTab = lazy(() => import("./settings/ProxyTab").then((m) => ({ default: m.ProxyTab })));
@@ -73,10 +104,7 @@ const SETTINGS_LAST_PANE_KEY = "pideck-settings-last-pane";
 /** 旧 settings.json 缺 hiddenModules 时的稳定空值：避免每次渲染新建数组让侧栏过滤 effect 空转。 */
 const NO_HIDDEN_MODULES: readonly string[] = [];
 
-/**
- * 读取上次打开的设置 tab；localStorage 不可用、无记录或值已失效时回退默认值 "common"。
- * Radix Dialog 关闭会卸载内容，state 在每次打开时重建，因此需要从外部存储恢复。
- */
+/** 读取上次打开的设置 tab；失效值回退 "common"。 */
 function loadLastSettingsTab(): SettingsTabId {
 	try {
 		const raw = localStorage.getItem(SETTINGS_LAST_TAB_KEY);
@@ -147,8 +175,8 @@ type SettingsModalProps = {
 	onChange: (patch: Partial<AppSettings>) => Promise<boolean>;
 	/** 当前项目身份：项目资源操作只使用主进程登记的 id。 */
 	projectId?: string;
-	/** PiDeck 当前加载的全部项目（作用域下拉展示；Chat 项目除外）。 */
-	projects?: Array<{ id: string; name: string; kind?: Project["kind"] }>;
+	projects?: Project[];
+	onSetProjectSkillSedimentAuto?: (project: Project, value: boolean | null) => Promise<void>;
 	/** Chat workspace has no project resource scope. */
 	projectKind?: Project["kind"];
 	/** 当前项目名称：作用域选择器显示用。 */
@@ -243,12 +271,7 @@ export const SettingsModal = memo(function SettingsModal(props: SettingsModalPro
 	);
 });
 
-/**
- * 各 tab 的图标元数据：label 渲染时经 t() 取当前语言文案（不能模块级求值，
- * 否则语言切换后不生效）；展示顺序与分割线由 SETTINGS_TAB_LAYOUT 决定，
- * 标题 i18n key 由 SETTINGS_TAB_LABEL_KEYS 提供（命令面板 Ctrl+P 搜设置项时
- * 复用同一份 key，见 settingsTabLayout.ts）。
- */
+/** 各 tab 图标元数据：label 渲染时经 t() 取值，标题 key 统一源自 settingsTabLayout.ts。 */
 const TAB_META: Record<SettingsTabId, { labelKey: TranslationKey; icon: ReactNode }> = {
 	common: { labelKey: SETTINGS_TAB_LABEL_KEYS.common, icon: <Settings2 size={16} /> },
 	shortcuts: { labelKey: SETTINGS_TAB_LABEL_KEYS.shortcuts, icon: <Keyboard size={16} /> },
@@ -273,6 +296,7 @@ const TAB_META: Record<SettingsTabId, { labelKey: TranslationKey; icon: ReactNod
 	acp: { labelKey: SETTINGS_TAB_LABEL_KEYS.acp, icon: <Bot size={16} /> },
 	hostplugins: { labelKey: SETTINGS_TAB_LABEL_KEYS.hostplugins, icon: <Puzzle size={16} /> },
 	memory: { labelKey: SETTINGS_TAB_LABEL_KEYS.memory, icon: <Brain size={16} /> },
+	skillsediment: { labelKey: SETTINGS_TAB_LABEL_KEYS.skillsediment, icon: <Sparkles size={16} /> },
 	cloudsync: { labelKey: SETTINGS_TAB_LABEL_KEYS.cloudsync, icon: <Cloud size={16} /> },
 };
 
@@ -290,10 +314,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const [activeTab, setActiveTab] = useState<SettingsTabId>(() => resolveInitialSettingsTab(getDefaultStore().get(settingsFocusAtom)?.tab, loadLastSettingsTab(), props.settings.hiddenModules ?? NO_HIDDEN_MODULES));
 	// 搜索词提升到页面壳持有（Esc 要先清搜索、再按一次才关页面）：在页签切换 hook 之前声明，供滚动恢复判断。
 	const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
-	/**
-	 * 本次弹窗内临时显示的已隐藏 tab：深链（Git「去设置」、命令面板「已隐藏，点击显示」）
-	 * 指向隐藏 tab 时不阻断也不改持久化，只让它在侧栏临时出现；弹窗关闭即失效。
-	 */
+	/** 设置页内临时显示的隐藏 tab（深链或搜索找回）；关闭弹窗后失效。 */
 	const [revealedTabs, setRevealedTabs] = useState<ReadonlySet<SettingsTabId>>(() => new Set());
 	const persistTab = useCallback((tab: SettingsTabId) => {
 		try {
@@ -387,13 +408,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 		[applyDraft, resolveLiteToggle],
 	);
 
-	/**
-	 * 把 WSL 相关字段的草稿差异先落盘（检测环境前必须调用）。
-	 * 主进程 piCheck 读的是持久化设置；用户刚在草稿里切了 WSL 来源/发行版/用户名还没点
-	 * 「保存」时，主进程会拿旧配置执行——wslEnabled=false 时 Linux 路径被当 Windows 文件
-	 * 启动必然 ENOENT，表现为「校验失败：无法运行 pi CLI」。
-	 * 只提交这几个字段并推进对应基准，其余草稿字段的脏标记保持原样。
-	 */
+	/** 仅提交并推进 WSL 相关脏字段基准，供环境检测前同步持久化。 */
 	const commitWslDraftFields = useCallback(
 		async (extra?: Partial<AppSettings>): Promise<boolean> => {
 			const wslKeys = ["wslEnabled", "wslDistro", "wslUser"] as const;
@@ -602,31 +617,12 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const { gitModels, report: gitModelsReport, refreshing: gitModelsRefreshing, reload: reloadGitModels, gitModelPickerOpen, openPicker: openGitModelPicker, closePicker: closeGitModelPicker } = useGitModels();
 
 	/** 选择提交信息模型：写入草稿并关闭选择器 */
-	const handlePickGitModel = useCallback(
-		(model: AvailableModel) => {
-			updateDraft({
-				gitCommitMessageProvider: model.provider,
-				gitCommitMessageModel: model.id,
-			});
-			closeGitModelPicker();
-		},
-		[updateDraft, closeGitModelPicker],
-	);
+	const handlePickGitModel = useCallback((model: AvailableModel) => pickGitCommitModel(model, updateDraft, closeGitModelPicker), [updateDraft, closeGitModelPicker]);
 
-	/** 收藏/取消收藏提交信息模型 */
-	const handleToggleGitModelFavorite = useCallback(
-		(provider: string, modelId: string) => {
-			const key = `${provider}/${modelId}`;
-			const favorites = draftSettings.favoriteModels ?? [];
-			updateDraft({
-				favoriteModels: favorites.includes(key) ? favorites.filter((item) => item !== key) : [...favorites, key],
-			});
-		},
-		[draftSettings.favoriteModels, updateDraft],
-	);
+	/** 收藏/取消收藏设置页模型（Git 摘要、技能沉淀共用，落盘到 settings.favoriteModels） */
+	const handleToggleModelFavorite = useCallback((provider: string, modelId: string) => toggleFavoriteModel(provider, modelId, draftSettings.favoriteModels, updateDraft), [draftSettings.favoriteModels, updateDraft]);
 
-	// 侧栏条目 = 布局模块定义的顺序/分组边界，经隐藏模块过滤（按草稿，开关即预览），再拼上面的图标文案元数据。
-	// 「连接」tab 同时装手机配对和远端电脑。远端通道不可用时仍保留入口，页面内部隐藏电脑区。
+	// 侧栏条目经隐藏模块过滤后拼上元数据；远端不可用时仍保留「连接」供手机配对。
 	const remoteAvailable = useRemoteFeatureAvailable();
 	const settingsLayout = useMemo(() => applyRemoteGateToSettingsLayout(SETTINGS_TAB_LAYOUT, remoteAvailable), [remoteAvailable]);
 	const hiddenModules = draftSettings.hiddenModules ?? NO_HIDDEN_MODULES;
@@ -648,14 +644,9 @@ function SettingsModalContent(props: SettingsModalProps) {
 		showNotice(t("settings.modules.revealedNotice", { tab: t(SETTINGS_TAB_LABEL_KEYS[activeTab]) }), undefined, "info");
 	}, [activeTab, hiddenModules, revealedTabs]);
 
-	// 设置搜索能搜到全部 tab 与设置项（含已隐藏模块的 tab）：条目现算不记忆——131 条、每条两次 t() 查表，
-	// 相比给 useMemo 挂语言依赖的出错风险（locale 可能在渲染后才加载完）不如直接重建。
-	// 通道拿掉的「连接」tab 同样不进搜索结果：否则搜「ssh」会命中一个打不开的页。
+	// 设置搜索条目按最新 locale 现算（包含已隐藏 tab）。
 	const settingsSearchEntries = buildSettingsSearchEntries(t);
-	// 搜索词提升到页面壳持有（而不是搜索组件内部）：Esc 要先清搜索、再按一次才关页面——
-	// 结果替换内容区时直接关闭会误触未保存确认流。
-	// 页面里没有 DialogContent 接手 Esc，改由窗口监听：搜索中先清搜索词，再按一次才走关闭（带未保存确认）。
-	// 只由当前呈现的页面响应；Radix 弹层（选择器/下拉/确认框）在 document 捕获阶段已 preventDefault，这里跳过。
+	// Esc 先清搜索词，再按一次触发关闭确认；只由当前呈现的页面响应。
 	useEffect(() => {
 		if (!props.active) return;
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -670,9 +661,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [handleClose, pane, props.active, settingsSearchQuery]);
-	// 选中搜索结果：切到设置分区（可能在配置管理分区里搜的）→ 切 tab → 交 settingsFocusAtom 滚到锚点。
-	// 显式 setActiveTab 是必要的：仅靠 atom 时 useSettingsFocus 会走「tab 不一致→只切不滚」分支，
-	// 我们先把 tab 对上，让它的下一次 effect 直接去定位锚点。
+	// 选中搜索结果：先切分区与 tab，再交 settingsFocusAtom 滚动高亮锚点。
 	const handleSettingsSearchPick = useCallback(
 		(entry: SettingsSearchEntry<SettingsTabId, SettingsSectionId>) => {
 			if (pane !== "settings") {
@@ -695,8 +684,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 				<span className="settings-tab-icon">{tab.icon}</span>
 				<strong>{tab.label}</strong>
-				{/* 右侧状态点：更新亮点（仅 dev tab，app/pi/模型目录任一有更新）+ 未保存黄点。
-			两者可并存；均为装饰（aria-hidden），语义由 tab 内卡片文案承担。 */}
+				{/* 更新亮点与未保存黄点（装饰） */}
 				<div className="ml-auto flex items-center gap-1">
 					{tab.id === "dev" && hasPendingUpdate ? <span className="size-1.5 rounded-full bg-[var(--color-accent)]" aria-hidden="true" /> : null}
 					{dirtyTabIds.has(tab.id as SettingsUnsavedTabId) ? <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" /> : null}
@@ -708,33 +696,20 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const hasDirtyChanges = dirtyFields.size > 0;
 	// 视觉桥/生图草稿有未保存改动时，头部保存/取消按钮同样点亮（与全局设置脏标记合并判定）
 	const hasAnyDirtyChanges = hasDirtyChanges || visionDraft.dirty || imageGenDirty || videoGenDirty || acpDirty;
-	// 关闭确认：列出全部变更项（不再只点第一条），多项按设置页 tab/字段顺序逐条展示。
-	const unsavedSummary = useMemo(
-		() =>
-			summarizeSettingsUnsavedChanges({
-				dirtyFields,
-				visionDirty: visionDraft.dirty,
-				imageGenDirty,
-				videoGenDirty,
-				acpDirty,
-			}),
-		[dirtyFields, visionDraft.dirty, imageGenDirty, videoGenDirty, acpDirty],
-	);
+	const unsavedSummary = useMemo(() => summarizeSettingsUnsavedChanges({ dirtyFields, visionDirty: visionDraft.dirty, imageGenDirty, videoGenDirty, acpDirty }), [dirtyFields, visionDraft.dirty, imageGenDirty, videoGenDirty, acpDirty]);
 	const unsavedCloseMessage = useMemo(() => formatSettingsUnsavedMessage(unsavedSummary, t), [unsavedSummary]);
 	// 关闭确认清单 = 系统设置 + 配置管理两区未保存项合并（配置项由 ConfigPane 上报）
 	const mergedUnsavedItems = useMemo(() => [...(unsavedSummary?.items ?? []), ...configPaneState.unsaved.items], [unsavedSummary, configPaneState.unsaved]);
 	const mergedUnsavedCount = (unsavedSummary?.totalCount ?? 0) + configPaneState.unsaved.totalCount;
 
 	return (
-		/* 页面壳（占会话列整列，不再浮动在 80vw×80vh 的弹框里）：失活只 hidden 保挂载，
-		   所以草稿与滚动位置不随切 Tab 丢失；关闭 Tab 才卸载，由 closeRequestRef 走未保存确认 */
+		/* 页面壳：失活只 hidden 保挂载，关闭 Tab 经 closeRequestRef 走未保存确认。 */
 		<div ref={pageRef} tabIndex={-1} className="settings-modal flex min-h-0 flex-1 flex-col outline-none">
 			<header className="flex shrink-0 flex-row items-center justify-between border-b border-border/40 px-4 py-3">
 				<h2 className="text-base font-semibold leading-none">{t("settings.title")}</h2>
 				<div className="flex items-center gap-2">
 					{isConfigPane ? (
-						/* 配置管理分区：按钮与独立 ConfigModal 标题栏同源（ConfigPane ref 委托同一个 handler），
-						   黄点/禁用态由配置页内部脏集合与保存状态上报 */
+						/* 配置管理分区：复用 ConfigPane ref handler 与上报状态 */
 						<>
 							<Button variant="default" size="sm" onClick={() => void configPaneRef.current?.saveCurrent()} disabled={configPaneState.saving} title={configPaneState.hasDirty ? t("config.dirtyTooltip") : undefined}>
 								{configPaneState.hasDirty && <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />}
@@ -868,6 +843,23 @@ function SettingsModalContent(props: SettingsModalProps) {
 									</Suspense>
 								</TabsContent>
 							)}
+							{activeTab === "skillsediment" && (
+								<TabsContent value="skillsediment" className="settings-panel min-w-0">
+									<Suspense fallback={<SettingsTabLoading />}>
+										<SkillSedimentTab
+											draft={draftSettings}
+											updateDraft={updateDraft}
+											isDirty={isDirty}
+											models={gitModels}
+											modelsReport={gitModelsReport}
+											modelsRefreshing={gitModelsRefreshing}
+											onRefreshModels={() => reloadGitModels(true)}
+											onToggleModelFavorite={handleToggleModelFavorite}
+											{...{ projects: props.projects, onSetProjectSkillSedimentAuto: props.onSetProjectSkillSedimentAuto, savedGlobalDefault: props.settings.skillSediment?.autoProposeEnabled === true }}
+										/>
+									</Suspense>
+								</TabsContent>
+							)}
 
 							{/* ── 快捷键管理 tab（全局快捷键自定义，见 shared/shortcuts.ts 注册表） ── */}
 							{activeTab === "shortcuts" && (
@@ -877,7 +869,6 @@ function SettingsModalContent(props: SettingsModalProps) {
 									</Suspense>
 								</TabsContent>
 							)}
-
 							{/* ── 外观设置 tab ── */}
 							{activeTab === "appearance" && (
 								<TabsContent value="appearance" className="settings-panel min-w-0">
@@ -886,7 +877,6 @@ function SettingsModalContent(props: SettingsModalProps) {
 									</Suspense>
 								</TabsContent>
 							)}
-
 							{/* ── 终端设置 tab ── */}
 							{activeTab === "terminal" && (
 								<TabsContent value="terminal" className="settings-panel min-w-0">
@@ -938,7 +928,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 											onOpenGitModelPicker={openGitModelPicker}
 											onCloseGitModelPicker={closeGitModelPicker}
 											onPickGitModel={handlePickGitModel}
-											onToggleGitModelFavorite={handleToggleGitModelFavorite}
+											onToggleGitModelFavorite={handleToggleModelFavorite}
 										/>
 									</Suspense>
 								</TabsContent>

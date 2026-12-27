@@ -189,8 +189,8 @@ test("parseProviderConfigInput accepts google and rejects invalid shapes", () =>
 	assert.throws(() => parseProviderConfigInput({ provider: "unknown", config: {} }), /Unknown cloud provider/);
 });
 
-test("factory creates the Google Drive adapter for provider google", () => {
-	const storage = createCloudSyncObjectStorage("google", BASE_CONFIG);
+test("factory creates the Google Drive adapter for provider google", async () => {
+	const storage = await createCloudSyncObjectStorage("google", BASE_CONFIG);
 	assert.ok(storage instanceof GoogleDriveObjectStorage);
 	assert.equal(storage.providerId, "google");
 });

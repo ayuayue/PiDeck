@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, Check, Download, ExternalLink, Globe } from "lucide-react";
 import type { PromptStoreItem, PromptStoreSearchResult, PiPromptTemplateSummary, PiPromptTemplateListResult } from "../../../shared/types";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { useConfigEditor } from "./useConfigEditorApi";
 import type { PiDesktopApi } from "../../../preload";
 import { YaoPromptTab } from "./YaoPromptTab";
@@ -94,7 +95,7 @@ export function PromptStoreTab(props: {
 	);
 
 	const handleKeyDown = (e: React.KeyboardEvent) => {
-		if (e.key === "Enter") {
+		if (e.key === "Enter" && !isComposingImeEvent(e)) {
 			void handleSearch(query);
 		}
 	};

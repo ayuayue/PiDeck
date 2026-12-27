@@ -3,6 +3,7 @@ import { Button } from "../components/ui-shadcn/button";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Download, ArrowLeft, Check, AlertCircle, X, Trash2, BadgeCheck } from "lucide-react";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { StoreSearchBar } from "./StoreSearchBar";
 import { showNotice } from "../utils/notice";
 import { useConfigEditor } from "./useConfigEditorApi";
@@ -179,7 +180,7 @@ export function SkillHubStorePanel(props: { projectId?: string }) {
 	);
 
 	const handleKeyDown = (e: React.KeyboardEvent) => {
-		if (e.key === "Enter") void handleSearch(query);
+		if (e.key === "Enter" && !isComposingImeEvent(e)) void handleSearch(query);
 	};
 
 	const openDetail = useCallback(

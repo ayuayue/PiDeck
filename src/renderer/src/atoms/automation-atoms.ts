@@ -52,7 +52,7 @@ export const automationIsCreatingTaskAtom = atom<boolean>(false);
 export const automationTasksAtom = atom<AutomationTaskSummary[]>((get) => {
 	const snapshot = get(automationSnapshotAtom);
 	if (!snapshot) return [];
-	return [...snapshot.tasks].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+	return snapshot.tasks.toSorted((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
 });
 
 /**
@@ -61,7 +61,7 @@ export const automationTasksAtom = atom<AutomationTaskSummary[]>((get) => {
 export const automationRunsAtom = atom<AutomationRun[]>((get) => {
 	const snapshot = get(automationSnapshotAtom);
 	if (!snapshot) return [];
-	return [...snapshot.runs].sort((a, b) => b.queuedAt - a.queuedAt);
+	return snapshot.runs.toSorted((a, b) => b.queuedAt - a.queuedAt);
 });
 
 /**

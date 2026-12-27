@@ -18,6 +18,7 @@ import { ModuleVisibilitySection } from "./ModuleVisibilitySection";
 import { ChatLayoutSettings } from "./ChatLayoutSettings";
 import { ComposerFeaturesSection } from "./ComposerFeaturesSection";
 import { CustomThemeSection } from "./CustomThemeSection";
+import { FileIconThemeSettings } from "./FileIconThemeSettings";
 import { WallpaperEngineSection } from "./WallpaperEngineSection";
 import { Check, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -256,6 +257,10 @@ export const AppearanceTab = memo(function AppearanceTab(props: AppearanceTabPro
 			</SettingsSection>
 
 			{/* 字体 */}
+			<SettingsSection id="settings-section-file-icons" title={t("settings.fileIconSectionTitle")}>
+				<FileIconThemeSettings draft={draft} updateDraft={updateDraft} isDirty={isDirty} />
+			</SettingsSection>
+
 			<SettingsSection id="settings-section-appearance-fonts" title={t("settings.sectionFonts")}>
 				{/* 窗口缩放：与字号设置同分组，避免「字变大」两个入口分散在不同分组；
            提示文案说明其与字号档位的区别（缩放=整体，字号=仅文字）。 */}

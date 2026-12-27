@@ -1,11 +1,23 @@
 # 技能沉淀（Skill Sedimentation）功能设计方案
 
-> **Status: Active plan（2026-12-26 · Draft，待评审后按 Wave 实施）**
+> **Status: Implemented（2026-12-27 · Phase 1 `4a7793fe1`、Phase 2 `cc030497c`、Phase 3 `bdce80b6e`，含对抗审查后的修订）**
 >
 > 前置调研：[skill-sedimentation-research.md](skill-sedimentation-research.md)（Hermes Agent、Qwen Code AutoSkill、Autoharness、Alma、`pi-hermes-memory` 对比与取舍结论）。
-> 本稿按 `.pi/skills/pideck-feature-spec/SKILL.md` 规范编写，作为可执行的设计与契约冻结规格书；未获评审确认前不进入业务代码实现。
+> 原始分期设计供追溯，现行审批和恢复行为见下节。
 
 ---
+
+## 审查后的行为约定
+
+- 本地 pi 先应用分支、编辑、移除和压缩。大行流式解析保留父链，模型只接收有效消息；自动触发的增量使用当前分支累计工具数，排除已移除调用。空终态、匿名会话及无法解析的指定项目均停止分析。DSH 支持 `tool-call` 与历史格式。
+- 每次调用前核对运行代次、开关、会话身份和有效内容。自动摘要记录消息范围、来源摘要及更新目标的受管 ID 和版本。旧摘要缺来源或取材已失效时释放待审名额，不记用户拒绝。追加消息按原消息末端定位，旧消息被编辑时不得沿用原理由和引用。只有忽略自动提案才推进全局退避和同内容抑制。手动操作仍可绕过频控。
+- 记忆聚类的全局入口明确包含全部项目和设备的经验、失败记录。显式项目入口解析失败直接拒绝。模型选取更新目标必须命中实际展示的清单。理由、引用、草稿及附件保存前均扫描；附件整包校验，SSH 暂不接受附件。
+- 新建允许选择位置；原项目缺失时禁止批准。改名只同步模板标题。更新沿用目标文件和宿主签发的 `previewId`，复查正文、勾选附件和原先不存在的文件。冲突后刷新差异保留正文及勾选状态，要求重新确认覆盖。审批历史的 Markdown、名称与附件使用实际批准值。
+- 受管身份按主机、项目、根目录、文件名及内容版本核验。手写文件替换原路径后重新要求覆盖确认，身份不符不可归档。恢复前检查信任和跨根重名。仅在撤销刚刚失败的归档时容许保留原先的跨根重名，禁止覆盖新占用的目录。
+- 同一服务串行处理写入、移动和计数，最近 4000 个引用消息摘要用于去重。登记前核验发布内容，回滚只处理仍由本次写入的文件。临时恢复记录位于 `userData/skill-sediment/`。完整本机发布补登记；正文仍为原版本时，在核对当前路径、信任和版本后恢复中断的附件。跨盘移动先核对目录清单与文件内容，只清理核对通过的源文件。移动中断仅对账。外部修改、身份不明或无法安全恢复时保留凭据供核对。
+- 已确认的 SSH 结果独立于提案过期与列表裁剪。启动不连接远端；用户重试未确认操作时，只读核对同一目标，匹配则补登记，其他版本提示冲突，通信仍失败时禁止重复写入。兼容记录见 [数据迁移登记](data-migrations.md)。
+- 自动提案支持项目级三态覆盖：`ProjectMetadata.skillSedimentAuto`（缺省跟随全局默认，`true`/`false` 强制开/关；worktree 子项目未设置时先继承父项目覆盖）。项目关闭只阻止自动提案，手动入口仍可用；`liteMode` 与后端/位置能力闸门不变。项目右键菜单与「设置 → 技能沉淀」均提供覆盖入口，判定统一收口在 `SkillSedimentService.autoPolicy`（纯解析见 `resolveSkillSedimentAutoEnabled`）。
+- 回归入口为 `tests/skillSediment*.test.mjs`、`tests/projectSkillSedimentAuto.test.mjs`、`tests/piDeckMcpSkillSediment.test.mjs` 和 `e2e/skill-sediment.spec.ts`。本节优先于下方历史分期设计。
 
 ## 1. 目标、验收判据与非目标
 
@@ -15,20 +27,22 @@
 
 **Phase 1（MVP — 手动闭环 + 自动轻量提案 + 新建落盘）**
 
-- [ ] **默认安全零打扰**：`autoProposeEnabled` 默认 `false`；关闭时不发起任何后台补全请求、不写技能目录、不影响主会话。
-- [ ] **与记忆开关解耦**：即使用户关闭 `agentMemoryEnabled`，手动沉淀与自动提案（若开启）仍可独立工作。
-- [ ] **手动沉淀闭环**：在会话头部/命令面板点击「从本会话沉淀为 Skill」，无视阈值与冷却，依次完成 Stage 1 判别 → Stage 2 草稿合成，打开预览抽屉；用户确认后原子写入目标 `.agents/skills/<name>/SKILL.md`（或切换至 `.pi/skills` / `~/.pi/agent/skills`），写后通过重读校验并记入 provenance 注册表。
-- [ ] **自动提案闭环（opt-in）**：开启后，回合正常结束且满足工具调用阈值、增量水位、技能根未变动与冷却规则时，后台仅执行轻量 Stage 1 判别并写入待审提案（不直接生成全文、不写技能目录）；用户在设置 → 技能页的「提案收件箱」点「生成预览」时才按需执行 Stage 2。
-- [ ] **安全与回滚闸门**：模型输出及用户编辑后的文本在落盘前必过安全扫描（零宽/双向控制字符、提示注入话术、高置信度凭据/私钥）、slug 与长度校验、路径/符号链接逃逸检查；写入后重读/刷新失败必须自动回滚（删除新建目录或恢复旧文件）。
-- [ ] **跨后端发现与提醒节制**：可解析 `pi` / `dsh` / `acp` 本地已落盘单会话文件；支持同会话 dismiss 永久禁提 + 全局连续 dismiss 退避冷却 `[1, 3, 7, 14, 30]` 天（批准保存任意技能后清零）。
-- [ ] **结构与门禁全绿**：完成 IPC 五步闭环与 `piDeckApi` 门面同步；不新增第二条 pi↔PiDeck 通道；新增文件均 ≤ 400 行，存量封顶文件零净增长。
+- [x] **默认安全零打扰**：`autoProposeEnabled` 默认 `false`；关闭时不发起任何后台补全请求、不写技能目录、不影响主会话。
+- [x] **与记忆开关解耦**：即使用户关闭 `agentMemoryEnabled`，手动沉淀与自动提案（若开启）仍可独立工作。
+- [x] **手动沉淀闭环**：在会话头部/命令面板点击「从本会话沉淀为 Skill」，无视阈值与冷却，依次完成 Stage 1 判别 → Stage 2 草稿合成，打开预览抽屉；用户确认后原子写入目标 `.agents/skills/<name>/SKILL.md`（或切换至 `.pi/skills` / `~/.pi/agent/skills`），写后通过重读校验并记入 provenance 注册表。
+- [x] **自动提案闭环（opt-in）**：开启后，回合正常结束且满足工具调用阈值、增量水位、技能根未变动与冷却规则时，后台仅执行轻量 Stage 1 判别并写入待审提案（不直接生成全文、不写技能目录）；用户在**系统设置 → 技能沉淀**的「提案收件箱」点「生成预览」时才按需执行 Stage 2。
+- [x] **安全与回滚闸门**：模型输出及用户编辑后的文本在落盘前必过安全扫描（零宽/双向控制字符、提示注入话术、高置信度凭据/私钥）、slug 与长度校验、路径/符号链接逃逸检查；写入后重读/刷新失败必须自动回滚（删除新建目录或恢复旧文件）。
+- [x] **跨后端发现与提醒节制**：可解析 `pi` / `dsh` / `acp` 本地已落盘单会话文件；支持同会话 dismiss 永久禁提 + 全局连续 dismiss 退避冷却 `[1, 3, 7, 14, 30]` 天（批准保存任意技能后清零）。
+- [x] **结构与门禁全绿**：完成 IPC 五步闭环与 `piDeckApi` 门面同步；不新增第二条 pi↔PiDeck 通道；新增文件均 ≤ 400 行（`SkillSedimentService.ts` 软提示 438 行），存量封顶文件零净增长。
 
-**Phase 2（更新 Diff + 非阻塞时间线提示 + `references/`）**
+**Phase 2（更新 Diff + 非阻塞时间线提示 + `references/` + E2E）**
 
-- [ ] 支持对 provenance 注册表内已有自动技能执行 `update`：Stage 2 读取磁盘原文并产出 Unified Diff，落盘前校验 `expectedBaseHash`（CAS）。
-- [ ] 用户手写技能（不在注册表）默认不被自动更新；若手动指定更新需显式二次确认。
-- [ ] 会话时间线底部提供非阻塞提议微条（参考 `linked-sessions` 的 `own_initiative` 交互），支持「生成预览 / 忽略 / 关闭自动提示」。
-- [ ] 可选随技能写入 `references/` 补充文件（默认不生成证据文件，保持 `SKILL.md` 干净）。
+- [x] 支持对 provenance 注册表内已有自动技能执行 `update`：Stage 2 读取磁盘原文并产出 Unified Diff（复用 `CodeDiffView`），落盘前校验 `expectedBaseHash`（CAS）。
+- [x] 用户手写技能（不在注册表）默认不被自动更新；若手动指定更新需显式二次确认。
+- [x] 会话时间线底部提供非阻塞提议微条（`SessionSkillSedimentStrip`），支持「生成/查看预览 / 忽略 / 关闭自动提示」。
+- [x] 可选随技能写入 `references/` 补充文件（默认空；最多 4 个、单文件 ≤ 16 KiB / 400 行，纳入 `approvalHash` 绑定、安全扫描与原子回滚）。
+- [x] 系统设置 → 技能沉淀页提供专用分析模型选择器与提案收件箱。
+- [x] 补充 Playwright E2E 回归（`e2e/skill-sediment.spec.ts`）。
 
 ### 1.2 明确不做（Non-goals）
 
@@ -92,7 +106,7 @@
 
 **自动触发的 5 道零成本本地闸门（全部通过才调 Stage 1 模型，0 token 预筛）**：
 
-1. **开关与模式**：`settings.skillSediment.autoProposeEnabled === true`（默认 `false`）且 `!settings.liteMode`；会话属于受支持的后端与位置（见 §3）。
+1. **开关与模式**：全局默认 `settings.skillSediment.autoProposeEnabled`（默认 `false`）叠加项目覆盖（`resolveSkillSedimentAutoEnabled`：项目 > worktree 父项目 > 全局），生效为开启且 `!settings.liteMode`；会话属于受支持的后端与位置（见 §3）。
 2. **正常收口 + 复杂度阈值**：
    - 最后一条 assistant 回合正常结束（`stopReason === "stop"`，非中断/失败/截断/空响应）；
    - 会话累计工具调用数 `totalToolCalls >= minToolCalls`（默认 **`8`**，可配置范围 `3–50`）；
@@ -333,11 +347,11 @@
     ```
 - **Wave 4 — Phase 2 演进**
   - 更新已有受管技能（Stage 2 喂旧文 + Unified Diff + `expectedBaseHash` CAS）；非阻塞时间线提议微条（参考 `linked-sessions`）；可选 `references/` 写入。
-- **远景 Phase 3（不在本次实施范围内）**
-  - 远端 SSH 项目接入既有 SSH helper `resources.*` 固定域契约；
-  - 打通 `agent-memory`（聚类高频 `failures.md` / `project/MEMORY.md` 升级为技能提案）；
-  - 评估可选 `pi` 扩展 `skill_manage` 前台工具（写入仍须经宿主同一校验与审批闸门）；
-  - 受管技能使用追踪与「只归档不删除」治理。
+- **Phase 3（已实现）**
+  - [x] 远端 SSH 项目（`pi`）接入既有冻结 `resources.*` 域与 `RemoteSessionHistoryReader`（零 SSH helper 脚本改动）；
+  - [x] 打通 `agent-memory`（聚类 `failures.md` / `MEMORY.md` 升维生成待审技能提案）；
+  - [x] PiDeck MCP 服务新增默认关闭的 `allowSkillSedimentPropose` 开关，暴露只读元数据 `skill_sediment_list` 与仅入队列 `skill_sediment_propose`；
+  - [x] 受管技能被动引用计数与「仅归档不删除 / 可恢复」治理（`skillArchive.ts`）。
 
 ### 9.2 测试纪律与收尾
 

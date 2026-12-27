@@ -28,33 +28,40 @@ function seedCache(store, entries) {
 	);
 }
 
-test("空闲回收：只淘汰久未写入且无活跃信号的条目，草稿保留", () => {
+test("空闲回收：只淘汰久未写入且无活跃信号的条目（含不可见无运行时的旧 Tab），草稿保留", () => {
 	const store = createStore();
 	seedCache(store, [
 		["stale", NOW - IDLE_MS * 4],
 		["fresh", NOW - 1_000],
-		["open-tab", NOW - IDLE_MS * 4],
+		["idle-bg-tab", NOW - IDLE_MS * 4],
+		["live-bg-tab", NOW - IDLE_MS * 4],
+		["nosession-tab", NOW - IDLE_MS * 4],
+		["visible-split", NOW - IDLE_MS * 4],
 		["focused", NOW - IDLE_MS * 4],
 		["bound-agent", NOW - IDLE_MS * 4],
 		["starting-no-agent", NOW - IDLE_MS * 4],
 		["detached", NOW - IDLE_MS * 4],
 	]);
-	store.set(atoms.sessionTabIdsAtom, ["open-tab"]);
+	store.set(atoms.sessionTabIdsAtom, ["idle-bg-tab", "live-bg-tab", "nosession-tab", "visible-split"]);
+	store.set(atoms.sessionRecordsAtom, {
+		"nosession-tab": { id: "nosession-tab", noSession: true },
+	});
 	store.set(atoms.currentSessionIdAtom, "focused");
 	store.set(atoms.sessionRuntimeByIdAtom, {
+		"live-bg-tab": { runtimeGeneration: 1, status: "idle", updatedAt: NOW, agentId: "agent-live" },
 		"bound-agent": { runtimeGeneration: 2, status: "running", updatedAt: NOW, agentId: "agent-1" },
 		"starting-no-agent": { runtimeGeneration: 1, status: "starting", updatedAt: NOW },
 		detached: { runtimeGeneration: 1, status: "detached", updatedAt: NOW },
 	});
 	store.set(atoms.sessionDraftByIdAtom, { stale: "还没发出去的一句话" });
 
-	assert.equal(store.set(atoms.reclaimIdleSessionStateAtom, { now: NOW, idleMs: IDLE_MS }), 2);
-	assert.deepEqual(Object.keys(store.get(atoms.sessionMessagesCacheAtom)).sort(), ["bound-agent", "focused", "fresh", "open-tab", "starting-no-agent"]);
-	assert.deepEqual(store.get(atoms.sessionMessageLruAtom), ["fresh", "open-tab", "focused", "bound-agent", "starting-no-agent"]);
+	assert.equal(store.set(atoms.reclaimIdleSessionStateAtom, { now: NOW, idleMs: IDLE_MS, visibleSessionIds: new Set(["visible-split"]) }), 3);
+	assert.deepEqual(Object.keys(store.get(atoms.sessionMessagesCacheAtom)).sort(), ["bound-agent", "focused", "fresh", "live-bg-tab", "nosession-tab", "starting-no-agent", "visible-split"]);
+	assert.deepEqual(store.get(atoms.sessionMessageLruAtom), ["fresh", "live-bg-tab", "nosession-tab", "visible-split", "focused", "bound-agent", "starting-no-agent"]);
 	assert.equal(store.get(atoms.sessionDraftByIdAtom).stale, "还没发出去的一句话", "草稿不归消息缓存管，必须原样保留");
 	// 第二轮没有可回收项：返回 0，且不重建 atom 值（订阅者不会被无谓唤醒）
 	const cacheRef = store.get(atoms.sessionMessagesCacheAtom);
-	assert.equal(store.set(atoms.reclaimIdleSessionStateAtom, { now: NOW, idleMs: IDLE_MS }), 0);
+	assert.equal(store.set(atoms.reclaimIdleSessionStateAtom, { now: NOW, idleMs: IDLE_MS, visibleSessionIds: new Set(["visible-split"]) }), 0);
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom), cacheRef);
 });
 

@@ -244,7 +244,7 @@ export function mergeSyncIndexes(base: PiDeckSyncIndexV1 | null, local: PiDeckSy
 		const baseMeta = baseProject?.metadata ?? {};
 		// 固定字段集合逐项三方比较；值类型由 Project.metadata 定义保证。
 		const mergedMeta: Record<string, unknown> = {};
-		for (const field of ["pinned", "sortOrder", "worktreeEnabled", "worktreeParentId"] as const) {
+		for (const field of ["pinned", "sortOrder", "worktreeEnabled", "worktreeParentId", "skillSedimentAuto"] as const) {
 			const lv = localMeta[field];
 			const rv = remoteMeta[field];
 			const bv = baseMeta[field];

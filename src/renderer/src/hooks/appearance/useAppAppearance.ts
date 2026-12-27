@@ -325,6 +325,8 @@ export function useAppAppearance({ settings, systemLanguage, settingsLoaded }: {
 		settings.accent,
 		settings.themeStyle,
 		settings.themePalette,
+		settings.fileIconTheme,
+		settings.fileIconSize,
 		settings.customTheme,
 		settings.customThemeOverrides,
 		settings.backgroundImage,

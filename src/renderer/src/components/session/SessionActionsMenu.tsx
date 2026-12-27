@@ -1,4 +1,4 @@
-import { Check, CircleStop, Copy, FileDown, FileText, Fingerprint, Globe, Link2, ListRestart, PanelRight, Pencil, Play, RefreshCcw, RotateCw, X } from "lucide-react";
+import { Check, CircleStop, Copy, FileDown, FileText, Fingerprint, Globe, Link2, ListRestart, PanelRight, Pencil, Play, RefreshCcw, RotateCw, Sparkles, X } from "lucide-react";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
@@ -167,6 +167,14 @@ export function SessionMenuItems(props: { runControl?: SessionMenuRunControl; me
 							<span className="inline-flex items-center gap-2">
 								<FileDown className="size-3.5" aria-hidden="true" />
 								{t("menu.exportHtml")}
+							</span>
+						</DropdownMenuItem>
+					) : null}
+					{sessionActions.onSedimentSkill ? (
+						<DropdownMenuItem onSelect={sessionActions.onSedimentSkill}>
+							<span className="inline-flex items-center gap-2">
+								<Sparkles className="size-3.5" aria-hidden="true" />
+								{t("menu.sedimentSkill")}
 							</span>
 						</DropdownMenuItem>
 					) : null}

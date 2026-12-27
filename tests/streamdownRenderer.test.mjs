@@ -8,7 +8,7 @@ import test from "node:test";
 // 代码块不再包 details 折叠（Chrome 中文会露出默认「详情」disclosure）。
 // 锚点：mermaid/math 由 @streamdown/* 插件接管；a 仍走 MarkdownLink
 // （file:// 打开 + 系统浏览器）；Tailwind 已扫描 streamdown 类名保证控件样式完整。
-const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 const surface = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
 const link = readFileSync("src/renderer/src/components/session/MarkdownLink.tsx", "utf8");
 const linkCore = readFileSync("src/renderer/src/components/session/MarkdownLinkCore.ts", "utf8");
@@ -19,7 +19,7 @@ const surfacesCss = readFileSync("src/renderer/src/styles/surfaces.css", "utf8")
 
 test("streamdown pipeline delegates to official plugins (code/mermaid/math) and keeps link override", () => {
 	// 官方插件接管：代码高亮、mermaid、数学
-	assert.match(stream, /import \{ code, createCodePlugin \} from "@streamdown\/code"/);
+	assert.match(stream, /import \{ boundedCodePlugin, createBoundedCodePlugin \} from "\.\/markdown\/boundedCodePlugin"/);
 	assert.match(stream, /import \{ mermaid \} from "@streamdown\/mermaid"/);
 	assert.match(stream, /import \{ createMathPlugin \} from "@streamdown\/math"/);
 	// 数学插件开启单美元行内公式（singleDollarTextMath: true）：
@@ -34,8 +34,8 @@ test("streamdown pipeline delegates to official plugins (code/mermaid/math) and 
 	// 旧 p 层拦截只能覆盖“单一行内公式独占一段”，已删除（2026-08 通用化）
 	assert.match(stream, /<FormulaCopyLayer \/>/);
 	assert.doesNotMatch(stream, /MathBlockParagraph/);
-	// 非 light 分支注册 code 插件；light（更新日志等轻场景）保持无高亮
-	assert.match(stream, /\bcode,\n/);
+	// 非 light 分支注册 boundedCodePlugin；light（更新日志等轻场景）保持无高亮
+	assert.match(stream, /\bboundedCodePlugin,\n/);
 	// 不再用 details 折叠代码块（会露出浏览器默认「详情」）；行号沿用 streamdown 默认开启
 	assert.doesNotMatch(stream, /collapseCodeBlocks/);
 	assert.doesNotMatch(stream, /lineNumbers=\{false\}/);
@@ -181,13 +181,18 @@ test("markdown-bearing static scenes share the Streamdown engine", () => {
 	const updateCard = readFileSync("src/renderer/src/components/app/settings/AppUpdateCard.tsx", "utf8");
 	assert.doesNotMatch(updateCard, /(?:ReactMarkdown|MarkdownStream)/);
 	assert.match(updateCard, /<Progress/);
-	// 静态场景保留各自插件（草稿本的高亮 mark 与 GFM task list 覆盖）
-	assert.match(scratchPad, /rehypeHighlightMark/);
-	assert.match(scratchPad, /remarkBreaks/);
+	// 静态场景通过 preset 复用 lazy chunk 内的插件集合（草稿本的高亮 mark/breaks 与文件预览的 sanitize+katex）
+	const presets = readFileSync("src/renderer/src/components/session/markdown/markdownPresets.ts", "utf8");
+	assert.match(diffViewer, /preset="file-preview"/);
+	assert.match(scratchPad, /preset="scratch-pad"/);
+	assert.match(presets, /rehypeHighlightMark/);
+	assert.match(presets, /remarkBreaks/);
+	assert.match(presets, /UNTRUSTED_MARKDOWN_REHYPE_PLUGINS/);
+	assert.match(presets, /rehypeKatex/);
 });
 
 test("streaming overlong guard: plain-text fallback above STREAM_LIGHT_MAX_CHARS", () => {
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	const policy = readFileSync("src/renderer/src/components/session/markdownStreamPolicy.ts", "utf8");
 	// 阈值常量迁到纯策略模块（行为单测见 markdownStreamPolicy.test.mjs），MarkdownStream 兼容再导出
 	assert.match(policy, /export const STREAM_LIGHT_MAX_CHARS = 40_000/);
@@ -227,7 +232,7 @@ test("streaming overlong guard: plain-text fallback above STREAM_LIGHT_MAX_CHARS
 });
 
 test("settle full render is deferred to idle (no long task during interaction)", () => {
-	const stream = readFileSync("src/renderer/src/components/session/MarkdownStream.tsx", "utf8");
+	const stream = readFileSync("src/renderer/src/components/session/MarkdownStreamImpl.tsx", "utf8");
 	// settle 全量渲染（元素树+高亮，实测 70-100ms 长任务）必须延迟到浏览器空闲，
 	// 避免在用户滚动/交互期间卡帧造成滚动跳动
 	assert.match(stream, /wasStreamingRef = useRef\(false\)/);

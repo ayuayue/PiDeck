@@ -282,12 +282,12 @@ export default function piDeckGoalModeExtension(pi: ExtensionAPI): void {
 
 	pi.on("context", async (event) => {
 		if (state.enabled && state.phase === "active") return;
-		return {
-			messages: event.messages.filter((message) => {
-				const typed = message as AgentMessage & { customType?: string };
-				return String(typed.customType ?? "") !== GOAL_CONTEXT_TYPE;
-			}),
-		};
+		const messages = event.messages.filter((message) => {
+			const typed = message as AgentMessage & { customType?: string };
+			return String(typed.customType ?? "") !== GOAL_CONTEXT_TYPE;
+		});
+		// 没有剥离旧目标提示时不返回新数组：避免无谓复制上下文并让 pi 保持原引用（与 todo 扩展一致）。
+		return messages.length !== event.messages.length ? { messages } : undefined;
 	});
 
 	pi.on("agent_end", async (event, ctx) => {

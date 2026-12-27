@@ -100,6 +100,7 @@
 | 应用安装/加密/浏览器存储身份 | [appBrand.ts](../src/main/utils/appBrand.ts) 保留 Electron 初始化时的历史名；bundle ID、AUMID 和历史 `pi-desktop:*` localStorage key 保持兼容 | 名称统一不等于身份更换；必须证明确有安全转换路径，不能全局字符串替换 |
 | 模型 API 历史别名 | [ConfigManager.ts](../src/main/config/ConfigManager.ts) 保存时把 `anthropic`、`openai-chat-completions` 转成官方名，未知 API ID 保留 | 用户仍可导入旧配置；移除前明确支持的配置格式，不能用网络探测兜底改写保存值 |
 | DSH 凭据旧扁平布局 / v1 `refs` 布局 | [dshCredentials.ts](../src/main/dsh/dshCredentials.ts) 先读 refs、再兼容扁平值；供应商复制沿用官方写格式 | 核实旧布局使用范围及转换成功证据；读兼容本身不证明磁盘已完成格式改写 |
+| 技能沉淀的来源与写入恢复 | [sedimentStore.ts](../src/main/skillSediment/sedimentStore.ts) 保持 v1 格式。缺来源凭据的旧摘要读取时失效，旧完整草稿打开时补基线。[sedimentJournal.ts](../src/main/skillSediment/sedimentJournal.ts) 兼容旧版单条远端登记，保留已有身份及使用记录。新增 local-registration.json、remote-registration.json 和 archive-move.json 仅在操作期间或恢复待处理时存在 | 复跑 tests/skillSedimentAdversarial.test.mjs 的中断、过期、旧记录和重试场景。若仍有未决记录，应先在新版本完成核对，旧版本无法识别多条恢复记录 |
 | 技能重命名后的禁用列表同步 | [SkillManager.ts](../src/main/skills/SkillManager.ts)、[ProjectResourceManager.ts](../src/main/projects/ProjectResourceManager.ts) 在用户重命名时替换旧 name | 属资源操作的数据维护；不能用启动迁移记录跳过后续重命名 |
 
 ## 待回顾处理的事项

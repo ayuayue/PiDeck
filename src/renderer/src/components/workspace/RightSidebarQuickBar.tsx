@@ -1,5 +1,5 @@
 import { useAtomValue, useSetAtom } from "jotai";
-import { Activity, FolderOpen, GitBranch, Globe, History, LayoutDashboard, ListTree, MoreHorizontal, Pencil, Rocket } from "lucide-react";
+import { Activity, CircleGauge, FolderOpen, GitBranch, Globe, History, ListTree, MoreHorizontal, Pencil, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
 import { rightSidebarQuickBarPrefsAtom, setQuickBarVisibleAtom, toggleQuickBarPanelAtom } from "../../atoms/right-sidebar-atoms";
 import { t } from "../../i18n";
@@ -21,7 +21,7 @@ function quickBarMeta(panel: QuickBarPanelId): { label: string; icon: ReactNode 
 		case "scratchPad":
 			return { label: t("scratchPad.title"), icon: <Pencil size={14} aria-hidden="true" /> };
 		case "overview":
-			return { label: t("drawer.overview"), icon: <LayoutDashboard size={14} aria-hidden="true" /> };
+			return { label: t("drawer.overview"), icon: <CircleGauge size={14} aria-hidden="true" /> };
 		case "trajectory":
 			return { label: t("session.view.trajectory"), icon: <Activity size={14} aria-hidden="true" /> };
 		case "branchTree":

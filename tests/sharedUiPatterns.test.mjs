@@ -1,7 +1,7 @@
 import { sessionTimelineControllerSource } from "./helpers/sessionTimelineControllerSources.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { configModalSource } from "./helpers/configModalSources.mjs";
@@ -101,4 +101,41 @@ test("z-layer 语义 token：不再新增 9999 旁路（Wave 2 §5）", () => {
 	const popoverMorph = read("components/motion/popover-morph.tsx");
 	assert.doesNotMatch(popoverMorph, /z-\[9999\]/, "popover-morph 须用 --z-drawer");
 	assert.match(popoverMorph, /z-\[var\(--z-drawer\)\]/, "popover-morph 用语义 token");
+});
+
+function walkRendererFiles(dir, prefix = "") {
+	const results = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+		if (entry.isDirectory()) results.push(...walkRendererFiles(join(dir, entry.name), rel));
+		else if (/\.(ts|tsx|css)$/.test(entry.name)) results.push(rel);
+	}
+	return results;
+}
+
+test("回归：--drawer-width 是右抽屉运行时宽度（关闭时为 0px、portal 外 IACVT），禁止被其他组件当静态尺寸 token 借用", () => {
+	const allowed = new Set(["styles/foundation.css", "components/app/AppShell.tsx", "styles/surfaces.css"]);
+	const offenders = [];
+	for (const rel of walkRendererFiles(rendererRoot)) {
+		if (allowed.has(rel)) continue;
+		const content = read(rel);
+		if (/var\(--drawer-width\)/.test(content)) offenders.push(rel);
+	}
+	assert.deepEqual(offenders, [], `禁止在普通组件/浮层中借用 var(--drawer-width)：${offenders.join(", ")}`);
+	// surfaces.css 中只允许 .outline-hover 用来做右缘抽屉避让，不得在弹窗/内容区借用
+	const surfacesRefs = read("styles/surfaces.css").match(/var\(--drawer-width\)/g) ?? [];
+	assert.equal(surfacesRefs.length, 1, "surfaces.css 仅允许 .outline-hover 一处引用 var(--drawer-width)");
+	// 定时任务空态不使用固定 h-64（与 AsyncEmptyBlock 的 py-16 叠加会在多行文案下裁切顶部）
+	assert.doesNotMatch(read("components/automation/AutomationTaskList.tsx"), /<AsyncEmptyBlock[\s\S]*?className="[^"]*(?<![\w-])h-64(?![\w-])/);
+});
+
+test("回归：Calendar 使用 Tailwind v4 变量简写并保留默认 root 类名（日期弹层不再塌缩）", () => {
+	const calendar = read("components/ui-shadcn/calendar.tsx");
+	// v3 的 `h-[--cell-size]` 在 v4 会输出非法声明 `height:--cell-size` 被浏览器丢弃；必须写 `(--cell-size)`。
+	assert.doesNotMatch(calendar, /\[--cell-size\]/, "不得使用 Tailwind v3 方括号变量简写 [--cell-size]");
+	for (const util of ["h-(--cell-size)", "w-(--cell-size)", "px-(--cell-size)", "min-w-(--cell-size)", "size-(--cell-size)"]) {
+		assert.ok(calendar.includes(util), `Calendar 需使用 v4 变量简写 ${util}`);
+	}
+	// 调用方传 `classNames={{ root: "w-full" }}` 固定弹层宽度时，不能把默认的 rdp-root / w-fit 覆盖丢掉。
+	assert.match(calendar, /root:\s*cn\("w-fit",\s*defaultClassNames\.root,\s*classNames\?\.root\)/, "Calendar 需合并调用方 root classNames");
 });

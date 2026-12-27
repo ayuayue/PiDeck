@@ -407,7 +407,8 @@ export const sessionsApi = {
 				}>
 			>,
 		/** 会话内原地树回退到目标用户消息之前（pi 内部扩展 navigateTree，不换 sessionId）。 */
-		treeRewindRuntimeSession: (target: SessionRuntimeTarget, entryId: string) => ipcRenderer.invoke(ipcChannels.sessionsRuntimeTreeRewind, target, entryId) as Promise<SessionCommandResult<{ cancelled?: boolean; leafId?: string | null }>>,
+		treeRewindRuntimeSession: (target: SessionRuntimeTarget, entryId: string, options?: { stopIfRunning?: boolean }) => ipcRenderer.invoke(ipcChannels.sessionsRuntimeTreeRewind, target, entryId, options) as Promise<SessionCommandResult<{ cancelled?: boolean; leafId?: string | null }>>,
+		forkIndependentRuntimeSession: (input: { projectId: string; sourceSessionId: string; nextUser?: { entryId?: string; text: string } }) => ipcRenderer.invoke(ipcChannels.sessionsRuntimeForkIndependent, input) as Promise<SessionCommandResult<{ targetSessionId: string }>>,
 	},
 	usageStats: {
 		detect: () => ipcRenderer.invoke(ipcChannels.usageStatsDetect) as Promise<import("../../shared/types").UsageStatsDetectResult>,

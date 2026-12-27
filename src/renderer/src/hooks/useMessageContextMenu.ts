@@ -17,7 +17,7 @@ import { useFavorites } from "./useFavorites";
 import { t } from "../i18n";
 import { writeClipboard } from "../utils/clipboard";
 import { showNotice } from "../utils/notice";
-import { stripMarkdown } from "../components/session/SurfaceParts";
+import { stripMarkdownAsync } from "../utils/stripMarkdownAsync";
 import { favoriteMessageKey } from "../components/favorites/favoriteIdentity";
 import { CONTEXT_MENU_IGNORE_SELECTOR, LIVE_ANSWER_SELECTOR, MESSAGE_BODY_SELECTOR, cleanMessageCopyText, hasMessageContextMenuCopy, isPointInsideRects, planMessageContextMenu, type MessageContextMenuCopyKind } from "../components/session/timeline/messageContextMenuPolicy";
 
@@ -201,7 +201,7 @@ export function useMessageContextMenu(options: { messages: readonly ChatMessage[
 			}
 			// 消息原文先做展示清理（引用块/思考/ANSI），再按菜单项决定是否剥 markdown 语法。
 			const cleaned = cleanMessageCopyText(current.messageText);
-			void writeAndNotify(kind === "messageText" ? stripMarkdown(cleaned) : cleaned);
+			void (kind === "messageText" ? stripMarkdownAsync(cleaned).then(writeAndNotify) : writeAndNotify(cleaned));
 		},
 		[writeAndNotify],
 	);

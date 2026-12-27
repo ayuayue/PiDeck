@@ -29,6 +29,8 @@ export const piDeckMcpAccessSchema = z
 		allowFavoritesWrite: z.boolean().default(false),
 		// ACP 调用能力默认关：开启后客户端可建/驱动 ACP 会话（spawn 本机 CLI）。
 		allowAcpInvoke: z.boolean().default(false),
+		// 技能沉淀提议能力默认关：只读元数据 + 仅写待审提案（不落盘技能文件）。
+		allowSkillSedimentPropose: z.boolean().default(false),
 	})
 	.strict();
 const storedSchema = piDeckMcpAccessSchema
@@ -39,7 +41,7 @@ const storedSchema = piDeckMcpAccessSchema
 	})
 	.strict();
 export type PiDeckMcpConfig = z.infer<typeof storedSchema>;
-export const emptyPiDeckMcpConfig = (): PiDeckMcpConfig => ({ version: 1, enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, port: 0, token: "" });
+export const emptyPiDeckMcpConfig = (): PiDeckMcpConfig => ({ version: 1, enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false, port: 0, token: "" });
 
 /** Corrupt/oversized files fail closed; absence alone means first-run defaults. */
 export async function readPiDeckMcpConfig(path: string): Promise<PiDeckMcpConfig> {

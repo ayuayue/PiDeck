@@ -18,6 +18,7 @@ export function usePiDeckMcp() {
 	const [allowFavoritesWrite, setAllowFavoritesWrite] = useState(false);
 	// ACP 调用草稿（新建并驱动 ACP 会话）。
 	const [allowAcpInvoke, setAllowAcpInvoke] = useState(false);
+	const [allowSkillSedimentPropose, setAllowSkillSedimentPropose] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const generation = useRef(0);
@@ -43,6 +44,7 @@ export function usePiDeckMcp() {
 			setAllowAutomationWrite(result.value.allowAutomationWrite);
 			setAllowFavoritesWrite(result.value.allowFavoritesWrite);
 			setAllowAcpInvoke(result.value.allowAcpInvoke);
+			setAllowSkillSedimentPropose(result.value.allowSkillSedimentPropose ?? false);
 			setError(result.value.error ?? null);
 		} catch {
 			if (generation.current === epoch) setError("operation-failed");
@@ -72,8 +74,8 @@ export function usePiDeckMcp() {
 				// 关闭 = 撤回全部授权：写开关一并落回安全默认，重新启用时必须显式重选。
 				const result = await desktopApi.piDeckMcp.setAccess(
 					enabled
-						? { enabled, projectIds, allProjects, allowControl, allowAgentWrite, allowAutomationWrite, allowFavoritesWrite, allowAcpInvoke }
-						: { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false },
+						? { enabled, projectIds, allProjects, allowControl, allowAgentWrite, allowAutomationWrite, allowFavoritesWrite, allowAcpInvoke, allowSkillSedimentPropose }
+						: { enabled: false, projectIds: [], allProjects: false, allowControl: false, allowAgentWrite: false, allowAutomationWrite: false, allowFavoritesWrite: false, allowAcpInvoke: false, allowSkillSedimentPropose: false },
 				);
 				if (generation.current !== epoch) return;
 				if (result.ok) {
@@ -85,6 +87,7 @@ export function usePiDeckMcp() {
 					setAllowAutomationWrite(result.value.allowAutomationWrite);
 					setAllowFavoritesWrite(result.value.allowFavoritesWrite);
 					setAllowAcpInvoke(result.value.allowAcpInvoke);
+					setAllowSkillSedimentPropose(result.value.allowSkillSedimentPropose ?? false);
 				} else {
 					setError(result.code);
 					// Failure can have stopped the listener: never keep displaying stale running state.
@@ -100,7 +103,7 @@ export function usePiDeckMcp() {
 				}
 			}
 		},
-		[projectIds, allProjects, allowControl, allowAgentWrite, allowAutomationWrite, allowFavoritesWrite, allowAcpInvoke],
+		[projectIds, allProjects, allowControl, allowAgentWrite, allowAutomationWrite, allowFavoritesWrite, allowAcpInvoke, allowSkillSedimentPropose],
 	);
 
 	/** Sensitive connection config lives only for this operation, not in component/atom state. */
@@ -146,6 +149,8 @@ export function usePiDeckMcp() {
 		setAllowFavoritesWrite,
 		allowAcpInvoke,
 		setAllowAcpInvoke,
+		allowSkillSedimentPropose,
+		setAllowSkillSedimentPropose,
 		busy,
 		error,
 		refresh,

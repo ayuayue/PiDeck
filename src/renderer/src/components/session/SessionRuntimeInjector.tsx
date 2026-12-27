@@ -25,6 +25,7 @@ import { runForkAfterAssistant } from "../../utils/assistantTurnFork";
 import { runUserTurnUndo } from "../../utils/userTurnUndo";
 import { pickCheckpointForMessage } from "./rewindCheckpointPick";
 import { UserTurnUndoDialog } from "./UserTurnUndoDialog";
+import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
 import { extractQuoteTokens, pruneUnreferencedQuotes, rehydrateDraftFromMessage } from "./composer/quoteChip";
 import type { SessionMenuModel, SessionMenuRunControl } from "./SessionActionsMenu";
 import { resolveActiveAskRequest } from "../../utils/askUi";
@@ -256,25 +257,12 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 				{
 					sessionId: currentSessionId,
 					projectId,
-					isLive: () => isLiveRuntimeStatus(runtimeRef.current?.status),
-					getLiveTarget: () => toSessionRuntimeTarget(currentSessionId, runtimeRef.current),
-					activateRuntime: async (sessionId) => {
-						const activated = requireSessionCommand(await desktopApi.sessions.activateRuntime(sessionId));
-						return { agentId: activated.agentId, runtimeGeneration: activated.runtimeGeneration };
-					},
-					forkRuntimeSession: async (target, entryId) => requireSessionCommand(await desktopApi.sessions.forkRuntimeSession(target, entryId)),
-					cloneRuntime: async (target) => requireSessionCommand(await desktopApi.sessions.cloneRuntime(target)),
-					getForkMessages: async (target) => {
-						const wrapped = requireSessionCommand(await desktopApi.sessions.getRuntimeForkMessages(target));
-						// IPC 形状兼容（与 useSessionHistoryMutations 同口径）：SessionTargetedValue<Array> 或已拆数组。
-						return Array.isArray(wrapped) ? wrapped : wrapped.value;
-					},
-					openSession: async (pid, targetSessionId) => {
-						// 与 runExplicitFork / cloneAgentSession 同一换绑链路：不依赖侧栏缓存已包含新 fork 记录
-						if (!services.openReplacedRuntimeSession) throw new Error("openReplacedRuntimeSession unavailable");
-						await services.openReplacedRuntimeSession(pid, targetSessionId);
-					},
+					forkIndependent: async (args) => requireSessionCommand(await desktopApi.sessions.forkIndependentRuntimeSession(args)),
 					fillComposerForSession: fillDraftForSession,
+					openSession: async (pid, targetSessionId) => {
+						if (services.openReplacedRuntimeSession) await services.openReplacedRuntimeSession(pid, targetSessionId);
+						else await services.openSidebarSessionById?.(pid, targetSessionId);
+					},
 					showToast: (msg, dur, kind) => {
 						services.showNotice(msg, dur, kind);
 					},
@@ -291,10 +279,23 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 	// ── 用户栏「撤销」（方案 A+）：当前会话原地回退 + 确认框可选回滚代码文件 ──
 	const canLocalTreeUndo = !isDshBackend && !isAcpBackend && !isRemoteSession;
 	const [undoTargetMessage, setUndoTargetMessage] = React.useState<ChatMessage | null>(null);
+	const [undoStopCurrent, setUndoStopCurrent] = React.useState(false);
+	const [resendConfirmMsg, setResendConfirmMsg] = React.useState<ChatMessage | null>(null);
+	const handleRequestResend = React.useCallback(
+		(message: ChatMessage) => {
+			const st = runtimeRef.current?.status;
+			if (st && st !== "idle" && st !== "error" && st !== "closed") setResendConfirmMsg(message);
+			else services.resendUserMessage?.(message);
+		},
+		[services.resendUserMessage],
+	);
 	const [undoRunning, setUndoRunning] = React.useState(false);
 	const undoInFlightRef = React.useRef(false);
 	const handleRequestUndo = React.useCallback((message: ChatMessage) => {
-		if (!undoInFlightRef.current) setUndoTargetMessage(message);
+		if (!undoInFlightRef.current) {
+			setUndoStopCurrent(runtimeRef.current?.status !== "idle");
+			setUndoTargetMessage(message);
+		}
 	}, []);
 	const handleConfirmUndo = React.useCallback(
 		(revertFiles: boolean) => {
@@ -317,7 +318,7 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 					restoreFiles: async (target, checkpointId) => {
 						requireSessionCommand(await desktopApi.sessions.restoreRewindCheckpoint(target, checkpointId, "files"));
 					},
-					treeRewind: async (target, entryId) => requireSessionCommand(await desktopApi.sessions.treeRewindRuntimeSession(target, entryId)),
+					treeRewind: async (target, entryId) => requireSessionCommand(await desktopApi.sessions.treeRewindRuntimeSession(target, entryId, { stopIfRunning: true })),
 					getForkMessages: async (target) => {
 						const wrapped = requireSessionCommand(await desktopApi.sessions.getRuntimeForkMessages(target));
 						return Array.isArray(wrapped) ? wrapped : wrapped.value;
@@ -372,11 +373,11 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 					onPreviewImage={services.onPreviewImage}
 					onOpenFile={openPaneFile}
 					onDiffFile={services.onDiffFile}
-					onResendUserMessage={canResend ? services.resendUserMessage : undefined}
+					onResendUserMessage={canResend ? handleRequestResend : undefined}
 					onDeleteMessage={canEditOrDeleteMessages ? services.deleteMessage : undefined}
 					onRemoveMessageImage={!services.isLanWeb && (!sessionRecord?.backend || sessionRecord.backend === "pi") && sessionRecord?.filePath && services.removeMessageImage ? (message, index) => services.removeMessageImage?.(currentSessionId, message, index) : undefined}
 					onUndoUserMessage={canLocalTreeUndo ? handleRequestUndo : undefined}
-					onForkAssistantTurn={isAcpBackend ? undefined : handleForkAfterAssistant}
+					onForkAssistantTurn={canLocalTreeUndo ? handleForkAfterAssistant : undefined}
 					pendingHistoryMutation={services.pendingHistoryMutation}
 					onToast={(message: string) => services.showToast(message)}
 					onQuickPrompt={(message) => services.insertQuickPrompt(currentSessionId, message)}
@@ -424,7 +425,20 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 					pinBottomComposer={pinBottomComposer}
 					emptyStateOverride={emptyStateOverride}
 				/>
-				{undoTargetMessage && <UserTurnUndoDialog messagePreview={undoTargetMessage.text} busy={undoRunning} onConfirm={handleConfirmUndo} onCancel={() => setUndoTargetMessage(null)} />}
+				{undoTargetMessage && <UserTurnUndoDialog messagePreview={undoTargetMessage.text} busy={undoRunning} stopCurrentFirst={undoStopCurrent} onConfirm={handleConfirmUndo} onCancel={() => setUndoTargetMessage(null)} />}
+				{resendConfirmMsg && (
+					<ConfirmDialog
+						title={t("app.treeResendStopTitle")}
+						message={t("app.treeResendStopBody")}
+						confirmLabel={t("app.treeResendStopConfirm")}
+						onConfirm={() => {
+							const pending = resendConfirmMsg;
+							setResendConfirmMsg(null);
+							if (pending) services.resendUserMessage?.(pending);
+						}}
+						onCancel={() => setResendConfirmMsg(null)}
+					/>
+				)}
 			</>
 		</FileLinkBaseProvider>
 	);

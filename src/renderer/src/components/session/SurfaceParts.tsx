@@ -1,5 +1,5 @@
 // Re-export Surface-owned symbols from SurfaceComponents.
-export { SessionStatus, UserBubble, stripMarkdown } from "./SurfaceComponents";
+export { SessionStatus, UserBubble } from "./SurfaceComponents";
 export { TurnRow } from "./turn";
 export { ConversationOutline, EmptyState } from "./SurfaceComponents";
 export { LogoMark } from "../app/LogoMark";

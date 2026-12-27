@@ -153,7 +153,7 @@ export interface CloudSyncManagerOptions {
 	getDesktopSettings: () => AppSettings;
 	updateDesktopSettings: (patch: Record<string, unknown>) => Promise<void>;
 	/** 测试注入点：默认走 createCloudSyncObjectStorage（真实 WebDAV/S3）。 */
-	createAdapter?: (provider: CloudProvider, config: WebDAVConfig | S3Config | GithubGistConfig | LocalFolderConfig | OneDriveConfig | GoogleDriveConfig) => PiDeckCloudObjectStorage;
+	createAdapter?: (provider: CloudProvider, config: WebDAVConfig | S3Config | GithubGistConfig | LocalFolderConfig | OneDriveConfig | GoogleDriveConfig) => PiDeckCloudObjectStorage | Promise<PiDeckCloudObjectStorage>;
 	/** 包扩展安装（M5）：默认未注入时不自动安装，只记录缺失清单。 */
 	installExtension?: (source: string, scope: "user" | "project") => Promise<{ ok: boolean; error?: string }>;
 	/** 已安装扩展清单（source + scope），用于判断声明是否缺失。 */
@@ -444,7 +444,7 @@ export class CloudSyncManager {
 		if (!config) throw new Error(`Provider ${provider} is not configured`);
 		// 只断开旧连接，不清除已加密的持久化配置。
 		await this.disconnectProviderConnection(provider);
-		const adapter = (this.options.createAdapter ?? createCloudSyncObjectStorage)(provider, config);
+		const adapter = await (this.options.createAdapter ?? createCloudSyncObjectStorage)(provider, config);
 		// OAuth provider：token 轮换时持久化新 token（Microsoft consumer / Google 每次刷新轮换并作废旧值）。
 		if (provider === "onedrive" || provider === "google") {
 			const base = config as OneDriveConfig | GoogleDriveConfig;

@@ -9,6 +9,7 @@ import { desktopApi as api } from "../../desktopApi";
 import type { PiUpdateController } from "../../hooks/usePiUpdate";
 import { t } from "../../i18n";
 import { showNotice } from "../../utils/notice";
+import { SkillSedimentFeatureRoot } from "../skills/SkillSedimentFeatureRoot";
 
 const SettingsModal = lazy(() => import("./SettingsModal").then((module) => ({ default: module.SettingsModal })));
 
@@ -21,8 +22,10 @@ type SettingsFeatureRootProps = {
 	onChange: (patch: Partial<AppSettings>) => Promise<boolean>;
 	/** 当前项目身份：项目资源 IPC 只接受主进程登记的 id。 */
 	projectId?: string;
-	/** PiDeck 当前加载的全部项目（作用域下拉展示；Chat 项目除外）。 */
-	projects?: Array<{ id: string; name: string; kind?: Project["kind"] }>;
+	/** PiDeck 当前加载的全部项目（作用域下拉与项目级技能沉淀覆盖列表共用）。 */
+	projects?: Project[];
+	/** 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局。 */
+	onSetProjectSkillSedimentAuto?: (project: Project, value: boolean | null) => Promise<void>;
 	/** Chat workspace has no project resource scope. */
 	projectKind?: Project["kind"];
 	/** 当前项目名称：作用域选择器显示用。 */
@@ -172,6 +175,7 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 			projectKind: props.projectKind,
 			projectName: props.projectName,
 			projects: props.projects,
+			onSetProjectSkillSedimentAuto: props.onSetProjectSkillSedimentAuto,
 			active,
 			closeRequestRef: props.closeRequestRef,
 		}),
@@ -211,6 +215,7 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 			props.projectKind,
 			props.projectName,
 			props.projects,
+			props.onSetProjectSkillSedimentAuto,
 			active,
 			props.closeRequestRef,
 			installAppUpdate,
@@ -219,15 +224,18 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 		],
 	);
 
-	if (!open) return null;
+	if (!open) return <SkillSedimentFeatureRoot />;
 
 	// 页面宿主与其它工作区页面同构（绝对定位覆盖会话列、失活 hidden 保挂载），
 	// 区别只在于设置页自己管着一批内存草稿：关闭 Tab 前必须先走未保存确认。
 	return (
-		<div data-close-scope="page" data-close-id="settings" className={cn("absolute inset-0 z-30 flex flex-col bg-background [[data-bg-image=on]_&]:bg-transparent", active && "animate-pideck-surface-in", !active && "hidden")} role="region" aria-label={t("settings.title")}>
-			<Suspense fallback={null}>
-				<SettingsModal {...modalProps} />
-			</Suspense>
-		</div>
+		<>
+			<SkillSedimentFeatureRoot />
+			<div data-close-scope="page" data-close-id="settings" className={cn("absolute inset-0 z-30 flex flex-col bg-background [[data-bg-image=on]_&]:bg-transparent", active && "animate-pideck-surface-in", !active && "hidden")} role="region" aria-label={t("settings.title")}>
+				<Suspense fallback={null}>
+					<SettingsModal {...modalProps} />
+				</Suspense>
+			</div>
+		</>
 	);
 }

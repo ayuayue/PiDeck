@@ -239,6 +239,17 @@ export function registerProjectsIpc({ projectStore, settingsStore, gitService, w
 		return visible;
 	});
 
+	// 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 恢复跟随全局默认。
+	ipcMain.handle(ipcChannels.projectsSetSkillSedimentAuto, async (_event, id: unknown, value: unknown) => {
+		if (typeof id !== "string" || !id) throw new Error("invalid projectId");
+		if (value !== null && typeof value !== "boolean") throw new Error("invalid skillSedimentAuto");
+		await projectStore.setSkillSedimentAuto(id, value);
+		const visible = await getVisibleProjects();
+		getMainWindow()?.webContents.send(ipcChannels.projectsChanged, visible);
+		void appLogger.info("project", "Project skill sediment auto override changed", { projectId: id, value });
+		return visible;
+	});
+
 	// 重命名项目显示名：仅改 label 不动磁盘目录。聊天项目 / worktree 子项目由
 	// ProjectStore.rename 拒绝（PROJECT_RENAME_NOT_ALLOWED）。广播 + 返回全量列表，
 	// 让其他渲染实例（LAN Web）与当前窗口都拿到最新 name。

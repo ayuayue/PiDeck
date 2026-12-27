@@ -2,6 +2,7 @@ import { Button } from "../components/ui-shadcn/button";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { Input } from "../components/ui-shadcn/input";
 import { Checkbox } from "../components/ui-shadcn/checkbox";
 import { Label } from "../components/ui-shadcn/label";
@@ -50,7 +51,7 @@ export function TrustTab(props: { data: TrustFile; saving: boolean; onChange: (d
 					value={addPath}
 					onChange={(e) => setAddPath(e.target.value)}
 					onKeyDown={(e) => {
-						if (e.key === "Enter") addEntry();
+						if (e.key === "Enter" && !isComposingImeEvent(e)) addEntry();
 					}}
 					placeholder={t("config.trust.addPlaceholder")}
 				/>

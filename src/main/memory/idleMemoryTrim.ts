@@ -25,6 +25,8 @@ export type IdleMemoryTrimOptions = {
 	 * 只有全部 idle 才允许回收——running/starting 的回合随时需要内存。
 	 */
 	listAgentStatuses?: () => ReadonlyArray<string | undefined> | undefined;
+	/** Windows 空闲时额外纳入工作集回收的常驻子进程 PID（如通知宿主、补全侧车）。 */
+	listExtraPids?: () => ReadonlyArray<number | undefined>;
 };
 
 /**
@@ -52,13 +54,21 @@ export function startIdleMemoryTrim(options: IdleMemoryTrimOptions = {}): () => 
 			const quiet = webContents.getAllWebContents().every((contents) => !contents.isCurrentlyAudible() && !contents.isLoading());
 			return idleMs >= IDLE_BEFORE_TRIM_MS && statuses?.every((status) => status === "idle") === true && quiet;
 		},
-		() =>
-			process.platform !== "win32"
-				? [process.pid]
-				: app
-						.getAppMetrics()
-						.filter((metric) => ["Browser", "Tab", "GPU"].includes(metric.type) && metric.memory.workingSetSize > MIN_WORKING_SET_KB)
-						.map((metric) => metric.pid),
+		() => {
+			if (process.platform !== "win32") return [process.pid];
+			const pids = app
+				.getAppMetrics()
+				.filter((metric) => ["Browser", "Tab", "GPU"].includes(metric.type) && metric.memory.workingSetSize > MIN_WORKING_SET_KB)
+				.map((metric) => metric.pid);
+			try {
+				for (const pid of options.listExtraPids?.() ?? []) {
+					if (typeof pid === "number" && Number.isInteger(pid) && pid > 0) pids.push(pid);
+				}
+			} catch {
+				// 辅助进程 PID 枚举异常不影响主应用进程回收。
+			}
+			return pids;
+		},
 	);
 
 	return () => {

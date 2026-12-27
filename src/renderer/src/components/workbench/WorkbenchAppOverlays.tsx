@@ -15,6 +15,7 @@ import type { NoticeKind } from "../../utils/notice";
 import { EnvironmentDialog, ImagePreviewModal } from "../app/AppParts";
 import { AcpImportModal } from "../app/AcpImportModal";
 import { EnvironmentOverlay } from "../overlays/EnvironmentOverlay";
+import { OnboardingOverlayHost } from "../onboarding/OnboardingOverlayHost";
 import { ImportOverlayHost } from "../overlays/ImportOverlayHost";
 import { SessionActionOverlays } from "../overlays/SessionActionOverlays";
 import { HostPluginPanelHost } from "../plugins/HostPluginPanelHost";
@@ -76,6 +77,7 @@ export interface WorkbenchAppOverlaysProps {
 	/** 事件入口：本轮浮层共用的提示出口。 */
 	events: {
 		showToast: (message: string, duration?: number, kind?: NoticeKind) => void;
+		onOpenProject?: () => void;
 	};
 }
 
@@ -128,10 +130,11 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 	} = importFlow;
 	const { project: directoryImportProject, setProject: setDirectoryImportProject, controller: directoryImportController } = directoryImport;
 	const { overlays, handleFeedbackCreateSession, previewImage, setPreviewImage, externalPathOpenDialog, proxyDialogSessionId, setProxyDialogSessionId, activeProject, currentSessionId, handleAgentSendToSession, editorsOpen, externalEditors, editorsAnchor, editorsTargetPath, workspace } = session;
-	const { showToast } = events;
+	const { showToast, onOpenProject } = events;
 
 	return (
 		<>
+			<OnboardingOverlayHost settings={settings} setSettings={setSettings} showToast={showToast} onOpenProject={onOpenProject} />
 			<EnvironmentOverlay open={environmentDialog}>
 				<EnvironmentDialog
 					status={piStatus}

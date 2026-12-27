@@ -405,6 +405,8 @@ export type CreateAgentInput = {
 	sessionLocator?: SessionLocator;
 	/** Local-only compatibility path for existing runtime callers. */
 	sessionPath?: string;
+	/** 首启即用原生 CLI --fork 从该源会话生成分支（只进启动 flag，不作会话身份 key 查重）；仅新独立分叉使用。 */
+	initialForkFrom?: string;
 	/** 运行时后端；缺省走当前装配的默认后端（pi），旧调用方无需改动。 */
 	backend?: AgentBackend;
 	/** DSH 会话身份（DSH host 的 sessionId）：backend=dsh 且已持久化时，attach 旧会话而非新建。 */

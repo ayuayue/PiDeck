@@ -72,17 +72,15 @@ async function apiGet(path: string, init?: Omit<RequestInit, "signal">): Promise
 	let attempt = 0;
 	for (;;) {
 		attempt += 1;
-		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), WEB_GET_TIMEOUT_MS);
+		// AbortSignal.timeout 每次尝试新建（计时从创建时起算）；超时以 TimeoutError 拒绝，调用方按普通失败处理。
+		const signal = AbortSignal.timeout(WEB_GET_TIMEOUT_MS);
 		try {
-			const res = await apiFetch(path, { ...init, signal: controller.signal });
+			const res = await apiFetch(path, { ...init, signal });
 			// 5xx 多为服务端瞬时故障：重试一次；4xx 是契约错误，原样交回调用方。
 			if (res.status >= 500 && attempt === 1) continue;
 			return res;
 		} catch (error) {
 			if (attempt >= 2) throw error;
-		} finally {
-			clearTimeout(timer);
 		}
 	}
 }

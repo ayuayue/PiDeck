@@ -17,8 +17,13 @@ function CollapsibleTrigger({ ...props }: React.ComponentProps<typeof Collapsibl
  * 滚动列，须自行补 shrink-0（排版事故纪律）。
  * reduced-motion 下由全局 0.001ms 规则退回瞬时开合且保留 animationend。
  */
-function CollapsibleContent({ className, ...props }: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleContent>) {
-	return <CollapsiblePrimitive.CollapsibleContent data-slot="collapsible-content" className={cn("overflow-hidden motion-safe:data-[state=open]:animate-pideck-collapsible-down motion-safe:data-[state=closed]:animate-pideck-collapsible-up", className)} {...props} />;
+type CollapsibleContentProps = React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleContent> & {
+	/** 覆盖默认开合动画 utility（仍走 @theme token + Tailwind，不新增手写 CSS class）。 */
+	motionClassName?: string;
+};
+
+function CollapsibleContent({ className, motionClassName, ...props }: CollapsibleContentProps) {
+	return <CollapsiblePrimitive.CollapsibleContent data-slot="collapsible-content" className={cn("overflow-hidden", motionClassName ?? "motion-safe:data-[state=open]:animate-pideck-collapsible-down motion-safe:data-[state=closed]:animate-pideck-collapsible-up", className)} {...props} />;
 }
 
 export { Collapsible, CollapsibleTrigger, CollapsibleContent };

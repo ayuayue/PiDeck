@@ -69,6 +69,10 @@ let sessionId =
 // mock-<hash>.jsonl 里另起炉灶，丢掉截断前保留的历史（编辑后的首轮回复从时间线消失）。
 const sessionArgIndex = process.argv.indexOf("--session");
 const resumeSessionPath = sessionArgIndex >= 0 && process.argv[sessionArgIndex + 1] ? process.argv[sessionArgIndex + 1] : null;
+// 原生 CLI --fork <path>（技术路线 B 独立分叉用）：启动时从源文件复制出新的分支文件与新 sessionId 打开，
+// 源文件一字不改（对齐真实 pi --fork 行为），原会话进程不受干扰。
+const forkArgIndex = process.argv.indexOf("--fork");
+const forkSourcePath = forkArgIndex >= 0 && process.argv[forkArgIndex + 1] ? process.argv[forkArgIndex + 1] : null;
 // 模型/思考级别有状态跟踪：桌面端 set_model/set_thinking_level 后会重新
 // get_state 拉取（AgentManager.getRuntimeState），mock 必须返回更新后的值。
 const MODELS = [
@@ -126,7 +130,33 @@ function ensureSessionFile() {
 }
 // 重启后的新进程：tmp 文件已存在则恢复 sessionFile（桌面端 reattach 语义）。
 // resume 模式下 sessionFile 已指向 --session 传入的文件，不能被残留的 tmp 文件覆盖。
-if (!resumeSessionPath && fs.existsSync(TMP_SESSION_FILE_PATH)) {
+if (!resumeSessionPath && forkSourcePath && fs.existsSync(forkSourcePath)) {
+	try {
+		const branchId = "mockfork-" + crypto.randomBytes(5).toString("hex");
+		sessionId = branchId;
+		const srcLines = fs
+			.readFileSync(forkSourcePath, "utf8")
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => {
+				try {
+					const e = JSON.parse(line);
+					if (e.type === "session") return JSON.stringify({ ...e, id: branchId, parentSession: forkSourcePath });
+				} catch {
+					/* 原样保留 */
+				}
+				return line;
+			});
+		const branchPath = path.join(path.dirname(forkSourcePath), branchId + ".jsonl");
+		fs.writeFileSync(branchPath, srcLines.join("\n") + "\n");
+		PROJECT_SESSION_FILE_PATH = branchPath; // 镜像路径同步指向新分支文件，绝不写原会话镜像路径
+		sessionFile = branchPath;
+		sessionHeaderWritten = true;
+	} catch {
+		/* 读取失败走默认新建 */
+	}
+}
+if (!resumeSessionPath && !sessionHeaderWritten && fs.existsSync(TMP_SESSION_FILE_PATH)) {
 	sessionFile = TMP_SESSION_FILE_PATH;
 	try {
 		sessionHeaderWritten = fs.statSync(TMP_SESSION_FILE_PATH).size > 0;
@@ -823,6 +853,8 @@ function handleCommand(cmd) {
 			respond(cmd, {
 				sessionId,
 				sessionName: "Mock Agent",
+				isStreaming: Boolean(streaming),
+				isCompacting: false,
 				sessionFile: sessionFile ?? undefined,
 				model: currentModel,
 				thinkingLevel: currentThinking,
@@ -1115,6 +1147,9 @@ function handleCommand(cmd) {
 			respond(cmd, { cancelled: false });
 			return;
 		}
+		case "clear_queue":
+			respond(cmd, { cleared: true });
+			return;
 		case "abort":
 			respond(cmd, {});
 			pendingPrompts.length = 0;

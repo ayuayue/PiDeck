@@ -37,7 +37,7 @@ const { TurnFileChanges } = loadTsCommonJs("src/renderer/src/components/session/
 		"../../ui-shadcn/context-menu": contextMenuStubs,
 		"../TimelineFormat": { collectRunFileChanges: () => turnState.entries, fileChangeDelta: () => ({ added: 1, removed: 0 }) },
 		"../../../../../shared/fileChanges": { hasFileChangePayload: () => true },
-		"../../../fileIcons": { getFileIconColor: () => "#fff", getFileIconSeti: () => ({ svg: "<svg/>", colorName: "ts" }) },
+		"../../../fileIcons": { FileTypeIcon: "FileTypeIcon" },
 		"./chipRowFit": { fitOneRow: (widths) => widths.length },
 		"../../../i18n": { t },
 		"../i18n": { t },

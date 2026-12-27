@@ -1,11 +1,12 @@
 import { useAtomValue, useStore } from "jotai";
 import { groupAcpTools } from "../../../../shared/acpToolPresets";
-import { Check, ChevronDown, ChevronRight, CircleStop, CircleX, Copy, FileDown, FileText, Fingerprint, Folder, Globe, Link2, ListChecks, MessagesSquare, Pencil, PanelLeft, PanelRight, Pin, PinOff, ListRestart, Play, Plus, RefreshCcw, RotateCw, Star, StarOff, Target, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleStop, CircleX, Copy, FileDown, FileText, Fingerprint, Folder, Globe, Link2, ListChecks, MessagesSquare, Pencil, PanelLeft, PanelRight, Pin, PinOff, ListRestart, Play, Plus, RefreshCcw, RotateCw, Sparkles, Star, StarOff, Target, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRecordsAtom, projectInventoryByIdAtom, projectByIdAtomFamily, acpEnabledAtom, acpToolsAtom, sessionDraftBySessionIdAtomFamily, hydrateSessionDraftAtom } from "../../atoms";
 import { t } from "../../i18n";
 import { displayProjectDirectoryName } from "../../rendererUtils";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { motion, useReducedMotion } from "motion/react";
 import { AnimatedBadge } from "../motion/animated-badge";
 import { EASE_OUT } from "../../lib/ease";
@@ -241,6 +242,8 @@ export type SessionTabActions = {
 	onCopySessionFilePath: () => void;
 	onOpenSessionFile?: () => void;
 	onExportSessionHtml?: () => void;
+	/** 从当前会话沉淀为 Skill；不支持的后端/远端/匿名会话传 undefined。 */
+	onSedimentSkill?: () => void;
 	/** 重命名回调；undefined（草稿期）时隐藏入口——草稿自动命名前先钉名字会进 manual 终态 */
 	onRename?: () => void;
 	/** 以目标会话的项目/后端新建一条侧边任务；undefined 时隐藏入口 */
@@ -655,7 +658,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 												aria-label={t("session.splitGroup.rename")}
 												onChange={(event) => setSplitGroupNameDraft(event.target.value)}
 												onKeyDown={(event) => {
-													if (event.key === "Enter") {
+													if (event.key === "Enter" && !isComposingImeEvent(event)) {
 														event.currentTarget.blur();
 													}
 												}}
@@ -1298,6 +1301,14 @@ function SessionTab(props: {
 								<span className="inline-flex items-center gap-2">
 									<FileDown className="size-3.5" aria-hidden="true" />
 									{t("menu.exportHtml")}
+								</span>
+							</ContextMenuItem>
+						)}
+						{props.sessionActions.onSedimentSkill && (
+							<ContextMenuItem onSelect={props.sessionActions.onSedimentSkill}>
+								<span className="inline-flex items-center gap-2">
+									<Sparkles className="size-3.5" aria-hidden="true" />
+									{t("menu.sedimentSkill")}
 								</span>
 							</ContextMenuItem>
 						)}

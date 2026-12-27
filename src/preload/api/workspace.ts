@@ -7,6 +7,7 @@ import { ipcRenderer, webUtils } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import { subscribe, clipboardSync } from "./ipcHelpers";
 import type { CustomThemeListItem } from "../../shared/customThemes";
+import type { ImportedFileIconThemeInfo, ImportFileIconThemesResult } from "../../shared/types/fileIconTheme";
 import type {
 	AvailableModel,
 	CreateProjectSkillInput,
@@ -45,6 +46,8 @@ export const workspaceApi = {
 		reorder: (projectIds: string[]) => ipcRenderer.invoke(ipcChannels.projectsReorder, projectIds) as Promise<Project[]>,
 		// 置顶/取消置顶普通项目；返回更新后的项目列表
 		setPinned: (projectId: string, pinned: boolean) => ipcRenderer.invoke(ipcChannels.projectsSetPinned, projectId, pinned) as Promise<Project[]>,
+		// 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局默认；返回更新后的项目列表
+		setSkillSedimentAuto: (projectId: string, value: boolean | null) => ipcRenderer.invoke(ipcChannels.projectsSetSkillSedimentAuto, projectId, value) as Promise<Project[]>,
 		// 重命名项目显示名（仅改 label，不动磁盘目录）；返回更新后的项目列表
 		rename: (id: string, name: string) => ipcRenderer.invoke(ipcChannels.projectsRename, id, name) as Promise<Project[]>,
 		onChanged: (callback: (projects: Project[]) => void) => subscribe(ipcChannels.projectsChanged, callback),
@@ -184,5 +187,11 @@ export const workspaceApi = {
 		remove: (id: string) => ipcRenderer.invoke(ipcChannels.deleteCustomTheme, id) as Promise<void>,
 		/** 把 AI 主题开发指南写入主题目录并在资源管理器定位，返回文件路径 */
 		writeGuide: (locale: "zh-CN" | "en-US") => ipcRenderer.invoke(ipcChannels.writeCustomThemeGuide, locale) as Promise<string>,
+		/** 列出已导入的第三方文件图标主题包 */
+		listIconThemePacks: () => ipcRenderer.invoke(ipcChannels.listIconThemePacks) as Promise<ImportedFileIconThemeInfo[]>,
+		/** 通过原生选择框导入 .vsix/.zip 或文件夹形式的 VS Code 图标主题包 */
+		importIconThemePacks: (kind: "archive" | "directory") => ipcRenderer.invoke(ipcChannels.importIconThemePacks, kind) as Promise<ImportFileIconThemesResult>,
+		/** 将导入的图标主题包移入回收站并返回最新列表 */
+		removeIconThemePack: (key: string) => ipcRenderer.invoke(ipcChannels.removeIconThemePack, key) as Promise<ImportedFileIconThemeInfo[]>,
 	},
 };

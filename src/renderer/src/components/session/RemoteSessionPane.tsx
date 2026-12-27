@@ -6,6 +6,7 @@ import type { RemoteStreamEvent } from "../../../../shared/types/remoteComputerS
 import type { RemoteSessionView } from "../sidebar/remoteSessionView";
 import { Button } from "../ui-shadcn/button";
 import { applyRemoteStreamFrame, type RemoteLivePart } from "./remoteStreamParts";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 
 export function RemoteSessionPane(props: { view: RemoteSessionView }) {
 	const { view } = props;
@@ -122,7 +123,7 @@ export function RemoteSessionPane(props: { view: RemoteSessionView }) {
 					disabled={sending}
 					onChange={(event) => setDraft(event.target.value)}
 					onKeyDown={(event) => {
-						if (event.key === "Enter" && !event.shiftKey) {
+						if (event.key === "Enter" && !event.shiftKey && !isComposingImeEvent(event)) {
 							event.preventDefault();
 							event.currentTarget.form?.requestSubmit();
 						}

@@ -1,28 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import test from "node:test";
-import ts from "typescript";
-import vm from "node:vm";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const require = createRequire(import.meta.url);
-
-function transpile(filePath) {
-	return ts.transpileModule(readFileSync(filePath, "utf8"), {
-		compilerOptions: {
-			module: ts.ModuleKind.CommonJS,
-			target: ts.ScriptTarget.ES2022,
-		},
-	}).outputText;
-}
-
-/** 加载 src/renderer/src/utils/askUi.ts（仅类型导入，vm 沙箱无 document 自动跳过模块级守卫） */
+/** 加载 src/renderer/src/utils/askUi.ts 及其本地依赖（走共享依赖图加载器） */
 function loadAskUi() {
-	const sandbox = { exports: {}, require };
-	vm.runInNewContext(transpile("src/renderer/src/utils/askUi.ts"), sandbox, {
-		filename: "askUi.ts",
-	});
-	return sandbox.exports;
+	return loadTsCommonJs("src/renderer/src/utils/askUi.ts");
 }
 
 test("isComposingKeyboardEvent: IME composing Enter (keyCode 229) is not a submit", () => {

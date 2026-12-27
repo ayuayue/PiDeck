@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useWorkspacePageFocus } from "../../hooks/useWorkspacePageFocus";
 import { useAtomValue, useSetAtom } from "jotai";
 import { closeFavoritesPageAtom, favoriteDetailOpenAtom, favoritesPageOpenAtom } from "../../atoms/favorites-atoms";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { FavoritesWorkspace } from "./FavoritesWorkspace";
+
+const LazyFavoritesWorkspace = lazy(() => import("./FavoritesWorkspace").then((module) => ({ default: module.FavoritesWorkspace })));
 
 /**
  * 「收藏」页面宿主：会话 Tab 栏里的专属页面 Tab（不是弹窗、也不是会话 Tab）。
@@ -34,7 +35,9 @@ export function FavoritesPage(props: { active: boolean }) {
 
 	return (
 		<div ref={pageRef} tabIndex={-1} data-close-scope="page" data-close-id="favorites" className={cn("absolute inset-0 z-30 flex flex-col bg-background [[data-bg-image=on]_&]:bg-transparent", props.active && "animate-pideck-surface-in", !props.active && "hidden")} role="region" aria-label={t("favorites.title")}>
-			<FavoritesWorkspace />
+			<Suspense fallback={null}>
+				<LazyFavoritesWorkspace />
+			</Suspense>
 		</div>
 	);
 }

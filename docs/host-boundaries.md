@@ -26,23 +26,25 @@
 - `src/main/pi/StandbyAgentPool.ts`：单槽位、容量 1、`STANDBY_TTL_MS = 3min` 自动回收（待命进程 RSS 数百 MB，TTL 只覆盖「打字→认领」窗口）。新会话激活经 `SessionRuntimeCoordinator.claimStandbyAgent` 认领，之后照常走 applyLatestPreferences / mergePendingPermissionSettings。
 - 只服务新会话（noSession / 恢复历史会话不认领）。本机 pi 聊天开启独立工作目录（`chatPerSessionWorkspace`）时不预热、不认领共享进程；历史会话只在文件头确认原来使用本会话子目录时复用该目录，不跟随当前开关切换。spawn 输入指纹（`src/main/pi/standbyFingerprint.ts`：扩展根/内置技能根/禁用集/offline/noExt/noSkills/customPiPath/WSL/代理/launchArgs）任一变化即丢弃回退普通 spawn；信任走 `resolveTrustWithoutPrompt`，资源未决策不池化（绝不后台弹 trust 弹窗）。
 - 已知限制：池化进程不带 `PIDECK_SESSION_ID`，安检门按默认档工作，per-session 安全覆盖对认领会话要重启才生效；池化 agent 对 `agents:list` / `agent:state-changed` 不可见。
-- 开关 `settings.standbyRuntimeEnabled`（默认开；设置 → 通用 tab）。启动耗时探针 `scripts/probePiStartup.mjs`（`JITI_DEBUG=1` 出逐模块 trace）。
+- 开关 `settings.standbyRuntimeEnabled`（默认关闭；设置 → 通用 tab。待命进程约 300MB，开与否是启动耗时与深度静置内存的显式取舍）。启动耗时探针 `scripts/probePiStartup.mjs`（`JITI_DEBUG=1` 出逐模块 trace）。
 - 只读借用（Issue #316）：草稿会话斜杠命令预览 `AgentManager.draftCommands` 经 `StandbyAgentPool.peek(projectId)` 查同项目池进程的 `get_commands`（不认领、不消费、进程须 idle、指纹须新鲜）；链路 `sessions:draft-commands` IPC → 渲染层优先预览、空/失败回退本地技能/提示词发现；dsh/browser/preview 模式返回 null。
 
 ## 例外四：一次性补全侧车（`pi-enhance-host.mjs`）
 
-只允许「一次性单条补全请求」：提示词增强 + 智能体一次性调用 + 输入预测。
+只允许「一次性单条补全请求」：提示词增强 + 智能体一次性调用 + 输入预测 + 记忆学习 + 技能沉淀复盘。
 
-- 主进程经常驻单进程 sidecar：`resources/pi-enhance-host.mjs`（stdout 只放 NDJSON，载入 `PIDECK_PI_SDK_ENTRY` 指向的 pi `dist/index.js` 建 `ModelRuntime`）。宿主收口 `src/main/pi/enhance/EnhancePromptService.ts`，启动参数定位复用 `piAuthHostLaunch` 的 `resolvePiAuthHostLaunch`；必须列进 `extraResources`。
-- 常驻单进程多 run：新 run 打断旧 run、显式 cancel、boot/run 超时、进程意外退出都在服务层结算（每 run 回调恰好一次）；显式 cancel 还须作废已经排队或正在等 boot 的请求，在下发 `complete` 前核对取消代数，不能等受理返回后才补取消。渲染层按 scopeKey 隔离，切会话作废进行中的 run，结果只回填发起方输入框。入口 `enhance:run` / `enhance:cancel` / `enhance:on-event`（`src/main/ipc/enhanceIpc.ts`；provider/modelId 只挡空白/控制字符/超长，`builtin:`、`https://`、`a/b` 形态必须放行）。
+- 主进程经常驻 sidecar 进程池：`resources/pi-enhance-host.mjs`（stdout 只放 NDJSON，载入 `PIDECK_PI_SDK_ENTRY` 指向的 pi `dist/index.js` 建 `ModelRuntime`）。宿主收口 `src/main/pi/enhance/EnhancePromptService.ts` + 共享池 `src/main/pi/enhance/EnhanceHostPool.ts`，启动参数定位复用 `piAuthHostLaunch` 的 `resolvePiAuthHostLaunch`；必须列进 `extraResources`。
+- 进程共享与并发安全：5 个消费者通过同一个 `EnhanceHostPool` 按启动指纹共享 1 个常驻工作进程（Node 运行时注入 `PI_RPC_NODE_ARGS` 低内存旗标 `--optimize-for-size --max-semi-space-size=1`，bun 等非 Node 运行时不注入；空闲 PID 经 `getIdlePids()` 纳入 Windows 工作集回收）。指纹变化时，空闲旧进程立即回收，仍在跑任务的旧进程进入 `draining` 排空并在最后一个 run 结束后自退。侧车侧 `refreshLocalConfig()` 将并发 `runtime.refresh({ allowNetwork: false })` 合并为串行单飞并按等待者引用计数取消，防止重叠调用互相踩 `ModelRuntime` 状态。
+- 消费者隔离：每个消费方仍拥有独立的 `EnhancePromptService` 单飞道（新 run 只打断本道旧 run、绝不打断其它命名空间）、独立的 `cancel()`（作废排队/boot 请求并核对取消代数）和独立的 `systemPrompt` 边界，事件按 `runId` 路由结算恰好一次，池子按 lane 引用计数回收（全部消费方 `dispose()` 后杀进程）。渲染层按 scopeKey 隔离，切会话作废进行中的 run，结果只回填发起方输入框。入口 `enhance:run` / `enhance:cancel` / `enhance:on-event`（`src/main/ipc/enhanceIpc.ts`；provider/modelId 只挡空白/控制字符/超长，`builtin:`、`https://`、`a/b` 形态必须放行）。
 - 常驻进程的启动指纹（node / 助手脚本 / SDK 入口 / 代理 env）在**每次受理时**重新求值，任一变化即重建进程：env 在 spawn 时定格，不重建会让用户「改了代理设置却还是旧出口」。代理按 `proxyModel` 走与 pi 会话同一套名单语义（`applyPiProxyModeWithProvider` + `computeGenProxyKey`），因此名单模式下换模型会在「走代理」和「直连」之间切换进程；未传模型时跟随全局开关（pi-auth 侧车即此情形）。
 - 目标模型优先级见 `src/shared/enhanceModelPreference.ts`：设置固定模型（`settings.enhanceModel`）> 会话记录 > 引导页点选 > 部署/主进程默认；默认跟随会话模型。
-- 增强系统提示词默认取内置常量 `src/shared/enhanceSystemPrompt.ts`（设置页用它展示「当前生效模板」）。用户可在设置里保存自定义模板到 `settings.enhanceSystemPrompt`，由主进程在受理时读取并注入；渲染层仍**不能**经 `enhance:run` 传 systemPrompt。智能体一次性调用 / 输入预测 / 记忆学习各自带主进程角色设定，优先级高于用户自定义模板，不受该设置影响。
-- **三个消费者必须各用独立实例**（服务的单飞语义是「新 run 打断旧 run」，共用会互相打断）：
+- 增强系统提示词默认取内置常量 `src/shared/enhanceSystemPrompt.ts`（设置页用它展示「当前生效模板」）。用户可在设置里保存自定义模板到 `settings.enhanceSystemPrompt`，由主进程在受理时读取并注入；渲染层仍**不能**经 `enhance:run` 传 systemPrompt。智能体一次性调用 / 输入预测 / 记忆学习 / 技能沉淀复盘各自带主进程角色设定，优先级高于用户自定义模板，不受该设置影响。
+- **各消费者必须各用独立 `EnhancePromptService` 实例**（单飞语义是「新 run 打断本道旧 run」；底层可经 `EnhanceHostPool` 共享同指纹常驻进程，但逻辑道、取消与系统提示词严格隔离）：
   - 输入框增强：`EnhancePromptService` 主实例（logger 默认命名空间），hook `usePromptEnhance`。
   - 智能体一次性调用：`src/main/agents/AgentInvokeService.ts` 注入另一个实例（logger / 退出清理名 `agent-invoke`）。入口 `agent-profiles:invoke` / `invoke-cancel` / `invoke-event`。`systemPrompt` 与可选 `thinkingLevel` 只能由主进程按 `agentId` 从 `AgentProfileStore`（`<userData>/agent-profiles.json`）解析，**渲染层不得传**（只传短 instruction、目标语言与 provider/modelId）。侧车 `complete` 帧新增可选字段 `thinkingLevel`（仅接受规范思考档位白名单），非 `"off"` 的有效档位作为 `streamSimple` 的 `reasoning` 选项传入，`"off"` 或未设置时不传 `reasoning`。
   - 输入预测：第三个实例（logger / 退出清理名 `prompt-suggestion`）。入口 `suggest:run` / `suggest:cancel` / `suggest:event`；`systemPrompt` / `userText` 由主进程常量（`src/main/pi/enhance/promptSuggestion.ts`）注入，渲染层禁传，并带 `purpose: "suggest"`。
-- 三者的边界：一次性、无工具、不碰会话文件；事件按 runId 配对，终态恰好一次；fail-safe 与 pi-auth 一致（sidecar 起不来只是按钮置灰/toast，不影响 pi 会话）。禁止扩展成通用模型 API 桥，禁止把 `agent-profiles:invoke` 做成任意 systemPrompt 直通。
+  - 技能沉淀复盘：`src/main/skillSediment/SkillSedimentService.ts` 注入独立实例（`createCompletionHelperService("skill-sediment")`，退出清理名 `skill-sediment`）。入口 `skill-sediment:*`（`src/main/ipc/skillSedimentIpc.ts`）。仅用于一次性无工具两阶段补全（Stage 1 轻量判别、记忆聚类 Stage 1 判别 `SKILL_SEDIMENT_MEMORY_STAGE1_SYSTEM_PROMPT` 与 Stage 2 按需草稿合成）；`systemPrompt` 只能由主进程常量（`src/main/skillSediment/sedimentPrompts.ts` / `memoryCluster.ts`）注入，渲染层禁传 `systemPrompt` 或任意文件路径；支持本机被动使用计数与仅归档不删除治理（`skillArchive.ts`）；远端 SSH `pi` 项目仅复用既有冻结 `resources.*` 与 `RemoteSessionHistoryReader`（零 helper 脚本改动）；不改写活着的会话 JSONL，fail-safe（失败仅记日志不影响会话）。
+- 边界：一次性、无工具、不碰会话文件；事件按 runId 配对，终态恰好一次；fail-safe 与 pi-auth 一致（sidecar 起不来只是按钮置灰/toast，不影响 pi 会话）。禁止扩展成通用模型 API 桥，禁止把 `agent-profiles:invoke` 或 `skill-sediment:*` 做成任意 systemPrompt 直通。
 - 输入预测只消费已完成的问答：当前会话存在用户消息，且末条为非空、`stopReason: "stop"` 的助手回复；新会话首发前、流式中、工具中间回复、失败/中断/截断或结束态未知均不调用，首轮正常回复完成后允许预测。不能把预热/激活的 `starting → idle` 当作回答完成；守卫 `tests/usePromptSuggestion.test.mjs`。
 - 输入预测的展示：ghost 文案是绝对定位视觉层，**不得写进 ProseMirror 文档**（不参与撤销/发送判定）；Tab / → 采纳时整体回填草稿，Esc 忽略，失败静默。开关 `settings.promptSuggestionEnabled`（缺省开，只有字面 false 能关）。
 - 智能体本身是 PiDeck 层预设：会话绑定存 `AgentMarketSettings.sessionAgentBindings`（只能经 `agent-profiles:bind-session` 改）；会话**首次**发送时 `sessionIpc` 用 `composeAgentInstruction` 把角色设定拼进本轮 prompt（pi 走隐藏 `agentMessage`；DSH/ACP 都没有该通道且会拒收整条 prompt，退化为可见前缀）。角色设定随第一条用户消息留在历史里，之后轮次不重复注入。PiDeck 不替 pi 写系统提示。
@@ -60,12 +62,12 @@
 - 能力各自有独立开关（`cuaEnabled` / `browserAgentEnabled`，默认都关）、独立 gate 与独立 autoApprove（默认自动放行，可关闭改为逐次确认）。host 只在任一能力启用时监听并写 mcp.json，两者都关时停监听并注销。工具按开关条件注册：**host 存活 ≠ 能力启用**。
 - 只读工具免审批；写工具 fail-closed（无 approval handler / 超时 / 拒绝即不执行）。页面与屏幕内容是不可信输入；工具输出不得包含凭据，日志不得写页面文本或截图内容。
 - 禁止扩展成通用宿主控制通道：不得暴露任意 JS 执行、文件系统、shell、任意 HTTP 代理、会话/模型控制。内置浏览器工具不得绕过 `isAllowedBrowserPanelUrl`、不得注入 preload / 放开 allowpopups、不得改 webview 安全档位。
-- 与 `pideck`（对外 MCP 服务，见 `docs/pideck-mcp.md`）是两个独立端点：CUA/浏览器工具只服务 pi；ACP 调用（`acp_tools_list` / `sessions_create` / `sessions_send` / `sessions_wait` / `sessions_messages` / `sessions_stop`）只存在于 `pideck`，由独立开关 `allowAcpInvoke` 约束，**不在本端点扩展**。
+- 与 `pideck`（对外 MCP 服务，见 `docs/pideck-mcp.md`）是两个独立端点：CUA/浏览器工具只服务 pi；ACP 调用（`acp_tools_list` / `sessions_create` / `sessions_send` / `sessions_wait` / `sessions_messages` / `sessions_stop`）与技能沉淀提议工具（`allowSkillSedimentPropose`，默认关：`skill_sediment_list` 只读元数据且不含路径，`skill_sediment_propose` 仅写入待审提案不落盘技能文件）只存在于 `pideck`，各自受独立开关约束，**不在本端点扩展**。
 - 详见 `docs/archive/plans/browser-agent-plan.md`（工具面、快照契约、风险与合并门禁）。
 
 ## 例外七：会话分组宿主数据（`sessionGroups.*`，只允许分组读写）
 
-- 会话分组是 PiDeck 自己的本地数据（`<userData>/session-groups.json`，主进程 `SessionGroupStore` 持有与原子落盘），消费方两处：侧栏「分组」树（只读）与会话分组插件页（读写）。插件经专属 preload 的 `pideck.sessionGroups.list/save/delete/reorder` 访问，需 manifest 声明 `sessionGroups.manage`；请求走 `hostPluginRequest` 同一条通道，broker 逐方法验权，不做前缀推断。
+- 会话分组是 PiDeck 自己的本地数据（`<userData>/session-groups.json`，主进程 `SessionGroupStore` 持有与原子落盘），消费方两处：侧栏「分组」树（读写：新建分组、新建会话入组、拖入会话）与会话分组插件页（读写）。插件经专属 preload 的 `pideck.sessionGroups.list/save/delete/reorder` 访问，需 manifest 声明 `sessionGroups.manage`；请求走 `hostPluginRequest` 同一条通道，broker 逐方法验权，不做前缀推断。侧栏只经 `session-groups:*` 桌面 IPC 经同一 store 写入（每次写前 list 取最新，只改本组成员与目录范围），不放开任何通用写接口。
 - **写入是整体替换式**（按 group id upsert），不做字段级合并；保存/删除/排序成功后 store 广播 `session-groups:changed`，桌面帧据此刷新侧栏。插件不是唯一写入方时的竞态由「启动时一次性迁移 + 单写方约定」收敛：v2 插件私有 storage 只在首次启动被导入一次（只读不删），之后一律以宿主 store 为准。
 - 禁止扩成通用存储桥：不得在此通道上夹带任意键值、会话正文、文件路径或设置读写；会话 id 只是引用，失效引用由消费方按 catalog 过滤，宿主不追删、不校验会话存在性。
 
@@ -101,6 +103,8 @@
 - 宿主权威判据（不发全量 `get_entries` RPC，与 `runtimeHistoryLoader` 防大卡 JSON 卡主进程纪律一致）：主进程发送前用本地 `SessionHistoryReader.getSessionDisplayIndex` 索引核对目标是当前活动分支的 user 消息并取 `expectedParentId = parentId`；发送后**有界读取会话 JSONL 末尾 64KB**，按 pi `_buildIndex` 同口径取「最后一个非 session 条目」，断言它正是 `customType === "pi-deck-tree-rewind"`、`data.targetUserId === entryId` 且 `parentId === expectedParentId`；同时用 `get_state` 核对 `sessionId`/`sessionFile` 未变。任一不符均报失败且不刷新缓存。
 - 宿主入口：专用 IPC `sessions:runtime-tree-rewind` → `sessionRunIpc` → `AgentManager.treeRewindToUserEntry` → `src/main/pi/treeRewindCommand.ts`：校验 target（`sessionRuntimeCoordinator.validateTarget`）、仅本机 pi（拒绝 DSH/ACP/远端 SSH runtime）、idle 与无挂起 UI 请求、`get_state` 非流式/非压缩；按 `get_commands` 的 `sourceInfo.path` basename 核对命令来自 `pi-deck-tree-rewind.ts` 并用 pi 分配的 `name` 发送（防同名扩展冒充）；发**裸 RPC `prompt`**（**禁止复用 `sendPrompt`**，避免写入乐观用户消息），发前 `get_entries` 验证目标是当前活动分支上的 user 消息并记录其 `parentId` 为 `expectedLeafId`，发后核对 `leafId === expectedLeafId` 且 `sessionId`/`sessionFile` 未变（否则报取消/未完成，不谎报成功）；最后调 `loadMessages` 刷新主进程消息缓存并走标准 flush 下发渲染层。渲染层在同一 `sessionId` 下把原话回填当前输入框。
 - 代码文件回滚（方案 A+ 确认框可选项）不在扩展内：用户勾选时由渲染层先调现有 `restoreRewindCheckpoint(target, checkpointId, "files")`（自带 `before-restore` 备份与分支守卫），**成功后再**调对话原地回退；文件回滚失败直接中止不动对话。因 `sessionId` 不变，检查点过滤不受换分支影响。无可用检查点时确认框与 toast 如实说明仅回退对话。
+- 运行中撤销/重发（方案 1，点击先弹确认）：由用户确认后传 `stopIfRunning: true`，主进程先发原生 RPC `clear_queue` + `abort`（pi 官方 `abort` 响应会等会话 idle 才返回）并轮询 `get_state` 确认 `!isStreaming && !isCompacting`、清除挂起 UI 门后才继续原地回退；未传该参数时保持非空闲拒绝。
+- **AI 栏「独立分叉」（`sessions:runtime-fork-independent`，标准会话管理 IPC，单进程路线 B）**：不复用 pi `fork` RPC 的同进程换绑语义（那会中止原会话正在跑的任务并抢走原 runtime）。流程：`sessionCatalog.createDraft` 建独立新会话草稿（`initialForkFrom` 不进会话身份 key，不会命中原 runtime）→ `SessionRuntimeCoordinator.activateIndependentFork` 启动**该新会话自己的长期 pi 进程**（仅这一次启动；`CreateAgentInput.initialForkFrom` 让 `PiProcess.start` 以原生 CLI `--fork <原文件>` 启动——pi 原生生成新分支文件并打开它，原会话进程与原文件零触碰）→ 非末轮直接在这同一个新 runtime 内调 `this.agents.treeRewindToUserEntry`（本例外扩展命令）把它的活动分支定位到下一条 user 之前（落持久 marker），`set_session_name` 写 `(fork)` → 返回新 `targetSessionId`，渲染层经 `services.openReplacedRuntimeSession`（源码核实仅为渲染层 `refreshProjectSessions` + `registerOpenSession` + `selectSessionCommand` 导航，不调主进程换绑、不停原 runtime）切到新会话（原会话 runtime 后台保留）。仅本机非 SSH pi 会话开放。
 - 用户栏「重发」也复用同一 `treeRewind` 原地回退链路（`runInPlaceResend`）：退回该用户消息之前后直接调标准 `submitPromptSnapshot` 自动投递原文（`requireAppliedModel: true`），与「撤销」只差「自动发 vs 回填输入框手动发」，同样不新建文件、不换 `sessionId`；仅本机持久化 pi 走此分支（匿名/生图/远端 SSH 保持各自原有分支）。
 - 注入与覆盖层：加入 `INTERNAL_BUILT_IN_EXTENSIONS`（始终随 RPC 注入，除 `piRpcNoExtensions`；不进设置页、不受用户移除列表影响），同步进 `resources/extensions/extensions-manifest.json`；旧覆盖层缺该文件时 `resolveBuiltInExtensionPath` 按既有规则回落随包文件。
 - 禁止项：禁止把此扩展扩成任意 `ctx` 调用桥；禁止开启 `summarize: true`（禁止后台静默触发 LLM 摘要计费）；禁止改写/删除会话 JSONL 原有行；禁止对非本机 pi 后端开放入口。

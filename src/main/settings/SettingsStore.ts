@@ -7,7 +7,20 @@ import { DEFAULT_LOGO_STYLE } from "../../shared/types/settings";
 import { migrateBrandLogo, sanitizeBrandingPatch } from "./brandingSettings";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../shared/imageGenParams";
 import { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, normalizeSidebarPageSize } from "../../shared/sidebarPaging";
-import { createDefaultExternalEditorSettings, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, TOAST_DURATION_STICKY_MS, normalizeSoundAlertSettings, type AppSettings, type TerminalConfirmCloseMode, type TerminalCursorStyle, type TerminalThemeId } from "../../shared/types";
+import { normalizeFileIconSize, normalizeFileIconTheme } from "../../shared/types/fileIconTheme";
+import {
+	createDefaultExternalEditorSettings,
+	createDefaultSkillSedimentSettings,
+	createDefaultSoundAlertSettings,
+	DEFAULT_PET_SCALE,
+	DEFAULT_TOAST_DURATION_MS,
+	TOAST_DURATION_STICKY_MS,
+	normalizeSoundAlertSettings,
+	type AppSettings,
+	type TerminalConfirmCloseMode,
+	type TerminalCursorStyle,
+	type TerminalThemeId,
+} from "../../shared/types";
 import { applySessionAutoArchiveSettingsFromDisk, createDefaultSessionAutoArchiveSettings, sanitizeSessionAutoArchivePatch } from "../../shared/types/sessionAutoArchive";
 import { normalizePinnedSessionIds } from "../../shared/pinnedSessions";
 import { normalizeSessionSortMode } from "../../shared/sessionSort";
@@ -26,6 +39,7 @@ import { normalizeQuickMessages } from "../../shared/quickMessages";
 import { sanitizePiCustomPaths } from "../pi/piCustomPaths";
 import { normalizeProxyList, sanitizeOptionalPositiveIntMs, sanitizeOptionalRetryCount } from "./settingsSanitizers";
 import { applyWebRemoteSettingsFromDisk, sanitizeWebRemoteSettingsPatch } from "./webRemoteSettingsSanitize";
+import { applySkillSedimentSettingsFromDisk, sanitizeSkillSedimentSettingsPatch } from "./skillSedimentSettingsSanitize";
 import { sanitizeCustomThemeSnapshot } from "../../shared/customThemes";
 import { normalizeThemeAppearance } from "../../shared/themeSkinMigration";
 import { sanitizeAcpToolConfigDefaults, sanitizeAcpTools } from "../acp/acpToolConfig";
@@ -38,17 +52,14 @@ import { normalizeRemoteProjectTrustRecords } from "../remote/RemoteProjectTrust
 import { setConfiguredGitPath } from "../git/gitExecutable";
 import { renameWithRetry } from "../utils/fsRetry";
 import { resolveLocalPiAgentDir } from "../config/localPiAgentDir";
-
 /** 桌面端 settings.json（userData），与 pi agent settings 分离 */
 function desktopSettingsPath() {
 	return join(app.getPath("userData"), "settings.json");
 }
-
 /** 本机 pi agent 的 settings.json 路径。 */
 function piAgentSettingsPath() {
 	return join(resolveLocalPiAgentDir(app.getPath("home")), "settings.json");
 }
-
 /** 同步读取桌面 settings.json（app.ready 前可用）。文件缺失时返回空对象。 */
 function readDesktopSettingsSync(): Partial<AppSettings> {
 	try {
@@ -58,7 +69,6 @@ function readDesktopSettingsSync(): Partial<AppSettings> {
 		return {};
 	}
 }
-
 /**
  * 在 app.ready 之前同步读取 Chromium 沙箱偏好。
  * `no-sandbox` 必须在 ready 前 append，否则本进程已无法改 Chromium 启动参数。
@@ -68,7 +78,6 @@ function readDesktopSettingsSync(): Partial<AppSettings> {
 export function readElectronChromiumSandboxPreference(settings: Partial<AppSettings> = readDesktopSettingsSync()): boolean {
 	return settings.electronChromiumSandbox === true;
 }
-
 /**
  * 在 app.ready 之前同步读取单实例偏好。
  * 版本级单实例锁必须在 ready 前申请（见 main/singleInstance.ts）。
@@ -80,7 +89,6 @@ export function readSingleInstancePreference(settings: Partial<AppSettings> = re
 	// 未配置时默认开启单实例；只有显式 false 才允许同版本多开。
 	return value !== false;
 }
-
 /**
  * 在 app.ready 之前同步读取桌面宠物开关（启动时快照）。
  * Linux 的 XWayland 兼容层（见 main/linuxDisplayBackend.ts，#108）必须在 ready 前
@@ -152,6 +160,8 @@ const defaultSettings: AppSettings = {
 	accent: "default",
 	themeStyle: "classic",
 	themePalette: "classic-green",
+	fileIconTheme: "material",
+	fileIconSize: 20,
 	logoStyle: DEFAULT_LOGO_STYLE,
 	logoStylePdMigrated: true,
 	// 自定义 logo 图（data URL）与显示名称：默认空 = 未启用，旧 settings.json 缺这两个键也走这里
@@ -310,19 +320,14 @@ Gitmoji 对应关系：
 	// 默认按需启动，避免静置时常驻备用进程；可在设置开启预热
 	standbyRuntimeEnabled: false,
 
-	// session-store 条目表默认开：Wave 2b 把条目表落盘后，重启后首次打开大会话 14–20ms
-	// （TS 冷建表 99–188ms），见 docs/archive/plans/session-data-plane-plan.md §8.11；置 false 可回退纯 TS 解析。
+	// session-store 默认开；置 false 可回退纯 TS 解析。
 	sessionStoreEnabled: true,
-
-	// CUA 默认关闭：关闭时不监听本地端点、不改动 pi 的 mcp.json，与现状完全一致
+	// CUA / 记忆 / 浏览器 Agent 均默认关闭（关闭时不改动 pi 的 mcp.json 或监听端点）。
 	cuaEnabled: false,
-	// 自动审批默认开启；显式保存的 false 仍由 load 合并保留，不自动改写用户选择。
 	cuaAutoApprove: true,
-
-	// 智能体记忆默认关闭：关闭时不注册 MCP 服务器、不改动 pi 的 mcp.json（与现状一致）
 	agentMemoryEnabled: false,
-	// 学习循环默认关：开启后回合结算会调模型提炼记忆，属于会花钱的行为。
 	agentMemoryAutoLearnEnabled: false,
+	skillSediment: createDefaultSkillSedimentSettings(),
 
 	// 浏览器 Agent 默认关闭：不注册 browser_* 工具，端点是否监听取决于 CUA 是否已开启。
 	// 开启后写动作默认免审批（与 CUA 一致）；关闭自动审批后逐次确认。
@@ -568,6 +573,8 @@ export class SettingsStore {
 			const appearance = normalizeThemeAppearance(this.settings);
 			this.settings.themeStyle = appearance.themeStyle;
 			this.settings.themePalette = appearance.themePalette;
+			this.settings.fileIconTheme = normalizeFileIconTheme(this.settings.fileIconTheme);
+			this.settings.fileIconSize = normalizeFileIconSize(this.settings.fileIconSize);
 			delete this.settings.themeSkin;
 			// 兼容清理：过程组已转正为唯一展示方式（平铺渲染下线），旧 settings.json 里的
 			// processGroupDisplay 开关字段直接丢弃，不再回读、也不会被后续保存写回。
@@ -739,6 +746,7 @@ export class SettingsStore {
 			// 不要在这里注入出厂清单——出厂清单改由随包资源文件提供。
 			this.settings.quickMessages = normalizeQuickMessages(parsed.quickMessages);
 			applyWebRemoteSettingsFromDisk(this.settings, parsed, defaultSettings);
+			applySkillSedimentSettingsFromDisk(this.settings, parsed, defaultSettings);
 			// 旧设置或脏值不能隐式打开向增强模型发送会话正文的开关。
 			this.settings.enhanceIncludeContext = parsed.enhanceIncludeContext === true;
 			// 自定义增强模板：空白/超长/非字符串一律视为未自定义，回落内置模板。
@@ -889,6 +897,8 @@ export class SettingsStore {
 		// remoteProjectTrust 同属「不能让通用设置补丁碰」的一段：它决定远端项目 `.pi` 资源是否执行，
 		// 写入必须走远端 trust 域（它持有 pin 事实与 key 计算），见 replaceRemoteProjectTrust。
 		const { showThinking: _, remoteProjectTrust: __, ...safePatch } = patch;
+		if ("fileIconTheme" in safePatch) safePatch.fileIconTheme = normalizeFileIconTheme(safePatch.fileIconTheme);
+		if ("fileIconSize" in safePatch) safePatch.fileIconSize = normalizeFileIconSize(safePatch.fileIconSize);
 		// 按供应商/模型代理白名单变更时做规范化（去重去空白），避免非法值写入磁盘。
 		if ("piProxyProviders" in safePatch) {
 			safePatch.piProxyProviders = normalizeProxyList(safePatch.piProxyProviders);
@@ -1222,6 +1232,7 @@ export class SettingsStore {
 		}
 		// 外网访问族（Lite 开关 / EasyTier / 自定义公网地址）的门禁规则见 webRemoteSettingsSanitize。
 		sanitizeWebRemoteSettingsPatch(safePatch);
+		sanitizeSkillSedimentSettingsPatch(safePatch, this.settings);
 		// 自定义增强模板来自渲染层，入参不可信；归一规则与读盘同源（shared/enhanceSystemPrompt）。
 		applyEnhanceSystemPromptPatch(safePatch);
 		// 生图字段来自渲染层，非法值丢掉，避免下次请求带坏 size/watermark。

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Download, ExternalLink, Sparkles } from "lucide-react";
 import type { PromptStoreItem, PromptStoreSearchResult, PiSkillSummary } from "../../../shared/types";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { StoreSearchBar } from "./StoreSearchBar";
 
 import { useConfigEditor } from "./useConfigEditorApi";
@@ -45,7 +46,7 @@ export function SkillStoreTab(props: { onImported?: () => void; locationId?: str
 	}, []);
 
 	const handleKeyDown = (e: React.KeyboardEvent) => {
-		if (e.key === "Enter") void handleSearch(query);
+		if (e.key === "Enter" && !isComposingImeEvent(e)) void handleSearch(query);
 	};
 
 	const handleImport = async (item: PromptStoreItem) => {

@@ -76,7 +76,6 @@ import { describeExtensionFallbackSkip, formatExtensionFallbackDebug, resolveDis
 import type { DisabledExtensionsReason } from "./extensionStartupFallback";
 import { StartupDiagnosticsQueue } from "./startupDiagnosticsQueue";
 import type { QueuedStartupDiagnostic } from "./startupDiagnosticsQueue";
-
 export type { QueuedStartupDiagnostic };
 import { formatExtensionErrorReason } from "./extensionError";
 import type { RpcResponse } from "./PiRpcClient";
@@ -143,12 +142,10 @@ import { toWindowsHostPath, toWslLinuxPath, type WslEnvironment } from "../wsl/W
 import { ProjectTrustGate } from "./projectTrustGate";
 import { ExtensionUiGate } from "./extensionUiGate";
 import type { ProjectTrustChoice } from "./projectTrustGate";
-
 export type { ProjectTrustChoice };
 import { emitAgentMessageMeasured } from "../perf/messageFlushMeter";
 import { isContextOverflowError } from "../../shared/contextOverflow";
 import { reasoningText } from "../../shared/reasoningText";
-
 /**
  * prompt / steer / follow_up 响应的 disposition 取值（pi CHANGELOG 0.99.0 #9098）。
  * - "started"：已启动一次 agent run；
@@ -156,7 +153,6 @@ import { reasoningText } from "../../shared/reasoningText";
  * - "handled"：被扩展命令或 input handler 消费，**没有**启动 run。
  */
 export type PromptDisposition = "started" | "queued" | "handled";
-
 /**
  * 从 prompt RPC 成功响应的 data 里读 disposition；老版本 pi 不带该字段 → undefined。
  *
@@ -169,16 +165,13 @@ function readPromptDisposition(data: unknown): PromptDisposition | undefined {
 	const disposition = (data as Record<string, unknown>).disposition;
 	return disposition === "started" || disposition === "queued" || disposition === "handled" ? disposition : undefined;
 }
-
 /**
  * PiDeck 自动命名的来源（#266）："auto" = 内置扩展经 marker 校验的模型标题（终态），
  * "fallback" = 首条消息派生的兜底名（可被 auto 升级）。catalog 据此决定是否能领取占位标题。
  */
 export type AutomaticTitleSource = "auto" | "fallback";
-
 /** 会话身份 key 只读这些字段（与 `buildAgentSessionKey` 的入参同域；`sessionKeyFor` 追加远端主机限定）。 */
 type AgentSessionKeyInput = Pick<CreateAgentInput, "projectId" | "sessionPath" | "environment" | "source" | "wslDistro" | "wslUser" | "importedSourceId">;
-
 export class AgentManager {
 	private readonly sessionLocatorRouter = new SessionLocatorRouter();
 	/** 本网关的运行时后端身份：pi。 */
@@ -193,7 +186,6 @@ export class AgentManager {
 	 *  isStreaming 不再只依赖 pi get_state 轮询：轮询在 text_delta 期间不触发，
 	 *  前端 streamingMessageId → MarkdownStream 逐字渐显依赖它，缺失会“整段蹦出”。 */
 	private readonly streamingAgents = new Set<string>();
-
 	/** 当前是否有任何 agent 正在流式输出（内存采样探针用，避免直接暴露内部 Set）。 */
 	hasActiveStreaming(): boolean {
 		return this.runtimeState.hasActiveStreaming();
@@ -850,7 +842,6 @@ export class AgentManager {
 			addMessage: (agentId, role, text, meta, images) => this.addMessage(agentId, role, text, meta, images),
 			emitState: () => this.emitState(),
 		});
-
 		// 自动重试状态卡域（拆分第十一刀）：消息列表与卡片索引由本类持有（清理/失败留痕直接读写），按引用注入。
 		this.retryStatus = new RetryStatusMessages({
 			messages: this.messages,
@@ -858,7 +849,6 @@ export class AgentManager {
 			scheduleMessageEmit: (agentId, immediate) => this.scheduleMessageEmit(agentId, immediate),
 		});
 	}
-
 	/**
 	 * 已准备好的远端启动计划（agentId → 计划 + 配对启动器）。
 	 *
@@ -867,12 +857,10 @@ export class AgentManager {
 	 * `spawnAndGetState` 消费、`clearAgentState` 随生命周期清理（agentId 每次 spawn 都是新 UUID）。
 	 */
 	private readonly remoteLaunchByAgent = new Map<string, { plan: RemoteSshPiRuntimeLaunchPlan; launcher: PiRuntimeLauncher }>();
-
 	/** Wave 2：注入 session-store 条目表读取器（未注入/返回 null 时读者回退 TS 逐行解析）。 */
 	setSessionStoreIndexReader(reader: ((hostPath: string, version: { size: number; mtimeMs: number }) => Promise<unknown>) | null): void {
 		this.sessionStoreIndexReader = reader ?? undefined;
 	}
-
 	private sessionStoreIndexReader?: (hostPath: string, version: { size: number; mtimeMs: number }) => Promise<unknown>;
 
 	configureWsl(environment: WslEnvironment | null): void {
@@ -994,6 +982,7 @@ export class AgentManager {
 		options: {
 			projectPath: string;
 			sessionPath?: string;
+			initialForkFrom?: string;
 			deckSessionId?: string;
 			trustOverride?: "approve" | "no-approve";
 			noSession?: boolean;
@@ -1078,6 +1067,7 @@ export class AgentManager {
 		options: {
 			projectPath: string;
 			sessionPath?: string;
+			initialForkFrom?: string;
 			deckSessionId?: string;
 			trustOverride?: "approve" | "no-approve";
 			noSession?: boolean;
@@ -1118,7 +1108,7 @@ export class AgentManager {
 			projectPath: options.projectPath,
 			onExit: options.onExit,
 		});
-		const client = await process.start(options.sessionPath, options.trustOverride, options.noSession);
+		const client = await process.start(options.initialForkFrom ?? options.sessionPath, options.trustOverride, options.noSession, options.initialForkFrom ? "--fork" : undefined);
 		this.advanceActivity(agentId, "initializing");
 		void this.appLogger?.info("agent", "Agent get_state request start", {
 			agentId,
@@ -2699,13 +2689,13 @@ export class AgentManager {
 		});
 	}
 
-	private async withTemporarySession<T>(projectId: string, sessionPath: string, run: (process: PiProcess) => Promise<T>): Promise<T> {
+	private async withTemporarySession<T>(projectId: string, sessionPath: string, run: (process: PiProcess) => Promise<T>, sessionArgFlag?: "--session" | "--fork"): Promise<T> {
 		const project = this.getProject(projectId);
 		if (!project) throw new Error(`Project not found: ${projectId}`);
 		if (!isLocalProject(project)) throw new Error("UNSUPPORTED_PROJECT_LOCATION");
 		const trustOverride = await this.projectTrust.ensureProjectTrust(project);
 		const process = this.createPiProcess(project.path, sessionPath);
-		await process.start(sessionPath, trustOverride);
+		await process.start(sessionPath, trustOverride, undefined, sessionArgFlag);
 		try {
 			return await run(process);
 		} finally {
@@ -2879,22 +2869,22 @@ export class AgentManager {
 	 */
 	/** 会话内原地树回退到指定用户消息之前（host-boundaries 例外十；不换 sessionId、不新建文件）。 */
 	/** 会话内原地树回退到指定用户消息之前（host-boundaries 例外十；不换 sessionId、不新建文件）。 */
-	async treeRewindToUserEntry(agentId: string, entryId: string): Promise<TreeRewindResult> {
+	async treeRewindToUserEntry(agentId: string, entryId: string, options?: { stopIfRunning?: boolean }): Promise<TreeRewindResult> {
 		const runtime = this.requireRuntime(agentId);
 		if (this.isRemoteRuntime(runtime.tab.projectId)) throw new Error("In-place rewind is only available for local pi sessions.");
 		const hostSessionPath = runtime.tab.sessionPath ? this.toSessionHostPath(runtime.tab.sessionPath) : "";
-		const fileDeps = createTreeRewindFileDeps(this.sessionHistoryReader, hostSessionPath);
-		const host: TreeRewindHost = {
+		const host = {
 			isLive: () => this.agents.get(agentId) === runtime && runtime.process.isRunning(),
 			getTabStatus: () => runtime.tab.status,
 			hasPendingUI: () => this.uiGate.hasPendingUIRequests(agentId),
-			request: (c, t) => runtime.process.client.request(c, t),
-			lookupTarget: fileDeps.lookupTarget,
-			readLastPersistedEntry: fileDeps.readLastPersistedEntry,
+			request: (c: { type: string } & Record<string, unknown>, t?: number) => runtime.process.client.request(c, t),
+			...createTreeRewindFileDeps(this.sessionHistoryReader, hostSessionPath),
+			onAborted: () => this.uiGate.cancelPendingUIRequests(agentId),
 			reloadMessages: () => this.loadMessages(agentId, false),
 		};
-		return executeTreeRewindRpc(entryId, host);
+		return executeTreeRewindRpc(entryId, host, options);
 	}
+
 	async reloadResources(agentId: string): Promise<PiCommand[]> {
 		const runtime = this.requireRuntime(agentId);
 		if (!runtime.process.isRunning()) throw new Error("Agent process is not running");

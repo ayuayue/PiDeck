@@ -5,6 +5,7 @@ import { Input } from "./input";
 import { cn } from "../../lib/utils";
 import { t } from "../../i18n";
 import { paginationWindow } from "../../utils/pagination";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 
 /**
  * 共享分页控件：上一页 / 页码窗口（带省略号）/ 下一页 / 跳页输入框。
@@ -56,7 +57,7 @@ export function Pagination(props: { page: number; totalPages: number; onPageChan
 				value={jumpInput}
 				onChange={(event) => setJumpInput(event.target.value)}
 				onKeyDown={(event) => {
-					if (event.key === "Enter") jump();
+					if (event.key === "Enter" && !isComposingImeEvent(event)) jump();
 				}}
 				onBlur={() => setJumpInput("")}
 				className="h-8 w-14 text-center text-caption tabular-nums"

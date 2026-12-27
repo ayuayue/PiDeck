@@ -20,6 +20,7 @@ import { setAppLogger } from "../logging/sharedLogger";
 import { PiAuthService } from "../pi/auth/PiAuthService";
 import { resolvePiAuthHostLaunch } from "../pi/auth/piAuthHostLaunch";
 import type { EnhancePromptService } from "../pi/enhance/EnhancePromptService";
+import type { CompletionHelperNamespace } from "./completionHelperService";
 import { PiLocator } from "../pi/PiLocator";
 import { ProjectStore } from "../projects/ProjectStore";
 import type { UserDataNameMigration } from "../projects/userDataNameMigration";
@@ -54,7 +55,7 @@ export interface CoreServicesContext {
 	/** index.ts 的本地化入口（每调用现求值，不做启动期快照）。 */
 	readonly mainCopy: (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string;
 	/** index.ts 的侧车工厂：增强/输入预测/记忆学习三个实例共用同一套协议装配。 */
-	readonly createCompletionHelperService: (namespace: "enhance" | "agent-invoke" | "suggest" | "agent-memory") => EnhancePromptService;
+	readonly createCompletionHelperService: (namespace: CompletionHelperNamespace) => EnhancePromptService;
 	readonly quitCleanup: QuitCleanupRegistry;
 	readonly bootAnchorMs: number;
 	readonly updateChannel: UpdateChannel;
@@ -99,6 +100,7 @@ export interface CoreServices {
 	readonly enhancePromptService: EnhancePromptService;
 	readonly promptSuggestionService: EnhancePromptService;
 	readonly agentMemoryLearnService: EnhancePromptService;
+	readonly skillSedimentCompletionService: EnhancePromptService;
 	readonly configManager: ConfigManager;
 	readonly configBackupManager: ConfigBackupManager | undefined;
 }
@@ -277,10 +279,12 @@ export function startCoreServices(ctx: CoreServicesContext): CoreServices {
 	// 输入预测：与增强同协议、独立进程；启动期只装配，首次预测才拉起侧车。
 	const promptSuggestionService = ctx.createCompletionHelperService("suggest");
 	quitCleanup.register("prompt-suggestion", () => promptSuggestionService?.dispose());
-	// 记忆学习循环：只在用户开启开关后才会被调用（见 registerIpc 里的回合结算钩子），
-	// 这里只装配实例——侧车进程仍然是首次真正需要时才拉起。
+	// 增强、输入预测与记忆学习各自使用独立进程（单飞语义，见 host-boundaries 例外四）。
 	const agentMemoryLearnService = ctx.createCompletionHelperService("agent-memory");
 	quitCleanup.register("agent-memory-learn", () => agentMemoryLearnService?.dispose());
+	// 技能沉淀复盘：独立补全侧车实例，避免打断提示词增强/预测/记忆学习（host-boundaries 例外四）。
+	const skillSedimentCompletionService = ctx.createCompletionHelperService("skill-sediment");
+	quitCleanup.register("skill-sediment", () => skillSedimentCompletionService?.dispose());
 	// DSH 用量链路（backend="dsh"）：配置落 $DSH_HOME/usage-probes.json、凭据从
 	// $DSH_HOME/.credentials.yaml 读，与 pi 侧链路（~/.pi/agent）完全同构、互不干扰。
 	// DSH_HOME 解析与 DshHost 同一套（设置覆盖 > ~/.dsh > 应用私有目录），getter 每次求值，
@@ -338,6 +342,7 @@ export function startCoreServices(ctx: CoreServicesContext): CoreServices {
 		enhancePromptService,
 		promptSuggestionService,
 		agentMemoryLearnService,
+		skillSedimentCompletionService,
 		configManager,
 		configBackupManager,
 	};

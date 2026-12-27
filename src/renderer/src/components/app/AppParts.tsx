@@ -61,7 +61,6 @@ export {
 	AssistantText,
 	UserBubble,
 	ImagePreviewModal,
-	stripMarkdown,
 	MultiSelectModal,
 	ConversationOutline,
 	DrawerContent,

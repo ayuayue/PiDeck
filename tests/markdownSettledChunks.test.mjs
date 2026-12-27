@@ -5,7 +5,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const CHUNKER = "src/renderer/src/components/session/markdown/incrementalMarkdown.ts";
 const POLICY = "src/renderer/src/components/session/markdownStreamPolicy.ts";
-const STREAM = "src/renderer/src/components/session/MarkdownStream.tsx";
+const STREAM = "src/renderer/src/components/session/MarkdownStreamImpl.tsx";
 const { splitAnswerSections, splitMarkdownChunks } = loadTsCommonJs(CHUNKER);
 
 test("short multi-heading answers avoid a plain-text placeholder and a second layout", () => {

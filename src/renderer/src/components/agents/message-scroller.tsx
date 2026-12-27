@@ -8,7 +8,7 @@
 // navigation="rail"，属死代码；如未来需要导航轴，用 `npx shadcn add @beui/...` 重装。
 
 import { useReducedMotion } from "motion/react";
-import { type ComponentPropsWithRef, type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentPropsWithRef, type Ref, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { isFollowEscapeEdge, isFollowSnapshotFresh, useStickToBottom, type ScrollToBottom, type ScrollByWheel, type ScrollIntentSource, type ScrollUserIntent, type StopScroll } from "@/lib/stick-to-bottom";
 import { MessageScrollerGeometryContext, useMessageScrollerGeometry } from "./message-scroller-context";
@@ -108,7 +108,13 @@ export function MessageScroller({
 	const engineRestoreAt = stick.restoreAt;
 	const engineStopScroll = stick.stopScroll;
 	const engineScrollByWheel = stick.scrollByWheel;
-	const geometry = useMessageScrollerGeometry(viewportRef, contentRef, engineRestoreAt);
+	// 是否「真的在跟底」：引擎 isAtBottom 可能与 controller 的 autoScroll 分叉（跳转/钉行时
+	// shouldIgnoreFollowReport 会保留 autoScroll=false 而引擎仍 isAtBottom=true），所以同时看 followOutput。
+	// 只暴露只读探针（无状态、引用稳定），供展开折叠前判断读者是否在跟底。
+	const followOutputRef = useRef(followOutput);
+	followOutputRef.current = followOutput;
+	const geometryFollow = useMemo(() => ({ isFollowing: () => engineLiveState.isAtBottom && followOutputRef.current }), [engineLiveState]);
+	const geometry = useMessageScrollerGeometry(viewportRef, contentRef, engineRestoreAt, geometryFollow);
 
 	// 把引擎能力挂到外部 ref，供 SessionTimelineController 的回底按钮/历史位置恢复使用。
 	useEffect(() => {

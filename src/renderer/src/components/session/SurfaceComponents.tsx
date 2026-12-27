@@ -18,7 +18,6 @@ import { useAtomValue } from "jotai";
 import type { TpsDisplayMode } from "../../../../shared/types/settings";
 import { tpsDisplayModeAtom } from "../../atoms/tps-atoms";
 import { buildTpsDisplay } from "../../utils/tpsDisplay";
-import "katex/dist/katex.min.css";
 import { MessageImage } from "./MessageImage";
 import { summarizeMessage, type RenderMessage, type ComposerSuggestionResult, type ComposerTrigger, groupToolMessages, buildOutline, detectTrigger, applySuggestion, clearSuggestionTrigger, buildSuggestionItems, mergeCommands, matches, displayPath, flattenFiles } from "../app/AppUtils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
@@ -64,7 +63,6 @@ import {
 	Quote,
 	EyeOff,
 } from "lucide-react";
-import { getFileIconSeti, getFileIconColor, getFileTypeLabel } from "../../fileIcons";
 import { normalizeSessionPathForCompare } from "../../agentListDisplay";
 import { getI18nLocale, t } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -104,7 +102,7 @@ import { imageContentSrc } from "../../../../shared/imageContentSrc";
 import { parseRichInputChips, unwrapFileChipPath, formatChipDisplayLabel, isDirectoryFileChip } from "./composer/chips";
 import { buildBubbleRefSegments, replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import type { BubbleRefSegment } from "./composer/quoteChip";
-import { stripMarkdown } from "../../utils/markdownPlainText";
+import { stripMarkdownAsync } from "../../utils/stripMarkdownAsync";
 
 import type { WorkspaceDrawerPanel } from "../../hooks/useWorkspacePanels";
 import { formatDuration, formatTime, stripAnsi, formatPercent } from "./TimelineFormat";
@@ -113,8 +111,6 @@ import { visionImageHashes } from "../../utils/visionImageHash";
 import { ToolCard, ToolGroupCard, type DiffFileHandler } from "./ToolCallComponents";
 import { DiagnosticMessageCard, RespondingIndicator, ThinkingBlock } from "./TimelineEventCards";
 import { MultiSelectModal } from "./MessageShareModal";
-
-export { stripMarkdown };
 
 // ============================================================
 // Surface & Workspace domain components
@@ -318,7 +314,7 @@ export function SessionStatus(props: {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>{statusInner}</TooltipTrigger>
-			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(var(--drawer-width),calc(100vw-var(--space-6)))] !rounded-md !border !border-border !bg-popover !px-3 !py-2 !text-popover-foreground !shadow-md">
+			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(320px,calc(100vw-var(--space-6)))] !rounded-md !border !border-border !bg-popover !px-3 !py-2 !text-popover-foreground !shadow-md">
 				<div className="grid gap-2">
 					<div className="flex items-center justify-between gap-4 border-b border-border/70 pb-2">
 						<span className="text-caption font-semibold text-popover-foreground">{t("ctx.detail.title")}</span>
@@ -456,11 +452,11 @@ async function copyElementAsPng(element: HTMLElement) {
  * 等于每帧对整段正文跑一遍正则——调用方因此改传惰性版（配 `useLazyValue`，返回的函数
  * 引用稳定，不会击穿本组件或上游 memo）。
  */
-export function CopyMenu(props: { text?: string; resolveText?: () => string; markdown?: string; resolveMarkdown?: () => string; targetRef: React.RefObject<HTMLElement | null>; className?: string }) {
+export function CopyMenu(props: { text?: string; resolveText?: () => string | Promise<string>; markdown?: string; resolveMarkdown?: () => string; targetRef: React.RefObject<HTMLElement | null>; className?: string }) {
 	const [copied, setCopied] = useState<string | null>(null);
 	const copy = async (kind: "text" | "markdown" | "image") => {
 		try {
-			if (kind === "text") await navigator.clipboard.writeText(props.resolveText ? props.resolveText() : (props.text ?? ""));
+			if (kind === "text") await navigator.clipboard.writeText(props.resolveText ? await props.resolveText() : (props.text ?? ""));
 			if (kind === "markdown") await navigator.clipboard.writeText(props.resolveMarkdown ? props.resolveMarkdown() : (props.markdown ?? ""));
 			if (kind === "image") {
 				if (!props.targetRef.current) throw new Error("Copy target is missing");
@@ -776,7 +772,7 @@ export const UserBubble = memo(function UserBubble(props: {
 	// 原来在 render 期要算三次。只有点「复制」那一刻才需要，走 useLazyValue 推迟；
 	// 返回的函数引用稳定，`CopyMenu` 的 memo 不受影响。
 	const resolveMarkdown = useLazyValue(() => replaceExpandedRefBlocksWithLabels(message.text), [message.text]);
-	const resolvePlain = useLazyValue(() => stripMarkdown(replaceExpandedRefBlocksWithLabels(cleanText)), [cleanText]);
+	const resolvePlain = useLazyValue(() => stripMarkdownAsync(replaceExpandedRefBlocksWithLabels(cleanText)), [cleanText]);
 	return (
 		<article /* user-turn 为 e2e 选择器锚点 */ ref={rowRef} className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}`} data-message-id={message.id}>
 			{message.images && message.images.length > 0 && (
@@ -962,7 +958,6 @@ export const UserBubble = memo(function UserBubble(props: {
 							size="icon-sm"
 							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
 							data-user-action="undo"
-							disabled={props.agentRunning}
 							onClick={() => props.onUndoMessage?.(message)}
 							title={t("app.undoUserTurnTitle")}
 							aria-label={t("app.undoUserTurn")}

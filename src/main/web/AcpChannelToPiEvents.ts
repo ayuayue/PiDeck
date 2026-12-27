@@ -102,9 +102,11 @@ export class AcpChannelToPiEvents {
 			// 因此这里不能提前返回（否则首张快照里进行中的正文会永久丢失）。
 			this.seedBaseline(messages, lastUser);
 		}
+		const isIncrementalTail = typeof payload?.upsertFrom === "number";
 		// 只翻译本轮窗口（最后一条用户消息之后）：本回合内的段游标才有意义。
+		// 增量尾部切片不含前序段：lastUser 为 -1 时不能剪掉同一回合里已发过的游标，避免重复输出。
 		const windowStart = lastUser + 1;
-		this.pruneCursors(messages, windowStart);
+		if (!isIncrementalTail || lastUser >= 0) this.pruneCursors(messages, windowStart);
 
 		const events: PiEvent[] = [];
 		for (let index = windowStart; index < messages.length; index += 1) {

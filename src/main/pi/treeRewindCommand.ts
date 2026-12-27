@@ -32,6 +32,8 @@ export interface TreeRewindHost {
 	lookupTarget: (entryId: string) => Promise<{ isUserOnActiveBranch: boolean; parentId: string | null } | undefined>;
 	readLastPersistedEntry: () => Promise<PersistedTailEntry | undefined>;
 	reloadMessages: () => Promise<unknown>;
+	/** stopIfRunning 中止完成后调用（主进程借此清 UI 挂起请求门）。 */
+	onAborted?: () => void;
 }
 
 export type TreeRewindResult = { cancelled?: boolean; leafId?: string | null };
@@ -113,22 +115,40 @@ function readStateFlags(data: unknown): { isStreaming: boolean; isCompacting: bo
 	};
 }
 
-export async function executeTreeRewindRpc(targetUserEntryId: string, host: TreeRewindHost): Promise<TreeRewindResult> {
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function executeTreeRewindRpc(targetUserEntryId: string, host: TreeRewindHost, options?: { stopIfRunning?: boolean }): Promise<TreeRewindResult> {
 	const entryId = typeof targetUserEntryId === "string" ? targetUserEntryId.trim() : "";
 	if (!/^[A-Za-z0-9_-]{1,128}$/.test(entryId)) {
 		throw new Error("Invalid entry ID for in-place rewind.");
 	}
-	if (!host.isLive() || host.getTabStatus() !== "idle") {
-		throw new Error("Wait for the current response to finish before undoing.");
-	}
-	if (host.hasPendingUI()) {
-		throw new Error("Answer or dismiss the pending question before undoing.");
-	}
+	if (!host.isLive()) throw new Error("Session runtime is not running");
 
-	const state0 = await host.request({ type: "get_state" }, 10_000);
+	let state0 = await host.request({ type: "get_state" }, 10_000);
 	if (!state0.success) throw new Error(state0.error || "Unable to verify idle state before undoing");
 	const s0 = readStateFlags(state0.data);
-	if (s0.isStreaming || s0.isCompacting) throw new Error("Wait for the current response to finish before undoing.");
+	const busy = host.getTabStatus() !== "idle" || s0.isStreaming || s0.isCompacting;
+	if (busy) {
+		if (!options?.stopIfRunning) throw new Error("Wait for the current response to finish before undoing.");
+		// 原生 RPC 先撤队列防续跑，再 abort（pi 官方 abort 响应会等会话 idle 才返回），随后再核验 get_state 确认真空闲。
+		await host.request({ type: "clear_queue" }, 5_000).catch(() => undefined);
+		const abortRes = await host.request({ type: "abort" }, 30_000);
+		if (!abortRes.success) throw new Error(abortRes.error || "Failed to stop current response before undo");
+		host.onAborted?.();
+		let idleConfirmed = false;
+		for (let i = 0; i < 20; i += 1) {
+			const st = await host.request({ type: "get_state" }, 5_000);
+			const flags = readStateFlags(st.data);
+			if (st.success && !flags.isStreaming && !flags.isCompacting) {
+				idleConfirmed = true;
+				break;
+			}
+			await sleep(200);
+		}
+		if (!idleConfirmed) throw new Error("Timed out waiting for response to stop before undo");
+		state0 = await host.request({ type: "get_state" }, 10_000);
+	}
+	if (host.hasPendingUI()) throw new Error("Answer or dismiss the pending question before undoing.");
 
 	// 发送前用本地文件索引核对目标（零 get_entries 大 JSON）。
 	const targetMeta = await host.lookupTarget(entryId);

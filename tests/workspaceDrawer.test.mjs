@@ -200,7 +200,7 @@ test("drawer host renders an injected activity rail while open", () => {
 	assert.match(app, /useRightSidebarSessionSync\(/);
 	// 概览 tab 使用仪表盘图标
 	const overviewBranch = tabAssembly.slice(tabAssembly.indexOf('case "overview":'), tabAssembly.indexOf('case "files":'));
-	assert.match(overviewBranch, /<LayoutDashboard size=\{14\} \/>/);
+	assert.match(overviewBranch, /<CircleGauge size=\{14\} \/>/);
 });
 
 // 回归：项目上下文水合（null → 首个 projectId）不得重置用户已打开的抽屉；

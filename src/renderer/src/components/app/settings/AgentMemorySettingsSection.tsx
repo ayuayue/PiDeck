@@ -10,6 +10,7 @@ import { Input } from "../../ui-shadcn/input";
 import { AgentMemoryExportDialog } from "./AgentMemoryExportDialog";
 import { AgentMemoryImportDialog } from "./AgentMemoryImportDialog";
 import { describeAgentMemoryCode } from "./agentMemoryLabels";
+import { isComposingImeEvent } from "../../../utils/imeKeyboard";
 
 /** 字节 → 人类可读（记忆量级在 KB~几十 KB，MB 只是兜底）。 */
 function formatBytes(bytes: number): string {
@@ -264,7 +265,7 @@ function AgentDeviceRenameDialog(props: { current: string; onDone: (name: string
 					maxLength={60}
 					autoFocus
 					onKeyDown={(event) => {
-						if (event.key === "Enter" && trimmed && !busy) void runSave();
+						if (event.key === "Enter" && !isComposingImeEvent(event) && trimmed && !busy) void runSave();
 					}}
 				/>
 				<DialogFooter>

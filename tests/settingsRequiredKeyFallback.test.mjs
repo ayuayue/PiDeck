@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
  */
 const TYPES = readFileSync("src/shared/types/settings.ts", "utf8");
 const REMOTE_TYPES = readFileSync("src/shared/types/webRemoteSettings.ts", "utf8");
+const SESSION_AUTO_ARCHIVE_TYPES = readFileSync("src/shared/types/sessionAutoArchive.ts", "utf8");
+const FILE_ICON_TYPES = readFileSync("src/shared/types/fileIconTheme.ts", "utf8");
 const STORE = readFileSync("src/main/settings/SettingsStore.ts", "utf8");
 // 外网访问族的归一化搬到了独立模块（SettingsStore 只留一行调用），守卫要跟着读那份源码。
 const REMOTE_SANITIZE = readFileSync("src/main/settings/webRemoteSettingsSanitize.ts", "utf8");
@@ -40,17 +42,58 @@ function topLevelKeys(body) {
 	return [...body.matchAll(/^\t([A-Za-z_][A-Za-z0-9_]*)(\?)?:/gm)].map((m) => ({ name: m[1], optional: Boolean(m[2]) }));
 }
 
+const MIXIN_TYPE_SOURCES = new Map([
+	["WebRemoteSettings", REMOTE_TYPES],
+	["SessionAutoArchiveSettings", SESSION_AUTO_ARCHIVE_TYPES],
+	["FileIconThemeSettings", FILE_ICON_TYPES],
+]);
+
 /**
- * AppSettings 由 `WebRemoteSettings & { ... }` 组成（外网访问族字段在子契约文件里）：
- * 必填键必须把两段都算上，否则拆文件就等于绕过守卫。
+ * AppSettings 由 `AppSettingsMixins & { ... }` 组成，混入字段散落在子契约文件里：
+ * 必填键必须把所有混入类型与内联对象字段都算上，否则拆文件就等于绕过守卫。
+ * 新增混入类型未登记到 MIXIN_TYPE_SOURCES 时直接报错，避免静默漏检。
  */
 function appSettingsTypeKeys() {
-	return [...topLevelKeys(stripComments(extractBody(TYPES, "export type AppSettings = WebRemoteSettings & {"))), ...topLevelKeys(stripComments(extractBody(REMOTE_TYPES, "export type WebRemoteSettings = {")))];
+	const keys = [...topLevelKeys(stripComments(extractBody(TYPES, "export type AppSettings = AppSettingsMixins & {")))];
+	const mixinMatch = TYPES.match(/type AppSettingsMixins = ([^;]+);/s);
+	assert.ok(mixinMatch, "marker not found: type AppSettingsMixins = ...;");
+	const mixin = stripComments(mixinMatch[1]);
+	const withoutInline = mixin.replace(/\{[^}]*\}/g, " ");
+	for (const name of withoutInline.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) {
+		const source = MIXIN_TYPE_SOURCES.get(name);
+		assert.ok(source, `AppSettingsMixins 引用了未登记的子契约 ${name}，请把它加入 settingsRequiredKeyFallback 守卫`);
+		keys.push(...topLevelKeys(stripComments(extractBody(source, `export type ${name} = {`))));
+	}
+	for (const inline of mixin.matchAll(/\{([^}]*)\}/g)) {
+		for (const match of inline[1].matchAll(/([A-Za-z_][A-Za-z0-9_]*)(\?)?\s*:/g)) {
+			keys.push({ name: match[1], optional: Boolean(match[2]) });
+		}
+	}
+	return keys;
+}
+
+/** 解析 `export function createDefaultXxx()` 返回对象字面量里的键（缩进在函数体内，不适用于 topLevelKeys 的单 tab 假设）。 */
+function returnedObjectKeys(source, functionName) {
+	const start = source.indexOf(`export function ${functionName}(`);
+	assert.ok(start >= 0, `default factory not found: ${functionName}`);
+	const fnText = source.slice(start);
+	const returnAt = fnText.indexOf("return {");
+	assert.ok(returnAt >= 0, `return object not found in ${functionName}`);
+	const body = stripComments(extractBody(fnText.slice(returnAt), "return {"));
+	return [...body.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*)(\?)?\s*:/gm)].map((m) => ({ name: m[1], optional: Boolean(m[2]) }));
 }
 
 test("AppSettings 每个必填键都有 defaultSettings 兜底或 load 归一化显式赋值", () => {
 	const typeKeys = appSettingsTypeKeys();
-	const defaultKeys = new Set(topLevelKeys(stripComments(extractBody(STORE, "const defaultSettings: AppSettings = {"))).map((k) => k.name));
+	const defaultBody = stripComments(extractBody(STORE, "const defaultSettings: AppSettings = {"));
+	const defaultKeys = new Set(topLevelKeys(defaultBody).map((k) => k.name));
+	// defaultSettings 通过 `...createDefaultXxx()` 展开的子契约默认值也要计入，且校验其返回对象真的覆盖了键。
+	for (const spread of defaultBody.matchAll(/\.\.\.(createDefault[A-Za-z0-9_]+)\(\)/g)) {
+		const functionName = spread[1];
+		const source = [REMOTE_TYPES, SESSION_AUTO_ARCHIVE_TYPES, FILE_ICON_TYPES, TYPES].find((text) => text.includes(`export function ${functionName}(`));
+		assert.ok(source, `找不到默认值构造函数 ${functionName} 的源文件`);
+		for (const key of returnedObjectKeys(source, functionName)) defaultKeys.add(key.name);
+	}
 	// load 路径里的显式归一：this.settings.x = ... 与 this.settings.x ??= ...（惰性生成）；
 	// 外网访问族在独立模块里用 target.x = ... 写回同一份 settings。
 	const normalized = new Set([...STORE.matchAll(/this\.settings\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?\?=|=[^=])/g), ...REMOTE_SANITIZE.matchAll(/target\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?\?=|=[^=])/g)].map((m) => m[1]));

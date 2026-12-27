@@ -147,8 +147,8 @@ test("parseProviderConfigInput accepts onedrive and rejects invalid shapes", () 
 	assert.throws(() => parseProviderConfigInput({ provider: "unknown", config: {} }), /Unknown cloud provider/);
 });
 
-test("factory creates the OneDrive adapter for provider onedrive", () => {
-	const storage = createCloudSyncObjectStorage("onedrive", BASE_CONFIG);
+test("factory creates the OneDrive adapter for provider onedrive", async () => {
+	const storage = await createCloudSyncObjectStorage("onedrive", BASE_CONFIG);
 	assert.ok(storage instanceof OneDriveObjectStorage);
 	assert.equal(storage.providerId, "onedrive");
 });

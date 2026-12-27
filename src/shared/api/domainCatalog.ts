@@ -88,6 +88,7 @@ export const DOMAIN_CATALOG = [
 	// 两通道域，handler 在 contentStoreIpc.ts）是两条不同通道域，不得混入 contentStore 命名空间。
 	{ id: "skill-store", group: "content", manager: "skillStoreUpdater（技能商店条目检索与导入）", ipcFile: ["ipc/storeIpc.ts"], preloadNamespaces: ["skillStore"], channelPrefix: ["skill-store"], aggregation: "aggregate" },
 	{ id: "skill-hub", group: "content", manager: "SkillHub 检索与安装", ipcFile: ["ipc/storeIpc.ts"], preloadNamespaces: ["skillHub"], channelPrefix: ["skill-hub"], aggregation: "aggregate" },
+	{ id: "skill-sediment", group: "content", manager: "SkillSedimentService（技能沉淀提案制，复用例外四独立补全侧车）", ipcFile: ["ipc/skillSedimentIpc.ts"], preloadNamespaces: ["skillSediment"], channelPrefix: ["skill-sediment"], aggregation: "aggregate" },
 	{ id: "content-store", group: "content", manager: "BuiltinContentUpdater（prompts-store/skills-store 两通道域共用同一更新器）", ipcFile: ["ipc/contentStoreIpc.ts"], preloadNamespaces: ["contentStore"], channelPrefix: ["prompts-store", "skills-store"], aggregation: "aggregate" },
 	{ id: "extensions", group: "content", manager: "ExtensionManager + BuiltInExtensionsUpdater", ipcFile: ["ipc/storeIpc.ts", "ipc/builtInExtensionIpc.ts"], preloadNamespaces: ["extensions"], channelPrefix: ["extensions"], aggregation: "aggregate" },
 	// 收藏：PiDeck 本地快照（<userData>/favorites.json），不动会话文件、不是 pi 能力，
@@ -115,7 +116,7 @@ export const DOMAIN_CATALOG = [
 		aggregation: "consolidate",
 	},
 	{ id: "config-backup", group: "config", manager: "ConfigBackupManager", ipcFile: ["ipc/backupIpc.ts"], preloadNamespaces: ["configBackups"], channelPrefix: ["config-backup"], aggregation: "aggregate" },
-	{ id: "custom-themes", group: "config", manager: "自定义主题包读写", ipcFile: ["ipc/themesIpc.ts"], preloadNamespaces: ["customThemes"], channelPrefix: ["themes"], aggregation: "aggregate" },
+	{ id: "custom-themes", group: "config", manager: "自定义主题包读写", ipcFile: ["ipc/themesIpc.ts", "ipc/fileIconThemeIpc.ts"], preloadNamespaces: ["customThemes"], channelPrefix: ["themes"], aggregation: "aggregate" },
 	{ id: "catalog", group: "config", manager: "PiAiCatalogUpdater（模型目录更新，分支白名单 main/dev）", ipcFile: ["ipc/catalogIpc.ts"], preloadNamespaces: ["catalog"], channelPrefix: ["catalog"], aggregation: "aggregate" },
 	{ id: "pi-auth", group: "config", manager: "PiAuthService（NDJSON 子进程 pi-auth-host.mjs）", ipcFile: ["ipc/piAuthIpc.ts"], preloadNamespaces: ["piAuth"], channelPrefix: ["pi-auth"], aggregation: "redline" },
 	// ── integration ─────────────────────────────────────────────────────────────

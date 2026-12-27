@@ -10,6 +10,7 @@
  */
 import { agentEventTags } from "../../shared/ipc";
 import type { AgentActivityPhase, AgentTab } from "../../shared/types/agent";
+import type { ChatMessage } from "../../shared/types/session";
 import type { AcpConfigOption, AcpRpcNotification, AcpSessionUpdate, AcpToolCallUpdate } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import { projectAcpSessionUpdate, settleAcpRetrySuccess } from "./AcpEventProjector";
@@ -230,6 +231,8 @@ export class AcpUpdatePipeline {
 		}
 		// 内存快照一次写全量：分块只是投递节奏，快照始终是完整历史
 		if (runtime.acpSessionId) this.snapshots.set(runtime.acpSessionId, all);
+		runtime.lastFlushedMessages = undefined;
+		runtime.lastFlushedWindowStart = undefined;
 		let sent = 0;
 		const emitNext = (): void => {
 			if (runtime.status === "closed" || !this.host.ownsRuntime(runtime)) return;
@@ -251,6 +254,9 @@ export class AcpUpdatePipeline {
 			if (sent < windowMessages.length) {
 				const timer = setTimeout(emitNext, REPLAY_CHUNK_INTERVAL_MS);
 				timer.unref?.();
+			} else {
+				runtime.lastFlushedMessages = all;
+				runtime.lastFlushedWindowStart = windowStart;
 			}
 		};
 		emitNext();
@@ -268,25 +274,42 @@ export class AcpUpdatePipeline {
 		// 窗口起点由重放时的 flushMessagesChunked 定下并在会话期内固定；这里直接复用，
 		// 避免窗口右移牵动前缀去重协议（pi 的 slideOut 那套）。
 		const windowStart = Math.min(Math.max(0, runtime.windowStart), all.length);
+		const prev = runtime.lastFlushedMessages;
+		const canDiff = !force && !options.replay && prev !== undefined && runtime.lastFlushedWindowStart === windowStart && all.length >= prev.length;
+		const dirtyFrom = canDiff ? findEarliestChangedIndex(prev, all, windowStart) : windowStart;
+		if (canDiff && dirtyFrom === all.length && all.length === prev.length) return;
+		const useIncremental = canDiff && dirtyFrom > windowStart;
 		emitAgentMessageMeasured(
 			"acp",
 			runtime.tab.id,
 			{
 				agentId: runtime.tab.id,
 				deckSessionId: runtime.tab.deckSessionId,
-				messages: all.slice(windowStart),
+				messages: all.slice(useIncremental ? dirtyFrom : windowStart),
 				totalLength: all.length,
+				...(useIncremental ? { upsertFrom: dirtyFrom } : {}),
 				...(windowStart > 0 ? { windowStart } : {}),
 				...(options.replay ? { replay: true, turnActive: runtime.turnActive } : {}),
 			},
 			(payload) => this.host.emit(agentEventTags.agentsMessage, payload),
 		);
+		runtime.lastFlushedMessages = all;
+		runtime.lastFlushedWindowStart = windowStart;
 		// 内存快照：stop/升级强杀后 runtime 删除，重入会话时 readMessagesByAcpSessionId
 		// 用它避免时间线空白；激活后 session/load 重放会覆盖为完整历史。
 		if (runtime.acpSessionId) {
 			this.snapshots.set(runtime.acpSessionId, runtime.projection.messages);
 		}
 	}
+}
+
+/** 找到自 `from` 起第一个引用发生变化的消息下标（投影器采用不可变更新，引用相等即可判定未改）。 */
+function findEarliestChangedIndex(previous: readonly ChatMessage[], current: readonly ChatMessage[], from: number): number {
+	const sharedLength = Math.min(previous.length, current.length);
+	for (let index = from; index < sharedLength; index += 1) {
+		if (previous[index] !== current[index]) return index;
+	}
+	return sharedLength;
 }
 
 /**

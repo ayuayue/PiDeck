@@ -151,3 +151,12 @@ test("index builder writes schema metadata and applies the same settings filter"
 	assert.deepEqual(index.settings, { theme: "dark" });
 	assert.equal(index.projects?.[0].projectId, "project-a");
 });
+
+test("buildCloudSyncProject carries skillSedimentAuto project override when set", () => {
+	const enabled = buildCloudSyncProject({ ...project, skillSedimentAuto: true });
+	const disabled = buildCloudSyncProject({ ...project, skillSedimentAuto: false });
+	const inherited = buildCloudSyncProject({ ...project });
+	assert.equal(enabled.metadata.skillSedimentAuto, true);
+	assert.equal(disabled.metadata.skillSedimentAuto, false);
+	assert.equal(Object.hasOwn(inherited.metadata, "skillSedimentAuto"), false);
+});

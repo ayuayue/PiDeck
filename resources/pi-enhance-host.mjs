@@ -60,6 +60,66 @@ function fatal(stage, message) {
 /** runId → AbortController。run 结束时移除；cancel 按 id（或全部）abort。 */
 const activeRuns = new Map();
 
+/**
+ * 共享单进程内并发多个 run 时，合并并串行化本地模型配置刷新：
+ * pi 的 ModelRuntime.refresh() 会重建 provider/snapshot，重叠调用会互相踩状态。
+ * 按等待者引用计数取消：单个 run 取消且仍有同伴等待时不断开底层刷新；
+ * 最后一个等待者取消时立刻 abort 底层刷新，且 refreshTail 保证后续刷新不与正在收尾的刷新重叠。
+ */
+let activeRefresh = null;
+let refreshTail = Promise.resolve();
+
+function refreshLocalConfig(runtime, signal) {
+	signal.throwIfAborted();
+	if (!activeRefresh) {
+		const controller = new AbortController();
+		const entry = { promise: null, controller, waiters: 0 };
+		const previous = refreshTail;
+		const runPromise = previous
+			.catch(() => {})
+			.then(() => {
+				controller.signal.throwIfAborted();
+				return runtime.refresh({ allowNetwork: false, signal: controller.signal });
+			});
+		refreshTail = runPromise.catch(() => {});
+		entry.promise = runPromise.finally(() => {
+			if (activeRefresh === entry) activeRefresh = null;
+		});
+		// 所有等待者提前 abort 后，避免底层刷新拒绝变成 unhandledRejection。
+		entry.promise.catch(() => {});
+		activeRefresh = entry;
+	}
+	const entry = activeRefresh;
+	entry.waiters += 1;
+	return new Promise((resolve, reject) => {
+		let settled = false;
+		const release = () => {
+			if (settled) return false;
+			settled = true;
+			entry.waiters -= 1;
+			signal.removeEventListener("abort", onAbort);
+			return true;
+		};
+		const onAbort = () => {
+			if (!release()) return;
+			if (entry.waiters === 0) {
+				if (activeRefresh === entry) activeRefresh = null;
+				entry.controller.abort(signal.reason);
+			}
+			reject(signal.reason ?? Object.assign(new Error("aborted"), { name: "AbortError" }));
+		};
+		signal.addEventListener("abort", onAbort, { once: true });
+		entry.promise.then(
+			(value) => {
+				if (release()) resolve(value);
+			},
+			(error) => {
+				if (release()) reject(error);
+			},
+		);
+	});
+}
+
 // ---------------------------------------------------------------------------
 // 模型调用
 // ---------------------------------------------------------------------------
@@ -89,7 +149,7 @@ async function runComplete(runtime, command) {
 
 	try {
 		// 常驻助手不能沿用启动时的 models.json 快照；只刷新本地配置，不触发模型网络发现。
-		await runtime.refresh({ allowNetwork: false, signal: controller.signal });
+		await refreshLocalConfig(runtime, controller.signal);
 		controller.signal.throwIfAborted();
 		const model = runtime.getModel(provider, modelId);
 		if (!model) {

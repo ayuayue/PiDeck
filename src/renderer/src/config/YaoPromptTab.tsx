@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, ArrowLeft, Check, ChevronLeft, ChevronRight, Download, RotateCcw } from "lucide-react";
 import type { YaoPromptListResult, YaoPromptItem, YaoPromptDetailResult, PiPromptTemplateSummary, PiPromptTemplateListResult, YaoPromptDbSnapshot } from "../../../shared/types";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { useConfigEditor } from "./useConfigEditorApi";
 import type { PiDesktopApi } from "../../../preload";
 import { StoreSearchBar } from "./StoreSearchBar";
@@ -258,7 +259,7 @@ export function YaoPromptTab(props: { onImported?: () => void; projectId?: strin
 				value={searchQuery}
 				onChange={handleSearchChange}
 				onKeyDown={(e) => {
-					if (e.key === "Enter") handleSearchSubmit();
+					if (e.key === "Enter" && !isComposingImeEvent(e)) handleSearchSubmit();
 				}}
 				placeholder={t("config.yaoSearchPlaceholder")}
 				onSearch={handleSearchSubmit}

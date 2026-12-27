@@ -181,3 +181,37 @@ node node_modules/@playwright/test/cli.js test e2e/memory-process-tree-benchmark
 
 本次未运行 72 小时 soak，也未在真实裸机 Linux/macOS 上运行 benchmark；仅验证入口、报告计算与单元测试。
 
+## 2026-12-26 启动按需加载与 sidecar 延迟预热（未整树复测）
+
+- 主进程可选依赖按需加载：`cloudSync` 的 S3 / WebDAV adapter 改为工厂内动态 import（工厂改为 async），`acpElicitationForm` 的 `@agentclientprotocol/sdk` 改为 `createRequire(__filename)` 惰性加载（保持 request 同步语义），`tar` 在 DSH runtime/plugin 解包路径动态 import。本机 Node 24.19 测量入口原先会顶层 require 的 10 个外部包合计约 238ms、RSS 50.3→106.5 MiB（纯 Node 对照，不是 Electron 整树降幅）；`npm run build:main` 后 `out/main/index.js` 顶层 require 已不再包含 `@agentclientprotocol/sdk`、`@aws-sdk/client-s3`、`@smithy/node-http-handler`、`webdav`，并拆出 `S3ObjectStorage-*.js` / `WebDAVObjectStorage-*.js` 动态 chunk。
+- Go sidecar 预热延后（`src/main/startup/sidecarWarmup.ts`）：session-store 从 whenReady 立即预热改为约 10s 后（仍每次现读 `sessionStoreEnabled`），session-index 从 5s 改为约 15s 后、且到点再解析 roots；session-index 首次搜索的按需 `warmup(roots)` 保留。新增 `tests/sidecarWarmup.test.mjs` 覆盖延迟错峰、设置现读、空 roots 与错误收口。
+- 渲染层 Markdown 栈（`MarkdownStream.tsx` → `MarkdownStreamImpl.tsx`）：入口改为 `React.lazy + Suspense` 按首次正文渲染拉取实现，Suspense 占位保留原文与 `data-markdown-pending`（避免零高度占位/导出空白），局部 ErrorBoundary 在 chunk 两次读取失败时降级纯文本，避免冒泡到根错误页触发整页 reload。构建对照：首屏 HTML JS preload 合计 12,421,865 → 10,713,755 字节（-1.63 MiB，-13.7%）；但 `FileDiffViewer` / `ScratchPadPanel` 仍静态 import `rehype-katex`/`remark-*`，`markdownPlainText` 仍静态 import `remark-parse`/`unified`，所以 `vendor-markdown` 1.7 MiB 仍被首屏 modulepreload，**未宣称整块移除**。
+- 以上改动已通过 `npm run typecheck` 与相关单测（ACP elicitation、cloudSync adapter、DSH tar/plugin、Markdown 源契约、sidecar warmup）；尚无本轮改动后的 Electron 整树或长测数据，需按上文复测命令重新取证据。
+
+## 2026-12-27 实机归因与进一步内存治理（未整树复测）
+
+### 实机归因（用户实例诊断 CSV + 真实 ACP 归档 + 独立 Node 复现）
+
+- **`@streamdown/code` 无界高亮缓存 + 多 Shiki 实例**：`node_modules/@streamdown/code/dist/index.js` 使用无上限 `Map` 永久保留所有流式代码块 token，且按 `(lang, themes)` 创建多个 `Highlighter`。本机 Node `--expose-gc` 独立复现（10 个代码块 × 40 个流式步、最终文本合计 250 KB、2× GC 后）：`heapUsed` 6.3 → 247.1 MiB（净留存 **+240.8 MiB**）。
+- **渲染端会话缓存保护过宽与 `meta` 漏算**：`reclaimIdleSessionStateAtom` 此前无条件保护全部 `sessionTabIdsAtom`（含不可见、无活跃运行时的旧 Tab）；`estimateSessionCacheEntryBytes` 此前只统计 `text` / `thinking` / `images.data`，忽略 `message.meta`。真实 ACP 归档（`94f43539*.json`）单条 `edit` 工具消息的 `meta.args.{oldText,newText}` 达 1.46 MB，导致 8 MB 会话被按 KB 级估算并绕过 64 MB 关闭预算。
+- **ACP 80ms 全量数组 IPC 广播**：`AcpUpdatePipeline.flushMessages` 此前不发 `upsertFrom` 增量，流式期间每 80ms 全量序列化 `all.slice(windowStart)`。
+- **一次性常驻助手进程**：`EnhancePromptService`（`pi-enhance-host.mjs`）和 `windowsToastHost`（PowerShell + WinRT）首次使用后常驻至应用退出。
+- **首屏 `vendor-markdown` 静态引用**：`SurfaceComponents.tsx`（`katex.min.css`、`stripMarkdown`）、`FileDiffViewer.tsx`、`ScratchPadPanel.tsx`、`FavoritesPage.tsx` → `FavoritesWorkspace.tsx` 及 `TurnRow` / `SessionMessageTimeline` / `useMessageContextMenu` 仍把 `vendor-markdown`（1.75 MB JS + 26.6 KB KaTeX CSS）拉入 `out/renderer/index.html` preload。
+
+### 改动摘要
+
+- **共享补全侧车池 + 低内存 V8 旗标 + 通知宿主常驻与工作集回收（A 方案演进）**：原「10/15 分钟闲置退出」调研后撤回——`windowsToastHost` 退出会让已改写为 `foreground` 的旧通知丢失会话跳转且每次重启重新跑 `Add-Type`/`csc.exe`；`pi-enhance-host.mjs` 在本机冷缓存 `import` 实测达 20.5s（历史日志 5.5–25.1s）且 `suggest` 调用间隔 ≥10 分钟占 37%–91%。改为：
+  - 新增 `src/main/pi/enhance/EnhanceHostPool.ts`：5 个命名空间仍保留各自独立的 `EnhancePromptService` 单飞道/取消/systemPrompt，底层按启动指纹共享 1 个常驻 `pi-enhance-host.mjs`（指纹切换时忙旧进程 `draining` 排空自退）；`pi-enhance-host.mjs` 增加 `refreshLocalConfig` 串行单飞与等待者引用计数取消。Node 运行时统一补齐 `--optimize-for-size --max-semi-space-size=1`（非 Node 如 bun 不注入；本机实测热态 Private Commit **159.6–163.0 → 96.0–97.6 MB**，-40%，`K32EmptyWorkingSet` 后 WS **0.0–0.3 MB**，热启动仅 +53 ms）。
+  - `windowsToastHost.ts` 恢复常驻并导出 `getWindowsToastHostIdlePid()`（本机实测 `K32EmptyWorkingSet` 后 WS **85.2 → 2.1–2.4 MB**，通知中心点击零退化）。
+  - `idleMemoryTrim.ts` 新增 Windows 可选 `listExtraPids`，在空闲回收时把通知宿主与空闲补全侧车 PID 一并交给 `K32EmptyWorkingSet`。
+- **Bounded 单例 Shiki 插件（B1）**：新增 `src/renderer/src/components/session/markdown/boundedCodePlugin.ts` 替换 `MarkdownStreamImpl.tsx` 的 `@streamdown/code`：单一共享 `Highlighter` 按需加载语言/主题；token 缓存改为 LRU（120 条 / 8 MiB 估算预算 / 15 分钟 TTL，单条超预算不缓存，key 附加 FNV-1a 校验）；零依赖注册表 `streamdownCodeCacheSweep.ts` 接入既有 `useIdleSessionReclaim` 5 分钟 sweep，不把 `shiki` 拉进首屏。
+- **后台闲置 Tab 回收与 `meta` 计字节（B2/B3）**：`sessionVisibility.ts` 导出 `getVisibleSessionIds()` 由 `useIdleSessionReclaim` 传入；`reclaimIdleSessionStateAtom` 改为只保护聚焦会话、当前可见分屏、活跃/绑定运行时以及无磁盘副本的 `noSession` 打开 Tab；`estimateSessionCacheEntryBytes` 增加有界浅层 `meta` 字符串估算（无 `meta` 零额外开销）。
+- **ACP 增量 `upsertFrom`（B4）**：`AcpUpdatePipeline.flushMessages` 跟踪 `lastFlushedMessages` / `lastFlushedWindowStart`，非强制且长度不缩时跳过未变化 flush 或仅发送 `upsertFrom` 尾部切片（`force: true` 与 `replay` 仍全量校准）；`AcpChannelToPiEvents` 在收到不含 `user` 的增量尾部切片时保留同回合游标。
+- **移除首屏 `vendor-markdown` 预载（D）**：KaTeX CSS 移至 `MarkdownStreamImpl.tsx`；`FileDiffViewer` / `ScratchPadPanel` 改用 `preset="file-preview" | "scratch-pad"`（插件实现位于 lazy chunk 内的 `markdownPresets.ts`）；复制纯文本改用按需加载的 `stripMarkdownAsync.ts`；`FavoritesPage.tsx` 懒加载 `FavoritesWorkspace.tsx`。
+
+### 验证与边界
+
+- `npx electron-vite build`：主/预加载/渲染构建成功；`out/renderer/index.html` 中已不再包含 `vendor-markdown-*.js` 与 `vendor-markdown-*.css`（仅留在 `__vite__mapDeps` 动态加载表），首屏 HTML JS 预载合计 **10,713,755 → 8,987,364 字节（-1.65 MiB，-16.1%）**。
+- `npm run typecheck`、`check:hooks`、`check:ipc-wiring`、`check:file-size`、`check:test-shape`、`check:format` 及上述相关单测（详见收尾汇报）全部通过。
+- **未整树复测**：本轮改动尚无新的 Electron 长跑/进程树内存采样报告，实际 RSS/私有提交降幅需按上文复测命令重新取证；未改动任何用户设置（如 `developerDiagnostics`、`idleAgentKeepCount`、`standbyRuntimeEnabled`）。
+

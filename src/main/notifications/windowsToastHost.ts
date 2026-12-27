@@ -76,6 +76,12 @@ export function stopWindowsToastHost(): void {
 	pending.clear();
 }
 
+/** 仅在宿主已就绪且无未决请求时返回 PID，供 Windows 空闲工作集回收调用（常驻不断开通知中心点击）。 */
+export function getWindowsToastHostIdlePid(): number | undefined {
+	if (!child || !ready || pending.size > 0) return undefined;
+	return typeof child.pid === "number" && Number.isInteger(child.pid) && child.pid > 0 ? child.pid : undefined;
+}
+
 /** 同步入口不等待 PowerShell 启动或 WinRT 显示。 */
 export function deliverSystemToast(input: ToastRequest): void {
 	if (stopping) return;

@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
  * - 勾选「同时回滚代码文件」后才先备份回滚文件、再原地回退对话。
  * 按 `{undoTarget && <UserTurnUndoDialog .../>}` 条件挂载，挂载即打开；Esc/遮罩关闭走 onCancel。
  */
-export function UserTurnUndoDialog(props: { messagePreview: string; busy?: boolean; onConfirm: (revertFiles: boolean) => void; onCancel: () => void }) {
+export function UserTurnUndoDialog(props: { messagePreview: string; busy?: boolean; stopCurrentFirst?: boolean; onConfirm: (revertFiles: boolean) => void; onCancel: () => void }) {
 	const [revertFiles, setRevertFiles] = useState(false);
 	const preview = props.messagePreview.trim().slice(0, 120) || "…";
 	return (
@@ -29,6 +29,7 @@ export function UserTurnUndoDialog(props: { messagePreview: string; busy?: boole
 				<div className="rounded-md border border-border-subtle bg-muted/50 px-3 py-2 text-xs leading-relaxed text-text-secondary line-clamp-2 break-words" data-testid="tree-undo-preview">
 					{preview}
 				</div>
+				{props.stopCurrentFirst && <p className="text-xs text-muted-foreground">{t("app.treeUndoStopFirstHint")}</p>}
 				<div className="flex items-start gap-2.5 pt-1">
 					<Checkbox id="tree-undo-revert-files" checked={revertFiles} disabled={props.busy} onCheckedChange={(checked) => setRevertFiles(checked === true)} />
 					<div className="flex min-w-0 flex-col gap-0.5">

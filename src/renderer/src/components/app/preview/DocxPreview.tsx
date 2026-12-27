@@ -23,8 +23,8 @@ export default function DocxPreview(props: { bytes: Uint8Array }) {
 		let cancelled = false;
 		setRendering(true);
 		setError(null);
-		body.innerHTML = "";
-		styleHost.innerHTML = "";
+		body.replaceChildren();
+		styleHost.replaceChildren();
 		void (async () => {
 			try {
 				// 传副本：解析器会保留数据引用，避免与其他预览共用同一视图。
@@ -41,8 +41,8 @@ export default function DocxPreview(props: { bytes: Uint8Array }) {
 					useBase64URL: true,
 				});
 				if (cancelled) {
-					body.innerHTML = "";
-					styleHost.innerHTML = "";
+					body.replaceChildren();
+					styleHost.replaceChildren();
 					return;
 				}
 				sanitizeRenderedOfficeHtml(body);
@@ -55,8 +55,8 @@ export default function DocxPreview(props: { bytes: Uint8Array }) {
 		})();
 		return () => {
 			cancelled = true;
-			body.innerHTML = "";
-			styleHost.innerHTML = "";
+			body.replaceChildren();
+			styleHost.replaceChildren();
 		};
 	}, [props.bytes]);
 

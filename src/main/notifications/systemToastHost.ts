@@ -5,7 +5,7 @@
  * - macOS / Node 单测：保持原样调用方传入的 `fallbackShow`
  */
 import { Notification, app } from "electron";
-import { configureWindowsToastHost, deliverSystemToast as deliverWindowsSystemToast, stopWindowsToastHost } from "./windowsToastHost";
+import { configureWindowsToastHost, deliverSystemToast as deliverWindowsSystemToast, getWindowsToastHostIdlePid, stopWindowsToastHost } from "./windowsToastHost";
 import { configureLinuxToastHostPaths, deliverLinuxToast, stopLinuxToastHost, shouldUseLinuxToastHost } from "./linuxToastHost";
 
 export { configureWindowsToastHost };
@@ -54,4 +54,9 @@ export function deliverSystemToast(input: ToastRequest): void {
 export function stopSystemToastHost(): void {
 	stopWindowsToastHost();
 	stopLinuxToastHost();
+}
+
+/** 仅 Windows 返回空闲常驻通知宿主 PID，供工作集回收压缩驻留内存而不丢失通知中心点击。 */
+export function getSystemToastHostIdlePid(): number | undefined {
+	return process.platform === "win32" ? getWindowsToastHostIdlePid() : undefined;
 }

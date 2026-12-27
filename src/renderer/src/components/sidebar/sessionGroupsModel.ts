@@ -4,11 +4,12 @@
  * 分组存的是会话 id 引用；这里负责把引用解析成「分组 → 会话」两层列表：
  * - 失效引用（会话已删除 / 项目已移除）直接丢弃，store 不追删（与插件页同语义）；
  * - 一个会话属于多个分组时会重复出现（分组本就允许多组归属）；
+ * - 空分组（sessionIds 为空）保留在栏目里，供侧栏新建分组后继续添加会话；
  * - 不再按项目插一层文件夹：项目信息只作为行内标签（多项目分组才显示），避免三层缩进把
  *   会话标题挤到窄侧栏放不下。
  */
 import { buildSessionIdAliasMap } from "../../../../shared/sessionIdAliases";
-import type { Project, SessionGroup, SessionRecord } from "../../../../shared/types";
+import type { Project, SessionGroup, SessionGroupScope, SessionRecord } from "../../../../shared/types";
 import type { HostPluginCatalog } from "../../../../shared/types/hostPlugin";
 import { isChatProject } from "../../rendererUtils";
 
@@ -19,7 +20,7 @@ import { isChatProject } from "../../rendererUtils";
  * 所以按范围裁剪不会让任何入组会话在两个栏目里都看不到——这也是「项目列表隐藏入组会话」
  * 仍成立的前提；范围只决定分组树在哪个栏目里出现、列出哪一半会话。
  */
-export type SessionGroupScope = "chat" | "project";
+export type { SessionGroupScope } from "../../../../shared/types";
 
 /** 侧栏分组树的产出方：session-groups 宿主插件（示例包在 docs/examples/host-plugins/，目录名 = manifest.id）。 */
 export const SESSION_GROUPS_PLUGIN_ID = "session-groups";
@@ -45,6 +46,13 @@ export type SessionGroupNode = {
 function inScope(project: Project, scope: SessionGroupScope): boolean {
 	// 栏目划分就是「Chat 项目 vs 工作区项目」，与 rendererUtils.isChatProject 同一口径。
 	return scope === "chat" ? isChatProject(project) : !isChatProject(project);
+}
+
+/** 当前栏目范围内的项目清单（聊天栏目 = Chat，项目栏目 = 工作区项目），按名称排序。 */
+export function projectsInSessionGroupScope(projectsById: Readonly<Record<string, Project>>, scope: SessionGroupScope): Project[] {
+	return Object.values(projectsById)
+		.filter((project) => inScope(project, scope))
+		.sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
 }
 
 export function projectDirectoryLabel(project: Project | undefined, projectId: string): { name: string; path: string | undefined } {
@@ -83,7 +91,15 @@ export function buildSessionGroupNodes(groups: readonly SessionGroup[], records:
 		const projectCount = new Set(sessions.map((session) => session.projectId)).size;
 		return { group, total: sessions.length, projectCount, sessions };
 	});
-	return scope ? nodes.filter((node) => node.total > 0) : nodes;
+	// 新建的空分组需要留在侧栏供添加会话：优先按创建栏目显示（scope），旧数据/插件创建的
+	// 无归属空分组两边都可见；「引用全失效/全在别的栏目」的组仍按栏目隐藏。
+	return scope
+		? nodes.filter((node) => {
+				if (node.total > 0) return true;
+				if (node.group.sessionIds.length > 0) return false;
+				return !node.group.scope || node.group.scope === scope;
+			})
+		: nodes;
 }
 
 /**

@@ -160,7 +160,7 @@ export class SkillManager {
 	private static readonly LIST_CACHE_TTL_MS = 1_500;
 
 	/** 技能根被本类改动后调用：下一次 list() 重新扫盘。 */
-	private invalidateListCache(): void {
+	public invalidateListCache(): void {
 		this.listCache = null;
 	}
 

@@ -11,6 +11,7 @@ import { PathTooltip } from "../ui-shadcn/PathTooltip";
 import { Collapsible, CollapsibleContent } from "../ui-shadcn/collapsible";
 import { t } from "../../i18n";
 import { showNotice } from "../../utils/notice";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import type { Project, SessionSummary } from "../../../../shared/types";
 
 // 会话历史（抽屉里的会话面板 + 历史弹窗）整块从 WorkspaceSurface.tsx 迁出，行为零变化。
@@ -117,7 +118,7 @@ export function SessionsPanel(props: {
 										value={editValue}
 										onChange={(e) => setEditValue(e.target.value)}
 										onKeyDown={(e) => {
-											if (e.key === "Enter") confirmRename();
+											if (e.key === "Enter" && !isComposingImeEvent(e)) confirmRename();
 											if (e.key === "Escape") {
 												setRenamingPath(null);
 												setEditValue("");
@@ -274,9 +275,9 @@ export function SessionHistoryModal(props: {
 				<div className="truncate border-b border-border-subtle bg-bg-muted px-4 py-2 text-caption text-text-secondary" title={props.project.path}>
 					{props.project.path}
 				</div>
-				<div className="relative flex min-h-[var(--drawer-width)] flex-1 flex-col overflow-hidden">
+				<div className="relative flex min-h-[320px] flex-1 flex-col overflow-hidden">
 					{props.loading ? (
-						<div className="grid min-h-[var(--drawer-width)] place-items-center content-center gap-3 text-body text-text-tertiary">
+						<div className="grid min-h-[320px] place-items-center content-center gap-3 text-body text-text-tertiary">
 							<div className="loader animate-pideck-spin" />
 							<span>{t("drawer.historyLoading")}</span>
 						</div>

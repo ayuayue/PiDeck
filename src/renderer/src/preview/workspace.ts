@@ -22,6 +22,14 @@ export function createWorkspacePreview(): Pick<PiDesktopApi, "projects" | "proje
 				return projects;
 			},
 			setPinned: async () => projects,
+			setSkillSedimentAuto: async (projectId, value) => {
+				const project = projects.find((item) => item.id === projectId);
+				if (project) {
+					if (value === null) delete project.skillSedimentAuto;
+					else project.skillSedimentAuto = value;
+				}
+				return projects;
+			},
 			rename: async () => projects,
 			onChanged: noop,
 			listRoot: async () => projects,
@@ -175,6 +183,9 @@ export function createWorkspacePreview(): Pick<PiDesktopApi, "projects" | "proje
 			save: async () => ({ ok: false as const, errors: ["preview"] }),
 			remove: async () => undefined,
 			writeGuide: async () => "",
+			listIconThemePacks: async () => [],
+			importIconThemePacks: async () => ({ ok: false as const, imported: [], packs: [], errorCode: "invalid-source" as const }),
+			removeIconThemePack: async () => [],
 		},
 	};
 }

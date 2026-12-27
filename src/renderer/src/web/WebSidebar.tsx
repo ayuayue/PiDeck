@@ -261,11 +261,11 @@ export function WebSidebar(props: {
 	const runtimeFor = (sessionId: string): WebRuntime | undefined => state.runtimes.find((runtime) => runtime.sessionId === sessionId);
 
 	/** 项目按最近打开时间降序（chat 项目恒置顶），与桌面端按时间感知一致 */
-	const sortedProjects = useMemo(() => [...state.projects].sort((a, b) => Number(b.kind === "chat") - Number(a.kind === "chat") || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0)), [state.projects]);
+	const sortedProjects = useMemo(() => state.projects.toSorted((a, b) => Number(b.kind === "chat") - Number(a.kind === "chat") || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0)), [state.projects]);
 	const newSessionProject = state.projects.find((project) => project.kind === "chat") ?? state.projects[0];
 
 	/** 会话按最近活动时间降序（最新在上） */
-	const sortedSessions = useMemo(() => [...state.sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)), [state.sessions]);
+	const sortedSessions = useMemo(() => state.sessions.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)), [state.sessions]);
 
 	// 未分组会话 = projectId 不匹配任何已登记项目的 catalog 记录（孤儿/项目被删等）。
 	// 兜底分组始终可见，不会被项目折叠状态吞掉；搜索时仍按标题过滤。

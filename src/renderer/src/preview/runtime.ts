@@ -136,6 +136,7 @@ export function createRuntimePreview(): Pick<PiDesktopApi, "logs" | "rpcLogs" | 
 				stdout: "preview: runtime pi install output",
 				stderr: "",
 			}),
+			onRuntimeInstallProgress: () => () => undefined,
 		},
 
 		acp: {

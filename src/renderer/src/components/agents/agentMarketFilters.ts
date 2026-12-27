@@ -74,8 +74,8 @@ function buildAgentRank(order?: readonly string[] | null): Map<string, number> {
  */
 export function sortAgentsForMarket(agents: readonly AgentProfile[], order?: readonly string[] | null): AgentProfile[] {
 	const rank = buildAgentRank(order);
-	if (rank.size === 0) return [...agents].sort(compareAgentsForMarket);
-	return [...agents].sort((left, right) => {
+	if (rank.size === 0) return agents.toSorted(compareAgentsForMarket);
+	return agents.toSorted((left, right) => {
 		const leftRank = rank.get(left.id);
 		const rightRank = rank.get(right.id);
 		if (leftRank === undefined && rightRank === undefined) return compareAgentsForMarket(left, right);

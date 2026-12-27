@@ -9,6 +9,9 @@
  * 经宿主 sessionGroups.* API 读写同一份数据（见 docs/host-boundaries.md 例外七）。
  */
 
+/** 栏目归属：空分组没有会话可推断归属时，按创建它的侧栏栏目显示；缺省（旧数据/插件页创建）两边都可显示。 */
+export type SessionGroupScope = "chat" | "project";
+
 /** 分组色标（身份色枚举，与插件 UI 的色点一一对应；渲染层映射成具体色值）。 */
 export const SESSION_GROUP_COLORS = ["blue", "green", "orange", "purple", "red", "cyan"] as const;
 export type SessionGroupColor = (typeof SESSION_GROUP_COLORS)[number];
@@ -37,6 +40,8 @@ export type SessionGroup = {
 	 * （项目根路径 / `name:<项目名>` / `project:<id>`），宿主把它当不透明字符串透传。
 	 */
 	dirs: string[];
+	/** 创建栏目；仅用于空分组在 Chat / 项目标签间的归属，已有会话时仍按会话实际项目动态归栏。 */
+	scope?: SessionGroupScope;
 };
 
 /** 渲染层/插件提交的分组写入入参（主进程按白名单收窄，多余字段丢弃）。 */
@@ -47,4 +52,6 @@ export type SaveSessionGroupInput = {
 	createdAt?: number;
 	sessionIds?: string[];
 	dirs?: string[];
+	/** 省略 = 保留已有分组的值（新分组则无归属）；显式给出必须是 chat/project。 */
+	scope?: SessionGroupScope;
 };

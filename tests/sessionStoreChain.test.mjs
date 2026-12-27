@@ -186,8 +186,9 @@ test("Wave 2b：条目表落盘默认开启（可闸），落盘目录与 extraR
 	assert.match(sharedSettings, /sessionStoreEnabled:\s*true/);
 	const index = mainIpcSource;
 	assert.match(index, /if \(!settingsStore\.get\(\)\.sessionStoreEnabled\) return null;/);
-	// 默认开时必须预热，否则「只在已就绪时问」的读者路径永远不会生效
-	assert.match(index, /if \(settingsStore\.get\(\)\.sessionStoreEnabled\) sessionStoreService\.warmup\(\);/);
+	// 默认开时必须预热（现为就绪后延迟调度），否则「只在已就绪时问」的读者路径永远不会生效
+	assert.match(index, /sessionStoreEnabled: \(\) => settingsStore\.get\(\)\.sessionStoreEnabled === true/);
+	assert.match(index, /warmSessionStore: \(\) => sessionStoreService\.warmup\(\)/);
 	// 条目表目录必须接进装配，否则 sidecar 退化成纯内存缓存（等于回到 Wave 2）
 	assert.match(index, /tablesDir:\s*join\(app\.getPath\("userData"\),\s*"session-store",\s*"tables"\)/);
 	// 打包：二进制必须随包，否则打包后永远 binary-missing

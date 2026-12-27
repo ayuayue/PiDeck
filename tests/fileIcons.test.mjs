@@ -1,114 +1,101 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { describe, test } from "node:test";
+import { createRequire } from "node:module";
+import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const definitions = JSON.parse(readFileSync("src/renderer/src/vendor/seti-icons/definitions.json", "utf8"));
-const icons = JSON.parse(readFileSync("src/renderer/src/vendor/seti-icons/icons.json", "utf8"));
-const workspaceSurface = readFileSync("src/renderer/src/components/session/WorkspaceSurface.tsx", "utf8");
-// 文件树行组件已从 WorkspaceSurface 整块迁到独立模块（> 600 行红线）：行级断言读新宿主。
-// 同一目录下，import 相对路径与拆分前完全一致，所以下面的 "../../fileIcons" 断言原样保留。
-const fileNode = readFileSync("src/renderer/src/components/session/FileTreeRows.tsx", "utf8");
-const surfaceFacade = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
-const gitResourceTree = readFileSync("src/renderer/src/components/app/git/GitResourceTree.tsx", "utf8");
+const require = createRequire(import.meta.url);
+const materialBundle = require("../src/renderer/src/assets/fileIconThemes/material.json");
+const catppuccinBundle = require("../src/renderer/src/assets/fileIconThemes/catppuccin.json");
+const symbolsBundle = require("../src/renderer/src/assets/fileIconThemes/symbols.json");
+const bundles = { material: materialBundle, catppuccin: catppuccinBundle, symbols: symbolsBundle };
 
-function iconFor(fileName) {
-	const details = definitions.files[fileName] ?? definitions.extensions[fileName.slice(fileName.lastIndexOf("."))] ?? definitions.default;
-	return { svg: icons[details[0]], color: details[1] };
+function loadFileTypeIcon(options = {}) {
+	const activeTheme = options.theme ?? "material";
+	const activeSize = options.size ?? 20;
+	const customMap = options.customPacks ?? new Map();
+	return loadTsCommonJs("src/renderer/src/fileIconTheme/FileTypeIcon.tsx", {
+		stubs: {
+			"../assets/fileIconThemes": { BUILTIN_ICON_THEME_BUNDLES: bundles },
+			"./runtimeState": {
+				subscribeFileIconRuntime: () => () => undefined,
+				getFileIconRuntimeToken: () => `${activeTheme}|${activeSize}|light|1`,
+				getServerFileIconToken: () => `${activeTheme}|${activeSize}|light|1`,
+				getActiveFileIconThemeSetting: () => activeTheme,
+				getActiveFileIconSize: () => activeSize,
+				isDarkAppearance: () => Boolean(options.dark),
+				getCustomPackByValue: (v) => customMap.get(v),
+				ensureCustomIconThemesLoaded: async () => undefined,
+				useEnsureCustomIconThemes: () => undefined,
+			},
+		},
+	});
 }
 
-describe("Seti file icon integration", () => {
-	test("vendored Seti data returns distinct icons for common file types", () => {
-		const ts = iconFor("App.tsx");
-		const vue = iconFor("App.vue");
-		const json = iconFor("package.json");
-
-		for (const icon of [ts, vue, json]) {
-			assert.match(icon.svg, /^<svg\b/);
-			assert.match(icon.svg, /viewBox=/);
-			assert.ok(icon.color);
-		}
-		assert.notEqual(ts.svg, vue.svg);
+test("fileIcons 门面导出 <FileTypeIcon> 与 getFileTypeLabel，常用扩展名标签保持正确", () => {
+	const facade = loadTsCommonJs("src/renderer/src/fileIcons.ts", {
+		stubs: { "./fileIconTheme/FileTypeIcon": { FileTypeIcon: () => null } },
 	});
+	assert.equal(typeof facade.FileTypeIcon, "function");
+	assert.equal(facade.getFileTypeLabel("src/App.tsx"), "React TSX");
+	assert.equal(facade.getFileTypeLabel("package.json"), "npm");
+	assert.equal(facade.getFileTypeLabel("README.md"), "README");
+});
 
-	test("vendored lookup is attributed and does not require the obsolete npm package", () => {
-		const source = readFileSync("src/renderer/src/fileIcons.ts", "utf8");
-		const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
-		assert.match(source, /from "\.\/vendor\/seti-icons"/);
-		assert.equal(packageJson.dependencies["seti-icons"], undefined);
-		assert.match(readFileSync("src/renderer/src/vendor/seti-icons/NOTICE.md", "utf8"), /Seti-UI/);
-		assert.match(readFileSync("src/renderer/src/vendor/seti-icons/LICENSE.md", "utf8"), /Copyright \(c\) 2014 Jesse Weed/);
+test("<FileTypeIcon> 三套内置主题均输出真实多色 <img>（不使用 fill-current 或内联 SVG HTML），尺寸跟随设置", () => {
+	for (const theme of ["material", "catppuccin", "symbols"]) {
+		const { FileTypeIcon } = loadFileTypeIcon({ theme, size: 20 });
+		const html = renderToStaticMarkup(React.createElement(FileTypeIcon, { name: "package.json" }));
+		assert.match(html, /^<span[^>]*file-type-icon[^>]*><img /, `${theme} 输出容器 + img`);
+		assert.match(html, /src="data:image\/svg%2Bxml;charset%3Dutf-8,|src="data:image\/svg\+xml;charset=utf-8,/, `${theme} img src 为 data URI`);
+		assert.doesNotMatch(html, /fill-current|dangerouslySetInnerHTML/);
+		assert.match(html, /width="20"/);
+	}
+});
+
+test("<FileTypeIcon> 目录开合状态与自定义尺寸生效", () => {
+	const closed = loadFileTypeIcon({ theme: "material", size: 16 });
+	const open = loadFileTypeIcon({ theme: "material", size: 16 });
+	const h1 = renderToStaticMarkup(React.createElement(closed.FileTypeIcon, { name: "src", isDirectory: true, isExpanded: false }));
+	const h2 = renderToStaticMarkup(React.createElement(open.FileTypeIcon, { name: "src", isDirectory: true, isExpanded: true }));
+	assert.notEqual(h1, h2, "文件夹闭合与展开图标不同");
+	assert.match(h1, /width="16"/);
+
+	const custom = loadFileTypeIcon({ theme: "material", size: 24 });
+	const h3 = renderToStaticMarkup(React.createElement(custom.FileTypeIcon, { name: "a.ts", size: 18 }));
+	assert.match(h3, /width="18"/, "显式 size 覆盖设置尺寸");
+});
+
+test("<FileTypeIcon> 第三方导入包使用 pideck-icon-theme:// 协议 URL；未加载到包时安全回退默认主题", () => {
+	const customEntry = {
+		key: "custom-pack",
+		value: "custom:custom-pack",
+		label: "Custom",
+		packLabel: "Custom",
+		baseUrl: "pideck-icon-theme://custom-pack/",
+		manifest: { file: "f1", fileExtensions: { ts: "f1" } },
+		assets: { f1: "assets/a0.svg" },
+	};
+	const customMap = new Map([[customEntry.value, customEntry]]);
+	const withCustom = loadFileTypeIcon({ theme: customEntry.value, size: 20, customPacks: customMap });
+	const html = renderToStaticMarkup(React.createElement(withCustom.FileTypeIcon, { name: "x.ts" }));
+	assert.ok(html.includes('src="pideck-icon-theme://custom-pack/assets/a0.svg"'), `应使用本地协议 URL，实际：${html.slice(0, 200)}`);
+
+	const missingPack = loadFileTypeIcon({ theme: "custom:deleted-pack", size: 20, customPacks: new Map() });
+	const fallbackHtml = renderToStaticMarkup(React.createElement(missingPack.FileTypeIcon, { name: "x.ts" }));
+	assert.ok(fallbackHtml.includes('src="data:image/'), "导入包不存在时回退内置默认图标");
+});
+
+test("GitResourceTree 的 FileIcon 直接消费 <FileTypeIcon>，Git 行高槽位保持", () => {
+	const { FileIcon } = loadTsCommonJs("src/renderer/src/components/app/git/GitResourceTree.tsx", {
+		stubs: {
+			"../../../fileIcons": {
+				FileTypeIcon: (props) => React.createElement("img", { "data-test-icon": props.name, className: "file-type-icon" }),
+			},
+		},
 	});
-
-	test("renderer loads file icons via styles.css vendor layer", () => {
-		const stylesEntry = readFileSync("src/renderer/src/styles.css", "utf8");
-		assert.match(stylesEntry, /@import\s+"\.\/file-icons\.css"\s+layer\(vendor\)/);
-		assert.doesNotMatch(readFileSync("src/renderer/src/main.tsx", "utf8"), /import "\.\/file-icons\.css"/);
-	});
-
-	test("file tree renders trusted Seti SVG and file type labels", () => {
-		const source = fileNode;
-		assert.match(source, /getFileIconSeti\(name\)/);
-		assert.match(source, /dangerouslySetInnerHTML=\{\{ __html: svg \}\}/);
-		assert.match(source, /aria-hidden="true"/);
-		assert.match(source, /file-node-type-label/);
-		assert.match(source, /file-node-seti-icon/);
-		assert.match(source, /function fileIconElement/);
-	});
-
-	test("Git panel and file tree share the same vendored Seti lookup and color mapping", () => {
-		const fileTree = fileNode;
-		const gitPanel = gitResourceTree;
-		const sharedLookup = readFileSync("src/renderer/src/fileIcons.ts", "utf8");
-
-		assert.match(fileTree, /import \{ getFileIconSeti, getFileIconColor, getFileTypeLabel \} from "\.\.\/\.\.\/fileIcons"/);
-		assert.match(gitPanel, /from "\.\.\/\.\.\/\.\.\/fileIcons"/);
-		assert.match(fileTree, /getFileIconSeti\(name\)/);
-		assert.match(gitPanel, /getFileIconSeti\(name\)/);
-		assert.match(sharedLookup, /from "\.\/vendor\/seti-icons"/);
-		assert.match(sharedLookup, /SETI_COLOR_TO_CSS/);
-	});
-
-	test("workspace drawer symbols retain the SurfaceComponents compatibility export", () => {
-		assert.match(surfaceFacade, /export \{ DrawerContent, SessionFileSummary, SessionHistoryModal \} from "\.\/WorkspaceSurface";/);
-	});
-
-	test("Git status and history parsers preserve rename paths", () => {
-		// 历史（commit diff --name-status -z）解析仍在 GitService.ts。
-		const source = readFileSync("src/main/git/GitService.ts", "utf8");
-		assert.match(source, /"--name-status", "-z"/);
-		assert.match(source, /statusChar === "R" \|\| statusChar === "C" \? "renamed"/);
-		// formatter 会给三元的取字段表达式补括号：只锁"重命名/复制时按顺序取下一字段"的语义。
-		assert.match(source, /const currentPath = isRenameOrCopy \? \(?fields\[index\+\+\]/);
-		// 工作区 status 解析已拆到 gitStatusParser.ts（f83f9d550）：porcelain 顺序说明与 oldPath 落盘断言读新宿主，
-		// 原意不变——rename/copy 必须按“当前路径\0原路径\0”顺序读字段并带出 oldPath。
-		const statusParser = readFileSync("src/main/git/gitStatusParser.ts", "utf8");
-		assert.match(statusParser, /porcelain -z 的 rename\/copy 顺序是“当前路径\\0原路径\\0”/);
-		assert.match(statusParser, /includeOldPath && oldPath/);
-	});
-
-	test("stylesheet sizes and colors Seti SVG icons", () => {
-		const source = readFileSync("src/renderer/src/file-icons.css", "utf8");
-		assert.match(source, /\.file-node-seti-icon svg/);
-		assert.match(source, /--file-type-icon-size:\s*24px/);
-		assert.match(source, /--file-icon-folder:\s*var\(--file-icon-grey\)/);
-		assert.match(source, /fill:\s*currentColor/);
-		assert.match(source, /--file-icon-blue:/);
-		assert.match(source, /:root\[data-theme="dark"\]/);
-		assert.match(source, /@container \(max-width: 340px\)/);
-	});
-
-	test("files drawer drops title chrome and keeps a denser tree", () => {
-		// 文件抽屉：无顶栏；工具行压矮；缩进 8px/层；树行原生 button（不套 shadcn Button 抢 SVG 尺寸）
-		assert.match(workspaceSurface, /props\.panel !== "files" && title/);
-		assert.match(workspaceSurface, /panel-action-row flex h-7/);
-		assert.match(fileNode, /depth \* 8/);
-		assert.match(fileNode, /树行用原生 button/);
-		assert.doesNotMatch(fileNode, /\[&_svg\]:!size-/);
-		assert.match(fileNode, /FolderOpen\s+size=\{18\}/);
-		// 滚动层上移到 DrawerSurface 的 LazyWrapper（overflow-y-auto）；files-panel 自身
-		// 只保留 overflow-x-hidden，避免滚动条占位导致的宽度摆动（见 DrawerSurface 注释）
-		assert.match(workspaceSurface, /files-panel[^"]*overflow-x-hidden/);
-		assert.doesNotMatch(workspaceSurface, /files-panel[^"]*overflow-y-auto/);
-		assert.doesNotMatch(workspaceSurface, /files-panel[^"]*overflow-hidden"/);
-	});
+	const html = renderToStaticMarkup(React.createElement(FileIcon, { name: "a.ts" }));
+	assert.match(html, /data-test-icon="a\.ts"/);
+	assert.match(html, /size-5/);
 });

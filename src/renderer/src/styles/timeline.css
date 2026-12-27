@@ -137,6 +137,11 @@
 }
 /* 执行过程摘要按钮已迁移到 Tailwind utility（左对齐摘要 + 末尾细线），
    此处只保留折叠容器本身；勿再为 .execution-summary-toggle 恢复卡片/胶囊样式。 */
+/*
+ * 外层「执行过程」一次撑开的内容量级远大于普通折叠：展开/收起动画走 Tailwind @theme token
+ * （--animate-pideck-execution-expand / -collapse，见 tailwind.css），落点与是否保留跟底由 executionReveal.ts 决定。
+ * 虚拟区行仍由下面的 animation:none !important 压成瞬时落定，行高实测不抖。
+ */
 .execution-summary-details {
   position: relative;
   /*

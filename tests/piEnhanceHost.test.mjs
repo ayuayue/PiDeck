@@ -165,3 +165,101 @@ test("thinkingLevel 非 off 时作为 reasoning 传给 streamSimple；off 或未
 	const unset = JSON.parse((await h.complete("think-unset")).text);
 	assert.equal(unset.reasoning, null);
 });
+
+test("并发多 run 共享同一进程：合并本地 refresh，取消其一不中断同伴", { timeout: 10_000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-enhance-host-concurrent-"));
+	const sdk = join(dir, "sdk.mjs");
+	await writeFile(
+		sdk,
+		`
+		let refreshInFlight = 0;
+		let maxConcurrentRefresh = 0;
+		let refreshCount = 0;
+		export const ModelRuntime = { create: async () => ({
+			refresh: async ({ signal }) => {
+				refreshInFlight += 1;
+				refreshCount += 1;
+				maxConcurrentRefresh = Math.max(maxConcurrentRefresh, refreshInFlight);
+				try {
+					await new Promise((resolve, reject) => {
+						const timer = setTimeout(resolve, 120);
+						signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("aborted")); }, { once: true });
+					});
+				} finally {
+					refreshInFlight -= 1;
+				}
+			},
+			getModel: () => ({ id: "model" }),
+			streamSimple: async function* (_model, context) {
+				yield { type: "done", message: { content: [{ type: "text", content: JSON.stringify({ user: context.messages.at(-1).content, refreshCount, maxConcurrentRefresh }) }] } };
+			},
+		}) };
+	`,
+	);
+	const child = spawn(process.execPath, [resolve("resources/pi-enhance-host.mjs")], {
+		stdio: ["pipe", "pipe", "pipe"],
+		env: { ...process.env, PIDECK_PI_SDK_ENTRY: sdk },
+	});
+	const records = [];
+	const waiters = [];
+	let stderr = "";
+	const rejectAll = (error) => {
+		for (const waiter of waiters.splice(0)) waiter.reject(error);
+	};
+	child.once("error", rejectAll);
+	child.once("exit", (code) => rejectAll(new Error(`helper exited ${code}: ${stderr}`)));
+	child.stderr.on("data", (chunk) => {
+		stderr += chunk;
+	});
+	const lines = createInterface({ input: child.stdout });
+	lines.on("line", (line) => {
+		const record = JSON.parse(line);
+		records.push(record);
+		for (const waiter of [...waiters]) {
+			if (waiter.matches(record)) {
+				waiters.splice(waiters.indexOf(waiter), 1);
+				waiter.resolve(record);
+			}
+		}
+	});
+	t.after(async () => {
+		lines.close();
+		if (child.exitCode === null)
+			await new Promise((resolveExit) => {
+				child.once("exit", resolveExit);
+				child.kill();
+			});
+		await rm(dir, { recursive: true, force: true });
+	});
+	const wait = (matches) => {
+		const existing = records.find(matches);
+		if (existing) return Promise.resolve(existing);
+		return new Promise((resolveWait, rejectWait) => {
+			const timer = setTimeout(() => rejectWait(new Error(`protocol timeout: ${stderr}`)), 4_000);
+			waiters.push({
+				matches,
+				resolve: (value) => {
+					clearTimeout(timer);
+					resolveWait(value);
+				},
+				reject: (error) => {
+					clearTimeout(timer);
+					rejectWait(error);
+				},
+			});
+		});
+	};
+	await wait((record) => record.type === "ready");
+	child.stdin.write(`${JSON.stringify({ cmd: "complete", id: "run-1", provider: "p", modelId: "m", userText: "first", systemPrompt: "S" })}\n`);
+	child.stdin.write(`${JSON.stringify({ cmd: "complete", id: "run-2", provider: "p", modelId: "m", userText: "second", systemPrompt: "E" })}\n`);
+	await Promise.all([wait((r) => r.id === "run-1" && r.type === "started"), wait((r) => r.id === "run-2" && r.type === "started")]);
+	child.stdin.write(`${JSON.stringify({ cmd: "cancel", id: "run-1" })}\n`);
+	const [res1, res2] = await Promise.all([wait((r) => r.id === "run-1" && (r.type === "done" || r.type === "error")), wait((r) => r.id === "run-2" && (r.type === "done" || r.type === "error"))]);
+	assert.equal(res1.type, "error");
+	assert.equal(res1.errorKind, "aborted");
+	assert.equal(res2.type, "done");
+	const payload = JSON.parse(res2.text);
+	assert.equal(payload.user, "second");
+	assert.equal(payload.refreshCount, 1);
+	assert.equal(payload.maxConcurrentRefresh, 1);
+});

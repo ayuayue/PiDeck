@@ -8,6 +8,7 @@ import { ContentTabs } from "./ContentTabs";
 import { Check, FileEdit, Pencil, ShoppingBag, Sparkles, Trash2, X, Store, Globe } from "lucide-react";
 import type { CreatePiSkillInput, PiSkillListResult, PiSkillLocation, PiSkillSummary, ProjectResourceDiscoveryResult, ProjectResourceOverrides } from "../../../shared/types";
 import { t } from "../i18n";
+import { isComposingImeEvent } from "../utils/imeKeyboard";
 import { SkillStoreTab } from "./SkillStoreTab";
 import { SkillHubStorePanel } from "./SkillHubStorePanel";
 import { ContentStoreUpdatePanel } from "./ContentStoreUpdatePanel";
@@ -372,7 +373,7 @@ function SkillTableRow(props: {
 							value={renameValue}
 							onChange={(e) => setRenameValue(e.target.value)}
 							onKeyDown={(e) => {
-								if (e.key === "Enter") void handleRename();
+								if (e.key === "Enter" && !isComposingImeEvent(e)) void handleRename();
 								if (e.key === "Escape") setRenaming(false);
 							}}
 							autoFocus

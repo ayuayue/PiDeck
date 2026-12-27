@@ -1,14 +1,7 @@
 import { memo, useCallback, useRef } from "react";
-import rehypeKatex from "rehype-katex";
-import remarkBreaks from "remark-breaks";
-import remarkMath from "remark-math";
 import { Download, Eye, FilePlus, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
-import { remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks } from "../../utils/markdownPlugins";
-import { remarkInlineMathGuard } from "../../utils/markdownInlineMath";
 import { MarkdownStream } from "../session/MarkdownStream";
 import { continueListOnNewline, normalizeOrderedLists, prepareTaskListPreview } from "./scratchPadLists";
-import type { Plugin } from "unified";
-import type { Root, Element, Text } from "hast";
 import type { DraftMeta } from "../../../../shared/types";
 import type { ScratchPadLoadStatus } from "../../hooks/useScratchPad";
 import { t } from "../../i18n";
@@ -41,58 +34,6 @@ type ScratchPadPanelProps = {
 	onClose: () => void;
 };
 
-/*
- * 自写 rehype 插件：把文本节点里的 ==text== 模式转成 <mark>text</mark>。
- * 这是 unified v11 / remark v14+ 环境下的稳定方案。
- */
-const rehypeHighlightMark: Plugin<[], Root> = () => {
-	return (tree) => {
-		const walker = (nodes: Root["children"]) => {
-			for (let i = 0; i < nodes.length; i++) {
-				const node = nodes[i];
-				if (node.type === "element" && node.children) {
-					walker(node.children as (Text | Element)[]);
-				}
-				if (node.type === "text") {
-					const textNode = node as Text;
-					const { value } = textNode;
-					const regex = /==([^=\n]+)==/g;
-					const children: (Text | Element)[] = [];
-					let match: RegExpExecArray | null;
-					let lastIndex = 0;
-
-					while ((match = regex.exec(value)) !== null) {
-						if (match.index > lastIndex) {
-							children.push({ type: "text", value: value.slice(lastIndex, match.index) });
-						}
-						children.push({
-							type: "element",
-							tagName: "mark",
-							properties: {},
-							children: [{ type: "text", value: match[1] }],
-						});
-						lastIndex = regex.lastIndex;
-					}
-
-					if (children.length === 0) continue;
-					if (lastIndex < value.length) {
-						children.push({ type: "text", value: value.slice(lastIndex) });
-					}
-					nodes.splice(i, 1, ...children);
-					i += children.length - 1;
-				}
-			}
-		};
-		walker(tree.children);
-	};
-};
-
-/*
- * 预览插件列表必须提为模块级常量：内联数组每次重渲染生成新引用，
- * MarkdownStream 的 memo（浅比较）随即失效 → 整篇重新解析（与 FileDiffViewer 同因，2027-02）。
- */
-const SCRATCH_PAD_REMARK_PLUGINS = [remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkInlineMathGuard, remarkMath, remarkBreaks];
-const SCRATCH_PAD_REHYPE_PLUGINS = [rehypeKatex, rehypeHighlightMark];
 const noopOpenExternal = (): void => undefined;
 
 /** 适配右侧栏：草稿选择收进顶部下拉，让窄栏也能保留完整编辑宽度。 */
@@ -248,8 +189,7 @@ export const ScratchPadPanel = memo(function ScratchPadPanel(props: ScratchPadPa
 							key={`scratch-pad-${content}`}
 							text={prepareTaskListPreview(content)}
 							onOpenExternal={noopOpenExternal}
-							remarkPlugins={SCRATCH_PAD_REMARK_PLUGINS}
-							rehypePlugins={SCRATCH_PAD_REHYPE_PLUGINS}
+							preset="scratch-pad"
 							components={{
 								/* GFM task list：用 AST 节点行号直接定位源码行，避免 render-order 计数器漂移 */
 								li: ({ node, className, children, ...liProps }) => {

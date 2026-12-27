@@ -40,6 +40,11 @@ function flushReport(): void {
 	});
 }
 
+/** Snapshot of session IDs that currently have at least one mounted chat pane (including split panes). */
+export function getVisibleSessionIds(): ReadonlySet<string> {
+	return new Set(mountCountBySession.keys());
+}
+
 /**
  * 聊天栏挂载时登记。返回卸载函数：返回 true 表示这是该会话的最后一个实例
  * （调用方据此清掉 live 正文；还有其它实例在显示时必须保留）。

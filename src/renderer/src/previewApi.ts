@@ -12,6 +12,7 @@ import { createResourcesPreview } from "./preview/resources";
 import { createConfigPreview } from "./preview/config";
 import { createIntegrationsPreview } from "./preview/integrations";
 import { createCloudSyncPreview } from "./preview/cloudSync";
+import { createSkillSedimentPreview } from "./preview/skillSediment";
 import { createChatPreview } from "./preview/chat";
 
 /**
@@ -33,6 +34,7 @@ export function createPreviewApi(): PiDesktopApi {
 		...createConfigPreview(),
 		...createIntegrationsPreview(),
 		...createCloudSyncPreview(),
+		...createSkillSedimentPreview(),
 		...createChatPreview(),
 	};
 }

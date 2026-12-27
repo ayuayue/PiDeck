@@ -113,6 +113,7 @@ function readProjectMetadata(value: Record<string, unknown>): ParsedProjectMetad
 	if ("worktreeEnabled" in value && typeof value.worktreeEnabled !== "boolean") return undefined;
 	if ("worktreeParentId" in value && typeof value.worktreeParentId !== "string") return undefined;
 	if ("missing" in value && typeof value.missing !== "boolean") return undefined;
+	if ("skillSedimentAuto" in value && typeof value.skillSedimentAuto !== "boolean") return undefined;
 	return {
 		id: value.id,
 		name: value.name,
@@ -124,6 +125,7 @@ function readProjectMetadata(value: Record<string, unknown>): ParsedProjectMetad
 		...(typeof value.worktreeEnabled === "boolean" ? { worktreeEnabled: value.worktreeEnabled } : {}),
 		...(typeof value.worktreeParentId === "string" ? { worktreeParentId: value.worktreeParentId } : {}),
 		...(typeof value.missing === "boolean" ? { missing: value.missing } : {}),
+		...(typeof value.skillSedimentAuto === "boolean" ? { skillSedimentAuto: value.skillSedimentAuto } : {}),
 	};
 }
 

@@ -76,6 +76,9 @@ const CHANNEL_MODULES = [
 	{ file: "src/shared/ipcPiResourceChannels.ts", exportName: "piResourceChannels" },
 	{ file: "src/shared/remoteComputerIpc.ts", exportName: "remoteComputerIpc" },
 	{ file: "src/shared/doubaoworkImportIpc.ts", exportName: "doubaoworkImportIpc" },
+	{ file: "src/shared/skillSedimentIpc.ts", exportName: "skillSedimentIpc" },
+	{ file: "src/shared/ipcPiRuntimeChannels.ts", exportName: "piRuntimeChannels" },
+	{ file: "src/shared/ipcFileIconThemeChannels.ts", exportName: "fileIconThemeChannels" },
 ];
 
 const source = readFileSync(IPC_FILE, "utf8");

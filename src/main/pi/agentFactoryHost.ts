@@ -67,6 +67,7 @@ export interface AgentFactoryHost {
 		options: {
 			projectPath: string;
 			sessionPath?: string;
+			initialForkFrom?: string;
 			deckSessionId?: string;
 			trustOverride?: "approve" | "no-approve";
 			noSession?: boolean;

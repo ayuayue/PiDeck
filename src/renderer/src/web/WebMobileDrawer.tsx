@@ -55,8 +55,8 @@ export function WebMobileDrawer(props: {
 	const [expandedProjectIds, setExpandedProjectIds] = useState<ReadonlySet<string>>(() => new Set());
 	const revealedProjectRef = useRef(false);
 	const searching = search.trim().length > 0;
-	const sortedProjects = useMemo(() => [...state.projects].sort((a, b) => Number(b.kind === "chat") - Number(a.kind === "chat") || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0)), [state.projects]);
-	const sortedSessions = useMemo(() => [...state.sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)), [state.sessions]);
+	const sortedProjects = useMemo(() => state.projects.toSorted((a, b) => Number(b.kind === "chat") - Number(a.kind === "chat") || (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0)), [state.projects]);
+	const sortedSessions = useMemo(() => state.sessions.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)), [state.sessions]);
 	const projectIds = useMemo(() => new Set(state.projects.map((project) => project.id)), [state.projects]);
 	const chatProjectIds = useMemo(() => new Set(state.projects.filter((project) => project.kind === "chat").map((project) => project.id)), [state.projects]);
 	const runtimeIds = useMemo(() => new Set(state.runtimes.map((runtime) => runtime.sessionId)), [state.runtimes]);

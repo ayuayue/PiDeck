@@ -1,7 +1,6 @@
 import { ChevronRight } from "lucide-react";
-import { memo, useContext } from "react";
+import { memo } from "react";
 import { cn } from "../../../lib/utils";
-import { MessageScrollerGeometryContext } from "../../agents/message-scroller-context";
 import { t } from "../../../i18n";
 import { isEmptySummary, type ProcessSummary } from "../timeline/segmentSummary";
 import { activityCategoryLabelKey } from "../timeline/toolCategory";
@@ -23,7 +22,6 @@ function activityLabel(activity: ProcessSummary["activity"]) {
 
 /** 摘要固定从正文左缘开始。窄栏按整项折行，状态和计数不被截断。 */
 export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { summary: ProcessSummary; expanded: boolean; onToggle: () => void }) {
-	const geometry = useContext(MessageScrollerGeometryContext);
 	const { summary } = props;
 	if (isEmptySummary(summary)) return null;
 
@@ -48,8 +46,7 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 			type="button"
 			className="execution-summary-toggle group flex min-h-7 w-full cursor-pointer items-start gap-1.5 border-0 bg-transparent px-0 py-1 text-left text-chat-detail leading-5 text-text-secondary transition-colors focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-[var(--focus-ring)]"
 			onClick={() => {
-				const scroll = geometry?.scrollRef.current;
-				if (scroll) geometry?.restoreAt(scroll.scrollTop);
+				// 展开/收起的跟底暂停与落点动画统一由 TurnRow.setExecutionOpen 处理（避免先解锁导致读不到点开前是否跟底）。
 				props.onToggle();
 			}}
 			aria-expanded={props.expanded}

@@ -124,6 +124,14 @@ function makeRpcHost(overrides = {}) {
 			if (cmd.type === "get_state") {
 				return { success: true, data: { isStreaming: state.isStreaming, isCompacting: state.isCompacting, sessionId: state.sessionId, sessionFile: state.sessionFile } };
 			}
+			if (cmd.type === "clear_queue") {
+				return { success: true, data: {} };
+			}
+			if (cmd.type === "abort") {
+				state.isStreaming = false;
+				state.tabStatus = "idle";
+				return { success: true, data: {} };
+			}
 			if (cmd.type === "get_commands") {
 				return { success: true, data: { commands: state.commands } };
 			}
@@ -246,4 +254,28 @@ test("parseLastNonSessionEntry：跳过首行半截截断与 session 头，正�
 	// 首行是半截 JSON 时也能从第二行完整 JSON 恢复解析
 	const brokenFirst = '...半截截断","id":"bad"}\n{"type":"label","id":"l1","parentId":"a1"}\n';
 	assert.deepEqual(plain(parseLastNonSessionEntry(brokenFirst)), { type: "label", parentId: "a1" });
+});
+
+test("运行中撤销（stopIfRunning:true）：先 clear_queue + abort 并确认空闲后才发原地回退命令，且 sessionId/sessionFile 仍用停前身份核验", async () => {
+	const { host, log, state } = makeRpcHost();
+	state.isStreaming = true;
+	state.tabStatus = "running";
+	let abortedCb = 0;
+	host.onAborted = () => {
+		abortedCb += 1;
+	};
+	const r = await executeTreeRewindRpc("u2", host, { stopIfRunning: true });
+	assert.equal(r.cancelled, false);
+	assert.equal(abortedCb, 1);
+	const iClear = log.indexOf("clear_queue");
+	const iAbort = log.indexOf("abort");
+	const iPrompt = log.indexOf("prompt:/pideck-tree-rewind u2");
+	assert.ok(iClear >= 0 && iAbort > iClear && iPrompt > iAbort, "顺序必须为 clear_queue → abort → 回退命令: " + log.join(","));
+});
+
+test("运行中未确认（stopIfRunning 未传或 false）：拒绝执行且绝不发 abort", async () => {
+	const { host, log, state } = makeRpcHost();
+	state.isStreaming = true;
+	await assert.rejects(() => executeTreeRewindRpc("u2", host, { stopIfRunning: false }), /Wait for/);
+	assert.ok(!log.includes("abort") && !log.some((l) => l.startsWith("prompt:")));
 });

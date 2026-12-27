@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAtomValue, useStore } from "jotai";
-import { Bot, CircleStop, Clock, Fingerprint, Puzzle, RefreshCw, RotateCw, Settings2, SquarePen, Star, Wrench } from "lucide-react";
+import { Bot, CircleStop, Clock, Fingerprint, Puzzle, RefreshCw, RotateCw, Settings2, Sparkles, SquarePen, Star, Wrench } from "lucide-react";
+import { projectByIdAtomFamily, sessionRecordByIdAtomFamily, triggerSkillSedimentForSessionAtom } from "../../atoms";
+import { supportsSkillSediment } from "../../utils/skillSedimentCapabilities";
 import { buildSettingsCommands, type PaletteCommand } from "../../utils/commandPaletteCommands";
 import { markCommandPaletteOnboardingSeen } from "../../components/overlays/CommandPaletteOnboarding";
+import { openOnboardingAtom } from "../../atoms/onboarding-atoms";
 import { openSettingsAtom } from "../../atoms/app-ui-atoms";
 import { hostPluginCatalogAtom, openHostPluginPanelAtom } from "../../atoms/host-plugin-atoms";
 import { isModuleHidden } from "../../../../shared/hiddenModules";
@@ -77,6 +80,16 @@ export function useCommandPalette({ activeProjectId, currentSessionId, activeAge
 			keywords: ["settings", "设置", "偏好", "preferences", "配置"],
 			icon: Settings2,
 			run: () => store.set(openSettingsAtom, { tab: "common" }),
+		});
+
+		// 启动引导：完成后也可随时从命令面板重开，随时重新配置环境与供应商。
+		commands.push({
+			id: "action:onboarding-guide",
+			group: actionGroup,
+			title: t("command.actionOnboardingGuide"),
+			keywords: ["onboarding", "guide", "welcome", "引导", "上手", "开始", "setup", "配置"],
+			icon: Sparkles,
+			run: () => store.set(openOnboardingAtom, { initialStep: 0, source: "manual" }),
 		});
 
 		// Pi 环境检测：已装好 pi 的用户平时看不到这个弹窗，保留一个随时可打开的入口
@@ -168,7 +181,29 @@ export function useCommandPalette({ activeProjectId, currentSessionId, activeAge
 				icon: RefreshCw,
 				run: () => void actions.runSessionControl(currentSessionId, "reload"),
 			});
+			const currentRecord = store.get(sessionRecordByIdAtomFamily(currentSessionId));
+			const currentProject = currentRecord?.projectId ? store.get(projectByIdAtomFamily(currentRecord.projectId)) : undefined;
+			if (supportsSkillSediment(currentRecord, currentProject)) {
+				commands.push({
+					id: "action:skill-sediment-session",
+					group: actionGroup,
+					title: t("command.actionSedimentSkill"),
+					subtitle: t("command.actionSedimentSkillDesc"),
+					keywords: ["skill", "sediment", "沉淀", "提取", "技能", "learn"],
+					icon: Sparkles,
+					run: () => void store.set(triggerSkillSedimentForSessionAtom, currentSessionId),
+				});
+			}
 		}
+		commands.push({
+			id: "action:skill-sediment-inbox",
+			group: actionGroup,
+			title: t("command.actionSedimentInbox"),
+			subtitle: t("command.actionSedimentInboxDesc"),
+			keywords: ["skill", "proposal", "inbox", "沉淀", "提案", "收件箱", "技能"],
+			icon: Sparkles,
+			run: () => store.set(openSettingsAtom, { tab: "skillsediment" }),
+		});
 
 		// 复制 Agent ID：无绑定（从未启动/已解绑）时没有可复制的值，不列出来
 		if (activeAgentId) {

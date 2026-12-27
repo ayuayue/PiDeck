@@ -316,7 +316,7 @@ export class PiProcess extends EventEmitter {
 		this.parkedExtensions = [];
 	}
 
-	async start(sessionPath?: string, trustOverride?: "approve" | "no-approve", noSession?: boolean) {
+	async start(sessionPath?: string, trustOverride?: "approve" | "no-approve", noSession?: boolean, sessionArgFlag?: "--session" | "--fork") {
 		if (this.handle) return this.rpc!;
 		// 远端运行时（P4.2）：进程怎么起来、在哪起来与本地完全不同，但起来之后的 RPC/事件/退出语义完全
 		// 一致——所以只在这里分叉，下面那条本地路径一字不改。
@@ -324,7 +324,7 @@ export class PiProcess extends EventEmitter {
 
 		// 预检会话文件：旧版 PiDeck 私有 sessionName 头行会让 pi 拒绝加载（exit 1）。
 		// 修复失败不阻塞启动——pi 自身的报错会进入启动诊断，比静默吞掉更有价值。
-		if (sessionPath && !noSession && this.options.repairSessionFileBeforeStart) {
+		if (sessionPath && !noSession && sessionArgFlag !== "--fork" && this.options.repairSessionFileBeforeStart) {
 			try {
 				const repaired = await this.options.repairSessionFileBeforeStart(sessionPath);
 				if (repaired) {
@@ -394,7 +394,7 @@ export class PiProcess extends EventEmitter {
 			// 后续信任标志 / session / WSL 路径改写都基于已含 -e / --skill 的参数列表
 			let finalPiArgs = argsWithBuiltIns;
 			if (noSession) finalPiArgs.push("--no-session");
-			if (sessionPath) finalPiArgs.push("--session", sessionPath);
+			if (sessionPath) finalPiArgs.push(sessionArgFlag ?? "--session", sessionPath);
 
 			// 用户手动指定的 pi 路径优先于自动检测，解决 npm global、nvm 等路径未在 PATH 中的问题。
 			// spawn 前再预热一次 WSL which：启动窗口已显示时异步等待可接受，不能同步 which。
@@ -432,7 +432,7 @@ export class PiProcess extends EventEmitter {
 				// 否则 pi 在 distro 内打不开 Windows 路径。
 				finalPiArgs = finalPiArgs.map((arg, index) => {
 					const prev = finalPiArgs[index - 1];
-					if (prev === "--session" || prev === "--extension" || prev === "-e" || prev === "--skill") {
+					if (prev === "--session" || prev === "--fork" || prev === "--extension" || prev === "-e" || prev === "--skill") {
 						// 仅转换看起来像 Windows 绝对路径的参数，避免误伤相对路径/选项值
 						if (/^[A-Za-z]:[\\/]/.test(arg) || arg.startsWith("\\\\")) {
 							return toWslLinuxPath(arg, environment);

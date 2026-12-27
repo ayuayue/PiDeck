@@ -8,6 +8,7 @@
 import type { ChildProcess } from "node:child_process";
 import type { AcpAgentInfo, AcpToolConfig } from "../../shared/types/acp";
 import type { AgentRuntimeState, AgentStatus, AgentTab, CreateAgentInput } from "../../shared/types/agent";
+import type { ChatMessage } from "../../shared/types/session";
 import { ACP_PROTOCOL_VERSION, type AcpConfigOption, type AcpSessionModeState } from "./acpProtocol";
 import type { AcpSessionConnection } from "./AcpConnection";
 import type { CodexTurnWait, CodexWaitFailure } from "../codex/CodexTurnWait";
@@ -76,6 +77,10 @@ export type AcpAgentRuntime = {
 	 * （右移会牵动前缀去重/滑出协议，pi 那套 slideOut 这里不需要）。
 	 */
 	windowStart: number;
+	/** 最近一次完整投递出去的消息数组引用（供 AcpUpdatePipeline 做 upsertFrom 增量 diff，避免每 80ms 全量序列化）。 */
+	lastFlushedMessages?: readonly ChatMessage[];
+	/** 与 lastFlushedMessages 配对的投递窗口起点；窗口变化时退回全量 flush。 */
+	lastFlushedWindowStart?: number;
 	/** abort/超时升级强杀前的宽限定时器;回合正常结算时清除。 */
 	abortEscalateTimer: NodeJS.Timeout | null;
 	/** 回合 stall 看门狗 interval;回合结算时清除。 */

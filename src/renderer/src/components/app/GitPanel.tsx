@@ -6,6 +6,7 @@ import { Button } from "../ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../ui-shadcn/alert-dialog";
 import { LOCAL_GIT_AUTO_REFRESH, useGitAutoRefresh, type GitAutoRefreshCapabilities } from "../../hooks/git/useGitAutoRefresh";
 import { createGitOperationGate } from "../../utils/gitOperationGate";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui-shadcn/context-menu";
 import { ConfirmDialog } from "./AppParts";
 import { showNotice, dismissNotice } from "../../utils/notice";
@@ -779,7 +780,7 @@ export function GitPanel(props: GitPanelProps) {
 												value={newBranchName}
 												onChange={(e) => setNewBranchName(e.target.value)}
 												onKeyDown={(e) => {
-													if (e.key === "Enter" && newBranchName.trim()) {
+													if (e.key === "Enter" && !isComposingImeEvent(e) && newBranchName.trim()) {
 														props.onCreateBranch?.(newBranchName.trim());
 														setBranchCreating(false);
 														setNewBranchName("");
@@ -845,7 +846,7 @@ export function GitPanel(props: GitPanelProps) {
 										{/* 未装 git 的空状态用统一的 lucide 矢量图标（三角警示 + 弱化色），弃用 emoji ⚡（跨平台字形不稳、显糙） */}
 										<TriangleAlert aria-hidden size={32} strokeWidth={1.5} className="text-text-tertiary" />
 										<div className="text-sm font-semibold text-text-primary">{t("git.gitNotInstalled")}</div>
-										<div className="max-w-[var(--drawer-width)] text-xs leading-[var(--line-height-body)] text-text-tertiary">{t("git.gitNotInstalledDesc")}</div>
+										<div className="max-w-[360px] text-xs leading-[var(--line-height-body)] text-text-tertiary">{t("git.gitNotInstalledDesc")}</div>
 									</div>
 								) : notAGitRepo ? (
 									<div className="flex flex-col items-center gap-4 px-4 py-8 text-center">

@@ -486,3 +486,17 @@ test("建会话链路把 acpToolId 透传到 catalog（Web 建 ACP 草稿不退�
 	// ACP 草稿不预热 pi standby（与 dsh 同分支）
 	assert.match(draft.slice(0, 2200), /draft\.backend !== "dsh" && draft\.backend !== "acp"/);
 });
+
+test("ACP 增量 upsertFrom 尾部补丁不误剪同回合既有游标、不重复发出正文", () => {
+	const translator = new AcpChannelToPiEvents();
+	// 先建基线，再推送首段（toolUse）让它在本回合内真正发过正文并建立游标
+	translator.push(MESSAGE, snapshot([user("u1", "跑一下")]));
+	const first = translator.push(MESSAGE, snapshot([user("u1", "跑一下"), assistant("a1", "第一段", { stopReason: "toolUse" })]));
+	assert.deepEqual(plain(first.map((event) => event.assistantMessageEvent?.delta).filter(Boolean)), ["第一段"]);
+	// 增量尾部切片不含 user 和 a1，只带新追加的 a2
+	const second = translator.push(MESSAGE, { ...snapshot([assistant("a2", "你")], { upsertFrom: 2, totalLength: 3 }) });
+	assert.deepEqual(plain(second.map((event) => event.assistantMessageEvent?.delta).filter(Boolean)), ["你"]);
+	// 再次收到含 a1 的全量快照时，a1 的游标必须还在（不能重发「第一段」）
+	const third = translator.push(MESSAGE, snapshot([user("u1", "跑一下"), assistant("a1", "第一段", { stopReason: "toolUse" }), assistant("a2", "你好")]));
+	assert.deepEqual(plain(third.map((event) => event.assistantMessageEvent?.delta).filter(Boolean)), ["好"]);
+});

@@ -63,6 +63,8 @@ export type SidebarActions = {
 		reorder: (sourceProjectId: string, targetProjectId: string, position?: "before" | "after") => Promise<void>;
 		/** 置顶/取消置顶普通项目；聊天项目与 worktree 子项目由菜单层隐藏入口。 */
 		setPinned: (project: Project, pinned: boolean) => Promise<void>;
+		/** 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局默认。 */
+		setSkillSedimentAuto: (project: Project, value: boolean | null) => Promise<void>;
 		reveal: (project: Project) => Promise<void>;
 		openWithEditor: (project: Project) => void;
 		importSessions: (project: Project, source: "codex" | "claude" | "qoder" | "opencode" | "zcode" | "workbuddy" | "codebuddy" | "cursor" | "kimi" | "kimiwork" | "minimax" | "doubaowork") => void;
@@ -94,7 +96,8 @@ export type SidebarActions = {
 		/** 侧栏会话开始拖拽（与 Tab 栏共用 MIME，可拖到聊天区边缘分屏） */
 		beginDrag?: (sessionId: string) => void;
 		endDrag?: () => void;
-		createDraft: (projectId: string) => Promise<void>;
+		/** 在指定项目新建草稿会话；返回新会话记录供调用方（如分组新建会话）继续引用。 */
+		createDraft: (projectId: string) => Promise<SessionRecord | undefined>;
 		/** 新建侧边任务：在该会话所属项目建一条带标记的会话，由右侧抽屉「侧边任务」面板承载。 */
 		createSideTask: (projectId: string, backend?: AgentBackend) => Promise<void>;
 		createAnonymous: (projectId: string) => Promise<void>;
@@ -184,6 +187,8 @@ export type SidebarContentProps = {
 	/** 底栏主题切换：当前主题模式 + 点击循环（浅色→暗色→跟随系统），由 App 提供。 */
 	themeMode?: AppThemeMode;
 	onToggleTheme?: () => void;
+	/** 技能沉淀全局默认开关（已保存设置）：项目右键菜单「跟随全局」显示当前状态用。 */
+	skillSedimentAutoDefault?: boolean;
 };
 
 export function SidebarContent(props: SidebarContentProps) {
@@ -691,6 +696,11 @@ export function SidebarContent(props: SidebarContentProps) {
 								}
 							: undefined
 					}
+					skillSedimentAutoDefault={props.skillSedimentAutoDefault === true}
+					onSetSkillSedimentAuto={(value) => {
+						void actions.projects.setSkillSedimentAuto(menuProject, value);
+						controller.closeMenu();
+					}}
 					onRemoveProject={() => {
 						void actions.projects.remove(menuProject);
 						controller.closeMenu();

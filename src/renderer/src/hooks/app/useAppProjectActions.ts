@@ -47,6 +47,7 @@ export interface AppProjectActions {
 	deleteDraftSession: (session: SessionRecord) => Promise<void>;
 	reorderProjects: (sourceProjectId: string, targetProjectId: string, position?: "before" | "after") => Promise<void>;
 	setProjectPinned: (project: Project, pinned: boolean) => Promise<void>;
+	setSkillSedimentAuto: (project: Project, value: boolean | null) => Promise<void>;
 	removeSidebarProject: (project: Project) => Promise<void>;
 	removeSidebarProjects: (projectIds: readonly string[], onProgress?: (done: number, total: number) => void) => Promise<BatchProjectRemovalOutcome>;
 	changeChatPath: (project: Project) => Promise<void>;
@@ -129,6 +130,21 @@ export function useAppProjectActions(deps: AppProjectActionsDeps): AppProjectAct
 		} catch (error) {
 			showToast(
 				t("app.projectSortFailed", {
+					error: error instanceof Error ? error.message : String(error),
+				}),
+				4000,
+			);
+		}
+	}
+
+	/** 项目级技能沉淀自动发现覆盖：true/false 强制开/关，null 跟随全局默认；主进程落库后用返回列表刷新。 */
+	async function setProjectSkillSedimentAuto(project: Project, value: boolean | null) {
+		try {
+			const savedProjects = await api.projects.setSkillSedimentAuto(project.id, value);
+			setProjects(savedProjects);
+		} catch (error) {
+			showToast(
+				t("skillSediment.settings.projectSaveFailed", {
 					error: error instanceof Error ? error.message : String(error),
 				}),
 				4000,
@@ -270,6 +286,7 @@ export function useAppProjectActions(deps: AppProjectActionsDeps): AppProjectAct
 		deleteDraftSession,
 		reorderProjects,
 		setProjectPinned,
+		setSkillSedimentAuto: setProjectSkillSedimentAuto,
 		removeSidebarProject,
 		removeSidebarProjects,
 		changeChatPath,

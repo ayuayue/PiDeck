@@ -49,6 +49,10 @@ import { NoticeHistoryStore } from "../../notices/NoticeHistoryStore";
 import type { AppLogger } from "../../logging/AppLogger";
 import type { QuitCleanupRegistry } from "../../lifecycle/QuitCleanupRegistry";
 import type { RemoteProjectIpcHandle } from "../../ipc/remoteProjectIpc";
+import { wireSkillSediment, type SkillSedimentWiringHandle } from "../skillSedimentWiring";
+import type { ConfigManager } from "../../config/ConfigManager";
+import type { SkillManager } from "../../skills/SkillManager";
+import type { EnhancePromptService } from "../../pi/enhance/EnhancePromptService";
 import type { RemoteProjectTransferJobIpcHandle } from "../../ipc/remoteProjectTransferJobIpc";
 
 /**
@@ -85,6 +89,14 @@ export interface HostServicesStackContext {
 	readonly remoteHostService: import("../../remote/RemoteHostConnectionService").RemoteHostConnectionService | undefined;
 	readonly remoteProjectIpc: RemoteProjectIpcHandle;
 	readonly remoteProjectTransfers: RemoteProjectTransferJobIpcHandle;
+	readonly skillManager: SkillManager;
+	readonly configManager: ConfigManager;
+	readonly skillSedimentCompletionService: EnhancePromptService | null;
+	readonly setSkillSedimentHandle: (handle: SkillSedimentWiringHandle | null) => void;
+	readonly remoteFeatureEnabled?: boolean;
+	readonly remoteHostServiceIfEnabled?: () => Promise<import("../../remote/RemoteHostConnectionService").RemoteHostConnectionService> | undefined;
+	readonly runPinnedRemoteCommand?: (input: { hostId: string; remoteCommand: string; timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
+	readonly getReadRemoteSessionHistoryPage?: () => ((input: { hostId: string; locator: import("../../../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<import("../../../shared/types").SessionMessagePage>) | undefined;
 }
 
 export function registerHostServicesStack(ctx: HostServicesStackContext): void {
@@ -113,7 +125,16 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 		remoteHostService,
 		remoteProjectIpc,
 		remoteProjectTransfers,
+		skillManager,
+		configManager,
+		skillSedimentCompletionService,
+		setSkillSedimentHandle,
+		remoteFeatureEnabled,
+		remoteHostServiceIfEnabled,
+		runPinnedRemoteCommand,
+		getReadRemoteSessionHistoryPage,
 	} = ctx;
+	let skillSedimentRef: SkillSedimentWiringHandle | null = null;
 
 	const localServices = new LocalServiceRegistry([
 		new BillionContextService({
@@ -225,6 +246,15 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 			settings: () => settingsStore?.get() ?? null,
 			getRuntimeMessages: (sessionId) => sessionRuntimeCoordinator.getRuntimeMessages(sessionId)?.value ?? [],
 		}),
+		skillSediment: () => {
+			const svc = skillSedimentRef?.service;
+			if (!svc) return null;
+			return {
+				listProposals: (filter) => svc.list(filter),
+				listManaged: () => svc.listManaged(),
+				proposeFromMcp: (input) => svc.proposeFromMcp(input),
+			};
+		},
 		warn: mcpWarning,
 	});
 	const unregisterPiDeckMcp = registerPiDeckMcpIpc(piDeckMcp, () => ctx.getMainWindow(), mcpWarning);
@@ -276,6 +306,33 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 	});
 	quitCleanup.register("agent-memory-ipc", () => {
 		unregisterAgentMemoryIpc();
+	});
+	const skillSediment = wireSkillSediment({
+		getMainWindow: () => ctx.getMainWindow(),
+		settingsStore,
+		sessionCatalog,
+		projectStore,
+		skillManager,
+		configManager,
+		completionService: skillSedimentCompletionService,
+		appLogger,
+		getSessionRuntimeState: (sessionId) => {
+			const info = sessionRuntimeCoordinator.listRuntimes().find((item) => item.sessionId === sessionId);
+			if (!info) return undefined;
+			const record = sessionCatalog.get(sessionId);
+			return { backend: record?.backend ?? "pi", isStreaming: info.status !== "idle", isCompacting: info.activity?.phase === "compacting" };
+		},
+		remoteFeatureEnabled,
+		remoteHostServiceIfEnabled,
+		runPinnedRemoteCommand,
+		getReadRemoteSessionHistoryPage,
+	});
+	skillSedimentRef = skillSediment;
+	setSkillSedimentHandle(skillSediment);
+	quitCleanup.register("skill-sediment-ipc", () => {
+		skillSedimentRef = null;
+		skillSediment.unregisterIpc();
+		setSkillSedimentHandle(null);
 	});
 	quitCleanup.register("host-plugins", () => {
 		unregisterHostPlugins();

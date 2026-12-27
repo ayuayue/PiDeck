@@ -36,6 +36,8 @@ export type PiDeckMcpAccess = {
 	 * 也不能驱动 pi/DSH 会话。新建会话会 spawn 本机 CLI 进程并消耗该 CLI 自己的模型额度。
 	 */
 	allowAcpInvoke: boolean;
+	/** 技能沉淀提议开关（默认关）：开启后注册只读元数据列表与仅写入待审提案的提议工具，绝不直接落盘技能文件。 */
+	allowSkillSedimentPropose: boolean;
 };
 export type PiDeckMcpProject = { id: string; name: string };
 export type PiDeckMcpState = PiDeckMcpAccess & {

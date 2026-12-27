@@ -335,6 +335,10 @@ export function createSessionsPreview(): Pick<PiDesktopApi, "sessions" | "usageS
 				ok: true,
 				value: { cancelled: false },
 			}),
+			forkIndependentRuntimeSession: async () => ({
+				ok: true,
+				value: { targetSessionId: "preview-independent-fork" },
+			}),
 		},
 		usageStats: {
 			detect: async () => ({

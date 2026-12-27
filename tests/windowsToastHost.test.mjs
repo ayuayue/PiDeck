@@ -15,6 +15,7 @@ function harness(t) {
 	const actions = [];
 	function spawn(_exe, args, options) {
 		const child = Object.assign(new EventEmitter(), {
+			pid: 31_000 + children.length,
 			args,
 			options,
 			stdin: new PassThrough(),
@@ -138,6 +139,30 @@ test("Show 超时不让主线程再次同步显示，下一条重新启动宿主
 	mod.stopWindowsToastHost();
 	t.mock.timers.tick(10_000);
 	assert.deepEqual(actions, ["error:slow"]);
+});
+
+test("通知宿主保持常驻且仅在就绪无未决请求时暴露空闲 PID", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const { mod, send, actions } = harness(t);
+	assert.equal(mod.getWindowsToastHostIdlePid(), undefined);
+	const first = send("a");
+	assert.equal(mod.getWindowsToastHostIdlePid(), undefined, "未 ready 前不暴露 PID");
+	first.stdout.write("ready\n");
+	assert.equal(mod.getWindowsToastHostIdlePid(), undefined, "pending 中不暴露 PID");
+	first.stdout.write("shown\t1\n");
+	assert.equal(mod.getWindowsToastHostIdlePid(), first.pid);
+	// 长时间空闲后仍常驻，保证通知中心旧通知的点击委托不丢失。
+	t.mock.timers.tick(60 * 60_000);
+	assert.equal(first.killed, undefined);
+	first.stdout.write("activated\t1\n");
+	assert.deepEqual(actions, ["click:a"]);
+	first.emit("exit", 0);
+	assert.equal(mod.getWindowsToastHostIdlePid(), undefined);
+	const next = send("b");
+	next.stdout.write("ready\nshown\t2\n");
+	assert.equal(mod.getWindowsToastHostIdlePid(), next.pid);
+	mod.stopWindowsToastHost();
+	assert.equal(mod.getWindowsToastHostIdlePid(), undefined);
 });
 
 test("Windows 真脚本：解析 XML、注册并调用 WinRT 点击委托，不执行桌面 Show", { skip: process.platform !== "win32" }, () => {

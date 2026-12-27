@@ -7,6 +7,7 @@ import { useProviderLoginFlow, type ProviderLoginPhase } from "../../hooks/usePr
 import { t } from "../../i18n";
 import { pickFlowLogEvents, pickProviderAuthEntry } from "../../utils/providerLoginFlow";
 import { classifyAuthFailure } from "../../utils/providerLoginList";
+import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { Alert, AlertDescription, AlertTitle } from "../ui-shadcn/alert";
 import { Button } from "../ui-shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui-shadcn/dialog";
@@ -238,7 +239,7 @@ function PromptRow({ prompt, onSubmit }: { prompt: Extract<ProviderLoginPhase, {
 						value={value}
 						onChange={(event) => setValue(event.target.value)}
 						onKeyDown={(event) => {
-							if (event.key === "Enter" && value.trim()) onSubmit(value);
+							if (event.key === "Enter" && !isComposingImeEvent(event) && value.trim()) onSubmit(value);
 						}}
 					/>
 					<Button variant="default" disabled={!value.trim()} onClick={() => onSubmit(value)}>

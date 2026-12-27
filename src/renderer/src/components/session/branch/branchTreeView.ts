@@ -121,7 +121,7 @@ export function collectAllIds(tree: BranchTree): string[] {
 
 /** 前序遍历整棵树的显式栈版本：树深随会话增长，任何递归 walk 都会在长会话上炸栈。 */
 function* walkTree(tree: BranchTree): Generator<BranchTreeNode> {
-	const stack = [...tree.roots].reverse();
+	const stack = tree.roots.toReversed();
 	while (stack.length > 0) {
 		const node = stack.pop() as BranchTreeNode;
 		yield node;

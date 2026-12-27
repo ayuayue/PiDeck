@@ -52,6 +52,8 @@ interface AppSidebarProps {
 	/** settings.json 中的会话排序模式（settings.sessionSortMode）。 */
 	settingsSessionSortMode?: SessionSortModeId;
 	settingsProjectSortMode?: ProjectSortModeId;
+	/** 技能沉淀全局默认开关（已保存设置）：透传给项目右键菜单。 */
+	skillSedimentAutoDefault?: boolean;
 	/** 首次 settings.get 已完成，controller 可安全处理旧 key 迁移。 */
 	settingsLoaded: boolean;
 	/** 展开集合完成权威 hydration 后，允许 App 按它懒加载会话。 */
@@ -122,6 +124,7 @@ export function AppSidebar(props: AppSidebarProps) {
 				branchByProject={props.branchByProject}
 				creatingWorktree={props.creatingWorktree}
 				removingWorktreeProjectIds={props.removingWorktreeProjectIds}
+				skillSedimentAutoDefault={props.skillSedimentAutoDefault}
 				stickyGroupHeaders={props.stickyGroupHeaders}
 				isLanWeb={props.isLanWeb}
 				onOpenNewSession={props.onOpenNewSession}

@@ -11,6 +11,7 @@ import { Label } from "../../ui-shadcn/label";
 import { Switch } from "../../ui-shadcn/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { SettingsSection } from "./SettingsStorageTab";
+import { isComposingImeEvent } from "../../../utils/imeKeyboard";
 import { SettingBox, SettingRow, SettingSwitchRow } from "./SettingRows";
 import { buildWebAccessUrl, previewHostFromBinding, webAddressesForBinding } from "./webAccessUrl";
 import { useQrDataUrl } from "./useQrDataUrl";
@@ -299,7 +300,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 						onChange={(event) => setWebPortDraft(event.target.value)}
 						onBlur={applyWebPortDraft}
 						onKeyDown={(event) => {
-							if (event.key === "Enter") {
+							if (event.key === "Enter" && !isComposingImeEvent(event)) {
 								event.preventDefault();
 								applyWebPortDraft();
 								event.currentTarget.blur();

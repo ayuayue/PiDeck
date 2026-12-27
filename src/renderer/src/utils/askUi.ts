@@ -1,5 +1,5 @@
 import type { AgentUiBatchQuestion, AgentUiRequest, AgentUiResponse, ChatMessage } from "../../../shared/types";
-
+import { isComposingImeEvent } from "./imeKeyboard";
 /**
  * Ask 提问 UI 的纯逻辑（与渲染解耦，便于单测与 E2E 断言）。
  * 对应 SessionRuntimeUiOverlay / BatchAskInlineBar 的决策与应答构造。
@@ -392,7 +392,7 @@ export function serializeBatchAnswers(questions: ReadonlyArray<{ id: string; typ
  * keyCode 229 是 Chromium 对合成键的统一标记，React 合成事件可稳定读到。
  */
 export function isComposingKeyboardEvent(event: { keyCode?: number }): boolean {
-	return event.keyCode === 229;
+	return isComposingImeEvent(event);
 }
 
 /**

@@ -120,6 +120,57 @@ test("projection rewritten mid-chunk stops chunking and re-flushes the latest wi
 	assert.equal(last.replay, undefined);
 });
 
+test("non-forced flush emits incremental upsertFrom slice, skips unchanged, and force recalibrates full", () => {
+	emitted.length = 0;
+	const u1 = { id: "u1", role: "user", text: "hi" };
+	const t1 = { id: "t1", role: "tool", text: "read" };
+	const a1 = { id: "a1", role: "assistant", text: "hel" };
+	const initial = [u1, t1, a1];
+	const runtime = makeRuntime(initial);
+	const { pipeline } = makePipeline(runtime);
+
+	// 首次 flush：全量
+	pipeline.flushMessages(runtime, false);
+	assert.equal(emitted.length, 1);
+	assert.equal(emitted[0].upsertFrom, undefined);
+	assert.equal(emitted[0].messages.length, 3);
+
+	// 未变化：跳过冗余发射
+	pipeline.flushMessages(runtime, false);
+	assert.equal(emitted.length, 1);
+
+	// 仅末尾流式块更新：只发 upsertFrom=2 的 1 条
+	const a1Next = { ...a1, text: "hello" };
+	runtime.projection = { messages: [u1, t1, a1Next] };
+	pipeline.flushMessages(runtime, false);
+	assert.equal(emitted.length, 2);
+	assert.equal(emitted[1].upsertFrom, 2);
+	assert.equal(emitted[1].totalLength, 3);
+	assert.deepEqual(
+		emitted[1].messages.map((m) => m.id),
+		["a1"],
+	);
+
+	// 前序工具卡更新：从该下标起发尾部切片
+	const t1Done = { ...t1, text: "read done" };
+	const a2 = { id: "a2", role: "assistant", text: "world" };
+	runtime.projection = { messages: [u1, t1Done, a1Next, a2] };
+	pipeline.flushMessages(runtime, false);
+	assert.equal(emitted.length, 3);
+	assert.equal(emitted[2].upsertFrom, 1);
+	assert.equal(emitted[2].totalLength, 4);
+	assert.deepEqual(
+		emitted[2].messages.map((m) => m.id),
+		["t1", "a1", "a2"],
+	);
+
+	// force=true：始终全量校准
+	pipeline.flushMessages(runtime, true);
+	assert.equal(emitted.length, 4);
+	assert.equal(emitted[3].upsertFrom, undefined);
+	assert.equal(emitted[3].messages.length, 4);
+});
+
 test("a closed runtime stops the remaining chunks", async () => {
 	emitted.length = 0;
 	const runtime = makeRuntime(makeMessages(3, 400));

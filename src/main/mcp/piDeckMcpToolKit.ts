@@ -35,6 +35,27 @@ export const PI_DECK_MCP_SAFE_ERRORS = new Set([
 	"session-not-acp",
 	"session-write-disabled",
 	"session-busy",
+	"skill-sediment-write-disabled",
+	"skill-sediment-unavailable",
+	"project-missing",
+	"chat-project-unsupported",
+	"invalid-skill-name",
+	"frontmatter-name-mismatch",
+	"body-too-large",
+	"body-too-long",
+	"content-empty",
+	"content-invisible-chars",
+	"content-control-chars",
+	"content-injection",
+	"content-secret",
+	"reference-invalid",
+	"reference-too-many",
+	"invalid-reference-name",
+	"duplicate-reference-name",
+	"reference-empty",
+	"reference-too-large",
+	"reference-too-many-lines",
+	"remote-references-unsupported",
 ]);
 
 /**
@@ -44,7 +65,7 @@ export const PI_DECK_MCP_SAFE_ERRORS = new Set([
  * 默认按只读标注；写工具必须显式声明 `write`——readOnlyHint 是客户端决定
  * 「要不要弹确认」的依据，把写工具标成只读会直接绕过用户预期。
  */
-export function registerPiDeckMcpTool<S extends z.ZodRawShape>(server: McpServer, authorize: () => void, name: string, description: string, shape: S, run: (args: z.output<z.ZodObject<S>>) => unknown | Promise<unknown>, options?: { write?: boolean }): void {
+export function registerPiDeckMcpTool<S extends z.ZodRawShape>(server: McpServer, authorize: () => void, name: string, description: string, shape: S, run: (args: z.output<z.ZodObject<S>>) => unknown | Promise<unknown>, options?: { write?: boolean; idempotentHint?: boolean }): void {
 	const schema = z.object(shape).strict();
 	// MCP clients may omit arguments for a zero-argument tool, not only send {}；
 	// 全部字段都可选的工具（如 favorites_list 的筛选参数）同样允许省略整个 arguments。
@@ -58,7 +79,7 @@ export function registerPiDeckMcpTool<S extends z.ZodRawShape>(server: McpServer
 			annotations: {
 				readOnlyHint: !options?.write,
 				destructiveHint: false,
-				idempotentHint: true,
+				idempotentHint: options?.idempotentHint ?? true,
 				openWorldHint: false,
 			},
 		},
