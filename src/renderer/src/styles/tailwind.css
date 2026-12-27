@@ -167,12 +167,14 @@
   --text-chat-row--line-height: var(--line-height-chat-row);
   --text-chat-detail: var(--font-size-chat-detail);
   --text-chat-detail--line-height: var(--line-height-chat-detail);
-  --text-input: var(--font-size-input);
-  --text-input--line-height: var(--line-height-input);
+  /* text-input 会优先命中 shadcn 的 --color-input，输入区排版用独立的 utility 名。 */
+  --text-composer: var(--font-size-input);
+  --text-composer--line-height: var(--line-height-input);
   --text-title: var(--font-size-title);
   --text-title--line-height: var(--line-height-title);
   --text-brand: var(--font-size-brand);
   --text-heading: var(--font-size-heading);
+  --text-heading--line-height: var(--line-height-heading);
 }
 
 /* shadcn CSS variables 兼容层：beUI/shadcn 官方组件在样式与 inline style 里直接

@@ -58,7 +58,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 									<TriangleAlert size={10} aria-hidden="true" />
 								</span>
 							) : (
-								<span className="mt-0.5 inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-text-primary px-1 text-[10px] font-semibold leading-none text-bg-panel">{item.index}</span>
+								<span className="mt-0.5 inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-text-primary px-1 text-[10px] font-semibold leading-none text-text-inverse">{item.index}</span>
 							)}
 							<div className="min-w-0 flex-1">
 								<div className="flex min-w-0 items-center gap-1">

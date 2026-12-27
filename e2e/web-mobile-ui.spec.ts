@@ -114,6 +114,20 @@ test("mobile: layout fits and composer toolbar stays reachable", async ({ app })
 	}
 });
 
+test("responsive layout: composer and primary action fit across the sidebar breakpoint", async ({ app }) => {
+	const page = await openMobilePage(app);
+	await page.locator("textarea#prompt").fill("PiDeck · 审查当前项目的长标题与输入区布局");
+	const send = page.getByTestId("web-composer-send");
+	for (const width of [375, 760, 761, 900]) {
+		await page.setViewportSize({ width, height: MOBILE.height });
+		await expect(send).toBeInViewport({ ratio: 1 });
+		await page.screenshot({ path: test.info().outputPath(`web-${width}.png`), animations: "disabled" });
+		const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+		expect(overflow, `viewport ${width}`).toBeLessThanOrEqual(0);
+		await expect(page.locator("textarea#prompt")).toBeInViewport();
+	}
+});
+
 test("mobile: idle composer collapses to one line and re-expands on focus", async ({ app }) => {
 	test.setTimeout(120_000);
 	const page = await openMobilePage(app);

@@ -42,9 +42,7 @@ test("supports Route A quote and inline dot annotations synced directly with the
 		await composer.fill("已有草稿：请处理下面的页面批注");
 		await window.locator(".header-drawer-toggle").first().click();
 		await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true");
-		await window.getByRole("button", { name: "添加常驻面板" }).click();
-		await window.getByRole("menuitemcheckbox", { name: "内置浏览器" }).click();
-		await window.keyboard.press("Escape");
+		await window.getByTestId("drawer-launcher-browser").click();
 		const browserRail = window.getByTestId("drawer-rail-browser");
 		await expect(browserRail).toBeVisible();
 		await browserRail.click();
@@ -141,6 +139,11 @@ test("supports Route A quote and inline dot annotations synced directly with the
 		// 实时同步：无底部托盘，浏览器工具栏显示角标 1，左侧输入框附件条出现「1 条网页批注」+ 蓝色按钮缩略图。
 		await expect(panel.locator("[data-browser-annotation-tray]")).toHaveCount(0);
 		await expect(countBadge).toContainText("1");
+		await countBadge.click();
+		const item = window.locator("[data-browser-annotation-item]").first();
+		await expect(item).toBeVisible();
+		await item.screenshot({ path: test.info().outputPath("annotation-row.png"), animations: "disabled" });
+		await window.keyboard.press("Escape");
 		await expect(composerPill).toBeVisible();
 		await expect(composerPill).toContainText("1 条网页批注");
 		const trayImage = window.locator('.composer .image-preview-item img[alt="批注目标局部截图"]');
