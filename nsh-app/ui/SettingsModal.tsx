@@ -33,7 +33,7 @@ import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
 const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
-  { id: "general", label: "通用", icon: Settings, hint: "默认后端、外观与 ACP 开关", title: "通用", subtitle: "默认聊天后端与全局偏好" },
+  { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
   { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
@@ -74,7 +74,7 @@ function dialogStyle(p: Palette) {
     height: 648,
     alignSelf: "center" as const,
     marginHorizontal: "auto" as const,
-    marginTop: 54,
+    marginVertical: "auto" as const,
     backgroundColor: p.paper,
     borderWidth: 1,
     borderColor: p.hairlineStrong,
@@ -996,6 +996,116 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       </Text>
                     </View>
                   </If>
+                </View>
+
+                <View>
+                  <SectionTitle p={p} title="外部编辑器" desc="自动探测本机已安装的编辑器与 IDE，供文件抽屉与消息内本地文件链接打开使用" />
+                  <Card p={p}>
+                    <Row p={p} title="打开方式" desc="点击「打开」按钮或消息中的本地文件路径链接时的默认行为">
+                      <View style={{ flexDirection: "row", gap: 6 }}>
+                        {[
+                          { id: "default" as const, label: "默认编辑器" },
+                          { id: "ask" as const, label: "每次打开时选择" },
+                        ].map((modeOpt) => {
+                          const active = () => wb.editors.openMode() === modeOpt.id;
+                          return (
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel={`外部编辑器打开方式：${modeOpt.label}`}
+                              onPress={() => void wb.setEditorOpenMode(modeOpt.id)}
+                              style={{
+                                height: 28,
+                                paddingHorizontal: 10,
+                                borderRadius: 7,
+                                borderWidth: 1,
+                                borderColor: active() ? p.brandBorder : p.hairlineStrong,
+                                backgroundColor: active() ? p.brandSoft : p.paper,
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 5,
+                                ...EASE_OUT,
+                              }}
+                              hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
+                            >
+                              <If when={active()}>
+                                <Icon icon={Check} size={12} style={{ color: p.brand }} />
+                              </If>
+                              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
+                                {modeOpt.label}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </Row>
+                    <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>默认编辑器</Text>
+                          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                            仅展示本机探测到的已安装编辑器，点击即设为默认
+                          </Text>
+                        </View>
+                        <Btn
+                          p={p}
+                          label={wb.editors.loading() ? "探测中…" : "重新检测"}
+                          icon={RefreshCw}
+                          small
+                          disabled={wb.editors.loading()}
+                          onPress={() => void wb.refreshEditors()}
+                        />
+                      </View>
+                      <If
+                        when={wb.editors.list().length > 0}
+                        else={
+                          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>
+                            {wb.editors.loading() ? "正在扫描本机已安装的编辑器…" : "尚未探测到可用编辑器，可点击右上角重新检测。"}
+                          </Text>
+                        }
+                      >
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                          <Each of={wb.editors.list()} key={(item) => item.id}>
+                            {(getEditor) => {
+                              const editor = getEditor();
+                              const active = () => wb.editors.preferredEditor()?.id === editor.id;
+                              return (
+                                <View
+                                  role="button"
+                                  focusable
+                                  accessible
+                                  accessibilityLabel={`默认编辑器：${editor.name}`}
+                                  tooltip={tip(p, editor.command || editor.name)}
+                                  onPress={() => void wb.setDefaultEditorId(editor.id)}
+                                  style={{
+                                    height: 28,
+                                    paddingHorizontal: 10,
+                                    borderRadius: 7,
+                                    borderWidth: 1,
+                                    borderColor: active() ? p.brandBorder : p.hairlineStrong,
+                                    backgroundColor: active() ? p.brandSoft : p.canvas,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    ...EASE_OUT,
+                                  }}
+                                  hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
+                                >
+                                  <If when={active()}>
+                                    <Icon icon={Check} size={11.5} style={{ color: p.brand }} />
+                                  </If>
+                                  <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
+                                    {editor.name}
+                                  </Text>
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        </View>
+                      </If>
+                    </View>
+                  </Card>
                 </View>
 
                 <View>

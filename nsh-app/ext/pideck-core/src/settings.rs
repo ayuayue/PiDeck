@@ -70,6 +70,15 @@ pub struct SettingsFile {
     /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ dark（暗色）。
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// 用户收藏的模型键列表（格式：`provider/modelId`，保留收藏顺序）。
+    #[serde(default)]
+    pub favorite_models: Vec<String>,
+    /// 默认外部编辑器 ID（空字符串表示自动使用检测到的首个编辑器）。
+    #[serde(default)]
+    pub default_editor_id: String,
+    /// 打开文件/项目行为：`default`（直接用默认编辑器打开）| `ask`（每次打开时选择编辑器）。
+    #[serde(default = "default_editor_open_mode")]
+    pub editor_open_mode: String,
 }
 
 fn default_version() -> u32 {
@@ -84,6 +93,16 @@ fn default_true() -> bool {
 fn default_theme() -> String {
     "bright-white".to_owned()
 }
+fn default_editor_open_mode() -> String {
+    "default".to_owned()
+}
+
+pub fn normalize_editor_open_mode(raw: &str) -> &'static str {
+    match raw.trim() {
+        "ask" => "ask",
+        _ => "default",
+    }
+}
 
 pub fn normalize_theme(raw: &str) -> &'static str {
     match raw.trim() {
@@ -93,6 +112,21 @@ pub fn normalize_theme(raw: &str) -> &'static str {
         "dark" => "dark",
         _ => "bright-white",
     }
+}
+
+pub fn normalize_favorite_models(items: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for raw in items {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if seen.insert(trimmed.to_owned()) {
+            out.push(trimmed.to_owned());
+        }
+    }
+    out
 }
 
 impl Default for SettingsFile {
@@ -106,6 +140,9 @@ impl Default for SettingsFile {
             kimi_work_share_root: String::new(),
             custom_pi_session_dir: String::new(),
             theme: default_theme(),
+            favorite_models: Vec::new(),
+            default_editor_id: String::new(),
+            editor_open_mode: default_editor_open_mode(),
         }
     }
 }
@@ -125,6 +162,9 @@ pub fn load(state_dir: &Path) -> SettingsFile {
             }
             settings.version = 1;
             settings.theme = normalize_theme(&settings.theme).to_owned();
+            settings.favorite_models = normalize_favorite_models(settings.favorite_models);
+            settings.default_editor_id = settings.default_editor_id.trim().to_owned();
+            settings.editor_open_mode = normalize_editor_open_mode(&settings.editor_open_mode).to_owned();
             settings
         })
         .unwrap_or_default()
@@ -508,6 +548,24 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
         }
         settings.theme = trimmed.to_owned();
     }
+    if let Some(items) = payload.get("favoriteModels").and_then(Value::as_array) {
+        let raw: Vec<String> = items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        settings.favorite_models = normalize_favorite_models(raw);
+    }
+    if let Some(editor_id) = payload.get("defaultEditorId").and_then(Value::as_str) {
+        settings.default_editor_id = editor_id.trim().to_owned();
+    }
+    if let Some(open_mode) = payload.get("editorOpenMode").and_then(Value::as_str) {
+        let trimmed = open_mode.trim();
+        if !matches!(trimmed, "default" | "ask") {
+            return Err("未知外部编辑器打开模式".to_owned());
+        }
+        settings.editor_open_mode = trimmed.to_owned();
+    }
     save(state_dir, &settings)?;
     Ok(json!({ "ok": true, "settings": settings }))
 }
@@ -574,6 +632,9 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "kimiWorkShareRoot": settings.kimi_work_share_root,
             "customPiSessionDir": settings.custom_pi_session_dir,
             "theme": settings.theme,
+            "favoriteModels": settings.favorite_models,
+            "defaultEditorId": settings.default_editor_id,
+            "editorOpenMode": settings.editor_open_mode,
             "acpToolCount": settings.acp_tools.len(),
         },
         "paths": {
@@ -642,6 +703,57 @@ mod tests {
         let reloaded = load(&dir);
         assert_eq!(reloaded.default_backend, "pi");
         assert!(reloaded.default_acp_tool_id.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn favorite_models_persist_and_deduplicate() {
+        let dir = temp_state();
+        let payload = update_prefs(
+            &dir,
+            &json!({ "favoriteModels": [" openai/gpt-5.4 ", "", "deepseek/deepseek-v4", "openai/gpt-5.4"] }),
+        )
+        .unwrap();
+        assert_eq!(
+            payload["settings"]["favoriteModels"],
+            json!(["openai/gpt-5.4", "deepseek/deepseek-v4"])
+        );
+        let reloaded = load(&dir);
+        assert_eq!(
+            reloaded.favorite_models,
+            vec!["openai/gpt-5.4".to_owned(), "deepseek/deepseek-v4".to_owned()]
+        );
+        let view = settings_payload(&dir, &dir);
+        assert_eq!(
+            view["settings"]["favoriteModels"],
+            json!(["openai/gpt-5.4", "deepseek/deepseek-v4"])
+        );
+        let cleared = update_prefs(&dir, &json!({ "favoriteModels": [] })).unwrap();
+        assert_eq!(cleared["settings"]["favoriteModels"], json!([]));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_editor_preferences_persist_and_validate() {
+        let dir = temp_state();
+        assert_eq!(load(&dir).default_editor_id, "");
+        assert_eq!(load(&dir).editor_open_mode, "default");
+
+        let updated = update_prefs(
+            &dir,
+            &json!({ "defaultEditorId": "cursor", "editorOpenMode": "ask" }),
+        )
+        .unwrap();
+        assert_eq!(updated["settings"]["defaultEditorId"], json!("cursor"));
+        assert_eq!(updated["settings"]["editorOpenMode"], json!("ask"));
+        assert!(update_prefs(&dir, &json!({ "editorOpenMode": "invalid" })).is_err());
+
+        let reloaded = load(&dir);
+        assert_eq!(reloaded.default_editor_id, "cursor");
+        assert_eq!(reloaded.editor_open_mode, "ask");
+        let view = settings_payload(&dir, &dir);
+        assert_eq!(view["settings"]["defaultEditorId"], json!("cursor"));
+        assert_eq!(view["settings"]["editorOpenMode"], json!("ask"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

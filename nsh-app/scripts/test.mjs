@@ -138,6 +138,7 @@ function runStage(name, command, args, options = {}) {
 		cwd: APP_DIR,
 		env: { ...process.env, PATH: buildPath() },
 		encoding: "utf8",
+		windowsHide: true,
 		stdio: options.verbose ? "inherit" : ["ignore", "pipe", "pipe"],
 	});
 	const ms = Date.now() - started;

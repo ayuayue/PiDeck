@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { InputRef } from "nsh";
 import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fileReferences";
@@ -7,28 +7,20 @@ import { addImages, IMAGE_LIMIT, pickImages, type ImageSource } from "./chatImag
 import { Icon } from "./icon";
 import {
   ArrowUp,
-  ChevronDown,
   CircleAlert,
   FileText,
   Folder,
   ImagePlus,
-  Lightbulb,
-  Sparkles,
   Square,
   Terminal,
   X,
 } from "nsh-icon-lucide";
 import type { FileEntry } from "./api";
+import { ModelDropdown, ThinkingDropdown } from "./ComposerPickers";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, Spinner, onAccent, tip } from "./widgets";
-
-function shortModelName(name: string): string {
-  if (!name) return "默认模型";
-  const tail = name.split("/").filter(Boolean).pop() ?? name;
-  return tail.length > 26 ? `${tail.slice(0, 25)}…` : tail;
-}
 
 type Trigger =
   | { kind: "slash"; query: string; start: number; end: number }
@@ -92,48 +84,153 @@ export function Composer(props: {
   const contentHeight = signal(24);
   const focused = signal(false);
   const height = () => Math.min(168, Math.max(48, contentHeight() + 24));
-  // 平滑打字机光标状态：隐藏原生硬跳光标，由 onCaretMove 驱动原生 UI 线程平滑滑动 + 停顿柔和呼吸闪烁。
+  // 丝滑打字机光标：隐藏原生硬跳光标，使用 UI 线程原生 Spring 驱动主光标 + 柔和拖影，
+  // 连续输入时保持速度动量平滑滑行，停顿后切入平滑正弦呼吸闪烁。
   const caretBox = signal<{ x: number; y: number; h: number } | null>(null);
-  const caretAnimated = signal(false);
   const hasSelection = signal(false);
   const composing = signal(false);
   const typing = signal(false);
+  const caretVisible = computed(() => focused() && !props.disabled && !hasSelection() && !!caretBox());
   const caretIdle = computed(
-    () => focused() && !props.disabled && !typing() && !hasSelection() && !composing() && !!caretBox(),
+    () => caretVisible() && !typing() && !composing(),
   );
-  const blinkOn = linkedSignal(() => {
-    void caretIdle();
-    return true;
-  });
+  const caretAnimX = createAnimatedValue(18);
+  const caretAnimY = createAnimatedValue(16);
+  const caretAnimScaleX = createAnimatedValue(1);
+  const caretAnimScaleY = createAnimatedValue(1);
+  const caretAnimOpacity = createAnimatedValue(0);
+  const trailAnimX = createAnimatedValue(18);
+  const trailAnimY = createAnimatedValue(16);
+  const trailAnimScaleX = createAnimatedValue(1);
+  const trailAnimScaleY = createAnimatedValue(1);
+  const trailAnimOpacity = createAnimatedValue(0);
+
+  let caretPositioned = false;
+  let lastCaretPos: { x: number; y: number; h: number } | null = null;
   let typingTimer: ReturnType<typeof setTimeout> | null = null;
-  let animateTimer: ReturnType<typeof setTimeout> | null = null;
+  let trailFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  let stretchTimer: ReturnType<typeof setTimeout> | null = null;
+  let blinkAnim: ReturnType<typeof Animated.loop> | null = null;
+
+  const stopBlink = () => {
+    if (blinkAnim) {
+      blinkAnim.stop();
+      blinkAnim = null;
+    }
+  };
   const markTyping = () => {
     typing.set(true);
     if (typingTimer) clearTimeout(typingTimer);
     typingTimer = setTimeout(() => {
       typingTimer = null;
       typing.set(false);
-    }, 520);
+    }, 540);
   };
-  cleanup(() => {
-    if (typingTimer) clearTimeout(typingTimer);
-    if (animateTimer) clearTimeout(animateTimer);
-  });
-  const caretVisible = () => focused() && !props.disabled && !hasSelection() && !!caretBox();
-  const caretScaleY = () => {
-    const box = caretBox();
-    return box ? Math.max(0.8, Math.min(1.25, (box.h - 2) / 20)) : 1;
+  const moveCaretTo = (x: number, y: number, h: number) => {
+    const scaleY = Math.max(0.82, Math.min(1.25, (h - 2) / 20));
+    const centeredY = y + (h - 20) / 2;
+    const prev = lastCaretPos;
+    lastCaretPos = { x, y: centeredY, h };
+    caretBox.set({ x, y, h });
+    if (!caretPositioned || !prev) {
+      caretPositioned = true;
+      caretAnimX.set(x);
+      caretAnimY.set(centeredY);
+      caretAnimScaleY.set(scaleY);
+      caretAnimScaleX.set(1);
+      trailAnimX.set(x);
+      trailAnimY.set(centeredY);
+      trailAnimScaleY.set(scaleY);
+      trailAnimScaleX.set(1);
+      trailAnimOpacity.set(0);
+      return;
+    }
+    const dx = x - prev.x;
+    const dy = centeredY - prev.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.5) return;
+
+    const isLineJump = Math.abs(dy) > 4;
+    const isFarJump = Math.abs(dx) > 120 || Math.abs(dy) > 36;
+    const mainSpring = isFarJump
+      ? { stiffness: 340, damping: 32, mass: 0.95 }
+      : { stiffness: 220, damping: 25, mass: 1.0 };
+
+    // 主光标：UI 线程弹性滑行（连续击键保留速度动量，无停顿锯齿）
+    void caretAnimX.spring(x, mainSpring);
+    void caretAnimY.spring(centeredY, mainSpring);
+    // 轻微击键弹性缩放，增强打字机触感
+    const pulseX = !isLineJump && !isFarJump ? Math.min(1.5, 1.15 + Math.abs(dx) / 42) : 1.18;
+    const pulseY = Math.min(1.3, scaleY * 1.06);
+    void caretAnimScaleX.timing(pulseX, { duration: 60, easing: Easing.out(Easing.quad) });
+    void caretAnimScaleY.timing(pulseY, { duration: 60, easing: Easing.out(Easing.quad) });
+
+    // 柔和拖影：用更舒缓的弹簧紧随主光标，同输入行滑动时拉出微弱暖色尾迹；换行/远跳不横向拉扯
+    const trailStretch = isLineJump || isFarJump ? 1 : Math.min(3.6, 1 + Math.min(Math.abs(dx), 64) / 12);
+    const trailSpring = isFarJump
+      ? { stiffness: 220, damping: 26, mass: 1.0 }
+      : { stiffness: 115, damping: 19, mass: 1.0 };
+    void trailAnimX.spring(x, trailSpring);
+    void trailAnimY.spring(centeredY, trailSpring);
+    void trailAnimScaleX.spring(trailStretch, { stiffness: 220, damping: 20, mass: 0.85 });
+    void trailAnimScaleY.spring(scaleY, { stiffness: 220, damping: 24, mass: 0.9 });
+    if (caretVisible()) {
+      void trailAnimOpacity.timing(isLineJump || isFarJump ? 0.14 : 0.34, {
+        duration: 50,
+        easing: Easing.out(Easing.quad),
+      });
+    }
+
+    if (stretchTimer) clearTimeout(stretchTimer);
+    stretchTimer = setTimeout(() => {
+      stretchTimer = null;
+      void caretAnimScaleX.spring(1, { stiffness: 280, damping: 23, mass: 0.85 });
+      void caretAnimScaleY.spring(scaleY, { stiffness: 280, damping: 24, mass: 0.85 });
+      void trailAnimScaleX.spring(1, { stiffness: 165, damping: 21, mass: 0.9 });
+    }, 75);
+
+    if (trailFadeTimer) clearTimeout(trailFadeTimer);
+    trailFadeTimer = setTimeout(() => {
+      trailFadeTimer = null;
+      void trailAnimOpacity.timing(0, { duration: 220, easing: Easing.out(Easing.cubic) });
+    }, 125);
   };
-  const caretX = () => caretBox()?.x ?? 18;
-  const caretY = () => {
-    const box = caretBox();
-    return box ? box.y + (box.h - 20) / 2 : 16;
-  };
-  const caretOpacity = () => (caretVisible() ? (!caretIdle() || blinkOn() ? 1 : 0.14) : 0);
+
   effect(() => {
-    if (!caretIdle()) return;
-    const timer = setInterval(() => blinkOn.update((v) => !v), 560);
-    return () => clearInterval(timer);
+    const visible = caretVisible();
+    const idle = caretIdle();
+    stopBlink();
+    if (!visible) {
+      void caretAnimOpacity.timing(0, { duration: 120, easing: Easing.out(Easing.quad) });
+      void trailAnimOpacity.timing(0, { duration: 100, easing: Easing.out(Easing.quad) });
+      return;
+    }
+    if (!idle) {
+      caretAnimOpacity.set(1);
+      return;
+    }
+    caretAnimOpacity.set(1);
+    blinkAnim = Animated.loop(
+      Animated.keyframes(caretAnimOpacity, {
+        keyframes: [
+          { offset: 0, value: 1, easing: Easing.inOut(Easing.sin) },
+          { offset: 0.45, value: 1, easing: Easing.inOut(Easing.sin) },
+          { offset: 0.72, value: 0.12, easing: Easing.inOut(Easing.sin) },
+          { offset: 1, value: 1 },
+        ],
+        duration: 1120,
+      }),
+      { iterations: -1 },
+    );
+    void blinkAnim.start();
+    return () => stopBlink();
+  });
+
+  cleanup(() => {
+    stopBlink();
+    if (typingTimer) clearTimeout(typingTimer);
+    if (trailFadeTimer) clearTimeout(trailFadeTimer);
+    if (stretchTimer) clearTimeout(stretchTimer);
   });
   // 浏览历史只替换输入框展示，切换会话或退出浏览时原稿仍在。
   const recall = linkedSignal(() => {
@@ -671,7 +768,7 @@ export function Composer(props: {
           <If when={!recall() && wb.images().length > 0}>
             {() => (
               <View style={{ paddingHorizontal: 14, paddingTop: 10, gap: 6 }}>
-                <ChatImages images={wb.images()} p={p} remove={(i) => {
+                <ChatImages wb={wb} images={wb.images()} p={p} remove={(i) => {
                   if (!reading()) wb.setImages(wb.images().filter((_, index) => index !== i));
                 }} />
                 <If when={!!wb.imageError()}>
@@ -700,7 +797,7 @@ export function Composer(props: {
               }}
               onBlur={() => {
                 focused.set(false);
-                caretAnimated.set(false);
+                caretPositioned = false;
               }}
               onChange={({ value }) => {
                 recall.set(null);
@@ -742,20 +839,8 @@ export function Composer(props: {
                 ) {
                   return;
                 }
-                const hadBox = !!caretBox();
-                caretBox.set({ x, y, h });
                 markTyping();
-                if (!caretAnimated()) {
-                  if (hadBox) {
-                    caretAnimated.set(true);
-                  } else {
-                    if (animateTimer) clearTimeout(animateTimer);
-                    animateTimer = setTimeout(() => {
-                      animateTimer = null;
-                      if (focused()) caretAnimated.set(true);
-                    }, 32);
-                  }
-                }
+                moveCaretTo(x, y, h);
               }}
               onSubmit={submit}
               onContentSizeChange={({ size }) => {
@@ -787,6 +872,26 @@ export function Composer(props: {
               }}
             />
             <View
+              testID="composer-caret-trail"
+              style={{
+                pointerEvents: "none",
+                position: "absolute",
+                left: -2,
+                top: 0,
+                width: 6,
+                height: 20,
+                borderRadius: 3,
+                backgroundColor: p.brand,
+                opacity: trailAnimOpacity,
+                transform: [
+                  { translateX: trailAnimX },
+                  { translateY: trailAnimY },
+                  { scaleX: trailAnimScaleX },
+                  { scaleY: trailAnimScaleY },
+                ],
+              }}
+            />
+            <View
               testID="composer-caret"
               style={{
                 pointerEvents: "none",
@@ -797,17 +902,13 @@ export function Composer(props: {
                 height: 20,
                 borderRadius: 1,
                 backgroundColor: p.brand,
-                opacity: caretOpacity(),
+                opacity: caretAnimOpacity,
                 transform: [
-                  { translateX: caretX() },
-                  { translateY: caretY() },
-                  { scaleY: caretScaleY() },
+                  { translateX: caretAnimX },
+                  { translateY: caretAnimY },
+                  { scaleX: caretAnimScaleX },
+                  { scaleY: caretAnimScaleY },
                 ],
-                transitionProperty: caretAnimated() ? "transform, opacity" : "opacity",
-                transitionDuration: typing() ? 80 : 220,
-                transitionTimingFunction: typing()
-                  ? "cubic-bezier(0.2, 0.9, 0.25, 1)"
-                  : "ease-in-out",
               }}
             />
           </View>
@@ -825,69 +926,11 @@ export function Composer(props: {
           >
             <IconButton p={p} icon={ImagePlus} size={28} iconSize={15} accessibilityLabel="添加图片"
               tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
-            {/* 模型 */}
-            <View
-              role="button"
-              accessible
-              accessibilityLabel="切换模型"
-              tooltip={tip(p, "切换模型")}
-              onPress={() => {
-                if (wb.chat.models().length > 0) {
-                  wb.picker.set("model");
-                  return;
-                }
-                void wb.syncModelCatalog({ silent: true });
-                wb.showToast("正在同步模型列表，请稍候再试", "info");
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-                borderRadius: 8,
-                borderCurve: "continuous",
-                maxWidth: 220,
-                ...EASE_OUT,
-              }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
-              activeStyle={{ backgroundColor: p.ashActive }}
-            >
-              <Icon icon={Sparkles} size={12.5} style={{ color: p.graphite }} />
-              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, numberOfLines: 1 }}>
-                {shortModelName(modelName() || wb.selectedSession()?.model || "")}
-              </Text>
-              <Icon icon={ChevronDown} size={11} style={{ color: p.mist }} />
-            </View>
+            {/* 模型下拉（支持搜索与收藏） */}
+            <ModelDropdown wb={wb} p={p} displayName={() => modelName() || wb.selectedSession()?.model || ""} />
 
-            {/* 思考强度 */}
-            <View
-              role="button"
-              accessible
-              accessibilityLabel="切换思考强度"
-              tooltip={tip(p, "思考强度")}
-              onPress={() => {
-                wb.picker.set("thinking");
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-                paddingHorizontal: 8,
-                paddingVertical: 5,
-                borderRadius: 8,
-                borderCurve: "continuous",
-                ...EASE_OUT,
-              }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
-              activeStyle={{ backgroundColor: p.ashActive }}
-            >
-              <Icon icon={Lightbulb} size={12.5} style={{ color: p.graphite }} />
-              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate }}>
-                {wb.chat.thinkingLevel() || "high"}
-              </Text>
-              <Icon icon={ChevronDown} size={11} style={{ color: p.mist }} />
-            </View>
+            {/* 思考强度下拉 */}
+            <ThinkingDropdown wb={wb} p={p} />
 
             <View style={{ flex: 1, minWidth: 8 }} />
 

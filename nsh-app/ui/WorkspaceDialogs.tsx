@@ -21,7 +21,7 @@ function dialogStyle(p: Palette, width: number) {
     width,
     alignSelf: "center" as const,
     marginHorizontal: "auto" as const,
-    marginTop: 92,
+    marginVertical: "auto" as const,
     backgroundColor: p.paper,
     borderWidth: 1,
     borderColor: p.hairlineStrong,

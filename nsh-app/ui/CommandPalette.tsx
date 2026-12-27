@@ -25,27 +25,18 @@ import {
   Terminal,
   Wrench,
 } from "nsh-icon-lucide";
+import { ModelPickerPanel, THINKING_LEVELS } from "./ComposerPickers";
 import type { Palette } from "./theme";
 import { THEME_OPTIONS, type ThemeId } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd } from "./widgets";
-
-const THINKING_LEVELS: { level: string; label: string; hint: string }[] = [
-  { level: "off", label: "关闭", hint: "不做显式推理" },
-  { level: "minimal", label: "极低", hint: "最少推理" },
-  { level: "low", label: "低", hint: "轻量推理" },
-  { level: "medium", label: "中", hint: "平衡速度与质量" },
-  { level: "high", label: "高", hint: "更充分的推理" },
-  { level: "xhigh", label: "极高", hint: "深入推理，较慢" },
-  { level: "max", label: "最大", hint: "最大推理预算" },
-];
 
 function dialogStyle(p: Palette, width: number) {
   return {
     width,
     alignSelf: "center" as const,
     marginHorizontal: "auto" as const,
-    marginTop: 76,
+    marginVertical: "auto" as const,
     backgroundColor: p.paper,
     borderWidth: 1,
     borderColor: p.hairlineStrong,
@@ -473,8 +464,6 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
   const close = () => wb.picker.set(null);
-  const models = () => wb.chat.models();
-  const current = wb.chat.model;
 
   return (
     <Dialog
@@ -482,96 +471,19 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
       animation="fade"
       accessibilityLabel="选择模型"
       backdropStyle={{ backgroundColor: p.overlay }}
-      style={dialogStyle(p, 540)}
+      style={dialogStyle(p, 480)}
       onCancel={close}
       onOpenChange={({ open }) => {
         if (!open) close();
       }}
     >
       <View style={{ width: "100%" }}>
-        <Command
-          items={models().map((model) => ({
-            id: `${model.provider}|${model.id}`,
-            label: model.name || model.id,
-            group: model.provider || "模型",
-            keywords: [model.id, model.provider, model.reasoning ? "reasoning thinking" : "fast"],
-            checked: !!current() && current()?.provider === model.provider && current()?.id === model.id,
-          }))}
-          autoFocus
-          placeholder="搜索模型或供应商…"
-          onSelect={({ id }) => {
-            const split = id.indexOf("|");
-            const provider = id.slice(0, split);
-            const modelId = id.slice(split + 1);
-            close();
-            void wb.setModel(provider, modelId);
-          }}
-          onCancel={close}
-          searchPrefix={<Icon icon={Sparkles} size={14} style={{ color: p.brand }} />}
-          searchBarStyle={{
-            borderBottomWidth: 1,
-            borderBottomColor: p.hairline,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            backgroundColor: p.paper,
-          }}
-          searchStyle={{
-            height: 36,
-            backgroundColor: "transparent",
-            color: p.inkStrong,
-            fontSize: 14,
-            lineHeight: 20,
-            placeholderColor: p.mist,
-            caretColor: p.brand,
-          }}
-          listStyle={{ maxHeight: 380, paddingHorizontal: 6, paddingVertical: 6 }}
-          itemClass="rounded-md focus:bg-brand-soft"
-          itemStyle={{
-            minHeight: 42,
-            borderRadius: 7,
-            paddingHorizontal: 10,
-            fontSize: 13,
-            color: p.charcoal,
-          }}
-          groupStyle={{
-            fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: 0.6,
-            color: p.mist,
-            paddingHorizontal: 10,
-            paddingTop: 6,
-            paddingBottom: 4,
-          }}
-          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
-          renderItem={(entry) => {
-            const model = models().find((m) => `${m.provider}|${m.id}` === entry.id);
-            return (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 }}>
-                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                  <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: entry.checked ? 600 : 500, color: entry.checked ? p.inkStrong : p.charcoal, numberOfLines: 1 }}>
-                    {entry.label}
-                  </Text>
-                  <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-                    {model ? `${model.id}${model.reasoning ? " · 支持推理" : ""}` : entry.id}
-                  </Text>
-                </View>
-                <If when={entry.checked}>
-                  <Icon icon={Check} size={14} style={{ color: p.brand }} />
-                </If>
-              </View>
-            );
-          }}
-          empty={
-            <View style={{ alignItems: "center", paddingVertical: 26 }}>
-              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的模型</Text>
-            </View>
-          }
-          footer={cmdFooter(p, [
-            ["↑↓", "选择"],
-            ["↵", "切换模型"],
-            ["Esc", "取消"],
-          ])}
-        />
+        <ModelPickerPanel wb={wb} p={p} onClose={close} maxListHeight={360} autoFocus />
+        {cmdFooter(p, [
+          ["↑↓", "选择"],
+          ["↵", "切换模型"],
+          ["Esc", "取消"],
+        ])}
       </View>
     </Dialog>
   );

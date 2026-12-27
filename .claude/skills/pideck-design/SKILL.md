@@ -11,10 +11,10 @@ description: 新建、修改、审查 PiDeck 前端页面、组件、主题、�
 
 ## 渲染步骤
 
-在 `nsh-app/` 运行 `nsh check --offline` 和相关 `nsh test`。Windows 用 Bash 执行以下步骤，其他桌面改用可用的原生 target。按需在截图前加入 `await app.press('label:…')` 并等待目标可见。普通的无图形测试只验证行为。
+在 `nsh-app/` 运行 `nsh check --offline` 和相关 `nsh test`。Windows 用 Bash 通过 `scripts/win-isolated-nsh.mjs` 在独立隐藏桌面执行（避免宿主窗口弹出或抢占输入焦点），其他桌面改用可用的原生 target。按需在截图前加入 `await app.press('label:…')` 并等待目标可见。普通的无图形测试只验证行为。
 
 ```bash
-nsh test --offline --target windows --headless ui/ShellPreview.tsx <<'EOF'
+node scripts/win-isolated-nsh.mjs test --offline --target windows --headless ui/ShellPreview.tsx <<'EOF'
 await app.setViewport(1040,640)
 await app.waitFor('label:新建会话')
 await app.wait(500)

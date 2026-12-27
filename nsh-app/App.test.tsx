@@ -50,13 +50,22 @@ test("最小窗口新会话的开场建议完整显示在输入框上方", async
   }
 });
 
-test("右侧抽屉窄态下关闭按钮不遮挡上下文标签，设置与主题按钮位于左下角", async () => {
+test("右侧抽屉默认选中上下文并排在首列，窄态下关闭按钮不遮挡末列标签，设置与主题按钮位于左下角", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 940, height: 640, platform: "windows" });
   await app.waitFor("label:关闭抽屉");
+  await app.waitUntil(() => app.texts().includes("工作目录"));
   const contextTab = app.layout("text:上下文");
+  const filesTab = app.layout("text:文件");
+  const gitTab = app.layout("text:Git");
+  const terminalTab = app.layout("text:终端");
   const closeBtn = app.layout("label:关闭抽屉");
-  if (!contextTab || !closeBtn) throw new Error("缺少抽屉标签或关闭按钮");
-  expect(contextTab.x + contextTab.width).toBeLessThan(closeBtn.x);
+  if (!contextTab || !filesTab || !gitTab || !terminalTab || !closeBtn) {
+    throw new Error("缺少抽屉标签或关闭按钮");
+  }
+  expect(contextTab.x).toBeLessThan(filesTab.x);
+  expect(filesTab.x).toBeLessThan(gitTab.x);
+  expect(gitTab.x).toBeLessThan(terminalTab.x);
+  expect(terminalTab.x + terminalTab.width).toBeLessThan(closeBtn.x);
 
   const themeBtn = app.layout("label:切换主题");
   const settingsBtn = app.layout("label:打开设置");
@@ -130,7 +139,9 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.press("GPT-5.4");
   await app.waitUntil(() => app.texts().includes("开始一个新会话"));
 
-  // 文件抽屉默认打开，读取 fixture 文件树并预览 README.md
+  // 右侧抽屉默认选中「上下文」，切换到「文件」读取 fixture 文件树并预览 README.md
+  await app.waitUntil(() => app.texts().includes("工作目录"));
+  await app.press("文件");
   await app.waitUntil(() => app.texts().includes("README.md"));
   await app.press("README.md");
   await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck NSH 重构夹具项目")));
@@ -213,4 +224,48 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.press("label:会话 Beta 会话");
   await app.waitUntil(() => app.texts().some((text) => text.includes("旧版 PiDeck 的 ACP 后端保存")));
   expect(app.texts()).toContain("只读会话 · 旧版 ACP 归档缺失，续聊请在当前项目新建会话");
+});
+
+test("侧边栏会话默认按页加载，项目、已归档、活动与聊天列表均支持点击加载更多", async () => {
+  const app = await open("./testing/SessionPaginationPreview.tsx", {
+    width: 420,
+    height: 760,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.shows("label:会话 项目会话 1"), { timeout: 4000 });
+  expect(app.shows("label:会话 项目会话 10")).toBe(true);
+  expect(app.shows("label:会话 项目会话 11")).toBe(false);
+  expect(app.shows("label:加载更多会话 Alpha")).toBe(true);
+  expect(app.texts()).toContain("加载更多（还有 14 条）");
+
+  await app.press("label:加载更多会话 Alpha");
+  await app.waitUntil(() => app.shows("label:会话 项目会话 24"), { timeout: 4000 });
+  expect(app.shows("label:加载更多会话 Alpha")).toBe(false);
+
+  await app.press("label:已归档会话");
+  await app.waitUntil(() => app.shows("label:会话 归档会话 1"), { timeout: 4000 });
+  expect(app.shows("label:会话 归档会话 15")).toBe(true);
+  expect(app.shows("label:会话 归档会话 16")).toBe(false);
+  expect(app.shows("label:加载更多已归档会话")).toBe(true);
+  await app.press("label:加载更多已归档会话");
+  await app.waitUntil(() => app.shows("label:会话 归档会话 18"), { timeout: 4000 });
+  expect(app.shows("label:加载更多已归档会话")).toBe(false);
+
+  await app.press("label:活动");
+  await app.waitUntil(() => app.shows("label:加载更多最近历史"), { timeout: 4000 });
+  expect(app.texts()).toContain("加载更多（还有 29 条）");
+  await app.press("label:加载更多最近历史");
+  await app.waitUntil(() => app.texts().includes("加载更多（还有 9 条）"), { timeout: 4000 });
+  await app.press("label:加载更多最近历史");
+  await app.waitUntil(() => !app.shows("label:加载更多最近历史"), { timeout: 4000 });
+
+  await app.press("label:聊天");
+  await app.waitUntil(() => app.shows("label:会话 聊天会话 1"), { timeout: 4000 });
+  expect(app.shows("label:会话 聊天会话 15")).toBe(true);
+  expect(app.shows("label:会话 聊天会话 16")).toBe(false);
+  expect(app.shows("label:加载更多聊天会话")).toBe(true);
+  await app.press("label:加载更多聊天会话");
+  await app.waitUntil(() => app.shows("label:会话 聊天会话 20"), { timeout: 4000 });
+  expect(app.shows("label:加载更多聊天会话")).toBe(false);
 });

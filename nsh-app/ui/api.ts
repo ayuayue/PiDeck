@@ -292,6 +292,41 @@ export interface GitBranches {
   branches: string[];
 }
 
+export interface GitCommitSummary {
+  hash: string;
+  shortHash: string;
+  authorName: string;
+  authorEmail: string;
+  committedAt: number;
+  refs: string[];
+  parents: string[];
+  subject: string;
+  body: string;
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+}
+
+export interface GitCommitFile {
+  path: string;
+  oldPath?: string;
+  status: string;
+  insertions: number;
+  deletions: number;
+  binary: boolean;
+}
+
+export interface GitLogResponse {
+  isRepo: boolean;
+  commits: GitCommitSummary[];
+  hasMore: boolean;
+}
+
+export interface GitCommitDetail {
+  commit: GitCommitSummary;
+  files: GitCommitFile[];
+}
+
 export interface PiStatus {
   available: boolean;
   command: string;
@@ -313,6 +348,15 @@ export interface ModelInfo {
   reasoning: boolean;
 }
 
+export interface ChatRetryState {
+  attempt: number;
+  maxAttempts: number;
+  delayMs: number;
+  errorMessage: string;
+  startedAt?: number;
+  inFlight?: boolean;
+}
+
 export interface ChatState {
   status: string;
   streaming: boolean;
@@ -321,12 +365,7 @@ export interface ChatState {
   sessionId?: string | null;
   model?: ModelInfo | null;
   thinkingLevel?: string | null;
-  retry?: {
-    attempt: number;
-    maxAttempts: number;
-    delayMs: number;
-    errorMessage: string;
-  } | null;
+  retry?: ChatRetryState | null;
   updatedAt?: number;
 }
 
@@ -447,7 +486,35 @@ export interface AppSettings {
   kimiWorkShareRoot: string;
   customPiSessionDir: string;
   theme?: string;
+  favoriteModels?: string[];
+  defaultEditorId?: string;
+  editorOpenMode?: EditorOpenMode;
   acpToolCount: number;
+}
+
+export type EditorOpenMode = "default" | "ask";
+
+export interface DetectedEditor {
+  id: string;
+  name: string;
+  command: string;
+  platform: string;
+  isSystem?: boolean;
+}
+
+export interface OpenInEditorInput {
+  targetPath: string;
+  editorId?: string;
+  line?: number;
+  column?: number;
+}
+
+export interface LocalImageData {
+  dataUrl: string;
+  mimeType: string;
+  path: string;
+  name: string;
+  size: number;
 }
 
 export interface SettingsPaths {
@@ -643,6 +710,9 @@ export interface PideckApi {
   gitPush(projectId: string): Promise<{ ok: boolean; published: boolean; upstream: string; output: string; status: GitStatus }>;
   gitPull(projectId: string): Promise<{ ok: boolean; upstream: string; output: string; status: GitStatus }>;
   gitDiscard(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
+  gitLog(projectId: string, limit?: number, skip?: number): Promise<GitLogResponse>;
+  gitCommitDetail(projectId: string, hash: string): Promise<GitCommitDetail>;
+  gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
   piStatus(): Promise<PiStatus>;
   chatOpen(
     projectId: string,
@@ -683,6 +753,10 @@ export interface PideckApi {
     toolId: string;
     sessions: Array<{ sessionId: string; cwd: string; title?: string; createdAt?: number | null; updatedAt?: number | null }>;
   }): Promise<AcpImportReport>;
+  detectEditors?(): Promise<{ editors: DetectedEditor[] }>;
+  openInEditor?(input: OpenInEditorInput): Promise<{ ok: boolean; editorId: string; editorName: string; targetPath: string }>;
+  openImageData?(input: { dataUrl: string; name?: string }): Promise<{ ok: boolean; path: string }>;
+  readLocalImage?(input: { projectRoot?: string; path: string }): Promise<LocalImageData>;
 }
 
 async function request<T>(route: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -761,6 +835,12 @@ export const coreApi: PideckApi = {
   gitPull: (projectId) =>
     request<{ ok: boolean; upstream: string; output: string; status: GitStatus }>("git.pull", { projectId }),
   gitDiscard: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.discard", { projectId, paths }),
+  gitLog: (projectId, limit = 40, skip = 0) =>
+    request<GitLogResponse>("git.log", { projectId, limit, skip }),
+  gitCommitDetail: (projectId, hash) =>
+    request<GitCommitDetail>("git.commitDetail", { projectId, hash }),
+  gitCommitDiff: (projectId, hash, path) =>
+    request<GitDiff>("git.commitDiff", { projectId, hash, ...(path ? { path } : {}) }),
   piStatus: () => request<PiStatus>("pi.status"),
   chatOpen: (projectId, sessionFile, options) =>
     request<ChatOpenResponse>("chat.open", {
@@ -811,4 +891,12 @@ export const coreApi: PideckApi = {
   importsImport: (input) => request<ImportReport>("imports.import", input),
   acpDiscover: (input) => request<AcpDiscoveryResponse>("acp.discover", input),
   acpImportSessions: (input) => request<AcpImportReport>("acp.importSessions", input),
+  detectEditors: () => request<{ editors: DetectedEditor[] }>("editors.detect"),
+  openInEditor: (input) =>
+    request<{ ok: boolean; editorId: string; editorName: string; targetPath: string }>(
+      "editors.open",
+      input as unknown as Record<string, unknown>,
+    ),
+  openImageData: (input) => request<{ ok: boolean; path: string }>("images.openData", input),
+  readLocalImage: (input) => request<LocalImageData>("images.readLocal", input),
 };

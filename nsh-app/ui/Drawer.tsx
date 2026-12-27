@@ -1,5 +1,5 @@
 import { effect, Scroll, signal, Text, View } from "nsh";
-import { Input, Editor, Tab, Tabs } from "nsh/base";
+import { Input, Editor, Menu, MenuItem, MenuSeparator, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
 import {
   ArrowLeft,
@@ -7,25 +7,27 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
-  Cloud,
+  Code,
   Copy,
   Eraser,
+  ExternalLink,
   FileCode,
   FileJson,
   FileText,
   Folder,
   FolderOpen,
   GitBranch,
-  GitCommit,
   Info,
   Plus,
   RefreshCw,
   RotateCcw,
+  Settings,
   Square,
   Terminal,
   X,
 } from "nsh-icon-lucide";
-import type { FileEntry, GitFile } from "./api";
+import type { FileEntry } from "./api";
+import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, tailPath, themeOption } from "./theme";
 import type { DrawerTab, Workbench } from "./workbench";
@@ -223,6 +225,270 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
   );
 }
 
+function OpenWithEditorMenuItem(props: {
+  p: Palette;
+  icon: any;
+  label: string;
+  badge?: string;
+  checked?: boolean;
+  onSelect: () => void;
+}) {
+  const p = props.p;
+  return (
+    <MenuItem
+      onSelect={props.onSelect}
+      style={{
+        minHeight: 28,
+        borderRadius: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 5,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+      }}
+      hoverStyle={{ backgroundColor: p.ash }}
+    >
+      <Icon
+        icon={props.checked ? Check : props.icon}
+        size={13}
+        style={{ color: props.checked ? p.brand : p.graphite, flexShrink: 0 }}
+      />
+      <Text
+        style={{
+          flex: 1,
+          fontSize: 12,
+          lineHeight: 16,
+          fontWeight: props.checked ? 600 : 400,
+          color: props.checked ? p.inkStrong : p.charcoal,
+          fontFamily: FONT_SANS,
+          numberOfLines: 1,
+        }}
+      >
+        {props.label}
+      </Text>
+      <If when={!!props.badge}>
+        <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.brand, fontWeight: 500, flexShrink: 0 }}>
+          {props.badge}
+        </Text>
+      </If>
+    </MenuItem>
+  );
+}
+
+function OpenWithEditorButton(props: {
+  wb: Workbench;
+  p: Palette;
+  targetPath: () => string;
+  relativePath?: () => string | undefined;
+  label: () => string;
+  kind: "directory" | "file";
+}) {
+  const wb = props.wb;
+  const p = props.p;
+
+  const ensureLoaded = () => {
+    if (!wb.editors.loaded() && !wb.editors.loading()) {
+      void wb.refreshEditors({ silent: true });
+    }
+  };
+
+  const openDefault = () => {
+    const target = props.targetPath();
+    if (!target) return;
+    void wb.openTargetInEditor({
+      path: target,
+      relativePath: props.relativePath?.(),
+      label: props.label(),
+      kind: props.kind,
+    });
+  };
+
+  const openWithSpecific = (editorId: string) => {
+    const target = props.targetPath();
+    if (!target) return;
+    void wb.openTargetInEditor(
+      {
+        path: target,
+        relativePath: props.relativePath?.(),
+        label: props.label(),
+        kind: props.kind,
+      },
+      { editorId },
+    );
+  };
+
+  const preferredName = () => wb.editors.preferredEditor()?.name ?? "系统默认";
+  const mainTip = () =>
+    wb.editors.openMode() === "ask"
+      ? `打开${props.kind === "directory" ? "项目" : "文件"}（每次打开时选择编辑器）`
+      : `用 ${preferredName()} 打开${props.kind === "directory" ? "项目" : "文件"}`;
+
+  return (
+    <View
+      style={{
+        height: 24,
+        flexDirection: "row",
+        alignItems: "center",
+        borderRadius: 6,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: p.hairline,
+        backgroundColor: p.ash,
+        overflow: "hidden",
+        flexShrink: 0,
+      }}
+    >
+      <View
+        role="button"
+        focusable
+        accessible
+        accessibilityLabel="以默认编辑器打开"
+        tooltip={tip(p, mainTip())}
+        onPress={openDefault}
+        style={{
+          height: 22,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingLeft: 7,
+          paddingRight: 6,
+          ...EASE_OUT,
+        }}
+        hoverStyle={{ backgroundColor: p.ashHover }}
+        activeStyle={{ backgroundColor: p.ashActive }}
+      >
+        <Icon icon={ExternalLink} size={11.5} style={{ color: p.slate, flexShrink: 0 }} />
+        <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.charcoal }}>
+          打开
+        </Text>
+      </View>
+      <View style={{ width: 1, height: 12, backgroundColor: p.hairlineStrong }} />
+      <Menu
+        placement="bottom"
+        align="end"
+        onOpenChange={({ open }) => {
+          if (open) ensureLoaded();
+        }}
+        trigger={
+          <View
+            role="button"
+            focusable
+            accessible
+            accessibilityLabel="选择编辑器打开"
+            tooltip={tip(p, "选择打开方式与默认编辑器")}
+            style={{
+              width: 20,
+              height: 22,
+              alignItems: "center",
+              justifyContent: "center",
+              ...EASE_OUT,
+            }}
+            hoverStyle={{ backgroundColor: p.ashHover }}
+            activeStyle={{ backgroundColor: p.ashActive }}
+          >
+            <Icon icon={ChevronDown} size={11} style={{ color: p.graphite }} />
+          </View>
+        }
+        popupStyle={{
+          width: 232,
+          padding: 5,
+          backgroundColor: p.paper,
+          borderWidth: 1,
+          borderColor: p.hairlineStrong,
+          borderRadius: 10,
+          boxShadow: p.shadowModal,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 10.5,
+            lineHeight: 14,
+            fontWeight: 600,
+            color: p.mist,
+            paddingHorizontal: 8,
+            paddingTop: 4,
+            paddingBottom: 4,
+          }}
+        >
+          {props.kind === "directory" ? "用编辑器打开当前项目" : "用编辑器打开当前文件"}
+        </Text>
+        <If
+          when={wb.editors.list().length > 0}
+          else={
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, paddingHorizontal: 8, paddingVertical: 6 }}>
+              {wb.editors.loading() ? "正在检测本机编辑器…" : "未检测到外部编辑器"}
+            </Text>
+          }
+        >
+          <Each of={wb.editors.list()} key={(item) => item.id}>
+            {(getEditor) => {
+              const editor = getEditor();
+              const isPreferred = () => wb.editors.preferredEditor()?.id === editor.id;
+              return (
+                <OpenWithEditorMenuItem
+                  p={p}
+                  icon={editor.isSystem ? FolderOpen : Code}
+                  label={editor.name}
+                  badge={isPreferred() ? "默认" : undefined}
+                  onSelect={() => openWithSpecific(editor.id)}
+                />
+              );
+            }}
+          </Each>
+        </If>
+
+        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+
+        <Text
+          style={{
+            fontSize: 10.5,
+            lineHeight: 14,
+            fontWeight: 600,
+            color: p.mist,
+            paddingHorizontal: 8,
+            paddingTop: 2,
+            paddingBottom: 4,
+          }}
+        >
+          打开偏好
+        </Text>
+        <OpenWithEditorMenuItem
+          p={p}
+          icon={ExternalLink}
+          label="使用默认编辑器直接打开"
+          checked={wb.editors.openMode() === "default"}
+          onSelect={() => void wb.setEditorOpenMode("default")}
+        />
+        <OpenWithEditorMenuItem
+          p={p}
+          icon={ExternalLink}
+          label="每次打开时选择"
+          checked={wb.editors.openMode() === "ask"}
+          onSelect={() => void wb.setEditorOpenMode("ask")}
+        />
+
+        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+
+        <OpenWithEditorMenuItem
+          p={p}
+          icon={RefreshCw}
+          label="重新检测已安装编辑器"
+          onSelect={() => void wb.refreshEditors()}
+        />
+        <OpenWithEditorMenuItem
+          p={p}
+          icon={Settings}
+          label="默认编辑器设置…"
+          onSelect={() => {
+            wb.settingsCategory.set("general");
+            wb.settingsOpen.set(true);
+          }}
+        />
+      </Menu>
+    </View>
+  );
+}
+
 function FilesTab(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
@@ -252,6 +518,17 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
               <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
                 {!project() ? "未归属项目" : project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
               </Text>
+              <If when={!!project()?.path && (project()?.exists || project()?.kind === "chat")}>
+                {() => (
+                  <OpenWithEditorButton
+                    wb={wb}
+                    p={p}
+                    targetPath={() => project()?.path ?? ""}
+                    label={() => project()?.name ?? "当前项目"}
+                    kind="directory"
+                  />
+                )}
+              </If>
               <View
                 role="button"
                 focusable
@@ -427,6 +704,18 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   已截断
                 </Pill>
               </If>
+              <If when={!!project()?.path && !!previewPath()}>
+                {() => (
+                  <OpenWithEditorButton
+                    wb={wb}
+                    p={p}
+                    targetPath={() => joinProjectPath(project()?.path ?? "", previewPath() ?? "")}
+                    relativePath={() => previewPath() ?? undefined}
+                    label={() => preview()?.name ?? tailPath(previewPath() ?? "", 1)}
+                    kind="file"
+                  />
+                )}
+              </If>
               <IconButton
                 p={p}
                 icon={Copy}
@@ -506,944 +795,6 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 )}
               </If>
             </View>
-          </View>
-        )}
-      </If>
-    </View>
-  );
-}
-
-function statusColor(code: string, p: Palette): string {
-  if (code === "M") return p.warning;
-  if (code === "A") return p.success;
-  if (code === "D") return p.danger;
-  if (code === "R" || code === "C") return p.info;
-  if (code === "?" || code === "!") return p.mist;
-  return p.graphite;
-}
-
-function statusBg(code: string, p: Palette): string {
-  if (code === "M") return p.warningBg;
-  if (code === "A") return p.successBg;
-  if (code === "D") return p.dangerBg;
-  if (code === "R" || code === "C") return p.thinkingBg;
-  return p.ash;
-}
-
-function diffLineColor(line: string, p: Palette): { color: string; bg?: string; weight?: number } {
-  if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("rename ")) {
-    return { color: p.slate, weight: 600 };
-  }
-  if (line.startsWith("@@")) return { color: p.info, bg: "rgba(29,78,216,0.06)" };
-  if (line.startsWith("+")) return { color: p.success, bg: p.successBg };
-  if (line.startsWith("-")) return { color: p.danger, bg: p.dangerBg };
-  return { color: p.charcoal };
-}
-
-function gitFileIsStaged(file: GitFile): boolean {
-  return file.index !== " " && file.index !== "?";
-}
-
-function gitFileCanDiscard(file: GitFile): boolean {
-  return file.index === "?" || (file.worktree !== " " && file.worktree !== "?");
-}
-
-function GitMiniButton(props: {
-  p: Palette;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  tone?: "neutral" | "accent" | "danger";
-}) {
-  const p = props.p;
-  const accent = () => props.tone === "accent";
-  const danger = () => props.tone === "danger";
-  return (
-    <View
-      role="button"
-      focusable
-      accessible
-      accessibilityLabel={props.label}
-      onPress={() => {
-        if (!props.disabled) props.onPress();
-      }}
-      style={{
-        paddingHorizontal: 7,
-        paddingVertical: 3,
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: accent() ? p.brand : danger() ? "transparent" : p.hairlineStrong,
-        backgroundColor: accent() ? p.brand : danger() ? p.dangerBg : p.paper,
-        opacity: props.disabled ? 0.45 : 1,
-        flexShrink: 0,
-        ...EASE_OUT,
-      }}
-      hoverStyle={{
-        backgroundColor: accent() ? p.brandHover : danger() ? p.dangerBg : p.ashHover,
-        borderColor: accent() ? p.brandHover : danger() ? "transparent" : p.hairlineBold,
-      }}
-      activeStyle={{ backgroundColor: accent() ? p.brandHover : danger() ? p.dangerBg : p.ashActive }}
-    >
-      <Text
-        style={{
-          fontSize: 11,
-          lineHeight: 14,
-          fontWeight: accent() ? 600 : 500,
-          color: accent() ? p.onBrand : danger() ? p.danger : p.graphite,
-        }}
-      >
-        {props.label}
-      </Text>
-    </View>
-  );
-}
-
-function DiffView(props: { wb: Workbench; p: Palette }) {
-  const wb = props.wb;
-  const p = props.p;
-  const selected = () => wb.git.selectedPath() ?? "";
-  const selectedFile = () => wb.git.status()?.files.find((file) => file.path === selected()) ?? null;
-  const diff = () => {
-    const raw = wb.git.diff() ?? "";
-    const lines = raw.split(/\r?\n/);
-    if (lines.length > 1600) return lines.slice(0, 1600);
-    return lines;
-  };
-
-  return (
-    <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
-      <View
-        style={{
-          height: 42,
-          flexShrink: 0,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 10,
-          borderBottomWidth: 1,
-          borderBottomColor: p.hairline,
-        }}
-      >
-        <IconButton
-          p={p}
-          icon={ArrowLeft}
-          size={24}
-          iconSize={13}
-          tooltip="返回变更列表"
-          onPress={() => {
-            wb.git.selectedPath.set(null);
-            wb.git.diff.set("");
-          }}
-        />
-        <IconTile p={p} icon={fileIcon(selected())} tone="brand" size={26} iconSize={13} radius={7} />
-        <Text
-          style={{
-            flex: 1,
-            minWidth: 0,
-            fontSize: 11.5,
-            lineHeight: 16,
-            fontWeight: 600,
-            fontFamily: FONT_MONO,
-            color: p.inkStrong,
-            numberOfLines: 1,
-          }}
-          tooltip={tip(p, selected())}
-        >
-          {selected()}
-        </Text>
-        <If when={!!selectedFile()}>
-          {() => {
-            const file = () => selectedFile()!;
-            const staged = () => gitFileIsStaged(file());
-            const busy = () => wb.git.actionBusy() !== "" || wb.git.diffLoading();
-            return (
-              <GitMiniButton
-                p={p}
-                label={staged() ? "取消暂存" : "暂存"}
-                tone={staged() ? "neutral" : "accent"}
-                disabled={busy()}
-                onPress={() => {
-                  if (staged()) void wb.unstageFiles([file().path]);
-                  else void wb.stageFiles([file().path]);
-                }}
-              />
-            );
-          }}
-        </If>
-        <If when={!!selectedFile() && gitFileCanDiscard(selectedFile()!)}>
-          {() => {
-            const file = () => selectedFile()!;
-            const armed = () => wb.git.discardConfirm() === file().path;
-            const busy = () => wb.git.actionBusy() !== "" || wb.git.diffLoading();
-            return (
-              <GitMiniButton
-                p={p}
-                label={armed() ? "确认丢弃" : "丢弃"}
-                tone="danger"
-                disabled={busy()}
-                onPress={() => {
-                  if (armed()) void wb.discardFiles([file().path]);
-                  else wb.git.discardConfirm.set(file().path);
-                }}
-              />
-            );
-          }}
-        </If>
-        <If when={wb.git.diffLoading()}>
-          {() => <Spinner p={p} size={12} />}
-        </If>
-        <IconButton
-          p={p}
-          icon={Copy}
-          size={24}
-          iconSize={12}
-          tooltip="复制文件路径"
-          accessibilityLabel="复制文件路径"
-          onPress={() =>
-            void wb.copyText(
-              joinProjectPath(wb.selectedProject()?.path ?? "", selected()),
-              "已复制文件路径",
-            )
-          }
-        />
-        <IconButton
-          p={p}
-          icon={RefreshCw}
-          size={24}
-          iconSize={12}
-          tooltip="刷新 diff"
-          onPress={() => void wb.selectGitFile(selected())}
-        />
-      </View>
-
-      <If when={!!wb.git.diffError()}>
-        {() => (
-          <View style={{ padding: 12, flexDirection: "row", gap: 7, alignItems: "flex-start" }}>
-            <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
-            <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: p.danger }}>{wb.git.diffError()}</Text>
-          </View>
-        )}
-      </If>
-
-      <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ paddingVertical: 8, backgroundColor: p.paper, minWidth: "100%" }}>
-          <If
-            when={!wb.git.diffLoading() && !wb.git.diffError() && (wb.git.diff() ?? "").trim().length === 0}
-            else={
-              <Each of={diff()} key={(line, index) => `${index}-${line.slice(0, 24)}`}>
-                {(line, index) => {
-                  const style = () => diffLineColor(line(), p);
-                  return (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        paddingHorizontal: 10,
-                        backgroundColor: style().bg,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          width: 30,
-                          flexShrink: 0,
-                          fontSize: 10.5,
-                          lineHeight: 17,
-                          fontFamily: FONT_MONO,
-                          color: p.mist,
-                          fontVariant: ["tabular-nums"],
-                        }}
-                      >
-                        {index() + 1}
-                      </Text>
-                      <Text
-                        style={{
-                          flex: 1,
-                          fontSize: 11.5,
-                          lineHeight: 17,
-                          fontFamily: FONT_MONO,
-                          color: style().color,
-                          fontWeight: style().weight ?? 400,
-                        }}
-                      >
-                        {line() || " "}
-                      </Text>
-                    </View>
-                  );
-                }}
-              </Each>
-            }
-          >
-            {() => (
-              <Text style={{ paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.mist }}>
-                没有可显示的 diff 内容。
-              </Text>
-            )}
-          </If>
-          <If when={diff().length >= 1600}>
-            <Text style={{ paddingHorizontal: 12, paddingVertical: 8, fontSize: 11, lineHeight: 15, color: p.warning }}>
-              diff 过长，仅显示前 1600 行。
-            </Text>
-          </If>
-        </View>
-      </Scroll>
-    </View>
-  );
-}
-
-function GitTab(props: { wb: Workbench; p: Palette }) {
-  const wb = props.wb;
-  const p = props.p;
-  const selected = wb.git.selectedPath;
-  return (
-    <If when={!!selected()} else={<GitList wb={wb} p={p} />}>
-      {() => <DiffView wb={wb} p={p} />}
-    </If>
-  );
-}
-
-function GitList(props: { wb: Workbench; p: Palette }) {
-  const wb = props.wb;
-  const p = props.p;
-  const status = wb.git.status;
-  const project = wb.selectedProject;
-  const files = () => status()?.files ?? [];
-  const stagedFiles = () => files().filter(gitFileIsStaged);
-  const hasUnstaged = () => files().some((file) => !gitFileIsStaged(file));
-  const busy = () => wb.git.actionBusy() !== "";
-  const commitFocused = signal(false);
-  const branchFocused = signal(false);
-
-  return (
-    <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
-      <View
-        style={{
-          height: 36,
-          flexShrink: 0,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 10,
-          borderBottomWidth: 1,
-          borderBottomColor: p.hairline,
-        }}
-      >
-        <View
-          role="button"
-          focusable
-          accessible
-          accessibilityLabel="切换分支"
-          onPress={() => wb.git.branchPickerOpen.set(!wb.git.branchPickerOpen())}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            height: 25,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-            paddingHorizontal: 7,
-            borderRadius: 6,
-            backgroundColor: p.brandSoft,
-            borderWidth: 1,
-            borderColor: p.brandBorder,
-            ...EASE_OUT,
-          }}
-          hoverStyle={{ backgroundColor: p.brandSoft }}
-          activeStyle={{ backgroundColor: p.ashActive }}
-        >
-          <Icon icon={GitBranch} size={12} style={{ color: p.brand, flexShrink: 0 }} />
-          <Text style={{ flexShrink: 1, fontSize: 11.5, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-            {status()?.isRepo ? status()?.branch || wb.git.branches()?.current || "HEAD" : "Git"}
-          </Text>
-          <If when={status()?.isRepo}>
-            {() => (
-              <Icon
-                icon={ChevronDown}
-                size={11}
-                style={{
-                  color: p.brand,
-                  flexShrink: 0,
-                  transform: wb.git.branchPickerOpen() ? "rotate(180deg)" : "rotate(0deg)",
-                  transitionProperty: "transform",
-                  transitionDuration: 160,
-                  transitionTimingFunction: "ease-out",
-                }}
-              />
-            )}
-          </If>
-        </View>
-        <If when={status()?.isRepo && hasUnstaged()}>
-          {() => (
-            <GitMiniButton
-              p={p}
-              label="全部暂存"
-              disabled={busy()}
-              onPress={() => {
-                const paths = files().filter((file) => !gitFileIsStaged(file)).map((file) => file.path);
-                void wb.stageFiles(paths);
-              }}
-            />
-          )}
-        </If>
-        <If when={status()?.isRepo && files().length > 0 && !wb.git.discardAllConfirm()}>
-          {() => (
-            <GitMiniButton
-              p={p}
-              label="全部丢弃"
-              tone="danger"
-              disabled={busy()}
-              onPress={() => wb.git.discardAllConfirm.set(true)}
-            />
-          )}
-        </If>
-        <IconButton
-          p={p}
-          icon={RefreshCw}
-          size={24}
-          iconSize={12}
-          tooltip="刷新 Git 状态"
-          onPress={() => void wb.refreshGit()}
-        />
-      </View>
-
-      <If when={!!status()?.isRepo}>
-        {() => {
-          const upstream = () => status()?.upstream ?? "";
-          const ahead = () => status()?.ahead ?? 0;
-          const behind = () => status()?.behind ?? 0;
-          const gone = () => !!status()?.upstreamGone;
-          const syncLabel = () => {
-            if (!upstream()) return "未关联远程分支，首次推送将关联 origin";
-            if (gone()) return "远程分支已删除，推送可重新创建";
-            const parts: string[] = [];
-            if (ahead() > 0) parts.push(`领先 ${ahead()}`);
-            if (behind() > 0) parts.push(`落后 ${behind()}`);
-            return parts.length > 0 ? parts.join(" · ") : "已同步";
-          };
-          const syncColor = () => {
-            if (gone()) return p.danger;
-            if (ahead() + behind() > 0) return p.brand;
-            if (upstream()) return p.success;
-            return p.mist;
-          };
-          return (
-            <View
-              style={{
-                marginHorizontal: 12,
-                marginTop: 10,
-                marginBottom: 8,
-                paddingHorizontal: 11,
-                paddingVertical: 8,
-                borderRadius: 10,
-                borderCurve: "continuous",
-                backgroundColor: p.paper,
-                borderWidth: 1,
-                borderColor: p.hairline,
-                boxShadow: p.shadowCard,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <View
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 7,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: syncColor() === p.danger ? p.dangerBg : upstream() ? p.brandSoft : p.ash,
-                  flexShrink: 0,
-                }}
-              >
-                <Icon icon={Cloud} size={13} style={{ color: upstream() && syncColor() !== p.danger ? p.brand : syncColor() }} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 1 }}>
-                <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-                  {upstream() || "未关联远程分支"}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 10.5,
-                    lineHeight: 14,
-                    color: syncColor(),
-                    numberOfLines: 1,
-                  }}
-                >
-                  {syncLabel()}
-                </Text>
-              </View>
-              <GitMiniButton
-                p={p}
-                label="拉取"
-                disabled={busy() || !upstream() || gone()}
-                onPress={() => void wb.pullBranch()}
-              />
-              <GitMiniButton p={p} label="推送" tone="accent" disabled={busy()} onPress={() => void wb.pushBranch()} />
-            </View>
-          );
-        }}
-      </If>
-
-      <If when={wb.git.discardAllConfirm()}>
-        {() => (
-          <View
-            style={{
-              marginHorizontal: 10,
-              marginBottom: 8,
-              gap: 7,
-              backgroundColor: p.dangerBg,
-              borderRadius: 7,
-              paddingHorizontal: 8,
-              paddingVertical: 7,
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-              <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
-              <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
-                将丢弃所有已暂存和未暂存改动，并删除未跟踪文件与目录，操作不可恢复。
-              </Text>
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
-              <GitMiniButton
-                p={p}
-                label="取消丢弃"
-                disabled={busy()}
-                onPress={() => wb.git.discardAllConfirm.set(false)}
-              />
-              <GitMiniButton
-                p={p}
-                label="确认丢弃全部"
-                tone="danger"
-                disabled={busy()}
-                onPress={() => void wb.discardAllChanges()}
-              />
-            </View>
-          </View>
-        )}
-      </If>
-
-      <If when={wb.git.branchPickerOpen() && !!status()?.isRepo}>
-        {() => {
-          const names = () => wb.git.branches()?.branches ?? [];
-          const current = () => wb.git.branches()?.current ?? status()?.branch ?? "";
-          return (
-            <View
-              style={{
-                marginHorizontal: 10,
-                marginBottom: 8,
-                padding: 4,
-                gap: 1,
-                borderRadius: 9,
-                borderWidth: 1,
-                borderColor: p.hairlineStrong,
-                backgroundColor: p.paper,
-                boxShadow: "0 4px 14px rgba(9,9,11,0.07)",
-              }}
-            >
-              <If
-                when={names().length > 0}
-                else={
-                  <Text style={{ paddingHorizontal: 8, paddingVertical: 6, fontSize: 11.5, lineHeight: 16, color: p.mist }}>
-                    没有本地分支
-                  </Text>
-                }
-              >
-                {() => (
-                  <Each of={names()} key={(name) => name}>
-                    {(name) => {
-                      const branchName = name();
-                      const isCurrent = () => current() === branchName;
-                      return (
-                        <View
-                          role="button"
-                          focusable
-                          accessible
-                          accessibilityLabel={`切换到分支 ${branchName}`}
-                          onPress={() => {
-                            if (!isCurrent() && !busy()) void wb.checkoutBranch(branchName);
-                          }}
-                          style={{
-                            minHeight: 28,
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 6,
-                            paddingHorizontal: 8,
-                            paddingVertical: 4,
-                            borderRadius: 6,
-                            backgroundColor: isCurrent() ? p.brandSoft : "transparent",
-                            ...EASE_OUT,
-                          }}
-                          hoverStyle={{ backgroundColor: isCurrent() ? p.brandSoft : p.ashHover }}
-                          activeStyle={{ backgroundColor: p.ashActive }}
-                        >
-                          <Icon
-                            icon={GitBranch}
-                            size={12}
-                            style={{ color: isCurrent() ? p.brand : p.mist, flexShrink: 0 }}
-                          />
-                          <Text
-                            style={{
-                              flex: 1,
-                              fontSize: 12,
-                              lineHeight: 16,
-                              fontWeight: isCurrent() ? 600 : 400,
-                              color: isCurrent() ? p.inkStrong : p.charcoal,
-                              numberOfLines: 1,
-                            }}
-                          >
-                            {branchName}
-                          </Text>
-                          <If when={isCurrent()}>
-                            {() => (
-                              <View
-                                style={{
-                                  paddingHorizontal: 5,
-                                  paddingVertical: 1,
-                                  borderRadius: 4,
-                                  backgroundColor: p.brandSoft,
-                                }}
-                              >
-                                <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
-                                  当前
-                                </Text>
-                              </View>
-                            )}
-                          </If>
-                        </View>
-                      );
-                    }}
-                  </Each>
-                )}
-              </If>
-              <View
-                style={{
-                  marginTop: 4,
-                  paddingTop: 6,
-                  paddingHorizontal: 4,
-                  borderTopWidth: 1,
-                  borderTopColor: p.hairline,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <Input
-                  value={wb.git.branchCreateName()}
-                  onChange={({ value }) => wb.git.branchCreateName.set(value)}
-                  onSubmit={() => void wb.createBranch(wb.git.branchCreateName())}
-                  onFocus={() => branchFocused.set(true)}
-                  onBlur={() => branchFocused.set(false)}
-                  placeholder="新分支名称…"
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    height: 28,
-                    borderRadius: 6,
-                    borderWidth: 1,
-                    borderColor: branchFocused() ? p.brandBorder : p.hairlineStrong,
-                    backgroundColor: p.canvas,
-                    paddingHorizontal: 8,
-                    fontSize: 12,
-                    lineHeight: 16,
-                    fontFamily: FONT_SANS,
-                    color: p.charcoal,
-                    placeholderColor: p.mist,
-                    caretColor: p.brand,
-                    boxShadow: branchFocused() ? `0 0 0 2px ${p.brandSoft}` : undefined,
-                    transitionProperty: "border-color, box-shadow, background-color",
-                    transitionDuration: 160,
-                    transitionTimingFunction: "ease-out",
-                  }}
-                />
-                <GitMiniButton
-                  p={p}
-                  label="创建并切换分支"
-                  tone="accent"
-                  disabled={busy() || wb.git.branchCreateName().trim().length === 0}
-                  onPress={() => void wb.createBranch(wb.git.branchCreateName())}
-                />
-              </View>
-            </View>
-          );
-        }}
-      </If>
-
-      <If when={!!wb.git.error()}>
-        {() => (
-          <View
-            style={{
-              marginHorizontal: 10,
-              marginBottom: 8,
-              flexDirection: "row",
-              alignItems: "flex-start",
-              gap: 6,
-              backgroundColor: p.dangerBg,
-              borderRadius: 7,
-              paddingHorizontal: 8,
-              paddingVertical: 6,
-            }}
-          >
-            <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
-            <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
-              {wb.git.error()}
-            </Text>
-          </View>
-        )}
-      </If>
-
-      <If
-        when={!wb.git.loading() || status() !== null}
-        else={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 14 }}>
-            <Spinner p={p} size={13} />
-            <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在检查 Git 状态…</Text>
-          </View>
-        }
-      >
-        {() => (
-          <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
-            <If
-              when={status()?.isRepo}
-              else={
-                <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 4 }}>
-                  <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>
-                    {project()?.kind === "chat" ? "聊天会话项目没有本地工作目录。" : "当前目录不是 Git 仓库。"}
-                  </Text>
-                  <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.mist }}>
-                    {project()?.path ?? ""}
-                  </Text>
-                </View>
-              }
-            >
-              {() => (
-                <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
-                  <View
-                    style={{
-                      marginHorizontal: 10,
-                      marginTop: 8,
-                      marginBottom: 8,
-                      paddingHorizontal: 10,
-                      paddingVertical: 8,
-                      borderRadius: 9,
-                      backgroundColor: p.paper,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: 7,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: status()?.clean ? p.successBg : p.brandSoft,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Icon
-                        icon={status()?.clean ? Check : GitCommit}
-                        size={13}
-                        style={{ color: status()?.clean ? p.success : p.brand }}
-                      />
-                    </View>
-                    <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-                      未提交变更
-                    </Text>
-                    <If when={status()?.clean}>
-                      {() => (
-                        <Pill p={p} tone="success">
-                          干净
-                        </Pill>
-                      )}
-                    </If>
-                    <If when={!status()?.clean}>
-                      {() => (
-                        <Pill p={p} tone="warning">
-                          {status()?.files.length ?? 0} 项
-                        </Pill>
-                      )}
-                    </If>
-                  </View>
-
-                  <If when={(status()?.files.length ?? 0) > 0}>
-                    {() => (
-                      <View
-                        style={{
-                          marginHorizontal: 10,
-                          marginBottom: 8,
-                          gap: 6,
-                        }}
-                      >
-                        <Input
-                          value={wb.git.commitMessage()}
-                          onChange={({ value }) => wb.git.commitMessage.set(value)}
-                          onFocus={() => commitFocused.set(true)}
-                          onBlur={() => commitFocused.set(false)}
-                          placeholder="提交信息，例如：feat: 完成 Git 暂存与提交"
-                          style={{
-                            height: 32,
-                            borderRadius: 7,
-                            borderWidth: 1,
-                            borderColor: commitFocused() ? p.brandBorder : p.hairlineStrong,
-                            backgroundColor: p.canvas,
-                            paddingHorizontal: 9,
-                            fontSize: 12.5,
-                            lineHeight: 17,
-                            fontFamily: FONT_SANS,
-                            color: p.charcoal,
-                            placeholderColor: p.mist,
-                            caretColor: p.brand,
-                            boxShadow: commitFocused() ? `0 0 0 2px ${p.brandSoft}` : undefined,
-                            transitionProperty: "border-color, box-shadow, background-color",
-                            transitionDuration: 160,
-                            transitionTimingFunction: "ease-out",
-                          }}
-                        />
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                          <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.mist }}>
-                            已暂存 {stagedFiles().length} 项
-                          </Text>
-                          <GitMiniButton
-                            p={p}
-                            label={wb.git.actionBusy() === "commit" ? "提交中…" : "提交"}
-                            tone="accent"
-                            disabled={busy() || stagedFiles().length === 0 || wb.git.commitMessage().trim().length === 0}
-                            onPress={() => void wb.commitStaged()}
-                          />
-                        </View>
-                      </View>
-                    )}
-                  </If>
-
-                  <Scroll style={{ flex: 1, minHeight: 0 }}>
-                    <View style={{ paddingHorizontal: 6, paddingBottom: 12, gap: 1 }}>
-                      <If
-                        when={(status()?.files.length ?? 0) > 0}
-                        else={
-                          <View style={{ alignItems: "center", paddingVertical: 22, gap: 7 }}>
-                            <View
-                              style={{
-                                width: 30,
-                                height: 30,
-                                borderRadius: 9,
-                                alignItems: "center",
-                                justifyContent: "center",
-                                backgroundColor: p.successBg,
-                              }}
-                            >
-                              <Icon icon={Check} size={14} style={{ color: p.success }} />
-                            </View>
-                            <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>
-                              工作区干净，没有未提交的改动。
-                            </Text>
-                          </View>
-                        }
-                      >
-                        {() => (
-                          <Each of={status()?.files ?? []} key={(file) => `${file.path}:${file.index}:${file.worktree}`}>
-                            {(file) => {
-                              const value: GitFile = file();
-                              const code = (value.worktree !== " " && value.worktree !== "?" ? value.worktree : value.index || value.worktree || "M").trim() || "M";
-                              const color = statusColor(code === "?" ? "?" : code[0] ?? code, p);
-                              return (
-                                <View
-                                  role="button"
-                                  accessible
-                                  accessibilityLabel={`查看 ${value.path} 的 diff`}
-                                  tooltip={tip(p, value.path)}
-                                  onPress={() => void wb.selectGitFile(value.path)}
-                                  style={{
-                                    minHeight: 30,
-                                    flexDirection: "row",
-                                    alignItems: "center",
-                                    gap: 7,
-                                    paddingHorizontal: 7,
-                                    paddingVertical: 4,
-                                    borderRadius: 6,
-                                    borderWidth: 1,
-                                    borderColor: gitFileIsStaged(value) ? p.brandBorder : "transparent",
-                                    backgroundColor: gitFileIsStaged(value) ? p.brandSoft : "transparent",
-                                    ...EASE_OUT,
-                                  }}
-                                  hoverStyle={{ backgroundColor: gitFileIsStaged(value) ? p.brandSoft : p.ashHover }}
-                                  activeStyle={{ backgroundColor: p.ashActive }}
-                                >
-                                  <View
-                                    style={{
-                                      width: 20,
-                                      height: 20,
-                                      borderRadius: 5,
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                      backgroundColor: statusBg(code === "?" ? "?" : code[0] ?? code, p),
-                                      flexShrink: 0,
-                                    }}
-                                  >
-                                    <Text
-                                      style={{
-                                        fontSize: 10.5,
-                                        lineHeight: 12,
-                                        fontWeight: 700,
-                                        fontFamily: FONT_MONO,
-                                        color,
-                                      }}
-                                    >
-                                      {code.charAt(0)}
-                                    </Text>
-                                  </View>
-                                  <Text
-                                    style={{
-                                      flex: 1,
-                                      minWidth: 0,
-                                      fontSize: 11.5,
-                                      lineHeight: 16,
-                                      fontFamily: FONT_MONO,
-                                      color: gitFileIsStaged(value) ? p.success : p.charcoal,
-                                      numberOfLines: 1,
-                                    }}
-                                  >
-                                    {value.path}
-                                  </Text>
-                                  <GitMiniButton
-                                    p={p}
-                                    label={gitFileIsStaged(value) ? "取消" : "暂存"}
-                                    tone={gitFileIsStaged(value) ? "neutral" : "accent"}
-                                    disabled={busy()}
-                                    onPress={() => {
-                                      if (gitFileIsStaged(value)) void wb.unstageFiles([value.path]);
-                                      else void wb.stageFiles([value.path]);
-                                    }}
-                                  />
-                                  <If when={gitFileCanDiscard(value)}>
-                                    {() => (
-                                      <GitMiniButton
-                                        p={p}
-                                        label={wb.git.discardConfirm() === value.path ? "确认丢弃" : "丢弃"}
-                                        tone="danger"
-                                        disabled={busy()}
-                                        onPress={() => {
-                                          if (wb.git.discardConfirm() === value.path) void wb.discardFiles([value.path]);
-                                          else wb.git.discardConfirm.set(value.path);
-                                        }}
-                                      />
-                                    )}
-                                  </If>
-                                  <ChevronRight_ size={12} color={p.mist} />
-                                </View>
-                              );
-                            }}
-                          </Each>
-                        )}
-                      </If>
-                    </View>
-                  </Scroll>
-                </View>
-              )}
-            </If>
           </View>
         )}
       </If>
@@ -1962,10 +1313,10 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
   const p = props.p;
   const tab = wb.drawerTab;
   const tabs: { id: DrawerTab; label: string; icon: any }[] = [
+    { id: "context", label: "上下文", icon: Info },
     { id: "files", label: "文件", icon: FolderOpen },
     { id: "git", label: "Git", icon: GitBranch },
     { id: "terminal", label: "终端", icon: Terminal },
-    { id: "context", label: "上下文", icon: Info },
   ];
 
   return (

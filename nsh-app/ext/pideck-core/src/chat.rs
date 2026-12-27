@@ -420,18 +420,14 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             "maxAttempts": msg.get("maxAttempts").cloned().unwrap_or(json!(0)),
             "delayMs": msg.get("delayMs").cloned().unwrap_or(json!(0)),
             "errorMessage": msg.get("errorMessage").and_then(Value::as_str).unwrap_or_default(),
+            "startedAt": now_ms(),
         })),
-        "auto_retry_end" => {
-            if msg.get("success").and_then(Value::as_bool) == Some(false) {
-                Some(json!({
-                    "kind": "notice",
-                    "tone": "danger",
-                    "text": format!("重试失败：{}", msg.get("finalError").and_then(Value::as_str).unwrap_or("未知错误")),
-                }))
-            } else {
-                Some(json!({ "kind": "notice", "tone": "muted", "text": "自动重试成功" }))
-            }
-        }
+        "auto_retry_end" => Some(json!({
+            "kind": "retry_end",
+            "success": msg.get("success").and_then(Value::as_bool).unwrap_or(false),
+            "attempt": msg.get("attempt").cloned().unwrap_or(json!(0)),
+            "finalError": msg.get("finalError").and_then(Value::as_str).unwrap_or_default(),
+        })),
         "compaction_start" => Some(json!({ "kind": "notice", "tone": "muted", "text": "正在压缩上下文…" })),
         "compaction_end" => Some(json!({ "kind": "notice", "tone": "muted", "text": "上下文压缩完成" })),
         "thinking_level_changed" => Some(json!({
@@ -920,6 +916,9 @@ impl SharedState {
                 self.streaming = true;
                 self.status = "streaming".to_owned();
                 self.error = None;
+                if let Some(retry) = self.retry.as_mut().and_then(Value::as_object_mut) {
+                    retry.insert("inFlight".to_owned(), json!(true));
+                }
             }
             Some("settled") => {
                 self.streaming = false;
@@ -930,6 +929,21 @@ impl SharedState {
                 self.retry = Some(event.clone());
                 self.streaming = true;
                 self.status = "streaming".to_owned();
+            }
+            Some("retry_end")
+            | Some("text_delta")
+            | Some("thinking_delta")
+            | Some("toolcall_start")
+            | Some("toolcall")
+            | Some("tool_start")
+            | Some("tool_update")
+            | Some("tool_end") => {
+                self.retry = None;
+            }
+            Some("assistant_end") => {
+                if event.get("stopReason").and_then(Value::as_str) != Some("error") {
+                    self.retry = None;
+                }
             }
             Some("thinking_changed") => {
                 if let Some(level) = event.get("level").and_then(Value::as_str) {
@@ -1067,6 +1081,7 @@ impl Engine {
                 s.status = "stopped".to_owned();
             }
             s.streaming = false;
+            s.retry = None;
         }
         let mut child = self.child.lock().unwrap();
         let deadline = Instant::now() + Duration::from_millis(700);
@@ -1166,6 +1181,7 @@ fn spawn_engine(
                 let tail = stderr_tail_text(&stderr_tail);
                 let mut s = shared.lock().unwrap();
                 s.streaming = false;
+                s.retry = None;
                 s.live_turn.clear();
                 if s.status != "stopped" && s.status != "error" {
                     s.status = "error".to_owned();
@@ -2227,6 +2243,86 @@ rl.on("line", (line) => {
         let _ = close_all().expect("close all");
         assert!(runtimes().expect("empty").runtimes_empty());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn retry_state_transitions_and_clears_once_recovered() {
+        let mut shared = SharedState::new();
+        let retry_ev = normalize_event(&json!({
+            "type": "auto_retry_start",
+            "attempt": 1,
+            "maxAttempts": 50,
+            "delayMs": 5000,
+            "errorMessage": "503 Service Unavailable",
+        }))
+        .expect("normalize auto_retry_start");
+        assert_eq!(retry_ev["kind"], json!("retry"));
+        assert!(retry_ev["startedAt"].as_f64().unwrap_or(0.0) > 0.0);
+
+        shared.push(retry_ev);
+        assert_eq!(shared.retry.as_ref().unwrap()["attempt"], json!(1));
+        assert!(shared.retry.as_ref().unwrap().get("inFlight").is_none());
+
+        // 退避结束发出新一轮请求后，标记 inFlight，不再停留于“N 秒后重试”。
+        shared.push(normalize_event(&json!({ "type": "agent_start" })).unwrap());
+        assert_eq!(shared.retry.as_ref().unwrap()["inFlight"], json!(true));
+
+        // 此次尝试仍以 error 结束时保留重试态，直到下一轮 retry 或 retry_end。
+        shared.push(
+            normalize_event(&json!({
+                "type": "message_end",
+                "message": { "role": "assistant", "id": "err-1", "content": [], "stopReason": "error", "errorMessage": "503" },
+            }))
+            .unwrap(),
+        );
+        assert!(shared.retry.is_some());
+
+        // 收到模型输出或工具调用后立刻清除重试态，无需等到整轮 settled。
+        shared.push(
+            normalize_event(&json!({
+                "type": "message_update",
+                "assistantMessageEvent": { "type": "text_delta", "delta": "ok" },
+            }))
+            .unwrap(),
+        );
+        assert!(shared.retry.is_none());
+
+        // auto_retry_end(success=true) 归一化为 retry_end 并清除重试态，不向时间线插入 notice。
+        shared.push(json!({ "kind": "retry", "attempt": 2, "maxAttempts": 50, "delayMs": 5000, "errorMessage": "timeout" }));
+        let end_ok = normalize_event(&json!({ "type": "auto_retry_end", "success": true, "attempt": 2 }))
+            .expect("normalize auto_retry_end success");
+        assert_eq!(end_ok["kind"], json!("retry_end"));
+        assert_eq!(end_ok["success"], json!(true));
+        shared.push(end_ok);
+        assert!(shared.retry.is_none());
+
+        // 工具开始执行也应保证重试态已清除。
+        shared.push(json!({ "kind": "retry", "attempt": 1, "maxAttempts": 50, "delayMs": 5000, "errorMessage": "timeout" }));
+        shared.push(
+            normalize_event(&json!({
+                "type": "tool_execution_start",
+                "toolCallId": "call-1",
+                "toolName": "bash",
+                "args": { "command": "echo hi" },
+            }))
+            .unwrap(),
+        );
+        assert!(shared.retry.is_none());
+
+        // auto_retry_end(success=false) 同样归一化为 retry_end 并清除重试态。
+        shared.push(json!({ "kind": "retry", "attempt": 3, "maxAttempts": 3, "delayMs": 1000, "errorMessage": "down" }));
+        let end_fail = normalize_event(&json!({
+            "type": "auto_retry_end",
+            "success": false,
+            "attempt": 3,
+            "finalError": "503",
+        }))
+        .expect("normalize auto_retry_end failure");
+        assert_eq!(end_fail["kind"], json!("retry_end"));
+        assert_eq!(end_fail["success"], json!(false));
+        assert_eq!(end_fail["finalError"], json!("503"));
+        shared.push(end_fail);
+        assert!(shared.retry.is_none());
     }
 
     trait EmptyRuntimes {

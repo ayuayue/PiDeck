@@ -12,6 +12,8 @@ import {
   Search,
 } from "nsh-icon-lucide";
 import { ChatView } from "./ChatView";
+import { EditorPickerModal } from "./EditorPickerModal";
+import { ImageLightbox } from "./ImageLightbox";
 import { SettingsModal } from "./SettingsModal";
 import {
   CommandPalette,
@@ -288,7 +290,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           role="button"
           accessible
           accessibilityLabel={wb.drawerOpen() ? "关闭右侧抽屉" : "打开右侧抽屉"}
-          tooltip={tip(p, "文件 / Git / 上下文 (Ctrl+B)")}
+          tooltip={tip(p, "上下文 / 文件 / Git / 终端 (Ctrl+B)")}
           onPress={() => wb.toggleDrawer()}
           style={{
             width: CONTROL.sm,
@@ -366,6 +368,10 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
       <If when={wb.settingsOpen()}>
         {() => <SettingsModal wb={wb} p={p} scheme={scheme} />}
       </If>
+      <If when={wb.editors.pickerRequest() !== null}>
+        {() => <EditorPickerModal wb={wb} p={p} />}
+      </If>
+      <ImageLightbox wb={wb} p={p} />
     </View>
   );
 }

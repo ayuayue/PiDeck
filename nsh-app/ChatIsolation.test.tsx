@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { coreApi, type ChatPollResponse, type PideckApi, type Session } from "./ui/api";
+import { formatRetryStatus } from "./ui/Timeline";
 import { createWorkbench } from "./ui/workbench";
 
 // 手动控制 RPC 完成顺序，模拟切换后旧会话才返回，不依赖真实 pi 进程。
@@ -826,4 +827,93 @@ test("新会话首条消息发出后仍在流式生成时即可由列表刷新�
   expect(wb.sessionTabIds()).toContain("new-live");
   expect(wb.selectedSession()?.title).toBe("排查 Tab 标题同步问题");
   wb.goHome();
+}, 3000);
+
+test("重试发出后切为进行中，收到工具或正文即刻清除重试状态且不插队提示", async () => {
+  let pending: ReturnType<typeof deferred<ChatPollResponse>> | null = null;
+  let waiting = deferred<void>();
+  const deliver = async (response: Partial<ChatPollResponse>) => {
+    await waiting.promise;
+    const current = pending!;
+    pending = null;
+    waiting = deferred<void>();
+    current.resolve({ ...emptyPoll, ...response });
+    await Promise.resolve();
+  };
+  const { wb, select } = setup({
+    chatPoll: () => {
+      pending = deferred<ChatPollResponse>();
+      waiting.resolve();
+      return pending.promise;
+    },
+  });
+  try {
+    await select("a");
+    const startedAt = Date.now();
+    await deliver({
+      cursor: 1,
+      events: [{ kind: "retry", attempt: 1, maxAttempts: 50, delayMs: 5000, errorMessage: "503", startedAt }],
+      state: { status: "streaming", streaming: true, retry: { attempt: 1, maxAttempts: 50, delayMs: 5000, errorMessage: "503", startedAt } },
+    });
+    expect(wb.chat.retry()?.attempt).toBe(1);
+    expect(wb.chat.retry()?.inFlight).toBe(false);
+    expect(formatRetryStatus(wb.chat.retry()!, startedAt + 1200)).toBe("连接异常，4 秒后重试（1/50）");
+    expect(formatRetryStatus(wb.chat.retry()!, startedAt + 5000)).toBe("正在重试（1/50）…");
+
+    // 退避结束开始新一轮尝试时，标记 inFlight，不再停留于倒计时文案。
+    await deliver({
+      cursor: 2,
+      events: [{ kind: "agent_start" }],
+      state: { status: "streaming", streaming: true, retry: { attempt: 1, maxAttempts: 50, delayMs: 5000, errorMessage: "503", startedAt, inFlight: true } },
+    });
+    expect(wb.chat.retry()?.inFlight).toBe(true);
+    expect(formatRetryStatus(wb.chat.retry()!, startedAt + 500)).toBe("正在重试（1/50）…");
+
+    // 重试成功开始执行工具后，即使整轮尚未 settled，也应立即清除重试状态。
+    await deliver({
+      cursor: 6,
+      events: [
+        { kind: "assistant_start", id: "a1" },
+        { kind: "toolcall", id: "call-1", name: "bash", args: { command: "echo ok" } },
+        { kind: "assistant_end", id: "a1", blocks: [], stopReason: "toolUse" },
+        { kind: "tool_start", toolCallId: "call-1", toolName: "bash", args: { command: "echo ok" } },
+      ],
+      state: { status: "streaming", streaming: true, retry: null },
+    });
+    expect(wb.chat.retry()).toBe(null);
+    expect(wb.timeline().filter((m) => m.kind === "notice").length).toBe(0);
+
+    // retry_end(success=true) 静默收尾，不向时间线插入“自动重试成功”通知打断助手轮次。
+    await deliver({
+      cursor: 7,
+      events: [{ kind: "retry", attempt: 2, maxAttempts: 50, delayMs: 5000, errorMessage: "timeout", startedAt }],
+      state: { status: "streaming", streaming: true, retry: { attempt: 2, maxAttempts: 50, delayMs: 5000, errorMessage: "timeout", startedAt } },
+    });
+    expect(wb.chat.retry()?.attempt).toBe(2);
+    await deliver({
+      cursor: 8,
+      events: [{ kind: "retry_end", success: true, attempt: 2 }],
+      state: { status: "streaming", streaming: true, retry: null },
+    });
+    expect(wb.chat.retry()).toBe(null);
+    expect(wb.timeline().filter((m) => m.kind === "notice").length).toBe(0);
+
+    // retry_end(success=false) 清除重试态并给出失败提示；Retry cancelled 不弹危险提示。
+    await deliver({
+      cursor: 9,
+      events: [{ kind: "retry_end", success: false, attempt: 2, finalError: "Retry cancelled" }],
+      state: { status: "streaming", streaming: true, retry: null },
+    });
+    expect(wb.timeline().filter((m) => m.kind === "notice").length).toBe(0);
+
+    await deliver({
+      cursor: 10,
+      events: [{ kind: "retry_end", success: false, attempt: 50, finalError: "503 Service Unavailable" }],
+      state: { status: "ready", streaming: false, retry: null },
+    });
+    const notices = wb.timeline().filter((m) => m.kind === "notice");
+    expect(notices.length).toBe(1);
+    expect(notices[0].tone).toBe("danger");
+    expect(notices[0].text).toBe("重试失败：503 Service Unavailable");
+  } finally { wb.goHome(); }
 }, 3000);

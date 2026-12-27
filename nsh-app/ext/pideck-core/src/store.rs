@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::acp;
 use crate::catalog;
 use crate::chat;
+use crate::editors;
 use crate::export;
 use crate::files as file_ops;
 use crate::git;
@@ -1401,6 +1402,38 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::search_files(&root_path, query, limit)?.to_string())
         }
+        "editors.detect" => {
+            let refresh = payload.get("refresh").and_then(Value::as_bool).unwrap_or(false);
+            Ok(editors::detect_payload(refresh).to_string())
+        }
+        "editors.open" => {
+            let editor_id = payload.get("editorId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let line = payload.get("line").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+            let column = payload.get("column").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+            let root_path = if project_id.trim().is_empty() {
+                None
+            } else {
+                project_root(root, state_dir, project_id).ok()
+            };
+            Ok(editors::open_target(editor_id, root_path.as_deref(), path, line, column)?.to_string())
+        }
+        "images.openData" => {
+            let data_url = payload.get("dataUrl").and_then(Value::as_str).unwrap_or_default();
+            let name = payload.get("name").and_then(Value::as_str);
+            Ok(editors::open_data_image(data_url, name)?.to_string())
+        }
+        "images.readLocal" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let root_path = if project_id.trim().is_empty() {
+                None
+            } else {
+                project_root(root, state_dir, project_id).ok()
+            };
+            Ok(editors::read_local_image(root_path.as_deref(), path)?.to_string())
+        }
         "projects.watch" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
             let entry = find_project_entry(root, state_dir, project_id)?;
@@ -1518,6 +1551,26 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }).unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::discard(&root_path, &paths)?.to_string())
+        }
+        "git.log" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let limit = payload.get("limit").and_then(Value::as_u64).unwrap_or(40) as usize;
+            let skip = payload.get("skip").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::log(&root_path, limit, skip)?.to_string())
+        }
+        "git.commitDetail" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let hash = payload.get("hash").and_then(Value::as_str).unwrap_or_default();
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::commit_detail(&root_path, hash)?.to_string())
+        }
+        "git.commitDiff" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let hash = payload.get("hash").and_then(Value::as_str).unwrap_or_default();
+            let rel = payload.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty());
+            let root_path = project_root(root, state_dir, project_id)?;
+            Ok(git::commit_diff(&root_path, hash, rel)?.to_string())
         }
         "pi.status" => Ok(chat::pi_status()?.to_string()),
         "settings.get" => Ok(settings::settings_payload(state_dir, root).to_string()),

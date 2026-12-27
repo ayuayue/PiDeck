@@ -1,5 +1,7 @@
-import { Clipboard, computed, setColorScheme, signal, type Signal } from "nsh";
+import { Clipboard, computed, openUrl, setColorScheme, signal, type Signal } from "nsh";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
+import { isExternalWebUrl, parseFileLinkTarget } from "./fileLinks";
+import type { GitViewMode } from "./gitTree";
 import { DEFAULT_THEME, normalizeThemeId, type ThemeId } from "./theme";
 import {
   buildSessionTabEntries,
@@ -19,16 +21,22 @@ import {
   type ChatCommandInfo,
   type ChatEvent,
   type ChatImage,
+  type ChatRetryState,
   type ChatRuntime,
   type ChatState,
+  type DetectedEditor,
+  type EditorOpenMode,
   type FileContent,
   type FileEntry,
   type GitBranches,
+  type GitCommitDetail,
+  type GitCommitSummary,
   type GitStatus,
   type HistoryItem,
   type HistoryResponse,
   type HistoryTurn,
   type IndexStatus,
+  type LocalImageData,
   type MessageBlock,
   type ModelCatalogResponse,
   type ModelInfo,
@@ -58,6 +66,32 @@ export type SessionIndicatorState = "none" | "running" | "completed" | "failed";
 export interface TerminalTabState extends TerminalTabInfo {
   output: string;
   cursor: number;
+}
+
+export interface EditorOpenTarget {
+  /** 要打开的绝对路径（目录或文件）。 */
+  path: string;
+  /** 若位于当前项目内，保存以 `/` 分隔的相对路径，便于在右侧文件抽屉预览。 */
+  relativePath?: string;
+  line?: number;
+  column?: number;
+  label?: string;
+  kind?: "file" | "directory";
+}
+
+export interface EditorPickerRequest {
+  target: EditorOpenTarget;
+  canPreviewInDrawer: boolean;
+}
+
+export interface LightboxImageItem {
+  /** 可直接喂给 `<Image src>` 的地址（data: / https: / 等），本地路径可在打开前/中解析。 */
+  src: string;
+  /** 原始路径或 URL（用于外部打开、复制或本地读取）。 */
+  rawSrc?: string;
+  name?: string;
+  alt?: string;
+  path?: string;
 }
 
 export interface SessionGroup {
@@ -280,7 +314,7 @@ export interface Workbench {
     models: Signal<ModelInfo[]>;
     commands: Signal<ChatCommandInfo[]>;
     thinkingLevel: Signal<string>;
-    retry: Signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>;
+    retry: Signal<ChatRetryState | null>;
     sessionFile: Signal<string | null>;
     sessionId: Signal<string | null>;
     permission: Signal<PermissionRequest | null>;
@@ -298,6 +332,8 @@ export interface Workbench {
   respondPermission: (optionId: string) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
+  favoriteModels: Signal<string[]>;
+  toggleFavoriteModel: (provider: string, modelId: string) => Promise<void>;
   thinkingLevels: Signal<string[]>;
   catalogSyncing: Signal<boolean>;
   catalogSyncedAt: Signal<number>;
@@ -329,6 +365,7 @@ export interface Workbench {
     diff: Signal<string>;
     diffLoading: Signal<boolean>;
     diffError: Signal<string>;
+    diffCommitHash: Signal<string | null>;
     actionBusy: Signal<string>;
     commitMessage: Signal<string>;
     branches: Signal<GitBranches | null>;
@@ -336,9 +373,28 @@ export interface Workbench {
     branchCreateName: Signal<string>;
     discardConfirm: Signal<string>;
     discardAllConfirm: Signal<boolean>;
+    viewMode: Signal<GitViewMode>;
+    collapsedDirs: Signal<Record<string, boolean>>;
+    commits: Signal<GitCommitSummary[]>;
+    commitsLoading: Signal<boolean>;
+    commitsLoadingMore: Signal<boolean>;
+    commitsHasMore: Signal<boolean>;
+    commitsError: Signal<string>;
+    hoveredCommitHash: Signal<string | null>;
+    selectedCommitHash: Signal<string | null>;
+    selectedCommit: Signal<GitCommitDetail | null>;
+    commitDetailLoading: Signal<boolean>;
+    commitDetailError: Signal<string>;
   };
   refreshGit: () => void;
   selectGitFile: (path: string) => void;
+  selectGitCommitFile: (hash: string, path: string) => Promise<void>;
+  closeGitDiff: () => void;
+  setGitViewMode: (mode: GitViewMode) => void;
+  toggleGitTreeDir: (dirId: string) => void;
+  loadGitLog: (reset?: boolean) => Promise<void>;
+  openGitCommit: (hash: string) => Promise<void>;
+  closeGitCommit: () => void;
   stageFiles: (paths: string[]) => Promise<void>;
   unstageFiles: (paths: string[]) => Promise<void>;
   commitStaged: () => Promise<void>;
@@ -398,6 +454,35 @@ export interface Workbench {
   installUpdate: () => Promise<void>;
   resetUpdate: () => Promise<void>;
   updateUpdaterPrefs: (patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean }) => Promise<void>;
+
+  editors: {
+    list: Signal<DetectedEditor[]>;
+    loading: Signal<boolean>;
+    loaded: Signal<boolean>;
+    error: Signal<string>;
+    defaultEditorId: () => string;
+    openMode: () => EditorOpenMode;
+    preferredEditor: () => DetectedEditor | null;
+    pickerRequest: Signal<EditorPickerRequest | null>;
+  };
+  refreshEditors: (options?: { silent?: boolean }) => Promise<DetectedEditor[]>;
+  setDefaultEditorId: (editorId: string) => Promise<void>;
+  setEditorOpenMode: (mode: EditorOpenMode) => Promise<void>;
+  openTargetInEditor: (target: EditorOpenTarget, options?: { editorId?: string; forceAsk?: boolean }) => Promise<boolean>;
+  openFileLink: (rawUrl: string) => Promise<void>;
+  openFileInDrawer: (relativePath: string) => void;
+  closeEditorPicker: () => void;
+
+  lightbox: {
+    images: Signal<LightboxImageItem[]>;
+    index: Signal<number>;
+  };
+  hasLightboxHost: () => boolean;
+  registerLightboxHost: () => () => void;
+  openImageLightbox: (items: LightboxImageItem[], startIndex?: number) => void;
+  closeImageLightbox: () => void;
+  readLocalImage: (rawPath: string) => Promise<LocalImageData | null>;
+  openImageExternal: (item: LightboxImageItem) => Promise<void>;
 }
 
 function errorMessage(error: unknown): string {
@@ -656,6 +741,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const failedSessionIds = signal<Record<string, boolean>>({});
   const newSessionCompleted = signal(false);
   const catalogModels = signal<ModelInfo[]>([]);
+  const favoriteModels = signal<string[]>([]);
   const thinkingLevels = signal<string[]>(DEFAULT_THINKING_LEVELS);
   const catalogDefaultModel = signal<ModelInfo | null>(null);
   const catalogDefaultThinking = signal<string>("high");
@@ -692,7 +778,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     models: signal<ModelInfo[]>([]),
     commands: signal<ChatCommandInfo[]>([]),
     thinkingLevel: signal("high"),
-    retry: signal<{ attempt: number; maxAttempts: number; delayMs: number; errorMessage: string } | null>(null),
+    retry: signal<ChatRetryState | null>(null),
     sessionFile: signal<string | null>(null),
     sessionId: signal<string | null>(null),
     permission: signal<PermissionRequest | null>(null),
@@ -702,7 +788,44 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
 
   // ---------- panels ----------
   const drawerOpen = signal(true);
-  const drawerTab = signal<DrawerTab>("files");
+  const drawerTab = signal<DrawerTab>("context");
+  const editorsList = signal<DetectedEditor[]>([]);
+  const editorsLoading = signal(false);
+  const editorsLoaded = signal(false);
+  const editorsError = signal("");
+  const defaultEditorIdSig = signal("");
+  const editorOpenModeSig = signal<EditorOpenMode>("default");
+  const editorPickerRequest = signal<EditorPickerRequest | null>(null);
+  const lightboxImages = signal<LightboxImageItem[]>([]);
+  const lightboxIndex = signal(0);
+  const localImageCache = new Map<string, LocalImageData>();
+
+  const preferredEditor = () => {
+    const list = editorsList();
+    if (list.length === 0) return null;
+    const configured = defaultEditorIdSig().trim();
+    if (configured) {
+      const exact = list.find((item) => item.id === configured);
+      if (exact) return exact;
+    }
+    return list.find((item) => !item.isSystem) ?? list[0] ?? null;
+  };
+
+  const editors = {
+    list: editorsList,
+    loading: editorsLoading,
+    loaded: editorsLoaded,
+    error: editorsError,
+    defaultEditorId: () => defaultEditorIdSig(),
+    openMode: () => editorOpenModeSig(),
+    preferredEditor,
+    pickerRequest: editorPickerRequest,
+  };
+
+  const lightbox = {
+    images: lightboxImages,
+    index: lightboxIndex,
+  };
   const files = {
     tree: signal<Record<string, FileEntry[]>>({}),
     expanded: signal<Record<string, boolean>>({}),
@@ -721,6 +844,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     diff: signal(""),
     diffLoading: signal(false),
     diffError: signal(""),
+    diffCommitHash: signal<string | null>(null),
     actionBusy: signal(""),
     commitMessage: signal(""),
     branches: signal<GitBranches | null>(null),
@@ -728,6 +852,18 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     branchCreateName: signal(""),
     discardConfirm: signal(""),
     discardAllConfirm: signal(false),
+    viewMode: signal<GitViewMode>("flat"),
+    collapsedDirs: signal<Record<string, boolean>>({}),
+    commits: signal<GitCommitSummary[]>([]),
+    commitsLoading: signal(false),
+    commitsLoadingMore: signal(false),
+    commitsHasMore: signal(false),
+    commitsError: signal(""),
+    hoveredCommitHash: signal<string | null>(null),
+    selectedCommitHash: signal<string | null>(null),
+    selectedCommit: signal<GitCommitDetail | null>(null),
+    commitDetailLoading: signal(false),
+    commitDetailError: signal(""),
   };
   const paletteOpen = signal(false);
   const picker = signal<"project" | "model" | "thinking" | null>(null);
@@ -762,6 +898,9 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     try {
       const res = await api.settingsGet();
       settings.set(res);
+      favoriteModels.set(Array.isArray(res.settings?.favoriteModels) ? res.settings.favoriteModels : []);
+      defaultEditorIdSig.set(typeof res.settings?.defaultEditorId === "string" ? res.settings.defaultEditorId : "");
+      editorOpenModeSig.set(res.settings?.editorOpenMode === "ask" ? "ask" : "default");
       if (!themeUserOverridden && res.settings?.theme) {
         const saved = normalizeThemeId(res.settings.theme);
         if (saved !== "dark") lastLightTheme = saved;
@@ -1565,6 +1704,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       void loadGlobalAndPinned();
       void loadChatSessions();
       void reloadSettings();
+      void refreshEditors({ silent: true });
       ensureCatalogBootstrap();
       void initUpdater();
       refreshIndexStatus();
@@ -1593,11 +1733,23 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     git.diff.set("");
     git.diffLoading.set(false);
     git.diffError.set("");
+    git.diffCommitHash.set(null);
     git.branches.set(null);
     git.branchPickerOpen.set(false);
     git.branchCreateName.set("");
     git.discardConfirm.set("");
     git.discardAllConfirm.set(false);
+    git.collapsedDirs.set({});
+    git.commits.set([]);
+    git.commitsLoading.set(false);
+    git.commitsLoadingMore.set(false);
+    git.commitsHasMore.set(false);
+    git.commitsError.set("");
+    git.hoveredCommitHash.set(null);
+    git.selectedCommitHash.set(null);
+    git.selectedCommit.set(null);
+    git.commitDetailLoading.set(false);
+    git.commitDetailError.set("");
   }
 
   async function loadDir(path: string) {
@@ -1658,23 +1810,141 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     files.fileError.set("");
   }
 
+  const GIT_LOG_PAGE_SIZE = 30;
+
+  function setGitViewMode(mode: GitViewMode) {
+    git.viewMode.set(mode);
+  }
+
+  function toggleGitTreeDir(dirId: string) {
+    const current = git.collapsedDirs();
+    git.collapsedDirs.set({ ...current, [dirId]: !current[dirId] });
+  }
+
+  async function loadGitLog(reset = true, silent = false) {
+    const projectId = selectedProjectId();
+    if (!projectId || !selectedProjectReady()) return;
+    const skip = reset ? 0 : git.commits().length;
+    if (reset) {
+      if (!silent) git.commitsLoading.set(true);
+    } else {
+      if (git.commitsLoadingMore() || !git.commitsHasMore()) return;
+      git.commitsLoadingMore.set(true);
+    }
+    git.commitsError.set("");
+    try {
+      const res = await api.gitLog(projectId, GIT_LOG_PAGE_SIZE, skip);
+      if (selectedProjectId() !== projectId) return;
+      if (!res.isRepo) {
+        git.commits.set([]);
+        git.commitsHasMore.set(false);
+        return;
+      }
+      if (reset) {
+        git.commits.set(res.commits);
+      } else {
+        const seen = new Set(git.commits().map((c) => c.hash));
+        const merged = [...git.commits(), ...res.commits.filter((c) => !seen.has(c.hash))];
+        git.commits.set(merged);
+      }
+      git.commitsHasMore.set(res.hasMore);
+    } catch (e) {
+      if (selectedProjectId() !== projectId) return;
+      git.commitsError.set(errorMessage(e));
+    } finally {
+      if (reset) {
+        if (!silent) git.commitsLoading.set(false);
+      } else {
+        git.commitsLoadingMore.set(false);
+      }
+    }
+  }
+
+  async function openGitCommit(hash: string) {
+    const projectId = selectedProjectId();
+    if (!projectId || !hash.trim()) return;
+    git.selectedCommitHash.set(hash);
+    git.selectedPath.set(null);
+    git.diffCommitHash.set(null);
+    git.diff.set("");
+    git.diffError.set("");
+    git.commitDetailLoading.set(true);
+    git.commitDetailError.set("");
+    if (git.selectedCommit()?.commit.hash !== hash) {
+      git.selectedCommit.set(null);
+    }
+    try {
+      const detail = await api.gitCommitDetail(projectId, hash);
+      if (selectedProjectId() !== projectId || git.selectedCommitHash() !== hash) return;
+      git.selectedCommit.set(detail);
+    } catch (e) {
+      if (selectedProjectId() !== projectId || git.selectedCommitHash() !== hash) return;
+      git.selectedCommit.set(null);
+      git.commitDetailError.set(errorMessage(e));
+    } finally {
+      if (git.selectedCommitHash() === hash) git.commitDetailLoading.set(false);
+    }
+  }
+
+  function closeGitCommit() {
+    git.selectedCommitHash.set(null);
+    git.selectedCommit.set(null);
+    git.commitDetailLoading.set(false);
+    git.commitDetailError.set("");
+    if (git.diffCommitHash()) {
+      git.selectedPath.set(null);
+      git.diffCommitHash.set(null);
+      git.diff.set("");
+      git.diffError.set("");
+    }
+  }
+
   async function selectGitFile(path: string) {
     const projectId = selectedProjectId();
     if (!projectId) return;
+    git.diffCommitHash.set(null);
     git.selectedPath.set(path);
     git.diffLoading.set(true);
     git.diffError.set("");
     try {
       const res = await api.gitDiff(projectId, path);
-      if (git.selectedPath() !== path) return;
+      if (git.selectedPath() !== path || git.diffCommitHash() !== null) return;
       git.diff.set(res.diff);
     } catch (e) {
-      if (git.selectedPath() !== path) return;
+      if (git.selectedPath() !== path || git.diffCommitHash() !== null) return;
       git.diff.set("");
       git.diffError.set(errorMessage(e));
     } finally {
-      if (git.selectedPath() === path) git.diffLoading.set(false);
+      if (git.selectedPath() === path && git.diffCommitHash() === null) git.diffLoading.set(false);
     }
+  }
+
+  async function selectGitCommitFile(hash: string, path: string) {
+    const projectId = selectedProjectId();
+    if (!projectId || !hash.trim()) return;
+    git.diffCommitHash.set(hash);
+    git.selectedPath.set(path);
+    git.diffLoading.set(true);
+    git.diffError.set("");
+    try {
+      const res = await api.gitCommitDiff(projectId, hash, path || undefined);
+      if (git.selectedPath() !== path || git.diffCommitHash() !== hash) return;
+      git.diff.set(res.diff);
+    } catch (e) {
+      if (git.selectedPath() !== path || git.diffCommitHash() !== hash) return;
+      git.diff.set("");
+      git.diffError.set(errorMessage(e));
+    } finally {
+      if (git.selectedPath() === path && git.diffCommitHash() === hash) git.diffLoading.set(false);
+    }
+  }
+
+  function closeGitDiff() {
+    git.selectedPath.set(null);
+    git.diffCommitHash.set(null);
+    git.diff.set("");
+    git.diffError.set("");
+    git.diffLoading.set(false);
   }
 
   async function refreshBranches() {
@@ -1699,19 +1969,29 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (selectedProjectId() !== projectId) return;
       git.status.set(res);
       void refreshBranches();
-      if (res.isRepo && res.files.length > 0) {
-        const current = git.selectedPath();
-        const keep = current && res.files.some((f) => f.path === current) ? current : null;
-        if (keep !== current) {
-          git.selectedPath.set(keep);
-          git.diff.set("");
-          git.diffError.set("");
-        } else if (keep && !git.diff()) {
-          void selectGitFile(keep);
-        }
+      if (res.isRepo) {
+        void loadGitLog(true, silent);
       } else {
-        git.selectedPath.set(null);
-        git.diff.set("");
+        git.commits.set([]);
+        git.commitsHasMore.set(false);
+        git.selectedCommitHash.set(null);
+        git.selectedCommit.set(null);
+      }
+      if (!git.diffCommitHash()) {
+        if (res.isRepo && res.files.length > 0) {
+          const current = git.selectedPath();
+          const keep = current && res.files.some((f) => f.path === current) ? current : null;
+          if (keep !== current) {
+            git.selectedPath.set(keep);
+            git.diff.set("");
+            git.diffError.set("");
+          } else if (keep && !git.diff()) {
+            void selectGitFile(keep);
+          }
+        } else {
+          git.selectedPath.set(null);
+          git.diff.set("");
+        }
       }
     } catch (e) {
       if (selectedProjectId() !== projectId) return;
@@ -1732,13 +2012,15 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       const res = await action(projectId);
       if (selectedProjectId() !== projectId) return false;
       git.status.set(res.status);
-      const current = git.selectedPath();
-      if (current && res.status.isRepo && res.status.files.some((file) => file.path === current)) {
-        void selectGitFile(current);
-      } else {
-        git.selectedPath.set(null);
-        git.diff.set("");
-        git.diffError.set("");
+      if (!git.diffCommitHash()) {
+        const current = git.selectedPath();
+        if (current && res.status.isRepo && res.status.files.some((file) => file.path === current)) {
+          void selectGitFile(current);
+        } else {
+          git.selectedPath.set(null);
+          git.diff.set("");
+          git.diffError.set("");
+        }
       }
       void refreshFiles();
       return true;
@@ -1775,6 +2057,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       return res;
     });
     void refreshBranches();
+    void loadGitLog(true, true);
   }
 
   async function checkoutBranch(branch: string) {
@@ -1788,10 +2071,14 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
       git.selectedPath.set(null);
+      git.diffCommitHash.set(null);
       git.diff.set("");
       git.diffError.set("");
+      git.selectedCommitHash.set(null);
+      git.selectedCommit.set(null);
       showToast(`已切换到分支 ${branch}`, "success");
       void refreshBranches();
+      void loadGitLog(true, true);
       void refreshFiles();
     } catch (e) {
       const message = errorMessage(e);
@@ -1820,6 +2107,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       git.branchPickerOpen.set(false);
       showToast(`已创建并切换到分支 ${name}`, "success");
       void refreshBranches();
+      void loadGitLog(true, true);
       void refreshFiles();
     } catch (e) {
       const message = errorMessage(e);
@@ -1864,6 +2152,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       git.diffError.set("");
       showToast("已拉取远程更新", "success");
       void refreshBranches();
+      void loadGitLog(true, true);
       void refreshFiles();
     } catch (e) {
       const message = errorMessage(e);
@@ -1998,8 +2287,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         if (needGit) {
           await refreshGit(true);
           if (selectedProjectId() !== projectId) return;
-          const selectedPath = git.selectedPath();
-          if (selectedPath) void selectGitFile(selectedPath);
+          if (!git.diffCommitHash()) {
+            const selectedPath = git.selectedPath();
+            if (selectedPath) void selectGitFile(selectedPath);
+          }
         }
       }
 
@@ -2356,6 +2647,50 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
   const activeTerminal = computed(() => terminal.tabs().find((tab) => tab.id === terminal.activeId()) ?? null);
 
   // ---------- engine ----------
+  function setRetryState(next: ChatRetryState | null) {
+    if (!next) {
+      if (chat.retry() !== null) chat.retry.set(null);
+      return;
+    }
+    const prev = chat.retry();
+    const attempt = Number(next.attempt ?? 0);
+    const maxAttempts = Number(next.maxAttempts ?? 0);
+    const delayMs = Number(next.delayMs ?? 0);
+    const rawErrorMessage = String(next.errorMessage ?? "").trim();
+    const errorMessage = rawErrorMessage || (prev ? prev.errorMessage : "");
+    const sameAttempt =
+      prev !== null &&
+      prev.attempt === attempt &&
+      prev.maxAttempts === maxAttempts &&
+      prev.delayMs === delayMs &&
+      prev.errorMessage === errorMessage;
+    const startedAt =
+      typeof next.startedAt === "number" && next.startedAt > 0
+        ? next.startedAt
+        : sameAttempt && prev.startedAt
+          ? prev.startedAt
+          : Date.now();
+    const inFlight = Boolean(next.inFlight);
+    if (sameAttempt && prev.startedAt === startedAt && Boolean(prev.inFlight) === inFlight) {
+      return;
+    }
+    chat.retry.set({
+      attempt,
+      maxAttempts,
+      delayMs,
+      errorMessage,
+      startedAt,
+      inFlight,
+    });
+  }
+
+  function markRetryInFlight() {
+    const current = chat.retry();
+    if (current && !current.inFlight) {
+      chat.retry.set({ ...current, inFlight: true });
+    }
+  }
+
   function applyChatState(state: ChatState) {
     if (state.status) chat.status.set(state.status);
     chat.streaming.set(!!state.streaming);
@@ -2364,7 +2699,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (state.thinkingLevel) chat.thinkingLevel.set(state.thinkingLevel);
     if (state.sessionFile !== undefined && state.sessionFile !== null) chat.sessionFile.set(state.sessionFile);
     if (state.sessionId !== undefined && state.sessionId !== null) chat.sessionId.set(state.sessionId);
-    chat.retry.set(state.retry ?? null);
+    if (state.retry !== undefined) {
+      setRetryState(state.retry);
+    } else if (!state.streaming && state.status !== "streaming") {
+      setRetryState(null);
+    }
   }
 
   function normalizePathKey(path: string) {
@@ -2836,6 +3175,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         chat.sending.set(false);
         chat.stopping.set(false);
         chat.error.set("");
+        markRetryInFlight();
         break;
       }
       case "user_message": {
@@ -2866,18 +3206,22 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         chat.streaming.set(true);
         chat.sending.set(false);
         chat.stopping.set(false);
+        markRetryInFlight();
         ensureAssistantPlaceholder(String(ev.id || ""));
         break;
       }
       case "text_delta": {
+        setRetryState(null);
         appendDelta("text", String(ev.delta ?? ""));
         break;
       }
       case "thinking_delta": {
+        setRetryState(null);
         appendDelta("thinking", String(ev.delta ?? ""));
         break;
       }
       case "toolcall_start": {
+        setRetryState(null);
         const id = String(ev.id ?? "");
         const name = String(ev.name ?? "tool");
         if (id) {
@@ -2898,6 +3242,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "toolcall": {
+        setRetryState(null);
         const id = String(ev.id ?? "");
         const name = String(ev.name || pendingToolNames.get(id) || "tool");
         pendingToolNames.delete(id);
@@ -2915,6 +3260,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "tool_start": {
+        setRetryState(null);
         const id = String(ev.toolCallId ?? "");
         const name = String(ev.toolName ?? "tool");
         if (!id) break;
@@ -2928,10 +3274,12 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "tool_update": {
+        setRetryState(null);
         if (ev.preview) upsertTool(String(ev.toolCallId ?? ""), { result: String(ev.preview) });
         break;
       }
       case "tool_end": {
+        setRetryState(null);
         const id = String(ev.toolCallId ?? "");
         upsertTool(
           id,
@@ -2946,6 +3294,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "assistant_end": {
+        if (String(ev.stopReason ?? "") !== "error") setRetryState(null);
         const rawBlocks = Array.isArray(ev.blocks) ? (ev.blocks as MessageBlock[]) : [];
         const list = timeline();
         let index = ev.id ? list.findIndex((m) => m.id === String(ev.id)) : lastStreamingAssistantIndex(list);
@@ -3026,12 +3375,25 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         break;
       }
       case "retry": {
-        chat.retry.set({
+        setRetryState({
           attempt: Number(ev.attempt ?? 0),
           maxAttempts: Number(ev.maxAttempts ?? 0),
           delayMs: Number(ev.delayMs ?? 0),
           errorMessage: String(ev.errorMessage ?? ""),
+          startedAt: typeof ev.startedAt === "number" ? ev.startedAt : Date.now(),
+          inFlight: Boolean(ev.inFlight),
         });
+        break;
+      }
+      case "retry_end": {
+        setRetryState(null);
+        if (ev.success === false) {
+          blockQueue();
+          const finalError = String(ev.finalError ?? "").trim();
+          if (!chat.stopping() && finalError !== "Retry cancelled") {
+            pushNotice(`重试失败：${finalError || "未知错误"}`, "danger");
+          }
+        }
         break;
       }
       case "thinking_changed": {
@@ -3241,6 +3603,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
             ev.kind === "permission_request" ||
             ev.kind === "permission_resolved" ||
             ev.kind === "retry" ||
+            ev.kind === "retry_end" ||
             ev.kind === "stream_error" ||
             ev.kind === "notice" ||
             ev.kind === "thinking_changed" ||
@@ -4439,6 +4802,33 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     });
   }
 
+  async function toggleFavoriteModel(provider: string, modelId: string): Promise<void> {
+    const key = `${provider}/${modelId}`;
+    const prev = favoriteModels();
+    const exists = prev.includes(key);
+    const next = exists ? prev.filter((item) => item !== key) : [...prev, key];
+    favoriteModels.set(next);
+    const currentSettings = settings();
+    if (currentSettings) {
+      settings.set({
+        ...currentSettings,
+        settings: { ...currentSettings.settings, favoriteModels: next },
+      });
+    }
+    try {
+      await api.settingsUpdate({ favoriteModels: next });
+    } catch (e) {
+      favoriteModels.set(prev);
+      if (currentSettings) {
+        settings.set({
+          ...currentSettings,
+          settings: { ...currentSettings.settings, favoriteModels: prev },
+        });
+      }
+      showToast(`更新模型收藏失败：${errorMessage(e)}`, "danger");
+    }
+  }
+
   function toggleDrawer() {
     const next = !drawerOpen();
     drawerOpen.set(next);
@@ -4456,6 +4846,251 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (tab === "files" && !files.tree()[""]) void loadDir("");
     if (tab === "git" && !git.status()) void refreshGit();
     if (tab === "terminal") void ensureTerminal();
+  }
+
+  async function refreshEditors(options?: { silent?: boolean }): Promise<DetectedEditor[]> {
+    if (!api.detectEditors) {
+      editorsLoaded.set(true);
+      return editorsList();
+    }
+    editorsLoading.set(true);
+    editorsError.set("");
+    try {
+      const res = await api.detectEditors();
+      const list = Array.isArray(res?.editors) ? res.editors : [];
+      editorsList.set(list);
+      editorsLoaded.set(true);
+      if (!options?.silent) {
+        showToast(`已检测到 ${list.length} 个可用打开方式`, "info");
+      }
+      return list;
+    } catch (e) {
+      const msg = errorMessage(e);
+      editorsError.set(msg);
+      editorsLoaded.set(true);
+      if (!options?.silent) showToast(`检测编辑器失败：${msg}`, "danger");
+      return editorsList();
+    } finally {
+      editorsLoading.set(false);
+    }
+  }
+
+  async function setDefaultEditorId(editorId: string): Promise<void> {
+    const trimmed = editorId.trim();
+    const prev = defaultEditorIdSig();
+    defaultEditorIdSig.set(trimmed);
+    const currentSettings = settings();
+    if (currentSettings) {
+      settings.set({
+        ...currentSettings,
+        settings: { ...currentSettings.settings, defaultEditorId: trimmed },
+      });
+    }
+    try {
+      await api.settingsUpdate({ defaultEditorId: trimmed });
+      const found = editorsList().find((item) => item.id === trimmed);
+      showToast(found ? `默认编辑器已设为 ${found.name}` : "已更新默认编辑器", "success");
+    } catch (e) {
+      defaultEditorIdSig.set(prev);
+      if (currentSettings) {
+        settings.set({
+          ...currentSettings,
+          settings: { ...currentSettings.settings, defaultEditorId: prev },
+        });
+      }
+      showToast(`保存默认编辑器失败：${errorMessage(e)}`, "danger");
+    }
+  }
+
+  async function setEditorOpenMode(mode: EditorOpenMode): Promise<void> {
+    const normalized: EditorOpenMode = mode === "ask" ? "ask" : "default";
+    const prev = editorOpenModeSig();
+    editorOpenModeSig.set(normalized);
+    const currentSettings = settings();
+    if (currentSettings) {
+      settings.set({
+        ...currentSettings,
+        settings: { ...currentSettings.settings, editorOpenMode: normalized },
+      });
+    }
+    try {
+      await api.settingsUpdate({ editorOpenMode: normalized });
+      showToast(normalized === "ask" ? "已设为每次打开时选择编辑器" : "已设为使用默认编辑器直接打开", "success");
+    } catch (e) {
+      editorOpenModeSig.set(prev);
+      if (currentSettings) {
+        settings.set({
+          ...currentSettings,
+          settings: { ...currentSettings.settings, editorOpenMode: prev },
+        });
+      }
+      showToast(`保存打开方式失败：${errorMessage(e)}`, "danger");
+    }
+  }
+
+  function closeEditorPicker() {
+    editorPickerRequest.set(null);
+  }
+
+  function openFileInDrawer(relativePath: string) {
+    const clean = relativePath.replace(/^[\\/]+/, "").replace(/\\/g, "/");
+    if (!clean) return;
+    drawerOpen.set(true);
+    drawerTab.set("files");
+    if (!files.tree()[""]) void loadDir("");
+    void openFile(clean);
+  }
+
+  async function openTargetInEditor(
+    target: EditorOpenTarget,
+    options?: { editorId?: string; forceAsk?: boolean },
+  ): Promise<boolean> {
+    if (!target.path.trim()) {
+      showToast("缺少目标路径，无法打开", "danger");
+      return false;
+    }
+    if (!editorsLoaded()) {
+      await refreshEditors({ silent: true });
+    }
+    const explicitId = options?.editorId?.trim();
+    if (!explicitId && (options?.forceAsk || editorOpenModeSig() === "ask")) {
+      editorPickerRequest.set({
+        target,
+        canPreviewInDrawer: !!target.relativePath && target.kind !== "directory",
+      });
+      return false;
+    }
+    if (!api.openInEditor) {
+      showToast("当前环境不支持调用外部编辑器", "danger");
+      return false;
+    }
+    const chosenId = explicitId || preferredEditor()?.id || "system";
+    try {
+      const res = await api.openInEditor({
+        targetPath: target.path,
+        editorId: chosenId,
+        ...(target.line !== undefined ? { line: target.line } : {}),
+        ...(target.column !== undefined ? { column: target.column } : {}),
+      });
+      const label = target.label || target.path;
+      showToast(`已在 ${res.editorName} 中打开 ${label}`, "success");
+      return true;
+    } catch (e) {
+      showToast(`打开失败：${errorMessage(e)}`, "danger");
+      return false;
+    }
+  }
+
+  async function openFileLink(rawUrl: string): Promise<void> {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith("#")) return;
+    if (isExternalWebUrl(trimmed)) {
+      try {
+        const result = await openUrl(trimmed);
+        if (!result.opened) {
+          await copyText(trimmed, "未能唤起外部程序，已复制链接");
+        }
+      } catch {
+        await copyText(trimmed, "已复制链接");
+      }
+      return;
+    }
+    const projectRoot = selectedProject()?.path ?? "";
+    const parsed = parseFileLinkTarget(trimmed, projectRoot);
+    if (!parsed) {
+      showToast(`链接：${trimmed}`, "info");
+      return;
+    }
+    await openTargetInEditor({
+      path: parsed.absolutePath,
+      relativePath: parsed.relativePath,
+      line: parsed.line,
+      column: parsed.column,
+      label: parsed.displayName,
+      kind: "file",
+    });
+  }
+
+  let lightboxHostCount = 0;
+
+  function hasLightboxHost(): boolean {
+    return lightboxHostCount > 0;
+  }
+
+  function registerLightboxHost(): () => void {
+    lightboxHostCount += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      lightboxHostCount = Math.max(0, lightboxHostCount - 1);
+    };
+  }
+
+  function openImageLightbox(items: LightboxImageItem[], startIndex = 0) {
+    if (!items.length) return;
+    const clamped = Math.max(0, Math.min(items.length - 1, startIndex));
+    lightboxImages.set(items);
+    lightboxIndex.set(clamped);
+  }
+
+  function closeImageLightbox() {
+    lightboxImages.set([]);
+    lightboxIndex.set(0);
+  }
+
+  async function readLocalImage(rawPath: string): Promise<LocalImageData | null> {
+    const trimmed = rawPath.trim();
+    if (!trimmed || !api.readLocalImage) return null;
+    const projectRoot = selectedProject()?.path ?? "";
+    const key = `${projectRoot}\0${trimmed}`;
+    const cached = localImageCache.get(key);
+    if (cached) return cached;
+    try {
+      const data = await api.readLocalImage({
+        ...(projectRoot ? { projectRoot } : {}),
+        path: trimmed,
+      });
+      localImageCache.set(key, data);
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  async function openImageExternal(item: LightboxImageItem): Promise<void> {
+    if (item.path && api.openInEditor) {
+      try {
+        await api.openInEditor({ targetPath: item.path, editorId: "system" });
+        showToast(`已打开原图 ${item.name || ""}`.trim(), "success");
+        return;
+      } catch (e) {
+        showToast(`打开原图失败：${errorMessage(e)}`, "danger");
+        return;
+      }
+    }
+    if (item.src.startsWith("data:") && api.openImageData) {
+      try {
+        await api.openImageData({ dataUrl: item.src, name: item.name || item.alt });
+        showToast("已用系统查看器打开原图", "success");
+        return;
+      } catch (e) {
+        showToast(`打开原图失败：${errorMessage(e)}`, "danger");
+        return;
+      }
+    }
+    const externalUrl = item.rawSrc || item.src;
+    if (isExternalWebUrl(externalUrl)) {
+      try {
+        const res = await openUrl(externalUrl);
+        if (!res.opened) await copyText(externalUrl, "已复制图片链接");
+      } catch {
+        await copyText(externalUrl, "已复制图片链接");
+      }
+      return;
+    }
+    showToast("当前图片无法直接打开原图", "info");
   }
 
   function setTheme(next: ThemeId) {
@@ -4631,6 +5266,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     respondPermission,
     setModel,
     setThinking,
+    favoriteModels,
+    toggleFavoriteModel,
     thinkingLevels,
     catalogSyncing,
     catalogSyncedAt,
@@ -4647,6 +5284,13 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     git,
     refreshGit: () => void refreshGit(),
     selectGitFile: (path) => void selectGitFile(path),
+    selectGitCommitFile,
+    closeGitDiff,
+    setGitViewMode,
+    toggleGitTreeDir,
+    loadGitLog: (reset = true) => loadGitLog(reset),
+    openGitCommit,
+    closeGitCommit,
     stageFiles,
     unstageFiles,
     commitStaged,
@@ -4686,6 +5330,21 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     installUpdate,
     resetUpdate,
     updateUpdaterPrefs,
+    editors,
+    refreshEditors,
+    setDefaultEditorId,
+    setEditorOpenMode,
+    openTargetInEditor,
+    openFileLink,
+    openFileInDrawer,
+    closeEditorPicker,
+    lightbox,
+    hasLightboxHost,
+    registerLightboxHost,
+    openImageLightbox,
+    closeImageLightbox,
+    readLocalImage,
+    openImageExternal,
   };
   return wb;
 }

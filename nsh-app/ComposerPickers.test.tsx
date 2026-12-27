@@ -1,0 +1,130 @@
+import { expect, open, test } from "nsh/test";
+import type { ModelInfo } from "./ui/api";
+import { buildModelSections, modelFavoriteKey, shortModelName } from "./ui/ComposerPickers";
+import { buildTimelineEntries, type AssistantTurnEntry, type ProcessGroupSegment } from "./ui/timelineModel";
+
+const sampleModels: ModelInfo[] = [
+  { provider: "deepseek", id: "deepseek-v4", name: "DeepSeek V4", reasoning: true },
+  { provider: "openai", id: "gpt-5.4", name: "GPT-5.4", reasoning: true },
+  { provider: "anthropic", id: "claude-sonnet", name: "Claude Sonnet", reasoning: false },
+];
+
+test("buildModelSections 置顶已收藏模型并保持收藏顺序，支持搜索与仅看收藏", () => {
+  const favorites = [
+    modelFavoriteKey("anthropic", "claude-sonnet"),
+    modelFavoriteKey("openai", "gpt-5.4"),
+  ];
+
+  const all = buildModelSections(sampleModels, favorites, "", false);
+  expect(all.map((s) => s.title)).toEqual(["已收藏", "deepseek"]);
+  expect(all[0].items.map((m) => m.id)).toEqual(["claude-sonnet", "gpt-5.4"]);
+  expect(all[1].items.map((m) => m.id)).toEqual(["deepseek-v4"]);
+
+  const favOnly = buildModelSections(sampleModels, favorites, "", true);
+  expect(favOnly.map((s) => s.title)).toEqual(["已收藏"]);
+  expect(favOnly[0].items.map((m) => m.id)).toEqual(["claude-sonnet", "gpt-5.4"]);
+
+  const searched = buildModelSections(sampleModels, favorites, "openai 推理", false);
+  expect(searched.map((s) => s.title)).toEqual(["已收藏"]);
+  expect(searched[0].items.map((m) => m.id)).toEqual(["gpt-5.4"]);
+
+  expect(shortModelName("provider/very-long-model-name-that-exceeds-limit")).toBe(
+    "very-long-model-name-that…",
+  );
+});
+
+test("buildTimelineEntries 在流式思考末尾展示实时思考状态", () => {
+  const firstProcess = (entries: ReturnType<typeof buildTimelineEntries>): ProcessGroupSegment => {
+    const turn = entries[0] as AssistantTurnEntry;
+    return turn.segments[0] as ProcessGroupSegment;
+  };
+
+  const livePure = buildTimelineEntries([
+    {
+      id: "m1",
+      kind: "assistant",
+      streaming: true,
+      blocks: [{ type: "thinking", text: "分析中" }],
+    },
+  ]);
+  expect(firstProcess(livePure).summary).toBe("正在思考");
+
+  const donePure = buildTimelineEntries([
+    {
+      id: "m1",
+      kind: "assistant",
+      streaming: false,
+      blocks: [{ type: "thinking", text: "分析完成" }],
+    },
+  ]);
+  expect(firstProcess(donePure).summary).toBe("思考过程");
+
+  const liveMixed = buildTimelineEntries([
+    {
+      id: "m2",
+      kind: "assistant",
+      streaming: true,
+      blocks: [
+        { type: "thinking", text: "先查文件" },
+        { type: "tool", id: "t1", name: "read", summary: "README.md", done: true },
+        { type: "thinking", text: "继续分析" },
+      ],
+    },
+  ]);
+  expect(firstProcess(liveMixed).summary).toBe("已思考 · 读取文件 1 · 思考中…");
+
+  const doneMixed = buildTimelineEntries([
+    {
+      id: "m2",
+      kind: "assistant",
+      streaming: false,
+      blocks: [
+        { type: "thinking", text: "先查文件" },
+        { type: "tool", id: "t1", name: "read", summary: "README.md", done: true },
+        { type: "thinking", text: "继续分析" },
+      ],
+    },
+  ]);
+  expect(firstProcess(doneMixed).summary).toBe("已思考 · 读取文件 1");
+});
+
+test("输入框模型与思考强度改为普通下拉，支持搜索、收藏与切换", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1440,
+    height: 900,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("重构 PiDeck"));
+
+  // 1. 打开模型下拉，收藏 GPT-5.4，验证置顶「已收藏」分组
+  await app.press("label:切换模型");
+  await app.waitUntil(() => app.texts().includes("GPT-5.4"));
+  await app.press("label:收藏 GPT-5.4");
+  await app.waitUntil(() => app.texts().includes("已收藏"));
+  expect(app.texts()).toContain("已收藏");
+
+  // 2. 搜索过滤模型，再清空搜索
+  await app.type("label:搜索模型", "claude");
+  await app.waitUntil(() => !app.texts().includes("GPT-5.4"), { timeout: 2000 });
+  expect(app.texts()).toContain("Claude Sonnet");
+  await app.press("label:清空模型搜索");
+  await app.waitUntil(() => app.texts().includes("GPT-5.4"));
+
+  // 3. 切换「仅看收藏」筛选，只保留已收藏模型
+  await app.press("label:仅看收藏模型");
+  await app.waitUntil(() => !app.texts().includes("Claude Sonnet"), { timeout: 2000 });
+  expect(app.texts()).toContain("GPT-5.4");
+
+  // 4. 点选已收藏模型，下拉关闭并生效
+  await app.press("label:GPT-5.4");
+  await app.waitUntil(() => !app.texts().includes("已收藏"), { timeout: 2000 });
+  await app.waitUntil(() => app.texts().includes("GPT-5.4"));
+
+  // 5. 打开思考强度下拉并切换至高强度
+  await app.press("label:切换思考强度");
+  await app.waitUntil(() => app.texts().includes("不做显式推理"));
+  await app.press("label:高（high）");
+  await app.waitUntil(() => !app.texts().includes("不做显式推理"), { timeout: 2000 });
+  await app.waitUntil(() => app.texts().includes("high"));
+});

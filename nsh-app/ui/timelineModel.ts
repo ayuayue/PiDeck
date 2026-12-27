@@ -196,6 +196,10 @@ function summarizeProcessGroup(
     return parts.length > 0 ? `${parts.join(" · ")} · ${liveHint}` : liveHint;
   }
 
+  if (live && steps[steps.length - 1]?.kind === "thinking") {
+    return parts.length > 0 ? `${parts.join(" · ")} · 思考中…` : "正在思考";
+  }
+
   return parts.join(" · ");
 }
 

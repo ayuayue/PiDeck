@@ -4,7 +4,9 @@ import { e2eTest } from "./testing/e2e";
 // 这里按“用户旅程”拆分独立用例，覆盖核心工作台操作与界面反馈。
 
 e2eTest("导航、文件预览、抽屉与主题切换可完整操作", async (d) => {
-  await d.step("文件预览与返回文件树", async () => {
+  await d.step("默认显示上下文，切换文件预览与返回文件树", async () => {
+    await d.waitText("工作目录");
+    await d.openDrawerTab("文件");
     await d.waitText("README.md");
     await d.press("README.md");
     await d.waitIncludes("PiDeck NSH 重构夹具项目");

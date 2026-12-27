@@ -90,6 +90,8 @@ test("文件搜索出错可以按 Esc 关闭，Enter 不会误排队", async () 
 
 test("文件抽屉可直接拖到对话输入框", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows" });
+  await app.waitUntil(() => app.shows("文件"));
+  await app.press("文件");
   await app.waitUntil(() => app.shows("label:文件 README.md"));
   await app.drag("label:文件 README.md", "text:在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）");
   expect(app.shows("text:@README.md ")).toBe(true);
@@ -140,4 +142,11 @@ test("多行粘贴不触发提交，输入区限高且保留全部字符", async
   expect(app.texts("id:length")).toContain(String(text.length));
   expect(app.texts("id:count")).toContain("0");
   expect(app.layout("label:停止生成")!.y < 420).toBe(true);
+});
+
+test("输入框渲染自定义打字机平滑光标与拖影层", async () => {
+  const app = await preview();
+  await app.type(input, "Hello 打字机");
+  expect(app.layout("id:composer-caret")).not.toBeNull();
+  expect(app.layout("id:composer-caret-trail")).not.toBeNull();
 });

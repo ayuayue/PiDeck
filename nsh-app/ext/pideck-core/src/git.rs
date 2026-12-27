@@ -530,6 +530,289 @@ pub fn discard(root: &Path, paths: &[String]) -> Result<Value, String> {
     Ok(json!({ "ok": true, "status": status(root)? }))
 }
 
+fn validate_commit_hash(hash: &str) -> Result<&str, String> {
+    let trimmed = hash.trim();
+    if trimmed.len() < 4 || trimmed.len() > 40 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("无效的提交哈希：{trimmed}"));
+    }
+    Ok(trimmed)
+}
+
+fn parse_refs(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn parse_shortstat(raw: &str) -> (u32, u32, u32) {
+    let mut files = 0u32;
+    let mut insertions = 0u32;
+    let mut deletions = 0u32;
+    for part in raw.split(',') {
+        let part = part.trim();
+        let count = part
+            .split_whitespace()
+            .next()
+            .and_then(|num| num.parse::<u32>().ok())
+            .unwrap_or(0);
+        if part.contains("file") {
+            files = count;
+        } else if part.contains("insertion") {
+            insertions = count;
+        } else if part.contains("deletion") {
+            deletions = count;
+        }
+    }
+    (files, insertions, deletions)
+}
+
+fn parse_commit_meta(raw: &str) -> Option<Value> {
+    let fields: Vec<&str> = raw.split('\x1f').collect();
+    if fields.len() < 8 {
+        return None;
+    }
+    let hash = fields[0].trim();
+    if hash.is_empty() {
+        return None;
+    }
+    let short_hash = fields[1].trim();
+    let author_name = fields[2].trim();
+    let author_email = fields[3].trim();
+    let unix_sec = fields[4].trim().parse::<i64>().unwrap_or(0);
+    let refs = parse_refs(fields[5]);
+    let parents: Vec<String> = fields[6]
+        .split_whitespace()
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let subject = fields[7].trim();
+    let body = fields.get(8).map(|b| b.trim()).unwrap_or("");
+    Some(json!({
+        "hash": hash,
+        "shortHash": short_hash,
+        "authorName": author_name,
+        "authorEmail": author_email,
+        "committedAt": unix_sec.saturating_mul(1000),
+        "refs": refs,
+        "parents": parents,
+        "subject": subject,
+        "body": body,
+        "filesChanged": 0u32,
+        "insertions": 0u32,
+        "deletions": 0u32,
+    }))
+}
+
+/// 读取当前分支的提交历史（分页），包含提交时间、作者、分支/标签引用、正文与变更统计。
+pub fn log(root: &Path, limit: usize, skip: usize) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let inside = git_command(root, &["rev-parse", "--is-inside-work-tree"])?;
+    if !inside.status.success() {
+        return Ok(json!({ "isRepo": false, "commits": [], "hasMore": false }));
+    }
+    let head = git_command(root, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    if !head.status.success() {
+        return Ok(json!({ "isRepo": true, "commits": [], "hasMore": false }));
+    }
+    let page_size = limit.clamp(1, 100);
+    let fetch_count = (page_size + 1).to_string();
+    let skip_arg = format!("--skip={skip}");
+    let output = run_or_error(
+        root,
+        &[
+            "log",
+            "--no-color",
+            "-n",
+            &fetch_count,
+            &skip_arg,
+            "--shortstat",
+            "--format=%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%P%x1f%s%x1f%b%x1d",
+        ],
+        "读取提交历史",
+    )?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut commits: Vec<Value> = Vec::new();
+    for record in text.split('\x1e') {
+        if record.trim().is_empty() {
+            continue;
+        }
+        let (meta_part, stat_part) = match record.split_once('\x1d') {
+            Some(parts) => parts,
+            None => (record, ""),
+        };
+        let Some(mut commit) = parse_commit_meta(meta_part) else {
+            continue;
+        };
+        if let Some(stat_line) = stat_part.lines().find(|line| line.contains("file")) {
+            let (files, insertions, deletions) = parse_shortstat(stat_line);
+            commit["filesChanged"] = json!(files);
+            commit["insertions"] = json!(insertions);
+            commit["deletions"] = json!(deletions);
+        }
+        commits.push(commit);
+    }
+    let has_more = commits.len() > page_size;
+    commits.truncate(page_size);
+    Ok(json!({
+        "isRepo": true,
+        "commits": commits,
+        "hasMore": has_more,
+    }))
+}
+
+/// 读取单条提交的完整信息与更改文件列表（含增删行数与重命名旧路径）。
+pub fn commit_detail(root: &Path, hash: &str) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let hash = validate_commit_hash(hash)?;
+    let meta_out = run_or_error(
+        root,
+        &[
+            "show",
+            "-s",
+            "--no-color",
+            "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%P%x1f%s%x1f%b",
+            hash,
+        ],
+        "读取提交详情",
+    )?;
+    let meta_text = String::from_utf8_lossy(&meta_out.stdout);
+    let mut commit = parse_commit_meta(&meta_text).ok_or_else(|| format!("找不到提交：{hash}"))?;
+
+    let ns_out = run_or_error(
+        root,
+        &["show", "--first-parent", "--no-color", "--format=", "--name-status", "-M", "-z", hash],
+        "读取提交文件列表",
+    )?;
+    let num_out = run_or_error(
+        root,
+        &["show", "--first-parent", "--no-color", "--format=", "--numstat", "-M", "-z", hash],
+        "读取提交统计",
+    )?;
+
+    let mut stats_map: std::collections::HashMap<String, (u32, u32, bool)> = std::collections::HashMap::new();
+    let num_text = String::from_utf8_lossy(&num_out.stdout);
+    let num_tokens: Vec<&str> = num_text.split('\0').collect();
+    let mut ni = 0usize;
+    while ni < num_tokens.len() {
+        let token = num_tokens[ni].trim_start_matches(['\r', '\n']);
+        if token.is_empty() {
+            ni += 1;
+            continue;
+        }
+        let mut parts = token.splitn(3, '\t');
+        let Some(ins_str) = parts.next() else {
+            ni += 1;
+            continue;
+        };
+        let Some(del_str) = parts.next() else {
+            ni += 1;
+            continue;
+        };
+        let path_part = parts.next().unwrap_or("");
+        let binary = ins_str.trim() == "-" || del_str.trim() == "-";
+        let ins = ins_str.trim().parse::<u32>().unwrap_or(0);
+        let del = del_str.trim().parse::<u32>().unwrap_or(0);
+        if path_part.is_empty() {
+            // `-z` 模式下重命名/复制格式：`ins\tdel\t\0old_path\0new_path\0`
+            if ni + 2 < num_tokens.len() {
+                let new_path = num_tokens[ni + 2].to_owned();
+                stats_map.insert(new_path, (ins, del, binary));
+                ni += 3;
+            } else {
+                ni += 1;
+            }
+        } else {
+            stats_map.insert(path_part.to_owned(), (ins, del, binary));
+            ni += 1;
+        }
+    }
+
+    let mut files: Vec<Value> = Vec::new();
+    let mut total_ins = 0u32;
+    let mut total_del = 0u32;
+    let ns_text = String::from_utf8_lossy(&ns_out.stdout);
+    let ns_tokens: Vec<&str> = ns_text.split('\0').collect();
+    let mut i = 0usize;
+    while i < ns_tokens.len() {
+        let code = ns_tokens[i].trim_start_matches(['\r', '\n']).trim();
+        if code.is_empty() {
+            i += 1;
+            continue;
+        }
+        let status_ch = code.chars().next().unwrap_or('M');
+        if (status_ch == 'R' || status_ch == 'C') && i + 2 < ns_tokens.len() {
+            let old_path = ns_tokens[i + 1];
+            let new_path = ns_tokens[i + 2];
+            let (ins, del, binary) = stats_map.get(new_path).copied().unwrap_or((0, 0, false));
+            total_ins = total_ins.saturating_add(ins);
+            total_del = total_del.saturating_add(del);
+            files.push(json!({
+                "path": new_path,
+                "oldPath": old_path,
+                "status": status_ch.to_string(),
+                "insertions": ins,
+                "deletions": del,
+                "binary": binary,
+            }));
+            i += 3;
+        } else if i + 1 < ns_tokens.len() {
+            let path = ns_tokens[i + 1];
+            let (ins, del, binary) = stats_map.get(path).copied().unwrap_or((0, 0, false));
+            total_ins = total_ins.saturating_add(ins);
+            total_del = total_del.saturating_add(del);
+            files.push(json!({
+                "path": path,
+                "status": status_ch.to_string(),
+                "insertions": ins,
+                "deletions": del,
+                "binary": binary,
+            }));
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+
+    commit["filesChanged"] = json!(files.len() as u32);
+    commit["insertions"] = json!(total_ins);
+    commit["deletions"] = json!(total_del);
+    Ok(json!({
+        "commit": commit,
+        "files": files,
+    }))
+}
+
+/// 读取某次提交（可选单文件）的 unified diff。
+pub fn commit_diff(root: &Path, hash: &str, rel: Option<&str>) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let hash = validate_commit_hash(hash)?;
+    let mut args: Vec<&str> = vec!["show", "--first-parent", "--no-color", "--no-ext-diff", "--format=", hash];
+    if let Some(path) = rel {
+        args.push("--");
+        args.push(path);
+    }
+    let output = run_or_error(root, &args, "读取提交 diff")?;
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let chars = text.chars().count();
+    let truncated = chars > MAX_DIFF_CHARS;
+    let diff = if truncated {
+        let mut s: String = text.chars().take(MAX_DIFF_CHARS).collect();
+        s.push_str("\n… diff 过长，已截断");
+        s
+    } else {
+        text
+    };
+    Ok(json!({ "diff": diff, "truncated": truncated }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,5 +977,75 @@ mod tests {
         assert_eq!(peer_pulled["status"]["behind"], 0);
         assert_eq!(std::fs::read_to_string(peer.join("a.txt")).unwrap().replace("\r\n", "\n"), "v2\n");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn lists_commit_history_and_reads_commit_detail_and_diff() {
+        let dir = std::env::temp_dir().join(format!("pideck-git-log-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        if git_command(&dir, &["init"]).is_err() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        git_command(&dir, &["config", "user.email", "test@example.com"]).unwrap();
+        git_command(&dir, &["config", "user.name", "PiDeck Test"]).unwrap();
+
+        // 无提交的空仓库返回空列表
+        let empty = log(&dir, 20, 0).unwrap();
+        assert_eq!(empty["isRepo"], true);
+        assert_eq!(empty["commits"].as_array().unwrap().len(), 0);
+        assert_eq!(empty["hasMore"], false);
+
+        // 第一次提交：包含嵌套目录文件
+        std::fs::create_dir_all(dir.join("src").join("ui")).unwrap();
+        std::fs::write(dir.join("src").join("ui").join("panel.ts"), "export const v = 1;\n").unwrap();
+        std::fs::write(dir.join("README.md"), "# Demo\n").unwrap();
+        stage(&dir, &["src/ui/panel.ts".into(), "README.md".into()]).unwrap();
+        commit(&dir, "feat: 初始化仓库").unwrap();
+
+        // 第二次提交：修改 + 新增 + 多行提交说明
+        std::fs::write(dir.join("src").join("ui").join("panel.ts"), "export const v = 2;\nexport const mode = 'tree';\n").unwrap();
+        std::fs::write(dir.join("src").join("ui").join("history.ts"), "export const history = [];\n").unwrap();
+        stage(&dir, &["src/ui/panel.ts".into(), "src/ui/history.ts".into()]).unwrap();
+        git_command(&dir, &["commit", "-m", "feat: 添加提交历史", "-m", "支持悬停摘要与点击查看文件"]).unwrap();
+
+        // 分页读取：limit=1 应返回最新提交且 hasMore=true
+        let page1 = log(&dir, 1, 0).unwrap();
+        assert_eq!(page1["hasMore"], true);
+        let first = &page1["commits"][0];
+        assert_eq!(first["subject"], "feat: 添加提交历史");
+        assert_eq!(first["body"], "支持悬停摘要与点击查看文件");
+        assert_eq!(first["authorName"], "PiDeck Test");
+        assert_eq!(first["filesChanged"], 2);
+        assert!(first["insertions"].as_u64().unwrap() >= 3);
+        assert!(first["committedAt"].as_i64().unwrap() > 0);
+
+        let page2 = log(&dir, 1, 1).unwrap();
+        assert_eq!(page2["hasMore"], false);
+        assert_eq!(page2["commits"][0]["subject"], "feat: 初始化仓库");
+
+        // 提交详情与单文件 diff
+        let latest_hash = first["hash"].as_str().unwrap();
+        let detail = commit_detail(&dir, latest_hash).unwrap();
+        let files = detail["files"].as_array().unwrap();
+        assert_eq!(files.len(), 2);
+        let panel_file = files.iter().find(|f| f["path"] == "src/ui/panel.ts").unwrap();
+        assert_eq!(panel_file["status"], "M");
+        assert_eq!(panel_file["insertions"], 2);
+        assert_eq!(panel_file["deletions"], 1);
+        let history_file = files.iter().find(|f| f["path"] == "src/ui/history.ts").unwrap();
+        assert_eq!(history_file["status"], "A");
+
+        let file_diff = commit_diff(&dir, latest_hash, Some("src/ui/panel.ts")).unwrap();
+        let diff_str = file_diff["diff"].as_str().unwrap();
+        assert!(diff_str.contains("diff --git a/src/ui/panel.ts b/src/ui/panel.ts"));
+        assert!(diff_str.contains("+export const mode = 'tree';"));
+
+        // 非法哈希拒绝防注入
+        assert!(commit_detail(&dir, "--stat").is_err());
+        assert!(commit_diff(&dir, "bad!", None).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

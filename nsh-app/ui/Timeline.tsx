@@ -1,10 +1,17 @@
-import { cleanup, computed, effect, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
-import { TextView } from "nsh/base";
+import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
+import { TextView, type TextViewImage, type TextViewImageContext } from "nsh/base";
 import { ChatImages } from "./ImageStrip";
+import {
+  extractMarkdownImages,
+  isLocalImageSrc,
+  linkifyLocalFilePaths,
+  type MarkdownImageRef,
+} from "./fileLinks";
 import { Icon } from "./icon";
 import {
   ArrowDown,
   Bot,
+  ChevronDown,
   ChevronRight,
   CircleAlert,
   Copy,
@@ -24,7 +31,7 @@ import {
   Wrench,
   X,
 } from "nsh-icon-lucide";
-import type { ChatImage, TextBlock, ToolBlock } from "./api";
+import type { ChatImage, ChatRetryState, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, TYPE } from "./theme";
 import {
@@ -47,7 +54,7 @@ import {
   type ToolCategory,
   type TurnAnchor,
 } from "./timelineModel";
-import type { HistoryGap, UiMessage, Workbench } from "./workbench";
+import type { HistoryGap, LightboxImageItem, UiMessage, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
 const TOOL_CATEGORY_ICON: Record<ToolCategory, any> = {
@@ -90,6 +97,10 @@ const toolResultLabels = {
   copy: "复制工具结果", copied: "已复制工具结果",
 };
 
+function normalizeThoughtText(raw: string): string {
+  return raw.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onInspect?: () => void }) {
   const p = props.p;
   const block = props.block;
@@ -105,7 +116,16 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const statusColor = () => (failed() ? p.danger : running() ? p.info : p.graphite);
 
   return (
-    <View style={{ gap: 0 }}>
+    <View
+      style={{
+        borderRadius: 8,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: failed() ? p.danger : expanded() ? p.hairlineStrong : p.hairline,
+        backgroundColor: failed() ? p.dangerBg : p.canvasRaised,
+        overflow: "hidden",
+      }}
+    >
       <View
         role="button"
         accessible
@@ -117,27 +137,25 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           if (next) props.onInspect?.();
         }}
         style={{
-          minHeight: 28,
+          minHeight: 30,
           flexDirection: "row",
           alignItems: "center",
           gap: 7,
-          paddingLeft: 4,
-          paddingRight: 8,
-          paddingVertical: 3,
-          marginLeft: -4,
-          borderRadius: 7,
-          borderCurve: "continuous",
+          paddingHorizontal: 9,
+          paddingVertical: 5,
           ...EASE_OUT,
         }}
-        hoverStyle={{ backgroundColor: p.ashHover }}
+        hoverStyle={{ backgroundColor: failed() ? p.dangerBg : p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
-        <Icon icon={meta().icon} size={13} style={{ color: statusColor(), flexShrink: 0 }} />
+        <View style={{ width: 15, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Icon icon={meta().icon} size={13} style={{ color: statusColor() }} />
+        </View>
         <Text
           style={{
-            fontSize: 12.5,
-            lineHeight: 17,
-            fontWeight: 500,
+            fontSize: 12,
+            lineHeight: 16,
+            fontWeight: 600,
             letterSpacing: -0.1,
             color: failed() ? p.danger : p.charcoal,
             fontFamily: FONT_SANS,
@@ -146,42 +164,53 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         >
           {meta().label}
         </Text>
-        <Text
-          style={{
-            flex: 1,
-            fontSize: 12,
-            lineHeight: 17,
-            color: failed() ? p.danger : p.graphite,
-            fontFamily: FONT_SANS,
-            numberOfLines: 1,
-          }}
-        >
-          {block().summary ?? ""}
-        </Text>
+        <If when={!!(block().summary ?? "").trim()}>
+          <Text
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: 11.5,
+              lineHeight: 16,
+              color: failed() ? p.danger : p.graphite,
+              fontFamily: FONT_MONO,
+              numberOfLines: 1,
+            }}
+          >
+            {block().summary ?? ""}
+          </Text>
+        </If>
+        <If when={!(block().summary ?? "").trim()}>
+          <View style={{ flex: 1 }} />
+        </If>
         <If when={running()}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
-            <Spinner p={p} color={p.info} size={11} />
-            <Text style={{ fontSize: 11, lineHeight: 14, color: p.info }}>运行中</Text>
+            <Spinner p={p} color={p.info} size={10.5} />
+            <Text style={{ fontSize: 11, lineHeight: 14, color: p.info, fontFamily: FONT_SANS }}>运行中</Text>
           </View>
         </If>
         <If when={done() && failed()}>
-          <Text style={{ fontSize: 11, lineHeight: 14, color: p.danger, flexShrink: 0 }}>失败</Text>
+          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.danger, flexShrink: 0 }}>失败</Text>
         </If>
         <If when={done() && (block().durationMs ?? 0) > 0}>
-          <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
+          <Text
+            style={{
+              fontSize: 11,
+              lineHeight: 14,
+              color: p.mist,
+              fontFamily: FONT_SANS,
+              fontVariant: ["tabular-nums"],
+              flexShrink: 0,
+            }}
+          >
             {formatDuration(block().durationMs ?? 0)}
           </Text>
         </If>
         <Icon
-          icon={ChevronRight}
+          icon={expanded() ? ChevronDown : ChevronRight}
           size={11.5}
           style={{
             color: p.mist,
             flexShrink: 0,
-            transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
-            transitionProperty: "transform",
-            transitionDuration: 160,
-            transitionTimingFunction: "ease-out",
           }}
         />
       </View>
@@ -190,19 +219,18 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         {() => (
           <View
             style={{
-              marginLeft: 20,
-              marginTop: 2,
-              marginBottom: 6,
-              paddingLeft: 10,
-              borderLeftWidth: 2,
-              borderLeftColor: failed() ? p.danger : p.hairlineStrong,
-              gap: 6,
+              borderTopWidth: 1,
+              borderTopColor: failed() ? p.danger : p.hairline,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              backgroundColor: p.paper,
+              gap: 8,
             }}
           >
             <If when={safeStringify(block().args).trim().length > 2}>
               {() => (
                 <View style={{ gap: 3 }}>
-                  <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                  <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
                     参数
                   </Text>
                   <View style={{ backgroundColor: p.ash, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6 }}>
@@ -222,7 +250,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
             </If>
             <View style={{ gap: 3 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
+                <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
                   结果
                 </Text>
                 <If when={lines().length > 12}>
@@ -252,7 +280,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
               </View>
               <View
                 style={{
-                  backgroundColor: p.paper,
+                  backgroundColor: p.canvasRaised,
                   borderWidth: 1,
                   borderColor: p.hairline,
                   borderRadius: 6,
@@ -295,7 +323,17 @@ function ProcessGroupView(props: {
     hasFailure() ? p.danger : pureThinking() ? p.thinking : seg().live ? p.inkStrong : p.slate;
 
   return (
-    <View style={{ gap: 2 }}>
+    <View
+      style={{
+        alignSelf: pureThinking() && !open() ? "flex-start" : "stretch",
+        borderRadius: 10,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: hasFailure() ? p.danger : open() ? p.hairlineStrong : p.hairline,
+        backgroundColor: open() ? p.canvasRaised : p.paper,
+        overflow: "hidden",
+      }}
+    >
       <View
         role="button"
         accessible
@@ -303,35 +341,31 @@ function ProcessGroupView(props: {
         accessibilityState={{ expanded: open() }}
         onPress={() => override.set(!open())}
         style={{
-          alignSelf: pureThinking() && !open() ? "flex-start" : "stretch",
-          minHeight: 30,
+          minHeight: 32,
           flexDirection: "row",
           alignItems: "center",
           gap: 7,
           paddingHorizontal: 10,
-          paddingVertical: 5,
-          borderRadius: 9,
-          borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: open() ? p.hairline : p.hairline,
-          backgroundColor: open() ? p.ash : p.paper,
+          paddingVertical: 6,
           ...EASE_OUT,
         }}
-        hoverStyle={{ backgroundColor: pureThinking() ? p.thinkingBg : p.ashHover, borderColor: p.hairlineStrong }}
+        hoverStyle={{ backgroundColor: pureThinking() ? p.thinkingBg : p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
-        <If
-          when={seg().live}
-          else={
-            <Icon
-              icon={hasFailure() ? CircleAlert : pureThinking() ? Lightbulb : Layers}
-              size={13}
-              style={{ color: hasFailure() ? p.danger : pureThinking() ? p.thinking : p.graphite, flexShrink: 0 }}
-            />
-          }
-        >
-          {() => <Spinner p={p} color={pureThinking() ? p.thinking : p.info} size={11.5} />}
-        </If>
+        <View style={{ width: 15, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <If
+            when={seg().live}
+            else={
+              <Icon
+                icon={hasFailure() ? CircleAlert : pureThinking() ? Lightbulb : Layers}
+                size={13}
+                style={{ color: hasFailure() ? p.danger : pureThinking() ? p.thinking : p.graphite }}
+              />
+            }
+          >
+            {() => <Spinner p={p} color={pureThinking() ? p.thinking : p.info} size={11.5} />}
+          </If>
+        </View>
 
         <Text
           style={{
@@ -381,15 +415,11 @@ function ProcessGroupView(props: {
         </If>
 
         <Icon
-          icon={ChevronRight}
+          icon={open() ? ChevronDown : ChevronRight}
           size={12}
           style={{
             color: pureThinking() ? p.thinking : p.mist,
             flexShrink: 0,
-            transform: open() ? "rotate(90deg)" : "rotate(0deg)",
-            transitionProperty: "transform",
-            transitionDuration: 160,
-            transitionTimingFunction: "ease-out",
           }}
         />
       </View>
@@ -398,14 +428,12 @@ function ProcessGroupView(props: {
         {() => (
           <View
             style={{
-              marginLeft: 13,
-              marginTop: 2,
-              marginBottom: 4,
-              paddingLeft: 12,
-              paddingVertical: 2,
-              borderLeftWidth: 1.5,
-              borderLeftColor: pureThinking() ? p.accentBorder : p.hairlineStrong,
-              gap: 6,
+              borderTopWidth: 1,
+              borderTopColor: p.hairline,
+              backgroundColor: p.paper,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              gap: 7,
             }}
           >
             <Each of={seg().steps} key={(step) => step.key}>
@@ -422,25 +450,40 @@ function ProcessGroupView(props: {
                   }
                 >
                   {() => {
-                    const thought = () => (step() as Extract<ProcessStep, { kind: "thinking" }>).block.text;
+                    const thought = () => normalizeThoughtText((step() as Extract<ProcessStep, { kind: "thinking" }>).block.text);
+                    const showThought = () => thought().length > 0 || (seg().live && seg().steps.length === 1);
                     return (
-                      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, paddingVertical: 1 }}>
-                        <If when={!pureThinking()}>
-                          <Icon icon={Lightbulb} size={12} style={{ color: p.thinking, marginTop: 4, flexShrink: 0 }} />
-                        </If>
-                        <Text
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            fontSize: 12.5,
-                            lineHeight: 20,
-                            color: p.slate,
-                            fontFamily: FONT_SANS,
-                          }}
-                        >
-                          {thought()}
-                        </Text>
-                      </View>
+                      <If when={showThought()}>
+                        {() => (
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "flex-start",
+                              gap: 8,
+                              paddingHorizontal: 2,
+                              paddingVertical: 1,
+                            }}
+                          >
+                            <If when={!pureThinking()}>
+                              <View style={{ width: 15, alignItems: "center", paddingTop: 3.5, flexShrink: 0 }}>
+                                <Icon icon={Lightbulb} size={12} style={{ color: p.thinking }} />
+                              </View>
+                            </If>
+                            <Text
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                fontSize: 12.5,
+                                lineHeight: 19,
+                                color: p.slate,
+                                fontFamily: FONT_SANS,
+                              }}
+                            >
+                              {thought() || "正在整理思路…"}
+                            </Text>
+                          </View>
+                        )}
+                      </If>
                     );
                   }}
                 </If>
@@ -503,15 +546,149 @@ function textViewStyles(p: Palette) {
   };
 }
 
+function MarkdownImageNode(props: {
+  wb: Workbench;
+  p: Palette;
+  image: TextViewImage;
+  context: TextViewImageContext;
+  onOpen: (image: TextViewImage) => void;
+}) {
+  const { wb, p, image, context } = props;
+  const local = isLocalImageSrc(image.src);
+  const resolvedSrc = signal(local ? "" : image.src);
+  const loading = signal(local);
+  const failed = signal(false);
+
+  if (local) {
+    void wb.readLocalImage(image.src).then((data) => {
+      loading.set(false);
+      if (data?.dataUrl) {
+        resolvedSrc.set(data.dataUrl);
+      } else {
+        failed.set(true);
+      }
+    });
+  }
+
+  const label = image.alt || image.title || image.src;
+  const width = typeof image.width === "number" && image.width > 0 ? Math.min(image.width, 520) : 340;
+  const height = typeof image.height === "number" && image.height > 0 ? Math.min(image.height, 320) : 210;
+
+  return (
+    <If
+      when={!failed()}
+      else={
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel={`打开图片文件 ${label}`}
+          tooltip={tip(p, `无法直接预览，点击打开 ${image.src}`)}
+          onPress={() => {
+            if (context.link?.url) {
+              void wb.openFileLink(context.link.url);
+            } else {
+              void wb.openFileLink(image.src);
+            }
+          }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            alignSelf: "flex-start",
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 8,
+            backgroundColor: p.ash,
+            borderWidth: 1,
+            borderColor: p.hairline,
+            ...EASE_OUT,
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
+        >
+          <Icon icon={FileText} size={13} style={{ color: p.graphite }} />
+          <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_MONO }}>
+            {label}
+          </Text>
+        </View>
+      }
+    >
+      <If
+        when={!loading() && !!resolvedSrc()}
+        else={
+          <View
+            style={{
+              width: 220,
+              height: 84,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: p.hairline,
+              backgroundColor: p.ash,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>正在加载图片…</Text>
+          </View>
+        }
+      >
+        <View
+          role={context.link ? undefined : "button"}
+          focusable={!context.link}
+          accessible
+          accessibilityLabel={`预览图片 ${label}`}
+          tooltip={tip(p, context.link ? context.link.url : "点击查看大图")}
+          onPress={
+            context.link
+              ? undefined
+              : () => {
+                  props.onOpen(image);
+                }
+          }
+          style={{
+            alignSelf: "flex-start",
+            borderRadius: 8,
+            overflow: "hidden",
+            borderWidth: 1,
+            borderColor: p.hairline,
+            backgroundColor: p.ash,
+            ...EASE_OUT,
+          }}
+          hoverStyle={{ borderColor: p.hairlineBold }}
+        >
+          <Image
+            src={resolvedSrc()}
+            style={{
+              width,
+              height,
+              maxWidth: "100%",
+              objectFit: "contain",
+            }}
+          />
+        </View>
+      </If>
+    </If>
+  );
+}
+
+function turnHasRunningTool(turn: AssistantTurnEntry): boolean {
+  return turn.segments.some((seg) => seg.kind === "process-group" && seg.runningTool !== null);
+}
+
 function AssistantTurnView(props: {
   wb: Workbench;
   p: Palette;
   turn: () => AssistantTurnEntry;
+  isLast?: () => boolean;
   activeMatch?: boolean;
 }) {
   const p = props.p;
   const turn = props.turn;
   const streaming = () => turn().streaming;
+  const turnInProgress = () =>
+    streaming() ||
+    turnHasRunningTool(turn()) ||
+    (!!props.isLast?.() && (props.wb.chat.streaming() || !!props.wb.chat.retry()));
   const session = () => props.wb.selectedSession();
   const canFork = () => {
     const current = session();
@@ -530,6 +707,73 @@ function AssistantTurnView(props: {
   const forkDisabled = () =>
     !!props.wb.sessionAction() || props.wb.chat.streaming() || props.wb.chat.preparing();
   const awaitingFirstContent = () => streaming() && !turn().hasVisibleBlocks;
+
+  const openMarkdownImage = async (clicked: TextViewImage, rawMarkdown: string) => {
+    const refs: MarkdownImageRef[] = extractMarkdownImages(rawMarkdown);
+    const list: MarkdownImageRef[] =
+      refs.length > 0
+        ? refs
+        : [{ src: clicked.src, alt: clicked.alt ?? "", title: clicked.title }];
+
+    const resolved: LightboxImageItem[] = [];
+    let matchIndex = -1;
+
+    for (let i = 0; i < list.length; i++) {
+      const ref = list[i];
+      const isMatch = ref.src === clicked.src;
+      if (isLocalImageSrc(ref.src)) {
+        const data = await props.wb.readLocalImage(ref.src);
+        if (data?.dataUrl) {
+          if (isMatch && matchIndex < 0) matchIndex = resolved.length;
+          resolved.push({
+            src: data.dataUrl,
+            rawSrc: ref.src,
+            path: data.path,
+            name: ref.title || ref.alt || data.name,
+            alt: ref.alt,
+          });
+        }
+      } else {
+        if (isMatch && matchIndex < 0) matchIndex = resolved.length;
+        resolved.push({
+          src: ref.src,
+          rawSrc: ref.src,
+          name: ref.title || ref.alt || undefined,
+          alt: ref.alt,
+        });
+      }
+    }
+
+    if (resolved.length === 0) {
+      if (isLocalImageSrc(clicked.src)) {
+        const data = await props.wb.readLocalImage(clicked.src);
+        if (data?.dataUrl) {
+          props.wb.openImageLightbox(
+            [
+              {
+                src: data.dataUrl,
+                rawSrc: clicked.src,
+                path: data.path,
+                name: clicked.title || clicked.alt || data.name,
+                alt: clicked.alt,
+              },
+            ],
+            0,
+          );
+          return;
+        }
+        await props.wb.openFileLink(clicked.src);
+        return;
+      }
+      props.wb.openImageLightbox(
+        [{ src: clicked.src, rawSrc: clicked.src, name: clicked.title || clicked.alt, alt: clicked.alt }],
+        0,
+      );
+      return;
+    }
+
+    props.wb.openImageLightbox(resolved, matchIndex >= 0 ? matchIndex : 0);
+  };
 
   return (
     <View
@@ -552,7 +796,7 @@ function AssistantTurnView(props: {
             else={
               <View style={{ paddingTop: 2 }}>
                 <TextView
-                  markdown={(seg() as TextSegment).block.text}
+                  markdown={linkifyLocalFilePaths((seg() as TextSegment).block.text)}
                   selectable
                   options={{ streaming: (seg() as TextSegment).live }}
                   codeBlockActions={codeBlockActions}
@@ -570,8 +814,20 @@ function AssistantTurnView(props: {
                       />
                     ) : undefined
                   }
+                  renderImage={(image, context) => (
+                    <MarkdownImageNode
+                      wb={props.wb}
+                      p={p}
+                      image={image}
+                      context={context}
+                      onOpen={(img) => void openMarkdownImage(img, (seg() as TextSegment).block.text)}
+                    />
+                  )}
+                  onImagePress={({ image }) => {
+                    void openMarkdownImage(image, (seg() as TextSegment).block.text);
+                  }}
                   onLinkPress={({ url }) => {
-                    props.wb.showToast(`链接：${url}`, "info");
+                    void props.wb.openFileLink(url);
                   }}
                 />
               </View>
@@ -606,13 +862,13 @@ function AssistantTurnView(props: {
         </View>
       </If>
 
-      <If when={!streaming() && turn().hasVisibleBlocks && turn().stopReason === "length" && !turn().errorMessage}>
+      <If when={!turnInProgress() && turn().hasVisibleBlocks && turn().stopReason === "length" && !turn().errorMessage}>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
           回复达到长度上限，已截断。
         </Text>
       </If>
 
-      <If when={!streaming() && (turn().hasVisibleBlocks || !!turn().errorMessage)}>
+      <If when={!turnInProgress() && (turn().hasVisibleBlocks || !!turn().errorMessage)}>
         <View
           style={{
             flexDirection: "row",
@@ -666,17 +922,216 @@ function AssistantTurnView(props: {
   );
 }
 
+export interface RetryReasonView {
+  summary: string;
+  full: string;
+  expandable: boolean;
+}
+
+export function formatRetryReason(errorMessage?: string | null): RetryReasonView | null {
+  const full = String(errorMessage ?? "")
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+  if (!full) return null;
+  const summary = full.replace(/\s+/g, " ");
+  const expandable = full.includes("\n") || summary.length > 110;
+  return { summary, full, expandable };
+}
+
+export function formatRetryStatus(retry: ChatRetryState, now = Date.now()): string {
+  const attempt = Math.max(1, Number(retry.attempt ?? 1));
+  const maxAttempts = Number(retry.maxAttempts ?? 0);
+  const progress = maxAttempts > 0 ? `（${attempt}/${maxAttempts}）` : `（第 ${attempt} 次）`;
+  if (retry.inFlight) return `正在重试${progress}…`;
+  const delayMs = Math.max(0, Number(retry.delayMs ?? 0));
+  const startedAt = typeof retry.startedAt === "number" && retry.startedAt > 0 ? retry.startedAt : now;
+  const remainingMs = delayMs - Math.max(0, now - startedAt);
+  if (remainingMs <= 0) return `正在重试${progress}…`;
+  const seconds = Math.max(1, Math.ceil(remainingMs / 1000));
+  return `连接异常，${seconds} 秒后重试${progress}`;
+}
+
 function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
   const p = props.p;
+  const now = signal(Date.now());
+  const retryActive = computed(() => props.wb.chat.retry() !== null);
+  const reason = computed(() => formatRetryReason(props.wb.chat.retry()?.errorMessage));
+  const expanded = linkedSignal(() => {
+    void retryActive();
+    return false;
+  });
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stopTimer = () => {
+    if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+  cleanup(stopTimer);
+  effect(() => {
+    const retry = props.wb.chat.retry();
+    stopTimer();
+    if (!retry || retry.inFlight) return;
+    timer = setInterval(() => {
+      const current = props.wb.chat.retry();
+      if (!current || current.inFlight) {
+        stopTimer();
+        return;
+      }
+      now.set(Date.now());
+    }, 250);
+  });
+  const label = () => {
+    const retry = props.wb.chat.retry();
+    return retry ? formatRetryStatus(retry, Math.max(now(), Date.now())) : "正在思考…";
+  };
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
-      <Spinner p={p} color={p.graphite} size={13} />
-      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite, fontFamily: FONT_SANS }}>
-        {props.wb.chat.retry()
-          ? `连接异常，${Math.max(1, Math.round((props.wb.chat.retry()?.delayMs ?? 1000) / 1000))} 秒后重试（${props.wb.chat.retry()?.attempt ?? 1}/${props.wb.chat.retry()?.maxAttempts ?? 3}）`
-          : "正在思考…"}
-      </Text>
-    </View>
+    <If
+      when={retryActive()}
+      else={
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+          <Spinner p={p} color={p.graphite} size={13} />
+          <Text
+            style={{
+              fontSize: 12.5,
+              lineHeight: 18,
+              color: p.graphite,
+              fontFamily: FONT_SANS,
+            }}
+          >
+            正在思考…
+          </Text>
+        </View>
+      }
+    >
+      {() => (
+        <View
+          style={{
+            borderRadius: 10,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: p.warningBorder,
+            backgroundColor: p.warningBg,
+            overflow: "hidden",
+          }}
+        >
+          <View
+            role={reason()?.expandable ? "button" : undefined}
+            accessible={!!reason()?.expandable}
+            accessibilityLabel={reason()?.expandable ? (expanded() ? "收起重试错误详情" : "展开重试错误详情") : undefined}
+            accessibilityState={reason()?.expandable ? { expanded: expanded() } : undefined}
+            onPress={reason()?.expandable ? () => expanded.set(!expanded()) : undefined}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              gap: 5,
+              ...EASE_OUT,
+            }}
+            hoverStyle={reason()?.expandable ? { backgroundColor: p.warningBg } : undefined}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ width: 15, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <Spinner p={p} color={p.warning} size={12.5} />
+              </View>
+              <Text
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: 12.5,
+                  lineHeight: 18,
+                  fontWeight: 500,
+                  color: p.charcoal,
+                  fontFamily: FONT_SANS,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {label()}
+              </Text>
+              <If when={!!reason()?.expandable}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                  <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 500, color: p.warning, fontFamily: FONT_SANS }}>
+                    {expanded() ? "收起" : "详情"}
+                  </Text>
+                  <Icon
+                    icon={expanded() ? ChevronDown : ChevronRight}
+                    size={12}
+                    style={{ color: p.warning }}
+                  />
+                </View>
+              </If>
+            </View>
+            <If when={!!reason() && (!expanded() || !reason()!.expandable)}>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, paddingLeft: 23 }}>
+                <Text
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: 11.5,
+                    lineHeight: 17,
+                    color: p.slate,
+                    fontFamily: FONT_MONO,
+                    numberOfLines: reason()?.expandable ? 2 : undefined,
+                  }}
+                >
+                  {`上次失败原因：${reason()!.summary}`}
+                </Text>
+              </View>
+            </If>
+          </View>
+          <If when={expanded() && !!reason()?.expandable}>
+            {() => (
+              <View
+                style={{
+                  borderTopWidth: 1,
+                  borderTopColor: p.warningBorder,
+                  backgroundColor: p.paper,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  gap: 6,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
+                    上次失败详情
+                  </Text>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="复制重试错误信息"
+                    onPress={() => void props.wb.copyText(reason()!.full, "已复制错误信息")}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 5,
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon icon={Copy} size={11} style={{ color: p.graphite }} />
+                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>复制</Text>
+                  </View>
+                </View>
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    lineHeight: 17,
+                    color: p.charcoal,
+                    fontFamily: FONT_MONO,
+                  }}
+                >
+                  {reason()!.full}
+                </Text>
+              </View>
+            )}
+          </If>
+        </View>
+      )}
+    </If>
   );
 }
 
@@ -819,7 +1274,7 @@ function HistoryImages(props: { wb: Workbench; p: Palette; message: () => UiMess
         </Text>
       </View>
     }>
-      {() => <ChatImages p={p} images={items() ?? []} />}
+      {() => <ChatImages wb={props.wb} p={p} images={items() ?? []} />}
     </If>
   );
 }
@@ -1373,10 +1828,17 @@ export function Timeline(props: {
   const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
   const loadedTurns = computed(() => turns().filter((turn) => turn.offset === undefined));
   const showPendingThinking = computed(() => {
-    if (!wb.chat.sending() && !wb.chat.streaming()) return false;
+    const retry = wb.chat.retry();
+    if (!retry && !wb.chat.sending() && !wb.chat.streaming()) return false;
     const list = entries();
     const last = list[list.length - 1];
-    return !(last && last.kind === "assistant-turn" && last.streaming);
+    if (last && last.kind === "assistant-turn") {
+      // 首块尚未到达时 AssistantTurnView 内已渲染 PendingThinkingRow，避免重复展示。
+      if (last.streaming && !last.hasVisibleBlocks && !last.errorMessage) return false;
+      if (retry) return true;
+      if (last.streaming || turnHasRunningTool(last)) return false;
+    }
+    return true;
   });
 
   const activeTurnIndex = computed(() => {
@@ -1720,7 +2182,7 @@ export function Timeline(props: {
             >
               {() => (
                 <Each of={entries()} key={(entry) => entry.renderKey}>
-                  {(entry) => {
+                  {(entry, entryIndex) => {
                     const notice = () => (entry() as Extract<ReturnType<typeof entry>, { kind: "notice" }>).message;
                     const isMatch = () => {
                       const active = props.activeMatchId?.();
@@ -1757,6 +2219,7 @@ export function Timeline(props: {
                                 wb={wb}
                                 p={p}
                                 turn={() => entry() as AssistantTurnEntry}
+                                isLast={() => entryIndex() === entries().length - 1}
                                 activeMatch={isMatch()}
                               />
                             }
@@ -1780,7 +2243,7 @@ export function Timeline(props: {
                                     }}
                                   >
                                     <If when={!!message().images?.length}>
-                                      {() => <ChatImages p={p} images={message().images ?? []} />}
+                                      {() => <ChatImages wb={wb} p={p} images={message().images ?? []} />}
                                     </If>
                                     <If when={!message().images?.length && !!message().imageCount}>
                                       {() => <HistoryImages wb={wb} p={p} message={message} />}

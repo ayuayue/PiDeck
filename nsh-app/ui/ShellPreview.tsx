@@ -13,10 +13,15 @@ import type {
   ChatRuntime,
   ChatRuntimesResponse,
   ChatState,
+  DetectedEditor,
   FileEntry,
   GitBranches,
+  GitCommitDetail,
+  GitCommitFile,
+  GitCommitSummary,
   GitDiff,
   GitFile,
+  GitLogResponse,
   GitStatus,
   HistoryItem,
   HistoryResponse,
@@ -452,8 +457,20 @@ const fixturePrefs: AppSettings = {
   kimiWorkShareRoot: "",
   customPiSessionDir: "",
   theme: "bright-white",
+  favoriteModels: [],
+  defaultEditorId: "",
+  editorOpenMode: "default",
   acpToolCount: 0,
 };
+const fixtureEditors: DetectedEditor[] = [
+  { id: "vscode", name: "VS Code", command: "C:\\Program Files\\Microsoft VS Code\\bin\\code.cmd", platform: "windows" },
+  { id: "cursor", name: "Cursor", command: "C:\\Users\\demo\\AppData\\Local\\Programs\\cursor\\resources\\app\\bin\\cursor.cmd", platform: "windows" },
+  { id: "zed", name: "Zed", command: "zed", platform: "windows" },
+  { id: "idea", name: "IntelliJ IDEA", command: "idea64.exe", platform: "windows" },
+  { id: "system", name: "系统默认程序", command: "", platform: "windows", isSystem: true },
+];
+const FIXTURE_PNG_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=";
 const fixtureTools: AcpToolInfo[] = [];
 const fixturePresetBase: AcpPresetInfo[] = [
   {
@@ -501,6 +518,65 @@ let fixtureGitFiles: GitFile[] = [
   { path: "ui/AppShell.tsx", index: " ", worktree: "M", status: "M" },
   { path: "README.md", index: " ", worktree: "?", status: "?" },
 ];
+let fixtureCommits: GitCommitSummary[] = [
+  {
+    hash: "d5b52196f8a4b7e1c209f1a8e4120b9c8f1023aa",
+    shortHash: "d5b5219",
+    authorName: "PiDeck Maintainer",
+    authorEmail: "dev@pideck.local",
+    committedAt: now - 18 * 60_000,
+    refs: ["HEAD -> nsh", "origin/nsh"],
+    parents: ["0b5e30e67c194127a92014c89e821aa7b019c410"],
+    subject: "feat(nsh): 优化会话右侧刻度线波浪伸缩动画与间距",
+    body: "拉宽相邻刻度间隙，悬停时按高斯核平滑放大邻近刻度。",
+    filesChanged: 3,
+    insertions: 112,
+    deletions: 24,
+  },
+  {
+    hash: "0b5e30e67c194127a92014c89e821aa7b019c410",
+    shortHash: "0b5e30e",
+    authorName: "PiDeck Maintainer",
+    authorEmail: "dev@pideck.local",
+    committedAt: now - 4 * 3600_000,
+    refs: [],
+    parents: ["6370241ba0128f7b5d44091c7c2208f0a341b201"],
+    subject: "fix(nsh): 收紧 Markdown 间距并增加输入框平滑光标动画",
+    body: "",
+    filesChanged: 2,
+    insertions: 48,
+    deletions: 19,
+  },
+  {
+    hash: "6370241ba0128f7b5d44091c7c2208f0a341b201",
+    shortHash: "6370241",
+    authorName: "Alice Lin",
+    authorEmail: "alice@pideck.local",
+    committedAt: now - 26 * 3600_000,
+    refs: ["main"],
+    parents: [],
+    subject: "feat(nsh): 初始化三栏工作台与文件抽屉",
+    body: "搭建侧边栏、会话时间线与右侧文件/Git/上下文抽屉。",
+    filesChanged: 2,
+    insertions: 210,
+    deletions: 0,
+  },
+];
+const fixtureCommitFiles: Record<string, GitCommitFile[]> = {
+  d5b52196f8a4b7e1c209f1a8e4120b9c8f1023aa: [
+    { path: "ui/Timeline.tsx", status: "M", insertions: 56, deletions: 18, binary: false },
+    { path: "ui/timelineModel.ts", status: "A", insertions: 42, deletions: 0, binary: false },
+    { path: "README.md", status: "M", insertions: 14, deletions: 6, binary: false },
+  ],
+  "0b5e30e67c194127a92014c89e821aa7b019c410": [
+    { path: "ui/Composer.tsx", status: "M", insertions: 31, deletions: 11, binary: false },
+    { path: "ui/Markdown.tsx", status: "M", insertions: 17, deletions: 8, binary: false },
+  ],
+  "6370241ba0128f7b5d44091c7c2208f0a341b201": [
+    { path: "ui/AppShell.tsx", status: "A", insertions: 120, deletions: 0, binary: false },
+    { path: "ui/Drawer.tsx", status: "A", insertions: 90, deletions: 0, binary: false },
+  ],
+};
 const fixtureImportSession = {
   source: "codex",
   sessionId: "codex-demo-1",
@@ -863,6 +939,20 @@ const api: PideckApi = {
     if (typeof patch.kimiWorkShareRoot === "string") fixturePrefs.kimiWorkShareRoot = patch.kimiWorkShareRoot;
     if (typeof patch.customPiSessionDir === "string") fixturePrefs.customPiSessionDir = patch.customPiSessionDir;
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
+    if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
+    if (typeof patch.editorOpenMode === "string") {
+      fixturePrefs.editorOpenMode = patch.editorOpenMode === "ask" ? "ask" : "default";
+    }
+    if (Array.isArray(patch.favoriteModels)) {
+      const seen = new Set<string>();
+      fixturePrefs.favoriteModels = patch.favoriteModels
+        .map((item) => String(item ?? "").trim())
+        .filter((item) => {
+          if (!item || seen.has(item)) return false;
+          seen.add(item);
+          return true;
+        });
+    }
     return { ok: true, settings: { ...fixturePrefs } };
   },
   acpPresets: async () => ({
@@ -1400,7 +1490,36 @@ const api: PideckApi = {
     return { ok: true, status: await api.gitStatus("p1") };
   },
   gitCommit: async (_projectId, message): Promise<{ ok: boolean; summary: string; status: GitStatus }> => {
+    const staged = fixtureGitFiles.filter((file) => file.index !== " " && file.index !== "?");
     fixtureGitFiles = fixtureGitFiles.filter((file) => !(file.index !== " " && file.index !== "?"));
+    const seq = (fixtureCommits.length + 1).toString(16).padStart(7, "a");
+    const hash = `${seq}000000000000000000000000000000000`;
+    const prev = fixtureCommits[0];
+    const nextCommit: GitCommitSummary = {
+      hash,
+      shortHash: seq,
+      authorName: "PiDeck Maintainer",
+      authorEmail: "dev@pideck.local",
+      committedAt: Date.now(),
+      refs: [`HEAD -> ${fixtureBranch}`],
+      parents: prev ? [prev.hash] : [],
+      subject: message.trim(),
+      body: "",
+      filesChanged: staged.length,
+      insertions: staged.length * 8,
+      deletions: staged.length * 2,
+    };
+    fixtureCommitFiles[hash] = staged.map((f) => ({
+      path: f.path,
+      status: f.index === "A" ? "A" : "M",
+      insertions: 8,
+      deletions: 2,
+      binary: false,
+    }));
+    fixtureCommits = [
+      nextCommit,
+      ...fixtureCommits.map((c) => ({ ...c, refs: c.refs.filter((r) => !r.startsWith("HEAD ->")) })),
+    ];
     return { ok: true, summary: `[nsh fixture] ${message}`, status: await api.gitStatus("p1") };
   },
   gitBranches: async (projectId): Promise<GitBranches> => {
@@ -1462,6 +1581,34 @@ const api: PideckApi = {
     }
     return {
       diff: "diff --git a/ui/AppShell.tsx b/ui/AppShell.tsx\nindex 1111111..2222222 100644\n@@ -1,3 +1,4 @@\n export function AppShell() {\n-  return <Old />;\n+  return <Workbench />;\n }\n",
+      truncated: false,
+    };
+  },
+  gitLog: async (projectId, limit = 30, skip = 0): Promise<GitLogResponse> => {
+    if (projectId !== "p1") {
+      return { isRepo: false, commits: [], hasMore: false };
+    }
+    const slice = fixtureCommits.slice(skip, skip + limit).map((c) => ({ ...c, refs: [...c.refs], parents: [...c.parents] }));
+    return {
+      isRepo: true,
+      commits: slice,
+      hasMore: skip + limit < fixtureCommits.length,
+    };
+  },
+  gitCommitDetail: async (projectId, hash): Promise<GitCommitDetail> => {
+    if (projectId !== "p1") throw new Error("当前目录不是 Git 仓库");
+    const found = fixtureCommits.find((c) => c.hash === hash || c.shortHash === hash);
+    if (!found) throw new Error(`找不到提交：${hash}`);
+    const files = (fixtureCommitFiles[found.hash] ?? []).map((f) => ({ ...f }));
+    return {
+      commit: { ...found, refs: [...found.refs], parents: [...found.parents] },
+      files,
+    };
+  },
+  gitCommitDiff: async (_projectId, hash, path = ""): Promise<GitDiff> => {
+    const target = path || "ui/Timeline.tsx";
+    return {
+      diff: `diff --git a/${target} b/${target}\ncommit ${hash}\n@@ -12,4 +12,6 @@\n export function tickScale(distance: number) {\n-  return 1;\n+  return 1 + Math.exp(-(distance * distance) / 2);\n }\n`,
       truncated: false,
     };
   },
@@ -1614,7 +1761,9 @@ const api: PideckApi = {
       ];
       return { ok: true };
     }
-    const reply = `已收到：${message}。\n\n- 工具读取完成\n- 步骤已记录`;
+    const reply = message.includes("文件链接与图片")
+      ? `请检查 \`src/main.ts:12\` 与 [README.md](file:///C:/work/alpha/README.md#L3)。\n\n![架构图](assets/arch.png)\n\n![截图](${FIXTURE_PNG_DATA_URL})`
+      : `已收到：${message}。\n\n- 工具读取完成\n- 步骤已记录`;
     const renamedTitle = message.includes("自动改名") ? "自动总结后的标题" : null;
     if ((message.includes("落盘标题") || renamedTitle) && liveState.sessionId && liveState.sessionFile) {
       const pid = fixtureActiveProjectId;
@@ -1779,6 +1928,38 @@ const api: PideckApi = {
     chatEvents = [];
     liveState = { ...liveState, status: "idle", streaming: false, error: null, sessionFile: null, sessionId: null };
     return { ok: true, closed: rid !== undefined ? [rid] : [] };
+  },
+  detectEditors: async () => ({ editors: fixtureEditors }),
+  openInEditor: async (input) => {
+    const editor =
+      fixtureEditors.find((item) => item.id === input.editorId) ??
+      fixtureEditors.find((item) => item.id === fixturePrefs.defaultEditorId) ??
+      fixtureEditors[0];
+    return {
+      ok: true,
+      editorId: editor.id,
+      editorName: editor.name,
+      targetPath: input.targetPath,
+    };
+  },
+  openImageData: async (input) => ({
+    ok: true,
+    path: `C:\\Temp\\${input.name || "pideck-image.png"}`,
+  }),
+  readLocalImage: async (input) => {
+    const clean = input.path.replace(/^file:\/\//i, "").replace(/^\/([A-Za-z]:)/, "$1");
+    const name = clean.split(/[\\/]/).pop() || "image.png";
+    const resolvedPath =
+      /^[A-Za-z]:[\\/]/.test(clean) || clean.startsWith("/")
+        ? clean
+        : `${input.projectRoot || "C:\\work\\alpha"}\\${clean.replace(/\//g, "\\")}`;
+    return {
+      dataUrl: FIXTURE_PNG_DATA_URL,
+      mimeType: "image/png",
+      path: resolvedPath,
+      name,
+      size: 68,
+    };
   },
 };
 

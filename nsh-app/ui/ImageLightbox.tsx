@@ -1,0 +1,497 @@
+import { cleanup, Clipboard, Image, keymap, linkedSignal, Overlay, Scroll, Text, View } from "nsh";
+import { Icon } from "./icon";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  RotateCcw,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "nsh-icon-lucide";
+import { DARK, EASE_OUT, FONT_MONO, FONT_SANS, type Palette } from "./theme";
+import type { LightboxImageItem, Workbench } from "./workbench";
+import { tip } from "./widgets";
+
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 0.25;
+
+function clampZoom(value: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(value * 100) / 100));
+}
+
+function onDarkIconColor(p: Palette): string {
+  // Icon 颜色由 theme cssVars 决定：浅色主题下 p.paper 为纯白，暗色主题下 p.inkStrong 为近白，
+  // 确保灯箱深色遮罩上的图标在全部主题下均具备高对比度。
+  return p === DARK || p.paper === DARK.paper ? p.inkStrong : p.paper;
+}
+
+function LightboxToolButton(props: {
+  p: Palette;
+  icon: any;
+  label: string;
+  tipText: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      role="button"
+      focusable={!props.disabled}
+      accessible
+      accessibilityLabel={props.label}
+      tooltip={tip(props.p, props.tipText)}
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      style={{
+        width: 30,
+        height: 30,
+        borderRadius: 7,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: props.disabled ? 0.35 : 1,
+        ...EASE_OUT,
+      }}
+      hoverStyle={props.disabled ? undefined : { backgroundColor: "rgba(255,255,255,0.14)" }}
+      activeStyle={props.disabled ? undefined : { backgroundColor: "rgba(255,255,255,0.22)" }}
+    >
+      <Icon icon={props.icon} size={15} style={{ color: onDarkIconColor(props.p) }} />
+    </View>
+  );
+}
+
+/**
+ * 独立可控的图片灯箱视图：支持缩放（25%–400%）、多图切换、ESC 关闭、复制图片与打开原图。
+ */
+export function ImageLightboxView(props: {
+  p: Palette;
+  images: () => LightboxImageItem[];
+  index: () => number;
+  onIndexChange: (next: number) => void;
+  onClose: () => void;
+  onCopy?: (item: LightboxImageItem) => Promise<void>;
+  onOpenExternal?: (item: LightboxImageItem) => Promise<void>;
+  onNotice?: (text: string, tone?: "info" | "danger" | "success") => void;
+}) {
+  const p = props.p;
+  const zoom = linkedSignal(() => {
+    void props.index();
+    return 1;
+  });
+  const current = () => {
+    const list = props.images();
+    if (!list.length) return null;
+    const idx = Math.max(0, Math.min(list.length - 1, props.index()));
+    return list[idx] ?? null;
+  };
+  const count = () => props.images().length;
+  const hasPrev = () => count() > 1 && props.index() > 0;
+  const hasNext = () => count() > 1 && props.index() < count() - 1;
+
+  const zoomIn = () => zoom.set(clampZoom(zoom() + ZOOM_STEP));
+  const zoomOut = () => zoom.set(clampZoom(zoom() - ZOOM_STEP));
+  const resetZoom = () => zoom.set(1);
+
+  const stepImage = (delta: number) => {
+    const total = count();
+    if (total <= 1) return;
+    const next = (props.index() + delta + total) % total;
+    zoom.set(1);
+    props.onIndexChange(next);
+  };
+
+  const handleCopy = async () => {
+    const item = current();
+    if (!item) return;
+    if (props.onCopy) {
+      await props.onCopy(item);
+      return;
+    }
+    try {
+      if (item.src.startsWith("data:")) {
+        await Clipboard.writeImage(item.src);
+        props.onNotice?.("已复制图片到剪贴板", "success");
+        return;
+      }
+      await Clipboard.writeText(item.path || item.rawSrc || item.src);
+      props.onNotice?.("已复制图片地址", "success");
+    } catch {
+      try {
+        await Clipboard.writeText(item.path || item.rawSrc || item.src);
+        props.onNotice?.("已复制图片地址", "success");
+      } catch {
+        props.onNotice?.("复制图片失败", "danger");
+      }
+    }
+  };
+
+  // 灯箱挂载期间绑定键盘快捷键（Esc / 左右切图 / 缩放）
+  const unbind = keymap.bind(
+    {
+      escape: () => props.onClose(),
+      left: () => {
+        if (count() > 1) stepImage(-1);
+      },
+      right: () => {
+        if (count() > 1) stepImage(1);
+      },
+      "=": () => zoomIn(),
+      "mod+=": () => zoomIn(),
+      "-": () => zoomOut(),
+      "mod+-": () => zoomOut(),
+      "0": () => resetZoom(),
+      "mod+0": () => resetZoom(),
+    },
+    { when: "always", overFocused: true },
+  );
+  cleanup(() => {
+    unbind();
+  });
+
+  const titleText = () => {
+    const item = current();
+    if (!item) return "图片预览";
+    return item.name || item.alt || item.path || "图片预览";
+  };
+
+  const zoomPercent = () => `${Math.round(zoom() * 100)}%`;
+
+  return (
+    <Overlay
+      onCancel={props.onClose}
+      onPressOutside={props.onClose}
+      style={{ top: 0, bottom: 0, left: 0, right: 0 }}
+    >
+      <View
+        style={{
+          flex: 1,
+          flexDirection: "column",
+          backgroundColor: "rgba(9, 11, 16, 0.88)",
+        }}
+      >
+        {/* 顶部悬浮工具栏 */}
+        <View
+          style={{
+            height: 52,
+            flexShrink: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: 16,
+            gap: 12,
+            backgroundColor: "rgba(15, 17, 23, 0.72)",
+            borderBottomWidth: 1,
+            borderBottomColor: "rgba(255,255,255,0.08)",
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text
+              style={{
+                flexShrink: 1,
+                fontSize: 13,
+                lineHeight: 18,
+                fontWeight: 500,
+                color: "#f8fafc",
+                fontFamily: FONT_SANS,
+                numberOfLines: 1,
+              }}
+            >
+              {titleText()}
+            </Text>
+            <If when={count() > 1}>
+              <View
+                style={{
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(255,255,255,0.12)",
+                  flexShrink: 0,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 15,
+                    color: "#e2e8f0",
+                    fontFamily: FONT_MONO,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {`${props.index() + 1} / ${count()}`}
+                </Text>
+              </View>
+            </If>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            <LightboxToolButton
+              p={p}
+              icon={ZoomOut}
+              label="缩小图片"
+              tipText="缩小 (-)"
+              disabled={zoom() <= MIN_ZOOM}
+              onPress={zoomOut}
+            />
+            <View
+              role="button"
+              focusable
+              accessible
+              accessibilityLabel={`缩放比例 ${zoomPercent()}`}
+              tooltip={tip(p, "点击重置为 100% (0)")}
+              onPress={resetZoom}
+              style={{
+                minWidth: 48,
+                height: 28,
+                paddingHorizontal: 8,
+                borderRadius: 6,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "rgba(255,255,255,0.08)",
+                ...EASE_OUT,
+              }}
+              hoverStyle={{ backgroundColor: "rgba(255,255,255,0.16)" }}
+            >
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  lineHeight: 16,
+                  fontWeight: 600,
+                  color: "#f8fafc",
+                  fontFamily: FONT_MONO,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {zoomPercent()}
+              </Text>
+            </View>
+            <LightboxToolButton
+              p={p}
+              icon={ZoomIn}
+              label="放大图片"
+              tipText="放大 (+)"
+              disabled={zoom() >= MAX_ZOOM}
+              onPress={zoomIn}
+            />
+            <LightboxToolButton
+              p={p}
+              icon={RotateCcw}
+              label="重置缩放"
+              tipText="重置缩放 (0)"
+              disabled={zoom() === 1}
+              onPress={resetZoom}
+            />
+
+            <View style={{ width: 1, height: 16, backgroundColor: "rgba(255,255,255,0.14)", marginHorizontal: 4 }} />
+
+            <LightboxToolButton
+              p={p}
+              icon={Copy}
+              label="复制图片"
+              tipText="复制图片"
+              onPress={() => void handleCopy()}
+            />
+            <If when={!!props.onOpenExternal}>
+              <LightboxToolButton
+                p={p}
+                icon={ExternalLink}
+                label="打开原图"
+                tipText="用系统应用打开原图"
+                onPress={() => {
+                  const item = current();
+                  if (item) void props.onOpenExternal?.(item);
+                }}
+              />
+            </If>
+
+            <View style={{ width: 1, height: 16, backgroundColor: "rgba(255,255,255,0.14)", marginHorizontal: 4 }} />
+
+            <LightboxToolButton
+              p={p}
+              icon={X}
+              label="关闭图片预览"
+              tipText="关闭 (Esc)"
+              onPress={props.onClose}
+            />
+          </View>
+        </View>
+
+        {/* 中央大图区 */}
+        <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
+          <Scroll style={{ flex: 1, minHeight: 0 }}>
+            <View
+              onPress={props.onClose}
+              style={{
+                flex: 1,
+                minHeight: 460,
+                padding: 28,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <If when={!!current()}>
+                {() => {
+                  const item = current() as LightboxImageItem;
+                  return (
+                    <View
+                      onPress={(e) => {
+                        // 阻止点击图片本体触发背景关闭
+                        (e as { stopPropagation?: () => void })?.stopPropagation?.();
+                      }}
+                      style={{
+                        alignItems: "center",
+                        justifyContent: "center",
+                        transform: `scale(${zoom()})`,
+                        ...EASE_OUT,
+                      }}
+                    >
+                      <Image
+                        src={item.src}
+                        style={{
+                          width: 720,
+                          height: 480,
+                          maxWidth: "100%",
+                          maxHeight: "100%",
+                          objectFit: "contain",
+                          borderRadius: 8,
+                        }}
+                      />
+                    </View>
+                  );
+                }}
+              </If>
+            </View>
+          </Scroll>
+
+          {/* 左右切图按钮 */}
+          <If when={count() > 1}>
+            <>
+              <View
+                role="button"
+                focusable
+                accessible
+                accessibilityLabel="上一张图片"
+                tooltip={tip(p, hasPrev() ? "上一张 (←)" : "循环到最后一张 (←)")}
+                onPress={() => stepImage(-1)}
+                style={{
+                  position: "absolute",
+                  left: 16,
+                  top: "50%",
+                  marginTop: -20,
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "rgba(15, 17, 23, 0.72)",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.16)",
+                  ...EASE_OUT,
+                }}
+                hoverStyle={{ backgroundColor: "rgba(255,255,255,0.18)" }}
+              >
+                <Icon icon={ChevronLeft} size={20} style={{ color: onDarkIconColor(p) }} />
+              </View>
+              <View
+                role="button"
+                focusable
+                accessible
+                accessibilityLabel="下一张图片"
+                tooltip={tip(p, hasNext() ? "下一张 (→)" : "循环到第一张 (→)")}
+                onPress={() => stepImage(1)}
+                style={{
+                  position: "absolute",
+                  right: 16,
+                  top: "50%",
+                  marginTop: -20,
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "rgba(15, 17, 23, 0.72)",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.16)",
+                  ...EASE_OUT,
+                }}
+                hoverStyle={{ backgroundColor: "rgba(255,255,255,0.18)" }}
+              >
+                <Icon icon={ChevronRight} size={20} style={{ color: onDarkIconColor(p) }} />
+              </View>
+            </>
+          </If>
+        </View>
+
+        {/* 多图缩略图切换条 */}
+        <If when={count() > 1}>
+          <View
+            style={{
+              height: 68,
+              flexShrink: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              paddingHorizontal: 16,
+              backgroundColor: "rgba(15, 17, 23, 0.72)",
+              borderTopWidth: 1,
+              borderTopColor: "rgba(255,255,255,0.08)",
+            }}
+          >
+            <Each of={props.images()} key={(item, idx) => `${idx}-${item.rawSrc ?? item.name ?? item.src.slice(0, 32)}`}>
+              {(getItem, idx) => {
+                const active = () => props.index() === idx();
+                return (
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel={`切换到第 ${idx() + 1} 张图片`}
+                    onPress={() => props.onIndexChange(idx())}
+                    style={{
+                      width: 52,
+                      height: 44,
+                      borderRadius: 7,
+                      overflow: "hidden",
+                      borderWidth: active() ? 2 : 1,
+                      borderColor: active() ? "#60a5fa" : "rgba(255,255,255,0.18)",
+                      opacity: active() ? 1 : 0.65,
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ opacity: 1 }}
+                  >
+                    <Image src={getItem().src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </View>
+    </Overlay>
+  );
+}
+
+/** 绑定到全局 Workbench 的图片灯箱浮层。 */
+export function ImageLightbox(props: { wb: Workbench; p: Palette }) {
+  const wb = props.wb;
+  const unregister = wb.registerLightboxHost();
+  cleanup(() => unregister());
+  return (
+    <If when={wb.lightbox.images().length > 0}>
+      {() => (
+        <ImageLightboxView
+          p={props.p}
+          images={wb.lightbox.images}
+          index={wb.lightbox.index}
+          onIndexChange={(next) => wb.lightbox.index.set(next)}
+          onClose={() => wb.closeImageLightbox()}
+          onOpenExternal={(item) => wb.openImageExternal(item)}
+          onNotice={(text, tone) => wb.showToast(text, tone)}
+        />
+      )}
+    </If>
+  );
+}
