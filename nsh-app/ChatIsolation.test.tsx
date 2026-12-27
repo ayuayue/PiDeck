@@ -123,6 +123,7 @@ function controlledPoll() {
   const started = deferred<void>();
   const result = deferred<ChatPollResponse>();
   return {
+    started,
     chatPoll: () => { started.resolve(); return result.promise; },
     async deliver(response: Partial<ChatPollResponse>) {
       await started.promise;
@@ -158,6 +159,58 @@ function queueSetup(overrides: Partial<PideckApi> = {}) {
 
 const settled = { kind: "settled", aborted: false };
 const screenshot = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=" } as const;
+
+test("首轮未收录时新建会话使用独立运行时，旧轮询不能回填或混入队列", async () => {
+  const poll = controlledPoll();
+  let opens = 0;
+  const sent: number[] = [];
+  const { wb } = setup({
+    chatOpen: async () => ({
+      reused: false, engineId: ++opens, runtimeId: opens, cursor: 0, models: [], events: [],
+      state: { ...ready, sessionId: "live-" + opens, sessionFile: opens + ".jsonl" },
+    }),
+    chatPoll: (_, id) => id === 1 ? poll.chatPoll() : Promise.resolve(emptyPoll),
+    chatSend: async (_, _images, id) => { sent.push(id!); return { ok: true }; },
+  });
+  try {
+    await wb.startNewSession();
+    wb.draft.set("第一轮");
+    await wb.startNewSessionFor("p");
+    expect(opens).toBe(1);
+    expect(wb.draft()).toBe("第一轮");
+    await wb.send();
+    await poll.started.promise;
+    wb.chat.streaming.set(true);
+    wb.draft.set("旧队列");
+    await wb.send();
+    wb.draft.set("旧草稿");
+    await wb.startNewSession();
+    expect(wb.chat.runtimeId()).toBe(2);
+    await poll.deliver({ cursor: 1, events: [{ kind: "text_delta", delta: "旧响应" }] });
+    expect(wb.timeline()).toEqual([]);
+    expect(wb.queued()).toEqual([]);
+    expect(wb.draft()).toBe("");
+    expect(wb.busy()).toBe(false);
+    wb.draft.set("第二轮");
+    await wb.send();
+    expect(sent).toEqual([1, 2]);
+    wb.sessions.set([session("live-1")]);
+    wb.selectSession("live-1");
+    expect(wb.draft()).toBe("旧草稿");
+    expect(wb.queued()[0].text).toBe("旧队列");
+  } finally { wb.goHome(); }
+});
+
+test("目标项目不存在时新建失败，不切走当前对话", async () => {
+  const { wb, select } = setup();
+  try {
+    await select("a");
+    expect(await wb.startNewSessionFor("missing")).toBe(false);
+    expect(wb.selectedProjectId()).toBe("p");
+    expect(wb.selectedSessionId()).toBe("a");
+    expect(wb.chat.sessionFile()).toBe("a.jsonl");
+  } finally { wb.goHome(); }
+});
 
 test("读取图片期间切换会话或恢复其他附件，不覆盖当前草稿", async () => {
   const { wb, select } = setup();

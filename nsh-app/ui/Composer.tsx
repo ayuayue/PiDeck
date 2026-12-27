@@ -718,7 +718,7 @@ export function Composer(props: {
               accessibilityLabel="切换模型"
               tooltip={tip(p, "切换模型")}
               onPress={() => {
-                if (wb.chat.models().length > 0 || wb.view() === "session") {
+                if (wb.chat.models().length > 0 || wb.view() === "session" || wb.timeline().length > 0) {
                   if (wb.chat.models().length > 0) wb.picker.set("model");
                   else wb.showToast("模型列表尚未就绪，请稍后再试或检查 pi 配置", "info");
                   return;

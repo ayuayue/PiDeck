@@ -11,6 +11,24 @@ import {
   togglePinSessionTab,
 } from "./ui/sessionTabs";
 
+test("首轮回复后列表尚未收录，侧栏、快捷键和跨项目新建都能开始独立对话", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows" });
+  await app.waitUntil(() => app.shows("label:新建会话"));
+  await app.press("label:新建会话");
+  const input = "text:在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）";
+  for (const action of ["sidebar", "shortcut", "project"]) {
+    await app.waitUntil(() => app.texts().includes("开始一个新会话"));
+    await app.type(input, action);
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.texts().includes(`已收到：${action}。`));
+    if (action === "shortcut") await app.keyboard.press("mod+n");
+    else await app.press(action === "sidebar" ? "label:在 Alpha 新建会话" : "label:在 Beta 新建会话");
+    await app.waitUntil(() => app.texts().includes("开始一个新会话"));
+    expect(app.texts()).not.toContain(`已收到：${action}。`);
+  }
+  expect(app.texts()).toContain("Beta / 新会话");
+});
+
 test("sessionTabs pure helpers maintain pin, project grouping, cycling, fallback and drag reorder", () => {
   const projectMap: Record<string, string | undefined> = {
     a1: "alpha",

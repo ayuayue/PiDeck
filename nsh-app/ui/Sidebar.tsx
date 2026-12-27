@@ -700,9 +700,7 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
         tone: wb.busy() ? "info" : "success",
         streaming: wb.busy(),
         sub: `${project?.name ?? "工作区"} · ${wb.busy() ? shortModel(wb.chat.model()?.id ?? "") : "等待输入"}`,
-        onPress: () => {
-          if (!wb.view().startsWith("session")) void wb.startNewSession();
-        },
+        onPress: () => wb.showToast("当前已打开此会话"),
       });
     }
     for (const rt of runtimeList) {
@@ -725,7 +723,7 @@ function ActivityContent(props: { wb: Workbench; p: Palette; now: number }) {
         sub: `${rtProject} · ${rtModel || "后台"}${isActive ? " · 当前" : " · 后台"}`,
         onPress: () => {
           if (session) wb.openSearchSession(session);
-          else if (!rt.sessionFile) void wb.startNewSession();
+          else wb.showToast("会话尚未收录，请稍后再试");
         },
       });
     }

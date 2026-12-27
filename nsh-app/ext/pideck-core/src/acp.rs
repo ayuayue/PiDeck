@@ -452,7 +452,6 @@ struct AcpEngine {
     project_id: String,
     cwd: String,
     session_cwd: String,
-    session_key: String,
     tool: AcpToolConfig,
     state_dir: PathBuf,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
@@ -1210,10 +1209,6 @@ fn shutdown_current() {
     }
 }
 
-fn key_of(session_id: Option<&str>) -> String {
-    session_id.unwrap_or("").trim().to_lowercase()
-}
-
 fn find_tool(state_dir: &Path, tool_id: &str) -> Result<AcpToolConfig, String> {
     let settings = settings::load(state_dir);
     if !settings.acp_enabled {
@@ -1366,7 +1361,6 @@ fn spawn_engine(
         project_id: project_id.to_owned(),
         cwd: cwd.to_owned(),
         session_cwd: session_cwd.clone(),
-        session_key: key_of(resume.as_ref().map(|m| m.id.as_str())),
         tool: tool.clone(),
         state_dir: state_dir.to_path_buf(),
         stdin,
@@ -1530,25 +1524,30 @@ fn load_resume_meta(state_dir: &Path, session_id: &str) -> Result<AcpSessionMeta
 
 /// 打开（或复用）一个 ACP 会话。返回结构与 pi 的 chat.open 对齐。
 pub fn open(body: &Value) -> Result<Value, String> {
+    open_in(body, &crate::paths::nsh_state_dir())
+}
+
+fn open_in(body: &Value, state_dir: &Path) -> Result<Value, String> {
     let cwd = body.get("cwd").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
     if cwd.is_empty() {
         return Err("缺少项目工作目录".to_owned());
     }
-    let state_dir = crate::paths::nsh_state_dir();
     let session_id = body
         .get("sessionId")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let wanted_key = key_of(session_id.as_deref());
 
-    {
+    // 无 ID 表示 session/new。只有显式续聊同一条会话时才复用运行中的工具。
+    if let Some(id) = session_id.as_deref() {
         let guard = engine_slot().lock().unwrap();
-        if let Some(engine) = guard.as_ref() {
-            if engine.alive() && engine.cwd.eq_ignore_ascii_case(&cwd) && engine.project_id == project_id && engine.session_key == wanted_key {
-                let shared = engine.shared.lock().unwrap();
+        if let Some(engine) = guard.as_ref().filter(|engine| {
+            engine.project_id == project_id && engine.cwd.eq_ignore_ascii_case(&cwd) && engine.alive()
+        }) {
+            let shared = engine.shared.lock().unwrap();
+            if shared.session_id.as_deref() == Some(id) {
                 return Ok(json!({
                     "reused": true,
                     "backend": "acp",
@@ -1562,9 +1561,9 @@ pub fn open(body: &Value) -> Result<Value, String> {
         }
     }
 
-    let settings_file = settings::load(&state_dir);
+    let settings_file = settings::load(state_dir);
     let resume = match session_id.as_deref() {
-        Some(id) => Some(load_resume_meta(&state_dir, id)?),
+        Some(id) => Some(load_resume_meta(state_dir, id)?),
         None => None,
     };
     let tool_id = if let Some(meta) = resume.as_ref() {
@@ -1583,10 +1582,10 @@ pub fn open(body: &Value) -> Result<Value, String> {
     if tool_id.trim().is_empty() {
         return Err("还没有配置默认 ACP 工具，请到设置 → ACP 工具添加并设为默认".to_owned());
     }
-    let tool = find_tool(&state_dir, &tool_id)?;
+    let tool = find_tool(state_dir, &tool_id)?;
 
     shutdown_current();
-    let engine = spawn_engine(&project_id, &cwd, tool, resume, &state_dir)?;
+    let engine = spawn_engine(&project_id, &cwd, tool, resume, state_dir)?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
         (shared.cursor, shared.to_json())
@@ -2645,14 +2644,21 @@ rl.on('line', (line) => {
         eprintln!("[acp mock] archive messages: {}", archive["messages"]);
         let history = crate::history::read_acp_archive(&metas[0].archive_path, None, None).expect("archive history");
         assert!(history["items"].as_array().map(|a| a.len()).unwrap_or(0) >= 2, "history should have items: {history}");
-        let saved_meta = metas[0].clone();
-        close().unwrap();
-
-        // 外部导入会话（无本地归档）：session/load 重放历史 → 生成归档 → 可读回完整时间线。
         let mut settings = settings::SettingsFile::default();
         settings.acp_tools.push(tool.clone());
         settings.default_acp_tool_id = "mock".into();
         settings::save(&state, &settings).unwrap();
+        let mut request = json!({ "projectId": "p1", "cwd": project });
+        let fresh = open_in(&request, &state).unwrap();
+        assert_eq!(fresh["reused"], false);
+        assert_ne!(fresh["state"]["sessionId"], metas[0].id);
+        request["sessionId"] = json!(metas[0].id);
+        let resumed = open_in(&request, &state).unwrap();
+        assert_eq!(resumed["state"]["sessionId"], metas[0].id);
+        assert_eq!(open_in(&request, &state).unwrap()["reused"], true);
+        close().unwrap();
+
+        // 外部导入会话（无本地归档）：session/load 重放历史 → 生成归档 → 可读回完整时间线。
         let imported = import_sessions(
             &state,
             "p1",
@@ -2691,7 +2697,6 @@ rl.on('line', (line) => {
         assert!(items.iter().any(|item| item["kind"] == "assistant" && item["blocks"].to_string().contains("old file content")));
         assert!(items.iter().any(|item| item["kind"] == "assistant" && item["blocks"].to_string().contains("第二答")));
         engine2.stop();
-        let _ = saved_meta;
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

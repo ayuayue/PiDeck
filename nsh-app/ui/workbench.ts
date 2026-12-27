@@ -2565,6 +2565,11 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     void refreshGit(true);
   }
 
+  function adoptDraft(id: string) {
+    drafts.adopt(id);
+    if (pendingSend) pendingSend.owner = "session:" + id;
+  }
+
   function renderNewSessionAdopt(): boolean {
     if (view() !== "new") return false;
     const sf = chat.sessionFile();
@@ -2577,8 +2582,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (!match) return false;
     // 新会话落盘只是同一引擎改名，不能为下一条消息重新打开进程。
     attachedKey = match.backend === "acp" ? `acp|${match.id}` : `${match.projectId}|${match.filePath.toLowerCase()}`;
-    drafts.adopt(match.id);
-    if (pendingSend) pendingSend.owner = "session:" + match.id;
+    adoptDraft(match.id);
     rememberSessions([match]);
     ensureSessionTab(match.id);
     liveSessionId.set(match.id);
@@ -3051,8 +3055,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       return false;
     }
     setScope("chat");
-    if (selectedProjectId() !== chat.id) selectProject(chat.id);
-    return startNewSession();
+    return startNewSessionFor(chat.id);
   }
 
   // ---------- navigation ----------
@@ -3083,28 +3086,6 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (drawerOpen() && drawerTab() === "terminal") void ensureTerminal();
   }
 
-  /** 在指定项目直接开启新会话，不经过中间项目总览页。 */
-  function startNewSessionFor(projectId: string): Promise<boolean> {
-    ensureProjectExpanded(projectId);
-    if (selectedProjectId() !== projectId) {
-      stashTerminal(selectedProjectId());
-      resetWatchBaseline();
-      selectedProjectId.set(projectId);
-      const cached = projectSessions()[projectId];
-      sessions.set(cached ?? []);
-      archivedSessions.set([]);
-      archivedOpen.set(false);
-      sessionTotal.set(cached?.length ?? 0);
-      sessionStatus.set(cached ? "ready" : "loading");
-      resetProjectPanels();
-      void loadSessionsFor(projectId, !!cached);
-      if (drawerOpen()) refreshProjectPanels();
-      void pollWatch();
-      if (drawerOpen() && drawerTab() === "terminal") void ensureTerminal();
-    }
-    return startNewSession();
-  }
-
   function goHome() {
     selectedSessionId.set(null);
     newSessionMode.set(false);
@@ -3120,6 +3101,10 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       showToast("请先选择项目", "danger");
       return Promise.resolve(false);
     }
+    return startNewSessionFor(projectId);
+  }
+
+  function startNewSessionFor(projectId: string): Promise<boolean> {
     const project = projects().find((item) => item.id === projectId);
     if (!project) {
       showToast("所属项目已不在当前工作区，无法开始新会话", "danger");
@@ -3129,17 +3114,26 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       showToast("项目目录不存在，无法开始新会话", "danger");
       return Promise.resolve(false);
     }
-    // 已处于新会话草稿态时复用当前引擎启动，避免清空已输入的上下文或重复拉起 pi。
-    if (view() === "new") return attachEngine(projectId, null);
-    detachEngine();
+    ensureProjectExpanded(projectId);
+    // 首轮可能还在生成或尚未被会话列表收录。此时仍显示「新会话」，但引擎已经有上下文。
+    if (view() === "new") {
+      if (timeline().length === 0 && selectedProjectId() === projectId) {
+        if (chat.status() === "ready") showToast("已在新会话中，可直接输入消息");
+        return attachEngine(projectId, null);
+      }
+      const id = chat.sessionId();
+      if (id && timeline().length > 0) adoptDraft(id);
+    }
+    if (selectedProjectId() !== projectId) selectProject(projectId);
+    else {
+      detachEngine();
+      resetHistory();
+    }
     newSessionMode.set(true);
     selectedSessionId.set(null);
     chatSearchOpen.set(false);
     liveSessionId.set(null);
-    resetHistory();
     historyStatus.set("ready");
-    chat.error.set("");
-    chat.stopping.set(false);
     return attachEngine(projectId, null);
   }
 
