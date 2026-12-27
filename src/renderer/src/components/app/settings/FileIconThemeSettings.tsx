@@ -149,17 +149,25 @@ export function FileIconThemeSettings({ draft, updateDraft, isDirty }: Props) {
 				</Select>
 			</SettingRow>
 
-			<SettingRow title={t("settings.fileIconThemeImportLabel")} description={t("settings.fileIconThemeImportDesc")} stacked>
-				<div className="flex w-full flex-wrap items-center justify-end gap-2" data-testid="file-icon-import-buttons">
-					<Button type="button" size="sm" variant="outline" disabled={busy} data-testid="file-icon-import-archive" onClick={() => void handleImport("archive")}>
-						{t("settings.fileIconThemeImportArchive")}
-					</Button>
-					<Button type="button" size="sm" variant="outline" disabled={busy} data-testid="file-icon-import-folder" onClick={() => void handleImport("directory")}>
-						{t("settings.fileIconThemeImportFolder")}
-					</Button>
-					<Button type="button" size="sm" variant="ghost" data-testid="file-icon-licenses" onClick={() => setLicensesOpen(true)}>
-						{t("settings.fileIconThemeLicenses")}
-					</Button>
+			<div className="border-t border-border-subtle/60 px-1 py-1">
+				<div className="flex min-h-[40px] flex-wrap items-center justify-between gap-x-6 gap-y-2">
+					<div className="min-w-0 flex-1">
+						<span className="inline-flex items-center gap-1 text-control font-medium text-foreground">{t("settings.fileIconThemeImportLabel")}</span>
+						<small className="mt-1 block text-caption leading-relaxed text-muted-foreground" data-testid="file-icon-import-desc">
+							{t("settings.fileIconThemeImportDesc")}
+						</small>
+					</div>
+					<div className="flex shrink-0 flex-wrap items-center justify-end gap-2" data-testid="file-icon-import-buttons">
+						<Button type="button" size="sm" variant="outline" disabled={busy} data-testid="file-icon-import-archive" onClick={() => void handleImport("archive")}>
+							{t("settings.fileIconThemeImportArchive")}
+						</Button>
+						<Button type="button" size="sm" variant="outline" disabled={busy} data-testid="file-icon-import-folder" onClick={() => void handleImport("directory")}>
+							{t("settings.fileIconThemeImportFolder")}
+						</Button>
+						<Button type="button" size="sm" variant="ghost" data-testid="file-icon-licenses" onClick={() => setLicensesOpen(true)}>
+							{t("settings.fileIconThemeLicenses")}
+						</Button>
+					</div>
 				</div>
 				{packs.length > 0 ? (
 					<ul className="mt-2 w-full space-y-1">
@@ -175,7 +183,7 @@ export function FileIconThemeSettings({ draft, updateDraft, isDirty }: Props) {
 						))}
 					</ul>
 				) : null}
-			</SettingRow>
+			</div>
 
 			<Dialog open={licensesOpen} onOpenChange={setLicensesOpen}>
 				<DialogContent className="max-w-2xl">

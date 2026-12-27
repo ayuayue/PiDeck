@@ -147,6 +147,10 @@ test.describe("内置 A / B / C 图标主题与尺寸控制", () => {
 		const buttonsRight = licenseBtnBox.x + licenseBtnBox.width;
 		expect(Math.abs(buttonsRight - selectRight)).toBeLessThanOrEqual(2);
 		expect(Math.abs(licenseBtnBox.y - folderBtnBox.y)).toBeLessThanOrEqual(1, "三个按钮保持在同一水平行不折行");
+		const descBox = await settings.getByTestId("file-icon-import-desc").boundingBox();
+		if (!descBox) throw new Error("missing desc box");
+		const btnCenterY = licenseBtnBox.y + licenseBtnBox.height / 2;
+		expect(btnCenterY).toBeLessThan(descBox.y + descBox.height, "按钮必须上移到与说明同一行，而不是单独掉到说明下方");
 
 		await settings.getByTestId("file-icon-theme-select").click();
 		const options = window.getByRole("option");
