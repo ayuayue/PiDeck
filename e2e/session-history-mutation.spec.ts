@@ -114,13 +114,21 @@ test("fork reply: includes this AI reply in the new branch, omits later turns, p
 	await expect(activeComposer).toContainText("分叉后续第二问", { timeout: 15_000 });
 	await expect(timeline.locator(".user-turn").filter({ hasText: "分叉后续第二问" })).toHaveCount(0);
 
+	// 独立分叉（非换绑）：原会话记录与文件完整保留（原第 2 轮仍在原会话里），新会话是另一条独立会话。
+	const originDiskTexts: string[] = await window.evaluate(async (sid) => {
+		const page = await window.piDesktop.sessions.readRecordMessagePage(sid, undefined, 50);
+		return page.messages.map((m) => m.text ?? "");
+	}, originSessionId);
+	expect(originDiskTexts.some((t) => t.includes("分叉后续第二问"))).toBe(true);
+	expect(originDiskTexts.some((t) => t.includes(reply2))).toBe(true);
+
 	// 在新分支输入框写新方向直接发送：上下文基于第一条回复之后继续
 	await activeComposer.fill("从第一条回复换个方向走");
 	await window.locator(".composer-send-primary:visible").click();
 	await expect(timeline).toContainText("Mock 回复：「从第一条回复换个方向走」流式渲染验证完成。", { timeout: 45_000 });
 	await waitIdle(window);
 
-	// 再测最后一轮 AI 回复上的「分叉」（后面没有下一条 user → 走 clone RPC）：
+	// 再测最后一轮 AI 回复上的「独立分叉」（后面没有下一条 user → 保留全部分支内容、不预填下一轮原话）：
 	// 新分支保留全部已完成轮次（含本轮回复），输入框仍留空，sessionId 再次变化。
 	const branchSessionId = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
 	const lastTurn = timeline.locator(".turn-row").last();
@@ -129,7 +137,54 @@ test("fork reply: includes this AI reply in the new branch, omits later turns, p
 	await expect(window.locator(".composer[data-session-id]:visible")).not.toHaveAttribute("data-session-id", branchSessionId ?? "", { timeout: 30_000 });
 	await expect(timeline).toContainText("从第一条回复换个方向走", { timeout: 30_000 });
 	await expect(timeline).toContainText("Mock 回复：「从第一条回复换个方向走」流式渲染验证完成。", { timeout: 30_000 });
-	await expect(window.locator(".composer .rich-input:visible")).not.toContainText("从第一条回复换个方向走", { timeout: 10_000 });
+	await expect.poll(async () => (await window.locator(".composer .rich-input:visible").innerText()).trim(), { timeout: 15_000 }).toBe("");
+});
+
+test("busy undo & resend: enabled while running, confirm stop then rewind in place without changing sessionId", async ({ window }) => {
+	test.setTimeout(180_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+	await startAgent(window);
+	const timeline = window.locator(".message-timeline:visible");
+	await sendTurn(window, "运行前先发的基线第一句");
+	await waitIdle(window);
+	const originSessionId = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
+	const convBefore = await window.locator(".conversation").count();
+
+	// ── 运行中点「撤销」：按钮不置灰可点，确认框提示先停止本轮；确认后原话回填、sessionId 不变、侧栏不增 ──
+	await window.locator(".composer .rich-input:visible").fill("运行中撤销慢流目标 BURST");
+	await window.locator(".composer-send-primary:visible").click();
+	await expect(window.locator(".composer-send-primary:visible").first()).toHaveAttribute("aria-label", "停止", { timeout: 10_000 });
+	const firstBubble = timeline.locator(".user-turn").filter({ hasText: "运行前先发的基线第一句" }).last();
+	await firstBubble.hover();
+	const undoBtn = firstBubble.locator('[data-user-action="undo"]');
+	await expect(undoBtn).toBeEnabled();
+	await undoBtn.click();
+	const dlg = window.getByRole("dialog");
+	await expect(dlg).toBeVisible({ timeout: 10_000 });
+	await expect(dlg).toContainText("先停止本轮再继续");
+	await dlg.getByRole("button", { name: "撤销", exact: true }).click();
+
+	await expect.poll(async () => (await window.locator(".composer .rich-input:visible").innerText()).trim(), { timeout: 30_000 }).toBe("运行前先发的基线第一句");
+	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", originSessionId ?? "", { timeout: 15_000 });
+	expect(await window.locator(".conversation").count()).toBe(convBefore);
+
+	// ── 运行中点「重发」：不置灰不隐藏，弹「先停止本轮再重发」确认；确认后自动重发成功且 sessionId 不变 ──
+	await window.locator(".composer .rich-input:visible").fill("运行中重发慢流目标 BURST");
+	await window.locator(".composer-send-primary:visible").click();
+	await expect(window.locator(".composer-send-primary:visible").first()).toHaveAttribute("aria-label", "停止", { timeout: 10_000 });
+	const runningBubble = timeline.locator(".user-turn").filter({ hasText: "运行中重发慢流目标 BURST" }).last();
+	await runningBubble.hover();
+	const resendBtn = runningBubble.locator('[data-user-action="resend"]');
+	await expect(resendBtn).toBeEnabled();
+	await resendBtn.click();
+	const resendDlg = window.getByRole("alertdialog").or(window.getByRole("dialog")).last();
+	await expect(resendDlg).toContainText("先停止本轮再重发", { timeout: 10_000 });
+	await resendDlg.getByRole("button", { name: "停止并重发", exact: true }).click();
+
+	// 自动重发成功：原话只保留重发后的这一条用户消息，并拿到 1 份新回复，sessionId 始终不变
+	await expect(timeline.locator(".user-turn").filter({ hasText: "运行中重发慢流目标 BURST" })).toHaveCount(1, { timeout: 45_000 });
+	await expect(timeline.locator(".turn-row").filter({ hasText: "Mock 回复：「BURST」第一段缓慢吐字" })).toHaveCount(1, { timeout: 45_000 });
+	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", originSessionId ?? "", { timeout: 15_000 });
 });
 
 test("in-place undo: rewinds current session without forking, keeps sessionId, disk reload does not resurrect", async ({ window }) => {

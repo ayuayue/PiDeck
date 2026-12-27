@@ -330,6 +330,7 @@ export const ipcChannels = {
 	sessionsRuntimeGetForkMessages: "sessions:runtime-get-fork-messages",
 	sessionsRuntimeFork: "sessions:runtime-fork",
 	sessionsRuntimeTreeRewind: "sessions:runtime-tree-rewind",
+	sessionsRuntimeForkIndependent: "sessions:runtime-fork-independent",
 	/** 渲染层汇报当前聚焦的会话（用于非聚焦会话 Ask 请求的桌面通知） */
 	sessionsSetFocusedSession: "sessions:set-focused-session",
 	/**

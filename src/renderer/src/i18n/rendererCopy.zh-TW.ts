@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 49f21e6f89b347b5e27e666d0c26d9f1c6d62f1d4269f45384db6a750d24b458（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 26947eaeb209e996227841bdef9d153b73c4550e74482e671d77cc1e550c219a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -787,6 +787,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.forkEmptyTarget": "未返回目標會話",
 	"app.undoUserTurn": "撤銷",
 	"app.undoUserTurnTitle": "撤銷",
+	"app.treeUndoStopFirstHint": "正在回覆中，確認後會先停止本輪再繼續。",
+	"app.treeResendStopTitle": "先停止本輪再重發？",
+	"app.treeResendStopBody": "當前正在回覆。確認後將先停止本輪，再重發這條原話。",
+	"app.treeResendStopConfirm": "停止並重發",
 	"app.treeUndoDialogTitle": "撤銷到這條訊息之前？",
 	"app.treeUndoDialogDesc": "將在當前會話內原地回退（不分叉、不新建會話，側欄不變）。這條訊息的原話會放回輸入框，方便你修改後重發或直接重試。",
 	"app.treeUndoRevertFilesLabel": "同時回滾程式碼檔案到最近檢查點",

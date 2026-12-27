@@ -44,7 +44,6 @@ import type { SessionCatalogEntry } from "./SessionCatalog";
 import { acpAgentCreateFields } from "./catalog/catalogAcpDiscovery";
 import { StoppedMessageIdentityCache } from "../pi/stoppedMessageIdentity";
 import type { RemoteSessionMessageMutationResolver, SessionAgentGateway, SessionCatalogGateway, SessionProjectLocatorResolver, SessionRuntimeLogger } from "./runtime/sessionRuntimeGateways";
-
 // 网关契约（catalog / agent / logger）搬进了 `runtime/sessionRuntimeGateways.ts`；
 // 这里只作 re-export，调用方（AgentManager / DSH / ACP / CompositeAgentGateway…）的 import 路径不变。
 export type { RemoteSessionMessageMutationResolver, SessionAgentGateway, SessionCatalogGateway, SessionProjectLocatorResolver, SessionRuntimeLogger };
@@ -55,9 +54,7 @@ import { buildRuntimeInfo } from "./runtime/runtimeInfo";
 import { SessionRuntimeCommandError } from "./runtime/sessionRuntimeCommandError";
 import { RuntimeStopReclaim, type StopReservation } from "./runtime/runtimeStopReclaim";
 import { runtimeEventBacklog } from "./runtimeEventBacklog";
-
 import { PromptDelivery, pruneDeliveryCache } from "./runtime/promptDelivery";
-
 export type PendingUiRequestSnapshot = {
 	sessionId: string;
 	agentId: string;
@@ -72,28 +69,22 @@ export type PendingUiRequestSnapshot = {
 	batchQuestions?: AgentUiBatchQuestion[];
 	batchReview?: boolean;
 };
-
 type PendingUiRequest = PendingUiRequestSnapshot;
-
 export type SessionRuntimeBinding = {
 	sessionId: string;
 	agentId: string;
 	runtimeGeneration: number;
 };
-
 /**
  * coordinator 自己发起的解绑必须让渲染层知道（主进程注入 `emitSessionRuntimeDetach`）。
  * 只服务「终态惰性解绑」：stop/restart/删除/fork 换绑的解绑由调用方推送 detach，
  * 这里重复推会打乱渲染层的代际判定（`SessionRuntimeEvent` 的 detach 分支）。
  */
 export type SessionRuntimeDetachNotifier = (binding: SessionRuntimeBinding) => void;
-
 type RuntimeReplacement = StopReservation;
-
 type DispatchLease = SessionRuntimeBinding & {
 	leaseId: number;
 };
-
 const AGENT_READY_TIMEOUT_MS = 60_000;
 /** 删除前等 agent 进程退出的上限：超时也放行删除，由扫描层重试与结构化错误兜底。 */
 const DELETE_STOP_TIMEOUT_MS = 3000;
@@ -103,19 +94,15 @@ const DELETE_STOP_TIMEOUT_MS = 3000;
  * 所以取 5s：足够覆盖远端 RTT，又不至于让真·在途 prompt 把用户卡太久（超时后仍按原语义硬失败）。
  */
 const REPLACEMENT_LEASE_GRACE_MS = 5000;
-
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
-
 function isTerminalAgent(tab: AgentTab): boolean {
 	return tab.status === "error" || tab.status === "closed";
 }
-
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
 export class SessionRuntimeCoordinator {
 	private readonly contextUpdates = new SessionContextUpdateGate();
 	private readonly activationBySession = new Map<string, Promise<AgentTab>>();
@@ -172,7 +159,6 @@ export class SessionRuntimeCoordinator {
 	/** 停止收尾与闲置回收准入判定的协作对象；见 `runtime/runtimeStopReclaim.ts`。 */
 	private readonly stopReclaim: RuntimeStopReclaim;
 	private detachedNotifier: SessionRuntimeDetachNotifier | undefined;
-
 	constructor(
 		private readonly catalog: SessionCatalogGateway,
 		private readonly agents: SessionAgentGateway,
@@ -213,23 +199,19 @@ export class SessionRuntimeCoordinator {
 			stopRuntime: (target) => this.stopRuntime(target),
 		});
 	}
-
 	/** 偏好重放留在宿主：调用点（激活/重启/换绑）只认这个方法名，实现见协作对象。 */
 	private applyLatestPreferences(sessionId: string, agentId: string): Promise<boolean> {
 		return this.preferences.applyLatestPreferences(sessionId, agentId);
 	}
-
 	/** 渲染层在 currentSessionId 变化时汇报聚焦会话（见 sessions:set-focused-session IPC）。 */
 	setFocusedSession(sessionId: string | undefined): void {
 		this.focusedSessionId = sessionId;
 		// 聚焦切换高频发生（点列表即触发），用 debug 级别避免刷屏
 		void this.logger?.info("session-runtime", "Focused session changed", { sessionId });
 	}
-
 	getFocusedSession(): string | undefined {
 		return this.focusedSessionId;
 	}
-
 	/**
 	 * 订阅「有消息提交到某会话」：渲染层、Web 端、飞书 / 微信桥、自动化、宿主内部转发都经 send，
 	 * 订阅者据 requestId 自行区分来源。只在通过入参校验后、投递（激活运行时）之前同步触发一次。
@@ -240,7 +222,6 @@ export class SessionRuntimeCoordinator {
 			this.promptSubmittedListeners.delete(listener);
 		};
 	}
-
 	mobileDeliveryStatus(sessionId: string, requestId: string, deviceId: string, cancel: boolean) {
 		pruneDeliveryCache(this.deliveryByRequest);
 		const entry = this.deliveryByRequest.get(`${this.canonicalSessionId(sessionId)}\u0000${requestId}`);
@@ -248,7 +229,6 @@ export class SessionRuntimeCoordinator {
 		if (cancel) entry.cancel?.();
 		return entry.status;
 	}
-
 	send(input: SendSessionPromptInput, deviceId?: string): Promise<SendSessionPromptResult> {
 		const sessionId = input.sessionId.trim();
 		const requestId = input.requestId.trim();
@@ -268,7 +248,6 @@ export class SessionRuntimeCoordinator {
 				// 订阅者失败不能挡住用户的消息
 			}
 		}
-
 		pruneDeliveryCache(this.deliveryByRequest);
 		// #354：渲染层可能还抱着已被身份归并的历史会话 ID。投递去重与后续整个状态机
 		// （activation gate / dispatch lease / catalog attach）必须统一用现存 ID，否则同一
@@ -278,12 +257,10 @@ export class SessionRuntimeCoordinator {
 		const existing = this.deliveryByRequest.get(cacheKey);
 		if (existing && existing.deviceId !== deviceId) return Promise.resolve(this.rejected(input, "Request ID unavailable"));
 		if (existing) return existing.promise;
-
 		const cacheEntry = new PromptDelivery(deviceId, (delivery) => this.sendOnce({ ...input, sessionId: canonicalSessionId, requestId }, delivery));
 		this.deliveryByRequest.set(cacheKey, cacheEntry);
 		return cacheEntry.promise;
 	}
-
 	/**
 	 * catalog 外部删除清理的活性探针（纯查询，无 getAgentId 的终态解绑副作用）：
 	 * 绑定存在且 agent 未到终态即视为活会话——pi 在首条消息前可能尚未创建 session
@@ -308,7 +285,6 @@ export class SessionRuntimeCoordinator {
 		if (!agentId) return this.listPendingUiRequests(id).length > 0;
 		return Boolean(this.agents.list().some((tab) => tab.id === agentId && tab.status !== "closed") || this.hasPendingUiRequest(id, agentId));
 	}
-
 	getAgentId(sessionId: string): string | undefined {
 		const canonicalSessionId = this.canonicalSessionId(sessionId);
 		const agentId = this.agentIdBySession.get(canonicalSessionId);
@@ -335,14 +311,12 @@ export class SessionRuntimeCoordinator {
 		if (binding) this.notifyRuntimeDetached({ ...binding, agentId });
 		return undefined;
 	}
-
 	/**
 	 * 注入 detach 通知（主进程 `emitSessionRuntimeDetach`）。见 `SessionRuntimeDetachNotifier`。
 	 */
 	setDetachedNotifier(notifier: SessionRuntimeDetachNotifier | undefined): void {
 		this.detachedNotifier = notifier;
 	}
-
 	/**
 	 * 推送解绑通知。这里吞异常并留 warn：解绑发生在查询路径中（历史读取等 IPC 会走到），
 	 * 推送失败不能连带让用户的读盘请求失败——渲染层下次激活时仍会用新绑定自然收敛。
@@ -355,11 +329,9 @@ export class SessionRuntimeCoordinator {
 			void this.logger?.warn("session-runtime", "Runtime detach notification failed", { ...binding, error: errorMessage(error) });
 		}
 	}
-
 	getSessionId(agentId: string): string | undefined {
 		return this.sessionIdByAgent.get(agentId);
 	}
-
 	/**
 	 * 进程监控用：按 agentId 反查会话身份（sessionId + 标题）。
 	 * 标题取 catalog 条目，供监控表直接展示「是哪个会话」；
@@ -371,7 +343,6 @@ export class SessionRuntimeCoordinator {
 		const entry = this.catalog.get(sessionId);
 		return { sessionId, sessionTitle: entry?.title };
 	}
-
 	/**
 	 * 会话级模型目录分流用的窄接口：这条会话是否属于远端主机。
 	 *
@@ -385,7 +356,6 @@ export class SessionRuntimeCoordinator {
 		if (!entry) return false;
 		return this.remoteHostIdForSession(entry.projectId, entry.locator) !== undefined;
 	}
-
 	/**
 	 * 这条会话的 runtime 在哪台机器上（undefined = 本机）。
 	 *
@@ -399,7 +369,6 @@ export class SessionRuntimeCoordinator {
 		const projectLocator = this.resolveProjectLocator?.(projectId);
 		return projectLocator?.kind === "ssh" ? projectLocator.hostId : undefined;
 	}
-
 	/** 运行时快照：同一会话一条（会话 ID 按 catalog 别名归一化，终态条目跳过、不触发解绑）。 */
 	listRuntimes(): SessionRuntimeInfo[] {
 		const result: SessionRuntimeInfo[] = [];
@@ -416,7 +385,6 @@ export class SessionRuntimeCoordinator {
 		}
 		return result.sort((left, right) => right.createdAt - left.createdAt);
 	}
-
 	/**
 	 * 会话的 runtime 目标（会话身份 ↔ 运行实例的稳定地址）。
 	 *
@@ -434,22 +402,18 @@ export class SessionRuntimeCoordinator {
 		if (!binding || binding.sessionId !== canonicalSessionId) return undefined;
 		return { sessionId: canonicalSessionId, agentId, runtimeGeneration: binding.runtimeGeneration };
 	}
-
 	/** A pending activation owns the Session even before AgentManager binding completes. */
 	isActivating(sessionId: string): boolean {
 		return this.activationBySession.has(this.canonicalSessionId(sessionId));
 	}
-
 	/** 最近一次激活是否被 {@link cancelActivation} 作废（下次激活开始时清空）。 */
 	isActivationCancelled(sessionId: string): boolean {
 		return this.cancelledActivationReports.has(this.canonicalSessionId(sessionId));
 	}
-
 	/** Hold new activations through cancellation, detach events and the catalog commit. */
 	withRuntimeContextUpdate<T>(sessionId: string, update: () => Promise<T>): Promise<T> {
 		return this.contextUpdates.run(this.canonicalSessionId(sessionId), update);
 	}
-
 	/** Cancel old handshakes and drop late bindings; context writes hold the outer activation gate. */
 	async cancelActivation(sessionId: string): Promise<void> {
 		const canonicalSessionId = this.canonicalSessionId(sessionId);
@@ -471,7 +435,6 @@ export class SessionRuntimeCoordinator {
 			this.cancelledActivations.delete(canonicalSessionId);
 		}
 	}
-
 	/**
 	 * Register a runtime that is being started by a caller outside the normal
 	 * activateRuntime path (currently anonymous --no-session sessions).
@@ -484,7 +447,6 @@ export class SessionRuntimeCoordinator {
 		const normalizedSessionId = this.canonicalSessionId(sessionId.trim());
 		if (!normalizedSessionId) throw new Error("Session ID is required");
 		if (this.activationBySession.has(normalizedSessionId)) return;
-
 		this.activationBySession.set(normalizedSessionId, activation);
 		// Do not use Promise.finally here: its derived rejection would become an
 		// unhandled promise when nobody races the background activation. The
@@ -494,13 +456,11 @@ export class SessionRuntimeCoordinator {
 			() => this.clearPendingRuntime(normalizedSessionId, activation),
 		);
 	}
-
 	private clearPendingRuntime(sessionId: string, activation: Promise<AgentTab>): void {
 		if (this.activationBySession.get(sessionId) === activation) {
 			this.activationBySession.delete(sessionId);
 		}
 	}
-
 	/**
 	 * 删除前强制释放运行时：先解绑让侧栏立刻可删，再停进程并等它真的退出（停进程失败/超时也不挡
 	 * catalog 删除）。解绑必须推 detach（同终态惰性解绑协议），否则非侧栏入口删掉的会话会留
@@ -534,7 +494,6 @@ export class SessionRuntimeCoordinator {
 			this.deletingSessions.delete(requestedSessionId);
 		}
 	}
-
 	/**
 	 * 删除路径的停进程收尾：有等待能力的网关必须等进程真正退出再返回。
 	 * 老网关（或 DSH 这类无进程池实现）退回只发 stop，超时也不挡删除。
@@ -555,7 +514,32 @@ export class SessionRuntimeCoordinator {
 			void this.logger?.warn("session-runtime", "Agent exit timed out before session delete", { agentId, timeoutMs: DELETE_STOP_TIMEOUT_MS });
 		}
 	}
-
+	/** 独立分叉（单进程路线 B）：该新会话 runtime 已在 activate 中以原生 --fork 启动（原会话进程/文件零触碰）；非末轮再在它自己体内原地退到 nextUser 之前。 */
+	async activateIndependentFork(sessionId: string, options: { sourceSessionFile: string; forkTitle: string; nextUser?: { entryId?: string; text: string }; runTreeRewind: (agentId: string, entryId: string) => Promise<{ cancelled?: boolean }> }): Promise<{ targetSessionId: string }> {
+		this.pendingInitialForkFrom.set(sessionId, options.sourceSessionFile);
+		try {
+			const activated = await this.activateRuntime(sessionId);
+			if (!activated.ok) throw new Error("Failed to activate independent fork runtime");
+		} finally {
+			this.pendingInitialForkFrom.delete(sessionId);
+		}
+		const target = this.getTarget(sessionId);
+		if (!target) throw new Error("Independent fork runtime target unavailable");
+		if (options.nextUser) {
+			let entryId = options.nextUser.entryId;
+			if (!entryId && options.nextUser.text.trim()) {
+				const forkMsgs = await this.agents.getForkMessages(target.agentId);
+				const nextText = options.nextUser.text.trim();
+				const found = [...forkMsgs].reverse().find((item) => item.text?.trim() === nextText);
+				entryId = found?.entryId;
+			}
+			if (!entryId) throw new Error("Cannot resolve next user anchor for independent fork");
+			const rewound = await options.runTreeRewind(target.agentId, entryId);
+			if (rewound.cancelled) throw new Error("Independent fork positioning was cancelled");
+		}
+		await this.agents.rename(target.agentId, options.forkTitle).catch(() => undefined);
+		return { targetSessionId: sessionId };
+	}
 	getRuntimeMessages(sessionId: string): SessionTargetedValue<ChatMessage[]> | undefined {
 		const target = this.getTarget(sessionId);
 		if (!target) return undefined;
@@ -565,7 +549,6 @@ export class SessionRuntimeCoordinator {
 		if (!this.validateTarget(target).ok) return undefined;
 		return { target, value: messages };
 	}
-
 	async activateRuntime(sessionId: string): Promise<SessionCommandResult<SessionRuntimeInfo>> {
 		// #354 别名归一化 + 被接替会话重定向：runtimeInfo 拿旧 ID 查询会误报 SESSION_RUNTIME_CHANGED；supersededBy 的旧会话先换成接替者，否则残留标签让它复活、侧栏多一行同名会话。
 		const canonicalSessionId = this.canonicalSessionId(resolveSupersededSessionId(sessionId, (id) => this.catalog.get(id)) ?? sessionId);
@@ -587,7 +570,6 @@ export class SessionRuntimeCoordinator {
 			return this.commandFailure(error);
 		}
 	}
-
 	/**
 	 * An anonymous record already has a process created with `--no-session`.
 	 * Bind it directly instead of routing it through normal activation, which
@@ -610,7 +592,6 @@ export class SessionRuntimeCoordinator {
 		});
 		return this.runtimeInfo(canonicalSessionId, tab);
 	}
-
 	validateTarget(target: SessionRuntimeTarget): SessionCommandResult<SessionRuntimeTarget> {
 		try {
 			const canonical = this.canonicalTarget(target);
@@ -620,7 +601,6 @@ export class SessionRuntimeCoordinator {
 			return this.commandFailure(error);
 		}
 	}
-
 	renameRuntime(target: SessionRuntimeTarget, name: string): Promise<SessionCommandResult<SessionTargetedValue<AgentTab>>> {
 		return this.runTargetCommand(target, async (agentId) => {
 			const result = await this.agents.rename(agentId, name);
@@ -632,11 +612,9 @@ export class SessionRuntimeCoordinator {
 			return result;
 		});
 	}
-
 	abortRuntime(target: SessionRuntimeTarget): Promise<SessionCommandResult<SessionTargetedValue<void>>> {
 		return this.runTargetCommand(target, (agentId) => this.agents.abort(agentId));
 	}
-
 	compactRuntime(target: SessionRuntimeTarget, prompt?: string): Promise<SessionCommandResult<SessionTargetedValue<AgentRuntimeState>>> {
 		return this.runTargetCommand(target, (agentId) => this.agents.compact(agentId, prompt));
 	}
@@ -1487,6 +1465,8 @@ export class SessionRuntimeCoordinator {
 		return sessionId === target.sessionId ? target : { ...target, sessionId };
 	}
 
+	private readonly pendingInitialForkFrom = new Map<string, string>();
+
 	private async activate(sessionId: string): Promise<AgentTab> {
 		if (this.deletingSessions.has(sessionId)) {
 			throw new Error(`Session is being deleted: ${sessionId}`);
@@ -1530,6 +1510,7 @@ export class SessionRuntimeCoordinator {
 			}
 		}
 
+		const initialForkFrom = this.pendingInitialForkFrom.get(sessionId);
 		const localSessionPath = locator?.kind === "local" ? locator.filePath : undefined;
 		// 远端会话文件只能来自远端记录的 `remotePath`（pi 重启同一会话的 `--session`）；草稿还没上报时
 		// 就是 undefined ⇒ 与本地新建会话同一个入参（远端 pi 会自己选一个新的会话文件并在握手时上报）。
@@ -1552,7 +1533,7 @@ export class SessionRuntimeCoordinator {
 			// 认领到的进程模型/扩展是 spawn 时快照：模型/思考档由下面的 applyLatestPreferences
 			// 按 catalog 最新值热补；扩展/代理等 spawn-only 输入靠 AgentManager 的指纹比对，
 			// 不一致根本不会被认领。created 保持 true：认领的进程归本次激活所有，失败清理必须能停掉它。
-			if (entry.backend !== "dsh" && entry.backend !== "acp" && !entry.filePath) {
+			if (entry.backend !== "dsh" && entry.backend !== "acp" && !entry.filePath && !initialForkFrom) {
 				tab = (await this.agents.claimStandbyAgent?.({ projectId: entry.projectId, sessionId, noSession: entry.noSession }).catch(() => null)) ?? undefined;
 			}
 		}
@@ -1567,6 +1548,7 @@ export class SessionRuntimeCoordinator {
 				// 远端运行时位置由项目 locator + 注入端口决定，会话文件只经 `sessionPath` 表达。
 				sessionLocator: remoteHostId === undefined ? locator : undefined,
 				sessionPath: remoteHostId === undefined ? localSessionPath : remoteSessionPath,
+				initialForkFrom,
 				environment: entry.environment,
 				source: entry.source,
 				backend: entry.backend,

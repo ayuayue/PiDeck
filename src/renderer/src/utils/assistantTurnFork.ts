@@ -3,42 +3,31 @@ import { t } from "../i18n";
 import type { NoticeKind } from "./notice";
 
 /**
- * AI 回复左下角「分叉」的纯编排逻辑（依赖注入，零 React / DOM 依赖，可直接 node:test 测行为）。
+ * AI 回复左下角「独立分叉」的纯编排逻辑（技术路线 B，依赖注入便于 node:test）。
  *
- * 语义：包含本条 AI 回复分叉出一个新会话并切换过去，原会话保留可见，新会话输入框留空。
- * 底层全部走 pi / DSH 已有 RPC 与主进程 `sessionForkCommands` 管线（不新增 IPC 通道）：
- * - 非最后一轮（后面有下一条用户消息）：`forkRuntimeSession(target, nextUserEntryId)`（不传 mutationFork，
- *   主进程走 `markForked: true`，新会话带 `(fork)` 后缀且新旧都在列表里）。
- *   pi `fork` 固定 position="before"，新分支 leaf = nextUser.parentId（本轮回复末尾），并把这条下一轮
- *   用户消息原文作为 `result.text` 返回 —— 分叉完成后把原文（含图片）回填【新会话】输入框，不自动发送。
- * - 最后一轮（后面没有下一条用户消息）：`cloneRuntime(target)`（pi `clone` = position:"at" 当前叶；
- *   DSH `clone` = 复制到最后一个完成的 turn）。后面没有下一轮原话，输入框保持留空。
+ * 语义：包含本条 AI 回复分叉出一个**独立的新会话**并切换过去；原会话的进程、文件与运行状态完全不被触碰：
+ * - 主进程起临时原生 `pi --mode rpc --fork <原文件>` 进程生成官方分支文件，非末轮在该新分支进程内退到下一条
+ *   用户消息之前（位置落点 = 本条回复末尾），随后临时进程退出；
+ * - 注册成新的独立 SessionRecord 并激活它自己的长期 runtime（不激活冷的原会话、不打断运行中的原会话）；
+ * - 切到新会话（标准侧栏打开链路，原会话在后台保留运行），非末轮把下一轮原话（含图片）预填进新输入框、不自动发；
+ *   末轮分叉后面没有下一轮原话，输入框留空。
  */
 export interface AssistantTurnForkDeps {
 	sessionId: string;
 	projectId: string;
-	/** 当前会话 runtime 是否 live（starting/idle/running）：live 直接复用 target，否则先 activateRuntime。 */
-	isLive: () => boolean;
-	getLiveTarget: () => SessionRuntimeTarget | undefined;
-	activateRuntime: (sessionId: string) => Promise<{ agentId: string; runtimeGeneration: number }>;
-	forkRuntimeSession: (target: SessionRuntimeTarget, entryId: string) => Promise<{ cancelled?: boolean; targetSessionId?: string; text?: string }>;
-	cloneRuntime: (target: SessionRuntimeTarget) => Promise<{ cancelled?: boolean; targetSessionId?: string }>;
+	forkIndependent: (args: { projectId: string; sourceSessionId: string; nextUser?: { entryId?: string; text: string } }) => Promise<{ targetSessionId: string }>;
 	/** 按目标会话 sessionId 精准回填草稿/附件/引用 chip（不自动发送、不串其他分屏栏）。 */
 	fillComposerForSession: (sessionId: string, text: string, images?: ImageContent[]) => void;
-	getForkMessages: (target: SessionRuntimeTarget) => Promise<Array<{ entryId: string; text: string }>>;
 	openSession: (projectId: string, sessionId: string) => Promise<unknown>;
 	showToast: (message: string, duration?: number, kind?: NoticeKind) => void;
-	/** 复用时间线历史遮罩（activating / forking / null 清除），点击后立即可见反馈。 */
-	setOverlayKind: (kind: "activating" | "forking" | null) => void;
-	translateError?: (raw: string) => string;
+	setOverlayKind: (kind: "forking" | null) => void;
 }
 
-/** 解析 user 消息在会话文件里的 entryId：meta.entryId → -history- 后缀 → get_fork_messages 文本倒序回退。 */
-export async function resolveUserForkAnchorId(message: ChatMessage, target: SessionRuntimeTarget, getForkMessages: AssistantTurnForkDeps["getForkMessages"]): Promise<string | undefined> {
+/** 解析 user 消息在会话文件里的 entryId（撤销/重发用）：meta.entryId → -history- 后缀 → get_fork_messages 文本倒序回退。 */
+export async function resolveUserForkAnchorId(message: ChatMessage, target: SessionRuntimeTarget, getForkMessages: (target: SessionRuntimeTarget) => Promise<Array<{ entryId: string; text: string }>>): Promise<string | undefined> {
 	const metaEntryId = message.meta?.entryId;
 	if (typeof metaEntryId === "string" && metaEntryId) return metaEntryId;
 
-	// DSH：消息 id 形如 "dsh:<seq>"，seq 即 fork 锚点（session.fork 的 atSeq），不依赖文本匹配。
 	const dshMatch = /^dsh:(\d+)$/.exec(message.id);
 	if (dshMatch) return `seq:${dshMatch[1]}`;
 
@@ -59,54 +48,26 @@ export async function resolveUserForkAnchorId(message: ChatMessage, target: Sess
 	return undefined;
 }
 
-/**
- * 执行「从这条 AI 回复之后分叉」。返回是否成功切换到了新分支会话。
- * 失败/取消一定清 overlay，不留全屏遮罩；失败不切换会话、不动当前分支。
- */
+/** 执行「从这条 AI 回复之后独立分叉」。失败清 overlay 且不切换会话。 */
 export async function runForkAfterAssistant(deps: AssistantTurnForkDeps, nextUserMessage: ChatMessage | undefined): Promise<boolean> {
 	deps.setOverlayKind("forking");
 	try {
-		let target = deps.isLive() ? deps.getLiveTarget() : undefined;
-		if (!target) {
-			deps.setOverlayKind("activating");
-			const activated = await deps.activateRuntime(deps.sessionId);
-			target = { sessionId: deps.sessionId, agentId: activated.agentId, runtimeGeneration: activated.runtimeGeneration };
-			deps.setOverlayKind("forking");
-		}
-
-		let result: { cancelled?: boolean; targetSessionId?: string; text?: string };
-		if (nextUserMessage) {
-			const entryId = await resolveUserForkAnchorId(nextUserMessage, target, deps.getForkMessages);
-			if (!entryId) {
-				deps.showToast(t("app.forkMissingEntryId"), 4000);
-				return false;
-			}
-			// 只传 (target, entryId)：不传 mutationFork / branchMode，明确走「保留原会话的分支模式」。
-			result = await deps.forkRuntimeSession(target, entryId);
-		} else {
-			result = await deps.cloneRuntime(target);
-		}
-
-		if (result.cancelled) {
-			deps.showToast(t("app.forkCancelled"), 3500);
-			return false;
-		}
-		if (!result.targetSessionId) {
-			deps.showToast(t("app.forkFailed", { error: t("app.forkEmptyTarget") }), 4000, "error");
-			return false;
-		}
+		const result = await deps.forkIndependent({
+			projectId: deps.projectId,
+			sourceSessionId: deps.sessionId,
+			nextUser: nextUserMessage ? { entryId: typeof nextUserMessage.meta?.entryId === "string" ? nextUserMessage.meta.entryId : undefined, text: nextUserMessage.text } : undefined,
+		});
+		if (!result?.targetSessionId) throw new Error(t("app.forkEmptyTarget"));
 		await deps.openSession(deps.projectId, result.targetSessionId);
-		// 非末轮分叉：pi fork 返回的 result.text 正是下一轮用户消息原文（空则兜底消息自身 text）。填入【新会话】输入框、不自动发。
 		if (nextUserMessage) {
-			const promptText = typeof result.text === "string" && result.text.length > 0 ? result.text : nextUserMessage.text;
-			deps.fillComposerForSession(result.targetSessionId, promptText, nextUserMessage.images);
+			deps.fillComposerForSession(result.targetSessionId, nextUserMessage.text, nextUserMessage.images);
+			deps.showToast(t("app.forkFromReplyDoneWithDraft"), 3500);
+		} else {
+			deps.showToast(t("app.forkFromReplyDone"), 3500);
 		}
-		deps.showToast(nextUserMessage ? t("app.forkFromReplyDoneWithDraft") : t("app.forkFromReplyDone"), 3500);
 		return true;
 	} catch (error) {
-		const raw = error instanceof Error ? error.message : String(error);
-		const translated = deps.translateError ? deps.translateError(raw) : raw;
-		deps.showToast(t("app.forkFailed", { error: translated }), 5000, "error");
+		deps.showToast(t("app.forkFailed", { error: error instanceof Error ? error.message : String(error) }), 5000, "error");
 		return false;
 	} finally {
 		deps.setOverlayKind(null);

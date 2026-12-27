@@ -511,7 +511,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 					replyMessageId={replyMessageId}
 					onFavoriteReply={props.onFavoriteReply}
 					onEnterMultiSelect={props.onEnterMultiSelect}
-					onForkReply={!props.isStreaming && !props.isRuntimeBusy && props.onForkAssistantTurn ? () => props.onForkAssistantTurn?.(props.forkNextUserMessage) : undefined}
+					onForkReply={props.onForkAssistantTurn ? () => props.onForkAssistantTurn?.(props.forkNextUserMessage) : undefined}
 					onDeleteReply={!props.isStreaming && !props.isRuntimeBusy && Boolean(editableMessage?.message.id) && props.onDeleteMessage ? deleteMessage : undefined}
 					showDuration={showDuration}
 					duration={duration}

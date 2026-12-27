@@ -468,7 +468,7 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 									const a = requireSessionCommand(await api.sessions.activateRuntime(sid));
 									return { sessionId: sid, agentId: a.agentId, runtimeGeneration: a.runtimeGeneration };
 								},
-								treeRewind: async (t, eid) => requireSessionCommand(await api.sessions.treeRewindRuntimeSession(t, eid)),
+								treeRewind: async (t, eid) => requireSessionCommand(await api.sessions.treeRewindRuntimeSession(t, eid, { stopIfRunning: true })),
 								getForkMessages: async (t) => {
 									const w = requireSessionCommand(await api.sessions.getRuntimeForkMessages(t));
 									return Array.isArray(w) ? w : w.value;

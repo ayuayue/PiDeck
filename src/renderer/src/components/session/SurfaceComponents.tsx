@@ -959,7 +959,6 @@ export const UserBubble = memo(function UserBubble(props: {
 							size="icon-sm"
 							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
 							data-user-action="undo"
-							disabled={props.agentRunning}
 							onClick={() => props.onUndoMessage?.(message)}
 							title={t("app.undoUserTurnTitle")}
 							aria-label={t("app.undoUserTurn")}

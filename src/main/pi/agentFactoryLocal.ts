@@ -239,6 +239,7 @@ export class AgentFactoryLocal {
 			handshake = await this.handshakePiProcess(id, {
 				projectPath: sessionCwd,
 				sessionPath: input.sessionPath,
+				initialForkFrom: input.initialForkFrom,
 				deckSessionId: input.deckSessionId,
 				trustOverride,
 				noSession: input.noSession,

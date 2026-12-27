@@ -386,13 +386,41 @@ export function registerSessionRuntimeCommandIpc(deps: SessionRuntimeCommandIpcD
 		handleSessionCommandResult(appLogger, "forkRuntimeSession", target, { entryId, mutationFork: options?.mutationFork === true, branchMode: options?.branchMode === true }, () => deps.sessionForkCommands.forkRuntimeSession(target, entryId, options)),
 	);
 	// 会话内原地树回退（pi 扩展命令 navigateTree，不换 sessionId 不新建文件；仅本机 pi 开放）
-	ipcMain.handle(ipcChannels.sessionsRuntimeTreeRewind, (_event, target: SessionRuntimeTarget, entryId: string) =>
+	ipcMain.handle(ipcChannels.sessionsRuntimeTreeRewind, (_event, target: SessionRuntimeTarget, entryId: string, options?: { stopIfRunning?: boolean }) =>
 		handleSessionCommandResult(appLogger, "treeRewindToUserEntry", target, { entryId }, async () => {
 			if (typeof entryId !== "string" || !entryId.trim() || entryId.length > 128) return { ok: false as const, error: { code: "SESSION_COMMAND_FAILED" as const, debugDetails: "Invalid entryId for in-place rewind" } };
 			const validated = sessionRuntimeCoordinator.validateTarget(target);
 			if (!validated.ok) return validated;
 			try {
-				const value = await agentManager.treeRewindToUserEntry(validated.value.agentId, entryId.trim());
+				const value = await agentManager.treeRewindToUserEntry(validated.value.agentId, entryId.trim(), options);
+				return { ok: true as const, value };
+			} catch (error) {
+				return { ok: false as const, error: { code: "SESSION_COMMAND_FAILED" as const, debugDetails: error instanceof Error ? error.message : String(error) } };
+			}
+		}),
+	);
+
+	// AI 栏「独立分叉」（单进程路线 B）：建新会话草稿 → 它自己的长期 runtime 直接以原生 --fork 启动并原地定位到本条回复末尾（原会话零触碰）。
+	ipcMain.handle(ipcChannels.sessionsRuntimeForkIndependent, (_event, input: { projectId: string; sourceSessionId: string; nextUser?: { entryId?: string; text: string } }) =>
+		handleSessionCommandResult(appLogger, "forkIndependentSession", { sessionId: input?.sourceSessionId ?? "", agentId: "", runtimeGeneration: 0 }, {}, async () => {
+			try {
+				if (!input || typeof input.sourceSessionId !== "string" || !input.sourceSessionId) throw new Error("sourceSessionId is required");
+				const src = sessionCatalog.get(input.sourceSessionId);
+				const locator = sessionCatalog.getLocator(input.sourceSessionId);
+				if (!src?.filePath || src.backend === "dsh" || src.backend === "acp" || locator?.kind === "ssh") throw new Error("Independent fork is only available for local pi sessions");
+				const forkTitle = appendSessionForkSuffix(src.title, mainCopy("session.forkedSuffix"));
+				const nextUser = input.nextUser && typeof input.nextUser.text === "string" ? { entryId: typeof input.nextUser.entryId === "string" && input.nextUser.entryId ? input.nextUser.entryId : undefined, text: input.nextUser.text } : undefined;
+				const draft = await sessionCatalog.createDraft({
+					projectId: src.projectId,
+					title: forkTitle,
+					environment: src.environment ?? "native",
+					source: src.source ?? "pi",
+					backend: "pi",
+					model: src.model,
+					thinkingLevel: src.thinkingLevel,
+				});
+				const value = await sessionRuntimeCoordinator.activateIndependentFork(draft.id, { sourceSessionFile: src.filePath, forkTitle, nextUser, runTreeRewind: (agentId, entryId) => agentManager.treeRewindToUserEntry(agentId, entryId) });
+				await sessionCatalog.update(value.targetSessionId, { title: forkTitle, forked: true });
 				return { ok: true as const, value };
 			} catch (error) {
 				return { ok: false as const, error: { code: "SESSION_COMMAND_FAILED" as const, debugDetails: error instanceof Error ? error.message : String(error) } };
