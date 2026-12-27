@@ -97,6 +97,8 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.openagentforumHint"
 	| "config.mcp.catalog.mint"
 	| "config.mcp.catalog.mintHint"
+	| "config.mcp.catalog.martllm"
+	| "config.mcp.catalog.martllmHint"
 	| "config.mcp.catalog.exa"
 	| "config.mcp.catalog.exaHint"
 	| "config.mcp.catalog.exaKey"
@@ -517,6 +519,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://docs.mint.gg/integrations/mcp",
 		auth: "oauth",
 		base: { url: "https://mcp.mint.gg/mcp" },
+	},
+	{
+		id: "martllm",
+		defaultName: "martllm",
+		titleKey: "config.mcp.catalog.martllm",
+		hintKey: "config.mcp.catalog.martllmHint",
+		category: "design",
+		endpointDisplay: "https://api.martllm.com/mcp/connect",
+		docsUrl: "https://martllm.com/docs/mcp",
+		auth: "oauth",
+		base: { url: "https://api.martllm.com/mcp/connect" },
 	},
 	{
 		id: "qcc",

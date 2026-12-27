@@ -34,7 +34,7 @@ function createHarness(platform, { customEmpty = false, builtinEmpty = false, da
 			"../../build/icon.png?asset": CLASSIC,
 			"../../build/icons/512x512.png?asset": "pd-linux",
 			"../../build/icon-pideck-mac.png?asset": "pd-mac",
-			"../../build/icon-pideck-windows.png?asset": "pd-windows",
+			"../../build/icon-pideck-windows.ico?asset&asarUnpack": "pd-windows.ico",
 			"../../build/icon-pideck-tray.png?asset": "pd-tray",
 			"../../build/icon-pideck-tray.ico?asset&asarUnpack": "pd-tray.ico",
 			"../../build/icon-pideck-tray-dark.ico?asset&asarUnpack": "pd-tray-dark.ico",
@@ -54,12 +54,12 @@ function createHarness(platform, { customEmpty = false, builtinEmpty = false, da
 	return { ...module, paths, customImage, nativeTheme };
 }
 
-test("Windows 默认与旧设置回落使用无 Dock 留白的PD图标", () => {
+test("Windows 默认与旧设置回落使用像素对齐多尺寸 PD ICO", () => {
 	const harness = createHarness("win32");
 	for (const style of ["pideck", undefined, null, "unknown"]) {
 		const entry = harness.resolveLogoImage(style);
 		assert.equal(entry.resolved, "pideck");
-		assert.equal(entry.image.source, "pd-windows");
+		assert.equal(entry.image.source, "pd-windows.ico");
 	}
 });
 
@@ -83,12 +83,12 @@ test("经典标使用对应平台资源，自定义图片保持原样", () => {
 	}
 });
 
-test("Windows 自定义图片缺失或解码失败时回落到无额外留白的默认图", () => {
+test("Windows 自定义图片缺失或解码失败时回落到像素对齐默认 ICO", () => {
 	for (const source of [undefined, "", "https://example.com/logo.png", "data:image/png;base64,broken"]) {
 		const harness = createHarness("win32", { customEmpty: true });
 		const entry = harness.resolveLogoImage("custom", source);
 		assert.equal(entry.resolved, "pideck");
-		assert.equal(entry.image.source, "pd-windows");
+		assert.equal(entry.image.source, "pd-windows.ico");
 	}
 });
 

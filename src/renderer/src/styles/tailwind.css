@@ -167,12 +167,14 @@
   --text-chat-row--line-height: var(--line-height-chat-row);
   --text-chat-detail: var(--font-size-chat-detail);
   --text-chat-detail--line-height: var(--line-height-chat-detail);
-  --text-input: var(--font-size-input);
-  --text-input--line-height: var(--line-height-input);
+  /* text-input 会优先命中 shadcn 的 --color-input，输入区排版用独立的 utility 名。 */
+  --text-composer: var(--font-size-input);
+  --text-composer--line-height: var(--line-height-input);
   --text-title: var(--font-size-title);
   --text-title--line-height: var(--line-height-title);
   --text-brand: var(--font-size-brand);
   --text-heading: var(--font-size-heading);
+  --text-heading--line-height: var(--line-height-heading);
 }
 
 /* shadcn CSS variables 兼容层：beUI/shadcn 官方组件在样式与 inline style 里直接
@@ -213,6 +215,16 @@
   --color-sidebar: var(--color-bg-sidebar);
   --color-sidebar-foreground: var(--color-text-primary);
   --color-bg-subtle: var(--color-bg-muted);
+  /* 动效与字号运行时兜底：@theme inline reference 仅在构建期内联进 utility，不会输出到 :root；
+     @theme 动画简写、@utility duration-*、TSX 任意值与 legacy CSS 在运行时直接引用
+     var(--ease-*) / var(--duration-*) / var(--text-micro)，缺失会触发 IACVT 导致整条
+     animation / transition / font 声明静默失效。 */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --text-micro: var(--font-size-micro);
 }
 
 /* 动效时长 utility（唯一真源，对应 AGENTS.md 三档时长）：
@@ -600,6 +612,11 @@
   :root[data-bg-image="on"] .user-turn-bubble,
   :root[data-bg-image="on"] .tool-card {
     background: transparent;
+  }
+  /* 壁纸模式下 shadcn Input 与 SelectTrigger 保持统一玻璃底色（原 bg-transparent 在图片背景上
+     缺乏输入边界，浅色易发灰、暗色融入底色）；放 utilities 层压过 Input 的 bg-transparent。 */
+  :root[data-bg-image="on"] [data-slot="input"] {
+    background-color: var(--color-bg-input);
   }
 }
 

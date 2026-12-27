@@ -48,6 +48,34 @@ async function realSessionFile(dir, relativePath) {
 	return absolute.replace(/\\/g, "/");
 }
 
+test("restoreArchivedSession re-registers a file the archive step removed from the catalog", async (t) => {
+	const { SessionCatalog } = loadCatalog();
+	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-restore-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const catalog = new SessionCatalog(join(dir, "sessions.json"));
+	await catalog.load();
+	const filePath = await realSessionFile(dir, "restored.jsonl");
+
+	const restored = await catalog.restoreArchivedSession({ projectId: "project-1", filePath, title: "Archived title", updatedAt: 1_700_000_000_000 });
+	assert.equal(restored.projectId, "project-1");
+	assert.equal(restored.filePath, filePath);
+	assert.equal(restored.title, "Archived title");
+	assert.equal(catalog.get(restored.id)?.titleOrigin, "manual", "归档时刻的标题必须锁住，不能被首条消息弱回退盖掉");
+	assert.equal(restored.status, "active");
+
+	// 同路径已有记录时不新增第二条（恢复前用户自己建过同名文件）。
+	const again = await catalog.restoreArchivedSession({ projectId: "project-2", filePath, title: "Other", updatedAt: 2 });
+	assert.equal(again.id, restored.id);
+	assert.equal(catalog.listEntries().filter((entry) => entry.filePath === filePath).length, 1);
+
+	// 落盘后重启仍在：侧栏读的是这份清单，不是硬盘。
+	const reloaded = new SessionCatalog(join(dir, "sessions.json"));
+	await reloaded.load();
+	const persisted = reloaded.findByFilePath(filePath, "native");
+	assert.equal(persisted?.id, restored.id);
+	assert.equal(persisted?.title, "Archived title");
+});
+
 test("native ACP discovery upserts a stable persisted identity without replacing the Pi copy or switching presets", async (t) => {
 	const { SessionCatalog } = loadCatalog();
 	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-acp-discovery-"));

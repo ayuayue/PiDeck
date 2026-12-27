@@ -45,6 +45,23 @@ function findExistingAncestorDir(filePath: string, maxDepth = 6): string | undef
 	return undefined;
 }
 
+/**
+ * 恢复归档用的最小扫描摘要：文件已经移回原路径，但 catalog 在归档时把记录摘掉了。
+ * 侧栏只读 catalog，不读硬盘；不把这条补回去，刷新和重启都不会再显示它。
+ * 形状与扫描器 listPathSummary 一致（路径 + stat，没有正文），标题交给 mergeScanned 的补名读取。
+ */
+export function restoredSessionSummary(filePath: string, updatedAt: number, wsl = false): SessionSummary {
+	return {
+		id: filePath,
+		filePath,
+		preview: "",
+		updatedAt,
+		messageCount: 0,
+		source: "pi",
+		...(wsl ? { wsl: true } : {}),
+	};
+}
+
 function legacyChatSessionsByPath(entries: SessionCatalogEntry[], context: SessionCatalogContext) {
 	const candidates = new Map<string, SessionCatalogEntry | undefined>();
 	for (const entry of entries) {

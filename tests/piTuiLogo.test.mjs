@@ -76,7 +76,11 @@ test("boot splash reads the same localStorage key and embeds the same pi-tui bit
 	const pd = readFileSync(repoRoot + "assets/brand/pideck.svg", "utf8");
 	const boot = html.match(/<svg class="boot-logo-pideck"[\s\S]*?<\/svg>/u)?.[0];
 	assert.ok(boot);
-	for (const [path] of pd.matchAll(/<path [^>]+/gu)) assert.ok(boot.includes(path));
+	const pdGlyphPaths = [...pd.matchAll(/d="M2\.5 [^"]+"/gu)];
+	assert.equal(pdGlyphPaths.length, 2, "pideck.svg 必须保留两条嵌合 PD 字形路径");
+	for (const [dAttr] of pdGlyphPaths) assert.ok(boot.includes(dAttr), `开屏 PD 标必须复用 ${dAttr}`);
+	assert.match(html, /\.boot-logo-pideck path:first-of-type\s*\{/u, "浅色开屏必须命中 <defs> 之后的 D 路径");
+	assert.match(html, /\.boot-logo-pideck path:last-of-type\s*\{/u, "浅色开屏必须命中 <defs> 之后的 P 路径");
 	// 开屏 pi-tui SVG 与数据模块逐格一致（颜色 + 位置抽样锚定）
 	assert.match(html, /class="boot-logo-pi-tui"[\s\S]*?fill="#E48A7A"[\s\S]*?fill="#4F8EB3"[\s\S]*?fill="#EAB65D"/);
 	assert.match(html, /<rect x="3" y="3" width="1" height="1" fill="#EAB65D"\/>/);

@@ -1,12 +1,12 @@
 ---
 name: pideck-ui-feature
-description: "PiDeck 桌面端 UI 与交互需求的端到端设计、原型、落地与视觉验收流程——新增或重构侧边栏、抽屉、多 Tab、弹窗、工具栏、时间线卡片、设置页、窄宽自适应、主题/壁纸适配、微交互，或需要出单文件 HTML 交互原型拍板、用 Playwright 截图自查视觉回退时加载。吸收 Google Generative UI / DESIGN.md 方法论与外部视觉 QA 工具协作约定，但以 PiDeck 既有设计系统为准。Use when designing, prototyping, refactoring, or visually verifying PiDeck desktop UI features, layouts, themes, or narrow-width ergonomics."
+description: "新增、修改或检查 PiDeck 任何前端页面、组件或样式前加载，包括 Electron 工作台与独立窗口、Web、手机壳、文档站。按 DESIGN.md 选用设计 Token、栅格、留白和响应式策略；覆盖侧栏、多 Tab、弹窗、时间线、设置、主题、交互原型及 Playwright 实拍验收。Use for frontend design, implementation, responsive layout and visual QA."
 ---
 
 # PiDeck：前端与交互需求（原型 → 落地 → 视觉验收）
 
 > 路径一律相对 **PiDeck 仓库根**。先保证贴合既有桌面工作台设计语言，再谈细节惊艳。
-> 适用范围：桌面端 renderer；**Web / 手机壳（`src/renderer/src/web/WebChatApp.tsx`、`src/renderer/src/web/web.css`、`mobile-capacitor/`）是独立设计轨道**，不硬套桌面 `foundation.css` 与 32/36px 高度。
+> 所有前端改动先执行 §0，交付前执行 §5–6。§1–4 的桌面规则只适用于桌面 renderer；Web / 手机壳沿用 `src/renderer/src/web/web.css`，文档站沿用本站主题，不套桌面控件高度、热区和皮肤。
 > 参考文件：
 > - `references/html-prototype-playbook.md`（单文件 HTML 交互原型标准、真实 `foundation.css` Token 模板、宽度滑块与对比交互）
 > - `references/visual-qa-and-tools.md`（`build:fast` + Playwright 截图自查、8 点视觉审查表、外部开源工具协作边界）
@@ -27,7 +27,7 @@ description: "PiDeck 桌面端 UI 与交互需求的端到端设计、原型、�
 1. `DESIGN.md`：色板、排版轨道、4px 网格、阴影配给、Named Rules 与 Do's / Don'ts。
 2. `.impeccable/config.json`：已登记的调色板豁免文件清单。
 3. `docs/ui-and-css.md`：CSS 双轨、顶部 40px 拖拽热区、壁纸透明 Chrome 契约、样式 × 配色双维皮肤、`beUI` 迁移约定。
-4. 目标域现有组件与测试（如抽屉域参考 `src/renderer/src/utils/rightSidebarTabs.ts`、`src/renderer/src/utils/rightSidebarQuickBar.ts`）。
+4. 目标域组件、样式入口与测试。先说明页面服务谁、主任务、最窄可用宽度及会被折叠的次要项；从 `DESIGN.md` 的 Token 表选取字号、留白、圆角、控件档。改共享 Token 时检查直接消费者和长文本；不把六套参考系统的原始尺寸带进组件。
 
 ## 1. 痛点拆解与桌面工作台定调
 
@@ -86,7 +86,8 @@ description: "PiDeck 桌面端 UI 与交互需求的端到端设计、原型、�
 
 完整步骤见 `references/visual-qa-and-tools.md`：
 - **每次修改 `src/` 后、执行 Playwright 前，必须先跑 `npm run build:fast`**（Playwright 启动的是 `out/main/index.js` 编译产物，不是 Vite dev 热更）。
-- 跑对应域 E2E 或 `e2e/visual-tour.spec.ts` 产图到 `test-results/visual/`，再用图像读取工具**亲眼检查**截图。
+- 按参考文件选择桌面、Web / 手机或独立页面的实拍路径，定位到**实际改动的页面与状态**。检查宽、窄及涉及的断点两侧；跨端改动必须包含手机视口。每张图都打开检查布局、对齐、留白、视觉层级与可操作性。
+- 发现问题先复现，修复后以相同视口与状态重拍对照；未实拍的范围不能报通过。交付记录 `页面 / 视口 / 主题与状态 / 截图路径 / 问题与复验结果`。
 - **外部工具借力（按需）**：未安装 `pi-frontend-check` / `pi-design-mode` 等外部包时，**严禁在任务中擅自 `pi install`**，直接回退仓内 Playwright；外部 `stitch-skills` / `pi-frontend-create` 仅限从 0 到 1 独立新页面（如 `docs-site/`），禁覆盖桌面端 `DESIGN.md`。
 
 ## 6. 必过验证门禁 & 收尾

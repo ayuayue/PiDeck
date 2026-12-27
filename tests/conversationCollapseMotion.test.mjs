@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { compile as compileTailwind } from "@tailwindcss/node";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
@@ -293,4 +295,19 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	const timelineCss = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
 	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \[data-slot="collapsible-content"\]\s*\{[\s\S]*?animation:\s*none\s*!important;/);
 	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \.collapse-motion,[\s\S]*?\.clamp-height-motion-close\s*\{[\s\S]*?transition-duration:\s*0\.001ms\s*!important;/);
+});
+
+test("Tailwind 编译产物在 :root 输出动效与微字号变量，避免 @theme inline reference 导致 animation/transition 静默失效", async () => {
+	const source = readFileSync(TAILWIND_CSS_PATH, "utf8");
+	const compiled = await compileTailwind(source, {
+		base: path.resolve(path.dirname(TAILWIND_CSS_PATH)),
+		onDependency: () => {},
+	});
+	const output = compiled.build(["animate-pideck-step-clip-in", "animate-pideck-collapsible-down", "animate-pideck-collapsible-up", "animate-pideck-work-in", "animate-pideck-step-in", "duration-fast", "duration-base", "duration-slow"]);
+
+	for (const token of ["--ease-out-quint", "--ease-standard", "--duration-fast", "--duration-base", "--duration-slow", "--text-micro"]) {
+		assert.match(output, new RegExp(`${token}\\s*:`), `编译产物缺少 ${token} 的运行时定义，所有 var(${token}) 动画/过渡都会因 IACVT 静默失效`);
+	}
+	assert.match(output, /--animate-pideck-step-clip-in:\s*pideck-step-clip-in 260ms var\(--ease-out-quint\) backwards/);
+	assert.match(output, /\.animate-pideck-step-clip-in\s*\{\s*animation:\s*var\(--animate-pideck-step-clip-in\);?\s*\}/);
 });

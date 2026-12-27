@@ -1,5 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-  <style>@media (prefers-color-scheme: dark) { path:first-of-type { fill: #FAF8F2; } path:last-of-type { fill: #FF7445; } }</style>
-  <path fill="#16222D" d="M1 1H8a7 7 0 0 1 0 14h-2v-3h2a4 4 0 0 0 0 -8H1Z"/>
-  <path fill="#ED5528" d="M1 6H8a2 2 0 0 1 0 4H4V15H1Z"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1C2D3D"/>
+      <stop offset="100%" stop-color="#0F1923"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.26)"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0.08)"/>
+    </linearGradient>
+  </defs>
+  <rect width="16" height="16" rx="3.5" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="15" height="15" rx="3" fill="none" stroke="url(#rim)" stroke-width="1"/>
+  <path fill="#FFFFFF" d="M3 3H8a5 5 0 0 1 0 10h-2v-2h2a3 3 0 0 0 0 -6H3Z"/>
+  <path fill="#FF7648" d="M3 6H8a2 2 0 0 1 0 4H5V13H3Z"/>
 </svg>

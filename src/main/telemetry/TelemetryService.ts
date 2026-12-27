@@ -11,6 +11,8 @@ type TelemetryMetadata = {
 	platform: NodeJS.Platform;
 	arch: NodeJS.Architecture;
 	packaged: boolean;
+	isE2E: boolean;
+	ci: string | undefined;
 };
 
 type TelemetryConfig = {
@@ -62,10 +64,13 @@ export class TelemetryService {
 	}
 
 	async sendHeartbeat() {
+		const { packaged, isE2E, ci } = this.options.metadata;
+		// 打包版冒烟测试为每个用例创建独立 profile，不能把它们计为新安装。
+		if (!packaged || isE2E || ci === "1" || ci?.toLowerCase() === "true") return;
 		const settings = this.options.settingsStore.get();
 		const projectKey = this.options.config.projectKey?.trim();
 		const host = normalizePostHogHost(this.options.config.host);
-		if (!settings.telemetryEnabled || !this.options.metadata.packaged || !projectKey || !host) {
+		if (!settings.telemetryEnabled || !projectKey || !host) {
 			return;
 		}
 
@@ -73,6 +78,11 @@ export class TelemetryService {
 		if (settings.telemetryLastHeartbeatDate === today) return;
 
 		const installId = settings.telemetryInstallId || this.createInstallId();
+		// 请求可能成功但回执丢失，重试要复用同一个安装 ID。
+		if (!settings.telemetryInstallId) {
+			const saved = await this.options.settingsStore.update({ telemetryInstallId: installId });
+			if (!saved.telemetryEnabled || saved.telemetryInstallId !== installId) return;
+		}
 		const snapshot = this.options.snapshot?.() ?? {};
 		await this.options.capture({
 			url: `${host}/capture/`,
@@ -101,7 +111,6 @@ export class TelemetryService {
 		// Only mark the day as sent after PostHog accepts the request; transient
 		// network failures should retry on next launch instead of silently losing data.
 		await this.options.settingsStore.update({
-			telemetryInstallId: installId,
 			telemetryLastHeartbeatDate: today,
 		});
 	}

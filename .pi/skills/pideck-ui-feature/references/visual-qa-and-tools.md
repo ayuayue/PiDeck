@@ -15,14 +15,17 @@ npm run build:fast
 # 1) 全站主要页面明暗双主题巡检（输出到 test-results/visual/*.png）
 npx playwright test e2e/visual-tour.spec.ts
 
-# 2) 按域跑相关 UI 回归（示例）
+# 2) 桌面 + Web 同轮实拍，避免第二次运行清掉上一轮 test-results；用例使用本机 8765 端口
+npx playwright test e2e/visual-tour.spec.ts e2e/web-mobile-ui.spec.ts -g "visual tour|responsive layout" --workers=1
+
+# 3) 按域跑相关 UI 回归（示例）
 npx playwright test e2e/drawer.spec.ts
 npx playwright test e2e/titlebar-floating-menu.spec.ts
 npx playwright test e2e/session-titlebar-drag.spec.ts
 npx playwright test e2e/todo-strip-scrollbar.spec.ts
 npx playwright test e2e/browser-html-preview.spec.ts
 
-# 3) 需要亲眼看真实窗口时（可选）
+# 4) 需要亲眼看真实窗口时（可选）
 # Bash:
 PIDECK_E2E_WINDOW_MODE=visible npx playwright test e2e/drawer.spec.ts
 # PowerShell 5.1:
@@ -30,6 +33,13 @@ $env:PIDECK_E2E_WINDOW_MODE="visible"; npx playwright test e2e/drawer.spec.ts
 ```
 
 > 未进 CI 的部分 e2e 存在历史环境问题，先查 `docs/e2e-known-failures.md`；红灯时用改动前基线判定归属。
+
+### 选取证据
+
+- 桌面看 `test-results/visual/`。确认实际主题和内容，不凭文件名判断；窄抽屉要在目标面板打开后实拍，不能用首页替代。
+- Web 看 `test-results/web-mobile-ui-responsive-*/web-*.png`：375×812 输入草稿，760 / 761 对照项目树抽屉与常驻栏，900 宽屏。核对页面无横向溢出、输入和发送未被裁切，读图检查标题和操作行对齐。涉及键盘、安全区或原生壳时还需设备或模拟器验证；浏览器窄视口不代表真机。
+- 其他窗口和文档站用各自页面入口、实际样式和适用的宿主，至少截宽窄各一张。通用用例没有触达目标时，补相应操作和截图。仅使用隔离数据，避免把个人会话或凭据带入截图。
+- 失败时记录视口、状态和受影响的控件，用 `boundingBox()` 或计算样式核对尺寸、基线、间距与 Token；修复后按相同条件复拍。先记录或另存需对照的截图，Playwright 会清理输出目录。
 
 ### 必看截图矩阵（至少覆盖本次改动触及的面）
 

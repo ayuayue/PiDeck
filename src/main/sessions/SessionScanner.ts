@@ -298,7 +298,7 @@ export class SessionScanner {
 	}
 
 	/** 判断文件路径是否为 WSL Linux 路径（以 / 开头且属于当前 WSL 配置） */
-	private isWslPath(filePath: string): boolean {
+	isWslPath(filePath: string): boolean {
 		if (!this.wslConfig) return false;
 		// WSL 路径是 Linux 绝对路径（以 / 开头且不以盘符开头）
 		return filePath.startsWith("/") && !/^[A-Za-z]:/.test(filePath);

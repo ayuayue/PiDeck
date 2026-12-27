@@ -59,7 +59,7 @@ PiDeck 是 Electron 桌面应用：在多个项目目录间管理和运行 AI Ag
 | 窗口 / webview / preload / 打包 / 原生模块 / 路径 / git / 终端 | `docs/electron-playbook.md` |
 | `src/main/index.ts`、`ipc/**`、`shared/**`、会话链路、renderer 状态、拆分 | `docs/architecture.md` + `.pi/skills/pideck-feature-spec/SKILL.md` |
 | 写代码/测试/注释、错误处理、安全边界、持久化/设置、i18n | `docs/engineering-standards.md` |
-| UI 视觉规范 / CSS / Tailwind / shadcn / beUI / 布局 | `DESIGN.md` + `docs/ui-and-css.md` + `.pi/skills/pideck-ui-feature/SKILL.md` |
+| 任何前端页面 / 组件 / 样式（含 Web、手机壳、独立窗口和文档站） | 动手前必读 `DESIGN.md` + `docs/ui-and-css.md` + `.pi/skills/pideck-ui-feature/SKILL.md`；完成后按 Skill 实拍宽窄屏、读图、修复并复验，报告截图路径与缺口 |
 | Go sidecar、商店、搜索、会话存储、插件、公告、发版 | `docs/maintenance-domains.md`（先看速查表） |
 | 大文件域迁移 / 文件拆分 | `docs/mega-file-split-plan.md`（排期 + `check:file-size`） |
 | pi / ACP 第三方 CLI 升级对齐、pi-ai 目录 | `docs/pi-compatibility.md`、`docs/acp-compatibility.md` + `.pi/skills/pideck-{pi-version-sync,acp-sync-audit,upstream-parity-review}/SKILL.md` |

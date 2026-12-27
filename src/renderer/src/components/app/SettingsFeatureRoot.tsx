@@ -231,7 +231,7 @@ export function SettingsFeatureRoot(props: SettingsFeatureRootProps) {
 	return (
 		<>
 			<SkillSedimentFeatureRoot />
-			<div data-close-scope="page" data-close-id="settings" className={cn("absolute inset-0 z-30 flex flex-col bg-background", active && "animate-pideck-surface-in", !active && "hidden")} role="region" aria-label={t("settings.title")}>
+			<div data-close-scope="page" data-close-id="settings" className={cn("absolute inset-0 z-30 flex flex-col bg-background [[data-bg-image=on]_&]:bg-transparent", active && "animate-pideck-surface-in", !active && "hidden")} role="region" aria-label={t("settings.title")}>
 				<Suspense fallback={null}>
 					<SettingsModal {...modalProps} />
 				</Suspense>

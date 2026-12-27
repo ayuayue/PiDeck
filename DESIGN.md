@@ -125,6 +125,21 @@ components:
 
 # Design System: PiDeck
 
+**开发入口**：新增、修改任何前端页面前先读本文、[工程约定](docs/ui-and-css.md) 和 [pideck-ui-feature](.pi/skills/pideck-ui-feature/SKILL.md)。交付前按[实拍流程](.pi/skills/pideck-ui-feature/references/visual-qa-and-tools.md)渲染目标页面，检查宽窄屏、对齐、留白、层级与移动端；发现问题修复后同条件重拍。不能只凭构建成功验收。
+
+## 设计选型
+
+个人开发者和小团队会在多个项目之间反复切换，长时间读会话、比较工具输出，再回到输入框。桌面优先保证阅读空间、操作位置稳定和键盘可达；手机优先让人看到当前会话并能继续发送。保留 Electron + React 19 + Tailwind v4 + shadcn 的现有实现。不引入第二套组件库。
+
+| 官方参考 | PiDeck 取舍 |
+|---|---|
+| [Fluent 2 · Layout](https://fluent2.microsoft.design/layout) | 主规则：用 4px 步进和邻近关系分组；能用留白区分的内容不再加一层卡片。 |
+| [Atlassian · Spacing](https://atlassian.design/foundations/spacing/) | 主规则：跨页共用有限的间距令牌；不再并列维护一份以 8px 命名的刻度。 |
+| [Carbon · Spacing](https://carbondesignsystem.com/elements/spacing/overview/) | 日志、设置和数据表区分控件内部与区块之间的间距；不把微调值当通用间距。 |
+| [Ant Design · Layout](https://ant.design/docs/spec/layout) | 数据列共用对齐线和固定栏沟，内容宽度弹性变化；不把可拖拽面板切成 24 等份。 |
+| [Apple HIG · Layout](https://developer.apple.com/design/human-interface-guidelines/layout) | 尊重系统安全区、方向和字号变化；不照搬原生平台控件尺寸。 |
+| [Google · Material 3 Adaptive](https://developer.android.com/develop/ui/compose/layouts/adaptive) · [窗口尺寸](https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes) | 根据可用窗口切换常驻栏与抽屉，不按设备型号判断，不叠加一套 dp 断点。 |
+
 ## Overview
 
 **Creative North Star: "The Ink Workbench"**
@@ -228,9 +243,21 @@ PiDeck 的界面像一张摊开的制图台：纸是白的，线是墨的，工�
 
 ### Named Rules
 
-**The Four-Step Rule.** 界面字号只有 11 / 13 / 14 / 16 四档（加 20 的 heading）。出现第五档就是层级失控。
+**The Four-Step Rule.** 11 / 13 / 14 / 16 是主阶，12 只作说明，20 用于页级标题。先通过位置、间距和字重表达层级，不为单个页面增加字号。
 
-**The Chat Is Its Own Track Rule.** 会话正文用 `--text-chat`，不跟随界面字号设置。混用会让"把界面调大"变成"把聊天记录也调大"。
+**The Chat Is Its Own Track Rule.** 会话正文用 `text-chat`（CSS 用 `--font-size-chat`），不跟随界面字号设置。混用会让"把界面调大"变成"把聊天记录也调大"。
+
+## Design Tokens
+
+默认值见下表。运行时以 `src/renderer/src/styles/foundation.css` 为准，`styles/tailwind.css` 负责映射，`components/ui-shadcn/` 封装尺寸。文首是默认主题说明，不是另一份运行时配置。修改令牌时同步示例及相关测试；Web 入口只在本地覆盖自己的主题。
+
+| 用途 | 令牌与调用 | 默认值 / 限制 |
+|---|---|---|
+| 界面字级 | `--font-size-*` 配 `--line-height-*`；`text-micro / caption / control / body / title / heading`（均带 `text-` 前缀） | 依次 11/16、12/18、13/20、14/22、16/24、20/28px。标题 600、控件 500、正文 400。 |
+| 独立缩放 | `text-tab`、`text-chat`、`text-composer` | 默认 11/16、16/1.6 倍、14/22；输入区映射 `--font-size-input`，不用 `text-input`（它是边框色）。 |
+| 间距 | `--space-{1,2,3,4,5,6,8,10,12}`；新代码用 `gap-2`、`p-3` 等 | 4、8、12、16、20、24、32、40、48px。最后两档只用于大区块留白。 |
+| 圆角 | `--radius-{xs,sm,md,lg,xl,pill}` | 4、6、8、10、12、999px。常规控件用 `rounded-md`，尊重 terminal 的方角覆盖。 |
+| 结构高度 | `--control-height-{xs,sm,md,lg}` | 24、28、32、36px；名称不等于组件的 `size`。表单 `sm` 为 32、默认 36；按钮用下文变体。 |
 
 ## Layout
 
@@ -240,9 +267,23 @@ PiDeck 的界面像一张摊开的制图台：纸是白的，线是墨的，工�
 - **会话栏（Chat）** 最小 360px，占满剩余。内部是画布（Canvas）上的白卡序列：头部、时间线、底部输入框。正文列有最大阅读宽度，居中。
 - **抽屉栏（Drawer）** 默认 320px，范围 240–880px（钉住时下限 260px），可折叠到 0。统一多 Tab 右侧边栏：启动页、文件、Git、浏览器、草稿本、活动流与主会话绑定的侧边提问都在这里多开切换；右上角提供可自定义的 `⋯` 快捷栏，窄宽下仅展开当前 Tab 短名、其余折叠为图标胶囊并收入溢出菜单。
 
-密度是紧凑的：行高 28–32px，控件 32–36px，面板内边距 12–16px。间距走 4px 网格，令牌是 `--space-1` 到 `--space-8`（4/8/12/16/20/24/32）。新代码写 Tailwind `p-3`/`gap-2`，不写 `gap-1.5`/`px-2.5` 这类半步，也不另造 `--spacing-*`。嵌套时组内间距必须小于组间，至少差一个 token。高度预算不参与这次收拢：引用 chip 骨架、文件改动 chip 的 22px（`px-1.5 py-0.5`）、badge 的 default/sm 尺寸档、Git 顶栏 `py-1.5`（36px）。Web 和手机壳同一网格；导航 44px、发送钮 38px、工具行 40px 的宽高不参与收拢。
+密度是紧凑的：行高 28–32px，控件 32–36px，面板内边距 12–16px。间距走 4px 网格，只取上表离散档位。新代码写 Tailwind `p-3`/`gap-2`，不写 `gap-1.5`/`px-2.5` 这类半步，也不另造 `--spacing-*`。嵌套时组内间距必须小于组间，至少差一个 token。高度预算不参与这次收拢：引用 chip 骨架、文件改动 chip 的 22px（`px-1.5 py-0.5`）、badge 的 default/sm 尺寸档、Git 顶栏 `py-1.5`（36px）。Web 和手机壳沿用间距网格，触控尺寸以各自原语为准。
 
-窗口是桌面应用：自定义标题栏与 Tab 栏共用一条底边线，窗口控件在右侧。窄窗口下抽屉优先折叠，列表其次，会话栏永远保留。
+### 对齐与留白
+
+- 设置行采用「弹性说明列 + 操作列」：标题、说明和报错共用左边线；同组开关与下拉靠右对齐。单行按中心对齐，多行对齐首行；放不下时控件移到说明下方。
+- 同一工具行的图标与控件垂直居中，标题列可缩（`min-w-0`），发送、关闭等必要操作不缩。表格文本靠左、可比数字靠右并用 `tabular-nums`；长代码只在局部滚动。
+- 文字与说明间 4px，相邻操作间 8px，组内边距 12–16px，分组间距 16–24px，页面大段切换 32px。嵌套只让一层负责外边距。先保证正文和主操作，再安排元信息，低频操作收入可访问的菜单。
+
+### 响应式断点
+
+| 适用范围 | 约束与验收 |
+|---|---|
+| 桌面工作台 | 按容器剩余宽度分配，不用 Web 断点。列表和抽屉取当前宽度，中间留给会话。空间不足时优先保留会话与发送入口；在抽屉最窄、默认、拖宽三态检查 Tab 溢出。自定义标题栏与 Tab 共用底边，右侧为窗口控件留位。 |
+| Web / 手机壳 ≤760px | 会话占主屏，项目树改为可关闭抽屉；底部操作避开安全区，不能依赖 hover。用 375×812 和 760px 检查草稿、发送及菜单。 |
+| Web >760px | 项目树常驻，会话填充余宽；761px 检查刚切换时有无挤压，900px 作宽屏对照。横竖屏切换保留草稿。 |
+
+断点按 CSS 视口宽度判断；375 和 900 是测试样本，不是额外断点。独立窗口和文档站按各自容器及导航的最小可用宽度验收，不套用工作台三栏。
 
 ## Elevation & Depth
 

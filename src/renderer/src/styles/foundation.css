@@ -2508,6 +2508,30 @@ select:focus-visible {
   opacity: 1;
 }
 
+/* 壁纸模式明暗对比度与边框增强：图片背景比纯色底纹理更杂，
+   适度加深浅色次级墨水、提亮暗色前景并抬高边框透明度，避免文字与控件边界融入壁纸。 */
+:root[data-bg-image="on"] {
+  --color-text-secondary: #2c2f36;
+  --color-text-tertiary: #4a4e57;
+  --color-text-faint: #5f646e;
+  --color-border-subtle: rgba(15, 23, 42, 0.12);
+  --color-border-default: rgba(15, 23, 42, 0.19);
+  --color-border-strong: rgba(15, 23, 42, 0.28);
+}
+:root[data-theme="dark"][data-bg-image="on"] {
+  --color-text-primary: #f4f4ef;
+  --color-text-secondary: #d2d2cb;
+  --color-text-tertiary: #aaaaa2;
+  --color-text-faint: #b0b0a8;
+  --color-border-subtle: rgba(255, 255, 255, 0.1);
+  --color-border-default: rgba(255, 255, 255, 0.16);
+  --color-border-strong: rgba(255, 255, 255, 0.25);
+}
+/* 壁纸模式下 Switch 滑块（浅色使用 bg-background）保持纯白实体，避免 30% 透明发虚。 */
+:root[data-bg-image="on"] [data-slot="switch-thumb"] {
+  --color-background: #ffffff;
+}
+
 /* 壁纸模式项目栏文件夹图标底：project-avatar 默认是 muted/panel 混色灰块，
    半透明注入后仍透不干净；透明化后只留 Folder 图标本色。
    选中态（active）的 accent-soft 高亮靠更高特异性保留（不透明化），维持选中区分。
@@ -2562,13 +2586,11 @@ select:focus-visible {
 :root[data-bg-image="on"] [data-slot="dialog-content"] {
   --wallpaper-dialog-alpha: max(90%, calc(var(--wallpaper-panel-alpha, 30%) + 35%));
   background-color: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
+  backdrop-filter: blur(20px) saturate(1.25);
   --color-bg-panel: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
   --color-bg-muted: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
-  --color-bg-hover: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
-  --color-bg-active: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
   --color-background: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
   --color-card: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
-  --color-bg-input: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
   --color-bg-popover: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
 }
 /* 壁纸模式 widget 弹层（todo/plan）跟随面板透明度：App.tsx 为所有浮层保留
@@ -2600,6 +2622,7 @@ select:focus-visible {
 :root[data-bg-image="on"] .settings-modal {
   --wallpaper-dialog-alpha: max(90%, calc(var(--wallpaper-panel-alpha, 30%) + 35%));
   background-color: color-mix(in srgb, var(--wallpaper-base, var(--color-bg-app)) var(--wallpaper-dialog-alpha), transparent);
+  backdrop-filter: blur(20px) saturate(1.25);
 }
 :root[data-bg-image="on"] [data-slot="dialog-content"].config-modal,
 :root[data-bg-image="on"] .settings-modal,
@@ -2611,6 +2634,24 @@ select:focus-visible {
   --color-bg-panel: transparent;
   --color-card: transparent;
   --color-bg-muted: transparent;
+}
+/* 设置页 / 配置管理内的分段条与选中页签：外层已把 --color-bg-panel/muted 置透明防双层白，
+   这里只给分段容器与激活项补回极淡墨水/玻璃面，让「系统设置/配置管理」及当前侧栏项清晰可辨。 */
+:root[data-bg-image="on"] .settings-modal [data-slot="tabs-list"]:not(.settings-tabs),
+:root[data-bg-image="on"] [data-slot="dialog-content"].config-modal [data-slot="tabs-list"] {
+  --color-bg-muted: rgba(15, 23, 42, 0.06);
+}
+:root[data-theme="dark"][data-bg-image="on"] .settings-modal [data-slot="tabs-list"]:not(.settings-tabs),
+:root[data-theme="dark"][data-bg-image="on"] [data-slot="dialog-content"].config-modal [data-slot="tabs-list"] {
+  --color-bg-muted: rgba(255, 255, 255, 0.07);
+}
+:root[data-bg-image="on"] .settings-modal [data-slot="tabs-trigger"][data-state="active"],
+:root[data-bg-image="on"] [data-slot="dialog-content"].config-modal [data-slot="tabs-trigger"][data-state="active"] {
+  --color-bg-panel: rgba(255, 255, 255, 0.82);
+}
+:root[data-theme="dark"][data-bg-image="on"] .settings-modal [data-slot="tabs-trigger"][data-state="active"],
+:root[data-theme="dark"][data-bg-image="on"] [data-slot="dialog-content"].config-modal [data-slot="tabs-trigger"][data-state="active"] {
+  --color-bg-panel: rgba(255, 255, 255, 0.13);
 }
 /* 草稿本透明度已在通用弹窗基线规则里与弹框同档（见上），此处不再单独降档；
    overlay 不画遮罩（草稿本为悬浮便签，不全屏遮挡），无需再盖背景图。 */

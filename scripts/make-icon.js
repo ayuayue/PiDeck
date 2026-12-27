@@ -32,6 +32,9 @@ const iconContentRatio = 0.875;
 // Apple 图标网格：1024 画布里圆角底板为 824×824。Dock 按画布原样显示，底板更大就会比同排 App 大一圈。
 const macContentRatio = 824 / 1024;
 const pngSizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
+const windowsAppIcoSizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
+const windowsTrayIcoSizes = [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64];
+
 // macOS decodes PNG-backed icp4/icp5 entries as corrupt pixels in Spotlight.
 // Use RGB entries with separate alpha masks for the small 1x icons; unlike
 // ARGB entries, these preserve straight-alpha PNG pixels without premultiplication.
@@ -50,6 +53,91 @@ const icnsSources = [
 	[512, "ic14"],
 	[1024, "ic10"],
 ];
+
+// 小尺寸任务栏与 T2 托盘微章共用逐档整像素网格：横竖直边 100% 落在整像素边界，
+// 且每档水平/垂直通道等宽（gap = r - stroke - tip = c - tip - inset - pStem），彻底消除小数缩放发糊。
+const PIXEL_BADGE_SPECS = {
+	16: { inset: 3, stroke: 2, tip: 2, pStem: 2, rx: 3.5 },
+	20: { inset: 3, stroke: 3, tip: 2, pStem: 3, rx: 4.5 },
+	24: { inset: 4, stroke: 3, tip: 3, pStem: 3, rx: 5.5 },
+	28: { inset: 4, stroke: 4, tip: 3, pStem: 4, rx: 6.5 },
+	32: { inset: 5, stroke: 5, tip: 3, pStem: 5, rx: 7.2 },
+	36: { inset: 6, stroke: 5, tip: 4, pStem: 5, rx: 8 },
+	40: { inset: 6, stroke: 6, tip: 4, pStem: 6, rx: 9 },
+	44: { inset: 7, stroke: 6, tip: 5, pStem: 6, rx: 10 },
+	48: { inset: 7, stroke: 7, tip: 6, pStem: 7, rx: 11 },
+	56: { inset: 9, stroke: 8, tip: 6, pStem: 8, rx: 12.5 },
+	64: { inset: 10, stroke: 9, tip: 7, pStem: 9, rx: 14 },
+};
+
+const TASKBAR_BADGE_PALETTE = {
+	bgTop: "#1C2D3D",
+	bgBot: "#0F1923",
+	rimTop: "rgba(255,255,255,0.26)",
+	rimBot: "rgba(255,255,255,0.08)",
+	d: "#FFFFFF",
+	p: "#FF7648",
+};
+
+const TRAY_LIGHT_BADGE_PALETTE = {
+	bgTop: "#1C2D3D",
+	bgBot: "#0F1923",
+	rimTop: "rgba(0,0,0,0.08)",
+	rimBot: "rgba(0,0,0,0.14)",
+	d: "#FFFFFF",
+	p: "#FF7648",
+};
+
+const TRAY_DARK_BADGE_PALETTE = {
+	bgTop: "#1C2D3D",
+	bgBot: "#0F1923",
+	rimTop: "rgba(255,255,255,0.38)",
+	rimBot: "rgba(255,255,255,0.22)",
+	d: "#FFFFFF",
+	p: "#FF7648",
+};
+
+function pixelFramedBadgeSvg(size, palette) {
+	const spec = PIXEL_BADGE_SPECS[size];
+	if (!spec) throw new Error(`Missing pixel badge spec for ${size}px`);
+	const center = size / 2;
+	const { inset, stroke, tip, pStem, rx } = spec;
+	const radius = center - inset;
+	const inner = radius - stroke;
+	const bottom = size - inset;
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${palette.bgTop}"/>
+      <stop offset="100%" stop-color="${palette.bgBot}"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${palette.rimTop}"/>
+      <stop offset="100%" stop-color="${palette.rimBot}"/>
+    </linearGradient>
+  </defs>
+  <rect width="${size}" height="${size}" rx="${rx}" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="${size - 1}" height="${size - 1}" rx="${Math.max(1, rx - 0.5)}" fill="none" stroke="url(#rim)" stroke-width="1"/>
+  <path fill="${palette.d}" d="M${inset} ${inset}H${center}a${radius} ${radius} 0 0 1 0 ${2 * radius}h-${tip}v-${stroke}h${tip}a${inner} ${inner} 0 0 0 0 -${2 * inner}H${inset}Z"/>
+  <path fill="${palette.p}" d="M${inset} ${center - tip}H${center}a${tip} ${tip} 0 0 1 0 ${2 * tip}H${inset + pStem}V${bottom}H${inset}Z"/>
+</svg>`;
+}
+
+/** 官网导航栏 24px 透明底裸字标（整像素直边、无底板）。 */
+function siteNavMarkSvg(size, { outer, accent }) {
+	const center = size / 2;
+	const inset = 3;
+	const stroke = 4;
+	const tip = 3;
+	const pStem = 4;
+	const radius = center - inset;
+	const inner = radius - stroke;
+	const bottom = size - inset;
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+  <path fill="${outer}" d="M${inset} ${inset}H${center}a${radius} ${radius} 0 0 1 0 ${2 * radius}h-${tip}v-${stroke}h${tip}a${inner} ${inner} 0 0 0 0 -${2 * inner}H${inset}Z"/>
+  <path fill="${accent}" d="M${inset} ${center - tip}H${center}a${tip} ${tip} 0 0 1 0 ${2 * tip}H${inset + pStem}V${bottom}H${inset}Z"/>
+</svg>`;
+}
 
 /** 渲染圆角图标；Linux 默认保留边距，macOS 传 macContentRatio，Windows 传 1；省略 target 时直接供 ICO 编码。 */
 async function renderPng(size, target, sourceSvg = pdSvg, contentRatio = iconContentRatio) {
@@ -79,37 +167,35 @@ async function renderPng(size, target, sourceSvg = pdSvg, contentRatio = iconCon
 	return png;
 }
 
-/** 托盘沿用同一份主体几何，但不应把窗口的圆角底板和阴影带进 16px 图标。 */
-async function renderTrayPng(sourceSvg, target) {
+/** 旧版可选标（classic / pi-tui）托盘沿用透明底主体，去掉窗口白底与阴影。 */
+async function renderLegacyTrayPng(sourceSvg, target) {
 	const traySvg = sourceSvg.replace(/<rect width="(?:1024|16)" height="(?:1024|16)" rx="[^"]+" fill="[^"]+"\/>/, "").replace(' filter="url(#logo-shadow)"', "");
 	return renderPng(256, target, traySvg, 1);
 }
 
-// 托盘与官网共用小尺寸字标。直边对齐整像素，圆弧保留抗锯齿。
-function markColors(sourceSvg) {
-	const [outer, accent] = Array.from(sourceSvg.matchAll(/<path fill="(#[a-f0-9]+)"/gi), (match) => match[1]);
-	if (!outer || !accent) throw new Error("Missing PD mark colors");
-	return { outer, accent };
+/** PD 托盘采用 T2 迷你圆角微章：深色托盘提高轮廓护边亮度防止融底。 */
+function pdTrayBadgeSvg(dark) {
+	if (!dark) return pdSvg;
+	return pdSvg.replace("rgba(255,255,255,0.22)", "rgba(255,255,255,0.40)").replace("rgba(255,255,255,0.06)", "rgba(255,255,255,0.20)");
 }
 
-function smallMarkSvg(size, { outer, accent }, style = "") {
-	const center = size / 2;
-	const inset = Math.round(size * 0.09);
-	const radius = center - inset;
-	const stroke = Math.round(radius * 0.46);
-	const inner = radius - stroke;
-	const tip = Math.round(radius * 0.31);
-	const bottom = size - inset;
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${style}
-  <path fill="${outer}" d="M${inset} ${inset}H${center}a${radius} ${radius} 0 0 1 0 ${2 * radius}h-${tip}v-${stroke}h${tip}a${inner} ${inner} 0 0 0 0 -${2 * inner}H${inset}Z"/>
-  <path fill="${accent}" d="M${inset} ${center - tip}H${center}a${tip} ${tip} 0 0 1 0 ${2 * tip}H${inset + stroke}V${bottom}H${inset}Z"/>
-</svg>`;
+async function renderWindowsAppIco() {
+	const frames = await Promise.all(
+		windowsAppIcoSizes.map((size) => {
+			if (size <= 48) {
+				return sharp(Buffer.from(pixelFramedBadgeSvg(size, TASKBAR_BADGE_PALETTE)))
+					.png()
+					.toBuffer();
+			}
+			return renderPng(size, undefined, pdSvg, 1);
+		}),
+	);
+	return pngToIco(frames);
 }
 
-async function writeTrayIco(target, sourceSvg) {
-	const colors = markColors(sourceSvg);
-	const frames = [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64].map((size) =>
-		sharp(Buffer.from(smallMarkSvg(size, colors)))
+async function writeTrayIco(target, palette) {
+	const frames = windowsTrayIcoSizes.map((size) =>
+		sharp(Buffer.from(pixelFramedBadgeSvg(size, palette)))
 			.png()
 			.toBuffer(),
 	);
@@ -118,15 +204,11 @@ async function writeTrayIco(target, sourceSvg) {
 
 function writeSiteMarks() {
 	const site = path.join(root, "docs-site/public");
-	const light = markColors(pdLightSvg);
-	const dark = markColors(pdSvg);
 	fs.writeFileSync(path.join(site, "icon.svg"), pdSvg);
-	fs.writeFileSync(path.join(site, "pd-light.svg"), smallMarkSvg(24, light));
-	fs.writeFileSync(path.join(site, "pd-dark.svg"), smallMarkSvg(24, dark));
-	// 标签页跟随浏览器配色，与站内手动切换的导航主题无关。
-	const style = `
-  <style>@media (prefers-color-scheme: dark) { path:first-of-type { fill: ${dark.outer}; } path:last-of-type { fill: ${dark.accent}; } }</style>`;
-	fs.writeFileSync(path.join(site, "favicon.svg"), smallMarkSvg(16, light, style));
+	fs.writeFileSync(path.join(site, "pd-light.svg"), siteNavMarkSvg(24, { outer: "#15222E", accent: "#ED5528" }));
+	fs.writeFileSync(path.join(site, "pd-dark.svg"), siteNavMarkSvg(24, { outer: "#FAF8F2", accent: "#FF7648" }));
+	// 浏览器标签页采用 T2 紧凑圆角微章，明暗标签页都一眼可辨。
+	fs.writeFileSync(path.join(site, "favicon.svg"), pixelFramedBadgeSvg(16, TASKBAR_BADGE_PALETTE));
 }
 
 async function writeIcns(target) {
@@ -154,18 +236,19 @@ async function main() {
 	// 这三者都是打包静态图标 → 统一取 PD 底图（renderPng 的 sourceSvg 默认值）。
 	await Promise.all(pngSizes.map((size) => renderPng(size, path.join(iconsDir, `${size}x${size}.png`))));
 
-	// ICO 独立渲染，不能复用带 Dock 留白的 PNG；Windows 各档图标均铺满画布。
-	const ico = await pngToIco(await Promise.all([16, 24, 32, 48, 64, 128, 256].map((size) => renderPng(size, undefined, pdSvg, 1))));
+	// Windows 安装包与运行时窗口共用像素对齐多尺寸 ICO，彻底避免 16/24/32px 任务栏二次缩放发糊。
+	const ico = await renderWindowsAppIco();
 	await fs.promises.writeFile(path.join(out, "icon.ico"), ico);
+	await fs.promises.writeFile(path.join(out, "icon-pideck-windows.ico"), ico);
 	await writeIcns(path.join(out, "icon.icns"));
 
 	// Linux 直接使用 icons/512x512.png，Windows/macOS 运行时分别匹配 ICO/ICNS。
 	await renderPng(256, path.join(out, "icon-pideck-windows.png"), pdSvg, 1);
 	await renderPng(512, path.join(out, "icon-pideck-mac.png"), pdSvg, macContentRatio);
-	await renderTrayPng(pdLightSvg, path.join(out, "icon-pideck-tray.png"));
-	await renderTrayPng(pdSvg, path.join(out, "icon-pideck-tray-dark.png"));
-	await writeTrayIco(path.join(out, "icon-pideck-tray.ico"), pdLightSvg);
-	await writeTrayIco(path.join(out, "icon-pideck-tray-dark.ico"), pdSvg);
+	await renderPng(256, path.join(out, "icon-pideck-tray.png"), pdTrayBadgeSvg(false), 1);
+	await renderPng(256, path.join(out, "icon-pideck-tray-dark.png"), pdTrayBadgeSvg(true), 1);
+	await writeTrayIco(path.join(out, "icon-pideck-tray.ico"), TRAY_LIGHT_BADGE_PALETTE);
+	await writeTrayIco(path.join(out, "icon-pideck-tray-dark.ico"), TRAY_DARK_BADGE_PALETTE);
 	await renderPng(512, path.join(out, "icon.png"), svg);
 	await renderPng(256, path.join(out, "icon-classic-windows.png"), svg, 1);
 	// macOS 运行时 Dock 图标与 icns 同占比，避免启动后 setIcon 又变大。
@@ -174,9 +257,9 @@ async function main() {
 	await renderPng(256, path.join(out, "icon-pi-tui.png"), piTuiSvg);
 	// Windows 运行时窗口/任务栏同样取消外层留白，避免启动后又缩回 Dock 尺寸。
 	await renderPng(256, path.join(out, "icon-pi-tui-windows.png"), piTuiSvg, 1);
-	await renderTrayPng(svg, path.join(out, "icon-classic-tray.png"));
-	await renderTrayPng(svg.replaceAll("#18181b", "#ffffff"), path.join(out, "icon-classic-tray-dark.png"));
-	await renderTrayPng(piTuiSvg, path.join(out, "icon-pi-tui-tray.png"));
+	await renderLegacyTrayPng(svg, path.join(out, "icon-classic-tray.png"));
+	await renderLegacyTrayPng(svg.replaceAll("#18181b", "#ffffff"), path.join(out, "icon-classic-tray-dark.png"));
+	await renderLegacyTrayPng(piTuiSvg, path.join(out, "icon-pi-tui-tray.png"));
 
 	writeSiteMarks();
 	const webIcons = path.join(root, "src/renderer/public/icons");
@@ -187,13 +270,12 @@ async function main() {
 		["maskable-512.png", 512, 0.8],
 	]) {
 		const png = await renderPng(size, undefined, pdSvg, ratio);
-		await sharp(png).flatten({ background: "#16222D" }).png().toFile(path.join(webIcons, name));
+		await sharp(png).flatten({ background: "#15222E" }).png().toFile(path.join(webIcons, name));
 	}
 	await renderPng(256, path.join(root, "src/renderer/src/assets/brand-mark.png"), pdSvg, 1);
 	await renderPng(512, path.join(root, "assets/brand/pideck.png"), pdSvg, 1);
-	const notification = await renderTrayPng(pdLightSvg);
-	await sharp(notification).resize(128).png().toFile(path.join(root, "resources/notification-logo.png"));
-	console.log("Wrote PiDeck icons and optional classic/pi-tui runtime icons");
+	await renderPng(128, path.join(root, "resources/notification-logo.png"), pdSvg, 1);
+	console.log("Wrote PiDeck R1 icons, pixel-aligned Windows taskbar/tray ICOs, and legacy runtime icons");
 }
 
 // 测试会 require 本文件取渲染函数，只有直接执行时才写 build/。
@@ -204,4 +286,4 @@ if (require.main === module) {
 	});
 }
 
-module.exports = { macContentRatio, renderPng };
+module.exports = { macContentRatio, renderPng, windowsAppIcoSizes, windowsTrayIcoSizes };
