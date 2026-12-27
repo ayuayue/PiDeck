@@ -6,8 +6,7 @@ import { hasPendingUpdateAtom, updateStatusAtom } from "../../atoms/update-atoms
 import { useSettingsFocus } from "./settings/useSettingsFocus.ts";
 import { Settings2, Network, Plug, Wrench, PawPrint, Bell, Trash2, Brush, Eye, ChartColumnBig, Activity, MessageSquare, ImageIcon, DatabaseBackup, Smartphone, FileCode2, GitBranch, Loader2, SlidersHorizontal, MonitorCog, Keyboard, TerminalSquare, X, Bot, Puzzle, Clapperboard, Cloud, Brain } from "lucide-react";
 import { t, type TranslationKey } from "../../i18n";
-import { applyAppearanceAttributes, type AppearanceSettings } from "../../themeAppearance";
-import { applyCustomThemeTokens, applyFontSizeAttributes } from "../../hooks/appearance/useAppAppearance";
+import { useSettingsAppearancePreview } from "./settings/useSettingsAppearancePreview";
 import { useRemoteFeatureAvailable } from "../../hooks/useRemoteFeatureAvailable";
 import { applyRemoteGateToSettingsLayout, isRemoteEntryVisible } from "../../hooks/remoteFeatureVisibility";
 import { Button } from "../ui-shadcn/button";
@@ -416,25 +415,16 @@ function SettingsModalContent(props: SettingsModalProps) {
 		[draftSettings, dirtyFields, props.onChange],
 	);
 
-	// 外观实时预览：草稿中明暗/外观主题/主色变化时立即写入 <html> 的 data-* 属性，
-	// 与 App.tsx 的持久化应用共用 applyAppearanceAttributes（见 themeAppearance.ts）。
-	// 保存后由 App 的 settings effect 接管；取消时在 cancelAll 里回滚回 baseSnapshot。
-	useEffect(() => {
-		const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-		const root = document.documentElement;
-		applyAppearanceAttributes(root, draftSettings as AppearanceSettings, Boolean(media?.matches));
-		// 自定义主题包快照同样实时预览：与 App 的 useAppAppearance 共用注入实现
-		// （data-theme 先由 applyAppearanceAttributes 写好，再按当前亮暗选档注入）。
-		applyCustomThemeTokens(root, draftSettings, root.dataset.theme === "dark");
-	}, [draftSettings.theme, draftSettings.themeScheduleLightStart, draftSettings.themeScheduleDarkStart, draftSettings.themeStyle, draftSettings.themePalette, draftSettings.accent, draftSettings.customTheme, draftSettings.customThemeOverrides]);
-
-	// 字号档位实时预览：与上方主题色预览同理，草稿变化立即写入 <html> dataset（含 Tab 栏字号）。
-	// 此前字号不预览，弹窗内选档位界面毫无反应，用户以为设置无效（v0.7.8 发布前用户反馈）；
-	// 保存后由 App 的 useAppAppearance 接管（两处共用 applyFontSizeAttributes，回落链一致）；
-	// 取消/放弃时在 restoreAppearanceFromSnapshot 里回滚回快照。
-	useEffect(() => {
-		applyFontSizeAttributes(document.documentElement, draftSettings);
-	}, [draftSettings.fontSize, draftSettings.uiFontSize, draftSettings.tabBarFontSize, draftSettings.chatFontSize, draftSettings.inputFontSize]);
+	const bumpBaseline = useCallback(() => setBaselineToken((v) => v + 1), []);
+	const { restoreAppearanceFromSnapshot } = useSettingsAppearancePreview({
+		active: props.active,
+		settingsTheme: props.settings.theme,
+		draftSettings,
+		draftRef,
+		baseSnapshotRef,
+		applyDraft,
+		onBaselineBump: bumpBaseline,
+	});
 
 	/** 检查指定字段在草稿中是否已被修改（与基准快照真实差异比较）。 */
 	const isDirty = useCallback(
@@ -443,18 +433,6 @@ function SettingsModalContent(props: SettingsModalProps) {
 		},
 		[dirtyFields],
 	);
-
-	/** 把 <html> 的 data-* 外观属性还原为打开弹窗时的快照（App 的 settings effect
-	 *  只在 settings 实际变化时重跑，取消/放弃不触发，必须在这里显式恢复预览）。 */
-	const restoreAppearanceFromSnapshot = useCallback(() => {
-		const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-		const root = document.documentElement;
-		applyAppearanceAttributes(root, baseSnapshotRef.current as AppearanceSettings, Boolean(media?.matches));
-		// 字号档位同样回滚：字号预览直接写 dataset，不恢复会残留草稿档位
-		applyFontSizeAttributes(root, baseSnapshotRef.current);
-		// 自定义主题 token 同步回滚到快照（否则草稿预览的 inline 变量残留）
-		applyCustomThemeTokens(root, baseSnapshotRef.current, root.dataset.theme === "dark");
-	}, []);
 
 	/** 保存全局差异及独立草稿；空 patch 仍提交以反馈保存结果。 */
 	const saveAllDrafts = async (): Promise<boolean> => {

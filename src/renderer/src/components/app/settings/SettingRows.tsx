@@ -28,7 +28,7 @@ export function DirtyMarker(props: { dirty: boolean; label: string }) {
  * 四角圆弧、极淡底色（bg-muted 30%）+ 淡边框；行间分隔线由 SettingRow 自身提供。
  */
 export function SettingBox(props: { children: ReactNode }) {
-	return <div className="rounded-lg border border-border-subtle/70 bg-bg-muted/30 p-1">{props.children}</div>;
+	return <div className="rounded-lg border border-border-subtle/70 bg-bg-muted/30 p-1 [[data-bg-image=on]_&]:bg-foreground/[0.035] dark:[[data-bg-image=on]_&]:bg-foreground/[0.05]">{props.children}</div>;
 }
 
 /**

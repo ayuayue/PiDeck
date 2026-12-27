@@ -609,6 +609,11 @@
   :root[data-bg-image="on"] .tool-card {
     background: transparent;
   }
+  /* 壁纸模式下 shadcn Input 与 SelectTrigger 保持统一玻璃底色（原 bg-transparent 在图片背景上
+     缺乏输入边界，浅色易发灰、暗色融入底色）；放 utilities 层压过 Input 的 bg-transparent。 */
+  :root[data-bg-image="on"] [data-slot="input"] {
+    background-color: var(--color-bg-input);
+  }
 }
 
 /* ── 思考强度条（dsh-claude-style effort slider 移植，ModelThinkingChip）──────
