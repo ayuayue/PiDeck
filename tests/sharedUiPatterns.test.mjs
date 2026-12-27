@@ -1,7 +1,7 @@
 import { sessionTimelineControllerSource } from "./helpers/sessionTimelineControllerSources.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { configModalSource } from "./helpers/configModalSources.mjs";
@@ -101,4 +101,30 @@ test("z-layer 语义 token：不再新增 9999 旁路（Wave 2 §5）", () => {
 	const popoverMorph = read("components/motion/popover-morph.tsx");
 	assert.doesNotMatch(popoverMorph, /z-\[9999\]/, "popover-morph 须用 --z-drawer");
 	assert.match(popoverMorph, /z-\[var\(--z-drawer\)\]/, "popover-morph 用语义 token");
+});
+
+function walkRendererFiles(dir, prefix = "") {
+	const results = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+		if (entry.isDirectory()) results.push(...walkRendererFiles(join(dir, entry.name), rel));
+		else if (/\.(ts|tsx|css)$/.test(entry.name)) results.push(rel);
+	}
+	return results;
+}
+
+test("回归：--drawer-width 是右抽屉运行时宽度（关闭时为 0px、portal 外 IACVT），禁止被其他组件当静态尺寸 token 借用", () => {
+	const allowed = new Set(["styles/foundation.css", "components/app/AppShell.tsx", "styles/surfaces.css"]);
+	const offenders = [];
+	for (const rel of walkRendererFiles(rendererRoot)) {
+		if (allowed.has(rel)) continue;
+		const content = read(rel);
+		if (/var\(--drawer-width\)/.test(content)) offenders.push(rel);
+	}
+	assert.deepEqual(offenders, [], `禁止在普通组件/浮层中借用 var(--drawer-width)：${offenders.join(", ")}`);
+	// surfaces.css 中只允许 .outline-hover 用来做右缘抽屉避让，不得在弹窗/内容区借用
+	const surfacesRefs = read("styles/surfaces.css").match(/var\(--drawer-width\)/g) ?? [];
+	assert.equal(surfacesRefs.length, 1, "surfaces.css 仅允许 .outline-hover 一处引用 var(--drawer-width)");
+	// 定时任务空态不使用固定 h-64（与 AsyncEmptyBlock 的 py-16 叠加会在多行文案下裁切顶部）
+	assert.doesNotMatch(read("components/automation/AutomationTaskList.tsx"), /<AsyncEmptyBlock[\s\S]*?className="[^"]*(?<![\w-])h-64(?![\w-])/);
 });

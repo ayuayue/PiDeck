@@ -154,7 +154,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 	if (tasks.length === 0) {
 		return (
 			<AsyncEmptyBlock
-				className="h-64 gap-3"
+				className="min-h-64 gap-3"
 				title={projectId ? t("automation.emptyProjectTasks") : t("automation.emptyTasks")}
 				description={t("automation.emptyTasksDesc")}
 				action={

@@ -1441,6 +1441,7 @@ select:focus-visible {
   --list-width: 190px;
   --list-expanded-width: 190px;
   --list-hover-width: 250px;
+  /* 运行时右抽屉宽度（由 AppShell 动态写入，抽屉关闭时为 0px，且仅作用域于 .wechat-shell、不在 body portal 内生效）；禁止当静态 320px 尺寸 token 复用。 */
   --drawer-width: 320px;
   /* 抽屉列宽变量保留：抽屉内部动画/合成器仍引用；三栏布局本身已由
      react-resizable-panels 接管（#115 U5），不再用 grid 轨道驱动宽度。 */
