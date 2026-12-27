@@ -285,6 +285,7 @@ export interface Workbench {
     sessionId: Signal<string | null>;
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
+    lastSend: Signal<{ seq: number; key: string } | null>;
   };
   busy: () => boolean;
   queued: () => QueuedMessage[];
@@ -696,6 +697,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     sessionId: signal<string | null>(null),
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
+    lastSend: signal<{ seq: number; key: string } | null>(null),
   };
 
   // ---------- panels ----------
@@ -2567,6 +2569,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     chat.commands.set([]);
     chat.permission.set(null);
     chat.permissionSending.set(false);
+    chat.lastSend.set(null);
     pendingSend = null;
     pendingToolNames.clear();
     clearNewSessionAdoptTimer();
@@ -2845,7 +2848,8 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
         const expected = pending && [pending.original.trim(), ...pending.images.map(() => "[图片]")].join("\n").trim();
         if (pending && index >= 0 && expected === text.trim() && pending.images.length === (ev.imageCount ?? 0)) {
           const copy = list.slice();
-          copy[index] = { ...copy[index], id: String(ev.id || copy[index].id) };
+          const nextId = String(ev.id || copy[index].id);
+          copy[index] = { ...copy[index], id: nextId, renderKey: copy[index].renderKey ?? copy[index].id };
           timeline.set(copy);
           pending.confirmed = true;
           pendingSend = null;
@@ -3059,6 +3063,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     if (pending && interrupted && !pending.confirmed) {
       if (pending.item) drafts.requeue(pending.owner, pending.item);
       else drafts.restore(pending.owner, pending.original, pending.images);
+      if (chat.lastSend()?.key === pending.localId) chat.lastSend.set(null);
       timeline.set(timeline().filter((m) => m.id !== pending.localId));
     }
     // 结算后，先前尚未返回的发送请求不再负责回滚。
@@ -4239,11 +4244,16 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
     turnBlocked = false;
     sendSeq++;
     chat.sending.set(true);
-    const localId = `local-${Date.now()}`;
+    const localId = `local-${sendSeq}-${Date.now()}`;
     const attempt = { localId, owner, original, images: attached, item, confirmed: false };
     if (!compactMatch) {
       pendingSend = attempt;
-      timeline.set([...timeline(), { id: localId, kind: "user", text, images: attached, timestamp: Date.now() }]);
+      chatSearchOpen.set(false);
+      timeline.set([
+        ...timeline(),
+        { id: localId, renderKey: localId, kind: "user", text, images: attached, timestamp: Date.now() },
+      ]);
+      chat.lastSend.set({ seq: sendSeq, key: localId });
     }
 
     // attachEngine 可能同步开启新一代挂载，必须在调用后、await 前记录它。
@@ -4258,6 +4268,7 @@ export function createWorkbench(api: PideckApi = coreApi): Workbench {
       chat.sending.set(false);
       if (!compactMatch) {
         pendingSend = null;
+        if (chat.lastSend()?.key === localId) chat.lastSend.set(null);
         timeline.set(timeline().filter((m) => m.id !== localId));
       }
     };

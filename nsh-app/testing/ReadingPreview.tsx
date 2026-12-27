@@ -31,6 +31,8 @@ function think(text: string, done = false) {
 }
 
 const readOnly = signal(false);
+let previewSendSeq = 0;
+let lastPreviewSendKey = "";
 function fail(notice: boolean) {
   wb.timeline.set([
     ...rows(1, 2),
@@ -73,6 +75,70 @@ const actions = {
   busy: () => wb.chat.streaming.set(!wb.chat.streaming()),
   draft: () => wb.draft.set("未发送的草稿"),
   append: () => wb.timeline.set([...wb.timeline(), ...rows(wb.timeline().length + 1, 4)]),
+  shortSession: () => {
+    wb.selectedSessionId.set("short");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(false);
+    wb.timeline.set([{ id: "short-1", kind: "user", text: "短会话首条消息" }]);
+  },
+  send: () => {
+    previewSendSeq += 1;
+    const key = `local-send-${previewSendSeq}`;
+    lastPreviewSendKey = key;
+    wb.chat.sending.set(true);
+    wb.timeline.set([
+      ...wb.timeline(),
+      { id: key, renderKey: key, kind: "user", text: `新发消息 ${previewSendSeq}` },
+    ]);
+    wb.chat.lastSend.set({ seq: previewSendSeq, key });
+  },
+  confirm: () => {
+    if (!lastPreviewSendKey) return;
+    const confirmedId = `confirmed-${previewSendSeq}`;
+    wb.timeline.set(
+      wb.timeline().map((item) =>
+        item.id === lastPreviewSendKey ? { ...item, id: confirmedId, renderKey: item.renderKey ?? item.id } : item,
+      ),
+    );
+    wb.chat.sending.set(false);
+  },
+  replyShort: () => {
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(true);
+    wb.timeline.set([
+      ...wb.timeline(),
+      {
+        id: `reply-${previewSendSeq}`,
+        renderKey: `reply-${previewSendSeq}`,
+        kind: "assistant",
+        streaming: true,
+        blocks: [{ type: "text", text: "收到，正在处理这条新消息。" }],
+      },
+    ]);
+  },
+  replyLong: () => {
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(false);
+    const body = Array.from({ length: 18 }, (_, i) => `第 ${i + 1} 行流式回复正文，持续占满视口高度。`).join("\n\n") + "\n\n回复结尾标记";
+    const list = wb.timeline();
+    const replyId = `reply-${previewSendSeq}`;
+    const idx = list.findIndex((item) => item.id === replyId);
+    const next: UiMessage = {
+      id: replyId,
+      renderKey: replyId,
+      kind: "assistant",
+      streaming: false,
+      blocks: [{ type: "text", text: body }],
+    };
+    if (idx >= 0) {
+      const copy = list.slice();
+      copy[idx] = next;
+      wb.timeline.set(copy);
+    } else {
+      wb.timeline.set([...list, next]);
+    }
+  },
   find: () => match.set("4"),
   close: () => match.set(null),
   think: () => think("思路一"),

@@ -539,3 +539,25 @@ export function sampleRulerTicks(
     .sort((a, b) => a - b)
     .map((idx) => turns[idx]);
 }
+
+export const SEND_PIN_TOP_GAP = 24;
+export const SEND_PIN_OVERFLOW_EPSILON = 8;
+
+/**
+ * 发送新消息后的底部留白高度：
+ * - 短会话（内容尚未超出视口）返回 0，不制造无意义的空白与滚动条；
+ * - 溢出后撑出刚好能把刚发出的用户消息顶到视口顶部（保留 topGap 呼吸距）的高度；
+ * - 随着后续回复流式增高，留白按等量自然消耗直至归零，随后无缝转回普通跟底。
+ */
+export function computeSendPinSpacer(input: {
+  rowTop: number;
+  naturalHeight: number;
+  viewportHeight: number;
+  topGap?: number;
+}): number {
+  const { rowTop, naturalHeight, viewportHeight, topGap = SEND_PIN_TOP_GAP } = input;
+  if (viewportHeight <= 0 || naturalHeight <= 0) return 0;
+  if (naturalHeight <= viewportHeight + SEND_PIN_OVERFLOW_EPSILON) return 0;
+  const targetY = Math.max(0, rowTop - topGap);
+  return Math.max(0, Math.ceil(targetY + viewportHeight - naturalHeight));
+}

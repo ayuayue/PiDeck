@@ -31,11 +31,14 @@ import {
   buildTimelineEntries,
   classifyTool,
   computeRulerTickVisual,
+  computeSendPinSpacer,
   extractTurnAnchors,
   mergeTurnAnchors,
   RULER_TICK_MAX_WIDTH,
   RULER_TICK_SLOT,
   sameTurnAnchors,
+  SEND_PIN_OVERFLOW_EPSILON,
+  SEND_PIN_TOP_GAP,
   sampleRulerTicks,
   type AssistantTurnEntry,
   type ProcessGroupSegment,
@@ -879,25 +882,49 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
 function TimelineRow(props: {
   active: boolean;
   anchorId?: string;
+  anchorKey?: string;
   onRegisterRef?: (id: string, ref: ViewRef | undefined) => void;
-  onMeasureY?: (id: string, y: number) => void;
+  onRebindAnchor?: (prevId: string, nextId: string, ref: ViewRef | undefined, y: number | undefined) => void;
+  onMeasureRow?: (id: string | undefined, key: string | undefined, y: number, height: number) => void;
+  onUnmountKey?: (key: string) => void;
   children?: JSX.Element;
 }) {
   let row: ViewRef | undefined;
+  let lastY: number | undefined;
+  let lastAnchorId: string | undefined;
   effect(() => {
     if (props.active) row?.reveal({ vertical: "start", animated: false });
   });
+  effect(() => {
+    const id = props.anchorId;
+    if (id === lastAnchorId) return;
+    const prev = lastAnchorId;
+    lastAnchorId = id;
+    if (prev && id) {
+      props.onRebindAnchor?.(prev, id, row, lastY);
+    } else {
+      if (prev) props.onRegisterRef?.(prev, undefined);
+      if (id && row) props.onRegisterRef?.(id, row);
+    }
+  });
   cleanup(() => {
-    if (props.anchorId) props.onRegisterRef?.(props.anchorId, undefined);
+    const id = lastAnchorId ?? props.anchorId;
+    if (id) props.onRegisterRef?.(id, undefined);
+    if (props.anchorKey) props.onUnmountKey?.(props.anchorKey);
   });
   return (
     <View
       ref={(ref) => {
         row = ref;
-        if (props.anchorId) props.onRegisterRef?.(props.anchorId, ref);
+        const id = props.anchorId;
+        lastAnchorId = id;
+        if (id) props.onRegisterRef?.(id, ref);
       }}
       onLayout={(e) => {
-        if (props.anchorId) props.onMeasureY?.(props.anchorId, e.bounds.origin.y);
+        lastY = e.bounds.origin.y;
+        if (props.anchorId || props.anchorKey) {
+          props.onMeasureRow?.(props.anchorId, props.anchorKey, lastY, e.bounds.size.height);
+        }
       }}
     >
       {props.children}
@@ -1259,11 +1286,13 @@ export function Timeline(props: {
   let scrollRef: ScrollRef | undefined;
   let followFrame: number | undefined;
   cleanup(() => cancelAnimationFrame(followFrame));
-  // 是否跟随最新消息：用户向上翻历史时暂停自动滚动，回到底部或点「回到最新」后恢复。
-  // 会话切换时通过 linkedSignal 自动恢复跟随，避免在 effect 里写信号。
+  // 是否跟随最新消息：用户向上翻历史时暂停自动滚动，回到底部、点「回到最新」或发送新消息后恢复。
+  // 会话切换与新发送通过 linkedSignal 自动恢复跟随，避免在 effect 里写信号。
   const contextKey = computed(() => `${wb.selectedSessionId() ?? ""}|${wb.view()}`);
+  const sendSeqSig = computed(() => wb.chat.lastSend?.()?.seq ?? 0);
   const follow = linkedSignal(() => {
     void contextKey();
+    void sendSeqSig();
     return true;
   });
   const directoryOpen = linkedSignal(() => {
@@ -1272,19 +1301,71 @@ export function Timeline(props: {
   });
   const scrollOffset = signal(0);
   const contentHeight = signal(0);
+  const naturalContentHeight = linkedSignal(() => {
+    void contextKey();
+    return 0;
+  });
   const viewportHeight = signal(0);
   const listTopOffset = signal(30);
   const layoutTick = signal(0);
   const manualActiveId = linkedSignal<string | null>(() => {
     void contextKey();
+    void sendSeqSig();
     return null;
+  });
+  // 记录每次新发送是否允许撑开底部留白：切会话或初次挂载时忽略旧 seq，仅当前会话内新发送激活；
+  // 短会话在布局测量确认未溢出后由 onLayout 监听器关闭，避免流式回复越过一屏时突然跳动。
+  let seenPinSeq = sendSeqSig();
+  const sendPinAllowed = linkedSignal(() => {
+    void contextKey();
+    const seq = sendSeqSig();
+    const active = seq > 0 && seq !== seenPinSeq;
+    seenPinSeq = seq;
+    return active;
   });
   const rowRefs = new Map<string, ViewRef>();
   const rowOffsets = new Map<string, number>();
+  const pinRects = new Map<string, { y: number; height: number }>();
   let pendingAnchor: { y: number; height: number } | null = null;
   let navigation = 0;
-  cleanup(() => { navigation++; });
+  let handledSendSeq = sendSeqSig();
+  let pendingSendPinSeq: number | null = null;
+  let sendAnimating = false;
+  let sendAnimTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearSendAnim = () => {
+    sendAnimating = false;
+    if (sendAnimTimer !== undefined) {
+      clearTimeout(sendAnimTimer);
+      sendAnimTimer = undefined;
+    }
+  };
+  cleanup(() => {
+    navigation++;
+    clearSendAnim();
+  });
   let lastContext = "";
+
+  const pinnedSend = computed(() => {
+    if (!sendPinAllowed()) return null;
+    return wb.chat.lastSend?.() ?? null;
+  });
+
+  const sendSpacerHeight = computed(() => {
+    const pin = pinnedSend();
+    if (!pin) return 0;
+    void layoutTick();
+    const rect = pinRects.get(pin.key);
+    if (!rect) return 0;
+    const rowTop = listTopOffset() + rect.y;
+    const natural = naturalContentHeight();
+    // 刚插入的新行尚未计入父容器高度时跳过计算，等父容器完成布局后再撑开留白。
+    if (natural < rowTop + rect.height - 1) return 0;
+    return computeSendPinSpacer({
+      rowTop,
+      naturalHeight: natural,
+      viewportHeight: viewportHeight(),
+    });
+  });
 
   const entries = computed(() => buildTimelineEntries(wb.timeline()));
   // 流式正文变化时只检查已加载的轮次，刻度信息变化后才重建完整目录。
@@ -1327,18 +1408,83 @@ export function Timeline(props: {
       lastContext = context;
       navigation++;
       pendingAnchor = null;
+      pendingSendPinSeq = null;
+      clearSendAnim();
       rowOffsets.clear();
       rowRefs.clear();
+      pinRects.clear();
     }
+    const lastSend = wb.chat.lastSend?.() ?? null;
+    if (!lastSend) {
+      pendingSendPinSeq = null;
+      clearSendAnim();
+    } else if (lastSend.seq !== handledSendSeq) {
+      handledSendSeq = lastSend.seq;
+      navigation++;
+      pendingAnchor = null;
+      pendingSendPinSeq = lastSend.seq;
+    }
+
     void wb.timeline();
     void wb.chat.retry();
     void wb.chat.sending();
     void wb.chat.streaming();
     void wb.historyStatus();
     void wb.historyStart();
-    // 历史消息排版和输入区布局可能晚于数据到达，按最终尺寸再次对齐。
-    void contentHeight();
-    void viewportHeight();
+    void layoutTick();
+    const natural = naturalContentHeight();
+    const spacer = sendSpacerHeight();
+    const total = contentHeight();
+    const vp = viewportHeight();
+
+    if (pendingSendPinSeq !== null) {
+      const pin = pinnedSend();
+      if (!pin || pin.seq !== pendingSendPinSeq) {
+        pendingSendPinSeq = null;
+      } else {
+        const rect = pinRects.get(pin.key);
+        const rowTop = rect ? listTopOffset() + rect.y : undefined;
+        if (!rect || rowTop === undefined || vp <= 0 || natural < rowTop + rect.height - 1) return;
+        if (natural <= vp + SEND_PIN_OVERFLOW_EPSILON) {
+          // 短会话无需垫片撑高；sendPinAllowed 由布局回调关闭，避免后续流式回复突然跳动。
+          pendingSendPinSeq = null;
+        } else {
+          // 等待底部留白垫片完成布局后再滚，避免目标位置被旧高度截断。
+          const expectedHeight = natural + spacer;
+          if (total < expectedHeight - 2) return;
+          pendingSendPinSeq = null;
+          const targetY = Math.min(Math.max(0, expectedHeight - vp), Math.max(0, rowTop - SEND_PIN_TOP_GAP));
+          if (Math.abs(targetY - scrollOffset()) > 4) {
+            clearSendAnim();
+            sendAnimating = true;
+            sendAnimTimer = setTimeout(clearSendAnim, 420);
+            if (followFrame !== undefined) {
+              cancelAnimationFrame(followFrame);
+              followFrame = undefined;
+            }
+            followFrame = requestAnimationFrame(() => {
+              followFrame = undefined;
+              if (!pendingAnchor && follow() && !props.activeMatchId?.()) {
+                scrollRef?.scrollTo({ y: targetY, animated: true });
+              } else {
+                clearSendAnim();
+              }
+            });
+            return;
+          }
+        }
+      }
+    }
+
+    if (sendAnimating) {
+      // 留白仍在消耗阶段时 maxScroll 不变，不打断平滑顶起动画；一旦回复超出一屏立即恢复跟底。
+      if (spacer > 0) return;
+      clearSendAnim();
+    }
+
+    // 留白收缩尚未同步到外层高度时跳过跟底，避免滚动到瞬时过高的位置。
+    if (spacer > 0 && Math.abs(total - (natural + spacer)) > 2) return;
+
     // 一帧内的增量共用一次滚动；执行前再检查，避免抢走刚发生的上翻或查找。
     if (pendingAnchor || !follow() || props.activeMatchId?.() || followFrame !== undefined) return;
     followFrame = requestAnimationFrame(() => {
@@ -1349,6 +1495,9 @@ export function Timeline(props: {
 
   const loadEarlier = async (gap?: HistoryGap) => {
     if (wb.historyLoadingMore() || !wb.historyHasMore()) return;
+    clearSendAnim();
+    pendingSendPinSeq = null;
+    sendPinAllowed.set(false);
     const token = ++navigation;
     const list = wb.timeline();
     const from = gap ? list.findIndex((row) => row.historyGap === gap) + 1 : 0;
@@ -1378,6 +1527,8 @@ export function Timeline(props: {
   };
 
   const jumpToLatest = () => {
+    clearSendAnim();
+    pendingSendPinSeq = null;
     navigation++;
     manualActiveId.set(null);
     follow.set(true);
@@ -1387,6 +1538,8 @@ export function Timeline(props: {
 
   const jumpToTurn = async (turn: TurnAnchor) => {
     if (turn.offset !== undefined && wb.historyLoadingMore()) return;
+    clearSendAnim();
+    pendingSendPinSeq = null;
     const token = ++navigation;
     const wasFollowing = follow();
     follow.set(false);
@@ -1415,6 +1568,8 @@ export function Timeline(props: {
 
   const forwardWheelFromRuler = (e: WheelEvent) => {
     if (!scrollRef) return;
+    clearSendAnim();
+    pendingSendPinSeq = null;
     const step = e.deltaMode === "lines" ? e.delta.y * 36 : e.delta.y;
     const maxScroll = Math.max(0, contentHeight() - viewportHeight());
     const nextY = Math.min(maxScroll, Math.max(0, scrollOffset() + step));
@@ -1425,15 +1580,56 @@ export function Timeline(props: {
 
   const registerRowRef = (id: string, ref: ViewRef | undefined) => {
     if (ref) rowRefs.set(id, ref);
-    else rowRefs.delete(id);
+    else {
+      rowRefs.delete(id);
+      rowOffsets.delete(id);
+    }
   };
 
-  const recordRowY = (id: string, y: number) => {
-    const prev = rowOffsets.get(id);
-    if (prev === undefined || Math.abs(prev - y) > 0.5) {
-      rowOffsets.set(id, y);
-      layoutTick.update((n) => n + 1);
+  const rebindRowAnchor = (prevId: string, nextId: string, ref: ViewRef | undefined, y: number | undefined) => {
+    const prevY = y ?? rowOffsets.get(prevId);
+    rowRefs.delete(prevId);
+    rowOffsets.delete(prevId);
+    if (ref) rowRefs.set(nextId, ref);
+    if (prevY !== undefined) rowOffsets.set(nextId, prevY);
+  };
+
+  const settleShortSendPin = (natural: number, vp: number) => {
+    if (!sendPinAllowed()) return;
+    const pin = pinnedSend();
+    if (!pin || pin.seq !== pendingSendPinSeq) return;
+    const rect = pinRects.get(pin.key);
+    if (!rect || vp <= 0) return;
+    const rowTop = listTopOffset() + rect.y;
+    if (natural < rowTop + rect.height - 1) return;
+    if (natural <= vp + SEND_PIN_OVERFLOW_EPSILON) {
+      pendingSendPinSeq = null;
+      sendPinAllowed.set(false);
     }
+  };
+
+  const recordRowLayout = (id: string | undefined, key: string | undefined, y: number, height: number) => {
+    let changed = false;
+    if (id) {
+      const prev = rowOffsets.get(id);
+      if (prev === undefined || Math.abs(prev - y) > 0.5) {
+        rowOffsets.set(id, y);
+        changed = true;
+      }
+    }
+    if (key) {
+      const prev = pinRects.get(key);
+      if (!prev || Math.abs(prev.y - y) > 0.5 || Math.abs(prev.height - height) > 0.5) {
+        pinRects.set(key, { y, height });
+        changed = true;
+      }
+    }
+    if (changed) layoutTick.update((n) => n + 1);
+    settleShortSendPin(naturalContentHeight(), viewportHeight());
+  };
+
+  const unregisterRowKey = (key: string) => {
+    pinRects.delete(key);
   };
 
   return (
@@ -1454,9 +1650,16 @@ export function Timeline(props: {
           // 尺寸变化也会触发 onScroll，离底变远不等于用户主动上翻；
           // 从底部启动动画跳转时首帧仍在底阈内，上移过程不能反手重新开启自动跟随。
           if (!pendingAnchor) {
-            if (e.contentSize.height <= e.size.height + 56) follow.set(true);
-            else if (movedUp && distance > 56) follow.set(false);
-            else if (movedDown && distance <= 56) follow.set(true);
+            if (e.contentSize.height <= e.size.height + 56) {
+              follow.set(true);
+              clearSendAnim();
+            } else if (movedUp && distance > 56) {
+              follow.set(false);
+              clearSendAnim();
+            } else if (movedDown && distance <= 56) {
+              follow.set(true);
+              if (distance <= 4) clearSendAnim();
+            }
           }
         }}
         style={{ flex: 1, minHeight: 0 }}
@@ -1465,21 +1668,30 @@ export function Timeline(props: {
           onLayout={(e) => {
             if (e.bounds.size.height > 0) contentHeight.set(e.bounds.size.height);
           }}
-          style={{
-            width: "100%",
-            alignItems: "center",
-            paddingLeft: 28,
-            paddingRight: 56,
-            paddingTop: 30,
-            paddingBottom: 28,
-          }}
+          style={{ width: "100%", alignItems: "center" }}
         >
           <View
             onLayout={(e) => {
-              if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
+              if (e.bounds.size.height > 0) {
+                naturalContentHeight.set(e.bounds.size.height);
+                settleShortSendPin(e.bounds.size.height, viewportHeight());
+              }
             }}
-            style={{ width: "100%", maxWidth: 720, gap: 24 }}
+            style={{
+              width: "100%",
+              alignItems: "center",
+              paddingLeft: 28,
+              paddingRight: 56,
+              paddingTop: 30,
+              paddingBottom: 28,
+            }}
           >
+            <View
+              onLayout={(e) => {
+                if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
+              }}
+              style={{ width: "100%", maxWidth: 720, gap: 24 }}
+            >
             <If when={wb.historyStart() > 0}>
               <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => void loadEarlier()} />
             </If>
@@ -1521,8 +1733,11 @@ export function Timeline(props: {
                       <TimelineRow
                         active={isMatch()}
                         anchorId={entry().kind === "user" ? entry().id : undefined}
+                        anchorKey={entry().kind === "user" ? entry().renderKey : undefined}
                         onRegisterRef={registerRowRef}
-                        onMeasureY={recordRowY}
+                        onRebindAnchor={rebindRowAnchor}
+                        onMeasureRow={recordRowLayout}
+                        onUnmountKey={unregisterRowKey}
                       >
                         <If
                           when={entry().kind !== "notice"}
@@ -1628,6 +1843,8 @@ export function Timeline(props: {
             <ReeditRequest wb={wb} p={p} readOnly={props.readOnly} />
           </View>
         </View>
+        <View testID="send-scroll-spacer" style={{ width: "100%", height: sendSpacerHeight() }} />
+      </View>
       </Scroll>
 
       <TurnRuler

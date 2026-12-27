@@ -1,5 +1,13 @@
 import { expect, open, test } from "nsh/test";
-import { computeRulerTickVisual, RULER_TICK_ACTIVE_SCALE, RULER_TICK_BASE_SCALE } from "./ui/timelineModel";
+import { coreApi } from "./ui/api";
+import {
+  computeRulerTickVisual,
+  computeSendPinSpacer,
+  RULER_TICK_ACTIVE_SCALE,
+  RULER_TICK_BASE_SCALE,
+  SEND_PIN_TOP_GAP,
+} from "./ui/timelineModel";
+import { createWorkbench } from "./ui/workbench";
 
 function visible(app: Awaited<ReturnType<typeof preview>>, n: number) {
   const row = app.layout(`消息 ${n}`);
@@ -222,4 +230,162 @@ test("右侧刻度在悬停移动与静息态下按距离平滑变长变短", ()
   expect(far.scaleX).toBe(RULER_TICK_BASE_SCALE);
   expect(pinnedActive.scaleX).toBeGreaterThan(far.scaleX);
   expect(pinnedActive.tone).toBe(2);
+});
+
+test("computeSendPinSpacer 仅在长会话溢出时撑出顶部对齐留白，并随回复增高归零", () => {
+  expect(computeSendPinSpacer({ rowTop: 180, naturalHeight: 300, viewportHeight: 380 })).toBe(0);
+  expect(computeSendPinSpacer({ rowTop: 180, naturalHeight: 388, viewportHeight: 380 })).toBe(0);
+  const initial = computeSendPinSpacer({ rowTop: 900, naturalHeight: 980, viewportHeight: 380 });
+  expect(initial).toBe(900 - SEND_PIN_TOP_GAP + 380 - 980);
+  const mid = computeSendPinSpacer({ rowTop: 900, naturalHeight: 1120, viewportHeight: 380 });
+  expect(mid).toBe(initial - 140);
+  expect(computeSendPinSpacer({ rowTop: 900, naturalHeight: 1320, viewportHeight: 380 })).toBe(0);
+});
+
+test("长会话发送新消息后顶到视口顶部，确认换 ID 不闪烁，流式回复占满后自然恢复跟底", async () => {
+  const app = await preview();
+  await app.waitUntil(() => visible(app, 18));
+
+  await app.press("label:send");
+  await app.waitUntil(() => {
+    const viewport = app.layout("id:reader")!;
+    const sent = app.layout("新发消息 1");
+    const spacer = app.layout("id:send-scroll-spacer");
+    return !!sent && !!spacer && spacer.height > 100 && Math.abs(sent.y - viewport.y - SEND_PIN_TOP_GAP) <= 18;
+  });
+  const topAfterSend = app.layout("新发消息 1")!.y;
+
+  // 后端确认替换乐观 id：消息保持在顶部不跳动
+  await app.press("label:confirm");
+  await app.wait(80);
+  expect(Math.abs(app.layout("新发消息 1")!.y - topAfterSend)).toBeLessThanOrEqual(4);
+
+  // 短回复到达：留白收缩但用户消息仍稳稳停在顶部
+  const spacerBeforeReply = app.layout("id:send-scroll-spacer")!.height;
+  await app.press("label:replyShort");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("收到，正在处理这条新消息。")));
+  await app.wait(80);
+  expect(Math.abs(app.layout("新发消息 1")!.y - topAfterSend)).toBeLessThanOrEqual(6);
+  expect(app.layout("id:send-scroll-spacer")!.height).toBeLessThan(spacerBeforeReply);
+
+  // 连续发送第二条消息：新发消息 2 再次顶到视口顶部
+  await app.press("label:send");
+  await app.waitUntil(() => {
+    const viewport = app.layout("id:reader")!;
+    const sent2 = app.layout("新发消息 2");
+    const spacer = app.layout("id:send-scroll-spacer");
+    return !!sent2 && !!spacer && spacer.height > 100 && Math.abs(sent2.y - viewport.y - SEND_PIN_TOP_GAP) <= 18;
+  });
+
+  // 长回复占满视口后：留白归零并自动跟随到回复结尾
+  await app.press("label:replyLong");
+  await app.waitUntil(() => {
+    const viewport = app.layout("id:reader")!;
+    const end = app.layout("回复结尾标记");
+    const spacer = app.layout("id:send-scroll-spacer");
+    return !!end && (!spacer || spacer.height === 0) && end.y + end.height <= viewport.y + viewport.height + 2;
+  });
+});
+
+test("上翻阅读历史时发送新消息，自动回到最新并将新消息顶到视口顶部", async () => {
+  const app = await preview();
+  await app.waitUntil(() => visible(app, 18));
+  await app.wheel("id:reader", { y: -325 });
+  await app.waitUntil(() => app.shows("回到最新"));
+
+  await app.press("label:send");
+  await app.waitUntil(() => {
+    const viewport = app.layout("id:reader")!;
+    const sent = app.layout("新发消息 1");
+    return !!sent && !app.shows("回到最新") && Math.abs(sent.y - viewport.y - SEND_PIN_TOP_GAP) <= 18;
+  });
+});
+
+test("短会话发送新消息不撑出多余空白，后续长回复不突然插入空白跳动", async () => {
+  const app = await preview();
+  await app.press("label:shortSession");
+  await app.waitUntil(() => app.shows("短会话首条消息"));
+
+  await app.press("label:send");
+  await app.waitUntil(() => app.shows("新发消息 1"));
+  await app.wait(80);
+  expect(app.layout("id:send-scroll-spacer")?.height ?? 0).toBe(0);
+
+  await app.press("label:replyLong");
+  await app.waitUntil(() => {
+    const viewport = app.layout("id:reader")!;
+    const end = app.layout("回复结尾标记");
+    return !!end && end.y + end.height <= viewport.y + viewport.height + 2;
+  });
+  expect(app.layout("id:send-scroll-spacer")?.height ?? 0).toBe(0);
+});
+
+test("workbench.send 记录发送置顶键，关闭会话内搜索，并在确认换 ID 保留 renderKey、失败回滚时清理", async () => {
+  let shouldFailSend = false;
+  let pollEvents: Array<{ kind: string; id?: string; text?: string }> = [];
+  const wb = createWorkbench({
+    ...coreApi,
+    chatRuntimes: async () => ({ runtimes: [], activeRuntimeId: null, maxRuntimes: 4 }),
+    history: async (file) => ({ sessionId: file, items: [], cwd: "", total: 0, start: 0, hasMore: false }),
+    chatOpen: async (_, file) => ({
+      reused: false,
+      engineId: 1,
+      cursor: 0,
+      models: [],
+      events: [],
+      state: { status: "ready", streaming: false, sessionFile: file },
+    }),
+    chatPoll: async () => {
+      const events = pollEvents;
+      pollEvents = [];
+      return { events, cursor: events.length, skipped: false, state: { status: "ready", streaming: false }, models: [] };
+    },
+    chatClose: async () => ({ ok: true }),
+    chatSend: async () => {
+      if (shouldFailSend) throw new Error("send failed");
+      return { ok: true };
+    },
+  });
+  wb.drawerOpen.set(false);
+  wb.projects.set([{
+    id: "p1", name: "p1", kind: "local", path: "p1", environment: "local", exists: true, pinned: false,
+    sortOrder: 0, lastOpenedAt: null, sessionCount: 1, activeSessionCount: 0,
+  }]);
+  wb.selectedProjectId.set("p1");
+  wb.sessions.set([{
+    id: "s1", title: "s1", projectId: "p1", source: "pi", backend: "pi", filePath: "s1.jsonl",
+    archivePath: "", status: "ready", updatedAt: 1, model: "", provider: "",
+  }]);
+  try {
+    wb.selectSession("s1");
+    await Promise.resolve();
+    await Promise.resolve();
+    wb.chatSearchOpen.set(true);
+    wb.draft.set("请帮我看看这个问题");
+    await wb.send();
+
+    const firstPin = wb.chat.lastSend();
+    expect(firstPin).not.toBeNull();
+    expect(wb.chatSearchOpen()).toBe(false);
+    const optimistic = wb.timeline().at(-1);
+    expect(optimistic?.id).toBe(firstPin!.key);
+    expect(optimistic?.renderKey).toBe(firstPin!.key);
+
+    // 后端确认替换真实 id 时保留 renderKey，置顶追踪键不变
+    pollEvents = [{ kind: "user_message", id: "real-msg-1", text: "请帮我看看这个问题" }];
+    await new Promise((r) => setTimeout(r, 90));
+    const confirmed = wb.timeline().at(-1);
+    expect(confirmed?.id).toBe("real-msg-1");
+    expect(confirmed?.renderKey).toBe(firstPin!.key);
+    expect(wb.chat.lastSend()).toEqual(firstPin);
+
+    // 发送失败回滚：移除乐观消息并清掉 lastSend
+    shouldFailSend = true;
+    wb.draft.set("会被回滚的消息");
+    await wb.send();
+    expect(wb.chat.lastSend()).toBeNull();
+    expect(wb.timeline().some((m) => m.text === "会被回滚的消息")).toBe(false);
+  } finally {
+    wb.goHome();
+  }
 });
