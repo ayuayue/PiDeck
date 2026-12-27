@@ -2,8 +2,8 @@
  * 技能沉淀 Jotai 状态层：主进程 SedimentStore 为唯一真值，这里只做镜像与弹窗协调。
  */
 
-import { atom } from "jotai";
-import type { SkillSedimentApproveOutcome, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentStatus } from "../../../shared/types/skillSediment";
+import { atom, type Getter, type Setter } from "jotai";
+import type { SkillSedimentApproveOutcome, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentResult, SkillSedimentStatus } from "../../../shared/types/skillSediment";
 import { desktopApi } from "../desktopApi";
 
 const DEFAULT_STATUS: SkillSedimentStatus = {
@@ -92,51 +92,29 @@ export type SkillSedimentPreviewDialogState = {
 
 export const skillSedimentPreviewDialogAtom = atom<SkillSedimentPreviewDialogState | null>(null);
 
-/** 手动从指定会话触发技能沉淀（Stage 1 → Stage 2，打开预览弹窗）。 */
-export const triggerSkillSedimentForSessionAtom = atom(null, async (_get, set, sessionId: string) => {
-	set(skillSedimentPreviewDialogAtom, { open: true, mode: "loading", sessionId });
+/** 用 loading 对象本身标识一次请求。关闭、取消或切换预览之后，旧响应没有权力再打开弹窗。 */
+async function requestPreview(get: Getter, set: Setter, sessionId: string, run: () => Promise<SkillSedimentResult<SkillSedimentProposal>>, proposal?: SkillSedimentProposal) {
+	const loading: SkillSedimentPreviewDialogState = { open: true, mode: "loading", sessionId, proposal };
+	set(skillSedimentPreviewDialogAtom, loading);
 	try {
-		const res = await desktopApi.skillSediment.trigger(sessionId);
-		if (!res.ok) {
-			set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", sessionId, errorCode: res.code, errorDetail: res.detail });
-			return;
-		}
-		set(skillSedimentPreviewDialogAtom, { open: true, mode: "ready", sessionId, proposal: res.value });
+		const result = await run();
+		if (get(skillSedimentPreviewDialogAtom) !== loading) return;
+		if (result.ok) set(skillSedimentPreviewDialogAtom, { open: true, mode: "ready", sessionId: result.value.sessionId, proposal: result.value });
+		else set(skillSedimentPreviewDialogAtom, { ...loading, mode: "error", errorCode: result.code, errorDetail: result.detail });
 	} catch {
-		set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", sessionId, errorCode: "operation-failed" });
+		if (get(skillSedimentPreviewDialogAtom) === loading) set(skillSedimentPreviewDialogAtom, { ...loading, mode: "error", errorCode: "operation-failed" });
 	}
-});
+}
 
-/** 打开已有提案预览；无 draft 时先按需执行 Stage 2 物化。 */
-export const openSkillSedimentProposalPreviewAtom = atom(null, async (_get, set, proposal: SkillSedimentProposal) => {
-	if (proposal.draft && proposal.status === "ready") {
+export const triggerSkillSedimentForSessionAtom = atom(null, (get, set, sessionId: string) => requestPreview(get, set, sessionId, () => desktopApi.skillSediment.trigger(sessionId)));
+
+/** 已有更新稿必须经主进程重新绑定当前磁盘版本，正文沿用待审草稿。 */
+export const openSkillSedimentProposalPreviewAtom = atom(null, async (get, set, proposal: SkillSedimentProposal) => {
+	if (proposal.action === "create" && proposal.status === "ready" && proposal.draft) {
 		set(skillSedimentPreviewDialogAtom, { open: true, mode: "ready", sessionId: proposal.sessionId, proposal });
 		return;
 	}
-	set(skillSedimentPreviewDialogAtom, { open: true, mode: "loading", sessionId: proposal.sessionId, proposal });
-	try {
-		const res = await desktopApi.skillSediment.materialize(proposal.id);
-		if (!res.ok) {
-			set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", sessionId: proposal.sessionId, proposal, errorCode: res.code, errorDetail: res.detail });
-			return;
-		}
-		set(skillSedimentPreviewDialogAtom, { open: true, mode: "ready", sessionId: proposal.sessionId, proposal: res.value });
-	} catch {
-		set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", sessionId: proposal.sessionId, proposal, errorCode: "operation-failed" });
-	}
+	await requestPreview(get, set, proposal.sessionId, () => desktopApi.skillSediment.materialize(proposal.id), proposal);
 });
 
-/** 从长期记忆聚类提炼 Skill 提案并打开预览弹窗。 */
-export const proposeSkillSedimentFromMemoryAtom = atom(null, async (_get, set, projectId?: string) => {
-	set(skillSedimentPreviewDialogAtom, { open: true, mode: "loading", sessionId: projectId ? `memory:${projectId}` : "memory:global" });
-	try {
-		const res = await desktopApi.skillSediment.proposeFromMemory(projectId ? { projectId } : undefined);
-		if (!res.ok) {
-			set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", errorCode: res.code, errorDetail: res.detail });
-			return;
-		}
-		set(skillSedimentPreviewDialogAtom, { open: true, mode: "ready", sessionId: res.value.sessionId, proposal: res.value });
-	} catch {
-		set(skillSedimentPreviewDialogAtom, { open: true, mode: "error", errorCode: "operation-failed" });
-	}
-});
+export const proposeSkillSedimentFromMemoryAtom = atom(null, (get, set, projectId?: string) => requestPreview(get, set, projectId ? `memory:${projectId}` : "memory:global", () => desktopApi.skillSediment.proposeFromMemory(projectId ? { projectId } : undefined)));

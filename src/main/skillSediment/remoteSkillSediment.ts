@@ -79,7 +79,7 @@ export function buildTranscriptFromChatMessages(messages: readonly ChatMessage[]
 		}
 		totalToolCalls += tools.length;
 		for (const tool of tools) distinct.add(tool);
-		extracted.push({ role: message.role, content: text, ...(tools.length > 0 ? { toolCalls: tools } : {}) });
+		extracted.push({ messageId: message.id, role: message.role, content: text, ...(tools.length > 0 ? { toolCalls: tools } : {}) });
 	}
 	const bounded = extracted.length > SEDIMENT_MAX_MESSAGES ? extracted.slice(extracted.length - SEDIMENT_MAX_MESSAGES) : extracted;
 	return { messages: bounded, totalToolCalls, distinctToolNames: distinct.size, lastRole, lastAssistantStopReason };
@@ -107,9 +107,13 @@ function isRemoteFileResult(value: RemoteResourceResult): value is RemoteResourc
 	return typeof value === "object" && value !== null && "content" in value && "version" in value && "path" in value && "root" in value;
 }
 
+/** 旧版项目记录缺 projectId 时按非受管处理。全局技能才允许同主机多项目共享。 */
+export function matchesRemoteSkill(entry: SkillSedimentManagedEntry, hostId: string, projectId: string, scope: "project" | "global", path: string): boolean {
+	return !entry.archivedAt && entry.hostId === hostId && entry.scope === scope && (scope === "global" || entry.projectId === projectId) && entry.path === path;
+}
+
 /** 经冻结的 resources.list 拉取远端项目 + 全局技能列表，单侧失败时保留成功侧。 */
 export async function listRemoteExistingSkills(input: { backend: RemotePiResourceBackendPort; hostId: string; projectId: string; registry: readonly SkillSedimentManagedEntry[] }): Promise<RemoteExistingSkill[]> {
-	const managedPaths = new Set(input.registry.filter((entry) => entry.hostId === input.hostId).map((entry) => entry.path.toLowerCase()));
 	const byName = new Map<string, RemoteExistingSkill>();
 	const scopes: Array<{ scope: "project" | "global"; params: Record<string, unknown> }> = [
 		{ scope: "project", params: { action: "list", scope: "project", projectId: input.projectId } },
@@ -137,7 +141,7 @@ export async function listRemoteExistingSkills(input: { backend: RemotePiResourc
 						path: canonical,
 						content: file.content,
 						version: file.version,
-						managed: managedPaths.has(canonical.toLowerCase()),
+						managed: input.registry.some((entry) => matchesRemoteSkill(entry, input.hostId, input.projectId, item.scope, canonical)),
 					});
 				}
 			}
@@ -203,7 +207,7 @@ export async function writeRemoteSedimentSkill(req: {
 		}
 	}
 
-	const managed = req.registry.some((entry) => entry.hostId === req.hostId && entry.path.toLowerCase() === canonicalPath.toLowerCase());
+	const managed = req.registry.some((entry) => matchesRemoteSkill(entry, req.hostId, req.projectId, scope, canonicalPath));
 	if (!managed && !req.confirmUnmanagedOverwrite) return { ok: false, code: "unmanaged-skill-protected" };
 
 	let remoteVersion: string;
@@ -215,7 +219,7 @@ export async function writeRemoteSedimentSkill(req: {
 			ref,
 		});
 		if (!isRemoteFileResult(current)) return { ok: false, code: "target-skill-not-found" };
-		if (req.expectedBaseHash && computeSha256(current.content) !== req.expectedBaseHash) {
+		if (!req.expectedBaseHash || computeSha256(current.content) !== req.expectedBaseHash) {
 			return { ok: false, code: "base-content-changed" };
 		}
 		remoteVersion = current.version;

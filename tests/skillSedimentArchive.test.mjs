@@ -62,6 +62,21 @@ test("archiveManagedSkill moves skill to archive and restoreManagedSkill brings 
 	assert.equal(notArchived.code, "not-archived");
 });
 
+test("existing archive contents are never removed when a destination already exists", async (t) => {
+	const roots = makeEnv(t);
+	const dir = join(roots.projectRoot, ".agents", "skills", "release-check");
+	const archived = join(roots.archiveRoot, "existing", "release-check");
+	for (const location of [dir, archived]) mkdirSync(location, { recursive: true });
+	const name = "release-check";
+	const path = join(dir, "SKILL.md");
+	writeFileSync(path, "new");
+	writeFileSync(join(archived, "SKILL.md"), "original");
+	const result = await archiveManagedSkill({ entry: { id: "existing", name, path, targetKind: "project-agents" }, roots, archiveRoot: roots.archiveRoot });
+	assert.equal(result.code, "skill-already-exists");
+	assert.equal(readFileSync(join(archived, "SKILL.md"), "utf8"), "original");
+	assert.equal(readFileSync(path, "utf8"), "new");
+});
+
 test("detectMentionedManagedSkills matches slash and path references and skips archived entries", () => {
 	const entries = [
 		{ id: "a", name: "deploy-check", path: "/p/SKILL.md", scope: "project", targetKind: "project-agents", contentHash: "x", createdAt: 1, updatedAt: 1 },

@@ -228,6 +228,30 @@ export class SedimentStore {
 		return parsed.entries.filter((item): item is SkillSedimentManagedEntry => isRecord(item) && typeof item.id === "string" && typeof item.name === "string" && typeof item.path === "string" && isTargetKind(item.targetKind) && typeof item.contentHash === "string");
 	}
 
+	/** 三份快照在同一同步临界区替换。失败时撤回前两份，交由本地写入器撤回文件。 */
+	commitApproval(saved: SkillSedimentProposal, registry: readonly SkillSedimentManagedEntry[]): void {
+		const proposals = this.readProposals();
+		const current = proposals.find((item) => item.id === saved.id);
+		if (!current || current.status !== "ready" || current.draft?.previewId !== saved.draft?.previewId) throw new Error("sediment-store-write-failed");
+		const state = this.readState();
+		let stateWritten = false,
+			proposalsWritten = false;
+		try {
+			this.writeState({ ...state, consecutiveDismisses: 0, cooldownUntil: 0 });
+			stateWritten = true;
+			this.writeProposals(proposals.map((item) => (item.id === saved.id ? saved : item)));
+			proposalsWritten = true;
+			this.writeRegistry(registry);
+		} catch {
+			try {
+				if (proposalsWritten) this.writeProposals(proposals);
+			} finally {
+				if (stateWritten) this.writeState(state);
+			}
+			throw new Error("sediment-store-write-failed");
+		}
+	}
+
 	writeRegistry(entries: readonly SkillSedimentManagedEntry[]): void {
 		const payload: SedimentRegistryFile = { version: 1, entries: [...entries] };
 		writeJsonAtomic(this.root, SEDIMENT_REGISTRY_FILENAME, payload);

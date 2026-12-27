@@ -196,14 +196,16 @@ export function wireSkillSediment(deps: SkillSedimentWiringDeps): SkillSedimentW
 			const home = app.getPath("home");
 			const dshHome = resolveDshHomeDir(settingsStore.get().dshHomeDir ?? "", app.getPath("userData"));
 			const piGlobal = await skillManager.list();
-			const dshList = await scanSkillRoots(dshSkillRoots({ projectRoot, dshHome, agentsHome: join(home, ".agents") }));
+			const roots = dshSkillRoots({ projectRoot, dshHome, agentsHome: join(home, ".agents") });
+			if (projectRoot) roots.push({ path: join(projectRoot, ".pi", "skills"), rank: 0, source: "project-pi" });
+			const localSkills = await scanSkillRoots(roots);
 			const byName = new Map<string, ExistingSkillSummary & { path: string }>();
 			for (const item of piGlobal.skills) {
 				if (item.sourceId === "pideck-global") continue;
 				byName.set(item.name.toLowerCase(), { name: item.name, description: item.description, path: item.path, managed: managedPaths.has(normalizePathKey(item.path)) });
 			}
-			for (const item of dshList) {
-				if (!byName.has(item.name.toLowerCase())) {
+			for (const item of localSkills) {
+				if (item.source.startsWith("project-") || !byName.has(item.name.toLowerCase())) {
 					byName.set(item.name.toLowerCase(), { name: item.name, description: item.description, path: item.path, managed: managedPaths.has(normalizePathKey(item.path)) });
 				}
 			}

@@ -80,6 +80,7 @@ function parseApproveInput(raw: unknown): SkillSedimentApproveInput {
 		markdown: raw.markdown,
 		approvalHash: raw.approvalHash,
 		...(expectedBaseHash ? { expectedBaseHash } : {}),
+		...(raw.previewId !== undefined ? { previewId: assertNonEmptyId(raw.previewId, "invalid-input") } : {}),
 		...(confirmUnmanagedOverwrite ? { confirmUnmanagedOverwrite } : {}),
 		...(references && references.length > 0 ? { references } : {}),
 	};

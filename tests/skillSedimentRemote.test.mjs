@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { buildTranscriptFromChatMessages, listRemoteExistingSkills, remoteSkillCanonicalPath, writeRemoteSedimentSkill } = loadTsCommonJs("src/main/skillSediment/remoteSkillSediment.ts");
+const { matchesRemoteSkill, buildTranscriptFromChatMessages, listRemoteExistingSkills, remoteSkillCanonicalPath, writeRemoteSedimentSkill } = loadTsCommonJs("src/main/skillSediment/remoteSkillSediment.ts");
 const { computeApprovalHash, computeSha256 } = loadTsCommonJs("src/main/skillSediment/sedimentRules.ts");
 const { REMOTE_RESOURCE_CODES } = loadTsCommonJs("src/shared/types/remotePiManagement.ts");
 
@@ -38,7 +38,7 @@ test("listRemoteExistingSkills tolerates one failing scope and marks managed ent
 	const res = await listRemoteExistingSkills({
 		hostId: "host-1",
 		projectId: "p-1",
-		registry: [{ id: "m1", name: "managed-r", path: canonical, hostId: "host-1", scope: "project", targetKind: "project-agents", contentHash: "x", createdAt: 1, updatedAt: 1 }],
+		registry: [{ id: "m1", name: "managed-r", path: canonical, hostId: "host-1", scope: "project", projectId: "p-1", targetKind: "project-agents", contentHash: "x", createdAt: 1, updatedAt: 1 }],
 		backend: {
 			execute: async (_hostId, input) => {
 				if (input.scope === "global") throw new Error(REMOTE_RESOURCE_CODES.unavailable);
@@ -50,6 +50,16 @@ test("listRemoteExistingSkills tolerates one failing scope and marks managed ent
 	assert.equal(res[0].name, "managed-r");
 	assert.equal(res[0].managed, true);
 	assert.equal(res[0].version, "v1");
+});
+
+test("legacy SSH project entries with missing project identity are protected, global entries share only on the same host", () => {
+	const path = remoteSkillCanonicalPath("H", "project-pi", "check");
+	assert.equal(matchesRemoteSkill({ path, hostId: "H", scope: "project" }, "H", "P", "project", path), false);
+	const global = remoteSkillCanonicalPath("H", "global-pi", "check");
+	const entry = { path: global, hostId: "H", scope: "global" };
+	assert.equal(matchesRemoteSkill(entry, "H", "A", "global", global), true);
+	assert.equal(matchesRemoteSkill(entry, "H", "B", "global", global), true);
+	assert.equal(matchesRemoteSkill(entry, "other", "B", "global", global), false);
 });
 
 test("writeRemoteSedimentSkill enforces hash, rejects references, protects unmanaged, and maps conflicts", async () => {
@@ -119,7 +129,7 @@ test("writeRemoteSedimentSkill enforces hash, rejects references, protects unman
 		markdown: md,
 		approvalHash: computeSha256(md),
 		expectedBaseHash: computeSha256(md),
-		registry: [{ id: "m1", name: "remote-check", path: canonical, hostId: "host-1", scope: "project", targetKind: "project-agents", contentHash: computeSha256(md), createdAt: 1, updatedAt: 1 }],
+		registry: [{ id: "m1", name: "remote-check", path: canonical, hostId: "host-1", scope: "project", projectId: "p-1", targetKind: "project-agents", contentHash: computeSha256(md), createdAt: 1, updatedAt: 1 }],
 	});
 	assert.equal(conflict.ok, false);
 	assert.equal(conflict.code, "base-content-changed");

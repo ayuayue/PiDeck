@@ -2,11 +2,9 @@
  * SkillSedimentService 的纯辅助与提案构造工具（无 Electron 依赖）。
  */
 
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import type { SkillSedimentProposal, SkillTargetKind } from "../../shared/types/skillSediment";
-import type { ExistingSkillSummary } from "./sedimentPrompts";
-import { computeSha256 } from "./sedimentRules";
 import type { SkillWriterRoots } from "./skillWriter";
 
 export function normalizePathKey(p: string): string {
@@ -43,16 +41,4 @@ export function targetFileForKind(roots: SkillWriterRoots, targetKind: SkillTarg
 	if (!roots.projectRoot) return null;
 	if (targetKind === "project-agents") return join(roots.projectRoot, ".agents", "skills", name, "SKILL.md");
 	return join(roots.projectRoot, ".pi", "skills", name, "SKILL.md");
-}
-
-export function readExistingSkillBase(existingSkills: ReadonlyArray<ExistingSkillSummary & { path: string }>, targetSkill?: string): { content: string; hash: string } | undefined {
-	if (!targetSkill) return undefined;
-	const hit = existingSkills.find((item) => item.name.toLowerCase() === targetSkill.toLowerCase());
-	if (!hit) return undefined;
-	try {
-		const content = readFileSync(hit.path, "utf8");
-		return { content, hash: computeSha256(content) };
-	} catch {
-		return undefined;
-	}
 }

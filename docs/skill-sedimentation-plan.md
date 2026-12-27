@@ -1,11 +1,19 @@
 # 技能沉淀（Skill Sedimentation）功能设计方案
 
-> **Status: Active plan（2026-12-27 · Phase 1 `4a7793fe1`、Phase 2 `cc030497c` 已提交，Phase 3 已实现待提交）**
+> **Status: Implemented（2026-12-27 · Phase 1 `4a7793fe1`、Phase 2 `cc030497c`、Phase 3 `bdce80b6e`，含对抗审查后的修订）**
 >
 > 前置调研：[skill-sedimentation-research.md](skill-sedimentation-research.md)（Hermes Agent、Qwen Code AutoSkill、Autoharness、Alma、`pi-hermes-memory` 对比与取舍结论）。
 > 本稿按 `.pi/skills/pideck-feature-spec/SKILL.md` 规范编写，作为可执行的设计与契约冻结规格书；未获评审确认前不进入业务代码实现。
 
 ---
+
+## 审查后的行为约定
+
+- 本地 pi 按当前活动分支的有效模型上下文取材。编辑、移除和压缩与会话投影共用实现，正文、结束状态与工具计数使用相同消息。DSH 兼容 `tool-call` 与历史格式。
+- 审批继续走已有 IPC。新建可选位置和名称，更新锁定预览过的原文件。每次打开更新提案都重新读取正文与待写附件版本并生成 `previewId`。主进程核对当次预览、目标和磁盘内容，含原本不存在的附件。旧草稿打开时补基线，无须迁移。正文、差异、编辑共享同一草稿。
+- 只批准仍为 ready 的提案。取消、忽略和失效后，迟到结果不能重开弹窗或恢复提案。归档保留独立 ID，恢复遇重名拒绝覆盖。SSH 项目级登记按主机、项目和路径匹配，缺项目身份的旧记录需另行确认。
+- 本机审批、归档、恢复和计数共用顺序队列。登记写入失败撤回本机文件变更。已确认的远端写入若登记失败，在 `skill-sediment/remote-registration.json` 留下补登记信息，启动或再次审批时只重试本机登记。受管记录可选 `usageMessageKeys` 保存最近 4000 个会话与消息摘要，缺省为空。
+- 回归覆盖见 `tests/skillSedimentRegression.test.mjs`、`tests/skillSedimentAtoms.test.mjs` 和 `e2e/skill-sediment.spec.ts`。本节优先于下方历史分期设计。
 
 ## 1. 目标、验收判据与非目标
 
@@ -335,7 +343,7 @@
     ```
 - **Wave 4 — Phase 2 演进**
   - 更新已有受管技能（Stage 2 喂旧文 + Unified Diff + `expectedBaseHash` CAS）；非阻塞时间线提议微条（参考 `linked-sessions`）；可选 `references/` 写入。
-- **远景 Phase 3（已实现，待评审提交）**
+- **Phase 3（已实现）**
   - [x] 远端 SSH 项目（`pi`）接入既有冻结 `resources.*` 域与 `RemoteSessionHistoryReader`（零 SSH helper 脚本改动）；
   - [x] 打通 `agent-memory`（聚类 `failures.md` / `MEMORY.md` 升维生成待审技能提案）；
   - [x] PiDeck MCP 服务新增默认关闭的 `allowSkillSedimentPropose` 开关，暴露只读元数据 `skill_sediment_list` 与仅入队列 `skill_sediment_propose`；

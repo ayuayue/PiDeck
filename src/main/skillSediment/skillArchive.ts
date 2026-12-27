@@ -7,10 +7,11 @@
  */
 
 import { existsSync } from "node:fs";
-import { cp, lstat, mkdir, readFile, realpath, rename, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, realpath, rename, rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SKILL_TARGET_KINDS, type SkillSedimentManagedEntry } from "../../shared/types/skillSediment";
 import { parseSkillFrontmatter } from "../skills/skillCatalog";
+import { isValidSkillSlug } from "./sedimentRules";
 import { isPathInside, resolveSafeDirectory, resolveTargetBase, type SkillWriterRoots } from "./skillWriter";
 
 const SKILL_FILE = "SKILL.md";
@@ -25,7 +26,7 @@ async function moveDirectorySafe(sourceDir: string, destinationDir: string): Pro
 		await rename(sourceDir, destinationDir);
 	} catch (error) {
 		if (!hasErrno(error, "EXDEV")) throw error;
-		await cp(sourceDir, destinationDir, { recursive: true, verbatimSymlinks: false });
+		await cp(sourceDir, destinationDir, { recursive: true, verbatimSymlinks: false, force: false, errorOnExist: true });
 		const copiedSkill = await lstat(join(destinationDir, SKILL_FILE)).catch(() => null);
 		if (!copiedSkill || copiedSkill.isSymbolicLink() || !copiedSkill.isFile()) {
 			await rm(destinationDir, { recursive: true, force: true }).catch(() => undefined);
@@ -48,6 +49,7 @@ async function verifySkillFile(skillFile: string, expectedName: string): Promise
 
 export async function archiveManagedSkill(req: { entry: SkillSedimentManagedEntry; roots: SkillWriterRoots; archiveRoot: string; onAfterWrite?: () => void }): Promise<{ ok: true; archivePath: string } | { ok: false; code: string; detail?: string }> {
 	const { entry } = req;
+	if (!isValidSkillSlug(entry.name) || !/^[a-z0-9_-]+$/i.test(entry.id)) return { ok: false, code: "path-outside-root" };
 	if (entry.archivedAt) return { ok: false, code: "already-archived" };
 	if (entry.hostId) return { ok: false, code: "remote-archive-unsupported" };
 	if (!(SKILL_TARGET_KINDS as readonly string[]).includes(entry.targetKind)) return { ok: false, code: "target-forbidden" };
@@ -63,7 +65,8 @@ export async function archiveManagedSkill(req: { entry: SkillSedimentManagedEntr
 	const archiveCanonical = await realpath(req.archiveRoot).catch(() => resolve(req.archiveRoot));
 	const destinationDir = join(archiveCanonical, entry.id, entry.name);
 	if (!isPathInside(archiveCanonical, destinationDir)) return { ok: false, code: "path-outside-root" };
-	if (existsSync(destinationDir)) await rm(destinationDir, { recursive: true, force: true });
+	if (!(await resolveSafeDirectory(archiveCanonical, dirname(destinationDir)))) return { ok: false, code: "path-outside-root" };
+	if (existsSync(destinationDir)) return { ok: false, code: "skill-already-exists" };
 
 	try {
 		await moveDirectorySafe(sourceDir, destinationDir);
@@ -76,6 +79,7 @@ export async function archiveManagedSkill(req: { entry: SkillSedimentManagedEntr
 
 export async function restoreManagedSkill(req: { entry: SkillSedimentManagedEntry; roots: SkillWriterRoots; archiveRoot: string; onAfterWrite?: () => void }): Promise<{ ok: true; path: string } | { ok: false; code: string; detail?: string }> {
 	const { entry } = req;
+	if (!isValidSkillSlug(entry.name) || !/^[a-z0-9_-]+$/i.test(entry.id)) return { ok: false, code: "path-outside-root" };
 	if (!entry.archivedAt || !entry.archivePath) return { ok: false, code: "not-archived" };
 	if (entry.hostId) return { ok: false, code: "remote-archive-unsupported" };
 	if (!(SKILL_TARGET_KINDS as readonly string[]).includes(entry.targetKind)) return { ok: false, code: "target-forbidden" };
@@ -83,7 +87,7 @@ export async function restoreManagedSkill(req: { entry: SkillSedimentManagedEntr
 	const archiveCanonical = await realpath(req.archiveRoot).catch(() => null);
 	if (!archiveCanonical) return { ok: false, code: "target-skill-not-found" };
 	const sourceDir = await resolveSafeDirectory(archiveCanonical, entry.archivePath);
-	if (!sourceDir) return { ok: false, code: "path-outside-root" };
+	if (!sourceDir || sourceDir !== join(archiveCanonical, entry.id, entry.name)) return { ok: false, code: "path-outside-root" };
 	if (!existsSync(sourceDir)) return { ok: false, code: "target-skill-not-found" };
 	if (!(await verifySkillFile(join(sourceDir, SKILL_FILE), entry.name))) return { ok: false, code: "target-skill-not-found" };
 
@@ -111,7 +115,7 @@ export async function restoreManagedSkill(req: { entry: SkillSedimentManagedEntr
 		req.onAfterWrite?.();
 		return { ok: false, code: "post-write-verify-failed" };
 	}
-	await rm(dirname(sourceDir), { recursive: true, force: true }).catch(() => undefined);
+	await rmdir(dirname(sourceDir)).catch(() => undefined);
 	req.onAfterWrite?.();
 	return { ok: true, path: restoredSkillFile };
 }

@@ -5,19 +5,22 @@
  */
 
 import { useEffect } from "react";
+import { useStore } from "jotai";
+import { skillSedimentPreviewDialogAtom } from "../../atoms/skill-sediment-atoms";
 import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
 import { showNotice } from "../../utils/notice";
 import { SkillSedimentPreviewDialog } from "./SkillSedimentPreviewDialog";
 
 export function SkillSedimentFeatureRoot() {
+	const store = useStore();
 	useEffect(() => {
 		return desktopApi.skillSediment.onChanged((event) => {
-			if (event.reason === "proposal-created") {
+			if (event.reason === "proposal-created" && store.get(skillSedimentPreviewDialogAtom)?.sessionId !== event.sessionId) {
 				showNotice(t("skillSediment.notice.proposalCreated"), 5000);
 			}
 		});
-	}, []);
+	}, [store]);
 
 	return <SkillSedimentPreviewDialog />;
 }

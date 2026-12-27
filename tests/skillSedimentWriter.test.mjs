@@ -251,6 +251,7 @@ test("writeSedimentSkill writes references/ atomically, rolls back on verify fai
 		markdown: updatedMd,
 		references: updatedRefs,
 		approvalHash: computeApprovalHash(updatedMd, updatedRefs),
+		baseReferenceHashes: { "checklist.md": computeSha256(refs[0].content), "extra.md": null },
 		expectedBaseHash: computeSha256(md),
 		isProjectTrusted: async () => true,
 		registry,

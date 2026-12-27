@@ -16,6 +16,7 @@ export const TRANSCRIPT_EARLY_ITEM_CHARS = 300;
 export const TRANSCRIPT_MAX_TOTAL_CHARS = 14_000;
 
 export type TranscriptMessage = {
+	messageId?: string;
 	role: "user" | "assistant";
 	content: string;
 	toolCalls?: readonly string[];

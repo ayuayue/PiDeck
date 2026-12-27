@@ -91,6 +91,10 @@ const ERROR_COPY_KEYS: Readonly<Record<string, string>> = {
 	"post-write-verify-failed": "skillSediment.error.postWriteVerifyFailed",
 	"invalid-model-output": "skillSediment.error.invalidModelOutput",
 	"already-approved": "skillSediment.error.alreadyApproved",
+	"proposal-not-found": "skillSediment.error.inactive",
+	"proposal-not-active": "skillSediment.error.inactive",
+	"sediment-store-write-failed": "skillSediment.error.storeFailed",
+	"remote-registration-pending": "skillSediment.error.remotePending",
 	unsupported: "skillSediment.error.unsupported",
 };
 

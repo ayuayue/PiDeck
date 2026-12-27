@@ -107,7 +107,7 @@ export function SkillSedimentTab({ draft, updateDraft, isDirty, models = [] }: S
 			</SettingsSection>
 
 			<SettingsSection id="settings-section-skillsediment-inbox" title={t("skillSediment.inbox.sectionTitle")} description={t("skillSediment.inbox.sectionDesc")} divided>
-				<SkillSedimentInboxPanel hideSettings />
+				<SkillSedimentInboxPanel />
 			</SettingsSection>
 		</div>
 	);

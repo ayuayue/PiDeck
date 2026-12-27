@@ -8,7 +8,7 @@ import type { Project } from "../../shared/types";
 import { SKILL_SEDIMENT_PROPOSAL_TTL_MS, type SkillSedimentManagedEntry, type SkillSedimentProposal, type SkillSedimentProposalAction, type SkillSedimentReferenceFile, type SkillSedimentResult } from "../../shared/types/skillSediment";
 import { defaultTargetKind } from "./sedimentHelpers";
 import { buildSedimentDraft, validateReferenceFiles, validateRenderedSkillMarkdown, type ParsedStage1Result, type ParsedStage2Result } from "./sedimentPrompts";
-import { computeProposalFingerprint, detectMentionedManagedSkills, isValidSkillSlug, normalizeSkillSlug, type TranscriptMessage } from "./sedimentRules";
+import { computeProposalFingerprint, computeSha256, detectMentionedManagedSkills, isValidSkillSlug, normalizeSkillSlug, type TranscriptMessage } from "./sedimentRules";
 
 export function buildMcpSkillProposal(input: {
 	name: string;
@@ -44,6 +44,7 @@ export function buildMcpSkillProposal(input: {
 	const mdCheck = validateRenderedSkillMarkdown(name, draft.markdown);
 	if (!mdCheck.ok) return { ok: false, code: mdCheck.code, ...(mdCheck.detail ? { detail: mdCheck.detail } : {}) };
 	const action: SkillSedimentProposalAction = input.action === "update" ? "update" : "create";
+	if (action === "update" && input.targetSkill && normalizeSkillSlug(input.targetSkill) !== name) return { ok: false, code: "frontmatter-name-mismatch" };
 	const remoteHostId = input.project && !isLocalProject(input.project) ? input.project.locator.hostId : undefined;
 	return {
 		ok: true,
@@ -57,7 +58,7 @@ export function buildMcpSkillProposal(input: {
 			name,
 			description: draft.description,
 			reason: input.reason?.trim() || draft.description,
-			...(action === "update" && input.targetSkill ? { targetSkill: normalizeSkillSlug(input.targetSkill) } : {}),
+			...(action === "update" ? { targetSkill: name } : {}),
 			sessionId: input.projectId ? `mcp:${input.projectId}` : "mcp:global",
 			backend: "pi",
 			sourceKind: "mcp",
@@ -114,10 +115,32 @@ export function buildReadyProposalFromStages(input: {
 	};
 }
 
-export function incrementMentionedUsage(registry: readonly SkillSedimentManagedEntry[], messages: readonly TranscriptMessage[], now: number): SkillSedimentManagedEntry[] | null {
-	const hitIds = new Set(detectMentionedManagedSkills(messages, registry));
-	if (hitIds.size === 0) return null;
-	return registry.map((entry) => (hitIds.has(entry.id) ? { ...entry, useCount: (entry.useCount ?? 0) + 1, lastUsedAt: now } : entry));
+/** 按位置、技能、会话和消息去重。只保留摘要，最多覆盖最近两个转录窗口。 */
+export function incrementMentionedUsage(registry: readonly SkillSedimentManagedEntry[], messages: readonly TranscriptMessage[], now: number, sessionId: string, projectId?: string, hostId?: string): SkillSedimentManagedEntry[] | null {
+	const visible = registry.filter((entry) => !entry.archivedAt && entry.hostId === hostId && (entry.scope === "global" || entry.projectId === projectId));
+	if (!visible.length) return null;
+	const keys = new Map<string, Set<string>>();
+	for (const [index, msg] of messages.entries()) {
+		if (!/\/(?:skill:|skills\/)/i.test(msg.content)) continue;
+		const key = computeSha256(JSON.stringify([sessionId, msg.messageId ?? [index, msg.role, msg.content]]));
+		for (const id of detectMentionedManagedSkills([msg], visible)) {
+			const set = keys.get(id) ?? new Set<string>();
+			set.add(key);
+			keys.set(id, set);
+		}
+	}
+	if (!keys.size) return null;
+	let changed = false;
+	const updated = registry.map((entry) => {
+		const hits = keys.get(entry.id);
+		if (!hits) return entry;
+		const seen = new Set(entry.usageMessageKeys ?? []);
+		const added = [...hits].filter((key) => !seen.has(key));
+		if (!added.length) return entry;
+		changed = true;
+		return { ...entry, usageMessageKeys: [...seen, ...added].slice(-4000), useCount: (entry.useCount ?? 0) + added.length, lastUsedAt: now };
+	});
+	return changed ? updated : null;
 }
 
 export function buildPendingBriefProposal(input: { stage1: Exclude<ParsedStage1Result, { decision: "skip" }>; sessionId: string; backend: "pi" | "dsh" | "acp" | "memory"; projectId?: string; sessionTitle?: string; remoteHostId?: string; canProject: boolean; fingerprint: string; now: number }): SkillSedimentProposal {
@@ -172,6 +195,7 @@ export function buildManagedEntryRecord(input: {
 		contentHash: input.contentHash,
 		...(input.writtenRefs?.length ? { references: input.writtenRefs } : {}),
 		useCount: input.existingEntry?.useCount ?? 0,
+		usageMessageKeys: input.existingEntry?.usageMessageKeys,
 		...(input.existingEntry?.lastUsedAt !== undefined ? { lastUsedAt: input.existingEntry.lastUsedAt } : {}),
 		createdAt: input.existingEntry?.createdAt ?? input.now,
 		updatedAt: input.now,

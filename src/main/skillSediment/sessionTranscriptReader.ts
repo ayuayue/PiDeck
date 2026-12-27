@@ -14,6 +14,7 @@ import { isLocalProject } from "../../shared/projectLocation";
 import type { Project, SessionRecord } from "../../shared/types";
 import { acpSessionArchiveFilePath } from "../acp/AcpSessionArchive";
 import { findDshSessionDir, findDshSessionLogFile } from "../dsh/dshSessionPath";
+import { buildSessionProjection, parseSessionEntries } from "../pi/sessionContextProjection";
 import type { TranscriptMessage } from "./sedimentRules";
 
 export const SEDIMENT_MAX_SESSION_FILE_BYTES = 64 * 1024 * 1024;
@@ -61,7 +62,7 @@ function extractBlocks(content: unknown): { text: string; tools: string[] } {
 		if (!block || typeof block !== "object") continue;
 		const rec = block as Record<string, unknown>;
 		if (rec.type === "text" && typeof rec.text === "string") parts.push(rec.text);
-		else if ((rec.type === "tool_use" || rec.type === "toolCall") && typeof rec.name === "string" && rec.name) tools.push(rec.name);
+		else if ((rec.type === "tool_use" || rec.type === "toolCall" || rec.type === "tool-call") && typeof rec.name === "string" && rec.name) tools.push(rec.name);
 	}
 	return { text: parts.join("\n").trim(), tools };
 }
@@ -138,18 +139,21 @@ export function readPiSessionTranscript(filePath: string): SessionTranscriptSnap
 	let totalToolCalls = 0;
 	let lastAssistantStopReason: string | undefined;
 
-	for (const rawLine of text.split("\n")) {
-		if (!rawLine || rawLine.length > MAX_LINE_CHARS) continue;
-		let entry: unknown;
-		try {
-			entry = JSON.parse(rawLine);
-		} catch {
-			continue;
+	// 只读取当前分支上仍对模型可见的消息。旧版无父链的顺序日志先补齐链路，避免回退到扫描原文。
+	const entries = parseSessionEntries(text.split("\n").filter((line) => line.length <= MAX_LINE_CHARS)).filter((entry) => entry.type !== "session");
+	if (!entries.some((entry) => "parentId" in entry)) {
+		let parentId: string | null = null;
+		for (const [index, entry] of entries.entries()) {
+			const id = typeof entry.id === "string" && entry.id ? entry.id : "linear-" + index;
+			entry.id = id;
+			entry.parentId = parentId;
+			parentId = id;
 		}
-		if (!entry || typeof entry !== "object") continue;
-		const rec = entry as Record<string, unknown>;
-		if (rec.type !== "message" || !rec.message || typeof rec.message !== "object") continue;
-		const msg = rec.message as Record<string, unknown>;
+	}
+	for (const { messages: projected, entryId } of buildSessionProjection(entries).projectedEntries) {
+		const [value] = projected;
+		if (!value || typeof value !== "object") continue;
+		const msg = value as Record<string, unknown>;
 		const role = msg.role;
 		if (role !== "user" && role !== "assistant") continue;
 		const { text: contentText, tools } = extractBlocks(msg.content);
@@ -161,7 +165,7 @@ export function readPiSessionTranscript(filePath: string): SessionTranscriptSnap
 			lastAssistantStopReason = msg.stopReason;
 		}
 		if (!contentText && tools.length === 0) continue;
-		messages.push({ role, content: clipMessage(contentText), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
+		messages.push({ messageId: entryId, role, content: clipMessage(contentText), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
 	}
 	return finalizeSnapshot(messages, totalToolCalls, distinctTools, lastAssistantStopReason);
 }
@@ -206,7 +210,7 @@ export function readAcpSessionTranscript(filePath: string): SessionTranscriptSna
 		if (!content && pendingTools.length === 0) continue;
 		const toolCalls = role === "assistant" && pendingTools.length > 0 ? pendingTools : undefined;
 		if (role === "assistant") pendingTools = [];
-		messages.push({ role, content: clipMessage(content), ...(toolCalls ? { toolCalls } : {}) });
+		messages.push({ ...(typeof msg.id === "string" ? { messageId: msg.id } : {}), role, content: clipMessage(content), ...(toolCalls ? { toolCalls } : {}) });
 	}
 	return finalizeSnapshot(messages, totalToolCalls, distinctTools, lastAssistantStopReason);
 }
@@ -253,9 +257,9 @@ export function readDshSessionTranscript(filePath: string): SessionTranscriptSna
 			distinctTools.add(tool);
 		}
 		if (!contentText && tools.length === 0) continue;
-		messages.push({ role: isUser ? "user" : "assistant", content: clipMessage(contentText), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
+		messages.push({ ...(typeof rec.seq === "number" ? { messageId: String(rec.seq) } : {}), role: isUser ? "user" : "assistant", content: clipMessage(contentText), ...(tools.length > 0 ? { toolCalls: tools } : {}) });
 	}
-	return finalizeSnapshot(messages, totalToolCalls, distinctTools, messages.at(-1)?.role === "assistant" ? "stop" : undefined);
+	return finalizeSnapshot(messages, totalToolCalls, distinctTools, messages.at(-1)?.role === "assistant" ? (messages.at(-1)?.toolCalls?.length ? "toolUse" : "stop") : undefined);
 }
 
 /** 按会话记录与项目位置定位本地可读会话文件；远端/匿名/生成类会话返回 null。 */

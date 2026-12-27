@@ -1,59 +1,54 @@
-/**
- * 技能沉淀预览弹窗中的 references/ 附件列表：默认全选，支持勾选排除与展开预览正文。
- */
-
+/** 可选附件逐项审核，只对勾选文件执行写入。 */
 import { useState } from "react";
 import { ChevronDown, FileText } from "lucide-react";
 import type { SkillSedimentReferenceFile } from "../../../../shared/types/skillSediment";
 import { t } from "../../i18n";
-import { Badge } from "../ui-shadcn/badge";
 import { Button } from "../ui-shadcn/button";
+import { Checkbox } from "../ui-shadcn/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui-shadcn/collapsible";
 
-export function SkillSedimentReferencesSection(props: { references: readonly SkillSedimentReferenceFile[]; selectedNames: ReadonlySet<string>; onToggle: (filename: string, checked: boolean) => void }) {
-	const [open, setOpen] = useState(true);
-	const [expandedName, setExpandedName] = useState<string | null>(null);
-
-	if (props.references.length === 0) return null;
-
-	const selectedCount = props.references.filter((ref) => props.selectedNames.has(ref.filename)).length;
-
+export function SkillSedimentReferencesSection({
+	references,
+	selectedNames,
+	onToggle,
+	disabled,
+	baseHashes,
+}: {
+	baseHashes?: Record<string, string | null>;
+	references: readonly SkillSedimentReferenceFile[];
+	selectedNames: ReadonlySet<string>;
+	onToggle: (filename: string, checked: boolean) => void;
+	disabled: boolean;
+}) {
+	const [expanded, setExpanded] = useState<string | null>(null);
+	if (!references.length) return null;
 	return (
-		<Collapsible open={open} onOpenChange={setOpen} data-testid="skill-sediment-references">
+		<Collapsible defaultOpen data-testid="skill-sediment-references" className="border-t border-border-subtle pt-4">
 			<CollapsibleTrigger asChild>
-				<Button type="button" variant="ghost" size="xs" className="w-fit gap-1 px-1 text-muted-foreground">
-					<ChevronDown className={open ? "size-3.5 rotate-180 transition-transform duration-fast" : "size-3.5 transition-transform duration-fast"} aria-hidden="true" />
-					{t("skillSediment.references.title", { selected: selectedCount, total: props.references.length })}
+				<Button variant="ghost" size="sm" className="group w-full justify-between px-0 hover:bg-transparent">
+					{t("skillSediment.references.title", { selected: selectedNames.size, total: references.length })}
+					<ChevronDown className="size-4 text-muted-foreground group-data-[state=open]:rotate-180" aria-hidden="true" />
 				</Button>
 			</CollapsibleTrigger>
-			<CollapsibleContent className="mt-1.5 flex flex-col gap-1.5 rounded-md border border-border-subtle bg-muted/30 p-2">
-				<p className="text-micro text-muted-foreground">{t("skillSediment.references.hint")}</p>
-				{props.references.map((ref) => {
-					const checked = props.selectedNames.has(ref.filename);
-					const bytes = new TextEncoder().encode(ref.content.replace(/\r\n/g, "\n")).byteLength;
-					const lines = ref.content.replace(/\r\n/g, "\n").split("\n").length;
-					const isExpanded = expandedName === ref.filename;
+			<CollapsibleContent className="space-y-2">
+				<p className="mb-3 text-caption leading-relaxed text-muted-foreground">{t("skillSediment.references.hint")}</p>
+				{references.map(({ filename, content }) => {
+					const open = filename === expanded;
 					return (
-						<div key={ref.filename} className="rounded-md border border-border-subtle bg-card px-2.5 py-1.5">
-							<div className="flex items-center justify-between gap-2">
-								<label className="flex min-w-0 cursor-pointer items-center gap-2 text-caption text-foreground">
-									<input type="checkbox" checked={checked} onChange={(e) => props.onToggle(ref.filename, e.target.checked)} />
-									<FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-									<span className="truncate font-mono text-micro">references/{ref.filename}</span>
-								</label>
-								<div className="flex shrink-0 items-center gap-1.5">
-									<Badge variant="outline" className="font-mono text-micro font-normal tabular-nums">
-										{bytes} B · {lines} L
-									</Badge>
-									<Button type="button" variant="ghost" size="xs" onClick={() => setExpandedName(isExpanded ? null : ref.filename)}>
-										{t(isExpanded ? "skillSediment.references.hide" : "skillSediment.references.preview")}
-									</Button>
-								</div>
+						<div key={filename} className="rounded-md border border-border-subtle bg-background px-3 py-2">
+							<div className="flex min-w-0 items-center gap-2">
+								<Checkbox disabled={disabled} aria-label={filename} checked={selectedNames.has(filename)} onCheckedChange={(checked) => onToggle(filename, checked === true)} />
+								<FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+								<span className="min-w-0 flex-1 truncate font-mono text-caption" title={"references/" + filename}>
+									references/{filename}
+								</span>
+								<Button type="button" size="xs" variant="ghost" aria-expanded={open} onClick={() => setExpanded(open ? null : filename)}>
+									{t(open ? "skillSediment.references.hide" : "skillSediment.references.preview")}
+								</Button>
 							</div>
-							{isExpanded ? (
-								/* scroll-ok: bounded */
-								<pre className="mt-2 max-h-40 overflow-auto rounded bg-muted/50 p-2 font-mono text-micro leading-relaxed text-foreground">{ref.content}</pre>
-							) : null}
+							{baseHashes?.[filename] && selectedNames.has(filename) ? <p className="mt-1 text-caption text-muted-foreground">{t("skillSediment.references.replace")}</p> : null}
+							{/* scroll-ok: bounded */}
+							{open ? <pre className="mt-2 max-h-60 overflow-auto border-t border-border-subtle pt-2 font-mono text-caption leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{content}</pre> : null}
 						</div>
 					);
 				})}

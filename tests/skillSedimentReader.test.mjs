@@ -122,7 +122,7 @@ test("readDshSessionTranscript parses plain and zstd logs and skips subagent ses
 					content: [
 						{ type: "text", text: "Working" },
 						{ type: "tool_use", name: "grep" },
-						{ type: "tool_use", name: "write" },
+						{ type: "tool-call", name: "write", id: "t1", arguments: {} },
 					],
 				},
 			},
@@ -139,6 +139,7 @@ test("readDshSessionTranscript parses plain and zstd logs and skips subagent ses
 	assert.equal(snap.distinctToolNames, 2);
 	assert.equal(snap.messages.length, 2);
 	assert.equal(snap.messages[0].content, "Build feature");
+	assert.equal(snap.lastAssistantStopReason, "toolUse");
 
 	const subagentFile = join(dir, "sub.jsonl");
 	writeFileSync(subagentFile, JSON.stringify({ type: "session", id: "sub", origin: "subagent" }) + "\n", "utf8");

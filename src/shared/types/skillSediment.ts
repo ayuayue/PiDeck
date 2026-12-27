@@ -67,6 +67,10 @@ export type SkillSedimentDraft = {
 	approvalHash: string;
 	baseHash?: string;
 	baseContent?: string;
+	/** 主进程签发的本次更新预览，旧草稿打开时补齐。null 表示附件原先不存在。 */
+	previewId?: string;
+	basePath?: string;
+	baseReferenceHashes?: Record<string, string | null>;
 	references?: SkillSedimentReferenceFile[];
 };
 
@@ -108,6 +112,8 @@ export type SkillSedimentManagedEntry = {
 	contentHash: string;
 	references?: string[];
 	useCount?: number;
+	/** 最近已计数的会话/消息摘要，不保存原文。 */
+	usageMessageKeys?: string[];
 	lastUsedAt?: number;
 	archivedAt?: number;
 	archivePath?: string;
@@ -141,6 +147,7 @@ export type SkillSedimentApproveInput = {
 	markdown: string;
 	approvalHash: string;
 	expectedBaseHash?: string;
+	previewId?: string;
 	confirmUnmanagedOverwrite?: boolean;
 	references?: SkillSedimentReferenceFile[];
 };

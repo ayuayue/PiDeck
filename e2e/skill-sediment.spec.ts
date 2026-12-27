@@ -1,10 +1,35 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Page } from "@playwright/test";
 import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject, openSettings } from "./open-session";
 
 const seedProject = makeSeedProject("SkillSediment");
+
+async function capture(page: Page, name: string) {
+	if (!process.env.PIDECK_SEDIMENT_SHOTS) return;
+	await page.waitForTimeout(450);
+	await page.screenshot({ path: join(process.env.PIDECK_SEDIMENT_SHOTS, name + ".png"), scale: "css" });
+}
+
+async function expectReviewLayout(page: Page) {
+	const dialog = page.getByTestId("skill-sediment-preview-dialog");
+	await expect(dialog.getByTestId("skill-sediment-approve-btn")).toBeInViewport();
+	await expect
+		.poll(() =>
+			dialog.evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				const location = el.querySelector("#skill-sediment-target")!.getBoundingClientRect();
+				const name = el.querySelector("#skill-sediment-name")!.getBoundingClientRect();
+				const section = el.querySelector("section")!.getBoundingClientRect();
+				if (section.height < 280 || section.bottom <= box.top) return false;
+				const collision = location.left < name.right && location.right > name.left && location.top < name.bottom && location.bottom > name.top;
+				return !collision && box.left >= 0 && box.right <= innerWidth && box.width >= Math.min(innerWidth - 80, 990) && el.scrollWidth <= el.clientWidth + 1 && location.right <= box.right + 1 && name.right <= box.right + 1;
+			}),
+		)
+		.toBe(true);
+}
 
 const BASE_SKILL_CONTENT = `---\nname: demo-skill\ndescription: Use when running demo release checks.\n---\n\n# demo-skill\n\n## When to Use\n\nBefore releasing the demo service.\n\n## Procedure\n\n1. Run typecheck.\n`;
 
@@ -195,17 +220,37 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	await expect(dialog.getByTestId("skill-sediment-diff-view")).toBeVisible();
 	await expect(dialog.getByTestId("skill-sediment-references")).toBeVisible();
 	await expect(dialog.getByText("references/checklist.md")).toBeVisible();
+	await expect(dialog.locator("#skill-sediment-target")).toBeDisabled();
+	await expect(dialog.locator("#skill-sediment-name")).toHaveAttribute("readonly", "");
+	await expectReviewLayout(window);
+	await capture(window, "01-diff");
+	await dialog.locator("section").getByRole("button", { name: "预览", exact: true }).click();
+	await expect(dialog.getByTestId("skill-sediment-document")).toContainText("Run smoke verification");
+	await capture(window, "02-read");
 
 	// Switch to Edit -> inject secret -> approve must be blocked.
 	await dialog.getByRole("button", { name: "编辑正文" }).click();
 	const textarea = dialog.getByTestId("skill-sediment-markdown-input");
+	await capture(window, "03-edit");
 	await textarea.fill(`${UPDATED_SKILL_CONTENT}\nTOKEN=sk-ant-1234567890abcdefghijklmnop\n`);
 	await dialog.getByTestId("skill-sediment-approve-btn").click();
 	await expect(dialog.getByText("检测到疑似密钥或私钥内容")).toBeVisible({ timeout: 10_000 });
 	expect(readFileSync(skillFile, "utf8")).toBe(BASE_SKILL_CONTENT);
 
-	// Restore valid markdown -> approve writes SKILL.md and references/checklist.md.
+	// 附件原先不存在。用户在审查期间新建同名文件也必须阻止覆盖。
 	await textarea.fill(UPDATED_SKILL_CONTENT);
+	const externalRef = join(skillDir, "references", "checklist.md");
+	mkdirSync(join(skillDir, "references"), { recursive: true });
+	writeFileSync(externalRef, "External checklist", "utf8");
+	await dialog.getByTestId("skill-sediment-approve-btn").click();
+	await expect(dialog.getByText(/正文或附件已变更/)).toBeVisible();
+	expect(readFileSync(externalRef, "utf8")).toBe("External checklist");
+	expect(readFileSync(skillFile, "utf8")).toBe(BASE_SKILL_CONTENT);
+	await capture(window, "04-conflict");
+	await dialog.getByRole("button", { name: "取消", exact: true }).click();
+	await strip.getByRole("button", { name: "查看预览" }).click();
+	await expect(dialog.getByTestId("skill-sediment-diff-view")).toBeVisible();
+	await expect(dialog.getByText(/将覆盖同名附件/)).toBeVisible();
 	await dialog.getByTestId("skill-sediment-approve-btn").click();
 	await expect(dialog.getByText("已保存技能「demo-skill」")).toBeVisible({ timeout: 10_000 });
 	expect(readFileSync(skillFile, "utf8")).toBe(UPDATED_SKILL_CONTENT);
@@ -218,6 +263,7 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	const settings = await openSettings(window);
 	await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
 	await expect(settings.getByText("second-skill")).toBeVisible({ timeout: 10_000 });
+	await capture(window, "05-inbox");
 	await settings.locator("article", { hasText: "second-skill" }).getByRole("button", { name: "忽略" }).click();
 	const resetBtn = settings.getByRole("button", { name: "重置冷却" });
 	await expect(resetBtn).toBeVisible({ timeout: 10_000 });
@@ -231,8 +277,110 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	await expect(managedRow).toBeVisible({ timeout: 10_000 });
 	await managedRow.getByRole("button", { name: "归档" }).click();
 	await expect(managedRow.getByText("已归档")).toBeVisible({ timeout: 10_000 });
+	await capture(window, "06-archive");
 	expect(existsSync(skillFile)).toBe(false);
 	await managedRow.getByRole("button", { name: "恢复" }).click();
 	await expect(managedRow.getByText("启用中")).toBeVisible({ timeout: 10_000 });
 	expect(existsSync(skillFile)).toBe(true);
+});
+
+test.describe("readable skill review", () => {
+	const name = "release-check";
+	const description = "在发布候选版本前运行类型检查与冒烟验证。";
+	const markdown = [
+		"---",
+		"name: " + name,
+		"description: " + description,
+		"---",
+		"",
+		"# " + name,
+		"",
+		"## When to Use",
+		"",
+		"每次提交发布候选版本前执行。",
+		"",
+		"## Procedure",
+		"",
+		"1. 在项目根目录运行 npm run typecheck。",
+		"2. 启动应用并打开设置页。",
+		"3. 打开首页，检查首屏与导航。",
+		"",
+		"## Pitfalls",
+		"",
+		"- 保留失败日志，修复后重新运行。",
+		"",
+		"## Verification",
+		"",
+		"- 检查退出码为 0。",
+		"",
+	].join("\n");
+	const refs = [{ filename: "checklist.md", content: "- [ ] 类型检查通过\n- [ ] 设置页可用\n" }];
+	const now = Date.now();
+	const proposal = {
+		id: "review-create",
+		name,
+		description,
+		reason: "把反复执行的发布前检查整理为可复用流程。",
+		sessionId: "preview-s",
+		sessionTitle: "发布前检查流程",
+		action: "create",
+		status: "ready",
+		confidence: "high",
+		scope: "project",
+		suggestedTargetKind: "project-agents",
+		projectId: seedProject.id,
+		backend: "pi",
+		evidenceQuotes: [{ quote: "类型检查通过，首页和设置页都能正常打开。" }],
+		createdAt: now,
+		updatedAt: now,
+		expiresAt: now + 86400000,
+		fingerprint: sha256(name),
+		draft: { name, description, markdown, references: refs, approvalHash: approvalHash(markdown, refs) },
+	};
+	test.use({ seedSkillSediment: { proposals: [proposal] } });
+	test("create preview adapts to narrow windows, preserves edits and keeps unchecked files off disk", async ({ app, window }) => {
+		test.setTimeout(90000);
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
+		const main = await app.browserWindow(window);
+		await main.evaluate((win) => win.setContentSize(1440, 900));
+		const settings = await openSettings(window);
+		await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
+		const card = settings.locator("article", { hasText: name });
+		await card.getByRole("button", { name: "查看预览" }).click();
+		const dialog = window.getByTestId("skill-sediment-preview-dialog");
+		await expect(dialog.getByTestId("skill-sediment-document")).toContainText("执行步骤");
+		await expectReviewLayout(window);
+		await capture(window, "07-create");
+		await dialog.getByTestId("skill-sediment-references").getByRole("button", { name: "预览", exact: true }).click();
+		await expect(dialog.locator("pre")).toContainText("类型检查通过");
+		await window.evaluate(() => {
+			document.documentElement.dataset.theme = "dark";
+		});
+		await capture(window, "08-dark");
+		await window.evaluate(() => {
+			document.documentElement.dataset.theme = "light";
+		});
+		await main.evaluate((win) => {
+			win.setMinimumSize(440, 500);
+			win.setContentSize(760, 710);
+		});
+		await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThan(900);
+		await expectReviewLayout(window);
+		await dialog.getByTestId("skill-sediment-workspace").evaluate((el) => (el.scrollTop = 0));
+		await expect(dialog.getByTestId("skill-sediment-document")).toBeInViewport();
+		await capture(window, "09-narrow");
+		await dialog.getByRole("button", { name: "编辑正文" }).click();
+		const text = dialog.getByTestId("skill-sediment-markdown-input");
+		await text.fill(markdown + "\n手动补充验证步骤。\n");
+		await dialog.locator("section").getByRole("button", { name: "预览", exact: true }).click();
+		await expect(dialog.getByTestId("skill-sediment-document")).toContainText("手动补充验证步骤。");
+		await dialog.getByRole("checkbox", { name: "checklist.md" }).click();
+		await dialog.locator("#skill-sediment-target").click();
+		await window.getByRole("option", { name: /项目.*仅 pi/ }).click();
+		await dialog.getByTestId("skill-sediment-approve-btn").click();
+		await expect(dialog.getByText("已保存技能「release-check」")).toBeVisible();
+		const dir = join(seedProject.path, ".pi", "skills", name);
+		expect(readFileSync(join(dir, "SKILL.md"), "utf8")).toContain("手动补充验证步骤。");
+		expect(existsSync(join(dir, "references", "checklist.md"))).toBe(false);
+	});
 });
