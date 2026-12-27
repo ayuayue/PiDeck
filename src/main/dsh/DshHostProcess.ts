@@ -18,8 +18,12 @@ const DSH_HOST_DISPOSED_ERROR = "DSH host process was disposed";
 /** utilityProcess.fork 的最小依赖面（测试注入桩用，避免在单测里拉起 Electron）。 */
 export type DshHostForkLike = (entryPath: string, args: string[], options: { env: Record<string, string>; stdio: "pipe"; serviceName: string }) => UtilityProcess;
 
-/** 测试/诊断可调的启动参数默认值。 */
-const DEFAULT_BOOT_READY_TIMEOUT_MS = 30_000;
+/** 测试/诊断可调的启动参数默认值。
+ *  boot 等待上限不能太紧：dev 态 host 从仓库 node_modules 冷加载（首次读盘 +
+ *  杀软扫描）实测可达 77s，30s 会在冷启动时误杀正常 host，导致 agent-presets /
+ *  plugin-list 等首屏 IPC 集体超时失败（2026-12-27 日志：冷启动 30s 超时，
+ *  下一次启动 25s 才 ready）。120s 仍是有界等待，只兜底真卡死的 boot。 */
+const DEFAULT_BOOT_READY_TIMEOUT_MS = 120_000;
 const DEFAULT_KILL_GRACE_MS = 5_000;
 
 export class DshHostProcess {
