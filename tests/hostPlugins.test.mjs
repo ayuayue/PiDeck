@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtemp, mkdir, writeFile, appendFile, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -547,5 +548,68 @@ test("host plugin fork ancestors are merged only when they belong to the same pr
 		assert.ok(JSON.stringify(isolated).includes("child message"));
 	} finally {
 		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("host plugin view host injects semicolon-delimited CSS tokens on dom-ready and emits described context", async () => {
+	const isolated = {
+		setPermissionCheckHandler() {},
+		setPermissionRequestHandler() {},
+		setDevicePermissionHandler() {},
+		on() {},
+		webRequest: { onBeforeRequest() {} },
+		protocol: { handle() {}, unhandle() {} },
+	};
+	const { HostPluginViewHost } = loadTsCommonJs("src/main/plugins/HostPluginViewHost.ts", { stubs: { electron: { session: { fromPartition: () => isolated } } } });
+	const parsedManifest = parseHostPluginManifest(manifest(["sessions.read", "sessions.read.workspace"]));
+	const manager = {
+		getEnabled: (id) => (id === "example.viewer" ? { manifest: parsedManifest, fingerprint: "fp-1" } : undefined),
+		onChanged: () => () => {},
+	};
+	const sessions = new HostPluginSessions({ listEntries: () => [], get: () => undefined }, (projectId) => (projectId === "p1" ? { name: "PiDeck", directory: "F:\\PiDeck" } : undefined));
+	const broker = new HostPluginBroker(manager, sessions, {});
+	const host = new HostPluginViewHost(manager, broker, sessions, "unused-preload");
+	const cssCalls = [];
+	const events = [];
+	const guest = Object.assign(new EventEmitter(), {
+		id: 42,
+		isDestroyed: () => false,
+		close() {},
+		setWindowOpenHandler() {},
+		insertCSS: async (css) => {
+			cssCalls.push(css);
+			return "";
+		},
+		send: (_channel, payload) => events.push(payload),
+	});
+	try {
+		const { instanceId } = await host.mount({
+			pluginId: "example.viewer",
+			panelId: "context",
+			context: {
+				projectId: "p1",
+				locale: "zh-CN",
+				theme: "light",
+				tokens: { "--color-bg-app": "#faf8f5", "--color-accent": "#9a5b32" },
+			},
+		});
+		host.attachGuest(instanceId, guest);
+		guest.emit("dom-ready");
+		assert.equal(cssCalls.length, 2, "attach 与 dom-ready 均注入样式，防止导航清空首次 insertCSS");
+		assert.equal(cssCalls[1], ":root{color-scheme:light;--color-bg-app:#faf8f5;--color-accent:#9a5b32;}");
+		host.update(instanceId, {
+			projectId: "p1",
+			locale: "zh-CN",
+			theme: "dark",
+			tokens: { "--color-bg-app": "#121212", "--color-accent": "#fafafa" },
+		});
+		assert.equal(cssCalls.at(-1), ":root{color-scheme:dark;--color-bg-app:#121212;--color-accent:#fafafa;}");
+		assert.equal(events.length, 1);
+		assert.equal(events[0].type, "context.changed");
+		assert.equal(events[0].context.scope, "workspace");
+		assert.equal(events[0].context.projectName, "PiDeck");
+	} finally {
+		host.dispose();
+		broker.dispose();
 	}
 });

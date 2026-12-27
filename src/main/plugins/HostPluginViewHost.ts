@@ -102,6 +102,8 @@ export class HostPluginViewHost implements HostPluginWebviewBridge {
 		const onGone = () => this.unmount(id);
 		guest.once("render-process-gone", onGone);
 		guest.once("destroyed", onGone);
+		// attach 阶段 guest 尚未完成入口页导航，insertCSS 会在加载后失效；dom-ready 再补注一次确保主题变量落到文档里。
+		guest.on("dom-ready", () => this.injectAppearance(instance));
 		this.injectAppearance(instance);
 	}
 
@@ -131,7 +133,7 @@ export class HostPluginViewHost implements HostPluginWebviewBridge {
 		instance.revision = undefined;
 		if (instance.guest) this.broker.update(instance.guest.id, context);
 		this.injectAppearance(instance);
-		this.emit(instance, { type: "context.changed", context });
+		this.emit(instance, { type: "context.changed", context: described });
 	}
 
 	unmount(id: string): void {
@@ -156,7 +158,7 @@ export class HostPluginViewHost implements HostPluginWebviewBridge {
 		const guest = instance.guest;
 		if (!guest || guest.isDestroyed()) return;
 		const tokens = Object.entries(instance.context.tokens ?? {})
-			.map(([name, value]) => `${name}:${value}`)
+			.map(([name, value]) => `${name}:${value};`)
 			.join("");
 		// Electron 43 没有 per-contents setEmulatedMedia；insertCSS 按插入顺序覆盖旧值，切主题无需移除。
 		guest.insertCSS(`:root{color-scheme:${instance.context.theme === "light" ? "light" : "dark"};${tokens}}`).catch(() => {
