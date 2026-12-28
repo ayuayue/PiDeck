@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import { Collapsible, HoverCard, Input, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -21,7 +21,10 @@ import {
   GitCommit,
   History,
   List,
+  Minus,
+  Plus,
   RefreshCw,
+  Undo2,
   User,
 } from "nsh-icon-lucide";
 import type { GitCommitFile, GitCommitSummary, GitFile } from "./api";
@@ -129,24 +132,24 @@ function GitMiniButton(props: {
         paddingVertical: 3,
         borderRadius: 6,
         borderWidth: 1,
-        borderColor: accent() ? p.brand : danger() ? "transparent" : p.hairlineStrong,
-        backgroundColor: accent() ? p.brand : danger() ? p.dangerBg : p.paper,
+        borderColor: accent() ? p.ink : danger() ? "transparent" : p.hairlineStrong,
+        backgroundColor: accent() ? p.ink : danger() ? p.dangerBg : p.paper,
         opacity: props.disabled ? 0.45 : 1,
         flexShrink: 0,
         ...EASE_OUT,
       }}
       hoverStyle={{
-        backgroundColor: accent() ? p.brandHover : danger() ? p.dangerBg : p.ashHover,
-        borderColor: accent() ? p.brandHover : danger() ? "transparent" : p.hairlineBold,
+        backgroundColor: accent() ? p.charcoal : danger() ? p.dangerBg : p.ashHover,
+        borderColor: accent() ? p.charcoal : danger() ? "transparent" : p.hairlineBold,
       }}
-      activeStyle={{ backgroundColor: accent() ? p.brandHover : danger() ? p.dangerBg : p.ashActive }}
+      activeStyle={{ backgroundColor: accent() ? p.charcoal : danger() ? p.dangerBg : p.ashActive }}
     >
       <Text
         style={{
           fontSize: 11,
           lineHeight: 14,
           fontWeight: accent() ? 600 : 500,
-          color: accent() ? p.onBrand : danger() ? p.danger : p.graphite,
+          color: accent() ? p.paper : danger() ? p.danger : p.graphite,
         }}
       >
         {props.label}
@@ -277,6 +280,31 @@ function StatusBadge(props: { code: string; p: Palette; size?: number }) {
   );
 }
 
+function GitStageButton(props: {
+  wb: Workbench;
+  p: Palette;
+  staged: boolean;
+  path: string;
+  paths: string[];
+}) {
+  const label = () => props.staged ? "取消暂存" : "暂存";
+  return (
+    <IconButton
+      p={props.p}
+      icon={props.staged ? Minus : Plus}
+      size={24}
+      iconSize={15}
+      tooltip={label()}
+      accessibilityLabel={`${label()} ${props.path}`}
+      disabled={props.wb.git.actionBusy() !== ""}
+      onPress={() => {
+        if (props.staged) void props.wb.unstageFiles(props.paths);
+        else void props.wb.stageFiles(props.paths);
+      }}
+    />
+  );
+}
+
 function UncommittedFileRow(props: {
   wb: Workbench;
   p: Palette;
@@ -297,7 +325,6 @@ function UncommittedFileRow(props: {
       role="button"
       accessible
       accessibilityLabel={`查看 ${value.path} 的 diff`}
-      tooltip={tip(p, value.path)}
       onPress={() => void wb.selectGitFile(value.path)}
       style={{
         minHeight: 30,
@@ -306,18 +333,17 @@ function UncommittedFileRow(props: {
         gap: 6,
         paddingLeft: 7 + depth * 14,
         paddingRight: 7,
-        paddingVertical: 4,
+        paddingVertical: 3,
         borderRadius: 6,
-        borderWidth: 1,
-        borderColor: staged ? p.brandBorder : "transparent",
-        backgroundColor: staged ? p.brandSoft : "transparent",
+        backgroundColor: staged ? p.ash : "transparent",
         ...EASE_OUT,
       }}
-      hoverStyle={{ backgroundColor: staged ? p.brandSoft : p.ashHover }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <StatusBadge code={code} p={p} />
       <Text
+        tooltip={tip(p, value.path)}
         style={{
           flex: 1,
           minWidth: 0,
@@ -330,31 +356,38 @@ function UncommittedFileRow(props: {
       >
         {props.label ?? value.path}
       </Text>
-      <GitMiniButton
-        p={p}
-        label={staged ? "取消" : "暂存"}
-        tone={staged ? "neutral" : "accent"}
-        disabled={busy()}
-        onPress={() => {
-          if (staged) void wb.unstageFiles([value.path]);
-          else void wb.stageFiles([value.path]);
-        }}
-      />
       <If when={gitFileCanDiscard(value)}>
         {() => (
-          <GitMiniButton
-            p={p}
-            label={wb.git.discardConfirm() === value.path ? "确认丢弃" : "丢弃"}
-            tone="danger"
-            disabled={busy()}
-            onPress={() => {
-              if (wb.git.discardConfirm() === value.path) void wb.discardFiles([value.path]);
-              else wb.git.discardConfirm.set(value.path);
-            }}
-          />
+          <If
+            when={wb.git.discardConfirm() === value.path}
+            else={
+              <IconButton
+                p={p}
+                icon={Undo2}
+                size={24}
+                iconSize={14}
+                tooltip="丢弃"
+                accessibilityLabel={`丢弃 ${value.path}`}
+                disabled={busy()}
+                onPress={() => wb.git.discardConfirm.set(value.path)}
+              />
+            }
+          >
+            {() => (
+              <GitMiniButton
+                p={p}
+                label="确认丢弃"
+                tone="danger"
+                disabled={busy()}
+                onPress={() => {
+                  if (wb.git.discardConfirm() === value.path) void wb.discardFiles([value.path]);
+                }}
+              />
+            )}
+          </If>
         )}
       </If>
-      <Icon icon={ChevronRight} size={12} style={{ color: p.mist, flexShrink: 0 }} />
+      <GitStageButton wb={wb} p={p} staged={staged} path={value.path} paths={[value.path]} />
     </View>
   );
 }
@@ -363,14 +396,11 @@ function UncommittedTreeNodes(props: {
   wb: Workbench;
   p: Palette;
   nodes: GitTreeNode<GitFile>[];
-  allFiles: GitFile[];
+  unstaged: ReadonlySet<string>;
   depth: number;
 }) {
   const wb = props.wb;
   const p = props.p;
-  const busy = () => wb.git.actionBusy() !== "";
-  const fileByPath = new Map<string, GitFile>();
-  for (const f of props.allFiles) fileByPath.set(f.path, f);
 
   return (
     <View style={{ gap: 1 }}>
@@ -382,11 +412,13 @@ function UncommittedTreeNodes(props: {
           }
           const dirKey = `wt:${item.id}`;
           const expanded = () => !wb.git.collapsedDirs()[dirKey];
-          const unstagedPaths = item.filePaths.filter((fp) => {
-            const f = fileByPath.get(fp);
-            return f ? !gitFileIsStaged(f) : false;
-          });
-          const allStaged = unstagedPaths.length === 0;
+          // 目录按 id 复用，暂存后必须从当前节点取子项，不能沿用首次渲染的快照。
+          const dir = () => {
+            const current = node();
+            return current.kind === "dir" ? current : item;
+          };
+          const unstagedPaths = computed(() => dir().filePaths.filter((path) => props.unstaged.has(path)));
+          const allStaged = () => unstagedPaths().length === 0;
           return (
             <Collapsible
               open={expanded()}
@@ -397,8 +429,8 @@ function UncommittedTreeNodes(props: {
                   <UncommittedTreeNodes
                     wb={wb}
                     p={p}
-                    nodes={item.children}
-                    allFiles={props.allFiles}
+                    nodes={dir().children}
+                    unstaged={props.unstaged}
                     depth={props.depth + 1}
                   />
                 </View>
@@ -466,17 +498,14 @@ function UncommittedTreeNodes(props: {
                     marginRight: 2,
                   }}
                 >
-                  {item.fileCount}
+                  {dir().fileCount}
                 </Text>
-                <GitMiniButton
+                <GitStageButton
+                  wb={wb}
                   p={p}
-                  label={allStaged ? "取消" : "暂存"}
-                  tone={allStaged ? "neutral" : "accent"}
-                  disabled={busy()}
-                  onPress={() => {
-                    if (allStaged) void wb.unstageFiles(item.filePaths);
-                    else void wb.stageFiles(unstagedPaths);
-                  }}
+                  staged={allStaged()}
+                  path={item.id}
+                  paths={allStaged() ? dir().filePaths : unstagedPaths()}
                 />
               </View>
             </Collapsible>
@@ -923,7 +952,7 @@ function CommitHistoryRow(props: {
                   lineHeight: 14,
                   fontFamily: FONT_MONO,
                   fontWeight: 600,
-                  color: p.brand,
+                  color: p.slate,
                   flexShrink: 0,
                 }}
               >
@@ -1469,7 +1498,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
               <GitMiniButton
                 p={p}
                 label={armed() ? "确认丢弃" : "丢弃"}
-                tone="danger"
+                tone={armed() ? "danger" : "neutral"}
                 disabled={busy()}
                 onPress={() => {
                   if (armed()) void wb.discardFiles([file().path]);
@@ -1614,7 +1643,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
   const files = () => status()?.files ?? [];
   const fileTree = () => buildGitFileTree(files());
   const stagedFiles = () => files().filter(gitFileIsStaged);
-  const hasUnstaged = () => files().some((file) => !gitFileIsStaged(file));
+  const unstaged = computed(() => new Set(files().filter((file) => !gitFileIsStaged(file)).map((file) => file.path)));
   const commits = wb.git.commits;
   const busy = () => wb.git.actionBusy() !== "";
   const commitFocused = signal(false);
@@ -1651,15 +1680,13 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             gap: 4,
             paddingHorizontal: 7,
             borderRadius: 6,
-            backgroundColor: p.brandSoft,
-            borderWidth: 1,
-            borderColor: p.brandBorder,
+            backgroundColor: wb.git.branchPickerOpen() ? p.ashActive : "transparent",
             ...EASE_OUT,
           }}
-          hoverStyle={{ backgroundColor: p.brandSoft }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Icon icon={GitBranch} size={12} style={{ color: p.brand, flexShrink: 0 }} />
+          <Icon icon={GitBranch} size={12} style={{ color: p.graphite, flexShrink: 0 }} />
           <Text style={{ flexShrink: 1, fontSize: 11.5, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
             {status()?.isRepo ? status()?.branch || wb.git.branches()?.current || "HEAD" : "Git"}
           </Text>
@@ -1669,7 +1696,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                 icon={ChevronDown}
                 size={11}
                 style={{
-                  color: p.brand,
+                  color: p.graphite,
                   flexShrink: 0,
                   transform: wb.git.branchPickerOpen() ? "rotate(180deg)" : "rotate(0deg)",
                   transitionProperty: "transform",
@@ -1680,16 +1707,13 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             )}
           </If>
         </View>
-        <If when={status()?.isRepo && hasUnstaged()}>
+        <If when={status()?.isRepo && unstaged().size > 0}>
           {() => (
             <GitMiniButton
               p={p}
               label="全部暂存"
               disabled={busy()}
-              onPress={() => {
-                const paths = files().filter((file) => !gitFileIsStaged(file)).map((file) => file.path);
-                void wb.stageFiles(paths);
-              }}
+              onPress={() => void wb.stageFiles([...unstaged()])}
             />
           )}
         </If>
@@ -1698,7 +1722,6 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             <GitMiniButton
               p={p}
               label="全部丢弃"
-              tone="danger"
               disabled={busy()}
               onPress={() => wb.git.discardAllConfirm.set(true)}
             />
@@ -1732,9 +1755,8 @@ function GitList(props: { wb: Workbench; p: Palette }) {
               };
               const syncColor = () => {
                 if (gone()) return p.danger;
-                if (ahead() + behind() > 0) return p.brand;
-                if (upstream()) return p.success;
-                return p.mist;
+                if (!upstream() || ahead() + behind() > 0) return p.graphite;
+                return p.success;
               };
               return (
                 <View
@@ -1762,11 +1784,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                       borderRadius: 7,
                       alignItems: "center",
                       justifyContent: "center",
-                      backgroundColor: syncColor() === p.danger ? p.dangerBg : upstream() ? p.brandSoft : p.ash,
+                      backgroundColor: gone() ? p.dangerBg : p.ash,
                       flexShrink: 0,
                     }}
                   >
-                    <Icon icon={Cloud} size={13} style={{ color: upstream() && syncColor() !== p.danger ? p.brand : syncColor() }} />
+                    <Icon icon={Cloud} size={13} style={{ color: gone() ? p.danger : p.graphite }} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 1 }}>
                     <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
@@ -1789,7 +1811,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     disabled={busy() || !upstream() || gone()}
                     onPress={() => void wb.pullBranch()}
                   />
-                  <GitMiniButton p={p} label="推送" tone="accent" disabled={busy()} onPress={() => void wb.pushBranch()} />
+                  <GitMiniButton p={p} label="推送" disabled={busy()} onPress={() => void wb.pushBranch()} />
                 </View>
               );
             }}
@@ -2127,7 +2149,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                       wb={wb}
                                       p={p}
                                       nodes={fileTree()}
-                                      allFiles={files()}
+                                      unstaged={unstaged()}
                                       depth={0}
                                     />
                                   )}
@@ -2180,23 +2202,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                               transitionTimingFunction: "ease-out",
                             }}
                           />
-                          <View
-                            style={{
-                              width: 22,
-                              height: 22,
-                              borderRadius: 6,
-                              alignItems: "center",
-                              justifyContent: "center",
-                              backgroundColor: status()?.clean ? p.successBg : p.brandSoft,
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Icon
-                              icon={status()?.clean ? Check : GitCommit}
-                              size={12}
-                              style={{ color: status()?.clean ? p.success : p.brand }}
-                            />
-                          </View>
+                          <Icon
+                            icon={status()?.clean ? Check : GitCommit}
+                            size={14}
+                            style={{ color: status()?.clean ? p.success : p.graphite, flexShrink: 0 }}
+                          />
                           <Text style={{ flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
                             未提交变更
                           </Text>
@@ -2209,7 +2219,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           </If>
                           <If when={!status()?.clean}>
                             {() => (
-                              <Pill p={p} tone="warning">
+                              <Pill p={p} tone="neutral">
                                 {files().length} 项
                               </Pill>
                             )}
@@ -2361,19 +2371,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             transitionTimingFunction: "ease-out",
                           }}
                         />
-                        <View
-                          style={{
-                            width: 22,
-                            height: 22,
-                            borderRadius: 6,
-                            alignItems: "center",
-                            justifyContent: "center",
-                            backgroundColor: p.brandSoft,
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Icon icon={History} size={12} style={{ color: p.brand }} />
-                        </View>
+                        <Icon icon={History} size={14} style={{ color: p.graphite, flexShrink: 0 }} />
                         <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
                           提交历史
                         </Text>

@@ -62,9 +62,40 @@ test("git panel switches between flat and tree view for changed files", async ()
   await app.press("label:展开目录 ui");
   await app.waitUntil(() => app.texts().includes("AppShell.tsx"), { timeout: 4000 });
 
+  await app.press("label:暂存 ui/AppShell.tsx");
+  await app.waitUntil(() => app.shows("label:取消暂存 ui/AppShell.tsx"));
+  expect(app.shows("label:取消暂存 ui")).toBe(true);
+  await app.press("label:取消暂存 ui");
+  await app.waitUntil(() => app.shows("label:暂存 ui/AppShell.tsx"));
+  expect(app.shows("label:暂存 ui")).toBe(true);
+
   // 切换回平铺视图
   await app.press("label:平铺视图");
   await app.waitUntil(() => app.texts().includes("ui/AppShell.tsx"), { timeout: 4000 });
+});
+
+test("git row actions target the named file and require confirmation to discard", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1040,
+    height: 640,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.press("Git");
+  await app.waitUntil(() => app.shows("label:暂存 ui/AppShell.tsx"));
+  await app.press("label:暂存 ui/AppShell.tsx");
+  await app.waitUntil(() => app.shows("label:取消暂存 ui/AppShell.tsx"));
+  expect(app.shows("label:暂存 README.md")).toBe(true);
+  expect(app.shows("label:丢弃 ui/AppShell.tsx")).toBe(false);
+  await app.press("label:取消暂存 ui/AppShell.tsx");
+  await app.waitUntil(() => app.shows("label:丢弃 ui/AppShell.tsx"));
+  await app.press("label:丢弃 ui/AppShell.tsx");
+  await app.waitUntil(() => app.shows("label:确认丢弃"));
+  expect(app.shows("label:查看 ui/AppShell.tsx 的 diff")).toBe(true);
+  await app.press("label:确认丢弃");
+  await app.waitUntil(() => !app.shows("label:查看 ui/AppShell.tsx 的 diff"));
+  expect(app.shows("label:暂存 README.md")).toBe(true);
 });
 
 test("git panel shows commit history, hover summary card, commit changed files and commit diff", async () => {

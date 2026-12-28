@@ -110,7 +110,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("label:切换到分支 nsh");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 nsh")), { timeout: 4000 });
 
-  await app.press("label:丢弃 >> nth=0");
+  await app.press("label:丢弃 ui/AppShell.tsx");
   await app.waitUntil(() => app.shows("label:确认丢弃"), { timeout: 4000 });
   await app.press("label:确认丢弃");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已丢弃工作区改动")), { timeout: 4000 });
