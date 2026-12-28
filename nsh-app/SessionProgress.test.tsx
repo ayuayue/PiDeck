@@ -72,6 +72,70 @@ test("后台通知只更新对应的委派，终态不被重复通知改写", ()
   expect(agents[0].status).toBe("failed");
 });
 
+test("/todo clear 就地更新计划，保留子代理，下一条消息可正常发送", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  const input = "text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）";
+  await app.waitUntil(() => app.shows("label:打开会话 重构 PiDeck"));
+  await app.press("label:打开会话 重构 PiDeck");
+  await app.waitUntil(() => app.texts().includes("待办 1/3"));
+  await app.type(input, "/todo clear");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().includes("已清空当前待办计划。"));
+  expect(app.texts()).not.toContain("/todo clear");
+  expect(app.texts().some((s) => s.startsWith("待办 "))).toBe(false);
+  expect(app.texts()).toContain("子代理 1/1");
+  await app.type(input, "继续验证");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("已收到：继续验证")));
+});
+
+test("Ask 必答、单选替换、多选和自定义输入，提交后继续会话", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitUntil(() => app.shows("label:打开会话 重构 PiDeck"));
+  await app.press("label:打开会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:展开会话进度"));
+  await app.type("text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）", "预览提问");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("label:提交回答"));
+  await app.press("label:侧边栏");
+  await app.press("label:会话区");
+  await app.press("label:提交回答");
+  expect(app.shows("label:提交回答")).toBe(true);
+  await app.press("label:快捷键");
+  await app.press("label:右键菜单");
+  await app.type("label:回答问题 2", "拖放");
+  await app.press("label:切换主题");
+  await app.waitUntil(() => app.shows("label:提交回答"));
+  await app.press("label:提交回答");
+  await app.waitUntil(() => app.texts().includes("会话区、快捷键、右键菜单、拖放"));
+  expect(app.shows("label:提交回答")).toBe(false);
+}, 75000);
+
+test("Plan 暂不执行保留原待办，批准后切回执行并展示新待办", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 900, platform: "windows" });
+  const input = "text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）";
+  await app.waitUntil(() => app.shows("label:打开会话 重构 PiDeck"));
+  await app.press("label:打开会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:展开会话进度"));
+  await app.type(input, "/plan on");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some((s) => s.includes("只读规划中")));
+  await app.type(input, "预览计划");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("label:暂不执行"));
+  await app.press("label:暂不执行");
+  await app.waitUntil(() => app.texts().includes("已取消确认"));
+  expect(app.texts()).toContain("待办 1/3");
+  await app.type(input, "预览计划");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("label:批准并执行"));
+  await app.press("label:批准并执行");
+  await app.waitUntil(() => app.texts().includes("待办 0/3"));
+  expect(app.texts().some((s) => s.includes("只读规划中"))).toBe(false);
+  await app.press("label:展开会话进度");
+  expect(app.texts()).toContain("核对现有导航入口");
+}, 60000);
+
 test("会话进度默认折叠，展开查看明细，切换会话不串状态", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1040, height: 640, platform: "windows", colorScheme: "light",

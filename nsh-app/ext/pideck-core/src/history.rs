@@ -426,9 +426,11 @@ struct SessionBranch {
     session_id: String,
     cwd: String,
     messages: Vec<BranchEntry>,
+    todos: Option<Vec<Value>>,
 }
 
 struct History {
+    todos: Option<Vec<Value>>,
     session_id: String,
     cwd: String,
     items: Vec<Value>,
@@ -460,6 +462,9 @@ impl History {
             "items": &self.items[start..end], "start": start, "hasMore": start > 0,
             "stats": self.stats.to_json(),
         });
+        if before.is_none() && let Some(todos) = &self.todos {
+            page["todos"] = json!(todos);
+        }
         if turn_limit.is_some() && before.is_none() {
             let mut turns = Vec::new();
             for (offset, item) in self.items[..start].iter().enumerate() {
@@ -562,6 +567,7 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
     // 倒序只采纳最近一次有效编辑。逐条移出索引也避免坏文件的 parentId 环重复显示。
     let mut messages = Vec::new();
     let mut edits = HashMap::new();
+    let mut todo_state = None;
     while let Some(mut record) = leaf.and_then(|id| entries.remove(&id)) {
         let entry = &mut record.value;
         leaf = entry["parentId"].as_str().map(str::to_owned);
@@ -587,12 +593,21 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
                 }
                 messages.push(record);
             }
+            Some("custom") if todo_state.is_none() && (entry["customType"] == crate::todo::KEY || entry["customType"] == "pi-deck-todo") => {
+                // 叶子向上只认最后一次写入；清空或坏快照都不能复活旧计划。
+                todo_state = Some(if entry["customType"] == crate::todo::KEY {
+                    crate::todo::rows(&entry["data"]["items"])
+                } else {
+                    crate::todo::legacy(&entry["data"])
+                });
+            }
             Some("compaction") => messages.push(record),
             _ => {}
         }
     }
     messages.reverse();
-    Ok(SessionBranch { session_id, cwd, messages })
+    let todos = todo_state.flatten();
+    Ok(SessionBranch { session_id, cwd, messages, todos })
 }
 
 fn image_blocks(content: &Value) -> impl Iterator<Item = &Value> {
@@ -633,7 +648,7 @@ pub(crate) fn read_session_stats(file_path: &str) -> Option<Value> {
 }
 
 fn project_session(file_path: &str, with_items: bool) -> Result<History, String> {
-    let SessionBranch { session_id, cwd, messages } = read_branch(file_path, None)?;
+    let SessionBranch { session_id, cwd, messages, todos } = read_branch(file_path, None)?;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
     let mut stats = SessionStats::default();
@@ -742,7 +757,7 @@ fn project_session(file_path: &str, with_items: bool) -> Result<History, String>
         }
     }
 
-    Ok(History { session_id, cwd, items, stats })
+    Ok(History { session_id, cwd, items, stats, todos })
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
@@ -875,7 +890,7 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
         }
     }
 
-    Ok(History { session_id, cwd: String::new(), items, stats })
+    Ok(History { session_id, cwd: String::new(), items, stats, todos: None })
 }
 
 #[cfg(test)]
@@ -918,6 +933,37 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-{}", std::process::id(), name));
         fs::create_dir_all(&dir).unwrap();
         dir.join("session.jsonl")
+    }
+
+    #[test]
+    fn todo_snapshot_follows_branch_outside_page_and_honors_clear() {
+        let file = temp_file("todo");
+        let path = file.to_str().unwrap();
+        let plan = json!({"id":1,"todos":[{"id":7,"text":"核对旧计划","status":"in_progress"}]});
+        let entry = |id: &str, parent: &str, data: Value| json!({
+            "type":"custom", "customType":"pi-deck-todo", "id":id, "parentId":parent, "data":data
+        });
+        let mut lines = vec![
+            entry("plan", "", json!({"version":3,"activePlan":plan})),
+            entry("side", "plan", json!({"version":3})),
+            json!({"type":"message","id":"a","parentId":"plan","message":{"role":"user","content":"第一轮"}}),
+            json!({"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"第二轮"}}),
+        ];
+        let page = |lines: &[Value]| {
+            fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+            read_session_history(path, Some(1), None).unwrap()
+        };
+        let tail = page(&lines);
+        assert_eq!(tail["start"], 1);
+        assert_eq!(tail["todos"], json!([{"id":"7","text":"核对旧计划","status":"running"}]));
+        lines.push(entry("clear", "b", json!({"version":3})));
+        assert_eq!(page(&lines)["todos"], json!([]));
+        lines.push(entry("bad", "plan", json!({"version":3,"activePlan":plan,"previousPlan":{"id":0}})));
+        assert!(page(&lines).get("todos").is_none());
+        lines.push(json!({"type":"custom", "customType":crate::todo::KEY, "id":"new", "parentId":"b",
+            "data":{"items":[{"id":2,"text":"新任务","status":"pending"}],"previous":[],"next":3}}));
+        assert_eq!(page(&lines)["todos"], json!([{"id":"2","text":"新任务","status":"pending"}]));
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -1013,6 +1059,7 @@ mod tests {
         let mut items = vec![json!({"kind":"user", "id":"first", "imageCount":1})];
         items.extend((1..=1200).map(|i| json!({"kind":"assistant", "id":i})));
         let history = History {
+            todos: None,
             session_id: String::new(),
             cwd: String::new(),
             items,

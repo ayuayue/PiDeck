@@ -22,6 +22,7 @@ mod paths;
 mod settings;
 mod store;
 mod terminal;
+mod todo;
 mod updater;
 mod watch;
 mod workspace;

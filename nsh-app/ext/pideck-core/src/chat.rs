@@ -2045,7 +2045,15 @@ fn normalize_event(msg: &Value) -> Option<Value> {
         })),
         "extension_ui_request" => {
             let method = msg.get("method").and_then(Value::as_str).unwrap_or_default();
-            if method == "notify" {
+            if method == "setWidget" && msg["widgetKey"] == crate::todo::KEY {
+                let items = serde_json::from_str(msg["widgetLines"][0].as_str()?).ok()?;
+                crate::todo::rows(&items).map(|todos| json!({"kind":"todo_widget", "todos":todos}))
+            } else if method == "setWidget" && msg["widgetKey"] == "nsh.plan.v1" {
+                let enabled = match msg["widgetLines"][0].as_str()? { "on" => true, "off" => false, _ => return None };
+                Some(json!({"kind":"planning", "enabled":enabled}))
+            } else if method == "input" && msg["title"] == "nsh.dialog.v1" {
+                crate::todo::dialog(msg).map(|request| json!({"kind":"task_dialog", "request":request}))
+            } else if method == "notify" {
                 let level = msg.get("notifyType").and_then(Value::as_str).unwrap_or("info");
                 Some(json!({
                     "kind": "notice",
@@ -2866,6 +2874,9 @@ struct SharedState {
     retry: Option<Value>,
     updated_at: f64,
     live_turn: LiveTurn,
+    todos: Option<Value>,
+    planning: bool,
+    dialogs: VecDeque<Value>,
     stats: LiveStats,
 }
 
@@ -2886,12 +2897,27 @@ impl SharedState {
             retry: None,
             updated_at: now_ms(),
             live_turn: LiveTurn::new(),
+            todos: None,
+            planning: false,
+            dialogs: VecDeque::new(),
             stats: LiveStats::default(),
         }
     }
 
-    fn push(&mut self, event: Value) {
+    fn push(&mut self, mut event: Value) {
         match event.get("kind").and_then(Value::as_str) {
+            Some("planning") => {
+                if event["enabled"] == self.planning { return; }
+                self.planning = event["enabled"] == true;
+            }
+            Some("task_dialog") => {
+                self.dialogs.push_back(event["request"].take());
+            }
+            Some("todo_widget") => {
+                if self.todos.as_ref() == Some(&event["todos"]) { return; }
+                // 事件只留变更标记，轮询批次最多返回一次最新清单。
+                self.todos = event.as_object_mut().and_then(|obj| obj.remove("todos"));
+            }
             Some("user_message") => {
                 self.has_user_activity = true;
             }
@@ -2906,6 +2932,7 @@ impl SharedState {
                 }
             }
             Some("settled") => {
+                self.dialogs.clear();
                 self.streaming = false;
                 self.status = "ready".to_owned();
                 self.retry = None;
@@ -2924,6 +2951,9 @@ impl SharedState {
             | Some("tool_start")
             | Some("tool_update")
             | Some("tool_end") => {
+                if event["kind"] == "tool_end" {
+                    self.dialogs.retain(|request| request["call"] != event["toolCallId"]);
+                }
                 self.retry = None;
             }
             Some("assistant_end") => {
@@ -2961,6 +2991,15 @@ impl SharedState {
         self.updated_at = now_ms();
     }
 
+    fn finish_local_prompt(&mut self) {
+        self.streaming = false;
+        self.live_turn.clear();
+        self.stats.turns = self.stats.turns.saturating_sub(1);
+        self.stats.turn_started_at = None;
+        self.stats.first_token_at = None;
+        if self.status == "streaming" { self.status = "ready".to_owned(); }
+    }
+
     fn events_since(&self, since: u64) -> (bool, Vec<&Value>) {
         let first_cursor = self.cursor.saturating_sub(self.events.len() as u64);
         let offset = since.saturating_sub(first_cursor).min(self.events.len() as u64) as usize;
@@ -2968,6 +3007,10 @@ impl SharedState {
     }
 
     fn to_json(&self) -> Value {
+        self.state_json(true)
+    }
+
+    fn state_json(&self, include_todos: bool) -> Value {
         json!({
             "status": self.status,
             "streaming": self.streaming,
@@ -2978,6 +3021,9 @@ impl SharedState {
             "thinkingLevel": self.thinking_level,
             "retry": self.retry,
             "updatedAt": self.updated_at,
+            "todos": self.todos.as_ref().filter(|_| include_todos),
+            "planning": self.planning,
+            "dialog": self.dialogs.front().filter(|_| self.streaming),
             "stats": self.stats.to_json(),
         })
     }
@@ -3140,6 +3186,7 @@ fn spawn_engine(
     cwd: &str,
     session_file: Option<&str>,
     settings: &crate::settings::SettingsFile,
+    state_dir: &Path,
 ) -> Result<Engine, String> {
     let cwd_path = Path::new(cwd);
     if !cwd_path.is_dir() {
@@ -3160,6 +3207,10 @@ fn spawn_engine(
         &["--mode", "rpc", "--no-themes", "--offline", "--approve"],
         false,
     );
+    let extension = crate::todo::materialize(state_dir)
+        .map_err(|e| format!("无法准备 NSH 会话工具：{e}"))?;
+    let path = extension.to_string_lossy();
+    cmd.arg("-e").arg(if cli.wsl { windows_path_to_wsl(&path) } else { path.into_owned() });
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -3575,10 +3626,12 @@ fn prune_excess(exclude: u64) -> Vec<Arc<Engine>> {
 /// 其他会话的 pi 进程继续在后台运行，不会被关闭。
 #[cfg(test)]
 pub fn open(body: &Value) -> Result<Value, String> {
-    open_with_settings(body, &crate::settings::SettingsFile::default())
+    open_with_settings(body, &crate::settings::SettingsFile::default(), &crate::paths::nsh_state_dir())
 }
 
-pub fn open_with_settings(body: &Value, settings: &crate::settings::SettingsFile) -> Result<Value, String> {
+pub fn open_with_settings(
+    body: &Value, settings: &crate::settings::SettingsFile, state_dir: &Path,
+) -> Result<Value, String> {
     ensure_reaper_started();
     let cwd = body.get("cwd").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -3617,7 +3670,7 @@ pub fn open_with_settings(body: &Value, settings: &crate::settings::SettingsFile
         }));
     }
 
-    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings)?;
+    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir)?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
         (shared.cursor, shared.to_json())
@@ -3695,7 +3748,7 @@ pub fn poll(body: &Value) -> Result<Value, String> {
         "cursor": shared.cursor,
         "events": events_filtered,
         "skipped": skipped,
-        "state": shared.to_json(),
+        "state": shared.state_json(skipped || events_filtered.iter().any(|ev| ev["kind"] == "todo_widget")),
         "models": engine.models,
         "commands": engine.commands,
     }))
@@ -3827,18 +3880,23 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.stats.on_user_send();
         shared.updated_at = now_ms();
     }
-    match engine.request(prompt, Duration::from_secs(30)) {
-        Ok(data) => Ok(json!({ "ok": true, "disposition": data.get("disposition").cloned().unwrap_or(Value::Null) })),
-        Err(err) => {
-            let mut shared = engine.shared.lock().unwrap();
-            shared.streaming = false;
-            shared.live_turn.clear();
-            if shared.status == "streaming" {
-                shared.status = "ready".to_owned();
-            }
-            Err(err)
-        }
+    let response = engine.request(prompt, Duration::from_secs(30));
+    // /todo 等扩展命令就地处理，不会收到 agent_settled。
+    if response.as_ref().map_or(true, |data| data["disposition"] == "handled") {
+        engine.shared.lock().unwrap().finish_local_prompt();
     }
+    response.map(|data| json!({ "ok": true, "disposition": data["disposition"] }))
+}
+
+pub fn answer(body: &Value) -> Result<Value, String> {
+    runtime_id_from(body).ok_or("未指定提问所属运行时")?;
+    let engine = resolve_target(body)?.ok_or("运行时已关闭")?;
+    let mut shared = engine.shared.lock().unwrap();
+    let request = shared.dialogs.front().filter(|_| shared.streaming).ok_or("提问已结束")?;
+    let reply = crate::todo::response(request, body)?;
+    engine.write_command(&reply)?;
+    shared.dialogs.pop_front();
+    Ok(json!({"ok":true}))
 }
 
 pub fn abort(body: &Value) -> Result<Value, String> {
@@ -4068,6 +4126,52 @@ mod tests {
     use super::*;
 
     use std::fs;
+
+    #[test]
+    fn task_dialog_survives_reattach_but_not_cancellation_or_settlement() {
+        let mut state = SharedState::new();
+        state.streaming = true;
+        state.push(normalize_event(&json!({"type":"extension_ui_request", "method":"setWidget",
+            "widgetKey":"nsh.plan.v1", "widgetLines":["on"]})).unwrap());
+        for id in ["a", "b"] {
+            let data = json!({"call":id, "kind":"plan", "title":"发布前检查", "steps":["检查"]});
+            state.push(normalize_event(&json!({"type":"extension_ui_request", "method":"input",
+                "id":id, "title":"nsh.dialog.v1", "placeholder":data.to_string()})).unwrap());
+        }
+        assert_eq!(state.to_json()["dialog"]["id"], "a");
+        state.push(json!({"kind":"tool_end", "toolCallId":"a"}));
+        assert_eq!(state.to_json()["dialog"]["id"], "b");
+        state.push(json!({"kind":"settled"}));
+        assert!(state.dialogs.is_empty());
+        assert_eq!(state.to_json()["planning"], true);
+        assert!(answer(&json!({"id":"a"})).is_err());
+    }
+
+    #[test]
+    fn todo_widget_survives_reattach_and_handled_commands_do_not_leave_a_turn() {
+        let mut state = SharedState::new();
+        let mut widget = json!({"type":"extension_ui_request", "method":"setWidget", "widgetKey":crate::todo::KEY});
+        widget["widgetLines"] = json!([json!([{"id":7, "text":"多行\n文本", "status":"running"}]).to_string()]);
+        state.push(normalize_event(&widget).unwrap());
+        assert_eq!(state.to_json()["todos"][0], json!({"id":"7","text":"多行\n文本","status":"running"}));
+        assert!(state.state_json(false)["todos"].is_null());
+        assert_eq!(state.events_since(0).1[0], &json!({"kind":"todo_widget"}));
+        widget["widgetLines"] = json!(["bad"]);
+        assert!(normalize_event(&widget).is_none());
+        widget["widgetLines"] = json!(["[]"]);
+        state.push(normalize_event(&widget).unwrap());
+        assert_eq!(state.to_json()["todos"], json!([]));
+        widget["widgetKey"] = json!("other");
+        assert!(normalize_event(&widget).is_none());
+        state.streaming = true;
+        state.status = "streaming".into();
+        state.stats.on_user_send();
+        state.live_turn.begin_user("/todo clear", 0);
+        state.finish_local_prompt();
+        assert!(!state.streaming && state.live_turn.snapshot().is_empty());
+        assert_eq!(state.status, "ready");
+        assert_eq!(state.stats.turns, 0);
+    }
 
     #[test]
     fn event_budget_keeps_a_contiguous_suffix_and_always_delivers_latest() {

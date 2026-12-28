@@ -69,6 +69,9 @@ import {
   type GitStatus,
   type HistoryItem,
   type HistoryResponse,
+  type TaskDialog,
+  type TaskAnswer,
+  type TodoItem,
   type HistoryTurn,
   type IndexStatus,
   type LocalImageData,
@@ -342,6 +345,7 @@ export interface Workbench {
   goHome: () => void;
 
   timeline: Signal<UiMessage[]>;
+  todos: Signal<TodoItem[] | null>;
   historyStatus: Signal<"idle" | "loading" | "ready" | "error">;
   historyError: Signal<string>;
   historyHasMore: Signal<boolean>;
@@ -372,6 +376,9 @@ export interface Workbench {
     retry: Signal<ChatRetryState | null>;
     sessionFile: Signal<string | null>;
     sessionId: Signal<string | null>;
+    dialog: Signal<TaskDialog | null>;
+    answering: Signal<boolean>;
+    planning: Signal<boolean>;
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
     lastSend: Signal<{ seq: number; key: string } | null>;
@@ -386,6 +393,7 @@ export interface Workbench {
   send: (recalled?: string) => Promise<void>;
   warmupEngine: () => void;
   stop: () => Promise<void>;
+  answerDialog: (id: string, answer: TaskAnswer) => Promise<void>;
   respondPermission: (optionId: string) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
@@ -844,6 +852,7 @@ export function createWorkbench(
   const catalogSyncing = signal(false);
   const catalogSyncedAt = signal(0);
   const timeline = signal<UiMessage[]>([]);
+  const todos = signal<TodoItem[] | null>(null);
   const historyStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
   const historyError = signal("");
   const historyHasMore = signal(false);
@@ -886,6 +895,9 @@ export function createWorkbench(
     retry: signal<ChatRetryState | null>(null),
     sessionFile: signal<string | null>(null),
     sessionId: signal<string | null>(null),
+    dialog: signal<TaskDialog | null>(null),
+    answering: signal(false),
+    planning: signal(false),
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
     lastSend: signal<{ seq: number; key: string } | null>(null),
@@ -1512,6 +1524,7 @@ export function createWorkbench(
   function resetHistory() {
     historySeq++;
     timeline.set([]);
+    todos.set(null);
     historyStart.set(0);
     historyHasMore.set(false);
     historyLoadingMore.set(false);
@@ -1521,6 +1534,7 @@ export function createWorkbench(
   }
 
   function applyHistory(res: HistoryResponse) {
+    todos.set(res.todos ?? null);
     const prev = timeline();
     const prevKeys = new Map<string, string>();
     for (const row of prev) {
@@ -3525,7 +3539,13 @@ export function createWorkbench(
     }
   }
 
+  // 旧轮询可能在回答成功后返回，不能重新展示已答的卡片。
+  let answeredId = "";
   function applyChatState(state: ChatState) {
+    chat.planning.set(!!state.planning);
+    const dialog = state.streaming && state.dialog?.id !== answeredId ? state.dialog ?? null : null;
+    if (chat.dialog()?.id !== dialog?.id) chat.dialog.set(dialog);
+    if (state.todos != null) todos.set(state.todos);
     if (state.status) chat.status.set(state.status);
     chat.streaming.set(!!state.streaming);
     chat.error.set(state.error ?? "");
@@ -3735,6 +3755,10 @@ export function createWorkbench(
     reattachedStreaming = false;
     reattachedLive = false;
     newSessionCompleted.set(false);
+    answeredId = "";
+    chat.dialog.set(null);
+    chat.answering.set(false);
+    chat.planning.set(false);
     chat.engineId.set(null);
     chat.runtimeId.set(null);
     chat.cursor.set(0);
@@ -4293,6 +4317,7 @@ export function createWorkbench(
     chat.retry.set(null);
     chat.permission.set(null);
     chat.permissionSending.set(false);
+    chat.dialog.set(null);
     const list = timeline();
     const cleaned = list.slice();
     // 文字流结束不代表工具已返回；到整轮结算仍未收到结果的调用不能一直显示运行中。
@@ -5783,6 +5808,15 @@ export function createWorkbench(
             ? await api.chatSend(text, undefined, targetRuntime)
             : await api.chatSend(text);
         if (!result.ok) throw new Error("消息未发送");
+        if (result.disposition === "handled") {
+          if (seq === openSeq && pendingSend === attempt) {
+            clearPendingBubble();
+            chat.sending.set(false);
+            await pollOnce();
+            if (seq === openSeq && !queuePaused() && queued().length) void resumeQueue();
+          }
+          return;
+        }
         if (turn && seq === openSeq && pendingSend === attempt) {
           // ACP 成功写入后已产生 agent_start / assistant_start，不会再回送 user_message。
           acpTurn = turn;
@@ -6059,6 +6093,25 @@ export function createWorkbench(
       if (seq !== openSeq) return;
       chat.stopping.set(false);
       showToast(errorMessage(e), "danger");
+    }
+  }
+
+  async function answerDialog(id: string, answer: TaskAnswer) {
+    const runtime = chat.runtimeId();
+    if (runtime === null || chat.dialog()?.id !== id || chat.answering()) return;
+    const seq = openSeq;
+    chat.answering.set(true);
+    try {
+      if (answer === null) blockQueue();
+      await api.chatAnswer(runtime, id, answer);
+      if (seq !== openSeq) return;
+      answeredId = id;
+      if (chat.dialog()?.id === id) chat.dialog.set(null);
+      void pollOnce();
+    } catch (e) {
+      if (seq === openSeq) showToast(errorMessage(e), "danger");
+    } finally {
+      if (seq === openSeq) chat.answering.set(false);
     }
   }
 
@@ -6605,6 +6658,7 @@ export function createWorkbench(
     startNewSession,
     goHome,
     timeline,
+    todos,
     historyStatus,
     historyError,
     historyHasMore,
@@ -6628,6 +6682,7 @@ export function createWorkbench(
     send,
     warmupEngine,
     stop,
+    answerDialog,
     respondPermission,
     setModel,
     setThinking,

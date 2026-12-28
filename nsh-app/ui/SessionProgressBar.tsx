@@ -4,6 +4,7 @@ import { Icon } from "./icon";
 import { deriveSessionProgress, progressEvents, type ProgressStatus } from "./sessionProgress";
 import { GAP, CONTROL, LAYOUT, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { tip } from "./widgets";
+import type { TodoItem } from "./api";
 import type { UiMessage } from "./workbench";
 
 const labels = {
@@ -18,6 +19,7 @@ const labels = {
 export function SessionProgressBar(props: {
   p: Palette;
   messages: () => UiMessage[];
+  todos: () => TodoItem[] | null;
   contextKey: () => string;
 }) {
   const p = props.p;
@@ -28,7 +30,7 @@ export function SessionProgressBar(props: {
   const events = computed(() => progressEvents(props.messages()), {
     equals: (a, b) => a.length === b.length && a.every((event, i) => event === b[i]),
   });
-  const progress = computed(() => deriveSessionProgress(events()));
+  const progress = computed(() => deriveSessionProgress(events(), props.todos()));
   const rows = computed(() => [
     ...progress().todos.map((item) => ({ ...item, agent: false })),
     ...progress().agents.map((item) => ({ ...item, agent: true })),

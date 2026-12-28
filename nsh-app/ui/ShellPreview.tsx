@@ -190,6 +190,11 @@ const sessionContent: Record<string, string> = {
 const historyByFile: Record<string, HistoryResponse> = {
   "C:\\sessions\\s1.jsonl": {
     sessionId: "s1",
+    todos: [
+      { id: "1", status: "completed", text: "补齐会话时间线" },
+      { id: "2", status: "running", text: "接入文件抽屉" },
+      { id: "3", status: "pending", text: "验证命令面板快捷键" },
+    ],
     cwd: "C:\\work\\alpha",
     total: 4,
     start: 0,
@@ -253,7 +258,7 @@ const historyByFile: Record<string, HistoryResponse> = {
           {
             type: "tool", id: "t4", name: "todo", done: true,
             args: { action: "list" },
-            result: "Todo plan #1: 1 completed, 1 in progress, 1 pending (3 items)\n[completed] #1: 补齐会话时间线\n[in_progress] #2: 接入文件抽屉\n[pending] #3: 验证命令面板快捷键",
+            result: "Todo plan #1: 1 completed, 0 in progress, 0 pending (1 items)\n[completed] #1: 补齐会话时间线",
           },
           {
             type: "tool", id: "t5", name: "Agent", done: true,
@@ -492,6 +497,8 @@ function fixtureModelConfig(): ModelConfigResponse {
 }
 
 const commands: ChatCommandInfo[] = [
+  { name: "plan", description: "进入只读规划模式 · off 退出", source: "extension" },
+  { name: "todo", description: "查看待办 · clear 清空 · restore 恢复", source: "extension" },
   { name: "ctx-wrapup", description: "由上下文扩展执行手动压缩", source: "extension" },
   { name: "review", description: "审查当前改动", source: "prompt" },
   { name: "git-commit", description: "生成提交信息", source: "skill" },
@@ -2052,6 +2059,9 @@ const api: PideckApi = {
       error: null,
       sessionFile: file,
       sessionId: sessionFile ? `live-${sessionFile}` : `live-new-${engineId}`,
+      planning: false,
+      dialog: null,
+      todos: sessionFile ? historyByFile[sessionFile]?.todos : undefined,
       retry: null,
       updatedAt: Date.now(),
     };
@@ -2117,6 +2127,28 @@ const api: PideckApi = {
     };
   },
   chatSend: async (message) => {
+    if (message === "/plan" || message === "/plan on" || message === "/plan off") {
+      liveState = { ...liveState, planning: message !== "/plan off" };
+      return { ok: true, disposition: "handled" };
+    }
+    if (message === "预览提问" || message === "预览计划") {
+      const id = "question-" + chatEvents.length;
+      const plan = message === "预览计划";
+      liveState = { ...liveState, planning: plan || liveState.planning, status: "streaming", streaming: true,
+        dialog: plan ? { id, kind: "plan", title: "整理工作台的会话入口", steps: ["核对现有导航入口", "合并重复操作并保留快捷键", "复验宽窄窗口与深色主题"] }
+          : { id, kind: "ask", questions: [
+            { question: "优先调整哪个区域？", options: ["侧边栏", "会话区", "输入框"], multiple: false },
+            { question: "需要保留哪些操作？", options: ["快捷键", "右键菜单"], multiple: true },
+          ] },
+      };
+      chatEvents.push({ kind: "user_message", id, text: message });
+      return { ok: true };
+    }
+    if (message === "/todo clear") {
+      liveState = { ...liveState, todos: [] };
+      chatEvents.push({ kind: "notice", text: "已清空当前待办计划。" });
+      return { ok: true, disposition: "handled" };
+    }
     if (message.includes("需要审批")) {
       chatEvents = [
         { kind: "user_message", id: "u-live", text: message },
@@ -2257,6 +2289,18 @@ const api: PideckApi = {
       { kind: "settled", aborted: true },
     ];
     liveState = { ...liveState, status: "ready", streaming: false, updatedAt: Date.now() };
+    return { ok: true };
+  },
+  chatAnswer: async (_runtime, id, answer) => {
+    const dialog = liveState.dialog;
+    if (!dialog || dialog.id !== id) throw new Error("提问已过期");
+    if (dialog.kind === "plan" && answer === true) {
+      liveState.planning = false;
+      liveState.todos = dialog.steps.map((text, i) => ({ id: String(i + 1), text, status: "pending" }));
+    }
+    liveState = { ...liveState, dialog: null, streaming: false, status: "ready" };
+    chatEvents.push({ kind: "notice", text: answer === null ? "已取消确认" : answer === true ? "计划已确认" : answer.flat().join("、") },
+      { kind: "settled", aborted: false });
     return { ok: true };
   },
   chatPermission: async (id, optionId) => {

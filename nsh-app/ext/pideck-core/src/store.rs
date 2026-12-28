@@ -1740,7 +1740,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 );
                 let _ = acp::close();
                 set_chat_backend("pi");
-                let res = chat::open_with_settings(&request, &loaded)?;
+                let res = chat::open_with_settings(&request, &loaded, state_dir)?;
                 catalog::merge_from_open(state_dir, &res);
                 Ok(res.to_string())
             }
@@ -1791,6 +1791,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::abort(&payload)?.to_string())
             }
         }
+        "chat.answer" => Ok(chat::answer(&payload)?.to_string()),
         "chat.permission" => Ok(acp::respond_permission(&payload)?.to_string()),
         "chat.compact" => {
             if current_chat_backend() == "acp" {
@@ -2206,7 +2207,15 @@ mod tests {
     fn settings_get_imports_legacy_acp_once_without_touching_the_source() {
         let root = fixture();
         let state = state_for(&root);
+        let overlay = root.join("builtin-extensions");
+        fs::create_dir(&overlay).unwrap();
+        let legacy = overlay.join("pi-deck-todo.ts");
+        fs::write(&legacy, "legacy todo").unwrap();
         let source = json!({
+            "piRpcNoExtensions": true,
+            "removedBuiltInExtensions": ["pi-deck-plan-mode.ts", "pi-deck-goal-mode.ts"],
+            "disabledExtensions": [{"scope":"user", "source":"pi-deck-ask-question.ts"}],
+            "extensions": [legacy],
             "acpEnabled": false,
             "acpTools": [
                 {"id":"buddy", "name":"我的助手", "command":"npx", "args":["-y", "@tencent-ai/codebuddy-code@2", "--acp"], "env":{"LANG":"zh_CN"}},
@@ -2223,6 +2232,10 @@ mod tests {
         let view = get();
         assert_eq!(view["settings"]["acpEnabled"], false);
         assert_ne!(view["settings"]["theme"], "dark");
+        let saved: Value = serde_json::from_slice(&fs::read(settings::state_file(&state)).unwrap()).unwrap();
+        for key in ["piRpcNoExtensions", "removedBuiltInExtensions", "disabledExtensions", "extensions"] {
+            assert!(saved.get(key).is_none(), "unexpected Electron setting: {key}");
+        }
         let tools = view["acp"]["tools"].as_array().unwrap();
         assert_eq!(tools.len(), 3);
         assert_eq!(tools[0]["id"], "buddy");
@@ -2238,6 +2251,9 @@ mod tests {
         settings::remove_tool(&state, "buddy").unwrap();
         assert_eq!(get()["settings"]["acpToolCount"], 2);
         assert_eq!(fs::read_to_string(root.join("settings.json")).unwrap(), source);
+        assert_eq!(fs::read_to_string(legacy).unwrap(), "legacy todo");
+        assert!(!state.join("builtin-extensions").exists());
+        assert!(!state.join("built-in-extensions").exists());
         fs::remove_dir_all(root).unwrap();
     }
 

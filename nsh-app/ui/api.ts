@@ -276,7 +276,15 @@ export interface SessionStats {
   sessionTps?: number | null;
 }
 
+export interface TodoItem {
+  id: string;
+  text: string;
+  status: "pending" | "running" | "completed";
+}
+
 export interface HistoryResponse {
+  /** 未提供时按工具记录推算；空数组表示计划已清空。 */
+  todos?: TodoItem[];
   /** 首屏之前的用户发言索引，不包含工具结果或原图。 */
   earlierTurns?: HistoryTurn[];
   sessionId: string;
@@ -451,7 +459,16 @@ export interface ChatRetryState {
   inFlight?: boolean;
 }
 
+export type TaskDialog = { id: string } & (
+  | { kind: "ask"; questions: { question: string; options: string[]; multiple: boolean }[] }
+  | { kind: "plan"; title: string; steps: string[] }
+);
+export type TaskAnswer = string[][] | true | null;
+
 export interface ChatState {
+  dialog?: TaskDialog | null;
+  planning?: boolean;
+  todos?: TodoItem[] | null;
   status: string;
   streaming: boolean;
   error?: string | null;
@@ -941,6 +958,7 @@ export interface PideckApi {
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(runtimeId?: number): Promise<{ ok: boolean }>;
+  chatAnswer(runtimeId: number, id: string, answer: TaskAnswer): Promise<{ ok: boolean }>;
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
   chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
   chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
@@ -1097,6 +1115,7 @@ export const coreApi: PideckApi = {
     ...(runtimeId !== undefined ? { runtimeId } : {}),
   }),
   chatAbort: (runtimeId) => request<{ ok: boolean }>("chat.abort", runtimeId !== undefined ? { runtimeId } : {}),
+  chatAnswer: (runtimeId, id, answer) => request<{ ok: boolean }>("chat.answer", { runtimeId, id, answer }),
   chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
   chatSetModel: (provider, modelId) =>
     request<{ ok: boolean; state: ChatState }>("chat.set_model", { provider, modelId }),

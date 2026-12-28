@@ -92,8 +92,8 @@ export function progressEvents(messages: readonly UiMessage[]) {
   return events;
 }
 
-export function deriveSessionProgress(events: readonly (ToolBlock | string)[]) {
-  let todos: ProgressItem[] = [];
+export function deriveSessionProgress(events: readonly (ToolBlock | string)[], snapshot?: ProgressItem[] | null) {
+  let todos: ProgressItem[] = snapshot ?? [];
   const agents: ProgressItem[] = [];
   const runs = new Map<string, ProgressItem>();
   for (const tool of events) {
@@ -105,7 +105,7 @@ export function deriveSessionProgress(events: readonly (ToolBlock | string)[]) {
       continue;
     }
     if (TODO_TOOL.test(tool.name)) {
-      todos = updateTodos(todos, tool);
+      if (snapshot == null) todos = updateTodos(todos, tool);
       continue;
     }
     const args = parseArgsObject(tool.args) ?? {};

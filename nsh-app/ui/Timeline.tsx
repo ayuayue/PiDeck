@@ -4,6 +4,7 @@ import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import { matchQuickReplies } from "./quickReplies";
 import { quickReplyRules } from "./quickReplyRules";
+import { TaskPanel } from "./TaskPanel";
 import { SessionProgressBar } from "./SessionProgressBar";
 import {
   extractMarkdownImages,
@@ -3239,6 +3240,7 @@ export function Timeline(props: {
   );
 
   const showLiveBar = computed(() => {
+    if (wb.chat.dialog()) return false;
     const activity = liveActivity();
     if (!activity) return false;
     if (props.activeMatchId?.()) return false;
@@ -3249,6 +3251,7 @@ export function Timeline(props: {
   });
 
   const showPendingThinking = computed(() => {
+    if (wb.chat.dialog()) return false;
     const retry = wb.chat.retry();
     if (!retry && !wb.chat.sending() && !wb.chat.streaming()) return false;
     const list = entries();
@@ -3806,7 +3809,10 @@ export function Timeline(props: {
         )}
       </If>
 
-      <SessionProgressBar p={p} messages={wb.timeline} contextKey={contextKey} />
+      <If when={!wb.chat.dialog()}>
+        {() => <SessionProgressBar p={p} messages={wb.timeline} todos={wb.todos} contextKey={contextKey} />}
+      </If>
+      <TaskPanel wb={wb} p={p} />
 
       <TurnFileDiffDialog
         wb={wb}
