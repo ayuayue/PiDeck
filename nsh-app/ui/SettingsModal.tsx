@@ -322,6 +322,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const acpTab = signal<"tools" | "presets">("tools");
   const busy = signal("");
   const notice = signal<{ text: string; tone: "success" | "danger" | "info" } | null>(null);
+  const restartConfirm = signal(false);
 
   const editId = signal("");
   const editName = signal("");
@@ -748,6 +749,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const noticeBg = () => (notice()?.tone === "danger" ? p.dangerBg : notice()?.tone === "info" ? "rgba(29,78,216,0.08)" : p.successBg);
 
   return (
+    <>
     <Dialog
       open
       animation="fade"
@@ -2399,7 +2401,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       : "重启并安装（模拟）"}
                                     icon={PackageCheck}
                                     disabled={upBusy() !== ""}
-                                    onPress={() => void wb.installUpdate()}
+                                    onPress={() => {
+                                      if (isNativeUpdater() && wb.runningSessionCount() > 0) {
+                                        restartConfirm.set(true);
+                                        return;
+                                      }
+                                      void wb.installUpdate();
+                                    }}
                                     accessibilityLabel={isNativeUpdater() ? "立即重启并应用更新" : "重启并安装模拟更新"}
                                   />
                                   <If when={isNativeUpdater() && upRelease()?.kind === "shell"}>
@@ -2584,5 +2592,49 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         </View>
       </View>
     </Dialog>
+    <If when={restartConfirm()}>
+      <Dialog
+        open
+        animation="fade"
+        accessibilityLabel="确认重启并停止会话"
+        style={{
+          width: 420,
+          maxWidth: "92%",
+          borderRadius: 12,
+          backgroundColor: p.paper,
+          borderWidth: 1,
+          borderColor: p.hairline,
+          padding: 16,
+          gap: 12,
+        }}
+        onCancel={() => restartConfirm.set(false)}
+        onOpenChange={({ open }) => {
+          if (!open) restartConfirm.set(false);
+        }}
+      >
+        <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: 650, color: p.inkStrong }}>
+          {`有 ${wb.runningSessionCount()} 个会话正在运行`}
+        </Text>
+        <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
+          重启会停止这些会话。未完成的回复不会继续，已写入的内容会保留。
+        </Text>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <Btn p={p} tone="ghost" small label="取消" onPress={() => restartConfirm.set(false)} accessibilityLabel="取消重启" />
+          <Btn
+            p={p}
+            tone="primary"
+            small
+            label="停止并重启"
+            disabled={upBusy() !== ""}
+            onPress={() => {
+              restartConfirm.set(false);
+              void wb.installUpdate();
+            }}
+            accessibilityLabel="确认停止会话并重启"
+          />
+        </View>
+      </Dialog>
+    </If>
+    </>
   );
 }

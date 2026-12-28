@@ -13,6 +13,7 @@ let storedCustomFeedUrl = "";
 const scenario = signal<"package" | "shell">("package");
 const lastCheckedUrl = signal("");
 const restartPackageCount = signal(0);
+const runningSessions = signal(0);
 const installRestartCount = signal(0);
 const installOnQuitCount = signal(0);
 
@@ -34,7 +35,16 @@ const mockApi: PideckApi = {
   projects: async () => ({ schemaVersion: 1, revision: 1, sessionTotal: 0, projects: [], groups: [], pinnedSessions: [] }),
   sessions: async () => ({ sessions: [], total: 0 }),
   sessionsByIds: async () => ({ sessions: [], total: 0 }),
-  chatRuntimes: async () => ({ runtimes: [] }),
+  chatRuntimes: async () => ({
+    runtimes: Array.from({ length: runningSessions() }, (_, index) => ({
+      runtimeId: index + 1,
+      backend: "pi",
+      projectId: "p1",
+      status: "ready",
+      streaming: true,
+      sessionId: `running-${index + 1}`,
+    })),
+  }),
   detectEditors: async () => ({ editors: [] }),
   modelCatalog: async () => ({ models: [], thinkingLevels: [], syncedAt: 0 }),
   indexStatus: async () => ({
@@ -156,6 +166,19 @@ function NativeUpdaterPreview() {
         {() => <SettingsModal wb={wb} p={LIGHT} scheme="light" />}
       </If>
       <View
+        role="button"
+        focusable
+        accessible
+        accessibilityLabel="打开设置"
+        onPress={() => {
+          wb.settingsCategory.set("update");
+          wb.settingsOpen.set(true);
+        }}
+        style={{ position: "absolute", left: 12, top: 8, zIndex: 10000, padding: 6, backgroundColor: LIGHT.paper }}
+      >
+        <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>打开设置</Text>
+      </View>
+      <View
         style={{
           position: "absolute",
           left: 12,
@@ -187,6 +210,22 @@ function NativeUpdaterPreview() {
           style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 5, backgroundColor: LIGHT.ash }}
         >
           <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>外壳场景</Text>
+        </View>
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel="模拟两个运行中的会话"
+          onPress={() => {
+            runningSessions.set(2);
+            wb.runtimes.set([
+              { runtimeId: 1, backend: "pi", projectId: "p1", status: "ready", streaming: true, sessionId: "running-1" },
+              { runtimeId: 2, backend: "pi", projectId: "p1", status: "ready", streaming: true, sessionId: "running-2" },
+            ]);
+          }}
+          style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 5, backgroundColor: LIGHT.ash }}
+        >
+          <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>运行中会话</Text>
         </View>
         <Text style={{ fontSize: 11, color: LIGHT.graphite }}>
           {`url=${lastCheckedUrl()} pkgRestart=${restartPackageCount()} shellRestart=${installRestartCount()} shellQuit=${installOnQuitCount()}`}

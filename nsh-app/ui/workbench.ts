@@ -520,6 +520,8 @@ export interface Workbench {
   downloadUpdate: () => Promise<void>;
   cancelUpdateDownload: () => Promise<void>;
   installUpdate: () => Promise<void>;
+  /** 运行中的会话数；重启更新会停掉它们。 */
+  runningSessionCount: () => number;
   installUpdateOnQuit: () => Promise<void>;
   resetUpdate: () => Promise<void>;
   updateUpdaterPrefs: (patch: {
@@ -1312,6 +1314,18 @@ export function createWorkbench(
     } finally {
       if (updater.busy() === "download") updater.busy.set("");
     }
+  }
+
+  function runningSessionCount(): number {
+    const ids = new Set<string>();
+    for (const rt of runtimes()) {
+      if (rt.streaming) ids.add(rt.sessionId || `runtime:${rt.runtimeId}`);
+    }
+    if (chat.streaming() || chat.sending() || chat.stopping() || chat.permission() !== null) {
+      const selected = view() === "session" ? selectedSessionId() : "";
+      ids.add(selected || "current");
+    }
+    return ids.size;
   }
 
   async function installUpdate() {
@@ -6543,6 +6557,7 @@ export function createWorkbench(
     downloadUpdate,
     cancelUpdateDownload,
     installUpdate,
+    runningSessionCount,
     installUpdateOnQuit,
     resetUpdate,
     updateUpdaterPrefs,

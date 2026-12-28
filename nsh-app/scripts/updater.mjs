@@ -78,6 +78,12 @@ function readConfig(appDir = APP_DIR) {
   return JSON.parse(readFileSync(join(appDir, "nsh.json"), "utf8"));
 }
 
+/** 包文件名会写进更新清单 URL；NSH 拒绝含空格的 URI。 */
+export function packageFileName(config, version, build) {
+  const appName = String(config.name || "PiDeck").trim().replace(/\s+/g, "-");
+  return `${appName}-${version}-b${build}.nshpkg`;
+}
+
 function writeConfig(config) {
   writeFileSync(NSH_JSON_PATH, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 }
@@ -492,8 +498,6 @@ export function cmdPublishHot(opts, appDir = APP_DIR) {
   const state = readFeedState(opts.feedDir);
   const version = opts.version || String(config.version || "0.1.0");
   const build = opts.build || Math.max(Number(config.build || 1), state.lastBuild) + 1;
-  const appName = String(config.name || "PiDeck").trim();
-
   const outDir = opts.outDir || join(opts.feedDir, "current");
   const historyPkgsDir = join(opts.feedDir, "history", "packages");
   const tmpDir = join(opts.feedDir, ".tmp");
@@ -501,7 +505,7 @@ export function cmdPublishHot(opts, appDir = APP_DIR) {
   mkdirSync(outDir, { recursive: true });
   mkdirSync(historyPkgsDir, { recursive: true });
 
-  const pkgFileName = `${appName}-${version}-b${build}.nshpkg`;
+  const pkgFileName = packageFileName(config, version, build);
   const pkgOutPath = join(outDir, pkgFileName);
   const pkgHistoryPath = join(historyPkgsDir, pkgFileName);
 
@@ -581,8 +585,6 @@ function cmdPublishShell(opts) {
   const state = readFeedState(opts.feedDir);
   const version = opts.version || String(config.version || "0.1.0");
   const build = opts.build || Math.max(Number(config.build || 1), state.lastBuild) + 1;
-  const appName = String(config.name || "PiDeck").trim();
-
   const outDir = opts.outDir || join(opts.feedDir, "current");
   const historyShellsDir = join(opts.feedDir, "history", "shells", `v${version}-b${build}`);
   const historyPkgsDir = join(opts.feedDir, "history", "packages");
@@ -629,7 +631,7 @@ function cmdPublishShell(opts) {
   let pkgOutPath = "";
   let pkgHistoryPath = "";
   if (opts.includePackage) {
-    const pkgFileName = `${appName}-${version}-b${build}.nshpkg`;
+    const pkgFileName = packageFileName(config, version, build);
     pkgOutPath = join(outDir, pkgFileName);
     pkgHistoryPath = join(historyPkgsDir, pkgFileName);
     run(

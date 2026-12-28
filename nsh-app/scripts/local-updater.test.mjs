@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
+import { packageFileName } from "./updater.mjs";
 import { replaceFeed, watchSources } from "./local-updater.mjs";
 
 function fixture(t) {
@@ -12,6 +13,11 @@ function fixture(t) {
   for (const dir of ["ui/nested", "assets", "current"]) mkdirSync(join(root, dir), { recursive: true });
   return root;
 }
+
+test("热更包文件名不含空格，避免更新器拒绝 URI", () => {
+  assert.equal(packageFileName({ name: "PiDeck NSH" }, "0.1.0", 11), "PiDeck-NSH-0.1.0-b11.nshpkg");
+  assert.equal(packageFileName({}, "0.1.0", 1), "PiDeck-0.1.0-b1.nshpkg");
+});
 
 test("更新源切换失败会恢复旧清单，成功后使用新清单", (t) => {
   const root = fixture(t);

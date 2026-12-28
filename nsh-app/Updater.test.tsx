@@ -26,9 +26,25 @@ test("native NSH updater supports custom local feed, delta hot-update package an
   await app.waitUntil(() => app.shows("label:立即重启并应用更新"), { timeout: 4000 });
   expect(app.texts().some((t) => t.includes("增量补丁生效") && t.includes("节省 100%"))).toBe(true);
 
-  // 触发立即重启生效 → 调用 restartToPackage
+  // 无运行中会话时直接重启
   await app.press("label:立即重启并应用更新");
   await app.waitUntil(() => app.texts().some((t) => t.includes("pkgRestart=1")), { timeout: 4000 });
+
+  // 有运行中会话时先确认，取消不重启，确认后才重启
+  await app.press("label:关闭设置");
+  await app.waitUntil(() => app.shows("label:模拟两个运行中的会话"), { timeout: 4000 });
+  await app.press("label:模拟两个运行中的会话");
+  await app.press("label:打开设置");
+  await app.waitUntil(() => app.shows("label:立即重启并应用更新"), { timeout: 4000 });
+  await app.press("label:立即重启并应用更新");
+  await app.waitUntil(() => app.shows("label:确认停止会话并重启"), { timeout: 4000 });
+  expect(app.texts().some((t) => t.includes("有 2 个会话正在运行"))).toBe(true);
+  expect(app.texts().some((t) => t.includes("pkgRestart=1"))).toBe(true);
+  await app.press("label:取消重启");
+  await app.waitUntil(() => !app.shows("label:确认停止会话并重启"), { timeout: 4000 });
+  await app.press("label:立即重启并应用更新");
+  await app.press("label:确认停止会话并重启");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("pkgRestart=2")), { timeout: 4000 });
 
   // 切换为外壳更新场景（先关弹窗再切场景，验证 checkForPackage 返回 null → 自动降级 checkForUpdate）
   await app.press("label:关闭设置");
