@@ -55,8 +55,8 @@ const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title:
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
   { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
-  { id: "update", label: "软件更新", icon: CloudDownload, hint: "NSH 代码热更新、外壳增量更新与源配置", title: "软件更新", subtitle: "支持 NSH 签名代码热更新（.nshpkg 增量补丁）与外壳整包更新；开发态自动回退到本地模拟通道" },
-  { id: "about", label: "关于", icon: Info, hint: "版本与工作台信息", title: "关于", subtitle: "PiDeck NSH 重构版" },
+  { id: "update", label: "软件更新", icon: CloudDownload, hint: "检查更新与管理发布通道", title: "软件更新", subtitle: "检查 PiDeck 更新，管理发布通道和自动更新偏好" },
+  { id: "about", label: "关于", icon: Info, hint: "版本与工作台信息", title: "关于", subtitle: "版本信息、运行环境与字体许可" },
 ];
 
 const PERMISSION_OPTIONS: { value: string; label: string; short: string; hint: string }[] = [
@@ -1009,7 +1009,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             </View>
             <View style={{ minWidth: 0 }}>
               <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>设置</Text>
-              <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck · NSH 工作台</Text>
+              <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck</Text>
             </View>
           </View>
           <Tabs
@@ -2182,6 +2182,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       value={presetQuery()}
                       onChange={({ value }) => presetQuery.set(value)}
                       placeholder="筛选预设…"
+                      accessibilityLabel="筛选 ACP 预设"
                       style={{ flex: 1, minWidth: 0, height: 24, paddingHorizontal: 0, borderWidth: 0, backgroundColor: "transparent", color: p.charcoal, fontSize: 12, placeholderColor: p.mist }}
                     />
                   </View>
@@ -2771,7 +2772,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 </View>
 
                 <View>
-                  <SectionTitle p={p} title="本地存储位置" desc="NSH 版使用独立状态目录，不修改旧版 PiDeck 数据" />
+                  <SectionTitle p={p} title="本地存储位置" desc="本地数据单独存储，不会修改旧版 PiDeck 的数据" />
                   <Card p={p}>
                     {[
                       ["状态目录", data()?.paths.stateDir ?? "—"],
@@ -2804,7 +2805,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             </Scroll>
           </If>
 
-          {/* 软件更新（打包态使用 NSH 真实热更新/外壳增量更新；开发态回退模拟通道） */}
+          {/* 软件更新 */}
           <If when={category() === "update"}>
             {() => {
               syncFeedDraft();
@@ -2817,20 +2818,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       </View>
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                          <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
+                          <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck</Text>
                           <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: isNativeUpdater() ? p.brandSoft : p.ash }}>
                             <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: isNativeUpdater() ? p.brand : p.graphite }}>
-                              {isNativeUpdater() ? "NSH 热更新" : "模拟发布"}
+                              {isNativeUpdater() ? "在线更新" : "模拟发布"}
                             </Text>
                           </View>
                         </View>
                         <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>
                           当前版本 v{up()?.currentVersion ?? wb.info()?.version ?? "0.1.0"} · 构建 {up()?.build ?? 1}
                           <If when={isNativeUpdater() && !!up()?.runningPackage}>
-                            {" · "}热更包已激活（外壳 v{up()?.shellVersion ?? up()?.actualVersion} · b{up()?.shellBuild ?? 1}）
-                          </If>
-                          <If when={isNativeUpdater() && !up()?.runningPackage}>
-                            {" · "}外壳内置代码（NSH {up()?.nshVersion ?? "0.11.0"}）
+                            {" · "}热更包已激活（主程序 v{up()?.shellVersion ?? up()?.actualVersion} · b{up()?.shellBuild ?? 1}）
                           </If>
                           <If when={!isNativeUpdater() && !!up() && up()?.actualVersion !== up()?.currentVersion}>
                             {" · "}真实程序版本 v{up()?.actualVersion}
@@ -2853,11 +2851,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                           {isNativeUpdater()
-                            ? (up()?.customFeedUrl ? "自定义热更新源（Ed25519 签名校验 + 增量补丁）" : "GitHub Release 更新通道（Ed25519 签名校验 + 增量补丁）")
+                            ? (up()?.customFeedUrl ? "自定义更新源" : "GitHub Releases · PiDeck 官方更新源")
                             : "本地模拟发布通道"}
                         </Text>
-                        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: isNativeUpdater() ? FONT_MONO : FONT_SANS }}>
-                          {up()?.feed ?? "所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。"}
+                        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: up()?.customFeedUrl ? FONT_MONO : FONT_SANS }}>
+                          {isNativeUpdater()
+                            ? (up()?.customFeedUrl || "更新包经过 Ed25519 签名校验，支持增量下载。")
+                            : (up()?.feed ?? "所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。")}
                         </Text>
                       </View>
                     </Card>
@@ -2881,7 +2881,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         p={p}
                         title="更新状态"
                         desc={isNativeUpdater()
-                          ? "优先通过 .nshpkg 增量热更新前端代码；若涉及 Rust/外壳升级则走整包增量更新。"
+                          ? "优先使用热更新，必要时更新主程序。"
                           : "通道决定模拟生成的下一版本号；可随时重置回真实应用版本。"}
                         right={
                           <If when={!isNativeUpdater()}>
@@ -2910,7 +2910,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             p={p}
                             title="发布通道"
                             desc={isNativeUpdater()
-                              ? (up()?.channel === "beta" ? "测试版：订阅 GitHub Release nsh-beta 通道（预发布）" : "稳定版：订阅 GitHub Release nsh-latest 通道")
+                              ? (up()?.channel === "beta" ? "测试版：提前体验新功能，可能不够稳定。" : "稳定版：只接收正式发布的版本。")
                               : (up()?.channel === "beta" ? "测试版：按 beta 序号递增，可转正为同核心版本号的稳定版" : "稳定版：每次检测生成下一个次版本号（如 0.1.0 → 0.2.0）")}
                           >
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -3027,7 +3027,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               <View style={{ flex: 1, gap: GAP.tight }}>
                                 <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                   {isNativeUpdater()
-                                    ? (upRelease()?.kind === "package" ? "正在切换热更代码包并重启…" : "正在安装外壳更新并重启…")
+                                    ? (upRelease()?.kind === "package" ? "正在切换热更代码包并重启…" : "正在安装主程序更新并重启…")
                                     : "正在安装并重启（模拟）…"}
                                 </Text>
                                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
@@ -3060,7 +3060,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   {isNativeUpdater()
                                     ? (up()?.lastCheckAt
                                         ? "当前运行版本已是更新源中的最新版本。"
-                                        : "点击右上角「检测更新」，自动检查代码热更新与外壳更新。")
+                                        : "点击右上角「检测更新」，检查热更新和主程序更新。")
                                     : (up()?.lastCheckResult === "installed"
                                         ? "模拟安装记录已保存；再次检测会基于当前模拟版本生成下一版本。"
                                         : up()?.lastCheckAt
@@ -3076,7 +3076,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: "rgba(29,78,216,0.08)" }}>
                                     <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, color: p.info }}>
                                       {isNativeUpdater()
-                                        ? (upRelease()?.kind === "package" ? "代码热更新" : "外壳整包更新")
+                                        ? (upRelease()?.kind === "package" ? "代码热更新" : "主程序更新")
                                         : "发现新版本"}
                                     </Text>
                                   </View>
@@ -3090,8 +3090,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                                   {isNativeUpdater()
                                     ? (upRelease()?.kind === "package"
-                                        ? `完整包 ${bytesText(upRelease()?.size ?? 0)} · 若本地已有上一版热更包将自动优先下载增量补丁 (.nshpatch)`
-                                        : `外壳整包更新 · 支持二进制增量补丁与签名校验${upRelease()?.shellOnly ? "（代码已最新，仅升级外壳）" : ""}`)
+                                        ? `完整包 ${bytesText(upRelease()?.size ?? 0)} · 本地已有上一版热更包时，优先下载增量补丁`
+                                        : `主程序更新 · 支持增量下载与签名校验${upRelease()?.shellOnly ? "（仅更新主程序）" : ""}`)
                                     : `约 ${bytesText(upRelease()?.size ?? 0)} · 模拟发布于 ${new Date(upRelease()?.releasedAt ?? 0).toLocaleDateString("zh-CN")}${up()?.autoDownload ? " · 自动下载已开启" : ""}`}
                                 </Text>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
@@ -3114,7 +3114,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                     {isNativeUpdater()
-                                      ? `正在下载 v${upRelease()?.version}${upRelease()?.kind === "package" ? "（热更包）" : "（外壳包）"}`
+                                      ? `正在下载 v${upRelease()?.version}${upRelease()?.kind === "package" ? "（热更包）" : "（主程序）"}`
                                       : `正在下载 v${upRelease()?.version}（模拟）`}
                                   </Text>
                                   <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_MONO }}>
@@ -3284,7 +3284,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         p={p}
                         title="版本记录"
                         desc={isNativeUpdater()
-                          ? "热更新仅替换签名代码包，原生外壳版本号保持独立显示。"
+                          ? "热更新不会改变主程序版本号。"
                           : "模拟安装只影响这里的版本号，不会改变打包版本元数据。"}
                       />
                       <Card p={p}>
@@ -3292,7 +3292,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           p={p}
                           title={isNativeUpdater() ? "当前运行版本" : "模拟当前版本"}
                           desc={isNativeUpdater()
-                            ? (up()?.runningPackage ? "来自当前激活的热更新 .nshpkg 代码包。" : "当前直接运行原生外壳内置代码。")
+                            ? (up()?.runningPackage ? "正在使用热更新版本。" : "正在使用主程序自带的版本。")
                             : "安装模拟更新后递增；重置模拟可回到真实应用版本。"}
                         >
                           <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_MONO }}>
@@ -3301,9 +3301,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </Row>
                         <Row
                           p={p}
-                          title={isNativeUpdater() ? "原生外壳版本" : "真实应用版本"}
+                          title={isNativeUpdater() ? "主程序版本" : "真实应用版本"}
                           desc={isNativeUpdater()
-                            ? `NSH runtime ${up()?.nshVersion ?? "0.11.0"} · 热更新支持：${up()?.packagesSupported ? "已开启" : "未开启"}`
+                            ? (up()?.packagesSupported ? "支持热更新。" : "不支持热更新。")
                             : "来自打包元数据，模拟安装不会修改它。"}
                           last
                         >
@@ -3337,11 +3337,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <Image src={scheme === "dark" ? markDark : markLight} style={{ width: 22, height: 22, objectFit: "contain" }} />
                   </View>
                   <View style={{ flex: 1, gap: GAP.tight }}>
-                    <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
-                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>版本 {wb.info()?.version ?? "0.1.0"} · 基于 NSH 原生工作台构建</Text>
-                  </View>
-                  <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, backgroundColor: p.ash }}>
-                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_MONO }}>{wb.info()?.mode ?? "nsh"}</Text>
+                    <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck</Text>
+                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>版本 {wb.info()?.version ?? "0.1.0"}</Text>
                   </View>
                 </Card>
 
@@ -3350,7 +3347,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <Card p={p}>
                     <Row p={p} title="Rust 核心" desc="pideck-core 提供项目与会话读取、内容索引、本地项目与分组、会话导入、ACP 运行时与设置存储。" />
                     <Row p={p} title="ACP 协议" desc="实现标准 Agent Client Protocol v1：initialize / session/new / session/load / session/prompt / session/cancel 与权限请求自动代答。" />
-                    <Row p={p} title="会话归档" desc="ACP 会话按 PiDeck 旧版归档信封保存，NSH 新建会话可继续恢复；旧版归档保持只读兼容。" />
+                    <Row p={p} title="会话归档" desc="新建的 ACP 会话可从归档中恢复，旧版归档仅供读取。" />
                     <Row p={p} title="旧版数据只读" desc="旧版 Electron PiDeck 的 projects.json、session-catalog.json 与 acp-sessions 只读复用，不会被改写。" last />
                   </Card>
                 </View>
@@ -3358,7 +3355,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 <View>
                   <SectionTitle p={p} title="运行环境" />
                   <Card p={p}>
-                    <Row p={p} title="NSH 状态目录" desc={wb.info()?.stateDir ?? data()?.paths.stateDir ?? "—"} />
+                    <Row p={p} title="状态目录" desc={wb.info()?.stateDir ?? data()?.paths.stateDir ?? "—"} />
                     <Row p={p} title="旧版 PiDeck 数据（只读复用）" desc={data()?.paths.legacyDataDir ?? wb.info()?.dataDir ?? "—"} last />
                   </Card>
                 </View>

@@ -146,10 +146,10 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
     await d.tap("ACP 预设库");
     await d.waitText("Claude Agent");
     await d.waitText("Gemini CLI");
-    await d.type("筛选预设…", "gemini");
+    await d.app.type("label:筛选 ACP 预设", "gemini");
     await d.waitNoText("Claude Agent");
     await d.waitText("Gemini CLI");
-    await d.clear("筛选预设…");
+    await d.app.clear("label:筛选 ACP 预设");
     await d.waitText("Claude Agent");
   });
 
@@ -187,7 +187,7 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
     await d.tap("设置分类 数据与索引");
     await d.waitText("数据与索引");
     await d.waitText("本地存储位置");
-    await d.waitText("NSH 版使用独立状态目录，不修改旧版 PiDeck 数据");
+    await d.waitText("本地数据单独存储，不会修改旧版 PiDeck 的数据");
     await d.waitText("C:\\fixture\\nsh-state");
     await d.waitText("C:\\fixture\\nsh-state\\session-index.nsh.json");
     await d.tap("刷新状态");
@@ -198,8 +198,8 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
 
   await d.step("关于页与关闭设置", async () => {
     await d.tap("设置分类 关于");
-    await d.waitText("版本 0.1.0 · 基于 NSH 原生工作台构建");
-    await d.waitText("NSH 状态目录");
+    await d.waitText("版本 0.1.0");
+    await d.waitText("状态目录");
     await d.waitText("旧版 PiDeck 数据（只读复用）");
     await d.waitNoText("应用数据目录");
     await d.closeSettings();

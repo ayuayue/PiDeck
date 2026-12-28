@@ -8,8 +8,14 @@ test("native NSH updater supports custom local feed, delta hot-update package an
     colorScheme: "light",
   });
 
-  await app.waitUntil(() => app.texts().includes("NSH 热更新"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("在线更新"), { timeout: 4000 });
+  expect(app.texts().some((text) => /nsh/i.test(text))).toBe(false);
   expect(app.texts().some((t) => t.includes("热更包已激活"))).toBe(true);
+
+  await app.press("label:设置分类 关于");
+  await app.waitUntil(() => app.texts().includes("版本 0.1.0"), { timeout: 4000 });
+  expect(app.texts().some((text) => /nsh/i.test(text))).toBe(false);
+  await app.press("label:设置分类 软件更新");
 
   // 点击快捷按钮填入本机 4173 更新源
   await app.press("label:使用本机测试更新源");
@@ -52,7 +58,7 @@ test("native NSH updater supports custom local feed, delta hot-update package an
   await app.press("label:切换外壳更新场景");
   await app.waitUntil(() => app.shows("label:检测更新"), { timeout: 4000 });
   await app.press("label:检测更新");
-  await app.waitUntil(() => app.texts().includes("外壳整包更新"), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().includes("主程序更新"), { timeout: 4000 });
   expect(app.texts().some((t) => t.includes("升级 pideck-core 原生引擎"))).toBe(true);
 
   await app.press("label:下载更新");

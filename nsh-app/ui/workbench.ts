@@ -1217,13 +1217,13 @@ export function createWorkbench(
         updater.status.set(next);
 
         if (release && next.autoDownload && release.canInstall !== false) {
-          const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `外壳更新 v${release.version}`;
+          const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `主程序更新 v${release.version}`;
           if (!options?.silent) showToast(`发现${label}，正在自动下载`, "info");
           updater.busy.set("");
           await downloadUpdate();
         } else if (!options?.silent) {
           if (release) {
-            const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `外壳更新 v${release.version}`;
+            const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `主程序更新 v${release.version}`;
             showToast(`发现${label}`, "info");
           } else {
             showToast("已是最新版本", "success");
@@ -1371,7 +1371,7 @@ export function createWorkbench(
           updater.notice.set(`正在切换到代码热更新 v${release.version} (build ${release.build ?? ""}) 并重启…`);
           await nativeUpdater.restartToPackage();
         } else {
-          updater.notice.set(`正在安装外壳更新 v${release.version} 并重启…`);
+          updater.notice.set(`正在安装主程序更新 v${release.version} 并重启…`);
           await nativeUpdater.installAndRestart();
         }
         return;
@@ -1400,7 +1400,7 @@ export function createWorkbench(
     updater.notice.set("");
     try {
       await nativeUpdater.installOnQuit();
-      updater.notice.set(`已安排在退出 PiDeck 时自动安装外壳更新 v${release.version}`);
+      updater.notice.set(`已安排在退出 PiDeck 时自动安装主程序更新 v${release.version}`);
       showToast(`已安排在退出时安装 v${release.version}`, "success");
     } catch (e) {
       updater.error.set(errorMessage(e));
