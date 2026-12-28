@@ -2,6 +2,8 @@ import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, T
 import { ContextMenu, Dialog, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
+import { matchQuickReplies } from "./quickReplies";
+import { quickReplyRules } from "./quickReplyRules";
 import { SessionProgressBar } from "./SessionProgressBar";
 import {
   extractMarkdownImages,
@@ -1831,6 +1833,7 @@ function AssistantTurnView(props: {
   p: Palette;
   turn: () => AssistantTurnEntry;
   isLast?: () => boolean;
+  readOnly?: boolean;
   activeMatch?: boolean;
   onInspectDiff: (files: TurnFileChange[], index: number) => void;
 }) {
@@ -1858,6 +1861,18 @@ function AssistantTurnView(props: {
   };
   const forkDisabled = () =>
     !!props.wb.sessionAction() || props.wb.chat.streaming() || props.wb.chat.preparing();
+  const replies = computed(() => {
+    const wb = props.wb;
+    if (!props.isLast?.() || props.readOnly || turnInProgress() || wb.busy() ||
+        wb.chat.compacting() || wb.chat.restarting() || wb.queued().length || wb.currentGoal()?.status === "active" ||
+        wb.historyStatus() === "loading" || wb.historyStatus() === "error") return [];
+    const t = turn();
+    if (t.errorMessage || (t.stopReason && !["stop", "end_turn"].includes(t.stopReason))) return [];
+    // 同一轮可能包含多次工具调用，不把早先的计划或工具输出当作最终提问。
+    const last = t.segments[t.segments.length - 1];
+    if (last?.kind !== "text" || last.messageId !== t.id) return [];
+    return matchQuickReplies(last.block.text, quickReplyRules);
+  });
   const awaitingNextStep = () => {
     const t = turn();
     if (t.errorMessage) return false;
@@ -2017,6 +2032,7 @@ function AssistantTurnView(props: {
             flexDirection: "row",
             alignItems: "center",
             gap: GAP.tight,
+            flexWrap: "wrap",
             marginLeft: -SPACE.xs,
           }}
         >
@@ -2058,6 +2074,30 @@ function AssistantTurnView(props: {
               />
             )}
           </If>
+          <Each of={replies()} key={(reply) => reply.label}>
+            {(reply) => (
+              <View
+                role="button"
+                focusable
+                accessible
+                accessibilityLabel={`快捷回复：${reply().label}`}
+                tooltip={tip(p, reply().prompt)}
+                onPress={() => {
+                  const action = reply();
+                  if (replies().includes(action)) void props.wb.send(action.prompt);
+                }}
+                style={{
+                  height: CONTROL.sm, minWidth: 54, alignItems: "center", justifyContent: "center", marginLeft: SPACE.xs,
+                  paddingHorizontal: SPACE.md, borderRadius: RADIUS.pill,
+                  borderWidth: 1, borderColor: p.hairline, backgroundColor: p.paper, ...EASE_OUT,
+                }}
+                hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.brandBorder }}
+                activeStyle={{ backgroundColor: p.ashActive }}
+              >
+                <Text style={{ numberOfLines: 1, fontSize: TYPE.caption, color: p.ink }}>{reply().label}</Text>
+              </View>
+            )}
+          </Each>
         </View>
       </If>
     </View>
@@ -3617,6 +3657,7 @@ export function Timeline(props: {
                                 p={p}
                                 turn={() => entry() as AssistantTurnEntry}
                                 isLast={() => entryIndex() === entries().length - 1}
+                                readOnly={props.readOnly}
                                 activeMatch={isMatch()}
                                 onInspectDiff={(files, index) => diffModal.set({ files, index })}
                               />

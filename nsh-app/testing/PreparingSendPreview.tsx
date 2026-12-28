@@ -8,6 +8,7 @@ import { createWorkbench } from "../ui/workbench";
 let resolveOpen: ((value: Awaited<ReturnType<typeof coreApi.chatOpen>>) => void) | null = null;
 const sentMessages = signal<string[]>([]);
 const darkMode = signal(false);
+const readOnly = signal(false);
 
 const wb = createWorkbench({
   ...coreApi,
@@ -63,7 +64,6 @@ wb.selectedSessionId.set("a");
 wb.historyStatus.set("ready");
 
 function Preview() {
-  const scheme = () => (darkMode() ? "dark" : "light");
   const p = () => (darkMode() ? DARK : LIGHT);
   return (
     <View style={{ flex: 1, backgroundColor: p().canvas }}>
@@ -84,6 +84,20 @@ function Preview() {
         <Text testID="preparing-flag" style={{ fontSize: 12, color: p().graphite }}>
           prep:{wb.chat.preparing() ? "1" : "0"}
         </Text>
+        <View
+          role="button"
+          accessible
+          accessibilityLabel="加载回复"
+          onPress={() => wb.timeline.set([
+            { id: "question", kind: "user", text: "帮我调整一下列表间距。" },
+            { id: "answer", kind: "assistant", blocks: [{ type: "text", text: "已修改列表间距，测试通过。要我提交这些改动吗？" }] },
+          ])}
+        >
+          <Text style={{ fontSize: 12, color: p().ink }}>加载回复</Text>
+        </View>
+        <View role="button" accessible accessibilityLabel="只读" onPress={() => readOnly.set(!readOnly())}>
+          <Text style={{ fontSize: 12, color: p().ink }}>只读</Text>
+        </View>
         <View
           role="button"
           accessible
@@ -114,10 +128,19 @@ function Preview() {
           <Text style={{ fontSize: 12, color: p().ink }}>切换暗色</Text>
         </View>
       </View>
-      <View style={{ flex: 1, minHeight: 0 }}>
-        <Timeline wb={wb} p={p()} />
-      </View>
-      <Composer wb={wb} p={p()} scheme={scheme()} />
+      <If when={darkMode()} else={<Chat dark={false} />}>
+        {() => <Chat dark />}
+      </If>
+    </View>
+  );
+}
+
+function Chat(props: { dark: boolean }) {
+  const p = props.dark ? DARK : LIGHT;
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <Timeline wb={wb} p={p} readOnly={readOnly()} />
+      <Composer wb={wb} p={p} scheme={props.dark ? "dark" : "light"} />
     </View>
   );
 }
