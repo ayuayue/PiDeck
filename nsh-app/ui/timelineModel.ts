@@ -22,8 +22,14 @@ export interface ToolCategoryInfo {
   activeLabel: string;
 }
 
+export const TODO_TOOL = /^(?:todo(?:s|_?write|_?read)?|update_plan|write_todos|checklist|plan)$/i;
+export const AGENT_TOOL = /^(?:agent|task|subagent|spawn_agent|acp_delegate)$/i;
+
 export function classifyTool(name: string): ToolCategoryInfo {
   const n = (name || "tool").toLowerCase();
+  if (["todo", "plan", "checklist"].some((k) => n.includes(k))) {
+    return { category: "todo", label: "任务清单", countNoun: "次更新", activeLabel: "正在更新任务清单" };
+  }
   if (["bash", "shell", "exec", "run", "terminal", "execute_command"].some((k) => n.includes(k))) {
     return { category: "command", label: "运行命令", countNoun: "条命令", activeLabel: "正在运行命令" };
   }
@@ -45,10 +51,7 @@ export function classifyTool(name: string): ToolCategoryInfo {
   if (["web", "fetch", "browse", "http", "url"].some((k) => n.includes(k))) {
     return { category: "web", label: "访问网络", countNoun: "次访问", activeLabel: "正在访问网络" };
   }
-  if (["todo", "plan", "checklist"].some((k) => n.includes(k))) {
-    return { category: "todo", label: "任务清单", countNoun: "次更新", activeLabel: "正在更新任务清单" };
-  }
-  if (["task", "agent", "subagent"].some((k) => n.includes(k))) {
+  if (AGENT_TOOL.test(n) || n.includes("agent") || n.includes("task")) {
     return { category: "agent", label: "子代理", countNoun: "次委派", activeLabel: "正在运行子代理" };
   }
   if (["code", "skill"].some((k) => n.includes(k))) {
@@ -794,10 +797,10 @@ export const FILE_CHANGE_TOOL_RE = /write|edit|create|patch|replace|modify/i;
 const PATH_ONLY_FILE_TOOL_RE = /^(?:write|edit|patch|create_file|write_file|edit_file|multiedit|multi_edit|notebookedit|str_replace(?:_editor)?|apply_patch|replace_file_content|multi_replace_file_content|write_to_file)$/i;
 
 export function isFileChangeToolName(toolName: string): boolean {
-  return FILE_CHANGE_TOOL_RE.test(toolName);
+  return !TODO_TOOL.test(toolName) && FILE_CHANGE_TOOL_RE.test(toolName);
 }
 
-function parseArgsObject(raw: unknown): Record<string, unknown> | null {
+export function parseArgsObject(raw: unknown): Record<string, unknown> | null {
   if (!raw) return null;
   let value: unknown = raw;
   if (typeof value === "string") {
@@ -821,7 +824,7 @@ function pickString(obj: Record<string, unknown>, keys: readonly string[]): stri
   return undefined;
 }
 
-function pickNonEmptyString(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
+export function pickNonEmptyString(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
   for (const key of keys) {
     const val = obj[key];
     if (typeof val === "string" && val.trim()) return val.trim();

@@ -250,6 +250,16 @@ const historyByFile: Record<string, HistoryResponse> = {
             durationMs: 920,
             result: "7 passed",
           },
+          {
+            type: "tool", id: "t4", name: "todo", done: true,
+            args: { action: "list" },
+            result: "Todo plan #1: 1 completed, 1 in progress, 1 pending (3 items)\n[completed] #1: 补齐会话时间线\n[in_progress] #2: 接入文件抽屉\n[pending] #3: 验证命令面板快捷键",
+          },
+          {
+            type: "tool", id: "t5", name: "Agent", done: true,
+            args: { subagent_type: "Explore", description: "核对文件树交互", run_in_background: false },
+            result: "已核对文件树交互。",
+          },
           { type: "text", text: "测试全部通过，第一版界面已可上手。" },
         ],
       },

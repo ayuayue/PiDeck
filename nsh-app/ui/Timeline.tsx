@@ -2,6 +2,7 @@ import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, T
 import { ContextMenu, Dialog, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
+import { SessionProgressBar } from "./SessionProgressBar";
 import {
   extractMarkdownImages,
   isLocalImageSrc,
@@ -3765,6 +3766,8 @@ export function Timeline(props: {
           />
         )}
       </If>
+
+      <SessionProgressBar p={p} messages={wb.timeline} contextKey={contextKey} />
 
       <TurnFileDiffDialog
         wb={wb}
