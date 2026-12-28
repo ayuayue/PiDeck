@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, Session } from "./api";
+import { orderedProjects } from "./projectOrder";
 import type { Palette } from "./theme";
 import { FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
@@ -340,7 +341,7 @@ export function GroupDialog(props: {
   };
   const candidates = () => wb.projects().filter((project) => project.kind !== "chat");
   const chosenIds = () =>
-    candidates()
+    orderedProjects(candidates(), props.group?.projectIds ?? [])
       .map((project) => project.id)
       .filter((id) => !!selected()[id]);
 

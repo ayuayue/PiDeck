@@ -41,6 +41,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
+import { createProjectList, projectDropTarget } from "./projectOrder";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
@@ -1312,12 +1313,13 @@ function ProjectRow(props: {
   p: Palette;
   project: Project;
   now: number;
-  inGroup?: boolean;
+  list: ReturnType<typeof createProjectList>;
   expandedSubagentIds: Signal<Record<string, boolean>>;
 }) {
   const wb = props.wb;
   const p = props.p;
   const projectId = props.project.id;
+  const drop = projectDropTarget(props.list, projectId);
   const fallback = props.project;
   const project = () => wb.projects().find((item) => item.id === projectId) ?? fallback;
   const expanded = () => !!wb.expandedProjectIds()[projectId];
@@ -1339,9 +1341,14 @@ function ProjectRow(props: {
   return (
     <View style={{ gap: 2 }}>
       <View
+        canDrop={drop.canDrop}
+        onDragOver={drop.onDragOver}
+        onDragLeave={drop.onDragLeave}
+        onDrop={drop.onDrop}
         hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
         activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
         style={{
+          position: "relative",
           flexDirection: "row",
           alignItems: "center",
           borderRadius: 9,
@@ -1359,9 +1366,10 @@ function ProjectRow(props: {
           role="button"
           focusable
           accessible
+          dragValue={{ kind: "sidebar-project", id: projectId }}
           accessibilityLabel={`项目 ${project().name}`}
           accessibilityState={{ expanded: expanded() }}
-          tooltip={tip(p, `${project().path || "PiDeck Chat"}\n点击${expanded() ? "收起" : "展开"}会话列表（${project().sessionCount} 个）${project().origin === "local" ? " · 本地目录" : ""}`)}
+          tooltip={tip(p, `${project().path || "PiDeck Chat"}\n点击${expanded() ? "收起" : "展开"}会话列表（${project().sessionCount} 个）${project().origin === "local" ? " · 本地目录" : ""} · 拖动排序`)}
           onPress={() => wb.toggleProjectExpanded(projectId)}
           style={{
             flex: 1,
@@ -1448,6 +1456,18 @@ function ProjectRow(props: {
           accessibilityLabel={`项目设置 ${project().name}`}
           onPress={() => wb.openProjectDialog(project())}
         />
+        <If when={drop.indicator() !== null}>
+          {() => (
+            <View
+              testID={`project-insert-${drop.indicator()}`}
+              style={{
+                position: "absolute", left: 6, right: 6, height: 2, borderRadius: 1, backgroundColor: p.brand,
+                top: drop.indicator() === "before" ? 0 : undefined,
+                bottom: drop.indicator() === "after" ? 0 : undefined,
+              }}
+            />
+          )}
+        </If>
       </View>
 
       <If when={expanded()}>
@@ -1537,14 +1557,8 @@ function ProjectGroupSection(props: {
   const wb = props.wb;
   const p = props.p;
   const group = () => wb.groups().find((item) => item.id === props.groupId) ?? null;
-  const members = () => {
-    const current = group();
-    if (!current) return [];
-    const map = new Map(wb.projects().map((project) => [project.id, project]));
-    return current.projectIds
-      .map((id) => map.get(id))
-      .filter((project): project is Project => !!project && project.kind !== "chat");
-  };
+  const list = createProjectList(wb, props.groupId);
+  const members = list.items;
   return (
     <View style={{ paddingHorizontal: 6, paddingBottom: 2 }}>
       <View
@@ -1626,7 +1640,7 @@ function ProjectGroupSection(props: {
                 p={p}
                 project={getProject()}
                 now={props.now}
-                inGroup
+                list={list}
                 expandedSubagentIds={props.expandedSubagentIds}
               />
             )}
@@ -1649,14 +1663,8 @@ function ProjectsContent(props: {
   const wb = props.wb;
   const p = props.p;
   const groups = () => wb.groups().slice().sort((a, b) => a.sortOrder - b.sortOrder);
-  const projectItems = () => wb.projects().filter((project) => project.kind !== "chat");
-  const groupedIds = () => {
-    const set = new Set<string>();
-    for (const group of groups()) for (const id of group.projectIds) set.add(id);
-    return set;
-  };
-  const ungrouped = () => projectItems().filter((project) => !groupedIds().has(project.id));
-  const localCount = () => projectItems().filter((project) => project.origin === "local").length;
+  const list = createProjectList(wb);
+  const ungrouped = list.items;
 
   return (
     <View style={{ paddingBottom: 8 }}>
@@ -1755,6 +1763,7 @@ function ProjectsContent(props: {
               wb={wb}
               p={p}
               project={getProject()}
+              list={list}
               now={props.now}
               expandedSubagentIds={props.expandedSubagentIds}
             />
