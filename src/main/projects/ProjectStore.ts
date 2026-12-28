@@ -13,6 +13,7 @@ import { isEphemeralProjectPath, projectPathKey, sanitizeProjectDisplayName } fr
 import { loadProjectStore, writeProjectStoreSnapshot } from "./projectStorePersistence";
 import { withStoreFileCas } from "../persistence/storeFileCas";
 import { preserveUnchangedRecords } from "../persistence/preserveRecordIdentity";
+import { claimWorktreeChild, detachWorktreeChildren } from "./worktreeMembership";
 import type { RemoteReferenceWriteGuard } from "../remote/RemoteReferenceWriteGuard";
 
 const CHAT_PROJECT_NAME = "Chat";
@@ -329,17 +330,23 @@ export class ProjectStore implements HostRebindStorePort {
 		return this.commitWrite(async () => {
 			// 事务中途删记录会让收敛侧只能报 RECORD_MISSING（需人工）：有 rebind 事务在跑时退让拒绝。
 			if (this.referenceGuard) await this.referenceGuard.assertRebindIdle();
-			const removed = this.projects.filter((project) => project.id === id || project.worktreeParentId === id);
-			// 删除父项目时同步移除子项目记录，避免留下不可见的孤儿 worktree 项目。
-			this.projects = this.projects.filter((project) => (project.id !== id && project.worktreeParentId !== id) || this.isChatProject(project));
-			for (const project of removed) {
-				if (!this.isChatProject(project) && isLocalProject(project) && project.path) {
-					this.rememberDismissedPath(project.path);
-				}
+			const removed = this.projects.find((project) => project.id === id);
+			if (!removed) return;
+			// 删父项目记录不连坐 worktree 子项目：只解绑父子关系，子项目作为独立顶级项目保留
+			//（它们拥有独立目录、分支与会话，不能因为父记录被删就一起丢失 id 与历史）。
+			this.detachWorktreeChildren(id);
+			this.projects = this.projects.filter((project) => project.id !== id || this.isChatProject(project));
+			if (!this.isChatProject(removed) && isLocalProject(removed) && removed.path) {
+				this.rememberDismissedPath(removed.path);
 			}
 			await this.save();
 			await this.saveDismissedPaths();
 		});
+	}
+
+	/** 把指定父项目名下的 worktree 子项目降级为顶级项目（保留记录与 id）。 */
+	detachWorktreeChildren(parentId: string) {
+		return detachWorktreeChildren(this.projects, parentId);
 	}
 
 	/**
@@ -563,20 +570,44 @@ export class ProjectStore implements HostRebindStorePort {
 			const project = this.get(id);
 			if (!project) return null;
 			project.worktreeEnabled = !project.worktreeEnabled;
-			// 关闭工作区模式时，清除已注册的 worktree 子项目记录，避免侧栏不再展示它们后
-			// 仍残留在 projects.json 中成为孤儿数据。仅移除项目记录，不删除物理 worktree 目录。
+			// 关闭工作区只改变「如何展示」：把子项目从树下放回顶级列表，**不删除记录**。
+			// 项目 id 是会话归属与运行中 Agent 的身份锚点；删记录换新 id 会让活会话从活动页消失，
+			// 也会让用户手动加过的项目凭空丢失。物理 worktree 目录本来就不归这里管。
 			if (!project.worktreeEnabled) {
-				this.clearWorktreeChildren(id);
+				this.detachWorktreeChildren(id);
 			}
 			await this.save();
 			return project;
 		});
 	}
 
-	/** 移除指定父项目下的所有 worktree 子项目记录（不删除物理目录） */
-	clearWorktreeChildren(parentId: string) {
+	/**
+	 * 把某个目录登记为父项目的 worktree 子项目（仅由工作区显式同步调用）：
+	 * - 同路径已有项目（用户先手动加过）：就地复用并保留原 id，只补父子关系，绝不新建第二个项目；
+	 * - 已经是该父项目的子项目：原样返回且不写盘（列表刷新这类高频调用不得制造写入）。
+	 */
+	async ensureWorktreeChild(path: string, parentId: string, environment?: "windows" | "wsl"): Promise<LocalProject> {
 		this.assertWritable();
-		this.projects = this.projects.filter((project) => (isLocalProject(project) ? project.worktreeParentId !== parentId : true) || this.isChatProject(project));
+		return this.commitWrite(async () => {
+			const normalizedPath = this.normalizeProjectPath(path);
+			const existing = this.projects.find((project) => !this.isChatProject(project) && isLocalProject(project) && this.sameProjectPath(project.path, normalizedPath));
+			const { project, created, changed } = claimWorktreeChild(existing, parentId, { environment, normalizedPath }, () => {
+				const now = Date.now();
+				return {
+					id: randomUUID(),
+					name: basename(normalizedPath) || normalizedPath,
+					path: normalizedPath,
+					lastOpenedAt: now,
+					createdAt: now,
+					sortOrder: this.nextSortOrder(),
+					environment: environment || "windows",
+					worktreeParentId: parentId,
+				};
+			});
+			if (created) this.projects.push(project);
+			if (changed) await this.save();
+			return project;
+		});
 	}
 
 	/**

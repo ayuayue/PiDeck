@@ -57,7 +57,8 @@ test("Git IPC keeps project lookup, bounded diffs, and stale-worktree cleanup", 
 	assert.match(gitIpc, /maxEditorFileSizeMB/);
 	assert.match(gitIpc, /const stillInGit = \(await worktreeService\.list\(repository\.projectRoot\)\)\.some/);
 	assert.match(gitIpc, /if \(ok \|\| !stillInGit\)/);
-	assert.match(gitIpc, /projectStore\.remove\(child\.id\)/);
+	// 删除 worktree 时必须走 removeProjectWithSessions（同时清 catalog 引用），不能只删项目记录。
+	assert.match(gitIpc, /await removeProjectWithSessions\(\{ projects: projectStore, sessions: sessionCatalog \}, child\.id\)/);
 	assert.match(gitIpc, /const projectHostPath = \(project: LocalProject\) => hostPath\(project\.path, project\)/);
 	assert.match(gitIpc, /const localFilePaths = \(backend: GitBackend, targets: ProjectFileTarget\[\]\) => Promise\.all\(targets\.map\(\(target\) => backend\.resolveFilePath\(target\)\)\)/);
 	assert.match(gitIpc, /worktreeTarget\.relativePath !== ""/);

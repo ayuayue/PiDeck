@@ -3223,6 +3223,7 @@ function registerIpc() {
 		getMainWindow: () => mainWindow,
 		piLocator,
 		projectStore,
+		sessionCatalog,
 		settingsStore,
 		worktreeService,
 		remoteGitReads,

@@ -41,6 +41,8 @@ import type { AppLogger } from "../logging/AppLogger";
 import type { PiLocator } from "../pi/PiLocator";
 import { PiRpcClient } from "../pi/PiRpcClient";
 import type { ProjectStore } from "../projects/ProjectStore";
+import { removeProjectWithSessions } from "../projects/projectRemoval";
+import type { SessionCatalog } from "../sessions/SessionCatalog";
 import type { SettingsStore } from "../settings/SettingsStore";
 import type { WorktreeService } from "../git/WorktreeService";
 import { normalizeSelectedWslProjectPath, parseWslUncPath, toWindowsHostPath, toWslLinuxPath } from "../wsl/WslPaths";
@@ -60,6 +62,8 @@ export type GitIpcDeps = {
 	getMainWindow: () => BrowserWindow | null;
 	piLocator: PiLocator;
 	projectStore: ProjectStore;
+	/** 删除 worktree 时同步清理指向被删项目记录的 catalog 引用；测试 harness 可省略。 */
+	sessionCatalog?: Pick<SessionCatalog, "removeByProjectId">;
 	settingsStore: SettingsStore;
 	worktreeService: WorktreeService;
 	/** Optional only for local-only callers/tests; SSH reads must never fall back to GitService. */
@@ -68,7 +72,7 @@ export type GitIpcDeps = {
 
 // ── IPC 注册 ────────────────────────────────────────────────────────
 
-export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher, getMainWindow, piLocator, projectStore, settingsStore, worktreeService, remoteGitReads }: GitIpcDeps): void {
+export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher, getMainWindow, piLocator, projectStore, sessionCatalog, settingsStore, worktreeService, remoteGitReads }: GitIpcDeps): void {
 	// 第 12 步 Wave 4：WSL 项目优先用档案 distro；缺字段回退全局。
 	const hostPath = (path: string, project?: LocalProject): string => {
 		const settings = settingsStore.get();
@@ -413,7 +417,10 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 		const result: WorktreeEntry[] = [];
 		for (const entry of entries) {
 			const storedPath = projectStoredPath(entry.path, project);
-			const child = await projectStore.add(storedPath, projectId, project.environment === "wsl" ? "wsl" : "windows");
+			// 工作区开启时把入口收编到父项目（已有项目就地复用原 id，不新建不换 id）；
+			// 关闭时只做只读匹配，不把任何项目拉进树，更不写盘。
+			const child = project.worktreeEnabled ? await projectStore.ensureWorktreeChild(storedPath, projectId, project.environment) : projectStore.findByPath(storedPath);
+			if (!child || !isLocalProject(child)) continue;
 			result.push({
 				target: { projectId: child.id, relativePath: "" },
 				branch: entry.branch,
@@ -429,7 +436,7 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 		const repository = await requireGitRepository(projectId, { projectId, relativePath: "" });
 		const info = await worktreeService.create(repository.projectRoot, projectId, branchName);
 		const storedPath = projectStoredPath(info.path, project);
-		const child = await projectStore.add(storedPath, projectId, project.environment === "wsl" ? "wsl" : "windows");
+		const child = await projectStore.ensureWorktreeChild(storedPath, projectId, project.environment);
 		return {
 			target: { projectId: child.id, relativePath: "" },
 			branch: info.branch,
@@ -456,7 +463,7 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 			const normalizedPath = normalizeForCompare(hostWorktreePath);
 			const stillInGit = (await worktreeService.list(repository.projectRoot)).some((entry) => normalizeForCompare(entry.path) === normalizedPath);
 			if (ok || !stillInGit) {
-				await projectStore.remove(child.id);
+				await removeProjectWithSessions({ projects: projectStore, sessions: sessionCatalog }, child.id);
 				void appLogger.info("git", "Worktree removed", { projectId, worktreeTarget, projectRecordRemoved: true });
 				return true;
 			}

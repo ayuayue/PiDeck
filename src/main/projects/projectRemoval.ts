@@ -9,7 +9,7 @@
  * - 第二段失败：引用已清（不再悬空）、项目仍在，同样抛出稳定码；重试同一调用即可收敛。
  *
  * 两段都不吞错：调用方若确实要 best-effort（启动期的孤儿清理），必须自己 catch 并留日志。
- * `childProjectIds` 是 worktree 子项目：项目记录由 `projects.remove` 一并移除，catalog 引用要自己列。
+ * 项目删除只清自己的记录，不连坐其他项目；worktree 子项目由 projects.remove 解绑为独立项目。
  */
 export const PROJECT_REMOVAL_SESSION_SWEEP_FAILED = "PROJECT_REMOVAL_SESSION_SWEEP_FAILED";
 
@@ -19,14 +19,12 @@ export type ProjectRemovalPort = {
 	readonly sessions?: { removeByProjectId(projectId: string): Promise<number> };
 };
 
-export async function removeProjectWithSessions(port: ProjectRemovalPort, projectId: string, options: { readonly childProjectIds?: readonly string[] } = {}): Promise<void> {
+export async function removeProjectWithSessions(port: ProjectRemovalPort, projectId: string): Promise<void> {
 	if (port.sessions) {
-		for (const id of [projectId, ...(options.childProjectIds ?? [])]) {
-			try {
-				await port.sessions.removeByProjectId(id);
-			} catch (error) {
-				throw new Error(PROJECT_REMOVAL_SESSION_SWEEP_FAILED, { cause: error });
-			}
+		try {
+			await port.sessions.removeByProjectId(projectId);
+		} catch (error) {
+			throw new Error(PROJECT_REMOVAL_SESSION_SWEEP_FAILED, { cause: error });
 		}
 	}
 	await port.projects.remove(projectId);

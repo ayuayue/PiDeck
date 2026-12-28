@@ -90,10 +90,12 @@ test("released standby process no longer blocks project removal", () => {
 
 test("projects:remove 先回收预热进程、按存活判定、删除后清理已退出 runtime", () => {
 	const source = readFileSync("src/main/ipc/projectsIpc.ts", "utf8");
-	const handler = source.slice(source.indexOf("ipcChannels.projectsRemove"));
-	const releaseAt = handler.indexOf("releaseStandbyAgent(projectId)");
+	const start = source.indexOf("ipcMain.handle(ipcChannels.projectsRemove");
+	const end = source.indexOf("ipcChannels.projectsReorder", start);
+	const handler = source.slice(start, end);
+	const releaseAt = handler.indexOf("releaseStandbyAgent(id)");
 	const guardAt = handler.indexOf("hasAgentForProject(id)");
-	const discardAt = handler.indexOf("discardStoppedAgentsForProject(projectId)");
+	const discardAt = handler.indexOf("discardStoppedAgentsForProject(id)");
 
 	assert.ok(releaseAt >= 0, "projects:remove 必须回收本项目预热进程");
 	assert.ok(guardAt >= 0, "projects:remove 必须按存活进程判定运行中 Agent");

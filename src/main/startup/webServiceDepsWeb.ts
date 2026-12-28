@@ -145,9 +145,8 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 		createProject: async (path) => placeNewProject(projectStore, await projectStore.add(path, undefined, settingsStore.get().wslEnabled ? "wsl" : "windows"), settingsStore.get()),
 		deleteProject: async (projectId) => {
 			if (!projectStore.get(projectId) || projectStore.get(projectId)?.kind === "chat") return false;
-			const childIds = projectStore.listWorktreeChildren(projectId).map((child) => child.id);
 			// 与 IPC 同一顺序：先清 catalog 引用再删项目（见 removeProjectWithSessions）。
-			await removeProjectWithSessions({ projects: projectStore, sessions: getSessionCatalog() }, projectId, { childProjectIds: childIds });
+			await removeProjectWithSessions({ projects: projectStore, sessions: getSessionCatalog() }, projectId);
 			return true;
 		},
 		listModels: async (force?: boolean) => {

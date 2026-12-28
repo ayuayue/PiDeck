@@ -16,7 +16,7 @@ export interface GitStackContext extends GitIpcDeps {
 }
 
 export function registerGitStack(ctx: GitStackContext): void {
-	const { appLogger, getMainWindow, gitRefsWatcher, gitService, mainCopy, piLocator, projectStore, remoteGitReads, settingsStore, worktreeService } = ctx;
+	const { appLogger, getMainWindow, gitRefsWatcher, gitService, mainCopy, piLocator, projectStore, remoteGitReads, sessionCatalog, settingsStore, worktreeService } = ctx;
 
 	registerGitIpc({
 		appLogger,
@@ -26,6 +26,7 @@ export function registerGitStack(ctx: GitStackContext): void {
 		getMainWindow,
 		piLocator,
 		projectStore,
+		sessionCatalog,
 		settingsStore,
 		worktreeService,
 		remoteGitReads,
