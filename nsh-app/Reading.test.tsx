@@ -4,6 +4,7 @@ import {
   buildTimelineEntries,
   computeRulerTickVisual,
   computeSendPinSpacer,
+  deriveLiveActivity,
   extractTurnAnchors,
   RULER_TICK_ACTIVE_SCALE,
   RULER_TICK_BASE_SCALE,
@@ -437,4 +438,144 @@ test("过程摘要合并同类「调用工具」计数，单步工具失败不�
   const anchors = extractTurnAnchors(entries);
   expect(anchors).toHaveLength(1);
   expect(anchors[0].hasError).toBe(false);
+});
+
+test("deriveLiveActivity 准确提取运行中工具、并行计数、工具空窗期、思考预览与流式正文状态", () => {
+  const base = { streaming: true, sending: false, preparing: false, stopping: false, retry: null };
+
+  const runningEntries = buildTimelineEntries(
+    [
+      { id: "u1", kind: "user", text: "跑测试" },
+      {
+        id: "a1",
+        kind: "assistant",
+        streaming: true,
+        blocks: [
+          { type: "tool", id: "t1", name: "read", summary: "Timeline.tsx", done: true },
+          { type: "tool", id: "t2", name: "bash", summary: "npm test", done: false },
+          { type: "tool", id: "t3", name: "grep", summary: "deriveLiveActivity", done: false },
+        ],
+      },
+    ],
+    { activeTurn: true },
+  );
+  expect(deriveLiveActivity({ ...base, entries: runningEntries })).toEqual({
+    kind: "tool",
+    label: "正在搜索内容",
+    detail: "deriveLiveActivity",
+    progress: "2 项运行中 · 已完成 1 步",
+    tone: "info",
+    hiddenAboveTail: false,
+  });
+
+  const gapEntries = buildTimelineEntries(
+    [
+      { id: "u1", kind: "user", text: "跑测试" },
+      {
+        id: "a1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "tool", id: "t1", name: "read", summary: "Timeline.tsx", done: true },
+          { type: "tool", id: "t2", name: "bash", summary: "npm test", done: true },
+        ],
+      },
+    ],
+    { activeTurn: true },
+  );
+  expect(deriveLiveActivity({ ...base, entries: gapEntries })).toEqual({
+    kind: "thinking",
+    label: "正在思考下一步…",
+    progress: "已完成 2 步",
+    tone: "thinking",
+  });
+
+  const thinkingEntries = buildTimelineEntries(
+    [
+      { id: "u1", kind: "user", text: "分析架构" },
+      {
+        id: "a1",
+        kind: "assistant",
+        streaming: true,
+        blocks: [{ type: "thinking", text: "第一行思路\n第二行最新思考重点" }],
+      },
+    ],
+    { activeTurn: true },
+  );
+  expect(deriveLiveActivity({ ...base, entries: thinkingEntries })).toEqual({
+    kind: "thinking",
+    label: "正在思考…",
+    detail: "第二行最新思考重点",
+    progress: undefined,
+    tone: "thinking",
+  });
+
+  const afterTextGapEntries = buildTimelineEntries(
+    [
+      { id: "u1", kind: "user", text: "继续" },
+      { id: "a1", kind: "assistant", streaming: false, blocks: [{ type: "text", text: "先给第一段结论。" }] },
+      { id: "a2", kind: "assistant", streaming: true, blocks: [] },
+    ],
+    { activeTurn: true },
+  );
+  const firstTurn = afterTextGapEntries[1];
+  expect(firstTurn?.kind).toBe("assistant-turn");
+  if (firstTurn?.kind === "assistant-turn") {
+    const seg = firstTurn.segments[0];
+    expect(seg?.kind).toBe("text");
+    if (seg?.kind === "text") expect(seg.live).toBe(false);
+  }
+  expect(deriveLiveActivity({ ...base, entries: afterTextGapEntries })).toEqual({
+    kind: "thinking",
+    label: "正在继续处理…",
+    progress: undefined,
+    tone: "thinking",
+  });
+
+  expect(deriveLiveActivity({ ...base, streaming: false, entries: gapEntries })).toBe(null);
+});
+
+test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合并回到最新入口，结束后自动收起", async () => {
+  const app = await preview();
+  // 短会话工具空窗期不重复弹出底部常驻条
+  await app.press("label:toolGap");
+  await app.waitUntil(() => app.shows("已思考 · 读取文件 1 · 思考中…"));
+  expect(app.layout("id:timeline-live-activity-bar")).toBeNull();
+
+  // 长回复运行工具：底部常驻条固定在视口最下方且展示当前步骤与已完成步数
+  await app.press("label:longTool");
+  await app.waitUntil(() => !!app.layout("id:timeline-live-activity-bar"));
+  expect(app.shows("正在运行命令")).toBe(true);
+  expect(app.shows("已完成 2 步")).toBe(true);
+  expect(app.shows("回到最新")).toBe(false);
+  const viewport = app.layout("id:reader")!;
+  const bar = app.layout("id:timeline-live-activity-bar")!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(viewport.y + viewport.height + 2);
+
+  // 上翻阅览历史正文时，底部常驻条继续显示运行步骤并合并「回到最新」按钮（不出现重复浮钮）
+  await app.wheel("id:reader", { y: -360 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  expect(app.texts().filter((t) => t === "回到最新").length).toBe(1);
+  expect(app.shows("正在运行命令")).toBe(true);
+
+  // 工具结束进入思考空窗期，底部仍清楚提示「正在思考下一步…」
+  await app.press("label:longGap");
+  await app.waitUntil(() => app.shows("正在思考下一步…"));
+  expect(app.shows("已完成 3 步")).toBe(true);
+
+  // 点底部「回到最新」恢复跟底，按钮隐藏但运行条保留
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => !app.shows("回到最新"));
+  expect(app.shows("正在思考下一步…")).toBe(true);
+
+  // 整轮结束后底部运行条自动消失
+  await app.press("label:longDone");
+  await app.waitUntil(() => !app.layout("id:timeline-live-activity-bar"));
+});
+
+test("已有正文后开启下一条空 assistant 消息时，末尾立即显示等待思考提示", async () => {
+  const app = await preview();
+  await app.press("label:textGap");
+  await app.waitUntil(() => app.shows("第一段阶段性结论已输出。"));
+  expect(app.shows("正在思考…")).toBe(true);
 });

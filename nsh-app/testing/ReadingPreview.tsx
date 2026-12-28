@@ -170,6 +170,9 @@ const actions = {
     ]);
   },
   toolGap: () => {
+    wb.selectedSessionId.set("tool-gap");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
     wb.chat.streaming.set(true);
     wb.timeline.set([
       { id: "u-gap", kind: "user", text: "检查并更新配置" },
@@ -234,16 +237,88 @@ const actions = {
       },
     ]);
   },
+  longTool: () => {
+    wb.selectedSessionId.set("long-live");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(true);
+    const intro = Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 段较长回复正文，用来模拟多屏内容把顶部过程摘要推离视口。`).join("\n\n");
+    wb.timeline.set([
+      { id: "u-long", kind: "user", text: "帮我完整排查并验证全部模块" },
+      {
+        id: "a-long-1",
+        renderKey: "a-long-1",
+        kind: "assistant",
+        streaming: true,
+        blocks: [
+          { type: "text", text: intro },
+          { type: "tool", id: "lt-1", name: "read", summary: "nsh-app/ui/Timeline.tsx", done: true, isError: false, durationMs: 32, result: "ok" },
+          { type: "tool", id: "lt-2", name: "grep", summary: "scrollToEnd", done: true, isError: false, durationMs: 18, result: "ok" },
+          { type: "tool", id: "lt-3", name: "bash", summary: "node --test tests/timeline.test.mjs", done: false, isError: false, result: "" },
+        ],
+      },
+    ]);
+  },
+  longGap: () => {
+    wb.chat.streaming.set(true);
+    const intro = Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 段较长回复正文，用来模拟多屏内容把顶部过程摘要推离视口。`).join("\n\n");
+    wb.timeline.set([
+      { id: "u-long", kind: "user", text: "帮我完整排查并验证全部模块" },
+      {
+        id: "a-long-1",
+        renderKey: "a-long-1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          { type: "text", text: intro },
+          { type: "tool", id: "lt-1", name: "read", summary: "nsh-app/ui/Timeline.tsx", done: true, isError: false, durationMs: 32, result: "ok" },
+          { type: "tool", id: "lt-2", name: "grep", summary: "scrollToEnd", done: true, isError: false, durationMs: 18, result: "ok" },
+          { type: "tool", id: "lt-3", name: "bash", summary: "node --test tests/timeline.test.mjs", done: true, isError: false, durationMs: 640, result: "ok" },
+        ],
+      },
+    ]);
+  },
+  longDone: () => {
+    wb.chat.streaming.set(false);
+    wb.timeline.set(
+      wb.timeline().map((m) =>
+        m.kind === "assistant" ? { ...m, streaming: false } : m,
+      ),
+    );
+  },
+  textGap: () => {
+    wb.selectedSessionId.set("text-gap");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(true);
+    wb.timeline.set([
+      { id: "u-tg", kind: "user", text: "继续分析" },
+      {
+        id: "a-tg-1",
+        renderKey: "a-tg-1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [{ type: "text", text: "第一段阶段性结论已输出。" }],
+      },
+      {
+        id: "a-tg-2",
+        renderKey: "a-tg-2",
+        kind: "assistant",
+        streaming: true,
+        blocks: [],
+      },
+    ]);
+  },
 };
 
 function Preview() {
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
         <Each of={Object.keys(actions)}>
           {(name) => (
             <View role="button" accessible accessibilityLabel={name()} onPress={() => actions[name() as keyof typeof actions]()}>
-              <Text>{name()}</Text>
+              <Text style={{ fontSize: 10, lineHeight: 13 }}>{name()}</Text>
             </View>
           )}
         </Each>

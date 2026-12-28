@@ -1,4 +1,4 @@
-import type { HistoryTurn, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import type { ChatRetryState, HistoryTurn, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
 import type { UiMessage } from "./workbench";
 
 export type ToolCategory =
@@ -216,11 +216,11 @@ function buildAssistantTurn(
   const groupActive = streaming || activeTail;
   const renderKey = first.renderKey ?? first.id;
 
-  const flat: Array<{ messageId: string; blockIndex: number; block: MessageBlock }> = [];
+  const flat: Array<{ messageId: string; blockIndex: number; block: MessageBlock; messageStreaming: boolean }> = [];
   for (const msg of messages) {
     const blocks = msg.blocks ?? [];
     for (let bi = 0; bi < blocks.length; bi += 1) {
-      flat.push({ messageId: msg.id, blockIndex: bi, block: blocks[bi] });
+      flat.push({ messageId: msg.id, blockIndex: bi, block: blocks[bi], messageStreaming: !!msg.streaming });
     }
   }
 
@@ -304,7 +304,7 @@ function buildAssistantTurn(
         messageId: item.messageId,
         blockIndex: item.blockIndex,
         block: item.block,
-        live: streaming && isLast,
+        live: item.messageStreaming && isLast,
       });
     }
   }
@@ -595,4 +595,159 @@ export function computeSendPinSpacer(input: {
   if (naturalHeight <= viewportHeight + SEND_PIN_OVERFLOW_EPSILON) return 0;
   const targetY = Math.max(0, rowTop - topGap);
   return Math.max(0, Math.ceil(targetY + viewportHeight - naturalHeight));
+}
+
+export interface LiveActivityInput {
+  entries: readonly TimelineEntry[];
+  streaming: boolean;
+  sending: boolean;
+  preparing: boolean;
+  stopping: boolean;
+  retry: ChatRetryState | null;
+}
+
+export interface LiveActivityState {
+  kind: "preparing" | "sending" | "retry" | "tool" | "thinking" | "streaming" | "stopping";
+  label: string;
+  detail?: string;
+  progress?: string;
+  tone: "info" | "thinking" | "warning" | "neutral";
+  /** 运行中的步骤不在时间线最末尾（如被后续正文压住），即使未溢出视口也应在底部提示 */
+  hiddenAboveTail?: boolean;
+}
+
+function latestThinkingPreview(steps: readonly ProcessStep[]): string | undefined {
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    if (step.kind !== "thinking") continue;
+    const lines = step.block.text
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length > 0) return lines[lines.length - 1];
+  }
+  return undefined;
+}
+
+/**
+ * 提取当前会话的实时运行步骤摘要，供底部常驻运行状态条展示：
+ * 长回复滚动或上翻阅览时，用户仍可在输入框上方直接看到当前正在执行的工具、思考或生成进度。
+ */
+export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState | null {
+  if (input.stopping) {
+    return { kind: "stopping", label: "正在停止生成…", tone: "neutral" };
+  }
+
+  if (input.retry) {
+    const raw = String(input.retry.errorMessage ?? "")
+      .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return {
+      kind: "retry",
+      label: input.retry.inFlight ? "正在重试…" : "连接异常，等待重试…",
+      detail: raw || undefined,
+      tone: "warning",
+    };
+  }
+
+  const lastEntry = input.entries[input.entries.length - 1];
+  const lastTurn = lastEntry?.kind === "assistant-turn" ? lastEntry : null;
+
+  let completedTools = 0;
+  const runningTools: Array<{ block: ToolBlock; segIndex: number }> = [];
+  if (lastTurn) {
+    for (let si = 0; si < lastTurn.segments.length; si += 1) {
+      const seg = lastTurn.segments[si];
+      if (seg.kind !== "process-group") continue;
+      for (const step of seg.steps) {
+        if (step.kind !== "tool") continue;
+        if (step.block.done === false) {
+          runningTools.push({ block: step.block, segIndex: si });
+        } else {
+          completedTools += 1;
+        }
+      }
+    }
+  }
+
+  if (runningTools.length > 0 && lastTurn) {
+    const latest = runningTools[runningTools.length - 1];
+    const info = classifyTool(latest.block.name);
+    const target = (latest.block.summary ?? "").trim();
+    const detail = target && target !== latest.block.name ? target : undefined;
+    const progressParts: string[] = [];
+    if (runningTools.length > 1) progressParts.push(`${runningTools.length} 项运行中`);
+    if (completedTools > 0) progressParts.push(`已完成 ${completedTools} 步`);
+    const hiddenAboveTail = latest.segIndex < lastTurn.segments.length - 1;
+    return {
+      kind: "tool",
+      label: info.activeLabel,
+      detail,
+      progress: progressParts.join(" · ") || undefined,
+      tone: "info",
+      hiddenAboveTail,
+    };
+  }
+
+  const active = input.streaming || input.sending || Boolean(lastTurn?.streaming);
+  if (!active) return null;
+
+  const progress = completedTools > 0 ? `已完成 ${completedTools} 步` : undefined;
+  const lastSeg = lastTurn?.segments[lastTurn.segments.length - 1];
+
+  if (lastSeg?.kind === "process-group" && lastSeg.live) {
+    if (lastSeg.toolCount > 0) {
+      return {
+        kind: "thinking",
+        label: "正在思考下一步…",
+        progress,
+        tone: "thinking",
+      };
+    }
+    return {
+      kind: "thinking",
+      label: "正在思考…",
+      detail: latestThinkingPreview(lastSeg.steps),
+      progress,
+      tone: "thinking",
+    };
+  }
+
+  if (lastSeg?.kind === "text" && lastSeg.live) {
+    return {
+      kind: "streaming",
+      label: "正在生成回复…",
+      progress,
+      tone: "info",
+    };
+  }
+
+  if (input.streaming || lastTurn?.streaming) {
+    return {
+      kind: "thinking",
+      label: lastTurn?.hasVisibleBlocks ? "正在继续处理…" : "正在思考…",
+      progress,
+      tone: "thinking",
+    };
+  }
+
+  if (input.preparing && input.sending) {
+    return {
+      kind: "preparing",
+      label: "正在启动 Agent，就绪后自动发送…",
+      tone: "neutral",
+    };
+  }
+
+  if (input.sending) {
+    return {
+      kind: "sending",
+      label: "正在思考…",
+      tone: "thinking",
+    };
+  }
+
+  return null;
 }

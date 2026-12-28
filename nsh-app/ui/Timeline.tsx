@@ -47,6 +47,7 @@ import {
   computeRulerTickVisual,
   computeSendPinSpacer,
   computeTimelinePaddingRight,
+  deriveLiveActivity,
   extractTurnAnchors,
   mergeTurnAnchors,
   RULER_TICK_MAX_WIDTH,
@@ -56,6 +57,7 @@ import {
   SEND_PIN_TOP_GAP,
   sampleRulerTicks,
   type AssistantTurnEntry,
+  type LiveActivityState,
   type ProcessGroupSegment,
   type ProcessStep,
   type TextSegment,
@@ -955,7 +957,15 @@ function AssistantTurnView(props: {
   };
   const forkDisabled = () =>
     !!props.wb.sessionAction() || props.wb.chat.streaming() || props.wb.chat.preparing();
-  const awaitingFirstContent = () => streaming() && !turn().hasVisibleBlocks;
+  const awaitingNextStep = () => {
+    const t = turn();
+    if (t.errorMessage) return false;
+    if (t.streaming && !t.hasVisibleBlocks) return true;
+    const lastMsg = t.messages[t.messages.length - 1];
+    const lastSeg = t.segments[t.segments.length - 1];
+    // 已有正文后新起一轮 assistant 消息（尚未收到首块）时，在正文末尾补展示等待行，避免无反馈像卡死。
+    return !!lastMsg?.streaming && !(lastMsg.blocks?.length) && !(lastSeg?.kind === "process-group" && lastSeg.live);
+  };
 
   const openMarkdownImage = async (clicked: TextViewImage, rawMarkdown: string) => {
     const refs: MarkdownImageRef[] = extractMarkdownImages(rawMarkdown);
@@ -1056,7 +1066,7 @@ function AssistantTurnView(props: {
         )}
       </Each>
 
-      <If when={awaitingFirstContent() && !turn().errorMessage}>
+      <If when={awaitingNextStep()}>
         <PendingThinkingRow wb={props.wb} p={p} />
       </If>
 
@@ -1948,6 +1958,211 @@ function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; onP
   );
 }
 
+function LiveActivityBar(props: {
+  wb: Workbench;
+  p: Palette;
+  activity: () => LiveActivityState;
+  following: () => boolean;
+  onJumpToLatest: () => void;
+}) {
+  const p = props.p;
+  const now = signal(Date.now());
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stopTimer = () => {
+    if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+  cleanup(stopTimer);
+  effect(() => {
+    const retry = props.wb.chat.retry();
+    stopTimer();
+    if (!retry || retry.inFlight) return;
+    timer = setInterval(() => {
+      const current = props.wb.chat.retry();
+      if (!current || current.inFlight) {
+        stopTimer();
+        return;
+      }
+      now.set(Date.now());
+    }, 250);
+  });
+
+  const isWarning = () => props.activity().tone === "warning";
+  const spinnerColor = () => {
+    const tone = props.activity().tone;
+    if (tone === "warning") return p.warning;
+    if (tone === "thinking") return p.thinking;
+    if (tone === "info") return p.info;
+    return p.graphite;
+  };
+  const labelText = () => {
+    const current = props.activity();
+    if (current.kind === "retry") {
+      const retry = props.wb.chat.retry();
+      if (retry) return formatRetryStatus(retry, Math.max(now(), Date.now()));
+    }
+    return current.label;
+  };
+  const detailText = () => props.activity().detail ?? "";
+  const progressText = () => props.activity().progress ?? "";
+  const isMonoDetail = () => props.activity().kind === "tool" || props.activity().kind === "retry";
+  const jumpable = () => !props.following();
+
+  return (
+    <View
+      style={{
+        flexShrink: 0,
+        paddingHorizontal: LAYOUT.gutter,
+        paddingTop: SPACE.xs,
+        paddingBottom: 2,
+      }}
+    >
+      <View
+        testID="timeline-live-activity-bar"
+        style={{
+          width: "100%",
+          maxWidth: LAYOUT.contentMax,
+          alignSelf: "center",
+          minHeight: 34,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingHorizontal: 11,
+          paddingVertical: 6,
+          borderRadius: 10,
+          borderCurve: "continuous",
+          borderWidth: 1,
+          borderColor: isWarning() ? p.warningBorder : p.hairlineStrong,
+          backgroundColor: isWarning() ? p.warningBg : p.canvasRaised,
+        }}
+      >
+        <View
+          onPress={
+            jumpable()
+              ? () => {
+                  props.onJumpToLatest();
+                }
+              : undefined
+          }
+          tooltip={detailText() ? tip(p, `${labelText()} · ${detailText()}`) : undefined}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 7,
+            overflow: "hidden",
+          }}
+        >
+          <View style={{ width: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <Spinner p={p} color={spinnerColor()} size={12} />
+          </View>
+          <Text
+            style={{
+              flexShrink: detailText() ? 0 : 1,
+              minWidth: 0,
+              fontSize: 12,
+              lineHeight: 16,
+              fontWeight: 500,
+              letterSpacing: -0.1,
+              color: p.inkStrong,
+              fontFamily: FONT_SANS,
+              fontVariant: ["tabular-nums"],
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {labelText()}
+          </Text>
+          <If when={!!detailText()}>
+            {() => (
+              <View
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  overflow: "hidden",
+                }}
+              >
+                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, flexShrink: 0 }}>·</Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    flexShrink: 1,
+                    fontSize: 11.5,
+                    lineHeight: 16,
+                    color: p.graphite,
+                    fontFamily: isMonoDetail() ? FONT_MONO : FONT_SANS,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {detailText()}
+                </Text>
+              </View>
+            )}
+          </If>
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          <If when={!!progressText()}>
+            {() => (
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 15,
+                  color: p.mist,
+                  fontFamily: FONT_SANS,
+                  fontVariant: ["tabular-nums"],
+                  flexShrink: 0,
+                }}
+              >
+                {progressText()}
+              </Text>
+            )}
+          </If>
+          <If when={jumpable()}>
+            {() => (
+              <View
+                role="button"
+                accessible
+                accessibilityLabel="回到最新消息"
+                tooltip={tip(p, "跳到最新运行步骤")}
+                onPress={props.onJumpToLatest}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: p.hairlineStrong,
+                  backgroundColor: p.paper,
+                  flexShrink: 0,
+                  ...EASE_OUT,
+                }}
+                hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.ashHover }}
+                activeStyle={{ backgroundColor: p.ash }}
+              >
+                <Icon icon={ArrowDown} size={11.5} style={{ color: p.ink }} />
+                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
+                  回到最新
+                </Text>
+              </View>
+            )}
+          </If>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function Timeline(props: {
   wb: Workbench;
   p: Palette;
@@ -1979,6 +2194,7 @@ export function Timeline(props: {
     return 0;
   });
   const viewportHeight = signal(0);
+  const containerHeight = signal(0);
   const viewportWidth = signal(0);
   const listTopOffset = signal(30);
   const layoutTick = signal(0);
@@ -2051,6 +2267,29 @@ export function Timeline(props: {
   const contentPaddingRight = computed(() =>
     computeTimelinePaddingRight(viewportWidth(), turns().length > 0, LAYOUT.contentMax, LAYOUT.gutter),
   );
+  const liveActivity = computed(() =>
+    props.readOnly
+      ? null
+      : deriveLiveActivity({
+          entries: entries(),
+          streaming: wb.chat.streaming(),
+          sending: wb.chat.sending(),
+          preparing: wb.chat.preparing(),
+          stopping: wb.chat.stopping(),
+          retry: wb.chat.retry(),
+        }),
+  );
+
+  const showLiveBar = computed(() => {
+    const activity = liveActivity();
+    if (!activity) return false;
+    if (props.activeMatchId?.()) return false;
+    if (!follow()) return true;
+    if (activity.hiddenAboveTail) return true;
+    const ch = containerHeight();
+    return ch > 0 && naturalContentHeight() > ch + 24 && sendSpacerHeight() === 0;
+  });
+
   const showPendingThinking = computed(() => {
     const retry = wb.chat.retry();
     if (!retry && !wb.chat.sending() && !wb.chat.streaming()) return false;
@@ -2119,6 +2358,7 @@ export function Timeline(props: {
     void wb.chat.streaming();
     void wb.historyStatus();
     void wb.historyStart();
+    void showLiveBar();
     void layoutTick();
     const natural = naturalContentHeight();
     const spacer = sendSpacerHeight();
@@ -2321,7 +2561,13 @@ export function Timeline(props: {
   };
 
   return (
-    <View style={{ flex: 1, minHeight: 0 }}>
+    <View
+      onLayout={(e) => {
+        if (e.bounds.size.height > 0) containerHeight.set(e.bounds.size.height);
+      }}
+      style={{ flex: 1, minHeight: 0, flexDirection: "column" }}
+    >
+      <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll
         ref={(ref) => {
           scrollRef = ref;
@@ -2332,8 +2578,11 @@ export function Timeline(props: {
         }}
         onScroll={(e) => {
           const prevOffset = scrollOffset();
-          const movedUp = e.offset.y < prevOffset;
-          const movedDown = e.offset.y > prevOffset;
+          const prevContent = contentHeight();
+          // 过程卡片自动折叠等导致的高度收缩会夹紧 offset.y，不属于用户主动上翻。
+          const contentShrank = prevContent > 0 && e.contentSize.height < prevContent - 2;
+          const movedUp = !contentShrank && e.offset.y < prevOffset - 0.5;
+          const movedDown = e.offset.y > prevOffset + 0.5;
           if (Math.abs(e.offset.y - prevOffset) > 2) manualActiveId.set(null);
           scrollOffset.set(e.offset.y);
           contentHeight.set(e.contentSize.height);
@@ -2553,7 +2802,7 @@ export function Timeline(props: {
         onWheel={forwardWheelFromRuler}
       />
 
-      <If when={!follow() && !(props.activeMatchId?.() ?? null) && wb.timeline().length > 0}>
+      <If when={!follow() && !showLiveBar() && !(props.activeMatchId?.() ?? null) && wb.timeline().length > 0}>
         {() => (
           <View style={{ position: "absolute", bottom: 14, right: turns().length > 0 ? 56 : 24 }}>
             <View
@@ -2581,6 +2830,19 @@ export function Timeline(props: {
               <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.inkStrong }}>回到最新</Text>
             </View>
           </View>
+        )}
+      </If>
+      </View>
+
+      <If when={showLiveBar()}>
+        {() => (
+          <LiveActivityBar
+            wb={wb}
+            p={p}
+            activity={() => liveActivity()!}
+            following={follow}
+            onJumpToLatest={jumpToLatest}
+          />
         )}
       </If>
     </View>
