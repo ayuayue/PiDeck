@@ -1543,8 +1543,9 @@ export function createWorkbench(
       historyStats.set(res.stats);
     }
     const session = selectedSession();
-    if (session && placeholder(session.title) && res.start === 0) {
-      const title = firstMessageTitle(items);
+    if (session && placeholder(session.title) && !manualTitles.has(session.id)) {
+      // 分页首屏只有最近几轮，不能把最近的追问当成第一条消息。
+      const title = res.start === 0 ? firstMessageTitle(items) : compactTitle(res.earlierTurns?.[0]?.preview ?? "");
       if (title) applySessionTitle(session.id, title);
     }
     historyStatus.set("ready");
@@ -1871,13 +1872,16 @@ export function createWorkbench(
   const view = computed<ViewMode>(() =>
     selectedSessionId() ? "session" : newSessionMode() ? "new" : "home",
   );
-  function firstMessageTitle(items: UiMessage[]) {
-    const firstUser = items.find((item) => item.kind === "user" && !!item.text?.trim());
-    if (!firstUser?.text) return "";
-    const collapsed = firstUser.text.trim().replace(/\s+/g, " ");
-    return collapsed.length > 48 ? `${collapsed.slice(0, 48)}…` : collapsed;
+  function compactTitle(text: string) {
+    const chars = Array.from(text.trim().replace(/\s+/g, " "));
+    return chars.length > 48 ? `${chars.slice(0, 48).join("")}…` : chars.join("");
   }
-  const newSessionTitle = computed(() => selectedSession()?.title || firstMessageTitle(timeline()) || "新会话");
+  function firstMessageTitle(items: UiMessage[]) {
+    const first = items.find((item) => item.kind === "user" && (item.text?.trim() || item.images?.length || item.imageCount));
+    return first ? compactTitle(first.text ?? "") || "[图片]" : "";
+  }
+  const draftName = signal("");
+  const newSessionTitle = computed(() => selectedSession()?.title || draftName() || firstMessageTitle(timeline()) || "新会话");
   const busy = computed(
     () => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping() || chat.permission() !== null,
   );
@@ -1888,19 +1892,30 @@ export function createWorkbench(
 
   // 首次发送成功到目录收录之间，项目、聊天和活动列表都可能收到较早的快照。
   const unlisted = new Set<string>();
-  const placeholder = (title: string) => !title.trim() || title === "新会话" || title === "新 ACP 会话";
+  const placeholder = (title: string) => ["", "新会话", "新 ACP 会话", "未命名会话"].includes(title.trim());
+  const manualTitles = new Map<string, string>();
+  const runtimeFallbacks = new Map<string, string>();
+
+  function resolvedTitle(row: Session) {
+    const manual = manualTitles.get(row.id);
+    if (manual) return manual;
+    const previous = knownSessions()[row.id];
+    if (previous?.projectId === row.projectId && !placeholder(previous.title) &&
+        (placeholder(row.title) || row.title === runtimeFallbacks.get(row.id))) return previous.title;
+    return row.title;
+  }
   function reconcileSessions(list: Session[], projectId?: string, includePending = true) {
     const known = knownSessions();
     const next = list.map((row) => {
       const previous = known[row.id];
       if (!previous || previous.projectId !== row.projectId) return row;
       if (projectId === row.projectId) unlisted.delete(row.id);
-      if (placeholder(row.title) && !placeholder(previous.title)) return { ...row, title: previous.title };
+      const title = resolvedTitle(row);
       // 聊天、活动列表可能先于所在项目拿到正式标题，不能只更新 knownSessions。
-      if (sessionTabIds().includes(row.id) && row.title !== previous.title && !placeholder(row.title)) {
-        applySessionTitle(row.id, row.title);
+      if (sessionTabIds().includes(row.id) && title !== previous.title && !placeholder(title)) {
+        applySessionTitle(row.id, title);
       }
-      return row;
+      return title === row.title ? row : { ...row, title };
     });
     if (!includePending) return next;
     for (const id of unlisted) {
@@ -1943,7 +1958,7 @@ export function createWorkbench(
     try {
       const response = await api.searchSessions(needle, 100);
       if (seq !== searchSeq || searchQuery().trim() !== needle) return;
-      searchResults.set(response.results);
+      searchResults.set(response.results.map((row) => ({ ...row, title: resolvedTitle(row) })));
       searchStatus.set("ready");
       indexState.set({
         ...indexState(),
@@ -2131,9 +2146,10 @@ export function createWorkbench(
     try {
       const response = await api.sessions({ projectId, limit: archivedSessionLimit(), archived: true });
       if (selectedProjectId() !== projectId) return;
-      archivedSessions.set(response.sessions);
+      const next = reconcileSessions(response.sessions, undefined, false);
+      archivedSessions.set(next);
       archivedSessionTotal.set(response.total);
-      rememberSessions(response.sessions);
+      rememberSessions(next);
     } catch {
       if (selectedProjectId() === projectId && !loadingMore) {
         archivedSessions.set([]);
@@ -3638,6 +3654,7 @@ export function createWorkbench(
     turnBlocked = false;
     cancelPreparingSend = null;
     openSeq++;
+    draftName.set("");
     openPromise = null;
     openPromiseSeq = -1;
     openKey = "";
@@ -4161,8 +4178,10 @@ export function createWorkbench(
       }
       case "session_renamed": {
         const name = String(ev.name ?? "").trim();
-        const id = selectedSessionId() ?? chat.sessionId();
-        if (name && id) applySessionTitle(id, name);
+        const id = selectedSessionId();
+        if (placeholder(name)) break;
+        if (id) applyRuntimeTitle(id, name);
+        else if (view() === "new") draftName.set(name);
         break;
       }
       case "settled": {
@@ -4389,13 +4408,16 @@ export function createWorkbench(
           (!!sid && s.id === sid)),
     );
     if (!match) return false;
+    const name = draftName();
     const title = placeholder(match.title) ? firstMessageTitle(timeline()) : "";
-    if (title) applySessionTitle(match.id, title);
+    if (name) applyRuntimeTitle(match.id, name);
+    else if (title) applySessionTitle(match.id, title);
+    draftName.set("");
     clearNewSessionAdoptTimer();
     // 新会话落盘只是同一引擎改名，不能为下一条消息重新打开进程。
     attachedKey = match.backend === "acp" ? `acp|${match.id}` : `${match.projectId}|${match.filePath.toLowerCase()}`;
     adoptDraft(match.id);
-    rememberSessions([title ? { ...match, title } : match]);
+    rememberSessions([sessionById(match.id) ?? match]);
     replaceDraftTab(projectId, match.id);
     liveSessionId.set(match.id);
     selectedSessionId.set(match.id);
@@ -4535,6 +4557,14 @@ export function createWorkbench(
     archivedOpen.set(!archivedOpen());
   }
 
+  function applyRuntimeTitle(id: string, name: string) {
+    if (manualTitles.has(id)) return;
+    // 结算触发的旧快照可能晚于改名到达；只拦截首条摘要，后续真正的新标题仍可同步。
+    const fallback = historyTurns()[0]?.preview ?? (historyStart() === 0 ? firstMessageTitle(timeline()) : "");
+    runtimeFallbacks.set(id, compactTitle(fallback));
+    applySessionTitle(id, name);
+  }
+
   function applySessionTitle(sessionId: string, title: string) {
     const rename = (list: Session[]) => list.map((item) => (item.id === sessionId ? { ...item, title } : item));
     sessions.set(rename(sessions()));
@@ -4557,6 +4587,8 @@ export function createWorkbench(
     }
     try {
       const res = await api.renameSession(session.id, title);
+      manualTitles.set(session.id, res.title);
+      runtimeFallbacks.delete(session.id);
       applySessionTitle(session.id, res.title);
       showToast("已重命名会话", "success");
       return true;
@@ -4606,6 +4638,8 @@ export function createWorkbench(
     }
     try {
       await api.deleteSession(session.id);
+      manualTitles.delete(session.id);
+      runtimeFallbacks.delete(session.id);
       unlisted.delete(session.id);
       // 列表移除前先关闭该会话的空闲运行时（关闭后 runtimeForSession 仍能按当前会话兜底）。
       await closeSessionRuntime(session);

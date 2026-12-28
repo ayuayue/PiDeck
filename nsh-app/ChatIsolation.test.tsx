@@ -907,6 +907,82 @@ test("重新打开占位标题的会话，使用完整历史首条用户消息�
   wb.goHome();
 });
 
+test("旧目录占位标题从首轮索引恢复，不拿分页尾部追问或替换已有标题", async () => {
+  const { wb } = setup({
+    history: async (file) => ({ sessionId: file, cwd: "", total: 31, start: 30, hasMore: true,
+      earlierTurns: [{ id: "first", offset: 0, preview: "最初的  需求" }],
+      items: [{ id: "last", kind: "user", text: "最近的追问" }] }),
+  });
+  try {
+    wb.sessions.set([{ ...session("a"), title: " 未命名会话 " }, { ...session("b"), title: "手动设置的名称" }]);
+    wb.selectSession("a");
+    await Promise.resolve();
+    expect(wb.selectedSession()?.title).toBe("最初的 需求");
+    wb.selectSession("b");
+    await Promise.resolve();
+    expect(wb.selectedSession()?.title).toBe("手动设置的名称");
+  } finally { wb.goHome(); }
+});
+
+test("首轮正式标题不被迟到的首条消息摘要或未命名目录覆盖", async () => {
+  const poll = controlledPoll();
+  const persisted = deferred<Session[]>();
+  const identity = { ...ready, sessionFile: "first.jsonl", sessionId: "first" };
+  const { wb } = setup({
+    chatOpen: async () => ({ ...emptyPoll, reused: false, runtimeId: 42, engineId: 42, state: identity }),
+    chatSync: async () => ({ state: identity }), chatPoll: poll.chatPoll,
+    sessions: async (q) => q?.archived ? { sessions: [], total: 0 } : { sessions: await persisted.promise, total: 2 },
+  });
+  try {
+    await wb.startNewSession();
+    wb.draft.set("检查首轮标题");
+    await wb.send();
+    expect(wb.selectedSession()?.title).toBe("检查首轮标题");
+    await poll.deliver({ events: [{ kind: "session_renamed", name: "正式标题" }], state: identity, cursor: 1 });
+    expect(wb.selectedSession()?.title).toBe("正式标题");
+    persisted.resolve([{ ...session("first"), title: "检查首轮标题", updatedAt: 2 }, session("b")]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(wb.selectedSession()?.updatedAt).toBe(2);
+    expect(wb.selectedSession()?.title).toBe("正式标题");
+    expect(wb.projectSessions().p[0].title).toBe("正式标题");
+    expect(wb.globalSessions()[0].title).toBe("正式标题");
+  } finally { wb.goHome(); }
+});
+
+test("首轮自动改名早于会话身份时保留标题，认领后同步到侧栏", async () => {
+  const poll = controlledPoll();
+  const sync = deferred<{ state: typeof ready & { sessionId: string; sessionFile: string } }>();
+  const { wb } = setup({
+    chatPoll: poll.chatPoll, chatSync: () => sync.promise,
+    sessions: async () => ({ sessions: [], total: 0 }),
+  });
+  try {
+    await wb.startNewSession();
+    wb.draft.set("原始问题");
+    await wb.send();
+    await poll.deliver({ events: [{ kind: "session_renamed", name: "首轮总结" }], cursor: 1 });
+    expect(wb.selectedSessionId()).toBe(null);
+    expect(wb.newSessionTitle()).toBe("首轮总结");
+    sync.resolve({ state: { ...ready, sessionId: "early", sessionFile: "early.jsonl" } });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(wb.selectedSession()?.title).toBe("首轮总结");
+    expect(wb.projectSessions().p[0].title).toBe("首轮总结");
+  } finally { wb.goHome(); }
+});
+
+test("手动命名后忽略同会话迟到的自动改名", async () => {
+  const poll = controlledPoll();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll, renameSession: async (_, title) => ({ ok: true, title }) });
+  try {
+    await select("a");
+    expect(await wb.renameSession(session("a"), "我的标题")).toBe(true);
+    await poll.deliver({ events: [{ kind: "session_renamed", name: "自动总结" }], cursor: 1 });
+    expect(wb.selectedSession()?.title).toBe("我的标题");
+  } finally { wb.goHome(); }
+});
+
 test("首轮列表迟到或只有占位标题，切走仍保留标签且不抢焦点", async () => {
   const persisted = deferred<Session[]>();
   const identity = { ...ready, sessionFile: "first.jsonl", sessionId: "first" };
@@ -922,7 +998,7 @@ test("首轮列表迟到或只有占位标题，切走仍保留标签且不抢�
   wb.selectSession("a");
   expect(wb.sessionTabIds()).toContain("first");
   expect(wb.projectSessions().p?.find((s) => s.id === "first")?.title).toBe("首轮 同步");
-  persisted.resolve([{ ...session("first"), title: "新会话" }, session("a"), session("b")]);
+  persisted.resolve([{ ...session("first"), title: "未命名会话" }, session("a"), session("b")]);
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(wb.selectedSessionId()).toBe("a");
   expect(wb.sessionById("first")?.title).toBe("首轮 同步");

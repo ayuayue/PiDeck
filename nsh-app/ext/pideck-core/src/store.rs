@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -288,9 +288,33 @@ fn compact_title(text: &str) -> String {
     out
 }
 
-/// 只读会话文件头部（128 KB），供列表发现 PiDeck catalog 里还没有的新会话。
+fn placeholder_title(title: &str) -> bool {
+    matches!(title.trim(), "" | "新会话" | "新 ACP 会话" | "未命名会话")
+}
+
+// 列表会频繁重扫。首条消息和模型只看文件头，再从尾部找晚于大段工具输出的改名。
+const SESSION_SCAN_BYTES: u64 = 128 * 1024;
+
+fn session_info_name(row: &Value) -> Option<&str> {
+    if row["type"] != "session_info" { return None; }
+    let name = row["name"].as_str()?.trim();
+    (!placeholder_title(name)).then_some(name)
+}
+
+fn tail_session_name(mut input: std::fs::File, size: u64) -> Option<String> {
+    // 多读一个字节以识别行首；不能把截断行中嵌套的 JSON 当成独立条目。
+    input.seek(SeekFrom::Start(size.checked_sub(SESSION_SCAN_BYTES + 1)?)).ok()?;
+    let mut tail = Vec::new();
+    input.take(SESSION_SCAN_BYTES + 1).read_to_end(&mut tail).ok()?;
+    let start = tail.iter().position(|&b| b == b'\n')? + 1;
+    String::from_utf8_lossy(&tail[start..]).lines().rev()
+        .filter(|line| line.contains("\"session_info\""))
+        .find_map(|line| session_info_name(&serde_json::from_str(line).ok()?).map(str::to_owned))
+}
+
 fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
-    let meta = std::fs::metadata(file).ok()?;
+    let mut input = std::fs::File::open(file).ok()?;
+    let meta = input.metadata().ok()?;
     let updated_at = meta
         .modified()
         .ok()
@@ -298,7 +322,7 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0);
     let mut bytes = Vec::new();
-    std::fs::File::open(file).ok()?.take(128 * 1024).read_to_end(&mut bytes).ok()?;
+    input.by_ref().take(SESSION_SCAN_BYTES).read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let mut lines = text.lines();
     let header: Value = serde_json::from_str(lines.next()?).ok()?;
@@ -323,18 +347,15 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
     let header_is_subagent = !parent_session_path.is_empty()
         || header.get("origin").and_then(Value::as_str) == Some("subagent");
     let mut title = String::new();
-    let mut session_name = String::new();
+    let mut session_name = None;
     let mut provider = String::new();
     let mut model = String::new();
     for line in lines {
         let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
         match value.get("type").and_then(Value::as_str) {
             Some("session_info") => {
-                if let Some(name) = value.get("name").and_then(Value::as_str) {
-                    let cleaned = name.trim();
-                    if !cleaned.is_empty() {
-                        session_name = cleaned.to_owned();
-                    }
+                if let Some(name) = session_info_name(&value) {
+                    session_name = Some(name.to_owned());
                 }
             }
             Some("model_change") => {
@@ -358,8 +379,8 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
             _ => {}
         }
     }
-    let resolved_title = if !session_name.is_empty() {
-        session_name
+    let resolved_title = if let Some(name) = tail_session_name(input, meta.len()).or(session_name) {
+        name
     } else if !title.is_empty() {
         title
     } else {
@@ -525,6 +546,13 @@ fn collect_sessions(
                 if view.project_id != filter {
                     return None;
                 }
+            }
+            if view.backend == "pi" && placeholder_title(&view.title) && !view.file_path.is_empty()
+                && !ws.session_titles.contains_key(&view.id)
+                && let Some(scanned) = read_scanned_session(Path::new(&view.file_path), &view.project_id)
+                && scanned.id == view.id && !placeholder_title(&scanned.title)
+            {
+                view.title = scanned.title;
             }
             if view.backend == "acp" && !view.acp_tool_id.is_empty() {
                 if let Some(name) = acp_tool_names.get(&view.acp_tool_id) {
@@ -1704,7 +1732,16 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             if current_chat_backend() == "acp" {
                 Ok(acp::poll(&payload)?.to_string())
             } else {
-                Ok(chat::poll(&payload)?.to_string())
+                let mut poll = chat::poll(&payload)?;
+                // 仅收到改名时检查持久化的手动覆盖，不在每次轮询读取工作区。
+                if let Some(id) = poll["state"]["sessionId"].as_str().map(str::to_owned)
+                    && let Some(events) = poll["events"].as_array_mut()
+                    && events.iter().any(|event| event["kind"] == "session_renamed")
+                    && workspace::load(state_dir).session_titles.contains_key(&id)
+                {
+                    events.retain(|event| event["kind"] != "session_renamed");
+                }
+                Ok(poll.to_string())
             }
         }
         "chat.state" => {
@@ -2377,6 +2414,37 @@ mod tests {
         let fallback_view = read_scanned_session(&fallback_file, "p1").expect("should scan fallback");
         assert_eq!(fallback_view.title, "仅首条提问");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scanned_session_reads_late_name_and_repairs_only_matching_catalog_placeholders() {
+        let root = fixture();
+        let state = state_for(&root);
+        write_fixture(&root);
+        let file = root.join("large.jsonl");
+        let content = [
+            json!({"type":"session","id":"late"}).to_string(),
+            json!({"type":"message","message":{"role":"user","content":"起初的问题"}}).to_string(),
+            json!({"type":"session_info","name":"旧名称"}).to_string(),
+            json!({"type":"message","message":{"role":"toolResult","content":"x".repeat(300_000)}}).to_string(),
+            json!({"type":"session_info","name":"最终标题"}).to_string(),
+            json!({"type":"session_info","name":"新会话"}).to_string(),
+            r#"{"type":"session_info","name":"未写完"#.to_owned(),
+        ].join("\n");
+        fs::write(&file, &content).unwrap();
+        assert_eq!(read_scanned_session(&file, "p2").unwrap().title, "最终标题");
+        let catalog = root.join("session-catalog.json");
+        let listed_title = |id: &str, title: &str| {
+            fs::write(&catalog, json!({"version":1,"sessions":[{
+                "id":id, "projectId":"p2", "filePath":file, "title":title, "source":"pi"
+            }]}).to_string()).unwrap();
+            collect_sessions(&root, &state, Some("p2"), Some(false)).unwrap()[0].title.clone()
+        };
+        assert_eq!(listed_title("late", "未命名会话"), "最终标题");
+        assert_eq!(listed_title("different", "新会话"), "新会话");
+        assert_eq!(listed_title("late", "目录自定义"), "目录自定义");
+        assert_eq!(fs::read_to_string(file).unwrap(), content);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
