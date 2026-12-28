@@ -46,6 +46,7 @@ const USAGE = `PiDeck NSH 热更新与发布工具
 用法：node scripts/updater.mjs <命令> [选项]
 
 命令：
+  本机开发请运行 node scripts/local-updater.mjs，自动监听并发布到 127.0.0.1:4173
   init-keys      生成 manifest / root / release 签名密钥与证书，并将公钥写入 nsh.json
   package-base   打包当前平台基座安装包，并归档基座 .zip 与 build .nshpkg 供后续增量补丁使用
   publish-hot    打包签名 .nshpkg 热更包，自动与历史包生成 .nshpatch 增量补丁与 latest.json(.sig)
@@ -73,8 +74,8 @@ const USAGE = `PiDeck NSH 热更新与发布工具
   --force                  init-keys 允许覆盖已有密钥
 `;
 
-function readConfig() {
-  return JSON.parse(readFileSync(NSH_JSON_PATH, "utf8"));
+function readConfig(appDir = APP_DIR) {
+  return JSON.parse(readFileSync(join(appDir, "nsh.json"), "utf8"));
 }
 
 function writeConfig(config) {
@@ -361,16 +362,11 @@ function printManifestSummary(outDir) {
   console.log("==============================================");
 }
 
-function cmdInitKeys(opts) {
-  const config = readConfig();
-  const appId = String(config.id || "com.ayuayue.pi-desktop").trim();
+export function initSigningKeys(opts, appId) {
   const keys = keyPaths(opts.keysDir);
-  mkdirSync(opts.keysDir, { recursive: true });
-
+  mkdirSync(opts.keysDir, { recursive: true, mode: 0o700 });
   const alreadyExists = existsSync(keys.manifestSecret) && existsSync(keys.rootSecret) && existsSync(keys.releaseSecret) && existsSync(keys.releaseCert);
-  if (alreadyExists && !opts.force) {
-    console.log(`签名密钥已存在于 ${opts.keysDir}（如需重生成请加 --force）。正在同步公钥到 nsh.json…`);
-  } else {
+  if (!alreadyExists || opts.force) {
     if (opts.force) {
       for (const file of Object.values(keys)) rmSync(file, { force: true });
     }
@@ -396,6 +392,12 @@ function cmdInitKeys(opts) {
     );
   }
 
+  return keys;
+}
+
+function cmdInitKeys(opts) {
+  const config = readConfig();
+  const keys = initSigningKeys(opts, String(config.id || "com.ayuayue.pi-desktop").trim());
   const manifestPub = readFileSync(keys.manifestPub, "utf8").trim();
   const rootPub = readFileSync(keys.rootPub, "utf8").trim();
   config.updater = {
@@ -484,8 +486,8 @@ function cmdPackageBase(opts) {
   console.log(`           改动前端代码后运行：node scripts/updater.mjs publish-hot --notes "测试热更新" --serve`);
 }
 
-function cmdPublishHot(opts) {
-  const config = readConfig();
+export function cmdPublishHot(opts, appDir = APP_DIR) {
+  const config = readConfig(appDir);
   const keys = requireKeys(opts.keysDir, true);
   const state = readFeedState(opts.feedDir);
   const version = opts.version || String(config.version || "0.1.0");
@@ -519,9 +521,10 @@ function cmdPublishHot(opts) {
       pkgOutPath,
       ".",
     ],
-    { cwd: APP_DIR },
+    { cwd: appDir },
   );
-  copyFileSync(pkgOutPath, pkgHistoryPath);
+  if (opts.verifyRoot) run(NSH_BIN, ["verify", "--root", opts.verifyRoot, pkgOutPath], { cwd: appDir });
+  if (opts.archive !== false) copyFileSync(pkgOutPath, pkgHistoryPath);
 
   const prevCandidates = [
     ...opts.previousPackages,
@@ -555,13 +558,15 @@ function cmdPublishHot(opts) {
   for (const prev of uniquePrev) {
     manifestArgs.push("--previous-package", prev);
   }
-  run(NSH_BIN, manifestArgs, { cwd: APP_DIR });
+  run(NSH_BIN, manifestArgs, { cwd: appDir });
 
   state.lastBuild = Math.max(state.lastBuild, build);
-  state.packages = [
-    ...state.packages.filter((item) => item.build !== build),
-    { version, build, file: pkgHistoryPath, createdAt: Date.now() },
-  ].sort((a, b) => a.build - b.build);
+  if (opts.archive !== false) {
+    state.packages = [
+      ...state.packages.filter((item) => item.build !== build),
+      { version, build, file: pkgHistoryPath, createdAt: Date.now() },
+    ].sort((a, b) => a.build - b.build);
+  }
   writeFeedState(opts.feedDir, state);
 
   printManifestSummary(outDir);
@@ -716,7 +721,7 @@ function contentTypeFor(filePath) {
   }
 }
 
-function cmdServe(opts) {
+export function cmdServe(opts) {
   const serveDir = opts.outDir || join(opts.feedDir, "current");
   mkdirSync(serveDir, { recursive: true });
   const server = http.createServer((req, res) => {
@@ -787,6 +792,7 @@ function cmdServe(opts) {
     console.log(`托管目录：${serveDir}`);
     console.log("在打包好的 PiDeck → 设置 → 软件更新 → 自定义更新源 填入上述地址即可实测热更新。按 Ctrl+C 停止。\n");
   });
+  return server;
 }
 
 function cmdStatus(opts) {
@@ -806,7 +812,7 @@ function cmdStatus(opts) {
   }
 }
 
-try {
+function main() {
   const opts = parseArgs(process.argv.slice(2));
   switch (opts.command) {
     case "init-keys":
@@ -832,7 +838,13 @@ try {
       console.log(USAGE);
       break;
   }
-} catch (error) {
-  console.error(`\n[updater] ${error instanceof Error ? error.message : String(error)}`);
-  process.exit(1);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`\n[updater] ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
 }
