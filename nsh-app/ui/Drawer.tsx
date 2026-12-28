@@ -782,22 +782,25 @@ function ChevronRight_(props: { size: number; color: string }) {
   return <Icon icon={ChevronRight} size={props.size} style={{ color: props.color }} />;
 }
 
-function InfoRow(props: { p: Palette; label: string; value: string; mono?: boolean }) {
+function InfoRow(props: { p: Palette; label: string; value: string; mono?: boolean; lines?: number }) {
   const p = props.p;
+  const text = props.value || "—";
   return (
     <View style={{ gap: 3, paddingVertical: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
         {props.label}
       </Text>
       <Text
+        tooltip={props.lines ? tip(p, text, { placement: "left", offset: 8 }) : undefined}
         style={{
           fontSize: 12,
           lineHeight: 18,
           color: p.charcoal,
           fontFamily: props.mono ? FONT_MONO : FONT_SANS,
+          numberOfLines: props.lines,
         }}
       >
-        {props.value || "—"}
+        {text}
       </Text>
     </View>
   );
@@ -826,7 +829,7 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
           <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="项目" value={project()?.name ?? ""} />
             <InfoRow p={p} label="工作目录" value={project()?.path ?? ""} mono />
-            <InfoRow p={p} label="会话" value={session()?.title ?? (wb.view() === "new" ? "新会话（尚未发送）" : "未选择会话")} />
+            <InfoRow p={p} label="会话" lines={2} value={session()?.title ?? (wb.view() === "new" ? "新会话（尚未发送）" : "未选择会话")} />
             <InfoRow p={p} label="会话文件" value={session()?.filePath ?? engineSession() ?? ""} mono />
             <InfoRow p={p} label="模型" value={model() ? `${model()?.provider} / ${model()?.name}` : session()?.model ?? ""} />
             <InfoRow p={p} label="思考强度" value={wb.chat.thinkingLevel() ?? ""} />
