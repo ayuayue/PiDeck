@@ -1823,6 +1823,7 @@ const api: PideckApi = {
       content: text,
     };
   },
+  savePaste: async () => "paste-0123456789abcdef0123.txt",
   fileSearch: async (_projectId, query, limit = 12) => {
     const needle = query.trim().toLowerCase();
     const items = Object.values(treeByDir)

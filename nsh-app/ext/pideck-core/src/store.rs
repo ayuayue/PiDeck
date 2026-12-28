@@ -1069,11 +1069,23 @@ fn export_session_markdown(state_dir: &Path, root: &Path, session_id: &str) -> R
 }
 
 fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result<String, String> {
-    let payload: Value = if body.trim().is_empty() {
+    let mut payload: Value = if body.trim().is_empty() {
         json!({})
     } else {
         serde_json::from_str(body).map_err(|e| format!("请求体不是合法 JSON: {e}"))?
     };
+
+    let field = match route {
+        "chat.send" => Some("message"),
+        "chat.compact" => Some("customInstructions"),
+        _ => None,
+    };
+    if let Some(field) = field
+        && let Some(text) = payload[field].as_str()
+        && let Some(expanded) = crate::paste::expand(state_dir, text)?
+    {
+        payload[field] = Value::String(expanded);
+    }
 
     match route {
         "app.info" => Ok(json!({
@@ -1443,6 +1455,11 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let rel = payload.get("path").and_then(Value::as_str).unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::read_file(&root_path, rel)?.to_string())
+        }
+        "paste.save" => {
+            let id = payload["id"].as_str().unwrap_or_default();
+            let text = payload["text"].as_str().unwrap_or_default();
+            Ok(json!(crate::paste::save(state_dir, id, text)?).to_string())
         }
         "files.search" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
@@ -1888,6 +1905,28 @@ mod tests {
         let dir = root.join("nsh-state");
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn paste_files_round_trip_only_generated_references() {
+        let root = fixture();
+        let state = state_for(&root);
+        let id = "0123456789abcdef0123";
+        let text = "日志\r\n😀\n@paste-aaaaaaaaaaaaaaaaaaaa.txt";
+        let body = json!({ "id": id, "text": text }).to_string();
+        let raw = dispatch_in(&root, &state, "paste.save", &body).unwrap();
+        let name: String = serde_json::from_str(&raw).unwrap();
+        assert_eq!(name, format!("paste-{id}.txt"));
+        assert_eq!(fs::read_to_string(state.join("paste-files").join(&name)).unwrap(), text);
+        assert!(dispatch_in(&root, &state, "paste.save", &body).is_err());
+        assert!(crate::paste::save(&state, "../escape", text).is_err());
+        let message = format!("前 @{name} @src/main.ts @{name} 后");
+        assert_eq!(crate::paste::expand(&state, &message).unwrap(), Some(format!("前 {text} @src/main.ts {text} 后")));
+        assert_eq!(crate::paste::expand(&state, &format!("@{name}.bak @paste-../x.txt")).unwrap(), None);
+        fs::remove_file(state.join("paste-files").join(name)).unwrap();
+        let err = dispatch_in(&root, &state, "chat.send", &json!({"message": message}).to_string()).unwrap_err();
+        assert!(err.contains("重新粘贴"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn write_fixture(root: &Path) {

@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
 
@@ -904,6 +905,7 @@ export interface PideckApi {
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number, turnLimit?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
+  savePaste(text: string): Promise<string>;
   fileSearch(projectId: string, query: string, limit?: number): Promise<FileSearchResponse>;
   projectWatch(projectId: string): Promise<ProjectWatchSignature>;
   terminalShells(): Promise<{ shells: TerminalShellInfo[]; default: string }>;
@@ -1043,6 +1045,7 @@ export const coreApi: PideckApi = {
     }),
   fileTree: (projectId, path = "") => request<FileTreeResponse>("files.tree", { projectId, path }),
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),
+  savePaste: (text) => request<string>("paste.save", { id: randomBytes(10).toString("hex"), text }),
   fileSearch: (projectId, query, limit = 12) =>
     request<FileSearchResponse>("files.search", { projectId, query, limit }),
   projectWatch: (projectId) => request<ProjectWatchSignature>("projects.watch", { projectId }),

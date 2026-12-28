@@ -17,6 +17,7 @@ mod imports;
 mod index;
 mod model;
 mod model_config;
+mod paste;
 mod paths;
 mod settings;
 mod store;

@@ -135,6 +135,44 @@ test("直接将历史消息排队，不覆盖原草稿", async () => {
   expect(app.shows("原草稿")).toBe(true);
 });
 
+const field = "id:composer-input";
+
+test("选中后粘贴多行替换原文，继续输入接在粘贴末尾", async () => {
+  const app = await preview();
+  await app.type(input, "替换我");
+  await app.keyboard.press("mod+a");
+  await app.paste(field, { text: "第一行\r\n第二行😀\r\n最后" });
+  await app.keyboard.press("x");
+  expect(app.value(field)).toBe("第一行\n第二行😀\n最后x");
+  expect(app.texts("id:count")).toContain("0");
+});
+
+test("短文本原样插入，达到 5000 字符时替换为可编辑的文件引用，排队保留引用", async () => {
+  const app = await preview();
+  const text = "日志行\n".repeat(1250);
+  await app.paste(input, { text: text.slice(1) });
+  expect(app.value(field)).toBe(text.slice(1));
+  await app.keyboard.press("mod+a");
+  await app.paste(field, { text });
+  await app.waitUntil(() => app.value(field)?.startsWith("@paste-") === true);
+  const ref = app.value(field)!;
+  expect(/^@paste-[0-9a-f]+\.txt $/.test(ref)).toBe(true);
+  await app.keyboard.press("x");
+  expect(app.value(field)).toBe(ref + "x");
+  await app.keyboard.press("enter");
+  expect(app.texts("id:count")).toContain("1");
+  expect(app.shows(ref + "x")).toBe(true);
+});
+
+test("保存长文本失败时不丢失原文，也不提交消息", async () => {
+  const app = await preview();
+  const text = "写入失败".repeat(1250);
+  await app.paste(input, { text });
+  await app.waitUntil(() => app.value(field) === text);
+  expect(app.texts("id:notice").join("")).toContain("已直接粘贴原文");
+  expect(app.texts("id:count")).toContain("0");
+});
+
 test("多行粘贴不触发提交，输入区限高且保留全部字符", async () => {
   const app = await preview();
   const text = "保留这一行的全部内容。\n".repeat(300);

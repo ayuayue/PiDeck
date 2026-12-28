@@ -6,6 +6,10 @@ import { createWorkbench } from "../ui/workbench";
 
 const wb = createWorkbench({
   ...coreApi,
+  async savePaste(text) {
+    if (text.startsWith("写入失败")) throw new Error("unavailable");
+    return "paste-0123456789abcdef0123.txt";
+  },
   async fileSearch(_id, query) {
     if (query === "bad") throw new Error("unavailable");
     const path = "src/hello world.ts";

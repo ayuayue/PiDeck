@@ -26,6 +26,9 @@ import { GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT
 import type { Workbench } from "./workbench";
 import { IconButton, Spinner, onAccent, tip } from "./widgets";
 
+const PASTE_FILE_MIN_CHARS = 5000;
+const INPUT_LINE_HEIGHT = 22;
+
 type Trigger =
   | { kind: "slash"; query: string; start: number; end: number }
   | { kind: "file"; query: string; start: number; end: number };
@@ -247,14 +250,16 @@ export function Composer(props: {
     const current = recall();
     return current ? current.entries[current.index] : wb.draft();
   };
-  const reading = linkedSignal(() => {
+  const sessionTask = () => linkedSignal(() => {
     void wb.selectedProjectId();
     void wb.selectedSessionId();
     return null as object | null;
   });
+  const reading = sessionTask();
+  const savingPaste = sessionTask();
   let disposed = false;
   cleanup(() => { disposed = true; });
-  const ready = () => !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
+  const ready = () => !savingPaste() && !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
   const canQueue = () =>
     (wb.chat.streaming() || wb.chat.sending()) && !wb.chat.stopping() && !wb.chat.permission();
   const sendBlocked = () =>
@@ -282,6 +287,7 @@ export function Composer(props: {
 
   // ---------- `/` 命令与 `@` 文件引用建议 ----------
   let inputRef: InputRef | null = null;
+  let pasteEnd: number | null = null;
   let selectionStart = wb.draft().length;
   const dragging = signal(false);
   const caret = signal(wb.draft().length);
@@ -444,6 +450,35 @@ export function Composer(props: {
     if (replace) inputRef.setSelection(start, end);
     inputRef.insertText(referenceText(text, start, end, paths));
     dismissed.set(true);
+  }
+
+  function insertPaste(text: string) {
+    if (!inputRef) return;
+    pasteEnd = selectionStart + text.replace(/\r\n?/g, "\n").length;
+    inputRef.insertText(text);
+  }
+
+  async function pasteText(text: string) {
+    if (text.length < PASTE_FILE_MIN_CHARS) return insertPaste(text);
+    if (savingPaste()) return wb.showToast("正在保存粘贴内容，请稍后再试");
+    const pending = {};
+    const draft = inputText();
+    const start = selectionStart;
+    const end = caret();
+    savingPaste.set(pending);
+    let name: string | undefined;
+    try {
+      name = await wb.api.savePaste(text);
+    } catch {
+      // 落盘失败时仍可按普通粘贴编辑原文。
+    }
+    if (disposed || savingPaste() !== pending) return;
+    savingPaste.set(null);
+    if (props.disabled || draft !== inputText() || start !== selectionStart || end !== caret()) {
+      return wb.showToast("输入位置已改变，请重新粘贴");
+    }
+    if (!name) wb.showToast("保存文件失败，已直接粘贴原文");
+    insertPaste(name ? referenceText(draft, start, end, [name]) : text);
   }
 
   function applyFile(path: string) {
@@ -812,6 +847,7 @@ export function Composer(props: {
               ref={(ref) => {
                 inputRef = ref;
               }}
+              testID="composer-input"
               multiline
               autoFocus
               caret={nativeCaret()}
@@ -843,11 +879,18 @@ export function Composer(props: {
               onPaste={({ text, uris, files, tooLarge }) => {
                 if (props.disabled) return;
                 if (uris.length) return insertLocalFiles(uris);
-                if (text) inputRef?.insertText(text);
+                if (text) void pasteText(text);
                 if (tooLarge.length) wb.showToast("单张图片不能超过 4 MiB，本次图片未添加");
                 else if (files.length) void attach(files);
               }}
               onSelectionChange={({ start, end }) => {
+                const endOfPaste = pasteEnd;
+                pasteEnd = null;
+                if (start === end && end === endOfPaste && height() > 48) {
+                  // Windows 按扩高前的单行视口滚动；布局完成后重新定位，原地 setSelection 不会刷新滚动。
+                  inputRef?.setSelection(0);
+                  inputRef?.setSelection(end);
+                }
                 selectionStart = start;
                 caret.set(end);
                 hasSelection.set(start !== end);
@@ -875,7 +918,8 @@ export function Composer(props: {
               }}
               onSubmit={submit}
               onContentSizeChange={({ size }) => {
-                const next = Math.round(size.height);
+                // 多行时为原生行框的取整留余量，避免恰好容纳的首行被滚出视口。
+                const next = Math.round(size.height) + (size.height > INPUT_LINE_HEIGHT ? SPACE.xs : 0);
                 if (next !== contentHeight()) contentHeight.set(next);
               }}
               placeholder={placeholder()}
@@ -888,7 +932,7 @@ export function Composer(props: {
                 backgroundColor: "transparent",
                 color: p.charcoal,
                 fontSize: TYPE.body,
-                lineHeight: 22,
+                lineHeight: INPUT_LINE_HEIGHT,
                 fontFamily: FONT_SANS,
                 placeholderColor: p.graphite,
                 caretColor: p.brand,
