@@ -1,13 +1,14 @@
-import { atom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { sessionRecordsAtom } from "./session-atoms";
+import { sideTaskActiveIdAtom } from "./session-state-atoms";
 
 /**
  * 侧边任务面板当前展示的会话 id。
  * 刻意与 currentSessionIdAtom 正交：面板里切任务不改主工作区的焦点，
  * 否则「在侧边发一条追问」会把用户正在看的主会话顶掉。
+ * 声明在 session-state-atoms.ts（供 currentSessionIdAtom 写入守卫同文件引用，避免循环依赖），此处原样转出。
  */
-export const sideTaskActiveIdAtom = atom<string | null>(null);
+export { sideTaskActiveIdAtom };
 
 function isSameIdList(a: readonly string[], b: readonly string[]) {
 	if (a === b) return true;

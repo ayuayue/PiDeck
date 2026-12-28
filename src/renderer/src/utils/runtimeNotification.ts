@@ -8,6 +8,7 @@ const MAX_SEEN_RUNTIME_NOTIFICATIONS = 200;
 const seenBackgroundAskKeys = new Set<string>();
 
 import { formatAskTitle } from "./askUi";
+import { isSideTaskSession } from "./sessionTabs";
 import type { SessionRuntimeUiState } from "../atoms/session-atoms";
 
 export function getRuntimeNotificationKey(sessionId: string, runtimeGeneration: number, requestId: string): string {
@@ -47,6 +48,21 @@ export function forgetBackgroundAsk(key: string): void {
 
 export function getRememberedBackgroundAskKeys(): string[] {
 	return Array.from(seenBackgroundAskKeys);
+}
+
+/**
+ * 「前往会话」动作的统一跳转路由：
+ * - 侧边任务会话归属右侧「侧边任务」面板：交给面板打开并选中任务，绝不登记主区 Tab 或改写主区 currentSessionId
+ *   （否则主区与侧边任务面板同时挂载同一 sessionId，共享 Ask 草稿 atom 导致两边输入同步）；
+ * - 普通会话走原主区链路（让出页面式工作区、登记常驻 Tab、选中并滚到底）。
+ */
+export function runAskJumpAction(input: { sessionId: string; record: { projectId: string; sideTask?: boolean } | undefined; openSideTask: (sessionId: string) => void; openMainSession: (projectId: string, sessionId: string) => void }): void {
+	if (!input.record) return;
+	if (isSideTaskSession(input.record)) {
+		input.openSideTask(input.sessionId);
+		return;
+	}
+	input.openMainSession(input.record.projectId, input.sessionId);
 }
 
 /** Ask 提醒通知的展示信息拆分：会话名缺失时回退默认名，问题摘要取请求标题。 */

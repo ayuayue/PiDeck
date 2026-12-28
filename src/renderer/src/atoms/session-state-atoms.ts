@@ -10,16 +10,55 @@
 import { atom } from "jotai";
 import type { SessionRecord } from "../../../shared/types";
 import { sameProjectSessionList } from "../utils/sessionRecordIdentity";
+import { excludeSideTaskSessionIds, isSideTaskSession } from "../utils/sessionTabs";
 import type { SessionLoadState, SessionMessageCacheEntry } from "./session-atoms-types";
 
 export const sessionRecordsAtom = atom<Record<string, SessionRecord>>({});
 /** IDs detached from an in-memory runtime; rejects late catalog refreshes for them. */
 export const discardedTransientSessionIdsAtom = atom<Set<string>>(new Set<string>());
 export const sessionIdsByProjectAtom = atom<Record<string, string[]>>({});
-export const currentSessionIdAtom = atom<string | undefined>(undefined);
+
+/** 侧边任务面板当前展示的会话 id（与主区 currentSessionId 正交）。 */
+export const sideTaskActiveIdAtom = atom<string | null>(null);
+/** 状态层请求展开右侧「侧边任务」面板的一次性信号（递增计数，供抽屉 hook 消费）。 */
+export const sideTaskPanelOpenRequestAtom = atom(0);
+
+type SessionAtomAction<T> = T | ((prev: T) => T);
+const currentSessionIdBaseAtom = atom<string | undefined>(undefined);
+const sessionTabIdsBaseAtom = atom<string[]>([]);
+
+/**
+ * 主工作区当前会话（写入边界硬不变量）：
+ * 带 sideTask 标记的会话在任何写路径（hook、组件、store.set、函数式 updater）下都写不进主区当前会话；
+ * 写入被同步改道到侧边任务面板选中态 + 面板展开请求，主区状态连一帧脏值都不会出现。
+ * 释放标记（sideTask 清空）后即为普通会话，正常写入。
+ */
+export const currentSessionIdAtom = atom(
+	(get) => get(currentSessionIdBaseAtom),
+	(get, set, update: SessionAtomAction<string | undefined>) => {
+		const current = get(currentSessionIdBaseAtom);
+		const next = typeof update === "function" ? update(current) : update;
+		if (next && isSideTaskSession(get(sessionRecordsAtom)[next])) {
+			set(sideTaskActiveIdAtom, next);
+			set(sideTaskPanelOpenRequestAtom, get(sideTaskPanelOpenRequestAtom) + 1);
+			return;
+		}
+		if (!Object.is(next, current)) set(currentSessionIdBaseAtom, next);
+	},
+);
+
 /** 会话 Tab 栏（浏览器式多 Tab）：按打开顺序排列的会话 id 列表。
- *  关闭 Tab 只从列表移除，不 kill Agent；再次打开同一会话时复用已绑定运行时。 */
-export const sessionTabIdsAtom = atom<string[]>([]);
+ *  关闭 Tab 只从列表移除，不 kill Agent；再次打开同一会话时复用已绑定运行时。
+ *  状态层只读/只写不含 sideTask 会话的投影：任何直写或后续记录打标都不会让侧边任务进主区 Tab。 */
+export const sessionTabIdsAtom = atom(
+	(get) => excludeSideTaskSessionIds(get(sessionTabIdsBaseAtom), get(sessionRecordsAtom)),
+	(get, set, update: SessionAtomAction<string[]>) => {
+		const current = get(sessionTabIdsAtom);
+		const next = typeof update === "function" ? update(current) : update;
+		const filtered = excludeSideTaskSessionIds(next, get(sessionRecordsAtom));
+		if (!Object.is(filtered, get(sessionTabIdsBaseAtom))) set(sessionTabIdsBaseAtom, filtered);
+	},
+);
 /**
  * 运行时已停止（detach）的会话 id：消息缓存不再享受「打开 Tab 无条件保护」。
  * 重新绑定运行时（懒启动 / 重启 / 发送前绑定）或删除会话时清除。

@@ -93,14 +93,16 @@ export function ApprovalCard(props: {
 
 	return (
 		<Collapsible open={props.open} onOpenChange={props.onOpenChange} className={cn("ask-inline-bar ask-inline-bar--active relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-sm", props.className)}>
-			<div className="flex min-w-0 items-start gap-2 border-b border-border/70 bg-muted/25 px-3 py-1">
+			{/* 窄容器（如 240–320px 侧边任务抽屉、分屏窄栏）下标题最小保留 basis-24，
+			    放不下时右侧状态/按钮组整体折到下一行（ml-auto 右对齐），不再把标题挤成一字一行的竖排。 */}
+			<div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 border-b border-border/70 bg-muted/25 px-3 py-1">
 				<CollapsibleTrigger asChild>
 					<Button variant="ghost" size="icon-sm" className="size-7 shrink-0 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={optionsLabel} title={optionsLabel}>
 						<ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-base", !props.open && "-rotate-90")} aria-hidden="true" />
 					</Button>
 				</CollapsibleTrigger>
 				<CircleHelp className="mt-1 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-				<div className="min-w-0 flex-1 py-1">
+				<div className="min-w-0 flex-1 basis-24 py-1">
 					<PromptTooltip text={props.title}>
 						<div tabIndex={0} className="whitespace-pre-wrap [overflow-wrap:anywhere] text-caption font-semibold leading-relaxed text-foreground select-text">
 							{props.title}
@@ -116,7 +118,7 @@ export function ApprovalCard(props: {
 						</PromptTooltip>
 					) : null}
 				</div>
-				<div className="flex shrink-0 items-start gap-1">
+				<div className="ml-auto flex shrink-0 items-center gap-1">
 					{props.status ? (
 						<span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1 py-px text-micro font-medium text-primary">
 							{props.statusTone ? <StatusIndicator tone={props.statusTone} /> : null}

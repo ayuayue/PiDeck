@@ -11,6 +11,22 @@
 
 export type SessionTabOpenMode = "preview" | "permanent";
 
+type SideTaskFlagRecord = { sideTask?: boolean };
+
+/** 会话是否仍归属右侧「侧边任务」面板（只认真值 true，与 catalog 落库口径一致）。 */
+export function isSideTaskSession(record: SideTaskFlagRecord | undefined): boolean {
+	return record?.sideTask === true;
+}
+
+/**
+ * 主工作区 Tab 列表不承载仍归属侧边任务面板的会话。
+ * 无变化时返回原数组引用，避免触发无意义的 atom 写入与清理 effect 循环。
+ */
+export function excludeSideTaskSessionIds(ids: string[], records: Readonly<Record<string, SideTaskFlagRecord | undefined>>): string[] {
+	const next = ids.filter((id) => !isSideTaskSession(records[id]));
+	return next.length === ids.length ? ids : next;
+}
+
 /**
  * 以预览方式打开会话（VS Code 单击文件）：
  * - 已是常驻 Tab：不改列表，也不降级为预览；

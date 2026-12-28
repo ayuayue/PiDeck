@@ -6,6 +6,7 @@ import { useAcpToolDiscovery } from "./hooks/useAcpToolDiscovery";
 import { toggleThemeMode } from "./themeAppearance";
 import { DURATION_SLOW_MS, EASE_OUT_QUINT_CSS } from "./lib/motionTokens";
 import { configureNoticeDefaults, showNotice, type NoticeKind } from "./utils/notice";
+import { runAskJumpAction } from "./utils/runtimeNotification";
 import { copyTextWithCopiedNotice } from "./utils/clipboardNotice";
 import { buildSettingsCommands, type PaletteCommand } from "./utils/commandPaletteCommands";
 import { desktopApi as api, isLanWeb, missingElectronPreload } from "./desktopApi";
@@ -1119,10 +1120,9 @@ function AppWorkspace() {
 		restoreExpandedDirs,
 	});
 
-	const workspaceChrome = useSessionWorkspaceChrome({
-		currentSessionId,
-		activeProjectId,
-	});
+	// 侧边任务归属右侧抽屉面板：跳转统一经 reveal 打开面板并选中任务，不碰主区 Tab / currentSessionId。
+	const sideTasks = useSideTasks({ backend: effectiveAgentBackend, showToast, onOpenPanel: () => workspace.openDrawerForce("sideTask") });
+	const workspaceChrome = useSessionWorkspaceChrome({ currentSessionId, activeProjectId, onOpenSideTask: sideTasks.reveal });
 	// #354：catalog 身份归并后迁移渲染层持久化的「最近活动」引用（Tab 置顶在 chrome hook 内迁移）。
 	useSessionIdAliasMigration();
 
@@ -1153,6 +1153,7 @@ function AppWorkspace() {
 		removeSessionState,
 		removeSessionComposerState,
 		closeTabs: workspaceChrome.closeTabs,
+		onOpenSideTask: sideTasks.reveal,
 		refreshProjectSessions,
 		api,
 		showToast,
@@ -1223,14 +1224,6 @@ function AppWorkspace() {
 	const terminalTargetProject = terminalProjectId ? projects.find((project) => project.id === terminalProjectId) : undefined;
 
 	const quickTask = useQuickTask({ ready: settingsLoaded, backend: effectiveAgentBackend, upsertSession, selectSession: selectSessionCommand, registerSession: workspaceChrome.registerOpenSession, refreshProjects, getSessionRecord });
-
-	// 侧边任务：抽屉「侧边任务」面板持有的轻量会话。创建/切换/释放都在 useSideTasks 里，
-	// App 只负责「建好后把抽屉开到这个面板」，不登记主区 Tab、不改当前会话（面板自己寻址）。
-	const sideTasks = useSideTasks({
-		backend: effectiveAgentBackend,
-		showToast,
-		onCreated: () => workspace.openDrawerForce("sideTask"),
-	});
 
 	const openInBrowser = useCallback(
 		(url: string) => {
@@ -1658,22 +1651,24 @@ function AppWorkspace() {
 		[selectSessionCommand, store],
 	);
 
-	// 后台 Ask 通知「前往会话」：跳转的同时登记常驻 Tab——agent 开多时被询问的会话
-	// 可能根本没开 Tab（后台并行 ask 等），只切焦点的话回答完切换出去就找不到了。
-	// 必须在选会话之前让出页面式工作区（设置/定时任务/智能体）：它们盖在会话列上，
-	// 而「失活页面」只由 scope 变化触发——被询问的会话已经是 currentSessionId 时
-	// （在会话里触发 ask → 切到设置页 → 点「前往会话」）scope 不变，不清就毫无反应。
+	// 后台 Ask 通知「前往会话」：普通会话跳转同时登记常驻 Tab（避免后台并行 ask 回答后找不到），
+	// 且必须先让出页面式工作区（设置/定时任务等，它们盖在会话列上且 scope 不变不会自动失活）；
+	// 侧边任务会话则交给右侧任务面板打开，不登记主区 Tab、不抢主区会话焦点。
 	const jumpToAskSession = useCallback(
 		(sessionId: string) => {
-			const record = store.get(sessionRecordByIdAtomFamily(sessionId));
-			if (!record) return;
-			deactivateWorkspacePage();
-			// 「前往会话」= 要看会话：文件/Diff 占满中间栏时先让开（与侧栏点行同一语义）
-			workbench.revealSession();
-			workspaceChrome.registerOpenSession(sessionId, "permanent");
-			selectSessionCommand(record.projectId, sessionId, true);
+			runAskJumpAction({
+				sessionId,
+				record: store.get(sessionRecordByIdAtomFamily(sessionId)),
+				openSideTask: sideTasks.reveal,
+				openMainSession: (projectId, targetSessionId) => {
+					deactivateWorkspacePage();
+					workbench.revealSession();
+					workspaceChrome.registerOpenSession(targetSessionId, "permanent");
+					selectSessionCommand(projectId, targetSessionId, true);
+				},
+			});
 		},
-		[deactivateWorkspacePage, selectSessionCommand, store, workbench.revealSession, workspaceChrome],
+		[deactivateWorkspacePage, selectSessionCommand, sideTasks.reveal, store, workbench.revealSession, workspaceChrome],
 	);
 
 	// M7：后台 Ask 巡检全应用单点挂载（原寄生在每栏 runtime 控制器，全局订阅拖垮分屏）

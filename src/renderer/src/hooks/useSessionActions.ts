@@ -4,6 +4,7 @@ import { sessionExportRequestAtom } from "../atoms/session-export-atoms";
 import type { AgentBackend, ArchivedPiSession, CreateAnonymousSessionResult, Project, SessionRecord, SessionLaunchPreferences, SessionSummary } from "../../../shared/types";
 import { collectSessionSubtreeIds, getSessionEnvironment } from "../../../shared/sessionIdentity";
 import { isSameSessionPath } from "../agentListDisplay";
+import { isSideTaskSession } from "../utils/sessionTabs";
 import { t } from "../i18n";
 
 /**
@@ -53,6 +54,8 @@ export interface UseSessionActionsOptions {
 	removeSessionComposerState: (sessionId: string) => void;
 	/** 归档/删除前批量关 Tab；必须在清 session state 之前调用，否则焦点切不到邻居。 */
 	closeTabs: (sessionIds: string[]) => void;
+	/** 侧边任务会话的选中请求路由到右侧「侧边任务」面板，不改主区 currentSessionId。 */
+	onOpenSideTask?: (sessionId: string) => void;
 	refreshProjectSessions: RefreshProjectSessions;
 	/** 新建会话默认后端（设置项 defaultAgentBackend；缺省走 DEFAULT_AGENT_BACKEND）。 */
 	defaultBackend?: AgentBackend;
@@ -80,9 +83,33 @@ export interface UseSessionActionsOptions {
  */
 export function useSessionActions(options: UseSessionActionsOptions) {
 	const requestExport = useSetAtom(sessionExportRequestAtom);
-	const { openSessionRequestRef, creatingSessionDraftRef, activeProjectId, sessionsProjectId, projects, setActiveProjectId, setCurrentSessionId, getSessionRecord, getProjectSessionRecords, upsertSession, removeSessionState, removeSessionComposerState, closeTabs, refreshProjectSessions, api, showToast } = options;
+	const {
+		openSessionRequestRef,
+		creatingSessionDraftRef,
+		activeProjectId,
+		sessionsProjectId,
+		projects,
+		setActiveProjectId,
+		setCurrentSessionId,
+		getSessionRecord,
+		getProjectSessionRecords,
+		upsertSession,
+		removeSessionState,
+		removeSessionComposerState,
+		closeTabs,
+		onOpenSideTask,
+		refreshProjectSessions,
+		api,
+		showToast,
+	} = options;
 
 	function commitSessionSelection(projectId: string, sessionId: string | undefined, scrollToEnd: boolean) {
+		// 侧边任务会话归属右侧「任务」抽屉：任何选中请求都交给侧边任务面板处理，不写主区
+		// currentSessionId / activeProjectId，避免主区与侧边任务面板双挂同一条会话。
+		if (sessionId && isSideTaskSession(getSessionRecord(sessionId))) {
+			onOpenSideTask?.(sessionId);
+			return;
+		}
 		// 不走原生 View Transition：过渡期会拦截页面点击，双击 Tab/侧栏固定常驻时第二下会被吞掉。
 		setActiveProjectId(projectId);
 		setCurrentSessionId(sessionId);

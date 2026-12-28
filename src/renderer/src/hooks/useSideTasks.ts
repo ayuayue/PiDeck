@@ -1,7 +1,7 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import type { AgentBackend, SessionRecord } from "../../../shared/types";
-import { sideTaskActiveIdAtom, sideTaskIdsAtom, upsertSessionAtom } from "../atoms";
+import { sideTaskActiveIdAtom, sideTaskIdsAtom, sideTaskPanelOpenRequestAtom, upsertSessionAtom } from "../atoms";
 import { desktopApi as api } from "../desktopApi";
 
 export type SideTaskController = {
@@ -9,6 +9,8 @@ export type SideTaskController = {
 	ids: string[];
 	activeId: string | null;
 	select: (sessionId: string) => void;
+	/** 打开侧边任务面板并切到指定任务（Ask 提醒、侧栏点击等跳转的统一落点）。 */
+	reveal: (sessionId: string) => void;
 	create: (input: { projectId: string | undefined; backend?: AgentBackend }) => Promise<SessionRecord | undefined>;
 	release: (sessionId: string) => Promise<void>;
 };
@@ -21,7 +23,7 @@ export type SideTaskController = {
  *    发消息时的 Tab 晋升由面板用 SessionPaneServices 覆盖掉（见 SideTaskPanel）。
  * 2. release 只清标记不删会话——用户点 X 的预期是「从面板里拿走」，不是丢历史。
  */
-export function useSideTasks(options: { backend: AgentBackend; showToast: (message: string, duration?: number) => void; onCreated?: (session: SessionRecord) => void }): SideTaskController {
+export function useSideTasks(options: { backend: AgentBackend; showToast: (message: string, duration?: number) => void; onOpenPanel?: () => void }): SideTaskController {
 	const ids = useAtomValue(sideTaskIdsAtom);
 	const activeId = useAtomValue(sideTaskActiveIdAtom);
 	const setActiveId = useSetAtom(sideTaskActiveIdAtom);
@@ -34,8 +36,25 @@ export function useSideTasks(options: { backend: AgentBackend; showToast: (messa
 	idsRef.current = ids;
 	const activeIdRef = useRef(activeId);
 	activeIdRef.current = activeId;
+	// 状态层直写 currentSessionIdAtom 命中侧边任务时会递增 openRequest：抽屉在此统一展开，
+	// 挂载初值对齐当前计数，首帧不额外触发打开动作。
+	const openRequest = useAtomValue(sideTaskPanelOpenRequestAtom);
+	const seenOpenRequestRef = useRef(openRequest);
+	useEffect(() => {
+		if (seenOpenRequestRef.current === openRequest) return;
+		seenOpenRequestRef.current = openRequest;
+		optionsRef.current.onOpenPanel?.();
+	}, [openRequest]);
 
 	const select = useCallback((sessionId: string) => setActiveId(sessionId), [setActiveId]);
+
+	const reveal = useCallback(
+		(sessionId: string) => {
+			setActiveId(sessionId);
+			optionsRef.current.onOpenPanel?.();
+		},
+		[setActiveId],
+	);
 
 	const create = useCallback(
 		async ({ projectId, backend }: { projectId: string | undefined; backend?: AgentBackend }) => {
@@ -46,7 +65,7 @@ export function useSideTasks(options: { backend: AgentBackend; showToast: (messa
 				const record = await api.sessions.createDraft({ projectId, backend: backend ?? optionsRef.current.backend, sideTask: true });
 				upsertSession(record);
 				setActiveId(record.id);
-				optionsRef.current.onCreated?.(record);
+				optionsRef.current.onOpenPanel?.();
 				return record;
 			} catch (error) {
 				optionsRef.current.showToast(error instanceof Error ? error.message : String(error), 4000);
@@ -74,5 +93,5 @@ export function useSideTasks(options: { backend: AgentBackend; showToast: (messa
 		[setActiveId, upsertSession],
 	);
 
-	return { ids, activeId, select, create, release };
+	return { ids, activeId, select, reveal, create, release };
 }

@@ -1,5 +1,5 @@
 // 「侧边任务」会话标记（sideTask）落库与呈现契约。
-// 产品口径：侧边任务会话正常出现在左栏列表（带徽标），唯一差别是发消息不晋升主区常驻 Tab。
+// 产品口径：侧边任务会话正常出现在左栏列表（带徽标）；标记期间归属右侧侧边任务面板（发消息与外部打开/选中都不进主区 Tab，release 清标记后恢复普通会话）。
 // 因此标记必须由 catalog 持久化（跨重启），且只在显式 true 时落盘、显式 null 时清除。
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";

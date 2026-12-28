@@ -375,7 +375,7 @@ export function SessionChannelMark(props: { channel: SessionChannel; className?:
 
 /**
  * 侧边任务标记：这条会话由右侧抽屉「侧边任务」面板持有。
- * 左栏列表与 Tab 照常收录（用户口径：不隐藏），只用徽标区分归属，避免临时任务混在工作区里认不出来。
+ * 左栏列表照常收录（用户口径：不隐藏），主区 Tab 不收录（归属右侧侧边任务面板），徽标用于区分归属、便于从列表一键定位到面板。
  */
 export function SideTaskMark(props: { className?: string }) {
 	const label = t("sideTask.title");

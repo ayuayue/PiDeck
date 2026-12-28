@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { currentSessionIdAtom, projectInventoryByIdAtom, sessionRecordByIdAtomFamily, sessionRecordsAtom, sessionTabIdsAtom } from "../atoms";
-import { cycleSessionTab, openPermanentSessionTab, openPreviewSessionTab, togglePinSessionTab, type SessionTabOpenMode } from "../utils/sessionTabs";
+import { cycleSessionTab, isSideTaskSession, openPermanentSessionTab, openPreviewSessionTab, togglePinSessionTab, type SessionTabOpenMode } from "../utils/sessionTabs";
 import { GUIDE_BOOTSTRAP_SESSION_ID } from "../utils/chatSessionBootstrap";
 import { buildSessionTabBarEntries, flattenSessionTabBarEntries, reorderSessionTabsByDisplayOrder, GROUP_COLOR_VALUES } from "../utils/sessionTabGroups";
 import { buildSplitLayoutFromDrop, edgeToOrientation, insertRootPaneFromDrop, nestSplitPaneFromDrop, replaceSplitPaneFromDrop, resolveSplitAfterClose, resolveSplitHostSessionId, splitLayoutSessionIds, type SessionSplitDropTarget, type SessionSplitLayout } from "../utils/sessionSplitEdge";
@@ -44,8 +44,10 @@ export function migrateAndPruneSessionTabIds(current: string[], aliases: Readonl
  * 与「选中哪个会话」正交——选中由 useSessionActions 负责；本 hook 只登记/维护
  * 顶栏与分屏布局。App 只做装配，不写 chrome 业务分支。
  */
-export function useSessionWorkspaceChrome(options: { currentSessionId: string | undefined; activeProjectId: string | undefined }) {
+export function useSessionWorkspaceChrome(options: { currentSessionId: string | undefined; activeProjectId: string | undefined; onOpenSideTask?: (sessionId: string) => void }) {
 	const { currentSessionId, activeProjectId } = options;
+	const onOpenSideTaskRef = useRef(options.onOpenSideTask);
+	onOpenSideTaskRef.current = options.onOpenSideTask;
 	const store = useStore();
 	const sessionTabIds = useAtomValue(sessionTabIdsAtom);
 	const setSessionTabIds = useSetAtom(sessionTabIdsAtom);
@@ -198,6 +200,11 @@ export function useSessionWorkspaceChrome(options: { currentSessionId: string | 
 	const registerOpenSession = useCallback(
 		(sessionId: string, mode: SessionTabOpenMode = "permanent") => {
 			if (isRendererVirtualSessionId(sessionId)) return;
+			// 侧边任务会话不登记进主区 Tab：所有调用 registerOpenSession 的「打开」入口统一改去侧边任务面板（sessionTabIdsAtom 写入边界另有兜底）。
+			if (isSideTaskSession(store.get(sessionRecordByIdAtomFamily(sessionId)))) {
+				onOpenSideTaskRef.current?.(sessionId);
+				return;
+			}
 			const { tabs, pinned, previewId } = tabsSnapshotRef.current;
 			// 虚拟引导 Tab 只承载空态输入框；真实会话打开后替换它，不留下“未命名”空 Tab。
 			const tabsWithoutGuide = sessionId === GUIDE_BOOTSTRAP_SESSION_ID ? tabs : tabs.filter((id) => id !== GUIDE_BOOTSTRAP_SESSION_ID);
@@ -206,7 +213,7 @@ export function useSessionWorkspaceChrome(options: { currentSessionId: string | 
 			setSessionTabIds(result.tabs);
 			setPreviewSessionTabId((current) => (current === result.previewId ? current : result.previewId));
 		},
-		[setSessionTabIds],
+		[setSessionTabIds, store],
 	);
 
 	const promotePreview = useCallback(
