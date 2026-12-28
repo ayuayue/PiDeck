@@ -18,13 +18,14 @@ import { VirtualStack } from "../../ui-shadcn/virtual-stack";
 import { ThinkingStep } from "./ThinkingStep";
 import { ToolStep } from "./ToolStep";
 import { ExtensionEntryStep } from "./ExtensionEntryStep";
-import { usePauseSessionFollow } from "../../agents/message-scroller-context";
+import { MessageScrollerGeometryContext, usePauseSessionFollow } from "../../agents/message-scroller-context";
 import { useStickToBottom } from "../../../lib/stick-to-bottom";
 import { registerNestedScrollerRestore } from "../timeline/nestedScrollerReveal";
 import { ProcessGroupBodyScrollContext, ProcessGroupScrollControlsContext } from "./processGroupScrollContext";
 import { useProcessGroupBodyOverflow } from "./useProcessGroupBodyOverflow";
 import { useProcessGroupScrollGeometry } from "./useProcessGroupScrollGeometry";
 import { useFreshEntryIds } from "./useFreshEntryIds";
+import { PROCESS_GROUP_REVEAL_SETTLE_MS, revealScrollTopForGroupBottom } from "./processGroupReveal";
 
 /**
  * 过程组（组头 + 可折叠组体）。
@@ -156,6 +157,7 @@ const GROUP_VIRTUAL_MIN_ROWS = 20;
 export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGroupStepProps) {
 	// 组体 id 走 useId：同页多组共存时 aria-controls 不会串。
 	const bodyId = useId();
+	const groupRef = useRef<HTMLDivElement | null>(null);
 
 	const parentScope = useContext(ReadingScope);
 	const groupScope = useMemo(() => nestedReadingScope(parentScope, "process-group", props.group.id), [parentScope, props.group.id]);
@@ -225,16 +227,73 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	}, [props.open, stickScrollRef, stickRestoreAt]);
 	// 隐藏滚动条后的方向线索（只有两个布尔量，不写文字、不占高度）；复用组体同一套几何订阅。
 	const overflow = useProcessGroupBodyOverflow(props.open, scrollControls);
-	// 组头的展开、以及「显示更早」都会当场长高（组体本身还没到限高时连会话一起撑高）：
-	// 这两处先停两层跟底。组头按钮在外层上下文里（不在 ProcessGroupBodyScrollContext 内），
-	// 所以这里直接用组体引擎的 restoreAt + 会话暂停（组内成员走 useProcessEntryStickyHeader
-	// 的 pauseFollowForGrowth，那边在 Provider 里面）。
+	// 「显示更早」会当场长高（组体本身还没到限高时连会话一起撑高）：先停两层跟底。
+	// 组头展开按阅读态分流：跟底读者保留外层跟底（引擎贴住组底）；浏览态读者由下方 reveal 效果
+	// 最小滚动露出组底。组内成员展开仍走 useProcessEntryStickyHeader 的 pauseFollowForGrowth。
 	const pauseSessionFollow = usePauseSessionFollow();
-	const pauseFollowForGrowth = useCallback(() => {
+	const sessionGeometry = useContext(MessageScrollerGeometryContext);
+	const pauseInnerFollow = useCallback(() => {
 		const scroll = stickScrollRef.current;
 		if (scroll) stickRestoreAt(scroll.scrollTop);
+	}, [stickRestoreAt, stickScrollRef]);
+	// 「显示更早」这类组内增高动作：先停组体、再停会话（组内成员展开走同一套 pauseFollowForGrowth 语义）。
+	const pauseFollowForGrowth = useCallback(() => {
+		pauseInnerFollow();
 		pauseSessionFollow();
-	}, [pauseSessionFollow, stickRestoreAt, stickScrollRef]);
+	}, [pauseInnerFollow, pauseSessionFollow]);
+	// 手动展开组头时记下：点开前外层是否真的在跟底。跟底读者保持外层跟底（组底由引擎贴住）；
+	// 浏览历史的读者由下面的 reveal 效果把组底滚进视口，不重新锁底。
+	const pendingRevealRef = useRef<{ at: number } | null>(null);
+	useLayoutEffect(() => {
+		if (!props.open) {
+			pendingRevealRef.current = null;
+			return;
+		}
+		const pending = pendingRevealRef.current;
+		if (!pending) return;
+		pendingRevealRef.current = null;
+		if (Date.now() - pending.at > PROCESS_GROUP_REVEAL_SETTLE_MS) return;
+		const geometry = sessionGeometry;
+		const scroller = geometry?.scrollRef.current;
+		if (!geometry || !scroller) return;
+		let stopped = false;
+		let unsubscribe: (() => void) | undefined;
+		let timer: number | undefined;
+		const apply = () => {
+			if (stopped) return;
+			const group = groupRef.current;
+			const currentScroller = geometry.scrollRef.current;
+			if (!group || !currentScroller) return;
+			const scrollerRect = currentScroller.getBoundingClientRect();
+			const groupRect = group.getBoundingClientRect();
+			const target = revealScrollTopForGroupBottom({
+				groupBottomPx: groupRect.bottom,
+				viewportBottomPx: scrollerRect.bottom,
+				scrollTop: currentScroller.scrollTop,
+				maxScrollTop: Math.max(0, currentScroller.scrollHeight - currentScroller.clientHeight),
+			});
+			if (target !== null) geometry.restoreAt(target);
+		};
+		const stop = () => {
+			if (stopped) return;
+			stopped = true;
+			unsubscribe?.();
+			if (timer !== undefined) window.clearTimeout(timer);
+			scroller.removeEventListener("wheel", stop);
+			scroller.removeEventListener("touchstart", stop);
+			scroller.removeEventListener("pointerdown", stop);
+			scroller.removeEventListener("keydown", stop);
+		};
+		unsubscribe = geometry.subscribeGeometry(apply);
+		timer = window.setTimeout(stop, PROCESS_GROUP_REVEAL_SETTLE_MS);
+		// 用户一介入就交出滚动权，避免校正窗口抢回阅读位置。
+		scroller.addEventListener("wheel", stop, { passive: true });
+		scroller.addEventListener("touchstart", stop, { passive: true });
+		scroller.addEventListener("pointerdown", stop);
+		scroller.addEventListener("keydown", stop);
+		apply();
+		return stop;
+	}, [props.open, sessionGeometry]);
 	// 展开定位只在“关→开”上升沿执行一次：手动点开和自动展开都直接落底到最新内容
 	// （组体限高，长组从头读要滚一屏才能看到最新）；开着期间的重渲染不得重新定位，
 	// 否则会把正在上滚阅读的用户拽走。layout 阶段执行，无可见跳动。
@@ -292,7 +351,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	};
 
 	return (
-		<div className="flex min-w-0 flex-col" data-process-group-id={props.group.id}>
+		<div ref={groupRef} className="flex min-w-0 flex-col" data-process-group-id={props.group.id}>
 			{/* 组头：w-full 占满内容列（与流式输出同宽），hover 底色因此铺满整行；
 			    内部与现有过程行同构：22px 类别图标方块 → 文案 → chevron，左对齐右侧留白。
 			    尺寸规则（2026 用户反馈修正）：组头**不得小于组体里的行**——成员行是
@@ -322,11 +381,22 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 				aria-expanded={props.open}
 				aria-controls={bodyId}
 				onClick={() => {
-					// 只会变大时才停：收起不会把读者拽走，停了反而要多点一次回底。
+					// 只会变大时才处理：收起不会把读者拽走，停了反而要多点一次回底。
 					if (props.open) {
 						pendingInnerReset.current = true;
+						pendingRevealRef.current = null;
 					} else {
-						pauseFollowForGrowth();
+						// 组头展开会当场长高：跟底读者保留外层跟底（组底由引擎贴住）；
+						// 浏览历史的读者先停外层跟底，再由 reveal 效果把组底滚进视口。
+						const following = sessionGeometry?.isFollowing?.() === true;
+						if (following) {
+							pendingRevealRef.current = null;
+						} else {
+							pauseSessionFollow();
+							pendingRevealRef.current = { at: Date.now() };
+						}
+						// 组体自己的关→开落底由下方 layout effect 统一执行，这里只取消组内在途动画。
+						pauseInnerFollow();
 						// A rapid reopen may interrupt the close animation before it unmounts the body.
 						pendingInnerReset.current = false;
 						resetInnerReading();

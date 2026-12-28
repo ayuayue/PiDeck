@@ -50,6 +50,7 @@ function stepHarness(options = {}) {
 		restoreAt: (scrollTop) => calls.restoreAt.push(scrollTop),
 		noteWheel: (deltaY) => calls.noted.push(deltaY),
 	};
+	const sessionGeometry = options.sessionGeometry ?? null;
 	const load = createTsSandbox({
 		stubs: {
 			react: { ...host.react, memo: (component) => component },
@@ -77,6 +78,7 @@ function stepHarness(options = {}) {
 				usePauseSessionFollow: () => () => {
 					calls.sessionPaused += 1;
 				},
+				MessageScrollerGeometryContext: { _currentValue: sessionGeometry, Provider: "geometry-provider" },
 			},
 			"../timeline/nestedScrollerReveal": {
 				registerNestedScrollerRestore: () => {
@@ -190,15 +192,25 @@ test("内容装得下时不画提示，也不占 Tab 位", () => {
 	h.unmount();
 });
 
-test("组头展开时先停跟底再切换；收起方向不停（收起不会把读者拽走）", () => {
-	const opened = stepHarness();
+test("组头展开不再停会话跟底；浏览态才先停外层并交给 reveal 效果；收起方向不停", () => {
+	const following = { isFollowing: () => true };
+	const opened = stepHarness({ sessionGeometry: following });
 	const toggles = [];
 	opened.render({ ...baseProps, open: false, onToggle: (next) => toggles.push(next) });
 	headNode(opened.rerender()).props.onClick();
 	assert.deepEqual(toggles, [true]);
-	assert.equal(opened.calls.sessionPaused, 1, "展开组体会当场长高，必须停会话跟底");
-	assert.ok(opened.calls.restoreAt.length >= 1, "组体自己的跟底也要停");
+	assert.equal(opened.calls.sessionPaused, 0, "跟底读者展开组体保留外层跟底，由引擎贴住组底");
+	assert.ok(opened.calls.restoreAt.length >= 1, "组体自己的在途动画仍要取消");
 	opened.unmount();
+
+	const browsing = stepHarness({ sessionGeometry: { isFollowing: () => false } });
+	const browsingToggles = [];
+	browsing.render({ ...baseProps, open: false, onToggle: (next) => browsingToggles.push(next) });
+	headNode(browsing.rerender()).props.onClick();
+	assert.deepEqual(browsingToggles, [true]);
+	assert.equal(browsing.calls.sessionPaused, 1, "浏览态先停外层跟底，再由 reveal 效果最小滚动露出组底");
+	assert.ok(browsing.calls.restoreAt.length >= 1, "组体自己的在途动画仍要取消");
+	browsing.unmount();
 
 	const closed = stepHarness();
 	const closedToggles = [];

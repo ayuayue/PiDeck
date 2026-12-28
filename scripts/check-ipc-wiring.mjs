@@ -112,7 +112,6 @@ for (const { key, value } of [...channels, ...tags]) {
 	seenValues.set(value, key);
 }
 
-const dupValueInTags = new Map();
 for (const { key, value } of tags) {
 	if (channels.some((channel) => channel.value === value)) problems.push(`事件标签 ${key}（${value}）与某个 IPC 通道同名`);
 }

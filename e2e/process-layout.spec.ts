@@ -284,3 +284,34 @@ for (const count of [22, 320]) {
 		});
 	});
 }
+
+test.describe("manual process group expand reveals bottom", () => {
+	test.use({ seedSettings: { standbyRuntimeEnabled: false, showThinking: true, expandLatestProcessGroup: false } });
+
+	test("点开过程组后最新条目直接露在输入框上方，不需要再滚一次", async ({ window }) => {
+		const { timeline } = await openTimeline(window);
+		const outer = timeline.locator(".execution-summary-toggle").first();
+		if ((await outer.getAttribute("aria-expanded")) !== "true") await outer.click();
+		const head = timeline.locator("[data-process-group-head]").first();
+		await expect(head).toHaveAttribute("aria-expanded", "false");
+		// 模拟用户把会话滚到最底部（与截图一致：组头可见、输入框在下方）。
+		await timeline.hover({ position: { x: 260, y: 260 } });
+		await window.mouse.wheel(0, 2400);
+		await expect(head).toBeVisible();
+		await head.click();
+		await expect(head).toHaveAttribute("aria-expanded", "true");
+		const lastTool = timeline.locator(".tool-card", { hasText: `echo step-${shortCount - 1}` }).first();
+		await expect(lastTool).toBeVisible();
+		await expect
+			.poll(() =>
+				timeline.evaluate((element) => {
+					const viewport = element.getBoundingClientRect();
+					const cards = Array.from(element.querySelectorAll(".tool-card"));
+					const last = cards.at(-1)?.getBoundingClientRect();
+					const composer = document.querySelector(".session-v-composer")?.getBoundingClientRect();
+					return Boolean(last && last.bottom <= viewport.bottom + 1 && last.bottom <= (composer?.top ?? Number.POSITIVE_INFINITY) + 1 && last.top >= viewport.top - 1);
+				}),
+			)
+			.toBe(true);
+	});
+});

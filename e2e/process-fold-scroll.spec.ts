@@ -283,32 +283,65 @@ test("新成员比移除的成员短时仍保持跟底", async ({ page }) => {
 	await expect.poll(gap).toBeLessThanOrEqual(2);
 });
 
-test("手动重开过程组直接定位到最新内容，保留组头位置", async ({ page }) => {
+test("手动重开过程组直接定位到最新内容，并把组底露在会话视口内（跟底保持）", async ({ page }) => {
 	await page.goto(`${baseUrl}?live&count=20&height=360`);
+	const timeline = page.locator(".message-timeline");
 	const head = page.locator("[data-process-group-head]");
 	const body = groupBody(page);
 	await head.click();
 	await expect(body).toHaveCount(0); // aria-expanded 在退场开始时即为 false，组体此时还在收缩。
 	await expect(head).toHaveAttribute("aria-expanded", "false");
 	await page.getByTestId("bottom").click();
-	const before = await head.evaluate((element) => element.getBoundingClientRect().top);
+	await expect(page.getByTestId("following")).toHaveText("true");
 	await head.click();
 	await expect(head).toHaveAttribute("aria-expanded", "true");
 	await finishGroupMotion(page);
 	// 手动点开与自动展开一致：直接落到底部最新内容，不再从头读。
 	await expect.poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(2);
-	// 最新条目在组体自己的视口内可见；外层时间线保持组头位置不动（小窗口下组体底部可能被外层裁掉）。
+	// 最新条目不仅要落在组体自己的视口里，还必须落在**外层会话视口**里（输入框上方），不能藏在视口下方。
 	await expect
 		.poll(() =>
-			body.evaluate((element) => {
-				const scroller = element.getBoundingClientRect();
-				const last = element.querySelector('.tool-card[data-message-id="tool-19"]')?.getBoundingClientRect();
-				return Boolean(last && last.top >= scroller.top - 1 && last.bottom <= scroller.bottom + 1);
+			page.evaluate(() => {
+				const viewport = document.querySelector(".message-timeline")?.getBoundingClientRect();
+				const last = document.querySelector('.tool-card[data-message-id="tool-19"]')?.getBoundingClientRect();
+				return Boolean(viewport && last && last.top >= viewport.top - 1 && last.bottom <= viewport.bottom + 1);
 			}),
 		)
 		.toBe(true);
-	await expect(head).toBeInViewport();
-	await expect.poll(() => head.evaluate((element) => element.getBoundingClientRect().top)).toBeCloseTo(before, 0);
+	await expect(page.getByTestId("following")).toHaveText("true");
+	await expect.poll(() => timeline.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(2);
+});
+
+test("非跟底读者展开过程组：只把组底露进视口，不重新锁底", async ({ page }) => {
+	await page.goto(`${baseUrl}?live&count=20&height=360`);
+	const timeline = page.locator(".message-timeline");
+	const head = page.locator("[data-process-group-head]");
+	const body = groupBody(page);
+	await head.click();
+	await expect(body).toHaveCount(0);
+	await expect(head).toHaveAttribute("aria-expanded", "false");
+
+	// 滚轮上滚解锁跟底，但组头仍在视口内。
+	await timeline.hover({ position: { x: 80, y: 120 } });
+	await page.mouse.wheel(0, -60);
+	await expect(page.getByTestId("following")).toHaveText("false");
+	const before = await timeline.evaluate((element) => element.scrollTop);
+
+	await head.click();
+	await expect(head).toHaveAttribute("aria-expanded", "true");
+	await finishGroupMotion(page);
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const viewport = document.querySelector(".message-timeline")?.getBoundingClientRect();
+				const last = document.querySelector('.tool-card[data-message-id="tool-19"]')?.getBoundingClientRect();
+				return Boolean(viewport && last && last.top >= viewport.top - 1 && last.bottom <= viewport.bottom + 1);
+			}),
+		)
+		.toBe(true);
+	// 只向下露底，不把读者重新锁回底部，也不把组头以上滚走。
+	await expect.poll(() => timeline.evaluate((element) => element.scrollTop)).toBeGreaterThan(before);
+	await expect(page.getByTestId("following")).toHaveText("false");
 });
 
 test("展开中间多条工具后，标题与本条输出一起滚动，不在顶部或底部悬浮", async ({ page }) => {
