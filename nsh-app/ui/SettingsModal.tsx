@@ -10,6 +10,7 @@ import {
   CircleAlert,
   CircleCheck,
   CloudDownload,
+  Cpu,
   FolderOpen,
   History,
   Info,
@@ -32,9 +33,11 @@ import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
+import { ModelSettingsSection } from "./ModelSettingsSection";
 
 const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
+  { id: "models", label: "模型与供应商", icon: Cpu, hint: "配置模型供应商、API 密钥、模型参数与默认模型", title: "模型与供应商", subtitle: "管理 pi 供应商、API 密钥、自定义模型与默认偏好" },
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
   { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
@@ -896,6 +899,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 </View>
               </View>
             )}
+          </If>
+
+          {/* 模型与供应商 */}
+          <If when={category() === "models"}>
+            {() => <ModelSettingsSection wb={wb} p={p} onNotice={(text, tone) => flash(text, tone ?? "success")} />}
           </If>
 
           {/* 通用 */}

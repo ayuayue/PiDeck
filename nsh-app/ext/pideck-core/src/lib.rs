@@ -16,6 +16,7 @@ mod history;
 mod imports;
 mod index;
 mod model;
+mod model_config;
 mod paths;
 mod settings;
 mod store;

@@ -1,0 +1,648 @@
+import type { ModelConfigItem } from "./api";
+
+export type ProviderCategory = "vendor" | "relay" | "local";
+
+export interface SuggestedModelSpec {
+  id: string;
+  name?: string;
+  reasoning?: boolean;
+  vision?: boolean;
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  category: ProviderCategory;
+  description: string;
+  baseUrl: string;
+  api: string;
+  apiKeyPlaceholder?: string;
+  envVarHint?: string;
+  /** 属于 pi 内置官方供应商：不填 baseUrl / models 时也能只靠 auth.json 直接工作 */
+  builtinVendor?: boolean;
+  /** 本地推理引擎：通常无需密钥，保存时自动补占位 apiKey 避免 pi 拒载 */
+  localNoKey?: boolean;
+  localPlaceholderKey?: string;
+  suggestedModels?: SuggestedModelSpec[];
+}
+
+export const API_PROTOCOLS: Array<{ id: string; label: string; short: string; hint: string }> = [
+  { id: "openai-completions", label: "OpenAI 兼容 (Chat)", short: "OpenAI Chat", hint: "最通用的 /chat/completions 接口" },
+  { id: "openai-responses", label: "OpenAI Responses", short: "Responses", hint: "OpenAI 新版 /responses 协议" },
+  { id: "anthropic-messages", label: "Anthropic Messages", short: "Anthropic", hint: "Claude 原生 /v1/messages 协议" },
+  { id: "google-generative-ai", label: "Google Gemini", short: "Gemini", hint: "Google AI Studio / Gemini 原生协议" },
+];
+
+export const PROVIDER_CATEGORIES: Array<{ id: ProviderCategory; label: string; desc: string }> = [
+  { id: "vendor", label: "官方厂商", desc: "直连模型厂商官方 API" },
+  { id: "relay", label: "聚合与中转", desc: "多模型网关、API 聚合与自定义兼容站" },
+  { id: "local", label: "本地引擎", desc: "运行在本机或局域网的推理服务" },
+];
+
+export const PROVIDER_PRESETS: ProviderPreset[] = [
+  // 官方厂商
+  {
+    id: "openai",
+    name: "OpenAI",
+    category: "vendor",
+    description: "GPT-5、GPT-4.1、o3 / o4-mini 官方接口",
+    baseUrl: "https://api.openai.com/v1",
+    api: "openai-responses",
+    apiKeyPlaceholder: "sk-proj-...",
+    envVarHint: "OPENAI_API_KEY",
+    builtinVendor: true,
+    suggestedModels: [
+      { id: "gpt-5.4", name: "GPT-5.4", reasoning: true, vision: true, contextWindow: 400_000, maxTokens: 128_000 },
+      { id: "gpt-5", name: "GPT-5", reasoning: true, vision: true, contextWindow: 400_000, maxTokens: 128_000 },
+      { id: "gpt-4.1", name: "GPT-4.1", reasoning: false, vision: true, contextWindow: 1_047_576, maxTokens: 32_768 },
+      { id: "o4-mini", name: "o4-mini", reasoning: true, vision: true, contextWindow: 200_000, maxTokens: 100_000 },
+    ],
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    category: "vendor",
+    description: "Claude Opus / Sonnet / Haiku 官方接口",
+    baseUrl: "https://api.anthropic.com",
+    api: "anthropic-messages",
+    apiKeyPlaceholder: "sk-ant-...",
+    envVarHint: "ANTHROPIC_API_KEY",
+    builtinVendor: true,
+    suggestedModels: [
+      { id: "claude-opus-4-6", name: "Claude Opus 4.6", reasoning: true, vision: true, contextWindow: 200_000, maxTokens: 32_000 },
+      { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", reasoning: true, vision: true, contextWindow: 200_000, maxTokens: 64_000 },
+      { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", reasoning: true, vision: true, contextWindow: 200_000, maxTokens: 16_000 },
+    ],
+  },
+  {
+    id: "google",
+    name: "Google Gemini",
+    category: "vendor",
+    description: "Gemini 2.5 / 3 Pro 与 Flash 官方接口",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    api: "google-generative-ai",
+    apiKeyPlaceholder: "AIza...",
+    envVarHint: "GEMINI_API_KEY",
+    builtinVendor: true,
+    suggestedModels: [
+      { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", reasoning: true, vision: true, contextWindow: 1_048_576, maxTokens: 65_536 },
+      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", reasoning: true, vision: true, contextWindow: 1_048_576, maxTokens: 65_536 },
+    ],
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    category: "vendor",
+    description: "DeepSeek Chat 与 Reasoner 推理模型",
+    baseUrl: "https://api.deepseek.com/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "sk-...",
+    envVarHint: "DEEPSEEK_API_KEY",
+    suggestedModels: [
+      { id: "deepseek-chat", name: "DeepSeek Chat", reasoning: false, vision: false, contextWindow: 128_000, maxTokens: 8_192 },
+      { id: "deepseek-reasoner", name: "DeepSeek Reasoner", reasoning: true, vision: false, contextWindow: 128_000, maxTokens: 64_000 },
+    ],
+  },
+  {
+    id: "kimi",
+    name: "Kimi (Moonshot)",
+    category: "vendor",
+    description: "Moonshot Kimi K2 / K2.5 长上下文模型",
+    baseUrl: "https://api.moonshot.cn/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "sk-...",
+    envVarHint: "MOONSHOT_API_KEY",
+    suggestedModels: [
+      { id: "kimi-k2.5", name: "Kimi K2.5", reasoning: true, vision: true, contextWindow: 262_144, maxTokens: 32_768 },
+      { id: "kimi-k2-0905-preview", name: "Kimi K2", reasoning: false, vision: false, contextWindow: 262_144, maxTokens: 16_384 },
+    ],
+  },
+  {
+    id: "qwen",
+    name: "通义千问 (DashScope)",
+    category: "vendor",
+    description: "阿里云百炼 Qwen3 / QwQ / Coder 系列",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "sk-...",
+    envVarHint: "DASHSCOPE_API_KEY",
+    suggestedModels: [
+      { id: "qwen3-coder-plus", name: "Qwen3 Coder Plus", reasoning: false, vision: false, contextWindow: 1_000_000, maxTokens: 65_536 },
+      { id: "qwen3-max", name: "Qwen3 Max", reasoning: true, vision: false, contextWindow: 262_144, maxTokens: 32_768 },
+      { id: "qwq-plus", name: "QwQ Plus", reasoning: true, vision: false, contextWindow: 131_072, maxTokens: 16_384 },
+    ],
+  },
+  {
+    id: "zhipu",
+    name: "智谱清言 (GLM)",
+    category: "vendor",
+    description: "智谱开放平台 GLM-4.5 / GLM-4V 系列",
+    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    api: "openai-completions",
+    apiKeyPlaceholder: "...",
+    envVarHint: "ZHIPU_API_KEY",
+    suggestedModels: [
+      { id: "glm-4.5", name: "GLM-4.5", reasoning: true, vision: false, contextWindow: 128_000, maxTokens: 16_384 },
+      { id: "glm-4.5-air", name: "GLM-4.5 Air", reasoning: true, vision: false, contextWindow: 128_000, maxTokens: 16_384 },
+    ],
+  },
+  {
+    id: "minimax",
+    name: "MiniMax",
+    category: "vendor",
+    description: "MiniMax M1 / M2.5 编程与长上下文模型",
+    baseUrl: "https://api.minimax.chat/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "...",
+    envVarHint: "MINIMAX_API_KEY",
+    suggestedModels: [
+      { id: "MiniMax-M2.5", name: "MiniMax M2.5", reasoning: true, vision: false, contextWindow: 204_800, maxTokens: 32_768 },
+    ],
+  },
+  {
+    id: "xai",
+    name: "xAI (Grok)",
+    category: "vendor",
+    description: "Grok 3 / Grok 4 推理与高速响应",
+    baseUrl: "https://api.x.ai/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "xai-...",
+    envVarHint: "XAI_API_KEY",
+    builtinVendor: true,
+    suggestedModels: [
+      { id: "grok-4", name: "Grok 4", reasoning: true, vision: true, contextWindow: 256_000, maxTokens: 32_768 },
+      { id: "grok-3", name: "Grok 3", reasoning: false, vision: false, contextWindow: 131_072, maxTokens: 16_384 },
+    ],
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    category: "vendor",
+    description: "Mistral Large / Codestral 官方接口",
+    baseUrl: "https://api.mistral.ai/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "...",
+    envVarHint: "MISTRAL_API_KEY",
+    builtinVendor: true,
+    suggestedModels: [
+      { id: "mistral-large-latest", name: "Mistral Large", reasoning: false, vision: false, contextWindow: 128_000, maxTokens: 16_384 },
+      { id: "codestral-latest", name: "Codestral", reasoning: false, vision: false, contextWindow: 256_000, maxTokens: 16_384 },
+    ],
+  },
+
+  // 聚合与中转
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    category: "relay",
+    description: "一个 Key 访问全球主流开源与闭源模型",
+    baseUrl: "https://openrouter.ai/api/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "sk-or-v1-...",
+    envVarHint: "OPENROUTER_API_KEY",
+    builtinVendor: true,
+    suggestedModels: [
+      { id: "anthropic/claude-sonnet-4.6", name: "Claude Sonnet 4.6", reasoning: true, vision: true, contextWindow: 200_000, maxTokens: 64_000 },
+      { id: "openai/gpt-5", name: "GPT-5", reasoning: true, vision: true, contextWindow: 400_000, maxTokens: 128_000 },
+      { id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro", reasoning: true, vision: true, contextWindow: 1_048_576, maxTokens: 65_536 },
+    ],
+  },
+  {
+    id: "siliconflow",
+    name: "硅基流动 (SiliconFlow)",
+    category: "relay",
+    description: "国内高速托管 DeepSeek / Qwen 开源模型",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "sk-...",
+    envVarHint: "SILICONFLOW_API_KEY",
+    suggestedModels: [
+      { id: "deepseek-ai/DeepSeek-V3", name: "DeepSeek V3", reasoning: false, vision: false, contextWindow: 128_000, maxTokens: 8_192 },
+      { id: "deepseek-ai/DeepSeek-R1", name: "DeepSeek R1", reasoning: true, vision: false, contextWindow: 128_000, maxTokens: 32_768 },
+    ],
+  },
+  {
+    id: "aihubmix",
+    name: "AiHubMix",
+    category: "relay",
+    description: "多厂商 OpenAI / Claude / Gemini 中转站",
+    baseUrl: "https://aihubmix.com/v1",
+    api: "openai-completions",
+    apiKeyPlaceholder: "sk-...",
+    envVarHint: "AIHUBMIX_API_KEY",
+  },
+  {
+    id: "custom",
+    name: "自定义 OpenAI 兼容",
+    category: "relay",
+    description: "自建网关、NewAPI、OneAPI 或企业代理",
+    baseUrl: "https://",
+    api: "openai-completions",
+    apiKeyPlaceholder: "sk-...",
+  },
+
+  // 本地引擎
+  {
+    id: "ollama",
+    name: "Ollama",
+    category: "local",
+    description: "本机运行开源模型（默认 11434，免密钥）",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    api: "openai-completions",
+    localNoKey: true,
+    localPlaceholderKey: "ollama",
+  },
+  {
+    id: "lmstudio",
+    name: "LM Studio",
+    category: "local",
+    description: "桌面端本地推理服务（默认 1234，免密钥）",
+    baseUrl: "http://127.0.0.1:1234/v1",
+    api: "openai-completions",
+    localNoKey: true,
+    localPlaceholderKey: "lm-studio",
+  },
+  {
+    id: "vllm",
+    name: "vLLM / SGLang",
+    category: "local",
+    description: "高性能本地/内网 OpenAI 兼容推理引擎",
+    baseUrl: "http://127.0.0.1:8000/v1",
+    api: "openai-completions",
+    localNoKey: true,
+    localPlaceholderKey: "vllm",
+  },
+];
+
+export function findProviderPreset(id: string): ProviderPreset | undefined {
+  const key = id.trim().toLowerCase();
+  if (!key) return undefined;
+  return PROVIDER_PRESETS.find((p) => p.id.toLowerCase() === key);
+}
+
+export function providerDisplayName(id: string): string {
+  const preset = findProviderPreset(id);
+  return preset ? preset.name : id;
+}
+
+export function apiProtocolShort(api: string): string {
+  const found = API_PROTOCOLS.find((p) => p.id === api);
+  if (found) return found.short;
+  return api ? api : "自动";
+}
+
+export function formatTokensCompact(value?: number | null): string {
+  if (!value || !Number.isFinite(value) || value <= 0) return "";
+  if (value >= 1_000_000) {
+    const m = value / 1_000_000;
+    return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (value >= 1_000) {
+    const k = Math.round(value / 1_000);
+    return `${k}K`;
+  }
+  return String(value);
+}
+
+export function suggestedSpecToModel(spec: SuggestedModelSpec): ModelConfigItem {
+  return {
+    id: spec.id,
+    name: spec.name ?? "",
+    type: "chat",
+    api: "",
+    reasoning: Boolean(spec.reasoning),
+    input: spec.vision ? ["text", "image"] : ["text"],
+    contextWindow: spec.contextWindow ?? null,
+    maxTokens: spec.maxTokens ?? null,
+    cost: null,
+  };
+}
+
+/** 根据模型 ID 启发式推断常见能力（仅用于新发现或手动新增模型的初始值，用户随时可覆盖） */
+export function inferModelCapabilities(modelId: string): {
+  reasoning: boolean;
+  vision: boolean;
+  suggestedName: string;
+} {
+  const raw = modelId.trim();
+  const tail = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw;
+  const lower = tail.toLowerCase();
+
+  const reasoning =
+    /(^|[-_/.])(o1|o3|o4)([-_.]|$)/.test(lower) ||
+    lower.includes("reasoner") ||
+    lower.includes("thinking") ||
+    lower.includes("deepseek-r1") ||
+    lower.includes("qwq") ||
+    lower.includes("claude-3-7") ||
+    lower.includes("claude-3.7") ||
+    /claude-(opus|sonnet|haiku)-4/.test(lower) ||
+    /claude-4/.test(lower) ||
+    /gemini-(2\.5|3)/.test(lower) ||
+    /^gpt-5/.test(lower) ||
+    lower.includes("kimi-k2.5") ||
+    lower.includes("grok-4") ||
+    lower.includes("glm-4.5") ||
+    lower.includes("qwen3");
+
+  const vision =
+    /^gpt-(4o|4\.1|4\.5|5)/.test(lower) ||
+    /(^|[-_/.])(o3|o4)([-_.]|$)/.test(lower) ||
+    lower.includes("claude-3") ||
+    lower.includes("claude-4") ||
+    /claude-(opus|sonnet|haiku)-4/.test(lower) ||
+    lower.includes("gemini") ||
+    lower.includes("vision") ||
+    lower.includes("-vl") ||
+    lower.includes("4v") ||
+    lower.includes("pixtral") ||
+    lower.includes("llava") ||
+    lower.includes("kimi-k2.5") ||
+    lower.includes("grok-4");
+
+  return { reasoning, vision, suggestedName: "" };
+}
+
+function positiveInt(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val) && val > 0) return Math.round(val);
+  if (typeof val === "string" && /^\d+$/.test(val.trim())) {
+    const n = Number(val.trim());
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+function plausibleContextWindow(n: number | null): number | null {
+  if (n == null || n < 512 || n > 10_000_000) return null;
+  return n;
+}
+
+function plausibleMaxTokens(n: number | null, cw: number | null): number | null {
+  if (n == null || n < 64 || n > 2_000_000) return null;
+  if (cw != null && n > cw) return null;
+  return n;
+}
+
+function firstPositive(...vals: unknown[]): number | null {
+  for (const v of vals) {
+    const n = positiveInt(v);
+    if (n != null) return n;
+  }
+  return null;
+}
+
+/** 解析供应商 `/models`（含 OpenAI / Anthropic / Gemini / Ollama `/api/tags`）返回体 */
+export function parseModelsEndpointResponse(body: unknown, apiType?: string): ModelConfigItem[] {
+  const rec = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  const rawList: unknown[] = Array.isArray(rec?.data)
+    ? (rec!.data as unknown[])
+    : Array.isArray(rec?.models)
+      ? (rec!.models as unknown[])
+      : Array.isArray(body)
+        ? body
+        : [];
+
+  const seen = new Set<string>();
+  const out: ModelConfigItem[] = [];
+
+  for (const item of rawList) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const rawId =
+      typeof obj.id === "string" && obj.id.trim()
+        ? obj.id.trim()
+        : typeof obj.name === "string" && obj.name.trim()
+          ? obj.name.trim()
+          : typeof obj.model === "string" && obj.model.trim()
+            ? obj.model.trim()
+            : "";
+    if (!rawId) continue;
+
+    const id = apiType === "google-generative-ai" ? rawId.replace(/^models\//, "") : rawId;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const rawName =
+      typeof obj.displayName === "string" && obj.displayName.trim()
+        ? obj.displayName.trim()
+        : typeof obj.display_name === "string" && obj.display_name.trim()
+          ? obj.display_name.trim()
+          : typeof obj.name === "string" && obj.name.trim() && obj.name.trim() !== rawId
+            ? obj.name.trim().replace(/^models\//, "")
+            : "";
+    const name = rawName === id ? "" : rawName;
+
+    const cw = plausibleContextWindow(
+      firstPositive(obj.context_window, obj.context_length, obj.inputTokenLimit, obj.input_token_limit, obj.contextWindow),
+    );
+    const mt = plausibleMaxTokens(
+      firstPositive(
+        obj.max_output_tokens,
+        obj.max_completion_tokens,
+        obj.maxCompletionTokens,
+        obj.max_tokens,
+        obj.outputTokenLimit,
+        obj.output_token_limit,
+        obj.maxOutputTokens,
+        obj.maxTokens,
+      ),
+      cw,
+    );
+
+    const inferred = inferModelCapabilities(id);
+    const reasoning = typeof obj.reasoning === "boolean" ? obj.reasoning : inferred.reasoning;
+
+    let input: Array<"text" | "image"> = inferred.vision ? ["text", "image"] : ["text"];
+    if (Array.isArray(obj.input)) {
+      const valid = obj.input.filter((x): x is "text" | "image" => x === "text" || x === "image");
+      if (valid.length > 0) input = valid;
+    }
+
+    out.push({
+      id,
+      name,
+      type: "chat",
+      api: "",
+      reasoning,
+      input,
+      contextWindow: cw,
+      maxTokens: mt,
+      cost: null,
+    });
+  }
+
+  out.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, undefined, { sensitivity: "base" }));
+  return out;
+}
+
+/** 合并远端新选模型到已有列表：保留已有模型的自定义展示名、能力、容量与价格覆盖 */
+export function mergeFetchedModels(existing: ModelConfigItem[], selected: ModelConfigItem[]): ModelConfigItem[] {
+  const byId = new Map<string, ModelConfigItem>();
+  for (const item of existing) {
+    byId.set(item.id, item);
+  }
+  const result = [...existing];
+  for (const inc of selected) {
+    const prev = byId.get(inc.id);
+    if (!prev) {
+      result.push(inc);
+      byId.set(inc.id, inc);
+    } else {
+      const idx = result.findIndex((m) => m.id === inc.id);
+      if (idx >= 0) {
+        result[idx] = {
+          ...prev,
+          name: prev.name || inc.name,
+          contextWindow: prev.contextWindow ?? inc.contextWindow ?? null,
+          maxTokens: prev.maxTokens ?? inc.maxTokens ?? null,
+        };
+      }
+    }
+  }
+  return result;
+}
+
+export interface FetchRemoteModelsInput {
+  baseUrl: string;
+  api?: string;
+  apiKey?: string;
+  apiKeyMode?: "key" | "env" | string;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export interface FetchRemoteModelsResult {
+  models: ModelConfigItem[];
+  suggestedBaseUrl?: string;
+  endpoint: string;
+}
+
+function trimTrailingSlash(url: string): string {
+  return url.trim().replace(/\/+$/, "");
+}
+
+function buildModelsCandidates(baseUrl: string, api: string): Array<{ url: string; suggestedBaseUrl?: string }> {
+  const base = trimTrailingSlash(baseUrl);
+  if (!base) return [];
+  if (api === "google-generative-ai") {
+    if (/\/v1beta$|\/v1$/i.test(base)) {
+      return [{ url: `${base}/models` }];
+    }
+    return [
+      { url: `${base}/v1beta/models`, suggestedBaseUrl: `${base}/v1beta` },
+      { url: `${base}/models` },
+    ];
+  }
+  if (api === "anthropic-messages") {
+    if (/\/v1$/i.test(base)) {
+      return [{ url: `${base}/models` }];
+    }
+    return [
+      { url: `${base}/v1/models` },
+      { url: `${base}/models` },
+    ];
+  }
+  if (/\/v\d+([a-z0-9_-]*)?$/i.test(base) || /\/models$/i.test(base)) {
+    const clean = base.replace(/\/models$/i, "");
+    const out: Array<{ url: string; suggestedBaseUrl?: string }> = [{ url: `${clean}/models` }];
+    // Ollama 兼容兜底：/v1/models 失败时尝试 /api/tags
+    if (/11434\/v1$/i.test(clean)) {
+      out.push({ url: clean.replace(/\/v1$/i, "/api/tags") });
+    }
+    return out;
+  }
+  const out: Array<{ url: string; suggestedBaseUrl?: string }> = [
+    { url: `${base}/v1/models`, suggestedBaseUrl: `${base}/v1` },
+    { url: `${base}/models` },
+  ];
+  if (/11434$/i.test(base)) {
+    out.push({ url: `${base}/api/tags`, suggestedBaseUrl: `${base}/v1` });
+  }
+  return out;
+}
+
+/** 直连供应商 `/models` 拉取可用模型列表（支持 OpenAI / Anthropic / Gemini / Ollama） */
+export async function fetchProviderRemoteModels(
+  input: FetchRemoteModelsInput,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FetchRemoteModelsResult> {
+  const base = trimTrailingSlash(input.baseUrl);
+  if (!base || !/^https?:\/\//i.test(base)) {
+    throw new Error("请先填写有效的接口地址（需以 http:// 或 https:// 开头）");
+  }
+  const api = (input.api ?? "").trim();
+  const rawKey = input.apiKeyMode === "env" ? "" : (input.apiKey ?? "").trim();
+  const candidates = buildModelsCandidates(base, api);
+  if (candidates.length === 0) {
+    throw new Error("无法构造模型列表接口地址");
+  }
+
+  let lastError = "拉取模型列表失败";
+  const timeoutMs = input.timeoutMs ?? 15_000;
+
+  for (const candidate of candidates) {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...(input.headers ?? {}),
+    };
+    let url = candidate.url;
+
+    if (rawKey) {
+      if (api === "anthropic-messages") {
+        if (!headers["x-api-key"] && !headers["X-Api-Key"]) headers["x-api-key"] = rawKey;
+        if (!headers["anthropic-version"]) headers["anthropic-version"] = "2023-06-01";
+      } else if (api === "google-generative-ai") {
+        const sep = url.includes("?") ? "&" : "?";
+        url = `${url}${sep}key=${encodeURIComponent(rawKey)}`;
+      } else if (!headers["Authorization"] && !headers["authorization"]) {
+        headers["Authorization"] = `Bearer ${rawKey}`;
+      }
+    } else if (api === "anthropic-messages" && !headers["anthropic-version"]) {
+      headers["anthropic-version"] = "2023-06-01";
+    }
+
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+    try {
+      const res = await fetchImpl(url, {
+        method: "GET",
+        headers,
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        const detail = text.trim().slice(0, 140);
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`鉴权失败（HTTP ${res.status}），请检查 API Key 是否正确${detail ? `：${detail}` : ""}`);
+        }
+        lastError = `接口返回 HTTP ${res.status}${detail ? `：${detail}` : ""}`;
+        continue;
+      }
+      const json = await res.json();
+      const models = parseModelsEndpointResponse(json, api);
+      if (models.length === 0) {
+        lastError = "接口连接成功，但未返回任何模型条目";
+        continue;
+      }
+      return {
+        models,
+        suggestedBaseUrl: candidate.suggestedBaseUrl,
+        endpoint: candidate.url,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("鉴权失败")) throw err;
+      if (msg.toLowerCase().includes("abort")) {
+        lastError = "请求超时，请检查网络或接口地址";
+      } else {
+        lastError = msg;
+      }
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  throw new Error(lastError);
+}

@@ -344,7 +344,7 @@ fn normalize_session_path(path: &str) -> String {
     path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
-fn configure_hidden(cmd: &mut Command) {
+pub(crate) fn configure_hidden(cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -401,13 +401,13 @@ fn apply_node_memory_flags(cmd: &mut Command, cli: &PiCli, is_probe: bool) {
 }
 
 #[derive(Debug, Clone)]
-struct PiCli {
-    program: String,
-    prefix: Vec<String>,
-    label: String,
+pub(crate) struct PiCli {
+    pub(crate) program: String,
+    pub(crate) prefix: Vec<String>,
+    pub(crate) label: String,
 }
 
-fn locate_pi() -> Result<PiCli, String> {
+pub(crate) fn locate_pi() -> Result<PiCli, String> {
     if let (Ok(program), Ok(cli)) = (std::env::var("PIDECK_PI_NODE"), std::env::var("PIDECK_PI_CLI")) {
         if !program.trim().is_empty() && !cli.trim().is_empty() {
             return Ok(PiCli {

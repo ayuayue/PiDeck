@@ -1,0 +1,2910 @@
+import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { Input, Popover } from "nsh/base";
+import { Icon } from "./icon";
+import {
+  Brain,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Download,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from "nsh-icon-lucide";
+import type {
+  ModelConfigItem,
+  ModelConfigProvider,
+  ModelConfigResponse,
+  ModelCostConfig,
+  ModelInfo,
+  SaveProviderInput,
+  TestModelResponse,
+} from "./api";
+import { ProviderBadge, StarFilled, THINKING_LEVELS } from "./ComposerPickers";
+import {
+  API_PROTOCOLS,
+  PROVIDER_CATEGORIES,
+  PROVIDER_PRESETS,
+  apiProtocolShort,
+  fetchProviderRemoteModels,
+  findProviderPreset,
+  formatTokensCompact,
+  inferModelCapabilities,
+  mergeFetchedModels,
+  providerDisplayName,
+  suggestedSpecToModel,
+  type ProviderCategory,
+  type ProviderPreset,
+} from "./modelPresets";
+import type { Palette } from "./theme";
+import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import type { Workbench } from "./workbench";
+import { Spinner, tip } from "./widgets";
+
+interface HeaderDraftRow {
+  uid: number;
+  key: string;
+  value: string;
+}
+
+interface ProviderDraft {
+  isNew: boolean;
+  originalId: string;
+  id: string;
+  baseUrl: string;
+  api: string;
+  apiKey: string;
+  apiKeyMode: "key" | "env";
+  apiKeySource: string;
+  authType: string;
+  authHeader: boolean | null;
+  headers: HeaderDraftRow[];
+  models: ModelConfigItem[];
+  discoveredModels: ModelInfo[];
+  localPlaceholderKey: string;
+}
+
+type TestState =
+  | { status: "running" }
+  | { status: "ok"; latencyMs: number; snippet?: string | null }
+  | { status: "error"; latencyMs: number; error: string };
+
+let nextHeaderUid = 1;
+
+function errText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error ?? "").replace(/^Error:\s*/i, "");
+}
+
+function inputStyle(p: Palette, mono = false, height = 31) {
+  return {
+    height,
+    paddingHorizontal: 9,
+    backgroundColor: p.canvas,
+    color: p.charcoal,
+    fontSize: mono ? 12 : 12.5,
+    lineHeight: 17,
+    fontFamily: mono ? FONT_MONO : FONT_SANS,
+    placeholderColor: p.mist,
+    caretColor: p.ink,
+    borderWidth: 1,
+    borderColor: p.hairlineStrong,
+    borderRadius: 7,
+  };
+}
+
+function Btn(props: {
+  p: Palette;
+  label: string;
+  onPress: () => void;
+  icon?: any;
+  tone?: "primary" | "outline" | "ghost" | "danger";
+  disabled?: boolean;
+  small?: boolean;
+  accessibilityLabel?: string;
+}) {
+  const p = props.p;
+  const tone = props.tone ?? "outline";
+  const solid = tone === "primary";
+  const bg =
+    tone === "primary"
+      ? p.brand
+      : tone === "danger"
+        ? p.dangerBg
+        : tone === "ghost"
+          ? "transparent"
+          : p.paper;
+  const fg =
+    tone === "primary"
+      ? p.onBrand
+      : tone === "danger"
+        ? p.danger
+        : tone === "ghost"
+          ? p.graphite
+          : p.charcoal;
+  return (
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={() => {
+        if (!props.disabled) props.onPress();
+      }}
+      hoverStyle={{
+        backgroundColor: props.disabled
+          ? bg
+          : tone === "primary"
+            ? p.brandHover
+            : tone === "danger"
+              ? p.dangerBg
+              : p.ashHover,
+      }}
+      activeStyle={{ backgroundColor: tone === "primary" ? p.brandHover : p.ashActive }}
+      style={{
+        height: props.small ? 26 : 30,
+        paddingHorizontal: props.small ? 8 : 11,
+        borderRadius: props.small ? 6 : 8,
+        borderCurve: "continuous",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 5,
+        backgroundColor: bg,
+        borderWidth: solid || tone === "ghost" || tone === "danger" ? 0 : 1,
+        borderColor: p.hairlineStrong,
+        opacity: props.disabled ? 0.45 : 1,
+        flexShrink: 0,
+        ...EASE_OUT,
+      }}
+    >
+      {props.icon ? <Icon icon={props.icon} size={props.small ? 11.5 : 13} style={{ color: fg }} /> : null}
+      <Text
+        style={{
+          fontSize: props.small ? 11.5 : 12,
+          lineHeight: props.small ? 15 : 16,
+          fontWeight: 500,
+          color: fg,
+          fontFamily: FONT_SANS,
+        }}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+function providerToDraft(prov: ModelConfigProvider): ProviderDraft {
+  const preset = findProviderPreset(prov.id);
+  const headers: HeaderDraftRow[] = Object.entries(prov.headers ?? {}).map(([key, value]) => ({
+    uid: nextHeaderUid++,
+    key,
+    value,
+  }));
+  return {
+    isNew: false,
+    originalId: prov.id,
+    id: prov.id,
+    baseUrl: prov.baseUrl ?? "",
+    api: prov.api ?? "",
+    apiKey: prov.apiKey ?? "",
+    apiKeyMode: prov.apiKeyMode === "env" ? "env" : "key",
+    apiKeySource: prov.apiKeySource ?? "none",
+    authType: prov.authType ?? "",
+    authHeader: prov.authHeader ?? null,
+    headers,
+    models: (prov.models ?? []).map((m) => ({
+      ...m,
+      input: Array.isArray(m.input) ? [...m.input] : ["text"],
+      cost: m.cost ? { ...m.cost } : null,
+    })),
+    discoveredModels: prov.discoveredModels ?? [],
+    localPlaceholderKey: preset?.localPlaceholderKey ?? "",
+  };
+}
+
+function presetToNewDraft(preset: ProviderPreset, existingIds: Set<string>): ProviderDraft {
+  let id = preset.id;
+  if (id === "custom" || existingIds.has(id.toLowerCase())) {
+    const base = id === "custom" ? "custom" : id;
+    let idx = id === "custom" ? 1 : 2;
+    let candidate = id === "custom" ? base : `${base}-${idx}`;
+    while (existingIds.has(candidate.toLowerCase())) {
+      idx += 1;
+      candidate = `${base}-${idx}`;
+    }
+    id = candidate;
+  }
+  const suggested = (preset.suggestedModels ?? []).map(suggestedSpecToModel);
+  return {
+    isNew: true,
+    originalId: "",
+    id,
+    baseUrl: preset.builtinVendor ? "" : preset.baseUrl,
+    api: preset.builtinVendor ? "" : preset.api,
+    apiKey: "",
+    apiKeyMode: "key",
+    apiKeySource: "none",
+    authType: "",
+    authHeader: null,
+    headers: [],
+    models: preset.builtinVendor ? [] : suggested,
+    discoveredModels: [],
+    localPlaceholderKey: preset.localPlaceholderKey ?? "",
+  };
+}
+
+function headersToRecord(rows: HeaderDraftRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of rows) {
+    const k = row.key.trim();
+    const v = row.value.trim();
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
+
+function draftFingerprint(d: ProviderDraft | null): string {
+  if (!d) return "";
+  return JSON.stringify({
+    id: d.id.trim(),
+    baseUrl: d.baseUrl.trim(),
+    api: d.api.trim(),
+    apiKey: d.apiKey.trim(),
+    apiKeyMode: d.apiKeyMode,
+    authHeader: d.authHeader,
+    headers: headersToRecord(d.headers),
+    models: d.models,
+  });
+}
+
+function providerStatusMeta(prov: ModelConfigProvider, p: Palette): { label: string; color: string; bg: string } {
+  const preset = findProviderPreset(prov.id);
+  if (prov.apiKeySource === "oauth") {
+    return { label: "OAuth", color: p.success, bg: p.successBg };
+  }
+  if (prov.apiKeyMode === "env" && prov.apiKey) {
+    return { label: "环境变量", color: p.info, bg: "rgba(29,78,216,0.09)" };
+  }
+  if (prov.apiKey) {
+    return { label: "已配置", color: p.success, bg: p.successBg };
+  }
+  if (preset?.localNoKey) {
+    return { label: "本地", color: p.info, bg: "rgba(29,78,216,0.09)" };
+  }
+  return { label: "未填密钥", color: p.warning, bg: p.warningBg };
+}
+
+function parseOptionalInt(text: string): number | null {
+  const clean = text.trim().replace(/[_,]/g, "");
+  if (!clean) return null;
+  if (/^\d+k$/i.test(clean)) return Math.round(Number(clean.slice(0, -1)) * 1000);
+  if (/^\d+(\.\d+)?m$/i.test(clean)) return Math.round(Number(clean.slice(0, -1)) * 1_000_000);
+  const n = Number(clean);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+function parseOptionalFloat(text: string): number | null {
+  const clean = text.trim();
+  if (!clean) return null;
+  const n = Number(clean);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export function ModelSettingsSection(props: {
+  wb: Workbench;
+  p: Palette;
+  onNotice: (text: string, tone?: "success" | "danger" | "info") => void;
+}) {
+  const wb = props.wb;
+  const p = props.p;
+  const api = wb.api;
+
+  const loading = signal(true);
+  const config = signal<ModelConfigResponse | null>(null);
+  const selectedId = signal<string>("");
+  const addingMode = signal(false);
+  const providerQuery = signal("");
+  const presetQuery = signal("");
+  const presetCategory = signal<"all" | ProviderCategory>("all");
+
+  const draft = signal<ProviderDraft | null>(null);
+  const savedFingerprint = signal("");
+  const showApiKey = signal(false);
+  const advancedOpen = signal(false);
+  const saving = signal(false);
+  const confirmDelete = signal(false);
+
+  const modelFilter = signal("");
+  const addingModel = signal(false);
+  const newModelId = signal("");
+  const newModelName = signal("");
+  const editingModelId = signal<string | null>(null);
+
+  const fetchOpen = signal(false);
+  const fetchBusy = signal(false);
+  const fetchError = signal("");
+  const fetchedModels = signal<ModelConfigItem[]>([]);
+  const fetchEndpoint = signal("");
+  const fetchSuggestedBaseUrl = signal<string | undefined>(undefined);
+  const fetchFilter = signal("");
+  const fetchSelected = signal<Record<string, boolean>>({});
+
+  const testStates = signal<Record<string, TestState>>({});
+
+  const defaultModelPopoverOpen = signal(false);
+  const defaultModelSearch = signal("");
+  const defaultThinkingPopoverOpen = signal(false);
+
+  let apiKeyInputRef: InputRef | null = null;
+  let newModelInputRef: InputRef | null = null;
+
+  const providers = computed(() => config()?.providers ?? []);
+  const isDirty = computed(() => {
+    const cur = draft();
+    if (!cur) return false;
+    if (cur.isNew) return true;
+    return draftFingerprint(cur) !== savedFingerprint();
+  });
+
+  const existingProviderIds = computed(() => {
+    const set = new Set<string>();
+    for (const prov of providers()) set.add(prov.id.toLowerCase());
+    return set;
+  });
+
+  const filteredProviders = computed(() => {
+    const q = providerQuery().trim().toLowerCase();
+    const list = providers();
+    if (!q) return list;
+    return list.filter((prov) => {
+      const label = providerDisplayName(prov.id).toLowerCase();
+      return prov.id.toLowerCase().includes(q) || label.includes(q);
+    });
+  });
+
+  const filteredPresets = computed(() => {
+    const cat = presetCategory();
+    const q = presetQuery().trim().toLowerCase();
+    return PROVIDER_PRESETS.filter((preset) => {
+      if (cat !== "all" && preset.category !== cat) return false;
+      if (!q) return true;
+      return `${preset.name} ${preset.id} ${preset.description} ${preset.baseUrl}`.toLowerCase().includes(q);
+    });
+  });
+
+  const activePreset = computed(() => {
+    const cur = draft();
+    if (!cur) return undefined;
+    return findProviderPreset(cur.id);
+  });
+
+  const filteredDraftModels = computed(() => {
+    const cur = draft();
+    if (!cur) return [];
+    const q = modelFilter().trim().toLowerCase();
+    if (!q) return cur.models;
+    return cur.models.filter((m) => `${m.name} ${m.id}`.toLowerCase().includes(q));
+  });
+
+  const allSelectableDefaultModels = computed(() => {
+    const out: Array<{ provider: string; id: string; name: string; reasoning: boolean }> = [];
+    const seen = new Set<string>();
+    for (const prov of providers()) {
+      for (const m of prov.models ?? []) {
+        const key = `${prov.id}/${m.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: Boolean(m.reasoning) });
+      }
+      for (const m of prov.discoveredModels ?? []) {
+        const key = `${prov.id}/${m.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: Boolean(m.reasoning) });
+      }
+    }
+    for (const m of wb.chat.models()) {
+      const key = `${m.provider}/${m.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ provider: m.provider, id: m.id, name: m.name || m.id, reasoning: Boolean(m.reasoning) });
+    }
+    return out;
+  });
+
+  const filteredDefaultModels = computed(() => {
+    const q = defaultModelSearch().trim().toLowerCase();
+    const list = allSelectableDefaultModels();
+    if (!q) return list;
+    return list.filter((m) => `${m.provider} ${providerDisplayName(m.provider)} ${m.name} ${m.id}`.toLowerCase().includes(q));
+  });
+
+  const missingPresetModels = computed(() => {
+    const preset = activePreset();
+    const cur = draft();
+    if (!preset?.suggestedModels?.length || !cur) return [];
+    const existing = new Set(cur.models.map((m) => m.id));
+    return preset.suggestedModels.filter((s) => !existing.has(s.id));
+  });
+
+  function resetEditorTransient() {
+    showApiKey.set(false);
+    confirmDelete.set(false);
+    addingModel.set(false);
+    newModelId.set("");
+    newModelName.set("");
+    editingModelId.set(null);
+    modelFilter.set("");
+    fetchOpen.set(false);
+    fetchError.set("");
+    fetchedModels.set([]);
+    fetchSelected.set({});
+    fetchFilter.set("");
+    fetchSuggestedBaseUrl.set(undefined);
+    testStates.set({});
+  }
+
+  function loadProviderIntoDraft(prov: ModelConfigProvider) {
+    const next = providerToDraft(prov);
+    selectedId.set(prov.id);
+    addingMode.set(false);
+    draft.set(next);
+    savedFingerprint.set(draftFingerprint(next));
+    advancedOpen.set(next.headers.length > 0);
+    resetEditorTransient();
+  }
+
+  function startAddPreset(preset: ProviderPreset) {
+    const existing = providers().find((item) => item.id.toLowerCase() === preset.id.toLowerCase());
+    if (existing && preset.id !== "custom") {
+      loadProviderIntoDraft(existing);
+      props.onNotice(`已打开已配置的供应商「${providerDisplayName(existing.id)}」`, "info");
+      return;
+    }
+    const next = presetToNewDraft(preset, existingProviderIds());
+    selectedId.set("");
+    addingMode.set(false);
+    draft.set(next);
+    savedFingerprint.set("");
+    advancedOpen.set(preset.id === "custom");
+    resetEditorTransient();
+    setTimeout(() => apiKeyInputRef?.focus(), 20);
+  }
+
+  function openAddGallery() {
+    addingMode.set(true);
+    presetQuery.set("");
+    presetCategory.set("all");
+    confirmDelete.set(false);
+  }
+
+  function updateDraft(updater: (prev: ProviderDraft) => ProviderDraft) {
+    const prev = draft();
+    if (!prev) return;
+    draft.set(updater(prev));
+  }
+
+  async function loadConfig(preferProviderId?: string) {
+    if (!api.modelConfigGet) {
+      loading.set(false);
+      return;
+    }
+    loading.set(true);
+    try {
+      const res = await api.modelConfigGet();
+      config.set(res);
+      const targetId = preferProviderId ?? selectedId();
+      const matched =
+        (targetId ? res.providers.find((item) => item.id === targetId) : null) ??
+        (res.defaultProvider ? res.providers.find((item) => item.id === res.defaultProvider) : null) ??
+        res.providers[0] ??
+        null;
+      if (matched) {
+        loadProviderIntoDraft(matched);
+      } else {
+        selectedId.set("");
+        draft.set(null);
+        addingMode.set(true);
+      }
+    } catch (e) {
+      props.onNotice(`读取模型配置失败：${errText(e)}`, "danger");
+    } finally {
+      loading.set(false);
+    }
+  }
+
+  function buildSavePayload(cur: ProviderDraft): SaveProviderInput {
+    const preset = findProviderPreset(cur.id);
+    const headers = headersToRecord(cur.headers);
+    return {
+      id: cur.id.trim(),
+      ...(cur.isNew ? {} : { originalId: cur.originalId }),
+      baseUrl: cur.baseUrl.trim(),
+      api: cur.api.trim(),
+      apiKey: cur.apiKey.trim(),
+      apiKeyMode: cur.apiKeyMode,
+      localPlaceholderKey: cur.localPlaceholderKey || preset?.localPlaceholderKey || "",
+      syncAuthOnly: Boolean(preset?.builtinVendor && !cur.baseUrl.trim() && cur.models.length === 0 && cur.apiKeyMode !== "env"),
+      authHeader: cur.authHeader,
+      headers,
+      models: cur.models,
+    };
+  }
+
+  async function saveCurrentProvider(silent = false): Promise<string | null> {
+    const cur = draft();
+    if (!cur || !api.modelConfigSaveProvider) return null;
+    const trimmedId = cur.id.trim();
+    if (!trimmedId) {
+      props.onNotice("请填写供应商标识（如 deepseek、my-relay）", "danger");
+      return null;
+    }
+    saving.set(true);
+    try {
+      const res = await api.modelConfigSaveProvider(buildSavePayload(cur));
+      config.set(res.config);
+      wb.applyModelCatalog(res.catalog);
+      const savedId = res.providerId || trimmedId;
+      const updated = res.config.providers.find((item) => item.id === savedId);
+      if (updated) {
+        const next = providerToDraft(updated);
+        selectedId.set(updated.id);
+        draft.set(next);
+        savedFingerprint.set(draftFingerprint(next));
+      }
+      if (!silent) {
+        props.onNotice(`已保存供应商「${providerDisplayName(savedId)}」`, "success");
+      }
+      return savedId;
+    } catch (e) {
+      props.onNotice(`保存失败：${errText(e)}`, "danger");
+      return null;
+    } finally {
+      saving.set(false);
+    }
+  }
+
+  async function deleteCurrentProvider() {
+    const cur = draft();
+    if (!cur || cur.isNew || !api.modelConfigDeleteProvider) return;
+    saving.set(true);
+    try {
+      const deletedName = providerDisplayName(cur.originalId);
+      const res = await api.modelConfigDeleteProvider(cur.originalId);
+      config.set(res.config);
+      wb.applyModelCatalog(res.catalog);
+      confirmDelete.set(false);
+      const nextProv = res.config.providers[0] ?? null;
+      if (nextProv) {
+        loadProviderIntoDraft(nextProv);
+      } else {
+        selectedId.set("");
+        draft.set(null);
+        addingMode.set(true);
+      }
+      props.onNotice(`已删除供应商「${deletedName}」`, "success");
+    } catch (e) {
+      props.onNotice(`删除失败：${errText(e)}`, "danger");
+    } finally {
+      saving.set(false);
+    }
+  }
+
+  async function setDefaultModel(providerId: string, modelId: string) {
+    if (!api.modelConfigSetDefaults) return;
+    const cur = draft();
+    let effectiveProvider = providerId;
+    if (cur && (cur.isNew || (cur.id === providerId && isDirty()))) {
+      const savedId = await saveCurrentProvider(true);
+      if (!savedId) return;
+      effectiveProvider = savedId;
+    }
+    try {
+      const res = await api.modelConfigSetDefaults({
+        defaultProvider: effectiveProvider,
+        defaultModel: modelId,
+      });
+      config.set(res.config);
+      wb.applyModelCatalog(res.catalog);
+      defaultModelPopoverOpen.set(false);
+      props.onNotice(`已将默认模型设为 ${providerDisplayName(effectiveProvider)} / ${modelId}`, "success");
+    } catch (e) {
+      props.onNotice(`设置默认模型失败：${errText(e)}`, "danger");
+    }
+  }
+
+  async function setDefaultThinking(level: string) {
+    if (!api.modelConfigSetDefaults) return;
+    try {
+      const res = await api.modelConfigSetDefaults({ defaultThinkingLevel: level });
+      config.set(res.config);
+      wb.applyModelCatalog(res.catalog);
+      defaultThinkingPopoverOpen.set(false);
+      const label = THINKING_LEVELS.find((item) => item.level === level)?.label ?? level;
+      props.onNotice(`默认思考强度已设为「${label}」`, "success");
+    } catch (e) {
+      props.onNotice(`设置默认思考强度失败：${errText(e)}`, "danger");
+    }
+  }
+
+  function addManualModel() {
+    const id = newModelId().trim();
+    if (!id) return;
+    const cur = draft();
+    if (!cur) return;
+    if (cur.models.some((m) => m.id === id)) {
+      props.onNotice(`模型「${id}」已在列表中`, "info");
+      return;
+    }
+    const inferred = inferModelCapabilities(id);
+    const nextModel: ModelConfigItem = {
+      id,
+      name: newModelName().trim(),
+      type: "chat",
+      api: "",
+      reasoning: inferred.reasoning,
+      input: inferred.vision ? ["text", "image"] : ["text"],
+      contextWindow: null,
+      maxTokens: null,
+      cost: null,
+    };
+    updateDraft((prev) => ({ ...prev, models: [...prev.models, nextModel] }));
+    newModelId.set("");
+    newModelName.set("");
+    addingModel.set(false);
+  }
+
+  function addSuggestedModels() {
+    const missing = missingPresetModels();
+    if (missing.length === 0) return;
+    const toAdd = missing.map(suggestedSpecToModel);
+    updateDraft((prev) => ({ ...prev, models: mergeFetchedModels(prev.models, toAdd) }));
+    props.onNotice(`已添加 ${toAdd.length} 个推荐模型（记得保存）`, "info");
+  }
+
+  function updateModel(modelId: string, updater: (item: ModelConfigItem) => ModelConfigItem) {
+    updateDraft((prev) => ({
+      ...prev,
+      models: prev.models.map((item) => (item.id === modelId ? updater(item) : item)),
+    }));
+  }
+
+  function removeModel(modelId: string) {
+    if (editingModelId() === modelId) editingModelId.set(null);
+    updateDraft((prev) => ({
+      ...prev,
+      models: prev.models.filter((item) => item.id !== modelId),
+    }));
+  }
+
+  function promoteDiscoveredModel(model: ModelInfo) {
+    const cur = draft();
+    if (!cur) return;
+    if (cur.models.some((m) => m.id === model.id)) {
+      editingModelId.set(model.id);
+      return;
+    }
+    const inferred = inferModelCapabilities(model.id);
+    const item: ModelConfigItem = {
+      id: model.id,
+      name: model.name && model.name !== model.id ? model.name : "",
+      type: "chat",
+      api: "",
+      reasoning: model.reasoning ?? inferred.reasoning,
+      input: inferred.vision ? ["text", "image"] : ["text"],
+      contextWindow: null,
+      maxTokens: null,
+      cost: null,
+    };
+    updateDraft((prev) => ({ ...prev, models: [...prev.models, item] }));
+    editingModelId.set(model.id);
+  }
+
+  async function fetchRemoteModels() {
+    const cur = draft();
+    if (!cur) return;
+    const preset = findProviderPreset(cur.id);
+    const effectiveBaseUrl = cur.baseUrl.trim() || preset?.baseUrl || "";
+    const effectiveApi = cur.api.trim() || preset?.api || "openai-completions";
+    if (!effectiveBaseUrl) {
+      props.onNotice("请先填写接口地址（Base URL）再拉取模型", "danger");
+      return;
+    }
+    fetchOpen.set(true);
+    fetchBusy.set(true);
+    fetchError.set("");
+    fetchedModels.set([]);
+    fetchSelected.set({});
+    fetchFilter.set("");
+    fetchSuggestedBaseUrl.set(undefined);
+    try {
+      const result = await fetchProviderRemoteModels({
+        baseUrl: effectiveBaseUrl,
+        api: effectiveApi,
+        apiKey: cur.apiKey,
+        apiKeyMode: cur.apiKeyMode,
+        headers: headersToRecord(cur.headers),
+      });
+      fetchedModels.set(result.models);
+      fetchEndpoint.set(result.endpoint);
+      fetchSuggestedBaseUrl.set(result.suggestedBaseUrl);
+      const existing = new Set(cur.models.map((m) => m.id));
+      const initialSel: Record<string, boolean> = {};
+      if (result.models.length <= 20) {
+        for (const m of result.models) {
+          if (!existing.has(m.id)) initialSel[m.id] = true;
+        }
+      }
+      fetchSelected.set(initialSel);
+    } catch (e) {
+      fetchError.set(errText(e));
+    } finally {
+      fetchBusy.set(false);
+    }
+  }
+
+  function importSelectedRemoteModels() {
+    const sel = fetchSelected();
+    const chosen = fetchedModels().filter((m) => sel[m.id]);
+    if (chosen.length === 0) {
+      props.onNotice("请先勾选要导入的模型", "info");
+      return;
+    }
+    const suggestedUrl = fetchSuggestedBaseUrl();
+    updateDraft((prev) => ({
+      ...prev,
+      baseUrl: suggestedUrl && !prev.baseUrl.trim().endsWith("/v1") && !prev.baseUrl.trim().endsWith("/v1beta") ? suggestedUrl : prev.baseUrl,
+      models: mergeFetchedModels(prev.models, chosen),
+    }));
+    fetchOpen.set(false);
+    props.onNotice(`已导入 ${chosen.length} 个模型到列表（点击「保存」生效）`, "success");
+  }
+
+  async function runModelTest(modelId: string, modelItem?: ModelConfigItem) {
+    const cur = draft();
+    if (!cur || !api.modelConfigTestModel) return;
+    const providerId = cur.id.trim();
+    if (!providerId) {
+      props.onNotice("请先填写供应商标识", "danger");
+      return;
+    }
+    const key = `${providerId}/${modelId}`;
+    testStates.set({ ...testStates(), [key]: { status: "running" } });
+    try {
+      const preset = findProviderPreset(providerId);
+      const res: TestModelResponse = await api.modelConfigTestModel({
+        providerId,
+        modelId,
+        baseUrl: cur.baseUrl.trim(),
+        api: cur.api.trim(),
+        apiKey: cur.apiKey.trim(),
+        apiKeyMode: cur.apiKeyMode,
+        localPlaceholderKey: cur.localPlaceholderKey || preset?.localPlaceholderKey || "",
+        headers: headersToRecord(cur.headers),
+        ...(modelItem ? { model: modelItem } : {}),
+      });
+      if (res.success) {
+        testStates.set({
+          ...testStates(),
+          [key]: { status: "ok", latencyMs: res.latencyMs, snippet: res.snippet },
+        });
+      } else {
+        testStates.set({
+          ...testStates(),
+          [key]: { status: "error", latencyMs: res.latencyMs, error: res.error || "连接失败" },
+        });
+      }
+    } catch (e) {
+      testStates.set({
+        ...testStates(),
+        [key]: { status: "error", latencyMs: 0, error: errText(e) },
+      });
+    }
+  }
+
+  function updateModelCost(modelId: string, field: keyof ModelCostConfig, text: string) {
+    updateModel(modelId, (m) => {
+      const val = parseOptionalFloat(text);
+      const next: ModelCostConfig = {
+        input: m.cost?.input ?? 0,
+        output: m.cost?.output ?? 0,
+        cacheRead: m.cost?.cacheRead ?? 0,
+        cacheWrite: m.cost?.cacheWrite ?? 0,
+        ...(m.cost?.imageOutput !== undefined ? { imageOutput: m.cost.imageOutput } : {}),
+      };
+      if (val === null) {
+        next[field] = 0;
+      } else {
+        next[field] = val;
+      }
+      const allZero = next.input === 0 && next.output === 0 && next.cacheRead === 0 && next.cacheWrite === 0 && !next.imageOutput;
+      return { ...m, cost: allZero ? null : next };
+    });
+  }
+
+  void loadConfig();
+
+  const defaultProviderId = () => config()?.defaultProvider || "";
+  const defaultModelId = () => config()?.defaultModel || "";
+  const defaultThinking = () => config()?.defaultThinkingLevel || "high";
+  const defaultThinkingLabel = () => THINKING_LEVELS.find((t) => t.level === defaultThinking())?.label ?? defaultThinking();
+
+  const filteredFetchedModels = computed(() => {
+    const q = fetchFilter().trim().toLowerCase();
+    const list = fetchedModels();
+    if (!q) return list;
+    return list.filter((m) => `${m.id} ${m.name}`.toLowerCase().includes(q));
+  });
+
+  const selectedFetchCount = computed(() =>
+    Object.values(fetchSelected()).filter(Boolean).length,
+  );
+
+  return (
+    <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+      {/* 顶部默认模型与思考强度速览条 */}
+      <View
+        style={{
+          flexShrink: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingHorizontal: 18,
+          paddingVertical: 10,
+          backgroundColor: p.paper,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
+        }}
+      >
+        <Popover
+          open={defaultModelPopoverOpen()}
+          placement="bottom"
+          align="start"
+          offset={6}
+          margin={12}
+          closeOnEscape
+          closeOnPressOutside
+          onOpenChange={({ open }) => {
+            defaultModelPopoverOpen.set(open);
+            if (!open) defaultModelSearch.set("");
+          }}
+          popupStyle={{
+            width: 340,
+            backgroundColor: p.paper,
+            borderWidth: 1,
+            borderColor: p.hairlineStrong,
+            borderRadius: 12,
+            borderCurve: "continuous",
+            boxShadow: p.shadowPopover,
+            overflow: "hidden",
+          }}
+          trigger={
+            <View
+              role="button"
+              focusable
+              accessible
+              accessibilityLabel="选择默认模型"
+              tooltip={tip(p, "新建 pi 会话时默认选用的模型")}
+              style={{
+                height: 30,
+                paddingHorizontal: 9,
+                borderRadius: 8,
+                borderCurve: "continuous",
+                borderWidth: 1,
+                borderColor: defaultModelPopoverOpen() ? p.accentBorder : p.hairlineStrong,
+                backgroundColor: defaultModelPopoverOpen() ? p.accentSoft : p.canvas,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                maxWidth: 310,
+                ...EASE_OUT,
+              }}
+              hoverStyle={{ borderColor: p.hairlineBold }}
+            >
+              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, flexShrink: 0 }}>默认模型</Text>
+              <If when={!!defaultProviderId()}>
+                <ProviderBadge provider={defaultProviderId()} size={15} />
+              </If>
+              <Text
+                style={{
+                  fontSize: 12,
+                  lineHeight: 16,
+                  fontWeight: 500,
+                  color: defaultModelId() ? p.inkStrong : p.mist,
+                  fontFamily: FONT_SANS,
+                  numberOfLines: 1,
+                }}
+              >
+                {defaultModelId() ? defaultModelId() : "未设置"}
+              </Text>
+              <Icon icon={ChevronDown} size={11} style={{ color: p.mist, flexShrink: 0 }} />
+            </View>
+          }
+        >
+          <If when={defaultModelPopoverOpen()}>
+            {() => (
+              <View style={{ flexDirection: "column" }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderBottomWidth: 1,
+                    borderBottomColor: p.hairline,
+                  }}
+                >
+                  <Icon icon={Search} size={13} style={{ color: p.mist }} />
+                  <Input
+                    autoFocus
+                    accessibilityLabel="搜索默认模型"
+                    value={defaultModelSearch()}
+                    placeholder="搜索模型或供应商…"
+                    onChange={({ value }) => defaultModelSearch.set(value)}
+                    style={{
+                      flex: 1,
+                      height: 24,
+                      backgroundColor: "transparent",
+                      color: p.inkStrong,
+                      fontSize: 12,
+                      lineHeight: 16,
+                      placeholderColor: p.mist,
+                      caretColor: p.brand,
+                    }}
+                  />
+                </View>
+                <Scroll style={{ maxHeight: 260 }}>
+                  <View style={{ padding: 6, gap: 2 }}>
+                    <If
+                      when={filteredDefaultModels().length > 0}
+                      else={
+                        <View style={{ paddingVertical: 18, alignItems: "center" }}>
+                          <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist }}>暂无可选模型</Text>
+                        </View>
+                      }
+                    >
+                      <Each of={filteredDefaultModels()} key={(m) => `${m.provider}/${m.id}`}>
+                        {(item) => {
+                          const isActive = () =>
+                            defaultProviderId() === item().provider && defaultModelId() === item().id;
+                          return (
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel={`设默认模型 ${item().provider}/${item().id}`}
+                              onPress={() => void setDefaultModel(item().provider, item().id)}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 8,
+                                paddingHorizontal: 8,
+                                paddingVertical: 6,
+                                borderRadius: 7,
+                                backgroundColor: isActive() ? p.accentSoft : "transparent",
+                              }}
+                              hoverStyle={{ backgroundColor: isActive() ? p.accentSoft : p.ashHover }}
+                            >
+                              <ProviderBadge provider={item().provider} size={16} />
+                              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    lineHeight: 16,
+                                    fontWeight: isActive() ? 600 : 500,
+                                    color: p.inkStrong,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {item().name}
+                                </Text>
+                                <Text
+                                  style={{
+                                    fontSize: 10.5,
+                                    lineHeight: 14,
+                                    color: p.graphite,
+                                    fontFamily: FONT_MONO,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {providerDisplayName(item().provider)} · {item().id}
+                                </Text>
+                              </View>
+                              <If when={isActive()}>
+                                <Icon icon={Check} size={13} style={{ color: p.brand, flexShrink: 0 }} />
+                              </If>
+                            </View>
+                          );
+                        }}
+                      </Each>
+                    </If>
+                  </View>
+                </Scroll>
+              </View>
+            )}
+          </If>
+        </Popover>
+
+        <Popover
+          open={defaultThinkingPopoverOpen()}
+          placement="bottom"
+          align="start"
+          offset={6}
+          margin={12}
+          closeOnEscape
+          closeOnPressOutside
+          onOpenChange={({ open }) => defaultThinkingPopoverOpen.set(open)}
+          popupStyle={{
+            width: 210,
+            backgroundColor: p.paper,
+            borderWidth: 1,
+            borderColor: p.hairlineStrong,
+            borderRadius: 10,
+            borderCurve: "continuous",
+            boxShadow: p.shadowPopover,
+            overflow: "hidden",
+          }}
+          trigger={
+            <View
+              role="button"
+              focusable
+              accessible
+              accessibilityLabel="选择默认思考强度"
+              tooltip={tip(p, "默认推理预算档位")}
+              style={{
+                height: 30,
+                paddingHorizontal: 9,
+                borderRadius: 8,
+                borderCurve: "continuous",
+                borderWidth: 1,
+                borderColor: defaultThinkingPopoverOpen() ? p.accentBorder : p.hairlineStrong,
+                backgroundColor: defaultThinkingPopoverOpen() ? p.accentSoft : p.canvas,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                ...EASE_OUT,
+              }}
+              hoverStyle={{ borderColor: p.hairlineBold }}
+            >
+              <Icon icon={Brain} size={12.5} style={{ color: p.graphite }} />
+              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>思考</Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.inkStrong }}>
+                {defaultThinkingLabel()}
+              </Text>
+              <Icon icon={ChevronDown} size={11} style={{ color: p.mist }} />
+            </View>
+          }
+        >
+          <If when={defaultThinkingPopoverOpen()}>
+            {() => (
+              <View style={{ padding: 5, gap: 2 }}>
+                {THINKING_LEVELS.map((lvl) => {
+                  const active = () => defaultThinking() === lvl.level;
+                  return (
+                    <View
+                      role="button"
+                      focusable
+                      accessible
+                      accessibilityLabel={`默认思考强度 ${lvl.label}`}
+                      onPress={() => void setDefaultThinking(lvl.level)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        paddingHorizontal: 8,
+                        paddingVertical: 6,
+                        borderRadius: 6,
+                        backgroundColor: active() ? p.accentSoft : "transparent",
+                      }}
+                      hoverStyle={{ backgroundColor: active() ? p.accentSoft : p.ashHover }}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: p.inkStrong }}>
+                          {lvl.label}
+                        </Text>
+                        <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite }}>{lvl.hint}</Text>
+                      </View>
+                      <If when={active()}>
+                        <Icon icon={Check} size={13} style={{ color: p.brand }} />
+                      </If>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </If>
+        </Popover>
+
+        <View style={{ flex: 1 }} />
+
+        <Btn
+          p={p}
+          small
+          tone="ghost"
+          icon={RefreshCw}
+          label={wb.catalogSyncing() ? "同步中…" : "同步目录"}
+          disabled={wb.catalogSyncing()}
+          accessibilityLabel="同步模型目录"
+          onPress={() => {
+            void (async () => {
+              await wb.syncModelCatalog();
+              await loadConfig(selectedId() || undefined);
+            })();
+          }}
+        />
+      </View>
+
+      {/* 配置诊断提示（如有损坏 JSON） */}
+      <If when={(config()?.diagnostics.length ?? 0) > 0}>
+        {() => (
+          <View
+            style={{
+              flexShrink: 0,
+              paddingHorizontal: 18,
+              paddingVertical: 8,
+              backgroundColor: p.warningBg,
+              borderBottomWidth: 1,
+              borderBottomColor: p.hairline,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <Icon icon={CircleAlert} size={13} style={{ color: p.warning, flexShrink: 0 }} />
+            <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.warning }}>
+              {(config()?.diagnostics ?? []).map((d) => `${d.file}: ${d.message}`).join("；")}
+            </Text>
+          </View>
+        )}
+      </If>
+
+      {/* 主体：左供应商栏 + 右详情/画廊 */}
+      <If
+        when={!loading()}
+        else={
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8 }}>
+            <Spinner p={p} size={16} />
+            <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>正在读取模型与供应商配置…</Text>
+          </View>
+        }
+      >
+        <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+          {/* 左列：供应商列表 */}
+          <View
+            style={{
+              width: 204,
+              flexShrink: 0,
+              borderRightWidth: 1,
+              borderRightColor: p.hairline,
+              backgroundColor: p.paper,
+              flexDirection: "column",
+            }}
+          >
+            <View style={{ padding: 10, gap: 7, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
+              <View
+                role="button"
+                focusable
+                accessible
+                accessibilityLabel="添加模型供应商"
+                onPress={openAddGallery}
+                style={{
+                  height: 30,
+                  paddingHorizontal: 10,
+                  borderRadius: 8,
+                  borderCurve: "continuous",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 5,
+                  backgroundColor: addingMode() ? p.brand : p.canvas,
+                  borderWidth: addingMode() ? 0 : 1,
+                  borderColor: p.hairlineStrong,
+                  ...EASE_OUT,
+                }}
+                hoverStyle={{ backgroundColor: addingMode() ? p.brandHover : p.ashHover }}
+              >
+                <Icon icon={Plus} size={13} style={{ color: addingMode() ? p.onBrand : p.inkStrong }} />
+                <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: addingMode() ? p.onBrand : p.inkStrong }}>
+                  添加供应商
+                </Text>
+              </View>
+              <If when={providers().length >= 5}>
+                <View
+                  style={{
+                    height: 28,
+                    paddingHorizontal: 7,
+                    borderRadius: 7,
+                    borderWidth: 1,
+                    borderColor: p.hairline,
+                    backgroundColor: p.canvas,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <Icon icon={Search} size={12} style={{ color: p.mist }} />
+                  <Input
+                    accessibilityLabel="筛选供应商"
+                    value={providerQuery()}
+                    placeholder="筛选供应商…"
+                    onChange={({ value }) => providerQuery.set(value)}
+                    style={{
+                      flex: 1,
+                      height: 22,
+                      backgroundColor: "transparent",
+                      color: p.charcoal,
+                      fontSize: 11.5,
+                      lineHeight: 15,
+                      placeholderColor: p.mist,
+                      caretColor: p.ink,
+                    }}
+                  />
+                </View>
+              </If>
+            </View>
+
+            <Scroll style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ padding: 8, gap: 3 }}>
+                <If
+                  when={filteredProviders().length > 0}
+                  else={
+                    <View style={{ paddingHorizontal: 8, paddingVertical: 16, gap: 6, alignItems: "center" }}>
+                      <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist, textAlign: "center" }}>
+                        {providers().length === 0 ? "尚未配置任何供应商" : "没有匹配的供应商"}
+                      </Text>
+                    </View>
+                  }
+                >
+                  <Each of={filteredProviders()} key={(prov) => prov.id}>
+                    {(prov) => {
+                      const active = () => !addingMode() && selectedId() === prov().id;
+                      const isDef = () => defaultProviderId() === prov().id;
+                      const status = () => providerStatusMeta(prov(), p);
+                      const count = () => prov().models.length || prov().discoveredModels.length;
+                      return (
+                        <View
+                          role="button"
+                          focusable
+                          accessible
+                          accessibilityLabel={`供应商 ${providerDisplayName(prov().id)}`}
+                          onPress={() => loadProviderIntoDraft(prov())}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 8,
+                            paddingHorizontal: 8,
+                            paddingVertical: 7,
+                            borderRadius: 8,
+                            borderCurve: "continuous",
+                            backgroundColor: active() ? p.accentSoft : "transparent",
+                            borderWidth: 1,
+                            borderColor: active() ? p.accentBorder : "transparent",
+                            ...EASE_OUT,
+                          }}
+                          hoverStyle={{ backgroundColor: active() ? p.accentSoft : p.ashHover }}
+                        >
+                          <ProviderBadge provider={prov().id} size={22} />
+                          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                              <Text
+                                style={{
+                                  flex: 1,
+                                  fontSize: 12.5,
+                                  lineHeight: 16,
+                                  fontWeight: active() ? 600 : 500,
+                                  color: active() ? p.inkStrong : p.charcoal,
+                                  numberOfLines: 1,
+                                }}
+                              >
+                                {providerDisplayName(prov().id)}
+                              </Text>
+                              <If when={isDef()}>
+                                <Icon icon={StarFilled} size={10} style={{ color: p.brand, flexShrink: 0 }} />
+                              </If>
+                            </View>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                              <View
+                                style={{
+                                  width: 6,
+                                  height: 6,
+                                  borderRadius: 999,
+                                  backgroundColor: status().color,
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, numberOfLines: 1 }}>
+                                {count() > 0 ? `${count()} 模型` : status().label}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </If>
+              </View>
+            </Scroll>
+          </View>
+
+          {/* 右列：预设画廊 或 供应商详情编辑器 */}
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "column", backgroundColor: p.canvas }}>
+            <If
+              when={!addingMode() && draft() !== null}
+              else={
+                /* 预设画廊 */
+                <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+                  <View
+                    style={{
+                      paddingHorizontal: 18,
+                      paddingTop: 14,
+                      paddingBottom: 12,
+                      gap: 10,
+                      borderBottomWidth: 1,
+                      borderBottomColor: p.hairline,
+                      backgroundColor: p.paper,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
+                          选择模型供应商
+                        </Text>
+                        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                          选好预设后自动填入地址与协议，粘贴 API Key 即可使用
+                        </Text>
+                      </View>
+                      <If when={draft() !== null}>
+                        <Btn
+                          p={p}
+                          small
+                          tone="ghost"
+                          label="返回"
+                          accessibilityLabel="返回供应商详情"
+                          onPress={() => addingMode.set(false)}
+                        />
+                      </If>
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View
+                        style={{
+                          flex: 1,
+                          height: 30,
+                          paddingHorizontal: 8,
+                          borderRadius: 7,
+                          borderWidth: 1,
+                          borderColor: p.hairlineStrong,
+                          backgroundColor: p.canvas,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <Icon icon={Search} size={13} style={{ color: p.mist }} />
+                        <Input
+                          accessibilityLabel="搜索供应商预设"
+                          value={presetQuery()}
+                          placeholder="搜索 OpenAI、DeepSeek、OpenRouter、Ollama…"
+                          onChange={({ value }) => presetQuery.set(value)}
+                          style={{
+                            flex: 1,
+                            height: 24,
+                            backgroundColor: "transparent",
+                            color: p.inkStrong,
+                            fontSize: 12,
+                            lineHeight: 16,
+                            placeholderColor: p.mist,
+                            caretColor: p.ink,
+                          }}
+                        />
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                      {[
+                        { id: "all" as const, label: "全部" },
+                        ...PROVIDER_CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
+                      ].map((tab) => {
+                        const active = () => presetCategory() === tab.id;
+                        return (
+                          <View
+                            role="button"
+                            focusable
+                            accessible
+                            accessibilityLabel={`预设分类 ${tab.label}`}
+                            onPress={() => presetCategory.set(tab.id)}
+                            style={{
+                              height: 25,
+                              paddingHorizontal: 9,
+                              borderRadius: 999,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              backgroundColor: active() ? p.ink : p.ash,
+                              ...EASE_OUT,
+                            }}
+                            hoverStyle={{ backgroundColor: active() ? p.ink : p.ashHover }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                lineHeight: 15,
+                                fontWeight: active() ? 600 : 500,
+                                color: active() ? p.paper : p.charcoal,
+                              }}
+                            >
+                              {tab.label}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <Scroll style={{ flex: 1, minHeight: 0 }}>
+                    <View style={{ padding: 16, flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                      <Each of={filteredPresets()} key={(preset) => preset.id}>
+                        {(preset) => {
+                          const configured = () =>
+                            preset().id !== "custom" && existingProviderIds().has(preset().id.toLowerCase());
+                          return (
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel={`预设 ${preset().name}`}
+                              onPress={() => startAddPreset(preset())}
+                              style={{
+                                width: 242,
+                                padding: 11,
+                                borderRadius: 11,
+                                borderCurve: "continuous",
+                                borderWidth: 1,
+                                borderColor: configured() ? p.accentBorder : p.hairline,
+                                backgroundColor: p.paper,
+                                gap: 6,
+                                ...EASE_OUT,
+                              }}
+                              hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.ashHover }}
+                            >
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <ProviderBadge provider={preset().id} size={22} />
+                                <Text
+                                  style={{
+                                    flex: 1,
+                                    fontSize: 13,
+                                    lineHeight: 17,
+                                    fontWeight: 600,
+                                    color: p.inkStrong,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {preset().name}
+                                </Text>
+                                <If when={configured()}>
+                                  <View
+                                    style={{
+                                      paddingHorizontal: 6,
+                                      paddingVertical: 1.5,
+                                      borderRadius: 999,
+                                      backgroundColor: p.successBg,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.success }}>
+                                      已添加
+                                    </Text>
+                                  </View>
+                                </If>
+                              </View>
+                              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
+                                {preset().description}
+                              </Text>
+                            </View>
+                          );
+                        }}
+                      </Each>
+                    </View>
+                  </Scroll>
+                </View>
+              }
+            >
+              {() => {
+                const cur = () => draft()!;
+                const preset = () => activePreset();
+                const isLocal = () => Boolean(preset()?.localNoKey);
+                const isBuiltin = () => Boolean(preset()?.builtinVendor);
+
+                return (
+                  <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+                    {/* 供应商详情顶部操作栏 */}
+                    <View
+                      style={{
+                        flexShrink: 0,
+                        paddingHorizontal: 18,
+                        paddingVertical: 11,
+                        borderBottomWidth: 1,
+                        borderBottomColor: p.hairline,
+                        backgroundColor: p.paper,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 10,
+                      }}
+                    >
+                      <ProviderBadge provider={cur().id || "custom"} size={28} />
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                          <Text
+                            style={{
+                              fontSize: 14.5,
+                              lineHeight: 19,
+                              fontWeight: 600,
+                              color: p.inkStrong,
+                              numberOfLines: 1,
+                            }}
+                          >
+                            {providerDisplayName(cur().id || "自定义供应商")}
+                          </Text>
+                          <If when={isDirty()}>
+                            <View
+                              style={{
+                                paddingHorizontal: 6,
+                                paddingVertical: 1.5,
+                                borderRadius: 999,
+                                backgroundColor: p.brandSoft,
+                              }}
+                            >
+                              <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
+                                {cur().isNew ? "待保存" : "未保存"}
+                              </Text>
+                            </View>
+                          </If>
+                        </View>
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                          {cur().id || "未命名"} · {apiProtocolShort(cur().api || preset()?.api || "")}
+                        </Text>
+                      </View>
+
+                      <If when={!cur().isNew && isDirty()}>
+                        <View
+                          role="button"
+                          focusable
+                          accessible
+                          accessibilityLabel="还原未保存修改"
+                          tooltip={tip(p, "放弃未保存修改")}
+                          onPress={() => {
+                            const orig = providers().find((item) => item.id === cur().originalId);
+                            if (orig) loadProviderIntoDraft(orig);
+                          }}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: 7,
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                          hoverStyle={{ backgroundColor: p.ashHover }}
+                        >
+                          <Icon icon={RotateCcw} size={13} style={{ color: p.graphite }} />
+                        </View>
+                      </If>
+
+                      <If when={!cur().isNew}>
+                        <If
+                          when={confirmDelete()}
+                          else={
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel="删除供应商"
+                              tooltip={tip(p, "删除该供应商配置")}
+                              onPress={() => confirmDelete.set(true)}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 7,
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                              hoverStyle={{ backgroundColor: p.dangerBg }}
+                            >
+                              <Icon icon={Trash2} size={13.5} style={{ color: p.graphite }} />
+                            </View>
+                          }
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <Btn
+                              p={p}
+                              small
+                              tone="danger"
+                              label="确认删除"
+                              disabled={saving()}
+                              onPress={() => void deleteCurrentProvider()}
+                            />
+                            <Btn
+                              p={p}
+                              small
+                              tone="ghost"
+                              label="取消"
+                              onPress={() => confirmDelete.set(false)}
+                            />
+                          </View>
+                        </If>
+                      </If>
+
+                      <Btn
+                        p={p}
+                        small
+                        tone={isDirty() || cur().isNew ? "primary" : "outline"}
+                        icon={Check}
+                        label={saving() ? "保存中…" : isDirty() || cur().isNew ? "保存" : "已保存"}
+                        disabled={saving() || (!isDirty() && !cur().isNew)}
+                        accessibilityLabel="保存供应商配置"
+                        onPress={() => void saveCurrentProvider()}
+                      />
+                    </View>
+
+                    {/* 滚动编辑区 */}
+                    <Scroll style={{ flex: 1, minHeight: 0 }}>
+                      <View style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 24, gap: 16 }}>
+                        {/* 1. 连接与凭据 */}
+                        <View
+                          style={{
+                            backgroundColor: p.paper,
+                            borderWidth: 1,
+                            borderColor: p.hairline,
+                            borderRadius: 12,
+                            borderCurve: "continuous",
+                            padding: 14,
+                            gap: 12,
+                          }}
+                        >
+                          {/* API Key 行 */}
+                          <View style={{ gap: 6 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                              <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
+                                {cur().apiKeyMode === "env" ? "环境变量名" : "API 密钥"}
+                              </Text>
+                              <View
+                                style={{
+                                  flexDirection: "row",
+                                  padding: 2,
+                                  borderRadius: 6,
+                                  backgroundColor: p.ash,
+                                  gap: 2,
+                                }}
+                              >
+                                {[
+                                  { id: "key" as const, label: "直接填写" },
+                                  { id: "env" as const, label: "环境变量" },
+                                ].map((mode) => {
+                                  const active = () => cur().apiKeyMode === mode.id;
+                                  return (
+                                    <View
+                                      role="button"
+                                      focusable
+                                      accessible
+                                      accessibilityLabel={`密钥模式 ${mode.label}`}
+                                      onPress={() =>
+                                        updateDraft((prev) => ({
+                                          ...prev,
+                                          apiKeyMode: mode.id,
+                                          apiKey:
+                                            mode.id === "env" && !prev.apiKey && preset()?.envVarHint
+                                              ? preset()!.envVarHint!
+                                              : prev.apiKey,
+                                        }))
+                                      }
+                                      style={{
+                                        paddingHorizontal: 7,
+                                        paddingVertical: 2,
+                                        borderRadius: 4,
+                                        backgroundColor: active() ? p.paper : "transparent",
+                                      }}
+                                    >
+                                      <Text
+                                        style={{
+                                          fontSize: 10.5,
+                                          lineHeight: 14,
+                                          fontWeight: active() ? 600 : 500,
+                                          color: active() ? p.inkStrong : p.graphite,
+                                        }}
+                                      >
+                                        {mode.label}
+                                      </Text>
+                                    </View>
+                                  );
+                                })}
+                              </View>
+                            </View>
+
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                              <Input
+                                ref={(el) => {
+                                  apiKeyInputRef = el;
+                                }}
+                                accessibilityLabel="API 密钥输入"
+                                value={cur().apiKey}
+                                masked={cur().apiKeyMode === "key" && !showApiKey()}
+                                placeholder={
+                                  cur().apiKeyMode === "env"
+                                    ? preset()?.envVarHint ?? "例如 OPENAI_API_KEY"
+                                    : isLocal()
+                                      ? "本地服务可留空"
+                                      : preset()?.apiKeyPlaceholder ?? "sk-..."
+                                }
+                                onChange={({ value }) =>
+                                  updateDraft((prev) => ({ ...prev, apiKey: value }))
+                                }
+                                style={{ ...inputStyle(p, true), flex: 1 }}
+                              />
+                              <If when={cur().apiKeyMode === "key"}>
+                                <View
+                                  role="button"
+                                  focusable
+                                  accessible
+                                  accessibilityLabel={showApiKey() ? "隐藏密钥" : "显示密钥"}
+                                  tooltip={tip(p, showApiKey() ? "隐藏密钥" : "显示密钥")}
+                                  onPress={() => showApiKey.set(!showApiKey())}
+                                  style={{
+                                    width: 31,
+                                    height: 31,
+                                    borderRadius: 7,
+                                    borderWidth: 1,
+                                    borderColor: p.hairlineStrong,
+                                    backgroundColor: p.canvas,
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    flexShrink: 0,
+                                  }}
+                                  hoverStyle={{ backgroundColor: p.ashHover }}
+                                >
+                                  <Icon icon={showApiKey() ? EyeOff : Eye} size={13.5} style={{ color: p.graphite }} />
+                                </View>
+                              </If>
+                            </View>
+
+                            <If when={cur().apiKeySource === "oauth"}>
+                              <Text style={{ fontSize: 11, lineHeight: 15, color: p.success }}>
+                                当前已通过 OAuth 登录认证；留空保存将保留 OAuth，填写密钥则会改为 API Key。
+                              </Text>
+                            </If>
+                            <If when={isLocal() && cur().apiKeySource !== "oauth"}>
+                              <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
+                                本地引擎默认无需 API Key，保存时会自动写入兼容占位符。
+                              </Text>
+                            </If>
+                          </View>
+
+                          {/* Base URL */}
+                          <View style={{ gap: 6 }}>
+                            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
+                              接口地址（Base URL）
+                            </Text>
+                            <Input
+                              accessibilityLabel="接口地址输入"
+                              value={cur().baseUrl}
+                              placeholder={
+                                isBuiltin()
+                                  ? `默认官方地址（${preset()?.baseUrl ?? ""}），自定义代理时填写`
+                                  : preset()?.baseUrl ?? "https://api.example.com/v1"
+                              }
+                              onChange={({ value }) => updateDraft((prev) => ({ ...prev, baseUrl: value }))}
+                              style={inputStyle(p, true)}
+                            />
+                          </View>
+
+                          {/* 协议选择 */}
+                          <View style={{ gap: 6 }}>
+                            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
+                              接口协议
+                            </Text>
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                              <If when={isBuiltin()}>
+                                <View
+                                  role="button"
+                                  focusable
+                                  accessible
+                                  accessibilityLabel="协议 跟随内置"
+                                  onPress={() => updateDraft((prev) => ({ ...prev, api: "" }))}
+                                  style={{
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 5,
+                                    borderRadius: 7,
+                                    borderWidth: 1,
+                                    borderColor: !cur().api ? p.accentBorder : p.hairline,
+                                    backgroundColor: !cur().api ? p.accentSoft : p.canvas,
+                                  }}
+                                  hoverStyle={{ borderColor: p.hairlineBold }}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 11.5,
+                                      lineHeight: 15,
+                                      fontWeight: !cur().api ? 600 : 500,
+                                      color: !cur().api ? p.inkStrong : p.charcoal,
+                                    }}
+                                  >
+                                    跟随内置
+                                  </Text>
+                                </View>
+                              </If>
+                              {API_PROTOCOLS.map((proto) => {
+                                const active = () => cur().api === proto.id;
+                                return (
+                                  <View
+                                    role="button"
+                                    focusable
+                                    accessible
+                                    accessibilityLabel={`协议 ${proto.short}`}
+                                    tooltip={tip(p, proto.hint)}
+                                    onPress={() => updateDraft((prev) => ({ ...prev, api: proto.id }))}
+                                    style={{
+                                      paddingHorizontal: 9,
+                                      paddingVertical: 5,
+                                      borderRadius: 7,
+                                      borderWidth: 1,
+                                      borderColor: active() ? p.accentBorder : p.hairline,
+                                      backgroundColor: active() ? p.accentSoft : p.canvas,
+                                    }}
+                                    hoverStyle={{ borderColor: p.hairlineBold }}
+                                  >
+                                    <Text
+                                      style={{
+                                        fontSize: 11.5,
+                                        lineHeight: 15,
+                                        fontWeight: active() ? 600 : 500,
+                                        color: active() ? p.inkStrong : p.charcoal,
+                                      }}
+                                    >
+                                      {proto.short}
+                                    </Text>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          </View>
+
+                          {/* 高级选项折叠 */}
+                          <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: 10, gap: 10 }}>
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel="切换高级选项"
+                              onPress={() => advancedOpen.set(!advancedOpen())}
+                              style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+                            >
+                              <Icon
+                                icon={advancedOpen() ? ChevronDown : ChevronRight}
+                                size={13}
+                                style={{ color: p.graphite }}
+                              />
+                              <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.graphite }}>
+                                高级选项（供应商标识与自定义请求头）
+                              </Text>
+                              <If when={cur().headers.length > 0}>
+                                <View
+                                  style={{
+                                    paddingHorizontal: 6,
+                                    paddingVertical: 1,
+                                    borderRadius: 999,
+                                    backgroundColor: p.ash,
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 10, lineHeight: 13, color: p.graphite }}>
+                                    {cur().headers.length} 请求头
+                                  </Text>
+                                </View>
+                              </If>
+                            </View>
+
+                            <If when={advancedOpen()}>
+                              <View style={{ gap: 10, paddingTop: 2 }}>
+                                <View style={{ gap: 5 }}>
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
+                                    供应商标识（写入 models.json / auth.json 的键名）
+                                  </Text>
+                                  <Input
+                                    accessibilityLabel="供应商标识输入"
+                                    value={cur().id}
+                                    placeholder="例如 deepseek、my-relay"
+                                    onChange={({ value }) => updateDraft((prev) => ({ ...prev, id: value }))}
+                                    style={inputStyle(p, true, 29)}
+                                  />
+                                </View>
+
+                                <View style={{ gap: 6 }}>
+                                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                                    <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
+                                      自定义 HTTP 请求头
+                                    </Text>
+                                    <Btn
+                                      p={p}
+                                      small
+                                      tone="ghost"
+                                      icon={Plus}
+                                      label="添加请求头"
+                                      onPress={() =>
+                                        updateDraft((prev) => ({
+                                          ...prev,
+                                          headers: [...prev.headers, { uid: nextHeaderUid++, key: "", value: "" }],
+                                        }))
+                                      }
+                                    />
+                                  </View>
+                                  <Each of={cur().headers} key={(row) => String(row.uid)}>
+                                    {(row) => (
+                                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                        <Input
+                                          accessibilityLabel="请求头名称"
+                                          value={row().key}
+                                          placeholder="Header 名（如 User-Agent）"
+                                          onChange={({ value }) =>
+                                            updateDraft((prev) => ({
+                                              ...prev,
+                                              headers: prev.headers.map((h) =>
+                                                h.uid === row().uid ? { ...h, key: value } : h,
+                                              ),
+                                            }))
+                                          }
+                                          style={{ ...inputStyle(p, true, 28), width: 156 }}
+                                        />
+                                        <Input
+                                          accessibilityLabel="请求头值"
+                                          value={row().value}
+                                          placeholder="值"
+                                          onChange={({ value }) =>
+                                            updateDraft((prev) => ({
+                                              ...prev,
+                                              headers: prev.headers.map((h) =>
+                                                h.uid === row().uid ? { ...h, value } : h,
+                                              ),
+                                            }))
+                                          }
+                                          style={{ ...inputStyle(p, true, 28), flex: 1 }}
+                                        />
+                                        <View
+                                          role="button"
+                                          focusable
+                                          accessible
+                                          accessibilityLabel="删除请求头"
+                                          onPress={() =>
+                                            updateDraft((prev) => ({
+                                              ...prev,
+                                              headers: prev.headers.filter((h) => h.uid !== row().uid),
+                                            }))
+                                          }
+                                          style={{
+                                            width: 26,
+                                            height: 26,
+                                            borderRadius: 6,
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                          }}
+                                          hoverStyle={{ backgroundColor: p.ashHover }}
+                                        >
+                                          <Icon icon={X} size={12} style={{ color: p.graphite }} />
+                                        </View>
+                                      </View>
+                                    )}
+                                  </Each>
+                                </View>
+                              </View>
+                            </If>
+                          </View>
+                        </View>
+
+                        {/* 2. 模型列表管理 */}
+                        <View style={{ gap: 10 }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                              <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>
+                                模型列表
+                              </Text>
+                              <View
+                                style={{
+                                  paddingHorizontal: 6,
+                                  paddingVertical: 1,
+                                  borderRadius: 999,
+                                  backgroundColor: p.ash,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    fontSize: 10.5,
+                                    lineHeight: 14,
+                                    color: p.graphite,
+                                    fontVariant: ["tabular-nums"],
+                                  }}
+                                >
+                                  {cur().models.length}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                              <Btn
+                                p={p}
+                                small
+                                icon={Download}
+                                label={fetchBusy() ? "拉取中…" : "拉取模型"}
+                                disabled={fetchBusy()}
+                                accessibilityLabel="从接口拉取模型列表"
+                                onPress={() => void fetchRemoteModels()}
+                              />
+                              <If when={missingPresetModels().length > 0}>
+                                <Btn
+                                  p={p}
+                                  small
+                                  icon={Sparkles}
+                                  label="载入推荐"
+                                  accessibilityLabel="载入推荐模型"
+                                  onPress={addSuggestedModels}
+                                />
+                              </If>
+                              <Btn
+                                p={p}
+                                small
+                                icon={Plus}
+                                label="手动添加"
+                                accessibilityLabel="手动添加模型"
+                                onPress={() => {
+                                  addingModel.set(!addingModel());
+                                  if (addingModel()) setTimeout(() => newModelInputRef?.focus(), 20);
+                                }}
+                              />
+                            </View>
+                          </View>
+
+                          {/* 远端拉取面板 */}
+                          <If when={fetchOpen()}>
+                            <View
+                              style={{
+                                backgroundColor: p.paper,
+                                borderWidth: 1,
+                                borderColor: p.accentBorder,
+                                borderRadius: 12,
+                                borderCurve: "continuous",
+                                padding: 12,
+                                gap: 10,
+                              }}
+                            >
+                              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
+                                    远端可用模型
+                                  </Text>
+                                  <If when={!!fetchEndpoint()}>
+                                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                                      {fetchEndpoint()}
+                                    </Text>
+                                  </If>
+                                </View>
+                                <View
+                                  role="button"
+                                  focusable
+                                  accessible
+                                  accessibilityLabel="关闭拉取面板"
+                                  onPress={() => fetchOpen.set(false)}
+                                  style={{ width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center" }}
+                                  hoverStyle={{ backgroundColor: p.ashHover }}
+                                >
+                                  <Icon icon={X} size={13} style={{ color: p.graphite }} />
+                                </View>
+                              </View>
+
+                              <If when={fetchBusy()}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12 }}>
+                                  <Spinner p={p} size={14} />
+                                  <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>正在请求 /models 接口…</Text>
+                                </View>
+                              </If>
+
+                              <If when={!fetchBusy() && !!fetchError()}>
+                                <View
+                                  style={{
+                                    padding: 9,
+                                    borderRadius: 8,
+                                    backgroundColor: p.dangerBg,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 7,
+                                  }}
+                                >
+                                  <Icon icon={CircleAlert} size={13} style={{ color: p.danger, flexShrink: 0 }} />
+                                  <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{fetchError()}</Text>
+                                </View>
+                              </If>
+
+                              <If when={!fetchBusy() && fetchedModels().length > 0}>
+                                <View style={{ gap: 8 }}>
+                                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                    <Input
+                                      accessibilityLabel="过滤远端模型"
+                                      value={fetchFilter()}
+                                      placeholder={`在 ${fetchedModels().length} 个远端模型中筛选…`}
+                                      onChange={({ value }) => fetchFilter.set(value)}
+                                      style={{ ...inputStyle(p, false, 28), flex: 1 }}
+                                    />
+                                    <Btn
+                                      p={p}
+                                      small
+                                      tone="ghost"
+                                      label="全选新模型"
+                                      onPress={() => {
+                                        const existing = new Set(cur().models.map((m) => m.id));
+                                        const next: Record<string, boolean> = { ...fetchSelected() };
+                                        for (const m of filteredFetchedModels()) {
+                                          if (!existing.has(m.id)) next[m.id] = true;
+                                        }
+                                        fetchSelected.set(next);
+                                      }}
+                                    />
+                                    <Btn
+                                      p={p}
+                                      small
+                                      tone="ghost"
+                                      label="清空"
+                                      onPress={() => fetchSelected.set({})}
+                                    />
+                                  </View>
+
+                                  <Scroll style={{ maxHeight: 196 }}>
+                                    <View style={{ gap: 3 }}>
+                                      <Each of={filteredFetchedModels()} key={(m) => m.id}>
+                                        {(m) => {
+                                          const checked = () => Boolean(fetchSelected()[m().id]);
+                                          const already = () => cur().models.some((x) => x.id === m().id);
+                                          return (
+                                            <View
+                                              role="button"
+                                              focusable
+                                              accessible
+                                              accessibilityLabel={`选择远端模型 ${m().id}`}
+                                              onPress={() =>
+                                                fetchSelected.set({
+                                                  ...fetchSelected(),
+                                                  [m().id]: !checked(),
+                                                })
+                                              }
+                                              style={{
+                                                flexDirection: "row",
+                                                alignItems: "center",
+                                                gap: 8,
+                                                paddingHorizontal: 8,
+                                                paddingVertical: 5,
+                                                borderRadius: 6,
+                                                backgroundColor: checked() ? p.accentSoft : "transparent",
+                                              }}
+                                              hoverStyle={{ backgroundColor: checked() ? p.accentSoft : p.ashHover }}
+                                            >
+                                              <View
+                                                style={{
+                                                  width: 15,
+                                                  height: 15,
+                                                  borderRadius: 4,
+                                                  borderWidth: 1,
+                                                  borderColor: checked() ? p.brand : p.hairlineBold,
+                                                  backgroundColor: checked() ? p.brand : "transparent",
+                                                  alignItems: "center",
+                                                  justifyContent: "center",
+                                                  flexShrink: 0,
+                                                }}
+                                              >
+                                                <If when={checked()}>
+                                                  <Icon icon={Check} size={10} style={{ color: p.onBrand }} />
+                                                </If>
+                                              </View>
+                                              <View style={{ flex: 1, minWidth: 0 }}>
+                                                <Text
+                                                  style={{
+                                                    fontSize: 12,
+                                                    lineHeight: 16,
+                                                    fontWeight: 500,
+                                                    color: p.inkStrong,
+                                                    fontFamily: FONT_MONO,
+                                                    numberOfLines: 1,
+                                                  }}
+                                                >
+                                                  {m().id}
+                                                </Text>
+                                              </View>
+                                              <If when={m().reasoning}>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.info }}>推理</Text>
+                                              </If>
+                                              <If when={m().input.includes("image")}>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.success }}>视觉</Text>
+                                              </If>
+                                              <If when={already()}>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist }}>已有</Text>
+                                              </If>
+                                            </View>
+                                          );
+                                        }}
+                                      </Each>
+                                    </View>
+                                  </Scroll>
+
+                                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                                    <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
+                                      已选 {selectedFetchCount()} 个（已有模型的自定义名称与能力会被保留）
+                                    </Text>
+                                    <Btn
+                                      p={p}
+                                      small
+                                      tone="primary"
+                                      label={`导入所选 (${selectedFetchCount()})`}
+                                      disabled={selectedFetchCount() === 0}
+                                      onPress={importSelectedRemoteModels}
+                                    />
+                                  </View>
+                                </View>
+                              </If>
+                            </View>
+                          </If>
+
+                          {/* 内联手动添加模型栏 */}
+                          <If when={addingModel()}>
+                            <View
+                              style={{
+                                backgroundColor: p.paper,
+                                borderWidth: 1,
+                                borderColor: p.hairlineStrong,
+                                borderRadius: 10,
+                                padding: 10,
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 6,
+                              }}
+                            >
+                              <Input
+                                ref={(el) => {
+                                  newModelInputRef = el;
+                                }}
+                                accessibilityLabel="新模型 ID"
+                                value={newModelId()}
+                                placeholder="模型 ID（如 deepseek-reasoner）"
+                                submitBehavior="submit"
+                                onSubmit={addManualModel}
+                                onChange={({ value }) => newModelId.set(value)}
+                                style={{ ...inputStyle(p, true, 28), flex: 1 }}
+                              />
+                              <Input
+                                accessibilityLabel="新模型显示名称"
+                                value={newModelName()}
+                                placeholder="显示名（可选）"
+                                submitBehavior="submit"
+                                onSubmit={addManualModel}
+                                onChange={({ value }) => newModelName.set(value)}
+                                style={{ ...inputStyle(p, false, 28), width: 130 }}
+                              />
+                              <Btn
+                                p={p}
+                                small
+                                tone="primary"
+                                label="添加"
+                                disabled={!newModelId().trim()}
+                                onPress={addManualModel}
+                              />
+                              <Btn
+                                p={p}
+                                small
+                                tone="ghost"
+                                label="取消"
+                                onPress={() => addingModel.set(false)}
+                              />
+                            </View>
+                          </If>
+
+                          {/* 模型搜索框（列表较长时自动出现） */}
+                          <If when={cur().models.length >= 6}>
+                            <View
+                              style={{
+                                height: 29,
+                                paddingHorizontal: 8,
+                                borderRadius: 7,
+                                borderWidth: 1,
+                                borderColor: p.hairline,
+                                backgroundColor: p.paper,
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 6,
+                              }}
+                            >
+                              <Icon icon={Search} size={12.5} style={{ color: p.mist }} />
+                              <Input
+                                accessibilityLabel="筛选当前供应商模型"
+                                value={modelFilter()}
+                                placeholder="按名称或 ID 筛选模型…"
+                                onChange={({ value }) => modelFilter.set(value)}
+                                style={{
+                                  flex: 1,
+                                  height: 23,
+                                  backgroundColor: "transparent",
+                                  color: p.charcoal,
+                                  fontSize: 12,
+                                  lineHeight: 16,
+                                  placeholderColor: p.mist,
+                                  caretColor: p.ink,
+                                }}
+                              />
+                            </View>
+                          </If>
+
+                          {/* 自定义模型卡片列表 */}
+                          <If
+                            when={filteredDraftModels().length > 0}
+                            else={
+                              <If
+                                when={cur().models.length === 0 && cur().discoveredModels.length > 0}
+                                else={
+                                  <View
+                                    style={{
+                                      backgroundColor: p.paper,
+                                      borderWidth: 1,
+                                      borderColor: p.hairline,
+                                      borderRadius: 12,
+                                      paddingVertical: 22,
+                                      paddingHorizontal: 16,
+                                      alignItems: "center",
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>
+                                      {cur().models.length === 0 ? "还没有配置模型" : "没有匹配的模型"}
+                                    </Text>
+                                    <If when={cur().models.length === 0}>
+                                      <View style={{ flexDirection: "row", gap: 6 }}>
+                                        <Btn
+                                          p={p}
+                                          small
+                                          icon={Download}
+                                          label="拉取远端模型"
+                                          onPress={() => void fetchRemoteModels()}
+                                        />
+                                        <Btn
+                                          p={p}
+                                          small
+                                          icon={Plus}
+                                          label="手动添加"
+                                          onPress={() => {
+                                            addingModel.set(true);
+                                            setTimeout(() => newModelInputRef?.focus(), 20);
+                                          }}
+                                        />
+                                      </View>
+                                    </If>
+                                  </View>
+                                }
+                              >
+                                <View
+                                  style={{
+                                    backgroundColor: p.paper,
+                                    borderWidth: 1,
+                                    borderColor: p.hairline,
+                                    borderRadius: 12,
+                                    overflow: "hidden",
+                                  }}
+                                >
+                                  <View
+                                    style={{
+                                      paddingHorizontal: 12,
+                                      paddingVertical: 8,
+                                      borderBottomWidth: 1,
+                                      borderBottomColor: p.hairline,
+                                      backgroundColor: p.canvas,
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                                      使用 pi 内置模型目录（{cur().discoveredModels.length} 个），可直接设为默认、测速，或点「自定义」覆写名称与参数
+                                    </Text>
+                                  </View>
+                                  <Each of={cur().discoveredModels.slice(0, 24)} key={(m) => m.id}>
+                                    {(m, idx) => {
+                                      const isDef = () => defaultProviderId() === cur().id && defaultModelId() === m().id;
+                                      const tKey = () => `${cur().id}/${m().id}`;
+                                      const tState = () => testStates()[tKey()];
+                                      return (
+                                        <View
+                                          style={{
+                                            paddingHorizontal: 12,
+                                            paddingVertical: 9,
+                                            borderTopWidth: idx() === 0 ? 0 : 1,
+                                            borderTopColor: p.hairline,
+                                            flexDirection: "row",
+                                            alignItems: "center",
+                                            gap: 8,
+                                          }}
+                                        >
+                                          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                              <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.inkStrong, numberOfLines: 1 }}>
+                                                {m().name || m().id}
+                                              </Text>
+                                              <If when={isDef()}>
+                                                <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: p.brandSoft }}>
+                                                  <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>默认</Text>
+                                                </View>
+                                              </If>
+                                              <If when={tState()?.status === "ok"}>
+                                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.success, fontVariant: ["tabular-nums"] }}>
+                                                  ✓ {(tState() as { latencyMs: number }).latencyMs}ms
+                                                </Text>
+                                              </If>
+                                              <If when={tState()?.status === "error"}>
+                                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.danger, numberOfLines: 1 }}>
+                                                  × 失败
+                                                </Text>
+                                              </If>
+                                            </View>
+                                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                                              {m().id}
+                                            </Text>
+                                          </View>
+                                          <Btn
+                                            p={p}
+                                            small
+                                            tone="ghost"
+                                            icon={Play}
+                                            label={tState()?.status === "running" ? "测试中" : "测试"}
+                                            disabled={tState()?.status === "running"}
+                                            onPress={() => void runModelTest(m().id)}
+                                          />
+                                          <Btn
+                                            p={p}
+                                            small
+                                            tone="ghost"
+                                            label={isDef() ? "已默认" : "设为默认"}
+                                            disabled={isDef()}
+                                            onPress={() => void setDefaultModel(cur().id, m().id)}
+                                          />
+                                          <Btn
+                                            p={p}
+                                            small
+                                            tone="outline"
+                                            label="自定义"
+                                            onPress={() => promoteDiscoveredModel(m())}
+                                          />
+                                        </View>
+                                      );
+                                    }}
+                                  </Each>
+                                </View>
+                              </If>
+                            }
+                          >
+                            <View
+                              style={{
+                                backgroundColor: p.paper,
+                                borderWidth: 1,
+                                borderColor: p.hairline,
+                                borderRadius: 12,
+                                borderCurve: "continuous",
+                                overflow: "hidden",
+                              }}
+                            >
+                              <Each of={filteredDraftModels()} key={(m) => m.id}>
+                                {(m, idx) => {
+                                  const isDef = () => defaultProviderId() === cur().id && defaultModelId() === m().id;
+                                  const isEditing = () => editingModelId() === m().id;
+                                  const hasVision = () => m().input.includes("image");
+                                  const tKey = () => `${cur().id.trim()}/${m().id}`;
+                                  const tState = () => testStates()[tKey()];
+                                  const capacityText = () => {
+                                    const parts: string[] = [];
+                                    const cw = formatTokensCompact(m().contextWindow);
+                                    const mt = formatTokensCompact(m().maxTokens);
+                                    if (cw) parts.push(`${cw} 上下文`);
+                                    if (mt) parts.push(`${mt} 输出`);
+                                    return parts.join(" · ");
+                                  };
+
+                                  return (
+                                    <View
+                                      style={{
+                                        borderTopWidth: idx() === 0 ? 0 : 1,
+                                        borderTopColor: p.hairline,
+                                      }}
+                                    >
+                                      <View
+                                        style={{
+                                          paddingHorizontal: 12,
+                                          paddingVertical: 9,
+                                          flexDirection: "row",
+                                          alignItems: "center",
+                                          gap: 8,
+                                        }}
+                                      >
+                                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                            <Text
+                                              style={{
+                                                fontSize: 12.5,
+                                                lineHeight: 17,
+                                                fontWeight: 500,
+                                                color: p.inkStrong,
+                                                numberOfLines: 1,
+                                              }}
+                                            >
+                                              {m().name || m().id}
+                                            </Text>
+                                            <If when={isDef()}>
+                                              <View
+                                                style={{
+                                                  paddingHorizontal: 5,
+                                                  paddingVertical: 1,
+                                                  borderRadius: 4,
+                                                  backgroundColor: p.brandSoft,
+                                                }}
+                                              >
+                                                <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
+                                                  默认
+                                                </Text>
+                                              </View>
+                                            </If>
+                                            <If when={tState()?.status === "ok"}>
+                                              <Text
+                                                style={{
+                                                  fontSize: 10.5,
+                                                  lineHeight: 14,
+                                                  fontWeight: 500,
+                                                  color: p.success,
+                                                  fontVariant: ["tabular-nums"],
+                                                }}
+                                              >
+                                                ✓ {(tState() as { latencyMs: number }).latencyMs}ms
+                                              </Text>
+                                            </If>
+                                          </View>
+                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                            <If when={Boolean(m().name && m().name !== m().id)}>
+                                              <Text
+                                                style={{
+                                                  fontSize: 11,
+                                                  lineHeight: 14,
+                                                  color: p.graphite,
+                                                  fontFamily: FONT_MONO,
+                                                  numberOfLines: 1,
+                                                }}
+                                              >
+                                                {m().id}
+                                              </Text>
+                                            </If>
+                                            <If when={!!capacityText()}>
+                                              <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"] }}>
+                                                {capacityText()}
+                                              </Text>
+                                            </If>
+                                          </View>
+                                        </View>
+
+                                        {/* 一键切换能力胶囊 */}
+                                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                                          <View
+                                            role="button"
+                                            focusable
+                                            accessible
+                                            accessibilityLabel={`切换推理能力 ${m().id}`}
+                                            tooltip={tip(p, m().reasoning ? "支持思考推理（点击关闭）" : "不支持推理（点击开启）")}
+                                            onPress={() =>
+                                              updateModel(m().id, (prev) => ({ ...prev, reasoning: !prev.reasoning }))
+                                            }
+                                            style={{
+                                              height: 22,
+                                              paddingHorizontal: 6,
+                                              borderRadius: 5,
+                                              flexDirection: "row",
+                                              alignItems: "center",
+                                              gap: 3,
+                                              borderWidth: 1,
+                                              borderColor: m().reasoning ? "rgba(29,78,216,0.28)" : p.hairline,
+                                              backgroundColor: m().reasoning ? "rgba(29,78,216,0.09)" : "transparent",
+                                            }}
+                                            hoverStyle={{ borderColor: p.hairlineBold }}
+                                          >
+                                            <Icon icon={Brain} size={11} style={{ color: m().reasoning ? p.info : p.mist }} />
+                                            <Text style={{ fontSize: 10.5, lineHeight: 14, color: m().reasoning ? p.info : p.mist }}>
+                                              推理
+                                            </Text>
+                                          </View>
+                                          <View
+                                            role="button"
+                                            focusable
+                                            accessible
+                                            accessibilityLabel={`切换视觉能力 ${m().id}`}
+                                            tooltip={tip(p, hasVision() ? "支持图片输入（点击关闭）" : "纯文本模型（点击开启图片输入）")}
+                                            onPress={() =>
+                                              updateModel(m().id, (prev) => ({
+                                                ...prev,
+                                                input: prev.input.includes("image") ? ["text"] : ["text", "image"],
+                                              }))
+                                            }
+                                            style={{
+                                              height: 22,
+                                              paddingHorizontal: 6,
+                                              borderRadius: 5,
+                                              flexDirection: "row",
+                                              alignItems: "center",
+                                              gap: 3,
+                                              borderWidth: 1,
+                                              borderColor: hasVision() ? "rgba(21,128,61,0.28)" : p.hairline,
+                                              backgroundColor: hasVision() ? p.successBg : "transparent",
+                                            }}
+                                            hoverStyle={{ borderColor: p.hairlineBold }}
+                                          >
+                                            <Icon icon={ImageIcon} size={11} style={{ color: hasVision() ? p.success : p.mist }} />
+                                            <Text style={{ fontSize: 10.5, lineHeight: 14, color: hasVision() ? p.success : p.mist }}>
+                                              视觉
+                                            </Text>
+                                          </View>
+                                        </View>
+
+                                        {/* 行操作图标组 */}
+                                        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                                          <View
+                                            role="button"
+                                            focusable
+                                            accessible
+                                            accessibilityLabel={`测试模型 ${m().id}`}
+                                            tooltip={tip(p, "发送真实探针测试该模型连通性")}
+                                            onPress={() => {
+                                              if (tState()?.status !== "running") void runModelTest(m().id, m());
+                                            }}
+                                            style={{
+                                              width: 26,
+                                              height: 26,
+                                              borderRadius: 6,
+                                              alignItems: "center",
+                                              justifyContent: "center",
+                                            }}
+                                            hoverStyle={{ backgroundColor: p.ashHover }}
+                                          >
+                                            <If when={tState()?.status === "running"} else={<Icon icon={Play} size={12} style={{ color: p.graphite }} />}>
+                                              <Spinner p={p} size={12} />
+                                            </If>
+                                          </View>
+                                          <View
+                                            role="button"
+                                            focusable
+                                            accessible
+                                            accessibilityLabel={`设为默认模型 ${m().id}`}
+                                            tooltip={tip(p, isDef() ? "已是默认模型" : "设为默认模型")}
+                                            onPress={() => {
+                                              if (!isDef()) void setDefaultModel(cur().id.trim(), m().id);
+                                            }}
+                                            style={{
+                                              width: 26,
+                                              height: 26,
+                                              borderRadius: 6,
+                                              alignItems: "center",
+                                              justifyContent: "center",
+                                            }}
+                                            hoverStyle={{ backgroundColor: p.ashHover }}
+                                          >
+                                            <Icon
+                                              icon={isDef() ? StarFilled : Star}
+                                              size={12.5}
+                                              style={{ color: isDef() ? p.brand : p.graphite }}
+                                            />
+                                          </View>
+                                          <View
+                                            role="button"
+                                            focusable
+                                            accessible
+                                            accessibilityLabel={`编辑模型 ${m().id}`}
+                                            tooltip={tip(p, "编辑显示名、容量与费率")}
+                                            onPress={() => editingModelId.set(isEditing() ? null : m().id)}
+                                            style={{
+                                              width: 26,
+                                              height: 26,
+                                              borderRadius: 6,
+                                              alignItems: "center",
+                                              justifyContent: "center",
+                                              backgroundColor: isEditing() ? p.accentSoft : "transparent",
+                                            }}
+                                            hoverStyle={{ backgroundColor: isEditing() ? p.accentSoft : p.ashHover }}
+                                          >
+                                            <Icon icon={Pencil} size={12} style={{ color: isEditing() ? p.inkStrong : p.graphite }} />
+                                          </View>
+                                          <View
+                                            role="button"
+                                            focusable
+                                            accessible
+                                            accessibilityLabel={`删除模型 ${m().id}`}
+                                            tooltip={tip(p, "从列表移除")}
+                                            onPress={() => removeModel(m().id)}
+                                            style={{
+                                              width: 26,
+                                              height: 26,
+                                              borderRadius: 6,
+                                              alignItems: "center",
+                                              justifyContent: "center",
+                                            }}
+                                            hoverStyle={{ backgroundColor: p.dangerBg }}
+                                          >
+                                            <Icon icon={Trash2} size={12} style={{ color: p.graphite }} />
+                                          </View>
+                                        </View>
+                                      </View>
+
+                                      {/* 探针失败明细 */}
+                                      <If when={tState()?.status === "error"}>
+                                        <View
+                                          style={{
+                                            marginHorizontal: 12,
+                                            marginBottom: 9,
+                                            paddingHorizontal: 9,
+                                            paddingVertical: 6,
+                                            borderRadius: 7,
+                                            backgroundColor: p.dangerBg,
+                                            flexDirection: "row",
+                                            alignItems: "center",
+                                            gap: 6,
+                                          }}
+                                        >
+                                          <Icon icon={CircleAlert} size={12} style={{ color: p.danger, flexShrink: 0 }} />
+                                          <Text style={{ flex: 1, fontSize: 11, lineHeight: 15, color: p.danger }}>
+                                            {(tState() as { error: string }).error}
+                                          </Text>
+                                        </View>
+                                      </If>
+
+                                      {/* 展开的模型详情编辑器 */}
+                                      <If when={isEditing()}>
+                                        <View
+                                          style={{
+                                            paddingHorizontal: 12,
+                                            paddingVertical: 11,
+                                            backgroundColor: p.canvas,
+                                            borderTopWidth: 1,
+                                            borderTopColor: p.hairline,
+                                            gap: 9,
+                                          }}
+                                        >
+                                          <View style={{ flexDirection: "row", gap: 8 }}>
+                                            <View style={{ flex: 1, gap: 4 }}>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
+                                              <Input
+                                                accessibilityLabel="模型显示名称"
+                                                value={m().name}
+                                                placeholder="留空则显示模型 ID"
+                                                onChange={({ value }) =>
+                                                  updateModel(m().id, (prev) => ({ ...prev, name: value }))
+                                                }
+                                                style={inputStyle(p, false, 28)}
+                                              />
+                                            </View>
+                                            <View style={{ flex: 1, gap: 4 }}>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>上下文窗口</Text>
+                                              <Input
+                                                accessibilityLabel="上下文窗口"
+                                                value={m().contextWindow ? String(m().contextWindow) : ""}
+                                                placeholder="如 128000 或 200k"
+                                                onChange={({ value }) =>
+                                                  updateModel(m().id, (prev) => ({
+                                                    ...prev,
+                                                    contextWindow: parseOptionalInt(value),
+                                                  }))
+                                                }
+                                                style={inputStyle(p, true, 28)}
+                                              />
+                                            </View>
+                                            <View style={{ flex: 1, gap: 4 }}>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>最大输出</Text>
+                                              <Input
+                                                accessibilityLabel="最大输出"
+                                                value={m().maxTokens ? String(m().maxTokens) : ""}
+                                                placeholder="如 16384 或 64k"
+                                                onChange={({ value }) =>
+                                                  updateModel(m().id, (prev) => ({
+                                                    ...prev,
+                                                    maxTokens: parseOptionalInt(value),
+                                                  }))
+                                                }
+                                                style={inputStyle(p, true, 28)}
+                                              />
+                                            </View>
+                                          </View>
+
+                                          <View style={{ gap: 4 }}>
+                                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
+                                              单价参考（$/1M tokens，可选）
+                                            </Text>
+                                            <View style={{ flexDirection: "row", gap: 6 }}>
+                                              {(
+                                                [
+                                                  { field: "input" as const, label: "输入" },
+                                                  { field: "output" as const, label: "输出" },
+                                                  { field: "cacheRead" as const, label: "缓存读" },
+                                                  { field: "cacheWrite" as const, label: "缓存写" },
+                                                ] as const
+                                              ).map((costCol) => (
+                                                <View style={{ flex: 1, gap: 3 }}>
+                                                  <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist }}>{costCol.label}</Text>
+                                                  <Input
+                                                    accessibilityLabel={`费率 ${costCol.label}`}
+                                                    value={
+                                                      m().cost && m().cost![costCol.field]
+                                                        ? String(m().cost![costCol.field])
+                                                        : ""
+                                                    }
+                                                    placeholder="0"
+                                                    onChange={({ value }) => updateModelCost(m().id, costCol.field, value)}
+                                                    style={inputStyle(p, true, 26)}
+                                                  />
+                                                </View>
+                                              ))}
+                                            </View>
+                                          </View>
+
+                                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>协议覆盖：</Text>
+                                              {[
+                                                { id: "", label: "跟随供应商" },
+                                                ...API_PROTOCOLS.map((x) => ({ id: x.id, label: x.short })),
+                                              ].map((opt) => {
+                                                const active = () => (m().api || "") === opt.id;
+                                                return (
+                                                  <View
+                                                    role="button"
+                                                    focusable
+                                                    accessible
+                                                    accessibilityLabel={`模型协议 ${opt.label}`}
+                                                    onPress={() => updateModel(m().id, (prev) => ({ ...prev, api: opt.id }))}
+                                                    style={{
+                                                      paddingHorizontal: 6,
+                                                      paddingVertical: 2,
+                                                      borderRadius: 5,
+                                                      borderWidth: 1,
+                                                      borderColor: active() ? p.accentBorder : p.hairline,
+                                                      backgroundColor: active() ? p.accentSoft : p.paper,
+                                                    }}
+                                                  >
+                                                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: active() ? p.inkStrong : p.graphite }}>
+                                                      {opt.label}
+                                                    </Text>
+                                                  </View>
+                                                );
+                                              })}
+                                            </View>
+                                            <Btn
+                                              p={p}
+                                              small
+                                              tone="ghost"
+                                              label="收起"
+                                              onPress={() => editingModelId.set(null)}
+                                            />
+                                          </View>
+                                        </View>
+                                      </If>
+                                    </View>
+                                  );
+                                }}
+                              </Each>
+                            </View>
+                          </If>
+                        </View>
+                      </View>
+                    </Scroll>
+                  </View>
+                );
+              }}
+            </If>
+          </View>
+        </View>
+      </If>
+    </View>
+  );
+}

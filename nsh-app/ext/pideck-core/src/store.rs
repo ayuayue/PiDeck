@@ -17,6 +17,7 @@ use crate::history;
 use crate::imports;
 use crate::index;
 use crate::model::{ProjectView, ProjectsFile, RawSession, SessionCatalogFile, SessionView};
+use crate::model_config;
 use crate::paths::{data_root, nsh_state_dir, pi_sessions_dir, session_dir_name_for_path};
 use crate::settings;
 use crate::terminal;
@@ -1150,6 +1151,11 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "models.catalog" => Ok(catalog::catalog(state_dir).to_string()),
         "models.sync" => Ok(catalog::sync(state_dir).to_string()),
+        "models.config.get" => Ok(model_config::get(state_dir).to_string()),
+        "models.config.saveProvider" => Ok(model_config::save_provider(state_dir, &payload)?.to_string()),
+        "models.config.deleteProvider" => Ok(model_config::delete_provider(state_dir, &payload)?.to_string()),
+        "models.config.setDefaults" => Ok(model_config::set_defaults(state_dir, &payload)?.to_string()),
+        "models.config.testModel" => Ok(model_config::test_model(&payload)?.to_string()),
         "sessions.list" => {
             let query: SessionsQuery = serde_json::from_value(payload).map_err(|e| format!("sessions.list 入参错误: {e}"))?;
             let limit = query.limit.unwrap_or(DEFAULT_SESSION_LIMIT).clamp(1, MAX_SESSION_LIMIT);

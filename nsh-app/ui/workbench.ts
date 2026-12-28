@@ -94,7 +94,7 @@ import {
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "terminal" | "context";
 export type WorkspaceScope = "activity" | "chat" | "projects";
-export type SettingsCategory = "general" | "acp" | "imports" | "data" | "update" | "about";
+export type SettingsCategory = "general" | "models" | "acp" | "imports" | "data" | "update" | "about";
 /** 统一会话状态点语义：未启动无点 / 启动与运行中黄色 / 完成或已就绪蓝色 / 启动失败红色。 */
 export type SessionIndicatorState = "none" | "running" | "completed" | "failed";
 
@@ -388,6 +388,7 @@ export interface Workbench {
   catalogSyncing: Signal<boolean>;
   catalogSyncedAt: Signal<number>;
   syncModelCatalog: (options?: { silent?: boolean }) => Promise<void>;
+  applyModelCatalog: (res: ModelCatalogResponse) => void;
 
   goals: Signal<Record<string, SessionGoal>>;
   currentGoal: () => SessionGoal | null;
@@ -2161,31 +2162,39 @@ export function createWorkbench(
     if (persist) persistSidebarState();
   }
 
-  function applyCatalog(res: ModelCatalogResponse) {
-    if (Array.isArray(res.models) && res.models.length > 0) {
+  function applyCatalog(res: ModelCatalogResponse, force = false) {
+    if (Array.isArray(res.models) && (force || res.models.length > 0)) {
       catalogModels.set(res.models);
-      if (chat.engineId() === null || chat.models().length === 0) {
+      if (force || chat.engineId() === null || chat.models().length === 0) {
         chat.models.set(res.models);
       }
     }
     if (Array.isArray(res.thinkingLevels) && res.thinkingLevels.length > 0) {
       thinkingLevels.set(res.thinkingLevels);
     }
-    if (res.defaultModel) {
-      catalogDefaultModel.set(res.defaultModel);
-      if (!pendingModelSelection && chat.engineId() === null && !chat.model()) {
+    if (res.defaultModel || force) {
+      catalogDefaultModel.set(res.defaultModel ?? null);
+      if (force && chat.engineId() === null && res.defaultModel) {
+        chat.model.set(res.defaultModel);
+      } else if (!pendingModelSelection && chat.engineId() === null && !chat.model() && res.defaultModel) {
         chat.model.set(res.defaultModel);
       }
     }
     if (res.defaultThinkingLevel) {
       catalogDefaultThinking.set(res.defaultThinkingLevel);
-      if (!pendingThinkingSelection && chat.engineId() === null) {
+      if (force && chat.engineId() === null) {
+        chat.thinkingLevel.set(res.defaultThinkingLevel);
+      } else if (!pendingThinkingSelection && chat.engineId() === null) {
         chat.thinkingLevel.set(res.defaultThinkingLevel);
       }
     }
     if (typeof res.syncedAt === "number" && res.syncedAt > 0) {
       catalogSyncedAt.set(res.syncedAt);
     }
+  }
+
+  function applyModelCatalog(res: ModelCatalogResponse) {
+    applyCatalog(res, true);
   }
 
   async function loadModelCatalog() {
@@ -6460,6 +6469,7 @@ export function createWorkbench(
     catalogSyncing,
     catalogSyncedAt,
     syncModelCatalog,
+    applyModelCatalog,
     goals,
     currentGoal,
     goalForSession,

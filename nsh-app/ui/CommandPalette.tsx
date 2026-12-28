@@ -199,6 +199,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
         checked: wb.theme() === opt.id,
       })),
       { id: "action:settings", label: "打开设置", group: "操作", keywords: ["settings", "preferences", "shezhi", "acp", "import"], shortcut: "mod+," },
+      { id: "action:models", label: "管理模型与供应商", group: "操作", keywords: ["models", "provider", "api", "key", "moxing", "gongyingshang"] },
       { id: "action:acp-tools", label: "管理 ACP 工具", group: "操作", keywords: ["acp", "agent", "tool", "gongju"] },
       { id: "action:imports", label: "导入外部会话…", group: "操作", keywords: ["import", "sessions", "daoru"] },
       { id: "action:refresh", label: "刷新项目与会话", group: "操作", keywords: ["refresh", "reload", "shuaxin"] },
@@ -292,8 +293,10 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       wb.toggleTheme();
     } else if (id.startsWith("theme:")) {
       wb.setTheme(id.slice("theme:".length) as ThemeId);
-    } else if (id === "action:settings" || id === "action:acp-tools" || id === "action:imports") {
-      wb.settingsCategory.set(id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : "general");
+    } else if (id === "action:settings" || id === "action:models" || id === "action:acp-tools" || id === "action:imports") {
+      wb.settingsCategory.set(
+        id === "action:models" ? "models" : id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : "general",
+      );
       wb.settingsOpen.set(true);
     } else if (id === "action:refresh") {
       wb.refresh();

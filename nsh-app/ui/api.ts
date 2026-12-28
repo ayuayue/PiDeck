@@ -545,6 +545,102 @@ export interface ModelCatalogResponse {
   source?: string;
 }
 
+export interface ModelCostConfig {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  imageOutput?: number;
+}
+
+export interface ModelConfigItem {
+  id: string;
+  name: string;
+  type: "chat" | "image" | "classifier" | string;
+  api: string;
+  reasoning: boolean;
+  input: Array<"text" | "image">;
+  contextWindow?: number | null;
+  maxTokens?: number | null;
+  cost?: ModelCostConfig | null;
+}
+
+export interface ModelConfigProvider {
+  id: string;
+  source: "both" | "models" | "auth" | string;
+  baseUrl: string;
+  api: string;
+  apiKey: string;
+  apiKeySource: "auth" | "oauth" | "models" | "none" | string;
+  apiKeyMode: "key" | "env" | string;
+  authType: string;
+  headers: Record<string, string>;
+  authHeader?: boolean | null;
+  models: ModelConfigItem[];
+  discoveredModels: ModelInfo[];
+}
+
+export interface ModelConfigDiagnostic {
+  file: string;
+  message: string;
+}
+
+export interface ModelConfigResponse {
+  agentDir: string;
+  defaultProvider: string;
+  defaultModel: string;
+  defaultThinkingLevel: string;
+  providers: ModelConfigProvider[];
+  diagnostics: ModelConfigDiagnostic[];
+}
+
+export interface SaveProviderInput {
+  id: string;
+  originalId?: string;
+  baseUrl: string;
+  api: string;
+  apiKey: string;
+  apiKeyMode?: "key" | "env";
+  localPlaceholderKey?: string;
+  syncAuthOnly?: boolean;
+  authHeader?: boolean | null;
+  headers?: Record<string, string>;
+  models: ModelConfigItem[];
+}
+
+export interface ModelConfigMutationResponse {
+  ok: boolean;
+  providerId?: string;
+  config: ModelConfigResponse;
+  catalog: ModelCatalogResponse;
+}
+
+export interface SetModelDefaultsInput {
+  defaultProvider?: string;
+  defaultModel?: string;
+  defaultThinkingLevel?: string;
+}
+
+export interface TestModelInput {
+  providerId: string;
+  modelId: string;
+  baseUrl?: string;
+  api?: string;
+  apiKey?: string;
+  apiKeyMode?: "key" | "env";
+  localPlaceholderKey?: string;
+  headers?: Record<string, string>;
+  model?: ModelConfigItem;
+}
+
+export interface TestModelResponse {
+  success: boolean;
+  latencyMs: number;
+  model?: string | null;
+  snippet?: string | null;
+  error?: string | null;
+}
+
 export interface AppSettings {
   version: number;
   defaultBackend: "pi" | "acp" | string;
@@ -746,6 +842,11 @@ export interface PideckApi {
   saveSidebarState?(patch: { selectedProjectId?: string | null; expandedProjectIds?: string[] }): Promise<{ ok: boolean }>;
   modelCatalog?(): Promise<ModelCatalogResponse>;
   modelCatalogSync?(): Promise<ModelCatalogResponse>;
+  modelConfigGet?(): Promise<ModelConfigResponse>;
+  modelConfigSaveProvider?(input: SaveProviderInput): Promise<ModelConfigMutationResponse>;
+  modelConfigDeleteProvider?(id: string): Promise<ModelConfigMutationResponse>;
+  modelConfigSetDefaults?(input: SetModelDefaultsInput): Promise<ModelConfigMutationResponse>;
+  modelConfigTestModel?(input: TestModelInput): Promise<TestModelResponse>;
   pinSession(sessionId: string, pinned: boolean): Promise<{ ok: boolean }>;
   renameSession(sessionId: string, title: string): Promise<{ ok: boolean; title: string }>;
   archiveSession(sessionId: string, archived: boolean): Promise<{ ok: boolean; archived: boolean }>;
@@ -868,6 +969,15 @@ export const coreApi: PideckApi = {
   saveSidebarState: (patch) => request<{ ok: boolean }>("workspace.sidebarState", patch),
   modelCatalog: () => request<ModelCatalogResponse>("models.catalog"),
   modelCatalogSync: () => request<ModelCatalogResponse>("models.sync"),
+  modelConfigGet: () => request<ModelConfigResponse>("models.config.get"),
+  modelConfigSaveProvider: (input) =>
+    request<ModelConfigMutationResponse>("models.config.saveProvider", input as unknown as Record<string, unknown>),
+  modelConfigDeleteProvider: (id) =>
+    request<ModelConfigMutationResponse>("models.config.deleteProvider", { id }),
+  modelConfigSetDefaults: (input) =>
+    request<ModelConfigMutationResponse>("models.config.setDefaults", input as unknown as Record<string, unknown>),
+  modelConfigTestModel: (input) =>
+    request<TestModelResponse>("models.config.testModel", input as unknown as Record<string, unknown>),
   pinSession: (sessionId, pinned) => request<{ ok: boolean }>("sessions.pin", { sessionId, pinned }),
   renameSession: (sessionId, title) => request<{ ok: boolean; title: string }>("sessions.rename", { sessionId, title }),
   archiveSession: (sessionId, archived) => request<{ ok: boolean; archived: boolean }>("sessions.archive", { sessionId, archived }),

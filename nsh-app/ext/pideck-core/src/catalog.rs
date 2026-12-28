@@ -339,10 +339,42 @@ fn build_response(cached: &CachedCatalog, local: &LocalSnapshot, syncing: bool) 
 }
 
 /// 快速读取模型目录与思考级别（只读文件/缓存，不启动子进程）。
+pub fn catalog_in(agent_dir: &Path, state_dir: &Path) -> Value {
+    let local = read_local_snapshot(agent_dir);
+    let cached = load_cached(state_dir).unwrap_or_default();
+    build_response(&cached, &local, SYNCING.load(Ordering::Relaxed))
+}
+
 pub fn catalog(state_dir: &Path) -> Value {
     let agent_dir = pi_agent_dir();
-    let local = read_local_snapshot(&agent_dir);
-    let cached = load_cached(state_dir).unwrap_or_default();
+    catalog_in(&agent_dir, state_dir)
+}
+
+/// 当模型或供应商配置变更后，按受影响供应商刷新目录缓存并立刻返回最新目录。
+pub fn refresh_after_config_change_in(agent_dir: &Path, state_dir: &Path, touched_providers: &[&str]) -> Value {
+    let local = read_local_snapshot(agent_dir);
+    let mut cached = load_cached(state_dir).unwrap_or_default();
+    if !touched_providers.is_empty() {
+        let touched: HashSet<String> = touched_providers.iter().map(|s| s.trim().to_lowercase()).collect();
+        cached.models.retain(|m| {
+            let prov = m
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_lowercase())
+                .unwrap_or_default();
+            !touched.contains(&prov)
+        });
+    }
+    let merged = merge_models(local.models.clone(), cached.models.clone());
+    cached.models = merged;
+    cached.default_model = resolve_default_model(
+        &cached.models,
+        &local.default_provider,
+        &local.default_model_id,
+        cached.default_model.as_ref(),
+    );
+    cached.default_thinking_level = Some(local.default_thinking.clone());
+    store_cached(state_dir, cached.clone());
     build_response(&cached, &local, SYNCING.load(Ordering::Relaxed))
 }
 

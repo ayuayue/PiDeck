@@ -25,6 +25,10 @@ import type {
   GitStatus,
   HistoryItem,
   HistoryResponse,
+  ModelCatalogResponse,
+  ModelConfigItem,
+  ModelConfigProvider,
+  ModelConfigResponse,
   ModelInfo,
   PideckApi,
   PiStatus,
@@ -39,6 +43,7 @@ import type {
   UpdateRelease,
   UpdateStatus,
 } from "./api";
+import type { SessionGoal } from "./goalMode";
 import { createWorkbench } from "./workbench";
 
 const now = Date.now();
@@ -95,6 +100,7 @@ let projectGroups: ProjectGroup[] = [
   { id: "g-client", name: "客户端", projectIds: ["p2"], collapsed: false, sortOrder: 1 },
 ];
 let pinnedIds: string[] = [];
+let fixtureGoals: Record<string, SessionGoal> = {};
 let groupSeq = 1;
 let projectSeq = 0;
 
@@ -314,11 +320,155 @@ const fileContents: Record<string, string> = {
   "src/App.tsx": 'export function App() {\n  return <main>Hello Alpha</main>;\n}\n',
 };
 
-const models: ModelInfo[] = [
+let models: ModelInfo[] = [
   { provider: "deepseek", id: "deepseek-v4", name: "DeepSeek V4", reasoning: true },
+  { provider: "deepseek", id: "deepseek-reasoner", name: "DeepSeek Reasoner", reasoning: true },
   { provider: "openai", id: "gpt-5.4", name: "GPT-5.4", reasoning: true },
-  { provider: "anthropic", id: "claude-sonnet", name: "Claude Sonnet", reasoning: false },
+  { provider: "anthropic", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", reasoning: true },
 ];
+
+let fixtureDefaultProvider = "deepseek";
+let fixtureDefaultModel = "deepseek-v4";
+let fixtureDefaultThinking = "medium";
+
+let fixtureModelProviders: ModelConfigProvider[] = [
+  {
+    id: "deepseek",
+    source: "both",
+    baseUrl: "https://api.deepseek.com/v1",
+    api: "openai-completions",
+    apiKey: "sk-deepseek-demo-9876",
+    apiKeyMode: "key",
+    apiKeySource: "auth",
+    authType: "api_key",
+    authHeader: null,
+    headers: {},
+    models: [
+      {
+        id: "deepseek-v4",
+        name: "DeepSeek V4",
+        type: "chat",
+        api: "",
+        reasoning: true,
+        input: ["text"],
+        contextWindow: 128000,
+        maxTokens: 16384,
+        cost: { input: 0.27, output: 1.1, cacheRead: 0.07, cacheWrite: 0 },
+      },
+      {
+        id: "deepseek-reasoner",
+        name: "DeepSeek Reasoner",
+        type: "chat",
+        api: "",
+        reasoning: true,
+        input: ["text"],
+        contextWindow: 128000,
+        maxTokens: 32768,
+        cost: { input: 0.55, output: 2.19, cacheRead: 0.14, cacheWrite: 0 },
+      },
+    ],
+    discoveredModels: [],
+  },
+  {
+    id: "openai",
+    source: "models",
+    baseUrl: "",
+    api: "",
+    apiKey: "OPENAI_API_KEY",
+    apiKeyMode: "env",
+    apiKeySource: "models",
+    authType: "",
+    authHeader: null,
+    headers: {},
+    models: [],
+    discoveredModels: [
+      { provider: "openai", id: "gpt-5.4", name: "GPT-5.4", reasoning: true },
+      { provider: "openai", id: "gpt-5.4-mini", name: "GPT-5.4 Mini", reasoning: true },
+    ],
+  },
+  {
+    id: "anthropic",
+    source: "both",
+    baseUrl: "",
+    api: "anthropic-messages",
+    apiKey: "sk-ant-demo-1234",
+    apiKeyMode: "key",
+    apiKeySource: "auth",
+    authType: "api_key",
+    authHeader: null,
+    headers: {},
+    models: [
+      {
+        id: "claude-sonnet-4-6",
+        name: "Claude Sonnet 4.6",
+        type: "chat",
+        api: "",
+        reasoning: true,
+        input: ["text", "image"],
+        contextWindow: 200000,
+        maxTokens: 16384,
+        cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+      },
+    ],
+    discoveredModels: [],
+  },
+];
+
+function rebuildFixtureModels() {
+  const out: ModelInfo[] = [];
+  const seen = new Set<string>();
+  for (const prov of fixtureModelProviders) {
+    for (const m of prov.models) {
+      const k = `${prov.id}/${m.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: m.reasoning });
+    }
+    for (const m of prov.discoveredModels) {
+      const k = `${prov.id}/${m.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(m);
+    }
+  }
+  models = out;
+}
+
+function fixtureModelCatalog(): ModelCatalogResponse {
+  rebuildFixtureModels();
+  const def =
+    models.find((m) => m.provider === fixtureDefaultProvider && m.id === fixtureDefaultModel) ??
+    models[0] ??
+    null;
+  return {
+    models: models.map((m) => ({ ...m })),
+    defaultModel: def ? { ...def } : null,
+    defaultThinkingLevel: fixtureDefaultThinking,
+    thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+    source: "fixture",
+    syncedAt: Date.now(),
+  };
+}
+
+function fixtureModelConfig(): ModelConfigResponse {
+  return {
+    agentDir: "C:\\fixture\\agent",
+    defaultProvider: fixtureDefaultProvider,
+    defaultModel: fixtureDefaultModel,
+    defaultThinkingLevel: fixtureDefaultThinking,
+    providers: fixtureModelProviders.map((prov) => ({
+      ...prov,
+      headers: { ...prov.headers },
+      models: prov.models.map((m) => ({
+        ...m,
+        input: [...m.input],
+        cost: m.cost ? { ...m.cost } : null,
+      })),
+      discoveredModels: [...prov.discoveredModels],
+    })),
+    diagnostics: [],
+  };
+}
 
 const commands: ChatCommandInfo[] = [
   { name: "ctx-wrapup", description: "由上下文扩展执行手动压缩", source: "extension" },
@@ -1111,24 +1261,8 @@ const api: PideckApi = {
     }
     return { ok: true };
   },
-  modelCatalog: async () => ({
-    models: models.map((m) => ({ ...m })),
-    thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
-    defaultModel: models[0] ? { ...models[0] } : null,
-    defaultThinkingLevel: "medium",
-    syncedAt: now,
-    syncing: false,
-    error: null,
-  }),
-  modelCatalogSync: async () => ({
-    models: models.map((m) => ({ ...m })),
-    thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
-    defaultModel: models[0] ? { ...models[0] } : null,
-    defaultThinkingLevel: "medium",
-    syncedAt: Date.now(),
-    syncing: false,
-    error: null,
-  }),
+  modelCatalog: async () => fixtureModelCatalog(),
+  modelCatalogSync: async () => fixtureModelCatalog(),
   projects: async () => projectsResponse(),
   sessions: async (query = {}) => {
     const base = query.projectId
@@ -2022,6 +2156,68 @@ const api: PideckApi = {
       size: 157,
     };
   },
+  sessionGoals: async () => ({
+    goals: { ...fixtureGoals },
+  }),
+  setSessionGoal: async (sessionId, goal) => {
+    fixtureGoals = { ...fixtureGoals, [sessionId]: goal };
+    return { ok: true };
+  },
+  deleteSessionGoal: async (sessionId) => {
+    const next = { ...fixtureGoals };
+    delete next[sessionId];
+    fixtureGoals = next;
+    return { ok: true };
+  },
+  modelConfigGet: async () => fixtureModelConfig(),
+  modelConfigSaveProvider: async (input) => {
+    const id = input.id.trim();
+    const originalId = input.originalId?.trim() || id;
+    const prev = fixtureModelProviders.find((p) => p.id === originalId);
+    const nextProv: ModelConfigProvider = {
+      id,
+      source: input.syncAuthOnly ? "auth" : input.apiKey && input.apiKeyMode !== "env" ? "both" : "models",
+      baseUrl: input.baseUrl ?? "",
+      api: input.api ?? "",
+      apiKey: input.apiKey ?? "",
+      apiKeyMode: input.apiKeyMode === "env" ? "env" : "key",
+      apiKeySource: input.apiKey ? (input.apiKeyMode === "env" ? "models" : "auth") : "none",
+      authType: input.apiKey && input.apiKeyMode !== "env" ? "api_key" : "",
+      authHeader: input.authHeader ?? null,
+      headers: { ...(input.headers ?? {}) },
+      models: (input.models ?? []).map((m: ModelConfigItem) => ({
+        ...m,
+        input: [...(m.input ?? ["text"])],
+        cost: m.cost ? { ...m.cost } : null,
+      })),
+      discoveredModels: prev?.discoveredModels ?? [],
+    };
+    const filtered = fixtureModelProviders.filter((p) => p.id !== originalId && p.id !== id);
+    fixtureModelProviders = [...filtered, nextProv].sort((a, b) => a.id.localeCompare(b.id));
+    if (fixtureDefaultProvider === originalId) fixtureDefaultProvider = id;
+    return { ok: true, providerId: id, config: fixtureModelConfig(), catalog: fixtureModelCatalog() };
+  },
+  modelConfigDeleteProvider: async (id) => {
+    fixtureModelProviders = fixtureModelProviders.filter((p) => p.id !== id);
+    if (fixtureDefaultProvider === id) {
+      fixtureDefaultProvider = fixtureModelProviders[0]?.id ?? "";
+      fixtureDefaultModel = fixtureModelProviders[0]?.models[0]?.id ?? "";
+    }
+    return { ok: true, providerId: id, config: fixtureModelConfig(), catalog: fixtureModelCatalog() };
+  },
+  modelConfigSetDefaults: async (input) => {
+    if (input.defaultProvider !== undefined) fixtureDefaultProvider = input.defaultProvider;
+    if (input.defaultModel !== undefined) fixtureDefaultModel = input.defaultModel;
+    if (input.defaultThinkingLevel !== undefined) fixtureDefaultThinking = input.defaultThinkingLevel;
+    return { ok: true, config: fixtureModelConfig(), catalog: fixtureModelCatalog() };
+  },
+  modelConfigTestModel: async (input) => ({
+    success: true,
+    latencyMs: 142,
+    model: input.modelId,
+    snippet: "ok",
+    error: null,
+  }),
 };
 
 const wb = createWorkbench(api);
