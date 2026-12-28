@@ -49,7 +49,7 @@ test("markdown 预览转源码后自动保存，Ctrl+S 立即落盘", async ({ w
 	await expect(sourceButton).toBeVisible();
 	await sourceButton.click();
 
-	const editor = window.locator(".file-diff-body .cm-content").first();
+	const editor = window.locator('.file-diff-body [contenteditable="true"]').first();
 	await expect(editor).toBeVisible({ timeout: 15_000 });
 	await editor.click();
 	await window.keyboard.press("Control+End");

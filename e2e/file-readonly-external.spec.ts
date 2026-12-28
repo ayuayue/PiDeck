@@ -112,12 +112,13 @@ test("A: 项目外文件链接按只读打开——显式只读徽标 + 编辑�
 	// 1. 只读必须显式可见
 	await expect(viewer.locator(".file-diff-header")).toContainText("只读", { timeout: 15_000 });
 
-	// 2. .ts 直接进编辑器：内容可选中但输入无效
-	const editor = viewer.locator(".cm-content").first();
-	await expect(editor).toContainText("outsideTargetMarker", { timeout: 15_000 });
-	await editor.click();
+	// 2. .ts 直接进只读查看器：内容可选中但输入无效
+	const host = viewer.locator(".pierre-editor-host").first();
+	await expect(host.locator("diffs-container").first()).toBeVisible({ timeout: 15_000 });
+	await expect(host).toContainText("outsideTargetMarker", { timeout: 15_000 });
+	await host.locator("diffs-container").first().click();
 	await window.keyboard.type("READONLY_TYPING_SHOULD_BE_DROPPED");
-	await expect(editor).not.toContainText("READONLY_TYPING_SHOULD_BE_DROPPED");
+	await expect(host).not.toContainText("READONLY_TYPING_SHOULD_BE_DROPPED");
 
 	// 3. Ctrl+S 不再静默：走全局通知给出「这是只读查看」的说明（头部徽标不算数，断言具体文案）
 	await window.keyboard.press("Control+s");
@@ -147,7 +148,8 @@ test("C: 项目外文件可以显式「转为可编辑」——二次确认后�
 
 	// 解锁后：只读徽标消失、编辑器可输入，并且 500ms 防抖后真的写到项目外路径
 	await expect(viewer.locator(".file-diff-header")).not.toContainText("只读", { timeout: 10_000 });
-	const editor = viewer.locator(".cm-content").first();
+	const editor = viewer.locator('.pierre-editor-host [contenteditable="true"]').first();
+	await expect(editor).toBeVisible({ timeout: 15_000 });
 	await editor.click();
 	await window.keyboard.press("Control+End");
 	await window.keyboard.type("\nexport const UNLOCKED_EXTERNAL_EDIT = 1;\n");
@@ -167,7 +169,8 @@ test("B: 另一个已打开项目里的文件照常可编辑并自动保存", as
 	await expect(viewer).toBeVisible({ timeout: 15_000 });
 	// 不是只读：没有「只读」徽标，编辑器可输入
 	await expect(viewer.locator(".file-diff-header")).not.toContainText("只读");
-	const editor = viewer.locator(".cm-content").first();
+	const editor = viewer.locator('.pierre-editor-host [contenteditable="true"]').first();
+	await expect(editor).toBeVisible({ timeout: 15_000 });
 	await expect(editor).toContainText("siblingTargetMarker", { timeout: 15_000 });
 
 	await editor.click();

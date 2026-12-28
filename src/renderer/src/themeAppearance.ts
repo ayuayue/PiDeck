@@ -27,7 +27,7 @@ export function toggleThemeMode(appearance: Pick<AppSettings, "theme" | "themeSc
  * - data-appearance：外观样式 id，驱动 terminalSkin.css 这类形状规则；
  * - data-palette：外观配色 id，驱动 foundation.css 的 [data-palette] 色板块；
  * - data-accent：配色自带推荐主色（PALETTE_PRESETS[].accent），custom 配色沿用 settings.accent；
- *   既有依赖（PiLogoCanvas / CodeMirror / sonner）按 data-theme / data-accent 刷新。
+ *   既有依赖（PiLogoCanvas / @pierre/diffs / sonner）按 data-theme / data-accent 刷新。
  */
 export function applyAppearanceAttributes(root: HTMLElement, settings: AppearanceSettings, systemPrefersDark: boolean) {
 	const resolvedTheme = resolveAppColorScheme({

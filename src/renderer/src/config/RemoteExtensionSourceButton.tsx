@@ -3,7 +3,7 @@ import { FileEdit } from "lucide-react";
 import { Button } from "../components/ui-shadcn/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui-shadcn/dialog";
 import { ConfirmDialog } from "../components/ui-shadcn/ConfirmDialog";
-import { CodeMirrorEditor } from "../components/app/CodeMirrorEditor";
+import { PierreCodeEditor } from "../components/app/PierreCodeEditor";
 import { useConfigEditor } from "./useConfigEditorApi";
 import { t } from "../i18n";
 
@@ -96,7 +96,7 @@ export function RemoteExtensionSourceButton({ path, onSaved }: { path: string; o
 							{error}
 						</p>
 					)}
-					<CodeMirrorEditor value={content} language="typescript" height="55vh" readOnly={busy} onChange={setContent} />
+					<PierreCodeEditor value={content} language="typescript" height="55vh" readOnly={busy} onChange={setContent} />
 					<DialogFooter>
 						<Button variant="outline" disabled={busy} onClick={close}>
 							{t("common.close")}

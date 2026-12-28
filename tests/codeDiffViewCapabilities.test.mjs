@@ -1,23 +1,31 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 /**
- * CodeDiffView 大文件渲染能力回归测试（源码级）。
+ * CodeDiffView 大文件渲染能力回归测试。
  *
- * 约束：diff 视图必须保持「GitHub 式 hunk 折叠 + 虚拟化 + worker 高亮」的组合，
- * 否则 17k 行文件会退回纯文本提示或阻塞主线程。这些能力是结构性配置，
- * 通过源码断言防止未来重构时被静默移除。
+ * 约束：diff 视图必须保持「GitHub 式 hunk 折叠 + 虚拟化 + worker 高亮 + 纸墨语言」组合，
+ * 否则大文件会退回纯文本提示或阻塞主线程。
  */
 
 const source = readFileSync("src/renderer/src/components/app/CodeDiffView.tsx", "utf8");
 
+function loadPierreSetup() {
+	return loadTsCommonJs("src/renderer/src/utils/pierreDiffsSetup.ts", {
+		stubs: {
+			react: { useEffect: () => {}, useState: (init) => [typeof init === "function" ? init() : init, () => {}] },
+			"@pierre/diffs/worker/worker.js?worker": function MockWorker() {},
+		},
+	});
+}
+
 test("renders diff computation and highlighting in a worker pool", () => {
-	// WorkerPoolContextProvider：diff 计算 + Shiki tokenize 不占主线程；
-	// 池为单例，最后一个使用方卸载时 terminate（见库 WorkerPoolContext）
-	assert.match(source, /WorkerPoolContextProvider/);
-	assert.match(source, /poolSize:/);
-	assert.match(source, /workerFactory:/);
+	const { PIERRE_WORKER_POOL_OPTIONS } = loadPierreSetup();
+	assert.ok(PIERRE_WORKER_POOL_OPTIONS.poolSize >= 1 && PIERRE_WORKER_POOL_OPTIONS.poolSize <= 4);
+	assert.equal(typeof PIERRE_WORKER_POOL_OPTIONS.workerFactory, "function");
+	assert.match(source, /WorkerPoolContextProvider poolOptions=\{PIERRE_WORKER_POOL_OPTIONS\} highlighterOptions=\{PIERRE_HIGHLIGHTER_OPTIONS\}/);
 });
 
 test("virtualizes rows so off-screen lines are not in the DOM", () => {
@@ -26,9 +34,10 @@ test("virtualizes rows so off-screen lines are not in the DOM", () => {
 });
 
 test("collapses unchanged regions into expandable separators (GitHub style)", () => {
-	assert.match(source, /collapsedContextThreshold/);
-	assert.match(source, /expandUnchanged:\s*true/);
-	assert.match(source, /expansionLineCount/);
+	assert.match(source, /collapsedContextThreshold:\s*COLLAPSED_CONTEXT_THRESHOLD/);
+	assert.match(source, /expandUnchanged:\s*false/);
+	assert.match(source, /expansionLineCount:\s*plan\.expansionLineCount/);
+	assert.match(source, /lineDiffType:\s*\(plan\.mode === "hunk" \? "word-alt" : "none"\)/);
 });
 
 test("limits syntax highlighting quota so huge files degrade to plain text", () => {
@@ -51,14 +60,19 @@ test("fallback hint is kept only for the beyond-limit tier", () => {
 });
 
 test("worker theme registration matches the render theme", () => {
-	// worker 高亮器必须注册与渲染 options.theme 相同的主题，
-	// 否则 worker 端拿不到 one-dark-pro / one-light 的颜色映射
-	assert.match(source, /highlighterOptions=\{\{[\s\S]*one-dark-pro/);
-	assert.match(source, /one-light/);
+	const { PIERRE_THEME_PAIR, PIERRE_HIGHLIGHTER_OPTIONS } = loadPierreSetup();
+	assert.equal(PIERRE_THEME_PAIR.dark, "one-dark-pro");
+	assert.equal(PIERRE_THEME_PAIR.light, "one-light");
+	assert.deepEqual(PIERRE_HIGHLIGHTER_OPTIONS.theme, PIERRE_THEME_PAIR);
+	assert.match(source, /theme:\s*PIERRE_THEME_PAIR/);
 });
 
-test("diff 行文使用外观设置里的代码字体（issue #481）", () => {
-	// @pierre/diffs 的行文本是 `font-family: var(--diffs-font-family, --diffs-font-fallback)`，
-	// 库自带等宽栈；不覆盖这个 token，用户配了「代码字体」diff 里仍是默认字体。
-	assert.match(source, /--diffs-font-family:\s*var\(--font-family-mono\)/, "必须把库的字体 token 指回外观设置的代码字体");
+test("diff 行文使用外观设置里的代码字体并包含词级强调与实色指示条（issue #481）", () => {
+	const { buildPierreBaseCSS } = loadPierreSetup();
+	const diffCss = buildPierreBaseCSS("diff");
+	assert.match(diffCss, /--diffs-font-family:\s*var\(--font-family-mono\)/, "必须把库的字体 token 指回外观设置的代码字体");
+	assert.match(diffCss, /--diffs-bg-addition-emphasis-override:/);
+	assert.match(diffCss, /--diffs-bg-deletion-emphasis-override:/);
+	assert.match(diffCss, /--diffs-bg-separator-override:\s*var\(--color-bg-muted\)/);
+	assert.match(source, /buildPierreBaseCSS\("diff"\)/);
 });

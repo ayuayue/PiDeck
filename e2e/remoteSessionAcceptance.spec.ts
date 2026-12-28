@@ -726,7 +726,7 @@ test.describe("远端会话功能级验收（真机 · Phase 4 P4.2）", () => {
 			await window.locator(".header-drawer-toggle").first().click();
 			await expect(window.getByTestId("drawer-rail-files")).toHaveAttribute("aria-selected", "true");
 			await window.getByRole("button", { name: "calc.cjs", exact: false }).click();
-			await expect(window.getByRole("region", { name: "远端文件编辑器" }).locator(".cm-content")).toContainText("value: 2", { timeout: timeouts.helperMs });
+			await expect(window.getByRole("region", { name: "远端文件编辑器" }).locator(".pierre-editor-host")).toContainText("value: 2", { timeout: timeouts.helperMs });
 			await test.step("文件抽屉内容搜索：输入夹具正文标记 → 出现内容命中分区（新 helper 能力，全链路无错误）", async () => {
 				// 能力来自 helper hello（1.25.0 声明 fs.searchContent）；真机无法回退 helper 版本模拟旧能力，
 				// 所以本用例覆盖新 helper 命中，并断言「仅文件名」能力提示不出现——不能把能力缺失静默吞掉。

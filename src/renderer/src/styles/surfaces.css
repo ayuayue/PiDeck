@@ -2317,71 +2317,7 @@ div.fixed.inset-0.z-50 {
   color: var(--color-text-primary);
 }
 
-/* ── 遗留文件 Tab 样式（内容区已并入 session-tabs-bar；保留关闭按钮等极少引用兜底） ── */
-
-.file-diff-tab-bar {
-  display: flex;
-  gap: 1px;
-  overflow-x: auto;
-  background: var(--color-border-subtle);
-  flex-shrink: 0;
-  min-width: 0;
-}
-.file-diff-tab {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  font-size: var(--font-size-caption);
-  line-height: var(--line-height-caption);
-  color: var(--color-text-secondary);
-  background: var(--color-bg-panel);
-  cursor: pointer;
-  white-space: nowrap;
-  min-width: 0;
-  transition: background 0.1s ease;
-  user-select: none;
-}
-.file-diff-tab:hover {
-  background: var(--color-bg-hover);
-}
-.file-diff-tab.active {
-  color: var(--color-text-primary);
-  background: var(--color-bg-base);
-}
-.file-diff-tab-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--font-size-body);
-  height: var(--font-size-body);
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  padding: 0;
-  flex-shrink: 0;
-}
-.file-diff-tab-close:hover {
-  background: var(--color-bg-hover);
-  color: var(--color-text-primary);
-}
-
-/* ── 文件差异查看器（CodeMirror 6） ──────────────── */
-
-.file-diff-modal {
-  width: min(1400px, calc(100vw - var(--space-12)));
-  height: 85vh;
-  max-height: min(850px, calc(100vh - var(--space-12)));
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-bg-panel);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-modal);
-  overflow: hidden;
-}
+/* ── 工作台与文件/差异查看器 ──────────────── */
 
 .workbench-stage {
   display: flex;
@@ -2529,7 +2465,7 @@ div.fixed.inset-0.z-50 {
   padding: 0 var(--space-3);
   padding-left: var(--space-4);
   border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-muted);
+  background: var(--color-bg-panel);
   flex-shrink: 0;
   min-width: 0;
 }
@@ -2583,9 +2519,9 @@ div.fixed.inset-0.z-50 {
   overflow: hidden;
 }
 
-/* 强制 CodeMirror 使用 ClearType（子像素抗锯齿），避免默认 antialiased 在 Windows 上字体发虚 */
-.file-diff-body :where(.cm-editor, .cm-editor *) {
-  -webkit-font-smoothing: subpixel-antialiased !important;
+/* 统一代码视图使用 ClearType（子像素抗锯齿），避免默认 antialiased 在 Windows 上字体发虚 */
+.file-diff-body :where(diffs-container) {
+  -webkit-font-smoothing: subpixel-antialiased;
 }
 
 .file-diff-loading,

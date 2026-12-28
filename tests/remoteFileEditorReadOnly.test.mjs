@@ -4,7 +4,7 @@
  * 契约：`RemoteFileEditor` 新增可选 `canWrite?: boolean`，缺省 true（既有调用方零行为变化）。
  * false 时：编辑器 readOnly、Save 禁用、Ctrl+S 只吞默认动作且不保存，并显示一行只读原因。
  *
- * 做法：server render 真实组件，把草稿 hook / CodeMirror / ui 原语 / i18n 替身为可观测桩，
+ * 做法：server render 真实组件，把草稿 hook / PierreCodeEditor / ui 原语 / i18n 替身为可观测桩，
  * 断言的是组件自己的门禁逻辑，不是桩的行为。
  */
 import assert from "node:assert/strict";
@@ -41,10 +41,10 @@ const stubs = {
 	"../../utils/imageMime": { imageMimeForPath: () => undefined },
 	"./RemoteImagePreview": { RemoteImagePreview: () => null },
 	"../../i18n": { t: (key) => key },
-	"../app/CodeMirrorEditor": {
-		CodeMirrorEditor: (props) => {
+	"../app/PierreCodeEditor": {
+		PierreCodeEditor: (props) => {
 			editorProps.push(props);
-			return h("div", { "data-codemirror": "1" });
+			return h("div", { "data-pierre-editor": "1" });
 		},
 	},
 	"../ui-shadcn/button": {
@@ -74,7 +74,7 @@ function render({ canWrite, draft = baseDraft(), dirty = false, loadError = null
 	const html = renderToStaticMarkup(h(RemoteFileEditor, props));
 	return {
 		html,
-		// CodeMirror 已改懒加载，SSR 里只出 Suspense fallback 拿不到编辑器 props；
+		// PierreCodeEditor 已改懒加载，SSR 里只出 Suspense fallback 拿不到编辑器 props；
 		// 门禁值改由组件导出的同一纯函数给出，断言仍是组件自己的判据（不是桩的行为）。
 		readOnly: remoteFileEditorReadOnly(canWrite !== false, draft.phase),
 		save: buttons.find((item) => item["aria-label"] === "remoteFile.save"),

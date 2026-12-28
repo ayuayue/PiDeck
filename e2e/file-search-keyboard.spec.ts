@@ -129,9 +129,9 @@ for (const theme of ["light", "dark"] as const) {
 			await expect(hit).toBeFocused();
 			await hit.press("Enter");
 			await expect(window.locator(".workbench-stage-split").first()).toBeVisible();
-			const editor = window.locator(".cm-editor").first();
+			const editor = window.locator(".pierre-editor-host diffs-container").first();
 			await expect(editor).toBeVisible();
-			await expect(editor.locator(".cm-activeLine")).toContainText("Search target in content.");
+			await expect(editor.locator("[data-line][data-editor-active-line], [data-line][data-selected-line]").first()).toContainText("Search target in content.");
 			await window.screenshot({
 				path: testInfo.outputPath(`file-search-content-line-${theme}.png`),
 			});

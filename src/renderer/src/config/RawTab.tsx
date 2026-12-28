@@ -1,4 +1,4 @@
-import { CodeMirrorEditor } from "../components/app/CodeMirrorEditor";
+import { PierreCodeEditor } from "../components/app/PierreCodeEditor";
 import { t } from "../i18n";
 import { ConfigSelect } from "./ConfigShared";
 import { useConfigEditor } from "./useConfigEditorApi";
@@ -35,8 +35,8 @@ export function RawTab(props: {
 					<ConfigSelect value={props.fileName} options={RAW_FILE_OPTIONS} onChange={props.onChangeFileName} />
 				</div>
 			)}
-			{/* 源文件都是 JSON：CodeMirror 提供语法高亮/折叠/括号匹配，JSON 语法错误即时提示（lint）。 */}
-			<CodeMirrorEditor value={props.content} language="json" height="100%" onChange={props.onChangeContent} />
+			{/* 源文件都是 JSON：@pierre/diffs 提供语法高亮、括号匹配与 JSON 语法错误即时提示。 */}
+			<PierreCodeEditor value={props.content} language="json" height="100%" onChange={props.onChangeContent} />
 			{/* 编辑位置说明：标注当前文件在 pi 配置目录里的实际路径（随下拉切换），保存后由 pi 读取 */}
 			<div className="flex shrink-0 flex-col gap-1 rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 				{rawFilePath && (

@@ -76,16 +76,16 @@ test("file viewer opens in workbench split and closes back to the drawer", async
  */
 test("Ctrl+F opens the find panel even when focus is outside the editor", async ({ window }) => {
 	await openFileInWorkbench(window);
-	await expect(window.locator(".cm-editor").first()).toBeVisible({ timeout: 15_000 });
+	await expect(window.locator(".pierre-editor-host diffs-container").first()).toBeVisible({ timeout: 15_000 });
 
 	// 焦点移出编辑器：模拟从文件树 / 标签栏打开文件后焦点不在正文里
 	await window.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 	await window.keyboard.press(process.platform === "darwin" ? "Meta+f" : "Control+f");
 
-	await expect(window.locator(".cm-search").first()).toBeVisible({ timeout: 5_000 });
+	await expect(window.locator("[data-search-panel]").first()).toBeVisible({ timeout: 5_000 });
 	// 面板打开即聚焦输入框：敲进查询词应当命中文件内容
 	await window.keyboard.type("hello");
-	await expect(window.locator(".cm-searchMatch").first()).toBeVisible({ timeout: 5_000 });
+	await expect(window.locator("[data-matches]").first()).not.toHaveText(/0\s*\/\s*0|No results/i, { timeout: 5_000 });
 });
 
 /**
@@ -95,12 +95,12 @@ test("Ctrl+F opens the find panel even when focus is outside the editor", async 
  */
 test("Ctrl+F right after opening a file finds in the file, not in the file tree", async ({ window }) => {
 	await openFileInWorkbench(window);
-	await expect(window.locator(".cm-editor").first()).toBeVisible({ timeout: 15_000 });
+	await expect(window.locator(".pierre-editor-host diffs-container").first()).toBeVisible({ timeout: 15_000 });
 	// 焦点确实还在文件树上（点文件行不会把焦点交给编辑器）
 	expect(await window.evaluate(() => Boolean((document.activeElement as HTMLElement | null)?.closest(".files-panel")))).toBe(true);
 
 	await window.keyboard.press(process.platform === "darwin" ? "Meta+f" : "Control+f");
 
-	await expect(window.locator(".cm-search").first()).toBeVisible({ timeout: 5_000 });
+	await expect(window.locator("[data-search-panel]").first()).toBeVisible({ timeout: 5_000 });
 	await expect(window.locator(".file-search-input")).toHaveCount(0);
 });

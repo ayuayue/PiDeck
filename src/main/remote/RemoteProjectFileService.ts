@@ -100,7 +100,7 @@ export function createRemoteProjectFileService(ports: {
 		} catch {
 			throw new Error("REMOTE_FILE_NOT_TEXT");
 		}
-		// CodeMirror需要一种明确换行模式；拒绝混合/裸CR，不能把原文件静默规整为LF。
+		// 编辑器需要一种明确换行模式；拒绝混合/裸CR，不能把原文件静默规整为LF。
 		if (/\r(?!\n)/.test(content) || (content.includes("\r\n") && /(?<!\r)\n/.test(content))) throw new Error("REMOTE_FILE_LINE_ENDING_UNSUPPORTED");
 		return content;
 	}

@@ -66,7 +66,6 @@ import { useConfigUiPreferences } from "./config/configModal/useConfigUiPreferen
 import { secretHint } from "./components/app/settings/SecretValueInput";
 import { DshConfigTab, type DshConfigTabHandle } from "./config/DshConfigTab";
 import { t } from "./i18n";
-import { CodeMirrorEditor } from "./components/app/CodeMirrorEditor";
 import type { AuthFile, ConfigTab, ModelItem, ModelsFile, SettingsFile } from "./config/configTypes";
 import type { ConfigFileDiagnostic, PiExtensionListResult, PiExtensionSummary, PiSkillListResult, PiSkillLocation, PiSkillSummary, Project, ProjectResourceDiscoveryResult, ProjectResourceListResult, ProjectScopeOption } from "../../shared/types";
 import { isGlobalSkillSourceId } from "../../shared/resourceIdentity";

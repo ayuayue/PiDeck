@@ -2,7 +2,7 @@ import { parseAccelerator } from "../../../shared/shortcuts";
 import { isEditorFindShortcut } from "./editorFindShortcut";
 import { isEditableTarget } from "./fileSearchTrigger";
 
-// 桥不依赖 CodeMirror：预览态也能响应查找，编辑器仍由 Suspense 按需加载。
+// 桥不依赖 @pierre/diffs：预览态也能响应查找，编辑器仍由 Suspense 按需加载。
 const editors = new Map<HTMLElement, () => void>();
 type FileView = { showSource: () => void; pending: boolean };
 const files = new Map<HTMLElement, FileView>();
@@ -48,10 +48,11 @@ export function registerEditorFind(dom: HTMLElement, open: () => void) {
 	};
 }
 
-/** 主进程已吞掉 keydown 时，必须先识别编辑器（.cm-content 本身也是 contenteditable）。 */
+/** 主进程已吞掉 keydown 时，必须先识别编辑器（@pierre/diffs shadowRoot 里的 contenteditable）。 */
 export function requestEditorFind(): boolean {
 	const target = document.activeElement;
-	if (isEditableTarget(target) && !target?.closest(".cm-content")) return false;
+	const inPierreEditor = Boolean(target?.closest(".pierre-editor-host, diffs-container"));
+	if (isEditableTarget(target) && !inPierreEditor) return false;
 	for (const [dom, open] of editors) {
 		if (!dom.contains(target) || !dom.isConnected || !dom.checkVisibility()) continue;
 		open();

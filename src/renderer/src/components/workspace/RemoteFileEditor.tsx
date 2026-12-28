@@ -5,9 +5,9 @@ import type { ProjectServices } from "../../services/projectServiceContracts";
 import { imageMimeForPath } from "../../utils/imageMime";
 import { RemoteImagePreview } from "./RemoteImagePreview";
 import { t } from "../../i18n";
-// CodeMirror 静态链（DrawerSurface → RemoteProjectPanel → 本文件）会把它拉进主 chunk：
+// 编辑器静态链（DrawerSurface → RemoteProjectPanel → 本文件）会把它拉进主 chunk：
 // 抽屉默认收起，编辑器却随启动解析。与 FileDiffViewer 同款懒加载，首次打开远端文件才拉取。
-const CodeMirrorEditor = lazy(() => import("../app/CodeMirrorEditor").then((m) => ({ default: m.CodeMirrorEditor })));
+const PierreCodeEditor = lazy(() => import("../app/PierreCodeEditor").then((m) => ({ default: m.PierreCodeEditor })));
 import { Button } from "../ui-shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui-shadcn/dialog";
 
@@ -23,7 +23,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
  * 贴底悬挂（sticky）+ 自带占比与下限后，树再长也总能看见预览；不透明底色避免滑过的树行透出来。
  */
 export function RemoteFilePreviewPane(props: { services: ProjectServices; path: string; canWrite?: boolean }) {
-	// scroll-ok: bounded —— 单文件预览宿主，内部只有一个 CodeMirror 编辑器，没有行列表可虚拟化；高度是固定占比 + 下限。
+	// scroll-ok: bounded —— 单文件预览宿主，内部只有一个 PierreCodeEditor 编辑器，没有行列表可虚拟化；高度是固定占比 + 下限。
 	return (
 		<div data-testid="remote-file-preview" className="sticky bottom-0 z-20 flex h-[40%] min-h-40 shrink-0 flex-col overflow-y-auto border-t border-border/40 bg-bg-page-raised pt-2">
 			<RemoteFileEditor services={props.services} path={props.path} canWrite={props.canWrite} />
@@ -32,7 +32,7 @@ export function RemoteFilePreviewPane(props: { services: ProjectServices; path: 
 }
 
 /**
- * 复用CodeMirror的远端编辑宿主；不触达本机files API，不自动保存或自动丢弃冲突草稿。
+ * 复用 PierreCodeEditor 的远端编辑宿主；不触达本机files API，不自动保存或自动丢弃冲突草稿。
  *
  * 图片走独立预览：远端文本通道拒绝非 UTF-8 内容，把 PNG 喂给草稿编辑器只会得到
  * `REMOTE_FILE_NOT_TEXT`——那不是"文件坏了"，是"这个文件不该用编辑器打开"。
@@ -157,7 +157,7 @@ function RemoteTextFileEditor(props: { services: ProjectServices; path: string; 
 							</div>
 						}
 					>
-						<CodeMirrorEditor key={draft.rejectedEdits ?? 0} value={draft.content} lineSeparator={draft.savedContent.includes("\r\n") ? "\r\n" : "\n"} onChange={change} language={props.path.split(".").at(-1)} readOnly={remoteFileEditorReadOnly(canWrite, draft.phase)} />
+						<PierreCodeEditor key={draft.rejectedEdits ?? 0} value={draft.content} lineSeparator={draft.savedContent.includes("\r\n") ? "\r\n" : "\n"} onChange={change} language={props.path.split(".").at(-1)} readOnly={remoteFileEditorReadOnly(canWrite, draft.phase)} />
 					</Suspense>
 				</div>
 			) : null}

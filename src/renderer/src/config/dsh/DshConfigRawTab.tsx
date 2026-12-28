@@ -1,6 +1,6 @@
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { CodeMirrorEditor } from "../../components/app/CodeMirrorEditor";
+import { PierreCodeEditor } from "../../components/app/PierreCodeEditor";
 import { Button } from "../../components/ui-shadcn/button";
 import { ConfirmDialog } from "../../components/ui-shadcn/ConfirmDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui-shadcn/select";
@@ -143,7 +143,7 @@ export function DshConfigRawTab(props: { homeDir: string; sectionApi?: DshSectio
 						</div>
 					</div>
 				) : (
-					<CodeMirrorEditor
+					<PierreCodeEditor
 						value={content}
 						language="yaml"
 						height="100%"

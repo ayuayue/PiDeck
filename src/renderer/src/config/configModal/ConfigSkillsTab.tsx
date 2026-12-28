@@ -6,7 +6,7 @@ import type { PiSkillSummary, Project, ProjectResourceDiscoveryResult, ProjectRe
 import type { PiResourceOptions } from "../../../../shared/piConfig";
 import { Button } from "../../components/ui-shadcn/button";
 import { ConfirmDialog } from "../../components/ui-shadcn/ConfirmDialog";
-import { CodeMirrorEditor } from "../../components/app/CodeMirrorEditor";
+import { PierreCodeEditor } from "../../components/app/PierreCodeEditor";
 import { t } from "../../i18n";
 import { SkillsTab } from "../SkillsTab";
 import type { ResourceScope } from "../resourceScopeModel";
@@ -72,8 +72,8 @@ export function ConfigSkillsTab(props: ConfigSkillsTabProps) {
 									{t("common.loading")}
 								</div>
 							) : (
-								<div className="prompts-monaco-wrap">
-									<CodeMirrorEditor
+								<div className="h-full min-h-[300px] w-full overflow-hidden">
+									<PierreCodeEditor
 										value={editContent}
 										onChange={(value) => {
 											setEditContent(value);

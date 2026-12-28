@@ -63,11 +63,17 @@ export default function SheetPreview(props: { bytes: Uint8Array }) {
 	const colCount = active.rows.reduce((max, row) => Math.max(max, row.length), 0);
 
 	return (
-		<div className="flex h-full w-full flex-col overflow-hidden">
+		<div className="flex h-full w-full flex-col overflow-hidden bg-[var(--color-bg-panel)]">
 			{parsed.sheets.length > 1 && (
-				<div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 py-1">
+				<div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border-subtle px-2 py-1">
 					{parsed.sheets.map((sheet, index) => (
-						<button key={`${sheet.name}:${index}`} type="button" onClick={() => setActiveIndex(index)} className={`max-w-48 shrink-0 truncate rounded px-2 py-1 text-caption ${index === activeIndex ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`} title={sheet.name}>
+						<button
+							key={`${sheet.name}:${index}`}
+							type="button"
+							onClick={() => setActiveIndex(index)}
+							className={`max-w-48 shrink-0 truncate rounded px-2 py-1 text-caption ${index === activeIndex ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
+							title={sheet.name}
+						>
 							{sheet.name}
 						</button>
 					))}
@@ -82,9 +88,9 @@ export default function SheetPreview(props: { bytes: Uint8Array }) {
 						<tbody>
 							{active.rows.map((row, rowIndex) => (
 								<tr key={rowIndex} className="hover:bg-muted/40">
-									<th className="sticky left-0 z-10 border border-border bg-muted px-2 py-1 text-right font-normal text-muted-foreground">{rowIndex + 1}</th>
+									<th className="sticky left-0 z-10 select-none border border-border-subtle bg-muted px-2 py-1 text-right font-normal text-muted-foreground tabular-nums">{rowIndex + 1}</th>
 									{Array.from({ length: colCount }, (_, colIndex) => (
-										<td key={colIndex} className="max-w-[320px] truncate border border-border px-2 py-1 align-top whitespace-pre" title={row[colIndex] || undefined}>
+										<td key={colIndex} className="max-w-[320px] truncate border border-border-subtle px-2 py-1 align-top whitespace-pre" title={row[colIndex] || undefined}>
 											{row[colIndex] ?? ""}
 										</td>
 									))}
@@ -94,7 +100,7 @@ export default function SheetPreview(props: { bytes: Uint8Array }) {
 					</table>
 				</div>
 			)}
-			<div className="shrink-0 border-t border-border px-3 py-1 text-caption text-muted-foreground">
+			<div className="shrink-0 border-t border-border-subtle px-3 py-1 text-caption text-muted-foreground tabular-nums">
 				{truncated
 					? t("editor.sheetTruncated", {
 							rows: Math.min(active.totalRows, MAX_PREVIEW_ROWS),

@@ -9,7 +9,7 @@ import { Loader2, Check, FileEdit, FileText, Pencil, ShoppingBag, Trash2, X } fr
 import type { PiPromptTemplateListResult, PiPromptTemplateSummary, ProjectResourceOverrides } from "../../../shared/types";
 import { t } from "../i18n";
 import { isComposingImeEvent } from "../utils/imeKeyboard";
-import { CodeMirrorEditor } from "../components/app/CodeMirrorEditor";
+import { PierreCodeEditor } from "../components/app/PierreCodeEditor";
 import { PromptStoreTab } from "./PromptStoreTab";
 import { ContentTabs } from "./ContentTabs";
 import { Input } from "../components/ui-shadcn/input";
@@ -431,8 +431,8 @@ export function PromptsTab(props: {
 										{t("common.loading")}
 									</div>
 								) : (
-									<div className="prompts-monaco-wrap">
-										<CodeMirrorEditor value={props.editContent} onChange={props.onChangeEditContent} />
+									<div className="h-full min-h-[300px] w-full overflow-hidden">
+										<PierreCodeEditor value={props.editContent} onChange={props.onChangeEditContent} />
 									</div>
 								)}
 							</div>

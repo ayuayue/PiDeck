@@ -40,7 +40,7 @@ test("文件阅读面的重新加载读回磁盘最新内容", async ({ window }
 	await expect(fileRow).toBeVisible({ timeout: 15_000 });
 	await fileRow.click();
 
-	const editor = window.locator(".file-diff-body .cm-content").first();
+	const editor = window.locator(".file-diff-body .pierre-editor-host").first();
 	await expect(editor).toContainText("DISK_CONTENT_V1", { timeout: 15_000 });
 
 	// 模拟 AI / 外部编辑器改写磁盘：面板此时仍是旧快照

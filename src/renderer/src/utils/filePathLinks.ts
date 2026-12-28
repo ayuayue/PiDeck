@@ -454,3 +454,13 @@ export function resolveFileLinkPath(path: string, basePath?: string, projectRoot
 	}
 	return resolved;
 }
+
+/** 文件查看器头部淡色父目录面包屑：统一 `/` 分隔，最多保留末 2 级父目录，无父目录或仅盘符时返回 null。 */
+export function formatViewerParentBreadcrumb(filePath: string): string | null {
+	const parts = filePath.replace(/\\/g, "/").split("/").filter(Boolean);
+	if (parts.length <= 1) return null;
+	parts.pop();
+	const tail = parts.slice(-2);
+	if (tail.length === 1 && /^[A-Za-z]:$/.test(tail[0])) return null;
+	return tail.join("/");
+}

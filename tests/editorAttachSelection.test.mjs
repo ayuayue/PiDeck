@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 test("App: attach refs read the authoritative Session draft atom (no stale previous)", () => {
 	// setPromptForAgent（previous 权威源）已迁入 useSessionPromptDispatch。
@@ -22,18 +23,118 @@ test("App: listens to composer-attach-refs and appends refs with spacer", () => 
 	assert.match(app, /endsWith\(" "\) \|\| current\.length === 0 \? "" : " "}/);
 });
 
-test("CodeMirrorEditor: right-click with selection opens attach menu with line range", () => {
-	const editor = readFileSync("src/renderer/src/components/app/CodeMirrorEditor.tsx", "utf8");
-	// 选区右键：无选区不接管（保留浏览器菜单），有选区时算起止行号
+test("PierreCodeEditor & CodeDiffView: support selection attach, side-chat and right-click menu", () => {
+	// 运行时校验 createSelectionActionElement 的 DOM 契约与点击回调
+	function createMockEl(tag) {
+		const attrs = new Map();
+		const listeners = new Map();
+		const children = [];
+		return {
+			tagName: tag.toUpperCase(),
+			textContent: "",
+			style: { cssText: "" },
+			children,
+			setAttribute: (k, v) => attrs.set(k, v),
+			getAttribute: (k) => attrs.get(k) ?? null,
+			appendChild: (child) => children.push(child),
+			addEventListener: (type, fn) => listeners.set(type, fn),
+			click: () => listeners.get("click")?.({ stopPropagation() {} }),
+		};
+	}
+	const mockDocument = {
+		createElement: (tag) => createMockEl(tag),
+		createElementNS: (_ns, tag) => createMockEl(tag),
+	};
+	const { createSelectionActionElement } = loadTsCommonJs("src/renderer/src/utils/pierreDiffsSetup.ts", {
+		globals: { document: mockDocument },
+		stubs: {
+			react: { useEffect: () => {}, useState: (init) => [typeof init === "function" ? init() : init, () => {}] },
+			"@pierre/diffs/worker/worker.js?worker": function MockWorker() {},
+		},
+	});
+	const events = [];
+	const wrap = createSelectionActionElement({
+		startLine: 5,
+		endLine: 11,
+		attachLabel: "引用",
+		sideChatLabel: "侧边提问",
+		onAttach: () => events.push("attach"),
+		onSideChat: () => events.push("side-chat"),
+	});
+	assert.equal(wrap.getAttribute("data-editor-selection-toolbar"), "true");
+	const buttons = wrap.children.filter((c) => c.tagName === "BUTTON");
+	assert.equal(buttons.length, 2);
+	assert.equal(buttons[0].getAttribute("data-editor-action"), "attach");
+	assert.equal(buttons[1].getAttribute("data-editor-action"), "side-chat");
+	buttons[0].click();
+	buttons[1].click();
+	assert.deepEqual(events, ["attach", "side-chat"]);
+
+	// 运行时校验 extractShadowSelectionLineRange（正向/反向/折叠选区/分栏右侧列锚点）
+	const makeLineEl = (line, left = 10) => ({
+		nodeType: 1,
+		getAttribute: (name) => (name === "data-line" ? String(line) : null),
+		hasAttribute: (name) => name === "data-line",
+		closest: (sel) => (sel === "[data-line]" ? makeLineEl(line, left) : null),
+		getBoundingClientRect: () => ({ left, top: line * 22, width: 200, height: 22 }),
+	});
+	const makeTextInLine = (line, left = 10) => ({ nodeType: 3, parentNode: makeLineEl(line, left) });
+	let currentRange = null;
+	const docForRange = {
+		getSelection: () => ({
+			getComposedRanges: () => (currentRange ? [currentRange] : []),
+		}),
+	};
+	const { extractShadowSelectionLineRange } = loadTsCommonJs("src/renderer/src/components/app/EditorSelectionPill.tsx", {
+		globals: { document: docForRange, window: { innerWidth: 1200, innerHeight: 800 } },
+		stubs: {
+			react: { useCallback: (fn) => fn, useEffect: () => {}, useState: (init) => [init, () => {}] },
+			"react-dom": { createPortal: (node) => node },
+			"lucide-react": { MessageSquarePlus: () => null, Quote: () => null },
+			"../../utils/pierreDiffsSetup": { formatLineRangeBadge: (s, e) => (s === e ? `L${s}` : `L${s}–${e}`) },
+			"../session/timeline/selectionToolbarPolicy": { computeToolbarPosition: () => ({ top: 0, left: 0 }) },
+			"../../i18n": { t: (key) => key },
+		},
+	});
+	const shadowRoot = {
+		querySelector: (sel) => {
+			const m = sel.match(/\[data-line="(\d+)"\]/);
+			return m ? makeLineEl(Number(m[1]), 10) : null;
+		},
+	};
+	const host = {
+		querySelector: (sel) => (sel === "diffs-container" ? { shadowRoot } : null),
+		getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }),
+	};
+	currentRange = { collapsed: true, startContainer: makeTextInLine(5), endContainer: makeTextInLine(5) };
+	assert.equal(extractShadowSelectionLineRange(host), null);
+	currentRange = { collapsed: false, startContainer: makeTextInLine(4), endContainer: makeTextInLine(9) };
+	const forward = extractShadowSelectionLineRange(host);
+	assert.equal(forward.startLine, 4);
+	assert.equal(forward.endLine, 9);
+	currentRange = { collapsed: false, startContainer: makeTextInLine(11), endContainer: makeTextInLine(5) };
+	const backward = extractShadowSelectionLineRange(host);
+	assert.equal(backward.startLine, 5);
+	assert.equal(backward.endLine, 11);
+	// 分栏右侧列（left=520）划选应锚定到右侧列自身，而不是左侧列（left=10）
+	currentRange = { collapsed: false, startContainer: makeTextInLine(5, 520), endContainer: makeTextInLine(9, 520) };
+	const rightSide = extractShadowSelectionLineRange(host);
+	assert.equal(rightSide.rect.left, 520);
+	currentRange = { collapsed: false, startContainer: makeTextInLine(12, 520), endContainer: makeTextInLine(8, 520) };
+	const rightSideBackward = extractShadowSelectionLineRange(host);
+	assert.equal(rightSideBackward.rect.left, 520);
+
+	const editor = readFileSync("src/renderer/src/components/app/PierreCodeEditor.tsx", "utf8");
+	const diff = readFileSync("src/renderer/src/components/app/CodeDiffView.tsx", "utf8");
 	assert.match(editor, /onAttachSelection\?: \(startLine: number, endLine: number\) => void/);
-	assert.match(editor, /handleContextMenu/);
-	assert.match(editor, /main\.from === main\.to/);
-	assert.match(editor, /doc\.lineAt\(main\.from\)\.number/);
-	assert.match(editor, /doc\.lineAt\(main\.to\)\.number/);
-	// Radix DropdownMenu 虚拟锚点（与 FileContextMenu 同模式）
-	assert.match(editor, /DropdownMenuTrigger/);
-	assert.match(editor, /editor\.attachSelectionRange/);
-	assert.match(editor, /onAttachSelectionRef\.current\?\.\(menu\.startLine, menu\.endLine\)/);
+	assert.match(editor, /onAskSelectionInSideChat\?: \(startLine: number, endLine: number\) => void/);
+	assert.match(editor, /enabledSelectionAction:/);
+	assert.match(editor, /enableLineSelection:\s*readOnly/);
+	assert.doesNotMatch(editor, /enableGutterUtility/);
+	assert.match(editor, /useShadowTextSelectionPill/);
+	assert.match(diff, /useShadowTextSelectionPill/);
+	assert.match(diff, /enableLineSelection:\s*hasSelectionActions/);
+	assert.doesNotMatch(diff, /enableGutterUtility/);
 });
 
 test("FileDiffViewer: attach selection dispatches @path:start-end ref event", () => {

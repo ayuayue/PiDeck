@@ -116,7 +116,7 @@ test("file viewer header repeats the current filename beside the actions", () =>
 	// Tab 栏仍负责切换，但蓝色操作区也要给当前文件一个稳定的标题锚点。
 	assert.match(header, /\{fileName\}/);
 	assert.doesNotMatch(header, /FileTypeIcon|fileIcon|dangerouslySetInnerHTML/);
-	assert.doesNotMatch(header, /props\.chromeTabsExternal \|\| showInlineTabs \?/);
+	assert.doesNotMatch(header, /showInlineTabs|onBack/);
 });
 
 test("file tabs use preview/permanent strategy owned by useFileEditor", () => {
@@ -129,22 +129,21 @@ test("file tabs use preview/permanent strategy owned by useFileEditor", () => {
 	assert.match(viewBlock, /dismissGitDiffOnly/);
 	assert.doesNotMatch(viewBlock, /dismissWorkbenchContent/);
 
-	// 文件 Tab 并入 SessionTabsBar，内容区不再渲染第二套 Tab 栏
+	// 文件 Tab 并入 SessionTabsBar，内容区不再渲染第二套 Tab 栏或遗留 modal/drawer 分支
 	const tabsBar = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
 	assert.match(tabsBar, /editorTabs\?:/);
 	assert.match(tabsBar, /EditorWorkbenchTab/);
-	assert.match(content, /chromeTabsExternal/);
 	assert.match(app, /editorTabs=\{simpleMode \? \[\] : workbench\.editorTabs\}/);
 	assert.match(app, /<WorkbenchFileTabs tabs=\{workbench\.editorTabs\}/);
 
 	const viewer = readFileSync("src/renderer/src/components/app/FileDiffViewer.tsx", "utf8");
+	assert.doesNotMatch(viewer, /file-diff-tab-bar|file-diff-modal|chromeTabsExternal|onPromotePreviewTab/);
+	assert.doesNotMatch(content, /chromeTabsExternal/);
 	// 编辑/退出编辑按钮已移除（diff 只读、view 源码即编辑），不存在退出编辑与关闭叉撞车问题
 	assert.doesNotMatch(viewer, /PencilOff/);
 	assert.doesNotMatch(viewer, /Edit3/);
 	assert.doesNotMatch(viewer, /title=\{t\("app.exitEdit"\)\}/);
-	// 关闭按钮始终渲染：即使 Tab 上收总栏（chromeTabsExternal），右上角也要有
-	// 明确的关闭入口（需求：DIFF/文件预览右上角关闭按钮）。
-	assert.doesNotMatch(viewer, /!props\.chromeTabsExternal && \(/);
+	// 关闭按钮始终渲染：右上角保留明确的关闭入口
 	assert.match(viewer, /onClick=\{handleClose\}/);
 	assert.match(viewer, /aria-label=\{t\("common.close"\)\}/);
 

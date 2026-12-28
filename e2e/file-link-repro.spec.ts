@@ -99,12 +99,13 @@ test("A: live session relative-path links open non-empty content", async ({ wind
 	await window.keyboard.press("Enter");
 	await expect(timeline).toContainText("渲染元素巡检", { timeout: 15_000 });
 
-	// .ts 相对路径链接 → CodeMirror 显示真实内容
+	// .ts 相对路径链接 → @pierre/diffs 显示真实内容
 	const tsLink = timeline.locator('a[href^="file://"]', { hasText: "src/main/index.ts" }).first();
 	await expect(tsLink).toBeVisible({ timeout: 15_000 });
 	await tsLink.click();
 	await expect(window.locator(".workbench-stage-split").first()).toBeVisible({ timeout: 15_000 });
-	await expect(window.locator(".cm-content").first()).toContainText("link-repro marker-a", { timeout: 10_000 });
+	await expect(window.locator(".pierre-editor-host diffs-container").first()).toBeVisible({ timeout: 10_000 });
+	await expect(window.locator(".pierre-editor-host")).toContainText("link-repro marker-a", { timeout: 10_000 });
 
 	// .md 相对路径链接 → markdown 预览显示真实内容（分裂查看器内）
 	const stage = window.locator(".workbench-stage-split").first();
@@ -189,12 +190,12 @@ test("B/C: history session absolute-path links show content; dead link downgrade
 	await nakedLink.click();
 	await expect(stage).toContainText("link-repro marker-b", { timeout: 10_000 });
 
-	// 行号链接：打开文件后应滚动定位到第 25 行（光标所在行 = .cm-activeLine）
+	// 行号链接：打开文件后应滚动定位到第 25 行（光标/选中所在行 = [data-editor-active-line] 或 [data-selected-line]）
 	const jumpLink = timeline.getByRole("link", { name: "jump.ts", exact: true }).first();
 	await expect(jumpLink).toBeVisible({ timeout: 15_000 });
 	await jumpLink.click();
 	await expect(stage).toContainText("line 25", { timeout: 10_000 });
-	const activeLine = window.locator(".cm-activeLine").first();
+	const activeLine = window.locator("[data-line][data-editor-active-line], [data-line][data-selected-line]").first();
 	await expect(activeLine).toBeVisible({ timeout: 10_000 });
 	await expect(activeLine).toContainText("// line 25", { timeout: 10_000 });
 

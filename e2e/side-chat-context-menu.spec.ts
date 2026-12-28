@@ -306,20 +306,21 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await expect(demoRow).toBeVisible({ timeout: 15_000 });
 	await demoRow.click();
 
-	const cmContent = window.locator(".file-diff-body .cm-content").first();
-	await expect(cmContent).toBeVisible({ timeout: 15_000 });
-	// 窄分栏下代码行会软折行，按逻辑 .cm-line 元素起止拖选确保稳定命中第 2-4 行（也更贴近真实划选）。
-	const cmLines = cmContent.locator(".cm-line");
-	await expect(cmLines.nth(3)).toBeVisible({ timeout: 10_000 });
-	const line2Box = await cmLines.nth(1).boundingBox();
-	const line4Box = await cmLines.nth(3).boundingBox();
-	if (!line2Box || !line4Box) throw new Error("demo.ts .cm-line boundingBox unavailable");
+	const editorHost = window.locator(".file-diff-body .pierre-editor-host").first();
+	await expect(editorHost).toBeVisible({ timeout: 15_000 });
+	// 按逻辑 [data-line] 元素起止拖选确保稳定命中第 2-4 行（也更贴近真实划选）。
+	const codeLines = editorHost.locator("[data-line]");
+	await expect(codeLines.nth(3)).toBeVisible({ timeout: 10_000 });
+	const line2Box = await codeLines.nth(1).boundingBox();
+	const line4Box = await codeLines.nth(3).boundingBox();
+	if (!line2Box || !line4Box) throw new Error("demo.ts [data-line] boundingBox unavailable");
 	await dragSelect(window, { x: line2Box.x + 2, y: line2Box.y + 6 }, { x: line4Box.x + Math.max(20, line4Box.width - 4), y: line4Box.y + line4Box.height - 6 });
 
 	const editorToolbar = window.locator('[data-editor-selection-toolbar="true"]');
 	await expect(editorToolbar).toBeVisible({ timeout: 5_000 });
 	const editorSideBtn = editorToolbar.locator('[data-editor-action="side-chat"]');
-	await expect(editorSideBtn).toContainText("侧边提问（第 2-4 行）");
+	await expect(editorToolbar).toContainText("L2–4");
+	await expect(editorSideBtn).toContainText("侧边提问");
 	await pause(window, 700);
 	await snap(window, "5-editor-selection-pill");
 

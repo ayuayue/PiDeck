@@ -151,26 +151,8 @@
   --color-accent: #18181b;
   --color-accent-strong: #09090b;
   --color-accent-soft: #e5e7eb;
-  /* 代码编辑器选区：accent-soft 是「弱表面」近白灰，叠在近白面板上几乎看不出选中范围，
-     用户反馈「选中了但看不清哪些是选中的文本」。选区必须自带对比度，且与 accent
-     （近黑）解耦——换 accent 皮肤不能把选区一起冲淡，取 VS Code 浅色主题的选区蓝。
-     同词高亮用同色系更淡一档，避免和真实选区抢注意力。 */
-  --color-editor-selection: #add6ff;
-  --color-editor-selection-match: color-mix(in srgb, var(--color-editor-selection) 45%, transparent);
   --color-brand-green: #4b5563;
   --color-brand-blue: #6b7280;
-  /* 代码编辑器语法高亮（CodeMirror 6）：明暗各一套 GitHub 配色，
-     供 codemirrorSetup.ts 的 HighlightStyle 引用，随 data-theme 切换。 */
-  --code-keyword: #cf222e;
-  --code-string: #0a3069;
-  --code-comment: #6e7781;
-  --code-number: #0550ae;
-  --code-variable: #953800;
-  --code-type: #116329;
-  --code-function: #8250df;
-  --code-operator: #0550ae;
-  --code-property: #116329;
-  --code-constant: #0550ae;
   --color-brand-purple: #9ca3af;
   --color-brand-amber: #6b7280;
   --color-brand-rose: #4b5563;
@@ -634,27 +616,12 @@
      视觉等值换算（panel #1a1a1a 上）：0.05→#262626 / 0.09→#2f2f2f / 0.14→#383838。 */
   --color-border-subtle: rgba(255, 255, 255, 0.05);
   --color-border-default: rgba(255, 255, 255, 0.09);
-  /* 暗色语法高亮（GitHub dark 系） */
-  --code-keyword: #ff7b72;
-  --code-string: #a5d6ff;
-  --code-comment: #8b949e;
-  --code-number: #79c0ff;
-  --code-variable: #ffa657;
-  --code-type: #7ee787;
-  --code-function: #d2a8ff;
-  --code-operator: #79c0ff;
-  --code-property: #7ee787;
-  --code-constant: #79c0ff;
   --color-border-strong: rgba(255, 255, 255, 0.14);
   /* 暗色 neutral accent = shadcn zinc 暗色 primary（近白 zinc-50）：主按钮暗色下呈白底黑字，
      与浅色主题互为反色；strong 为 hover/聚焦环的稍暗一档。 */
   --color-accent: #fafafa;
   --color-accent-strong: #e4e4e7;
   --color-accent-soft: #2a2a2a;
-  /* 暗色选区同理：accent-soft(#2a2a2a) 在面板 #1a1a1a 上只有一档灰差，选中范围读不出来。
-     取 VS Code 暗色主题的选区蓝，同词高亮同色系更淡一档。 */
-  --color-editor-selection: #264f78;
-  --color-editor-selection-match: color-mix(in srgb, var(--color-editor-selection) 55%, transparent);
   /* 危险色暗色提亮：#b42318 深红在暗底上发闷，destructive 按钮/错误态改用亮红；
      soft 同步换成深红底（直接沿用浅色 #fdecea 会在暗色界面出现粉底徽章）。 */
   /* 危险色暗色提亮：red-400 档——danger-soft 徽章底、sea-blue/graphite 等皮肤较亮面板上

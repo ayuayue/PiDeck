@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 test("FileDiffViewer: view mode is editable, diff mode is read-only render", () => {
 	const viewer = readFileSync("src/renderer/src/components/app/FileDiffViewer.tsx", "utf8");
 	// view 模式：有 saveContent 时可编辑（源码即编辑），无独立编辑按钮；
 	// 项目外文件（allowSave=false → saveContent 缺失）必须真的只读，不能“能打字但永不保存”。
-	assert.match(viewer, /<CodeMirrorEditor/);
+	assert.match(viewer, /<PierreCodeEditor/);
 	assert.match(viewer, /const readOnlyView = !isDiffMode && !props\.saveContent/);
 	assert.match(viewer, /readOnly=\{readOnlyView\}/);
 	assert.doesNotMatch(viewer, /readOnly=\{false\}/);
@@ -73,7 +74,7 @@ test("FileDiffViewer: debounced auto-save with Ctrl+S immediate save", () => {
 test("FileDiffViewer: auto-save reads the latest edit and never reapplies a stale snapshot", () => {
 	const viewer = readFileSync("src/renderer/src/components/app/FileDiffViewer.tsx", "utf8");
 	// 编辑器回调与 debounce timer 之间不能捕获旧 render 的 content，否则停顿 500ms
-	// 后会把最后一个字符回滚，CodeMirror 随后将光标带回文档开头。
+	// 后会把最后一个字符回滚，编辑器随后将光标带回文档开头。
 	assert.match(viewer, /const contentRef = useRef\(content\)/);
 	assert.match(viewer, /contentRef\.current = result;\n\s*lineSeparatorRef\.current = [^\n]+;\n\s*setContent\(result\)/);
 	assert.match(viewer, /const latest = contentRef\.current;/);
@@ -84,14 +85,26 @@ test("FileDiffViewer: auto-save reads the latest edit and never reapplies a stal
 	assert.doesNotMatch(viewer, /setContent\(latest\)/);
 });
 
-test("editors bind Ctrl+/ comment toggle and JSON lint", () => {
-	const editor = readFileSync("src/renderer/src/components/app/CodeMirrorEditor.tsx", "utf8");
-	// Ctrl+/ 注释/取消注释（@codemirror/commands 的 toggleComment）
-	assert.match(editor, /import \{[^}]*toggleComment/);
-	assert.match(editor, /Mod-\//);
-	// JSON 语法错误即时提示（lintGutter + jsonParseLinter，仅 json/jsonc）
-	assert.match(editor, /lintGutter\(\), linter\(jsonParseLinter\(\)\)/);
-	assert.match(editor, /resolvedLanguage\.language\.name === "json"/);
+test("editors enable native @pierre/diffs editing, line jump, and JSON markers", () => {
+	const { computeJsonMarkers, resolvePierreLanguage, isStrictJsonLanguage } = loadTsCommonJs("src/renderer/src/utils/pierreDiffsSetup.ts", {
+		stubs: {
+			react: { useEffect: () => {}, useState: (init) => [typeof init === "function" ? init() : init, () => {}] },
+			"@pierre/diffs/worker/worker.js?worker": function MockWorker() {},
+		},
+	});
+	assert.equal(resolvePierreLanguage("ts").lang, "typescript");
+	assert.equal(isStrictJsonLanguage("json"), true);
+	assert.equal(computeJsonMarkers('{"ok":true}').length, 0);
+	assert.equal(computeJsonMarkers('{"bad": }').length, 1);
+
+	const editor = readFileSync("src/renderer/src/components/app/PierreCodeEditor.tsx", "utf8");
+	assert.match(editor, /from "@pierre\/diffs\/edit"/);
+	assert.match(editor, /matchBrackets:\s*true/);
+	assert.match(editor, /autoSurround:\s*"default"/);
+	assert.match(editor, /searchPanel:\s*"editor"/);
+	assert.match(editor, /setMarkers\(/);
+	assert.match(editor, /initialLine/);
+	assert.match(editor, /setSelections\(/);
 });
 
 test("FileDiffViewer: markdown preview reuses .markdown-body + markdown-preview-chrome, no parallel legacy classes", () => {

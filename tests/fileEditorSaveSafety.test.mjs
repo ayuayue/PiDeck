@@ -2,11 +2,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import test from "node:test";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const cmView = require("@codemirror/view");
-const { Transaction } = require("@codemirror/state");
-const { undo, undoDepth } = require("@codemirror/commands");
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 
@@ -16,46 +11,67 @@ const CRLF_DEFAULT = "<template>one</template>\r\n<template>two</template>\r\n";
 const sha256Revision = (text) => "sha256:" + createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
 const digestStub = { subtle: { digest: async (_algorithm, bytes) => createHash("sha256").update(Buffer.from(bytes)).digest() } };
 
-/** 执行真实编辑器的 effects/listener，以真实 CM state 处理文本，不依赖浏览器布局。 */
+/** 执行真实 PierreCodeEditor 的 effects/file sync/CRLF 规整/查找桥，不依赖浏览器布局。 */
 function editorHarness(initialProps, find) {
 	const host = quickMessageHookHost();
-	const views = [];
-	class EditorView {
-		static updateListener = cmView.EditorView.updateListener;
-		static scrollIntoView = cmView.EditorView.scrollIntoView;
-		// 远端起默认开启 wordWrap：Compartment 里会读这个静态扩展，缺了会让 EditorState.create 直接崩。
-		static lineWrapping = cmView.EditorView.lineWrapping;
-		constructor({ state }) {
-			this.state = state;
-			this.dom = find?.editor ?? { addEventListener() {}, removeEventListener() {} };
-			views.push(this);
-		}
-		dispatch(spec) {
-			const transaction = spec instanceof Transaction ? spec : this.state.update(spec);
-			this.state = transaction.state;
-			for (const listener of this.state.facet(EditorView.updateListener)) {
-				listener({ state: this.state, transactions: [transaction], docChanged: transaction.docChanged });
-			}
-		}
-		focus() {}
-		destroy() {}
-	}
-	const { CodeMirrorEditor } = loadTsCommonJs("src/renderer/src/components/app/CodeMirrorEditor.tsx", {
+	let lastFileProps = null;
+	const { PierreCodeEditor } = loadTsCommonJs("src/renderer/src/components/app/PierreCodeEditor.tsx", {
 		globals: {
-			navigator: { userAgent: "node-test" },
-			document: { addEventListener: () => {}, removeEventListener: () => {} },
+			navigator: { userAgent: "node-test", platform: "win32" },
+			document: { addEventListener: () => {}, removeEventListener: () => {}, body: {} },
 			window: {
+				innerWidth: 1200,
+				innerHeight: 800,
 				location: { search: "", protocol: "file:" },
 				localStorage: { getItem: () => null, setItem: () => {} },
 				addEventListener: () => {},
 				removeEventListener: () => {},
 			},
+			requestAnimationFrame: (cb) => {
+				cb();
+				return 0;
+			},
+			cancelAnimationFrame: () => {},
+			KeyboardEvent: class MockKeyboardEvent {
+				constructor(type, init) {
+					this.type = type;
+					Object.assign(this, init);
+				}
+			},
 		},
 		stubs: {
 			react: { ...host.react, memo: (component) => component },
-			"@codemirror/view": { ...cmView, EditorView },
-			...(find && { "../../utils/editorFindBridge": find.bridge, "@codemirror/search": find.search }),
-			"../../utils/codemirrorSetup": { baseEditorExtensions: () => [], resolveEditorLanguage: () => null, foldMarkerDOM: () => null },
+			"react-dom": { createPortal: (node) => node },
+			"lucide-react": { MessageSquarePlus: () => null, Quote: () => null },
+			"@pierre/diffs/react": {
+				EditProvider: ({ children }) => children,
+				Virtualizer: ({ children }) => children,
+				WorkerPoolContextProvider: ({ children }) => children,
+				File: (p) => {
+					lastFileProps = p;
+					return null;
+				},
+			},
+			"@pierre/diffs/edit": { Editor: class MockEditor {} },
+			"../../utils/pierreDiffsSetup": {
+				...loadTsCommonJs("src/renderer/src/utils/pierreDiffsSetup.ts", {
+					stubs: {
+						react: host.react,
+						"@pierre/diffs/worker/worker.js?worker": function MockWorker() {},
+					},
+				}),
+				buildPierreBaseCSS: () => "",
+				computeJsonMarkers: () => [],
+				createSelectionActionElement: () => ({}),
+				formatLineRangeBadge: (s, e) => (s === e ? `L${s}` : `L${s}–${e}`),
+				isStrictJsonLanguage: () => false,
+				PIERRE_HIGHLIGHTER_OPTIONS: { theme: { light: "one-light", dark: "one-dark-pro" } },
+				PIERRE_WORKER_POOL_OPTIONS: { poolSize: 1, workerFactory: () => ({}) },
+				resolvePierreLanguage: () => ({ name: "file.txt", lang: "text" }),
+				useDocumentTheme: () => "light",
+			},
+			...(find && { "../../utils/editorFindBridge": find.bridge }),
+			"../session/timeline/selectionToolbarPolicy": { computeToolbarPosition: () => ({ top: 0, left: 0 }) },
 			"../../i18n": { t: (key) => key },
 			"../ui-shadcn/dropdown-menu": {},
 		},
@@ -64,16 +80,27 @@ function editorHarness(initialProps, find) {
 	const render = (patch = {}) => {
 		props = { ...props, ...patch };
 		return host.render(() => {
-			const tree = CodeMirrorEditor(props);
-			tree.props.ref.current = {};
+			const tree = PierreCodeEditor(props);
+			if (tree?.props?.ref) {
+				tree.props.ref.current = find?.editor ?? { querySelector: () => null };
+			}
+			const walk = (node) => {
+				if (!node || typeof node !== "object") return;
+				if (typeof node.type === "function" && node.props?.file) node.type(node.props);
+				for (const child of [node.props?.children].flat(Infinity)) walk(child);
+			};
+			walk(tree);
 			return tree;
 		});
 	};
 	render();
 	return {
 		render,
-		get view() {
-			return views.at(-1);
+		get fileProps() {
+			return lastFileProps;
+		},
+		edit(text) {
+			lastFileProps?.editorOptions?.onChange?.({ file: { contents: text } });
 		},
 		unmount: host.unmount,
 	};
@@ -192,13 +219,21 @@ function viewerHarness(initialProps = {}, find) {
 function findWindow() {
 	const calls = [];
 	const root = { isConnected: true, checkVisibility: () => true, contains: (node) => node?.root === root };
-	const editor = { root, isConnected: true, checkVisibility: () => true, contains: (node) => node?.editor === editor, querySelector: () => ({ focus: () => calls.push("focus"), select: () => calls.push("select") }), addEventListener() {}, removeEventListener() {} };
+	const editable = { focus: () => calls.push("focus"), dispatchEvent: (event) => calls.push(`event:${event.type}:${event.key}`) };
+	const container = { shadowRoot: { querySelector: () => editable } };
+	const editor = {
+		root,
+		isConnected: true,
+		checkVisibility: () => true,
+		contains: (node) => node?.editor === editor,
+		querySelector: (sel) => (sel === "diffs-container" ? container : null),
+		dispatchEvent: (event) => calls.push(`event:${event.type}:${event.key}`),
+	};
 	const body = { closest: () => null };
 	const document = { body, activeElement: body };
 	const window = new EventTarget();
 	const bridge = loadTsCommonJs("src/renderer/src/utils/editorFindBridge.ts", { globals: { document, window } });
-	const search = { ...require("@codemirror/search"), openSearchPanel: () => calls.push("open") };
-	return { calls, root, editor, document, window, bridge, search };
+	return { calls, root, editor, document, window, bridge };
 }
 
 for (const ext of ["md", "html", "svg", "csv"]) {
@@ -220,22 +255,24 @@ for (const ext of ["md", "html", "svg", "csv"]) {
 		assert.equal(viewer.editor().props.readOnly, true);
 		const cm = editorHarness(viewer.editor().props, find);
 		t.after(cm.unmount);
-		assert.deepEqual(find.calls, ["open", "focus", "select"]);
-		cm.render({ language: "typescript" });
-		assert.equal(find.calls.length, 3, "重建不重放");
+		assert.deepEqual(find.calls, []);
+		viewer.render({ saveContent: async () => ({ version: "v2" }) });
+		assert.equal(viewer.editor().props.readOnly, false);
+		cm.render({ readOnly: false });
+		assert.deepEqual(find.calls, ["focus", "event:keydown:f"]);
 		assert.deepEqual(viewer.writes, []);
 	});
 }
 
 test("外部 value 同步不是用户编辑：CRLF 载入和重读不触发 onChange", () => {
 	const changes = [];
-	const editor = editorHarness({ value: "first\r\nsecond\r\n", onChange: (value) => changes.push(value) });
+	const editor = editorHarness({ value: "first\r\nsecond\r\n", lineSeparator: "\r\n", onChange: (value) => changes.push(value) });
 	try {
 		assert.deepEqual(changes, []);
 		editor.render({ value: "reloaded\r\nvalue\r\n" });
 		assert.deepEqual(changes, []);
-		editor.view.dispatch({ changes: { from: 0, insert: "edited " } });
-		assert.deepEqual(changes, ["edited reloaded\nvalue\n"]);
+		editor.edit("edited reloaded\nvalue\n");
+		assert.deepEqual(changes, ["edited reloaded\r\nvalue\r\n"]);
 	} finally {
 		editor.unmount();
 	}
@@ -248,11 +285,11 @@ test("只打开 CRLF 文件并等待防抖：零保存；真实编辑保留 CRLF
 		viewer.render();
 		await viewer.settle();
 		editor = editorHarness(viewer.editor().props);
-		assert.equal(editor.view.state.sliceDoc(), viewer.editor().props.value);
+		assert.equal(editor.fileProps.file.contents, viewer.editor().props.value);
 		await viewer.advance();
 		assert.equal(viewer.writes.length, 0);
 		assert.deepEqual(viewer.dirtyChanges, []);
-		editor.view.dispatch({ changes: { from: 0, insert: "edited " } });
+		editor.edit("edited <template>one</template>\n<template>two</template>\n");
 		viewer.render();
 		await viewer.advance();
 		assert.equal(viewer.writes.length, 1);
@@ -416,24 +453,24 @@ test("保存期间撤回到原内容：仍需等待旧写入并把原内容真�
 	}
 });
 
-test("CRLF 编辑成单行后自动保存：保留编辑器实例和撤销历史", async () => {
+test("CRLF 编辑成单行后自动保存：保留编辑器 editStateKey 与 File 引用不回环重置", async () => {
 	const viewer = viewerHarness({ readContent: async () => "first\r\nsecond\r\n" });
 	let editor;
 	try {
 		viewer.render();
 		await viewer.settle();
 		editor = editorHarness(viewer.editor().props);
-		const initialView = editor.view;
-		editor.view.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: "single line" } });
+		const initialEditStateKey = editor.fileProps.editStateKey;
+		const initialFile = editor.fileProps.file;
+		editor.edit("single line");
 		viewer.render();
 		editor.render(viewer.editor().props);
-		assert.equal(undoDepth(editor.view.state), 1);
+		assert.equal(editor.fileProps.file, initialFile, "内部编辑回流不得新建 FileContents 触发重置");
 		await viewer.advance();
 		editor.render(viewer.editor().props);
-		assert.equal(editor.view, initialView, "保存不得因换行推断变化而销毁编辑器");
-		assert.equal(undoDepth(editor.view.state), 1);
-		assert.equal(undo({ state: editor.view.state, dispatch: (transaction) => editor.view.dispatch(transaction) }), true);
-		assert.equal(editor.view.state.sliceDoc(), "first\r\nsecond\r\n");
+		assert.equal(editor.fileProps.editStateKey, initialEditStateKey, "保存不得更换 editStateKey 销毁编辑会话");
+		assert.equal(editor.fileProps.file, initialFile);
+		assert.equal(viewer.writes[0][1], "single line");
 	} finally {
 		editor?.unmount();
 		viewer.unmount();

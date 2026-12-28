@@ -38,7 +38,7 @@ fixture("simple layout: right file tabs, expand/restore, switch modes without re
 	const row = window.locator(".detail-drawer .file-node-row").filter({ hasText: "hello.ts" }).first();
 	await expect(row).toBeVisible();
 	await row.dblclick();
-	const editor = window.locator(".cm-content");
+	const editor = window.locator('.pierre-editor-host [contenteditable="true"]').first();
 	await expect(editor).toBeVisible();
 	await expect(window.locator(".simple-file-tabs").getByRole("tab", { name: "hello.ts" })).toBeVisible();
 	await expect(window.locator(".simple-session-header").getByRole("tab", { name: "hello.ts" })).toHaveCount(0);

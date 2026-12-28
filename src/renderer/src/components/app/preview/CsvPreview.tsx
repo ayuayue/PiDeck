@@ -59,13 +59,13 @@ export default function CsvPreview(props: { content: string; onChange?: (next: s
 	const colCount = grid.colCount;
 
 	return (
-		<div className="flex h-full w-full flex-col overflow-hidden">
+		<div className="flex h-full w-full flex-col overflow-hidden bg-[var(--color-bg-panel)]">
 			{/* scroll-ok: text —— 单个表格的二维滚动，行数由预览上限约束，没有可虚拟化的长列表。 */}
 			<div className="min-h-0 flex-1 overflow-auto">
 				<table className="border-collapse text-caption">
 					<thead>
 						<tr>
-							<th className="sticky left-0 top-0 z-20 w-10 border border-border bg-muted px-2 py-1 text-right font-normal text-muted-foreground">#</th>
+							<th className="sticky left-0 top-0 z-20 w-10 select-none border border-border bg-muted px-2 py-1 text-right font-normal text-muted-foreground tabular-nums">#</th>
 							{Array.from({ length: colCount }, (_, colIndex) => (
 								<th key={colIndex} className="sticky top-0 z-10 max-w-[320px] truncate border border-border bg-muted px-2 py-1 text-left font-medium text-foreground">
 									{cellBody({ row: -1, col: colIndex }, grid.header[colIndex] ?? "")}
@@ -76,9 +76,9 @@ export default function CsvPreview(props: { content: string; onChange?: (next: s
 					<tbody>
 						{grid.rows.map((row, rowIndex) => (
 							<tr key={rowIndex} className="hover:bg-muted/40">
-								<th className="sticky left-0 z-10 border border-border bg-muted px-2 py-1 text-right font-normal text-muted-foreground">{rowIndex + 1}</th>
+								<th className="sticky left-0 z-10 select-none border border-border-subtle bg-muted px-2 py-1 text-right font-normal text-muted-foreground tabular-nums">{rowIndex + 1}</th>
 								{Array.from({ length: colCount }, (_, colIndex) => (
-									<td key={colIndex} className="max-w-[320px] truncate border border-border px-2 py-1 align-top whitespace-pre">
+									<td key={colIndex} className="max-w-[320px] truncate border border-border-subtle px-2 py-1 align-top whitespace-pre">
 										{cellBody({ row: rowIndex, col: colIndex }, row[colIndex] ?? "")}
 									</td>
 								))}
@@ -87,7 +87,7 @@ export default function CsvPreview(props: { content: string; onChange?: (next: s
 					</tbody>
 				</table>
 			</div>
-			<div className="shrink-0 border-t border-border px-3 py-1 text-caption text-muted-foreground">
+			<div className="shrink-0 border-t border-border-subtle px-3 py-1 text-caption text-muted-foreground tabular-nums">
 				{grid.truncatedRows || grid.truncatedCols ? t("editor.csvTruncated", { rows: grid.rowCount, cols: Math.min(colCount, CSV_PREVIEW_MAX_COLS) }) : `${grid.rowCount} × ${colCount}`}
 				{editable && <span className="ml-2 text-muted-foreground/80">{t("editor.csvEditHint")}</span>}
 			</div>

@@ -105,7 +105,6 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 						onRequestEditable={tab.allowSave || !props.onAllowSaveTab ? undefined : () => props.onAllowSaveTab?.(tab.id)}
 						theme={props.theme}
 						maxFileSizeMB={props.maxFileSizeMB}
-						chromeTabsExternal
 					/>
 				</div>
 			))}
@@ -125,7 +124,6 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 						readContent={props.readContent}
 						theme={props.theme}
 						maxFileSizeMB={props.maxFileSizeMB}
-						chromeTabsExternal
 					/>
 				</div>
 			)}

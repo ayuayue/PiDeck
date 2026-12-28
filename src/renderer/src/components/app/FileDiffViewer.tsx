@@ -1,14 +1,14 @@
-import type { ProjectFileAccessScope, ProjectFileTarget } from "../../../../shared/types";
+import type { ProjectFileAccessScope, ProjectFileTarget, WorkspaceContentOpenMode } from "../../../../shared/types";
 import type { UseFileEditorOutput } from "../../hooks/useFileEditor";
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSetAtom, useStore } from "jotai";
 import { t } from "../../i18n";
-import { ArrowLeft, Maximize, Minimize2, RefreshCw, Rows2, SquareSplitHorizontal, X, Eye, FileCode, Loader2, TriangleAlert, WrapText, ExternalLink } from "lucide-react";
+import { Maximize, Minimize2, RefreshCw, Rows2, SquareSplitHorizontal, X, Eye, FileCode, Loader2, TriangleAlert, WrapText, ExternalLink } from "lucide-react";
 import { Button } from "../ui-shadcn/button";
 import { cn } from "../../lib/utils";
 import { MarkdownStream } from "../session/MarkdownStream";
 import { FileLinkBaseProvider, useFileLinkContext } from "../session/FileLinkBase";
-import { isAbsoluteFilePath, isFilePathInsideRoot, parentDirectoryOf, resolveFileLinkPath } from "../../utils/filePathLinks";
+import { formatViewerParentBreadcrumb, isAbsoluteFilePath, isFilePathInsideRoot, parentDirectoryOf, resolveFileLinkPath } from "../../utils/filePathLinks";
 import { resolveViewerFileActionTarget, type FileActionTarget } from "../../utils/chatFileActions";
 import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
 import { defaultUrlTransform } from "../session/MarkdownLinkCore";
@@ -19,15 +19,11 @@ import { registerFileFind } from "../../utils/editorFindBridge";
 import { BinaryFilePreview } from "./preview/BinaryFilePreview";
 import CsvPreview from "./preview/CsvPreview";
 import MediaPreview from "./preview/MediaPreview";
-// CodeMirrorEditor 静态链上挂着整个 CodeMirror 6 全家桶（view/state/commands/
-// autocomplete/search/lint/lang-json），经 WorkbenchContent 静态 import 进主 chunk，
-// App 启动即解析。与 CodeDiffView 同款懒加载：首次打开编辑器才拉 chunk。
 /** 预览面板自动换行的本机偏好键（值 "wrap" / "scroll"）。 */
 const FILE_WORD_WRAP_KEY = "pideck.filePreview.wordWrap";
 
-const CodeMirrorEditor = lazy(() => import("./CodeMirrorEditor").then((m) => ({ default: m.CodeMirrorEditor })));
-// CodeDiffView 静态链上挂着 @pierre/diffs + shiki（WASM 重库），懒加载后这些模块
-// 移出首屏初始 chunk（约 -500KB 解析量），仅在用户打开 diff 时才拉取。
+// PierreCodeEditor 与 CodeDiffView 统一复用 @pierre/diffs，按需懒加载避免进入首屏 chunk。
+const PierreCodeEditor = lazy(() => import("./PierreCodeEditor").then((m) => ({ default: m.PierreCodeEditor })));
 const CodeDiffView = lazy(() => import("./CodeDiffView").then((m) => ({ default: m.CodeDiffView })));
 import { formatFilePathRef } from "../session/composer/chips";
 import { showNotice } from "../../utils/notice";
@@ -56,23 +52,13 @@ export function FileDiffViewer(props: {
 	filePath: string;
 	fileTarget?: ProjectFileTarget;
 	mode?: ViewMode;
-	/** 展示模式：drawer=窄抽屉；split/maximize=中间栏宿主；modal=遗留全屏弹层 */
-	displayMode?: "modal" | "drawer" | "split" | "maximize";
-	/** 在分屏 / 占满中间栏之间切换（中间栏宿主）；遗留 drawer↔modal 也走此回调 */
+	/** 展示模式：中间栏宿主 split / maximize */
+	displayMode?: WorkspaceContentOpenMode;
+	/** 在分屏 / 占满中间栏之间切换 */
 	onToggleMode?: () => void;
-	/** 返回按钮回调（侧栏模式时提供，点击返回上一面板） */
-	onBack?: () => void;
 	onClose: () => void;
-	/** 多 tab 支持：全部 tab 列表（≥1 时顶栏始终展示，与 VS Code 一致） */
-	tabs?: { id: string; filePath: string; label?: string; preview?: boolean }[];
 	/** 当前活跃 tab ID */
 	activeTabId?: string | null;
-	/** 切换到指定 tab */
-	onSelectTab?: (id: string) => void;
-	/** 关闭指定 tab */
-	onCloseTab?: (id: string) => void;
-	/** 双击预览 Tab → 常驻 */
-	onPromotePreviewTab?: (id: string) => void;
 	readContent: UseFileEditorOutput["readEditorFileContent"];
 	/** 项目文件读取授权；存在时 read/stat/base64 都由主进程限制到该项目根。 */
 	fileAccessScope?: ProjectFileAccessScope;
@@ -96,11 +82,6 @@ export function FileDiffViewer(props: {
 	maxFileSizeMB?: number;
 	/** 打开文件后滚动定位的目标行（1 起，来自 `path:line` 链接位置标记）。 */
 	initialLine?: number;
-	/**
-	 * Tab 已上收到 SessionTabsBar 时为 true：不再渲染内容区内嵌 Tab 栏/重复文件名，
-	 * 只保留右侧动作钮（预览/分屏/关闭）。
-	 */
-	chromeTabsExternal?: boolean;
 }) {
 	const maxFileSize = (props.maxFileSizeMB ?? 5) * 1024 * 1024;
 	const updateInstallPreflightId = useId();
@@ -111,7 +92,7 @@ export function FileDiffViewer(props: {
 	const [original, setOriginal] = useState("");
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [sideBySide, setSideBySide] = useState(props.displayMode !== "drawer");
+	const [sideBySide, setSideBySide] = useState(true);
 	// issue #535：Markdown 预览里的相对图片/相对链接要以**被预览文件所在目录**为基准。
 	// 不覆写就是 App 层兜底的「会话 cwd / 项目根」——跨目录读文档时相对图全部 404。
 	// 安全等级不动：文件在项目内且基准也在项目内时仍然带上 projectRoot，越出项目就不再
@@ -182,6 +163,7 @@ export function FileDiffViewer(props: {
 	// 只读查看：项目外文件经安全门打开时没有 saveContent（allowSave=false），编辑器只展示不可输入。
 	const readOnlyView = !isDiffMode && !props.saveContent;
 	const fileName = props.filePath.split(/[/\\]/).pop() ?? props.filePath;
+	const parentBreadcrumb = formatViewerParentBreadcrumb(props.fileTarget?.relativePath ?? props.filePath);
 	const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
 	const isMarkdown = ext === "md" || ext === "mdx";
 	const isHtml = ext === "html" || ext === "htm";
@@ -536,69 +518,24 @@ export function FileDiffViewer(props: {
 
 	const language = ext;
 
-	const displayMode = props.displayMode ?? "drawer";
-	const isWorkbenchPane = displayMode === "split" || displayMode === "maximize";
-	const showInlineTabs = !props.chromeTabsExternal && Boolean(props.tabs && props.tabs.length > 0);
+	const displayMode = props.displayMode ?? "split";
 	const editorLoading = (
-		<div style={{ height: "100%", display: "grid", placeItems: "center" }} className="flex items-center justify-center gap-2 text-caption text-foreground/50">
-			<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
-			{t("common.loading")}
+		<div className="file-diff-loading">
+			<span className="inline-flex items-center gap-2">
+				<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
+				{t("common.loading")}
+			</span>
 		</div>
 	);
 	const headerContent = (
 		<>
-			{showInlineTabs && props.tabs && (
-				<div className="file-diff-tab-bar" role="tablist">
-					{props.tabs.map((tab) => {
-						const tabLabel = tab.label ?? tab.filePath.split(/[/\\]/).pop() ?? tab.filePath;
-						const showDirty = tab.id === props.activeTabId && dirty ? t("editor.unsavedMarker") : "";
-						return (
-							<div
-								key={tab.id}
-								role="tab"
-								aria-selected={tab.id === props.activeTabId}
-								className={cn("file-diff-tab", tab.id === props.activeTabId && "active", tab.preview && "italic text-muted-foreground")}
-								onClick={() => props.onSelectTab?.(tab.id)}
-								onDoubleClick={() => props.onPromotePreviewTab?.(tab.id)}
-								onKeyDown={(e) => {
-									if (e.key === "Enter" || e.key === " ") {
-										e.preventDefault();
-										props.onSelectTab?.(tab.id);
-									}
-								}}
-								title={tab.label ?? tab.filePath}
-								tabIndex={0}
-							>
-								<span>
-									{tabLabel}
-									{showDirty}
-								</span>
-								<button
-									type="button"
-									className="file-diff-tab-close"
-									onClick={(e) => {
-										e.stopPropagation();
-										props.onCloseTab?.(tab.id);
-									}}
-									aria-label={t("common.close")}
-								>
-									<X size={11} />
-								</button>
-							</div>
-						);
-					})}
-				</div>
-			)}
 			<div className="file-diff-header">
-				{props.onBack && displayMode === "drawer" && (
-					<Button variant="ghost" size="icon-sm" onClick={props.onBack} title={t("common.back")} aria-label={t("common.back")}>
-						<ArrowLeft size={18} />
-					</Button>
-				)}
-				{/* Tab 栏负责切换；操作区同时显示当前文件名，避免用户只看到一排无语义的动作钮。 */}
-				<span className="file-diff-title min-w-0 flex-1 truncate" title={props.filePath}>
-					{fileName}
-					{dirty && t("editor.unsavedMarker")}
+				<span className="file-diff-title min-w-0 flex-1 truncate gap-0" title={props.filePath}>
+					{parentBreadcrumb && <span className="min-w-0 truncate font-normal text-text-tertiary">{parentBreadcrumb}/</span>}
+					<span className="shrink-0">
+						{fileName}
+						{dirty && t("editor.unsavedMarker")}
+					</span>
 				</span>
 				{/* 只读查看（项目外文件确认后打开）必须显式标出来：编辑器可选中/复制但不可输入，
 				    否则用户会在这里打了半天字才发现既没有自动保存、Ctrl+S 也没有任何反应。 */}
@@ -655,7 +592,7 @@ export function FileDiffViewer(props: {
 						))}
 					{/* 打开与定位：定位文件（showInFolder）/ 用外部编辑器打开 / 复制路径，与项目菜单同组。 */}
 					{!loading && props.renderFileActionMenu?.(fileActionTarget)}
-					{isDiffMode && !loading && !error && displayMode !== "drawer" && (
+					{isDiffMode && !loading && !error && (
 						<Button variant="ghost" size="icon-sm" title={sideBySide ? t("app.showSingle") : t("app.showSplit")} onClick={() => setSideBySide(!sideBySide)}>
 							{/* 图标随模式变化：分栏时显示「单栏」图标（点击合并），单栏时显示「分栏」图标（点击分栏），
 							   与 title 的目标状态一致，两种模式按钮一眼可辨 */}
@@ -665,8 +602,8 @@ export function FileDiffViewer(props: {
 					{/* 编辑/退出编辑按钮已移除：diff 为只读对比（第三方渲染库），
 					   view 模式源码即编辑（切到源码即可改），均无需独立的编辑按钮。 */}
 					{props.onToggleMode && (
-						<Button variant="ghost" size="icon-sm" title={isWorkbenchPane ? (displayMode === "maximize" ? t("app.restoreSplit") : t("app.maximizeInWorkbench")) : displayMode === "modal" ? t("app.minimizeToDrawer") : t("app.expandToModal")} onClick={props.onToggleMode}>
-							{(isWorkbenchPane ? displayMode === "maximize" : displayMode === "modal") ? <Minimize2 size={15} /> : <Maximize size={15} />}
+						<Button variant="ghost" size="icon-sm" title={displayMode === "maximize" ? t("app.restoreSplit") : t("app.maximizeInWorkbench")} onClick={props.onToggleMode}>
+							{displayMode === "maximize" ? <Minimize2 size={15} /> : <Maximize size={15} />}
 						</Button>
 					)}
 					{/* 关闭按钮：无论 Tab 是否上收总栏都保留，保证 DIFF/文件预览右上角
@@ -762,22 +699,32 @@ export function FileDiffViewer(props: {
 							</div>
 						)}
 						{!isDiffMode && preview && isHtml && <HtmlPreview content={content} onOpenExternal={openPreviewExternal} />}
-						{/* view 模式、非预览：常规编辑器（CodeMirror 6）；有专属预览的二进制/表格文件不挂编辑器 */}
+						{/* view 模式、非预览：统一使用 @pierre/diffs 文件查看器/编辑器；有专属预览的二进制/表格文件不挂编辑器 */}
 						{!isDiffMode && !preview && !dedicatedPreview && (
-							<div style={{ height: "100%", flexDirection: "column" }}>
-								{/* lazy 边界：首次打开编辑器才拉取 CodeMirror chunk，期间轻量占位 */}
+							<div className="flex h-full min-h-0 flex-col">
+								{/* lazy 边界：首次打开编辑器才拉取 @pierre/diffs chunk，期间轻量占位 */}
 								<Suspense fallback={editorLoading}>
-									<CodeMirrorEditor value={content} lineSeparator={lineSeparatorRef.current} language={language} readOnly={readOnlyView} initialLine={props.initialLine} wordWrap={wordWrap} onChange={handleEditorChange} onAttachSelection={handleAttachSelection} onAskSelectionInSideChat={handleAskSelectionInSideChat} />
+									<PierreCodeEditor value={content} lineSeparator={lineSeparatorRef.current} language={language} readOnly={readOnlyView} initialLine={props.initialLine} wordWrap={wordWrap} onChange={handleEditorChange} onAttachSelection={handleAttachSelection} onAskSelectionInSideChat={handleAskSelectionInSideChat} />
 								</Suspense>
 							</div>
 						)}
 						{/* diff 模式：只读差异对比（分栏 / 单栏由 sideBySide 切换），
-						   与编辑器不同时渲染，key 切换强制重建避免状态串台 */}
+						   支持原生行号选区与引用，与文件视图共用同一套纸墨语言 */}
 						{isDiffMode && (
-							<div style={{ height: "100%", flexDirection: "column" }}>
+							<div className="flex h-full min-h-0 flex-col">
 								{/* lazy 边界：首次进入 diff 需要拉取 @pierre/diffs + shiki chunk，期间显示轻量占位 */}
 								<Suspense fallback={editorLoading}>
-									<CodeDiffView key={sideBySide ? "split" : "unified"} oldContent={original} newContent={content} filePath={props.filePath} viewMode={sideBySide ? "split" : "unified"} theme={props.theme} wordWrap={wordWrap} />
+									<CodeDiffView
+										key={sideBySide ? "split" : "unified"}
+										oldContent={original}
+										newContent={content}
+										filePath={props.filePath}
+										viewMode={sideBySide ? "split" : "unified"}
+										theme={props.theme}
+										wordWrap={wordWrap}
+										onAttachSelection={handleAttachSelection}
+										onAskSelectionInSideChat={handleAskSelectionInSideChat}
+									/>
 								</Suspense>
 							</div>
 						)}
@@ -787,17 +734,9 @@ export function FileDiffViewer(props: {
 		</>
 	);
 
-	if (displayMode !== "modal")
-		return (
-			<div ref={viewerRef} className="file-diff-viewer">
-				{headerContent}
-			</div>
-		);
 	return (
-		<div className="modal-backdrop" onClick={isDiffMode ? handleClose : undefined}>
-			<div ref={viewerRef} className="file-diff-modal" onClick={(e) => e.stopPropagation()}>
-				{headerContent}
-			</div>
+		<div ref={viewerRef} className="file-diff-viewer">
+			{headerContent}
 		</div>
 	);
 }

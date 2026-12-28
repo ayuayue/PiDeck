@@ -1,7 +1,7 @@
 import { AlertTriangle, LoaderCircle, RefreshCw, RotateCcw, Save, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { PI_CONFIG_FILE_NAMES, type PiConfigFileKey } from "../../../shared/piConfig";
-import { CodeMirrorEditor } from "../components/app/CodeMirrorEditor";
+import { PierreCodeEditor } from "../components/app/PierreCodeEditor";
 import { Button } from "../components/ui-shadcn/button";
 import { t, type TranslationKey } from "../i18n";
 import { formatConfigDocument, parseMergePatchText, remoteConfigErrorKey, shortConfigDigest } from "./remoteConfigModel";
@@ -179,7 +179,7 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 					<div className="flex min-h-0 shrink-0 flex-col gap-1">
 						<span className="text-micro font-medium text-muted-foreground">{t("remoteConfig.data")}</span>
 						<div className="h-56 overflow-hidden rounded-md border border-border-subtle" data-testid="remote-config-data">
-							<CodeMirrorEditor value={formatConfigDocument(snapshot.data)} language="json" height="100%" readOnly />
+							<PierreCodeEditor value={formatConfigDocument(snapshot.data)} language="json" height="100%" readOnly />
 						</div>
 					</div>
 
@@ -189,7 +189,7 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 							<span className="text-micro text-muted-foreground">{t("remoteConfig.patchHint")}</span>
 						</div>
 						<div className={"h-40 overflow-hidden rounded-md border " + patchBorder} data-testid="remote-config-patch">
-							<CodeMirrorEditor value={state.patchText} language="json" height="100%" readOnly={loading || saving || unsupported || unconfirmed} onChange={handlePatchChange} />
+							<PierreCodeEditor value={state.patchText} language="json" height="100%" readOnly={loading || saving || unsupported || unconfirmed} onChange={handlePatchChange} />
 						</div>
 						{patchSyntaxError || (dirty && !parsedPatch.ok) ? (
 							<span className="text-micro text-danger" data-testid="remote-config-patch-error">

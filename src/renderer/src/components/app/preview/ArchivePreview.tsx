@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { File, Folder } from "lucide-react";
 import { unzipSync } from "fflate";
 import { formatBytes } from "../../../../../shared/formatBytes";
 import { t } from "../../../i18n";
@@ -57,8 +58,8 @@ export default function ArchivePreview(props: { bytes: Uint8Array }) {
 
 	const fileCount = parsed.entries.reduce((count, entry) => (entry.dir ? count : count + 1), 0);
 	return (
-		<div className="flex h-full w-full flex-col overflow-hidden">
-			<div className="shrink-0 border-b border-border px-3 py-1 text-caption text-muted-foreground">
+		<div className="flex h-full w-full flex-col overflow-hidden bg-[var(--color-bg-panel)]">
+			<div className="shrink-0 border-b border-border-subtle px-3 py-1 text-caption text-muted-foreground tabular-nums">
 				{t("editor.archiveSummary", {
 					count: fileCount,
 					size: formatBytes(parsed.totalSize),
@@ -69,6 +70,7 @@ export default function ArchivePreview(props: { bytes: Uint8Array }) {
 				<ul>
 					{parsed.entries.map((entry, index) => (
 						<li key={`${entry.name}:${index}`} className="flex items-center gap-2 px-3 py-1 text-caption hover:bg-muted/40">
+							{entry.dir ? <Folder size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : <File size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" />}
 							<span className={`min-w-0 flex-1 truncate ${entry.dir ? "text-foreground" : "text-text-secondary"}`} title={entry.name}>
 								{entry.name}
 							</span>
