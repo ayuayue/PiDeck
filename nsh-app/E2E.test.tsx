@@ -3,6 +3,25 @@ import { e2eTest } from "./testing/e2e";
 // PiDeck NSH 端到端操作测试（基于 testing/e2e.ts 驱动层与 ui/ShellPreview.tsx 夹具）。
 // 这里按“用户旅程”拆分独立用例，覆盖核心工作台操作与界面反馈。
 
+e2eTest("首页添加 ACP 工具后临时切换，新会话可在首发前切回 pi", async (d) => {
+  await d.tap("选择本次会话后端");
+  await d.tap("添加或启用 ACP 工具");
+  await d.tap("ACP 预设库");
+  await d.tap("添加 >> nth=0");
+  await d.waitText("已添加 · 1");
+  await d.closeSettings();
+  await d.tap("选择本次会话后端");
+  await d.tap("ACP · Claude Agent");
+  await d.waitText("在当前项目使用 ACP");
+  await d.tap("新建会话");
+  await d.waitIncludes("输入消息后启动 ACP 工具");
+  await d.waitNoLabel("添加图片");
+  await d.tap("选择本次会话后端");
+  await d.tap("pi");
+  await d.waitIncludes("输入消息后启动 pi");
+  await d.waitLabel("添加图片");
+});
+
 e2eTest("导航、文件预览、抽屉与主题切换可完整操作", async (d) => {
   await d.step("默认显示上下文，切换文件预览与返回文件树", async () => {
     await d.waitText("工作目录");

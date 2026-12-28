@@ -268,6 +268,130 @@ test("按需热启动：打开历史会话与新建会话不启动后端，输�
   }
 });
 
+function backendSettings(defaultBackend: "pi" | "acp"): SettingsResponse {
+  const tools = ["one", "two", "off"].map((id) => ({
+    id, name: id, enabled: id !== "off", protocol: "acp", command: id, args: [],
+    permissionLevel: "ask", createdAt: 1, status: "installed",
+  }));
+  return {
+    ...baseSettings,
+    settings: { ...baseSettings.settings, defaultBackend, defaultAcpToolId: "one" },
+    acp: { ...baseSettings.acp, defaultBackend, defaultAcpToolId: "one", tools },
+  };
+}
+
+test("项目首页可临时选非默认 ACP 工具，预热与首发复用，正式会话锁定，下一次仍用 pi", async () => {
+  const calls: string[] = [];
+  const wb = createWorkbench(makeBaseApi({
+    settingsGet: async () => backendSettings("pi"),
+    chatOpen: async (_, file, options) => {
+      calls.push(options?.acpToolId ?? options?.backend ?? "");
+      return { reused: false, engineId: 7, cursor: 0, models: [], events: [],
+        state: { ...readyState, sessionFile: file, sessionId: "new-acp" } };
+    },
+    chatSync: async () => ({ state: readyState }),
+  }));
+  try {
+    await bootWorkbench(wb);
+    wb.chooseBackend("off");
+    expect(wb.usesAcp()).toBe(false);
+    wb.chooseBackend("two");
+    expect(wb.imageError()).toContain("ACP");
+    expect(calls.length).toBe(0);
+    wb.draft.set("临时提问");
+    wb.warmupEngine();
+    await wb.startNewSession();
+    await wb.send();
+    expect(calls).toEqual(["two"]);
+    expect(wb.selectedSession()?.acpToolId).toBe("two");
+    expect(wb.canChooseBackend()).toBe(false);
+    wb.chooseBackend("");
+    expect(wb.usesAcp()).toBe(true);
+    await wb.startNewSession();
+    expect(wb.imageError()).toBe("");
+    wb.warmupEngine();
+    expect(calls).toEqual(["two", "pi"]);
+    expect(wb.settings()?.settings.defaultAcpToolId).toBe("one");
+  } finally {
+    wb.goHome();
+  }
+});
+
+test("预热未完成时连续换工具，旧 pi 只释放空闲运行时，消息只送给最后选中的 ACP", async () => {
+  const gate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const events: string[] = [];
+  const wb = createWorkbench(makeBaseApi({
+    settingsGet: async () => backendSettings("pi"),
+    chatOpen: async (_, file, opts) => {
+      events.push(opts?.acpToolId ?? "pi");
+      if (opts?.backend === "pi") return gate.promise;
+      return { reused: false, engineId: 22, cursor: 0, events: [], models: [], state: { ...readyState, sessionId: "acp-22" } };
+    },
+    chatClose: async (target) => {
+      events.push(`close:${target?.runtimeId}:${target?.onlyIfIdle}`);
+      return { ok: true };
+    },
+    chatSend: async (text, _, id) => {
+      events.push(`send:${id}:${text}`);
+      return { ok: true };
+    },
+    chatSync: async () => ({ state: readyState }),
+  }));
+  try {
+    await bootWorkbench(wb);
+    wb.draft.set("测试");
+    wb.warmupEngine();
+    wb.chooseBackend("one");
+    wb.chooseBackend("two");
+    const sending = wb.send();
+    expect(events).toEqual(["pi"]);
+    gate.resolve({ reused: false, runtimeId: 11, engineId: 11, events: [], cursor: 0, models: [], state: readyState });
+    await sending;
+    expect(events).toEqual(["pi", "close:11:true", "two", "send:22:测试"]);
+  } finally {
+    wb.goHome();
+  }
+});
+
+test("默认 ACP 时切回 pi 保留草稿，不影响其他项目、历史会话或关闭后的新草稿", async () => {
+  const calls: string[] = [];
+  const api = makeBaseApi();
+  const piOpened = deferred<void>();
+  const wb = createWorkbench(makeBaseApi({
+    settingsGet: async () => backendSettings("acp"),
+    chatOpen: (id, file, options) => {
+      calls.push(file || options?.acpToolId || options?.backend || "");
+      if (!file && options?.backend === "pi") piOpened.resolve();
+      return api.chatOpen(id, file, options);
+    },
+  }));
+  try {
+    await bootWorkbench(wb);
+    await wb.startNewSession();
+    wb.draft.set("未发送");
+    wb.warmupEngine();
+    wb.chooseBackend("");
+    expect(wb.draft()).toBe("未发送");
+    expect(wb.usesAcp()).toBe(false);
+    expect(wb.settings()?.settings.defaultBackend).toBe("acp");
+    await piOpened.promise;
+    wb.selectProject("p2");
+    expect(wb.draftToolId()).toBe("one");
+    await wb.startNewSessionFor("p1");
+    expect(wb.usesAcp()).toBe(false);
+    wb.closeNewSessionTab();
+    expect(wb.draftToolId()).toBe("one");
+    wb.selectSession("a1");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(wb.canChooseBackend()).toBe(false);
+    wb.warmupEngine();
+    expect(calls).toEqual(["one", "pi", "a1.jsonl"]);
+  } finally {
+    wb.goHome();
+  }
+});
+
 test("启动预加载模型与思考级别：未启动后端即可筛选，预选值在热启动后自动同步到运行时", async () => {
   const modelCalls: Array<[string, string]> = [];
   const thinkingCalls: string[] = [];

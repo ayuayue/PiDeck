@@ -225,7 +225,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                         新建会话
                       </Text>
                       <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite }}>
-                        在当前项目拉起 pi 直接干活
+                        在当前项目使用 {wb.usesAcp() ? "ACP" : "pi"}
                       </Text>
                     </View>
                     <Kbd p={p}>Ctrl N</Kbd>
@@ -365,12 +365,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
 function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
-  const backendLabel = () =>
-    wb.settings()?.settings.acpEnabled &&
-    wb.settings()?.settings.defaultBackend === "acp" &&
-    !!wb.settings()?.settings.defaultAcpToolId
-      ? "ACP 工具"
-      : "pi";
+  const backendLabel = () => wb.usesAcp() ? "ACP 工具" : "pi";
   const project = wb.selectedProject;
   const preparing = wb.chat.preparing;
   const error = wb.chat.error;

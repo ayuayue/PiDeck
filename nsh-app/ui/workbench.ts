@@ -329,6 +329,11 @@ export interface Workbench {
   closeActiveSessionTab: () => void;
   view: () => ViewMode;
   newSessionTitle: () => string;
+  canChooseBackend: () => boolean;
+  defaultToolId: () => string;
+  draftToolId: () => string;
+  chooseBackend: (acpToolId: string) => void;
+  usesAcp: () => boolean;
   refresh: () => void;
   selectProject: (id: string) => void;
   selectSession: (id: string) => void;
@@ -1554,6 +1559,7 @@ export function createWorkbench(
   let openSeq = 0;
   let openPromiseSeq = -1;
   let openPromise: Promise<boolean> | null = null;
+  let switchingFrom: Promise<boolean> | null = null;
   let openKey = "";
   let attachedKey = "";
   let attachedProject = "";
@@ -1887,6 +1893,40 @@ export function createWorkbench(
   );
   const sendBlocked = () =>
     chat.streaming() || chat.sending() || chat.stopping() || chat.permission() !== null;
+  // 首页和新会话共享项目草稿。未选择时跟随设置，显式空串表示本次用 pi。
+  const draftTools = signal(new Map<string, string>());
+  const defaultToolId = () => {
+    const prefs = settings()?.settings;
+    return prefs?.acpEnabled && prefs.defaultBackend === "acp" ? prefs.defaultAcpToolId : "";
+  };
+  const draftToolId = () => draftTools().get(selectedProjectId() ?? "") ?? defaultToolId();
+  const usesAcp = () => view() === "session" ? selectedSession()?.backend === "acp" : !!draftToolId();
+  const canChooseBackend = () => !!selectedProjectId() && view() !== "session" && !sendBlocked() &&
+    !chat.restarting() && !chat.compacting() && !timeline().some((item) => item.kind === "user");
+
+  function clearDraftTool(projectId: string) {
+    if (!draftTools().has(projectId)) return;
+    const next = new Map(draftTools());
+    next.delete(projectId);
+    draftTools.set(next);
+  }
+
+  function chooseBackend(acpToolId: string) {
+    const id = selectedProjectId();
+    if (!id || !canChooseBackend() || draftToolId() === acpToolId) return;
+    if (acpToolId && (!settings()?.settings.acpEnabled || !settings()?.acp.tools.some(
+      (tool) => tool.id === acpToolId && tool.enabled && tool.protocol === "acp",
+    ))) return;
+    if (acpToolId === defaultToolId()) clearDraftTool(id);
+    else draftTools.set(new Map(draftTools()).set(id, acpToolId));
+    // 文字可能已触发预热。只释放未发首轮的空闲 pi，ACP 由下一次 chat.open 替换。
+    const runtimeId = chat.runtimeId();
+    if (openPromise) switchingFrom = openPromise;
+    detachEngine();
+    if (runtimeId !== null) releaseIdleTabRuntimes([{ runtimeId, onlyIfIdle: true }]);
+    if (draft().trim()) warmupEngine();
+  }
+
   const sessionGroups = computed(() => groupSessionsByDate(sessions(), Date.now()));
   const filePanelOpen = computed(() => files.previewPath() !== null);
 
@@ -2405,7 +2445,8 @@ export function createWorkbench(
     status.set("loading");
     error.set("");
     try {
-      const [appInfo, response] = await Promise.all([api.info(), api.projects()]);
+      // 首屏可输入前取得后端偏好，避免首条消息抢先按 pi 预热。
+      const [appInfo, response] = await Promise.all([api.info(), api.projects(), reloadSettings()]);
       if (seq !== refreshSeq) return;
       info.set(appInfo);
       applyWorkspaceMeta(response);
@@ -2470,7 +2511,6 @@ export function createWorkbench(
       }
       void loadGlobalAndPinned();
       void loadChatSessions();
-      void reloadSettings();
       void refreshEditors({ silent: true });
       ensureCatalogBootstrap();
       void initUpdater();
@@ -3705,16 +3745,8 @@ export function createWorkbench(
     acpSession: Session | null = null,
     historyLoadedAt?: number,
   ): Promise<boolean> {
-    const defaults = settings()?.settings;
-    const autoAcp =
-      !acpSession &&
-      !sessionFile &&
-      !!defaults &&
-      defaults.acpEnabled &&
-      defaults.defaultBackend === "acp" &&
-      !!defaults.defaultAcpToolId;
-    const useAcp = !!acpSession || autoAcp;
-    const acpToolId = acpSession?.acpToolId || (autoAcp ? defaults?.defaultAcpToolId : "") || "";
+    const acpToolId = acpSession ? acpSession.acpToolId : sessionFile ? undefined : draftToolId();
+    const useAcp = !!acpSession || !!acpToolId;
     const key = acpSession
       ? `acp|${acpSession.id}`
       : useAcp
@@ -3736,6 +3768,13 @@ export function createWorkbench(
     chat.stopping.set(false);
     const promise = (async () => {
       try {
+        // Rust 的当前聊天后端是窗口级状态。先等被替换的预热结束，避免旧 open 反过来抢走新请求。
+        const previous = switchingFrom;
+        if (previous) {
+          await previous;
+          if (switchingFrom === previous) switchingFrom = null;
+          if (seq !== openSeq) return false;
+        }
         const res = await api.chatOpen(projectId, useAcp ? undefined : sessionFile ?? undefined, useAcp
           ? {
               backend: "acp",
@@ -3746,7 +3785,12 @@ export function createWorkbench(
               backend: "pi",
               ...(historyLoadedAt !== undefined ? { historyLoadedAt } : {}),
             });
-        if (seq !== openSeq) return false;
+        if (seq !== openSeq) {
+          if (switchingFrom && !sessionFile && !useAcp && !res.reused && res.runtimeId !== undefined) {
+            releaseIdleTabRuntimes([{ runtimeId: res.runtimeId, onlyIfIdle: true }]);
+          }
+          return false;
+        }
         chat.engineId.set(res.engineId);
         chat.runtimeId.set(useAcp ? null : (res.runtimeId ?? res.engineId ?? null));
         chat.cursor.set(res.cursor);
@@ -4270,7 +4314,7 @@ export function createWorkbench(
     draftOwners.set(projectId, openSeq);
     return {
       projectId, id: chat.sessionId(), file: chat.sessionFile(), model: chat.model(),
-      title: newSessionTitle(), runtimeId: chat.runtimeId(), seq: openSeq,
+      title: newSessionTitle(), runtimeId: chat.runtimeId(), acpToolId: draftToolId(), seq: openSeq,
     };
   }
 
@@ -4284,6 +4328,7 @@ export function createWorkbench(
       id, projectId, title, source: acp ? "acp" : "pi", backend: acp ? "acp" : "pi",
       status: "active", updatedAt: Date.now(), filePath: file ?? "", archivePath: "",
       provider: model?.provider ?? "", model: model?.id ?? "", acpResumable: acp,
+      ...(acp ? { acpToolId: turn.acpToolId } : {}),
     };
     if (row.projectId !== projectId) return;
     if (!existing) unlisted.add(id);
@@ -4385,6 +4430,7 @@ export function createWorkbench(
   }
 
   function replaceDraftTab(projectId: string, id: string) {
+    clearDraftTool(projectId);
     draftOwners.delete(projectId);
     const draftId = draftTabId(projectId);
     const tabs = sessionTabIds();
@@ -4995,7 +5041,11 @@ export function createWorkbench(
         return Promise.resolve(true);
       }
       const id = chat.sessionId();
-      if (id && timeline().length > 0) adoptDraft(id);
+      if (id && timeline().length > 0) {
+        adoptDraft(id);
+        const previous = selectedProjectId();
+        if (previous) clearDraftTool(previous);
+      }
     }
     const alreadyWarmingSameProject =
       view() === "home" &&
@@ -5064,7 +5114,9 @@ export function createWorkbench(
       targets.push({ runtimeId, onlyIfIdle: true });
     };
     for (const tabId of tabIds) {
-      if (draftTabProject(tabId)) {
+      const draftProject = draftTabProject(tabId);
+      if (draftProject) {
+        clearDraftTool(draftProject);
         if (
           view() === "new" &&
           activeTab() === tabId &&
@@ -5408,10 +5460,7 @@ export function createWorkbench(
 
   // ---------- chat actions ----------
   function imageError() {
-    const defaults = settings()?.settings;
-    const acp = view() === "session" ? selectedSession()?.backend === "acp"
-      : defaults?.acpEnabled && defaults.defaultBackend === "acp" && defaults.defaultAcpToolId;
-    if (acp) return "当前 ACP 会话暂不支持图片";
+    if (usesAcp()) return "当前 ACP 会话暂不支持图片";
     const model = chat.model();
     const supports = model?.supportsImages ?? chat.models().find((m) => m.id === model?.id && m.provider === model.provider)?.supportsImages;
     return supports === false ? "当前模型不支持图片，请切换模型" : "";
@@ -5583,7 +5632,7 @@ export function createWorkbench(
         showToast("请先打开一个 pi 会话或直接开始对话，再压缩上下文", "info");
         return;
       }
-      if (targetAcp) {
+      if (usesAcp()) {
         showToast("当前 ACP 会话不支持本地上下文压缩", "danger");
         return;
       }
@@ -6496,6 +6545,11 @@ export function createWorkbench(
     closeActiveSessionTab,
     view,
     newSessionTitle,
+    canChooseBackend,
+    defaultToolId,
+    draftToolId,
+    chooseBackend,
+    usesAcp,
     refresh: () => void refreshShell(),
     selectProject,
     selectSession,

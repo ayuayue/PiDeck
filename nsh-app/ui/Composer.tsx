@@ -17,6 +17,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { FileEntry } from "./api";
+import { BackendPicker } from "./BackendPicker";
 import { ModelDropdown, ThinkingDropdown } from "./ComposerPickers";
 import { GoalBanner, goalStatusTone } from "./GoalPanel";
 import { computeGoalProgress, goalStatusLabel } from "./goalMode";
@@ -269,6 +270,15 @@ export function Composer(props: {
   const waitingStartToSend = () => wb.chat.preparing() && wb.chat.sending() && !wb.chat.stopping();
   const modelName = () => wb.chat.model()?.name ?? "";
   const project = wb.selectedProject;
+  const toolbarWidth = signal<number>(LAYOUT.contentMax);
+  const compact = () => toolbarWidth() < LAYOUT.actionMin * 2;
+  const backend = () => wb.usesAcp() ? "ACP" : "pi";
+  const acpTool = () => wb.settings()?.acp.tools.find((tool) => tool.id === wb.draftToolId())?.name ?? "ACP";
+  const placeholder = () => {
+    if (props.disabled) return "该会话不可续聊，请在当前项目新建会话";
+    if (wb.view() === "session") return `给 ${backend()} 发指令…（/ 命令 · @ 引用文件 · Enter 发送）`;
+    return `${project() ? `在 ${project()?.name} 里` : ""}给 ${backend()} 发指令…（/ 命令 · @ 引用文件）`;
+  };
 
   // ---------- `/` 命令与 `@` 文件引用建议 ----------
   let inputRef: InputRef | null = null;
@@ -868,15 +878,7 @@ export function Composer(props: {
                 const next = Math.round(size.height);
                 if (next !== contentHeight()) contentHeight.set(next);
               }}
-              placeholder={
-                props.disabled
-                  ? "该会话不可续聊，请在当前项目新建会话"
-                  : wb.view() === "session"
-                    ? "给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）"
-                    : project()
-                      ? `在 ${project()?.name} 里给 pi 发指令…（/ 命令 · @ 引用文件）`
-                      : "给 pi 发指令…（/ 命令 · @ 引用文件）"
-              }
+              placeholder={placeholder()}
               style={{
                 height: height(),
                 maxHeight: 168,
@@ -935,23 +937,33 @@ export function Composer(props: {
           </View>
 
           <View
+            onLayout={({ bounds }) => toolbarWidth.set(Math.floor(bounds.size.width))}
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 4,
+              gap: compact() ? SPACE.xxs : SPACE.xs,
               paddingLeft: 12,
               paddingRight: 12,
               paddingBottom: 11,
               paddingTop: 4,
             }}
           >
-            <IconButton p={p} icon={ImagePlus} size={28} iconSize={15} accessibilityLabel="添加图片"
-              tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
-            {/* 模型下拉（支持搜索与收藏） */}
-            <ModelDropdown wb={wb} p={p} displayName={() => modelName() || wb.selectedSession()?.model || ""} />
-
-            {/* 思考强度下拉 */}
-            <ThinkingDropdown wb={wb} p={p} />
+            <If when={wb.canChooseBackend()}>
+              {() => <BackendPicker wb={wb} p={p} />}
+            </If>
+            <If when={!wb.usesAcp()}>
+              <IconButton p={p} icon={ImagePlus} size={28} iconSize={15} accessibilityLabel="添加图片"
+                tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
+            </If>
+            <If when={wb.usesAcp() && wb.view() !== "session" && wb.chat.status() !== "ready"}
+              else={
+                <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0, flexShrink: 1 }}>
+                  <ModelDropdown wb={wb} p={p} displayName={() => modelName() || wb.selectedSession()?.model || ""} />
+                  <ThinkingDropdown wb={wb} p={p} />
+                </View>
+              }>
+              {() => <Text style={{ fontSize: TYPE.caption, color: p.slate, numberOfLines: 1, flexShrink: 1 }}>{acpTool()}</Text>}
+            </If>
 
             {/* 目标模式触发器 */}
             {(() => {
@@ -1014,7 +1026,7 @@ export function Composer(props: {
 
             <View style={{ flex: 1, minWidth: 8 }} />
 
-            <If when={!!project()}>
+            <If when={!!project() && !compact()}>
               {() => (
                 <View
                   style={{
