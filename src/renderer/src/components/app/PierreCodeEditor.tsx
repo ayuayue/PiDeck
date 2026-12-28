@@ -17,13 +17,18 @@ import {
 	useDocumentTheme,
 } from "../../utils/pierreDiffsSetup";
 import { registerEditorFind } from "../../utils/editorFindBridge";
+import { ensurePierreI18nSynced } from "../../utils/pierreI18n";
 import { t } from "../../i18n";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
+import { useCodeReviewLineAnnotations, type CodeReviewSlotItem } from "./CodeReviewAnnotationCard";
 import { EditorSelectionPill, extractShadowSelectionLineRange, useShadowTextSelectionPill } from "./EditorSelectionPill";
+import { PierreReadOnlySearchBar } from "./PierreReadOnlySearchBar";
 
 export type PierreCodeEditorProps = {
 	value: string;
 	onChange?: (value: string) => void;
+	/** 关联文件路径（传入后启用行内批注与草稿卡片）。 */
+	filePath?: string;
 	/** 文件扩展名（"ts"）或旧 Monaco 语言 id（"markdown"），解析见 resolvePierreLanguage。 */
 	language?: string;
 	height?: string;
@@ -48,11 +53,11 @@ type SelectionMenu = {
 };
 
 /** 统一文件查看器与编辑器：底层全量复用 @pierre/diffs 的 File + Editor + Virtualizer + WorkerPool。 */
-export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange, language, height = "100%", readOnly = false, lineSeparator, onAttachSelection, onAskSelectionInSideChat, initialLine, wordWrap = true }: PierreCodeEditorProps) {
+export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange, filePath, language, height = "100%", readOnly = false, lineSeparator, onAttachSelection, onAskSelectionInSideChat, initialLine, wordWrap = true }: PierreCodeEditorProps) {
 	const theme = useDocumentTheme();
 	const instanceId = useId();
 	const hostRef = useRef<HTMLDivElement | null>(null);
-	const editorRef = useRef<Editor<"file", undefined, undefined> | null>(null);
+	const editorRef = useRef<Editor<"file", CodeReviewSlotItem | undefined, undefined> | null>(null);
 	const onChangeRef = useRef(onChange);
 	onChangeRef.current = onChange;
 	const onAttachSelectionRef = useRef(onAttachSelection);
@@ -64,12 +69,15 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 	const initialLineRef = useRef(initialLine);
 	initialLineRef.current = initialLine;
 	const lastKnownTextRef = useRef(value);
-	// 有序队列记录已通过 onChange 派发、尚未被父组件 prop 回放消费的文本，
-	// 防止快速输入期间 React 延迟回放旧值时误重建 FileContents 并把光标重置到第 1 行第 0 列。
 	const pendingEmittedQueueRef = useRef<string[]>([]);
 	const docVersionRef = useRef(0);
 	const isJson = isStrictJsonLanguage(language);
 	const hasSelectionActions = Boolean(onAttachSelection || onAskSelectionInSideChat);
+	const [searchOpen, setSearchOpen] = useState(false);
+	const [searchFocusNonce, setSearchFocusNonce] = useState(0);
+	const review = useCodeReviewLineAnnotations({ filePath, mode: "file" });
+	const openReviewDraftRef = useRef(review.openDraft);
+	openReviewDraftRef.current = review.openDraft;
 
 	const { name: fileName, lang } = useMemo(() => resolvePierreLanguage(language), [language]);
 	const unsafeCSS = useMemo(() => buildPierreBaseCSS("file", { readOnly }), [readOnly]);
@@ -127,11 +135,12 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 	} = useShadowTextSelectionPill({
 		hostRef,
 		enabled: readOnly && hasSelectionActions,
+		hasAnnotate: Boolean(review.openDraft),
 		onSelectRange: handleShadowSelectRange,
 	});
 
 	const syncJsonMarkers = useCallback(
-		(editor: Editor<"file", undefined, undefined> | null, text: string) => {
+		(editor: Editor<"file", CodeReviewSlotItem | undefined, undefined> | null, text: string) => {
 			if (!editor) return;
 			editor.setMarkers(isJson ? computeJsonMarkers(text) : []);
 		},
@@ -174,9 +183,9 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 		[readOnly, scrollReadOnlyLineIntoView],
 	);
 
-	const createEditor = useCallback<EditorFactory<undefined, undefined>>((editorType, options, editStateKey) => new Editor(editorType, options, editStateKey), []);
+	const createEditor = useCallback<EditorFactory<CodeReviewSlotItem | undefined, undefined>>((editorType, options, editStateKey) => new Editor(editorType, options, editStateKey), []);
 
-	const editorOptions = useMemo<EditorOptions<"file", undefined, undefined>>(
+	const editorOptions = useMemo<EditorOptions<"file", CodeReviewSlotItem | undefined, undefined>>(
 		() => ({
 			roundedSelection: true,
 			matchBrackets: true,
@@ -192,11 +201,18 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 							startLine,
 							endLine,
 							attachLabel: t("browser.annotation.actionQuote"),
+							annotateLabel: t("editor.review.annotate"),
 							sideChatLabel: t("sideChat.askSelection"),
 							onAttach: onAttachSelectionRef.current
 								? () => {
 										ctx.close();
 										onAttachSelectionRef.current?.(startLine, endLine);
+									}
+								: undefined,
+							onAnnotate: openReviewDraftRef.current
+								? () => {
+										ctx.close();
+										openReviewDraftRef.current?.(startLine, endLine);
 									}
 								: undefined,
 							onSideChat: onAskSelectionInSideChatRef.current
@@ -209,7 +225,7 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 					}
 				: undefined,
 			onAttach: (editor) => {
-				editorRef.current = editor as Editor<"file", undefined, undefined>;
+				editorRef.current = editor as Editor<"file", CodeReviewSlotItem | undefined, undefined>;
 				syncJsonMarkers(editorRef.current, lastKnownTextRef.current);
 				const target = initialLineRef.current;
 				if (target !== undefined) {
@@ -277,10 +293,16 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 		return () => cancelAnimationFrame(timer);
 	}, [initialLine, jumpToLine, file.cacheKey]);
 
-	// 注册 Ctrl+F 查找桥：触发 @pierre/diffs 内置 SearchPanelWidget。
+	// 注册 Ctrl+F 查找桥：可编辑模式触发原生 SearchPanelWidget，只读模式打开轻量查找条。
 	useEffect(() => {
 		const host = hostRef.current;
-		if (!host || readOnly) return;
+		if (!host) return;
+		if (readOnly) {
+			return registerEditorFind(host, () => {
+				setSearchOpen(true);
+				setSearchFocusNonce((n) => n + 1);
+			});
+		}
 		return registerEditorFind(host, () => {
 			const container = host.querySelector("diffs-container");
 			const editable = container?.shadowRoot?.querySelector<HTMLElement>('[contenteditable="true"]') ?? container;
@@ -291,8 +313,9 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 		});
 	}, [readOnly]);
 
-	// 卸载清理 editor 引用
+	// 挂载同步 @pierre/diffs 文案，卸载清理 editor 引用
 	useEffect(() => {
+		ensurePierreI18nSynced();
 		return () => {
 			editorRef.current = null;
 			setSelectionPill(null);
@@ -321,15 +344,28 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 	};
 
 	return (
-		<div ref={hostRef} style={{ height, minHeight: 60 }} className="pierre-editor-host relative min-w-0 overflow-hidden bg-[var(--color-bg-panel)]" onContextMenu={handleContextMenu}>
-			<WorkerPoolContextProvider poolOptions={PIERRE_WORKER_POOL_OPTIONS} highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}>
-				<EditProvider createEditor={createEditor}>
-					{/* scroll-ok: text —— 单一代码编辑器滚动面，由 @pierre/diffs Virtualizer 负责行级虚拟化。 */}
-					<Virtualizer className={wordWrap ? "h-full overflow-y-auto overflow-x-hidden bg-transparent" : "h-full overflow-auto bg-transparent"}>
-						<File file={file} edit={!readOnly} editStateKey={instanceId} options={fileOptions} editorOptions={readOnly ? undefined : editorOptions} selectedLines={readOnly ? roSelectedLines : undefined} className="h-full" />
-					</Virtualizer>
-				</EditProvider>
-			</WorkerPoolContextProvider>
+		<div ref={hostRef} style={{ height, minHeight: 60 }} className="pierre-editor-host relative flex min-w-0 flex-col overflow-hidden bg-[var(--color-bg-panel)]" onContextMenu={handleContextMenu}>
+			{readOnly && <PierreReadOnlySearchBar hostRef={hostRef} open={searchOpen} focusNonce={searchFocusNonce} onClose={() => setSearchOpen(false)} sourceText={value} mode="file" />}
+			<div className="min-h-0 flex-1 overflow-hidden">
+				<WorkerPoolContextProvider poolOptions={PIERRE_WORKER_POOL_OPTIONS} highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}>
+					<EditProvider createEditor={createEditor}>
+						{/* scroll-ok: text —— 单一代码编辑器滚动面，由 @pierre/diffs Virtualizer 负责行级虚拟化。 */}
+						<Virtualizer className={wordWrap ? "h-full overflow-y-auto overflow-x-hidden bg-transparent" : "h-full overflow-auto bg-transparent"}>
+							<File
+								file={file}
+								edit={!readOnly}
+								editStateKey={instanceId}
+								options={fileOptions}
+								editorOptions={readOnly ? undefined : editorOptions}
+								selectedLines={readOnly ? roSelectedLines : undefined}
+								lineAnnotations={filePath ? review.fileAnnotations : undefined}
+								renderAnnotation={filePath ? review.renderAnnotation : undefined}
+								className="h-full"
+							/>
+						</Virtualizer>
+					</EditProvider>
+				</WorkerPoolContextProvider>
+			</div>
 
 			{selectionMenu && (
 				<DropdownMenu
@@ -369,7 +405,13 @@ export const PierreCodeEditor = memo(function PierreCodeEditor({ value, onChange
 				</DropdownMenu>
 			)}
 
-			<EditorSelectionPill pill={selectionPill} onAttach={onAttachSelection ? (start, end) => onAttachSelectionRef.current?.(start, end) : undefined} onSideChat={onAskSelectionInSideChat ? (start, end) => onAskSelectionInSideChatRef.current?.(start, end) : undefined} onDismiss={() => setSelectionPill(null)} />
+			<EditorSelectionPill
+				pill={selectionPill}
+				onAttach={onAttachSelection ? (start, end) => onAttachSelectionRef.current?.(start, end) : undefined}
+				onAnnotate={hasSelectionActions && review.openDraft ? (start, end) => review.openDraft?.(start, end) : undefined}
+				onSideChat={onAskSelectionInSideChat ? (start, end) => onAskSelectionInSideChatRef.current?.(start, end) : undefined}
+				onDismiss={() => setSelectionPill(null)}
+			/>
 		</div>
 	);
 });

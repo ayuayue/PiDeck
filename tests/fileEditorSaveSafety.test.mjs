@@ -70,6 +70,11 @@ function editorHarness(initialProps, find) {
 				resolvePierreLanguage: () => ({ name: "file.txt", lang: "text" }),
 				useDocumentTheme: () => "light",
 			},
+			"../../utils/pierreI18n": { ensurePierreI18nSynced: () => {} },
+			"./CodeReviewAnnotationCard": {
+				useCodeReviewLineAnnotations: () => ({ openDraft: undefined, fileAnnotations: [], diffAnnotations: [], renderAnnotation: () => null }),
+			},
+			"./PierreReadOnlySearchBar": { PierreReadOnlySearchBar: () => null },
 			...(find && { "../../utils/editorFindBridge": find.bridge }),
 			"../session/timeline/selectionToolbarPolicy": { computeToolbarPosition: () => ({ top: 0, left: 0 }) },
 			"../../i18n": { t: (key) => key },
@@ -156,6 +161,7 @@ function viewerHarness(initialProps = {}, find) {
 			"../../atoms/update-install-preflight": { updateInstallPreflightTasksAtom: {} },
 			"../ui-shadcn/button": { Button: "button" },
 			"../ui-shadcn/ConfirmDialog": { ConfirmDialog: "confirm" },
+			"./CodeReviewSummaryBar": { CodeReviewSummaryBar: "review-bar" },
 			"../session/MarkdownStream": { MarkdownStream: "markdown" },
 			"../session/MarkdownLinkCore": { defaultUrlTransform: (value) => value },
 			"../session/markdownSanitize": { UNTRUSTED_MARKDOWN_REHYPE_PLUGINS: [] },
@@ -239,7 +245,7 @@ function findWindow() {
 for (const ext of ["md", "html", "svg", "csv"]) {
 	test(`#667 ${ext} 预览：一次查找即切源码，懒加载完成打开并聚焦查找，不写盘`, async (t) => {
 		const find = findWindow();
-		const viewer = viewerHarness({ filePath: `demo.${ext}`, readContent: async () => "needle", saveContent: undefined }, find);
+		const viewer = viewerHarness({ filePath: `demo.${ext}`, readContent: async () => "needle", saveContent: async () => ({ version: "v2" }) }, find);
 		t.after(viewer.unmount);
 		viewer.render();
 		await viewer.settle();
@@ -252,13 +258,9 @@ for (const ext of ["md", "html", "svg", "csv"]) {
 		} else assert.equal(find.bridge.shouldOpenSessionSearch("Cmd+F", "darwin"), false);
 		viewer.render();
 		assert.equal(viewer.editor().props.value, "needle");
-		assert.equal(viewer.editor().props.readOnly, true);
+		assert.equal(viewer.editor().props.readOnly, false);
 		const cm = editorHarness(viewer.editor().props, find);
 		t.after(cm.unmount);
-		assert.deepEqual(find.calls, []);
-		viewer.render({ saveContent: async () => ({ version: "v2" }) });
-		assert.equal(viewer.editor().props.readOnly, false);
-		cm.render({ readOnly: false });
 		assert.deepEqual(find.calls, ["focus", "event:keydown:f"]);
 		assert.deepEqual(viewer.writes, []);
 	});

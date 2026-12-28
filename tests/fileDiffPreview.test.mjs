@@ -56,7 +56,7 @@ test("PierreCodeEditor 编辑器保持懒加载：主 chunk 不得静态拉进 @
 	assert.match(source, /const PierreCodeEditor = lazy\(\(\) => import\("\.\/PierreCodeEditor"\)/, "PierreCodeEditor 必须懒加载");
 	assert.doesNotMatch(source, /import \{ PierreCodeEditor \} from/, "禁止静态 import 复活");
 	// 用法处必须包 Suspense，首次加载有占位而不是白屏
-	const usage = source.indexOf("<PierreCodeEditor value=");
+	const usage = source.indexOf("<PierreCodeEditor");
 	assert.ok(usage > 0, "PierreCodeEditor 用法应可被发现");
 	const before = source.slice(Math.max(0, usage - 800), usage);
 	assert.match(before, /<Suspense/, "用法必须包在 Suspense 内");

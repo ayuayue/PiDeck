@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquarePlus, Quote } from "lucide-react";
+import { MessageSquarePlus, MessageSquareText, Quote } from "lucide-react";
 import { formatLineRangeBadge } from "../../utils/pierreDiffsSetup";
 import { computeToolbarPosition } from "../session/timeline/selectionToolbarPolicy";
 import { t } from "../../i18n";
@@ -10,15 +10,18 @@ export type SelectionPillState = {
 	left: number;
 	startLine: number;
 	endLine: number;
+	side?: "additions" | "deletions";
 };
 
 export type ShadowSelectionRange = {
 	startLine: number;
 	endLine: number;
+	side?: "additions" | "deletions";
 	rect: { left: number; top: number; width: number; height: number };
 };
 
 const PILL_WIDTH = 220;
+const PILL_WIDTH_WITH_ANNOTATE = 280;
 const PILL_HEIGHT = 32;
 
 type SelectionWithComposed = Selection & {
@@ -94,13 +97,14 @@ export function extractShadowSelectionLineRange(host: HTMLElement): ShadowSelect
 	// 优先取实际选区端点所在列的 [data-line]，避免分栏 Diff 右侧划选时误锚定到左侧列。
 	const anchorContainer = rawEnd >= rawStart ? range.endContainer : range.startContainer;
 	const anchorEl = findDataLineElement(anchorContainer);
+	const side: "additions" | "deletions" | undefined = anchorEl?.getAttribute?.("data-line-type") === "change-deletion" || Boolean(anchorEl?.closest?.("[data-deletions]")) ? "deletions" : undefined;
 	const rect = (anchorEl && typeof anchorEl.getBoundingClientRect === "function" ? anchorEl.getBoundingClientRect() : null) ?? shadowRoot.querySelector<HTMLElement>(`[data-line="${endLine}"]`)?.getBoundingClientRect() ?? host.getBoundingClientRect();
-	return { startLine, endLine, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } };
+	return { startLine, endLine, side, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } };
 }
 
 /** 统一托管只读文件与 Git Diff 的正文自由划选 / 行号选区浮条定位与收起生命周期。 */
-export function useShadowTextSelectionPill(opts: { hostRef: RefObject<HTMLDivElement | null>; enabled: boolean; onSelectRange?: (range: { startLine: number; endLine: number } | null) => void }) {
-	const { hostRef, enabled, onSelectRange } = opts;
+export function useShadowTextSelectionPill(opts: { hostRef: RefObject<HTMLDivElement | null>; enabled: boolean; hasAnnotate?: boolean; onSelectRange?: (range: { startLine: number; endLine: number } | null) => void }) {
+	const { hostRef, enabled, hasAnnotate = false, onSelectRange } = opts;
 	const [pill, setPill] = useState<SelectionPillState | null>(null);
 
 	const showPillForRange = useCallback(
@@ -113,10 +117,10 @@ export function useShadowTextSelectionPill(opts: { hostRef: RefObject<HTMLDivEle
 			const fallbackRect = sideLineRect ?? shadowRoot?.querySelector<HTMLElement>(`[data-line="${normalizedEnd}"]`)?.getBoundingClientRect() ?? host?.getBoundingClientRect();
 			const rect = anchorRect ?? fallbackRect;
 			if (!rect) return;
-			const pos = computeToolbarPosition({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }, { width: window.innerWidth, height: window.innerHeight }, { width: PILL_WIDTH, height: PILL_HEIGHT });
-			setPill({ ...pos, startLine: normalizedStart, endLine: normalizedEnd });
+			const pos = computeToolbarPosition({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }, { width: window.innerWidth, height: window.innerHeight }, { width: hasAnnotate ? PILL_WIDTH_WITH_ANNOTATE : PILL_WIDTH, height: PILL_HEIGHT });
+			setPill({ ...pos, startLine: normalizedStart, endLine: normalizedEnd, side });
 		},
-		[hostRef],
+		[hasAnnotate, hostRef],
 	);
 
 	useEffect(() => {
@@ -146,7 +150,7 @@ export function useShadowTextSelectionPill(opts: { hostRef: RefObject<HTMLDivEle
 				const extracted = extractShadowSelectionLineRange(currentHost);
 				if (extracted) {
 					onSelectRange?.({ startLine: extracted.startLine, endLine: extracted.endLine });
-					showPillForRange(extracted.startLine, extracted.endLine, extracted.rect);
+					showPillForRange(extracted.startLine, extracted.endLine, extracted.rect, extracted.side);
 				}
 			});
 		};
@@ -171,9 +175,9 @@ export function useShadowTextSelectionPill(opts: { hostRef: RefObject<HTMLDivEle
 }
 
 /** 共享划选引用浮条（供只读文件查看器与 Git Diff 共用）。 */
-export function EditorSelectionPill(props: { pill: SelectionPillState | null; onAttach?: (startLine: number, endLine: number) => void; onSideChat?: (startLine: number, endLine: number) => void; onDismiss: () => void }) {
-	const { pill, onAttach, onSideChat, onDismiss } = props;
-	if (!pill || (!onAttach && !onSideChat)) return null;
+export function EditorSelectionPill(props: { pill: SelectionPillState | null; onAttach?: (startLine: number, endLine: number) => void; onAnnotate?: (startLine: number, endLine: number, side?: "additions" | "deletions") => void; onSideChat?: (startLine: number, endLine: number) => void; onDismiss: () => void }) {
+	const { pill, onAttach, onAnnotate, onSideChat, onDismiss } = props;
+	if (!pill || (!onAttach && !onAnnotate && !onSideChat)) return null;
 	return createPortal(
 		<div data-editor-selection-toolbar="true" className="no-drag fixed z-[80] inline-flex h-8 items-center gap-0.5 rounded-md border border-border-strong bg-bg-popover p-1 text-caption font-medium text-text-primary shadow-[var(--shadow-popover)] animate-pideck-pop-in" style={{ top: pill.top, left: pill.left }}>
 			<span className="mr-0.5 inline-flex h-5 items-center rounded-xs bg-bg-muted px-1.5 font-mono text-micro text-text-tertiary tabular-nums">{formatLineRangeBadge(pill.startLine, pill.endLine)}</span>
@@ -191,7 +195,22 @@ export function EditorSelectionPill(props: { pill: SelectionPillState | null; on
 					<span className="whitespace-nowrap">{t("browser.annotation.actionQuote")}</span>
 				</button>
 			) : null}
-			{onAttach && onSideChat ? <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" /> : null}
+			{onAttach && onAnnotate ? <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" /> : null}
+			{onAnnotate ? (
+				<button
+					type="button"
+					data-editor-action="annotate"
+					onClick={() => {
+						onDismiss();
+						onAnnotate(pill.startLine, pill.endLine, pill.side);
+					}}
+					className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-sm px-2 text-text-primary transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95"
+				>
+					<MessageSquareText size={12} className="text-text-secondary" aria-hidden="true" />
+					<span className="whitespace-nowrap">{t("editor.review.annotate")}</span>
+				</button>
+			) : null}
+			{(onAttach || onAnnotate) && onSideChat ? <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" /> : null}
 			{onSideChat ? (
 				<button
 					type="button"

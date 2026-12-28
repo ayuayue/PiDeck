@@ -34,6 +34,20 @@ export function buildPierreBaseCSS(mode: "file" | "diff", opts?: { readOnly?: bo
 		--diffs-scrollbar-gutter-override: 6px;
 		--diffs-scrollbar-thumb: color-mix(in srgb, var(--color-border-strong) 70%, transparent);
 		--diffs-scrollbar-thumb-hover: var(--color-text-tertiary);
+		--diffs-bg-search-match-override: rgba(245, 158, 11, 0.28);
+		--diffs-bg-search-match-current-override: rgba(245, 158, 11, 0.62);
+		--diffs-fg-search-match-override: inherit;
+		--diffs-fg-search-match-current-override: var(--color-text-primary);
+	}
+	:host([data-theme="dark"]) {
+		--diffs-bg-search-match-override: rgba(251, 191, 36, 0.25);
+		--diffs-bg-search-match-current-override: rgba(251, 191, 36, 0.55);
+		--diffs-fg-search-match-override: inherit;
+		--diffs-fg-search-match-current-override: #121212;
+	}
+	[data-line-annotation],
+	[data-gutter-buffer="annotation"] {
+		background-color: transparent !important;
 	}
 	[data-overflow="wrap"],
 	[data-overflow="wrap"] [data-code] {

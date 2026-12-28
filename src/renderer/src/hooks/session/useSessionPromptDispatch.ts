@@ -1,11 +1,11 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useStore } from "jotai";
 import { t, translateI18nDescriptor } from "../../i18n";
 import { desktopApi as api } from "../../desktopApi";
 import { applyDshGoalSendTransform, buildComposerPromptSubmission } from "../../composerBehavior";
 import { resolveBusySendDelivery } from "../../../../shared/busySendDelivery";
 import { PromptCancelledError, PromptDeliveryUnknownError, PromptDeferralError } from "../../utils/promptErrors";
-import { busySendDeliveryAtom, bumpNewTurnCollapseTickAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily } from "../../atoms";
+import { busySendDeliveryAtom, bumpNewTurnCollapseTickAtom, currentSessionIdAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily } from "../../atoms";
 import { isSessionRuntimeBusy } from "./timeline/timelineSurfacePolicy";
 import { isInterruptedTurn } from "./composerSendGuards";
 import type { ImageContent, ComposerAgentMode } from "../../../../shared/types";
@@ -151,6 +151,47 @@ export function useSessionPromptDispatch({ store, setSessionDraft, currentSessio
 		},
 		[currentSessionId, dispatchPromptSnapshot, isAgentCurrentlyBusy, showToast, store, t],
 	);
+
+	useEffect(() => {
+		const handler = (event: Event) => {
+			const detail = (event as CustomEvent<{ text?: string; count?: number; mode?: "send" | "insert"; onDone?: (ok: boolean) => void }>).detail;
+			const text = detail?.text?.trim();
+			if (!text) return;
+			const count = detail.count ?? 1;
+			const insertIntoComposer = () => {
+				setPrompt((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+				requestAnimationFrame(() => {
+					document.querySelector<HTMLElement>(".composer-box:not([inert] *) .tiptap-composer-host [contenteditable], .composer-box:not([inert] *) .rich-input, .composer-box:not([inert] *) textarea")?.focus();
+				});
+				showToast(t("editor.review.insertedToComposer", { count }), 2500);
+				detail.onDone?.(true);
+			};
+			if (detail.mode === "insert") {
+				insertIntoComposer();
+				return;
+			}
+			const sessionId = currentSessionIdRef.current ?? store.get(currentSessionIdAtom);
+			if (!sessionId) {
+				showToast(t("browser.annotation.noSession"), 4500);
+				detail.onDone?.(false);
+				return;
+			}
+			if (!store.get(sessionRecordByIdAtomFamily(sessionId))) {
+				insertIntoComposer();
+				return;
+			}
+			void submitPromptSnapshot(sessionId, text).then((ok) => {
+				if (ok === true) {
+					showToast(t("editor.review.sentToAgent", { count }), 2500);
+					detail.onDone?.(true);
+				} else {
+					detail.onDone?.(false);
+				}
+			});
+		};
+		window.addEventListener("composer-review-annotations", handler);
+		return () => window.removeEventListener("composer-review-annotations", handler);
+	}, [showToast, store, submitPromptSnapshot]);
 
 	/** 将主进程抛出的错误消息中的 BUSY_ 前缀码转为前端多语言文案 */
 	function translateAgentErrorMessage(msg: string): string {

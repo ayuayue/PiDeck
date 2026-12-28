@@ -1,9 +1,13 @@
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MultiFileDiff, Virtualizer, WorkerPoolContextProvider, type FileContents, type SelectedLineRange } from "@pierre/diffs/react";
 import { t } from "../../i18n";
 import { getDiffRenderPlan } from "../../utils/diffRenderPlan";
+import { registerEditorFind } from "../../utils/editorFindBridge";
 import { buildPierreBaseCSS, PIERRE_HIGHLIGHTER_OPTIONS, PIERRE_THEME_PAIR, PIERRE_WORKER_POOL_OPTIONS, useDocumentTheme } from "../../utils/pierreDiffsSetup";
+import { ensurePierreI18nSynced } from "../../utils/pierreI18n";
+import { useCodeReviewLineAnnotations } from "./CodeReviewAnnotationCard";
 import { EditorSelectionPill, useShadowTextSelectionPill } from "./EditorSelectionPill";
+import { PierreReadOnlySearchBar } from "./PierreReadOnlySearchBar";
 
 /**
  * 文件差异对比视图（只读）：基于 @pierre/diffs 的 MultiFileDiff 渲染，
@@ -46,7 +50,27 @@ export const CodeDiffView = memo(function CodeDiffView(props: {
 	const hostRef = useRef<HTMLDivElement | null>(null);
 	const bodySelectionGuardRef = useRef(false);
 	const [selectedLines, setSelectedLines] = useState<SelectedLineRange | null>(null);
+	const [searchOpen, setSearchOpen] = useState(false);
+	const [searchFocusNonce, setSearchFocusNonce] = useState(0);
 	const hasSelectionActions = Boolean(props.onAttachSelection || props.onAskSelectionInSideChat);
+	const review = useCodeReviewLineAnnotations({ filePath: props.filePath, mode: "diff" });
+	const oldLines = useMemo(() => countLines(props.oldContent), [props.oldContent]);
+	const newLines = useMemo(() => countLines(props.newContent), [props.newContent]);
+	const plan = useMemo(() => getDiffRenderPlan(oldLines, newLines), [oldLines, newLines]);
+
+	useEffect(() => {
+		ensurePierreI18nSynced();
+	}, []);
+
+	useEffect(() => {
+		const host = hostRef.current;
+		if (!host) return;
+		return registerEditorFind(host, () => {
+			setSearchOpen(true);
+			setSearchFocusNonce((n) => n + 1);
+		});
+	}, [plan.mode]);
+
 	const handleBodySelectionRange = useCallback(() => {
 		bodySelectionGuardRef.current = true;
 		setSelectedLines(null);
@@ -61,12 +85,9 @@ export const CodeDiffView = memo(function CodeDiffView(props: {
 	} = useShadowTextSelectionPill({
 		hostRef,
 		enabled: hasSelectionActions,
+		hasAnnotate: Boolean(review.openDraft),
 		onSelectRange: handleBodySelectionRange,
 	});
-
-	const oldLines = useMemo(() => countLines(props.oldContent), [props.oldContent]);
-	const newLines = useMemo(() => countLines(props.newContent), [props.newContent]);
-	const plan = useMemo(() => getDiffRenderPlan(oldLines, newLines), [oldLines, newLines]);
 
 	const oldFile: FileContents = useMemo(
 		() => ({
@@ -151,14 +172,23 @@ export const CodeDiffView = memo(function CodeDiffView(props: {
 	}
 
 	return (
-		<div ref={hostRef} className="relative h-full min-w-0 overflow-hidden bg-[var(--color-bg-panel)]">
-			<WorkerPoolContextProvider poolOptions={PIERRE_WORKER_POOL_OPTIONS} highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}>
-				<Virtualizer className={props.wordWrap ? "code-diff-view h-full overflow-y-auto overflow-x-hidden bg-[var(--color-bg-panel)]" : "code-diff-view h-full overflow-auto bg-[var(--color-bg-panel)]"}>
-					{options !== null && <MultiFileDiff oldFile={oldFile} newFile={newFile} options={options} selectedLines={hasSelectionActions ? selectedLines : undefined} className="h-full" />}
-				</Virtualizer>
-			</WorkerPoolContextProvider>
+		<div ref={hostRef} className="relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--color-bg-panel)]">
+			<PierreReadOnlySearchBar hostRef={hostRef} open={searchOpen} focusNonce={searchFocusNonce} onClose={() => setSearchOpen(false)} mode="diff" />
+			<div className="min-h-0 flex-1 overflow-hidden">
+				<WorkerPoolContextProvider poolOptions={PIERRE_WORKER_POOL_OPTIONS} highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}>
+					<Virtualizer className={props.wordWrap ? "code-diff-view h-full overflow-y-auto overflow-x-hidden bg-[var(--color-bg-panel)]" : "code-diff-view h-full overflow-auto bg-[var(--color-bg-panel)]"}>
+						{options !== null && <MultiFileDiff oldFile={oldFile} newFile={newFile} options={options} selectedLines={hasSelectionActions ? selectedLines : undefined} lineAnnotations={review.diffAnnotations} renderAnnotation={review.renderAnnotation} className="h-full" />}
+					</Virtualizer>
+				</WorkerPoolContextProvider>
+			</div>
 
-			<EditorSelectionPill pill={selectionPill} onAttach={props.onAttachSelection ? (start, end) => onAttachRef.current?.(start, end) : undefined} onSideChat={props.onAskSelectionInSideChat ? (start, end) => onSideChatRef.current?.(start, end) : undefined} onDismiss={() => setSelectionPill(null)} />
+			<EditorSelectionPill
+				pill={selectionPill}
+				onAttach={props.onAttachSelection ? (start, end) => onAttachRef.current?.(start, end) : undefined}
+				onAnnotate={hasSelectionActions && review.openDraft ? (start, end, side) => review.openDraft?.(start, end, side) : undefined}
+				onSideChat={props.onAskSelectionInSideChat ? (start, end) => onSideChatRef.current?.(start, end) : undefined}
+				onDismiss={() => setSelectionPill(null)}
+			/>
 		</div>
 	);
 });

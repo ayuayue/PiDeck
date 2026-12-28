@@ -57,18 +57,22 @@ test("PierreCodeEditor & CodeDiffView: support selection attach, side-chat and r
 		startLine: 5,
 		endLine: 11,
 		attachLabel: "引用",
+		annotateLabel: "批注",
 		sideChatLabel: "侧边提问",
 		onAttach: () => events.push("attach"),
+		onAnnotate: () => events.push("annotate"),
 		onSideChat: () => events.push("side-chat"),
 	});
 	assert.equal(wrap.getAttribute("data-editor-selection-toolbar"), "true");
 	const buttons = wrap.children.filter((c) => c.tagName === "BUTTON");
-	assert.equal(buttons.length, 2);
+	assert.equal(buttons.length, 3);
 	assert.equal(buttons[0].getAttribute("data-editor-action"), "attach");
-	assert.equal(buttons[1].getAttribute("data-editor-action"), "side-chat");
+	assert.equal(buttons[1].getAttribute("data-editor-action"), "annotate");
+	assert.equal(buttons[2].getAttribute("data-editor-action"), "side-chat");
 	buttons[0].click();
 	buttons[1].click();
-	assert.deepEqual(events, ["attach", "side-chat"]);
+	buttons[2].click();
+	assert.deepEqual(events, ["attach", "annotate", "side-chat"]);
 
 	// 运行时校验 extractShadowSelectionLineRange（正向/反向/折叠选区/分栏右侧列锚点）
 	const makeLineEl = (line, left = 10) => ({

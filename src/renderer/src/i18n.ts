@@ -80,9 +80,19 @@ export function ensureI18nLocale(locale: SupportedLocale): Promise<void> {
 }
 
 let currentLocale: SupportedLocale = "zh-CN";
+const localeListeners = new Set<(locale: SupportedLocale) => void>();
+
+/** 订阅界面语言切换（供 @pierre/diffs 等懒加载组件同步内置文案，不反向引入重型依赖）。 */
+export function onI18nLocaleChange(listener: (locale: SupportedLocale) => void): () => void {
+	localeListeners.add(listener);
+	return () => {
+		localeListeners.delete(listener);
+	};
+}
 
 export function setI18nLocale(locale: SupportedLocale) {
 	currentLocale = locale;
+	for (const listener of localeListeners) listener(locale);
 }
 
 /** 返回当前生效 locale（pseudo 按 en-US 处理），供第三方库（如日期组件 locale）取用。 */

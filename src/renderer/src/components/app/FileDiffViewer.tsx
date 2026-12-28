@@ -33,6 +33,7 @@ import { updateInstallPreflightTasksAtom } from "../../atoms/update-install-pref
 import { currentSessionIdAtom, openSideChatAtom } from "../../atoms";
 import { HtmlPreview, openPreviewExternal } from "./preview/HtmlPreview";
 import { OpenHtmlInBrowserButton } from "./preview/OpenHtmlInBrowserButton";
+import { CodeReviewSummaryBar } from "./CodeReviewSummaryBar";
 import { fileLoadErrorMessage } from "./fileLoadErrorMessage";
 
 /** 内容指纹（与主进程 localTextRevision 同一算法）：保存时带上它做乐观锁。 */
@@ -186,7 +187,7 @@ export function FileDiffViewer(props: {
 	// 专属预览不挂空编辑器；CSV 表格也走专属预览，但仍能切回源码。
 	const dedicatedPreview = !isDiffMode && (isImage || isPdf || isAudio || isVideo || officePreviewKind !== null || (isCsv && preview));
 	const viewerRef = useRef<HTMLDivElement>(null);
-	const searchable = props.active !== false && !loading && !error && !isDiffMode && (!dedicatedPreview || isCsv);
+	const searchable = props.active !== false && !loading && !error && (isDiffMode || !dedicatedPreview || isCsv);
 	useEffect(() => {
 		if (searchable && viewerRef.current) return registerFileFind(viewerRef.current, () => setPreview(false));
 	}, [searchable, props.activeTabId, props.filePath, props.displayMode]);
@@ -549,6 +550,7 @@ export function FileDiffViewer(props: {
 						{t("editor.unlockEdit")}
 					</Button>
 				)}
+				<CodeReviewSummaryBar />
 				<div className="file-diff-header-actions">
 					{/* 重新加载：只读看盘上最新内容（AI / 外部编辑器改了文件后刷新）。
 					   有未保存改动时先确认——重读会把编辑器里的内容换掉。 */}
@@ -704,7 +706,18 @@ export function FileDiffViewer(props: {
 							<div className="flex h-full min-h-0 flex-col">
 								{/* lazy 边界：首次打开编辑器才拉取 @pierre/diffs chunk，期间轻量占位 */}
 								<Suspense fallback={editorLoading}>
-									<PierreCodeEditor value={content} lineSeparator={lineSeparatorRef.current} language={language} readOnly={readOnlyView} initialLine={props.initialLine} wordWrap={wordWrap} onChange={handleEditorChange} onAttachSelection={handleAttachSelection} onAskSelectionInSideChat={handleAskSelectionInSideChat} />
+									<PierreCodeEditor
+										value={content}
+										filePath={props.filePath}
+										lineSeparator={lineSeparatorRef.current}
+										language={language}
+										readOnly={readOnlyView}
+										initialLine={props.initialLine}
+										wordWrap={wordWrap}
+										onChange={handleEditorChange}
+										onAttachSelection={handleAttachSelection}
+										onAskSelectionInSideChat={handleAskSelectionInSideChat}
+									/>
 								</Suspense>
 							</div>
 						)}

@@ -213,8 +213,8 @@ export function useDocumentTheme(explicitTheme?: "light" | "dark"): "light" | "d
 	return theme;
 }
 
-/** 构造在 Shadow DOM 内可直接渲染的紧凑「引用 / 侧边提问」浮条 DOM（Scheme B）。 */
-export function createSelectionActionElement(options: { startLine: number; endLine: number; attachLabel: string; sideChatLabel: string; onAttach?: () => void; onSideChat?: () => void }): HTMLElement {
+/** 构造在 Shadow DOM 内可直接渲染的紧凑「引用 / 批注 / 侧边提问」浮条 DOM（Scheme B）。 */
+export function createSelectionActionElement(options: { startLine: number; endLine: number; attachLabel: string; annotateLabel?: string; sideChatLabel: string; onAttach?: () => void; onAnnotate?: () => void; onSideChat?: () => void }): HTMLElement {
 	const wrap = document.createElement("div");
 	wrap.setAttribute("data-editor-selection-toolbar", "true");
 	wrap.setAttribute("data-pierre-selection-action", "true");
@@ -225,7 +225,7 @@ export function createSelectionActionElement(options: { startLine: number; endLi
 	badge.style.cssText = "display:inline-flex;align-items:center;height:22px;padding:0 6px;margin-right:2px;border-radius:4px;background:var(--color-bg-muted,#f4f4f4);color:var(--color-text-tertiary,#666);font-family:var(--font-family-mono,ui-monospace,monospace);font-size:11px;font-variant-numeric:tabular-nums;";
 	wrap.appendChild(badge);
 
-	const makeBtn = (action: "attach" | "side-chat", label: string, svgPath: string, primary: boolean, onClick: () => void) => {
+	const makeBtn = (action: "attach" | "annotate" | "side-chat", label: string, svgPath: string, primary: boolean, onClick: () => void) => {
 		const btn = document.createElement("button");
 		btn.type = "button";
 		btn.setAttribute("data-editor-action", action);
@@ -259,15 +259,29 @@ export function createSelectionActionElement(options: { startLine: number; endLi
 		return btn;
 	};
 
-	const quoteSvg = `<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>`;
-	const sideSvg = `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/>`;
-
-	if (options.onAttach) wrap.appendChild(makeBtn("attach", options.attachLabel, quoteSvg, true, options.onAttach));
-	if (options.onAttach && options.onSideChat) {
+	const appendDivider = () => {
 		const div = document.createElement("span");
 		div.style.cssText = "width:1px;height:13px;background:var(--color-border-subtle,rgba(13,13,13,.1));margin:0 2px;flex-shrink:0;";
 		wrap.appendChild(div);
+	};
+
+	const quoteSvg = `<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>`;
+	const annotateSvg = `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8"/><path d="M8 14h4"/>`;
+	const sideSvg = `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/>`;
+
+	let count = 0;
+	if (options.onAttach) {
+		wrap.appendChild(makeBtn("attach", options.attachLabel, quoteSvg, true, options.onAttach));
+		count++;
 	}
-	if (options.onSideChat) wrap.appendChild(makeBtn("side-chat", options.sideChatLabel, sideSvg, false, options.onSideChat));
+	if (options.onAnnotate && options.annotateLabel) {
+		if (count > 0) appendDivider();
+		wrap.appendChild(makeBtn("annotate", options.annotateLabel, annotateSvg, false, options.onAnnotate));
+		count++;
+	}
+	if (options.onSideChat) {
+		if (count > 0) appendDivider();
+		wrap.appendChild(makeBtn("side-chat", options.sideChatLabel, sideSvg, false, options.onSideChat));
+	}
 	return wrap;
 }
