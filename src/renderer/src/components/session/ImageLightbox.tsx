@@ -5,6 +5,7 @@ import { t } from "../../i18n";
 import { useImageZoom } from "../../hooks/session/useImageZoom";
 import { IMAGE_ZOOM_FIT } from "./imageZoom";
 import { ImageZoomControls } from "./ImageZoomControls";
+import { Button } from "../ui-shadcn/button";
 
 /** 浮层内可聚焦元素：Tab 圈定范围（图片本体不可聚焦，动作条按钮要能 Tab 到）。 */
 const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
@@ -38,6 +39,9 @@ const KEY_PAN: Record<string, readonly [number, number]> = {
  *
  * 缩放/平移交给 `useImageZoom`（滚轮缩放 + 放大后拖拽/方向键平移）：浮层只负责关闭语义与
  * 底部控制簇，几何全部在纯函数 `imageZoom.ts` 里，别在这里手写换算。
+ *
+ * 关闭入口两个，共用同一个 `onClose`：右上角角标（大屏上鼠标要跑很远）+ 底部控制簇最右侧
+ * 的圆形关闭钮（挨着缩放药丸与复制/保存条，手指不用离开画面下方）。
  */
 export function ImageLightbox(props: { src: string; alt: string; onClose: () => void; actions?: ReactNode }) {
 	const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -116,9 +120,27 @@ export function ImageLightbox(props: { src: string; alt: string; onClose: () => 
 				style={zoom.imageStyle}
 				{...zoom.handlers}
 			/>
-			<div className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2">
+			{/* 壁纸模式下根 token 被换成半透明（bg-background/85 → 30% 白、hover 的 bg-muted/bg-accent → 5~11% 墨），这排控件压在
+			    固定的深色遮罩上：静息发灰，悬停时变成深字配深底几乎看不见。这里把底色与 hover 面钉回壁纸前的实体基色
+			    （--wallpaper-base 由外观 hook 注入），与不启用壁纸时的白/黑 85% 胶囊 + 实底 hover 一致。仅在 data-bg-image=on 时生效 */}
+			<div className="absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 [[data-bg-image=on]_&]:[--color-bg-app:var(--wallpaper-base)] [[data-bg-image=on]_&]:[--color-bg-muted:var(--wallpaper-base)] [[data-bg-image=on]_&]:[--color-bg-active:var(--wallpaper-base)]">
 				<ImageZoomControls zoom={zoom.zoom} canZoomIn={zoom.canZoomIn} canZoomOut={zoom.canZoomOut} onZoomIn={zoom.zoomIn} onZoomOut={zoom.zoomOut} onReset={zoom.reset} />
 				{props.actions}
+				{/* 圆形关闭钮：与缩放药丸同高（icon-sm = 28px）同底色/描边，hover 与药丸同款，
+				    放在控制簇最右而不是塞进药丸内部——药丸是连续量，关闭是离散动作 */}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					type="button"
+					data-close-action="true"
+					data-testid="image-preview-close-bottom"
+					className="rounded-full border border-border/70 bg-background/85 text-muted-foreground shadow-sm backdrop-blur-sm transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted hover:text-foreground active:scale-95"
+					onClick={onClose}
+					title={t("app.imagePreviewClose")}
+					aria-label={t("app.imagePreviewClose")}
+				>
+					<X size={14} strokeWidth={2.4} aria-hidden="true" />
+				</Button>
 			</div>
 		</div>
 	);

@@ -43,6 +43,30 @@ test("浮层接上缩放控制器：图片拿 transform，底部控制簇挂上�
 	assert.match(lightbox, /className=\{`touch-none/);
 });
 
+test("底部控制簇最右侧有圆形关闭钮，与右上角角标共用同一个 onClose", () => {
+	// 大屏上右上角的关闭钮离画面/鼠标太远：在缩放药丸 + 动作条旁边再给一个圆形关闭钮
+	const cluster = lightbox.slice(lightbox.indexOf("bottom-6 left-1/2"), lightbox.indexOf("</div>", lightbox.indexOf("bottom-6 left-1/2")));
+	assert.match(cluster, /<ImageZoomControls[\s\S]*\{\s*props\.actions\s*\}[\s\S]*data-testid="image-preview-close-bottom"/, "关闭钮在缩放药丸与动作条之后");
+	assert.match(cluster, /onClick=\{onClose\}/, "点圆形关闭钮走同一个 onClose");
+	assert.match(cluster, /rounded-full\b[^"]*\bborder\b/, "圆形描边钮（与药丸同底色 token）");
+	assert.match(cluster, /size="icon-sm"/, "与缩放药丸同高（icon-sm = 28px），不许临时写 h-7/size-7");
+	assert.match(cluster, /title=\{t\("app\.imagePreviewClose"\)\}/, "图标钮必须有 title + aria-label");
+	assert.match(cluster, /aria-label=\{t\("app\.imagePreviewClose"\)\}/);
+	assert.match(cluster, /data-close-action="true"/, "归属浮层的 panel 关闭域（快捷键能点到）");
+	assert.match(cluster, /<X\b/, "用 lucide 的叉叉图标");
+	// 两个入口必须都在同一容器内且都是 panel 域的关闭动作，否则快捷键只会命中其中一个
+	assert.equal((lightbox.match(/data-close-action="true"/g) ?? []).length, 2);
+});
+
+test("底部控制簇在壁纸模式下把底色/hover 面钉回实体基色（否则压在深色遮罩上发灰、悬停消失）", () => {
+	// 壁纸模式把 --color-bg-app / --color-bg-muted / --color-bg-active 换成 5~30% 的半透明，
+	// 而浮层底是固定深色遮罩（rgba(0,0,0,.78)）：不钉回则药丸/复制保存/关闭钮悬停时变成 5% 墨底 + 深字。
+	const cluster = lightbox.slice(lightbox.indexOf("bottom-6 left-1/2"), lightbox.indexOf('data-testid="image-preview-close-bottom"'));
+	assert.match(cluster, /\[\[data-bg-image=on\]_&\]:\[--color-bg-app:var\(--wallpaper-base\)\]/, "静息底回实体基色");
+	assert.match(cluster, /\[\[data-bg-image=on\]_&\]:\[--color-bg-muted:var\(--wallpaper-base\)\]/, "bg-muted 悬停面（ghost 按钮）");
+	assert.match(cluster, /\[\[data-bg-image=on\]_&\]:\[--color-bg-active:var\(--wallpaper-base\)\]/, "bg-accent 悬停面（hover:bg-accent）");
+});
+
 test("键盘也能平移：放大后方向键走 hook 的 panBy（与拖拽共用夹取）", () => {
 	// 只加缩放不加键盘平移 = 放大后只能靠鼠标看到被裁掉的部分
 	assert.match(lightbox, /const KEY_PAN[\s\S]{0,200}ArrowLeft/);

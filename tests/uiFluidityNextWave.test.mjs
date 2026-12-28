@@ -8,7 +8,7 @@ const noop = () => undefined;
 const component =
 	(tag) =>
 	({ children, className, role, ...props }) =>
-		React.createElement(tag, { className, role, ...(tag === "button" ? { type: props.type, disabled: props.disabled, "aria-label": props["aria-label"] } : {}) }, children);
+		React.createElement(tag, { className, role, ...(tag === "button" ? { type: props.type, disabled: props.disabled, "aria-label": props["aria-label"], "data-testid": props["data-testid"], "data-close-action": props["data-close-action"] } : {}) }, children);
 const icons = Object.fromEntries(
 	["X", "Minus", "Plus", "Clock", "History", "ListFilter", "PlayCircle", "Sliders", "Home", "ListTodo", "MessageSquare", "ArrowLeft", "ArrowRight", "ChevronDown", "MoreHorizontal", "PawPrint", "CornerUpLeft", "GitFork", "ChevronLeft", "ChevronRight"].map((name) => [name, component("svg")]),
 );
@@ -19,6 +19,7 @@ function renderLightbox() {
 			"react-dom": { createPortal: (node) => node },
 			"lucide-react": icons,
 			"../../i18n": { t: (key) => key },
+			"../ui-shadcn/button": { Button: component("button") },
 			"../../hooks/session/useImageZoom": {
 				useImageZoom: () => ({
 					zoom: 100,
@@ -47,6 +48,11 @@ test("ImageLightbox runtime DOM includes soft entrance while retaining dialog an
 	assert.match(html, /aria-modal="true"/);
 	assert.match(html, /image-preview-close z-10[^\"]*active:scale-95/);
 	assert.match(html, /style="transform:none"/);
+	// 底部控制簇最右侧的圆形关闭钮（大屏上不用跑到右上角），与角标关闭共用同一个 onClose
+	assert.match(html, /data-testid="image-preview-close-bottom"/);
+	assert.match(html, /aria-label="app.imagePreviewClose"/);
+	assert.match(html, /rounded-full border border-border\/70 bg-background\/85[^"]*active:scale-95/);
+	assert.equal((html.match(/data-close-action="true"/g) ?? []).length, 2, "两个关闭入口都归属同一个 panel 关闭域");
 });
 
 test("ImageZoomControls runtime DOM keeps tactile zoom buttons and accessible reset semantics", () => {

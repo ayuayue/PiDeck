@@ -214,3 +214,66 @@ test("markdown 图片布局：同段多图并排瓷砖、单图限高、点击�
 	await window.keyboard.press("Escape");
 	await expect(dialog).toHaveCount(0, { timeout: 5_000 });
 });
+
+test("图片预览：底部控制簇最右侧的圆形关闭钮就在缩放药丸旁边，点它关掉浮层", async ({ window }) => {
+	test.setTimeout(60_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+
+	await window.getByRole("tab", { name: "项目" }).click();
+	await window.locator(".conversation", { hasText: "img-layout" }).first().click();
+	const historyRow = window.locator(".conversation", { hasText: "图片布局巡检" }).first();
+	await expect(historyRow).toBeVisible({ timeout: 20_000 });
+	await historyRow.click();
+	const timeline = window.locator(".message-timeline");
+	await expect(timeline).toContainText("同段两张", { timeout: 20_000 });
+
+	await timeline.locator("img").nth(2).click();
+	const dialog = window.getByRole("dialog");
+	await expect(dialog).toBeVisible({ timeout: 5_000 });
+
+	// 两个关闭入口共用同一个可读名称：右上角角标 + 底部控制簇最右的圆形钮
+	const closeButtons = dialog.getByRole("button", { name: "关闭图片预览" });
+	await expect(closeButtons).toHaveCount(2);
+	const bottomClose = dialog.getByTestId("image-preview-close-bottom");
+	await expect(bottomClose).toBeVisible();
+
+	// 几何：圆形（宽=高，圆角半宽）、在底部居中控制簇内、紧跟在缩放药丸与复制/保存条右侧
+	const metrics = await bottomClose.evaluate((node) => {
+		const rect = node.getBoundingClientRect();
+		const style = getComputedStyle(node);
+		const dialogRect = node.closest('[role="dialog"]')?.getBoundingClientRect();
+		const cluster = node.parentElement?.getBoundingClientRect();
+		const pill = node.parentElement?.querySelector('[data-testid="image-zoom-level"]')?.parentElement?.getBoundingClientRect();
+		const copy = node.parentElement?.querySelector('[data-testid="markdown-image-copy"]')?.parentElement?.getBoundingClientRect();
+		return {
+			width: rect.width,
+			height: rect.height,
+			radius: Number.parseFloat(style.borderTopLeftRadius),
+			right: rect.right,
+			left: rect.left,
+			top: rect.top,
+			dialogRight: dialogRect?.right ?? 0,
+			dialogBottom: dialogRect?.bottom ?? 0,
+			dialogWidth: dialogRect?.width ?? 0,
+			dialogCenterX: (dialogRect?.left ?? 0) + (dialogRect?.width ?? 0) / 2,
+			clusterCenterX: cluster ? cluster.left + cluster.width / 2 : 0,
+			pillRight: pill?.right ?? 0,
+			copyRight: copy?.right ?? 0,
+		};
+	});
+	expect(metrics.width).toBeCloseTo(metrics.height, 0);
+	expect(metrics.width).toBeGreaterThanOrEqual(28);
+	expect(metrics.radius).toBeGreaterThanOrEqual(metrics.width / 2 - 0.5);
+	// 紧跟在药丸 + 复制/保存条右侧（间距 8px 档）
+	expect(metrics.left).toBeGreaterThan(metrics.copyRight);
+	expect(metrics.left - metrics.copyRight).toBeLessThanOrEqual(12);
+	expect(metrics.pillRight).toBeLessThan(metrics.copyRight);
+	// 位于浮层底部居中控制簇内，不是右上角那一个
+	expect(Math.abs(metrics.clusterCenterX - metrics.dialogCenterX)).toBeLessThan(2);
+	expect(metrics.dialogBottom - metrics.top).toBeLessThan(80);
+	expect(metrics.dialogRight - metrics.right).toBeGreaterThan(200);
+
+	// 点它真的关掉浮层（不是个不响应的装饰）
+	await bottomClose.click();
+	await expect(dialog).toHaveCount(0, { timeout: 5_000 });
+});
