@@ -331,7 +331,7 @@ export function useComposerSendInteraction(options: ComposerSendInteractionOptio
 				void promoteAndSend(resolveBusySendDelivery(isBusy, store.get(busySendDeliveryAtom), isAcpBackend ? "acp" : undefined));
 			}
 		},
-		[closeSuggestions, cursor, draft, getPromptHistory, historyIndex, isBusy, mode, promoteAndSend, savedDraft, selectedSuggestionIndex, selectSuggestion, sendShortcut, sessionId, setDraft, store, suggestionItems, suggestionsOpen],
+		[closeSuggestions, cursor, draft, getPromptHistory, historyIndex, isAcpBackend, isBusy, mode, promoteAndSend, savedDraft, selectedSuggestionIndex, selectSuggestion, sendShortcut, sessionId, setDraft, store, suggestionItems, suggestionsOpen],
 	);
 
 	return { promoteAndSend, selectSuggestion, closeSuggestions, onChange, suggestionRef, onKeyDown };

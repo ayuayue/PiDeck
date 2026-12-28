@@ -557,13 +557,15 @@ export function useSessionRunControl({
 		if (!sessionId) return undefined;
 		const runtime = store.get(sessionRuntimeBySessionIdAtomFamily(sessionId));
 		const target = toSessionRuntimeTarget(sessionId, runtime);
-		const busy = replacingSessionIdsRef.current.has(sessionId) || stoppingSessionIdsRef.current.has(sessionId) || activatingSessionId === sessionId || reloadingSessionId === sessionId || (Boolean(target?.agentId) && restartingAgentId === target?.agentId) || queueFlushBySessionRef.current.has(sessionId);
+		const busy = replacingSessionIdsRef.current.has(sessionId) || stoppingSessionIdsRef.current.has(sessionId) || activatingSessionId === sessionId || reloadingSessionId === sessionId || (Boolean(target?.agentId) && restartingAgentId === target?.agentId);
 		const activeQueued = queuedPromptsRef.current[sessionId] ?? [];
 		return sessionRunCapabilities({
 			state: resolveSessionRunState(runtime, Boolean(target)),
 			hasBinding: Boolean(target),
 			busy,
-			hasInFlightQueuedPrompt: activeQueued.some((qp) => qp.status === "sending" || qp.status === "unknown"),
+			// ACP 的 sessions.sendPrompt 阻塞到整轮结算，queueFlushBySessionRef 在整轮期间保持占用；
+			// 归入 hasInFlightQueuedPrompt 只拦重启/热重载、不拦 abort，避免队列回合中无法「停止 / 立即发送」。
+			hasInFlightQueuedPrompt: queueFlushBySessionRef.current.has(sessionId) || activeQueued.some((qp) => qp.status === "sending" || qp.status === "unknown"),
 		});
 	}
 

@@ -136,9 +136,10 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 				if (gateRuntime?.status === "starting" || gateRuntime?.status === "running" || gateRuntime?.state?.isStreaming || gateRuntime?.state?.isExecutingTool) clearDrainGate(sessionId);
 			}
 			// ACP「立即发送」前置停止完成：旧回合结算后 idle 出现，立即派出用户置顶的那条。
-			// 不依赖调用方二次点击，也不会被 abort 的抑制钉住。
+			// 不依赖调用方二次点击，也不会被 abort 的抑制钉住；若旧队列 flush 尚未退出 finally，
+			// 保留意图待其释放锁后的 150ms 续排接手，避免在锁占用瞬间过早丢掉意图。
 			for (const sessionId of sendNowAfterStopRef.current) {
-				if (!canFlushQueuedPrompt(sessionId)) continue;
+				if (queueFlushBySessionRef.current.has(sessionId) || !canFlushQueuedPrompt(sessionId)) continue;
 				sendNowAfterStopRef.current.delete(sessionId);
 				void flushNextQueuedPrompt(sessionId);
 			}
@@ -417,8 +418,9 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 			return accepted;
 		} catch (error) {
 			if (error instanceof PromptCancelledError) {
-				// 用户主动停止：不是投递失败，退回 pending 等停止后由「立即发送」续排，不弹错。
-				settle({ type: "deferred" });
+				// 用户主动停止打断了正在跑的这条队列回合：消息已送出并留在时间线，
+				// 不能退回 pending（否则会在空闲或下一轮结束后重复发送），按已消费移出队列且不弹错。
+				settle({ type: "accepted" });
 				return false;
 			}
 			const errorMessage = error instanceof Error ? error.message : String(error);
@@ -470,6 +472,7 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 		if (!claimed.prompt) return;
 		const flush = beginFlush(sessionId);
 		if (!flush) return;
+		sendNowAfterStopRef.current.delete(sessionId);
 		updateQueuedPrompts(() => claimed.queues);
 		try {
 			// 投递被接受就落门禁：下一条必须等本回合真的忙起来（或超时）才允许发。

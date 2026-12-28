@@ -3073,3 +3073,55 @@ test("set_mode:agent 拒绝 session/set_mode 时只记日志，会话照常可�
 	assert.equal(result.accepted, true, "档位下发失败不影响会话可用性");
 	await manager.stop(tab.id);
 });
+
+for (const settleMode of ["cancelled-result", "interrupted-error"]) {
+	test(`abort 结算后清零取消态（${settleMode}）：后续发消息不再卡死在 abort-in-progress`, async (t) => {
+		let turn = 0;
+		let firstPromptId = null;
+		const { manager, createAgent, lastProc } = harness(t, {
+			handler: (frame, { writeFromCli }) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: `sess-abort-next-${settleMode}` };
+				if (frame.method === "session/prompt") {
+					turn += 1;
+					if (turn === 1) {
+						firstPromptId = frame.id;
+						return undefined; // 挂起等待 abort
+					}
+					writeFromCli({
+						jsonrpc: "2.0",
+						method: "session/update",
+						params: { sessionId: `sess-abort-next-${settleMode}`, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "second ok" } } },
+					});
+					return { stopReason: "end_turn" };
+				}
+				return {};
+			},
+		});
+		const tab = await createAgent();
+		const first = manager.sendPrompt({ agentId: tab.id, message: "first" });
+		await waitFor(() => firstPromptId !== null, "first prompt dispatched");
+		await manager.abort(tab.id);
+		// 停止在飞期间新发消息应确定退回 abort-in-progress，不与 session/cancel 抢回合
+		const midAbort = await manager.sendPrompt({ agentId: tab.id, message: "during abort" });
+		assert.equal(midAbort.accepted, false);
+		assert.equal(midAbort.deferral, "abort-in-progress");
+
+		if (settleMode === "cancelled-result") {
+			lastProc().writeFromCli({ jsonrpc: "2.0", id: firstPromptId, result: { stopReason: "cancelled" } });
+			const firstResult = await first;
+			assert.equal(firstResult.accepted, true);
+		} else {
+			lastProc().writeFromCli({ jsonrpc: "2.0", id: firstPromptId, error: { code: -32000, message: "Interrupted by user" } });
+			const firstResult = await first;
+			assert.equal(firstResult.accepted, false);
+			assert.equal(firstResult.cancelled, true);
+		}
+
+		// 旧回合已结算回 idle：随后发的新消息必须正常发出，不得再被残留的 cancelling 拦成 abort-in-progress
+		const second = await manager.sendPrompt({ agentId: tab.id, message: "after stop" });
+		assert.equal(second.accepted, true, "停止结算后下一条消息必须正常发送");
+		assert.equal(turn, 2);
+		await manager.stop(tab.id);
+	});
+}

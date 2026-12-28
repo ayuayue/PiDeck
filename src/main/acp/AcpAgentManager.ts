@@ -37,7 +37,7 @@ import { LocalAcpTools } from "./LocalAcpTools";
 import { clearAcpRuntimeTimers, killAcpRuntimeProcess, shutdownAcpRuntimeProcess } from "./acpRuntimeTeardown";
 import type { AcpProxyEnvSettings } from "../sessions/sessionProxyPolicy";
 import { AcpUpdatePipeline } from "./AcpUpdatePipeline";
-import { describeEmptyTurn, emptyTurnRejection, escalatedStopRejection, hasTurnOutput, isNativeCommandPrompt, promptResultSnippet, resolvePromptDispatch, stalledTurnRejection } from "./acpTurnSettlement";
+import { describeEmptyTurn, emptyTurnRejection, escalatedStopRejection, hasTurnOutput, isNativeCommandPrompt, promptResultSnippet, resolvePromptDispatch, stalledTurnRejection, takeAcpTurnCancellation } from "./acpTurnSettlement";
 import { decideAcpTurnRetry, resolveAcpTurnRetrySettings, type AcpTurnRetrySettings } from "./acpTurnRetry";
 import { failureMessage } from "../../shared/retry/transientFailure";
 import { pushStderrTail } from "./acpRuntimeDiagnostics";
@@ -570,9 +570,11 @@ export class AcpAgentManager implements SessionAgentGateway {
 			// 用户主动取消(cancelling)不撤回:语义同 pi 后端 abort,用户消息留在时间线。
 			// 结算用 cancelled,与 abort 语义一致，不算错误。
 			const timedOut = error instanceof AcpTimeoutError;
+			// 在推送 idle 前取走并清零取消态，避免残留 user_stop 把后续发送拦成 abort-in-progress。
+			const { wasCancelling, cancelReason, escalatedStop } = takeAcpTurnCancellation(runtime);
 			const uncertain = timedOut || error instanceof AcpInterruptedError || (isCodexRuntime(runtime) && runtime.turnSawActivity) || (runtime.turnSawActivity && runtime.conn?.isClosed());
-			if (!runtime.cancelling && !uncertain) runtime.projection = rollbackAcpUserPrompt(runtime.projection, seededIndex);
-			runtime.projection = settleAcpTurn(runtime.projection, runtime.cancelling ? "cancelled" : "error");
+			if (!wasCancelling && !uncertain) runtime.projection = rollbackAcpUserPrompt(runtime.projection, seededIndex);
+			runtime.projection = settleAcpTurn(runtime.projection, wasCancelling ? "cancelled" : "error");
 			runtime.turnActive = false;
 			this.lifecycle.clearActivity(runtime);
 			runtime.permissions.cancelAll();
@@ -581,12 +583,14 @@ export class AcpAgentManager implements SessionAgentGateway {
 			// 排在它后面反复超时(opencode 卡死实测);abort() 也因 turnActive 已清而 no-op。
 			// 超时必须补发 session/cancel 让 agent 收口旧回合,否则会话永久卡死。
 			if (timedOut && runtime.conn && !runtime.conn.isClosed()) {
-				if (!runtime.cancelling) {
-					runtime.cancelling = true;
+				if (!wasCancelling) {
 					runtime.conn.notify("session/cancel", { sessionId: runtime.acpSessionId, reason: "turn_timeout" });
 				}
 				// 取消通知没有回执，超时的 prompt 已不在 pending 中，不能再把同一连接交给下一轮。
-				if (isCodexRuntime(runtime)) await this.shutdownProcess(runtime);
+				if (isCodexRuntime(runtime)) {
+					runtime.cancelling = true;
+					await this.shutdownProcess(runtime);
+				}
 			}
 			// 连接死亡等外部终态(error/closed)由 closed handler 结算,不回 idle;
 			// 仅本回合请求失败(如 JSON-RPC 拒绝)从 running 回 idle。
@@ -596,7 +600,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			}
 			const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex);
 			let descriptor: { i18nKey: string; i18nParams?: Record<string, string | number>; debugDetails?: string } | undefined = authRequiredDescriptor(error, runtime.tool) ?? promptTurnTimeoutDescriptor(error, runtime.tool);
-			if (runtime.cancelReason !== "user_stop") descriptor = recordAcpTurnFailure(runtime, error, descriptor);
+			if (cancelReason !== "user_stop") descriptor = recordAcpTurnFailure(runtime, error, descriptor);
 			this.updates.flushMessages(runtime, true);
 			this.emit(agentEventTags.agentsState, this.list());
 			this.emitRuntimeState(input.agentId);
@@ -605,12 +609,12 @@ export class AcpAgentManager implements SessionAgentGateway {
 			await this.persistArchive(runtime);
 			// 升级强杀（abort 宽限超时/二次停止/stall）：用户消息已留在时间线（cancelling 不回滚），
 			// delivery=unknown（CLI 是否已处理不可知，不回填草稿避免重发重复），文案本地化并带原因。
-			if (runtime.escalatedStop && !timedOut && !runtime.codexWaitFailure) {
-				return escalatedStopRejection(runtime.escalatedStop, message, runtime.tool.name);
+			if (escalatedStop && !timedOut && !runtime.codexWaitFailure) {
+				return escalatedStopRejection(escalatedStop, message, runtime.tool.name);
 			}
 			// 用户主动停止时 CLI 常以 "Interrupted by user" 之类的 RPC 错误收口旧回合；
 			// 这是取消的预期结果，不是发送失败——不能回填草稿或弹「Interrupted by user」。
-			if (runtime.cancelling && runtime.cancelReason === "user_stop") {
+			if (wasCancelling && cancelReason === "user_stop") {
 				return { accepted: false, error: message, delivery: "rejected", cancelled: true };
 			}
 			// AUTH_REQUIRED（凭据过期等回合期失败）：描述符随拒收结果透出登录引导。
@@ -619,6 +623,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			return { accepted: false, error: message, delivery: hasOutput || uncertain ? "unknown" : "rejected", ...(descriptor ?? {}) };
 		}
 		runtime.turnActive = false;
+		const { cancelReason } = takeAcpTurnCancellation(runtime);
 		this.lifecycle.clearActivity(runtime);
 		runtime.permissions.cancelAll();
 		runtime.inFlightToolCalls.clear();
@@ -629,7 +634,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		// 产出判定提前算：记账只对真有可见输出的回合做（空白回合稍后会被回滚并报错）。
 		const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex);
 		// 普通 ACP 的静默取消有输出时按失败收口，零产出仍由空白回合守卫处理（#500）。
-		if (runtime.cancelReason === "stall" && hasOutput) {
+		if (cancelReason === "stall" && hasOutput) {
 			if (retryAttempts > 0) {
 				runtime.projection = upsertAcpRetryStatus(runtime.projection, { agentId: runtime.tab.id, status: "error", attempt: retryAttempts, maxAttempts: retrySettings.maxRetries, delayMs: 0, errorMessage: "turn stalled and was cancelled" });
 			}
@@ -663,7 +668,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		// 用户主动停止(cancelling 且来源 user_stop,CLI 回 cancelled)不在此列:语义同 pi 后端
 		// abort,正常收口;看门狗 stall 代发的 cancel 不豁免——那就是本守卫要抓的异常形态
 		//（已有可见产出的 stall 已在上面按失败收口，走到这里只剩零产出形态）。
-		if (!hasOutput && runtime.cancelReason !== "user_stop") {
+		if (!hasOutput && cancelReason !== "user_stop") {
 			// CLI 原生命令（`/clear` 等）由 CLI 自己执行，本来就不产出 assistant/tool 正文：
 			// 它与「事件流丢失」在消息层面同形（#512）。此时回滚用户条目 + 报 emptyTurn 是谎报
 			// 发送失败（命令其实已执行），改为落一张中性回执卡收口；诊断仍写日志供排查。
@@ -714,7 +719,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		await this.persistArchive(runtime);
 		// 真正成功收口（已过空白回合守卫）：通知装配层（会话完成通知 / 桌宠 done 气泡）。
 		// 用户主动停止不算完成，与 pi 的 agent_settled 语义一致。
-		if (runtime.cancelReason !== "user_stop") this.notifyAgentSettled(input.agentId, runtime.tab.title);
+		if (cancelReason !== "user_stop") this.notifyAgentSettled(input.agentId, runtime.tab.title);
 		return { accepted: true };
 	}
 

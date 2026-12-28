@@ -60,7 +60,7 @@ export function queuedPromptHarness({ status = "idle", dispatch = async () => {}
 	});
 	Object.assign(atoms, load("src/renderer/src/atoms/session-atoms.ts"), load("src/renderer/src/atoms/composer-atoms.ts"));
 	const { useQueuedPrompt } = load("src/renderer/src/hooks/useQueuedPrompt.ts");
-	const { PromptDeliveryUnknownError } = load("src/renderer/src/utils/promptErrors.ts");
+	const { PromptDeliveryUnknownError, PromptCancelledError } = load("src/renderer/src/utils/promptErrors.ts");
 	const displayAgentsRef = { current: [] };
 	const queueFlushBySessionRef = { current: new Set() };
 	const makeEditor = (id) => ({ focus: () => focused.push(id), scrollHeight: 80, scrollTop: 0 });
@@ -109,6 +109,7 @@ export function queuedPromptHarness({ status = "idle", dispatch = async () => {}
 		composerTextareaRef,
 		pendingComposerCaretRef,
 		PromptDeliveryUnknownError,
+		PromptCancelledError,
 		addSession,
 		setRuntime,
 		unmount: () => host.unmount(),

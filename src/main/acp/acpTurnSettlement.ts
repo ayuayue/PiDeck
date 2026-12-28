@@ -27,13 +27,27 @@ export function resolvePromptDispatch(input: SendPromptInput, runtime: AcpAgentR
 	}
 	// 停止已发出但旧回合尚未收口：把新消息确定退回队列（abort-in-progress），
 	// 否则直接派发会与 session/cancel 抢同一个回合，换来 CLI 的「Interrupted by user」。
-	if (runtime.cancelling && runtime.cancelReason === "user_stop") {
+	// 仅在旧回合仍活跃（turnActive）时生效：回合结算后不得残留拦住后续正常发送。
+	if (runtime.turnActive && runtime.cancelling && runtime.cancelReason === "user_stop") {
 		return { rejection: { accepted: false, error: "ACP abort is in progress", delivery: "rejected", deferral: "abort-in-progress", i18nKey: "app.promptQueuedForAbort" } };
 	}
 	if (runtime.turnActive) {
 		return { rejection: { accepted: false, error: "ACP agent is still responding; stop or wait for the current turn", delivery: "rejected", i18nKey: "acp.turnBusy", i18nParams: { tool: runtime.tool.name } } };
 	}
 	return { conn };
+}
+
+/** 回合结算时取走本轮取消标记并立即复位 runtime：调用方用返回的快照收口本轮，
+ *  同时保证 idle 推送与后续新派发看到的都是已清零的取消态（不得残留 user_stop 永久拦截发送）。 */
+export function takeAcpTurnCancellation(runtime: Pick<AcpAgentRuntime, "cancelling" | "cancelReason" | "escalatedStop">): {
+	wasCancelling: boolean;
+	cancelReason: AcpAgentRuntime["cancelReason"];
+	escalatedStop: AcpAgentRuntime["escalatedStop"];
+} {
+	const snapshot = { wasCancelling: runtime.cancelling, cancelReason: runtime.cancelReason, escalatedStop: runtime.escalatedStop };
+	runtime.cancelling = false;
+	runtime.cancelReason = null;
+	return snapshot;
 }
 
 /** seededIndex 之后是否出现 assistant/tool 条目（用户条目本身不算产出）。 */

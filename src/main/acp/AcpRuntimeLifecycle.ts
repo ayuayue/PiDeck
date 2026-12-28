@@ -80,6 +80,8 @@ export class AcpRuntimeLifecycle {
 		if (runtime.status !== "running" && runtime.status !== "starting") return;
 		this.host.clearTurnTimers(runtime);
 		runtime.turnActive = false;
+		runtime.cancelling = false;
+		runtime.cancelReason = null;
 		this.clearActivity(runtime);
 		runtime.status = runtime.conn && !runtime.conn.isClosed() ? "idle" : "error";
 		runtime.tab.status = runtime.status;

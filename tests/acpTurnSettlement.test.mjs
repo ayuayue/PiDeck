@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { describeEmptyTurn, emptyTurnRejection, isNativeCommandPrompt, promptResultSnippet, resolvePromptDispatch, stalledTurnRejection } = loadTsCommonJs("src/main/acp/acpTurnSettlement.ts");
+const { describeEmptyTurn, emptyTurnRejection, isNativeCommandPrompt, promptResultSnippet, resolvePromptDispatch, stalledTurnRejection, takeAcpTurnCancellation } = loadTsCommonJs("src/main/acp/acpTurnSettlement.ts");
 
 test("describeEmptyTurn 把 stderr 排在最前,并带上 stopReason/update 统计/通知/响应原文", () => {
 	const details = describeEmptyTurn({
@@ -51,15 +51,27 @@ test("stalledTurnRejection:被看门狗掐断的回合按失败收口(#500)", ()
 	assert.equal(stalledTurnRejection("CodeBuddy").debugDetails, undefined);
 });
 
-test('resolvePromptDispatch: 用户停止在飞时新消息退回队列，而不是撞 "Interrupted by user"', () => {
+test("resolvePromptDispatch: 用户停止在飞时新消息退回队列，回合结束后不再拦住后续发送", () => {
 	const conn = { isClosed: () => false };
-	const runtime = { conn, turnActive: false, cancelling: true, cancelReason: "user_stop", tool: { name: "CodeBuddy" }, agentInfo: { capabilities: {} } };
-	const rejection = resolvePromptDispatch({ agentId: "a", message: "hello" }, runtime);
+	const activeStopping = { conn, turnActive: true, cancelling: true, cancelReason: "user_stop", tool: { name: "CodeBuddy" }, agentInfo: { capabilities: {} } };
+	const rejection = resolvePromptDispatch({ agentId: "a", message: "hello" }, activeStopping);
 	assert.equal(rejection.rejection.deferral, "abort-in-progress");
 	assert.equal(rejection.rejection.delivery, "rejected");
 	assert.equal(rejection.rejection.accepted, false);
+	// 旧回合已结算（turnActive=false）：即使取消标记未清也不得永久拦住后续发送
+	assert.equal(resolvePromptDispatch({ agentId: "a", message: "hello" }, { ...activeStopping, turnActive: false }).conn, conn);
 	// 超时补发 cancel 不是用户主动停止：不得误判为 abort-in-progress
-	assert.equal(resolvePromptDispatch({ agentId: "a", message: "hello" }, { ...runtime, cancelReason: "turn_timeout" }).conn, conn);
+	assert.equal(resolvePromptDispatch({ agentId: "a", message: "hello" }, { ...activeStopping, turnActive: false, cancelReason: "turn_timeout" }).conn, conn);
+});
+
+test("takeAcpTurnCancellation: 返回本轮取消快照并立即清零 runtime 标记", () => {
+	const runtime = { cancelling: true, cancelReason: "user_stop", escalatedStop: "abort_no_response" };
+	const taken = takeAcpTurnCancellation(runtime);
+	assert.equal(taken.wasCancelling, true);
+	assert.equal(taken.cancelReason, "user_stop");
+	assert.equal(taken.escalatedStop, "abort_no_response");
+	assert.equal(runtime.cancelling, false);
+	assert.equal(runtime.cancelReason, null);
 });
 
 test("isNativeCommandPrompt:行首斜杠视为 CLI 原生命令,带图片的按普通 prompt 走(#512)", () => {

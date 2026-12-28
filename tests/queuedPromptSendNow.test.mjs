@@ -134,3 +134,40 @@ test("queue rows expose one send-now action instead of a duplicate steer toggle"
 	assert.match(row, /onChangeBehavior\(props\.sessionId, props\.prompt\.id, "followUp"\)/, "the follow-up toggle stays");
 	assert.equal(row.match(/app\.queuedSteerUnavailable/g), null, "the dead steer-unavailable hint is gone");
 });
+
+test("ACP send-now while a queued turn is running drops the cancelled turn and dispatches the promoted prompt", async () => {
+	const pending = [];
+	const h = queuedPromptHarness({
+		status: "idle",
+		dispatch: async (_sessionId, message) => {
+			if (message === "expanded:running-turn") {
+				await new Promise((_resolve, reject) => {
+					pending.push(reject);
+				});
+			}
+		},
+	});
+	h.addSession("C", "idle", 1, "acp");
+	h.queue.enqueueQueuedPrompt("C", queuedPrompt("running-turn"));
+	const runningFlush = h.queue.flushNextQueuedPrompt("C");
+	assert.equal(pending.length, 1, "first queued turn is in flight");
+	h.setRuntime("C", "running", 1, { isTurnActive: true });
+
+	// 运行中再排一条并点「立即发送」：停止正在跑的队列回合后，只发置顶那条，不能把已打断的旧回合重新放回队列
+	h.queue.enqueueQueuedPrompt("C", queuedPrompt("wanted"));
+	await h.queue.sendQueuedPromptNow("C", "wanted", () => {
+		// 模拟主进程先推 idle 再结算旧 prompt 为 cancelled
+		h.setRuntime("C", "idle", 1, { isTurnActive: false });
+		pending[0](new h.PromptCancelledError());
+	});
+	await runningFlush;
+	h.fireTimers(150);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(
+		h.submissions.map((entry) => entry[1]),
+		["expanded:running-turn", "expanded:wanted"],
+		"the promoted prompt dispatches without re-sending the cancelled turn",
+	);
+	assert.equal(h.queue.queuedPromptsRef.current.C, undefined, "cancelled in-flight turn is removed rather than re-queued");
+	h.unmount();
+});

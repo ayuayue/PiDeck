@@ -91,6 +91,19 @@ for (const state of ["starting", "queued", "flushing"]) {
 	});
 }
 
+test("unified run control allows abort while a queued ACP turn holds queueFlushBySessionRef", async () => {
+	const h = harness({ status: "running" });
+	h.sessions.abortRuntime = async (target) => {
+		h.calls.push(["abort", plain(target)]);
+		return { ok: true, value: undefined };
+	};
+	h.deps.queueFlushBySessionRef.current.add("source-a");
+	assert.equal(h.render().getSessionRunCapabilities("source-a").canAbort, true);
+	assert.equal(h.render().getSessionRunCapabilities("source-a").canRestart, false);
+	await h.render().runSessionControl("source-a", "abort");
+	assert.equal(h.calls.filter(([op]) => op === "abort").length, 1);
+});
+
 test("clone resolves the project from its source record rather than the focused project", async () => {
 	const h = harness();
 	const hook = h.render({ agents: [], activeAgent: agent("agent-b", "project-b"), activeAgentId: "agent-b", activeProjectId: "project-b" });
