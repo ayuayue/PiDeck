@@ -163,3 +163,4 @@ docs-site/guide/host-plugins.md
 
 # pi-design-mode 本地设计工作台临时目录
 .pi-design/
+.claude/settings.local.json
