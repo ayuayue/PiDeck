@@ -77,7 +77,34 @@ test("App 把「pi 是否已装」喂给自动选择 hook（含持久化缓存�
 	assert.match(app, /dshState:\s*dshRuntimeStatus\.state/);
 });
 
-test("默认后端已是可用 DSH 时，启动检测不再弹「没有 pi」", () => {
-	const app = rendererAppSource;
-	assert.match(app, /defaultAgentBackend === "dsh" && store\.get\(dshRuntimeStatusAtom\)\.state === "installed"/);
+test("默认后端已是可用 DSH 时，启动检测不再弹「没有 pi」", async () => {
+	assert.match(rendererAppSource, /runOnboardingStartupCheck\(\{\s*store,\s*settings:\s*next\s*\}\)/);
+	const settings = { ...createDefaultAppSettings(), defaultAgentBackend: "dsh", piEnvironmentChecked: false };
+	const opened = [];
+	const updates = [];
+	let configured = true;
+	const { runOnboardingStartupCheck } = loadTsCommonJs("src/renderer/src/utils/onboardingStartup.ts", {
+		stubs: {
+			"../atoms/dsh-atoms": {},
+			"../atoms/onboarding-atoms": { openOnboardingAtom: "open", isOnboardingMarkedComplete: () => false, markOnboardingComplete: () => {} },
+			"../desktopApi": {
+				desktopApi: {
+					pi: { check: async () => ({ installed: false }) },
+					sessions: { getDshRuntimeStatus: async () => ({ state: "installed" }) },
+					config: { getAuth: async () => ({ parsed: configured ? { example: { type: "oauth" } } : {} }), getModels: async () => ({ parsed: {} }) },
+					settings: { update: async (patch) => updates.push({ ...patch }) },
+				},
+			},
+		},
+	});
+	const store = { set: (atom, value) => opened.push([atom, value.initialStep, value.source]) };
+	await runOnboardingStartupCheck({ store, settings });
+	assert.deepEqual(opened, []);
+	assert.deepEqual(updates, [{ piEnvironmentChecked: true }]);
+
+	// 只缺供应商时仍应打开模型配置，不能退回环境安装，也不能静默跳过。
+	configured = false;
+	await runOnboardingStartupCheck({ store, settings });
+	assert.deepEqual(opened, [["open", 2, "startup"]]);
+	assert.equal(updates.length, 1);
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const appSource = rendererAppSource;
 const sessionRunControlSource = readFileSync("src/renderer/src/hooks/session/useSessionRunControl.ts", "utf8");
@@ -83,8 +84,31 @@ test("the dev workspace toolbar persists for inactive agents and the empty state
 	assert.match(appSource, /const sessionToolActions: SessionToolAction\[\] = \[/);
 	assert.match(appSource, /id: "terminal"/);
 	assert.match(appSource, /toolActions=\{sessionToolActions\}/);
-	// files/git/browser 由右侧抽屉活动栏统一承载；Git 仍受设置与项目上下文门控。
-	assert.match(appSource, /<WorkspaceDrawerRail[\s\S]*?id: "files"[\s\S]*?id: "git"[\s\S]*?id: "browser"/);
+	// 空抽屉从启动页打开工具，已打开的工具由活动栏承载。两处均按设置和项目过滤 Git。
+	assert.match(appSource, /const\s+drawerTabs\s*=\s*buildRightSidebarTabs\(rightSidebarInput\)/);
+	assert.match(appSource, /<WorkspaceDrawerRail\s+tabs=\{drawerTabs\}/);
+	assert.match(appSource, /const\s+launcherItems\s*=\s*buildRightSidebarLauncherItems\(rightSidebarInput\)/);
+	assert.match(appSource, /<RightSidebarLauncher\s+items=\{launcherItems\}/);
+	const { buildRightSidebarTabs, buildRightSidebarLauncherItems } = loadTsCommonJs("src/renderer/src/components/workspace/rightSidebarTabAssembly.tsx", {
+		stubs: { "../../i18n": { t: (key) => key }, "./SideChatSplitPane": {}, "../motion/animated-badge": {} },
+	});
+	for (const [enableGit, activeProjectId, expected] of [
+		[true, "project", ["files", "git", "browser"]],
+		[false, "project", ["files", "browser"]],
+		[true, undefined, ["files", "browser"]],
+	]) {
+		const input = { enableGit, activeProjectId, drawer: null, sideChat: { ids: [] }, sideTasks: { ids: [] }, rewindSupported: false };
+		const tools = ["files", "git", "browser"];
+		const launcher = buildRightSidebarLauncherItems({ ...input, openPanels: [] });
+		assert.deepEqual(
+			tools.filter((id) => launcher.some((item) => item.id === id && !item.disabled)),
+			expected,
+		);
+		assert.deepEqual(
+			Array.from(buildRightSidebarTabs({ ...input, openPanels: tools }), (tab) => tab.id),
+			expected,
+		);
+	}
 });
 
 test("typing in the current Composer prewarms its runtime once", () => {

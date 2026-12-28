@@ -4,6 +4,7 @@ import { desktopApi as api } from "../../desktopApi";
 import { t } from "../../i18n";
 import type { NoticeKind } from "../../utils/notice";
 import { Button } from "../ui-shadcn/button";
+import { OnboardingScrollArea } from "./OnboardingScrollArea";
 import { Input } from "../ui-shadcn/input";
 
 export interface OnboardingProviderTabProps {
@@ -150,7 +151,7 @@ export function OnboardingTokenDanceTab({ onConfigured, showToast }: OnboardingP
 	const busy = phase === "waiting" || phase === "installing";
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+		<OnboardingScrollArea>
 			<div className="flex items-start justify-between gap-3">
 				<div className="flex min-w-0 flex-col gap-1">
 					<span className="text-body font-semibold text-[var(--color-text-primary)]">{t("onboarding.provider.td.title")}</span>
@@ -247,6 +248,6 @@ export function OnboardingTokenDanceTab({ onConfigured, showToast }: OnboardingP
 					</div>
 				</div>
 			)}
-		</div>
+		</OnboardingScrollArea>
 	);
 }

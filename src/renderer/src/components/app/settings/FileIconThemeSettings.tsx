@@ -195,7 +195,7 @@ export function FileIconThemeSettings({ draft, updateDraft, isDirty }: Props) {
 						{BUILTIN_ICON_THEME_LICENSES.map((item) => (
 							<section key={item.id} className="shrink-0">
 								<h4 className="mb-1 text-xs font-semibold text-foreground">{item.label}</h4>
-								<pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-4 text-muted-foreground">{item.text}</pre>
+								<pre className="whitespace-pre-wrap break-words font-mono text-micro leading-4 text-muted-foreground">{item.text}</pre>
 							</section>
 						))}
 					</div>

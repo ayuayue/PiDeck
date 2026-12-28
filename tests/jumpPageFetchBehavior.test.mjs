@@ -96,6 +96,18 @@ test("a full bounded jump page is prepended without a renderer retention cutoff"
 	assert.equal(calls.prepend[0].page.messages.length, LIMIT);
 });
 
+test("DSH 停止时跳转读到不可用页，保留当前历史并结束取页", async () => {
+	const { ports, calls } = makePorts({
+		readRecordMessagePage: async () => ({ messages: [], total: 0, nextBefore: null, unavailable: "dsh-host-stopped" }),
+	});
+	assert.equal(useJumpPageFetch(ports)(pending("e-target"), "owner-A"), true);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(calls.prepend.length, 0);
+	assert.equal(calls.clear.length, 0);
+	const [request, finish] = calls.setPending;
+	assert.equal(finish(request).value.pageFetching, false);
+});
+
 test("切会话后到达的页作废：不污染新会话的历史", async () => {
 	const { ports, calls } = makePorts();
 	// 请求发出后用户切走了会话：currentOwnerKey 不再是发起时那个

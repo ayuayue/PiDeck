@@ -106,12 +106,15 @@ test("remote mutation acceptance is a default UI chain with a real local-editor 
 	const flow = readFileSync("e2e/remote-history-mutations.ts", "utf8");
 	const oracle = readFileSync("e2e/remoteHistoryAssertions.ts", "utf8");
 	assert.match(spec, /await\s+verifyRemoteHistoryMutations\(/);
-	assert.match(flow, /getByTitle\("编辑"/);
-	assert.match(flow, /getByRole\("button",\s*\{\s*name:\s*"保存"/);
-	assert.match(flow, /getByTitle\("用同一条用户消息再次发送给 AI"/);
-	assert.match(flow, /getByTitle\("删除"/);
-	assert.match(flow, /assertRemoteMutationMatchesLocal\(/);
-	assert.match(flow, /freshRemoteTurn\(/);
+	// 桌面保留用户重发和 AI 回复删除，正文编辑仍由上面的整份文档对拍覆盖。
+	assert.match(flow, /await\s+user\.locator\('\[data-user-action="resend"\]'\)\.click\(\)/);
+	assert.match(flow, /freshRemoteTurn\(before,\s*after,\s*prompt\)\s*!==\s*undefined/);
+	assert.match(flow, /await\s+assertRemoteMutationMatchesLocal\(\{\s*before,\s*after,\s*operation:\s*"resend",\s*target,\s*startedAt\s*\}\)/);
+	assert.match(flow, /await\s+remainingReply\.getByTitle\("删除",\s*\{\s*exact:\s*true\s*\}\)\.click\(\)/);
+	assert.match(flow, /window\.getByRole\("alertdialog"\)/);
+	assert.match(flow, /await\s+dialog\.getByRole\("button",\s*\{\s*name:\s*\/\^\(停止\|删除\)\$\/\s*\}\)\.click\(\)/);
+	assert.match(flow, /await\s+assertRemoteMutationMatchesLocal\(\{\s*before,\s*after,\s*operation:\s*"delete",\s*target:\s*answer,\s*startedAt\s*\}\)/);
+	assert.match(flow, /expect\(await\s+readRemote\(\)\)\.toBe\(after\)/);
 	assert.match(oracle, /new\s+SessionFileEditor\(/);
 	assert.match(oracle, /assert\.equal\(actual,\s*expected/);
 	assert.ok(!/piDesktop|ipcRenderer|createRemoteSessionHistoryWriter/.test(flow), "all product writes must be UI-driven, not direct calls to the writer");

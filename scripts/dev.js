@@ -28,11 +28,11 @@ function createDevEnvironment({ platform = process.platform, env = process.env, 
 
 function isLinuxWaylandWithXDisplay({ platform = process.platform, env = process.env } = {}) {
 	if (platform !== "linux") return false;
-	if (
-		String(env.PIDECK_LINUX_DISPLAY_BACKEND ?? "")
-			.trim()
-			.toLowerCase() === "wayland"
-	) {
+	// 显式后端交给主进程：dev 再塞 --ozone-platform=x11 会让 #797 的重启判定以为启动时已选中 X11。
+	const requested = String(env.PIDECK_LINUX_DISPLAY_BACKEND ?? "")
+		.trim()
+		.toLowerCase();
+	if (requested === "wayland" || requested === "x11") {
 		return false;
 	}
 	const isWaylandSession =

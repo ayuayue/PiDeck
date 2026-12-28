@@ -124,6 +124,10 @@ export class SkillSedimentService {
 		return [...proposals].sort((a, b) => b.updatedAt - a.updatedAt);
 	}
 
+	forgetHost(hostId: string) {
+		return this.persistence.forgetHost(hostId);
+	}
+
 	listManaged(): SkillSedimentManagedEntry[] {
 		return this.store
 			.readRegistry()

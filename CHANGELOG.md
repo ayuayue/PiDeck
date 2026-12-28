@@ -1,3 +1,42 @@
+## v0.16.0 (2026-12-28)
+
+PiDeck 0.16.0 adds session skill sediment, a full-screen setup guide, file icon themes, a unified multi-tab right sidebar, and configurable idle-session archiving, and fixes remote file overwrites, missing Wayland windows, Linux notifications, and sidebar clipping.
+
+### 🚀 New Features
+- **Session skill sediment** — Turn reusable session work into skills after previewing the diff and references; includes an inbox, archive, memory clustering, and a per-project auto-proposal switch.
+- **Full-screen setup guide** — First launch walks through the real environment and provider setup instead of a static introduction.
+- **File icon themes** — Ship Material, Catppuccin, and Symbols icon themes, and import third-party icon packs from the Appearance settings.
+- **Unified multi-tab right sidebar** — The right sidebar uses shared tabs, binds side questions to the main session, and adds a top-right shortcut toolbar; narrow widths compress labels and move overflow into a list.
+- **Idle session archive** — Optionally archive sessions after a configurable idle period, and write the catalog record back when an archived session is restored.
+- **Sidebar groups and shortcut** — Drag sessions into a group and create a session inside a group; Ctrl+B toggles the left sidebar.
+- **Message actions** — A shorter action bar supports an independent fork, plus undo and resend in place.
+- **MCP presets** — Add MartLLM and Roam remote MCP catalog presets.
+
+### ✨ Improvements
+- **pi 1.12.0** — Sync the built-in model catalog and device-code verification URL. Pi CLI remains separately installed.
+- **Brand icon** — Refine the PD mark and align the Windows taskbar and tray icons to the pixel grid.
+- **Runtime performance** — Load optional dependencies on demand and delay sidecar warmup; bound the syntax-highlight cache, lighten idle tabs and ACP sessions, and skip first-screen Markdown preload.
+- **Execution process** — Collapsing and expanding a process group stays pinned to the bottom and keeps the current reading position.
+- **DSH startup** — Wait up to 120 seconds for the host to become ready, so slower machines are less likely to fail early.
+
+### 🐛 Fixes
+- **Remote edits overwritten by stale content** — Each editor tab keeps the remote file version from when it was opened. Previewing in the same window no longer lets a save cover an external edit (#800).
+- **Missing main window on Wayland** — When X11 is required but was not selected at launch, PiDeck restarts with `--ozone-platform=x11` instead of only changing the switch (#797).
+- **Linux notifications blocking the main thread** — System notifications go through a separate D-Bus sidecar. A disconnect during capability probing exits with the original error, and the circuit breaker no longer sticks open (#792).
+- **System title bar clipping** — The sidebar and scratchpad are no longer clipped under the system title bar.
+- **Right drawer tab clipping** — The selected tab stays visible when the drawer gets narrower.
+- **Wallpaper theme mismatch** — Wallpaper mode follows light and dark theme changes, and settings controls stay readable.
+- **Screenshots covering later rows** — Moving an execution record forward no longer leaves its screenshot over the following rows.
+- **Automation empty state** — The empty state is no longer cropped vertically, and the sidebar width variable is no longer applied to the drawer.
+- **Date picker popover** — The calendar popover no longer collapses under Tailwind v4.
+- **Model catalog and Kimi** — Prefer the newer valid model catalog and fill in the Kimi K3.2 Flash spec.
+- **ACP handshake and multipliers** — Notifications that arrive during the handshake are buffered, and model multiplier badges show only for WorkBuddy / CodeBuddy tools.
+- **IME composition** — Enter during IME composition no longer sends the message.
+
+Thanks to **bfzha**, **ayuayue**, **Beluga**, **ZedingZhang**, **Zujian Zhao**, **CMSMortal-chen**, **al-global-tech**, and **Michael Miller** for contributing to this release.
+
+Thanks also to **橘子** and **微时** for providing model services.
+
 ## v0.15.0 (2026-12-25)
 
 PiDeck 0.15.0 adds a session overview panel, built-in browser element annotations, quick actions for modified chat files, model vendor icons and a thinking-effort slider, selection side chat, Lite mode, and omp and DoubaoWork support, while making long-session scrolling, image loading, ACP reliability, mobile reconnects, Git rollback safety, and model configuration more reliable.

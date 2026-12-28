@@ -480,7 +480,7 @@ export function BrowserPanel(props: {
 					<Input
 						ref={urlInputRef}
 						type="text"
-						className="h-6 w-full border-0 bg-transparent px-0 text-[12.5px] text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus-visible:border-0 focus-visible:ring-0"
+						className="h-6 w-full border-0 bg-transparent px-0 text-text-primary shadow-none outline-none placeholder:text-text-tertiary focus-visible:border-0 focus-visible:ring-0"
 						value={inputValue}
 						onChange={(event) => setInputValue(event.target.value)}
 						onKeyDown={handleKeyDown}

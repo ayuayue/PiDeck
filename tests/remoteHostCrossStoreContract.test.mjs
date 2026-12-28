@@ -87,6 +87,8 @@ const COVERED_HOST_ID_FIELDS = new Map([
 	//     因此它**不参与**引用扫描、也不该阻塞 retire——把它登记成 projects/sessions 那种引用源会把
 	//     「删主机前先撤销信任」变成硬前置，而产品语义是随主机一起清。
 	// 若将来「主机退役不再清理 trust」或「trust 记录可以被另一台主机命中」，这个属主必须重新审视。
+	// 技能登记与远端写入回执绑定不可复用的主机 ID，退役时随 trust 一起清理，不迁移到其他主机。
+	["src/shared/types/skillSediment.ts:SkillSedimentManagedEntry", "host-profiles"],
 	["src/shared/types/remoteTrust.ts:RemoteProjectTrustRecord", "host-profiles"],
 	["src/shared/types/remoteTrust.ts:RemoteProjectTrustEntry", "host-profiles"],
 	// 决策请求 DTO（remote:trust-set 的入参）：只是渲染层回显 hostId 的一次调用，不持久化任何东西，

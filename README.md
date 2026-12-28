@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.15.0-blue)
+![Version](https://img.shields.io/badge/version-0.16.0-blue)
 
 国内 AtomGit 托管：https://atomgit.com/ayuayue/PiDeck
 <!-- 预留 AtomGit G-Star 徽章位（替换占位链接后启用）
@@ -92,23 +92,21 @@
 
 ## 📋 更新日志
 
-> **最新版本 v0.15.0**（2026-12-25）
+> **最新版本 v0.16.0**（2026-12-28）
 
-### v0.15.0 更新亮点
-- 🚀 **连接手机**
-- 🚀 **会话概要面板**
-- 🚀 **内置浏览器元素批注与本地 HTML**
-- 🚀 **对话修改文件定位与外部打开**
-- 🚀 **模型厂商图标与思考强度条**
-- 🚀 **划选侧边提问**
-- 🚀 **极简模式**
-- 🚀 **omp 支持**
-- 🚀 **豆包工作会话导入**
-- 🚀 **ACP 与 MCP 扩展**
-- ✨ **pi 1.11 模型配置兼容**
-- ✨ **草稿与浏览体验**
-- ✨ **发送即时反馈与状态对齐**
-- ✨ **时间线与 Markdown**
+### v0.16.0 更新亮点
+- 🚀 **会话技能沉淀**
+- 🚀 **全屏启动引导**
+- 🚀 **文件图标主题**
+- 🚀 **统一多标签右侧栏**
+- 🚀 **闲置会话自动归档**
+- 🚀 **侧栏分组与快捷键**
+- 🚀 **消息操作**
+- 🚀 **MCP 预设**
+- ✨ **pi 1.12.0**
+- ✨ **品牌图标**
+- ✨ **运行性能**
+- ✨ **执行过程**
 
 [查看完整更新日志 →](CHANGELOG.zh-CN.md)
 

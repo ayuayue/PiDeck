@@ -170,14 +170,15 @@ app.setPath(
 	}),
 );
 
-// Linux XWayland 兼容层：仅当桌面宠物启用时才强制 ozone-platform=x11（#108，
+// Linux XWayland 兼容层：仅当桌面宠物启用或显式要求 x11 时才强制 ozone-platform=x11（#108，
 // 强制 XWayland 在部分 GNOME/Wayland 环境会导致主窗口不可见）。
-// ozone 平台一经启动不可更改，整个生命周期统一使用启动时快照。
-// 注意必须放在 dev userData 覆盖之后，否则 dev 模式会误读正式版的 petEnabled。
+// 必须放在 dev userData 覆盖之后，否则 dev 模式会误读正式版的 petEnabled。
 // 启动偏好共享一次读取（沙箱/单实例/宠物开关同源 settings.json）：三个快照值在
 // dev userData 覆盖之后一次读齐，替代原来三次独立的 readFileSync+JSON.parse。
 const bootPreferences = readBootPreferences();
 const petEnabledAtLaunch = bootPreferences.petEnabled;
+// #797：需要 X11 时这里会带 --ozone-platform=x11 退出并重启。必须放在单实例锁之前，
+// 否则 app.exit 不走 will-quit，锁还在，新进程会被当成次实例直接退出。
 applyLinuxDisplayBackendWorkaround(petEnabledAtLaunch);
 
 // Chromium 沙箱开关必须在 app.ready 前生效。
@@ -925,7 +926,7 @@ let agentInvokeCompletionService: EnhancePromptService | null = null;
 let agentMemoryLearnService: EnhancePromptService | null = null;
 let skillSedimentCompletionService: EnhancePromptService | null = null;
 let automationDraftCompletionService: EnhancePromptService | null = null;
-let skillSedimentHandle: { handleAgentSettled: (tab: AgentTab) => Promise<void> } | null = null;
+let skillSedimentHandle: import("./startup/skillSedimentWiring").SkillSedimentWiringHandle | null = null;
 /** 系统级划词浮窗（全局快捷键触发的独立 BrowserWindow）；null = 尚未装配/装配失败。 */
 let selectionToolWindow: SelectionToolWindow | null = null;
 /** 系统级划词服务：取词、浮窗展示与全局快捷键注册的唯一归属地。 */
@@ -2997,6 +2998,7 @@ function registerIpc() {
 		getPiResourcePool: () => piResourcePool,
 		getRemoteCommandTransport: () => remoteCommandTransport,
 		getRemoteTerminalManager: () => remoteTerminalManager,
+		forgetHostSkills: (hostId) => skillSedimentHandle?.service.forgetHost(hostId),
 		projectStore,
 		quitCleanup,
 		resolveBuiltInExtensionRoots,

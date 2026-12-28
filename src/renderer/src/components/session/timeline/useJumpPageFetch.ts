@@ -4,6 +4,7 @@
  */
 import type { Dispatch, SetStateAction } from "react";
 import type { SessionMessagePage } from "../../../../../shared/types";
+import { sessionHistoryUnavailableState } from "../../../utils/sessionHistoryAvailability";
 import { JUMP_PAGE_TURN_SIZE } from "./historyPagePolicy";
 import { planJumpPageRequest } from "./jumpWindowPolicy";
 import type { TaggedTimelineJumpRequest } from "../../../hooks/session/timeline/useTimelineJumpNavigation";
@@ -37,7 +38,7 @@ export function useJumpPageFetch(ports: JumpPageFetchPorts) {
 		setPendingJump(request);
 		void readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: plan.beforeEntryId, includeBeforeEntry: true })
 			.then((page) => {
-				if (!isRequestCurrent(request)) return;
+				if (!isRequestCurrent(request) || sessionHistoryUnavailableState(page)) return;
 				prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, before: undefined, page, replace: true, targetEntryId: plan.beforeEntryId });
 			})
 			// 挂起跳转已有有界失败路径，此处不启动重试循环。

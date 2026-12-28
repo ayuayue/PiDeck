@@ -4,7 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import vm from "node:vm";
 
-function loadModule(mockProcess = {}, launchOzonePlatform = "") {
+function loadModule(mockProcess = {}, launchOzonePlatform = "", spawnImpl) {
 	const source = readFileSync("src/main/linuxDisplayBackend.ts", "utf8");
 	const { outputText } = ts.transpileModule(source, {
 		compilerOptions: {
@@ -14,6 +14,8 @@ function loadModule(mockProcess = {}, launchOzonePlatform = "") {
 	});
 	const appendedSwitches = [];
 	const switches = { "ozone-platform": launchOzonePlatform };
+	const spawned = [];
+	const exitCalls = [];
 	let disableHardwareAccelerationCalls = 0;
 	const sandbox = {
 		exports: {},
@@ -21,6 +23,7 @@ function loadModule(mockProcess = {}, launchOzonePlatform = "") {
 			platform: "linux",
 			env: {},
 			argv: [],
+			execPath: "/usr/bin/pideck",
 			...mockProcess,
 		},
 		require: (id) => {
@@ -37,7 +40,20 @@ function loadModule(mockProcess = {}, launchOzonePlatform = "") {
 							},
 							getSwitchValue: (name) => switches[name] ?? "",
 						},
+						exit: (code) => {
+							exitCalls.push(code);
+						},
 					},
+				};
+			}
+			if (id === "node:child_process") {
+				return {
+					spawn:
+						spawnImpl ??
+						((command, args, options) => {
+							spawned.push({ command, args, options });
+							return { unref() {}, on() {} };
+						}),
 				};
 			}
 			return require(id);
@@ -49,6 +65,8 @@ function loadModule(mockProcess = {}, launchOzonePlatform = "") {
 	return {
 		...sandbox.exports,
 		appendedSwitches,
+		spawned,
+		exitCalls,
 		getDisableHardwareAccelerationCalls: () => disableHardwareAccelerationCalls,
 	};
 }
@@ -210,71 +228,133 @@ test("does not force X11 outside Linux", () => {
 	);
 });
 
-test("applies the X11 switch to Electron commandLine before app ready", () => {
-	const { applyLinuxDisplayBackendWorkaround, appendedSwitches } = loadModule({
-		platform: "linux",
-		env: {
-			XDG_SESSION_TYPE: "wayland",
-			WAYLAND_DISPLAY: "wayland-0",
-			DISPLAY: ":0",
+const waylandEnv = {
+	XDG_SESSION_TYPE: "wayland",
+	WAYLAND_DISPLAY: "wayland-0",
+	DISPLAY: ":0",
+};
+
+test("relaunches with an X11 ozone argument when the launch backend is not X11 (#797)", () => {
+	const { applyLinuxDisplayBackendWorkaround, appendedSwitches, spawned, exitCalls, getDisableHardwareAccelerationCalls } = loadModule(
+		{
+			platform: "linux",
+			env: waylandEnv,
+			argv: ["/usr/bin/pideck", "--user-data-dir=/tmp/pideck"],
+			execPath: "/usr/bin/pideck",
 		},
-		argv: ["pideck"],
-	});
+		"wayland",
+	);
 
 	applyLinuxDisplayBackendWorkaround(true);
 
+	assert.deepEqual(appendedSwitches, []);
+	assert.equal(getDisableHardwareAccelerationCalls(), 0);
+	assert.deepEqual(exitCalls, [0]);
+	assert.equal(spawned.length, 1);
+	assert.equal(spawned[0].command, "/usr/bin/pideck");
+	assert.equal(spawned[0].options.detached, true);
+	assert.equal(spawned[0].options.stdio, "ignore");
+	assert.deepEqual(spawned[0].args, ["--user-data-dir=/tmp/pideck", "--ozone-platform=x11", "--pideck-display-backend-relaunched", "--log-level=3", "--disable-gpu"]);
+});
+
+test("does not relaunch again when the previous restart already requested X11", () => {
+	const { applyLinuxDisplayBackendWorkaround, appendedSwitches, spawned, exitCalls, getDisableHardwareAccelerationCalls } = loadModule(
+		{
+			platform: "linux",
+			env: waylandEnv,
+			argv: ["/usr/bin/pideck", "--ozone-platform=x11", "--pideck-display-backend-relaunched"],
+		},
+		"wayland",
+	);
+
+	applyLinuxDisplayBackendWorkaround(true);
+
+	assert.deepEqual(spawned, []);
+	assert.deepEqual(exitCalls, []);
+	assert.deepEqual(appendedSwitches, []);
+	// 上一轮没能把主进程选到 X11，再关 GPU 也换不了后端。
+	assert.equal(getDisableHardwareAccelerationCalls(), 0);
+});
+
+test("does not exit when the replacement process cannot be spawned (#797)", () => {
+	const { applyLinuxDisplayBackendWorkaround, exitCalls, appendedSwitches } = loadModule(
+		{
+			platform: "linux",
+			env: waylandEnv,
+			argv: ["/usr/bin/pideck"],
+			execPath: "/usr/bin/pideck",
+		},
+		"wayland",
+		() => {
+			throw new Error("spawn failed");
+		},
+	);
+
+	applyLinuxDisplayBackendWorkaround(true);
+
+	assert.deepEqual(exitCalls, []);
 	assert.deepEqual(appendedSwitches, [
 		{ name: "ozone-platform", value: "x11" },
 		{ name: "log-level", value: "3" },
 	]);
 });
 
-test("does not override an explicit Chromium log level", () => {
-	const { applyLinuxDisplayBackendWorkaround, appendedSwitches } = loadModule({
-		platform: "linux",
-		env: {
-			XDG_SESSION_TYPE: "wayland",
-			WAYLAND_DISPLAY: "wayland-0",
-			DISPLAY: ":0",
+test("keeps an explicit Chromium log level when relaunching onto X11", () => {
+	const { planLinuxDisplayBackendRelaunch } = loadModule();
+
+	assert.deepEqual(
+		JSON.parse(
+			JSON.stringify(
+				planLinuxDisplayBackendRelaunch({
+					platform: "linux",
+					env: waylandEnv,
+					argv: ["/usr/bin/pideck", "--log-level=2"],
+					execPath: "/usr/bin/pideck",
+					petEnabled: true,
+					launchOzonePlatform: "wayland",
+				}),
+			),
+		),
+		{
+			execPath: "/usr/bin/pideck",
+			args: ["--log-level=2", "--ozone-platform=x11", "--pideck-display-backend-relaunched", "--disable-gpu"],
 		},
-		argv: ["pideck", "--log-level=2"],
-	});
-
-	applyLinuxDisplayBackendWorkaround(true);
-
-	assert.deepEqual(appendedSwitches, [{ name: "ozone-platform", value: "x11" }]);
+	);
 });
 
-test("disables hardware acceleration when forcing X11 on Linux Wayland", () => {
-	const { applyLinuxDisplayBackendWorkaround, getDisableHardwareAccelerationCalls } = loadModule({
-		platform: "linux",
-		env: {
-			XDG_SESSION_TYPE: "wayland",
-			WAYLAND_DISPLAY: "wayland-0",
-			DISPLAY: ":0",
+test("disables GPU through the relaunch argument, not the current Wayland process (#797)", () => {
+	const { applyLinuxDisplayBackendWorkaround, spawned, getDisableHardwareAccelerationCalls } = loadModule(
+		{
+			platform: "linux",
+			env: waylandEnv,
+			argv: ["/usr/bin/pideck"],
+			execPath: "/usr/bin/pideck",
 		},
-		argv: ["pideck"],
-	});
+		"wayland",
+	);
 
 	applyLinuxDisplayBackendWorkaround(true);
 
-	assert.equal(getDisableHardwareAccelerationCalls(), 1);
+	assert.equal(getDisableHardwareAccelerationCalls(), 0);
+	assert.equal(spawned[0].args.includes("--disable-gpu"), true);
 });
 
 test("keeps hardware acceleration when Linux GPU disable is opted out", () => {
-	const { applyLinuxDisplayBackendWorkaround, getDisableHardwareAccelerationCalls } = loadModule({
-		platform: "linux",
-		env: {
-			XDG_SESSION_TYPE: "wayland",
-			WAYLAND_DISPLAY: "wayland-0",
-			DISPLAY: ":0",
-			PIDECK_LINUX_DISABLE_GPU: "0",
+	const { applyLinuxDisplayBackendWorkaround, getDisableHardwareAccelerationCalls, spawned } = loadModule(
+		{
+			platform: "linux",
+			env: {
+				...waylandEnv,
+				PIDECK_LINUX_DISABLE_GPU: "0",
+			},
+			argv: ["pideck", "--ozone-platform=x11"],
 		},
-		argv: ["pideck"],
-	});
+		"x11",
+	);
 
 	applyLinuxDisplayBackendWorkaround(true);
 
+	assert.deepEqual(spawned, []);
 	assert.equal(getDisableHardwareAccelerationCalls(), 0);
 });
 
@@ -307,19 +387,20 @@ test("reports native Wayland from the backend Electron resolved at launch (#765)
 	assert.equal(launchedOn("win32", ""), false);
 });
 
-test("appending the X11 switch later does not hide a native Wayland launch", () => {
-	const { applyLinuxDisplayBackendWorkaround, appendedSwitches, isNativeWaylandBackend } = loadModule(
+test("a late X11 request does not hide the native Wayland backend selected at launch (#797)", () => {
+	const { applyLinuxDisplayBackendWorkaround, appendedSwitches, isNativeWaylandBackend, spawned } = loadModule(
 		{
 			platform: "linux",
-			env: { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
-			argv: ["pideck"],
+			env: waylandEnv,
+			argv: ["pideck", "--ozone-platform=x11", "--pideck-display-backend-relaunched"],
 		},
 		"wayland",
 	);
 
 	applyLinuxDisplayBackendWorkaround(true);
 
-	assert.equal(appendedSwitches[0].value, "x11");
+	assert.deepEqual(spawned, []);
+	assert.deepEqual(appendedSwitches, []);
 	assert.equal(isNativeWaylandBackend(), true);
 });
 
@@ -335,7 +416,7 @@ test("falls back to the final switch and the session when Electron reports no cl
 		assert.equal(launchedOn({ ozonePlatform }), true);
 		assert.equal(launchedOn({ ozonePlatform, env: { WAYLAND_DISPLAY: "wayland-0" } }), true);
 		assert.equal(launchedOn({ ozonePlatform, env: { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" } }), false);
-		assert.equal(launchedOn({ ozonePlatform, petEnabled: true }), false); // 已追加 x11
+		assert.equal(launchedOn({ ozonePlatform, petEnabled: true }), true); // 未选中 X11 时重启，本进程后端仍是启动快照
 		assert.equal(launchedOn({ ozonePlatform, platform: "win32" }), false);
 	}
 	// 明确值优先于会话环境，并忽略大小写

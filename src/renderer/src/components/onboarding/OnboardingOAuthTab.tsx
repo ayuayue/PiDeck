@@ -6,6 +6,7 @@ import { openProviderLoginAtom, providerLoginRequestAtom } from "../../atoms/pro
 import { desktopApi as api } from "../../desktopApi";
 import { t } from "../../i18n";
 import { Button } from "../ui-shadcn/button";
+import { OnboardingScrollArea } from "./OnboardingScrollArea";
 import type { OnboardingProviderTabProps } from "./OnboardingTokenDanceTab";
 
 const PREFERRED_IDS = ["anthropic", "openai", "google", "github-copilot", "kimi-coding", "minimax", "qwen", "zai"];
@@ -69,7 +70,7 @@ export function OnboardingOAuthTab({ onConfigured }: OnboardingProviderTabProps)
 	}, [loggedIn, onConfigured]);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+		<OnboardingScrollArea>
 			<div className="flex items-start justify-between gap-2">
 				<div className="flex min-w-0 flex-col gap-1">
 					<span className="text-body font-semibold text-[var(--color-text-primary)]">{t("onboarding.provider.oauth.title")}</span>
@@ -122,6 +123,6 @@ export function OnboardingOAuthTab({ onConfigured }: OnboardingProviderTabProps)
 			)}
 
 			<span className="text-micro leading-relaxed text-[var(--color-text-tertiary)]">{t("onboarding.provider.oauth.footnote")}</span>
-		</div>
+		</OnboardingScrollArea>
 	);
 }

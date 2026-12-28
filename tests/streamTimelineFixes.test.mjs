@@ -29,7 +29,10 @@ test("ThinkingStep only types an open live entry or a pending unstopped projecti
 });
 
 test("execution Collapsible onOpenChange sets open state instead of toggling", () => {
-	assert.match(turnRow, /onOpenChange=\{\(open\)\s*=>\s*\{[\s\S]*?setStepsVisibleFromUser\(open\);[\s\S]*?\}\}/);
+	assert.match(turnRow, /<Collapsible\s+className="execution-summary"\s+open=\{stepsVisible\}[^>]*onOpenChange=\{setExecutionOpen\}/);
+	const handler = turnRow.match(/const\s+setExecutionOpen\s*=\s*\(open:\s*boolean\)\s*=>\s*\{([\s\S]*?)^\s*\};/m)?.[1];
+	assert.ok(handler, "missing controlled execution handler");
+	assert.match(handler, /setStepsVisibleFromUser\(\s*open\s*\);\s*$/);
 	assert.doesNotMatch(turnRow, /onOpenChange=\{toggleSteps\}/);
 });
 

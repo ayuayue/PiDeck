@@ -210,7 +210,7 @@ function SkillSedimentPreview({ dialog }: { dialog: SkillSedimentPreviewDialogSt
 
 				{dialog.mode === "loading" ? (
 					<div className="flex flex-col items-center justify-center gap-3 py-10">
-						<Loader2 className="size-6 animate-spin text-primary" aria-hidden="true" />
+						<Loader2 className="size-6 animate-pideck-spin text-primary" aria-hidden="true" />
 						<p className="text-control text-muted-foreground">{t("skillSediment.preview.analyzing")}</p>
 						<Button type="button" variant="outline" size="sm" onClick={close}>
 							{t("common.cancel")}
@@ -241,7 +241,7 @@ function SkillSedimentPreview({ dialog }: { dialog: SkillSedimentPreviewDialogSt
 						<DialogFooter>
 							{saved.canReloadPi && runtime ? (
 								<Button type="button" size="sm" disabled={reloading} onClick={() => void handleReloadPi()}>
-									<RefreshCw className={reloading ? "size-3.5 animate-spin" : "size-3.5"} aria-hidden="true" />
+									<RefreshCw className={reloading ? "size-3.5 animate-pideck-spin" : "size-3.5"} aria-hidden="true" />
 									{t("skillSediment.preview.reloadNow")}
 								</Button>
 							) : null}

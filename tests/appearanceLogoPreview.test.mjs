@@ -20,6 +20,8 @@ const { AppearanceTab } = loadTsCommonJs("src/renderer/src/components/app/settin
 		"./SettingRows": { SettingRow: passthrough, DirtyMarker: hidden, SettingSwitchRow: hidden },
 		"./ModuleVisibilitySection": { ModuleVisibilitySection: hidden },
 		"./CustomThemeSection": { CustomThemeSection: hidden },
+		// 文件图标主题依赖 Vite 资源，Logo 选项仍走真实 BrandingSection 和 BuiltinLogoMark。
+		"./FileIconThemeSettings": { FileIconThemeSettings: hidden },
 		// SSR 不渲染 Radix Portal；只替换菜单容器，保留真实选项内容与品牌 SVG。
 		"../../ui-shadcn/select": {
 			Select: passthrough,

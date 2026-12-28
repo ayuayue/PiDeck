@@ -4,6 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import vm from "node:vm";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 function loadModule() {
 	const source = readFileSync("src/renderer/src/components/session/trajectory/buildTrajectory.ts", "utf8");
@@ -158,12 +159,40 @@ test("trajectory lives in the right drawer, not the session surface", () => {
 	assert.doesNotMatch(sessionView, /sessionSurfaceViewByIdAtomFamily/);
 	assert.doesNotMatch(stage, /SessionTrajectoryView/);
 	assert.doesNotMatch(header, /session.view.trajectory/);
-	assert.match(hook, /"trajectory"/);
-	assert.match(app, /id: "trajectory"/);
-	const rail = app.slice(app.indexOf("WorkspaceDrawerRail"));
-	const trajectoryAt = rail.indexOf('id: "trajectory"');
-	const browserAt = rail.indexOf('id: "browser"');
-	assert.ok(trajectoryAt >= 0 && browserAt > trajectoryAt, "trajectory tab must sit before the built-in browser");
+	assert.match(hook, /addOpenPanel\(current,\s*panel\)/);
+	assert.match(app, /openPanels:\s*workspace\.openPanels/);
+	assert.match(app, /onActivatePanel:\s*workspace\.activateDrawerPanel/);
+	const { addOpenPanel, serializeStoredDrawerState, parseStoredDrawerState } = loadTsCommonJs("src/renderer/src/utils/rightSidebarTabs.ts");
+	const { buildRightSidebarTabs, buildRightSidebarLauncherItems } = loadTsCommonJs("src/renderer/src/components/workspace/rightSidebarTabAssembly.tsx", {
+		stubs: { "../../i18n": { t: (key) => key }, "./SideChatSplitPane": {}, "../motion/animated-badge": {} },
+	});
+	const activated = [];
+	const input = { drawer: "launcher", openPanels: [], sideChat: { ids: [] }, sideTasks: { ids: [] }, onActivatePanel: (id) => activated.push(id) };
+	const trajectory = buildRightSidebarLauncherItems(input).find((item) => item.id === "trajectory");
+	assert.ok(trajectory && !trajectory.disabled);
+	trajectory.onSelect();
+	assert.deepEqual(activated, ["trajectory"]);
+
+	// 多标签抽屉按打开顺序恢复，先开轨迹时它仍须排在浏览器之前，反向亦然。
+	for (const order of [
+		["trajectory", "browser"],
+		["browser", "trajectory"],
+	]) {
+		const openPanels = order.reduce(addOpenPanel, []);
+		const restored = parseStoredDrawerState(serializeStoredDrawerState({ openPanels, activePanel: "trajectory", drawerPinned: false }));
+		const tabs = buildRightSidebarTabs({ ...input, drawer: restored.activePanel, openPanels: restored.openPanels });
+		assert.deepEqual(
+			Array.from(tabs, (tab) => tab.id),
+			order,
+		);
+		assert.deepEqual(
+			Array.from(
+				tabs.filter((tab) => tab.active),
+				(tab) => tab.id,
+			),
+			["trajectory"],
+		);
+	}
 	assert.match(drawer, /SessionTrajectoryPanel/);
 	assert.match(drawer, /drawer === "trajectory"/);
 });

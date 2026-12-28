@@ -56,6 +56,7 @@ test("字号类之间仍按后者覆盖（同组冲突语义不变）", () => {
 
 test("自定义文字颜色之间仍按后者覆盖", () => {
 	assert.equal(cn("text-info", "text-danger"), "text-danger");
+	assert.equal(cn("text-control", "text-composer", "text-input", "text-info"), "text-composer text-info");
 	assert.equal(cn("text-text-secondary", "text-text-faint"), "text-text-faint");
 });
 

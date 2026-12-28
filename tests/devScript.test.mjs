@@ -138,6 +138,16 @@ test("does not override an explicit startup ozone argument", () => {
 	);
 });
 
+test("does not force X11 at dev startup when the display backend is explicit (#797)", () => {
+	const env = {
+		XDG_SESSION_TYPE: "wayland",
+		WAYLAND_DISPLAY: "wayland-0",
+		DISPLAY: ":0",
+		PIDECK_LINUX_DISPLAY_BACKEND: "x11",
+	};
+	assert.deepEqual(withDefaultElectronArgs([], { platform: "linux", env }), ["--", "--log-level=3"]);
+});
+
 test("does not add startup X11 ozone argument outside Linux", () => {
 	assert.deepEqual(
 		withDefaultElectronArgs([], {

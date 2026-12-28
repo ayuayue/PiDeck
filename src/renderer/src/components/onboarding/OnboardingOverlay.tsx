@@ -10,6 +10,7 @@ import type { NoticeKind } from "../../utils/notice";
 import { Button } from "../ui-shadcn/button";
 import { OnboardingEnvStep } from "./OnboardingEnvStep";
 import { OnboardingProviderStep } from "./OnboardingProviderStep";
+import { OnboardingScrollArea } from "./OnboardingScrollArea";
 import { ONBOARDING_REEL_DURATION, OnboardingShowcaseReel } from "./OnboardingShowcaseReel";
 
 export interface OnboardingOverlayProps {
@@ -181,7 +182,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 
 					<div className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden">
 						{step === 0 && (
-							<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+							<OnboardingScrollArea>
 								<div className="flex flex-col gap-1">
 									<span className="text-title font-semibold text-[var(--color-text-primary)]">{t("onboarding.welcome.heading")}</span>
 									<span className="text-control leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.welcome.sub")}</span>
@@ -228,7 +229,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 										<span>{t("onboarding.welcome.plan3")}</span>
 									</div>
 								</div>
-							</div>
+							</OnboardingScrollArea>
 						)}
 
 						{step === 1 && <OnboardingEnvStep settings={settings} setSettings={setSettings} showToast={showToast} initialPiInstalled={envStatus.piInstalled} initialPiVersion={envStatus.piVersion} engine={engine} onEngineChange={setEngine} onStatusChange={handleEnvStatusChange} />}
@@ -236,7 +237,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 						{step === 2 && <OnboardingProviderStep onConfigured={handleConfigured} showToast={showToast} configuredLabel={configuredLabel ?? (configuredProviders.length > 0 ? configuredProviders.join(" / ") : null)} />}
 
 						{step === 3 && (
-							<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+							<OnboardingScrollArea>
 								<div className="flex flex-col gap-1">
 									<span className="text-title font-semibold text-[var(--color-text-primary)]">{t("onboarding.ready.heading")}</span>
 									<span className="text-control leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.ready.sub")}</span>
@@ -293,7 +294,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 									)}
 									<span className="text-micro text-[var(--color-text-tertiary)]">{t("onboarding.ready.reopenHint")}</span>
 								</div>
-							</div>
+							</OnboardingScrollArea>
 						)}
 					</div>
 
@@ -317,7 +318,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 				</div>
 
 				{/* 右侧：1:1 真实界面特色实录（22s，4 段） */}
-				<div className="hidden min-h-0 flex-col justify-center gap-3 overflow-y-auto border-l border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-6 py-6 lg:flex xl:px-9">
+				<OnboardingScrollArea reel>
 					<div className="flex items-center justify-between gap-2">
 						<span className="text-caption font-semibold text-[var(--color-text-primary)]">{t("onboarding.reel.heading")}</span>
 						<span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2 py-0.5 font-mono text-micro text-[var(--color-text-tertiary)]">
@@ -326,7 +327,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 					</div>
 					<OnboardingShowcaseReel chapter={demoIndex} reduceMotion={reduceMotion} onChapterChange={setDemoIndex} />
 					<span className="text-micro leading-relaxed text-[var(--color-text-tertiary)]">{t("onboarding.reel.footnote")}</span>
-				</div>
+				</OnboardingScrollArea>
 			</div>
 		</div>
 	);

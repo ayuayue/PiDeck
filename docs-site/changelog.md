@@ -10,6 +10,23 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.16.0
+
+发布时间：2026-12-28
+
+- 🚀 **会话技能沉淀**
+- 🚀 **全屏启动引导**
+- 🚀 **文件图标主题**
+- 🚀 **统一多标签右侧栏**
+- 🚀 **闲置会话自动归档**
+- 🚀 **侧栏分组与快捷键**
+- 🚀 **消息操作**
+- 🚀 **MCP 预设**
+- ✨ **pi 1.12.0**
+- ✨ **品牌图标**
+- ✨ **运行性能**
+- ✨ **执行过程**
+
 ## v0.15.0
 
 发布时间：2026-12-25

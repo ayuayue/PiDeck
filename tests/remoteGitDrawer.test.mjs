@@ -12,15 +12,11 @@ function drawer(project, collapsed = false, enabled = true) {
 	const mounts = [];
 	const { DrawerSurface } = loadTsCommonJs("src/renderer/src/components/workspace/DrawerSurface.tsx", {
 		stubs: {
-			// DrawerSurface 的按钮链路经合并后的 ui-shadcn/button 引用渲染层别名路径；
-			// vm CJS loader 不解析 @/ 别名，补一个最小 cn 实现（与 tsconfig paths 同义）。
-			"@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
-			// DrawerSurface 的依赖链在合并后经 message-scroller 引入投递跟随 hook；
-			// 本测试只关心 git 抽屉挂载哪个面板，不需要真实滚动引擎。
-			"@/lib/stick-to-bottom": { useStickToBottom: () => ({}), isFollowEscapeEdge: () => false, isFollowSnapshotFresh: () => false },
+			"./SideChatSplitPane": { SideChatSplitPane: empty },
+			"../session/SessionOverviewPanel": { SessionOverviewPanel: empty },
 			"./ProjectGitDrawer": {
 				ProjectGitDrawer: ({ project }) => {
-					mounts.push(project?.locator?.kind === "ssh" ? "remote" : "native");
+					mounts.push(project);
 					return React.createElement("div", null, project?.locator?.kind ?? "native");
 				},
 			},
@@ -43,8 +39,9 @@ function drawer(project, collapsed = false, enabled = true) {
 }
 
 test("DrawerSurface forwards the active project to the single Git drawer entry", () => {
-	assert.deepEqual(drawer(remote), ["remote"]);
-	assert.deepEqual(drawer(local), ["native"]);
+	assert.deepEqual(drawer(remote), [remote]);
+	assert.deepEqual(drawer(local), [local]);
+	assert.deepEqual(drawer({ ...remote, id: undefined }), []);
 	assert.deepEqual(drawer(remote, true), []);
 	assert.deepEqual(drawer(remote, false, false), []);
 });

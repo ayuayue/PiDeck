@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.15.0-blue)
+![Version](https://img.shields.io/badge/version-0.16.0-blue)
 
 <!-- star-history:start -->
 <picture>
@@ -83,23 +83,21 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.15.0** (2026-12-25)
+> **Latest: v0.16.0** (2026-12-28)
 
-### v0.15.0 Release Highlights
-- 🚀 **Phone connections**
-- 🚀 **Session overview panel**
-- 🚀 **Built-in browser element annotations and local HTML**
-- 🚀 **Locate and open modified chat files**
-- 🚀 **Model vendor icons and thinking-effort slider**
-- 🚀 **Selection side chat**
-- 🚀 **Lite mode**
-- 🚀 **omp support**
-- 🚀 **DoubaoWork import**
-- 🚀 **ACP and MCP additions**
-- ✨ **pi 1.11 model compatibility**
-- ✨ **Drafts and navigation**
-- ✨ **Immediate send feedback and status alignment**
-- ✨ **Timeline and Markdown**
+### v0.16.0 Release Highlights
+- 🚀 **Session skill sediment**
+- 🚀 **Full-screen setup guide**
+- 🚀 **File icon themes**
+- 🚀 **Unified multi-tab right sidebar**
+- 🚀 **Idle session archive**
+- 🚀 **Sidebar groups and shortcut**
+- 🚀 **Message actions**
+- 🚀 **MCP presets**
+- ✨ **pi 1.12.0**
+- ✨ **Brand icon**
+- ✨ **Runtime performance**
+- ✨ **Execution process**
 
 [View Full Changelog →](CHANGELOG.md)
 

@@ -181,11 +181,14 @@ test("sendSessionPrompt binds runtime after successful prompt send", () => {
 	assert.match(body, /\?\s*"running"\s*:\s*undefined/);
 });
 
-test("sendSessionPrompt rejects empty and whitespace-only drafts", () => {
-	const body = returnedFunctionBody("sendSessionPrompt", sessionSendSource);
-
-	// Empty/whitespace without images must return early before send
-	assert.match(body, /if\s*\(!hasComposerSubmission\(rawDraft,\s*imageSnapshot\)\)\s*return/);
+test("sendSessionPrompt rejects empty and whitespace-only drafts without images or browser annotations", async () => {
+	for (const draft of ["", "  \n\t"]) {
+		const harness = createSendHarness({ draft });
+		await harness.send();
+		assert.deepEqual(harness.errors, []);
+		assert.deepEqual(harness.submissions, []);
+		assert.equal(harness.store.get(harness.atoms.sessionRecordsAtom)[SESSION_ID], undefined);
+	}
 });
 
 test("hasComposerSubmission correctly rejects empty messages", () => {

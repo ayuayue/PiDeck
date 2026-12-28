@@ -223,8 +223,9 @@ test("TurnFileChanges: compact accent-tinted chip with secondary text, 14px icon
 	// 旧版 13px 文字 + py-1（28px 高）+ 16px 图标被用户反馈「太大」。
 	assert.match(chip, /text-caption font-medium text-text-secondary/, "chip text is text-caption (12px)");
 	assert.match(chip, /px-1\.5 py-0\.5/, "chip padding is px-1.5 py-0.5 (compact, 22px tall)");
-	assert.match(chip, /className="inline-flex size-3\.5 shrink-0/, "file type glyph must be 14px (size-3.5)");
-	assert.doesNotMatch(chip, /inline-flex size-4 shrink-0/, "16px glyph was sized for the old 28px chip");
+	assert.match(chip, /<FileTypeGlyph\s+fileName=\{fileName\}\s*\/>/, "chip must render the file type glyph for this file");
+	assert.match(chip, /<FileTypeIcon\s+name=\{fileName\}\s+size=\{14\}\s*\/>/, "themed file icon must stay 14px regardless of the global size");
+	assert.doesNotMatch(chip, /inline-flex\s+size-4\s+shrink-0|<FileTypeIcon\b[^>]*\bsize=\{16\}/, "16px glyph was sized for the old 28px chip");
 
 	// +N/−N 用状态色，跨主题恒定（不跟 accent 走）
 	assert.match(chip, /text-success.*\+\{delta\.added\}/s);
