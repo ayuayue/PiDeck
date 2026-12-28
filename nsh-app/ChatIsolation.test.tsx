@@ -690,6 +690,114 @@ test("等待历史期间保留草稿，不抢在历史回填前发送", async ()
   wb.goHome();
 });
 
+test("提交普通消息同步接管草稿，不把紧接着输入的内容当成本次消息", async () => {
+  const sent: string[] = [];
+  const { wb, select } = setup({ chatSend: async (text) => { sent.push(text); return { ok: true }; } });
+  try {
+    await select("a");
+    wb.draft.set("本次发送");
+    const done = wb.send();
+    const cleared = wb.draft();
+    wb.draft.set("下一条");
+    await done;
+    expect(sent).toEqual(["本次发送"]);
+    expect(cleared).toBe("");
+    expect(wb.draft()).toBe("下一条");
+  } finally { wb.goHome(); }
+});
+
+const picked = { provider: "p", id: "chosen", name: "选择的模型", reasoning: true };
+const fallback = { ...picked, id: "default", name: "默认模型" };
+
+test("结算和轮询的旧快照不能覆盖手选模型，下一条发送等待模型切换成功", async () => {
+  const change = deferred<Awaited<ReturnType<PideckApi["chatSetModel"]>>>();
+  const sync = deferred<{ state: typeof ready & { model: typeof fallback } }>();
+  const { wb, select, poll, sent } = queueSetup({ chatSync: () => sync.promise, chatSetModel: () => change.promise });
+  try {
+    await select("a");
+    await poll.deliver({ events: [settled], state: { ...ready, model: fallback } });
+    const changing = wb.setModel(picked.provider, picked.id);
+    sync.resolve({ state: { ...ready, model: fallback } });
+    await Promise.resolve();
+    expect(wb.chat.model()?.id).toBe(picked.id);
+    wb.draft.set("等切换");
+    const done = wb.send();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(sent).toEqual([]);
+    change.resolve({ ok: true, state: { ...ready, model: picked } });
+    await changing;
+    await done;
+    expect(sent).toEqual(["等切换"]);
+    expect(wb.chat.model()?.id).toBe(picked.id);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("结算同步返回旧模型时保留手选值，下一条先校正运行时再发送", async () => {
+  const calls: string[] = [];
+  const { wb, select, poll } = queueSetup({
+    chatSetModel: async (_, id) => {
+      calls.push(id);
+      return { ok: true, state: { ...ready, model: picked } };
+    },
+    chatSync: async () => ({ state: { ...ready, model: fallback } }),
+    chatSend: async (text) => { calls.push(text); return { ok: true }; },
+  });
+  try {
+    await select("a");
+    await wb.setModel(picked.provider, picked.id);
+    await poll.deliver({ events: [settled], state: { ...ready, model: picked } });
+    await Promise.resolve();
+    expect(wb.chat.model()?.id).toBe(picked.id);
+    wb.draft.set("下一轮");
+    await wb.send();
+    expect(calls).toEqual([picked.id, picked.id, "下一轮"]);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("连续切换只应用最后一个待选模型，等待期间撤回不再发送", async () => {
+  const first = deferred<Awaited<ReturnType<PideckApi["chatSetModel"]>>>();
+  const calls: string[] = [];
+  const { wb, select, sent } = queueSetup({
+    chatSetModel: async (_, id) => {
+      calls.push(id);
+      if (id === "first") return first.promise;
+      return { ok: true, state: { ...ready, model: picked } };
+    },
+  });
+  try {
+    await select("a");
+    const changes = [wb.setModel("p", "first"), wb.setModel("p", "middle"), wb.setModel("p", picked.id)];
+    wb.draft.set("撤回");
+    const sending = wb.send();
+    await Promise.resolve();
+    expect(calls).toEqual(["first"]);
+    await wb.stop();
+    expect(wb.draft()).toBe("撤回");
+    first.resolve({ ok: true, state: { ...ready, model: { ...picked, id: "first" } } });
+    await Promise.all([...changes, sending]);
+    expect(calls).toEqual(["first", picked.id]);
+    expect(wb.chat.model()?.id).toBe(picked.id);
+    expect(sent).toEqual([]);
+  } finally { wb.goHome(); }
+});
+
+test("预热时切换模型失败不偷偷用默认模型发送，保留原文并说明原因", async () => {
+  const sent: string[] = [];
+  const { wb } = setup({
+    chatSetModel: async () => { throw new Error("模型不可用"); },
+    chatSend: async (text) => { sent.push(text); return { ok: true }; },
+  });
+  try {
+    await wb.startNewSession();
+    await wb.setModel(picked.provider, picked.id);
+    wb.draft.set("不要回退");
+    await wb.send();
+    expect(sent).toEqual([]);
+    expect(wb.draft()).toBe("不要回退");
+    expect(wb.toast()?.text).toContain("模型不可用");
+  } finally { wb.goHome(); }
+});
+
 test("切回同一运行时也不能接收上一次挂载的模型响应", async () => {
   const model = deferred<Awaited<ReturnType<PideckApi["chatSetModel"]>>>();
   const { wb, select } = setup({ chatSetModel: () => model.promise });

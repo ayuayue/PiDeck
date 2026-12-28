@@ -43,6 +43,7 @@ import {
   transitionGoalRestart,
   transitionGoalResume,
   updateSessionGoalConfig,
+  type GoalSlashCommand,
   type GoalStartInput,
   type GoalStep,
   type GoalUpdatePatch,
@@ -1557,7 +1558,10 @@ export function createWorkbench(
   let attachedProject = "";
   let warmupAttemptedKey = "";
   let selectedHistoryLoadedAt: number | undefined;
-  let pendingModelSelection: { provider: string; modelId: string } | null = null;
+  // 当前挂载的显式选择和运行时快照分开保存；结算、轮询都可能带回旧模型。
+  let modelChoice: ModelInfo | null = null;
+  let runtimeModel: ModelInfo | null = null;
+  let modelChange: Promise<boolean> | null = null;
   let pendingThinkingSelection: string | null = null;
   let catalogSyncPromise: Promise<void> | null = null;
   let catalogBootstrapDone = false;
@@ -2188,9 +2192,7 @@ export function createWorkbench(
     }
     if (res.defaultModel || force) {
       catalogDefaultModel.set(res.defaultModel ?? null);
-      if (force && chat.engineId() === null && res.defaultModel) {
-        chat.model.set(res.defaultModel);
-      } else if (!pendingModelSelection && chat.engineId() === null && !chat.model() && res.defaultModel) {
+      if (!modelChoice && chat.engineId() === null && (force || !chat.model()) && res.defaultModel) {
         chat.model.set(res.defaultModel);
       }
     }
@@ -3445,7 +3447,10 @@ export function createWorkbench(
     if (state.status) chat.status.set(state.status);
     chat.streaming.set(!!state.streaming);
     chat.error.set(state.error ?? "");
-    if (state.model) chat.model.set(state.model);
+    if (state.model) {
+      runtimeModel = state.model;
+      if (!modelChoice || sameModel(state.model, modelChoice)) chat.model.set(state.model);
+    }
     if (state.thinkingLevel) chat.thinkingLevel.set(state.thinkingLevel);
     if (state.sessionFile !== undefined && state.sessionFile !== null) chat.sessionFile.set(state.sessionFile);
     if (state.sessionId !== undefined && state.sessionId !== null) chat.sessionId.set(state.sessionId);
@@ -3640,7 +3645,9 @@ export function createWorkbench(
     attachedProject = "";
     warmupAttemptedKey = "";
     selectedHistoryLoadedAt = undefined;
-    pendingModelSelection = null;
+    modelChoice = null;
+    runtimeModel = null;
+    modelChange = null;
     pendingThinkingSelection = null;
     reattachedStreaming = false;
     reattachedLive = false;
@@ -3701,6 +3708,8 @@ export function createWorkbench(
       return Promise.resolve(true);
     }
     const seq = ++openSeq;
+    modelChange = null;
+    runtimeModel = null;
     const targetSessionId = acpSession?.id ?? (view() === "session" ? selectedSessionId() : null);
     if (targetSessionId && failedSessionIds()[targetSessionId]) {
       clearSessionStatus(targetSessionId);
@@ -3731,20 +3740,12 @@ export function createWorkbench(
           chat.models.set(catalogModels());
         }
         chat.commands.set(res.commands ?? []);
+        // ACP 的模型目录由新打开的工具提供，不能沿用 pi 预选或上次挂载的模型。
+        if (useAcp) modelChoice = null;
         applyChatState(res.state);
-        // 把启动前预选的模型与思考级别无感同步到新启动的运行时。
-        if (!useAcp && pendingModelSelection) {
-          const desired = pendingModelSelection;
-          pendingModelSelection = null;
-          if (!res.state.model || res.state.model.provider !== desired.provider || res.state.model.id !== desired.modelId) {
-            try {
-              const updated = await api.chatSetModel(desired.provider, desired.modelId);
-              if (seq === openSeq) applyChatState(updated.state);
-            } catch {
-              // 保留后端实际状态。
-            }
-          }
-        }
+        const changing = syncSelectedModel();
+        const modelReady = !changing || await changing;
+        if (seq !== openSeq) return false;
         if (!useAcp && pendingThinkingSelection) {
           const desired = pendingThinkingSelection;
           pendingThinkingSelection = null;
@@ -3757,6 +3758,7 @@ export function createWorkbench(
             }
           }
         }
+        if (seq !== openSeq) return false;
         ensurePolling();
         attachedKey = key;
         attachedProject = projectId;
@@ -3784,7 +3786,7 @@ export function createWorkbench(
           }
         }
         void refreshRuntimes();
-        return true;
+        return modelReady;
       } catch (e) {
         if (seq === openSeq) {
           const message = errorMessage(e);
@@ -5410,55 +5412,49 @@ export function createWorkbench(
     void attachEngine(projectId, targetFile, targetAcp, selectedHistoryLoadedAt);
   }
 
-  async function tryHandleGoalSlashCommand(text: string, onHandled: () => void): Promise<boolean> {
-    const goalCmd = parseGoalSlashCommand(text);
-    if (!goalCmd) return false;
-    onHandled();
+  async function handleGoalSlashCommand(goalCmd: GoalSlashCommand) {
     switch (goalCmd.action) {
       case "open":
         openGoalDialog();
-        return true;
+        return;
       case "start":
         await startGoal({ goal: goalCmd.goal });
-        return true;
+        return;
       case "pause":
         if (!currentGoal()) showToast("当前会话没有正在进行的目标", "info");
         else await pauseGoal();
-        return true;
+        return;
       case "resume":
         if (!currentGoal()) showToast("当前会话尚未设置目标，输入 /goal <目标> 开始", "info");
         else await resumeGoal();
-        return true;
+        return;
       case "restart":
         if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
         else await restartGoal();
-        return true;
+        return;
       case "complete":
         if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
         else await completeGoal(goalCmd.summary);
-        return true;
+        return;
       case "clear":
         if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
         else await clearGoal();
-        return true;
+        return;
       case "status": {
         const g = currentGoal();
         if (!g) showToast("当前会话尚未设置目标", "info");
         else showToast(`目标：${g.goal.slice(0, 40)} · 第 ${g.turns}${g.maxTurns > 0 ? `/${g.maxTurns}` : ""} 轮`, "info");
-        return true;
+        return;
       }
     }
   }
 
   async function send(recalled?: string) {
-    const rawText = (recalled ?? draft()).trim();
-    if (
-      rawText &&
-      (await tryHandleGoalSlashCommand(rawText, () => {
-        if (recalled === undefined) draft.set("");
-      }))
-    ) {
-      return;
+    // 普通消息在第一次 await 前就要接管草稿和发送锁，避免重读下一条输入。
+    const goalCmd = parseGoalSlashCommand(recalled ?? draft());
+    if (goalCmd) {
+      if (recalled === undefined) draft.set("");
+      return handleGoalSlashCommand(goalCmd);
     }
     if ((chat.streaming() || chat.sending()) && !chat.stopping() && !chat.permission()) {
       const original = recalled ?? draft();
@@ -5497,14 +5493,6 @@ export function createWorkbench(
       return;
     }
     if (!options?.internalGoal) {
-      if (
-        await tryHandleGoalSlashCommand(text, () => {
-          if (item) drafts.remove(item.id);
-          else if (recalled === undefined) draft.set("");
-        })
-      ) {
-        return;
-      }
       // 当目标处于阻塞状态时，用户主动发送回复默认视为解除阻塞并继续推进目标。
       const activeKey = goalOwnerKey();
       const blockedGoal = activeKey ? goals()[activeKey] : null;
@@ -5622,7 +5610,12 @@ export function createWorkbench(
       restore();
     };
     cancelPreparingSend = cancelSend;
-    const opened = await opening;
+    let opened = await opening;
+    while (opened && !cancelled && seq === openSeq && !chat.streaming()) {
+      const changing = syncSelectedModel();
+      if (!changing) break;
+      opened = await changing;
+    }
     if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
     if (cancelled) return;
     if (!opened || seq !== openSeq || chat.stopping()) {
@@ -5808,7 +5801,7 @@ export function createWorkbench(
       selectedHistoryLoadedAt = prevHistoryLoadedAt;
       if (prevModel) {
         chat.model.set(prevModel);
-        pendingModelSelection = { provider: prevModel.provider, modelId: prevModel.id };
+        modelChoice = prevModel;
       }
       if (prevThinking) {
         chat.thinkingLevel.set(prevThinking);
@@ -5919,7 +5912,7 @@ export function createWorkbench(
         setGoalForKey(key, transitionGoalPause(existing, "已手动停止，目标模式已暂停"));
       }
     }
-    if (chat.preparing() && chat.sending() && cancelPreparingSend) {
+    if (chat.sending() && cancelPreparingSend) {
       cancelPreparingSend();
       return;
     }
@@ -5952,48 +5945,71 @@ export function createWorkbench(
     }
   }
 
-  /** 模型和思考档位返回完整会话状态，过期响应不能覆盖新挂载的生成状态。 */
-  async function updateChatSettings(request: () => Promise<{ state: ChatState }>, success?: string) {
-    if (chat.engineId() === null || chat.preparing()) return;
-    const seq = openSeq;
+  function sameModel(actual: ModelInfo | null, desired: ModelInfo) {
+    return actual?.provider === desired.provider && actual.id === desired.id;
+  }
+
+  function syncSelectedModel(): Promise<boolean> | null {
+    if (modelChange) return modelChange;
+    if (!modelChoice || sameModel(runtimeModel, modelChoice)) return null;
+    modelChange = applySelectedModel(openSeq);
+    return modelChange;
+  }
+
+  async function applySelectedModel(seq: number): Promise<boolean> {
     try {
-      const res = await request();
-      if (seq !== openSeq) return;
-      applyChatState(res.state);
-      if (success) showToast(success, "success");
-    } catch (e) {
-      if (seq === openSeq) showToast(errorMessage(e), "danger");
+      // 只允许一个切换请求在途；等待期间如果又选了模型，只补发最后一次选择。
+      while (seq === openSeq && modelChoice && !sameModel(runtimeModel, modelChoice)) {
+        const desired = modelChoice;
+        try {
+          const res = await api.chatSetModel(desired.provider, desired.id);
+          if (seq !== openSeq) return false;
+          if (!res.ok || (res.state.model && !sameModel(res.state.model, desired))) {
+            throw new Error(res.state.error || "运行时未切换到所选模型");
+          }
+          runtimeModel = res.state.model ?? desired;
+          if (modelChoice === desired) chat.model.set(runtimeModel);
+        } catch (e) {
+          if (seq !== openSeq) return false;
+          if (modelChoice !== desired) continue;
+          showToast(`切换模型失败：${errorMessage(e)}`, "danger");
+          return false;
+        }
+      }
+      return seq === openSeq;
+    } finally {
+      if (seq === openSeq) modelChange = null;
     }
   }
 
-  function setModel(provider: string, modelId: string): Promise<void> {
+  async function setModel(provider: string, modelId: string): Promise<void> {
     const matched =
       chat.models().find((m) => m.provider === provider && m.id === modelId) ??
       catalogModels().find((m) => m.provider === provider && m.id === modelId);
-    chat.model.set(matched ?? { provider, id: modelId, name: modelId, reasoning: false });
-    pendingModelSelection = { provider, modelId };
-    if (chat.engineId() === null || chat.preparing()) {
+    const choice = matched ?? { provider, id: modelId, name: modelId, reasoning: false };
+    modelChoice = choice;
+    chat.model.set(choice);
+    if (chat.engineId() === null) {
       showToast("已选择模型", "success");
-      return Promise.resolve();
+      return;
     }
-    return updateChatSettings(async () => {
-      const res = await api.chatSetModel(provider, modelId);
-      pendingModelSelection = null;
-      return res;
-    }, "已切换模型");
+    const changing = syncSelectedModel();
+    if ((!changing || await changing) && modelChoice === choice) showToast("已切换模型", "success");
   }
 
-  function setThinking(level: string): Promise<void> {
+  async function setThinking(level: string): Promise<void> {
     chat.thinkingLevel.set(level);
     pendingThinkingSelection = level;
-    if (chat.engineId() === null || chat.preparing()) {
-      return Promise.resolve();
-    }
-    return updateChatSettings(async () => {
+    if (chat.engineId() === null || chat.preparing()) return;
+    const seq = openSeq;
+    try {
       const res = await api.chatSetThinking(level);
+      if (seq !== openSeq || pendingThinkingSelection !== level) return;
       pendingThinkingSelection = null;
-      return res;
-    });
+      if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
+    } catch (e) {
+      if (seq === openSeq) showToast(errorMessage(e), "danger");
+    }
   }
 
   async function toggleFavoriteModel(provider: string, modelId: string): Promise<void> {
