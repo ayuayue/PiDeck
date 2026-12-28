@@ -67,6 +67,24 @@ pub struct SettingsFile {
     pub kimi_work_share_root: String,
     #[serde(default)]
     pub custom_pi_session_dir: String,
+    /// pi 启动方式：auto（自动检测）/ native（本机自定义）/ wsl（WSL 内执行）。
+    #[serde(default = "default_pi_runtime_mode")]
+    pub pi_runtime_mode: String,
+    /// 本机直接可执行文件路径，或 pi.cmd / pi.js 的路径。
+    #[serde(default)]
+    pub pi_executable_path: String,
+    /// 使用 Node 启动 pi CLI 时的 Node 路径。
+    #[serde(default)]
+    pub pi_node_path: String,
+    /// 使用 Node 启动 pi CLI 时的 cli.js 路径。
+    #[serde(default)]
+    pub pi_cli_path: String,
+    /// WSL 发行版名称；为空时使用 WSL 默认发行版。
+    #[serde(default)]
+    pub pi_wsl_distro: String,
+    /// WSL 内 pi 命令或绝对路径；为空时使用 pi。
+    #[serde(default)]
+    pub pi_wsl_executable_path: String,
     /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ dark（暗色）。
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -105,6 +123,9 @@ fn default_theme() -> String {
 fn default_editor_open_mode() -> String {
     "default".to_owned()
 }
+fn default_pi_runtime_mode() -> String {
+    "auto".to_owned()
+}
 fn default_idle_runtime_keep_count() -> u32 {
     1
 }
@@ -125,6 +146,34 @@ pub fn normalize_editor_open_mode(raw: &str) -> &'static str {
         "ask" => "ask",
         _ => "default",
     }
+}
+
+pub fn normalize_pi_runtime_mode(raw: &str) -> Result<&'static str, String> {
+    match raw.trim() {
+        "auto" => Ok("auto"),
+        "native" => Ok("native"),
+        "wsl" => Ok("wsl"),
+        _ => Err("未知 pi 运行方式".to_owned()),
+    }
+}
+
+/// 将设置更新中的 pi 运行时字段归一化到 SettingsFile；检测逻辑在 chat 域执行。
+pub fn apply_pi_runtime_patch(settings: &mut SettingsFile, payload: &Value) -> Result<(), String> {
+    if let Some(mode) = payload.get("piRuntimeMode").and_then(Value::as_str) {
+        settings.pi_runtime_mode = normalize_pi_runtime_mode(mode)?.to_owned();
+    }
+    for (key, target) in [
+        ("piExecutablePath", &mut settings.pi_executable_path),
+        ("piNodePath", &mut settings.pi_node_path),
+        ("piCliPath", &mut settings.pi_cli_path),
+        ("piWslDistro", &mut settings.pi_wsl_distro),
+        ("piWslExecutablePath", &mut settings.pi_wsl_executable_path),
+    ] {
+        if let Some(value) = payload.get(key).and_then(Value::as_str) {
+            *target = value.trim().to_owned();
+        }
+    }
+    Ok(())
 }
 
 pub fn normalize_theme(raw: &str) -> &'static str {
@@ -162,6 +211,12 @@ impl Default for SettingsFile {
             acp_tools: Vec::new(),
             kimi_work_share_root: String::new(),
             custom_pi_session_dir: String::new(),
+            pi_runtime_mode: default_pi_runtime_mode(),
+            pi_executable_path: String::new(),
+            pi_node_path: String::new(),
+            pi_cli_path: String::new(),
+            pi_wsl_distro: String::new(),
+            pi_wsl_executable_path: String::new(),
             theme: default_theme(),
             favorite_models: Vec::new(),
             default_editor_id: String::new(),
@@ -191,6 +246,12 @@ pub fn load(state_dir: &Path) -> SettingsFile {
             settings.favorite_models = normalize_favorite_models(settings.favorite_models);
             settings.default_editor_id = settings.default_editor_id.trim().to_owned();
             settings.editor_open_mode = normalize_editor_open_mode(&settings.editor_open_mode).to_owned();
+            settings.pi_runtime_mode = normalize_pi_runtime_mode(&settings.pi_runtime_mode).unwrap_or("auto").to_owned();
+            settings.pi_executable_path = settings.pi_executable_path.trim().to_owned();
+            settings.pi_node_path = settings.pi_node_path.trim().to_owned();
+            settings.pi_cli_path = settings.pi_cli_path.trim().to_owned();
+            settings.pi_wsl_distro = settings.pi_wsl_distro.trim().to_owned();
+            settings.pi_wsl_executable_path = settings.pi_wsl_executable_path.trim().to_owned();
             settings.idle_runtime_keep_count = normalize_idle_runtime_keep_count(settings.idle_runtime_keep_count);
             settings.idle_runtime_timeout_min = normalize_idle_runtime_timeout_min(settings.idle_runtime_timeout_min);
             settings
@@ -569,6 +630,7 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     if let Some(dir) = payload.get("customPiSessionDir").and_then(Value::as_str) {
         settings.custom_pi_session_dir = dir.trim().to_owned();
     }
+    apply_pi_runtime_patch(&mut settings, payload)?;
     if let Some(theme) = payload.get("theme").and_then(Value::as_str) {
         let trimmed = theme.trim();
         if !matches!(trimmed, "bright-white" | "light" | "parchment" | "dark") {
@@ -668,6 +730,12 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "acpEnabled": settings.acp_enabled,
             "kimiWorkShareRoot": settings.kimi_work_share_root,
             "customPiSessionDir": settings.custom_pi_session_dir,
+            "piRuntimeMode": settings.pi_runtime_mode,
+            "piExecutablePath": settings.pi_executable_path,
+            "piNodePath": settings.pi_node_path,
+            "piCliPath": settings.pi_cli_path,
+            "piWslDistro": settings.pi_wsl_distro,
+            "piWslExecutablePath": settings.pi_wsl_executable_path,
             "theme": settings.theme,
             "favoriteModels": settings.favorite_models,
             "defaultEditorId": settings.default_editor_id,
@@ -827,6 +895,39 @@ mod tests {
         assert_eq!(view["settings"]["idleRuntimeAutoRelease"], json!(false));
         assert_eq!(view["settings"]["idleRuntimeKeepCount"], json!(8));
         assert_eq!(view["settings"]["idleRuntimeTimeoutMin"], json!(1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pi_runtime_preferences_validate_and_persist() {
+        let dir = temp_state();
+        let initial = load(&dir);
+        assert_eq!(initial.pi_runtime_mode, "auto");
+        assert!(initial.pi_executable_path.is_empty());
+
+        let updated = update_prefs(
+            &dir,
+            &json!({
+                "piRuntimeMode": "native",
+                "piExecutablePath": "  C:\\tools\\pi.exe  ",
+                "piNodePath": " C:\\node\\node.exe ",
+                "piCliPath": " C:\\pi\\cli.js ",
+                "piWslDistro": " Ubuntu-24.04 ",
+                "piWslExecutablePath": " /usr/local/bin/pi "
+            }),
+        )
+        .unwrap();
+        assert_eq!(updated["settings"]["piRuntimeMode"], json!("native"));
+        assert_eq!(updated["settings"]["piExecutablePath"], json!("C:\\tools\\pi.exe"));
+        assert_eq!(updated["settings"]["piNodePath"], json!("C:\\node\\node.exe"));
+        assert_eq!(updated["settings"]["piCliPath"], json!("C:\\pi\\cli.js"));
+        assert_eq!(updated["settings"]["piWslDistro"], json!("Ubuntu-24.04"));
+        assert_eq!(updated["settings"]["piWslExecutablePath"], json!("/usr/local/bin/pi"));
+        assert!(update_prefs(&dir, &json!({ "piRuntimeMode": "invalid" })).is_err());
+
+        let reloaded = load(&dir);
+        assert_eq!(reloaded.pi_runtime_mode, "native");
+        assert_eq!(reloaded.pi_wsl_distro, "Ubuntu-24.04");
         let _ = fs::remove_dir_all(&dir);
     }
 }

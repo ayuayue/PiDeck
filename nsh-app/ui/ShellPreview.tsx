@@ -558,12 +558,188 @@ function fixtureRuntimesResponse(): ChatRuntimesResponse {
   return { runtimes: list, activeRuntimeId: activeId, maxRuntimes: 8 };
 }
 
-const piStatus: PiStatus = {
-  available: true,
-  command: "C:\\fixture\\node.exe",
-  version: "1.10.0",
-  agentDir: "C:\\fixture\\agent",
-};
+const fixtureWslDistros = ["Ubuntu-24.04", "Debian"];
+
+const fixturePiCandidates = (): NonNullable<PiStatus["candidates"]> => [
+  {
+    mode: "native",
+    source: "mise",
+    sourceLabel: "mise (Node 24.13.0)",
+    command: "C:\\Users\\demo\\AppData\\Local\\mise\\installs\\node\\24.13.0\\node.exe C:\\Users\\demo\\AppData\\Local\\mise\\installs\\node\\24.13.0\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\cli.js",
+    program: "C:\\Users\\demo\\AppData\\Local\\mise\\installs\\node\\24.13.0\\node.exe",
+    args: ["C:\\Users\\demo\\AppData\\Local\\mise\\installs\\node\\24.13.0\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\cli.js"],
+    wslDistro: null,
+    wslCommand: null,
+    version: "1.10.0",
+    available: true,
+    error: null,
+  },
+  {
+    mode: "native",
+    source: "pnpm",
+    sourceLabel: "pnpm 全局",
+    command: "C:\\Users\\demo\\AppData\\Local\\pnpm\\pi.cmd",
+    program: "C:\\Users\\demo\\AppData\\Local\\pnpm\\pi.cmd",
+    args: [],
+    wslDistro: null,
+    wslCommand: null,
+    version: "1.9.4",
+    available: true,
+    error: null,
+  },
+  {
+    mode: "wsl",
+    source: "wsl",
+    sourceLabel: "WSL (Ubuntu-24.04)",
+    command: "wsl -d Ubuntu-24.04 /home/demo/.local/share/mise/shims/pi",
+    program: "wsl.exe",
+    args: ["--distribution", "Ubuntu-24.04", "--exec", "/home/demo/.local/share/mise/shims/pi"],
+    wslDistro: "Ubuntu-24.04",
+    wslCommand: "/home/demo/.local/share/mise/shims/pi",
+    version: "1.10.0",
+    available: true,
+    error: null,
+  },
+];
+
+function evaluateFixturePi(input?: {
+  piRuntimeMode?: string;
+  piExecutablePath?: string;
+  piNodePath?: string;
+  piCliPath?: string;
+  piWslDistro?: string;
+  piWslExecutablePath?: string;
+  scanCandidates?: boolean;
+}): PiStatus {
+  const mode = (input?.piRuntimeMode ?? fixturePrefs.piRuntimeMode ?? "auto").trim() || "auto";
+  const exe = (input?.piExecutablePath ?? fixturePrefs.piExecutablePath ?? "").trim();
+  const node = (input?.piNodePath ?? fixturePrefs.piNodePath ?? "").trim();
+  const cli = (input?.piCliPath ?? fixturePrefs.piCliPath ?? "").trim();
+  const distro = (input?.piWslDistro ?? fixturePrefs.piWslDistro ?? "").trim();
+  const wslExe = (input?.piWslExecutablePath ?? fixturePrefs.piWslExecutablePath ?? "").trim();
+  const candidates = input?.scanCandidates ? fixturePiCandidates() : undefined;
+
+  const base = {
+    agentDir: "C:\\fixture\\agent",
+    mode,
+    wslAvailable: true,
+    wslDistros: [...fixtureWslDistros],
+    platform: "windows",
+    ...(candidates ? { candidates } : {}),
+  };
+
+  if (mode === "wsl") {
+    if (distro && !fixtureWslDistros.includes(distro)) {
+      return {
+        ...base,
+        available: false,
+        command: "",
+        version: "",
+        resolvedMode: "wsl",
+        source: "wsl",
+        sourceLabel: `WSL (${distro})`,
+        wslDistro: distro,
+        wsl: true,
+        error: `未找到 WSL 发行版 ${distro}`,
+      };
+    }
+    if (wslExe && wslExe.includes("missing")) {
+      return {
+        ...base,
+        available: false,
+        command: `wsl${distro ? ` -d ${distro}` : ""} ${wslExe}`,
+        version: "",
+        resolvedMode: "wsl",
+        source: "wsl",
+        sourceLabel: distro ? `WSL (${distro})` : "WSL 默认发行版",
+        wslDistro: distro || "Ubuntu-24.04",
+        wsl: true,
+        error: `WSL 中未找到可执行文件：${wslExe}`,
+      };
+    }
+    const resolvedDistro = distro || "Ubuntu-24.04";
+    const resolvedCmd = wslExe || "/home/demo/.local/share/mise/shims/pi";
+    return {
+      ...base,
+      available: true,
+      command: `wsl -d ${resolvedDistro} ${resolvedCmd}`,
+      version: "1.10.0",
+      resolvedMode: "wsl",
+      source: "wsl",
+      sourceLabel: `WSL (${resolvedDistro})`,
+      program: "wsl.exe",
+      args: ["--distribution", resolvedDistro, "--exec", resolvedCmd],
+      wslDistro: resolvedDistro,
+      wsl: true,
+      error: null,
+    };
+  }
+
+  if (mode === "native") {
+    if (!exe && !cli && !node) {
+      return {
+        ...base,
+        available: false,
+        command: "",
+        version: "",
+        resolvedMode: "native",
+        source: "custom",
+        sourceLabel: "本机自定义",
+        wslDistro: null,
+        wsl: false,
+        error: "请填写本机 pi 可执行文件路径，或填写 Node 与 cli.js 路径",
+      };
+    }
+    const target = exe || cli;
+    if (!target || target.includes("missing") || target.includes("not-found")) {
+      return {
+        ...base,
+        available: false,
+        command: target,
+        version: "",
+        resolvedMode: "native",
+        source: "custom",
+        sourceLabel: "自定义路径",
+        wslDistro: null,
+        wsl: false,
+        error: `指定的 pi 路径不存在：${target || node}`,
+      };
+    }
+    const isJs = /\.(c|m)?js$/i.test(target);
+    const program = isJs ? (node || "C:\\fixture\\node.exe") : target;
+    const args = isJs ? [target] : [];
+    return {
+      ...base,
+      available: true,
+      command: args.length ? `${program} ${args.join(" ")}` : program,
+      version: "1.10.0",
+      resolvedMode: "native",
+      source: "custom",
+      sourceLabel: isJs ? "自定义 Node + cli.js" : "自定义路径",
+      program,
+      args,
+      wslDistro: null,
+      wsl: false,
+      error: null,
+    };
+  }
+
+  const primary = fixturePiCandidates()[0];
+  return {
+    ...base,
+    available: true,
+    command: primary.command,
+    version: primary.version ?? "1.10.0",
+    resolvedMode: "native",
+    source: primary.source,
+    sourceLabel: primary.sourceLabel,
+    program: primary.program,
+    args: primary.args,
+    wslDistro: null,
+    wsl: false,
+    error: null,
+  };
+}
 
 function withPinned(session: Session): Session {
   return {
@@ -623,6 +799,12 @@ const fixturePrefs: AppSettings = {
   acpEnabled: true,
   kimiWorkShareRoot: "",
   customPiSessionDir: "",
+  piRuntimeMode: "auto",
+  piExecutablePath: "",
+  piNodePath: "",
+  piCliPath: "",
+  piWslDistro: "",
+  piWslExecutablePath: "",
   theme: "bright-white",
   favoriteModels: [],
   defaultEditorId: "",
@@ -1114,6 +1296,14 @@ const api: PideckApi = {
     if (typeof patch.acpEnabled === "boolean") fixturePrefs.acpEnabled = patch.acpEnabled;
     if (typeof patch.kimiWorkShareRoot === "string") fixturePrefs.kimiWorkShareRoot = patch.kimiWorkShareRoot;
     if (typeof patch.customPiSessionDir === "string") fixturePrefs.customPiSessionDir = patch.customPiSessionDir;
+    if (typeof patch.piRuntimeMode === "string") {
+      fixturePrefs.piRuntimeMode = patch.piRuntimeMode === "native" || patch.piRuntimeMode === "wsl" ? patch.piRuntimeMode : "auto";
+    }
+    if (typeof patch.piExecutablePath === "string") fixturePrefs.piExecutablePath = patch.piExecutablePath.trim();
+    if (typeof patch.piNodePath === "string") fixturePrefs.piNodePath = patch.piNodePath.trim();
+    if (typeof patch.piCliPath === "string") fixturePrefs.piCliPath = patch.piCliPath.trim();
+    if (typeof patch.piWslDistro === "string") fixturePrefs.piWslDistro = patch.piWslDistro.trim();
+    if (typeof patch.piWslExecutablePath === "string") fixturePrefs.piWslExecutablePath = patch.piWslExecutablePath.trim();
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
     if (typeof patch.editorOpenMode === "string") {
@@ -1781,7 +1971,8 @@ const api: PideckApi = {
       truncated: false,
     };
   },
-  piStatus: async () => piStatus,
+  piStatus: async () => evaluateFixturePi(),
+  piDetect: async (input) => evaluateFixturePi(input),
   chatOpen: async (projectId, sessionFile): Promise<ChatOpenResponse> => {
     if (
       fixtureBackgroundRuntime &&

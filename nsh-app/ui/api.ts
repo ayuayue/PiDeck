@@ -380,11 +380,50 @@ export interface GitCommitDetail {
   files: GitCommitFile[];
 }
 
+export type PiRuntimeMode = "auto" | "native" | "wsl";
+
+export interface PiCandidate {
+  mode: "native" | "wsl" | string;
+  source: string;
+  sourceLabel: string;
+  command: string;
+  program: string;
+  args: string[];
+  wslDistro?: string | null;
+  wslCommand?: string | null;
+  version?: string | null;
+  available: boolean;
+  error?: string | null;
+}
+
+export interface PiDetectInput {
+  piRuntimeMode?: PiRuntimeMode | string;
+  piExecutablePath?: string;
+  piNodePath?: string;
+  piCliPath?: string;
+  piWslDistro?: string;
+  piWslExecutablePath?: string;
+  scanCandidates?: boolean;
+}
+
 export interface PiStatus {
   available: boolean;
   command: string;
   version: string;
   agentDir: string;
+  mode?: PiRuntimeMode | string;
+  resolvedMode?: "native" | "wsl" | string;
+  source?: string;
+  sourceLabel?: string;
+  program?: string;
+  args?: string[];
+  wslDistro?: string | null;
+  wsl?: boolean;
+  error?: string | null;
+  wslAvailable?: boolean;
+  wslDistros?: string[];
+  platform?: string;
+  candidates?: PiCandidate[];
 }
 
 export interface ChatImage {
@@ -648,6 +687,12 @@ export interface AppSettings {
   acpEnabled: boolean;
   kimiWorkShareRoot: string;
   customPiSessionDir: string;
+  piRuntimeMode?: PiRuntimeMode | string;
+  piExecutablePath?: string;
+  piNodePath?: string;
+  piCliPath?: string;
+  piWslDistro?: string;
+  piWslExecutablePath?: string;
   theme?: string;
   favoriteModels?: string[];
   defaultEditorId?: string;
@@ -885,6 +930,7 @@ export interface PideckApi {
   gitCommitDetail(projectId: string, hash: string): Promise<GitCommitDetail>;
   gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
   piStatus(): Promise<PiStatus>;
+  piDetect?(input?: PiDetectInput): Promise<PiStatus>;
   chatOpen(
     projectId: string,
     sessionFile?: string,
@@ -1030,6 +1076,7 @@ export const coreApi: PideckApi = {
   gitCommitDiff: (projectId, hash, path) =>
     request<GitDiff>("git.commitDiff", { projectId, hash, ...(path ? { path } : {}) }),
   piStatus: () => request<PiStatus>("pi.status"),
+  piDetect: (input = {}) => request<PiStatus>("pi.detect", input as Record<string, unknown>),
   chatOpen: (projectId, sessionFile, options) =>
     request<ChatOpenResponse>("chat.open", {
       projectId,

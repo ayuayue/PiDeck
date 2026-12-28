@@ -1155,7 +1155,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "models.config.saveProvider" => Ok(model_config::save_provider(state_dir, &payload)?.to_string()),
         "models.config.deleteProvider" => Ok(model_config::delete_provider(state_dir, &payload)?.to_string()),
         "models.config.setDefaults" => Ok(model_config::set_defaults(state_dir, &payload)?.to_string()),
-        "models.config.testModel" => Ok(model_config::test_model(&payload)?.to_string()),
+        "models.config.testModel" => Ok(model_config::test_model(state_dir, &payload)?.to_string()),
         "sessions.list" => {
             let query: SessionsQuery = serde_json::from_value(payload).map_err(|e| format!("sessions.list 入参错误: {e}"))?;
             let limit = query.limit.unwrap_or(DEFAULT_SESSION_LIMIT).clamp(1, MAX_SESSION_LIMIT);
@@ -1593,7 +1593,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::commit_diff(&root_path, hash, rel)?.to_string())
         }
-        "pi.status" => Ok(chat::pi_status()?.to_string()),
+        "pi.status" => Ok(chat::pi_status_for(&settings::load(state_dir))?.to_string()),
+        "pi.detect" => Ok(chat::pi_detect_for(&settings::load(state_dir), &payload)?.to_string()),
         "settings.get" => {
             let loaded = settings::load(state_dir);
             chat::configure_idle_policy(
@@ -1693,7 +1694,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 );
                 let _ = acp::close();
                 set_chat_backend("pi");
-                let res = chat::open(&request)?;
+                let res = chat::open_with_settings(&request, &loaded)?;
                 catalog::merge_from_open(state_dir, &res);
                 Ok(res.to_string())
             }
@@ -2442,6 +2443,59 @@ mod tests {
         call("sessions.delete", json!({ "sessionId": "s-gone" }));
         let after_session_del = call("sessions.goals", json!({}));
         assert!(after_session_del["goals"].get("s-gone").is_none());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pi_runtime_settings_and_detect_route_roundtrip() {
+        let root = fixture();
+        let state = state_for(&root);
+        let call = |route: &str, body: Value| -> Value {
+            let raw = dispatch_in(&root, &state, route, &body.to_string()).expect(route);
+            serde_json::from_str(&raw).unwrap()
+        };
+
+        // 1. 通过 settings.update 保存自定义 pi 路径配置，settings.get 能读回
+        let updated = call(
+            "settings.update",
+            json!({
+                "piRuntimeMode": "native",
+                "piExecutablePath": "  Z:\\missing\\custom-pi.exe  ",
+                "piWslDistro": "  Ubuntu-24.04  ",
+                "piWslExecutablePath": "  /usr/local/bin/pi  "
+            }),
+        );
+        assert_eq!(updated["settings"]["piRuntimeMode"], json!("native"));
+        assert_eq!(updated["settings"]["piExecutablePath"], json!("Z:\\missing\\custom-pi.exe"));
+        assert_eq!(updated["settings"]["piWslDistro"], json!("Ubuntu-24.04"));
+        assert_eq!(updated["settings"]["piWslExecutablePath"], json!("/usr/local/bin/pi"));
+
+        let fetched = call("settings.get", json!({}));
+        assert_eq!(fetched["settings"]["piRuntimeMode"], json!("native"));
+        assert_eq!(fetched["settings"]["piExecutablePath"], json!("Z:\\missing\\custom-pi.exe"));
+
+        // 2. pi.detect 使用已保存配置并返回结构化校验错误，不抛异常
+        let detected = call("pi.detect", json!({ "scanCandidates": false }));
+        assert_eq!(detected["available"], json!(false));
+        assert_eq!(detected["mode"], json!("native"));
+        assert!(detected["error"].as_str().is_some_and(|e| e.contains("不存在")));
+
+        // 3. pi.detect 也支持草稿覆盖校验且不污染已保存配置
+        let draft_err = call(
+            "pi.detect",
+            json!({
+                "piRuntimeMode": "native",
+                "piExecutablePath": "",
+                "piNodePath": "",
+                "piCliPath": "",
+                "scanCandidates": false
+            }),
+        );
+        assert_eq!(draft_err["available"], json!(false));
+        assert!(draft_err["error"].as_str().is_some_and(|e| e.contains("请填写")));
+        let still_saved = call("settings.get", json!({}));
+        assert_eq!(still_saved["settings"]["piExecutablePath"], json!("Z:\\missing\\custom-pi.exe"));
 
         let _ = fs::remove_dir_all(&root);
     }

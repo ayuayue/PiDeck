@@ -405,168 +405,1404 @@ pub(crate) struct PiCli {
     pub(crate) program: String,
     pub(crate) prefix: Vec<String>,
     pub(crate) label: String,
+    pub(crate) wsl: bool,
+    pub(crate) wsl_distro: String,
+    pub(crate) wsl_command: String,
+    pub(crate) source: String,
+    pub(crate) source_label: String,
 }
 
-#[cfg(windows)]
+#[derive(Debug, Clone, Default)]
+struct PiRuntimeConfig {
+    mode: String,
+    executable_path: String,
+    node_path: String,
+    cli_path: String,
+    wsl_distro: String,
+    wsl_executable_path: String,
+}
+
+impl PiRuntimeConfig {
+    fn from_settings(settings: &crate::settings::SettingsFile) -> Self {
+        Self {
+            mode: settings.pi_runtime_mode.clone(),
+            executable_path: settings.pi_executable_path.clone(),
+            node_path: settings.pi_node_path.clone(),
+            cli_path: settings.pi_cli_path.clone(),
+            wsl_distro: settings.pi_wsl_distro.clone(),
+            wsl_executable_path: settings.pi_wsl_executable_path.clone(),
+        }
+    }
+
+    fn with_override(&self, payload: &Value) -> Result<Self, String> {
+        let mut next = self.clone();
+        if let Some(mode) = payload.get("piRuntimeMode").and_then(Value::as_str) {
+            next.mode = crate::settings::normalize_pi_runtime_mode(mode)?.to_owned();
+        }
+        for (key, target) in [
+            ("piExecutablePath", &mut next.executable_path),
+            ("piNodePath", &mut next.node_path),
+            ("piCliPath", &mut next.cli_path),
+            ("piWslDistro", &mut next.wsl_distro),
+            ("piWslExecutablePath", &mut next.wsl_executable_path),
+        ] {
+            if let Some(value) = payload.get(key).and_then(Value::as_str) {
+                *target = value.trim().to_owned();
+            }
+        }
+        Ok(next)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PiCandidate {
+    id: String,
+    mode: &'static str,
+    source: &'static str,
+    source_label: String,
+    label: String,
+    executable_path: String,
+    node_path: String,
+    cli_path: String,
+    wsl_distro: String,
+    wsl_executable_path: String,
+    cli: PiCli,
+}
+
+fn strip_outer_quotes(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        trimmed[1..trimmed.len() - 1].trim().to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn pi_bundle_cli_candidates(root: &Path) -> [PathBuf; 3] {
+    [
+        root.join("node_modules")
+            .join("@earendil-works")
+            .join("pi-coding-agent")
+            .join("dist")
+            .join("bundle")
+            .join("cli.js"),
+        root.join("node_modules")
+            .join("@earendil-works")
+            .join("pi-coding-agent")
+            .join("dist")
+            .join("cli.js"),
+        root.join("node_modules")
+            .join("@mariozechner")
+            .join("pi-coding-agent")
+            .join("dist")
+            .join("cli.js"),
+    ]
+}
+
+fn find_pi_bundle_cli(root: &Path) -> Option<PathBuf> {
+    pi_bundle_cli_candidates(root).into_iter().find(|p| p.is_file())
+}
+
+#[cfg(all(windows, test))]
 fn pi_bundle_cli(root: &Path) -> PathBuf {
-    root.join("node_modules")
-        .join("@earendil-works")
-        .join("pi-coding-agent")
-        .join("dist")
-        .join("bundle")
-        .join("cli.js")
+    pi_bundle_cli_candidates(root)[0].clone()
 }
 
 #[cfg(windows)]
-fn find_node_program(dir: &Path, path_var: Option<&std::ffi::OsStr>) -> String {
-    let local_node = dir.join("node.exe");
-    if local_node.is_file() {
-        return local_node.to_string_lossy().into_owned();
+fn parse_cmd_shim_js_target(cmd_path: &Path) -> Option<PathBuf> {
+    let content = std::fs::read_to_string(cmd_path).ok()?;
+    let dir = cmd_path.parent()?;
+    for line in content.lines() {
+        let lower = line.to_ascii_lowercase();
+        if !lower.contains(".js") && !lower.contains(".mjs") && !lower.contains(".cjs") {
+            continue;
+        }
+        for token in line.split(|c| c == '"' || c == '\'') {
+            let trimmed = token.trim();
+            let tl = trimmed.to_ascii_lowercase();
+            if !(tl.ends_with(".js") || tl.ends_with(".mjs") || tl.ends_with(".cjs")) {
+                continue;
+            }
+            for prefix in ["%dp0%\\", "%dp0%/", "%~dp0\\", "%~dp0/", "$basedir/", "$basedir\\"] {
+                if let Some(rest) = trimmed.strip_prefix(prefix) {
+                    let candidate = dir.join(rest.replace('/', "\\"));
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
+                }
+            }
+            let direct = PathBuf::from(trimmed);
+            if direct.is_absolute() && direct.is_file() {
+                return Some(direct);
+            }
+        }
+    }
+    None
+}
+
+fn is_js_script_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "js" | "mjs" | "cjs"))
+}
+
+#[cfg(windows)]
+fn is_windows_shell_script(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "cmd" | "bat" | "ps1"))
+}
+
+fn find_node_program_in(dir: Option<&Path>, path_var: Option<&std::ffi::OsStr>) -> String {
+    #[cfg(windows)]
+    let exe_name = "node.exe";
+    #[cfg(not(windows))]
+    let exe_name = "node";
+
+    if let Some(d) = dir {
+        let local_node = d.join(exe_name);
+        if local_node.is_file() {
+            return local_node.to_string_lossy().into_owned();
+        }
+        let parent_node = d.parent().map(|p| p.join(exe_name));
+        if let Some(candidate) = parent_node.filter(|p| p.is_file()) {
+            return candidate.to_string_lossy().into_owned();
+        }
     }
     if let Some(paths) = path_var {
         for entry in std::env::split_paths(paths) {
-            let candidate = entry.join("node.exe");
+            let candidate = entry.join(exe_name);
             if candidate.is_file() {
                 return candidate.to_string_lossy().into_owned();
             }
         }
     }
+    #[cfg(windows)]
+    {
+        for env_key in ["MISE_DATA_DIR", "LOCALAPPDATA"] {
+            if let Some(val) = std::env::var_os(env_key) {
+                let base = if env_key == "MISE_DATA_DIR" {
+                    PathBuf::from(val).join("installs").join("node")
+                } else {
+                    PathBuf::from(val).join("mise").join("installs").join("node")
+                };
+                if let Some(node) = newest_child_file(&base, "node.exe") {
+                    return node.to_string_lossy().into_owned();
+                }
+            }
+        }
+        let default_node = PathBuf::from(r"C:\Program Files\nodejs\node.exe");
+        if default_node.is_file() {
+            return default_node.to_string_lossy().into_owned();
+        }
+    }
     "node".to_owned()
+}
+
+fn sorted_subdirs_desc(base: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(base)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .unwrap_or_default();
+    dirs.sort();
+    dirs.reverse();
+    dirs
+}
+
+#[cfg(windows)]
+fn newest_child_file(base: &Path, filename: &str) -> Option<PathBuf> {
+    for dir in sorted_subdirs_desc(base) {
+        let candidate = dir.join(filename);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn make_native_cli(
+    program: String,
+    prefix: Vec<String>,
+    label: String,
+    source: &str,
+    source_label: String,
+) -> PiCli {
+    PiCli {
+        program,
+        prefix,
+        label,
+        wsl: false,
+        wsl_distro: String::new(),
+        wsl_command: String::new(),
+        source: source.to_owned(),
+        source_label,
+    }
 }
 
 /// Windows 上 CreateProcess 不会按 PATHEXT 解析 pi.cmd，直接 node 跑 cli.js 最稳。
 #[cfg(windows)]
-fn pi_cli_from_npm_dir(dir: &Path, path_var: Option<&std::ffi::OsStr>) -> Option<PiCli> {
-    let cli = pi_bundle_cli(dir);
-    if !cli.is_file() || (!dir.join("pi.cmd").is_file() && !dir.join("pi").is_file()) {
-        return None;
+fn pi_cli_from_npm_dir_tagged(
+    dir: &Path,
+    path_var: Option<&std::ffi::OsStr>,
+    source: &str,
+    source_label: String,
+) -> Option<PiCli> {
+    let cmd_file = dir.join("pi.cmd");
+    let has_shim = cmd_file.is_file() || dir.join("pi").is_file() || dir.join("pi.ps1").is_file();
+    if let Some(cli) = find_pi_bundle_cli(dir).or_else(|| {
+        if cmd_file.is_file() {
+            parse_cmd_shim_js_target(&cmd_file)
+        } else {
+            None
+        }
+    }) {
+        if has_shim || dir.join("node.exe").is_file() {
+            let program = find_node_program_in(Some(dir), path_var);
+            let label = cli.to_string_lossy().into_owned();
+            return Some(make_native_cli(program, vec![label.clone()], label, source, source_label));
+        }
     }
-    let program = find_node_program(dir, path_var);
-    let label = cli.to_string_lossy().into_owned();
-    Some(PiCli {
-        program,
-        prefix: vec![label.clone()],
-        label,
-    })
+    let native_exe = dir.join("pi.exe");
+    if native_exe.is_file() {
+        let path = native_exe.to_string_lossy().into_owned();
+        return Some(make_native_cli(path.clone(), Vec::new(), path, source, source_label));
+    }
+    None
 }
 
 #[cfg(windows)]
-fn locate_windows_pi(
+fn push_native_candidate(
+    out: &mut Vec<PiCandidate>,
+    seen: &mut HashSet<String>,
+    source: &'static str,
+    source_label: String,
+    cli: PiCli,
+) {
+    let key = format!(
+        "native:{}:{}",
+        cli.program.to_ascii_lowercase(),
+        cli.prefix.join("|").to_ascii_lowercase()
+    );
+    if !seen.insert(key) {
+        return;
+    }
+    let (executable_path, node_path, cli_path) = if cli.prefix.len() == 1
+        && is_js_script_path(Path::new(&cli.prefix[0]))
+    {
+        (String::new(), cli.program.clone(), cli.prefix[0].clone())
+    } else {
+        (cli.label.clone(), String::new(), String::new())
+    };
+    let id = format!("native-{}-{}", source, out.len() + 1);
+    out.push(PiCandidate {
+        id,
+        mode: "native",
+        source,
+        source_label,
+        label: cli.label.clone(),
+        executable_path,
+        node_path,
+        cli_path,
+        wsl_distro: String::new(),
+        wsl_executable_path: String::new(),
+        cli,
+    });
+}
+
+#[cfg(windows)]
+fn discover_windows_pi_candidates_with(
     path_var: Option<&std::ffi::OsStr>,
     local_appdata: Option<&std::ffi::OsStr>,
     appdata: Option<&std::ffi::OsStr>,
-) -> Option<PiCli> {
+    userprofile: Option<&std::ffi::OsStr>,
+    extra_roots: &[(&'static str, String, PathBuf)],
+) -> Vec<PiCandidate> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+
+    // 1. mise installs/node（兼容 %MISE_DATA_DIR%、%LOCALAPPDATA%\mise、%USERPROFILE%\.local\share\mise）
+    let mut mise_bases: Vec<(String, PathBuf)> = Vec::new();
+    for (src, label, root) in extra_roots {
+        if *src == "mise-node" {
+            mise_bases.push((label.clone(), root.clone()));
+        }
+    }
     if let Some(local) = local_appdata {
-        let base = PathBuf::from(local).join("mise").join("installs").join("node");
-        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
-            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
-            .unwrap_or_default();
-        dirs.sort();
-        dirs.reverse();
-        for dir in dirs {
+        mise_bases.push(("mise".to_owned(), PathBuf::from(local).join("mise").join("installs").join("node")));
+    }
+    if let Some(home) = userprofile {
+        mise_bases.push((
+            "mise".to_owned(),
+            PathBuf::from(home).join(".local").join("share").join("mise").join("installs").join("node"),
+        ));
+    }
+    for (base_label, base) in mise_bases {
+        for dir in sorted_subdirs_desc(&base) {
             let node = dir.join("node.exe");
-            let cli = pi_bundle_cli(&dir);
-            if node.is_file() && cli.is_file() {
-                let label = cli.to_string_lossy().into_owned();
-                return Some(PiCli {
-                    program: node.to_string_lossy().into_owned(),
-                    prefix: vec![label.clone()],
-                    label,
-                });
+            if let Some(cli_path) = find_pi_bundle_cli(&dir) {
+                if node.is_file() {
+                    let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    let src_label = if ver.is_empty() {
+                        base_label.clone()
+                    } else {
+                        format!("{base_label} (Node {ver})")
+                    };
+                    let label = cli_path.to_string_lossy().into_owned();
+                    let cli = make_native_cli(
+                        node.to_string_lossy().into_owned(),
+                        vec![label.clone()],
+                        label,
+                        "mise",
+                        src_label.clone(),
+                    );
+                    push_native_candidate(&mut out, &mut seen, "mise", src_label, cli);
+                }
             }
         }
     }
 
+    // 2. PATH 逐目录扫描
     if let Some(paths) = path_var {
         for dir in std::env::split_paths(paths) {
             let native_exe = dir.join("pi.exe");
             if native_exe.is_file() {
                 let path = native_exe.to_string_lossy().into_owned();
-                return Some(PiCli {
-                    program: path.clone(),
-                    prefix: Vec::new(),
-                    label: path,
-                });
+                let cli = make_native_cli(path.clone(), Vec::new(), path, "path", "系统 PATH".to_owned());
+                push_native_candidate(&mut out, &mut seen, "path", "系统 PATH".to_owned(), cli);
+                continue;
             }
-            if let Some(found) = pi_cli_from_npm_dir(&dir, path_var) {
-                return Some(found);
+            if let Some(found) = pi_cli_from_npm_dir_tagged(&dir, path_var, "path", "系统 PATH".to_owned()) {
+                push_native_candidate(&mut out, &mut seen, "path", "系统 PATH".to_owned(), found);
             }
         }
     }
 
+    // 3. 常见包管理器 / Node 版本管理器目录
+    let mut manager_dirs: Vec<(&'static str, String, PathBuf)> = Vec::new();
+    for (src, label, root) in extra_roots {
+        if *src != "mise-node" {
+            manager_dirs.push((*src, label.clone(), root.clone()));
+        }
+    }
     if let Some(appdata) = appdata {
-        let npm_dir = PathBuf::from(appdata).join("npm");
-        if let Some(found) = pi_cli_from_npm_dir(&npm_dir, path_var) {
-            return Some(found);
+        let appdata_path = PathBuf::from(appdata);
+        manager_dirs.push(("npm", "npm 全局".to_owned(), appdata_path.join("npm")));
+        for ver_dir in sorted_subdirs_desc(&appdata_path.join("nvm")) {
+            let ver = ver_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            manager_dirs.push(("nvm", format!("nvm ({ver})"), ver_dir));
+        }
+        for ver_dir in sorted_subdirs_desc(&appdata_path.join("fnm").join("node-versions")) {
+            let ver = ver_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            manager_dirs.push(("fnm", format!("fnm ({ver})"), ver_dir.join("installation")));
+        }
+    }
+    if let Some(local) = local_appdata {
+        let local_path = PathBuf::from(local);
+        manager_dirs.push(("pnpm", "pnpm 全局".to_owned(), local_path.join("pnpm")));
+        manager_dirs.push(("volta", "Volta".to_owned(), local_path.join("Volta").join("bin")));
+        manager_dirs.push(("yarn", "Yarn 全局".to_owned(), local_path.join("Yarn").join("bin")));
+        manager_dirs.push(("mise", "mise shims".to_owned(), local_path.join("mise").join("shims")));
+        for shell_dir in sorted_subdirs_desc(&local_path.join("fnm_multishells")) {
+            manager_dirs.push(("fnm", "fnm".to_owned(), shell_dir));
+        }
+    }
+    if let Some(home) = userprofile {
+        let home_path = PathBuf::from(home);
+        manager_dirs.push(("scoop", "Scoop".to_owned(), home_path.join("scoop").join("shims")));
+        manager_dirs.push(("bun", "Bun 全局".to_owned(), home_path.join(".bun").join("bin")));
+        manager_dirs.push(("volta", "Volta".to_owned(), home_path.join(".volta").join("bin")));
+    }
+    manager_dirs.push(("nodejs", "Program Files Node.js".to_owned(), PathBuf::from(r"C:\Program Files\nodejs")));
+
+    for (source, source_label, dir) in manager_dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        if let Some(found) = pi_cli_from_npm_dir_tagged(&dir, path_var, source, source_label.clone()) {
+            push_native_candidate(&mut out, &mut seen, source, source_label, found);
         }
     }
 
-    None
+    out
 }
 
-pub(crate) fn locate_pi() -> Result<PiCli, String> {
-    if let (Ok(program), Ok(cli)) = (std::env::var("PIDECK_PI_NODE"), std::env::var("PIDECK_PI_CLI")) {
-        if !program.trim().is_empty() && !cli.trim().is_empty() {
-            return Ok(PiCli {
-                program,
-                prefix: vec![cli.clone()],
-                label: cli,
-            });
+#[cfg(windows)]
+fn discover_windows_pi_candidates() -> Vec<PiCandidate> {
+    let path_var = std::env::var_os("PATH");
+    let local_appdata = std::env::var_os("LOCALAPPDATA");
+    let appdata = std::env::var_os("APPDATA");
+    let userprofile = std::env::var_os("USERPROFILE");
+    let mut extra_roots: Vec<(&'static str, String, PathBuf)> = Vec::new();
+    if let Some(mise_dir) = std::env::var_os("MISE_DATA_DIR") {
+        let base = PathBuf::from(&mise_dir);
+        extra_roots.push(("mise-node", "mise".to_owned(), base.join("installs").join("node")));
+        extra_roots.push(("mise", "mise shims".to_owned(), base.join("shims")));
+    }
+    if let Some(prefix) = std::env::var_os("NPM_CONFIG_PREFIX") {
+        extra_roots.push(("npm", "npm prefix".to_owned(), PathBuf::from(prefix)));
+    }
+    if let Some(pnpm) = std::env::var_os("PNPM_HOME") {
+        extra_roots.push(("pnpm", "pnpm 全局".to_owned(), PathBuf::from(pnpm)));
+    }
+    if let Some(volta) = std::env::var_os("VOLTA_HOME") {
+        extra_roots.push(("volta", "Volta".to_owned(), PathBuf::from(volta).join("bin")));
+    }
+    if let Some(nvm_sym) = std::env::var_os("NVM_SYMLINK") {
+        extra_roots.push(("nvm", "nvm 当前版本".to_owned(), PathBuf::from(nvm_sym)));
+    }
+    if let Some(nvm_home) = std::env::var_os("NVM_HOME") {
+        for ver_dir in sorted_subdirs_desc(&PathBuf::from(nvm_home)) {
+            let ver = ver_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            extra_roots.push(("nvm", format!("nvm ({ver})"), ver_dir));
         }
+    }
+    if let Some(fnm_dir) = std::env::var_os("FNM_DIR") {
+        for ver_dir in sorted_subdirs_desc(&PathBuf::from(fnm_dir).join("node-versions")) {
+            let ver = ver_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            extra_roots.push(("fnm", format!("fnm ({ver})"), ver_dir.join("installation")));
+        }
+    }
+    if let Some(scoop) = std::env::var_os("SCOOP") {
+        extra_roots.push(("scoop", "Scoop".to_owned(), PathBuf::from(scoop).join("shims")));
+    }
+    if let Some(bun) = std::env::var_os("BUN_INSTALL") {
+        extra_roots.push(("bun", "Bun 全局".to_owned(), PathBuf::from(bun).join("bin")));
+    }
+    discover_windows_pi_candidates_with(
+        path_var.as_deref(),
+        local_appdata.as_deref(),
+        appdata.as_deref(),
+        userprofile.as_deref(),
+        &extra_roots,
+    )
+}
+
+#[cfg(all(windows, test))]
+fn locate_windows_pi(
+    path_var: Option<&std::ffi::OsStr>,
+    local_appdata: Option<&std::ffi::OsStr>,
+    appdata: Option<&std::ffi::OsStr>,
+) -> Option<PiCli> {
+    discover_windows_pi_candidates_with(path_var, local_appdata, appdata, None, &[])
+        .into_iter()
+        .next()
+        .map(|c| c.cli)
+}
+
+#[cfg(not(windows))]
+fn discover_unix_pi_candidates() -> Vec<PiCandidate> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut push = |source: &'static str, source_label: String, bin_path: PathBuf| {
+        if !bin_path.is_file() {
+            return;
+        }
+        let label = bin_path.to_string_lossy().into_owned();
+        if !seen.insert(label.clone()) {
+            return;
+        }
+        let cli = make_native_cli(label.clone(), Vec::new(), label.clone(), source, source_label.clone());
+        out.push(PiCandidate {
+            id: format!("native-{}-{}", source, out.len() + 1),
+            mode: "native",
+            source,
+            source_label,
+            label: label.clone(),
+            executable_path: label,
+            node_path: String::new(),
+            cli_path: String::new(),
+            wsl_distro: String::new(),
+            wsl_executable_path: String::new(),
+            cli,
+        });
+    };
+
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            push("path", "系统 PATH".to_owned(), dir.join("pi"));
+        }
+    }
+    if let Some(mise_dir) = std::env::var_os("MISE_DATA_DIR") {
+        let base = PathBuf::from(mise_dir);
+        for dir in sorted_subdirs_desc(&base.join("installs").join("node")) {
+            let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            push("mise", format!("mise (Node {ver})"), dir.join("bin").join("pi"));
+        }
+        push("mise", "mise shims".to_owned(), base.join("shims").join("pi"));
+    }
+    let home = crate::paths::home_dir();
+    for dir in sorted_subdirs_desc(&home.join(".local/share/mise/installs/node")) {
+        let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        push("mise", format!("mise (Node {ver})"), dir.join("bin").join("pi"));
+    }
+    push("mise", "mise shims".to_owned(), home.join(".local/share/mise/shims/pi"));
+
+    let nvm_root = std::env::var_os("NVM_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".nvm"));
+    for dir in sorted_subdirs_desc(&nvm_root.join("versions/node")) {
+        let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        push("nvm", format!("nvm ({ver})"), dir.join("bin").join("pi"));
+    }
+
+    for fnm_root in [
+        std::env::var_os("FNM_DIR").map(PathBuf::from),
+        Some(home.join(".fnm")),
+        Some(home.join("Library/Application Support/fnm")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for dir in sorted_subdirs_desc(&fnm_root.join("node-versions")) {
+            let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            push("fnm", format!("fnm ({ver})"), dir.join("installation/bin/pi"));
+        }
+    }
+
+    let volta_root = std::env::var_os("VOLTA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".volta"));
+    push("volta", "Volta".to_owned(), volta_root.join("bin/pi"));
+
+    if let Some(prefix) = std::env::var_os("NPM_CONFIG_PREFIX") {
+        push("npm", "npm prefix".to_owned(), PathBuf::from(prefix).join("bin/pi"));
+    }
+    push("npm", "npm 全局".to_owned(), home.join(".npm-global/bin/pi"));
+
+    if let Some(pnpm) = std::env::var_os("PNPM_HOME") {
+        push("pnpm", "pnpm 全局".to_owned(), PathBuf::from(pnpm).join("pi"));
+    }
+    push("pnpm", "pnpm 全局".to_owned(), home.join(".local/share/pnpm/pi"));
+    push("pnpm", "pnpm 全局".to_owned(), home.join("Library/pnpm/pi"));
+
+    let bun_root = std::env::var_os("BUN_INSTALL").map(PathBuf::from).unwrap_or_else(|| home.join(".bun"));
+    push("bun", "Bun 全局".to_owned(), bun_root.join("bin/pi"));
+
+    push("homebrew", "Homebrew".to_owned(), PathBuf::from("/opt/homebrew/bin/pi"));
+    push("system", "/usr/local/bin".to_owned(), PathBuf::from("/usr/local/bin/pi"));
+    push("system", "~/.local/bin".to_owned(), home.join(".local/bin/pi"));
+
+    out
+}
+
+fn discover_env_pi_candidate() -> Option<PiCandidate> {
+    let (Ok(program), Ok(cli_str)) = (std::env::var("PIDECK_PI_NODE"), std::env::var("PIDECK_PI_CLI")) else {
+        return None;
+    };
+    let program = strip_outer_quotes(&program);
+    let cli_str = strip_outer_quotes(&cli_str);
+    if program.is_empty() || cli_str.is_empty() {
+        return None;
+    }
+    let cli = make_native_cli(
+        program.clone(),
+        vec![cli_str.clone()],
+        cli_str.clone(),
+        "env",
+        "环境变量 PIDECK_PI_*".to_owned(),
+    );
+    Some(PiCandidate {
+        id: "native-env-1".to_owned(),
+        mode: "native",
+        source: "env",
+        source_label: "环境变量 PIDECK_PI_*".to_owned(),
+        label: cli_str.clone(),
+        executable_path: String::new(),
+        node_path: program,
+        cli_path: cli_str,
+        wsl_distro: String::new(),
+        wsl_executable_path: String::new(),
+        cli,
+    })
+}
+
+/// 将 Windows 本地路径或 `\\wsl$\...` 路径转换为 WSL 内的 Linux 路径。
+pub(crate) fn windows_path_to_wsl(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.starts_with('~') {
+        return trimmed.to_owned();
+    }
+    let stripped = trimmed
+        .strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .or_else(|| trimmed.strip_prefix(r"\\?\").map(str::to_owned))
+        .unwrap_or_else(|| trimmed.to_owned());
+
+    let normalized = stripped.replace('\\', "/");
+    for prefix in ["//wsl$/", "//wsl.localhost/"] {
+        if normalized.to_ascii_lowercase().starts_with(prefix) {
+            let after = &normalized[prefix.len()..];
+            if let Some(slash) = after.find('/') {
+                return after[slash..].to_owned();
+            }
+            return "/".to_owned();
+        }
+    }
+
+    let bytes = normalized.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let drive = (bytes[0] as char).to_ascii_lowercase();
+        let rest = normalized[2..].trim_start_matches('/');
+        return if rest.is_empty() {
+            format!("/mnt/{drive}")
+        } else {
+            format!("/mnt/{drive}/{rest}")
+        };
+    }
+    normalized
+}
+
+/// 解析 `wsl.exe -l -q` 的原始字节输出（兼容 UTF-16LE 与 UTF-8）。
+fn parse_wsl_distro_list(raw: &[u8]) -> Vec<String> {
+    let text = if raw.len() >= 2 && raw[0] == 0xFF && raw[1] == 0xFE {
+        let units: Vec<u16> = raw[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else if raw.len() >= 2 && raw.len() % 2 == 0 && raw.iter().skip(1).step_by(2).any(|&b| b == 0) {
+        let units: Vec<u16> = raw
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(raw).into_owned()
+    };
+
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for line in text.lines() {
+        let name = line.trim_matches(|c: char| c.is_whitespace() || c == '\0' || c == '\u{feff}');
+        if name.is_empty() {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if lower == "docker-desktop-data" {
+            continue;
+        }
+        if seen.insert(lower) {
+            out.push(name.to_owned());
+        }
+    }
+    out
+}
+
+struct CmdOutput {
+    success: bool,
+    code: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    timed_out: bool,
+}
+
+fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Result<CmdOutput, String> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    configure_hidden(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| format!("{e}"))?;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut s) = stdout {
+            let _ = std::io::Read::read_to_end(s, &mut buf);
+        }
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut s) = stderr {
+            let _ = std::io::Read::read_to_end(s, &mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + timeout;
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            Ok(None) => {
+                timed_out = true;
+                let _ = child.kill();
+                break child.wait().ok();
+            }
+            Err(_) => break None,
+        }
+    };
+
+    let stdout_bytes = out_handle.join().unwrap_or_default();
+    let stderr_bytes = err_handle.join().unwrap_or_default();
+    Ok(CmdOutput {
+        success: !timed_out && status.is_some_and(|s| s.success()),
+        code: status.and_then(|s| s.code()),
+        stdout: stdout_bytes,
+        stderr: stderr_bytes,
+        timed_out,
+    })
+}
+
+#[cfg(windows)]
+fn wsl_exe_available() -> bool {
+    let sys = std::env::var_os("SystemRoot")
+        .map(|r| PathBuf::from(r).join("System32").join("wsl.exe"))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\wsl.exe"));
+    if sys.is_file() {
+        return true;
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            if dir.join("wsl.exe").is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn list_wsl_distros() -> (bool, Vec<String>) {
+    if !wsl_exe_available() {
+        return (false, Vec::new());
+    }
+    let mut cmd = Command::new("wsl.exe");
+    cmd.args(["-l", "-q"]);
+    match run_command_with_timeout(cmd, Duration::from_secs(4)) {
+        Ok(out) if out.success => (true, parse_wsl_distro_list(&out.stdout)),
+        _ => (true, Vec::new()),
+    }
+}
+
+#[cfg(not(windows))]
+fn list_wsl_distros() -> (bool, Vec<String>) {
+    (false, Vec::new())
+}
+
+#[cfg(windows)]
+const WSL_DISCOVER_SCRIPT: &str = r#"
+req="$1"
+case "$req" in
+  "~/"*) req="$HOME/${req#~/}" ;;
+  "~") req="$HOME" ;;
+esac
+if [ -n "$req" ] && [ "${req#*/}" != "$req" ]; then
+  if [ -x "$req" ] && [ ! -d "$req" ]; then
+    printf '%s\n' "$req"
+    exit 0
+  fi
+  exit 2
+fi
+name="${req:-pi}"
+export PATH="$HOME/.local/share/mise/shims:$HOME/.volta/bin:$HOME/.local/share/pnpm:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
+for d in "$HOME/.local/share/mise/installs/node"/*/bin "$HOME/.nvm/versions/node"/*/bin "$HOME/.fnm/node-versions"/*/installation/bin; do
+  if [ -d "$d" ]; then
+    PATH="$d:$PATH"
+  fi
+done
+found="$(command -v "$name" 2>/dev/null || true)"
+if [ -n "$found" ] && [ -x "$found" ]; then
+  printf '%s\n' "$found"
+  exit 0
+fi
+exit 1
+"#;
+
+#[cfg(windows)]
+fn probe_wsl_pi_command(distro: &str, requested: &str) -> Result<String, String> {
+    if !wsl_exe_available() {
+        return Err("当前系统未检测到 wsl.exe，请先安装并启用 WSL".to_owned());
+    }
+    let mut cmd = Command::new("wsl.exe");
+    if !distro.is_empty() {
+        cmd.args(["--distribution", distro]);
+    }
+    cmd.args(["--cd", "~", "--exec", "sh", "-c", WSL_DISCOVER_SCRIPT, "_", requested]);
+    let out = run_command_with_timeout(cmd, Duration::from_secs(6))
+        .map_err(|e| format!("无法执行 wsl.exe：{e}"))?;
+    if out.timed_out {
+        return Err(if distro.is_empty() {
+            "WSL 响应超时，请确认 WSL 默认发行版可正常启动".to_owned()
+        } else {
+            format!("WSL 发行版 {distro} 响应超时")
+        });
+    }
+    if out.success {
+        let resolved = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("")
+            .to_owned();
+        if !resolved.is_empty() {
+            return Ok(resolved);
+        }
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    if out.code == Some(2) {
+        return Err(format!("WSL 中不存在可执行路径：{requested}"));
+    }
+    if !stderr.is_empty() && out.code != Some(1) {
+        let first_line = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or(&stderr);
+        return Err(format!("WSL 启动失败：{first_line}"));
+    }
+    let target = if requested.is_empty() { "pi" } else { requested };
+    if distro.is_empty() {
+        Err(format!("WSL 默认发行版中未找到 {target}，请在 WSL 内安装 pi 或填写完整路径"))
+    } else {
+        Err(format!("WSL 发行版 {distro} 中未找到 {target}，请确认已安装或填写完整路径"))
+    }
+}
+
+#[cfg(windows)]
+fn make_wsl_cli(distro: String, command: String) -> PiCli {
+    let source_label = if distro.is_empty() {
+        "WSL 默认发行版".to_owned()
+    } else {
+        format!("WSL · {distro}")
+    };
+    let label = if distro.is_empty() {
+        format!("wsl:{command}")
+    } else {
+        format!("wsl({distro}):{command}")
+    };
+    PiCli {
+        program: "wsl.exe".to_owned(),
+        prefix: Vec::new(),
+        label,
+        wsl: true,
+        wsl_distro: distro,
+        wsl_command: command,
+        source: "wsl".to_owned(),
+        source_label,
+    }
+}
+
+#[cfg(windows)]
+const WSL_EXEC_WRAPPER: &str = r#"
+p="$1"
+shift
+case "$p" in
+  "~/"*) p="$HOME/${p#~/}" ;;
+  "~") p="$HOME" ;;
+esac
+extra="$HOME/.local/share/mise/shims:$HOME/.volta/bin:$HOME/.local/share/pnpm:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin"
+case "$p" in
+  */*)
+    d="$(dirname "$p")"
+    export PATH="$d:$extra:$PATH"
+    ;;
+  *)
+    for vd in "$HOME/.local/share/mise/installs/node"/*/bin "$HOME/.nvm/versions/node"/*/bin "$HOME/.fnm/node-versions"/*/installation/bin; do
+      if [ -d "$vd" ]; then
+        extra="$vd:$extra"
+      fi
+    done
+    export PATH="$extra:$PATH"
+    ;;
+esac
+export PI_OFFLINE=1 NO_COLOR=1
+exec "$p" "$@"
+"#;
+
+pub(crate) fn build_pi_command(
+    cli: &PiCli,
+    cwd: Option<&Path>,
+    session_file: Option<&str>,
+    pi_args: &[&str],
+    is_probe: bool,
+) -> Command {
+    if cli.wsl {
+        #[cfg(windows)]
+        {
+            let mut cmd = Command::new("wsl.exe");
+            if !cli.wsl_distro.is_empty() {
+                cmd.args(["--distribution", &cli.wsl_distro]);
+            }
+            if let Some(dir) = cwd {
+                cmd.args(["--cd", &windows_path_to_wsl(&dir.to_string_lossy())]);
+            } else {
+                cmd.args(["--cd", "~"]);
+            }
+            let target = if cli.wsl_command.trim().is_empty() { "pi" } else { cli.wsl_command.trim() };
+            cmd.args(["--exec", "sh", "-c", WSL_EXEC_WRAPPER, "_", target]);
+            cmd.args(pi_args);
+            if let Some(file) = session_file.filter(|f| !f.trim().is_empty()) {
+                cmd.arg("--session").arg(windows_path_to_wsl(file));
+            }
+            configure_hidden(&mut cmd);
+            return cmd;
+        }
+    }
+
+    let mut cmd = Command::new(&cli.program);
+    apply_node_memory_flags(&mut cmd, cli, is_probe);
+    cmd.args(&cli.prefix).args(pi_args);
+    if let Some(file) = session_file.filter(|f| !f.trim().is_empty()) {
+        cmd.arg("--session").arg(file);
+    }
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    cmd.env("PI_OFFLINE", "1").env("NO_COLOR", "1");
+    configure_hidden(&mut cmd);
+    cmd
+}
+
+fn resolve_custom_native_pi(config: &PiRuntimeConfig, path_var: Option<&std::ffi::OsStr>) -> Result<PiCli, String> {
+    let exe_raw = strip_outer_quotes(&config.executable_path);
+    let node_raw = strip_outer_quotes(&config.node_path);
+    let cli_raw = strip_outer_quotes(&config.cli_path);
+
+    // 若填写了 cli.js 路径，优先走 Node + cli.js 组合
+    if !cli_raw.is_empty() {
+        let cli_path = Path::new(&cli_raw);
+        if !cli_path.is_file() {
+            return Err(format!("自定义 pi cli.js 文件不存在：{cli_raw}"));
+        }
+        let program = if !node_raw.is_empty() {
+            if !Path::new(&node_raw).is_file() {
+                return Err(format!("自定义 Node 路径不存在：{node_raw}"));
+            }
+            node_raw
+        } else {
+            find_node_program_in(cli_path.parent(), path_var)
+        };
+        return Ok(make_native_cli(
+            program,
+            vec![cli_raw.clone()],
+            cli_raw,
+            "custom-node-cli",
+            "本机自定义 (Node + cli.js)".to_owned(),
+        ));
+    }
+
+    if exe_raw.is_empty() {
+        if !node_raw.is_empty() {
+            return Err("仅填写了 Node 路径，请同时填写 pi cli.js 路径或上方 pi 路径".to_owned());
+        }
+        return Err("请填写本机 pi 可执行文件路径，或填写 Node 与 cli.js 路径".to_owned());
+    }
+
+    let exe_path = Path::new(&exe_raw);
+    if !exe_path.exists() {
+        return Err(format!("自定义 pi 路径不存在：{exe_raw}"));
+    }
+
+    if exe_path.is_dir() {
+        #[cfg(windows)]
+        {
+            if let Some(mut cli) = pi_cli_from_npm_dir_tagged(
+                exe_path,
+                path_var,
+                "custom",
+                "本机自定义目录".to_owned(),
+            ) {
+                if !node_raw.is_empty() && !cli.prefix.is_empty() {
+                    if !Path::new(&node_raw).is_file() {
+                        return Err(format!("自定义 Node 路径不存在：{node_raw}"));
+                    }
+                    cli.program = node_raw;
+                }
+                return Ok(cli);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            for rel in ["pi", "bin/pi"] {
+                let candidate = exe_path.join(rel);
+                if candidate.is_file() {
+                    let path = candidate.to_string_lossy().into_owned();
+                    return Ok(make_native_cli(path.clone(), Vec::new(), path, "custom", "本机自定义目录".to_owned()));
+                }
+            }
+            if let Some(cli_js) = find_pi_bundle_cli(exe_path) {
+                let program = if !node_raw.is_empty() {
+                    if !Path::new(&node_raw).is_file() {
+                        return Err(format!("自定义 Node 路径不存在：{node_raw}"));
+                    }
+                    node_raw
+                } else {
+                    find_node_program_in(Some(exe_path), path_var)
+                };
+                let label = cli_js.to_string_lossy().into_owned();
+                return Ok(make_native_cli(program, vec![label.clone()], label, "custom", "本机自定义目录".to_owned()));
+            }
+        }
+        return Err(format!("目录中未找到 pi 可执行文件或 cli.js：{exe_raw}"));
+    }
+
+    if is_js_script_path(exe_path) {
+        let program = if !node_raw.is_empty() {
+            if !Path::new(&node_raw).is_file() {
+                return Err(format!("自定义 Node 路径不存在：{node_raw}"));
+            }
+            node_raw
+        } else {
+            find_node_program_in(exe_path.parent(), path_var)
+        };
+        return Ok(make_native_cli(
+            program,
+            vec![exe_raw.clone()],
+            exe_raw,
+            "custom-js",
+            "本机自定义脚本".to_owned(),
+        ));
+    }
+
+    #[cfg(windows)]
+    if is_windows_shell_script(exe_path) {
+        let resolved_js = parse_cmd_shim_js_target(exe_path)
+            .or_else(|| exe_path.parent().and_then(find_pi_bundle_cli));
+        if let Some(js_path) = resolved_js {
+            let program = if !node_raw.is_empty() {
+                if !Path::new(&node_raw).is_file() {
+                    return Err(format!("自定义 Node 路径不存在：{node_raw}"));
+                }
+                node_raw
+            } else {
+                find_node_program_in(exe_path.parent(), path_var)
+            };
+            let label = js_path.to_string_lossy().into_owned();
+            return Ok(make_native_cli(
+                program,
+                vec![label.clone()],
+                label,
+                "custom-shim",
+                "本机自定义 (由脚本解析 cli.js)".to_owned(),
+            ));
+        }
+        if exe_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "cmd" | "bat"))
+        {
+            return Ok(make_native_cli(
+                "cmd.exe".to_owned(),
+                vec!["/d".to_owned(), "/s".to_owned(), "/c".to_owned(), exe_raw.clone()],
+                exe_raw,
+                "custom-cmd",
+                "本机自定义批处理".to_owned(),
+            ));
+        }
+    }
+
+    Ok(make_native_cli(
+        exe_raw.clone(),
+        Vec::new(),
+        exe_raw,
+        "custom",
+        "本机自定义路径".to_owned(),
+    ))
+}
+
+fn resolve_pi_for_config(config: &PiRuntimeConfig, verify_wsl_path: bool) -> Result<PiCli, String> {
+    let path_var = std::env::var_os("PATH");
+    if config.mode == "wsl" {
+        #[cfg(windows)]
+        {
+            let distro = config.wsl_distro.trim().to_owned();
+            let requested = strip_outer_quotes(&config.wsl_executable_path);
+            let command = if verify_wsl_path {
+                probe_wsl_pi_command(&distro, &requested)?
+            } else if requested.is_empty() {
+                "pi".to_owned()
+            } else {
+                requested
+            };
+            return Ok(make_wsl_cli(distro, command));
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = verify_wsl_path;
+            return Err("WSL 运行方式仅在 Windows 上可用".to_owned());
+        }
+    }
+
+    if config.mode == "native" {
+        return resolve_custom_native_pi(config, path_var.as_deref());
+    }
+
+    // auto 模式：先看环境变量，再扫描本机常见路径，最后回退裸 `pi`
+    if let Some(env_cand) = discover_env_pi_candidate() {
+        return Ok(env_cand.cli);
     }
 
     #[cfg(windows)]
     {
-        let path_var = std::env::var_os("PATH");
-        let local_appdata = std::env::var_os("LOCALAPPDATA");
-        let appdata = std::env::var_os("APPDATA");
-        if let Some(found) = locate_windows_pi(path_var.as_deref(), local_appdata.as_deref(), appdata.as_deref()) {
-            return Ok(found);
+        if let Some(first) = discover_windows_pi_candidates().into_iter().next() {
+            return Ok(first.cli);
+        }
+        if wsl_exe_available() {
+            if let Ok(resolved) = probe_wsl_pi_command("", "") {
+                return Ok(make_wsl_cli(String::new(), resolved));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(first) = discover_unix_pi_candidates().into_iter().next() {
+            return Ok(first.cli);
         }
     }
 
-    // 非 Windows，或未命中已知布局时的兜底。
-    Ok(PiCli {
-        program: "pi".to_owned(),
-        prefix: Vec::new(),
-        label: "pi".to_owned(),
-    })
+    Ok(make_native_cli(
+        "pi".to_owned(),
+        Vec::new(),
+        "pi".to_owned(),
+        "fallback",
+        "默认命令 pi".to_owned(),
+    ))
 }
 
-fn run_pi_version(cli: &PiCli) -> String {
-    let mut cmd = Command::new(&cli.program);
-    cmd.args(&cli.prefix).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.env("PI_OFFLINE", "1");
-    configure_hidden(&mut cmd);
-    match cmd.output() {
-        Ok(out) => {
-            let merged = format!(
-                "{}\n{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
+pub(crate) fn locate_pi_for(settings: &crate::settings::SettingsFile) -> Result<PiCli, String> {
+    let config = PiRuntimeConfig::from_settings(settings);
+    resolve_pi_for_config(&config, false)
+}
+
+fn run_pi_version(cli: &PiCli) -> Result<String, String> {
+    let cmd = build_pi_command(cli, None, None, &["--version"], true);
+    let out = run_command_with_timeout(cmd, Duration::from_secs(8))
+        .map_err(|e| format!("无法启动 pi（{}）：{e}", cli.label))?;
+    if out.timed_out {
+        return Err(format!("执行 pi --version 超时（{}）", cli.label));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let merged = format!("{stdout}\n{stderr}");
+    let found = merged
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .find(|l| {
+            let stripped = l.strip_prefix('v').or_else(|| l.strip_prefix('V')).unwrap_or(l);
+            stripped.chars().next().is_some_and(|c| c.is_ascii_digit())
+        })
+        .unwrap_or("");
+    if out.success {
+        return Ok(if found.is_empty() { "已检测到".to_owned() } else { found.chars().take(40).collect() });
+    }
+    if !found.is_empty() {
+        return Ok(found.chars().take(40).collect());
+    }
+    let detail = stderr
+        .lines()
+        .chain(stdout.lines())
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    if detail.is_empty() {
+        Err(format!(
+            "pi 退出异常（退出码 {}），请确认路径指向有效的 pi 程序",
+            out.code.map(|c| c.to_string()).unwrap_or_else(|| "未知".to_owned())
+        ))
+    } else {
+        Err(format!("pi 校验失败：{}", truncate_chars(detail, 140)))
+    }
+}
+
+fn collect_all_candidates(wsl_distros: &[String], include_wsl: bool) -> Vec<Value> {
+    let mut list: Vec<PiCandidate> = Vec::new();
+    if let Some(env_cand) = discover_env_pi_candidate() {
+        list.push(env_cand);
+    }
+    #[cfg(windows)]
+    {
+        let mut seen: HashSet<String> = list
+            .iter()
+            .map(|c| format!("native:{}:{}", c.cli.program.to_ascii_lowercase(), c.cli.prefix.join("|").to_ascii_lowercase()))
+            .collect();
+        for cand in discover_windows_pi_candidates() {
+            let key = format!(
+                "native:{}:{}",
+                cand.cli.program.to_ascii_lowercase(),
+                cand.cli.prefix.join("|").to_ascii_lowercase()
             );
-            let found = merged
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .find(|l| l.chars().next().is_some_and(|c| c.is_ascii_digit()))
-                .unwrap_or("");
-            if found.is_empty() { "未知".to_owned() } else { found.chars().take(40).collect() }
+            if seen.insert(key) {
+                list.push(cand);
+            }
         }
-        Err(_) => "未检测到".to_owned(),
+        if include_wsl {
+            for (idx, distro) in wsl_distros.iter().take(4).enumerate() {
+                if let Ok(resolved) = probe_wsl_pi_command(distro, "") {
+                    let cli = make_wsl_cli(distro.clone(), resolved.clone());
+                    list.push(PiCandidate {
+                        id: format!("wsl-{}-{}", idx + 1, distro.to_ascii_lowercase()),
+                        mode: "wsl",
+                        source: "wsl",
+                        source_label: format!("WSL · {distro}"),
+                        label: resolved.clone(),
+                        executable_path: String::new(),
+                        node_path: String::new(),
+                        cli_path: String::new(),
+                        wsl_distro: distro.clone(),
+                        wsl_executable_path: resolved,
+                        cli,
+                    });
+                }
+            }
+        }
     }
+    #[cfg(not(windows))]
+    {
+        let _ = (wsl_distros, include_wsl);
+        list.extend(discover_unix_pi_candidates());
+    }
+
+    list.into_iter()
+        .map(|cand| {
+            let is_wsl = cand.mode == "wsl";
+            let command = if is_wsl {
+                if cand.wsl_distro.is_empty() {
+                    format!("wsl {}", cand.wsl_executable_path)
+                } else {
+                    format!("wsl -d {} {}", cand.wsl_distro, cand.wsl_executable_path)
+                }
+            } else if cand.cli.prefix.is_empty() {
+                cand.cli.program.clone()
+            } else {
+                format!("{} {}", cand.cli.program, cand.cli.prefix.join(" "))
+            };
+            let args: Vec<String> = if is_wsl {
+                let mut a = Vec::new();
+                if !cand.wsl_distro.is_empty() {
+                    a.push("--distribution".to_owned());
+                    a.push(cand.wsl_distro.clone());
+                }
+                a.push("--exec".to_owned());
+                a.push(cand.wsl_executable_path.clone());
+                a
+            } else {
+                cand.cli.prefix.clone()
+            };
+            json!({
+                "id": cand.id,
+                "mode": cand.mode,
+                "source": cand.source,
+                "sourceLabel": cand.source_label,
+                "command": command,
+                "program": cand.cli.program,
+                "args": args,
+                "wslDistro": if is_wsl && !cand.wsl_distro.is_empty() { json!(cand.wsl_distro) } else { Value::Null },
+                "wslCommand": if is_wsl && !cand.wsl_executable_path.is_empty() { json!(cand.wsl_executable_path) } else { Value::Null },
+                "version": Value::Null,
+                "available": true,
+                "error": Value::Null,
+                "label": cand.label,
+                "executablePath": cand.executable_path,
+                "nodePath": cand.node_path,
+                "cliPath": cand.cli_path,
+            })
+        })
+        .collect()
 }
 
-pub fn pi_status() -> Result<Value, String> {
-    let cli = locate_pi()?;
-    let version = run_pi_version(&cli);
-    let available = version != "未检测到";
-    Ok(json!({
-        "available": available,
-        "command": cli.label,
-        "version": version,
-        "agentDir": crate::paths::pi_agent_dir().to_string_lossy(),
-    }))
+fn inspect_pi_config(config: &PiRuntimeConfig, scan_candidates: bool) -> Value {
+    let platform = if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    };
+    let agent_dir = crate::paths::pi_agent_dir().to_string_lossy().into_owned();
+    let (wsl_available, wsl_distros) = if scan_candidates || config.mode == "wsl" {
+        list_wsl_distros()
+    } else {
+        (cfg!(windows), Vec::new())
+    };
+    let candidates = if scan_candidates {
+        Some(collect_all_candidates(&wsl_distros, wsl_available && !wsl_distros.is_empty()))
+    } else {
+        None
+    };
+
+    let resolved = resolve_pi_for_config(config, true);
+    let mut obj = match resolved {
+        Ok(cli) => match run_pi_version(&cli) {
+            Ok(version) => json!({
+                "available": true,
+                "command": cli.label,
+                "version": version,
+                "agentDir": agent_dir,
+                "mode": config.mode,
+                "resolvedMode": if cli.wsl { "wsl" } else { "native" },
+                "source": cli.source,
+                "sourceLabel": cli.source_label,
+                "program": cli.program,
+                "args": cli.prefix,
+                "wslDistro": cli.wsl_distro,
+                "wsl": cli.wsl,
+                "error": Value::Null,
+                "wslAvailable": wsl_available,
+                "wslDistros": wsl_distros,
+                "platform": platform,
+            }),
+            Err(err) => json!({
+                "available": false,
+                "command": cli.label,
+                "version": "未检测到",
+                "agentDir": agent_dir,
+                "mode": config.mode,
+                "resolvedMode": if cli.wsl { "wsl" } else { "native" },
+                "source": cli.source,
+                "sourceLabel": cli.source_label,
+                "program": cli.program,
+                "args": cli.prefix,
+                "wslDistro": cli.wsl_distro,
+                "wsl": cli.wsl,
+                "error": err,
+                "wslAvailable": wsl_available,
+                "wslDistros": wsl_distros,
+                "platform": platform,
+            }),
+        },
+        Err(err) => json!({
+            "available": false,
+            "command": if config.mode == "wsl" {
+                if config.wsl_executable_path.is_empty() { "pi".to_owned() } else { config.wsl_executable_path.clone() }
+            } else if !config.cli_path.is_empty() {
+                config.cli_path.clone()
+            } else {
+                config.executable_path.clone()
+            },
+            "version": "未检测到",
+            "agentDir": agent_dir,
+            "mode": config.mode,
+            "resolvedMode": if config.mode == "wsl" { "wsl" } else { "native" },
+            "source": if config.mode == "wsl" { "wsl" } else if config.mode == "native" { "custom" } else { "auto" },
+            "sourceLabel": if config.mode == "wsl" { "WSL" } else if config.mode == "native" { "本机自定义" } else { "自动检测" },
+            "wslDistro": config.wsl_distro,
+            "wsl": config.mode == "wsl",
+            "error": err,
+            "wslAvailable": wsl_available,
+            "wslDistros": wsl_distros,
+            "platform": platform,
+        }),
+    };
+    if let Some(list) = candidates {
+        obj["candidates"] = Value::Array(list);
+    }
+    obj
+}
+
+pub fn pi_status_for(settings: &crate::settings::SettingsFile) -> Result<Value, String> {
+    let config = PiRuntimeConfig::from_settings(settings);
+    Ok(inspect_pi_config(&config, false))
+}
+
+/// 按草稿配置实时检测并校验 pi 路径（不落盘），同时扫描常见安装位置与 WSL 发行版。
+pub fn pi_detect_for(settings: &crate::settings::SettingsFile, payload: &Value) -> Result<Value, String> {
+    let base = PiRuntimeConfig::from_settings(settings);
+    let config = base.with_override(payload)?;
+    let scan_candidates = payload
+        .get("scanCandidates")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    Ok(inspect_pi_config(&config, scan_candidates))
+}
+
+#[cfg(test)]
+pub fn pi_detect(payload: &Value) -> Result<Value, String> {
+    pi_detect_for(&crate::settings::SettingsFile::default(), payload)
 }
 
 fn content_text(content: &Value) -> String {
@@ -1881,6 +3117,7 @@ fn spawn_engine(
     project_id: &str,
     cwd: &str,
     session_file: Option<&str>,
+    settings: &crate::settings::SettingsFile,
 ) -> Result<Engine, String> {
     let cwd_path = Path::new(cwd);
     if !cwd_path.is_dir() {
@@ -1893,21 +3130,17 @@ fn spawn_engine(
     } else {
         format!("pi:{project_id}:{session_key}")
     };
-    let cli = locate_pi()?;
-    let mut cmd = Command::new(&cli.program);
-    apply_node_memory_flags(&mut cmd, &cli, false);
-    cmd.args(&cli.prefix)
-        .args(["--mode", "rpc", "--no-themes", "--offline", "--approve"])
-        .current_dir(cwd_path)
-        .stdin(Stdio::piped())
+    let cli = locate_pi_for(settings)?;
+    let mut cmd = build_pi_command(
+        &cli,
+        Some(cwd_path),
+        session_file,
+        &["--mode", "rpc", "--no-themes", "--offline", "--approve"],
+        false,
+    );
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("PI_OFFLINE", "1")
-        .env("NO_COLOR", "1");
-    configure_hidden(&mut cmd);
-    if let Some(file) = session_file.filter(|f| !f.trim().is_empty()) {
-        cmd.arg("--session").arg(file);
-    }
+        .stderr(Stdio::piped());
 
     let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi（{}）：{e}", cli.label))?;
     #[cfg(windows)]
@@ -2092,12 +3325,14 @@ fn refresh_engine_stats(engine: &Engine) {
 
 /// 轻量无会话探测 pi：获取权威可用模型列表与默认模型/思考档位。
 /// 不使用 `RUNTIMES` 锁，也不落盘会话文件，可由后台线程安全调用。
-pub(crate) fn probe_catalog() -> Result<Value, String> {
-    let cli = locate_pi()?;
-    let mut cmd = Command::new(&cli.program);
-    apply_node_memory_flags(&mut cmd, &cli, true);
-    cmd.args(&cli.prefix)
-        .args([
+pub(crate) fn probe_catalog_for(settings: &crate::settings::SettingsFile) -> Result<Value, String> {
+    let cli = locate_pi_for(settings)?;
+    let temp_dir = std::env::temp_dir();
+    let mut cmd = build_pi_command(
+        &cli,
+        if cli.wsl { None } else { Some(temp_dir.as_path()) },
+        None,
+        &[
             "--mode",
             "rpc",
             "--no-session",
@@ -2107,14 +3342,12 @@ pub(crate) fn probe_catalog() -> Result<Value, String> {
             "--no-extensions",
             "--no-mcp",
             "--offline",
-        ])
-        .current_dir(std::env::temp_dir())
-        .stdin(Stdio::piped())
+        ],
+        true,
+    );
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .env("PI_OFFLINE", "1")
-        .env("NO_COLOR", "1");
-    configure_hidden(&mut cmd);
+        .stderr(Stdio::null());
 
     let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi 探测模型：{e}"))?;
     #[cfg(windows)]
@@ -2318,7 +3551,12 @@ fn prune_excess(exclude: u64) -> Vec<Arc<Engine>> {
 
 /// 打开（或复用）一个 pi RPC 会话，并把它设为当前激活运行时；
 /// 其他会话的 pi 进程继续在后台运行，不会被关闭。
+#[cfg(test)]
 pub fn open(body: &Value) -> Result<Value, String> {
+    open_with_settings(body, &crate::settings::SettingsFile::default())
+}
+
+pub fn open_with_settings(body: &Value, settings: &crate::settings::SettingsFile) -> Result<Value, String> {
     ensure_reaper_started();
     let cwd = body.get("cwd").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -2357,7 +3595,7 @@ pub fn open(body: &Value) -> Result<Value, String> {
         }));
     }
 
-    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref())?;
+    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings)?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
         (shared.cursor, shared.to_json())
@@ -2869,6 +4107,152 @@ mod tests {
         assert!(locate_windows_pi(Some(empty_path.as_os_str()), None, Some(missing_appdata.as_os_str())).is_none());
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn discover_windows_pi_covers_common_managers_and_custom_paths() {
+        let tmp = std::env::temp_dir().join(format!("pideck-pi-managers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+
+        let node_dir = tmp.join("shared-node");
+        fs::create_dir_all(&node_dir).unwrap();
+        let node_exe = node_dir.join("node.exe");
+        fs::write(&node_exe, b"fake").unwrap();
+        let path_var = std::env::join_paths([&node_dir]).unwrap();
+
+        // 1. mise installs/node
+        let mise_root = tmp.join("mise-data").join("installs").join("node");
+        let mise_ver = mise_root.join("24.13.0");
+        let mise_cli = pi_bundle_cli(&mise_ver);
+        fs::create_dir_all(mise_cli.parent().unwrap()).unwrap();
+        fs::write(mise_ver.join("node.exe"), b"fake").unwrap();
+        fs::write(&mise_cli, b"// mise cli").unwrap();
+
+        // 2. pnpm global（通过 pi.cmd 相对路径解析）
+        let local_app = tmp.join("local-app");
+        let pnpm_dir = local_app.join("pnpm");
+        let pnpm_js = pnpm_dir.join("global").join("5").join("node_modules").join("pi").join("cli.js");
+        fs::create_dir_all(pnpm_js.parent().unwrap()).unwrap();
+        fs::write(&pnpm_js, b"// pnpm cli").unwrap();
+        fs::write(
+            pnpm_dir.join("pi.cmd"),
+            "@echo off\r\nnode \"%~dp0\\global\\5\\node_modules\\pi\\cli.js\" %*\r\n",
+        )
+        .unwrap();
+
+        // 3. scoop shims (pi.exe)
+        let user_home = tmp.join("home");
+        let scoop_shims = user_home.join("scoop").join("shims");
+        fs::create_dir_all(&scoop_shims).unwrap();
+        let scoop_exe = scoop_shims.join("pi.exe");
+        fs::write(&scoop_exe, b"fake").unwrap();
+
+        // 4. nvm versioned dir
+        let roaming = tmp.join("roaming");
+        let nvm_ver = roaming.join("nvm").join("v22.12.0");
+        let nvm_cli = pi_bundle_cli(&nvm_ver);
+        fs::create_dir_all(nvm_cli.parent().unwrap()).unwrap();
+        fs::write(nvm_ver.join("node.exe"), b"fake").unwrap();
+        fs::write(nvm_ver.join("pi.cmd"), b"@echo off").unwrap();
+        fs::write(&nvm_cli, b"// nvm cli").unwrap();
+
+        let extra = vec![("mise-node", "mise".to_owned(), mise_root)];
+        let candidates = discover_windows_pi_candidates_with(
+            Some(path_var.as_os_str()),
+            Some(local_app.as_os_str()),
+            Some(roaming.as_os_str()),
+            Some(user_home.as_os_str()),
+            &extra,
+        );
+        let sources: Vec<&str> = candidates.iter().map(|c| c.source).collect();
+        assert!(sources.contains(&"mise"), "expected mise in {sources:?}");
+        assert!(sources.contains(&"pnpm"), "expected pnpm in {sources:?}");
+        assert!(sources.contains(&"scoop"), "expected scoop in {sources:?}");
+        assert!(sources.contains(&"nvm"), "expected nvm in {sources:?}");
+
+        // 自定义路径支持带引号的 pi.cmd、直接 cli.js、目录路径、以及缺失路径报错
+        let cmd_cfg = PiRuntimeConfig {
+            mode: "native".to_owned(),
+            executable_path: format!("\"{}\"", pnpm_dir.join("pi.cmd").display()),
+            ..Default::default()
+        };
+        let resolved_cmd = resolve_custom_native_pi(&cmd_cfg, Some(path_var.as_os_str())).unwrap();
+        assert_eq!(resolved_cmd.program, node_exe.to_string_lossy().into_owned());
+        assert_eq!(resolved_cmd.prefix, vec![pnpm_js.to_string_lossy().into_owned()]);
+
+        let dir_cfg = PiRuntimeConfig {
+            mode: "native".to_owned(),
+            executable_path: nvm_ver.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let resolved_dir = resolve_custom_native_pi(&dir_cfg, Some(path_var.as_os_str())).unwrap();
+        assert_eq!(resolved_dir.prefix, vec![nvm_cli.to_string_lossy().into_owned()]);
+
+        let js_cfg = PiRuntimeConfig {
+            mode: "native".to_owned(),
+            cli_path: mise_cli.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let resolved_js = resolve_custom_native_pi(&js_cfg, Some(path_var.as_os_str())).unwrap();
+        assert_eq!(resolved_js.prefix, vec![mise_cli.to_string_lossy().into_owned()]);
+
+        let missing_cfg = PiRuntimeConfig {
+            mode: "native".to_owned(),
+            executable_path: tmp.join("no-such-pi.exe").to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        assert!(resolve_custom_native_pi(&missing_cfg, Some(path_var.as_os_str())).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn wsl_path_conversion_and_distro_parsing() {
+        assert_eq!(windows_path_to_wsl(r"C:\Users\Alice\proj"), "/mnt/c/Users/Alice/proj");
+        assert_eq!(windows_path_to_wsl(r"\\?\D:\work\my repo"), "/mnt/d/work/my repo");
+        assert_eq!(windows_path_to_wsl(r"\\wsl$\Ubuntu-24.04\home\alice\app"), "/home/alice/app");
+        assert_eq!(windows_path_to_wsl(r"\\wsl.localhost\Debian\srv\code"), "/srv/code");
+        assert_eq!(windows_path_to_wsl("/home/alice/app"), "/home/alice/app");
+        assert_eq!(windows_path_to_wsl("~/app"), "~/app");
+
+        // UTF-16LE with BOM + docker-desktop-data filtered
+        let mut utf16 = vec![0xFFu8, 0xFEu8];
+        for ch in "Ubuntu-24.04\r\ndocker-desktop-data\r\nDebian\r\n\r\n".encode_utf16() {
+            utf16.extend_from_slice(&ch.to_le_bytes());
+        }
+        assert_eq!(parse_wsl_distro_list(&utf16), vec!["Ubuntu-24.04", "Debian"]);
+        assert_eq!(parse_wsl_distro_list(b"Ubuntu\nAlpine\nUbuntu\n"), vec!["Ubuntu", "Alpine"]);
+    }
+
+    #[test]
+    fn pi_detect_reports_validation_error_without_throwing() {
+        let res = pi_detect(&json!({
+            "piRuntimeMode": "native",
+            "piExecutablePath": "Z:/definitely/missing/pi-not-found.exe",
+            "scanCandidates": false
+        }))
+        .unwrap();
+        assert_eq!(res["available"], json!(false));
+        assert_eq!(res["mode"], json!("native"));
+        assert!(res["error"].as_str().is_some_and(|e| e.contains("不存在")));
+
+        let scanned = pi_detect(&json!({
+            "piRuntimeMode": "native",
+            "piExecutablePath": "Z:/definitely/missing/pi-not-found.exe",
+            "scanCandidates": true
+        }))
+        .unwrap();
+        let candidates = scanned["candidates"].as_array().expect("candidates array");
+        for cand in candidates {
+            assert!(cand["mode"].is_string());
+            assert!(cand["source"].is_string());
+            assert!(cand["sourceLabel"].is_string());
+            assert!(cand["command"].as_str().is_some_and(|s| !s.is_empty()));
+            assert!(cand["program"].as_str().is_some_and(|s| !s.is_empty()));
+            assert!(cand["args"].is_array());
+            assert_eq!(cand["available"], json!(true));
+        }
     }
 
     #[test]

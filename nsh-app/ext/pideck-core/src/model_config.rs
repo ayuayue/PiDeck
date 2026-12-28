@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -896,7 +896,7 @@ pub fn parse_probe_output(stdout: &str, stderr: &str) -> (bool, Option<String>, 
 }
 
 /// 隔离临时目录运行真实 `pi` 探针验证当前表单的供应商与模型是否连通。
-pub fn test_model(payload: &Value) -> Result<Value, String> {
+pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
     let provider_id = payload
         .get("providerId")
         .and_then(Value::as_str)
@@ -990,7 +990,8 @@ pub fn test_model(payload: &Value) -> Result<Value, String> {
         write_json_atomic(&temp_dir.join("models.json"), &json!({ "providers": providers }))?;
     }
 
-    let cli = match chat::locate_pi() {
+    let loaded_settings = crate::settings::load(state_dir);
+    let cli = match chat::locate_pi_for(&loaded_settings) {
         Ok(c) => c,
         Err(err) => {
             return Ok(json!({
@@ -1002,9 +1003,11 @@ pub fn test_model(payload: &Value) -> Result<Value, String> {
     };
 
     let started = Instant::now();
-    let mut cmd = Command::new(&cli.program);
-    cmd.args(&cli.prefix)
-        .args([
+    let mut cmd = chat::build_pi_command(
+        &cli,
+        Some(&temp_dir),
+        None,
+        &[
             "--mode",
             "json",
             "--print",
@@ -1018,15 +1021,25 @@ pub fn test_model(payload: &Value) -> Result<Value, String> {
             "--model",
             model_id,
             "Reply with OK",
-        ])
-        .current_dir(&temp_dir)
-        .env("PI_CODING_AGENT_DIR", &temp_dir)
-        .env("PI_OFFLINE", "1")
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
+        ],
+        true,
+    );
+    if cli.wsl {
+        let wsl_agent_dir = chat::windows_path_to_wsl(&temp_dir.to_string_lossy());
+        cmd.env("PI_CODING_AGENT_DIR", &wsl_agent_dir);
+        let existing = std::env::var("WSLENV").unwrap_or_default();
+        let next_wslenv = if existing.is_empty() {
+            "PI_CODING_AGENT_DIR/u".to_owned()
+        } else {
+            format!("{existing}:PI_CODING_AGENT_DIR/u")
+        };
+        cmd.env("WSLENV", next_wslenv);
+    } else {
+        cmd.env("PI_CODING_AGENT_DIR", &temp_dir);
+    }
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    chat::configure_hidden(&mut cmd);
 
     let mut child = match cmd.spawn() {
         Ok(c) => c,

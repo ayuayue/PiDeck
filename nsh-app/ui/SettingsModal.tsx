@@ -1,11 +1,13 @@
 import { Image, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Switch, Tab, Tabs } from "nsh/base";
+import { FileDialog } from "nsh/desktop";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
 import { Icon } from "./icon";
 import {
   Archive,
   Check,
+  ChevronDown,
   ChevronRight,
   CircleAlert,
   CircleCheck,
@@ -27,7 +29,19 @@ import {
   Wrench,
   X,
 } from "nsh-icon-lucide";
-import type { AcpDiscoveryResponse, AcpImportReport, AcpPresetInfo, AcpToolInfo, ImportReport, ImportScanResponse, ImportSessionSummary, ImportsSourcesResponse } from "./api";
+import type {
+  AcpDiscoveryResponse,
+  AcpImportReport,
+  AcpPresetInfo,
+  AcpToolInfo,
+  ImportReport,
+  ImportScanResponse,
+  ImportSessionSummary,
+  ImportsSourcesResponse,
+  PiCandidate,
+  PiRuntimeMode,
+  PiStatus,
+} from "./api";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
@@ -321,6 +335,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const category = () => wb.settingsCategory();
   const acpTab = signal<"tools" | "presets">("tools");
   const busy = signal("");
+  const piModeDraft = signal<PiRuntimeMode>("auto");
+  const piExeDraft = signal("");
+  const piNodeDraft = signal("");
+  const piCliDraft = signal("");
+  const piDistroDraft = signal("");
+  const piWslDraft = signal("");
+  const piAdvancedOpen = signal(false);
+  const piDetectBusy = signal(false);
+  const piStatus = signal<PiStatus | null>(wb.pi());
+  const piCandidates = signal<PiCandidate[]>([]);
+  const piWslDistros = signal<string[]>([]);
   const notice = signal<{ text: string; tone: "success" | "danger" | "info" } | null>(null);
   const restartConfirm = signal(false);
 
@@ -393,6 +418,170 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     } finally {
       busy.set("");
     }
+  }
+
+  function normalizePiMode(value?: string | null): PiRuntimeMode {
+    return value === "native" || value === "wsl" ? value : "auto";
+  }
+
+  function piDraftPayload(scanCandidates = false) {
+    return {
+      piRuntimeMode: piModeDraft(),
+      piExecutablePath: piExeDraft().trim(),
+      piNodePath: piNodeDraft().trim(),
+      piCliPath: piCliDraft().trim(),
+      piWslDistro: piDistroDraft().trim(),
+      piWslExecutablePath: piWslDraft().trim(),
+      scanCandidates,
+    };
+  }
+
+  function piDraftDirty(): boolean {
+    const cur = prefs();
+    if (!cur) return false;
+    return (
+      normalizePiMode(cur.piRuntimeMode) !== piModeDraft() ||
+      (cur.piExecutablePath ?? "").trim() !== piExeDraft().trim() ||
+      (cur.piNodePath ?? "").trim() !== piNodeDraft().trim() ||
+      (cur.piCliPath ?? "").trim() !== piCliDraft().trim() ||
+      (cur.piWslDistro ?? "").trim() !== piDistroDraft().trim() ||
+      (cur.piWslExecutablePath ?? "").trim() !== piWslDraft().trim()
+    );
+  }
+
+  function hasCustomPiDraft(): boolean {
+    return (
+      piModeDraft() !== "auto" ||
+      !!piExeDraft().trim() ||
+      !!piNodeDraft().trim() ||
+      !!piCliDraft().trim() ||
+      !!piDistroDraft().trim() ||
+      !!piWslDraft().trim()
+    );
+  }
+
+  function syncPiDraftFromPrefs(current?: {
+    piRuntimeMode?: string;
+    piExecutablePath?: string;
+    piNodePath?: string;
+    piCliPath?: string;
+    piWslDistro?: string;
+    piWslExecutablePath?: string;
+  }) {
+    if (!current) return;
+    piModeDraft.set(normalizePiMode(current.piRuntimeMode));
+    piExeDraft.set(current.piExecutablePath ?? "");
+    piNodeDraft.set(current.piNodePath ?? "");
+    piCliDraft.set(current.piCliPath ?? "");
+    piDistroDraft.set(current.piWslDistro ?? "");
+    piWslDraft.set(current.piWslExecutablePath ?? "");
+    if ((current.piNodePath ?? "").trim() || (current.piCliPath ?? "").trim()) {
+      piAdvancedOpen.set(true);
+    }
+  }
+
+  async function detectPiRuntime(options?: { scanCandidates?: boolean; silent?: boolean }) {
+    if (piDetectBusy()) return null;
+    piDetectBusy.set(true);
+    if (!options?.silent) notice.set(null);
+    try {
+      const scanCandidates = options?.scanCandidates ?? true;
+      const result = api.piDetect
+        ? await api.piDetect(piDraftPayload(scanCandidates))
+        : await api.piStatus();
+      piStatus.set(result);
+      if (Array.isArray(result.candidates)) piCandidates.set(result.candidates);
+      if (Array.isArray(result.wslDistros)) piWslDistros.set(result.wslDistros);
+      if (!options?.silent) {
+        if (result.available) {
+          const ver = result.version ? `v${result.version}` : "已就绪";
+          flash(`pi 检测通过（${ver}${result.sourceLabel ? ` · ${result.sourceLabel}` : ""}）`, "success");
+        } else {
+          flash(result.error || "未检测到可用的 pi 可执行文件", "danger");
+        }
+      }
+      return result;
+    } catch (error) {
+      if (!options?.silent) flash(`pi 检测失败：${errText(error)}`, "danger");
+      return null;
+    } finally {
+      piDetectBusy.set(false);
+    }
+  }
+
+  function applyPiCandidate(candidate: PiCandidate) {
+    if (candidate.mode === "wsl") {
+      piModeDraft.set("wsl");
+      piDistroDraft.set(candidate.wslDistro ?? "");
+      piWslDraft.set(candidate.wslCommand ?? "");
+    } else {
+      piModeDraft.set("native");
+      if (candidate.args.length > 0 && /\.(c|m)?js$/i.test(candidate.args[0] ?? "")) {
+        piExeDraft.set("");
+        piNodeDraft.set(candidate.program);
+        piCliDraft.set(candidate.args[0] ?? "");
+        piAdvancedOpen.set(true);
+      } else {
+        piExeDraft.set(candidate.program || candidate.command);
+        piNodeDraft.set("");
+        piCliDraft.set("");
+      }
+    }
+    void detectPiRuntime({ scanCandidates: false });
+  }
+
+  function resetPiRuntimeToAuto() {
+    piModeDraft.set("auto");
+    piExeDraft.set("");
+    piNodeDraft.set("");
+    piCliDraft.set("");
+    piDistroDraft.set("");
+    piWslDraft.set("");
+    piAdvancedOpen.set(false);
+    void detectPiRuntime({ scanCandidates: true });
+  }
+
+  async function pickPiFile(target: "exe" | "node" | "cli") {
+    try {
+      const opts =
+        target === "cli"
+          ? { title: "选择 pi cli.js 文件", filters: [{ name: "JavaScript", extensions: ["js", "mjs", "cjs"] }] }
+          : target === "node"
+            ? { title: "选择 Node 可执行文件", filters: [{ name: "可执行文件", extensions: ["exe", "cmd", "bat"] }] }
+            : { title: "选择 pi 可执行文件或 cli.js", filters: [{ name: "pi 可执行文件", extensions: ["exe", "cmd", "bat", "js", "mjs", "cjs"] }] };
+      const picked = await FileDialog.openFile(opts);
+      if (!picked) return;
+      if (target === "exe") piExeDraft.set(picked);
+      else if (target === "node") piNodeDraft.set(picked);
+      else piCliDraft.set(picked);
+    } catch (error) {
+      flash(`选择文件失败：${errText(error)}`, "danger");
+    }
+  }
+
+  function savePiRuntime() {
+    void act("piRuntime", async () => {
+      await api.settingsUpdate({
+        piRuntimeMode: piModeDraft(),
+        piExecutablePath: piExeDraft().trim(),
+        piNodePath: piNodeDraft().trim(),
+        piCliPath: piCliDraft().trim(),
+        piWslDistro: piDistroDraft().trim(),
+        piWslExecutablePath: piWslDraft().trim(),
+      });
+      const result = api.piDetect
+        ? await api.piDetect({ scanCandidates: true })
+        : await api.piStatus();
+      piStatus.set(result);
+      wb.pi.set(result);
+      if (Array.isArray(result.candidates)) piCandidates.set(result.candidates);
+      if (Array.isArray(result.wslDistros)) piWslDistros.set(result.wslDistros);
+      if (!result.available) {
+        flash(`配置已保存，但当前校验未通过：${result.error || "未找到可用的 pi"}`, "danger");
+        return;
+      }
+      flash(`pi 运行时配置已保存（${result.version ? `v${result.version}` : "已就绪"}）`, "success");
+    });
   }
 
   function selectBackend(backend: "pi" | "acp") {
@@ -713,7 +902,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     if (current) {
       customPiDir.set(current.customPiSessionDir ?? "");
       kimiShareRoot.set(current.kimiWorkShareRoot ?? "");
+      syncPiDraftFromPrefs(current);
     }
+    void detectPiRuntime({ scanCandidates: true, silent: true }).then((result) => {
+      if (result) wb.pi.set(result);
+    });
     await loadImportSources();
   })();
 
@@ -888,7 +1081,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
           <If when={notice() !== null}>
             {() => (
-              <View style={{ paddingHorizontal: 20, paddingTop: 10, flexShrink: 0 }}>
+              <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6, flexShrink: 0 }}>
                 <View
                   style={{
                     flexDirection: "row",
@@ -939,6 +1132,31 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
                         <Icon icon={Sparkles} size={14} style={{ color: p.ink }} />
                         <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>pi 内置</Text>
+                        <If when={piStatus() !== null}>
+                          {() => (
+                            <View
+                              style={{
+                                paddingHorizontal: 6,
+                                paddingVertical: 1.5,
+                                borderRadius: 999,
+                                backgroundColor: piStatus()?.available ? p.successBg : p.dangerBg,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 10.5,
+                                  lineHeight: 14,
+                                  fontWeight: 500,
+                                  color: piStatus()?.available ? p.success : p.danger,
+                                }}
+                              >
+                                {piStatus()?.available
+                                  ? `${piStatus()?.wsl ? "WSL · " : ""}${piStatus()?.version ? `v${piStatus()?.version}` : "已就绪"}`
+                                  : "未就绪"}
+                              </Text>
+                            </View>
+                          )}
+                        </If>
                         <If when={prefs()?.defaultBackend === "pi"}>
                           <Icon icon={Check} size={14} style={{ color: p.ink }} />
                         </If>
@@ -977,6 +1195,544 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       </Text>
                     </View>
                   </View>
+                </View>
+
+                <View>
+                  <SectionTitle
+                    p={p}
+                    title="pi 运行时与路径"
+                    desc="自动检测 mise / npm / pnpm / nvm / fnm / Volta / Scoop / Bun / Homebrew 及 WSL 中的 pi，也支持手动指定与校验"
+                    right={
+                      <Btn
+                        p={p}
+                        label={piDetectBusy() ? "扫描中…" : "重新扫描"}
+                        icon={RefreshCw}
+                        small
+                        tone="ghost"
+                        disabled={piDetectBusy()}
+                        accessibilityLabel="扫描 pi 路径"
+                        onPress={() => void detectPiRuntime({ scanCandidates: true })}
+                      />
+                    }
+                  />
+                  <Card p={p}>
+                    {/* 当前解析/校验状态摘要 */}
+                    <View
+                      style={{
+                        paddingHorizontal: 16,
+                        paddingVertical: 12,
+                        gap: 6,
+                        backgroundColor: p.canvas,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <If
+                          when={piDetectBusy()}
+                          else={
+                            <Icon
+                              icon={piStatus()?.available ? CircleCheck : CircleAlert}
+                              size={14}
+                              style={{ color: piStatus()?.available ? p.success : p.danger }}
+                            />
+                          }
+                        >
+                          <Spinner p={p} size={13} color={p.graphite} />
+                        </If>
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            lineHeight: 17,
+                            fontWeight: 600,
+                            color: piDetectBusy() ? p.charcoal : piStatus()?.available ? p.inkStrong : p.danger,
+                          }}
+                        >
+                          {piDetectBusy()
+                            ? "正在检测并校验 pi 运行时…"
+                            : piStatus()?.available
+                              ? `pi 已就绪${piStatus()?.version ? ` · v${piStatus()?.version}` : ""}`
+                              : "未检测到可用的 pi"}
+                        </Text>
+                        <If when={!!piStatus()?.sourceLabel}>
+                          {() => (
+                            <View
+                              style={{
+                                paddingHorizontal: 6,
+                                paddingVertical: 1.5,
+                                borderRadius: 999,
+                                backgroundColor: piStatus()?.wsl
+                                  ? scheme === "dark"
+                                    ? "rgba(96,165,250,0.16)"
+                                    : "rgba(29,78,216,0.08)"
+                                  : p.ash,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 10.5,
+                                  lineHeight: 14,
+                                  fontWeight: 500,
+                                  color: piStatus()?.wsl ? p.info : p.graphite,
+                                }}
+                              >
+                                {piStatus()?.sourceLabel}
+                              </Text>
+                            </View>
+                          )}
+                        </If>
+                        <If when={piDraftDirty()}>
+                          <View
+                            style={{
+                              paddingHorizontal: 6,
+                              paddingVertical: 1.5,
+                              borderRadius: 999,
+                              backgroundColor: p.warningBg,
+                            }}
+                          >
+                            <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>
+                              未保存
+                            </Text>
+                          </View>
+                        </If>
+                      </View>
+                      <If when={!!piStatus()?.command}>
+                        {() => (
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              lineHeight: 16,
+                              fontFamily: FONT_MONO,
+                              color: p.graphite,
+                            }}
+                          >
+                            {piStatus()?.command}
+                          </Text>
+                        )}
+                      </If>
+                      <If when={!!piStatus()?.error && !piStatus()?.available}>
+                        {() => (
+                          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.danger }}>
+                            {piStatus()?.error}
+                          </Text>
+                        )}
+                      </If>
+                    </View>
+
+                    {/* 运行方式选择 */}
+                    <Row
+                      p={p}
+                      title="运行方式"
+                      desc={
+                        piModeDraft() === "wsl"
+                          ? "通过 wsl.exe 在指定 Linux 发行版中启动 pi，并自动映射项目路径。"
+                          : piModeDraft() === "native"
+                            ? "强制使用本机指定路径，支持 pi.exe、pi.cmd、安装目录或 Node + cli.js。"
+                            : "优先扫描本机常见工具链路径；Windows 下本机未安装时自动尝试 WSL。"
+                      }
+                    >
+                      <View style={{ flexDirection: "row", gap: 6 }}>
+                        {[
+                          { id: "auto" as const, label: "自动检测" },
+                          { id: "native" as const, label: "本机路径" },
+                          { id: "wsl" as const, label: "WSL" },
+                        ].map((option) => {
+                          const active = () => piModeDraft() === option.id;
+                          return (
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel={`pi 运行方式 ${option.label}`}
+                              onPress={() => piModeDraft.set(option.id)}
+                              style={{
+                                height: 28,
+                                paddingHorizontal: 10,
+                                borderRadius: 7,
+                                borderWidth: 1,
+                                borderColor: active() ? p.brandBorder : p.hairlineStrong,
+                                backgroundColor: active() ? p.brandSoft : p.paper,
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 5,
+                                ...EASE_OUT,
+                              }}
+                              hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
+                            >
+                              <If when={active()}>
+                                <Icon icon={Check} size={11.5} style={{ color: p.brand }} />
+                              </If>
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  lineHeight: 16,
+                                  fontWeight: active() ? 600 : 500,
+                                  color: active() ? p.inkStrong : p.charcoal,
+                                }}
+                              >
+                                {option.label}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </Row>
+
+                    {/* 模式 1：本机自定义路径 */}
+                    <If when={piModeDraft() === "native"}>
+                      {() => (
+                        <View
+                          style={{
+                            paddingHorizontal: 16,
+                            paddingVertical: 13,
+                            gap: 10,
+                            borderTopWidth: 1,
+                            borderTopColor: p.hairline,
+                          }}
+                        >
+                          <View style={{ gap: 5 }}>
+                            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
+                              pi 可执行文件、.cmd 或安装目录
+                            </Text>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                              <Input
+                                value={piExeDraft()}
+                                accessibilityLabel="pi 可执行路径"
+                                onChange={({ value }) => piExeDraft.set(value)}
+                                placeholder="例如 C:\Users\you\AppData\Roaming\npm\pi.cmd 或 /usr/local/bin/pi"
+                                style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }}
+                              />
+                              <Btn
+                                p={p}
+                                label="浏览"
+                                icon={FolderOpen}
+                                small
+                                accessibilityLabel="浏览 pi 可执行文件"
+                                onPress={() => void pickPiFile("exe")}
+                              />
+                            </View>
+                            <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
+                              支持直接填写 pi.exe / pi.cmd / cli.js 或包含 pi 的安装目录；也可展开下方分别指定 Node 与 cli.js。
+                            </Text>
+                          </View>
+
+                          <View style={{ gap: 8 }}>
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel="展开高级 Node 路径"
+                              onPress={() => piAdvancedOpen.set(!piAdvancedOpen())}
+                              style={{ flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start" }}
+                            >
+                              <Icon
+                                icon={piAdvancedOpen() ? ChevronDown : ChevronRight}
+                                size={12}
+                                style={{ color: p.graphite }}
+                              />
+                              <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.graphite }}>
+                                高级：分别指定 Node 与 cli.js（可选）
+                              </Text>
+                            </View>
+                            <If when={piAdvancedOpen()}>
+                              {() => (
+                                <View style={{ gap: 8, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: p.hairline }}>
+                                  <View style={{ gap: 4 }}>
+                                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>Node 可执行路径</Text>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                      <Input
+                                        value={piNodeDraft()}
+                                        accessibilityLabel="pi Node 路径"
+                                        onChange={({ value }) => piNodeDraft.set(value)}
+                                        placeholder="留空自动使用 PATH 中的 node，例如 D:\mise-data\installs\node\24.13.0\node.exe"
+                                        style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }}
+                                      />
+                                      <Btn p={p} label="浏览" icon={FolderOpen} small accessibilityLabel="浏览 Node 可执行文件" onPress={() => void pickPiFile("node")} />
+                                    </View>
+                                  </View>
+                                  <View style={{ gap: 4 }}>
+                                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>pi cli.js 路径</Text>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                      <Input
+                                        value={piCliDraft()}
+                                        accessibilityLabel="pi cli.js 路径"
+                                        onChange={({ value }) => piCliDraft.set(value)}
+                                        placeholder="例如 ...\node_modules\@earendil-works\pi-coding-agent\dist\cli.js"
+                                        style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }}
+                                      />
+                                      <Btn p={p} label="浏览" icon={FolderOpen} small accessibilityLabel="浏览 pi cli.js 文件" onPress={() => void pickPiFile("cli")} />
+                                    </View>
+                                  </View>
+                                </View>
+                              )}
+                            </If>
+                          </View>
+                        </View>
+                      )}
+                    </If>
+
+                    {/* 模式 2：WSL 配置 */}
+                    <If when={piModeDraft() === "wsl"}>
+                      {() => (
+                        <View
+                          style={{
+                            paddingHorizontal: 16,
+                            paddingVertical: 13,
+                            gap: 10,
+                            borderTopWidth: 1,
+                            borderTopColor: p.hairline,
+                          }}
+                        >
+                          <If when={piStatus()?.wslAvailable === false}>
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 7,
+                                paddingHorizontal: 10,
+                                paddingVertical: 7,
+                                borderRadius: 8,
+                                backgroundColor: p.warningBg,
+                              }}
+                            >
+                              <Icon icon={CircleAlert} size={13} style={{ color: p.warning }} />
+                              <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.warning }}>
+                                当前系统未检测到可用的 WSL 发行版；请确认已安装 Windows Subsystem for Linux 并至少初始化一个发行版。
+                              </Text>
+                            </View>
+                          </If>
+
+                          <View style={{ gap: 6 }}>
+                            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
+                              WSL 发行版
+                            </Text>
+                            <If when={piWslDistros().length > 0}>
+                              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                                <View
+                                  role="button"
+                                  focusable
+                                  accessible
+                                  accessibilityLabel="选择 WSL 发行版 默认"
+                                  onPress={() => piDistroDraft.set("")}
+                                  style={{
+                                    height: 26,
+                                    paddingHorizontal: 9,
+                                    borderRadius: 6,
+                                    borderWidth: 1,
+                                    borderColor: !piDistroDraft().trim() ? p.brandBorder : p.hairlineStrong,
+                                    backgroundColor: !piDistroDraft().trim() ? p.brandSoft : p.canvas,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 4,
+                                  }}
+                                >
+                                  <If when={!piDistroDraft().trim()}>
+                                    <Icon icon={Check} size={11} style={{ color: p.brand }} />
+                                  </If>
+                                  <Text
+                                    style={{
+                                      fontSize: 11.5,
+                                      lineHeight: 15,
+                                      fontWeight: !piDistroDraft().trim() ? 600 : 500,
+                                      color: !piDistroDraft().trim() ? p.inkStrong : p.charcoal,
+                                    }}
+                                  >
+                                    默认发行版
+                                  </Text>
+                                </View>
+                                <Each of={piWslDistros()} key={(item) => item}>
+                                  {(getDistro) => {
+                                    const distro = getDistro();
+                                    const active = () => piDistroDraft().trim() === distro;
+                                    return (
+                                      <View
+                                        role="button"
+                                        focusable
+                                        accessible
+                                        accessibilityLabel={`选择 WSL 发行版 ${distro}`}
+                                        onPress={() => piDistroDraft.set(distro)}
+                                        style={{
+                                          height: 26,
+                                          paddingHorizontal: 9,
+                                          borderRadius: 6,
+                                          borderWidth: 1,
+                                          borderColor: active() ? p.brandBorder : p.hairlineStrong,
+                                          backgroundColor: active() ? p.brandSoft : p.canvas,
+                                          flexDirection: "row",
+                                          alignItems: "center",
+                                          gap: 4,
+                                        }}
+                                      >
+                                        <If when={active()}>
+                                          <Icon icon={Check} size={11} style={{ color: p.brand }} />
+                                        </If>
+                                        <Text
+                                          style={{
+                                            fontSize: 11.5,
+                                            lineHeight: 15,
+                                            fontWeight: active() ? 600 : 500,
+                                            color: active() ? p.inkStrong : p.charcoal,
+                                          }}
+                                        >
+                                          {distro}
+                                        </Text>
+                                      </View>
+                                    );
+                                  }}
+                                </Each>
+                              </View>
+                            </If>
+                            <Input
+                              value={piDistroDraft()}
+                              accessibilityLabel="pi WSL 发行版"
+                              onChange={({ value }) => piDistroDraft.set(value)}
+                              placeholder="留空使用 WSL 默认发行版，或手动填写如 Ubuntu-24.04"
+                              style={inputStyle(p)}
+                            />
+                          </View>
+
+                          <View style={{ gap: 5 }}>
+                            <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
+                              WSL 内 pi 命令或路径
+                            </Text>
+                            <Input
+                              value={piWslDraft()}
+                              accessibilityLabel="pi WSL 命令路径"
+                              onChange={({ value }) => piWslDraft.set(value)}
+                              placeholder="留空自动扫描 WSL 内 PATH / mise / nvm / fnm / volta / pnpm / npm / bun"
+                              style={{ ...inputStyle(p), fontFamily: FONT_MONO }}
+                            />
+                            <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
+                              例如 /usr/local/bin/pi、~/.local/share/mise/shims/pi 或留空自动探测；工作目录会自动从 Windows 路径转为 /mnt/...。
+                            </Text>
+                          </View>
+                        </View>
+                      )}
+                    </If>
+
+                    {/* 自动扫描到的候选安装路径 */}
+                    <If when={piCandidates().length > 0}>
+                      <View
+                        style={{
+                          paddingHorizontal: 16,
+                          paddingVertical: 12,
+                          gap: 8,
+                          borderTopWidth: 1,
+                          borderTopColor: p.hairline,
+                        }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
+                            已发现的安装路径（{piCandidates().length}）
+                          </Text>
+                          <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
+                            点击「采用」可快速填入并校验
+                          </Text>
+                        </View>
+                        <View style={{ gap: 6 }}>
+                          <Each of={piCandidates()} key={(item) => `${item.mode}:${item.source}:${item.command}`}>
+                            {(getCand) => {
+                              const cand = getCand();
+                              return (
+                                <View
+                                  style={{
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 10,
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 8,
+                                    borderRadius: 8,
+                                    borderWidth: 1,
+                                    borderColor: p.hairline,
+                                    backgroundColor: p.canvas,
+                                  }}
+                                >
+                                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong }}>
+                                        {cand.sourceLabel}
+                                      </Text>
+                                      <If when={!!cand.version}>
+                                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.success }}>
+                                          v{cand.version}
+                                        </Text>
+                                      </If>
+                                      <If when={cand.mode === "wsl"}>
+                                        <View
+                                          style={{
+                                            paddingHorizontal: 5,
+                                            paddingVertical: 1,
+                                            borderRadius: 4,
+                                            backgroundColor: scheme === "dark" ? "rgba(96,165,250,0.16)" : "rgba(29,78,216,0.08)",
+                                          }}
+                                        >
+                                          <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.info }}>WSL</Text>
+                                        </View>
+                                      </If>
+                                    </View>
+                                    <Text
+                                      style={{ fontSize: 11, lineHeight: 15, fontFamily: FONT_MONO, color: p.graphite }}
+                                    >
+                                      {cand.command}
+                                    </Text>
+                                  </View>
+                                  <Btn
+                                    p={p}
+                                    label="采用"
+                                    small
+                                    accessibilityLabel={`采用候选路径 ${cand.sourceLabel}`}
+                                    onPress={() => applyPiCandidate(cand)}
+                                  />
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        </View>
+                      </View>
+                    </If>
+
+                    {/* 底部操作栏 */}
+                    <Row
+                      p={p}
+                      title={piDraftDirty() ? "配置已修改（尚未保存）" : "保存与校验"}
+                      desc={
+                        piDraftDirty()
+                          ? "点击「检测校验」可先验证草稿路径是否可执行，确认无误后再保存。"
+                          : "仅影响新建 pi 会话与模型探测，与「数据与索引」中的额外会话目录互不干扰。"
+                      }
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <If when={hasCustomPiDraft()}>
+                          <Btn
+                            p={p}
+                            label="恢复自动"
+                            icon={RotateCcw}
+                            small
+                            tone="ghost"
+                            disabled={piDetectBusy() || busy() === "piRuntime"}
+                            accessibilityLabel="恢复 pi 自动检测"
+                            onPress={resetPiRuntimeToAuto}
+                          />
+                        </If>
+                        <Btn
+                          p={p}
+                          label={piDetectBusy() ? "检测中…" : "检测校验"}
+                          icon={Search}
+                          small
+                          disabled={piDetectBusy()}
+                          accessibilityLabel="检测校验 pi 配置"
+                          onPress={() => void detectPiRuntime({ scanCandidates: true })}
+                        />
+                        <Btn
+                          p={p}
+                          label="保存配置"
+                          small
+                          tone="primary"
+                          disabled={busy() === "piRuntime" || piDetectBusy()}
+                          accessibilityLabel="保存 pi 配置"
+                          onPress={savePiRuntime}
+                        />
+                      </View>
+                    </Row>
+                  </Card>
                 </View>
 
                 <View>

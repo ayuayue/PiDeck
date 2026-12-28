@@ -400,8 +400,9 @@ pub fn sync(state_dir: &Path) -> Value {
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
 
     let mut next = load_cached(state_dir).unwrap_or_default();
+    let loaded_settings = crate::settings::load(state_dir);
     if !probe_disabled {
-        if let Ok(probed) = chat::probe_catalog() {
+        if let Ok(probed) = chat::probe_catalog_for(&loaded_settings) {
             let probed_models = probed
                 .get("models")
                 .and_then(Value::as_array)
