@@ -34,6 +34,7 @@
 | [maintenance-domains.md](maintenance-domains.md) | 领域维护手册（改到哪读哪） |
 | [unified-api.md](unified-api.md) | `piDeckApi` 统一门面契约 |
 | [pi-compatibility.md](pi-compatibility.md) | pi 版本兼容矩阵与上游差异 |
+| [pierre-diffs-upstream-watch.md](pierre-diffs-upstream-watch.md) | @pierre/diffs 上游更新巡检流程、能力对照与每日定时任务说明 |
 | [acp-compatibility.md](acp-compatibility.md) | ACP 第三方 CLI 兼容性账本（基线、审计矩阵与实测） |
 | [host-plugins.md](host-plugins.md) | 宿主插件机制 |
 | [host-plugin-dev-guide.md](host-plugin-dev-guide.md) | 宿主插件开发指南 |
