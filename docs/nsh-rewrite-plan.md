@@ -154,7 +154,7 @@ nsh-app/
 - **工作区与内容索引（M1.6）**：
   - **侧栏三区**：顶部「活动 / 聊天 / 项目」（`Ctrl 1/2/3`）；活动显示运行中会话 + 最近历史；聊天显示 Chat 项目最近会话、全局固定会话与新建聊天；项目显示项目分组/未分组目录、添加目录与新建分组按钮；底部显示设备名与项目数。
   - **内容索引**：`index.rs` 后台扫描 pi 会话目录（最多 3 层 `*.jsonl`）与 ACP 归档，仅提取 user/assistant 文本并折叠空白，跳过 toolResult/thinking；`mtime:size` 指纹缓存 `session-index.nsh.json`，每 240 个变更落盘；搜索按 token AND 匹配（标题权重 8 + 内容命中计分），返回 `snippet/matchIn/score`。真实数据 smoke：1525 个文档全部索引、0 错误、debug 首次 26.4s；`"测试"` 命中 850 条（limit 20），真实窗口搜索「pack」显示命中片段与“已索引 1525 个会话文件的内容”。
-  - **独立工作区**：写操作只写 `%APPDATA%\PiDeckNSH\nsh-workspace.json`（`PIDECK_NSH_STATE_DIR` 可覆盖），旧 `%APPDATA%\PiDeck` 保持只读；本地目录经 `projects.add` 登记、去重、支持移除登记与隐藏旧项目；项目分组支持创建/改名/成员增删/折叠；固定会话写入 `pinnedSessions`；`workspace.device` 预留多设备标识。
+  - **独立工作区**：写操作只写 `%LOCALAPPDATA%\PiDeck\nsh-workspace.json`（`PIDECK_NSH_STATE_DIR` 可覆盖），旧 `%APPDATA%\PiDeck` 保持只读；本地目录经 `projects.add` 登记、去重、支持移除登记与隐藏旧项目；项目分组支持创建/改名/成员增删/折叠；固定会话写入 `pinnedSessions`；`workspace.device` 预留多设备标识。
   - **验证**：`nsh check` 通过；`nsh test App.test.tsx` 3/3（三区导航、内容搜索与片段、分页、固定/取消固定、新建聊天、分组折叠/创建、添加目录、ACP 只读）；`cargo test` 12 passed / 2 ignored；真实窗口验证三区切换、真实内容搜索、固定会话写入、添加本地目录并持久化、Chat 新建会话。
 - **视觉验证（Win32 PrintWindow，125% DPI 1818×1135）**：浅色首页、新版三区侧栏（活动/聊天/项目）、真实内容搜索结果与索引状态、添加本地目录弹窗、新建会话 Hero、真实 pi 会话时间线（工具行、思考块、Markdown 表格）、深色主题、pi-desktop-dev + Git 面板（branch dev、工作区干净）、旧版 ACP 归档会话（只读提示 + 禁用输入框 + 历史渲染）。
 - **真实 pi smoke**：在 Chat 项目发送 `ok`，成功创建 pi 会话并收到回复「请告诉我需要做什么。」；MCP 超时以 warning notice 卡片展示；停止/重启应用进程正常。
@@ -166,7 +166,7 @@ nsh-app/
   - NSH Release 固定 `prerelease=true` 且不更新 `/releases/latest`，不干扰 Electron 自动更新通道。
   - 本地验证（Windows x64）：脚本生成 `PiDeck-0.1.0-win-x64-setup.exe`（14.01 MB）+ zip（17.49 MB）；静默安装到临时目录后启动 `PiDeck.exe` 正常显示真实项目/会话，卸载器清理干净。macOS/Linux 分支与签名/公证需在对应 runner 上首次实跑验证。
 - **M1.7 ACP 运行时、全量会话导入与单页设置（本轮，未提交）**：
-  - **设置存储与路由**：`settings.rs` 在 `%APPDATA%\PiDeckNSH\nsh-settings.json` 持久化偏好与 ACP 工具，提供 `settings.get/update`、`acp.presets/tools`、`acp.tools.addPreset/addCustom/update/remove`；`settings_payload` 将 `presets`/`acp` 提升为顶层；停用默认工具时自动回退默认工具（或回退 pi 后端）。
+  - **设置存储与路由**：`settings.rs` 在 `%LOCALAPPDATA%\PiDeck\nsh-settings.json` 持久化偏好与 ACP 工具，提供 `settings.get/update`、`acp.presets/tools`、`acp.tools.addPreset/addCustom/update/remove`；`settings_payload` 将 `presets`/`acp` 提升为顶层；停用默认工具时自动回退默认工具（或回退 pi 后端）。
   - **ACP 工具管理**：18 个预设（Claude Agent、Codex ACP、Gemini CLI、Kimi CLI、Qwen Code、OpenCode、CodeBuddy 等，含 npx 就绪/已安装/未找到状态检测）、自定义 CLI 表单、工具启停/审批策略/编辑/两步确认删除、默认工具切换。
   - **原生 ACP 运行时**：`acp.rs` 实现 initialize / session/new / session/load / prompt / cancel 与流式增量、工具调用、权限自动代答（bypass/ask/read-only）、归档与 registry；恢复会话先载入本地归档消息再尝试 `session/load`，失败时回退新会话不丢历史；`history::read_acp_archive` 可读新归档。前端 `chatOpen` 支持按 `backend/sessionId/acpToolId` 打开，默认后端可在设置切换为 ACP；ACP 可恢复会话支持续聊。
   - **外部会话导入**：`imports.rs` 支持 13 类来源，按 `cwd` 归一化匹配项目（折叠重复 `-` 兼容 CodeBuddy/Claude slug）；导入产物为 `imported-sessions/imp-<source>-<id>-<hash>.jsonl` 并登记 `nsh-imports.json`，状态区分 `new/current/outdated`；Chat 项目补 `includeUnscoped=true` 列出无项目归属来源（如豆包工作）。

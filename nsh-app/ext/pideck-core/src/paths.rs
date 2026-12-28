@@ -45,48 +45,29 @@ pub fn session_dir_name_for_path(path: &str) -> String {
     out
 }
 
-/// NSH 版自有状态目录（工作区文件、内容索引缓存）。与旧版 PiDeck 数据目录分离，
-/// 保证旧数据只读；可用 `PIDECK_NSH_STATE_DIR` 覆盖（测试/便携模式）。
+/// 新版工作区与设置使用独立的父目录，不写入 Electron 的同名 PiDeck 目录。
 pub fn nsh_state_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("PIDECK_NSH_STATE_DIR") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir);
-        }
+    state_dir_with(|key| std::env::var(key).ok())
+}
+
+fn state_dir_with(get: impl Fn(&str) -> Option<String>) -> PathBuf {
+    let dir = |key| get(key).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    if let Some(path) = dir("PIDECK_NSH_STATE_DIR") {
+        return path;
     }
 
     #[cfg(target_os = "windows")]
-    {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            if !appdata.trim().is_empty() {
-                return PathBuf::from(appdata).join("PiDeckNSH");
-            }
-        }
-    }
-
+    let base = dir("LOCALAPPDATA").unwrap_or_else(|| home_dir().join("AppData").join("Local"));
     #[cfg(target_os = "macos")]
-    {
-        if let Ok(home) = std::env::var("HOME") {
-            if !home.trim().is_empty() {
-                return PathBuf::from(home).join("Library/Application Support/PiDeckNSH");
-            }
-        }
-    }
-
+    let base = home_dir().join("Library").join("Application Support").join("ayuayue");
     #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-            if !xdg.trim().is_empty() {
-                return PathBuf::from(xdg).join("pideck-nsh");
-            }
-        }
-        if let Ok(home) = std::env::var("HOME") {
-            if !home.trim().is_empty() {
-                return PathBuf::from(home).join(".config/pideck-nsh");
-            }
-        }
-    }
+    let base = dir("XDG_DATA_HOME")
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home_dir().join(".local").join("share"));
+    #[cfg(not(any(unix, target_os = "windows")))]
+    let base = home_dir().join(".local").join("share");
 
-    home_dir().join(".pideck-nsh")
+    base.join("PiDeck")
 }
 
 /// 定位 PiDeck 现有用户数据目录（Electron 版写下的数据），只读复用。
@@ -149,4 +130,47 @@ pub fn data_root() -> (PathBuf, &'static str) {
     }
 
     (PathBuf::from("."), "fallback")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_dir_respects_explicit_override() {
+        let path = state_dir_with(|key| (key == "PIDECK_NSH_STATE_DIR").then(|| "portable".into()));
+        assert_eq!(path, PathBuf::from("portable"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn state_dir_uses_local_not_electron_roaming() {
+        let path = state_dir_with(|key| match key {
+            "LOCALAPPDATA" => Some(r"C:\AppData\Local".into()),
+            "APPDATA" => Some(r"C:\AppData\Roaming".into()),
+            _ => None,
+        });
+        assert_eq!(path, PathBuf::from(r"C:\AppData\Local\PiDeck"));
+        assert_eq!(
+            state_dir_with(|_| None),
+            home_dir().join("AppData").join("Local").join("PiDeck")
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn state_dir_has_vendor_parent() {
+        assert_eq!(
+            state_dir_with(|_| None),
+            home_dir().join("Library/Application Support/ayuayue/PiDeck")
+        );
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn state_dir_uses_xdg_data_not_electron_config() {
+        let path = state_dir_with(|key| (key == "XDG_DATA_HOME").then(|| "/data".into()));
+        assert_eq!(path, PathBuf::from("/data/PiDeck"));
+        assert_eq!(state_dir_with(|_| None), home_dir().join(".local/share/PiDeck"));
+    }
 }
