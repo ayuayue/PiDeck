@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
-import { Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
+import { ContextMenu, Dialog, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import {
@@ -20,9 +20,14 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   CircleAlert,
   Copy,
+  ExternalLink,
+  Eye,
   FileCode,
+  FileDiff,
+  FileJson,
   FilePenLine,
   FilePlus,
   FileText,
@@ -43,12 +48,16 @@ import type { Palette } from "./theme";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TYPE } from "./theme";
 import {
   buildTimelineEntries,
+  buildTurnFileDiffLines,
   classifyTool,
+  collectTurnFileChanges,
   computeRulerTickVisual,
   computeSendPinSpacer,
   computeTimelinePaddingRight,
   deriveLiveActivity,
+  estimateFileChipWidth,
   extractTurnAnchors,
+  fitOneRow,
   mergeTurnAnchors,
   RULER_TICK_MAX_WIDTH,
   RULER_TICK_SLOT,
@@ -63,6 +72,8 @@ import {
   type TextSegment,
   type ToolCategory,
   type TurnAnchor,
+  type TurnFileChange,
+  type TurnFileDiffLine,
 } from "./timelineModel";
 import type { HistoryGap, LightboxImageItem, UiMessage, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
@@ -926,12 +937,905 @@ function turnHasRunningTool(turn: AssistantTurnEntry): boolean {
   return turn.segments.some((seg) => seg.kind === "process-group" && seg.runningTool !== null);
 }
 
+const CODE_FILE_EXTS = [
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".rs",
+  ".go",
+  ".py",
+  ".css",
+  ".scss",
+  ".html",
+  ".toml",
+  ".yaml",
+  ".yml",
+  ".sh",
+  ".java",
+  ".kt",
+  ".c",
+  ".cpp",
+  ".h",
+  ".vue",
+  ".svelte",
+];
+
+function fileChangeIcon(entry: TurnFileChange): any {
+  if (entry.isNew) return FilePlus;
+  const lower = entry.path.toLowerCase();
+  if (lower.endsWith(".json") || lower.endsWith(".jsonl")) return FileJson;
+  if (CODE_FILE_EXTS.some((ext) => lower.endsWith(ext))) return FileCode;
+  return FileText;
+}
+
+const FILE_CHIP_GAP = 6;
+const DIFF_INITIAL_LINE_CAP = 600;
+
+function openTurnFilePreviewOrExternal(wb: Workbench, entry: TurnFileChange) {
+  if (entry.relativePath) {
+    wb.openFileInDrawer(entry.relativePath);
+    return;
+  }
+  void wb.openFileLink(entry.absolutePath);
+}
+
+function TurnFileChangesBar(props: {
+  wb: Workbench;
+  p: Palette;
+  turn: () => AssistantTurnEntry;
+  onInspectDiff: (files: TurnFileChange[], index: number) => void;
+}) {
+  const { wb, p } = props;
+  const files = computed(() => collectTurnFileChanges(props.turn(), wb.selectedProject()?.path));
+  const expanded = signal(false);
+  const rowWidth = signal(0);
+
+  const visibleCount = computed(() => {
+    const list = files();
+    if (list.length <= 1) return list.length;
+    const available = rowWidth() > 0 ? rowWidth() : 560;
+    const widths = list.map(estimateFileChipWidth);
+    const moreWidthFor = (remaining: number) => 40 + (String(remaining).length + 1) * 7.6;
+    return fitOneRow(widths, FILE_CHIP_GAP, available, moreWidthFor);
+  });
+
+  const hiddenCount = computed(() => Math.max(0, files().length - visibleCount()));
+  const shown = computed(() => {
+    const list = files();
+    return expanded() ? list : list.slice(0, visibleCount());
+  });
+  const totalDelta = computed(() => {
+    let added = 0;
+    let removed = 0;
+    let hasAny = false;
+    for (const item of files()) {
+      if (!item.hasPayload) continue;
+      hasAny = true;
+      added += item.added;
+      removed += item.removed;
+    }
+    return { hasAny, added, removed };
+  });
+
+  const handleChipPress = (entry: TurnFileChange, index: number) => {
+    if (entry.hasPayload) {
+      props.onInspectDiff(files(), index);
+      return;
+    }
+    openTurnFilePreviewOrExternal(wb, entry);
+  };
+
+  return (
+    <If when={files().length > 0}>
+      {() => (
+        <View
+          testID="turn-file-changes"
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: p.hairline,
+            paddingTop: 8,
+            marginTop: 4,
+            gap: 6,
+            minWidth: 0,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+            <Icon icon={FileDiff} size={12} style={{ color: p.graphite, flexShrink: 0 }} />
+            <Text
+              style={{
+                fontSize: 11.5,
+                lineHeight: 16,
+                fontWeight: 500,
+                color: p.graphite,
+                fontFamily: FONT_SANS,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              本轮修改 · {files().length} 个文件
+            </Text>
+            <View style={{ flex: 1 }} />
+            <If when={totalDelta().hasAny && (totalDelta().added > 0 || totalDelta().removed > 0)}>
+              {() => (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 }}>
+                  <If when={totalDelta().added > 0}>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 15,
+                        fontWeight: 500,
+                        color: p.success,
+                        fontFamily: FONT_MONO,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      +{totalDelta().added}
+                    </Text>
+                  </If>
+                  <If when={totalDelta().removed > 0}>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 15,
+                        fontWeight: 500,
+                        color: p.danger,
+                        fontFamily: FONT_MONO,
+                        fontVariant: ["tabular-nums"],
+                      }}
+                    >
+                      −{totalDelta().removed}
+                    </Text>
+                  </If>
+                </View>
+              )}
+            </If>
+          </View>
+
+          <View
+            onLayout={(e) => {
+              if (e.bounds.size.width > 0) rowWidth.set(e.bounds.size.width);
+            }}
+            style={{
+              flexDirection: "row",
+              flexWrap: expanded() ? "wrap" : "nowrap",
+              alignItems: "center",
+              gap: FILE_CHIP_GAP,
+              minWidth: 0,
+            }}
+          >
+            <Each of={shown()} key={(item) => item.key}>
+              {(item, idx) => {
+                const entry = item;
+                const tipText = () =>
+                  `${entry().path}${entry().hasPayload ? " · 点击查看变更" : " · 点击打开文件"}`;
+                const trigger = (
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel={`查看修改的文件 ${entry().label}`}
+                    tooltip={tip(p, tipText())}
+                    onPress={() => handleChipPress(entry(), idx())}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      minWidth: 0,
+                      maxWidth: 260,
+                      flexShrink: files().length === 1 ? 1 : 0,
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      borderRadius: RADIUS.control,
+                      borderCurve: "continuous",
+                      borderWidth: 1,
+                      borderColor: p.hairline,
+                      backgroundColor: p.canvasRaised,
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{
+                      backgroundColor: p.ashHover,
+                      borderColor: p.hairlineStrong,
+                    }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon
+                      icon={fileChangeIcon(entry())}
+                      size={12.5}
+                      style={{
+                        color: entry().isNew ? p.success : p.graphite,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Text
+                      style={{
+                        flexShrink: 1,
+                        minWidth: 0,
+                        fontSize: 12,
+                        lineHeight: 16,
+                        fontWeight: 500,
+                        color: p.charcoal,
+                        fontFamily: FONT_SANS,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {entry().label}
+                    </Text>
+                    <If when={entry().count > 1}>
+                      <Text
+                        style={{
+                          fontSize: 10.5,
+                          lineHeight: 14,
+                          color: p.mist,
+                          fontFamily: FONT_SANS,
+                          fontVariant: ["tabular-nums"],
+                          flexShrink: 0,
+                        }}
+                      >
+                        ×{entry().count}
+                      </Text>
+                    </If>
+                    <If when={entry().hasPayload && (entry().added > 0 || entry().removed > 0)}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                        <If when={entry().added > 0}>
+                          <Text
+                            style={{
+                              fontSize: 10.5,
+                              lineHeight: 14,
+                              fontWeight: 500,
+                              color: p.success,
+                              fontFamily: FONT_MONO,
+                              fontVariant: ["tabular-nums"],
+                            }}
+                          >
+                            +{entry().added}
+                          </Text>
+                        </If>
+                        <If when={entry().removed > 0}>
+                          <Text
+                            style={{
+                              fontSize: 10.5,
+                              lineHeight: 14,
+                              fontWeight: 500,
+                              color: p.danger,
+                              fontFamily: FONT_MONO,
+                              fontVariant: ["tabular-nums"],
+                            }}
+                          >
+                            −{entry().removed}
+                          </Text>
+                        </If>
+                      </View>
+                    </If>
+                  </View>
+                );
+
+                return (
+                  <ContextMenu
+                    trigger={trigger}
+                    popupStyle={{
+                      width: 186,
+                      padding: 5,
+                      backgroundColor: p.paper,
+                      borderWidth: 1,
+                      borderColor: p.hairlineStrong,
+                      borderRadius: 10,
+                      boxShadow: p.shadowModal,
+                    }}
+                  >
+                    <If when={entry().hasPayload}>
+                      <MenuItem
+                        onSelect={() => props.onInspectDiff(files(), idx())}
+                        style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                        hoverStyle={{ backgroundColor: p.ash }}
+                      >
+                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>查看本次变更</Text>
+                      </MenuItem>
+                    </If>
+                    <If when={!!entry().relativePath}>
+                      <MenuItem
+                        onSelect={() => {
+                          const rel = entry().relativePath;
+                          if (rel) wb.openFileInDrawer(rel);
+                        }}
+                        style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                        hoverStyle={{ backgroundColor: p.ash }}
+                      >
+                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>预览文件</Text>
+                      </MenuItem>
+                    </If>
+                    <If when={entry().hasPayload || !!entry().relativePath}>
+                      <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+                    </If>
+                    <MenuItem
+                      onSelect={() =>
+                        void wb.openTargetInEditor(
+                          {
+                            path: entry().absolutePath,
+                            relativePath: entry().relativePath,
+                            label: entry().label,
+                            kind: "file",
+                          },
+                          { forceAsk: true },
+                        )
+                      }
+                      style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                      hoverStyle={{ backgroundColor: p.ash }}
+                    >
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>选择编辑器打开</Text>
+                    </MenuItem>
+                    <MenuItem
+                      onSelect={() =>
+                        void wb.openTargetInEditor(
+                          {
+                            path: entry().absolutePath,
+                            relativePath: entry().relativePath,
+                            label: entry().label,
+                            kind: "file",
+                          },
+                          { editorId: "file-manager" },
+                        )
+                      }
+                      style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                      hoverStyle={{ backgroundColor: p.ash }}
+                    >
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>打开文件位置</Text>
+                    </MenuItem>
+                    <MenuItem
+                      onSelect={() => void wb.copyText(entry().absolutePath, "已复制文件路径")}
+                      style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                      hoverStyle={{ backgroundColor: p.ash }}
+                    >
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>复制文件路径</Text>
+                    </MenuItem>
+                    <If when={!!entry().relativePath}>
+                      <MenuItem
+                        onSelect={() => {
+                          const rel = entry().relativePath;
+                          if (rel) void wb.copyText(rel, "已复制相对路径");
+                        }}
+                        style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                        hoverStyle={{ backgroundColor: p.ash }}
+                      >
+                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>复制相对路径</Text>
+                      </MenuItem>
+                    </If>
+                  </ContextMenu>
+                );
+              }}
+            </Each>
+
+            <If when={expanded() || hiddenCount() > 0}>
+              {() => (
+                <View
+                  testID="turn-file-changes-more"
+                  role="button"
+                  accessible
+                  accessibilityLabel={expanded() ? "收起修改的文件" : `展开其余 ${hiddenCount()} 个修改的文件`}
+                  tooltip={tip(p, expanded() ? "收起多余文件" : `还有 ${hiddenCount()} 个文件，点击展开`)}
+                  onPress={() => expanded.set(!expanded())}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 3,
+                    flexShrink: 0,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: RADIUS.control,
+                    borderCurve: "continuous",
+                    borderWidth: 1,
+                    borderColor: p.hairlineStrong,
+                    backgroundColor: "transparent",
+                    ...EASE_OUT,
+                  }}
+                  hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
+                  activeStyle={{ backgroundColor: p.ashActive }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      lineHeight: 16,
+                      fontWeight: 600,
+                      color: p.slate,
+                      fontFamily: FONT_SANS,
+                      fontVariant: ["tabular-nums"],
+                    }}
+                  >
+                    {expanded() ? "收起" : `+${hiddenCount()}`}
+                  </Text>
+                  <Icon
+                    icon={expanded() ? ChevronUp : ChevronDown}
+                    size={12}
+                    style={{ color: p.slate, flexShrink: 0 }}
+                  />
+                </View>
+              )}
+            </If>
+          </View>
+        </View>
+      )}
+    </If>
+  );
+}
+
+function diffLineStyle(line: TurnFileDiffLine, p: Palette): { color: string; bg?: string; prefix: string } {
+  if (line.type === "added") return { color: p.success, bg: p.successBg, prefix: "+" };
+  if (line.type === "removed") return { color: p.danger, bg: p.dangerBg, prefix: "-" };
+  return { color: p.charcoal, prefix: " " };
+}
+
+function TurnFileDiffDialog(props: {
+  wb: Workbench;
+  p: Palette;
+  state: () => { files: TurnFileChange[]; index: number } | null;
+  onSelectIndex: (index: number) => void;
+  onClose: () => void;
+}) {
+  const { wb, p } = props;
+  const showAllLines = linkedSignal(() => {
+    const s = props.state();
+    void s?.index;
+    void s?.files[s?.index ?? 0]?.key;
+    return false;
+  });
+
+  const activeEntry = computed(() => {
+    const s = props.state();
+    if (!s || s.files.length === 0) return null;
+    const clamped = Math.max(0, Math.min(s.files.length - 1, s.index));
+    return s.files[clamped] ?? null;
+  });
+
+  const diffLines = computed(() => {
+    const entry = activeEntry();
+    if (!entry || !entry.hasPayload) return [] as TurnFileDiffLine[];
+    return buildTurnFileDiffLines(entry);
+  });
+
+  const visibleLines = computed(() => {
+    const all = diffLines();
+    if (showAllLines() || all.length <= DIFF_INITIAL_LINE_CAP) return all;
+    return all.slice(0, DIFF_INITIAL_LINE_CAP);
+  });
+
+  return (
+    <Dialog
+      open={props.state() !== null}
+      animation="fade"
+      accessibilityLabel="本轮文件变更"
+      onCancel={props.onClose}
+      onOpenChange={({ open }) => {
+        if (!open) props.onClose();
+      }}
+      backdropStyle={{ backgroundColor: p.overlay }}
+      style={{
+        width: 780,
+        maxWidth: "92%",
+        height: 540,
+        maxHeight: "84%",
+        alignSelf: "center",
+        marginHorizontal: "auto",
+        marginVertical: "auto",
+        backgroundColor: p.paper,
+        borderWidth: 1,
+        borderColor: p.hairlineStrong,
+        borderRadius: 14,
+        borderCurve: "continuous",
+        overflow: "hidden",
+        boxShadow: p.shadowModal,
+      }}
+    >
+      <If when={activeEntry() !== null}>
+        {() => {
+          const entry = () => activeEntry()!;
+          const files = () => props.state()?.files ?? [];
+          const activeIdx = () => props.state()?.index ?? 0;
+          return (
+            <View testID="turn-file-diff-dialog" style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+              {/* 顶部文件标题与操作 */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderBottomWidth: 1,
+                  borderBottomColor: p.hairline,
+                  backgroundColor: p.canvasRaised,
+                }}
+              >
+                <Icon
+                  icon={fileChangeIcon(entry())}
+                  size={15}
+                  style={{ color: entry().isNew ? p.success : p.slate, flexShrink: 0 }}
+                />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <Text
+                      style={{
+                        flexShrink: 1,
+                        minWidth: 0,
+                        fontSize: 13.5,
+                        lineHeight: 18,
+                        fontWeight: 600,
+                        color: p.inkStrong,
+                        fontFamily: FONT_SANS,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {entry().label}
+                    </Text>
+                    <If when={entry().count > 1}>
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          lineHeight: 15,
+                          color: p.graphite,
+                          fontFamily: FONT_SANS,
+                          fontVariant: ["tabular-nums"],
+                          flexShrink: 0,
+                        }}
+                      >
+                        ×{entry().count} 次修改
+                      </Text>
+                    </If>
+                    <If when={entry().hasPayload && (entry().added > 0 || entry().removed > 0)}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                        <If when={entry().added > 0}>
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              lineHeight: 15,
+                              fontWeight: 600,
+                              color: p.success,
+                              fontFamily: FONT_MONO,
+                              fontVariant: ["tabular-nums"],
+                            }}
+                          >
+                            +{entry().added}
+                          </Text>
+                        </If>
+                        <If when={entry().removed > 0}>
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              lineHeight: 15,
+                              fontWeight: 600,
+                              color: p.danger,
+                              fontFamily: FONT_MONO,
+                              fontVariant: ["tabular-nums"],
+                            }}
+                          >
+                            −{entry().removed}
+                          </Text>
+                        </If>
+                      </View>
+                    </If>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      lineHeight: 15,
+                      color: p.graphite,
+                      fontFamily: FONT_MONO,
+                      numberOfLines: 1,
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {entry().path}
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                  <If when={!!entry().relativePath}>
+                    <View
+                      role="button"
+                      accessible
+                      accessibilityLabel="在文件抽屉预览"
+                      tooltip={tip(p, "在右侧文件抽屉预览完整文件")}
+                      onPress={() => {
+                        const rel = entry().relativePath;
+                        props.onClose();
+                        if (rel) wb.openFileInDrawer(rel);
+                      }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                        height: 28,
+                        paddingHorizontal: 9,
+                        borderRadius: RADIUS.control,
+                        borderWidth: 1,
+                        borderColor: p.hairlineStrong,
+                        backgroundColor: p.paper,
+                        ...EASE_OUT,
+                      }}
+                      hoverStyle={{ backgroundColor: p.ashHover }}
+                      activeStyle={{ backgroundColor: p.ashActive }}
+                    >
+                      <Icon icon={Eye} size={12.5} style={{ color: p.charcoal }} />
+                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>预览</Text>
+                    </View>
+                  </If>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="用外部编辑器打开"
+                    tooltip={tip(p, "打开文件")}
+                    onPress={() => {
+                      const current = entry();
+                      void wb.openTargetInEditor({
+                        path: current.absolutePath,
+                        relativePath: current.relativePath,
+                        label: current.label,
+                        kind: "file",
+                      });
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      height: 28,
+                      paddingHorizontal: 9,
+                      borderRadius: RADIUS.control,
+                      borderWidth: 1,
+                      borderColor: p.hairlineStrong,
+                      backgroundColor: p.paper,
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon icon={ExternalLink} size={12.5} style={{ color: p.charcoal }} />
+                    <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>打开</Text>
+                  </View>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="复制文件路径"
+                    tooltip={tip(p, "复制路径")}
+                    onPress={() => void wb.copyText(entry().path, "已复制文件路径")}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: RADIUS.control,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon icon={Copy} size={13} style={{ color: p.graphite }} />
+                  </View>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="关闭文件变更"
+                    tooltip={tip(p, "关闭")}
+                    onPress={props.onClose}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: RADIUS.control,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon icon={X} size={14} style={{ color: p.graphite }} />
+                  </View>
+                </View>
+              </View>
+
+              {/* 多文件切换栏 */}
+              <If when={files().length > 1}>
+                {() => (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: 5,
+                      paddingHorizontal: 14,
+                      paddingVertical: 8,
+                      borderBottomWidth: 1,
+                      borderBottomColor: p.hairline,
+                      backgroundColor: p.rail,
+                    }}
+                  >
+                    <Each of={files()} key={(f) => f.key}>
+                      {(f, idx) => {
+                        const selected = () => idx() === activeIdx();
+                        return (
+                          <View
+                            role="button"
+                            accessible
+                            accessibilityLabel={`切换到 ${f().label}`}
+                            onPress={() => props.onSelectIndex(idx())}
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 5,
+                              paddingHorizontal: 8,
+                              paddingVertical: 4,
+                              borderRadius: RADIUS.control,
+                              borderWidth: 1,
+                              borderColor: selected() ? p.hairlineStrong : "transparent",
+                              backgroundColor: selected() ? p.paper : "transparent",
+                              ...EASE_OUT,
+                            }}
+                            hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                lineHeight: 15,
+                                fontWeight: selected() ? 600 : 400,
+                                color: selected() ? p.inkStrong : p.slate,
+                                fontFamily: FONT_SANS,
+                              }}
+                            >
+                              {f().label}
+                            </Text>
+                            <If when={f().hasPayload && (f().added > 0 || f().removed > 0)}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                                <If when={f().added > 0}>
+                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.success, fontFamily: FONT_MONO }}>
+                                    +{f().added}
+                                  </Text>
+                                </If>
+                                <If when={f().removed > 0}>
+                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.danger, fontFamily: FONT_MONO }}>
+                                    −{f().removed}
+                                  </Text>
+                                </If>
+                              </View>
+                            </If>
+                          </View>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                )}
+              </If>
+
+              {/* Diff 正文 */}
+              <Scroll style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}>
+                <If
+                  when={entry().hasPayload && diffLines().length > 0}
+                  else={
+                    <View style={{ padding: 24, alignItems: "center", gap: 10 }}>
+                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
+                        该次调用仅记录了文件路径，未附带文本差异内容。
+                      </Text>
+                    </View>
+                  }
+                >
+                  {() => (
+                    <View style={{ paddingVertical: 8 }}>
+                      <Each of={visibleLines()} key={(line) => line.id}>
+                        {(line) => {
+                          const st = () => diffLineStyle(line(), p);
+                          return (
+                            <If
+                              when={line().type === "separator"}
+                              else={
+                                <View
+                                  style={{
+                                    flexDirection: "row",
+                                    alignItems: "flex-start",
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 1,
+                                    backgroundColor: st().bg,
+                                  }}
+                                >
+                                  <Text
+                                    style={{
+                                      width: 16,
+                                      flexShrink: 0,
+                                      fontSize: 12,
+                                      lineHeight: 19,
+                                      color: st().color,
+                                      fontFamily: FONT_MONO,
+                                    }}
+                                  >
+                                    {st().prefix}
+                                  </Text>
+                                  <Text
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 0,
+                                      fontSize: 12,
+                                      lineHeight: 19,
+                                      color: st().color,
+                                      fontFamily: FONT_MONO,
+                                    }}
+                                  >
+                                    {line().content || " "}
+                                  </Text>
+                                </View>
+                              }
+                            >
+                              {() => (
+                                <View
+                                  style={{
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 4,
+                                    marginVertical: 4,
+                                    backgroundColor: p.ash,
+                                    borderTopWidth: 1,
+                                    borderBottomWidth: 1,
+                                    borderColor: p.hairline,
+                                  }}
+                                >
+                                  <Text
+                                    style={{
+                                      fontSize: 11,
+                                      lineHeight: 15,
+                                      fontWeight: 500,
+                                      color: p.slate,
+                                      fontFamily: FONT_SANS,
+                                    }}
+                                  >
+                                    ··· {line().content} ···
+                                  </Text>
+                                </View>
+                              )}
+                            </If>
+                          );
+                        }}
+                      </Each>
+
+                      <If when={!showAllLines() && diffLines().length > DIFF_INITIAL_LINE_CAP}>
+                        {() => (
+                          <View style={{ padding: 12, alignItems: "center" }}>
+                            <View
+                              role="button"
+                              accessible
+                              accessibilityLabel={`展开全部 ${diffLines().length} 行变更`}
+                              onPress={() => showAllLines.set(true)}
+                              style={{
+                                paddingHorizontal: 12,
+                                paddingVertical: 6,
+                                borderRadius: RADIUS.control,
+                                borderWidth: 1,
+                                borderColor: p.hairlineStrong,
+                                backgroundColor: p.canvasRaised,
+                              }}
+                              hoverStyle={{ backgroundColor: p.ashHover }}
+                            >
+                              <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>
+                                展开全部 {diffLines().length} 行变更
+                              </Text>
+                            </View>
+                          </View>
+                        )}
+                      </If>
+                    </View>
+                  )}
+                </If>
+              </Scroll>
+            </View>
+          );
+        }}
+      </If>
+    </Dialog>
+  );
+}
+
 function AssistantTurnView(props: {
   wb: Workbench;
   p: Palette;
   turn: () => AssistantTurnEntry;
   isLast?: () => boolean;
   activeMatch?: boolean;
+  onInspectDiff: (files: TurnFileChange[], index: number) => void;
 }) {
   const p = props.p;
   const turn = props.turn;
@@ -1094,6 +1998,17 @@ function AssistantTurnView(props: {
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
           回复达到长度上限，已截断。
         </Text>
+      </If>
+
+      <If when={!turnInProgress()}>
+        {() => (
+          <TurnFileChangesBar
+            wb={props.wb}
+            p={p}
+            turn={turn}
+            onInspectDiff={props.onInspectDiff}
+          />
+        )}
       </If>
 
       <If when={!turnInProgress() && (turn().hasVisibleBlocks || !!turn().errorMessage)}>
@@ -2187,6 +3102,10 @@ export function Timeline(props: {
     void contextKey();
     return false;
   });
+  const diffModal = linkedSignal<{ files: TurnFileChange[]; index: number } | null>(() => {
+    void contextKey();
+    return null;
+  });
   const scrollOffset = signal(0);
   const contentHeight = signal(0);
   const naturalContentHeight = linkedSignal(() => {
@@ -2700,6 +3619,7 @@ export function Timeline(props: {
                                 turn={() => entry() as AssistantTurnEntry}
                                 isLast={() => entryIndex() === entries().length - 1}
                                 activeMatch={isMatch()}
+                                onInspectDiff={(files, index) => diffModal.set({ files, index })}
                               />
                             }
                           >
@@ -2845,6 +3765,17 @@ export function Timeline(props: {
           />
         )}
       </If>
+
+      <TurnFileDiffDialog
+        wb={wb}
+        p={p}
+        state={diffModal}
+        onSelectIndex={(index) => {
+          const current = diffModal();
+          if (current) diffModal.set({ files: current.files, index });
+        }}
+        onClose={() => diffModal.set(null)}
+      />
     </View>
   );
 }

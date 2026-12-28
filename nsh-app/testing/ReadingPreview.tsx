@@ -309,6 +309,177 @@ const actions = {
       },
     ]);
   },
+  filesLive: () => {
+    wb.selectedSessionId.set("files-demo");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(true);
+    wb.timeline.set([
+      { id: "u-files", kind: "user", text: "帮我重构这批文件" },
+      {
+        id: "a-files-1",
+        renderKey: "a-files-1",
+        kind: "assistant",
+        streaming: true,
+        blocks: [
+          {
+            type: "tool",
+            id: "tf-1",
+            name: "edit",
+            summary: "nsh-app/ui/Timeline.tsx",
+            args: {
+              path: "nsh-app/ui/Timeline.tsx",
+              oldText: "const oldVal = 1;\nconst keep = true;",
+              newText: "const nextVal = 2;\nconst extra = 3;\nconst keep = true;",
+            },
+            done: true,
+            isError: false,
+            durationMs: 24,
+            result: "ok",
+          },
+          {
+            type: "tool",
+            id: "tf-2",
+            name: "write",
+            summary: "nsh-app/ui/NewHelper.ts",
+            args: {
+              path: "nsh-app/ui/NewHelper.ts",
+              content: "export const VERSION = 1;\nexport function greet() {\n  return 'hi';\n}",
+            },
+            done: false,
+            isError: false,
+            result: "",
+          },
+        ],
+      },
+    ]);
+  },
+  filesDone: () => {
+    wb.selectedSessionId.set("files-demo");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(false);
+    wb.timeline.set([
+      { id: "u-files", kind: "user", text: "帮我重构这批文件" },
+      {
+        id: "a-files-1",
+        renderKey: "a-files-1",
+        kind: "assistant",
+        streaming: false,
+        blocks: [
+          {
+            type: "tool",
+            id: "tf-1",
+            name: "edit",
+            summary: "nsh-app/ui/Timeline.tsx",
+            args: {
+              path: "nsh-app/ui/Timeline.tsx",
+              oldText: "const oldVal = 1;\nconst keep = true;",
+              newText: "const nextVal = 2;\nconst extra = 3;\nconst keep = true;",
+            },
+            done: true,
+            isError: false,
+            durationMs: 24,
+            result: "ok",
+          },
+          {
+            type: "tool",
+            id: "tf-1b",
+            name: "edit",
+            summary: "nsh-app/ui/Timeline.tsx",
+            args: {
+              path: "nsh-app/ui/Timeline.tsx",
+              oldText: "return null;",
+              newText: "return <TurnFileChangesBar />;",
+            },
+            done: true,
+            isError: false,
+            durationMs: 18,
+            result: "ok",
+          },
+          {
+            type: "tool",
+            id: "tf-2",
+            name: "write",
+            summary: "nsh-app/ui/NewHelper.ts",
+            args: {
+              path: "nsh-app/ui/NewHelper.ts",
+              content: "export const VERSION = 1;\nexport function greet() {\n  return 'hi';\n}",
+            },
+            done: true,
+            isError: false,
+            durationMs: 12,
+            result: "ok",
+          },
+          {
+            type: "tool",
+            id: "tf-3",
+            name: "edit",
+            summary: "src/a/index.ts",
+            args: { path: "src/a/index.ts", oldText: "export const a = 1;", newText: "export const a = 2;" },
+            done: true,
+            isError: false,
+          },
+          {
+            type: "tool",
+            id: "tf-4",
+            name: "edit",
+            summary: "src/b/index.ts",
+            args: { path: "src/b/index.ts", oldText: "export const b = 1;", newText: "export const b = 2;" },
+            done: true,
+            isError: false,
+          },
+          {
+            type: "tool",
+            id: "tf-5",
+            name: "edit",
+            summary: "nsh-app/ui/modelAlpha.ts",
+            args: { path: "nsh-app/ui/modelAlpha.ts", oldText: "a", newText: "a1\na2" },
+            done: true,
+            isError: false,
+          },
+          {
+            type: "tool",
+            id: "tf-6",
+            name: "edit",
+            summary: "nsh-app/ui/modelBeta.ts",
+            args: { path: "nsh-app/ui/modelBeta.ts", oldText: "b", newText: "b1\nb2" },
+            done: true,
+            isError: false,
+          },
+          {
+            type: "tool",
+            id: "tf-7",
+            name: "edit",
+            summary: "nsh-app/ui/modelGamma.ts",
+            args: { path: "nsh-app/ui/modelGamma.ts", oldText: "c", newText: "c1" },
+            done: true,
+            isError: false,
+          },
+          {
+            type: "tool",
+            id: "tf-8",
+            name: "edit",
+            summary: "nsh-app/ui/modelDelta.ts",
+            args: { path: "nsh-app/ui/modelDelta.ts", oldText: "d", newText: "d1" },
+            done: true,
+            isError: false,
+          },
+          {
+            type: "tool",
+            id: "tf-err",
+            name: "edit",
+            summary: "nsh-app/ui/ignoredFailed.ts",
+            args: { path: "nsh-app/ui/ignoredFailed.ts", oldText: "x", newText: "y" },
+            done: true,
+            isError: true,
+            result: "oldText not found",
+          },
+          { type: "text", text: "已完成所有模块的文件更新与整理。" },
+        ],
+      },
+    ]);
+  },
 };
 
 function Preview() {

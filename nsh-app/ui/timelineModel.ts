@@ -1,4 +1,5 @@
 import type { ChatRetryState, HistoryTurn, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import { parseFileLinkTarget } from "./fileLinks";
 import type { UiMessage } from "./workbench";
 
 export type ToolCategory =
@@ -750,4 +751,542 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   }
 
   return null;
+}
+
+export interface TurnFileEditHunk {
+  kind: "write" | "edit";
+  originalContent: string;
+  content: string;
+}
+
+export interface TurnFileDiffLine {
+  id: string;
+  type: "added" | "removed" | "context" | "separator";
+  content: string;
+}
+
+export interface TurnFileChange {
+  /** 归一化去重键（优先项目内相对路径，否则归一化路径） */
+  key: string;
+  /** 展示路径（优先项目内相对路径） */
+  path: string;
+  /** 结合 projectRoot 解析出的绝对路径 */
+  absolutePath: string;
+  /** 若在当前项目内，为正斜杠相对路径 */
+  relativePath?: string;
+  /** 芯片短名（同轮重名时带上级目录消歧） */
+  label: string;
+  /** 本轮对该文件的有效修改次数 */
+  count: number;
+  /** 仅通过 write/create 整文件写入 */
+  isNew: boolean;
+  /** 是否带有可展示的 diff 内容（仅上报路径的 ACP 编辑为 false） */
+  hasPayload: boolean;
+  /** 汇总新增行数 */
+  added: number;
+  /** 汇总删除行数 */
+  removed: number;
+  /** 按时间顺序记录的修改片段 */
+  hunks: TurnFileEditHunk[];
+}
+
+export const FILE_CHANGE_TOOL_RE = /write|edit|create|patch|replace|modify/i;
+const PATH_ONLY_FILE_TOOL_RE = /^(?:write|edit|patch|create_file|write_file|edit_file|multiedit|multi_edit|notebookedit|str_replace(?:_editor)?|apply_patch|replace_file_content|multi_replace_file_content|write_to_file)$/i;
+
+export function isFileChangeToolName(toolName: string): boolean {
+  return FILE_CHANGE_TOOL_RE.test(toolName);
+}
+
+function parseArgsObject(raw: unknown): Record<string, unknown> | null {
+  if (!raw) return null;
+  let value: unknown = raw;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    try {
+      value = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function pickString(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === "string") return val;
+  }
+  return undefined;
+}
+
+function pickNonEmptyString(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  return undefined;
+}
+
+const FILE_PATH_KEYS = [
+  "filePath",
+  "file_path",
+  "path",
+  "targetPath",
+  "target_path",
+  "TargetFile",
+  "target_file",
+  "outputPath",
+  "output_path",
+  "notebook_path",
+  "file",
+  "fileName",
+  "filename",
+] as const;
+
+interface RawToolFileChange {
+  path: string;
+  kind: "write" | "edit";
+  hunks: TurnFileEditHunk[];
+  hasPayload: boolean;
+}
+
+/** 解析 Codex / OpenAI 风格 `apply_patch` 文本（`*** Update/Add/Delete File: ...`）。 */
+function parseApplyPatchText(patchText: string): RawToolFileChange[] {
+  const lines = patchText.replace(/\r\n/g, "\n").split("\n");
+  const results: RawToolFileChange[] = [];
+  let currentPath: string | null = null;
+  let currentKind: "write" | "edit" = "edit";
+  let oldLines: string[] = [];
+  let newLines: string[] = [];
+
+  const flush = () => {
+    if (!currentPath) return;
+    const originalContent = oldLines.join("\n");
+    const content = newLines.join("\n");
+    const hasPayload = originalContent.length > 0 || content.length > 0;
+    results.push({
+      path: currentPath,
+      kind: currentKind,
+      hasPayload,
+      hunks: hasPayload ? [{ kind: currentKind, originalContent, content }] : [],
+    });
+    currentPath = null;
+    oldLines = [];
+    newLines = [];
+  };
+
+  for (const line of lines) {
+    const header = line.match(/^\*\*\*\s+(Add|Update|Delete)\s+File:\s+(.+?)\s*$/);
+    if (header) {
+      flush();
+      currentKind = header[1] === "Add" ? "write" : "edit";
+      currentPath = header[2].trim();
+      continue;
+    }
+    if (line.startsWith("*** End Patch") || line.startsWith("*** End of File")) {
+      flush();
+      continue;
+    }
+    if (!currentPath) continue;
+    if (line.startsWith("*** Move to:")) {
+      const moved = line.slice("*** Move to:".length).trim();
+      if (moved) currentPath = moved;
+      continue;
+    }
+    if (line.startsWith("@@")) continue;
+    if (line.startsWith("-")) {
+      oldLines.push(line.slice(1));
+    } else if (line.startsWith("+")) {
+      newLines.push(line.slice(1));
+    } else if (line.startsWith(" ")) {
+      const ctx = line.slice(1);
+      oldLines.push(ctx);
+      newLines.push(ctx);
+    }
+  }
+  flush();
+  return results;
+}
+
+function extractEditHunksFromArgs(args: Record<string, unknown>): TurnFileEditHunk[] {
+  const listRaw = Array.isArray(args.edits)
+    ? args.edits
+    : Array.isArray(args.ReplacementChunks)
+      ? args.ReplacementChunks
+      : null;
+  if (listRaw) {
+    const hunks: TurnFileEditHunk[] = [];
+    for (const item of listRaw) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const rec = item as Record<string, unknown>;
+      const oldText = pickString(rec, ["oldText", "old_text", "old_string", "oldStr", "TargetContent"]);
+      const newText = pickString(rec, ["newText", "new_text", "new_string", "newStr", "ReplacementContent"]);
+      if (oldText === undefined && newText === undefined) continue;
+      hunks.push({ kind: "edit", originalContent: oldText ?? "", content: newText ?? "" });
+    }
+    if (hunks.length > 0) return hunks;
+  }
+
+  const oldText = pickString(args, ["oldText", "old_text", "old_string", "oldStr", "TargetContent"]);
+  const newText = pickString(args, ["newText", "new_text", "new_string", "newStr", "ReplacementContent"]);
+  if (oldText !== undefined || newText !== undefined) {
+    return [{ kind: "edit", originalContent: oldText ?? "", content: newText ?? "" }];
+  }
+  return [];
+}
+
+function looksLikePathSummary(summary: string): boolean {
+  const trimmed = summary.trim();
+  if (!trimmed || trimmed.length > 260) return false;
+  if (/\s/.test(trimmed)) return false;
+  return /[\\/]/.test(trimmed) || /\.[a-z0-9]{1,8}$/i.test(trimmed);
+}
+
+/** 从单条工具调用块中提取修改的文件与变更载荷（跳过已失败的调用）。 */
+export function extractToolFileChanges(block: ToolBlock): RawToolFileChange[] {
+  if (block.isError === true) return [];
+  const name = (block.name || "").trim();
+  if (!isFileChangeToolName(name)) return [];
+
+  const args = parseArgsObject(block.args);
+  if (args) {
+    const patchRaw = pickString(args, ["patch", "input", "diff"]);
+    if (patchRaw && /\*\*\*\s+(?:Add|Update|Delete)\s+File:\s+/.test(patchRaw)) {
+      const parsed = parseApplyPatchText(patchRaw);
+      if (parsed.length > 0) return parsed;
+    }
+  }
+
+  const argPath = args ? pickNonEmptyString(args, FILE_PATH_KEYS) : undefined;
+  const fallbackSummaryPath =
+    !argPath && PATH_ONLY_FILE_TOOL_RE.test(name) && block.summary && looksLikePathSummary(block.summary)
+      ? block.summary.trim()
+      : undefined;
+  const path = argPath ?? fallbackSummaryPath;
+  if (!path) return [];
+
+  if (args) {
+    if (/write|create/i.test(name)) {
+      const content = pickString(args, ["content", "text", "file_text", "CodeContent", "new_source"]);
+      if (content !== undefined) {
+        return [{
+          path,
+          kind: "write",
+          hasPayload: content.length > 0,
+          hunks: content.length > 0 ? [{ kind: "write", originalContent: "", content }] : [],
+        }];
+      }
+    }
+
+    const editHunks = extractEditHunksFromArgs(args);
+    if (editHunks.length > 0) {
+      const hasPayload = editHunks.some((h) => h.originalContent.length > 0 || h.content.length > 0);
+      return [{ path, kind: "edit", hasPayload, hunks: hasPayload ? editHunks : [] }];
+    }
+  }
+
+  // ACP 等协议有时仅上报文件路径而不附带旧/新文本。
+  if (PATH_ONLY_FILE_TOOL_RE.test(name)) {
+    const kind = /write|create/i.test(name) ? "write" : "edit";
+    return [{ path, kind, hasPayload: false, hunks: [] }];
+  }
+  return [];
+}
+
+function splitDiffLines(text: string): string[] {
+  if (!text) return [];
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+}
+
+/**
+ * 计算单段编辑的逐行 diff（首尾裁剪公共上下文 + 中段轻量 LCS）：
+ * 既能让 chip 上的 `+A −R` 反映真实改动手数（而非把未改动上下文也算成增删），
+ * 也能直接供变更弹窗渲染清晰的上下文与增删高亮。
+ */
+export function computeEditDiffLines(
+  originalContent: string,
+  content: string,
+  idPrefix = "d",
+  contextRadius = 2,
+): TurnFileDiffLine[] {
+  if (!originalContent && !content) return [];
+  const oldLines = splitDiffLines(originalContent);
+  const newLines = splitDiffLines(content);
+  const out: TurnFileDiffLine[] = [];
+  let seq = 0;
+  const push = (type: TurnFileDiffLine["type"], text: string) => {
+    out.push({ id: `${idPrefix}-${seq++}`, type, content: text });
+  };
+
+  if (oldLines.length === 0) {
+    for (const line of newLines) push("added", line);
+    return out;
+  }
+  if (newLines.length === 0) {
+    for (const line of oldLines) push("removed", line);
+    return out;
+  }
+
+  let prefix = 0;
+  const minLen = Math.min(oldLines.length, newLines.length);
+  while (prefix < minLen && oldLines[prefix] === newLines[prefix]) prefix += 1;
+
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
+  const headStart = Math.max(0, prefix - contextRadius);
+  for (let i = headStart; i < prefix; i += 1) {
+    push("context", oldLines[i]);
+  }
+
+  const oldMid = oldLines.slice(prefix, oldLines.length - suffix);
+  const newMid = newLines.slice(prefix, newLines.length - suffix);
+
+  if (oldMid.length === 0 && newMid.length === 0) {
+    // 无实质差异时保留少量上下文便于识别。
+  } else if (oldMid.length * newMid.length <= 160_000) {
+    const m = oldMid.length;
+    const n = newMid.length;
+    const cols = n + 1;
+    const dp = new Uint32Array((m + 1) * cols);
+    for (let i = m - 1; i >= 0; i -= 1) {
+      const row = i * cols;
+      const nextRow = (i + 1) * cols;
+      for (let j = n - 1; j >= 0; j -= 1) {
+        if (oldMid[i] === newMid[j]) {
+          dp[row + j] = dp[nextRow + j + 1] + 1;
+        } else {
+          const down = dp[nextRow + j];
+          const right = dp[row + j + 1];
+          dp[row + j] = down >= right ? down : right;
+        }
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (oldMid[i] === newMid[j]) {
+        push("context", oldMid[i]);
+        i += 1;
+        j += 1;
+      } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) {
+        push("removed", oldMid[i]);
+        i += 1;
+      } else {
+        push("added", newMid[j]);
+        j += 1;
+      }
+    }
+    while (i < m) {
+      push("removed", oldMid[i]);
+      i += 1;
+    }
+    while (j < n) {
+      push("added", newMid[j]);
+      j += 1;
+    }
+  } else {
+    for (const line of oldMid) push("removed", line);
+    for (const line of newMid) push("added", line);
+  }
+
+  const tailCount = Math.min(suffix, contextRadius);
+  for (let i = 0; i < tailCount; i += 1) {
+    push("context", oldLines[oldLines.length - suffix + i]);
+  }
+  return out;
+}
+
+export function buildTurnFileDiffLines(entry: TurnFileChange): TurnFileDiffLine[] {
+  const out: TurnFileDiffLine[] = [];
+  for (let i = 0; i < entry.hunks.length; i += 1) {
+    if (i > 0) {
+      out.push({ id: `sep-${i}`, type: "separator", content: `第 ${i + 1} 处修改` });
+    }
+    const hunk = entry.hunks[i];
+    const lines = computeEditDiffLines(hunk.originalContent, hunk.content, `h${i}`);
+    out.push(...lines);
+  }
+  return out;
+}
+
+function computeHunkDelta(hunk: TurnFileEditHunk): { added: number; removed: number } {
+  const lines = computeEditDiffLines(hunk.originalContent, hunk.content, "c", 0);
+  let added = 0;
+  let removed = 0;
+  for (const line of lines) {
+    if (line.type === "added") added += 1;
+    else if (line.type === "removed") removed += 1;
+  }
+  return { added, removed };
+}
+
+function pathBasename(path: string): string {
+  const clean = path.replace(/[\\/]+$/, "");
+  const parts = clean.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+function pathTail(path: string, segments: number): string {
+  const parts = path.replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
+  if (parts.length <= segments) return parts.join("/") || path;
+  return parts.slice(-segments).join("/");
+}
+
+/**
+ * 收集一轮助手回复内修改的文件列表（跨多条 assistant 消息与工具步骤聚合去重）。
+ * 同一文件被多次修改时合并为一条并累计修改次数与增删行数；同轮重名文件自动带上级目录消歧。
+ */
+export function collectTurnFileChanges(
+  turn: AssistantTurnEntry,
+  projectRoot?: string | null,
+): TurnFileChange[] {
+  const map = new Map<string, TurnFileChange>();
+  const root = projectRoot?.trim() || "";
+
+  for (const msg of turn.messages) {
+    for (const block of msg.blocks ?? []) {
+      if (block.type !== "tool") continue;
+      const extracted = extractToolFileChanges(block);
+      for (const item of extracted) {
+        const parsed = parseFileLinkTarget(item.path, root || undefined);
+        const relativePath = parsed?.relativePath;
+        const absolutePath = parsed?.absolutePath ?? item.path;
+        const displayPath = (relativePath || item.path.replace(/\\/g, "/")).replace(/^\.\//, "");
+        const isWin = /^[A-Za-z]:[\\/]/.test(absolutePath) || /^\\\\/.test(absolutePath);
+        const key = isWin ? displayPath.toLowerCase() : displayPath;
+
+        const prev = map.get(key);
+        if (!prev) {
+          let added = 0;
+          let removed = 0;
+          for (const h of item.hunks) {
+            const d = computeHunkDelta(h);
+            added += d.added;
+            removed += d.removed;
+          }
+          map.set(key, {
+            key,
+            path: displayPath,
+            absolutePath,
+            relativePath,
+            label: pathBasename(displayPath),
+            count: 1,
+            isNew: item.kind === "write",
+            hasPayload: item.hasPayload,
+            added,
+            removed,
+            hunks: item.hunks.slice(),
+          });
+          continue;
+        }
+
+        prev.count += 1;
+        if (!prev.relativePath && relativePath) prev.relativePath = relativePath;
+        if (item.hasPayload && item.hunks.length > 0) {
+          // 连续 write 同一个文件时，用前一次写入内容作为对照基线，避免把整文件行数重复累加。
+          const lastPrevHunk = prev.hunks[prev.hunks.length - 1];
+          if (item.kind === "write" && item.hunks.length === 1 && lastPrevHunk?.kind === "write") {
+            const nextHunk: TurnFileEditHunk = {
+              kind: "write",
+              originalContent: "",
+              content: item.hunks[0].content,
+            };
+            prev.hunks[prev.hunks.length - 1] = nextHunk;
+          } else {
+            prev.hunks.push(...item.hunks);
+          }
+          prev.hasPayload = true;
+          let added = 0;
+          let removed = 0;
+          for (const h of prev.hunks) {
+            const d = computeHunkDelta(h);
+            added += d.added;
+            removed += d.removed;
+          }
+          prev.added = added;
+          prev.removed = removed;
+        }
+      }
+    }
+  }
+
+  const list = Array.from(map.values());
+  // 同轮若出现重名文件（如多个 index.ts），自动补足上级目录消歧。
+  const baseCounts = new Map<string, number>();
+  for (const item of list) {
+    baseCounts.set(item.label, (baseCounts.get(item.label) ?? 0) + 1);
+  }
+  for (const item of list) {
+    if ((baseCounts.get(item.label) ?? 0) > 1) {
+      item.label = pathTail(item.path, 2);
+    }
+  }
+  return list;
+}
+
+function estimateTextWidth(text: string, asciiPx: number, widePx: number): number {
+  let width = 0;
+  for (const ch of text) {
+    width += ch.charCodeAt(0) > 0x7f ? widePx : asciiPx;
+  }
+  return width;
+}
+
+/** 估算单个修改文件 chip 的自然宽度（贴合 Geist 12px + Mono 10.5px 实测宽度，留轻微余量防裁剪）。 */
+export function estimateFileChipWidth(entry: TurnFileChange): number {
+  // paddingHorizontal(16) + border(2) + icon(12.5) + gap(5) ≈ 36
+  let width = 36 + Math.min(220, Math.ceil(estimateTextWidth(entry.label, 6.7, 12.2)));
+  if (entry.count > 1) {
+    width += 5 + Math.ceil(estimateTextWidth(`×${entry.count}`, 6.0, 10));
+  }
+  if (entry.hasPayload && (entry.added > 0 || entry.removed > 0)) {
+    const parts: string[] = [];
+    if (entry.added > 0) parts.push(`+${entry.added}`);
+    if (entry.removed > 0) parts.push(`−${entry.removed}`);
+    width += 5 + Math.ceil(estimateTextWidth(parts.join(" "), 6.4, 10));
+  }
+  return width;
+}
+
+/**
+ * 轮末文件 chip 行单行装箱纯函数：
+ * 尽量在首行放入最多的 chip；若仍有剩余，则为 `+N` 按钮留出空间并迭代收敛。
+ */
+export function fitOneRow(
+  widths: readonly number[],
+  gap: number,
+  available: number,
+  measureMore: (remaining: number) => number,
+): number {
+  const total = widths.length;
+  if (total === 0 || available <= 0) return 0;
+
+  let remaining = total;
+  let count = 0;
+  for (let iteration = 0; iteration < 3; iteration += 1) {
+    const moreWidth = measureMore(remaining);
+    let used = 0;
+    let placed = 0;
+    for (let index = 0; index < total; index += 1) {
+      const next = used + (placed > 0 ? gap : 0) + widths[index];
+      const hasRemainder = index < total - 1;
+      const budget = hasRemainder ? available - moreWidth - gap : available;
+      if (next > budget) break;
+      used = next;
+      placed += 1;
+    }
+    const nextRemaining = total - placed;
+    count = placed;
+    if (nextRemaining === remaining) break;
+    remaining = nextRemaining;
+  }
+  return count;
 }

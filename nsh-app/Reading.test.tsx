@@ -2,13 +2,17 @@ import { expect, open, test } from "nsh/test";
 import { coreApi } from "./ui/api";
 import {
   buildTimelineEntries,
+  buildTurnFileDiffLines,
+  collectTurnFileChanges,
   computeRulerTickVisual,
   computeSendPinSpacer,
   deriveLiveActivity,
   extractTurnAnchors,
+  fitOneRow,
   RULER_TICK_ACTIVE_SCALE,
   RULER_TICK_BASE_SCALE,
   SEND_PIN_TOP_GAP,
+  type AssistantTurnEntry,
 } from "./ui/timelineModel";
 import { createWorkbench } from "./ui/workbench";
 
@@ -578,4 +582,174 @@ test("已有正文后开启下一条空 assistant 消息时，末尾立即显示
   await app.press("label:textGap");
   await app.waitUntil(() => app.shows("第一段阶段性结论已输出。"));
   expect(app.shows("正在思考…")).toBe(true);
+});
+
+test("collectTurnFileChanges 正确聚合本轮修改文件、去重计数、真实增删行数、重名消歧与 apply_patch", () => {
+  const entries = buildTimelineEntries([
+    { id: "u1", kind: "user", text: "改一下代码" },
+    {
+      id: "a1",
+      kind: "assistant",
+      blocks: [
+        {
+          type: "tool",
+          id: "t1",
+          name: "edit",
+          args: {
+            path: "D:\\repo\\src\\Timeline.tsx",
+            oldText: "line1\nold2\nline3",
+            newText: "line1\nnew2a\nnew2b\nline3",
+          },
+          done: true,
+        },
+        {
+          type: "tool",
+          id: "t2",
+          name: "edit",
+          args: {
+            path: "src/Timeline.tsx",
+            edits: [
+              { oldText: "foo", newText: "bar" },
+              { oldText: "baz", newText: "qux\nquux" },
+            ],
+          },
+          done: true,
+        },
+        {
+          type: "tool",
+          id: "t3",
+          name: "write",
+          args: { path: "src/newFile.ts", content: "const a = 1;\nconst b = 2;" },
+          done: true,
+        },
+        {
+          type: "tool",
+          id: "t3b",
+          name: "write",
+          args: { path: "src/newFile.ts", content: "const a = 1;\nconst b = 2;\nconst c = 3;" },
+          done: true,
+        },
+        {
+          type: "tool",
+          id: "t4",
+          name: "apply_patch",
+          args: {
+            patch: [
+              "*** Begin Patch",
+              "*** Update File: src/a/index.ts",
+              "@@",
+              " keep",
+              "-oldA",
+              "+newA",
+              "*** Add File: src/b/index.ts",
+              "+export const b = 1;",
+              "*** End Patch",
+            ].join("\n"),
+          },
+          done: true,
+        },
+        {
+          type: "tool",
+          id: "t5",
+          name: "edit",
+          args: { file_path: "src/acpOnly.ts" },
+          done: true,
+        },
+        {
+          type: "tool",
+          id: "t6",
+          name: "edit",
+          args: { path: "src/failed.ts", oldText: "x", newText: "y" },
+          done: true,
+          isError: true,
+        },
+        {
+          type: "tool",
+          id: "t7",
+          name: "read",
+          args: { path: "src/onlyRead.ts" },
+          done: true,
+        },
+      ],
+    },
+  ]);
+
+  const turn = entries[1] as AssistantTurnEntry;
+  const files = collectTurnFileChanges(turn, "D:\\repo");
+  expect(files.map((f) => f.path)).toEqual([
+    "src/Timeline.tsx",
+    "src/newFile.ts",
+    "src/a/index.ts",
+    "src/b/index.ts",
+    "src/acpOnly.ts",
+  ]);
+
+  const timeline = files[0];
+  expect(timeline.count).toBe(2);
+  expect(timeline.label).toBe("Timeline.tsx");
+  // t1: +2 -1 (line1/line3 为未改动上下文不计入); t2: (+1 -1) + (+2 -1) => +5 -3
+  expect(timeline.added).toBe(5);
+  expect(timeline.removed).toBe(3);
+  const diffLines = buildTurnFileDiffLines(timeline);
+  expect(diffLines.some((l) => l.type === "separator")).toBe(true);
+  expect(diffLines.some((l) => l.type === "context" && l.content === "line1")).toBe(true);
+
+  const newFile = files[1];
+  expect(newFile.count).toBe(2);
+  expect(newFile.isNew).toBe(true);
+  expect(newFile.added).toBe(3);
+  expect(newFile.removed).toBe(0);
+
+  // 同轮重名文件自动带上级目录消歧
+  expect(files[2].label).toBe("a/index.ts");
+  expect(files[3].label).toBe("b/index.ts");
+  expect(files[3].isNew).toBe(true);
+
+  // 仅路径 ACP 编辑保留在清单中但无 payload
+  expect(files[4].hasPayload).toBe(false);
+  expect(files[4].added).toBe(0);
+
+  // 单行装箱边界
+  expect(fitOneRow([100, 100, 100], 6, 320, () => 48)).toBe(3);
+  expect(fitOneRow([100, 100, 100, 100], 6, 280, () => 48)).toBe(2);
+});
+
+test("轮次结束后展示本轮修改的文件，支持展开收起与点击查看变更弹窗", async () => {
+  const app = await preview();
+
+  // 运行中不提前渲染轮末修改文件条
+  await app.press("label:filesLive");
+  await app.wait(40);
+  expect(app.layout("id:turn-file-changes")).toBeNull();
+
+  // 轮次完成后展示去重后的 8 个修改文件（忽略失败工具）
+  await app.press("label:filesDone");
+  await app.waitUntil(() => !!app.layout("id:turn-file-changes"));
+  expect(app.shows("本轮修改 · 8 个文件")).toBe(true);
+  expect(app.shows("Timeline.tsx")).toBe(true);
+  expect(app.shows("×2")).toBe(true);
+  expect(app.shows("ignoredFailed.ts")).toBe(false);
+
+  // 窄容器下超出单行自动折叠进 +N，点击展开全部并切换为「收起」
+  expect(app.layout("id:turn-file-changes-more")).not.toBeNull();
+  expect(app.shows("modelDelta.ts")).toBe(false);
+  await app.press("id:turn-file-changes-more");
+  await app.waitUntil(() => app.shows("modelDelta.ts"));
+  expect(app.shows("a/index.ts")).toBe(true);
+  expect(app.shows("b/index.ts")).toBe(true);
+  expect(app.shows("收起")).toBe(true);
+
+  // 点击具体文件 chip 弹出变更详情，支持切换文件与关闭
+  await app.press("label:查看修改的文件 Timeline.tsx");
+  await app.waitUntil(() => !!app.layout("id:turn-file-diff-dialog"));
+  expect(app.shows("const nextVal = 2;")).toBe(true);
+  expect(app.shows("const oldVal = 1;")).toBe(true);
+  await app.press("label:切换到 NewHelper.ts");
+  await app.waitUntil(() => app.shows("export const VERSION = 1;"));
+  await app.press("label:关闭文件变更");
+  await app.waitUntil(() => !app.layout("id:turn-file-diff-dialog"));
+
+  // 再次点「收起」恢复单行折叠
+  await app.press("id:turn-file-changes-more");
+  await app.waitUntil(() => !app.shows("modelDelta.ts"));
 });
