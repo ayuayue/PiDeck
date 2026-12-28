@@ -1,4 +1,4 @@
-import { Image, Scroll, signal, Text, View, windowSize } from "nsh";
+import { effect, Image, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Switch, Tab, Tabs } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import markDark from "../assets/pideck-mark-dark.svg";
@@ -255,6 +255,21 @@ function Card(props: { p: Palette; children?: any; style?: Record<string, unknow
   );
 }
 
+function PiProgress(props: { p: Palette; started: number }) {
+  const elapsed = () => Math.max(0, Math.floor((Date.now() - props.started) / 1000));
+  const seconds = signal(elapsed());
+  effect(() => {
+    if (!reduceMotion()) return;
+    const timer = setInterval(() => seconds.set(elapsed()), 1000);
+    return () => clearInterval(timer);
+  });
+  return (
+    <If when={reduceMotion()} else={<Spinner p={props.p} size={13} />}>
+      <Text style={{ fontSize: 11.5, lineHeight: 15, color: props.p.graphite }}>{seconds()} 秒</Text>
+    </If>
+  );
+}
+
 function SectionTitle(props: { p: Palette; title: string; desc?: string; right?: any }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: GAP.group, marginBottom: SPACE.sm }}>
@@ -344,10 +359,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const piDistroDraft = signal("");
   const piWslDraft = signal("");
   const piAdvancedOpen = signal(false);
-  const piDetectBusy = signal(false);
-  const piStatus = signal<PiStatus | null>(wb.pi());
-  const piCandidates = signal<PiCandidate[]>([]);
-  const piWslDistros = signal<string[]>([]);
+  const piCheck = signal<"scan" | "validate" | null>(null);
+  const piDetectBusy = () => piCheck() !== null;
+  const piScanning = () => wb.piScanStarted() !== null;
+  const draftStatus = signal<PiStatus | null>(null);
+  const piStatus = () => draftStatus() ?? wb.pi();
+  const piChecking = () => piCheck() === "validate" || (!piStatus() && piScanning());
+  const piCandidates = () => wb.piDiscovery()?.candidates ?? [];
+  const piWslDistros = () => wb.piDiscovery()?.wslDistros ?? piStatus()?.wslDistros ?? [];
   const notice = signal<{ text: string; tone: "success" | "danger" | "info" } | null>(null);
   const restartConfirm = signal(false);
 
@@ -482,32 +501,30 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     }
   }
 
-  async function detectPiRuntime(options?: { scanCandidates?: boolean; silent?: boolean }) {
-    if (piDetectBusy()) return null;
-    piDetectBusy.set(true);
-    if (!options?.silent) notice.set(null);
+  async function detectPiRuntime(scanCandidates = false) {
+    if (piDetectBusy() || (scanCandidates && piScanning())) return;
+    piCheck.set(scanCandidates ? "scan" : "validate");
+    notice.set(null);
     try {
-      const scanCandidates = options?.scanCandidates ?? true;
-      const result = api.piDetect
-        ? await api.piDetect(piDraftPayload(scanCandidates))
-        : await api.piStatus();
-      piStatus.set(result);
-      if (Array.isArray(result.candidates)) piCandidates.set(result.candidates);
-      if (Array.isArray(result.wslDistros)) piWslDistros.set(result.wslDistros);
-      if (!options?.silent) {
-        if (result.available) {
-          const ver = result.version ? `v${result.version}` : "已就绪";
-          flash(`pi 检测通过（${ver}${result.sourceLabel ? ` · ${result.sourceLabel}` : ""}）`, "success");
-        } else {
-          flash(result.error || "未检测到可用的 pi 可执行文件", "danger");
-        }
+      const previous = wb.pi();
+      const saved = !piDraftDirty();
+      const draft = piDraftPayload(scanCandidates);
+      const result = scanCandidates
+        ? await wb.scanPiPaths(draft)
+        : api.piDetect ? await api.piDetect(draft) : await api.piStatus();
+      if (!result) return;
+      draftStatus.set(result);
+      if (saved && wb.pi() === previous) wb.pi.set(result);
+      if (result.available) {
+        const ver = result.version ? `v${result.version}` : "已就绪";
+        flash(`pi 检测通过（${ver}${result.sourceLabel ? ` · ${result.sourceLabel}` : ""}）`, "success");
+      } else {
+        flash(result.error || "未检测到可用的 pi 可执行文件", "danger");
       }
-      return result;
     } catch (error) {
-      if (!options?.silent) flash(`pi 检测失败：${errText(error)}`, "danger");
-      return null;
+      flash(`pi 检测失败：${errText(error)}`, "danger");
     } finally {
-      piDetectBusy.set(false);
+      piCheck.set(null);
     }
   }
 
@@ -529,7 +546,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         piCliDraft.set("");
       }
     }
-    void detectPiRuntime({ scanCandidates: false });
+    void detectPiRuntime();
   }
 
   function resetPiRuntimeToAuto() {
@@ -540,7 +557,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     piDistroDraft.set("");
     piWslDraft.set("");
     piAdvancedOpen.set(false);
-    void detectPiRuntime({ scanCandidates: true });
+    void detectPiRuntime();
   }
 
   async function pickPiFile(target: "exe" | "node" | "cli") {
@@ -571,13 +588,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         piWslDistro: piDistroDraft().trim(),
         piWslExecutablePath: piWslDraft().trim(),
       });
-      const result = api.piDetect
-        ? await api.piDetect({ scanCandidates: true })
-        : await api.piStatus();
-      piStatus.set(result);
+      const result = await api.piStatus();
+      draftStatus.set(null);
       wb.pi.set(result);
-      if (Array.isArray(result.candidates)) piCandidates.set(result.candidates);
-      if (Array.isArray(result.wslDistros)) piWslDistros.set(result.wslDistros);
       if (!result.available) {
         flash(`配置已保存，但当前校验未通过：${result.error || "未找到可用的 pi"}`, "danger");
         return;
@@ -905,11 +918,19 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       kimiShareRoot.set(current.kimiWorkShareRoot ?? "");
       syncPiDraftFromPrefs(current);
     }
-    void detectPiRuntime({ scanCandidates: true, silent: true }).then((result) => {
-      if (result) wb.pi.set(result);
-    });
     await loadImportSources();
   })();
+
+  // 等弹窗入场后再发现候选；直接进入其他分类或快速关闭时不启动扫描。
+  effect(() => {
+    if (category() !== "general" || wb.piDiscovery()) return;
+    const timer = setTimeout(() => {
+      void wb.scanPiPaths().catch(() => {
+        // 自动发现失败时保留启动校验结果，用户仍可手动重扫。
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  });
 
   const activeCategory = () => CATEGORIES.find((item) => item.id === category()) ?? CATEGORIES[0];
   const up = () => wb.updater.status();
@@ -1203,16 +1224,28 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     title="pi 运行时与路径"
                     desc="自动检测 mise / npm / pnpm / nvm / fnm / Volta / Scoop / Bun / Homebrew 及 WSL 中的 pi，也支持手动指定与校验"
                     right={
-                      <Btn
-                        p={p}
-                        label={piDetectBusy() ? "扫描中…" : "重新扫描"}
-                        icon={RefreshCw}
-                        small
-                        tone="ghost"
-                        disabled={piDetectBusy()}
-                        accessibilityLabel="扫描 pi 路径"
-                        onPress={() => void detectPiRuntime({ scanCandidates: true })}
-                      />
+                      <If
+                        when={piScanning()}
+                        else={
+                          <Btn
+                            p={p}
+                            label="重新扫描"
+                            icon={RefreshCw}
+                            small
+                            tone="ghost"
+                            disabled={piDetectBusy() || busy() === "piRuntime"}
+                            accessibilityLabel="扫描 pi 路径"
+                            onPress={() => void detectPiRuntime(true)}
+                          />
+                        }
+                      >
+                        {() => (
+                          <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.tight, paddingHorizontal: SPACE.sm }}>
+                            <PiProgress p={p} started={wb.piScanStarted() ?? Date.now()} />
+                            <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite }}>扫描中…</Text>
+                          </View>
+                        )}
+                      </If>
                     }
                   />
                   <Card p={p}>
@@ -1227,7 +1260,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                         <If
-                          when={piDetectBusy()}
+                          when={piChecking()}
                           else={
                             <Icon
                               icon={piStatus()?.available ? CircleCheck : CircleAlert}
@@ -1236,17 +1269,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             />
                           }
                         >
-                          <Spinner p={p} size={13} color={p.graphite} />
+                          {() => <PiProgress p={p} started={Date.now()} />}
                         </If>
                         <Text
                           style={{
                             fontSize: 12.5,
                             lineHeight: 17,
                             fontWeight: 600,
-                            color: piDetectBusy() ? p.charcoal : piStatus()?.available ? p.inkStrong : p.danger,
+                            color: piChecking() ? p.charcoal : piStatus()?.available ? p.inkStrong : p.danger,
                           }}
                         >
-                          {piDetectBusy()
+                          {piChecking()
                             ? "正在检测并校验 pi 运行时…"
                             : piStatus()?.available
                               ? `pi 已就绪${piStatus()?.version ? ` · v${piStatus()?.version}` : ""}`
@@ -1675,6 +1708,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                     p={p}
                                     label="采用"
                                     small
+                                    disabled={piDetectBusy() || busy() === "piRuntime"}
                                     accessibilityLabel={`采用候选路径 ${cand.sourceLabel}`}
                                     onPress={() => applyPiCandidate(cand)}
                                   />
@@ -1711,12 +1745,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </If>
                         <Btn
                           p={p}
-                          label={piDetectBusy() ? "检测中…" : "检测校验"}
+                          label={piCheck() === "validate" ? "检测中…" : "检测校验"}
                           icon={Search}
                           small
-                          disabled={piDetectBusy()}
+                          disabled={piDetectBusy() || busy() === "piRuntime"}
                           accessibilityLabel="检测校验 pi 配置"
-                          onPress={() => void detectPiRuntime({ scanCandidates: true })}
+                          onPress={() => void detectPiRuntime()}
                         />
                         <Btn
                           p={p}

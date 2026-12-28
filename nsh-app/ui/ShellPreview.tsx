@@ -1983,7 +1983,11 @@ const api: PideckApi = {
     };
   },
   piStatus: async () => evaluateFixturePi(),
-  piDetect: async (input) => evaluateFixturePi(input),
+  piDetect: async (input) => {
+    // 留出在候选扫描期间操作设置、校验草稿的窗口。
+    if (input?.scanCandidates) await new Promise((resolve) => setTimeout(resolve, 1500));
+    return evaluateFixturePi(input);
+  },
   chatOpen: async (projectId, sessionFile): Promise<ChatOpenResponse> => {
     if (
       fixtureBackgroundRuntime &&

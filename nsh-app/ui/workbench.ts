@@ -77,6 +77,7 @@ import {
   type ModelCatalogResponse,
   type ModelInfo,
   type PideckApi,
+  type PiDetectInput,
   type PiStatus,
   type Project,
   type ProjectGroup,
@@ -511,6 +512,9 @@ export interface Workbench {
   toast: Signal<{ text: string; tone: "info" | "danger" | "success" } | null>;
   showToast: (text: string, tone?: "info" | "danger" | "success") => void;
   pi: Signal<PiStatus | null>;
+  piDiscovery: Signal<PiStatus | null>;
+  piScanStarted: Signal<number | null>;
+  scanPiPaths: (draft?: PiDetectInput) => Promise<PiStatus | null>;
   filePanelOpen: () => boolean;
   settings: Signal<SettingsResponse | null>;
   settingsOpen: Signal<boolean>;
@@ -1003,6 +1007,26 @@ export function createWorkbench(
   const picker = signal<"project" | "model" | "thinking" | null>(null);
   const toast = signal<{ text: string; tone: "info" | "danger" | "success" } | null>(null);
   const pi = signal<PiStatus | null>(null);
+  const piDiscovery = signal<PiStatus | null>(null);
+  const piScanStarted = signal<number | null>(null);
+
+  // 自动发现和手动重扫共享任务，避免重开设置时重复冷启动 WSL。
+  async function scanPiPaths(draft?: PiDetectInput) {
+    if (piScanStarted() !== null || (!draft && piDiscovery())) return null;
+    piScanStarted.set(Date.now());
+    const previous = pi();
+    try {
+      const result = api.piDetect
+        ? await api.piDetect({ ...draft, scanCandidates: true })
+        : await api.piStatus();
+      piDiscovery.set(result);
+      // 草稿及扫描期间已被替换的配置不能覆盖工作台当前状态。
+      if (!draft && pi() === previous) pi.set(result);
+      return result;
+    } finally {
+      piScanStarted.set(null);
+    }
+  }
   const settings = signal<SettingsResponse | null>(null);
   const settingsOpen = signal(false);
   const settingsCategory = signal<SettingsCategory>("general");
@@ -2455,7 +2479,7 @@ export function createWorkbench(
       void loadPersistedGoals();
       if (!pi()) {
         void api.piStatus().then((value) => {
-          if (seq === refreshSeq) pi.set(value);
+          if (seq === refreshSeq && !pi()) pi.set(value);
         }).catch(() => undefined);
       }
       const current = selectedProjectId();
@@ -6676,6 +6700,9 @@ export function createWorkbench(
     toast,
     showToast,
     pi,
+    piDiscovery,
+    piScanStarted,
+    scanPiPaths,
     filePanelOpen,
     settings,
     settingsOpen,

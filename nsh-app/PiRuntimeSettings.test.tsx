@@ -14,11 +14,28 @@ test("pi 运行时设置：自动扫描候选、本机自定义校验、WSL 选�
   await app.waitUntil(() => app.shows("label:关闭设置"));
   await app.waitUntil(() => app.texts().includes("pi 运行时与路径"), { timeout: 4000 });
 
-  // 自动检测完成后展示就绪状态、来源和已发现候选路径
-  await app.waitUntil(() => app.texts().some((t) => t.includes("pi 已就绪")), { timeout: 4000 });
+  // 发现其他安装路径时保留启动校验结果，不锁住当前配置。
+  await app.waitUntil(() => app.texts().includes("扫描中…"));
+  expect(app.texts().some((t) => t.includes("pi 已就绪"))).toBe(true);
+  expect(app.texts()).toContain("检测校验");
+  await app.press("label:检测校验 pi 配置");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("pi 检测通过")));
+  expect(app.texts()).toContain("扫描中…");
+  await app.waitUntil(() => app.texts().includes("pnpm 全局"), { timeout: 4000 });
   expect(app.texts()).toContain("mise (Node 24.13.0)");
-  expect(app.texts()).toContain("pnpm 全局");
   expect(app.texts()).toContain("WSL (Ubuntu-24.04)");
+
+  // 再次打开直接复用候选；显式重新扫描仍然会刷新。
+  await app.press("label:关闭设置");
+  await app.waitUntil(() => !app.shows("label:关闭设置"));
+  await app.keyboard.press("mod+,");
+  await app.waitUntil(() => app.shows("label:扫描 pi 路径"));
+  expect(app.texts()).toContain("pnpm 全局");
+  await app.wait(350);
+  expect(app.texts()).toContain("重新扫描");
+  await app.press("label:扫描 pi 路径");
+  await app.waitUntil(() => app.texts().includes("扫描中…"));
+  await app.waitUntil(() => app.texts().includes("重新扫描"), { timeout: 4000 });
 
   // 切换到「本机路径」并输入不存在的路径 → 点击「检测校验」报告错误
   await app.press("label:pi 运行方式 本机路径");
