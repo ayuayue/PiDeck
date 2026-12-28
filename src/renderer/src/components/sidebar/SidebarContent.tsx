@@ -22,6 +22,7 @@ import { buildSessionContentSearchHits } from "../../utils/sessionContentSearchH
 import { ProjectTree } from "./ProjectTree";
 import { ComputerScopeSlot } from "./ComputerScopeSlot";
 import type { BatchProjectRemovalOutcome } from "./BatchRemoveProjectsDialog";
+import type { ArchivedSessionDeleteTarget } from "../../hooks/sidebar/useSidebarArchiveActions";
 import { Button } from "../ui-shadcn/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
 import { Tabs, TabsList, TabsTrigger } from "../motion/tabs";
@@ -116,6 +117,8 @@ export type SidebarActions = {
 		copyPath: (session: SessionSummary) => Promise<void>;
 		openFile: (session: SessionSummary) => Promise<void>;
 		delete: (projectId: string, session: SessionSummary) => Promise<void>;
+		/** 批量删除：按归属项目删除，成功/失败汇总为单条提示。 */
+		deleteMany: (targets: { projectId: string; session: SessionSummary }[]) => Promise<void>;
 		/** 运行控制（全状态）：启动/停止/重启/重载，语义由 App 侧策略分派 */
 		runControl: (sessionId: string, action: SessionRunAction) => Promise<void>;
 		/**
@@ -125,18 +128,18 @@ export type SidebarActions = {
 		openProxySetting: (sessionId: string) => void;
 		/** 归档会话（可恢复） */
 		archive: (projectId: string, session: SessionSummary) => Promise<void>;
+		/** 批量归档：按归属项目归档，成功/失败汇总为单条提示。 */
+		archiveMany: (targets: { projectId: string; session: SessionSummary }[]) => Promise<void>;
 		/** 恢复归档会话 */
 		unarchive: (session: ArchivedPiSession, projectId?: string) => Promise<void>;
 		/** 列出已归档会话（恢复 UI 用；带原始路径，弹窗按项目归属过滤） */
 		listArchived: () => Promise<ArchivedPiSession[]>;
-		/** 永久删除已归档会话（pi 文件归档；移入回收站并移出索引） */
-		deleteArchived: (archivedPath: string) => Promise<void>;
+		/** 批量永久删除已归档会话（pi + DSH 归档；汇总成单条提示）。 */
+		deleteArchivedMany: (targets: ArchivedSessionDeleteTarget[]) => Promise<void>;
 		/** 恢复 DSH 归档会话（host 目录移回 sessions 树并重建 catalog 记录） */
 		unarchiveDsh: (dshSessionId: string, projectId?: string) => Promise<void>;
 		/** 列出 DSH 归档会话（会话管理弹窗归档视图用；含标题） */
 		listArchivedDsh: () => Promise<ArchivedDshSession[]>;
-		/** 永久删除已归档 DSH 会话（host 目录移入回收站） */
-		deleteArchivedDsh: (dshSessionId: string) => Promise<void>;
 		/** 远端归档行永久删除：请求 main 的一次性确认（只传本机 catalog 会话 id）。 */
 		requestDeleteArchivedRemote: (sessionId: string) => Promise<import("../../../../shared/types").RemoteArchivedSessionDeleteRequestResult>;
 		/** 回答远端永久删除的一次性确认（approve 才真正删远端数据）。 */
@@ -982,20 +985,20 @@ export function SidebarContent(props: SidebarContentProps) {
 					onClose={controller.closeSessionManager}
 					onRename={(session) => actions.sessions.rename(managerProject.id, session)}
 					onExport={(session) => void actions.sessions.export(managerProject.id, session)}
-					onDelete={(sessions) => Promise.all(sessions.map((session) => actions.sessions.delete(managerProject.id, session))).then(controller.closeSessionManager)}
+					onDelete={(sessions) => actions.sessions.deleteMany(sessions.map((session) => ({ projectId: session.projectId ?? managerProject.id, session }))).then(controller.closeSessionManager)}
 					onArchive={async (sessions) => {
 						// 归档成功后弹窗保持打开（用户要继续管理/切到归档视图核对），关闭只由用户触发。
 						// 家族列表跨多个工作区：按会话归属项目归档，dismiss/refresh 才不会落到错误项目，
 						// 否则弹窗留着时子工作区的行会残留。
+						// 多选归档走批量入口：几百条也只弹一条「已归档 N 个会话」，不按条连发 toast。
 						// 失败必须转 toast：弹窗不关闭时，静默失败会让用户以为已经归档而反复点击。
-						await Promise.all(sessions.map((session) => actions.sessions.archive(session.projectId ?? managerProject.id, session))).catch((error: unknown) => showNotice(error instanceof Error ? error.message : String(error), 5000, "error"));
+						await actions.sessions.archiveMany(sessions.map((session) => ({ projectId: session.projectId ?? managerProject.id, session }))).catch((error: unknown) => showNotice(error instanceof Error ? error.message : String(error), 5000, "error"));
 					}}
 					onUnarchive={(archived) => actions.sessions.unarchive(archived, managerProject.id)}
 					listArchived={actions.sessions.listArchived}
-					deleteArchived={(archivedPath) => actions.sessions.deleteArchived(archivedPath)}
+					deleteArchivedMany={(targets) => actions.sessions.deleteArchivedMany(targets)}
 					onUnarchiveDsh={(dshSessionId) => actions.sessions.unarchiveDsh(dshSessionId, managerProject.id)}
 					listArchivedDsh={actions.sessions.listArchivedDsh}
-					deleteArchivedDsh={(dshSessionId) => actions.sessions.deleteArchivedDsh(dshSessionId)}
 					requestDeleteArchivedRemote={(sessionId) => actions.sessions.requestDeleteArchivedRemote(sessionId)}
 					answerDeleteArchivedRemote={(requestId, choice) => actions.sessions.answerDeleteArchivedRemote(requestId, choice)}
 				/>

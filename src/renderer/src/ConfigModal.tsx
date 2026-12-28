@@ -74,6 +74,7 @@ import { emptyDiscoveryData, emptyProjectResourceData, GLOBAL_SKILL_SOURCES, isG
 import { getModelUserAgentOverride } from "./config/providerHeaders";
 import { TOKENDANCE_PROVIDER } from "../../shared/tokendance";
 import { ALL_CONFIG_DIRTY_KEYS, reconcileConfigDirty } from "./config/configDirtyMarks";
+import { createGuardedShowToast } from "./config/configSaveToastGate";
 import { modelThinkingLevelOf } from "../../shared/modelThinkingLevels";
 import type { ModelThinkingLevel } from "../../shared/modelThinkingLevels";
 import type { ProviderModelIdIndex } from "../../shared/types/modelSpecs";
@@ -384,8 +385,8 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 	const bumpResourceGeneration = useCallback(() => {
 		resourceGenerationRef.current += 1;
 	}, []);
-	/** 统一 toast 出口：资源页动作成功提示（提到 hook 之前，供其作为依赖注入）。 */
-	const showToast = (msg: string) => showNotice(msg, 2500);
+	/** 统一 toast 出口：资源页动作成功提示（提到 hook 之前，供其作为依赖注入）。批量保存期间成功提示静默，由批量入口统一汇总。 */
+	const showToast = createGuardedShowToast(showNotice);
 
 	// 扩展页的列表状态与开关/卸载动作（搬迁到 config/configModal/useConfigExtensionsEditing，行为不变）。
 	const {
@@ -812,7 +813,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 	const dshUi = dshUiVisibilityFor(dshRuntimeStatus.state);
 
 	// 保存与关闭编排（顶部统一保存 / 保存全部脏来源 / 关闭确认）：搬迁到 config/configModal/useConfigSaveOrchestration，行为不变。
-	const { handleSecurityDirtyChange, handleMcpDirtyChange, handleResourceMcpDirtyChange, saveByKey, currentTabKey, handleSaveCurrent, handleClose, handleSaveAndClose, handleDiscardAndClose } = useConfigSaveOrchestration({
+	const { handleSecurityDirtyChange, handleMcpDirtyChange, handleResourceMcpDirtyChange, saveByKey, saveDirtyKeys, currentTabKey, handleSaveCurrent, handleClose, handleSaveAndClose, handleDiscardAndClose } = useConfigSaveOrchestration({
 		configTarget,
 		configTargetOption,
 		dshUi,
@@ -892,12 +893,13 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 		setEditPromptContent,
 		rememberTarget: rememberConfigTarget,
 		saveByKey,
+		saveDirtyKeys,
 	});
 	// 打开时的目标选择（默认项目所在主机 / 记住的环境失效则回本机）：搬迁到 config/configModal/useConfigTargetAutoSelect，行为不变。
 	useConfigTargetAutoSelect({ props, open, embedded, resourceOnly, remoteConfigHosts, remoteConfigHostsLoaded, configTarget, commitTargetSwitch, dirtyTabsRef });
 
 	// 嵌入分区句柄与状态上报（搬迁到 config/configModal/useConfigPaneBridge，行为不变）。
-	useConfigPaneBridge({ paneRef: props.paneRef, onPaneStateChange: props.onPaneStateChange, handleSaveCurrent, handleExport, handleImport, saveByKey, dirtyTabs, dirtyTabsRef, saving, hasDirty, configTarget, configUnsavedSummary, providerPageSavePendingRef, addingProvider, editingProvider });
+	useConfigPaneBridge({ paneRef: props.paneRef, onPaneStateChange: props.onPaneStateChange, handleSaveCurrent, handleExport, handleImport, saveByKey, saveDirtyKeys, dirtyTabs, dirtyTabsRef, saving, hasDirty, configTarget, configUnsavedSummary, providerPageSavePendingRef, addingProvider, editingProvider });
 
 	// 导航 = 该环境的能力表（configTabsForTarget）：不在表里的页不出现在导航里，
 	// 也就不会出现「点进去显示不支持」的死页。能力边界由状态条一句话说明。

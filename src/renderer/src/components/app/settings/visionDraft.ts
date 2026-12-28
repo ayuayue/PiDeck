@@ -11,6 +11,7 @@ import { visionModelMissing } from "../../../utils/visionModelMissing";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
 import { showNotice } from "../../../utils/notice";
+import { isConfigSaveToastSuppressed } from "../../../config/configSaveToastGate";
 
 /** 与扩展 DEFAULT_PROMPT 保持一致（恢复默认按钮用）。 */
 export const DEFAULT_PROMPT = "请详细描述这张图片的内容。如果图片中有文字（代码、报错、UI 文案、文档等），请完整准确地转录所有可见文字；如果是图表，请说明类型、坐标轴含义和关键数值；如果涉及界面，请描述布局与元素。输出使用中文。";
@@ -83,7 +84,7 @@ export function useVisionBridgeDraft() {
 			const result = await desktopApi.config.visionSaveConfig(draft);
 			if (result.ok) {
 				setDirty(false);
-				showNotice(t("settings.vision.saved"), 3000);
+				if (!isConfigSaveToastSuppressed()) showNotice(t("settings.vision.saved"), 3000);
 				return true;
 			}
 			setNotice(`${t("settings.vision.saveFailed")}：${result.error ?? ""}`);

@@ -1,6 +1,5 @@
 import { useEffect, useImperativeHandle, type MutableRefObject, type Ref } from "react";
 import type { PiConfigTarget } from "../../../../shared/piConfig";
-import { orderDirtyKeysForSave } from "../configDirtyMarks";
 import type { ConfigUnsavedItem, ConfigUnsavedSummary } from "../configUnsavedChangesSummary";
 
 /**
@@ -34,7 +33,9 @@ type ConfigPaneBridgeDeps = {
 	handleSaveCurrent: () => Promise<void>;
 	handleExport: () => void;
 	handleImport: () => void;
-	saveByKey: (tabKey: string) => Promise<boolean>;
+	saveByKey: (tabKey: string, options?: { silentToast?: boolean }) => Promise<boolean>;
+	/** 批量保存多个脏来源：各页成功 toast 静默，最后统一弹一条汇总。 */
+	saveDirtyKeys: (roots: Iterable<string>, isStillDirty: (key: string) => boolean) => Promise<boolean>;
 	dirtyTabs: Set<string>;
 	dirtyTabsRef: MutableRefObject<Set<string>>;
 	saving: boolean;
@@ -51,7 +52,7 @@ type ConfigPaneBridgeDeps = {
  * 独立弹窗下 paneRef/onPaneStateChange 都是 undefined，这两段等价于空操作。
  */
 export function useConfigPaneBridge(deps: ConfigPaneBridgeDeps) {
-	const { paneRef, onPaneStateChange, handleSaveCurrent, handleExport, handleImport, saveByKey, dirtyTabs, dirtyTabsRef, saving, hasDirty, configTarget, configUnsavedSummary, providerPageSavePendingRef, addingProvider, editingProvider } = deps;
+	const { paneRef, onPaneStateChange, handleSaveCurrent, handleExport, handleImport, saveByKey, saveDirtyKeys, dirtyTabs, dirtyTabsRef, saving, hasDirty, configTarget, configUnsavedSummary, providerPageSavePendingRef, addingProvider, editingProvider } = deps;
 
 	// ── 嵌入模式句柄与状态上报（ConfigPane） ──
 	// 外壳标题栏的保存/导出/导入/关闭按钮直接委托给这里的同一个 handler；
@@ -69,15 +70,10 @@ export function useConfigPaneBridge(deps: ConfigPaneBridgeDeps) {
 				for (const key of dirtyTabs) {
 					roots.add(key.startsWith("dsh:") ? "dsh" : key);
 				}
-				for (const key of orderDirtyKeysForSave(roots)) {
-					if (![...dirtyTabsRef.current].some((dirty) => dirty === key || dirty.startsWith(`${key}:`))) continue;
-					const ok = await saveByKey(key);
-					if (!ok) return false;
-				}
-				return true;
+				return saveDirtyKeys(roots, (key) => [...dirtyTabsRef.current].some((dirty) => dirty === key || dirty.startsWith(`${key}:`)));
 			},
 		}),
-		[handleSaveCurrent, handleExport, handleImport, saveByKey, dirtyTabs],
+		[handleSaveCurrent, handleExport, handleImport, saveDirtyKeys, dirtyTabs],
 	);
 	// 标题栏保存触发页内提交后，下一轮 state 更新会重新进入 models 保存路径；
 	// 这样用户一次点击即可完成「页内草稿 → models.json」两步提交。

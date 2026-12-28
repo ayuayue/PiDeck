@@ -84,19 +84,16 @@ export function ExtensionsTab(props: {
 	const [removingBuiltIn, setRemovingBuiltIn] = useState<string | null>(null);
 	// 开关的乐观覆盖：点击立刻翻转显示，写盘 + 刷新结束后清掉（时间线不再等全量刷新）。
 	const { begin, end, settle, shown, isPending } = useResourceTogglePending();
-	// 首次加载或列表刷新时展示扩展冲突通知
+	// 首次加载或列表刷新时展示扩展冲突通知：多条冲突合并成一条，避免刷新一次刷一排 toast。
 	useEffect(() => {
-		if (!props.data.conflicts || props.data.conflicts.length === 0) return;
-		for (const c of props.data.conflicts) {
-			showNotice(
-				t("config.extensionConflict", {
-					builtIn: extensionShortName(c.builtIn),
-					thirdParty: extensionShortName(c.thirdParty),
-				}),
-				8000,
-				"warning",
-			);
-		}
+		const conflicts = props.data.conflicts;
+		if (!conflicts || conflicts.length === 0) return;
+		const first = conflicts[0];
+		const params = {
+			builtIn: extensionShortName(first.builtIn),
+			thirdParty: extensionShortName(first.thirdParty),
+		};
+		showNotice(conflicts.length === 1 ? t("config.extensionConflict", params) : t("config.extensionConflictMany", { ...params, count: conflicts.length }), 8000, "warning");
 	}, [props.data.conflicts]);
 
 	const handleRemoveBuiltIn = async (extension: PiExtensionSummary) => {

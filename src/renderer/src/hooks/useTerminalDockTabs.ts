@@ -268,10 +268,14 @@ export function useTerminalDockTabs(options: TerminalDockTabsOptions) {
 		const results = await Promise.allSettled(captured.map((tab) => scope.terminal.close(tab.id)));
 		if (!scope.active) return;
 		const closed: string[] = [];
+		const failures: string[] = [];
 		for (const [index, result] of results.entries()) {
 			if (result.status === "fulfilled") closed.push(captured[index].id);
-			else reportFailure("terminal.closeFailed", result.reason);
+			else failures.push(result.reason instanceof Error ? result.reason.message : String(result.reason));
 		}
+		// 批量关闭失败汇总成一条：N 个标签失败不能连弹 N 条 toast。
+		if (failures.length === 1) reportFailure("terminal.closeFailed", failures[0]);
+		else if (failures.length > 1) showNotice(t("terminal.closeManyFailed", { count: failures.length, reason: failures[0] }), 4000, "error");
 		removeClosedTabs(scope, closed);
 	}
 

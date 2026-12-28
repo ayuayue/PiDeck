@@ -39,7 +39,7 @@ test("session manager archive keeps the dialog open and archives under the ownin
 	const onArchive = manager.slice(archiveStart, archiveEnd);
 
 	assert.doesNotMatch(onArchive, /closeSessionManager/, "归档成功后不得关闭会话管理弹窗");
-	assert.match(onArchive, /actions\.sessions\.archive\(/, "归档仍走 sidebar archive action");
+	assert.match(onArchive, /actions\.sessions\.archiveMany\(/, "批量归档必须走汇总 toast 的批量 action");
 	// worktree 家族会把子工作区的会话一起列出来：必须按会话归属项目归档并刷新，
 	// 否则弹窗保持打开时子工作区那几行会残留（刷新的是错误项目）。
 	assert.match(onArchive, /session\.projectId \?\? managerProject\.id/, "多工作区会话要按归属项目归档/刷新");
@@ -68,13 +68,25 @@ test("session manager archive clears the finished selection without closing", ()
 });
 
 test("archive failures toast instead of leaking a rejected promise", () => {
-	const archive = functionBlock(archiveHook, "async function archiveSidebarSession\\(", "async function unarchiveSidebarSession\\(");
-	assert.match(archive, /try \{[\s\S]*?await api\.sessions\.archiveRecord\(session\.id\)[\s\S]*?\} catch \(error\) \{/, "主进程拒绝（运行中会话）必须被捕获");
-	assert.match(archive, /showToast\(sessionActionErrorMessage\(error, t\("app\.sessionArchiveFailed"\)\), 5000, "error"\)/, "失败要落成带原因的 toast");
+	const batch = functionBlock(archiveHook, "async function runSessionBatch(?:<[^>]*>)?\\(", "async function deleteSidebarSessions\\(");
+	assert.match(batch, /try \{[\s\S]*?await run\(target\.session\)[\s\S]*?\} catch \(error\) \{/, "主进程拒绝（运行中会话）必须被捕获");
+	assert.match(batch, /reason: sessionActionErrorMessage\(error, failureFallback\)/, "失败原因要落成错误 toast");
+	assert.match(batch, /showToast\(failures\[0\], 5000, "error"\)/, "单条失败仍显示具体原因");
+	assert.match(batch, /t\(manyKey, \{ count: failures\.length, reason: failures\[0\] \}\)/, "多条失败汇总为一条错误提示");
+	const archive = functionBlock(archiveHook, "async function archiveSidebarSessions\\(", "async function archiveSidebarSession\\(");
+	assert.match(archive, /runSessionBatch\(targets, \(session\) => api\.sessions\.archiveRecord\(session\.id\), t\("app\.sessionArchiveFailed"\)\)/);
+	assert.match(archive, /showBatchFailures\(failures, "app\.sessionArchiveFailedMany"\)/, "多条失败汇总为一条错误提示");
 	assert.match(archiveHook, /function sessionActionErrorMessage\(error: unknown, fallback: string\): string/, "失败原因要剥离 Electron invoke 包装前缀");
-	assert.match(archive, /return;/);
 	assert.match(zh, /"app\.sessionArchiveFailed":\s*"归档会话失败"/);
 	assert.match(en, /"app\.sessionArchiveFailed":\s*"Failed to archive session"/);
+	assert.match(zh, /"app\.sessionArchivedMany":\s*"已归档 \{count\} 个会话/);
+	assert.match(en, /"app\.sessionArchivedMany":\s*"Archived \{count\} sessions/);
+	assert.match(zh, /"app\.sessionArchiveFailedMany":\s*"有 \{count\} 个会话归档失败/);
+	assert.match(en, /"app\.sessionArchiveFailedMany":\s*"\{count\} sessions failed to archive/);
+	assert.match(zh, /"app\.sessionDeletedMany":\s*"已删除 \{count\} 个会话/);
+	assert.match(en, /"app\.sessionDeletedMany":\s*"Deleted \{count\} sessions/);
+	assert.match(zh, /"app\.sessionDeletedFromArchiveMany":\s*"已从归档删除 \{count\} 个会话/);
+	assert.match(en, /"app\.sessionDeletedFromArchiveMany":\s*"Deleted \{count\} sessions from archive/);
 });
 
 test("archived list load failure shows an error row with retry instead of an empty list", () => {

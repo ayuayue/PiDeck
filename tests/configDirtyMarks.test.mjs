@@ -145,9 +145,14 @@ test("模型页保存顺带落盘 settings 草稿，且不整页重载（避免�
 	// 「只写不重载」路径必须自己同步基准快照，否则脏检测会把刚清掉的黄点标回来。
 	// 快照取的是清理后的对象（落盘前会按模型列表清孤儿档位键）。
 	assert.match(modal, /baselineSettingsRef\.current = deepClone\(pruned\)/);
-	// 两条「保存全部」路径都要用排好序的键列表（settings 最后）。
-	const orderedUses = modal.match(/for \(const key of orderDirtyKeysForSave\(roots\)\)/g) ?? [];
-	assert.equal(orderedUses.length, 3, "saveAllDirty、保存并关闭、切换环境前的保存都必须按 orderDirtyKeysForSave 顺序保存");
+	// 三条「保存全部」路径（saveAllDirty、保存并关闭、切换环境前的保存）收敛到
+	// useConfigSaveOrchestration.saveDirtyKeys，内部按 orderDirtyKeysForSave 顺序逐个保存。
+	const orderedUses = modal.match(/const keys = orderDirtyKeysForSave\(roots\)\.filter\(isStillDirty\);/g) ?? [];
+	assert.equal(orderedUses.length, 1, "saveDirtyKeys 内部按 orderDirtyKeysForSave 顺序保存");
+	const saveAllDirty = modal.match(/saveAllDirty:[\s\S]{0,400}?saveDirtyKeys\(/g) ?? [];
+	assert.ok(saveAllDirty.length >= 1, "saveAllDirty 必须走 saveDirtyKeys");
+	assert.match(modal, /const ok = await saveDirtyKeys\(roots, \(key\) => \[\.\.\.dirtyTabsRef\.current\]/);
+	assert.match(modal, /const ok = await saveDirtyKeys\(roots, \(key\) => draftsLostBySwitch\(next\)/);
 });
 
 test("models 页加载 settings 失败时不渲染编辑入口（settingsLoaded 门控）", () => {

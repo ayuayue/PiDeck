@@ -53,6 +53,7 @@ import { buildSettingsSearchEntries } from "./settings/settingsSearchEntries";
 import type { SettingsSearchEntry } from "./settings/settingsSearch";
 import { isSettingsTabHidden, resolveInitialSettingsTab, resolveVisibleSettingsTabs } from "./settings/settingsTabVisibility";
 import { showNotice } from "../../utils/notice";
+import { withConfigSaveToastsSuppressed } from "../../config/configSaveToastGate";
 import { useGitModels } from "./settings/gitModels.ts";
 import { pickGitCommitModel, toggleFavoriteModel } from "./settings/settingsModelActions.ts";
 import { formatSettingsUnsavedMessage, summarizeSettingsUnsavedChanges } from "./settings/unsavedChangesSummary.ts";
@@ -464,24 +465,35 @@ function SettingsModalContent(props: SettingsModalProps) {
 			// 推进 ref 基准后显式使脏字段缓存失效，避免保存后关闭误报未保存。
 			setBaselineToken((v) => v + 1);
 		}
-		if (visionDraft.dirty) {
-			// 视觉桥保存失败（如 API Key 缺失/接口不可达）时保留脏标记，头部按钮可重试
-			const visionOk = await visionDraft.save();
-			ok = ok && visionOk;
-		}
-		if (imageGenDirty) {
-			const imageGenOk = (await imageGenRef.current?.save()) ?? false;
-			ok = ok && imageGenOk;
-		}
-		if (videoGenDirty) {
-			// 校验失败（必填缺失）时子组件返回 false，保留脏标记供用户修正后重试
-			const videoGenOk = (await videoGenRef.current?.save()) ?? false;
-			ok = ok && videoGenOk;
-		}
-		if (acpDirty) {
-			const acpOk = (await acpToolsRef.current?.save()) ?? false;
-			ok = ok && acpOk;
-		}
+		const independentSources = [visionDraft.dirty, imageGenDirty, videoGenDirty, acpDirty].filter(Boolean).length;
+		const settingsSources = dirtyFields.size > 0 ? 1 : 0;
+		// 一次点保存同时保存多个来源（全局设置 + 多个独立草稿）时，各子页成功 toast 合并成
+		// 一条；只有单一来源时保留它原本的具体成功提示（如生图/生视频的专属文案）。
+		const coalesceToasts = settingsSources + independentSources > 1;
+		const saveIndependent = async () => {
+			let allOk = true;
+			if (visionDraft.dirty) {
+				// 视觉桥保存失败（如 API Key 缺失/接口不可达）时保留脏标记，头部按钮可重试
+				const visionOk = await visionDraft.save();
+				allOk = allOk && visionOk;
+			}
+			if (imageGenDirty) {
+				const imageGenOk = (await imageGenRef.current?.save()) ?? false;
+				allOk = allOk && imageGenOk;
+			}
+			if (videoGenDirty) {
+				// 校验失败（必填缺失）时子组件返回 false，保留脏标记供用户修正后重试
+				const videoGenOk = (await videoGenRef.current?.save()) ?? false;
+				allOk = allOk && videoGenOk;
+			}
+			if (acpDirty) {
+				const acpOk = (await acpToolsRef.current?.save()) ?? false;
+				allOk = allOk && acpOk;
+			}
+			return allOk;
+		};
+		const independentOk = coalesceToasts ? await withConfigSaveToastsSuppressed(saveIndependent) : await saveIndependent();
+		ok = ok && independentOk;
 		return ok;
 	};
 

@@ -3,7 +3,6 @@ import { useCallback } from "react";
 import type { PiConfigTarget } from "../../../../shared/piConfig";
 import type { PiPromptTemplateSummary, PiSkillSummary } from "../../../../shared/types";
 import { deepClone } from "../../utils/deepEqual";
-import { orderDirtyKeysForSave } from "../configDirtyMarks";
 import { resolveConfigTabForTarget, resourcePagesSupported, securityPageSupported } from "../configEnvironmentModel";
 import type { AuthFile, ConfigTab, ModelsFile, SettingsFile } from "../configTypes";
 import { samePiConfigTarget } from "../piConfigTargetModel";
@@ -50,7 +49,9 @@ type ConfigEnvSwitchDeps = {
 	/** 记住选择的环境（宿主的 localStorage 辅助）。 */
 	rememberTarget: (target: PiConfigTarget) => void;
 	/** 顶部统一保存分发（环境切换前逐个落盘走同一条口径）。 */
-	saveByKey: (tabKey: string) => Promise<boolean>;
+	saveByKey: (tabKey: string, options?: { silentToast?: boolean }) => Promise<boolean>;
+	/** 批量保存多个脏来源：各页成功 toast 静默，最后统一弹一条汇总。 */
+	saveDirtyKeys: (roots: Iterable<string>, isStillDirty: (key: string) => boolean) => Promise<boolean>;
 };
 
 /**
@@ -92,6 +93,7 @@ export function useConfigEnvSwitch(deps: ConfigEnvSwitchDeps) {
 		setEditPromptContent,
 		rememberTarget,
 		saveByKey,
+		saveDirtyKeys,
 	} = deps;
 
 	/** 环境切换的落点：当前配置页在新环境里不存在时落到该环境第一页；资源/安全页在 ssh 下消失时回到配置组。 */
@@ -209,11 +211,8 @@ export function useConfigEnvSwitch(deps: ConfigEnvSwitchDeps) {
 			if (key === "extensions") continue;
 			roots.add(key === "mcp" ? "config:mcp" : key);
 		}
-		for (const key of orderDirtyKeysForSave(roots)) {
-			if (!draftsLostBySwitch(next).some((dirty) => dirty === key || (key === "config:mcp" && dirty === "mcp"))) continue;
-			const ok = await saveByKey(key);
-			if (!ok) return;
-		}
+		const ok = await saveDirtyKeys(roots, (key) => draftsLostBySwitch(next).some((dirty) => dirty === key || (key === "config:mcp" && dirty === "mcp")));
+		if (!ok) return;
 		commitTargetSwitch(next);
 		setPendingEnvSwitch(null);
 	};

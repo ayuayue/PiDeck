@@ -1,4 +1,4 @@
-import { ARCHIVED_SESSION_TOAST_MS, archivedSessionToastMessage } from "../useSessionActions";
+import { ARCHIVED_SESSION_TOAST_MS, archivedSessionsToastMessage } from "../useSessionActions";
 import { isSameSessionPath } from "../../agentListDisplay";
 import { desktopApi as api } from "../../desktopApi";
 import { t } from "../../i18n";
@@ -11,6 +11,14 @@ export interface ArchiveConfirmOverlay {
 	showConfirm: (options: { title: string; message: string; danger?: boolean; confirmLabel?: string; onConfirm: () => void }) => void;
 	clearConfirm: () => void;
 }
+
+export interface SessionBatchTarget {
+	projectId: string;
+	session: SessionSummary;
+}
+
+/** 已归档会话行的永久删除目标：pi 按归档路径，DSH 按 host 会话 id。 */
+export type ArchivedSessionDeleteTarget = { kind: "pi"; archivedPath: string } | { kind: "dsh"; dshSessionId: string };
 
 export interface SidebarArchiveActionsDeps {
 	activeProjectId: string | undefined;
@@ -39,35 +47,76 @@ export function useSidebarArchiveActions({ activeProjectId, showToast, overlays,
 		return reason || fallback;
 	}
 
-	async function deleteSidebarSession(projectId: string, session: SessionSummary) {
-		try {
-			await api.sessions.deleteRecord(session.id);
-		} catch (error) {
-			// 主进程可能拦截删除（会话正在使用中/删除失败），拒绝必须落成友好 toast，
-			// 否则会成为未处理 rejection（全局"未处理异常"弹窗，2026-08 用户反馈）。
-			showToast(sessionActionErrorMessage(error, t("app.sessionDeleteFailed")), 5000, "error");
-			return;
+	/**
+	 * 批量会话动作的共用骨架：逐条 IPC 并行，成功项立即摘除会话树，
+	 * 失败原因逐条收集（不中断其他条目）。成功/失败提示与刷新由调用方汇总。
+	 */
+	async function runSessionBatch<T extends SessionBatchTarget>(targets: readonly T[], run: (session: SessionSummary) => Promise<unknown>, failureFallback: string): Promise<{ succeeded: T[]; failures: string[] }> {
+		const results = await Promise.all(
+			targets.map(async (target) => {
+				try {
+					await run(target.session);
+					dismissSessionTree(target.session, target.projectId);
+					return { ok: true as const, target };
+				} catch (error) {
+					// 运行中的会话会被主进程拒绝（先停止才能归档/删除）；会话管理弹窗不关闭，
+					// 这个 rejection 若继续上抛会变成全局「未处理异常」并弹出无关弹窗，统一转 toast。
+					return { ok: false as const, reason: sessionActionErrorMessage(error, failureFallback) };
+				}
+			}),
+		);
+		const succeeded: T[] = [];
+		const failures: string[] = [];
+		for (const result of results) {
+			if (result.ok) succeeded.push(result.target);
+			else failures.push(result.reason);
 		}
-		// 先关 Tab 再清状态，并带走 sibling-dir / parentSessionPath 子会话，避免空态 Composer 残留。
-		dismissSessionTree(session, projectId);
-		showToast(t("app.sessionDeleted"), 2200);
-		// 已按删除结果摘除子树；对账不能重新插入项目级 loading 行，挤动其它会话。
-		await refreshProjectSessions(projectId, true);
+		return { succeeded, failures };
 	}
 
-	/** 归档会话：从列表移除但不销毁文件；toast 按后端告知恢复入口（pi 走会话管理，DSH 走配置页归档区） */
+	/** 批量失败提示：单条保留具体原因，多条合并成一条带计数的摘要。 */
+	function showBatchFailures(failures: readonly string[], manyKey: "app.sessionArchiveFailedMany" | "app.sessionDeleteFailedMany" | "app.sessionArchiveDeleteFailedMany") {
+		if (failures.length === 1) showToast(failures[0], 5000, "error");
+		else if (failures.length > 1) showToast(t(manyKey, { count: failures.length, reason: failures[0] }), 5000, "error");
+	}
+
+	/** 成功后按项目去重刷新：N 条会话只触发每个项目一次目录对账。 */
+	async function refreshBatchProjects(targets: readonly SessionBatchTarget[], silent?: boolean) {
+		const projectIds = [...new Set(targets.map((target) => target.projectId))];
+		if (projectIds.length > 0) await Promise.all(projectIds.map((projectId) => refreshProjectSessions(projectId, silent)));
+	}
+
+	/** 批量删除会话：成功/失败各自汇总成一条 toast，并按项目只刷新一次。 */
+	async function deleteSidebarSessions(targets: readonly SessionBatchTarget[]) {
+		if (targets.length === 0) return;
+		const { succeeded, failures } = await runSessionBatch(targets, (session) => api.sessions.deleteRecord(session.id), t("app.sessionDeleteFailed"));
+		if (succeeded.length === 1) showToast(t("app.sessionDeleted"), 2200);
+		else if (succeeded.length > 1) showToast(t("app.sessionDeletedMany", { count: succeeded.length }), 2200);
+		showBatchFailures(failures, "app.sessionDeleteFailedMany");
+		// 已按删除结果摘除子树；对账不能重新插入项目级 loading 行，挤动其它会话。
+		await refreshBatchProjects(succeeded, true);
+	}
+
+	/** 删除单条会话：走同一批量链路，toast 与刷新语义保持不变。 */
+	async function deleteSidebarSession(projectId: string, session: SessionSummary) {
+		await deleteSidebarSessions([{ projectId, session }]);
+	}
+
+	/**
+	 * 批量归档：逐条 IPC 并行，但成功/失败都各自汇总成一条 toast，并按项目只刷新一次。
+	 * 会话管理里全选归档几百条时，不能按条连发几百个 toast。
+	 */
+	async function archiveSidebarSessions(targets: readonly SessionBatchTarget[]) {
+		if (targets.length === 0) return;
+		const { succeeded, failures } = await runSessionBatch(targets, (session) => api.sessions.archiveRecord(session.id), t("app.sessionArchiveFailed"));
+		if (succeeded.length > 0) showToast(archivedSessionsToastMessage(succeeded.map((item) => item.session)), ARCHIVED_SESSION_TOAST_MS);
+		showBatchFailures(failures, "app.sessionArchiveFailedMany");
+		await refreshBatchProjects(succeeded);
+	}
+
+	/** 归档单条会话：走同一批量链路，toast 与刷新语义保持不变。 */
 	async function archiveSidebarSession(projectId: string, session: SessionSummary) {
-		try {
-			await api.sessions.archiveRecord(session.id);
-		} catch (error) {
-			// 运行中的会话会被主进程拒绝（先停止才能归档）；会话管理弹窗改成归档后不关闭，
-			// 这个 rejection 若继续上抛会变成全局「未处理异常」并弹出无关弹窗，统一转 toast。
-			showToast(sessionActionErrorMessage(error, t("app.sessionArchiveFailed")), 5000, "error");
-			return;
-		}
-		dismissSessionTree(session, projectId);
-		showToast(archivedSessionToastMessage(session), ARCHIVED_SESSION_TOAST_MS);
-		await refreshProjectSessions(projectId);
+		await archiveSidebarSessions([{ projectId, session }]);
 	}
 
 	/** 恢复归档会话：本机按归档路径移回，远端按 catalog id 派发（身份绝不相互回退） */
@@ -93,26 +142,39 @@ export function useSidebarArchiveActions({ activeProjectId, showToast, overlays,
 		return api.sessions.listArchived();
 	}
 
-	/** 永久删除已归档会话（pi 文件归档：文件移入回收站并移出索引） */
-	async function deleteArchivedSidebarSession(archivedPath: string) {
-		await api.sessions.deleteArchivedRecord(archivedPath);
-		showToast(t("app.sessionDeletedFromArchive"), 2200);
-		// 归档删除不影响常规目录；刷新当前项目只是让 catalog 快照与磁盘一致。
-		const projectId = activeProjectId;
-		if (projectId) await refreshProjectSessions(projectId);
-	}
-
 	/** 列出 DSH 归档会话（会话管理弹窗归档视图用；与 pi 归档合并展示） */
 	function listArchivedDshSidebarSessions() {
 		return api.sessions.listArchivedDshSessions();
 	}
 
-	/** 永久删除已归档 DSH 会话（host 目录移入回收站） */
-	async function deleteArchivedDshSidebarSession(dshSessionId: string) {
-		await api.sessions.deleteArchivedDshSession(dshSessionId);
-		showToast(t("app.sessionDeletedFromArchive"), 2200);
+	/**
+	 * 批量永久删除已归档会话（pi 文件归档移入回收站 + DSH host 目录移入回收站）。
+	 * 汇总成一条成功提示/失败提示，归档视图刷新只做一次。
+	 */
+	async function deleteArchivedSidebarSessions(targets: readonly ArchivedSessionDeleteTarget[]) {
+		if (targets.length === 0) return;
+		const results = await Promise.all(
+			targets.map(async (target) => {
+				try {
+					if (target.kind === "pi") await api.sessions.deleteArchivedRecord(target.archivedPath);
+					else await api.sessions.deleteArchivedDshSession(target.dshSessionId);
+					return { ok: true as const };
+				} catch (error) {
+					return { ok: false as const, reason: sessionActionErrorMessage(error, t("app.sessionArchiveDeleteFailed")) };
+				}
+			}),
+		);
+		const removed = results.filter((result) => result.ok).length;
+		const failures: string[] = [];
+		for (const result of results) {
+			if (!result.ok) failures.push(result.reason);
+		}
+		if (removed === 1) showToast(t("app.sessionDeletedFromArchive"), 2200);
+		else if (removed > 1) showToast(t("app.sessionDeletedFromArchiveMany", { count: removed }), 2200);
+		showBatchFailures(failures, "app.sessionArchiveDeleteFailedMany");
+		// 归档删除不影响常规目录；刷新当前项目只是让 catalog 快照与磁盘一致。
 		const projectId = activeProjectId;
-		if (projectId) await refreshProjectSessions(projectId);
+		if (removed > 0 && projectId) await refreshProjectSessions(projectId);
 	}
 
 	function requestDeleteSidebarSession(projectId: string, session: SessionSummary) {
@@ -138,13 +200,14 @@ export function useSidebarArchiveActions({ activeProjectId, showToast, overlays,
 
 	return {
 		deleteSidebarSession,
+		deleteSidebarSessions,
 		archiveSidebarSession,
+		archiveSidebarSessions,
 		unarchiveSidebarSession,
 		unarchiveDshSidebarSession,
 		listArchivedSidebarSessions,
-		deleteArchivedSidebarSession,
 		listArchivedDshSidebarSessions,
-		deleteArchivedDshSidebarSession,
+		deleteArchivedSidebarSessions,
 		requestDeleteSidebarSession,
 	};
 }

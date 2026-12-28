@@ -83,6 +83,7 @@ import { shouldShowWorktreeMenuEntry } from "../../utils/worktreeEntryGate";
 import { useRemoteArchivedSessionDelete } from "../../hooks/useRemoteArchivedSessionDelete";
 import { DiscoveredAcpCount } from "./DiscoveredAcpCount";
 import { ProjectImportMenu } from "./ProjectImportMenu";
+import type { ArchivedSessionDeleteTarget } from "../../hooks/sidebar/useSidebarArchiveActions";
 /**
  * 工作区标签（会话管理弹窗内复用）：worktree 家族聚合后，非主工作区会话
  * 用它标注所属工作区目录名，让用户在列表里一眼区分。
@@ -112,14 +113,12 @@ export function SessionManagerModal(props: {
 	onUnarchive: (session: ArchivedPiSession) => Promise<void>;
 	/** 列出已归档会话（含归档前原始路径，供按家族归属过滤） */
 	listArchived: () => Promise<ArchivedPiSession[]>;
-	/** 永久删除已归档会话（pi 文件归档：移入回收站并移出索引） */
-	deleteArchived: (archivedPath: string) => Promise<void>;
+	/** 批量永久删除已归档会话（pi + DSH 归档；汇总成单条提示）。 */
+	deleteArchivedMany: (targets: ArchivedSessionDeleteTarget[]) => Promise<void>;
 	/** 列出 DSH 归档会话（归档视图用；host 目录已移入 .pideck-archive，含标题） */
 	listArchivedDsh: () => Promise<ArchivedDshSession[]>;
 	/** 恢复 DSH 归档会话（主进程移回 sessions 树并重建 catalog 记录） */
 	onUnarchiveDsh: (dshSessionId: string) => Promise<void>;
-	/** 永久删除已归档 DSH 会话（host 目录移入回收站） */
-	deleteArchivedDsh: (dshSessionId: string) => Promise<void>;
 	/**
 	 * 远端归档行「永久删除」第一步：只传本机 catalog 会话 id（远端路径永不过 IPC）。
 	 * main 校验运行态/归档索引后返回一次性确认 requestId；此调用本身不删任何远端数据。
@@ -610,8 +609,11 @@ export function SessionManagerModal(props: {
 								const pending = pendingDeleteArchived;
 								setPendingDeleteArchived(null);
 								if (!pending || pending.length === 0) return;
-								const deleting = Promise.all(pending.filter(canDeleteManagerArchivedRow).map((row) => (row.kind === "pi" ? props.deleteArchived(row.item.summary.filePath) : props.deleteArchivedDsh(row.item.dshSessionId))));
-								void deleting.then(loadArchivedRows).catch(() => loadArchivedRows());
+								const targets: ArchivedSessionDeleteTarget[] = pending.filter(canDeleteManagerArchivedRow).map((row) => (row.kind === "pi" ? { kind: "pi", archivedPath: row.item.summary.filePath } : { kind: "dsh", dshSessionId: row.item.dshSessionId }));
+								void props
+									.deleteArchivedMany(targets)
+									.then(loadArchivedRows)
+									.catch(() => loadArchivedRows());
 							}}
 						>
 							{t("common.delete")}

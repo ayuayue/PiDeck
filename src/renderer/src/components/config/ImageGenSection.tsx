@@ -21,6 +21,7 @@ import { SecretValueInput, secretHint } from "../app/settings/SecretValueInput";
 import { t } from "../../i18n";
 import { desktopApi } from "../../desktopApi";
 import { showNotice } from "../../utils/notice";
+import { isConfigSaveToastSuppressed } from "../../config/configSaveToastGate";
 import { FetchedModelCombobox } from "../../config/FetchedModelCombobox";
 import type { FetchedModel } from "../../../../shared/types/fetchedModel";
 
@@ -158,7 +159,7 @@ export const ImageGenSection = forwardRef<ImageGenSectionHandle, ImageGenSection
 			rememberSavedKeys(result.config);
 			setDirty(false);
 			setImageGenConfig(result.config);
-			showNotice(t("config.imagegen.saved"), 2500);
+			if (!isConfigSaveToastSuppressed()) showNotice(t("config.imagegen.saved"), 2500);
 			return true;
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));

@@ -7,6 +7,7 @@ import type { DshConfigTabHandle } from "../DshConfigTab";
 import type { McpTabHandle } from "../McpTab";
 import { t } from "../../i18n";
 import { orderDirtyKeysForSave } from "../configDirtyMarks";
+import { withConfigSaveToastsSuppressed } from "../configSaveToastGate";
 import { sectionTabValue, type ConfigSection } from "./configModalStorage";
 
 type ConfigSaveOrchestrationDeps = {
@@ -114,8 +115,14 @@ export function useConfigSaveOrchestration(deps: ConfigSaveOrchestrationDeps) {
 		[markDirty, clearDirty],
 	);
 
-	/** 按 tab 编码分发到对应保存 handler；返回是否保存成功（false = 保存失败，由错误提示区展示原因）。 */
-	const saveByKey = async (tabKey: string): Promise<boolean> => {
+	/**
+	 * 按 tab 编码分发到对应保存 handler；返回是否保存成功（false = 保存失败，由错误提示区展示原因）。
+	 * silentToast 供「一次保存多个 tab」的批量入口使用：各页自己的成功 toast 被抑制，
+	 * 由批量入口最后统一弹一条汇总，避免一次保存连弹 N 条。
+	 */
+	const saveByKey = async (tabKey: string, options?: { silentToast?: boolean }): Promise<boolean> => {
+		const silentToast = options?.silentToast === true;
+		const toast = silentToast ? () => undefined : showToast;
 		switch (tabKey) {
 			case "dsh": {
 				// runtime 不可用时整页是安装引导，没有任何可保存草稿：直接视为保存通过，
@@ -161,7 +168,7 @@ export function useConfigSaveOrchestration(deps: ConfigSaveOrchestrationDeps) {
 				if (ok) {
 					clearDirty("config:mcp");
 					onSaved();
-					showToast(t("config.saved"));
+					toast(t("config.saved"));
 				}
 				return ok;
 			}
@@ -170,7 +177,7 @@ export function useConfigSaveOrchestration(deps: ConfigSaveOrchestrationDeps) {
 				if (ok) {
 					clearDirty("mcp");
 					onSaved();
-					showToast(t("config.saved"));
+					toast(t("config.saved"));
 				}
 				return ok;
 			}
@@ -213,6 +220,29 @@ export function useConfigSaveOrchestration(deps: ConfigSaveOrchestrationDeps) {
 	};
 
 	/**
+	 * 批量保存多个脏来源（保存并关闭 / 嵌入分区 saveAllDirty 共用）：
+	 * 按 orderDirtyKeysForSave 顺序逐个保存，各页成功 toast 静默，全部成功后只弹一条汇总；
+	 * 任一失败即返回 false 留给用户重试（错误已展示在内容区）。
+	 */
+	const saveDirtyKeys = async (roots: Iterable<string>, isStillDirty: (key: string) => boolean): Promise<boolean> => {
+		const keys = orderDirtyKeysForSave(roots).filter(isStillDirty);
+		if (keys.length === 0) return true;
+		// 只有一项脏来源时不需要聚合：保留该页原本的具体成功提示（如模型校验结果、独立配置文案）。
+		if (keys.length === 1) return saveByKey(keys[0]);
+		let saved = 0;
+		// 多个子页各自会弹「配置已保存」：批量期间用抑制门静默，结束后只弹一条汇总。
+		const ok = await withConfigSaveToastsSuppressed(async () => {
+			for (const key of keys) {
+				if (!(await saveByKey(key, { silentToast: true }))) return false;
+				saved += 1;
+			}
+			return true;
+		});
+		if (saved > 0) showToast(saved === 1 ? t("config.saved") : t("config.savedMany", { count: saved }));
+		return ok;
+	};
+
+	/**
 	 * 关闭确认框选择保存并关闭：汇总**全部**脏来源逐个保存（不是只存当前 tab），
 	 * dsh:<nav> 归并到 dsh 一个保存入口；任一保存失败则留下重试（错误已展示在内容区）。
 	 * 顺序由 orderDirtyKeysForSave 保证 settings 最后（它的重载会连带刷新 models/auth/raw）。
@@ -222,11 +252,8 @@ export function useConfigSaveOrchestration(deps: ConfigSaveOrchestrationDeps) {
 		for (const key of dirtyTabs) {
 			roots.add(key.startsWith("dsh:") ? "dsh" : key);
 		}
-		for (const key of orderDirtyKeysForSave(roots)) {
-			if (![...dirtyTabsRef.current].some((dirty) => dirty === key || dirty.startsWith(`${key}:`))) continue;
-			const ok = await saveByKey(key);
-			if (!ok) return;
-		}
+		const ok = await saveDirtyKeys(roots, (key) => [...dirtyTabsRef.current].some((dirty) => dirty === key || dirty.startsWith(`${key}:`)));
+		if (!ok) return;
 		setCloseConfirmOpen(false);
 		onClose();
 	};
@@ -237,5 +264,5 @@ export function useConfigSaveOrchestration(deps: ConfigSaveOrchestrationDeps) {
 		onClose();
 	};
 
-	return { handleSecurityDirtyChange, handleMcpDirtyChange, handleResourceMcpDirtyChange, saveByKey, currentTabKey, handleSaveCurrent, handleClose, handleSaveAndClose, handleDiscardAndClose };
+	return { handleSecurityDirtyChange, handleMcpDirtyChange, handleResourceMcpDirtyChange, saveByKey, saveDirtyKeys, currentTabKey, handleSaveCurrent, handleClose, handleSaveAndClose, handleDiscardAndClose };
 }

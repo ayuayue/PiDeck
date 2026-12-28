@@ -97,7 +97,7 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 	const { addProject, ensureProjectCatalogLoaded, reorderProjects, setProjectPinned, setSkillSedimentAuto, removeSidebarProject, removeSidebarProjects, deleteDraftSession, changeChatPath } = projectActions;
 	const { refreshProjectTree, refreshAllProjects } = sync;
 	const { copySidebarSession, exportSidebarSession } = sessionActions;
-	const { archiveSidebarSession, unarchiveSidebarSession, unarchiveDshSidebarSession, listArchivedSidebarSessions, deleteArchivedSidebarSession, listArchivedDshSidebarSessions, deleteArchivedDshSidebarSession, requestDeleteSidebarSession } = archiveActions;
+	const { archiveSidebarSession, archiveSidebarSessions, deleteSidebarSessions, unarchiveSidebarSession, unarchiveDshSidebarSession, listArchivedSidebarSessions, listArchivedDshSidebarSessions, deleteArchivedSidebarSessions, requestDeleteSidebarSession } = archiveActions;
 	const { runSessionControl, getRuntimeTargetForAgent, exportAgentHtml, cloneAgentSession, requestCloseAgent } = runControl;
 	const { toggleProjectWorktree, createWorktree, requestRemoveWorktree } = worktreeActions;
 
@@ -227,6 +227,9 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 			delete: async (projectId, session) => {
 				requestDeleteSidebarSession(projectId, session);
 			},
+			deleteMany: async (targets) => {
+				await deleteSidebarSessions(targets);
+			},
 			// 运行控制（全状态统一入口）：启动/停止/重启/重载都走 runSessionControl 分派
 			runControl: async (sessionId, action) => {
 				await runSessionControl(sessionId, action);
@@ -236,21 +239,21 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 			archive: async (projectId, session) => {
 				await archiveSidebarSession(projectId, session);
 			},
+			archiveMany: async (targets) => {
+				await archiveSidebarSessions(targets);
+			},
 			unarchive: async (archived, projectId) => {
 				// 远端归档记录只能按 catalog id 恢复，本机归档走归档路径；派发收在 hook 内，身份不互相回退。
 				await unarchiveSidebarSession(archived, projectId);
 			},
 			listArchived: () => listArchivedSidebarSessions(),
-			deleteArchived: async (archivedPath) => {
-				await deleteArchivedSidebarSession(archivedPath);
+			deleteArchivedMany: async (targets) => {
+				await deleteArchivedSidebarSessions(targets);
 			},
 			unarchiveDsh: async (dshSessionId, projectId) => {
 				await unarchiveDshSidebarSession(dshSessionId, projectId);
 			},
 			listArchivedDsh: () => listArchivedDshSidebarSessions(),
-			deleteArchivedDsh: async (dshSessionId) => {
-				await deleteArchivedDshSidebarSession(dshSessionId);
-			},
 			// 远端归档行的永久删除：两步 IPC（main 一次性确认），只传本机 catalog 会话 id。
 			requestDeleteArchivedRemote: (sessionId) => api.sessions.deleteArchivedRemoteRecord(sessionId),
 			answerDeleteArchivedRemote: (requestId, choice) => api.sessions.answerDeleteArchivedRemoteRecord(requestId, choice),

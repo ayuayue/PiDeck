@@ -18,6 +18,9 @@ export interface UseBackgroundAskPatrolOptions {
  * 此前寄生在每栏的 useSessionRuntimeController 里，任一会话的 UI request/revision
  * 变化都会戳醒所有分屏栏的 Injector——违反「多实例必须按 session 订阅」。
  * 巡检天然跨会话，按架构规则收敛到单一全局挂载点。
+ *
+ * 每个待回答的 Ask 保留独立常驻 toast（带各自的「前往会话」动作）：
+ * 多个会话同时提问时不能合并成一条汇总，否则用户想跳到另一个 Ask 还得自己找。
  */
 export function useBackgroundAskPatrol(options: UseBackgroundAskPatrolOptions): void {
 	const { onFocusSession } = options;

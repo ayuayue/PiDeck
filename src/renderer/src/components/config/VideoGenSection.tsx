@@ -21,6 +21,7 @@ import { SecretValueInput, secretHint } from "../app/settings/SecretValueInput";
 import { t } from "../../i18n";
 import { desktopApi } from "../../desktopApi";
 import { showNotice } from "../../utils/notice";
+import { isConfigSaveToastSuppressed } from "../../config/configSaveToastGate";
 
 export type VideoGenSectionHandle = {
 	save: () => Promise<boolean>;
@@ -170,7 +171,7 @@ export const VideoGenSection = forwardRef<VideoGenSectionHandle, VideoGenSection
 			rememberSavedKeys(result.config);
 			setDirty(false);
 			setVideoGenConfig(result.config);
-			showNotice(t("config.videogen.saved"), 2500);
+			if (!isConfigSaveToastSuppressed()) showNotice(t("config.videogen.saved"), 2500);
 			return true;
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));

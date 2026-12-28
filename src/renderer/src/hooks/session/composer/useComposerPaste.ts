@@ -254,6 +254,9 @@ export function useComposerPaste(options: ComposerPasteOptions) {
 				return;
 			}
 			const files: File[] = [];
+			// 一批参考图只弹一条提示：超限与读取失败各合并计数，避免逐张连弹。
+			let tooLarge = 0;
+			let readFailed = 0;
 			for (const path of imagePaths) {
 				try {
 					const dataUrl = await desktopApi.files.readBase64(path, COMPOSER_IMAGE_MAX_BYTES);
@@ -261,9 +264,12 @@ export function useComposerPaste(options: ComposerPasteOptions) {
 					if (!dataUrl) throw new Error("image-read-failed");
 					files.push(dataUrlToFile(dataUrl, imageMimeTypeFromPath(path), path.split(/[\\/]/).pop() || path));
 				} catch (error) {
-					showNotice(/FILE_TOO_LARGE/.test(String(error)) ? t("app.imageTooLarge") : t("app.imageReadFailed"), 3000);
+					if (/FILE_TOO_LARGE/.test(String(error))) tooLarge += 1;
+					else readFailed += 1;
 				}
 			}
+			if (tooLarge > 0) showNotice(tooLarge === 1 ? t("app.imageTooLarge") : t("app.imageBatchRejected", { count: tooLarge, reason: t("app.imageTooLarge") }), 3000);
+			if (readFailed > 0) showNotice(readFailed === 1 ? t("app.imageReadFailed") : t("app.imageBatchRejected", { count: readFailed, reason: t("app.imageReadFailed") }), 3000);
 			if (files.length > 0) await addImageFiles(files);
 		},
 		[addImageFiles],

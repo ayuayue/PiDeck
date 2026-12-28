@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import type { AppSettings, PiInstallStatus, Project } from "../../../../shared/types";
 import { desktopApi as api } from "../../desktopApi";
 import { t } from "../../i18n";
+import { isConfigSaveToastSuppressed } from "../../config/configSaveToastGate";
 import type { NoticeKind } from "../../utils/notice";
 
 /** pi 环境面板的最小切片（设置写入会联动代理/WSL 检测提示） */
@@ -83,7 +84,7 @@ export function useSettingsUpdater({ showToast, piUpdate, onSettingsApplied, onP
 						void refreshProjectSessions(activeProjectId, true).catch(() => undefined);
 					}
 				}
-				showToast(notice);
+				if (!isConfigSaveToastSuppressed()) showToast(notice);
 				return true;
 			} catch (error) {
 				onSettingsApplied(await api.settings.get());

@@ -26,6 +26,16 @@ export function archivedSessionToastMessage(session: { backend?: AgentBackend })
 	return session.backend === "dsh" ? t("app.sessionArchivedDsh") : t("app.sessionArchived");
 }
 
+/**
+ * 批量归档只弹一条汇总：单条沿用原逐句提示，多条提示实际归档数量，
+ * 避免在会话管理里全选归档时按条连发几百个 toast。
+ */
+export function archivedSessionsToastMessage(sessions: readonly { backend?: AgentBackend }[]): string {
+	if (sessions.length === 1) return archivedSessionToastMessage(sessions[0]);
+	const allDsh = sessions.every((session) => session.backend === "dsh");
+	return allDsh ? t("app.sessionArchivedDshMany", { count: sessions.length }) : t("app.sessionArchivedMany", { count: sessions.length });
+}
+
 export type RefreshProjectSessions = (projectId: string, silent?: boolean) => Promise<SessionSummary[] | SessionRecord[] | undefined>;
 
 export interface UseSessionActionsOptions {

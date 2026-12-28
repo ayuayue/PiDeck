@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 212002d0360cb986e74d1b277b699dfc2c762aae1e5d15db8311088b96c52ac7（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2c10a2a215c19ac72c4179e48df2f280cde4ba7038b7118db1926bd57fe066a2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -726,6 +726,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"terminal.selectShell": "選擇 Shell",
 	"config.restoreBuiltIn": "恢復內建",
 	"config.extensionConflict": "檢測到擴充套件衝突，已自動停用內建擴充套件：{builtIn}（與 {thirdParty} 衝突）",
+	"config.extensionConflictMany": "檢測到 {count} 個擴充套件衝突，已自動停用相應內建擴充套件：{builtIn}（與 {thirdParty} 衝突）等",
 	"config.compaction.manualHint": "也可在會話中手動點選壓縮按鈕",
 	"config.compaction.keepRecentTokensHint": "壓縮時保留最近對話的 token 數",
 	"config.compaction.keepRecentTokens": "保留最近 tokens",
@@ -1110,6 +1111,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.imageRemove": "移除圖片",
 	"app.imageTooLarge": "圖片過大，最大支援 10MB",
 	"app.imageBudgetExceeded": "附件圖片總量已達上限（{size}），請先發送或刪除部分圖片",
+	"app.imageBatchRejected": "有 {count} 張圖片未能新增：{reason}",
 	"app.imageUnsupported": "不支援的圖片格式，請使用 PNG/JPEG/GIF/WebP",
 	"app.imageReadFailed": "讀取圖片失敗，請重新選擇（檔案可能已被移動或刪除）",
 	"app.latestVersion": "當前已是最新版本",
@@ -1311,14 +1313,22 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.sessionCopied": "已通過 Pi RPC 複製會話",
 	"app.sessionCopyCancelled": "複製會話已取消",
 	"app.sessionDeleted": "已刪除會話",
+	"app.sessionDeletedMany": "已刪除 {count} 個會話",
 	"app.sessionDeletedFromArchive": "已從歸檔刪除",
+	"app.sessionDeletedFromArchiveMany": "已從歸檔刪除 {count} 個會話",
 	"app.sessionDeleteFailed": "刪除會話失敗",
+	"app.sessionDeleteFailedMany": "有 {count} 個會話刪除失敗：{reason}",
+	"app.sessionArchiveDeleteFailed": "刪除歸檔會話失敗",
+	"app.sessionArchiveDeleteFailedMany": "有 {count} 個歸檔會話刪除失敗：{reason}",
 	"app.sessionArchiveFailed": "歸檔會話失敗",
 	"session.deletedDshKeepData": "會話記錄已刪除（DSH host 資料保留在 DSH_HOME，可手動清理）",
 	// 远端「移除记录」：远端文件一个字节都没动，提示不能给「已删除数据」的错觉。
 	"session.removedRemoteRecord": "已從列表移除（遠端會話檔案保留，遠端資料未刪除）",
 	"app.sessionArchived": "已歸檔會話。可在專案右鍵「會話管理」→「已歸檔」中檢視並恢復",
 	"app.sessionArchivedDsh": "已歸檔會話。可在「配置管理」的 DSH 頁「歸檔區」檢視並恢復",
+	"app.sessionArchivedMany": "已歸檔 {count} 個會話。可在專案右鍵「會話管理」→「已歸檔」中檢視並恢復",
+	"app.sessionArchivedDshMany": "已歸檔 {count} 個會話。可在「配置管理」的 DSH 頁「歸檔區」檢視並恢復",
+	"app.sessionArchiveFailedMany": "有 {count} 個會話歸檔失敗：{reason}",
 	"app.sessionRestored": "已恢復會話",
 	"app.sessionDuration": "本次會話耗時",
 	"app.sessionNameRequired": "會話名稱不能為空",
@@ -3131,6 +3141,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.imagegen.paramWatermarkHint": "官方 watermark。火山方舟支援；OpenAI 官方不要勾。",
 	"config.imagegen.fetchNeedKey": "請先填寫介面地址和 API Key 再拉取模型列表",
 	"config.imagegen.saved": "生圖配置已儲存",
+	"config.vision.saved": "視覺橋配置已儲存",
 	"config.imagegen.saveFailed": "儲存生圖配置失敗",
 	"security.enabledTitle": "啟用安全管理",
 	"security.enabledHint": "開啟後，Pi agent 的工具呼叫將按等級策略攔截或要求確認；關閉時完全放行（預設，零干預）。規則變更即時生效（≤2 秒）。",
@@ -3276,6 +3287,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.renderCrashedHelpSuffix": "，並把控制台錯誤和配置片段反饋給我們。",
 	"config.saveFailed": "儲存失敗",
 	"config.saved": "配置已儲存",
+	"config.savedMany": "已儲存 {count} 項配置",
 	"config.unsavedTitle": "未儲存的更改",
 	"config.unsavedMessage": "您有未儲存的更改，是否在關閉前儲存？",
 	"config.unsavedListIntro": "以下 {count} 項有未儲存的更改：",
@@ -7130,6 +7142,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"terminal.copied": "已複製",
 	"terminal.createFailed": "建立終端失敗",
 	"terminal.closeFailed": "關閉終端失敗",
+	"terminal.closeManyFailed": "有 {count} 個終端關閉失敗：{reason}",
 	"terminal.inputFailed": "傳送終端輸入失敗",
 	"terminal.resizeFailed": "調整終端尺寸失敗",
 	"terminal.exited": "已退出",

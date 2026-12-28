@@ -66,6 +66,10 @@ export function useComposerDraftAssist(options: ComposerDraftAssistOptions) {
 			// G2：DSH 图片附件已支持（经 host attachment 服务上传，sendPrompt 带 image 块），
 			// 与 pi 共用附件流程，不再按 backend 拦截。
 			let added = 0;
+			// 一批图片只弹一条提示：同类失败合并计数，预算超限也只提示一次，
+			// 避免一次拖入/粘贴多张图时逐张连弹。
+			let budgetRejected = 0;
+			const failures = new Map<string, number>();
 			for (const file of imageFiles) {
 				try {
 					const image = await processComposerImageFile(file);
@@ -73,14 +77,19 @@ export function useComposerDraftAssist(options: ComposerDraftAssistOptions) {
 					// 不静默截断；重发恢复/队列回填不经此处，不受影响。逐张判定：小图仍可补进。
 					const currentBytes = attachmentBytes(store.get(sessionAttachmentsBySessionIdAtomFamily(sessionId)));
 					if (currentBytes + base64DataBytes(image.data) > COMPOSER_ATTACHMENT_BUDGET_BYTES) {
-						showNotice(t("app.imageBudgetExceeded", { size: formatBytes(COMPOSER_ATTACHMENT_BUDGET_BYTES) }), 3000);
+						budgetRejected += 1;
 						continue;
 					}
 					setAttachments((current) => [...current, image]);
 					added += 1;
 				} catch (error) {
-					showNotice(composerImageNotice(error), 3000);
+					const message = composerImageNotice(error);
+					failures.set(message, (failures.get(message) ?? 0) + 1);
 				}
+			}
+			if (budgetRejected > 0) showNotice(t("app.imageBudgetExceeded", { size: formatBytes(COMPOSER_ATTACHMENT_BUDGET_BYTES) }), 3000);
+			for (const [reason, count] of failures) {
+				showNotice(count === 1 ? reason : t("app.imageBatchRejected", { count, reason }), 3000);
 			}
 			return added;
 		},

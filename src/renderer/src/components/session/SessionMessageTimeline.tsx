@@ -295,6 +295,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		});
 		failureNoticeStateRef.current = result.state;
 		pruneToastedFailureSets();
+		// 每条新诊断保留自己的 toast（标题/正文/重试稳定 id 各不相同，reducer 已按 id/签名去重）：
+		// 它们不是同一批量操作的重复结果，合并会丢失具体错误内容。
 		for (const message of result.toasts) showFailureToast(message);
 	}, [sessionId, activeMessages, isConversationLoading]);
 
