@@ -342,26 +342,7 @@
   background: var(--color-bg-page-raised);
 }
 
-/* 标签栏：tab 自身外观走 Tailwind（对齐中间栏文件 tab），此处只保留原生关闭钮 */
-.browser-tab-close {
-  width: var(--space-4);
-  height: var(--space-4);
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  /* 圆形命中区：与会话/文件 Tab 的关闭钮统一（见 utils/tabCloseButton.ts） */
-  border-radius: var(--radius-pill);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  padding: 0;
-}
-.browser-tab-close:hover {
-  /* 不用 bg-hover：它等于激活 Tab 的选中底色，圈会隐形；foreground 叠层在明暗主题都可见 */
-  background: color-mix(in srgb, var(--color-text-primary) 16%, transparent);
-  color: var(--color-text-primary);
-}
+/* 标签栏：tab 与关闭钮外观均走 Tailwind（关闭钮共用 utils/tabCloseButton.ts 的 TAB_CLOSE_BUTTON_CLASS，.browser-tab-close 仅作测试定位 hook） */
 
 .browser-webview {
   flex: 1;

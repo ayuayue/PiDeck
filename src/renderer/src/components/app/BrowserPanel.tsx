@@ -16,7 +16,7 @@ import { BrowserAnnotationToolbarBadge } from "./browserAnnotation/BrowserAnnota
 import { useBrowserAnnotations } from "./browserAnnotation/useBrowserAnnotations";
 
 // Button 收口状态（P0）：工具栏/导航/UA 菜单按钮已换 shadcn Button（ghost/outline + 原尺寸 class 保留）。
-// 保留原生：.browser-tab-close（16px 微型关闭钮，Button 最小档 icon-xs 24px 无法替代）。
+// 标签关闭钮用原生 button + TAB_CLOSE_BUTTON_CLASS（20px 圆形，与 SessionTabsBar 一致）。
 
 /** 浏览器面板默认首页：空白页，避免打开浏览器时自动访问官网。 */
 const DEFAULT_HOME = "about:blank";

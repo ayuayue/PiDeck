@@ -11,19 +11,12 @@ test.use({ seedProjects: [seedProject] });
  * 2. 关闭最后一个 tab：整个浏览器抽屉关闭（侧边栏收起）。
  */
 async function openBrowserPanel(window: import("@playwright/test").Page) {
-	// 新建会话打开工作台后，头部抽屉开关才出现
+	// 新建会话打开工作台后，右上角快捷栏的浏览器按钮可用（默认钉住）
 	await openFirstSession(window);
-	const toggle = window.locator(".header-drawer-toggle").first();
-	await expect(toggle).toBeVisible();
-	await toggle.click();
-	const drawer = window.locator(".detail-drawer");
-	await expect(drawer).toHaveAttribute("data-open", "true");
-	// browser 默认未钉住：先从「添加常驻面板」加入
-	await window.getByRole("button", { name: "添加常驻面板" }).click();
-	await window.getByRole("menuitemcheckbox", { name: "内置浏览器" }).click();
-	// 切到浏览器面板
-	await window.getByTestId("drawer-rail-browser").click();
-	await expect(window.getByTestId("drawer-rail-browser")).toHaveAttribute("aria-selected", "true");
+	const quickBrowser = window.getByTestId("quick-bar-browser");
+	await expect(quickBrowser).toBeVisible();
+	await quickBrowser.click();
+	await expect(quickBrowser).toHaveAttribute("aria-pressed", "true");
 }
 
 test("closing a non-last browser tab removes it and keeps the drawer open", async ({ window }) => {

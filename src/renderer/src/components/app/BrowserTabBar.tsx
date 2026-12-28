@@ -1,6 +1,8 @@
 import { Compass, FileCode2, Globe, Maximize2, Minus, Plus, X } from "lucide-react";
 import { browserHtmlPreviewFileName } from "../../../../shared/htmlPreview";
 import { t } from "../../i18n";
+import { cn } from "../../lib/utils";
+import { TAB_CLOSE_BUTTON_CLASS } from "../../utils/tabCloseButton";
 import { Button } from "../ui-shadcn/button";
 
 export type BrowserTabItem = {
@@ -61,18 +63,19 @@ export function BrowserTabBar(props: {
 					>
 						{tabIcon}
 						<span className="min-w-0 truncate">{label}</span>
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							className="browser-tab-close"
+						{/* 原生 button + 共用 TAB_CLOSE_BUTTON_CLASS：避免 Button 的 size-7 / rounded-md 覆盖圆形外观 */}
+						<button
+							type="button"
+							aria-label={t("browser.closeTab")}
+							className={cn("browser-tab-close", TAB_CLOSE_BUTTON_CLASS)}
 							onClick={(event) => {
 								event.stopPropagation();
 								onCloseTab(tab.id);
 							}}
 							title={t("browser.closeTab")}
 						>
-							<X size={11} />
-						</Button>
+							<X size={12} />
+						</button>
 					</div>
 				);
 			})}
