@@ -336,20 +336,10 @@ export const TYPE = {
   chatLine: 23,
 } as const;
 
-/** 4px 基数空间尺度（与 NSH Design Guides 空间语法对齐）。 */
-export const SPACE = {
-  xxs: 2,
-  xs: 4,
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 24,
-  xxl: 32,
-} as const;
+export { GAP, LAYOUT, SPACE } from "./spacing";
 
 export const RADIUS = { xs: 4, control: 8, panel: 12, card: 14, composer: 20, pill: 999 } as const;
 export const CONTROL = { sm: 28, md: 32, lg: 36 } as const;
-export const LAYOUT = { contentMax: 720, gutter: 28, actionMin: 288 } as const;
 
 /** 等宽数字，保证计数、时长、时间戳对齐不跳动。 */
 export const TABULAR_NUMS: ("tabular-nums")[] = ["tabular-nums"];

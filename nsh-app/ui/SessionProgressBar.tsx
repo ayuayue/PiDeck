@@ -2,7 +2,7 @@ import { computed, linkedSignal, Scroll, Text, View } from "nsh";
 import { Bot, ChevronDown, ChevronUp, ListTodo } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { deriveSessionProgress, progressEvents, type ProgressStatus } from "./sessionProgress";
-import { CONTROL, LAYOUT, RADIUS, SPACE, TYPE, type Palette } from "./theme";
+import { GAP, CONTROL, LAYOUT, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { tip } from "./widgets";
 import type { UiMessage } from "./workbench";
 
@@ -59,14 +59,14 @@ export function SessionProgressBar(props: {
               accessible
               accessibilityLabel={expanded() ? labels.collapse : labels.expand}
               onPress={() => expanded.set(!expanded())}
-              style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, height: CONTROL.md,
+              style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, height: CONTROL.md,
                 paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}
               hoverStyle={{ backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
               <Each of={groups()} key={(group) => group.label}>
                 {(group) => (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, flexShrink: 0 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                     <Icon icon={group().icon} size={14} style={{ color: p.graphite }} />
                     <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: p.inkStrong }}>
                       {`${group().label} ${group().items.filter((item) => item.status === "completed").length}/${group().items.length}`}
@@ -87,7 +87,7 @@ export function SessionProgressBar(props: {
                     {(item) => (
                       <View
                         style={{ flexDirection: "row", alignItems: "center", height: CONTROL.sm,
-                          paddingHorizontal: SPACE.sm, gap: SPACE.sm }}
+                          paddingHorizontal: SPACE.sm, gap: GAP.related }}
                       >
                         <View tooltip={tip(p, item().text)}>
                           <Icon icon={item().agent ? Bot : ListTodo} size={13} style={{ color: p.graphite }} />

@@ -32,7 +32,7 @@ import {
 } from "nsh-icon-lucide";
 import { ModelPickerPanel, THINKING_LEVELS } from "./ComposerPickers";
 import type { Palette } from "./theme";
-import { THEME_OPTIONS, type ThemeId } from "./theme";
+import { GAP, SPACE, THEME_OPTIONS, type ThemeId } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd } from "./widgets";
 
@@ -58,9 +58,9 @@ function cmdFooter(p: Palette, hints: [string, string][]) {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
+        gap: GAP.group,
+        paddingHorizontal: SPACE.md,
+        paddingVertical: SPACE.sm,
         borderTopWidth: 1,
         borderTopColor: p.hairline,
         backgroundColor: p.canvasRaised,
@@ -68,7 +68,7 @@ function cmdFooter(p: Palette, hints: [string, string][]) {
     >
       <Each of={hints} key={(item) => item[0]}>
         {(item) => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Kbd p={p}>{item()[0]}</Kbd>
             <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{item()[1]}</Text>
           </View>
@@ -330,8 +330,8 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
             backgroundColor: p.paper,
           }}
           searchStyle={{
@@ -343,17 +343,17 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
             placeholderColor: p.mist,
             caretColor: p.brand,
           }}
-          listStyle={{ maxHeight: 400, paddingHorizontal: 6, paddingVertical: 6 }}
+          listStyle={{ maxHeight: 400, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs }}
           itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 38,
             borderRadius: 7,
-            paddingHorizontal: 8,
+            paddingHorizontal: SPACE.sm,
             fontSize: 13,
             color: p.charcoal,
           }}
           renderItem={(value) => (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flex: 1, minWidth: 0 }}>
               <View
                 style={{
                   width: 22,
@@ -387,13 +387,13 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
             fontWeight: 600,
             letterSpacing: 0.6,
             color: p.mist,
-            paddingHorizontal: 10,
-            paddingTop: 6,
-            paddingBottom: 4,
+            paddingHorizontal: SPACE.sm,
+            paddingTop: SPACE.xs,
+            paddingBottom: SPACE.xs,
           }}
-          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
+          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }}
           empty={
-            <View style={{ alignItems: "center", paddingVertical: 26 }}>
+            <View style={{ alignItems: "center", paddingVertical: SPACE.xl }}>
               <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的命令或会话</Text>
             </View>
           }
@@ -446,8 +446,8 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
             backgroundColor: p.paper,
           }}
           searchStyle={{
@@ -459,12 +459,12 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
             placeholderColor: p.mist,
             caretColor: p.brand,
           }}
-          listStyle={{ maxHeight: 380, paddingHorizontal: 6, paddingVertical: 6 }}
+          listStyle={{ maxHeight: 380, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs }}
           itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 46,
             borderRadius: 7,
-            paddingHorizontal: 10,
+            paddingHorizontal: SPACE.sm,
             fontSize: 13,
             color: p.charcoal,
           }}
@@ -473,16 +473,16 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
             fontWeight: 600,
             letterSpacing: 0.6,
             color: p.mist,
-            paddingHorizontal: 10,
-            paddingTop: 6,
-            paddingBottom: 4,
+            paddingHorizontal: SPACE.sm,
+            paddingTop: SPACE.xs,
+            paddingBottom: SPACE.xs,
           }}
-          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
+          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }}
           renderItem={(entry) => {
             const project = projects().find((item) => item.id === entry.id);
             return (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 }}>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
+                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                   <Text
                     style={{
                       fontSize: 13,
@@ -505,7 +505,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
             );
           }}
           empty={
-            <View style={{ alignItems: "center", paddingVertical: 26 }}>
+            <View style={{ alignItems: "center", paddingVertical: SPACE.xl }}>
               <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的项目</Text>
             </View>
           }
@@ -593,8 +593,8 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
           searchBarStyle={{
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
             backgroundColor: p.paper,
           }}
           searchStyle={{
@@ -606,21 +606,21 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
             placeholderColor: p.mist,
             caretColor: p.brand,
           }}
-          listStyle={{ paddingHorizontal: 6, paddingVertical: 6 }}
+          listStyle={{ paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs }}
           itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 42,
             borderRadius: 7,
-            paddingHorizontal: 10,
+            paddingHorizontal: SPACE.sm,
             fontSize: 13,
             color: p.charcoal,
           }}
-          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }}
+          separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }}
           renderItem={(entry) => {
             const level = THINKING_LEVELS.find((item) => item.level === entry.id);
             return (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 5 }}>
-                <View style={{ flex: 1, gap: 1 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
+                <View style={{ flex: 1, gap: GAP.tight }}>
                   <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: entry.checked ? 600 : 500, color: entry.checked ? p.inkStrong : p.charcoal }}>
                     {level ? `${level.label}（${level.level}）` : entry.label}
                   </Text>

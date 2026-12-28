@@ -11,7 +11,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import type { EditorPickerRequest, Workbench } from "./workbench";
 import { IconButton, tip } from "./widgets";
 
@@ -93,9 +93,9 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 10,
-                  paddingHorizontal: 16,
-                  paddingVertical: 13,
+                  gap: GAP.group,
+                  paddingHorizontal: SPACE.lg,
+                  paddingVertical: SPACE.md,
                   borderBottomWidth: 1,
                   borderBottomColor: p.hairline,
                 }}
@@ -115,7 +115,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                 >
                   <Icon icon={ExternalLink} size={14} style={{ color: p.brand }} />
                 </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                   <Text
                     style={{
                       fontSize: 13.5,
@@ -162,7 +162,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
 
               {/* 编辑器列表 */}
               <Scroll style={{ maxHeight: 340 }}>
-                <View style={{ padding: 10, gap: 4 }}>
+                <View style={{ padding: SPACE.sm, gap: GAP.tight }}>
                   <If when={req.canPreviewInDrawer && !!req.target.relativePath}>
                     <View
                       role="button"
@@ -173,14 +173,14 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: 10,
-                        paddingHorizontal: 10,
-                        paddingVertical: 9,
+                        gap: GAP.group,
+                        paddingHorizontal: SPACE.md,
+                        paddingVertical: SPACE.sm,
                         borderRadius: 9,
                         backgroundColor: p.canvasRaised,
                         borderWidth: 1,
                         borderColor: p.hairline,
-                        marginBottom: 4,
+                        marginBottom: SPACE.xs,
                         ...EASE_OUT,
                       }}
                       hoverStyle={{ backgroundColor: p.ash, borderColor: p.hairlineBold }}
@@ -206,9 +206,9 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 8,
-                            paddingHorizontal: 10,
-                            paddingVertical: 8,
+                            gap: GAP.group,
+                            paddingHorizontal: SPACE.md,
+                            paddingVertical: SPACE.sm,
                             borderRadius: 9,
                             backgroundColor: isDefault() ? p.brandSoft : "transparent",
                             borderWidth: 1,
@@ -230,7 +230,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                               minWidth: 0,
                               flexDirection: "row",
                               alignItems: "center",
-                              gap: 9,
+                              gap: GAP.related,
                             }}
                           >
                             <Icon
@@ -239,7 +239,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                               style={{ color: isDefault() ? p.brand : p.graphite, flexShrink: 0 }}
                             />
                             <View style={{ flex: 1, minWidth: 0 }}>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                 <Text
                                   style={{
                                     fontSize: 12.5,
@@ -281,7 +281,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                             onPress={() => openAndRemember(editor.id)}
                             style={{
                               height: 24,
-                              paddingHorizontal: 8,
+                              paddingHorizontal: SPACE.sm,
                               borderRadius: 6,
                               alignItems: "center",
                               justifyContent: "center",
@@ -303,7 +303,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   </Each>
 
                   <If when={wb.editors.list().length === 0 && !wb.editors.loading()}>
-                    <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist, textAlign: "center", paddingVertical: 16 }}>
+                    <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist, textAlign: "center", paddingVertical: SPACE.lg }}>
                       暂未检测到可用编辑器
                     </Text>
                   </If>
@@ -316,15 +316,15 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: 8,
-                  paddingHorizontal: 14,
-                  paddingVertical: 10,
+                  gap: GAP.group,
+                  paddingHorizontal: SPACE.md,
+                  paddingVertical: SPACE.sm,
                   borderTopWidth: 1,
                   borderTopColor: p.hairline,
                   backgroundColor: p.canvasRaised,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                   <Icon icon={Check} size={12} style={{ color: p.graphite }} />
                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                     {wb.editors.openMode() === "ask" ? "当前：每次打开时选择" : "当前：默认编辑器直接打开"}
@@ -337,8 +337,8 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   accessibilityLabel="切换打开方式偏好"
                   onPress={() => void wb.setEditorOpenMode(wb.editors.openMode() === "ask" ? "default" : "ask")}
                   style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.xs,
                     borderRadius: 6,
                     ...EASE_OUT,
                   }}

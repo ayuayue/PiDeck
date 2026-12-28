@@ -1,5 +1,6 @@
 import type { ChatRetryState, HistoryTurn, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
 import { parseFileLinkTarget } from "./fileLinks";
+import { GAP, LAYOUT, SPACE } from "./spacing";
 import type { UiMessage } from "./workbench";
 
 export type ToolCategory =
@@ -459,23 +460,24 @@ export const RULER_TICK_SLOT = 15;
 export const RULER_TICK_MAX_WIDTH = 30;
 export const RULER_TICK_BASE_SCALE = 0.5;
 export const RULER_TICK_ACTIVE_SCALE = 0.84;
-export const TIMELINE_RULER_CLEARANCE = 56;
+export const TIMELINE_RULER_CLEARANCE = 2 * LAYOUT.gutter;
 
 /**
  * 计算时间线右侧留白：
  * - 宽屏下居中 contentMax 列右侧已有足够余量避让 TurnRuler 时，与输入框保持对称 gutter（28px），消除光学左偏；
- * - 中窄屏按实际宽度平滑让位给右侧刻度条，最多留白 rulerClearance（56px）。
+ * - 中窄屏按 4 点网格向上取整，让位给右侧刻度条，最多留白 rulerClearance（56px）。
  */
 export function computeTimelinePaddingRight(
   viewportWidth: number,
   hasRuler: boolean,
-  contentMax = 720,
-  gutter = 28,
+  contentMax: number = LAYOUT.contentMax,
+  gutter: number = LAYOUT.gutter,
   rulerClearance = TIMELINE_RULER_CLEARANCE,
 ): number {
   if (!hasRuler || viewportWidth <= 0) return gutter;
   const needed = contentMax + 2 * rulerClearance + gutter - viewportWidth;
-  return Math.round(Math.max(gutter, Math.min(rulerClearance, needed)));
+  const aligned = Math.ceil(needed / SPACE.xs) * SPACE.xs;
+  return Math.max(gutter, Math.min(rulerClearance, aligned));
 }
 
 export interface RulerTickVisual {
@@ -579,7 +581,7 @@ export function sampleRulerTicks(
     .map((idx) => turns[idx]);
 }
 
-export const SEND_PIN_TOP_GAP = 24;
+export const SEND_PIN_TOP_GAP = GAP.section;
 export const SEND_PIN_OVERFLOW_EPSILON = 8;
 
 /**
@@ -1245,16 +1247,16 @@ function estimateTextWidth(text: string, asciiPx: number, widePx: number): numbe
 
 /** 估算单个修改文件 chip 的自然宽度（贴合 Geist 12px + Mono 10.5px 实测宽度，留轻微余量防裁剪）。 */
 export function estimateFileChipWidth(entry: TurnFileChange): number {
-  // paddingHorizontal(16) + border(2) + icon(12.5) + gap(5) ≈ 36
-  let width = 36 + Math.min(220, Math.ceil(estimateTextWidth(entry.label, 6.7, 12.2)));
+  const chrome = 2 * SPACE.sm + 2 + 12.5 + GAP.related; // 两侧内边距、描边、图标与标签间距
+  let width = Math.ceil(chrome) + Math.min(220, Math.ceil(estimateTextWidth(entry.label, 6.7, 12.2)));
   if (entry.count > 1) {
-    width += 5 + Math.ceil(estimateTextWidth(`×${entry.count}`, 6.0, 10));
+    width += GAP.related + Math.ceil(estimateTextWidth(`×${entry.count}`, 6.0, 10));
   }
   if (entry.hasPayload && (entry.added > 0 || entry.removed > 0)) {
     const parts: string[] = [];
     if (entry.added > 0) parts.push(`+${entry.added}`);
     if (entry.removed > 0) parts.push(`−${entry.removed}`);
-    width += 5 + Math.ceil(estimateTextWidth(parts.join(" "), 6.4, 10));
+    width += GAP.related + (parts.length - 1) * GAP.tight + Math.ceil(estimateTextWidth(parts.join(""), 6.4, 10));
   }
   return width;
 }

@@ -15,7 +15,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, FONT_SERIF, LAYOUT, RADIUS, relTime, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
+import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, FONT_SERIF, LAYOUT, RADIUS, relTime, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { PermissionOption, UiMessage, Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { SessionTabsBar } from "./SessionTabsBar";
@@ -62,7 +62,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
     paddingVertical: SPACE.md,
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.md,
+    gap: GAP.related,
     boxShadow: p.shadowCard,
     ...SPRING_SOFT,
   } as const;
@@ -71,11 +71,11 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
       <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.lg, paddingBottom: SPACE.xxl }}>
-        <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: SPACE.xl }}>
+        <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.section }}>
           <If
             when={project()}
             else={
-              <View style={{ gap: 8, paddingTop: 40 }}>
+              <View style={{ gap: GAP.related, paddingTop: SPACE.empty }}>
                 <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, letterSpacing: -0.4, fontFamily: FONT_SERIF, color: p.inkStrong }}>
                   还没有项目
                 </Text>
@@ -88,9 +88,9 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
             }
           >
             {(proj) => (
-              <View style={{ gap: SPACE.lg }}>
-                <View style={{ gap: SPACE.xs }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ gap: GAP.block }}>
+                <View style={{ gap: GAP.tight }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                     <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
                       当前项目
                     </Text>
@@ -105,7 +105,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       </Pill>
                     </If>
                   </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                     <Text
                       style={{
                         flex: 1,
@@ -134,9 +134,9 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 6,
-                            paddingHorizontal: 9,
-                            paddingVertical: 5,
+                            gap: GAP.tight,
+                            paddingHorizontal: SPACE.sm,
+                            paddingVertical: SPACE.xs,
                             borderRadius: 7,
                             borderWidth: 1,
                             borderColor: p.hairlineStrong,
@@ -169,15 +169,15 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       style={{
                         flexDirection: "row",
                         alignItems: "flex-start",
-                        gap: 8,
+                        gap: GAP.related,
                         backgroundColor: p.warningBg,
                         borderRadius: 10,
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
+                        paddingHorizontal: SPACE.md,
+                        paddingVertical: SPACE.md,
                       }}
                     >
-                      <Icon icon={CircleAlert} size={15} style={{ color: p.warning, marginTop: 2 }} />
-                      <View style={{ flex: 1, gap: 2 }}>
+                      <Icon icon={CircleAlert} size={15} style={{ color: p.warning }} />
+                      <View style={{ flex: 1, gap: GAP.tight }}>
                         <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.warning }}>
                           项目目录不存在
                         </Text>
@@ -190,7 +190,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 </If>
 
                 {/* 主入口：新建会话 / 继续最近会话 */}
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.md }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.group }}>
                   <View
                     role="button"
                     accessible
@@ -220,7 +220,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     >
                       <Icon icon={MessageSquarePlus} size={15} style={{ color: p.paper }} />
                     </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                       <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
                         新建会话
                       </Text>
@@ -255,7 +255,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     >
                       <Icon icon={MessageSquare} size={15} style={{ color: p.slate }} />
                     </View>
-                    <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                    <View style={{ flex: 1, gap: GAP.tight, minWidth: 0 }}>
                       <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
                         继续最近会话
                       </Text>
@@ -268,7 +268,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 </View>
 
                 {/* 最近会话 */}
-                <View style={{ gap: 8 }}>
+                <View style={{ gap: GAP.related }}>
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                     <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
                       最近会话
@@ -291,7 +291,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     <If
                       when={recent().length > 0}
                       else={
-                        <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: 16 }}>
+                        <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.lg }}>
                           <Text style={{ fontSize: 12.5, lineHeight: 19, color: p.graphite }}>
                             {wb.sessionStatus() === "loading"
                               ? "正在读取会话目录…"
@@ -311,9 +311,9 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                               style={{
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 10,
+                                gap: GAP.group,
                                 paddingHorizontal: SPACE.lg,
-                                paddingVertical: 10,
+                                paddingVertical: SPACE.md,
                                 borderTopWidth: index() === 0 ? 0 : 1,
                                 borderTopColor: p.hairline,
                                 ...EASE_OUT,
@@ -321,7 +321,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                               hoverStyle={{ backgroundColor: p.ashHover }}
                               activeStyle={{ backgroundColor: p.ashActive }}
                             >
-                              <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                              <View style={{ flex: 1, gap: GAP.tight, minWidth: 0 }}>
                                 <Text
                                   style={{
                                     fontSize: TYPE.body,
@@ -374,16 +374,16 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xxl * 2, paddingBottom: SPACE.xl }}>
-          <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: SPACE.xxl, ...enter.style }}>
+          <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.region, ...enter.style }}>
             {/* 社论风居首引导：克制、呼吸感、与下方 Composer 构成一体焦点 */}
-            <View style={{ alignItems: "center", gap: 11 }}>
+            <View style={{ alignItems: "center", gap: GAP.group }}>
               <View
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 6,
-                  paddingHorizontal: 12,
-                  paddingVertical: 4.5,
+                  gap: GAP.tight,
+                  paddingHorizontal: SPACE.md,
+                  paddingVertical: SPACE.xs,
                   borderRadius: 999,
                   backgroundColor: p.ash,
                 }}
@@ -421,7 +421,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                 开始一个新会话
               </Text>
 
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight }}>
                 <Text style={{ fontSize: 13, lineHeight: 19, color: p.graphite, fontFamily: FONT_SANS }}>
                   {backendLabel()} 会在
                 </Text>
@@ -431,8 +431,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                     lineHeight: 18,
                     color: p.slate,
                     fontFamily: FONT_MONO,
-                    paddingHorizontal: 7,
-                    paddingVertical: 1.5,
+                    paddingHorizontal: SPACE.sm,
                     borderRadius: 6,
                     borderCurve: "continuous",
                     backgroundColor: p.ash,
@@ -453,14 +452,14 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 8,
+                    gap: GAP.related,
                     backgroundColor: p.paper,
                     borderWidth: 1,
                     borderColor: p.hairline,
                     borderRadius: 10,
                     borderCurve: "continuous",
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                   }}
                 >
                   <Spinner p={p} size={14} />
@@ -477,16 +476,16 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   style={{
                     flexDirection: "row",
                     alignItems: "flex-start",
-                    gap: 8,
+                    gap: GAP.related,
                     backgroundColor: p.dangerBg,
                     borderRadius: 10,
                     borderCurve: "continuous",
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                   }}
                 >
-                  <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
-                  <View style={{ flex: 1, gap: 2 }}>
+                  <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
+                  <View style={{ flex: 1, gap: GAP.tight }}>
                     <Text style={{ fontSize: 12.5, lineHeight: 18, fontWeight: 500, color: p.danger }}>
                       无法启动 {backendLabel()} 会话
                     </Text>
@@ -498,11 +497,11 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
               )}
             </If>
 
-            <View style={{ gap: 12 }}>
-              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.graphite, fontFamily: FONT_SANS, paddingLeft: SPACE.xxs }}>
+            <View style={{ gap: GAP.block }}>
+              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.graphite, fontFamily: FONT_SANS }}>
                 试试这样开场
               </Text>
-              <View style={{ flexDirection: "row", gap: 12 }}>
+              <View style={{ flexDirection: "row", gap: GAP.group }}>
                 <Each of={SUGGESTIONS} key={(item) => item.title}>
                   {(item) => (
                     <View
@@ -518,9 +517,9 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                         borderColor: p.hairline,
                         borderRadius: 14,
                         borderCurve: "continuous",
-                        paddingHorizontal: 16,
-                        paddingVertical: 15,
-                        gap: 12,
+                        paddingHorizontal: SPACE.md,
+                        paddingVertical: SPACE.md,
+                        gap: GAP.related,
                         boxShadow: p.shadowCard,
                         ...SPRING_SOFT,
                       }}
@@ -548,7 +547,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                         </View>
                         <Icon icon={ArrowRight} size={13} style={{ color: p.mist }} />
                       </View>
-                      <View style={{ gap: 4 }}>
+                      <View style={{ gap: GAP.tight }}>
                         <Text style={{ fontSize: 13.5, lineHeight: 19, fontWeight: 600, letterSpacing: -0.1, color: p.inkStrong, fontFamily: FONT_SANS }}>
                           {item().title}
                         </Text>
@@ -594,7 +593,7 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
         const req = current()!;
         const sending = () => wb.chat.permissionSending();
         return (
-          <View style={{ paddingHorizontal: LAYOUT.gutter, paddingBottom: 8, alignItems: "center" }}>
+          <View style={{ paddingHorizontal: LAYOUT.gutter, paddingBottom: SPACE.sm, alignItems: "center" }}>
             <View
               style={{
                 width: "100%",
@@ -603,12 +602,12 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                 borderWidth: 1,
                 borderColor: p.warningBorder,
                 backgroundColor: p.warningBg,
-                paddingHorizontal: 14,
-                paddingVertical: 11,
-                gap: 9,
+                paddingHorizontal: SPACE.lg,
+                paddingVertical: SPACE.md,
+                gap: GAP.group,
               }}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                 <Icon icon={CircleAlert} size={14} style={{ color: p.warning }} />
                 <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, color: p.warning }}>
                   需要你的确认{req.toolName ? ` · ${req.toolName}` : ""}
@@ -617,11 +616,11 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
               <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: 500, color: p.inkStrong }}>
                 {req.title}
               </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.group }}>
                 <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.graphite }}>
                   ACP 代理已暂停执行，选择后继续。
                 </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <Each of={req.options} key={(opt) => opt.optionId}>
                     {(opt) => {
                       const option = opt();
@@ -636,8 +635,8 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                             if (!sending()) void wb.respondPermission(option.optionId);
                           }}
                           style={{
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
+                            paddingHorizontal: SPACE.md,
+                            paddingVertical: SPACE.xs,
                             borderRadius: 7,
                             borderWidth: 1,
                             borderColor: reject ? p.hairlineStrong : p.accent,
@@ -745,7 +744,7 @@ function SessionFindBar(props: {
           alignSelf: "center",
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
+          gap: GAP.related,
         }}
       >
         <View
@@ -754,8 +753,8 @@ function SessionFindBar(props: {
             height: 32,
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 9,
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.sm,
             borderRadius: 8,
             borderWidth: 1,
             borderColor: p.hairlineStrong,
@@ -984,14 +983,14 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                 when={readOnly()}
               >
                 {() => (
-                  <View style={{ alignItems: "center", paddingBottom: 8, paddingHorizontal: 24 }}>
+                  <View style={{ alignItems: "center", paddingBottom: SPACE.sm, paddingHorizontal: SPACE.xl }}>
                     <View
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: 6,
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
+                        gap: GAP.tight,
+                        paddingHorizontal: SPACE.sm,
+                        paddingVertical: SPACE.xs,
                         borderRadius: 999,
                         backgroundColor: p.ash,
                       }}

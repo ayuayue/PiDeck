@@ -190,11 +190,11 @@ test("buildTimelineEntries 在多步工具空窗期保持末尾过程组为 live
   expect(firstProcess(withText).live).toBe(false);
   expect(firstProcess(withText).summary).toBe("已思考 · 读取文件 1");
 
-  // 宽屏（>= 832）保持对称 28px 与输入框光学对齐；中屏平滑过渡；窄屏留足 56px 避让刻度条。
+  // 宽屏（>= 832）保持对称 28px 与输入框光学对齐；中屏按 4 点网格向上取整；窄屏留足 56px 避让刻度条。
   expect(computeTimelinePaddingRight(1100, true)).toBe(28);
   expect(computeTimelinePaddingRight(864, true)).toBe(28);
   expect(computeTimelinePaddingRight(832, true)).toBe(28);
-  expect(computeTimelinePaddingRight(818, true)).toBe(42);
+  expect(computeTimelinePaddingRight(818, true)).toBe(44);
   expect(computeTimelinePaddingRight(804, true)).toBe(56);
   expect(computeTimelinePaddingRight(640, true)).toBe(56);
   expect(computeTimelinePaddingRight(640, false)).toBe(28);

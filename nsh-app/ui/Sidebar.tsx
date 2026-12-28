@@ -44,7 +44,7 @@ import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import { createProjectList, projectDropTarget } from "./projectOrder";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
 import { type SessionIndicatorState, type WorkspaceScope } from "./workbench";
 import type { Workbench } from "./workbench";
@@ -169,15 +169,15 @@ function SessionMenuItem(props: {
       style={{
         minHeight: 30,
         borderRadius: 6,
-        paddingHorizontal: 8,
-        paddingVertical: 6,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.sm,
         backgroundColor: "transparent",
         opacity: props.disabled ? 0.48 : 1,
       }}
       hoverStyle={{ backgroundColor: props.disabled ? "transparent" : props.danger ? p.dangerBg : p.ashHover }}
       activeStyle={{ backgroundColor: props.disabled ? "transparent" : p.ashActive }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
         <Icon icon={props.icon} size={13} style={{ color: fg }} />
         <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: fg, numberOfLines: 1 }}>
           {props.label}
@@ -250,7 +250,7 @@ function SessionRow(props: {
         backgroundColor: selected() ? p.paper : "transparent",
         boxShadow: selected() ? p.shadowCard : undefined,
         overflow: "hidden",
-        paddingRight: props.showPinAction || props.archived ? 4 : 0,
+        paddingRight: props.showPinAction || props.archived ? SPACE.xs : 0,
         ...EASE_OUT,
       }}
     >
@@ -267,12 +267,12 @@ function SessionRow(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          paddingHorizontal: props.compact ? 8 : 10,
-          paddingVertical: props.compact ? 6 : 8,
-          gap: props.compact ? 1 : 3,
+          paddingHorizontal: props.compact ? SPACE.sm : SPACE.md,
+          paddingVertical: props.compact ? SPACE.xs : SPACE.sm,
+          gap: GAP.tight,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
           <If when={!!props.isSubagentChild || showSubagentTag}>
             <Icon icon={Bot} size={11.5} style={{ color: p.graphite, flexShrink: 0 }} />
           </If>
@@ -293,8 +293,7 @@ function SessionRow(props: {
           <If when={!!acpTag && !!props.compact}>
             <View
               style={{
-                paddingHorizontal: 4.5,
-                paddingVertical: 1,
+                paddingHorizontal: SPACE.xs,
                 borderRadius: 4,
                 borderCurve: "continuous",
                 backgroundColor: p.ash,
@@ -309,8 +308,7 @@ function SessionRow(props: {
           <If when={showSubagentTag && !!props.compact}>
             <View
               style={{
-                paddingHorizontal: 4.5,
-                paddingVertical: 1,
+                paddingHorizontal: SPACE.xs,
                 borderRadius: 4,
                 borderCurve: "continuous",
                 backgroundColor: p.ash,
@@ -338,7 +336,7 @@ function SessionRow(props: {
           </If>
         </View>
         <If when={!props.compact}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Text
               style={{
                 flex: 1,
@@ -371,10 +369,10 @@ function SessionRow(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 2.5,
-            paddingHorizontal: 5,
-            paddingVertical: 2.5,
-            marginRight: 4,
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.xs,
+            paddingVertical: SPACE.xs,
+            marginRight: SPACE.xs,
             borderRadius: 5,
             borderCurve: "continuous",
             backgroundColor: p.ash,
@@ -430,7 +428,7 @@ function SessionRow(props: {
       trigger={row}
       popupStyle={{
         width: 226,
-        padding: 5,
+        padding: SPACE.xs,
         backgroundColor: p.paper,
         borderWidth: 1,
         borderColor: p.hairlineStrong,
@@ -468,7 +466,7 @@ function SessionRow(props: {
         disabled={!!props.archived}
         onSelect={() => void wb.pinSession(session, !pinned())}
       />
-      <MenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, backgroundColor: p.hairline }} />
+      <MenuSeparator style={{ height: 1, marginVertical: SPACE.xs, marginHorizontal: SPACE.xs, backgroundColor: p.hairline }} />
       {/* 运行控制 */}
       <SessionMenuItem
         p={p}
@@ -485,7 +483,7 @@ function SessionRow(props: {
         disabled={!hasLiveAgent()}
         onSelect={() => void wb.closeAgent(session)}
       />
-      <MenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, backgroundColor: p.hairline }} />
+      <MenuSeparator style={{ height: 1, marginVertical: SPACE.xs, marginHorizontal: SPACE.xs, backgroundColor: p.hairline }} />
       {/* 文件与生命周期 */}
       <SessionMenuItem
         p={p}
@@ -500,7 +498,7 @@ function SessionRow(props: {
         label={props.archived ? "恢复会话" : "归档会话"}
         onSelect={() => void wb.archiveSession(session, !props.archived)}
       />
-      <MenuSeparator style={{ height: 1, marginVertical: 4, marginHorizontal: 4, backgroundColor: p.hairline }} />
+      <MenuSeparator style={{ height: 1, marginVertical: SPACE.xs, marginHorizontal: SPACE.xs, backgroundColor: p.hairline }} />
       <SessionMenuItem
         p={p}
         icon={Trash2}
@@ -530,9 +528,9 @@ function SessionPaginationFooter(props: {
     flexDirection: "row" as const,
     alignItems: "center" as const,
     justifyContent: "center" as const,
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: props.compact ? 5 : 6,
+    gap: GAP.tight,
+    paddingHorizontal: SPACE.sm,
+    paddingVertical: SPACE.xs,
     borderRadius: 7,
     borderCurve: "continuous" as const,
     borderWidth: 1,
@@ -545,9 +543,9 @@ function SessionPaginationFooter(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
-        marginTop: props.compact ? 2 : 4,
-        marginHorizontal: props.compact ? 0 : 8,
+        gap: GAP.related,
+        marginTop: props.compact ? 0 : SPACE.xs,
+        marginHorizontal: props.compact ? 0 : SPACE.sm,
       }}
     >
       <If when={props.hasMore}>
@@ -627,7 +625,7 @@ function ArchivedSection(props: {
   const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
   return (
     <If when={wb.archivedSessions().length > 0}>
-      <View style={{ marginTop: 6 }}>
+      <View style={{ marginTop: SPACE.xs }}>
         <View
           role="button"
           focusable
@@ -638,11 +636,11 @@ function ArchivedSection(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 12,
-            paddingVertical: 7,
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.sm,
             borderRadius: 7,
-            marginHorizontal: 4,
+            marginHorizontal: SPACE.xs,
           }}
         >
           <Icon
@@ -658,7 +656,7 @@ function ArchivedSection(props: {
           </Text>
         </View>
         <If when={wb.archivedOpen()}>
-          <View style={{ paddingHorizontal: 6, gap: 1 }}>
+          <View style={{ paddingHorizontal: SPACE.sm }}>
             <Each
               of={buildSessionTree(wb.archivedSessions())}
               key={(node) => `${sessionRowKey(node.session)}:${node.children.length}`}
@@ -716,17 +714,17 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: SearchResu
       hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
       activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
       style={{
-        paddingHorizontal: 9,
-        paddingTop: 8,
-        paddingBottom: 7,
+        paddingHorizontal: SPACE.sm,
+        paddingTop: SPACE.sm,
+        paddingBottom: SPACE.sm,
         borderRadius: 8,
         borderWidth: 1,
         borderColor: selected() ? p.hairlineStrong : "transparent",
         backgroundColor: selected() ? p.paper : "transparent",
-        gap: 4,
+        gap: GAP.tight,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
         <Text
           style={{
             flex: 1,
@@ -758,7 +756,7 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: SearchResu
           {session.snippet}
         </Text>
       </If>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
         <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
           {projectName()} · {shortModel(session.model)}
         </Text>
@@ -778,13 +776,13 @@ function SectionLabel(props: { p: Palette; label: string; count?: number; right?
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        paddingHorizontal: 14,
-        paddingTop: 14,
-        paddingBottom: 6,
-        gap: 6,
+        paddingHorizontal: SPACE.lg,
+        paddingTop: SPACE.lg,
+        paddingBottom: SPACE.xs,
+        gap: GAP.related,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flex: 1, minWidth: 0 }}>
         <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.graphite, fontFamily: FONT_SANS }}>
           {props.label}
         </Text>
@@ -801,7 +799,7 @@ function SectionLabel(props: { p: Palette; label: string; count?: number; right?
 
 function EmptyHint(props: { p: Palette; text: string }) {
   return (
-    <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+    <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm }}>
       <Text style={{ fontSize: 12, lineHeight: 17, color: props.p.mist, fontFamily: FONT_SANS }}>
         {props.text}
       </Text>
@@ -838,13 +836,12 @@ function ScopeTab(props: {
         ...EASE_OUT,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight }}>
         <Icon icon={props.icon} size={13} style={{ color: props.active ? p.inkStrong : p.graphite }} />
         <Text
           style={{
             fontSize: 12,
             lineHeight: 16,
-            marginTop: -0.5,
             fontWeight: props.active ? 600 : 500,
             color: props.active ? p.inkStrong : p.graphite,
             fontFamily: FONT_SANS,
@@ -885,13 +882,13 @@ function RunningCard(props: { p: Palette; item: RunningItem }) {
         borderWidth: 1,
         borderColor: p.hairline,
         backgroundColor: p.paper,
-        paddingHorizontal: 11,
-        paddingVertical: 10,
-        gap: 5,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.sm,
+        gap: GAP.tight,
         boxShadow: p.shadowCard,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
         <Dot
           color={item.tone === "danger" ? p.danger : item.streaming ? p.info : p.success}
           size={6.5}
@@ -915,7 +912,7 @@ function RunningCard(props: { p: Palette; item: RunningItem }) {
           {item.statusText}
         </Pill>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
         <Icon icon={Radio} size={11} style={{ color: p.mist }} />
         <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
           {item.sub}
@@ -1030,9 +1027,9 @@ function ActivityContent(props: {
   const groups = () => groupSessionTreeByDate(buildSessionTree(recent()), props.now);
 
   return (
-    <View style={{ paddingBottom: 8 }}>
+    <View style={{ paddingBottom: SPACE.sm }}>
       <SectionLabel p={p} label="运行中" count={runningItems().length} />
-      <View style={{ paddingHorizontal: 10, paddingBottom: 4, gap: 6 }}>
+      <View style={{ paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs, gap: GAP.group }}>
         <If
           when={runningItems().length > 0}
           else={<EmptyHint p={p} text="当前没有运行中的会话。运行中的会话会留在后台，并显示在这里。" />}
@@ -1050,12 +1047,12 @@ function ActivityContent(props: {
       <Each of={groups()} key={(group) => group.key}>
         {(getGroup) => (
           <View>
-            <View style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: 4 }}>
+            <View style={{ paddingHorizontal: SPACE.lg, paddingTop: SPACE.sm, paddingBottom: SPACE.xs }}>
               <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 500, color: p.mist, fontFamily: FONT_SANS }}>
                 {getGroup().label}
               </Text>
             </View>
-            <View style={{ paddingHorizontal: 8, gap: 2 }}>
+            <View style={{ paddingHorizontal: SPACE.sm }}>
               <Each of={getGroup().items} key={(node) => `${sessionRowKey(node.session)}:${node.children.length}`}>
                 {(getNode) => (
                   <SessionTreeBranch
@@ -1116,20 +1113,20 @@ function ChatContent(props: {
   const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
 
   return (
-    <View style={{ paddingBottom: 8 }}>
-      <View style={{ paddingHorizontal: 10, paddingTop: 2, paddingBottom: 8 }}>
+    <View style={{ paddingBottom: SPACE.sm }}>
+      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.xs, paddingBottom: SPACE.sm }}>
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 9,
+            gap: GAP.related,
             borderRadius: 10,
             borderCurve: "continuous",
             borderWidth: 1,
             borderColor: p.hairline,
             backgroundColor: p.paper,
-            paddingHorizontal: 10,
-            paddingVertical: 9,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.sm,
             boxShadow: p.shadowCard,
           }}
         >
@@ -1145,7 +1142,7 @@ function ChatContent(props: {
           >
             <Icon icon={MessageSquare} size={15} style={{ color: p.ink }} />
           </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <Text style={{ fontSize: 13, lineHeight: 17, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
               {chatProject()?.name ?? "PiDeck Chat"}
             </Text>
@@ -1172,7 +1169,7 @@ function ChatContent(props: {
       <If when={pinned().length === 0}>
         <EmptyHint p={p} text="在 Chat 会话右侧点图钉，可把常用聊天固定在这里。" />
       </If>
-      <View style={{ paddingHorizontal: 6, gap: 1 }}>
+      <View style={{ paddingHorizontal: SPACE.sm }}>
         <Each of={pinned()} key={sessionRowKey}>
           {(getSession) => (
             <SessionRow
@@ -1192,7 +1189,7 @@ function ChatContent(props: {
       <If when={others().length === 0}>
         <EmptyHint p={p} text={chatProject() ? "点击右上角「新建聊天」开始对话。" : "没有可用的 Chat 项目。"} />
       </If>
-      <View style={{ paddingHorizontal: 6, gap: 1 }}>
+      <View style={{ paddingHorizontal: SPACE.sm }}>
         <Each
           of={buildSessionTree(others())}
           key={(node) => `${sessionRowKey(node.session)}:${node.children.length}`}
@@ -1257,7 +1254,7 @@ function SessionTreeBranch(props: {
     }
   };
   return (
-    <View style={{ gap: 1 }}>
+    <View>
       <SessionRow
         wb={props.wb}
         p={props.p}
@@ -1277,11 +1274,10 @@ function SessionTreeBranch(props: {
         {() => (
           <View
             style={{
-              marginLeft: 12,
-              paddingLeft: 8,
+              marginLeft: SPACE.sm,
+              paddingLeft: SPACE.sm,
               borderLeftWidth: 1,
               borderLeftColor: props.p.hairline,
-              gap: 1,
             }}
           >
             <Each of={node.children} key={(child) => `${sessionRowKey(child.session)}:${child.children.length}`}>
@@ -1339,7 +1335,7 @@ function ProjectRow(props: {
     wb.runtimes().filter((rt) => rt.projectId === projectId && rt.streaming).length;
 
   return (
-    <View style={{ gap: 2 }}>
+    <View style={{ gap: GAP.tight }}>
       <View
         canDrop={drop.canDrop}
         onDragOver={drop.onDragOver}
@@ -1358,7 +1354,7 @@ function ProjectRow(props: {
           backgroundColor: selected() ? p.paper : "transparent",
           boxShadow: selected() ? p.shadowCard : undefined,
           overflow: "hidden",
-          paddingRight: 4,
+          paddingRight: SPACE.xs,
           ...EASE_OUT,
         }}
       >
@@ -1376,10 +1372,10 @@ function ProjectRow(props: {
             minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            paddingLeft: 8,
-            paddingRight: 4,
-            paddingVertical: 7,
+            gap: GAP.tight,
+            paddingLeft: SPACE.sm,
+            paddingRight: SPACE.xs,
+            paddingVertical: SPACE.sm,
           }}
         >
           <Icon
@@ -1392,8 +1388,8 @@ function ProjectRow(props: {
             size={14}
             style={{ color: activeProject() || expanded() ? p.inkStrong : missing() ? p.warning : p.graphite, flexShrink: 0 }}
           />
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
               <Text
                 style={{
                   flex: 1,
@@ -1414,8 +1410,7 @@ function ProjectRow(props: {
               <If when={project().origin === "local"}>
                 <View
                   style={{
-                    paddingHorizontal: 5,
-                    paddingVertical: 1,
+                    paddingHorizontal: SPACE.xs,
                     borderRadius: 4,
                     borderCurve: "continuous",
                     backgroundColor: p.ash,
@@ -1474,17 +1469,15 @@ function ProjectRow(props: {
         {() => (
           <View
             style={{
-              marginLeft: 14,
-              paddingLeft: 8,
-              paddingTop: 1,
-              paddingBottom: 4,
+              marginLeft: SPACE.sm,
+              paddingLeft: SPACE.sm,
+              paddingBottom: SPACE.xs,
               borderLeftWidth: 1,
               borderLeftColor: p.hairline,
-              gap: 1,
             }}
           >
             <If when={loadingSessions() && projectList().length === 0}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm }}>
                 <Spinner p={p} size={11} />
                 <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS }}>
                   正在加载会话…
@@ -1492,7 +1485,7 @@ function ProjectRow(props: {
               </View>
             </If>
             <If when={!loadingSessions() && projectList().length === 0}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8, paddingVertical: 5 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
                 <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS }}>
                   暂无会话
                 </Text>
@@ -1502,7 +1495,7 @@ function ProjectRow(props: {
                   accessibilityLabel={`新建会话 ${project().name}`}
                   onPress={() => void wb.startNewSessionFor(projectId)}
                   hoverStyle={{ backgroundColor: p.ashHover }}
-                  style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 }}
+                  style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 5 }}
                 >
                   <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
                     + 新建
@@ -1560,15 +1553,15 @@ function ProjectGroupSection(props: {
   const list = createProjectList(wb, props.groupId);
   const members = list.items;
   return (
-    <View style={{ paddingHorizontal: 6, paddingBottom: 2 }}>
+    <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: GAP.group }}>
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
+          gap: GAP.related,
           borderRadius: 8,
-          paddingHorizontal: 4,
-          paddingVertical: 5,
+          paddingHorizontal: SPACE.xs,
+          paddingVertical: SPACE.xs,
           backgroundColor: p.ash,
           borderWidth: 1,
           borderColor: p.hairline,
@@ -1588,9 +1581,9 @@ function ProjectGroupSection(props: {
             minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
-            gap: 5,
-            paddingVertical: 2,
-            paddingHorizontal: 2,
+            gap: GAP.tight,
+            paddingVertical: SPACE.xs,
+            paddingHorizontal: SPACE.xs,
           }}
         >
           <Icon
@@ -1629,7 +1622,7 @@ function ProjectGroupSection(props: {
         />
       </View>
       <If when={!group()?.collapsed}>
-        <View style={{ paddingTop: 4, paddingLeft: 8, gap: 1 }}>
+        <View style={{ paddingTop: SPACE.xs, paddingLeft: SPACE.sm, gap: GAP.related }}>
           <If when={members().length === 0}>
             <EmptyHint p={p} text="分组里还没有目录，点右上角设置加入项目。" />
           </If>
@@ -1667,8 +1660,8 @@ function ProjectsContent(props: {
   const ungrouped = list.items;
 
   return (
-    <View style={{ paddingBottom: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 2, paddingBottom: 8 }}>
+    <View style={{ paddingBottom: SPACE.sm }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingBottom: SPACE.sm }}>
         <View
           role="button"
           focusable
@@ -1689,7 +1682,7 @@ function ProjectsContent(props: {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
-            gap: 5,
+            gap: GAP.tight,
             ...EASE_OUT,
           }}
         >
@@ -1718,7 +1711,7 @@ function ProjectsContent(props: {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
-            gap: 5,
+            gap: GAP.tight,
             ...EASE_OUT,
           }}
         >
@@ -1756,7 +1749,7 @@ function ProjectsContent(props: {
       <If when={ungrouped().length === 0 && groups().length > 0}>
         <EmptyHint p={p} text="所有项目目录都已在分组中。" />
       </If>
-      <View style={{ paddingHorizontal: 8, gap: 2 }}>
+      <View style={{ paddingHorizontal: SPACE.sm, gap: GAP.related }}>
         <Each of={ungrouped()} key={(project) => project.id}>
           {(getProject) => (
             <ProjectRow
@@ -1782,18 +1775,18 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
   const index = () => wb.indexState();
   const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
   return (
-    <View style={{ paddingBottom: 10 }}>
+    <View style={{ paddingBottom: SPACE.sm }}>
       <If when={index().indexing || (!index().ready && index().total === 0)}>
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            marginHorizontal: 10,
-            marginTop: 4,
-            marginBottom: 4,
-            paddingHorizontal: 8,
-            paddingVertical: 6,
+            gap: GAP.tight,
+            marginHorizontal: SPACE.md,
+            marginTop: SPACE.xs,
+            marginBottom: SPACE.xs,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
             borderRadius: 7,
             backgroundColor: p.accentSoft,
           }}
@@ -1807,7 +1800,7 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
         </View>
       </If>
       <If when={!index().indexing && index().ready && index().total > 0}>
-        <View style={{ paddingHorizontal: 10, paddingTop: 4, paddingBottom: 2, flexDirection: "row", alignItems: "center", gap: 5 }}>
+        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.xs, paddingBottom: SPACE.xs, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
           <Icon icon={Search} size={11} style={{ color: p.mist }} />
           <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
             已索引 {index().total} 个会话文件的内容
@@ -1827,7 +1820,7 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
         </View>
       </If>
       <If when={wb.searchStatus() === "loading"}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm }}>
           <Spinner p={p} size={12} />
           <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>搜索中…</Text>
         </View>
@@ -1845,7 +1838,7 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
           }
         />
       </If>
-      <View style={{ paddingHorizontal: 6, gap: 2 }}>
+      <View style={{ paddingHorizontal: SPACE.sm }}>
         <Each of={wb.searchResults()} key={(session) => session.id}>
           {(getSession) => (
             <SearchResultRow wb={wb} p={p} session={getSession()} now={props.now} />
@@ -1853,7 +1846,7 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
         </Each>
       </View>
       <If when={wb.searchResults().length > 0}>
-        <View style={{ paddingHorizontal: 10, paddingTop: 8 }}>
+        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>
           <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
             显示 {wb.searchResults().length} 条结果 · 点击会话会切换到所属项目
           </Text>
@@ -1897,14 +1890,14 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
       }}
     >
       {/* 统一工作区切换：活动 / 聊天 / 项目 */}
-      <View style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 }}>
+      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.md, paddingBottom: GAP.related }}>
         <ToggleGroup
           axis="horizontal"
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 2,
-            padding: 2.5,
+            gap: GAP.tight,
+            padding: SPACE.xs,
             borderRadius: 9,
             borderCurve: "continuous",
             backgroundColor: p.ash,
@@ -1926,7 +1919,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
       </View>
 
       {/* 全局会话搜索：标题、模型或内容索引 */}
-      <View style={{ paddingHorizontal: 12, paddingTop: 2, paddingBottom: 8 }}>
+      <View style={{ paddingHorizontal: SPACE.md, paddingBottom: SPACE.sm }}>
         <View
           style={{
             height: 32,
@@ -1957,7 +1950,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
               flex: 1,
               height: 30,
               paddingLeft: 0,
-              paddingRight: wb.searchQuery().trim() ? 4 : 8,
+              paddingRight: wb.searchQuery().trim() ? SPACE.xs : SPACE.sm,
               paddingTop: 0,
               paddingBottom: 0,
               backgroundColor: "transparent",
@@ -1982,7 +1975,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
           </If>
         </View>
         <If when={searchActive()}>
-          <View style={{ paddingTop: 5, paddingHorizontal: 2, flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <View style={{ paddingTop: SPACE.xs, paddingHorizontal: SPACE.xs, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <Icon icon={Search} size={10} style={{ color: p.mist }} />
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
               跨项目搜索标题与已索引的会话内容
@@ -2029,15 +2022,15 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingLeft: 12,
-          paddingRight: 8,
+          gap: GAP.group,
+          paddingLeft: SPACE.md,
+          paddingRight: SPACE.sm,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
           backgroundColor: p.rail,
         }}
       >
-        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
           <View style={{ width: 6, height: 6, borderRadius: 6, backgroundColor: p.success, flexShrink: 0 }} />
           <Text
             style={{
@@ -2054,7 +2047,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
             {wb.device()?.name ?? "本机"} · {wb.projects().filter((project) => project.kind !== "chat").length} 个项目
           </Text>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
           <IconButton
             p={p}
             icon={RefreshCw}
@@ -2078,7 +2071,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
             }
             popupStyle={{
               width: 176,
-              padding: 5,
+              padding: SPACE.xs,
               backgroundColor: p.paper,
               borderWidth: 1,
               borderColor: p.hairlineStrong,

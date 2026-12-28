@@ -24,7 +24,7 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_SANS, LIGHT, PARCHMENT, RADIUS } from "./theme";
+import { GAP, SPACE, BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_SANS, LIGHT, PARCHMENT, RADIUS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd, tip } from "./widgets";
 
@@ -59,14 +59,14 @@ function ToastBanner(props: { wb: Workbench; p: Palette; scheme: "light" | "dark
           ...enter.style,
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
+          gap: GAP.related,
           backgroundColor: toastBg(),
           borderWidth: scheme === "dark" ? 1 : 0,
           borderColor: p.hairlineStrong,
           borderRadius: 12,
           borderCurve: "continuous",
-          paddingHorizontal: 12,
-          paddingVertical: 8,
+          paddingHorizontal: SPACE.md,
+          paddingVertical: SPACE.sm,
           boxShadow: p.shadowPopover,
         }}
       >
@@ -182,9 +182,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            paddingLeft: 12,
-            paddingRight: 10,
+            gap: GAP.related,
+            paddingLeft: SPACE.md,
+            paddingRight: SPACE.sm,
           }}
         >
         <View
@@ -197,9 +197,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             height: CONTROL.sm,
             flexDirection: "row",
             alignItems: "center",
-            gap: 7,
-            paddingHorizontal: 6,
-            marginLeft: -6,
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.xs,
+            marginLeft: -SPACE.xs,
             borderRadius: RADIUS.control,
             borderCurve: "continuous",
             flexShrink: 0,
@@ -218,7 +218,6 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
               lineHeight: 16,
               fontWeight: 650,
               letterSpacing: -0.28,
-              marginTop: -0.5,
               color: p.inkStrong,
               fontFamily: FONT_SANS,
             }}
@@ -227,16 +226,15 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           </Text>
         </View>
 
-        <View style={{ width: 1, height: 14, backgroundColor: p.hairlineStrong, marginHorizontal: 2, flexShrink: 0 }} />
+        <View style={{ width: 1, height: 14, backgroundColor: p.hairlineStrong, flexShrink: 0 }} />
 
-        <View style={{ flex: 1, minWidth: 0, paddingLeft: 2, justifyContent: "center" }}>
+        <View style={{ flex: 1, minWidth: 0, justifyContent: "center" }}>
           <Text
             style={{
               fontSize: 12,
               lineHeight: 16,
               fontWeight: 500,
               letterSpacing: -0.1,
-              marginTop: -0.5,
               color: p.graphite,
               fontFamily: FONT_SANS,
               numberOfLines: 1,
@@ -257,9 +255,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             height: CONTROL.sm,
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            paddingLeft: 9,
-            paddingRight: 5,
+            gap: GAP.tight,
+            paddingLeft: SPACE.sm,
+            paddingRight: SPACE.xs,
             borderRadius: RADIUS.control,
             borderCurve: "continuous",
             backgroundColor: p.ash,
@@ -272,7 +270,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           activeStyle={{ backgroundColor: p.ashActive }}
         >
           <Icon icon={Search} size={13} style={{ color: p.graphite, flexShrink: 0 }} />
-          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, marginTop: -0.5, color: p.slate, fontFamily: FONT_SANS }}>
+          <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>
             命令
           </Text>
           <Kbd p={p}>Ctrl K</Kbd>

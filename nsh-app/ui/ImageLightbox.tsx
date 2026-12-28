@@ -10,7 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "nsh-icon-lucide";
-import { DARK, EASE_OUT, FONT_MONO, FONT_SANS, type Palette } from "./theme";
+import { GAP, SPACE, DARK, EASE_OUT, FONT_MONO, FONT_SANS, type Palette } from "./theme";
 import type { LightboxImageItem, Workbench } from "./workbench";
 import { tip } from "./widgets";
 
@@ -180,14 +180,14 @@ export function ImageLightboxView(props: {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingHorizontal: 16,
-            gap: 12,
+            paddingHorizontal: SPACE.lg,
+            gap: GAP.group,
             backgroundColor: "rgba(15, 17, 23, 0.72)",
             borderBottomWidth: 1,
             borderBottomColor: "rgba(255,255,255,0.08)",
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <Text
               style={{
                 flexShrink: 1,
@@ -204,8 +204,8 @@ export function ImageLightboxView(props: {
             <If when={count() > 1}>
               <View
                 style={{
-                  paddingHorizontal: 7,
-                  paddingVertical: 2,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.xs,
                   borderRadius: 999,
                   backgroundColor: "rgba(255,255,255,0.12)",
                   flexShrink: 0,
@@ -226,7 +226,7 @@ export function ImageLightboxView(props: {
             </If>
           </View>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
             <LightboxToolButton
               p={p}
               icon={ZoomOut}
@@ -245,7 +245,7 @@ export function ImageLightboxView(props: {
               style={{
                 minWidth: 48,
                 height: 28,
-                paddingHorizontal: 8,
+                paddingHorizontal: SPACE.sm,
                 borderRadius: 6,
                 alignItems: "center",
                 justifyContent: "center",
@@ -284,7 +284,7 @@ export function ImageLightboxView(props: {
               onPress={resetZoom}
             />
 
-            <View style={{ width: 1, height: 16, backgroundColor: "rgba(255,255,255,0.14)", marginHorizontal: 4 }} />
+            <View style={{ width: 1, height: 16, backgroundColor: "rgba(255,255,255,0.14)", marginHorizontal: SPACE.xs }} />
 
             <LightboxToolButton
               p={p}
@@ -306,7 +306,7 @@ export function ImageLightboxView(props: {
               />
             </If>
 
-            <View style={{ width: 1, height: 16, backgroundColor: "rgba(255,255,255,0.14)", marginHorizontal: 4 }} />
+            <View style={{ width: 1, height: 16, backgroundColor: "rgba(255,255,255,0.14)", marginHorizontal: SPACE.xs }} />
 
             <LightboxToolButton
               p={p}
@@ -326,7 +326,7 @@ export function ImageLightboxView(props: {
               style={{
                 flex: 1,
                 minHeight: 460,
-                padding: 28,
+                padding: SPACE.gutter,
                 alignItems: "center",
                 justifyContent: "center",
               }}
@@ -379,7 +379,7 @@ export function ImageLightboxView(props: {
                   position: "absolute",
                   left: 16,
                   top: "50%",
-                  marginTop: -20,
+                  marginTop: -SPACE.panel,
                   width: 40,
                   height: 40,
                   borderRadius: 20,
@@ -405,7 +405,7 @@ export function ImageLightboxView(props: {
                   position: "absolute",
                   right: 16,
                   top: "50%",
-                  marginTop: -20,
+                  marginTop: -SPACE.panel,
                   width: 40,
                   height: 40,
                   borderRadius: 20,
@@ -433,8 +433,8 @@ export function ImageLightboxView(props: {
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "center",
-              gap: 8,
-              paddingHorizontal: 16,
+              gap: GAP.related,
+              paddingHorizontal: SPACE.lg,
               backgroundColor: "rgba(15, 17, 23, 0.72)",
               borderTopWidth: 1,
               borderTopColor: "rgba(255,255,255,0.08)",

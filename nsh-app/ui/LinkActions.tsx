@@ -1,7 +1,7 @@
 import { Text, type JSX } from "nsh";
 import { ContextMenu, MenuItem, type TextViewContextMenuSelectEvent, type TextViewLinkPressEvent, type TextViewMenuItem } from "nsh/base";
 import { isExternalWebUrl, parseFileLinkTarget, type ParsedFileLink } from "./fileLinks";
-import type { Palette } from "./theme";
+import { SPACE, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
 
 const local = ["file", "path", "pideck-file"];
@@ -97,12 +97,12 @@ export function ResourceMenu(props: { wb: Workbench; p: Palette; url: string; tr
   if (!items.length) return trigger;
   const actions = linkActions(wb);
   return (
-    <ContextMenu trigger={trigger} popupStyle={{ width: 186, padding: 5, backgroundColor: p.paper,
+    <ContextMenu trigger={trigger} popupStyle={{ width: 186, padding: SPACE.xs, backgroundColor: p.paper,
       borderWidth: 1, borderColor: p.hairlineStrong, borderRadius: 10, boxShadow: p.shadowModal }}>
       <Each of={items} key={item => item.id}>
         {item => (
           <MenuItem onSelect={() => actions.select({ id: item().id, url })}
-            style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }} hoverStyle={{ backgroundColor: p.ash }}>
+            style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }} hoverStyle={{ backgroundColor: p.ash }}>
             <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{item().label}</Text>
           </MenuItem>
         )}

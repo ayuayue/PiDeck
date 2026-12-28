@@ -4,7 +4,7 @@ import type { FileContent, LocalImageData } from "./api";
 import { isImageFilePath, isLocalImageSrc } from "./fileLinks";
 import { documentUrl, fileUrl, linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { MarkdownImageNode, textViewStyles } from "./Timeline";
-import { FONT_MONO, type Palette } from "./theme";
+import { SPACE, FONT_MONO, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -18,7 +18,7 @@ function DocumentPreview(props: PreviewProps) {
   const styles = textViewStyles(p);
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ paddingHorizontal: 14, paddingBottom: 24, paddingTop: 8, minWidth: 0 }}>
+      <View style={{ paddingHorizontal: SPACE.lg, paddingBottom: SPACE.xl, paddingTop: SPACE.sm, minWidth: 0 }}>
         <TextView
           selectable
           html={html() ? file().content : undefined}
@@ -83,7 +83,7 @@ function PicturePreview(props: PreviewProps) {
   return (
     <If when={!failed()} else={
       <View style={{ flex: 1, minHeight: 0 }}>
-        <Text style={{ color: p.graphite, padding: 12, fontSize: 12 }}>图片无法解码或超过 20 MB，显示原始内容。</Text>
+        <Text style={{ color: p.graphite, padding: SPACE.md, fontSize: 12 }}>图片无法解码或超过 20 MB，显示原始内容。</Text>
         <RawPreview {...props} />
       </View>
     }>
@@ -91,7 +91,7 @@ function PicturePreview(props: PreviewProps) {
         {() => (
           <ResourceMenu wb={wb} p={p} url={fileUrl(image()?.path ?? "")} trigger={
             <View role="button" focusable accessible accessibilityLabel={`预览图片 ${file().name}`}
-              tooltip={tip(p, "点击查看大图")} onPress={open} style={{ padding: 12, width: "100%", height: 300 }}>
+              tooltip={tip(p, "点击查看大图")} onPress={open} style={{ padding: SPACE.md, width: "100%", height: 300 }}>
               <Image src={image()?.dataUrl} onError={() => failed.set(true)}
                 style={{ width: "100%", height: "100%", objectFit: "contain" }} />
             </View>
@@ -111,12 +111,12 @@ export function FilePreview(props: { wb: Workbench; p: Palette }) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={document()}>
         <Tabs orientation="horizontal" accessibilityLabel="文档显示方式"
-          style={{ height: 32, flexDirection: "row", paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: p.hairline }}
+          style={{ height: 32, flexDirection: "row", paddingHorizontal: SPACE.sm, borderBottomWidth: 1, borderBottomColor: p.hairline }}
           indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0 }}>
           <Each of={["预览", "源码"]}>
             {label => (
               <Tab selected={raw() === (label() === "源码")} onPress={() => raw.set(label() === "源码")}
-                style={{ paddingHorizontal: 10, justifyContent: "center" }}>
+                style={{ paddingHorizontal: SPACE.sm, justifyContent: "center" }}>
                 <Text style={{ fontSize: 12, fontWeight: 500, color: raw() === (label() === "源码") ? p.inkStrong : p.graphite }}>{label()}</Text>
               </Tab>
             )}

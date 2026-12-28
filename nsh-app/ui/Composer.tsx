@@ -22,7 +22,7 @@ import { ModelDropdown, ThinkingDropdown } from "./ComposerPickers";
 import { GoalBanner, goalStatusTone } from "./GoalPanel";
 import { computeGoalProgress, goalStatusLabel } from "./goalMode";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
+import { GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, Spinner, onAccent, tip } from "./widgets";
 
@@ -87,7 +87,7 @@ export function Composer(props: {
   const scheme = props.scheme;
   const contentHeight = signal(24);
   const focused = signal(false);
-  const height = () => Math.min(168, Math.max(48, contentHeight() + 24));
+  const height = () => Math.min(168, Math.max(48, contentHeight() + SPACE.lg + SPACE.sm));
   // 丝滑打字机光标：隐藏原生硬跳光标，使用 UI 线程原生 Spring 驱动主光标 + 柔和拖影，
   // 连续输入时保持速度动量平滑滑行，停顿后切入平滑正弦呼吸闪烁。
   const caretBox = signal<{ x: number; y: number; h: number } | null>(null);
@@ -98,12 +98,12 @@ export function Composer(props: {
   const caretIdle = computed(
     () => caretVisible() && !typing() && !composing(),
   );
-  const caretAnimX = createAnimatedValue(18);
+  const caretAnimX = createAnimatedValue(SPACE.lg);
   const caretAnimY = createAnimatedValue(16);
   const caretAnimScaleX = createAnimatedValue(1);
   const caretAnimScaleY = createAnimatedValue(1);
   const caretAnimOpacity = createAnimatedValue(0);
-  const trailAnimX = createAnimatedValue(18);
+  const trailAnimX = createAnimatedValue(SPACE.lg);
   const trailAnimY = createAnimatedValue(16);
   const trailAnimScaleX = createAnimatedValue(1);
   const trailAnimScaleY = createAnimatedValue(1);
@@ -536,23 +536,23 @@ export function Composer(props: {
 
   return (
     <View style={{ paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.sm, paddingBottom: SPACE.xl }}>
-      <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", gap: SPACE.sm }}>
+      <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", gap: GAP.group }}>
         <If when={!!wb.chat.error()}>
           {() => (
             <View
               style={{
                 flexDirection: "row",
                 alignItems: "flex-start",
-                gap: 8,
+                gap: GAP.related,
                 backgroundColor: p.dangerBg,
                 borderWidth: 1,
                 borderColor: "rgba(180,35,24,0.22)",
                 borderRadius: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
+                paddingHorizontal: SPACE.md,
+                paddingVertical: SPACE.sm,
               }}
             >
-              <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+              <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
               <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: p.danger }}>
                 {wb.chat.error()}
               </Text>
@@ -570,8 +570,8 @@ export function Composer(props: {
 
         <If when={wb.queued().length > 0}>
           {() => (
-            <View style={{ gap: 4, paddingHorizontal: 10 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ gap: GAP.tight, paddingHorizontal: SPACE.md }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                 <Text style={{ fontSize: 12, color: p.graphite }}>
                   {wb.queuePaused() ? "排队已暂停" : "等待发送"} · {wb.queued().length}
                 </Text>
@@ -586,7 +586,7 @@ export function Composer(props: {
               <Scroll style={{ height: Math.min(wb.queued().length, 3) * 26 }}>
                 <Each of={wb.queued()} key={(item) => item.id}>
                   {(item, index) => (
-                    <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                       <Text style={{ fontSize: 11, color: p.mist }}>{index() + 1}</Text>
                       <Text style={{ flex: 1, fontSize: 12, color: p.charcoal, numberOfLines: 1 }}>
                         {(item().images.length ? item().images.length + " 张图片" + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
@@ -654,7 +654,7 @@ export function Composer(props: {
                   left: 0,
                   right: 0,
                   bottom: "100%",
-                  marginBottom: 8,
+                  marginBottom: SPACE.sm,
                   zIndex: 30,
                   backgroundColor: p.paper,
                   borderWidth: 1,
@@ -669,9 +669,9 @@ export function Composer(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
+                    gap: GAP.tight,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                     borderBottomWidth: 1,
                     borderBottomColor: p.hairline,
                     backgroundColor: p.canvasRaised,
@@ -697,7 +697,7 @@ export function Composer(props: {
 
                 <If when={entryCount() === 0}>
                   {() => (
-                    <View style={{ paddingVertical: 18, alignItems: "center" }}>
+                    <View style={{ paddingVertical: SPACE.lg, alignItems: "center" }}>
                       <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>
                         {slashOpen()
                           ? "没有匹配的命令，直接发送会作为普通消息"
@@ -711,7 +711,7 @@ export function Composer(props: {
 
                 <If when={entryCount() > 0}>
                   {() => (
-                    <View style={{ padding: 6, gap: 1 }}>
+                    <View style={{ padding: SPACE.xs }}>
                       <Each of={rows()} key={(row) => row.key}>
                         {(getRow) => {
                           const row = getRow();
@@ -731,9 +731,9 @@ export function Composer(props: {
                               style={{
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 9,
-                                paddingHorizontal: 9,
-                                paddingVertical: 7,
+                                gap: GAP.related,
+                                paddingHorizontal: SPACE.sm,
+                                paddingVertical: SPACE.sm,
                                 borderRadius: 8,
                                 backgroundColor: isActive() ? p.brandSoft : "transparent",
                                 ...EASE_OUT,
@@ -794,7 +794,7 @@ export function Composer(props: {
 
           <If when={!recall() && wb.images().length > 0}>
             {() => (
-              <View style={{ paddingHorizontal: 14, paddingTop: 10, gap: 6 }}>
+              <View style={{ paddingHorizontal: SPACE.lg, paddingTop: SPACE.lg, gap: GAP.related }}>
                 <ChatImages wb={wb} images={wb.images()} p={p} remove={(i) => {
                   if (!reading()) wb.setImages(wb.images().filter((_, index) => index !== i));
                 }} />
@@ -805,7 +805,7 @@ export function Composer(props: {
             )}
           </If>
           <If when={!!reading()}>
-            <Text style={{ paddingLeft: 14, paddingTop: 8, color: p.graphite, fontSize: 12 }}>正在读取图片…</Text>
+            <Text style={{ paddingLeft: SPACE.lg, paddingTop: SPACE.sm, color: p.graphite, fontSize: 12 }}>正在读取图片…</Text>
           </If>
           <View style={{ position: "relative", overflow: "hidden" }}>
             <Input
@@ -882,9 +882,9 @@ export function Composer(props: {
               style={{
                 height: height(),
                 maxHeight: 168,
-                paddingHorizontal: 18,
-                paddingTop: 14,
-                paddingBottom: 9,
+                paddingHorizontal: SPACE.lg,
+                paddingTop: SPACE.lg,
+                paddingBottom: SPACE.sm,
                 backgroundColor: "transparent",
                 color: p.charcoal,
                 fontSize: TYPE.body,
@@ -941,11 +941,11 @@ export function Composer(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: compact() ? SPACE.xxs : SPACE.xs,
-              paddingLeft: 12,
-              paddingRight: 12,
-              paddingBottom: 11,
-              paddingTop: 4,
+              gap: compact() ? GAP.tight : GAP.related,
+              paddingLeft: SPACE.md,
+              paddingRight: SPACE.md,
+              paddingBottom: SPACE.md,
+              paddingTop: SPACE.xs,
             }}
           >
             <If when={wb.canChooseBackend()}>
@@ -993,12 +993,12 @@ export function Composer(props: {
                   onPress={() => wb.openGoalDialog(goal() ? "edit" : "create")}
                   style={{
                     height: 26,
-                    paddingHorizontal: 8,
+                    paddingHorizontal: SPACE.sm,
                     borderRadius: 7,
                     borderCurve: "continuous",
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 5,
+                    gap: GAP.tight,
                     backgroundColor: tone() ? tone()!.bg : "transparent",
                     borderWidth: 1,
                     borderColor: tone() ? tone()!.border : "transparent",
@@ -1032,13 +1032,13 @@ export function Composer(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 4,
-                    paddingHorizontal: 6,
-                    paddingVertical: 3,
+                    gap: GAP.tight,
+                    paddingHorizontal: SPACE.xs,
+                    paddingVertical: SPACE.xs,
                     borderRadius: 6,
                     borderCurve: "continuous",
                     maxWidth: 170,
-                    marginRight: 4,
+                    marginRight: SPACE.xs,
                   }}
                   tooltip={tip(p, project()?.path ?? "")}
                 >
@@ -1056,10 +1056,10 @@ export function Composer(props: {
             <If
               when={active()}
               else={
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <If when={preparing()}>
                     {() => (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginRight: 2 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Spinner p={p} size={12} color={p.graphite} />
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>启动中…</Text>
                       </View>
@@ -1101,10 +1101,10 @@ export function Composer(props: {
               }
             >
               {() => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <If when={waitingStartToSend()}>
                     {() => (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginRight: 2 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Spinner p={p} size={12} color={p.graphite} />
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>等待启动…</Text>
                       </View>
@@ -1113,7 +1113,7 @@ export function Composer(props: {
                   <If when={canQueue() && !props.disabled && ready()}>
                     {() => (
                       <View role="button" accessible accessibilityLabel="加入队列" tooltip={tip(p, "加入队列（Enter）")}
-                        onPress={submit} style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
+                        onPress={submit} style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
                         <Text style={{ fontSize: 12, color: p.brand }}>排队</Text>
                       </View>
                     )}

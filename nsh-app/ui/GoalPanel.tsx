@@ -40,6 +40,7 @@ import {
   formatClock,
   formatDuration,
   RADIUS,
+  GAP,
   SPACE,
   TABULAR_NUMS,
   TYPE,
@@ -176,13 +177,13 @@ function CompactActionButton(props: {
       }}
       style={{
         height: 24,
-        paddingHorizontal: props.label ? 8 : 6,
+        paddingHorizontal: props.label ? SPACE.sm : SPACE.xs,
         borderRadius: 6,
         borderCurve: "continuous",
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
-        gap: 4,
+        gap: GAP.tight,
         backgroundColor: bg,
         borderWidth: border === "transparent" ? 0 : 1,
         borderColor: border,
@@ -331,10 +332,10 @@ export function GoalBanner(props: {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 8,
-                paddingHorizontal: 12,
-                paddingTop: 9,
-                paddingBottom: 8,
+                gap: GAP.group,
+                paddingHorizontal: SPACE.md,
+                paddingTop: SPACE.sm,
+                paddingBottom: SPACE.sm,
               }}
             >
               {/* 状态徽章 */}
@@ -343,9 +344,9 @@ export function GoalBanner(props: {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 5,
-                  paddingHorizontal: 7,
-                  paddingVertical: 3,
+                  gap: GAP.tight,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.xs,
                   borderRadius: RADIUS.pill,
                   backgroundColor: tone().bg,
                   borderWidth: 1,
@@ -378,7 +379,7 @@ export function GoalBanner(props: {
                 accessible
                 accessibilityLabel="切换目标详情"
                 onPress={() => expanded.set(!expanded())}
-                style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}
+                style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight }}
               >
                 <Text
                   testID="goal-title-text"
@@ -398,10 +399,10 @@ export function GoalBanner(props: {
               </View>
 
               {/* 进度与耗时指标 */}
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
                 <If when={progress().totalSteps > 0}>
                   {() => (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                       <Icon icon={ListTodo} size={11} style={{ color: p.graphite }} />
                       <Text
                         testID="goal-step-counter"
@@ -430,7 +431,7 @@ export function GoalBanner(props: {
                 >
                   {progress().turnLabel}
                 </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                   <Icon icon={Clock} size={10.5} style={{ color: p.mist }} />
                   <Text
                     style={{
@@ -447,7 +448,7 @@ export function GoalBanner(props: {
               </View>
 
               {/* 快捷操作区 */}
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                 <If when={status() === "active"}>
                   {() => (
                     <CompactActionButton
@@ -572,16 +573,16 @@ export function GoalBanner(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "flex-start",
-                    gap: 7,
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
+                    gap: GAP.related,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                     backgroundColor: p.warningBg,
                     borderTopWidth: 1,
                     borderTopColor: p.warningBorder,
                   }}
                 >
-                  <Icon icon={CircleAlert} size={13} style={{ color: p.warning, marginTop: 1.5, flexShrink: 0 }} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Icon icon={CircleAlert} size={13} style={{ color: p.warning, flexShrink: 0 }} />
+                  <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                     <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 500, color: p.warning }}>
                       {goal().blockedReason || "助手需要你的进一步说明或决策"}
                     </Text>
@@ -599,9 +600,9 @@ export function GoalBanner(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 7,
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
+                    gap: GAP.related,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                     backgroundColor: p.successBg,
                     borderTopWidth: 1,
                     borderTopColor: "rgba(21,128,61,0.18)",
@@ -631,9 +632,9 @@ export function GoalBanner(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 7,
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
+                    gap: GAP.related,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                     backgroundColor: p.warningBg,
                     borderTopWidth: 1,
                     borderTopColor: p.warningBorder,
@@ -659,9 +660,9 @@ export function GoalBanner(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
+                    gap: GAP.related,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                     backgroundColor: p.canvasRaised,
                     borderTopWidth: 1,
                     borderTopColor: p.hairline,
@@ -701,16 +702,16 @@ export function GoalBanner(props: {
                 <View
                   testID="goal-details"
                   style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    gap: SPACE.sm,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
+                    gap: GAP.group,
                     backgroundColor: p.canvasRaised,
                     borderTopWidth: 1,
                     borderTopColor: p.hairline,
                   }}
                 >
                   {/* 目标与验收标准 */}
-                  <View style={{ gap: 4 }}>
+                  <View style={{ gap: GAP.tight }}>
                     <Text style={{ fontSize: TYPE.caption, lineHeight: 17, color: p.ink, fontWeight: 500 }}>
                       {goal().goal}
                     </Text>
@@ -731,9 +732,9 @@ export function GoalBanner(props: {
                   </View>
 
                   {/* 步骤清单 */}
-                  <View style={{ gap: 5 }}>
+                  <View style={{ gap: GAP.related }}>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Icon icon={ListTodo} size={12} style={{ color: p.graphite }} />
                         <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, color: p.slate }}>
                           步骤进度
@@ -759,16 +760,16 @@ export function GoalBanner(props: {
                     <If when={goal().steps.length > 0}>
                       {() => (
                         <Scroll style={{ maxHeight: 140 }}>
-                          <View style={{ gap: 3 }}>
+                          <View style={{ gap: GAP.tight }}>
                             <Each of={goal().steps} key={(step) => step.id}>
                               {(getStep) => (
                                 <View
                                   style={{
                                     flexDirection: "row",
                                     alignItems: "center",
-                                    gap: 7,
-                                    paddingHorizontal: 6,
-                                    paddingVertical: 4,
+                                    gap: GAP.related,
+                                    paddingHorizontal: SPACE.xs,
+                                    paddingVertical: SPACE.xs,
                                     borderRadius: 6,
                                     backgroundColor: p.paper,
                                     borderWidth: 1,
@@ -833,7 +834,7 @@ export function GoalBanner(props: {
                     </If>
 
                     {/* 内联添加步骤 */}
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                       <Input
                         value={newStepText()}
                         placeholder="添加新步骤，回车确认…"
@@ -843,7 +844,7 @@ export function GoalBanner(props: {
                         style={{
                           flex: 1,
                           height: 28,
-                          paddingHorizontal: 8,
+                          paddingHorizontal: SPACE.sm,
                           borderRadius: 6,
                           borderWidth: 1,
                           borderColor: p.hairlineStrong,
@@ -870,7 +871,7 @@ export function GoalBanner(props: {
                   {/* 执行记录（可折叠） */}
                   <If when={goal().history.length > 0}>
                     {() => (
-                      <View style={{ gap: 4 }}>
+                      <View style={{ gap: GAP.related }}>
                         <View
                           role="button"
                           accessible
@@ -879,9 +880,9 @@ export function GoalBanner(props: {
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 5,
+                            gap: GAP.tight,
                             alignSelf: "flex-start",
-                            paddingVertical: 2,
+                            paddingVertical: SPACE.xs,
                           }}
                         >
                           <Icon icon={History} size={11.5} style={{ color: p.graphite }} />
@@ -897,16 +898,16 @@ export function GoalBanner(props: {
                         <If when={historyOpen()}>
                           {() => (
                             <Scroll style={{ maxHeight: 112 }}>
-                              <View style={{ gap: 3 }}>
+                              <View style={{ gap: GAP.tight }}>
                                 <Each of={reversedHistory()} key={(item, idx) => `${item.at}-${idx}`}>
                                   {(getEntry) => (
                                     <View
                                       style={{
                                         flexDirection: "row",
                                         alignItems: "flex-start",
-                                        gap: 6,
-                                        paddingHorizontal: 6,
-                                        paddingVertical: 3,
+                                        gap: GAP.related,
+                                        paddingHorizontal: SPACE.xs,
+                                        paddingVertical: SPACE.xs,
                                       }}
                                     >
                                       <Text
@@ -983,8 +984,8 @@ function fieldInputStyle(p: Palette, height: number) {
   return {
     width: "100%" as const,
     height,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: SPACE.md,
+    paddingVertical: SPACE.sm,
     borderRadius: RADIUS.control,
     borderWidth: 1,
     borderColor: p.hairlineStrong,
@@ -1023,7 +1024,7 @@ function DialogButton(props: {
       activeStyle={{ opacity: props.disabled ? 0.5 : 0.8 }}
       style={{
         height: 32,
-        paddingHorizontal: 14,
+        paddingHorizontal: SPACE.md,
         borderRadius: RADIUS.control,
         borderCurve: "continuous",
         alignItems: "center",
@@ -1117,10 +1118,10 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 10,
-            paddingHorizontal: 16,
-            paddingTop: 14,
-            paddingBottom: 12,
+            gap: GAP.group,
+            paddingHorizontal: SPACE.lg,
+            paddingTop: SPACE.lg,
+            paddingBottom: SPACE.md,
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
           }}
@@ -1140,7 +1141,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
           >
             <Icon icon={Target} size={15} style={{ color: p.brand }} />
           </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
               {isEdit ? "编辑目标" : "开启目标模式"}
             </Text>
@@ -1152,8 +1153,8 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
         </View>
 
         {/* 表单主体 */}
-        <View style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 12 }}>
-          <View style={{ gap: 5 }}>
+        <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.block }}>
+          <View style={{ gap: GAP.tight }}>
             <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
               目标描述 *
             </Text>
@@ -1171,7 +1172,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
             />
           </View>
 
-          <View style={{ gap: 5 }}>
+          <View style={{ gap: GAP.tight }}>
             <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
               验收标准（可选）
             </Text>
@@ -1185,7 +1186,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
             />
           </View>
 
-          <View style={{ gap: 5 }}>
+          <View style={{ gap: GAP.tight }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
                 步骤清单（可选，每行一步）
@@ -1205,7 +1206,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
           </View>
 
           {/* 最大轮数上限 */}
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: GAP.related }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
                 自动推进轮数上限
@@ -1214,7 +1215,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
                 触达上限后自动暂停，可随时追加轮数
               </Text>
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexWrap: "wrap" }}>
               <Each of={[...GOAL_MAX_TURN_PRESETS]} key={(n) => String(n)}>
                 {(getPreset) => {
                   const preset = getPreset();
@@ -1229,7 +1230,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
                       style={{
                         height: 28,
                         minWidth: 52,
-                        paddingHorizontal: 10,
+                        paddingHorizontal: SPACE.md,
                         borderRadius: RADIUS.control,
                         borderCurve: "continuous",
                         flexDirection: "row",
@@ -1272,8 +1273,8 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 8,
-                  paddingVertical: 4,
+                  gap: GAP.related,
+                  paddingVertical: SPACE.xs,
                   alignSelf: "flex-start",
                 }}
               >
@@ -1316,8 +1317,8 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingHorizontal: 16,
-            paddingVertical: 12,
+            paddingHorizontal: SPACE.lg,
+            paddingVertical: SPACE.md,
             borderTopWidth: 1,
             borderTopColor: p.hairline,
             backgroundColor: p.canvasRaised,
@@ -1339,7 +1340,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
               )}
             </If>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <DialogButton p={p} label="取消" disabled={saving()} onPress={close} />
             <DialogButton
               p={p}

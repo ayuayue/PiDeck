@@ -23,7 +23,7 @@ import {
 import type { Project, Session } from "./api";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import { draftTabProject } from "./sessionTabs";
 import type { Workbench } from "./workbench";
 import { Dot, Pill, Spinner, tip } from "./widgets";
@@ -41,7 +41,7 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
         borderColor: active() ? p.hairlineStrong : "transparent",
         backgroundColor: active() ? p.paper : "transparent",
         boxShadow: active() ? p.shadowCard : undefined,
-        paddingLeft: 8, paddingRight: 4, gap: 5,
+        paddingLeft: SPACE.sm, paddingRight: SPACE.xs, gap: GAP.related,
       }}
       hoverStyle={active() ? undefined : { backgroundColor: p.ashHover }}
     >
@@ -49,7 +49,7 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
         role="button" focusable accessible
         accessibilityLabel={`标签 新会话 ${name()}`}
         onPress={() => wb.activateSessionTab(id)}
-        style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1, height: "100%" }}
+        style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 1, height: "100%" }}
       >
         <Icon icon={Sparkles} size={12.5} style={{ color: p.brand, flexShrink: 0 }} />
         <Text style={{
@@ -105,8 +105,8 @@ function TabMenuItem(props: {
       style={{
         minHeight: 28,
         borderRadius: 6,
-        paddingHorizontal: 8,
-        paddingVertical: 5,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.xs,
         justifyContent: "center",
         opacity: props.disabled ? 0.5 : 1,
         ...EASE_OUT,
@@ -114,7 +114,7 @@ function TabMenuItem(props: {
       hoverStyle={{ backgroundColor: props.disabled ? "transparent" : props.danger ? p.dangerBg : p.ashHover }}
       activeStyle={{ backgroundColor: props.disabled ? "transparent" : p.ashActive }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
         <Icon icon={props.icon} size={13} style={{ color: fg, flexShrink: 0 }} />
         <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 16, fontWeight: 500, color: fg, fontFamily: FONT_SANS, numberOfLines: 1 }}>
           {props.label}
@@ -152,7 +152,7 @@ function SessionMenuItems(props: { wb: Workbench; p: Palette; session: () => Ses
         disabled={!(session().filePath || session().archivePath) || !!wb.sessionAction()}
         onSelect={() => void wb.exportSession(session())}
       />
-      <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+      <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
       <TabMenuItem p={p} icon={Archive} label="归档会话" onSelect={() => void wb.archiveSession(session(), true)} />
       <TabMenuItem p={p} icon={Trash2} label="删除会话" danger onSelect={() => wb.openSessionDialog("delete", session())} />
     </>
@@ -198,7 +198,7 @@ function SessionActions(props: { wb: Workbench; p: Palette; session: () => Sessi
         align="end"
         trigger={button(Ellipsis, "更多会话操作")}
         popupStyle={{
-          width: 180, padding: 5, backgroundColor: p.paper, borderWidth: 1,
+          width: 180, padding: SPACE.xs, backgroundColor: p.paper, borderWidth: 1,
           borderColor: p.hairlineStrong, borderRadius: 10, boxShadow: p.shadowModal,
         }}
       >
@@ -212,7 +212,7 @@ function SessionActions(props: { wb: Workbench; p: Palette; session: () => Sessi
                 disabled={blocked()}
                 onSelect={() => restart()}
               />
-              <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+              <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
             </>
           )}
         </If>
@@ -319,7 +319,7 @@ function SessionTabPill(props: {
         borderColor: active() ? p.hairlineStrong : "transparent",
         backgroundColor: active() ? p.paper : "transparent",
         boxShadow: active() ? p.shadowCard : undefined,
-        paddingRight: pinned() ? 0 : 4,
+        paddingRight: pinned() ? 0 : SPACE.xs,
         ...EASE_OUT,
       }}
       hoverStyle={active() ? undefined : { backgroundColor: p.ashHover }}
@@ -351,12 +351,12 @@ function SessionTabPill(props: {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 5,
+          gap: GAP.tight,
           height: "100%",
           minWidth: 0,
           flexShrink: 1,
-          paddingLeft: 8,
-          paddingRight: pinned() ? 8 : 4,
+          paddingLeft: SPACE.sm,
+          paddingRight: pinned() ? SPACE.sm : SPACE.xs,
         }}
       >
         <If when={dotColor() !== null}>
@@ -372,8 +372,7 @@ function SessionTabPill(props: {
           {() => (
             <View
               style={{
-                paddingHorizontal: 4,
-                paddingVertical: 0.5,
+                paddingHorizontal: SPACE.xs,
                 borderRadius: 3,
                 backgroundColor: p.ash,
                 flexShrink: 0,
@@ -435,7 +434,7 @@ function SessionTabPill(props: {
       trigger={pill}
       popupStyle={{
         width: 204,
-        padding: 5,
+        padding: SPACE.xs,
         backgroundColor: p.paper,
         borderWidth: 1,
         borderColor: p.hairlineStrong,
@@ -477,7 +476,7 @@ function SessionTabPill(props: {
       <If when={!!session()}>
         {() => (
           <>
-            <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+            <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
             <SessionMenuItems wb={wb} p={p} session={() => session()!} />
           </>
         )}
@@ -541,7 +540,7 @@ function NewTabButton(props: { wb: Workbench; p: Palette }) {
           trigger={buttonView()}
           popupStyle={{
             width: 224,
-            padding: 5,
+            padding: SPACE.xs,
             backgroundColor: p.paper,
             borderWidth: 1,
             borderColor: p.hairlineStrong,
@@ -560,7 +559,7 @@ function NewTabButton(props: { wb: Workbench; p: Palette }) {
                     label={`在「${current.name}」新建会话`}
                     onSelect={() => void wb.startNewSessionFor(current.id)}
                   />
-                  <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+                  <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
                 </>
               );
             }}
@@ -652,10 +651,10 @@ export function SessionTabsBar(props: {
           contentStyle={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 4,
+            gap: GAP.related,
             height: 48,
-            paddingLeft: 10,
-            paddingRight: 10,
+            paddingLeft: SPACE.sm,
+            paddingRight: SPACE.sm,
           }}
         >
           <If when={view() === "home"}>
@@ -664,9 +663,9 @@ export function SessionTabsBar(props: {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 5,
+                  gap: GAP.tight,
                   height: 30,
-                  paddingHorizontal: 9,
+                  paddingHorizontal: SPACE.sm,
                   borderRadius: 7,
                   borderCurve: "continuous",
                   borderWidth: 1,
@@ -701,7 +700,7 @@ export function SessionTabsBar(props: {
                   width: 1,
                   height: 18,
                   backgroundColor: p.hairlineStrong,
-                  marginHorizontal: 2,
+                  marginHorizontal: SPACE.xs,
                   flexShrink: 0,
                 }}
               />
@@ -721,7 +720,7 @@ export function SessionTabsBar(props: {
                     width: 1,
                     height: 18,
                     backgroundColor: p.hairlineStrong,
-                    marginHorizontal: 2,
+                    marginHorizontal: SPACE.xs,
                     flexShrink: 0,
                   }}
                 />
@@ -746,9 +745,9 @@ export function SessionTabsBar(props: {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
-          paddingLeft: 8,
-          paddingRight: 12,
+          gap: GAP.related,
+          paddingLeft: SPACE.sm,
+          paddingRight: SPACE.md,
           borderLeftWidth: 1,
           borderLeftColor: p.hairline,
           flexShrink: 0,
@@ -768,9 +767,9 @@ export function SessionTabsBar(props: {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 4,
-                paddingHorizontal: 7,
-                paddingVertical: 3,
+                gap: GAP.tight,
+                paddingHorizontal: SPACE.sm,
+                paddingVertical: SPACE.xs,
                 borderRadius: 6,
                 borderCurve: "continuous",
                 backgroundColor: p.ash,
@@ -836,9 +835,9 @@ export function SessionTabsBar(props: {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 4,
-                  paddingHorizontal: 6,
-                  paddingVertical: 2,
+                  gap: GAP.tight,
+                  paddingHorizontal: SPACE.xs,
+                  paddingVertical: SPACE.xs,
                   borderRadius: 999,
                   backgroundColor: bg(),
                   flexShrink: 0,

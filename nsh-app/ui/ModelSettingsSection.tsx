@@ -48,7 +48,7 @@ import {
   type ProviderPreset,
 } from "./modelPresets";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -90,7 +90,7 @@ function errText(error: unknown): string {
 function inputStyle(p: Palette, mono = false, height = 31) {
   return {
     height,
-    paddingHorizontal: 9,
+    paddingHorizontal: SPACE.sm,
     backgroundColor: p.canvas,
     color: p.charcoal,
     fontSize: mono ? 12 : 12.5,
@@ -154,13 +154,13 @@ function Btn(props: {
       activeStyle={{ backgroundColor: tone === "primary" ? p.brandHover : p.ashActive }}
       style={{
         height: props.small ? 26 : 30,
-        paddingHorizontal: props.small ? 8 : 11,
+        paddingHorizontal: props.small ? SPACE.sm : SPACE.md,
         borderRadius: props.small ? 6 : 8,
         borderCurve: "continuous",
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
-        gap: 5,
+        gap: GAP.tight,
         backgroundColor: bg,
         borderWidth: solid || tone === "ghost" || tone === "danger" ? 0 : 1,
         borderColor: p.hairlineStrong,
@@ -860,9 +860,9 @@ export function ModelSettingsSection(props: {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 10,
-          paddingHorizontal: 18,
-          paddingVertical: 10,
+          gap: GAP.group,
+          paddingHorizontal: SPACE.panel,
+          paddingVertical: SPACE.sm,
           backgroundColor: p.paper,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
@@ -872,8 +872,8 @@ export function ModelSettingsSection(props: {
           open={defaultModelPopoverOpen()}
           placement="bottom"
           align="start"
-          offset={6}
-          margin={12}
+          offset={SPACE.sm}
+          margin={SPACE.md}
           closeOnEscape
           closeOnPressOutside
           onOpenChange={({ open }) => {
@@ -899,7 +899,7 @@ export function ModelSettingsSection(props: {
               tooltip={tip(p, "新建 pi 会话时默认选用的模型")}
               style={{
                 height: 30,
-                paddingHorizontal: 9,
+                paddingHorizontal: SPACE.sm,
                 borderRadius: 8,
                 borderCurve: "continuous",
                 borderWidth: 1,
@@ -907,7 +907,7 @@ export function ModelSettingsSection(props: {
                 backgroundColor: defaultModelPopoverOpen() ? p.accentSoft : p.canvas,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: GAP.tight,
                 maxWidth: 310,
                 ...EASE_OUT,
               }}
@@ -943,9 +943,9 @@ export function ModelSettingsSection(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
+                    gap: GAP.related,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.sm,
                     borderBottomWidth: 1,
                     borderBottomColor: p.hairline,
                   }}
@@ -970,11 +970,11 @@ export function ModelSettingsSection(props: {
                   />
                 </View>
                 <Scroll style={{ maxHeight: 260 }}>
-                  <View style={{ padding: 6, gap: 2 }}>
+                  <View style={{ padding: SPACE.xs }}>
                     <If
                       when={filteredDefaultModels().length > 0}
                       else={
-                        <View style={{ paddingVertical: 18, alignItems: "center" }}>
+                        <View style={{ paddingVertical: SPACE.lg, alignItems: "center" }}>
                           <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist }}>暂无可选模型</Text>
                         </View>
                       }
@@ -993,16 +993,16 @@ export function ModelSettingsSection(props: {
                               style={{
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 8,
-                                paddingHorizontal: 8,
-                                paddingVertical: 6,
+                                gap: GAP.related,
+                                paddingHorizontal: SPACE.sm,
+                                paddingVertical: SPACE.xs,
                                 borderRadius: 7,
                                 backgroundColor: isActive() ? p.accentSoft : "transparent",
                               }}
                               hoverStyle={{ backgroundColor: isActive() ? p.accentSoft : p.ashHover }}
                             >
                               <ProviderBadge provider={item().provider} size={16} />
-                              <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 1 }}>
+                              <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: GAP.tight }}>
                                 <Text
                                   style={{
                                     fontSize: 12,
@@ -1049,8 +1049,8 @@ export function ModelSettingsSection(props: {
           open={defaultThinkingPopoverOpen()}
           placement="bottom"
           align="start"
-          offset={6}
-          margin={12}
+          offset={SPACE.sm}
+          margin={SPACE.md}
           closeOnEscape
           closeOnPressOutside
           onOpenChange={({ open }) => defaultThinkingPopoverOpen.set(open)}
@@ -1073,7 +1073,7 @@ export function ModelSettingsSection(props: {
               tooltip={tip(p, "默认推理预算档位")}
               style={{
                 height: 30,
-                paddingHorizontal: 9,
+                paddingHorizontal: SPACE.sm,
                 borderRadius: 8,
                 borderCurve: "continuous",
                 borderWidth: 1,
@@ -1081,7 +1081,7 @@ export function ModelSettingsSection(props: {
                 backgroundColor: defaultThinkingPopoverOpen() ? p.accentSoft : p.canvas,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: GAP.tight,
                 ...EASE_OUT,
               }}
               hoverStyle={{ borderColor: p.hairlineBold }}
@@ -1097,7 +1097,7 @@ export function ModelSettingsSection(props: {
         >
           <If when={defaultThinkingPopoverOpen()}>
             {() => (
-              <View style={{ padding: 5, gap: 2 }}>
+              <View style={{ padding: SPACE.xs }}>
                 {THINKING_LEVELS.map((lvl) => {
                   const active = () => defaultThinking() === lvl.level;
                   return (
@@ -1110,9 +1110,9 @@ export function ModelSettingsSection(props: {
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: 8,
-                        paddingHorizontal: 8,
-                        paddingVertical: 6,
+                        gap: GAP.related,
+                        paddingHorizontal: SPACE.sm,
+                        paddingVertical: SPACE.xs,
                         borderRadius: 6,
                         backgroundColor: active() ? p.accentSoft : "transparent",
                       }}
@@ -1160,14 +1160,14 @@ export function ModelSettingsSection(props: {
           <View
             style={{
               flexShrink: 0,
-              paddingHorizontal: 18,
-              paddingVertical: 8,
+              paddingHorizontal: SPACE.panel,
+              paddingVertical: SPACE.sm,
               backgroundColor: p.warningBg,
               borderBottomWidth: 1,
               borderBottomColor: p.hairline,
               flexDirection: "row",
               alignItems: "center",
-              gap: 8,
+              gap: GAP.related,
             }}
           >
             <Icon icon={CircleAlert} size={13} style={{ color: p.warning, flexShrink: 0 }} />
@@ -1182,7 +1182,7 @@ export function ModelSettingsSection(props: {
       <If
         when={!loading()}
         else={
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8 }}>
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: GAP.related }}>
             <Spinner p={p} size={16} />
             <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>正在读取模型与供应商配置…</Text>
           </View>
@@ -1200,7 +1200,7 @@ export function ModelSettingsSection(props: {
               flexDirection: "column",
             }}
           >
-            <View style={{ padding: 10, gap: 7, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
+            <View style={{ padding: SPACE.md, gap: GAP.group, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
               <View
                 role="button"
                 focusable
@@ -1209,13 +1209,13 @@ export function ModelSettingsSection(props: {
                 onPress={openAddGallery}
                 style={{
                   height: 30,
-                  paddingHorizontal: 10,
+                  paddingHorizontal: SPACE.sm,
                   borderRadius: 8,
                   borderCurve: "continuous",
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 5,
+                  gap: GAP.tight,
                   backgroundColor: addingMode() ? p.brand : p.canvas,
                   borderWidth: addingMode() ? 0 : 1,
                   borderColor: p.hairlineStrong,
@@ -1232,14 +1232,14 @@ export function ModelSettingsSection(props: {
                 <View
                   style={{
                     height: 28,
-                    paddingHorizontal: 7,
+                    paddingHorizontal: SPACE.sm,
                     borderRadius: 7,
                     borderWidth: 1,
                     borderColor: p.hairline,
                     backgroundColor: p.canvas,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 5,
+                    gap: GAP.tight,
                   }}
                 >
                   <Icon icon={Search} size={12} style={{ color: p.mist }} />
@@ -1264,11 +1264,11 @@ export function ModelSettingsSection(props: {
             </View>
 
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ padding: 8, gap: 3 }}>
+              <View style={{ padding: SPACE.sm }}>
                 <If
                   when={filteredProviders().length > 0}
                   else={
-                    <View style={{ paddingHorizontal: 8, paddingVertical: 16, gap: 6, alignItems: "center" }}>
+                    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.lg, gap: GAP.tight, alignItems: "center" }}>
                       <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist, textAlign: "center" }}>
                         {providers().length === 0 ? "尚未配置任何供应商" : "没有匹配的供应商"}
                       </Text>
@@ -1291,9 +1291,9 @@ export function ModelSettingsSection(props: {
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 8,
-                            paddingHorizontal: 8,
-                            paddingVertical: 7,
+                            gap: GAP.related,
+                            paddingHorizontal: SPACE.sm,
+                            paddingVertical: SPACE.sm,
                             borderRadius: 8,
                             borderCurve: "continuous",
                             backgroundColor: active() ? p.accentSoft : "transparent",
@@ -1304,8 +1304,8 @@ export function ModelSettingsSection(props: {
                           hoverStyle={{ backgroundColor: active() ? p.accentSoft : p.ashHover }}
                         >
                           <ProviderBadge provider={prov().id} size={22} />
-                          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                               <Text
                                 style={{
                                   flex: 1,
@@ -1322,7 +1322,7 @@ export function ModelSettingsSection(props: {
                                 <Icon icon={StarFilled} size={10} style={{ color: p.brand, flexShrink: 0 }} />
                               </If>
                             </View>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                               <View
                                 style={{
                                   width: 6,
@@ -1355,17 +1355,17 @@ export function ModelSettingsSection(props: {
                 <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
                   <View
                     style={{
-                      paddingHorizontal: 18,
-                      paddingTop: 14,
-                      paddingBottom: 12,
-                      gap: 10,
+                      paddingHorizontal: SPACE.panel,
+                      paddingTop: SPACE.lg,
+                      paddingBottom: SPACE.md,
+                      gap: GAP.group,
                       borderBottomWidth: 1,
                       borderBottomColor: p.hairline,
                       backgroundColor: p.paper,
                     }}
                   >
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.group }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
                           选择模型供应商
                         </Text>
@@ -1384,19 +1384,19 @@ export function ModelSettingsSection(props: {
                         />
                       </If>
                     </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                       <View
                         style={{
                           flex: 1,
                           height: 30,
-                          paddingHorizontal: 8,
+                          paddingHorizontal: SPACE.sm,
                           borderRadius: 7,
                           borderWidth: 1,
                           borderColor: p.hairlineStrong,
                           backgroundColor: p.canvas,
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 6,
+                          gap: GAP.tight,
                         }}
                       >
                         <Icon icon={Search} size={13} style={{ color: p.mist }} />
@@ -1418,7 +1418,7 @@ export function ModelSettingsSection(props: {
                         />
                       </View>
                     </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexWrap: "wrap" }}>
                       {[
                         { id: "all" as const, label: "全部" },
                         ...PROVIDER_CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
@@ -1433,7 +1433,7 @@ export function ModelSettingsSection(props: {
                             onPress={() => presetCategory.set(tab.id)}
                             style={{
                               height: 25,
-                              paddingHorizontal: 9,
+                              paddingHorizontal: SPACE.sm,
                               borderRadius: 999,
                               alignItems: "center",
                               justifyContent: "center",
@@ -1459,7 +1459,7 @@ export function ModelSettingsSection(props: {
                   </View>
 
                   <Scroll style={{ flex: 1, minHeight: 0 }}>
-                    <View style={{ padding: 16, flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                    <View style={{ padding: SPACE.lg, flexDirection: "row", flexWrap: "wrap", gap: GAP.group }}>
                       <Each of={filteredPresets()} key={(preset) => preset.id}>
                         {(preset) => {
                           const configured = () =>
@@ -1473,18 +1473,18 @@ export function ModelSettingsSection(props: {
                               onPress={() => startAddPreset(preset())}
                               style={{
                                 width: 242,
-                                padding: 11,
+                                padding: SPACE.md,
                                 borderRadius: 11,
                                 borderCurve: "continuous",
                                 borderWidth: 1,
                                 borderColor: configured() ? p.accentBorder : p.hairline,
                                 backgroundColor: p.paper,
-                                gap: 6,
+                                gap: GAP.tight,
                                 ...EASE_OUT,
                               }}
                               hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.ashHover }}
                             >
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                 <ProviderBadge provider={preset().id} size={22} />
                                 <Text
                                   style={{
@@ -1501,8 +1501,7 @@ export function ModelSettingsSection(props: {
                                 <If when={configured()}>
                                   <View
                                     style={{
-                                      paddingHorizontal: 6,
-                                      paddingVertical: 1.5,
+                                      paddingHorizontal: SPACE.xs,
                                       borderRadius: 999,
                                       backgroundColor: p.successBg,
                                     }}
@@ -1537,19 +1536,19 @@ export function ModelSettingsSection(props: {
                     <View
                       style={{
                         flexShrink: 0,
-                        paddingHorizontal: 18,
-                        paddingVertical: 11,
+                        paddingHorizontal: SPACE.panel,
+                        paddingVertical: SPACE.md,
                         borderBottomWidth: 1,
                         borderBottomColor: p.hairline,
                         backgroundColor: p.paper,
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: 10,
+                        gap: GAP.group,
                       }}
                     >
                       <ProviderBadge provider={cur().id || "custom"} size={28} />
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                           <Text
                             style={{
                               fontSize: 14.5,
@@ -1564,8 +1563,7 @@ export function ModelSettingsSection(props: {
                           <If when={isDirty()}>
                             <View
                               style={{
-                                paddingHorizontal: 6,
-                                paddingVertical: 1.5,
+                                paddingHorizontal: SPACE.xs,
                                 borderRadius: 999,
                                 backgroundColor: p.brandSoft,
                               }}
@@ -1629,7 +1627,7 @@ export function ModelSettingsSection(props: {
                             </View>
                           }
                         >
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                             <Btn
                               p={p}
                               small
@@ -1663,7 +1661,7 @@ export function ModelSettingsSection(props: {
 
                     {/* 滚动编辑区 */}
                     <Scroll style={{ flex: 1, minHeight: 0 }}>
-                      <View style={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 24, gap: 16 }}>
+                      <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.panel, paddingBottom: SPACE.xl, gap: GAP.section }}>
                         {/* 1. 连接与凭据 */}
                         <View
                           style={{
@@ -1672,12 +1670,12 @@ export function ModelSettingsSection(props: {
                             borderColor: p.hairline,
                             borderRadius: 12,
                             borderCurve: "continuous",
-                            padding: 14,
-                            gap: 12,
+                            padding: SPACE.lg,
+                            gap: GAP.block,
                           }}
                         >
                           {/* API Key 行 */}
-                          <View style={{ gap: 6 }}>
+                          <View style={{ gap: GAP.related }}>
                             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                               <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
                                 {cur().apiKeyMode === "env" ? "环境变量名" : "API 密钥"}
@@ -1685,10 +1683,10 @@ export function ModelSettingsSection(props: {
                               <View
                                 style={{
                                   flexDirection: "row",
-                                  padding: 2,
+                                  padding: SPACE.xs,
                                   borderRadius: 6,
                                   backgroundColor: p.ash,
-                                  gap: 2,
+                                  gap: GAP.tight,
                                 }}
                               >
                                 {[
@@ -1713,8 +1711,8 @@ export function ModelSettingsSection(props: {
                                         }))
                                       }
                                       style={{
-                                        paddingHorizontal: 7,
-                                        paddingVertical: 2,
+                                        paddingHorizontal: SPACE.sm,
+                                        paddingVertical: SPACE.xs,
                                         borderRadius: 4,
                                         backgroundColor: active() ? p.paper : "transparent",
                                       }}
@@ -1735,7 +1733,7 @@ export function ModelSettingsSection(props: {
                               </View>
                             </View>
 
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                               <Input
                                 ref={(el) => {
                                   apiKeyInputRef = el;
@@ -1794,7 +1792,7 @@ export function ModelSettingsSection(props: {
                           </View>
 
                           {/* Base URL */}
-                          <View style={{ gap: 6 }}>
+                          <View style={{ gap: GAP.related }}>
                             <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
                               接口地址（Base URL）
                             </Text>
@@ -1812,11 +1810,11 @@ export function ModelSettingsSection(props: {
                           </View>
 
                           {/* 协议选择 */}
-                          <View style={{ gap: 6 }}>
+                          <View style={{ gap: GAP.related }}>
                             <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
                               接口协议
                             </Text>
-                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                               <If when={isBuiltin()}>
                                 <View
                                   role="button"
@@ -1825,8 +1823,8 @@ export function ModelSettingsSection(props: {
                                   accessibilityLabel="协议 跟随内置"
                                   onPress={() => updateDraft((prev) => ({ ...prev, api: "" }))}
                                   style={{
-                                    paddingHorizontal: 9,
-                                    paddingVertical: 5,
+                                    paddingHorizontal: SPACE.sm,
+                                    paddingVertical: SPACE.xs,
                                     borderRadius: 7,
                                     borderWidth: 1,
                                     borderColor: !cur().api ? p.accentBorder : p.hairline,
@@ -1857,8 +1855,8 @@ export function ModelSettingsSection(props: {
                                     tooltip={tip(p, proto.hint)}
                                     onPress={() => updateDraft((prev) => ({ ...prev, api: proto.id }))}
                                     style={{
-                                      paddingHorizontal: 9,
-                                      paddingVertical: 5,
+                                      paddingHorizontal: SPACE.sm,
+                                      paddingVertical: SPACE.xs,
                                       borderRadius: 7,
                                       borderWidth: 1,
                                       borderColor: active() ? p.accentBorder : p.hairline,
@@ -1883,14 +1881,14 @@ export function ModelSettingsSection(props: {
                           </View>
 
                           {/* 高级选项折叠 */}
-                          <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: 10, gap: 10 }}>
+                          <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.md, gap: GAP.group }}>
                             <View
                               role="button"
                               focusable
                               accessible
                               accessibilityLabel="切换高级选项"
                               onPress={() => advancedOpen.set(!advancedOpen())}
-                              style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+                              style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}
                             >
                               <Icon
                                 icon={advancedOpen() ? ChevronDown : ChevronRight}
@@ -1903,8 +1901,7 @@ export function ModelSettingsSection(props: {
                               <If when={cur().headers.length > 0}>
                                 <View
                                   style={{
-                                    paddingHorizontal: 6,
-                                    paddingVertical: 1,
+                                    paddingHorizontal: SPACE.sm,
                                     borderRadius: 999,
                                     backgroundColor: p.ash,
                                   }}
@@ -1917,8 +1914,8 @@ export function ModelSettingsSection(props: {
                             </View>
 
                             <If when={advancedOpen()}>
-                              <View style={{ gap: 10, paddingTop: 2 }}>
-                                <View style={{ gap: 5 }}>
+                              <View style={{ gap: GAP.related }}>
+                                <View style={{ gap: GAP.tight }}>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
                                     供应商标识（写入 models.json / auth.json 的键名）
                                   </Text>
@@ -1931,7 +1928,7 @@ export function ModelSettingsSection(props: {
                                   />
                                 </View>
 
-                                <View style={{ gap: 6 }}>
+                                <View style={{ gap: GAP.tight }}>
                                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                                     <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
                                       自定义 HTTP 请求头
@@ -1952,7 +1949,7 @@ export function ModelSettingsSection(props: {
                                   </View>
                                   <Each of={cur().headers} key={(row) => String(row.uid)}>
                                     {(row) => (
-                                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                         <Input
                                           accessibilityLabel="请求头名称"
                                           value={row().key}
@@ -2013,16 +2010,15 @@ export function ModelSettingsSection(props: {
                         </View>
 
                         {/* 2. 模型列表管理 */}
-                        <View style={{ gap: 10 }}>
-                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <View style={{ gap: GAP.block }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.group }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                               <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>
                                 模型列表
                               </Text>
                               <View
                                 style={{
-                                  paddingHorizontal: 6,
-                                  paddingVertical: 1,
+                                  paddingHorizontal: SPACE.sm,
                                   borderRadius: 999,
                                   backgroundColor: p.ash,
                                 }}
@@ -2040,7 +2036,7 @@ export function ModelSettingsSection(props: {
                               </View>
                             </View>
 
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                               <Btn
                                 p={p}
                                 small
@@ -2083,12 +2079,12 @@ export function ModelSettingsSection(props: {
                                 borderColor: p.accentBorder,
                                 borderRadius: 12,
                                 borderCurve: "continuous",
-                                padding: 12,
-                                gap: 10,
+                                padding: SPACE.md,
+                                gap: GAP.group,
                               }}
                             >
-                              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 1 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
+                                <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: GAP.tight }}>
                                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
                                     远端可用模型
                                   </Text>
@@ -2123,7 +2119,7 @@ export function ModelSettingsSection(props: {
                               </View>
 
                               <If when={fetchBusy()}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.md }}>
                                   <Spinner p={p} size={14} />
                                   <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>正在请求 /models 接口…</Text>
                                 </View>
@@ -2132,12 +2128,12 @@ export function ModelSettingsSection(props: {
                               <If when={!fetchBusy() && !!fetchError()}>
                                 <View
                                   style={{
-                                    padding: 9,
+                                    padding: SPACE.sm,
                                     borderRadius: 8,
                                     backgroundColor: p.dangerBg,
                                     flexDirection: "row",
                                     alignItems: "center",
-                                    gap: 7,
+                                    gap: GAP.related,
                                   }}
                                 >
                                   <Icon icon={CircleAlert} size={13} style={{ color: p.danger, flexShrink: 0 }} />
@@ -2146,8 +2142,8 @@ export function ModelSettingsSection(props: {
                               </If>
 
                               <If when={!fetchBusy() && fetchedModels().length > 0}>
-                                <View style={{ gap: 8 }}>
-                                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                <View style={{ gap: GAP.related }}>
+                                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                     <Input
                                       accessibilityLabel="过滤远端模型"
                                       value={fetchFilter()}
@@ -2179,7 +2175,7 @@ export function ModelSettingsSection(props: {
                                   </View>
 
                                   <Scroll style={{ maxHeight: 240 }}>
-                                    <View style={{ gap: 3 }}>
+                                    <View style={{ gap: GAP.tight }}>
                                       <Each of={filteredFetchedModels()} key={(m) => m.id}>
                                         {(m) => {
                                           const checked = () => Boolean(fetchSelected()[m().id]);
@@ -2199,9 +2195,9 @@ export function ModelSettingsSection(props: {
                                               style={{
                                                 flexDirection: "row",
                                                 alignItems: "center",
-                                                gap: 8,
-                                                paddingHorizontal: 8,
-                                                paddingVertical: 5,
+                                                gap: GAP.related,
+                                                paddingHorizontal: SPACE.sm,
+                                                paddingVertical: SPACE.xs,
                                                 borderRadius: 6,
                                                 backgroundColor: checked() ? p.accentSoft : "transparent",
                                               }}
@@ -2284,10 +2280,10 @@ export function ModelSettingsSection(props: {
                                 borderWidth: 1,
                                 borderColor: p.hairlineStrong,
                                 borderRadius: 10,
-                                padding: 10,
+                                padding: SPACE.md,
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 6,
+                                gap: GAP.related,
                               }}
                             >
                               <Input
@@ -2334,14 +2330,14 @@ export function ModelSettingsSection(props: {
                             <View
                               style={{
                                 height: 29,
-                                paddingHorizontal: 8,
+                                paddingHorizontal: SPACE.sm,
                                 borderRadius: 7,
                                 borderWidth: 1,
                                 borderColor: p.hairline,
                                 backgroundColor: p.paper,
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 6,
+                                gap: GAP.tight,
                               }}
                             >
                               <Icon icon={Search} size={12.5} style={{ color: p.mist }} />
@@ -2377,17 +2373,17 @@ export function ModelSettingsSection(props: {
                                       borderWidth: 1,
                                       borderColor: p.hairline,
                                       borderRadius: 12,
-                                      paddingVertical: 22,
-                                      paddingHorizontal: 16,
+                                      paddingVertical: SPACE.xl,
+                                      paddingHorizontal: SPACE.lg,
                                       alignItems: "center",
-                                      gap: 8,
+                                      gap: GAP.related,
                                     }}
                                   >
                                     <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>
                                       {cur().models.length === 0 ? "还没有配置模型" : "没有匹配的模型"}
                                     </Text>
                                     <If when={cur().models.length === 0}>
-                                      <View style={{ flexDirection: "row", gap: 6 }}>
+                                      <View style={{ flexDirection: "row", gap: GAP.related }}>
                                         <Btn
                                           p={p}
                                           small
@@ -2421,8 +2417,8 @@ export function ModelSettingsSection(props: {
                                 >
                                   <View
                                     style={{
-                                      paddingHorizontal: 12,
-                                      paddingVertical: 8,
+                                      paddingHorizontal: SPACE.md,
+                                      paddingVertical: SPACE.sm,
                                       borderBottomWidth: 1,
                                       borderBottomColor: p.hairline,
                                       backgroundColor: p.canvas,
@@ -2440,17 +2436,17 @@ export function ModelSettingsSection(props: {
                                       return (
                                         <View
                                           style={{
-                                            paddingHorizontal: 12,
-                                            paddingVertical: 9,
+                                            paddingHorizontal: SPACE.md,
+                                            paddingVertical: SPACE.sm,
                                             borderTopWidth: idx() === 0 ? 0 : 1,
                                             borderTopColor: p.hairline,
                                             flexDirection: "row",
                                             alignItems: "center",
-                                            gap: 8,
+                                            gap: GAP.related,
                                           }}
                                         >
-                                          <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 2 }}>
-                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
+                                          <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: GAP.tight }}>
+                                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0, overflow: "hidden" }}>
                                               <Text
                                                 tooltip={tip(p, m().name || m().id)}
                                                 style={{
@@ -2467,7 +2463,7 @@ export function ModelSettingsSection(props: {
                                                 {m().name || m().id}
                                               </Text>
                                               <If when={isDef()}>
-                                                <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: p.brandSoft, flexShrink: 0 }}>
+                                                <View style={{ paddingHorizontal: SPACE.xs, borderRadius: 4, backgroundColor: p.brandSoft, flexShrink: 0 }}>
                                                   <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>默认</Text>
                                                 </View>
                                               </If>
@@ -2564,15 +2560,15 @@ export function ModelSettingsSection(props: {
                                     >
                                       <View
                                         style={{
-                                          paddingHorizontal: 12,
-                                          paddingVertical: 9,
+                                          paddingHorizontal: SPACE.md,
+                                          paddingVertical: SPACE.sm,
                                           flexDirection: "row",
                                           alignItems: "center",
-                                          gap: 8,
+                                          gap: GAP.group,
                                         }}
                                       >
-                                        <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 2 }}>
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
+                                        <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: GAP.tight }}>
+                                          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0, overflow: "hidden" }}>
                                             <Text
                                               tooltip={tip(p, m().name || m().id)}
                                               style={{
@@ -2591,8 +2587,7 @@ export function ModelSettingsSection(props: {
                                             <If when={isDef()}>
                                               <View
                                                 style={{
-                                                  paddingHorizontal: 5,
-                                                  paddingVertical: 1,
+                                                  paddingHorizontal: SPACE.xs,
                                                   borderRadius: 4,
                                                   backgroundColor: p.brandSoft,
                                                   flexShrink: 0,
@@ -2618,7 +2613,7 @@ export function ModelSettingsSection(props: {
                                               </Text>
                                             </If>
                                           </View>
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
+                                          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0, overflow: "hidden" }}>
                                             <If when={Boolean(m().name && m().name !== m().id)}>
                                               <Text
                                                 tooltip={tip(p, m().id)}
@@ -2654,7 +2649,7 @@ export function ModelSettingsSection(props: {
                                         </View>
 
                                         {/* 一键切换能力胶囊 */}
-                                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                                        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
                                           <View
                                             role="button"
                                             focusable
@@ -2666,11 +2661,11 @@ export function ModelSettingsSection(props: {
                                             }
                                             style={{
                                               height: 22,
-                                              paddingHorizontal: 6,
+                                              paddingHorizontal: SPACE.sm,
                                               borderRadius: 5,
                                               flexDirection: "row",
                                               alignItems: "center",
-                                              gap: 3,
+                                              gap: GAP.tight,
                                               borderWidth: 1,
                                               borderColor: m().reasoning ? "rgba(29,78,216,0.28)" : p.hairline,
                                               backgroundColor: m().reasoning ? "rgba(29,78,216,0.09)" : "transparent",
@@ -2696,11 +2691,11 @@ export function ModelSettingsSection(props: {
                                             }
                                             style={{
                                               height: 22,
-                                              paddingHorizontal: 6,
+                                              paddingHorizontal: SPACE.sm,
                                               borderRadius: 5,
                                               flexDirection: "row",
                                               alignItems: "center",
-                                              gap: 3,
+                                              gap: GAP.tight,
                                               borderWidth: 1,
                                               borderColor: hasVision() ? "rgba(21,128,61,0.28)" : p.hairline,
                                               backgroundColor: hasVision() ? p.successBg : "transparent",
@@ -2715,7 +2710,7 @@ export function ModelSettingsSection(props: {
                                         </View>
 
                                         {/* 行操作图标组 */}
-                                        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                                        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                                           <View
                                             role="button"
                                             focusable
@@ -2806,15 +2801,15 @@ export function ModelSettingsSection(props: {
                                       <If when={tState()?.status === "error"}>
                                         <View
                                           style={{
-                                            marginHorizontal: 12,
-                                            marginBottom: 9,
-                                            paddingHorizontal: 9,
-                                            paddingVertical: 6,
+                                            marginHorizontal: SPACE.md,
+                                            marginBottom: SPACE.sm,
+                                            paddingHorizontal: SPACE.sm,
+                                            paddingVertical: SPACE.xs,
                                             borderRadius: 7,
                                             backgroundColor: p.dangerBg,
                                             flexDirection: "row",
                                             alignItems: "center",
-                                            gap: 6,
+                                            gap: GAP.tight,
                                           }}
                                         >
                                           <Icon icon={CircleAlert} size={12} style={{ color: p.danger, flexShrink: 0 }} />
@@ -2828,16 +2823,16 @@ export function ModelSettingsSection(props: {
                                       <If when={isEditing()}>
                                         <View
                                           style={{
-                                            paddingHorizontal: 12,
-                                            paddingVertical: 11,
+                                            paddingHorizontal: SPACE.md,
+                                            paddingVertical: SPACE.md,
                                             backgroundColor: p.canvas,
                                             borderTopWidth: 1,
                                             borderTopColor: p.hairline,
-                                            gap: 9,
+                                            gap: GAP.group,
                                           }}
                                         >
-                                          <View style={{ flexDirection: "row", gap: 8 }}>
-                                            <View style={{ flex: 1, gap: 4 }}>
+                                          <View style={{ flexDirection: "row", gap: GAP.related }}>
+                                            <View style={{ flex: 1, gap: GAP.tight }}>
                                               <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
                                               <Input
                                                 accessibilityLabel="模型显示名称"
@@ -2849,7 +2844,7 @@ export function ModelSettingsSection(props: {
                                                 style={inputStyle(p, false, 28)}
                                               />
                                             </View>
-                                            <View style={{ flex: 1, gap: 4 }}>
+                                            <View style={{ flex: 1, gap: GAP.tight }}>
                                               <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>上下文窗口</Text>
                                               <Input
                                                 accessibilityLabel="上下文窗口"
@@ -2864,7 +2859,7 @@ export function ModelSettingsSection(props: {
                                                 style={inputStyle(p, true, 28)}
                                               />
                                             </View>
-                                            <View style={{ flex: 1, gap: 4 }}>
+                                            <View style={{ flex: 1, gap: GAP.tight }}>
                                               <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>最大输出</Text>
                                               <Input
                                                 accessibilityLabel="最大输出"
@@ -2881,11 +2876,11 @@ export function ModelSettingsSection(props: {
                                             </View>
                                           </View>
 
-                                          <View style={{ gap: 4 }}>
+                                          <View style={{ gap: GAP.tight }}>
                                             <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
                                               单价参考（$/1M tokens，可选）
                                             </Text>
-                                            <View style={{ flexDirection: "row", gap: 6 }}>
+                                            <View style={{ flexDirection: "row", gap: GAP.tight }}>
                                               {(
                                                 [
                                                   { field: "input" as const, label: "输入" },
@@ -2894,7 +2889,7 @@ export function ModelSettingsSection(props: {
                                                   { field: "cacheWrite" as const, label: "缓存写" },
                                                 ] as const
                                               ).map((costCol) => (
-                                                <View style={{ flex: 1, gap: 3 }}>
+                                                <View style={{ flex: 1, gap: GAP.tight }}>
                                                   <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist }}>{costCol.label}</Text>
                                                   <Input
                                                     accessibilityLabel={`费率 ${costCol.label}`}
@@ -2913,7 +2908,7 @@ export function ModelSettingsSection(props: {
                                           </View>
 
                                           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                               <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>协议覆盖：</Text>
                                               {[
                                                 { id: "", label: "跟随供应商" },
@@ -2928,8 +2923,8 @@ export function ModelSettingsSection(props: {
                                                     accessibilityLabel={`模型协议 ${opt.label}`}
                                                     onPress={() => updateModel(m().id, (prev) => ({ ...prev, api: opt.id }))}
                                                     style={{
-                                                      paddingHorizontal: 6,
-                                                      paddingVertical: 2,
+                                                      paddingHorizontal: SPACE.sm,
+                                                      paddingVertical: SPACE.xs,
                                                       borderRadius: 5,
                                                       borderWidth: 1,
                                                       borderColor: active() ? p.accentBorder : p.hairline,

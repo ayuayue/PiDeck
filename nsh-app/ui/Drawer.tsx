@@ -32,7 +32,7 @@ import {
 import type { FileEntry } from "./api";
 import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, tailPath, themeOption } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, tailPath, themeOption } from "./theme";
 import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
 import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
 
@@ -90,7 +90,7 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
         const value = entry();
         const expanded = () => !!wb.files.expanded()[value.path];
         const selected = () => wb.files.previewPath() === value.path;
-        const pad = 8 + depth * 14;
+        const pad = SPACE.sm + depth * GAP.block;
         if (value.isDir) {
           return (
             <View style={{ gap: 0 }}>
@@ -103,9 +103,9 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
                   height: 29,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 6,
+                  gap: GAP.tight,
                   paddingLeft: pad,
-                  paddingRight: 8,
+                  paddingRight: SPACE.sm,
                   borderRadius: 7,
                   borderCurve: "continuous",
                   backgroundColor: expanded() ? p.ash : "transparent",
@@ -163,8 +163,8 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
                             height: 26,
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 6,
-                            paddingLeft: pad + 17,
+                            gap: GAP.tight,
+                            paddingLeft: pad + GAP.block,
                           }}
                         >
                           <Spinner p={p} size={11} />
@@ -190,9 +190,9 @@ function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: numb
               height: 29,
               flexDirection: "row",
               alignItems: "center",
-              gap: 6,
-              paddingLeft: pad + 17,
-              paddingRight: 8,
+              gap: GAP.tight,
+              paddingLeft: pad + GAP.block,
+              paddingRight: SPACE.sm,
               borderRadius: 7,
               borderCurve: "continuous",
               borderWidth: 1,
@@ -245,11 +245,11 @@ function OpenWithEditorMenuItem(props: {
       style={{
         minHeight: 28,
         borderRadius: 6,
-        paddingHorizontal: 8,
-        paddingVertical: 5,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.xs,
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
+        gap: GAP.related,
       }}
       hoverStyle={{ backgroundColor: p.ash }}
     >
@@ -354,9 +354,9 @@ function OpenWithEditorButton(props: {
           height: 22,
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
-          paddingLeft: 7,
-          paddingRight: 6,
+          gap: GAP.tight,
+          paddingLeft: SPACE.sm,
+          paddingRight: SPACE.xs,
           ...EASE_OUT,
         }}
         hoverStyle={{ backgroundColor: p.ashHover }}
@@ -396,7 +396,7 @@ function OpenWithEditorButton(props: {
         }
         popupStyle={{
           width: 232,
-          padding: 5,
+          padding: SPACE.xs,
           backgroundColor: p.paper,
           borderWidth: 1,
           borderColor: p.hairlineStrong,
@@ -410,16 +410,16 @@ function OpenWithEditorButton(props: {
           label={fileManagerAction(props.kind)}
           onSelect={() => openWithSpecific("file-manager")}
         />
-        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
         <Text
           style={{
             fontSize: 10.5,
             lineHeight: 14,
             fontWeight: 600,
             color: p.mist,
-            paddingHorizontal: 8,
-            paddingTop: 4,
-            paddingBottom: 4,
+            paddingHorizontal: SPACE.sm,
+            paddingTop: SPACE.xs,
+            paddingBottom: SPACE.xs,
           }}
         >
           {props.kind === "directory" ? "用编辑器打开当前项目" : "用编辑器打开当前文件"}
@@ -427,7 +427,7 @@ function OpenWithEditorButton(props: {
         <If
           when={wb.editors.list().length > 0}
           else={
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, paddingHorizontal: 8, paddingVertical: 6 }}>
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
               {wb.editors.loading() ? "正在检测本机编辑器…" : "未检测到外部编辑器"}
             </Text>
           }
@@ -449,7 +449,7 @@ function OpenWithEditorButton(props: {
           </Each>
         </If>
 
-        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
 
         <Text
           style={{
@@ -457,9 +457,9 @@ function OpenWithEditorButton(props: {
             lineHeight: 14,
             fontWeight: 600,
             color: p.mist,
-            paddingHorizontal: 8,
-            paddingTop: 2,
-            paddingBottom: 4,
+            paddingHorizontal: SPACE.sm,
+            paddingTop: SPACE.sm,
+            paddingBottom: SPACE.xs,
           }}
         >
           打开偏好
@@ -479,7 +479,7 @@ function OpenWithEditorButton(props: {
           onSelect={() => void wb.setEditorOpenMode("ask")}
         />
 
-        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+        <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
 
         <OpenWithEditorMenuItem
           p={p}
@@ -520,8 +520,8 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 flexShrink: 0,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 7,
-                paddingHorizontal: 14,
+                gap: GAP.related,
+                paddingHorizontal: SPACE.md,
                 borderBottomWidth: 1,
                 borderBottomColor: p.hairline,
               }}
@@ -556,8 +556,8 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   height: 22,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 4.5,
-                  paddingHorizontal: 7,
+                  gap: GAP.tight,
+                  paddingHorizontal: SPACE.sm,
                   borderRadius: 6,
                   borderCurve: "continuous",
                   borderWidth: 1,
@@ -594,31 +594,31 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
               {() => (
                 <View
                   style={{
-                    marginHorizontal: 10,
-                    marginBottom: 8,
+                    marginHorizontal: SPACE.md,
+                    marginBottom: SPACE.sm,
                     flexDirection: "row",
                     alignItems: "flex-start",
-                    gap: 6,
+                    gap: GAP.tight,
                     backgroundColor: p.dangerBg,
                     borderRadius: 7,
-                    paddingHorizontal: 8,
-                    paddingVertical: 6,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.xs,
                   }}
                 >
-                  <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+                  <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />
                   <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{wb.files.error()}</Text>
                 </View>
               )}
             </If>
 
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 16, gap: 1 }}>
+              <View style={{ paddingHorizontal: SPACE.sm, paddingTop: SPACE.xs, paddingBottom: SPACE.lg }}>
                 <If
                   when={wb.files.tree()[""] !== undefined}
                   else={
                     <If when={wb.files.loadingDir() === "" && !!project() && (project()?.exists || project()?.kind === "chat")}>
                       {() => (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 12 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md }}>
                           <Spinner p={p} size={13} />
                           <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在读取目录…</Text>
                         </View>
@@ -629,7 +629,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   {() => <TreeLevel wb={wb} p={p} path="" depth={0} />}
                 </If>
                 <If when={(wb.files.tree()[""]?.length ?? 0) === 0 && wb.files.tree()[""] !== undefined}>
-                  <View style={{ alignItems: "center", paddingVertical: 26, gap: 8 }}>
+                  <View style={{ alignItems: "center", paddingVertical: SPACE.xl, gap: GAP.related }}>
                     <View
                       style={{
                         width: 32,
@@ -646,7 +646,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   </View>
                 </If>
                 <If when={!project() || (project()?.exists === false && project()?.kind !== "chat")}>
-                  <View style={{ alignItems: "center", paddingVertical: 26, paddingHorizontal: 20, gap: 8 }}>
+                  <View style={{ alignItems: "center", paddingVertical: SPACE.xl, paddingHorizontal: SPACE.panel, gap: GAP.related }}>
                     <View
                       style={{
                         width: 32,
@@ -681,8 +681,8 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 flexShrink: 0,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 7,
-                paddingHorizontal: 10,
+                gap: GAP.related,
+                paddingHorizontal: SPACE.md,
                 borderBottomWidth: 1,
                 borderBottomColor: p.hairline,
               }}
@@ -750,8 +750,8 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 else={
                   <If when={!!wb.files.fileError()}>
                     {() => (
-                      <View style={{ padding: 16, flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
-                        <Icon icon={CircleAlert} size={15} style={{ color: p.danger, marginTop: 2 }} />
+                      <View style={{ padding: SPACE.lg, flexDirection: "row", gap: GAP.related, alignItems: "flex-start" }}>
+                        <Icon icon={CircleAlert} size={15} style={{ color: p.danger }} />
                         <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
                           {wb.files.fileError()}
                         </Text>
@@ -761,7 +761,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 }
               >
                 {() => (
-                  <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 }}>
+                  <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: GAP.related }}>
                     <Spinner p={p} />
                     <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取文件…</Text>
                   </View>
@@ -786,12 +786,12 @@ function InfoRow(props: { p: Palette; label: string; value: string; mono?: boole
   const p = props.p;
   const text = props.value || "—";
   return (
-    <View style={{ gap: 3, paddingVertical: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
+    <View style={{ gap: GAP.tight, paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: p.hairline }}>
       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
         {props.label}
       </Text>
       <Text
-        tooltip={props.lines ? tip(p, text, { placement: "left", offset: 8 }) : undefined}
+        tooltip={props.lines ? tip(p, text, { placement: "left", offset: SPACE.sm }) : undefined}
         style={{
           fontSize: 12,
           lineHeight: 18,
@@ -818,15 +818,15 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
 
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 18, gap: 10 }}>
+      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.md, paddingBottom: SPACE.panel, gap: GAP.section }}>
         <View style={{ gap: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginBottom: SPACE.sm }}>
             <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.brand }} />
             <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
               当前上下文
             </Text>
           </View>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: SPACE.md, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="项目" value={project()?.name ?? ""} />
             <InfoRow p={p} label="工作目录" value={project()?.path ?? ""} mono />
             <InfoRow p={p} label="会话" lines={2} value={session()?.title ?? (wb.view() === "new" ? "新会话（尚未发送）" : "未选择会话")} />
@@ -838,13 +838,13 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
         </View>
 
         <View style={{ gap: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginBottom: SPACE.sm }}>
             <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.thinking }} />
             <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
               pi 运行时
             </Text>
           </View>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: SPACE.md, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="状态" value={pi() ? (pi()?.available ? `可用 · ${pi()?.version}` : "未找到 pi CLI") : "检测中"} />
             <InfoRow p={p} label="命令" value={pi()?.command ?? ""} mono />
             <InfoRow p={p} label="Agent 目录" value={pi()?.agentDir ?? ""} mono />
@@ -852,13 +852,13 @@ function ContextTab(props: { wb: Workbench; p: Palette }) {
         </View>
 
         <View style={{ gap: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginBottom: SPACE.sm }}>
             <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.brand }} />
             <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
               应用
             </Text>
           </View>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 2, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
+          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: SPACE.md, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
             <InfoRow p={p} label="应用" value={wb.info()?.name ? `${wb.info()?.name} ${wb.info()?.version ?? ""}` : "PiDeck"} />
             <InfoRow p={p} label="外壳" value="NSH（Native Shell）· Ink Workbench" />
             <InfoRow p={p} label="主题" value={themeOption(wb.theme()).label} />
@@ -912,13 +912,13 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
-          paddingHorizontal: 6,
+          gap: GAP.group,
+          paddingHorizontal: SPACE.xs,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
       >
-        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 3 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
           <Each of={tabs()} key={(tab) => tab.id}>
             {(item) => {
               const tab = item();
@@ -949,9 +949,9 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                       minWidth: 0,
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 4,
-                      paddingLeft: 7,
-                      paddingVertical: 4,
+                      gap: GAP.tight,
+                      paddingLeft: SPACE.sm,
+                      paddingVertical: SPACE.xs,
                     }}
                     hoverStyle={{ opacity: 0.78 }}
                   >
@@ -1022,7 +1022,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
           <View
             style={{
               flexShrink: 0,
-              paddingVertical: 4,
+              paddingVertical: SPACE.xs,
               borderBottomWidth: 1,
               borderBottomColor: p.hairline,
               backgroundColor: p.paper,
@@ -1043,9 +1043,9 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 7,
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
+                      gap: GAP.related,
+                      paddingHorizontal: SPACE.md,
+                      paddingVertical: SPACE.xs,
                       opacity: shell.available ? 1 : 0.4,
                     }}
                     hoverStyle={{ backgroundColor: shell.available ? p.ashHover : "transparent" }}
@@ -1071,18 +1071,18 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
         {() => (
           <View
             style={{
-              marginHorizontal: 10,
-              marginTop: 8,
+              marginHorizontal: SPACE.md,
+              marginTop: SPACE.sm,
               flexDirection: "row",
               alignItems: "flex-start",
-              gap: 6,
+              gap: GAP.tight,
               backgroundColor: p.dangerBg,
               borderRadius: 7,
-              paddingHorizontal: 8,
-              paddingVertical: 6,
+              paddingHorizontal: SPACE.sm,
+              paddingVertical: SPACE.xs,
             }}
           >
-            <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+            <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />
             <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{wb.terminal.error()}</Text>
           </View>
         )}
@@ -1091,7 +1091,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
       {/* 无标签 / 加载中 */}
       <If when={tabs().length === 0}>
         {() => (
-          <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", padding: 20, gap: 10 }}>
+          <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", padding: SPACE.panel, gap: GAP.group }}>
             <If
               when={wb.terminal.loading()}
               else={
@@ -1118,8 +1118,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     accessibilityLabel="打开第一个终端"
                     onPress={() => void wb.newTerminal()}
                     style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
+                      paddingHorizontal: SPACE.sm,
+                      paddingVertical: SPACE.xs,
                       borderRadius: 7,
                       backgroundColor: p.ink,
                     }}
@@ -1131,7 +1131,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
               }
             >
               {() => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <Spinner p={p} size={13} />
                   <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在启动终端…</Text>
                 </View>
@@ -1153,9 +1153,9 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                   flexShrink: 0,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 5,
-                  paddingLeft: 11,
-                  paddingRight: 6,
+                  gap: GAP.tight,
+                  paddingLeft: SPACE.md,
+                  paddingRight: SPACE.sm,
                   backgroundColor: p.canvas,
                   borderBottomWidth: 1,
                   borderBottomColor: p.hairline,
@@ -1207,7 +1207,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                 }}
                 style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}
               >
-                <View style={{ paddingHorizontal: 11, paddingTop: 9, paddingBottom: 14 }}>
+                <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm, paddingBottom: SPACE.lg }}>
                   <Text
                     style={{
                       fontSize: 11.5,
@@ -1224,9 +1224,9 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
               <View
                 style={{
                   flexShrink: 0,
-                  paddingHorizontal: 8,
-                  paddingTop: 7,
-                  paddingBottom: 8,
+                  paddingHorizontal: SPACE.sm,
+                  paddingTop: SPACE.sm,
+                  paddingBottom: SPACE.sm,
                   borderTopWidth: 1,
                   borderTopColor: p.hairline,
                   backgroundColor: p.canvasRaised,
@@ -1236,8 +1236,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 8,
+                    gap: GAP.tight,
+                    paddingHorizontal: SPACE.sm,
                     borderRadius: 8,
                     borderWidth: 1,
                     borderColor: tab().running ? p.hairlineStrong : p.hairline,
@@ -1314,9 +1314,9 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
-          paddingLeft: 4,
-          paddingRight: 8,
+          gap: GAP.related,
+          paddingLeft: SPACE.xs,
+          paddingRight: SPACE.sm,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
@@ -1338,12 +1338,12 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                     height: 48,
                     flexDirection: "row",
                     alignItems: "center",
-                    paddingHorizontal: 6,
+                    paddingHorizontal: SPACE.xs,
                     justifyContent: "center",
                     ...EASE_OUT,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                     <Icon
                       icon={item().icon}
                       size={12}
@@ -1353,7 +1353,6 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                       style={{
                         fontSize: 12,
                         lineHeight: 16,
-                        marginTop: -0.5,
                         fontWeight: selected() ? 600 : 500,
                         color: selected() ? p.inkStrong : p.graphite,
                         fontFamily: FONT_SANS,

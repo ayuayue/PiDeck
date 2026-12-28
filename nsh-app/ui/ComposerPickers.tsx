@@ -28,7 +28,7 @@ import piLogo from "../assets/brands/pi.svg";
 import qwenLogo from "../assets/brands/qwen.svg";
 import type { ModelInfo } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -280,9 +280,9 @@ export function ModelPickerPanel(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
+            gap: GAP.related,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.sm,
             borderBottomWidth: 1,
             borderBottomColor: p.hairline,
             backgroundColor: p.paper,
@@ -307,7 +307,6 @@ export function ModelPickerPanel(props: {
             style={{
               flex: 1,
               height: 26,
-              paddingHorizontal: 2,
               backgroundColor: "transparent",
               color: p.inkStrong,
               fontSize: 12.5,
@@ -351,11 +350,11 @@ export function ModelPickerPanel(props: {
             }}
             style={{
               height: 24,
-              paddingHorizontal: 7,
+              paddingHorizontal: SPACE.sm,
               borderRadius: 6,
               flexDirection: "row",
               alignItems: "center",
-              gap: 4,
+              gap: GAP.tight,
               flexShrink: 0,
               backgroundColor: favoritesOnly() ? p.warningBg : p.ash,
               borderWidth: 1,
@@ -387,7 +386,7 @@ export function ModelPickerPanel(props: {
         <If
           when={flatModels().length > 0}
           else={
-            <View style={{ alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 28, paddingHorizontal: 16 }}>
+            <View style={{ alignItems: "center", justifyContent: "center", gap: GAP.related, paddingVertical: SPACE.gutter, paddingHorizontal: SPACE.lg }}>
               <If when={wb.catalogSyncing() && wb.chat.models().length === 0}>
                 <Spinner p={p} color={p.brand} size={13} />
               </If>
@@ -403,18 +402,18 @@ export function ModelPickerPanel(props: {
         >
           {() => (
             <Scroll style={{ maxHeight: props.maxListHeight ?? 300 }}>
-              <View style={{ padding: 6, gap: 6 }}>
+              <View style={{ padding: SPACE.xs, gap: GAP.group }}>
                 <Each of={sections()} key={(section) => section.id}>
                   {(section) => (
-                    <View style={{ gap: 2 }}>
+                    <View style={{ gap: GAP.tight }}>
                       <View
                         style={{
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 5,
-                          paddingHorizontal: 8,
-                          paddingTop: 4,
-                          paddingBottom: 2,
+                          gap: GAP.tight,
+                          paddingHorizontal: SPACE.sm,
+                          paddingTop: SPACE.xs,
+                          paddingBottom: 0,
                         }}
                       >
                         <If when={section().isFavorites} else={
@@ -489,14 +488,14 @@ export function ModelPickerPanel(props: {
                                   minWidth: 0,
                                   flexDirection: "row",
                                   alignItems: "center",
-                                  gap: 8,
-                                  paddingLeft: 9,
-                                  paddingRight: 4,
-                                  paddingVertical: 6,
+                                  gap: GAP.related,
+                                  paddingLeft: SPACE.sm,
+                                  paddingRight: SPACE.xs,
+                                  paddingVertical: SPACE.xs,
                                 }}
                               >
                                 <ProviderBadge provider={model().provider} modelId={model().id} name={label()} />
-                                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                                   <Text
                                     style={{
                                       fontSize: 12.5,
@@ -534,7 +533,7 @@ export function ModelPickerPanel(props: {
                                 style={{
                                   width: 28,
                                   height: 28,
-                                  marginRight: 4,
+                                  marginRight: SPACE.xs,
                                   borderRadius: 6,
                                   alignItems: "center",
                                   justifyContent: "center",
@@ -565,8 +564,8 @@ export function ModelPickerPanel(props: {
           style={{
             borderTopWidth: 1,
             borderTopColor: p.hairline,
-            paddingHorizontal: 8,
-            paddingVertical: 6,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
@@ -585,11 +584,11 @@ export function ModelPickerPanel(props: {
             style={{
               flex: 1,
               height: 26,
-              paddingHorizontal: 8,
+              paddingHorizontal: SPACE.sm,
               borderRadius: 6,
               flexDirection: "row",
               alignItems: "center",
-              gap: 6,
+              gap: GAP.tight,
               ...EASE_OUT,
             }}
             hoverStyle={{ backgroundColor: p.ashHover }}
@@ -620,8 +619,8 @@ export function ModelDropdown(props: {
       open={open()}
       placement="top"
       align="start"
-      offset={8}
-      margin={12}
+      offset={SPACE.sm}
+      margin={SPACE.md}
       closeOnEscape
       closeOnPressOutside
       onOpenChange={({ open: next }) => {
@@ -652,9 +651,9 @@ export function ModelDropdown(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 5,
-            paddingHorizontal: 8,
-            paddingVertical: 5,
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
             borderRadius: 8,
             borderCurve: "continuous",
             maxWidth: 220,
@@ -767,10 +766,10 @@ export function ThinkingPanel(props: { wb: Workbench; p: Palette }) {
     if (item && item.level !== (current() || "high")) void wb.setThinking(item.level);
   };
   return (
-    <View style={{ width: "100%", padding: 12, gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <View style={{ width: "100%", padding: SPACE.md, gap: GAP.group }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
         <Icon icon={Lightbulb} size={14} style={{ color: p.graphite, flexShrink: 0 }} />
-        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
           <Text style={{ fontSize: 13, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS, numberOfLines: 1 }}>
             {active() ? `${active().label} · ${active().level}` : "思考强度"}
           </Text>
@@ -806,7 +805,7 @@ export function ThinkingPanel(props: { wb: Workbench; p: Palette }) {
           }}
         />
       </View>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 2 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: GAP.related }}>
         <Each of={items()} key={(item) => item.level}>
           {(item, i) => (
             <View
@@ -860,8 +859,8 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
       open={open()}
       placement="top"
       align="start"
-      offset={8}
-      margin={12}
+      offset={SPACE.sm}
+      margin={SPACE.md}
       closeOnEscape
       closeOnPressOutside
       onOpenChange={({ open: next }) => open.set(next)}
@@ -884,9 +883,9 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 5,
-            paddingHorizontal: 8,
-            paddingVertical: 5,
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
             borderRadius: 8,
             borderCurve: "continuous",
             backgroundColor: open() ? p.ashActive : "transparent",

@@ -3,7 +3,7 @@ import { Popover } from "nsh/base";
 import { Check, ChevronDown, Settings } from "nsh-icon-lucide";
 import { ProviderBadge, providerMark } from "./ComposerPickers";
 import { Icon } from "./icon";
-import { CONTROL, EASE_OUT, FONT_SANS, RADIUS, SPACE, TYPE, type Palette } from "./theme";
+import { GAP, CONTROL, EASE_OUT, FONT_SANS, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { tip } from "./widgets";
 import type { Workbench } from "./workbench";
 
@@ -35,7 +35,7 @@ export function BackendPicker(props: { wb: Workbench; p: Palette }) {
   const selected = computed(() => choices().find((choice) => choice.id === wb.draftToolId()));
   const configure = () => !enabled() ? copy.enable : choices().length === 1 ? copy.configure : copy.manage;
   const row = {
-    flexDirection: "row", alignItems: "center", gap: SPACE.sm, height: CONTROL.md,
+    flexDirection: "row", alignItems: "center", gap: GAP.related, height: CONTROL.md,
     paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control, ...EASE_OUT,
   } as const;
   return (
@@ -45,7 +45,7 @@ export function BackendPicker(props: { wb: Workbench; p: Palette }) {
         borderRadius: RADIUS.panel, borderCurve: "continuous", boxShadow: p.shadowPopover }}
       trigger={
         <View role="button" accessible accessibilityLabel={copy.label} tooltip={tip(p, `${copy.label} · ${selected()?.name ?? "ACP"}`)}
-          style={{ ...row, height: CONTROL.sm, gap: SPACE.xs, backgroundColor: open() ? p.ashActive : p.ash }}
+          style={{ ...row, height: CONTROL.sm, gap: GAP.tight, backgroundColor: open() ? p.ashActive : p.ash }}
           hoverStyle={{ backgroundColor: p.ashHover }}>
           <ProviderBadge provider={selected()?.provider ?? "acp"} modelId={selected()?.provider} size={TYPE.title} />
           <Text style={{ fontSize: TYPE.caption, fontFamily: FONT_SANS, fontWeight: 600, color: p.ink }}>{wb.usesAcp() ? "ACP" : "pi"}</Text>
@@ -54,7 +54,7 @@ export function BackendPicker(props: { wb: Workbench; p: Palette }) {
       }>
       <If when={open()}>
         {() => (
-          <View style={{ padding: SPACE.xs, gap: SPACE.xs }}>
+          <View style={{ padding: SPACE.xs, gap: GAP.tight }}>
             <Text style={{ padding: SPACE.sm, fontSize: TYPE.caption, color: p.graphite }}>{copy.heading}</Text>
             <Scroll style={{ maxHeight: CONTROL.md * 6 }}>
               <Each of={choices()} key={(item) => `backend:${item.id}`}>

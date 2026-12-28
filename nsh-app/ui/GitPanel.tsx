@@ -30,7 +30,7 @@ import {
 import type { GitCommitFile, GitCommitSummary, GitFile } from "./api";
 import { buildGitFileTree, formatCommitDateTime, splitDirAndName, type GitTreeNode } from "./gitTree";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
 
@@ -128,8 +128,8 @@ function GitMiniButton(props: {
         if (!props.disabled) props.onPress();
       }}
       style={{
-        paddingHorizontal: 7,
-        paddingVertical: 3,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.xs,
         borderRadius: 6,
         borderWidth: 1,
         borderColor: accent() ? p.ink : danger() ? "transparent" : p.hairlineStrong,
@@ -170,8 +170,8 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette }) {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        padding: 2,
-        gap: 2,
+        padding: SPACE.xs,
+        gap: GAP.tight,
         borderRadius: 7,
         borderCurve: "continuous",
         backgroundColor: p.ash,
@@ -189,12 +189,12 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette }) {
         activeStyle={{ backgroundColor: mode() === "flat" ? p.paper : p.ashActive }}
         style={{
           height: 22,
-          paddingHorizontal: 6,
+          paddingHorizontal: SPACE.xs,
           borderRadius: 5,
           borderCurve: "continuous",
           flexDirection: "row",
           alignItems: "center",
-          gap: 3,
+          gap: GAP.tight,
           backgroundColor: mode() === "flat" ? p.paper : "transparent",
           boxShadow: mode() === "flat" ? p.shadowSegment : undefined,
           ...EASE_OUT,
@@ -221,12 +221,12 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette }) {
         activeStyle={{ backgroundColor: mode() === "tree" ? p.paper : p.ashActive }}
         style={{
           height: 22,
-          paddingHorizontal: 6,
+          paddingHorizontal: SPACE.xs,
           borderRadius: 5,
           borderCurve: "continuous",
           flexDirection: "row",
           alignItems: "center",
-          gap: 3,
+          gap: GAP.tight,
           backgroundColor: mode() === "tree" ? p.paper : "transparent",
           boxShadow: mode() === "tree" ? p.shadowSegment : undefined,
           ...EASE_OUT,
@@ -330,10 +330,10 @@ function UncommittedFileRow(props: {
         minHeight: 30,
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
-        paddingLeft: 7 + depth * 14,
-        paddingRight: 7,
-        paddingVertical: 3,
+        gap: GAP.tight,
+        paddingLeft: SPACE.sm + depth * GAP.block,
+        paddingRight: SPACE.sm,
+        paddingVertical: SPACE.xs,
         borderRadius: 6,
         backgroundColor: staged ? p.ash : "transparent",
         ...EASE_OUT,
@@ -403,7 +403,7 @@ function UncommittedTreeNodes(props: {
   const p = props.p;
 
   return (
-    <View style={{ gap: 1 }}>
+    <View>
       <Each of={props.nodes} key={(node) => (node.kind === "dir" ? `dir:${node.id}` : `file:${node.file.path}:${node.file.index}:${node.file.worktree}`)}>
         {(node) => {
           const item = node();
@@ -423,9 +423,8 @@ function UncommittedTreeNodes(props: {
             <Collapsible
               open={expanded()}
               reveal
-              style={{ gap: 1 }}
               content={
-                <View style={{ gap: 1 }}>
+                <View>
                   <UncommittedTreeNodes
                     wb={wb}
                     p={p}
@@ -447,10 +446,10 @@ function UncommittedTreeNodes(props: {
                   minHeight: 28,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 5,
-                  paddingLeft: 6 + props.depth * 14,
-                  paddingRight: 7,
-                  paddingVertical: 3,
+                  gap: GAP.tight,
+                  paddingLeft: SPACE.sm + props.depth * GAP.block,
+                  paddingRight: SPACE.sm,
+                  paddingVertical: SPACE.xs,
                   borderRadius: 6,
                   ...EASE_OUT,
                 }}
@@ -495,7 +494,6 @@ function UncommittedTreeNodes(props: {
                     lineHeight: 14,
                     color: p.mist,
                     fontVariant: TABULAR_NUMS,
-                    marginRight: 2,
                   }}
                 >
                   {dir().fileCount}
@@ -544,10 +542,10 @@ function CommitFileRow(props: {
         minHeight: 30,
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
-        paddingLeft: 7 + depth * 14,
-        paddingRight: 7,
-        paddingVertical: 4,
+        gap: GAP.related,
+        paddingLeft: SPACE.sm + depth * GAP.block,
+        paddingRight: SPACE.sm,
+        paddingVertical: SPACE.xs,
         borderRadius: 6,
         ...EASE_OUT,
       }}
@@ -555,8 +553,8 @@ function CommitFileRow(props: {
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <StatusBadge code={file.status || "M"} p={p} />
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 1 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 }}>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: GAP.tight }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0 }}>
           <Text
             style={{
               flexShrink: 1,
@@ -606,7 +604,7 @@ function CommitFileRow(props: {
       <If
         when={file.binary}
         else={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
             <If when={file.insertions > 0}>
               {() => (
                 <Text
@@ -663,7 +661,7 @@ function CommitFileTreeNodes(props: {
   const wb = props.wb;
   const p = props.p;
   return (
-    <View style={{ gap: 1 }}>
+    <View>
       <Each of={props.nodes} key={(node) => (node.kind === "dir" ? `cdir:${props.hash}:${node.id}` : `cfile:${props.hash}:${node.file.path}`)}>
         {(node) => {
           const item = node();
@@ -685,9 +683,8 @@ function CommitFileTreeNodes(props: {
             <Collapsible
               open={expanded()}
               reveal
-              style={{ gap: 1 }}
               content={
-                <View style={{ gap: 1 }}>
+                <View>
                   <CommitFileTreeNodes
                     wb={wb}
                     p={p}
@@ -709,10 +706,10 @@ function CommitFileTreeNodes(props: {
                   minHeight: 28,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 5,
-                  paddingLeft: 6 + props.depth * 14,
-                  paddingRight: 7,
-                  paddingVertical: 3,
+                  gap: GAP.tight,
+                  paddingLeft: SPACE.sm + props.depth * GAP.block,
+                  paddingRight: SPACE.sm,
+                  paddingVertical: SPACE.xs,
                   borderRadius: 6,
                   ...EASE_OUT,
                 }}
@@ -768,7 +765,7 @@ function CommitRefBadges(props: { refs: string[]; p: Palette; max?: number }) {
   const visible = props.refs.slice(0, props.max ?? 2);
   if (visible.length === 0) return <View />;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: GAP.tight }}>
       <Each of={visible} key={(refName) => refName}>
         {(refName) => {
           const name = refName();
@@ -781,8 +778,7 @@ function CommitRefBadges(props: { refs: string[]; p: Palette; max?: number }) {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                paddingHorizontal: 6,
-                paddingVertical: 1.5,
+                paddingHorizontal: SPACE.sm,
                 borderRadius: 4,
                 borderWidth: 1,
                 borderColor: isHead ? p.brandBorder : isTag ? p.warningBorder : p.hairline,
@@ -832,8 +828,8 @@ function CommitHistoryRow(props: {
       closeDelay={120}
       placement="left"
       align="end"
-      offset={10}
-      margin={12}
+      offset={SPACE.sm}
+      margin={SPACE.md}
       onOpenChange={({ open }) => {
         cardOpen.set(open);
         if (open) wb.git.hoveredCommitHash.set(commit.hash);
@@ -841,14 +837,14 @@ function CommitHistoryRow(props: {
       }}
       popupStyle={{
         width: 292,
-        padding: 12,
+        padding: SPACE.md,
         borderRadius: 10,
         borderCurve: "continuous",
         borderWidth: 1,
         borderColor: p.hairlineStrong,
         backgroundColor: p.paper,
         boxShadow: p.shadowPopover,
-        gap: 8,
+        gap: GAP.group,
         transitionProperty: "opacity, transform",
         transitionDuration: 150,
         transitionTimingFunction: "ease-out",
@@ -877,10 +873,10 @@ function CommitHistoryRow(props: {
           style={{
             flexDirection: "row",
             alignItems: "stretch",
-            gap: 8,
-            paddingLeft: 7,
-            paddingRight: 8,
-            paddingVertical: 6,
+            gap: GAP.related,
+            paddingLeft: SPACE.sm,
+            paddingRight: SPACE.sm,
+            paddingVertical: SPACE.xs,
             borderRadius: 7,
             borderWidth: 1,
             borderColor: selected() ? p.brandBorder : "transparent",
@@ -923,8 +919,8 @@ function CommitHistoryRow(props: {
             />
           </View>
 
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
               <Text
                 style={{
                   flex: 1,
@@ -945,7 +941,7 @@ function CommitHistoryRow(props: {
               />
             </View>
 
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0 }}>
               <Text
                 style={{
                   fontSize: 10.5,
@@ -991,8 +987,8 @@ function CommitHistoryRow(props: {
       }
     >
       {/* HoverCard 悬停摘要浮卡：完整时间、作者、信息、统计与直达查看文件 */}
-      <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ gap: GAP.group }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
           <View
             style={{
               width: 22,
@@ -1033,7 +1029,7 @@ function CommitHistoryRow(props: {
           {() => <CommitRefBadges refs={commit.refs} p={p} max={4} />}
         </If>
 
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: GAP.tight }}>
           <Text
             style={{
               fontSize: 12.5,
@@ -1061,15 +1057,15 @@ function CommitHistoryRow(props: {
           </If>
         </View>
 
-        <View style={{ gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: p.hairline }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ gap: GAP.tight, paddingTop: SPACE.xs, borderTopWidth: 1, borderTopColor: p.hairline }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Icon icon={User} size={11.5} style={{ color: p.mist, flexShrink: 0 }} />
             <Text style={{ flex: 1, minWidth: 0, fontSize: 11, lineHeight: 15, color: p.charcoal, numberOfLines: 1 }}>
               {commit.authorName}
               {commit.authorEmail ? ` <${commit.authorEmail}>` : ""}
             </Text>
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Icon icon={Clock} size={11.5} style={{ color: p.mist, flexShrink: 0 }} />
             <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontVariant: TABULAR_NUMS }}>
               {exactTime} · {relative}
@@ -1082,13 +1078,13 @@ function CommitHistoryRow(props: {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 8,
-            paddingTop: 6,
+            gap: GAP.related,
+            paddingTop: SPACE.xs,
             borderTopWidth: 1,
             borderTopColor: p.hairline,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Icon icon={FileDiff} size={12} style={{ color: p.graphite }} />
             <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontVariant: TABULAR_NUMS }}>
               {commit.filesChanged} 个文件
@@ -1138,8 +1134,8 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 10,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.md,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
@@ -1192,21 +1188,21 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
       </View>
 
       <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ paddingHorizontal: 10, paddingTop: 10, paddingBottom: 16, gap: 10 }}>
+        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.md, paddingBottom: SPACE.lg, gap: GAP.block }}>
           <If when={!!wb.git.commitDetailError()}>
             {() => (
               <View
                 style={{
                   flexDirection: "row",
                   alignItems: "flex-start",
-                  gap: 6,
+                  gap: GAP.related,
                   backgroundColor: p.dangerBg,
                   borderRadius: 7,
-                  paddingHorizontal: 8,
-                  paddingVertical: 7,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.sm,
                 }}
               >
-                <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+                <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />
                 <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
                   {wb.git.commitDetailError()}
                 </Text>
@@ -1220,14 +1216,14 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
               return (
                 <View
                   style={{
-                    padding: 12,
+                    padding: SPACE.md,
                     borderRadius: 10,
                     borderCurve: "continuous",
                     backgroundColor: p.paper,
                     borderWidth: 1,
                     borderColor: p.hairline,
                     boxShadow: p.shadowCard,
-                    gap: 8,
+                    gap: GAP.group,
                   }}
                 >
                   <If when={info().refs.length > 0}>
@@ -1256,23 +1252,23 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                       </Text>
                     )}
                   </If>
-                  <View style={{ gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View style={{ gap: GAP.tight, paddingTop: SPACE.xs, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                       <Icon icon={User} size={12} style={{ color: p.mist, flexShrink: 0 }} />
                       <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.charcoal, numberOfLines: 1 }}>
                         {info().authorName}
                         {info().authorEmail ? ` <${info().authorEmail}>` : ""}
                       </Text>
                     </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                       <Icon icon={Clock} size={12} style={{ color: p.mist, flexShrink: 0 }} />
                       <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontVariant: TABULAR_NUMS }}>
                         {formatCommitDateTime(info().committedAt)} · {relTime(info().committedAt)}
                       </Text>
                     </View>
                   </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 4 }}>
-                    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group, paddingTop: SPACE.xs }}>
+                    <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0 }}>
                       <Pill p={p} tone="neutral">
                         {info().filesChanged} 个文件
                       </Pill>
@@ -1308,15 +1304,15 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
 
           <View
             style={{
-              paddingHorizontal: 10,
-              paddingVertical: 7,
+              paddingHorizontal: SPACE.md,
+              paddingVertical: SPACE.sm,
               borderRadius: 9,
               backgroundColor: p.paper,
               borderWidth: 1,
               borderColor: p.hairline,
               flexDirection: "row",
               alignItems: "center",
-              gap: 6,
+              gap: GAP.related,
             }}
           >
             <Icon icon={FileDiff} size={13} style={{ color: p.brand, flexShrink: 0 }} />
@@ -1333,7 +1329,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
           <If
             when={!wb.git.commitDetailLoading() || detail() !== null}
             else={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 14 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md }}>
                 <Spinner p={p} size={13} />
                 <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在加载更改文件…</Text>
               </View>
@@ -1343,7 +1339,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
               <If
                 when={files().length > 0}
                 else={
-                  <Text style={{ paddingHorizontal: 8, paddingVertical: 12, fontSize: 12, lineHeight: 18, color: p.mist }}>
+                  <Text style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md, fontSize: 12, lineHeight: 18, color: p.mist }}>
                     该提交没有记录文件改动。
                   </Text>
                 }
@@ -1352,7 +1348,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                   <If
                     when={wb.git.viewMode() === "tree"}
                     else={
-                      <View style={{ gap: 1 }}>
+                      <View style={{ gap: GAP.tight }}>
                         <Each of={files()} key={(file) => `${hash()}:${file.path}:${file.status}`}>
                           {(file) => (
                             <CommitFileRow
@@ -1413,8 +1409,8 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 10,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.md,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
@@ -1440,8 +1436,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           {() => (
             <View
               style={{
-                paddingHorizontal: 5,
-                paddingVertical: 1,
+                paddingHorizontal: SPACE.xs,
                 borderRadius: 4,
                 backgroundColor: p.brandSoft,
                 borderWidth: 1,
@@ -1545,15 +1540,15 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
 
       <If when={!!wb.git.diffError()}>
         {() => (
-          <View style={{ padding: 12, flexDirection: "row", gap: 7, alignItems: "flex-start" }}>
-            <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+          <View style={{ padding: SPACE.md, flexDirection: "row", gap: GAP.related, alignItems: "flex-start" }}>
+            <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
             <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: p.danger }}>{wb.git.diffError()}</Text>
           </View>
         )}
       </If>
 
       <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ paddingVertical: 8, backgroundColor: p.paper, minWidth: "100%" }}>
+        <View style={{ paddingVertical: SPACE.sm, backgroundColor: p.paper, minWidth: "100%" }}>
           <If
             when={!wb.git.diffLoading() && !wb.git.diffError() && (wb.git.diff() ?? "").trim().length === 0}
             else={
@@ -1564,7 +1559,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
                     <View
                       style={{
                         flexDirection: "row",
-                        paddingHorizontal: 10,
+                        paddingHorizontal: SPACE.sm,
                         backgroundColor: style().bg,
                       }}
                     >
@@ -1600,13 +1595,13 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
             }
           >
             {() => (
-              <Text style={{ paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 18, color: p.mist }}>
+              <Text style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, fontSize: 12, lineHeight: 18, color: p.mist }}>
                 没有可显示的 diff 内容。
               </Text>
             )}
           </If>
           <If when={diff().length >= 1600}>
-            <Text style={{ paddingHorizontal: 12, paddingVertical: 8, fontSize: 11, lineHeight: 15, color: p.warning }}>
+            <Text style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, fontSize: 11, lineHeight: 15, color: p.warning }}>
               diff 过长，仅显示前 1600 行。
             </Text>
           </If>
@@ -1659,8 +1654,8 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 10,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.md,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
@@ -1677,8 +1672,8 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             height: 25,
             flexDirection: "row",
             alignItems: "center",
-            gap: 4,
-            paddingHorizontal: 7,
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.sm,
             borderRadius: 6,
             backgroundColor: wb.git.branchPickerOpen() ? p.ashActive : "transparent",
             ...EASE_OUT,
@@ -1738,7 +1733,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
       </View>
 
       <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ paddingBottom: 16 }}>
+        <View style={{ paddingBottom: SPACE.lg }}>
           <If when={!!status()?.isRepo}>
             {() => {
               const upstream = () => status()?.upstream ?? "";
@@ -1761,11 +1756,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
               return (
                 <View
                   style={{
-                    marginHorizontal: 10,
-                    marginTop: 10,
-                    marginBottom: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
+                    marginHorizontal: SPACE.md,
+                    marginTop: SPACE.md,
+                    marginBottom: SPACE.sm,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                     borderRadius: 10,
                     borderCurve: "continuous",
                     backgroundColor: p.paper,
@@ -1774,7 +1769,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     boxShadow: p.shadowCard,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 8,
+                    gap: GAP.related,
                   }}
                 >
                   <View
@@ -1790,7 +1785,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   >
                     <Icon icon={Cloud} size={13} style={{ color: gone() ? p.danger : p.graphite }} />
                   </View>
-                  <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: GAP.tight }}>
                     <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
                       {upstream() || "未关联远程分支"}
                     </Text>
@@ -1821,22 +1816,22 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             {() => (
               <View
                 style={{
-                  marginHorizontal: 10,
-                  marginBottom: 8,
-                  gap: 7,
+                  marginHorizontal: SPACE.md,
+                  marginBottom: SPACE.sm,
+                  gap: GAP.related,
                   backgroundColor: p.dangerBg,
                   borderRadius: 7,
-                  paddingHorizontal: 8,
-                  paddingVertical: 7,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.sm,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-                  <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: GAP.tight }}>
+                  <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />
                   <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
                     将丢弃所有已暂存和未暂存改动，并删除未跟踪文件与目录，操作不可恢复。
                   </Text>
                 </View>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: GAP.related }}>
                   <GitMiniButton
                     p={p}
                     label="取消丢弃"
@@ -1862,10 +1857,10 @@ function GitList(props: { wb: Workbench; p: Palette }) {
               return (
                 <View
                   style={{
-                    marginHorizontal: 10,
-                    marginBottom: 8,
-                    padding: 4,
-                    gap: 1,
+                    marginHorizontal: SPACE.md,
+                    marginBottom: SPACE.sm,
+                    padding: SPACE.xs,
+                    gap: GAP.tight,
                     borderRadius: 9,
                     borderWidth: 1,
                     borderColor: p.hairlineStrong,
@@ -1876,7 +1871,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   <If
                     when={names().length > 0}
                     else={
-                      <Text style={{ paddingHorizontal: 8, paddingVertical: 6, fontSize: 11.5, lineHeight: 16, color: p.mist }}>
+                      <Text style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, fontSize: 11.5, lineHeight: 16, color: p.mist }}>
                         没有本地分支
                       </Text>
                     }
@@ -1899,9 +1894,9 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                 minHeight: 28,
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 6,
-                                paddingHorizontal: 8,
-                                paddingVertical: 4,
+                                gap: GAP.tight,
+                                paddingHorizontal: SPACE.sm,
+                                paddingVertical: SPACE.xs,
                                 borderRadius: 6,
                                 backgroundColor: isCurrent() ? p.brandSoft : "transparent",
                                 ...EASE_OUT,
@@ -1930,8 +1925,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                 {() => (
                                   <View
                                     style={{
-                                      paddingHorizontal: 5,
-                                      paddingVertical: 1,
+                                      paddingHorizontal: SPACE.xs,
                                       borderRadius: 4,
                                       backgroundColor: p.brandSoft,
                                     }}
@@ -1950,14 +1944,14 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   </If>
                   <View
                     style={{
-                      marginTop: 4,
-                      paddingTop: 6,
-                      paddingHorizontal: 4,
+                      marginTop: SPACE.xs,
+                      paddingTop: SPACE.xs,
+                      paddingHorizontal: SPACE.xs,
                       borderTopWidth: 1,
                       borderTopColor: p.hairline,
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 6,
+                      gap: GAP.related,
                     }}
                   >
                     <Input
@@ -1975,7 +1969,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         borderWidth: 1,
                         borderColor: branchFocused() ? p.brandBorder : p.hairlineStrong,
                         backgroundColor: p.canvas,
-                        paddingHorizontal: 8,
+                        paddingHorizontal: SPACE.sm,
                         fontSize: 12,
                         lineHeight: 16,
                         fontFamily: FONT_SANS,
@@ -2005,18 +1999,18 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             {() => (
               <View
                 style={{
-                  marginHorizontal: 10,
-                  marginBottom: 8,
+                  marginHorizontal: SPACE.md,
+                  marginBottom: SPACE.sm,
                   flexDirection: "row",
                   alignItems: "flex-start",
-                  gap: 6,
+                  gap: GAP.related,
                   backgroundColor: p.dangerBg,
                   borderRadius: 7,
-                  paddingHorizontal: 8,
-                  paddingVertical: 6,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.xs,
                 }}
               >
-                <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+                <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />
                 <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
                   {wb.git.error()}
                 </Text>
@@ -2027,7 +2021,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           <If
             when={!wb.git.loading() || status() !== null}
             else={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 14 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingVertical: SPACE.md }}>
                 <Spinner p={p} size={13} />
                 <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在检查 Git 状态…</Text>
               </View>
@@ -2037,7 +2031,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
               <If
                 when={status()?.isRepo}
                 else={
-                  <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 4 }}>
+                  <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, gap: GAP.tight }}>
                     <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>
                       {project()?.kind === "chat" ? "聊天会话项目没有本地工作目录。" : "当前目录不是 Git 仓库。"}
                     </Text>
@@ -2048,17 +2042,17 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                 }
               >
                 {() => (
-                  <View style={{ gap: 10 }}>
+                  <View style={{ gap: GAP.section }}>
                     {/* 区块一：未提交变更（支持平铺 / 树形切换 + 折叠） */}
                     <Collapsible
                       open={changesOpen()}
                       reveal
-                      style={{ gap: 8 }}
+                      style={{ gap: GAP.group }}
                       content={
-                        <View style={{ gap: 8 }}>
+                        <View style={{ gap: GAP.related }}>
                           <If when={files().length > 0}>
                             {() => (
-                              <View style={{ marginHorizontal: 10, gap: 6 }}>
+                              <View style={{ marginHorizontal: SPACE.md, gap: GAP.tight }}>
                                 <Input
                                   value={wb.git.commitMessage()}
                                   onChange={({ value }) => wb.git.commitMessage.set(value)}
@@ -2071,7 +2065,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                     borderWidth: 1,
                                     borderColor: commitFocused() ? p.brandBorder : p.hairlineStrong,
                                     backgroundColor: p.canvas,
-                                    paddingHorizontal: 9,
+                                    paddingHorizontal: SPACE.sm,
                                     fontSize: 12.5,
                                     lineHeight: 17,
                                     fontFamily: FONT_SANS,
@@ -2084,7 +2078,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                     transitionTimingFunction: "ease-out",
                                   }}
                                 />
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: TABULAR_NUMS }}>
                                     已暂存 {stagedFiles().length} 项
                                   </Text>
@@ -2100,20 +2094,20 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             )}
                           </If>
 
-                          <View style={{ paddingHorizontal: 6, gap: 1 }}>
+                          <View style={{ paddingHorizontal: SPACE.sm }}>
                             <If
                               when={files().length > 0}
                               else={
                                 <View
                                   style={{
-                                    marginHorizontal: 4,
-                                    paddingHorizontal: 10,
-                                    paddingVertical: 10,
+                                    marginHorizontal: SPACE.xs,
+                                    paddingHorizontal: SPACE.sm,
+                                    paddingVertical: SPACE.sm,
                                     borderRadius: 8,
                                     backgroundColor: p.ash,
                                     flexDirection: "row",
                                     alignItems: "center",
-                                    gap: 8,
+                                    gap: GAP.related,
                                   }}
                                 >
                                   <View
@@ -2162,9 +2156,9 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     >
                       <View
                         style={{
-                          marginHorizontal: 10,
-                          paddingHorizontal: 9,
-                          paddingVertical: 7,
+                          marginHorizontal: SPACE.md,
+                          paddingHorizontal: SPACE.sm,
+                          paddingVertical: SPACE.sm,
                           borderRadius: 9,
                           backgroundColor: p.paper,
                           borderWidth: 1,
@@ -2172,7 +2166,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 6,
+                          gap: GAP.related,
                         }}
                       >
                         <View
@@ -2187,7 +2181,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             minWidth: 0,
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 6,
+                            gap: GAP.tight,
                           }}
                         >
                           <Icon
@@ -2235,24 +2229,24 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     <Collapsible
                       open={historyOpen()}
                       reveal
-                      style={{ gap: 6 }}
+                      style={{ gap: GAP.group }}
                       content={
-                        <View style={{ paddingHorizontal: 6, gap: 2 }}>
+                        <View style={{ paddingHorizontal: SPACE.sm }}>
                           <If when={!!wb.git.commitsError()}>
                             {() => (
                               <View
                                 style={{
-                                  marginHorizontal: 4,
+                                  marginHorizontal: SPACE.xs,
                                   flexDirection: "row",
                                   alignItems: "flex-start",
-                                  gap: 6,
+                                  gap: GAP.related,
                                   backgroundColor: p.dangerBg,
                                   borderRadius: 7,
-                                  paddingHorizontal: 8,
-                                  paddingVertical: 6,
+                                  paddingHorizontal: SPACE.sm,
+                                  paddingVertical: SPACE.xs,
                                 }}
                               >
-                                <Icon icon={CircleAlert} size={13} style={{ color: p.danger, marginTop: 1 }} />
+                                <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />
                                 <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
                                   {wb.git.commitsError()}
                                 </Text>
@@ -2263,7 +2257,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           <If
                             when={!wb.git.commitsLoading() || commits().length > 0}
                             else={
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 12 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md }}>
                                 <Spinner p={p} size={12} />
                                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>正在加载提交历史…</Text>
                               </View>
@@ -2273,13 +2267,13 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                               <If
                                 when={commits().length > 0}
                                 else={
-                                  <Text style={{ paddingHorizontal: 10, paddingVertical: 10, fontSize: 11.5, lineHeight: 17, color: p.mist }}>
+                                  <Text style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm, fontSize: 11.5, lineHeight: 17, color: p.mist }}>
                                     当前分支暂无提交记录。
                                   </Text>
                                 }
                               >
                                 {() => (
-                                  <View style={{ gap: 1 }}>
+                                  <View>
                                     <Each of={commits()} key={(c) => c.hash}>
                                       {(commit, idx) => (
                                         <CommitHistoryRow
@@ -2293,7 +2287,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                     </Each>
                                     <If when={wb.git.commitsHasMore()}>
                                       {() => (
-                                        <View style={{ alignItems: "center", paddingTop: 6 }}>
+                                        <View style={{ alignItems: "center", paddingTop: SPACE.xs }}>
                                           <View
                                             role="button"
                                             focusable
@@ -2303,15 +2297,15 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                               if (!wb.git.commitsLoadingMore()) void wb.loadGitLog(false);
                                             }}
                                             style={{
-                                              paddingHorizontal: 12,
-                                              paddingVertical: 5,
+                                              paddingHorizontal: SPACE.md,
+                                              paddingVertical: SPACE.xs,
                                               borderRadius: 7,
                                               borderWidth: 1,
                                               borderColor: p.hairlineStrong,
                                               backgroundColor: p.paper,
                                               flexDirection: "row",
                                               alignItems: "center",
-                                              gap: 6,
+                                              gap: GAP.related,
                                               opacity: wb.git.commitsLoadingMore() ? 0.6 : 1,
                                               ...EASE_OUT,
                                             }}
@@ -2344,9 +2338,9 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         accessibilityState={{ expanded: historyOpen() }}
                         onPress={() => historyOpen.set(!historyOpen())}
                         style={{
-                          marginHorizontal: 10,
-                          paddingHorizontal: 9,
-                          paddingVertical: 7,
+                          marginHorizontal: SPACE.md,
+                          paddingHorizontal: SPACE.sm,
+                          paddingVertical: SPACE.sm,
                           borderRadius: 9,
                           backgroundColor: p.paper,
                           borderWidth: 1,
@@ -2354,7 +2348,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 6,
+                          gap: GAP.tight,
                           ...EASE_OUT,
                         }}
                         hoverStyle={{ backgroundColor: p.ashHover }}

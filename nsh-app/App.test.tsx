@@ -3,6 +3,8 @@ import {
   basename,
   DARK,
   formatDuration,
+  GAP,
+  SPACE,
   LIGHT,
   paletteFor,
   relTime,
@@ -17,6 +19,15 @@ test("ink workbench palettes and typography helpers", () => {
   expect(LIGHT.hairline).toContain("rgba(13,13,13");
 });
 
+test("间距遵循 4 点网格，从组内到分区逐级增大", () => {
+  for (const value of Object.values(SPACE)) {
+    expect(value).toBeGreaterThan(0);
+    expect(value % 4).toBe(0);
+  }
+  const levels = [GAP.tight, GAP.related, GAP.group, GAP.block, GAP.section, GAP.region];
+  for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeGreaterThan(levels[i - 1]);
+});
+
 test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并排", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("label:继续最近会话");
@@ -24,16 +35,22 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
     const create = app.layout("label:新建会话");
     const resume = app.layout("label:继续最近会话");
     if (!create || !resume) throw new Error("缺少总览入口");
+    const title = app.layout("text:新建会话");
+    const hint = app.layout("text:在当前项目使用 pi");
+    const recent = app.layout("text:最近会话");
+    if (!title || !hint || !recent) throw new Error("缺少入口文案或最近会话分区");
+    expect(hint.y - (title.y + title.height)).toBe(GAP.tight);
+    expect(recent.y - (resume.y + resume.height)).toBe(GAP.block);
     expect(create.width).toBe(resume.width);
     return { create, resume };
   };
   const narrow = actions();
   expect(narrow.create.x).toBe(narrow.resume.x);
-  expect(narrow.resume.y).toBeGreaterThan(narrow.create.y + narrow.create.height);
+  expect(narrow.resume.y - (narrow.create.y + narrow.create.height)).toBe(GAP.group);
   await app.setViewport(1440, 900);
   const wide = actions();
   expect(wide.create.y).toBe(wide.resume.y);
-  expect(wide.resume.x).toBeGreaterThan(wide.create.x + wide.create.width);
+  expect(wide.resume.x - (wide.create.x + wide.create.width)).toBe(GAP.group);
 });
 
 test("最小窗口新会话的开场建议完整显示在输入框上方", async () => {

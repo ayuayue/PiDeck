@@ -2,7 +2,7 @@ import { Image, linkedSignal, View } from "nsh";
 import { X } from "nsh-icon-lucide";
 import type { ChatImage } from "./api";
 import { ImageLightboxView } from "./ImageLightbox";
-import type { Palette } from "./theme";
+import { GAP, type Palette } from "./theme";
 import type { LightboxImageItem, Workbench } from "./workbench";
 import { IconButton } from "./widgets";
 
@@ -37,7 +37,7 @@ export function ChatImages(props: {
   };
 
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
       <Each of={props.images} key={(_, i) => i}>
         {(item, index) => {
           const src = () => `data:${item().mimeType};base64,${item().data}`;

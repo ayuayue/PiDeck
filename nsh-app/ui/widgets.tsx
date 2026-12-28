@@ -3,7 +3,7 @@ import { Tooltip } from "nsh/base";
 import { Icon } from "./icon";
 import { LoaderCircle as ICON_LOADER } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, SPACE, TYPE } from "./theme";
+import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, SPACE, TYPE } from "./theme";
 
 export function tip(
   p: Palette,
@@ -203,9 +203,9 @@ export function Pill(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 4,
-        paddingHorizontal: 6,
-        paddingVertical: 2,
+        gap: GAP.tight,
+        paddingHorizontal: SPACE.sm,
+        paddingVertical: SPACE.xs,
         borderRadius: RADIUS.pill,
         backgroundColor: bg,
         borderWidth: tone === "outline" ? 1 : 0,
@@ -241,7 +241,7 @@ export function Dot(props: { color: string; size?: number; pulse?: boolean }) {
 
 export function SectionLabel(props: { p: Palette; children?: any; right?: any }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACE.sm, paddingTop: GAP.group, paddingBottom: SPACE.xs }}>
       <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.6, color: props.p.graphite }}>
         {props.children}
       </Text>
@@ -255,7 +255,7 @@ export function Kbd(props: { p: Palette; children?: any }) {
     <View
       style={{
         height: 18,
-        paddingHorizontal: 5,
+        paddingHorizontal: SPACE.xs,
         borderRadius: RADIUS.xs,
         borderCurve: "continuous",
         alignItems: "center",

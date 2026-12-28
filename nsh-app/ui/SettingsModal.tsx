@@ -44,7 +44,7 @@ import type {
 } from "./api";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 import { ModelSettingsSection } from "./ModelSettingsSection";
@@ -110,7 +110,7 @@ function dialogStyle(p: Palette, viewport: { width: number; height: number }) {
 function inputStyle(p: Palette) {
   return {
     height: 32,
-    paddingHorizontal: 9,
+    paddingHorizontal: SPACE.sm,
     backgroundColor: p.canvas,
     color: p.charcoal,
     fontSize: 12.5,
@@ -152,12 +152,12 @@ function Btn(props: {
       activeStyle={{ backgroundColor: tone === "primary" ? p.brandHover : p.ashActive }}
       style={{
         height: props.small ? 26 : 32,
-        paddingHorizontal: props.small ? 9 : 12,
+        paddingHorizontal: props.small ? SPACE.sm : SPACE.md,
         borderRadius: props.small ? 6 : 8,
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
-        gap: 5,
+        gap: GAP.tight,
         backgroundColor: bg,
         borderWidth: solid || tone === "ghost" || tone === "danger" ? 0 : 1,
         borderColor: p.hairlineStrong,
@@ -176,6 +176,8 @@ function Btn(props: {
 
 function Toggle(props: { p: Palette; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean; label?: string }) {
   const p = props.p;
+  const trackHeight = 20;
+  const thumbSize = 16;
   return (
     <Switch
       checked={props.checked}
@@ -186,9 +188,9 @@ function Toggle(props: { p: Palette; checked: boolean; onChange: (next: boolean)
       }}
       style={{
         width: 36,
-        height: 20,
+        height: trackHeight,
         borderRadius: 999,
-        padding: 2,
+        padding: (trackHeight - thumbSize) / 2,
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "flex-start",
@@ -198,8 +200,8 @@ function Toggle(props: { p: Palette; checked: boolean; onChange: (next: boolean)
         ...EASE_OUT,
       }}
       thumbStyle={{
-        width: 16,
-        height: 16,
+        width: thumbSize,
+        height: thumbSize,
         borderRadius: 999,
         backgroundColor: p.paper,
         boxShadow: p.shadowComposer,
@@ -219,14 +221,14 @@ function Row(props: { p: Palette; title: string; desc?: string; children?: any; 
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 16,
-        paddingVertical: 13,
-        paddingHorizontal: 16,
+        gap: GAP.block,
+        paddingVertical: SPACE.md,
+        paddingHorizontal: SPACE.lg,
         borderTopWidth: props.last ? 0 : 1,
         borderTopColor: p.hairline,
       }}
     >
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
         <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS }}>{props.title}</Text>
         {props.desc ? <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
       </View>
@@ -255,8 +257,8 @@ function Card(props: { p: Palette; children?: any; style?: Record<string, unknow
 
 function SectionTitle(props: { p: Palette; title: string; desc?: string; right?: any }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: GAP.group, marginBottom: SPACE.sm }}>
+      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
         <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, letterSpacing: -0.1, color: props.p.inkStrong, fontFamily: FONT_SANS }}>{props.title}</Text>
         {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
       </View>
@@ -269,7 +271,7 @@ function PermissionChips(props: { p: Palette; value: string; onChange: (value: s
   const p = props.p;
   const current = () => (props.value === "read-only" ? "read-only" : props.value === "bypass" ? "bypass" : "ask");
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
       {PERMISSION_OPTIONS.map((opt) => (
         <View
           role="button"
@@ -281,8 +283,8 @@ function PermissionChips(props: { p: Palette; value: string; onChange: (value: s
             if (!props.disabled) props.onChange(opt.value);
           }}
           style={{
-            paddingHorizontal: 7,
-            paddingVertical: 3,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
             borderRadius: 5,
             backgroundColor: current() === opt.value ? p.ink : "transparent",
             borderWidth: 1,
@@ -304,7 +306,7 @@ function StatusPill(props: { p: Palette; status: string; label?: string }) {
   const fg = info.tone === "success" ? p.success : info.tone === "info" ? p.info : info.tone === "danger" ? p.danger : info.tone === "warning" ? p.warning : p.graphite;
   const bg = info.tone === "success" ? p.successBg : info.tone === "info" ? "rgba(29,78,216,0.08)" : info.tone === "danger" ? p.dangerBg : info.tone === "warning" ? p.warningBg : p.ash;
   return (
-    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: bg, flexShrink: 0 }}>
+    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: bg, flexShrink: 0 }}>
       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: fg }}>{props.label ?? info.label}</Text>
     </View>
   );
@@ -319,7 +321,7 @@ function ImportStatusPill(props: { p: Palette; status: string }) {
   };
   const info = map[props.status] ?? { label: "已导入", fg: p.graphite, bg: p.ash };
   return (
-    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: info.bg, flexShrink: 0 }}>
+    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: info.bg, flexShrink: 0 }}>
       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: info.fg }}>{info.label}</Text>
     </View>
   );
@@ -962,13 +964,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             backgroundColor: p.rail,
             borderRightWidth: 1,
             borderRightColor: p.hairline,
-            paddingTop: 16,
-            paddingHorizontal: 10,
-            paddingBottom: 10,
+            paddingTop: SPACE.lg,
+            paddingHorizontal: SPACE.md,
+            paddingBottom: SPACE.md,
             flexDirection: "column",
           }}
         >
-          <View style={{ paddingHorizontal: 8, paddingBottom: 14, flexDirection: "row", alignItems: "center", gap: 9 }}>
+          <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <View
               style={{
                 width: 28,
@@ -984,7 +986,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             >
               <Icon icon={Settings} size={14} style={{ color: p.brand }} />
             </View>
-            <View style={{ gap: 1, minWidth: 0 }}>
+            <View style={{ minWidth: 0 }}>
               <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>设置</Text>
               <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck · NSH 工作台</Text>
             </View>
@@ -1001,7 +1003,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               borderRadius: 8,
               boxShadow: p.shadowSegment,
             }}
-            style={{ flexDirection: "column", gap: 2 }}
+            style={{ flexDirection: "column" }}
           >
             {CATEGORIES.map((item) => {
               const selected = () => category() === item.id;
@@ -1018,8 +1020,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     height: 34,
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 9,
-                    paddingHorizontal: 9,
+                    gap: GAP.related,
+                    paddingHorizontal: SPACE.sm,
                     borderRadius: 8,
                     borderCurve: "continuous",
                     backgroundColor: "transparent",
@@ -1037,7 +1039,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             })}
           </Tabs>
           <View style={{ flex: 1 }} />
-          <View style={{ paddingHorizontal: 8, gap: 3 }}>
+          <View style={{ paddingHorizontal: SPACE.sm, gap: GAP.tight }}>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
               v{wb.info()?.version ?? "0.1.0"} · 旧版数据只读
             </Text>
@@ -1053,13 +1055,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               flexShrink: 0,
               flexDirection: "row",
               alignItems: "center",
-              gap: 12,
-              paddingHorizontal: 20,
+              gap: GAP.group,
+              paddingHorizontal: SPACE.panel,
               borderBottomWidth: 1,
               borderBottomColor: p.hairline,
             }}
           >
-            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
               <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>{activeCategory().title}</Text>
               <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>{activeCategory().subtitle}</Text>
             </View>
@@ -1080,16 +1082,16 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
           <If when={notice() !== null}>
             {() => (
-              <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6, flexShrink: 0 }}>
+              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.sm, paddingBottom: SPACE.xs, flexShrink: 0 }}>
                 <View
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 8,
+                    gap: GAP.related,
                     backgroundColor: noticeBg(),
                     borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                   }}
                 >
                   <Icon icon={notice()?.tone === "success" ? Check : CircleAlert} size={13} style={{ color: noticeFg() }} />
@@ -1107,10 +1109,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 通用 */}
           <If when={category() === "general"}>
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 18 }}>
+              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
                 <View>
                   <SectionTitle p={p} title="聊天后端" desc="新建会话时默认使用哪个运行时；已有会话仍按各自来源打开" />
-                  <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ flexDirection: "row", gap: GAP.group }}>
                     <View
                       role="button"
                       focusable
@@ -1119,8 +1121,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       onPress={() => selectBackend("pi")}
                       style={{
                         flex: 1,
-                        gap: 5,
-                        padding: 12,
+                        gap: GAP.tight,
+                        padding: SPACE.md,
                         borderRadius: 10,
                         borderWidth: 1,
                         borderColor: prefs()?.defaultBackend === "pi" ? p.accentBorder : p.hairline,
@@ -1128,15 +1130,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       }}
                       hoverStyle={{ borderColor: p.hairlineBold }}
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Icon icon={Sparkles} size={14} style={{ color: p.ink }} />
                         <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>pi 内置</Text>
                         <If when={piStatus() !== null}>
                           {() => (
                             <View
                               style={{
-                                paddingHorizontal: 6,
-                                paddingVertical: 1.5,
+                                paddingHorizontal: SPACE.xs,
                                 borderRadius: 999,
                                 backgroundColor: piStatus()?.available ? p.successBg : p.dangerBg,
                               }}
@@ -1172,8 +1173,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       onPress={() => selectBackend("acp")}
                       style={{
                         flex: 1,
-                        gap: 5,
-                        padding: 12,
+                        gap: GAP.tight,
+                        padding: SPACE.md,
                         borderRadius: 10,
                         borderWidth: 1,
                         borderColor: prefs()?.defaultBackend === "acp" ? p.accentBorder : p.hairline,
@@ -1182,7 +1183,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       }}
                       hoverStyle={{ borderColor: p.hairlineBold }}
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Icon icon={Terminal} size={14} style={{ color: p.ink }} />
                         <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>ACP 代理</Text>
                         <If when={prefs()?.defaultBackend === "acp"}>
@@ -1218,13 +1219,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     {/* 当前解析/校验状态摘要 */}
                     <View
                       style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 12,
-                        gap: 6,
+                        paddingHorizontal: SPACE.lg,
+                        paddingVertical: SPACE.md,
+                        gap: GAP.tight,
                         backgroundColor: p.canvas,
                       }}
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                         <If
                           when={piDetectBusy()}
                           else={
@@ -1255,8 +1256,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           {() => (
                             <View
                               style={{
-                                paddingHorizontal: 6,
-                                paddingVertical: 1.5,
+                                paddingHorizontal: SPACE.xs,
                                 borderRadius: 999,
                                 backgroundColor: piStatus()?.wsl
                                   ? scheme === "dark"
@@ -1281,8 +1281,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         <If when={piDraftDirty()}>
                           <View
                             style={{
-                              paddingHorizontal: 6,
-                              paddingVertical: 1.5,
+                              paddingHorizontal: SPACE.xs,
                               borderRadius: 999,
                               backgroundColor: p.warningBg,
                             }}
@@ -1328,7 +1327,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             : "优先扫描本机常见工具链路径；Windows 下本机未安装时自动尝试 WSL。"
                       }
                     >
-                      <View style={{ flexDirection: "row", gap: 6 }}>
+                      <View style={{ flexDirection: "row", gap: GAP.related }}>
                         {[
                           { id: "auto" as const, label: "自动检测" },
                           { id: "native" as const, label: "本机路径" },
@@ -1344,14 +1343,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               onPress={() => piModeDraft.set(option.id)}
                               style={{
                                 height: 28,
-                                paddingHorizontal: 10,
+                                paddingHorizontal: SPACE.sm,
                                 borderRadius: 7,
                                 borderWidth: 1,
                                 borderColor: active() ? p.brandBorder : p.hairlineStrong,
                                 backgroundColor: active() ? p.brandSoft : p.paper,
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 5,
+                                gap: GAP.tight,
                                 ...EASE_OUT,
                               }}
                               hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
@@ -1380,18 +1379,18 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       {() => (
                         <View
                           style={{
-                            paddingHorizontal: 16,
-                            paddingVertical: 13,
-                            gap: 10,
+                            paddingHorizontal: SPACE.lg,
+                            paddingVertical: SPACE.md,
+                            gap: GAP.block,
                             borderTopWidth: 1,
                             borderTopColor: p.hairline,
                           }}
                         >
-                          <View style={{ gap: 5 }}>
+                          <View style={{ gap: GAP.tight }}>
                             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
                               pi 可执行文件、.cmd 或安装目录
                             </Text>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                               <Input
                                 value={piExeDraft()}
                                 accessibilityLabel="pi 可执行路径"
@@ -1413,14 +1412,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </Text>
                           </View>
 
-                          <View style={{ gap: 8 }}>
+                          <View style={{ gap: GAP.group }}>
                             <View
                               role="button"
                               focusable
                               accessible
                               accessibilityLabel="展开高级 Node 路径"
                               onPress={() => piAdvancedOpen.set(!piAdvancedOpen())}
-                              style={{ flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start" }}
+                              style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, alignSelf: "flex-start" }}
                             >
                               <Icon
                                 icon={piAdvancedOpen() ? ChevronDown : ChevronRight}
@@ -1433,10 +1432,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </View>
                             <If when={piAdvancedOpen()}>
                               {() => (
-                                <View style={{ gap: 8, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: p.hairline }}>
-                                  <View style={{ gap: 4 }}>
+                                <View style={{ gap: GAP.related, paddingLeft: SPACE.md, borderLeftWidth: 2, borderLeftColor: p.hairline }}>
+                                  <View style={{ gap: GAP.tight }}>
                                     <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>Node 可执行路径</Text>
-                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                       <Input
                                         value={piNodeDraft()}
                                         accessibilityLabel="pi Node 路径"
@@ -1447,9 +1446,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       <Btn p={p} label="浏览" icon={FolderOpen} small accessibilityLabel="浏览 Node 可执行文件" onPress={() => void pickPiFile("node")} />
                                     </View>
                                   </View>
-                                  <View style={{ gap: 4 }}>
+                                  <View style={{ gap: GAP.tight }}>
                                     <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>pi cli.js 路径</Text>
-                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                       <Input
                                         value={piCliDraft()}
                                         accessibilityLabel="pi cli.js 路径"
@@ -1473,9 +1472,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       {() => (
                         <View
                           style={{
-                            paddingHorizontal: 16,
-                            paddingVertical: 13,
-                            gap: 10,
+                            paddingHorizontal: SPACE.lg,
+                            paddingVertical: SPACE.md,
+                            gap: GAP.group,
                             borderTopWidth: 1,
                             borderTopColor: p.hairline,
                           }}
@@ -1485,9 +1484,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               style={{
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 7,
-                                paddingHorizontal: 10,
-                                paddingVertical: 7,
+                                gap: GAP.related,
+                                paddingHorizontal: SPACE.md,
+                                paddingVertical: SPACE.sm,
                                 borderRadius: 8,
                                 backgroundColor: p.warningBg,
                               }}
@@ -1499,12 +1498,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </View>
                           </If>
 
-                          <View style={{ gap: 6 }}>
+                          <View style={{ gap: GAP.tight }}>
                             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
                               WSL 发行版
                             </Text>
                             <If when={piWslDistros().length > 0}>
-                              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                                 <View
                                   role="button"
                                   focusable
@@ -1513,14 +1512,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   onPress={() => piDistroDraft.set("")}
                                   style={{
                                     height: 26,
-                                    paddingHorizontal: 9,
+                                    paddingHorizontal: SPACE.sm,
                                     borderRadius: 6,
                                     borderWidth: 1,
                                     borderColor: !piDistroDraft().trim() ? p.brandBorder : p.hairlineStrong,
                                     backgroundColor: !piDistroDraft().trim() ? p.brandSoft : p.canvas,
                                     flexDirection: "row",
                                     alignItems: "center",
-                                    gap: 4,
+                                    gap: GAP.tight,
                                   }}
                                 >
                                   <If when={!piDistroDraft().trim()}>
@@ -1550,14 +1549,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                         onPress={() => piDistroDraft.set(distro)}
                                         style={{
                                           height: 26,
-                                          paddingHorizontal: 9,
+                                          paddingHorizontal: SPACE.sm,
                                           borderRadius: 6,
                                           borderWidth: 1,
                                           borderColor: active() ? p.brandBorder : p.hairlineStrong,
                                           backgroundColor: active() ? p.brandSoft : p.canvas,
                                           flexDirection: "row",
                                           alignItems: "center",
-                                          gap: 4,
+                                          gap: GAP.tight,
                                         }}
                                       >
                                         <If when={active()}>
@@ -1588,7 +1587,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             />
                           </View>
 
-                          <View style={{ gap: 5 }}>
+                          <View style={{ gap: GAP.tight }}>
                             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
                               WSL 内 pi 命令或路径
                             </Text>
@@ -1611,14 +1610,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <If when={piCandidates().length > 0}>
                       <View
                         style={{
-                          paddingHorizontal: 16,
-                          paddingVertical: 12,
-                          gap: 8,
+                          paddingHorizontal: SPACE.lg,
+                          paddingVertical: SPACE.md,
+                          gap: GAP.group,
                           borderTopWidth: 1,
                           borderTopColor: p.hairline,
                         }}
                       >
-                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
                           <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
                             已发现的安装路径（{piCandidates().length}）
                           </Text>
@@ -1626,7 +1625,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             点击「采用」可快速填入并校验
                           </Text>
                         </View>
-                        <View style={{ gap: 6 }}>
+                        <View style={{ gap: GAP.tight }}>
                           <Each of={piCandidates()} key={(item) => `${item.mode}:${item.source}:${item.command}`}>
                             {(getCand) => {
                               const cand = getCand();
@@ -1635,17 +1634,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   style={{
                                     flexDirection: "row",
                                     alignItems: "center",
-                                    gap: 10,
-                                    paddingHorizontal: 10,
-                                    paddingVertical: 8,
+                                    gap: GAP.group,
+                                    paddingHorizontal: SPACE.md,
+                                    paddingVertical: SPACE.sm,
                                     borderRadius: 8,
                                     borderWidth: 1,
                                     borderColor: p.hairline,
                                     backgroundColor: p.canvas,
                                   }}
                                 >
-                                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                  <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                       <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong }}>
                                         {cand.sourceLabel}
                                       </Text>
@@ -1657,8 +1656,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       <If when={cand.mode === "wsl"}>
                                         <View
                                           style={{
-                                            paddingHorizontal: 5,
-                                            paddingVertical: 1,
+                                            paddingHorizontal: SPACE.xs,
                                             borderRadius: 4,
                                             backgroundColor: scheme === "dark" ? "rgba(96,165,250,0.16)" : "rgba(29,78,216,0.08)",
                                           }}
@@ -1698,7 +1696,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           : "仅影响新建 pi 会话与模型探测，与「数据与索引」中的额外会话目录互不干扰。"
                       }
                     >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <If when={hasCustomPiDraft()}>
                           <Btn
                             p={p}
@@ -1755,7 +1753,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </Row>
                   </Card>
                   <If when={!!prefs()?.defaultAcpToolId && tools().some((tool) => tool.id === prefs()?.defaultAcpToolId && tool.status === "missing")}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 7, marginTop: 8, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: p.warningBg }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, marginTop: SPACE.sm, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm, borderRadius: 8, backgroundColor: p.warningBg }}>
                       <Icon icon={CircleAlert} size={13} style={{ color: p.warning }} />
                       <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.warning }}>
                         默认工具的可执行文件未在 PATH 中找到；首次启动可能失败，请安装 CLI 或在“ACP 工具”中修改启动命令。
@@ -1768,7 +1766,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <SectionTitle p={p} title="外部编辑器" desc="自动探测本机已安装的编辑器与 IDE，供文件抽屉与消息内本地文件链接打开使用" />
                   <Card p={p}>
                     <Row p={p} title="打开方式" desc="点击「打开」按钮或消息中的本地文件路径链接时的默认行为">
-                      <View style={{ flexDirection: "row", gap: 6 }}>
+                      <View style={{ flexDirection: "row", gap: GAP.related }}>
                         {[
                           { id: "default" as const, label: "默认编辑器" },
                           { id: "ask" as const, label: "每次打开时选择" },
@@ -1783,14 +1781,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               onPress={() => void wb.setEditorOpenMode(modeOpt.id)}
                               style={{
                                 height: 28,
-                                paddingHorizontal: 10,
+                                paddingHorizontal: SPACE.sm,
                                 borderRadius: 7,
                                 borderWidth: 1,
                                 borderColor: active() ? p.brandBorder : p.hairlineStrong,
                                 backgroundColor: active() ? p.brandSoft : p.paper,
                                 flexDirection: "row",
                                 alignItems: "center",
-                                gap: 5,
+                                gap: GAP.tight,
                                 ...EASE_OUT,
                               }}
                               hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
@@ -1806,9 +1804,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         })}
                       </View>
                     </Row>
-                    <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 10 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                           <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>默认编辑器</Text>
                           <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                             仅展示本机探测到的已安装编辑器，点击即设为默认
@@ -1831,7 +1829,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           </Text>
                         }
                       >
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                           <Each of={wb.editors.list()} key={(item) => item.id}>
                             {(getEditor) => {
                               const editor = getEditor();
@@ -1846,14 +1844,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   onPress={() => void wb.setDefaultEditorId(editor.id)}
                                   style={{
                                     height: 28,
-                                    paddingHorizontal: 10,
+                                    paddingHorizontal: SPACE.sm,
                                     borderRadius: 7,
                                     borderWidth: 1,
                                     borderColor: active() ? p.brandBorder : p.hairlineStrong,
                                     backgroundColor: active() ? p.brandSoft : p.canvas,
                                     flexDirection: "row",
                                     alignItems: "center",
-                                    gap: 5,
+                                    gap: GAP.tight,
                                     ...EASE_OUT,
                                   }}
                                   hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
@@ -1928,7 +1926,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         title="后台空闲保留上限"
                         desc="除当前会话与正在生成的会话外，最多额外保活的后台空闲进程数"
                       >
-                        <View style={{ flexDirection: "row", gap: 6 }}>
+                        <View style={{ flexDirection: "row", gap: GAP.related }}>
                           {[
                             { value: 0, label: "0 个", hint: "切走即释放后台空闲进程，最省内存" },
                             { value: 1, label: "1 个", hint: "保留最近 1 个后台会话秒切（推荐）" },
@@ -1952,14 +1950,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 }
                                 style={{
                                   height: 28,
-                                  paddingHorizontal: 10,
+                                  paddingHorizontal: SPACE.sm,
                                   borderRadius: 7,
                                   borderWidth: 1,
                                   borderColor: active() ? p.brandBorder : p.hairlineStrong,
                                   backgroundColor: active() ? p.brandSoft : p.paper,
                                   flexDirection: "row",
                                   alignItems: "center",
-                                  gap: 5,
+                                  gap: GAP.tight,
                                   ...EASE_OUT,
                                 }}
                                 hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
@@ -1980,7 +1978,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         title="闲置超时回收"
                         desc="后台空闲进程超过此时长无活动后自动退出"
                       >
-                        <View style={{ flexDirection: "row", gap: 6 }}>
+                        <View style={{ flexDirection: "row", gap: GAP.related }}>
                           {[
                             { value: 5, label: "5 分钟" },
                             { value: 10, label: "10 分钟" },
@@ -2003,14 +2001,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 }
                                 style={{
                                   height: 28,
-                                  paddingHorizontal: 10,
+                                  paddingHorizontal: SPACE.sm,
                                   borderRadius: 7,
                                   borderWidth: 1,
                                   borderColor: active() ? p.brandBorder : p.hairlineStrong,
                                   backgroundColor: active() ? p.brandSoft : p.paper,
                                   flexDirection: "row",
                                   alignItems: "center",
-                                  gap: 5,
+                                  gap: GAP.tight,
                                   ...EASE_OUT,
                                 }}
                                 hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
@@ -2034,15 +2032,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <SectionTitle p={p} title="外观" desc="内置 4 套主题，默认亮白色，切换后立即生效并自动保存" />
                   <Card p={p}>
                     <Row p={p} title="快捷切换" desc={`当前主题：${themeOption(wb.theme()).label}（${themeOption(wb.theme()).desc}）`}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                         <Icon icon={scheme === "dark" ? Moon : Sun} size={14} style={{ color: p.graphite }} />
                         <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>{themeOption(wb.theme()).label}</Text>
                         <Btn p={p} label="切换主题" small onPress={() => wb.toggleTheme()} />
                       </View>
                     </Row>
-                    <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8 }}>
+                    <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group }}>
                       <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>内置主题</Text>
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                         <Each of={THEME_OPTIONS} key={(opt) => opt.id}>
                           {(getOpt) => {
                             const opt = getOpt();
@@ -2057,13 +2055,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
                                 style={{
                                   width: 146,
-                                  padding: 9,
+                                  padding: SPACE.sm,
                                   borderRadius: 10,
                                   borderCurve: "continuous",
                                   borderWidth: active() ? 1.5 : 1,
                                   borderColor: active() ? p.brand : p.hairlineStrong,
                                   backgroundColor: active() ? p.brandSoft : p.canvas,
-                                  gap: 7,
+                                  gap: GAP.related,
                                   ...EASE_OUT,
                                 }}
                               >
@@ -2080,7 +2078,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   <View style={{ width: 34, backgroundColor: opt.railSwatch }} />
                                   <View style={{ flex: 1, backgroundColor: opt.swatch }} />
                                 </View>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
                                     {opt.label}
                                   </Text>
@@ -2106,15 +2104,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* ACP 工具 */}
           <If when={category() === "acp"}>
             <View style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 10, flexShrink: 0 }}>
-                <View style={{ flexDirection: "row", backgroundColor: p.ash, padding: 2, borderRadius: 8, gap: 2 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group, paddingHorizontal: SPACE.panel, paddingTop: SPACE.md, paddingBottom: SPACE.md, flexShrink: 0 }}>
+                <View style={{ flexDirection: "row", backgroundColor: p.ash, padding: SPACE.xs, borderRadius: 8, gap: GAP.tight }}>
                   <View
                     role="button"
                     focusable
                     accessible
                     accessibilityLabel="已添加的 ACP 工具"
                     onPress={() => acpTab.set("tools")}
-                    style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: acpTab() === "tools" ? p.paper : "transparent", boxShadow: acpTab() === "tools" ? p.shadowComposer : undefined }}
+                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, backgroundColor: acpTab() === "tools" ? p.paper : "transparent", boxShadow: acpTab() === "tools" ? p.shadowComposer : undefined }}
                   >
                     <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: acpTab() === "tools" ? p.inkStrong : p.graphite }}>
                       已添加 · {tools().length}
@@ -2126,7 +2124,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     accessible
                     accessibilityLabel="ACP 预设库"
                     onPress={() => acpTab.set("presets")}
-                    style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: acpTab() === "presets" ? p.paper : "transparent", boxShadow: acpTab() === "presets" ? p.shadowComposer : undefined }}
+                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, backgroundColor: acpTab() === "presets" ? p.paper : "transparent", boxShadow: acpTab() === "presets" ? p.shadowComposer : undefined }}
                   >
                     <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: acpTab() === "presets" ? p.inkStrong : p.graphite }}>
                       预设库 · {presets().length}
@@ -2144,7 +2142,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   />
                 </If>
                 <If when={acpTab() === "presets"}>
-                  <View style={{ width: 200, flexDirection: "row", alignItems: "center", gap: 6, height: 28, paddingHorizontal: 8, borderRadius: 7, borderWidth: 1, borderColor: p.hairlineStrong, backgroundColor: p.paper }}>
+                  <View style={{ width: 200, flexDirection: "row", alignItems: "center", gap: GAP.tight, height: 28, paddingHorizontal: SPACE.sm, borderRadius: 7, borderWidth: 1, borderColor: p.hairlineStrong, backgroundColor: p.paper }}>
                     <Icon icon={Search} size={12} style={{ color: p.mist }} />
                     <Input
                       value={presetQuery()}
@@ -2157,27 +2155,27 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               </View>
 
               <Scroll style={{ flex: 1, minHeight: 0 }}>
-                <View style={{ paddingHorizontal: 20, paddingBottom: 24, gap: 10 }}>
+                <View style={{ paddingHorizontal: SPACE.panel, paddingBottom: SPACE.xl, gap: GAP.section }}>
                   <If when={acpTab() === "tools"}>
-                    <View style={{ gap: 10 }}>
+                    <View style={{ gap: GAP.block }}>
                       <If when={addingCustom()}>
-                        <Card p={p} style={{ padding: 12, gap: 9, borderColor: p.hairlineStrong }}>
+                        <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: p.hairlineStrong }}>
                           <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>添加自定义 ACP 工具</Text>
-                          <View style={{ flexDirection: "row", gap: 8 }}>
-                            <View style={{ flex: 1, gap: 4 }}>
+                          <View style={{ flexDirection: "row", gap: GAP.related }}>
+                            <View style={{ flex: 1, gap: GAP.tight }}>
                               <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
                               <Input value={customName()} onChange={({ value }) => customName.set(value)} placeholder="例如：本地 ACP Mock" style={inputStyle(p)} />
                             </View>
-                            <View style={{ flex: 1, gap: 4 }}>
+                            <View style={{ flex: 1, gap: GAP.tight }}>
                               <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动命令（可执行文件名或绝对路径）</Text>
                               <Input value={customCommand()} onChange={({ value }) => customCommand.set(value)} placeholder="例如：node 或 npx" style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                             </View>
                           </View>
-                          <View style={{ gap: 4 }}>
+                          <View style={{ gap: GAP.tight }}>
                             <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动参数（以空格分隔）</Text>
                             <Input value={customArgs()} onChange={({ value }) => customArgs.set(value)} placeholder="例如：-y @agentclientprotocol/claude-agent-acp" style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                           </View>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                             <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>权限策略</Text>
                             <PermissionChips p={p} value={customPermission()} onChange={(value) => customPermission.set(value)} />
                             <View style={{ flex: 1 }} />
@@ -2189,13 +2187,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       <If
                         when={tools().length > 0}
                         else={
-                          <Card p={p} style={{ paddingVertical: 34, alignItems: "center", gap: 8 }}>
+                          <Card p={p} style={{ paddingVertical: SPACE.xxl, alignItems: "center", gap: GAP.related }}>
                             <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: p.ash, alignItems: "center", justifyContent: "center" }}>
                               <Icon icon={Terminal} size={17} style={{ color: p.graphite }} />
                             </View>
                             <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>还没有添加 ACP 工具</Text>
                             <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>从预设库一键添加 Claude Agent、Codex ACP、Gemini CLI 等，或添加自定义 CLI。</Text>
-                            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+                            <View style={{ flexDirection: "row", gap: GAP.block, marginTop: SPACE.xs }}>
                               <Btn p={p} label="浏览预设库" tone="primary" small onPress={() => acpTab.set("presets")} />
                               <Btn p={p} label="添加自定义工具" small onPress={() => addingCustom.set(true)} />
                             </View>
@@ -2207,18 +2205,18 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             const t = tool();
                             const editing = () => editId() === t.id;
                             return (
-                              <Card p={p} style={{ padding: 12, gap: 8, borderColor: editing() ? p.accentBorder : p.hairline }}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: editing() ? p.accentBorder : p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: t.enabled ? (t.status === "installed" ? p.success : t.status === "npx-ready" ? p.info : p.mist) : p.mist, flexShrink: 0 }} />
                                   <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{t.name}</Text>
                                   <StatusPill p={p} status={t.status} />
                                   <If when={prefs()?.defaultAcpToolId === t.id}>
-                                    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: p.accentSoft }}>
+                                    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.accentSoft }}>
                                       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.ink }}>默认</Text>
                                     </View>
                                   </If>
                                   <If when={t.protocol === "codex-app-server"}>
-                                    <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: p.warningBg }}>
+                                    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.warningBg }}>
                                       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>仅登记</Text>
                                     </View>
                                   </If>
@@ -2230,7 +2228,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   <Btn p={p} label={confirmRemove() === t.id ? "确认删除" : "删除"} small tone="danger" disabled={busy() === `remove-${t.id}`} onPress={() => removeTool(t.id)} />
                                 </View>
 
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
                                     {[t.command, ...(t.args ?? [])].join(" ")}
                                   </Text>
@@ -2247,7 +2245,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   </Text>
                                 </View>
 
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>审批策略</Text>
                                   <PermissionChips p={p} value={t.permissionLevel} onChange={(value) => void act(`perm-${t.id}`, () => api.acpUpdateTool(t.id, { permissionLevel: value }))} />
                                   <View style={{ flex: 1 }} />
@@ -2256,22 +2254,22 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 </View>
 
                                 <If when={editing()}>
-                                  <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: 10, gap: 8 }}>
-                                    <View style={{ flexDirection: "row", gap: 8 }}>
-                                      <View style={{ flex: 1, gap: 4 }}>
+                                  <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.sm, gap: GAP.group }}>
+                                    <View style={{ flexDirection: "row", gap: GAP.related }}>
+                                      <View style={{ flex: 1, gap: GAP.tight }}>
                                         <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
                                         <Input value={editName()} onChange={({ value }) => editName.set(value)} style={inputStyle(p)} />
                                       </View>
-                                      <View style={{ flex: 1, gap: 4 }}>
+                                      <View style={{ flex: 1, gap: GAP.tight }}>
                                         <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动命令</Text>
                                         <Input value={editCommand()} onChange={({ value }) => editCommand.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                                       </View>
                                     </View>
-                                    <View style={{ gap: 4 }}>
+                                    <View style={{ gap: GAP.tight }}>
                                       <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动参数（以空格分隔）</Text>
                                       <Input value={editArgs()} onChange={({ value }) => editArgs.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                                     </View>
-                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                                       <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>权限策略</Text>
                                       <PermissionChips p={p} value={editPermission()} onChange={(value) => editPermission.set(value)} />
                                       <View style={{ flex: 1 }} />
@@ -2292,11 +2290,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   </If>
 
                   <If when={acpTab() === "presets"}>
-                    <View style={{ gap: 8 }}>
+                    <View style={{ gap: GAP.block }}>
                       <If
                         when={filteredPresets().length > 0}
                         else={
-                          <View style={{ paddingVertical: 26, alignItems: "center" }}>
+                          <View style={{ paddingVertical: SPACE.xl, alignItems: "center" }}>
                             <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>没有匹配的预设。</Text>
                           </View>
                         }
@@ -2306,12 +2304,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             const item = preset();
                             const added = () => !!item.added;
                             return (
-                              <Card p={p} style={{ padding: 11, flexDirection: "row", alignItems: "center", gap: 12 }}>
+                              <Card p={p} style={{ padding: SPACE.md, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                                 <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: p.ash, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                                   <Icon icon={item.installKind === "manual" ? Wrench : Terminal} size={14} style={{ color: p.slate }} />
                                 </View>
-                                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                                  <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                     <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>{item.name}</Text>
                                     <StatusPill p={p} status={item.status} />
                                     <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>{item.id}</Text>
@@ -2345,10 +2343,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 会话导入 */}
           <If when={category() === "imports"}>
             <View style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: 20, paddingTop: 12, gap: 10, flexShrink: 0 }}>
-                <View style={{ gap: 6 }}>
+              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.md, gap: GAP.block, flexShrink: 0 }}>
+                <View style={{ gap: GAP.related }}>
                   <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>导入到项目</Text>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                     {wb.projects().map((item) => {
                       const active = () => importProjectId() === item.id;
                       return (
@@ -2359,15 +2357,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           accessibilityLabel={`导入到项目 ${item.name}`}
                           onPress={() => chooseImportProject(item.id)}
                           style={{
-                            paddingHorizontal: 9,
-                            paddingVertical: 5,
+                            paddingHorizontal: SPACE.sm,
+                            paddingVertical: SPACE.xs,
                             borderRadius: 7,
                             borderWidth: 1,
                             borderColor: active() ? p.accentBorder : p.hairline,
                             backgroundColor: active() ? p.accentSoft : p.paper,
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 5,
+                            gap: GAP.tight,
                           }}
                           hoverStyle={{ borderColor: p.hairlineBold }}
                         >
@@ -2384,9 +2382,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   </Text>
                 </View>
 
-                <View style={{ gap: 6 }}>
+                <View style={{ gap: GAP.related }}>
                   <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>选择来源</Text>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                     {(importSources()?.sources ?? []).map((item) => {
                       const active = () => importSource() === item.id;
                       return (
@@ -2398,15 +2396,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           tooltip={tip(p, `${item.description} · ${item.root}`)}
                           onPress={() => chooseSource(item.id)}
                           style={{
-                            paddingHorizontal: 8,
-                            paddingVertical: 5,
+                            paddingHorizontal: SPACE.sm,
+                            paddingVertical: SPACE.xs,
                             borderRadius: 7,
                             borderWidth: 1,
                             borderColor: active() ? p.accentBorder : p.hairline,
                             backgroundColor: active() ? p.accentSoft : p.paper,
                             flexDirection: "row",
                             alignItems: "center",
-                            gap: 5,
+                            gap: GAP.tight,
                             opacity: item.available ? 1 : 0.55,
                           }}
                           hoverStyle={{ borderColor: p.hairlineBold }}
@@ -2428,7 +2426,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   </If>
                 </View>
 
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <Btn
                     p={p}
                     label={scanBusy() ? "正在扫描…" : "扫描会话"}
@@ -2461,9 +2459,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               </View>
 
               <Scroll style={{ flex: 1, minHeight: 0 }}>
-                <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 8 }}>
+                <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.sm, paddingBottom: SPACE.xl, gap: GAP.block }}>
                   <If when={!!importReport()}>
-                    <View style={{ gap: 4, padding: 10, borderRadius: 8, backgroundColor: importReport()?.failed.length ? p.dangerBg : p.successBg }}>
+                    <View style={{ gap: GAP.tight, padding: SPACE.sm, borderRadius: 8, backgroundColor: importReport()?.failed.length ? p.dangerBg : p.successBg }}>
                       <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: importReport()?.failed.length ? p.danger : p.success }}>
                         导入完成：成功 {importReport()?.imported ?? 0} 个，跳过 {importReport()?.skipped ?? 0} 个，失败 {importReport()?.failed.length ?? 0} 个
                       </Text>
@@ -2479,7 +2477,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     when={!!scanState() && (scanState()?.sessions.length ?? 0) > 0}
                     else={
                       <If when={!!scanState() && (scanState()?.sessions.length ?? 0) === 0}>
-                        <View style={{ paddingVertical: 30, alignItems: "center", gap: 6 }}>
+                        <View style={{ paddingVertical: SPACE.xxl, alignItems: "center", gap: GAP.tight }}>
                           <Icon icon={Archive} size={22} style={{ color: p.mist }} />
                           <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>当前项目在该来源下没有找到会话</Text>
                           <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
@@ -2505,8 +2503,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             style={{
                               flexDirection: "row",
                               alignItems: "flex-start",
-                              gap: 10,
-                              padding: 10,
+                              gap: GAP.group,
+                              padding: SPACE.md,
                               borderRadius: 9,
                               borderWidth: 1,
                               borderColor: checked() ? p.accentBorder : p.hairline,
@@ -2518,7 +2516,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               style={{
                                 width: 16,
                                 height: 16,
-                                marginTop: 1,
                                 borderRadius: 4,
                                 alignItems: "center",
                                 justifyContent: "center",
@@ -2532,13 +2529,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <Icon icon={Check} size={11} style={{ color: p.paper }} />
                               </If>
                             </View>
-                            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                            <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                 <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item.title}</Text>
                                 <ImportStatusPill p={p} status={item.status} />
                               </View>
                               <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>{item.preview || "（无文本预览）"}</Text>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                 <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{item.messageCount} 条消息</Text>
                                 <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{relTime(item.updatedAt)}</Text>
                                 <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item.cwd || "未记录目录"}</Text>
@@ -2551,9 +2548,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   </If>
 
                   {/* 外部 ACP 会话发现 */}
-                  <View style={{ marginTop: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: p.hairline, gap: 8 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ marginTop: SPACE.md, paddingTop: SPACE.lg, borderTopWidth: 1, borderTopColor: p.hairline, gap: GAP.related }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.charcoal }}>外部 ACP 会话（session/list）</Text>
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, numberOfLines: 2 }}>
                           扫描已启用的标准 ACP 工具在目标项目目录下的外部会话；导入后登记为 PiDeck ACP 会话，可通过 session/load 恢复续聊。
@@ -2571,7 +2568,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </View>
 
                     <If when={!!acpReport()}>
-                      <View style={{ gap: 4, padding: 10, borderRadius: 8, backgroundColor: (acpReport()?.failed ?? 0) > 0 ? p.dangerBg : p.successBg }}>
+                      <View style={{ gap: GAP.tight, padding: SPACE.sm, borderRadius: 8, backgroundColor: (acpReport()?.failed ?? 0) > 0 ? p.dangerBg : p.successBg }}>
                         <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: (acpReport()?.failed ?? 0) > 0 ? p.danger : p.success }}>
                           ACP 导入完成：成功 {acpReport()?.imported ?? 0} 个，跳过 {acpReport()?.skipped ?? 0} 个，失败 {acpReport()?.failed ?? 0} 个
                         </Text>
@@ -2584,7 +2581,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </If>
 
                     <If when={!!acpScanState()}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                         <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                           找到 {(acpScanState()?.sessions ?? []).length} 个会话 · 未导入 {(acpScanState()?.sessions ?? []).filter((item) => !item.imported).length} 个 · 已选 {acpSelected().length} 个
                         </Text>
@@ -2606,7 +2603,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </If>
 
                     {(acpScanState()?.errors ?? []).length > 0 ? (
-                      <View style={{ gap: 4, padding: 10, borderRadius: 8, backgroundColor: p.warningBg }}>
+                      <View style={{ gap: GAP.tight, padding: SPACE.sm, borderRadius: 8, backgroundColor: p.warningBg }}>
                         <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 600, color: p.warning }}>部分 ACP 工具扫描失败</Text>
                         {(acpScanState()?.errors ?? []).map((item) => (
                           <Text style={{ fontSize: 11, lineHeight: 15, color: p.charcoal, numberOfLines: 3 }}>
@@ -2617,7 +2614,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     ) : null}
 
                     <If when={!!acpScanState() && (acpScanState()?.sessions ?? []).length === 0 && (acpScanState()?.errors ?? []).length === 0}>
-                      <View style={{ paddingVertical: 16, alignItems: "center", gap: 4 }}>
+                      <View style={{ paddingVertical: SPACE.lg, alignItems: "center", gap: GAP.tight }}>
                         <Text style={{ fontSize: 12, lineHeight: 17, color: p.charcoal }}>没有发现属于当前项目目录的外部 ACP 会话</Text>
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>请确认目标项目目录正确，且对应 ACP 工具已添加并启用。</Text>
                       </View>
@@ -2640,8 +2637,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             style={{
                               flexDirection: "row",
                               alignItems: "flex-start",
-                              gap: 10,
-                              padding: 10,
+                              gap: GAP.group,
+                              padding: SPACE.md,
                               borderRadius: 9,
                               borderWidth: 1,
                               borderColor: checked() ? p.accentBorder : p.hairline,
@@ -2654,7 +2651,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               style={{
                                 width: 16,
                                 height: 16,
-                                marginTop: 1,
                                 borderRadius: 4,
                                 alignItems: "center",
                                 justifyContent: "center",
@@ -2668,15 +2664,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <Icon icon={Check} size={11} style={{ color: item.imported ? p.mist : p.paper }} />
                               </If>
                             </View>
-                            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                            <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                 <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item.title || "（无标题会话）"}</Text>
                                 <StatusPill p={p} status="outline" label={item.toolName} />
                                 <If when={item.imported}>
                                   <StatusPill p={p} status="success" label="已导入" />
                                 </If>
                               </View>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                 <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>{item.sessionId.slice(0, 12)}</Text>
                                 <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{when}</Text>
                                 <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item.cwd}</Text>
@@ -2695,7 +2691,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 数据与索引 */}
           <If when={category() === "data"}>
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 18 }}>
+              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
                 <View>
                   <SectionTitle p={p} title="会话内容索引" desc="后台扫描会话 JSONL 建立的全文索引，用于全局搜索定位会话内容" />
                   <Card p={p}>
@@ -2706,7 +2702,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           ? `已索引 ${wb.indexState().indexed} / ${wb.indexState().total} 个会话文件${wb.indexState().errors ? `，${wb.indexState().errors} 个失败` : ""}`
                           : "索引尚未建立，首次启动后会在后台自动扫描会话目录。"
                     }>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                         <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: wb.indexState().indexing ? p.info : wb.indexState().ready ? p.success : p.mist }} />
                         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.charcoal }}>
                           {wb.indexState().indexing ? "索引中" : wb.indexState().ready ? "就绪" : "未建立"}
@@ -2714,7 +2710,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       </View>
                     </Row>
                     <Row p={p} title="维护索引" desc="重建会清空现有内容索引并重新后台扫描全部会话，期间搜索仍可用但结果可能逐步补齐。" last>
-                      <View style={{ flexDirection: "row", gap: 8 }}>
+                      <View style={{ flexDirection: "row", gap: GAP.related }}>
                         <Btn p={p} label="刷新状态" icon={RefreshCw} small onPress={() => wb.refreshIndex()} />
                         <Btn p={p} label="重建索引" small disabled={wb.indexState().indexing} onPress={() => wb.rebuildIndex()} />
                       </View>
@@ -2726,13 +2722,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <SectionTitle p={p} title="额外会话目录" desc="用于“会话导入”扫描默认目录之外的位置" />
                   <Card p={p}>
                     <Row p={p} title="自定义 pi 会话目录" desc="来源“PiDeck 外置目录”会同时扫描 ~/.pi/agent/sessions 与此目录下的 JSONL。">
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, width: 330 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, width: 330 }}>
                         <Input value={customPiDir()} onChange={({ value }) => customPiDir.set(value)} placeholder="例如 D:\\pi\\sessions" style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
                         <Btn p={p} label="保存" small tone="primary" disabled={busy() === "piDir"} onPress={savePiDir} />
                       </View>
                     </Row>
                     <Row p={p} title="Kimi Work 共享目录" desc="留空时自动探测 daimon-storage.json 与常见 daimon-share 位置。" last>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, width: 330 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, width: 330 }}>
                         <Input value={kimiShareRoot()} onChange={({ value }) => kimiShareRoot.set(value)} placeholder="例如 D:\\daimon-share" style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
                         <Btn p={p} label="保存" small tone="primary" disabled={busy() === "kimiShare"} onPress={saveKimiShare} />
                       </View>
@@ -2757,9 +2753,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         style={{
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 10,
-                          paddingHorizontal: 14,
-                          paddingVertical: 8,
+                          gap: GAP.group,
+                          paddingHorizontal: SPACE.lg,
+                          paddingVertical: SPACE.sm,
                           borderTopWidth: index === 0 ? 0 : 1,
                           borderTopColor: p.hairline,
                         }}
@@ -2780,15 +2776,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               syncFeedDraft();
               return (
                 <Scroll style={{ flex: 1, minHeight: 0 }}>
-                  <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 16 }}>
-                    <Card p={p} style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
+                    <Card p={p} style={{ padding: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                       <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.ink, alignItems: "center", justifyContent: "center" }}>
                         <Icon icon={CloudDownload} size={19} style={{ color: p.paper }} />
                       </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                           <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
-                          <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: isNativeUpdater() ? p.brandSoft : p.ash }}>
+                          <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: isNativeUpdater() ? p.brandSoft : p.ash }}>
                             <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: isNativeUpdater() ? p.brand : p.graphite }}>
                               {isNativeUpdater() ? "NSH 热更新" : "模拟发布"}
                             </Text>
@@ -2818,9 +2814,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       />
                     </Card>
 
-                    <Card p={p} style={{ padding: 12, flexDirection: "row", alignItems: "flex-start", gap: 9, backgroundColor: p.ash }}>
-                      <Icon icon={Info} size={14} style={{ color: p.graphite, marginTop: 1 }} />
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Card p={p} style={{ padding: SPACE.md, flexDirection: "row", alignItems: "flex-start", gap: GAP.related, backgroundColor: p.ash }}>
+                      <Icon icon={Info} size={14} style={{ color: p.graphite }} />
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                           {isNativeUpdater()
                             ? (up()?.customFeedUrl ? "自定义热更新源（Ed25519 签名校验 + 增量补丁）" : "GitHub Release 更新通道（Ed25519 签名校验 + 增量补丁）")
@@ -2833,14 +2829,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </Card>
 
                     <If when={!!wb.updater.notice()}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, backgroundColor: p.successBg }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: 8, backgroundColor: p.successBg }}>
                         <Icon icon={CircleCheck} size={14} style={{ color: p.success }} />
                         <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.success }}>{wb.updater.notice()}</Text>
                       </View>
                     </If>
 
                     <If when={!!wb.updater.error()}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, backgroundColor: p.dangerBg }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: 8, backgroundColor: p.dangerBg }}>
                         <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
                         <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.danger }}>{wb.updater.error()}</Text>
                       </View>
@@ -2870,7 +2866,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       />
                       <Card p={p}>
                         <If when={!up()}>
-                          <View style={{ paddingHorizontal: 14, paddingVertical: 16, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                             <Spinner p={p} size={13} />
                             <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>正在读取更新状态…</Text>
                           </View>
@@ -2883,7 +2879,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               ? (up()?.channel === "beta" ? "测试版：订阅 GitHub Release nsh-beta 通道（预发布）" : "稳定版：订阅 GitHub Release nsh-latest 通道")
                               : (up()?.channel === "beta" ? "测试版：按 beta 序号递增，可转正为同核心版本号的稳定版" : "稳定版：每次检测生成下一个次版本号（如 0.1.0 → 0.2.0）")}
                           >
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                               <View
                                 role="button"
                                 focusable
@@ -2893,8 +2889,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   if (upBusy() === "" && up()?.channel !== "stable") void wb.updateUpdaterPrefs({ channel: "stable" });
                                 }}
                                 style={{
-                                  paddingHorizontal: 8,
-                                  paddingVertical: 4,
+                                  paddingHorizontal: SPACE.sm,
+                                  paddingVertical: SPACE.xs,
                                   borderRadius: 6,
                                   backgroundColor: up()?.channel === "stable" ? p.ink : "transparent",
                                   borderWidth: 1,
@@ -2912,8 +2908,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   if (upBusy() === "" && up()?.channel !== "beta") void wb.updateUpdaterPrefs({ channel: "beta" });
                                 }}
                                 style={{
-                                  paddingHorizontal: 8,
-                                  paddingVertical: 4,
+                                  paddingHorizontal: SPACE.sm,
+                                  paddingVertical: SPACE.xs,
                                   borderRadius: 6,
                                   backgroundColor: up()?.channel === "beta" ? p.ink : "transparent",
                                   borderWidth: 1,
@@ -2926,9 +2922,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           </Row>
 
                           <If when={isNativeUpdater()}>
-                            <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                            <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
+                                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>自定义更新源 URL（本地热更测试）</Text>
                                   <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
                                     填入本地脚本输出的 latest.json 地址即可实时测试热更新；留空恢复使用上方 GitHub 通道。
@@ -2947,7 +2943,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   accessibilityLabel="使用本机测试更新源"
                                 />
                               </View>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                 <Input
                                   value={customFeedDraft()}
                                   placeholder="http://127.0.0.1:4173/latest.json（留空使用 GitHub Release）"
@@ -2983,7 +2979,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           </If>
 
                           <If when={upBusy() === "check"}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: 1, borderTopColor: p.hairline }}>
                               <Spinner p={p} size={13} />
                               <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>
                                 {isNativeUpdater() ? "正在拉取并验签更新清单…" : "正在检测模拟发布通道…"}
@@ -2992,9 +2988,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           </If>
 
                           <If when={upBusy() === "install"}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: 1, borderTopColor: p.hairline }}>
                               <Spinner p={p} size={13} />
-                              <View style={{ flex: 1, gap: 2 }}>
+                              <View style={{ flex: 1, gap: GAP.tight }}>
                                 <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                   {isNativeUpdater()
                                     ? (upRelease()?.kind === "package" ? "正在切换热更代码包并重启…" : "正在安装外壳更新并重启…")
@@ -3011,8 +3007,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
                           <If when={upBusy() !== "check" && upBusy() !== "install"}>
                             <If when={!upRelease()}>
-                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 4, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                              <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.tight, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Icon
                                     icon={up()?.lastCheckResult === "installed" || up()?.lastCheckResult === "up-to-date" ? CircleCheck : Info}
                                     size={14}
@@ -3041,9 +3037,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </If>
 
                             <If when={upRelease()?.phase === "available"}>
-                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                  <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: "rgba(29,78,216,0.08)" }}>
+                              <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                  <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: "rgba(29,78,216,0.08)" }}>
                                     <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, color: p.info }}>
                                       {isNativeUpdater()
                                         ? (upRelease()?.kind === "package" ? "代码热更新" : "外壳整包更新")
@@ -3064,7 +3060,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                         : `外壳整包更新 · 支持二进制增量补丁与签名校验${upRelease()?.shellOnly ? "（代码已最新，仅升级外壳）" : ""}`)
                                     : `约 ${bytesText(upRelease()?.size ?? 0)} · 模拟发布于 ${new Date(upRelease()?.releasedAt ?? 0).toLocaleDateString("zh-CN")}${up()?.autoDownload ? " · 自动下载已开启" : ""}`}
                                 </Text>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Btn
                                     p={p}
                                     tone="primary"
@@ -3080,8 +3076,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </If>
 
                             <If when={upRelease()?.phase === "downloading"}>
-                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 9, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                              <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                     {isNativeUpdater()
                                       ? `正在下载 v${upRelease()?.version}${upRelease()?.kind === "package" ? "（热更包）" : "（外壳包）"}`
@@ -3104,7 +3100,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                     transitionTimingFunction: "ease-out",
                                   }}
                                 />
-                                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: isNativeUpdater() ? FONT_MONO : FONT_SANS }}>
                                     {isNativeUpdater()
                                       ? (upRelease()?.totalBytes
@@ -3128,8 +3124,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </If>
 
                             <If when={upRelease()?.phase === "ready"}>
-                              <View style={{ paddingHorizontal: 14, paddingVertical: 14, gap: 8, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                              <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Icon icon={PackageCheck} size={15} style={{ color: p.success }} />
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                     {isNativeUpdater()
@@ -3146,7 +3142,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                           : "校验通过，重启后立即生效。")
                                     : "点击「重启并安装」会写入模拟安装记录并切换到新版本号，不会关闭应用或修改真实文件。"}
                                 </Text>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Btn
                                     p={p}
                                     tone="primary"
@@ -3209,14 +3205,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 style={{
                                   flexDirection: "row",
                                   alignItems: "flex-start",
-                                  gap: 8,
-                                  paddingHorizontal: 14,
-                                  paddingVertical: 9,
+                                  gap: GAP.related,
+                                  paddingHorizontal: SPACE.lg,
+                                  paddingVertical: SPACE.sm,
                                   borderTopWidth: index() === 0 ? 0 : 1,
                                   borderTopColor: p.hairline,
                                 }}
                               >
-                                <View style={{ width: 4, height: 4, borderRadius: 999, backgroundColor: p.mist, marginTop: 6 }} />
+                                <View style={{ width: 4, height: 4, borderRadius: 999, backgroundColor: p.mist, marginTop: SPACE.xs }} />
                                 <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: p.charcoal }}>{getNote()}</Text>
                               </View>
                             )}
@@ -3301,16 +3297,16 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 关于 */}
           <If when={category() === "about"}>
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 16 }}>
-                <Card p={p} style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
+                <Card p={p} style={{ padding: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                   <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.canvasRaised, borderWidth: 1, borderColor: p.hairline, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                     <Image src={scheme === "dark" ? markDark : markLight} style={{ width: 22, height: 22, objectFit: "contain" }} />
                   </View>
-                  <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flex: 1, gap: GAP.tight }}>
                     <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck · NSH 重构版</Text>
                     <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>版本 {wb.info()?.version ?? "0.1.0"} · 基于 NSH 原生工作台构建</Text>
                   </View>
-                  <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: p.ash }}>
+                  <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, backgroundColor: p.ash }}>
                     <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_MONO }}>{wb.info()?.mode ?? "nsh"}</Text>
                   </View>
                 </Card>
@@ -3359,8 +3355,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           backgroundColor: p.paper,
           borderWidth: 1,
           borderColor: p.hairline,
-          padding: 16,
-          gap: 12,
+          padding: SPACE.lg,
+          gap: GAP.group,
         }}
         onCancel={() => restartConfirm.set(false)}
         onOpenChange={({ open }) => {
@@ -3373,7 +3369,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
           重启会停止这些会话。未完成的回复不会继续，已写入的内容会保留。
         </Text>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
           <Btn p={p} tone="ghost" small label="取消" onPress={() => restartConfirm.set(false)} accessibilityLabel="取消重启" />
           <Btn
             p={p}

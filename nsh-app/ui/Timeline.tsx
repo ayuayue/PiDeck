@@ -46,7 +46,7 @@ import {
 } from "nsh-icon-lucide";
 import type { ChatImage, ChatRetryState, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
-import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TYPE } from "./theme";
+import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TYPE } from "./theme";
 import {
   buildTimelineEntries,
   buildTurnFileDiffLines,
@@ -162,9 +162,9 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           minHeight: 30,
           flexDirection: "row",
           alignItems: "center",
-          gap: 7,
-          paddingHorizontal: 9,
-          paddingVertical: 5,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.sm,
+          paddingVertical: SPACE.xs,
           ...EASE_OUT,
         }}
         hoverStyle={{ backgroundColor: p.ashHover }}
@@ -205,7 +205,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           <View style={{ flex: 1 }} />
         </If>
         <If when={running()}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
             <Spinner p={p} color={p.info} size={10.5} />
             <Text style={{ fontSize: 11, lineHeight: 14, color: p.info, fontFamily: FONT_SANS }}>运行中</Text>
           </View>
@@ -243,19 +243,19 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
             style={{
               borderTopWidth: 1,
               borderTopColor: p.hairline,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
+              paddingHorizontal: SPACE.sm,
+              paddingVertical: SPACE.sm,
               backgroundColor: p.paper,
-              gap: 8,
+              gap: GAP.related,
             }}
           >
             <If when={safeStringify(block().args).trim().length > 2}>
               {() => (
-                <View style={{ gap: 3 }}>
+                <View style={{ gap: GAP.tight }}>
                   <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
                     参数
                   </Text>
-                  <View style={{ backgroundColor: p.ash, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6 }}>
+                  <View style={{ backgroundColor: p.ash, borderRadius: 6, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
                     <Text
                       style={{
                         fontSize: 11.5,
@@ -270,8 +270,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                 </View>
               )}
             </If>
-            <View style={{ gap: 3 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ gap: GAP.tight }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                 <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
                   结果
                 </Text>
@@ -282,7 +282,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                     accessibilityLabel={showAll() ? toolResultLabels.collapse : toolResultLabels.expand}
                     accessibilityState={{ expanded: showAll() }}
                     onPress={() => showAll.set(!showAll())}
-                    style={{ paddingHorizontal: 6, paddingVertical: 4, borderRadius: 6 }}
+                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                     hoverStyle={{ backgroundColor: p.ashHover }}
                   >
                     <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
@@ -306,8 +306,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                   borderWidth: 1,
                   borderColor: p.hairline,
                   borderRadius: 6,
-                  paddingHorizontal: 8,
-                  paddingVertical: 6,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.xs,
                 }}
               >
                 <Text
@@ -366,9 +366,9 @@ function ProcessGroupView(props: {
           minHeight: 32,
           flexDirection: "row",
           alignItems: "center",
-          gap: 7,
-          paddingHorizontal: 10,
-          paddingVertical: 6,
+          gap: GAP.tight,
+          paddingHorizontal: SPACE.sm,
+          paddingVertical: SPACE.xs,
           ...EASE_OUT,
         }}
         hoverStyle={{ backgroundColor: pureThinking() ? p.thinkingBg : p.ashHover }}
@@ -408,8 +408,7 @@ function ProcessGroupView(props: {
         <If when={!seg().live && hasFailure()}>
           <View
             style={{
-              paddingHorizontal: 6,
-              paddingVertical: 1,
+              paddingHorizontal: SPACE.sm,
               borderRadius: 999,
               backgroundColor: p.warningBg,
               flexShrink: 0,
@@ -453,9 +452,9 @@ function ProcessGroupView(props: {
               borderTopWidth: 1,
               borderTopColor: p.hairline,
               backgroundColor: p.paper,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              gap: 7,
+              paddingHorizontal: SPACE.sm,
+              paddingVertical: SPACE.sm,
+              gap: GAP.related,
             }}
           >
             <Each of={seg().steps} key={(step) => step.key}>
@@ -481,13 +480,11 @@ function ProcessGroupView(props: {
                             style={{
                               flexDirection: "row",
                               alignItems: "flex-start",
-                              gap: 8,
-                              paddingHorizontal: 2,
-                              paddingVertical: 1,
+                              gap: GAP.related,
                             }}
                           >
                             <If when={!pureThinking()}>
-                              <View style={{ width: 15, alignItems: "center", paddingTop: 3.5, flexShrink: 0 }}>
+                              <View style={{ width: 15, alignItems: "center", paddingTop: SPACE.xs, flexShrink: 0 }}>
                                 <Icon icon={Lightbulb} size={12} style={{ color: p.thinking }} />
                               </View>
                             </If>
@@ -544,7 +541,7 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
           role="button" accessible accessibilityLabel={copied() ? "已复制代码" : "复制代码"}
           onPress={() => void copy()}
           style={{
-            flexDirection: "row", alignItems: "center", gap: SPACE.xs, height: CONTROL.sm,
+            flexDirection: "row", alignItems: "center", gap: GAP.tight, height: CONTROL.sm,
             paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control,
           }}
           hoverStyle={{ backgroundColor: p.ashHover }}
@@ -573,13 +570,13 @@ export function textViewStyles(p: Palette) {
   return {
     // TextView 自身已对 root / list / listItemContent 按列排布，间距统一由 gap 控节奏，
     // 避免 paragraph.marginBottom 在列表项与引用块内双重叠加出大片空行。
-    root: { fontFamily: FONT_SANS, fontSize: TYPE.chat, lineHeight: TYPE.chatLine, color: p.charcoal, gap: 9 },
+    root: { fontFamily: FONT_SANS, fontSize: TYPE.chat, lineHeight: TYPE.chatLine, color: p.charcoal, gap: GAP.group },
     paragraph: { marginBottom: 0 },
     heading: { color: p.inkStrong, fontWeight: 600 },
-    heading1: { fontSize: 19, lineHeight: 26, marginTop: 8, marginBottom: 0 },
-    heading2: { fontSize: 16.5, lineHeight: 23, marginTop: 6, marginBottom: 0 },
-    heading3: { fontSize: 15, lineHeight: 22, marginTop: 4, marginBottom: 0 },
-    heading4: { fontSize: 14.5, lineHeight: 21, marginTop: 2, marginBottom: 0 },
+    heading1: { fontSize: 19, lineHeight: 26, marginTop: SPACE.sm, marginBottom: 0 },
+    heading2: { fontSize: 16.5, lineHeight: 23, marginTop: SPACE.xs, marginBottom: 0 },
+    heading3: { fontSize: 15, lineHeight: 22, marginTop: SPACE.xs, marginBottom: 0 },
+    heading4: { fontSize: 14.5, lineHeight: 21, marginTop: SPACE.xs, marginBottom: 0 },
     strong: { fontWeight: 600, color: p.inkStrong },
     link: { color: p.info, textDecorationLine: "underline" as const },
     code: {
@@ -595,8 +592,8 @@ export function textViewStyles(p: Palette) {
       borderWidth: 1,
       borderColor: p.hairlineStrong,
       padding: 0,
-      marginTop: SPACE.xxs,
-      marginBottom: SPACE.xxs,
+      marginTop: 0,
+      marginBottom: 0,
     },
     codeBlockCode: {
       fontFamily: FONT_MONO,
@@ -604,16 +601,16 @@ export function textViewStyles(p: Palette) {
       lineHeight: TYPE.chatLine,
       color: p.codeInk,
     },
-    blockquote: { borderLeftColor: p.hairlineBold, color: p.slate, marginTop: 0, marginBottom: 0, gap: 6 },
-    list: { marginTop: 0, marginBottom: 0, gap: 4 },
+    blockquote: { borderLeftColor: p.hairlineBold, color: p.slate, marginTop: 0, marginBottom: 0, gap: GAP.tight },
+    list: { marginTop: 0, marginBottom: 0, gap: GAP.related },
     listItem: { marginBottom: 0 },
-    listItemContent: { gap: 4 },
-    table: { marginTop: 2, marginBottom: 2 },
+    listItemContent: { gap: GAP.tight },
+    table: { marginTop: 0, marginBottom: 0 },
     tableGrid: { borderColor: p.hairlineStrong },
     tableHead: { backgroundColor: p.ash },
-    tableCell: { fontSize: 13, lineHeight: 20, borderColor: p.hairline, paddingHorizontal: 10, paddingVertical: 6 },
+    tableCell: { fontSize: 13, lineHeight: 20, borderColor: p.hairline, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs },
     tableHeaderCell: { fontSize: 13, lineHeight: 20, fontWeight: 600, color: p.inkStrong },
-    rule: { backgroundColor: p.hairline, marginTop: 2, marginBottom: 2 },
+    rule: { backgroundColor: p.hairline, marginTop: SPACE.xs, marginBottom: SPACE.xs },
   };
 }
 
@@ -625,6 +622,8 @@ function MarkdownTableNode(props: {
   onImagePress: (event: { image: TextViewImage }) => void;
   links: ReturnType<typeof linkActions>;
 }) {
+  const trackHeight = 8;
+  const thumbHeight = 6;
   const containerWidth = signal<number>(
     props.initialWidth && props.initialWidth > 0 ? props.initialWidth : LAYOUT.contentMax,
   );
@@ -659,7 +658,7 @@ function MarkdownTableNode(props: {
           containerWidth.set(w);
         }
       }}
-      style={{ width: "100%", minWidth: 0, marginTop: 2, marginBottom: 2 }}
+      style={{ width: "100%", minWidth: 0 }}
     >
       <If
         when={plan().overflows}
@@ -678,7 +677,7 @@ function MarkdownTableNode(props: {
         }
       >
         {() => (
-          <View style={{ width: "100%", minWidth: 0, gap: 4 }}>
+          <View style={{ width: "100%", minWidth: 0, gap: GAP.tight }}>
             <Scroll
               ref={(ref) => scrollRef.set(ref)}
               horizontal
@@ -706,14 +705,13 @@ function MarkdownTableNode(props: {
               accessibilityLabel="表格横向滚动条"
               style={{
                 width: "100%",
-                height: 8,
-                paddingHorizontal: 1,
-                paddingVertical: 1,
+                height: trackHeight,
+                padding: (trackHeight - thumbHeight) / 2,
                 borderRadius: 999,
                 backgroundColor: props.p.ash,
               }}
               thumbStyle={{
-                height: 6,
+                height: thumbHeight,
                 borderRadius: 999,
                 backgroundColor: props.p.scrollThumb,
               }}
@@ -759,7 +757,6 @@ function MarkdownSegmentView(props: {
           segmentWidth.set(w);
         }
       }}
-      style={{ paddingTop: 2 }}
     >
       <TextView
         markdown={managedDoc() ? undefined : linked()}
@@ -774,7 +771,7 @@ function MarkdownSegmentView(props: {
               style={{
                 width: 7,
                 height: 15,
-                marginLeft: 3,
+                marginLeft: SPACE.xs,
                 borderRadius: 2,
                 backgroundColor: props.p.ink,
               }}
@@ -855,10 +852,10 @@ export function MarkdownImageNode(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
+            gap: GAP.related,
             alignSelf: "flex-start",
-            paddingHorizontal: 10,
-            paddingVertical: 6,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.xs,
             borderRadius: 8,
             backgroundColor: p.ash,
             borderWidth: 1,
@@ -972,7 +969,7 @@ function fileChangeIcon(entry: TurnFileChange): any {
   return FileText;
 }
 
-const FILE_CHIP_GAP = 6;
+const FILE_CHIP_GAP = GAP.group;
 const DIFF_INITIAL_LINE_CAP = 600;
 
 function openTurnFilePreviewOrExternal(wb: Workbench, entry: TurnFileChange) {
@@ -1037,13 +1034,13 @@ function TurnFileChangesBar(props: {
           style={{
             borderTopWidth: 1,
             borderTopColor: p.hairline,
-            paddingTop: 8,
-            marginTop: 4,
-            gap: 6,
+            paddingTop: SPACE.sm,
+            marginTop: SPACE.xs,
+            gap: GAP.group,
             minWidth: 0,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0 }}>
             <Icon icon={FileDiff} size={12} style={{ color: p.graphite, flexShrink: 0 }} />
             <Text
               style={{
@@ -1060,7 +1057,7 @@ function TurnFileChangesBar(props: {
             <View style={{ flex: 1 }} />
             <If when={totalDelta().hasAny && (totalDelta().added > 0 || totalDelta().removed > 0)}>
               {() => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                   <If when={totalDelta().added > 0}>
                     <Text
                       style={{
@@ -1121,12 +1118,12 @@ function TurnFileChangesBar(props: {
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 5,
+                      gap: GAP.related,
                       minWidth: 0,
                       maxWidth: 260,
                       flexShrink: files().length === 1 ? 1 : 0,
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
+                      paddingHorizontal: SPACE.sm,
+                      paddingVertical: SPACE.xs,
                       borderRadius: RADIUS.control,
                       borderCurve: "continuous",
                       borderWidth: 1,
@@ -1178,7 +1175,7 @@ function TurnFileChangesBar(props: {
                       </Text>
                     </If>
                     <If when={entry().hasPayload && (entry().added > 0 || entry().removed > 0)}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                         <If when={entry().added > 0}>
                           <Text
                             style={{
@@ -1217,7 +1214,7 @@ function TurnFileChangesBar(props: {
                     trigger={trigger}
                     popupStyle={{
                       width: 186,
-                      padding: 5,
+                      padding: SPACE.xs,
                       backgroundColor: p.paper,
                       borderWidth: 1,
                       borderColor: p.hairlineStrong,
@@ -1228,7 +1225,7 @@ function TurnFileChangesBar(props: {
                     <If when={entry().hasPayload}>
                       <MenuItem
                         onSelect={() => props.onInspectDiff(files(), idx())}
-                        style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                        style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                         hoverStyle={{ backgroundColor: p.ash }}
                       >
                         <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>查看本次变更</Text>
@@ -1240,14 +1237,14 @@ function TurnFileChangesBar(props: {
                           const rel = entry().relativePath;
                           if (rel) wb.openFileInDrawer(rel);
                         }}
-                        style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                        style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                         hoverStyle={{ backgroundColor: p.ash }}
                       >
                         <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>预览文件</Text>
                       </MenuItem>
                     </If>
                     <If when={entry().hasPayload || !!entry().relativePath}>
-                      <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+                      <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
                     </If>
                     <MenuItem
                       onSelect={() =>
@@ -1261,7 +1258,7 @@ function TurnFileChangesBar(props: {
                           { forceAsk: true },
                         )
                       }
-                      style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                      style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                       hoverStyle={{ backgroundColor: p.ash }}
                     >
                       <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>选择编辑器打开</Text>
@@ -1278,14 +1275,14 @@ function TurnFileChangesBar(props: {
                           { editorId: "file-manager" },
                         )
                       }
-                      style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                      style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                       hoverStyle={{ backgroundColor: p.ash }}
                     >
                       <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>打开文件位置</Text>
                     </MenuItem>
                     <MenuItem
                       onSelect={() => void wb.copyText(entry().absolutePath, "已复制文件路径")}
-                      style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                      style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                       hoverStyle={{ backgroundColor: p.ash }}
                     >
                       <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>复制文件路径</Text>
@@ -1296,7 +1293,7 @@ function TurnFileChangesBar(props: {
                           const rel = entry().relativePath;
                           if (rel) void wb.copyText(rel, "已复制相对路径");
                         }}
-                        style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 6 }}
+                        style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                         hoverStyle={{ backgroundColor: p.ash }}
                       >
                         <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>复制相对路径</Text>
@@ -1319,10 +1316,10 @@ function TurnFileChangesBar(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 3,
+                    gap: GAP.tight,
                     flexShrink: 0,
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
+                    paddingHorizontal: SPACE.sm,
+                    paddingVertical: SPACE.xs,
                     borderRadius: RADIUS.control,
                     borderCurve: "continuous",
                     borderWidth: 1,
@@ -1439,9 +1436,9 @@ function TurnFileDiffDialog(props: {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 10,
-                  paddingHorizontal: 16,
-                  paddingVertical: 12,
+                  gap: GAP.group,
+                  paddingHorizontal: SPACE.lg,
+                  paddingVertical: SPACE.md,
                   borderBottomWidth: 1,
                   borderBottomColor: p.hairline,
                   backgroundColor: p.canvasRaised,
@@ -1452,8 +1449,8 @@ function TurnFileDiffDialog(props: {
                   size={15}
                   style={{ color: entry().isNew ? p.success : p.slate, flexShrink: 0 }}
                 />
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0 }}>
                     <Text
                       style={{
                         flexShrink: 1,
@@ -1484,7 +1481,7 @@ function TurnFileDiffDialog(props: {
                       </Text>
                     </If>
                     <If when={entry().hasPayload && (entry().added > 0 || entry().removed > 0)}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                         <If when={entry().added > 0}>
                           <Text
                             style={{
@@ -1530,7 +1527,7 @@ function TurnFileDiffDialog(props: {
                   </Text>
                 </View>
 
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
                   <If when={!!entry().relativePath}>
                     <View
                       role="button"
@@ -1545,9 +1542,9 @@ function TurnFileDiffDialog(props: {
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: 4,
+                        gap: GAP.tight,
                         height: 28,
-                        paddingHorizontal: 9,
+                        paddingHorizontal: SPACE.sm,
                         borderRadius: RADIUS.control,
                         borderWidth: 1,
                         borderColor: p.hairlineStrong,
@@ -1578,9 +1575,9 @@ function TurnFileDiffDialog(props: {
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 4,
+                      gap: GAP.tight,
                       height: 28,
-                      paddingHorizontal: 9,
+                      paddingHorizontal: SPACE.sm,
                       borderRadius: RADIUS.control,
                       borderWidth: 1,
                       borderColor: p.hairlineStrong,
@@ -1642,9 +1639,9 @@ function TurnFileDiffDialog(props: {
                       flexDirection: "row",
                       flexWrap: "wrap",
                       alignItems: "center",
-                      gap: 5,
-                      paddingHorizontal: 14,
-                      paddingVertical: 8,
+                      gap: GAP.group,
+                      paddingHorizontal: SPACE.md,
+                      paddingVertical: SPACE.sm,
                       borderBottomWidth: 1,
                       borderBottomColor: p.hairline,
                       backgroundColor: p.rail,
@@ -1662,9 +1659,9 @@ function TurnFileDiffDialog(props: {
                             style={{
                               flexDirection: "row",
                               alignItems: "center",
-                              gap: 5,
-                              paddingHorizontal: 8,
-                              paddingVertical: 4,
+                              gap: GAP.related,
+                              paddingHorizontal: SPACE.sm,
+                              paddingVertical: SPACE.xs,
                               borderRadius: RADIUS.control,
                               borderWidth: 1,
                               borderColor: selected() ? p.hairlineStrong : "transparent",
@@ -1685,7 +1682,7 @@ function TurnFileDiffDialog(props: {
                               {f().label}
                             </Text>
                             <If when={f().hasPayload && (f().added > 0 || f().removed > 0)}>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                 <If when={f().added > 0}>
                                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.success, fontFamily: FONT_MONO }}>
                                     +{f().added}
@@ -1711,7 +1708,7 @@ function TurnFileDiffDialog(props: {
                 <If
                   when={entry().hasPayload && diffLines().length > 0}
                   else={
-                    <View style={{ padding: 24, alignItems: "center", gap: 10 }}>
+                    <View style={{ padding: SPACE.xl, alignItems: "center", gap: GAP.group }}>
                       <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
                         该次调用仅记录了文件路径，未附带文本差异内容。
                       </Text>
@@ -1719,7 +1716,7 @@ function TurnFileDiffDialog(props: {
                   }
                 >
                   {() => (
-                    <View style={{ paddingVertical: 8 }}>
+                    <View style={{ paddingVertical: SPACE.sm }}>
                       <Each of={visibleLines()} key={(line) => line.id}>
                         {(line) => {
                           const st = () => diffLineStyle(line(), p);
@@ -1731,8 +1728,7 @@ function TurnFileDiffDialog(props: {
                                   style={{
                                     flexDirection: "row",
                                     alignItems: "flex-start",
-                                    paddingHorizontal: 14,
-                                    paddingVertical: 1,
+                                    paddingHorizontal: SPACE.md,
                                     backgroundColor: st().bg,
                                   }}
                                 >
@@ -1766,9 +1762,9 @@ function TurnFileDiffDialog(props: {
                               {() => (
                                 <View
                                   style={{
-                                    paddingHorizontal: 14,
-                                    paddingVertical: 4,
-                                    marginVertical: 4,
+                                    paddingHorizontal: SPACE.md,
+                                    paddingVertical: SPACE.xs,
+                                    marginVertical: SPACE.xs,
                                     backgroundColor: p.ash,
                                     borderTopWidth: 1,
                                     borderBottomWidth: 1,
@@ -1795,15 +1791,15 @@ function TurnFileDiffDialog(props: {
 
                       <If when={!showAllLines() && diffLines().length > DIFF_INITIAL_LINE_CAP}>
                         {() => (
-                          <View style={{ padding: 12, alignItems: "center" }}>
+                          <View style={{ padding: SPACE.md, alignItems: "center" }}>
                             <View
                               role="button"
                               accessible
                               accessibilityLabel={`展开全部 ${diffLines().length} 行变更`}
                               onPress={() => showAllLines.set(true)}
                               style={{
-                                paddingHorizontal: 12,
-                                paddingVertical: 6,
+                                paddingHorizontal: SPACE.md,
+                                paddingVertical: SPACE.xs,
                                 borderRadius: RADIUS.control,
                                 borderWidth: 1,
                                 borderColor: p.hairlineStrong,
@@ -1944,13 +1940,13 @@ function AssistantTurnView(props: {
       style={{
         flex: 1,
         minWidth: 0,
-        gap: 8,
+        gap: GAP.block,
         borderRadius: 10,
         borderWidth: 1,
         borderColor: props.activeMatch ? p.brandBorder : "transparent",
         backgroundColor: props.activeMatch ? p.brandSoft : "transparent",
-        padding: props.activeMatch ? 10 : 0,
-        margin: props.activeMatch ? -10 : 0,
+        padding: props.activeMatch ? SPACE.sm : 0,
+        margin: props.activeMatch ? -SPACE.sm : 0,
       }}
     >
       <Each of={turn().segments} key={(seg) => seg.key}>
@@ -1980,15 +1976,14 @@ function AssistantTurnView(props: {
           style={{
             flexDirection: "row",
             alignItems: "flex-start",
-            gap: 6,
+            gap: GAP.related,
             backgroundColor: p.dangerBg,
             borderRadius: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            marginTop: 2,
+            paddingHorizontal: SPACE.sm,
+            paddingVertical: SPACE.sm,
           }}
         >
-          <Icon icon={CircleAlert} size={14} style={{ color: p.danger, marginTop: 2 }} />
+          <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
           <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 19, color: p.danger }}>
             {turn().errorMessage}
           </Text>
@@ -1996,7 +1991,7 @@ function AssistantTurnView(props: {
       </If>
 
       <If when={!turnInProgress() && turn().hasVisibleBlocks && turn().stopReason === "length" && !turn().errorMessage}>
-        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning, paddingTop: 2 }}>
+        <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning }}>
           回复达到长度上限，已截断。
         </Text>
       </If>
@@ -2017,9 +2012,8 @@ function AssistantTurnView(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 2,
-            marginTop: 2,
-            marginLeft: -4,
+            gap: GAP.tight,
+            marginLeft: -SPACE.xs,
           }}
         >
           <If when={!!formatMessageTime(turn().timestamp)}>
@@ -2029,7 +2023,7 @@ function AssistantTurnView(props: {
                 lineHeight: 15,
                 color: p.mist,
                 fontVariant: ["tabular-nums"],
-                marginRight: 4,
+                marginRight: SPACE.xs,
               }}
             >
               {formatMessageTime(turn().timestamp)}
@@ -2134,7 +2128,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
     <If
       when={retryActive()}
       else={
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
           <Spinner p={p} color={p.graphite} size={13} />
           <Text
             style={{
@@ -2167,14 +2161,14 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
             accessibilityState={reason()?.expandable ? { expanded: expanded() } : undefined}
             onPress={reason()?.expandable ? () => expanded.set(!expanded()) : undefined}
             style={{
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              gap: 5,
+              paddingHorizontal: SPACE.md,
+              paddingVertical: SPACE.sm,
+              gap: GAP.group,
               ...EASE_OUT,
             }}
             hoverStyle={reason()?.expandable ? { backgroundColor: p.warningBg } : undefined}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
               <View style={{ width: 15, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Spinner p={p} color={p.warning} size={12.5} />
               </View>
@@ -2193,7 +2187,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
                 {label()}
               </Text>
               <If when={!!reason()?.expandable}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                   <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 500, color: p.warning, fontFamily: FONT_SANS }}>
                     {expanded() ? "收起" : "详情"}
                   </Text>
@@ -2206,7 +2200,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
               </If>
             </View>
             <If when={!!reason() && (!expanded() || !reason()!.expandable)}>
-              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, paddingLeft: 23 }}>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: GAP.tight, paddingLeft: SPACE.xl }}>
                 <Text
                   style={{
                     flex: 1,
@@ -2230,12 +2224,12 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
                   borderTopWidth: 1,
                   borderTopColor: p.warningBorder,
                   backgroundColor: p.paper,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                  gap: 6,
+                  paddingHorizontal: SPACE.md,
+                  paddingVertical: SPACE.sm,
+                  gap: GAP.group,
                 }}
               >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
                     上次失败详情
                   </Text>
@@ -2247,9 +2241,9 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 4,
-                      paddingHorizontal: 6,
-                      paddingVertical: 2,
+                      gap: GAP.tight,
+                      paddingHorizontal: SPACE.sm,
+                      paddingVertical: SPACE.xs,
                       borderRadius: 5,
                       ...EASE_OUT,
                     }}
@@ -2352,8 +2346,8 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
     <If
       when={isAlert()}
       else={
-        <View style={{ alignItems: "center", paddingVertical: 2 }}>
-          <View style={{ paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: p.ash }}>
+        <View style={{ alignItems: "center", paddingVertical: SPACE.xs }}>
+          <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.ash }}>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{props.message().text}</Text>
           </View>
         </View>
@@ -2364,11 +2358,11 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
           style={{
             flexDirection: "row",
             alignItems: "flex-start",
-            gap: 7,
+            gap: GAP.related,
             backgroundColor: tone() === "danger" ? p.dangerBg : p.warningBg,
             borderRadius: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
             alignSelf: "center",
             maxWidth: "92%",
           }}
@@ -2376,7 +2370,7 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
           <Icon
             icon={CircleAlert}
             size={14}
-            style={{ color: tone() === "danger" ? p.danger : p.warning, marginTop: 2 }}
+            style={{ color: tone() === "danger" ? p.danger : p.warning, marginTop: SPACE.xs }}
           />
           <Text style={{ flexShrink: 1, minWidth: 0, fontSize: 12.5, lineHeight: 19, color: tone() === "danger" ? p.danger : p.warning }}>
             {props.message().text}
@@ -2409,7 +2403,7 @@ function HistoryImages(props: { wb: Workbench; p: Palette; message: () => UiMess
         accessibilityLabel={"查看历史图片 " + (props.message().imageCount ?? 0) + " 张"}
         tooltip={tip(p, "点开后读取原图")}
         onPress={() => void load()}
-        style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: p.ash, opacity: loading() ? 0.6 : 1 }}
+        style={{ alignSelf: "flex-start", paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 8, backgroundColor: p.ash, opacity: loading() ? 0.6 : 1 }}
         hoverStyle={{ backgroundColor: p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
@@ -2466,7 +2460,7 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
             const item = request();
             if (item && !reediting()) void fill(item);
           }}
-          style={{ alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: p.ash, opacity: reediting() ? 0.6 : 1 }}
+          style={{ alignSelf: "flex-start", paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 8, backgroundColor: p.ash, opacity: reediting() ? 0.6 : 1 }}
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
@@ -2585,9 +2579,9 @@ function TurnRuler(props: {
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
+                    gap: GAP.tight,
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
                     borderBottomWidth: 1,
                     borderBottomColor: p.hairline,
                   }}
@@ -2629,7 +2623,7 @@ function TurnRuler(props: {
                   estimatedItemSize={44}
                   initialScrollIndex={Math.max(0, props.activeIndex() - 2)}
                   style={{ height: Math.min(total() * 46 + 12, Math.max(100, props.viewportHeight() - 88)) }}
-                  contentStyle={{ padding: 6, gap: 2 }}
+                  contentStyle={{ padding: SPACE.xs }}
                 >
                   {(item) => {
                     const isActive = () => item().index === props.activeIndex();
@@ -2647,9 +2641,9 @@ function TurnRuler(props: {
                         style={{
                           flexDirection: "row",
                           alignItems: "center",
-                          gap: 8,
-                          paddingHorizontal: 8,
-                          paddingVertical: 7,
+                          gap: GAP.related,
+                          paddingHorizontal: SPACE.sm,
+                          paddingVertical: SPACE.sm,
                           borderRadius: 8,
                           borderCurve: "continuous",
                           backgroundColor: isActive() ? p.ash : "transparent",
@@ -2660,7 +2654,7 @@ function TurnRuler(props: {
                           style={{
                             minWidth: 22,
                             height: 18,
-                            paddingHorizontal: 4,
+                            paddingHorizontal: SPACE.xs,
                             borderRadius: 5,
                             alignItems: "center",
                             justifyContent: "center",
@@ -2691,7 +2685,7 @@ function TurnRuler(props: {
                             {item().index + 1}
                           </Text>
                         </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                        <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                           <Text
                             style={{
                               fontSize: 12,
@@ -2735,7 +2729,7 @@ function TurnRuler(props: {
               width: 42,
               alignItems: "flex-end",
               justifyContent: "center",
-              gap: 8,
+              gap: GAP.related,
             }}
           >
             <View
@@ -2743,13 +2737,13 @@ function TurnRuler(props: {
               accessible
               accessibilityLabel="会话刻度目录"
               accessibilityState={{ expanded: props.directoryOpen() }}
-              tooltip={tip(p, `第 ${displayCurrent()} / ${total()} 轮 · 点击展开会话目录`, { placement: "left", offset: 8 })}
+              tooltip={tip(p, `第 ${displayCurrent()} / ${total()} 轮 · 点击展开会话目录`, { placement: "left", offset: SPACE.sm })}
               onPress={props.onToggleDirectory}
               hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineStrong }}
               activeStyle={{ backgroundColor: p.ashActive }}
               style={{
-                paddingHorizontal: 3,
-                paddingVertical: 2,
+                paddingHorizontal: SPACE.xs,
+                paddingVertical: SPACE.xs,
                 borderRadius: 6,
                 borderWidth: 1,
                 borderColor: props.directoryOpen() ? p.hairlineBold : p.hairline,
@@ -2802,7 +2796,7 @@ function TurnRuler(props: {
                       role="button"
                       accessible
                       accessibilityLabel={`跳到第 ${item().index + 1} 轮：${item().preview}`}
-                      tooltip={tip(p, `#${item().index + 1} · ${item().preview}`, { placement: "left", offset: 8, delay: 120 })}
+                      tooltip={tip(p, `#${item().index + 1} · ${item().preview}`, { placement: "left", offset: SPACE.sm, delay: 120 })}
                       onMouseEnter={() => hoverPos.set(tickIndex())}
                       onPress={() => props.onJump(item())}
                       style={{
@@ -2810,7 +2804,7 @@ function TurnRuler(props: {
                         height: RULER_TICK_SLOT,
                         alignItems: "flex-end",
                         justifyContent: "center",
-                        paddingRight: 2,
+                        paddingRight: SPACE.xs,
                       }}
                     >
                       <View
@@ -2852,9 +2846,9 @@ function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; onP
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 12,
-          paddingVertical: 6,
+          gap: GAP.tight,
+          paddingHorizontal: SPACE.md,
+          paddingVertical: SPACE.xs,
           borderRadius: 999,
           borderWidth: 1,
           borderColor: p.hairlineStrong,
@@ -2932,7 +2926,7 @@ function LiveActivityBar(props: {
         flexShrink: 0,
         paddingHorizontal: LAYOUT.gutter,
         paddingTop: SPACE.xs,
-        paddingBottom: 2,
+        paddingBottom: SPACE.xs,
       }}
     >
       <View
@@ -2944,9 +2938,9 @@ function LiveActivityBar(props: {
           minHeight: 34,
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
-          paddingHorizontal: 11,
-          paddingVertical: 6,
+          gap: GAP.group,
+          paddingHorizontal: SPACE.md,
+          paddingVertical: SPACE.xs,
           borderRadius: 10,
           borderCurve: "continuous",
           borderWidth: 1,
@@ -2968,7 +2962,7 @@ function LiveActivityBar(props: {
             minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
-            gap: 7,
+            gap: GAP.related,
             overflow: "hidden",
           }}
         >
@@ -3000,7 +2994,7 @@ function LiveActivityBar(props: {
                   minWidth: 0,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 5,
+                  gap: GAP.tight,
                   overflow: "hidden",
                 }}
               >
@@ -3025,7 +3019,7 @@ function LiveActivityBar(props: {
           </If>
         </View>
 
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
           <If when={!!progressText()}>
             {() => (
               <Text
@@ -3053,9 +3047,9 @@ function LiveActivityBar(props: {
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 4,
-                  paddingHorizontal: 8,
-                  paddingVertical: 3,
+                  gap: GAP.tight,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.xs,
                   borderRadius: 999,
                   borderWidth: 1,
                   borderColor: p.hairlineStrong,
@@ -3542,8 +3536,8 @@ export function Timeline(props: {
               alignItems: "center",
               paddingLeft: LAYOUT.gutter,
               paddingRight: contentPaddingRight(),
-              paddingTop: 30,
-              paddingBottom: 28,
+              paddingTop: GAP.section,
+              paddingBottom: LAYOUT.gutter,
             }}
           >
             <View
@@ -3551,7 +3545,7 @@ export function Timeline(props: {
               onLayout={(e) => {
                 if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
               }}
-              style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: 24 }}
+              style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.section }}
             >
             <If when={wb.historyStart() > 0}>
               <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => void loadEarlier()} />
@@ -3560,10 +3554,10 @@ export function Timeline(props: {
             <If
               when={entries().length > 0}
               else={
-                <View style={{ alignItems: "center", paddingTop: 40, gap: 8 }}>
+                <View style={{ alignItems: "center", paddingTop: SPACE.empty, gap: GAP.related }}>
                   <If when={wb.historyStatus() === "loading"}>
                     {() => (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Spinner p={p} />
                         <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取会话历史…</Text>
                       </View>
@@ -3628,7 +3622,7 @@ export function Timeline(props: {
                               const userEntry = () => entry() as Extract<ReturnType<typeof entry>, { kind: "user" }>;
                               const message = () => userEntry().message;
                               return (
-                                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                                <View style={{ alignItems: "flex-end", gap: GAP.tight }}>
                                   <View
                                     style={{
                                       maxWidth: "76%",
@@ -3638,8 +3632,8 @@ export function Timeline(props: {
                                       borderRadius: 18,
                                       borderCurve: "continuous",
                                       borderBottomRightRadius: 6,
-                                      paddingHorizontal: 16,
-                                      paddingVertical: 10,
+                                      paddingHorizontal: SPACE.lg,
+                                      paddingVertical: SPACE.md,
                                     }}
                                   >
                                     <If when={!!message().images?.length}>
@@ -3661,7 +3655,7 @@ export function Timeline(props: {
                                       </Text>
                                     </If>
                                   </View>
-                                  <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginRight: -4 }}>
+                                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginRight: -SPACE.xs }}>
                                     <If when={!!formatMessageTime(message().timestamp)}>
                                       <Text
                                         style={{
@@ -3669,7 +3663,7 @@ export function Timeline(props: {
                                           lineHeight: 15,
                                           color: p.mist,
                                           fontVariant: ["tabular-nums"],
-                                          marginRight: 4,
+                                          marginRight: SPACE.xs,
                                         }}
                                       >
                                         {formatMessageTime(message().timestamp)}
@@ -3735,9 +3729,9 @@ export function Timeline(props: {
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 5,
-                paddingHorizontal: 11,
-                paddingVertical: 7,
+                gap: GAP.tight,
+                paddingHorizontal: SPACE.md,
+                paddingVertical: SPACE.sm,
                 borderRadius: 999,
                 borderWidth: 1,
                 borderColor: p.hairlineStrong,

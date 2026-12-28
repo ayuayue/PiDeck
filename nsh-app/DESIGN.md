@@ -15,7 +15,7 @@
 | 语义 | 令牌与默认值 |
 | --- | --- |
 | 字号 | `TYPE` 的 micro 11、caption 12、control 13、body 14、chat 15（行高 26）、title 16、heading 20、display 30。普通文字用 `FONT_SANS`，展示标题用 `FONT_SERIF`，路径、快捷键和代码用 `FONT_MONO`。 |
-| 间距 | `SPACE` 的 xxs 2 只用于紧密文字，xs 4、sm 8 用于组内，md 12、lg 16 用于内边和同级小组，xl 24、xxl 32 用于分区。间距由父容器设置。 |
+| 间距 | `ui/spacing.ts` 统一 4 点网格。内边距用 `SPACE`，元素间距由父容器用 `GAP` 表达：图标与标签、标题与说明 `tight` 4 → 同项图文 `related` 8 → 卡片或字段之间 `group` 12 → 内容块 `block` 16 → 分区或对话轮次 `section` 24 → 独立区域 `region` 32。嵌套从内向外逐级增大，组内必须小于组间；列表计算相邻行内边距，避免再叠外边距。 |
 | 圆角 | `RADIUS` 的 xs 4、control 8、panel 12、card 14、composer 20、pill 999。控件使用连续曲线。 |
 | 尺寸 | `CONTROL` 的 sm 28、md 32、lg 36，方形按钮宽高相同。`LAYOUT` 统一总览、入口和输入区的尺寸。 |
 

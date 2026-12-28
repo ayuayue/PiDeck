@@ -15,7 +15,7 @@ import {
 import type { Project, ProjectGroup, Session } from "./api";
 import { orderedProjects } from "./projectOrder";
 import type { Palette } from "./theme";
-import { FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
 
 function dialogStyle(p: Palette, width: number) {
@@ -59,7 +59,7 @@ function DialogAction(props: {
       activeStyle={{ opacity: 0.8 }}
       style={{
         height: 32,
-        paddingHorizontal: 14,
+        paddingHorizontal: SPACE.md,
         borderRadius: 8,
         alignItems: "center",
         justifyContent: "center",
@@ -83,10 +83,10 @@ function DialogHeader(props: { p: Palette; icon: any; title: string; subtitle?: 
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 9,
-        paddingHorizontal: 16,
-        paddingTop: 14,
-        paddingBottom: 12,
+        gap: GAP.group,
+        paddingHorizontal: SPACE.lg,
+        paddingTop: SPACE.lg,
+        paddingBottom: SPACE.md,
         borderBottomWidth: 1,
         borderBottomColor: p.hairline,
       }}
@@ -103,7 +103,7 @@ function DialogHeader(props: { p: Palette; icon: any; title: string; subtitle?: 
       >
         <Icon icon={props.icon} size={15} style={{ color: p.ink }} />
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
         <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
           {props.title}
         </Text>
@@ -120,7 +120,7 @@ function DialogHeader(props: { p: Palette; icon: any; title: string; subtitle?: 
 function inputStyle(p: Palette) {
   return {
     height: 34,
-    paddingHorizontal: 10,
+    paddingHorizontal: SPACE.md,
     backgroundColor: p.canvas,
     color: p.charcoal,
     fontSize: 13,
@@ -190,12 +190,12 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
         title="添加本地目录"
         subtitle="目录只在 NSH 工作区登记，不会修改旧版 PiDeck 数据"
       />
-      <View style={{ padding: 16, gap: 12 }}>
-        <View style={{ gap: 5 }}>
+      <View style={{ padding: SPACE.lg, gap: GAP.block }}>
+        <View style={{ gap: GAP.tight }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
             项目目录
           </Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <Input
               autoFocus
               value={path()}
@@ -217,13 +217,13 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
               activeStyle={{ backgroundColor: p.ashActive }}
               style={{
                 height: 34,
-                paddingHorizontal: 10,
+                paddingHorizontal: SPACE.md,
                 borderRadius: 8,
                 borderWidth: 1,
                 borderColor: p.hairlineStrong,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: GAP.tight,
                 backgroundColor: p.paper,
               }}
             >
@@ -232,7 +232,7 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
             </View>
           </View>
         </View>
-        <View style={{ gap: 5 }}>
+        <View style={{ gap: GAP.tight }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
             显示名称（可选）
           </Text>
@@ -253,9 +253,9 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "flex-end",
-          gap: 8,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.lg,
+          paddingVertical: SPACE.md,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
           backgroundColor: p.canvasRaised,
@@ -282,9 +282,9 @@ function ToggleRow(props: { p: Palette; project: Project; checked: boolean; disa
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 9,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
+        gap: GAP.group,
+        paddingHorizontal: SPACE.md,
+        paddingVertical: SPACE.sm,
         borderRadius: 7,
         backgroundColor: props.checked ? p.accentSoft : "transparent",
       }}
@@ -389,8 +389,8 @@ export function GroupDialog(props: {
         title={editing ? "编辑项目分组" : "新建项目分组"}
         subtitle="一个分组可以包含多个本地目录；项目也可单独保留在分组外"
       />
-      <View style={{ padding: 16, gap: 12 }}>
-        <View style={{ gap: 5 }}>
+      <View style={{ padding: SPACE.lg, gap: GAP.block }}>
+        <View style={{ gap: GAP.tight }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
             分组名称
           </Text>
@@ -406,7 +406,7 @@ export function GroupDialog(props: {
             style={inputStyle(p)}
           />
         </View>
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: GAP.tight }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
               包含的项目目录
@@ -422,10 +422,10 @@ export function GroupDialog(props: {
               borderWidth: 1,
               borderColor: p.hairline,
               backgroundColor: p.canvasRaised,
-              padding: 4,
+              padding: SPACE.xs,
             }}
           >
-            <View style={{ gap: 1 }}>
+            <View>
               <Each of={candidates()} key={(project) => project.id}>
               {(getProject) => (
                 <ToggleRow
@@ -437,7 +437,7 @@ export function GroupDialog(props: {
               )}
             </Each>
             <If when={candidates().length === 0}>
-              <View style={{ alignItems: "center", paddingVertical: 18 }}>
+              <View style={{ alignItems: "center", paddingVertical: SPACE.lg }}>
                 <Text style={{ fontSize: 12, lineHeight: 17, color: p.mist, fontFamily: FONT_SANS }}>
                   还没有项目，先关闭并添加目录
                 </Text>
@@ -454,9 +454,9 @@ export function GroupDialog(props: {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 8,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.lg,
+          paddingVertical: SPACE.md,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
           backgroundColor: p.canvasRaised,
@@ -523,7 +523,7 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
         title="重命名会话"
         subtitle="只修改 NSH 工作区中的显示标题，不修改旧版会话文件"
       />
-      <View style={{ padding: 16, gap: 10 }}>
+      <View style={{ padding: SPACE.lg, gap: GAP.group }}>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
           当前标题：{target.title || "未命名会话"}
         </Text>
@@ -547,9 +547,9 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "flex-end",
-          gap: 8,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.lg,
+          paddingVertical: SPACE.md,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
           backgroundColor: p.canvasRaised,
@@ -583,11 +583,11 @@ export function RestartAgentDialog(props: { p: Palette; onClose: () => void; onC
       }}
     >
       <DialogHeader p={p} icon={RefreshCw} title="停止当前任务并重启 Agent？" />
-      <View style={{ padding: 16, gap: 16 }}>
+      <View style={{ padding: SPACE.lg, gap: GAP.block }}>
         <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal, fontFamily: FONT_SANS }}>
           重启会中断当前回复，已保存的会话记录会保留。
         </Text>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
           <DialogAction p={p} label="取消" accessibilityLabel="取消重启" onPress={onClose} />
           <DialogAction p={p} label="停止并重启" danger onPress={onConfirm} />
         </View>
@@ -630,7 +630,7 @@ export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
         title="删除会话"
         subtitle="写入 NSH 删除墓碑并从列表隐藏，不会物理删除旧版 PiDeck 会话文件"
       />
-      <View style={{ padding: 16, gap: 10 }}>
+      <View style={{ padding: SPACE.lg, gap: GAP.group }}>
         <Text style={{ fontSize: 12, lineHeight: 18, color: p.charcoal, fontFamily: FONT_SANS }}>
           确认删除「{target.title || "未命名会话"}」？删除后不会出现在活动、聊天与搜索结果中。
         </Text>
@@ -640,9 +640,9 @@ export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "flex-end",
-          gap: 8,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.lg,
+          paddingVertical: SPACE.md,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
           backgroundColor: p.canvasRaised,
@@ -739,23 +739,23 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
             : "旧版 PiDeck 项目只写 NSH 覆盖，不修改旧版 projects.json 或磁盘目录"
         }
       />
-      <View style={{ padding: 16, gap: 12 }}>
+      <View style={{ padding: SPACE.lg, gap: GAP.block }}>
         <View
           style={{
             borderRadius: 9,
             borderWidth: 1,
             borderColor: p.hairline,
             backgroundColor: p.canvasRaised,
-            paddingHorizontal: 11,
-            paddingVertical: 9,
-            gap: 3,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
+            gap: GAP.tight,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
               {current()?.name ?? "项目"}
             </Text>
-            <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: p.accentSoft }}>
+            <View style={{ paddingHorizontal: SPACE.xs, borderRadius: 4, backgroundColor: p.accentSoft }}>
               <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
                 {isLocal() ? "本地目录" : "旧版 PiDeck"}
               </Text>
@@ -775,11 +775,11 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
           </Text>
         </View>
 
-        <View style={{ gap: 5 }}>
+        <View style={{ gap: GAP.tight }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
             重命名
           </Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <Input
               value={name()}
               onChange={({ value }) => {
@@ -812,15 +812,15 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            gap: 10,
+            gap: GAP.group,
             borderRadius: 9,
             borderWidth: 1,
             borderColor: p.hairline,
-            paddingHorizontal: 11,
-            paddingVertical: 9,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
               固定到顶部
             </Text>
@@ -842,19 +842,21 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
             borderRadius: 9,
             borderWidth: 1,
             borderColor: p.hairline,
-            paddingHorizontal: 11,
-            paddingVertical: 9,
-            gap: 7,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
+            gap: GAP.group,
           }}
         >
-          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.danger, fontFamily: FONT_SANS }}>
-            从工作区移除
-          </Text>
-          <Text style={{ fontSize: 10.5, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS }}>
-            {isLocal()
-              ? "只移除 NSH 工作区中的项目登记，不删除磁盘目录与会话文件。"
-              : "只在 NSH 中隐藏这个旧版 PiDeck 项目，不修改旧版 projects.json 或磁盘目录。"}
-          </Text>
+          <View style={{ gap: GAP.tight }}>
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.danger, fontFamily: FONT_SANS }}>
+              从工作区移除
+            </Text>
+            <Text style={{ fontSize: 10.5, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS }}>
+              {isLocal()
+                ? "只移除 NSH 工作区中的项目登记，不删除磁盘目录与会话文件。"
+                : "只在 NSH 中隐藏这个旧版 PiDeck 项目，不修改旧版 projects.json 或磁盘目录。"}
+            </Text>
+          </View>
           <If when={!confirming()}>
             <View style={{ flexDirection: "row", justifyContent: "flex-start" }}>
               <DialogAction
@@ -868,11 +870,11 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
             </View>
           </If>
           <If when={confirming()}>
-            <View style={{ gap: 7 }}>
+            <View style={{ gap: GAP.related }}>
               <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.charcoal, fontFamily: FONT_SANS }}>
                 确认移除「{current()?.name ?? "该项目"}」？会话文件仍保留在磁盘上，重新添加同一目录可恢复。
               </Text>
-              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
                 <DialogAction p={p} label="取消" onPress={() => confirming.set(false)} />
                 <DialogAction
                   p={p}
@@ -892,9 +894,9 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "flex-end",
-          gap: 8,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          gap: GAP.related,
+          paddingHorizontal: SPACE.lg,
+          paddingVertical: SPACE.md,
           borderTopWidth: 1,
           borderTopColor: p.hairline,
           backgroundColor: p.canvasRaised,
