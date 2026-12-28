@@ -12,16 +12,18 @@ test("settings, imports, permissions and git flows work end to end", async () =>
 
   // 会话操作：重命名 → 归档 → 在已归档区恢复 → 删除（墓碑）
   await app.press("label:打开会话 重构 PiDeck");
-  await app.waitUntil(() => app.shows("label:重命名会话"), { timeout: 4000 });
-  await app.press("label:重命名会话");
+  await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
+  await app.press("label:更多会话操作");
+  await app.press("重命名会话");
   await app.waitUntil(() => app.shows("label:保存标题"), { timeout: 4000 });
   await app.type("text:输入新的会话标题", "NSH 外壳改版");
   await app.press("label:保存标题");
   await app.waitUntil(() => !app.shows("label:保存标题"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().includes("NSH 外壳改版"), { timeout: 4000 });
 
-  await app.press("label:归档会话");
-  await app.waitUntil(() => !app.shows("label:归档会话"), { timeout: 4000 });
+  await app.press("label:更多会话操作");
+  await app.press("归档会话");
+  await app.waitUntil(() => !app.shows("label:更多会话操作"), { timeout: 4000 });
   await app.waitUntil(() => app.shows("label:已归档会话"), { timeout: 4000 });
   await app.press("label:已归档会话");
   await app.waitUntil(() => app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
@@ -29,8 +31,9 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => !app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
 
   await app.press("label:打开会话 NSH 外壳改版");
-  await app.waitUntil(() => app.shows("label:删除会话"), { timeout: 4000 });
-  await app.press("label:删除会话");
+  await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
+  await app.press("label:更多会话操作");
+  await app.press("删除会话");
   await app.waitUntil(() => app.shows("label:确认删除"), { timeout: 4000 });
   await app.press("label:确认删除");
   await app.waitUntil(() => !app.texts().includes("NSH 外壳改版"), { timeout: 4000 });
@@ -341,17 +344,21 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await app.waitUntil(() => app.texts().some((text) => text.includes("已复制会话：重构 PiDeck 副本")), { timeout: 4000 });
   await app.waitUntil(() => app.shows("label:会话 重构 PiDeck 副本"), { timeout: 4000 });
   await app.press("label:会话 重构 PiDeck 副本");
-  await app.waitUntil(() => app.shows("label:导出会话 HTML"), { timeout: 4000 });
-  expect(app.shows("label:复制会话")).toBe(true);
+  await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
+  await app.press("label:更多会话操作");
+  expect(app.texts()).toContain("复制会话");
+  expect(app.texts()).toContain("导出 HTML");
+  await app.keyboard.press("escape");
+  await menuClosed();
   await app.waitUntil(
     () => app.texts().some((text) => text.includes("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。")),
     { timeout: 4000 },
   );
   expect(app.texts()).toContain("重构 PiDeck 副本");
 
-  // 切回原会话，避免后续右键“归档会话”同时命中已打开副本的头部按钮
+  // 切回原会话验证消息操作
   await app.press("label:会话 重构 PiDeck");
-  await app.waitUntil(() => app.shows("label:复制会话"), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
 
   // 消息级动作：复制用户消息、复制助手正文（不含思考与工具输出）
   await app.press("label:复制消息 1");
@@ -393,7 +400,7 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   expect(app.texts().some((text) => text.includes("好，继续。"))).toBe(false);
   expect(app.texts().some((text) => text.includes("测试全部通过"))).toBe(false);
   await app.press("label:会话 重构 PiDeck");
-  await app.waitUntil(() => app.shows("label:复制会话"), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
 
   // 固定到聊天 → 再次右键显示“取消固定”
   await openMenu("重构 PiDeck");

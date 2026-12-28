@@ -9,6 +9,7 @@ import {
   FolderPlus,
   Layers,
   Pencil,
+  RefreshCw,
   Trash2,
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, Session } from "./api";
@@ -563,6 +564,33 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
           disabled={busy()}
           onPress={() => void submit()}
         />
+      </View>
+    </Dialog>
+  );
+}
+
+export function RestartAgentDialog(props: { p: Palette; onClose: () => void; onConfirm: () => void }) {
+  const { p, onClose, onConfirm } = props;
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel="重启 Agent"
+      style={dialogStyle(p, 380)}
+      onCancel={onClose}
+      onOpenChange={({ open }) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogHeader p={p} icon={RefreshCw} title="停止当前任务并重启 Agent？" />
+      <View style={{ padding: 16, gap: 16 }}>
+        <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal, fontFamily: FONT_SANS }}>
+          重启会中断当前回复，已保存的会话记录会保留。
+        </Text>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <DialogAction p={p} label="取消" accessibilityLabel="取消重启" onPress={onClose} />
+          <DialogAction p={p} label="停止并重启" danger onPress={onConfirm} />
+        </View>
       </View>
     </Dialog>
   );

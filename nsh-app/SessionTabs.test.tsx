@@ -117,6 +117,40 @@ test("sessionTabs pure helpers maintain pin, project grouping, cycling, fallback
   expect(onlyOne).toEqual({ tabs: ["a1"], pinned: [] });
 });
 
+test("会话标题栏收起管理操作，重启运行中的 Agent 须确认，只读会话不提供重启", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitUntil(() => app.shows("label:打开会话 重构 PiDeck"));
+  await app.press("label:打开会话 重构 PiDeck");
+  await app.waitUntil(() => app.shows("label:更多会话操作"));
+  expect(app.shows("label:在会话中查找")).toBe(true);
+  for (const label of ["重命名会话", "复制会话", "导出会话 HTML", "归档会话", "删除会话"]) {
+    expect(app.shows(`label:${label}`)).toBe(false);
+  }
+
+  await app.type("text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）", "需要审批");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("label:允许本次"), { timeout: 4000 });
+  const requestRestart = async () => {
+    await app.press("label:更多会话操作");
+    await app.press("重启 Agent");
+    await app.waitUntil(() => app.shows("label:停止并重启"));
+  };
+  await requestRestart();
+  await app.press("label:取消重启");
+  expect(app.shows("label:允许本次")).toBe(true);
+  await requestRestart();
+  await app.press("label:停止并重启");
+  await app.waitUntil(() => app.texts().includes("已重启 Agent"), { timeout: 4000 });
+  expect(app.shows("label:允许本次")).toBe(false);
+  expect(app.texts()).toContain("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。");
+
+  await app.press("label:会话 修复登录");
+  await app.waitUntil(() => app.texts().includes("只读"));
+  await app.press("label:更多会话操作");
+  expect(app.texts()).toContain("重命名会话");
+  expect(app.texts()).not.toContain("重启 Agent");
+});
+
 test("multi-tab session bar switches, cycles, pins, opens new tab and closes tabs", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1280,

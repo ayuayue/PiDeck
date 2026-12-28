@@ -4,6 +4,7 @@ import { Icon } from "./icon";
 import {
   Archive,
   CopyPlus,
+  Ellipsis,
   FileDown,
   Folder,
   FolderOpen,
@@ -13,6 +14,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -25,6 +27,7 @@ import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import { draftTabProject } from "./sessionTabs";
 import type { Workbench } from "./workbench";
 import { Dot, Pill, Spinner, tip } from "./widgets";
+import { RestartAgentDialog } from "./WorkspaceDialogs";
 
 function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: string }) {
   const { wb, p, id, projectId } = props;
@@ -121,42 +124,102 @@ function TabMenuItem(props: {
   );
 }
 
-function HeaderAction(props: {
-  p: Palette;
-  icon: any;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  busy?: boolean;
-}) {
-  const p = props.p;
+function SessionMenuItems(props: { wb: Workbench; p: Palette; session: () => Session }) {
+  const { wb, p, session } = props;
+  const canCopy = () => {
+    const ses = session();
+    return ses.backend === "pi" && ses.source === "pi" && ses.provider !== "imported" && !!ses.filePath &&
+      wb.projects().some((project) => project.id === ses.projectId && project.exists !== false);
+  };
+  const busy = (kind: "copy" | "export") => {
+    const action = wb.sessionAction();
+    return action?.sessionId === session().id && action.kind === kind;
+  };
   return (
+    <>
+      <TabMenuItem p={p} icon={Pencil} label="重命名会话" onSelect={() => wb.openSessionDialog("rename", session())} />
+      <TabMenuItem
+        p={p}
+        icon={CopyPlus}
+        label={busy("copy") ? "正在复制会话…" : "复制会话"}
+        disabled={!canCopy() || !!wb.sessionAction()}
+        onSelect={() => void wb.copySession(session())}
+      />
+      <TabMenuItem
+        p={p}
+        icon={FileDown}
+        label={busy("export") ? "正在导出…" : "导出 HTML"}
+        disabled={!(session().filePath || session().archivePath) || !!wb.sessionAction()}
+        onSelect={() => void wb.exportSession(session())}
+      />
+      <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+      <TabMenuItem p={p} icon={Archive} label="归档会话" onSelect={() => void wb.archiveSession(session(), true)} />
+      <TabMenuItem p={p} icon={Trash2} label="删除会话" danger onSelect={() => wb.openSessionDialog("delete", session())} />
+    </>
+  );
+}
+
+function SessionActions(props: { wb: Workbench; p: Palette; session: () => Session; readOnly: () => boolean }) {
+  const { wb, p, session } = props;
+  const confirmId = signal<string | null>(null);
+  const canRestart = () => !props.readOnly() && wb.canRestartAgent(session());
+  const blocked = () => wb.chat.restarting() || wb.chat.stopping() || wb.chat.compacting() || wb.chat.preparing();
+  const restart = (confirmed = false) => {
+    if (!canRestart() || blocked() || (confirmed && confirmId() !== session().id)) return;
+    if (!confirmed && wb.activeViewIndicator() === "running") {
+      confirmId.set(session().id);
+      return;
+    }
+    confirmId.set(null);
+    void wb.restartAgent(session());
+  };
+  const button = (icon: typeof Search, label: string, onPress?: () => void) => (
     <View
-      role="button"
-      focusable
-      accessible
-      accessibilityLabel={props.label}
-      tooltip={tip(p, props.label)}
-      onPress={() => {
-        if (!props.disabled && !props.busy) props.onPress();
-      }}
-      style={{
-        width: 26,
-        height: 26,
-        borderRadius: 6,
-        alignItems: "center",
-        justifyContent: "center",
-        opacity: props.disabled ? 0.35 : 1,
-        ...EASE_OUT,
-      }}
-      hoverStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashHover }}
-      activeStyle={{ backgroundColor: props.disabled || props.busy ? "transparent" : p.ashActive }}
+      role="button" focusable accessible accessibilityLabel={label}
+      tooltip={tip(p, label)}
+      onPress={onPress}
+      style={{ width: 26, height: 26, borderRadius: 6, alignItems: "center", justifyContent: "center", ...EASE_OUT }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
     >
       <If
-        when={!!props.busy}
-        else={<Icon icon={props.icon} size={13.5} style={{ color: p.graphite }} />}
+        when={!onPress && (wb.chat.restarting() || wb.sessionAction()?.sessionId === session().id)}
+        else={<Icon icon={icon} size={14} style={{ color: p.graphite }} />}
       >
         {() => <Spinner p={p} color={p.graphite} size={12} />}
+      </If>
+    </View>
+  );
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}>
+      {button(Search, "在会话中查找", () => wb.chatSearchOpen.set(!wb.chatSearchOpen()))}
+      <Menu
+        placement="bottom"
+        align="end"
+        trigger={button(Ellipsis, "更多会话操作")}
+        popupStyle={{
+          width: 180, padding: 5, backgroundColor: p.paper, borderWidth: 1,
+          borderColor: p.hairlineStrong, borderRadius: 10, boxShadow: p.shadowModal,
+        }}
+      >
+        <If when={canRestart()}>
+          {() => (
+            <>
+              <TabMenuItem
+                p={p}
+                icon={RefreshCw}
+                label={wb.chat.restarting() ? "正在重启…" : "重启 Agent"}
+                disabled={blocked()}
+                onSelect={() => restart()}
+              />
+              <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+            </>
+          )}
+        </If>
+        <SessionMenuItems wb={wb} p={p} session={session} />
+      </Menu>
+      <If when={confirmId() === session().id}>
+        {() => <RestartAgentDialog p={p} onClose={() => confirmId.set(null)} onConfirm={() => restart(true)} />}
       </If>
     </View>
   );
@@ -196,23 +259,6 @@ function SessionTabPill(props: {
   const nonPiBackend = () => {
     const b = session()?.backend;
     return b && b !== "pi" ? b : "";
-  };
-  const canCopy = () => {
-    const ses = session();
-    const proj = owner();
-    return (
-      !!ses &&
-      ses.backend === "pi" &&
-      ses.source === "pi" &&
-      ses.provider !== "imported" &&
-      !!ses.filePath &&
-      !!proj &&
-      proj.exists !== false
-    );
-  };
-  const hasFile = () => {
-    const ses = session();
-    return !!(ses?.filePath || ses?.archivePath);
   };
   const tooltipText = () => {
     const parts = [title()];
@@ -429,47 +475,12 @@ function SessionTabPill(props: {
         onSelect={() => wb.closeAllSessionTabs()}
       />
       <If when={!!session()}>
-        {() => {
-          const ses = session() as Session;
-          return (
-            <>
-              <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
-              <TabMenuItem
-                p={p}
-                icon={Pencil}
-                label="重命名"
-                onSelect={() => wb.openSessionDialog("rename", ses)}
-              />
-              <TabMenuItem
-                p={p}
-                icon={CopyPlus}
-                label="复制会话"
-                disabled={!canCopy() || !!wb.sessionAction()}
-                onSelect={() => void wb.copySession(ses)}
-              />
-              <TabMenuItem
-                p={p}
-                icon={FileDown}
-                label="导出 HTML"
-                disabled={!hasFile() || !!wb.sessionAction()}
-                onSelect={() => void wb.exportSession(ses)}
-              />
-              <TabMenuItem
-                p={p}
-                icon={Archive}
-                label="归档会话"
-                onSelect={() => void wb.archiveSession(ses, true)}
-              />
-              <TabMenuItem
-                p={p}
-                icon={Trash2}
-                label="删除会话"
-                danger
-                onSelect={() => wb.openSessionDialog("delete", ses)}
-              />
-            </>
-          );
-        }}
+        {() => (
+          <>
+            <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: 4 }} />
+            <SessionMenuItems wb={wb} p={p} session={() => session()!} />
+          </>
+        )}
       </If>
     </ContextMenu>
   );
@@ -853,73 +864,7 @@ export function SessionTabsBar(props: {
         </If>
 
         <If when={view() === "session" && !!session()}>
-          {() => {
-            const ses = () => session() as Session;
-            const canCopy = () =>
-              ses().backend === "pi" &&
-              ses().source === "pi" &&
-              ses().provider !== "imported" &&
-              !!ses().filePath &&
-              !!sessionOwner() &&
-              sessionOwner()?.exists !== false;
-            const hasFile = () => !!(ses().filePath || ses().archivePath);
-            const actionBusy = (kind: "copy" | "export") => {
-              const current = wb.sessionAction();
-              return current?.sessionId === ses().id && current.kind === kind;
-            };
-            return (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 0,
-                  flexShrink: 0,
-                }}
-              >
-                <HeaderAction
-                  p={p}
-                  icon={Search}
-                  label="在会话中查找"
-                  onPress={() => wb.chatSearchOpen.set(!wb.chatSearchOpen())}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={CopyPlus}
-                  label="复制会话"
-                  disabled={!canCopy() || !!wb.sessionAction()}
-                  busy={actionBusy("copy")}
-                  onPress={() => void wb.copySession(ses())}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={FileDown}
-                  label="导出会话 HTML"
-                  disabled={!hasFile() || !!wb.sessionAction()}
-                  busy={actionBusy("export")}
-                  onPress={() => void wb.exportSession(ses())}
-                />
-                <View style={{ width: 1, height: 14, backgroundColor: p.hairline, marginHorizontal: 2 }} />
-                <HeaderAction
-                  p={p}
-                  icon={Pencil}
-                  label="重命名会话"
-                  onPress={() => wb.openSessionDialog("rename", ses())}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={Archive}
-                  label="归档会话"
-                  onPress={() => void wb.archiveSession(ses(), true)}
-                />
-                <HeaderAction
-                  p={p}
-                  icon={Trash2}
-                  label="删除会话"
-                  onPress={() => wb.openSessionDialog("delete", ses())}
-                />
-              </View>
-            );
-          }}
+          {() => <SessionActions wb={wb} p={p} session={() => session()!} readOnly={props.readOnly} />}
         </If>
       </View>
     </View>
