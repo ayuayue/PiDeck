@@ -4695,7 +4695,8 @@ export function createWorkbench(
       return false;
     }
     try {
-      await Clipboard.writeText(text);
+      const result = await Clipboard.writeText(text);
+      if (result === "failed") throw new Error("系统剪贴板拒绝写入");
       showToast(successMessage, "success");
       return true;
     } catch (e) {

@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
-import { Scrollbar, TextView, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
+import { Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import {
@@ -17,6 +17,7 @@ import { Icon } from "./icon";
 import {
   ArrowDown,
   Bot,
+  Check,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -39,7 +40,7 @@ import {
 } from "nsh-icon-lucide";
 import type { ChatImage, ChatRetryState, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
-import { EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, TYPE } from "./theme";
+import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TYPE } from "./theme";
 import {
   buildTimelineEntries,
   classifyTool,
@@ -503,7 +504,56 @@ function ProcessGroupView(props: {
   );
 }
 
-const codeBlockActions = [{ id: "copy", label: "复制代码" }];
+function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCodeBlock }) {
+  const { p, wb } = props;
+  const copied = signal(false);
+  let reset: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(reset));
+  const copy = async () => {
+    const ok = await wb.copyText(props.block.code, "已复制代码");
+    clearTimeout(reset);
+    copied.set(ok);
+    if (ok) reset = setTimeout(() => copied.set(false), 2000);
+  };
+  const color = () => copied() ? p.success : p.slate;
+  const styles = textViewStyles(p);
+  return (
+    <View style={{ ...styles.codeBlock, minWidth: 0, overflow: "hidden" }}>
+      <View style={{
+        flexDirection: "row", alignItems: "center", paddingLeft: SPACE.lg, paddingRight: SPACE.sm,
+        height: CONTROL.lg, borderBottomWidth: 1, borderBottomColor: p.hairline,
+      }}>
+        <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontFamily: FONT_MONO, fontSize: TYPE.caption, color: p.slate }}>
+          {props.block.language || "text"}
+        </Text>
+        <View
+          role="button" accessible accessibilityLabel={copied() ? "已复制代码" : "复制代码"}
+          onPress={() => void copy()}
+          style={{
+            flexDirection: "row", alignItems: "center", gap: SPACE.xs, height: CONTROL.sm,
+            paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control,
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon icon={copied() ? Check : Copy} size={TYPE.control} style={{ color: color() }} />
+          <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, color: color() }}>
+            {copied() ? "已复制" : "复制代码"}
+          </Text>
+        </View>
+      </View>
+      <TextView
+        selectable
+        document={{ blocks: [{ ...props.block, type: "codeBlock", wrap: true }] }}
+        codeBlockLanguageLabel={false}
+        styles={{
+          codeBlock: { backgroundColor: p.codeSurface, borderWidth: 0, padding: 0 },
+          codeBlockCode: styles.codeBlockCode,
+        }}
+      />
+    </View>
+  );
+}
 
 export function textViewStyles(p: Palette) {
   return {
@@ -527,17 +577,17 @@ export function textViewStyles(p: Palette) {
     },
     codeBlock: {
       backgroundColor: p.codeSurface,
-      borderRadius: 10,
+      borderRadius: RADIUS.panel,
       borderWidth: 1,
-      borderColor: p.hairline,
+      borderColor: p.hairlineStrong,
       padding: 0,
-      marginTop: 2,
-      marginBottom: 2,
+      marginTop: SPACE.xxs,
+      marginBottom: SPACE.xxs,
     },
     codeBlockCode: {
       fontFamily: FONT_MONO,
-      fontSize: 13,
-      lineHeight: 20,
+      fontSize: TYPE.control,
+      lineHeight: TYPE.chatLine,
       color: p.codeInk,
     },
     blockquote: { borderLeftColor: p.hairlineBold, color: p.slate, marginTop: 0, marginBottom: 0, gap: 6 },
@@ -702,7 +752,7 @@ function MarkdownSegmentView(props: {
         document={managedDoc() ?? undefined}
         selectable
         options={{ streaming: props.segment().live }}
-        codeBlockActions={codeBlockActions}
+        renderCodeBlock={(block) => <MarkdownCodeBlock wb={props.wb} p={props.p} block={block} />}
         styles={textViewStyles(props.p)}
         streamingCaret={
           props.segment().live ? (
