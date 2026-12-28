@@ -3,12 +3,17 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import vm from "node:vm";
+import { createStore } from "jotai/vanilla";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { dshSendBlockReason } = loadTsCommonJs("src/shared/types/dshRuntime.ts");
 // 斜杠命令分类是纯函数：注入真实实现（而不是替身），避免测试里的判定与生产漂移。
 const { classifyComposerSlashCommand } = loadTsCommonJs("src/renderer/src/utils/composerSlashCommand.ts");
-const { expandPromptTemplates } = loadTsCommonJs("src/renderer/src/composerBehavior.ts");
+const composerBehavior = loadTsCommonJs("src/renderer/src/composerBehavior.ts");
+const quoteChip = loadTsCommonJs("src/renderer/src/components/session/composer/quoteChip.ts");
+const browserAnnotationAtoms = loadTsCommonJs("src/renderer/src/atoms/browser-annotation-atoms.ts");
+const browserAnnotationDraft = loadTsCommonJs("src/renderer/src/utils/browserAnnotationDraft.ts");
+const browserAnnotation = loadTsCommonJs("src/shared/browserAnnotation.ts");
 const { expandSessionReferences } = loadTsCommonJs("src/renderer/src/sending/outgoingExpansion.ts");
 
 function compile(filePath, stubs = {}) {
@@ -47,17 +52,7 @@ const areaSource = () => readFileSync("src/renderer/src/components/session/Compo
 const runtimeSource = () => readFileSync("src/renderer/src/components/session/ComposerRuntimeIntegrations.tsx", "utf8");
 
 function loadSendHelpers() {
-	return compile("src/renderer/src/hooks/useSessionSend.ts", {
-		react: { useRef: (value) => ({ current: value }) },
-		jotai: { useAtomValue: () => undefined, useSetAtom: () => () => undefined },
-		"../components/session/composer/quoteChip": {
-			expandQuoteTokens: () => null,
-			stripQuoteTokens: (text) => text.trim(),
-		},
-		"../i18n": { translateI18nDescriptor: (_descriptor, fallback) => fallback },
-		"../utils/composerSlashCommand": { classifyComposerSlashCommand },
-		"./session/composerSendGuards": sendGuards,
-	});
+	return compile("src/renderer/src/hooks/useSessionSend.ts", { "./session/composerSendGuards": sendGuards });
 }
 
 function loadImageHelpers() {
@@ -83,6 +78,8 @@ function createDeferred() {
 
 function createSendHarness(initial = {}) {
 	const atoms = {
+		...browserAnnotationAtoms,
+		currentSessionIdAtom: {},
 		sessionDraftByIdAtom: {},
 		sessionAttachmentsByIdAtom: {},
 		sessionQuotesByIdAtom: {},
@@ -106,13 +103,13 @@ function createSendHarness(initial = {}) {
 		bumpNewTurnCollapseTickAtom: {},
 		cacheSessionMessagesAtom: {},
 		sessionMessagesCacheAtom: {},
-		// dev 新增：会话重载态（useSessionSend 的 reload 分支读取；键为 sessionId）。
-		sessionReloadingByIdAtom: {},
 		// 拒绝分支要撤掉乐观气泡：调用模块级纯函数 removePendingUserMessages。
 		// 缺它是硬错（TypeError 被外层 catch 吞成 unknown），必须补真实实现。
 		removePendingUserMessages: (messages, pendingRequestId) => messages.filter((message) => !(message.id === pendingRequestId && message.meta?.pendingUserMessage === true)),
 	};
 	const state = new Map([
+		[atoms.currentSessionIdAtom, initial.currentSessionId],
+		[atoms.activeBrowserAnnotationsAtom, createStore().get(atoms.activeBrowserAnnotationsAtom)],
 		[atoms.sessionDraftByIdAtom, { ...(initial.drafts ?? {}) }],
 		[atoms.sessionAttachmentsByIdAtom, { ...(initial.attachments ?? {}) }],
 		[atoms.sessionQuotesByIdAtom, { ...(initial.quotes ?? {}) }],
@@ -123,14 +120,15 @@ function createSendHarness(initial = {}) {
 		[atoms.sessionRecordsAtom, { ...(initial.records ?? {}) }],
 		[atoms.sideChatPendingContextByIdAtom, {}],
 		[atoms.dshRuntimeStatusAtom, { state: "installed" }],
-		[atoms.sessionReloadingByIdAtom, {}],
 		[atoms.sessionMessagesCacheAtom, {}],
 		[atoms.bumpNewTurnCollapseTickAtom, 0],
 	]);
 	// DSH runtime 拦截时弹的「去安装」提示（showDshRuntimeBlockHint 的替身）。
 	const hints = [];
 	const setAtom = (atom, input) => {
-		if (atom === atoms.setSessionDraftAtom) {
+		if (atom === atoms.activeBrowserAnnotationsAtom) {
+			state.set(atom, input);
+		} else if (atom === atoms.setSessionDraftAtom) {
 			const next = { ...state.get(atoms.sessionDraftByIdAtom) };
 			const current = next[input.sessionId] ?? "";
 			const value = typeof input.value === "function" ? input.value(current) : input.value;
@@ -177,17 +175,10 @@ function createSendHarness(initial = {}) {
 		"../atoms": atoms,
 		"../utils/rendererLog": { logFromRenderer() {} },
 		"../atoms/session-commands-atoms": { sessionReloadingByIdAtom: atoms.sessionReloadingByIdAtom },
-		"../composerBehavior": {
-			expandPromptTemplates,
-			buildComposerPromptSubmission: (message) => ({ message }),
-			deriveComposerAgentMode: () => "normal",
-			applyDshGoalSendTransform: (submission) => submission,
-		},
-		// 引用展开桩：无引用场景展开返回 null（沿用原文）、剥离即 trim
-		"../components/session/composer/quoteChip": {
-			expandQuoteTokens: () => null,
-			stripQuoteTokens: (text) => text.trim(),
-		},
+		"../composerBehavior": composerBehavior,
+		"../components/session/composer/quoteChip": quoteChip,
+		"../utils/browserAnnotationDraft": browserAnnotationDraft,
+		"../../../shared/browserAnnotation": browserAnnotation,
 		"../i18n": {
 			translateI18nDescriptor: (_descriptor, fallback) => fallback,
 			t: (key) => key,
@@ -196,7 +187,6 @@ function createSendHarness(initial = {}) {
 		"../../../shared/types/dshRuntime": { dshSendBlockReason },
 		// `/login` 拦截后的入口：记录调用参数，断言「没被当普通消息发出去」。
 		"../utils/composerSlashCommand": { classifyComposerSlashCommand },
-		"../atoms/session-commands-atoms": { sessionReloadingByIdAtom: atoms.sessionReloadingByIdAtom },
 		"../utils/dshRuntimeHint": {
 			// useSessionSend 顶部还解构了 DSH_INSTALL_SETTINGS_TARGET / maybeHintMissingDshRunnerNode
 			// （后者在 DSH 会话放行后调用，探测本机 Node）；测试环境 desktopApi 不存在，桩为 no-op。
@@ -378,24 +368,94 @@ test("Composer identity is session-only and send snapshots address the captured 
 	assert.match(source, /store\.get\(sessionDraftByIdAtom\)\[sourceSessionId\]/);
 	assert.match(source, /store\.get\(sessionAttachmentsByIdAtom\)\[sourceSessionId\]/);
 	assert.match(source, /options\.ensureSessionId\s*\? await options\.ensureSessionId\(sourceSessionId\)/);
-	assert.doesNotMatch(source, /currentSessionIdAtom|selectedSessionId|getComposerText|liveDraftsRef|runtimeAgentId\?:/);
+	assert.doesNotMatch(source, /selectedSessionId|getComposerText|liveDraftsRef|runtimeAgentId\?:/);
 	assert.doesNotMatch(source, /setActiveAgentId/);
+	assert.equal(source.match(/options\.resetComposerUi\?\.\(\)/g)?.length, 1, "resetComposerUi 必须统一走 resetComposerEphemeralUi 收口");
 });
 
-test("A/B switching cannot clear or restore the other Session draft", () => {
-	const source = sendSource();
-	// 清空/恢复都抽到了同名前缀的 helper（第三参 keepDraft 供快捷消息直发复用），
-	// 但第一个参数必须仍是本次发送捕获的 sessionId：切到 B 后再回填不能动 B 的草稿。
-	assert.match(source, /clearComposerSnapshot\(sessionId, keepDraft\)/);
-	// 拒绝恢复用原始草稿（rawDraft，含引用 token）：保留 chip 形态供用户修改重发；
-	// unknown 快照仍存展开后文本（已实际投递的内容）
-	assert.match(source, /restoreRejectedPrompt\(\s*sessionId\s*,\s*keepDraft\s*,\s*rawDraft\s*,\s*imageSnapshot\s*,\s*quoteMap\s*\)/);
-	assert.match(source, /restoreRejectedSnapshot\(\s*targetSessionId\s*,\s*message\s*,\s*imageSnapshot\s*,\s*quoteSnapshot\s*\)/);
-	// 输入框临时 UI（↑ 历史、DOM 草稿镜像）同样必须留 keepDraft 出口，否则直发会把用户草稿镜像置空
-	assert.match(source, /function resetComposerEphemeralUi\(keepDraft: boolean\) \{\s*if \(keepDraft\) return;/);
-	assert.equal(source.match(/options\.resetComposerUi\?\.\(\)/g)?.length, 1, "resetComposerUi 必须统一走 resetComposerEphemeralUi 收口");
-	assert.match(source, /setDraft\(\{\s*sessionId: targetSessionId/);
-	assert.match(source, /setAttachments\(\{\s*sessionId: targetSessionId/);
+test("A/B switching cannot clear or restore the other Session draft", async () => {
+	const drafts = { a: "#qabcdef 请解释", b: "B 的草稿" };
+	const attachments = { a: [{ type: "image", data: "a", mimeType: "image/png" }], b: [{ type: "image", data: "b", mimeType: "image/png" }] };
+	const quotes = { a: { qabcdef: { id: "qabcdef", text: "原文", messageId: "m1", createdAt: 1 } } };
+	const { atoms, state, send } = createSendHarness({ currentSessionId: "a", drafts, attachments, quotes });
+	const delivery = createDeferred();
+	let submitted;
+	let resets = 0;
+	const submit = send({
+		sessionId: "a",
+		getTemplates: () => [],
+		resetComposerUi: () => resets++,
+		sendPrompt: (input) => {
+			submitted = input;
+			return delivery.promise;
+		},
+	});
+	state.set(atoms.currentSessionIdAtom, "b");
+	const annotations = pendingBrowserAnnotations();
+	state.set(atoms.activeBrowserAnnotationsAtom, annotations);
+	const pending = submit();
+	assert.equal(state.get(atoms.activeBrowserAnnotationsAtom), annotations);
+	assert.equal(submitted.sessionId, "a");
+	assert.equal(submitted.message, '<quoted_context label="原文" message_id="m1">\n原文\n</quoted_context>\n\n请解释');
+	assert.deepEqual(Array.from(submitted.images), attachments.a);
+	assert.deepEqual(state.get(atoms.sessionDraftByIdAtom), { b: drafts.b });
+	assert.deepEqual(state.get(atoms.sessionAttachmentsByIdAtom), { b: attachments.b });
+	assert.deepEqual(state.get(atoms.sessionQuotesByIdAtom), {});
+	assert.equal(resets, 1);
+	delivery.resolve({ accepted: false, delivery: "rejected", error: "rejected" });
+	await pending;
+	assert.equal(state.get(atoms.sessionSendStateByIdAtom).a.status, "error");
+	assert.deepEqual(state.get(atoms.sessionDraftByIdAtom), drafts);
+	assert.deepEqual(Array.from(state.get(atoms.sessionAttachmentsByIdAtom).a), attachments.a);
+	assert.equal(state.get(atoms.sessionAttachmentsByIdAtom).b, attachments.b);
+	assert.deepEqual({ ...state.get(atoms.sessionQuotesByIdAtom).a }, quotes.a);
+	assert.equal(state.get(atoms.sessionQuotesByIdAtom).b, undefined);
+	assert.equal(state.get(atoms.activeBrowserAnnotationsAtom), annotations);
+	assert.equal(resets, 1);
+});
+
+function pendingBrowserAnnotations() {
+	const rect = { x: 0, y: 0, width: 20, height: 20 };
+	const page = { url: "https://example.test/", title: "Test", viewport: { width: 800, height: 600 }, scroll: { x: 0, y: 0 }, devicePixelRatio: 1, device: "pc" };
+	const target = { kind: "region", rect, documentRect: rect };
+	const screenshot = { data: "shot", mimeType: "image/jpeg", width: 20, height: 20, cssWidth: 20, cssHeight: 20 };
+	return { tabId: "tab-b", url: page.url, items: [{ id: "ann-b", index: 1, comment: "B 的批注", page, target, screenshot }] };
+}
+
+test("快捷消息保留当前栏批注和输入框状态，普通发送被拒后截图只随批注恢复", async () => {
+	const { atoms, state, send } = createSendHarness({ currentSessionId: "b", drafts: { b: "B 的草稿" } });
+	const annotations = pendingBrowserAnnotations();
+	state.set(atoms.activeBrowserAnnotationsAtom, annotations);
+	let resets = 0;
+	const submissions = [];
+	const submit = send({
+		sessionId: "b",
+		getTemplates: () => [],
+		resetComposerUi: () => resets++,
+		sendPrompt: async (input) => {
+			submissions.push(input);
+			return { accepted: false, delivery: "rejected", error: "rejected" };
+		},
+	});
+	await submit(undefined, "继续");
+	assert.equal(submissions[0].message, "继续");
+	assert.equal(submissions[0].images, undefined);
+	assert.equal(state.get(atoms.activeBrowserAnnotationsAtom), annotations);
+	assert.equal(state.get(atoms.sessionDraftByIdAtom).b, "B 的草稿");
+	assert.equal(resets, 0);
+	const pending = submit();
+	assert.equal(state.get(atoms.activeBrowserAnnotationsAtom).items.length, 0);
+	assert.equal(resets, 1);
+	await pending;
+	assert.match(submissions[1].message, /^B 的草稿[\s\S]*B 的批注$/);
+	assert.deepEqual(
+		Array.from(submissions[1].images, (image) => image.data),
+		["shot"],
+	);
+	assert.equal(state.get(atoms.sessionSendStateByIdAtom).b.status, "error");
+	assert.equal(state.get(atoms.sessionDraftByIdAtom).b, "B 的草稿");
+	assert.equal(state.get(atoms.sessionAttachmentsByIdAtom).b, undefined);
+	assert.deepEqual(JSON.parse(JSON.stringify(state.get(atoms.activeBrowserAnnotationsAtom))), annotations);
 });
 
 test("sending-time input is appended after a rejected snapshot without losing images", () => {
@@ -907,10 +967,31 @@ test("队列满后转为直接发送，不再次清空等待期间的新草稿",
 	assert.equal(harness.state.get(harness.atoms.sessionDraftByIdAtom)["session-a"], "不要清掉的新草稿");
 });
 
-test("quote tokens expand at the send entry before any snapshot is published", () => {
-	const source = sendSource();
-	// 审计定稿：读取草稿后立即展开（乐观缓存/队列/历史全部消费展开后文本），
-	// 且「只有引用没有正文」在发送前被拦截
-	assert.match(source, /expandQuoteTokens\(rawDraft, \(id\) => quoteMap\?\.\[id\]\)/);
-	assert.match(source, /!stripQuoteTokens\(rawDraft\)\.trim\(\) && !imageSnapshot/);
+test("quote tokens expand at the send entry before any snapshot is published", async () => {
+	const quote = { id: "qabcdef", text: "原文", messageId: "m1", createdAt: 1 };
+	const { atoms, state, send } = createSendHarness({ drafts: { a: "#qabcdef" }, quotes: { a: { qabcdef: quote } } });
+	const errors = [];
+	const submissions = [];
+	const submit = send({
+		sessionId: "a",
+		getTemplates: () => [],
+		showError: (message) => errors.push(message),
+		sendPrompt: async (input) => {
+			submissions.push(input);
+			return { accepted: false, delivery: "unknown", error: "timeout" };
+		},
+	});
+	await submit();
+	assert.deepEqual(errors, ["app.quoteNeedsQuestion"]);
+	assert.equal(submissions.length, 0);
+	assert.equal(state.get(atoms.sessionMessagesCacheAtom).a, undefined);
+	assert.equal(state.get(atoms.sessionDraftByIdAtom).a, "#qabcdef");
+	assert.equal(state.get(atoms.sessionQuotesByIdAtom).a.qabcdef, quote);
+	state.set(atoms.sessionDraftByIdAtom, { a: "#qabcdef 请解释" });
+	await submit();
+	const expanded = '<quoted_context label="原文" message_id="m1">\n原文\n</quoted_context>\n\n请解释';
+	assert.equal(submissions.length, 1);
+	assert.equal(submissions[0].message, expanded);
+	assert.equal(state.get(atoms.sessionMessagesCacheAtom).a.messages[0].text, expanded);
+	assert.equal(state.get(atoms.sessionSendStateByIdAtom).a.unknownSnapshot.message, expanded);
 });

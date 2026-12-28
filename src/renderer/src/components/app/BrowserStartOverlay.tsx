@@ -28,7 +28,7 @@ export function BrowserStartOverlay(props: { onNavigate: (url: string) => void; 
 					</Button>
 				))}
 			</div>
-			<button type="button" className="mt-4 cursor-pointer rounded-md px-2 py-1 text-[11px] text-text-tertiary transition-colors hover:bg-bg-hover hover:text-text-secondary focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none" onClick={onFocusUrl}>
+			<button type="button" className="mt-4 cursor-pointer rounded-md px-2 py-1 text-micro text-text-tertiary transition-colors hover:bg-bg-hover hover:text-text-secondary focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none" onClick={onFocusUrl}>
 				{t("browser.urlPlaceholder")}
 			</button>
 		</div>

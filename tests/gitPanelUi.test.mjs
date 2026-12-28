@@ -128,7 +128,8 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(panel, /from "\.\.\/\.\.\/i18n"/);
 		assert.match(panel, /t\("git\.sourceControl"\)/);
 		assert.match(panel, /t\("git\.compareChanges"\)/);
-		assert.match(app, /t\("drawer\.sourceControl"\)/);
+		assert.equal(i18n.match(/"drawer\.sourceControl"\s*:\s*"[^"]+"/g)?.length, 2);
+		assert.equal(i18n.match(/"drawer\.tabShort\.git"\s*:\s*"[^"]+"/g)?.length, 2);
 		assert.doesNotMatch(panel, />SOURCE CONTROL GRAPH</);
 		assert.doesNotMatch(panel, />COMPARE CHANGES</);
 	});
@@ -369,14 +370,14 @@ describe("Git panel VS Code Source Control contract", () => {
 		// 关闭 Git Diff 的 invalidate 逻辑已随重构收拢进 useFileEditor：
 		// dismissGitDiffOnly（仅关 Diff 保留文件 tab）先递增 sequence 使在途请求失效，再清 drawer
 		assert.match(app, /const dismissGitDiffOnly = useCallback\(\(\) => \{[\s\S]*?gitDiffRequestSequenceRef\.current \+= 1;[\s\S]*?setGitDrawerDiff\(null\)/);
-		// Git 面板再次点击时优先关闭 diff 详情：该语义现收拢在共享的
-		// handleToolDrawerAction 中（outline 与抽屉活动栏共用，见 workspaceDrawer 测试）。
+		// 工具切换命令仍优先关闭 Git diff，统一侧栏的 Tab 则只激活面板。
 		// 依赖数组可能被格式化换行（[workspace, gitDrawerDiff] 跨行）：容忍内部空白。
 		const toolDrawerAction = app.match(/handleToolDrawerAction = useCallback[\s\S]*?\},?\s*\[\s*workspace,\s*gitDrawerDiff/)?.[0] ?? "";
 		assert.match(toolDrawerAction, /if \(panel === "git" && gitDrawerDiff\) \{\s*closeGitDiff\(\);\s*return;\s*\}/);
-		// git 入口收进抽屉活动栏（rail，与 outline 一致走共享 handler，受同一开关门控）
-		// 三元与数组元素可能被格式化换行：在条件、id 与 onClick 之间都容忍空白。
-		assert.match(app, /\.\.\.\(settings\.enableGitManagement && activeProjectId\s*\?[\s\S]*?id: "git"[\s\S]*?onClick: \(\) => handleToolDrawerAction\("git"\)/);
+		// Git 入口和已打开的标签共用开关、项目与激活回调，具体门控和点击由 gitManagementSetting 测试执行。
+		assert.match(app, /const\s+rightSidebarInput\s*=\s*\{[^}]*enableGit:\s*settings\.enableGitManagement,\s*activeProjectId,[^}]*onActivatePanel:\s*workspace\.activateDrawerPanel,/);
+		assert.match(app, /drawerTabs\s*=\s*buildRightSidebarTabs\(rightSidebarInput\)/);
+		assert.match(app, /launcherItems\s*=\s*buildRightSidebarLauncherItems\(rightSidebarInput\)/);
 	});
 
 	test("discard flows through literal-pathspec restore and trash for untracked files", () => {

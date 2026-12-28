@@ -1,35 +1,22 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { win32 as winPath } from "node:path";
 import test from "node:test";
-import ts from "typescript";
-import vm from "node:vm";
-
-const require = createRequire(import.meta.url);
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
 function loadEditorDetector(fsStub, platform = "win32") {
-	const winPath = require("node:path").win32;
-	const source = readFileSync("src/main/editors/EditorDetector.ts", "utf8");
-	const { outputText } = ts.transpileModule(source, {
-		compilerOptions: {
-			module: ts.ModuleKind.CommonJS,
-			target: ts.ScriptTarget.ES2022,
-			esModuleInterop: true,
-		},
-	});
-	const sandbox = {
-		exports: {},
-		// 模块顶层用 process.env 拼 Windows 安装目录候选；测试固定 win32 平台 + 可控 PATH
-		process: {
-			platform,
-			env: {
-				LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local",
-				ProgramFiles: "C:\\Program Files",
-				"ProgramFiles(x86)": "C:\\Program Files (x86)",
-				PATH: "",
+	const load = createTsSandbox({
+		globals: {
+			process: {
+				platform,
+				env: {
+					LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local",
+					ProgramFiles: "C:\\Program Files",
+					"ProgramFiles(x86)": "C:\\Program Files (x86)",
+					PATH: "",
+				},
 			},
 		},
-		require: (name) => {
+		resolve: (name) => {
 			if (name === "node:fs/promises") return fsStub;
 			if (name === "node:path") return winPath;
 			if (name === "node:child_process") {
@@ -64,11 +51,10 @@ function loadEditorDetector(fsStub, platform = "win32") {
 					createDefaultExternalEditorSettings: () => ({}),
 				};
 			}
-			return require(name);
+			if (name === "../cua/koffiRuntime") return { requireKoffi: () => assert.fail("editor detection should not load native window APIs") };
 		},
-	};
-	vm.runInNewContext(outputText, sandbox, { filename: "EditorDetector.ts" });
-	return sandbox.exports;
+	});
+	return load("src/main/editors/EditorDetector.ts");
 }
 
 // ── matchProgramsDirName：目录名前缀匹配规则 ─────────────────────────

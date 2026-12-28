@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import vm from "node:vm";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 
 const { parseHostPluginManifest } = loadTsCommonJs("src/main/plugins/hostPluginManifest.ts");
 const { parsePluginRequest } = loadTsCommonJs("src/main/plugins/hostPluginPolicy.ts");
@@ -456,12 +457,40 @@ test("remove 卸载插件：先撤权、再删目录、清授权", async () => {
 	}
 });
 
-test("服务面板入口：侧栏一行 + 浮层，rail 永远显示活动面板", async () => {
-	// 回归：openDrawerForce("browser") 只切内容、不钉住面板；rail 若只显示 pinned/canRemove，
-	// 就没有归属 tab（用户反馈「直接出来一个页面，但是没有归属 tab」）。
+test("打开服务 Web UI 时，即使其他面板已固定，浏览器也有唯一的活动标签", async () => {
+	const app = await readFile("src/renderer/src/App.tsx", "utf8");
+	assert.match(app, /if \(workspace\.drawerPinnedPanel && workspace\.drawerPinnedPanel !== "browser"\) workspace\.openBrowser\(\);\s*else workspace\.openDrawerForce\("browser"\);\s*navigateTo\(url\);/);
 	const rail = await readFile("src/renderer/src/components/workspace/WorkspaceDrawerRail.tsx", "utf8");
-	assert.match(rail, /\(action\.pinned \?\? false\) \|\| !action\.canRemove \|\| action\.active/);
+	assert.match(rail, /props\.tabs\.map\(\(tab\) => \{[^}]*<div\s+key=\{tab\.id\}\s+role="tab"\s+aria-selected=\{tab\.active\}/);
+	const { buildRightSidebarTabs } = loadTsCommonJs("src/renderer/src/components/workspace/rightSidebarTabAssembly.tsx", {
+		stubs: { "../../i18n": { t: (key) => key }, "./SideChatSplitPane": {}, "../motion/animated-badge": {} },
+	});
+	for (const pinned of [false, true]) {
+		const host = quickMessageHookHost();
+		const { useWorkspacePanels } = loadTsCommonJs("src/renderer/src/hooks/useWorkspacePanels.ts", { stubs: { react: host.react } });
+		const render = () => host.render(() => useWorkspacePanels({ projectId: "project" }));
+		render().activateDrawerPanel("files");
+		if (pinned) render().toggleDrawerPinned();
+		const workspace = render();
+		assert.equal(workspace.drawerPinned, pinned);
+		if (pinned) workspace.openBrowser();
+		else workspace.openDrawerForce("browser");
+		const { drawer, openPanels, drawerPinnedPanel } = render();
+		assert.equal(drawer, "browser");
+		assert.equal(drawerPinnedPanel, pinned ? "files" : undefined);
+		const tabs = buildRightSidebarTabs({ drawer, openPanels, sideTasks: { ids: [] }, sideChat: { ids: [] } });
+		assert.deepEqual(
+			Array.from(tabs, (tab) => [tab.id, tab.active]),
+			[
+				["files", false],
+				["browser", true],
+			],
+		);
+		host.unmount();
+	}
+});
 
+test("服务面板入口在侧栏就地展开浮层", async () => {
 	// presentation:"popover" 的面板在侧栏那一行就地展开，不写 hostPluginPanelAtom（否则会再弹一个对话框）。
 	const dock = await readFile("src/renderer/src/components/plugins/HostPluginDockButtons.tsx", "utf8");
 	assert.match(dock, /presentation === "popover"[\s\S]{0,900}<PopoverTrigger asChild>/);

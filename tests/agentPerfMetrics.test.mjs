@@ -53,9 +53,9 @@ test("first content delta (text or thinking) stamps firstDeltaAt once", () => {
 	assert.match(noteDeltaBody, /if \(perf && perf\.firstTextAt === 0\)/);
 	assert.match(noteDeltaBody, /perf\.firstTextAt = Date\.now\(\);/);
 	const agentManager = readAgentManager();
-	const textDeltaBranch = agentManager.slice(agentManager.indexOf('eventType === "text_delta"'), agentManager.indexOf('eventType === "thinking_delta"'));
-	assert.match(textDeltaBranch, /this\.messagePerf\.noteDelta\(agentId\);/);
-	assert.match(textDeltaBranch, /this\.messagePerf\.markFirstText\(agentId\);/);
+	const textDeltaBranch = agentManager.slice(agentManager.indexOf('if (eventType === "text_delta") {'), agentManager.indexOf('if (eventType === "thinking_delta") {'));
+	assert.match(textDeltaBranch, /if \(delta\.length > 0\) \{\s*this\.messagePerf\.noteDelta\(agentId\);\s*this\.messagePerf\.markFirstText\(agentId\);/);
+	assert.match(agentManager, /if \(eventType === "thinking_delta"\) \{[^{}]*if \(delta\.length > 0\) this\.messagePerf\.noteDelta\(agentId\);/);
 });
 
 test("message_end/done/error settles perf and pushes a runtime-state patch", () => {

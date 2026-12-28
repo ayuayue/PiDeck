@@ -144,6 +144,18 @@ export class SedimentJournal {
 		item.phase = "confirmed";
 		this.flush(REMOTE);
 	}
+	/** 退役后旧主机 ID 不再复用，保留回执会在下次恢复时重新登记。 */
+	forgetHost(hostId: string) {
+		const removed = [...this.records].filter(([, item]) => item.phase !== "local" && item.managed.hostId === hostId);
+		if (!removed.length) return;
+		for (const [id] of removed) this.records.delete(id);
+		try {
+			this.flush(REMOTE);
+		} catch (error) {
+			for (const [id, item] of removed) this.records.set(id, item);
+			throw error;
+		}
+	}
 	finish(id: string) {
 		const item = this.records.get(id);
 		if (!item) return;

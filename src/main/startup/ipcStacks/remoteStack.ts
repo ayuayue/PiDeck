@@ -50,6 +50,7 @@ import { createWslHostReferenceRegistry } from "../../wsl/WslHostReferences";
  */
 export interface RemoteStackContext {
 	readonly agentManager: AgentManager;
+	readonly forgetHostSkills: (hostId: string) => Promise<void> | undefined;
 	readonly getMainWindow: () => import("electron").BrowserWindow | null;
 	readonly getPiResourcePool: () => PiResourceManagerPool | undefined;
 	readonly getRemoteCommandTransport: () => RemoteSessionCommandTransportPort | undefined;
@@ -170,14 +171,16 @@ export function registerRemoteStack(ctx: RemoteStackContext): RemoteStackHandles
 	// 那里的 `resolveTrust` 闭包在**真正 spawn 时**才求值，不会拿到一个当时还不存在的对象。
 	remoteProjectTrustService = remoteProjectTrust;
 	ctx.setRemoteProjectTrustService(remoteProjectTrust);
+	// 列表重试和移除共用一次退役清理，不访问远端文件。
+	const onHostRetired = async (hostId: string) => {
+		await Promise.all([remoteProjectTrust.forgetHost(hostId), ctx.forgetHostSkills(hostId)]);
+	};
 	const remoteHostIpc = registerRemoteHostIpc({
 		enabled: remoteFeatureEnabled,
 		userDataDir: app.getPath("userData"),
-		// 主机退役时同时清掉它的 trust 决策（与 pin 清理同一位置、同一重试语义）。
-		list: () => openRemoteHostCatalogView(app.getPath("userData"), { onHostRetired: (hostId) => remoteProjectTrustService?.forgetHost(hostId) ?? Promise.resolve() }),
+		list: () => openRemoteHostCatalogView(app.getPath("userData"), { onHostRetired }),
 		service: remoteHostServiceIfEnabled,
-		// 移除连接与列表共用同一组退役清理：pin 删除后 trust 决策也要跟着清。
-		onHostRetired: (hostId) => remoteProjectTrustService?.forgetHost(hostId) ?? Promise.resolve(),
+		onHostRetired,
 		// The add-host flow holds a pin store across two IPC calls (offer, then the user's answer), so its
 		// lifetime is the process, not a call. Registering disposal here keeps the broker's timers from
 		// outliving the app.

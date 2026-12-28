@@ -39,6 +39,17 @@ export class SedimentPersistence {
 	whenRecovered() {
 		return this.queue;
 	}
+	forgetHost(hostId: string) {
+		return this.enqueue(async () => {
+			if (!hostId) throw new Error("remote-unavailable");
+			this.journal.forgetHost(hostId);
+			const registry = this.store.readRegistry();
+			const kept = registry.filter((entry) => entry.hostId !== hostId);
+			if (kept.length === registry.length) return;
+			this.store.writeRegistry(kept);
+			this.deps.emitChanged({ reason: "status-changed" });
+		});
+	}
 	isSaving(id: string) {
 		return this.saving.has(id) || !!this.journal.pending(id);
 	}

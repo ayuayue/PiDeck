@@ -519,8 +519,8 @@ test("sidebar splits Chats/Projects by navTab without duplicating list logic", (
 	// 两份节点用同一份数据按栏目裁剪：聊天只取 Chat 项目，项目只取工作区项目。
 	assert.match(projectTree, /buildSessionGroupNodes\(sessionGroups, sessionRecords, projectsById, "chat"\)/);
 	assert.match(projectTree, /buildSessionGroupNodes\(sessionGroups, sessionRecords, projectsById, "project"\)/);
-	assert.match(projectTree, /<SessionGroupsSection nodes=\{chatSessionGroupNodes\}/);
-	assert.match(projectTree, /<SessionGroupsSection nodes=\{projectSessionGroupNodes\}/);
+	assert.match(projectTree, /<SessionGroupsSection\s+nodes=\{chatSessionGroupNodes\}[^>]*\bscope="chat"/);
+	assert.match(projectTree, /<SessionGroupsSection\s+nodes=\{projectSessionGroupNodes\}[^>]*\bscope="project"/);
 	assert.match(projectTree, /const chatSection = chatProjects\.map/);
 	assert.match(projectTree, /const projectsSection = \(/);
 	// 两区都不复制列表逻辑：会话树/项目行只出现一份

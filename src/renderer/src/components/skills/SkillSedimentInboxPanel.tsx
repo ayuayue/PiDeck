@@ -122,7 +122,7 @@ export function SkillSedimentInboxPanel() {
 					</Button>
 					{status.running ? (
 						<span className="inline-flex items-center gap-1 text-micro text-muted-foreground">
-							<Loader2 className="size-3 animate-spin" aria-hidden="true" />
+							<Loader2 className="size-3 animate-pideck-spin" aria-hidden="true" />
 							{t("skillSediment.status.running")}
 						</span>
 					) : null}

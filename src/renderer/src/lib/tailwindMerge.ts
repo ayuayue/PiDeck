@@ -5,7 +5,7 @@ import { extendTailwindMerge } from "tailwind-merge";
  * 顺序与 tailwind.css 一致；新增 token 必须同步此表，否则 cn() 会把它当颜色类吞掉
  * （守卫：tests/uiFontSizeConsistency.test.mjs 逐项比对 CSS 声明）。
  */
-export const PROJECT_TEXT_SIZE_TOKENS = ["micro", "tab", "caption", "control", "widget", "widget-item", "widget-detail", "body", "chat", "chat-row", "chat-detail", "input", "title", "brand", "heading"] as const;
+export const PROJECT_TEXT_SIZE_TOKENS = ["micro", "tab", "caption", "control", "widget", "widget-item", "widget-detail", "body", "chat", "chat-row", "chat-detail", "composer", "title", "brand", "heading"] as const;
 
 /**
  * 供 cn() 使用的 tailwind-merge 实例：把项目字号挂进 text 主题刻度。

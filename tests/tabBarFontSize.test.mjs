@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 // 会话 Tab 栏字号可配置契约：shared 类型 → SettingsStore 默认+归一化 →
@@ -108,11 +109,30 @@ test("SettingsModal：展开态判定把 tabBarFontSize 计入（任一覆盖非
 });
 
 test("SettingsModal：字号档位纳入弹窗实时预览与放弃回滚（v0.7.8「改了没变化」反馈的修复）", () => {
-	// 预览：字号草稿变化立即写 html dataset（与 useAppAppearance 共用 applyFontSizeAttributes，回落链不漂移）
-	assert.match(modal, /applyFontSizeAttributes\(document\.documentElement,\s*draftSettings\)/);
-	// 回滚：放弃更改时同样用快照恢复字号 dataset，不能只回滚主题色；Phase 1 重构后
-	// 回滚收敛进 restoreAppearanceFromSnapshot（root 是 document.documentElement 的局部别名）
-	assert.match(modal, /applyFontSizeAttributes\(\s*root,\s*baseSnapshotRef\.current\s*\)/);
+	const host = quickMessageHookHost();
+	const root = { dataset: {} };
+	const { applyFontSizeAttributes } = loadTsCommonJs("src/renderer/src/hooks/appearance/useAppAppearance.ts");
+	const { useSettingsAppearancePreview } = loadTsCommonJs("src/renderer/src/components/app/settings/useSettingsAppearancePreview.ts", {
+		globals: { document: { documentElement: root }, window: {} },
+		stubs: {
+			react: host.react,
+			"../../../themeAppearance": { applyAppearanceAttributes() {} },
+			"../../../hooks/appearance/useAppAppearance": { applyFontSizeAttributes, applyCustomThemeTokens() {}, applyWallpaperTokens() {} },
+		},
+	});
+	const baseSnapshotRef = { current: { fontSize: "medium", uiFontSize: "compact", tabBarFontSize: null } };
+	const render = (tabBarFontSize) => host.render(() => useSettingsAppearancePreview({ active: true, draftSettings: { ...baseSnapshotRef.current, tabBarFontSize }, baseSnapshotRef }));
+	render("large");
+	assert.equal(root.dataset.tabFontSize, "large");
+	const preview = render("xlarge");
+	assert.equal(root.dataset.tabFontSize, "xlarge");
+	preview.restoreAppearanceFromSnapshot();
+	assert.equal(root.dataset.tabFontSize, "compact");
+	host.unmount();
+	assert.match(modal, /const\s*\{\s*restoreAppearanceFromSnapshot\s*\}\s*=\s*useSettingsAppearancePreview\(\{[^}]*\bdraftSettings\s*,[^}]*\bbaseSnapshotRef\s*,/);
+	for (const action of ["cancelAll", "discardPendingChanges"]) {
+		assert.match(modal, new RegExp(`const ${action}\\s*=\\s*\\(\\)\\s*=>\\s*\\{[^}]*restoreAppearanceFromSnapshot\\(\\)`));
+	}
 });
 
 test("未保存变更摘要登记 tabBarFontSize", () => {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Folder, Loader2, X } from "lucide-react";
 import type { Project, SessionGroup, SessionGroupScope, SessionRecord } from "../../../../shared/types";
 import { t } from "../../i18n";
@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import { showNotice } from "../../utils/notice";
 import { Button } from "../ui-shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui-shadcn/dialog";
+import { VirtualStack } from "../ui-shadcn/virtual-stack";
 import { addSessionToGroup } from "./sessionGroupClient";
 import { projectsInSessionGroupScope } from "./sessionGroupsModel";
 
@@ -14,6 +15,7 @@ import { projectsInSessionGroupScope } from "./sessionGroupsModel";
  * 再走侧栏同一条新建草稿链路（createDraft），成功后把新会话引用加入该分组。
  */
 export function SessionGroupNewSessionDialog(props: { group: SessionGroup; scope: SessionGroupScope; projectsById: Readonly<Record<string, Project>>; activeProjectId?: string; createDraft: (projectId: string) => Promise<SessionRecord | undefined>; onClose: () => void }) {
+	const projectScrollRef = useRef<HTMLDivElement>(null);
 	const [creatingProjectId, setCreatingProjectId] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const projects = useMemo(() => {
@@ -63,37 +65,43 @@ export function SessionGroupNewSessionDialog(props: { group: SessionGroup; scope
 					</Button>
 				</DialogHeader>
 
-				<div className="min-h-0 flex-1 overflow-y-auto border-y border-border-subtle bg-bg-muted p-3 [scrollbar-gutter:stable]">
+				<div ref={projectScrollRef} className="min-h-0 flex-1 overflow-y-auto border-y border-border-subtle bg-bg-muted p-3 [scrollbar-gutter:stable]">
 					{projects.length === 0 ? (
 						<p className="px-2 py-10 text-center text-body text-muted-foreground">{t("sidebar.sessionGroupNewSessionNoProjects")}</p>
 					) : (
 						<div className="flex flex-col gap-1.5">
-							{projects.map((project) => {
-								const path = "locator" in project ? project.locator.remotePath : project.path;
-								const isActive = project.id === props.activeProjectId;
-								const isCreating = creatingProjectId === project.id;
-								return (
-									<button
-										key={project.id}
-										type="button"
-										disabled={busy}
-										className={cn("flex w-full items-center gap-2.5 rounded-md border border-border-subtle bg-bg-panel px-3 py-2 text-left transition-colors duration-fast hover:border-border-strong hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60", isCreating && "border-primary/50 bg-bg-active")}
-										onClick={() => void createInProject(project)}
-									>
-										<Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-										<span className="min-w-0 flex-1">
-											<span className="flex items-center gap-1.5">
-												<span className="truncate text-control font-medium text-text-primary">{project.name}</span>
-												{isActive ? <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-micro text-primary">{t("sidebar.sessionGroupNewSessionCurrent")}</span> : null}
+							<VirtualStack
+								scrollRef={projectScrollRef}
+								items={projects}
+								getKey={(project) => project.id}
+								estimateHeight={60}
+								rowClassName="pb-1.5"
+								renderItem={(project) => {
+									const path = "locator" in project ? project.locator.remotePath : project.path;
+									const isActive = project.id === props.activeProjectId;
+									const isCreating = creatingProjectId === project.id;
+									return (
+										<button
+											type="button"
+											disabled={busy}
+											className={cn("flex w-full items-center gap-2.5 rounded-md border border-border-subtle bg-bg-panel px-3 py-2 text-left transition-colors duration-fast hover:border-border-strong hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60", isCreating && "border-primary/50 bg-bg-active")}
+											onClick={() => void createInProject(project)}
+										>
+											<Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+											<span className="min-w-0 flex-1">
+												<span className="flex items-center gap-1.5">
+													<span className="truncate text-control font-medium text-text-primary">{project.name}</span>
+													{isActive ? <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-micro text-primary">{t("sidebar.sessionGroupNewSessionCurrent")}</span> : null}
+												</span>
+												<span className="block truncate font-mono text-micro text-muted-foreground" title={path}>
+													{path}
+												</span>
 											</span>
-											<span className="block truncate font-mono text-micro text-muted-foreground" title={path}>
-												{path}
-											</span>
-										</span>
-										{isCreating ? <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" /> : null}
-									</button>
-								);
-							})}
+											{isCreating ? <Loader2 className="size-4 shrink-0 animate-pideck-spin text-muted-foreground" aria-hidden="true" /> : null}
+										</button>
+									);
+								}}
+							/>
 						</div>
 					)}
 				</div>

@@ -45,10 +45,11 @@ test("git panel: status -> diff -> stage -> commit", async ({ window }) => {
 	await projectRow.getByTitle("普通会话").first().click();
 	await expect(window.locator(".composer .rich-input")).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
 
-	// 先展开抽屉（rail 只在抽屉打开期间渲染），再切到 Git tab
+	// 从启动台打开 Git，确认新标签已激活。
 	await window.locator(".header-drawer-toggle").first().click();
 	await expect(window.locator(".detail-drawer")).toHaveAttribute("data-open", "true", { timeout: 5000 });
-	await window.locator('[data-testid="drawer-rail-git"]').click();
+	await window.getByTestId("drawer-launcher-git").click();
+	await expect(window.getByTestId("drawer-rail-git")).toHaveAttribute("aria-selected", "true");
 	// GitPanel 新组件（带 aria-label）与旧 GitDrawerHost 都带 .git-panel class，
 	// 用 aria-label 精确定位新面板（旧壳无 aria-label），不用 bg 类区分新旧。
 	const panel = window.locator(".git-panel[aria-label]");

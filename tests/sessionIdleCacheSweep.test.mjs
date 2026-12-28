@@ -66,7 +66,7 @@ function createHarness() {
 	const timers = createFakeWindow();
 	const host = quickMessageHookHost();
 	const load = createTsSandbox({
-		stubs: { react: host.react },
+		stubs: { react: host.react, "../desktopApi": { desktopApi: { sessions: {} } } },
 		globals: { Date: clock.Date, window: timers.window },
 	});
 	const atoms = load("src/renderer/src/atoms/index.ts");

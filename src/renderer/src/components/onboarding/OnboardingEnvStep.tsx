@@ -10,6 +10,7 @@ import { computeOnboardingInstallProgress } from "../../utils/onboardingLogic";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
 import type { NoticeKind } from "../../utils/notice";
 import { Button } from "../ui-shadcn/button";
+import { OnboardingScrollArea } from "./OnboardingScrollArea";
 
 export interface OnboardingEnvStepProps {
 	settings: AppSettings;
@@ -149,7 +150,7 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 	const phaseLabel = progress.phase === 1 ? t("onboarding.env.phase.runtime") : progress.phase === 2 ? t("onboarding.env.phase.engine") : progress.phase === 3 ? t("onboarding.env.phase.verify") : progress.phase === 4 ? t("onboarding.env.phase.done") : t("onboarding.env.phase.idle");
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+		<OnboardingScrollArea>
 			{/* 引擎选择 */}
 			<div className="grid grid-cols-2 gap-2">
 				<button
@@ -270,7 +271,7 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 										</span>
 									</div>
 									<div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border-default)]">
-										<div className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200" style={{ width: `${progress.percent}%` }} />
+										<div className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-base" style={{ width: `${progress.percent}%` }} />
 									</div>
 									<span className="text-micro text-[var(--color-text-tertiary)]">{t("onboarding.env.installFootnote")}</span>
 								</div>
@@ -321,7 +322,7 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 										<span className="font-mono text-micro text-[var(--color-text-secondary)]">{dshProgress.percent}%</span>
 									</div>
 									<div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border-default)]">
-										<div className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200" style={{ width: `${dshProgress.percent}%` }} />
+										<div className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-base" style={{ width: `${dshProgress.percent}%` }} />
 									</div>
 								</div>
 							)}
@@ -358,6 +359,6 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 					</div>
 				)}
 			</div>
-		</div>
+		</OnboardingScrollArea>
 	);
 }

@@ -162,7 +162,7 @@ export function OnboardingShowcaseReel({ chapter, reduceMotion, onChapterChange 
 						</button>
 					))}
 				</div>
-				<span ref={timecodeRef} className="w-[86px] shrink-0 text-right font-mono text-[11px] text-[var(--color-text-tertiary)]">
+				<span ref={timecodeRef} className="shrink-0 text-right font-mono text-micro whitespace-nowrap text-[var(--color-text-tertiary)]">
 					00:00 / 00:22
 				</span>
 			</div>

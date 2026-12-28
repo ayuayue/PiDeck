@@ -12,6 +12,27 @@ const { readPiSessionTranscript, readDshSessionTranscript } = load("sessionTrans
 const { buildSedimentDraft } = load("sedimentPrompts");
 
 import { fixture, msg, tools, normal, spec } from "./helpers/skillSedimentFixture.mjs";
+test("retiring an SSH host clears only its local registrations and pending receipts", async (t) => {
+	const f = fixture(t);
+	const changes = [];
+	const entry = (id, hostId, targetKind = "global-pi") => ({ id, hostId, name: "check", targetKind, scope: targetKind.startsWith("project-") ? "project" : "global", path: hostId ? remoteSkillCanonicalPath(hostId, targetKind, "check") : join(f.home, "SKILL.md"), contentHash: computeSha256("body"), updatedAt: 1 });
+	const retired = entry("one", "old");
+	const other = entry("two", "other");
+	const kept = [other, entry("local")];
+	const receipt = (managed) => ({ phase: "sending", proposal: { id: managed.id }, managed });
+	mkdirSync(f.root, { recursive: true });
+	const registry = join(f.root, "registry.json");
+	const journal = join(f.root, "remote-registration.json");
+	writeFileSync(registry, JSON.stringify({ version: 1, entries: [retired, ...kept, entry("project", "old", "project-pi")] }));
+	writeFileSync(journal, JSON.stringify({ version: 2, records: [receipt(retired), receipt(other)] }));
+	const svc = new SkillSedimentService({ ...f.deps, emitChanged: (event) => changes.push(event.reason) });
+	await svc.forgetHost("old");
+	await svc.forgetHost("old");
+	assert.deepEqual(JSON.parse(readFileSync(registry, "utf8")).entries, JSON.parse(JSON.stringify(kept)));
+	assert.deepEqual(JSON.parse(readFileSync(journal, "utf8")).records, [receipt(other)]);
+	assert.deepEqual(changes, ["status-changed"]);
+});
+
 test("Edited, removed and inactive branch text stay out of both model requests", async (t) => {
 	const f = fixture(t);
 	const rows = [

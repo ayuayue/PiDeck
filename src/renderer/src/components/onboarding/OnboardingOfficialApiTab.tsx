@@ -5,6 +5,7 @@ import { t } from "../../i18n";
 import { coerceAuthFile, mergeAuthKeyEntry, ONBOARDING_OFFICIAL_PRESETS, type OnboardingOfficialPreset } from "../../utils/onboardingLogic";
 import { Button } from "../ui-shadcn/button";
 import { Input } from "../ui-shadcn/input";
+import { OnboardingScrollArea } from "./OnboardingScrollArea";
 import type { OnboardingProviderTabProps } from "./OnboardingTokenDanceTab";
 
 /** 引导供应商 Tab 2：官方直连 API（DeepSeek / OpenAI / Anthropic / Gemini / OpenRouter 等）写入 auth.json。 */
@@ -50,7 +51,7 @@ export function OnboardingOfficialApiTab({ onConfigured, showToast }: Onboarding
 	}, [apiKey, onConfigured, preset, showToast]);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+		<OnboardingScrollArea>
 			<div className="flex flex-col gap-1">
 				<span className="text-body font-semibold text-[var(--color-text-primary)]">{t("onboarding.provider.official.title")}</span>
 				<span className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.provider.official.desc")}</span>
@@ -102,6 +103,6 @@ export function OnboardingOfficialApiTab({ onConfigured, showToast }: Onboarding
 				</div>
 			)}
 			{error && <div className="rounded-[8px] border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-2.5 py-1.5 text-caption break-words text-[var(--color-danger)]">{error}</div>}
-		</div>
+		</OnboardingScrollArea>
 	);
 }

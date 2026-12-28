@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import type { FetchedModel } from "../../../../shared/types";
 import { desktopApi as api } from "../../desktopApi";
@@ -6,6 +6,8 @@ import { t, type TranslationKey } from "../../i18n";
 import { deriveRelayProviderName, listModelProviderNames, mergeModelProviderIntoRaw, pickRecommendedFetchedModels } from "../../utils/onboardingLogic";
 import { Button } from "../ui-shadcn/button";
 import { Input } from "../ui-shadcn/input";
+import { VirtualStack } from "../ui-shadcn/virtual-stack";
+import { OnboardingScrollArea } from "./OnboardingScrollArea";
 import type { OnboardingProviderTabProps } from "./OnboardingTokenDanceTab";
 
 const PROTOCOLS = [
@@ -22,6 +24,14 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 	const [protocol, setProtocol] = useState<string>("openai-completions");
 	const [existingNames, setExistingNames] = useState<string[]>([]);
 	const [models, setModels] = useState<FetchedModel[]>([]);
+	const modelScrollRef = useRef<HTMLDivElement>(null);
+	// 同一组内按模型名宽度自动换行，虚拟栈测量整组高度，选中标记改变换行时也能重新定位。
+	const modelGroups = useMemo(() => {
+		const groups: FetchedModel[][] = [];
+		const groupSize = 8;
+		for (let i = 0; i < models.length; i += groupSize) groups.push(models.slice(i, i + groupSize));
+		return groups;
+	}, [models]);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 	const [manualModel, setManualModel] = useState("");
 	const [fetching, setFetching] = useState(false);
@@ -145,7 +155,7 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 	);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+		<OnboardingScrollArea>
 			<div className="flex flex-col gap-1">
 				<span className="text-body font-semibold text-[var(--color-text-primary)]">{t("onboarding.provider.relay.title")}</span>
 				<span className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.provider.relay.desc")}</span>
@@ -195,25 +205,36 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 				{models.length === 0 ? (
 					<span className="rounded-[8px] border border-dashed border-[var(--color-border-default)] px-2.5 py-3 text-center text-caption text-[var(--color-text-tertiary)]">{t("onboarding.provider.relay.modelsEmpty")}</span>
 				) : (
-					<div className="flex max-h-[132px] flex-wrap gap-1 overflow-y-auto">
-						{models.map((model) => {
-							const active = selectedIds.has(model.id);
-							return (
-								<button
-									key={model.id}
-									type="button"
-									onClick={() => toggleModel(model.id)}
-									className={
-										active
-											? "inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-accent)] bg-[var(--color-accent)]/10 px-2 py-1 font-mono text-micro text-[var(--color-text-primary)]"
-											: "inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border-subtle)] px-2 py-1 font-mono text-micro text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
-									}
-								>
-									{active && <Check className="size-3" aria-hidden="true" />}
-									{model.id}
-								</button>
-							);
-						})}
+					<div ref={modelScrollRef} className="flex max-h-[132px] flex-wrap gap-1 overflow-y-auto">
+						<VirtualStack
+							scrollRef={modelScrollRef}
+							items={modelGroups}
+							getKey={(group) => group[0].id}
+							minRows={2}
+							estimateHeight={96}
+							rowClassName="flex flex-wrap gap-1 pb-1"
+							renderItem={(group) =>
+								group.map((model) => {
+									const active = selectedIds.has(model.id);
+									return (
+										<button
+											key={model.id}
+											type="button"
+											aria-pressed={active}
+											onClick={() => toggleModel(model.id)}
+											className={
+												active
+													? "inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-accent)] bg-[var(--color-accent)]/10 px-2 py-1 font-mono text-micro text-[var(--color-text-primary)]"
+													: "inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border-subtle)] px-2 py-1 font-mono text-micro text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
+											}
+										>
+											{active && <Check className="size-3" aria-hidden="true" />}
+											<span className="break-all">{model.id}</span>
+										</button>
+									);
+								})
+							}
+						/>
 					</div>
 				)}
 			</div>
@@ -239,6 +260,6 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 				)}
 				<span className="text-micro text-[var(--color-text-tertiary)]">{testing ? t("onboarding.provider.relay.testingHint") : t("onboarding.provider.relay.footnote")}</span>
 			</div>
-		</div>
+		</OnboardingScrollArea>
 	);
 }

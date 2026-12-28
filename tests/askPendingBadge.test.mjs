@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isPendingAskRequest, countPendingAsksForSessions, findFirstPendingAskSessionId, hasPendingAskForSession } from "../src/renderer/src/utils/askUi.ts";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+
+const { isPendingAskRequest, countPendingAsksForSessions, findFirstPendingAskSessionId, hasPendingAskForSession } = loadTsCommonJs("src/renderer/src/utils/askUi.ts");
 
 test("isPendingAskRequest correctly identifies pending asks vs non-ask / completed requests", () => {
 	// pending select

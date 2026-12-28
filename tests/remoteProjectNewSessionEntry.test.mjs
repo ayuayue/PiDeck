@@ -30,5 +30,6 @@ test("empty state passes the app-level createDraft to remote projects only", () 
 
 test("App wires the same createSessionDraftWithTab used by the sidebar +", () => {
 	assert.match(app, /onCreateSession=\{createSessionDraftWithTab\}/);
-	assert.match(app, /createDraft: async \(projectId\) => \{\s*await createSessionDraftWithTab\(projectId\);/);
+	assert.match(app, /useAppSidebarActions\(\{[^}]*\bcreateSessionDraftWithTab\s*,/);
+	assert.match(app, /createDraft:\s*\(projectId\)\s*=>\s*createSessionDraftWithTab\(projectId\)\s*,/);
 });

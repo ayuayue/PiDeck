@@ -285,7 +285,7 @@ test("omp 的 title 头行挪到 session 之后，普通 session 文件不动", 
 test("PiProcess 在 spawn 前调用修复回调，失败不阻塞启动", () => {
 	const source = readFileSync("src/main/pi/PiProcess.ts", "utf8");
 	assert.match(source, /repairSessionFileBeforeStart\?: \(sessionPath: string\) => Promise<boolean>/);
-	assert.match(source, /if \(sessionPath && !noSession && this\.options\.repairSessionFileBeforeStart\)/);
+	assert.match(source, /if \(sessionPath && !noSession && sessionArgFlag !== "--fork" && this\.options\.repairSessionFileBeforeStart\)/);
 	assert.match(source, /await this\.options\.repairSessionFileBeforeStart\(sessionPath\)/);
 	assert.match(source, /Repaired legacy sessionName header before spawn/);
 });

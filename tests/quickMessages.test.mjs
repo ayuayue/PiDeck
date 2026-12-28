@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { createSendHarness, SESSION_ID } from "./helpers/sessionSendHarness.mjs";
 import { QUICK_MESSAGE_PAGE_SIZE, filterQuickMessages, paginateQuickMessages } from "../src/renderer/src/components/session/quickMessagePickerModel.ts";
 
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
@@ -329,16 +330,36 @@ test("ComposerArea：把 controller 的 pickers/delivery 接进快捷消息入�
 	assert.match(source, /sendDisabled=\{!composer\.delivery\.canSendQuickMessage\}/);
 });
 
-test("直发契约：overrideText 不消费草稿/附件，也不清空或回填草稿", () => {
-	const source = readSource("src/renderer/src/hooks/useSessionSend.ts");
-	assert.match(source, /sendSessionPrompt\(streamingBehavior\?: "steer" \| "followUp", overrideText\?: string\)/);
-	assert.match(source, /const keepDraft = overrideText !== undefined;/);
-	// 草稿快照与附件快照都必须走 keepDraft 分支
-	assert.match(source, /const rawDraft = overrideText \?\?/);
-	assert.match(source, /keepDraft \? \[\] :/);
-	// 清空/回填都要被 keepDraft 挡住
-	assert.match(source, /function clearComposerSnapshot\(targetSessionId: string, keepDraft: boolean\) \{\s*if \(keepDraft\) return;/);
-	assert.match(source, /function restoreRejectedPrompt\([\s\S]{0,120}?keepDraft: boolean[\s\S]{0,120}?\) \{\s*if \(keepDraft\) return;/);
+test("直发契约：overrideText 不消费草稿/附件，也不清空或回填草稿", async () => {
+	const draft = "#qabcdef 未写完";
+	const attachments = [{ type: "image", data: "draft", mimeType: "image/png" }];
+	const quotes = { qabcdef: { id: "qabcdef", text: "原文", messageId: "m1", createdAt: 1 } };
+	for (const accepted of [true, false]) {
+		const { store, atoms, send, submissions, errors, unknowns } = createSendHarness({
+			sessionId: SESSION_ID,
+			draft,
+			attachments,
+			quotes,
+			sendPrompt: async () => (accepted ? { accepted } : { accepted, delivery: "rejected", error: "rejected" }),
+		});
+		const assertDraftIntact = () => {
+			assert.equal(store.get(atoms.sessionDraftByIdAtom)[SESSION_ID], draft);
+			assert.equal(store.get(atoms.sessionAttachmentsByIdAtom)[SESSION_ID], attachments);
+			assert.equal(store.get(atoms.sessionQuotesByIdAtom)[SESSION_ID], quotes);
+		};
+		await send(undefined, "");
+		assert.equal(submissions.length, 0, "空快捷消息也不能退回发送当前草稿");
+		assertDraftIntact();
+		const pending = send(undefined, "继续");
+		assertDraftIntact();
+		await pending;
+		assert.equal(submissions.length, 1);
+		assert.equal(submissions[0].message, "继续");
+		assert.equal(submissions[0].images, undefined);
+		assert.deepEqual(errors, accepted ? [] : ["rejected"]);
+		assert.deepEqual(unknowns, []);
+		assertDraftIntact();
+	}
 });
 
 test("弹框：清单来自配置文件（useQuickMessages），不再订阅 settings 快照", () => {

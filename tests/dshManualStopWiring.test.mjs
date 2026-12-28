@@ -120,10 +120,12 @@ test("dshManualStopped: 停止后时间线给「启动 host」专态，不说成
 		// 每处读页都配一道闸：新加读页点忘了加闸会在这里红（本次漏的正是一处读页分支）。
 		// 只数调用形式（import 语句里没有 `(`），避免统计到声明与类型引用。
 		const reads = (source.match(/readRecordMessagePage\(/g) ?? []).length;
-		const gates = (source.match(/sessionHistoryUnavailableState\(/g) ?? []).length;
+		// 向前翻页会额外检查预取结果，不能把它计作写缓存前对 page 的检查。
+		const gates = (source.match(/sessionHistoryUnavailableState\(page\)/g) ?? []).length;
 		assert.ok(reads > 0, `${name} 没找到读页调用（统计口径要同步更新）`);
 		assert.equal(gates, reads, `${name} 读页点与闸门数量不一致（${gates}/${reads}）`);
 	}
+	assert.match(timelineController, /sessionHistoryUnavailableState\(result\)[^{}]+\{\s*cache\.delete\(nextCursor\);\s*return;/);
 	// 早退必须发生在写缓存之前（顺序反了等于没修）
 	assert.match(appShell, /sessionHistoryUnavailableState\(page\)[\s\S]{0,400}?setCacheMessages\(\{/);
 	assert.match(historyMutations, /sessionHistoryUnavailableState\(page\)[\s\S]{0,400}?cacheMessages\(\{/);

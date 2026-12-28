@@ -1,86 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import test from "node:test";
-import ts from "typescript";
-import vm from "node:vm";
 import { createStore } from "jotai/vanilla";
-import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
-import { loadSessionAtoms } from "./helpers/sessionAtomsSources.mjs";
-
-const nodeRequire = createRequire(import.meta.url);
-const appSource = rendererAppSource;
-
-function compileModule(filePath, imports = {}) {
-	const output = ts.transpileModule(readFileSync(filePath, "utf8"), {
-		compilerOptions: {
-			module: ts.ModuleKind.CommonJS,
-			target: ts.ScriptTarget.ES2022,
-			esModuleInterop: true,
-		},
-		fileName: filePath,
-	}).outputText;
-	const module = { exports: {} };
-	vm.runInNewContext(
-		output,
-		{
-			module,
-			exports: module.exports,
-			require: (specifier) => imports[specifier] ?? nodeRequire(specifier),
-			Date,
-			Set,
-		},
-		{ filename: filePath },
-	);
-	return module.exports;
-}
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { rendererAppSource as appSource } from "./helpers/rendererAppSources.mjs";
 
 function loadAtoms() {
-	// session-atoms ⇄ composer-atoms 是模块级循环：双方都只在惰性 action 体内用对方导出。
-	// 先给 session-atoms 一个可后填的桥对象，两模块都编译完后再回填真实导出。
-	const composerExports = {};
-	// 会话级 atomFamily 释放登记表（2027-02）：各 atoms 模块都 import 它，
-	// 这个手写映射必须显式提供，否则 require 会以 tests/ 为基准解析失败。
-	const familyRegistry = compileModule("src/renderer/src/atoms/session-family-registry.ts");
-	// 侧栏计时点：session-atoms 在回合边界推进它（见 utils/sessionActivityClock.ts）。
-	const sessionActivityClock = compileModule("src/renderer/src/utils/sessionActivityClock.ts");
-	const sessionActivityAtoms = compileModule("src/renderer/src/atoms/sessionActivityAtoms.ts", {
-		"../utils/sessionActivityClock": sessionActivityClock,
-	});
-	// 域模块（session-atoms 拆出的 session-*.ts）由 helper 惰性编译并回填循环依赖，
-	// 其余 specifier 仍走下面的手写桩。
-	const sessions = loadSessionAtoms({
-		compileModule,
-		imports: {
-			"./recent-session-atoms": compileModule("src/renderer/src/atoms/recent-session-atoms.ts"),
-			"./composer-atoms": composerExports,
-			"../utils/agentRuntimeState": compileModule("src/renderer/src/utils/agentRuntimeState.ts"),
-			"../utils/sessionRecordIdentity": compileModule("src/renderer/src/utils/sessionRecordIdentity.ts"),
-			"../utils/liveTextHandoff": compileModule("src/renderer/src/utils/liveTextHandoff.ts"),
-			"./outlineRevision": compileModule("src/renderer/src/atoms/outlineRevision.ts"),
-			"./outlineProjectionCache": compileModule("src/renderer/src/atoms/outlineProjectionCache.ts"),
-			"./sessionActivityAtoms": sessionActivityAtoms,
-			"../utils/sessionActivityClock": sessionActivityClock,
-			// 分段计时探针（perfSpan）：默认关闭时是空函数，stub 掉即可（同 sessionAtoms.test.mjs）。
-			"../utils/perfProbe": { perfSpan: () => () => undefined },
-			"./session-family-registry": familyRegistry,
-		},
-	});
-	const composer = compileModule("src/renderer/src/atoms/composer-atoms.ts", {
-		"./session-atoms": sessions,
-		"./session-family-registry": familyRegistry,
-		"../utils/composerDraftPersistence": compileModule("src/renderer/src/utils/composerDraftPersistence.ts"),
-	});
-	Object.assign(composerExports, composer);
-	const selectors = compileModule("src/renderer/src/atoms/session-selectors.ts", {
-		"./session-atoms": sessions,
-		// 展示名拼装与 fork 标记相关，测试不关心文案，直接透传即可。
-		"../utils/sessionDisplayName": { sessionDisplayName: (title) => title },
-		// 可显示判据与显示管线同源（纯函数，无依赖），按真实实现加载。
-		"../utils/sessionRecordDisplay": compileModule("src/renderer/src/utils/sessionRecordDisplay.ts"),
-		"./session-family-registry": familyRegistry,
-	});
-	return { ...sessions, ...selectors };
+	const load = createTsSandbox({ stubs: { "../utils/perfProbe": { perfSpan: () => () => undefined }, "../utils/sessionDisplayName": { sessionDisplayName: (title) => title } } });
+	return { ...load("src/renderer/src/atoms/session-atoms.ts"), ...load("src/renderer/src/atoms/session-selectors.ts") };
 }
 
 function session(id, projectId, updatedAt = 1) {

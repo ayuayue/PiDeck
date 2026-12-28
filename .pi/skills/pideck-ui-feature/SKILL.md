@@ -1,6 +1,6 @@
 ---
 name: pideck-ui-feature
-description: "新增、修改或检查 PiDeck 任何前端页面、组件或样式前加载，包括 Electron 工作台与独立窗口、Web、手机壳、文档站。按 DESIGN.md 选用设计 Token、栅格、留白和响应式策略；覆盖侧栏、多 Tab、弹窗、时间线、设置、主题、交互原型及 Playwright 实拍验收。Use for frontend design, implementation, responsive layout and visual QA."
+description: "新增、修改或检查 PiDeck 任何前端页面、组件或样式前加载，包括 Electron 工作台与独立窗口、Web、手机壳、文档站。按 DESIGN.md 选用设计 Token、栅格、留白和响应式策略；覆盖侧栏、多 Tab、弹窗、时间线、设置、主题、交互原型及 Playwright 实拍验收。Use when designing, implementing or visually testing PiDeck interfaces and responsive layouts."
 ---
 
 # PiDeck：前端与交互需求（原型 → 落地 → 视觉验收）
