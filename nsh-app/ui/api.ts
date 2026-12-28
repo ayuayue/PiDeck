@@ -469,10 +469,19 @@ export interface ChatRuntime {
   bufferSize?: number;
 }
 
+export interface IdleRuntimePolicy {
+  autoRelease: boolean;
+  keepCount: number;
+  timeoutMin: number;
+}
+
 export interface ChatRuntimesResponse {
   runtimes: ChatRuntime[];
   activeRuntimeId?: number | null;
   maxRuntimes?: number;
+  streamingCount?: number;
+  idleCount?: number;
+  idlePolicy?: IdleRuntimePolicy;
 }
 
 export interface ChatCloseTarget {
@@ -481,6 +490,9 @@ export interface ChatCloseTarget {
   sessionFile?: string;
   sessionId?: string;
   backend?: string;
+  onlyIfIdle?: boolean;
+  allIdle?: boolean;
+  keepActive?: boolean;
 }
 
 export interface AcpToolInfo {
@@ -543,6 +555,9 @@ export interface AppSettings {
   favoriteModels?: string[];
   defaultEditorId?: string;
   editorOpenMode?: EditorOpenMode;
+  idleRuntimeAutoRelease?: boolean;
+  idleRuntimeKeepCount?: number;
+  idleRuntimeTimeoutMin?: number;
   acpToolCount: number;
 }
 

@@ -31,6 +31,7 @@ import {
 import {
   coreApi,
   type AppInfo,
+  type ChatCloseTarget,
   type ChatCommandInfo,
   type ChatEvent,
   type ChatImage,
@@ -254,6 +255,7 @@ export interface Workbench {
   canRestartAgent: (session?: Session | null) => boolean;
   stopSession: (session: Session) => Promise<void>;
   closeAgent: (session: Session) => Promise<void>;
+  releaseIdleAgents: (keepActive?: boolean) => Promise<number>;
   restartAgent: (session?: Session | null) => Promise<boolean>;
   compactContext: (customInstructions?: string) => Promise<boolean>;
   addLocalProject: (path: string, name?: string) => Promise<boolean>;
@@ -4666,12 +4668,62 @@ export function createWorkbench(
     openSession(target);
   }
 
+  function collectIdleRuntimeTargets(tabIds: string[]): ChatCloseTarget[] {
+    const targets: ChatCloseTarget[] = [];
+    const seen = new Set<number>();
+    const pushRuntime = (runtimeId: number | null) => {
+      if (runtimeId === null || seen.has(runtimeId)) return;
+      seen.add(runtimeId);
+      targets.push({ runtimeId, onlyIfIdle: true });
+    };
+    for (const tabId of tabIds) {
+      if (draftTabProject(tabId)) {
+        if (
+          view() === "new" &&
+          activeTab() === tabId &&
+          !chat.streaming() &&
+          !chat.sending() &&
+          !chat.preparing()
+        ) {
+          pushRuntime(chat.runtimeId());
+        }
+        continue;
+      }
+      const rt = runtimeForSession(tabId);
+      if (rt) {
+        if (!rt.streaming) pushRuntime(rt.runtimeId);
+        continue;
+      }
+      if (
+        view() === "session" &&
+        selectedSessionId() === tabId &&
+        !chat.streaming() &&
+        !chat.sending() &&
+        !chat.preparing()
+      ) {
+        pushRuntime(chat.runtimeId());
+      }
+    }
+    return targets;
+  }
+
+  function releaseIdleTabRuntimes(targets: ChatCloseTarget[]) {
+    if (targets.length === 0) return;
+    void Promise.all(targets.map((target) => api.chatClose(target).catch(() => undefined)))
+      .then(() => refreshRuntimes());
+  }
+
   function closeSessionTab(sessionId: string) {
+    const targets = collectIdleRuntimeTargets([sessionId]);
     removeSessionTab(sessionId);
+    releaseIdleTabRuntimes(targets);
   }
 
   function closeOtherSessionTabs(sessionId: string) {
-    const next = closeOtherTabsState(sessionTabIds(), pinnedSessionTabIds(), sessionId);
+    const prevTabs = sessionTabIds();
+    const next = closeOtherTabsState(prevTabs, pinnedSessionTabIds(), sessionId);
+    const removedIds = prevTabs.filter((id) => !next.tabs.includes(id));
+    const targets = collectIdleRuntimeTargets(removedIds);
     sessionTabIds.set(next.tabs);
     pinnedSessionTabIds.set(next.pinned);
     if (next.tabs.includes(sessionId)) {
@@ -4681,18 +4733,27 @@ export function createWorkbench(
     } else if (view() !== "home") {
       goHome();
     }
+    releaseIdleTabRuntimes(targets);
   }
 
   function closeAllSessionTabs() {
+    const ids = [...sessionTabIds()];
+    const active = activeTab();
+    if (active && !ids.includes(active)) ids.push(active);
+    const targets = collectIdleRuntimeTargets(ids);
     sessionTabIds.set([]);
     pinnedSessionTabIds.set([]);
     if (view() !== "home") goHome();
+    releaseIdleTabRuntimes(targets);
   }
 
   function closeNewSessionTab() {
     if (view() !== "new") return;
     const id = activeTab();
-    if (id) removeSessionTab(id);
+    if (!id) return;
+    const targets = collectIdleRuntimeTargets([id]);
+    removeSessionTab(id);
+    releaseIdleTabRuntimes(targets);
   }
 
   function togglePinSessionTab(sessionId: string) {
@@ -5397,6 +5458,26 @@ export function createWorkbench(
   }
 
   async function stop() {
+  async function releaseIdleAgents(keepActive = false): Promise<number> {
+    try {
+      const res = await api.chatClose({ allIdle: true, keepActive });
+      const closed = Array.isArray(res.closed) ? res.closed : [];
+      if (chat.runtimeId() !== null && closed.includes(chat.runtimeId()!)) {
+        detachEngine();
+      }
+      await refreshRuntimes();
+      if (closed.length > 0) {
+        showToast(`已释放 ${closed.length} 个空闲后台进程`, "success");
+      } else {
+        showToast("当前没有可释放的空闲后台进程", "info");
+      }
+      return closed.length;
+    } catch (e) {
+      showToast(`释放空闲进程失败：${errorMessage(e)}`, "danger");
+      return 0;
+    }
+  }
+
     if (chat.preparing() && chat.sending() && cancelPreparingSend) {
       cancelPreparingSend();
       return;
@@ -5871,6 +5952,7 @@ export function createWorkbench(
     canRestartAgent,
     stopSession,
     closeAgent,
+    releaseIdleAgents,
     restartAgent,
     compactContext,
     addLocalProject,

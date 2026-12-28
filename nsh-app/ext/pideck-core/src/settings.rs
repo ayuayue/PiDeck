@@ -79,6 +79,15 @@ pub struct SettingsFile {
     /// 打开文件/项目行为：`default`（直接用默认编辑器打开）| `ask`（每次打开时选择编辑器）。
     #[serde(default = "default_editor_open_mode")]
     pub editor_open_mode: String,
+    /// 自动回收闲置的后台 pi 运行时以节省内存。
+    #[serde(default = "default_true")]
+    pub idle_runtime_auto_release: bool,
+    /// 后台最多保留的闲置 pi 运行时数量（不含当前激活会话和正在生成的会话）。
+    #[serde(default = "default_idle_runtime_keep_count")]
+    pub idle_runtime_keep_count: u32,
+    /// 后台闲置 pi 运行时自动释放的超时时间（分钟）。
+    #[serde(default = "default_idle_runtime_timeout_min")]
+    pub idle_runtime_timeout_min: u32,
 }
 
 fn default_version() -> u32 {
@@ -95,6 +104,20 @@ fn default_theme() -> String {
 }
 fn default_editor_open_mode() -> String {
     "default".to_owned()
+}
+fn default_idle_runtime_keep_count() -> u32 {
+    1
+}
+fn default_idle_runtime_timeout_min() -> u32 {
+    10
+}
+
+pub fn normalize_idle_runtime_keep_count(raw: u32) -> u32 {
+    raw.min(8)
+}
+
+pub fn normalize_idle_runtime_timeout_min(raw: u32) -> u32 {
+    raw.clamp(1, 240)
 }
 
 pub fn normalize_editor_open_mode(raw: &str) -> &'static str {
@@ -143,6 +166,9 @@ impl Default for SettingsFile {
             favorite_models: Vec::new(),
             default_editor_id: String::new(),
             editor_open_mode: default_editor_open_mode(),
+            idle_runtime_auto_release: true,
+            idle_runtime_keep_count: default_idle_runtime_keep_count(),
+            idle_runtime_timeout_min: default_idle_runtime_timeout_min(),
         }
     }
 }
@@ -165,6 +191,8 @@ pub fn load(state_dir: &Path) -> SettingsFile {
             settings.favorite_models = normalize_favorite_models(settings.favorite_models);
             settings.default_editor_id = settings.default_editor_id.trim().to_owned();
             settings.editor_open_mode = normalize_editor_open_mode(&settings.editor_open_mode).to_owned();
+            settings.idle_runtime_keep_count = normalize_idle_runtime_keep_count(settings.idle_runtime_keep_count);
+            settings.idle_runtime_timeout_min = normalize_idle_runtime_timeout_min(settings.idle_runtime_timeout_min);
             settings
         })
         .unwrap_or_default()
@@ -566,6 +594,15 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
         }
         settings.editor_open_mode = trimmed.to_owned();
     }
+    if let Some(auto_release) = payload.get("idleRuntimeAutoRelease").and_then(Value::as_bool) {
+        settings.idle_runtime_auto_release = auto_release;
+    }
+    if let Some(keep_count) = payload.get("idleRuntimeKeepCount").and_then(Value::as_u64) {
+        settings.idle_runtime_keep_count = normalize_idle_runtime_keep_count(keep_count.min(u32::MAX as u64) as u32);
+    }
+    if let Some(timeout_min) = payload.get("idleRuntimeTimeoutMin").and_then(Value::as_u64) {
+        settings.idle_runtime_timeout_min = normalize_idle_runtime_timeout_min(timeout_min.min(u32::MAX as u64) as u32);
+    }
     save(state_dir, &settings)?;
     Ok(json!({ "ok": true, "settings": settings }))
 }
@@ -635,6 +672,9 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "favoriteModels": settings.favorite_models,
             "defaultEditorId": settings.default_editor_id,
             "editorOpenMode": settings.editor_open_mode,
+            "idleRuntimeAutoRelease": settings.idle_runtime_auto_release,
+            "idleRuntimeKeepCount": settings.idle_runtime_keep_count,
+            "idleRuntimeTimeoutMin": settings.idle_runtime_timeout_min,
             "acpToolCount": settings.acp_tools.len(),
         },
         "paths": {
@@ -754,6 +794,39 @@ mod tests {
         let view = settings_payload(&dir, &dir);
         assert_eq!(view["settings"]["defaultEditorId"], json!("cursor"));
         assert_eq!(view["settings"]["editorOpenMode"], json!("ask"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn idle_runtime_preferences_default_clamp_and_persist() {
+        let dir = temp_state();
+        let initial = load(&dir);
+        assert!(initial.idle_runtime_auto_release);
+        assert_eq!(initial.idle_runtime_keep_count, 1);
+        assert_eq!(initial.idle_runtime_timeout_min, 10);
+
+        let updated = update_prefs(
+            &dir,
+            &json!({
+                "idleRuntimeAutoRelease": false,
+                "idleRuntimeKeepCount": 99,
+                "idleRuntimeTimeoutMin": 0
+            }),
+        )
+        .unwrap();
+        assert_eq!(updated["settings"]["idleRuntimeAutoRelease"], json!(false));
+        assert_eq!(updated["settings"]["idleRuntimeKeepCount"], json!(8));
+        assert_eq!(updated["settings"]["idleRuntimeTimeoutMin"], json!(1));
+
+        let reloaded = load(&dir);
+        assert!(!reloaded.idle_runtime_auto_release);
+        assert_eq!(reloaded.idle_runtime_keep_count, 8);
+        assert_eq!(reloaded.idle_runtime_timeout_min, 1);
+
+        let view = settings_payload(&dir, &dir);
+        assert_eq!(view["settings"]["idleRuntimeAutoRelease"], json!(false));
+        assert_eq!(view["settings"]["idleRuntimeKeepCount"], json!(8));
+        assert_eq!(view["settings"]["idleRuntimeTimeoutMin"], json!(1));
         let _ = fs::remove_dir_all(&dir);
     }
 }

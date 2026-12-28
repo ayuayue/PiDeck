@@ -466,6 +466,9 @@ const fixturePrefs: AppSettings = {
   favoriteModels: [],
   defaultEditorId: "",
   editorOpenMode: "default",
+  idleRuntimeAutoRelease: true,
+  idleRuntimeKeepCount: 1,
+  idleRuntimeTimeoutMin: 10,
   acpToolCount: 0,
 };
 const fixtureEditors: DetectedEditor[] = [
@@ -954,6 +957,15 @@ const api: PideckApi = {
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
     if (typeof patch.editorOpenMode === "string") {
       fixturePrefs.editorOpenMode = patch.editorOpenMode === "ask" ? "ask" : "default";
+    }
+    if (typeof patch.idleRuntimeAutoRelease === "boolean") {
+      fixturePrefs.idleRuntimeAutoRelease = patch.idleRuntimeAutoRelease;
+    }
+    if (typeof patch.idleRuntimeKeepCount === "number" && Number.isFinite(patch.idleRuntimeKeepCount)) {
+      fixturePrefs.idleRuntimeKeepCount = Math.max(0, Math.min(8, Math.trunc(patch.idleRuntimeKeepCount)));
+    }
+    if (typeof patch.idleRuntimeTimeoutMin === "number" && Number.isFinite(patch.idleRuntimeTimeoutMin)) {
+      fixturePrefs.idleRuntimeTimeoutMin = Math.max(1, Math.min(240, Math.trunc(patch.idleRuntimeTimeoutMin)));
     }
     if (Array.isArray(patch.favoriteModels)) {
       const seen = new Set<string>();
@@ -1930,6 +1942,27 @@ const api: PideckApi = {
   chatSync: async () => ({ state: snapshot() }),
   chatClose: async (target?: ChatCloseTarget) => {
     const rid = target?.runtimeId;
+    if (target?.allIdle) {
+      const closed: number[] = [];
+      if (fixtureBackgroundRuntime && !fixtureBackgroundRuntime.streaming) {
+        if (!target.keepActive || fixtureActiveRuntimeId !== fixtureBackgroundRuntime.runtimeId) {
+          closed.push(fixtureBackgroundRuntime.runtimeId);
+          if (fixtureActiveRuntimeId === fixtureBackgroundRuntime.runtimeId) {
+            fixtureActiveRuntimeId = null;
+            liveState = { ...liveState, status: "idle", streaming: false, error: null, sessionFile: null, sessionId: null };
+            chatEvents = [];
+          }
+          fixtureBackgroundRuntime = null;
+        }
+      }
+      if (fixtureActiveRuntimeId !== null && !liveState.streaming && !target.keepActive) {
+        closed.push(fixtureActiveRuntimeId);
+        fixtureActiveRuntimeId = null;
+        chatEvents = [];
+        liveState = { ...liveState, status: "idle", streaming: false, error: null, sessionFile: null, sessionId: null };
+      }
+      return { ok: true, closed };
+    }
     if (fixtureBackgroundRuntime) {
       const bg = fixtureBackgroundRuntime;
       const matchesBackground =
@@ -1937,6 +1970,7 @@ const api: PideckApi = {
         (!!target?.sessionFile && !!bg.sessionFile && normalizeFixturePath(target.sessionFile) === normalizeFixturePath(bg.sessionFile)) ||
         (!!target?.sessionId && target.sessionId === bg.sessionId);
       if (matchesBackground) {
+        if (target?.onlyIfIdle && bg.streaming) return { ok: true, closed: [] };
         fixtureBackgroundRuntime = null;
         if (fixtureActiveRuntimeId === bg.runtimeId) {
           fixtureActiveRuntimeId = null;
@@ -1947,6 +1981,7 @@ const api: PideckApi = {
       }
     }
     if (rid !== undefined && rid !== fixtureActiveRuntimeId) return { ok: true, closed: [] };
+    if (target?.onlyIfIdle && liveState.streaming) return { ok: true, closed: [] };
     fixtureActiveRuntimeId = null;
     chatEvents = [];
     liveState = { ...liveState, status: "idle", streaming: false, error: null, sessionFile: null, sessionId: null };

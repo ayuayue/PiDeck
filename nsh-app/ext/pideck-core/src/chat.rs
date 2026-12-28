@@ -12,6 +12,170 @@ use serde_json::{Value, json};
 const MAX_EVENT_BUFFER: usize = 4000;
 const MAX_RUNTIMES: usize = 8;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(25);
+const REAPER_INTERVAL: Duration = Duration::from_secs(30);
+const DEFAULT_PI_MAX_OLD_SPACE_MB: u32 = 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdlePolicy {
+    pub auto_release: bool,
+    pub keep_count: usize,
+    pub timeout_min: u32,
+}
+
+impl Default for IdlePolicy {
+    fn default() -> Self {
+        Self {
+            auto_release: true,
+            keep_count: 1,
+            timeout_min: 10,
+        }
+    }
+}
+
+impl IdlePolicy {
+    fn timeout_ms(self) -> f64 {
+        (self.timeout_min.max(1) as f64) * 60_000.0
+    }
+
+    fn to_json(self) -> Value {
+        json!({
+            "autoRelease": self.auto_release,
+            "keepCount": self.keep_count,
+            "timeoutMin": self.timeout_min,
+        })
+    }
+}
+
+#[cfg(windows)]
+mod win_job {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    type Handle = *mut c_void;
+
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectBasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectExtendedLimitInformation {
+        basic_limit_information: JobObjectBasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateJobObjectW(security_attributes: *mut c_void, name: *const u16) -> Handle;
+        fn SetInformationJobObject(
+            job: Handle,
+            info_class: u32,
+            info: *const c_void,
+            info_length: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn TerminateJobObject(job: Handle, exit_code: u32) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+
+    /// 绑定到单个子进程树的 Windows Job Object：
+    /// - 设置 `KILL_ON_JOB_CLOSE`，宿主退出/崩溃时由内核自动回收整棵子进程树；
+    /// - `terminate()` 显式结束残留的孙进程（如 stdio MCP / uv / python）。
+    pub(super) struct JobHandle(Handle);
+
+    // SAFETY: Windows Job Object 是内核句柄，跨线程传递和调用 Win32 API 是安全的。
+    unsafe impl Send for JobHandle {}
+    unsafe impl Sync for JobHandle {}
+
+    impl JobHandle {
+        pub(super) fn for_child(child: &Child) -> Option<Self> {
+            let job = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
+            if job.is_null() {
+                return None;
+            }
+            let mut info = JobObjectExtendedLimitInformation::default();
+            info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = unsafe {
+                SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    &info as *const _ as *const c_void,
+                    size_of::<JobObjectExtendedLimitInformation>() as u32,
+                )
+            };
+            if ok == 0 {
+                unsafe { CloseHandle(job) };
+                return None;
+            }
+            let assigned = unsafe { AssignProcessToJobObject(job, child.as_raw_handle()) };
+            if assigned == 0 {
+                unsafe { CloseHandle(job) };
+                return None;
+            }
+            Some(Self(job))
+        }
+
+        pub(super) fn terminate(&self) {
+            if !self.0.is_null() {
+                unsafe {
+                    TerminateJobObject(self.0, 1);
+                }
+            }
+        }
+    }
+
+    impl Drop for JobHandle {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn kill_process_tree_fallback(pid: u32) {
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    configure_hidden(&mut cmd);
+    let _ = cmd.status();
+}
 
 /// 后台会话运行时注册表：每个 pi 会话拥有独立的子进程、事件缓冲和状态，
 /// 切换会话不会杀掉正在生成的 Agent，空闲运行时按 LRU 淘汰。
@@ -68,11 +232,105 @@ impl RuntimeRegistry {
 }
 
 static RUNTIMES: OnceLock<Mutex<RuntimeRegistry>> = OnceLock::new();
+static IDLE_POLICY: OnceLock<Mutex<IdlePolicy>> = OnceLock::new();
+static REAPER_STARTED: OnceLock<()> = OnceLock::new();
 static NEXT_ENGINE_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
 fn runtime_slot() -> &'static Mutex<RuntimeRegistry> {
     RUNTIMES.get_or_init(|| Mutex::new(RuntimeRegistry::new()))
+}
+
+fn idle_policy_slot() -> &'static Mutex<IdlePolicy> {
+    IDLE_POLICY.get_or_init(|| Mutex::new(IdlePolicy::default()))
+}
+
+pub fn current_idle_policy() -> IdlePolicy {
+    *idle_policy_slot().lock().unwrap()
+}
+
+/// 更新后台闲置运行时回收策略；若调低保留上限或启用自动回收，立刻在后台线程清理多余闲置进程。
+pub fn configure_idle_policy(auto_release: bool, keep_count: u32, timeout_min: u32) {
+    let policy = IdlePolicy {
+        auto_release,
+        keep_count: (keep_count as usize).min(MAX_RUNTIMES),
+        timeout_min: timeout_min.clamp(1, 240),
+    };
+    *idle_policy_slot().lock().unwrap() = policy;
+    ensure_reaper_started();
+    let evicted = {
+        let mut reg = runtime_slot().lock().unwrap();
+        collect_reapable(&mut reg, policy, now_ms())
+    };
+    if !evicted.is_empty() {
+        std::thread::spawn(move || {
+            for engine in evicted {
+                engine.stop();
+            }
+        });
+    }
+}
+
+fn ensure_reaper_started() {
+    REAPER_STARTED.get_or_init(|| {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(REAPER_INTERVAL);
+            let policy = current_idle_policy();
+            let evicted = {
+                let mut reg = runtime_slot().lock().unwrap();
+                collect_reapable(&mut reg, policy, now_ms())
+            };
+            for engine in evicted {
+                engine.stop();
+            }
+        });
+    });
+}
+
+/// 按当前回收策略挑选可立即释放的后台运行时：
+/// - 正在生成（streaming）的运行时永不回收；
+/// - 当前激活运行时（active_id）永不回收；
+/// - 已退出的后台死进程始终清理；
+/// - 开启 `auto_release` 后，超出 `keep_count` 或闲置时长达到 `timeout_min` 的后台空闲进程被回收。
+fn collect_reapable(reg: &mut RuntimeRegistry, policy: IdlePolicy, now: f64) -> Vec<Arc<Engine>> {
+    let active_id = reg.active_id;
+    let mut remove_ids: Vec<u64> = Vec::new();
+    let mut idle_bg: Vec<(u64, f64)> = Vec::new();
+
+    for engine in &reg.runtimes {
+        if Some(engine.id) == active_id {
+            continue;
+        }
+        if !engine.alive() {
+            remove_ids.push(engine.id);
+            continue;
+        }
+        let shared = engine.shared.lock().unwrap();
+        if shared.streaming {
+            continue;
+        }
+        idle_bg.push((engine.id, shared.updated_at));
+    }
+
+    if policy.auto_release {
+        // 最近活跃的排前面，优先保留最新用过的 `keep_count` 个；其余或超时的全部回收。
+        idle_bg.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let timeout_ms = policy.timeout_ms();
+        for (idx, (id, updated_at)) in idle_bg.into_iter().enumerate() {
+            let idle_ms = (now - updated_at).max(0.0);
+            if idx >= policy.keep_count || idle_ms >= timeout_ms {
+                remove_ids.push(id);
+            }
+        }
+    }
+
+    let mut removed = Vec::new();
+    for id in remove_ids {
+        if let Some(engine) = reg.remove(id) {
+            removed.push(engine);
+        }
+    }
+    removed
 }
 
 fn now_ms() -> f64 {
@@ -91,6 +349,54 @@ fn configure_hidden(cmd: &mut Command) {
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
+    }
+}
+
+fn program_is_node(program: &str) -> bool {
+    Path::new(program)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| s.eq_ignore_ascii_case("node"))
+        .unwrap_or(false)
+}
+
+fn node_memory_args_with(program: &str, is_probe: bool, env_mb: Option<&str>, node_options: Option<&str>) -> Vec<String> {
+    if !program_is_node(program) {
+        return Vec::new();
+    }
+    let mut args = vec![
+        "--optimize-for-size".to_owned(),
+        "--max-semi-space-size=1".to_owned(),
+    ];
+    if is_probe {
+        return args;
+    }
+    let already_capped = node_options
+        .map(|raw| raw.contains("--max-old-space-size"))
+        .unwrap_or(false);
+    if already_capped {
+        return args;
+    }
+    let max_mb = match env_mb.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => match raw.parse::<u32>() {
+            Ok(0) => None,
+            Ok(v) => Some(v.clamp(256, 8192)),
+            Err(_) => Some(DEFAULT_PI_MAX_OLD_SPACE_MB),
+        },
+        None => Some(DEFAULT_PI_MAX_OLD_SPACE_MB),
+    };
+    if let Some(mb) = max_mb {
+        args.push(format!("--max-old-space-size={mb}"));
+    }
+    args
+}
+
+fn apply_node_memory_flags(cmd: &mut Command, cli: &PiCli, is_probe: bool) {
+    let env_mb = std::env::var("PIDECK_PI_MAX_OLD_SPACE_MB").ok();
+    let node_opts = std::env::var("NODE_OPTIONS").ok();
+    let flags = node_memory_args_with(&cli.program, is_probe, env_mb.as_deref(), node_opts.as_deref());
+    if !flags.is_empty() {
+        cmd.args(flags);
     }
 }
 
@@ -1243,6 +1549,7 @@ struct SharedState {
     events: VecDeque<Value>,
     status: String,
     streaming: bool,
+    has_user_activity: bool,
     error: Option<String>,
     session_file: Option<String>,
     session_id: Option<String>,
@@ -1261,6 +1568,7 @@ impl SharedState {
             events: VecDeque::new(),
             status: "starting".to_owned(),
             streaming: false,
+            has_user_activity: false,
             error: None,
             session_file: None,
             session_id: None,
@@ -1275,7 +1583,11 @@ impl SharedState {
 
     fn push(&mut self, event: Value) {
         match event.get("kind").and_then(Value::as_str) {
+            Some("user_message") => {
+                self.has_user_activity = true;
+            }
             Some("agent_start") | Some("assistant_start") => {
+                self.has_user_activity = true;
                 self.streaming = true;
                 self.status = "streaming".to_owned();
                 self.error = None;
@@ -1360,6 +1672,8 @@ struct Engine {
     session_key: String,
     stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Child>,
+    #[cfg(windows)]
+    job: Mutex<Option<win_job::JobHandle>>,
     pending: Arc<Mutex<HashMap<String, Sender<Value>>>>,
     shared: Arc<Mutex<SharedState>>,
     closed: Arc<AtomicBool>,
@@ -1458,17 +1772,41 @@ impl Engine {
             s.retry = None;
         }
         let mut child = self.child.lock().unwrap();
+        let pid = child.id();
         let deadline = Instant::now() + Duration::from_millis(700);
+        let mut exited = false;
         loop {
             match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                Ok(Some(_)) => {
+                    exited = true;
                     break;
                 }
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
+                _ => break,
             }
+        }
+        #[cfg(windows)]
+        {
+            // 先让 Job Object 清理整棵进程树（即使父 node 已退出，也能清掉残留的 uv/python/MCP 孙进程）；
+            // 若未能加入 Job Object 且子进程仍存活，回退到 taskkill /T /F。
+            let job = self.job.lock().unwrap().take();
+            if let Some(job) = job {
+                job.terminate();
+            } else if !exited {
+                kill_process_tree_fallback(pid);
+            }
+            if !exited {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = pid;
+            if !exited {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
         }
     }
 }
@@ -1496,6 +1834,7 @@ fn spawn_engine(
     };
     let cli = locate_pi()?;
     let mut cmd = Command::new(&cli.program);
+    apply_node_memory_flags(&mut cmd, &cli, false);
     cmd.args(&cli.prefix)
         .args(["--mode", "rpc", "--no-themes", "--offline", "--approve"])
         .current_dir(cwd_path)
@@ -1504,16 +1843,14 @@ fn spawn_engine(
         .stderr(Stdio::piped())
         .env("PI_OFFLINE", "1")
         .env("NO_COLOR", "1");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
+    configure_hidden(&mut cmd);
     if let Some(file) = session_file.filter(|f| !f.trim().is_empty()) {
         cmd.arg("--session").arg(file);
     }
 
     let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi（{}）：{e}", cli.label))?;
+    #[cfg(windows)]
+    let job = win_job::JobHandle::for_child(&child);
     let stdin = child.stdin.take().ok_or_else(|| "无法连接 pi stdin".to_owned())?;
     let stdout = child.stdout.take().ok_or_else(|| "无法连接 pi stdout".to_owned())?;
     let stderr = child.stderr.take().ok_or_else(|| "无法连接 pi stderr".to_owned())?;
@@ -1596,6 +1933,8 @@ fn spawn_engine(
         session_key,
         stdin: Mutex::new(Some(stdin)),
         child: Mutex::new(child),
+        #[cfg(windows)]
+        job: Mutex::new(job),
         pending,
         shared: shared.clone(),
         closed,
@@ -1695,6 +2034,7 @@ fn refresh_engine_stats(engine: &Engine) {
 pub(crate) fn probe_catalog() -> Result<Value, String> {
     let cli = locate_pi()?;
     let mut cmd = Command::new(&cli.program);
+    apply_node_memory_flags(&mut cmd, &cli, true);
     cmd.args(&cli.prefix)
         .args([
             "--mode",
@@ -1703,6 +2043,8 @@ pub(crate) fn probe_catalog() -> Result<Value, String> {
             "--no-skills",
             "--no-tools",
             "--no-themes",
+            "--no-extensions",
+            "--no-mcp",
             "--offline",
         ])
         .current_dir(std::env::temp_dir())
@@ -1714,6 +2056,8 @@ pub(crate) fn probe_catalog() -> Result<Value, String> {
     configure_hidden(&mut cmd);
 
     let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi 探测模型：{e}"))?;
+    #[cfg(windows)]
+    let _job = win_job::JobHandle::for_child(&child);
     let mut stdin = child.stdin.take().ok_or_else(|| "无法连接探测进程 stdin".to_owned())?;
     let stdout = child.stdout.take().ok_or_else(|| "无法连接探测进程 stdout".to_owned())?;
 
@@ -1775,6 +2119,10 @@ pub(crate) fn probe_catalog() -> Result<Value, String> {
         }
     }
 
+    #[cfg(windows)]
+    if let Some(job) = &_job {
+        job.terminate();
+    }
     let _ = child.kill();
     let _ = child.wait();
 
@@ -1842,12 +2190,11 @@ fn resolve_target(body: &Value) -> Result<Option<Arc<Engine>>, String> {
     Ok(reg.active())
 }
 
-/// 复用条件：同项目、同工作目录、同会话文件；若引擎是从新会话草稿启动，
-/// 首次发送后 pi 回填的 sessionFile 也可命中，避免回到该会话时重复拉起进程。
+/// 复用条件：
+/// 1. 有目标会话文件：同项目、同工作目录、同会话文件（含草稿首次发送后回填的 sessionFile）；
+/// 2. 无目标会话文件（新建空白草稿）：复用同项目、同工作目录下尚未发送过消息的空闲草稿进程，
+///    避免反复预热或切走再开新会话时堆积多个无 `--session` 的空白 `node.exe`。
 fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_file: &str) -> Option<Arc<Engine>> {
-    if wanted_file.is_empty() {
-        return None;
-    }
     let mut dead: Vec<u64> = Vec::new();
     let mut found: Option<Arc<Engine>> = None;
     for engine in &reg.runtimes {
@@ -1856,6 +2203,18 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
             continue;
         }
         if engine.project_id != project_id || !engine.cwd.eq_ignore_ascii_case(cwd) {
+            continue;
+        }
+        if wanted_file.is_empty() {
+            let shared = engine.shared.lock().unwrap();
+            let pristine_draft = engine.session_key.is_empty()
+                && !shared.has_user_activity
+                && !shared.streaming
+                && shared.status == "ready";
+            if pristine_draft {
+                found = Some(engine.clone());
+                break;
+            }
             continue;
         }
         let live_file = engine
@@ -1875,14 +2234,16 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
         reg.remove(id);
     }
     if let Some(engine) = &found {
+        engine.shared.lock().unwrap().updated_at = now_ms();
         reg.active_id = Some(engine.id);
     }
     found
 }
 
 fn prune_excess(exclude: u64) -> Vec<Arc<Engine>> {
-    let mut to_stop = Vec::new();
+    let policy = current_idle_policy();
     let mut reg = runtime_slot().lock().unwrap();
+    let mut to_stop = collect_reapable(&mut reg, policy, now_ms());
     while reg.runtimes.len() > MAX_RUNTIMES {
         let Some(id) = reg.evict_candidate(Some(exclude)) else {
             break;
@@ -1897,6 +2258,7 @@ fn prune_excess(exclude: u64) -> Vec<Arc<Engine>> {
 /// 打开（或复用）一个 pi RPC 会话，并把它设为当前激活运行时；
 /// 其他会话的 pi 进程继续在后台运行，不会被关闭。
 pub fn open(body: &Value) -> Result<Value, String> {
+    ensure_reaper_started();
     let cwd = body.get("cwd").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
     let session_file = body
@@ -2045,17 +2407,31 @@ pub fn state(body: &Value) -> Result<Value, String> {
 
 /// 列出全部 pi 后台运行时（含尚未激活的会话），供活动面板和右键定向操作使用。
 pub fn runtimes() -> Result<Value, String> {
+    let policy = current_idle_policy();
     let reg = runtime_slot().lock().unwrap();
     let active_id = reg.active_id;
+    let mut streaming_count = 0usize;
+    let mut idle_count = 0usize;
     let list: Vec<Value> = reg
         .runtimes
         .iter()
-        .map(|engine| engine.meta_json(active_id == Some(engine.id)))
+        .map(|engine| {
+            let meta = engine.meta_json(active_id == Some(engine.id));
+            if meta.get("streaming").and_then(Value::as_bool) == Some(true) {
+                streaming_count += 1;
+            } else {
+                idle_count += 1;
+            }
+            meta
+        })
         .collect();
     Ok(json!({
         "runtimes": list,
         "activeRuntimeId": active_id,
         "maxRuntimes": MAX_RUNTIMES,
+        "streamingCount": streaming_count,
+        "idleCount": idle_count,
+        "idlePolicy": policy.to_json(),
     }))
 }
 
@@ -2134,6 +2510,7 @@ pub fn send(body: &Value) -> Result<Value, String> {
         }
         shared.error = None;
         shared.retry = None;
+        shared.has_user_activity = true;
         shared.streaming = true;
         shared.status = "streaming".to_owned();
         shared.live_turn.begin_user(&prompt_text, prompt_images);
@@ -2262,16 +2639,45 @@ pub fn sync(body: &Value) -> Result<Value, String> {
 }
 
 /// 关闭运行时：
+/// - 传 `allIdle: true`：关闭所有空闲（非 streaming）运行时；传 `keepActive: true` 时保留当前激活会话；
 /// - 传 runtimeId：只关闭该运行时；
 /// - 传 sessionFile / sessionId / projectId：关闭匹配的会话运行时；
-/// - 不传目标：只关闭当前激活运行时（不影响后台其他会话）。
+/// - 不传目标：只关闭当前激活运行时（不影响后台其他会话）；
+/// - 传 `onlyIfIdle: true`：仅当目标未在 streaming 时才关闭，避免误杀正在生成的 Agent。
 pub fn close(body: &Value) -> Result<Value, String> {
+    let only_if_idle = body.get("onlyIfIdle").and_then(Value::as_bool).unwrap_or(false);
+    let all_idle = body.get("allIdle").and_then(Value::as_bool).unwrap_or(false);
+    let keep_active = body.get("keepActive").and_then(Value::as_bool).unwrap_or(false);
     let mut removed: Vec<Arc<Engine>> = Vec::new();
     {
         let mut reg = runtime_slot().lock().unwrap();
-        if let Some(id) = runtime_id_from(body) {
-            if let Some(engine) = reg.remove(id) {
-                removed.push(engine);
+        let active_id = reg.active_id;
+        if all_idle {
+            let ids: Vec<u64> = reg
+                .runtimes
+                .iter()
+                .filter(|engine| {
+                    if keep_active && active_id == Some(engine.id) {
+                        return false;
+                    }
+                    !engine.shared.lock().unwrap().streaming
+                })
+                .map(|engine| engine.id)
+                .collect();
+            for id in ids {
+                if let Some(engine) = reg.remove(id) {
+                    removed.push(engine);
+                }
+            }
+        } else if let Some(id) = runtime_id_from(body) {
+            let allow = reg
+                .get(id)
+                .map(|engine| !only_if_idle || !engine.shared.lock().unwrap().streaming)
+                .unwrap_or(false);
+            if allow {
+                if let Some(engine) = reg.remove(id) {
+                    removed.push(engine);
+                }
             }
         } else {
             let wanted_file = body
@@ -2283,16 +2689,24 @@ pub fn close(body: &Value) -> Result<Value, String> {
             let wanted_project = body.get("projectId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
             let has_target = !wanted_file.is_empty() || !wanted_session.is_empty() || !wanted_project.is_empty();
             if !has_target {
-                if let Some(engine) = reg.remove_active() {
-                    removed.push(engine);
+                let allow = reg
+                    .active()
+                    .map(|engine| !only_if_idle || !engine.shared.lock().unwrap().streaming)
+                    .unwrap_or(false);
+                if allow {
+                    if let Some(engine) = reg.remove_active() {
+                        removed.push(engine);
+                    }
                 }
             } else {
-                let active_id = reg.active_id;
                 let ids: Vec<u64> = reg
                     .runtimes
                     .iter()
                     .filter(|engine| {
                         let shared = engine.shared.lock().unwrap();
+                        if only_if_idle && shared.streaming {
+                            return false;
+                        }
                         if !wanted_file.is_empty() {
                             let live_file = shared.session_file.as_deref().map(normalize_session_path).unwrap_or_default();
                             if engine.session_key == wanted_file || (!live_file.is_empty() && live_file == wanted_file) {
@@ -2732,6 +3146,159 @@ rl.on("line", (line) => {
         assert_eq!(end_fail["finalError"], json!("503"));
         shared.push(end_fail);
         assert!(shared.retry.is_none());
+    }
+
+    #[test]
+    fn node_memory_flags_apply_only_to_node_and_respect_overrides() {
+        assert_eq!(
+            node_memory_args_with("C:\\node\\node.exe", false, None, None),
+            vec!["--optimize-for-size", "--max-semi-space-size=1", "--max-old-space-size=1024"]
+        );
+        assert_eq!(
+            node_memory_args_with("C:\\node\\node.exe", true, None, None),
+            vec!["--optimize-for-size", "--max-semi-space-size=1"]
+        );
+        assert_eq!(
+            node_memory_args_with("node", false, Some("0"), None),
+            vec!["--optimize-for-size", "--max-semi-space-size=1"]
+        );
+        assert_eq!(
+            node_memory_args_with("node", false, Some("640"), None),
+            vec!["--optimize-for-size", "--max-semi-space-size=1", "--max-old-space-size=640"]
+        );
+        assert_eq!(
+            node_memory_args_with("node", false, Some("640"), Some("--max-old-space-size=2048")),
+            vec!["--optimize-for-size", "--max-semi-space-size=1"]
+        );
+        assert!(node_memory_args_with("pi", false, None, None).is_empty());
+    }
+
+    fn dummy_engine(
+        id: u64,
+        project_id: &str,
+        cwd: &str,
+        session_key: &str,
+        updated_at: f64,
+        streaming: bool,
+        has_user_activity: bool,
+    ) -> Arc<Engine> {
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "ping", "-n", "30", "127.0.0.1"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            configure_hidden(&mut c);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut cmd = {
+            let mut c = Command::new("sleep");
+            c.arg("30")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            c
+        };
+        let child = cmd.spawn().expect("spawn dummy child");
+        #[cfg(windows)]
+        let job = win_job::JobHandle::for_child(&child);
+        let mut s = SharedState::new();
+        s.status = if streaming { "streaming".to_owned() } else { "ready".to_owned() };
+        s.streaming = streaming;
+        s.has_user_activity = has_user_activity;
+        s.updated_at = updated_at;
+        Arc::new(Engine {
+            id,
+            key: format!("pi:{project_id}:{session_key}:{id}"),
+            project_id: project_id.to_owned(),
+            cwd: cwd.to_owned(),
+            session_key: session_key.to_owned(),
+            stdin: Mutex::new(None),
+            child: Mutex::new(child),
+            #[cfg(windows)]
+            job: Mutex::new(job),
+            pending: Arc::new(Mutex::new(HashMap::new())),
+            shared: Arc::new(Mutex::new(s)),
+            closed: Arc::new(AtomicBool::new(false)),
+            models: Vec::new(),
+            commands: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn find_reusable_reuses_pristine_blank_draft_only() {
+        let mut reg = RuntimeRegistry::new();
+        let used_draft = dummy_engine(1, "p1", "C:/repo", "", 1000.0, false, true);
+        let pristine_draft = dummy_engine(2, "p1", "C:/repo", "", 2000.0, false, false);
+        reg.runtimes.push(used_draft.clone());
+        reg.runtimes.push(pristine_draft.clone());
+
+        let found = find_reusable(&mut reg, "p1", "c:/repo", "").expect("should reuse pristine draft");
+        assert_eq!(found.id, 2);
+        assert_eq!(reg.active_id, Some(2));
+
+        // 标记已有用户输入后，不再被新空白会话复用。
+        pristine_draft.shared.lock().unwrap().has_user_activity = true;
+        assert!(find_reusable(&mut reg, "p1", "C:/repo", "").is_none());
+
+        used_draft.stop();
+        pristine_draft.stop();
+    }
+
+    #[test]
+    fn collect_reapable_respects_active_streaming_keep_count_and_timeout() {
+        let now = 1_000_000.0;
+        let active = dummy_engine(1, "p1", "C:/repo", "s1", now - 900_000.0, false, true);
+        let streaming = dummy_engine(2, "p1", "C:/repo", "s2", now - 900_000.0, true, true);
+        let bg_recent = dummy_engine(3, "p1", "C:/repo", "s3", now - 60_000.0, false, true);
+        let bg_excess = dummy_engine(4, "p1", "C:/repo", "s4", now - 120_000.0, false, true);
+        let bg_expired = dummy_engine(5, "p1", "C:/repo", "s5", now - 700_000.0, false, true);
+
+        let mut reg = RuntimeRegistry::new();
+        reg.active_id = Some(1);
+        reg.runtimes = vec![
+            active.clone(),
+            streaming.clone(),
+            bg_recent.clone(),
+            bg_excess.clone(),
+            bg_expired.clone(),
+        ];
+
+        // keep_count=1, timeout=10min(600s): 保留 active(1), streaming(2), 最新 bg_recent(3); 回收 4 和 5。
+        let policy = IdlePolicy { auto_release: true, keep_count: 1, timeout_min: 10 };
+        let reaped = collect_reapable(&mut reg, policy, now);
+        let mut reaped_ids: Vec<u64> = reaped.iter().map(|e| e.id).collect();
+        reaped_ids.sort();
+        assert_eq!(reaped_ids, vec![4, 5]);
+        let remain_ids: Vec<u64> = reg.runtimes.iter().map(|e| e.id).collect();
+        assert_eq!(remain_ids, vec![1, 2, 3]);
+
+        // 时间推进 10 分钟后，bg_recent(3) 也应因超时被回收，但 active(1) 与 streaming(2) 仍被保护。
+        let reaped2 = collect_reapable(&mut reg, policy, now + 660_000.0);
+        assert_eq!(reaped2.iter().map(|e| e.id).collect::<Vec<_>>(), vec![3]);
+        assert_eq!(reg.runtimes.iter().map(|e| e.id).collect::<Vec<_>>(), vec![1, 2]);
+
+        for e in [active, streaming, bg_recent, bg_excess, bg_expired] {
+            e.stop();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_job_object_terminates_child_process() {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "ping", "-n", "30", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        configure_hidden(&mut cmd);
+        let mut child = cmd.spawn().expect("spawn test cmd");
+        let job = win_job::JobHandle::for_child(&child).expect("assign job object");
+        job.terminate();
+        let status = child.wait().expect("wait terminated child");
+        assert!(!status.success());
     }
 
     trait EmptyRuntimes {

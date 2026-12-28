@@ -1573,8 +1573,25 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(git::commit_diff(&root_path, hash, rel)?.to_string())
         }
         "pi.status" => Ok(chat::pi_status()?.to_string()),
-        "settings.get" => Ok(settings::settings_payload(state_dir, root).to_string()),
-        "settings.update" => Ok(settings::update_prefs(state_dir, &payload)?.to_string()),
+        "settings.get" => {
+            let loaded = settings::load(state_dir);
+            chat::configure_idle_policy(
+                loaded.idle_runtime_auto_release,
+                loaded.idle_runtime_keep_count,
+                loaded.idle_runtime_timeout_min,
+            );
+            Ok(settings::settings_payload(state_dir, root).to_string())
+        }
+        "settings.update" => {
+            let res = settings::update_prefs(state_dir, &payload)?;
+            let loaded = settings::load(state_dir);
+            chat::configure_idle_policy(
+                loaded.idle_runtime_auto_release,
+                loaded.idle_runtime_keep_count,
+                loaded.idle_runtime_timeout_min,
+            );
+            Ok(res.to_string())
+        }
         "acp.presets" => Ok(settings::presets_payload(&settings::load(state_dir)).to_string()),
         "acp.tools" => Ok(settings::tools_payload(state_dir).to_string()),
         "acp.tools.addPreset" => {
@@ -1647,6 +1664,12 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 set_chat_backend("acp");
                 Ok(acp::open(&request)?.to_string())
             } else {
+                let loaded = settings::load(state_dir);
+                chat::configure_idle_policy(
+                    loaded.idle_runtime_auto_release,
+                    loaded.idle_runtime_keep_count,
+                    loaded.idle_runtime_timeout_min,
+                );
                 let _ = acp::close();
                 set_chat_backend("pi");
                 let res = chat::open(&request)?;
@@ -1738,6 +1761,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                     .and_then(Value::as_str)
                     .map(|v| !v.trim().is_empty())
                     .unwrap_or(false)
+                || payload.get("allIdle").and_then(Value::as_bool).unwrap_or(false)
                 || payload.get("backend").and_then(Value::as_str) == Some("acp");
             if targeted {
                 if payload.get("backend").and_then(Value::as_str) == Some("acp") {

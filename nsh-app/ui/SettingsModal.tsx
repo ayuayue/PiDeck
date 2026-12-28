@@ -348,6 +348,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
   const data = () => wb.settings();
   const prefs = () => data()?.settings;
+  const idleAutoRelease = () => prefs()?.idleRuntimeAutoRelease ?? true;
+  const idleKeepCount = () => prefs()?.idleRuntimeKeepCount ?? 1;
+  const idleTimeoutMin = () => prefs()?.idleRuntimeTimeoutMin ?? 10;
+  const idleRuntimeCount = () => wb.runtimes().filter((rt) => !rt.streaming).length;
+  const streamingRuntimeCount = () => wb.runtimes().filter((rt) => rt.streaming).length;
   const acp = () => data()?.acp;
   const tools = () => acp()?.tools ?? [];
   const enabledTools = () => tools().filter((tool) => tool.enabled);
@@ -1097,6 +1102,162 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </View>
                       </If>
                     </View>
+                  </Card>
+                </View>
+
+                <View>
+                  <SectionTitle
+                    p={p}
+                    title="后台进程与内存"
+                    desc="自动回收闲置 pi 后台运行时，降低常驻 Node 与 MCP 子进程内存占用；正在生成的会话永不回收"
+                  />
+                  <Card p={p}>
+                    <Row
+                      p={p}
+                      title="当前常驻运行时"
+                      desc={
+                        wb.runtimes().length > 0
+                          ? `共 ${wb.runtimes().length} 个常驻进程（${streamingRuntimeCount()} 个运行中 · ${idleRuntimeCount()} 个空闲）`
+                          : "当前无常驻后台进程"
+                      }
+                      last
+                    >
+                      <Btn
+                        p={p}
+                        label={busy() === "releaseIdle" ? "释放中…" : "释放空闲进程"}
+                        small
+                        disabled={idleRuntimeCount() === 0 || busy() !== ""}
+                        onPress={() => {
+                          if (busy()) return;
+                          busy.set("releaseIdle");
+                          void wb.releaseIdleAgents(false).finally(() => busy.set(""));
+                        }}
+                      />
+                    </Row>
+                    <Row
+                      p={p}
+                      title="自动回收闲置后台进程"
+                      desc="切换会话后按保留上限与空闲超时自动释放后台进程；关闭标签页时也会立即释放空闲进程"
+                    >
+                      <Toggle
+                        p={p}
+                        checked={idleAutoRelease()}
+                        label="自动回收闲置后台进程"
+                        disabled={busy() === "idlePolicy"}
+                        onChange={(next) =>
+                          void act(
+                            "idlePolicy",
+                            () => api.settingsUpdate({ idleRuntimeAutoRelease: next }),
+                            next ? "已开启闲置后台进程自动回收" : "已关闭闲置后台进程自动回收",
+                          )
+                        }
+                      />
+                    </Row>
+                    <If when={idleAutoRelease()}>
+                      <Row
+                        p={p}
+                        title="后台空闲保留上限"
+                        desc="除当前会话与正在生成的会话外，最多额外保活的后台空闲进程数"
+                      >
+                        <View style={{ flexDirection: "row", gap: 6 }}>
+                          {[
+                            { value: 0, label: "0 个", hint: "切走即释放后台空闲进程，最省内存" },
+                            { value: 1, label: "1 个", hint: "保留最近 1 个后台会话秒切（推荐）" },
+                            { value: 2, label: "2 个", hint: "最多保留 2 个后台空闲会话" },
+                            { value: 4, label: "4 个", hint: "最多保留 4 个后台空闲会话" },
+                          ].map((opt) => {
+                            const active = () => idleKeepCount() === opt.value;
+                            return (
+                              <View
+                                role="button"
+                                focusable
+                                accessible
+                                accessibilityLabel={`后台空闲保留上限：${opt.label}`}
+                                tooltip={tip(p, opt.hint)}
+                                onPress={() =>
+                                  void act(
+                                    "idlePolicy",
+                                    () => api.settingsUpdate({ idleRuntimeKeepCount: opt.value }),
+                                    `后台空闲保留上限已设为 ${opt.label}`,
+                                  )
+                                }
+                                style={{
+                                  height: 28,
+                                  paddingHorizontal: 10,
+                                  borderRadius: 7,
+                                  borderWidth: 1,
+                                  borderColor: active() ? p.brandBorder : p.hairlineStrong,
+                                  backgroundColor: active() ? p.brandSoft : p.paper,
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 5,
+                                  ...EASE_OUT,
+                                }}
+                                hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
+                              >
+                                <If when={active()}>
+                                  <Icon icon={Check} size={11.5} style={{ color: p.brand }} />
+                                </If>
+                                <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
+                                  {opt.label}
+                                </Text>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      </Row>
+                      <Row
+                        p={p}
+                        title="闲置超时回收"
+                        desc="后台空闲进程超过此时长无活动后自动退出"
+                      >
+                        <View style={{ flexDirection: "row", gap: 6 }}>
+                          {[
+                            { value: 5, label: "5 分钟" },
+                            { value: 10, label: "10 分钟" },
+                            { value: 30, label: "30 分钟" },
+                            { value: 60, label: "60 分钟" },
+                          ].map((opt) => {
+                            const active = () => idleTimeoutMin() === opt.value;
+                            return (
+                              <View
+                                role="button"
+                                focusable
+                                accessible
+                                accessibilityLabel={`闲置超时回收：${opt.label}`}
+                                onPress={() =>
+                                  void act(
+                                    "idlePolicy",
+                                    () => api.settingsUpdate({ idleRuntimeTimeoutMin: opt.value }),
+                                    `闲置超时回收已设为 ${opt.label}`,
+                                  )
+                                }
+                                style={{
+                                  height: 28,
+                                  paddingHorizontal: 10,
+                                  borderRadius: 7,
+                                  borderWidth: 1,
+                                  borderColor: active() ? p.brandBorder : p.hairlineStrong,
+                                  backgroundColor: active() ? p.brandSoft : p.paper,
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 5,
+                                  ...EASE_OUT,
+                                }}
+                                hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
+                              >
+                                <If when={active()}>
+                                  <Icon icon={Check} size={11.5} style={{ color: p.brand }} />
+                                </If>
+                                <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
+                                  {opt.label}
+                                </Text>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      </Row>
+                    </If>
                   </Card>
                 </View>
 

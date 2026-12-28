@@ -1123,3 +1123,41 @@ test("重连期间提前发送的消息在发现会话仍在流式回复时自�
     expect(wb.toast()?.text).toContain("加入排队");
   } finally { wb.goHome(); }
 });
+
+test("关闭空闲标签页释放对应运行时，流式运行中标签关闭不终止后台进程", async () => {
+  const closedTargets: Array<Record<string, unknown>> = [];
+  const { wb, select } = setup({
+    chatRuntimes: async () => ({
+      runtimes: [
+        { runtimeId: 11, backend: "pi", projectId: "p1", status: "ready", streaming: false, sessionId: "a", sessionFile: "a.jsonl" },
+        { runtimeId: 22, backend: "pi", projectId: "p1", status: "streaming", streaming: true, sessionId: "b", sessionFile: "b.jsonl" },
+      ],
+      activeRuntimeId: 11,
+      maxRuntimes: 8,
+    }),
+    chatClose: async (target) => {
+      closedTargets.push((target ?? {}) as Record<string, unknown>);
+      return { ok: true, closed: target?.allIdle ? [11] : target?.runtimeId ? [target.runtimeId] : [] };
+    },
+  });
+  try {
+    await select("a");
+    await select("b");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // 关闭空闲标签 a → 调用 chatClose({ runtimeId: 11, onlyIfIdle: true })
+    wb.closeSessionTab("a");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(closedTargets).toEqual([{ runtimeId: 11, onlyIfIdle: true }]);
+
+    // 关闭流式运行中的标签 b → 不调用 chatClose
+    wb.closeSessionTab("b");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(closedTargets).toEqual([{ runtimeId: 11, onlyIfIdle: true }]);
+
+    // 手动释放全部空闲进程 → 调用 chatClose({ allIdle: true, keepActive: false })
+    const count = await wb.releaseIdleAgents(false);
+    expect(count).toBe(1);
+    expect(closedTargets[1]).toEqual({ allIdle: true, keepActive: false });
+  } finally { wb.goHome(); }
+});

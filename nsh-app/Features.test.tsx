@@ -49,9 +49,14 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => app.texts().some((text) => text.includes("审批通过，已完成。")), { timeout: 4000 });
   await app.waitUntil(() => !app.texts().some((text) => text.includes("需要你的确认")), { timeout: 4000 });
 
-  // 设置：Ctrl+, 打开单页设置；ACP 预设库添加首个预设 → 已添加工具并设为默认
+  // 设置：Ctrl+, 打开单页设置；验证「后台进程与内存」策略控制，再进入 ACP 预设库
   await app.keyboard.press("mod+,");
   await app.waitUntil(() => app.shows("label:关闭设置"));
+  expect(app.texts()).toContain("后台进程与内存");
+  await app.press("label:后台空闲保留上限：2 个");
+  await app.waitUntil(() => app.texts().includes("后台空闲保留上限已设为 2 个"), { timeout: 4000 });
+  await app.press("label:闲置超时回收：30 分钟");
+  await app.waitUntil(() => app.texts().includes("闲置超时回收已设为 30 分钟"), { timeout: 4000 });
   expect(app.texts()).toContain("ACP 工具");
   await app.press("设置分类 ACP 工具");
   await app.waitUntil(() => app.texts().includes("预设库 · 2"));
