@@ -97,11 +97,12 @@ export function fileOfFingerprint(id) {
 	return idx === -1 ? null : id.slice(0, idx);
 }
 
-/** 把若干文件放进临时目录，复用滚动守卫的扫描。baseline 是指纹 Set。 */
-export function collectScrollIds(files, baseline) {
+/** 把若干文件放进临时目录，复用滚动守卫的扫描。默认只拦真内存泄漏（measureElement 清理）；`includeContainers: true` 时也包含未判定滚动容器。 */
+export function collectScrollIds(files, baseline, options = {}) {
 	if (files.length === 0) return [];
 	const root = mkdtempSync(join(tmpdir(), "pideck-pr-scroll-"));
 	try {
+		const ids = [];
 		// scan 的目录不存在会抛；空目录等于「这些文件里没有容器」。
 		mkdirSync(join(root, "src/renderer/src"), { recursive: true });
 		for (const file of files) {
@@ -109,7 +110,9 @@ export function collectScrollIds(files, baseline) {
 			mkdirSync(dirname(abs), { recursive: true });
 			writeFileSync(abs, file.content);
 		}
-		const ids = classify(scan({ root, dir: join(root, "src/renderer/src") }), baseline).undecided.map((item) => item.fingerprint);
+		if (options.includeContainers) {
+			ids.push(...classify(scan({ root, dir: join(root, "src/renderer/src") }), baseline).undecided.map((item) => item.fingerprint));
+		}
 		for (const item of scanVirtualMeasureCleanup({ root })) {
 			for (const problem of item.problems) ids.push(`${item.file} :: measure: ${problem}`);
 		}

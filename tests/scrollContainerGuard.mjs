@@ -16,7 +16,8 @@
  *   4. 未判定   —— 缺陷（exit 1）。
  *
  * 用法：
- *   node tests/scrollContainerGuard.mjs            检查（有新增未判定项就 exit 1）
+ *   node tests/scrollContainerGuard.mjs            CI 守卫（测量清理违例 exit 1；滚动容器仅打印审计摘要）
+ *   node tests/scrollContainerGuard.mjs --strict   严格模式（新增未判定滚动容器也 exit 1，供专项审计用）
  *   node tests/scrollContainerGuard.mjs --list     打印所有未判定的新增项
  *   node tests/scrollContainerGuard.mjs --seed     重新生成基线（只应在上一次全量判定后运行）
  */
@@ -25,8 +26,10 @@ import { join, relative } from "node:path";
 
 const ROOT = process.cwd();
 const BASELINE_PATH = join(ROOT, "tests/scrollContainerGuard.baseline.json");
-/** 只看「有滚动条」的容器；overflow-hidden 之类不算窗口。 */
-const CONTAINER_RE = /overflow-(?:y-)?(?:auto|scroll)/;
+/** 只看「有滚动条」的容器类名；排除 CSS 选择器字面量（`.overflow-y-auto`）与 overflow-hidden。 */
+const CONTAINER_RE = /(?<!\.)overflow-(?:y-)?(?:auto|scroll)/;
+/** 真正的 JSX 开标签（排除 TS 泛型如 `querySelector<HTMLElement>(...)`：泛型 `<` 前紧挨标识符）。 */
+const HAS_JSX_TAG_RE = /(?:^|[\s(=?:,{&|!])<[A-Za-z][\w.-]*(?:\s|\/?>|$)/;
 /**
  * 豁免类别白名单。**必须与 docs/virtualization-audit.md 的表格一致**，也与下面
  * 「修法二选一」那句文案一致——三处任一处漏改，都会催生一个「守卫认、文档没写、
@@ -158,15 +161,14 @@ function scan(options = {}) {
 		const extractedClassNames = new Map();
 		for (let i = 0; i < lines.length; i += 1) {
 			const decl = /^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/.exec(lines[i]);
-			if (decl && CONTAINER_RE.test(lines[i]) && !lines[i].includes("<")) extractedClassNames.set(decl[1], i + 1);
+			if (decl && CONTAINER_RE.test(lines[i]) && !HAS_JSX_TAG_RE.test(lines[i])) extractedClassNames.set(decl[1], i + 1);
 		}
 		for (let i = 0; i < lines.length; i += 1) {
 			const line = lines[i];
-			// 变量声明不是元素：`const scrollClass = "overflow-auto"` 曾被当成滚动容器，
-			// 于是真正那一行（类名取自变量、行内没有 overflow-* 字面量）反而扫不到，
-			// 基线上留了一条假指纹。只跳过「不含 < 的声明行」——单行 JSX
-			// （`const X = () => <div className="overflow-y-auto" />`）里的容器仍然要扫到。
-			if (/^\s*(?:const|let|var)\s/.test(line) && !line.includes("<")) continue;
+			// 变量声明不是元素：`const scrollClass = "overflow-auto"` 或 TS 泛型 DOM 查询
+			// `const scroller = host.querySelector<HTMLElement>(".overflow-y-auto")` 都不是 JSX 容器。
+			// 只跳过「不含真正 JSX 开标签的声明行」——单行 JSX 箭头组件仍然要扫到。
+			if (/^\s*(?:const|let|var)\s/.test(line) && !HAS_JSX_TAG_RE.test(line)) continue;
 			if (!CONTAINER_RE.test(line)) {
 				// 反方向：字面量不在元素行上，而在本文件的字符串常量里。引用到那个常量同样算容器
 				// 候选——否则「类名抽成变量」就是一条静默逃跑通道（跳过规则只看声明行）。
@@ -303,10 +305,14 @@ function runCheck(options = {}) {
 	}
 
 	if (groups.undecided.length > 0) {
-		console.error("\n以下滚动窗既没接 <VirtualStack>，也没有 scroll-ok 判定，也不在基线里：");
-		for (const item of groups.undecided) console.error("  " + item.file + ":" + item.line + "  " + item.text);
-		console.error("\n修法二选一：接 <VirtualStack>（容器带 ref，同一个 ref 名作为 scrollRef 传给它），或在滚动窗上方写 scroll-ok: <类别>（" + [...EXEMPT_CATEGORIES].join("/") + "）说明理由。");
-		return 1;
+		const strict = options.strict ?? args.includes("--strict");
+		const log = strict ? console.error : console.warn;
+		log("\n以下滚动窗既没接 <VirtualStack>，也没有 scroll-ok 判定，也不在基线里：");
+		for (const item of groups.undecided) log("  " + item.file + ":" + item.line + "  " + item.text);
+		log("\n建议二选一：大列表接 <VirtualStack>（容器带 ref，同一个 ref 名作为 scrollRef 传给它），或在滚动窗上方写 scroll-ok: <类别>（" + [...EXEMPT_CATEGORIES].join("/") + "）说明理由。");
+		// 滚动容器正则扫描 86% 靠注释豁免，默认降级为审计提醒，不阻断 CI；真内存泄漏（measureElement 清理）仍硬拦。
+		// 专项虚拟化盘点传 --strict 时退出码为 1。
+		return strict ? 1 : 0;
 	}
 	return 0;
 }

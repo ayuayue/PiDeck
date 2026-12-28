@@ -226,7 +226,10 @@ export function App() {
 			</div>
 		);
 	}
+	return <AppWorkspace />;
+}
 
+function AppWorkspace() {
 	const store = useStore();
 	// Composer input state is owned by ComposerArea; the root does not subscribe to each key.
 	const currentSessionId = useAtomValue(currentSessionIdAtom);

@@ -123,9 +123,9 @@
 - 配置在根 `biome.jsonc`，覆盖 `src/`、`tests/`、`scripts/`、`e2e/`；`docs-site/`、`resources/extensions/`、CSS 不参与。
 - 规则：tab 缩进、双引号、分号、尾逗号、LF；`lineWidth` 320 是刻意取上限——只统一缩进/空格/标点，不做实际折行，因为折行会打破大量「源码正则扫描」契约测试。
 - 提交前 `npm run format`；CI 跑 `npm run check:format`，未格式化红灯。
-- 本地 `git commit` 会跑 `.githooks/pre-commit`（实现见 `scripts/preCommitGate.mjs`）：`check:file-size` + `check:test-shape` + **本次暂存文件**的 biome 格式，全仓扫描但只查暂存文件，约 1–2 秒。跳过：`PI_DECK_SKIP_PRECOMMIT=1 git commit …`（CI 仍会再挡一次，且跳过不该成为常态）。
+- 本地 `git commit` 会跑 `.githooks/pre-commit`（实现见 `scripts/preCommitGate.mjs`）：全部三项（`check:file-size --files`、`check:test-shape --files` 与 biome format）均**只查本次暂存文件**，不因并行工作区里的未提交改动误拦，约 1 秒；全仓核对由 CI 承担。跳过：`PI_DECK_SKIP_PRECOMMIT=1 git commit …`（CI 仍会再挡一次，且跳过不该成为常态）。
 - **新增源码正则扫描契约测试时，正则必须空白容忍**：用 `\s*` 而非字面空格，定位代码块用 `^[\t ]*` 锚点。否则改一次格式整组断言失败。
-- `biome.jsonc` 中通用 `linter` 仍为 `enabled: false`（按触达面增量启用，不一次性引入存量告警）；但已另配 `biome.hooks.jsonc`（`npm run check:hooks`），对 `src/` 强制启用 `correctness/useHookAtTopLevel: "error"`（显式豁免 `src/renderer/src/App.tsx`）以防 React #310 hooks 顺序崩溃。
+- `biome.jsonc` 中通用 `linter` 仍为 `enabled: false`（按触达面增量启用，不一次性引入存量告警）；但已另配 `biome.hooks.jsonc`（`npm run check:hooks`），对 `src/` 全仓（含 `src/renderer/src/App.tsx`，零豁免）强制启用 `correctness/useHookAtTopLevel: "error"` 以防 React #310 hooks 顺序崩溃。
 
 ## 注释
 

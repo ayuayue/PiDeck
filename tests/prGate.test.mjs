@@ -220,17 +220,19 @@ test("密钥写成字面量要人看，process.env 不报", () => {
 });
 
 test("改门禁又带产品代码 → block；加 --allow-protected 才放行", () => {
-	const mixed = pull({
-		files: [
-			{ path: "scripts/check-test-shape.mjs", additions: 3, deletions: 1 },
-			{ path: "src/main/index.ts", additions: 3, deletions: 0 },
-			{ path: "tests/index.test.mjs", additions: 3, deletions: 0 },
-		],
-		changedFiles: 3,
-	});
-	assert.equal(evaluatePull(mixed).verdict, "block");
-	assert.ok(codes(evaluatePull(mixed)).includes("SELF_PROTECTED_PATH"));
-	assert.equal(evaluatePull(mixed, { allowProtected: true }).verdict, "allow");
+	for (const protectedPath of ["scripts/check-test-shape.mjs", "scripts/fileSizeBaseline.json", "scripts/preCommitGate.mjs", "tests/scrollContainerGuard.mjs", ".githooks/pre-commit"]) {
+		const mixed = pull({
+			files: [
+				{ path: protectedPath, additions: 3, deletions: 1 },
+				{ path: "src/main/index.ts", additions: 3, deletions: 0 },
+				{ path: "tests/index.test.mjs", additions: 3, deletions: 0 },
+			],
+			changedFiles: 3,
+		});
+		assert.equal(evaluatePull(mixed).verdict, "block", `${protectedPath} 与产品代码同改必须 block`);
+		assert.ok(codes(evaluatePull(mixed)).includes("SELF_PROTECTED_PATH"));
+		assert.equal(evaluatePull(mixed, { allowProtected: true }).verdict, "allow");
+	}
 });
 
 test("只改 CI 不算门禁自改的 block", () => {

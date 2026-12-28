@@ -64,12 +64,18 @@ test("rename remap only rewrites the path before the fingerprint separator", () 
 	assert.equal(fileOfFingerprint("src/A.tsx :: overflow"), "src/A.tsx");
 });
 
-test("a new overflow container is undecided until its fingerprint is baselined", () => {
-	const content = 'export function X(){ return <div className="overflow-y-auto">a</div>; }\n';
-	const raw = collectScrollIds([{ rel: "src/renderer/src/New.tsx", content }], new Set());
-	assert.equal(raw.length, 1);
-	assert.equal(raw[0].startsWith("src/renderer/src/New.tsx :: "), true);
-	assert.deepEqual(collectScrollIds([{ rel: "src/renderer/src/New.tsx", content }], new Set(raw)), []);
+test("PR scroll check blocks virtualizer measureElement leaks and only flags containers when opted in", () => {
+	const container = 'export function X(){ return <div className="overflow-y-auto">a</div>; }\n';
+	assert.deepEqual(collectScrollIds([{ rel: "src/renderer/src/New.tsx", content: container }], new Set()), []);
+	const strictIds = collectScrollIds([{ rel: "src/renderer/src/New.tsx", content: container }], new Set(), { includeContainers: true });
+	assert.equal(strictIds.length, 1);
+	assert.equal(strictIds[0].startsWith("src/renderer/src/New.tsx :: "), true);
+	assert.deepEqual(collectScrollIds([{ rel: "src/renderer/src/New.tsx", content: container }], new Set(strictIds), { includeContainers: true }), []);
+
+	const leak = "export const ref = (node: HTMLElement | null) => { if (!node) return; virtualizer.measureElement(node); };\n";
+	const leakIds = collectScrollIds([{ rel: "src/renderer/src/Leak.tsx", content: leak }], new Set());
+	assert.equal(leakIds.length, 1);
+	assert.match(leakIds[0], /measure:/);
 });
 
 test("formatProbe uses stdout equality, not the exit code", { skip: !existsSync(biome) }, () => {

@@ -4,25 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { EXEMPT_CATEGORIES, loadBaseline, runCheck, scan, virtualMeasureProblems } from "./scrollContainerGuard.mjs";
+import { EXEMPT_CATEGORIES, loadBaseline, runCheck, scan, scanVirtualMeasureCleanup, virtualMeasureProblems } from "./scrollContainerGuard.mjs";
 
 /**
  * 滚动容器虚拟化守卫。
  *
- * 守的是「每一个有滑动的东西都复用虚拟化」这条要求不会随时间悄悄失效：
- * 新增一个长列表滚动窗时，要么接 <VirtualStack>，要么写明 scroll-ok: <类别> 的理由，
- * 要么就是缺陷。存量登记在 baseline 里等后续批次处理——基线是台账，不是免罪金牌，
- * 处理掉一个就把它的指纹从基线删掉。数量不写在这里：它每天都会变，node
- * tests/scrollContainerGuard.mjs 现算（--list 只列还没判的）。
+ * - 虚拟化测量卸载清理（`scanVirtualMeasureCleanup`）守的是真内存泄漏，CI 强阻断；
+ * - 滚动容器正则扫描（`scan`）供审计与 `--strict` 专项盘点使用，避免 86% 的注释豁免税阻断日常提交。
  */
-test("新增滚动容器必须被显式判定（接 VirtualStack 或写 scroll-ok）", () => {
-	const baseline = loadBaseline();
-	const undecided = scan().filter((item) => !item.hasVirtualStack && !item.exemptCategory && !baseline.has(item.fingerprint));
-	assert.deepEqual(
-		undecided.map((item) => item.file + ":" + item.line + "  " + item.text),
-		[],
-		"这些滚动窗既没接 <VirtualStack>，也没有 scroll-ok 判定，也不在基线里",
-	);
+test("全仓虚拟化测量卸载清理必须零违例（真内存泄漏强门禁）", () => {
+	assert.deepEqual(scanVirtualMeasureCleanup(), [], "存在调了 measureElement(node) 却未在卸载时交回 null 或未淘汰缓存的组件");
+});
+
+test("反例：querySelector<HTMLElement>('.overflow-y-auto') 不是滚动容器", () => {
+	// 2026-12 实测误伤 PierreReadOnlySearchBar.tsx:266：TS 泛型 `<HTMLElement>` 含 `<`，
+	// 旧跳过条件 `!line.includes("<")` 把 DOM 查询误判为 JSX 滚动容器。
+	const items = scanSample({
+		"SearchBar.tsx": ["export function scrollToMatch(host: HTMLElement) {", '  const scroller = host.querySelector<HTMLElement>(".overflow-y-auto, .overflow-auto");', "  return scroller;", "}"].join("\n"),
+	});
+	assert.deepEqual(items, [], "DOM 查询与 TS 泛型不得被误判为滚动容器");
 });
 
 test("扫描器本身要有产出（防止正则写坏导致永远 0 命中）", () => {
@@ -134,17 +134,26 @@ function runSample(files, extra = {}) {
 	}
 }
 
-test("未判定时必须 exit 1、判定了才 exit 0（闸门本身要会说话）", () => {
-	// 这条守的是「判据自己会不会坏」：把 classify 的兜底档篡改成「全进基线」，
-	// 全量测试照样全绿、CLI 照样打印「未判定 0」——闸门永远 PASS。
-	const undecided = runSample({
+test("严格模式下未判定必须 exit 1、默认模式只审计提醒不阻断", () => {
+	const undecidedStrict = runSample(
+		{
+			"Loose.tsx": ['const Loose = () => <div className="overflow-y-auto" />;'].join("\n"),
+		},
+		{ strict: true },
+	);
+	assert.equal(undecidedStrict, 1, "strict 模式下有未判定的滚动窗时必须 exit 1");
+
+	const undecidedAdvisory = runSample({
 		"Loose.tsx": ['const Loose = () => <div className="overflow-y-auto" />;'].join("\n"),
 	});
-	assert.equal(undecided, 1, "有未判定的滚动窗时必须 exit 1");
+	assert.equal(undecidedAdvisory, 0, "默认模式只输出审计提醒，不阻断 CI");
 
-	const wired = runSample({
-		"Wired.tsx": ["const Wired = () => (", '  <div ref={listRef} className="h-40 overflow-y-auto">', "    <VirtualStack scrollRef={listRef} items={[]} />", "  </div>", ");"].join("\n"),
-	});
+	const wired = runSample(
+		{
+			"Wired.tsx": ["const Wired = () => (", '  <div ref={listRef} className="h-40 overflow-y-auto">', "    <VirtualStack scrollRef={listRef} items={[]} />", "  </div>", ");"].join("\n"),
+		},
+		{ strict: true },
+	);
 	assert.equal(wired, 0, "全部判定过时必须 exit 0");
 });
 

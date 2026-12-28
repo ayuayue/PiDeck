@@ -25,7 +25,17 @@ export const LIMITS = {
  * 门禁自身与 CI 定义：PR 能改这些文件，就等于能改判自己的规则。
  * 维护者确需改动时用 `--allow-protected` 显式放行（见 docs/pr-merge-gate.md §1 R6）。
  */
-const PROTECTED_PATHS = [/^scripts\/prGate\.mjs$/, /^tests\/prGate\.test\.mjs$/, /^scripts\/check-[\w-]+\.mjs$/, /^scripts\/testShapeBaseline\.json$/, /^\.github\/workflows\//, /^biome[.\w-]*\.jsonc?$/];
+const PROTECTED_PATHS = [
+	/^scripts\/prGate\.mjs$/,
+	/^tests\/prGate\.test\.mjs$/,
+	/^scripts\/check-[\w-]+\.mjs$/,
+	/^scripts\/(?:preCommitGate|prScopedChecks)\.mjs$/,
+	/^scripts\/(?:testShapeBaseline|fileSizeBaseline)\.json$/,
+	/^tests\/scrollContainerGuard(?:\.baseline\.json|\.mjs|\.test\.mjs)$/,
+	/^\.githooks\//,
+	/^\.github\/workflows\//,
+	/^biome[.\w-]*\.jsonc?$/,
+];
 /**
  * 技能文档判据（`scripts/skills/<skill>/check-<name>.mjs` 与其台账 json）：决定「文档写没写全」。
  * 与上面的门禁同源，但风险低一档——它们只判文档内容，不判产品行为；而技能文档本身在
