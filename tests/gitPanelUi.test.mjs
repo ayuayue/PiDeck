@@ -8,10 +8,12 @@ import { systemIpcSource } from "./helpers/systemIpcSources.mjs";
 import { preloadSource } from "./helpers/preloadSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const panel = gitPanelSource;
 const resourceTree = readFileSync("src/renderer/src/components/app/git/GitResourceTree.tsx", "utf8");
 const graph = readFileSync("src/renderer/src/components/app/git/GitGraph.tsx", "utf8");
+const graphFilter = readFileSync("src/renderer/src/components/app/git/gitGraphFilter.ts", "utf8");
 const panelControls = readFileSync("src/renderer/src/components/app/git/GitPanelControls.tsx", "utf8");
 const gitSurface = [panel, resourceTree, graph, panelControls].join("\n");
 const styles = readRendererStyles();
@@ -149,6 +151,29 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(graph, /allBranches:\s*!ref/);
 		assert.doesNotMatch(graph, /setAllBranches/);
 		assert.doesNotMatch(graph, /git-branch-filter-icon/);
+	});
+
+	test("opens the source control graph on the checked-out branch instead of every branch", () => {
+		// 默认跟随当前分支（对齐 VS Code Source Control Graph 的 Auto），「全部」仍在下拉里可手选。
+		const { initialGraphRef } = loadTsCommonJs("src/renderer/src/components/app/git/gitGraphFilter.ts");
+		assert.equal(initialGraphRef("dev", ["dev", "main"]), "dev");
+		assert.equal(initialGraphRef(null, ["dev"]), ""); // detached HEAD
+		assert.equal(initialGraphRef("dev", []), ""); // 分支信息还没到
+		assert.equal(initialGraphRef("dev", ["dev"], false), ""); // 远端旧 helper 只有 HEAD 分页
+		// 过滤状态由独立模块持有，GitGraph 不再自己存 ref 默认值。
+		assert.match(graphFilter, /export function initialGraphRef\(currentBranch: string \| null, branches: string\[\], refFilter\?: boolean\): string/);
+		assert.match(graphFilter, /if \(refFilter === false\) return "";/);
+		assert.match(graphFilter, /export function useGraphRefFilter/);
+		assert.match(graph, /useGraphRefFilter\(\{ projectId: props\.projectId, sourceKey: props\.sourceKey, currentBranch: props\.currentBranch, branches: props\.branches, refFilter: props\.refFilter \}\)/);
+		// 旧实现是 useState("") + 换仓 setRef("")，会把默认值拉回「全部」。
+		assert.doesNotMatch(graph, /setRef\(""\)/);
+		assert.doesNotMatch(graph, /const \[ref, setRef\] = useState/);
+		// 分支信息不换引用，手选的「全部」才不会被轮询后的 effect 抹掉。
+		assert.match(graphFilter, /const branchesKey = input\.branches\.join\("\\n"\)/);
+		assert.match(graphFilter, /\}, \[input\.projectId, input\.sourceKey, input\.currentBranch, branchesKey, input\.refFilter\]\)/);
+		// 用户手选过就不再自动跟随（否则切分支时会把「全部」抹回当前分支）。
+		assert.match(graphFilter, /if \(userPickedRef\.current\) return;/);
+		assert.match(graphFilter, /userPickedRef\.current = true;/);
 	});
 
 	test("guards async state and constrains visible pane heights", () => {

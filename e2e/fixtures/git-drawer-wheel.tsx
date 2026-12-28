@@ -15,7 +15,10 @@ const history: CommitEntry[] =
 		: [];
 const projectId = "git-drawer-wheel";
 const noop = async () => {};
-const branchInfo: GitBranchInfo = { current: "main", branches: ["main"] };
+const branchInfo: GitBranchInfo = { current: "main", branches: ["main", "dev"] };
+/** 记录每次 commitLog 的过滤参数，供 e2e 断言默认跟随当前分支。 */
+const commitLogCalls: { ref?: string; allBranches?: boolean }[] = [];
+(window as unknown as { __commitLogCalls: typeof commitLogCalls }).__commitLogCalls = commitLogCalls;
 const repos: GitRepoInfo[] = (multiple ? ["", "nested"] : [""]).map((relativePath) => ({
 	target: { projectId, relativePath },
 	relativePath,
@@ -36,7 +39,10 @@ const gitApi: GitDrawerApi = {
 			return { path, displayPath, target: { projectId, relativePath: path }, status: GitStatus.UNTRACKED, letter: "U" };
 		}),
 	}),
-	commitLog: async () => history,
+	commitLog: async (_id, options) => {
+		commitLogCalls.push({ ref: options?.ref, allBranches: options?.allBranches });
+		return history;
+	},
 	commitCount: async () => history.length,
 	commitDetail: async () => null,
 	branchCompare: async () => ({ files: [], ahead: 0, behind: 0 }),
@@ -59,7 +65,7 @@ const gitApi: GitDrawerApi = {
 	unwatchRefs: noop,
 	onRefsChanged: () => () => {},
 	deleteFiles: noop,
-	branches: async () => branchInfo,
+	branches: async () => ({ current: branchInfo.current, branches: [...branchInfo.branches] }),
 	checkout: async () => branchInfo,
 	createBranch: async () => branchInfo,
 };

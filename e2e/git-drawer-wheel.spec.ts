@@ -66,6 +66,23 @@ for (const mode of ["single", "multiple"]) {
 		await expect(subject).toHaveCSS("text-overflow", "ellipsis");
 		expect(await subject.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
 	});
+	test(`source control graph opens on the checked-out branch and keeps a hand-picked filter (${mode})`, async ({ page }) => {
+		await page.goto(`${baseUrl}?mode=${mode}&width=420&history=long`);
+		const fixture = page.getByTestId("git-drawer-fixture");
+		await fixture.getByRole("button", { name: "源代码管理图", exact: true }).click();
+		const graph = fixture.locator('[id^="git-pane-"][id$="-graph"]');
+		const filter = graph.getByRole("combobox", { name: "筛选引用" });
+		// 默认不再拉全分支：跟随左上角的当前分支 main。
+		await expect(filter).toHaveText("main");
+		await expect.poll(() => page.evaluate(() => (window as unknown as { __commitLogCalls: { ref?: string; allBranches?: boolean }[] }).__commitLogCalls.at(-1))).toEqual({ ref: "main", allBranches: false });
+		// 手选「全部」后，后续轮询（分支信息重新到达）不得把它抹回当前分支。
+		await filter.click();
+		await page.getByRole("option", { name: "全部" }).click();
+		await expect(filter).toHaveText("全部");
+		await graph.getByRole("button", { name: "刷新" }).click();
+		await expect(filter).toHaveText("全部");
+		await expect.poll(() => page.evaluate(() => (window as unknown as { __commitLogCalls: { ref?: string; allBranches?: boolean }[] }).__commitLogCalls.at(-1))).toEqual({ ref: undefined, allBranches: true });
+	});
 }
 
 for (const count of [8, 120]) {

@@ -10,6 +10,7 @@ import type { CommitDetail, CommitEntry, GitChangedFile } from "../../../../../s
 import { t, type TranslationKey } from "../../../i18n";
 import { compareStatusLetter, FileIcon, fileNameOnly, statusTone, Twistie } from "./GitResourceTree";
 import { GitCompactFilter, GitGraphFilter, PaneHeader } from "./GitPanelControls";
+import { useGraphRefFilter } from "./gitGraphFilter";
 import { Button } from "../../ui-shadcn/button";
 import { Collapsible, CollapsibleContent } from "../../ui-shadcn/collapsible";
 
@@ -366,7 +367,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 	const [totalCount, setTotalCount] = useState(0);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [ref, setRef] = useState("");
+	const [ref, setRef] = useGraphRefFilter({ projectId: props.projectId, sourceKey: props.sourceKey, currentBranch: props.currentBranch, branches: props.branches, refFilter: props.refFilter });
 	const [expandedHashes, setExpandedHashes] = useState<Set<string>>(() => new Set());
 	const [detailStates, setDetailStates] = useState<Record<string, CommitDetailState>>({});
 	const [hover, setHover] = useState<CommitHoverState | null>(null);
@@ -489,7 +490,6 @@ export function SourceControlGraph(props: GitGraphProps) {
 		setTotalCount(0);
 		setError(null);
 		setLoading(false);
-		setRef("");
 		resetCommitDetails();
 	}, [props.projectId, props.sourceKey, resetCommitDetails]);
 
