@@ -104,6 +104,21 @@ test("最后一轮失败后可重新编辑，不覆盖草稿、不触发发送",
   expect(app.shows("label:重新编辑")).toBe(false);
 });
 
+test("长错误提示首次显示即换行，缩窄后增高，恢复宽度后回到原高度", async () => {
+  const app = await preview();
+  await app.press("label:longNotice");
+  const message = app.texts().find((text) => text.startsWith("API error (403)"))!;
+  const bounds = () => app.layout(message)!;
+  const initial = bounds();
+  expect(initial.width).toBeLessThan(app.layout("id:reader")!.width);
+  expect(initial.height).toBeGreaterThan(19);
+  await app.setViewport(420, 380);
+  expect(bounds().width).toBeLessThan(initial.width);
+  expect(bounds().height).toBeGreaterThan(initial.height);
+  await app.setViewport(640, 380);
+  expect(bounds().height).toBe(initial.height);
+});
+
 test("失败提示仅在可编辑且空闲时提供重新编辑，后续消息使其失效", async () => {
   const app = await preview();
   await app.press("label:notice");

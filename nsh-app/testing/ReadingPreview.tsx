@@ -71,6 +71,13 @@ const actions = {
     ]);
   },
   notice: () => fail(true),
+  longNotice: () => wb.timeline.set([
+    ...rows(1, 2),
+    {
+      id: "long-notice", kind: "notice", tone: "danger",
+      text: `API error (403): {"message":"The requested model is unavailable for this account. Please check the selected model and try again.","requestId":"${"abcd1234".repeat(16)}"}`,
+    },
+  ]),
   lock: () => readOnly.set(!readOnly()),
   busy: () => wb.chat.streaming.set(!wb.chat.streaming()),
   draft: () => wb.draft.set("未发送的草稿"),

@@ -2377,7 +2377,7 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
             size={14}
             style={{ color: tone() === "danger" ? p.danger : p.warning, marginTop: 2 }}
           />
-          <Text style={{ fontSize: 12.5, lineHeight: 19, color: tone() === "danger" ? p.danger : p.warning }}>
+          <Text style={{ flexShrink: 1, minWidth: 0, fontSize: 12.5, lineHeight: 19, color: tone() === "danger" ? p.danger : p.warning }}>
             {props.message().text}
           </Text>
         </View>
