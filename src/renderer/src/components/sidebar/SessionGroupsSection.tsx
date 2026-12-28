@@ -7,12 +7,13 @@
  * 数据在宿主 session-groups.json，读写统一走 desktopApi.sessionGroups（写入前 list 取最新
  * 快照，见 sessionGroupClient）；订阅与刷新由 useSessionGroups 提供，装配成节点放在 ProjectTree
  * （同一份数据还要用于「项目列表里隐藏已入组会话」），本组件只负责渲染与交互。
- * 点击会话走侧栏同一条打开链路（选中 + 按设置登记 Tab）；右键复用项目树的会话菜单
- * （Agent 菜单 / 会话菜单同一判定，见 openSessionRowMenu）。
+ * 点击会话走侧栏同一条打开链路（选中 + 按设置登记 Tab）；右键/「⋯」复用项目树的菜单判定
+ * （Agent 菜单 / 草稿菜单 / 会话菜单统一走 openSessionRowMenu）；草稿行与项目草稿行一样
+ * 在行尾提供悬停删除按钮（deleteDraft），刚分组新建不想用的 Agent 可直接在组内删掉。
  * 会话行的身份徽标、子项计数胶囊与 SessionChildBranch 子项树与项目树 SessionTree 同源，
  * 子项父子关系来自 buildSessionChildIndex（不依赖项目顶层列表是否含父行），父会话入组后子项随行进组。
  */
-import { ChevronRight, Ellipsis, Pin, Plus } from "lucide-react";
+import { ChevronRight, Ellipsis, Pin, Plus, Trash2 } from "lucide-react";
 import { useAtomValue } from "jotai";
 import { useMemo, useState, type DragEvent } from "react";
 import type { Project, SessionGroupColor } from "../../../../shared/types";
@@ -38,7 +39,7 @@ import { collectGroupedSessionIds, projectDirectoryLabel, type SessionGroupNode,
 import { buildSessionChildIndex } from "./sessionChildIndex";
 import { ChildGroupToggle, SessionChildBranch, type SessionChildRowContext } from "./SessionChildRows";
 import { SessionHoverCard } from "./SessionHoverCard";
-import { openSessionRowMenu } from "./sessionRowMenu";
+import { openSessionRowMenu, shouldShowInlineDraftDelete } from "./sessionRowMenu";
 import { SidebarRowTime } from "./SidebarRowTime";
 import { SessionRuntimeStatusDot } from "./SidebarStatusDot";
 import { TitleScrollText } from "./TitleScrollText";
@@ -239,7 +240,11 @@ export function SessionGroupsSection(props: {
 									const projectLabel = projectDirectoryLabel(project, session.projectId);
 									const runtimeSnapshot = props.controller.catalog.runtimeBySessionId[session.id];
 									const runtimeAgent = getBoundSidebarRuntimeAgent(props.controller.catalog, session.id);
-									const menuOpen = (props.controller.menu?.kind === "session" && props.controller.menu.sessionId === session.id) || (runtimeAgent !== undefined && props.controller.menu?.kind === "agent" && props.controller.menu.agentId === runtimeAgent.id);
+									const showInlineDelete = shouldShowInlineDraftDelete(session, props.controller.catalog);
+									const menuOpen =
+										(props.controller.menu?.kind === "session" && props.controller.menu.sessionId === session.id) ||
+										(props.controller.menu?.kind === "draft" && props.controller.menu.sessionId === session.id) ||
+										(runtimeAgent !== undefined && props.controller.menu?.kind === "agent" && props.controller.menu.agentId === runtimeAgent.id);
 									const pinned = props.controller.isSessionPinned(session.id);
 									const pendingAsk = hasPendingAskForSession(session.id, sessionRuntimeUiById);
 									// groupKey 按分组实例隔离：同一会话放进两个分组时，两边的子项展开态互不打架；
@@ -305,20 +310,38 @@ export function SessionGroupsSection(props: {
 												</SessionHoverCard>
 												<ChildGroupToggle kind="linked" groupKey={groupKey} count={linkedCount} expanded={linkedExpanded} onToggle={props.controller.toggleChildGroup} />
 												<ChildGroupToggle kind="agents" groupKey={groupKey} count={childCount} expanded={agentsExpanded} onToggle={props.controller.toggleChildGroup} />
-												<Button
-													type="button"
-													variant="ghost"
-													size="icon-xs"
-													className={cn(ROW_MORE_ACTIONS_CLASS, menuOpen && "pointer-events-auto opacity-100")}
-													aria-label={t("sidebar.moreActions")}
-													title={t("sidebar.moreActions")}
-													onClick={(event) => {
-														event.stopPropagation();
-														openSessionRowMenu(props.controller, event, session.projectId, session.id);
-													}}
-												>
-													<Ellipsis size={14} aria-hidden="true" />
-												</Button>
+												{showInlineDelete ? (
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon-xs"
+														className={cn(ROW_MORE_ACTIONS_CLASS, "hover:bg-danger-soft hover:text-danger dark:hover:bg-danger-soft dark:hover:text-danger", menuOpen && "pointer-events-auto opacity-100")}
+														aria-label={t("common.delete")}
+														title={t("common.delete")}
+														data-group-session-delete={session.id}
+														onClick={(event) => {
+															event.stopPropagation();
+															void props.actions.sessions.deleteDraft(session);
+														}}
+													>
+														<Trash2 size={14} aria-hidden="true" />
+													</Button>
+												) : (
+													<Button
+														type="button"
+														variant="ghost"
+														size="icon-xs"
+														className={cn(ROW_MORE_ACTIONS_CLASS, menuOpen && "pointer-events-auto opacity-100")}
+														aria-label={t("sidebar.moreActions")}
+														title={t("sidebar.moreActions")}
+														onClick={(event) => {
+															event.stopPropagation();
+															openSessionRowMenu(props.controller, event, session.projectId, session.id);
+														}}
+													>
+														<Ellipsis size={14} aria-hidden="true" />
+													</Button>
+												)}
 											</div>
 											<SessionChildBranch
 												ctx={childCtx}

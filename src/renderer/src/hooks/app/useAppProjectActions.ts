@@ -1,6 +1,8 @@
 import { useCallback } from "react";
 import type { createStore } from "jotai";
 import { sessionCatalogLoadStateAtom } from "../../atoms";
+import { sessionGroupsAtom } from "../../atoms/host-plugin-atoms";
+import { pruneDeletedSessionFromGroups, removeIdsFromSessionGroups } from "../../components/sidebar/sessionGroupClient";
 import { removeProjectsSequentially, type BatchProjectRemovalOutcome } from "../../utils/batchProjectRemoval";
 import { reorderProjectList } from "../../utils/projectOrder";
 import { isChatProject } from "../../rendererUtils";
@@ -87,10 +89,21 @@ export function useAppProjectActions(deps: AppProjectActionsDeps): AppProjectAct
 	async function deleteDraftSession(session: SessionRecord) {
 		try {
 			await api.sessions.deleteRecord(session.id);
-			// A false result means another path already removed the catalog record;
-			// clear the stale sidebar row the same way as a successful deletion.
+			// 所有草稿删除入口（分组行/项目草稿行的垃圾桶、草稿菜单、Agent 菜单删除草稿）都收口到这里：
+			// 先在同一同步块里摘掉本地分组引用与本地会话记录，再异步落盘分组 store。
+			// 否则先删记录再异步改引用时，删空组内最后一个草稿会让分组在「引用非空但解析为空」的中间帧
+			// 被 buildSessionGroupNodes 整组隐藏，随后再闪回来。落盘失败只影响持久化，不回滚已删会话。
+			const idsToRemove = [session.id, ...(session.mergedSessionIds ?? [])];
+			store.set(sessionGroupsAtom, removeIdsFromSessionGroups(store.get(sessionGroupsAtom), idsToRemove));
 			removeSessionState(session.id);
 			removeSessionComposerState(session.id);
+			try {
+				const persistedGroups = await pruneDeletedSessionFromGroups(idsToRemove);
+				// 即使部分组落盘失败返回的是磁盘未摘引用的旧列表，本地 atom 也不能把已删 id 加回来（否则分组又会消失）。
+				store.set(sessionGroupsAtom, removeIdsFromSessionGroups(persistedGroups, idsToRemove));
+			} catch {
+				/* 分组引用清理失败由后续 store onChanged / 重启加载收敛，不影响已删除会话 */
+			}
 		} catch (error) {
 			showToast(error instanceof Error ? error.message : String(error), 4000);
 		}

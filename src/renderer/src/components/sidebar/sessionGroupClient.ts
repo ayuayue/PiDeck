@@ -57,3 +57,61 @@ export function addSessionToGroup(groupId: string, sessionId: string, session?: 
 		return { changed: result.changed, groupName: result.group?.name };
 	});
 }
+
+function pruneGroupIds(group: SessionGroup, remove: ReadonlySet<string>): SessionGroup {
+	if (remove.size === 0) return group;
+	const payload = applySessionGroupMembership(group, { removeSessionIds: [...remove] });
+	const nextIds = payload.sessionIds ?? [];
+	if (nextIds.length === group.sessionIds.length) return group;
+	return { ...group, sessionIds: nextIds };
+}
+
+/** 纯函数：从分组列表中同步移除给定会话引用（不改原引用），供本地 atom 乐观更新复用。 */
+export function removeIdsFromSessionGroups(groups: readonly SessionGroup[], sessionIdsToRemove: readonly string[]): SessionGroup[] {
+	const remove = new Set(sessionIdsToRemove.filter((id) => typeof id === "string" && id.length > 0));
+	return groups.map((group) => pruneGroupIds(group, remove));
+}
+
+/**
+ * 会话删除后把引用（含身份合并别名）持久化到宿主分组 store，并返回最终分组列表。
+ *
+ * 为什么需要：session-groups store 不追删引用，group.sessionIds 留着已删 id 时，
+ * buildSessionGroupNodes 会把「total === 0 但 sessionIds 非空」的组整组隐藏。
+ *
+ * 实现约束：全部在一个串行写任务里完成（只 list 一次，只写变化的组）；
+ * 单组保存失败（如并发删组抛 session-group-not-found）不中断其余组，最后统一 list 对账。
+ */
+export function pruneDeletedSessionFromGroups(sessionIdsToRemove: readonly string[]): Promise<SessionGroup[]> {
+	const remove = new Set(sessionIdsToRemove.filter((id) => typeof id === "string" && id.length > 0));
+	if (remove.size === 0) return desktopApi.sessionGroups.list();
+	return enqueueWrite(async () => {
+		const groups = await desktopApi.sessionGroups.list();
+		let lastSaved: SessionGroup[] | null = null;
+		let anySaveFailed = false;
+		for (const group of groups) {
+			const next = pruneGroupIds(group, remove);
+			if (next === group) continue;
+			try {
+				lastSaved = await desktopApi.sessionGroups.save({
+					id: next.id,
+					name: next.name,
+					color: next.color,
+					createdAt: next.createdAt,
+					sessionIds: next.sessionIds,
+					dirs: next.dirs,
+					...(next.scope ? { scope: next.scope } : {}),
+				});
+			} catch {
+				anySaveFailed = true;
+			}
+		}
+		if (anySaveFailed) {
+			try {
+				return await desktopApi.sessionGroups.list();
+			} catch {
+				/* 对账 list 失败时退回最近一次成功返回或起始快照 */
+			}
+		}
+		return lastSaved ?? groups;
+	});
+}

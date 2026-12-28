@@ -182,8 +182,11 @@ test("runtime context authorization uses the record binding instead of a same-pa
 	assert.equal(getBoundSidebarRuntimeAgent(catalog, "session-b"), undefined);
 	assert.equal(getBoundSidebarRuntimeAgent(catalog, "session-c").id, "live");
 	const source = readFileSync("src/renderer/src/components/sidebar/SessionTree.tsx", "utf8");
-	assert.match(source, /getBoundSidebarRuntimeAgent\(props\.controller\.catalog, session\.id\)/);
+	const rowMenu = readFileSync("src/renderer/src/components/sidebar/sessionRowMenu.ts", "utf8");
+	assert.match(source, /getBoundSidebarRuntimeAgent\(props\.controller\.catalog, child\.session\.id\)/);
+	assert.match(rowMenu, /getBoundSidebarRuntimeAgent\(controller\.catalog, sessionId\)/);
 	assert.doesNotMatch(source, /getAgentForSessionPath/);
+	assert.doesNotMatch(rowMenu, /getAgentForSessionPath/);
 });
 
 test("request gate rejects stale menu results after a newer request or close", () => {
@@ -208,11 +211,15 @@ test("unstarted drafts have an independent delete control and context menu", () 
 	const styles = readFileSync("src/renderer/src/styles/workspace.css", "utf8");
 
 	assert.match(controller, /kind: "draft"/);
-	assert.match(sessionTree, /const openDraftContext/);
-	assert.match(sessionTree, /getBoundSidebarRuntimeAgent\(props\.controller\.catalog, session\.id\)/);
-	assert.match(sessionTree, /kind: "agent",\s*agentId: runtimeAgent\.id/);
+	// 草稿菜单判定收敛到共享 openSessionRowMenu（live runtime → Agent 菜单，无 live runtime 的草稿 → draft 菜单，
+	// 其余 → session 菜单）；行为断言见 tests/sessionRowMenu.test.mjs。分组草稿行同样走这一入口。
+	const groups = readFileSync("src/renderer/src/components/sidebar/SessionGroupsSection.tsx", "utf8");
+	const rowMenu = readFileSync("src/renderer/src/components/sidebar/sessionRowMenu.ts", "utf8");
 	assert.match(sessionTree, /draft-session-row/);
-	assert.match(sessionTree, /onContextMenu=\{\(event\) => openDraftContext\(event, session\)\}/);
+	assert.match(sessionTree, /onContextMenu=\{\(event\) => openSessionRowMenu\(props\.controller, event, props\.project\.id, session\.id, false\)\}/);
+	assert.match(rowMenu, /session\.status === "draft" && !getBoundSidebarRuntimeAgent\(catalog, session\.id\)/);
+	assert.match(groups, /shouldShowInlineDraftDelete\(session, props\.controller\.catalog\)/);
+	assert.match(groups, /deleteDraft\(session\)/);
 	assert.match(sessionTree, /<Button variant="ghost" size="icon"[\s\S]*className="draft-session-delete"/);
 	assert.doesNotMatch(sessionTree, /<span className="project-action" role="button"/);
 	assert.match(parts, /DraftSessionContextMenu/);

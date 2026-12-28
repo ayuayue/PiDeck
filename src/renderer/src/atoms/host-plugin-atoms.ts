@@ -1,7 +1,14 @@
 import { atom } from "jotai";
 import type { HostPluginCatalog, HostPluginPanelPresentation } from "../../../shared/types/hostPlugin";
+import type { SessionGroup } from "../../../shared/types";
 import { desktopApi } from "../desktopApi";
 import { deactivateWorkspacePageAtom } from "./workspace-page-atoms";
+
+/**
+ * 会话分组列表的本地缓存：由 useSessionGroups 订阅宿主 store onChanged 维护，
+ * 侧栏删除会话后需要「与 sessionRecords 同帧摘掉引用」时也直接写它，避免等广播回流造成空引用中间帧。
+ */
+export const sessionGroupsAtom = atom<SessionGroup[]>([]);
 
 export type HostPluginCatalogState = { catalog?: HostPluginCatalog; error?: string };
 /** One catalog subscription for the settings page, command palette and panel host. */

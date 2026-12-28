@@ -132,8 +132,7 @@ export function SessionTree(props: {
 		.filter((session) => !linkedChildIds.has(session.id))
 		.filter((session) => matchesSearch(session.title, search))
 		.filter((session) => filterSidebarSessions([session], filter).length > 0)
-		// 草稿不参与分组隐藏：草稿行的删除入口只在项目列表的草稿行/草稿菜单里，
-		// 分组行只会弹普通会话菜单（没有「删除草稿」）。
+		// 草稿保持项目列表既有可见性（不按分组隐藏）；分组内的草稿行同样提供删除按钮与草稿菜单，两处行为一致。
 		.sort((left, right) => compareSessionsForSortMode(left, right, props.controller.sessionSortMode));
 	const catalogLoading = props.controller.catalog.catalogLoadStateByProject[props.project.id]?.status === "loading";
 	const canCollapseChildren = props.controller.hasExpandedChildren(props.project.id);
@@ -186,29 +185,8 @@ export function SessionTree(props: {
 
 	const openContext = (event: React.MouseEvent, session: SessionSummary, pinnable = true) => {
 		// 菜单判定收敛到 openSessionRowMenu：分组树的行也用同一入口，避免同一会话在两处弹不同菜单。
-		openSessionRowMenu(props.controller, event, props.project.id, session.id, pinnable);
-	};
-	const openDraftContext = (event: React.MouseEvent, session: SessionRecord) => {
-		event.preventDefault();
-		const runtimeAgent = getBoundSidebarRuntimeAgent(props.controller.catalog, session.id);
-		if (runtimeAgent) {
-			// 运行中也给删除：主进程会先停后删，不必先关 Agent。
-			void props.controller.openMenu({
-				kind: "agent",
-				agentId: runtimeAgent.id,
-				pinnable: false,
-				x: event.clientX,
-				y: event.clientY,
-			});
-			return;
-		}
-		void props.controller.openMenu({
-			kind: "draft",
-			projectId: props.project.id,
-			sessionId: session.id,
-			x: event.clientX,
-			y: event.clientY,
-		});
+		// projectId 优先取会话自身归属（子项可能跨项目挂靠），保证 SidebarContent 能按桶解析到记录。
+		openSessionRowMenu(props.controller, event, session.projectId ?? props.project.id, session.id, pinnable);
 	};
 	const childCtx: SessionChildRowContext = {
 		project: props.project,
@@ -422,7 +400,7 @@ export function SessionTree(props: {
 					const runtime = props.controller.catalog.runtimeBySessionId[session.id];
 					return (
 						<SidebarRemovalRow key={`draft:${session.id}`} itemId={session.id}>
-							<div className={cn("draft-session-row group/draft grid items-center gap-1", "grid-cols-[minmax(0,1fr)_2rem]")} onContextMenu={(event) => openDraftContext(event, session)}>
+							<div className={cn("draft-session-row group/draft grid items-center gap-1", "grid-cols-[minmax(0,1fr)_2rem]")} onContextMenu={(event) => openSessionRowMenu(props.controller, event, props.project.id, session.id, false)}>
 								<SessionHoverCard session={session} title={session.title} projectName={props.project.name} status={runtime?.status} disabled={Boolean(props.controller.menu)}>
 									<button
 										type="button"
