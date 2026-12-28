@@ -88,3 +88,93 @@ test("命令面板可直接跳转到模型与供应商设置", async () => {
   await app.waitUntil(() => app.shows("label:选择默认模型"));
   expect(app.texts()).toContain("模型与供应商");
 });
+
+test("拉取远端模型：capabilities.network 放行 GET /models 并支持勾选导入", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1440,
+    height: 900,
+    platform: "windows",
+    colorScheme: "light",
+    network: {
+      "GET https://api.deepseek.com/v1/models": {
+        status: 200,
+        body: {
+          object: "list",
+          data: [
+            { id: "deepseek-v4", owned_by: "deepseek" },
+            { id: "deepseek-r2-preview", owned_by: "deepseek" },
+          ],
+        },
+      },
+    },
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+
+  await app.keyboard.press("mod+,");
+  await app.waitUntil(() => app.shows("label:关闭设置"));
+  await app.press("设置分类 模型与供应商");
+  await app.waitUntil(() => app.shows("label:从接口拉取模型列表"));
+
+  await app.press("label:从接口拉取模型列表");
+  await app.waitUntil(() => app.shows("label:选择远端模型 deepseek-r2-preview"), { timeout: 4000 });
+  expect(app.texts().some((t) => t.includes("capabilities.network") || t.includes("not granted"))).toBe(false);
+
+  await app.press("导入所选 (1)");
+  await app.waitUntil(() => app.shows("label:删除模型 deepseek-r2-preview"), { timeout: 4000 });
+  expect(app.texts()).toContain("deepseek-r2-preview");
+});
+
+test("设置弹窗尺寸随窗口自适应且长模型 ID 不与能力胶囊重叠", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1440,
+    height: 900,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+
+  await app.keyboard.press("mod+,");
+  await app.waitUntil(() => app.shows("label:关闭设置"));
+  await app.press("设置分类 模型与供应商");
+  await app.waitUntil(() => app.shows("label:切换推理能力 codebuddy/deepseek-v4.1-flash-experimental-long-model-id"));
+
+  const wideDialog = app.layout("id:settings-dialog-panel");
+  expect(wideDialog).not.toBeNull();
+  // 外层 Dialog 为 1220×820 含 1px 边框，内层内容区为 1218×818
+  expect(wideDialog!.width).toBe(1218);
+  expect(wideDialog!.height).toBe(818);
+  expect(wideDialog!.x).toBeGreaterThanOrEqual(0);
+  expect(wideDialog!.y).toBeGreaterThanOrEqual(0);
+
+  const wideId = app.layout("text:codebuddy/deepseek-v4.1-flash-experimental-long-model-id");
+  const wideCap = app.layout("text:1M 上下文 · 128K 输出");
+  const widePill = app.layout("label:切换推理能力 codebuddy/deepseek-v4.1-flash-experimental-long-model-id");
+  expect(wideId).not.toBeNull();
+  expect(wideCap).not.toBeNull();
+  expect(widePill).not.toBeNull();
+  expect(wideId!.x + wideId!.width).toBeLessThanOrEqual(widePill!.x);
+  expect(wideCap!.x + wideCap!.width).toBeLessThanOrEqual(widePill!.x);
+
+  await app.setViewport(1040, 640);
+  await app.waitUntil(() => {
+    const box = app.layout("id:settings-dialog-panel");
+    return box !== null && box.width <= 1040 && box.height <= 640;
+  });
+
+  const compactDialog = app.layout("id:settings-dialog-panel");
+  expect(compactDialog).not.toBeNull();
+  // 1040×640 下外层自适应为 960×576（含 1px 边框），内层内容区为 958×574
+  expect(compactDialog!.width).toBe(958);
+  expect(compactDialog!.height).toBe(574);
+  expect(compactDialog!.x).toBeGreaterThanOrEqual(0);
+  expect(compactDialog!.y).toBeGreaterThanOrEqual(0);
+
+  const compactId = app.layout("text:codebuddy/deepseek-v4.1-flash-experimental-long-model-id");
+  const compactCap = app.layout("text:1M 上下文 · 128K 输出");
+  const compactPill = app.layout("label:切换推理能力 codebuddy/deepseek-v4.1-flash-experimental-long-model-id");
+  expect(compactId).not.toBeNull();
+  expect(compactCap).not.toBeNull();
+  expect(compactPill).not.toBeNull();
+  expect(compactId!.x + compactId!.width).toBeLessThanOrEqual(compactPill!.x);
+  expect(compactCap!.x + compactCap!.width).toBeLessThanOrEqual(compactPill!.x);
+});

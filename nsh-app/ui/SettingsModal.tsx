@@ -1,4 +1,4 @@
-import { Image, Scroll, signal, Text, View } from "nsh";
+import { Image, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Switch, Tab, Tabs } from "nsh/base";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
@@ -72,10 +72,14 @@ function bytesText(bytes: number): string {
   return `${bytes} B`;
 }
 
-function dialogStyle(p: Palette) {
+function dialogStyle(p: Palette, viewport: { width: number; height: number }) {
+  const vw = viewport.width > 0 ? viewport.width : 1440;
+  const vh = viewport.height > 0 ? viewport.height : 900;
+  const width = Math.min(1220, Math.max(320, Math.round(vw - 80)));
+  const height = Math.min(820, Math.max(320, Math.round(vh - 64)));
   return {
-    width: 940,
-    height: 648,
+    width,
+    height,
     alignSelf: "center" as const,
     marginHorizontal: "auto" as const,
     marginVertical: "auto" as const,
@@ -749,13 +753,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       animation="fade"
       accessibilityLabel="设置"
       backdropStyle={{ backgroundColor: p.overlay }}
-      style={dialogStyle(p)}
+      style={dialogStyle(p, windowSize())}
       onCancel={close}
       onOpenChange={({ open }) => {
         if (!open) close();
       }}
     >
-      <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+      <View testID="settings-dialog-panel" style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         {/* 左侧分类 */}
         <View
           style={{

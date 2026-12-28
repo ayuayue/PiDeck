@@ -118,6 +118,20 @@
     "windows": true,
     "picker": true,
     "clipboard": true,
+    "network": {
+      "http": [
+        {
+          "host": "*",
+          "methods": [
+            "GET"
+          ],
+          "schemes": [
+            "http",
+            "https"
+          ]
+        }
+      ]
+    },
     "openUrl": {
       "schemes": [
         "https",

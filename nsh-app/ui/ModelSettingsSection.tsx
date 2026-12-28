@@ -924,7 +924,10 @@ export function ModelSettingsSection(props: {
                   fontWeight: 500,
                   color: defaultModelId() ? p.inkStrong : p.mist,
                   fontFamily: FONT_SANS,
+                  flexShrink: 1,
+                  minWidth: 0,
                   numberOfLines: 1,
+                  textOverflow: "ellipsis",
                 }}
               >
                 {defaultModelId() ? defaultModelId() : "未设置"}
@@ -999,14 +1002,16 @@ export function ModelSettingsSection(props: {
                               hoverStyle={{ backgroundColor: isActive() ? p.accentSoft : p.ashHover }}
                             >
                               <ProviderBadge provider={item().provider} size={16} />
-                              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                              <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 1 }}>
                                 <Text
                                   style={{
                                     fontSize: 12,
                                     lineHeight: 16,
                                     fontWeight: isActive() ? 600 : 500,
                                     color: p.inkStrong,
+                                    minWidth: 0,
                                     numberOfLines: 1,
+                                    textOverflow: "ellipsis",
                                   }}
                                 >
                                   {item().name}
@@ -1017,7 +1022,9 @@ export function ModelSettingsSection(props: {
                                     lineHeight: 14,
                                     color: p.graphite,
                                     fontFamily: FONT_MONO,
+                                    minWidth: 0,
                                     numberOfLines: 1,
+                                    textOverflow: "ellipsis",
                                   }}
                                 >
                                   {providerDisplayName(item().provider)} · {item().id}
@@ -2081,12 +2088,23 @@ export function ModelSettingsSection(props: {
                               }}
                             >
                               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 1 }}>
                                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
                                     远端可用模型
                                   </Text>
                                   <If when={!!fetchEndpoint()}>
-                                    <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                                    <Text
+                                      tooltip={tip(p, fetchEndpoint())}
+                                      style={{
+                                        fontSize: 10.5,
+                                        lineHeight: 14,
+                                        color: p.graphite,
+                                        fontFamily: FONT_MONO,
+                                        minWidth: 0,
+                                        numberOfLines: 1,
+                                        textOverflow: "ellipsis",
+                                      }}
+                                    >
                                       {fetchEndpoint()}
                                     </Text>
                                   </If>
@@ -2160,7 +2178,7 @@ export function ModelSettingsSection(props: {
                                     />
                                   </View>
 
-                                  <Scroll style={{ maxHeight: 196 }}>
+                                  <Scroll style={{ maxHeight: 240 }}>
                                     <View style={{ gap: 3 }}>
                                       <Each of={filteredFetchedModels()} key={(m) => m.id}>
                                         {(m) => {
@@ -2206,28 +2224,32 @@ export function ModelSettingsSection(props: {
                                                   <Icon icon={Check} size={10} style={{ color: p.onBrand }} />
                                                 </If>
                                               </View>
-                                              <View style={{ flex: 1, minWidth: 0 }}>
+                                              <View style={{ flex: 1, minWidth: 0, overflow: "hidden" }}>
                                                 <Text
+                                                  tooltip={tip(p, m().id)}
                                                   style={{
                                                     fontSize: 12,
                                                     lineHeight: 16,
                                                     fontWeight: 500,
                                                     color: p.inkStrong,
                                                     fontFamily: FONT_MONO,
+                                                    flexShrink: 1,
+                                                    minWidth: 0,
                                                     numberOfLines: 1,
+                                                    textOverflow: "ellipsis",
                                                   }}
                                                 >
                                                   {m().id}
                                                 </Text>
                                               </View>
                                               <If when={m().reasoning}>
-                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.info }}>推理</Text>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.info, flexShrink: 0 }}>推理</Text>
                                               </If>
                                               <If when={m().input.includes("image")}>
-                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.success }}>视觉</Text>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.success, flexShrink: 0 }}>视觉</Text>
                                               </If>
                                               <If when={already()}>
-                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist }}>已有</Text>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, flexShrink: 0 }}>已有</Text>
                                               </If>
                                             </View>
                                           );
@@ -2427,28 +2449,51 @@ export function ModelSettingsSection(props: {
                                             gap: 8,
                                           }}
                                         >
-                                          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                                              <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.inkStrong, numberOfLines: 1 }}>
+                                          <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 2 }}>
+                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
+                                              <Text
+                                                tooltip={tip(p, m().name || m().id)}
+                                                style={{
+                                                  fontSize: 12.5,
+                                                  lineHeight: 17,
+                                                  fontWeight: 500,
+                                                  color: p.inkStrong,
+                                                  flexShrink: 1,
+                                                  minWidth: 0,
+                                                  numberOfLines: 1,
+                                                  textOverflow: "ellipsis",
+                                                }}
+                                              >
                                                 {m().name || m().id}
                                               </Text>
                                               <If when={isDef()}>
-                                                <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: p.brandSoft }}>
+                                                <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, backgroundColor: p.brandSoft, flexShrink: 0 }}>
                                                   <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>默认</Text>
                                                 </View>
                                               </If>
                                               <If when={tState()?.status === "ok"}>
-                                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.success, fontVariant: ["tabular-nums"] }}>
+                                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.success, fontVariant: ["tabular-nums"], flexShrink: 0 }}>
                                                   ✓ {(tState() as { latencyMs: number }).latencyMs}ms
                                                 </Text>
                                               </If>
                                               <If when={tState()?.status === "error"}>
-                                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.danger, numberOfLines: 1 }}>
+                                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.danger, numberOfLines: 1, flexShrink: 0 }}>
                                                   × 失败
                                                 </Text>
                                               </If>
                                             </View>
-                                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                                            <Text
+                                              tooltip={tip(p, m().id)}
+                                              style={{
+                                                fontSize: 11,
+                                                lineHeight: 14,
+                                                color: p.graphite,
+                                                fontFamily: FONT_MONO,
+                                                minWidth: 0,
+                                                numberOfLines: 1,
+                                                textOverflow: "ellipsis",
+                                              }}
+                                            >
                                               {m().id}
                                             </Text>
                                           </View>
@@ -2526,15 +2571,19 @@ export function ModelSettingsSection(props: {
                                           gap: 8,
                                         }}
                                       >
-                                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                        <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: 2 }}>
+                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
                                             <Text
+                                              tooltip={tip(p, m().name || m().id)}
                                               style={{
                                                 fontSize: 12.5,
                                                 lineHeight: 17,
                                                 fontWeight: 500,
                                                 color: p.inkStrong,
+                                                flexShrink: 1,
+                                                minWidth: 0,
                                                 numberOfLines: 1,
+                                                textOverflow: "ellipsis",
                                               }}
                                             >
                                               {m().name || m().id}
@@ -2546,6 +2595,7 @@ export function ModelSettingsSection(props: {
                                                   paddingVertical: 1,
                                                   borderRadius: 4,
                                                   backgroundColor: p.brandSoft,
+                                                  flexShrink: 0,
                                                 }}
                                               >
                                                 <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
@@ -2561,28 +2611,42 @@ export function ModelSettingsSection(props: {
                                                   fontWeight: 500,
                                                   color: p.success,
                                                   fontVariant: ["tabular-nums"],
+                                                  flexShrink: 0,
                                                 }}
                                               >
                                                 ✓ {(tState() as { latencyMs: number }).latencyMs}ms
                                               </Text>
                                             </If>
                                           </View>
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, overflow: "hidden" }}>
                                             <If when={Boolean(m().name && m().name !== m().id)}>
                                               <Text
+                                                tooltip={tip(p, m().id)}
                                                 style={{
                                                   fontSize: 11,
                                                   lineHeight: 14,
                                                   color: p.graphite,
                                                   fontFamily: FONT_MONO,
+                                                  flexShrink: 1,
+                                                  minWidth: 0,
                                                   numberOfLines: 1,
+                                                  textOverflow: "ellipsis",
                                                 }}
                                               >
                                                 {m().id}
                                               </Text>
                                             </If>
                                             <If when={!!capacityText()}>
-                                              <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontVariant: ["tabular-nums"] }}>
+                                              <Text
+                                                style={{
+                                                  fontSize: 10.5,
+                                                  lineHeight: 14,
+                                                  color: p.mist,
+                                                  fontVariant: ["tabular-nums"],
+                                                  flexShrink: 0,
+                                                  numberOfLines: 1,
+                                                }}
+                                              >
                                                 {capacityText()}
                                               </Text>
                                             </If>
