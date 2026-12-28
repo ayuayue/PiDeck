@@ -281,63 +281,12 @@ fn load_archive_meta(path: &str) -> Option<Value> {
 // 进程命令
 // ---------------------------------------------------------------------------
 
-#[cfg(windows)]
-fn quote_cmd_arg(arg: &str) -> String {
-    if arg.is_empty() {
-        return "\"\"".to_owned();
-    }
-    if arg.contains(' ') || arg.contains('\t') || arg.contains('"') || arg.contains('&') || arg.contains('|') || arg.contains('<') || arg.contains('>') || arg.contains('^') {
-        let escaped = arg.replace('"', "\\\"");
-        format!("\"{escaped}\"")
-    } else {
-        arg.to_owned()
-    }
-}
-
-fn build_process(tool: &AcpToolConfig, cwd: &Path) -> Result<Command, String> {
-    let resolved = settings::resolve_executable(&tool.command);
-    let mut cmd = {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            if let Some(path) = resolved.as_ref() {
-                let ext = path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(str::to_ascii_lowercase)
-                    .unwrap_or_default();
-                if ext == "cmd" || ext == "bat" {
-                    let mut line = quote_cmd_arg(&path.to_string_lossy());
-                    for arg in &tool.args {
-                        line.push(' ');
-                        line.push_str(&quote_cmd_arg(arg));
-                    }
-                    let mut c = Command::new("cmd");
-                    c.arg("/D").arg("/S").arg("/C");
-                    c.raw_arg(line);
-                    c
-                } else {
-                    let mut c = Command::new(path);
-                    c.args(&tool.args);
-                    c
-                }
-            } else {
-                let mut c = Command::new(&tool.command);
-                c.args(&tool.args);
-                c
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let program = resolved
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| tool.command.clone());
-            let mut c = Command::new(program);
-            c.args(&tool.args);
-            c
-        }
-    };
+fn build_process(tool: &AcpToolConfig, cwd: &Path) -> Command {
+    let program = settings::resolve_executable(&tool.command)
+        .unwrap_or_else(|| PathBuf::from(&tool.command));
+    // Rust 在 Windows 上自动为 .cmd/.bat 调用 cmd.exe，并处理含空格的路径和参数。
+    let mut cmd = Command::new(program);
+    cmd.args(&tool.args);
     cmd.current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -353,7 +302,7 @@ fn build_process(tool: &AcpToolConfig, cwd: &Path) -> Result<Command, String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
-    Ok(cmd)
+    cmd
 }
 
 // ---------------------------------------------------------------------------
@@ -1303,7 +1252,7 @@ fn spawn_engine(
     if !cwd_path.is_dir() {
         return Err(format!("项目目录不存在：{cwd}"));
     }
-    let mut cmd = build_process(&tool, cwd_path)?;
+    let mut cmd = build_process(&tool, cwd_path);
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("无法启动 ACP 工具「{}」（{}）：{e}", tool.name, tool.command))?;
@@ -2031,7 +1980,7 @@ struct DiscoveryProc {
 
 impl DiscoveryProc {
     fn spawn(tool: &AcpToolConfig, cwd: &Path) -> Result<Self, String> {
-        let mut cmd = build_process(tool, cwd)?;
+        let mut cmd = build_process(tool, cwd);
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("无法启动 ACP 工具「{}」（{}）：{e}", tool.name, tool.command))?;
@@ -2367,6 +2316,24 @@ pub fn import_sessions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn codebuddy_launches_npx_cmd_alongside_unix_shim() {
+        let dir = std::env::temp_dir().join(format!("pideck acp npx {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let npx = dir.join("npx");
+        std::fs::write(&npx, "#!/bin/sh\n").unwrap();
+        std::fs::write(npx.with_extension("cmd"), "@echo %~1 %~2 %~3\r\n").unwrap();
+        let mut tool = settings::preset_to_tool(settings::preset_by_id("codebuddy").unwrap());
+        assert_eq!(tool.command, "npx");
+        tool.command = npx.to_string_lossy().into_owned();
+        let output = build_process(&tool, &dir).output();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let output = output.unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "-y @tencent-ai/codebuddy-code --acp");
+    }
 
     #[test]
     fn picks_permission_option_by_level() {

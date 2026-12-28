@@ -3,6 +3,7 @@ import { Input, Popover, Slider } from "nsh/base";
 import { Icon } from "./icon";
 import { Check, ChevronDown, ChevronUp, Layers, Lightbulb, Search, Settings, Star, X } from "nsh-icon-lucide";
 import anthropicLogo from "../assets/brands/anthropic.svg";
+import codebuddyLogo from "../assets/brands/codebuddy.svg";
 import codexLogo from "../assets/brands/codex.svg";
 import deepseekLogo from "../assets/brands/deepseek.svg";
 import googleLogo from "../assets/brands/google.svg";
@@ -65,6 +66,7 @@ const PROVIDER_LOGOS: Record<string, ImageAsset> = {
   "gemini-cli": googleLogo,
   deepseek: deepseekLogo,
   dsh: deepseekLogo,
+  codebuddy: codebuddyLogo,
   codex: codexLogo,
   "openai-codex": codexLogo,
   qwen: qwenLogo,
@@ -84,7 +86,7 @@ const PROVIDER_LOGOS: Record<string, ImageAsset> = {
 };
 
 const ACP_PROVIDER_IDS = new Set([
-  "acp", "claude", "claude-code", "codex", "gemini-cli", "cursor", "opencode", "qoder", "agy", "dsh", "omp",
+  "acp", "claude", "claude-code", "codebuddy", "codex", "gemini-cli", "cursor", "opencode", "qoder", "agy", "dsh", "omp",
 ]);
 
 // 中转站的路由可以有多层前缀，优先识别最靠近末尾的模型族。

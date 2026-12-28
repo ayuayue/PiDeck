@@ -44,6 +44,11 @@ test("providerMark 识别厂商与 ACP 通道，未知名称用首字母", () =>
   expect(providerMark("acp").acp).toBe(true);
   expect(providerMark("acp").logo).toBeTruthy();
   expect(providerMark("claude-code").logo).toBe(providerMark("anthropic").logo);
+  const codebuddy = providerMark("codebuddy", "codebuddy");
+  expect(codebuddy.logo).toBeTruthy();
+  expect(codebuddy.logo === providerMark("acp").logo).toBe(false);
+  expect(providerMark("CodeBuddy").logo).toBe(codebuddy.logo);
+  expect(codebuddy.acp).toBe(true);
   expect(providerMark("cursor-agent").acp).toBe(true);
   expect(providerMark("unknown").letter).toBe("UN");
   expect(providerMark("unknown").logo).toBeUndefined();

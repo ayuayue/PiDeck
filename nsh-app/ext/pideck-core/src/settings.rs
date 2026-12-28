@@ -323,7 +323,7 @@ pub fn preset_by_id(id: &str) -> Option<&'static AcpPreset> {
     presets().iter().find(|p| p.id == id)
 }
 
-/// 在 PATH 中定位可执行文件；支持 Windows 的 PATHEXT（.exe/.cmd/.bat）。
+/// 在 PATH 中定位可直接启动的程序或 Windows 批处理入口。
 pub fn resolve_executable(program: &str) -> Option<PathBuf> {
     let trimmed = program.trim().trim_matches('"');
     if trimmed.is_empty() {
@@ -343,28 +343,23 @@ pub fn resolve_executable(program: &str) -> Option<PathBuf> {
     None
 }
 
+#[cfg(not(windows))]
 fn find_with_ext(base: &Path) -> Option<PathBuf> {
-    if base.is_file() {
-        return Some(base.to_path_buf());
-    }
-    #[cfg(windows)]
+    base.is_file().then(|| base.to_path_buf())
+}
+
+#[cfg(windows)]
+fn find_with_ext(base: &Path) -> Option<PathBuf> {
+    // npm 同时安装无扩展名的 Unix 脚本、.ps1 和 .cmd；前两者不能由 Command 直接启动。
+    const EXTS: [&str; 4] = ["exe", "cmd", "bat", "com"];
+    if base.extension().and_then(|ext| ext.to_str())
+        .is_some_and(|ext| EXTS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
     {
-        let exts = ["exe", "cmd", "bat", "com", "ps1"];
-        for ext in exts {
-            let mut candidate = base.as_os_str().to_os_string();
-            candidate.push(".");
-            candidate.push(ext);
-            let path = PathBuf::from(candidate);
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-        None
+        return base.is_file().then(|| base.to_path_buf());
     }
-    #[cfg(not(windows))]
-    {
-        None
-    }
+    EXTS.into_iter()
+        .map(|ext| base.with_added_extension(ext))
+        .find(|path| path.is_file())
 }
 
 pub fn tool_status(tool: &AcpToolConfig) -> (&'static str, String) {
@@ -776,6 +771,24 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_skips_non_launchable_npx_shims_and_respects_explicit_extensions() {
+        let dir = temp_state();
+        let base = dir.join("npx");
+        fs::write(&base, "#!/bin/sh\n").unwrap();
+        fs::write(base.with_extension("ps1"), "").unwrap();
+        assert_eq!(find_with_ext(&base), None);
+        let cmd = base.with_extension("cmd");
+        fs::write(&cmd, "").unwrap();
+        assert_eq!(find_with_ext(&base).as_ref(), Some(&cmd));
+        let exe = base.with_extension("exe");
+        fs::write(&exe, "").unwrap();
+        assert_eq!(find_with_ext(&base), Some(exe));
+        assert_eq!(find_with_ext(&cmd), Some(cmd));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
