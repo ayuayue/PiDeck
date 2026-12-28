@@ -548,6 +548,7 @@ export class AgentManager {
 			rpcLogger: this.rpcLogger,
 			appLogger: this.appLogger,
 			getLinkedSessionsHost: () => this.linkedSessionsHost,
+			getAutomationHost: () => this.automationHost,
 		});
 		// 「最近一次回复指标」的供应商/模型：结算（message_end）在流式热路径上不能等 get_state RPC，
 		// 只读最近一次完整快照；快照缺失（刚启动/尚未轮询）时 settle 退回 assistant 消息自带的 model。
@@ -926,8 +927,9 @@ export class AgentManager {
 			// 模型快照端点：注册本 agent 的会话，拿到注入用的 URL/token。
 			// 端点未就绪时返回 undefined → 不注入 → 扩展静默不工作（fail-safe）。
 			modelTraceEnv: agentId ? this.registerModelTraceSession(agentId) : undefined,
-			// 关联会话端点（例外九）：同一套「每 agent 一份 token」生命周期，随模型快照一起注销。
+			// 关联会话端点（例外九）与自动任务端点（例外十一）：同一套「每 agent 一份 token」生命周期，随模型快照一起注销。
 			linkedSessionsEnv: agentId ? this.linkedSessionsHost?.registerAgent(agentId) : undefined,
+			automationEnv: agentId ? this.automationHost?.registerAgent(agentId) : undefined,
 			// 扩展解析器与模型能力缓存共用（piProcessExtensionResolvers）：
 			// 保证「选择器能看到扩展贡献的模型」与「运行时实际加载的扩展」同源。
 			// PiDeck 自带扩展用 -e 注入；普通资源的启停已交给 pi 原生 settings.json 过滤规则。
@@ -971,6 +973,10 @@ export class AgentManager {
 
 	setLinkedSessionsHost(host: { registerAgent(agentId: string): Record<string, string> | undefined; unregisterAgent(agentId: string): void }): void {
 		this.linkedSessionsHost = host;
+	}
+	private automationHost?: { registerAgent(agentId: string): Record<string, string> | undefined; unregisterAgent(agentId: string): void };
+	setAutomationHost(host: { registerAgent(agentId: string): Record<string, string> | undefined; unregisterAgent(agentId: string): void }): void {
+		this.automationHost = host;
 	}
 
 	/**
@@ -2527,6 +2533,7 @@ export class AgentManager {
 	 * （stop 后由退出处理器消费删除）、pendingTrustRequests（启动流程 await 中，删键会挂死 create）。
 	 */
 	private clearAgentState(agentId: string) {
+		this.unregisterModelTraceSession(agentId);
 		this.clearActivity(agentId);
 		// 双通道缓冲/基准/思考段随生命周期整体清理（stop/restart/closed 等非 done 终止路径，防键残留慢泄漏）
 		this.liveStream.clearAll(agentId);

@@ -3,30 +3,16 @@ import type { AutomationRun, AutomationRunStatus, AutomationTask, SessionRuntime
 import { isAutomationRunTerminal } from "../../shared/types";
 import { isLocalProject } from "../../shared/projectLocation";
 import { mainProcessT, type MainProcessLocale } from "../../shared/i18n/mainProcessCopy";
-/**
- * 复用渲染层发送链路的模式标记构造函数，让「普通/计划/目标」的隐藏标记格式只有一份
- * 定义，避免主进程与渲染进程各写一套后悄悄漂移。
- *
- * 允许从 renderer 深层路径 import 的原因：该模块唯一的本地依赖已下沉到
- * `shared/expandedRefBlocks`（主进程本就可用），所以它不依赖任何 renderer 运行时。
- */
-import { buildComposerPromptSubmission } from "../../renderer/src/composerBehavior";
 import type { GitService } from "../git/GitService";
 import type { AppLogger } from "../logging/AppLogger";
 import type { ProjectStore } from "../projects/ProjectStore";
 import type { SessionCatalog } from "../sessions/SessionCatalog";
 import type { SessionRuntimeCoordinator } from "../sessions/SessionRuntimeCoordinator";
 import { compareQueuedAutomationRuns, hasActiveAutomationRun } from "./automationPolicy";
+import { buildAutomationAgentMessage, buildAutomationDshMessage } from "./automationPromptPayload";
 import type { AutomationStore } from "./AutomationStore";
 
 const RUNTIME_METRIC_THROTTLE_MS = 1_000;
-
-function buildAutomationAgentMessage(task: AutomationTask): string {
-	const instruction = `[Automation: ${task.name}] Please complete this task autonomously without waiting for follow-up inputs.`;
-	const { message, agentMessage } = buildComposerPromptSubmission(task.prompt, task.mode ?? "normal");
-	// pi 扩展从首字符识别模式标记。普通提示词和斜线命令沿用宿主指令在前的格式。
-	return agentMessage ? `${agentMessage}\n\n${instruction}` : `${instruction}\n\n${message}`;
-}
 
 type ActiveRunTracker = {
 	runId: string;
@@ -37,6 +23,7 @@ type ActiveRunTracker = {
 	maxTokens?: number;
 	maxCostUsd?: number;
 	maxSteps?: number;
+	sessionId?: string;
 	target?: SessionRuntimeTarget;
 	timeoutHandle?: NodeJS.Timeout;
 	stepCount: number;
@@ -72,6 +59,10 @@ export type AutomationRunCoordinatorDeps = {
 	getLocale?: () => MainProcessLocale;
 	gitService?: GitService;
 	logger?: AppLogger;
+	/** 可选：根据任务绑定的 agentId 解析智能体角色设定（systemPrompt）。 */
+	resolveAgentPrompt?: (agentId: string) => string | undefined;
+	/** 可选：在停止 runtime 之前读取最终助手回复并抽取摘要与 clean/finding 判定。 */
+	readRunOutcome?: (target: SessionRuntimeTarget) => Promise<{ summary?: string; outcome?: "finding" | "clean" }> | { summary?: string; outcome?: "finding" | "clean" };
 	notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
 	/** catalog 变更后向渲染层广播（sessionsCatalogRefreshed），让侧栏静默重拉新会话。 */
 	notifySessionCatalogChanged?: (projectId: string) => void;
@@ -89,6 +80,8 @@ export class AutomationRunCoordinator {
 	private readonly getLocale?: () => MainProcessLocale;
 	private readonly gitService?: GitService;
 	private readonly logger?: AppLogger;
+	private readonly resolveAgentPrompt?: (agentId: string) => string | undefined;
+	private readonly readRunOutcome?: (target: SessionRuntimeTarget) => Promise<{ summary?: string; outcome?: "finding" | "clean" }> | { summary?: string; outcome?: "finding" | "clean" };
 	private readonly notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
 	private readonly notifySessionCatalogChanged?: (projectId: string) => void;
 
@@ -118,6 +111,8 @@ export class AutomationRunCoordinator {
 		this.getLocale = deps.getLocale;
 		this.gitService = deps.gitService;
 		this.logger = deps.logger;
+		this.resolveAgentPrompt = deps.resolveAgentPrompt;
+		this.readRunOutcome = deps.readRunOutcome;
 		this.notifyRunFinished = deps.notifyRunFinished;
 		this.notifySessionCatalogChanged = deps.notifySessionCatalogChanged;
 	}
@@ -188,11 +183,20 @@ export class AutomationRunCoordinator {
 		}
 	}
 
+	/** 判断给定 sessionId 是否当前正在作为后台自动任务运行（供例外十一端点防自增殖）。 */
+	isAutomationSession(sessionId: string): boolean {
+		for (const tracker of this.activeTrackers.values()) {
+			if (tracker.sessionId === sessionId || tracker.target?.sessionId === sessionId) return true;
+		}
+		return this.store.listRuns().some((run) => run.sessionId === sessionId && !isAutomationRunTerminal(run.status));
+	}
+
 	observeRuntimeEvent(event: SessionRuntimeEvent): void {
 		if (this.activeTrackers.size === 0) return;
 
 		for (const [runId, tracker] of this.activeTrackers.entries()) {
-			if (tracker.target && tracker.target.sessionId === event.sessionId) {
+			const trackedSessionId = tracker.target?.sessionId ?? tracker.sessionId;
+			if (trackedSessionId && trackedSessionId === event.sessionId) {
 				this.handleTrackerEvent(runId, tracker, event);
 				break;
 			}
@@ -203,7 +207,8 @@ export class AutomationRunCoordinator {
 		if (this.draining || this.disposed) return;
 		this.draining = true;
 		try {
-			const { runs, settings } = this.store.getSnapshot();
+			const settings = this.store.getSettings();
+			const runs = this.store.listRuns();
 			if (this.activeTrackers.size >= settings.maxConcurrentRuns) return;
 			const queuedRuns = runs.filter((r) => r.status === "queued").sort(compareQueuedAutomationRuns);
 
@@ -327,8 +332,10 @@ export class AutomationRunCoordinator {
 			return;
 		}
 
-		const dateLabel = new Date(now).toLocaleString("zh-CN", { hour12: false });
-		const title = `[定时] ${task.name} (${dateLabel})`;
+		const locale = this.getLocale?.() ?? "zh-CN";
+		const dateLabel = new Date(now).toLocaleString(locale, { hour12: false });
+		const prefix = mainProcessT(locale, "automation.sessionTitlePrefix");
+		const title = `${prefix} ${task.name} (${dateLabel})`;
 		const environment = project.environment === "wsl" ? "wsl" : "native";
 
 		let sessionDraft: import("../../shared/types").SessionRecord;
@@ -351,12 +358,13 @@ export class AutomationRunCoordinator {
 		}
 
 		const sessionId = sessionDraft.id;
-		if (this.disposed || tracker.completed) return;
+		tracker.sessionId = sessionId;
+		if (this.disposed || tracker.completed || tracker.settling) return;
 		// 新 draft 已落 catalog：广播刷新让侧栏立即出现会话行（catalog 无内部广播机制，
 		// 不广播的话渲染层要等下一次交互才会拉到，且期间 DSH agent 行会先落成孤儿条目）。
 		this.notifySessionCatalogChanged?.(project.id);
 		await this.store.updateRun(runId, { sessionId, updatedAt: Date.now() }, { type: "session-created", message: `Session ${sessionId} created`, at: Date.now() });
-		if (this.disposed || tracker.completed) return;
+		if (this.disposed || tracker.completed || tracker.settling) return;
 
 		// Setup timeout watch：timeoutMs 缺省（留空不限）时不挂 watch——
 		// 若对 undefined 直接 setTimeout，事件循环按 0ms 立即触发，会把运行误杀成 timed-out。
@@ -370,26 +378,35 @@ export class AutomationRunCoordinator {
 		}
 
 		const requestId = randomUUID();
+		const agentPersona = task.agentId ? this.resolveAgentPrompt?.(task.agentId) : undefined;
+		if (task.agentId && !agentPersona?.trim()) {
+			void this.logger?.warn("automation", "Bound agent profile not found; running without persona", { runId, taskId: task.id, agentId: task.agentId });
+		}
+		const quietHint = task.quietWhenClean === true;
+		const dshMessage = buildAutomationDshMessage(task.prompt, agentPersona, quietHint);
 		try {
 			const result = await this.sessionRuntimeCoordinator.send({
 				sessionId,
 				requestId,
-				message: task.prompt,
+				message: task.backend === "dsh" ? dshMessage : task.prompt,
 				description: `Automation: ${task.name}`,
 				// DSH 只接受用户原文。
-				...(task.backend === "dsh" ? {} : { agentMessage: buildAutomationAgentMessage(task) }),
+				...(task.backend === "dsh" ? {} : { agentMessage: buildAutomationAgentMessage(task, agentPersona, quietHint) }),
 			});
 
 			if (this.disposed) return;
 			if (!result.accepted) {
-				if (!tracker.completed) await this.finalizeRun(runId, "failed", result.error || "Prompt dispatch rejected", { at: Date.now() });
+				if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", result.error || "Prompt dispatch rejected", { at: Date.now() });
 				return;
 			}
 
 			const target = result.agentId && result.runtimeGeneration !== undefined ? { sessionId, agentId: result.agentId, runtimeGeneration: result.runtimeGeneration } : this.sessionRuntimeCoordinator.getTarget(sessionId);
-			if (!target) return;
+			if (!target) {
+				if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", "Runtime target unavailable", { at: Date.now() });
+				return;
+			}
 			// send 在途时取消/超时还拿不到 target。只中止迟到的这一代运行，不再推进已结束的任务。
-			if (tracker.completed) {
+			if (tracker.completed || tracker.settling) {
 				await this.abortRunTarget(runId, target);
 				return;
 			}
@@ -397,7 +414,7 @@ export class AutomationRunCoordinator {
 			this.notifySessionCatalogChanged?.(project.id);
 			await this.store.updateRun(runId, { status: "running", agentId: target.agentId, runtimeGeneration: target.runtimeGeneration, updatedAt: Date.now() }, { type: "prompt-accepted", at: Date.now() });
 		} catch (err) {
-			if (!tracker.completed) await this.finalizeRun(runId, "failed", err instanceof Error ? err.message : String(err), { at: Date.now() });
+			if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", err instanceof Error ? err.message : String(err), { at: Date.now() });
 		}
 	}
 
@@ -604,6 +621,18 @@ export class AutomationRunCoordinator {
 				}
 			}
 
+			let summary: string | undefined;
+			let outcome: "finding" | "clean" | undefined;
+			if (tracker?.target && status === "succeeded" && this.readRunOutcome) {
+				try {
+					const extracted = await this.readRunOutcome(tracker.target);
+					summary = extracted.summary;
+					outcome = extracted.outcome;
+				} catch {
+					// 摘要抽取失败不影响收尾
+				}
+			}
+
 			// 成功完成后停掉该会话的 runtime 释放 pi 子进程；失败时保留现场，便于用户打开会话排查
 			if (tracker?.target && status === "succeeded") {
 				try {
@@ -613,8 +642,15 @@ export class AutomationRunCoordinator {
 				}
 			}
 
+			// await git/readRunOutcome/stopRuntime 期间若发生应用退出，立即放弃落库与通知
+			if (this.disposed) return;
+
+			const task = run ? this.store.getTask(run.taskId) : undefined;
+			const quietPolicy = task?.quietWhenClean ?? this.store.getSettings().quietWhenClean ?? true;
+			const shouldSilence = status === "succeeded" && outcome === "clean" && quietPolicy;
+
 			// 自动运行的终态必须留痕：无人值守触发的 agent 活动只能靠日志回溯
-			void this.logger?.info("automation", "Automation run finished", { runId, taskId: tracker?.taskId ?? run?.taskId, status, durationMs, ...(error ? { error } : {}) });
+			void this.logger?.info("automation", "Automation run finished", { runId, taskId: tracker?.taskId ?? run?.taskId, status, durationMs, ...(outcome ? { outcome } : {}), ...(error ? { error } : {}) });
 
 			const updatedRun = await this.store.updateRun(
 				runId,
@@ -631,6 +667,9 @@ export class AutomationRunCoordinator {
 					...(extra?.costUsd !== undefined ? { costUsd: extra.costUsd } : {}),
 					...(extra?.stepCount !== undefined ? { stepCount: extra.stepCount } : {}),
 					...(changedFiles !== undefined ? { changedFiles } : {}),
+					...(summary ? { summary } : {}),
+					...(outcome ? { outcome } : {}),
+					...(shouldSilence ? { readAt: endedAt } : {}),
 				},
 				{
 					type: statusToEventType(status),
@@ -639,12 +678,12 @@ export class AutomationRunCoordinator {
 				},
 			);
 
-			// Trigger desktop notification when configured
-			if (this.notifyRunFinished && updatedRun) {
-				const task = this.store.getTask(updatedRun.taskId);
-				if (task) {
+			// Trigger desktop notification when configured (suppressed when clean + quiet policy)
+			if (!this.disposed && this.notifyRunFinished && updatedRun && !shouldSilence) {
+				const latestTask = task ?? this.store.getTask(updatedRun.taskId);
+				if (latestTask) {
 					try {
-						this.notifyRunFinished(updatedRun, task);
+						this.notifyRunFinished(updatedRun, latestTask);
 					} catch {
 						// Ignore notification errors
 					}

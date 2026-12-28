@@ -14,7 +14,7 @@ import { EnhancePromptService, PI_ENHANCE_HOST_FILENAME } from "../pi/enhance/En
 import type { PiLocator } from "../pi/PiLocator";
 import type { SettingsStore } from "../settings/SettingsStore";
 
-export type CompletionHelperNamespace = "enhance" | "agent-invoke" | "suggest" | "agent-memory" | "skill-sediment";
+export type CompletionHelperNamespace = "enhance" | "agent-invoke" | "suggest" | "agent-memory" | "skill-sediment" | "automation-draft";
 
 export type CompletionHelperServiceFactory = ((namespace: CompletionHelperNamespace) => EnhancePromptService) & {
 	/** 仅返回当前已就绪且无活动 run 的共享侧车 PID，供 Windows 空闲工作集回收调用。 */

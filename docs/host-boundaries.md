@@ -31,10 +31,10 @@
 
 ## 例外四：一次性补全侧车（`pi-enhance-host.mjs`）
 
-只允许「一次性单条补全请求」：提示词增强 + 智能体一次性调用 + 输入预测 + 记忆学习 + 技能沉淀复盘。
+只允许「一次性单条补全请求」：提示词增强 + 智能体一次性调用 + 输入预测 + 记忆学习 + 技能沉淀复盘 + 自动任务草稿生成与提示词改写。
 
 - 主进程经常驻 sidecar 进程池：`resources/pi-enhance-host.mjs`（stdout 只放 NDJSON，载入 `PIDECK_PI_SDK_ENTRY` 指向的 pi `dist/index.js` 建 `ModelRuntime`）。宿主收口 `src/main/pi/enhance/EnhancePromptService.ts` + 共享池 `src/main/pi/enhance/EnhanceHostPool.ts`，启动参数定位复用 `piAuthHostLaunch` 的 `resolvePiAuthHostLaunch`；必须列进 `extraResources`。
-- 进程共享与并发安全：5 个消费者通过同一个 `EnhanceHostPool` 按启动指纹共享 1 个常驻工作进程（Node 运行时注入 `PI_RPC_NODE_ARGS` 低内存旗标 `--optimize-for-size --max-semi-space-size=1`，bun 等非 Node 运行时不注入；空闲 PID 经 `getIdlePids()` 纳入 Windows 工作集回收）。指纹变化时，空闲旧进程立即回收，仍在跑任务的旧进程进入 `draining` 排空并在最后一个 run 结束后自退。侧车侧 `refreshLocalConfig()` 将并发 `runtime.refresh({ allowNetwork: false })` 合并为串行单飞并按等待者引用计数取消，防止重叠调用互相踩 `ModelRuntime` 状态。
+- 进程共享与并发安全：6 个消费者通过同一个 `EnhanceHostPool` 按启动指纹共享 1 个常驻工作进程（Node 运行时注入 `PI_RPC_NODE_ARGS` 低内存旗标 `--optimize-for-size --max-semi-space-size=1`，bun 等非 Node 运行时不注入；空闲 PID 经 `getIdlePids()` 纳入 Windows 工作集回收）。指纹变化时，空闲旧进程立即回收，仍在跑任务的旧进程进入 `draining` 排空并在最后一个 run 结束后自退。侧车侧 `refreshLocalConfig()` 将并发 `runtime.refresh({ allowNetwork: false })` 合并为串行单飞并按等待者引用计数取消，防止重叠调用互相踩 `ModelRuntime` 状态。
 - 消费者隔离：每个消费方仍拥有独立的 `EnhancePromptService` 单飞道（新 run 只打断本道旧 run、绝不打断其它命名空间）、独立的 `cancel()`（作废排队/boot 请求并核对取消代数）和独立的 `systemPrompt` 边界，事件按 `runId` 路由结算恰好一次，池子按 lane 引用计数回收（全部消费方 `dispose()` 后杀进程）。渲染层按 scopeKey 隔离，切会话作废进行中的 run，结果只回填发起方输入框。入口 `enhance:run` / `enhance:cancel` / `enhance:on-event`（`src/main/ipc/enhanceIpc.ts`；provider/modelId 只挡空白/控制字符/超长，`builtin:`、`https://`、`a/b` 形态必须放行）。
 - 常驻进程的启动指纹（node / 助手脚本 / SDK 入口 / 代理 env）在**每次受理时**重新求值，任一变化即重建进程：env 在 spawn 时定格，不重建会让用户「改了代理设置却还是旧出口」。代理按 `proxyModel` 走与 pi 会话同一套名单语义（`applyPiProxyModeWithProvider` + `computeGenProxyKey`），因此名单模式下换模型会在「走代理」和「直连」之间切换进程；未传模型时跟随全局开关（pi-auth 侧车即此情形）。
 - 目标模型优先级见 `src/shared/enhanceModelPreference.ts`：设置固定模型（`settings.enhanceModel`）> 会话记录 > 引导页点选 > 部署/主进程默认；默认跟随会话模型。
@@ -44,7 +44,8 @@
   - 智能体一次性调用：`src/main/agents/AgentInvokeService.ts` 注入另一个实例（logger / 退出清理名 `agent-invoke`）。入口 `agent-profiles:invoke` / `invoke-cancel` / `invoke-event`。`systemPrompt` 与可选 `thinkingLevel` 只能由主进程按 `agentId` 从 `AgentProfileStore`（`<userData>/agent-profiles.json`）解析，**渲染层不得传**（只传短 instruction、目标语言与 provider/modelId）。侧车 `complete` 帧新增可选字段 `thinkingLevel`（仅接受规范思考档位白名单），非 `"off"` 的有效档位作为 `streamSimple` 的 `reasoning` 选项传入，`"off"` 或未设置时不传 `reasoning`。
   - 输入预测：第三个实例（logger / 退出清理名 `prompt-suggestion`）。入口 `suggest:run` / `suggest:cancel` / `suggest:event`；`systemPrompt` / `userText` 由主进程常量（`src/main/pi/enhance/promptSuggestion.ts`）注入，渲染层禁传，并带 `purpose: "suggest"`。
   - 技能沉淀复盘：`src/main/skillSediment/SkillSedimentService.ts` 注入独立实例（`createCompletionHelperService("skill-sediment")`，退出清理名 `skill-sediment`）。入口 `skill-sediment:*`（`src/main/ipc/skillSedimentIpc.ts`）。仅用于一次性无工具两阶段补全（Stage 1 轻量判别、记忆聚类 Stage 1 判别 `SKILL_SEDIMENT_MEMORY_STAGE1_SYSTEM_PROMPT` 与 Stage 2 按需草稿合成）；`systemPrompt` 只能由主进程常量（`src/main/skillSediment/sedimentPrompts.ts` / `memoryCluster.ts`）注入，渲染层禁传 `systemPrompt` 或任意文件路径；支持本机被动使用计数与仅归档不删除治理（`skillArchive.ts`）；远端 SSH `pi` 项目仅复用既有冻结 `resources.*` 与 `RemoteSessionHistoryReader`（零 helper 脚本改动）；不改写活着的会话 JSONL，fail-safe（失败仅记日志不影响会话）。
-- 边界：一次性、无工具、不碰会话文件；事件按 runId 配对，终态恰好一次；fail-safe 与 pi-auth 一致（sidecar 起不来只是按钮置灰/toast，不影响 pi 会话）。禁止扩展成通用模型 API 桥，禁止把 `agent-profiles:invoke` 或 `skill-sediment:*` 做成任意 systemPrompt 直通。
+  - 自动任务草稿与提示词改写：`src/main/automation/AutomationDraftService.ts` 注入独立实例（`createCompletionHelperService("automation-draft")`，退出清理名 `automation-draft`）。入口 `automation:generate-draft` / `automation:rewrite-prompt`（`src/main/ipc/automationIpc.ts`）。仅用于把用户的一句话自然语言需求解析成结构化任务草稿（名称/项目/Cron 周期/独立 Prompt/可选智能体/静默开关）或把口语指令改写为脱离上下文也能独立运行的 Prompt；`systemPrompt` 固定为主进程常量，渲染层禁传任意 `systemPrompt`，解析结果由主进程按已登记项目、智能体目录与 `parseAutomationCron` 校验后才返回，不直接落盘。
+- 边界：一次性、无工具、不碰会话文件；事件按 runId 配对，终态恰好一次；fail-safe 与 pi-auth 一致（sidecar 起不来只是按钮置灰/toast，不影响 pi 会话）。禁止扩展成通用模型 API 桥，禁止把 `agent-profiles:invoke`、`skill-sediment:*` 或 `automation:generate-draft` / `automation:rewrite-prompt` 做成任意 systemPrompt 直通。
 - 输入预测只消费已完成的问答：当前会话存在用户消息，且末条为非空、`stopReason: "stop"` 的助手回复；新会话首发前、流式中、工具中间回复、失败/中断/截断或结束态未知均不调用，首轮正常回复完成后允许预测。不能把预热/激活的 `starting → idle` 当作回答完成；守卫 `tests/usePromptSuggestion.test.mjs`。
 - 输入预测的展示：ghost 文案是绝对定位视觉层，**不得写进 ProseMirror 文档**（不参与撤销/发送判定）；Tab / → 采纳时整体回填草稿，Esc 忽略，失败静默。开关 `settings.promptSuggestionEnabled`（缺省开，只有字面 false 能关）。
 - 智能体本身是 PiDeck 层预设：会话绑定存 `AgentMarketSettings.sessionAgentBindings`（只能经 `agent-profiles:bind-session` 改）；会话**首次**发送时 `sessionIpc` 用 `composeAgentInstruction` 把角色设定拼进本轮 prompt（pi 走隐藏 `agentMessage`；DSH/ACP 都没有该通道且会拒收整条 prompt，退化为可见前缀）。角色设定随第一条用户消息留在历史里，之后轮次不重复注入。PiDeck 不替 pi 写系统提示。
@@ -109,6 +110,14 @@
 - 注入与覆盖层：加入 `INTERNAL_BUILT_IN_EXTENSIONS`（始终随 RPC 注入，除 `piRpcNoExtensions`；不进设置页、不受用户移除列表影响），同步进 `resources/extensions/extensions-manifest.json`；旧覆盖层缺该文件时 `resolveBuiltInExtensionPath` 按既有规则回落随包文件。
 - 禁止项：禁止把此扩展扩成任意 `ctx` 调用桥；禁止开启 `summarize: true`（禁止后台静默触发 LLM 摘要计费）；禁止改写/删除会话 JSONL 原有行；禁止对非本机 pi 后端开放入口。
 - 守卫测试：`tests/piDeckTreeRewind.test.mjs`（扩展参数/idle 门控、主进程 `executeTreeRewindRpc` 的 leafId 校验与来源校验、渲染层 `runUserTurnUndo` 先文件后对话顺序与失败中止）+ 内置扩展清单/manifest 门禁。
+
+## 例外十一：自动任务端点（`pi-deck-automation`，只允许在当前会话所属项目内创建与管理自动任务）
+
+- 用途：让普通本机 pi 会话里的 agent 在对话中直接替用户创建、列出、更新、立即试跑或删除当前项目的自动任务（对标 Antigravity `/automation` 与 Claude `/schedule` 的对话式创建体验），无需用户先去设置页手动配置对外 `pideck` MCP 服务。
+- 链路：随包扩展 `resources/extensions/pi-deck-automation.ts`（加入 `BUILT_IN_EXTENSIONS`，`-e` 注入，用户可在设置里移除）注册 `create_automation_task` / `list_automation_tasks` / `manage_automation_task` 三个工具，POST 给主进程回环端点 `src/main/automation/AutomationAgentServer.ts`（只绑 `127.0.0.1`，路径 `/automation/<token>`，强校验头 `x-pideck-automation-token`）。token 每 agent 一份，spawn 时注入 `PIDECK_AUTOMATION_URL` / `PIDECK_AUTOMATION_TOKEN`，与模型快照、关联会话同一套生命周期（`AgentManager` 注册/注销）。**调用方身份与项目归属只认 token → agentId → `SessionRuntimeCoordinator` → `SessionCatalog` 绑定的当前会话 `projectId`**，不信请求体声称的任意 `projectId`。
+- 宿主侧 `src/main/automation/AutomationAgentService.ts` 只做当前项目内的三件事：① 创建任务（写 `AutomationStore.createTask`，立即 `AutomationScheduler.tick()`，可选 `run_now` 立即入队试跑；校验 Cron 合法性与 `agentId` 存在性）；② 列出当前项目任务（含 id、名称、调度、启停态、下次运行时间、最近一次运行状态与摘要）；③ 管理当前项目已有任务（`update` / `run_now` / `delete`，先校验任务必须属于调用方当前项目，跨项目一律报 `automation-task-not-found`）。
+- 禁止项：禁止跨项目读写/迁移其他项目的自动任务；不暴露设置读写、任意路径、shell、凭据或会话正文读取；不修改活着的会话 JSONL；不用于 DSH / ACP / 远端 SSH 会话（`remoteExtensionDisposition` 标 `local-only`，端点未就绪或 env 缺失时扩展不注册任何工具）。
+- 守卫测试：`tests/automationAgentExtension.test.mjs`（env 缺失不注册、回环 token 鉴权、跨项目隔离、真实创建/列表/更新/试跑/删除、草稿解析与容错）+ 内置扩展清单/manifest 门禁。
 
 ## 侧车通用规则
 

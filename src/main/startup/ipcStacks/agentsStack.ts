@@ -10,6 +10,7 @@ import type { LinkedSessionStore } from "../../linkedSessions/LinkedSessionStore
 import { registerLinkedSessionsIpc } from "../../ipc/linkedSessionsIpc";
 import type { AgentInvokeService } from "../../agents/AgentInvokeService";
 import type { AutomationScheduler } from "../../automation/AutomationScheduler";
+import type { AutomationDraftService } from "../../automation/AutomationDraftService";
 import type { AutomationRunCoordinator } from "../../automation/AutomationRunCoordinator";
 import { registerAutomationIpc } from "../../ipc/automationIpc";
 import { registerAgentProfileIpc } from "../../ipc/agentProfileIpc";
@@ -60,6 +61,7 @@ export interface AgentsStackContext {
 	readonly agentProfileStore: AgentProfileStore | null;
 	readonly annotateAcpConfigOptions: (options: AcpSessionConfigOption[] | undefined, tool?: Pick<AcpToolConfig, "command" | "args"> | null) => AcpSessionConfigOption[] | undefined;
 	readonly appLogger: AppLogger;
+	readonly automationDraftService: AutomationDraftService | null;
 	readonly automationRunCoordinator: AutomationRunCoordinator | null;
 	readonly automationScheduler: AutomationScheduler | null;
 	readonly automationStore: AutomationStore | null;
@@ -94,6 +96,7 @@ export function registerAgentsStack(ctx: AgentsStackContext): void {
 		agentProfileStore,
 		annotateAcpConfigOptions,
 		appLogger,
+		automationDraftService,
 		automationRunCoordinator,
 		automationScheduler,
 		automationStore,
@@ -250,6 +253,7 @@ export function registerAgentsStack(ctx: AgentsStackContext): void {
 			automationStore,
 			automationScheduler,
 			automationRunCoordinator,
+			automationDraftService,
 			appLogger,
 			onNotifyChanged: (event) => {
 				const win = ctx.getMainWindow();

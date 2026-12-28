@@ -5,6 +5,7 @@ import { remoteComputerIpc } from "./remoteComputerIpc";
 import { doubaoworkImportIpc } from "./doubaoworkImportIpc";
 import { skillSedimentIpc } from "./skillSedimentIpc";
 import { piRuntimeChannels } from "./ipcPiRuntimeChannels";
+import { automationIpc } from "./automationIpc";
 import { fileIconThemeChannels } from "./ipcFileIconThemeChannels";
 
 export const ipcChannels = {
@@ -12,6 +13,7 @@ export const ipcChannels = {
 	...remoteComputerIpc,
 	...doubaoworkImportIpc,
 	...skillSedimentIpc,
+	...automationIpc,
 	...piRuntimeChannels,
 	remoteHostsList: "remote:hosts-list",
 	/** 连接一台已 pin 的主机（会启动真实 SSH；失败返回稳定码）。 */
@@ -376,18 +378,6 @@ export const ipcChannels = {
 	dshUnarchive: "dsh:unarchive",
 	/** DSH 永久删除已归档会话：归档目录移入系统回收站（区别于恢复）。 */
 	dshDeleteArchived: "dsh:delete-archived",
-	/** 定时任务与自动化 */
-	automationGetSnapshot: "automation:get-snapshot",
-	automationCreateTask: "automation:create-task",
-	automationUpdateTask: "automation:update-task",
-	automationDeleteTask: "automation:delete-task",
-	automationRunNow: "automation:run-now",
-	automationAbortRun: "automation:abort-run",
-	automationDeleteRuns: "automation:delete-runs",
-	automationClearRuns: "automation:clear-runs",
-	automationUpdateSettings: "automation:update-settings",
-	automationPreviewCron: "automation:preview-cron",
-	automationChanged: "automation:changed",
 	/** 智能体（Agent Market）：配置 CRUD + 一次性调用（与划词工具同一域） */
 	agentProfilesGetSnapshot: "agent-profiles:get-snapshot",
 	agentProfilesCreate: "agent-profiles:create",

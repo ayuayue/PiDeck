@@ -314,6 +314,49 @@ export function buildPiProxyEnvPatch(settings: (PiProxyModeSettings & { piProxyB
 	return patch;
 }
 
+const LOOPBACK_NO_PROXY_ENTRIES = ["127.0.0.1", "localhost", "::1"] as const;
+
+/**
+ * 宿主向 pi 子进程注入 127.0.0.1 回环端点（modelTrace / linkedSessions / automation）时，
+ * 必须保证 NO_PROXY / no_proxy 始终包含本机回环地址；否则在开启代理 + NODE_USE_ENV_PROXY=1
+ * 且用户清空/改写 piProxyBypass 时，扩展内 fetch(127.0.0.1) 会被外部代理劫持并泄漏回环令牌。
+ */
+export function ensureLoopbackNoProxy(env: NodeJS.ProcessEnv): void {
+	const existing = [env.NO_PROXY, env.no_proxy]
+		.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+		.flatMap((value) =>
+			value
+				.split(",")
+				.map((part) => part.trim())
+				.filter(Boolean),
+		);
+	const seen = new Set(existing.map((entry) => entry.toLowerCase()));
+	const merged = [...existing];
+	for (const host of LOOPBACK_NO_PROXY_ENTRIES) {
+		if (!seen.has(host)) {
+			seen.add(host);
+			merged.push(host);
+		}
+	}
+	const joined = merged.join(",");
+	env.NO_PROXY = joined;
+	env.no_proxy = joined;
+}
+
+/** 批量注入宿主 127.0.0.1 回环端点 env，并在实际注入时强制补齐 NO_PROXY / no_proxy。 */
+export function applyLoopbackHostEnv(env: NodeJS.ProcessEnv, bags: ReadonlyArray<Record<string, string> | undefined>): void {
+	let injected = false;
+	for (const bag of bags) {
+		if (!bag) continue;
+		for (const [key, value] of Object.entries(bag)) {
+			if (!value) continue;
+			env[key] = value;
+			injected = true;
+		}
+	}
+	if (injected) ensureLoopbackNoProxy(env);
+}
+
 /** ACP CLI 代理设置子集（与 pi 代理分开配置：ACP 进程访问的是各自的模型端点）。 */
 export type AcpProxySettings = Pick<AppSettings, "acpProxyEnabled" | "acpProxyUrl" | "acpProxyBypass">;
 

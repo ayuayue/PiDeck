@@ -79,6 +79,7 @@ const CHANNEL_MODULES = [
 	{ file: "src/shared/skillSedimentIpc.ts", exportName: "skillSedimentIpc" },
 	{ file: "src/shared/ipcPiRuntimeChannels.ts", exportName: "piRuntimeChannels" },
 	{ file: "src/shared/ipcFileIconThemeChannels.ts", exportName: "fileIconThemeChannels" },
+	{ file: "src/shared/automationIpc.ts", exportName: "automationIpc" },
 ];
 
 const source = readFileSync(IPC_FILE, "utf8");

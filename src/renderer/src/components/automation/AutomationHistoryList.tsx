@@ -1,57 +1,84 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
-import { History, ExternalLink, StopCircle, CheckCircle2, XCircle, AlertCircle, Clock, Coins, Wrench, FileCode, Trash2 } from "lucide-react";
-import { automationRunsAtom } from "../../atoms/automation-atoms";
+import { CheckCheck, ExternalLink, FileCode, Inbox, Play, StopCircle, Trash2 } from "lucide-react";
+import { automationRunsAtom, automationTasksAtom } from "../../atoms/automation-atoms";
 import { projectInventoryAtom } from "../../atoms/project-atoms";
 import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
+import { cn } from "../../lib/utils";
 import { showNotice } from "../../utils/notice";
 import { formatFullDateTime } from "../../utils/relativeTime";
+import { AsyncEmptyBlock } from "../common/AsyncState";
 import { Badge } from "../ui-shadcn/badge";
 import { Button } from "../ui-shadcn/button";
 import { Checkbox } from "../ui-shadcn/checkbox";
 import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
-import { isAutomationRunTerminal, type AutomationRun } from "../../../../shared/types";
+import { isAutomationRunTerminal, type AutomationDraftProposal, type AutomationRun } from "../../../../shared/types";
+import { formatRunDuration, formatRunTrigger, formatShortRunTime, runBadgeMeta } from "./automationPresentation";
+import { AutomationTemplateGallery } from "./AutomationTemplateGallery";
+
+type InboxFilter = "all" | "unread" | "finding" | "failed";
 
 interface AutomationHistoryListProps {
 	/** Omit for the global run inbox; a project task page only exposes its own runs. */
 	projectId?: string;
+	selectedRunId?: string | null;
+	onSelectRun?: (runId: string | null) => void;
+	onSelectTemplateDraft?: (draft: AutomationDraftProposal) => void;
 	/** 点击查看执行会话时的回调 */
 	onViewSession?: (projectId: string, sessionId: string) => void;
 }
 
-function formatDuration(ms?: number) {
-	if (!ms || ms <= 0) return "-";
-	const seconds = Math.floor(ms / 1000);
-	if (seconds < 60) return `${seconds}s`;
-	const minutes = Math.floor(seconds / 60);
-	const remainingSec = seconds % 60;
-	return `${minutes}m ${remainingSec}s`;
+function isRunUnread(run: AutomationRun): boolean {
+	return isAutomationRunTerminal(run.status) && run.readAt === undefined && run.status !== "skipped";
 }
 
-function formatRunTime(timestamp?: number) {
-	if (!timestamp) return "-";
-	return formatFullDateTime(timestamp);
+function isRunFailed(run: AutomationRun): boolean {
+	return run.status === "failed" || run.status === "timed-out" || run.status === "budget-exhausted" || run.status === "interrupted";
 }
 
 /**
- * 历史执行记录与实时运行看板。
+ * 收件箱（Triage）与运行审阅看板：
+ * 左侧按「全部 / 待审阅 / 有发现 / 失败」筛选，右侧展示 AI 结论摘要、指标与快捷动作（继续追问 / 再跑一次 / 中止）。
  * 删除/清空只作用于已结束记录：queued/starting/running 必须留在看板上，否则无法中止。
  */
-export function AutomationHistoryList({ projectId, onViewSession }: AutomationHistoryListProps) {
+export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, onSelectTemplateDraft, onViewSession }: AutomationHistoryListProps) {
 	const allRuns = useAtomValue(automationRunsAtom);
-	const runs = useMemo(() => (projectId ? allRuns.filter((run) => run.projectId === projectId) : allRuns), [allRuns, projectId]);
+	const allTasks = useAtomValue(automationTasksAtom);
 	const projects = useAtomValue(projectInventoryAtom);
 
+	const scopedRuns = useMemo(() => (projectId ? allRuns.filter((run) => run.projectId === projectId) : allRuns), [allRuns, projectId]);
+	const [filter, setFilter] = useState<InboxFilter>("all");
+	const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
+	/** 在「待审阅」筛选下点开某条未读记录后暂留该条目，避免标已读瞬间跳走打断阅读。 */
+	const [pinnedRunId, setPinnedRunId] = useState<string | null>(null);
+	const detailPanelRef = useRef<HTMLDivElement | null>(null);
 	const [abortingRunIds, setAbortingRunIds] = useState<Set<string>>(new Set());
+	const [rerunningTaskId, setRerunningTaskId] = useState<string | null>(null);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 	const [confirm, setConfirm] = useState<"delete" | "clear" | null>(null);
 	const [busy, setBusy] = useState(false);
 
-	const projectMap = new Map<string, string>();
-	for (const p of projects) {
-		projectMap.set(p.id, p.name);
-	}
+	const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
+	const taskMap = useMemo(() => new Map(allTasks.map((task) => [task.id, task])), [allTasks]);
+
+	const unreadCount = useMemo(() => scopedRuns.filter(isRunUnread).length, [scopedRuns]);
+	const scopedTerminalCount = useMemo(() => scopedRuns.filter((run) => isAutomationRunTerminal(run.status)).length, [scopedRuns]);
+	const runs = useMemo(() => {
+		if (filter === "unread") return scopedRuns.filter((r) => isRunUnread(r) || r.id === pinnedRunId);
+		if (filter === "finding") return scopedRuns.filter((r) => r.status === "succeeded" && r.outcome !== "clean");
+		if (filter === "failed") return scopedRuns.filter(isRunFailed);
+		return scopedRuns;
+	}, [filter, pinnedRunId, scopedRuns]);
+
+	const activeRunId = selectedRunId ?? internalSelectedId;
+	const activeRun = useMemo(() => {
+		if (activeRunId) {
+			const direct = runs.find((r) => r.id === activeRunId) ?? scopedRuns.find((r) => r.id === activeRunId);
+			if (direct) return direct;
+		}
+		return runs[0] ?? null;
+	}, [activeRunId, runs, scopedRuns]);
 
 	const terminalRuns = useMemo(() => runs.filter((run) => isAutomationRunTerminal(run.status)), [runs]);
 	const terminalIdSet = useMemo(() => new Set(terminalRuns.map((run) => run.id)), [terminalRuns]);
@@ -59,13 +86,41 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 	useEffect(() => {
 		setSelectedIds((prev) => {
 			const next = new Set([...prev].filter((id) => terminalIdSet.has(id)));
-			if (next.size === prev.size) return prev;
-			return next;
+			return next.size === prev.size ? prev : next;
 		});
 	}, [terminalIdSet]);
 
 	const allSelected = terminalRuns.length > 0 && selectedIds.size === terminalRuns.length;
 	const someSelected = selectedIds.size > 0 && !allSelected;
+
+	const selectRun = (run: AutomationRun) => {
+		setInternalSelectedId(run.id);
+		if (filter === "unread") setPinnedRunId(run.id);
+		onSelectRun?.(run.id);
+		if (isRunUnread(run)) {
+			void desktopApi.automation.markRunsRead({ runIds: [run.id], read: true }).catch(() => undefined);
+		}
+		if (typeof window !== "undefined" && window.innerWidth < 1024) {
+			detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+		}
+	};
+
+	const handleToggleRead = async (run: AutomationRun) => {
+		try {
+			await desktopApi.automation.markRunsRead({ runIds: [run.id], read: isRunUnread(run) });
+		} catch (error) {
+			showNotice(error instanceof Error ? error.message : String(error), 3000);
+		}
+	};
+
+	const handleMarkAllRead = async () => {
+		try {
+			await desktopApi.automation.markRunsRead({ runIds: "all", read: true, ...(projectId ? { projectId } : {}) });
+			showNotice(t("automation.inboxAllReadDone"), 2000);
+		} catch (error) {
+			showNotice(error instanceof Error ? error.message : String(error), 3000);
+		}
+	};
 
 	const handleAbort = async (run: AutomationRun) => {
 		try {
@@ -80,6 +135,23 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 				next.delete(run.id);
 				return next;
 			});
+		}
+	};
+
+	const handleRerun = async (taskId: string) => {
+		if (rerunningTaskId) return;
+		setRerunningTaskId(taskId);
+		try {
+			const created = await desktopApi.automation.runNow(taskId);
+			showNotice(t("automation.runStarted"), 2500);
+			if (created?.id) {
+				setInternalSelectedId(created.id);
+				onSelectRun?.(created.id);
+			}
+		} catch (error) {
+			showNotice(error instanceof Error ? error.message : String(error), 3500);
+		} finally {
+			setRerunningTaskId(null);
 		}
 	};
 
@@ -130,172 +202,204 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 		});
 	};
 
-	// 状态一律用 badge 的语义档（info/success/danger/warning/neutral），色值走 foundation
-	// 的 --color-* token，暗色与皮肤自动翻转；不再逐处重写 h-5 px-1 text-micro。
-	const renderStatusBadge = (status: AutomationRun["status"]) => {
-		switch (status) {
-			case "queued":
-			case "starting":
-			case "running":
-				return (
-					<Badge variant="info" size="sm" className="animate-pulse">
-						{status === "queued" ? t("automation.status.queued") : status === "starting" ? t("automation.status.starting") : t("automation.status.running")}
-					</Badge>
-				);
-			case "succeeded":
-				return (
-					<Badge variant="success" size="sm">
-						<CheckCircle2 className="size-3" />
-						{t("automation.status.succeeded")}
-					</Badge>
-				);
-			case "failed":
-			case "timed-out":
-			case "budget-exhausted":
-			case "interrupted":
-				return (
-					<Badge variant="danger" size="sm">
-						<XCircle className="size-3" />
-						{status === "timed-out" ? t("automation.status.timedOut") : status === "interrupted" ? t("automation.status.interrupted") : t("automation.status.failed")}
-					</Badge>
-				);
-			case "aborted":
-				return (
-					<Badge variant="warning" size="sm">
-						<AlertCircle className="size-3" />
-						{t("automation.status.aborted")}
-					</Badge>
-				);
-			case "skipped":
-				return (
-					<Badge variant="neutral" size="sm">
-						{t("automation.status.skipped")}
-					</Badge>
-				);
-			default:
-				return null;
-		}
-	};
-
-	if (runs.length === 0) {
+	if (scopedRuns.length === 0) {
 		return (
-			<div className="flex h-64 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-				<History className="size-8 opacity-40" />
-				<span className="text-xs">{t("automation.historyEmpty")}</span>
+			<div className="flex flex-col gap-4">
+				<AsyncEmptyBlock className="min-h-48 gap-3 rounded-lg border border-dashed border-border-default bg-surface-ink-subtle py-8" icon={Inbox} title={t("automation.inboxEmptyTitle")} description={t("automation.inboxEmptyDesc")} />
+				<AutomationTemplateGallery projectId={projectId} onSelectDraft={onSelectTemplateDraft} />
 			</div>
 		);
 	}
 
+	const filterButtons: Array<{ id: InboxFilter; label: string }> = [
+		{ id: "all", label: `${t("automation.inboxFilterAll")} (${scopedRuns.length})` },
+		{ id: "unread", label: `${t("automation.inboxFilterUnread")} (${unreadCount})` },
+		{ id: "finding", label: t("automation.inboxFilterFinding") },
+		{ id: "failed", label: t("automation.inboxFilterFailed") },
+	];
+
+	const activeMeta = activeRun ? runBadgeMeta(activeRun) : null;
+	const activeTotalTokens = activeRun ? (activeRun.inputTokens || 0) + (activeRun.outputTokens || 0) : 0;
+	const activeCanRerun = activeRun ? taskMap.has(activeRun.taskId) : false;
+
 	return (
-		<div className="flex flex-col gap-2">
-			<div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-				<div className="flex items-center gap-2 text-xs text-muted-foreground">
-					<Checkbox checked={allSelected ? true : someSelected ? "indeterminate" : false} disabled={terminalRuns.length === 0 || busy} onCheckedChange={toggleSelectAll} aria-label={t("common.selectAll")} />
-					<span>
-						{t("automation.historyTab")} ({runs.length})
-					</span>
+		<div className="flex min-h-0 flex-col gap-3">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="flex flex-wrap items-center gap-1">
+					{filterButtons.map((btn) => (
+						<button
+							key={btn.id}
+							type="button"
+							onClick={() => {
+								setPinnedRunId(null);
+								setFilter(btn.id);
+							}}
+							className={cn(
+								"h-8 rounded-md border px-3 text-caption transition-[background-color,color,border-color] duration-fast ease-out-quint",
+								filter === btn.id ? "border-primary/35 bg-accent-soft font-medium text-foreground" : "border-border-subtle bg-transparent text-text-secondary hover:bg-bg-hover hover:text-foreground",
+							)}
+						>
+							{btn.label}
+						</button>
+					))}
 				</div>
-				<div className="flex items-center gap-1">
-					<Button variant="outline" size="sm" className="h-6 px-2 text-micro" disabled={selectedIds.size === 0 || busy} onClick={() => setConfirm("delete")}>
-						<Trash2 className="mr-1 size-3" />
-						{t("common.deleteSelected")}
-						{selectedIds.size > 0 ? ` (${selectedIds.size})` : ""}
-					</Button>
-					{!projectId && (
-						<Button variant="ghost" size="sm" className="h-6 px-2 text-micro" disabled={terminalRuns.length === 0 || busy} onClick={() => setConfirm("clear")}>
-							{t("automation.clearHistory")}
+
+				<div className="flex flex-wrap items-center gap-2">
+					{unreadCount > 0 && (
+						<Button type="button" variant="ghost" size="sm" className="gap-1" onClick={() => void handleMarkAllRead()}>
+							<CheckCheck className="size-3.5" aria-hidden="true" />
+							{t("automation.inboxMarkAllRead")}
 						</Button>
 					)}
+					<div className="flex items-center gap-2 border-l border-border-subtle pl-2">
+						<Checkbox checked={allSelected ? true : someSelected ? "indeterminate" : false} disabled={terminalRuns.length === 0 || busy} onCheckedChange={toggleSelectAll} aria-label={t("common.selectAll")} />
+						<Button variant="outline" size="xs" disabled={selectedIds.size === 0 || busy} onClick={() => setConfirm("delete")}>
+							<Trash2 className="mr-1 size-3" aria-hidden="true" />
+							{t("common.deleteSelected")}
+							{selectedIds.size > 0 ? ` (${selectedIds.size})` : ""}
+						</Button>
+						{!projectId && (
+							<Button variant="ghost" size="xs" disabled={scopedTerminalCount === 0 || busy} onClick={() => setConfirm("clear")}>
+								{t("automation.clearHistory")}
+							</Button>
+						)}
+					</div>
 				</div>
 			</div>
 
-			<div className="flex flex-col gap-2">
-				{runs.map((run) => {
-					const projectName = projectMap.get(run.projectId) || run.projectId;
-					const isRunning = !isAutomationRunTerminal(run.status);
-					const isAborting = abortingRunIds.has(run.id);
-					const totalTokens = (run.inputTokens || 0) + (run.outputTokens || 0);
+			<div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(280px,1fr)_minmax(340px,1.15fr)]">
+				<div className="flex min-w-0 flex-col gap-2">
+					{runs.length === 0 ? (
+						<div className="rounded-md border border-border-subtle bg-bg-panel px-4 py-10 text-center text-caption text-text-tertiary">{t("automation.inboxFilterEmpty")}</div>
+					) : (
+						runs.map((run) => {
+							const meta = runBadgeMeta(run);
+							const unread = isRunUnread(run);
+							const isRunning = !isAutomationRunTerminal(run.status);
+							const isSelected = activeRun?.id === run.id;
+							const projectName = projectMap.get(run.projectId) ?? run.projectId;
+							const preview = run.error || run.summary || t("automation.inboxNoSummary");
 
-					return (
-						<div key={run.id} className="flex flex-col gap-2 rounded-lg border border-border/50 bg-bg-panel/30 p-2 transition-colors hover:border-border">
-							<div className="flex items-center justify-between gap-2">
-								<div className="flex min-w-0 items-center gap-2">
-									{!isRunning && <Checkbox checked={selectedIds.has(run.id)} disabled={busy} onCheckedChange={(checked) => toggleRow(run.id, checked === true)} aria-label={run.taskName} />}
-									<span className="truncate text-xs font-medium text-foreground">{run.taskName}</span>
-									{!projectId && (
-										<Badge variant="outline" size="sm" className="font-normal text-muted-foreground">
-											{projectName}
+							return (
+								<div key={run.id} className={cn("flex items-start gap-2 rounded-md border p-3 transition-[border-color,background-color] duration-fast ease-out-quint", isSelected ? "border-primary bg-primary/5" : "border-border-subtle bg-bg-panel hover:border-border-default hover:bg-bg-hover/40")}>
+									{!isRunning && (
+										<div className="pt-1">
+											<Checkbox checked={selectedIds.has(run.id)} disabled={busy} onCheckedChange={(checked) => toggleRow(run.id, checked === true)} aria-label={run.taskName} />
+										</div>
+									)}
+									<button type="button" onClick={() => selectRun(run)} className="flex min-w-0 flex-1 flex-col gap-1 text-left">
+										<div className="flex items-center justify-between gap-2">
+											<div className="flex min-w-0 items-center gap-2">
+												<span className={cn("size-2 shrink-0 rounded-full", unread ? "bg-primary" : "border border-border-strong bg-transparent")} aria-hidden="true" />
+												<span className="truncate text-control font-semibold text-foreground">{run.taskName}</span>
+											</div>
+											<Badge variant={meta.variant} size="sm" className={meta.pulse ? "animate-pulse" : undefined}>
+												{meta.label}
+											</Badge>
+										</div>
+
+										<p className="line-clamp-2 text-caption leading-5 text-text-secondary">{preview}</p>
+
+										<div className="flex flex-wrap items-center gap-2 text-micro text-text-tertiary">
+											{!projectId && <span>{projectName}</span>}
+											{!projectId && <span>·</span>}
+											<span>{formatShortRunTime(run.startedAt ?? run.queuedAt)}</span>
+											{run.changedFiles != null && run.changedFiles > 0 && (
+												<>
+													<span>·</span>
+													<span className="inline-flex items-center gap-1 text-success">
+														<FileCode className="size-3" aria-hidden="true" />
+														{t("automation.changedFiles", { count: String(run.changedFiles) })}
+													</span>
+												</>
+											)}
+											<span className="ml-auto font-mono tabular-nums">{formatRunDuration(run.durationMs)}</span>
+										</div>
+									</button>
+								</div>
+							);
+						})
+					)}
+				</div>
+
+				<div ref={detailPanelRef} className="flex min-w-0 flex-col gap-3 rounded-lg border border-border-default bg-bg-panel p-4 lg:sticky lg:top-0 lg:self-start">
+					{activeRun && activeMeta ? (
+						<>
+							<div className="flex items-start justify-between gap-3 border-b border-border-subtle pb-3">
+								<div className="flex min-w-0 flex-col gap-2">
+									<h3 className="truncate text-body font-semibold text-foreground">{activeRun.taskName}</h3>
+									<div className="flex flex-wrap items-center gap-1">
+										<Badge variant={activeMeta.variant} size="sm" className={activeMeta.pulse ? "animate-pulse" : undefined}>
+											{activeMeta.label}
 										</Badge>
-									)}
-									{renderStatusBadge(run.status)}
-									<span className="font-mono text-micro text-muted-foreground">{run.trigger}</span>
+										{!projectId && (
+											<Badge variant="neutral" size="sm">
+												{projectMap.get(activeRun.projectId) ?? activeRun.projectId}
+											</Badge>
+										)}
+										<Badge variant="neutral" size="sm">
+											{formatRunTrigger(activeRun.trigger)} · {formatFullDateTime(activeRun.startedAt ?? activeRun.queuedAt)}
+										</Badge>
+									</div>
 								</div>
+								{isAutomationRunTerminal(activeRun.status) && activeRun.status !== "skipped" && (
+									<Button type="button" variant="ghost" size="xs" onClick={() => void handleToggleRead(activeRun)}>
+										{isRunUnread(activeRun) ? t("automation.inboxMarkRead") : t("automation.inboxMarkUnread")}
+									</Button>
+								)}
+							</div>
 
-								<div className="flex shrink-0 items-center gap-1">
-									{isRunning && (
-										<Button variant="destructive" size="sm" className="h-6 gap-1 px-2 text-micro" disabled={isAborting} onClick={() => handleAbort(run)}>
-											<StopCircle className="size-3" />
-											{t("automation.abortRun")}
-										</Button>
-									)}
-									{run.sessionId && onViewSession && (
-										<Button variant="outline" size="sm" className="h-6 gap-1 px-2 text-micro" onClick={() => onViewSession(run.projectId, run.sessionId!)}>
-											<ExternalLink className="size-3" />
-											{t("automation.viewSession")}
-										</Button>
-									)}
+							{activeRun.error && <div className="break-words [overflow-wrap:anywhere] rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 font-mono text-caption text-destructive">{activeRun.error}</div>}
+
+							<div className="flex min-w-0 flex-col gap-2">
+								<span className="text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("automation.inboxSummaryHeading")}</span>
+								<div className="break-words [overflow-wrap:anywhere] rounded-md border border-border-subtle bg-surface-ink-subtle p-3 text-caption leading-6 whitespace-pre-wrap text-foreground">{activeRun.summary || t("automation.inboxNoSummary")}</div>
+							</div>
+
+							<div className="grid grid-cols-2 gap-2 rounded-md border border-border-subtle bg-surface-ink-subtle p-3 sm:grid-cols-4">
+								<div className="flex flex-col gap-1">
+									<span className="text-micro text-text-tertiary">{t("automation.metricDuration")}</span>
+									<span className="font-mono text-caption font-semibold tabular-nums text-foreground">{formatRunDuration(activeRun.durationMs)}</span>
+								</div>
+								<div className="flex flex-col gap-1">
+									<span className="text-micro text-text-tertiary">{t("automation.metricSteps")}</span>
+									<span className="font-mono text-caption font-semibold tabular-nums text-foreground">{activeRun.stepCount}</span>
+								</div>
+								<div className="flex flex-col gap-1">
+									<span className="text-micro text-text-tertiary">{t("automation.metricTokens")}</span>
+									<span className="font-mono text-caption font-semibold tabular-nums text-foreground">{activeTotalTokens > 0 ? activeTotalTokens.toLocaleString() : "-"}</span>
+								</div>
+								<div className="flex flex-col gap-1">
+									<span className="text-micro text-text-tertiary">{t("automation.metricCost")}</span>
+									<span className="font-mono text-caption font-semibold tabular-nums text-foreground">{activeRun.costUsd > 0 ? `$${activeRun.costUsd.toFixed(4)}` : "-"}</span>
 								</div>
 							</div>
 
-							{run.error && <div className="break-all rounded bg-destructive/10 px-2 py-1 font-mono text-micro text-destructive">{run.error}</div>}
-
-							<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/20 pt-1 text-micro text-muted-foreground">
-								<span className="flex items-center gap-1">
-									<Clock className="size-3 opacity-70" />
-									{formatRunTime(run.startedAt ?? run.queuedAt)}
-								</span>
-								{run.durationMs != null && (
-									<span>
-										{t("automation.duration", {
-											duration: formatDuration(run.durationMs),
-										})}
-									</span>
+							<div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
+								{activeRun.sessionId && onViewSession && (
+									<Button type="button" size="sm" className="gap-1" onClick={() => onViewSession(activeRun.projectId, activeRun.sessionId!)}>
+										<ExternalLink className="size-3.5" aria-hidden="true" />
+										{t("automation.inboxContinueSession")}
+									</Button>
 								)}
-								{totalTokens > 0 && (
-									<span className="flex items-center gap-1">
-										<Coins className="size-3 opacity-70" />
-										{t("automation.tokensUsed", {
-											tokens: totalTokens.toLocaleString(),
-										})}
-									</span>
+								{!isAutomationRunTerminal(activeRun.status) && (
+									<Button type="button" variant="destructive" size="sm" className="gap-1" disabled={abortingRunIds.has(activeRun.id)} onClick={() => void handleAbort(activeRun)}>
+										<StopCircle className="size-3.5" aria-hidden="true" />
+										{t("automation.abortRun")}
+									</Button>
 								)}
-								{run.costUsd > 0 && (
-									<span>
-										{t("automation.costUsed", {
-											cost: run.costUsd.toFixed(4),
-										})}
-									</span>
-								)}
-								{run.stepCount > 0 && (
-									<span className="flex items-center gap-1">
-										<Wrench className="size-3 opacity-70" />
-										{t("automation.stepsCount", {
-											steps: String(run.stepCount),
-										})}
-									</span>
-								)}
-								{run.changedFiles != null && run.changedFiles > 0 && (
-									<span className="flex items-center gap-1 text-foreground/80">
-										<FileCode className="size-3 opacity-70" />
-										{t("automation.changedFiles", {
-											count: String(run.changedFiles),
-										})}
-									</span>
+								{activeCanRerun && (
+									<Button type="button" variant="outline" size="sm" className="gap-1" disabled={rerunningTaskId !== null} loading={rerunningTaskId === activeRun.taskId} onClick={() => void handleRerun(activeRun.taskId)}>
+										<Play className="size-3.5" aria-hidden="true" />
+										{t("automation.inboxRerun")}
+									</Button>
 								)}
 							</div>
-						</div>
-					);
-				})}
+						</>
+					) : (
+						<div className="my-auto py-12 text-center text-caption text-text-tertiary">{t("automation.inboxSelectPrompt")}</div>
+					)}
+				</div>
 			</div>
 
 			{confirm === "delete" && <ConfirmDialog title={t("common.deleteSelected")} message={t("common.deleteBatchConfirm", { count: selectedIds.size })} confirmLabel={t("common.delete")} danger onConfirm={() => void handleDeleteSelected()} onCancel={() => setConfirm(null)} />}

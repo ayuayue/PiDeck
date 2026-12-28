@@ -6,7 +6,22 @@
 import { ipcRenderer } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import { subscribe } from "./ipcHelpers";
-import type { AutomationChangedEvent, AutomationCronPreview, AutomationRun, AutomationSettings, AutomationSnapshot, AutomationTask, CreateAutomationTaskInput, UpdateAutomationSettingsInput, UpdateAutomationTaskInput } from "../../shared/types";
+import type {
+	AutomationChangedEvent,
+	AutomationCronPreview,
+	AutomationRun,
+	AutomationSettings,
+	AutomationSnapshot,
+	AutomationTask,
+	CreateAutomationTaskInput,
+	GenerateAutomationDraftInput,
+	GenerateAutomationDraftResult,
+	MarkAutomationRunsReadInput,
+	RewriteAutomationPromptInput,
+	RewriteAutomationPromptResult,
+	UpdateAutomationSettingsInput,
+	UpdateAutomationTaskInput,
+} from "../../shared/types";
 import type { AgentChangedEvent, AgentInvokeEventPayload, AgentInvokeInput, AgentInvokeResult, AgentMarketSettings, AgentProfile, AgentProfileSnapshot, BindAgentSessionInput, CreateAgentProfileInput, UpdateAgentMarketSettingsInput, UpdateAgentProfileInput } from "../../shared/types/agentProfile";
 import type { AddFavoriteInput, FavoriteEntry } from "../../shared/types/favorites";
 import type { QuickMessagesSaveResult, QuickMessagesSnapshot } from "../../shared/types/quickMessages";
@@ -43,6 +58,9 @@ export const chatApi = {
 		clearRuns: () => ipcRenderer.invoke(ipcChannels.automationClearRuns) as Promise<number>,
 		updateSettings: (patch: UpdateAutomationSettingsInput) => ipcRenderer.invoke(ipcChannels.automationUpdateSettings, patch) as Promise<AutomationSettings>,
 		previewCron: (expression: string, count?: number) => ipcRenderer.invoke(ipcChannels.automationPreviewCron, expression, count) as Promise<AutomationCronPreview>,
+		markRunsRead: (input: MarkAutomationRunsReadInput) => ipcRenderer.invoke(ipcChannels.automationMarkRunsRead, input) as Promise<number>,
+		generateDraft: (input: GenerateAutomationDraftInput) => ipcRenderer.invoke(ipcChannels.automationGenerateDraft, input) as Promise<GenerateAutomationDraftResult>,
+		rewritePrompt: (input: RewriteAutomationPromptInput) => ipcRenderer.invoke(ipcChannels.automationRewritePrompt, input) as Promise<RewriteAutomationPromptResult>,
 		onChanged: (callback: (event: AutomationChangedEvent) => void) => subscribe<AutomationChangedEvent>(ipcChannels.automationChanged, callback),
 	},
 

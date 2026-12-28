@@ -19,6 +19,7 @@ export type AgentActivityRuntimeHost = {
 	rpcLogger?: RpcLogger;
 	appLogger?: AppLogger;
 	getLinkedSessionsHost(): LinkedSessionsHost | undefined;
+	getAutomationHost?: () => LinkedSessionsHost | undefined;
 };
 
 /** Agent lifecycle activity phases and its paired model-trace endpoint. */
@@ -90,6 +91,11 @@ export class AgentActivityRuntime {
 			this.host.getLinkedSessionsHost()?.unregisterAgent(agentId);
 		} catch {
 			// Linked-session cleanup is best-effort, as before.
+		}
+		try {
+			this.host.getAutomationHost?.()?.unregisterAgent(agentId);
+		} catch {
+			// Automation endpoint cleanup is best-effort.
 		}
 	}
 

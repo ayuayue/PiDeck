@@ -49,25 +49,29 @@ function harness(component, automation = {}) {
 		},
 	};
 	const tasks = ["a", "b"].map((id) => ({ id, name: `Task ${id}`, projectId: "project", prompt: "Keep this prompt", enabled: true, schedule: { type: "cron", expression: "0 9 * * *" } }));
-	const atoms = { automationTasksAtom: "tasks", automationRunningTaskIdsAtom: "running", automationRunsAtom: "runs" };
-	const values = { tasks, running: new Set(), runs: [], projects: [{ id: "project", name: "Project" }], dsh: { state: "ready" } };
+	const atoms = { automationTasksAtom: "tasks", automationRunningTaskIdsAtom: "running", automationRunsAtom: "runs", automationSettingsAtom: "settings" };
+	const values = { tasks, running: new Set(), runs: [], settings: { maxConcurrentRuns: 1, historyLimit: 200, quietWhenClean: true }, projects: [{ id: "project", name: "Project" }], agents: [], dsh: { state: "ready" } };
 	const notices = [];
 	const stubs = {
 		react,
 		jotai: { useAtomValue: (atom) => values[atom] },
-		"lucide-react": Object.fromEntries(["Edit", "Loader2", "Play", "Plus", "Trash2", "ChevronDown", "Sparkles", "X"].map((name) => [name, name])),
+		"lucide-react": Object.fromEntries(["Clock", "Edit", "Loader2", "Play", "Plus", "Trash2", "ChevronDown", "ChevronUp", "Sparkles", "X"].map((name) => [name, name])),
 		"../../atoms/automation-atoms": atoms,
+		"../../atoms/agent-atoms": { agentProfilesAtom: "agents" },
 		"../../atoms/project-atoms": { projectInventoryAtom: "projects" },
 		"../../atoms": { dshRuntimeStatusAtom: "dsh" },
 		"../../../../shared/types/dshRuntime": { dshSendBlockReason: () => null },
-		"../../desktopApi": { desktopApi: { automation: { previewCron: async () => ({ valid: true, nextRuns: [1, 2, 3] }), ...automation }, settings: { get: async () => ({}) } } },
+		"../../desktopApi": { desktopApi: { automation: { previewCron: async () => ({ valid: true, nextRuns: [1, 2, 3] }), rewritePrompt: async () => ({ ok: true, prompt: "rewritten" }), ...automation }, settings: { get: async () => ({}) } } },
 		"../../i18n": { t: (key) => key },
+		"../../lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
 		"../../utils/notice": { showNotice: (message) => notices.push(message) },
 		"../common/AsyncState": { AsyncEmptyBlock: "AsyncEmptyBlock" },
 		"../session/ComposerComponents": { ModelPicker: "ModelPicker" },
 		"../session/sessionPickerOptions": { THINKING_LEVELS: [] },
 		"../../hooks/useBackendModelCatalog": { useBackendModelCatalog: () => ({ models: [] }) },
 		"./CronScheduleBuilder": { CronScheduleBuilder: "CronScheduleBuilder" },
+		"./automationPresentation": { formatScheduleHuman: () => "daily", formatShortRunTime: () => "now", runBadgeMeta: () => ({ label: "ok", variant: "success" }) },
+		"./AutomationTemplateGallery": { AutomationTemplateGallery: "AutomationTemplateGallery" },
 	};
 	for (const [file, names] of [
 		["button", ["Button"]],

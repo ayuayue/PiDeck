@@ -1,5 +1,5 @@
 import { atom } from "jotai";
-import type { AutomationRun, AutomationSettings, AutomationSnapshot, AutomationTaskSummary } from "../../../shared/types";
+import { isAutomationRunTerminal, type AutomationRun, type AutomationSettings, type AutomationSnapshot, type AutomationTaskSummary } from "../../../shared/types";
 import { closeWorkspacePageAtom, openWorkspacePageAtom, workspacePageTabStateAtom } from "./workspace-page-atoms";
 
 /**
@@ -30,16 +30,6 @@ export const openAutomationPageAtom = atom(null, (_get, set, projectId?: string)
 export const closeAutomationPageAtom = atom(null, (_get, set) => {
 	set(closeWorkspacePageAtom, "automation");
 });
-
-/**
- * 当前在管理页面中选中的任务 ID（null = 未选中或处于新建模式）。
- */
-export const automationSelectedTaskIdAtom = atom<string | null>(null);
-
-/**
- * 处于新建任务草稿状态。
- */
-export const automationIsCreatingTaskAtom = atom<boolean>(false);
 
 /**
  * 所有定义的自动化任务（按创建时间降序，新建的排在最前）。
@@ -81,9 +71,17 @@ export const automationRunningTaskIdsAtom = atom<Set<string>>((get) => {
 });
 
 /**
- * 定时任务全局设置（并发数与历史保留上限）。
+ * 未读的收件箱运行记录（已结束且未标记已读）。
+ */
+export const automationUnreadRunsAtom = atom<AutomationRun[]>((get) => {
+	const runs = get(automationRunsAtom);
+	return runs.filter((r) => isAutomationRunTerminal(r.status) && r.readAt === undefined && r.status !== "skipped");
+});
+
+/**
+ * 定时任务全局设置（并发数、历史保留上限与无异常静默）。
  */
 export const automationSettingsAtom = atom<AutomationSettings>((get) => {
 	const snapshot = get(automationSnapshotAtom);
-	return snapshot?.settings ?? { maxConcurrentRuns: 1, historyLimit: 200 };
+	return snapshot?.settings ?? { maxConcurrentRuns: 1, historyLimit: 200, quietWhenClean: true };
 });

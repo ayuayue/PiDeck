@@ -101,6 +101,7 @@ export interface CoreServices {
 	readonly promptSuggestionService: EnhancePromptService;
 	readonly agentMemoryLearnService: EnhancePromptService;
 	readonly skillSedimentCompletionService: EnhancePromptService;
+	readonly automationDraftCompletionService: EnhancePromptService;
 	readonly configManager: ConfigManager;
 	readonly configBackupManager: ConfigBackupManager | undefined;
 }
@@ -285,6 +286,8 @@ export function startCoreServices(ctx: CoreServicesContext): CoreServices {
 	// 技能沉淀复盘：独立补全侧车实例，避免打断提示词增强/预测/记忆学习（host-boundaries 例外四）。
 	const skillSedimentCompletionService = ctx.createCompletionHelperService("skill-sediment");
 	quitCleanup.register("skill-sediment", () => skillSedimentCompletionService?.dispose());
+	const automationDraftCompletionService = ctx.createCompletionHelperService("automation-draft");
+	quitCleanup.register("automation-draft", () => automationDraftCompletionService?.dispose());
 	// DSH 用量链路（backend="dsh"）：配置落 $DSH_HOME/usage-probes.json、凭据从
 	// $DSH_HOME/.credentials.yaml 读，与 pi 侧链路（~/.pi/agent）完全同构、互不干扰。
 	// DSH_HOME 解析与 DshHost 同一套（设置覆盖 > ~/.dsh > 应用私有目录），getter 每次求值，
@@ -343,6 +346,7 @@ export function startCoreServices(ctx: CoreServicesContext): CoreServices {
 		promptSuggestionService,
 		agentMemoryLearnService,
 		skillSedimentCompletionService,
+		automationDraftCompletionService,
 		configManager,
 		configBackupManager,
 	};

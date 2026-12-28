@@ -98,8 +98,12 @@ export function createChatPreview(): Pick<PiDesktopApi, "quickMessages" | "reply
 			updateSettings: async (patch) => ({
 				maxConcurrentRuns: patch.maxConcurrentRuns ?? 1,
 				historyLimit: patch.historyLimit ?? 200,
+				quietWhenClean: patch.quietWhenClean ?? true,
 			}),
 			previewCron: async () => ({ valid: true, nextRuns: [] }),
+			markRunsRead: async () => 0,
+			generateDraft: async () => ({ ok: false, message: "preview stub" }),
+			rewritePrompt: async () => ({ ok: false, message: "preview stub" }),
 			onChanged: () => () => {},
 		},
 		// 智能体预览桩：预览模式没有 userData/agent-profiles.json 可读，市场显示空态；

@@ -16,6 +16,7 @@ import { BUILT_IN_EXTENSIONS_OVERLAY_DIR_NAME, invalidateVerifiedArtifactFileHas
 export const BUILT_IN_EXTENSIONS = [
 	"pi-deck-request-size-recovery.ts",
 	"pi-deck-ask-question.ts",
+	"pi-deck-automation.ts",
 	"pi-deck-goal-mode.ts",
 	"pi-deck-linked-sessions.ts",
 	"pi-deck-model-trace.ts",

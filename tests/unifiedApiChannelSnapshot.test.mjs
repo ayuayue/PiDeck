@@ -106,9 +106,10 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // sessions:runtime-fork-independent（独立分叉会话）入场（908→910，前缀仍 99）。
 // 文件图标主题导入包（+3：listIconThemePacks / importIconThemePacks / removeIconThemePack，themes 前缀已存在 → 913，前缀仍 99）。
 // 2026-12-27 技能沉淀项目级覆盖：projects:set-skill-sediment-auto 入场（913→914，projects 前缀已存在，前缀仍 99）。
-const CHANNEL_TOTAL = 914;
+// 2026-12-28 自动任务重构：automationMarkRunsRead / automationGenerateDraft / automationRewritePrompt 入场（914→917，automation 前缀已存在，前缀仍 99）。
+const CHANNEL_TOTAL = 917;
 const PREFIX_COUNT = 99;
-const CHANNEL_DIGEST = "9fea3688683ccabf2999bb7a1e13a2adfd1ea3a4e8faadfc795c2c93222bec11";
+const CHANNEL_DIGEST = "6af25ea5f8ee1815f7431c43ab939eeaf9bc4d766f86d1a111a4d6481be68292";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -176,7 +177,23 @@ test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => 
 	assert.equal(ipcChannels.listIconThemePacks, "themes:icon-packs-list");
 	assert.equal(ipcChannels.importIconThemePacks, "themes:icon-packs-import");
 	assert.equal(ipcChannels.removeIconThemePack, "themes:icon-packs-remove");
-	const extraKeys = new Set([...annotationKeys, ...skillSedimentKeys, "sessionsRuntimeTreeRewind", "sessionsRuntimeForkIndependent", "piRuntimeInstallProgress", "listIconThemePacks", "importIconThemePacks", "removeIconThemePack", "projectsSetSkillSedimentAuto"]);
+	assert.equal(ipcChannels.automationMarkRunsRead, "automation:mark-runs-read");
+	assert.equal(ipcChannels.automationGenerateDraft, "automation:generate-draft");
+	assert.equal(ipcChannels.automationRewritePrompt, "automation:rewrite-prompt");
+	const extraKeys = new Set([
+		...annotationKeys,
+		...skillSedimentKeys,
+		"sessionsRuntimeTreeRewind",
+		"sessionsRuntimeForkIndependent",
+		"piRuntimeInstallProgress",
+		"listIconThemePacks",
+		"importIconThemePacks",
+		"removeIconThemePack",
+		"projectsSetSkillSedimentAuto",
+		"automationMarkRunsRead",
+		"automationGenerateDraft",
+		"automationRewritePrompt",
+	]);
 	const dev = entries.filter(([key]) => key !== "sessionsUiTouch" && !extraKeys.has(key));
 	assert.equal(dev.length, 889);
 	assert.equal(sortedDigest(dev), "a9d92f84609040241d9c5d26b43cfd8a3f17066018c7fcaa1f4dfe46c0090386");

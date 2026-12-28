@@ -1,6 +1,22 @@
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
-import type { AutomationChangedEvent, AutomationCronPreview, AutomationRun, AutomationSettings, AutomationSnapshot, AutomationTask, CreateAutomationTaskInput, UpdateAutomationSettingsInput, UpdateAutomationTaskInput } from "../../shared/types";
+import type {
+	AutomationChangedEvent,
+	AutomationCronPreview,
+	AutomationRun,
+	AutomationSettings,
+	AutomationSnapshot,
+	AutomationTask,
+	CreateAutomationTaskInput,
+	GenerateAutomationDraftInput,
+	GenerateAutomationDraftResult,
+	MarkAutomationRunsReadInput,
+	RewriteAutomationPromptInput,
+	RewriteAutomationPromptResult,
+	UpdateAutomationSettingsInput,
+	UpdateAutomationTaskInput,
+} from "../../shared/types";
+import type { AutomationDraftService } from "../automation/AutomationDraftService";
 import { parseAutomationCron, previewAutomationCron } from "../automation/automationCron";
 import type { AutomationRunCoordinator } from "../automation/AutomationRunCoordinator";
 import type { AutomationScheduler } from "../automation/AutomationScheduler";
@@ -11,6 +27,7 @@ export type AutomationIpcDeps = {
 	automationStore: AutomationStore;
 	automationScheduler: AutomationScheduler;
 	automationRunCoordinator: AutomationRunCoordinator;
+	automationDraftService?: AutomationDraftService | null;
 	appLogger: AppLogger;
 	onNotifyChanged: (event: AutomationChangedEvent) => void;
 };
@@ -21,7 +38,7 @@ export type AutomationIpcDeps = {
  * or run execution to AutomationRunCoordinator.
  */
 export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
-	const { automationStore, automationScheduler, automationRunCoordinator, appLogger, onNotifyChanged } = deps;
+	const { automationStore, automationScheduler, automationRunCoordinator, automationDraftService, appLogger, onNotifyChanged } = deps;
 
 	// Forward store change events to renderer windows via onNotifyChanged
 	const unsubscribeStore = automationStore.onChanged((event) => {
@@ -33,7 +50,7 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 	});
 
 	ipcMain.handle(ipcChannels.automationCreateTask, async (_event, input: CreateAutomationTaskInput): Promise<AutomationTask> => {
-		if (!input || typeof input !== "object") {
+		if (!input || typeof input !== "object" || Array.isArray(input)) {
 			throw new Error("Invalid automation task input");
 		}
 		try {
@@ -54,7 +71,7 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 		if (typeof taskId !== "string" || !taskId.trim()) {
 			throw new Error("Valid task ID is required");
 		}
-		if (!patch || typeof patch !== "object") {
+		if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
 			throw new Error("Invalid automation task patch");
 		}
 		try {
@@ -153,7 +170,7 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 	});
 
 	ipcMain.handle(ipcChannels.automationUpdateSettings, async (_event, patch: UpdateAutomationSettingsInput): Promise<AutomationSettings> => {
-		if (!patch || typeof patch !== "object") {
+		if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
 			throw new Error("Invalid automation settings patch");
 		}
 		try {
@@ -175,7 +192,8 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 		}
 		try {
 			parseAutomationCron(expression.trim());
-			const runs = previewAutomationCron(expression.trim(), new Date(), Math.min(10, Math.max(1, count)));
+			const safeCount = typeof count === "number" && Number.isFinite(count) ? Math.min(10, Math.max(1, Math.floor(count))) : 5;
+			const runs = previewAutomationCron(expression.trim(), new Date(), safeCount);
 			return {
 				valid: true,
 				nextRuns: runs.map((d) => d.getTime()),
@@ -186,6 +204,31 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 				error: err instanceof Error ? err.message : "Invalid cron expression",
 			};
 		}
+	});
+
+	ipcMain.handle(ipcChannels.automationMarkRunsRead, async (_event, input: MarkAutomationRunsReadInput): Promise<number> => {
+		if (!input || typeof input !== "object" || Array.isArray(input) || typeof input.read !== "boolean") {
+			throw new Error("Invalid mark-read input");
+		}
+		if (input.runIds !== "all" && !Array.isArray(input.runIds)) {
+			throw new Error("Invalid mark-read runIds");
+		}
+		const projectId = typeof input.projectId === "string" && input.projectId.trim() ? input.projectId.trim() : undefined;
+		return automationStore.markRunsRead(input.runIds, input.read, projectId);
+	});
+
+	ipcMain.handle(ipcChannels.automationGenerateDraft, async (_event, input: GenerateAutomationDraftInput): Promise<GenerateAutomationDraftResult> => {
+		if (!automationDraftService) return { ok: false, message: "AI 草稿服务暂不可用" };
+		if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, message: "Invalid input" };
+		if (typeof input.instruction === "string" && input.instruction.length > 8_000) return { ok: false, message: "输入内容过长，请精简至 8000 字以内" };
+		return automationDraftService.generateDraft(input);
+	});
+
+	ipcMain.handle(ipcChannels.automationRewritePrompt, async (_event, input: RewriteAutomationPromptInput): Promise<RewriteAutomationPromptResult> => {
+		if (!automationDraftService) return { ok: false, message: "AI 改写服务暂不可用" };
+		if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, message: "Invalid input" };
+		if (typeof input.prompt === "string" && input.prompt.length > 20_000) return { ok: false, message: "指令内容过长，请精简至 20000 字以内" };
+		return automationDraftService.rewritePrompt(input);
 	});
 
 	return () => {
@@ -200,5 +243,8 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 		ipcMain.removeHandler(ipcChannels.automationClearRuns);
 		ipcMain.removeHandler(ipcChannels.automationUpdateSettings);
 		ipcMain.removeHandler(ipcChannels.automationPreviewCron);
+		ipcMain.removeHandler(ipcChannels.automationMarkRunsRead);
+		ipcMain.removeHandler(ipcChannels.automationGenerateDraft);
+		ipcMain.removeHandler(ipcChannels.automationRewritePrompt);
 	};
 }

@@ -19,6 +19,7 @@ export type RemoteExtensionDisposition = "remote" | "remote-needs-env" | "local-
  */
 export const REMOTE_EXTENSION_DISPOSITIONS = {
 	// 关联会话工具回调本机端点（`PIDECK_LINKED_SESSIONS_URL`，127.0.0.1），远端 pi 连不到。
+	"pi-deck-automation.ts": "local-only",
 	"pi-deck-linked-sessions.ts": "local-only",
 	// 模型请求快照经本机端点（`PIDECK_MODEL_TRACE_URL`，127.0.0.1）上传，远端 pi 连不到；
 	// 要做先设计 SSH 反向隧道。

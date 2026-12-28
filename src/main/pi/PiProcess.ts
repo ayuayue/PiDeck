@@ -16,7 +16,7 @@ import type { SessionProxyMode } from "../../shared/types/session";
 import { toWindowsHostPath, toWslLinuxPath } from "../wsl/WslPaths";
 import { appendBuiltInExtensionArgs } from "../extensions/builtInExtensions";
 import { getAppLogger } from "../logging/sharedLogger";
-import { applyPiProxyMode } from "../sessions/sessionProxyPolicy";
+import { applyLoopbackHostEnv, applyPiProxyMode } from "../sessions/sessionProxyPolicy";
 import { parsePiVersion } from "../extensions/extensionVersionGate";
 import { finishPiVersionProbe, piVersionExecOptions } from "./piLocator/piVersionCheck";
 
@@ -98,6 +98,8 @@ type PiProcessOptions = {
 	 * 缺省表示端点不可用 —— `pi-deck-linked-sessions` 扩展不注册工具。
 	 */
 	linkedSessionsEnv?: Record<string, string>;
+	/** 自动任务端点的环境变量（`PIDECK_AUTOMATION_URL` / `PIDECK_AUTOMATION_TOKEN`，docs/host-boundaries.md 例外十一）。 */
+	automationEnv?: Record<string, string>;
 	/**
 	 * spawn pi 前对会话文件的预检/修复回调（如剔除旧版 PiDeck 私有 sessionName 头行，
 	 * 该行会让 pi 报 "Session file is not a valid pi session" 并 exit 1）。
@@ -516,16 +518,7 @@ export class PiProcess extends EventEmitter {
 			}
 			// 模型快照端点：注入本机 URL + 每次 spawn 独享的 token。
 			// 端点不可用时 modelTraceEnv 为空 → 不注入 → 扩展静默不工作，pi 行为不变。
-			if (this.options.modelTraceEnv) {
-				for (const [key, value] of Object.entries(this.options.modelTraceEnv)) {
-					if (value) env[key] = value;
-				}
-			}
-			if (this.options.linkedSessionsEnv) {
-				for (const [key, value] of Object.entries(this.options.linkedSessionsEnv)) {
-					if (value) env[key] = value;
-				}
-			}
+			applyLoopbackHostEnv(env, [this.options.modelTraceEnv, this.options.linkedSessionsEnv, this.options.automationEnv]);
 			// 会话自动标题由 PiDeck 内置扩展在 agent_settled 后独立调用模型；
 			// 显式注入 0/1，避免继承宿主环境中的同名变量。设置变更对新建/重启 Agent 生效。
 			env.PIDECK_AUTO_SESSION_TITLE = this.settings?.autoSessionTitle === false ? "0" : "1";

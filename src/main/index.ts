@@ -26,9 +26,10 @@ import { LinkedSessionStore } from "./linkedSessions/LinkedSessionStore";
 import { registerLinkedSessionsIpc } from "./ipc/linkedSessionsIpc";
 import { AgentInvokeService } from "./agents/AgentInvokeService";
 import { applyBoundAgentPersona } from "./agents/agentPersonaInstruction";
-import { AutomationScheduler } from "./automation/AutomationScheduler";
-import { AutomationRunCoordinator } from "./automation/AutomationRunCoordinator";
-import { registerAutomationIpc } from "./ipc/automationIpc";
+import type { AutomationDraftService } from "./automation/AutomationDraftService";
+import type { AutomationScheduler } from "./automation/AutomationScheduler";
+import type { AutomationRunCoordinator } from "./automation/AutomationRunCoordinator";
+import { setupAutomationRuntime } from "./startup/automationWiring";
 import { registerAgentProfileIpc } from "./ipc/agentProfileIpc";
 import { registerFavoritesIpc } from "./ipc/favoritesIpc";
 import { registerSessionGroupsIpc } from "./ipc/sessionGroupsIpc";
@@ -73,7 +74,6 @@ import { APP_DISPLAY_NAME, initializeAppBrand } from "./utils/appBrand";
 import { migrateDevUserData } from "./projects/devUserDataMigration";
 import { isMainWindowFocused } from "./notifications/alertFocusGate";
 import { resolveNotificationLogoUri } from "./notifications/notificationToast";
-import { notifyAutomationRunFinished } from "./notifications/automationToast";
 import { createNotificationActivation, type AgentToastDeps } from "./notifications/agentToast";
 import { configureWindowsToastHost, getSystemToastHostIdlePid, stopSystemToastHost } from "./notifications/systemToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
@@ -878,6 +878,7 @@ let browserAgentService: BrowserAgentService | null = null;
 let automationStore: AutomationStore | null = null;
 let automationScheduler: AutomationScheduler | null = null;
 let automationRunCoordinator: AutomationRunCoordinator | null = null;
+let automationDraftService: AutomationDraftService | null = null;
 let appLogger: AppLogger;
 let rpcLogger: RpcLogger;
 /** 内存采样句柄（PIDECK_MEMORY_PROFILE=1 时启用），quit 时停止 */
@@ -923,6 +924,7 @@ let agentInvokeCompletionService: EnhancePromptService | null = null;
 // 记忆学习循环与技能沉淀各自使用独立补全侧车实例（见 host-boundaries 例外四）。
 let agentMemoryLearnService: EnhancePromptService | null = null;
 let skillSedimentCompletionService: EnhancePromptService | null = null;
+let automationDraftCompletionService: EnhancePromptService | null = null;
 let skillSedimentHandle: { handleAgentSettled: (tab: AgentTab) => Promise<void> } | null = null;
 /** 系统级划词浮窗（全局快捷键触发的独立 BrowserWindow）；null = 尚未装配/装配失败。 */
 let selectionToolWindow: SelectionToolWindow | null = null;
@@ -3020,6 +3022,7 @@ function registerIpc() {
 		agentProfileStore,
 		annotateAcpConfigOptions,
 		appLogger,
+		automationDraftService,
 		automationRunCoordinator,
 		automationScheduler,
 		automationStore,
@@ -3483,6 +3486,7 @@ app
 			promptSuggestionService,
 			agentMemoryLearnService,
 			skillSedimentCompletionService,
+			automationDraftCompletionService,
 			configManager,
 			configBackupManager,
 		} = startCoreServices({
@@ -4276,45 +4280,28 @@ app
 		compositeAgentGateway = sessionRuntimeHandle.compositeAgentGateway;
 		sessionRuntimeCoordinator = sessionRuntimeHandle.sessionRuntimeCoordinator;
 
-		automationRunCoordinator = new AutomationRunCoordinator({
-			store: automationStore,
-			getLocale: currentMainProcessLocale,
-			catalog: sessionCatalog,
+		let automationAgentReady: Promise<void> = Promise.resolve();
+		({ automationRunCoordinator, automationScheduler, automationDraftService, automationAgentReady } = setupAutomationRuntime({
+			automationStore,
+			automationSnapshot,
+			automationDraftCompletionService,
+			agentProfileStore,
+			agentManager,
+			compositeAgentGateway,
+			sessionCatalog,
 			sessionRuntimeCoordinator,
 			projectStore,
+			settingsStore,
+			configManager,
 			gitService,
-			logger: appLogger,
-			notifyRunFinished: (run, task) => {
-				const settings = settingsStore.get();
-				notifyAutomationRunFinished({
-					run,
-					taskName: task.name,
-					enabled: settings.enableNotifications,
-					alertOnlyWhenUnfocused: settings.alertOnlyWhenUnfocused,
-					windowFocused: isMainWindowFocused(mainWindow),
-					logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-					bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: task.name }) : mainCopy("mainNotification.automationFailed", { name: task.name, error: run.error || run.status })),
-					actionLabel: mainCopy("mainNotification.open"),
-					onClick: () => activateNotification(run.sessionId),
-					logger: appLogger,
-				});
-			},
-			// catalog 变更广播：automation createDraft / dispatch 接受后让侧栏静默重拉，
-			// 避免新会话行延迟出现、DSH agent 行先落成孤儿条目（复用 DSH 刷新同一条 IPC 通道）。
-			notifySessionCatalogChanged: (projectId) => notifyCatalogRefreshed([projectId]),
-		});
-		automationScheduler = new AutomationScheduler(automationStore);
-		automationScheduler.setTriggerHandler(async (task, scheduledFor, trigger) => {
-			await automationRunCoordinator?.enqueueRun(task, scheduledFor, trigger);
-		});
-		if (automationSnapshot) automationScheduler.start();
-		quitCleanup.register("automation", () => {
-			const checkpoint = automationScheduler?.stop();
-			automationRunCoordinator?.dispose();
-			automationScheduler = null;
-			automationRunCoordinator = null;
-			return checkpoint;
-		});
+			appLogger,
+			quitCleanup,
+			getLocale: currentMainProcessLocale,
+			mainCopy,
+			getMainWindow: () => mainWindow,
+			activateNotification,
+			notifyCatalogRefreshed,
+		}));
 		setupLinkedSessions();
 		// 闲置 agent 自动释放（内存优化）：轮询 agents.list() 自记 idle 时长，释放走
 		// coordinator.stopAgentIfIdle（尊重在途 dispatch lease，解绑 + agents.stop +
@@ -4571,6 +4558,7 @@ app
 				// pi standby 启动预热放在这里：必须晚于 syncWslConfig（WSL 项目的 spawn 参数依赖
 				// agentManager 的 WSL 快照），但早于模型目录刷新/能力 hydration——三者互不依赖，
 				// 先让 pi 进程开始加载扩展，越早开始越能把启动耗时藏进启动空窗。
+				await automationAgentReady;
 				warmStandbyAgentAtStartup();
 				// 冷启动先刷 pi 模型目录缓存（models-store.json）再 hydration：PiDeck 的 RPC
 				// 进程都带 --offline，pi 启动时的自动目录网络刷新被跳过；目录若不主动刷新

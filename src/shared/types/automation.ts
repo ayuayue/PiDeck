@@ -49,8 +49,8 @@ export type AutomationTask = {
 	prompt: string;
 	schedule: AutomationSchedule;
 	enabled: boolean;
-	/** imagegen is intentionally excluded: scheduled runs must use a conversational runtime. */
-	backend?: Exclude<AgentBackend, "imagegen">;
+	/** Scheduled runs currently support native pi and DSH runtimes. */
+	backend?: "pi" | "dsh";
 	model?: { provider: string; modelId: string };
 	thinkingLevel?: string;
 	/**
@@ -58,6 +58,10 @@ export type AutomationTask = {
 	 * plan 先只读分析出计划；goal 围绕提示词自动连续推进到完成/阻塞。
 	 */
 	mode?: AutomationTaskMode;
+	/** 可选绑定智能体市场里的智能体 id；首次触发时由主进程按 AgentProfileStore 解析角色设定注入会话。 */
+	agentId?: string;
+	/** 无异常时自动静默：开启后若运行结论为「无发现」，自动标为已读且不弹桌面通知。 */
+	quietWhenClean?: boolean;
 	/** DSH-only permission preset; pi ignores this field through the existing session contract. */
 	permissionPreset?: string;
 	/** 归一化后预算：null 已被剔除，键缺省即不限（运行态/持久化统一形态）。 */
@@ -104,6 +108,12 @@ export type AutomationRun = {
 	costUsd: number;
 	stepCount: number;
 	changedFiles?: number;
+	/** 运行结束时从会话最终助手回复提炼出的可读摘要（供收件箱展示，不取代完整会话）。 */
+	summary?: string;
+	/** 结论分档：finding = 有发现/需审阅；clean = 明确无异常（配合静默策略降噪）。 */
+	outcome?: "finding" | "clean";
+	/** 用户（或静默规则）标记该条收件箱结果为已读的时间戳；未设置表示未读。 */
+	readAt?: number;
 	error?: string;
 	skippedReason?: "task-already-running" | "task-disabled";
 	budgetReason?: "tokens" | "cost" | "steps";
@@ -115,6 +125,8 @@ export type AutomationSettings = {
 	maxConcurrentRuns: number;
 	/** Persisted history cap. Old terminal runs are trimmed first. */
 	historyLimit: number;
+	/** 全局默认「无异常时自动静默」开关（默认 true）；单个任务可显式覆盖。 */
+	quietWhenClean?: boolean;
 };
 
 export type AutomationSnapshot = {
@@ -130,11 +142,15 @@ export type CreateAutomationTaskInput = {
 	prompt: string;
 	schedule: AutomationSchedule;
 	enabled?: boolean;
-	backend?: Exclude<AgentBackend, "imagegen">;
+	backend?: "pi" | "dsh";
 	model?: { provider: string; modelId: string };
 	thinkingLevel?: string;
 	/** 工作模式，缺省普通模式；见 AutomationTaskMode。 */
 	mode?: AutomationTaskMode;
+	/** 绑定智能体 id；更新时传空串或 null 表示解除绑定。 */
+	agentId?: string | null;
+	/** 无异常时自动静默；更新时传 null 表示恢复沿用全局设置。 */
+	quietWhenClean?: boolean | null;
 	permissionPreset?: string;
 	budget?: Partial<AutomationBudget>;
 };
@@ -147,6 +163,43 @@ export type AutomationCronPreview = { valid: true; nextRuns: number[] } | { vali
 export type AutomationChangedEvent = {
 	revision: number;
 };
+
+export type MarkAutomationRunsReadInput = {
+	/** 传 "all" 标记全部已结束记录（可按 projectId 过滤），否则只标记指定 runIds。 */
+	runIds: string[] | "all";
+	read: boolean;
+	projectId?: string;
+};
+
+export type AutomationDraftProposal = {
+	name: string;
+	projectId: string;
+	prompt: string;
+	schedule: AutomationSchedule;
+	mode?: AutomationTaskMode;
+	agentId?: string;
+	quietWhenClean: boolean;
+	nextRuns: number[];
+	timezone: string;
+	/** 若模型生成的 Cron 表达式非法并已回退为默认计划，返回原始表达式供 UI 提醒用户核对。 */
+	cronFallbackWarning?: string;
+};
+
+export type GenerateAutomationDraftInput = {
+	instruction: string;
+	projectId?: string;
+	preferredModel?: { provider: string; modelId: string };
+};
+
+export type GenerateAutomationDraftResult = { ok: true; draft: AutomationDraftProposal } | { ok: false; message: string };
+
+export type RewriteAutomationPromptInput = {
+	prompt: string;
+	name?: string;
+	preferredModel?: { provider: string; modelId: string };
+};
+
+export type RewriteAutomationPromptResult = { ok: true; prompt: string } | { ok: false; message: string };
 
 export function isAutomationRunTerminal(status: AutomationRunStatus): boolean {
 	return status !== "queued" && status !== "starting" && status !== "running";

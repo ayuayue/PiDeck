@@ -88,7 +88,8 @@ const NS_LIST_SHA256 = "1b8de9e7e9ac0c6d041807a15938938ee3bf3a608228fbec3cb4e19f
 // dev 新增 doubaoworkSessions（扫描/导入）和 settings 的原始配置读取、远程电脑连接与会话流。
 // 2026-12-24 browser.annotation 新增 inspect / setPins / scrollAt / capture（内置浏览器批注，命名空间数不变）。
 // 2026-12-27 技能沉淀项目级覆盖：projects 新增 setSkillSedimentAuto（项目三态覆盖），命名空间数与数量锚点不变。
-const FULL_METHODS_SHA256 = "7d5693b6f31a3e0c9e3c2d4602dd87f9d047abafff03b6708c33577eb08e34f9";
+// 2026-12-28 自动任务重构：automation 新增 markRunsRead / generateDraft / rewritePrompt，命名空间数与数量锚点不变。
+const FULL_METHODS_SHA256 = "1dffb5a178451c6acfc9c70f1829aaedd97726c98afc907f4cdfffd0d9727c7e";
 const NAMESPACE_COUNT = 88;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -133,7 +134,17 @@ const namespaces = sortedKeys(api);
 const priorNamespaces = namespaces.filter((ns) => ns !== "doubaoworkSessions" && ns !== "skillSediment");
 const priorAllNamespaces = namespaces.filter((ns) => ns !== "skillSediment");
 const annotationMethods = ["browser.annotation", "sessions.treeRewindRuntimeSession"];
-const postDevMethods = ["sessions.forkIndependentRuntimeSession", "pi.onRuntimeInstallProgress", "customThemes.listIconThemePacks", "customThemes.importIconThemePacks", "customThemes.removeIconThemePack", "projects.setSkillSedimentAuto"];
+const postDevMethods = [
+	"sessions.forkIndependentRuntimeSession",
+	"pi.onRuntimeInstallProgress",
+	"customThemes.listIconThemePacks",
+	"customThemes.importIconThemePacks",
+	"customThemes.removeIconThemePack",
+	"projects.setSkillSedimentAuto",
+	"automation.markRunsRead",
+	"automation.generateDraft",
+	"automation.rewritePrompt",
+];
 
 /** 全量与历史快照共用排序规则，只按完整方法名剔除已核对的新增项。 */
 function snapshotLines(names, exclude = []) {
@@ -154,6 +165,9 @@ test(`F8-1 preload 顶层命名空间数 === ${NAMESPACE_COUNT} 且排序清单�
 test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => {
 	for (const m of ["listIconThemePacks", "importIconThemePacks", "removeIconThemePack"]) assert.equal(typeof api.customThemes[m], "function");
 	assert.equal(typeof api.projects.setSkillSedimentAuto, "function");
+	assert.equal(typeof api.automation.markRunsRead, "function");
+	assert.equal(typeof api.automation.generateDraft, "function");
+	assert.equal(typeof api.automation.rewritePrompt, "function");
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
 	assert.equal(typeof api.sessions.touchUiRequest, "function");
 	assert.equal(typeof api.browser?.annotation?.inspect, "function");
