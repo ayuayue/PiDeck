@@ -1940,7 +1940,7 @@ function AssistantTurnView(props: {
       style={{
         flex: 1,
         minWidth: 0,
-        gap: GAP.block,
+        gap: GAP.related,
         borderRadius: 10,
         borderWidth: 1,
         borderColor: props.activeMatch ? p.brandBorder : "transparent",
@@ -1949,23 +1949,27 @@ function AssistantTurnView(props: {
         margin: props.activeMatch ? -SPACE.sm : 0,
       }}
     >
-      <Each of={turn().segments} key={(seg) => seg.key}>
-        {(seg) => (
-          <If
-            when={seg().kind === "process-group"}
-            else={
-              <MarkdownSegmentView
-                wb={props.wb}
-                p={p}
-                segment={() => seg() as TextSegment}
-                onOpenImage={(img, raw) => void openMarkdownImage(img, raw)}
-              />
-            }
-          >
-            {() => <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment} />}
-          </If>
-        )}
-      </Each>
+      <If when={turn().segments.length > 0}>
+        <View style={{ gap: GAP.block }}>
+          <Each of={turn().segments} key={(seg) => seg.key}>
+            {(seg) => (
+              <If
+                when={seg().kind === "process-group"}
+                else={
+                  <MarkdownSegmentView
+                    wb={props.wb}
+                    p={p}
+                    segment={() => seg() as TextSegment}
+                    onOpenImage={(img, raw) => void openMarkdownImage(img, raw)}
+                  />
+                }
+              >
+                {() => <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment} />}
+              </If>
+            )}
+          </Each>
+        </View>
+      </If>
 
       <If when={awaitingNextStep()}>
         <PendingThinkingRow wb={props.wb} p={p} />

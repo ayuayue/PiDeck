@@ -1469,9 +1469,8 @@ function ProjectRow(props: {
         {() => (
           <View
             style={{
-              marginLeft: SPACE.sm,
-              paddingLeft: SPACE.sm,
-              paddingBottom: SPACE.xs,
+              marginLeft: SPACE.xl,
+              paddingLeft: SPACE.md,
               borderLeftWidth: 1,
               borderLeftColor: p.hairline,
             }}
@@ -1553,7 +1552,7 @@ function ProjectGroupSection(props: {
   const list = createProjectList(wb, props.groupId);
   const members = list.items;
   return (
-    <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: GAP.group }}>
+    <View style={{ paddingHorizontal: SPACE.sm }}>
       <View
         style={{
           flexDirection: "row",
@@ -1661,7 +1660,7 @@ function ProjectsContent(props: {
 
   return (
     <View style={{ paddingBottom: SPACE.sm }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingBottom: SPACE.sm }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md }}>
         <View
           role="button"
           focusable
@@ -1724,18 +1723,20 @@ function ProjectsContent(props: {
 
       <If when={groups().length > 0}>
         <SectionLabel p={p} label="项目分组" count={groups().length} />
-        <Each of={groups()} key={(group) => group.id}>
-          {(getGroup) => (
-            <ProjectGroupSection
-              wb={wb}
-              p={p}
-              groupId={getGroup().id}
-              now={props.now}
-              expandedSubagentIds={props.expandedSubagentIds}
-              onEdit={props.onEditGroup}
-            />
-          )}
-        </Each>
+        <View style={{ gap: GAP.group }}>
+          <Each of={groups()} key={(group) => group.id}>
+            {(getGroup) => (
+              <ProjectGroupSection
+                wb={wb}
+                p={p}
+                groupId={getGroup().id}
+                now={props.now}
+                expandedSubagentIds={props.expandedSubagentIds}
+                onEdit={props.onEditGroup}
+              />
+            )}
+          </Each>
+        </View>
       </If>
 
       <SectionLabel

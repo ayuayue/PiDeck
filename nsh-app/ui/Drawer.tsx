@@ -1336,6 +1336,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                   onPress={() => wb.setDrawerTab(item().id)}
                   style={{
                     height: 48,
+                    flexGrow: 1,
                     flexDirection: "row",
                     alignItems: "center",
                     paddingHorizontal: SPACE.xs,

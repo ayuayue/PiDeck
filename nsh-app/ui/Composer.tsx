@@ -985,23 +985,26 @@ export function Composer(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: compact() ? GAP.tight : GAP.related,
-              paddingLeft: SPACE.md,
-              paddingRight: SPACE.md,
+              gap: GAP.group,
+              paddingHorizontal: compact() ? SPACE.sm : SPACE.md,
               paddingBottom: SPACE.md,
               paddingTop: SPACE.xs,
             }}
           >
-            <If when={wb.canChooseBackend()}>
-              {() => <BackendPicker wb={wb} p={p} />}
-            </If>
-            <If when={!wb.usesAcp()}>
-              <IconButton p={p} icon={ImagePlus} size={28} iconSize={15} accessibilityLabel="添加图片"
-                tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
+            <If when={wb.canChooseBackend() || !wb.usesAcp()}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                <If when={wb.canChooseBackend()}>
+                  {() => <BackendPicker wb={wb} p={p} />}
+                </If>
+                <If when={!wb.usesAcp()}>
+                  <IconButton p={p} icon={ImagePlus} size={28} iconSize={15} accessibilityLabel="添加图片"
+                    tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
+                </If>
+              </View>
             </If>
             <If when={wb.usesAcp() && wb.view() !== "session" && wb.chat.status() !== "ready"}
               else={
-                <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0, flexShrink: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0, flexShrink: 1 }}>
                   <ModelDropdown wb={wb} p={p} displayName={() => modelName() || wb.selectedSession()?.model || ""} />
                   <ThinkingDropdown wb={wb} p={p} />
                 </View>
@@ -1028,47 +1031,49 @@ export function Composer(props: {
                 return `编辑目标：${g.goal}（${goalStatusLabel(g.status)}）`;
               };
               return (
-                <View
-                  testID="composer-goal-trigger"
-                  role="button"
-                  accessible
-                  accessibilityLabel={goal() ? "编辑当前目标" : "开启目标模式"}
-                  tooltip={tip(p, tipText())}
-                  onPress={() => wb.openGoalDialog(goal() ? "edit" : "create")}
-                  style={{
-                    height: 26,
-                    paddingHorizontal: SPACE.sm,
-                    borderRadius: 7,
-                    borderCurve: "continuous",
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: GAP.tight,
-                    backgroundColor: tone() ? tone()!.bg : "transparent",
-                    borderWidth: 1,
-                    borderColor: tone() ? tone()!.border : "transparent",
-                    flexShrink: 0,
-                    ...EASE_OUT,
-                  }}
-                  hoverStyle={{ backgroundColor: tone() ? tone()!.bg : p.ashHover }}
-                  activeStyle={{ backgroundColor: p.ashActive }}
-                >
-                  <Icon icon={Target} size={13} style={{ color: tone() ? tone()!.fg : p.graphite, flexShrink: 0 }} />
-                  <Text
+                <View style={{ flexGrow: 1, alignItems: "flex-start" }}>
+                  <View
+                    testID="composer-goal-trigger"
+                    role="button"
+                    accessible
+                    accessibilityLabel={goal() ? "编辑当前目标" : "开启目标模式"}
+                    tooltip={tip(p, tipText())}
+                    onPress={() => wb.openGoalDialog(goal() ? "edit" : "create")}
                     style={{
-                      fontSize: 11.5,
-                      lineHeight: 15,
-                      fontWeight: goal() ? 600 : 500,
-                      color: tone() ? tone()!.fg : p.graphite,
-                      fontFamily: FONT_SANS,
+                      height: 26,
+                      paddingHorizontal: compact() ? SPACE.xs : SPACE.sm,
+                      borderRadius: 7,
+                      borderCurve: "continuous",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: GAP.tight,
+                      backgroundColor: tone() ? tone()!.bg : "transparent",
+                      borderWidth: 1,
+                      borderColor: tone() ? tone()!.border : "transparent",
+                      flexShrink: 0,
+                      ...EASE_OUT,
                     }}
+                    hoverStyle={{ backgroundColor: tone() ? tone()!.bg : p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
                   >
-                    {label()}
-                  </Text>
+                    <If when={!compact() || !!goal()}>
+                      <Icon icon={Target} size={13} style={{ color: tone() ? tone()!.fg : p.graphite, flexShrink: 0 }} />
+                    </If>
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        lineHeight: 15,
+                        fontWeight: goal() ? 600 : 500,
+                        color: tone() ? tone()!.fg : p.graphite,
+                        fontFamily: FONT_SANS,
+                      }}
+                    >
+                      {label()}
+                    </Text>
+                  </View>
                 </View>
               );
             })()}
-
-            <View style={{ flex: 1, minWidth: 8 }} />
 
             <If when={!!project() && !compact()}>
               {() => (
@@ -1082,7 +1087,6 @@ export function Composer(props: {
                     borderRadius: 6,
                     borderCurve: "continuous",
                     maxWidth: 170,
-                    marginRight: SPACE.xs,
                   }}
                   tooltip={tip(p, project()?.path ?? "")}
                 >

@@ -53,6 +53,30 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
   expect(wide.resume.x - (wide.create.x + wide.create.width)).toBe(GAP.group);
 });
 
+test("输入工具栏在窄宽往返时保持控件分组，发送按钮不被挤出", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:切换模型");
+  let modelWidth: number | undefined;
+  for (const [width, height] of [[1040, 640], [1440, 900], [1040, 640]]) {
+    await app.setViewport(width, height);
+    const card = app.layout("id:composer-card");
+    const image = app.layout("label:添加图片");
+    const model = app.layout("label:切换模型");
+    const thinking = app.layout("label:切换思考强度");
+    const goal = app.layout("id:composer-goal-trigger");
+    const send = app.layout("label:输入消息后可发送");
+    if (!card || !image || !model || !thinking || !goal || !send) throw new Error("缺少输入工具栏控件");
+    // 默认短模型名在窄窗口也要显示完整，不能靠截字给分组腾空间。
+    modelWidth ??= model.width;
+    expect(model.width).toBe(modelWidth);
+    expect(model.x - image.x - image.width).toBe(GAP.group);
+    expect(thinking.x - model.x - model.width).toBe(GAP.related);
+    expect(goal.x - thinking.x - thinking.width).toBe(GAP.group);
+    expect(send.x - goal.x - goal.width).toBeGreaterThanOrEqual(GAP.group);
+    expect(send.x + send.width).toBeLessThanOrEqual(card.x + card.width - SPACE.sm);
+  }
+});
+
 test("最小窗口新会话的开场建议完整显示在输入框上方", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("label:新建会话");
@@ -174,6 +198,10 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.press("label:会话 重构 PiDeck");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已读取")));
   expect(app.texts()).toContain("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。");
+  const reply = app.layout("text:测试全部通过，第一版界面已可上手。");
+  const copy = app.layout("label:复制回复 4");
+  if (!reply || !copy) throw new Error("缺少第二轮回复或操作栏");
+  expect(copy.y - reply.y - reply.height).toBe(GAP.related);
   await app.press("label:执行过程 已思考 · 读取文件 1 · 运行命令 1");
   await app.waitUntil(() => app.shows("读取文件"));
   await app.press("读取文件");

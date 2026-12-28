@@ -1645,7 +1645,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         style={{
                           paddingHorizontal: SPACE.lg,
                           paddingVertical: SPACE.md,
-                          gap: GAP.group,
+                          gap: GAP.block,
                           borderTopWidth: 1,
                           borderTopColor: p.hairline,
                         }}
@@ -1658,7 +1658,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             点击「采用」可快速填入并校验
                           </Text>
                         </View>
-                        <View style={{ gap: GAP.tight }}>
+                        <View style={{ gap: GAP.related }}>
                           <Each of={piCandidates()} key={(item) => `${item.mode}:${item.source}:${item.command}`}>
                             {(getCand) => {
                               const cand = getCand();

@@ -85,8 +85,7 @@ function DialogHeader(props: { p: Palette; icon: any; title: string; subtitle?: 
         alignItems: "center",
         gap: GAP.group,
         paddingHorizontal: SPACE.lg,
-        paddingTop: SPACE.lg,
-        paddingBottom: SPACE.md,
+        paddingVertical: SPACE.md,
         borderBottomWidth: 1,
         borderBottomColor: p.hairline,
       }}
@@ -739,7 +738,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
             : "旧版 PiDeck 项目只写 NSH 覆盖，不修改旧版 projects.json 或磁盘目录"
         }
       />
-      <View style={{ padding: SPACE.lg, gap: GAP.block }}>
+      <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.block }}>
         <View
           style={{
             borderRadius: 9,
@@ -775,7 +774,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
           </Text>
         </View>
 
-        <View style={{ gap: GAP.tight }}>
+        <View style={{ gap: GAP.related }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
             重命名
           </Text>
