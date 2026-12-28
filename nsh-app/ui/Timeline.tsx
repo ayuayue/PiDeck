@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
-import { TextView, type TextViewImage, type TextViewImageContext } from "nsh/base";
+import { Scrollbar, TextView, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import {
@@ -8,6 +8,11 @@ import {
   linkifyLocalFilePaths,
   type MarkdownImageRef,
 } from "./fileLinks";
+import {
+  computeTableLayout,
+  MARKDOWN_TABLE_NODE,
+  parseMarkdownWithManagedTables,
+} from "./markdownTable";
 import { Icon } from "./icon";
 import {
   ArrowDown,
@@ -548,6 +553,195 @@ export function textViewStyles(p: Palette) {
   };
 }
 
+function MarkdownTableNode(props: {
+  p: Palette;
+  table: TextViewTable;
+  initialWidth?: number;
+  renderImage: (image: TextViewImage, context: TextViewImageContext) => JSX.Element;
+  onImagePress: (event: { image: TextViewImage }) => void;
+  links: ReturnType<typeof linkActions>;
+}) {
+  const containerWidth = signal<number>(
+    props.initialWidth && props.initialWidth > 0 ? props.initialWidth : LAYOUT.contentMax,
+  );
+  const scrollRef = signal<ScrollRef | undefined>(undefined);
+  const plan = computed(() => computeTableLayout(props.table, containerWidth()));
+  const tableDoc = computed(() => ({
+    blocks: [{ type: "table" as const, ...props.table }],
+  }));
+
+  const stylesFor = () => {
+    const base = textViewStyles(props.p);
+    const current = plan();
+    return {
+      ...base,
+      root: { ...base.root, gap: 0 },
+      table: { marginTop: 0, marginBottom: 0 },
+      tableGrid: {
+        ...base.tableGrid,
+        minWidth: 0,
+        width: "100%" as const,
+        gridTemplateColumns: current.gridTemplateColumns,
+      },
+    };
+  };
+
+  return (
+    <View
+      testID="markdown-table"
+      onLayout={(e) => {
+        const w = Math.floor(e.bounds.size.width);
+        if (w > 0 && Math.abs(w - containerWidth()) > 1) {
+          containerWidth.set(w);
+        }
+      }}
+      style={{ width: "100%", minWidth: 0, marginTop: 2, marginBottom: 2 }}
+    >
+      <If
+        when={plan().overflows}
+        else={
+          <TextView
+            document={tableDoc()}
+            selectable
+            tableScrollbar={false}
+            styles={stylesFor()}
+            renderImage={props.renderImage}
+            onImagePress={props.onImagePress}
+            contextMenu={linkMenu}
+            onContextMenuSelect={props.links.select}
+            onLinkPress={props.links.press}
+          />
+        }
+      >
+        {() => (
+          <View style={{ width: "100%", minWidth: 0, gap: 4 }}>
+            <Scroll
+              ref={(ref) => scrollRef.set(ref)}
+              horizontal
+              scrollbar={false}
+              style={{ width: "100%" }}
+            >
+              <View style={{ width: plan().totalWidth }}>
+                <TextView
+                  document={tableDoc()}
+                  selectable
+                  tableScrollbar={false}
+                  styles={stylesFor()}
+                  renderImage={props.renderImage}
+                  onImagePress={props.onImagePress}
+                  contextMenu={linkMenu}
+                  onContextMenuSelect={props.links.select}
+                  onLinkPress={props.links.press}
+                />
+              </View>
+            </Scroll>
+            <Scrollbar
+              scroll={scrollRef()}
+              axis="horizontal"
+              mode="always"
+              accessibilityLabel="表格横向滚动条"
+              style={{
+                width: "100%",
+                height: 8,
+                paddingHorizontal: 1,
+                paddingVertical: 1,
+                borderRadius: 999,
+                backgroundColor: props.p.ash,
+              }}
+              thumbStyle={{
+                height: 6,
+                borderRadius: 999,
+                backgroundColor: props.p.scrollThumb,
+              }}
+            />
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+function MarkdownSegmentView(props: {
+  wb: Workbench;
+  p: Palette;
+  segment: () => TextSegment;
+  onOpenImage: (image: TextViewImage, rawMarkdown: string) => void;
+}) {
+  const segmentWidth = signal<number>(LAYOUT.contentMax);
+  const linked = computed(() => linkifyLocalFilePaths(props.segment().block.text));
+  const managedDoc = computed(() => parseMarkdownWithManagedTables(linked(), props.segment().live));
+
+  const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
+    <MarkdownImageNode
+      wb={props.wb}
+      p={props.p}
+      image={image}
+      context={context}
+      onOpen={(img) => props.onOpenImage(img, props.segment().block.text)}
+    />
+  );
+
+  const onImagePress = ({ image }: { image: TextViewImage }) => {
+    props.onOpenImage(image, props.segment().block.text);
+  };
+
+  const links = linkActions(props.wb);
+
+  return (
+    <View
+      onLayout={(e) => {
+        const w = Math.floor(e.bounds.size.width);
+        if (w > 0 && Math.abs(w - segmentWidth()) > 1) {
+          segmentWidth.set(w);
+        }
+      }}
+      style={{ paddingTop: 2 }}
+    >
+      <TextView
+        markdown={managedDoc() ? undefined : linked()}
+        document={managedDoc() ?? undefined}
+        selectable
+        options={{ streaming: props.segment().live }}
+        codeBlockActions={codeBlockActions}
+        styles={textViewStyles(props.p)}
+        streamingCaret={
+          props.segment().live ? (
+            <View
+              style={{
+                width: 7,
+                height: 15,
+                marginLeft: 3,
+                borderRadius: 2,
+                backgroundColor: props.p.ink,
+              }}
+            />
+          ) : undefined
+        }
+        renderCustom={(node) => {
+          if (node.name === MARKDOWN_TABLE_NODE && node.data) {
+            return (
+              <MarkdownTableNode
+                p={props.p}
+                table={node.data as TextViewTable}
+                initialWidth={segmentWidth()}
+                renderImage={renderImage}
+                onImagePress={onImagePress}
+                links={links}
+              />
+            );
+          }
+          return <View />;
+        }}
+        renderImage={renderImage}
+        onImagePress={onImagePress}
+        contextMenu={linkMenu}
+        onContextMenuSelect={links.select}
+        onLinkPress={links.press}
+      />
+    </View>
+  );
+}
+
 export function MarkdownImageNode(props: {
   wb: Workbench;
   p: Palette;
@@ -688,7 +882,6 @@ function AssistantTurnView(props: {
   activeMatch?: boolean;
 }) {
   const p = props.p;
-  const links = linkActions(props.wb);
   const turn = props.turn;
   const streaming = () => turn().streaming;
   const turnInProgress = () =>
@@ -800,43 +993,12 @@ function AssistantTurnView(props: {
           <If
             when={seg().kind === "process-group"}
             else={
-              <View style={{ paddingTop: 2 }}>
-                <TextView
-                  markdown={linkifyLocalFilePaths((seg() as TextSegment).block.text)}
-                  selectable
-                  options={{ streaming: (seg() as TextSegment).live }}
-                  codeBlockActions={codeBlockActions}
-                  styles={textViewStyles(p)}
-                  streamingCaret={
-                    (seg() as TextSegment).live ? (
-                      <View
-                        style={{
-                          width: 7,
-                          height: 15,
-                          marginLeft: 3,
-                          borderRadius: 2,
-                          backgroundColor: p.ink,
-                        }}
-                      />
-                    ) : undefined
-                  }
-                  renderImage={(image, context) => (
-                    <MarkdownImageNode
-                      wb={props.wb}
-                      p={p}
-                      image={image}
-                      context={context}
-                      onOpen={(img) => void openMarkdownImage(img, (seg() as TextSegment).block.text)}
-                    />
-                  )}
-                  onImagePress={({ image }) => {
-                    void openMarkdownImage(image, (seg() as TextSegment).block.text);
-                  }}
-                  contextMenu={linkMenu}
-                  onContextMenuSelect={links.select}
-                  onLinkPress={links.press}
-                />
-              </View>
+              <MarkdownSegmentView
+                wb={props.wb}
+                p={p}
+                segment={() => seg() as TextSegment}
+                onOpenImage={(img, raw) => void openMarkdownImage(img, raw)}
+              />
             }
           >
             {() => <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment} />}
