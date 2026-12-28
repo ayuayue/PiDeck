@@ -326,7 +326,9 @@ export function ProjectTree(props: {
 						</Button>
 					</div>
 				</div>
-				<CollapseMotion open={!collapsed} overflowVisibleWhenOpen contentClassName="relative ml-3 mt-1 mr-1 space-y-1 pl-2 pb-1">
+				{/* worktree 项目只把「项目行 ↔ 工作区分支栏」左间距收小到 6px（由 WorktreeTree 的 ml-[6px] 承担）；
+				    非 worktree 项目保持原 ml-3/pl-2；纵向 mt-1/pb-1/space-y-1 一律不动。 */}
+				<CollapseMotion open={!collapsed} overflowVisibleWhenOpen contentClassName={project.worktreeEnabled ? "relative ml-0 mt-1 mr-1 space-y-1 pl-0 pb-1" : "relative ml-3 mt-1 mr-1 space-y-1 pl-2 pb-1"}>
 					{/* 展开内容不依赖当前选中项，项目切换只改变高亮，避免两棵会话树同时伸缩造成布局抖动。 */}
 					{project.worktreeEnabled ? (
 						<WorktreeTree

@@ -70,8 +70,9 @@ export function WorktreeTree(props: {
 		sessionRuntimeUiById,
 	);
 
+	// 左间距由原 pl-1(4px) 改为外层 ml-[6px]（配合项目容器 ml-0/pl-0，总左间距 = 6px，原 24px）；py-1 纵向不动
 	return (
-		<div className="workspace-tree min-w-0 py-1 pl-1">
+		<div className="workspace-tree ml-[6px] min-w-0 py-1">
 			<section className="workspace-tree-main" aria-label={t("app.worktreeMainWorkspace")}>
 				<div className={cn(workspaceRowClass, "group/workspace-row")}>
 					<Button
