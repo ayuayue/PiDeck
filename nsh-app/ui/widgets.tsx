@@ -1,4 +1,4 @@
-import { Text, View, type Placement } from "nsh";
+import { cleanup, createMotion, reduceMotion, Text, View, type Placement } from "nsh";
 import { Tooltip } from "nsh/base";
 import { Icon } from "./icon";
 import { LoaderCircle as ICON_LOADER } from "nsh-icon-lucide";
@@ -271,9 +271,12 @@ export function Kbd(props: { p: Palette; children?: any }) {
   );
 }
 
-export function Spinner(props: { p: Palette; color?: string; size?: number }) {
+export function Spinner(props: { p: Palette; color?: string; size?: number; pendingSend?: boolean }) {
+  // 减少动态效果时仅保留发送等待的小幅进度反馈，放慢转速，其他动效仍跟随系统。
+  const spin = createMotion({ enter: "spin", ignoreReduceMotion: props.pendingSend, duration: reduceMotion() ? 2000 : 1000 });
+  cleanup(() => spin.stop());
   return (
-    <View class="animate-spin" style={{ alignItems: "center", justifyContent: "center" }}>
+    <View style={{ alignItems: "center", justifyContent: "center", ...spin.style }}>
       <Icon icon={ICON_LOADER} size={props.size ?? 14} style={{ color: props.color ?? props.p.graphite }} />
     </View>
   );

@@ -331,7 +331,7 @@ export interface Workbench {
   newSessionTitle: () => string;
   canChooseBackend: () => boolean;
   defaultToolId: () => string;
-  draftToolId: () => string;
+  draftToolId: (projectId?: string) => string;
   chooseBackend: (acpToolId: string) => void;
   usesAcp: () => boolean;
   refresh: () => void;
@@ -1577,6 +1577,8 @@ export function createWorkbench(
   let sidebarRestored = false;
   const prevRuntimeStreaming = new Map<number, boolean>();
   let pendingSend: { localId: string; owner: string; original: string; images: ChatImage[]; confirmed: boolean; item?: QueuedMessage } | null = null;
+  // ACP 是单例，不在 pi 的运行时列表里。归档要等 settled 才有，切回时从本轮发送前的游标重放。
+  let acpTurn: { sessionId: string; engineId: number; cursor: number; messages: UiMessage[] } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   let runtimePollTimer: any = undefined;
@@ -1899,7 +1901,7 @@ export function createWorkbench(
     const prefs = settings()?.settings;
     return prefs?.acpEnabled && prefs.defaultBackend === "acp" ? prefs.defaultAcpToolId : "";
   };
-  const draftToolId = () => draftTools().get(selectedProjectId() ?? "") ?? defaultToolId();
+  const draftToolId = (projectId = selectedProjectId() ?? "") => draftTools().get(projectId) ?? defaultToolId();
   const usesAcp = () => view() === "session" ? selectedSession()?.backend === "acp" : !!draftToolId();
   const canChooseBackend = () => !!selectedProjectId() && view() !== "session" && !sendBlocked() &&
     !chat.restarting() && !chat.compacting() && !timeline().some((item) => item.kind === "user");
@@ -3775,6 +3777,8 @@ export function createWorkbench(
           if (switchingFrom === previous) switchingFrom = null;
           if (seq !== openSeq) return false;
         }
+        const resume = acpSession && acpTurn?.sessionId === acpSession.id ? acpTurn : null;
+        if (!resume) acpTurn = null;
         const res = await api.chatOpen(projectId, useAcp ? undefined : sessionFile ?? undefined, useAcp
           ? {
               backend: "acp",
@@ -3793,7 +3797,13 @@ export function createWorkbench(
         }
         chat.engineId.set(res.engineId);
         chat.runtimeId.set(useAcp ? null : (res.runtimeId ?? res.engineId ?? null));
-        chat.cursor.set(res.cursor);
+        if (resume && res.reused && res.engineId === resume.engineId && res.state.sessionId === resume.sessionId) {
+          timeline.set(resume.messages);
+          chat.cursor.set(resume.cursor);
+        } else {
+          acpTurn = null;
+          chat.cursor.set(res.cursor);
+        }
         if (res.models.length > 0) {
           chat.models.set(res.models);
           if (catalogModels().length === 0) catalogModels.set(res.models);
@@ -4241,6 +4251,7 @@ export function createWorkbench(
 
   /** 进程退出不一定会先发 settled；两条结束路径都要释放输入和审批状态。 */
   function finishTurn(interrupted: boolean) {
+    acpTurn = null;
     const pending = pendingSend;
     pendingSend = null;
     if (pending && interrupted && !pending.confirmed) {
@@ -5316,7 +5327,10 @@ export function createWorkbench(
       if (seq !== historySeq || selectedSessionId() !== id) return;
       // 仅当该会话已有正在运行的后台运行时，才无感重连复用（不新起进程）；否则保持惰性，等用户输入再热启动。
       const existingRuntime = runtimeForSession(id);
-      if (existingRuntime && existingRuntime.alive !== false && existingRuntime.status !== "stopped") {
+      if (acpResumable && ownerReady && acpTurn?.sessionId === id) {
+        await attachEngine(session.projectId, null, session);
+        if (seq === historySeq) void pollOnce();
+      } else if (existingRuntime && existingRuntime.alive !== false && existingRuntime.status !== "stopped") {
         if (hasFile && ownerReady) {
           await attachEngine(session.projectId, session.filePath, null, historyLoadedAt);
         } else if (acpResumable && ownerReady) {
@@ -5735,15 +5749,25 @@ export function createWorkbench(
         if (error) throw new Error(error);
         const targetRuntime = chat.runtimeId() ?? chat.engineId() ?? undefined;
         const first = view() === "new" ? firstTurn(projectId) : null;
+        const acpId = targetAcp?.id ?? (first?.runtimeId === null ? first.id : null);
+        const turn = acpId && targetRuntime !== undefined
+          ? { sessionId: acpId, engineId: targetRuntime, cursor: chat.cursor(), messages: timeline() }
+          : null;
         const result = attached.length
           ? await api.chatSend(text, attached, targetRuntime)
           : targetRuntime !== undefined
             ? await api.chatSend(text, undefined, targetRuntime)
             : await api.chatSend(text);
         if (!result.ok) throw new Error("消息未发送");
+        if (turn && seq === openSeq && pendingSend === attempt) {
+          // ACP 成功写入后已产生 agent_start / assistant_start，不会再回送 user_message。
+          acpTurn = turn;
+          attempt.confirmed = true;
+          void pollOnce();
+        }
         if (first) {
           publishFirstTurn(first);
-          if (seq === openSeq || !first.id || !first.file) void syncAndAdoptNewSession(first);
+          if (!turn && (seq === openSeq || !first.id || !first.file)) void syncAndAdoptNewSession(first);
         }
       }
     } catch (e) {
@@ -5835,6 +5859,7 @@ export function createWorkbench(
       clearSessionStatus(explicit.id);
       try {
         const isAcp = explicit.backend === "acp";
+        acpTurn = null;
         await api.chatOpen(explicit.projectId, isAcp ? undefined : explicit.filePath || undefined, isAcp
           ? {
               backend: "acp",

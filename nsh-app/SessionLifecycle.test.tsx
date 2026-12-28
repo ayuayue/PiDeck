@@ -9,6 +9,7 @@ import {
   type Session,
   type SettingsResponse,
 } from "./ui/api";
+import { acpProvider } from "./ui/BackendPicker";
 import { acpBadgeLabel, buildSessionTree } from "./ui/Sidebar";
 import { DEFAULT_THEME, THEME_OPTIONS, normalizeThemeId, paletteFor } from "./ui/theme";
 import { createWorkbench, type Workbench } from "./ui/workbench";
@@ -312,6 +313,65 @@ test("项目首页可临时选非默认 ACP 工具，预热与首发复用，正
     wb.warmupEngine();
     expect(calls).toEqual(["two", "pi"]);
     expect(wb.settings()?.settings.defaultAcpToolId).toBe("one");
+  } finally {
+    wb.goHome();
+  }
+});
+
+test("ACP 标签优先用预设品牌，未加载配置时按工具 ID 或名称识别", () => {
+  expect(acpProvider("custom", "已改名", "codebuddy")).toBe("codebuddy");
+  expect(acpProvider("local-acp-codebuddy", "")).toBe("codebuddy");
+  expect(acpProvider("acp-claude-agent", "")).toBe("claude-agent");
+  expect(acpProvider("", "CodeBuddy")).toBe("CodeBuddy");
+  expect(acpProvider("custom", "内部工具")).toBe("acp");
+});
+
+test("ACP 等待启动只发一次，确认后立即显示增量，首轮归档前切回标签仍能接收回复", async () => {
+  const gate = deferred<void>();
+  const sent: string[] = [];
+  const state = { ...readyState, sessionFile: null, sessionId: "first-acp" };
+  const events: ChatPollResponse["events"] = [];
+  let opened = false;
+  let settled = false;
+  const wb = createWorkbench(makeBaseApi({
+    settingsGet: async () => backendSettings("acp"),
+    chatOpen: async () => {
+      await gate.promise;
+      const reused = opened;
+      opened = true;
+      return { ...emptyPoll, reused, engineId: 9, cursor: events.length, state: { ...state, streaming: reused && !settled } };
+    },
+    chatSync: async () => ({ state }),
+    chatSend: async (text) => {
+      sent.push(text);
+      events.push({ kind: "agent_start" }, { kind: "assistant_start", id: "answer" }, { kind: "text_delta", delta: "已收到" });
+      return { ok: true };
+    },
+    chatPoll: async (since) => ({ ...emptyPoll, cursor: events.length, events: events.slice(since),
+      state: { ...state, streaming: !settled, status: settled ? "ready" : "streaming" } }),
+  }));
+  try {
+    await bootWorkbench(wb);
+    await wb.startNewSession();
+    wb.draft.set("你好");
+    wb.warmupEngine();
+    const sending = wb.send();
+    expect(wb.chat.preparing()).toBe(true);
+    expect(sent).toEqual([]);
+    gate.resolve();
+    await sending;
+    expect(sent).toEqual(["你好"]);
+    expect(wb.chat.preparing()).toBe(false);
+    expect(wb.timeline()[1]?.blocks).toEqual([{ type: "text", text: "已收到" }]);
+    wb.selectSession("a1");
+    events.push({ kind: "text_delta", delta: "！" }, { kind: "settled" });
+    settled = true;
+    wb.activateSessionTab(state.sessionId);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(wb.timeline().map((row) => row.kind)).toEqual(["user", "assistant"]);
+    expect(wb.timeline()[1]?.blocks).toEqual([{ type: "text", text: "已收到！" }]);
+    expect(wb.busy()).toBe(false);
+    expect(sent).toEqual(["你好"]);
   } finally {
     wb.goHome();
   }

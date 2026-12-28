@@ -1149,7 +1149,7 @@ export function Composer(props: {
                   <If when={waitingStartToSend()}>
                     {() => (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                        <Spinner p={p} size={12} color={p.graphite} />
+                        <Spinner p={p} size={12} color={p.graphite} pendingSend />
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>等待启动…</Text>
                       </View>
                     )}

@@ -2129,7 +2129,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
       when={retryActive()}
       else={
         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
-          <Spinner p={p} color={p.graphite} size={13} />
+          <Spinner p={p} color={p.graphite} size={13} pendingSend />
           <Text
             style={{
               fontSize: 12.5,

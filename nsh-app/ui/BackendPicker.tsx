@@ -16,6 +16,14 @@ const copy = {
   manage: "管理 ACP 工具",
 };
 
+// 工具可以改名；预设优先于显示名，旧归档缺少配置时再看工具 ID 和 provider。
+export function acpProvider(toolId: string, name: string, presetId?: string | null) {
+  for (const key of [presetId, toolId.replace(/^(?:local-)?acp-/, ""), name]) {
+    if (key && providerMark(key, key).logo) return key;
+  }
+  return "acp";
+}
+
 /** 首发前可直接选任意已启用的标准 ACP 工具，不必先把它设为默认。 */
 export function BackendPicker(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
@@ -25,12 +33,7 @@ export function BackendPicker(props: { wb: Workbench; p: Palette }) {
   const choices = computed(() => [
     { id: "", name: "pi", provider: "pi" },
     ...(enabled() ? wb.settings()?.acp.tools.filter((tool) => tool.enabled && tool.protocol === "acp") ?? [] : [])
-      .map((tool) => {
-        // 预设改名后仍沿用品牌；自定义工具按名称识别，未知品牌使用 ACP 标志。
-        const key = tool.presetId || tool.name;
-        const provider = providerMark(key, key).logo ? key : "acp";
-        return { id: tool.id, name: `ACP · ${tool.name}`, provider };
-      }),
+      .map((tool) => ({ id: tool.id, name: `ACP · ${tool.name}`, provider: acpProvider(tool.id, tool.name, tool.presetId) })),
   ]);
   const selected = computed(() => choices().find((choice) => choice.id === wb.draftToolId()));
   const configure = () => !enabled() ? copy.enable : choices().length === 1 ? copy.configure : copy.manage;
