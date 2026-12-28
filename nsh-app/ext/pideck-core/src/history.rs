@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
@@ -40,12 +41,16 @@ fn estimate_tokens_from_json(value: &Value) -> u64 {
     if value.is_null() {
         return 0;
     }
+    let serialized;
     let raw = match value {
-        Value::String(s) => s.clone(),
-        other => serde_json::to_string(other).unwrap_or_default(),
+        Value::String(s) => s.as_str(),
+        other => {
+            serialized = serde_json::to_string(other).unwrap_or_default();
+            &serialized
+        }
     };
     if raw.len() <= ESTIMATE_JSON_CAP {
-        estimate_tokens_from_text(&raw)
+        estimate_tokens_from_text(raw)
     } else {
         let mut end = ESTIMATE_JSON_CAP;
         while end > 0 && !raw.is_char_boundary(end) {
@@ -56,6 +61,10 @@ fn estimate_tokens_from_json(value: &Value) -> u64 {
 }
 
 fn estimate_message_tokens(message: &Value) -> u64 {
+    estimate_metadata_tokens(message) + estimate_content_tokens(&message["content"])
+}
+
+fn estimate_metadata_tokens(message: &Value) -> u64 {
     let mut tokens = 0u64;
     if let Some(text) = message.get("text").and_then(Value::as_str) {
         tokens += estimate_tokens_from_text(text);
@@ -63,11 +72,19 @@ fn estimate_message_tokens(message: &Value) -> u64 {
     if let Some(thinking) = message.get("thinking").and_then(Value::as_str) {
         tokens += estimate_tokens_from_text(thinking);
     }
-    match message.get("content") {
-        Some(Value::String(text)) => {
+    if message["role"] == "toolResult" {
+        tokens += estimate_tokens_from_json(&message["details"]);
+    }
+    tokens
+}
+
+fn estimate_content_tokens(content: &Value) -> u64 {
+    let mut tokens = 0u64;
+    match content {
+        Value::String(text) => {
             tokens += estimate_tokens_from_text(text);
         }
-        Some(Value::Array(blocks)) => {
+        Value::Array(blocks) => {
             for part in blocks {
                 match part.get("type").and_then(Value::as_str) {
                     Some("text") => {
@@ -75,12 +92,7 @@ fn estimate_message_tokens(message: &Value) -> u64 {
                             tokens += estimate_tokens_from_text(t);
                         }
                     }
-                    Some("toolCall") => {
-                        if let Some(args) = part.get("arguments") {
-                            tokens += estimate_tokens_from_json(args);
-                        }
-                    }
-                    Some("toolResult") | Some("resource") => {
+                    Some("toolCall" | "toolResult" | "resource") => {
                         if let Some(args) = part.get("arguments") {
                             tokens += estimate_tokens_from_json(args);
                         }
@@ -90,11 +102,6 @@ fn estimate_message_tokens(message: &Value) -> u64 {
             }
         }
         _ => {}
-    }
-    if message.get("role").and_then(Value::as_str) == Some("toolResult") {
-        if let Some(details) = message.get("details") {
-            tokens += estimate_tokens_from_json(details);
-        }
     }
     tokens
 }
@@ -315,20 +322,23 @@ impl SessionStats {
     }
 }
 
-fn text_of_content(content: &Value, markers: bool) -> String {
-    match content {
-        Value::String(text) => text.clone(),
-        Value::Array(blocks) => blocks
-            .iter()
-            .filter_map(|block| match block.get("type").and_then(Value::as_str) {
-                Some("text") => block.get("text").and_then(Value::as_str).map(str::to_owned),
-                Some("image") if markers => Some("[图片]".to_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
-    }
+fn text_parts(content: &Value, markers: bool) -> impl Iterator<Item = &str> {
+    content.as_str().into_iter().chain(content.as_array().into_iter().flatten().filter_map(move |block| {
+        match block["type"].as_str() {
+            Some("text") => block["text"].as_str(),
+            Some("image") if markers => Some("[图片]"),
+            _ => None,
+        }
+    }))
+}
+
+fn tool_preview(content: &Value) -> String {
+    let mut chars = text_parts(content, true).enumerate().flat_map(|(i, text)| {
+        (i > 0).then_some('\n').into_iter().chain(text.chars())
+    });
+    let mut out: String = chars.by_ref().take(TOOL_PREVIEW_CHARS).collect();
+    if chars.next().is_some() { out.push('…'); }
+    out
 }
 
 fn truncate_chars(text: &str, max: usize) -> String {
@@ -388,10 +398,34 @@ fn normalize_assistant_blocks(message: &Value) -> Vec<Value> {
     blocks
 }
 
+// 工具输出只展示预览，但统计必须按完整内容计算；编辑只替换 content，不影响 details。
+struct BranchEntry {
+    value: Value,
+    metadata_tokens: u64,
+    content_tokens: u64,
+}
+
+impl BranchEntry {
+    fn new(mut value: Value) -> Self {
+        let mut metadata_tokens = 0;
+        let mut content_tokens = 0;
+        if value["type"] == "message" && value["message"].is_object() {
+            let message = &mut value["message"];
+            metadata_tokens = estimate_metadata_tokens(message);
+            content_tokens = estimate_content_tokens(&message["content"]);
+            if message["role"] == "toolResult" {
+                message["content"] = Value::String(tool_preview(&message["content"]));
+                if let Some(details) = message.get_mut("details") { *details = Value::Null; }
+            }
+        }
+        Self { value, metadata_tokens, content_tokens }
+    }
+}
+
 struct SessionBranch {
     session_id: String,
     cwd: String,
-    messages: Vec<Value>,
+    messages: Vec<BranchEntry>,
 }
 
 struct History {
@@ -447,7 +481,7 @@ impl History {
 }
 
 // 只复用最近一次打开的投影，翻页前校验文件版本。首次打开、重新挂载和导出都重读磁盘。
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct HistoryKey {
     path: String,
     archive: bool,
@@ -457,12 +491,13 @@ struct HistoryKey {
 
 fn history_key(path: &str, archive: bool) -> Option<HistoryKey> {
     let meta = std::fs::metadata(path).ok()?;
-    if meta.len() > 32 * 1024 * 1024 { return None; }
     Some(HistoryKey { path: path.to_owned(), archive, size: meta.len(), modified: meta.modified().ok()? })
 }
 
+// 大文件和单页会话也只需保留一份统计，恢复引擎时不用再构造完整时间线。
+static LAST_STATS: Mutex<Option<(HistoryKey, SessionStats)>> = Mutex::new(None);
+
 pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<Value, String> {
-    use std::sync::{Arc, Mutex};
     static LAST: Mutex<Option<(HistoryKey, Arc<History>)>> = Mutex::new(None);
     let key = history_key(path, archive);
     if before.is_some() && let Some(key) = &key {
@@ -470,10 +505,14 @@ pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Op
             .filter(|(saved, _)| saved == key).map(|(_, history)| Arc::clone(history)));
         if let Some(history) = cached { return Ok(history.page(limit, before, turns)); }
     }
-    let history = if archive { project_acp(path)? } else { project_session(path)? };
+    let history = if archive { project_acp(path)? } else { project_session(path, true)? };
     let page = history.page(limit, before, turns);
+    let key = key.filter(|k| history_key(path, archive).as_ref() == Some(k));
+    if !archive && let Some(key) = &key && let Ok(mut last) = LAST_STATS.lock() {
+        *last = Some((key.clone(), history.stats.clone()));
+    }
     if let Ok(mut last) = LAST.lock() {
-        *last = key.filter(|k| history_key(path, archive).as_ref() == Some(k) && (before.is_some() || page["hasMore"] == true))
+        *last = key.filter(|k| k.size <= 32 * 1024 * 1024 && (before.is_some() || page["hasMore"] == true))
             .map(|k| (k, Arc::new(history)));
     }
     Ok(page)
@@ -517,13 +556,14 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
             }
         }
         leaf = Some(id.clone());
-        entries.insert(id, value);
+        entries.insert(id, BranchEntry::new(value));
     }
 
     // 倒序只采纳最近一次有效编辑。逐条移出索引也避免坏文件的 parentId 环重复显示。
     let mut messages = Vec::new();
     let mut edits = HashMap::new();
-    while let Some(mut entry) = leaf.and_then(|id| entries.remove(&id)) {
+    while let Some(mut record) = leaf.and_then(|id| entries.remove(&id)) {
+        let entry = &mut record.value;
         leaf = entry["parentId"].as_str().map(str::to_owned);
         match entry["type"].as_str() {
             Some("context_edit") => {
@@ -540,11 +580,14 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
                 if let Some(edit) = edits.remove(entry["id"].as_str().unwrap_or_default()) {
                     let Some(content) = edit else { continue };
                     if !entry["message"].is_object() { continue; }
-                    entry["message"]["content"] = content;
+                    record.content_tokens = estimate_content_tokens(&content);
+                    entry["message"]["content"] = if entry["message"]["role"] == "toolResult" {
+                        Value::String(tool_preview(&content))
+                    } else { content };
                 }
-                messages.push(entry);
+                messages.push(record);
             }
-            Some("compaction") => messages.push(entry),
+            Some("compaction") => messages.push(record),
             _ => {}
         }
     }
@@ -559,7 +602,7 @@ fn image_blocks(content: &Value) -> impl Iterator<Item = &Value> {
 pub fn read_message_images(file_path: &str, message_id: &str) -> Result<Vec<Value>, String> {
     if message_id.trim().is_empty() { return Err("缺少 messageId".into()); }
     let branch = read_branch(file_path, Some(message_id))?;
-    let entry = branch.messages.iter().find(|entry| {
+    let entry = branch.messages.iter().map(|record| &record.value).find(|entry| {
         entry["id"] == message_id && entry["type"] == "message" && entry["message"]["role"] == "user"
     }).ok_or("当前分支未找到该用户消息")?;
     let images = crate::chat::checked_images(image_blocks(&entry["message"]["content"]))?;
@@ -573,22 +616,29 @@ pub fn read_session_history(
     max_items: Option<usize>,
     before_index: Option<usize>,
 ) -> Result<Value, String> {
-    Ok(project_session(file_path)?.page(max_items, before_index, None))
+    Ok(project_session(file_path, true)?.page(max_items, before_index, None))
 }
 
 /// 读取 pi 会话 JSONL 的聚合统计（缓存命中率、请求大小、累计用量与轮次）。
 /// 供 `chat.rs` 补齐 `get_session_stats` 未返回的平均缓存命中率与最新请求大小。
 pub(crate) fn read_session_stats(file_path: &str) -> Option<Value> {
-    project_session(file_path).ok().map(|h| h.stats.to_json())
+    if let Some(key) = history_key(file_path, false)
+        && let Ok(last) = LAST_STATS.lock()
+        && let Some((saved, stats)) = last.as_ref()
+        && *saved == key
+    {
+        return Some(stats.to_json());
+    }
+    project_session(file_path, false).ok().map(|h| h.stats.to_json())
 }
 
-fn project_session(file_path: &str) -> Result<History, String> {
+fn project_session(file_path: &str, with_items: bool) -> Result<History, String> {
     let SessionBranch { session_id, cwd, messages } = read_branch(file_path, None)?;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
     let mut stats = SessionStats::default();
 
-    for value in &messages {
+    for BranchEntry { value, metadata_tokens, content_tokens } in messages {
         match value.get("type").and_then(Value::as_str) {
             Some("message") => {
                 let Some(message) = value.get("message") else { continue };
@@ -596,16 +646,17 @@ fn project_session(file_path: &str) -> Result<History, String> {
                 let timestamp = value.get("timestamp").cloned().unwrap_or(Value::Null);
                 stats.context_message_tokens = stats
                     .context_message_tokens
-                    .saturating_add(estimate_message_tokens(message));
+                    .saturating_add(metadata_tokens + content_tokens);
                 match role {
                     "user" => {
                         let content = &message["content"];
-                        let text = text_of_content(content, false);
+                        let text = text_parts(content, false).collect::<Vec<_>>().join("\n");
                         let image_count = image_blocks(content).count();
                         if image_count == 0 && text.trim().is_empty() {
                             continue;
                         }
                         stats.turns += 1;
+                        if !with_items { continue; }
                         items.push(json!({
                             "kind": "user",
                             "id": value["id"],
@@ -621,6 +672,7 @@ fn project_session(file_path: &str) -> Result<History, String> {
                         if let Some(usage) = message.get("usage").and_then(extract_usage_sample) {
                             stats.record_usage(&usage, aborted_or_error);
                         }
+                        if !with_items { continue; }
                         let blocks = normalize_assistant_blocks(message);
                         let index = items.len();
                         for block in &blocks {
@@ -642,9 +694,9 @@ fn project_session(file_path: &str) -> Result<History, String> {
                             "model": message.get("model").and_then(Value::as_str).unwrap_or_default(),
                         }));
                     }
-                    "toolResult" => {
+                    "toolResult" if with_items => {
                         let tool_call_id = message.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-                        let preview = truncate_chars(&text_of_content(&message["content"], true), TOOL_PREVIEW_CHARS);
+                        let preview = &message["content"];
                         let is_error = message.get("isError").and_then(Value::as_bool).unwrap_or(false);
                         if let Some((_, index)) = assistant_tool_index.iter().rev().find(|(id, _)| id == tool_call_id) {
                             if let Some(blocks) = items[*index].get_mut("blocks").and_then(Value::as_array_mut) {
@@ -666,6 +718,7 @@ fn project_session(file_path: &str) -> Result<History, String> {
             Some("compaction") => {
                 let summary_text = value.get("summary").and_then(Value::as_str);
                 stats.on_compaction(summary_text);
+                if !with_items { continue; }
                 items.push(json!({
                     "kind": "notice",
                     "id": value["id"],
@@ -828,7 +881,38 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::fs;
+
+    #[test]
+    fn tool_preview_releases_large_fields_but_counts_full_and_edited_tokens() {
+        let file = temp_file("tool-preview");
+        let path = file.to_str().unwrap();
+        let call = json!({"type":"message","id":"a","message":{"role":"assistant",
+            "content":[{"type":"toolCall","id":"t","name":"read"}]}});
+        let result = json!({"type":"message","id":"r","parentId":"a","message":{
+            "role":"toolResult","toolCallId":"t","details":"d".repeat(8192),
+            "content":[{"type":"text","text":"中".repeat(6000)}]}});
+        let raw = format!("{call}\n{result}");
+        fs::write(&file, &raw).unwrap();
+        let branch = read_branch(path, None).unwrap();
+        let compact = &branch.messages[1].value["message"];
+        assert!(compact["details"].is_null());
+        assert_eq!(compact["content"], format!("{}…", "中".repeat(TOOL_PREVIEW_CHARS)));
+        let page = read_timeline(path, false, None, None, None).unwrap();
+        assert_eq!(page["stats"]["contextMessageTokens"], 4000 + 2048);
+        assert_eq!(read_session_stats(path).unwrap(), page["stats"]);
+
+        let edit = json!({"type":"context_edit","id":"e","parentId":"r","targetId":"r",
+            "replacement":{"content":[{"type":"text","text":"abcd"},{"type":"image"}]}});
+        fs::write(&file, format!("{raw}\n{edit}")).unwrap();
+        let stats = read_session_stats(path).unwrap();
+        assert_eq!(stats["contextMessageTokens"], 1 + 2048);
+        let edited = read_session_history(path, None, None).unwrap();
+        assert_eq!(edited["stats"], stats);
+        assert_eq!(edited["items"][0]["blocks"][0]["result"], "abcd\n[图片]");
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
 
     fn temp_file(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-{}", std::process::id(), name));

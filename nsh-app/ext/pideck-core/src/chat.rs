@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 const MAX_EVENT_BUFFER: usize = 4000;
+const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RUNTIMES: usize = 8;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(25);
 const REAPER_INTERVAL: Duration = Duration::from_secs(30);
@@ -2155,11 +2156,8 @@ impl LiveTurn {
         if let Some(blocks) = self.messages[idx].get_mut("blocks").and_then(Value::as_array_mut) {
             if let Some(last) = blocks.last_mut() {
                 if last.get("type").and_then(Value::as_str) == Some(block_type) {
-                    if let Some(existing) = last.get("text").and_then(Value::as_str) {
-                        let mut combined = String::with_capacity(existing.len() + delta.len());
-                        combined.push_str(existing);
-                        combined.push_str(delta);
-                        last["text"] = Value::String(combined);
+                    if let Some(Value::String(existing)) = last.get_mut("text") {
+                        existing.push_str(delta);
                         return;
                     }
                 }
@@ -2223,12 +2221,12 @@ impl LiveTurn {
     }
 
     fn merge_assistant_blocks(existing: &[Value], incoming: &[Value]) -> Vec<Value> {
-        let mut tool_map: HashMap<String, Value> = HashMap::new();
+        let mut tool_map = HashMap::new();
         for b in existing {
             if b.get("type").and_then(Value::as_str) == Some("tool") {
                 if let Some(id) = b.get("id").and_then(Value::as_str) {
                     if !id.is_empty() {
-                        tool_map.insert(id.to_owned(), b.clone());
+                        tool_map.insert(id, b);
                     }
                 }
             }
@@ -2240,7 +2238,7 @@ impl LiveTurn {
                 let id = b.get("id").and_then(Value::as_str).unwrap_or_default();
                 if !id.is_empty() {
                     seen.insert(id.to_owned());
-                    if let Some(prev) = tool_map.get(id) {
+                    if let Some(&prev) = tool_map.get(id) {
                         let mut combined = prev.clone();
                         if let (Some(dst), Some(src)) = (combined.as_object_mut(), b.as_object()) {
                             for (k, v) in src {
@@ -2414,7 +2412,7 @@ impl LiveTurn {
             }
             "assistant_end" => {
                 let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
-                let incoming = event.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
+                let incoming = event["blocks"].as_array().map(Vec::as_slice).unwrap_or_default();
                 let idx = if !id.is_empty() {
                     self.messages
                         .iter()
@@ -2424,10 +2422,10 @@ impl LiveTurn {
                     self.last_streaming_assistant_index()
                 };
                 let existing = idx
-                    .and_then(|i| self.messages[i].get("blocks").and_then(Value::as_array))
-                    .cloned()
+                    .and_then(|i| self.messages[i]["blocks"].as_array())
+                    .map(Vec::as_slice)
                     .unwrap_or_default();
-                let merged = Self::merge_assistant_blocks(&existing, &incoming);
+                let merged = Self::merge_assistant_blocks(existing, incoming);
                 let stop_reason = event.get("stopReason").cloned().unwrap_or(Value::Null);
                 let error_message = event.get("errorMessage").cloned().unwrap_or(Value::Null);
                 if merged.is_empty() {
@@ -2841,9 +2839,22 @@ impl LiveStats {
     }
 }
 
+// 估算事件的动态分配，不为计量再序列化整份工具参数。对象按键值对计，不含分配器开销。
+fn event_bytes(value: &Value) -> usize {
+    match value {
+        Value::String(s) => s.capacity(),
+        Value::Array(items) => items.capacity() * size_of::<Value>() + items.iter().map(event_bytes).sum::<usize>(),
+        Value::Object(fields) => fields.iter().map(|(key, value)| {
+            size_of::<(String, Value)>() + key.capacity() + event_bytes(value)
+        }).sum(),
+        _ => 0,
+    }
+}
+
 struct SharedState {
     cursor: u64,
     events: VecDeque<Value>,
+    buffered_bytes: usize,
     status: String,
     streaming: bool,
     has_user_activity: bool,
@@ -2863,6 +2874,7 @@ impl SharedState {
         Self {
             cursor: 0,
             events: VecDeque::new(),
+            buffered_bytes: 0,
             status: "starting".to_owned(),
             streaming: false,
             has_user_activity: false,
@@ -2938,11 +2950,21 @@ impl SharedState {
         }
         self.live_turn.apply_event(&event);
         self.cursor += 1;
+        self.buffered_bytes += event_bytes(&event);
         self.events.push_back(event);
-        while self.events.len() > MAX_EVENT_BUFFER {
-            self.events.pop_front();
+        // 至少保留最新一条，即使单条超预算；淘汰只从队首进行，保持游标连续。
+        while self.events.len() > MAX_EVENT_BUFFER || (self.events.len() > 1 && self.buffered_bytes > MAX_EVENT_BYTES) {
+            if let Some(oldest) = self.events.pop_front() {
+                self.buffered_bytes -= event_bytes(&oldest);
+            }
         }
         self.updated_at = now_ms();
+    }
+
+    fn events_since(&self, since: u64) -> (bool, Vec<&Value>) {
+        let first_cursor = self.cursor.saturating_sub(self.events.len() as u64);
+        let offset = since.saturating_sub(first_cursor).min(self.events.len() as u64) as usize;
+        (since < first_cursor, self.events.range(offset..).collect())
     }
 
     fn to_json(&self) -> Value {
@@ -3668,18 +3690,7 @@ pub fn poll(body: &Value) -> Result<Value, String> {
         }));
     };
     let shared = engine.shared.lock().unwrap();
-    // 事件队列里没存 cursor；按当前 cursor 与队列尾部反推每条事件的序号。
-    let first_cursor = shared.cursor.saturating_sub(shared.events.len() as u64);
-    let skipped = since < first_cursor;
-    let events_filtered: Vec<Value> = shared
-        .events
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, event)| {
-            let cursor = first_cursor + idx as u64 + 1;
-            if cursor > since { Some(event.clone()) } else { None }
-        })
-        .collect();
+    let (skipped, events_filtered) = shared.events_since(since);
     Ok(json!({
         "cursor": shared.cursor,
         "events": events_filtered,
@@ -4055,7 +4066,34 @@ pub fn close_all() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::fs;
+
+    #[test]
+    fn event_budget_keeps_a_contiguous_suffix_and_always_delivers_latest() {
+        let mut state = SharedState::new();
+        for i in 0..=MAX_EVENT_BUFFER {
+            state.push(json!({"kind":"notice", "seq":i}));
+        }
+        assert_eq!(state.events.len(), MAX_EVENT_BUFFER);
+        assert_eq!(state.events.front().unwrap()["seq"], 1);
+        let big = "x".repeat(MAX_EVENT_BYTES / 2);
+        for i in 1..=2 {
+            state.push(json!({"kind":"notice", "seq":i, "args":[{"text":big}]}));
+        }
+        assert_eq!(state.events.len(), 1);
+        assert_eq!(state.events[0]["seq"], 2);
+        assert_eq!(state.events_since(state.cursor - 2), (true, vec![&state.events[0]]));
+        assert_eq!(state.events_since(state.cursor - 1), (false, vec![&state.events[0]]));
+        assert_eq!(state.events_since(u64::MAX), (false, vec![]));
+        state.push(json!({"kind":"notice", "text":"x".repeat(MAX_EVENT_BYTES + 1)}));
+        assert_eq!(state.events.len(), 1);
+        assert!(state.buffered_bytes > MAX_EVENT_BYTES);
+        state.push(json!({"kind":"settled"}));
+        assert_eq!(state.events.len(), 1);
+        assert_eq!(state.buffered_bytes, event_bytes(&state.events[0]));
+        assert_eq!(state.events[0]["kind"], "settled");
+    }
 
     #[cfg(windows)]
     #[test]

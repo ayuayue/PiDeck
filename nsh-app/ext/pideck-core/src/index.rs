@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
@@ -34,7 +34,7 @@ struct CacheFile {
 #[derive(Debug, Clone)]
 struct RuntimeDoc {
     doc: CachedDoc,
-    content_lower: String,
+    unicode_lower: Option<String>,
     title_lower: String,
 }
 
@@ -387,20 +387,18 @@ fn extract_doc(path: &Path) -> Result<CachedDoc, String> {
 }
 
 fn runtime_from_doc(doc: CachedDoc) -> RuntimeDoc {
-    let content_lower = doc.content.to_lowercase();
+    // 中英文混排通常只有 ASCII 字母需要转换；仅特殊大小写映射需要保留 Unicode 副本。
+    let lower = doc.content.to_lowercase();
+    let unicode_lower = (!doc.content.eq_ignore_ascii_case(&lower)).then_some(lower);
     let title_lower = doc.title.to_lowercase();
-    RuntimeDoc {
-        doc,
-        content_lower,
-        title_lower,
-    }
+    RuntimeDoc { doc, unicode_lower, title_lower }
 }
 
 fn load_cache(state_dir: &Path) -> HashMap<String, RuntimeDoc> {
-    let Ok(bytes) = std::fs::read(cache_path(state_dir)) else {
+    let Ok(file) = std::fs::File::open(cache_path(state_dir)) else {
         return HashMap::new();
     };
-    let Ok(cache) = serde_json::from_slice::<CacheFile>(&bytes) else {
+    let Ok(cache) = serde_json::from_reader::<_, CacheFile>(BufReader::new(file)) else {
         return HashMap::new();
     };
     if cache.version != 1 {
@@ -425,8 +423,12 @@ fn save_cache(state_dir: &Path, docs: &HashMap<String, RuntimeDoc>) -> Result<()
     let cache = CacheFileRef { version: 1, docs: entries };
     let path = cache_path(state_dir);
     let tmp = state_dir.join(format!("{CACHE_FILE}.tmp"));
-    let bytes = serde_json::to_vec(&cache).map_err(|e| format!("序列化索引失败: {e}"))?;
-    std::fs::write(&tmp, bytes).map_err(|e| format!("写入索引失败: {e}"))?;
+    {
+        let file = std::fs::File::create(&tmp).map_err(|e| format!("创建索引失败: {e}"))?;
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer(&mut writer, &cache).map_err(|e| format!("写入索引失败: {e}"))?;
+        writer.flush().map_err(|e| format!("写入索引失败: {e}"))?;
+    }
     std::fs::rename(&tmp, &path).map_err(|e| format!("替换索引文件失败: {e}"))?;
     Ok(())
 }
@@ -532,7 +534,7 @@ fn spawn_worker(root: PathBuf, state_dir: PathBuf, key: String, generation: u64)
                         }
                     }
                 }
-                if changed > 0 && changed % SAVE_EVERY == 0 {
+                if !cached_ok && !error && changed % SAVE_EVERY == 0 {
                     let state = state_lock().lock().unwrap_or_else(|e| e.into_inner());
                     if state.key == key && state.generation == generation {
                         let _ = save_cache(&state_dir, &state.docs);
@@ -646,7 +648,16 @@ fn search_in_state(state: &IndexState, query: &str, limit: usize) -> SearchOutpu
             status: state.status(),
         };
     }
-    for (_path, runtime) in &state.docs {
+    let fold_ascii = tokens.iter().any(|term| term.bytes().any(|b| b.is_ascii_lowercase()));
+    let mut scratch = String::new();
+    for runtime in state.docs.values() {
+        let content_lower = runtime.unicode_lower.as_deref().unwrap_or_else(|| {
+            if !fold_ascii { return runtime.doc.content.as_str(); }
+            scratch.clear();
+            scratch.push_str(&runtime.doc.content);
+            scratch.make_ascii_lowercase();
+            scratch.as_str()
+        });
         let mut all_match = true;
         let mut score = 0.0;
         let mut content_matched = false;
@@ -654,7 +665,7 @@ fn search_in_state(state: &IndexState, query: &str, limit: usize) -> SearchOutpu
         let mut first_content_term: Option<&str> = None;
         for token in &tokens {
             let title_hits = count_occurrences(&runtime.title_lower, token, 3);
-            let content_hits = count_occurrences(&runtime.content_lower, token, 30);
+            let content_hits = count_occurrences(content_lower, token, 30);
             if title_hits == 0 && content_hits == 0 {
                 all_match = false;
                 break;
@@ -675,7 +686,7 @@ fn search_in_state(state: &IndexState, query: &str, limit: usize) -> SearchOutpu
             continue;
         }
         let snippet = first_content_term
-            .and_then(|term| snippet_from_content(&runtime.doc.content, &runtime.content_lower, term))
+            .and_then(|term| snippet_from_content(&runtime.doc.content, content_lower, term))
             .unwrap_or_else(|| {
                 let head: String = runtime.doc.content.chars().take(120).collect();
                 if head.trim().is_empty() {
@@ -725,6 +736,27 @@ pub fn search(root: &Path, state_dir: &Path, query: &str, limit: usize) -> Searc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_round_trip_preserves_case_and_unicode_search_without_duplicate_ascii_content() {
+        let dir = std::env::temp_dir().join(format!("pideck-cache-test-{}", std::process::id()));
+        let mut state = IndexState::new();
+        for (key, content) in [("a", "中文 PiDeck Rust"), ("b", "École RUST")] {
+            let doc = CachedDoc {
+                path: key.into(), session_id: key.into(), title: key.into(), fingerprint: "1:1".into(),
+                content: content.into(), updated_at: 1.0,
+            };
+            state.docs.insert(key.into(), runtime_from_doc(doc));
+        }
+        save_cache(&dir, &state.docs).unwrap();
+        state.docs = load_cache(&dir);
+        assert!(state.docs["a"].unicode_lower.is_none());
+        assert_eq!(search_in_state(&state, "中文", 10).total, 1);
+        assert_eq!(search_in_state(&state, "rust", 10).total, 2);
+        assert_eq!(search_in_state(&state, "中文 PIDECK", 10).hits[0].snippet, "中文 PiDeck Rust");
+        assert_eq!(search_in_state(&state, "école rust", 10).hits[0].snippet, "École RUST");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn extracts_pi_text_and_skips_tool_results() {
