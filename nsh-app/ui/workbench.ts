@@ -29,6 +29,26 @@ import {
   type SessionMetricsSnapshot,
 } from "./sessionMetrics";
 import {
+  addGoalStep as addGoalStepState,
+  buildGoalPrompt,
+  createSessionGoal,
+  extractLastAssistantText,
+  hydrateLoadedGoal,
+  parseGoalSlashCommand,
+  removeGoalStep as removeGoalStepState,
+  toggleGoalStep as toggleGoalStepState,
+  transitionGoalComplete,
+  transitionGoalOnTurnComplete,
+  transitionGoalPause,
+  transitionGoalRestart,
+  transitionGoalResume,
+  updateSessionGoalConfig,
+  type GoalStartInput,
+  type GoalStep,
+  type GoalUpdatePatch,
+  type SessionGoal,
+} from "./goalMode";
+import {
   coreApi,
   type AppInfo,
   type ChatCloseTarget,
@@ -368,6 +388,23 @@ export interface Workbench {
   catalogSyncing: Signal<boolean>;
   catalogSyncedAt: Signal<number>;
   syncModelCatalog: (options?: { silent?: boolean }) => Promise<void>;
+
+  goals: Signal<Record<string, SessionGoal>>;
+  currentGoal: () => SessionGoal | null;
+  goalForSession: (sessionId: string) => SessionGoal | null;
+  goalDialog: Signal<{ mode: "create" | "edit" } | null>;
+  openGoalDialog: (mode?: "create" | "edit") => void;
+  closeGoalDialog: () => void;
+  startGoal: (input: GoalStartInput) => Promise<void>;
+  updateGoal: (patch: GoalUpdatePatch) => Promise<void>;
+  pauseGoal: (reason?: string) => Promise<void>;
+  resumeGoal: (extraTurns?: number) => Promise<void>;
+  restartGoal: () => Promise<void>;
+  completeGoal: (summary?: string) => Promise<void>;
+  clearGoal: () => Promise<void>;
+  toggleGoalStep: (stepId: string) => void;
+  addGoalStep: (text: string) => void;
+  removeGoalStep: (stepId: string) => void;
 
   drawerOpen: Signal<boolean>;
   drawerTab: Signal<DrawerTab>;
@@ -802,6 +839,11 @@ export function createWorkbench(
   const historyTurns = signal<HistoryTurn[]>([]);
   const drafts = createChatDrafts(selectedProjectId, selectedSessionId);
   const { draft, queued, images, setImages } = drafts;
+  const goals = signal<Record<string, SessionGoal>>({});
+  const goalDialog = signal<{ mode: "create" | "edit" } | null>(null);
+  let goalContinueTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingGoalRestart: { seq: number; key: string } | null = null;
+  let goalsHydrated = false;
   // 队列内容属于会话，自动发送许可只属于当前挂载；切回来也必须手动继续。
   const queuePaused = signal(true);
   let turnBlocked = false;
@@ -1524,6 +1566,269 @@ export function createWorkbench(
   const nextAssistantId = () => `assistant-${Date.now()}-${++assistantSeq}`;
 
   const selectedProject = computed(() => projects().find((p) => p.id === selectedProjectId()) ?? null);
+  const goalOwnerKey = () => {
+    const sid = selectedSessionId();
+    if (sid) return `session:${sid}`;
+    const pid = selectedProjectId();
+    return pid ? `draft:${pid}` : null;
+  };
+  const currentGoal = computed<SessionGoal | null>(() => {
+    const key = goalOwnerKey();
+    return key ? (goals()[key] ?? null) : null;
+  });
+  function goalForSession(sessionId: string): SessionGoal | null {
+    return goals()[`session:${sessionId}`] ?? null;
+  }
+  function clearGoalContinueTimer(clearPendingRestart = true) {
+    if (goalContinueTimer !== undefined) {
+      clearTimeout(goalContinueTimer);
+      goalContinueTimer = undefined;
+    }
+    if (clearPendingRestart) pendingGoalRestart = null;
+  }
+  function setGoalForKey(key: string, next: SessionGoal | null, persist = true) {
+    const map = { ...goals() };
+    if (next) map[key] = next;
+    else delete map[key];
+    goals.set(map);
+    if (!persist || !key.startsWith("session:")) return;
+    const sid = key.slice("session:".length);
+    if (!sid) return;
+    if (next) void api.setSessionGoal?.(sid, next).catch(() => undefined);
+    else void api.deleteSessionGoal?.(sid).catch(() => undefined);
+  }
+  async function loadPersistedGoals() {
+    if (goalsHydrated || !api.sessionGoals) return;
+    goalsHydrated = true;
+    try {
+      const res = await api.sessionGoals();
+      const raw = res?.goals;
+      if (!raw || typeof raw !== "object") return;
+      const merged = { ...goals() };
+      const now = Date.now();
+      for (const [sid, entry] of Object.entries(raw)) {
+        const key = `session:${sid}`;
+        if (merged[key]) continue;
+        const hydrated = hydrateLoadedGoal(entry, now);
+        if (!hydrated) continue;
+        merged[key] = hydrated;
+        // 若持久化时仍处于 active，启动恢复后转为 paused 并同步写回，避免下次重复记日志。
+        if ((entry as { status?: string } | null)?.status === "active") {
+          void api.setSessionGoal?.(sid, hydrated).catch(() => undefined);
+        }
+      }
+      goals.set(merged);
+    } catch {
+      // 目标状态恢复失败不阻塞工作台启动。
+    }
+  }
+  function openGoalDialog(mode?: "create" | "edit") {
+    const resolved = mode ?? (currentGoal() ? "edit" : "create");
+    goalDialog.set({ mode: resolved });
+  }
+  function closeGoalDialog() {
+    goalDialog.set(null);
+  }
+  function scheduleGoalContinue(
+    expectedSeq: number,
+    expectedKey: string,
+    mode: "continue" | "restart" = "continue",
+  ) {
+    clearGoalContinueTimer();
+    goalContinueTimer = setTimeout(() => {
+      goalContinueTimer = undefined;
+      if (expectedSeq !== openSeq) return;
+      const activeKey = goalOwnerKey();
+      if (!activeKey || (activeKey !== expectedKey && !activeKey.startsWith("session:"))) return;
+      const goal = goals()[activeKey];
+      if (!goal || goal.status !== "active") return;
+      if (sendBlocked() || chat.retry() || queued().length > 0) return;
+      void dispatchGoalPrompt(goal, mode);
+    }, 280);
+    (goalContinueTimer as { unref?: () => void } | undefined)?.unref?.();
+  }
+  async function dispatchGoalPrompt(goal: SessionGoal, mode: "start" | "continue" | "restart") {
+    const prompt = buildGoalPrompt(goal, mode);
+    await dispatchMessage(undefined, prompt, { internalGoal: true });
+  }
+  async function startGoal(input: GoalStartInput) {
+    const trimmed = input.goal.trim();
+    if (!trimmed) {
+      showToast("请先输入目标描述", "danger");
+      return;
+    }
+    const key = goalOwnerKey();
+    if (!key) {
+      showToast("请先选择一个项目或会话", "danger");
+      return;
+    }
+    clearGoalContinueTimer();
+    const created = createSessionGoal({ ...input, goal: trimmed });
+    setGoalForKey(key, created);
+    goalDialog.set(null);
+    if (created.status === "paused") {
+      showToast("目标已保存（已暂停），点击「继续」随时启动", "success");
+      return;
+    }
+    showToast("目标模式已启动", "success");
+    if (!sendBlocked()) {
+      await dispatchGoalPrompt(created, "start");
+    }
+  }
+  async function updateGoal(patch: GoalUpdatePatch) {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) {
+      await startGoal({
+        goal: patch.goal,
+        criteria: patch.criteria,
+        steps: patch.steps?.map((s) => `${s.done ? "- [x] " : "- [ ] "}${s.text}`),
+        maxTurns: patch.maxTurns,
+      });
+      return;
+    }
+    const updated = updateSessionGoalConfig(existing, patch);
+    setGoalForKey(key, updated);
+    goalDialog.set(null);
+    showToast("已更新目标配置", "success");
+  }
+  async function pauseGoal(reason?: string) {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing || existing.status === "completed") return;
+    clearGoalContinueTimer();
+    const paused = transitionGoalPause(existing, reason ?? "已手动暂停，可随时继续或调整目标");
+    setGoalForKey(key, paused);
+    if (chat.streaming() || chat.sending()) {
+      await stop(true);
+    }
+    showToast("目标模式已暂停", "info");
+  }
+  async function resumeGoal(extraTurns?: number) {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) return;
+    if (existing.status === "completed") {
+      await restartGoal();
+      return;
+    }
+    clearGoalContinueTimer();
+    const resumed = transitionGoalResume(existing, extraTurns);
+    setGoalForKey(key, resumed);
+    showToast(
+      extraTurns ? `已追加 ${extraTurns} 轮并继续执行目标` : "目标模式已恢复执行",
+      "success",
+    );
+    if (!sendBlocked()) {
+      await dispatchGoalPrompt(resumed, resumed.turns === 0 ? "start" : "continue");
+    }
+  }
+  async function restartGoal() {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) return;
+    clearGoalContinueTimer();
+    const wasRunning = chat.streaming() || chat.sending();
+    const restarted = transitionGoalRestart(existing);
+    setGoalForKey(key, restarted);
+    showToast("目标已重置并重新开始", "success");
+    if (wasRunning) {
+      pendingGoalRestart = { seq: openSeq, key };
+      await stop(true);
+      if (!sendBlocked() && pendingGoalRestart?.key === key) {
+        pendingGoalRestart = null;
+        await dispatchGoalPrompt(restarted, "restart");
+      }
+      return;
+    }
+    if (!sendBlocked()) {
+      await dispatchGoalPrompt(restarted, "restart");
+    }
+  }
+  async function completeGoal(summary?: string) {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) return;
+    clearGoalContinueTimer();
+    if (chat.streaming() || chat.sending()) {
+      await stop(true);
+    }
+    const completed = transitionGoalComplete(existing, summary ?? "已手动结束并标记目标完成");
+    setGoalForKey(key, completed);
+    showToast("目标已标记完成并结束", "success");
+  }
+  async function clearGoal() {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) return;
+    clearGoalContinueTimer();
+    if (existing.status === "active" && (chat.streaming() || chat.sending())) {
+      await stop(true);
+    }
+    setGoalForKey(key, null);
+    showToast("已清除当前会话的目标", "info");
+  }
+  function toggleGoalStep(stepId: string) {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) return;
+    setGoalForKey(key, toggleGoalStepState(existing, stepId));
+  }
+  function addGoalStep(text: string) {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) return;
+    const next = addGoalStepState(existing, text);
+    if (next !== existing) setGoalForKey(key, next);
+  }
+  function removeGoalStep(stepId: string) {
+    const key = goalOwnerKey();
+    const existing = key ? goals()[key] : null;
+    if (!key || !existing) return;
+    setGoalForKey(key, removeGoalStepState(existing, stepId));
+  }
+  function handleGoalTurnSettled(seq: number, interruptedOrFailed: boolean) {
+    if (seq !== openSeq) return;
+    const key = goalOwnerKey();
+    if (!key) return;
+    const active = goals()[key];
+    if (!active || active.status !== "active") {
+      pendingGoalRestart = null;
+      return;
+    }
+    if (pendingGoalRestart && pendingGoalRestart.seq === seq && pendingGoalRestart.key === key) {
+      pendingGoalRestart = null;
+      scheduleGoalContinue(seq, key, "restart");
+      return;
+    }
+    if (interruptedOrFailed) {
+      clearGoalContinueTimer();
+      const paused = transitionGoalPause(active, "本轮生成被中止或出错，目标已自动暂停");
+      setGoalForKey(key, paused);
+      showToast("本轮执行中断，目标模式已自动暂停", "info");
+      return;
+    }
+    const assistantText = extractLastAssistantText(timeline());
+    const { goal: nextGoal } = transitionGoalOnTurnComplete(active, assistantText);
+    setGoalForKey(key, nextGoal);
+    if (nextGoal.status === "completed") {
+      clearGoalContinueTimer();
+      showToast(`目标已完成（共 ${nextGoal.turns} 轮）`, "success");
+      return;
+    }
+    if (nextGoal.status === "blocked") {
+      clearGoalContinueTimer();
+      showToast(`目标已阻塞：${nextGoal.blockedReason ?? "需要你的介入"}`, "danger");
+      return;
+    }
+    if (nextGoal.status === "limit_reached") {
+      clearGoalContinueTimer();
+      showToast(`已达到目标轮次上限（${nextGoal.maxTurns} 轮），可点击「+5 轮」继续或标记完成`, "info");
+      return;
+    }
+    if (!queuePaused() && queued().length > 0) return;
+    scheduleGoalContinue(seq, key);
+  }
   const selectedProjectReady = () => {
     const current = selectedProject();
     return !!current && (current.exists !== false || current.kind === "chat");
@@ -2063,6 +2368,7 @@ export function createWorkbench(
       if (seq !== refreshSeq) return;
       info.set(appInfo);
       applyWorkspaceMeta(response);
+      void loadPersistedGoals();
       if (!pi()) {
         void api.piStatus().then((value) => {
           if (seq === refreshSeq) pi.set(value);
@@ -3299,6 +3605,7 @@ export function createWorkbench(
   }
 
   function detachEngine() {
+    clearGoalContinueTimer();
     queuePaused.set(true);
     turnBlocked = false;
     cancelPreparingSend = null;
@@ -4019,6 +4326,18 @@ export function createWorkbench(
   function adoptDraft(id: string) {
     drafts.adopt(id);
     if (pendingSend) pendingSend.owner = "session:" + id;
+    const pid = selectedProjectId();
+    if (pid) {
+      const draftKey = `draft:${pid}`;
+      const existing = goals()[draftKey];
+      if (existing) {
+        const map = { ...goals() };
+        delete map[draftKey];
+        map[`session:${id}`] = existing;
+        goals.set(map);
+        void api.setSessionGoal?.(id, existing).catch(() => undefined);
+      }
+    }
   }
 
   function replaceDraftTab(projectId: string, id: string) {
@@ -4106,6 +4425,12 @@ export function createWorkbench(
       if (ended) {
         const message = res.state.error || "会话连接已断开，请检查最后一条消息是否已送达";
         const reload = reattachedStreaming || reattachedLive || settledReattached;
+        const activeKey = goalOwnerKey();
+        const activeGoal = activeKey ? goals()[activeKey] : null;
+        if (activeKey && activeGoal?.status === "active") {
+          clearGoalContinueTimer();
+          setGoalForKey(activeKey, transitionGoalPause(activeGoal, "会话连接断开，目标已自动暂停"));
+        }
         finishTurn(true);
         detachEngine();
         chat.status.set("error");
@@ -4134,6 +4459,7 @@ export function createWorkbench(
         if (busy() || chat.status() !== "ready" || chat.retry()) blockQueue();
         void onSettled();
         if (!queuePaused() && queued().length) void resumeQueue();
+        handleGoalTurnSettled(seq, turnBlocked);
       }
     } catch {
       // 轮询失败不打断界面；下一次继续。
@@ -4281,6 +4607,7 @@ export function createWorkbench(
       delete nextKnown[session.id];
       knownSessions.set(nextKnown);
       drafts.forget(session.id);
+      setGoalForKey(`session:${session.id}`, null, false);
       removeSessionTab(session.id);
       void refreshRuntimes();
       sessionDialog.set(null);
@@ -5059,7 +5386,56 @@ export function createWorkbench(
     void attachEngine(projectId, targetFile, targetAcp, selectedHistoryLoadedAt);
   }
 
+  async function tryHandleGoalSlashCommand(text: string, onHandled: () => void): Promise<boolean> {
+    const goalCmd = parseGoalSlashCommand(text);
+    if (!goalCmd) return false;
+    onHandled();
+    switch (goalCmd.action) {
+      case "open":
+        openGoalDialog();
+        return true;
+      case "start":
+        await startGoal({ goal: goalCmd.goal });
+        return true;
+      case "pause":
+        if (!currentGoal()) showToast("当前会话没有正在进行的目标", "info");
+        else await pauseGoal();
+        return true;
+      case "resume":
+        if (!currentGoal()) showToast("当前会话尚未设置目标，输入 /goal <目标> 开始", "info");
+        else await resumeGoal();
+        return true;
+      case "restart":
+        if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
+        else await restartGoal();
+        return true;
+      case "complete":
+        if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
+        else await completeGoal(goalCmd.summary);
+        return true;
+      case "clear":
+        if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
+        else await clearGoal();
+        return true;
+      case "status": {
+        const g = currentGoal();
+        if (!g) showToast("当前会话尚未设置目标", "info");
+        else showToast(`目标：${g.goal.slice(0, 40)} · 第 ${g.turns}${g.maxTurns > 0 ? `/${g.maxTurns}` : ""} 轮`, "info");
+        return true;
+      }
+    }
+  }
+
   async function send(recalled?: string) {
+    const rawText = (recalled ?? draft()).trim();
+    if (
+      rawText &&
+      (await tryHandleGoalSlashCommand(rawText, () => {
+        if (recalled === undefined) draft.set("");
+      }))
+    ) {
+      return;
+    }
     if ((chat.streaming() || chat.sending()) && !chat.stopping() && !chat.permission()) {
       const original = recalled ?? draft();
       const text = original.trim();
@@ -5084,13 +5460,33 @@ export function createWorkbench(
     await dispatchMessage(item);
   }
 
-  async function dispatchMessage(item?: QueuedMessage, recalled?: string) {
+  async function dispatchMessage(
+    item?: QueuedMessage,
+    recalled?: string,
+    options?: { internalGoal?: boolean },
+  ) {
     const original = item?.text ?? recalled ?? draft();
     const attached = item?.images ?? (recalled === undefined ? images() : []);
     const text = original.trim();
     if (!canSubmit(text, attached)) {
       if (item) blockQueue();
       return;
+    }
+    if (!options?.internalGoal) {
+      if (
+        await tryHandleGoalSlashCommand(text, () => {
+          if (item) drafts.remove(item.id);
+          else if (recalled === undefined) draft.set("");
+        })
+      ) {
+        return;
+      }
+      // 当目标处于阻塞状态时，用户主动发送回复默认视为解除阻塞并继续推进目标。
+      const activeKey = goalOwnerKey();
+      const blockedGoal = activeKey ? goals()[activeKey] : null;
+      if (activeKey && blockedGoal?.status === "blocked") {
+        setGoalForKey(activeKey, transitionGoalResume(blockedGoal));
+      }
     }
     const projectId = selectedProjectId();
     const selectedProject = projects().find((item) => item.id === projectId);
@@ -5180,8 +5576,17 @@ export function createWorkbench(
     const restore = () => {
       if (attempt.confirmed) return;
       if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
-      if (item) drafts.requeue(attempt.owner, item);
-      else drafts.restore(attempt.owner, original, attached);
+      if (options?.internalGoal) {
+        const activeKey = goalOwnerKey();
+        const activeGoal = activeKey ? goals()[activeKey] : null;
+        if (activeKey && activeGoal?.status === "active") {
+          setGoalForKey(activeKey, transitionGoalPause(activeGoal, "目标消息发送失败，已自动暂停"));
+        }
+      } else if (item) {
+        drafts.requeue(attempt.owner, item);
+      } else {
+        drafts.restore(attempt.owner, original, attached);
+      }
       if (seq !== openSeq) return;
       blockQueue();
       chat.sending.set(false);
@@ -5276,8 +5681,12 @@ export function createWorkbench(
   }
 
   async function stopSession(session: Session): Promise<void> {
+    const sessionGoal = goals()[`session:${session.id}`];
+    if (sessionGoal?.status === "active") {
+      setGoalForKey(`session:${session.id}`, transitionGoalPause(sessionGoal, "已手动停止会话，目标已暂停"));
+    }
     if (selectedSessionId() === session.id && view() === "session") {
-      await stop();
+      await stop(true);
       void refreshRuntimes();
       return;
     }
@@ -5457,7 +5866,6 @@ export function createWorkbench(
     showToast("已关闭 Agent，会话记录保留", "success");
   }
 
-  async function stop() {
   async function releaseIdleAgents(keepActive = false): Promise<number> {
     try {
       const res = await api.chatClose({ allIdle: true, keepActive });
@@ -5478,6 +5886,15 @@ export function createWorkbench(
     }
   }
 
+  async function stop(skipGoalPause = false) {
+    clearGoalContinueTimer(!skipGoalPause);
+    if (!skipGoalPause) {
+      const key = goalOwnerKey();
+      const existing = key ? goals()[key] : null;
+      if (key && existing?.status === "active") {
+        setGoalForKey(key, transitionGoalPause(existing, "已手动停止，目标模式已暂停"));
+      }
+    }
     if (chat.preparing() && chat.sending() && cancelPreparingSend) {
       cancelPreparingSend();
       return;
@@ -6043,6 +6460,22 @@ export function createWorkbench(
     catalogSyncing,
     catalogSyncedAt,
     syncModelCatalog,
+    goals,
+    currentGoal,
+    goalForSession,
+    goalDialog,
+    openGoalDialog,
+    closeGoalDialog,
+    startGoal,
+    updateGoal,
+    pauseGoal,
+    resumeGoal,
+    restartGoal,
+    completeGoal,
+    clearGoal,
+    toggleGoalStep,
+    addGoalStep,
+    removeGoalStep,
     drawerOpen,
     drawerTab,
     toggleDrawer,

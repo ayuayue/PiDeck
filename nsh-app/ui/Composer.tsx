@@ -12,11 +12,14 @@ import {
   Folder,
   ImagePlus,
   Square,
+  Target,
   Terminal,
   X,
 } from "nsh-icon-lucide";
 import type { FileEntry } from "./api";
 import { ModelDropdown, ThinkingDropdown } from "./ComposerPickers";
+import { GoalBanner, goalStatusTone } from "./GoalPanel";
+import { computeGoalProgress, goalStatusLabel } from "./goalMode";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
@@ -295,6 +298,7 @@ export function Composer(props: {
     const all = [
       { name: "new", description: "新建会话，回到空白输入", source: "builtin" },
       { name: "compact", description: "压缩当前会话上下文，可附带重点说明", source: "builtin" },
+      { name: "goal", description: "开启或管理目标模式（支持 pause / resume / restart / done / clear）", source: "builtin" },
       ...wb.chat.commands().map((command) => ({
         name: command.name,
         description: command.description || "",
@@ -316,7 +320,10 @@ export function Composer(props: {
       const aBuiltin = a.source === "builtin";
       const bBuiltin = b.source === "builtin";
       if (aBuiltin !== bBuiltin) return aBuiltin ? -1 : 1;
-      if (aBuiltin) return (a.name === "new" ? 0 : 1) - (b.name === "new" ? 0 : 1);
+      if (aBuiltin) {
+        const order: Record<string, number> = { new: 0, compact: 1, goal: 2 };
+        return (order[a.name] ?? 9) - (order[b.name] ?? 9);
+      }
       const aPrefix = a.name.toLowerCase().startsWith(query) ? 0 : 1;
       const bPrefix = b.name.toLowerCase().startsWith(query) ? 0 : 1;
       return aPrefix - bPrefix || a.name.localeCompare(b.name);
@@ -584,6 +591,9 @@ export function Composer(props: {
         <If when={!!recall()}>
           {() => <Text style={{ fontSize: 12, color: p.graphite }}>输入历史 · Alt ↑ / ↓ 浏览 · Esc 返回草稿</Text>}
         </If>
+
+        {/* 目标模式进度与控制条 */}
+        <GoalBanner wb={wb} p={p} scheme={scheme} disabled={props.disabled} />
 
         {/* 输入卡片：统一表面，菜单以浮层形式从上方展开，避免输入区跳动 */}
         <View style={{ position: "relative" }}>
@@ -936,6 +946,65 @@ export function Composer(props: {
 
             {/* 思考强度下拉 */}
             <ThinkingDropdown wb={wb} p={p} />
+
+            {/* 目标模式触发器 */}
+            {(() => {
+              const goal = () => wb.currentGoal();
+              const tone = () => (goal() ? goalStatusTone(p, goal()!.status) : null);
+              const label = () => {
+                const g = goal();
+                if (!g) return "目标";
+                const prog = computeGoalProgress(g);
+                if (g.status === "active") {
+                  return prog.totalSteps > 0 ? `目标 ${prog.doneSteps}/${prog.totalSteps}` : `目标 · ${prog.turnLabel}`;
+                }
+                return goalStatusLabel(g.status);
+              };
+              const tipText = () => {
+                const g = goal();
+                if (!g) return "开启目标模式（Ctrl+Shift+G · 或输入 /goal）";
+                return `编辑目标：${g.goal}（${goalStatusLabel(g.status)}）`;
+              };
+              return (
+                <View
+                  testID="composer-goal-trigger"
+                  role="button"
+                  accessible
+                  accessibilityLabel={goal() ? "编辑当前目标" : "开启目标模式"}
+                  tooltip={tip(p, tipText())}
+                  onPress={() => wb.openGoalDialog(goal() ? "edit" : "create")}
+                  style={{
+                    height: 26,
+                    paddingHorizontal: 8,
+                    borderRadius: 7,
+                    borderCurve: "continuous",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    backgroundColor: tone() ? tone()!.bg : "transparent",
+                    borderWidth: 1,
+                    borderColor: tone() ? tone()!.border : "transparent",
+                    flexShrink: 0,
+                    ...EASE_OUT,
+                  }}
+                  hoverStyle={{ backgroundColor: tone() ? tone()!.bg : p.ashHover }}
+                  activeStyle={{ backgroundColor: p.ashActive }}
+                >
+                  <Icon icon={Target} size={13} style={{ color: tone() ? tone()!.fg : p.graphite, flexShrink: 0 }} />
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      lineHeight: 15,
+                      fontWeight: goal() ? 600 : 500,
+                      color: tone() ? tone()!.fg : p.graphite,
+                      fontFamily: FONT_SANS,
+                    }}
+                  >
+                    {label()}
+                  </Text>
+                </View>
+              );
+            })()}
 
             <View style={{ flex: 1, minWidth: 8 }} />
 

@@ -16,13 +16,18 @@ import {
   MessageSquarePlus,
   Moon,
   PanelRight,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   Sparkles,
   Sun,
+  Target,
   Terminal,
+  Trash2,
   Wrench,
 } from "nsh-icon-lucide";
 import { ModelPickerPanel, THINKING_LEVELS } from "./ComposerPickers";
@@ -79,6 +84,12 @@ function commandIcon(id: string, dark: boolean): any {
   if (id.startsWith("project:")) return Folder;
   if (id.startsWith("session:")) return MessageSquare;
   if (id === "action:find") return Search;
+  if (id === "goal:open") return Target;
+  if (id === "goal:pause") return Pause;
+  if (id === "goal:resume" || id === "goal:resume5") return Play;
+  if (id === "goal:restart") return RotateCcw;
+  if (id === "goal:complete") return Check;
+  if (id === "goal:clear") return Trash2;
   if (id === "scope:activity") return Activity;
   if (id === "scope:chat") return MessageSquare;
   if (id === "scope:projects") return FolderKanban;
@@ -111,7 +122,39 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
     const activeTabId = inSession ? wb.selectedSessionId() : null;
     const tabCount = wb.sessionTabIds().length;
     const isPinnedTab = !!activeTabId && wb.pinnedSessionTabIds().includes(activeTabId);
+    const goal = wb.currentGoal();
+    const canGoal = inSession || !!wb.selectedProjectId();
+    const goalItems = canGoal
+      ? [
+          {
+            id: "goal:open",
+            label: goal ? "编辑当前目标…" : "开启目标模式…",
+            group: "目标",
+            keywords: ["goal", "target", "mubiao", "auto", "loop"],
+            shortcut: "mod+shift+g",
+          },
+          ...(goal?.status === "active"
+            ? [{ id: "goal:pause", label: "暂停当前目标", group: "目标", keywords: ["goal", "pause", "zanting", "mubiao"] }]
+            : []),
+          ...(goal && (goal.status === "paused" || goal.status === "blocked")
+            ? [{ id: "goal:resume", label: "继续当前目标", group: "目标", keywords: ["goal", "resume", "jixu", "mubiao"] }]
+            : []),
+          ...(goal?.status === "limit_reached"
+            ? [{ id: "goal:resume5", label: "追加 5 轮并继续目标", group: "目标", keywords: ["goal", "resume", "extend", "mubiao"] }]
+            : []),
+          ...(goal && goal.status !== "active"
+            ? [{ id: "goal:restart", label: "重新开始当前目标", group: "目标", keywords: ["goal", "restart", "chongxin", "mubiao"] }]
+            : []),
+          ...(goal && goal.status !== "completed"
+            ? [{ id: "goal:complete", label: "标记当前目标已完成", group: "目标", keywords: ["goal", "complete", "done", "wancheng", "mubiao"] }]
+            : []),
+          ...(goal
+            ? [{ id: "goal:clear", label: "清除当前目标", group: "目标", keywords: ["goal", "clear", "delete", "qingchu", "mubiao"] }]
+            : []),
+        ]
+      : [];
     const commandItems = [
+      ...goalItems,
       ...(inSession
         ? [
             { id: "action:find", label: "在当前会话中查找", group: "操作", keywords: ["find", "search", "chazhao", "sousuo"], shortcut: "mod+f" },
@@ -181,6 +224,20 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
     close();
     if (id === "action:find") {
       if (wb.view() === "session" && wb.selectedSessionId()) wb.chatSearchOpen.set(true);
+    } else if (id === "goal:open") {
+      wb.openGoalDialog();
+    } else if (id === "goal:pause") {
+      void wb.pauseGoal();
+    } else if (id === "goal:resume") {
+      void wb.resumeGoal();
+    } else if (id === "goal:resume5") {
+      void wb.resumeGoal(5);
+    } else if (id === "goal:restart") {
+      void wb.restartGoal();
+    } else if (id === "goal:complete") {
+      void wb.completeGoal();
+    } else if (id === "goal:clear") {
+      void wb.clearGoal();
     } else if (id === "tab:pin") {
       const cur = wb.selectedSessionId();
       if (wb.view() === "session" && cur) wb.togglePinSessionTab(cur);

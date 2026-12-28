@@ -41,6 +41,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
+import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
@@ -208,6 +209,7 @@ function SessionRow(props: {
   const indicator = () => wb.sessionIndicator(session.id);
   const dotColor = () => indicatorColor(p, indicator());
   const live = () => indicator() === "running";
+  const goal = () => wb.goalForSession(session.id);
   const hasLiveAgent = () => wb.hasLiveAgent(session.id);
   const hasFilePath = () => !!(session.filePath || session.archivePath);
   const canCopy = () =>
@@ -318,6 +320,9 @@ function SessionRow(props: {
                 子代理
               </Text>
             </View>
+          </If>
+          <If when={goal() !== null}>
+            {() => <GoalSessionBadge goal={goal()!} p={p} compact />}
           </If>
           <If when={dotColor() !== null}>
             <Dot color={dotColor()!} size={6} pulse={live()} />

@@ -19,6 +19,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Project, Session } from "./api";
+import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
 import { EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import { draftTabProject } from "./sessionTabs";
@@ -186,6 +187,7 @@ function SessionTabPill(props: {
           ? p.danger
           : null;
   const streaming = () => statusIndicator() === "running";
+  const goal = () => wb.goalForSession(sessionId);
   const owner = () => {
     const pid = session()?.projectId;
     return pid ? wb.projects().find((item) => item.id === pid) ?? null : null;
@@ -313,6 +315,9 @@ function SessionTabPill(props: {
       >
         <If when={dotColor() !== null}>
           {() => <Dot color={dotColor()!} size={6} pulse={streaming()} />}
+        </If>
+        <If when={goal() !== null}>
+          {() => <GoalSessionBadge goal={goal()!} p={p} compact />}
         </If>
         <If when={pinned()}>
           {() => <Icon icon={Pin} size={10.5} style={{ color: p.warning, flexShrink: 0 }} />}

@@ -100,6 +100,9 @@ pub struct WorkspaceFile {
     /// 侧边栏上次展开的项目 id 列表。
     #[serde(default)]
     pub expanded_project_ids: Vec<String>,
+    /// 会话级目标模式状态（仅 NSH 本地工作区持久化，不触碰 pi 会话 JSONL）。
+    #[serde(default)]
+    pub session_goals: HashMap<String, serde_json::Value>,
 }
 
 fn default_version() -> u32 {
@@ -122,6 +125,7 @@ impl Default for WorkspaceFile {
             project_pins: HashMap::new(),
             last_selected_project_id: None,
             expanded_project_ids: Vec::new(),
+            session_goals: HashMap::new(),
         }
     }
 }
@@ -417,6 +421,7 @@ pub fn delete_session(state_dir: &Path, session_id: &str) -> Result<(), String> 
     workspace.pinned_sessions.retain(|id| id != &session_id);
     workspace.archived_sessions.retain(|id| id != &session_id);
     workspace.session_titles.remove(&session_id);
+    workspace.session_goals.remove(&session_id);
     save(state_dir, &workspace)
 }
 
@@ -497,4 +502,95 @@ pub fn set_sidebar_state(
         save(state_dir, &workspace)?;
     }
     Ok(())
+}
+
+const MAX_GOAL_PAYLOAD_BYTES: usize = 32 * 1024;
+
+/// 读取全部已持久化的会话目标状态。
+pub fn list_session_goals(state_dir: &Path) -> HashMap<String, serde_json::Value> {
+    load(state_dir).session_goals
+}
+
+/// 写入或更新某条会话的目标状态（仅保存在 NSH 工作区，不改写 pi 会话 JSONL）。
+pub fn set_session_goal(
+    state_dir: &Path,
+    session_id: &str,
+    goal: serde_json::Value,
+) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let session_id = validate_session_id(session_id)?;
+    let goal_text = goal
+        .get("goal")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    if goal_text.is_empty() {
+        return Err("目标内容不能为空".to_owned());
+    }
+    let serialized = serde_json::to_vec(&goal).map_err(|e| format!("序列化目标状态失败: {e}"))?;
+    if serialized.len() > MAX_GOAL_PAYLOAD_BYTES {
+        return Err("目标状态数据过大，无法保存".to_owned());
+    }
+    let mut workspace = load(state_dir);
+    if workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+        return Err("该会话已被删除".to_owned());
+    }
+    workspace.session_goals.insert(session_id, goal);
+    save(state_dir, &workspace)
+}
+
+/// 清除某条会话的目标状态。
+pub fn delete_session_goal(state_dir: &Path, session_id: &str) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let session_id = validate_session_id(session_id)?;
+    let mut workspace = load(state_dir);
+    if workspace.session_goals.remove(&session_id).is_some() {
+        save(state_dir, &workspace)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod goal_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn temp_state_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("pideck-ws-goal-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp state dir");
+        dir
+    }
+
+    #[test]
+    fn session_goal_crud_and_delete_session_cleanup() {
+        let dir = temp_state_dir("crud");
+
+        // 空目标应被拒绝
+        assert!(set_session_goal(&dir, "s-1", json!({ "goal": "   " })).is_err());
+
+        // 写入并读回
+        let payload = json!({
+            "id": "g-1",
+            "goal": "补齐目标模式持久化测试",
+            "status": "active",
+            "turns": 1,
+            "maxTurns": 12
+        });
+        set_session_goal(&dir, "s-1", payload.clone()).expect("save goal");
+        let goals = list_session_goals(&dir);
+        assert_eq!(goals.get("s-1"), Some(&payload));
+
+        // 清除单个目标
+        delete_session_goal(&dir, "s-1").expect("delete goal");
+        assert!(list_session_goals(&dir).is_empty());
+
+        // 删除会话时自动清理关联目标，且拒绝给已删除会话写入目标
+        set_session_goal(&dir, "s-2", payload.clone()).expect("save s-2 goal");
+        delete_session(&dir, "s-2").expect("delete session");
+        assert!(list_session_goals(&dir).get("s-2").is_none());
+        assert!(set_session_goal(&dir, "s-2", payload).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -12,6 +12,7 @@ import {
 } from "nsh-icon-lucide";
 import { ChatView } from "./ChatView";
 import { EditorPickerModal } from "./EditorPickerModal";
+import { GoalDialog } from "./GoalPanel";
 import { ImageLightbox } from "./ImageLightbox";
 import { SettingsModal } from "./SettingsModal";
 import {
@@ -110,6 +111,13 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
   keymap.bind(
     {
       "mod+k": () => wb.paletteOpen.set(!wb.paletteOpen()),
+      "mod+shift+g": () => {
+        if (wb.selectedProjectId() || wb.selectedSessionId()) {
+          wb.paletteOpen.set(false);
+          wb.picker.set(null);
+          wb.openGoalDialog();
+        }
+      },
       "mod+f": () => {
         if (wb.view() === "session" && wb.selectedSessionId()) {
           wb.chatSearchOpen.set(!wb.chatSearchOpen());
@@ -354,6 +362,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
       </If>
       <If when={wb.editors.pickerRequest() !== null}>
         {() => <EditorPickerModal wb={wb} p={p} />}
+      </If>
+      <If when={wb.goalDialog() !== null}>
+        {() => <GoalDialog wb={wb} p={p} />}
       </If>
       <ImageLightbox wb={wb} p={p} />
     </View>

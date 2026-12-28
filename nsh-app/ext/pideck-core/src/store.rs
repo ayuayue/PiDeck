@@ -1326,6 +1326,21 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             workspace::delete_session(state_dir, session_id)?;
             Ok(json!({ "ok": true }).to_string())
         }
+        "sessions.goals" => {
+            let goals = workspace::list_session_goals(state_dir);
+            Ok(json!({ "goals": goals }).to_string())
+        }
+        "sessions.goalSet" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let goal = payload.get("goal").cloned().unwrap_or(Value::Null);
+            workspace::set_session_goal(state_dir, session_id, goal)?;
+            Ok(json!({ "ok": true }).to_string())
+        }
+        "sessions.goalDelete" => {
+            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            workspace::delete_session_goal(state_dir, session_id)?;
+            Ok(json!({ "ok": true }).to_string())
+        }
         "sessions.copy" => {
             let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
             Ok(copy_session(root, state_dir, session_id)?.to_string())
@@ -2363,6 +2378,65 @@ mod tests {
         let state = state_for(&root);
         let err = dispatch_in(&root, &state, "nope", "{}").unwrap_err();
         assert!(err.contains("未知 route"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn persists_and_clears_session_goals() {
+        let root = fixture();
+        let state = state_for(&root);
+        let call = |route: &str, body: Value| -> Value {
+            let raw = dispatch_in(&root, &state, route, &body.to_string()).expect(route);
+            serde_json::from_str(&raw).unwrap()
+        };
+
+        let empty = call("sessions.goals", json!({}));
+        assert_eq!(empty["goals"].as_object().unwrap().len(), 0);
+
+        call(
+            "sessions.goalSet",
+            json!({
+                "sessionId": "s-goal",
+                "goal": {
+                    "id": "goal-1",
+                    "goal": "把所有测试修绿",
+                    "status": "active",
+                    "turns": 2,
+                    "maxTurns": 12
+                }
+            }),
+        );
+        let loaded = call("sessions.goals", json!({}));
+        assert_eq!(loaded["goals"]["s-goal"]["goal"], json!("把所有测试修绿"));
+        assert_eq!(loaded["goals"]["s-goal"]["turns"], json!(2));
+
+        // 空目标文本应被拒绝
+        let err = dispatch_in(
+            &root,
+            &state,
+            "sessions.goalSet",
+            &json!({ "sessionId": "s-goal", "goal": { "goal": "   " } }).to_string(),
+        )
+        .unwrap_err();
+        assert!(err.contains("不能为空"));
+
+        // 删除目标
+        call("sessions.goalDelete", json!({ "sessionId": "s-goal" }));
+        let after_delete = call("sessions.goals", json!({}));
+        assert!(after_delete["goals"].get("s-goal").is_none());
+
+        // 删除会话时自动清理关联目标
+        call(
+            "sessions.goalSet",
+            json!({
+                "sessionId": "s-gone",
+                "goal": { "id": "goal-2", "goal": "清理验证", "status": "paused", "turns": 1, "maxTurns": 10 }
+            }),
+        );
+        call("sessions.delete", json!({ "sessionId": "s-gone" }));
+        let after_session_del = call("sessions.goals", json!({}));
+        assert!(after_session_del["goals"].get("s-gone").is_none());
+
         let _ = fs::remove_dir_all(&root);
     }
 

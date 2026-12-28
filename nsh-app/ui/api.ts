@@ -1,4 +1,5 @@
 import { Core } from "pideck-core";
+import type { SessionGoal } from "./goalMode";
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
@@ -831,6 +832,9 @@ export interface PideckApi {
   openInEditor?(input: OpenInEditorInput): Promise<{ ok: boolean; editorId: string; editorName: string; path: string }>;
   openImageData?(input: { dataUrl: string; name?: string }): Promise<{ ok: boolean; path: string }>;
   readLocalImage?(input: { projectId?: string; path: string }): Promise<LocalImageData>;
+  sessionGoals?(): Promise<{ goals: Record<string, SessionGoal> }>;
+  setSessionGoal?(sessionId: string, goal: SessionGoal): Promise<{ ok: boolean }>;
+  deleteSessionGoal?(sessionId: string): Promise<{ ok: boolean }>;
 }
 
 async function request<T>(route: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -973,4 +977,7 @@ export const coreApi: PideckApi = {
     ),
   openImageData: (input) => request<{ ok: boolean; path: string }>("images.openData", input),
   readLocalImage: (input) => request<LocalImageData>("images.readLocal", input),
+  sessionGoals: () => request<{ goals: Record<string, SessionGoal> }>("sessions.goals"),
+  setSessionGoal: (sessionId, goal) => request<{ ok: boolean }>("sessions.goalSet", { sessionId, goal }),
+  deleteSessionGoal: (sessionId) => request<{ ok: boolean }>("sessions.goalDelete", { sessionId }),
 };
