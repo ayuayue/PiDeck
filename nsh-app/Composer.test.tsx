@@ -144,6 +144,20 @@ test("多行粘贴不触发提交，输入区限高且保留全部字符", async
   expect(app.layout("label:停止生成")!.y < 420).toBe(true);
 });
 
+test("Shift+Enter 连续换行时隐藏旧行的自绘光标，继续输入仍在新行并恢复动画", async () => {
+  const app = await preview();
+  await app.type(input, "第一行");
+  for (let i = 0; i < 2; i++) {
+    await app.keyboard.press("shift+enter");
+    expect(app.viewStyle("id:composer-caret")?.opacity).toBe(0);
+    expect(app.viewStyle("id:composer-caret-trail")?.opacity).toBe(0);
+  }
+  await app.keyboard.press("x");
+  expect(app.shows("text:第一行\n\nx")).toBe(true);
+  expect(app.viewStyle("id:composer-caret")!.opacity > 0).toBe(true);
+  expect(app.texts("id:count")).toContain("0");
+});
+
 test("输入框渲染自定义打字机平滑光标与拖影层", async () => {
   const app = await preview();
   await app.type(input, "Hello 打字机");

@@ -275,6 +275,8 @@ export function Composer(props: {
   let selectionStart = wb.draft().length;
   const dragging = signal(false);
   const caret = signal(wb.draft().length);
+  // Windows 输入框增高时，行首的 onCaretMove 可能仍指向上一行或返回无效坐标。
+  const nativeCaret = computed(() => !hasSelection() && inputText()[caret() - 1] === "\n");
   const dismissed = linkedSignal(() => {
     void wb.draft();
     void caret();
@@ -802,7 +804,7 @@ export function Composer(props: {
               }}
               multiline
               autoFocus
-              caret={false}
+              caret={nativeCaret()}
               readonly={!!props.disabled}
               submitBehavior="submit"
               value={inputText()}
@@ -841,6 +843,10 @@ export function Composer(props: {
                 hasSelection.set(start !== end);
               }}
               onCaretMove={({ bounds }) => {
+                if (nativeCaret()) {
+                  caretPositioned = false;
+                  return;
+                }
                 const { x, y } = bounds.origin;
                 const h = bounds.size.height;
                 if (
@@ -897,7 +903,7 @@ export function Composer(props: {
                 height: 20,
                 borderRadius: 3,
                 backgroundColor: p.brand,
-                opacity: trailAnimOpacity,
+                opacity: nativeCaret() ? 0 : trailAnimOpacity,
                 transform: [
                   { translateX: trailAnimX },
                   { translateY: trailAnimY },
@@ -917,7 +923,7 @@ export function Composer(props: {
                 height: 20,
                 borderRadius: 1,
                 backgroundColor: p.brand,
-                opacity: caretAnimOpacity,
+                opacity: nativeCaret() ? 0 : caretAnimOpacity,
                 transform: [
                   { translateX: caretAnimX },
                   { translateY: caretAnimY },
