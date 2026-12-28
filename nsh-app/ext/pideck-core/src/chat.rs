@@ -407,6 +407,103 @@ pub(crate) struct PiCli {
     pub(crate) label: String,
 }
 
+#[cfg(windows)]
+fn pi_bundle_cli(root: &Path) -> PathBuf {
+    root.join("node_modules")
+        .join("@earendil-works")
+        .join("pi-coding-agent")
+        .join("dist")
+        .join("bundle")
+        .join("cli.js")
+}
+
+#[cfg(windows)]
+fn find_node_program(dir: &Path, path_var: Option<&std::ffi::OsStr>) -> String {
+    let local_node = dir.join("node.exe");
+    if local_node.is_file() {
+        return local_node.to_string_lossy().into_owned();
+    }
+    if let Some(paths) = path_var {
+        for entry in std::env::split_paths(paths) {
+            let candidate = entry.join("node.exe");
+            if candidate.is_file() {
+                return candidate.to_string_lossy().into_owned();
+            }
+        }
+    }
+    "node".to_owned()
+}
+
+/// Windows 上 CreateProcess 不会按 PATHEXT 解析 pi.cmd，直接 node 跑 cli.js 最稳。
+#[cfg(windows)]
+fn pi_cli_from_npm_dir(dir: &Path, path_var: Option<&std::ffi::OsStr>) -> Option<PiCli> {
+    let cli = pi_bundle_cli(dir);
+    if !cli.is_file() || (!dir.join("pi.cmd").is_file() && !dir.join("pi").is_file()) {
+        return None;
+    }
+    let program = find_node_program(dir, path_var);
+    let label = cli.to_string_lossy().into_owned();
+    Some(PiCli {
+        program,
+        prefix: vec![label.clone()],
+        label,
+    })
+}
+
+#[cfg(windows)]
+fn locate_windows_pi(
+    path_var: Option<&std::ffi::OsStr>,
+    local_appdata: Option<&std::ffi::OsStr>,
+    appdata: Option<&std::ffi::OsStr>,
+) -> Option<PiCli> {
+    if let Some(local) = local_appdata {
+        let base = PathBuf::from(local).join("mise").join("installs").join("node");
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
+            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+            .unwrap_or_default();
+        dirs.sort();
+        dirs.reverse();
+        for dir in dirs {
+            let node = dir.join("node.exe");
+            let cli = pi_bundle_cli(&dir);
+            if node.is_file() && cli.is_file() {
+                let label = cli.to_string_lossy().into_owned();
+                return Some(PiCli {
+                    program: node.to_string_lossy().into_owned(),
+                    prefix: vec![label.clone()],
+                    label,
+                });
+            }
+        }
+    }
+
+    if let Some(paths) = path_var {
+        for dir in std::env::split_paths(paths) {
+            let native_exe = dir.join("pi.exe");
+            if native_exe.is_file() {
+                let path = native_exe.to_string_lossy().into_owned();
+                return Some(PiCli {
+                    program: path.clone(),
+                    prefix: Vec::new(),
+                    label: path,
+                });
+            }
+            if let Some(found) = pi_cli_from_npm_dir(&dir, path_var) {
+                return Some(found);
+            }
+        }
+    }
+
+    if let Some(appdata) = appdata {
+        let npm_dir = PathBuf::from(appdata).join("npm");
+        if let Some(found) = pi_cli_from_npm_dir(&npm_dir, path_var) {
+            return Some(found);
+        }
+    }
+
+    None
+}
+
 pub(crate) fn locate_pi() -> Result<PiCli, String> {
     if let (Ok(program), Ok(cli)) = (std::env::var("PIDECK_PI_NODE"), std::env::var("PIDECK_PI_CLI")) {
         if !program.trim().is_empty() && !cli.trim().is_empty() {
@@ -420,51 +517,15 @@ pub(crate) fn locate_pi() -> Result<PiCli, String> {
 
     #[cfg(windows)]
     {
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            let base = PathBuf::from(local).join("mise").join("installs").join("node");
-            let mut dirs: Vec<PathBuf> = std::fs::read_dir(&base)
-                .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
-                .unwrap_or_default();
-            dirs.sort();
-            dirs.reverse();
-            for dir in dirs {
-                let node = dir.join("node.exe");
-                let cli = dir
-                    .join("node_modules")
-                    .join("@earendil-works")
-                    .join("pi-coding-agent")
-                    .join("dist")
-                    .join("bundle")
-                    .join("cli.js");
-                if node.is_file() && cli.is_file() {
-                    return Ok(PiCli {
-                        program: node.to_string_lossy().into_owned(),
-                        prefix: vec![cli.to_string_lossy().into_owned()],
-                        label: cli.to_string_lossy().into_owned(),
-                    });
-                }
-            }
-        }
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            let cli = PathBuf::from(&appdata)
-                .join("npm")
-                .join("node_modules")
-                .join("@earendil-works")
-                .join("pi-coding-agent")
-                .join("dist")
-                .join("bundle")
-                .join("cli.js");
-            if cli.is_file() {
-                return Ok(PiCli {
-                    program: "node".to_owned(),
-                    prefix: vec![cli.to_string_lossy().into_owned()],
-                    label: cli.to_string_lossy().into_owned(),
-                });
-            }
+        let path_var = std::env::var_os("PATH");
+        let local_appdata = std::env::var_os("LOCALAPPDATA");
+        let appdata = std::env::var_os("APPDATA");
+        if let Some(found) = locate_windows_pi(path_var.as_deref(), local_appdata.as_deref(), appdata.as_deref()) {
+            return Ok(found);
         }
     }
 
-    // 非 Windows，或使用用户 PATH 里的 pi。
+    // 非 Windows，或未命中已知布局时的兜底。
     Ok(PiCli {
         program: "pi".to_owned(),
         prefix: Vec::new(),
@@ -2757,6 +2818,58 @@ pub fn close_all() -> Result<Value, String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(windows)]
+    #[test]
+    fn locate_windows_pi_resolves_npm_shim_and_exe() {
+        let tmp = std::env::temp_dir().join(format!("pideck-locate-pi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+
+        let npm_dir = tmp.join("npm-global");
+        let cli = pi_bundle_cli(&npm_dir);
+        fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        fs::write(&cli, b"// cli").unwrap();
+        fs::write(npm_dir.join("pi.cmd"), b"@echo off").unwrap();
+
+        let node_dir = tmp.join("node-bin");
+        fs::create_dir_all(&node_dir).unwrap();
+        let node_exe = node_dir.join("node.exe");
+        fs::write(&node_exe, b"fake").unwrap();
+
+        // 模拟本机场景：pi.cmd 在 npm-global，node.exe 在另一个 PATH 目录。
+        let path_var = std::env::join_paths([&npm_dir, &node_dir]).unwrap();
+        let found = locate_windows_pi(Some(path_var.as_os_str()), None, None).expect("resolve npm global pi");
+        assert_eq!(found.program, node_exe.to_string_lossy().into_owned());
+        assert_eq!(found.prefix, vec![cli.to_string_lossy().into_owned()]);
+
+        let exe_dir = tmp.join("native-bin");
+        fs::create_dir_all(&exe_dir).unwrap();
+        let exe = exe_dir.join("pi.exe");
+        fs::write(&exe, b"fake").unwrap();
+        let exe_path = std::env::join_paths([&exe_dir]).unwrap();
+        let native = locate_windows_pi(Some(exe_path.as_os_str()), None, None).expect("resolve pi.exe");
+        assert_eq!(native.program, exe.to_string_lossy().into_owned());
+        assert!(native.prefix.is_empty());
+
+        let roaming = tmp.join("roaming");
+        let roaming_cli = pi_bundle_cli(&roaming.join("npm"));
+        fs::create_dir_all(roaming_cli.parent().unwrap()).unwrap();
+        fs::write(&roaming_cli, b"// cli").unwrap();
+        fs::write(roaming.join("npm").join("pi.cmd"), b"@echo off").unwrap();
+        let node_only_path = std::env::join_paths([&node_dir]).unwrap();
+        let from_appdata = locate_windows_pi(Some(node_only_path.as_os_str()), None, Some(roaming.as_os_str()))
+            .expect("resolve appdata npm pi");
+        assert_eq!(from_appdata.program, node_exe.to_string_lossy().into_owned());
+        assert_eq!(from_appdata.prefix, vec![roaming_cli.to_string_lossy().into_owned()]);
+
+        let empty_dir = tmp.join("empty");
+        fs::create_dir_all(&empty_dir).unwrap();
+        let empty_path = std::env::join_paths([&empty_dir]).unwrap();
+        let missing_appdata = tmp.join("missing-appdata");
+        assert!(locate_windows_pi(Some(empty_path.as_os_str()), None, Some(missing_appdata.as_os_str())).is_none());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn image_prompt_keeps_only_pi_fields_and_checks_capability() {

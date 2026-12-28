@@ -123,7 +123,7 @@ cd ext\pideck-core; cargo test   # Rust 单元/路由操作测试（39 passed + 
 
 数据目录优先级：`PIDECK_DATA_DIR` 环境变量 > `%APPDATA%\PiDeck` > `%APPDATA%\PiDeck-dev`（旧版 PiDeck 数据只读复用）。
 NSH 工作区与索引缓存：`PIDECK_NSH_STATE_DIR` 环境变量 > `%APPDATA%\PiDeckNSH`（macOS `~/Library/Application Support/PiDeckNSH`；Linux `XDG_CONFIG_HOME/pideck-nsh` 或 `~/.config/pideck-nsh`）。
-pi 可执行文件定位：`PIDECK_PI_NODE` + `PIDECK_PI_CLI` 环境变量，或 mise 安装的 node + `@earendil-works/pi-coding-agent/dist/bundle/cli.js`。
+pi 可执行文件定位：`PIDECK_PI_NODE` + `PIDECK_PI_CLI` 环境变量优先；Windows 下依次查 mise 安装的 node + `cli.js`、PATH 各目录中的 `pi.exe` 或 npm 全局 `pi.cmd` + `cli.js`（还原为 node 直启 `cli.js`，不经过 `pi.cmd` / cmd.exe）、`%APPDATA%\npm` 下的同套布局，都没有才回退裸 `pi`。
 
 ## 打包与发布
 
