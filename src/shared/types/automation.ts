@@ -18,16 +18,13 @@ export type AutomationRunStatus = "queued" | "starting" | "running" | "succeeded
 
 export type AutomationBudget = {
 	/**
-	 * 单回合硬墙钟上限（ms）。null / 缺省 = 不限（编辑器留空就是不限）；
-	 * 外部调用方不给 budget 时由主进程输入层兜底 DEFAULT_AUTOMATION_BUDGET（保守默认）。
+	 * 单回合硬墙钟上限（ms）。null / 缺省 / 0 = 不限；创建任务不传 budget 时默认全部不限。
 	 */
 	timeoutMs?: number | null;
-	/** 累计输入 + 输出 token 上限（runtime 实报）；null / 缺省 = 不限。 */
+	/** 累计输入 + 输出 token 上限（runtime 实报）；null / 缺省 / 0 = 不限。 */
 	maxTokens?: number | null;
-	/** 累计供应商花费上限（runtime 实报）；null / 缺省 = 不限。 */
+	/** 累计供应商花费上限（runtime 实报）；null / 缺省 / 0 = 不限。 */
 	maxCostUsd?: number | null;
-	/** 单次运行允许的工具执行起始边数；null / 缺省 = 不限。 */
-	maxSteps?: number | null;
 };
 
 /**
@@ -39,7 +36,6 @@ export type NormalizedAutomationBudget = {
 	timeoutMs?: number;
 	maxTokens?: number;
 	maxCostUsd?: number;
-	maxSteps?: number;
 };
 
 export type AutomationTask = {
@@ -116,7 +112,7 @@ export type AutomationRun = {
 	readAt?: number;
 	error?: string;
 	skippedReason?: "task-already-running" | "task-disabled";
-	budgetReason?: "tokens" | "cost" | "steps";
+	budgetReason?: "tokens" | "cost";
 	events: AutomationRunEvent[];
 };
 

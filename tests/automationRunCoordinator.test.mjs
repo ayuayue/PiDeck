@@ -680,34 +680,33 @@ test("DSH run succeeds via agents:state running then idle without isTurnActive",
 	}
 });
 
-test("AutomationRunCoordinator 预算全留空（不限）不误杀：run 正常走到 succeeded", async () => {
+test("AutomationRunCoordinator 默认不限制预算：未显式给上限的任务不挂超时、不因 token/步数误杀", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-coord-unlimited-"));
 	const storePath = join(dir, "automation.json");
 	try {
 		const store = new AutomationStore(storePath);
 		await store.load(1_000);
 
-		// 编辑器留空形态：四字段显式 null → store 归一化为「不限」（无 timeoutMs 键）
-		const { deps, coordinator, run, sessionId } = await createStartedCoordinator(store, {
-			budget: { timeoutMs: null, maxTokens: null, maxCostUsd: null, maxSteps: null },
-		});
-		assert.equal(store.listTasks()[0].budget.timeoutMs, undefined);
+		// 不传 budget（创建默认 / 工具创建默认）→ 全部不限
+		const { deps, coordinator, run, sessionId } = await createStartedCoordinator(store, { budget: undefined });
+		assert.deepEqual(store.listTasks()[0].budget, {});
 
 		// 回归守卫：若 timeout watch 被错误地以 setTimeout(fn, undefined) 挂上（0ms 立即触发），
-		// run 会在 dispatch 后瞬间被判 timed-out；正常路径应不受影响走到 succeeded。
+		// run 会在 dispatch 后瞬间被判 timed-out；默认不限必须不挂 watch。
 		coordinator.observeRuntimeEvent(
 			runtimeStateEvent(sessionId, {
-				inputTokens: 10,
-				outputTokens: 5,
-				cost: 0.001,
+				inputTokens: 10_000_000,
+				outputTokens: 10_000_000,
+				cost: 999,
 				isTurnActive: true,
 				isExecutingTool: false,
 			}),
 		);
 		await new Promise((r) => setTimeout(r, 30));
 		assert.notEqual(store.getRun(run.id).status, "timed-out");
+		assert.notEqual(store.getRun(run.id).status, "budget-exhausted");
 
-		deps.setRuntimeState({ inputTokens: 10, outputTokens: 5, cost: 0.001 });
+		deps.setRuntimeState({ inputTokens: 10_000_000, outputTokens: 10_000_000, cost: 999 });
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
 		await new Promise((r) => setTimeout(r, 20));
 		assert.equal(store.getRun(run.id).status, "succeeded");

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.23",
-  "bundleSha256": "38bf9afffdc442ed9b07d5fdeb782065e6a571a77f7d24e79d8432a8e2770e3c",
+  "bundleSha256": "eed953c54f0e1b583ff6116f393a6dc83aeb41e0adea79bd0f4a4d6e71020728",
   "fileCount": 19,
   "files": [
     {
@@ -11,8 +11,8 @@
     },
     {
       "name": "pi-deck-automation.ts",
-      "sha256": "7997a649a7771c454ef9cb5b07b07da354835fdfd4e06f3838fb3d0eb7bfe17b",
-      "bytes": 9978
+      "sha256": "88425cca5510011696d0c17740318abc2eeb4c2a1698d0ddd30207ba92e21e36",
+      "bytes": 11004
     },
     {
       "name": "pi-deck-goal-mode.ts",

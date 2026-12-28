@@ -52,12 +52,11 @@ export function createChatPreview(): Pick<PiDesktopApi, "quickMessages" | "reply
 				schedule: input.schedule,
 				enabled: input.enabled !== false,
 				budget: {
-					// 预览桩模拟主进程 normalizeBudget 的落盘形态：null/缺省键不输出（=不限），
+					// 预览桩模拟主进程 normalizeBudget 的落盘形态：null/0/缺省键不输出（=不限），
 					// 既不在预览里伪造默认值，也保持与 AutomationTask.budget（无 null）同型。
-					...(input.budget?.timeoutMs == null ? {} : { timeoutMs: input.budget.timeoutMs }),
-					...(input.budget?.maxTokens == null ? {} : { maxTokens: input.budget.maxTokens }),
-					...(input.budget?.maxCostUsd == null ? {} : { maxCostUsd: input.budget.maxCostUsd }),
-					...(input.budget?.maxSteps == null ? {} : { maxSteps: input.budget.maxSteps }),
+					...(input.budget?.timeoutMs == null || input.budget.timeoutMs <= 0 ? {} : { timeoutMs: input.budget.timeoutMs }),
+					...(input.budget?.maxTokens == null || input.budget.maxTokens <= 0 ? {} : { maxTokens: input.budget.maxTokens }),
+					...(input.budget?.maxCostUsd == null || input.budget.maxCostUsd <= 0 ? {} : { maxCostUsd: input.budget.maxCostUsd }),
 				},
 				createdAt: Date.now(),
 				updatedAt: Date.now(),
@@ -69,7 +68,7 @@ export function createChatPreview(): Pick<PiDesktopApi, "quickMessages" | "reply
 				prompt: patch.prompt ?? "",
 				schedule: patch.schedule ?? { type: "manual" },
 				enabled: patch.enabled !== false,
-				budget: { timeoutMs: 30 * 60_000 },
+				budget: {},
 				createdAt: Date.now(),
 				updatedAt: Date.now(),
 			}),

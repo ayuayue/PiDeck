@@ -25,6 +25,7 @@ function loadAutomationExtension(env) {
 				Type: {
 					Object: (properties) => ({ type: "object", properties }),
 					String: (options) => ({ type: "string", ...options }),
+					Number: (options) => ({ type: "number", ...options }),
 					Boolean: (options) => ({ type: "boolean", ...options }),
 					Optional: (schema) => ({ ...schema, optional: true }),
 				},
@@ -119,6 +120,9 @@ test("端到端：pi 会话里的 AI 通过回环端点真实创建、列出、�
 	assert.equal(ticks.length, 1);
 	assert.equal(enqueued.length, 1);
 
+	// 工具创建默认不限制任何预算上限
+	assert.deepEqual(store.getTask(createdPayload.task.id).budget, {});
+
 	const taskId = createdPayload.task.id;
 
 	// 2. AI 列出当前项目任务，能看到刚才创建的任务和最近运行
@@ -206,6 +210,15 @@ test("AutomationDraftService 纯函数稳健解析 AI JSON、白名单校验项�
 	assert.equal(draft.quietWhenClean, true);
 	assert.equal(draft.nextRuns.length, 3);
 	assert.equal(parseAutomationAgentRequest({ op: "unknown" }), null);
+	assert.deepEqual(JSON.parse(JSON.stringify(parseAutomationAgentRequest({ op: "create", name: "n", prompt: "p", schedule_type: "manual", timeout_minutes: 15, max_tokens: 0 }))), {
+		op: "create",
+		name: "n",
+		prompt: "p",
+		schedule_type: "manual",
+		timeout_minutes: 15,
+		max_tokens: null,
+	});
+	assert.equal(parseAutomationAgentRequest({ op: "create", name: "n", prompt: "p", schedule_type: "manual", max_tokens: -1 }), null);
 });
 
 test("automationRunSummary 区分无发现（clean）与有发现（finding），并支持收件箱已读/未读持久化", async (t) => {
@@ -271,7 +284,7 @@ test("对抗性安全回归：扩展读取后立即擦除 process.env 令牌防�
 	const sandbox = createTsSandbox({
 		stubs: {
 			"@earendil-works/pi-ai": { StringEnum: (values, options) => ({ type: "string", enum: values, ...options }) },
-			typebox: { Type: { Object: (p) => p, String: (o) => o, Boolean: (o) => o, Optional: (s) => s } },
+			typebox: { Type: { Object: (p) => p, String: (o) => o, Number: (o) => o, Boolean: (o) => o, Optional: (s) => s } },
 		},
 		globals: { process: { env }, AbortController, setTimeout, clearTimeout, fetch },
 	});

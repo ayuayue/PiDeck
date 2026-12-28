@@ -22,7 +22,6 @@ type ActiveRunTracker = {
 	timeoutMs?: number;
 	maxTokens?: number;
 	maxCostUsd?: number;
-	maxSteps?: number;
 	sessionId?: string;
 	target?: SessionRuntimeTarget;
 	timeoutHandle?: NodeJS.Timeout;
@@ -284,7 +283,6 @@ export class AutomationRunCoordinator {
 			timeoutMs: initialTask.budget.timeoutMs,
 			maxTokens: initialTask.budget.maxTokens,
 			maxCostUsd: initialTask.budget.maxCostUsd,
-			maxSteps: initialTask.budget.maxSteps,
 			stepCount: 0,
 			persistedStepCount: 0,
 			wasExecutingTool: false,
@@ -324,7 +322,6 @@ export class AutomationRunCoordinator {
 		tracker.timeoutMs = task.budget.timeoutMs;
 		tracker.maxTokens = task.budget.maxTokens;
 		tracker.maxCostUsd = task.budget.maxCostUsd;
-		tracker.maxSteps = task.budget.maxSteps;
 
 		const project = this.projectStore.get(task.projectId);
 		if (!project) {
@@ -437,7 +434,7 @@ export class AutomationRunCoordinator {
 	 *             收到 running 快照同样说明回合已开始。DSH 纯对话回合没有工具边沿、
 	 *             runtime-state 也没有 isTurnActive，只能靠 running 快照确认「回合开始过」
 	 *             ——否则 dispatch 后残留的 idle 快照会把 run 误判成完成。
-	 * runtime-state 只用于 turnStarted 记账、工具步数、预算校验与指标采集。
+	 * runtime-state 只用于 turnStarted 记账、工具步数指标与预算校验。
 	 */
 	private handleTrackerEvent(runId: string, tracker: ActiveRunTracker, event: SessionRuntimeEvent): void {
 		if (tracker.completed || tracker.settling) return;
@@ -511,10 +508,6 @@ export class AutomationRunCoordinator {
 			this.detach("handleBudgetExhausted:cost", this.interruptRun(runId, "budget-exhausted", `Exceeded cost budget ($${costUsd} >= $${tracker.maxCostUsd})`, "cost"));
 			return;
 		}
-		if (tracker.maxSteps && tracker.stepCount >= tracker.maxSteps) {
-			this.detach("handleBudgetExhausted:steps", this.interruptRun(runId, "budget-exhausted", `Exceeded tool step budget (${tracker.stepCount} >= ${tracker.maxSteps})`, "steps"));
-			return;
-		}
 
 		// 节流落库：只写补丁实际携带的字段 + 步数变化，避免空补丁每秒制造无效 revision 刷屏渲染层。
 		const stepChanged = tracker.stepCount !== tracker.persistedStepCount;
@@ -581,7 +574,7 @@ export class AutomationRunCoordinator {
 		error?: string,
 		extra?: {
 			at?: number;
-			budgetReason?: "tokens" | "cost" | "steps";
+			budgetReason?: "tokens" | "cost";
 			skippedReason?: "task-already-running" | "task-disabled";
 			inputTokens?: number;
 			outputTokens?: number;

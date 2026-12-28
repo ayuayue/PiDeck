@@ -37,7 +37,7 @@ test("a transient automation read error preserves the original snapshot", async 
 	const dir = await mkdtemp(join(tmpdir(), "pideck-automation-read-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const path = join(dir, "automation.json");
-	const original = JSON.stringify({ version: 1, revision: 5, tasks: [], runs: [] });
+	const original = JSON.stringify({ version: 2, revision: 5, tasks: [], runs: [] });
 	await writeFile(path, original);
 	const failure = Object.assign(new Error("read failed"), { code: "EIO" });
 	const read = t.mock.fn(async () => {
@@ -56,7 +56,7 @@ test("a failed automation snapshot replacement leaves the previous file intact",
 	const dir = await mkdtemp(join(tmpdir(), "pideck-automation-write-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const path = join(dir, "automation.json");
-	const original = JSON.stringify({ version: 1, revision: 2, tasks: [], runs: [] });
+	const original = JSON.stringify({ version: 2, revision: 2, tasks: [], runs: [] });
 	await writeFile(path, original);
 	const failure = Object.assign(new Error("replace failed"), { code: "EIO" });
 	const rename = t.mock.fn(async () => {
@@ -273,51 +273,14 @@ test("AutomationStore deleteRuns skips in-progress runs and clearTerminalRuns ke
 	}
 });
 
-test("AutomationStore budget：编辑器留空(null)=不限，重启不伪造默认；外部不带预算仍给默认保护", async () => {
+test("AutomationStore budget：默认与留空(0/null)都不限，旧默认上限迁移为不限，显式数字仍钳制", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-automation-budget-"));
 	const storePath = join(dir, "automation.json");
 	try {
 		const store = new AutomationStore(storePath);
 		await store.load(1_000);
 
-		// 编辑器留空会显式传 null（IPC 丢 undefined 键，null 才能表达「不限」）
-		const unlimited = await store.createTask(
-			{
-				name: "Unlimited Budget",
-				projectId: "project-1",
-				prompt: "noop",
-				schedule: { type: "cron", expression: "0 2 * * *" },
-				budget: { timeoutMs: null, maxTokens: null, maxCostUsd: null, maxSteps: null },
-			},
-			1_000,
-		);
-		assert.equal(unlimited.budget.timeoutMs, undefined);
-		assert.equal(unlimited.budget.maxTokens, undefined);
-		assert.equal(unlimited.budget.maxCostUsd, undefined);
-		assert.equal(unlimited.budget.maxSteps, undefined);
-
-		// 只改一个字段为 null 不影响其他已设字段（按键合并语义）
-		const resetTokens = await store.updateTask(
-			unlimited.id,
-			{
-				budget: { maxTokens: null },
-			},
-			1_100,
-		);
-		assert.equal(resetTokens.budget.maxTokens, undefined);
-
-		// 重启后「不限」必须保持：读盘缺键不能再被 DEFAULT 兜底伪造回 30min/200K。
-		// 这是本测试守卫的核心回归——旧实现读盘走输入层 normalizeBudget，会把缺失
-		// 键填成默认值，用户保存的「留空不限」隔一次重启就悄悄变回默认。
-		const persisted = await readFile(storePath, "utf8");
-		assert.ok(!persisted.includes('"timeoutMs"'), "不限任务的预算不应落盘 timeoutMs 键");
-		const reloaded = new AutomationStore(storePath);
-		await reloaded.load(2_000);
-		const afterReload = reloaded.listTasks().find((task) => task.name === "Unlimited Budget");
-		assert.equal(afterReload.budget.timeoutMs, undefined);
-		assert.equal(afterReload.budget.maxTokens, undefined);
-
-		// 外部调用方不传 budget：仍落默认保护（30min 等），不能因缺省语义变成裸奔
+		// 不传 budget（含对话工具创建）：默认不限制任何上限
 		const defaulted = await store.createTask(
 			{
 				name: "Default Budget",
@@ -327,21 +290,118 @@ test("AutomationStore budget：编辑器留空(null)=不限，重启不伪造默
 			},
 			1_200,
 		);
-		assert.equal(defaulted.budget.timeoutMs, 30 * 60_000);
+		assert.deepEqual(defaulted.budget, {});
 
-		// 数值仍钳制到合法区间（最小 10s / 最大 7 天）
+		// 编辑器留空会显式传 null（IPC 丢 undefined 键，null 才能表达「不限」）
+		const unlimited = await store.createTask(
+			{
+				name: "Unlimited Budget",
+				projectId: "project-1",
+				prompt: "noop",
+				schedule: { type: "cron", expression: "0 2 * * *" },
+				budget: { timeoutMs: null, maxTokens: null, maxCostUsd: null },
+			},
+			1_000,
+		);
+		assert.equal(unlimited.budget.timeoutMs, undefined);
+		assert.equal(unlimited.budget.maxTokens, undefined);
+		assert.equal(unlimited.budget.maxCostUsd, undefined);
+
+		// 显式 0 也表达「不限」
+		const zeroBudget = await store.createTask(
+			{
+				name: "Zero Budget",
+				projectId: "project-1",
+				prompt: "noop",
+				schedule: { type: "cron", expression: "0 2 * * *" },
+				budget: { timeoutMs: 0, maxTokens: 0, maxCostUsd: 0 },
+			},
+			1_250,
+		);
+		assert.deepEqual(zeroBudget.budget, {});
+
+		// 只改一个字段为 null 不影响其他已设字段（按键合并语义）
+		const limited = await store.createTask(
+			{
+				name: "Limited Budget",
+				projectId: "project-1",
+				prompt: "noop",
+				schedule: { type: "cron", expression: "0 2 * * *" },
+				budget: { timeoutMs: 120_000, maxTokens: 50_000 },
+			},
+			1_300,
+		);
+		assert.equal(limited.budget.timeoutMs, 120_000);
+		const resetTokens = await store.updateTask(limited.id, { budget: { maxTokens: null } }, 1_400);
+		assert.equal(resetTokens.budget.maxTokens, undefined);
+		assert.equal(resetTokens.budget.timeoutMs, 120_000);
+
+		// 重启后「不限」必须保持，不落盘任何预算键
+		const persisted = await readFile(storePath, "utf8");
+		assert.ok(!persisted.includes('"timeoutMs": 1800000'), "不限任务的预算不应落盘默认超时");
+		const reloaded = new AutomationStore(storePath);
+		await reloaded.load(2_000);
+		const afterReload = reloaded.listTasks().find((task) => task.name === "Unlimited Budget");
+		assert.deepEqual(afterReload.budget, {});
+		assert.deepEqual(reloaded.listTasks().find((task) => task.name === "Default Budget").budget, {});
+
+		// 数值仍钳制到合法区间（最小 10s / 最大 7 天；Token / 花费同样钳制）
 		const clamped = await store.createTask(
 			{
 				name: "Clamped Budget",
 				projectId: "project-1",
 				prompt: "noop",
 				schedule: { type: "cron", expression: "0 2 * * *" },
-				budget: { timeoutMs: 5_000, maxSteps: 10_000_000 },
+				budget: { timeoutMs: 5_000, maxTokens: 10_000_000_000, maxCostUsd: 10_000_000 },
 			},
-			1_300,
+			1_500,
 		);
 		assert.equal(clamped.budget.timeoutMs, 10_000);
-		assert.equal(clamped.budget.maxSteps, 100_000);
+		assert.equal(clamped.budget.maxTokens, 100_000_000);
+		assert.equal(clamped.budget.maxCostUsd, 1_000_000);
+
+		// 旧版自动写入的四项默认上限：读盘时迁移为不限并回写
+		const legacyPath = join(dir, "legacy-automation.json");
+		await writeFile(
+			legacyPath,
+			JSON.stringify({
+				version: 1,
+				revision: 1,
+				settings: { maxConcurrentRuns: 1, historyLimit: 200 },
+				tasks: [
+					{
+						id: "legacy-1",
+						name: "Legacy Defaults",
+						projectId: "project-1",
+						prompt: "noop",
+						schedule: { type: "manual" },
+						enabled: true,
+						budget: { timeoutMs: 30 * 60_000, maxTokens: 200_000, maxCostUsd: 2, maxSteps: 200 },
+						createdAt: 1,
+						updatedAt: 1,
+					},
+					{
+						id: "legacy-2",
+						name: "Legacy Custom",
+						projectId: "project-1",
+						prompt: "noop",
+						schedule: { type: "manual" },
+						enabled: true,
+						budget: { timeoutMs: 30 * 60_000, maxTokens: 200_000, maxCostUsd: 5, maxSteps: 200 },
+						createdAt: 1,
+						updatedAt: 1,
+					},
+				],
+				runs: [],
+			}),
+		);
+		const legacyStore = new AutomationStore(legacyPath);
+		await legacyStore.load(3_000);
+		assert.deepEqual(legacyStore.getTask("legacy-1").budget, {}, "旧默认上限迁移为不限");
+		assert.equal(legacyStore.getTask("legacy-2").budget.maxCostUsd, 5, "用户改过的预算保留");
+		assert.equal(legacyStore.getTask("legacy-2").budget.timeoutMs, 30 * 60_000);
+		const migrated = JSON.parse(await readFile(legacyPath, "utf8"));
+		assert.deepEqual(migrated.tasks.find((task) => task.id === "legacy-1").budget, {});
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

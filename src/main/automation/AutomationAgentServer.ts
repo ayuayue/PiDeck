@@ -8,8 +8,14 @@ import { getAppLogger } from "../logging/sharedLogger";
  * 调用方身份与项目归属完全由 token → agentId 在服务端解析，不信请求体声称的身份。
  */
 
+export type AutomationAgentBudgetInput = {
+	timeout_minutes?: number | null;
+	max_tokens?: number | null;
+	max_cost_usd?: number | null;
+};
+
 export type AutomationAgentRequest =
-	| {
+	| ({
 			op: "create";
 			name: string;
 			prompt: string;
@@ -20,9 +26,9 @@ export type AutomationAgentRequest =
 			agent_id?: string;
 			quiet_when_clean?: boolean;
 			run_now?: boolean;
-	  }
+	  } & AutomationAgentBudgetInput)
 	| { op: "list" }
-	| {
+	| ({
 			op: "manage";
 			action: "update" | "run_now" | "delete";
 			task_id: string;
@@ -34,7 +40,7 @@ export type AutomationAgentRequest =
 			mode?: "normal" | "plan" | "goal";
 			agent_id?: string;
 			quiet_when_clean?: boolean;
-	  };
+	  } & AutomationAgentBudgetInput);
 
 export type AutomationAgentResponse = { ok: true; data: unknown } | { ok: false; error: string };
 export type AutomationAgentHandler = (agentId: string, request: AutomationAgentRequest) => Promise<AutomationAgentResponse>;
@@ -183,6 +189,8 @@ export function parseAutomationAgentRequest(raw: unknown): AutomationAgentReques
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
 	const r = raw as Record<string, unknown>;
 	if (r.op === "list") return { op: "list" };
+	const budgetFields = parseBudgetFields(r);
+	if (budgetFields === null) return null;
 	if (r.op === "create") {
 		if (typeof r.name !== "string" || !r.name.trim()) return null;
 		if (typeof r.prompt !== "string" || !r.prompt.trim()) return null;
@@ -204,6 +212,7 @@ export function parseAutomationAgentRequest(raw: unknown): AutomationAgentReques
 			...(r.agent_id !== undefined ? { agent_id: r.agent_id } : {}),
 			...(r.quiet_when_clean !== undefined ? { quiet_when_clean: r.quiet_when_clean } : {}),
 			...(r.run_now !== undefined ? { run_now: r.run_now } : {}),
+			...budgetFields,
 		};
 	}
 	if (r.op === "manage") {
@@ -229,9 +238,26 @@ export function parseAutomationAgentRequest(raw: unknown): AutomationAgentReques
 			...(r.mode !== undefined ? { mode: r.mode } : {}),
 			...(r.agent_id !== undefined ? { agent_id: r.agent_id } : {}),
 			...(r.quiet_when_clean !== undefined ? { quiet_when_clean: r.quiet_when_clean } : {}),
+			...budgetFields,
 		};
 	}
 	return null;
+}
+
+/** 工具侧可选预算字段：不传/0/null = 不限；非有限数或负数视为非法请求。 */
+function parseBudgetFields(r: Record<string, unknown>): AutomationAgentBudgetInput | null {
+	const result: AutomationAgentBudgetInput = {};
+	for (const key of ["timeout_minutes", "max_tokens", "max_cost_usd"] as const) {
+		const value = r[key];
+		if (value === undefined) continue;
+		if (value === null || value === 0) {
+			result[key] = null;
+			continue;
+		}
+		if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+		result[key] = value;
+	}
+	return result;
 }
 
 function readBody(req: IncomingMessage): Promise<string> {

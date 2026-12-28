@@ -75,7 +75,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const [thinkingLevel, setThinkingLevel] = useState(task?.thinkingLevel ?? "");
 	const [mode, setMode] = useState<AutomationTaskMode | "">(seed?.mode ?? "");
 	const [enabled, setEnabled] = useState(task?.enabled ?? true);
-	const [advancedOpen, setAdvancedOpen] = useState(Boolean(task && (task.backend === "dsh" || task.model || task.thinkingLevel || (task.mode && task.mode !== "normal") || task.budget?.maxTokens || task.budget?.maxCostUsd || task.budget?.maxSteps)));
+	const [advancedOpen, setAdvancedOpen] = useState(Boolean(task && (task.backend === "dsh" || task.model || task.thinkingLevel || (task.mode && task.mode !== "normal") || task.budget?.timeoutMs || task.budget?.maxTokens || task.budget?.maxCostUsd)));
 	const [modelPickerOpen, setModelPickerOpen] = useState(false);
 	const [rewriting, setRewriting] = useState(false);
 	const [favoriteModels, setFavoriteModels] = useState<string[]>([]);
@@ -87,7 +87,6 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const [timeoutMinutes, setTimeoutMinutes] = useState<string>(initialTimeoutMinutes);
 	const [maxTokens, setMaxTokens] = useState<string>(task?.budget?.maxTokens ? String(task.budget.maxTokens) : "");
 	const [maxCostUsd, setMaxCostUsd] = useState<string>(task?.budget?.maxCostUsd ? String(task.budget.maxCostUsd) : "");
-	const [maxSteps, setMaxSteps] = useState<string>(task?.budget?.maxSteps ? String(task.budget.maxSteps) : "");
 
 	// 切换触发方式或修改表达式后，旧的预览不能参与当前表单的校验。
 	const [preview, setPreview] = useState<{ expression: string; runs: number[]; error: string | null } | null>(null);
@@ -229,10 +228,9 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 			const schedule: AutomationSchedule = manualOnly ? { type: "manual" } : { type: "cron", expression: activeCron };
 			const timeoutMinNum = timeoutMinutes.trim() ? Number(timeoutMinutes) : undefined;
 			const budget = {
-				timeoutMs: timeoutMinNum ? timeoutMinNum * 60000 : null,
-				maxTokens: maxTokens.trim() ? Number(maxTokens) : null,
-				maxCostUsd: maxCostUsd.trim() ? Number(maxCostUsd) : null,
-				maxSteps: maxSteps.trim() ? Number(maxSteps) : null,
+				timeoutMs: timeoutMinNum && timeoutMinNum > 0 ? timeoutMinNum * 60000 : null,
+				maxTokens: maxTokens.trim() && Number(maxTokens) > 0 ? Number(maxTokens) : null,
+				maxCostUsd: maxCostUsd.trim() && Number(maxCostUsd) > 0 ? Number(maxCostUsd) : null,
 			};
 
 			let saved: AutomationTask;
@@ -491,22 +489,18 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 
 						<div className="flex flex-col gap-2">
 							<Label className="text-caption font-medium">{t("automation.budgets")}</Label>
-							<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+							<div className="grid grid-cols-2 gap-3 md:grid-cols-3">
 								<div className="flex flex-col gap-1">
 									<span className="text-micro text-muted-foreground">{t("automation.timeoutMinutes")}</span>
-									<Input type="number" min="1" value={timeoutMinutes} onChange={(e) => setTimeoutMinutes(e.target.value)} placeholder="30" size="sm" className="font-mono" />
+									<Input type="number" min="0" value={timeoutMinutes} onChange={(e) => setTimeoutMinutes(e.target.value)} placeholder={t("automation.unlimited")} size="sm" className="font-mono" />
 								</div>
 								<div className="flex flex-col gap-1">
 									<span className="text-micro text-muted-foreground">{t("automation.maxTokens")}</span>
-									<Input type="number" min="1000" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} placeholder="e.g. 500000" size="sm" className="font-mono" />
+									<Input type="number" min="0" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} placeholder={t("automation.unlimited")} size="sm" className="font-mono" />
 								</div>
 								<div className="flex flex-col gap-1">
 									<span className="text-micro text-muted-foreground">{t("automation.maxCostUsd")}</span>
-									<Input type="number" step="0.01" min="0.01" value={maxCostUsd} onChange={(e) => setMaxCostUsd(e.target.value)} placeholder="e.g. 1.00" size="sm" className="font-mono" />
-								</div>
-								<div className="flex flex-col gap-1">
-									<span className="text-micro text-muted-foreground">{t("automation.maxSteps")}</span>
-									<Input type="number" min="1" value={maxSteps} onChange={(e) => setMaxSteps(e.target.value)} placeholder="e.g. 50" size="sm" className="font-mono" />
+									<Input type="number" step="0.01" min="0" value={maxCostUsd} onChange={(e) => setMaxCostUsd(e.target.value)} placeholder={t("automation.unlimited")} size="sm" className="font-mono" />
 								</div>
 							</div>
 						</div>

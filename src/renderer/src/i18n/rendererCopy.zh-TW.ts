@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: a81e423b9132951376d00e879eb4023e59581a8a6f71fdcea5496525137be1ec（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 3b30e5e366aaf97a4f4340f49e5c8d81cc818cc4286ca9003de769ded0d79631（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -8242,10 +8242,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"automation.metricTokens": "Token",
 	"automation.metricCost": "估算費用",
 	"automation.budgets": "預算與超限保護",
-	"automation.timeoutMinutes": "超時上限（分鐘，留空不限）",
-	"automation.maxTokens": "Token 上限（留空不限）",
-	"automation.maxCostUsd": "花費金額上限 ($ USD，留空不限)",
-	"automation.maxSteps": "工具步數上限（留空不限）",
+	"automation.unlimited": "不限",
+	"automation.timeoutMinutes": "超時上限（分鐘，留空或 0 不限）",
+	"automation.maxTokens": "Token 上限（留空或 0 不限）",
+	"automation.maxCostUsd": "花費金額上限 ($ USD，留空或 0 不限)",
 	"automation.dockTooltip": "定時任務",
 	"automation.lastRun": "最近執行：{time}",
 	"automation.nextRun": "下次執行：{time}",

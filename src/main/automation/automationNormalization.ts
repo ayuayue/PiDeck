@@ -3,14 +3,17 @@ import type { AutomationRun, AutomationRunEvent, AutomationRunEventType, Automat
 import { nextAutomationCronOccurrence, parseAutomationCron } from "./automationCron";
 import type { PersistedAutomationState } from "./writeAutomationFile";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const MAX_RUN_EVENTS = 200;
 
-export const DEFAULT_AUTOMATION_BUDGET: NormalizedAutomationBudget = {
+/** 默认不限制任何运行上限（缺省即不限；只有调用方显式给出数字时才生效）。 */
+export const DEFAULT_AUTOMATION_BUDGET: NormalizedAutomationBudget = {};
+
+/** 旧版本（schema v1）输入层兜底写入的默认上限；v1 → v2 迁移时精确命中这组值才改为不限。 */
+const LEGACY_DEFAULT_BUDGET = {
 	timeoutMs: 30 * 60_000,
 	maxTokens: 200_000,
 	maxCostUsd: 2,
-	maxSteps: 200,
 };
 
 export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = {
@@ -31,8 +34,10 @@ export function createEmptyState(): PersistedAutomationState {
 
 export function normalizePersistedState(value: unknown): { state: PersistedAutomationState; changed: boolean } {
 	if (!isRecord(value)) return { state: createEmptyState(), changed: true };
-	const tasks = Array.isArray(value.tasks) ? value.tasks.map(normalizePersistedTask).filter((task): task is AutomationTask => task !== undefined) : [];
+	const migrateLegacyDefaults = value.version !== SCHEMA_VERSION;
+	const tasks = Array.isArray(value.tasks) ? value.tasks.map((task) => normalizePersistedTask(task, migrateLegacyDefaults)).filter((task): task is AutomationTask => task !== undefined) : [];
 	const runs = Array.isArray(value.runs) ? value.runs.map(normalizePersistedRun).filter((run): run is AutomationRun => run !== undefined) : [];
+	const legacyBudgetMigrated = migrateLegacyDefaults && Array.isArray(value.tasks) && value.tasks.some((task) => isRecord(task) && isRecord(task.budget) && isLegacyDefaultBudget(task.budget));
 	const state: PersistedAutomationState = {
 		schedulerCheckedThrough: finiteOptional(value.schedulerCheckedThrough),
 		version: SCHEMA_VERSION,
@@ -41,11 +46,11 @@ export function normalizePersistedState(value: unknown): { state: PersistedAutom
 		tasks,
 		runs,
 	};
-	const changed = value.version !== SCHEMA_VERSION || tasks.length !== (Array.isArray(value.tasks) ? value.tasks.length : 0) || runs.length !== (Array.isArray(value.runs) ? value.runs.length : 0);
+	const changed = value.version !== SCHEMA_VERSION || legacyBudgetMigrated || tasks.length !== (Array.isArray(value.tasks) ? value.tasks.length : 0) || runs.length !== (Array.isArray(value.runs) ? value.runs.length : 0);
 	return { state, changed };
 }
 
-function normalizePersistedTask(value: unknown): AutomationTask | undefined {
+function normalizePersistedTask(value: unknown, migrateLegacyDefaults: boolean): AutomationTask | undefined {
 	if (!isRecord(value) || typeof value.id !== "string") return undefined;
 	try {
 		const createdAt = finiteNumber(value.createdAt, Date.now(), 0);
@@ -70,9 +75,8 @@ function normalizePersistedTask(value: unknown): AutomationTask | undefined {
 		return {
 			id: value.id,
 			...normalized,
-			// 预算必须走持久化层语义：读盘时缺失/null 键 = 不限（用户保存的「留空不限」），
-			// 不能用输入层的 DEFAULT 兜底把「不限」伪造回默认值。
-			budget: normalizePersistedBudget(value.budget),
+			// 读盘语义：缺失/null 键 = 不限；v1 → v2 迁移时旧版自动写入的四项默认上限改为不限。
+			budget: normalizePersistedBudget(value.budget, migrateLegacyDefaults),
 			createdAt,
 			updatedAt: finiteNumber(value.updatedAt, createdAt, 0),
 			...(typeof value.lastScheduledAt === "number" && Number.isFinite(value.lastScheduledAt) ? { lastScheduledAt: value.lastScheduledAt } : {}),
@@ -114,7 +118,7 @@ function normalizePersistedRun(value: unknown): AutomationRun | undefined {
 		...(finiteOptional(value.readAt) === undefined ? {} : { readAt: finiteOptional(value.readAt) }),
 		...(typeof value.error === "string" ? { error: value.error } : {}),
 		...(value.skippedReason === "task-already-running" || value.skippedReason === "task-disabled" ? { skippedReason: value.skippedReason } : {}),
-		...(value.budgetReason === "tokens" || value.budgetReason === "cost" || value.budgetReason === "steps" ? { budgetReason: value.budgetReason } : {}),
+		...(value.budgetReason === "tokens" || value.budgetReason === "cost" ? { budgetReason: value.budgetReason } : {}),
 		events: Array.isArray(value.events)
 			? value.events
 					.map(normalizeRunEvent)
@@ -185,32 +189,34 @@ function normalizeSchedule(value: unknown): AutomationTask["schedule"] {
 }
 
 /**
- * 预算归一化的两种语义（同一份钳制规则，区别在「键缺失」时的处理）：
- * - 输入层（createTask/updateTask）：null=不限；数字→钳制；键缺失/非法→DEFAULT 兜底，
- *   外部调用方不传 budget 时仍有一组保守默认保护，避免任务无限挂起。
- * - 持久化层（读盘）：null/键缺失=不限，只钳制数字——绝不能给「不限」任务伪造默认值，
- *   否则用户保存的「留空不限」重启一次就变回默认值。
+ * 预算归一化：null / 缺省 / 0 = 不限；只有显式数字才钳制到合法区间。
+ * 创建任务（含工具创建）不传 budget 时即全部不限，不再兜底写入任何默认上限。
  */
 function normalizeBudget(value: unknown, _now: number): NormalizedAutomationBudget {
 	const record = isRecord(value) ? value : {};
-	return normalizeBudgetRecord(record, DEFAULT_AUTOMATION_BUDGET);
+	return normalizeBudgetRecord(record);
 }
 
-export function normalizePersistedBudget(value: unknown): NormalizedAutomationBudget {
+/** 读盘：除了「缺失/null/0 = 不限」，v1 → v2 迁移时把旧版自动写入的四项默认上限改为不限。 */
+export function normalizePersistedBudget(value: unknown, migrateLegacyDefaults = false): NormalizedAutomationBudget {
 	const record = isRecord(value) ? value : {};
-	return normalizeBudgetRecord(record, undefined);
+	if (migrateLegacyDefaults && isLegacyDefaultBudget(record)) return {};
+	return normalizeBudgetRecord(record);
 }
 
-function normalizeBudgetRecord(record: Record<string, unknown>, defaults: NormalizedAutomationBudget | undefined): NormalizedAutomationBudget {
-	const timeoutMs = optionalBoundedNumber(record.timeoutMs, 10_000, 7 * 24 * 60 * 60_000, defaults?.timeoutMs);
-	const maxTokens = optionalBoundedNumber(record.maxTokens, 1, 100_000_000, defaults?.maxTokens);
-	const maxCostUsd = optionalBoundedNumber(record.maxCostUsd, 0.000001, 1_000_000, defaults?.maxCostUsd);
-	const maxSteps = optionalBoundedNumber(record.maxSteps, 1, 100_000, defaults?.maxSteps);
+/** v1 默认组合（含当时仍存在的 maxSteps: 200）才视为历史自动默认值；任一字段被用户改过就保留。 */
+function isLegacyDefaultBudget(record: Record<string, unknown>): boolean {
+	return record.timeoutMs === LEGACY_DEFAULT_BUDGET.timeoutMs && record.maxTokens === LEGACY_DEFAULT_BUDGET.maxTokens && record.maxCostUsd === LEGACY_DEFAULT_BUDGET.maxCostUsd && record.maxSteps === 200;
+}
+
+function normalizeBudgetRecord(record: Record<string, unknown>): NormalizedAutomationBudget {
+	const timeoutMs = optionalBoundedNumber(record.timeoutMs, 10_000, 7 * 24 * 60 * 60_000, undefined);
+	const maxTokens = optionalBoundedNumber(record.maxTokens, 1, 100_000_000, undefined);
+	const maxCostUsd = optionalBoundedNumber(record.maxCostUsd, 0.000001, 1_000_000, undefined);
 	return {
 		...(timeoutMs === undefined ? {} : { timeoutMs }),
 		...(maxTokens === undefined ? {} : { maxTokens: Math.floor(maxTokens) }),
 		...(maxCostUsd === undefined ? {} : { maxCostUsd }),
-		...(maxSteps === undefined ? {} : { maxSteps: Math.floor(maxSteps) }),
 	};
 }
 
@@ -284,9 +290,12 @@ function boundedNumber(value: unknown, fallback: number, min: number, max: numbe
 }
 
 function optionalBoundedNumber(value: unknown, min: number, max: number, fallback: number | undefined): number | undefined {
-	if (value === null) return undefined;
+	if (value === null || value === 0) return undefined;
 	if (value === undefined) return fallback;
-	return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+	// 负数同样表达「不限制」，避免用户误填负值被钳成最小上限。
+	if (value < 0) return undefined;
+	return Math.min(max, Math.max(min, value));
 }
 
 function finiteNumber(value: unknown, fallback: number, min: number): number {

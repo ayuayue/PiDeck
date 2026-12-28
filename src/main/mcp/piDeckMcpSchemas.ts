@@ -48,12 +48,11 @@ export const automationBudget = z
 		timeoutMs: z
 			.number()
 			.int()
-			.min(10_000)
+			.min(0)
 			.max(7 * 24 * 60 * 60_000)
 			.nullable()
 			.optional(),
-		maxTokens: z.number().int().min(1).max(100_000_000).nullable().optional(),
-		maxCostUsd: z.number().min(0.000001).max(1_000_000).nullable().optional(),
-		maxSteps: z.number().int().min(1).max(100_000).nullable().optional(),
+		maxTokens: z.number().int().min(0).max(100_000_000).nullable().optional(),
+		maxCostUsd: z.number().min(0).max(1_000_000).nullable().optional(),
 	})
 	.strict();

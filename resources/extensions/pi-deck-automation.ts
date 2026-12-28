@@ -42,6 +42,9 @@ const CreateTaskParams = Type.Object({
 	agent_id: Type.Optional(Type.String({ description: "可选：绑定 PiDeck 智能体市场里的智能体 ID（不传则使用默认助手）" })),
 	quiet_when_clean: Type.Optional(Type.Boolean({ description: "无异常时是否自动静默（不弹系统通知、自动标为已读），巡检类任务建议设为 true" })),
 	run_now: Type.Optional(Type.Boolean({ description: "创建成功后是否立刻触发一次试跑，默认 false（仅当用户明确要求立刻跑一次时传 true）" })),
+	timeout_minutes: Type.Optional(Type.Number({ description: "可选：单次运行超时上限（分钟）。不传/0 = 不限制；仅在用户明确提出时才传" })),
+	max_tokens: Type.Optional(Type.Number({ description: "可选：Token 上限。不传/0 = 不限制；仅在用户明确提出时才传" })),
+	max_cost_usd: Type.Optional(Type.Number({ description: "可选：花费上限（USD）。不传/0 = 不限制；仅在用户明确提出时才传" })),
 });
 
 const ListTasksParams = Type.Object({});
@@ -59,6 +62,9 @@ const ManageTaskParams = Type.Object({
 	mode: Type.Optional(StringEnum(["normal", "plan", "goal"], { description: "action='update' 时可选：工作模式" })),
 	agent_id: Type.Optional(Type.String({ description: "action='update' 时可选：绑定智能体 ID；传空字符串解除绑定" })),
 	quiet_when_clean: Type.Optional(Type.Boolean({ description: "action='update' 时可选：无异常时是否自动静默" })),
+	timeout_minutes: Type.Optional(Type.Number({ description: "action='update' 时可选：单次运行超时上限（分钟）；传 0 解除该上限" })),
+	max_tokens: Type.Optional(Type.Number({ description: "action='update' 时可选：Token 上限；传 0 解除该上限" })),
+	max_cost_usd: Type.Optional(Type.Number({ description: "action='update' 时可选：花费上限（USD）；传 0 解除该上限" })),
 });
 
 type EndpointResult = { ok: true; data: unknown } | { ok: false; error: string };
@@ -140,6 +146,7 @@ export default function piDeckAutomation(pi: ExtensionAPI): void {
 			"当用户说「每天/每周/工作日帮我自动…」「把这个做成定时任务」「建一个自动任务」时，直接用 create_automation_task 落盘创建，不要只把 Cron 贴在回复里让用户自己手填。",
 			"每次自动任务触发都会开启一个全新的后台会话，它看不到当前对话历史——因此 prompt 必须改写成完全自足、带清晰检查步骤与输出约定的独立指令。",
 			"巡检/告警类任务建议把 quiet_when_clean 设为 true，并在 prompt 里约定「若无异常或无需处理，首行仅回复『无发现』」。",
+			"创建任务默认不限制超时/Token/花费上限；只有用户明确提出时才传 timeout_minutes / max_tokens / max_cost_usd。",
 			"若用户没有明确说明执行频率，可以选最合理的默认值（如工作日 09:00）或在需求明显模糊时简短确认后再建；创建成功后清晰汇报任务名称、人话周期与下次执行时间。",
 		],
 		parameters: CreateTaskParams,

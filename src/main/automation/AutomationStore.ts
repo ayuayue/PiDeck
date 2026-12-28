@@ -146,8 +146,6 @@ export class AutomationStore {
 			},
 			now,
 		);
-		// 已存预算的缺失键代表不限；编辑时不能让输入层默认值重新填回 30min/200K。
-		merged.budget = normalizePersistedBudget({ ...current.budget, ...(patch.budget ?? {}) });
 		const scheduleChanged = JSON.stringify(current.schedule) !== JSON.stringify(merged.schedule);
 		const reEnabled = !current.enabled && merged.enabled;
 		// 只铺 merged，避免恢复默认模型时保留 current 的 model / thinkingLevel。

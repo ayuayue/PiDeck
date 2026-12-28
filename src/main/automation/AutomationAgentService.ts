@@ -1,4 +1,4 @@
-import type { AutomationRun, AutomationSchedule, AutomationTask, UpdateAutomationTaskInput } from "../../shared/types";
+import type { AutomationBudget, AutomationRun, AutomationSchedule, AutomationTask, UpdateAutomationTaskInput } from "../../shared/types";
 import type { AutomationAgentRequest, AutomationAgentResponse } from "./AutomationAgentServer";
 import { nextAutomationCronOccurrence, parseAutomationCron } from "./automationCron";
 import type { AutomationStore } from "./AutomationStore";
@@ -37,6 +37,16 @@ function formatNextRunIso(task: AutomationTask, now = Date.now()): string | null
 	} catch {
 		return null;
 	}
+}
+
+/** 工具可选预算字段 → 任务预算（不传/0/null 均不限制；只把显式正数写进预算）。 */
+function buildAgentBudget(request: AutomationAgentRequest): Partial<AutomationBudget> | undefined {
+	if (!("timeout_minutes" in request) && !("max_tokens" in request) && !("max_cost_usd" in request)) return undefined;
+	const budget: Partial<AutomationBudget> = {};
+	if (request.timeout_minutes !== undefined) budget.timeoutMs = request.timeout_minutes === null || request.timeout_minutes <= 0 ? null : Math.round(request.timeout_minutes * 60_000);
+	if (request.max_tokens !== undefined) budget.maxTokens = request.max_tokens === null || request.max_tokens <= 0 ? null : request.max_tokens;
+	if (request.max_cost_usd !== undefined) budget.maxCostUsd = request.max_cost_usd === null || request.max_cost_usd <= 0 ? null : request.max_cost_usd;
+	return budget;
 }
 
 export class AutomationAgentService {
@@ -103,6 +113,7 @@ export class AutomationAgentService {
 				return { ok: false, error: "agent-profile-not-found" };
 			}
 			const agentIdToBind = requestedAgentId;
+			const budget = buildAgentBudget(request);
 			const task = await this.deps.store.createTask({
 				name,
 				projectId,
@@ -112,6 +123,7 @@ export class AutomationAgentService {
 				...(request.mode && request.mode !== "normal" ? { mode: request.mode } : {}),
 				...(agentIdToBind ? { agentId: agentIdToBind } : {}),
 				...(request.quiet_when_clean !== undefined ? { quietWhenClean: request.quiet_when_clean } : {}),
+				...(budget ? { budget } : {}),
 			});
 			this.deps.log?.("info", "Agent created automation task", { agentId, projectId, taskId: task.id, name: task.name });
 			void this.deps.scheduler.tick().catch((err) => {
@@ -203,6 +215,8 @@ export class AutomationAgentService {
 			if (!schedule.ok) return { ok: false, error: schedule.error };
 			patch.schedule = schedule.value;
 		}
+		const budget = buildAgentBudget(request);
+		if (budget !== undefined) patch.budget = budget;
 		if (Object.keys(patch).length === 0) {
 			return { ok: false, error: "automation-patch-empty" };
 		}
