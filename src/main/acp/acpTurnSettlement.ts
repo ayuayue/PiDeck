@@ -5,7 +5,9 @@
  *   失败路径 delivery 判定共用同一口径。
  * - emptyTurnRejection：正常结算但零输出的收口（回滚用户条目后按 rejected 返回）。
  * - escalatedStopRejection：升级强杀后的结果（delivery=unknown，不回填草稿防重发）。
- * 纯函数、可直接单测；副作用（回滚/flush/logger）留在 manager。
+ * - failedTurnRejection / releaseAcpAbortState：失败/成功收口时清掉「用户停止」的在途取消标记
+ *   （只动这两个字段，其余副作用仍留在 manager）。
+ * 其余为纯函数、可直接单测；副作用（回滚/flush/logger）留在 manager。
  */
 import type { ChatMessage, SendPromptInput, SendPromptResult } from "../../shared/types/session";
 import type { AcpAgentRuntime, AcpAbortEscalationReason } from "./acpAgentRuntime";
@@ -132,4 +134,46 @@ export function escalatedStopRejection(reason: AcpAbortEscalationReason, message
 		i18nParams: { tool: toolName },
 		debugDetails: `escalated=${reason}: ${message}`,
 	};
+}
+
+/**
+ * 回合已收口（成功结算）时清掉在途取消标记，并返回本回合的取消来源快照（调用方仍要按它分流）。
+ *
+ * `cancelling` + `cancelReason=user_stop` 的语义是「用户已请求停止、旧回合尚未收口」；回合一旦
+ * 结算就必须清掉，否则 resolvePromptDispatch 会把之后每条新 prompt 都当成 `abort in progress`
+ * 永久拒收——界面状态已回到 idle，会话却再也发不出消息（点过一次停止就废掉整个会话）。
+ */
+export function releaseAcpAbortState(runtime: AcpAgentRuntime): AcpAgentRuntime["cancelReason"] {
+	const reason = runtime.cancelReason;
+	runtime.cancelling = false;
+	runtime.cancelReason = null;
+	return reason;
+}
+
+/** 失败收口的输入：错误原文与调用方已算好的判定量。 */
+export type AcpFailedTurnInput = {
+	message: string;
+	descriptor?: { i18nKey: string; i18nParams?: Record<string, string | number>; debugDetails?: string };
+	hasOutput: boolean;
+	uncertain?: boolean;
+	timedOut: boolean;
+};
+
+/**
+ * 失败收口的拒收结果：升级强杀 → 用户主动停止（cancelled）→ 通用失败（带 descriptor）。
+ * - 升级强杀（abort 宽限超时/二次停止/stall）：用户消息已留在时间线，delivery=unknown 不回填草稿。
+ * - 用户主动停止时 CLI 常以 "Interrupted by user" 之类的 RPC 错误收口旧回合：按取消结算，不算发送失败。
+ * - 回合收口后清掉「用户停止」的在途标记（只在 user_stop 时清：超时分支仍保留自己的 cancelling）。
+ */
+export function failedTurnRejection(runtime: AcpAgentRuntime, input: AcpFailedTurnInput): SendPromptResult {
+	let rejection: SendPromptResult;
+	if (runtime.escalatedStop && !input.timedOut && !runtime.codexWaitFailure) {
+		rejection = escalatedStopRejection(runtime.escalatedStop, input.message, runtime.tool.name);
+	} else if (runtime.cancelling && runtime.cancelReason === "user_stop") {
+		rejection = { accepted: false, error: input.message, delivery: "rejected", cancelled: true };
+	} else {
+		rejection = { accepted: false, error: input.message, delivery: input.hasOutput || input.uncertain ? "unknown" : "rejected", ...(input.descriptor ?? {}) };
+	}
+	if (runtime.cancelReason === "user_stop") releaseAcpAbortState(runtime);
+	return rejection;
 }

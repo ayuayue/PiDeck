@@ -37,7 +37,7 @@ import { LocalAcpTools } from "./LocalAcpTools";
 import { clearAcpRuntimeTimers, killAcpRuntimeProcess, shutdownAcpRuntimeProcess } from "./acpRuntimeTeardown";
 import type { AcpProxyEnvSettings } from "../sessions/sessionProxyPolicy";
 import { AcpUpdatePipeline } from "./AcpUpdatePipeline";
-import { describeEmptyTurn, emptyTurnRejection, escalatedStopRejection, hasTurnOutput, isNativeCommandPrompt, promptResultSnippet, resolvePromptDispatch, stalledTurnRejection } from "./acpTurnSettlement";
+import { describeEmptyTurn, emptyTurnRejection, failedTurnRejection, hasTurnOutput, isNativeCommandPrompt, promptResultSnippet, releaseAcpAbortState, resolvePromptDispatch, stalledTurnRejection } from "./acpTurnSettlement";
 import { decideAcpTurnRetry, resolveAcpTurnRetrySettings, type AcpTurnRetrySettings } from "./acpTurnRetry";
 import { failureMessage } from "../../shared/retry/transientFailure";
 import { pushStderrTail } from "./acpRuntimeDiagnostics";
@@ -603,22 +603,13 @@ export class AcpAgentManager implements SessionAgentGateway {
 			// 回合结算（失败收口）后落盘：此时投影已 settle，是稳定快照；一次回合最多写一次，
 			// 不进 80ms flush。失败路径也要写 —— 已产生的部分输出同样是用户可见历史。
 			await this.persistArchive(runtime);
-			// 升级强杀（abort 宽限超时/二次停止/stall）：用户消息已留在时间线（cancelling 不回滚），
-			// delivery=unknown（CLI 是否已处理不可知，不回填草稿避免重发重复），文案本地化并带原因。
-			if (runtime.escalatedStop && !timedOut && !runtime.codexWaitFailure) {
-				return escalatedStopRejection(runtime.escalatedStop, message, runtime.tool.name);
-			}
-			// 用户主动停止时 CLI 常以 "Interrupted by user" 之类的 RPC 错误收口旧回合；
-			// 这是取消的预期结果，不是发送失败——不能回填草稿或弹「Interrupted by user」。
-			if (runtime.cancelling && runtime.cancelReason === "user_stop") {
-				return { accepted: false, error: message, delivery: "rejected", cancelled: true };
-			}
-			// AUTH_REQUIRED（凭据过期等回合期失败）：描述符随拒收结果透出登录引导。
-			// 回合兑底超时同样挂描述符：渲染层弹「人性化时长 + acpPromptTurnTimeoutMs 指引」，
-			// 原文留在 debugDetails（#431）。
-			return { accepted: false, error: message, delivery: hasOutput || uncertain ? "unknown" : "rejected", ...(descriptor ?? {}) };
+			// 失败收口的拒收结果与清理（升级强杀 / 用户停止 / 通用失败，语义见 acpTurnSettlement.failedTurnRejection）。
+			return failedTurnRejection(runtime, { message, descriptor, hasOutput, uncertain, timedOut });
 		}
 		runtime.turnActive = false;
+		// 取消标记只属于在途回合：成功收口立即清掉（否则新 prompt 会被 resolvePromptDispatch 永久拒收）；
+		// 本路径后面仍按本回合的取消来源分流，先取快照。
+		const turnCancelReason = releaseAcpAbortState(runtime);
 		this.lifecycle.clearActivity(runtime);
 		runtime.permissions.cancelAll();
 		runtime.inFlightToolCalls.clear();
@@ -629,7 +620,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		// 产出判定提前算：记账只对真有可见输出的回合做（空白回合稍后会被回滚并报错）。
 		const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex);
 		// 普通 ACP 的静默取消有输出时按失败收口，零产出仍由空白回合守卫处理（#500）。
-		if (runtime.cancelReason === "stall" && hasOutput) {
+		if (turnCancelReason === "stall" && hasOutput) {
 			if (retryAttempts > 0) {
 				runtime.projection = upsertAcpRetryStatus(runtime.projection, { agentId: runtime.tab.id, status: "error", attempt: retryAttempts, maxAttempts: retrySettings.maxRetries, delayMs: 0, errorMessage: "turn stalled and was cancelled" });
 			}
@@ -663,7 +654,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		// 用户主动停止(cancelling 且来源 user_stop,CLI 回 cancelled)不在此列:语义同 pi 后端
 		// abort,正常收口;看门狗 stall 代发的 cancel 不豁免——那就是本守卫要抓的异常形态
 		//（已有可见产出的 stall 已在上面按失败收口，走到这里只剩零产出形态）。
-		if (!hasOutput && runtime.cancelReason !== "user_stop") {
+		if (!hasOutput && turnCancelReason !== "user_stop") {
 			// CLI 原生命令（`/clear` 等）由 CLI 自己执行，本来就不产出 assistant/tool 正文：
 			// 它与「事件流丢失」在消息层面同形（#512）。此时回滚用户条目 + 报 emptyTurn 是谎报
 			// 发送失败（命令其实已执行），改为落一张中性回执卡收口；诊断仍写日志供排查。
@@ -714,7 +705,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		await this.persistArchive(runtime);
 		// 真正成功收口（已过空白回合守卫）：通知装配层（会话完成通知 / 桌宠 done 气泡）。
 		// 用户主动停止不算完成，与 pi 的 agent_settled 语义一致。
-		if (runtime.cancelReason !== "user_stop") this.notifyAgentSettled(input.agentId, runtime.tab.title);
+		if (turnCancelReason !== "user_stop") this.notifyAgentSettled(input.agentId, runtime.tab.title);
 		return { accepted: true };
 	}
 
