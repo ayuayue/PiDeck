@@ -27,8 +27,8 @@ impl Default for IdlePolicy {
     fn default() -> Self {
         Self {
             auto_release: true,
-            keep_count: 1,
-            timeout_min: 10,
+            keep_count: crate::settings::default_idle_runtime_keep_count() as usize,
+            timeout_min: crate::settings::default_idle_runtime_timeout_min(),
         }
     }
 }

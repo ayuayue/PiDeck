@@ -820,8 +820,8 @@ const fixturePrefs: AppSettings = {
   defaultEditorId: "",
   editorOpenMode: "default",
   idleRuntimeAutoRelease: true,
-  idleRuntimeKeepCount: 1,
-  idleRuntimeTimeoutMin: 10,
+  idleRuntimeKeepCount: 4,
+  idleRuntimeTimeoutMin: 30,
   acpToolCount: 0,
 };
 const fixtureEditors: DetectedEditor[] = [

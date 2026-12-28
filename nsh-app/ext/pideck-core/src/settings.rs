@@ -135,11 +135,11 @@ fn default_editor_open_mode() -> String {
 fn default_pi_runtime_mode() -> String {
     "auto".to_owned()
 }
-fn default_idle_runtime_keep_count() -> u32 {
-    1
+pub(crate) fn default_idle_runtime_keep_count() -> u32 {
+    4
 }
-fn default_idle_runtime_timeout_min() -> u32 {
-    10
+pub(crate) fn default_idle_runtime_timeout_min() -> u32 {
+    30
 }
 
 pub fn normalize_idle_runtime_keep_count(raw: u32) -> u32 {
@@ -905,8 +905,17 @@ mod tests {
         let dir = temp_state();
         let initial = load(&dir);
         assert!(initial.idle_runtime_auto_release);
-        assert_eq!(initial.idle_runtime_keep_count, 1);
-        assert_eq!(initial.idle_runtime_timeout_min, 10);
+        assert_eq!(initial.idle_runtime_keep_count, 4);
+        assert_eq!(initial.idle_runtime_timeout_min, 30);
+
+        let missing: SettingsFile = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(missing.idle_runtime_keep_count, 4);
+        assert_eq!(missing.idle_runtime_timeout_min, 30);
+
+        update_prefs(&dir, &json!({ "idleRuntimeKeepCount": 1, "idleRuntimeTimeoutMin": 10 })).unwrap();
+        let saved = load(&dir);
+        assert_eq!(saved.idle_runtime_keep_count, 1);
+        assert_eq!(saved.idle_runtime_timeout_min, 10);
 
         let updated = update_prefs(
             &dir,

@@ -403,8 +403,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const data = () => wb.settings();
   const prefs = () => data()?.settings;
   const idleAutoRelease = () => prefs()?.idleRuntimeAutoRelease ?? true;
-  const idleKeepCount = () => prefs()?.idleRuntimeKeepCount ?? 1;
-  const idleTimeoutMin = () => prefs()?.idleRuntimeTimeoutMin ?? 10;
+  const idleKeepCount = () => prefs()?.idleRuntimeKeepCount ?? 4;
+  const idleTimeoutMin = () => prefs()?.idleRuntimeTimeoutMin ?? 30;
   const idleRuntimeCount = () => wb.runtimes().filter((rt) => !rt.streaming).length;
   const streamingRuntimeCount = () => wb.runtimes().filter((rt) => rt.streaming).length;
   const acp = () => data()?.acp;
@@ -1963,9 +1963,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         <View style={{ flexDirection: "row", gap: GAP.related }}>
                           {[
                             { value: 0, label: "0 个", hint: "切走即释放后台空闲进程，最省内存" },
-                            { value: 1, label: "1 个", hint: "保留最近 1 个后台会话秒切（推荐）" },
+                            { value: 1, label: "1 个", hint: "仅保留最近 1 个后台空闲会话" },
                             { value: 2, label: "2 个", hint: "最多保留 2 个后台空闲会话" },
-                            { value: 4, label: "4 个", hint: "最多保留 4 个后台空闲会话" },
+                            { value: 4, label: "4 个", hint: "最多保留 4 个后台空闲会话（推荐）" },
                           ].map((opt) => {
                             const active = () => idleKeepCount() === opt.value;
                             return (

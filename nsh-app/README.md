@@ -89,6 +89,7 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
   - 固定聊天：在「聊天」区把常用会话固定到顶部（全局固定列表）；下方复用 PiDeck 的 Chat 项目最近会话；「新建聊天」切到 Chat 项目拉起新会话。
   - 设备字段：`workspace.device` 记录本机标识，为后续多桌面设备链接与统一切换预留数据结构。
 - **真实 pi 对话**：Rust 持有 `pi --mode rpc --no-themes --offline --approve` 进程，支持新建会话、续聊已有 pi 会话、流式文本/思考/工具事件、通知卡片、停止、切换模型与 thinking 档位；进程退出/失败有错误态且不崩壳。
+- **后台进程与内存**：默认最多保留最近使用的 4 个后台空闲 pi 进程，闲置满 30 分钟后自动回收。当前会话和正在生成的会话不计入上限。可在「设置 → 通用」调整，已保存的设置不变。
 - **ACP 自动配置**：启动时从旧版数据目录的 `settings.json`（损坏时尝试 `.bak`）一次性导入 ACP 开关和工具到 `nsh-settings.json`，保留工具 ID、命令、参数、环境变量、启用状态和审批策略。新版已有项优先，不回写旧版。便携版或自定义目录可用 `PIDECK_DATA_DIR` 指定来源。全新安装默认启用 ACP，不自动切换默认后端。
 - **本机工具发现**：启动、打开设置和窗口重新聚焦（聚焦间隔至少 15 秒）时，从进程 PATH 查找 CodeBuddy、Claude Agent、Codex ACP、OMP 等标准 ACP 命令，仅检查可执行文件，不启动工具或下载依赖。发现项默认询问权限，可直接从输入框选择；已保存的工具优先。未编辑的发现项随卸载消失，手动禁用或删除不会自动恢复，可从预设库重新添加。
 - **原生 ACP 运行时**：Rust 内置标准 Agent Client Protocol v1 客户端（JSON-RPC over stdio），支持 `initialize` / `session/new` / `session/load` / `session/prompt` / `session/cancel`，流式展示 assistant 文本、思考增量与工具调用；权限请求按工具审批策略处理：**默认在聊天输入框上方弹出确认卡片**，由你选择允许本次 / 始终允许 / 拒绝（后端 `chat.permission` 回写 JSON-RPC 响应）；“跳过审批”自动允许并记住，“只读”自动拒绝；会话归档到 `%LOCALAPPDATA%\PiDeck\acp-sessions\` 并登记 registry，重启后可按 ACP 会话恢复续聊；同时兼容只读读取旧版 PiDeck 的 ACP 归档。外层 `codex-app-server` 协议暂仅登记不支持运行。

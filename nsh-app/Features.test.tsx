@@ -58,8 +58,8 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   expect(app.texts()).toContain("后台进程与内存");
   await app.press("label:后台空闲保留上限：2 个");
   await app.waitUntil(() => app.texts().includes("后台空闲保留上限已设为 2 个"), { timeout: 4000 });
-  await app.press("label:闲置超时回收：30 分钟");
-  await app.waitUntil(() => app.texts().includes("闲置超时回收已设为 30 分钟"), { timeout: 4000 });
+  await app.press("label:闲置超时回收：10 分钟");
+  await app.waitUntil(() => app.texts().includes("闲置超时回收已设为 10 分钟"), { timeout: 4000 });
   expect(app.texts()).toContain("ACP 工具");
   await app.press("设置分类 ACP 工具");
   await app.waitUntil(() => app.texts().includes("预设库 · 2"));
