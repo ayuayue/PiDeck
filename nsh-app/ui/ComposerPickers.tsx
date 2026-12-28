@@ -2,16 +2,25 @@ import { cleanup, computed, Image, keymap, Scroll, signal, Text, View, type Imag
 import { Input, Popover, Slider } from "nsh/base";
 import { Icon } from "./icon";
 import { Check, ChevronDown, ChevronUp, Layers, Lightbulb, Search, Settings, Star, X } from "nsh-icon-lucide";
+import acpLogo from "../assets/brands/acp.svg";
 import anthropicLogo from "../assets/brands/anthropic.svg";
+import antigravityLogo from "../assets/brands/antigravity.svg";
+import claudeLogo from "../assets/brands/claude.svg";
+import clineLogo from "../assets/brands/cline.svg";
+import copilotLogo from "../assets/brands/copilot.svg";
 import codebuddyLogo from "../assets/brands/codebuddy.svg";
 import codexLogo from "../assets/brands/codex.svg";
 import deepseekLogo from "../assets/brands/deepseek.svg";
+import geminiLogo from "../assets/brands/gemini.svg";
 import googleLogo from "../assets/brands/google.svg";
 import grokLogo from "../assets/brands/grok.svg";
 import kimiLogo from "../assets/brands/kimi.svg";
 import minimaxLogo from "../assets/brands/minimax.svg";
 import mistralLogo from "../assets/brands/mistral.svg";
-import ompLogo from "../assets/brands/acp.svg";
+import kiloLogo from "../assets/brands/kilo.svg";
+import mimoLogo from "../assets/brands/mimo.svg";
+import ompLogo from "../assets/brands/omp.svg";
+import qoderLogo from "../assets/brands/qoder.svg";
 import openaiLogo from "../assets/brands/openai.svg";
 import opencodeLogo from "../assets/brands/opencode.svg";
 import cursorLogo from "../assets/brands/cursor.svg";
@@ -80,13 +89,23 @@ const PROVIDER_LOGOS: Record<string, ImageAsset> = {
   minimax: minimaxLogo,
   mistral: mistralLogo,
   pi: piLogo,
-  acp: ompLogo,
+  acp: acpLogo,
   omp: ompLogo,
-  agy: ompLogo,
+  "oh-my-pi": ompLogo,
+  antigravity: antigravityLogo,
+  agy: antigravityLogo,
+  "claude-agent": claudeLogo,
+  cline: clineLogo,
+  copilot: copilotLogo,
+  kilo: kiloLogo,
+  mimo: mimoLogo,
+  qoder: qoderLogo,
+  "qoder-cn": qoderLogo,
 };
 
 const ACP_PROVIDER_IDS = new Set([
   "acp", "claude", "claude-code", "codebuddy", "codex", "gemini-cli", "cursor", "opencode", "qoder", "agy", "dsh", "omp",
+  "antigravity", "cline", "copilot", "kilo", "mimo", "qoder-cn", "oh-my-pi",
 ]);
 
 // 中转站的路由可以有多层前缀，优先识别最靠近末尾的模型族。
@@ -106,7 +125,9 @@ function modelLogo(value: string): ImageAsset | undefined {
 
 export function providerMark(provider: string, modelId = "", name = ""): ProviderMark {
   const key = provider.trim().toLowerCase();
-  const logo = modelLogo(modelId) ?? modelLogo(name) ?? (Object.hasOwn(PROVIDER_LOGOS, key) ? PROVIDER_LOGOS[key] : undefined);
+  const brand = Object.hasOwn(PROVIDER_LOGOS, key) ? PROVIDER_LOGOS[key] : undefined;
+  // 后端选择器传入的是工具本身，不按模型族把 Claude Agent / Gemini CLI 替换成厂商标志。
+  const logo = modelId === provider && brand ? (key === "gemini" ? geminiLogo : brand) : modelLogo(modelId) ?? modelLogo(name) ?? brand;
   const acp = ACP_PROVIDER_IDS.has(key) || key.startsWith("acp") || key.endsWith("-agent");
   const letter = (key.replace(/[^a-z0-9]/g, "").slice(0, 2) || "?").toUpperCase();
   return {

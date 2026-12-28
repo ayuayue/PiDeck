@@ -388,8 +388,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const streamingRuntimeCount = () => wb.runtimes().filter((rt) => rt.streaming).length;
   const acp = () => data()?.acp;
   const tools = () => acp()?.tools ?? [];
-  const enabledTools = () => tools().filter((tool) => tool.enabled);
-  const defaultAcpTool = () => tools().find((tool) => tool.id === prefs()?.defaultAcpToolId) ?? enabledTools()[0];
+  const enabledTools = () => tools().filter((tool) => tool.enabled && tool.protocol === "acp");
+  const defaultAcpTool = () => enabledTools().find((tool) => tool.id === prefs()?.defaultAcpToolId) ?? enabledTools()[0];
   const presets = () => data()?.presets?.presets ?? [];
 
   function flash(text: string, tone: "success" | "danger" | "info" = "success") {
@@ -593,15 +593,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       flash("请先启用 ACP 协议支持", "danger");
       return;
     }
-    const available = enabledTools();
-    if (available.length === 0) {
+    const tool = defaultAcpTool();
+    if (!tool) {
       flash("请先在 ACP 工具中添加并启用至少一个工具", "info");
       acpTab.set("tools");
       wb.settingsCategory.set("acp");
       return;
     }
-    const toolId = prefs()?.defaultAcpToolId || available[0].id;
-    void act("backend", () => api.settingsUpdate({ defaultBackend: "acp", defaultAcpToolId: toolId }), "默认聊天后端已切换为 ACP");
+    void act("backend", () => api.settingsUpdate({ defaultBackend: "acp", defaultAcpToolId: tool.id }), "默认聊天后端已切换为 ACP");
   }
 
   function toggleAcp(next: boolean) {
@@ -641,7 +640,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     void act(`toggle-${tool.id}`, async () => {
       await api.acpUpdateTool(tool.id, { enabled });
       if (!enabled && prefs()?.defaultAcpToolId === tool.id) {
-        const fallback = tools().find((item) => item.id !== tool.id && item.enabled);
+        const fallback = enabledTools().find((item) => item.id !== tool.id);
         const patch: Record<string, unknown> = fallback ? { defaultAcpToolId: fallback.id } : prefs()?.defaultBackend === "acp" ? { defaultBackend: "pi" } : {};
         if (Object.keys(patch).length > 0) await api.settingsUpdate(patch);
       }
@@ -664,7 +663,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     void act(`add-${preset.id}`, async () => {
       const res = await api.acpAddPreset(preset.id);
       const patch: Record<string, unknown> = {};
-      if (!prefs()?.defaultAcpToolId && res.tool?.id) patch.defaultAcpToolId = res.tool.id;
+      if (!prefs()?.defaultAcpToolId && res.tool?.id && res.tool.protocol === "acp") patch.defaultAcpToolId = res.tool.id;
       if (!prefs()?.acpEnabled) patch.acpEnabled = true;
       if (Object.keys(patch).length > 0) await api.settingsUpdate(patch);
     }, `已添加 ${preset.name}`);
@@ -2225,7 +2224,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   </If>
                                   <View style={{ flex: 1 }} />
                                   <If when={!t.isDefault}>
-                                    <Btn p={p} label="设为默认" small disabled={!t.enabled || busy() === "defaultTool"} onPress={() => selectDefaultTool(t.id)} />
+                                    <Btn p={p} label="设为默认" small disabled={!t.enabled || t.protocol !== "acp" || busy() === "defaultTool"} onPress={() => selectDefaultTool(t.id)} />
                                   </If>
                                   <Btn p={p} label={editing() ? "收起" : "编辑"} small onPress={() => (editing() ? editId.set("") : startEdit(t))} />
                                   <Btn p={p} label={confirmRemove() === t.id ? "确认删除" : "删除"} small tone="danger" disabled={busy() === `remove-${t.id}`} onPress={() => removeTool(t.id)} />

@@ -1624,6 +1624,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "pi.status" => Ok(chat::pi_status_for(&settings::load(state_dir))?.to_string()),
         "pi.detect" => Ok(chat::pi_detect_for(&settings::load(state_dir), &payload)?.to_string()),
         "settings.get" => {
+            settings::migrate_legacy_acp(state_dir, root)?;
             let loaded = settings::load(state_dir);
             chat::configure_idle_policy(
                 loaded.idle_runtime_auto_release,
@@ -1642,8 +1643,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             );
             Ok(res.to_string())
         }
-        "acp.presets" => Ok(settings::presets_payload(&settings::load(state_dir)).to_string()),
-        "acp.tools" => Ok(settings::tools_payload(state_dir).to_string()),
+        "acp.presets" => Ok(settings::presets_payload(&settings::load_acp(state_dir)).to_string()),
+        "acp.tools" => Ok(settings::tools_payload(&settings::load_acp(state_dir)).to_string()),
         "acp.tools.addPreset" => {
             let preset_id = payload.get("presetId").and_then(Value::as_str).unwrap_or_default();
             Ok(json!({ "ok": true, "tool": settings::add_preset(state_dir, preset_id)? }).to_string())
@@ -1850,7 +1851,17 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
 }
 
 pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
-    let (root, _source) = data_root();
+    let (mut root, source) = data_root();
+    // 没有项目/会话索引的旧安装也可能只留下了设置。显式目录不跨环境回退。
+    if route == "settings.get" && source == "default" {
+        for name in ["PiDeck", "pi-desktop", "PiDeck-dev"] {
+            let candidate = root.with_file_name(name);
+            if candidate.join("settings.json").is_file() || candidate.join("settings.json.bak").is_file() {
+                root = candidate;
+                break;
+            }
+        }
+    }
     let state_dir = nsh_state_dir();
     dispatch_in(&root, &state_dir, route, body)
 }
@@ -2150,6 +2161,45 @@ mod tests {
 
         assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), before);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn settings_get_imports_legacy_acp_once_without_touching_the_source() {
+        let root = fixture();
+        let state = state_for(&root);
+        let source = json!({
+            "acpEnabled": false,
+            "acpTools": [
+                {"id":"buddy", "name":"我的助手", "command":"npx", "args":["-y", "@tencent-ai/codebuddy-code@2", "--acp"], "env":{"LANG":"zh_CN"}},
+                {"id":"bad", "command":""},
+                {"id":"buddy", "name":"duplicate", "command":"ignored"},
+                {"id":"off", "name":"Disabled", "command":"omp", "enabled":false, "bypassPermissions":true},
+                {"id":"custom", "name":"Custom", "command":"my cli", "args":["a b"]}
+            ],
+            "acpToolConfigDefaults":{"buddy":{"permissionLevel":"read-only"}},
+            "theme":"dark"
+        }).to_string();
+        fs::write(root.join("settings.json"), &source).unwrap();
+        let get = || serde_json::from_str::<Value>(&dispatch_in(&root, &state, "settings.get", "{}").unwrap()).unwrap();
+        let view = get();
+        assert_eq!(view["settings"]["acpEnabled"], false);
+        assert_ne!(view["settings"]["theme"], "dark");
+        let tools = view["acp"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 3);
+        assert_eq!(tools[0]["id"], "buddy");
+        assert_eq!(tools[0]["presetId"], "codebuddy");
+        assert_eq!(tools[0]["args"][1], "@tencent-ai/codebuddy-code@2");
+        assert_eq!(tools[0]["env"]["LANG"], "zh_CN");
+        assert_eq!(tools[0]["permissionLevel"], "read-only");
+        assert_eq!(tools[0]["enabled"], true);
+        assert_eq!(tools[1]["enabled"], false);
+        assert_eq!(tools[1]["permissionLevel"], "bypass");
+        assert_eq!(tools[2]["permissionLevel"], "ask");
+        assert_eq!(tools[2]["args"], json!(["a b"]));
+        settings::remove_tool(&state, "buddy").unwrap();
+        assert_eq!(get()["settings"]["acpToolCount"], 2);
+        assert_eq!(fs::read_to_string(root.join("settings.json")).unwrap(), source);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

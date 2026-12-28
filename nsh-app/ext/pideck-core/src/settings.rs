@@ -9,6 +9,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod acp_discovery;
+pub use acp_discovery::{load_acp, migrate_legacy_acp};
+
+static SETTINGS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub const SETTINGS_FILE: &str = "nsh-settings.json";
 
 pub fn now_ms() -> f64 {
@@ -63,6 +68,10 @@ pub struct SettingsFile {
     pub acp_enabled: bool,
     #[serde(default)]
     pub acp_tools: Vec<AcpToolConfig>,
+    #[serde(default)]
+    legacy_acp_migrated: bool,
+    #[serde(default)]
+    hidden_acp_presets: Vec<String>,
     #[serde(default)]
     pub kimi_work_share_root: String,
     #[serde(default)]
@@ -209,6 +218,8 @@ impl Default for SettingsFile {
             default_acp_tool_id: String::new(),
             acp_enabled: true,
             acp_tools: Vec::new(),
+            legacy_acp_migrated: false,
+            hidden_acp_presets: Vec::new(),
             kimi_work_share_root: String::new(),
             custom_pi_session_dir: String::new(),
             pi_runtime_mode: default_pi_runtime_mode(),
@@ -238,9 +249,6 @@ pub fn load(state_dir: &Path) -> SettingsFile {
         .ok()
         .and_then(|raw| serde_json::from_str::<SettingsFile>(&raw).ok())
         .map(|mut settings| {
-            if settings.default_acp_tool_id.is_empty() && !settings.acp_tools.is_empty() {
-                // 默认不强行选中；只做字段合法性收敛。
-            }
             settings.version = 1;
             settings.theme = normalize_theme(&settings.theme).to_owned();
             settings.favorite_models = normalize_favorite_models(settings.favorite_models);
@@ -260,15 +268,29 @@ pub fn load(state_dir: &Path) -> SettingsFile {
 }
 
 pub fn save(state_dir: &Path, settings: &SettingsFile) -> Result<(), String> {
+    save_json(state_dir, settings)
+}
+
+fn save_json(state_dir: &Path, settings: &impl Serialize) -> Result<(), String> {
     std::fs::create_dir_all(state_dir).map_err(|e| format!("创建设置目录失败: {e}"))?;
     let path = state_file(state_dir);
     let tmp = state_dir.join(format!("{SETTINGS_FILE}.{}.tmp", std::process::id()));
     let raw = serde_json::to_string_pretty(settings).map_err(|e| format!("序列化设置失败: {e}"))?;
-    std::fs::write(&tmp, raw).map_err(|e| format!("写入设置临时文件失败: {e}"))?;
-    if path.exists() {
-        let _ = std::fs::remove_file(&path);
+    // 配置可能包含用户给 ACP 设置的环境变量，仅当前用户可读写。
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    std::fs::rename(&tmp, &path).map_err(|e| format!("保存设置失败: {e}"))?;
+    options.open(&tmp).and_then(|mut file| file.write_all(raw.as_bytes()))
+        .map_err(|e| format!("写入设置临时文件失败: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("保存设置失败: {e}")
+    })?;
     Ok(())
 }
 
@@ -459,6 +481,7 @@ pub fn sanitize_tool_input(name: &str, command: &str, args: &[String], protocol:
 }
 
 pub fn add_preset(state_dir: &Path, preset_id: &str) -> Result<Value, String> {
+    let _guard = SETTINGS_WRITE.lock().unwrap();
     let preset = preset_by_id(preset_id).ok_or_else(|| format!("未知 ACP 预设：{preset_id}"))?;
     let mut settings = load(state_dir);
     if settings.acp_tools.iter().any(|tool| tool.preset_id.as_deref() == Some(preset.id)) {
@@ -478,6 +501,7 @@ pub fn add_preset(state_dir: &Path, preset_id: &str) -> Result<Value, String> {
 }
 
 pub fn add_custom(state_dir: &Path, name: &str, command: &str, args: Vec<String>, env: BTreeMap<String, String>, permission: &str) -> Result<Value, String> {
+    let _guard = SETTINGS_WRITE.lock().unwrap();
     let (name, command, args, protocol, permission) = sanitize_tool_input(name, command, &args, "acp", permission)?;
     let mut settings = load(state_dir);
     let mut seq = settings.acp_tools.len() + 1;
@@ -505,14 +529,10 @@ pub fn add_custom(state_dir: &Path, name: &str, command: &str, args: Vec<String>
 }
 
 pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
+    let _guard = SETTINGS_WRITE.lock().unwrap();
     let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
     let mut settings = load(state_dir);
-    let index = settings
-        .acp_tools
-        .iter()
-        .position(|tool| tool.id == id)
-        .ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
-    let current = settings.acp_tools[index].clone();
+    let current = settings.acp_tool(id).ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
     let name = payload.get("name").and_then(Value::as_str).unwrap_or(&current.name).to_owned();
     let command = payload.get("command").and_then(Value::as_str).unwrap_or(&current.command).to_owned();
     let args = payload
@@ -529,7 +549,7 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         .and_then(Value::as_object)
         .map(|map| map.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned()))).collect::<BTreeMap<_, _>>())
         .unwrap_or(current.env);
-    settings.acp_tools[index] = AcpToolConfig {
+    let updated = AcpToolConfig {
         id: current.id,
         name,
         command,
@@ -542,12 +562,16 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         homepage: current.homepage,
         created_at: current.created_at,
     };
-    let updated = settings.acp_tools[index].clone();
+    if let Some(tool) = settings.acp_tools.iter_mut().find(|t| t.id == id) {
+        *tool = updated.clone();
+    } else {
+        settings.acp_tools.push(updated.clone());
+    }
     if !updated.enabled && settings.default_acp_tool_id == updated.id {
         let fallback = settings
             .acp_tools
             .iter()
-            .find(|tool| tool.enabled && tool.id != updated.id)
+            .find(|tool| tool.enabled && tool.protocol == "acp" && tool.id != updated.id)
             .map(|tool| tool.id.clone());
         match fallback {
             Some(id) => {
@@ -569,12 +593,11 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
 }
 
 pub fn remove_tool(state_dir: &Path, id: &str) -> Result<Value, String> {
+    let _guard = SETTINGS_WRITE.lock().unwrap();
     let mut settings = load(state_dir);
-    let before = settings.acp_tools.len();
+    let tool = settings.acp_tool(id).ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
+    settings.hide_local(&tool);
     settings.acp_tools.retain(|tool| tool.id != id);
-    if settings.acp_tools.len() == before {
-        return Err(format!("未找到 ACP 工具：{id}"));
-    }
     if settings.default_acp_tool_id == id {
         settings.default_acp_tool_id.clear();
         settings.default_backend = "pi".to_owned();
@@ -584,7 +607,19 @@ pub fn remove_tool(state_dir: &Path, id: &str) -> Result<Value, String> {
 }
 
 pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> {
+    let _guard = SETTINGS_WRITE.lock().unwrap();
     let mut settings = load(state_dir);
+    if let Some(tool_id) = payload.get("defaultAcpToolId").and_then(Value::as_str) {
+        if tool_id.is_empty() {
+            settings.default_acp_tool_id.clear();
+            settings.default_backend = "pi".to_owned();
+        } else {
+            if !settings.acp_tool(tool_id).is_some_and(|t| t.enabled && t.protocol == "acp") {
+                return Err("所选 ACP 工具不存在或未启用".to_owned());
+            }
+            settings.default_acp_tool_id = tool_id.to_owned();
+        }
+    }
     if let Some(backend) = payload.get("defaultBackend").and_then(Value::as_str) {
         if backend == "pi" {
             settings.default_backend = "pi".to_owned();
@@ -592,24 +627,12 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
             if settings.default_acp_tool_id.is_empty() {
                 return Err("请先选择一个默认 ACP 工具".to_owned());
             }
-            if !settings.acp_tools.iter().any(|t| t.id == settings.default_acp_tool_id && t.enabled) {
+            if !settings.acp_tool(&settings.default_acp_tool_id).is_some_and(|t| t.enabled && t.protocol == "acp") {
                 return Err("默认 ACP 工具不可用，请重新选择".to_owned());
             }
             settings.default_backend = "acp".to_owned();
         } else {
             return Err("未知默认后端".to_owned());
-        }
-    }
-    if let Some(tool_id) = payload.get("defaultAcpToolId").and_then(Value::as_str) {
-        if tool_id.is_empty() {
-            settings.default_acp_tool_id.clear();
-            settings.default_backend = "pi".to_owned();
-        } else {
-            let exists = settings.acp_tools.iter().any(|t| t.id == tool_id && t.enabled);
-            if !exists {
-                return Err("所选 ACP 工具不存在或未启用".to_owned());
-            }
-            settings.default_acp_tool_id = tool_id.to_owned();
         }
     }
     if let Some(enabled) = payload.get("acpEnabled").and_then(Value::as_bool) {
@@ -689,8 +712,7 @@ pub fn legacy_acp_tool_names(legacy_root: &Path) -> HashMap<String, String> {
     map
 }
 
-pub fn tools_payload(state_dir: &Path) -> Value {
-    let settings = load(state_dir);
+pub fn tools_payload(settings: &SettingsFile) -> Value {
     let tools: Vec<Value> = settings
         .acp_tools
         .iter()
@@ -714,9 +736,9 @@ pub fn tools_payload(state_dir: &Path) -> Value {
 }
 
 pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
-    let settings = load(state_dir);
+    let settings = load_acp(state_dir);
     let presets_payload_value = presets_payload(&settings);
-    let acp_payload_value = tools_payload(state_dir);
+    let acp_payload_value = tools_payload(&settings);
     json!({
         "settings": {
             "version": settings.version,
@@ -760,7 +782,7 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn temp_state() -> std::path::PathBuf {
+    pub(super) fn temp_state() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "pideck-settings-test-{}-{}",
             std::process::id(),

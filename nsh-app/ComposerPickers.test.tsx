@@ -43,6 +43,12 @@ test("providerMark 识别厂商与 ACP 通道，未知名称用首字母", () =>
   expect(providerMark("anthropic").logo).toBeTruthy();
   expect(providerMark("acp").acp).toBe(true);
   expect(providerMark("acp").logo).toBeTruthy();
+  const omp = providerMark("omp").logo;
+  expect(omp).toBeTruthy();
+  for (const key of ["acp", "agy", "antigravity", "claude-agent", "gemini", "mimo", "cline", "copilot", "qoder", "qoder-cn", "kilo"]) {
+    expect(providerMark(key, key).logo).toBeTruthy();
+    expect(providerMark(key, key).logo === omp).toBe(false);
+  }
   expect(providerMark("claude-code").logo).toBe(providerMark("anthropic").logo);
   const codebuddy = providerMark("codebuddy", "codebuddy");
   expect(codebuddy.logo).toBeTruthy();

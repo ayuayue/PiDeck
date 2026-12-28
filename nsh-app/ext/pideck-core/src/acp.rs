@@ -1164,9 +1164,7 @@ fn find_tool(state_dir: &Path, tool_id: &str) -> Result<AcpToolConfig, String> {
         return Err("ACP 已在设置中关闭".to_owned());
     }
     settings
-        .acp_tools
-        .into_iter()
-        .find(|tool| tool.id == tool_id)
+        .acp_tool(tool_id)
         .ok_or_else(|| format!("未找到 ACP 工具：{tool_id}"))
         .and_then(|tool| {
             if !tool.enabled {
@@ -2174,7 +2172,7 @@ pub fn discover_sessions(state_dir: &Path, project_id: &str, project_cwd: &str, 
     if project_cwd.trim().is_empty() || !project_dir.is_dir() {
         return Err(format!("项目目录不存在：{project_cwd}"));
     }
-    let settings = settings::load(state_dir);
+    let settings = settings::load_acp(state_dir);
     if !settings.acp_enabled {
         return Err("ACP 已在设置中关闭".to_owned());
     }
@@ -2473,6 +2471,10 @@ rl.on('line', (line) => {
             created_at: now_ms(),
         };
         let mut settings = settings::SettingsFile::default();
+        // 全量 session/list 只允许启动 fixture，不能拉起开发机上的真实 CLI。
+        for preset in settings::presets() {
+            settings.hide_local(&settings::preset_to_tool(preset));
+        }
         settings.acp_tools.push(tool);
         settings::save(&state, &settings).unwrap();
         let found = discover_sessions(&state, "p1", &project.to_string_lossy(), None).expect("discover");

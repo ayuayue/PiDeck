@@ -130,7 +130,7 @@ e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => 
     await d.type("筛选预设…", "gemini");
     await d.waitNoText("Claude Agent");
     await d.waitText("Gemini CLI");
-    await d.clear("gemini");
+    await d.clear("筛选预设…");
     await d.waitText("Claude Agent");
   });
 
