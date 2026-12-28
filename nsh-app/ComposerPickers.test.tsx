@@ -189,6 +189,16 @@ test("buildTimelineEntries 在多步工具空窗期保持末尾过程组为 live
   expect(computeTimelinePaddingRight(640, false)).toBe(28);
 });
 
+test("模型下拉可直接打开模型与供应商设置", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitUntil(() => app.shows("label:切换模型"));
+  await app.press("label:切换模型");
+  await app.waitUntil(() => app.shows("label:管理模型与供应商"));
+  await app.press("label:管理模型与供应商");
+  await app.waitUntil(() => app.shows("label:选择默认模型"));
+  expect(app.shows("label:添加模型供应商")).toBe(true);
+});
+
 test("输入框模型与思考强度改为普通下拉，支持搜索、收藏与切换", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1440,
