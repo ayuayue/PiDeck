@@ -3,7 +3,7 @@
 use super::{
     ApiError, ApiResult, Host,
     access::{Rights, secret},
-    engine, git_write, transfer,
+    edit, engine, git_write, transfer,
 };
 use crate::{
     chat, files, git, history,
@@ -200,6 +200,35 @@ fn reference(device: &str, project: &str, session: &str) -> String {
         hash.update(part.as_bytes());
     }
     BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
+}
+fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
+    let ws = workspace_for(host)?;
+    let projects = visible(host, &ws)?;
+    let mut live = chat::remote::tasks();
+    live.extend(crate::acp::remote::tasks());
+    live.retain(|t| {
+        projects.iter().any(|p| {
+            p.id == t.project
+                && store::normalize_path_key(&p.path) == store::normalize_path_key(&t.cwd)
+        })
+    });
+    if live.is_empty() {
+        return Ok(json!({"tasks":[]}));
+    }
+    live.sort_by(|a, b| b.updated.total_cmp(&a.updated));
+    let catalog =
+        store::collect_sessions(&host.root, &host.state, None, Some(false)).map_err(unavailable)?;
+    let mut result = Vec::new();
+    for t in live {
+        let Some(s) = catalog
+            .iter()
+            .find(|s| s.project_id == t.project && s.backend == t.backend && s.id == t.session)
+        else {
+            continue;
+        };
+        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":s.title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated}));
+    }
+    Ok(json!({"tasks":result}))
 }
 fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Value> {
     let offset = body["offset"].as_u64().unwrap_or(0) as usize;
@@ -508,10 +537,13 @@ pub(super) fn dispatch(
     let mut result = match op {
         "ping" => Ok(json!({"ok":true,"scope":reference(id,"","")})),
         "projects" => projects(host, rights.read_only, id),
-        "sessions" | "history" | "tree" | "read" | "git" | "diff" | "download" | "search" => {
+        "tasks" => tasks(host, id),
+        "sessions" | "history" | "tree" | "read" | "git" | "diff" | "download" | "search"
+        | "gitInfo" | "gitLog" => {
             let p = project(host, field(b, "projectId")?)?;
             match op {
                 "sessions" => list(host, &p, b, id),
+                "gitInfo" | "gitLog" => git_write::sync(Path::new(&p.path), op, b, || Ok(())),
                 "history" => history_page(host, &p, b),
                 "search" | "download" => transfer::read(Path::new(&p.path), op, b),
                 "git" if rights.git_write => {
@@ -527,7 +559,17 @@ pub(super) fn dispatch(
                 _ => inspect(&p, op, b),
             }
         }
-        "upload" | "stage" | "unstage" | "commit" => {
+        "termOpen" | "termPoll" | "termInput" | "termClose" => {
+            rights.check(op)?;
+            let p = project(host, field(b, "projectId")?)?;
+            let mut auth = host.access()?;
+            host.online()?;
+            let (owner, current) = auth.identify(token)?;
+            current.check(op)?;
+            auth.consoles.run(&owner, current.expires_at, &p, op, b)
+        }
+        "upload" | "stage" | "unstage" | "commit" | "editRead" | "editSave" | "gitPull"
+        | "gitPush" => {
             rights.check(op)?;
             let p = project(host, field(b, "projectId")?)?;
             let check = || {
@@ -537,10 +579,11 @@ pub(super) fn dispatch(
                 host.authorize(token, op)
             };
             let root = Path::new(&p.path);
-            if op == "upload" {
-                transfer::upload(root, b, check)
-            } else {
-                git_write::run(root, op, b, check)
+            match op {
+                "upload" => transfer::upload(root, b, check),
+                "editRead" | "editSave" => edit::run(root, op, b, check),
+                "gitPull" | "gitPush" => git_write::sync(root, op, b, check),
+                _ => git_write::run(root, op, b, check),
             }
         }
         _ if rights.read_only => Err(ApiError(403, "此设备只有查看权限".into())),

@@ -53,6 +53,11 @@ fn asset(path: &str) -> ApiResult<Reply> {
         "/timeline.js" => (js, bundle!("timeline.js")),
         "/timeline.css" => ("text/css; charset=utf-8", bundle!("timeline.css")),
         "/images.js" => (js, bundle!("images.js")),
+        "/editor.js" => (js, bundle!("editor.js")),
+        "/git-sync.js" => (js, bundle!("git-sync.js")),
+        "/console.js" => (js, bundle!("console.js")),
+        "/editor.css" => ("text/css; charset=utf-8", bundle!("editor.css")),
+        "/git-sync.css" => ("text/css; charset=utf-8", bundle!("git-sync.css")),
         "/files.js" => (js, bundle!("files.js")),
         "/files.css" => ("text/css; charset=utf-8", bundle!("files.css")),
         "/composer.js" => (js, bundle!("composer.js")),
@@ -176,7 +181,7 @@ async fn handle(
         .to_owned();
     if !matches!(op.as_str(), "pair" | "confirm") {
         let (_, rights) = host.access()?.identify(&token)?;
-        if op == "upload" {
+        if matches!(op.as_str(), "upload" | "editSave") {
             rights.check(&op)?;
         }
     }
@@ -185,6 +190,8 @@ async fn handle(
         .map_err(|_| ApiError(503, "电脑忙，请稍后重试".into()))?;
     let max = if matches!(op.as_str(), "send" | "upload") {
         12 * 1024 * 1024
+    } else if op == "editSave" {
+        4 * 1024 * 1024
     } else {
         64 * 1024
     };

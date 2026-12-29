@@ -63,7 +63,10 @@ try {
 	}
 	await prompt("Lab question");
 	await page.reload();
-	await button("Lab question").tap();
+	await button("跨项目任务").tap();
+	await expect(page.getByRole("dialog").getByText(/等待确认/)).toBeVisible();
+	await page.screenshot({ path: "../../mobile-web/test-results/lan-monitor.png" });
+	await page.getByRole("dialog").getByRole("button", {name:"Lab question", exact:true}).tap();
 	await expect(button("Approve lab")).toBeVisible();
 	await page.screenshot({ path: "../../mobile-web/test-results/lan-approval.png" });
 	await button("Approve lab").tap();
@@ -121,6 +124,11 @@ try {
 	const download = await pendingDownload;
 	assert.equal(download.suggestedFilename(), "phone.txt");
 	assert.deepEqual(await (await import("node:fs/promises")).readFile(await download.path()), buffer);
+	await button("编辑文件").tap();
+	await page.getByLabel("文件内容").fill("LAN edited");
+	await button("查看差异").tap();
+	await button("确认保存").tap();
+	await expect(page.locator("pre.source")).toHaveText("LAN edited");
 	await button("Git").tap();
 	for (const op of ["暂存", "取消暂存", "暂存"]) {
 		await button(op + " phone.txt").tap();
@@ -133,7 +141,21 @@ try {
 	await button("确认提交").tap();
 	await expect(page.locator(".branch")).toContainText("1 个文件");
 	await expect(button("暂存 note.txt")).toBeVisible();
+	await button("分支与同步").tap();
+	await expect(page.locator(".sync-log")).toContainText("LAN fixture");
 	await button("关闭").tap();
+	await button("返回会话").tap();
+	await button("项目终端").tap();
+	await page.getByLabel("输入命令").fill("echo mobile-fixture");
+	await button("执行命令").tap();
+	await expect(page.getByLabel("终端输出")).toContainText("mobile-fixture");
+	await page.screenshot({ path: "../../mobile-web/test-results/lan-terminal.png" });
+	await button("关闭").tap();
+	await button("项目终端").tap();
+	await expect(page.getByLabel("终端输出")).toContainText("mobile-fixture");
+	await button("结束终端").tap();
+	await button("确认结束").tap();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await page.reload();
 	await button("最近会话").tap();
 	await expect(page.locator(".session")).toHaveCount(2);

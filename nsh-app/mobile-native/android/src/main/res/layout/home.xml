@@ -19,6 +19,8 @@
             android:textColor="@color/ink" android:textColorHint="@color/muted" />
         <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textColor="@color/danger" android:accessibilityLiveRegion="polite" android:visibility="gone" />
+        <Button android:id="@+id/retry" style="@style/Action" android:layout_marginTop="12dp"
+            android:visibility="gone" android:text="@string/retry" />
         <Button android:id="@+id/connect" style="@style/Action" android:layout_marginTop="12dp" android:text="@string/connect" />
         <LinearLayout android:id="@+id/history" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="vertical">

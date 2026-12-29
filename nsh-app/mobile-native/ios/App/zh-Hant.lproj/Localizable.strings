@@ -32,3 +32,10 @@
 "lan.warning" = "憑證、對話與檔案在傳輸中可能被讀取或竄改。請只在可信任的區域網路內繼續。";
 "load.failed" = "無法開啟電腦。請檢查遠端服務、網路與憑證。";
 "retry" = "重試";
+"download.confirm" = "下載此檔案？";
+"download.save" = "儲存到檔案";
+"download.progress" = "正在下載…";
+"download.dismiss" = "好";
+"download.failed" = "下載未完成，請檢查網路、檔案和儲存位置後重試。";
+"download.denied" = "無權下載，請檢查電腦授權或重新配對。";
+"download.large" = "檔案超過 8 MiB，無法下載。";

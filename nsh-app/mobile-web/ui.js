@@ -15,6 +15,7 @@ export function el(tag, cls = "", ...children) {
 }
 
 const paths = {
+	tasks: "M9 5h12M9 12h12M9 19h12M2 5l2 2 3-4M2 12l2 2 3-4M2 19l2 2 3-4",
 	star: "M12 3l2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9z",
 	computer: "M3 4h18v13H3z M8 21h8 M12 17v4",
 	chevrons: "m8 9 4-4 4 4m-8 6 4 4 4-4",
@@ -99,7 +100,7 @@ export async function api(op, body = {}) {
 	const session = epoch.signal;
 	const cancel = () => controller.abort();
 	session.addEventListener("abort", cancel);
-	const timer = setTimeout(cancel, ["open", "commit", "stage", "unstage"].includes(op) ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
+	const timer = setTimeout(cancel, ["open", "commit", "stage", "unstage", "gitPull", "gitPush"].includes(op) ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
 	try {
 		const response = await fetch(`/api/${op}`, {
 			method: "POST", mode: "same-origin", referrerPolicy: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",

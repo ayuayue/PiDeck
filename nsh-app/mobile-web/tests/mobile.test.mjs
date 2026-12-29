@@ -6,8 +6,8 @@ import { runInNewContext } from "node:vm";
 import { chromium, expect } from "@playwright/test";
 
 const files = {
-	"/": "text/html", "/ink.css": "text/css", "/timeline.css": "text/css", "/files.css": "text/css", "/composer.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
-	...Object.fromEntries(["app", "ui", "chat", "timeline", "images", "files", "composer"].map(key => [`/${key}.js`, "text/javascript"])),
+	"/": "text/html", "/ink.css": "text/css", "/timeline.css": "text/css", "/files.css": "text/css", "/editor.css": "text/css", "/git-sync.css": "text/css", "/composer.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
+	...Object.fromEntries(["app", "ui", "chat", "timeline", "images", "files", "composer", "editor", "git-sync", "console"].map(key => [`/${key}.js`, "text/javascript"])),
 };
 const base = "https://workbench.invalid";
 const model = { provider: "Demo", name: "Atlas", id: "atlas", reasoning: true };
@@ -570,6 +570,58 @@ test("任务上限不会挤掉草稿，移除需确认并释放名额", async t 
 	assert.equal(calls("send").length, 0);
 });
 
+test("跨项目任务优先待确认，切换同名会话保留原项目草稿", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click(sessions[0].title);
+	await field.fill("项目独立草稿");
+	await click("返回会话");
+	api.tasks = () => ({ tasks: [
+		{ ...sessions[0], status: "done" },
+		{ ...sessions[0], projectId: "p7", title: "跨项目审批", status: "waiting" },
+		{ ...sessions[1], projectId: "gone", title: "已移除的项目", status: "running" },
+	] });
+	await click("跨项目任务");
+	await expect(page.locator("dialog .task-link").first()).toContainText("等待确认 · Workshop 7");
+	await expect(button("已移除的项目")).toBeDisabled();
+	await click("跨项目审批");
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	assert.deepEqual(calls("open").at(-1), { projectId: "p7", sessionId: "s0" });
+	await click("返回会话");
+	await click("跨项目任务");
+	await page.locator("dialog .task-link").last().click();
+	await expect(field).toHaveValue("项目独立草稿");
+	assert.equal(calls("open").length, 2);
+});
+
+test("终端回执丢失后只核对序号和输出，收回权限立即关面板", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	await expect(button("新建会话")).toBeVisible();
+	await expect(button("项目终端")).toBeHidden();
+	const rights = { terminal: true };
+	api.ping = () => ({ ok: true, scope: "one", rights });
+	const wake = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+	const shell = { handle: "test", cursor: 0, shell: "Test", running: true, sequence: 0 };
+	api.termOpen = () => shell;
+	api.termInput = () => { shell.sequence++; return 0; };
+	api.termPoll = ({ since }) => ({ ...shell, cursor: shell.sequence, data: shell.sequence > since ? "fixture result" : "" });
+	await wake();
+	await click("项目终端");
+	const input = page.getByLabel("输入命令");
+	await input.fill("echo fixture");
+	await click("执行命令");
+	await expect(page.getByLabel("终端输出")).toHaveText("fixture result");
+	await expect(input).toHaveValue("");
+	await wake();
+	await expect.poll(() => calls("termPoll").at(-1)?.since).toBe(1);
+	assert.deepEqual(calls("termInput"), [{ projectId: "demo", handle: "test", line: "echo fixture", sequence: 0 }]);
+	rights.terminal = false;
+	await wake();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(button("项目终端")).toBeHidden();
+});
+
 test("Android 仅原生客户端标记允许在 WebView 拍照", async t => {
 	const { page, click, button } = await fixture(t);
 	await click("列表页的加载逻辑");
@@ -581,6 +633,10 @@ test("Android 仅原生客户端标记允许在 WebView 拍照", async t => {
 	await expect(button("拍照")).toHaveCount(0);
 	await click("关闭");
 	await setUA(ua + " PiDeckRemote/1");
+	await click("添加图片");
+	await expect(button("拍照")).toBeVisible();
+	await click("关闭");
+	await setUA(ua + " PiDeckRemote/2");
 	await click("添加图片");
 	const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: 3000 }), click("拍照")]);
 	assert.equal(picker.isMultiple(), false);

@@ -17,7 +17,7 @@ const MAX_OUTPUT_CHARS: usize = 180_000;
 const READ_CHUNK: usize = 8192;
 
 #[derive(Default)]
-struct Buffer {
+pub(crate) struct Buffer {
     chunks: VecDeque<(u64, String)>,
     next_seq: u64,
     chars: usize,
@@ -39,7 +39,7 @@ impl Buffer {
         }
     }
 
-    fn read(&self, since: u64) -> (String, u64, bool) {
+    pub(crate) fn read(&self, since: u64) -> (String, u64, bool) {
         let first = self.chunks.front().map(|(seq, _)| *seq).unwrap_or(self.next_seq);
         let dropped = since < first || since > self.next_seq;
         let mut out = String::new();
@@ -350,10 +350,19 @@ fn spawn_reader<R: Read + Send + 'static>(
     });
 }
 
-fn spawn_shell(spec: &ShellSpec, cwd: &str) -> Result<(Child, ChildStdin, Arc<Mutex<Buffer>>, Arc<AtomicUsize>), String> {
+type ShellPipes = (Child, ChildStdin, Arc<Mutex<Buffer>>, Arc<AtomicUsize>);
+
+pub(crate) fn remote_shell(cwd: &Path) -> Result<(String, ShellPipes), String> {
+    let spec = resolve_shell(None)?;
+    let pipes = spawn_shell(&spec, cwd, true)?;
+    Ok((spec.label, pipes))
+}
+
+fn spawn_shell(spec: &ShellSpec, cwd: &Path, remote: bool) -> Result<ShellPipes, String> {
     let mut command = Command::new(&spec.program);
+    // Keep the local PowerShell execution policy for mobile sessions.
     command
-        .args(&spec.args)
+        .args(spec.args.iter().filter(|arg| !(remote && spec.id == "powershell" && matches!(arg.as_str(), "-ExecutionPolicy" | "Bypass"))))
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -363,6 +372,11 @@ fn spawn_shell(spec: &ShellSpec, cwd: &str) -> Result<(Child, ChildStdin, Arc<Mu
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    if remote {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
     }
     let mut child = command
         .spawn()
@@ -431,7 +445,7 @@ pub fn create(project_id: &str, cwd: &Path, shell: Option<&str>) -> Result<Value
     }
     let cwd_string = cwd.to_string_lossy().to_string();
     let spec = resolve_shell(shell)?;
-    let (child, stdin, buffer, readers) = spawn_shell(&spec, &cwd_string)?;
+    let (child, stdin, buffer, readers) = spawn_shell(&spec, cwd, false)?;
     let mut map = sessions().lock().unwrap_or_else(|e| e.into_inner());
     let title = next_title(project_id, &map);
     let id = next_id();
@@ -584,7 +598,7 @@ pub fn restart(id: &str) -> Result<Value, String> {
         terminate(old);
     }
     let spec = resolve_shell(Some(&old.shell_id)).or_else(|_| resolve_shell(None))?;
-    let (child, stdin, buffer, readers) = spawn_shell(&spec, &old.cwd)?;
+    let (child, stdin, buffer, readers) = spawn_shell(&spec, Path::new(&old.cwd), false)?;
     old.shell_id = spec.id;
     old.shell_label = spec.label;
     old.child = Some(child);

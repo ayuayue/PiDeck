@@ -20,7 +20,15 @@ xcodebuild -project PiDeckMobile.xcodeproj -scheme PiDeckMobile \
   -destination 'platform=iOS Simulator,id=<UDID>' test
 ```
 
-`Tests/ConnectionTests.swift` 使用虚构地址和临时偏好域，测试输入语法、端口、私网范围、同源导航、一次性片段、最近列表、局域网内存隔离与 iOS 17+ HTTPS 持久会话。`Tests/RemoteProbeTests.swift` 使用合成响应和注入的检测函数，检查地址限制、请求隔离、响应判定、拒绝重定向、限速、取消和移除后的迟到结果。两组测试都不发网络请求。
+`Tests/ConnectionTests.swift` 使用虚构地址和临时偏好域，测试输入语法、端口、私网范围、同源导航、一次性片段、最近列表、局域网内存隔离与 iOS 17+ HTTPS 持久会话。`Tests/RemoteProbeTests.swift` 使用合成响应和注入的检测函数，检查地址限制、请求隔离、响应判定、拒绝重定向、限速、取消和移除后的迟到结果。`Tests/FileDownloadTests.swift` 使用合成 Cookie、HTTP 响应和内存数据验证下载链接、同源请求、重定向和撤权拒绝、文件名与 8 MiB 边界。三组测试都不发网络请求。
+
+## 下载与连接恢复
+
+- 项目文件预览中点「下载」，核对原生提示的电脑地址和文件路径，点「保存到文件」，下载完成后在系统选择器中选位置。下载上限 8 MiB，应用只在内存准备导出内容，不打开文件。确认、传输和系统保存阶段均可取消。
+- UA 追加 `PiDeckRemote/2`。网页点击时同步导航到 `pideck-download://save?projectId=<encodeURIComponent(projectId)>&path=<encodeURIComponent(path)>`。仅处理已打开根页的主框架到主框架 GET，拦截后取消导航，不注册外部协议。`location.href` 可能被 WebKit 归为 `.other`，公开 API 无法证明手势，因此真实链接和同步赋值均需用户点原生确认后才读取登录并请求文件。
+- 使用当前电脑的独立 WebKit 数据区，仅向它的 `/api/download` 发送带对应 HttpOnly Cookie 的同源 JSON POST。临时 URLSession 不共享凭据、缓存或 Cookie，不跟随重定向。拒绝撤权、非预期响应、文件名不符和超限数据。导出前再次核对前台窗口、当前页和登录。后台、换页和切换电脑会取消本次准备并清除待导出内容，已经交给系统文件提供方的内容无法远程收回。
+- 工作台加载超过连续前台 30 秒或页面进程退出时显示重试入口。已有页面回前台保留原 WKWebView，网页处理网络恢复与授权复核，不自动刷新草稿或重发操作。下载请求等待 15 秒、资源总超时 45 秒，断网或取消后请重新点下载。进程回收会丢失未发送草稿。
+- 真机验证时检查原生确认前取消、导出取消、锁屏返回、下载中撤权与断网、切换电脑、同名文件处理和保存内容。覆盖空文件、中文文件名、恰好 8 MiB 和多一字节的文件，确认下载不重复、不影响草稿。
 
 ## 最近电脑的在线状态
 

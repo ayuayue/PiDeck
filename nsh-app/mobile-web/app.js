@@ -1,5 +1,6 @@
 import { action, api, button, clip, close, display, el, failure, icon, input, invalidate, panel, search, uid } from "./ui.js";
 import { chat } from "./chat.js";
+import { terminal } from "./console.js";
 import { files } from "./files.js";
 
 const app = document.querySelector("#app");
@@ -244,8 +245,10 @@ function workbench(host) {
 	const access = el("p", "meta");
 	const health = el("span");
 	const manager = action("computer", "管理电脑", () => computers(true, el("div", "stack", access, notices?.settings), health));
-	const top = el("header", "bar", brand(), appearance(), manager);
+	const top = el("header", "bar", brand(), action("tasks", "跨项目任务", monitor), appearance(), manager);
 	const projects = button("切换项目", () => chooseProject(host.projects, select), "row grow");
+	const shell = action("tool", "项目终端", () => terminal(project));
+	shell.hidden = true;
 	const browse = action("folder", "项目文件", () => files(project));
 	const list = el("div", "scroll rows grow");
 	const count = el("span", "meta");
@@ -272,18 +275,23 @@ function workbench(host) {
 		if (pending.length === 1) showTask(pending[0]); else taskCenter();
 	}, "outline wide");
 	reminder.hidden = true;
-	const rail = el("aside", "rail", top, el("div", "row project", projects, browse), filter, heading, list,
+	const rail = el("aside", "rail", top, el("div", "row project", projects, shell, browse), filter, heading, list,
 		el("footer", "stack", reminder, host.readOnly ? null : start, el("div", "row meta", dot, clip(host.name), status)));
 	function applyRights(rights) {
 		if (!rights) return;
 		const readOnly = rights.readOnly === true;
-		const upload = !readOnly && rights.upload === true, gitWrite = !readOnly && rights.gitWrite === true;
+		const labels = { upload: "上传文件", edit: "编辑文件", gitWrite: "Git 写入", gitSync: "Git 同步", terminal: "终端" };
+		const grants = Object.keys(labels).filter(k => !readOnly && rights[k] === true);
 		const expires = rights.expiresAt ? " · 授权至 " + new Date(rights.expiresAt).toLocaleString() : "";
-		access.textContent = [readOnly ? "仅查看" : "允许对话", upload && "上传文件", gitWrite && "Git 写入"].filter(Boolean).join(" · ") + expires;
-		if (host.projects.some(p => !!p.upload !== upload || !!p.gitWrite !== gitWrite)) {
-			if (document.querySelector("dialog .browser")) close();
-			for (const p of host.projects) Object.assign(p, { upload, gitWrite });
+		access.textContent = [readOnly ? "仅查看" : "允许对话", ...grants.map(k => labels[k])].join(" · ") + expires;
+		for (const key in labels) {
+			const on = grants.includes(key);
+			if (!host.projects.some(p => !!p[key] !== on)) continue;
+			const panel = document.querySelector("dialog .browser");
+			if (panel && (panel.matches(".editor") ? key === "edit" : panel.matches(".console") ? key === "terminal" : true)) close();
+			for (const p of host.projects) p[key] = on;
 		}
+		shell.hidden = !project?.terminal;
 		if (readOnly === !!host.readOnly) return;
 		close();
 		host.readOnly = readOnly;
@@ -355,6 +363,50 @@ function workbench(host) {
 	function summary(task) {
 		const status = task.notice || task.chat.activity;
 		return [task.chat.offline && "连接中断", status, task.chat.draft && "草稿"].filter(Boolean).join(" · ");
+	}
+	function monitor() {
+		const rows = el("div", "scroll rows");
+		const info = el("span", "meta grow", "正在读取…");
+		const refresh = action("refresh", "刷新任务", load);
+		panel("跨项目任务", el("div", "row crumbs", info, refresh), rows);
+		const names = { waiting: "等待确认", running: "运行中", failed: "回复中断", stopped: "已停止", done: "已完成" };
+		let key = "", timer;
+		async function load() {
+			clearTimeout(timer);
+			if (!rows.isConnected) return;
+			if (!document.hidden) {
+				refresh.disabled = true;
+				try {
+					const result = await api("tasks");
+					if (!rows.isConnected) return;
+					const rank = t => Object.keys(names).indexOf(t.status);
+					const entries = result.tasks.filter(t => names[t.status]).sort((a,b) => rank(a) - rank(b));
+					info.textContent = "电脑当前保留的任务 · " + entries.length;
+					const next = JSON.stringify(entries.map(t => [t.projectId, t.id, t.title, t.status, t.readOnly]));
+					if (key !== next) {
+						key = next;
+						rows.replaceChildren();
+						for (const t of entries) {
+							const target = host.projects.find(p => p.id === t.projectId);
+							const jump = () => {
+								if (!target) return;
+								close();
+								if (project !== target) select(target);
+								open(t);
+							};
+							const row = button(t.title || "未命名会话", jump, "task-link wide", clip(t.title || "未命名会话"),
+								el("span", "meta clip", [names[t.status], target?.name || "请刷新项目", t.backend].join(" · ")));
+							row.disabled = !target;
+							rows.append(row);
+						}
+						if (!entries.length) rows.append(el("p", "empty", "暂无任务"));
+					}
+				} catch (error) { info.textContent = error.message + "，正在重试…"; }
+				finally { refresh.disabled = false; }
+			}
+			if (rows.isConnected) timer = setTimeout(load, 5000);
+		}
+		load();
 	}
 	function taskCenter(limit = false) {
 		taskSheet = el("div", "scroll rows");
@@ -506,6 +558,7 @@ function workbench(host) {
 	function select(next) {
 		leave();
 		project = next;
+		shell.hidden = !next?.terminal;
 		scope = "";
 		query = "";
 		filter.querySelector("input").value = "";

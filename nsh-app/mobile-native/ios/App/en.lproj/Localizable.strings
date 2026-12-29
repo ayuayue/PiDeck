@@ -32,3 +32,10 @@
 "lan.warning" = "Credentials, messages and files could be read or changed in transit. Continue only on a trusted local network.";
 "load.failed" = "Cannot open the computer. Check its remote service, network and certificate.";
 "retry" = "Retry";
+"download.confirm" = "Download this file?";
+"download.save" = "Save to Files";
+"download.progress" = "Downloading…";
+"download.dismiss" = "OK";
+"download.failed" = "Download incomplete. Check the connection, file and destination, then try again.";
+"download.denied" = "Download denied. Check access on your computer or pair again.";
+"download.large" = "This file exceeds the 8 MiB download limit.";

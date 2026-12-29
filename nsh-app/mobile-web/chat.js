@@ -92,7 +92,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	}
 	const add = action("image", "添加图片", () => {
 		const choices = el("div", "stack inset", button("从相册选择", () => pick(false), "outline"));
-		if (/ PiDeckRemote\/1\b/.test(navigator.userAgent) || "capture" in images && !/; wv\)/.test(navigator.userAgent)) choices.append(button("拍照", () => pick(true), "outline"));
+		if (/ PiDeckRemote\/[12]\b/.test(navigator.userAgent) || "capture" in images && !/; wv\)/.test(navigator.userAgent)) choices.append(button("拍照", () => pick(true), "outline"));
 		choices.append(el("p", "meta", "最多 4 张，支持 PNG、JPEG 和 WebP。超过单张 4 MiB 或合计 8 MiB 时会尝试压缩新图片。"));
 		panel("添加图片", choices);
 	});

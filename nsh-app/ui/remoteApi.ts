@@ -2,7 +2,11 @@ import { Core } from "pideck-core";
 
 export type RemoteMode = "tailscale" | "lan";
 
-export interface RemoteDevice {
+export const REMOTE_GRANTS = ["upload", "edit", "gitWrite", "gitSync", "terminal"] as const;
+export type RemoteGrants = Record<typeof REMOTE_GRANTS[number], boolean>;
+
+/** 旧设备可能缺少部分授权，保存时必须明确提交每一项。 */
+export interface RemoteDevice extends Partial<RemoteGrants> {
   id: string;
   name: string;
   mode: RemoteMode;
@@ -10,8 +14,6 @@ export interface RemoteDevice {
   lastSeen: number;
   readOnly: boolean;
   note?: string;
-  upload?: boolean;
-  gitWrite?: boolean;
   expiresAt?: number;
 }
 
@@ -32,7 +34,7 @@ export interface RemoteStatus {
 export type RemoteAction =
   | { op: "status" | "stop" | "refresh" }
   | { op: "diagnose"; mode: RemoteMode; address?: string }
-  | { op: "update"; id: string; note: string; readOnly: boolean; upload: boolean; gitWrite: boolean }
+  | ({ op: "update"; id: string; note: string; readOnly: boolean } & RemoteGrants)
   | { op: "start"; mode: "tailscale" }
   | { op: "start"; mode: "lan"; address: string }
   | { op: "decide"; id: string; allow: boolean; readOnly: boolean }

@@ -1,5 +1,8 @@
 import { action, api, button, clip, el, failure, icon, input, panel } from "./ui.js";
 
+import { editor } from "./editor.js";
+import { gitSync } from "./git-sync.js";
+
 const LIMIT = 8 * 1024 * 1024;
 const TOO_LARGE = "文件超过 8 MiB，无法传输";
 const BROWSER_HINT = "当前应用可能限制下载，请在系统浏览器中打开此页面后下载。";
@@ -55,7 +58,7 @@ function diff(text) {
 	return pre;
 }
 
-export function files(project, initial = "tree") {
+export function files(project, initial = "tree", filePath) {
 	const projectId = project.id;
 	const body = el("div", "scroll rows grow");
 	const tabs = el("div", "row tabs");
@@ -153,6 +156,10 @@ export function files(project, initial = "tree") {
 		const notice = el("p", "file-notice meta");
 		notice.setAttribute("role", "status");
 		const get = button("下载", async () => {
+			if (/ PiDeckRemote\/2\b/.test(navigator.userAgent)) {
+				location.href = "pideck-download://save?projectId=" + encodeURIComponent(projectId) + "&path=" + encodeURIComponent(path);
+				return;
+			}
 			get.disabled = true;
 			notice.textContent = "正在准备下载…";
 			try {
@@ -168,6 +175,9 @@ export function files(project, initial = "tree") {
 			get.disabled = true;
 			notice.textContent = TOO_LARGE;
 		}
+		if (project.edit && !image && !data.binary) {
+			crumb.insertBefore(button("编辑文件", () => editor(project, path, () => files(project, "read", path)), "", "编辑"), crumb.lastChild);
+		}
 		crumb.insertBefore(get, crumb.lastChild);
 		body.append(notice);
 		if (image && /^image\/(png|jpeg|gif|webp)$/i.test(data.mime)) {
@@ -182,7 +192,8 @@ export function files(project, initial = "tree") {
 
 	function changes(data) {
 		if (!data.isRepo) { body.append(el("p", "empty", "此项目不是 Git 仓库")); return; }
-		body.append(el("div", "row branch", icon("git"), clip(data.branch || "HEAD"), `${data.files.length} 个文件`));
+		body.append(el("div", "row branch", icon("git"), clip(data.branch || "HEAD"), `${data.files.length} 个文件`,
+			button("分支与同步", () => gitSync(project, () => files(project, "git")), "outline")));
 		if (!data.files.length) body.append(el("p", "empty", "工作区没有变更"));
 		const { write, writeError } = data;
 		// Never filter a staged list down to the visible rows: the tree identifies the entire snapshot.
@@ -239,5 +250,5 @@ export function files(project, initial = "tree") {
 			if (data.truncated) body.prepend(el("p", "meta file-notice", op === "search" ? "仅显示部分结果，请缩小搜索范围" : "内容较长，仅显示前一部分"));
 		} catch (error) { if (key === seq) body.replaceChildren(failure(error, refresh)); }
 	}
-	load(initial);
+	load(initial, filePath);
 }

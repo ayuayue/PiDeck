@@ -230,6 +230,14 @@ fn http_enforces_read_only_and_revocation() {
         "remote.update",
         "remote.decide",
         "terminal.open",
+        "editRead",
+        "editSave",
+        "gitPush",
+        "gitPull",
+        "termOpen",
+        "termPoll",
+        "termInput",
+        "termClose",
     ] {
         assert_eq!(req(op, &data, cookie).0, 403, "{op}");
     }
@@ -262,6 +270,27 @@ fn http_enforces_read_only_and_revocation() {
     );
     assert_eq!(change(false, false, true)["gitWrite"], true);
     assert_eq!(req("upload", &upload, cookie).0, 403);
+    for op in ["termOpen", "editRead", "editSave", "gitPush", "gitPull"] {
+        assert_eq!(req(op, &data, cookie).0, 403, "{op}");
+    }
+    let grant = || {
+        h.access().unwrap().update(id, &json!({"note":"Lab","readOnly":false,"upload":false,"gitWrite":false,"terminal":true})).unwrap()
+    };
+    grant();
+    let (code, _, shell) = req("termOpen", &data, cookie);
+    assert_eq!(code, 200, "{shell}");
+    assert_eq!(shell["running"], true);
+    assert_eq!(req("termOpen", &data, cookie).2["handle"], shell["handle"]);
+    let mut input =
+        json!({"projectId":"p","sequence":0,"handle":shell["handle"],"line":"one\ntwo"});
+    assert_eq!(req("termInput", &input, cookie).0, 400);
+    input["line"] = json!("echo mobile-fixture");
+    assert_eq!(req("termInput", &input, cookie).2["sequence"], 1);
+    assert_eq!(req("termInput", &input, cookie).0, 409);
+    change(false, false, false);
+    assert_eq!(req("termPoll", &input, cookie).0, 403);
+    grant();
+    assert_eq!(req("termPoll", &input, cookie).0, 410);
     let rights = change(true, true, true);
     assert_eq!(rights["gitWrite"], false);
     assert_eq!(rights["upload"], false);
@@ -452,7 +481,7 @@ lines.on('line', raw => {
         assert_eq!(output.next().unwrap().unwrap(), event);
         let view = call(
             "update",
-            json!({"id":pending["id"],"note":"Lab phone","readOnly":read_only,"upload":!read_only,"gitWrite":!read_only}),
+            json!({"id":pending["id"],"note":"Lab phone","readOnly":read_only,"upload":!read_only,"gitWrite":!read_only,"terminal":!read_only,"edit":!read_only,"gitSync":!read_only}),
         );
         assert_eq!(view["devices"][0]["readOnly"], read_only);
         writeln!(input, "ready").unwrap();

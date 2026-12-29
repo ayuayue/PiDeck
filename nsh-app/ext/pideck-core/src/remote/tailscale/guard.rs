@@ -12,7 +12,7 @@ pub(super) fn stop(child: &mut Child) {
 #[cfg(unix)]
 pub(super) use unix::Guard;
 #[cfg(windows)]
-pub(super) use windows::Guard;
+pub(crate) use windows::Guard;
 
 #[cfg(windows)]
 mod windows {

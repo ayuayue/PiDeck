@@ -226,7 +226,18 @@ dialog:has(.browser) { width: min(100%, 900px); }
 .tabs .active { background: var(--paper); }
 .crumbs { margin: 0 8px; color: var(--muted); font-size: var(--control); }
 .crumbs > .clip:first-child { padding-left: 8px; }
-.branch { color: var(--muted); padding: 12px; }
+.branch { color: var(--muted); padding: 8px; }
+.branch button { padding-inline: 8px; }
+.console { height: calc(var(--view) * .86); padding-bottom: var(--safe); }
+.console > :not(header) { margin-inline: 12px; }
+.console > .row { min-height: 36px; }
+.console .row > .meta { text-align: right; }
+.console pre { background: var(--ash); padding: 12px; font: var(--control)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.console .stack { gap: 4px; }
+.console .stack .row { justify-content: space-between; gap: 4px; }
+.console .stack button { padding-inline: 6px; }
+.console .stack .square { background: var(--ink); color: var(--inverse); }
+.console > p { margin-top: 8px; }
 .source { padding: 8px; font-size: var(--control); }
 .diff span { display: block; width: max-content; min-width: 100%; padding: 0 4px; }
 .insert { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); }

@@ -111,6 +111,35 @@ public class MainActivityTest {
         }
     }
 
+    @Test public void slowOpenOnlyTimesOutInForegroundAndRetryRequiresNewLANConsentWithoutPairCode() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            ((EditText) activity.findViewById(R.id.address)).setText(SAMPLE + "/#pair=12345678");
+            activity.findViewById(R.id.connect).performClick();
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            var main = shadowOf(android.os.Looper.getMainLooper());
+            main.idle();
+            View root = activity.findViewById(android.R.id.content);
+            WebView original = findWebView(root);
+            assertNotNull(original);
+            controller.pause().stop();
+            main.idleFor(java.time.Duration.ofSeconds(31));
+            controller.restart().start().resume();
+            assertSame(original, findWebView(root));
+            main.idleFor(java.time.Duration.ofSeconds(31));
+            assertNull(findWebView(root));
+            activity.findViewById(R.id.retry).performClick();
+            assertNull(findWebView(root));
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            main.idle();
+            WebView retry = findWebView(root);
+            assertEquals(SAMPLE + "/", shadowOf(retry).getLastLoadedUrl());
+            retry.getWebViewClient().onPageFinished(retry, SAMPLE + "/");
+            main.idleFor(java.time.Duration.ofSeconds(31));
+            assertSame(retry, findWebView(root));
+        }
+    }
+
     @Test public void checkRequiresConsentAndCancelLeavesHistoryUntouched() {
         try (var controller = Robolectric.buildActivity(MainActivity.class)) {
             MainActivity activity = controller.get();

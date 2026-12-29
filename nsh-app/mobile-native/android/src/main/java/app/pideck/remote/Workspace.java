@@ -36,18 +36,38 @@ final class Workspace {
     private int requestCode;
     private boolean document;
     private ValueCallback<Uri[]> picker;
-    private boolean closed;
+    private boolean closed, loaded;
+    DocumentSave save;
+    private final Runnable deadline;
+
+    boolean canDownload() {
+        return !closed && loaded && activity.unlocked() && !activity.isFinishing() && picker == null && endpoint.allowsPage(view.getUrl());
+    }
+
+    void pause() {
+        view.removeCallbacks(deadline);
+        if (save != null) save.paused();
+    }
+
+    void resume() {
+        view.onResume();
+        view.removeCallbacks(deadline);
+        if (!loaded) view.postDelayed(deadline, 30000);
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     Workspace(MainActivity activity, Endpoint target) {
         this.activity = activity;
         endpoint = target;
+        deadline = () -> {
+            if (!closed && !loaded && activity.unlocked()) activity.pageResult(this, false);
+        };
         view = new WebView(activity);
         view.setSaveEnabled(false);
         view.setBackgroundColor(activity.getColor(R.color.paper));
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         WebSettings settings = view.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " PiDeckRemote/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " PiDeckRemote/2");
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -58,6 +78,17 @@ final class Workspace {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 String url = request.getUrl().toString();
                 if (!request.isForMainFrame() || request.isRedirect() || !"GET".equals(request.getMethod())) return true;
+                if ("pideck-download".equals(request.getUrl().getScheme())) {
+                    if (v == view && request.hasGesture() && canDownload() && save == null) {
+                        FileDownload file = FileDownload.parse(url);
+                        if (file == null) Toast.makeText(activity, R.string.download_failed, Toast.LENGTH_LONG).show();
+                        else {
+                            save = new DocumentSave(activity, Workspace.this, file);
+                            save.choose();
+                        }
+                    }
+                    return true;
+                }
                 if (target.allowsPage(url)) return false;
                 if (!closed && request.hasGesture()) activity.switchTo(Endpoint.parse(url));
                 return true;
@@ -69,6 +100,9 @@ final class Workspace {
 
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
                 if (!closed) {
+                    loaded = false;
+                    if (save != null) save.finish(0);
+                    if (activity.unlocked()) resume();
                     clearImages();
                     activity.taskTitle(Workspace.this, null);
                 }
@@ -80,6 +114,8 @@ final class Workspace {
 
             @Override public void onPageFinished(WebView v, String url) {
                 if (!closed && target.allowsPage(url)) {
+                    loaded = true;
+                    v.removeCallbacks(deadline);
                     v.clearHistory();
                     activity.pageResult(Workspace.this, true);
                 }
@@ -108,7 +144,7 @@ final class Workspace {
             }
 
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> result, FileChooserParams params) {
-                if (closed || v != view || picker != null || !target.allowsPage(v.getUrl()) || !activity.unlocked()) return false;
+                if (closed || v != view || save != null || picker != null || !target.allowsPage(v.getUrl()) || !activity.unlocked()) return false;
                 picker = result;
                 if (params.isCaptureEnabled()) {
                     requestCode = CAMERA;
@@ -221,6 +257,8 @@ final class Workspace {
 
     void close() {
         closed = true;
+        view.removeCallbacks(deadline);
+        if (save != null) save.finish(0);
         clearImages();
         view.destroy();
     }

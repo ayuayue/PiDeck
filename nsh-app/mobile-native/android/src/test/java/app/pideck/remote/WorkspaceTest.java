@@ -56,6 +56,101 @@ public class WorkspaceTest {
         web.getWebViewClient().onPageFinished(web, ORIGIN);
     }
 
+    private void download(boolean main, boolean gesture, boolean redirect) {
+        assertTrue(web.getWebViewClient().shouldOverrideUrlLoading(web, new android.webkit.WebResourceRequest() {
+            @Override public Uri getUrl() { return Uri.parse("pideck-download://save?projectId=p&path=a%2Fb.txt"); }
+            @Override public boolean isForMainFrame() { return main; }
+            @Override public boolean isRedirect() { return redirect; }
+            @Override public boolean hasGesture() { return gesture; }
+            @Override public String getMethod() { return "GET"; }
+            @Override public java.util.Map<String, String> getRequestHeaders() { return java.util.Collections.emptyMap(); }
+        }));
+    }
+
+    private void login() {
+        android.webkit.CookieManager.getInstance().setCookie(ORIGIN, "__Host-pideck=" + "z".repeat(43) + "; Secure; HttpOnly; Path=/");
+    }
+
+    @Test public void downloadRequiresGestureAndCurrentMainPageAndCancellationFreesPicker() {
+        open();
+        login();
+        download(false, true, false);
+        download(true, false, false);
+        download(true, true, true);
+        web.loadUrl("https://other.lab.ts.net:18443/");
+        download(true, true, false);
+        web.loadUrl(ORIGIN);
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+        download(true, true, false);
+        var pick = shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(pick);
+        assertEquals(DocumentSave.FIRST_REQUEST, pick.requestCode);
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, pick.intent.getAction());
+        assertEquals("application/octet-stream", pick.intent.getType());
+        assertEquals("b.txt", pick.intent.getStringExtra(Intent.EXTRA_TITLE));
+        assertNull(pick.intent.getData());
+        assertFalse(choose(false));
+        download(true, true, false);
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+        controller.pause().stop();
+        activity.onActivityResult(pick.requestCode, MainActivity.RESULT_CANCELED, null);
+        controller.restart().start().resume();
+        assertTrue(choose(false));
+    }
+
+    @Test public void lockAndNavigationDropDownloadResults() {
+        open();
+        login();
+        download(true, true, false);
+        assertNotNull(shadowOf(activity).getNextStartedActivityForResult());
+        activity.getSharedPreferences("remote", 0).edit().putBoolean("lock", true).commit();
+        controller.pause().stop();
+        activity.onActivityResult(DocumentSave.FIRST_REQUEST, MainActivity.RESULT_OK, new Intent().setData(Uri.parse("file:///local")));
+        controller.restart().start().resume();
+        assertFalse(activity.unlocked());
+        web.getWebViewClient().onPageStarted(web, ORIGIN, null);
+        web.getWebViewClient().onPageFinished(web, ORIGIN);
+        download(true, true, false);
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+    }
+
+    @Test public void stalePickerResultCannotConsumeNewDownloadAfterNavigation() {
+        open();
+        login();
+        download(true, true, false);
+        int first = shadowOf(activity).getNextStartedActivityForResult().requestCode;
+        web.getWebViewClient().onPageStarted(web, ORIGIN, null);
+        web.getWebViewClient().onPageFinished(web, ORIGIN);
+        download(true, true, false);
+        int second = shadowOf(activity).getNextStartedActivityForResult().requestCode;
+        assertNotEquals(first, second);
+        controller.pause();
+        activity.onActivityResult(first, MainActivity.RESULT_CANCELED, null);
+        controller.resume();
+        assertFalse(choose(false));
+        controller.pause();
+        activity.onActivityResult(second, MainActivity.RESULT_CANCELED, null);
+        controller.resume();
+        assertTrue(choose(false));
+    }
+
+    @Test public void changedLoginAndInvalidSaveDestinationsNeverStartTransfer() {
+        open();
+        login();
+        for (String url : new String[]{"file:///local", "content://" + activity.getPackageName() + ".photos/x", "content://documents/x"}) {
+            download(true, true, false);
+            var pick = shadowOf(activity).getNextStartedActivityForResult();
+            assertNotNull(pick);
+            controller.pause().stop();
+            if (url.endsWith("documents/x")) android.webkit.CookieManager.getInstance().removeAllCookie();
+            activity.onActivityResult(pick.requestCode, MainActivity.RESULT_OK,
+                    new Intent().setData(Uri.parse(url)).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+            controller.restart().start().resume();
+        }
+        assertEquals(activity.getString(R.string.download_denied), org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        assertTrue(choose(false));
+    }
+
     private void title(String value) { web.getWebChromeClient().onReceivedTitle(web, value); }
 
     @Test public void deniedOrDisabledNotificationsStayOff() {
@@ -200,7 +295,7 @@ public class WorkspaceTest {
 
     @Test public void deniedCameraDoesNotBreakDocumentPicker() {
         open();
-        assertTrue(web.getSettings().getUserAgentString().endsWith(" PiDeckRemote/1"));
+        assertTrue(web.getSettings().getUserAgentString().endsWith(" PiDeckRemote/2"));
         assertTrue(choose(true));
         var request = shadowOf(activity).getLastRequestedPermission();
         assertArrayEquals(new String[]{Manifest.permission.CAMERA}, request.requestedPermissions);

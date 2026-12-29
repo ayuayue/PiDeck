@@ -1,4 +1,4 @@
-//! Remote Git edits are limited to one regular file or a previously reviewed index.
+//! Remote Git edits target one file, a reviewed index, or the current branch's upstream.
 use super::{ApiError, ApiResult, access::secret};
 use base64::prelude::*;
 use serde_json::{Value, json};
@@ -14,7 +14,10 @@ use std::{
 };
 
 #[cfg(test)]
+mod sync_tests;
+#[cfg(test)]
 mod tests;
+mod upstream;
 
 fn conflict(reason: &str) -> ApiError {
     ApiError(409, reason.into())
@@ -367,6 +370,23 @@ impl Drop for IndexLock {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.copy);
         let _ = fs::remove_file(&self.lock);
+    }
+}
+
+pub(super) fn sync(
+    root: &Path,
+    op: &str,
+    body: &Value,
+    authorize: impl Fn() -> ApiResult<()>,
+) -> ApiResult<Value> {
+    match op {
+        "gitInfo" => upstream::info(&Git::open(root)?),
+        "gitLog" => upstream::log(&Git::open(root)?),
+        "gitPull" | "gitPush" => {
+            authorize()?;
+            upstream::apply(root, op, body, authorize)
+        }
+        _ => Err(ApiError::bad()),
     }
 }
 

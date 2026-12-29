@@ -10,10 +10,10 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
-use super::{ApiError, ApiResult};
+use super::{ApiError, ApiResult, console::Consoles};
 
 const MONTH: u64 = 30 * 86400 * 1000;
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -61,6 +61,9 @@ pub(super) struct Rights {
     pub read_only: bool,
     pub upload: bool,
     pub git_write: bool,
+    pub edit: bool,
+    pub terminal: bool,
+    pub git_sync: bool,
     pub expires_at: u64,
 }
 impl Rights {
@@ -69,6 +72,15 @@ impl Rights {
             return Err(ApiError(403, "此设备只有查看权限".into()));
         }
         match op {
+            "editRead" | "editSave" if !self.edit => {
+                Err(ApiError(403, "请在电脑上允许此设备编辑文件".into()))
+            }
+            "termOpen" | "termPoll" | "termInput" | "termClose" if !self.terminal => {
+                Err(ApiError(403, "请在电脑上允许此设备使用终端".into()))
+            }
+            "gitPull" | "gitPush" if !self.git_sync => {
+                Err(ApiError(403, "请在电脑上允许此设备同步 Git".into()))
+            }
             "upload" if !self.upload => Err(ApiError(403, "请在电脑上允许此设备上传文件".into())),
             "stage" | "unstage" | "commit" if !self.git_write => {
                 Err(ApiError(403, "请在电脑上允许此设备写入 Git".into()))
@@ -89,6 +101,12 @@ struct Device {
     upload: bool,
     #[serde(default)]
     git_write: bool,
+    #[serde(default)]
+    edit: bool,
+    #[serde(default)]
+    terminal: bool,
+    #[serde(default)]
+    git_sync: bool,
     digest: [u8; 32],
     origin: String,
     read_only: bool,
@@ -103,6 +121,9 @@ impl Device {
             read_only: self.read_only,
             upload: !self.read_only && self.upload,
             git_write: !self.read_only && self.git_write,
+            edit: !self.read_only && self.edit,
+            terminal: !self.read_only && self.terminal,
+            git_sync: !self.read_only && self.git_sync,
             expires_at: self.expires,
         }
     }
@@ -127,6 +148,7 @@ pub(super) struct Access {
     file: PathBuf,
     origin: String,
     devices: Vec<Device>,
+    pub consoles: Consoles,
     invite: Option<Invitation>,
     pending: Option<Pending>,
     attempts: Vec<Instant>,
@@ -145,6 +167,7 @@ impl Access {
         Ok(Self {
             file,
             devices,
+            consoles: Consoles::default(),
             origin: String::new(),
             invite: None,
             pending: None,
@@ -194,6 +217,7 @@ impl Access {
 
     pub fn stop(&mut self) {
         self.flush_activity();
+        self.consoles.clear();
         self.origin.clear();
         self.invite = None;
         self.pending = None;
@@ -222,7 +246,8 @@ impl Access {
         Ok(())
     }
 
-    fn expire(&mut self) {
+    pub fn expire(&mut self) {
+        self.consoles.expire();
         let t = now();
         self.devices.retain(|d| d.expires > t);
         if self.pending.as_ref().is_some_and(|p| p.expires <= t) {
@@ -257,6 +282,7 @@ impl Access {
                     json!({
                         "id":d.id,"name":d.name,"readOnly":d.read_only,"lastSeen":d.last_seen,
                         "note":d.note,"upload":d.rights().upload,"gitWrite":d.rights().git_write,"expiresAt":d.expires,
+                        "edit":d.rights().edit,"terminal":d.rights().terminal,"gitSync":d.rights().git_sync,
                         "mode":if d.lan {"lan"} else {"tailscale"},
                         "online":self.origin==d.origin && now().saturating_sub(d.last_seen)<30_000
                     })
@@ -344,6 +370,9 @@ impl Access {
             note: String::new(),
             upload: false,
             git_write: false,
+            edit: false,
+            terminal: false,
+            git_sync: false,
             digest: Sha256::digest(token.as_bytes()).into(),
             read_only,
             last_seen: now(),
@@ -381,6 +410,16 @@ impl Access {
         let read_only = flag("readOnly")?;
         let upload = flag("upload")?;
         let git_write = flag("gitWrite")?;
+        let optional = |key: &str| {
+            if data.get(key).is_some() {
+                flag(key)
+            } else {
+                Ok(false)
+            }
+        };
+        let edit = optional("edit")?;
+        let terminal = optional("terminal")?;
+        let git_sync = optional("gitSync")?;
         let note = data["note"].as_str().ok_or("设备备注无效")?.trim();
         if note.chars().count() > 64
             || note.chars().any(|c| {
@@ -400,11 +439,17 @@ impl Access {
         d.read_only = read_only;
         d.upload = !read_only && upload;
         d.git_write = !read_only && git_write;
+        d.edit = !read_only && edit;
+        d.terminal = !read_only && terminal;
+        d.git_sync = !read_only && git_sync;
         if !d.lan
             && let Err(e) = self.save()
         {
             self.devices[index] = previous;
             return Err(e);
+        }
+        if read_only || !terminal {
+            self.consoles.revoke(id);
         }
         Ok(())
     }
@@ -420,6 +465,7 @@ impl Access {
             self.devices.push(d);
             return Err(e);
         }
+        self.consoles.revoke(id);
         Ok(())
     }
 }

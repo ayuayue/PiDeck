@@ -19,7 +19,7 @@ async function fixture(t, mode = "local") {
 		history: { items: [{ kind: "user", text: "检查一下分页逻辑。" }, { kind: "assistant", text: "切换筛选条件后需要重置游标。" }] },
 		open: { handle: "demo", models: [model], state }, poll: { state }, ping: {},
 	};
-	const assets = ["ui.js", "chat.js", "composer.js", "files.js", "images.js", "timeline.js", "app.js", "ink.css", "composer.css", "files.css", "timeline.css", "icon.svg", "manifest.webmanifest"];
+	const assets = ["editor.js", "git-sync.js", "console.js", "editor.css", "git-sync.css", "ui.js", "chat.js", "composer.js", "files.js", "images.js", "timeline.js", "app.js", "ink.css", "composer.css", "files.css", "timeline.css", "icon.svg", "manifest.webmanifest"];
 	await page.route("**/*", async route => {
 		const { origin, pathname } = new URL(route.request().url());
 		if (origin === "https://composer.invalid") {

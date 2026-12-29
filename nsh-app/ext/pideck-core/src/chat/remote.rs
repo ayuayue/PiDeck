@@ -127,6 +127,24 @@ pub(crate) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
     }
 }
 
+pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
+    let engines = runtime_slot().lock().unwrap().runtimes.clone();
+    engines.into_iter().filter_map(|e| {
+        if !e.alive() { return None; }
+        let state = e.shared.lock().unwrap();
+        let session = state.session_id.as_ref().filter(|s| !s.is_empty())?.clone();
+        let status = if state.streaming {
+            if state.dialogs.is_empty() { "running" } else { "waiting" }
+        } else if state.error.is_some() { "failed" } else {
+            let end = state.events.iter().rev().find(|v| v["kind"] == "settled")?;
+            if end["aborted"] == true { "stopped" } else { "done" }
+        };
+        Some(crate::model::RuntimeTask {
+            project: e.project_id.clone(), cwd: e.cwd.clone(), session, backend: "pi", status, updated: state.updated_at,
+        })
+    }).collect()
+}
+
 pub(crate) fn action(id: u64, op: &str, body: &Value) -> Result<Value, String> {
     let engine = {
         let mut reg = runtime_slot().lock().unwrap();

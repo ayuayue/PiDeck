@@ -1,7 +1,7 @@
 //! 只租用 Tailscale 前台 Serve。释放子进程即退租，不对共享配置执行 off 或 reset。
 
 mod cli;
-mod guard;
+pub(super) mod guard;
 #[cfg(test)]
 mod tests;
 

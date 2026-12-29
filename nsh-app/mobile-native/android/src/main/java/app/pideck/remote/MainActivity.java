@@ -49,6 +49,12 @@ public final class MainActivity extends Activity {
     private TaskReminders reminders;
     private boolean stopped;
     private AlertDialog dialog;
+    private int saveRequest = DocumentSave.FIRST_REQUEST;
+
+    int nextSaveRequest() {
+        if (saveRequest > 0xffff) saveRequest = DocumentSave.FIRST_REQUEST;
+        return saveRequest++;
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -225,13 +231,21 @@ public final class MainActivity extends Activity {
         content.addView(screen);
         workspace = new Workspace(this, target);
         screen.addView(workspace.view, new LinearLayout.LayoutParams(-1, 0, 1));
+        workspace.resume();
         workspace.view.loadUrl(target.link);
     }
 
     void pageResult(Workspace source, boolean loaded) {
         if (workspace != source) return;
         lastLoad.put(source.endpoint.origin, loaded);
-        if (!loaded) { home(); error(R.string.open_failed); }
+        if (!loaded) {
+            home();
+            error(R.string.open_failed);
+            Button retry = content.findViewById(R.id.retry);
+            retry.setVisibility(View.VISIBLE);
+            String origin = source.endpoint.origin;
+            retry.setOnClickListener(v -> connect(Endpoint.parse(origin)));
+        }
     }
 
     void taskTitle(Workspace source, String title) {
@@ -275,6 +289,9 @@ public final class MainActivity extends Activity {
                 if (result == RESULT_OK && data != null) connect(Endpoint.parse(data.getStringExtra("SCAN_RESULT")));
                 else if (data != null || checkSelfPermission(android.Manifest.permission.CAMERA) != 0) error(R.string.unavailable);
             };
+        } else if (workspace != null && workspace.save != null && request == workspace.save.requestCode) {
+            DocumentSave save = workspace.save;
+            afterUnlock = () -> { if (workspace != null && workspace.save == save) save.picked(result, data); };
         } else if (workspace != null && (request == Workspace.PICK || request == Workspace.CAMERA)) {
             Workspace owner = workspace;
             if (request == Workspace.CAMERA) owner.cameraReturned(result);
@@ -301,6 +318,7 @@ public final class MainActivity extends Activity {
                         if (challenge != attempt) return;
                         challenge = null;
                         setLocked(false);
+                        if (workspace != null) workspace.resume();
                         deliver();
                     }
                     @Override public void onAuthenticationError(int code, CharSequence message) {
@@ -328,9 +346,17 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         reminders.refresh();
-        if (workspace != null) workspace.view.onResume();
         if (!unlocked()) authenticate();
-        else deliver();
+        else {
+            if (workspace != null) workspace.resume();
+            deliver();
+        }
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        if (workspace != null) workspace.pause();
+        super.onPause();
     }
 
     @Override protected void onStop() {

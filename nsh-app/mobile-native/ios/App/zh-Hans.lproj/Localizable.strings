@@ -32,3 +32,10 @@
 "lan.warning" = "凭据、会话和文件在传输中可能被读取或篡改。请只在可信局域网内继续。";
 "load.failed" = "无法打开电脑。请检查远程服务、网络和证书。";
 "retry" = "重试";
+"download.confirm" = "下载此文件？";
+"download.save" = "保存到文件";
+"download.progress" = "正在下载…";
+"download.dismiss" = "好";
+"download.failed" = "下载未完成，请检查网络、文件和保存位置后重试。";
+"download.denied" = "无权下载，请检查电脑授权或重新配对。";
+"download.large" = "文件超过 8 MiB，无法下载。";

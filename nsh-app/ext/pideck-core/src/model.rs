@@ -1,5 +1,15 @@
 use serde::{Deserialize, Serialize};
 
+/// A read-only snapshot. Observing a task never renews its runtime lease.
+pub(crate) struct RuntimeTask {
+    pub project: String,
+    pub cwd: String,
+    pub session: String,
+    pub backend: &'static str,
+    pub status: &'static str,
+    pub updated: f64,
+}
+
 /// TSX 展示用的项目视图。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

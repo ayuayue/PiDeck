@@ -1,5 +1,7 @@
 //! NSH desktop-only control plane. The network listener has no store dispatcher.
 mod access;
+mod console;
+mod edit;
 mod engine;
 mod gateway;
 mod git_write;
@@ -131,6 +133,9 @@ impl Service {
                 while let Err(mpsc::RecvTimeoutError::Timeout) =
                     rx.recv_timeout(Duration::from_secs(10))
                 {
+                    if let Ok(mut auth) = monitor.access() {
+                        auth.expire();
+                    }
                     let health = if server.is_finished() {
                         Err("远程监听已结束".into())
                     } else if let Some(s) = serve.as_mut() {

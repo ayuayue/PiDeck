@@ -1,0 +1,12 @@
+.git-sync .sync-body { padding: 8px var(--edge) var(--edge); gap: var(--edge); }
+.git-sync .sync-actions { margin-top: 8px; }
+.git-sync .sync-target { background: var(--ash); border-radius: var(--r); padding: 12px; }
+.git-sync .sync-target code + span { margin-top: 8px; }
+.git-sync .sync-branches { border-block: 1px solid var(--line); }
+.git-sync .sync-branches summary { min-height: var(--hit); color: var(--text); font-weight: 500; }
+.git-sync .sync-branches > div { color: var(--muted); padding-block: 4px; font-size: var(--caption); }
+.git-sync .sync-branches code { color: var(--text); }
+.git-sync .sync-log > div { padding-block: 12px; }
+.git-sync .sync-log > div + div { border-top: 1px solid var(--line); }
+.git-sync .sync-log code { font-size: var(--caption); line-height: inherit; }
+.git-sync .sync-done { color: var(--success); }

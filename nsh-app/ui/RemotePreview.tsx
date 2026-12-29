@@ -2,7 +2,7 @@
 import { keymap, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { coreApi } from "./api";
-import { createRemoteApi, type RemoteStatus } from "./remoteApi";
+import { createRemoteApi, REMOTE_GRANTS, type RemoteStatus } from "./remoteApi";
 import { SettingsModal } from "./SettingsModal";
 import { BRIGHT_WHITE, DARK } from "./theme";
 import { createWorkbench } from "./workbench";
@@ -36,13 +36,13 @@ function Preview() {
         break;
       case "remote.update": {
         const device = state.devices.find(d => d.id === body.id);
-        if (!device || Object.keys(body).length !== 5 || typeof body.note !== "string" ||
-            [body.readOnly, body.upload, body.gitWrite].some(value => typeof value !== "boolean") ||
-            (body.readOnly && (body.upload || body.gitWrite))) throw new Error("设备更新参数错误");
+        if (!device || Object.keys(body).length !== 3 + REMOTE_GRANTS.length || typeof body.note !== "string" ||
+            typeof body.readOnly !== "boolean" || REMOTE_GRANTS.some(key => typeof body[key] !== "boolean" || (body.readOnly && body[key]))) {
+          throw new Error("设备更新参数错误");
+        }
         device.note = body.note;
         device.readOnly = body.readOnly;
-        device.upload = body.upload;
-        device.gitWrite = body.gitWrite;
+        for (const key of REMOTE_GRANTS) device[key] = body[key];
         break;
       }
       case "remote.start":

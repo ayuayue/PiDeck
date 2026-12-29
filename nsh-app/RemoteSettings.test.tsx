@@ -99,7 +99,7 @@ test("远程连接：诊断跟随模式和选定地址，重新进入时使用�
   await app.waitFor("已检测地址 192.168.1.24");
 });
 
-test("远程连接：旧设备默认关闭写权限，备注和独立授权经确认才保存，只读清空两项", async () => {
+test("远程连接：旧设备默认关闭附加权限，备注、上传和 Git 写入经确认才保存", async () => {
   const app = await settings();
   await app.press("label:启用远程连接");
   await app.keyboard.press("mod+p");
@@ -110,6 +110,9 @@ test("远程连接：旧设备默认关闭写权限，备注和独立授权经�
   expect(app.texts().some(t => t.includes("最近活动") && t.includes("授权至"))).toBe(true);
   await app.press("label:编辑 测试手机");
   const flags = ["label:文件上传", "label:Git 写入"];
+  for (const label of ["编辑文件", "本地终端", "Git 同步"]) {
+    expect(app.accessibility(`label:${label}`)?.checked).toBe("false");
+  }
   const grants = () => flags.map(label => app.accessibility(label)?.checked);
   expect(grants()).toEqual(["false", "false"]);
   expect(app.texts().some(t => t.includes("通过 Agent 写文件") && t.includes("移动端的直接操作"))).toBe(true);
@@ -156,6 +159,72 @@ test("远程连接：旧设备默认关闭写权限，备注和独立授权经�
   expect(app.texts()).not.toContain("值班手机");
   await app.press("label:编辑 测试手机");
   expect(grants()).toEqual(["true", "false"]);
+});
+
+test("远程连接：编辑、终端和 Git 同步独立确认，窄屏可操作，只读清空全部授权", async () => {
+  const app = await settings();
+  await app.setViewport(1040, 640);
+  await app.keyboard.press("mod+l");
+  await app.waitFor("离线");
+  const edit = "label:编辑 " + "测试手机 · ".repeat(30);
+  const flags = ["label:文件上传", "label:Git 写入", "label:编辑文件", "label:本地终端", "label:Git 同步"];
+  const [, , fileEdit, terminal, gitSync] = flags;
+  const grants = () => flags.map(label => app.accessibility(label)?.checked);
+  const off = flags.map(() => "false");
+  async function confirm() {
+    await app.press("label:确认保存");
+    await app.waitFor(edit);
+  }
+  await app.press(edit);
+  await app.press("label:允许对话");
+  await app.press(fileEdit);
+  await app.scroll("id:remote-settings", 2000);
+  await app.press("label:保存更改");
+  expect(app.texts().some(t => t.includes("已有文件"))).toBe(true);
+  await app.press(gitSync);
+  expect(app.shows("label:确认保存")).toBe(false);
+  await app.press("label:保存更改");
+  expect(app.texts().some(t => t.includes("快进拉取") && t.includes("推送") && t.includes("上游分支"))).toBe(true);
+  await confirm();
+  expect(app.texts().some(t => t.includes("编辑文件") && t.includes("Git 同步") && !t.includes("Git 写入"))).toBe(true);
+  await app.press(edit);
+  expect(grants()).toEqual(["false", "false", "true", "false", "true"]);
+  await app.press(terminal);
+  await app.scroll("id:remote-settings", 2000);
+  await app.press("label:保存更改");
+  expect(app.texts().some(t => t.includes("执行任意命令"))).toBe(true);
+  expect(app.texts().some(t => t.includes("高风险") && t.includes("Shell") && t.includes("项目范围"))).toBe(true);
+  await app.press("label:取消");
+  await app.press(edit);
+  expect(grants()).toEqual(["false", "false", "true", "false", "true"]);
+  for (const label of flags) await app.press(label);
+  await app.scroll("id:remote-settings", 2000);
+  await app.press("label:保存更改");
+  await confirm();
+  await app.press(edit);
+  expect(grants()).toEqual(["true", "true", "false", "true", "false"]);
+  await app.press(terminal);
+  expect(app.texts().some(t => t.includes("结束") && t.includes("终端会话") && !t.includes("高风险"))).toBe(true);
+  for (const label of [fileEdit, terminal, gitSync]) await app.press(label);
+  expect(grants()).toEqual(flags.map(() => "true"));
+  await app.scroll("id:remote-settings", 2000);
+  await app.press("label:保存更改");
+  const panel = app.layout("id:remote-settings")!;
+  for (const label of [...flags, "label:确认保存"]) {
+    const box = app.layout(label)!;
+    expect(box.x >= panel.x && box.x + box.width <= panel.x + panel.width).toBe(true);
+    expect(box.y >= panel.y && box.y + box.height <= panel.y + panel.height).toBe(true);
+  }
+  await app.press("label:只读");
+  expect(app.shows("label:确认保存")).toBe(false);
+  expect(flags.every(label => !app.enabled(label))).toBe(true);
+  expect(grants()).toEqual(off);
+  expect(app.texts().some(t => t.includes("结束") && t.includes("终端会话"))).toBe(true);
+  await app.press("label:保存更改");
+  await confirm();
+  await app.press(edit);
+  await app.press("label:允许对话");
+  expect(grants()).toEqual(off);
 });
 
 test("远程连接：离线设备的备注允许留空，按 Unicode 字符计数，拒绝控制字符", async () => {

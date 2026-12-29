@@ -2,7 +2,7 @@ import { cleanup, Clipboard, Image, openUrl, Scroll, signal, Text, View } from "
 import { Button, Input, Switch } from "nsh/base";
 import { Check, Globe, Network, Smartphone } from "nsh-icon-lucide";
 import { Icon } from "./icon";
-import { privateIPv4, remoteAddress, remoteApi, type RemoteAction, type RemoteDevice, type RemoteMode, type RemoteStatus } from "./remoteApi";
+import { privateIPv4, REMOTE_GRANTS, remoteAddress, remoteApi, type RemoteAction, type RemoteDevice, type RemoteGrants, type RemoteMode, type RemoteStatus } from "./remoteApi";
 import { remoteCopy as t } from "./remoteCopy";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, formatClock, relTime, type Palette } from "./theme";
 import { tip } from "./widgets";
@@ -42,10 +42,21 @@ function Action(props: {
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 
+/** 仅保留明确授予的权限。只读设备即使带有旧值也不能恢复授权。 */
+function deviceGrants(readOnly: boolean, source: Partial<RemoteGrants>): RemoteGrants {
+  return {
+    upload: !readOnly && source.upload === true,
+    edit: !readOnly && source.edit === true,
+    gitWrite: !readOnly && source.gitWrite === true,
+    gitSync: !readOnly && source.gitSync === true,
+    terminal: !readOnly && source.terminal === true,
+  };
+}
+
 function deviceDetails(device: RemoteDevice, now: number) {
   const details = [t.mode[device.mode], device.readOnly ? t.view : t.chat];
-  if (!device.readOnly && device.upload) details.push(t.upload);
-  if (!device.readOnly && device.gitWrite) details.push(t.gitWrite);
+  const grants = deviceGrants(device.readOnly, device);
+  for (const key of REMOTE_GRANTS) if (grants[key]) details.push(t[key]);
   details.push(t.lastSeen(relTime(device.lastSeen, now)));
   if (device.expiresAt) details.push(t.until(new Date(device.expiresAt), formatClock(device.expiresAt)));
   return details.join(" · ");
@@ -63,24 +74,24 @@ function DeviceEditor(props: {
   const { p, device } = props;
   const note = signal(device.note ?? "");
   const readOnly = signal(device.readOnly);
-  const grants = signal({ upload: !device.readOnly && !!device.upload, gitWrite: !device.readOnly && !!device.gitWrite });
+  const initial = deviceGrants(device.readOnly, device);
+  const grants = signal(initial);
   const review = signal(false);
   const invalid = () => Array.from(note().trim()).length > 64 || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(note());
   const blocked = () => readOnly() || !!props.busy;
   const text = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite };
-  const permissions = ["upload", "gitWrite"] as const;
+  const risks = () => REMOTE_GRANTS.map(key => key !== "terminal" && grants()[key] ? t.risks[key] : "").join("");
 
   function setAccess(viewOnly: boolean) {
     review.set(false);
     readOnly.set(viewOnly);
-    if (viewOnly) grants.set({ upload: false, gitWrite: false });
+    if (viewOnly) grants.set(deviceGrants(true, grants()));
   }
 
   function save() {
     if (invalid() || props.busy) return;
     if (!review()) return review.set(true);
-    props.save({ op: "update", id: device.id, note: note().trim(), readOnly: readOnly(),
-      upload: !readOnly() && grants().upload, gitWrite: !readOnly() && grants().gitWrite });
+    props.save({ op: "update", id: device.id, note: note().trim(), readOnly: readOnly(), ...deviceGrants(readOnly(), grants()) });
   }
 
   return (
@@ -97,30 +108,31 @@ function DeviceEditor(props: {
       </View>
       <If when={invalid()}><Text style={{ ...text, color: p.danger }}>{t.noteError}</Text></If>
       <Text style={{ ...text, color: readOnly() ? p.graphite : p.warning }}>{readOnly() ? t.viewHint : t.risk}</Text>
-      <View style={{ ...row, gap: GAP.block, flexWrap: "wrap" }}>
-        {permissions.map(key => (
+      <View style={{ ...row, columnGap: GAP.block, rowGap: GAP.tight, flexWrap: "wrap" }}>
+        {REMOTE_GRANTS.map(key => (
           <Switch accessibilityLabel={t[key]} checked={grants()[key]} disabled={blocked()}
             onChange={({ checked }) => {
               if (blocked()) return;
               review.set(false);
               grants.set({ ...grants(), [key]: checked });
             }}
-            style={{ ...row, height: CONTROL.md, borderRadius: RADIUS.control }}
+            style={{ ...row, flexShrink: 0, height: CONTROL.md, borderRadius: RADIUS.control }}
             disabledStyle={{ opacity: 0.5 }} focusVisibleStyle={{ borderColor: p.inkStrong, borderWidth: 1 }}
             trackStyle={{ width: CONTROL.lg, height: SPACE.panel, padding: 2, borderRadius: RADIUS.pill,
               backgroundColor: grants()[key] ? p.brand : p.ashActive, ...EASE_OUT }}
             thumbStyle={{ width: SPACE.lg, height: SPACE.lg, borderRadius: RADIUS.pill, backgroundColor: grants()[key] ? p.paper : p.graphite,
               transform: grants()[key] ? "translateX(16px)" : "translateX(0px)" }}>
-            <Text style={{ ...text, fontSize: TYPE.control, color: p.charcoal }}>{t[key]}</Text>
+            <Text style={{ ...text, fontSize: TYPE.control, color: key === "terminal" && !readOnly() ? p.danger : p.charcoal }}>{t[key]}</Text>
           </Switch>
         ))}
       </View>
-      <If when={grants().upload || grants().gitWrite}>
-        <Text style={{ ...text, color: p.warning }}>{(grants().upload ? t.uploadRisk : "") + (grants().gitWrite ? t.gitRisk : "")}</Text>
+      <If when={!!risks()}><Text style={{ ...text, color: p.warning }}>{risks()}</Text></If>
+      <If when={grants().terminal || initial.terminal}>
+        <Text style={{ ...text, color: p.danger }}>{grants().terminal ? t.terminalRisk : t.terminalRevoke}</Text>
       </If>
       <If when={!!props.failure}><Text style={{ ...text, color: p.danger }}>{props.failure}</Text></If>
       <View style={row}>
-        <Text style={{ ...text, flex: 1, color: p.charcoal }}>{review() ? t.review : ""}</Text>
+        <Text style={{ ...text, flex: 1, minWidth: 0, color: p.charcoal }}>{review() ? grants().terminal && !initial.terminal ? t.reviewTerminal : t.review : ""}</Text>
         <Action p={p} label={t.cancel} disabled={!!props.busy} onPress={props.cancel} />
         <Action p={p} label={props.busy === "update" ? t.saving : review() ? t.confirmSave : t.save} tone="primary"
           disabled={!!props.busy || invalid()} onPress={save} />
@@ -412,7 +424,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
                           <Action p={p} label={t.cancel} onPress={() => confirm.set("")} />
                         </If>
                         <If when={confirm() !== device().id}>
-                          <Action p={p} label={t.edit} name={`${t.edit} ${device().name}`} disabled={!!busy()}
+                          <Action p={p} label={t.editDevice} name={`${t.editDevice} ${device().name}`} disabled={!!busy()}
                             onPress={() => { confirm.set(""); updateError.set(""); editing.set(device().id); }} />
                         </If>
                         <Action p={p} label={confirm() === device().id ? t.confirm : t.revoke} tone="danger" disabled={!!busy()}
