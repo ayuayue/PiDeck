@@ -47,6 +47,8 @@ fn asset(path: &str) -> ApiResult<Reply> {
         "/ui.js" => (js, bundle!("ui.js")),
         "/chat.js" => (js, bundle!("chat.js")),
         "/timeline.js" => (js, bundle!("timeline.js")),
+        "/timeline.css" => ("text/css; charset=utf-8", bundle!("timeline.css")),
+        "/images.js" => (js, bundle!("images.js")),
         "/files.js" => (js, bundle!("files.js")),
         "/ink.css" => ("text/css; charset=utf-8", bundle!("ink.css")),
         "/icon.svg" | "/favicon.ico" => ("image/svg+xml", bundle!("icon.svg")),

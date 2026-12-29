@@ -59,6 +59,16 @@ try {
 	await button("Approve lab").tap();
 	await expect(page.getByText("Lab answer 1", { exact: true })).toBeVisible();
 	await prompt("Follow up");
+	await button("返回会话").tap();
+	await button("Sample session").tap();
+	const draft = page.getByRole("textbox", { name: "消息", exact: true });
+	await draft.fill("Unsent pi draft");
+	await button("返回会话").tap();
+	await button("任务与草稿").tap();
+	await expect(page.locator(".task-link").first()).toContainText("等待确认");
+	await page.screenshot({ path: "../../mobile-web/test-results/lan-tasks.png" });
+	await page.locator(".task-link").first().tap();
+	await expect(button("Approve lab")).toBeEnabled();
 	const sent = [];
 	page.on("request", request => {
 		const path = new URL(request.url()).pathname;
@@ -73,6 +83,10 @@ try {
 	assert.deepEqual(sent, []);
 	await button("Approve lab").tap();
 	await expect(page.getByText("Lab answer 2", { exact: true })).toBeVisible();
+	assert.deepEqual(sent, ["/api/permission"]);
+	await button("返回会话").tap();
+	await button("Sample session").tap();
+	await expect(draft).toHaveValue("Unsent pi draft");
 	assert.deepEqual(sent, ["/api/permission"]);
 	await page.reload();
 	await button("Lab question").tap();

@@ -194,10 +194,17 @@ textarea { display: block; outline: none; resize: none; padding: 4px 8px; line-h
 .model svg { width: 16px; }
 .tools .thinking { margin-right: 4px; }
 .thinking svg { width: 18px; }
-.previews { padding: 4px; }
-.previews .square { position: relative; }
+.task-alert { background: var(--ash); border-radius: 0; padding-inline: var(--edge); }
+.task-link { display: grid; justify-content: stretch; gap: 2px; padding: 8px; }
+.task-link .clip { width: 100%; }
+.previews { padding: 8px 4px 4px; gap: 12px; flex-wrap: wrap; }
+.attachment { position: relative; }
+.attachment .square:first-child { width: 52px; }
+.attachment .square:last-child { min-height: 28px; width: 28px; position: absolute; right: -8px; top: -10px; }
+.image-preview img { height: auto; }
+
 .previews img { width: 100%; height: var(--hit); object-fit: cover; border-radius: var(--r); }
-.previews svg { width: 16px; height: 16px; position: absolute; right: 0; top: 0; background: var(--ink); color: var(--inverse); border-radius: 4px; }
+.previews svg { width: 16px; height: 16px; background: var(--ink); color: var(--inverse); border-radius: 4px; }
 dialog { border: 0; background: var(--paper); padding: 0; color: var(--text); width: min(100%, 440px); max-width: 100%; max-height: none; border-radius: var(--lg); overflow: hidden; }
 dialog::backdrop { background: rgb(9 9 11 / 38%); }
 .panel { display: flex; flex-direction: column; max-height: calc(var(--view) * .88); }

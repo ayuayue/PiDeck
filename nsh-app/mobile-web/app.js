@@ -35,7 +35,7 @@ function alerts() {
 		toggle.disabled = false;
 		toggle.textContent = worker ? "关闭系统提醒" : "开启系统提醒";
 		toggle.setAttribute("aria-label", toggle.title = toggle.textContent);
-		hint.textContent = error || (supported ? "只提醒当前对话的确认请求和回复结果。页面被系统挂起或关闭后无法提醒。" : "当前环境仅支持页面内提醒。系统提醒需要支持通知的 HTTPS 浏览器。");
+		hint.textContent = error || (supported ? "提醒本页面跟踪的确认请求和回复结果。页面被系统挂起或关闭后无法提醒。" : "当前环境仅支持页面内提醒。系统提醒需要支持通知的 HTTPS 浏览器。");
 	}
 	function send(message) {
 		try { worker?.postMessage(message || "clear"); }
@@ -72,6 +72,20 @@ function alerts() {
 		dispose() { closed = true; send(""); },
 	};
 }
+function guide() {
+	const secure = location.protocol === "https:";
+	const steps = el("div", "stack scroll inset guide",
+		el("h3", "", "1. 在电脑上启用远程连接"),
+		el("p", "", "在 PiDeck 打开「设置 → 远程连接」，保持电脑开机和 PiDeck 运行。"),
+		el("h3", "", secure ? "2. 连接同一个 Tailscale 网络" : "2. 检查局域网"),
+		el("p", "", secure ? "两台设备都要登录并连接同一个 Tailscale 网络。首次启用时，按电脑上的提示开启 HTTPS 和 Serve。" : "手机和电脑需接入同一可信局域网。当前连接使用明文 HTTP，请勿在公共 Wi-Fi 上使用。外出访问建议改用 Tailscale。"),
+		el("h3", "", "3. 配对并核对数字"),
+		el("p", "", "用手机相机扫描电脑上的二维码，或在本页输入 8 位配对码。配对码 2 分钟内有效。核对两端 6 位数字一致后，在电脑上选择「允许」或「仅查看」。"),
+		el("h3", "", "添加到主屏幕"),
+		el("p", "", "iPhone 或 iPad 用 Safari 打开地址，点「分享 → 添加到主屏幕」。Android 用 Chrome 打开，点菜单中的「添加到主屏幕」或「安装应用」。"),
+		el("p", "meta", "入口只保存电脑地址。若新窗口提示配对，请在电脑上刷新配对码。局域网重新启用后端口可能变化。"));
+	panel("连接与安装指南", steps);
+}
 function computers(connected, settings, health) {
 	const box = el("div", "stack");
 	const warning = el("p", "danger");
@@ -106,7 +120,7 @@ function computers(connected, settings, health) {
 	const content = el("div", "stack scroll inset", el("div", "row meta", el("span", "grow", "当前电脑"), health), el("strong", "wrap", location.origin),
 		button("收藏当前电脑", () => save([...new Set([location.origin, ...saved])]), "outline"),
 		el("h3", "", "切换电脑"), el("div", "row", field, add), warning, box,
-		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。可在浏览器菜单中选择“添加到主屏幕”。"));
+		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。"), button("连接与安装指南", guide, "outline"));
 	if (connected) content.append(settings || "", button("退出登录", async event => {
 		const control = event.currentTarget;
 		control.disabled = true;
@@ -138,7 +152,7 @@ function pairing(scanned = "") {
 	const submit = button("请求配对", null, "primary");
 	submit.type = "submit";
 	const form = el("form", "stack", el("h1", "", "连接电脑"), el("p", "meta", "用手机相机扫描电脑端二维码，或输入配对码。"),
-		el("label", "stack tight", "设备名称", name), el("label", "stack tight", "配对码", code), error, submit);
+		el("label", "stack tight", "设备名称", name), el("label", "stack tight", "配对码", code), error, submit, button("连接与安装指南", guide, "muted"));
 	const content = el("section", "pair", form);
 	const shell = el("section", "welcome scroll", el("header", "bar", brand(), appearance()), content,
 		button("管理电脑", () => computers(false), "muted", icon("computer"), "切换电脑"));
@@ -198,6 +212,8 @@ function chooseProject(projects, select) {
 }
 
 function workbench(host) {
+	const tasks = new Set();
+	let lastAlert, taskSheet, queued = false;
 	let project, current, query = "", seq = 0, debounce;
 	const notices = host.readOnly ? null : alerts();
 	const health = el("span");
@@ -218,11 +234,16 @@ function workbench(host) {
 	const heading = el("div", "row section", count, action("refresh", "刷新会话", () => sessions()));
 	const status = el("span"), dot = el("i", "dot");
 	status.role = "status";
-	const reminder = button("返回当前对话", showTask, "outline wide");
+	const otherTask = button("查看其他任务", () => taskCenter(), "task-alert wide");
+	otherTask.hidden = true;
+	const reminder = button("返回当前对话", () => {
+		const pending = tracked();
+		if (pending.length === 1) showTask(pending[0]); else taskCenter();
+	}, "outline wide");
 	reminder.hidden = true;
 	const rail = el("aside", "rail", top, el("div", "row project", projects, browse), filter, heading, list,
 		el("footer", "stack", reminder, host.readOnly ? null : start, el("div", "row meta", dot, clip(host.name), status)));
-	const stage = el("section", "stage");
+	let stage = el("section", "stage");
 	app.append(rail, stage);
 	app.className = "workspace";
 	let checking = false, heartbeat, healthSeq = 0, reachable = true, listFailed = false;
@@ -238,7 +259,7 @@ function workbench(host) {
 		heartbeat = setTimeout(check, ok ? 15000 : 4000);
 		if (recovered && listFailed) sessions();
 	}
-	function disconnected() { report(false); current?.disconnect(); }
+	function disconnected() { report(false); for (const task of tasks) task.chat.disconnect(); }
 	async function check() {
 		if (document.hidden || !rail.isConnected) return;
 		if (checking) { heartbeat = setTimeout(check, 4000); return; }
@@ -247,29 +268,121 @@ function workbench(host) {
 		try {
 			await api("ping");
 			if (key !== healthSeq || !rail.isConnected) return;
-			if (!reachable) current?.resume();
+			if (!reachable) for (const task of tasks) task.chat.resume();
 			report(true);
 		} catch { if (key === healthSeq) disconnected(); }
 		finally { checking = false; }
 	}
-	function notify(message) {
-		const unseen = message && !app.classList.contains("in-chat");
-		reminder.hidden = !unseen;
-		reminder.textContent = unseen ? message + " · 返回对话" : "";
-		document.title = message && (unseen || document.hidden) ? message + " · PiDeck" : "PiDeck";
-		if (!message || document.hidden) notices?.send(message);
+	function tracked() {
+		return [...tasks].filter(t => t.notice || t.chat.activity || t.chat.draft)
+			.sort((a, b) => Number(b.chat.activity === "等待确认") - Number(a.chat.activity === "等待确认"));
 	}
-	function showTask() {
+	function forget(task) {
+		tasks.delete(task);
+		task.chat.dispose();
+		if (task === current) { current = null; placeholder(); }
+		changed();
+	}
+	function summary(task) {
+		const status = task.notice || task.chat.activity;
+		return [task.chat.offline && "连接中断", status, task.chat.draft && "草稿"].filter(Boolean).join(" · ");
+	}
+	function taskCenter(limit = false) {
+		taskSheet = el("div", "scroll rows");
+		panel("任务与草稿", limit ? el("p", "inset danger", "已保留 8 个对话。请先查看完成的任务或移除不需要的草稿。") : null, taskSheet);
+		drawTasks();
+	}
+	function drawTasks() {
+		const pending = tracked();
+		const count = pending.length;
+		const single = count === 1 ? pending[0] : null;
+		reminder.hidden = !count;
+		reminder.textContent = single ? summary(single) + " · 返回对话" : "任务与草稿 · " + count;
+		reminder.setAttribute("aria-label", reminder.title = single ? "返回当前对话" : "任务与草稿");
+		if (lastAlert && (!tasks.has(lastAlert) || !lastAlert.notice)) {
+			notices?.send("");
+			lastAlert = null;
+		}
+		const unseen = pending.find(t => t.notice);
+		const other = pending.find(t => t !== current && (t.notice || t.chat.activity === "等待确认"));
+		otherTask.hidden = !other;
+		if (other && current) {
+			if (otherTask.parentNode !== stage) stage.firstElementChild.after(otherTask);
+			otherTask.replaceChildren(icon("chat"), clip(other.chat.title), other.notice || other.chat.activity);
+		}
+		document.title = unseen ? unseen.notice + " · PiDeck" : "PiDeck";
+		if (!taskSheet?.isConnected) { taskSheet = null; return; }
+		// Keep focus and touch targets stable during background polling.
+		const key = JSON.stringify(pending.map(t => [t.key, t.chat.title, summary(t), !!t.chat.activity]));
+		if (taskSheet.rendered === key) return;
+		taskSheet.rendered = key;
+		const rows = pending.map(task => {
+			const label = task.chat.title;
+			const open = button(label, () => showTask(task), "task-link grow", clip(label), el("span", "meta clip", task.project.name + " · " + summary(task)));
+			const remove = !task.chat.activity && action("close", "移除任务", () => {
+				if (!task.chat.draft) { forget(task); return; }
+				panel("丢弃草稿？", el("div", "stack inset", el("p", "wrap", label), el("p", "meta", "尚未发送的文字和图片将被移除。"),
+					button("丢弃草稿", () => {
+						if (!task.chat.activity) forget(task);
+						if (tracked().length) taskCenter(); else close();
+					}, "outline danger"), button("取消", () => taskCenter(), "outline")));
+			});
+			return el("div", "row", open, remove || null);
+		});
+		taskSheet.replaceChildren(...(count ? rows : [el("p", "empty", "暂无任务和草稿")]));
+	}
+	function changed() {
+		if (queued) return;
+		queued = true;
+		queueMicrotask(() => {
+			queued = false;
+			if (!rail.isConnected) return;
+			for (const t of tasks) {
+				if (t !== current && !t.notice && !t.chat.activity && !t.chat.draft) forget(t);
+			}
+			drawTasks();
+		});
+	}
+	function visible(task) { return current === task && app.classList.contains("in-chat") && !document.hidden; }
+	function notify(task, message) {
+		if (!tasks.has(task)) return;
+		task.notice = visible(task) ? "" : message;
+		if (message && document.hidden) {
+			lastAlert = task;
+			notices?.send(message);
+		}
+		changed();
+	}
+	function leave() {
 		if (!current) return;
-		close();
-		app.classList.add("in-chat");
-		notify("");
+		const task = current;
+		current = null;
+		if (task.notice || task.chat.activity || task.chat.draft) task.chat.hide();
+		else forget(task);
 	}
-	function onMessage(e) { if (e.data === "show-task") showTask(); }
+	function showTask(task) {
+		if (!tasks.has(task)) return;
+		close();
+		if (task !== current) {
+			if (task.project.id !== project.id) select(task.project);
+			else leave();
+			current = task;
+			stage.replaceWith(task.stage);
+			stage = task.stage;
+		}
+		app.classList.add("in-chat");
+		task.chat.show();
+		notify(task, "");
+		markSelected();
+	}
+	function onMessage(e) {
+		if (e.data !== "show-task") return;
+		if (lastAlert) showTask(lastAlert); else if (tracked().length) taskCenter();
+	}
 	function resume() {
 		if (document.hidden) return;
-		if (app.classList.contains("in-chat")) notify("");
-		current?.resume();
+		if (current && visible(current)) notify(current, "");
+		for (const task of tasks) task.chat.resume();
 		check();
 	}
 	const listeners = new AbortController();
@@ -285,21 +398,27 @@ function workbench(host) {
 		listeners.abort();
 		notices?.dispose();
 		document.title = "PiDeck";
-		current?.dispose(); seq++; clearTimeout(debounce);
+		for (const task of tasks) task.chat.dispose();
+		tasks.clear(); seq++; clearTimeout(debounce);
 	};
+	function placeholder() {
+		app.classList.remove("in-chat");
+		const empty = project ? "从左侧选择会话" : "请先在电脑上添加项目";
+		const next = el("section", "stage", el("div", "empty center", icon("chat"), el("h2", "", empty)));
+		stage.replaceWith(next);
+		stage = next;
+		if (!project) list.append(el("p", "empty", empty));
+		markSelected();
+	}
 	function select(next) {
-		notify("");
-		current?.dispose();
-		current = null;
+		leave();
 		project = next;
 		query = "";
 		filter.querySelector("input").value = "";
 		projects.replaceChildren(clip(next?.name || "暂无项目"), icon("chevrons"));
 		start.disabled = projects.disabled = browse.disabled = !next;
-		const empty = !next ? "请先在电脑上添加项目" : "从左侧选择会话";
-		stage.replaceChildren(el("div", "empty center", icon("chat"), el("h2", "", empty)));
-		if (!next) { list.append(el("p", "empty", empty)); return; }
-		sessions();
+		placeholder();
+		if (next) sessions();
 	}
 	function create() {
 		if (host.readOnly || !project) return;
@@ -317,20 +436,21 @@ function workbench(host) {
 		panel("新建会话", choices);
 	}
 	function open(session) {
-		if (current && session.id && current.id === session.id) { showTask(); return; }
-		notify("");
-		current?.dispose();
-		app.classList.add("in-chat");
-		current = chat(stage, project, session, host.readOnly || session.readOnly,
+		const existing = session.id && [...tasks].find(t => t.project.id === project.id && t.chat.id === session.id);
+		if (existing) { showTask(existing); return; }
+		if (tracked().length >= 8) { taskCenter(true); return; }
+		const task = { key: uid(), project, stage: el("section", "stage"), notice: "" };
+		task.chat = chat(task.stage, project, session, host.readOnly || session.readOnly,
 			() => {
 				app.classList.remove("in-chat");
-				notify(current.activity);
+				changed();
 				sessions();
-			}, () => sessions(), report, notify);
-		markSelected();
+			}, () => { if (project === task.project) sessions(); }, report, message => notify(task, message), changed);
+		tasks.add(task);
+		showTask(task);
 	}
 	function markSelected() {
-		for (const row of list.querySelectorAll(".session")) row.classList.toggle("active", row.sessionId === current?.id);
+		for (const row of list.querySelectorAll(".session")) row.classList.toggle("active", row.sessionId === current?.chat.id);
 	}
 	async function sessions(offset = 0) {
 		if (!project) return;

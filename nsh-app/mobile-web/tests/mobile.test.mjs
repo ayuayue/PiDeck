@@ -6,8 +6,8 @@ import { runInNewContext } from "node:vm";
 import { chromium, expect } from "@playwright/test";
 
 const files = {
-	"/": "text/html", "/ink.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
-	...Object.fromEntries(["app", "ui", "chat", "timeline", "files"].map(key => [`/${key}.js`, "text/javascript"])),
+	"/": "text/html", "/ink.css": "text/css", "/timeline.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
+	...Object.fromEntries(["app", "ui", "chat", "timeline", "images", "files"].map(key => [`/${key}.js`, "text/javascript"])),
 };
 const base = "https://workbench.invalid";
 const model = { provider: "Demo", name: "Atlas", id: "atlas", reasoning: true };
@@ -125,6 +125,10 @@ test("扫码清除片段、核对、退出、手动配对，收藏只存 origin"
 	assert.deepEqual(await page.evaluate(() => Object.values(localStorage).flatMap(JSON.parse)), ["https://studio.invalid"]);
 	await click("退出登录");
 	await shot("pair", 320, 640);
+	await click("连接与安装指南");
+	await expect(page.getByText(/同一个 Tailscale 网络/).first()).toBeVisible();
+	await shot("guide", 320, 640);
+	await click("关闭");
 	api.confirm = () => ({ pending: true });
 	await page.getByLabel("配对码").fill("00003333");
 	await click("请求配对");
@@ -188,7 +192,12 @@ test("续聊、响应式、图片发送、模型和思考、流式审批及停�
 	await page.getByText("Lumen", { exact: true }).click();
 	await click("思考强度");
 	await page.getByText("高", { exact: true }).click();
+	await expect(button("添加图片")).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles({ name: "pic.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+	await click("预览图片");
+	await expect(page.locator(".image-preview img")).toBeVisible();
+	await shot("image-preview");
+	await click("关闭");
 	await page.getByRole("textbox", { name: "消息", exact: true }).fill("继续");
 	await expect(button("发送")).toBeEnabled();
 	await button("发送").evaluate(node => { node.click(); node.click(); });
@@ -406,6 +415,122 @@ test("首次连接中断后联网自动恢复，拒绝系统提醒不注册 work
 	await expect(page.getByText(/未获通知权限/)).toBeVisible();
 	assert.deepEqual(await page.evaluate(() => alertLog), []);
 	assert.equal(calls("pair").length, 0);
+});
+
+test("跨项目保留独立文字和图片，重新编辑不覆盖草稿，退出后清空", async t => {
+	const { page, click, button, calls, shot } = await fixture(t);
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("第一份草稿");
+	await click("重新编辑");
+	await expect(field).toHaveValue("第一份草稿\n检查一下列表页的加载逻辑。");
+	await page.locator('input[type=file]').setInputFiles({ name: "one.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+	await expect(button("预览图片")).toBeVisible();
+	await click("返回会话");
+	await click("切换项目");
+	await click("Workshop 1");
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	await expect(button("预览图片")).toHaveCount(0);
+	await field.fill("第二份草稿");
+	await click("返回会话");
+	await click("任务与草稿");
+	await shot("drafts", 320, 640);
+	await page.getByText("Field Notes · 草稿").click();
+	await expect(field).toHaveValue("第一份草稿\n检查一下列表页的加载逻辑。");
+	await expect(button("预览图片")).toBeVisible();
+	await click("移除图片");
+	assert.equal(calls("open").length, 2);
+	assert.equal(calls("send").length, 0);
+	await click("返回会话");
+	await click("管理电脑");
+	await click("退出登录");
+	await page.getByLabel("配对码", { exact: true }).fill("12345678");
+	await click("请求配对");
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	assert.equal(calls("open").length, 3);
+	assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+});
+
+test("在另一会话写草稿时收到后台审批，选择任务后只操作原会话", async t => {
+	const { api, page, click, button, calls, shot } = await fixture(t);
+	let ready = false, approved = false;
+	const running = { ...state, streaming: true, status: "streaming" };
+	api.open = ({ sessionId }) => ({ handle: sessionId, cursor: 0, state: sessionId === "s0" ? running : state, models: [model] });
+	api.poll = ({ handle, since }) => {
+		if (handle !== "s0") return { cursor: 0, state };
+		if (approved) return { cursor: 2, state, events: since === 1 ? [{ kind: "settled" }] : [] };
+		const request = { kind: "permission_request", id: "permission-one", title: "第一项", options: [{ optionId: "once", name: "允许第一项" }] };
+		return { cursor: ready ? 1 : 0, state: running, events: ready && !since ? [request] : [] };
+	};
+	api.permission = () => { approved = true; return { ok: true }; };
+	await click("列表页的加载逻辑");
+	await expect(button("停止生成")).toBeVisible();
+	await click("返回会话");
+	await click("更新移动端登录状态");
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("不要发送");
+	ready = true;
+	await expect(page).toHaveTitle("等待确认 · PiDeck");
+	await expect(button("允许第一项")).toHaveCount(0);
+	await expect(button("查看其他任务")).toContainText("等待确认");
+	await shot("chat-task");
+	await click("返回会话");
+	await click("任务与草稿");
+	await expect(page.locator(".task-link").first()).toContainText("等待确认");
+	await shot("tasks");
+	await page.locator(".task-link").first().click();
+	await click("允许第一项");
+	await expect(button("发送")).toBeVisible();
+	assert.deepEqual(calls("permission"), [{ handle: "s0", id: "permission-one", optionId: "once" }]);
+	assert.equal(calls("send").length, 0);
+	assert.equal(calls("open").length, 2);
+});
+
+test("任务上限不会挤掉草稿，移除需确认并释放名额", async t => {
+	const { page, click, calls, button } = await fixture(t);
+	for (let i = 0; i < 8; i++) {
+		await click("新建会话");
+		await click("pi");
+		await expect(button("选择模型")).toBeEnabled();
+		await page.getByRole("textbox", { name: "消息", exact: true }).fill("草稿" + i);
+		await click("返回会话");
+	}
+	await click("列表页的加载逻辑");
+	await expect(page.getByText(/已保留 8 个/)).toBeVisible();
+	assert.equal(calls("open").length, 8);
+	await button("移除任务").first().click();
+	await click("取消");
+	await expect(page.locator(".task-link")).toHaveCount(8);
+	await button("移除任务").first().click();
+	await click("丢弃草稿");
+	await expect(page.locator(".task-link")).toHaveCount(7);
+	await expect(button("草稿0")).toHaveCount(0);
+	await click("关闭");
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	assert.equal(calls("open").length, 9);
+	assert.equal(calls("send").length, 0);
+});
+
+test("拍照使用后置相机，重新选相册恢复多选并清除 capture", async t => {
+	const { page, click, button, shot } = await fixture(t);
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	const input = page.locator("input[type=file]");
+	await input.evaluate(node => { if (!("capture" in node)) node.capture = ""; });
+	for (const option of ["拍照", "从相册选择"]) {
+		await click("添加图片");
+		if (option === "拍照") await shot("photo", 320, 640);
+		const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: 3000 }), click(option)]);
+		assert.equal(picker.isMultiple(), option !== "拍照");
+		assert.equal(await input.getAttribute("capture"), option === "拍照" ? "environment" : null);
+		await picker.setFiles([]);
+	}
+	await expect(button("发送")).toBeDisabled();
 });
 
 test("通知 worker 只接受同源隐藏窗口的固定状态，点击聚焦原窗口，不接管网络", async () => {

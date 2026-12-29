@@ -1,0 +1,18 @@
+.messages .user { flex-direction: column; align-items: flex-end; }
+.messages article:has(> .message-actions) + article { margin-top: 8px; }
+.messages .message-actions { flex-wrap: wrap; color: var(--muted); }
+.messages .user .message-actions { justify-content: flex-end; }
+.messages .message-actions button, .snippet .row button { padding-inline: 8px; min-width: var(--hit); }
+.messages .message-actions button { font-size: var(--caption); }
+.messages .message-actions .copied { color: var(--success); }
+.messages .message-actions .copy-failed { color: var(--danger); }
+.messages .message-preview {
+	white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden;
+}
+.messages .snippet pre { white-space: pre; }
+.messages .snippet pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.messages .snippet button:focus-visible { outline-color: currentColor; }
+.messages .snippet button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+@media (hover: hover) {
+	.messages .snippet button:hover:not(:disabled) { background-color: color-mix(in srgb, var(--code-ink) 12%, transparent); }
+}

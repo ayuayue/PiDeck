@@ -1,5 +1,6 @@
 import { action, api, button, clip, close, display, el, failure, icon, input, panel, search, uid } from "./ui.js";
 import { files } from "./files.js";
+import { prepareImages, previewImage } from "./images.js";
 import { timeline } from "./timeline.js";
 
 const levels = { off: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最大" };
@@ -44,7 +45,7 @@ function encodeImage(file) {
 	});
 }
 
-export function chat(stage, project, session, readOnly, back, refresh, report, notify) {
+export function chat(stage, project, session, readOnly, back, refresh, report, notify, changed) {
 	const projectId = project.id;
 	let id = session.id;
 	const { draftId, backend, acpToolId } = session;
@@ -52,7 +53,16 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const subtitle = clip("");
 	const header = el("header", "bar chat-head", action("back", "返回会话", back), el("div", "grow", title, subtitle),
 		action("git", "Git 变更", () => files(project, "git")), action("folder", "项目文件", () => files(project)));
-	const log = timeline();
+	const log = timeline(readOnly ? undefined : value => {
+		if (text.disabled || composer.classList.contains("waiting")) {
+			warning.textContent = "当前暂时无法编辑，请稍后重试";
+			return;
+		}
+		text.value += (text.value ? "\n" : "") + value;
+		text.oninput();
+		text.focus();
+		text.setSelectionRange(text.value.length, text.value.length);
+	});
 	const earlier = button("更早消息", () => loadEarlier(), "wide muted");
 	earlier.hidden = true;
 	const empty = el("div", "center empty", icon("chat"), el("h2", "", readOnly ? "暂无消息" : "开始对话"), el("p", "meta", project.name));
@@ -69,7 +79,20 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	Object.assign(text, { placeholder: "输入消息…", rows: 1 });
 	const images = input("选择图片", "file");
 	Object.assign(images, { hidden: true, accept: "image/png,image/jpeg,image/webp", multiple: true });
-	const add = action("image", "添加图片", () => images.click());
+	function pick(camera) {
+		close();
+		images.multiple = !camera;
+		images.accept = camera ? "image/*" : "image/png,image/jpeg,image/webp";
+		if (camera) images.setAttribute("capture", "environment");
+		else images.removeAttribute("capture");
+		images.click();
+	}
+	const add = action("image", "添加图片", () => {
+		const choices = el("div", "stack inset", button("从相册选择", () => pick(false), "outline"));
+		if ("capture" in images && !/; wv\)/.test(navigator.userAgent)) choices.append(button("拍照", () => pick(true), "outline"));
+		choices.append(el("p", "meta", "最多 4 张，支持 PNG、JPEG 和 WebP。超过单张 4 MiB 或合计 8 MiB 时会尝试压缩新图片。"));
+		panel("添加图片", choices);
+	});
 	const previews = el("div", "previews row");
 	const modelLabel = clip("");
 	const model = button("选择模型", modelsPanel, "model", modelLabel, icon("down"));
@@ -84,11 +107,12 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const dock = el("footer", "column dock", warning, steps, status, prompt, readOnly ? el("p", "meta empty", "只读 · 仅可查看历史消息") : composer);
 	stage.replaceChildren(header, thread, dock);
 
+	let preparing = false, disposed = false, background = false, savedScroll = 0;
 	let generation = 0, mutation = 0, timer, cursor, handle, start, models = [], state = {}, todos = [], answered;
 	const permissions = new Map();
 	let opening = false, offline = false, sending = false, stopping = false, busy = false, reading = false;
 	let picked = [], request, retry, chosenLevel, lastPrompt;
-	let failures = 0, retryOpen = false, uncertainPrompt;
+	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false;
 	function bottom() { thread.scrollTop = thread.scrollHeight; }
 	// Keyboard/dock resize should keep the last reply in sight without pulling readers off older turns.
 	let following = true;
@@ -105,15 +129,18 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			event.preventDefault(); submit();
 		}
 	};
-	images.onchange = () => {
-		const next = [...picked, ...images.files];
+	images.onchange = async () => {
+		const files = [...images.files];
 		images.value = "";
-		if (next.length > 4 || next.some(f => f.size > 4194304) || next.reduce((sum, f) => sum + f.size, 0) > 8388608) {
-			warning.textContent = "最多 4 张图片，每张限 4 MiB，合计限 8 MiB"; return;
-		}
-		if (next.some(f => !images.accept.split(",").includes(f.type))) { warning.textContent = "仅支持 PNG、JPEG 和 WebP"; return; }
+		if (add.disabled || !files.length) return;
+		preparing = true;
 		warning.replaceChildren();
-		setImages(next);
+		update();
+		try {
+			const next = await prepareImages(files, picked);
+			if (!disposed) setImages(next);
+		} catch (error) { warning.textContent = display(error.message); }
+		finally { preparing = false; if (!disposed) update(); }
 	};
 	function release() {
 		for (const img of previews.querySelectorAll("img")) URL.revokeObjectURL(img.src);
@@ -121,8 +148,11 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	function setImages(next) {
 		release();
 		picked = next;
-		previews.replaceChildren(...picked.map(file => button("移除图片", () => setImages(picked.filter(item => item !== file)), "square",
-			Object.assign(el("img"), { src: URL.createObjectURL(file), alt: "附图" }), icon("close"))));
+		previews.replaceChildren(...picked.map(file => {
+			const img = Object.assign(el("img"), { src: URL.createObjectURL(file), alt: "附图" });
+			return el("div", "attachment", button("预览图片", () => previewImage(img.src), "square", img),
+				action("close", "移除图片", () => setImages(picked.filter(item => item !== file))));
+		}));
 		update();
 	}
 	function modelsPanel() {
@@ -193,13 +223,14 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		thinking.replaceChildren(icon("think"), levels[state.thinkingLevel || chosenLevel] || "思考");
 		thinking.disabled = locked || backend === "pi" && state.model?.reasoning === false;
 		text.disabled = busy && !running;
-		add.disabled = busy || backend === "acp" || state.model?.supportsImages === false;
-		for (const btn of previews.children) btn.disabled = busy;
+		add.disabled = preparing || busy || backend === "acp" || state.model?.supportsImages === false;
+		for (const btn of previews.querySelectorAll("button")) btn.disabled = busy || preparing;
 		stop.hidden = !running;
 		send.hidden = running;
 		stop.disabled = busy || stopping || offline || !handle;
-		send.disabled = locked || (!text.value.trim() && !picked.length) || picked.length && add.disabled;
-		status.textContent = opening ? "正在连接…" : offline ? "连接中断，正在恢复…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
+		send.disabled = preparing || locked || (!text.value.trim() && !picked.length) || picked.length && add.disabled;
+		changed();
+		status.textContent = preparing ? "正在处理图片…" : opening ? "正在连接…" : offline ? "连接中断，正在恢复…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
 			prompt.key ? "等待确认" : running ? state.planning ? "正在规划…" : "正在回复…" : display(state.error || "");
 	}
 	function historyPage(beforeIndex) { return api("history", { projectId, sessionId: id, beforeIndex }); }
@@ -244,6 +275,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			if (ev.kind === "retry_end") retry = null;
 		}
 		const exited = ["stopped", "idle", "error"].includes(state.status) && !state.streaming;
+		pendingSend = false;
 		if (state.streaming || events.length || state.error || state.status === "ready") sending = false;
 		if (ended || exited) {
 			permissions.clear();
@@ -273,12 +305,12 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	function schedule() {
 		clearTimeout(timer);
 		if (!handle && !retryOpen) return;
-		if (document.hidden && !state.streaming && !sending && !permissions.size && !retryOpen) return;
-		const delay = failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) : document.hidden ? 4000 : state.streaming || sending ? 650 : 1800;
+		if ((background || document.hidden) && !active() && !retryOpen) return;
+		const delay = failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) : document.hidden ? 4000 : background ? 2000 : state.streaming || sending ? 650 : 1800;
 		timer = setTimeout(resume, delay);
 	}
 	function resume() {
-		if (opening || reading || busy) return;
+		if (disposed || opening || reading || busy || background && !active() && !retryOpen) return;
 		clearTimeout(timer);
 		if (retryOpen) attach();
 		else if (handle) poll();
@@ -362,7 +394,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		finally { if (key === generation) { opening = false; update(); } }
 	}
 	async function command(op, params, done) {
-		if (busy || !handle || readOnly || offline) return;
+		if (disposed || busy || !handle || readOnly || offline) return;
 		const key = generation;
 		mutation++;
 		busy = true;
@@ -382,6 +414,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 				offline = true;
 				const message = el("span", "", "未收到电脑确认，请核对结果后再操作");
 				warning.replaceChildren(message);
+				if (op === "send") pendingSend = true;
 				if (op === "permission" || op === "answer") uncertainPrompt = { message, key: prompt.key };
 			} else warning.textContent = display(e.message);
 		} finally {
@@ -401,17 +434,39 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const { requestId } = request;
 		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => {
 			log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: picked.length, images: payload.images });
+			if (!id && message) title.title = title.textContent = display(message.split("\n")[0].slice(0, 48));
 			sending = true;
 			clearDraft();
 			bottom();
 		});
 	}
+	function active() { return !!(state.streaming || sending || permissions.size || retry || stopping || pendingSend); }
 	attach();
 	return {
 		get id() { return id; },
-		get activity() { return prompt.key ? "等待确认" : state.streaming || sending ? "正在回复" : ""; },
+		get title() {
+			if (!id && text.value.trim()) return display(text.value.trim().split("\n")[0].slice(0, 48));
+			return title.textContent;
+		},
+		get draft() { return !!(text.value || picked.length || preparing); },
+		get activity() { return prompt.key ? "等待确认" : active() ? "正在回复" : opening ? "正在连接" : busy ? "处理中" : ""; },
+		get offline() { return offline; },
+		hide() {
+			savedScroll = thread.scrollTop;
+			background = true;
+			resizeObserver.disconnect();
+			schedule();
+		},
+		show() {
+			if (!background) return;
+			background = false;
+			resizeObserver.observe(thread);
+			resize();
+			if (following) bottom(); else thread.scrollTop = savedScroll;
+			resume();
+		},
 		resume,
 		disconnect() { offline = true; update(); },
-		dispose() { generation++; clearTimeout(timer); resizeObserver.disconnect(); release(); },
+		dispose() { disposed = true; generation++; clearTimeout(timer); resizeObserver.disconnect(); release(); },
 	};
 }
