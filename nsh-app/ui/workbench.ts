@@ -57,6 +57,7 @@ import {
   type ChatCommandInfo,
   type ChatEvent,
   type ChatImage,
+  type ChatOpenResponse,
   type ChatRetryState,
   type ChatRuntime,
   type ChatState,
@@ -1599,6 +1600,7 @@ export function createWorkbench(
       historyStats.set(res.stats);
     }
     const session = selectedSession();
+    if (session && !modelChoice && chat.engineId() === null) previewSessionModel(session);
     if (session && placeholder(session.title) && !manualTitles.has(session.id)) {
       // 分页首屏只有最近几轮，不能把最近的追问当成第一条消息。
       const title = res.start === 0 ? firstMessageTitle(items) : compactTitle(res.earlierTurns?.[0]?.preview ?? "");
@@ -1608,9 +1610,12 @@ export function createWorkbench(
     historyError.set("");
   }
   let openSeq = 0;
-  let openPromiseSeq = -1;
+  type EngineOpening = { result?: ChatOpenResponse; committed?: boolean; error?: string };
+  let engineOpening: EngineOpening | null = null;
+  // 后端选择是窗口级的。已提交的首条消息写入前，下一次 open 不能替换它的后端。
+  const startupSends = new Map<string, () => void>();
+  let switchingFrom: Promise<boolean | void> | null = null;
   let openPromise: Promise<boolean> | null = null;
-  let switchingFrom: Promise<boolean> | null = null;
   let openKey = "";
   let attachedKey = "";
   let attachedProject = "";
@@ -2007,7 +2012,6 @@ export function createWorkbench(
     else draftTools.set(new Map(draftTools()).set(id, acpToolId));
     // 文字可能已触发预热。只释放未发首轮的空闲 pi，ACP 由下一次 chat.open 替换。
     const runtimeId = chat.runtimeId();
-    if (openPromise) switchingFrom = openPromise;
     detachEngine();
     if (runtimeId !== null) releaseIdleTabRuntimes([{ runtimeId, onlyIfIdle: true }]);
     if (draft().trim()) warmupEngine();
@@ -2322,6 +2326,21 @@ export function createWorkbench(
     if (persist) persistSidebarState();
   }
 
+  // 会话摘要可能只记录文件头的初始模型。最近回复仅用于预览，不能当作用户刚手选的模型发给后端。
+  function previewSessionModel(session: Session) {
+    const latest = timeline().findLast((row) => row.kind === "assistant" && row.model)?.model;
+    const id = latest || session.model;
+    if (!id) return false;
+    const models = catalogModels();
+    const provider = session.provider || "";
+    const matched = models.find((m) => m.provider === provider && m.id === id) ??
+      models.find((m) => `${m.provider}/${m.id}` === id) ??
+      models.find((m) => m.id === id && (!provider || id !== session.model));
+    chat.model.set(matched ?? { provider, id, name: id, reasoning: false });
+    if (!usesAcp()) previewThinking(chat.model());
+    return true;
+  }
+
   function applyCatalog(res: ModelCatalogResponse, force = false) {
     if (Array.isArray(res.models) && (force || res.models.length > 0)) {
       catalogModels.set(res.models);
@@ -2334,7 +2353,10 @@ export function createWorkbench(
     }
     if (res.defaultModel || force) {
       catalogDefaultModel.set(res.defaultModel ?? null);
-      if (!modelChoice && chat.engineId() === null && (force || !chat.model()) && res.defaultModel) {
+    }
+    if (!modelChoice && chat.engineId() === null) {
+      const session = selectedSession();
+      if ((!session || !previewSessionModel(session)) && (force || !chat.model()) && res.defaultModel) {
         chat.model.set(res.defaultModel);
       }
     }
@@ -3793,8 +3815,15 @@ export function createWorkbench(
     cancelPreparingSend = null;
     openSeq++;
     draftName.set("");
+    if (openPromise && !engineOpening?.committed) {
+      const previous = openPromise;
+      switchingFrom = previous;
+      void previous.then(() => {
+        if (switchingFrom === previous) switchingFrom = null;
+      });
+    }
     openPromise = null;
-    openPromiseSeq = -1;
+    engineOpening = null;
     openKey = "";
     attachedKey = "";
     attachedProject = "";
@@ -3841,6 +3870,29 @@ export function createWorkbench(
     // 仅解除前端挂载，不再关闭后端运行时：后台会话继续生成，切回时复用。
   }
 
+  function bindEngine(res: ChatOpenResponse, useAcp: boolean) {
+    chat.engineId.set(res.engineId);
+    chat.runtimeId.set(useAcp ? null : (res.runtimeId ?? res.engineId ?? null));
+    const resume = useAcp ? acpTurn : null;
+    if (resume && res.reused && res.engineId === resume.engineId && res.state.sessionId === resume.sessionId) {
+      timeline.set(resume.messages);
+      chat.cursor.set(resume.cursor);
+    } else {
+      if (useAcp) acpTurn = null;
+      chat.cursor.set(res.cursor);
+    }
+    if (res.models.length > 0) {
+      chat.models.set(res.models);
+      if (catalogModels().length === 0) catalogModels.set(res.models);
+    } else if (catalogModels().length > 0 && chat.models().length === 0) {
+      chat.models.set(catalogModels());
+    }
+    chat.commands.set(res.commands ?? []);
+    // ACP 的模型目录由新打开的工具提供，不能沿用 pi 预选或上次挂载的模型。
+    if (useAcp) modelChoice = null;
+    applyChatState(res.state);
+  }
+
   function attachEngine(
     projectId: string,
     sessionFile: string | null,
@@ -3859,6 +3911,8 @@ export function createWorkbench(
       return Promise.resolve(true);
     }
     const seq = ++openSeq;
+    const job: EngineOpening = {};
+    engineOpening = job;
     modelChange = null;
     runtimeModel = null;
     const targetSessionId = acpSession?.id ?? (view() === "session" ? selectedSessionId() : null);
@@ -3874,11 +3928,8 @@ export function createWorkbench(
         const previous = switchingFrom;
         if (previous) {
           await previous;
-          if (switchingFrom === previous) switchingFrom = null;
-          if (seq !== openSeq) return false;
+          if (seq !== openSeq && !job.committed) return false;
         }
-        const resume = acpSession && acpTurn?.sessionId === acpSession.id ? acpTurn : null;
-        if (!resume) acpTurn = null;
         const res = await api.chatOpen(projectId, useAcp ? undefined : sessionFile ?? undefined, useAcp
           ? {
               backend: "acp",
@@ -3889,31 +3940,14 @@ export function createWorkbench(
               backend: "pi",
               ...(historyLoadedAt !== undefined ? { historyLoadedAt } : {}),
             });
+        job.result = res;
         if (seq !== openSeq) {
-          if (switchingFrom && !sessionFile && !useAcp && !res.reused && res.runtimeId !== undefined) {
+          if (!job.committed && switchingFrom && !sessionFile && !useAcp && !res.reused && res.runtimeId !== undefined) {
             releaseIdleTabRuntimes([{ runtimeId: res.runtimeId, onlyIfIdle: true }]);
           }
           return false;
         }
-        chat.engineId.set(res.engineId);
-        chat.runtimeId.set(useAcp ? null : (res.runtimeId ?? res.engineId ?? null));
-        if (resume && res.reused && res.engineId === resume.engineId && res.state.sessionId === resume.sessionId) {
-          timeline.set(resume.messages);
-          chat.cursor.set(resume.cursor);
-        } else {
-          acpTurn = null;
-          chat.cursor.set(res.cursor);
-        }
-        if (res.models.length > 0) {
-          chat.models.set(res.models);
-          if (catalogModels().length === 0) catalogModels.set(res.models);
-        } else if (catalogModels().length > 0 && chat.models().length === 0) {
-          chat.models.set(catalogModels());
-        }
-        chat.commands.set(res.commands ?? []);
-        // ACP 的模型目录由新打开的工具提供，不能沿用 pi 预选或上次挂载的模型。
-        if (useAcp) modelChoice = null;
-        applyChatState(res.state);
+        bindEngine(res, useAcp);
         const changing = syncSelectedModel();
         const modelReady = !changing || await changing;
         if (seq !== openSeq) return false;
@@ -3923,6 +3957,7 @@ export function createWorkbench(
           if (changing || res.state.thinkingLevel !== desired) {
             try {
               const updated = await api.chatSetThinking(desired);
+              res.state = { ...res.state, ...updated.state };
               if (seq === openSeq) applyChatState(updated.state);
             } catch {
               // 保留后端实际状态。
@@ -3963,8 +3998,9 @@ export function createWorkbench(
         void refreshRuntimes();
         return modelReady;
       } catch (e) {
+        job.error = errorMessage(e);
         if (seq === openSeq) {
-          const message = errorMessage(e);
+          const message = job.error;
           chat.error.set(message);
           chat.status.set("error");
           chat.preparing.set(false);
@@ -3973,16 +4009,15 @@ export function createWorkbench(
         }
         return false;
       } finally {
-        if (openPromiseSeq === seq) {
+        if (engineOpening === job) {
           openPromise = null;
-          openPromiseSeq = -1;
+          engineOpening = null;
           openKey = "";
         }
         if (seq === openSeq && chat.preparing()) chat.preparing.set(false);
       }
     })();
     openPromise = promise;
-    openPromiseSeq = seq;
     openKey = key;
     return promise;
   }
@@ -4355,7 +4390,7 @@ export function createWorkbench(
 
   /** 进程退出不一定会先发 settled；两条结束路径都要释放输入和审批状态。 */
   function finishTurn(interrupted: boolean) {
-    acpTurn = null;
+    if (chat.runtimeId() === null) acpTurn = null;
     const pending = pendingSend;
     pendingSend = null;
     if (pending && interrupted && !pending.confirmed) {
@@ -5192,13 +5227,14 @@ export function createWorkbench(
     } else {
       resetHistory();
     }
-    draftOwners.delete(projectId);
+    if (!startupSends.has(`new:${projectId}`)) draftOwners.delete(projectId);
     ensureSessionTab(draftTabId(projectId));
     newSessionMode.set(true);
     selectedSessionId.set(null);
     chatSearchOpen.set(false);
     liveSessionId.set(null);
     historyStatus.set("ready");
+    startupSends.get(drafts.key())?.();
     persistSidebarState();
     // 延迟启动：打开新会话界面时不拉起后端进程，等用户输入文本后再热加载启动。
     return Promise.resolve(true);
@@ -5395,17 +5431,15 @@ export function createWorkbench(
     const seq = historySeq;
     chat.error.set("");
     chat.stopping.set(false);
-    if (session.model) {
-      const matched = catalogModels().find(
-        (m) =>
-          m.id === session.model ||
-          `${m.provider}/${m.id}` === session.model ||
-          (session.provider && m.provider === session.provider && m.id === session.model),
-      );
-      if (matched) chat.model.set(matched);
-      else chat.model.set({ provider: session.provider || "", id: session.model, name: session.model, reasoning: false });
-    }
+    previewSessionModel(session);
 
+    const startup = startupSends.get(drafts.key());
+    if (startup) {
+      // 这轮仍持有点击发送时的历史和乐观消息，不能再用一份可能更旧的磁盘历史覆盖它。
+      startup();
+      historyStatus.set("ready");
+      return;
+    }
     const owner = projects().find((item) => item.id === session.projectId);
     const ownerReady = !!owner && (owner.exists !== false || owner.kind === "chat");
     const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
@@ -5599,10 +5633,9 @@ export function createWorkbench(
   }
 
   // ---------- chat actions ----------
-  function imageError() {
-    if (usesAcp()) return "当前 ACP 会话暂不支持图片";
-    const model = chat.model();
-    const supports = model?.supportsImages ?? chat.models().find((m) => m.id === model?.id && m.provider === model.provider)?.supportsImages;
+  function imageError(model = chat.model(), models = chat.models(), acp = usesAcp()) {
+    if (acp) return "当前 ACP 会话暂不支持图片";
+    const supports = model?.supportsImages ?? models.find((m) => m.id === model?.id && m.provider === model.provider)?.supportsImages;
     return supports === false ? "当前模型不支持图片，请切换模型" : "";
   }
 
@@ -5615,7 +5648,7 @@ export function createWorkbench(
 
   /** 用户开始在输入框键入内容或粘贴图片时触发热加载预启动（同一会话/草稿只自动预热一次）。 */
   function warmupEngine() {
-    if (chat.engineId() !== null || chat.preparing()) return;
+    if (chat.engineId() !== null || chat.preparing() || startupSends.has(drafts.key())) return;
     const projectId = selectedProjectId();
     if (!projectId || !selectedProjectReady()) return;
     let targetFile: string | null = null;
@@ -5679,6 +5712,7 @@ export function createWorkbench(
       if (recalled === undefined) draft.set("");
       return handleGoalSlashCommand(goalCmd);
     }
+    if (view() === "home" && startupSends.has(drafts.key())) void startNewSession();
     if ((chat.streaming() || chat.sending()) && !chat.stopping() && !chat.permission()) {
       const original = recalled ?? draft();
       const text = original.trim();
@@ -5801,8 +5835,17 @@ export function createWorkbench(
 
     // attachEngine 可能同步开启新一代挂载，必须在调用后、await 前记录它。
     const opening = attachEngine(projectId, targetFile, targetAcp, selectedHistoryLoadedAt);
-    const seq = openSeq;
+    let seq = openSeq;
+    const job = !item && !compactMatch && !options?.internalGoal ? engineOpening : null;
+    const key = openKey;
+    const acp = usesAcp();
+    const first = view() === "new" && !compactMatch ? firstTurn(projectId) : null;
+    const messages = timeline();
+    const preview = chat.model();
+    const desired = acp ? null : modelChoice;
+    const thinking = acp ? null : pendingThinkingSelection;
     let cancelled = false;
+    let submitted = false;
     const clearPendingBubble = () => {
       if (compactMatch) return;
       if (pendingSend === attempt) pendingSend = null;
@@ -5823,7 +5866,8 @@ export function createWorkbench(
       } else {
         drafts.restore(attempt.owner, original, attached);
       }
-      if (seq !== openSeq) return;
+      if (seq !== openSeq && pendingSend !== attempt) return;
+      if (seq !== openSeq) chat.preparing.set(false);
       blockQueue();
       chat.sending.set(false);
       clearPendingBubble();
@@ -5831,37 +5875,76 @@ export function createWorkbench(
     const cancelSend = () => {
       if (cancelled || attempt.confirmed) return;
       cancelled = true;
+      if (job) startupSends.delete(owner);
       restore();
     };
     cancelPreparingSend = cancelSend;
-    let opened = await opening;
-    while (opened && !cancelled && seq === openSeq && !chat.streaming()) {
-      const changing = syncSelectedModel();
-      if (!changing) break;
-      opened = await changing;
-    }
-    if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
-    if (cancelled) return;
-    if (!opened || seq !== openSeq || chat.stopping()) {
-      restore();
-      return;
-    }
-    if (chat.streaming()) {
-      if (!compactMatch && !text.startsWith("/") && !chat.permission()) {
-        chat.sending.set(false);
-        clearPendingBubble();
-        if (item) drafts.requeue(attempt.owner, item);
-        else {
-          if (!queued().length) queuePaused.set(turnBlocked);
-          drafts.enqueue(original, attached);
-        }
-        showToast("当前会话正在回复，消息已加入排队", "info");
-        return;
-      }
-      restore();
-      return;
+    let release: (() => void) | undefined;
+    const barrier = job ? new Promise<void>((resolve) => { release = resolve; }) : null;
+    if (job) {
+      job.committed = true;
+      switchingFrom = barrier;
+      const history = { start: historyStart(), more: historyHasMore(), turns: historyTurns(), stats: historyStats(), todos: todos() };
+      const lastSend = chat.lastSend();
+      startupSends.set(owner, () => {
+        pendingSend = attempt;
+        chat.lastSend.set(lastSend);
+        chat.preparing.set(true);
+        chat.sending.set(true);
+        if (!submitted) cancelPreparingSend = cancelSend;
+        timeline.set(messages);
+        historyStart.set(history.start);
+        historyHasMore.set(history.more);
+        historyTurns.set(history.turns);
+        historyStats.set(history.stats);
+        todos.set(history.todos);
+        chat.model.set(preview);
+      });
     }
     try {
+      let opened = await opening;
+      while (opened && !cancelled && seq === openSeq && !chat.streaming()) {
+        const changing = syncSelectedModel();
+        if (!changing) break;
+        opened = await changing;
+      }
+      if (cancelled) return;
+      // openSeq 只决定能否写前台；已提交的冷启动消息仍归发起时的运行时。
+      if (seq !== openSeq && job?.error) throw new Error(job.error);
+      const detached = seq !== openSeq ? job?.result : undefined;
+      if (detached) {
+        if (detached.state.streaming || detached.state.status !== "ready") {
+          throw new Error(detached.state.error || "原会话尚未就绪，消息已退回草稿");
+        }
+        if (desired && !sameModel(detached.state.model ?? null, desired)) {
+          const changed = await api.chatSetModel(desired.provider, desired.id);
+          detached.state = { ...detached.state, ...checkedModelState(changed, desired) };
+        }
+        if (!cancelled && thinking && detached.state.thinkingLevel !== thinking) {
+          const changed = await api.chatSetThinking(thinking);
+          detached.state = { ...detached.state, ...changed.state };
+        }
+        if (cancelled) return;
+      } else if (!opened || seq !== openSeq || chat.stopping()) {
+        restore();
+        return;
+      }
+      if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
+      if (!detached && chat.streaming()) {
+        if (!compactMatch && !text.startsWith("/") && !chat.permission()) {
+          chat.sending.set(false);
+          clearPendingBubble();
+          if (item) drafts.requeue(attempt.owner, item);
+          else {
+            if (!queued().length) queuePaused.set(turnBlocked);
+            drafts.enqueue(original, attached);
+          }
+          showToast("当前会话正在回复，消息已加入排队", "info");
+          return;
+        }
+        restore();
+        return;
+      }
       if (compactMatch) {
         const res = await api.chatCompact(compactMatch[1]?.trim() || undefined);
         if (seq === openSeq) {
@@ -5872,20 +5955,32 @@ export function createWorkbench(
           if (!queuePaused() && queued().length) void resumeQueue();
         }
       } else {
-        const error = attached.length && imageError();
+        const error = attached.length && (detached ? imageError(detached.state.model ?? null, detached.models, acp) : imageError());
         if (error) throw new Error(error);
-        const targetRuntime = chat.runtimeId() ?? chat.engineId() ?? undefined;
-        const first = view() === "new" ? firstTurn(projectId) : null;
+        const targetRuntime = detached ? detached.runtimeId ?? detached.engineId : chat.runtimeId() ?? chat.engineId();
+        if (targetRuntime == null) throw new Error("未找到原会话运行时");
+        if (first) {
+          first.id = detached ? detached.state.sessionId ?? null : chat.sessionId();
+          first.file = detached ? detached.state.sessionFile ?? null : chat.sessionFile();
+          first.model = detached ? detached.state.model ?? first.model : chat.model();
+          first.runtimeId = acp ? null : targetRuntime;
+        }
         const acpId = targetAcp?.id ?? (first?.runtimeId === null ? first.id : null);
-        const turn = acpId && targetRuntime !== undefined
-          ? { sessionId: acpId, engineId: targetRuntime, cursor: chat.cursor(), messages: timeline() }
-          : null;
-        const result = attached.length
-          ? await api.chatSend(text, attached, targetRuntime)
-          : targetRuntime !== undefined
-            ? await api.chatSend(text, undefined, targetRuntime)
-            : await api.chatSend(text);
+        const turn = acpId ? { sessionId: acpId, engineId: targetRuntime, cursor: detached?.cursor ?? chat.cursor(), messages } : null;
+        submitted = true;
+        const result = await api.chatSend(text, attached.length ? attached : undefined, targetRuntime);
         if (!result.ok) throw new Error("消息未发送");
+        if (job?.result && seq !== openSeq && pendingSend === attempt) {
+          // 切回发生在启动或写入期间：沿用发送前的游标，既不重开也不漏掉首批事件。
+          seq = openSeq;
+          if (first) first.seq = seq;
+          bindEngine(job.result, acp);
+          attachedKey = key;
+          attachedProject = projectId;
+          chat.preparing.set(false);
+          ensurePolling();
+        }
+        if (job && seq !== openSeq) void refreshRuntimes();
         if (result.disposition === "handled") {
           if (seq === openSeq && pendingSend === attempt) {
             clearPendingBubble();
@@ -5895,11 +5990,11 @@ export function createWorkbench(
           }
           return;
         }
-        if (turn && seq === openSeq && pendingSend === attempt) {
+        if (turn && (job || pendingSend === attempt)) {
           // ACP 成功写入后已产生 agent_start / assistant_start，不会再回送 user_message。
           acpTurn = turn;
           attempt.confirmed = true;
-          void pollOnce();
+          if (seq === openSeq) void pollOnce();
         }
         if (first) {
           publishFirstTurn(first);
@@ -5907,8 +6002,14 @@ export function createWorkbench(
         }
       }
     } catch (e) {
-      restore();
-      if (seq === openSeq && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
+      if (!cancelled) restore();
+      if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
+    } finally {
+      if (job) {
+        if (!cancelled) startupSends.delete(owner);
+        if (switchingFrom === barrier) switchingFrom = null;
+        release?.();
+      }
     }
   }
 
@@ -5995,7 +6096,8 @@ export function createWorkbench(
       clearSessionStatus(explicit.id);
       try {
         const isAcp = explicit.backend === "acp";
-        acpTurn = null;
+        if (switchingFrom) await switchingFrom;
+        if (isAcp) acpTurn = null;
         await api.chatOpen(explicit.projectId, isAcp ? undefined : explicit.filePath || undefined, isAcp
           ? {
               backend: "acp",
@@ -6219,18 +6321,25 @@ export function createWorkbench(
     return modelChange;
   }
 
+  function checkedModelState(res: { ok: boolean; state: ChatState }, desired: ModelInfo) {
+    if (!res.ok || (res.state.model && !sameModel(res.state.model, desired))) {
+      throw new Error(res.state.error || "运行时未切换到所选模型");
+    }
+    return { ...res.state, model: res.state.model ?? desired };
+  }
+
   async function applySelectedModel(seq: number): Promise<boolean> {
     try {
       // 只允许一个切换请求在途；等待期间如果又选了模型，只补发最后一次选择。
       while (seq === openSeq && modelChoice && !sameModel(runtimeModel, modelChoice)) {
         const desired = modelChoice;
         try {
+          const job = engineOpening;
           const res = await api.chatSetModel(desired.provider, desired.id);
+          const state = checkedModelState(res, desired);
+          if (job?.result) job.result.state = { ...job.result.state, ...state };
           if (seq !== openSeq) return false;
-          if (!res.ok || (res.state.model && !sameModel(res.state.model, desired))) {
-            throw new Error(res.state.error || "运行时未切换到所选模型");
-          }
-          runtimeModel = res.state.model ?? desired;
+          runtimeModel = state.model;
           if (modelChoice === desired) {
             chat.model.set(runtimeModel);
             if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
