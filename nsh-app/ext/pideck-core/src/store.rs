@@ -509,8 +509,19 @@ fn collect_sessions(
     project_filter: Option<&str>,
     archived_filter: Option<bool>,
 ) -> Result<Vec<SessionView>, String> {
-    let ws = workspace::load(state_dir);
-    let entries = visible_entries(root, &ws)?;
+    collect_selected_sessions(root, state_dir, &workspace::load(state_dir), archived_filter, |id| {
+        project_filter.is_none_or(|filter| filter == id)
+    })
+}
+
+fn collect_selected_sessions(
+    root: &Path,
+    state_dir: &Path,
+    ws: &WorkspaceFile,
+    archived_filter: Option<bool>,
+    include: impl Fn(&str) -> bool,
+) -> Result<Vec<SessionView>, String> {
+    let entries = visible_entries(root, ws)?;
     let hidden: HashSet<&str> = ws.hidden_project_ids.iter().map(String::as_str).collect();
     let visible_ids: HashSet<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
     let mut path_to_project: HashMap<String, String> = HashMap::new();
@@ -545,10 +556,8 @@ fn collect_sessions(
             if hidden.contains(view.project_id.as_str()) {
                 return None;
             }
-            if let Some(filter) = project_filter {
-                if view.project_id != filter {
-                    return None;
-                }
+            if !include(&view.project_id) {
+                return None;
             }
             if view.backend == "pi" && placeholder_title(&view.title) && !view.file_path.is_empty()
                 && !ws.session_titles.contains_key(&view.id)
@@ -575,10 +584,8 @@ fn collect_sessions(
         .collect();
 
     for entry in &entries {
-        if let Some(filter) = project_filter {
-            if entry.id != filter {
-                continue;
-            }
+        if !include(&entry.id) {
+            continue;
         }
         let scanned = scan_project_sessions(&entry.id, &entry.path, &known_paths);
         sessions.extend(scanned);
@@ -588,7 +595,7 @@ fn collect_sessions(
 
     // NSH 自管导入会话（来自外部 CLI 的 pi JSONL 副本）。
     for imported in imports::session_views(state_dir) {
-        if project_filter.is_some_and(|id| imported.project_id != id) {
+        if !include(&imported.project_id) {
             continue;
         }
         if hidden.contains(imported.project_id.as_str()) {
@@ -617,14 +624,15 @@ fn collect_sessions(
     }
 
     // NSH 自管 ACP 会话（可由运行时继续对话）。
+    let mut known_ids: HashSet<String> = sessions.iter().map(|s| s.id.clone()).collect();
     for meta in acp::registry_sessions(state_dir) {
-        if project_filter.is_some_and(|id| meta.project_id != id) {
+        if !include(&meta.project_id) {
             continue;
         }
         if hidden.contains(meta.project_id.as_str()) {
             continue;
         }
-        if sessions.iter().any(|session| session.id == meta.id) {
+        if !known_ids.insert(meta.id.clone()) {
             continue;
         }
         sessions.push(SessionView {

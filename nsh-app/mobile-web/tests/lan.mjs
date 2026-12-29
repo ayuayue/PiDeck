@@ -25,6 +25,12 @@ try {
 	console.log(await page.locator(".digits").textContent());
 	await expect(button("Sample session")).toBeVisible();
 	await expect(button("新建会话")).toHaveCount(0);
+	await button("管理电脑").tap();
+	await button("检测连接").tap();
+	const diagnostic = page.getByRole("dialog");
+	await expect(diagnostic).toContainText("局域网 · HTTP 明文");
+	await expect(diagnostic).toContainText(/往返 [0-9]+ ms/);
+	await button("关闭").tap();
 	await button("收藏 · Sample session").tap();
 	await page.reload();
 	await button("收藏会话").tap();

@@ -109,7 +109,7 @@ function guide() {
 		el("p", "meta", "入口只保存电脑地址。若新窗口提示配对，请在电脑上刷新配对码。局域网重新启用后端口可能变化。"));
 	panel("连接与安装指南", steps);
 }
-function computers(connected, settings, health) {
+function computers(connected, settings, health, diagnostics) {
 	const box = el("div", "stack");
 	const warning = el("p", "danger");
 	const field = input("电脑地址", "url");
@@ -140,7 +140,7 @@ function computers(connected, settings, health) {
 		save([...new Set([url, ...saved])]);
 		field.value = "";
 	}, "outline");
-	const content = el("div", "stack scroll inset", el("div", "row meta", el("span", "grow", "当前电脑"), health), el("strong", "wrap", location.origin),
+	const content = el("div", "stack scroll inset", el("div", "row meta", el("span", "grow", "当前电脑"), health), el("strong", "wrap", location.origin), diagnostics,
 		button("收藏当前电脑", () => save([...new Set([location.origin, ...saved])]), "outline"),
 		el("h3", "", "切换电脑"), el("div", "row", field, add), warning, box,
 		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。"), button("连接与安装指南", guide, "outline"));
@@ -240,11 +240,16 @@ function workbench(host) {
 	const saved = library(host.scope);
 	let scope = "";
 	let lastAlert, taskSheet, refreshMonitor, queued = false;
-	let project, current, query = "", seq = 0, debounce;
+	let project, current, query = "", listing, retryPage, debounce;
 	let notices = host.readOnly ? null : alerts();
 	const access = el("p", "meta");
 	const health = el("span");
-	const manager = action("computer", "管理电脑", () => computers(true, el("div", "stack", access, notices?.settings), health));
+	const via = location.protocol === "http:" ? "局域网 · HTTP 明文" : location.hostname.endsWith(".ts.net") ? "Tailscale · HTTPS" : "HTTPS";
+	const resultLine = el("span", "meta", "尚未检测");
+	resultLine.role = "status";
+	const testConnection = button("检测连接", check, "outline");
+	const diagnostics = el("div", "row", el("div", "grow", el("p", "", via), resultLine), testConnection);
+	const manager = action("computer", "管理电脑", () => computers(true, el("div", "stack", access, notices?.settings), health, diagnostics));
 	const top = el("header", "bar", brand(), action("tasks", "跨项目任务", monitor), appearance(), manager);
 	const projects = button("切换项目", () => chooseProject(host.projects, select), "row grow");
 	const shell = action("tool", "项目终端", () => terminal(project));
@@ -254,7 +259,9 @@ function workbench(host) {
 	const count = el("span", "meta");
 	const filter = search("搜索会话", value => {
 		query = value;
-		seq++;
+		listing?.abort();
+		retryPage = null;
+		count.textContent = "";
 		clearTimeout(debounce);
 		list.replaceChildren(el("p", "empty", "正在搜索…"));
 		debounce = setTimeout(() => sessions(), 250);
@@ -306,7 +313,7 @@ function workbench(host) {
 	// A browser history snapshot may belong to an expired or replaced pairing.
 	const restore = el("div", "restore");
 	let snapshot = 0;
-	let checking = false, heartbeat, reachable = true, listFailed = false, syncing = false;
+	let checking = false, heartbeat, reachable = true, syncing = false, failures = 0;
 	function report(ok) {
 		if (!rail.isConnected) return;
 		if (ok && syncing) return;
@@ -319,27 +326,36 @@ function workbench(host) {
 		// Successful chat polls must not postpone the permission and expiry check indefinitely.
 		if (recovered || !heartbeat) {
 			clearTimeout(heartbeat);
-			heartbeat = setTimeout(check, ok ? 15000 : 4000);
+			heartbeat = setTimeout(check, ok ? 15000 : Math.min(30000, 4000 * 2 ** failures));
 		}
-		if (recovered && listFailed) sessions();
+		if (recovered) retryPage?.();
 	}
 	function pauseTasks() {
 		if (!syncing) window.dispatchEvent(new Event("connectionpaused"));
 		syncing = true;
 		for (const task of tasks) task.chat.disconnect();
 	}
-	function disconnected() { pauseTasks(); report(false); }
+	function disconnected() {
+		pauseTasks();
+		report(false);
+		resultLine.textContent = navigator.onLine ? "未连通，请检查电脑和网络" : "手机网络已断开";
+	}
 	async function check() {
-		if (document.hidden || !rail.isConnected) return;
+		if (!rail.isConnected || (document.hidden && (restore.isConnected || !syncing || ![...tasks].some(t => t.chat.activity)))) return;
 		if (checking) return;
 		clearTimeout(heartbeat);
 		heartbeat = null;
 		const version = snapshot;
-		checking = true;
+		checking = testConnection.disabled = true;
+		testConnection.textContent = "检测中…";
+		const started = performance.now();
 		try {
 			const result = await api("ping");
 			if (!rail.isConnected || version !== snapshot) return;
 			if (result.scope !== host.scope) { connect(); return; }
+			failures = 0;
+			const elapsed = Math.max(1, Math.round(performance.now() - started));
+			resultLine.textContent = new Date().toTimeString().slice(0, 8) + " · 往返 " + elapsed + " ms";
 			applyRights(result.rights);
 			if (restore.isConnected) reveal();
 			if (syncing) {
@@ -353,8 +369,10 @@ function workbench(host) {
 			if (!rail.isConnected || version !== snapshot) return;
 			if (restore.isConnected) restore.replaceChildren(failure(error, check));
 			disconnected();
+			failures++;
 		} finally {
-			checking = false;
+			checking = testConnection.disabled = false;
+			testConnection.textContent = "检测连接";
 			if (rail.isConnected && version !== snapshot) check();
 		}
 	}
@@ -517,9 +535,13 @@ function workbench(host) {
 	function notify(task, message) {
 		if (!tasks.has(task)) return;
 		task.notice = visible(task) ? "" : message;
-		if (message && document.hidden) {
-			lastAlert = task;
-			notices?.send(message);
+		if (document.hidden && (message || lastAlert === task)) {
+			// The worker replaces one notification per window. Keep its click target in sync.
+			const target = [...tasks].find(t => t.notice === "等待确认") || (message ? task : null);
+			if (target && (target !== lastAlert || target === task)) {
+				lastAlert = target;
+				notices?.send(target.notice);
+			}
 		}
 		changed();
 	}
@@ -556,6 +578,7 @@ function workbench(host) {
 	}
 	function resume() {
 		if (document.hidden) return;
+		failures = 0;
 		if (!syncing && checking) snapshot++;
 		pauseTasks();
 		check();
@@ -595,7 +618,7 @@ function workbench(host) {
 		notices?.dispose();
 		document.title = "PiDeck";
 		for (const task of tasks) task.chat.dispose();
-		tasks.clear(); seq++; clearTimeout(debounce);
+		tasks.clear(); listing?.abort(); clearTimeout(debounce);
 	};
 	function placeholder() {
 		app.classList.remove("in-chat");
@@ -661,14 +684,16 @@ function workbench(host) {
 		if (!project) return;
 		clearTimeout(debounce);
 		for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.value === scope));
-		const key = ++seq;
-		listFailed = false;
-		if (!offset) list.replaceChildren();
+		listing?.abort();
+		listing = new AbortController();
+		const { signal } = listing;
+		retryPage = null;
+		if (!offset) { list.replaceChildren(); count.textContent = ""; }
 		const loading = el("p", "empty", "加载会话…");
 		list.append(loading);
 		try {
-			const data = await api("sessions", { projectId: project.id, query, offset, selected: scope ? saved.data[scope] : undefined });
-			if (key !== seq) return;
+			const data = await api("sessions", { projectId: project.id, query, offset, selected: scope ? saved.data[scope] : undefined }, signal);
+			if (signal.aborted) return;
 			loading.remove();
 			count.textContent = `会话 · ${data.total}`;
 			for (const s of data.sessions) {
@@ -700,9 +725,15 @@ function workbench(host) {
 			if (!next) list.append(el("p", "empty", query ? "没有匹配会话" : scope === "stars" ? "点会话右侧的星标即可收藏" : scope === "recent" ? "还没有最近打开的会话" : "暂无会话"));
 			if (next > offset && next < data.total) list.append(button("更多会话", e => { e.currentTarget.remove(); sessions(next); }, "wide muted"));
 		} catch (e) {
-			if (key !== seq) return;
-			listFailed = !offset && e.disconnected;
-			loading.replaceWith(failure(e, () => { list.lastChild.remove(); sessions(offset); }));
+			if (signal.aborted) return;
+			const retry = () => {
+				if (signal.aborted) return;
+				feedback.remove();
+				sessions(offset);
+			};
+			const feedback = failure(e, retry);
+			if (e.disconnected) retryPage = retry;
+			loading.replaceWith(feedback);
 		}
 	}
 	select(host.projects[0]);

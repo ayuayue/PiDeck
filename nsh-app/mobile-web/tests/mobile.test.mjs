@@ -417,6 +417,84 @@ test("离线列表和首次打开失败均可恢复，切回前台重新核验�
 	await expect(page.locator(".rail")).toHaveCount(0);
 });
 
+test("断线重连只补失败的分页，手动检测复用心跳并响应撤销", async t => {
+	const { api, page, click, button, shot, calls } = await fixture(t, { readOnly: true });
+	await expect(button("更多会话")).toBeAttached();
+	const list = api.sessions, ping = api.ping;
+	api.sessions = () => 0;
+	await click("更多会话");
+	await expect(button("重试")).toBeVisible();
+	await expect(page.locator(".session")).toHaveCount(50);
+	await click("管理电脑");
+	const dialog = page.getByRole("dialog");
+	api.ping = () => 503;
+	await click("检测连接");
+	await expect(dialog).toContainText("未连通");
+	await expect(button("检测连接")).toBeEnabled();
+	api.sessions = list;
+	api.ping = ping;
+	await click("检测连接");
+	await expect(dialog).toContainText(/往返 [0-9]+ ms/);
+	await expect(dialog).toContainText("只读 · 已连接");
+	await shot("diagnostics", 320, 640);
+	await click("关闭");
+	await expect(page.locator(".session")).toHaveCount(53);
+	await expect(button("重试")).toHaveCount(0);
+	assert.deepEqual(calls("sessions").map(c => c.offset), [0, 50, 50]);
+	api.ping = () => 401;
+	await click("管理电脑");
+	await click("检测连接");
+	await expect(button("请求配对")).toBeVisible();
+	await expect(dialog).toHaveCount(0);
+});
+
+test("连续搜索取消旧请求，迟到的失败不会触发断线", async t => {
+	const { page, api, calls, button } = await fixture(t);
+	await expect(button("更多会话")).toBeAttached();
+	const list = api.sessions, stale = Promise.withResolvers();
+	api.sessions = data => data.query === "旧" ? stale.promise : list(data);
+	const field = page.getByLabel("搜索会话");
+	await page.evaluate(() => {
+		const fetch = window.fetch;
+		window.fetch = (url, options) => {
+			if (url === "/api/sessions") options.signal.addEventListener("abort", () => window.cancelled = true);
+			return fetch(url, options);
+		};
+	});
+	await field.fill("旧");
+	await expect.poll(() => calls("sessions").at(-1)?.query).toBe("旧");
+	await field.fill("登录");
+	await expect.poll(() => page.evaluate(() => window.cancelled)).toBe(true);
+	stale.resolve(0);
+	await expect(button(sessions[2].title)).toBeVisible();
+	await expect(page.locator(".session")).toHaveCount(1);
+	await expect(page.locator(".rail footer")).toContainText("已连接");
+});
+
+test("并发轮询留出心跳通道，取消排队和在途轮询均释放名额", async t => {
+	const { page, api, calls, click } = await fixture(t);
+	const pending = Promise.withResolvers();
+	api.poll = () => pending.promise;
+	await page.evaluate(async () => {
+		const { api } = await import("./ui.js");
+		const controllers = Array.from({ length: 6 }, () => new AbortController());
+		window.abortPoll = i => controllers[i].abort();
+		window.done = Promise.allSettled(controllers.map((c, i) => api("poll", { handle: i }, c.signal)));
+	});
+	await expect.poll(() => calls("poll").length).toBe(3);
+	await click("管理电脑");
+	await click("检测连接");
+	await expect(page.getByRole("dialog")).toContainText("往返");
+	assert.equal(calls("poll").length, 3);
+	await page.evaluate(() => { abortPoll(3); abortPoll(0); });
+	await expect.poll(() => calls("poll").length).toBe(4);
+	assert.equal(calls("poll").at(-1).handle, 4);
+	pending.resolve({ state, cursor: 0 });
+	assert.deepEqual(await page.evaluate(async () => (await window.done).map(r => r.status)),
+		["rejected", "fulfilled", "fulfilled", "rejected", "fulfilled", "fulfilled"]);
+	assert.equal(calls("poll").at(-1).handle, 5);
+});
+
 test("后台确认只提醒一次，完成后可从会话列表返回，不泄露会话正文", async t => {
 	const { api, page, button, click, shot, calls } = await fixture(t, { notifications: true });
 	await click("管理电脑");
@@ -452,6 +530,45 @@ test("后台确认只提醒一次，完成后可从会话列表返回，不泄�
 	await click("管理电脑");
 	await click("关闭系统提醒");
 	assert.equal(await page.evaluate(() => localStorage.getItem("pideck.alerts")), null);
+});
+
+test("后台断线后恢复轮询，另一任务完成不会覆盖待审批通知或改变点击目标", async t => {
+	const { api, page, click, button, calls } = await fixture(t, { notifications: true });
+	await click("管理电脑");
+	await click("开启系统提醒");
+	await expect(button("关闭系统提醒")).toBeVisible();
+	await click("关闭");
+	const running = { ...state, streaming: true, status: "streaming" };
+	api.open = ({ sessionId }) => ({ handle: sessionId, cursor: 0, state: running });
+	let ready = false;
+	const second = Promise.withResolvers();
+	api.poll = ({ handle, since }) => {
+		if (!ready) return { cursor: 0, state: running };
+		if (handle === "s2") return second.promise;
+		const approval = { kind: "permission_request", id: "a", title: "私密审批", options: [{ optionId: "yes", name: "确认第一项" }] };
+		return { cursor: 1, state: running, events: since ? [] : [approval] };
+	};
+	for (const i of [0, 2]) {
+		await click(sessions[i].title);
+		await expect(button("停止生成")).toBeEnabled();
+		await click("返回会话");
+	}
+	await page.evaluate(() => {
+		Object.defineProperty(document, "hidden", { value: true, configurable: true });
+		window.dispatchEvent(new Event("offline"));
+	});
+	ready = true;
+	await expect(page).toHaveTitle("等待确认 · PiDeck", { timeout: 8000 });
+	second.resolve({ cursor: 1, state, events: [{ kind: "settled" }] });
+	await expect.poll(() => calls("sessions").length).toBeGreaterThanOrEqual(4);
+	assert.deepEqual(await page.evaluate(() => alertLog.slice(2)), ["等待确认"]);
+	await page.evaluate(() => {
+		delete document.hidden;
+		navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: "show-task" }));
+	});
+	await expect(button("确认第一项")).toBeEnabled();
+	assert.equal(calls("permission").length, 0);
+	assert.equal(calls("open").length, 2);
 });
 
 test("首次连接中断后联网自动恢复，拒绝系统提醒不注册 worker", async t => {

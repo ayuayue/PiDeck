@@ -95,14 +95,35 @@ export function invalidate() {
 	epoch = new AbortController();
 	close();
 }
+// Leave room on HTTP/1 connections for foreground actions and authorization checks.
+let polling = 0;
+const waiting = new Set();
+async function pollSlot(session, signal) {
+	if (polling < 3) { polling++; return; }
+	await new Promise((resolve, reject) => {
+		function finish() {
+			waiting.delete(start);
+			session.removeEventListener("abort", cancel);
+			signal?.removeEventListener("abort", cancel);
+		}
+		function start() { finish(); resolve(); }
+		function cancel() { finish(); reject(new Error("连接已关闭")); }
+		waiting.add(start);
+		session.addEventListener("abort", cancel);
+		signal?.addEventListener("abort", cancel);
+	});
+}
 export async function api(op, body = {}, signal) {
 	const controller = new AbortController();
 	const session = epoch.signal;
+	if (signal?.aborted) throw new Error("连接已关闭");
+	if (op === "poll") await pollSlot(session, signal);
 	const cancel = () => controller.abort();
 	session.addEventListener("abort", cancel);
 	signal?.addEventListener("abort", cancel);
 	const timer = setTimeout(cancel, ["open", "commit", "stage", "unstage", "gitPull", "gitPush"].includes(op) ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
 	try {
+		if (session.aborted || signal?.aborted) throw new Error("连接已关闭");
 		const response = await fetch(`/api/${op}`, {
 			method: "POST", mode: "same-origin", referrerPolicy: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
 			headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
@@ -124,6 +145,10 @@ export async function api(op, body = {}, signal) {
 		}
 		throw error;
 	} finally {
+		if (op === "poll") {
+			const next = waiting.values().next().value;
+			if (next) next(); else polling--;
+		}
 		clearTimeout(timer);
 		session.removeEventListener("abort", cancel);
 		signal?.removeEventListener("abort", cancel);

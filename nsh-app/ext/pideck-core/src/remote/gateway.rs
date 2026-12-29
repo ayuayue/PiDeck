@@ -190,7 +190,9 @@ fn writable(s: &SessionView) -> bool {
     }
 }
 fn sessions(host: &Host, p: &ProjectEntry) -> ApiResult<Vec<SessionView>> {
-    store::collect_sessions(&host.root, &host.state, Some(&p.id), Some(false)).map_err(unavailable)
+    let ws = workspace_for(host)?;
+    store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), |id| id == p.id)
+        .map_err(unavailable)
 }
 // Keep bookmarks local to a pairing without storing names, paths or session IDs on the phone.
 fn reference(device: &str, project: &str, session: &str) -> String {
@@ -216,8 +218,12 @@ fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
         return Ok(json!({"tasks":[]}));
     }
     live.sort_by(|a, b| b.updated.total_cmp(&a.updated));
+    let active: std::collections::HashSet<_> = live.iter().map(|t| t.project.as_str()).collect();
     let catalog =
-        store::collect_sessions(&host.root, &host.state, None, Some(false)).map_err(unavailable)?;
+        store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), |id| {
+            active.contains(id)
+        })
+        .map_err(unavailable)?;
     let mut result = Vec::new();
     for t in live {
         let Some(s) = catalog
@@ -240,6 +246,22 @@ fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Valu
     if q.len() > 2048 || q.split_whitespace().count() > 32 {
         return Err(ApiError::bad());
     }
+    let selected = body
+        .get("selected")
+        .map(|v| {
+            let keys = v
+                .as_array()
+                .filter(|a| a.len() <= 100)
+                .ok_or_else(ApiError::bad)?;
+            keys.iter()
+                .enumerate()
+                .map(|(i, key)| Ok((key.as_str().ok_or_else(ApiError::bad)?, i)))
+                .collect::<ApiResult<std::collections::HashMap<_, _>>>()
+        })
+        .transpose()?;
+    if selected.as_ref().is_some_and(|keys| keys.is_empty()) {
+        return Ok(json!({"total":0, "sessions":[]}));
+    }
     let mut list = sessions(host, p)?;
     if !q.is_empty() {
         list.retain(|s| {
@@ -247,15 +269,7 @@ fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Valu
             q.split_whitespace().all(|term| fields.contains(term))
         });
     }
-    if let Some(selected) = body.get("selected") {
-        let keys = selected
-            .as_array()
-            .filter(|a| a.len() <= 100)
-            .ok_or_else(ApiError::bad)?;
-        let mut ranks = std::collections::HashMap::new();
-        for (rank, key) in keys.iter().enumerate() {
-            ranks.insert(key.as_str().ok_or_else(ApiError::bad)?, rank);
-        }
+    if let Some(ranks) = selected {
         let mut matches: Vec<_> = list
             .into_iter()
             .filter_map(|s| {

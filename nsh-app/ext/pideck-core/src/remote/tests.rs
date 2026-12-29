@@ -158,6 +158,46 @@ fn request(
 }
 
 #[test]
+fn selected_projects_limit_catalog_and_local_discovery() {
+    let f = Fixture::new();
+    let mut ws = crate::workspace::WorkspaceFile::default();
+    let mut projects = Vec::new();
+    for id in ["p", "busy", "idle", "hidden"] {
+        let path = f.0.join(id);
+        let dir = path.join(".pi/sessions");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("chat.jsonl"),
+            json!({"type":"session","id":id}).to_string(),
+        )
+        .unwrap();
+        projects.push(json!({"id":id,"name":id,"locator":{"localPath":path}}));
+    }
+    fs::write(
+        f.0.join("projects.json"),
+        json!({"projects":projects}).to_string(),
+    )
+    .unwrap();
+    ws.hidden_project_ids.push("hidden".into());
+    ws.archived_sessions.push("p".into());
+    let selected = |ids: &[&str]| {
+        let mut sessions: Vec<_> =
+            super::super::collect_selected_sessions(&f.0, &f.0, &ws, Some(false), |id| {
+                ids.contains(&id)
+            })
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        sessions.sort();
+        sessions
+    };
+    assert_eq!(selected(&["p", "busy", "hidden"]), ["busy", "one"]);
+    assert_eq!(selected(&["idle"]), ["idle"]);
+    assert!(selected(&[]).is_empty());
+}
+
+#[test]
 fn http_enforces_read_only_and_revocation() {
     let f = Fixture::new();
     let service = Service::start(&f.0, &f.0, Some(Ipv4Addr::LOCALHOST)).unwrap();
@@ -201,6 +241,13 @@ fn http_enforces_read_only_and_revocation() {
     assert_eq!(search(json!(["one"])).2["total"], 0);
     assert_eq!(search(json!([])).2["total"], 0);
     assert_eq!(search(json!(vec![key; 101])).0, 400);
+    let catalog = f.0.join("session-catalog.json");
+    let original = fs::read(&catalog).unwrap();
+    fs::write(&catalog, b"{").unwrap();
+    assert_eq!(search(json!([])).2, json!({"total":0,"sessions":[]}));
+    assert_eq!(search(json!([true])).0, 400);
+    assert_eq!(search(json!([key])).0, 404);
+    fs::write(&catalog, original).unwrap();
     h.paused.store(true, std::sync::atomic::Ordering::Release);
     for op in ["pair", "ping", "history"] {
         assert_eq!(req(op, &data, cookie).0, 503);
