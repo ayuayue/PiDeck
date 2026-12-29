@@ -1,5 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { build } from "esbuild";
+import { COMPOSER_SMOOTH_TYPING_ENABLED } from "../src/renderer/src/components/session/composer/tiptap/smoothTyping";
+
+/**
+ * 输入框打字机手感（平滑光标 + 新字展开）回归。
+ *
+ * 该动画当前在代码里关闭（COMPOSER_SMOOTH_TYPING_ENABLED = false，不开放设置开关），
+ * 扩展不再挂载 → 这些用例整体跳过；把开关改回 true 后本文件原样恢复生效。
+ */
+test.skip(!COMPOSER_SMOOTH_TYPING_ENABLED, "composer smooth typing is disabled in code");
 
 test.beforeEach(async ({ page }) => {
 	const bundle = await build({

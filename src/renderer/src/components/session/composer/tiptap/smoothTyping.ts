@@ -13,6 +13,15 @@ export const SMOOTH_TYPING_MAX_INSERT = 24;
 const CARET_IDLE_BLINK_MS = 520;
 const INK_CLASS = "composer-ink-fresh";
 
+/**
+ * 输入框打字机动画（平滑光标 + 新字展开）总开关。
+ *
+ * 产品决策：Windows 上系统关掉动画时输入框光标/新字表现异常（用户反馈），先把这段动画
+ * 在代码里整体关掉，也不在设置里开放开关——恢复只需把这里改回 true，
+ * createComposerExtensions 会自动重新挂上 SmoothTyping 扩展，CSS 与测试都保留。
+ */
+export const COMPOSER_SMOOTH_TYPING_ENABLED = false;
+
 export type SmoothTypingRange = { from: number; to: number };
 type InkMeta = { type: "expire"; before: number } | { type: "commit" };
 type InkState = { decos: DecorationSet; pending: SmoothTypingRange | null };

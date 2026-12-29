@@ -15,7 +15,7 @@ const globals = {
 	document: { documentElement: { dataset: rootDataset } },
 	performance,
 };
-const { createSmoothTypingPlugin, smoothTypingKey, SMOOTH_TYPING_MAX_INSERT } = loadTsCommonJs(`${base}smoothTyping.ts`, { globals });
+const { COMPOSER_SMOOTH_TYPING_ENABLED, createSmoothTypingPlugin, smoothTypingKey, SMOOTH_TYPING_MAX_INSERT } = loadTsCommonJs(`${base}smoothTyping.ts`, { globals });
 const { insertComposerPlainText } = loadTsCommonJs(`${base}insertComposerPlainText.ts`);
 const { createComposerExtensions } = loadTsCommonJs(`${base}createComposerExtensions.ts`);
 const schema = core.getSchema(createComposerExtensions());
@@ -134,4 +134,14 @@ test("减弱动效（设置或系统）下不加装饰", () => {
 	state = state.apply(state.tr.insertText("b"));
 	assert.deepEqual(inkRanges(state), []);
 	reset();
+});
+
+test("打字机动画在代码里关闭：composer 扩展表不挂 SmoothTyping（无设置开关）", () => {
+	// 产品决策：Windows 关掉系统动画时输入框表现异常，先在代码里整体关闭，
+	// 也不开放设置项；恢复只需把 COMPOSER_SMOOTH_TYPING_ENABLED 改回 true。
+	assert.equal(COMPOSER_SMOOTH_TYPING_ENABLED, false);
+	assert.equal(
+		createComposerExtensions().some((ext) => ext.name === "composerSmoothTyping"),
+		false,
+	);
 });

@@ -5,7 +5,7 @@
 
 import StarterKit from "@tiptap/starter-kit";
 import { MentionChip } from "./mentionChip";
-import { SmoothTyping } from "./smoothTyping";
+import { COMPOSER_SMOOTH_TYPING_ENABLED, SmoothTyping } from "./smoothTyping";
 
 export function createComposerExtensions() {
 	return [
@@ -26,6 +26,8 @@ export function createComposerExtensions() {
 			// 保留 document / paragraph / hardBreak / history
 		}),
 		MentionChip,
-		SmoothTyping,
+		// 打字机动画按 COMPOSER_SMOOTH_TYPING_ENABLED 在代码里关闭：不挂扩展即完全退回原生光标与
+		// 零装饰（不只是 motionAllowed() 的运行时降级，避免系统关动画时的异常表现）。
+		...(COMPOSER_SMOOTH_TYPING_ENABLED ? [SmoothTyping] : []),
 	];
 }
