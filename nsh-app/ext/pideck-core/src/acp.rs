@@ -175,7 +175,7 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
         "updatedAt": updated_at,
         "messages": shared.messages,
     });
-    let tmp = dir.join(format!("{session_id}.{}.tmp", std::process::id()));
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&tmp, serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_owned()))
         .map_err(|e| format!("写入 ACP 归档失败: {e}"))?;
     std::fs::rename(&tmp, &path).map_err(|e| format!("保存 ACP 归档失败: {e}"))?;
@@ -1260,7 +1260,7 @@ fn spawn_engine(
     let session_cwd = resume
         .as_ref()
         .map(|meta| meta.cwd.trim().to_owned())
-        .filter(|value| !value.is_empty() && Path::new(value).is_dir())
+        .filter(|value| !value.is_empty() && (require_resume || Path::new(value).is_dir()))
         .unwrap_or_else(|| cwd.to_owned());
 
     let engine = Arc::new(AcpEngine {
@@ -1325,8 +1325,10 @@ fn spawn_engine(
                 json!({ "sessionId": meta.acp_session_id, "cwd": session_cwd, "mcpServers": [] }),
                 HANDSHAKE_TIMEOUT,
             );
-            match &load_result {
-                Ok(_) => {
+            match load_result {
+                Ok(result) => {
+                    resumed = true;
+                    setup_result = result;
                     let mut s = shared.lock().unwrap();
                     s.replay.active = false;
                     let ts = now_ms();
@@ -1340,24 +1342,13 @@ fn spawn_engine(
                         replay_updated = true;
                     }
                 }
-                Err(_) => {
-                    let mut s = shared.lock().unwrap();
-                    s.replay = ReplayState::default();
-                    // session/load 失败时回滚到本地归档（若存在）。
-                    if let Some(payload) = load_archive_meta(&meta.archive_path) {
-                        let messages = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
-                        s.messages = messages;
-                    } else {
-                        s.messages.clear();
-                    }
-                }
-            }
-            match load_result {
-                Ok(result) => {
-                    resumed = true;
-                    setup_result = result;
+                Err(err) if require_resume => {
+                    engine.stop();
+                    return Err(format!("ACP 原会话恢复失败：{err}"));
                 }
                 Err(_) => {
+                    // 重放数据尚未并入 messages，丢弃这次重放即可保留预先加载的归档。
+                    shared.lock().unwrap().replay = ReplayState::default();
                     fallback_notice = true;
                 }
             }
@@ -1367,7 +1358,7 @@ fn spawn_engine(
     }
     if fallback_notice && require_resume {
         engine.stop();
-        return Err("ACP 工具无法恢复指定会话".into());
+        return Err("原 ACP 工具不支持 session/load，无法恢复指定会话".into());
     }
     if !resumed {
         let result = engine
@@ -1434,18 +1425,25 @@ fn load_resume_meta(state_dir: &Path, session_id: &str) -> Result<AcpSessionMeta
 }
 
 /// 打开（或复用）一个 ACP 会话。返回结构与 pi 的 chat.open 对齐。
-pub fn open(body: &Value) -> Result<Value, String> {
-    open_in(body, &crate::paths::nsh_state_dir())
+pub fn open(body: &Value, state_dir: &Path, root: &Path) -> Result<Value, String> {
+    remote::open_in(body, state_dir, Some(root))
 }
 
-fn open_in(body: &Value, state_dir: &Path) -> Result<Value, String> {
-    remote::open_in(body, state_dir, false)
-}
-
-fn prepare(body: &Value, state_dir: &Path, session_id: Option<&str>) -> Result<(AcpToolConfig, Option<AcpSessionMeta>), String> {
-    let resume = match session_id {
-        Some(id) => Some(load_resume_meta(state_dir, id)?),
-        None => None,
+fn prepare(body: &Value, state_dir: &Path, session_id: Option<&str>, catalog: Option<AcpSessionMeta>) -> Result<(AcpToolConfig, Option<AcpSessionMeta>), String> {
+    let resume = match (session_id, catalog) {
+        (Some(id), Some(mut meta)) => {
+            if let Ok(saved) = load_resume_meta(state_dir, id) {
+                if saved.project_id != meta.project_id || saved.tool_id != meta.tool_id || saved.acp_session_id != meta.acp_session_id {
+                    return Err("ACP 归档与原会话身份不匹配".into());
+                }
+                if archive_is_within_state(state_dir, &saved.archive_path) {
+                    meta.archive_path = saved.archive_path;
+                }
+            }
+            Some(meta)
+        }
+        (Some(id), None) => Some(load_resume_meta(state_dir, id)?),
+        (None, _) => None,
     };
     let tool_id = if let Some(meta) = resume.as_ref() {
         if !meta.tool_id.is_empty() {
@@ -1807,6 +1805,11 @@ fn cwd_within_project(project: &str, cwd: &str) -> bool {
             return true;
         }
     }
+    matches_project_path(project, cwd)
+}
+
+/// 列表只做路径预筛，不逐条访问磁盘；实际恢复前还须核对规范路径。
+pub(crate) fn matches_project_path(project: &str, cwd: &str) -> bool {
     let project_form = path_form(project);
     let cwd_form = path_form(cwd);
     !project_form.is_empty() && (cwd_form == project_form || cwd_form.starts_with(&format!("{project_form}/")))
@@ -2548,13 +2551,13 @@ rl.on('line', (line) => {
         settings.default_acp_tool_id = "mock".into();
         settings::save(&state, &settings).unwrap();
         let mut request = json!({ "projectId": "p1", "cwd": project });
-        let fresh = open_in(&request, &state).unwrap();
+        let fresh = open(&request, &state, &dir).unwrap();
         assert_eq!(fresh["reused"], false);
         assert_ne!(fresh["state"]["sessionId"], metas[0].id);
         request["sessionId"] = json!(metas[0].id);
-        let resumed = open_in(&request, &state).unwrap();
+        let resumed = open(&request, &state, &dir).unwrap();
         assert_eq!(resumed["state"]["sessionId"], metas[0].id);
-        assert_eq!(open_in(&request, &state).unwrap()["reused"], true);
+        assert_eq!(open(&request, &state, &dir).unwrap()["reused"], true);
         close().unwrap();
 
         // 外部导入会话（无本地归档）：session/load 重放历史 → 生成归档 → 可读回完整时间线。

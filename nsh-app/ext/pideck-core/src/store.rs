@@ -389,6 +389,7 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
         file_path: file.to_string_lossy().to_string(),
         backend: "pi".to_owned(),
         archive_path: String::new(),
+        catalog_archive_path: String::new(),
         acp_session_id: String::new(),
         acp_tool_id: String::new(),
         acp_resumable: false,
@@ -491,22 +492,65 @@ fn session_retired(ws: &WorkspaceFile, session_id: &str) -> bool {
     ws.deleted_sessions.iter().any(|id| id == session_id) || ws.archived_sessions.iter().any(|id| id == session_id)
 }
 
+/// 列表与实际打开共用归属判断；归档路径、工具和原生 ID 不由前端指定。
+fn catalog_view(raw: RawSession, entries: &[ProjectEntry]) -> (SessionView, Option<String>) {
+    let origin = raw.acp_origin.as_ref().and_then(|o| o.cwd.clone()).unwrap_or_default();
+    let mut view = raw.into_view();
+    if view.backend != "acp" {
+        return (view, None);
+    }
+    let project = entries.iter().find(|p| p.id == view.project_id).or_else(|| {
+        if origin.trim().is_empty() { return None; }
+        let key = normalize_path_key(&origin);
+        entries.iter().find(|p| normalize_path_key(&p.path) == key)
+    });
+    let Some(project) = project else { return (view, None) };
+    view.project_id = project.id.clone();
+    let cwd = if origin.trim().is_empty() { project.path.clone() } else { origin };
+    let bound = project.environment == "native" && project.kind != "ssh"
+        && !view.acp_session_id.trim().is_empty() && !view.acp_tool_id.trim().is_empty()
+        && !view.id.trim().is_empty() && acp::matches_project_path(&project.path, &cwd);
+    (view, bound.then_some(cwd))
+}
+
+/// 只在桌面端实际恢复时读取目录记录，不为浏览历史创建 registry 或复制归档。
+pub(crate) fn catalog_acp_resume(root: &Path, state_dir: &Path, id: &str) -> Result<Option<acp::AcpSessionMeta>, String> {
+    let Some(raw) = load_sessions(root)?.into_iter().find(|s| s.id == id) else { return Ok(None) };
+    let ws = workspace::load(state_dir);
+    let entries = visible_entries(root, &ws)?;
+    let (mut view, cwd) = catalog_view(raw, &entries);
+    let cwd = cwd.filter(|_| !ws.deleted_sessions.contains(&view.id)).ok_or("无法确认原 ACP 工具、会话或工作目录")?;
+    attach_acp_archives(root, std::slice::from_mut(&mut view));
+    if !view.archive_path.is_empty() && !acp::archive_is_within_state(root, &view.archive_path) {
+        return Err("原 ACP 归档路径不在 PiDeck 目录内".into());
+    }
+    Ok(Some(acp::AcpSessionMeta {
+        id: view.id, project_id: view.project_id, title: view.title,
+        created_at: view.updated_at, updated_at: view.updated_at, model: view.model,
+        tool_id: view.acp_tool_id, tool_name: view.provider, acp_session_id: view.acp_session_id,
+        archive_path: view.archive_path, cwd,
+    }))
+}
+
 fn collect_sessions(
     root: &Path,
     state_dir: &Path,
     project_filter: Option<&str>,
     archived_filter: Option<bool>,
 ) -> Result<Vec<SessionView>, String> {
+    collect_sessions_for(root, state_dir, project_filter, archived_filter, true)
+}
+
+fn collect_sessions_for(
+    root: &Path,
+    state_dir: &Path,
+    project_filter: Option<&str>,
+    archived_filter: Option<bool>,
+    desktop: bool,
+) -> Result<Vec<SessionView>, String> {
     let ws = workspace::load(state_dir);
     let entries = visible_entries(root, &ws)?;
     let hidden: HashSet<&str> = ws.hidden_project_ids.iter().map(String::as_str).collect();
-    let visible_ids: HashSet<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-    let mut path_to_project: HashMap<String, String> = HashMap::new();
-    for entry in &entries {
-        if !entry.path.trim().is_empty() {
-            path_to_project.insert(normalize_path_key(&entry.path), entry.id.clone());
-        }
-    }
     let mut acp_tool_names = settings::legacy_acp_tool_names(root);
     let nsh_settings = settings::load(state_dir);
     for tool in &nsh_settings.acp_tools {
@@ -516,20 +560,7 @@ fn collect_sessions(
     let mut sessions: Vec<SessionView> = load_sessions(root)?
         .into_iter()
         .filter_map(|raw| {
-            let acp_cwd = raw
-                .acp_origin
-                .as_ref()
-                .and_then(|o| o.cwd.clone())
-                .unwrap_or_default();
-            let mut view = raw.into_view();
-            // 若旧版会话所属 projectId 不在可见项目里，尝试按 ACP origin cwd 匹配到当前工作区项目。
-            if (!visible_ids.contains(view.project_id.as_str()) || view.project_id.is_empty())
-                && !acp_cwd.trim().is_empty()
-            {
-                if let Some(mapped) = path_to_project.get(&normalize_path_key(&acp_cwd)) {
-                    view.project_id = mapped.clone();
-                }
-            }
+            let (mut view, cwd) = catalog_view(raw, &entries);
             if hidden.contains(view.project_id.as_str()) {
                 return None;
             }
@@ -546,6 +577,8 @@ fn collect_sessions(
                 view.title = scanned.title;
             }
             if view.backend == "acp" && !view.acp_tool_id.is_empty() {
+                view.acp_resumable = desktop && cwd.is_some() && nsh_settings.acp_enabled
+                    && nsh_settings.acp_tool(&view.acp_tool_id).is_some_and(|t| t.enabled && t.protocol == "acp");
                 if let Some(name) = acp_tool_names.get(&view.acp_tool_id) {
                     if view.provider.is_empty() || view.provider.eq_ignore_ascii_case("acp") {
                         view.provider = name.clone();
@@ -594,6 +627,7 @@ fn collect_sessions(
             file_path: imported.file_path,
             backend: "pi".to_owned(),
             archive_path: String::new(),
+            catalog_archive_path: String::new(),
             acp_session_id: String::new(),
             acp_tool_id: String::new(),
             acp_resumable: false,
@@ -612,7 +646,16 @@ fn collect_sessions(
         if hidden.contains(meta.project_id.as_str()) {
             continue;
         }
-        if sessions.iter().any(|session| session.id == meta.id) {
+        if let Some(row) = sessions.iter_mut().find(|session| session.id == meta.id) {
+            // 同一会话续聊后只展示一行，优先使用包含新回合的 NSH 归档。
+            if row.backend == "acp" && row.project_id == meta.project_id
+                && row.acp_tool_id == meta.tool_id && row.acp_session_id == meta.acp_session_id
+                && acp::archive_is_within_state(state_dir, &meta.archive_path)
+            {
+                row.catalog_archive_path = std::mem::replace(&mut row.archive_path, meta.archive_path);
+                row.updated_at = row.updated_at.max(meta.updated_at);
+                if !meta.model.is_empty() { row.model = meta.model; }
+            }
             continue;
         }
         sessions.push(SessionView {
@@ -627,6 +670,7 @@ fn collect_sessions(
             file_path: String::new(),
             backend: "acp".to_owned(),
             archive_path: meta.archive_path,
+            catalog_archive_path: String::new(),
             acp_session_id: meta.acp_session_id,
             acp_tool_id: meta.tool_id,
             acp_resumable: true,
@@ -704,8 +748,9 @@ fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result
             *extra_counts.entry(view.project_id).or_default() += 1;
         }
     }
+    let catalog_ids: HashSet<_> = sessions.iter().map(|s| s.id.as_str()).collect();
     for meta in acp::registry_sessions(state_dir) {
-        if !session_retired(ws, &meta.id) {
+        if !session_retired(ws, &meta.id) && !catalog_ids.contains(meta.id.as_str()) {
             *extra_counts.entry(meta.project_id).or_default() += 1;
         }
     }
@@ -745,6 +790,19 @@ fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result
         "expandedProjectIds": ws.expanded_project_ids,
         "stateFile": workspace::state_file(state_dir).to_string_lossy(),
     }))
+}
+
+/// 原归档和续聊后的归档均指向同一会话，避免搜索返回孤立的只读副本。
+fn search_paths(sessions: &[SessionView]) -> HashMap<String, usize> {
+    let mut paths = HashMap::new();
+    for (index, session) in sessions.iter().enumerate() {
+        for path in [&session.file_path, &session.archive_path, &session.catalog_archive_path] {
+            if !path.is_empty() {
+                paths.insert(normalize_path_key(path), index);
+            }
+        }
+    }
+    paths
 }
 
 fn search_item(mut value: Value, snippet: &str, match_in: &str, score: f64) -> Value {
@@ -1249,15 +1307,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let project_filter = payload.get("projectId").and_then(Value::as_str).filter(|id| !id.is_empty());
             let all_sessions = collect_sessions(root, state_dir, project_filter, Some(false))?;
             let ws = workspace::load(state_dir);
-            let mut by_path: HashMap<String, usize> = HashMap::new();
-            for (index, session) in all_sessions.iter().enumerate() {
-                if !session.file_path.is_empty() {
-                    by_path.insert(normalize_path_key(&session.file_path), index);
-                }
-                if !session.archive_path.is_empty() {
-                    by_path.insert(normalize_path_key(&session.archive_path), index);
-                }
-            }
+            let by_path = search_paths(&all_sessions);
             let needle = raw_query.to_lowercase();
             let out = index::search(root, state_dir, raw_query, 500);
             let pinned: HashSet<&str> = ws.pinned_sessions.iter().map(String::as_str).collect();
@@ -1291,6 +1341,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                             file_path: if is_acp { String::new() } else { hit.path.clone() },
                             backend: if is_acp { "acp".to_owned() } else { "pi".to_owned() },
                             archive_path: if is_acp { hit.path.clone() } else { String::new() },
+                            catalog_archive_path: String::new(),
                             acp_session_id: if is_acp { hit.session_id.clone() } else { String::new() },
                             acp_tool_id: String::new(),
                             acp_resumable: false,
@@ -1720,8 +1771,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
             if backend == "acp" {
                 // 打开 ACP 归档/会话只切换激活后端，不关闭后台仍在运行的 pi 运行时。
+                let opened = acp::open(&request, state_dir, root)?;
                 set_chat_backend("acp");
-                Ok(acp::open(&request)?.to_string())
+                Ok(opened.to_string())
             } else {
                 let loaded = settings::load(state_dir);
                 chat::configure_idle_policy(
@@ -1969,6 +2021,107 @@ mod tests {
         assert_eq!(value["sessionTotal"], json!(3));
         assert_eq!(value["projects"][0]["origin"], json!("legacy"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    fn catalog_acp_fixture(root: &Path, state: &Path) {
+        let project = root.join("project");
+        let cwd = project.join("sub");
+        fs::create_dir_all(&cwd).unwrap();
+        fs::write(root.join("projects.json"), json!({"projects":[
+            {"id":"p1", "locator":{"localPath":project}}
+        ]}).to_string()).unwrap();
+        let mut sessions = Vec::new();
+        for (id, tool, native, dir) in [
+            ("catalog-1", "original", "native-1", cwd.as_path()),
+            ("no-archive", "original", "native-2", &cwd),
+            ("no-tool", "missing", "native-3", &cwd),
+            ("no-id", "original", "", &cwd),
+            ("outside", "original", "native-4", state),
+        ] {
+            sessions.push(json!({"id":id, "projectId":"p1", "backend":"acp", "acpToolId":tool,
+                "acpSessionId":native, "acpOrigin":{"cwd":dir}, "updatedAt":100}));
+        }
+        fs::write(root.join("session-catalog.json"), json!({"sessions":sessions}).to_string()).unwrap();
+        fs::create_dir_all(root.join("acp-sessions")).unwrap();
+        fs::write(root.join("acp-sessions/old.json"), json!({"acpSessionId":"native-1",
+            "messages":[{"role":"user", "text":"original message"}]}).to_string()).unwrap();
+        let mut cfg = settings::SettingsFile::default();
+        cfg.default_acp_tool_id = "different".into();
+        cfg.acp_tools.push(serde_json::from_value(json!({"id":"original", "name":"Original", "enabled":true,
+            "command":"node", "args":[root.join("mock.cjs")]})).unwrap());
+        settings::save(state, &cfg).unwrap();
+    }
+
+    #[test]
+    fn catalog_acp_only_offers_bound_sessions_without_importing_them() {
+        let root = fixture();
+        let state = state_for(&root);
+        catalog_acp_fixture(&root, &state);
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
+        let page: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(page["total"], 5);
+        for session in page["sessions"].as_array().unwrap() {
+            let id = session["id"].as_str().unwrap();
+            assert_eq!(session["acpResumable"], matches!(id, "catalog-1" | "no-archive"), "{id}");
+        }
+        assert!(collect_sessions_for(&root, &state, Some("p1"), Some(false), false).unwrap().iter().all(|s| !s.acp_resumable));
+        assert!(acp::registry_sessions(&state).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn catalog_acp_loads_and_prompts_original_session_without_fallback() {
+        let root = fixture();
+        let state = state_for(&root);
+        catalog_acp_fixture(&root, &state);
+        let archive = root.join("acp-sessions/old.json");
+        let original = fs::read(&archive).unwrap();
+        fs::write(root.join("mock.cjs"), r#"
+const fs = require('node:fs');
+const send = msg => console.log(JSON.stringify({jsonrpc:'2.0', ...msg}));
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+  const {id, method, params} = JSON.parse(line);
+  if (method === 'initialize') return send({id, result:{protocolVersion:1, agentCapabilities:{loadSession:true}}});
+  fs.appendFileSync('calls', JSON.stringify({method, params})+'\n');
+  if (method === 'session/load' && !fs.existsSync('reject')) return send({id, result:{}});
+  if (method === 'session/prompt') return send({id, result:{stopReason:'end_turn'}});
+  send({id, error:{code:-1, message:'rejected'}});
+});"#).unwrap();
+        let body = r#"{"projectId":"p1","sessionId":"catalog-1","backend":"acp"}"#;
+        let opened = dispatch_in(&root, &state, "chat.open", body).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&opened).unwrap()["state"]["sessionId"], "catalog-1");
+        acp::send(&json!({"message":"continue"})).unwrap();
+        let start = std::time::Instant::now();
+        while acp::state().unwrap()["state"]["streaming"] == true {
+            assert!(start.elapsed().as_secs() < 5, "mock prompt timed out");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        acp::close().unwrap();
+        let sessions = collect_sessions(&root, &state, Some("p1"), Some(false)).unwrap();
+        assert_eq!(sessions.len(), 5);
+        let row = sessions.iter().find(|s| s.id == "catalog-1").unwrap();
+        assert!(acp::archive_is_within_state(&state, &row.archive_path));
+        let paths = search_paths(&sessions);
+        assert_eq!(paths[&normalize_path_key(&archive.to_string_lossy())], paths[&normalize_path_key(&row.archive_path)]);
+        assert!(row.acp_resumable);
+        let saved: Value = serde_json::from_slice(&fs::read(&row.archive_path).unwrap()).unwrap();
+        assert_eq!(saved["messages"][0]["text"], "original message");
+        assert_eq!(saved["messages"][1]["text"], "continue");
+        assert_eq!(projects_payload(&root, &state, &workspace::load(&state)).unwrap()["projects"][0]["sessionCount"], 5);
+        let project = root.join("project");
+        dispatch_in(&root, &state, "chat.open", body).unwrap();
+        acp::close().unwrap();
+        fs::write(project.join("reject"), "").unwrap();
+        let error = dispatch_in(&root, &state, "chat.open", body).unwrap_err();
+        assert!(error.contains("rejected"), "{error}");
+        let calls: Vec<Value> = fs::read_to_string(project.join("calls")).unwrap().lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(calls.iter().map(|c| c["method"].as_str().unwrap()).collect::<Vec<_>>(),
+            ["session/load", "session/prompt", "session/load", "session/load"]);
+        assert_eq!(calls[0]["params"]["cwd"], json!(project.join("sub")));
+        assert!(calls.iter().all(|c| c["params"]["sessionId"] == "native-1"));
+        assert_eq!(fs::read(archive).unwrap(), original);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

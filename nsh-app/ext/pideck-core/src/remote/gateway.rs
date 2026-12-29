@@ -169,7 +169,7 @@ fn writable(s: &SessionView) -> bool {
     }
 }
 fn sessions(host: &Host, p: &ProjectEntry) -> ApiResult<Vec<SessionView>> {
-    store::collect_sessions(&host.root, &host.state, Some(&p.id), Some(false)).map_err(unavailable)
+    store::collect_sessions_for(&host.root, &host.state, Some(&p.id), Some(false), false).map_err(unavailable)
 }
 fn list(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
     let offset = body["offset"].as_u64().unwrap_or(0) as usize;

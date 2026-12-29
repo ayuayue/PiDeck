@@ -106,7 +106,9 @@ fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
     })
 }
 
-pub(crate) fn open_in(body: &Value, state_dir: &Path, remote: bool) -> Result<Value, String> {
+/// 只有桌面端传入旧版目录，远程租约仍限于已登记的会话。
+pub(crate) fn open_in(body: &Value, state_dir: &Path, desktop_root: Option<&Path>) -> Result<Value, String> {
+    let remote = desktop_root.is_none();
     let field = |key: &str| body[key].as_str().map(str::trim).filter(|s| !s.is_empty());
     let project = field("projectId").unwrap_or_default();
     let cwd = field("cwd").ok_or("缺少项目工作目录")?;
@@ -146,7 +148,7 @@ pub(crate) fn open_in(body: &Value, state_dir: &Path, remote: bool) -> Result<Va
         })
         .cloned();
     if let Some(engine) = existing {
-        if remote && field("acpToolId").is_some_and(|tool| tool != engine.tool.id) {
+        if field("acpToolId").is_some_and(|tool| tool != engine.tool.id) {
             return Err("ACP 会话工具不匹配".into());
         }
         let old = guard.attach(&engine, remote, draft)?;
@@ -171,16 +173,28 @@ pub(crate) fn open_in(body: &Value, state_dir: &Path, remote: bool) -> Result<Va
     }
     drop(guard);
     let result = (|| {
-        let (tool, resume) = prepare(body, state_dir, session)?;
-        if remote && let Some(meta) = &resume {
+        let catalog = match (desktop_root, session) {
+            (Some(root), Some(id)) => crate::store::catalog_acp_resume(root, state_dir, id)?,
+            _ => None,
+        };
+        let require_resume = remote || catalog.is_some();
+        if let Some(meta) = &catalog {
+            let base = Path::new(cwd).canonicalize().map_err(|_| "项目目录不存在")?;
+            let dir = Path::new(&meta.cwd).canonicalize().map_err(|_| "原 ACP 工作目录不存在")?;
+            if !dir.is_dir() || !dir.starts_with(base) {
+                return Err("原 ACP 工作目录不在当前项目内".into());
+            }
+        }
+        let (tool, resume) = prepare(body, state_dir, session, catalog)?;
+        if require_resume && let Some(meta) = &resume {
             if meta.project_id != project
                 || field("acpToolId").is_some_and(|id| id != tool.id)
-                || (!meta.cwd.is_empty() && !cwd_within_project(cwd, &meta.cwd))
+                || (remote && !meta.cwd.is_empty() && !cwd_within_project(cwd, &meta.cwd))
             {
                 return Err("ACP 会话与项目或工具不匹配".into());
             }
         }
-        spawn_engine(project, cwd, tool, resume, state_dir, remote)
+        spawn_engine(project, cwd, tool, resume, state_dir, require_resume)
     })();
     let mut guard = pool().lock().unwrap();
     if let Some(id) = session {

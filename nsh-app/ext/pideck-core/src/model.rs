@@ -38,11 +38,14 @@ pub struct SessionView {
     pub backend: String,
     /// ACP 归档文件路径（只有 backend == acp 且归档存在时非空）。
     pub archive_path: String,
-    /// ACP 会话 id（NSH 自管会话用于 session/load，旧版归档仅用于索引）。
+    /// 续聊后正文索引仍可能命中原归档；该路径仅用于内部匹配。
+    #[serde(skip)]
+    pub catalog_archive_path: String,
+    /// 交给原工具 session/load 的原生会话 ID。
     pub acp_session_id: String,
     /// NSH ACP 会话实际使用的工具 id。
     pub acp_tool_id: String,
-    /// 是否可由 NSH ACP 运行时继续对话（旧版只读归档为 false）。
+    /// 是否可以尝试用原工具恢复；最终以 session/load 握手为准。
     pub acp_resumable: bool,
     /// 是否在聊天区固定。
     pub pinned: bool,
@@ -213,6 +216,7 @@ impl RawSession {
             file_path: self.file_path.unwrap_or_default(),
             backend,
             archive_path: String::new(),
+            catalog_archive_path: String::new(),
             acp_session_id: self.acp_session_id.unwrap_or_default(),
             acp_tool_id: self.acp_tool_id.unwrap_or_default(),
             acp_resumable: false,

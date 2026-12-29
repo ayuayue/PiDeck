@@ -10,7 +10,7 @@ pub(super) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
             catalog::merge_from_open(state_dir, &result);
             Ok(result)
         }
-        Some("acp") => acp::remote::open_in(body, state_dir, true),
+        Some("acp") => acp::remote::open_in(body, state_dir, None),
         _ => Err("不支持的会话后端".into()),
     }
 }
