@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 8af39c96c532bafae37bfa51bd39853ef8082c620509cc5a8c01ed081f2a4fa9（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 29aef9cfb24a26a7d6ed5d0c8c5eeb1be44768920d895758b70cde835518c5cb（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2722,6 +2722,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.battleTraining": "battle.training",
 	"config.mcp.catalog.battleTrainingHint": "面向程式設計 Agent 的官方遠端競技場服務：編寫 JS 控制器、上傳版本、檢視天梯與確定性回放。免金鑰可瀏覽並建號，填寫可選帳號金鑰可認證上傳。",
 	"config.mcp.catalog.battleTrainingKey": "battle.training 帳號金鑰（可選，bt_...）",
+	"config.mcp.catalog.anubis": "Anubis Router",
+	"config.mcp.catalog.anubisHint": "Anubis Router 遠端服務：讓智慧體把任務交給其他模型（Claude、GPT、Gemini、DeepSeek 等），也可以比較多個模型的回答。模型呼叫費用從你的 Anubis Router 餘額扣除。",
+	"config.mcp.catalog.anubisKey": "Anubis Router API Key",
 	"config.mcp.catalog.linear": "Linear",
 	"config.mcp.catalog.linearHint": "Linear 官方遠端服務：Issue、專案與評論的讀寫。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.notion": "Notion",
