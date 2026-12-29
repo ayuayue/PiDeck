@@ -763,20 +763,147 @@ test("A 发送失败只恢复到 A，不解除 B 的发送锁", async () => {
   wb.goHome();
 });
 
-test("切换发生在发送前时，不把原文提交到新挂载的引擎", async () => {
-  const sent: string[] = [];
-  const { wb, select } = setup({ chatSend: async (text) => { sent.push(text); return { ok: true }; } });
+test("已就绪时提交后立即切换，消息只发给原会话的运行时", async () => {
+  const sent: unknown[] = [];
+  const { wb, select } = setup({ chatSend: async (text, _, id) => { sent.push([text, id]); return { ok: true }; } });
   await select("a");
   wb.draft.set("A");
   const sending = wb.send();
   await select("b");
   await sending;
-  expect(sent.length).toBe(0);
+  expect(sent).toEqual([["A", 1]]);
   expect(wb.draft()).toBe("");
   await select("a");
-  expect(wb.draft()).toBe("A");
+  expect(wb.draft()).toBe("");
   wb.goHome();
 });
+
+test("回收后冷启动中提交并切走，仍按原运行时发送图文，不污染新会话", async () => {
+  const gate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const sent: unknown[] = [];
+  const { wb, select } = setup({
+    chatOpen: (_, file) => file === "a.jsonl" ? gate.promise : Promise.resolve({
+      ...emptyPoll, reused: false, engineId: 22, state: { ...ready, sessionFile: file },
+    }),
+    chatSend: async (text, images, id) => { sent.push([text, images, id]); return { ok: true }; },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    wb.warmupEngine();
+    wb.draft.set("A 的图文");
+    wb.setImages([screenshot]);
+    const sending = wb.send();
+    await select("b");
+    wb.draft.set("B 的草稿");
+    expect(sent).toEqual([]);
+    expect(wb.sessionIndicator("a")).toBe("running");
+    gate.resolve({ ...emptyPoll, engineId: 10, runtimeId: 11, reused: false, state: { ...ready, sessionFile: "a.jsonl" } });
+    await sending;
+    expect(sent).toEqual([["A 的图文", [screenshot], 11]]);
+    expect(wb.chat.runtimeId()).toBe(22);
+    expect(wb.chat.sending()).toBe(false);
+    expect(wb.timeline()).toEqual([]);
+    expect(wb.draft()).toBe("B 的草稿");
+    wb.selectSession("a");
+    expect(wb.draft()).toBe("");
+    expect(wb.images()).toEqual([]);
+  } finally { wb.goHome(); }
+});
+
+test("冷启动期间切走又切回，复用在途发送，完成后接回原会话的实时回复", async () => {
+  const gate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const sent: unknown[] = [];
+  let opens = 0;
+  const { wb } = setup({
+    chatOpen: async () => ++opens === 1 ? gate.promise : {
+      ...emptyPoll, engineId: 11, reused: true, state: { status: "streaming", streaming: true, sessionFile: "a.jsonl" },
+      liveMessages: [{ id: "u", kind: "user", text: "提交一次" }],
+    },
+    chatSend: async (text, _, id) => { sent.push([text, id]); return { ok: true }; },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    wb.draft.set("提交一次");
+    const sending = wb.send();
+    wb.selectSession("b");
+    wb.selectSession("a");
+    await Promise.resolve();
+    expect(wb.chat.sending()).toBe(true);
+    expect(wb.timeline().map((m) => m.text)).toEqual(["提交一次"]);
+    wb.warmupEngine();
+    expect(opens).toBe(1);
+    gate.resolve({ ...emptyPoll, engineId: 11, reused: false, state: { ...ready, sessionFile: "a.jsonl" } });
+    await sending;
+    await Promise.resolve();
+    expect(sent).toEqual([["提交一次", 11]]);
+    expect(wb.chat.streaming()).toBe(true);
+    expect(wb.timeline().map((m) => m.text)).toEqual(["提交一次"]);
+    expect(wb.draft()).toBe("");
+  } finally { wb.goHome(); }
+});
+
+test("冷启动切走后按原运行时应用预选模型和思考级别，再发送一次", async () => {
+  const gate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const calls: unknown[] = [];
+  const { wb } = setup({
+    chatOpen: () => gate.promise,
+    chatSetModel: async (provider, model, id) => { calls.push([provider, model, id]); return { ok: true, state: ready }; },
+    chatSetThinking: async (level, id) => { calls.push([level, id]); return { ok: true, state: ready }; },
+    chatSend: async (text, _, id, backend) => { calls.push([text, id, backend]); return { ok: true }; },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    await wb.setModel("provider", "chosen");
+    await wb.setThinking("low");
+    wb.draft.set("A");
+    const sending = wb.send();
+    wb.selectSession("b");
+    gate.resolve({ ...emptyPoll, engineId: 9, reused: false });
+    await sending;
+    expect(calls).toEqual([["provider", "chosen", 9], ["low", 9], ["A", 9, "pi"]]);
+    expect(wb.chat.thinkingLevel()).toBe("high");
+    expect(wb.chat.model()?.id === "chosen").toBe(false);
+  } finally { wb.goHome(); }
+});
+
+for (const reason of ["取消", "后台停止", "启动失败", "运行时忙碌"]) {
+  test(`冷启动提交后切走，${reason}只还原原会话草稿，不误发`, async () => {
+    const gate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+    const sent: string[] = [];
+    const { wb } = setup({
+      chatOpen: () => gate.promise,
+      chatSend: async (text) => { sent.push(text); return { ok: true }; },
+    });
+    try {
+      wb.selectSession("a");
+      await Promise.resolve();
+      wb.draft.set("原稿");
+      const sending = wb.send();
+      wb.selectSession("b");
+      wb.draft.set("继续编辑");
+      if (reason === "后台停止") await wb.stopSession(session("a"));
+      if (reason === "取消") {
+        wb.selectSession("a");
+        await Promise.resolve();
+        await wb.stop();
+        expect(wb.draft()).toBe("原稿");
+        expect(wb.chat.sending()).toBe(false);
+        wb.selectSession("b");
+      }
+      if (reason === "启动失败") gate.reject(new Error("spawn failed"));
+      else gate.resolve({ ...emptyPoll, engineId: 7, reused: true,
+        state: reason === "运行时忙碌" ? { status: "streaming", streaming: true } : ready });
+      await sending;
+      expect(sent).toEqual([]);
+      expect(wb.draft()).toBe("继续编辑");
+      wb.selectSession("a");
+      expect(wb.draft()).toBe("原稿");
+    } finally { wb.goHome(); }
+  });
+}
 
 test("等待历史期间保留草稿，不抢在历史回填前发送", async () => {
   const history = deferred<Awaited<ReturnType<PideckApi["history"]>>>();

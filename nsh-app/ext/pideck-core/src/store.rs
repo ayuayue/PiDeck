@@ -1781,11 +1781,18 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
         }
         "chat.send" => {
+            // 已提交的 pi 消息可在切换到 ACP 后才启动完成。两种后端的数字 ID 不能混用。
+            if payload["backend"] == "pi" {
+                payload["runtimeId"].as_u64().ok_or("未指定消息所属运行时")?;
+                return Ok(chat::send(&payload)?.to_string());
+            }
             if current_chat_backend() == "acp" {
                 if payload.get("images").is_some() {
                     return Err("当前 ACP 会话暂不支持图片".into());
                 }
                 Ok(acp::send(&payload)?.to_string())
+            } else if payload["backend"] == "acp" {
+                Err("原 ACP 会话已关闭".into())
             } else {
                 Ok(chat::send(&payload)?.to_string())
             }
@@ -1812,14 +1819,14 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
         }
         "chat.set_model" => {
-            if current_chat_backend() == "acp" {
+            if !payload["runtimeId"].is_u64() && current_chat_backend() == "acp" {
                 Ok(acp::set_model(&payload)?.to_string())
             } else {
                 Ok(chat::set_model(&payload)?.to_string())
             }
         }
         "chat.set_thinking" => {
-            if current_chat_backend() == "acp" {
+            if !payload["runtimeId"].is_u64() && current_chat_backend() == "acp" {
                 Ok(acp::set_thinking(&payload)?.to_string())
             } else {
                 Ok(chat::set_thinking(&payload)?.to_string())
@@ -1918,6 +1925,18 @@ mod tests {
         let dir = root.join("nsh-state");
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn submitted_pi_message_never_falls_back_to_the_active_backend() {
+        let root = fixture();
+        let state = state_for(&root);
+        let mut body = json!({"backend":"pi", "message":"queued"});
+        let send = |body: &Value| dispatch_in(&root, &state, "chat.send", &body.to_string()).unwrap_err();
+        assert_eq!(send(&body), "未指定消息所属运行时");
+        body["runtimeId"] = json!(u64::MAX);
+        assert_eq!(send(&body), format!("运行时 {} 已关闭", u64::MAX));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

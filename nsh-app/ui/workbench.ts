@@ -1616,6 +1616,16 @@ export function createWorkbench(
   let sidebarRestored = false;
   const prevRuntimeStreaming = new Map<number, boolean>();
   let pendingSend: { localId: string; owner: string; original: string; images: ChatImage[]; confirmed: boolean; item?: QueuedMessage } | null = null;
+  // 发送归会话，前台挂载归视图。切走只解除后者，切回时共用同一次提交。
+  interface SessionSend {
+    seq: number;
+    bubble: UiMessage;
+    runtimeId: number | null;
+    state?: ChatState;
+    cancel: (() => void) | null;
+    done: Promise<boolean>;
+  }
+  const sessionSends = signal(new Map<string, SessionSend>());
   // ACP 是单例，不在 pi 的运行时列表里。归档要等 settled 才有，切回时从本轮发送前的游标重放。
   let acpTurn: { sessionId: string; engineId: number; cursor: number; messages: UiMessage[] } | null = null;
   let pollingSeq: number | null = null;
@@ -3695,6 +3705,7 @@ export function createWorkbench(
 
   /** 统一会话状态点语义：未启动无状态，运行/启动中黄色，完成/就绪蓝色，启动失败红色。 */
   function sessionIndicator(sessionId: string): SessionIndicatorState {
+    if (sessionSends().has(sessionId)) return "running";
     const rt = runtimeForSession(sessionId);
     const isSelected = selectedSessionId() === sessionId && view() === "session";
     if (isSelected && (chat.preparing() || chat.sending() || chat.streaming() || chat.stopping() || chat.permission() !== null)) {
@@ -3877,6 +3888,11 @@ export function createWorkbench(
               backend: "pi",
               ...(historyLoadedAt !== undefined ? { historyLoadedAt } : {}),
             });
+        const submitted = targetSessionId && sessionSends().get(targetSessionId);
+        if (submitted && submitted.seq === seq) {
+          submitted.runtimeId = res.runtimeId ?? res.engineId;
+          submitted.state = res.state;
+        }
         if (seq !== openSeq) {
           if (switchingFrom && !sessionFile && !useAcp && !res.reused && res.runtimeId !== undefined) {
             releaseIdleTabRuntimes([{ runtimeId: res.runtimeId, onlyIfIdle: true }]);
@@ -3910,7 +3926,7 @@ export function createWorkbench(
           pendingThinkingSelection = null;
           if (changing || res.state.thinkingLevel !== desired) {
             try {
-              const updated = await api.chatSetThinking(desired);
+              const updated = await api.chatSetThinking(desired, chat.runtimeId() ?? undefined);
               if (seq === openSeq) applyChatState(updated.state);
             } catch {
               // 保留后端实际状态。
@@ -4768,7 +4784,7 @@ export function createWorkbench(
 
   async function archiveSession(session: Session, archived: boolean) {
     const runtime = runtimeForSession(session.id);
-    if (runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
+    if (sessionSends().has(session.id) || runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
       showToast("当前会话正在运行，请先停止后再归档", "danger");
       return;
     }
@@ -4800,7 +4816,7 @@ export function createWorkbench(
 
   async function deleteSession(session: Session) {
     const runtime = runtimeForSession(session.id);
-    if (runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
+    if (sessionSends().has(session.id) || runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
       showToast("当前会话正在运行，请先停止后再删除", "danger");
       return;
     }
@@ -5399,6 +5415,7 @@ export function createWorkbench(
     const hasFile = !!session.filePath && (session.backend === "pi" || session.source === "pi");
     const acpResumable = session.backend === "acp" && !!session.acpResumable;
     const hasArchive = session.backend === "acp" && !!session.archivePath;
+    const submitted = sessionSends().get(id);
     // 只读会话（项目缺失/目录不存在/旧版归档/DSH）不拉起任何引擎；普通历史会话也延迟到用户输入再热启动。
     let historyLoadedAt: number | undefined;
 
@@ -5438,7 +5455,22 @@ export function createWorkbench(
       if (seq !== historySeq || selectedSessionId() !== id) return;
       // 仅当该会话已有正在运行的后台运行时，才无感重连复用（不新起进程）；否则保持惰性，等用户输入再热启动。
       const existingRuntime = runtimeForSession(id);
-      if (acpResumable && ownerReady && acpTurn?.sessionId === id) {
+      // 切回时不要再开一个进程去抢原来的冷启动。收到发送确认后再接实时快照。
+      if (submitted && ownerReady && hasFile) {
+        if (sessionSends().get(id) === submitted) {
+          chat.preparing.set(true);
+          chat.sending.set(true);
+          cancelPreparingSend = submitted.cancel;
+          timeline.set([...timeline(), submitted.bubble]);
+        }
+        const sent = await submitted.done;
+        if (seq !== historySeq || selectedSessionId() !== id) return;
+        cancelPreparingSend = null;
+        chat.sending.set(false);
+        chat.preparing.set(false);
+        timeline.set(timeline().filter((m) => m.id !== submitted.bubble.id));
+        if (sent) await attachEngine(session.projectId, session.filePath, null, historyLoadedAt);
+      } else if (acpResumable && ownerReady && acpTurn?.sessionId === id) {
         await attachEngine(session.projectId, null, session);
         if (seq === historySeq) void pollOnce();
       } else if (existingRuntime && existingRuntime.alive !== false && existingRuntime.status !== "stopped") {
@@ -5777,13 +5809,11 @@ export function createWorkbench(
     if (pollTimer !== undefined) ensurePolling();
     const localId = `local-${sendSeq}-${Date.now()}`;
     const attempt = { localId, owner, original, images: attached, item, confirmed: false };
+    const bubble: UiMessage = { id: localId, renderKey: localId, kind: "user", text, images: attached, timestamp: Date.now() };
     if (!compactMatch) {
       pendingSend = attempt;
       chatSearchOpen.set(false);
-      timeline.set([
-        ...timeline(),
-        { id: localId, renderKey: localId, kind: "user", text, images: attached, timestamp: Date.now() },
-      ]);
+      timeline.set([...timeline(), bubble]);
       chat.lastSend.set({ seq: sendSeq, key: localId });
     }
 
@@ -5816,11 +5846,31 @@ export function createWorkbench(
       chat.sending.set(false);
       clearPendingBubble();
     };
-    const cancelSend = () => {
+    // 仅手动提交到已有 pi 会话的普通消息可后台发送；命令、目标续发及暂停队列不越过切换边界。
+    const sessionId = targetFile && !item && !options?.internalGoal && !text.startsWith("/") ? selectedSessionId() : null;
+    const backend = usesAcp() ? "acp" : "pi";
+    const desiredModel = modelChoice && !sameModel(runtimeModel, modelChoice) ? modelChoice : null;
+    const desiredThinking = pendingThinkingSelection;
+    let resolveSend!: (sent: boolean) => void;
+    const submitted: SessionSend | null = sessionId ? {
+      seq, bubble, runtimeId: chat.runtimeId(), cancel: cancelSend,
+      done: new Promise<boolean>((resolve) => { resolveSend = resolve; }),
+    } : null;
+    if (sessionId && submitted) sessionSends.set(new Map(sessionSends()).set(sessionId, submitted));
+    function finishSubmission(sent: boolean) {
+      if (!sessionId || !submitted || sessionSends().get(sessionId) !== submitted) return;
+      const next = new Map(sessionSends());
+      next.delete(sessionId);
+      sessionSends.set(next);
+      resolveSend(sent);
+      if (seq !== openSeq && sent) void refreshRuntimes();
+    }
+    function cancelSend() {
       if (cancelled || attempt.confirmed) return;
       cancelled = true;
       restore();
-    };
+      finishSubmission(false);
+    }
     cancelPreparingSend = cancelSend;
     let opened = await opening;
     while (opened && !cancelled && seq === openSeq && !chat.streaming()) {
@@ -5828,13 +5878,21 @@ export function createWorkbench(
       if (!changing) break;
       opened = await changing;
     }
-    if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
     if (cancelled) return;
-    if (!opened || seq !== openSeq || chat.stopping()) {
+    const detached = seq !== openSeq;
+    const targetRuntime = detached ? submitted?.runtimeId : chat.runtimeId() ?? chat.engineId();
+    const canSend = detached
+      ? submitted && targetRuntime != null && (!submitted.state || (submitted.state.status === "ready" && !submitted.state.streaming))
+      : opened && !chat.stopping();
+    if (!canSend) {
       restore();
+      finishSubmission(false);
+      if (detached && sessionId) markSessionFailed(sessionId);
       return;
     }
-    if (chat.streaming()) {
+    if (!detached && chat.streaming()) {
+      if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
+      finishSubmission(false);
       if (!compactMatch && !text.startsWith("/") && !chat.permission()) {
         chat.sending.set(false);
         clearPendingBubble();
@@ -5850,6 +5908,20 @@ export function createWorkbench(
       return;
     }
     try {
+      if (detached && submitted && targetRuntime != null) {
+        // 不能读取新挂载的模型和思考级别，也不能把选择写到新挂载。
+        if (desiredModel && !sameModel(submitted.state?.model ?? null, desiredModel)) {
+          const updated = await api.chatSetModel(desiredModel.provider, desiredModel.id, targetRuntime);
+          checkedModel(updated, desiredModel);
+          submitted.state = updated.state;
+        }
+        if (!cancelled && desiredThinking && desiredThinking !== submitted.state?.thinkingLevel) {
+          await api.chatSetThinking(desiredThinking, targetRuntime);
+        }
+      }
+      if (cancelled) return;
+      if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
+      if (submitted) submitted.cancel = null;
       if (compactMatch) {
         const res = await api.chatCompact(compactMatch[1]?.trim() || undefined);
         if (seq === openSeq) {
@@ -5860,20 +5932,16 @@ export function createWorkbench(
           if (!queuePaused() && queued().length) void resumeQueue();
         }
       } else {
-        const error = attached.length && imageError();
+        const error = !detached && attached.length && imageError();
         if (error) throw new Error(error);
-        const targetRuntime = chat.runtimeId() ?? chat.engineId() ?? undefined;
-        const first = view() === "new" ? firstTurn(projectId) : null;
+        const first = !detached && view() === "new" ? firstTurn(projectId) : null;
         const acpId = targetAcp?.id ?? (first?.runtimeId === null ? first.id : null);
-        const turn = acpId && targetRuntime !== undefined
+        const turn = acpId && targetRuntime != null
           ? { sessionId: acpId, engineId: targetRuntime, cursor: chat.cursor(), messages: timeline() }
           : null;
-        const result = attached.length
-          ? await api.chatSend(text, attached, targetRuntime)
-          : targetRuntime !== undefined
-            ? await api.chatSend(text, undefined, targetRuntime)
-            : await api.chatSend(text);
+        const result = await api.chatSend(text, attached.length ? attached : undefined, targetRuntime ?? undefined, backend);
         if (!result.ok) throw new Error("消息未发送");
+        finishSubmission(true);
         if (result.disposition === "handled") {
           if (seq === openSeq && pendingSend === attempt) {
             clearPendingBubble();
@@ -5895,13 +5963,16 @@ export function createWorkbench(
         }
       }
     } catch (e) {
+      if (cancelled) return;
       restore();
+      finishSubmission(attempt.confirmed);
+      if (sessionId && seq !== openSeq && !attempt.confirmed) markSessionFailed(sessionId);
       if (seq === openSeq && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
     }
   }
 
   function hasLiveAgent(sessionId: string): boolean {
-    if (runtimeForSession(sessionId)) return true;
+    if (runtimeForSession(sessionId) || sessionSends().has(sessionId)) return true;
     if (selectedSessionId() !== sessionId || view() !== "session") return false;
     return (
       chat.preparing() ||
@@ -5913,6 +5984,7 @@ export function createWorkbench(
 
   /** 关闭指定会话的 Agent 运行时；只影响该会话，不波及后台其他会话。 */
   async function closeSessionRuntime(session: Session | null): Promise<void> {
+    if (session) sessionSends().get(session.id)?.cancel?.();
     const runtime = session ? runtimeForSession(session.id) : null;
     if (runtime) {
       await api.chatClose({ runtimeId: runtime.runtimeId }).catch(() => undefined);
@@ -5936,6 +6008,11 @@ export function createWorkbench(
     if (selectedSessionId() === session.id && view() === "session") {
       await stop(true);
       void refreshRuntimes();
+      return;
+    }
+    const cancel = sessionSends().get(session.id)?.cancel;
+    if (cancel) {
+      cancel();
       return;
     }
     let runtime = runtimeForSession(session.id);
@@ -6207,18 +6284,22 @@ export function createWorkbench(
     return modelChange;
   }
 
+  function checkedModel(res: Awaited<ReturnType<PideckApi["chatSetModel"]>>, desired: ModelInfo) {
+    if (!res.ok || (res.state.model && !sameModel(res.state.model, desired))) {
+      throw new Error(res.state.error || "运行时未切换到所选模型");
+    }
+    return res.state.model ?? desired;
+  }
+
   async function applySelectedModel(seq: number): Promise<boolean> {
     try {
       // 只允许一个切换请求在途；等待期间如果又选了模型，只补发最后一次选择。
       while (seq === openSeq && modelChoice && !sameModel(runtimeModel, modelChoice)) {
         const desired = modelChoice;
         try {
-          const res = await api.chatSetModel(desired.provider, desired.id);
+          const res = await api.chatSetModel(desired.provider, desired.id, chat.runtimeId() ?? undefined);
           if (seq !== openSeq) return false;
-          if (!res.ok || (res.state.model && !sameModel(res.state.model, desired))) {
-            throw new Error(res.state.error || "运行时未切换到所选模型");
-          }
-          runtimeModel = res.state.model ?? desired;
+          runtimeModel = checkedModel(res, desired);
           if (modelChoice === desired) {
             chat.model.set(runtimeModel);
             if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
@@ -6267,7 +6348,7 @@ export function createWorkbench(
     if (chat.engineId() === null || chat.preparing()) return;
     const seq = openSeq;
     try {
-      const res = await api.chatSetThinking(level);
+      const res = await api.chatSetThinking(level, chat.runtimeId() ?? undefined);
       if (seq !== openSeq || pendingThinkingSelection !== level) return;
       pendingThinkingSelection = null;
       if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
