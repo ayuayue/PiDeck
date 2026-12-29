@@ -33,6 +33,14 @@ export function SettingsSearchBox(props: {
 	onScrollCapture?: UIEventHandler<HTMLDivElement>;
 	children: ReactNode;
 }) {
+	const [compactSearch, setCompactSearch] = useState(false);
+	useEffect(() => {
+		const node = props.containerRef?.current;
+		if (!node) return;
+		const observer = new ResizeObserver(() => setCompactSearch(node.clientWidth > 0 && node.clientWidth < 620));
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, [props.containerRef]);
 	const [activeIndex, setActiveIndex] = useState(0);
 	const listRef = useRef<HTMLUListElement | null>(null);
 	const query = props.query;
@@ -123,8 +131,8 @@ export function SettingsSearchBox(props: {
 						</button>
 					) : null}
 				</div>
-				{/* 提示文案常驻一行：中文/英文/拼音 + 键盘操作；窗口不够宽时收起（说明仍在输入框 title 里） */}
-				<p className="min-w-0 flex-1 truncate text-caption text-muted-foreground max-[820px]:hidden">{t("settings.searchHint")}</p>
+				{/* 提示文案常驻一行：中文/英文/拼音 + 键盘操作；内容列不够宽时直接收起（说明仍在输入框 title 里），不再补第二个放大镜按钮。 */}
+				{compactSearch ? null : <p className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{t("settings.searchHint")}</p>}
 			</div>
 			{searching ? (
 				// scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。
@@ -159,7 +167,7 @@ export function SettingsSearchBox(props: {
 					))}
 				</ul>
 			) : (
-				<div className="flex min-h-0 flex-1 flex-col">{props.children}</div>
+				<div className="@container flex min-h-0 flex-1 flex-col">{props.children}</div>
 			)}
 		</div>
 	);

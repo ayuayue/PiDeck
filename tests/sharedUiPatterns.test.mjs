@@ -24,6 +24,24 @@ const WALLPAPER = read("components/app/wallpaper/WallpaperVideoLayer.tsx");
 const TIMELINE_CONTROLLER = sessionTimelineControllerSource;
 const CONFIG_MODAL = configModalSource;
 
+test("设置页在 ≤820px 恢复上下横排导航，窄内容列下 SettingRows 换行且搜索栏不重复放大镜", () => {
+	const source = read("components/app/SettingsModal.tsx"),
+		search = read("components/app/settings/SettingsSearchBox.tsx"),
+		rows = read("components/app/settings/SettingRows.tsx"),
+		surfaces = read("styles/surfaces.css");
+	assert.match(source, /settings-layout flex min-h-0 flex-1 flex-row gap-0 bg-transparent max-\[820px\]:flex-col/);
+	assert.match(source, /max-\[820px\]:w-full max-\[820px\]:border-r-0 max-\[820px\]:border-b/);
+	assert.match(source, /settings-tabs flex min-h-0 flex-1 flex-col items-stretch overflow-auto border-0 rounded-none bg-transparent max-\[820px\]:flex-none max-\[820px\]:flex-row/);
+	assert.match(source, /max-\[820px\]:hidden/);
+	assert.match(surfaces, /\.settings-layout \{[^}]*grid-template-columns: 196px minmax\(0, 1fr\)/);
+	assert.match(surfaces, /@media \(max-width: 820px\)\s*\{[\s\S]*?\.settings-tabs\s*\{[^}]*flex-direction:\s*row/);
+	assert.match(search, /node\.clientWidth < 620/);
+	assert.match(search, /compactSearch \? null :/);
+	assert.doesNotMatch(search, /<Button[\s\S]*?<Search/);
+	assert.match(rows, /@container rounded-lg border border-border-subtle\/70 bg-bg-muted\/30 p-1/);
+	assert.match(rows, /@max-\[460px\]:grid-cols-1 @max-\[460px\]:items-start @max-\[460px\]:gap-2/);
+	assert.match(rows, /@max-\[460px\]:justify-start/);
+});
 test("PageHeader 壳契约：语义化标题层级 + 统一 header 排版", () => {
 	// h1 语义标题 + truncate，供全部工作区页复用（Wave 2 §3.1）
 	assert.match(PAGE_HEADER, /<h1[^>]*truncate[^>]*>/, "PageHeader 必须渲染 h1 语义标题");

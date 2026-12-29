@@ -220,7 +220,7 @@ class SettingsModalErrorBoundary extends Component<{ onClose: () => void; childr
 				<header className="flex shrink-0 flex-row items-center justify-between border-b border-border/40 px-4 py-3">
 					<h2 className="text-base font-semibold leading-none">{t("settings.loadFailed")}</h2>
 					<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")} onClick={this.props.onClose}>
-						<X size={18} strokeWidth={2.2} aria-hidden="true" />
+						<X size={18} aria-hidden="true" />
 					</Button>
 				</header>
 				{/* 不能套 .settings-layout：那是 196px 侧栏 + 内容的双列栅格，唯一子项会被挤进侧栏列（布局错位的根因） */}
@@ -691,15 +691,15 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const settingsSidebarTabs = tabs.map((tab) => (
 		<Fragment key={tab.id}>
 			{/* 竖排用标题标注分组；≤820px 横排时只保留窄分隔线，避免标题占用一整屏。 */}
-			{tab.dividerBefore ? <div aria-hidden="true" className="my-1 h-px w-auto shrink-0 bg-border-subtle max-[820px]:mx-1 max-[820px]:my-0 max-[820px]:h-auto max-[820px]:w-px" /> : null}
+			{tab.dividerBefore ? <div aria-hidden="true" className="my-1 h-px w-auto shrink-0 bg-border-subtle max-[820px]:mx-1 max-[820px]:my-0 max-[820px]:h-4 max-[820px]:w-px max-[820px]:self-center" /> : null}
 			{tab.groupLabel ? <span className="px-2 pt-1 text-micro font-semibold text-muted-foreground max-[820px]:hidden">{tab.groupLabel}</span> : null}
-			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
+			<TabsTrigger value={tab.id} title={tab.label} className="config-nav-btn h-8 justify-start gap-2 px-2 text-control font-medium max-[820px]:shrink-0">
 				<span className="settings-tab-icon">{tab.icon}</span>
-				<strong>{tab.label}</strong>
+				<strong className="min-w-0 truncate max-[820px]:whitespace-nowrap">{tab.label}</strong>
 				{/* 更新亮点与未保存黄点（装饰） */}
 				<div className="ml-auto flex items-center gap-1">
-					{tab.id === "dev" && hasPendingUpdate ? <span className="size-1.5 rounded-full bg-[var(--color-accent)]" aria-hidden="true" /> : null}
-					{dirtyTabIds.has(tab.id as SettingsUnsavedTabId) ? <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" /> : null}
+					{tab.id === "dev" && hasPendingUpdate ? <span className="size-2 rounded-full border-[1.5px] border-[var(--color-accent)] bg-transparent" aria-hidden="true" /> : null}
+					{dirtyTabIds.has(tab.id as SettingsUnsavedTabId) ? <span className="size-1.5 rounded-[2px] bg-warning" aria-hidden="true" /> : null}
 				</div>
 			</TabsTrigger>
 		</Fragment>
@@ -724,7 +724,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 						/* 配置管理分区：复用 ConfigPane ref handler 与上报状态 */
 						<>
 							<Button variant="default" size="sm" onClick={() => void configPaneRef.current?.saveCurrent()} disabled={configPaneState.saving} title={configPaneState.hasDirty ? t("config.dirtyTooltip") : undefined}>
-								{configPaneState.hasDirty && <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />}
+								{configPaneState.hasDirty && <span className="size-1.5 rounded-[2px] bg-warning" aria-hidden="true" />}
 								{configPaneState.saving ? t("common.saving") : t("common.save")}
 							</Button>
 							<Button variant="outline" size="sm" onClick={() => configPaneRef.current?.exportConfig()} disabled={!configPaneState.exportImportAllowed} title={configPaneState.exportImportAllowed ? undefined : t("config.target.exportLocalOnly")}>
@@ -761,7 +761,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 						</>
 					)}
 					<Button variant="ghost" size="icon" aria-label={t("common.close")} title={settingsSaving || configPaneState.saving ? t("common.saving") : t("common.close")} disabled={settingsSaving || configPaneState.saving} onClick={handleClose}>
-						<X size={18} strokeWidth={2.2} aria-hidden="true" />
+						<X size={18} aria-hidden="true" />
 					</Button>
 				</div>
 			</header>
@@ -783,13 +783,13 @@ function SettingsModalContent(props: SettingsModalProps) {
 						<MonitorCog className="size-4" aria-hidden="true" />
 						{t("settings.panes.system")}
 						{/* 系统设置分区黄点：全局设置/视觉桥/生图草稿任一有未保存 */}
-						{hasAnyDirtyChanges ? <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" /> : null}
+						{hasAnyDirtyChanges ? <span className="size-1.5 rounded-[2px] bg-warning" aria-hidden="true" /> : null}
 					</TabsTrigger>
 					<TabsTrigger value="config" className="h-8 gap-1 px-3 text-control">
 						<SlidersHorizontal className="size-4" aria-hidden="true" />
 						{t("settings.panes.config")}
 						{/* 配置管理分区黄点：由 ConfigPane 内部脏集合上报 */}
-						{configPaneState.hasDirty ? <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" /> : null}
+						{configPaneState.hasDirty ? <span className="size-1.5 rounded-[2px] bg-warning" aria-hidden="true" /> : null}
 					</TabsTrigger>
 				</TabsList>
 				<TabsContent value="config" forceMount hidden={pane !== "config"} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -825,13 +825,16 @@ function SettingsModalContent(props: SettingsModalProps) {
 							// 点侧栏 tab = 明确要离开搜索直达那个 tab，顺手清掉搜索词让内容区回来
 							setSettingsSearchQuery("");
 						}}
-						className="settings-layout flex min-h-0 flex-1 flex-row gap-0 bg-transparent"
+						className="settings-layout flex min-h-0 flex-1 flex-row gap-0 bg-transparent max-[820px]:flex-col"
 					>
 						{/* 侧栏 = 纯 tab 列表（搜索框在内容列顶部，别再塞回这 196px 窄列——提示文案与
 							    结果行在窄列里必然换行截断）；边框统一交给这层容器，.settings-tabs 自己的边框用 border-0 收掉。 */}
 						<div className="flex min-h-0 w-[196px] shrink-0 flex-col border-r border-border-subtle max-[820px]:w-full max-[820px]:border-r-0 max-[820px]:border-b">
-							{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-							<TabsList className="settings-tabs flex min-h-0 flex-1 flex-col items-stretch overflow-auto border-0 rounded-none bg-transparent" aria-label={t("settings.title")}>
+							{/* scroll-ok: transient —— 设置导航由固定菜单项组成，随页面关闭卸载。 */}
+							<TabsList
+								className="settings-tabs flex min-h-0 flex-1 flex-col items-stretch overflow-auto border-0 rounded-none bg-transparent max-[820px]:flex-none max-[820px]:flex-row max-[820px]:items-center max-[820px]:gap-1 max-[820px]:overflow-x-auto max-[820px]:overflow-y-hidden max-[820px]:px-3 max-[820px]:py-2"
+								aria-label={t("settings.title")}
+							>
 								{settingsSidebarTabs}
 							</TabsList>
 						</div>

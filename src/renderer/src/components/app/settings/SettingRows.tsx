@@ -28,7 +28,7 @@ export function DirtyMarker(props: { dirty: boolean; label: string }) {
  * 四角圆弧、极淡底色（bg-muted 30%）+ 淡边框；行间分隔线由 SettingRow 自身提供。
  */
 export function SettingBox(props: { children: ReactNode }) {
-	return <div className="rounded-lg border border-border-subtle/70 bg-bg-muted/30 p-1 [[data-bg-image=on]_&]:bg-foreground/[0.035] dark:[[data-bg-image=on]_&]:bg-foreground/[0.05]">{props.children}</div>;
+	return <div className="@container rounded-lg border border-border-subtle/70 bg-bg-muted/30 p-1 [[data-bg-image=on]_&]:bg-foreground/[0.035] dark:[[data-bg-image=on]_&]:bg-foreground/[0.05]">{props.children}</div>;
 }
 
 /**
@@ -62,12 +62,15 @@ export function SettingRow(props: {
 }) {
 	const level = props.level ?? 2;
 	return (
-		<div id={props.anchor ? `settings-section-${props.anchor}` : undefined} className={cn("grid gap-6 border-t border-border-subtle/60 px-1 py-1 first:border-t-0", props.stacked ? "min-h-0 grid-cols-1 items-start" : "min-h-[54px] grid-cols-[minmax(0,1fr)_260px] items-center")}>
+		<div
+			id={props.anchor ? `settings-section-${props.anchor}` : undefined}
+			className={cn("grid gap-6 border-t border-border-subtle/60 px-1 py-1 first:border-t-0", props.stacked ? "min-h-0 grid-cols-1 items-start" : "min-h-[54px] grid-cols-[minmax(0,1fr)_260px] items-center @max-[460px]:min-h-0 @max-[460px]:grid-cols-1 @max-[460px]:items-start @max-[460px]:gap-2")}
+		>
 			<span className="min-w-0">
 				<span className={cn("inline-flex items-center gap-1 text-foreground", level === 1 ? "text-body font-semibold" : "text-control font-medium")}>{props.title}</span>
 				{props.description && <small className="mt-1 block text-caption leading-relaxed text-muted-foreground">{props.description}</small>}
 			</span>
-			<span className={cn("min-w-0", !props.stacked && (props.alignEnd ?? true) && "flex justify-end")}>{props.children}</span>
+			<span className={cn("min-w-0", !props.stacked && (props.alignEnd ?? true) && "flex justify-end @max-[460px]:justify-start")}>{props.children}</span>
 		</div>
 	);
 }
