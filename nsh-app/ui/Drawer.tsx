@@ -4,6 +4,7 @@ import { FilePreview } from "./FilePreview";
 import { fileUrl, ResourceMenu } from "./LinkActions";
 import { Input, Menu, MenuItem, MenuSeparator, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
+import { FileIcon, FileIconTile } from "./FileIcon";
 import {
   ArrowLeft,
   Check,
@@ -14,9 +15,6 @@ import {
   Copy,
   Eraser,
   ExternalLink,
-  FileCode,
-  FileJson,
-  FileText,
   Folder,
   FolderOpen,
   GitBranch,
@@ -34,7 +32,7 @@ import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
 import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, tailPath, themeOption } from "./theme";
 import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
-import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
+import { IconButton, Pill, Spinner, tip } from "./widgets";
 
 function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`;
@@ -48,33 +46,6 @@ function joinProjectPath(root: string, rel: string): string {
   const sep = root.includes("\\") ? "\\" : "/";
   const tail = rel.replace(/^[\\/]+/, "").replace(/[\\/]+/g, sep);
   return `${root.replace(/[\\/]+$/, "")}${sep}${tail}`;
-}
-
-function fileIconColor(name: string, p: Palette): string {
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".json") || lower.endsWith(".jsonl")) return p.warning;
-  if ([".ts", ".tsx", ".js", ".jsx"].some((ext) => lower.endsWith(ext))) return p.info;
-  if (
-    [".rs", ".go", ".py", ".css", ".html", ".toml", ".yaml", ".yml", ".sh", ".mjs", ".cjs"].some(
-      (ext) => lower.endsWith(ext),
-    )
-  ) {
-    return p.thinking;
-  }
-  return p.graphite;
-}
-
-function fileIcon(name: string): any {
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".json") || lower.endsWith(".jsonl")) return FileJson;
-  if (
-    [".ts", ".tsx", ".js", ".jsx", ".rs", ".go", ".py", ".css", ".html", ".toml", ".yaml", ".yml", ".sh", ".mjs", ".cjs"].some(
-      (ext) => lower.endsWith(ext),
-    )
-  ) {
-    return FileCode;
-  }
-  return FileText;
 }
 
 function FileTree(props: { wb: Workbench; p: Palette }) {
@@ -198,10 +169,11 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
       hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
       activeStyle={{ backgroundColor: p.ashActive }}
     >
-      <Icon
-        icon={fileIcon(value.name)}
-        size={13}
-        style={{ color: selected() ? p.inkStrong : fileIconColor(value.name, p), flexShrink: 0 }}
+      <FileIcon
+        path={value.name}
+        p={p}
+        size={14}
+        fallbackColor={selected() ? p.inkStrong : p.graphite}
       />
       <Text
         style={{
@@ -686,12 +658,11 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 tooltip="返回文件树"
                 onPress={() => wb.closePreview()}
               />
-              <IconTile
+              <FileIconTile
                 p={p}
-                icon={fileIcon(preview()?.name ?? previewPath() ?? "")}
-                tone="brand"
+                path={preview()?.name ?? previewPath() ?? ""}
                 size={27}
-                iconSize={13}
+                iconSize={16}
                 radius={8}
               />
               <View style={{ flex: 1, minWidth: 0, gap: 0 }}>

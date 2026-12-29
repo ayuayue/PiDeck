@@ -5,10 +5,10 @@ import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fi
 import { ChatImages } from "./ImageStrip";
 import { addImages, IMAGE_LIMIT, pickImages, type ImageSource } from "./chatImages";
 import { Icon } from "./icon";
+import { FileIcon } from "./FileIcon";
 import {
   ArrowUp,
   CircleAlert,
-  FileText,
   Folder,
   ImagePlus,
   Square,
@@ -784,11 +784,25 @@ export function Composer(props: {
                               hoverStyle={{ backgroundColor: isActive() ? p.brandSoft : p.ashHover }}
                               activeStyle={{ backgroundColor: p.ashActive }}
                             >
-                              <Icon
-                                icon={row.kind === "slash" ? Terminal : FileText}
-                                size={15}
-                                style={{ color: isActive() ? p.brand : p.graphite, flexShrink: 0 }}
-                              />
+                              <If
+                                when={row.kind === "slash"}
+                                else={
+                                  <FileIcon
+                                    path={row.path}
+                                    p={p}
+                                    size={15}
+                                    fallbackColor={isActive() ? p.brand : p.graphite}
+                                  />
+                                }
+                              >
+                                {() => (
+                                  <Icon
+                                    icon={Terminal}
+                                    size={15}
+                                    style={{ color: isActive() ? p.brand : p.graphite, flexShrink: 0 }}
+                                  />
+                                )}
+                              </If>
                               <View style={{ flex: 1, minWidth: 0 }}>
                                 <Text
                                   style={{

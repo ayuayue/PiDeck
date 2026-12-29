@@ -19,6 +19,7 @@ import {
   parseMarkdownWithManagedTables,
 } from "./markdownTable";
 import { Icon } from "./icon";
+import { FileIcon } from "./FileIcon";
 import {
   ArrowDown,
   Bot,
@@ -33,7 +34,6 @@ import {
   Eye,
   FileCode,
   FileDiff,
-  FileJson,
   FilePenLine,
   FilePlus,
   FileText,
@@ -884,7 +884,7 @@ export function MarkdownImageNode(props: {
           }}
           hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
         >
-          <Icon icon={FileText} size={13} style={{ color: p.graphite }} />
+          <FileIcon path={label} p={p} size={13.5} fallbackColor={p.graphite} />
           <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_MONO }}>
             {label}
           </Text>
@@ -953,40 +953,6 @@ export function MarkdownImageNode(props: {
 
 function turnHasRunningTool(turn: AssistantTurnEntry): boolean {
   return turn.segments.some((seg) => seg.kind === "process-group" && seg.runningTool !== null);
-}
-
-const CODE_FILE_EXTS = [
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".rs",
-  ".go",
-  ".py",
-  ".css",
-  ".scss",
-  ".html",
-  ".toml",
-  ".yaml",
-  ".yml",
-  ".sh",
-  ".java",
-  ".kt",
-  ".c",
-  ".cpp",
-  ".h",
-  ".vue",
-  ".svelte",
-];
-
-function fileChangeIcon(entry: TurnFileChange): any {
-  if (entry.isNew) return FilePlus;
-  const lower = entry.path.toLowerCase();
-  if (lower.endsWith(".json") || lower.endsWith(".jsonl")) return FileJson;
-  if (CODE_FILE_EXTS.some((ext) => lower.endsWith(ext))) return FileCode;
-  return FileText;
 }
 
 const FILE_CHIP_GAP = GAP.related;
@@ -1208,13 +1174,11 @@ function TurnFileChangesBar(props: {
                         flexShrink: 1,
                       }}
                     >
-                      <Icon
-                        icon={fileChangeIcon(entry())}
-                        size={12.5}
-                        style={{
-                          color: entry().isNew ? p.success : p.graphite,
-                          flexShrink: 0,
-                        }}
+                      <FileIcon
+                        path={entry().path}
+                        p={p}
+                        size={14}
+                        fallbackColor={entry().isNew ? p.success : p.graphite}
                       />
                       <Text
                         style={{
@@ -1516,10 +1480,11 @@ function TurnFileDiffDialog(props: {
                   backgroundColor: p.canvasRaised,
                 }}
               >
-                <Icon
-                  icon={fileChangeIcon(entry())}
-                  size={15}
-                  style={{ color: entry().isNew ? p.success : p.slate, flexShrink: 0 }}
+                <FileIcon
+                  path={entry().path}
+                  p={p}
+                  size={16}
+                  fallbackColor={entry().isNew ? p.success : p.slate}
                 />
                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0 }}>
@@ -1737,6 +1702,12 @@ function TurnFileDiffDialog(props: {
                           }}
                           hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
                         >
+                          <FileIcon
+                            path={f().path}
+                            p={p}
+                            size={13}
+                            fallbackColor={selected() ? p.inkStrong : p.slate}
+                          />
                           <Text
                             style={{
                               fontSize: 11.5,

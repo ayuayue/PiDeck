@@ -1241,7 +1241,7 @@ function estimateTextWidth(text: string, asciiPx: number, widePx: number): numbe
 
 /** 估算单个修改文件 chip 的自然宽度（贴合 Geist 12px + Mono 11px 实测宽度，留轻微余量防裁剪）。 */
 export function estimateFileChipWidth(entry: TurnFileChange): number {
-  const chrome = 2 * SPACE.sm + 2 + 12.5 + GAP.tight; // 两侧内边距、描边、图标与标签间距
+  const chrome = 2 * SPACE.sm + 2 + 14 + GAP.tight; // 两侧内边距、描边、图标与标签间距
   let width = Math.ceil(chrome) + Math.min(220, Math.ceil(estimateTextWidth(entry.label, 6.0, 12.0)));
   if (entry.count > 1) {
     width += GAP.tight + Math.ceil(estimateTextWidth(`×${entry.count}`, 5.6, 10));

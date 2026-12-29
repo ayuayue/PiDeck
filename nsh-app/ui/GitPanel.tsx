@@ -1,6 +1,7 @@
 import { computed, List as VirtualList, Scroll, signal, Text, View } from "nsh";
 import { Collapsible, HoverCard, Input, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
+import { FileIcon, FileIconTile } from "./FileIcon";
 import {
   ArrowLeft,
   Check,
@@ -10,10 +11,7 @@ import {
   Clock,
   Cloud,
   Copy,
-  FileCode,
   FileDiff,
-  FileJson,
-  FileText,
   Folder,
   FolderOpen,
   FolderTree,
@@ -40,19 +38,6 @@ function joinProjectPath(root: string, rel: string): string {
   const sep = root.includes("\\") ? "\\" : "/";
   const tail = rel.replace(/^[\\/]+/, "").replace(/[\\/]+/g, sep);
   return `${root.replace(/[\\/]+$/, "")}${sep}${tail}`;
-}
-
-function fileIcon(name: string): any {
-  const lower = name.toLowerCase();
-  if (lower.endsWith(".json") || lower.endsWith(".jsonl")) return FileJson;
-  if (
-    [".ts", ".tsx", ".js", ".jsx", ".rs", ".go", ".py", ".css", ".html", ".toml", ".yaml", ".yml", ".sh", ".mjs", ".cjs"].some(
-      (ext) => lower.endsWith(ext),
-    )
-  ) {
-    return FileCode;
-  }
-  return FileText;
 }
 
 function statusColor(code: string, p: Palette): string {
@@ -350,6 +335,7 @@ function UncommittedFileRow(props: {
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <StatusBadge code={code} p={p} />
+      <FileIcon path={value.path} p={p} size={13.5} fallbackColor={staged ? p.success : p.graphite} />
       <Text
         tooltip={tip(p, value.path)}
         style={{
@@ -540,6 +526,7 @@ function CommitFileRow(props: {
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <StatusBadge code={file.status || "M"} p={p} />
+      <FileIcon path={file.path} p={p} size={13.5} />
       <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: GAP.tight }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0 }}>
           <Text
@@ -1293,14 +1280,21 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           accessibilityLabel={isCommitDiff() ? "返回提交详情" : "返回变更列表"}
           onPress={() => wb.closeGitDiff()}
         />
-        <IconTile
-          p={p}
-          icon={selected() ? fileIcon(selected()) : FileDiff}
-          tone="brand"
-          size={26}
-          iconSize={13}
-          radius={7}
-        />
+        <If
+          when={!!selected()}
+          else={
+            <IconTile
+              p={p}
+              icon={FileDiff}
+              tone="brand"
+              size={26}
+              iconSize={13}
+              radius={7}
+            />
+          }
+        >
+          {() => <FileIconTile p={p} path={selected()} size={26} iconSize={15} radius={7} />}
+        </If>
         <If when={isCommitDiff()}>
           {() => (
             <View
