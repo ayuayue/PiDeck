@@ -3070,11 +3070,11 @@ function LiveActivityBar(props: {
     <View
       testID="timeline-live-activity-bar"
       style={{
-        minHeight: 34,
+        minHeight: 36,
         flexDirection: "row",
         alignItems: "center",
         gap: GAP.group,
-        paddingHorizontal: SPACE.md,
+        paddingHorizontal: SPACE.lg,
         paddingVertical: SPACE.xs,
         backgroundColor: isWarning() ? p.warningBg : "transparent",
       }}
@@ -3100,54 +3100,65 @@ function LiveActivityBar(props: {
         <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <Spinner p={p} color={spinnerColor()} size={12} />
         </View>
-        <Text
+        <View
           style={{
-            flexShrink: detailText() ? 0 : 1,
+            flex: 1,
             minWidth: 0,
-            fontSize: TYPE.caption,
-            lineHeight: 16,
-            fontWeight: 500,
-            letterSpacing: -0.1,
-            color: p.inkStrong,
-            fontFamily: FONT_SANS,
-            fontVariant: TABULAR_NUMS,
-            numberOfLines: 1,
-            textOverflow: "ellipsis",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            overflow: "hidden",
           }}
         >
-          {labelText()}
-        </Text>
-        <If when={!!detailText()}>
-          {() => (
-            <View
-              style={{
-                flex: 1,
-                minWidth: 0,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: GAP.tight,
-                overflow: "hidden",
-              }}
-            >
-              <Text style={{ fontSize: TYPE.micro, lineHeight: 16, color: p.mist, flexShrink: 0 }}>·</Text>
-              <Text
+          <Text
+            style={{
+              flexShrink: detailText() ? 0 : 1,
+              minWidth: 0,
+              fontSize: TYPE.caption,
+              lineHeight: 16,
+              fontWeight: 500,
+              letterSpacing: -0.1,
+              color: p.inkStrong,
+              fontFamily: FONT_SANS,
+              fontVariant: TABULAR_NUMS,
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {labelText()}
+          </Text>
+          <If when={!!detailText()}>
+            {() => (
+              <View
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  flexShrink: 1,
-                  fontSize: 11.5,
-                  lineHeight: 16,
-                  color: p.graphite,
-                  fontFamily: isMonoDetail() ? FONT_MONO : FONT_SANS,
-                  numberOfLines: 1,
-                  textOverflow: "ellipsis",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  overflow: "hidden",
                 }}
               >
-                {detailText()}
-              </Text>
-            </View>
-          )}
-        </If>
+                <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.mist, flexShrink: 0 }}>·</Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    flexShrink: 1,
+                    fontSize: 11.5,
+                    lineHeight: 16,
+                    color: p.graphite,
+                    fontFamily: isMonoDetail() ? FONT_MONO : FONT_SANS,
+                    numberOfLines: 1,
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {detailText()}
+                </Text>
+              </View>
+            )}
+          </If>
+        </View>
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
@@ -3179,12 +3190,13 @@ function LiveActivityBar(props: {
                 flexDirection: "row",
                 alignItems: "center",
                 gap: GAP.tight,
-                height: 22,
-                paddingHorizontal: SPACE.sm,
+                height: 24,
+                paddingHorizontal: 10,
                 borderRadius: RADIUS.pill,
                 borderWidth: 1,
                 borderColor: p.hairlineStrong,
                 backgroundColor: p.paper,
+                boxShadow: p.shadowCard,
                 flexShrink: 0,
                 ...EASE_OUT,
               }}
@@ -3192,7 +3204,7 @@ function LiveActivityBar(props: {
               activeStyle={{ backgroundColor: p.ash }}
             >
               <Icon icon={ArrowDown} size={11.5} style={{ color: p.ink }} />
-              <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
+              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
                 回到最新
               </Text>
             </View>
@@ -3973,10 +3985,10 @@ export function Timeline(props: {
                 width: "100%",
                 maxWidth: LAYOUT.contentMax,
                 alignSelf: "center",
-                borderRadius: RADIUS.panel,
+                borderRadius: RADIUS.card,
                 borderCurve: "continuous",
                 borderWidth: 1,
-                borderColor: statusDockWarning() ? p.warningBorder : p.hairline,
+                borderColor: statusDockWarning() ? p.warningBorder : p.hairlineStrong,
                 backgroundColor: p.canvasRaised,
                 overflow: "hidden",
               }}

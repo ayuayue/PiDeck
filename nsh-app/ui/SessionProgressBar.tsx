@@ -3,7 +3,6 @@ import { Bot, ChevronDown, ChevronUp, CircleAlert, CircleCheck, ListTodo } from 
 import { Icon } from "./icon";
 import { type ProgressItem, type ProgressStatus } from "./sessionProgress";
 import {
-  CONTROL,
   EASE_OUT,
   FONT_SANS,
   GAP,
@@ -14,6 +13,8 @@ import {
   type Palette,
 } from "./theme";
 import { Dot, tip } from "./widgets";
+
+const ROW_HEIGHT = 32;
 
 const labels = {
   expand: "展开会话进度", collapse: "收起会话进度",
@@ -46,10 +47,10 @@ function ProgressRowIcon(props: {
                   else={
                     <View
                       style={{
-                        width: 11,
-                        height: 11,
+                        width: 12,
+                        height: 12,
                         borderRadius: RADIUS.pill,
-                        borderWidth: 1.5,
+                        borderWidth: 1.25,
                         borderColor: p.hairlineBold,
                       }}
                     />
@@ -95,10 +96,15 @@ export function SessionProgressBar(props: {
     void props.contextKey();
     return false;
   });
-  const rows = computed(() => [
-    ...props.progress().todos.map((item) => ({ ...item, agent: false })),
-    ...props.progress().agents.map((item) => ({ ...item, agent: true })),
-  ]);
+  const rows = computed(() => {
+    const todos = props.progress().todos;
+    const agents = props.progress().agents;
+    const hasBoth = todos.length > 0 && agents.length > 0;
+    return [
+      ...todos.map((item) => ({ ...item, agent: false, sectionStart: false })),
+      ...agents.map((item, idx) => ({ ...item, agent: true, sectionStart: hasBoth && idx === 0 })),
+    ];
+  });
   const focusItem = computed(() =>
     rows().find((item) => item.status === "running") ??
     rows().find((item) => item.status === "failed" || item.status === "pending" || item.status === "dispatched") ??
@@ -131,16 +137,16 @@ export function SessionProgressBar(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: GAP.related,
-              minHeight: 34,
-              paddingHorizontal: SPACE.md,
+              gap: GAP.group,
+              minHeight: 36,
+              paddingHorizontal: SPACE.lg,
               paddingVertical: SPACE.xs,
               ...EASE_OUT,
             }}
             hoverStyle={{ backgroundColor: p.ash }}
             activeStyle={{ backgroundColor: p.ashHover }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.block, flexShrink: 0 }}>
               <Each of={groups()} key={(group) => group.label}>
                 {(group) => {
                   const done = () => group().items.filter((item) => item.status === "completed").length;
@@ -156,20 +162,17 @@ export function SessionProgressBar(props: {
                       style={{
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: GAP.tight,
-                        height: 22,
-                        paddingHorizontal: SPACE.sm,
-                        borderRadius: 6,
-                        borderCurve: "continuous",
-                        backgroundColor: p.accentSoft,
+                        gap: GAP.related,
                         flexShrink: 0,
                       }}
                     >
-                      <Icon icon={group().icon} size={12} style={{ color: iconColor() }} />
+                      <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <Icon icon={group().icon} size={13} style={{ color: iconColor() }} />
+                      </View>
                       <Text
                         style={{
-                          fontSize: TYPE.micro,
-                          lineHeight: 14,
+                          fontSize: TYPE.caption,
+                          lineHeight: 16,
                           fontWeight: 500,
                           color: p.charcoal,
                           fontFamily: FONT_SANS,
@@ -186,9 +189,9 @@ export function SessionProgressBar(props: {
 
             <If when={!expanded() && !!focusItem()} else={<View style={{ flex: 1 }} />}>
               {() => (
-                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related, overflow: "hidden" }}>
+                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.group, overflow: "hidden" }}>
                   <View style={{ width: 1, height: 12, backgroundColor: p.hairlineStrong, flexShrink: 0 }} />
-                  <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight, overflow: "hidden" }}>
+                  <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6, overflow: "hidden" }}>
                     <Dot color={color(focusItem()!.status)} size={6} />
                     <Text
                       style={{
@@ -221,96 +224,99 @@ export function SessionProgressBar(props: {
                   borderTopWidth: 1,
                   borderTopColor: p.hairline,
                   backgroundColor: p.canvas,
-                  paddingVertical: SPACE.xs,
+                  paddingVertical: 6,
                 }}
               >
                 <List
                   each={rows()}
                   keyExtractor={(item, index) => `${item.agent}:${item.id}:${index}`}
-                  estimatedItemSize={CONTROL.sm}
-                  style={{ height: Math.min(5, rows().length) * CONTROL.sm }}
+                  estimatedItemSize={ROW_HEIGHT}
+                  style={{ height: Math.min(6, rows().length) * ROW_HEIGHT }}
                 >
                   {(item) => {
                     const status = () => item().status;
                     const emphasized = () => status() === "running" || status() === "failed";
+                    const rowBg = () =>
+                      status() === "failed"
+                        ? p.dangerBg
+                        : status() === "running"
+                          ? p.accentSoft
+                          : "transparent";
+                    const textColor = () =>
+                      emphasized()
+                        ? p.inkStrong
+                        : status() === "completed" || status() === "cancelled"
+                          ? p.graphite
+                          : p.slate;
                     return (
                       <View
                         style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          height: CONTROL.sm,
-                          paddingHorizontal: SPACE.md,
-                          gap: GAP.related,
+                          position: "relative",
+                          height: ROW_HEIGHT,
+                          justifyContent: "center",
+                          paddingHorizontal: SPACE.sm,
                         }}
                       >
-                        <View
-                          tooltip={tip(p, item().text)}
-                          style={{ width: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
-                        >
-                          <ProgressRowIcon p={p} agent={() => item().agent} status={status} color={color} />
-                        </View>
-                        <Text
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            numberOfLines: 1,
-                            textOverflow: "ellipsis",
-                            fontSize: TYPE.caption,
-                            lineHeight: 18,
-                            fontWeight: status() === "running" ? 500 : 400,
-                            fontFamily: FONT_SANS,
-                            color:
-                              status() === "completed"
-                                ? p.graphite
-                                : status() === "running"
-                                  ? p.inkStrong
-                                  : p.charcoal,
-                          }}
-                        >
-                          {item().text}
-                        </Text>
-                        <If
-                          when={emphasized()}
-                          else={
-                            <Text
-                              style={{
-                                fontSize: TYPE.micro,
-                                lineHeight: 15,
-                                fontFamily: FONT_SANS,
-                                color: color(status()),
-                                flexShrink: 0,
-                              }}
-                            >
-                              {labels.status[status()]}
-                            </Text>
-                          }
-                        >
+                        <If when={item().sectionStart}>
                           {() => (
                             <View
                               style={{
-                                height: 18,
-                                paddingHorizontal: 6,
-                                justifyContent: "center",
-                                borderRadius: 5,
-                                borderCurve: "continuous",
-                                backgroundColor: status() === "running" ? p.brandSoft : p.dangerBg,
-                                flexShrink: 0,
+                                position: "absolute",
+                                top: 0,
+                                left: SPACE.lg,
+                                right: SPACE.lg,
+                                height: 1,
+                                backgroundColor: p.hairline,
                               }}
-                            >
-                              <Text
-                                style={{
-                                  fontSize: TYPE.micro,
-                                  lineHeight: 14,
-                                  fontWeight: 500,
-                                  fontFamily: FONT_SANS,
-                                  color: color(status()),
-                                }}
-                              >
-                                {labels.status[status()]}
-                              </Text>
-                            </View>
+                            />
                           )}
                         </If>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            height: ROW_HEIGHT - 6,
+                            paddingHorizontal: SPACE.sm,
+                            borderRadius: RADIUS.control - 2,
+                            borderCurve: "continuous",
+                            backgroundColor: rowBg(),
+                            gap: GAP.related,
+                          }}
+                        >
+                          <View
+                            tooltip={tip(p, item().text)}
+                            style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+                          >
+                            <ProgressRowIcon p={p} agent={() => item().agent} status={status} color={color} />
+                          </View>
+                          <Text
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              numberOfLines: 1,
+                              textOverflow: "ellipsis",
+                              fontSize: TYPE.caption,
+                              lineHeight: 16,
+                              fontWeight: emphasized() ? 500 : 400,
+                              fontFamily: FONT_SANS,
+                              color: textColor(),
+                            }}
+                          >
+                            {item().text}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: TYPE.micro,
+                              lineHeight: 15,
+                              fontWeight: emphasized() ? 500 : 400,
+                              fontFamily: FONT_SANS,
+                              color: color(status()),
+                              flexShrink: 0,
+                            }}
+                          >
+                            {labels.status[status()]}
+                          </Text>
+                        </View>
                       </View>
                     );
                   }}
