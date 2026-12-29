@@ -1,0 +1,12 @@
+{
+	"name": "PiDeck",
+	"short_name": "PiDeck",
+	"lang": "zh-CN",
+	"id": "/",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#ffffff",
+	"theme_color": "#18181b",
+	"icons": [{ "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "any maskable" }]
+}

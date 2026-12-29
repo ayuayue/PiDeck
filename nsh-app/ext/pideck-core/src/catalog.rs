@@ -79,7 +79,7 @@ fn read_json_value(path: &Path) -> Option<Value> {
     serde_json::from_slice::<Value>(&bytes).ok()
 }
 
-fn normalize_local_model(provider: &str, item: &Value) -> Option<Value> {
+pub(crate) fn normalize_local_model(provider: &str, item: &Value) -> Option<Value> {
     let obj = item.as_object()?;
     let id = obj.get("id").and_then(Value::as_str).map(str::trim).unwrap_or_default();
     if id.is_empty() {
@@ -124,6 +124,8 @@ fn normalize_local_model(provider: &str, item: &Value) -> Option<Value> {
         "reasoning": reasoning,
         "supportsImages": supports_images,
         "contextWindow": context_window,
+        "maxTokens": obj.get("maxTokens").and_then(Value::as_u64),
+        "thinkingLevelMap": obj.get("thinkingLevelMap").filter(|v| v.is_object()),
     }))
 }
 
@@ -249,6 +251,14 @@ fn read_local_snapshot(agent_dir: &Path) -> LocalSnapshot {
         }
     }
 
+    if let Some(levels) = settings.as_ref().and_then(|s| s["modelThinkingLevels"].as_object()) {
+        for model in &mut models {
+            let key = format!("{}/{}", model["provider"].as_str().unwrap_or_default(), model["id"].as_str().unwrap_or_default());
+            if let Some(level) = levels.get(&key).and_then(Value::as_str).filter(|v| THINKING_LEVELS.contains(v)) {
+                model["defaultThinkingLevel"] = json!(level);
+            }
+        }
+    }
     LocalSnapshot {
         models,
         default_provider,
@@ -311,7 +321,8 @@ fn store_cached(state_dir: &Path, cached: CachedCatalog) {
 }
 
 fn build_response(cached: &CachedCatalog, local: &LocalSnapshot, syncing: bool) -> Value {
-    let models = merge_models(cached.models.clone(), local.models.clone());
+    // 本地修改的能力和模型偏好不能被上一次探测的旧快照盖住。
+    let models = merge_models(local.models.clone(), cached.models.clone());
     let default_model = resolve_default_model(
         &models,
         &local.default_provider,

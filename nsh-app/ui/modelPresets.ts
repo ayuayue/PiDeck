@@ -1,4 +1,5 @@
-import type { ModelConfigItem } from "./api";
+import type { ModelConfigItem, ModelCostConfig, ModelInfo, ThinkingLevelMap } from "./api";
+import { PI_LEVELS } from "./modelThinking";
 
 export type ProviderCategory = "vendor" | "relay" | "local";
 
@@ -334,6 +335,7 @@ export function inferModelCapabilities(modelId: string): {
     /(^|[-_/.])(o1|o3|o4)([-_.]|$)/.test(lower) ||
     lower.includes("reasoner") ||
     lower.includes("thinking") ||
+    /^deepseek-v4(?:[.-]|$)/.test(lower) ||
     lower.includes("deepseek-r1") ||
     lower.includes("qwq") ||
     lower.includes("claude-3-7") ||
@@ -348,6 +350,7 @@ export function inferModelCapabilities(modelId: string): {
     lower.includes("qwen3");
 
   const vision =
+    /^deepseek-v4\.1-flash(?:-\d{4,8})?$/.test(lower) ||
     /^gpt-(4o|4\.1|4\.5|5)/.test(lower) ||
     /(^|[-_/.])(o3|o4)([-_.]|$)/.test(lower) ||
     lower.includes("claude-3") ||
@@ -393,8 +396,85 @@ function firstPositive(...vals: unknown[]): number | null {
   return null;
 }
 
+function modelKey(id: string) {
+  return id.toLowerCase().split("/").pop() ?? "";
+}
+
+function family(id: string) {
+  return modelKey(id).replace(/-(?:\d{4}|\d{8}|\d{4}-\d{2}-\d{2})$/, "");
+}
+
+export function capacityReferences(id: string, references: ModelInfo[]) {
+  const key = family(id);
+  return references.filter((ref) => family(ref.id) === key && (ref.contextWindow || ref.maxTokens));
+}
+
+export function completeModel(model: ModelConfigItem, provider: string, references: ModelInfo[]): ModelConfigItem {
+  if (model.type !== "chat") return model;
+  const id = modelKey(model.id);
+  const candidates = references.filter((ref) => family(ref.id) === family(id));
+  const exact = candidates.find((ref) => ref.provider === provider && ref.id === model.id);
+  const matched = candidates.filter((ref) => modelKey(ref.id) === id);
+  const preset = PROVIDER_PRESETS.flatMap((p) => p.suggestedModels ?? []).find((m) => modelKey(m.id) === id);
+  const inferred = inferModelCapabilities(model.id);
+  const flash = /^deepseek-v4\.1-flash(?:-\d{4,8})?$/.test(id);
+  const same = matched.length ? matched : candidates;
+  const consensus = <T>(values: (T | null | undefined)[]) => {
+    const known = values.filter((v): v is T => v != null);
+    return known.every((v) => JSON.stringify(v) === JSON.stringify(known[0])) ? known[0] : undefined;
+  };
+  const mapping = model.thinkingLevelMap ?? exact?.thinkingLevelMap ?? consensus(same.map((m) => m.thinkingLevelMap)) ??
+    (flash ? { off: "none", minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: "max" } : undefined);
+  const reasoning = model.reasoning ?? (model.thinkingLevelMap ? true : exact?.reasoning ?? consensus(same.map((m) => m.reasoning)) ?? preset?.reasoning ?? inferred.reasoning);
+  const vision = exact?.supportsImages ?? consensus(same.map((m) => m.supportsImages)) ?? preset?.vision ?? inferred.vision;
+  // 容量只取同 ID；日期变体留给用户选。费率还必须匹配供应商。
+  const contextWindow = model.contextWindow ?? exact?.contextWindow ?? consensus(matched.map((m) => m.contextWindow)) ?? preset?.contextWindow ?? null;
+  const output = exact?.maxTokens ?? consensus(matched.map((m) => m.maxTokens)) ?? preset?.maxTokens;
+  return {
+    ...model, reasoning,
+    ...(reasoning && mapping ? { thinkingLevelMap: mapping } : {}),
+    input: model.input.length ? model.input : vision ? ["text", "image"] : ["text"],
+    contextWindow,
+    maxTokens: model.maxTokens ?? (output && (!contextWindow || output <= contextWindow) ? output : null),
+    cost: model.cost ?? exact?.cost ?? null,
+  };
+}
+
+function parseMapping(value: unknown): ThinkingLevelMap | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const map: ThinkingLevelMap = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (PI_LEVELS.includes(key) && (typeof v === "string" || v === null)) map[key] = v;
+  }
+  return Object.keys(map).length ? map : undefined;
+}
+
+function parseCost(value: unknown): ModelCostConfig | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const obj = value as Record<string, unknown>;
+  const rate = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  const rates = ({ input, output, cacheRead, cacheWrite }: Record<string, unknown>) =>
+    rate(input) && rate(output) && rate(cacheRead) && rate(cacheWrite) ? { input, output, cacheRead, cacheWrite } : null;
+  const base = rates(obj);
+  if (!base) return null;
+  const cost: ModelCostConfig = { ...base };
+  if (rate(obj.imageOutput)) cost.imageOutput = obj.imageOutput;
+  if (Array.isArray(obj.tiers)) {
+    const seen = new Set<number>();
+    cost.tiers = [];
+    for (const tier of obj.tiers) {
+      const prices = tier && rates(tier);
+      const above = tier?.inputTokensAbove;
+      if (!prices || !Number.isSafeInteger(above) || above <= 0 || seen.has(above)) return null;
+      seen.add(above);
+      cost.tiers.push({ ...prices, inputTokensAbove: above });
+    }
+  }
+  return cost;
+}
+
 /** 解析供应商 `/models`（含 OpenAI / Anthropic / Gemini / Ollama `/api/tags`）返回体 */
-export function parseModelsEndpointResponse(body: unknown, apiType?: string): ModelConfigItem[] {
+export function parseModelsEndpointResponse(body: unknown, apiType?: string, provider = "", references: ModelInfo[] = []): ModelConfigItem[] {
   const rec = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   const rawList: unknown[] = Array.isArray(rec?.data)
     ? (rec!.data as unknown[])
@@ -451,26 +531,25 @@ export function parseModelsEndpointResponse(body: unknown, apiType?: string): Mo
       cw,
     );
 
-    const inferred = inferModelCapabilities(id);
-    const reasoning = typeof obj.reasoning === "boolean" ? obj.reasoning : inferred.reasoning;
-
-    let input: Array<"text" | "image"> = inferred.vision ? ["text", "image"] : ["text"];
+    const reasoning = typeof obj.reasoning === "boolean" ? obj.reasoning : undefined;
+    let input: Array<"text" | "image"> = [];
     if (Array.isArray(obj.input)) {
       const valid = obj.input.filter((x): x is "text" | "image" => x === "text" || x === "image");
       if (valid.length > 0) input = valid;
     }
 
-    out.push({
+    out.push(completeModel({
       id,
       name,
       type: "chat",
+      thinkingLevelMap: parseMapping(obj.thinkingLevelMap ?? obj.thinking_level_map),
       api: "",
       reasoning,
       input,
       contextWindow: cw,
       maxTokens: mt,
-      cost: null,
-    });
+      cost: parseCost(obj.cost),
+    }, provider, references));
   }
 
   out.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, undefined, { sensitivity: "base" }));
@@ -495,6 +574,10 @@ export function mergeFetchedModels(existing: ModelConfigItem[], selected: ModelC
         result[idx] = {
           ...prev,
           name: prev.name || inc.name,
+          reasoning: prev.reasoning ?? inc.reasoning,
+          input: prev.input.length ? prev.input : inc.input,
+          thinkingLevelMap: prev.thinkingLevelMap ?? inc.thinkingLevelMap,
+          cost: prev.cost ?? inc.cost,
           contextWindow: prev.contextWindow ?? inc.contextWindow ?? null,
           maxTokens: prev.maxTokens ?? inc.maxTokens ?? null,
         };
@@ -505,6 +588,8 @@ export function mergeFetchedModels(existing: ModelConfigItem[], selected: ModelC
 }
 
 export interface FetchRemoteModelsInput {
+  provider?: string;
+  references?: ModelInfo[];
   baseUrl: string;
   api?: string;
   apiKey?: string;
@@ -621,7 +706,7 @@ export async function fetchProviderRemoteModels(
         continue;
       }
       const json = await res.json();
-      const models = parseModelsEndpointResponse(json, api);
+      const models = parseModelsEndpointResponse(json, api, input.provider, input.references);
       if (models.length === 0) {
         lastError = "接口连接成功，但未返回任何模型条目";
         continue;

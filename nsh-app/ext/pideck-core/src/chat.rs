@@ -9,6 +9,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+pub(crate) mod remote;
+
 const MAX_EVENT_BUFFER: usize = 4000;
 const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RUNTIMES: usize = 8;
@@ -183,11 +185,12 @@ fn kill_process_tree_fallback(pid: u32) {
 struct RuntimeRegistry {
     active_id: Option<u64>,
     runtimes: Vec<Arc<Engine>>,
+    remote: HashMap<u64, remote::Lease>,
 }
 
 impl RuntimeRegistry {
     fn new() -> Self {
-        Self { active_id: None, runtimes: Vec::new() }
+        Self { active_id: None, runtimes: Vec::new(), remote: HashMap::new() }
     }
 
     fn get(&self, id: u64) -> Option<Arc<Engine>> {
@@ -208,6 +211,7 @@ impl RuntimeRegistry {
             return None;
         };
         let engine = self.runtimes.remove(pos);
+        self.remote.remove(&id);
         if self.active_id == Some(id) {
             self.active_id = None;
         }
@@ -222,7 +226,8 @@ impl RuntimeRegistry {
         }
         self.runtimes
             .iter()
-            .filter(|engine| Some(engine.id) != exclude && !engine.shared.lock().unwrap().streaming)
+            .filter(|engine| Some(engine.id) != exclude && !self.remote.contains_key(&engine.id)
+                && !engine.shared.lock().unwrap().streaming)
             .min_by(|a, b| {
                 let at = a.shared.lock().unwrap().updated_at;
                 let bt = b.shared.lock().unwrap().updated_at;
@@ -297,6 +302,8 @@ fn collect_reapable(reg: &mut RuntimeRegistry, policy: IdlePolicy, now: f64) -> 
     let active_id = reg.active_id;
     let mut remove_ids: Vec<u64> = Vec::new();
     let mut idle_bg: Vec<(u64, f64)> = Vec::new();
+    // 借用桌面会话时只释放远端租约；是否回收进程仍服从桌面策略。
+    reg.remote.retain(|_, lease| !lease.desktop || !lease.expired());
 
     for engine in &reg.runtimes {
         if Some(engine.id) == active_id {
@@ -308,6 +315,12 @@ fn collect_reapable(reg: &mut RuntimeRegistry, policy: IdlePolicy, now: f64) -> 
         }
         let shared = engine.shared.lock().unwrap();
         if shared.streaming {
+            continue;
+        }
+        if let Some(lease) = reg.remote.get(&engine.id) {
+            if lease.expired() {
+                remove_ids.push(engine.id);
+            }
             continue;
         }
         idle_bg.push((engine.id, shared.updated_at));
@@ -342,7 +355,11 @@ fn now_ms() -> f64 {
 }
 
 fn normalize_session_path(path: &str) -> String {
-    path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
+    if cfg!(windows) {
+        path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
+    } else {
+        path.trim_end_matches('/').to_owned()
+    }
 }
 
 pub(crate) fn configure_hidden(cmd: &mut Command) {
@@ -3531,6 +3548,8 @@ fn normalize_model(value: Option<&Value>) -> Option<Value> {
         "id": id,
         "name": model.get("name").and_then(Value::as_str).unwrap_or(id),
         "reasoning": model.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
+        "thinkingLevelMap": model.get("thinkingLevelMap").filter(|v| v.is_object()),
+        "maxTokens": model.get("maxTokens").and_then(Value::as_u64),
         "supportsImages": model.get("input").and_then(Value::as_array).map(|inputs| inputs.iter().any(|v| v == "image")),
         "contextWindow": model.get("contextWindow").or_else(|| model.get("context_window")).and_then(Value::as_u64).filter(|&n| n > 0),
     }))
@@ -3574,7 +3593,8 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
         }
         if wanted_file.is_empty() {
             let shared = engine.shared.lock().unwrap();
-            let pristine_draft = engine.session_key.is_empty()
+            let pristine_draft = !reg.remote.contains_key(&engine.id)
+                && engine.session_key.is_empty()
                 && !shared.has_user_activity
                 && !shared.streaming
                 && shared.status == "ready";
@@ -3601,6 +3621,7 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
         reg.remove(id);
     }
     if let Some(engine) = &found {
+        if let Some(lease) = reg.remote.get_mut(&engine.id) { lease.desktop = true; }
         engine.shared.lock().unwrap().updated_at = now_ms();
         reg.active_id = Some(engine.id);
     }
@@ -3936,6 +3957,13 @@ pub fn compact(body: &Value) -> Result<Value, String> {
     Ok(json!({ "ok": true, "compaction": data, "state": engine.state_json() }))
 }
 
+// set_model 只返回模型，set_thinking_level 不返回最终档位。以 Pi 调整后的状态为准。
+fn read_thinking_level(engine: &Engine) -> Result<String, String> {
+    let state = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
+    state.get("thinkingLevel").and_then(Value::as_str).map(str::to_owned)
+        .ok_or_else(|| "Pi 未返回实际思考强度".to_owned())
+}
+
 pub fn set_model(body: &Value) -> Result<Value, String> {
     let provider = body.get("provider").and_then(Value::as_str).unwrap_or_default().to_owned();
     let model_id = body.get("modelId").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -3947,8 +3975,10 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
     };
     let data = engine.request(json!({ "type": "set_model", "provider": provider, "modelId": model_id }), Duration::from_secs(15))?;
     let model = normalize_model(Some(&data)).or_else(|| Some(json!({ "provider": provider, "id": model_id, "name": model_id, "reasoning": false })));
+    let level = read_thinking_level(&engine)?;
     {
         let mut shared = engine.shared.lock().unwrap();
+        shared.thinking_level = Some(level);
         shared.model = model.clone();
         shared.stats.set_context_window_from_model(model.as_ref());
         shared.updated_at = now_ms();
@@ -3965,6 +3995,7 @@ pub fn set_thinking(body: &Value) -> Result<Value, String> {
         return Err("还没有打开会话".to_owned());
     };
     engine.request(json!({ "type": "set_thinking_level", "level": level }), Duration::from_secs(10))?;
+    let level = read_thinking_level(&engine)?;
     {
         let mut shared = engine.shared.lock().unwrap();
         shared.thinking_level = Some(level);
@@ -4112,6 +4143,7 @@ pub fn close_all() -> Result<Value, String> {
     let removed: Vec<Arc<Engine>> = {
         let mut reg = runtime_slot().lock().unwrap();
         reg.active_id = None;
+        reg.remote.clear();
         std::mem::take(&mut reg.runtimes)
     };
     let closed: Vec<u64> = removed.iter().map(|engine| engine.id).collect();

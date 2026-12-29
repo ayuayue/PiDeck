@@ -93,10 +93,19 @@ fn clean_path(raw: &str) -> String {
 
 /// `git status --porcelain=v1 -b` 的结构化视图。
 pub fn status(root: &Path) -> Result<Value, String> {
+    status_with(root, &["status", "--porcelain=v1", "-b"])
+}
+
+/// Remote projects may be subdirectories: request only their files, relative to that directory.
+pub(crate) fn project_status(root: &Path) -> Result<Value, String> {
+    status_with(root, &["-c", "status.relativePaths=true", "-c", "color.status=false", "status", "--short", "-b", "--untracked-files=all", "--", "."])
+}
+
+fn status_with(root: &Path, args: &[&str]) -> Result<Value, String> {
     if !root.is_dir() {
         return Err(format!("项目目录不存在：{}", root.display()));
     }
-    let output = git_command(root, &["status", "--porcelain=v1", "-b"])?;
+    let output = git_command(root, args)?;
     if !output.status.success() {
         let stderr = decode(&output.stderr);
         if stderr.to_lowercase().contains("not a git repository") {

@@ -1,0 +1,89 @@
+// 独立设置夹具：拦截全部 Core 调用。Ctrl+P 模拟手机配对，Ctrl+E 模拟过期，Ctrl+D 切换主题。
+import { keymap, mount, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { coreApi } from "./api";
+import { createRemoteApi, type RemoteStatus } from "./remoteApi";
+import { SettingsModal } from "./SettingsModal";
+import { BRIGHT_WHITE, DARK } from "./theme";
+import { createWorkbench } from "./workbench";
+
+// 本地生成的 example.test PNG，不加载外部图片。
+const qr = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJQAAACUCAAAAABQV18IAAACxUlEQVR4Ac3BQY7kRhAEMEZC//9y+FAHQaNu73rgQ5KpfcZCY6Gx0FhoLDQWGguNhcZCY6Gx0FhoLDQWGgtdfojv6gjqFrc64lbEd/U0FhoLjYUuH9RbPAX1FhT1Vm/xNhYaC42FLl/ErW5BEUccRVBPQd3iVp+NhcZCY6HLL9WtiFtQvzcWGguNhS6/FEcdRRDUEb8zFhoLjYUuX9R38VkdcdRb/dlYaCw0Frp8EP+uCIqgCIqgiCOoI/7OWGgsNBa6/FD/jyJu9ffGQmOhsVDqKSjirW5x1FMcRVBHvNVnY6Gx0Fjo8kFQR1BPcYuneoujCOoW1NNYaCw0Fko9BUUcRRx1xFFHPNUtKOKoPxsLjYXGQpcf6ijiVsRRb0VQR1BHHHUERVBvY6Gx0Fjo8kNQtziCIo44iiJucavPgvpsLDQWGgulPoujbnGrI6gj/k7dgnoaC42FxkKpP4unOuKop6DegiKO+mwsNBYaC11+CIqgCOoI6oinoAjqFtRRBHUE9TYWGguNhVKfxVHEUQR1xFFPcatbUMRRn42FxkJjodRTUAT1WVBHPNURtyJuRVAE9TQWGguNhS5f1FNQR92KeIqjjviu3sZCY6Gx0OWLeCqCOuKoo4ij3oq4FUG9jYXGQmOhy78o4oinIgiKeAqKOOIpjqCexkJjobFQ6r8JiqCe4qgjjrrFWz2NhcZCY6HLD/FdUQRFHHWrI56CeqrPxkJjobHQ5YN6iyOoo25BEdRb3eoW1NNYaCw0Frp8Ebd6Coo4iiKeiiDe4rux0FhoLHT5hTqKIJ6CIqi3OOqzsdBYaCx0+YWgCIq41RFHfBfU21hoLDQWunxRnxXxVEcQ1FHEUUccRXw2FhoLjYUuH8R3QRG3OOopqFscRVCfjYXGQmOh1D5jobHQWGgsNBYaC42FxkJjobHQWGgsNBYaC42F/gFJt7RCf/BrhQAAAABJRU5ErkJggg==";
+
+function Preview() {
+  const wb = createWorkbench(new Proxy(coreApi, {
+    get(_, key) {
+      if (key === "importsSources") return async () => ({ sources: [], importedSessions: 0, catalogFile: "", importDir: "" });
+      return async () => { throw new Error(`Unexpected fixture call: ${String(key)}`); };
+    },
+  }));
+  wb.reloadSettings = async () => {};
+  wb.settingsCategory.set("about");
+  wb.settingsOpen.set(true);
+  const dark = signal(false);
+  const reads = signal(0);
+  const state: RemoteStatus = {
+    running: false, mode: "tailscale", addresses: ["0.0.0.0", "10.0.0.3", "192.168.1.24"], devices: [],
+  };
+  const request = createRemoteApi(async (route, raw) => {
+    const body = JSON.parse(raw);
+    switch (route) {
+      case "remote.status": reads.set(reads() + 1); break;
+      case "remote.diagnose": state.diagnostic = "已登录，HTTPS 可用"; break;
+      case "remote.start":
+        if (body.mode === "lan" && body.address !== "192.168.1.24") throw new Error("所选地址不可用");
+        state.mode = body.mode;
+        state.running = true;
+        state.url = body.mode === "lan" ? `http://${body.address}:8090/` : "https://desk.example.test/?code=012345#pair=012345";
+        state.code = "012345";
+        state.expiresAt = Date.now() + 120000;
+        state.qr = qr;
+        break;
+      case "remote.refresh":
+        state.code = "678901";
+        state.expiresAt = Date.now() + 120000;
+        state.qr = undefined;
+        break;
+      case "remote.decide": {
+        const pending = state.pending;
+        if (!pending || body.id !== pending.id || typeof body.allow !== "boolean" || typeof body.readOnly !== "boolean") throw new Error("配对请求已失效");
+        if (body.allow) state.devices.push({ id: "test-device", name: pending.name, mode: state.mode, readOnly: body.readOnly, online: true, lastSeen: Date.now() });
+        state.pending = undefined;
+        break;
+      }
+      case "remote.revoke": state.devices = state.devices.filter(d => d.id !== body.id); break;
+      case "remote.stop":
+        state.running = false;
+        state.pending = undefined;
+        state.devices = state.devices.filter(d => d.mode === "tailscale").map(d => ({ ...d, online: false }));
+        break;
+      default: throw new Error(route);
+    }
+    return JSON.stringify(state);
+  });
+  keymap.bind({
+    "mod+p": () => {
+      state.pending = { id: "pair", name: "测试手机", number: "0472", expiresAt: Date.now() + 60000 };
+      state.code = undefined;
+      state.qr = undefined;
+    },
+    "mod+e": () => { state.expiresAt = 1; if (state.pending) state.pending.expiresAt = 1; },
+    "mod+d": () => dark.set(!dark()),
+    "mod+l": () => state.devices.push({ id: "long", mode: "tailscale", name: "测试手机 · ".repeat(30), readOnly: true, online: false, lastSeen: Date.now() - 3600000 }),
+  });
+  return (
+    <View style={{ flex: 1, backgroundColor: dark() ? DARK.canvas : BRIGHT_WHITE.canvas }}>
+      <If when={!wb.settingsOpen()}>
+        <Button accessibilityLabel="打开设置" onPress={() => wb.settingsOpen.set(true)}><Text>{`status: ${reads()}`}</Text></Button>
+      </If>
+      <If when={wb.settingsOpen() && !dark()}>
+        {() => <SettingsModal wb={wb} remote={request} p={BRIGHT_WHITE} scheme="light" />}
+      </If>
+      <If when={wb.settingsOpen() && dark()}>
+        {() => <SettingsModal wb={wb} remote={request} p={DARK} scheme="dark" />}
+      </If>
+    </View>
+  );
+}
+
+mount(Preview);

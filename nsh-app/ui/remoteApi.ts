@@ -1,0 +1,46 @@
+import { Core } from "pideck-core";
+
+export type RemoteMode = "tailscale" | "lan";
+
+export interface RemoteStatus {
+  running: boolean;
+  mode: RemoteMode;
+  addresses: string[];
+  url?: string;
+  issue?: string;
+  diagnostic?: string;
+  code?: string;
+  expiresAt?: number;
+  qr?: string;
+  pending?: { id: string; name: string; number: string; expiresAt: number };
+  devices: { id: string; name: string; readOnly: boolean; online: boolean; lastSeen: number; mode: RemoteMode }[];
+}
+
+export type RemoteAction =
+  | { op: "status" | "diagnose" | "stop" | "refresh" }
+  | { op: "start"; mode: "tailscale" }
+  | { op: "start"; mode: "lan"; address: string }
+  | { op: "decide"; id: string; allow: boolean; readOnly: boolean }
+  | { op: "revoke"; id: string };
+
+/** 独立使用 Core 的请求协议；预览只替换传输层，不访问本机服务。 */
+export function createRemoteApi(request: typeof Core.request) {
+  return async ({ op, ...body }: RemoteAction): Promise<RemoteStatus> => {
+    const raw = await request(`remote.${op}`, JSON.stringify(body));
+    return JSON.parse(raw);
+  };
+}
+
+export const remoteApi = createRemoteApi((route, body) => Core.request(route, body));
+
+/** 地址栏和剪贴板均不携带二维码中的配对参数。 */
+export function remoteAddress(url?: string): string {
+  return url?.split(/[?#]/, 1)[0] ?? "";
+}
+
+export function privateIPv4(ip: string): boolean {
+  const octets = ip.split(".");
+  if (octets.length !== 4 || !octets.every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)) return false;
+  const [a, b] = octets.map(Number);
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}

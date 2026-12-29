@@ -106,6 +106,50 @@ fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
     })
 }
 
+const ADVANCED_FIELDS: &[&str] = &[
+    "thinkingLevelMap", "promptCache", "inputLimits", "samplingParams", "samplingParamsByThinkingLevel", "compat",
+];
+
+fn validate_options(key: &str, raw: &Value) -> Result<(), String> {
+    let fields = raw.as_object().ok_or_else(|| format!("{key} 必须是 JSON 对象"))?;
+    for (name, value) in fields {
+        let valid = match key {
+            "thinkingLevelMap" => THINKING_LEVELS.contains(&name.as_str()) && (value.is_null() || value.is_string()),
+            "samplingParamsByThinkingLevel" => THINKING_LEVELS.contains(&name.as_str()) && value.is_object(),
+            "promptCache" => value.as_f64().is_some_and(|n| n > 0.0),
+            "inputLimits" if name == "images" => { validate_options("images", value)?; true }
+            "images" if name == "resize" => { validate_options("resize", value)?; true }
+            "inputLimits" | "images" | "resize" => value.as_u64().is_some_and(|n| n > 0 && (name != "jpegQuality" || n <= 100)),
+            "compat" if name.starts_with("supports") => value.is_boolean(),
+            "compat" if name == "thinkingFormat" => matches!(value.as_str(), Some("openai" | "openrouter" | "deepseek" | "ant-ling" | "together" | "baseten" | "zai" | "qwen" | "chat-template" | "qwen-chat-template" | "string-thinking")),
+            _ => true,
+        };
+        if !valid { return Err(format!("{key}.{name} 的值无效")); }
+    }
+    Ok(())
+}
+
+fn validate_cost(cost: &Value) -> Result<(), String> {
+    let mut thresholds = HashSet::new();
+    let tiers = match cost.get("tiers") {
+        Some(v) => v.as_array().ok_or("阶梯计费必须是数组")?.as_slice(),
+        None => &[],
+    };
+    for tier in tiers {
+        let n = tier["inputTokensAbove"].as_f64().filter(|n| *n > 0.0 && n.fract() == 0.0)
+            .ok_or("阶梯阈值须为正整数")?;
+        if !thresholds.insert(n as u64) { return Err("阶梯阈值不能重复".to_owned()); }
+    }
+    for rates in std::iter::once(cost).chain(tiers) {
+        for key in ["input", "output", "cacheRead", "cacheWrite", "imageOutput"] {
+            if rates.get(key).is_some_and(|v| !v.as_f64().is_some_and(|n| n >= 0.0)) {
+                return Err(format!("{key} 单价必须是非负数"));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn normalize_cost_for_pi(raw: &Value) -> Option<Value> {
     let obj = raw.as_object()?;
     let keys = ["input", "output", "cacheRead", "cacheWrite"];
@@ -201,6 +245,29 @@ fn normalize_model_item(raw: &Value, existing: Option<&Map<String, Value>>) -> R
         out.insert("reasoning".to_owned(), json!(reasoning));
     }
 
+    for &key in ADVANCED_FIELDS {
+        if let Some(value) = obj.get(key) {
+            if value.is_null() {
+                out.remove(key);
+            } else if out.get(key) != Some(value) {
+                validate_options(key, value)?;
+                out.insert(key.to_owned(), value.clone());
+            }
+        }
+    }
+    if out.get("reasoning").and_then(Value::as_bool) == Some(true) {
+        let available = |level: &str| match out.get("thinkingLevelMap").and_then(|m| m.get(level)) {
+            Some(value) => value.is_string(),
+            None => !matches!(level, "xhigh" | "max"),
+        };
+        if !THINKING_LEVELS.iter().any(|level| available(level)) {
+            return Err(format!("{id} 至少保留一个思考档位"));
+        }
+        if obj.get("defaultThinkingLevel").and_then(Value::as_str).is_some_and(|level| !available(level)) {
+            return Err(format!("{id} 不支持该默认思考档位"));
+        }
+    }
+
     if let Some(input) = obj.get("input").and_then(Value::as_array) {
         let mut clean: Vec<Value> = Vec::new();
         for item in input {
@@ -236,10 +303,10 @@ fn normalize_model_item(raw: &Value, existing: Option<&Map<String, Value>>) -> R
     if let Some(cost_val) = obj.get("cost") {
         if cost_val.is_null() {
             out.remove("cost");
-        } else if let Some(norm) = normalize_cost_for_pi(cost_val) {
-            out.insert("cost".to_owned(), norm);
         } else {
-            out.remove("cost");
+            validate_cost(cost_val)?;
+            let norm = normalize_cost_for_pi(cost_val).ok_or("请填写基础单价")?;
+            out.insert("cost".to_owned(), norm);
         }
     }
 
@@ -260,7 +327,7 @@ fn serialize_model_for_ui(item: &Value) -> Option<Value> {
         .unwrap_or("");
     let model_type = obj.get("type").and_then(Value::as_str).unwrap_or("chat");
     let api = obj.get("api").and_then(Value::as_str).unwrap_or("");
-    let reasoning = obj.get("reasoning").and_then(Value::as_bool).unwrap_or(false);
+    let reasoning = obj.get("reasoning").and_then(Value::as_bool);
     let input: Vec<String> = obj
         .get("input")
         .and_then(Value::as_array)
@@ -283,7 +350,7 @@ fn serialize_model_for_ui(item: &Value) -> Option<Value> {
         .and_then(Value::as_u64)
         .filter(|&n| n > 0);
     let cost = obj.get("cost").and_then(normalize_cost_for_pi);
-    Some(json!({
+    let mut model = json!({
         "id": id,
         "name": name,
         "type": model_type,
@@ -293,7 +360,11 @@ fn serialize_model_for_ui(item: &Value) -> Option<Value> {
         "contextWindow": context_window,
         "maxTokens": max_tokens,
         "cost": cost,
-    }))
+    });
+    for &key in ADVANCED_FIELDS {
+        if let Some(value) = obj.get(key) { model[key] = value.clone(); }
+    }
+    Some(model)
 }
 
 fn looks_like_env_var(value: &str) -> bool {
@@ -449,7 +520,13 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
         let models: Vec<Value> = model_entry
             .and_then(|m| m.get("models"))
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(serialize_model_for_ui).collect())
+            .map(|arr| arr.iter().filter_map(serialize_model_for_ui).map(|mut model| {
+                let key = format!("{id}/{}", model["id"].as_str().unwrap_or_default());
+                if let Some(level) = settings_val.as_ref().and_then(|s| s["modelThinkingLevels"][&key].as_str()) {
+                    model["defaultThinkingLevel"] = json!(level);
+                }
+                model
+            }).collect())
             .unwrap_or_default();
 
         let discovered_models = discovered_by_provider.remove(&lower).unwrap_or_default();
@@ -470,7 +547,20 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
         }));
     }
 
+    // 未启用的供应商仅作为补全参考，不进入可选模型列表，也不传递认证或请求配置。
+    let mut references = Vec::new();
+    if let Some(store) = read_json_file(&agent_dir.join("models-store.json"), "models-store.json", &mut diagnostics) {
+        for (provider, entry) in store.as_object().into_iter().flatten() {
+            for item in entry["models"].as_array().into_iter().flatten() {
+                if let Some(mut model) = catalog::normalize_local_model(provider, item) {
+                    model["cost"] = json!(item.get("cost").and_then(normalize_cost_for_pi));
+                    references.push(model);
+                }
+            }
+        }
+    }
     json!({
+        "capabilityReferences": references,
         "agentDir": agent_dir.to_string_lossy(),
         "defaultProvider": default_provider,
         "defaultModel": default_model,
@@ -592,6 +682,47 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
         normalized_models.push(normalize_model_item(raw, existing)?);
     }
 
+    let settings_path = agent_dir.join("settings.json");
+    let mut preferences = None;
+    if original_id != id || raw_models.iter().any(|m| m.get("defaultThinkingLevel").is_some()) {
+        let mut settings = if settings_path.exists() {
+            read_json_file(&settings_path, "settings.json", &mut diag).filter(Value::is_object)
+                .ok_or("settings.json 无法读取，未保存")?
+        } else { json!({}) };
+        let before = settings.clone();
+        if original_id != id && settings["defaultProvider"] == original_id {
+            settings["defaultProvider"] = json!(id);
+        }
+        let mut levels = match settings.get("modelThinkingLevels") {
+            Some(v) => v.as_object().ok_or("modelThinkingLevels 应为对象")?.clone(),
+            None => Map::new(),
+        };
+        if original_id != id {
+            let prefix = format!("{original_id}/");
+            for (key, level) in levels.clone() {
+                if let Some(mid) = key.strip_prefix(&prefix) {
+                    levels.remove(&key);
+                    levels.insert(format!("{id}/{mid}"), level);
+                }
+            }
+        }
+        for raw in &raw_models {
+            let Some(level) = raw.get("defaultThinkingLevel") else { continue };
+            let mid = raw["id"].as_str().unwrap_or_default().trim();
+            if !seen_model_ids.contains(mid) { continue; }
+            let key = format!("{id}/{mid}");
+            if level.is_null() {
+                levels.remove(&key);
+            } else if level.as_str().is_some_and(|lvl| THINKING_LEVELS.contains(&lvl)) {
+                levels.insert(key, level.clone());
+            } else { return Err("无效的模型默认思考档位".to_owned()); }
+        }
+        if !levels.is_empty() || settings.get("modelThinkingLevels").is_some() {
+            settings["modelThinkingLevels"] = Value::Object(levels);
+        }
+        if settings != before { preferences = Some(settings); }
+    }
+
     let should_write_models = !sync_auth_only
         || providers_map.contains_key(original_id)
         || !base_url.is_empty()
@@ -696,17 +827,8 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
         write_json_atomic(&agent_dir.join("auth.json"), &Value::Object(auth_map))?;
     }
 
-    // 如果重命名了默认供应商，同步更新 settings.json 中的 defaultProvider
-    if original_id != id {
-        let settings_path = agent_dir.join("settings.json");
-        if let Some(mut sroot) = read_json_file(&settings_path, "settings.json", &mut diag)
-            .and_then(|v| v.as_object().cloned())
-        {
-            if sroot.get("defaultProvider").and_then(Value::as_str) == Some(original_id) {
-                sroot.insert("defaultProvider".to_owned(), json!(id));
-                write_json_atomic(&settings_path, &Value::Object(sroot))?;
-            }
-        }
+    if let Some(settings) = preferences {
+        write_json_atomic(&settings_path, &settings)?;
     }
 
     let touched = if original_id != id {
@@ -980,7 +1102,7 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
             }
         }
         let model_entry = if let Some(m) = custom_model_payload {
-            normalize_model_item(m, None).unwrap_or_else(|_| json!({ "id": model_id }))
+            normalize_model_item(m, None)?
         } else {
             json!({ "id": model_id })
         };
@@ -1121,6 +1243,67 @@ mod tests {
         fs::create_dir_all(&agent).unwrap();
         fs::create_dir_all(&state).unwrap();
         (agent, state, TempDirGuard(root))
+    }
+
+    #[test]
+    fn capabilities_prices_and_preferences_round_trip_independently() {
+        let (agent, state, _guard) = make_tmp("capabilities");
+        let mapping = json!({"off":"none","minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"});
+        let mut payload = json!({
+            "id": "relay", "baseUrl": "https://example.invalid/v1", "api": "openai-completions",
+            "models": [{"id":"flash", "reasoning":true, "thinkingLevelMap":mapping, "defaultThinkingLevel":"max",
+                "contextWindow":1000000, "maxTokens":32768, "input":["text","image"],
+                "inputLimits":{"images":{"resize":{"jpegQuality":85}}}, "promptCache":{"short":300},
+                "samplingParams":{"temperature":0.6}, "samplingParamsByThinkingLevel":{"max":{"top_p":0.9}},
+                "compat":{"thinkingFormat":"deepseek"},
+                "cost":{"input":1.0,"output":2.0,"cacheRead":0.1,"cacheWrite":0.2,"imageOutput":5.0,
+                    "tiers":[{"inputTokensAbove":200000,"input":3.0,"output":4.0,"cacheRead":0.3,"cacheWrite":0.4}]}}]
+        });
+        fs::write(agent.join("settings.json"), r#"{"defaultProvider":"relay","defaultModel":"flash","modelThinkingLevels":{"other/m":"low"}}"#).unwrap();
+        fs::write(agent.join("models-store.json"), r#"{"other":{"models":[{"id":"flash","contextWindow":200000,"headers":{"X":"private"}}]}}"#).unwrap();
+        let saved = save_provider_in(&agent, &state, &payload).unwrap();
+        assert_eq!(saved["catalog"]["defaultModel"]["defaultThinkingLevel"], "max");
+        assert_eq!(saved["catalog"]["defaultModel"]["thinkingLevelMap"], mapping);
+        assert_eq!(saved["catalog"]["models"].as_array().unwrap().len(), 1);
+        let reference = &saved["config"]["capabilityReferences"][0];
+        assert_eq!(reference["contextWindow"], 200000);
+        assert!(reference.get("headers").is_none());
+        let model = &saved["config"]["providers"][0]["models"][0];
+        for key in ADVANCED_FIELDS { assert_eq!(model[*key], payload["models"][0][*key]); }
+        assert_eq!(model["defaultThinkingLevel"], "max");
+        let read = |name| serde_json::from_slice::<Value>(&fs::read(agent.join(name)).unwrap()).unwrap();
+        let stored = read("models.json");
+        assert!(stored["providers"]["relay"]["models"][0].get("defaultThinkingLevel").is_none());
+        payload["models"][0] = model.clone();
+        payload["models"][0]["cost"]["input"] = json!(0.25);
+        payload["models"][0]["defaultThinkingLevel"] = Value::Null;
+        payload["models"][0]["promptCache"] = Value::Null;
+        save_provider_in(&agent, &state, &payload).unwrap();
+        let stored = read("models.json");
+        let entry = &stored["providers"]["relay"]["models"][0];
+        assert!(entry.get("promptCache").is_none());
+        assert_eq!(entry["cost"]["input"], 0.25);
+        assert_eq!(entry["cost"]["tiers"][0]["output"], 4.0);
+        assert_eq!(entry["cost"]["imageOutput"], 5.0);
+        assert_eq!(read("settings.json")["modelThinkingLevels"], json!({"other/m":"low"}));
+    }
+
+    #[test]
+    fn rejects_invalid_capabilities_and_ambiguous_tiers() {
+        for fields in [
+            json!({"thinkingLevelMap":{"max": true}}),
+            json!({"thinkingLevelMap":{"medium":null},"defaultThinkingLevel":"medium"}),
+            json!({"defaultThinkingLevel":"max"}),
+            json!({"promptCache":{"long":-1}}),
+            json!({"inputLimits":{"images":{"resize":{"jpegQuality":101}}}}),
+            json!({"samplingParamsByThinkingLevel":{"unknown":{}}}),
+            json!({"cost":{"input":-1}}),
+            json!({"cost":{"input":0,"tiers":[{"inputTokensAbove":10},{"inputTokensAbove":10}]}}),
+        ] {
+            let mut model = json!({"id":"flash", "reasoning":true});
+            model.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            assert!(normalize_model_item(&model, None).is_err(), "{model}");
+        }
     }
 
     #[test]

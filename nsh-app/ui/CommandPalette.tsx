@@ -30,7 +30,7 @@ import {
   Trash2,
   Wrench,
 } from "nsh-icon-lucide";
-import { ModelPickerPanel, THINKING_LEVELS } from "./ComposerPickers";
+import { ModelPickerPanel, THINKING_LEVELS, thinkingOptions } from "./ComposerPickers";
 import type { Palette } from "./theme";
 import { GAP, SPACE, THEME_OPTIONS, type ThemeId } from "./theme";
 import type { Workbench } from "./workbench";
@@ -555,14 +555,9 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
   const close = () => wb.picker.set(null);
   const current = wb.chat.thinkingLevel;
 
-  const activeLevels = wb.thinkingLevels();
-    const visibleLevels =
-      activeLevels.length > 0
-        ? THINKING_LEVELS.filter((item) => activeLevels.includes(item.level))
-        : THINKING_LEVELS;
-    const list = visibleLevels.length > 0 ? visibleLevels : THINKING_LEVELS;
+  const list = thinkingOptions(wb);
 
-    return (
+  return (
     <Dialog
       open
       animation="fade"

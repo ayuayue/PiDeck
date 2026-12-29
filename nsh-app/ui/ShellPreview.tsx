@@ -448,7 +448,9 @@ function rebuildFixtureModels() {
       const k = `${prov.id}/${m.id}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: m.reasoning });
+      out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: !!m.reasoning,
+        thinkingLevelMap: m.thinkingLevelMap, defaultThinkingLevel: m.defaultThinkingLevel,
+        contextWindow: m.contextWindow, maxTokens: m.maxTokens, supportsImages: m.input.includes("image") });
     }
     for (const m of prov.discoveredModels) {
       const k = `${prov.id}/${m.id}`;
@@ -482,6 +484,12 @@ function fixtureModelConfig(): ModelConfigResponse {
     defaultProvider: fixtureDefaultProvider,
     defaultModel: fixtureDefaultModel,
     defaultThinkingLevel: fixtureDefaultThinking,
+    capabilityReferences: [
+      { provider: "openrouter", id: "deepseek/deepseek-v4.1-flash", name: "Flash", reasoning: true,
+        supportsImages: true, contextWindow: 1048576, maxTokens: 943718 },
+      { provider: "radius", id: "deepseek-v4.1-flash", name: "Flash", reasoning: true,
+        supportsImages: true, contextWindow: 1000000, maxTokens: 32768 },
+    ],
     providers: fixtureModelProviders.map((prov) => ({
       ...prov,
       headers: { ...prov.headers },
