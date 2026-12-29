@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
-  copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync,
+  copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   renameSync, rmSync, watch, writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cmdPublishHot, cmdServe, initSigningKeys } from "./updater.mjs";
+import { buildHotManifest, cmdPublishHot, cmdServe, initSigningKeys } from "./updater.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const src = resolve(import.meta.dirname, "..");
@@ -16,6 +17,11 @@ const app = join(home, "app");
 const feedDir = join(home, "local");
 const keysDir = join(src, ".nsh-updater-keys", "local");
 const current = join(feedDir, "current");
+const windows = join(home, "windows");
+const baseExe = join(windows, "PiDeck NSH", "PiDeck NSH.exe");
+const profile = join(windows, "base-runtime.json");
+const rebuild = "请运行 node scripts/local-updater.mjs base 重打基座，并使用新生成的 PiDeck NSH.exe";
+const verifyRoot = join(keysDir, "root.pub");
 const id = "com.ayuayue.pideck-nsh.local";
 const host = "127.0.0.1";
 const port = 4173;
@@ -25,7 +31,7 @@ const inputs = ["ui", "assets"];
 
 function prepareApp(base) {
   const config = JSON.parse(read(join(src, "nsh.json")));
-  const metadata = join(home, "windows", "PiDeck NSH", "nsh", "assets", "nsh-updater.json");
+  const metadata = join(windows, "PiDeck NSH", "nsh", "assets", "nsh-updater.json");
   const shell = existsSync(metadata) ? JSON.parse(read(metadata)) : null;
   if (!base && !shell) {
     throw new Error("请先用 node scripts/local-updater.mjs base 生成本机基座");
@@ -56,6 +62,55 @@ function prepareApp(base) {
   for (const file of ["App.tsx", "nsh.lock", "tsconfig.json"]) copyFileSync(join(src, file), join(app, file));
   writeFileSync(join(app, "nsh.json"), `${JSON.stringify(config, null, 2)}\n`);
   process.env.CARGO_TARGET_DIR = join(src, "target");
+  return config;
+}
+
+// NSH 允许省略空 parts；缺少整个 package 不能视作无依赖。
+function packageParts(pkg) {
+  const parts = pkg?.parts === undefined ? [] : pkg.parts;
+  if (!Number.isInteger(pkg?.build) || !Array.isArray(parts) || parts.some((part) => typeof part !== "string" || !part)) {
+    throw new Error("本机更新清单的 package.build 或 package.parts 无效");
+  }
+  return parts;
+}
+
+export function checkRuntimeParts(available, pkg) {
+  const missing = packageParts(pkg).filter((part) => !available.includes(part));
+  if (missing.length) {
+    throw new Error(`热更 build ${pkg.build} 不兼容，本机基座缺少运行时模块：${missing.join(", ")}。${rebuild}`);
+  }
+}
+
+// 同一 build 可多次重打，不能只凭 build 号复用基座记录。
+async function exeHash() {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(baseExe)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function baseParts() {
+  if (!existsSync(profile) || !existsSync(baseExe)) throw new Error(`缺少本机基座或运行时记录。${rebuild}`);
+  const { sha256, parts } = JSON.parse(read(profile));
+  if (!Array.isArray(parts) || sha256 !== await exeHash()) throw new Error(`本机基座与运行时记录不匹配。${rebuild}`);
+  return parts;
+}
+
+async function packageBase() {
+  const config = prepareApp(true);
+  const temp = mkdtempSync(join(home, "base-check-"));
+  try {
+    // 基座和探测包必须使用同一份 app 副本；不能把上一次热更的需求当作基座能力。
+    const { pkg } = buildHotManifest({
+      keysDir, feedDir: temp, build: config.build, previousPackages: [], verifyRoot,
+    }, app);
+    const parts = packageParts(pkg);
+    execFileSync(process.env.NSH_BIN || "nsh", ["package", "--target", "windows", "--out", windows],
+      { cwd: app, stdio: "inherit" });
+    writeFileSync(profile, `${JSON.stringify({ sha256: await exeHash(), parts })}\n`);
+    console.log(`基座运行时模块：${parts.join(", ") || "无可选模块"}。请启动 ${baseExe}（不会替换已安装版本）`);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 export function replaceFeed(next, live) {
@@ -72,7 +127,8 @@ export function replaceFeed(next, live) {
   }
 }
 
-function publish(notes, archive) {
+async function publish(notes, archive) {
+  const parts = await baseParts();
   prepareApp(false);
   const outDir = join(feedDir, "next");
   // 连续保存只轮换 current 与 current.previous，手动发布仍会归档。
@@ -80,13 +136,18 @@ function publish(notes, archive) {
     .filter((file) => file.endsWith(".nshpkg") && !existsSync(join(feedDir, "history", "packages", file)))
     .map((file) => join(current, file)) : [];
   cmdPublishHot({
-    keysDir, feedDir, outDir, notes, previousPackages, archive, verifyRoot: join(keysDir, "root.pub"),
+    keysDir, feedDir, outDir, notes, previousPackages, archive, verifyRoot,
+    checkPackage: (pkg) => checkRuntimeParts(parts, pkg),
   }, app);
   replaceFeed(outDir, current);
   console.log(`本机更新已就绪 ${url}`);
 }
 
 async function serve() {
+  const parts = await baseParts();
+  const manifest = join(current, "latest.json");
+  if (existsSync(manifest)) checkRuntimeParts(parts, JSON.parse(read(manifest)).package);
+  console.log(`兼容性检查针对 ${baseExe}，已安装的旧基座不会自动替换。`);
   const server = cmdServe({ host, port, feedDir });
   try {
     await once(server, "listening");
@@ -139,12 +200,10 @@ export function watchSources(dir, build, delay = 800) {
 async function main([command = "watch", ...notes]) {
   switch (command) {
     case "base":
-      prepareApp(true);
-      execFileSync(process.env.NSH_BIN || "nsh", ["package", "--target", "windows", "--out", join(home, "windows")],
-        { cwd: app, stdio: "inherit" });
+      await packageBase();
       break;
     case "hot":
-      publish(notes.join(" "), process.env.PIDECK_WATCH_BUILD !== "1");
+      await publish(notes.join(" "), process.env.PIDECK_WATCH_BUILD !== "1");
       break;
     case "serve":
       await serve();

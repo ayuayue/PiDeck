@@ -492,7 +492,8 @@ function cmdPackageBase(opts) {
   console.log(`           改动前端代码后运行：node scripts/updater.mjs publish-hot --notes "测试热更新" --serve`);
 }
 
-export function cmdPublishHot(opts, appDir = APP_DIR) {
+// 基座也从同一份源码生成临时清单，只提取依赖，不归档或推进更新源。
+export function buildHotManifest(opts, appDir) {
   const config = readConfig(appDir);
   const keys = requireKeys(opts.keysDir, true);
   const state = readFeedState(opts.feedDir);
@@ -528,7 +529,6 @@ export function cmdPublishHot(opts, appDir = APP_DIR) {
     { cwd: appDir },
   );
   if (opts.verifyRoot) run(NSH_BIN, ["verify", "--root", opts.verifyRoot, pkgOutPath], { cwd: appDir });
-  if (opts.archive !== false) copyFileSync(pkgOutPath, pkgHistoryPath);
 
   const prevCandidates = [
     ...opts.previousPackages,
@@ -563,9 +563,16 @@ export function cmdPublishHot(opts, appDir = APP_DIR) {
     manifestArgs.push("--previous-package", prev);
   }
   run(NSH_BIN, manifestArgs, { cwd: appDir });
+  const pkg = JSON.parse(readFileSync(join(outDir, "latest.json"), "utf8")).package;
+  return { pkg, outDir, pkgOutPath, pkgHistoryPath, state, version, build };
+}
 
+export function cmdPublishHot(opts, appDir = APP_DIR) {
+  const { pkg, outDir, pkgOutPath, pkgHistoryPath, state, version, build } = buildHotManifest(opts, appDir);
+  opts.checkPackage?.(pkg);
   state.lastBuild = Math.max(state.lastBuild, build);
   if (opts.archive !== false) {
+    copyFileSync(pkgOutPath, pkgHistoryPath);
     state.packages = [
       ...state.packages.filter((item) => item.build !== build),
       { version, build, file: pkgHistoryPath, createdAt: Date.now() },

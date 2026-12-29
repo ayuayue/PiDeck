@@ -138,7 +138,7 @@ pi 可执行文件定位：`PIDECK_PI_NODE` + `PIDECK_PI_CLI` 环境变量优先
 
 ## 本地热更新服务（Windows）
 
-在 `nsh-app` 目录执行，使用 Node 22+、NSH 0.11 和 Rust。已打好本机基座的开发机只需运行第一条命令。
+在 `nsh-app` 目录执行，使用 Node 22+、NSH 0.11 和 Rust。首次使用或从没有 `base-runtime.json` 的旧基座升级时，先执行 `base`。之后日常开发只需运行第一条命令。
 
 ```powershell
 node scripts/local-updater.mjs         # 启动本机更新源，立即发一版，之后监听保存。Ctrl+C 停止
@@ -147,7 +147,9 @@ node scripts/local-updater.mjs serve   # 只提供已生成的更新包
 node scripts/local-updater.mjs base    # 新开发机首次使用，或原生扩展、外壳变化时重打基座
 ```
 
-首次使用先执行 `base`，打开 `.nsh-update-feed/windows/PiDeck NSH/` 下的本机版应用。密钥保存在 `.nsh-updater-keys/local/`，打包副本、更新源和历史包放在 `.nsh-update-feed/`。这两个目录已忽略，保留它们以便后续复用签名和 build 号。正式版 `nsh.json` 保持不变。
+`base` 用同一份源码生成临时签名清单，把所需的可选运行时模块（`package.parts`）和基座 EXE 的 SHA-256 记录到 `.nsh-update-feed/windows/base-runtime.json`，不占用热更 build 号。**退出旧应用后，启动 `.nsh-update-feed/windows/PiDeck NSH/PiDeck NSH.exe`**。检查针对这个文件，重打不会替换已安装的程序。密钥保存在 `.nsh-updater-keys/local/`，打包副本、更新源和历史包放在 `.nsh-update-feed/`。这两个目录已忽略，保留它们以便后续复用签名和 build 号。正式版 `nsh.json` 保持不变。
+
+`hot` 和自动监听会在归档、递增 build 和切换更新源前检查模块，`serve` 启动前也检查已有清单。例如基座只有 `editor`，新包还需要 `crypto`，脚本会列出缺项并停止本次发布，避免客户端静默跳过更新。遇到缺项时停止监听，运行 `base`，再运行 `hot` 和 `serve`。检查不覆盖原生扩展实现变化，修改 Rust 代码后仍需重打基座。
 
 服务仅监听 `http://127.0.0.1:4173/latest.json`。保存 `App.tsx`、`ui/` 或 `assets/` 后，连续改动合并发布，自动递增 build、验签并生成增量补丁。自动构建只轮换当前版和上一版。构建失败时继续提供上一版，修正后保存即可重试。一个工作区同时只启动一个监听进程，单次发包前先停止监听。
 
