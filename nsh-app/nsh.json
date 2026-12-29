@@ -115,6 +115,7 @@
     }
   },
   "capabilities": {
+    "application": true,
     "windows": true,
     "picker": true,
     "clipboard": true,

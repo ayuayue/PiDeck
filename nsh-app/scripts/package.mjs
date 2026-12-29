@@ -37,6 +37,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requireRestartCapability } from "./updater.mjs";
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CONFIG = JSON.parse(readFileSync(join(APP_DIR, "nsh.json"), "utf8"));
@@ -188,6 +189,7 @@ function checkNsh() {
 }
 
 function runNshPackage(target, out, extraArgs = []) {
+	requireRestartCapability(CONFIG.capabilities);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	const args = [

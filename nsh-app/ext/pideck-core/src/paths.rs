@@ -65,6 +65,11 @@ fn state_dir_with(get: impl Fn(&str) -> Option<String>) -> PathBuf {
     #[cfg(not(any(unix, target_os = "windows")))]
     let base = home_dir().join(".local").join("share");
 
+    // 只在本地基座编译时标记，直接启动或热更重启都无需给用户环境写变量。
+    #[cfg(target_os = "windows")]
+    if option_env!("PIDECK_NSH_LOCAL_BASE") == Some("1") {
+        return base.join("PiDeck-NSH-Dev");
+    }
     base.join("PiDeck")
 }
 
@@ -157,15 +162,20 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn state_dir_uses_local_not_electron_roaming() {
+        let folder = if option_env!("PIDECK_NSH_LOCAL_BASE") == Some("1") {
+            "PiDeck-NSH-Dev"
+        } else {
+            "PiDeck"
+        };
         let path = state_dir_with(|key| match key {
             "LOCALAPPDATA" => Some(r"C:\AppData\Local".into()),
             "APPDATA" => Some(r"C:\AppData\Roaming".into()),
             _ => None,
         });
-        assert_eq!(path, PathBuf::from(r"C:\AppData\Local\PiDeck"));
+        assert_eq!(path, PathBuf::from(r"C:\AppData\Local").join(folder));
         assert_eq!(
             state_dir_with(|_| None),
-            home_dir().join("AppData").join("Local").join("PiDeck")
+            home_dir().join("AppData").join("Local").join(folder)
         );
     }
 

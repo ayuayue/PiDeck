@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildHotManifest, cmdPublishHot, cmdServe, initSigningKeys } from "./updater.mjs";
+import { buildHotManifest, cmdPublishHot, cmdServe, initSigningKeys, readFeedState, requireRestartCapability } from "./updater.mjs";
 
 const script = fileURLToPath(import.meta.url);
 const src = resolve(import.meta.dirname, "..");
@@ -31,6 +31,7 @@ const inputs = ["ui", "assets"];
 
 function prepareApp(base) {
   const config = JSON.parse(read(join(src, "nsh.json")));
+  requireRestartCapability(config.capabilities);
   const metadata = join(windows, "PiDeck NSH", "nsh", "assets", "nsh-updater.json");
   const shell = existsSync(metadata) ? JSON.parse(read(metadata)) : null;
   if (!base && !shell) {
@@ -47,7 +48,8 @@ function prepareApp(base) {
   }
   config.id = id;
   config.name = "PiDeck NSH";
-  config.build = Math.max(config.build || 1, shell?.build || 0);
+  // NSH 优先加载比基座新的缓存包，重打后不能再被旧权限、旧代码的热更包覆盖。
+  config.build = Math.max(config.build || 1, shell?.build || 0, base ? readFeedState(feedDir).lastBuild : 0);
   config.updater = {
     url, channels: { stable: url, beta: url }, source: "runtime", allowHttp: true, publicKey,
     packages: { roots: [root], source: "runtime", allowHttp: true },
@@ -82,20 +84,58 @@ export function checkRuntimeParts(available, pkg) {
 }
 
 // 同一 build 可多次重打，不能只凭 build 号复用基座记录。
-async function exeHash() {
+async function exeHash(exe) {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(baseExe)) hash.update(chunk);
+  for await (const chunk of createReadStream(exe)) hash.update(chunk);
   return hash.digest("hex");
+}
+
+function checkPackagedRestart(dir) {
+  const path = join(dir, "PiDeck NSH", "nsh", "capabilities.json");
+  requireRestartCapability(existsSync(path) ? JSON.parse(read(path)) : null, rebuild);
 }
 
 async function baseParts() {
   if (!existsSync(profile) || !existsSync(baseExe)) throw new Error(`缺少本机基座或运行时记录。${rebuild}`);
   const { sha256, parts } = JSON.parse(read(profile));
-  if (!Array.isArray(parts) || sha256 !== await exeHash()) throw new Error(`本机基座与运行时记录不匹配。${rebuild}`);
+  if (!Array.isArray(parts) || sha256 !== await exeHash(baseExe)) throw new Error(`本机基座与运行时记录不匹配。${rebuild}`);
+  checkPackagedRestart(windows);
   return parts;
 }
 
-async function packageBase() {
+export function createDevShortcut(exe, desktop = "") {
+  // 路径作为数据传入，避免空格、引号和 PowerShell 元字符参与命令解析。
+  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+    $ErrorActionPreference = 'Stop'
+    $dir = $env:PIDECK_SHORTCUT_DIR
+    if (!$dir) { $dir = [Environment]::GetFolderPath('DesktopDirectory') }
+    $path = Join-Path $dir 'PiDeck Dev.lnk'
+    $exe = $env:PIDECK_SHORTCUT_EXE
+    $shell = New-Object -ComObject WScript.Shell
+    if (Test-Path -LiteralPath $path) {
+      $existing = $shell.CreateShortcut($path)
+      if ($existing.TargetPath -eq $exe -and !$existing.Arguments) { return }
+      throw 'PiDeck Dev.lnk already exists with a different target or arguments.'
+    }
+    $tmp = Join-Path $dir ([guid]::NewGuid().ToString() + '.lnk')
+    try {
+      $link = $shell.CreateShortcut($tmp)
+      $link.TargetPath = $exe
+      $link.WorkingDirectory = [IO.Path]::GetDirectoryName($exe)
+      $link.Save()
+      [IO.File]::Move($tmp, $path)
+    } finally {
+      if (Test-Path -LiteralPath $tmp) { [IO.File]::Delete($tmp) }
+    }
+  `], {
+    env: { ...process.env, PIDECK_SHORTCUT_EXE: exe, PIDECK_SHORTCUT_DIR: desktop },
+    stdio: "pipe",
+    windowsHide: true,
+    timeout: 15_000,
+  });
+}
+
+export async function packageBase(outDir = windows) {
   const config = prepareApp(true);
   const temp = mkdtempSync(join(home, "base-check-"));
   try {
@@ -104,10 +144,12 @@ async function packageBase() {
       keysDir, feedDir: temp, build: config.build, previousPackages: [], verifyRoot,
     }, app);
     const parts = packageParts(pkg);
-    execFileSync(process.env.NSH_BIN || "nsh", ["package", "--target", "windows", "--out", windows],
-      { cwd: app, stdio: "inherit" });
-    writeFileSync(profile, `${JSON.stringify({ sha256: await exeHash(), parts })}\n`);
-    console.log(`基座运行时模块：${parts.join(", ") || "无可选模块"}。请启动 ${baseExe}（不会替换已安装版本）`);
+    execFileSync(process.env.NSH_BIN || "nsh", ["package", "--target", "windows", "--out", outDir],
+      { cwd: app, stdio: "inherit", env: { ...process.env, PIDECK_NSH_LOCAL_BASE: "1" } });
+    checkPackagedRestart(outDir);
+    const exe = join(outDir, "PiDeck NSH", "PiDeck NSH.exe");
+    writeFileSync(join(outDir, "base-runtime.json"), `${JSON.stringify({ sha256: await exeHash(exe), parts })}\n`);
+    console.log(`基座运行时模块：${parts.join(", ") || "无可选模块"}。请启动 ${exe}（不会替换已安装版本）`);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -201,6 +243,15 @@ async function main([command = "watch", ...notes]) {
   switch (command) {
     case "base":
       await packageBase();
+      if (process.platform === "win32") {
+        try {
+          createDevShortcut(baseExe);
+          console.log("桌面快捷方式 PiDeck Dev 已就绪。");
+        } catch (error) {
+          const reason = error.stderr?.toString().trim().split(/\r?\n/)[0] || error.message;
+          console.warn(`基座已生成，但未创建桌面快捷方式 PiDeck Dev：${reason}。可直接运行 ${baseExe}。`);
+        }
+      }
       break;
     case "hot":
       await publish(notes.join(" "), process.env.PIDECK_WATCH_BUILD !== "1");

@@ -8,7 +8,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { cmdPublishHot, packageFileName } from "./updater.mjs";
-import { checkRuntimeParts, replaceFeed, watchSources } from "./local-updater.mjs";
+import { checkRuntimeParts, createDevShortcut, replaceFeed, watchSources } from "./local-updater.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "pideck-local-"));
@@ -65,6 +65,11 @@ test("b13 新增 crypto 时阻止归档和 build 推进，重打基座后同一 
   assert.equal(readFileSync(archived, "utf8"), "package");
 });
 
+test("基座和热更必须明确授权应用重启，windows 不能替代 application", () => {
+  const config = JSON.parse(readFileSync(join(import.meta.dirname, "../nsh.json"), "utf8"));
+  assert.equal(config.capabilities.application, true);
+});
+
 test("serve 在启动服务前拒绝旧基座、过期记录和已有的不兼容清单", (t) => {
   const root = fixture(t);
   const scripts = join(root, "scripts");
@@ -87,7 +92,26 @@ test("serve 在启动服务前拒绝旧基座、过期记录和已有的不兼�
   writeFileSync(profile, JSON.stringify({ sha256: "stale", parts: ["crypto"] }));
   rejectServe(/不匹配/);
   writeFileSync(profile, JSON.stringify({ sha256: createHash("sha256").update("shell").digest("hex"), parts: ["editor"] }));
+  const resources = join(windows, "PiDeck NSH/nsh");
+  mkdirSync(resources, { recursive: true });
+  const caps = join(resources, "capabilities.json");
+  writeFileSync(caps, JSON.stringify({ windows: {} }));
+  rejectServe(/application.*local-updater\.mjs base/);
+  writeFileSync(caps, JSON.stringify({ application: true }));
   rejectServe(/build 13.*crypto/);
+});
+
+test("开发版快捷方式直达本地 EXE，重打可复用且不覆盖其他目标", { skip: process.platform !== "win32" }, (t) => {
+  const desktop = fixture(t);
+  const exe = join(desktop, "开发版 'PiDeck' & NSH.exe");
+  const path = join(desktop, "PiDeck Dev.lnk");
+  writeFileSync(exe, "fixture");
+  createDevShortcut(exe, desktop);
+  const original = readFileSync(path);
+  createDevShortcut(exe, desktop);
+  assert.deepEqual(readFileSync(path), original);
+  assert.throws(() => createDevShortcut(join(desktop, "other.exe"), desktop), /different target/);
+  assert.deepEqual(readFileSync(path), original);
 });
 
 test("更新源切换失败会恢复旧清单，成功后使用新清单", (t) => {

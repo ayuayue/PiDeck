@@ -6,6 +6,7 @@ test("native NSH updater supports custom local feed, delta hot-update package an
     height: 780,
     platform: "windows",
     colorScheme: "light",
+    clock: {},
   });
 
   await app.waitUntil(() => app.texts().includes("在线更新"), { timeout: 4000 });
@@ -35,6 +36,12 @@ test("native NSH updater supports custom local feed, delta hot-update package an
   // 无运行中会话时直接重启
   await app.press("label:立即重启并应用更新");
   await app.waitUntil(() => app.texts().some((t) => t.includes("pkgRestart=1")), { timeout: 4000 });
+  expect(app.texts().some((t) => t.includes("正在切换到代码热更新"))).toBe(true);
+  const clock = app.clock;
+  if (!clock) throw new Error("更新器测试需要手动时钟");
+  await clock.fastForward(10_100);
+  expect(app.texts().some((t) => t.includes("手动退出并重新打开"))).toBe(true);
+  expect(app.texts().some((t) => t.includes("正在切换到代码热更新"))).toBe(false);
 
   // 有运行中会话时先确认，取消不重启，确认后才重启
   await app.press("label:关闭设置");
@@ -51,6 +58,8 @@ test("native NSH updater supports custom local feed, delta hot-update package an
   await app.press("label:立即重启并应用更新");
   await app.press("label:确认停止会话并重启");
   await app.waitUntil(() => app.texts().some((t) => t.includes("pkgRestart=2")), { timeout: 4000 });
+  await clock.fastForward(10_100);
+  expect(app.texts().some((t) => t.includes("手动退出并重新打开"))).toBe(false);
 
   // 切换为外壳更新场景（先关弹窗再切场景，验证 checkForPackage 返回 null → 自动降级 checkForUpdate）
   await app.press("label:关闭设置");

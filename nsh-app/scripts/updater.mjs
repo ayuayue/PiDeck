@@ -78,6 +78,11 @@ function readConfig(appDir = APP_DIR) {
   return JSON.parse(readFileSync(join(appDir, "nsh.json"), "utf8"));
 }
 
+// NSH 的 windows 权限不包含重启，缺少 application 时重启请求会被静默拒绝。
+export function requireRestartCapability(capabilities, hint = "请在 nsh.json 中启用 capabilities.application") {
+  if (capabilities?.application !== true) throw new Error(`缺少应用重启权限 capabilities.application。${hint}`);
+}
+
 /** 包文件名会写进更新清单 URL；NSH 拒绝含空格的 URI。 */
 export function packageFileName(config, version, build) {
   const appName = String(config.name || "PiDeck").trim().replace(/\s+/g, "-");
@@ -254,7 +259,7 @@ function requireKeys(keysDir, needRelease = true) {
   return keys;
 }
 
-function readFeedState(feedDir) {
+export function readFeedState(feedDir) {
   const file = join(feedDir, "state.json");
   if (!existsSync(file)) {
     return { lastBuild: 0, packages: [], shells: [] };

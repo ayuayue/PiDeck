@@ -1382,7 +1382,19 @@ export function createWorkbench(
         if (!release) return;
         if (release.kind === "package") {
           updater.notice.set(`正在切换到代码热更新 v${release.version} (build ${release.build ?? ""}) 并重启…`);
-          await nativeUpdater.restartToPackage();
+          // NSH 正常重启会直接退出进程；权限被拒时 Promise 可能既不完成也不报错。
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              nativeUpdater.restartToPackage(),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("自动重启超时。更新已下载，请保存工作后手动退出并重新打开 PiDeck。")), 10_000);
+              }),
+            ]);
+          } finally {
+            if (timer !== undefined) clearTimeout(timer);
+            updater.notice.set("");
+          }
         } else {
           updater.notice.set(`正在安装主程序更新 v${release.version} 并重启…`);
           await nativeUpdater.installAndRestart();

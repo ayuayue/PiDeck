@@ -125,6 +125,8 @@ const mockDriver: NativeUpdaterDriver = {
   },
   async restartToPackage() {
     restartPackageCount.set(restartPackageCount() + 1);
+    // 首次模拟宿主拒绝重启：NSH 既不退出，也不 reject。
+    if (restartPackageCount() === 1) await new Promise<void>(() => {});
   },
   async checkForUpdate(options) {
     lastCheckedUrl.set(options?.url ?? "");
