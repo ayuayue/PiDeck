@@ -75,9 +75,18 @@ final class Connection: Identifiable {
 }
 
 /// Cookies are host-wide. Keep separate stores even for two computers on different ports of one IP.
-final class RecentComputers: ObservableObject {
+@MainActor final class RecentComputers: ObservableObject {
+    struct Check {
+        let result: RemoteProbe.Result
+        let date: Date
+    }
+
     @Published private(set) var origins: [String]
     @Published private(set) var lastLoad: [String: Bool] = [:]
+    @Published private(set) var checks: [String: Check] = [:]
+    @Published private(set) var checking: Set<String> = []
+    @Published private(set) var coolingDown = false
+    private var refreshTask: Task<Void, Never>?
     private let defaults: UserDefaults
     private var sessions: [String: WKWebsiteDataStore] = [:]
     private static let capacity = 10
@@ -94,14 +103,53 @@ final class RecentComputers: ObservableObject {
         defaults.set(clean, forKey: "origins")
     }
 
+    /// Only an explicit user action starts a batch. Recheck membership before every serial request.
+    @discardableResult
+    func refresh(includeLAN: Bool, probe: @escaping @MainActor (RemoteProbe) async -> RemoteProbe.Result = { await $0.run() })
+        -> Task<Void, Never>? {
+        guard refreshTask == nil, !coolingDown else { return nil }
+        let selected = origins.filter { RemoteProbe(origin: $0, includeLAN: includeLAN) != nil }
+        guard !selected.isEmpty else { return nil }
+        checking = Set(selected)
+        coolingDown = true
+        // Cancelling the network batch must not bypass the rate limit.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.coolingDown = false
+        }
+        let job = Task { [weak self] in
+            for origin in selected {
+                guard !Task.isCancelled, let self, self.origins.contains(origin),
+                      let target = RemoteProbe(origin: origin, includeLAN: includeLAN) else { break }
+                let result = await probe(target)
+                guard !Task.isCancelled, self.origins.contains(origin) else { return }
+                self.checks[origin] = Check(result: result, date: Date())
+                self.checking.remove(origin)
+            }
+            // A cancelled batch may finish after its replacement has started.
+            guard !Task.isCancelled else { return }
+            self?.checking.removeAll()
+            self?.refreshTask = nil
+        }
+        refreshTask = job
+        return job
+    }
+
+    func cancelRefresh() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        checking.removeAll()
+    }
+
     func remember(_ link: Connection) {
+        cancelRefresh()
         let others = origins.filter { $0 != link.origin }
         origins = [link.origin] + Array(others.prefix(Self.capacity - 1))
         for dropped in others.dropFirst(Self.capacity - 1) { discardStore(dropped) }
         defaults.set(origins, forKey: "origins")
     }
 
-    @MainActor func store(for link: Connection) -> WKWebsiteDataStore {
+    func store(for link: Connection) -> WKWebsiteDataStore {
         if let store = sessions[link.origin] { return store }
         let store: WKWebsiteDataStore
         if #available(iOS 17.0, *), !link.requiresConfirmation {
@@ -121,6 +169,7 @@ final class RecentComputers: ObservableObject {
     }
 
     private func discardStore(_ origin: String) {
+        checks[origin] = nil
         lastLoad[origin] = nil
         sessions[origin] = nil
         let key = "profile:" + origin
@@ -131,6 +180,7 @@ final class RecentComputers: ObservableObject {
     }
 
     func remove(_ origin: String) {
+        cancelRefresh()
         discardStore(origin)
         origins.removeAll { $0 == origin }
         defaults.set(origins, forKey: "origins")

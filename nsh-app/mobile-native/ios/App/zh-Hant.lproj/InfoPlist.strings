@@ -1,4 +1,4 @@
-"NSLocalNetworkUsageDescription" = "連線到你指定的區域網路電腦。";
+"NSLocalNetworkUsageDescription" = "連線到你指定的區域網路電腦，或在你確認重新整理後檢查已儲存的區域網路位址。";
 "NSCameraUsageDescription" = "掃描 PiDeck 電腦端的配對 QR 碼，或拍攝要附加的照片。";
 "NSPhotoLibraryUsageDescription" = "選擇要附加至訊息的圖片。";
 "NSFaceIDUsageDescription" = "返回 PiDeck 時驗證裝置身分。";

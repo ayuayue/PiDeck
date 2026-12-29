@@ -16,7 +16,29 @@ function toggleTheme() {
 const appearance = () => action("theme", "切换主题", toggleTheme);
 const brand = () => el("strong", "brand", Object.assign(el("img"), { src: "/icon.svg", alt: "" }), "PiDeck");
 
-// No tokens, project data or device names in storage. Navigation never carries an auth fragment.
+// Bookmarks contain only opaque, pairing-specific references. Never persist titles, paths or tokens.
+const libraryKey = "pideck.sessions";
+function clearLibrary() {
+	try { localStorage.removeItem(libraryKey); } catch { /* Private browsing. */ }
+}
+function library(scope) {
+	const data = { scope, stars: [], recent: [] };
+	try {
+		const saved = JSON.parse(localStorage.getItem(libraryKey));
+		if (saved && saved.scope !== scope) clearLibrary();
+		else if (saved) for (const key of ["stars", "recent"]) {
+			if (Array.isArray(saved[key])) data[key] = saved[key].filter(id => typeof id === "string" && /^[\w-]{43}$/.test(id)).slice(0, 100);
+		}
+	} catch { /* Use the in-memory list. */ }
+	function update(key, ref, add = true) {
+		if (!ref) return;
+		data[key] = data[key].filter(id => id !== ref);
+		if (add) data[key].unshift(ref);
+		data[key] = data[key].slice(0, key === "stars" ? 100 : 30);
+		try { localStorage.setItem(libraryKey, JSON.stringify(data)); } catch { /* Private browsing. */ }
+	}
+	return { data, update };
+}
 function origin(value) {
 	try {
 		const url = new URL(value);
@@ -141,6 +163,7 @@ function reset() {
 }
 function pairing(scanned = "") {
 	reset();
+	if (!scanned) clearLibrary();
 	let timer;
 	dispose = () => clearTimeout(timer);
 	const code = input("配对码");
@@ -213,6 +236,8 @@ function chooseProject(projects, select) {
 
 function workbench(host) {
 	const tasks = new Set();
+	const saved = library(host.scope);
+	let scope = "";
 	let lastAlert, taskSheet, queued = false;
 	let project, current, query = "", seq = 0, debounce;
 	const notices = host.readOnly ? null : alerts();
@@ -231,7 +256,12 @@ function workbench(host) {
 		debounce = setTimeout(() => sessions(), 250);
 	});
 	const start = button("新建会话", create, "primary wide", icon("add"), "新建会话");
-	const heading = el("div", "row section", count, action("refresh", "刷新会话", () => sessions()));
+	const tabs = [["", "全部"], ["stars", "收藏"], ["recent", "最近"]].map(([value, name]) => {
+		const tab = button(name + "会话", () => { scope = value; sessions(); }, "scope", name);
+		tab.value = value;
+		return tab;
+	});
+	const heading = el("div", "row section", ...tabs, count, action("refresh", "刷新会话", () => sessions()));
 	const status = el("span"), dot = el("i", "dot");
 	status.role = "status";
 	const otherTask = button("查看其他任务", () => taskCenter(), "task-alert wide");
@@ -246,6 +276,9 @@ function workbench(host) {
 	let stage = el("section", "stage");
 	app.append(rail, stage);
 	app.className = "workspace";
+	// A browser history snapshot may belong to an expired or replaced pairing.
+	const restore = el("div", "restore");
+	let snapshot = 0;
 	let checking = false, heartbeat, healthSeq = 0, reachable = true, listFailed = false;
 	function report(ok) {
 		if (!rail.isConnected) return;
@@ -262,16 +295,28 @@ function workbench(host) {
 	function disconnected() { report(false); for (const task of tasks) task.chat.disconnect(); }
 	async function check() {
 		if (document.hidden || !rail.isConnected) return;
-		if (checking) { heartbeat = setTimeout(check, 4000); return; }
-		const key = healthSeq;
+		if (checking) return;
+		clearTimeout(heartbeat);
+		const key = healthSeq, version = snapshot;
 		checking = true;
 		try {
-			await api("ping");
-			if (key !== healthSeq || !rail.isConnected) return;
-			if (!reachable) for (const task of tasks) task.chat.resume();
+			const result = await api("ping");
+			if (!rail.isConnected || version !== snapshot) return;
+			if (result.scope !== host.scope) { connect(); return; }
+			if (restore.isConnected) {
+				reveal();
+				resumeTasks();
+			} else if (key !== healthSeq) return;
+			else if (!reachable) resumeTasks();
 			report(true);
-		} catch { if (key === healthSeq) disconnected(); }
-		finally { checking = false; }
+		} catch (error) {
+			if (!rail.isConnected || version !== snapshot) return;
+			if (restore.isConnected) restore.replaceChildren(failure(error, check));
+			if (key === healthSeq || restore.isConnected) disconnected();
+		} finally {
+			checking = false;
+			if (rail.isConnected && version !== snapshot) check();
+		}
 	}
 	function tracked() {
 		return [...tasks].filter(t => t.notice || t.chat.activity || t.chat.draft)
@@ -363,6 +408,7 @@ function workbench(host) {
 	function showTask(task) {
 		if (!tasks.has(task)) return;
 		close();
+		saved.update("recent", task.session.ref);
 		if (task !== current) {
 			if (task.project.id !== project.id) select(task.project);
 			else leave();
@@ -379,14 +425,35 @@ function workbench(host) {
 		if (e.data !== "show-task") return;
 		if (lastAlert) showTask(lastAlert); else if (tracked().length) taskCenter();
 	}
-	function resume() {
-		if (document.hidden) return;
+	function resumeTasks() {
 		if (current && visible(current)) notify(current, "");
 		for (const task of tasks) task.chat.resume();
+	}
+	function resume() {
+		if (document.hidden) return;
+		if (!restore.isConnected) resumeTasks();
 		check();
+	}
+	function hideSnapshot(event) {
+		if (!event.persisted) return;
+		snapshot++;
+		close();
+		root.classList.add("verifying");
+		restore.textContent = "正在验证连接…";
+		document.body.append(restore);
+	}
+	function reveal() {
+		restore.remove();
+		root.classList.remove("verifying");
 	}
 	const listeners = new AbortController();
 	const options = { signal: listeners.signal };
+	window.addEventListener("pagehide", hideSnapshot, options);
+	window.addEventListener("pageshow", event => {
+		if (!event.persisted) return;
+		if (!restore.isConnected) hideSnapshot(event);
+		check();
+	}, options);
 	window.addEventListener("offline", disconnected, options);
 	window.addEventListener("unreachable", disconnected, options);
 	window.addEventListener("online", resume, options);
@@ -395,6 +462,7 @@ function workbench(host) {
 	report(true);
 	dispose = () => {
 		clearTimeout(heartbeat);
+		reveal();
 		listeners.abort();
 		notices?.dispose();
 		document.title = "PiDeck";
@@ -413,6 +481,7 @@ function workbench(host) {
 	function select(next) {
 		leave();
 		project = next;
+		scope = "";
 		query = "";
 		filter.querySelector("input").value = "";
 		projects.replaceChildren(clip(next?.name || "暂无项目"), icon("chevrons"));
@@ -437,15 +506,21 @@ function workbench(host) {
 	}
 	function open(session) {
 		const existing = session.id && [...tasks].find(t => t.project.id === project.id && t.chat.id === session.id);
+		if (!existing && tracked().length >= 8) { taskCenter(true); return; }
 		if (existing) { showTask(existing); return; }
-		if (tracked().length >= 8) { taskCenter(true); return; }
-		const task = { key: uid(), project, stage: el("section", "stage"), notice: "" };
+		const task = { key: uid(), project, session, stage: el("section", "stage"), notice: "" };
 		task.chat = chat(task.stage, project, session, host.readOnly || session.readOnly,
 			() => {
 				app.classList.remove("in-chat");
 				changed();
 				sessions();
-			}, () => { if (project === task.project) sessions(); }, report, message => notify(task, message), changed);
+			}, ref => {
+				if (!session.ref && ref) {
+					session.ref = ref;
+					saved.update("recent", ref);
+				}
+				if (project === task.project) sessions();
+			}, report, message => notify(task, message), changed);
 		tasks.add(task);
 		showTask(task);
 	}
@@ -455,13 +530,14 @@ function workbench(host) {
 	async function sessions(offset = 0) {
 		if (!project) return;
 		clearTimeout(debounce);
+		for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.value === scope));
 		const key = ++seq;
 		listFailed = false;
 		if (!offset) list.replaceChildren();
 		const loading = el("p", "empty", "加载会话…");
 		list.append(loading);
 		try {
-			const data = await api("sessions", { projectId: project.id, query, offset });
+			const data = await api("sessions", { projectId: project.id, query, offset, selected: scope ? saved.data[scope] : undefined });
 			if (key !== seq) return;
 			loading.remove();
 			count.textContent = `会话 · ${data.total}`;
@@ -469,14 +545,29 @@ function workbench(host) {
 				const updated = new Date(s.updatedAt);
 				const date = updated.toDateString() === new Date().toDateString() ? updated.toTimeString().slice(0, 5) : `${updated.getMonth() + 1}/${updated.getDate()}`;
 				const title = s.title || "未命名会话";
-				const row = button(title, () => open(s), "session wide", clip(title), el("time", "meta", date),
+				const row = button(title, () => open(s), "session grow", clip(title), el("time", "meta", date),
 					el("span", "meta", `${s.backend === "acp" ? "ACP" : s.backend}${s.readOnly ? " · 只读" : ""}`));
 				row.sessionId = s.id;
-				list.append(row);
+				const star = action("star", "收藏会话", () => {
+					const add = !saved.data.stars.includes(s.ref);
+					if (add && saved.data.stars.length >= 100) {
+						panel("收藏已满", el("p", "inset", "最多收藏 100 个会话，请先取消部分收藏。"));
+						return;
+					}
+					saved.update("stars", s.ref, add);
+					if (scope === "stars") sessions(); else drawStar();
+				});
+				function drawStar() {
+					const on = saved.data.stars.includes(s.ref);
+					star.setAttribute("aria-pressed", String(on));
+					star.setAttribute("aria-label", star.title = (on ? "取消收藏 · " : "收藏 · ") + display(title));
+				}
+				drawStar();
+				list.append(el("div", "session-line", row, star));
 			}
 			markSelected();
 			const next = offset + data.sessions.length;
-			if (!next) list.append(el("p", "empty", query ? "没有匹配会话" : "暂无会话"));
+			if (!next) list.append(el("p", "empty", query ? "没有匹配会话" : scope === "stars" ? "点会话右侧的星标即可收藏" : scope === "recent" ? "还没有最近打开的会话" : "暂无会话"));
 			if (next > offset && next < data.total) list.append(button("更多会话", e => { e.currentTarget.remove(); sessions(next); }, "wide muted"));
 		} catch (e) {
 			if (key !== seq) return;
@@ -520,7 +611,7 @@ function boot() {
 }
 window.addEventListener("unauthorized", () => pairing());
 window.addEventListener("hashchange", boot);
-window.addEventListener("pageshow", e => { if (e.persisted) boot(); });
+window.addEventListener("pageshow", e => { if (e.persisted && !app.classList.contains("workspace")) boot(); });
 // visualViewport also shrinks on iOS, which ignores interactive-widget=resizes-content.
 function viewport() {
 	const v = window.visualViewport;

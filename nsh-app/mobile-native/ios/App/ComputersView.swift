@@ -7,6 +7,7 @@ struct ComputersView: View {
     @State private var address = ""
     @State private var warning: LocalizedStringKey?
     @State private var scanning = false
+    @State private var confirmLANCheck = false
     @State private var pending: Connection?
     @State private var current: Connection?
     @FocusState private var editing: Bool
@@ -14,7 +15,7 @@ struct ComputersView: View {
     var body: some View {
         NavigationStack {
             if let current {
-                DesktopView(link: current, store: recent.store(for: current))
+                DesktopView(link: current, store: recent.store(for: current)) { connect(current.origin) }
                     .id(current.id)
                     .navigationTitle(current.origin)
                     .navigationBarTitleDisplayMode(.inline)
@@ -82,25 +83,15 @@ struct ComputersView: View {
                 Text("address.help")
             }
             if !recent.origins.isEmpty {
-                Section("recent") {
+                Section {
+                    refreshButton
                     ForEach(recent.origins, id: \.self) { origin in
-                        Button { connect(origin) } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: origin).font(.subheadline.monospaced()).multilineTextAlignment(.leading)
-                                    if let loaded = recent.lastLoad[origin] {
-                                        Text(loaded ? LocalizedStringKey("last.opened") : LocalizedStringKey("last.failed"))
-                                            .font(.caption).foregroundColor(loaded ? .secondary : .red)
-                                    }
-                                }
-                            } icon: {
-                                Image(systemName: origin.hasPrefix("https:") ? "lock" : "lock.open")
-                            }.frame(minHeight: 44)
-                        }
-                        .swipeActions(allowsFullSwipe: false) {
-                            Button("remove", role: .destructive) { recent.remove(origin) }
-                        }
+                        computer(origin)
                     }
+                } header: {
+                    Text("recent")
+                } footer: {
+                    Text("check.help")
                 }
             }
             Section {
@@ -116,11 +107,87 @@ struct ComputersView: View {
         }
         .navigationTitle(Text(verbatim: "PiDeck"))
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { recent.cancelRefresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) { _ in
+            confirmLANCheck = false
+            recent.cancelRefresh()
+        }
+    }
+
+    @ViewBuilder private var refreshButton: some View {
+        if recent.checking.isEmpty {
+            Button {
+                editing = false
+                if recent.origins.contains(where: { $0.hasPrefix("http:") }) {
+                    confirmLANCheck = true
+                } else {
+                    recent.refresh(includeLAN: false)
+                }
+            } label: {
+                Label(recent.coolingDown ? LocalizedStringKey("check.wait") : LocalizedStringKey("check.refresh"),
+                      systemImage: "arrow.clockwise").frame(minHeight: 44)
+            }
+            .disabled(recent.coolingDown)
+            .alert("check.lan.title", isPresented: $confirmLANCheck) {
+                if recent.origins.contains(where: { $0.hasPrefix("https:") }) {
+                    Button("check.secure") { recent.refresh(includeLAN: false) }
+                }
+                Button("check.all", role: .destructive) { recent.refresh(includeLAN: true) }
+                Button("cancel", role: .cancel) {}
+            } message: {
+                Text("check.lan.warning")
+            }
+        } else {
+            Button { recent.cancelRefresh() } label: {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("check.cancel")
+                }.frame(minHeight: 44)
+            }
+        }
+    }
+
+    private func computer(_ origin: String) -> some View {
+        Button { connect(origin) } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: origin).font(.subheadline.monospaced()).fixedSize(horizontal: false, vertical: true)
+                    checkStatus(origin).font(.caption).foregroundStyle(.secondary)
+                    if let loaded = recent.lastLoad[origin] {
+                        Text(loaded ? LocalizedStringKey("last.opened") : LocalizedStringKey("last.failed"))
+                            .font(.caption).foregroundColor(loaded ? .secondary : .red)
+                    }
+                    Text(recent.lastLoad[origin] == false ? LocalizedStringKey("retry") : LocalizedStringKey("reconnect"))
+                        .font(.subheadline.weight(.medium))
+                }.multilineTextAlignment(.leading)
+            } icon: {
+                Image(systemName: origin.hasPrefix("https:") ? "lock" : "lock.open")
+            }.frame(minHeight: 44)
+        }
+        .swipeActions(allowsFullSwipe: false) {
+            Button("remove", role: .destructive) { recent.remove(origin) }
+        }
+    }
+
+    @ViewBuilder private func checkStatus(_ origin: String) -> some View {
+        if recent.checking.contains(origin) {
+            Text("check.running")
+        } else if let check = recent.checks[origin] {
+            let time = check.date.formatted(date: .abbreviated, time: .standard)
+            switch check.result {
+            case .online: Text("check.online \(time)")
+            case .unverified: Text("check.unverified \(time)")
+            case .unreachable: Text("check.unreachable \(time)")
+            }
+        } else {
+            Text("check.none")
+        }
     }
 
     private func connect(_ raw: String) {
         editing = false
         guard let link = Connection(raw) else { warning = "address.invalid"; return }
+        recent.cancelRefresh()
         warning = nil
         address = ""
         if link.requiresConfirmation { pending = link } else { open(link) }

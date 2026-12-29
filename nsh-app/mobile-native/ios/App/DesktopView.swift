@@ -4,6 +4,7 @@ import WebKit
 struct DesktopView: View {
     let link: Connection
     let store: WKWebsiteDataStore
+    let retry: () -> Void
     @State private var failed = false
     @State private var loading = true
 
@@ -11,7 +12,7 @@ struct DesktopView: View {
         if failed {
             VStack(spacing: 16) {
                 Text("load.failed").multilineTextAlignment(.center)
-                Button("retry") { loading = true; failed = false }.frame(minHeight: 44)
+                Button("retry", action: retry).buttonStyle(.borderedProminent).frame(minHeight: 44)
             }.padding().onAppear { link.pageLoaded = false }
         } else {
             DesktopPage(link: link, store: store, loading: $loading, failed: $failed)

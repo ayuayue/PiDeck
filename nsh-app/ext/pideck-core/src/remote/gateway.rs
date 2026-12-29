@@ -8,7 +8,9 @@ use crate::{
     store::{self, ProjectEntry},
     workspace,
 };
+use base64::prelude::*;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{collections::VecDeque, path::Path};
 
 #[derive(Clone)]
@@ -146,7 +148,7 @@ fn project(host: &Host, id: &str) -> ApiResult<ProjectEntry> {
         .find(|p| p.id == id)
         .ok_or_else(ApiError::gone)
 }
-fn projects(host: &Host, read_only: bool) -> ApiResult<Value> {
+fn projects(host: &Host, read_only: bool, id: &str) -> ApiResult<Value> {
     let ws = workspace_for(host)?;
     let mut entries = visible(host, &ws)?;
     entries.sort_by_key(|p| (!p.pinned, p.sort_order));
@@ -159,7 +161,9 @@ fn projects(host: &Host, read_only: bool) -> ApiResult<Value> {
         .filter(|t| cfg.acp_enabled && t.enabled && t.protocol == "acp")
         .map(|t| json!({"id":t.id,"name":t.name}))
         .collect();
-    Ok(json!({"name":ws.device.name,"projects":projects,"readOnly":read_only,"acp":!tools.is_empty(),"acpTools":tools}))
+    Ok(
+        json!({"scope":reference(id,"",""),"name":ws.device.name,"projects":projects,"readOnly":read_only,"acp":!tools.is_empty(),"acpTools":tools}),
+    )
 }
 fn writable(s: &SessionView) -> bool {
     match s.backend.as_str() {
@@ -171,12 +175,46 @@ fn writable(s: &SessionView) -> bool {
 fn sessions(host: &Host, p: &ProjectEntry) -> ApiResult<Vec<SessionView>> {
     store::collect_sessions(&host.root, &host.state, Some(&p.id), Some(false)).map_err(unavailable)
 }
-fn list(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
+// Keep bookmarks local to a pairing without storing names, paths or session IDs on the phone.
+fn reference(device: &str, project: &str, session: &str) -> String {
+    let mut hash = Sha256::new();
+    for part in [device, project, session] {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
+}
+fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Value> {
     let offset = body["offset"].as_u64().unwrap_or(0) as usize;
     let q = body["query"].as_str().unwrap_or_default().trim().to_lowercase();
+    if q.len() > 2048 || q.split_whitespace().count() > 32 {
+        return Err(ApiError::bad());
+    }
     let mut list = sessions(host, p)?;
     if !q.is_empty() {
-        list.retain(|s| s.title.to_lowercase().contains(&q) || s.model.to_lowercase().contains(&q));
+        list.retain(|s| {
+            let fields = format!("{} {} {}", s.title, s.model, s.backend).to_lowercase();
+            q.split_whitespace().all(|term| fields.contains(term))
+        });
+    }
+    if let Some(selected) = body.get("selected") {
+        let keys = selected
+            .as_array()
+            .filter(|a| a.len() <= 100)
+            .ok_or_else(ApiError::bad)?;
+        let mut ranks = std::collections::HashMap::new();
+        for (rank, key) in keys.iter().enumerate() {
+            ranks.insert(key.as_str().ok_or_else(ApiError::bad)?, rank);
+        }
+        let mut matches: Vec<_> = list
+            .into_iter()
+            .filter_map(|s| {
+                let rank = *ranks.get(reference(id, &p.id, &s.id).as_str())?;
+                Some((rank, s))
+            })
+            .collect();
+        matches.sort_unstable_by_key(|entry| entry.0);
+        list = matches.into_iter().map(|(_, s)| s).collect();
     }
     let total = list.len();
     let page: Vec<_> = list
@@ -184,7 +222,7 @@ fn list(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
         .skip(offset)
         .take(50)
         .map(|s| {
-            json!({"id":s.id,"projectId":p.id,"title":s.title,
+            json!({"id":s.id,"ref":reference(id,&p.id,&s.id),"projectId":p.id,"title":s.title,
         "updatedAt":s.updated_at,"backend":s.backend,"readOnly":!writable(s)})
         })
         .collect();
@@ -342,6 +380,7 @@ fn open(host: &Host, p: &ProjectEntry, id: &str, body: &Value, token: &str) -> A
         }
     }
     let key = secret()?;
+    host.online()?;
     host.access()?.identify(token)?;
     let mut out = engine::open(&request, &host.state).map_err(engine_error)?;
     if request["sessionId"].is_string() && (out["reused"] == true || request["backend"] == "acp") {
@@ -385,8 +424,17 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
         "thinking" => json!({"level":field(b,"level")?}),
         _ => return Err(ApiError::bad()),
     };
+    host.online()?;
     host.access()?.identify(token)?;
-    let execute = || engine::action(&h.backend, h.engine, op, &request).map_err(engine_error);
+    let execute = || {
+        let mut reply = engine::action(&h.backend, h.engine, op, &request).map_err(engine_error)?;
+        if op == "poll"
+            && let Some(session) = reply["state"]["sessionId"].as_str().filter(|s| !s.is_empty())
+        {
+            reply["sessionRef"] = json!(reference(id, &h.project, session));
+        }
+        Ok(reply)
+    };
     if op != "send" {
         return execute();
     }
@@ -401,12 +449,12 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
 
 pub(super) fn dispatch(host: &Host, id: &str, read_only: bool, op: &str, b: &Value, token: &str) -> ApiResult<Value> {
     let mut result = match op {
-        "ping" => Ok(json!({"ok":true})),
-        "projects" => projects(host, read_only),
+        "ping" => Ok(json!({"ok":true,"scope":reference(id,"","")})),
+        "projects" => projects(host, read_only, id),
         "sessions" | "history" | "tree" | "read" | "git" | "diff" => {
             let p = project(host, field(b, "projectId")?)?;
             match op {
-                "sessions" => list(host, &p, b),
+                "sessions" => list(host, &p, b, id),
                 "history" => history_page(host, &p, b),
                 _ => inspect(&p, op, b),
             }

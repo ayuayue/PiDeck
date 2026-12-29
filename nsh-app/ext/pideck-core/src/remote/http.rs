@@ -55,7 +55,13 @@ fn asset(path: &str) -> ApiResult<Reply> {
         "/manifest.webmanifest" => ("application/manifest+json", bundle!("manifest.webmanifest")),
         _ => return Err(ApiError(404, "页面不存在".into())),
     };
-    Ok(response(200, mime, bytes))
+    let mut reply = response(200, mime, bytes);
+    if path == "/icon.svg" {
+        reply
+            .headers_mut()
+            .insert("x-pideck-remote", header::HeaderValue::from_static("1"));
+    }
+    Ok(reply)
 }
 
 fn cookie(host: &Host) -> &'static str {
@@ -85,6 +91,7 @@ fn set_cookie(mut reply: Reply, host: &Host, token: &str) -> Reply {
     reply
 }
 fn execute(host: &Host, op: &str, body: Value, token: &str) -> ApiResult<Reply> {
+    host.online()?;
     if !body.is_object() {
         return Err(ApiError::bad());
     }
@@ -107,6 +114,7 @@ fn execute(host: &Host, op: &str, body: Value, token: &str) -> ApiResult<Reply> 
     }
     let value = gateway::dispatch(host, &id, read_only, op, &body, token)?;
     // A revocation while a slow history scan or agent request ran must suppress its result.
+    host.online()?;
     host.access()?.identify(token)?;
     Ok(json_reply(200, value))
 }
@@ -117,6 +125,7 @@ async fn handle(host: Arc<Host>, req: Request<Incoming>, workers: Arc<Semaphore>
     if get(header::HOST) != host.origin.split_once("://").unwrap().1 || req.uri().authority().is_some() {
         return Err(forbidden());
     }
+    host.online()?;
     if req.method() == Method::GET {
         return asset(req.uri().path());
     }

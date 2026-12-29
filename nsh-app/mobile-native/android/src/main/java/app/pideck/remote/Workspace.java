@@ -1,9 +1,12 @@
 package app.pideck.remote;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
@@ -17,25 +20,33 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 /** A WebView belongs to exactly one computer. No native JS bridge or external intent forwarding. */
 final class Workspace {
-    static final int PICK = 2;
+    static final int PICK = 2, CAMERA = 3;
     private static final String[] TYPES = {"image/jpeg", "image/png", "image/webp"};
     final WebView view;
     final Endpoint endpoint;
+    private final MainActivity activity;
+    private final ArrayList<CameraPhoto.Output> photos = new ArrayList<>();
+    private CameraPhoto.Output photo;
+    private int requestCode;
     private ValueCallback<Uri[]> picker;
     private boolean closed;
 
     @SuppressLint("SetJavaScriptEnabled")
     Workspace(MainActivity activity, Endpoint target) {
+        this.activity = activity;
         endpoint = target;
         view = new WebView(activity);
         view.setSaveEnabled(false);
         view.setBackgroundColor(activity.getColor(R.color.paper));
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         WebSettings settings = view.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " PiDeckRemote/1");
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -56,6 +67,10 @@ final class Workspace {
             }
 
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                if (!closed) {
+                    clearImages();
+                    activity.taskTitle(Workspace.this, null);
+                }
                 if (!target.allowsPage(url)) {
                     v.stopLoading();
                     failed();
@@ -87,15 +102,29 @@ final class Workspace {
             }
         });
         view.setWebChromeClient(new WebChromeClient() {
+            @Override public void onReceivedTitle(WebView v, String title) {
+                if (!closed && v == view && target.allowsPage(v.getUrl())) activity.taskTitle(Workspace.this, title);
+            }
+
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> result, FileChooserParams params) {
-                if (closed || picker != null || !target.allowsPage(v.getUrl()) || !activity.unlocked()) return false;
+                if (closed || v != view || picker != null || !target.allowsPage(v.getUrl()) || !activity.unlocked()) return false;
+                picker = result;
+                if (params.isCaptureEnabled()) {
+                    requestCode = CAMERA;
+                    if (params.getMode() != FileChooserParams.MODE_OPEN || !Arrays.asList(params.getAcceptTypes()).contains("image/*")) {
+                        finishPick(null);
+                    } else if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        activity.requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+                    } else cameraPermission(true);
+                    return true;
+                }
+                requestCode = PICK;
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES, TYPES)
                         .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-                picker = result;
                 try {
                     activity.startActivityForResult(intent, PICK);
-                } catch (android.content.ActivityNotFoundException e) {
+                } catch (ActivityNotFoundException | SecurityException e) {
                     finishPick(null);
                     Toast.makeText(activity, R.string.choose_failed, Toast.LENGTH_SHORT).show();
                 }
@@ -104,9 +133,51 @@ final class Workspace {
         });
     }
 
-    void picked(int result, Intent data) {
-        if (picker == null) return;
-        if (result != Activity.RESULT_OK || data == null) {
+    void cameraPermission(boolean granted) {
+        if (requestCode != CAMERA || photo != null) return;
+        if (!granted || !activity.unlocked() || !endpoint.allowsPage(view.getUrl())) {
+            captureFailed();
+            return;
+        }
+        try {
+            photo = new CameraPhoto.Output(activity);
+            activity.startActivityForResult(photo.intent(), CAMERA);
+        } catch (ActivityNotFoundException | SecurityException | IOException e) {
+            captureFailed();
+        }
+    }
+
+    // Revoke the camera's access immediately, even if device authentication is still pending.
+    void cameraReturned(int result) {
+        if (photo == null) return;
+        photo.seal(activity);
+        if (result != Activity.RESULT_OK) {
+            photo.discard(activity);
+            photo = null;
+        }
+    }
+
+    private void captureFailed() {
+        finishPick(null);
+        Toast.makeText(activity, R.string.capture_failed, Toast.LENGTH_SHORT).show();
+    }
+
+    void picked(int request, int result, Intent data) {
+        if (picker == null || request != requestCode) return;
+        if (!activity.unlocked() || !endpoint.allowsPage(view.getUrl()) || result != Activity.RESULT_OK) {
+            finishPick(null);
+            return;
+        }
+        if (request == CAMERA) {
+            // Ignore returned Intent data. The page may read this File again when sending a draft.
+            if (photo == null || !photo.valid()) { captureFailed(); return; }
+            Uri uri = photo.uri;
+            photos.add(photo);
+            photo = null;
+            finishPick(new Uri[]{uri});
+            return;
+        }
+        if (data == null) {
             finishPick(null);
             return;
         }
@@ -117,8 +188,8 @@ final class Workspace {
             Uri[] images = new Uri[count];
             for (int i = 0; i < count; ++i) {
                 Uri uri = clip == null ? data.getData() : clip.getItemAt(i).getUri();
-                if (uri == null || !"content".equals(uri.getScheme()) || !Arrays.asList(TYPES).contains(
-                        view.getContext().getContentResolver().getType(uri))) throw new IllegalArgumentException();
+                if (uri == null || !"content".equals(uri.getScheme()) || (activity.getPackageName() + ".photos").equals(uri.getAuthority())
+                        || !Arrays.asList(TYPES).contains(activity.getContentResolver().getType(uri))) throw new IllegalArgumentException();
                 images[i] = uri;
             }
             finishPick(images);
@@ -129,14 +200,23 @@ final class Workspace {
     }
 
     private void finishPick(Uri[] images) {
+        if (photo != null) photo.discard(activity);
+        photo = null;
+        requestCode = 0;
         ValueCallback<Uri[]> callback = picker;
         picker = null;
         if (callback != null) callback.onReceiveValue(images);
     }
 
+    private void clearImages() {
+        finishPick(null);
+        for (CameraPhoto.Output image : photos) image.discard(activity);
+        photos.clear();
+    }
+
     void close() {
         closed = true;
-        finishPick(null);
+        clearImages();
         view.destroy();
     }
 }

@@ -23,7 +23,7 @@ const items = [
 	] },
 ];
 const sessions = Array.from({ length: 53 }, (_, i) => ({
-	id: `s${i}`, projectId: project.id, title: ["列表页的加载逻辑", "复查界面布局和间距", "更新移动端登录状态", "兼容性检查", "非常长的会话名称".repeat(10)][i] || `记录 ${i}`,
+	ref: String(i).padStart(43, "0"), id: `s${i}`, projectId: project.id, title: ["列表页的加载逻辑", "复查界面布局和间距", "更新移动端登录状态", "兼容性检查", "非常长的会话名称".repeat(10)][i] || `记录 ${i}`,
 	updatedAt: 1765180000000 - 12000000 * i, backend: i % 2 ? "acp" : "pi", readOnly: i === 3,
 }));
 
@@ -43,13 +43,14 @@ async function fixture(t, options = {}) {
 	let current = { ...state };
 	let handle = 0;
 	const api = {
-		projects: () => authorized ? { name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly } : 401,
+		projects: () => authorized ? { scope: "one", name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly } : 401,
 		pair: () => ({ ticket: "fixture", number: "012345" }),
 		confirm: () => { authorized = true; return { ok: true }; },
-		ping: () => authorized ? { ok: true } : 401,
+		ping: () => authorized ? { ok: true, scope: "one" } : 401,
 		logout: () => { authorized = false; return { ok: true }; },
-		sessions: ({ offset = 0, query = "" }) => {
-			const list = sessions.filter(s => s.title.includes(query));
+		sessions: ({ offset = 0, query = "", selected }) => {
+			const source = selected ? selected.map(ref => sessions.find(s => s.ref === ref)).filter(Boolean) : sessions;
+			const list = source.filter(s => s.title.includes(query));
 			return { sessions: list.slice(offset, offset + 50), total: list.length };
 		},
 		history: ({ beforeIndex }) => ({ items: beforeIndex ? [{ kind: "user", id: "early", text: "早期记录" }] : items, start: beforeIndex ? 0 : 1, hasMore: !beforeIndex, total: 3, cwd: "/home/private/project" }),
@@ -134,6 +135,58 @@ test("扫码清除片段、核对、退出、手动配对，收藏只存 origin"
 	await click("请求配对");
 	await expect(page.getByText("012345")).toBeVisible();
 	assert.equal(calls("pair")[1].code, "00003333");
+});
+
+test("收藏和最近访问可跨页筛选，只保存配对内引用并在退出时清除", async t => {
+	const { page, click, button, calls, shot } = await fixture(t, { readOnly: true });
+	await click("更多会话");
+	await click("收藏 · 记录 52");
+	await click("记录 52");
+	await click("返回会话");
+	await click("复查界面布局和间距");
+	await click("返回会话");
+	await page.reload();
+	await click("最近会话");
+	await expect(page.locator(".session")).toHaveCount(2);
+	assert.deepEqual(calls("sessions").at(-1).selected, [sessions[1].ref, sessions[52].ref]);
+	await click("收藏会话");
+	await expect(page.locator(".session")).toHaveCount(1);
+	await expect(button("记录 52")).toBeVisible();
+	await shot("bookmarks", 320, 640);
+	const saved = await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]));
+	assert.deepEqual(saved, { scope: "one", stars: [sessions[52].ref], recent: [sessions[1].ref, sessions[52].ref] });
+	await click("取消收藏 · 记录 52");
+	await expect(page.getByText(/星标即可收藏/)).toBeVisible();
+	await click("管理电脑");
+	await click("退出登录");
+	await expect(button("请求配对")).toBeVisible();
+	assert.equal(await page.evaluate(() => localStorage.length), 0);
+});
+
+test("从历史缓存恢复先核验权限，保留同一配对的草稿，撤销后不显示旧内容", async t => {
+	const { page, click, button, calls, api } = await fixture(t);
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("缓存返回的草稿");
+	const cycle = () => page.evaluate(() => {
+		for (const name of ["pagehide", "pageshow"]) window.dispatchEvent(new PageTransitionEvent(name, { persisted: true }));
+	});
+	const ping = api.ping;
+	api.ping = () => 503;
+	await cycle();
+	await expect(page.locator(".restore")).toContainText("无法连接");
+	await expect(field).toBeHidden();
+	api.ping = ping;
+	await click("重试");
+	await expect(field).toBeVisible();
+	await expect(field).toHaveValue("缓存返回的草稿");
+	assert.equal(calls("open").length, 1);
+	assert.equal(calls("send").length, 0);
+	api.ping = () => 401;
+	await cycle();
+	await expect(button("请求配对")).toBeVisible();
+	await expect(page.locator(".stage")).toHaveCount(0);
 });
 
 test("项目和会话搜索分页、历史、只读设备、文件与 Git", async t => {
@@ -453,7 +506,8 @@ test("跨项目保留独立文字和图片，重新编辑不覆盖草稿，退�
 	await expect(button("选择模型")).toBeEnabled();
 	await expect(field).toHaveValue("");
 	assert.equal(calls("open").length, 3);
-	assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+	assert.deepEqual(await page.evaluate(() => [Object.keys(localStorage), sessionStorage.length]), [["pideck.sessions"], 0]);
+	assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]).recent), [sessions[0].ref]);
 });
 
 test("在另一会话写草稿时收到后台审批，选择任务后只操作原会话", async t => {
@@ -514,6 +568,25 @@ test("任务上限不会挤掉草稿，移除需确认并释放名额", async t 
 	await expect(button("选择模型")).toBeEnabled();
 	assert.equal(calls("open").length, 9);
 	assert.equal(calls("send").length, 0);
+});
+
+test("Android 仅原生客户端标记允许在 WebView 拍照", async t => {
+	const { page, click, button } = await fixture(t);
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	const ua = "Mozilla/5.0 (Linux; Android 15; wv)";
+	const setUA = value => page.evaluate(value => Object.defineProperty(navigator, "userAgent", { configurable: true, value }), value);
+	await setUA(ua);
+	await click("添加图片");
+	await expect(button("拍照")).toHaveCount(0);
+	await click("关闭");
+	await setUA(ua + " PiDeckRemote/1");
+	await click("添加图片");
+	const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: 3000 }), click("拍照")]);
+	assert.equal(picker.isMultiple(), false);
+	assert.equal(await picker.element().getAttribute("accept"), "image/*");
+	assert.equal(await picker.element().getAttribute("capture"), "environment");
+	await picker.setFiles([]);
 });
 
 test("拍照使用后置相机，重新选相册恢复多选并清除 capture", async t => {

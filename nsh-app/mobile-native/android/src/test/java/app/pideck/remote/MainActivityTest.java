@@ -111,7 +111,27 @@ public class MainActivityTest {
         }
     }
 
-    private static WebView findWebView(View v) {
+    @Test public void checkRequiresConsentAndCancelLeavesHistoryUntouched() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            activity.getSharedPreferences("remote", 0).edit().putString("recent", SAMPLE).commit();
+            controller.setup();
+            ViewGroup history = activity.findViewById(R.id.history);
+            TextView entry = history.findViewWithTag(SAMPLE);
+            TextView check = (TextView) history.getChildAt(history.getChildCount() - 1);
+            assertEquals(activity.getString(R.string.check_computers), check.getText().toString());
+            check.performClick();
+            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(dialog.isShowing());
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertTrue(check.isEnabled());
+            assertEquals(SAMPLE, entry.getText().toString());
+            assertNull(findWebView(activity.findViewById(android.R.id.content)));
+        }
+    }
+
+    static WebView findWebView(View v) {
         if (v instanceof WebView web) return web;
         if (v instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -127,6 +147,12 @@ public class MainActivityTest {
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "zh-rCN-w390dp-h844dp-night-mdpi")
     public void dark() throws IOException { render(390, 844, "dark"); }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void tablet() throws IOException {
+        render(760, 640, "tablet");
+        render(761, 640, "tablet-wide");
+    }
 
     private void render(int width, int height, String name) throws IOException {
         try (var controller = Robolectric.buildActivity(MainActivity.class)) {
@@ -153,18 +179,38 @@ public class MainActivityTest {
             history = activity.findViewById(R.id.history);
             assertTrue(((TextView)((ViewGroup) history.getChildAt(1)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_failed)));
             assertTrue(((TextView)((ViewGroup) history.getChildAt(2)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_opened)));
-            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-            root.layout(0, 0, width, height);
-            View connect = activity.findViewById(R.id.connect);
-            assertTrue(connect.getWidth() <= width && connect.getHeight() >= 48);
-            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            bitmap.eraseColor(activity.getColor(R.color.paper));
-            root.draw(new Canvas(bitmap));
-            File dir = new File("../../.nsh/android-preview");
-            assertTrue(dir.isDirectory() || dir.mkdirs());
-            try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
-                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
+            android.widget.ScrollView scroll = (android.widget.ScrollView) history.getParent().getParent();
+            // The home width cap updates padding during the first layout pass.
+            for (int pass = 0; pass < 2; pass++) {
+                scroll.requestLayout();
+                root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                root.layout(0, 0, width, height);
             }
+            View connect = activity.findViewById(R.id.connect);
+            assertTrue(connect.getWidth() <= Math.min(width, 521) && connect.getHeight() >= 48);
+            if (width < 760) screenshot(root, name);
+            scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+            android.widget.Switch reminders = activity.findViewById(R.id.reminders);
+            assertTrue(reminders.getHeight() >= 48);
+            assertTrue(reminders.getBottom() - scroll.getScrollY() <= height);
+            if (width == 390) {
+                shadowOf(activity.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+                reminders.performClick();
+                assertTrue(reminders.isChecked());
+                reminders.jumpDrawablesToCurrentState();
+            }
+            screenshot(root, name + "-settings");
+        }
+    }
+
+    private void screenshot(View root, String name) throws IOException {
+        Bitmap bitmap = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(root.getContext().getColor(R.color.paper));
+        root.draw(new Canvas(bitmap));
+        File dir = new File("../../.nsh/android-preview");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
         }
     }
 }

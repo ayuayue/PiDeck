@@ -150,7 +150,27 @@ fn http_enforces_read_only_and_revocation() {
     let projects = req("projects", &data, cookie).2;
     assert_eq!(projects["readOnly"], true);
     assert_eq!(projects["projects"], json!([{"id":"p","name":"Mobile lab"}]));
-    assert_eq!(req("sessions", &data, cookie).2["sessions"][0]["id"], "one");
+    assert_eq!(projects["scope"], req("ping", &data, cookie).2["scope"]);
+    let page = req("sessions", &data, cookie).2;
+    assert_eq!(page["sessions"][0]["id"], "one");
+    let key = page["sessions"][0]["ref"].as_str().unwrap();
+    assert_eq!(key.len(), 43);
+    let search = |selected: Value| {
+        req(
+            "sessions",
+            &json!({"projectId":"p", "query":"pI  SAMPLE", "selected":selected}),
+            cookie,
+        )
+    };
+    assert_eq!(search(json!([key])).2["total"], 1);
+    assert_eq!(search(json!(["one"])).2["total"], 0);
+    assert_eq!(search(json!([])).2["total"], 0);
+    assert_eq!(search(json!(vec![key; 101])).0, 400);
+    h.paused.store(true, std::sync::atomic::Ordering::Release);
+    for op in ["pair", "ping", "history"] {
+        assert_eq!(req(op, &data, cookie).0, 503);
+    }
+    h.paused.store(false, std::sync::atomic::Ordering::Release);
     assert_eq!(
         req("history", &data, cookie).2["items"][0]["text"],
         "Message from the fixture"

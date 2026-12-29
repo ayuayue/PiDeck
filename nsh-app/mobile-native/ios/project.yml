@@ -35,7 +35,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: Connect to the computer you select on your local network.
+        NSLocalNetworkUsageDescription: Connect to a local computer you select or check saved local addresses when you confirm a refresh.
         NSCameraUsageDescription: Scan the pairing QR code displayed by PiDeck or take a photo to attach.
         NSPhotoLibraryUsageDescription: Select images to attach to a message.
         NSFaceIDUsageDescription: Unlock PiDeck when you return to the app.

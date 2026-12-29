@@ -119,7 +119,7 @@ final class ConnectionTests: XCTestCase {
         }
     }
 
-    func testRecentsDeduplicateAndPersistOnlyValidatedOrigins() throws {
+    @MainActor func testRecentsDeduplicateAndPersistOnlyValidatedOrigins() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

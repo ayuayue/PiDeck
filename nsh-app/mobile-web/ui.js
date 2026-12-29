@@ -15,6 +15,7 @@ export function el(tag, cls = "", ...children) {
 }
 
 const paths = {
+	star: "M12 3l2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9z",
 	computer: "M3 4h18v13H3z M8 21h8 M12 17v4",
 	chevrons: "m8 9 4-4 4 4m-8 6 4 4 4-4",
 	back: "M20 12H4m7-7-7 7 7 7",
@@ -107,6 +108,7 @@ export async function api(op, body = {}) {
 		const data = await response.json().catch(() => null);
 		if (session.aborted) throw new Error("连接已关闭");
 		if (!response.ok) {
+			if (response.status === 503) throw new TypeError();
 			if (response.status === 401 && op !== "pair" && op !== "confirm") window.dispatchEvent(new Event("unauthorized"));
 			throw Object.assign(new Error(display(data?.error || `请求失败 (${response.status})`)), { status: response.status });
 		}

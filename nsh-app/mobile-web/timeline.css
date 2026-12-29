@@ -1,4 +1,15 @@
 .messages .user { flex-direction: column; align-items: flex-end; }
+.messages .bubble > span {
+	display: block; max-width: 100%; aspect-ratio: var(--image-ratio);
+	width: min(var(--image-width), calc(200px * var(--image-ratio)));
+}
+/* Only skip rows of predictable height. Pagination uses the thread's exact scrollHeight. */
+@supports (contain-intrinsic-block-size: auto 1px) {
+	.messages .assistant .message-actions, .messages .snippet .row {
+		content-visibility: auto;
+		contain-intrinsic-block-size: auto var(--hit);
+	}
+}
 .messages article:has(> .message-actions) + article { margin-top: 8px; }
 .messages .message-actions { flex-wrap: wrap; color: var(--muted); }
 .messages .user .message-actions { justify-content: flex-end; }

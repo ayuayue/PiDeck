@@ -122,6 +122,15 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .section { justify-content: space-between; margin: 8px 8px 0 var(--edge); font-weight: 500; }
 .section .square { color: var(--muted); }
 .section svg { width: 16px; }
+.scope { padding: 0 6px; font-size: var(--control); color: var(--muted); }
+.scope[aria-pressed=true] { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 6px; }
+.section .meta { margin-left: auto; }
+.session-line { display: flex; align-items: center; }
+.session-line .square { color: var(--muted); }
+.session-line .square svg { width: 17px; }
+.session-line [aria-pressed=true] svg { fill: currentColor; color: var(--ink); }
+html.verifying :is(#app,dialog) { visibility: hidden; }
+.restore { position: fixed; inset: 0; display: grid; place-content: center; padding: 24px; }
 .rows { padding: 4px 8px; }
 .rows > .row { padding: 0 8px; font-size: var(--body); }
 .session { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px; text-align: left; font-size: var(--body); line-height: 22px; }

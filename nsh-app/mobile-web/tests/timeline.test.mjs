@@ -13,7 +13,7 @@ async function fixture(t, editable = true) {
 	page.on("pageerror", error => errors.push(error.message));
 	await page.route("**/*", async route => {
 		const { origin, pathname } = new URL(route.request().url());
-		if (origin === "https://timeline.invalid" && pathname === "/") return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta charset="utf-8"><dialog></dialog><main class="column"></main>' });
+		if (origin === "https://timeline.invalid" && pathname === "/") return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta charset="utf-8"><dialog></dialog><div id="app" class="stage"><div class="scroll thread grow"><main class="column"></main></div></div>' });
 		if (origin !== "https://timeline.invalid" || !["/ui.js", "/timeline.js", "/ink.css", "/timeline.css"].includes(pathname)) {
 			errors.push(pathname);
 			return route.abort();
@@ -36,6 +36,131 @@ async function fixture(t, editable = true) {
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const long = "这是历史内容。\n".repeat(30) + "末尾";
+
+test("320px 长会话分页保持锚点，120 条折叠回复只渲染展开的一条", async t => {
+	const page = await fixture(t);
+	const text = i => `第 ${i} 条分页记录\n` + "- **保留顺序**，复查页面滚动与复制。\n".repeat(80) + "```js\nconst page = 1;\n```";
+	const items = Array.from({ length: 120 }, (_, i) => ({ kind: "assistant", text: text(i + 1) }));
+	const initial = await page.evaluate(async items => {
+		const thread = document.querySelector(".thread");
+		log.reset(items.slice(60));
+		const anchor = log.feed.firstChild;
+		const top = anchor.getBoundingClientRect().top;
+		const height = thread.scrollHeight;
+		log.prepend(items.slice(0, 60));
+		thread.scrollTop += thread.scrollHeight - height;
+		await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		return { drift: Math.abs(anchor.getBoundingClientRect().top - top), elements: log.feed.querySelectorAll("*").length,
+			order: [...log.feed.querySelectorAll(".message-preview")].map(node => node.textContent.split("\n")[0]) };
+	}, items);
+	assert.ok(initial.drift <= 1, `分页偏移 ${initial.drift}px`);
+	assert.deepEqual(initial.order, items.map(item => item.text.split("\n")[0]));
+	assert.ok(initial.elements <= 120 * 6, `折叠时生成了 ${initial.elements} 个元素`);
+	const rows = page.locator(".assistant");
+	for (const index of [119, 0, 60]) {
+		const row = rows.nth(index);
+		await row.scrollIntoViewIfNeeded();
+		await expect(row).toBeInViewport({ ratio: 1 });
+		await button(row, "复制消息").click();
+		await button(row, "展开全文").click();
+		await expect(page.locator(".markdown li")).toHaveCount(80);
+		await expect(row.locator("code")).toHaveText("const page = 1;");
+		await button(row, "复制消息").click();
+		await button(row, "收起").click();
+		await expect(page.locator(".markdown")).toHaveCount(0);
+	}
+	assert.deepEqual(await page.evaluate(() => copied), [120, 1, 61].flatMap(i => [text(i), text(i)]));
+	assert.ok(await page.locator(".thread").evaluate(node => node.scrollWidth <= node.clientWidth));
+});
+
+test("折叠后 40 批增量不改写相同预览，重新展开保留折行、复制反馈和工具顺序", async t => {
+	const page = await fixture(t);
+	const source = "```js\nconst n = 1;\n```\n" + "内容".repeat(400);
+	await page.evaluate(source => log.apply([{ kind: "assistant_start", id: "a" }, { kind: "text_delta", delta: source },
+		{ kind: "tool_start", toolCallId: "t" }, { kind: "text_delta", delta: "尾段" }]), source);
+	await button(page, "自动折行").click();
+	await button(page, "复制代码").click();
+	await page.locator("summary").click();
+	await button(page, "收起").click();
+	const changes = await page.evaluate(() => {
+		const observer = new MutationObserver(() => {});
+		observer.observe(log.feed, { childList: true, attributes: true, characterData: true, subtree: true });
+		for (let i = 0; i < 40; i++) log.apply([{ kind: "text_delta", delta: "续" }]);
+		const count = observer.takeRecords().length;
+		observer.disconnect();
+		return count;
+	});
+	assert.equal(changes, 0);
+	await button(page, "复制消息").click();
+	await button(page, "展开全文").click();
+	await expect(button(page, "自动折行")).toHaveAttribute("aria-pressed", "true");
+	await expect(button(page, "复制代码")).toHaveText("已复制");
+	await expect(page.locator(".markdown + .tool[open] + .markdown")).toHaveText("尾段" + "续".repeat(40));
+	assert.deepEqual(await page.evaluate(() => copied), ["const n = 1;", source + "\n\n尾段" + "续".repeat(40)]);
+});
+
+test("收起的长思考按需渲染，展开后继续接收增量并保留代码折行", async t => {
+	const page = await fixture(t);
+	await page.evaluate(() => {
+		log.apply([{ kind: "assistant_start", id: "a" }, { kind: "thinking_delta", delta: "```js\nconst n = 1;\n```\n" }]);
+		for (let i = 0; i < 20; i++) log.apply([{ kind: "thinking_delta", delta: "- **思考**\n".repeat(10) }]);
+	});
+	await expect(page.locator(".thought .markdown")).toHaveCount(0);
+	const summary = page.locator(".thought summary");
+	await summary.click();
+	await expect(page.locator(".thought li")).toHaveCount(200);
+	await button(page, "自动折行").click();
+	await summary.click();
+	await page.evaluate(() => log.apply([{ kind: "thinking_delta", delta: "继续思考" }]));
+	await summary.click();
+	await expect(page.getByText("继续思考")).toBeVisible();
+	await page.evaluate(() => log.apply([{ kind: "thinking_delta", delta: "，结束" }]));
+	await expect(page.getByText("继续思考，结束")).toBeVisible();
+	await expect(button(page, "自动折行")).toHaveAttribute("aria-pressed", "true");
+	await expect(button(page, "复制消息")).toHaveCount(0);
+});
+
+test("滚出视口的图片释放源，返回时恢复且滚动高度不变", async t => {
+	const page = await fixture(t);
+	await page.evaluate(async () => {
+		const canvas = document.createElement("canvas");
+		canvas.width = 480;
+		canvas.height = 270;
+		const landscape = { mimeType: "image/png", data: canvas.toDataURL().split(",")[1] };
+		canvas.height = 960;
+		const portrait = { mimeType: "image/png", data: canvas.toDataURL().split(",")[1] };
+		log.reset(Array.from({ length: 40 }, (_, i) => ({ kind: "user", text: `附图 ${i}`, images: [i % 2 ? portrait : landscape] })));
+		await Promise.all([...log.feed.querySelectorAll("img")].slice(0, 2).map(img => img.decode()));
+	});
+	const images = page.locator(".bubble img");
+	await expect(images).toHaveCount(40);
+	await expect.poll(() => images.first().evaluate(img => img.naturalWidth)).toBe(480);
+	await expect.poll(() => page.locator(".bubble img[src]").count()).toBeLessThan(16);
+	assert.deepEqual(await images.nth(1).evaluate(img => [img.offsetWidth, img.offsetHeight]), [100, 200]);
+	const geometry = () => page.evaluate(() => [document.querySelector(".thread").scrollHeight,
+		...[...log.feed.children].slice(0, 2).map(row => row.offsetHeight)]);
+	const initial = await geometry();
+	await page.locator(".user").last().scrollIntoViewIfNeeded();
+	await expect.poll(() => images.last().evaluate(img => img.naturalWidth)).toBe(480);
+	await expect(images.first()).not.toHaveAttribute("src");
+	assert.deepEqual(await geometry(), initial);
+	await page.locator(".user").first().scrollIntoViewIfNeeded();
+	await expect.poll(() => images.first().evaluate(img => img.naturalWidth)).toBe(480);
+	await expect(images.last()).not.toHaveAttribute("src");
+	await expect(images.first()).toBeInViewport();
+	assert.deepEqual(await geometry(), initial);
+});
+
+test("缺少可见性观察器时仍能查看有效图片，忽略未支持格式", async t => {
+	const page = await fixture(t);
+	await page.evaluate(() => {
+		window.IntersectionObserver = undefined;
+		const data = document.createElement("canvas").toDataURL().split(",")[1];
+		log.append({ kind: "user", images: [{ mimeType: "image/png", data }, { mimeType: "image/svg+xml", data }] });
+	});
+	await expect(page.locator("img")).toHaveCount(1);
+	await expect.poll(() => page.locator("img").evaluate(img => img.naturalWidth)).toBe(300);
+});
 
 test("图文消息仅复制和回填完整脱敏正文，纯图片没有文字操作", async t => {
 	const page = await fixture(t);

@@ -46,9 +46,8 @@ function codeBlock(language, text, previous) {
 	const copy = copyButton("复制代码", () => code.textContent);
 	return el("div", "snippet", el("div", "row tight", clip(title), wrap, copy), pre);
 }
-function markdown(source, previous) {
+function markdown(source, snippets) {
 	const body = el("div", "markdown");
-	const snippets = previous?.querySelectorAll(".snippet");
 	let snippet = 0;
 	const lines = display(source).split(/\r?\n/);
 	let group;
@@ -89,20 +88,39 @@ function markdown(source, previous) {
 	return body;
 }
 
+// A closed thought can receive hundreds of deltas before its first expansion.
+function renderThought(details, block) {
+	const content = details.lastChild;
+	if (details.open) {
+		content.replaceChildren(markdown(block.text, details.snippets || content.querySelectorAll(".snippet")));
+		details.snippets = undefined;
+	} else if (content.firstChild) {
+		details.snippets = detachSnippets(content);
+		content.replaceChildren();
+	}
+}
+
 function disclosure(block, previous) {
 	const think = block.type === "thinking";
+	if (think && previous) {
+		renderThought(previous, block);
+		return previous;
+	}
 	const title = think ? "思考过程" : block.name || "工具";
 	const status = think ? "" : block.isError ? "失败" : !block.done ? "执行中" : block.durationMs != null ? `${block.durationMs} ms` : "完成";
 	const summary = el("summary", "row", icon(think ? "think" : "tool"), el("strong", "", title),
 		clip(!think && block.summary !== title ? block.summary : ""), el("span", block.isError ? "danger" : "", status), icon("down"));
 	const content = el("div", "detail");
-	if (think) content.append(markdown(block.text, previous));
-	else {
+	const details = el("details", think ? "thought" : "tool", summary, content);
+	if (think) {
+		details.ontoggle = () => renderThought(details, details.block);
+	} else {
 		if (block.args != null) content.append(el("pre", "", JSON.stringify(block.args, null, 2)));
 		if (block.result) content.append(el("pre", "", block.result));
 		if (!content.childElementCount) content.append(el("p", "", block.summary || title));
+		if (previous?.open) details.open = true;
 	}
-	return el("details", think ? "thought" : "tool", summary, content);
+	return details;
 }
 
 // Live echoes encode attachments as separate lines. Keep literal mentions in the user's prose.
@@ -117,18 +135,20 @@ function userText(item) {
 	}).join("\n");
 }
 
+// Decide before parsing Markdown. A delta beyond the preview need not touch the DOM.
 function updateFold(item) {
-	const expanded = item.expanded;
+	const { fold, expanded, copyText } = item;
 	const label = expanded ? "收起" : "展开全文";
-	item.fold.title = item.fold.textContent = label;
-	item.fold.setAttribute("aria-label", label);
-	item.fold.setAttribute("aria-expanded", String(expanded));
-	if (expanded) item.preview.remove();
-	else {
-		item.preview.textContent = item.copyText.slice(0, 600);
-		item.prose[0].before(item.preview);
+	if (fold.title !== label || !fold.hasAttribute("aria-expanded")) {
+		fold.title = fold.textContent = label;
+		fold.setAttribute("aria-label", label);
+		fold.setAttribute("aria-expanded", String(expanded));
 	}
-	for (const part of item.prose) part.hidden = !expanded;
+	if (expanded) return;
+	const preview = item.preview ||= el("div", "message-preview");
+	const prefix = copyText.slice(0, 600);
+	if (preview.textContent !== prefix) preview.textContent = prefix;
+	return preview;
 }
 
 // Actions read the latest full text, never DOM labels, image captions or the clamped preview.
@@ -136,7 +156,6 @@ function actions(item, text, reuse) {
 	item.copyText = text;
 	if (!text.trim()) {
 		item.actions?.remove();
-		item.preview?.remove();
 		return;
 	}
 	if (!item.actions) {
@@ -147,67 +166,86 @@ function actions(item, text, reuse) {
 	if (text.length > 600 || text.split("\n", 13).length > 12) {
 		if (!item.fold) {
 			item.expanded = !!item.streaming;
-			item.fold = button("展开全文", () => { item.expanded = !item.expanded; updateFold(item); });
+			item.fold = button("展开全文", () => {
+				item.expanded = !item.expanded;
+				if (item.kind === "user") item.bubble.firstChild.replaceWith(updateFold(item) || el("div", "", item.copyText));
+				else renderAssistant(item);
+			});
 			item.actions.prepend(item.fold);
-			item.preview = el("div", "message-preview");
 		}
-		item.fold.hidden = false;
-		updateFold(item);
-	} else if (item.fold) {
-		item.fold.hidden = true;
-		item.preview.remove();
-		for (const part of item.prose) part.hidden = false;
+		if (item.fold.hidden) item.fold.hidden = false;
+		return updateFold(item);
 	}
+	if (item.fold && !item.fold.hidden) item.fold.hidden = true;
 }
 
-function render(item, reuse) {
-	const { node } = item;
-	if (item.kind === "user") {
-		const text = userText(item);
-		const body = el("div", "", text);
-		const bubble = el("div", "bubble", body);
-		node.append(bubble);
-		for (const image of item.images || []) {
-			if (!/^image\/(png|jpeg|webp)$/.test(image.mimeType)) continue;
-			bubble.append(Object.assign(el("img"), { alt: "附图", src: `data:${image.mimeType};base64,${image.data}` }));
-		}
-		if (item.imageCount && !item.images?.length) bubble.append(el("p", "meta", `${item.imageCount} 张图片`));
-		item.prose = [body];
-		actions(item, text, reuse);
-	} else if (item.kind === "notice") node.append(el("p", item.tone === "danger" ? "danger" : "meta", item.text));
-	else {
-		const blocks = item.blocks || [];
-		// A final snapshot can insert thinking or tool blocks ahead of an already interactive reply.
-		item.preview?.remove();
-		const previous = item.parts || new Map();
-		const counts = new Map();
-		item.parts = new Map();
-		item.prose = [];
-		blocks.forEach((block, index) => {
-			const { type } = block;
-			const ordinal = counts.get(type) || 0;
-			counts.set(type, ordinal + 1);
-			const key = type === "tool" && block.id ? `tool-id:${block.id}` : `${type}:${ordinal}`;
-			const old = previous.get(key);
-			previous.delete(key);
-			let next = old;
-			if (old?.block !== block) {
-				next = type === "text" ? markdown(block.text, old) : disclosure(block, old);
-				if (old?.open) next.open = true;
-				next.block = block;
-				old?.replaceWith(next);
+// Keep only the fence controls while folded, not the old Markdown tree or code payload.
+function detachSnippets(part) {
+	const snippets = part.querySelectorAll(".snippet");
+	if (!snippets.length) return;
+	for (const snippet of snippets) {
+		snippet.remove();
+		snippet.querySelector("code").textContent = "";
+	}
+	return snippets;
+}
+
+function renderAssistant(item) {
+	const { node, blocks = [] } = item;
+	const text = blocks.filter(b => b.type === "text").map(b => display(b.text)).filter(value => value.trim()).join("\n\n");
+	const preview = actions(item, text);
+	// Snapshots may insert tools or thinking ahead of already interactive prose.
+	const previous = item.parts || new Map();
+	const counts = new Map();
+	item.parts = new Map();
+	let index = 0;
+	for (const block of blocks) {
+		const { type } = block;
+		const ordinal = counts.get(type) || 0;
+		counts.set(type, ordinal + 1);
+		if (preview && type === "text") {
+			if (!ordinal) {
+				if (node.children[index] !== preview) node.insertBefore(preview, node.children[index] || null);
+				index++;
 			}
-			if (node.children[index] !== next) node.insertBefore(next, node.children[index] || null);
-			item.parts.set(key, next);
-			if (type === "text") item.prose.push(next);
-		});
-		for (const old of previous.values()) old.remove();
+			continue;
+		}
+		const key = type === "tool" && block.id ? `tool-id:${block.id}` : `${type}:${ordinal}`;
+		const old = previous.get(key);
+		previous.delete(key);
+		let next = old;
+		if (old?.block !== block) {
+			if (type === "text") {
+				next = old && old.block.text === block.text ? old : markdown(block.text, old?.querySelectorAll(".snippet") || item.snippets?.get(key));
+			} else {
+				next = disclosure(block, old);
+			}
+			next.block = block;
+			if (old !== next) old?.replaceWith(next);
+		}
+		if (node.children[index] !== next) node.insertBefore(next, node.children[index] || null);
+		index++;
+		item.parts.set(key, next);
+	}
+	for (const [key, old] of previous) {
+		if (preview && old.block.type === "text") {
+			const snippets = detachSnippets(old);
+			if (snippets) (item.snippets ||= new Map()).set(key, snippets);
+		}
+		old.remove();
+	}
+	if (!preview) {
+		item.preview?.remove();
+		item.snippets = undefined;
+	}
+	if (item.errorMessage !== item.error?.message) {
 		item.error?.remove();
+		item.error = undefined;
 		if (item.errorMessage) {
 			item.error = el("p", "danger", item.errorMessage);
-			node.insertBefore(item.error, node.children[blocks.length] || null);
+			item.error.message = item.errorMessage;
+			node.insertBefore(item.error, item.actions?.parentNode ? item.actions : null);
 		}
-		actions(item, item.prose.map(p => display(p.block.text)).filter(text => text.trim()).join("\n\n"));
 	}
 }
 
@@ -229,11 +267,47 @@ export function timeline(reuse) {
 	const feed = el("div", "messages");
 	let rows = [];
 	const dirty = new Set();
+	let observer;
+	function attachment(image) {
+		const img = Object.assign(el("img"), { alt: "附图", decoding: "async", loading: "lazy" });
+		const restore = () => { img.src = `data:${image.mimeType};base64,${image.data}`; };
+		restore();
+		if (typeof IntersectionObserver !== "function" || !("aspectRatio" in img.style)) return img;
+		observer ||= new IntersectionObserver(entries => {
+			for (const { target, isIntersecting } of entries) {
+				const img = target.firstChild;
+				img.hidden = !isIntersecting;
+				if (!isIntersecting) img.removeAttribute("src");
+				else if (!img.hasAttribute("src")) target.restore();
+			}
+		}, { root: feed.closest(".thread"), rootMargin: "480px 0px" });
+		// An img without src can become square. Keep the original capped box across resizes.
+		const box = el("span", "", img);
+		box.restore = restore;
+		img.onload = () => {
+			img.onload = null;
+			if (!feed.contains(box)) return;
+			box.style.setProperty("--image-width", `${img.naturalWidth}px`);
+			box.style.setProperty("--image-ratio", String(img.naturalWidth / img.naturalHeight));
+			observer.observe(box);
+		};
+		return box;
+	}
 	function row(item) {
 		const node = el("article", ["user", "assistant"].includes(item.kind) ? item.kind : "notice");
 		const message = { ...item, node };
 		if (item.kind === "assistant" && !item.blocks?.length && item.text) message.blocks = [{ type: "text", text: item.text }];
-		render(message, reuse);
+		if (item.kind === "user") {
+			const text = userText(item);
+			const bubble = message.bubble = el("div", "bubble");
+			node.append(bubble);
+			bubble.append(actions(message, text, reuse) || el("div", "", text));
+			for (const image of item.images || []) {
+				if (/^image\/(png|jpeg|webp)$/.test(image.mimeType)) bubble.append(attachment(image));
+			}
+			if (item.imageCount && !item.images?.length) bubble.append(el("p", "meta", `${item.imageCount} 张图片`));
+		} else if (item.kind === "notice") node.append(el("p", item.tone === "danger" ? "danger" : "meta", item.text));
+		else renderAssistant(message);
 		return message;
 	}
 	function append(item) {
@@ -248,6 +322,7 @@ export function timeline(reuse) {
 			const cut = items.findLastIndex(item => item.id && item.id === first.id || item.kind === "user" && first.kind === "user");
 			if (cut >= 0 && (items[cut].id === first.id || normalize(items[cut].text) === normalize(first.text) && (items[cut].imageCount || 0) === (first.imageCount || 0))) items = items.slice(0, cut);
 		}
+		observer?.disconnect();
 		rows = [...items, ...live].map(row);
 		feed.replaceChildren(...rows.map(item => item.node));
 	}
@@ -331,7 +406,7 @@ export function timeline(reuse) {
 			}
 		}
 		if (settled) finish();
-		for (const m of dirty) render(m);
+		for (const m of dirty) renderAssistant(m);
 		dirty.clear();
 	}
 	return { feed, reset, prepend, append, apply };

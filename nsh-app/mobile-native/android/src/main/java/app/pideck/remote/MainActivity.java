@@ -46,6 +46,8 @@ public final class MainActivity extends Activity {
     private boolean foreground;
     private Runnable afterUnlock;
     private Workspace workspace;
+    private TaskReminders reminders;
+    private boolean stopped;
     private AlertDialog dialog;
 
     @Override protected void onCreate(Bundle state) {
@@ -53,6 +55,8 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setDecorFitsSystemWindows(false);
         prefs = getSharedPreferences("remote", MODE_PRIVATE);
+        reminders = new TaskReminders(this, prefs);
+        CameraPhoto.cleanOnLaunch(this);
         for (String origin : prefs.getString("recent", "").split("\n")) {
             Endpoint endpoint = Endpoint.parse(origin);
             if (endpoint != null) recent.add(endpoint.origin);
@@ -112,6 +116,7 @@ public final class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             Button go = button(R.string.connect, v -> connect(Endpoint.parse(origin)));
+            go.setTag(origin);
             Boolean loaded = lastLoad.get(origin);
             if (loaded == null) go.setText(origin);
             else {
@@ -131,6 +136,7 @@ public final class MainActivity extends Activity {
             row.addView(remove);
             history.addView(row);
         }
+        if (!recent.isEmpty()) ComputerCheck.install(this, history, recent);
         Switch lock = home.findViewById(R.id.lock);
         lock.setChecked(prefs.getBoolean("lock", false));
         lock.setOnClickListener(v -> {
@@ -140,6 +146,7 @@ public final class MainActivity extends Activity {
             }
             prefs.edit().putBoolean("lock", lock.isChecked()).apply();
         });
+        reminders.bind(home.findViewById(R.id.reminders));
     }
 
     private void error(int message) {
@@ -166,7 +173,7 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().flush();
     }
 
-    private void confirm(int title, String message, int positive, Runnable action) {
+    void confirm(int title, String message, int positive, Runnable action) {
         if (!unlocked() || (dialog != null && dialog.isShowing())) return;
         dialog = new AlertDialog.Builder(this).setTitle(title).setMessage(message)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -224,10 +231,27 @@ public final class MainActivity extends Activity {
     void pageResult(Workspace source, boolean loaded) {
         if (workspace != source) return;
         lastLoad.put(source.endpoint.origin, loaded);
-        if (!loaded) { home(); error(R.string.offline); }
+        if (!loaded) { home(); error(R.string.open_failed); }
+    }
+
+    void taskTitle(Workspace source, String title) {
+        if (workspace == source && stopped && !isFinishing()) reminders.show(title);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        boolean granted = results.length == 1 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (request == TaskReminders.PERMISSION) reminders.permissionResult(granted);
+        if (request == Workspace.CAMERA && workspace != null) {
+            Workspace owner = workspace;
+            afterUnlock = () -> { if (workspace == owner) owner.cameraPermission(granted); };
+            deliver();
+        }
     }
 
     private void clear() {
+        reminders.clear();
+        afterUnlock = null;
         if (dialog != null) dialog.dismiss();
         content.removeAllViews();
         if (workspace != null) {
@@ -251,9 +275,10 @@ public final class MainActivity extends Activity {
                 if (result == RESULT_OK && data != null) connect(Endpoint.parse(data.getStringExtra("SCAN_RESULT")));
                 else if (data != null || checkSelfPermission(android.Manifest.permission.CAMERA) != 0) error(R.string.unavailable);
             };
-        } else if (request == Workspace.PICK && workspace != null) {
+        } else if (workspace != null && (request == Workspace.PICK || request == Workspace.CAMERA)) {
             Workspace owner = workspace;
-            afterUnlock = () -> { if (workspace == owner) owner.picked(result, data); };
+            if (request == Workspace.CAMERA) owner.cameraReturned(result);
+            afterUnlock = () -> { if (workspace == owner) owner.picked(request, result, data); };
         }
     }
 
@@ -293,9 +318,16 @@ public final class MainActivity extends Activity {
         pending.run();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        stopped = false;
+        reminders.clear();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
+        reminders.refresh();
         if (workspace != null) workspace.view.onResume();
         if (!unlocked()) authenticate();
         else deliver();
@@ -303,6 +335,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         foreground = false;
+        stopped = true;
         if (workspace != null) workspace.view.onPause();
         if (prefs.getBoolean("lock", false)) {
             if (dialog != null) dialog.dismiss();

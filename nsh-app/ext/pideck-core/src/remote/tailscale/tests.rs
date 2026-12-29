@@ -171,6 +171,31 @@ fn startup_timeout_releases_unverified_lease_with_guidance() {
 }
 
 #[test]
+fn only_the_original_lease_can_wait_for_network_recovery() {
+    let fake = Fake::default();
+    let mut serve = fake.start().unwrap();
+    let mut offline = online();
+    offline["Self"]["Online"] = json!(false);
+    fake.0.lock().unwrap().identity = Some(offline.clone());
+    assert!(!serve.check().unwrap());
+    fake.0.lock().unwrap().identity = None;
+    assert!(serve.check().unwrap());
+    fake.0.lock().unwrap().identity = Some(offline.clone());
+    for _ in 0..3 {
+        assert!(!serve.check().unwrap());
+    }
+    assert!(serve.check().is_err());
+    assert_eq!(fake.0.lock().unwrap().stops, 1);
+
+    let fake = Fake::default();
+    let mut serve = fake.start().unwrap();
+    offline["Self"]["ID"] = json!("other");
+    fake.0.lock().unwrap().identity = Some(offline);
+    assert!(serve.check().is_err());
+    assert_eq!(fake.0.lock().unwrap().stops, 1);
+}
+
+#[test]
 fn check_fails_closed_on_exit_rule_loss_replacement_funnel_or_node_switch() {
     for case in 0..5 {
         let fake = Fake::default();
