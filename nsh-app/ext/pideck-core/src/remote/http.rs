@@ -43,6 +43,7 @@ fn asset(path: &str) -> ApiResult<Reply> {
     let (mime, bytes) = match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", bundle!("index.html")),
         "/app.js" => (js, bundle!("app.js")),
+        "/notify.js" => (js, bundle!("notify.js")),
         "/ui.js" => (js, bundle!("ui.js")),
         "/chat.js" => (js, bundle!("chat.js")),
         "/timeline.js" => (js, bundle!("timeline.js")),

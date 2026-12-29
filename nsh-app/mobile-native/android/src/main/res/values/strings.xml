@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">PiDeck Remote</string>
+    <string name="connect">连接电脑</string>
+    <string name="how">打开电脑上的 PiDeck，在「设置 → 远程连接」启用服务，然后扫码或粘贴地址。</string>
+    <string name="scan">扫描配对二维码</string>
+    <string name="unavailable">扫码不可用，请粘贴电脑地址，连接后输入配对码。</string>
+    <string name="address">电脑地址</string>
+    <string name="address_hint">https://…ts.net:18443</string>
+    <string name="invalid">请使用 PiDeck 显示的 Tailscale 或局域网地址和端口。</string>
+    <string name="lan_title">仅在可信局域网连接</string>
+    <string name="lan_warning">%1$s
+
+此连接使用 HTTP，配对码、登录凭据和聊天内容均为明文。请核对地址，公共 Wi-Fi 请改用 Tailscale。</string>
+    <string name="recent">最近连接</string>
+    <string name="last_opened">上次已打开</string>
+    <string name="last_failed">上次未能打开</string>
+    <string name="remove">移除</string>
+    <string name="remove_label">移除 %1$s</string>
+    <string name="remove_warning">从最近连接中移除 %1$s 并清除此主机的登录信息。同一地址的其他端口也需要重新配对。撤销授权请在电脑上操作。</string>
+    <string name="switch_pc">切换电脑</string>
+    <string name="reload">刷新</string>
+    <string name="leave">离开当前工作台？</string>
+    <string name="discard">未发送的草稿将丢失，已提交的任务会继续运行。</string>
+    <string name="offline">无法打开工作台，请确认电脑端服务、网络和地址。使用 Tailscale 时请确认两端均已连接。</string>
+    <string name="choose_failed">无法选取图片，请选择 PNG、JPEG 或 WebP 文件。</string>
+    <string name="device_lock">返回应用时验证身份</string>
+    <string name="no_lock">请先设置系统锁屏密码或生物识别。</string>
+    <string name="unlock">解锁 PiDeck</string>
+    <string name="lock_failed">验证未完成，请重试。</string>
+</resources>

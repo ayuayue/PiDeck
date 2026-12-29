@@ -98,7 +98,7 @@ export async function api(op, body = {}) {
 	const session = epoch.signal;
 	const cancel = () => controller.abort();
 	session.addEventListener("abort", cancel);
-	const timer = setTimeout(cancel, op === "open" ? 90000 : 30000);
+	const timer = setTimeout(cancel, op === "open" ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
 	try {
 		const response = await fetch(`/api/${op}`, {
 			method: "POST", mode: "same-origin", referrerPolicy: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
@@ -113,7 +113,10 @@ export async function api(op, body = {}) {
 		if (data === null) throw new Error("电脑未返回有效数据");
 		return data;
 	} catch (error) {
-		if (error instanceof TypeError || controller.signal.aborted) throw new Error("无法连接电脑，请检查网络");
+		if (error instanceof TypeError || controller.signal.aborted) {
+			if (!session.aborted) window.dispatchEvent(new Event("unreachable"));
+			throw Object.assign(new Error("无法连接电脑，请检查网络"), { disconnected: true });
+		}
 		throw error;
 	} finally {
 		clearTimeout(timer);

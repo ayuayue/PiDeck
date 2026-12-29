@@ -1,0 +1,31 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:clipToPadding="false">
+    <LinearLayout android:orientation="vertical" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="24dp" android:layout_gravity="center_horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="48dp"
+            android:gravity="center_vertical" android:drawableStart="@drawable/icon" android:drawablePadding="12dp"
+            android:text="@string/app_name" android:textSize="18sp" android:textStyle="bold" android:textColor="@color/ink" />
+        <TextView style="@style/Heading" android:textSize="26sp" android:text="@string/connect" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:text="@string/how" android:textSize="15sp" android:lineSpacingExtra="4dp" android:textColor="@color/muted" />
+        <Button android:id="@+id/scan" style="@style/Action" android:layout_marginTop="24dp"
+            android:background="@drawable/primary" android:textColor="@color/paper" android:text="@string/scan" />
+        <TextView style="@style/Heading" android:text="@string/address" android:labelFor="@id/address" />
+        <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:minHeight="50dp" android:inputType="textUri|textNoSuggestions"
+            android:imeOptions="actionGo|flagNoPersonalizedLearning" android:importantForAutofill="no" android:saveEnabled="false"
+            android:singleLine="true" android:textSize="16sp" android:maxLength="320" android:hint="@string/address_hint"
+            android:textColor="@color/ink" android:textColorHint="@color/muted" />
+        <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/danger" android:accessibilityLiveRegion="polite" android:visibility="gone" />
+        <Button android:id="@+id/connect" style="@style/Action" android:layout_marginTop="12dp" android:text="@string/connect" />
+        <LinearLayout android:id="@+id/history" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView style="@style/Heading" android:text="@string/recent" />
+        </LinearLayout>
+        <Switch android:id="@+id/lock" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" android:minHeight="52dp" android:switchPadding="12dp"
+            android:text="@string/device_lock" android:textColor="@color/ink" android:textSize="15sp" />
+    </LinearLayout>
+</ScrollView>

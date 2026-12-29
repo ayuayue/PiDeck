@@ -44,7 +44,7 @@ function encodeImage(file) {
 	});
 }
 
-export function chat(stage, project, session, readOnly, back, refresh) {
+export function chat(stage, project, session, readOnly, back, refresh, report, notify) {
 	const projectId = project.id;
 	let id = session.id;
 	const { draftId, backend, acpToolId } = session;
@@ -87,7 +87,8 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 	let generation = 0, mutation = 0, timer, cursor, handle, start, models = [], state = {}, todos = [], answered;
 	const permissions = new Map();
 	let opening = false, offline = false, sending = false, stopping = false, busy = false, reading = false;
-	let picked = [], request, retry, chosenLevel;
+	let picked = [], request, retry, chosenLevel, lastPrompt;
+	let failures = 0, retryOpen = false, uncertainPrompt;
 	function bottom() { thread.scrollTop = thread.scrollHeight; }
 	// Keyboard/dock resize should keep the last reply in sight without pulling readers off older turns.
 	let following = true;
@@ -220,7 +221,8 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 	function snapshot(data) {
 		const events = data.events || [];
 		const following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
-		const ended = state.streaming && !data.state.streaming || events.some(ev => ev.kind === "settled");
+		const settled = events.findLast(ev => ev.kind === "settled");
+		const ended = !data.state.streaming && (state.streaming || !!settled);
 		if (data.models?.length) models = data.models;
 		cursor = data.cursor;
 		state = data.state;
@@ -255,12 +257,37 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 		}
 		log.apply(events, ended || exited);
 		update();
+		if (uncertainPrompt && uncertainPrompt.key !== prompt.key) {
+			uncertainPrompt.message.remove();
+			uncertainPrompt = null;
+		}
+		if (prompt.key && prompt.key !== lastPrompt) notify("等待确认");
+		else if (ended || exited) {
+			const failed = exited || state.error || events.some(ev => ev.kind === "stream_error" || ev.errorMessage);
+			notify(settled?.aborted ? "已停止生成" : failed ? "回复中断" : "回复已完成");
+		} else if (lastPrompt && !prompt.key) notify("");
+		lastPrompt = prompt.key;
 		if (following) bottom();
 	}
 	// Only one poll per attachment. A stale handle or missing event window needs a fresh snapshot, never a replayed send.
 	function schedule() {
 		clearTimeout(timer);
-		timer = setTimeout(poll, offline ? 2000 : state.streaming || sending ? 650 : 1800);
+		if (!handle && !retryOpen) return;
+		if (document.hidden && !state.streaming && !sending && !permissions.size && !retryOpen) return;
+		const delay = failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) : document.hidden ? 4000 : state.streaming || sending ? 650 : 1800;
+		timer = setTimeout(resume, delay);
+	}
+	function resume() {
+		if (opening || reading || busy) return;
+		clearTimeout(timer);
+		if (retryOpen) attach();
+		else if (handle) poll();
+		else { offline = false; update(); }
+	}
+	function connected() {
+		failures = 0;
+		offline = false;
+		report(true);
 	}
 	async function poll() {
 		if (!handle || reading) return;
@@ -274,11 +301,12 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 			// Discard it without advancing the cursor; the next batch still contains its events.
 			if (generation !== key || before !== mutation) return;
 			if (data.skipped) { attach(); return; }
-			offline = false;
+			connected();
 			snapshot(data);
 		} catch (e) {
 			if (generation !== key || before !== mutation) return;
 			if (e.status === 410) { attach(); return; }
+			failures++;
 			offline = true;
 			update();
 		} finally {
@@ -293,6 +321,7 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 		retry = null;
 		busy = reading = sending = stopping = offline = false;
 		opening = true;
+		retryOpen = false;
 		warning.replaceChildren();
 		update();
 		try {
@@ -306,7 +335,7 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 				progress(history.todos || []);
 				bottom();
 			}
-			if (readOnly) return;
+			if (readOnly) { connected(); return; }
 			const target = id ? { sessionId: id } : { draftId, backend, acpToolId };
 			const data = await api("open", { projectId, ...target });
 			if (key !== generation) return;
@@ -318,10 +347,18 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 			}
 			if (data.staleHistory || data.liveMessages?.length) log.reset(history?.items || [], data.liveMessages);
 			handle = data.handle;
+			connected();
 			snapshot(data);
 			bottom();
 			schedule();
-		} catch (e) { if (key === generation) warning.replaceChildren(failure(e, attach)); }
+		} catch (e) {
+			if (key !== generation) return;
+			if (e.disconnected) {
+				offline = retryOpen = true;
+				failures++;
+				schedule();
+			} else warning.replaceChildren(failure(e, attach));
+		}
 		finally { if (key === generation) { opening = false; update(); } }
 	}
 	async function command(op, params, done) {
@@ -341,7 +378,12 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 		} catch (e) {
 			if (key !== generation) return;
 			if (e.status === 410) { attach(); return; }
-			warning.textContent = display(e.message);
+			if (e.disconnected) {
+				offline = true;
+				const message = el("span", "", "未收到电脑确认，请核对结果后再操作");
+				warning.replaceChildren(message);
+				if (op === "permission" || op === "answer") uncertainPrompt = { message, key: prompt.key };
+			} else warning.textContent = display(e.message);
 		} finally {
 			if (key === generation) { busy = false; update(); schedule(); }
 		}
@@ -365,5 +407,11 @@ export function chat(stage, project, session, readOnly, back, refresh) {
 		});
 	}
 	attach();
-	return { get id() { return id; }, dispose() { generation++; clearTimeout(timer); resizeObserver.disconnect(); release(); } };
+	return {
+		get id() { return id; },
+		get activity() { return prompt.key ? "等待确认" : state.streaming || sending ? "正在回复" : ""; },
+		resume,
+		disconnect() { offline = true; update(); },
+		dispose() { generation++; clearTimeout(timer); resizeObserver.disconnect(); release(); },
+	};
 }

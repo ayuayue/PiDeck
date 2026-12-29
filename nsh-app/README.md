@@ -123,6 +123,12 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
 4. 「仅查看」可读桌面可见的本地项目、未归档会话历史、项目文件和 Git 差异，**其中可能含有敏感内容**。「允许」还可新建、续聊、停止 pi / 标准 ACP 会话，选择模型和思考强度、回答问题、批准工具请求。图片发送限支持图片的 pi 模型。Agent 按电脑的工具权限执行，可修改文件或运行命令，只应授权本人可信设备。移动接口不开放桌面终端、设置或 Git 写操作。
 5. 支持在浏览器中添加到主屏幕，也可通过电脑图标收藏、切换地址或退出登录。授权绑定浏览器和服务地址；Tailscale 最长 30 天，重启电脑端后需重新启用服务；局域网最长 1 小时，停用即失效。点设备旁的「撤销」并确认可禁止后续请求，**不会取消已提交的任务**。需要终止生成时先点停止。网络地址或 Serve 映射改变后请检查连接并重新启用。
 
+**断线与任务提醒**：保留工作台页面时，断线会暂停发送和审批，恢复网络或切回前台时自动同步。未收到回执不自动重发；先查看回复和审批状态再操作。草稿只在当前页面内保留，切换对话、重新加载或系统回收页面后不会恢复。返回会话列表可以看到当前对话的确认请求和完成提醒，点提醒回到原对话；切换到其他对话后不继续跟踪之前的任务。
+
+支持通知的 HTTPS 浏览器可在「管理电脑 → 任务提醒」手动开启系统提醒。只显示固定状态，不附会话内容、设备名或项目路径，不订阅云端推送。仅在页面仍能后台运行时有效；局域网 HTTP、未授权或不支持通知的 WebView 使用页面内提醒。只读设备不跟踪实时任务。
+
+**可选原生客户端**：[Android 11+](mobile-native/android/README.md) 和 [iOS 16+](mobile-native/ios/README.md) 提供扫码、最近电脑、系统选图和设备锁。工作台使用电脑内嵌的移动 Web，App 与浏览器分开配对。构建和设备验收说明见各自目录。
+
 实现位于 `ext/pideck-core/src/remote/` 和 `mobile-web/`。静态资源在编译时嵌入，修改后需重编核心。桌面本地控制面和手机 HTTP 接口分离，长期设备只在 NSH 状态目录的 `remote-devices.json` 保存授权摘要及设备元数据，不保存令牌明文。
 
 针对性验证：`nsh test RemoteSettings.test.tsx`、`node --test mobile-web/tests/mobile.test.mjs`、`cargo test --offline --manifest-path ext/pideck-core/Cargo.toml --lib remote::`。手动局域网回归需 Playwright Chromium、Node 和 Git；将环境变量 `PIDECK_REMOTE_LAN_TEST` 设为本机可信私网网卡 IPv4，再运行 `cargo test --offline --manifest-path ext/pideck-core/Cargo.toml --lib store::remote::tests::lan_browser -- --ignored --exact`。测试仅使用临时项目、模拟 pi / ACP 和临时监听端口，不连接模型或 Tailscale。

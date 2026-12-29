@@ -23,7 +23,56 @@ function origin(value) {
 		if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.origin;
 	} catch { /* Show the validation message next to the field. */ }
 }
-function computers(connected) {
+// System prompts are opt-in per origin. Never pass task content, addresses or credentials to the worker.
+function alerts() {
+	let worker, closed = false;
+	const supported = window.isSecureContext && "Notification" in window && "serviceWorker" in navigator &&
+		typeof Notification.requestPermission === "function" && "ServiceWorkerRegistration" in window && "showNotification" in ServiceWorkerRegistration.prototype;
+	const hint = el("p", "meta");
+	const toggle = button("开启系统提醒", () => enable(!worker), "outline");
+	toggle.hidden = !supported;
+	function draw(error) {
+		toggle.disabled = false;
+		toggle.textContent = worker ? "关闭系统提醒" : "开启系统提醒";
+		toggle.setAttribute("aria-label", toggle.title = toggle.textContent);
+		hint.textContent = error || (supported ? "只提醒当前对话的确认请求和回复结果。页面被系统挂起或关闭后无法提醒。" : "当前环境仅支持页面内提醒。系统提醒需要支持通知的 HTTPS 浏览器。");
+	}
+	function send(message) {
+		try { worker?.postMessage(message || "clear"); }
+		catch { worker = null; draw("系统提醒已中断，请重新开启。"); }
+	}
+	async function enable(on) {
+		toggle.disabled = true;
+		try {
+			if (on) {
+				if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted") {
+					draw("未获通知权限，仍可在页面内查看提醒。"); return;
+				}
+				if (closed) return;
+				await navigator.serviceWorker.register("/notify.js");
+				const registration = await navigator.serviceWorker.ready;
+				if (closed) return;
+				worker = registration.active;
+			} else {
+				send("");
+				worker = null;
+			}
+			draw();
+			if (on) localStorage.setItem("pideck.alerts", "on");
+			else localStorage.removeItem("pideck.alerts");
+		} catch { draw(worker ? "已为当前页面开启，无法保存偏好。" : "无法开启系统提醒，仍可在页面内查看。"); }
+	}
+	draw();
+	if (supported && Notification.permission === "granted") {
+		try { if (localStorage.getItem("pideck.alerts") === "on") enable(true); } catch { /* Private browsing. */ }
+	}
+	return {
+		settings: el("div", "stack", el("h3", "", "任务提醒"), hint, toggle),
+		send,
+		dispose() { closed = true; send(""); },
+	};
+}
+function computers(connected, settings, health) {
 	const box = el("div", "stack");
 	const warning = el("p", "danger");
 	const field = input("电脑地址", "url");
@@ -54,11 +103,11 @@ function computers(connected) {
 		save([...new Set([url, ...saved])]);
 		field.value = "";
 	}, "outline");
-	const content = el("div", "stack scroll inset", el("span", "meta", "当前电脑"), el("strong", "wrap", location.origin),
+	const content = el("div", "stack scroll inset", el("div", "row meta", el("span", "grow", "当前电脑"), health), el("strong", "wrap", location.origin),
 		button("收藏当前电脑", () => save([...new Set([location.origin, ...saved])]), "outline"),
 		el("h3", "", "切换电脑"), el("div", "row", field, add), warning, box,
 		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。可在浏览器菜单中选择“添加到主屏幕”。"));
-	if (connected) content.append(button("退出登录", async event => {
+	if (connected) content.append(settings || "", button("退出登录", async event => {
 		const control = event.currentTarget;
 		control.disabled = true;
 		try { await api("logout"); pairing(); }
@@ -150,7 +199,9 @@ function chooseProject(projects, select) {
 
 function workbench(host) {
 	let project, current, query = "", seq = 0, debounce;
-	const manager = action("computer", "管理电脑", () => computers(true));
+	const notices = host.readOnly ? null : alerts();
+	const health = el("span");
+	const manager = action("computer", "管理电脑", () => computers(true, notices?.settings, health));
 	const top = el("header", "bar", brand(), appearance(), manager);
 	const projects = button("切换项目", () => chooseProject(host.projects, select), "row grow");
 	const browse = action("folder", "项目文件", () => files(project));
@@ -165,27 +216,79 @@ function workbench(host) {
 	});
 	const start = button("新建会话", create, "primary wide", icon("add"), "新建会话");
 	const heading = el("div", "row section", count, action("refresh", "刷新会话", () => sessions()));
+	const status = el("span"), dot = el("i", "dot");
+	status.role = "status";
+	const reminder = button("返回当前对话", showTask, "outline wide");
+	reminder.hidden = true;
 	const rail = el("aside", "rail", top, el("div", "row project", projects, browse), filter, heading, list,
-		el("footer", "stack", host.readOnly ? null : start, el("div", "row meta", el("i", "dot"), clip(host.name), host.readOnly ? "只读" : "已连接")));
+		el("footer", "stack", reminder, host.readOnly ? null : start, el("div", "row meta", dot, clip(host.name), status)));
 	const stage = el("section", "stage");
 	app.append(rail, stage);
 	app.className = "workspace";
-	// Keep idle and read-only tabs in sync with device revocation, even without a chat poll.
-	let checking = false;
+	let checking = false, heartbeat, healthSeq = 0, reachable = true, listFailed = false;
+	function report(ok) {
+		if (!rail.isConnected) return;
+		healthSeq++;
+		const recovered = !reachable && ok;
+		reachable = ok;
+		status.textContent = health.textContent = ok ? host.readOnly ? "只读 · 已连接" : "已连接" : "连接中断，正在恢复…";
+		dot.hidden = !ok;
+		status.classList.toggle("danger", !ok);
+		clearTimeout(heartbeat);
+		heartbeat = setTimeout(check, ok ? 15000 : 4000);
+		if (recovered && listFailed) sessions();
+	}
+	function disconnected() { report(false); current?.disconnect(); }
 	async function check() {
-		if (checking || document.hidden) return;
+		if (document.hidden || !rail.isConnected) return;
+		if (checking) { heartbeat = setTimeout(check, 4000); return; }
+		const key = healthSeq;
 		checking = true;
-		try { await api("ping"); } catch { /* A 401 is handled by the shared request layer. */ }
+		try {
+			await api("ping");
+			if (key !== healthSeq || !rail.isConnected) return;
+			if (!reachable) current?.resume();
+			report(true);
+		} catch { if (key === healthSeq) disconnected(); }
 		finally { checking = false; }
 	}
-	const heartbeat = setInterval(check, 15000);
-	document.addEventListener("visibilitychange", check);
+	function notify(message) {
+		const unseen = message && !app.classList.contains("in-chat");
+		reminder.hidden = !unseen;
+		reminder.textContent = unseen ? message + " · 返回对话" : "";
+		document.title = message && (unseen || document.hidden) ? message + " · PiDeck" : "PiDeck";
+		if (!message || document.hidden) notices?.send(message);
+	}
+	function showTask() {
+		if (!current) return;
+		close();
+		app.classList.add("in-chat");
+		notify("");
+	}
+	function onMessage(e) { if (e.data === "show-task") showTask(); }
+	function resume() {
+		if (document.hidden) return;
+		if (app.classList.contains("in-chat")) notify("");
+		current?.resume();
+		check();
+	}
+	const listeners = new AbortController();
+	const options = { signal: listeners.signal };
+	window.addEventListener("offline", disconnected, options);
+	window.addEventListener("unreachable", disconnected, options);
+	window.addEventListener("online", resume, options);
+	document.addEventListener("visibilitychange", resume, options);
+	navigator.serviceWorker?.addEventListener("message", onMessage, options);
+	report(true);
 	dispose = () => {
-		clearInterval(heartbeat);
-		document.removeEventListener("visibilitychange", check);
+		clearTimeout(heartbeat);
+		listeners.abort();
+		notices?.dispose();
+		document.title = "PiDeck";
 		current?.dispose(); seq++; clearTimeout(debounce);
 	};
 	function select(next) {
+		notify("");
 		current?.dispose();
 		current = null;
 		project = next;
@@ -214,11 +317,16 @@ function workbench(host) {
 		panel("新建会话", choices);
 	}
 	function open(session) {
-		if (current && session.id && current.id === session.id) { app.classList.add("in-chat"); return; }
+		if (current && session.id && current.id === session.id) { showTask(); return; }
+		notify("");
 		current?.dispose();
 		app.classList.add("in-chat");
 		current = chat(stage, project, session, host.readOnly || session.readOnly,
-			() => { app.classList.remove("in-chat"); sessions(); }, () => sessions());
+			() => {
+				app.classList.remove("in-chat");
+				notify(current.activity);
+				sessions();
+			}, () => sessions(), report, notify);
 		markSelected();
 	}
 	function markSelected() {
@@ -228,6 +336,7 @@ function workbench(host) {
 		if (!project) return;
 		clearTimeout(debounce);
 		const key = ++seq;
+		listFailed = false;
 		if (!offset) list.replaceChildren();
 		const loading = el("p", "empty", "加载会话…");
 		list.append(loading);
@@ -249,12 +358,16 @@ function workbench(host) {
 			const next = offset + data.sessions.length;
 			if (!next) list.append(el("p", "empty", query ? "没有匹配会话" : "暂无会话"));
 			if (next > offset && next < data.total) list.append(button("更多会话", e => { e.currentTarget.remove(); sessions(next); }, "wide muted"));
-		} catch (e) { if (key === seq) loading.replaceWith(failure(e, () => { list.lastChild.remove(); sessions(offset); })); }
+		} catch (e) {
+			if (key !== seq) return;
+			listFailed = !offset && e.disconnected;
+			loading.replaceWith(failure(e, () => { list.lastChild.remove(); sessions(offset); }));
+		}
 	}
 	select(host.projects[0]);
 }
 
-async function connect() {
+async function connect(attempt = 0) {
 	reset();
 	const pending = el("p", "empty", "正在连接电脑…");
 	app.append(pending);
@@ -264,7 +377,19 @@ async function connect() {
 		pending.remove();
 		workbench(host);
 	} catch (error) {
-		if (pending.isConnected) pending.replaceWith(el("div", "pair", failure(error, connect), button("切换电脑", () => computers(false), "outline")));
+		if (!pending.isConnected) return;
+		pending.replaceWith(el("div", "pair", failure(error, () => connect()), button("切换电脑", () => computers(false), "outline")));
+		if (error.disconnected) {
+			const retry = () => { if (!document.hidden && !document.querySelector("dialog").open) connect(attempt + 1); };
+			const timer = setTimeout(retry, Math.min(15000, 2000 * 2 ** attempt));
+			window.addEventListener("online", retry);
+			document.addEventListener("visibilitychange", retry);
+			dispose = () => {
+				clearTimeout(timer);
+				window.removeEventListener("online", retry);
+				document.removeEventListener("visibilitychange", retry);
+			};
+		}
 	}
 }
 function boot() {

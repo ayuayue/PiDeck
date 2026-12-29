@@ -59,8 +59,21 @@ try {
 	await button("Approve lab").tap();
 	await expect(page.getByText("Lab answer 1", { exact: true })).toBeVisible();
 	await prompt("Follow up");
+	const sent = [];
+	page.on("request", request => {
+		const path = new URL(request.url()).pathname;
+		if (["/api/send", "/api/permission"].includes(path)) sent.push(path);
+	});
+	await page.context().setOffline(true);
+	await expect(page.locator(".dock .status")).toContainText("连接中断");
+	await expect(button("Approve lab")).toBeDisabled();
+	await page.screenshot({ path: "../../mobile-web/test-results/lan-offline.png" });
+	await page.context().setOffline(false);
+	await expect(button("Approve lab")).toBeEnabled();
+	assert.deepEqual(sent, []);
 	await button("Approve lab").tap();
 	await expect(page.getByText("Lab answer 2", { exact: true })).toBeVisible();
+	assert.deepEqual(sent, ["/api/permission"]);
 	await page.reload();
 	await button("Lab question").tap();
 	await expect(page.getByText("Lab answer 2", { exact: true })).toBeVisible();

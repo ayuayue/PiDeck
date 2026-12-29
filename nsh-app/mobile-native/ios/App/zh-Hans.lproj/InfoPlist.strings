@@ -1,0 +1,4 @@
+"NSLocalNetworkUsageDescription" = "连接你指定的局域网电脑。";
+"NSCameraUsageDescription" = "扫描 PiDeck 电脑端的配对二维码，或拍摄要附加的照片。";
+"NSPhotoLibraryUsageDescription" = "选择要添加到消息的图片。";
+"NSFaceIDUsageDescription" = "返回 PiDeck 时验证设备身份。";

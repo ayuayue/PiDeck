@@ -1,0 +1,170 @@
+package app.pideck.remote;
+
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import android.widget.EditText;
+import android.widget.TextView;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowAlertDialog;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, qualifiers = "zh-rCN-w390dp-h844dp-mdpi")
+public class MainActivityTest {
+    private static final String SAMPLE = "http://192.168.1.4:48120";
+
+    @Test public void untrustedQrAndTypedUrlsStayOnHome() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            ((EditText) activity.findViewById(R.id.address)).setText("https://example.org");
+            activity.findViewById(R.id.connect).performClick();
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.error).getVisibility());
+            activity.findViewById(R.id.scan).performClick();
+            var scan = shadowOf(activity).getNextStartedActivityForResult();
+            assertEquals("QR_CODE", scan.intent.getStringExtra("SCAN_FORMATS"));
+            controller.pause().stop();
+            activity.onActivityResult(scan.requestCode, MainActivity.RESULT_OK, new Intent().putExtra("SCAN_RESULT", "file:///local"));
+            controller.restart().start().resume();
+            assertEquals(activity.getString(R.string.invalid), ((TextView)activity.findViewById(R.id.error)).getText().toString());
+            assertFalse(activity.getSharedPreferences("remote", 0).contains("recent"));
+        }
+    }
+
+    @Test public void scannedComputerReopensWithoutReplayingPairCode() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            String origin = "https://desk.lab.ts.net:18443";
+            String link = origin + "/#pair=00001234";
+            activity.findViewById(R.id.scan).performClick();
+            var scan = shadowOf(activity).getNextStartedActivityForResult();
+            controller.pause().stop();
+            activity.onActivityResult(scan.requestCode, MainActivity.RESULT_OK, new Intent().putExtra("SCAN_RESULT", link));
+            controller.restart().start().resume();
+            View root = activity.findViewById(android.R.id.content);
+            assertEquals(link, shadowOf(findWebView(root)).getLastLoadedUrl());
+            assertEquals(origin, activity.getSharedPreferences("remote", 0).getString("recent", ""));
+            activity.onBackPressed();
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            ViewGroup history = activity.findViewById(R.id.history);
+            ((ViewGroup) history.getChildAt(1)).getChildAt(0).performClick();
+            assertEquals(origin + "/", shadowOf(findWebView(root)).getLastLoadedUrl());
+        }
+    }
+
+    @Test public void coldStartWithDeviceLockHidesHomeAndDefersScans() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            activity.getSharedPreferences("remote", 0).edit().putBoolean("lock", true).commit();
+            controller.setup();
+            assertFalse(activity.unlocked());
+            assertFalse(activity.findViewById(R.id.scan).isShown());
+            activity.onActivityResult(1, MainActivity.RESULT_OK, new Intent().putExtra("SCAN_RESULT", SAMPLE));
+            controller.pause().resume();
+            assertNull(findWebView(activity.findViewById(android.R.id.content)));
+            assertFalse(activity.getSharedPreferences("remote", 0).contains("recent"));
+        }
+    }
+
+    @Test public void lanNeedsConsentAndStoresOnlyOrigin() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            String url = SAMPLE + "/#pair=12345678";
+            EditText field = activity.findViewById(R.id.address);
+            field.setText(url);
+            activity.findViewById(R.id.connect).performClick();
+            assertEquals("", field.getText().toString());
+            var prefs = activity.getSharedPreferences("remote", Context.MODE_PRIVATE);
+            assertFalse(prefs.contains("recent"));
+            AlertDialog consent = ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(consent.isShowing());
+            consent.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(SAMPLE, prefs.getString("recent", ""));
+            WebView web = findWebView(activity.findViewById(android.R.id.content));
+            assertNotNull(web);
+            assertEquals(url, shadowOf(web).getLastLoadedUrl());
+            assertFalse(web.getSettings().getAllowFileAccess());
+            assertFalse(web.getSettings().getAllowContentAccess());
+            activity.onBackPressed();
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertNotNull(activity.findViewById(R.id.scan));
+        }
+    }
+
+    private static WebView findWebView(View v) {
+        if (v instanceof WebView web) return web;
+        if (v instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView found = findWebView(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void compact() throws IOException { render(320, 640, "compact"); }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "zh-rCN-w390dp-h844dp-night-mdpi")
+    public void dark() throws IOException { render(390, 844, "dark"); }
+
+    private void render(int width, int height, String name) throws IOException {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            activity.getSharedPreferences("remote", 0).edit().putString("recent", "https://long-desktop-name.large-network.ts.net:18443\n" + SAMPLE).commit();
+            controller.setup();
+            View root = activity.findViewById(android.R.id.content);
+            ViewGroup history = activity.findViewById(R.id.history);
+            ((ViewGroup) history.getChildAt(1)).getChildAt(0).performClick();
+            WebView web = findWebView(root);
+            var client = web.getWebViewClient();
+            String url = shadowOf(web).getLastLoadedUrl();
+            client.onPageFinished(web, url);
+            activity.onBackPressed();
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            history = activity.findViewById(R.id.history);
+            ((ViewGroup) history.getChildAt(2)).getChildAt(0).performClick();
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            WebView lan = findWebView(root);
+            lan.getWebViewClient().onRenderProcessGone(lan, null);
+            client.onPageFinished(web, url);
+            history = activity.findViewById(R.id.history);
+            assertTrue(((TextView)((ViewGroup) history.getChildAt(1)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_failed)));
+            assertTrue(((TextView)((ViewGroup) history.getChildAt(2)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_opened)));
+            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, width, height);
+            View connect = activity.findViewById(R.id.connect);
+            assertTrue(connect.getWidth() <= width && connect.getHeight() >= 48);
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            bitmap.eraseColor(activity.getColor(R.color.paper));
+            root.draw(new Canvas(bitmap));
+            File dir = new File("../../.nsh/android-preview");
+            assertTrue(dir.isDirectory() || dir.mkdirs());
+            try (FileOutputStream out = new FileOutputStream(new File(dir, name + ".png"))) {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out));
+            }
+        }
+    }
+}
