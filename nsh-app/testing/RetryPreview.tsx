@@ -1,7 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Timeline } from "../ui/Timeline";
 import { DARK, LIGHT } from "../ui/theme";
-import { createWorkbench } from "../ui/workbench";
+import { createWorkbench, type UiMessage } from "../ui/workbench";
 
 const wb = createWorkbench();
 const dark = signal(false);
@@ -12,18 +12,21 @@ const LONG_ERROR = [
   "retry-after: 5s",
 ].join("\n");
 
-wb.timeline.set([
+const failedAttempt: UiMessage[] = [
   { id: "u1", kind: "user", text: "帮我检查一下依赖锁文件并重新运行类型检查", timestamp: Date.now() - 30_000 },
   {
     id: "a1",
     kind: "assistant",
-    streaming: true,
+    streaming: false,
+    stopReason: "error",
+    errorMessage: "429 Too Many Requests: rate limit exceeded",
     blocks: [
       { type: "thinking", text: "先查看锁文件差异，再触发类型检查确认状态。" },
       { type: "tool", id: "t1", name: "read", summary: "package.json", done: true, durationMs: 42 },
     ],
   },
-]);
+];
+wb.timeline.set(failedAttempt);
 wb.chat.streaming.set(true);
 wb.chat.status.set("streaming");
 wb.chat.retry.set({
@@ -79,6 +82,19 @@ function setEmptyReason() {
   });
 }
 
+function resumeTools() {
+  wb.chat.retry.set(null);
+  wb.timeline.set([
+    ...failedAttempt,
+    {
+      id: "a2",
+      kind: "assistant",
+      streaming: true,
+      blocks: [{ type: "tool", id: "t2", name: "read", summary: "package-lock.json", done: false }],
+    },
+  ]);
+}
+
 function Preview() {
   const p = () => (dark() ? DARK : LIGHT);
   return (
@@ -105,6 +121,9 @@ function Preview() {
         </View>
         <View role="button" accessible accessibilityLabel="切换无原因" onPress={setEmptyReason}>
           <Text style={{ fontSize: 12, color: p().charcoal }}>无原因</Text>
+        </View>
+        <View role="button" accessible accessibilityLabel="恢复工具调用" onPress={resumeTools}>
+          <Text style={{ fontSize: 12, color: p().charcoal }}>恢复工具调用</Text>
         </View>
         <View role="button" accessible accessibilityLabel="切换暗色主题" onPress={() => dark.set(!dark())}>
           <Text style={{ fontSize: 12, color: p().charcoal }}>暗色主题</Text>

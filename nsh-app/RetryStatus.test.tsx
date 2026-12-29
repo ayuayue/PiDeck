@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { coreApi, type ChatPollResponse } from "./ui/api";
 import { formatRetryReason, formatRetryStatus } from "./ui/Timeline";
+import { buildTimelineEntries, extractTurnAnchors } from "./ui/timelineModel";
 import { createWorkbench } from "./ui/workbench";
 
 test("formatRetryReason 清理 ANSI 与空白并区分可展开长错误", () => {
@@ -157,6 +158,30 @@ test("后续重试事件未携带 errorMessage 时保留上一次失败原因", 
     releaseHold();
     wb.goHome();
   }
+});
+
+test("同轮重试只以最终回复标记失败，恢复历史时不串到其他轮次", () => {
+  const failed = { id: "a1", kind: "assistant", stopReason: "error", errorMessage: "unexpected EOF" } as const;
+  const entries = buildTimelineEntries([
+    { id: "u1", kind: "user", text: "检查依赖" },
+    failed,
+    { id: "a2", kind: "assistant", stopReason: "stop", blocks: [{ type: "text", text: "检查完成" }] },
+    { id: "u2", kind: "user", text: "运行测试" },
+    { ...failed, id: "a3" },
+    { ...failed, id: "a4", errorMessage: "503 Service Unavailable" },
+  ]);
+  expect(entries.filter((e) => e.kind === "assistant-turn").map((e) => e.errorMessage))
+    .toEqual([null, "503 Service Unavailable"]);
+  expect(extractTurnAnchors(entries).map((anchor) => anchor.hasError)).toEqual([false, true]);
+});
+
+test("重试恢复工具调用后不再把上次失败显示在轮次底部", async () => {
+  const app = await open("./testing/RetryPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitUntil(() => app.texts().some((t) => t.includes("上次失败原因：429 Too Many Requests")));
+  expect(app.texts()).not.toContain("429 Too Many Requests: rate limit exceeded");
+  await app.press("label:恢复工具调用");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("package-lock.json")));
+  expect(app.texts().some((t) => t.includes("429 Too Many Requests"))).toBe(false);
 });
 
 test("重试卡片展示上次失败原因，并支持长错误详情展开与收起", async () => {

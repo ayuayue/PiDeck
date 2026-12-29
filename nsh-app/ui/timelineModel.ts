@@ -315,14 +315,8 @@ function buildAssistantTurn(
   }
   flushGroup(true);
 
-  let errorMessage: string | null = null;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const err = messages[i].errorMessage;
-    if (typeof err === "string" && err.trim()) {
-      errorMessage = err;
-      break;
-    }
-  }
+  // 同轮重试会保留前一次的消息；只有最后一次尝试的结果代表整轮状态。
+  const errorMessage = !groupActive && last.errorMessage?.trim() ? last.errorMessage : null;
 
   return {
     kind: "assistant-turn",
