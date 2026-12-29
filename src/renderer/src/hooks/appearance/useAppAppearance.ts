@@ -289,6 +289,12 @@ export function useAppAppearance({ settings, systemLanguage, settingsLoaded }: {
 		};
 	}, [settings.theme, settings.themeScheduleLightStart, settings.themeScheduleDarkStart]);
 
+	// IPC 每次回读 settings（例如切换/新建会话或保存无关字段）都会返回全新的对象引用；
+	// 依赖数组若直接放 customTheme / customThemeOverrides 对象本身，内容未变也会重跑外观
+	// effect 并触发整窗 startViewTransition，过渡期内 ::view-transition 会吞掉指针命中。
+	const customThemeKey = settings.customTheme ? JSON.stringify(settings.customTheme) : "";
+	const customThemeOverridesKey = Object.keys(settings.customThemeOverrides ?? {}).length > 0 ? JSON.stringify(settings.customThemeOverrides) : "";
+
 	// 外观属性（data-theme/appearance/palette/accent）+ 自定义主题覆盖 + 壁纸 token
 	// 必须在同一个 apply() 回调内原子顺序执行：
 	// `applyAppearanceWithTransition` 在启用 View Transition 时会**异步**执行回调。
@@ -327,8 +333,8 @@ export function useAppAppearance({ settings, systemLanguage, settingsLoaded }: {
 		settings.themePalette,
 		settings.fileIconTheme,
 		settings.fileIconSize,
-		settings.customTheme,
-		settings.customThemeOverrides,
+		customThemeKey,
+		customThemeOverridesKey,
 		settings.backgroundImage,
 		settings.backgroundImageOpacity,
 		settings.weWorkshopDir,
@@ -369,7 +375,7 @@ export function useAppAppearance({ settings, systemLanguage, settingsLoaded }: {
 		settings.reduceMotion,
 		settings.themePalette,
 		settings.sidebarShowScrollbar,
-		settings.customTheme,
+		customThemeKey,
 		resolvedTheme,
 	]);
 }
