@@ -11,7 +11,7 @@ import {
   PanelRight,
   Search,
 } from "nsh-icon-lucide";
-import { ChatView } from "./ChatView";
+import { ChatView, isSelectedSessionReadOnly } from "./ChatView";
 import { EditorPane } from "./EditorPane";
 import { EditorPickerModal } from "./EditorPickerModal";
 import { GoalDialog } from "./GoalPanel";
@@ -26,9 +26,117 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { GAP, SPACE, BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_SANS, LIGHT, PARCHMENT, RADIUS } from "./theme";
+import { GAP, SPACE, BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_SANS, LIGHT, PARCHMENT, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
-import { Kbd, tip } from "./widgets";
+import { Dot, Kbd, tip } from "./widgets";
+
+/** 顶部标题栏内的当前会话状态胶囊（运行中 / 启动中 / 发送中 / 已完成 / 启动失败 / 只读）。 */
+function TopSessionStatus(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
+  const { wb, p, scheme } = props;
+  const readOnly = () => isSelectedSessionReadOnly(wb);
+  const state = () => wb.activeViewIndicator();
+  const visible = () => readOnly() || state() !== "none";
+
+  return (
+    <If when={visible()}>
+      {() => {
+        const st = () => state();
+        const isReadOnly = () => readOnly();
+        const dot = () =>
+          isReadOnly()
+            ? null
+            : st() === "running"
+              ? p.statusRunning
+              : st() === "completed"
+                ? p.info
+                : st() === "failed"
+                  ? p.danger
+                  : null;
+        const bg = () =>
+          isReadOnly()
+            ? p.ash
+            : st() === "running"
+              ? p.warningBg
+              : st() === "completed"
+                ? scheme === "dark"
+                  ? "rgba(96,165,250,0.14)"
+                  : "rgba(37,99,235,0.08)"
+                : st() === "failed"
+                  ? p.dangerBg
+                  : p.ash;
+        const border = () =>
+          isReadOnly()
+            ? p.hairlineStrong
+            : st() === "running"
+              ? p.warningBorder
+              : st() === "completed"
+                ? scheme === "dark"
+                  ? "rgba(96,165,250,0.28)"
+                  : "rgba(37,99,235,0.20)"
+                : st() === "failed"
+                  ? scheme === "dark"
+                    ? "rgba(248,113,113,0.32)"
+                    : "rgba(220,38,38,0.22)"
+                  : p.hairline;
+        const fg = () =>
+          isReadOnly()
+            ? p.slate
+            : st() === "running"
+              ? p.warning
+              : st() === "completed"
+                ? p.info
+                : st() === "failed"
+                  ? p.danger
+                  : p.graphite;
+        const label = () =>
+          isReadOnly()
+            ? "只读"
+            : st() === "running"
+              ? wb.chat.streaming() || wb.chat.compacting()
+                ? "运行中"
+                : wb.chat.preparing()
+                  ? "启动中"
+                  : "发送中"
+              : st() === "failed"
+                ? "启动失败"
+                : "已完成";
+        return (
+          <View
+            testID="titlebar-session-status"
+            style={{
+              height: 22,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: GAP.tight,
+              paddingHorizontal: SPACE.sm,
+              borderRadius: RADIUS.pill,
+              borderWidth: 1,
+              borderColor: border(),
+              backgroundColor: bg(),
+              flexShrink: 0,
+              ...EASE_OUT,
+            }}
+          >
+            <If when={dot() !== null}>
+              {() => <Dot color={dot()!} size={6} pulse={st() === "running"} />}
+            </If>
+            <Text
+              style={{
+                fontSize: TYPE.micro,
+                lineHeight: 14,
+                fontWeight: 600,
+                fontFamily: FONT_SANS,
+                color: fg(),
+              }}
+            >
+              {label()}
+            </Text>
+          </View>
+        );
+      }}
+    </If>
+  );
+}
 
 function ToastBanner(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
   const wb = props.wb;
@@ -232,9 +340,10 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
 
         <View style={{ width: 1, height: 14, backgroundColor: p.hairlineStrong, flexShrink: 0 }} />
 
-        <View style={{ flex: 1, minWidth: 0, justifyContent: "center" }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
           <Text
             style={{
+              flexShrink: 1,
               fontSize: 12,
               lineHeight: 16,
               fontWeight: 500,
@@ -246,6 +355,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           >
             {crumb()}
           </Text>
+          <TopSessionStatus wb={wb} p={p} scheme={scheme} />
         </View>
 
         {/* 命令面板触发 */}

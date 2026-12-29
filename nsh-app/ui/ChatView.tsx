@@ -855,6 +855,20 @@ function SessionFindBar(props: {
   );
 }
 
+/** 判断当前选中会话是否处于只读状态（归档/旧版 ACP/DSH/目录缺失等不可续聊场景）。 */
+export function isSelectedSessionReadOnly(wb: Workbench): boolean {
+  if (wb.view() !== "session") return false;
+  const ses = wb.selectedSession();
+  if (!ses) return false;
+  const owner = wb.projects().find((item) => item.id === ses.projectId) ?? null;
+  const ownerReady = !!owner && (owner.exists !== false || owner.kind === "chat");
+  const canChat =
+    ownerReady &&
+    (((ses.backend === "pi" || ses.source === "pi") && !!ses.filePath) ||
+      (ses.backend === "acp" && !!ses.acpResumable));
+  return !canChat;
+}
+
 export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
   const wb = props.wb;
   const p = props.p;
@@ -871,15 +885,8 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
     return !!owner && (owner.exists !== false || owner.kind === "chat");
   };
 
-  const canChat = () =>
-    view() === "session" &&
-    !!session() &&
-    sessionOwnerReady() &&
-    ((session()?.backend === "pi" || session()?.source === "pi") && !!session()?.filePath ||
-      (session()?.backend === "acp" && !!session()?.acpResumable));
-
   // 非 pi 直连会话：可只读浏览历史（ACP 归档 / DSH 索引 / 项目不在工作区等），但不能续聊。
-  const readOnly = () => view() === "session" && !!session() && !canChat();
+  const readOnly = () => isSelectedSessionReadOnly(wb);
 
   const readOnlyLabel = () => {
     const ses = session();
@@ -929,12 +936,6 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
     findQuery.set("");
   };
 
-  const streaming = wb.chat.streaming;
-  const preparing = wb.chat.preparing;
-  const chatError = wb.chat.error;
-  const headerActive = () => !readOnly() && (streaming() || preparing() || wb.chat.sending());
-  const headerError = () => !readOnly() && !!chatError();
-
   return (
     <View
       style={{
@@ -951,8 +952,6 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
         wb={wb}
         p={p}
         readOnly={readOnly}
-        headerActive={headerActive}
-        headerError={headerError}
       />
 
       <If when={view() === "session" && !!session() && wb.chatSearchOpen()}>

@@ -1,5 +1,5 @@
-import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, keymap, linkedSignal, List, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, keymap, linkedSignal, List, Scroll, signal, Text, View } from "nsh";
+import { Input, Popover } from "nsh/base";
 import type { InputRef } from "nsh";
 import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fileReferences";
 import { ChatImages } from "./ImageStrip";
@@ -8,8 +8,12 @@ import { Icon } from "./icon";
 import { FileIcon } from "./FileIcon";
 import {
   ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronUp,
   CircleAlert,
   Folder,
+  GitBranch,
   ImagePlus,
   Square,
   Target,
@@ -30,7 +34,7 @@ import {
 import { GoalBanner, goalStatusTone } from "./GoalPanel";
 import { computeGoalProgress, goalStatusLabel } from "./goalMode";
 import type { Palette } from "./theme";
-import { GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
+import { CONTROL, GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, TABULAR_NUMS, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, Spinner, onAccent, tip } from "./widgets";
 
@@ -87,6 +91,247 @@ function slashSourceLabel(command: { source?: string }): string {
   return commandSourceLabel(command.source ?? "extension");
 }
 
+/** 输入框下方上下文条中的 Git 分支快捷查看/切换器。 */
+function ComposerGitBranch(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const open = signal(false);
+  const status = wb.git.status;
+  const branchName = () => status()?.branch || wb.git.branches()?.current || "HEAD";
+  const dirtyCount = () => (status()?.clean ? 0 : status()?.files.length ?? 0);
+  const branches = () => wb.git.branches()?.branches ?? [];
+  const busy = () => wb.git.actionBusy() !== "";
+  const tooltipText = () => {
+    const count = dirtyCount();
+    const state = count > 0 ? `${count} 项未提交改动` : "工作区干净";
+    return `Git 分支：${branchName()} · ${state}（点击切换分支或打开 Git 面板）`;
+  };
+  const openGitDrawer = () => {
+    open.set(false);
+    if (!wb.drawerOpen()) wb.toggleDrawer();
+    wb.setDrawerTab("git");
+  };
+
+  return (
+    <If when={!!status()?.isRepo}>
+      {() => (
+        <Popover
+          open={open()}
+          placement="top"
+          align="start"
+          offset={SPACE.sm}
+          margin={SPACE.md}
+          closeOnEscape
+          closeOnPressOutside
+          onOpenChange={({ open: next }) => {
+            open.set(next);
+            if (next && !wb.git.branches()) {
+              wb.refreshGit();
+            }
+          }}
+          popupStyle={{
+            width: 244,
+            backgroundColor: p.paper,
+            borderWidth: 1,
+            borderColor: p.hairlineStrong,
+            borderRadius: RADIUS.panel,
+            borderCurve: "continuous",
+            boxShadow: p.shadowPopover,
+            overflow: "hidden",
+          }}
+          trigger={
+            <View
+              testID="composer-git-branch"
+              role="button"
+              accessible
+              accessibilityLabel="查看或切换 Git 分支"
+              tooltip={tip(p, tooltipText())}
+              style={{
+                height: 24,
+                paddingHorizontal: SPACE.sm,
+                borderRadius: 7,
+                borderCurve: "continuous",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: GAP.tight,
+                maxWidth: 210,
+                minWidth: 0,
+                flexShrink: 1,
+                backgroundColor: open() ? p.ashActive : "transparent",
+                ...EASE_OUT,
+              }}
+              hoverStyle={{ backgroundColor: p.ashHover }}
+              activeStyle={{ backgroundColor: p.ashActive }}
+            >
+              <Icon icon={GitBranch} size={12} style={{ color: open() ? p.inkStrong : p.graphite, flexShrink: 0 }} />
+              <Text
+                style={{
+                  fontSize: TYPE.micro,
+                  lineHeight: 15,
+                  fontWeight: 500,
+                  color: open() ? p.inkStrong : p.slate,
+                  fontFamily: FONT_MONO,
+                  numberOfLines: 1,
+                  flexShrink: 1,
+                }}
+              >
+                {branchName()}
+              </Text>
+              <If when={dirtyCount() > 0}>
+                {() => (
+                  <View
+                    style={{
+                      minWidth: 16,
+                      height: 16,
+                      paddingHorizontal: SPACE.xs,
+                      borderRadius: RADIUS.pill,
+                      backgroundColor: p.warningBg,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        lineHeight: 13,
+                        fontWeight: 600,
+                        color: p.warning,
+                        fontFamily: FONT_MONO,
+                        fontVariant: TABULAR_NUMS,
+                      }}
+                    >
+                      {dirtyCount()}
+                    </Text>
+                  </View>
+                )}
+              </If>
+              <Icon
+                icon={open() ? ChevronUp : ChevronDown}
+                size={10.5}
+                style={{ color: p.mist, flexShrink: 0 }}
+              />
+            </View>
+          }
+        >
+          <If when={open()}>
+            {() => (
+              <View style={{ backgroundColor: p.paper }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingHorizontal: SPACE.md,
+                    paddingVertical: SPACE.sm,
+                    borderBottomWidth: 1,
+                    borderBottomColor: p.hairline,
+                    backgroundColor: p.canvasRaised,
+                  }}
+                >
+                  <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
+                    Git 分支
+                  </Text>
+                  <View
+                    role="button"
+                    accessible
+                    accessibilityLabel="打开 Git 面板"
+                    onPress={openGitDrawer}
+                    style={{
+                      paddingHorizontal: SPACE.xs,
+                      paddingVertical: 2,
+                      borderRadius: 5,
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ backgroundColor: p.ashHover }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 500, color: p.brand, fontFamily: FONT_SANS }}>
+                      打开 Git 面板
+                    </Text>
+                  </View>
+                </View>
+
+                <If
+                  when={branches().length > 0}
+                  else={
+                    <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md }}>
+                      <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>
+                        当前分支：{branchName()}
+                      </Text>
+                    </View>
+                  }
+                >
+                  {() => (
+                    <Scroll style={{ maxHeight: 196 }}>
+                      <View style={{ padding: SPACE.xs, gap: 2 }}>
+                        <Each of={branches()} key={(name) => name}>
+                          {(getName) => {
+                            const name = getName;
+                            const isCurrent = () => name() === branchName();
+                            return (
+                              <View
+                                role="button"
+                                accessible
+                                accessibilityLabel={`快捷切换分支 ${name()}`}
+                                onPress={() => {
+                                  if (busy()) return;
+                                  open.set(false);
+                                  if (!isCurrent()) void wb.checkoutBranch(name());
+                                }}
+                                style={{
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: GAP.related,
+                                  paddingHorizontal: SPACE.sm,
+                                  paddingVertical: SPACE.xs,
+                                  minHeight: 28,
+                                  borderRadius: 7,
+                                  backgroundColor: isCurrent() ? p.ash : "transparent",
+                                  opacity: busy() && !isCurrent() ? 0.55 : 1,
+                                  ...EASE_OUT,
+                                }}
+                                hoverStyle={{ backgroundColor: isCurrent() ? p.ash : p.ashHover }}
+                                activeStyle={{ backgroundColor: p.ashActive }}
+                              >
+                                <Icon
+                                  icon={GitBranch}
+                                  size={12}
+                                  style={{ color: isCurrent() ? p.inkStrong : p.graphite, flexShrink: 0 }}
+                                />
+                                <Text
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    fontSize: TYPE.caption,
+                                    lineHeight: 16,
+                                    fontWeight: isCurrent() ? 600 : 400,
+                                    color: isCurrent() ? p.inkStrong : p.charcoal,
+                                    fontFamily: FONT_MONO,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {name()}
+                                </Text>
+                                <If when={isCurrent()}>
+                                  <Icon icon={Check} size={12} style={{ color: p.brand, flexShrink: 0 }} />
+                                </If>
+                              </View>
+                            );
+                          }}
+                        </Each>
+                      </View>
+                    </Scroll>
+                  )}
+                </If>
+              </View>
+            )}
+          </If>
+        </Popover>
+      )}
+    </If>
+  );
+}
+
 export function Composer(props: {
   wb: Workbench;
   p: Palette;
@@ -96,9 +341,9 @@ export function Composer(props: {
   const wb = props.wb;
   const p = props.p;
   const scheme = props.scheme;
-  const contentHeight = signal(24);
+  const contentHeight = signal(22);
   const focused = signal(false);
-  const height = () => Math.min(168, Math.max(48, contentHeight() + SPACE.lg + SPACE.sm));
+  const height = () => Math.min(168, Math.max(40, contentHeight() + SPACE.md + SPACE.xs));
   // 丝滑打字机光标：隐藏原生硬跳光标，使用 UI 线程原生 Spring 驱动主光标 + 柔和拖影，
   // 连续输入时保持速度动量平滑滑行，停顿后切入平滑正弦呼吸闪烁。
   const caretBox = signal<{ x: number; y: number; h: number } | null>(null);
@@ -110,12 +355,12 @@ export function Composer(props: {
     () => caretVisible() && !typing() && !composing(),
   );
   const caretAnimX = createAnimatedValue(SPACE.lg);
-  const caretAnimY = createAnimatedValue(16);
+  const caretAnimY = createAnimatedValue(SPACE.md);
   const caretAnimScaleX = createAnimatedValue(1);
   const caretAnimScaleY = createAnimatedValue(1);
   const caretAnimOpacity = createAnimatedValue(0);
   const trailAnimX = createAnimatedValue(SPACE.lg);
-  const trailAnimY = createAnimatedValue(16);
+  const trailAnimY = createAnimatedValue(SPACE.md);
   const trailAnimScaleX = createAnimatedValue(1);
   const trailAnimScaleY = createAnimatedValue(1);
   const trailAnimOpacity = createAnimatedValue(0);
@@ -586,8 +831,8 @@ export function Composer(props: {
   });
 
   return (
-    <View style={{ paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.sm, paddingBottom: SPACE.xl }}>
-      <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", gap: GAP.group }}>
+    <View style={{ paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xs, paddingBottom: SPACE.md }}>
+      <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", gap: GAP.related }}>
         <If when={!!wb.chat.error()}>
           {() => (
             <View
@@ -915,7 +1160,7 @@ export function Composer(props: {
               onSelectionChange={({ start, end }) => {
                 const endOfPaste = pasteEnd;
                 pasteEnd = null;
-                if (start === end && end === endOfPaste && height() > 48) {
+                if (start === end && end === endOfPaste && height() > 40) {
                   // Windows 按扩高前的单行视口滚动；布局完成后重新定位，原地 setSelection 不会刷新滚动。
                   inputRef?.setSelection(0);
                   inputRef?.setSelection(end);
@@ -956,8 +1201,8 @@ export function Composer(props: {
                 height: height(),
                 maxHeight: 168,
                 paddingHorizontal: SPACE.lg,
-                paddingTop: SPACE.lg,
-                paddingBottom: SPACE.sm,
+                paddingTop: SPACE.md,
+                paddingBottom: SPACE.xs,
                 backgroundColor: "transparent",
                 color: p.charcoal,
                 fontSize: TYPE.body,
@@ -1016,7 +1261,7 @@ export function Composer(props: {
               alignItems: "center",
               gap: GAP.group,
               paddingHorizontal: compact() ? SPACE.sm : SPACE.md,
-              paddingBottom: SPACE.md,
+              paddingBottom: SPACE.sm,
               paddingTop: SPACE.xs,
             }}
           >
@@ -1026,7 +1271,7 @@ export function Composer(props: {
                   {() => <BackendPicker wb={wb} p={p} />}
                 </If>
                 <If when={!wb.usesAcp()}>
-                  <IconButton p={p} icon={ImagePlus} size={28} iconSize={15} accessibilityLabel="添加图片"
+                  <IconButton p={p} icon={ImagePlus} size={CONTROL.sm} iconSize={15} accessibilityLabel="添加图片"
                     tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
                 </If>
               </View>
@@ -1130,99 +1375,13 @@ export function Composer(props: {
               )}
             </If>
 
-            {/* 目标模式触发器 */}
-            {(() => {
-              const goal = () => wb.currentGoal();
-              const tone = () => (goal() ? goalStatusTone(p, goal()!.status) : null);
-              const label = () => {
-                const g = goal();
-                if (!g) return "目标";
-                const prog = computeGoalProgress(g);
-                if (g.status === "active") {
-                  return prog.totalSteps > 0 ? `目标 ${prog.doneSteps}/${prog.totalSteps}` : `目标 · ${prog.turnLabel}`;
-                }
-                return goalStatusLabel(g.status);
-              };
-              const tipText = () => {
-                const g = goal();
-                if (!g) return "开启目标模式（Ctrl+Shift+G · 或输入 /goal）";
-                return `编辑目标：${g.goal}（${goalStatusLabel(g.status)}）`;
-              };
-              return (
-                <View style={{ flexGrow: 1, alignItems: "flex-start" }}>
-                  <View
-                    testID="composer-goal-trigger"
-                    role="button"
-                    accessible
-                    accessibilityLabel={goal() ? "编辑当前目标" : "开启目标模式"}
-                    tooltip={tip(p, tipText())}
-                    onPress={() => wb.openGoalDialog(goal() ? "edit" : "create")}
-                    style={{
-                      height: 26,
-                      paddingHorizontal: compact() ? SPACE.xs : SPACE.sm,
-                      borderRadius: 7,
-                      borderCurve: "continuous",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: GAP.tight,
-                      backgroundColor: tone() ? tone()!.bg : "transparent",
-                      borderWidth: 1,
-                      borderColor: tone() ? tone()!.border : "transparent",
-                      flexShrink: 0,
-                      ...EASE_OUT,
-                    }}
-                    hoverStyle={{ backgroundColor: tone() ? tone()!.bg : p.ashHover }}
-                    activeStyle={{ backgroundColor: p.ashActive }}
-                  >
-                    <If when={!compact() || !!goal()}>
-                      <Icon icon={Target} size={13} style={{ color: tone() ? tone()!.fg : p.graphite, flexShrink: 0 }} />
-                    </If>
-                    <Text
-                      style={{
-                        fontSize: 11.5,
-                        lineHeight: 15,
-                        fontWeight: goal() ? 600 : 500,
-                        color: tone() ? tone()!.fg : p.graphite,
-                        fontFamily: FONT_SANS,
-                      }}
-                    >
-                      {label()}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })()}
-
-            <If when={!!project() && !compact()}>
-              {() => (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: GAP.tight,
-                    paddingHorizontal: SPACE.xs,
-                    paddingVertical: SPACE.xs,
-                    borderRadius: 6,
-                    borderCurve: "continuous",
-                    maxWidth: 170,
-                  }}
-                  tooltip={tip(p, project()?.path ?? "")}
-                >
-                  <Icon icon={Folder} size={11} style={{ color: p.mist }} />
-                  <Text
-                    style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}
-                  >
-                    {tailPath(project()?.path ?? "", 1)}
-                  </Text>
-                </View>
-              )}
-            </If>
+            <View style={{ flex: 1, minWidth: 0 }} />
 
             {/* 发送 / 停止 */}
             <If
               when={active()}
               else={
-                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
                   <If when={preparing()}>
                     {() => (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -1238,9 +1397,9 @@ export function Composer(props: {
                     tooltip={tip(p, preparing() ? "发送（Enter · 启动完成后自动发出）" : "发送（Enter）")}
                     onPress={submit}
                     style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 10,
+                      width: CONTROL.sm,
+                      height: CONTROL.sm,
+                      borderRadius: RADIUS.control,
                       borderCurve: "continuous",
                       alignItems: "center",
                       justifyContent: "center",
@@ -1267,7 +1426,7 @@ export function Composer(props: {
               }
             >
               {() => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
                   <If when={waitingStartToSend()}>
                     {() => (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -1291,9 +1450,10 @@ export function Composer(props: {
                     tooltip={tip(p, wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消待发送消息" : "停止生成")}
                     onPress={() => void wb.stop()}
                     style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 10,
+                      width: CONTROL.sm,
+                      height: CONTROL.sm,
+                      borderRadius: RADIUS.control,
+                      borderCurve: "continuous",
                       alignItems: "center",
                       justifyContent: "center",
                       backgroundColor: wb.chat.stopping() ? p.ash : p.ink,
@@ -1306,10 +1466,10 @@ export function Composer(props: {
                     <If
                       when={wb.chat.stopping()}
                       else={
-                        <Icon icon={Square} size={13} style={{ color: onAccent(p, scheme) }} />
+                        <Icon icon={Square} size={12} style={{ color: onAccent(p, scheme) }} />
                       }
                     >
-                      {() => <Spinner p={p} color={p.slate} size={13} />}
+                      {() => <Spinner p={p} color={p.slate} size={12} />}
                     </If>
                   </View>
                 </View>
@@ -1317,6 +1477,121 @@ export function Composer(props: {
             </If>
           </View>
         </View>
+        </View>
+
+        {/* 输入框底部上下文条：Git 分支（快捷切换）、项目目录与目标模式，释放输入卡内空间 */}
+        <View
+          testID="composer-context-bar"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: GAP.related,
+            paddingHorizontal: SPACE.xs,
+            minHeight: 24,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+            <ComposerGitBranch wb={wb} p={p} />
+            <If when={!!wb.git.status()?.isRepo && !!project() && !compact()}>
+              <View style={{ width: 1, height: 11, backgroundColor: p.hairlineStrong, flexShrink: 0 }} />
+            </If>
+            <If when={!!project() && (!wb.git.status()?.isRepo || !compact())}>
+              {() => (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: GAP.tight,
+                    paddingHorizontal: SPACE.xs,
+                    height: 24,
+                    borderRadius: 6,
+                    borderCurve: "continuous",
+                    maxWidth: 180,
+                    minWidth: 0,
+                    flexShrink: 1,
+                  }}
+                  tooltip={tip(p, project()?.path ?? "")}
+                >
+                  <Icon icon={Folder} size={11} style={{ color: p.mist, flexShrink: 0 }} />
+                  <Text
+                    style={{
+                      fontSize: TYPE.micro,
+                      lineHeight: 15,
+                      color: p.graphite,
+                      fontFamily: FONT_MONO,
+                      numberOfLines: 1,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {tailPath(project()?.path ?? "", 1)}
+                  </Text>
+                </View>
+              )}
+            </If>
+          </View>
+
+          {/* 目标模式触发器 */}
+          {(() => {
+            const goal = () => wb.currentGoal();
+            const tone = () => (goal() ? goalStatusTone(p, goal()!.status) : null);
+            const label = () => {
+              const g = goal();
+              if (!g) return "目标模式";
+              const prog = computeGoalProgress(g);
+              if (g.status === "active") {
+                return prog.totalSteps > 0 ? `目标 ${prog.doneSteps}/${prog.totalSteps}` : `目标 · ${prog.turnLabel}`;
+              }
+              return goalStatusLabel(g.status);
+            };
+            const tipText = () => {
+              const g = goal();
+              if (!g) return "开启目标模式（Ctrl+Shift+G · 或输入 /goal）";
+              return `编辑目标：${g.goal}（${goalStatusLabel(g.status)}）`;
+            };
+            return (
+              <View
+                testID="composer-goal-trigger"
+                role="button"
+                accessible
+                accessibilityLabel={goal() ? "编辑当前目标" : "开启目标模式"}
+                tooltip={tip(p, tipText())}
+                onPress={() => {
+                  if (!props.disabled) wb.openGoalDialog(goal() ? "edit" : "create");
+                }}
+                style={{
+                  height: 24,
+                  paddingHorizontal: SPACE.sm,
+                  borderRadius: 7,
+                  borderCurve: "continuous",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: GAP.tight,
+                  backgroundColor: tone() ? tone()!.bg : "transparent",
+                  borderWidth: 1,
+                  borderColor: tone() ? tone()!.border : "transparent",
+                  opacity: props.disabled ? 0.5 : 1,
+                  flexShrink: 0,
+                  ...EASE_OUT,
+                }}
+                hoverStyle={{ backgroundColor: props.disabled ? "transparent" : tone() ? tone()!.bg : p.ashHover }}
+                activeStyle={{ backgroundColor: props.disabled ? "transparent" : p.ashActive }}
+              >
+                <Icon icon={Target} size={12} style={{ color: tone() ? tone()!.fg : p.graphite, flexShrink: 0 }} />
+                <Text
+                  style={{
+                    fontSize: TYPE.micro,
+                    lineHeight: 15,
+                    fontWeight: goal() ? 600 : 500,
+                    color: tone() ? tone()!.fg : p.slate,
+                    fontFamily: FONT_SANS,
+                  }}
+                >
+                  {label()}
+                </Text>
+              </View>
+            );
+          })()}
         </View>
       </View>
     </View>

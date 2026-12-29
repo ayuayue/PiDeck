@@ -53,9 +53,10 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
   expect(wide.resume.x - (wide.create.x + wide.create.width)).toBe(GAP.group);
 });
 
-test("输入工具栏在窄宽往返时保持控件分组，发送按钮不被挤出", async () => {
+test("输入工具栏与底部上下文条在窄宽往返时保持控件分组，发送按钮、Git 分支与目标模式不被挤出", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("label:切换模型");
+  await app.waitFor("id:composer-git-branch");
   let modelWidth: number | undefined;
   for (const [width, height] of [[1040, 640], [1440, 900], [1040, 640]]) {
     await app.setViewport(width, height);
@@ -63,18 +64,44 @@ test("输入工具栏在窄宽往返时保持控件分组，发送按钮不被�
     const image = app.layout("label:添加图片");
     const model = app.layout("label:切换模型");
     const thinking = app.layout("label:切换思考强度");
-    const goal = app.layout("id:composer-goal-trigger");
     const send = app.layout("label:输入消息后可发送");
-    if (!card || !image || !model || !thinking || !goal || !send) throw new Error("缺少输入工具栏控件");
+    const contextBar = app.layout("id:composer-context-bar");
+    const gitBranch = app.layout("id:composer-git-branch");
+    const goal = app.layout("id:composer-goal-trigger");
+    if (!card || !image || !model || !thinking || !send || !contextBar || !gitBranch || !goal) {
+      throw new Error("缺少输入工具栏或底部上下文条控件");
+    }
     // 默认短模型名在窄窗口也要显示完整，不能靠截字给分组腾空间。
     modelWidth ??= model.width;
     expect(model.width).toBe(modelWidth);
     expect(model.x - image.x - image.width).toBe(GAP.group);
     expect(thinking.x - model.x - model.width).toBe(GAP.related);
-    expect(goal.x - thinking.x - thinking.width).toBe(GAP.group);
-    expect(send.x - goal.x - goal.width).toBeGreaterThanOrEqual(GAP.group);
+    expect(send.x - thinking.x - thinking.width).toBeGreaterThanOrEqual(GAP.group);
     expect(send.x + send.width).toBeLessThanOrEqual(card.x + card.width - SPACE.sm);
+    // 底部上下文条紧贴输入框下方，左放 Git 分支、右放目标模式，不超出输入卡左右边界。
+    expect(contextBar.y).toBeGreaterThanOrEqual(card.y + card.height);
+    expect(gitBranch.x).toBeGreaterThanOrEqual(card.x);
+    expect(goal.x).toBeGreaterThan(gitBranch.x + gitBranch.width);
+    expect(goal.x + goal.width).toBeLessThanOrEqual(card.x + card.width);
   }
+
+  // 点击输入框旁的 Git 分支弹出切换列表，可直接切换分支。
+  await app.press("id:composer-git-branch");
+  await app.waitFor("label:快捷切换分支 main");
+  await app.press("label:快捷切换分支 main");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 main")), { timeout: 4000 });
+
+  // 打开会话并发送消息后，状态胶囊位于顶部标题栏（而非标签栏尾部）。
+  await app.press("label:继续最近会话");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("测试全部通过")));
+  await app.type("id:composer-input", "只回复 ok");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:titlebar-session-status");
+  await app.waitUntil(() => app.texts("id:titlebar-session-status").includes("已完成"), { timeout: 5000 });
+  const statusPill = app.layout("id:titlebar-session-status");
+  if (!statusPill) throw new Error("顶部标题栏缺少会话状态胶囊");
+  expect(statusPill.y + statusPill.height).toBeLessThanOrEqual(42);
+  expect(statusPill.x).toBeLessThan(600);
 });
 
 test("最小窗口新会话的开场建议完整显示在输入框上方", async () => {

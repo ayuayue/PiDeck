@@ -8,7 +8,6 @@ import {
   FileDown,
   Folder,
   FolderOpen,
-  GitBranch,
   MessageSquare,
   Pencil,
   Pin,
@@ -27,7 +26,7 @@ import type { Palette } from "./theme";
 import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import { draftTabProject } from "./sessionTabs";
 import type { Workbench } from "./workbench";
-import { Dot, Pill, Spinner, tip } from "./widgets";
+import { Dot, Spinner, tip } from "./widgets";
 import { RestartAgentDialog } from "./WorkspaceDialogs";
 
 function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: string }) {
@@ -593,8 +592,6 @@ export function SessionTabsBar(props: {
   wb: Workbench;
   p: Palette;
   readOnly: () => boolean;
-  headerActive: () => boolean;
-  headerError: () => boolean;
 }) {
   const wb = props.wb;
   const p = props.p;
@@ -602,9 +599,6 @@ export function SessionTabsBar(props: {
 
   const view = wb.view;
   const session = wb.selectedSession;
-  const gitStatus = wb.git.status;
-  const streaming = wb.chat.streaming;
-  const preparing = wb.chat.preparing;
 
   const sessionOwner = () => {
     const ses = session();
@@ -746,132 +740,25 @@ export function SessionTabsBar(props: {
         </Scroll>
       </View>
 
-      {/* 右侧紧凑状态与当前会话操作区 */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: GAP.related,
-          paddingLeft: SPACE.sm,
-          paddingRight: SPACE.md,
-          borderLeftWidth: 1,
-          borderLeftColor: p.hairline,
-          flexShrink: 0,
-        }}
-      >
-        <If when={view() === "session" && !!gitStatus()?.isRepo}>
-          {() => (
-            <View
-              role="button"
-              accessible
-              accessibilityLabel="查看 Git 改动"
-              tooltip={tip(p, "打开 Git 面板")}
-              onPress={() => {
-                if (!wb.drawerOpen()) wb.toggleDrawer();
-                wb.setDrawerTab("git");
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: GAP.tight,
-                paddingHorizontal: SPACE.sm,
-                paddingVertical: SPACE.xs,
-                borderRadius: 6,
-                borderCurve: "continuous",
-                backgroundColor: p.ash,
-                maxWidth: 132,
-                flexShrink: 0,
-                ...EASE_OUT,
-              }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
-              activeStyle={{ backgroundColor: p.ashActive }}
-            >
-              <Icon icon={GitBranch} size={11.5} style={{ color: p.graphite, flexShrink: 0 }} />
-              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-                {gitStatus()?.branch || "HEAD"}
-              </Text>
-              <If when={!gitStatus()?.clean}>
-                <Pill p={p} tone="warning">
-                  {gitStatus()?.files.length ?? 0}
-                </Pill>
-              </If>
-            </View>
-          )}
-        </If>
-
-        <If when={props.readOnly() || wb.activeViewIndicator() !== "none"}>
-          {() => {
-            const state = () => wb.activeViewIndicator();
-            const dot = () =>
-              state() === "running"
-                ? p.statusRunning
-                : state() === "completed"
-                  ? p.info
-                  : state() === "failed"
-                    ? p.danger
-                    : null;
-            const bg = () =>
-              state() === "running"
-                ? p.warningBg
-                : state() === "failed"
-                  ? p.dangerBg
-                  : "transparent";
-            const fg = () =>
-              state() === "running"
-                ? p.warning
-                : state() === "completed"
-                  ? p.info
-                  : state() === "failed"
-                    ? p.danger
-                    : p.graphite;
-            const label = () =>
-              props.readOnly()
-                ? "只读"
-                : state() === "running"
-                  ? streaming() || wb.chat.compacting()
-                    ? "运行中"
-                    : preparing()
-                      ? "启动中"
-                      : "发送中"
-                  : state() === "failed"
-                    ? "启动失败"
-                    : "已完成";
-            return (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: GAP.tight,
-                  paddingHorizontal: SPACE.xs,
-                  paddingVertical: SPACE.xs,
-                  borderRadius: 999,
-                  backgroundColor: bg(),
-                  flexShrink: 0,
-                }}
-              >
-                <If when={!props.readOnly() && dot() !== null}>
-                  {() => <Dot color={dot()!} size={6} pulse={state() === "running"} />}
-                </If>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    lineHeight: 14,
-                    fontWeight: 500,
-                    fontFamily: FONT_SANS,
-                    color: fg(),
-                  }}
-                >
-                  {label()}
-                </Text>
-              </View>
-            );
-          }}
-        </If>
-
-        <If when={view() === "session" && !!session()}>
-          {() => <SessionActions wb={wb} p={p} session={() => session()!} readOnly={props.readOnly} />}
-        </If>
-      </View>
+      {/* 右侧紧凑会话操作区（状态胶囊已上移至顶部标题栏，Git 分支已移至输入框下方） */}
+      <If when={view() === "session" && !!session()}>
+        {() => (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: GAP.related,
+              paddingLeft: SPACE.sm,
+              paddingRight: SPACE.md,
+              borderLeftWidth: 1,
+              borderLeftColor: p.hairline,
+              flexShrink: 0,
+            }}
+          >
+            <SessionActions wb={wb} p={p} session={() => session()!} readOnly={props.readOnly} />
+          </View>
+        )}
+      </If>
     </View>
   );
 }
