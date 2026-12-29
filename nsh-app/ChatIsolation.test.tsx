@@ -123,6 +123,84 @@ test("旧会话的分页返回不会覆盖新会话或解除新会话的加载�
 });
 
 // 只放行一次真实轮询；每个用例结束时都卸载引擎，避免定时器串入后续测试。
+test("搜索索引就绪时复用输入防抖，不重复发起同一查询", async () => {
+  const queries: string[] = [];
+  const { wb } = setup({
+    indexStatus: async () => ({ ready: true, indexing: false, total: 0, indexed: 0, errors: 0, startedAt: 0, finishedAt: 1 }),
+    searchSessions: async (query) => {
+      queries.push(query);
+      return { total: 0, results: [], indexing: false, indexed: 0, totalDocs: 0 };
+    },
+  });
+  wb.setSearchQuery("旧");
+  wb.setSearchQuery("新");
+  wb.refreshIndex();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  expect(queries).toEqual(["新"]);
+  expect(wb.searchStatus()).toBe("ready");
+});
+
+test("空闲聊天降低轮询频率，发送后立即恢复快速轮询", async () => {
+  let calls = 0;
+  const first = deferred<void>();
+  const { wb, select } = setup({
+    chatPoll: async () => {
+      calls++;
+      first.resolve();
+      return emptyPoll;
+    },
+  });
+  try {
+    await select("a");
+    await first.promise;
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    expect(calls).toBe(1);
+    wb.draft.set("继续");
+    await wb.send();
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(calls > 1).toBe(true);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("终端空轮询保留标签引用，停止时串行补拉尾部输出", async () => {
+  const tab = { id: "t", projectId: "p", shell: "sh", shellLabel: "sh", title: "sh", cwd: "p", startedAt: 1, running: true, exitCode: null };
+  const empty = { id: "t", cursor: 0, data: "", dropped: false, running: true, exitCode: null };
+  const initial = deferred<typeof empty>();
+  const pending = deferred<typeof empty>();
+  const started = deferred<void>();
+  const cursors: number[] = [];
+  const { wb } = setup({
+    terminalShells: async () => ({ shells: [], default: "sh" }),
+    terminalList: async () => ({ tabs: [tab] }),
+    terminalPoll: async (_, since) => {
+      cursors.push(since);
+      if (cursors.length === 1) return initial.promise;
+      if (cursors.length === 2) {
+        started.resolve();
+        return pending.promise;
+      }
+      return { ...empty, data: since === 0 ? "AB" : "B", cursor: 2, running: false, exitCode: 0 };
+    },
+    terminalStop: async () => ({ ok: true, tab: { ...tab, running: false, exitCode: 0 } }),
+  });
+  try {
+    await wb.ensureTerminal();
+    const tabs = wb.terminal.tabs();
+    initial.resolve(empty);
+    await started.promise;
+    const unchanged = wb.terminal.tabs() === tabs;
+    const stopping = wb.stopTerminal();
+    await Promise.resolve();
+    const count = cursors.length;
+    pending.resolve({ ...empty, data: "A", cursor: 1 });
+    await stopping;
+    expect(count).toBe(2);
+    expect(unchanged).toBe(true);
+    expect(wb.activeTerminal()?.output).toBe(tabs[0].output + "AB");
+    expect(wb.activeTerminal()?.running).toBe(false);
+  } finally { wb.goHome(); }
+}, 3000);
+
 function controlledPoll() {
   const started = deferred<void>();
   const result = deferred<ChatPollResponse>();
@@ -438,6 +516,27 @@ test("停止期间进程退出：保留部分回复，结束工具与重试状�
     const [text, tool] = answer?.blocks ?? [];
     expect(text?.type === "text" && text.text).toBe("半条回复");
     expect(tool?.type === "tool" && tool.done && tool.isError).toBe(true);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("同一轮轮询合并连续增量，不跨思考、工具和正文边界", async () => {
+  const poll = controlledPoll();
+  const { wb, select } = setup({ chatPoll: poll.chatPoll });
+  try {
+    await select("a");
+    await poll.deliver({
+      state: { status: "streaming", streaming: true },
+      events: [
+        { kind: "assistant_start", id: "a1" },
+        { kind: "thinking_delta", delta: "先" }, { kind: "thinking_delta", delta: "检查" },
+        ...Array.from({ length: 120 }, () => ({ kind: "text_delta", delta: "甲" })),
+        { kind: "tool_start", toolCallId: "t", toolName: "read" },
+        { kind: "text_delta", delta: "乙" }, { kind: "text_delta", delta: "丙" },
+      ],
+    });
+    const blocks = wb.timeline().find((row) => row.kind === "assistant")?.blocks ?? [];
+    expect(blocks.map((block) => block.type)).toEqual(["thinking", "text", "tool", "text"]);
+    expect(blocks.map((block) => block.type === "tool" ? block.id : block.text)).toEqual(["先检查", "甲".repeat(120), "t", "乙丙"]);
   } finally { wb.goHome(); }
 }, 3000);
 

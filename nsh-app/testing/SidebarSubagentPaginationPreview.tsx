@@ -35,6 +35,9 @@ const alphaRoots = Array.from({ length: 34 }, (_, i) =>
   makeSession(`alpha-${i + 1}`, "alpha", `项目会话 ${i + 1}`, i * 2 + 1),
 );
 const alphaSubagents = [
+  ...Array.from({ length: 35 }, (_, i) => makeSession(`bulk-${i}`, "alpha", `并行任务 ${i + 1}`, 4 + i, {
+    parentSessionId: "alpha-2", isSubagent: true,
+  })),
   makeSession("alpha-1-sub-1", "alpha", "研究子代理", 2, {
     parentSessionId: "alpha-1",
     isSubagent: true,

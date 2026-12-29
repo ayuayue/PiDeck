@@ -200,8 +200,11 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   expect(app.texts()).toContain("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。");
   const reply = app.layout("text:测试全部通过，第一版界面已可上手。");
   const copy = app.layout("label:复制回复 4");
-  if (!reply || !copy) throw new Error("缺少第二轮回复或操作栏");
-  expect(copy.y - reply.y - reply.height).toBe(GAP.related);
+  const quickReply = app.layout("label:快捷回复：看预览");
+  if (!reply || !copy || !quickReply) throw new Error("缺少第二轮回复或操作栏");
+  // 快捷回复撑起整行，复制按钮在行内居中；正文间距从操作栏上沿测量。
+  expect(quickReply.y - reply.y - reply.height).toBe(GAP.related);
+  expect(copy.y + copy.height / 2).toBe(quickReply.y + quickReply.height / 2);
   await app.press("label:执行过程 已思考 · 读取文件 1 · 运行命令 1");
   await app.waitUntil(() => app.shows("读取文件"));
   await app.press("读取文件");

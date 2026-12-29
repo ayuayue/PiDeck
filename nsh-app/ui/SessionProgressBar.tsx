@@ -1,4 +1,4 @@
-import { computed, linkedSignal, Scroll, Text, View } from "nsh";
+import { computed, linkedSignal, List, Text, View } from "nsh";
 import { Bot, ChevronDown, ChevronUp, ListTodo } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { deriveSessionProgress, progressEvents, type ProgressStatus } from "./sessionProgress";
@@ -84,27 +84,26 @@ export function SessionProgressBar(props: {
             </View>
             <If when={expanded()}>
               {() => (
-                <Scroll style={{ height: Math.min(5, rows().length) * CONTROL.sm }}>
-                  <Each of={rows()} key={(item, index) => `${item.agent}:${item.id}:${index}`}>
-                    {(item) => (
-                      <View
-                        style={{ flexDirection: "row", alignItems: "center", height: CONTROL.sm,
-                          paddingHorizontal: SPACE.sm, gap: GAP.related }}
-                      >
-                        <View tooltip={tip(p, item().text)}>
-                          <Icon icon={item().agent ? Bot : ListTodo} size={13} style={{ color: p.graphite }} />
-                        </View>
-                        <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis",
-                          fontSize: TYPE.control, color: item().status === "completed" ? p.graphite : p.inkStrong }}>
-                          {item().text}
-                        </Text>
-                        <Text style={{ fontSize: TYPE.caption, color: color(item().status) }}>
-                          {labels.status[item().status]}
-                        </Text>
+                <List each={rows()} keyExtractor={(item, index) => `${item.agent}:${item.id}:${index}`}
+                  estimatedItemSize={CONTROL.sm} style={{ height: Math.min(5, rows().length) * CONTROL.sm }}>
+                  {(item) => (
+                    <View
+                      style={{ flexDirection: "row", alignItems: "center", height: CONTROL.sm,
+                        paddingHorizontal: SPACE.sm, gap: GAP.related }}
+                    >
+                      <View tooltip={tip(p, item().text)}>
+                        <Icon icon={item().agent ? Bot : ListTodo} size={13} style={{ color: p.graphite }} />
                       </View>
-                    )}
-                  </Each>
-                </Scroll>
+                      <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis",
+                        fontSize: TYPE.control, color: item().status === "completed" ? p.graphite : p.inkStrong }}>
+                        {item().text}
+                      </Text>
+                      <Text style={{ fontSize: TYPE.caption, color: color(item().status) }}>
+                        {labels.status[item().status]}
+                      </Text>
+                    </View>
+                  )}
+                </List>
               )}
             </If>
           </View>

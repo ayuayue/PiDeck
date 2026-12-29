@@ -118,6 +118,33 @@ export function buildGitFileTree<T extends { path: string }>(files: T[]): GitTre
   return sortNodes(nodes);
 }
 
+export type GitRow<T extends { path: string }> =
+  | { kind: "file"; file: T; depth: number; label?: string }
+  | { kind: "dir"; dir: GitTreeDirNode<T>; depth: number; key: string; expanded: boolean };
+
+/** 一层虚拟列表只收展开行；目录操作仍使用完整子树的路径，不能只操作视口里的文件。 */
+export function visibleGitRows<T extends { path: string }>(
+  tree: GitTreeNode<T>[],
+  prefix: string,
+  collapsed: Readonly<Record<string, boolean>>,
+): GitRow<T>[] {
+  const rows: GitRow<T>[] = [];
+  function visit(nodes: GitTreeNode<T>[], depth: number) {
+    for (const node of nodes) {
+      if (node.kind === "file") {
+        rows.push({ kind: "file", file: node.file, label: node.name, depth });
+      } else {
+        const key = `${prefix}:${node.id}`;
+        const expanded = !collapsed[key];
+        rows.push({ kind: "dir", dir: node, depth, key, expanded });
+        if (expanded) visit(node.children, depth + 1);
+      }
+    }
+  }
+  visit(tree, 0);
+  return rows;
+}
+
 /** 拆分文件路径为目录前缀与文件名。 */
 export function splitDirAndName(path: string): { dir: string; name: string } {
   const normalized = path.replace(/\\/g, "/");

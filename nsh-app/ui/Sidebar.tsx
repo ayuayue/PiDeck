@@ -1,4 +1,4 @@
-import { Clipboard, signal, Scroll, Text, View, type Signal } from "nsh";
+import { Clipboard, List, signal, Scroll, Text, View, type Signal } from "nsh";
 import { ContextMenu, Input, MenuItem, MenuSeparator, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -697,20 +697,20 @@ function ArchivedSection(props: {
   );
 }
 
-function SearchResultRow(props: { wb: Workbench; p: Palette; session: SearchResult; now: number }) {
+function SearchResultRow(props: { wb: Workbench; p: Palette; session: () => SearchResult; now: number }) {
   const wb = props.wb;
   const p = props.p;
   const session = props.session;
-  const selected = () => wb.selectedSessionId() === session.id;
-  const pinned = () => wb.pinnedSessionIds().includes(session.id);
-  const projectName = () => wb.projects().find((project) => project.id === session.projectId)?.name ?? "未归属项目";
+  const selected = () => wb.selectedSessionId() === session().id;
+  const pinned = () => wb.pinnedSessionIds().includes(session().id);
+  const projectName = () => wb.projects().find((project) => project.id === session().projectId)?.name ?? "未归属项目";
   return (
     <View
       role="button"
       focusable
       accessible
-      accessibilityLabel={`会话 ${session.title}`}
-      onPress={() => wb.openSearchSession(session)}
+      accessibilityLabel={`会话 ${session().title}`}
+      onPress={() => wb.openSearchSession(session())}
       hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
       activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
       style={{
@@ -735,16 +735,16 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: SearchResu
             numberOfLines: 1,
           }}
         >
-          {session.title}
+          {session().title}
         </Text>
         <If when={pinned()}>
           <Icon icon={Pin} size={11} style={{ color: p.warning }} />
         </If>
-        <Pill p={p} tone={session.matchIn === "content" ? "accent" : "neutral"} mono>
-          {session.matchIn === "content" ? "内容" : session.matchIn === "title" ? "标题" : "匹配"}
+        <Pill p={p} tone={session().matchIn === "content" ? "accent" : "neutral"} mono>
+          {session().matchIn === "content" ? "内容" : session().matchIn === "title" ? "标题" : "匹配"}
         </Pill>
       </View>
-      <If when={!!session.snippet}>
+      <If when={!!session().snippet}>
         <Text
           style={{
             fontSize: 11.5,
@@ -753,15 +753,15 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: SearchResu
             numberOfLines: 2,
           }}
         >
-          {session.snippet}
+          {session().snippet}
         </Text>
       </If>
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
         <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-          {projectName()} · {shortModel(session.model)}
+          {projectName()} · {shortModel(session().model)}
         </Text>
         <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
-          {relTime(session.updatedAt, props.now)}
+          {relTime(session().updatedAt, props.now)}
         </Text>
       </View>
     </View>
@@ -1170,19 +1170,23 @@ function ChatContent(props: {
         <EmptyHint p={p} text="在 Chat 会话右侧点图钉，可把常用聊天固定在这里。" />
       </If>
       <View style={{ paddingHorizontal: SPACE.sm }}>
-        <Each of={pinned()} key={sessionRowKey}>
-          {(getSession) => (
-            <SessionRow
-              wb={wb}
-              p={p}
-              session={getSession()}
-              now={props.now}
-              projectName={projectName(getSession().projectId)}
-              showPinAction
-              onPress={() => wb.openSearchSession(getSession())}
-            />
+        <List each={pinned()} viewport="parent" estimatedItemSize={55} keyExtractor={sessionRowKey}>
+          {(item) => (
+            <Each of={[item()]} key={sessionRowKey}>
+              {(getSession) => (
+                <SessionRow
+                  wb={wb}
+                  p={p}
+                  session={getSession()}
+                  now={props.now}
+                  projectName={projectName(getSession().projectId)}
+                  showPinAction
+                  onPress={() => wb.openSearchSession(getSession())}
+                />
+              )}
+            </Each>
           )}
-        </Each>
+        </List>
       </View>
 
       <SectionLabel p={p} label="Chat 最近会话" count={othersTotal()} />
@@ -1242,10 +1246,13 @@ function SessionTreeBranch(props: {
 }) {
   const depth = props.depth ?? 0;
   const node = props.node;
+  const childPage = 10;
+  const childLimit = signal(childPage);
   const localExpanded = signal(false);
   const isExpanded = () =>
     props.expandedSubagentIds ? !!props.expandedSubagentIds()[node.session.id] : localExpanded();
   const toggleExpanded = () => {
+    if (isExpanded()) childLimit.set(childPage);
     if (props.expandedSubagentIds) {
       const current = props.expandedSubagentIds();
       props.expandedSubagentIds.set({ ...current, [node.session.id]: !current[node.session.id] });
@@ -1280,7 +1287,7 @@ function SessionTreeBranch(props: {
               borderLeftColor: props.p.hairline,
             }}
           >
-            <Each of={node.children} key={(child) => `${sessionRowKey(child.session)}:${child.children.length}`}>
+            <Each of={node.children.slice(0, childLimit())} key={(child) => `${sessionRowKey(child.session)}:${child.children.length}`}>
               {(getChild) => (
                 <SessionTreeBranch
                   wb={props.wb}
@@ -1297,6 +1304,22 @@ function SessionTreeBranch(props: {
                 />
               )}
             </Each>
+            <If when={node.children.length > childPage}>
+              {() => (
+                <SessionPaginationFooter
+                  p={props.p}
+                  hasMore={childLimit() < node.children.length}
+                  canCollapse={childLimit() > childPage}
+                  remaining={node.children.length - childLimit()}
+                  loading={false}
+                  compact={props.compact}
+                  loadMoreLabel={`加载更多子代理 ${node.session.title}`}
+                  collapseLabel={`收起更多子代理 ${node.session.title}`}
+                  onLoadMore={() => childLimit.update((n) => n + childPage)}
+                  onCollapse={() => childLimit.set(childPage)}
+                />
+              )}
+            </If>
           </View>
         )}
       </If>
@@ -1304,14 +1327,28 @@ function SessionTreeBranch(props: {
   );
 }
 
-function ProjectRow(props: {
+interface ProjectRowsProps {
   wb: Workbench;
   p: Palette;
-  project: Project;
   now: number;
   list: ReturnType<typeof createProjectList>;
   expandedSubagentIds: Signal<Record<string, boolean>>;
-}) {
+}
+
+function ProjectRows(props: ProjectRowsProps) {
+  return (
+    <List each={props.list.items()} viewport="parent" estimatedItemSize={54}
+      contentStyle={{ gap: GAP.related }} keyExtractor={(project) => project.id}>
+      {(item) => (
+        <Each of={[item()]} key={(project) => project.id}>
+          {(project) => <ProjectRow {...props} project={project()} />}
+        </Each>
+      )}
+    </List>
+  );
+}
+
+function ProjectRow(props: ProjectRowsProps & { project: Project }) {
   const wb = props.wb;
   const p = props.p;
   const projectId = props.project.id;
@@ -1625,18 +1662,7 @@ function ProjectGroupSection(props: {
           <If when={members().length === 0}>
             <EmptyHint p={p} text="分组里还没有目录，点右上角设置加入项目。" />
           </If>
-          <Each of={members()} key={(project) => project.id}>
-            {(getProject) => (
-              <ProjectRow
-                wb={wb}
-                p={p}
-                project={getProject()}
-                now={props.now}
-                list={list}
-                expandedSubagentIds={props.expandedSubagentIds}
-              />
-            )}
-          </Each>
+          <ProjectRows wb={wb} p={p} list={list} now={props.now} expandedSubagentIds={props.expandedSubagentIds} />
         </View>
       </If>
     </View>
@@ -1751,18 +1777,7 @@ function ProjectsContent(props: {
         <EmptyHint p={p} text="所有项目目录都已在分组中。" />
       </If>
       <View style={{ paddingHorizontal: SPACE.sm, gap: GAP.related }}>
-        <Each of={ungrouped()} key={(project) => project.id}>
-          {(getProject) => (
-            <ProjectRow
-              wb={wb}
-              p={p}
-              project={getProject()}
-              list={list}
-              now={props.now}
-              expandedSubagentIds={props.expandedSubagentIds}
-            />
-          )}
-        </Each>
+        <ProjectRows wb={wb} p={p} list={list} now={props.now} expandedSubagentIds={props.expandedSubagentIds} />
       </View>
 
       <ArchivedSection wb={wb} p={p} now={props.now} expandedSubagentIds={props.expandedSubagentIds} />
@@ -1840,11 +1855,9 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
         />
       </If>
       <View style={{ paddingHorizontal: SPACE.sm }}>
-        <Each of={wb.searchResults()} key={(session) => session.id}>
-          {(getSession) => (
-            <SearchResultRow wb={wb} p={p} session={getSession()} now={props.now} />
-          )}
-        </Each>
+        <List each={wb.searchResults()} viewport="parent" estimatedItemSize={86} keyExtractor={(session) => session.id}>
+          {(session) => <SearchResultRow wb={wb} p={p} session={session} now={props.now} />}
+        </List>
       </View>
       <If when={wb.searchResults().length > 0}>
         <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>

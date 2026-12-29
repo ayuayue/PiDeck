@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, List, Scroll, signal, Text, View } from "nsh";
 import { isImageFilePath } from "./fileLinks";
 import { FilePreview } from "./FilePreview";
 import { fileUrl, ResourceMenu } from "./LinkActions";
@@ -77,157 +77,148 @@ function fileIcon(name: string): any {
   return FileText;
 }
 
-function TreeLevel(props: { wb: Workbench; p: Palette; path: string; depth: number }) {
-  const wb = props.wb;
-  const p = props.p;
-  const path = props.path;
-  const depth = props.depth;
-  const entries = () => wb.files.tree()[path] ?? [];
-
+function FileTree(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const rows = computed(() => {
+    const tree = wb.files.tree();
+    const expanded = wb.files.expanded();
+    const rows: { entry: FileEntry; depth: number }[] = [];
+    function visit(path: string, depth: number) {
+      for (const entry of tree[path] ?? []) {
+        rows.push({ entry, depth });
+        if (entry.isDir && expanded[entry.path]) visit(entry.path, depth + 1);
+      }
+    }
+    visit("", 0);
+    return rows;
+  });
   return (
-    <Each of={entries()} key={(entry) => entry.path}>
-      {(entry) => {
-        const value = entry();
-        const expanded = () => !!wb.files.expanded()[value.path];
-        const selected = () => wb.files.previewPath() === value.path;
-        const pad = SPACE.sm + depth * GAP.block;
-        if (value.isDir) {
-          return (
-            <View style={{ gap: 0 }}>
-              <View
-                role="button"
-                accessible
-                accessibilityLabel={`目录 ${value.name}`}
-                onPress={() => wb.toggleDir(value.path)}
-                style={{
-                  height: 29,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: GAP.tight,
-                  paddingLeft: pad,
-                  paddingRight: SPACE.sm,
-                  borderRadius: 7,
-                  borderCurve: "continuous",
-                  backgroundColor: expanded() ? p.ash : "transparent",
-                  ...EASE_OUT,
-                }}
-                hoverStyle={{ backgroundColor: p.ashHover }}
-                activeStyle={{ backgroundColor: p.ashActive }}
-              >
-                <Icon
-                  icon={ChevronRight}
-                  size={12}
-                  style={{
-                    color: expanded() ? p.slate : p.mist,
-                    flexShrink: 0,
-                    transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
-                    transitionProperty: "transform",
-                    transitionDuration: 160,
-                    transitionTimingFunction: "ease-out",
-                  }}
-                />
-                <Icon
-                  icon={expanded() ? FolderOpen : Folder}
-                  size={14}
-                  style={{ color: expanded() ? p.inkStrong : p.graphite, flexShrink: 0 }}
-                />
-                <Text
-                  style={{
-                    flex: 1,
-                    fontSize: 12.5,
-                    lineHeight: 17,
-                    fontWeight: expanded() ? 600 : 500,
-                    color: expanded() ? p.inkStrong : p.charcoal,
-                    numberOfLines: 1,
-                  }}
-                >
-                  {value.name}
-                </Text>
-              </View>
-              <If when={expanded()}>
-                {() => (
-                  <View style={{ gap: 0 }}>
-                    <If
-                      when={wb.files.loadingDir() === value.path}
-                      else={
-                        <If when={wb.files.tree()[value.path] !== undefined}>
-                          {() => (
-                            <TreeLevel wb={wb} p={p} path={value.path} depth={depth + 1} />
-                          )}
-                        </If>
-                      }
-                    >
-                      {() => (
-                        <View
-                          style={{
-                            height: 26,
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: GAP.tight,
-                            paddingLeft: pad + GAP.block,
-                          }}
-                        >
-                          <Spinner p={p} size={11} />
-                          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>加载中…</Text>
-                        </View>
-                      )}
-                    </If>
-                  </View>
-                )}
-              </If>
-            </View>
-          );
-        }
-        const row = (
-          <View
-            role="button"
-            accessible
-            accessibilityLabel={`文件 ${value.name}`}
-            dragValue={{ projectId: wb.selectedProjectId(), filePath: value.path }}
-            tooltip={tip(p, `${value.path} · 拖到输入框引用`)}
-            onPress={() => void wb.openFile(value.path)}
-            style={{
-              height: 29,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: GAP.tight,
-              paddingLeft: pad + GAP.block,
-              paddingRight: SPACE.sm,
-              borderRadius: 7,
-              borderCurve: "continuous",
-              borderWidth: 1,
-              borderColor: selected() ? p.hairline : "transparent",
-              backgroundColor: selected() ? p.paper : "transparent",
-              boxShadow: selected() ? p.shadowCard : undefined,
-              ...EASE_OUT,
-            }}
-            hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
-            activeStyle={{ backgroundColor: p.ashActive }}
-          >
-            <Icon
-              icon={fileIcon(value.name)}
-              size={13}
-              style={{ color: selected() ? p.inkStrong : fileIconColor(value.name, p), flexShrink: 0 }}
-            />
-            <Text
-              style={{
-                flex: 1,
-                fontSize: 12.5,
-                lineHeight: 17,
-                fontWeight: selected() ? 600 : 400,
-                color: selected() ? p.inkStrong : p.charcoal,
-                numberOfLines: 1,
-              }}
-            >
-              {value.name}
-            </Text>
-          </View>
-        );
-        const url = fileUrl(joinProjectPath(wb.selectedProject()?.path ?? "", value.path));
-        return <ResourceMenu wb={wb} p={p} url={url} trigger={row} />;
-      }}
-    </Each>
+    <List each={rows()} viewport="parent" estimatedItemSize={29} keyExtractor={(row) => row.entry.path}>
+      {(item) => (
+        <Each of={[item()]} key={(row) => row.entry.path + (row.entry.isDir ? "/" : "")}>
+          {(row) => <FileTreeRow wb={wb} p={p} entry={row().entry} depth={row().depth} />}
+        </Each>
+      )}
+    </List>
   );
+}
+
+function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth: number }) {
+  const { wb, p, entry: value, depth } = props;
+  const expanded = () => !!wb.files.expanded()[value.path];
+  const selected = () => wb.files.previewPath() === value.path;
+  const pad = SPACE.sm + depth * GAP.block;
+  if (value.isDir) {
+    return (
+      <View style={{ gap: 0 }}>
+        <View
+          role="button"
+          accessible
+          accessibilityLabel={`目录 ${value.name}`}
+          onPress={() => wb.toggleDir(value.path)}
+          style={{
+            height: 29,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: GAP.tight,
+            paddingLeft: pad,
+            paddingRight: SPACE.sm,
+            borderRadius: 7,
+            borderCurve: "continuous",
+            backgroundColor: expanded() ? p.ash : "transparent",
+            ...EASE_OUT,
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon
+            icon={ChevronRight}
+            size={12}
+            style={{
+              color: expanded() ? p.slate : p.mist,
+              flexShrink: 0,
+              transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
+              transitionProperty: "transform",
+              transitionDuration: 160,
+              transitionTimingFunction: "ease-out",
+            }}
+          />
+          <Icon
+            icon={expanded() ? FolderOpen : Folder}
+            size={14}
+            style={{ color: expanded() ? p.inkStrong : p.graphite, flexShrink: 0 }}
+          />
+          <Text
+            style={{
+              flex: 1,
+              fontSize: 12.5,
+              lineHeight: 17,
+              fontWeight: expanded() ? 600 : 500,
+              color: expanded() ? p.inkStrong : p.charcoal,
+              numberOfLines: 1,
+            }}
+          >
+            {value.name}
+          </Text>
+        </View>
+        <If when={expanded() && wb.files.loadingDir() === value.path}>
+          {() => (
+            <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.tight, paddingLeft: pad + GAP.block }}>
+              <Spinner p={p} size={11} />
+              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>加载中…</Text>
+            </View>
+          )}
+        </If>
+      </View>
+    );
+  }
+  const row = (
+    <View
+      role="button"
+      accessible
+      accessibilityLabel={`文件 ${value.name}`}
+      dragValue={{ projectId: wb.selectedProjectId(), filePath: value.path }}
+      tooltip={tip(p, `${value.path} · 拖到输入框引用`)}
+      onPress={() => void wb.openFile(value.path)}
+      style={{
+        height: 29,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: GAP.tight,
+        paddingLeft: pad + GAP.block,
+        paddingRight: SPACE.sm,
+        borderRadius: 7,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: selected() ? p.hairline : "transparent",
+        backgroundColor: selected() ? p.paper : "transparent",
+        boxShadow: selected() ? p.shadowCard : undefined,
+        ...EASE_OUT,
+      }}
+      hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
+    >
+      <Icon
+        icon={fileIcon(value.name)}
+        size={13}
+        style={{ color: selected() ? p.inkStrong : fileIconColor(value.name, p), flexShrink: 0 }}
+      />
+      <Text
+        style={{
+          flex: 1,
+          fontSize: 12.5,
+          lineHeight: 17,
+          fontWeight: selected() ? 600 : 400,
+          color: selected() ? p.inkStrong : p.charcoal,
+          numberOfLines: 1,
+        }}
+      >
+        {value.name}
+      </Text>
+    </View>
+  );
+  const url = fileUrl(joinProjectPath(wb.selectedProject()?.path ?? "", value.path));
+  return <ResourceMenu wb={wb} p={p} url={url} trigger={row} />;
 }
 
 function OpenWithEditorMenuItem(props: {
@@ -611,7 +602,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
               )}
             </If>
 
-            <Scroll style={{ flex: 1, minHeight: 0 }}>
+            <Scroll testID="file-tree" style={{ flex: 1, minHeight: 0 }}>
               <View style={{ paddingHorizontal: SPACE.sm, paddingTop: SPACE.xs, paddingBottom: SPACE.lg }}>
                 <If
                   when={wb.files.tree()[""] !== undefined}
@@ -626,7 +617,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                     </If>
                   }
                 >
-                  {() => <TreeLevel wb={wb} p={p} path="" depth={0} />}
+                  {() => <FileTree wb={wb} p={p} />}
                 </If>
                 <If when={(wb.files.tree()[""]?.length ?? 0) === 0 && wb.files.tree()[""] !== undefined}>
                   <View style={{ alignItems: "center", paddingVertical: SPACE.xl, gap: GAP.related }}>

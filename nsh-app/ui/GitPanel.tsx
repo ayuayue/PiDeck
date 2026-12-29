@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, List as VirtualList, Scroll, signal, Text, View } from "nsh";
 import { Collapsible, HoverCard, Input, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -28,7 +28,7 @@ import {
   User,
 } from "nsh-icon-lucide";
 import type { GitCommitFile, GitCommitSummary, GitFile } from "./api";
-import { buildGitFileTree, formatCommitDateTime, splitDirAndName, type GitTreeNode } from "./gitTree";
+import { buildGitFileTree, formatCommitDateTime, splitDirAndName, visibleGitRows, type GitRow } from "./gitTree";
 import type { Palette } from "./theme";
 import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
 import type { Workbench } from "./workbench";
@@ -159,7 +159,7 @@ function GitMiniButton(props: {
 }
 
 /** 官方 ToggleGroup + Toggle 实现平铺 / 树形视图切换。 */
-function GitViewModeToggle(props: { wb: Workbench; p: Palette }) {
+function GitViewModeToggle(props: { wb: Workbench; p: Palette; compact?: boolean }) {
   const wb = props.wb;
   const p = props.p;
   const mode = wb.git.viewMode;
@@ -201,16 +201,20 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette }) {
         }}
       >
         <Icon icon={List} size={11} style={{ color: mode() === "flat" ? p.inkStrong : p.graphite }} />
-        <Text
-          style={{
-            fontSize: 10.5,
-            lineHeight: 13,
-            fontWeight: mode() === "flat" ? 600 : 500,
-            color: mode() === "flat" ? p.inkStrong : p.graphite,
-          }}
-        >
-          平铺
-        </Text>
+        <If when={!props.compact}>
+          {() => (
+            <Text
+              style={{
+                fontSize: 10.5,
+                lineHeight: 13,
+                fontWeight: mode() === "flat" ? 600 : 500,
+                color: mode() === "flat" ? p.inkStrong : p.graphite,
+              }}
+            >
+              平铺
+            </Text>
+          )}
+        </If>
       </Toggle>
       <Toggle
         pressed={mode() === "tree"}
@@ -233,16 +237,20 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette }) {
         }}
       >
         <Icon icon={FolderTree} size={11} style={{ color: mode() === "tree" ? p.inkStrong : p.graphite }} />
-        <Text
-          style={{
-            fontSize: 10.5,
-            lineHeight: 13,
-            fontWeight: mode() === "tree" ? 600 : 500,
-            color: mode() === "tree" ? p.inkStrong : p.graphite,
-          }}
-        >
-          树形
-        </Text>
+        <If when={!props.compact}>
+          {() => (
+            <Text
+              style={{
+                fontSize: 10.5,
+                lineHeight: 13,
+                fontWeight: mode() === "tree" ? 600 : 500,
+                color: mode() === "tree" ? p.inkStrong : p.graphite,
+              }}
+            >
+              树形
+            </Text>
+          )}
+        </If>
       </Toggle>
     </ToggleGroup>
   );
@@ -392,124 +400,103 @@ function UncommittedFileRow(props: {
   );
 }
 
-function UncommittedTreeNodes(props: {
+function gitRows<T extends { path: string }>(wb: Workbench, files: () => T[], prefix: () => string) {
+  const tree = computed(() => buildGitFileTree(files()));
+  return computed<GitRow<T>[]>(() => wb.git.viewMode() === "tree"
+    ? visibleGitRows(tree(), prefix(), wb.git.collapsedDirs())
+    : files().map((file) => ({ kind: "file", file, depth: 0 })));
+}
+
+type DirectoryRow = Extract<GitRow<GitFile | GitCommitFile>, { kind: "dir" }>;
+function directory(row: GitRow<GitFile | GitCommitFile>, fallback: DirectoryRow) {
+  return row.kind === "dir" ? row : fallback;
+}
+
+function GitDirectoryRow(props: {
   wb: Workbench;
   p: Palette;
-  nodes: GitTreeNode<GitFile>[];
-  unstaged: ReadonlySet<string>;
-  depth: number;
+  row: DirectoryRow;
+  unstaged?: ReadonlySet<string>;
 }) {
-  const wb = props.wb;
-  const p = props.p;
-
+  const { wb, p } = props;
+  const row = () => props.row;
+  const unstagedPaths = computed(() => row().dir.filePaths.filter((path) => props.unstaged?.has(path)));
+  const allStaged = () => unstagedPaths().length === 0;
   return (
-    <View>
-      <Each of={props.nodes} key={(node) => (node.kind === "dir" ? `dir:${node.id}` : `file:${node.file.path}:${node.file.index}:${node.file.worktree}`)}>
-        {(node) => {
-          const item = node();
-          if (item.kind === "file") {
-            return <UncommittedFileRow wb={wb} p={p} file={item.file} label={item.name} depth={props.depth} />;
-          }
-          const dirKey = `wt:${item.id}`;
-          const expanded = () => !wb.git.collapsedDirs()[dirKey];
-          // 目录按 id 复用，暂存后必须从当前节点取子项，不能沿用首次渲染的快照。
-          const dir = () => {
-            const current = node();
-            return current.kind === "dir" ? current : item;
-          };
-          const unstagedPaths = computed(() => dir().filePaths.filter((path) => props.unstaged.has(path)));
-          const allStaged = () => unstagedPaths().length === 0;
-          return (
-            <Collapsible
-              open={expanded()}
-              reveal
-              content={
-                <View>
-                  <UncommittedTreeNodes
-                    wb={wb}
-                    p={p}
-                    nodes={dir().children}
-                    unstaged={props.unstaged}
-                    depth={props.depth + 1}
-                  />
-                </View>
-              }
-            >
-              <View
-                role="button"
-                focusable
-                accessible
-                accessibilityLabel={`${expanded() ? "折叠" : "展开"}目录 ${item.name}`}
-                accessibilityState={{ expanded: expanded() }}
-                onPress={() => wb.toggleGitTreeDir(dirKey)}
-                style={{
-                  minHeight: 28,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: GAP.tight,
-                  paddingLeft: SPACE.sm + props.depth * GAP.block,
-                  paddingRight: SPACE.sm,
-                  paddingVertical: SPACE.xs,
-                  borderRadius: 6,
-                  ...EASE_OUT,
-                }}
-                hoverStyle={{ backgroundColor: p.ashHover }}
-                activeStyle={{ backgroundColor: p.ashActive }}
-              >
-                <Icon
-                  icon={ChevronRight}
-                  size={12}
-                  style={{
-                    color: p.mist,
-                    flexShrink: 0,
-                    transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
-                    transitionProperty: "transform",
-                    transitionDuration: 160,
-                    transitionTimingFunction: "ease-out",
-                  }}
-                />
-                <Icon
-                  icon={expanded() ? FolderOpen : Folder}
-                  size={13}
-                  style={{ color: expanded() ? p.brand : p.graphite, flexShrink: 0 }}
-                />
-                <Text
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 11.5,
-                    lineHeight: 16,
-                    fontWeight: 600,
-                    fontFamily: FONT_MONO,
-                    color: p.inkStrong,
-                    numberOfLines: 1,
-                  }}
-                  tooltip={tip(p, item.id)}
-                >
-                  {item.name}
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 10.5,
-                    lineHeight: 14,
-                    color: p.mist,
-                    fontVariant: TABULAR_NUMS,
-                  }}
-                >
-                  {dir().fileCount}
-                </Text>
-                <GitStageButton
-                  wb={wb}
-                  p={p}
-                  staged={allStaged()}
-                  path={item.id}
-                  paths={allStaged() ? dir().filePaths : unstagedPaths()}
-                />
-              </View>
-            </Collapsible>
-          );
+    <View
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={`${row().expanded ? "折叠" : "展开"}目录 ${row().dir.name}`}
+      accessibilityState={{ expanded: row().expanded }}
+      onPress={() => wb.toggleGitTreeDir(row().key)}
+      style={{
+        minHeight: 28,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: GAP.tight,
+        paddingLeft: SPACE.sm + row().depth * GAP.block,
+        paddingRight: SPACE.sm,
+        paddingVertical: SPACE.xs,
+        borderRadius: 6,
+        ...EASE_OUT,
+      }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
+    >
+      <Icon
+        icon={ChevronRight}
+        size={12}
+        style={{
+          color: p.mist,
+          flexShrink: 0,
+          transform: row().expanded ? "rotate(90deg)" : "rotate(0deg)",
+          transitionProperty: "transform",
+          transitionDuration: 160,
+          transitionTimingFunction: "ease-out",
         }}
-      </Each>
+      />
+      <Icon
+        icon={row().expanded ? FolderOpen : Folder}
+        size={13}
+        style={{ color: row().expanded ? p.brand : p.graphite, flexShrink: 0 }}
+      />
+      <Text
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: 11.5,
+          lineHeight: 16,
+          fontWeight: 600,
+          fontFamily: FONT_MONO,
+          color: p.inkStrong,
+          numberOfLines: 1,
+        }}
+        tooltip={tip(p, row().dir.id)}
+      >
+        {row().dir.name}
+      </Text>
+      <Text
+        style={{
+          fontSize: 10.5,
+          lineHeight: 14,
+          color: p.mist,
+          fontVariant: TABULAR_NUMS,
+        }}
+      >
+        {row().dir.fileCount}
+      </Text>
+      <If when={!!props.unstaged}>
+        {() => (
+          <GitStageButton
+            wb={wb}
+            p={p}
+            staged={allStaged()}
+            path={row().dir.id}
+            paths={allStaged() ? row().dir.filePaths : unstagedPaths()}
+          />
+        )}
+      </If>
     </View>
   );
 }
@@ -651,114 +638,6 @@ function CommitFileRow(props: {
   );
 }
 
-function CommitFileTreeNodes(props: {
-  wb: Workbench;
-  p: Palette;
-  hash: string;
-  nodes: GitTreeNode<GitCommitFile>[];
-  depth: number;
-}) {
-  const wb = props.wb;
-  const p = props.p;
-  return (
-    <View>
-      <Each of={props.nodes} key={(node) => (node.kind === "dir" ? `cdir:${props.hash}:${node.id}` : `cfile:${props.hash}:${node.file.path}`)}>
-        {(node) => {
-          const item = node();
-          if (item.kind === "file") {
-            return (
-              <CommitFileRow
-                wb={wb}
-                p={p}
-                hash={props.hash}
-                file={item.file}
-                label={item.name}
-                depth={props.depth}
-              />
-            );
-          }
-          const dirKey = `cm:${props.hash}:${item.id}`;
-          const expanded = () => !wb.git.collapsedDirs()[dirKey];
-          return (
-            <Collapsible
-              open={expanded()}
-              reveal
-              content={
-                <View>
-                  <CommitFileTreeNodes
-                    wb={wb}
-                    p={p}
-                    hash={props.hash}
-                    nodes={item.children}
-                    depth={props.depth + 1}
-                  />
-                </View>
-              }
-            >
-              <View
-                role="button"
-                focusable
-                accessible
-                accessibilityLabel={`${expanded() ? "折叠" : "展开"}目录 ${item.name}`}
-                accessibilityState={{ expanded: expanded() }}
-                onPress={() => wb.toggleGitTreeDir(dirKey)}
-                style={{
-                  minHeight: 28,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: GAP.tight,
-                  paddingLeft: SPACE.sm + props.depth * GAP.block,
-                  paddingRight: SPACE.sm,
-                  paddingVertical: SPACE.xs,
-                  borderRadius: 6,
-                  ...EASE_OUT,
-                }}
-                hoverStyle={{ backgroundColor: p.ashHover }}
-                activeStyle={{ backgroundColor: p.ashActive }}
-              >
-                <Icon
-                  icon={ChevronRight}
-                  size={12}
-                  style={{
-                    color: p.mist,
-                    flexShrink: 0,
-                    transform: expanded() ? "rotate(90deg)" : "rotate(0deg)",
-                    transitionProperty: "transform",
-                    transitionDuration: 160,
-                    transitionTimingFunction: "ease-out",
-                  }}
-                />
-                <Icon
-                  icon={expanded() ? FolderOpen : Folder}
-                  size={13}
-                  style={{ color: expanded() ? p.brand : p.graphite, flexShrink: 0 }}
-                />
-                <Text
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 11.5,
-                    lineHeight: 16,
-                    fontWeight: 600,
-                    fontFamily: FONT_MONO,
-                    color: p.inkStrong,
-                    numberOfLines: 1,
-                  }}
-                  tooltip={tip(p, item.id)}
-                >
-                  {item.name}
-                </Text>
-                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontVariant: TABULAR_NUMS }}>
-                  {item.fileCount}
-                </Text>
-              </View>
-            </Collapsible>
-          );
-        }}
-      </Each>
-    </View>
-  );
-}
 
 function CommitRefBadges(props: { refs: string[]; p: Palette; max?: number }) {
   const p = props.p;
@@ -1124,7 +1003,8 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
   const fallbackCommit = () => wb.git.commits().find((c) => c.hash === hash()) ?? null;
   const commit = () => detail()?.commit ?? fallbackCommit();
   const files = () => detail()?.files ?? [];
-  const treeNodes = () => buildGitFileTree(files());
+  const rows = gitRows(wb, files, () => `cm:${hash()}`);
+  const rowKey = (row: GitRow<GitCommitFile>) => row.kind === "dir" ? row.key : `file:${row.label ? "tree" : "flat"}:${hash()}:${row.file.path}`;
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
@@ -1345,34 +1225,27 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                 }
               >
                 {() => (
-                  <If
-                    when={wb.git.viewMode() === "tree"}
-                    else={
-                      <View style={{ gap: GAP.tight }}>
-                        <Each of={files()} key={(file) => `${hash()}:${file.path}:${file.status}`}>
-                          {(file) => (
-                            <CommitFileRow
-                              wb={wb}
-                              p={p}
-                              hash={hash()}
-                              file={file()}
-                              showDir
-                            />
-                          )}
-                        </Each>
-                      </View>
-                    }
+                  <VirtualList
+                    testID="git-commit-files"
+                    each={rows()}
+                    viewport="parent"
+                    keyExtractor={rowKey}
+                    estimatedItemSize={36}
+                    contentStyle={{ gap: GAP.tight }}
                   >
-                    {() => (
-                      <CommitFileTreeNodes
-                        wb={wb}
-                        p={p}
-                        hash={hash()}
-                        nodes={treeNodes()}
-                        depth={0}
-                      />
+                    {(item) => (
+                      <Each of={[item()]} key={rowKey}>
+                        {(row) => {
+                          const value = row();
+                          if (value.kind === "dir") return <GitDirectoryRow wb={wb} p={p} row={directory(row(), value)} />;
+                          return (
+                            <CommitFileRow wb={wb} p={p} hash={hash()} file={value.file}
+                              label={value.label} depth={value.depth} showDir={!value.label} />
+                          );
+                        }}
+                      </Each>
                     )}
-                  </If>
+                  </VirtualList>
                 )}
               </If>
             )}
@@ -1390,12 +1263,8 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
   const commitHash = wb.git.diffCommitHash;
   const isCommitDiff = () => commitHash() !== null;
   const selectedFile = () => (isCommitDiff() ? null : wb.git.status()?.files.find((file) => file.path === selected()) ?? null);
-  const diff = () => {
-    const raw = wb.git.diff() ?? "";
-    const lines = raw.split(/\r?\n/);
-    if (lines.length > 1600) return lines.slice(0, 1600);
-    return lines;
-  };
+  const diff = computed(() => (wb.git.diff() ?? "").split(/\r?\n/, 1601));
+  const lines = computed(() => diff().slice(0, 1600));
   const headerTitle = () => {
     if (selected()) return selected();
     return isCommitDiff() ? `${commitHash()!.slice(0, 7)} 全部更改` : "";
@@ -1552,7 +1421,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           <If
             when={!wb.git.diffLoading() && !wb.git.diffError() && (wb.git.diff() ?? "").trim().length === 0}
             else={
-              <Each of={diff()} key={(line, index) => `${index}-${line.slice(0, 24)}`}>
+              <VirtualList each={lines()} viewport="parent" estimatedItemSize={17}>
                 {(line, index) => {
                   const style = () => diffLineColor(line(), p);
                   return (
@@ -1591,7 +1460,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
                     </View>
                   );
                 }}
-              </Each>
+              </VirtualList>
             }
           >
             {() => (
@@ -1600,7 +1469,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
               </Text>
             )}
           </If>
-          <If when={diff().length >= 1600}>
+          <If when={diff().length > 1600}>
             <Text style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, fontSize: 11, lineHeight: 15, color: p.warning }}>
               diff 过长，仅显示前 1600 行。
             </Text>
@@ -1635,9 +1504,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
   const p = props.p;
   const status = wb.git.status;
   const project = wb.selectedProject;
-  const files = () => status()?.files ?? [];
-  const fileTree = () => buildGitFileTree(files());
-  const stagedFiles = () => files().filter(gitFileIsStaged);
+  const files = computed(() => status()?.files ?? []);
+  const rows = gitRows(wb, files, () => "wt");
+  const rowKey = (row: GitRow<GitFile>) => row.kind === "dir"
+    ? row.key : `file:${row.label ? "tree" : "flat"}:${row.file.path}:${row.file.index}:${row.file.worktree}`;
+  const stagedFiles = computed(() => files().filter(gitFileIsStaged));
   const unstaged = computed(() => new Set(files().filter((file) => !gitFileIsStaged(file)).map((file) => file.path)));
   const commits = wb.git.commits;
   const busy = () => wb.git.actionBusy() !== "";
@@ -1645,6 +1516,13 @@ function GitList(props: { wb: Workbench; p: Palette }) {
   const branchFocused = signal(false);
   const changesOpen = signal(true);
   const historyOpen = signal(true);
+  const viewport = signal(0);
+  const compact = signal(false);
+  // 扣除同步卡、分区标题与提交表单，两个列表共享余量；收起任一区块时让出空间。
+  const available = () => viewport() - 184 - (changesOpen() ? (files().length ? 80 : 50) : 0);
+  const changesHeight = () => Math.min(rows().length * 32, Math.max(64,
+    historyOpen() ? Math.floor(available() / 64) * 32 : available()));
+  const historyHeight = () => Math.max(88, available() - (changesOpen() ? changesHeight() : 0));
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
@@ -1732,8 +1610,14 @@ function GitList(props: { wb: Workbench; p: Palette }) {
         />
       </View>
 
-      <Scroll style={{ flex: 1, minHeight: 0 }}>
-        <View style={{ paddingBottom: SPACE.lg }}>
+      <Scroll
+        style={{ flex: 1, minHeight: 0 }}
+        onLayout={({ bounds }) => {
+          viewport.set(Math.floor(bounds.size.height));
+          compact.set(bounds.size.width < 316);
+        }}
+      >
+        <View>
           <If when={!!status()?.isRepo}>
             {() => {
               const upstream = () => status()?.upstream ?? "";
@@ -1877,18 +1761,22 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     }
                   >
                     {() => (
-                      <Each of={names()} key={(name) => name}>
+                      <VirtualList
+                        each={names()}
+                        keyExtractor={(name) => name}
+                        estimatedItemSize={28}
+                        style={{ height: Math.min(168, names().length * 28) }}
+                      >
                         {(name) => {
-                          const branchName = name();
-                          const isCurrent = () => current() === branchName;
+                          const isCurrent = () => current() === name();
                           return (
                             <View
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel={`切换到分支 ${branchName}`}
+                              accessibilityLabel={`切换到分支 ${name()}`}
                               onPress={() => {
-                                if (!isCurrent() && !busy()) void wb.checkoutBranch(branchName);
+                                if (!isCurrent() && !busy()) void wb.checkoutBranch(name());
                               }}
                               style={{
                                 minHeight: 28,
@@ -1919,7 +1807,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                   numberOfLines: 1,
                                 }}
                               >
-                                {branchName}
+                                {name()}
                               </Text>
                               <If when={isCurrent()}>
                                 {() => (
@@ -1939,7 +1827,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             </View>
                           );
                         }}
-                      </Each>
+                      </VirtualList>
                     )}
                   </If>
                   <View
@@ -2042,7 +1930,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                 }
               >
                 {() => (
-                  <View style={{ gap: GAP.section }}>
+                  <View style={{ gap: GAP.group }}>
                     {/* 区块一：未提交变更（支持平铺 / 树形切换 + 折叠） */}
                     <Collapsible
                       open={changesOpen()}
@@ -2130,24 +2018,27 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                               }
                             >
                               {() => (
-                                <If
-                                  when={wb.git.viewMode() === "tree"}
-                                  else={
-                                    <Each of={files()} key={(file) => `${file.path}:${file.index}:${file.worktree}`}>
-                                      {(file) => <UncommittedFileRow wb={wb} p={p} file={file()} />}
-                                    </Each>
-                                  }
+                                <VirtualList
+                                  testID="git-changes"
+                                  each={rows()}
+                                  keyExtractor={rowKey}
+                                  estimatedItemSize={32}
+                                  style={{ height: changesHeight() }}
                                 >
-                                  {() => (
-                                    <UncommittedTreeNodes
-                                      wb={wb}
-                                      p={p}
-                                      nodes={fileTree()}
-                                      unstaged={unstaged()}
-                                      depth={0}
-                                    />
+                                  {(item) => (
+                                    // 回收槽位时按文件身份重建操作按钮，不沿用上一个路径的闭包。
+                                    <Each of={[item()]} key={rowKey}>
+                                      {(row) => {
+                                        const value = row();
+                                        if (value.kind === "dir") {
+                                          return <GitDirectoryRow wb={wb} p={p} row={directory(row(), value)} unstaged={unstaged()} />;
+                                        }
+                                        return <UncommittedFileRow wb={wb} p={p} file={value.file}
+                                          label={value.label} depth={value.depth} />;
+                                      }}
+                                    </Each>
                                   )}
-                                </If>
+                                </VirtualList>
                               )}
                             </If>
                           </View>
@@ -2220,7 +2111,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           </If>
                         </View>
                         <If when={files().length > 0}>
-                          {() => <GitViewModeToggle wb={wb} p={p} />}
+                          {() => <GitViewModeToggle wb={wb} p={p} compact={compact()} />}
                         </If>
                       </View>
                     </Collapsible>
@@ -2273,56 +2164,61 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                 }
                               >
                                 {() => (
-                                  <View>
-                                    <Each of={commits()} key={(c) => c.hash}>
-                                      {(commit, idx) => (
-                                        <CommitHistoryRow
-                                          wb={wb}
-                                          p={p}
-                                          commit={commit()}
-                                          isFirst={idx() === 0}
-                                          isLast={idx() === commits().length - 1}
-                                        />
-                                      )}
-                                    </Each>
-                                    <If when={wb.git.commitsHasMore()}>
-                                      {() => (
-                                        <View style={{ alignItems: "center", paddingTop: SPACE.xs }}>
-                                          <View
-                                            role="button"
-                                            focusable
-                                            accessible
-                                            accessibilityLabel="加载更多提交"
-                                            onPress={() => {
-                                              if (!wb.git.commitsLoadingMore()) void wb.loadGitLog(false);
-                                            }}
-                                            style={{
-                                              paddingHorizontal: SPACE.md,
-                                              paddingVertical: SPACE.xs,
-                                              borderRadius: 7,
-                                              borderWidth: 1,
-                                              borderColor: p.hairlineStrong,
-                                              backgroundColor: p.paper,
-                                              flexDirection: "row",
-                                              alignItems: "center",
-                                              gap: GAP.related,
-                                              opacity: wb.git.commitsLoadingMore() ? 0.6 : 1,
-                                              ...EASE_OUT,
-                                            }}
-                                            hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
-                                            activeStyle={{ backgroundColor: p.ashActive }}
-                                          >
-                                            <If when={wb.git.commitsLoadingMore()}>
-                                              {() => <Spinner p={p} size={11} />}
-                                            </If>
-                                            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.graphite }}>
-                                              {wb.git.commitsLoadingMore() ? "正在加载…" : "加载更多提交"}
-                                            </Text>
+                                  <VirtualList
+                                    testID="git-history"
+                                    each={commits()}
+                                    keyExtractor={(commit) => commit.hash}
+                                    estimatedItemSize={44}
+                                    style={{ height: historyHeight() }}
+                                    footer={
+                                      <If when={wb.git.commitsHasMore()}>
+                                        {() => (
+                                          <View style={{ alignItems: "center", paddingTop: SPACE.xs }}>
+                                            <View
+                                              role="button"
+                                              focusable
+                                              accessible
+                                              accessibilityLabel="加载更多提交"
+                                              onPress={() => {
+                                                if (!wb.git.commitsLoading() && !wb.git.commitsLoadingMore()) void wb.loadGitLog(false);
+                                              }}
+                                              style={{
+                                                paddingHorizontal: SPACE.md,
+                                                paddingVertical: SPACE.xs,
+                                                borderRadius: 7,
+                                                borderWidth: 1,
+                                                borderColor: p.hairlineStrong,
+                                                backgroundColor: p.paper,
+                                                flexDirection: "row",
+                                                alignItems: "center",
+                                                gap: GAP.related,
+                                                opacity: wb.git.commitsLoadingMore() ? 0.6 : 1,
+                                                ...EASE_OUT,
+                                              }}
+                                              hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
+                                              activeStyle={{ backgroundColor: p.ashActive }}
+                                            >
+                                              <If when={wb.git.commitsLoadingMore()}>
+                                                {() => <Spinner p={p} size={11} />}
+                                              </If>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.graphite }}>
+                                                {wb.git.commitsLoadingMore() ? "正在加载…" : "加载更多提交"}
+                                              </Text>
+                                            </View>
                                           </View>
-                                        </View>
-                                      )}
-                                    </If>
-                                  </View>
+                                        )}
+                                      </If>
+                                    }
+                                  >
+                                    {(item, idx) => (
+                                      <Each of={[item()]} key={(c) => `${c.hash}:${c.refs.join(",")}`}>
+                                        {(commit) => (
+                                          <CommitHistoryRow wb={wb} p={p} commit={commit()}
+                                            isFirst={idx() === 0} isLast={idx() === commits().length - 1} />
+                                        )}
+                                      </Each>
+                                    )}
+                                  </VirtualList>
                                 )}
                               </If>
                             )}

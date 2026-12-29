@@ -1,5 +1,36 @@
 import { expect, open, test } from "nsh/test";
+import { coreApi } from "./ui/api";
+import { createWorkbench } from "./ui/workbench";
 import { buildGitFileTree, formatCommitDateTime, splitDirAndName } from "./ui/gitTree";
+
+test("Git log deduplicates page requests and ignores a late page after refresh", async () => {
+  let calls = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const wb = createWorkbench({
+    ...coreApi,
+    gitLog: async () => {
+      const oldPage = ++calls === 1;
+      if (oldPage) await pending;
+      return { isRepo: true, commits: [], hasMore: oldPage };
+    },
+  });
+  wb.projects.set([{
+    id: "p", name: "p", kind: "local", path: "C:\\repo", environment: "local", exists: true, pinned: false,
+    sortOrder: 0, lastOpenedAt: null, sessionCount: 0, activeSessionCount: 0,
+  }]);
+  wb.selectedProjectId.set("p");
+  wb.git.commitsHasMore.set(true);
+  const page = wb.loadGitLog(false);
+  await wb.loadGitLog(false);
+  expect(calls).toBe(1);
+  await wb.loadGitLog(true);
+  release();
+  await page;
+  expect(calls).toBe(2);
+  expect(wb.git.commitsHasMore()).toBe(false);
+  expect(wb.git.commitsLoadingMore()).toBe(false);
+});
 
 test("buildGitFileTree folds single-child chains and sorts directories before files", () => {
   const files = [
@@ -35,6 +66,64 @@ test("buildGitFileTree folds single-child chains and sorts directories before fi
   expect(splitDirAndName("README.md")).toEqual({ dir: "", name: "README.md" });
   expect(formatCommitDateTime(0)).toBe("—");
   expect(formatCommitDateTime(1_700_000_000_000)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+});
+
+test("large Git lists share the first screen, recycle rows independently and page on demand", async () => {
+  const app = await open("./testing/GitListPreview.tsx", {
+    width: 320, height: 640, platform: "windows", colorScheme: "light",
+  });
+  const first = "label:查看提交 1000000 调整面板布局 0";
+  await app.waitUntil(() => app.shows(first));
+  const initial = app.layout(first);
+  if (!initial) throw new Error("首条提交没有挂载");
+  expect(initial.clipped).toBe(false);
+  expect(app.texts()).not.toContain("ui/Panel239.tsx");
+  expect(app.texts()).not.toContain("1000029");
+  const top = initial.y;
+  await app.scroll("id:git-changes", 8000);
+  await app.waitUntil(() => app.shows("label:暂存 ui/Panel239.tsx"));
+  expect(app.layout(first)?.y).toBe(top);
+  await app.press("label:暂存 ui/Panel239.tsx");
+  await app.waitUntil(() => app.shows("label:取消暂存 ui/Panel239.tsx"));
+  expect(app.texts()).toContain("已暂存 1 项");
+  await app.scroll("id:git-history", 1800);
+  await app.press("label:加载更多提交");
+  await app.waitUntil(() => app.texts().includes("1000030"));
+  expect(app.texts()).not.toContain("1000000");
+  expect(app.texts()).toContain("ui/Panel239.tsx");
+  await app.press("label:查看提交 1000030 调整面板布局 30");
+  await app.waitUntil(() => app.shows("label:查看提交文件 ui/Panel000.tsx 的 diff"));
+  expect(app.texts()).not.toContain("Panel239.tsx");
+});
+
+test("file drawer mounts only nearby entries and opens the recycled row's path", async () => {
+  const app = await open("./testing/GitListPreview.tsx", { width: 320, height: 640, platform: "windows" });
+  await app.press("文件");
+  await app.waitUntil(() => app.shows("label:目录 ui"));
+  await app.press("label:目录 ui");
+  await app.waitUntil(() => app.shows("label:文件 Panel000.tsx"));
+  expect(app.texts()).not.toContain("Panel239.tsx");
+  await app.scroll("id:file-tree", 7200);
+  await app.waitUntil(() => app.shows("label:文件 Panel239.tsx"));
+  expect(app.texts()).not.toContain("Panel000.tsx");
+  await app.press("label:文件 Panel239.tsx");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("preview: ui/Panel239.tsx")));
+});
+
+test("collapsed Git directories still stage the full subtree, including unmounted rows", async () => {
+  const app = await open("./testing/GitListPreview.tsx", {
+    width: 264, height: 640, platform: "windows", colorScheme: "dark",
+  });
+  await app.waitUntil(() => app.shows("label:树形视图"));
+  await app.press("label:树形视图");
+  await app.press("label:折叠目录 ui");
+  await app.waitUntil(() => !app.texts().includes("Panel000.tsx"));
+  await app.press("label:暂存 ui");
+  await app.waitUntil(() => app.shows("label:取消暂存 ui"));
+  expect(app.texts()).toContain("已暂存 240 项");
+  await app.press("label:展开目录 ui");
+  await app.waitUntil(() => app.shows("label:取消暂存 ui/Panel000.tsx"));
+  expect(app.texts()).not.toContain("Panel239.tsx");
 });
 
 test("git panel switches between flat and tree view for changed files", async () => {

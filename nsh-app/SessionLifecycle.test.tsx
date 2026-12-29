@@ -594,6 +594,23 @@ test("4 套内置主题：默认亮白色、调色板区分及明暗记忆切换
   expect(wb.theme()).toBe("parchment");
 });
 
+test("大量子代理每次展开十条，折起父会话后恢复首批", async () => {
+  const app = await open("./testing/SidebarSubagentPaginationPreview.tsx", {
+    width: 340, height: 900, platform: "windows", colorScheme: "light",
+  });
+  await app.waitFor("label:展开 35 个子代理");
+  await app.press("label:展开 35 个子代理");
+  await app.waitFor("label:会话 并行任务 10");
+  expect(app.shows("label:会话 并行任务 11")).toBe(false);
+  await app.press("label:加载更多子代理 项目会话 2");
+  await app.waitFor("label:会话 并行任务 20");
+  expect(app.shows("label:会话 并行任务 21")).toBe(false);
+  await app.press("label:收起 35 个子代理");
+  await app.press("label:展开 35 个子代理");
+  await app.waitFor("label:会话 并行任务 10");
+  expect(app.shows("label:会话 并行任务 11")).toBe(false);
+});
+
 test("侧栏子代理默认折叠可展开收起，且加载更多后支持收起到首页", async () => {
   const app = await open("./testing/SidebarSubagentPaginationPreview.tsx", {
     width: 340,

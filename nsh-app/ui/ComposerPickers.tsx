@@ -1,4 +1,4 @@
-import { cleanup, computed, Image, keymap, Scroll, signal, Text, View, type ImageAsset, type InputRef } from "nsh";
+import { cleanup, computed, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef } from "nsh";
 import { Input, Popover, Slider } from "nsh/base";
 import { Icon } from "./icon";
 import { Check, ChevronDown, ChevronUp, Layers, Lightbulb, Search, Settings, Star, X } from "nsh-icon-lucide";
@@ -446,7 +446,13 @@ export function ModelPickerPanel(props: {
                           {section().items.length}
                         </Text>
                       </View>
-                      <Each of={section().items} key={(model) => `${section().id}:${model.provider}/${model.id}`}>
+                      <List
+                        each={section().items}
+                        keyExtractor={(model) => modelFavoriteKey(model.provider, model.id)}
+                        viewport="parent"
+                        estimatedItemSize={43}
+                        contentStyle={{ gap: GAP.tight }}
+                      >
                         {(model) => {
                           const key = () => modelFavoriteKey(model().provider, model().id);
                           const isFav = () => favoriteSet().has(key());
@@ -552,7 +558,7 @@ export function ModelPickerPanel(props: {
                             </View>
                           );
                         }}
-                      </Each>
+                      </List>
                     </View>
                   )}
                 </Each>

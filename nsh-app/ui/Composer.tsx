@@ -1,4 +1,4 @@
-import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, keymap, linkedSignal, List, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { InputRef } from "nsh";
 import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fileReferences";
@@ -618,20 +618,19 @@ export function Composer(props: {
                   )}
                 </If>
               </View>
-              <Scroll style={{ height: Math.min(wb.queued().length, 3) * 26 }}>
-                <Each of={wb.queued()} key={(item) => item.id}>
-                  {(item, index) => (
-                    <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                      <Text style={{ fontSize: 11, color: p.mist }}>{index() + 1}</Text>
-                      <Text style={{ flex: 1, fontSize: 12, color: p.charcoal, numberOfLines: 1 }}>
-                        {(item().images.length ? item().images.length + " 张图片" + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
-                      </Text>
-                      <IconButton p={p} icon={X} size={24} iconSize={13} tooltip="取消排队"
-                        accessibilityLabel={"取消排队 " + (index() + 1)} onPress={() => wb.cancelQueued(item().id)} />
-                    </View>
-                  )}
-                </Each>
-              </Scroll>
+              <List each={wb.queued()} keyExtractor={(item) => String(item.id)} estimatedItemSize={26}
+                style={{ height: Math.min(wb.queued().length, 3) * 26 }}>
+                {(item, index) => (
+                  <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                    <Text style={{ fontSize: 11, color: p.mist }}>{index() + 1}</Text>
+                    <Text style={{ flex: 1, fontSize: 12, color: p.charcoal, numberOfLines: 1 }}>
+                      {(item().images.length ? item().images.length + " 张图片" + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
+                    </Text>
+                    <IconButton p={p} icon={X} size={24} iconSize={13} tooltip="取消排队"
+                      accessibilityLabel={"取消排队 " + (index() + 1)} onPress={() => wb.cancelQueued(item().id)} />
+                  </View>
+                )}
+              </List>
             </View>
           )}
         </If>

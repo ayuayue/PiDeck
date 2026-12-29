@@ -1,4 +1,4 @@
-import { effect, Image, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, effect, Image, List, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Switch, Tab, Tabs } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import markDark from "../assets/pideck-mark-dark.svg";
@@ -334,10 +334,10 @@ function ImportStatusPill(props: { p: Palette; status: string }) {
     current: { label: "已是最新", fg: p.success, bg: p.successBg },
     outdated: { label: "有更新", fg: p.warning, bg: p.warningBg },
   };
-  const info = map[props.status] ?? { label: "已导入", fg: p.graphite, bg: p.ash };
+  const info = () => map[props.status] ?? { label: "已导入", fg: p.graphite, bg: p.ash };
   return (
-    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: info.bg, flexShrink: 0 }}>
-      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: info.fg }}>{info.label}</Text>
+    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: info().bg, flexShrink: 0 }}>
+      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: info().fg }}>{info().label}</Text>
     </View>
   );
 }
@@ -390,11 +390,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const scanState = signal<ImportScanResponse | null>(null);
   const scanBusy = signal(false);
   const selectedPaths = signal<string[]>([]);
+  const selectedPathSet = computed(() => new Set(selectedPaths()));
   const importReport = signal<ImportReport | null>(null);
   const importBusy = signal(false);
   const acpScanState = signal<AcpDiscoveryResponse | null>(null);
   const acpScanBusy = signal(false);
   const acpSelected = signal<string[]>([]);
+  const acpSelection = computed(() => new Set(acpSelected()));
   const acpImportBusy = signal(false);
   const acpReport = signal<AcpImportReport | null>(null);
   const customPiDir = signal("");
@@ -773,8 +775,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       flash("请先选择一个项目", "danger");
       return;
     }
-    const chosenKeys = acpSelected();
-    const chosen = (acpScanState()?.sessions ?? []).filter((item) => !item.imported && chosenKeys.includes(acpSessionKey(item)));
+    const chosenKeys = acpSelection();
+    const chosen = (acpScanState()?.sessions ?? []).filter((item) => !item.imported && chosenKeys.has(acpSessionKey(item)));
     if (chosen.length === 0) {
       flash("没有需要导入的 ACP 会话", "info");
       return;
@@ -2381,16 +2383,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.md, gap: GAP.block, flexShrink: 0 }}>
                 <View style={{ gap: GAP.related }}>
                   <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>导入到项目</Text>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
-                    {wb.projects().map((item) => {
-                      const active = () => importProjectId() === item.id;
+                  <List horizontal each={wb.projects()} keyExtractor={(project) => project.id} estimatedItemSize={88}
+                    style={{ height: 26 }} contentStyle={{ gap: GAP.related }}>
+                    {(item) => {
+                      const active = () => importProjectId() === item().id;
                       return (
                         <View
                           role="button"
                           focusable
                           accessible
-                          accessibilityLabel={`导入到项目 ${item.name}`}
-                          onPress={() => chooseImportProject(item.id)}
+                          accessibilityLabel={`导入到项目 ${item().name}`}
+                          onPress={() => chooseImportProject(item().id)}
                           style={{
                             paddingHorizontal: SPACE.sm,
                             paddingVertical: SPACE.xs,
@@ -2405,13 +2408,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           hoverStyle={{ borderColor: p.hairlineBold }}
                         >
                           <Text style={{ fontSize: 12, lineHeight: 16, color: active() ? p.inkStrong : p.charcoal }}>
-                            {item.kind === "chat" ? "Chat · 聊天" : item.name}
+                            {item().kind === "chat" ? "Chat · 聊天" : item().name}
                           </Text>
-                          <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, fontFamily: FONT_MONO }}>{item.sessionCount}</Text>
+                          <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, fontFamily: FONT_MONO }}>{item().sessionCount}</Text>
                         </View>
                       );
-                    })}
-                  </View>
+                    }}
+                  </List>
                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
                     当前目录：{project()?.path || "请选择项目"} · 导入文件保存在 {importSources()?.importDir ?? "本地状态目录"}
                   </Text>
@@ -2522,18 +2525,23 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       </If>
                     }
                   >
-                    <Each of={scanState()?.sessions ?? []} key={(item) => `${item.source}:${item.sessionId}:${item.sourcePath}`}>
-                      {(entry) => {
-                        const item = entry();
-                        const checked = () => selectedPaths().includes(item.sourcePath);
+                    <List
+                      each={scanState()?.sessions ?? []}
+                      estimatedItemSize={86}
+                      contentStyle={{ gap: GAP.block }}
+                      style={{ height: Math.max(0, Math.min(3, scanState()?.sessions.length ?? 0) * (86 + GAP.block) - GAP.block) }}
+                      keyExtractor={(item) => `${item.source}:${item.sessionId}:${item.sourcePath}`}
+                    >
+                      {(item) => {
+                        const checked = () => selectedPathSet().has(item().sourcePath);
                         return (
                           <View
                             role="checkbox"
                             focusable
                             accessible
-                            accessibilityLabel={`选择导入 ${item.title}`}
+                            accessibilityLabel={`选择导入 ${item().title}`}
                             onPress={() => {
-                              if (!importBusy()) toggleImportPath(item.sourcePath);
+                              if (!importBusy()) toggleImportPath(item().sourcePath);
                             }}
                             style={{
                               flexDirection: "row",
@@ -2566,20 +2574,20 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </View>
                             <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item.title}</Text>
-                                <ImportStatusPill p={p} status={item.status} />
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item().title}</Text>
+                                <ImportStatusPill p={p} status={item().status} />
                               </View>
-                              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>{item.preview || "（无文本预览）"}</Text>
+                              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>{item().preview || "（无文本预览）"}</Text>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{item.messageCount} 条消息</Text>
-                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{relTime(item.updatedAt)}</Text>
-                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item.cwd || "未记录目录"}</Text>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{item().messageCount} 条消息</Text>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{relTime(item().updatedAt)}</Text>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item().cwd || "未记录目录"}</Text>
                               </View>
                             </View>
                           </View>
                         );
                       }}
-                    </Each>
+                    </List>
                   </If>
 
                   {/* 外部 ACP 会话发现 */}
@@ -2655,19 +2663,22 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       </View>
                     </If>
 
-                    <Each of={acpScanState()?.sessions ?? []} key={(item) => `${acpSessionKey(item)}:${item.imported}`}>
-                      {(entry) => {
-                        const item = entry();
-                        const checked = () => !item.imported && acpSelected().includes(acpSessionKey(item));
-                        const when = item.updatedAt ? relTime(item.updatedAt) : item.createdAt ? relTime(item.createdAt) : "未知时间";
+                    <List each={acpScanState()?.sessions ?? []} viewport="parent" keyExtractor={acpSessionKey}
+                      estimatedItemSize={66} contentStyle={{ gap: GAP.related }}>
+                      {(item) => {
+                        const checked = () => !item().imported && acpSelection().has(acpSessionKey(item()));
+                        const when = () => {
+                          const timestamp = item().updatedAt || item().createdAt;
+                          return timestamp ? relTime(timestamp) : "未知时间";
+                        };
                         return (
                           <View
                             role="checkbox"
                             focusable
                             accessible
-                            accessibilityLabel={`选择 ACP 会话 ${item.title}`}
+                            accessibilityLabel={`选择 ACP 会话 ${item().title}`}
                             onPress={() => {
-                              if (!item.imported && !acpImportBusy() && !acpScanBusy()) toggleAcpSession(acpSessionKey(item));
+                              if (!item().imported && !acpImportBusy() && !acpScanBusy()) toggleAcpSession(acpSessionKey(item()));
                             }}
                             style={{
                               flexDirection: "row",
@@ -2678,7 +2689,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               borderWidth: 1,
                               borderColor: checked() ? p.accentBorder : p.hairline,
                               backgroundColor: checked() ? p.accentSoft : p.paper,
-                              opacity: item.imported ? 0.72 : 1,
+                              opacity: item().imported ? 0.72 : 1,
                             }}
                             hoverStyle={{ borderColor: p.hairlineBold }}
                           >
@@ -2690,33 +2701,33 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 alignItems: "center",
                                 justifyContent: "center",
                                 borderWidth: 1,
-                                borderColor: item.imported ? p.hairline : checked() ? p.ink : p.hairlineBold,
-                                backgroundColor: item.imported ? p.ash : checked() ? p.ink : p.canvas,
+                                borderColor: item().imported ? p.hairline : checked() ? p.ink : p.hairlineBold,
+                                backgroundColor: item().imported ? p.ash : checked() ? p.ink : p.canvas,
                                 flexShrink: 0,
                               }}
                             >
-                              <If when={checked() || item.imported}>
-                                <Icon icon={Check} size={11} style={{ color: item.imported ? p.mist : p.paper }} />
+                              <If when={checked() || item().imported}>
+                                <Icon icon={Check} size={11} style={{ color: item().imported ? p.mist : p.paper }} />
                               </If>
                             </View>
                             <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item.title || "（无标题会话）"}</Text>
-                                <StatusPill p={p} status="outline" label={item.toolName} />
-                                <If when={item.imported}>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item().title || "（无标题会话）"}</Text>
+                                <StatusPill p={p} status="outline" label={item().toolName} />
+                                <If when={item().imported}>
                                   <StatusPill p={p} status="success" label="已导入" />
                                 </If>
                               </View>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>{item.sessionId.slice(0, 12)}</Text>
-                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{when}</Text>
-                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item.cwd}</Text>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>{item().sessionId.slice(0, 12)}</Text>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{when()}</Text>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item().cwd}</Text>
                               </View>
                             </View>
                           </View>
                         );
                       }}
-                    </Each>
+                    </List>
                   </View>
                 </View>
               </Scroll>

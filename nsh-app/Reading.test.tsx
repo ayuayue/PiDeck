@@ -171,6 +171,21 @@ test("多步思考与工具调用合并为一个可折叠过程组，展开后�
   await app.waitUntil(() => app.shows("第一步先读配置。") && app.shows("第二步修改字段。"));
 });
 
+test("长执行过程先展示最近 24 步，按批补齐更早的步骤", async () => {
+  const app = await preview();
+  await app.press("label:manySteps");
+  await app.press("label:执行过程 读取文件 50");
+  const has = (i: number) => !!app.layout(`label:读取文件 step-${i}.ts`);
+  expect(has(49) && has(26)).toBe(true);
+  expect(has(25)).toBe(false);
+  await app.press("label:显示更早的执行步骤");
+  expect(has(2)).toBe(true);
+  expect(has(1)).toBe(false);
+  await app.press("label:显示更早的执行步骤");
+  expect(has(0)).toBe(true);
+  expect(app.layout("label:显示更早的执行步骤")).toBeNull();
+});
+
 test("多步工具往返空窗期保持过程卡片稳定展开，不闪折且不重复冒出等待行", async () => {
   const app = await preview();
   await app.press("label:toolGap");
@@ -186,6 +201,43 @@ test("多步工具往返空窗期保持过程卡片稳定展开，不闪折且�
   await app.press("label:toolDone");
   await app.waitUntil(() => app.shows("全部更新完成。"));
   expect(app.shows("第一步先读配置。")).toBe(false);
+});
+
+test("长会话只挂载相邻两页，前后翻页保留交界消息", async () => {
+  const app = await preview();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  expect(app.texts()).not.toContain("消息 204");
+  await app.wheel("id:reader", { y: -30000 });
+  await app.waitUntil(() => visible(app, 205));
+  await app.press("label:加载更早消息");
+  await app.waitUntil(() => visible(app, 204) && visible(app, 205));
+  expect(app.texts()).not.toContain("消息 300");
+  await app.wheel("id:reader", { y: 30000 });
+  await app.waitUntil(() => visible(app, 252));
+  await app.press("label:加载较新消息");
+  await app.waitUntil(() => visible(app, 252) && visible(app, 253));
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 300));
+});
+
+test("长会话刻度与搜索可跨窗口定位，关闭搜索和新消息不抢走位置", async () => {
+  const app = await preview();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1));
+  expect(app.texts()).not.toContain("消息 300");
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 300));
+  await app.press("label:find");
+  await app.waitUntil(() => visible(app, 4));
+  await app.press("label:close");
+  await app.press("label:append");
+  await app.wait(80);
+  expect(visible(app, 4)).toBe(true);
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 304));
 });
 
 test("顶部只点一次，新旧轮次同时可见，刻度总数保持不变", async () => {

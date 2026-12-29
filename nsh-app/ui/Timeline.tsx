@@ -342,6 +342,8 @@ function ProcessGroupView(props: {
   const seg = props.segment;
   const override = signal<boolean | null>(null);
   const open = () => override() ?? seg().live;
+  const stepLimit = signal(24);
+  const hiddenSteps = () => Math.max(0, seg().steps.length - stepLimit());
   const pureThinking = () => seg().isPureThinking;
   const hasFailure = () => seg().failedCount > 0;
   const headerToneColor = () =>
@@ -460,7 +462,20 @@ function ProcessGroupView(props: {
               gap: GAP.related,
             }}
           >
-            <Each of={seg().steps} key={(step) => step.key}>
+            <If when={hiddenSteps() > 0}>
+              <View
+                role="button"
+                accessible
+                focusable
+                accessibilityLabel="显示更早的执行步骤"
+                onPress={() => stepLimit.set(stepLimit() + 24)}
+                style={{ alignItems: "center", paddingVertical: SPACE.xs, borderRadius: RADIUS.control }}
+                hoverStyle={{ backgroundColor: p.ashHover }}
+              >
+                <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>显示更早的步骤（还有 {hiddenSteps()} 步）</Text>
+              </View>
+            </If>
+            <Each of={seg().steps.slice(hiddenSteps())} key={(step) => step.key}>
               {(step) => (
                 <If
                   when={step().kind === "thinking"}
@@ -991,7 +1006,8 @@ function TurnFileChangesBar(props: {
 }) {
   const { wb, p } = props;
   const files = computed(() => collectTurnFileChanges(props.turn(), wb.selectedProject()?.path));
-  const expanded = signal(false);
+  const expandedLimit = signal(0);
+  const expanded = () => expandedLimit() > 0;
   const rowWidth = signal(0);
 
   const visibleCount = computed(() => {
@@ -1003,11 +1019,8 @@ function TurnFileChangesBar(props: {
     return fitOneRow(widths, FILE_CHIP_GAP, available, moreWidthFor);
   });
 
-  const hiddenCount = computed(() => Math.max(0, files().length - visibleCount()));
-  const shown = computed(() => {
-    const list = files();
-    return expanded() ? list : list.slice(0, visibleCount());
-  });
+  const shown = computed(() => files().slice(0, Math.max(visibleCount(), expandedLimit())));
+  const hiddenCount = () => files().length - shown().length;
   const totalDelta = computed(() => {
     let added = 0;
     let removed = 0;
@@ -1313,9 +1326,9 @@ function TurnFileChangesBar(props: {
                   testID="turn-file-changes-more"
                   role="button"
                   accessible
-                  accessibilityLabel={expanded() ? "收起修改的文件" : `展开其余 ${hiddenCount()} 个修改的文件`}
-                  tooltip={tip(p, expanded() ? "收起多余文件" : `还有 ${hiddenCount()} 个文件，点击展开`)}
-                  onPress={() => expanded.set(!expanded())}
+                  accessibilityLabel={hiddenCount() ? `展开更多修改的文件，剩余 ${hiddenCount()} 个` : "收起修改的文件"}
+                  tooltip={tip(p, hiddenCount() ? `还有 ${hiddenCount()} 个文件，点击展开` : "收起多余文件")}
+                  onPress={() => expandedLimit.set(hiddenCount() ? shown().length + 24 : 0)}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -1343,10 +1356,10 @@ function TurnFileChangesBar(props: {
                       fontVariant: ["tabular-nums"],
                     }}
                   >
-                    {expanded() ? "收起" : `+${hiddenCount()}`}
+                    {!hiddenCount() ? "收起" : `+${hiddenCount()}`}
                   </Text>
                   <Icon
-                    icon={expanded() ? ChevronUp : ChevronDown}
+                    icon={hiddenCount() ? ChevronDown : ChevronUp}
                     size={12}
                     style={{ color: p.slate, flexShrink: 0 }}
                   />
@@ -1637,72 +1650,66 @@ function TurnFileDiffDialog(props: {
               {/* 多文件切换栏 */}
               <If when={files().length > 1}>
                 {() => (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      gap: GAP.group,
-                      paddingHorizontal: SPACE.md,
-                      paddingVertical: SPACE.sm,
-                      borderBottomWidth: 1,
-                      borderBottomColor: p.hairline,
-                      backgroundColor: p.rail,
-                    }}
+                  <List
+                    horizontal
+                    each={files()}
+                    keyExtractor={(file) => file.key}
+                    initialScrollIndex={activeIdx()}
+                    estimatedItemSize={130}
+                    contentStyle={{ gap: GAP.group, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm }}
+                    style={{ height: 42, borderBottomWidth: 1, borderBottomColor: p.hairline, backgroundColor: p.rail }}
                   >
-                    <Each of={files()} key={(f) => f.key}>
-                      {(f, idx) => {
-                        const selected = () => idx() === activeIdx();
-                        return (
-                          <View
-                            role="button"
-                            accessible
-                            accessibilityLabel={`切换到 ${f().label}`}
-                            onPress={() => props.onSelectIndex(idx())}
+                    {(f, idx) => {
+                      const selected = () => idx() === activeIdx();
+                      return (
+                        <View
+                          role="button"
+                          accessible
+                          accessibilityLabel={`切换到 ${f().label}`}
+                          onPress={() => props.onSelectIndex(idx())}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: GAP.related,
+                            paddingHorizontal: SPACE.sm,
+                            paddingVertical: SPACE.xs,
+                            borderRadius: RADIUS.control,
+                            borderWidth: 1,
+                            borderColor: selected() ? p.hairlineStrong : "transparent",
+                            backgroundColor: selected() ? p.paper : "transparent",
+                            ...EASE_OUT,
+                          }}
+                          hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+                        >
+                          <Text
                             style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              gap: GAP.related,
-                              paddingHorizontal: SPACE.sm,
-                              paddingVertical: SPACE.xs,
-                              borderRadius: RADIUS.control,
-                              borderWidth: 1,
-                              borderColor: selected() ? p.hairlineStrong : "transparent",
-                              backgroundColor: selected() ? p.paper : "transparent",
-                              ...EASE_OUT,
+                              fontSize: 11.5,
+                              lineHeight: 15,
+                              fontWeight: selected() ? 600 : 400,
+                              color: selected() ? p.inkStrong : p.slate,
+                              fontFamily: FONT_SANS,
                             }}
-                            hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
                           >
-                            <Text
-                              style={{
-                                fontSize: 11.5,
-                                lineHeight: 15,
-                                fontWeight: selected() ? 600 : 400,
-                                color: selected() ? p.inkStrong : p.slate,
-                                fontFamily: FONT_SANS,
-                              }}
-                            >
-                              {f().label}
-                            </Text>
-                            <If when={f().hasPayload && (f().added > 0 || f().removed > 0)}>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                                <If when={f().added > 0}>
-                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.success, fontFamily: FONT_MONO }}>
-                                    +{f().added}
-                                  </Text>
-                                </If>
-                                <If when={f().removed > 0}>
-                                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.danger, fontFamily: FONT_MONO }}>
-                                    −{f().removed}
-                                  </Text>
-                                </If>
-                              </View>
-                            </If>
-                          </View>
-                        );
-                      }}
-                    </Each>
-                  </View>
+                            {f().label}
+                          </Text>
+                          <If when={f().hasPayload && (f().added > 0 || f().removed > 0)}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                              <If when={f().added > 0}>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.success, fontFamily: FONT_MONO }}>
+                                  +{f().added}
+                                </Text>
+                              </If>
+                              <If when={f().removed > 0}>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.danger, fontFamily: FONT_MONO }}>
+                                  −{f().removed}
+                                </Text>
+                              </If>
+                            </View>
+                          </If>
+                        </View>
+                      );
+                    }}
+                  </List>
                 )}
               </If>
 
@@ -1720,7 +1727,7 @@ function TurnFileDiffDialog(props: {
                 >
                   {() => (
                     <View style={{ paddingVertical: SPACE.sm }}>
-                      <Each of={visibleLines()} key={(line) => line.id}>
+                      <List each={visibleLines()} viewport="parent" estimatedItemSize={19} keyExtractor={(line) => line.id}>
                         {(line) => {
                           const st = () => diffLineStyle(line(), p);
                           return (
@@ -1790,7 +1797,7 @@ function TurnFileDiffDialog(props: {
                             </If>
                           );
                         }}
-                      </Each>
+                      </List>
 
                       <If when={!showAllLines() && diffLines().length > DIFF_INITIAL_LINE_CAP}>
                         {() => (
@@ -2878,9 +2885,9 @@ function TurnRuler(props: {
   );
 }
 
-function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; onPress: () => void }) {
+function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; newer?: boolean; onPress: () => void }) {
   const p = props.p;
-  const label = () => props.gap ? `加载中间消息（还剩 ${props.gap.end - props.gap.start} 条）` : "加载更早消息";
+  const label = () => props.newer ? "加载较新消息" : props.gap ? `加载中间消息（还剩 ${props.gap.end - props.gap.start} 条）` : "加载更早消息";
   return (
     <View style={{ alignItems: "center" }}>
       <View
@@ -3219,10 +3226,40 @@ export function Timeline(props: {
   const entries = computed(() =>
     buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() }),
   );
+  // 正文只挂载相邻两页。上翻后固定起点，避免新增消息挤走正在读的行。
+  const pageSize = 48;
+  const readingStart = linkedSignal<number | null>(() => {
+    void contextKey();
+    void sendSeqSig();
+    return null;
+  });
+  const lastStart = () => Math.max(0, entries().length - pageSize * 2);
+  const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
+  const hasNewer = () => windowStart() < lastStart();
+  const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
+  const focusEntry = (index: number) => {
+    if (index < 0 || (index >= windowStart() && index < windowStart() + shownEntries().length)) return false;
+    readingStart.set(Math.min(lastStart(), Math.max(0, index - pageSize)));
+    return true;
+  };
+  effect(() => {
+    const id = props.activeMatchId?.();
+    if (!id) return;
+    const frame = requestAnimationFrame(() => {
+      if (props.activeMatchId?.() !== id) return;
+      const index = entries().findIndex((entry) => entry.kind === "assistant-turn" ? entry.ids.includes(id) : entry.id === id);
+      if (index >= 0) {
+        follow.set(false);
+        focusEntry(index);
+      }
+    });
+    cleanup(() => cancelAnimationFrame(frame));
+  });
+
   // 流式正文变化时只检查已加载的轮次，刻度信息变化后才重建完整目录。
   const anchors = computed(() => extractTurnAnchors(entries()), { equals: sameTurnAnchors });
   const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
-  const loadedTurns = computed(() => turns().filter((turn) => turn.offset === undefined));
+  const turnIndex = computed(() => new Map(turns().map((turn) => [turn.id, turn.index])));
   const contentPaddingRight = computed(() =>
     computeTimelinePaddingRight(viewportWidth(), turns().length > 0, LAYOUT.contentMax, LAYOUT.gutter),
   );
@@ -3272,22 +3309,23 @@ export function Timeline(props: {
     const list = turns();
     if (list.length === 0) return -1;
     const pinned = manualActiveId();
-    if (pinned) {
-      const idx = list.findIndex((item) => item.id === pinned);
-      if (idx >= 0) return idx;
-    }
+    const selected = pinned ? turnIndex().get(pinned) : undefined;
+    if (selected !== undefined) return selected;
     if (follow()) return list.length - 1;
     // 与跳转时预留的顶部间距对齐，避免短消息刚定位就高亮下一轮。
-    const probeY = scrollOffset() + 32;
-    const visible = loadedTurns();
-    let active = visible[0]?.index ?? list.length - 1;
-    for (const turn of visible) {
-      const y = rowOffsets.get(turn.id);
+    const probeY = scrollOffset() + 32 - listTopOffset();
+    let active: number | undefined;
+    for (const entry of shownEntries()) {
+      if (entry.kind !== "user") continue;
+      const index = turnIndex().get(entry.id);
+      if (index === undefined) continue;
+      active ??= index;
+      const y = rowOffsets.get(entry.id);
       if (y === undefined) continue;
-      if (listTopOffset() + y > probeY) break;
-      active = turn.index;
+      if (y > probeY) break;
+      active = index;
     }
-    return active;
+    return active ?? list.length - 1;
   });
 
   effect(() => {
@@ -3382,6 +3420,27 @@ export function Timeline(props: {
     });
   });
 
+  const shiftWindow = (direction: -1 | 1) => {
+    const rows = shownEntries();
+    const id = rows[direction === -1 ? 0 : rows.length - 1]?.id;
+    if (!id || pendingAnchor || wb.historyLoadingMore()) return;
+    const anchor = { y: rowOffsets.get(id) ?? 0, height: contentHeight() };
+    pendingAnchor = anchor;
+    const offset = scrollOffset();
+    clearSendAnim();
+    pendingSendPinSeq = null;
+    manualActiveId.set(null);
+    follow.set(false);
+    readingStart.set(Math.min(lastStart(), Math.max(0, windowStart() + direction * pageSize)));
+    requestAnimationFrame(() => {
+      if (pendingAnchor !== anchor) return;
+      pendingAnchor = null;
+      const y = rowOffsets.get(id);
+      const overlap = Math.min(88, viewportHeight() * 0.45);
+      if (y !== undefined) scrollRef?.scrollTo({ y: Math.max(0, offset + y - anchor.y + direction * overlap), animated: false });
+    });
+  };
+
   const loadEarlier = async (gap?: HistoryGap) => {
     if (wb.historyLoadingMore() || !wb.historyHasMore()) return;
     clearSendAnim();
@@ -3403,6 +3462,9 @@ export function Timeline(props: {
       follow.set(wasFollowing);
       return;
     }
+    const anchorIndex = id ? entries().findIndex((entry) => entry.id === id) : -1;
+    if (!gap) readingStart.set(Math.max(0, anchorIndex - pageSize));
+    else focusEntry(anchorIndex);
     // 等待插入后的布局再补偿。用原有用户行作锚点，避免把实时回复增长也算进前插高度。
     requestAnimationFrame(() => {
       if (pendingAnchor !== anchor || token !== navigation) return;
@@ -3420,6 +3482,7 @@ export function Timeline(props: {
     pendingSendPinSeq = null;
     navigation++;
     manualActiveId.set(null);
+    readingStart.set(null);
     follow.set(true);
     pendingAnchor = null;
     scrollRef?.scrollToEnd({ animated: true });
@@ -3442,6 +3505,9 @@ export function Timeline(props: {
         follow.set(wasFollowing);
         return;
       }
+    }
+    const moved = focusEntry(entries().findIndex((entry) => entry.id === turn.id));
+    if (turn.offset !== undefined || moved) {
       requestAnimationFrame(() => {
         if (token === navigation) rowRefs.get(turn.id)?.reveal({ vertical: "start", animated: false });
       });
@@ -3463,7 +3529,7 @@ export function Timeline(props: {
     const maxScroll = Math.max(0, contentHeight() - viewportHeight());
     const nextY = Math.min(maxScroll, Math.max(0, scrollOffset() + step));
     manualActiveId.set(null);
-    follow.set(maxScroll - nextY <= 56);
+    follow.set(!hasNewer() && maxScroll - nextY <= 56);
     scrollRef.scrollTo({ y: nextY, animated: false });
   };
 
@@ -3551,13 +3617,15 @@ export function Timeline(props: {
           // 尺寸变化也会触发 onScroll，离底变远不等于用户主动上翻；
           // 从底部启动动画跳转时首帧仍在底阈内，上移过程不能反手重新开启自动跟随。
           if (!pendingAnchor) {
-            if (e.contentSize.height <= e.size.height + 56) {
+            if (!hasNewer() && e.contentSize.height <= e.size.height + 56) {
               follow.set(true);
               clearSendAnim();
             } else if (movedUp && distance > 56) {
+              if (readingStart() === null) readingStart.set(windowStart());
               follow.set(false);
               clearSendAnim();
-            } else if (movedDown && distance <= 56) {
+            } else if (!hasNewer() && movedDown && distance <= 56) {
+              readingStart.set(null);
               follow.set(true);
               if (distance <= 4) clearSendAnim();
             }
@@ -3594,8 +3662,8 @@ export function Timeline(props: {
               }}
               style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.section }}
             >
-            <If when={wb.historyStart() > 0}>
-              <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => void loadEarlier()} />
+            <If when={windowStart() > 0 || wb.historyStart() > 0}>
+              <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => windowStart() > 0 ? shiftWindow(-1) : void loadEarlier()} />
             </If>
 
             <If
@@ -3621,7 +3689,7 @@ export function Timeline(props: {
               }
             >
               {() => (
-                <Each of={entries()} key={(entry) => entry.renderKey}>
+                <Each of={shownEntries()} key={(entry) => entry.renderKey}>
                   {(entry, entryIndex) => {
                     const notice = () => (entry() as Extract<ReturnType<typeof entry>, { kind: "notice" }>).message;
                     const isMatch = () => {
@@ -3634,7 +3702,7 @@ export function Timeline(props: {
                     return (
                       <TimelineRow
                         active={isMatch()}
-                        anchorId={entry().kind === "user" ? entry().id : undefined}
+                        anchorId={entry().id}
                         anchorKey={entry().kind === "user" ? entry().renderKey : undefined}
                         onRegisterRef={registerRowRef}
                         onRebindAnchor={rebindRowAnchor}
@@ -3659,7 +3727,7 @@ export function Timeline(props: {
                                 wb={wb}
                                 p={p}
                                 turn={() => entry() as AssistantTurnEntry}
-                                isLast={() => entryIndex() === entries().length - 1}
+                                isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
                                 activeMatch={isMatch()}
                                 onInspectDiff={(files, index) => diffModal.set({ files, index })}
@@ -3741,11 +3809,16 @@ export function Timeline(props: {
               )}
             </If>
 
-            <If when={showPendingThinking()}>
+            <If when={hasNewer()}>
+              {() => <HistoryButton p={p} newer busy={false} onPress={() => shiftWindow(1)} />}
+            </If>
+            <If when={!hasNewer() && showPendingThinking()}>
               {() => <PendingThinkingRow wb={wb} p={p} />}
             </If>
 
-            <ReeditRequest wb={wb} p={p} readOnly={props.readOnly} />
+            <If when={!hasNewer()}>
+              {() => <ReeditRequest wb={wb} p={p} readOnly={props.readOnly} />}
+            </If>
           </View>
         </View>
         <View testID="send-scroll-spacer" style={{ width: "100%", height: sendSpacerHeight() }} />

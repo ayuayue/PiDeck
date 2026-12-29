@@ -1619,6 +1619,8 @@ export function createWorkbench(
   let acpTurn: { sessionId: string; engineId: number; cursor: number; messages: UiMessage[] } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
+  const activePollMs = 65;
+  let pollDelay = activePollMs;
   let runtimePollTimer: any = undefined;
   let runtimesBusy = false;
   let reattachedStreaming = false;
@@ -2047,12 +2049,12 @@ export function createWorkbench(
   function setSearchQuery(value: string) {
     searchQuery.set(value);
     const needle = value.trim();
+    searchSeq += 1;
     if (searchTimer !== undefined) {
       clearTimeout(searchTimer);
       searchTimer = undefined;
     }
     if (!needle) {
-      searchSeq += 1;
       searchResults.set([]);
       searchStatus.set("idle");
       return;
@@ -2092,7 +2094,7 @@ export function createWorkbench(
       indexState.set(state);
       if (state.indexing || !state.ready) {
         scheduleIndexPoll();
-      } else if (searchQuery().trim()) {
+      } else if (searchTimer === undefined && searchQuery().trim()) {
         void runSearch(searchQuery().trim());
       }
     } catch {
@@ -2604,6 +2606,7 @@ export function createWorkbench(
     files.previewPath.set(null);
     files.loadingFile.set(false);
     files.fileError.set("");
+    gitLogSeq++;
     git.status.set(null);
     git.loading.set(false);
     git.error.set("");
@@ -2690,6 +2693,7 @@ export function createWorkbench(
   }
 
   const GIT_LOG_PAGE_SIZE = 30;
+  let gitLogSeq = 0;
 
   function setGitViewMode(mode: GitViewMode) {
     git.viewMode.set(mode);
@@ -2703,23 +2707,29 @@ export function createWorkbench(
   async function loadGitLog(reset = true, silent = false) {
     const projectId = selectedProjectId();
     if (!projectId || !selectedProjectReady()) return;
+    // 刷新会改变分页基准，旧页迟到时不能拼到新分支，也不能清掉新请求的忙碌状态。
+    if (!reset && (git.commitsLoading() || git.commitsLoadingMore() || !git.commitsHasMore())) return;
+    const seq = ++gitLogSeq;
     const skip = reset ? 0 : git.commits().length;
-    if (reset) {
-      if (!silent) git.commitsLoading.set(true);
-    } else {
-      if (git.commitsLoadingMore() || !git.commitsHasMore()) return;
-      git.commitsLoadingMore.set(true);
-    }
+    git.commitsLoading.set(reset);
+    git.commitsLoadingMore.set(!reset);
     git.commitsError.set("");
     try {
       const res = await api.gitLog(projectId, GIT_LOG_PAGE_SIZE, skip);
-      if (selectedProjectId() !== projectId) return;
+      if (selectedProjectId() !== projectId || seq !== gitLogSeq) return;
       if (!res.isRepo) {
         git.commits.set([]);
         git.commitsHasMore.set(false);
         return;
       }
       if (reset) {
+        const current = git.commits();
+        const keepPages = silent && res.hasMore && current.length > res.commits.length &&
+          res.commits.every((commit, i) => current[i].hash === commit.hash);
+        if (keepPages) {
+          git.commits.set([...res.commits, ...current.slice(res.commits.length)]);
+          return;
+        }
         git.commits.set(res.commits);
       } else {
         const seen = new Set(git.commits().map((c) => c.hash));
@@ -2728,12 +2738,11 @@ export function createWorkbench(
       }
       git.commitsHasMore.set(res.hasMore);
     } catch (e) {
-      if (selectedProjectId() !== projectId) return;
+      if (selectedProjectId() !== projectId || seq !== gitLogSeq) return;
       git.commitsError.set(errorMessage(e));
     } finally {
-      if (reset) {
-        if (!silent) git.commitsLoading.set(false);
-      } else {
+      if (seq === gitLogSeq) {
+        git.commitsLoading.set(false);
         git.commitsLoadingMore.set(false);
       }
     }
@@ -2838,19 +2847,27 @@ export function createWorkbench(
     }
   }
 
-  async function refreshGit(silent = false) {
+  async function refreshGit(silent = false, refsChanged = true) {
     const projectId = selectedProjectId();
-    if (!projectId || !selectedProjectReady()) return;
+    if (!projectId || !selectedProjectReady() || (!silent && git.loading())) return;
     if (!silent) git.loading.set(true);
     git.error.set("");
     try {
       const res = await api.gitStatus(projectId);
       if (selectedProjectId() !== projectId) return;
+      const previous = git.status();
       git.status.set(res);
-      void refreshBranches();
       if (res.isRepo) {
-        void loadGitLog(true, silent);
+        // 普通文件保存只刷新工作区，避免每轮指纹变化都重读分支和提交统计。
+        if (refsChanged || !previous?.isRepo || previous.branch !== res.branch || !git.branches() || git.commitsError()) {
+          void refreshBranches();
+          void loadGitLog(true, silent);
+        }
       } else {
+        gitLogSeq++;
+        git.commitsLoading.set(false);
+        git.commitsLoadingMore.set(false);
+        git.branches.set(null);
         git.commits.set([]);
         git.commitsHasMore.set(false);
         git.selectedCommitHash.set(null);
@@ -3164,7 +3181,7 @@ export function createWorkbench(
       if (gitChanged || filesChanged) {
         const needGit = gitChanged || (filesChanged && (drawerOpen() || git.status() !== null));
         if (needGit) {
-          await refreshGit(true);
+          await refreshGit(true, gitChanged);
           if (selectedProjectId() !== projectId) return;
           if (!git.diffCommitHash()) {
             const selectedPath = git.selectedPath();
@@ -3189,7 +3206,7 @@ export function createWorkbench(
   const TERMINAL_POLL_MS = 140;
   let terminalCache: Record<string, { tabs: TerminalTabState[]; activeId: string | null }> = {};
   let terminalTimer: any = undefined;
-  let terminalPollBusy = false;
+  const terminalPolls = new Map<string, Promise<void>>();
   let terminalShellsPromise: Promise<void> | null = null;
 
   function terminalBanner(tab: TerminalTabInfo): string {
@@ -3242,8 +3259,10 @@ export function createWorkbench(
     const current = terminal.tabs();
     const index = current.findIndex((tab) => tab.id === id);
     if (index < 0) return;
+    const updated = patch(current[index]);
+    if (updated === current[index]) return;
     const next = current.slice();
-    next[index] = patch(current[index]);
+    next[index] = updated;
     terminal.tabs.set(next);
     persistTerminal(projectId);
   }
@@ -3258,70 +3277,50 @@ export function createWorkbench(
   function startTerminalPolling() {
     if (terminalTimer !== undefined) return;
     terminalTimer = setInterval(() => {
-      if (selectedProjectId() && terminal.tabs().some((tab) => tab.running)) void pollTerminals();
+      if (selectedProjectId() && terminal.tabs().some((tab) => tab.running)) pollTerminals();
       else stopTerminalPolling();
     }, TERMINAL_POLL_MS);
   }
 
-  async function pollTerminals() {
-    if (terminalPollBusy) return;
+  function pollTerminals() {
     const projectId = selectedProjectId();
     if (!projectId) return;
-    const running = terminal.tabs().filter((tab) => tab.running);
-    if (running.length === 0) {
-      stopTerminalPolling();
-      return;
-    }
-    terminalPollBusy = true;
-    try {
-      await Promise.all(
-        running.map(async (tab) => {
-          try {
-            const res = await api.terminalPoll(tab.id, tab.cursor);
-            if (selectedProjectId() !== projectId) return;
-            updateTerminalTab(projectId, tab.id, (current) => ({
-              ...current,
-              output: res.dropped ? terminalBanner(current) + res.data : current.output + res.data,
-              cursor: res.cursor,
-              running: res.running,
-              exitCode: res.exitCode,
-            }));
-          } catch (e) {
-            if (selectedProjectId() !== projectId) return;
-            updateTerminalTab(projectId, tab.id, (current) => ({
-              ...current,
-              running: false,
-              output: current.output + `\n[连接终端失败] ${errorMessage(e)}\n`,
-            }));
-          }
-        }),
-      );
-      if (selectedProjectId() === projectId && !terminal.tabs().some((tab) => tab.running)) stopTerminalPolling();
-    } finally {
-      terminalPollBusy = false;
+    for (const tab of terminal.tabs()) {
+      if (tab.running) void pollTerminalOnce(projectId, tab);
     }
   }
 
-  async function pollTerminalOnce(projectId: string, id: string) {
-    const target = terminal.tabs().find((tab) => tab.id === id);
-    if (!target) return;
+  function pollTerminalOnce(projectId: string, tab: TerminalTabState) {
+    const pending = terminalPolls.get(tab.id);
+    if (pending) return pending;
+    const request = readTerminal(projectId, tab).finally(() => terminalPolls.delete(tab.id));
+    terminalPolls.set(tab.id, request);
+    return request;
+  }
+
+  async function readTerminal(projectId: string, tab: TerminalTabState) {
+    const isCurrent = (current: TerminalTabState) =>
+      current.startedAt === tab.startedAt && current.cursor === tab.cursor && current.running === tab.running;
     try {
-      const res = await api.terminalPoll(id, target.cursor);
-      if (selectedProjectId() !== projectId) return;
-      updateTerminalTab(projectId, id, (current) => ({
-        ...current,
-        output: res.dropped ? terminalBanner(current) + res.data : current.output + res.data,
-        cursor: res.cursor,
-        running: res.running,
-        exitCode: res.exitCode,
-      }));
+      const res = await api.terminalPoll(tab.id, tab.cursor);
+      updateTerminalTab(projectId, tab.id, (current) => {
+        if (!isCurrent(current)) return current;
+        if (!res.data && !res.dropped && res.cursor === current.cursor &&
+            res.running === current.running && res.exitCode === current.exitCode) return current;
+        return {
+          ...current,
+          output: res.dropped ? terminalBanner(current) + res.data : current.output + res.data,
+          cursor: res.cursor,
+          running: res.running,
+          exitCode: res.exitCode,
+        };
+      });
     } catch (e) {
-      if (selectedProjectId() !== projectId) return;
-      updateTerminalTab(projectId, id, (current) => ({
+      updateTerminalTab(projectId, tab.id, (current) => isCurrent(current) ? {
         ...current,
         running: false,
         output: current.output + `\n[连接终端失败] ${errorMessage(e)}\n`,
-      }));
+      } : current);
     }
   }
 
@@ -3340,7 +3339,7 @@ export function createWorkbench(
       terminal.error.set("");
       persistTerminal(projectId);
       startTerminalPolling();
-      void pollTerminals();
+      pollTerminals();
       return;
     }
     terminal.loading.set(true);
@@ -3367,7 +3366,7 @@ export function createWorkbench(
       terminal.activeId.set(activeId);
       persistTerminal(projectId);
       startTerminalPolling();
-      void pollTerminals();
+      pollTerminals();
     } catch (e) {
       if (selectedProjectId() === projectId) {
         terminal.error.set(errorMessage(e));
@@ -3456,7 +3455,11 @@ export function createWorkbench(
         output: current.output,
         cursor: current.cursor,
       }));
-      await pollTerminalOnce(projectId, tab.id);
+      // 停止后再从最新游标补拉，避免和定时轮询重复追加同一段输出。
+      await terminalPolls.get(tab.id);
+      const stopped = terminal.tabs().find((item) => item.id === tab.id);
+      if (selectedProjectId() !== projectId || !stopped || stopped.startedAt !== tab.startedAt || stopped.running) return;
+      await pollTerminalOnce(projectId, stopped);
       showToast("已停止终端");
     } catch (e) {
       if (selectedProjectId() === projectId) {
@@ -4585,7 +4588,8 @@ export function createWorkbench(
       const settled = res.events.some((ev) => ev.kind === "settled");
       if (res.skipped || res.state.error) blockQueue();
       if (res.skipped && !reattachedStreaming) reattachedLive = true;
-      for (const ev of res.events) {
+      for (let i = 0; i < res.events.length; i++) {
+        const ev = res.events[i];
         if (reattachedStreaming) {
           if (ev.kind === "settled") {
             reattachedStreaming = false;
@@ -4608,9 +4612,20 @@ export function createWorkbench(
           }
           continue;
         }
-        applyEvent(ev);
+        // 一轮轮询中只合并相邻同类增量，避免每个 token 都复制时间线，工具和消息边界仍按序处理。
+        if ((ev.kind === "text_delta" || ev.kind === "thinking_delta") && res.events[i + 1]?.kind === ev.kind) {
+          let delta = String(ev.delta ?? "");
+          while (res.events[i + 1]?.kind === ev.kind) delta += String(res.events[++i].delta ?? "");
+          applyEvent({ ...ev, delta });
+        } else {
+          applyEvent(ev);
+        }
       }
       applyChatState(res.state);
+      if (pollTimer !== undefined) {
+        const idle = !res.events.length && res.state.status === "ready" && !busy() && !pendingSend && !chat.retry();
+        ensurePolling(idle ? 500 : activePollMs);
+      }
       const ended = !res.state.streaming && ["error", "stopped", "idle"].includes(res.state.status);
       if (ended) {
         const message = res.state.error || "会话连接已断开，请检查最后一条消息是否已送达";
@@ -4664,12 +4679,11 @@ export function createWorkbench(
     }
   }
 
-  function ensurePolling() {
-    if (pollTimer === undefined) {
-      pollTimer = setInterval(() => {
-        void pollOnce();
-      }, 65);
-    }
+  function ensurePolling(delay = activePollMs) {
+    if (pollTimer !== undefined && pollDelay === delay) return;
+    if (pollTimer !== undefined) clearInterval(pollTimer);
+    pollDelay = delay;
+    pollTimer = setInterval(() => { void pollOnce(); }, delay);
   }
 
   // ---------- workspace actions ----------
@@ -5755,6 +5769,7 @@ export function createWorkbench(
     turnBlocked = false;
     sendSeq++;
     chat.sending.set(true);
+    if (pollTimer !== undefined) ensurePolling();
     const localId = `local-${sendSeq}-${Date.now()}`;
     const attempt = { localId, owner, original, images: attached, item, confirmed: false };
     if (!compactMatch) {

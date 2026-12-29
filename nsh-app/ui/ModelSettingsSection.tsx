@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -390,6 +390,7 @@ export function ModelSettingsSection(props: {
     return findProviderPreset(cur.id);
   });
 
+  const draftModelIds = computed(() => new Set(draft()?.models.map((model) => model.id)));
   const filteredDraftModels = computed(() => {
     const cur = draft();
     if (!cur) return [];
@@ -979,7 +980,7 @@ export function ModelSettingsSection(props: {
                         </View>
                       }
                     >
-                      <Each of={filteredDefaultModels()} key={(m) => `${m.provider}/${m.id}`}>
+                      <List viewport="parent" estimatedItemSize={42} each={filteredDefaultModels()} keyExtractor={(m) => `${m.provider}/${m.id}`}>
                         {(item) => {
                           const isActive = () =>
                             defaultProviderId() === item().provider && defaultModelId() === item().id;
@@ -1036,7 +1037,7 @@ export function ModelSettingsSection(props: {
                             </View>
                           );
                         }}
-                      </Each>
+                      </List>
                     </If>
                   </View>
                 </Scroll>
@@ -1275,7 +1276,7 @@ export function ModelSettingsSection(props: {
                     </View>
                   }
                 >
-                  <Each of={filteredProviders()} key={(prov) => prov.id}>
+                  <List viewport="parent" estimatedItemSize={52} each={filteredProviders()} keyExtractor={(prov) => prov.id}>
                     {(prov) => {
                       const active = () => !addingMode() && selectedId() === prov().id;
                       const isDef = () => defaultProviderId() === prov().id;
@@ -1340,7 +1341,7 @@ export function ModelSettingsSection(props: {
                         </View>
                       );
                     }}
-                  </Each>
+                  </List>
                 </If>
               </View>
             </Scroll>
@@ -2176,10 +2177,10 @@ export function ModelSettingsSection(props: {
 
                                   <Scroll style={{ maxHeight: 240 }}>
                                     <View style={{ gap: GAP.tight }}>
-                                      <Each of={filteredFetchedModels()} key={(m) => m.id}>
+                                      <List viewport="parent" estimatedItemSize={29} contentStyle={{ gap: GAP.tight }} each={filteredFetchedModels()} keyExtractor={(m) => m.id}>
                                         {(m) => {
                                           const checked = () => Boolean(fetchSelected()[m().id]);
-                                          const already = () => cur().models.some((x) => x.id === m().id);
+                                          const already = () => draftModelIds().has(m().id);
                                           return (
                                             <View
                                               role="button"
@@ -2250,7 +2251,7 @@ export function ModelSettingsSection(props: {
                                             </View>
                                           );
                                         }}
-                                      </Each>
+                                      </List>
                                     </View>
                                   </Scroll>
 
@@ -2535,7 +2536,7 @@ export function ModelSettingsSection(props: {
                                 overflow: "hidden",
                               }}
                             >
-                              <Each of={filteredDraftModels()} key={(m) => m.id}>
+                              <List viewport="parent" estimatedItemSize={52} each={filteredDraftModels()} keyExtractor={(m) => m.id}>
                                 {(m, idx) => {
                                   const isDef = () => defaultProviderId() === cur().id && defaultModelId() === m().id;
                                   const isEditing = () => editingModelId() === m().id;
@@ -2951,7 +2952,7 @@ export function ModelSettingsSection(props: {
                                     </View>
                                   );
                                 }}
-                              </Each>
+                              </List>
                             </View>
                           </If>
                         </View>

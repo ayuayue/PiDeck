@@ -42,6 +42,7 @@ function fail(notice: boolean) {
 }
 
 const actions = {
+  many: () => wb.timeline.set(rows(1, 300)),
   history: () => {
     wb.selectedSessionId.set("history");
     wb.timeline.set([]);
@@ -175,6 +176,15 @@ const actions = {
         ],
       },
     ]);
+  },
+  manySteps: () => {
+    wb.chat.streaming.set(false);
+    wb.timeline.set([{
+      id: "many-steps", kind: "assistant",
+      blocks: Array.from({ length: 50 }, (_, i) => ({
+        type: "tool" as const, id: `read-${i}`, name: "read", summary: `step-${i}.ts`, done: true,
+      })),
+    }]);
   },
   toolGap: () => {
     wb.selectedSessionId.set("tool-gap");
