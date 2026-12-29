@@ -1234,23 +1234,23 @@ export function collectTurnFileChanges(
 function estimateTextWidth(text: string, asciiPx: number, widePx: number): number {
   let width = 0;
   for (const ch of text) {
-    width += ch.charCodeAt(0) > 0x7f ? widePx : asciiPx;
+    width += ch.charCodeAt(0) >= 0x2e80 ? widePx : asciiPx;
   }
   return width;
 }
 
-/** 估算单个修改文件 chip 的自然宽度（贴合 Geist 12px + Mono 10.5px 实测宽度，留轻微余量防裁剪）。 */
+/** 估算单个修改文件 chip 的自然宽度（贴合 Geist 12px + Mono 11px 实测宽度，留轻微余量防裁剪）。 */
 export function estimateFileChipWidth(entry: TurnFileChange): number {
-  const chrome = 2 * SPACE.sm + 2 + 12.5 + GAP.related; // 两侧内边距、描边、图标与标签间距
-  let width = Math.ceil(chrome) + Math.min(220, Math.ceil(estimateTextWidth(entry.label, 6.7, 12.2)));
+  const chrome = 2 * SPACE.sm + 2 + 12.5 + GAP.tight; // 两侧内边距、描边、图标与标签间距
+  let width = Math.ceil(chrome) + Math.min(220, Math.ceil(estimateTextWidth(entry.label, 6.0, 12.0)));
   if (entry.count > 1) {
-    width += GAP.related + Math.ceil(estimateTextWidth(`×${entry.count}`, 6.0, 10));
+    width += GAP.tight + Math.ceil(estimateTextWidth(`×${entry.count}`, 5.6, 10));
   }
   if (entry.hasPayload && (entry.added > 0 || entry.removed > 0)) {
     const parts: string[] = [];
     if (entry.added > 0) parts.push(`+${entry.added}`);
     if (entry.removed > 0) parts.push(`−${entry.removed}`);
-    width += GAP.related + (parts.length - 1) * GAP.tight + Math.ceil(estimateTextWidth(parts.join(""), 6.4, 10));
+    width += GAP.related + (parts.length - 1) * GAP.tight + Math.ceil(estimateTextWidth(parts.join(""), 6.0, 10));
   }
   return width;
 }

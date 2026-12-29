@@ -27,6 +27,7 @@ import {
   ChevronUp,
   CircleAlert,
   Copy,
+  CornerDownRight,
   ExternalLink,
   Eye,
   FileCode,
@@ -987,7 +988,7 @@ function fileChangeIcon(entry: TurnFileChange): any {
   return FileText;
 }
 
-const FILE_CHIP_GAP = GAP.group;
+const FILE_CHIP_GAP = GAP.related;
 const DIFF_INITIAL_LINE_CAP = 600;
 
 function openTurnFilePreviewOrExternal(wb: Workbench, entry: TurnFileChange) {
@@ -1048,21 +1049,25 @@ function TurnFileChangesBar(props: {
         <View
           testID="turn-file-changes"
           style={{
-            borderTopWidth: 1,
-            borderTopColor: p.hairline,
-            paddingTop: SPACE.sm,
+            borderRadius: RADIUS.panel,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: p.hairline,
+            backgroundColor: p.canvasRaised,
+            paddingHorizontal: SPACE.md,
+            paddingVertical: SPACE.sm,
             marginTop: SPACE.xs,
-            gap: GAP.group,
+            gap: GAP.related,
             minWidth: 0,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0 }}>
-            <Icon icon={FileDiff} size={12} style={{ color: p.graphite, flexShrink: 0 }} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0 }}>
+            <Icon icon={FileDiff} size={12.5} style={{ color: p.mist, flexShrink: 0 }} />
             <Text
               style={{
-                fontSize: 11.5,
+                fontSize: TYPE.caption,
                 lineHeight: 16,
-                fontWeight: 500,
+                fontWeight: 400,
                 color: p.graphite,
                 fontFamily: FONT_SANS,
                 fontVariant: ["tabular-nums"],
@@ -1077,7 +1082,7 @@ function TurnFileChangesBar(props: {
                   <If when={totalDelta().added > 0}>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: TYPE.micro,
                         lineHeight: 15,
                         fontWeight: 500,
                         color: p.success,
@@ -1091,7 +1096,7 @@ function TurnFileChangesBar(props: {
                   <If when={totalDelta().removed > 0}>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: TYPE.micro,
                         lineHeight: 15,
                         fontWeight: 500,
                         color: p.danger,
@@ -1102,6 +1107,46 @@ function TurnFileChangesBar(props: {
                       −{totalDelta().removed}
                     </Text>
                   </If>
+                </View>
+              )}
+            </If>
+            <If when={expanded() && !hiddenCount()}>
+              {() => (
+                <View
+                  testID="turn-file-changes-more"
+                  role="button"
+                  accessible
+                  accessibilityLabel="收起修改的文件"
+                  tooltip={tip(p, "收起多余文件")}
+                  onPress={() => expandedLimit.set(0)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: GAP.tight,
+                    flexShrink: 0,
+                    marginLeft: SPACE.xs,
+                    paddingHorizontal: SPACE.xs + 2,
+                    paddingVertical: 2,
+                    borderRadius: RADIUS.control - 2,
+                    borderCurve: "continuous",
+                    backgroundColor: "transparent",
+                    ...EASE_OUT,
+                  }}
+                  hoverStyle={{ backgroundColor: p.ashHover }}
+                  activeStyle={{ backgroundColor: p.ashActive }}
+                >
+                  <Text
+                    style={{
+                      fontSize: TYPE.micro,
+                      lineHeight: 15,
+                      fontWeight: 400,
+                      color: p.graphite,
+                      fontFamily: FONT_SANS,
+                    }}
+                  >
+                    收起
+                  </Text>
+                  <Icon icon={ChevronUp} size={11.5} style={{ color: p.graphite, flexShrink: 0 }} />
                 </View>
               )}
             </If>
@@ -1144,7 +1189,7 @@ function TurnFileChangesBar(props: {
                       borderCurve: "continuous",
                       borderWidth: 1,
                       borderColor: p.hairline,
-                      backgroundColor: p.canvasRaised,
+                      backgroundColor: p.paper,
                       ...EASE_OUT,
                     }}
                     hoverStyle={{
@@ -1153,49 +1198,59 @@ function TurnFileChangesBar(props: {
                     }}
                     activeStyle={{ backgroundColor: p.ashActive }}
                   >
-                    <Icon
-                      icon={fileChangeIcon(entry())}
-                      size={12.5}
+                    <View
                       style={{
-                        color: entry().isNew ? p.success : p.graphite,
-                        flexShrink: 0,
-                      }}
-                    />
-                    <Text
-                      style={{
-                        flexShrink: 1,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: GAP.tight,
                         minWidth: 0,
-                        fontSize: 12,
-                        lineHeight: 16,
-                        fontWeight: 500,
-                        color: p.charcoal,
-                        fontFamily: FONT_SANS,
-                        numberOfLines: 1,
-                        textOverflow: "ellipsis",
+                        flexShrink: 1,
                       }}
                     >
-                      {entry().label}
-                    </Text>
-                    <If when={entry().count > 1}>
-                      <Text
+                      <Icon
+                        icon={fileChangeIcon(entry())}
+                        size={12.5}
                         style={{
-                          fontSize: 10.5,
-                          lineHeight: 14,
-                          color: p.mist,
-                          fontFamily: FONT_SANS,
-                          fontVariant: ["tabular-nums"],
+                          color: entry().isNew ? p.success : p.graphite,
                           flexShrink: 0,
                         }}
+                      />
+                      <Text
+                        style={{
+                          flexShrink: 1,
+                          minWidth: 0,
+                          fontSize: TYPE.caption,
+                          lineHeight: 16,
+                          fontWeight: 500,
+                          color: p.charcoal,
+                          fontFamily: FONT_SANS,
+                          numberOfLines: 1,
+                          textOverflow: "ellipsis",
+                        }}
                       >
-                        ×{entry().count}
+                        {entry().label}
                       </Text>
-                    </If>
+                      <If when={entry().count > 1}>
+                        <Text
+                          style={{
+                            fontSize: TYPE.micro,
+                            lineHeight: 14,
+                            color: p.mist,
+                            fontFamily: FONT_SANS,
+                            fontVariant: ["tabular-nums"],
+                            flexShrink: 0,
+                          }}
+                        >
+                          ×{entry().count}
+                        </Text>
+                      </If>
+                    </View>
                     <If when={entry().hasPayload && (entry().added > 0 || entry().removed > 0)}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                         <If when={entry().added > 0}>
                           <Text
                             style={{
-                              fontSize: 10.5,
+                              fontSize: TYPE.micro,
                               lineHeight: 14,
                               fontWeight: 500,
                               color: p.success,
@@ -1209,7 +1264,7 @@ function TurnFileChangesBar(props: {
                         <If when={entry().removed > 0}>
                           <Text
                             style={{
-                              fontSize: 10.5,
+                              fontSize: TYPE.micro,
                               lineHeight: 14,
                               fontWeight: 500,
                               color: p.danger,
@@ -1320,15 +1375,15 @@ function TurnFileChangesBar(props: {
               }}
             </Each>
 
-            <If when={expanded() || hiddenCount() > 0}>
+            <If when={hiddenCount() > 0}>
               {() => (
                 <View
                   testID="turn-file-changes-more"
                   role="button"
                   accessible
-                  accessibilityLabel={hiddenCount() ? `展开更多修改的文件，剩余 ${hiddenCount()} 个` : "收起修改的文件"}
-                  tooltip={tip(p, hiddenCount() ? `还有 ${hiddenCount()} 个文件，点击展开` : "收起多余文件")}
-                  onPress={() => expandedLimit.set(hiddenCount() ? shown().length + 24 : 0)}
+                  accessibilityLabel={`展开更多修改的文件，剩余 ${hiddenCount()} 个`}
+                  tooltip={tip(p, `还有 ${hiddenCount()} 个文件，点击展开`)}
+                  onPress={() => expandedLimit.set(shown().length + 24)}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -1339,27 +1394,27 @@ function TurnFileChangesBar(props: {
                     borderRadius: RADIUS.control,
                     borderCurve: "continuous",
                     borderWidth: 1,
-                    borderColor: p.hairlineStrong,
-                    backgroundColor: "transparent",
+                    borderColor: "transparent",
+                    backgroundColor: p.ash,
                     ...EASE_OUT,
                   }}
-                  hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
+                  hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineStrong }}
                   activeStyle={{ backgroundColor: p.ashActive }}
                 >
                   <Text
                     style={{
-                      fontSize: 11.5,
+                      fontSize: TYPE.micro,
                       lineHeight: 16,
-                      fontWeight: 600,
+                      fontWeight: 500,
                       color: p.slate,
                       fontFamily: FONT_SANS,
                       fontVariant: ["tabular-nums"],
                     }}
                   >
-                    {!hiddenCount() ? "收起" : `+${hiddenCount()}`}
+                    +{hiddenCount()}
                   </Text>
                   <Icon
-                    icon={hiddenCount() ? ChevronDown : ChevronUp}
+                    icon={ChevronDown}
                     size={12}
                     style={{ color: p.slate, flexShrink: 0 }}
                   />
@@ -2035,77 +2090,114 @@ function AssistantTurnView(props: {
       </If>
 
       <If when={!turnInProgress() && (turn().hasVisibleBlocks || !!turn().errorMessage)}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: GAP.tight,
-            flexWrap: "wrap",
-            marginLeft: -SPACE.xs,
-          }}
-        >
-          <If when={!!formatMessageTime(turn().timestamp)}>
-            <Text
+        <View style={{ gap: GAP.related }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: GAP.tight,
+              flexWrap: "wrap",
+              marginLeft: formatMessageTime(turn().timestamp) ? 0 : -SPACE.xs,
+            }}
+          >
+            <If when={!!formatMessageTime(turn().timestamp)}>
+              <Text
+                style={{
+                  fontSize: TYPE.micro,
+                  lineHeight: 16,
+                  color: p.mist,
+                  fontFamily: FONT_SANS,
+                  fontVariant: ["tabular-nums"],
+                  marginRight: SPACE.xs,
+                }}
+              >
+                {formatMessageTime(turn().timestamp)}
+              </Text>
+            </If>
+            <MessageAction
+              p={p}
+              icon={Copy}
+              label={`复制回复 ${turn().lastIndex + 1}`}
+              tipText="复制这条回复的正文"
+              onPress={() => void props.wb.copyText(turnCopyText(turn()), "已复制回复")}
+            />
+            <If when={canFork()}>
+              {() => (
+                <MessageAction
+                  p={p}
+                  icon={GitBranch}
+                  label={`从此处分叉 ${turn().lastIndex + 1}`}
+                  tipText={
+                    forkDisabled() ? "正在生成回答，结束后再分叉" : "从这里分叉出一个新会话，继续往下聊"
+                  }
+                  disabled={forkDisabled()}
+                  busy={forkBusy()}
+                  onPress={() => {
+                    const current = session();
+                    if (current) void props.wb.forkSessionAt(current, turn().id);
+                  }}
+                />
+              )}
+            </If>
+          </View>
+
+          <If when={replies().length > 0}>
+            <View
+              testID="turn-quick-replies"
               style={{
-                fontSize: 10.5,
-                lineHeight: 15,
-                color: p.mist,
-                fontVariant: ["tabular-nums"],
-                marginRight: SPACE.xs,
+                flexDirection: "row",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: GAP.related,
               }}
             >
-              {formatMessageTime(turn().timestamp)}
-            </Text>
+              <Each of={replies()} key={(reply) => reply.label}>
+                {(reply) => (
+                  <View
+                    role="button"
+                    focusable
+                    accessible
+                    accessibilityLabel={`快捷回复：${reply().label}`}
+                    tooltip={tip(p, reply().prompt)}
+                    onPress={() => {
+                      const action = reply();
+                      if (replies().includes(action)) void props.wb.send(action.prompt);
+                    }}
+                    style={{
+                      height: CONTROL.sm,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: GAP.tight,
+                      paddingHorizontal: SPACE.sm + 2,
+                      borderRadius: RADIUS.control,
+                      borderCurve: "continuous",
+                      borderWidth: 1,
+                      borderColor: p.hairlineStrong,
+                      backgroundColor: p.paper,
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
+                    activeStyle={{ backgroundColor: p.ashActive }}
+                  >
+                    <Icon icon={CornerDownRight} size={12} style={{ color: p.mist, flexShrink: 0 }} />
+                    <Text
+                      style={{
+                        numberOfLines: 1,
+                        fontSize: TYPE.caption,
+                        lineHeight: 16,
+                        fontWeight: 400,
+                        color: p.charcoal,
+                        fontFamily: FONT_SANS,
+                      }}
+                    >
+                      {reply().label}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </View>
           </If>
-          <MessageAction
-            p={p}
-            icon={Copy}
-            label={`复制回复 ${turn().lastIndex + 1}`}
-            tipText="复制这条回复的正文"
-            onPress={() => void props.wb.copyText(turnCopyText(turn()), "已复制回复")}
-          />
-          <If when={canFork()}>
-            {() => (
-              <MessageAction
-                p={p}
-                icon={GitBranch}
-                label={`从此处分叉 ${turn().lastIndex + 1}`}
-                tipText={
-                  forkDisabled() ? "正在生成回答，结束后再分叉" : "从这里分叉出一个新会话，继续往下聊"
-                }
-                disabled={forkDisabled()}
-                busy={forkBusy()}
-                onPress={() => {
-                  const current = session();
-                  if (current) void props.wb.forkSessionAt(current, turn().id);
-                }}
-              />
-            )}
-          </If>
-          <Each of={replies()} key={(reply) => reply.label}>
-            {(reply) => (
-              <View
-                role="button"
-                focusable
-                accessible
-                accessibilityLabel={`快捷回复：${reply().label}`}
-                tooltip={tip(p, reply().prompt)}
-                onPress={() => {
-                  const action = reply();
-                  if (replies().includes(action)) void props.wb.send(action.prompt);
-                }}
-                style={{
-                  height: CONTROL.sm, minWidth: 54, alignItems: "center", justifyContent: "center", marginLeft: SPACE.xs,
-                  paddingHorizontal: SPACE.md, borderRadius: RADIUS.pill,
-                  borderWidth: 1, borderColor: p.hairline, backgroundColor: p.paper, ...EASE_OUT,
-                }}
-                hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.brandBorder }}
-                activeStyle={{ backgroundColor: p.ashActive }}
-              >
-                <Text style={{ numberOfLines: 1, fontSize: TYPE.caption, color: p.ink }}>{reply().label}</Text>
-              </View>
-            )}
-          </Each>
         </View>
       </If>
     </View>
