@@ -236,20 +236,8 @@ fn collect_project_pi_files(project_path: &str) -> Vec<PathBuf> {
         return Vec::new();
     }
     let mut files = Vec::new();
-    let sessions_root = pi_sessions_dir();
-    if let Ok(read) = std::fs::read_dir(&sessions_root) {
-        let expected = session_dir_name_for_path(project_path).to_lowercase();
-        for entry in read.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_lowercase();
-            if name == expected {
-                collect_jsonl_files(&path, &mut files, 0);
-            }
-        }
-    }
+    let session_dir = pi_sessions_dir().join(session_dir_name_for_path(project_path));
+    collect_jsonl_files(&session_dir, &mut files, 0);
     // 同时扫描项目内置 `.pi/sessions/`（Electron PiDeck 项目级会话与子代理常用落点）。
     let local_sessions = Path::new(project_path).join(".pi").join("sessions");
     if local_sessions.is_dir() {

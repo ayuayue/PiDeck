@@ -30,19 +30,17 @@ pub fn pi_sessions_dir() -> PathBuf {
     pi_agent_dir().join("sessions")
 }
 
-/// pi 按 cwd 生成会话目录名：小写、非字母数字一律替换为 `-`，两端各加 `--`。
+/// 与 pi 的 getDefaultSessionDirPath 一致：只替换路径分隔符和冒号，保留项目名本身。
 pub fn session_dir_name_for_path(path: &str) -> String {
-    let trimmed = path.trim().trim_end_matches(['\\', '/']);
-    let mut out = String::from("--");
-    for ch in trimmed.to_lowercase().chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch);
-        } else {
-            out.push('-');
-        }
-    }
-    out.push_str("--");
-    out
+    let trimmed = path.trim_end_matches(['\\', '/']);
+    // 盘符根目录解析后仍带分隔符（D:\），不能与相对路径 D: 混用。
+    let cwd = if trimmed.len() == 2 && trimmed.ends_with(':') && path.len() > trimmed.len() {
+        &path[..3]
+    } else {
+        trimmed
+    };
+    let cwd = cwd.strip_prefix(['/', '\\']).unwrap_or(cwd);
+    format!("--{}--", cwd.replace(['/', '\\', ':'], "-"))
 }
 
 /// 新版工作区与设置使用独立的父目录，不写入 Electron 的同名 PiDeck 目录。
@@ -135,6 +133,20 @@ pub fn data_root() -> (PathBuf, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_dir_matches_pi_cwd_encoding() {
+        assert_eq!(
+            session_dir_name_for_path(r"D:\project\java\T6-2.0.7.3"),
+            "--D--project-java-T6-2.0.7.3--"
+        );
+        assert_eq!(
+            session_dir_name_for_path("/work/周报 v2/project_a/"),
+            "--work-周报 v2-project_a--"
+        );
+        assert_eq!(session_dir_name_for_path(r"D:\"), "--D----");
+        assert_ne!(session_dir_name_for_path("/work/a.b"), session_dir_name_for_path("/work/a-b"));
+    }
 
     #[test]
     fn state_dir_respects_explicit_override() {

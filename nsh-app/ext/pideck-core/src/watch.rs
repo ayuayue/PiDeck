@@ -173,24 +173,11 @@ fn walk_refs(dir: &Path, git_root: &Path, depth: usize, count: &mut usize, hash:
 fn sessions_key(sessions_root: &Path, catalog_file: &Path, project_path: &str) -> String {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     stamp(&mut hash, catalog_file, "catalog");
-    let expected = session_dir_name_for_path(project_path);
-    let Ok(read) = std::fs::read_dir(sessions_root) else {
-        fnv(&mut hash, "no-sessions-root");
-        return hex(hash);
-    };
-    let mut matched = false;
-    for entry in read.flatten() {
-        if !entry.path().is_dir() {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name == expected {
-            matched = true;
-            let mut count = 0usize;
-            walk_session_dir(&entry.path(), 0, &mut count, &mut hash);
-        }
-    }
-    if !matched {
+    let session_dir = sessions_root.join(session_dir_name_for_path(project_path));
+    if session_dir.is_dir() {
+        let mut count = 0usize;
+        walk_session_dir(&session_dir, 0, &mut count, &mut hash);
+    } else {
         fnv(&mut hash, "no-session-dir");
     }
     hex(hash)
