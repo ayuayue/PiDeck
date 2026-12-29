@@ -1,4 +1,4 @@
-// 独立设置夹具：拦截全部 Core 调用。Ctrl+P 模拟手机配对，Ctrl+E 模拟过期，Ctrl+D 切换主题。
+// 独立设置夹具：拦截全部 Core 调用。Ctrl+P 模拟手机配对，Ctrl+E 模拟过期，Ctrl+D 切换主题，Ctrl+O 切换离线。
 import { keymap, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { coreApi } from "./api";
@@ -22,6 +22,8 @@ function Preview() {
   wb.settingsOpen.set(true);
   const dark = signal(false);
   const reads = signal(0);
+  let offline = false;
+  const offlineHint = "Tailscale 未登录或不在线。请打开桌面客户端，登录并连接后重试。";
   const state: RemoteStatus = {
     running: false, mode: "tailscale", addresses: ["0.0.0.0", "10.0.0.3", "192.168.1.24"], devices: [],
   };
@@ -30,8 +32,9 @@ function Preview() {
     switch (route) {
       case "remote.status": reads.set(reads() + 1); break;
       case "remote.diagnose":
-        if (body.mode === "tailscale" && !("address" in body)) state.diagnostic = "已登录，HTTPS 可用";
-        else if (body.mode === "lan") state.diagnostic = body.address ? `已检测地址 ${body.address}` : "请选择本机地址";
+        if (body.mode === "tailscale" && !("address" in body)) {
+          state.diagnostic = offline ? offlineHint : state.running ? "私网服务正在运行。" : "Tailscale 已登录且在线，18443 端口可用。首次连接可能需要管理员开启 HTTPS 证书并授权 Serve。";
+        } else if (body.mode === "lan") state.diagnostic = body.address ? `已检测地址 ${body.address}` : "请选择本机地址";
         else throw new Error("诊断模式或地址错误");
         break;
       case "remote.update": {
@@ -49,14 +52,16 @@ function Preview() {
         if (body.mode === "lan" && body.address !== "192.168.1.24") throw new Error("所选地址不可用");
         state.diagnostic = undefined;
         state.mode = body.mode;
+        state.issue = body.mode === "tailscale" && offline ? offlineHint : undefined;
+        if (state.issue) break;
         state.running = true;
-        state.url = body.mode === "lan" ? `http://${body.address}:8090/` : "https://desk.example.test/?code=012345#pair=012345";
-        state.code = "012345";
+        state.url = body.mode === "lan" ? `http://${body.address}:8090/` : "https://desk.example.test/?code=01234567#pair=01234567";
+        state.code = "01234567";
         state.expiresAt = Date.now() + 120000;
         state.qr = qr;
         break;
       case "remote.refresh":
-        state.code = "678901";
+        state.code = "67890123";
         state.expiresAt = Date.now() + 120000;
         state.qr = undefined;
         break;
@@ -79,12 +84,13 @@ function Preview() {
   });
   keymap.bind({
     "mod+p": () => {
-      state.pending = { id: "pair", name: "测试手机", number: "0472", expiresAt: Date.now() + 60000 };
+      state.pending = { id: "pair", name: "测试手机", number: "047256", expiresAt: Date.now() + 60000 };
       state.code = undefined;
       state.qr = undefined;
     },
     "mod+e": () => { state.expiresAt = 1; if (state.pending) state.pending.expiresAt = 1; },
     "mod+d": () => dark.set(!dark()),
+    "mod+o": () => { offline = !offline; },
     "mod+l": () => state.devices.push({ id: "long", mode: "tailscale", name: "测试手机 · ".repeat(30), readOnly: true, online: false, lastSeen: Date.now() - 3600000 }),
   });
   return (

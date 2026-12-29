@@ -160,6 +160,111 @@ public class MainActivityTest {
         }
     }
 
+    private AlertDialog rename(MainActivity activity, String origin) {
+        ViewGroup history = activity.findViewById(R.id.history);
+        history.findViewWithTag("rename:" + origin).performClick();
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(dialog.isShowing());
+        return dialog;
+    }
+
+    private void accept(AlertDialog dialog, int button) {
+        dialog.getButton(button).performClick();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+
+    @Test public void localNamePreservesAddressStatusConsentAndPortIsolation() {
+        String other = "http://192.168.1.4:48121";
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            var prefs = activity.getSharedPreferences("remote", 0);
+            prefs.edit().putString("recent", other + "\n" + SAMPLE).commit();
+            controller.setup();
+            View root = activity.findViewById(android.R.id.content);
+            RecentButton entry = root.findViewWithTag(SAMPLE);
+            entry.setCheck("10:20 · " + activity.getString(R.string.online));
+            AlertDialog dialog = rename(activity, SAMPLE);
+            EditText name = dialog.findViewById(R.id.computer_name);
+            for (String bad : new String[]{SAMPLE + "/#pair=00123456", "00123456", "a".repeat(33)}) {
+                name.setText(bad);
+                assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+            }
+            name.setText("  书房  ");
+            accept(dialog, AlertDialog.BUTTON_POSITIVE);
+            assertEquals("书房\n" + SAMPLE + "\n10:20 · " + activity.getString(R.string.online), entry.getText().toString());
+            assertEquals(other, ((TextView) root.findViewWithTag(other)).getText().toString());
+            assertEquals(other + "\n" + SAMPLE, prefs.getString("recent", ""));
+            assertFalse(prefs.getAll().toString().contains("00123456"));
+            dialog = rename(activity, SAMPLE);
+            ((EditText) dialog.findViewById(R.id.computer_name)).setText("办公室");
+            accept(dialog, AlertDialog.BUTTON_NEGATIVE);
+            entry.setCheck(activity.getString(R.string.checking));
+            assertTrue(entry.getText().toString().startsWith("书房\n" + SAMPLE));
+            entry.performClick();
+            assertNull(findWebView(root));
+            accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
+            assertEquals(SAMPLE + "/", shadowOf(findWebView(root)).getLastLoadedUrl());
+            activity.onBackPressed();
+            accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
+            controller.recreate();
+            activity = controller.get();
+            dialog = rename(activity, SAMPLE);
+            name = dialog.findViewById(R.id.computer_name);
+            assertEquals("书房", name.getText().toString());
+            name.setText("办公室");
+            accept(dialog, AlertDialog.BUTTON_POSITIVE);
+            assertTrue(prefs.getAll().containsValue("办公室"));
+            accept(rename(activity, SAMPLE), AlertDialog.BUTTON_NEUTRAL);
+            assertFalse(prefs.getAll().containsValue("办公室"));
+            assertEquals(SAMPLE, ((TextView) activity.findViewById(R.id.history).findViewWithTag(SAMPLE)).getText().toString());
+        }
+    }
+
+    @Test public void lockDismissesNameEditorAndRejectsDelayedSave() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            var prefs = activity.getSharedPreferences("remote", 0);
+            prefs.edit().putString("recent", SAMPLE).commit();
+            controller.setup();
+            prefs.edit().putBoolean("lock", true).commit();
+            AlertDialog editor = rename(activity, SAMPLE);
+            assertTrue((editor.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0);
+            ((EditText) editor.findViewById(R.id.computer_name)).setText("Office");
+            controller.pause().stop();
+            assertFalse(editor.isShowing());
+            accept(editor, AlertDialog.BUTTON_POSITIVE);
+            assertFalse(prefs.getAll().containsValue("Office"));
+            assertFalse(activity.unlocked());
+        }
+    }
+
+    @Test public void removingAndEvictingComputersDropsOnlyTheirNames() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            String first = "https://first.lab.ts.net:18443";
+            var prefs = activity.getSharedPreferences("remote", 0);
+            StringBuilder list = new StringBuilder(first);
+            for (int i = 1; i <= 8; i++) list.append("\nhttp://10.0.0.1:").append(i);
+            prefs.edit().putString("recent", list + "\n" + SAMPLE).commit();
+            controller.setup();
+            for (String origin : new String[]{first, SAMPLE}) {
+                AlertDialog dialog = rename(activity, origin);
+                ((EditText) dialog.findViewById(R.id.computer_name)).setText(origin.equals(first) ? "Office" : "Home");
+                accept(dialog, AlertDialog.BUTTON_POSITIVE);
+            }
+            ((EditText) activity.findViewById(R.id.address)).setText("https://new.lab.ts.net:18443/#pair=12345678");
+            activity.findViewById(R.id.connect).performClick();
+            assertFalse(prefs.getAll().toString().contains("12345678"));
+            assertFalse(prefs.getAll().containsValue("Home"));
+            assertTrue(prefs.getAll().containsValue("Office"));
+            activity.onBackPressed();
+            accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
+            activity.findViewById(R.id.history).findViewWithTag("remove:" + first).performClick();
+            accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
+            assertFalse(prefs.getAll().containsValue("Office"));
+        }
+    }
+
     static WebView findWebView(View v) {
         if (v instanceof WebView web) return web;
         if (v instanceof ViewGroup group) {
@@ -208,6 +313,15 @@ public class MainActivityTest {
             history = activity.findViewById(R.id.history);
             assertTrue(((TextView)((ViewGroup) history.getChildAt(1)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_failed)));
             assertTrue(((TextView)((ViewGroup) history.getChildAt(2)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_opened)));
+            RecentButton entry = history.findViewWithTag(SAMPLE);
+            entry.setCheck("10:20 · " + activity.getString(R.string.online));
+            AlertDialog editor = rename(activity, SAMPLE);
+            String longName = "工作室的设计电脑 · Desktop for projects";
+            ((EditText) editor.findViewById(R.id.computer_name)).setText(longName);
+            accept(editor, AlertDialog.BUTTON_POSITIVE);
+            assertTrue(entry.getText().toString().startsWith(longName + "\n" + SAMPLE));
+            assertTrue(entry.getText().toString().contains(activity.getString(R.string.online)));
+            assertTrue(entry.getText().toString().endsWith(activity.getString(R.string.last_failed)));
             android.widget.ScrollView scroll = (android.widget.ScrollView) history.getParent().getParent();
             // The home width cap updates padding during the first layout pass.
             for (int pass = 0; pass < 2; pass++) {
@@ -228,7 +342,29 @@ public class MainActivityTest {
                 assertTrue(reminders.isChecked());
                 reminders.jumpDrawablesToCurrentState();
             }
+            for (String prefix : new String[]{"rename:", "remove:"}) {
+                TextView action = history.findViewWithTag(prefix + SAMPLE);
+                assertTrue(action.getHeight() >= 48 && action.getWidth() >= 48);
+                assertEquals(1, action.getLineCount());
+            }
+            for (int line = 0; line < entry.getLineCount(); line++) assertEquals(0, entry.getLayout().getEllipsisCount(line));
             screenshot(root, name + "-settings");
+            if (width < 760) {
+                editor = rename(activity, SAMPLE);
+                View panel = editor.getWindow().getDecorView();
+                panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height - 240, View.MeasureSpec.AT_MOST));
+                panel.layout(0, 0, width, panel.getMeasuredHeight());
+                screenshot(panel, name + "-rename");
+                EditText field = editor.findViewById(R.id.computer_name);
+                if (width == 320) assertTrue(field.getLineCount() > 1);
+                assertTrue(field.getLineCount() <= field.getMaxLines());
+                for (int button : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
+                    TextView action = editor.getButton(button);
+                    assertTrue(action.getHeight() >= 48 && action.getWidth() >= 48);
+                    assertEquals(1, action.getLineCount());
+                }
+            }
         }
     }
 

@@ -8,6 +8,8 @@ struct ComputersView: View {
     @State private var warning: LocalizedStringKey?
     @State private var scanning = false
     @State private var confirmLANCheck = false
+    @State private var naming: String?
+    @State private var draftName = ""
     @State private var pending: Connection?
     @State private var current: Connection?
     @FocusState private var editing: Bool
@@ -107,11 +109,51 @@ struct ComputersView: View {
         }
         .navigationTitle(Text(verbatim: "PiDeck"))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }),
+               onDismiss: { draftName = "" }) {
+            if let origin = naming { nameEditor(origin) }
+        }
         .onDisappear { recent.cancelRefresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) { _ in
             confirmLANCheck = false
+            naming = nil
+            draftName = ""
             recent.cancelRefresh()
         }
+    }
+
+    private func nameEditor(_ origin: String) -> some View {
+        let name = RecentComputers.cleanName(draftName)
+        return NavigationStack {
+            Form {
+                Section {
+                    Text(verbatim: origin).font(.subheadline.monospaced()).fixedSize(horizontal: false, vertical: true)
+                    TextField("name.placeholder", text: $draftName, axis: .vertical)
+                        .lineLimit(1...3).autocorrectionDisabled().textInputAutocapitalization(.never).frame(minHeight: 44)
+                } footer: {
+                    Text("name.help")
+                }
+                if recent.names[origin] != nil {
+                    Button("name.clear") {
+                        recent.rename(origin, to: "")
+                        naming = nil
+                    }.frame(minHeight: 44)
+                }
+            }
+            .navigationTitle("name.rename")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("cancel") { naming = nil }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("name.save") {
+                        recent.rename(origin, to: draftName)
+                        naming = nil
+                    }.disabled(name == nil || name == (recent.names[origin] ?? ""))
+                }
+            }
+        }.privacySensitive()
     }
 
     @ViewBuilder private var refreshButton: some View {
@@ -151,6 +193,9 @@ struct ComputersView: View {
         Button { connect(origin) } label: {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
+                    if let name = recent.names[origin] {
+                        Text(verbatim: name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(verbatim: origin).font(.subheadline.monospaced()).fixedSize(horizontal: false, vertical: true)
                     checkStatus(origin).font(.caption).foregroundStyle(.secondary)
                     if let loaded = recent.lastLoad[origin] {
@@ -166,6 +211,11 @@ struct ComputersView: View {
         }
         .swipeActions(allowsFullSwipe: false) {
             Button("remove", role: .destructive) { recent.remove(origin) }
+            Button("name.rename") {
+                editing = false
+                draftName = recent.names[origin] ?? ""
+                naming = origin
+            }.tint(.secondary)
         }
     }
 

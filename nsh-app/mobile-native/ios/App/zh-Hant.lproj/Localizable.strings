@@ -20,11 +20,16 @@
 "check.lan.warning" = "已儲存的區域網路位址可能已分配給其他裝置。檢查時會透過 HTTP 明文要求圖示，不會傳送 Cookie 或配對碼。請只在可信任的網路中檢查區域網路位址。";
 "check.secure" = "只檢查 HTTPS";
 "check.all" = "檢查所有已儲存的電腦";
+"name.rename" = "重新命名";
+"name.placeholder" = "電腦名稱";
+"name.help" = "僅在此 App 中顯示，最多 32 個字元。請勿填寫配對碼或配對連結。";
+"name.save" = "儲存";
+"name.clear" = "清除名稱";
 "remove" = "移除";
 "scan" = "掃描電腦 QR 碼";
 "scan.unavailable" = "暫時無法掃描，請手動輸入電腦位址。";
 "address" = "電腦位址";
-"address.help" = "從電腦的「遠端連線」複製位址。只儲存電腦位址，不儲存配對碼。";
+"address.help" = "從電腦的「遠端連線」複製位址。儲存電腦位址時不保留配對碼。";
 "address.invalid" = "請填寫完整位址：Tailscale HTTPS 位址和 18443 連接埠，或區域網路 HTTP 私有 IPv4 位址和連接埠。";
 "connect" = "連線";
 "cancel" = "取消";

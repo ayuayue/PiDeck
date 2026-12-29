@@ -570,6 +570,88 @@ test("任务上限不会挤掉草稿，移除需确认并释放名额", async t 
 	assert.equal(calls("send").length, 0);
 });
 
+test("切网时废弃旧轮询，先核验授权再恢复游标，保留草稿", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	const pending = Promise.withResolvers(), old = Promise.withResolvers();
+	api.poll = () => old.promise;
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("未发送的草稿");
+	await expect.poll(() => calls("poll").length).toBe(1);
+	api.ping = () => pending.promise;
+	await page.evaluate(() => {
+		window.dispatchEvent(new Event("offline"));
+		window.dispatchEvent(new Event("online"));
+		document.dispatchEvent(new Event("visibilitychange"));
+	});
+	await expect.poll(() => calls("ping").length).toBe(1);
+	old.resolve({ cursor: 99, state, events: [{ kind: "user_message", text: "过期回显" }] });
+	await expect(button("发送")).toBeDisabled();
+	assert.equal(calls("poll").length, 1);
+	api.poll = () => ({ cursor: 2, state, events: [] });
+	pending.resolve({ ok: true, scope: "one" });
+	await expect(button("发送")).toBeEnabled();
+	assert.deepEqual(calls("poll")[1], { handle: "h1", since: 0 });
+	await expect(page.getByText("过期回显")).toHaveCount(0);
+	await expect(field).toHaveValue("未发送的草稿");
+	assert.equal(calls("send").length, 0);
+	api.ping = () => ({ ok: true, scope: "one", rights: { readOnly: true } });
+	const count = calls("poll").length;
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expect(button("发送")).toHaveCount(0);
+	assert.equal(calls("poll").length, count);
+});
+
+test("跨项目任务按状态筛选、显示耗时，唤醒立即同步并提示新结束的任务", async t => {
+	const { page, api, click, button, shot, calls } = await fixture(t);
+	const jobs = [
+		{ ...sessions[4], status: "running", elapsedMs: 3661000 },
+		{ ...sessions[1], status: "waiting", elapsedMs: 62000 },
+		{ ...sessions[0], status: "done", elapsedMs: 900 },
+		{ ...sessions[2], status: "failed" },
+		{ ...sessions[3], status: "stopped", elapsedMs: 7500 },
+	];
+	api.tasks = () => ({ tasks: jobs });
+	await click("跨项目任务");
+	const rows = page.locator("dialog .task-link");
+	await expect(rows).toHaveCount(5);
+	await expect(rows.first()).toContainText("01:02");
+	await expect(rows.nth(1)).toContainText("1:01:01");
+	await expect(page.locator("dialog")).not.toContainText("刚刚结束");
+	await shot("monitor-320", 320, 640);
+	await shot("monitor-760", 760, 720);
+	await page.emulateMedia({ colorScheme: "dark" });
+	await shot("monitor-761", 761, 720);
+	await shot("monitor-dark");
+	await click("待确认任务");
+	await expect(rows).toHaveCount(1);
+	await click("运行中任务");
+	await expect(rows).toHaveCount(1);
+	const old = Promise.withResolvers();
+	api.tasks = () => old.promise;
+	await click("刷新任务");
+	await expect(button("刷新任务")).toBeDisabled();
+	await expect.poll(() => calls("tasks").length).toBeGreaterThanOrEqual(2);
+	api.tasks = () => ({ tasks: jobs });
+	jobs[0].status = "done";
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expect(page.getByText(/1 个任务刚刚结束/)).toBeVisible({ timeout: 2500 });
+	old.resolve({ tasks: [] });
+	await expect(page.getByText("此状态下暂无任务")).toBeVisible();
+	await click("已结束任务");
+	await expect(rows).toHaveCount(4);
+	await expect(button("已结束任务")).toHaveAttribute("aria-pressed", "true");
+	await shot("monitor-finished", 390, 355);
+	await click("刷新任务");
+	await expect(page.locator("dialog")).not.toContainText("刚刚结束");
+	await click("关闭");
+	const count = calls("tasks").length;
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect.poll(() => calls("ping").length).toBeGreaterThanOrEqual(2);
+	assert.equal(calls("tasks").length, count);
+});
+
 test("跨项目任务优先待确认，切换同名会话保留原项目草稿", async t => {
 	const { page, api, click, button, calls } = await fixture(t);
 	const field = page.getByRole("textbox", { name: "消息", exact: true });
@@ -616,8 +698,15 @@ test("终端回执丢失后只核对序号和输出，收回权限立即关面�
 	await wake();
 	await expect.poll(() => calls("termPoll").at(-1)?.since).toBe(1);
 	assert.deepEqual(calls("termInput"), [{ projectId: "demo", handle: "test", line: "echo fixture", sequence: 0 }]);
-	rights.terminal = false;
+	const before = calls("termPoll").length;
+	const hold = Promise.withResolvers();
+	api.ping = () => hold.promise;
 	await wake();
+	await expect(button("执行命令")).toBeDisabled();
+	await expect(button("结束终端")).toBeDisabled();
+	assert.equal(calls("termPoll").length, before);
+	rights.terminal = false;
+	hold.resolve({ ok: true, scope: "one", rights });
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(button("项目终端")).toBeHidden();
 });

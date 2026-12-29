@@ -63,15 +63,15 @@ final class ComputerCheck {
             };
             refresh.addOnAttachStateChangeListener(listener);
             for (String origin : origins) {
-                Button go = history.findViewWithTag(origin);
-                go.setText(origin + "\n" + activity.getString(R.string.checking));
+                RecentButton go = history.findViewWithTag(origin);
+                go.setCheck(activity.getString(R.string.checking));
                 pool.execute(() -> {
                     if (cancelled.get()) return;
                     boolean online = check(origin);
                     main.post(() -> {
                         if (cancelled.get()) return;
                         String time = android.text.format.DateFormat.getTimeFormat(activity).format(new java.util.Date());
-                        go.setText(origin + "\n" + time + " · " + activity.getString(online ? R.string.online : R.string.offline));
+                        go.setCheck(time + " · " + activity.getString(online ? R.string.online : R.string.offline));
                         origins.remove(origin);
                         if (origins.isEmpty()) {
                             refresh.removeOnAttachStateChangeListener(listener);

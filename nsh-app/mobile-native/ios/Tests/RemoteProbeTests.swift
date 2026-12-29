@@ -84,6 +84,8 @@ final class RemoteProbeTests: XCTestCase {
         })
         XCTAssertNil(recent.refresh(includeLAN: true) { _ in XCTFail("Overlapping check"); return .online })
         await job.value
+        recent.rename(secure, to: "Office")
+        XCTAssertEqual(recent.names[secure], "Office")
         XCTAssertEqual(requests, [secure + "/icon.svg"])
         XCTAssertEqual(recent.checks[secure]?.result, .online)
         XCTAssertNil(recent.checks[local])

@@ -206,6 +206,13 @@ textarea { display: block; outline: none; resize: none; padding: 4px 8px; line-h
 .task-alert { background: var(--ash); border-radius: 0; padding-inline: var(--edge); }
 .task-link { display: grid; justify-content: stretch; gap: 2px; padding: 8px; }
 .task-link .clip { width: 100%; }
+.task-filters { margin: 0 8px; gap: 0; }
+.task-filters .scope { min-width: var(--hit); }
+.monitor-note { padding: 0 var(--edge) 8px; }
+.monitor .task-link { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.monitor time { grid-area: 1 / 2 / 3; font-variant-numeric: tabular-nums; }
+.monitor [data-status=waiting] .meta.clip { color: var(--info); }
+.monitor [data-status=failed] .meta.clip { color: var(--danger); }
 .previews { padding: 8px 4px 4px; gap: 12px; flex-wrap: wrap; }
 .attachment { position: relative; }
 .attachment .square:first-child { width: 52px; }

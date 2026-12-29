@@ -17,7 +17,7 @@ export function terminal(project) {
 	const end = button("结束终端", () => {
 		const cancel = button("取消", () => { controls.replaceChildren(keys, form); field.focus(); }, "outline");
 		const confirm = button("确认结束", async () => {
-			if (busy || !active()) return;
+			if (paused || busy || !active()) return;
 			busy = true;
 			controls.inert = true;
 			try {
@@ -51,20 +51,29 @@ export function terminal(project) {
 	const sheet = panel(project.name + " · 终端", el("div", "row", shell, info), output, controls,
 		el("p", "meta", "按行执行，关闭面板后保留 15 分钟。请勿输入密码。"));
 	sheet.classList.add("browser", "console");
-	let revision = 0, handle, cursor = 0, sequence = 0, running = false, busy = false, polling = false, timer, uncertain;
+	let revision = 0, handle, cursor = 0, sequence = 0, running = false, busy = false, polling = false, paused = false, timer, uncertain;
 	const active = () => sheet.isConnected && project.terminal;
 	const watch = new MutationObserver(() => {
 		if (active()) return;
 		clearTimeout(timer);
-		document.removeEventListener("visibilitychange", poll);
-		window.removeEventListener("online", poll);
+		window.removeEventListener("connectionpaused", pause);
+		window.removeEventListener("connectionready", resume);
 		watch.disconnect();
 	});
 	watch.observe(dialog, { childList: true });
+	function pause() {
+		paused = true;
+		running = false;
+		revision++;
+		clearTimeout(timer);
+		info.textContent = "正在核验连接…";
+		enable();
+	}
+	function resume() { paused = false; poll(); }
 	function enable() {
-		field.disabled = send.disabled = !running || busy || uncertain != null;
-		keys.inert = busy || uncertain != null;
-		end.disabled = !handle || busy;
+		field.disabled = send.disabled = paused || !running || busy || uncertain != null;
+		keys.inert = paused || busy || uncertain != null;
+		end.disabled = paused || !handle || busy;
 	}
 	function accepted(line) {
 		if (line && line !== history.at(-1)) history.push(line);
@@ -74,7 +83,7 @@ export function terminal(project) {
 	}
 	async function poll() {
 		clearTimeout(timer);
-		if (document.hidden || !active() || polling || busy) return;
+		if (paused || document.hidden || !active() || polling || busy) return;
 		polling = true;
 		const request = revision;
 		let delay = 1000;
@@ -106,7 +115,7 @@ export function terminal(project) {
 		} finally {
 			polling = false;
 			enable();
-			if (active() && delay) timer = setTimeout(poll, delay);
+			if (!paused && active() && delay) timer = setTimeout(poll, revision === request ? delay : 0);
 		}
 	}
 	form.onsubmit = async event => {
@@ -130,8 +139,8 @@ export function terminal(project) {
 			if (active()) { field.focus(); poll(); }
 		}
 	};
-	document.addEventListener("visibilitychange", poll);
-	window.addEventListener("online", poll);
+	window.addEventListener("connectionpaused", pause);
+	window.addEventListener("connectionready", resume);
 	enable();
 	poll();
 }

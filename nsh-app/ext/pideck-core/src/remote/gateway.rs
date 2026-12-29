@@ -226,7 +226,7 @@ fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
         else {
             continue;
         };
-        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":s.title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated}));
+        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":s.title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated,"elapsedMs":t.elapsed_ms}));
     }
     Ok(json!({"tasks":result}))
 }

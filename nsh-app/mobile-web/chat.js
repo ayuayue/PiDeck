@@ -113,9 +113,9 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	stage.replaceChildren(header, thread, dock);
 
 	let preparing = false, disposed = false, background = false, savedScroll = 0;
-	let generation = 0, mutation = 0, timer, cursor, handle, start, models = [], state = {}, todos = [], answered;
+	let generation = 0, mutation = 0, pendingPoll, timer, cursor, handle, start, models = [], state = {}, todos = [], answered;
 	const permissions = new Map();
-	let opening = false, offline = false, sending = false, stopping = false, busy = false, reading = false;
+	let paused = false, opening = false, offline = false, sending = false, stopping = false, busy = false;
 	let picked = [], request, retry, chosenLevel, lastPrompt;
 	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false;
 	function bottom() { thread.scrollTop = thread.scrollHeight; }
@@ -310,31 +310,32 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	// Only one poll per attachment. A stale handle or missing event window needs a fresh snapshot, never a replayed send.
 	function schedule() {
 		clearTimeout(timer);
-		if (!handle && !retryOpen) return;
+		if (paused || !handle && !retryOpen) return;
 		if ((background || document.hidden) && !active() && !retryOpen) return;
 		const delay = failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) : document.hidden ? 4000 : background ? 2000 : state.streaming || sending ? 650 : 1800;
 		timer = setTimeout(resume, delay);
 	}
 	function resume() {
-		if (disposed || opening || reading || busy || background && !active() && !retryOpen) return;
+		if (disposed || paused || opening || pendingPoll || busy || background && !active() && !retryOpen) return;
 		clearTimeout(timer);
 		if (retryOpen) attach();
 		else if (handle) poll();
 		else { offline = false; update(); }
 	}
 	function connected() {
+		if (paused) return;
 		failures = 0;
 		offline = false;
 		report(true);
 	}
 	async function poll() {
-		if (!handle || reading) return;
+		if (!handle || pendingPoll) return;
 		if (busy) { schedule(); return; }
 		const key = generation;
 		const before = mutation;
-		reading = true;
+		const controller = pendingPoll = new AbortController();
 		try {
-			const data = await api("poll", { handle, since: cursor });
+			const data = await api("poll", { handle, since: cursor }, controller.signal);
 			// A poll started before a write can report stale model, dialog and stream state.
 			// Discard it without advancing the cursor; the next batch still contains its events.
 			if (generation !== key || before !== mutation) return;
@@ -348,7 +349,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			offline = true;
 			update();
 		} finally {
-			if (generation === key) { reading = false; schedule(); }
+			if (generation === key && pendingPoll === controller) { pendingPoll = null; schedule(); }
 		}
 	}
 	async function attach() {
@@ -357,7 +358,10 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		handle = null;
 		permissions.clear();
 		retry = null;
-		busy = reading = sending = stopping = offline = false;
+		pendingPoll?.abort();
+		pendingPoll = null;
+		busy = sending = stopping = false;
+		offline = paused;
 		opening = true;
 		retryOpen = false;
 		warning.replaceChildren();
@@ -494,9 +498,21 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			if (following) bottom(); else thread.scrollTop = savedScroll;
 			resume();
 		},
-		resume,
+		resume() {
+			paused = false;
+			if (background && !active() && !retryOpen) { offline = false; update(); }
+			else resume();
+		},
 		setReadOnly,
-		disconnect() { offline = true; update(); },
-		dispose() { disposed = true; generation++; tools.reset(); clearTimeout(timer); resizeObserver.disconnect(); release(); },
+		disconnect() {
+			// Ignore any outstanding poll, but let an in-flight write acknowledge its own result.
+			paused = offline = true;
+			mutation++;
+			pendingPoll?.abort();
+			pendingPoll = null;
+			clearTimeout(timer);
+			update();
+		},
+		dispose() { disposed = true; generation++; pendingPoll?.abort(); tools.reset(); clearTimeout(timer); resizeObserver.disconnect(); release(); },
 	};
 }

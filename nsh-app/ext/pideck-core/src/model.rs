@@ -8,6 +8,30 @@ pub(crate) struct RuntimeTask {
     pub backend: &'static str,
     pub status: &'static str,
     pub updated: f64,
+    pub elapsed_ms: Option<u64>,
+}
+
+/// One user request can span several model calls and approval pauses.
+#[derive(Clone, Default)]
+pub(crate) struct TaskClock {
+    start: Option<std::time::Instant>,
+    finished_ms: Option<u64>,
+}
+
+impl TaskClock {
+    pub fn begin(&mut self) {
+        self.start = Some(std::time::Instant::now());
+        self.finished_ms = None;
+    }
+
+    pub fn finish(&mut self) {
+        self.finished_ms = self.elapsed_ms();
+        self.start = None;
+    }
+
+    pub fn elapsed_ms(&self) -> Option<u64> {
+        self.finished_ms.or_else(|| self.start.map(|t| t.elapsed().as_millis() as u64))
+    }
 }
 
 /// TSX 展示用的项目视图。

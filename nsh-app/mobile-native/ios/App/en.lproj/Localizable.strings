@@ -20,11 +20,16 @@
 "check.lan.warning" = "These saved addresses may now belong to other devices. Checks request the icon over unencrypted HTTP without cookies or pairing codes. Only include LAN addresses on a trusted network.";
 "check.secure" = "Check HTTPS only";
 "check.all" = "Check all saved computers";
+"name.rename" = "Rename";
+"name.placeholder" = "Computer name";
+"name.help" = "Visible only in this app. Use up to 32 characters. Don’t enter a pairing code or link.";
+"name.save" = "Save";
+"name.clear" = "Clear name";
 "remove" = "Remove";
 "scan" = "Scan computer QR code";
 "scan.unavailable" = "Scanning is unavailable. Enter the address below instead.";
 "address" = "Computer address";
-"address.help" = "Copy the address from Remote Connection on your computer. Only the address is saved, never the pairing code.";
+"address.help" = "Copy the address from Remote Connection on your computer. The app saves the address without the pairing code.";
 "address.invalid" = "Use the full Tailscale HTTPS address on port 18443 or a private IPv4 HTTP address with its port.";
 "connect" = "Connect";
 "cancel" = "Cancel";

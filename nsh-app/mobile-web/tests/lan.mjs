@@ -65,7 +65,15 @@ try {
 	await page.reload();
 	await button("跨项目任务").tap();
 	await expect(page.getByRole("dialog").getByText(/等待确认/)).toBeVisible();
+	const monitor = page.getByRole("dialog");
+	await expect(monitor.locator("time")).toHaveCount(2);
+	await expect(monitor.locator("time").first()).toHaveText(/秒|:/);
+	await expect(monitor.locator("time").last()).toHaveText(/秒|:/);
 	await page.screenshot({ path: "../../mobile-web/test-results/lan-monitor.png" });
+	await button("已结束任务").tap();
+	await expect(monitor.locator(".task-link")).toHaveCount(1);
+	await expect(monitor.locator(".task-link")).toContainText("Sample session");
+	await button("待确认任务").tap();
 	await page.getByRole("dialog").getByRole("button", {name:"Lab question", exact:true}).tap();
 	await expect(button("Approve lab")).toBeVisible();
 	await page.screenshot({ path: "../../mobile-web/test-results/lan-approval.png" });
@@ -92,6 +100,7 @@ try {
 	await expect(button("Approve lab")).toBeDisabled();
 	await page.screenshot({ path: "../../mobile-web/test-results/lan-offline.png" });
 	await page.context().setOffline(false);
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 	await expect(button("Approve lab")).toBeEnabled();
 	assert.deepEqual(sent, []);
 	await button("Approve lab").tap();
@@ -119,6 +128,13 @@ try {
 	await page.getByLabel("搜索当前目录代码").fill("手机上传");
 	await button("搜索").tap();
 	await button("phone.txt:1").tap();
+	await expect(page.locator("pre.source mark")).toHaveText("手机上传");
+	await page.getByLabel("跳至行").fill("2");
+	await button("跳转").tap();
+	await expect(page.locator(".file-jump")).toContainText("第 2 行");
+	await page.getByLabel("文件内搜索").fill("fixture");
+	await expect(page.locator("pre.source mark")).toHaveText("fixture");
+	await page.screenshot({ path: "../../mobile-web/test-results/lan-source.png" });
 	const pendingDownload = page.waitForEvent("download");
 	await button("下载").tap();
 	const download = await pendingDownload;

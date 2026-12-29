@@ -82,6 +82,7 @@ final class Connection: Identifiable {
     }
 
     @Published private(set) var origins: [String]
+    @Published private(set) var names: [String: String]
     @Published private(set) var lastLoad: [String: Bool] = [:]
     @Published private(set) var checks: [String: Check] = [:]
     @Published private(set) var checking: Set<String> = []
@@ -101,6 +102,31 @@ final class Connection: Identifiable {
         }
         origins = clean
         defaults.set(clean, forKey: "origins")
+        let saved = defaults.dictionary(forKey: "names") ?? [:]
+        var restored: [String: String] = [:]
+        for origin in clean {
+            if let raw = saved[origin] as? String, let name = Self.cleanName(raw), !name.isEmpty {
+                restored[origin] = name
+            }
+        }
+        names = restored
+        defaults.set(restored, forKey: "names")
+    }
+
+    /// Reject accidental pairing data before writing any display name to preferences.
+    static func cleanName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.unicodeScalars.count <= 32, !name.contains("#pair="),
+              !(name.utf8.count == 8 && name.utf8.allSatisfy { (48...57).contains($0) }),
+              !name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0) })
+        else { return nil }
+        return name
+    }
+
+    func rename(_ origin: String, to raw: String) {
+        guard origins.contains(origin), let name = Self.cleanName(raw) else { return }
+        names[origin] = name.isEmpty ? nil : name
+        defaults.set(names, forKey: "names")
     }
 
     /// Only an explicit user action starts a batch. Recheck membership before every serial request.
@@ -169,6 +195,7 @@ final class Connection: Identifiable {
     }
 
     private func discardStore(_ origin: String) {
+        if names.removeValue(forKey: origin) != nil { defaults.set(names, forKey: "names") }
         checks[origin] = nil
         lastLoad[origin] = nil
         sessions[origin] = nil

@@ -14,6 +14,12 @@
     <string name="recent">最近连接</string>
     <string name="last_opened">上次已打开</string>
     <string name="last_failed">上次未能打开</string>
+    <string name="rename">重命名</string>
+    <string name="rename_label">重命名 %1$s</string>
+    <string name="computer_name">电脑名称</string>
+    <string name="name_hint">仅在此应用中显示，最多 32 个字符。请勿填写配对码或配对链接。</string>
+    <string name="save_name">保存</string>
+    <string name="clear_name">清除名称</string>
     <string name="remove">移除</string>
     <string name="remove_label">移除 %1$s</string>
     <string name="remove_warning">从最近连接中移除 %1$s 并清除此主机的登录信息。同一地址的其他端口也需要重新配对。撤销授权请在电脑上操作。</string>

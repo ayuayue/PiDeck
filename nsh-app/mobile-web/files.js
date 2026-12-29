@@ -3,6 +3,8 @@ import { action, api, button, clip, el, failure, icon, input, panel } from "./ui
 import { editor } from "./editor.js";
 import { gitSync } from "./git-sync.js";
 
+// Project objects belong to one paired workbench. IDs can recur on another host.
+const recentFiles = new WeakMap();
 const LIMIT = 8 * 1024 * 1024;
 const TOO_LARGE = "文件超过 8 MiB，无法传输";
 const BROWSER_HINT = "当前应用可能限制下载，请在系统浏览器中打开此页面后下载。";
@@ -56,6 +58,135 @@ function diff(text) {
 		pre.append(el("span", tone, line || " "));
 	}
 	return pre;
+}
+
+// Offsets refer to the displayed text, including any local path replacements made by el().
+function offsets(text, term) {
+	const result = [];
+	if (term) for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + term.length)) result.push(i);
+	return result;
+}
+
+function lowerBound(values, target) {
+	let lo = 0, hi = values.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		if (values[mid] < target) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo;
+}
+
+function textPreview(body, content, query, target) {
+	const source = el("pre", "source", content);
+	const text = source.textContent;
+	const breaks = offsets(text, "\n");
+	const total = breaks.length + 1;
+	const digits = el("span");
+	const gutter = el("pre", "file-lines muted", digits);
+	gutter.setAttribute("aria-hidden", "true");
+	gutter.style.width = `calc(${String(total).length}ch + 16px)`;
+	const toggle = button("行号", () => {
+		gutter.hidden = !gutter.hidden;
+		toggle.setAttribute("aria-pressed", String(!gutter.hidden));
+		paintLines();
+	}, "outline");
+	toggle.setAttribute("aria-pressed", "true");
+	const search = input("文件内搜索", "search");
+	search.value = query || "";
+	search.spellcheck = false;
+	search.autocapitalize = "off";
+	const previous = action("down", "上一处", () => select(previousIndex));
+	const next = action("down", "下一处", () => select(nextIndex));
+	const status = el("span", "meta grow");
+	status.setAttribute("role", "status");
+	const line = input("跳至行");
+	line.inputMode = "numeric";
+	const go = button("跳转", null, "outline");
+	go.type = "submit";
+	const jump = el("form", "row tight file-jump", status, line, go);
+	body.append(el("div", "file-navigation", el("div", "row tight", toggle, search, previous, next), jump), el("div", "file-code", gutter, source));
+
+	// Keep one pre for selection/copy. Only the visible strip of numbers is laid out.
+	const style = getComputedStyle(source);
+	const height = parseFloat(style.lineHeight), padding = parseFloat(style.paddingTop);
+	function paintLines() {
+		if (gutter.hidden) return;
+		const top = source.scrollTop;
+		const first = Math.max(0, Math.floor((top - padding) / height));
+		const end = Math.min(total, first + Math.ceil(source.clientHeight / height) + 1);
+		digits.textContent = Array.from({ length: end - first }, (_, i) => first + i + 1).join("\n");
+		digits.style.transform = `translateY(${first * height - top}px)`;
+	}
+	source.onscroll = paintLines;
+	let hits = [], activeLine = 0, previousIndex = -1, nextIndex = 0;
+	function reveal() {
+		if (!activeLine) return;
+		const top = (activeLine - 1) * height;
+		source.style.setProperty("--line-top", `${top + padding}px`);
+		source.scrollTop = top - (source.clientHeight - height) / 2 + padding;
+		const mark = source.querySelector("mark");
+		source.scrollLeft = mark ? mark.offsetLeft - Math.max(padding, (source.clientWidth - mark.offsetWidth) / 2) : 0;
+	}
+	new ResizeObserver(() => { reveal(); paintLines(); }).observe(source);
+
+	function select(index) {
+		if (!hits.length) return;
+		const current = (index + hits.length) % hits.length;
+		previousIndex = current - 1;
+		nextIndex = current + 1;
+		const start = hits[current], end = start + search.value.length;
+		activeLine = lowerBound(breaks, start) + 1;
+		const mark = el("mark");
+		mark.textContent = text.slice(start, end);
+		source.replaceChildren(text.slice(0, start), mark, text.slice(end));
+		status.textContent = `${current + 1}/${hits.length} · 第 ${activeLine} 行`;
+		reveal();
+	}
+	function locate(at) {
+		if (at === undefined && hits.length) { select(0); return; }
+		if (source.childElementCount) source.textContent = text;
+		activeLine = nextIndex = 0;
+		previousIndex = -1;
+		source.style.removeProperty("--line-top");
+		if (at === undefined) {
+			status.textContent = search.value ? "没有匹配" : `共 ${total} 行`;
+			return;
+		}
+		if (!Number.isInteger(at) || at < 1 || at > total) {
+			status.textContent = `第 ${at} 行不在预览范围内`;
+			return;
+		}
+		nextIndex = lowerBound(hits, at === 1 ? 0 : breaks[at - 2] + 1);
+		if (hits[nextIndex] < (breaks[at - 1] ?? text.length)) { select(nextIndex); return; }
+		// A jump between matches leaves both neighbours reachable.
+		previousIndex = nextIndex - 1;
+		activeLine = at;
+		status.textContent = `第 ${at} 行${search.value ? " · 本行无匹配" : ""}`;
+		reveal();
+	}
+	function find(at) {
+		hits = offsets(text, search.value);
+		previous.disabled = next.disabled = !hits.length;
+		locate(at);
+	}
+	search.oninput = () => find();
+	search.onkeydown = event => {
+		if (event.key !== "Enter" || event.isComposing) return;
+		event.preventDefault();
+		select(event.shiftKey ? previousIndex : nextIndex);
+	};
+	jump.onsubmit = event => {
+		event.preventDefault();
+		const value = Number(line.value);
+		if (!/^\d+$/.test(line.value) || value < 1 || value > total) {
+			status.textContent = `请输入 1–${total} 的行号`;
+			return;
+		}
+		line.value = "";
+		locate(value);
+	};
+	find(target);
 }
 
 export function files(project, initial = "tree", filePath) {
@@ -140,10 +271,16 @@ export function files(project, initial = "tree", filePath) {
 			const matches = data.matches.filter(match => relative(match.path) && (!dir || match.path.startsWith(`${dir}/`)));
 			for (const match of matches) {
 				const label = `${match.path}:${match.line}`;
-				body.append(button(label, () => load("read", match.path, query, dir), "wide file-match", el("span", "wrap", label), el("code", "muted", match.text)));
+				body.append(button(label, () => load("read", match.path, query, dir, match.line), "wide file-match", el("span", "wrap", label), el("code", "muted", match.text)));
 			}
 			if (!matches.length) body.append(el("p", "empty", "没有匹配的代码"));
 		} else {
+			const recent = recentFiles.get(project);
+			if (!dir && recent?.length) {
+				const list = el("details", "file-recent", el("summary", "row", icon("down"), "最近文件"));
+				for (const path of recent) list.append(button(`打开最近文件 ${path}`, () => load("read", path), "row wide", icon("file"), el("span", "wrap", path)));
+				body.append(list);
+			}
 			const entries = data.entries.filter(file => relative(file.path));
 			for (const file of entries) {
 				body.append(button(file.name, () => load(file.isDir ? "tree" : "read", file.path), "row wide", icon(file.isDir ? "folder" : "file"), clip(file.name)));
@@ -152,7 +289,7 @@ export function files(project, initial = "tree", filePath) {
 		}
 	}
 
-	function preview(path, data, image) {
+	function preview(path, data, image, query, target) {
 		const notice = el("p", "file-notice meta");
 		notice.setAttribute("role", "status");
 		const get = button("下载", async () => {
@@ -187,7 +324,11 @@ export function files(project, initial = "tree", filePath) {
 			img.src = `data:${data.mime};base64,${data.data}`;
 			body.append(img);
 		} else if (image || data.binary) body.append(el("p", "empty", "无法预览二进制文件"));
-		else body.append(el("pre", "source", data.content));
+		else textPreview(body, data.content, query, target);
+		if (relative(path)) {
+			const recent = recentFiles.get(project) || [];
+			recentFiles.set(project, [path, ...recent.filter(item => item !== path)].slice(0, 8));
+		}
 	}
 
 	function changes(data) {
@@ -222,13 +363,13 @@ export function files(project, initial = "tree", filePath) {
 		body.append(el("div", "stack git-commit", el("strong", "", `已暂存 ${staged.size} 个文件`), el("div", "row", field, commit)));
 	}
 
-	async function load(op, path, query, searchDir) {
+	async function load(op, path, query, searchDir, target) {
 		const key = ++seq;
 		const isGit = op === "git" || op === "diff";
 		const image = op === "read" && /\.(png|jpe?g|gif|webp)$/i.test(path);
 		git.classList.toggle("active", isGit);
 		tree.classList.toggle("active", !isGit);
-		const refresh = () => load(op, path, query, searchDir);
+		const refresh = () => load(op, path, query, searchDir, target);
 		crumb.replaceChildren();
 		if (path || query) crumb.append(action("back", "返回上级", () => {
 			if (isGit) load("git");
@@ -244,7 +385,7 @@ export function files(project, initial = "tree", filePath) {
 			if (!sheet.isConnected || key !== seq) return;
 			body.replaceChildren();
 			if (op === "tree" || op === "search") directory(path, query, data);
-			else if (op === "read") preview(path, data, image);
+			else if (op === "read") preview(path, data, image, query, target);
 			else if (op === "git") changes(data);
 			else body.append(data.diff ? diff(data.diff) : el("p", "empty", "没有可显示的差异"));
 			if (data.truncated) body.prepend(el("p", "meta file-notice", op === "search" ? "仅显示部分结果，请缩小搜索范围" : "内容较长，仅显示前一部分"));

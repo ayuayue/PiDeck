@@ -10,10 +10,9 @@ import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
-import android.text.SpannableString;
+import android.text.Editable;
 import android.text.TextUtils;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.RelativeSizeSpan;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -121,25 +120,24 @@ public final class MainActivity extends Activity {
         for (String origin : recent) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            Button go = button(R.string.connect, v -> connect(Endpoint.parse(origin)));
-            go.setTag(origin);
-            Boolean loaded = lastLoad.get(origin);
-            if (loaded == null) go.setText(origin);
-            else {
-                SpannableString label = new SpannableString(origin + "\n" + getString(loaded ? R.string.last_opened : R.string.last_failed));
-                label.setSpan(new RelativeSizeSpan(0.9f), origin.length() + 1, label.length(), 0);
-                label.setSpan(new ForegroundColorSpan(getColor(loaded ? R.color.muted : R.color.danger)), origin.length() + 1, label.length(), 0);
-                go.setText(label);
-            }
-            go.setAllCaps(false);
-            go.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            RecentButton go = new RecentButton(this, origin, lastLoad.get(origin), prefs.getString("name:" + origin, ""));
+            go.setOnClickListener(v -> connect(Endpoint.parse(origin)));
+            go.setMinHeight(dp(48));
             go.setPadding(dp(12), dp(8), dp(12), dp(8));
             row.addView(go, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.VERTICAL);
+            Button rename = button(R.string.rename, v -> rename(go));
+            rename.setTag("rename:" + origin);
+            rename.setContentDescription(getString(R.string.rename_label, origin));
+            actions.addView(rename);
             Button remove = button(R.string.remove, v -> confirm(R.string.remove, getString(R.string.remove_warning, origin),
                     R.string.remove, () -> forget(origin)));
             remove.setContentDescription(getString(R.string.remove_label, origin));
             remove.setTextColor(getColor(R.color.danger));
-            row.addView(remove);
+            remove.setTag("remove:" + origin);
+            actions.addView(remove);
+            row.addView(actions);
             history.addView(row);
         }
         if (!recent.isEmpty()) ComputerCheck.install(this, history, recent);
@@ -162,12 +160,60 @@ public final class MainActivity extends Activity {
         error.setText(message);
     }
 
-    private void save() { prefs.edit().putString("recent", String.join("\n", recent)).apply(); }
+    private static String cleanName(String raw) {
+        String name = raw.replaceAll("^[\\p{Z}\\s]+|[\\p{Z}\\s]+$", "");
+        if (name.codePointCount(0, name.length()) > 32 || name.matches("[0-9]{8}")
+                || name.contains("#pair=") || name.matches("(?s).*[\\p{Cc}\\p{Zl}\\p{Zp}].*")) return null;
+        return name;
+    }
+
+    private void rename(RecentButton entry) {
+        if (!unlocked() || (dialog != null && dialog.isShowing())) return;
+        View form = getLayoutInflater().inflate(R.layout.computer_name, null);
+        ((TextView) form.findViewById(R.id.computer_origin)).setText(entry.origin);
+        EditText field = form.findViewById(R.id.computer_name);
+        String current = prefs.getString("name:" + entry.origin, "");
+        field.setText(current);
+        field.setSelection(current.length());
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(R.string.rename).setView(form)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.save_name, (d, which) -> saveName(entry, field.getText().toString()));
+        if (!current.isEmpty()) builder.setNeutralButton(R.string.clear_name, (d, which) -> saveName(entry, ""));
+        dialog = builder.create();
+        dialog.setOnDismissListener(closed -> { if (dialog == closed) dialog = null; });
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+        Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setEnabled(false);
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String name = cleanName(s.toString());
+                save.setEnabled(name != null && !name.equals(current));
+            }
+        });
+    }
+
+    private void saveName(RecentButton entry, String raw) {
+        String name = cleanName(raw);
+        if (name == null || !unlocked() || !entry.isAttachedToWindow() || !recent.contains(entry.origin)) return;
+        prefs.edit().putString("name:" + entry.origin, name.isEmpty() ? null : name).apply();
+        entry.setName(name);
+    }
+
+    private void save(String dropped) {
+        SharedPreferences.Editor edit = prefs.edit().putString("recent", String.join("\n", recent));
+        if (dropped != null) {
+            lastLoad.remove(dropped);
+            edit.remove("name:" + dropped);
+        }
+        edit.apply();
+    }
 
     private void forget(String origin) {
         recent.remove(origin);
-        lastLoad.remove(origin);
-        save();
+        save(origin);
         WebStorage.getInstance().deleteOrigin(origin);
         expireLogin(origin);
         home();
@@ -210,8 +256,7 @@ public final class MainActivity extends Activity {
         }
         recent.remove(target.origin);
         recent.add(0, target.origin);
-        if (recent.size() > 10) lastLoad.remove(recent.remove(10));
-        save();
+        save(recent.size() > 10 ? recent.remove(10) : null);
         shell.getWindowInsetsController().hide(WindowInsets.Type.ime());
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);

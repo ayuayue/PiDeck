@@ -95,11 +95,12 @@ export function invalidate() {
 	epoch = new AbortController();
 	close();
 }
-export async function api(op, body = {}) {
+export async function api(op, body = {}, signal) {
 	const controller = new AbortController();
 	const session = epoch.signal;
 	const cancel = () => controller.abort();
 	session.addEventListener("abort", cancel);
+	signal?.addEventListener("abort", cancel);
 	const timer = setTimeout(cancel, ["open", "commit", "stage", "unstage", "gitPull", "gitPush"].includes(op) ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
 	try {
 		const response = await fetch(`/api/${op}`, {
@@ -107,7 +108,7 @@ export async function api(op, body = {}) {
 			headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
 		});
 		const data = await response.json().catch(() => null);
-		if (session.aborted) throw new Error("连接已关闭");
+		if (session.aborted || signal?.aborted) throw new Error("连接已关闭");
 		if (!response.ok) {
 			if (response.status === 503) throw new TypeError();
 			if (response.status === 403 && op !== "pair" && op !== "confirm" && op !== "ping") window.dispatchEvent(new Event("permissionchange"));
@@ -118,13 +119,14 @@ export async function api(op, body = {}) {
 		return data;
 	} catch (error) {
 		if (error instanceof TypeError || controller.signal.aborted) {
-			if (!session.aborted) window.dispatchEvent(new Event("unreachable"));
+			if (!session.aborted && !signal?.aborted) window.dispatchEvent(new Event("unreachable"));
 			throw Object.assign(new Error("无法连接电脑，请检查网络"), { disconnected: true });
 		}
 		throw error;
 	} finally {
 		clearTimeout(timer);
 		session.removeEventListener("abort", cancel);
+		signal?.removeEventListener("abort", cancel);
 	}
 }
 

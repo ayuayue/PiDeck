@@ -239,7 +239,7 @@ function workbench(host) {
 	const tasks = new Set();
 	const saved = library(host.scope);
 	let scope = "";
-	let lastAlert, taskSheet, queued = false;
+	let lastAlert, taskSheet, refreshMonitor, queued = false;
 	let project, current, query = "", seq = 0, debounce;
 	let notices = host.readOnly ? null : alerts();
 	const access = el("p", "meta");
@@ -306,45 +306,53 @@ function workbench(host) {
 	// A browser history snapshot may belong to an expired or replaced pairing.
 	const restore = el("div", "restore");
 	let snapshot = 0;
-	let checking = false, heartbeat, healthSeq = 0, reachable = true, listFailed = false;
+	let checking = false, heartbeat, reachable = true, listFailed = false, syncing = false;
 	function report(ok) {
 		if (!rail.isConnected) return;
-		healthSeq++;
+		if (ok && syncing) return;
 		const recovered = !reachable && ok;
+		if (reachable && !ok) { clearTimeout(heartbeat); heartbeat = null; }
 		reachable = ok;
 		status.textContent = health.textContent = ok ? host.readOnly ? "只读 · 已连接" : "已连接" : "连接中断，正在恢复…";
 		dot.hidden = !ok;
 		status.classList.toggle("danger", !ok);
 		// Successful chat polls must not postpone the permission and expiry check indefinitely.
-		if (!ok || recovered || !heartbeat) {
+		if (recovered || !heartbeat) {
 			clearTimeout(heartbeat);
 			heartbeat = setTimeout(check, ok ? 15000 : 4000);
 		}
 		if (recovered && listFailed) sessions();
 	}
-	function disconnected() { report(false); for (const task of tasks) task.chat.disconnect(); }
+	function pauseTasks() {
+		if (!syncing) window.dispatchEvent(new Event("connectionpaused"));
+		syncing = true;
+		for (const task of tasks) task.chat.disconnect();
+	}
+	function disconnected() { pauseTasks(); report(false); }
 	async function check() {
 		if (document.hidden || !rail.isConnected) return;
 		if (checking) return;
 		clearTimeout(heartbeat);
 		heartbeat = null;
-		const key = healthSeq, version = snapshot;
+		const version = snapshot;
 		checking = true;
 		try {
 			const result = await api("ping");
 			if (!rail.isConnected || version !== snapshot) return;
 			if (result.scope !== host.scope) { connect(); return; }
 			applyRights(result.rights);
-			if (restore.isConnected) {
-				reveal();
+			if (restore.isConnected) reveal();
+			if (syncing) {
+				syncing = false;
 				resumeTasks();
-			} else if (key !== healthSeq) return;
-			else if (!reachable) resumeTasks();
+				refreshMonitor?.();
+				window.dispatchEvent(new Event("connectionready"));
+			}
 			report(true);
 		} catch (error) {
 			if (!rail.isConnected || version !== snapshot) return;
 			if (restore.isConnected) restore.replaceChildren(failure(error, check));
-			if (key === healthSeq || restore.isConnected) disconnected();
+			disconnected();
 		} finally {
 			checking = false;
 			if (rail.isConnected && version !== snapshot) check();
@@ -365,47 +373,88 @@ function workbench(host) {
 		return [task.chat.offline && "连接中断", status, task.chat.draft && "草稿"].filter(Boolean).join(" · ");
 	}
 	function monitor() {
-		const rows = el("div", "scroll rows");
-		const info = el("span", "meta grow", "正在读取…");
+		const rows = el("div", "scroll rows monitor");
+		const info = el("p", "meta monitor-note", "正在读取…");
+		info.role = "status";
 		const refresh = action("refresh", "刷新任务", load);
-		panel("跨项目任务", el("div", "row crumbs", info, refresh), rows);
 		const names = { waiting: "等待确认", running: "运行中", failed: "回复中断", stopped: "已停止", done: "已完成" };
-		let key = "", timer;
+		const groups = { "全部": Object.keys(names), "待确认": ["waiting"], "运行中": ["running"], "已结束": ["failed", "stopped", "done"] };
+		let selected = "全部", entries = [], key, timer, previous, pending, message = "";
+		const filters = Object.keys(groups).map(label => button(label + "任务", () => {
+			selected = label;
+			rows.scrollTop = 0;
+			draw();
+		}, "scope", label));
+		panel("跨项目任务", el("div", "row section task-filters", ...filters, refresh), info, rows);
+		function elapsed(ms) {
+			if (!Number.isFinite(ms)) return "";
+			const seconds = Math.floor(ms / 1000);
+			if (!seconds) return "< 1 秒";
+			if (seconds < 60) return seconds + " 秒";
+			const two = n => String(n).padStart(2, "0");
+			const hours = Math.floor(seconds / 3600);
+			return (hours ? hours + ":" : "") + two(Math.floor(seconds / 60) % 60) + ":" + two(seconds % 60);
+		}
+		function draw() {
+			for (const [i, name] of Object.keys(groups).entries()) filters[i].setAttribute("aria-pressed", String(name === selected));
+			const shown = entries.filter(t => groups[selected].includes(t.status));
+			info.textContent = message || (previous ? "电脑保留的任务 · " + shown.length + " / " + entries.length : "正在读取…");
+			const next = JSON.stringify(shown.map(t => [t.projectId, t.id, t.title, t.status, t.backend, t.readOnly]));
+			// Keep touch targets stable when only the elapsed time changes.
+			if (key !== next || !rows.childElementCount) {
+				key = next;
+				rows.replaceChildren();
+				for (const t of shown) {
+					const target = host.projects.find(p => p.id === t.projectId);
+					const jump = () => {
+						if (!target) return;
+						close();
+						if (project !== target) select(target);
+						open(t);
+					};
+					const title = t.title || "未命名会话";
+					const row = button(title, jump, "task-link wide", clip(title),
+						el("span", "meta clip", [names[t.status], target?.name || "请刷新项目", t.backend].join(" · ")), el("time", "meta"));
+					row.dataset.status = t.status;
+					row.disabled = !target;
+					rows.append(row);
+				}
+				if (!shown.length && previous) rows.append(el("p", "empty", entries.length ? "此状态下暂无任务" : "暂无任务"));
+			}
+			rows.querySelectorAll("time").forEach((node, i) => { node.textContent = elapsed(shown[i].elapsedMs); });
+		}
 		async function load() {
 			clearTimeout(timer);
-			if (!rows.isConnected) return;
-			if (!document.hidden) {
-				refresh.disabled = true;
-				try {
-					const result = await api("tasks");
-					if (!rows.isConnected) return;
-					const rank = t => Object.keys(names).indexOf(t.status);
-					const entries = result.tasks.filter(t => names[t.status]).sort((a,b) => rank(a) - rank(b));
-					info.textContent = "电脑当前保留的任务 · " + entries.length;
-					const next = JSON.stringify(entries.map(t => [t.projectId, t.id, t.title, t.status, t.readOnly]));
-					if (key !== next) {
-						key = next;
-						rows.replaceChildren();
-						for (const t of entries) {
-							const target = host.projects.find(p => p.id === t.projectId);
-							const jump = () => {
-								if (!target) return;
-								close();
-								if (project !== target) select(target);
-								open(t);
-							};
-							const row = button(t.title || "未命名会话", jump, "task-link wide", clip(t.title || "未命名会话"),
-								el("span", "meta clip", [names[t.status], target?.name || "请刷新项目", t.backend].join(" · ")));
-							row.disabled = !target;
-							rows.append(row);
-						}
-						if (!entries.length) rows.append(el("p", "empty", "暂无任务"));
-					}
-				} catch (error) { info.textContent = error.message + "，正在重试…"; }
-				finally { refresh.disabled = false; }
+			if (!rows.isConnected || refresh.disabled || document.hidden || syncing) return;
+			refresh.disabled = true;
+			const controller = pending = new AbortController();
+			try {
+				const result = await api("tasks", {}, controller.signal);
+				if (!rows.isConnected || controller.signal.aborted) return;
+				const rank = t => groups["全部"].indexOf(t.status);
+				entries = result.tasks.filter(t => rank(t) >= 0).sort((a,b) => rank(a) - rank(b));
+				const id = t => JSON.stringify([t.projectId, t.backend, t.id]);
+				const ended = entries.filter(t => groups["已结束"].includes(t.status) && ["waiting", "running"].includes(previous?.get(id(t))));
+				previous = new Map(entries.map(t => [id(t), t.status]));
+				message = ended.length ? ended.length + " 个任务刚刚结束 · " + [...new Set(ended.map(t => names[t.status]))].join("、") : "";
+				draw();
+			} catch (error) {
+				if (!controller.signal.aborted) info.textContent = error.message + "，正在重试…";
+			} finally {
+				if (pending === controller) {
+					pending = null;
+					refresh.disabled = false;
+					if (rows.isConnected) timer = setTimeout(load, 5000);
+				}
 			}
-			if (rows.isConnected) timer = setTimeout(load, 5000);
 		}
+		filters[0].setAttribute("aria-pressed", "true");
+		refreshMonitor = () => {
+			if (!rows.isConnected) { refreshMonitor = null; return; }
+			pending?.abort();
+			refresh.disabled = false;
+			load();
+		};
 		load();
 	}
 	function taskCenter(limit = false) {
@@ -507,12 +556,14 @@ function workbench(host) {
 	}
 	function resume() {
 		if (document.hidden) return;
-		if (!restore.isConnected) resumeTasks();
+		if (!syncing && checking) snapshot++;
+		pauseTasks();
 		check();
 	}
 	function hideSnapshot(event) {
 		if (!event.persisted) return;
 		snapshot++;
+		pauseTasks();
 		close();
 		root.classList.add("verifying");
 		restore.textContent = "正在验证连接…";
@@ -599,6 +650,7 @@ function workbench(host) {
 				}
 				if (project === task.project) sessions();
 			}, report, message => notify(task, message), changed);
+		if (syncing) task.chat.disconnect();
 		tasks.add(task);
 		showTask(task);
 	}

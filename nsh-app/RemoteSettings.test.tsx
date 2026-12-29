@@ -1,5 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
+const online = "Tailscale 已登录且在线，18443 端口可用。首次连接可能需要管理员开启 HTTPS 证书并授权 Serve。";
+const offline = "Tailscale 未登录或不在线。请打开桌面客户端，登录并连接后重试。";
+
 async function settings() {
   const app = await open("./ui/RemotePreview.tsx", { width: 1440, height: 900, platform: "windows", colorScheme: "light" });
   await app.press("label:设置分类 远程连接");
@@ -7,22 +10,65 @@ async function settings() {
   return app;
 }
 
+test("远程连接：首次使用按顺序引导，检测问题可重试，启用失败不自动切换网络", async () => {
+  const app = await settings();
+  await app.setViewport(1040, 640);
+  const actions = ["下载 Tailscale", "打开登录页", "打开 DNS 设置", "检测 Tailscale", "启用远程连接"];
+  const panel = app.layout("id:remote-settings")!;
+  let bottom = panel.y;
+  for (const label of actions) {
+    const box = app.layout(`label:${label}`)!;
+    expect(box.y >= bottom && box.x + box.width <= panel.x + panel.width).toBe(true);
+    bottom = box.y + box.height;
+  }
+  expect(bottom <= panel.y + panel.height).toBe(true);
+  expect(app.texts().some(t => t.includes("同一 Tailscale 网络"))).toBe(true);
+  expect(app.texts().some(t => t.includes("MagicDNS") && t.includes("HTTPS 证书"))).toBe(true);
+  expect(app.texts()).not.toContain(online);
+  await app.keyboard.press("mod+o");
+  await app.press("label:检测 Tailscale");
+  await app.waitFor(offline);
+  await app.wait(1100);
+  expect(app.texts()).toContain(offline);
+  expect(app.shows("label:配对二维码")).toBe(false);
+  await app.press("label:启用远程连接");
+  await app.waitFor("5. 未能启用远程连接");
+  expect(app.texts()).toContain(offline);
+  expect(app.shows("label:检测 Tailscale")).toBe(true);
+  await app.press("label:局域网");
+  expect(app.texts()).not.toContain(offline);
+  expect(app.shows("label:打开 DNS 设置")).toBe(false);
+  await app.press("label:Tailscale");
+  await app.keyboard.press("mod+o");
+  await app.press("label:检测 Tailscale");
+  await app.waitFor(online);
+  await app.wait(1100);
+  expect(app.texts()).not.toContain(offline);
+  expect(app.texts()).toContain(online);
+  expect(app.enabled("label:启用远程连接")).toBe(true);
+});
+
 test("远程连接：默认 Tailscale，手动检测，刷新配对码，复制地址不带配对信息", async () => {
   const app = await settings();
   expect(app.texts().some(t => t.includes("证书透明度日志"))).toBe(true);
   expect(app.texts().some(t => t.includes("30 天"))).toBe(true);
   await app.press("label:检测 Tailscale");
-  await app.waitFor("已登录，HTTPS 可用");
+  await app.waitFor(online);
   await app.press("label:启用远程连接");
-  await app.waitFor("012345");
+  await app.waitFor("01234567");
+  expect(app.texts()).not.toContain(online);
+  expect(app.texts().some(t => t.includes("同一 Tailscale 网络"))).toBe(true);
+  expect(app.texts().some(t => t.includes("扫码") && t.includes("8 位"))).toBe(true);
+  expect(app.texts().some(t => t.includes("核对") && t.includes("6 位"))).toBe(true);
   await app.press("label:复制地址");
   expect(app.clipboard()).toBe("https://desk.example.test/");
   await app.press("label:刷新配对码");
-  await app.waitFor("678901");
-  expect(app.texts()).not.toContain("012345");
+  await app.waitFor("67890123");
+  expect(app.texts()).not.toContain("01234567");
+  expect(app.texts().some(t => t.includes("扫码"))).toBe(false);
   await app.press("label:停用远程连接");
   await app.waitFor("label:启用远程连接");
-  expect(app.texts()).not.toContain("678901");
+  expect(app.texts()).not.toContain("67890123");
 });
 
 test("远程连接：显式选择局域网私网地址，拒绝和允许，停用后局域网授权失效", async () => {
@@ -38,14 +84,14 @@ test("远程连接：显式选择局域网私网地址，拒绝和允许，停�
   await app.press("label:启用远程连接");
   await app.waitFor("text:http://192.168.1.24:8090/");
   await app.keyboard.press("mod+p");
-  await app.waitFor("0472");
+  await app.waitFor("047256");
   expect(app.texts().some(t => t.includes("可见项目的历史、文件和 Git") && t.includes("操作 Agent 和批准工具调用"))).toBe(true);
   await app.press("label:拒绝");
   await app.waitFor("暂无已配对设备");
-  expect(app.texts()).not.toContain("0472");
+  expect(app.texts()).not.toContain("047256");
   await app.press("label:刷新配对码");
   await app.keyboard.press("mod+p");
-  await app.waitFor("0472");
+  await app.waitFor("047256");
   await app.press("label:允许");
   await app.waitFor("label:撤销 测试手机");
   expect(app.texts().some(t => t.includes("局域网 · 允许对话"))).toBe(true);
@@ -57,7 +103,9 @@ test("远程连接：仅查看，Tailscale 授权保留，确认后撤销；切�
   const app = await settings();
   await app.press("label:启用远程连接");
   await app.keyboard.press("mod+p");
-  await app.waitFor("0472");
+  await app.waitFor("047256");
+  expect(app.texts().some(t => t.includes("不认识这台设备") && t.includes("拒绝"))).toBe(true);
+  expect(app.texts().some(t => t.includes("扫码"))).toBe(false);
   await app.press("label:仅查看");
   await app.waitFor("label:撤销 测试手机");
   await app.press("label:停用远程连接");
@@ -77,9 +125,9 @@ test("远程连接：仅查看，Tailscale 授权保留，确认后撤销；切�
 test("远程连接：诊断跟随模式和选定地址，重新进入时使用正在监听的地址", async () => {
   const app = await settings();
   await app.press("label:检测 Tailscale");
-  await app.waitFor("已登录，HTTPS 可用");
+  await app.waitFor(online);
   await app.press("label:局域网");
-  expect(app.texts()).not.toContain("已登录，HTTPS 可用");
+  expect(app.texts()).not.toContain(online);
   await app.press("label:检测局域网");
   await app.waitFor("请选择本机地址");
   await app.press("label:10.0.0.3");
@@ -91,7 +139,7 @@ test("远程连接：诊断跟随模式和选定地址，重新进入时使用�
   await app.wait(1100);
   expect(app.texts()).not.toContain("已检测地址 10.0.0.3");
   await app.press("label:启用远程连接");
-  await app.waitFor("012345");
+  await app.waitFor("01234567");
   await app.press("label:设置分类 关于");
   await app.press("label:设置分类 远程连接");
   await app.waitFor("label:停用远程连接");
@@ -103,7 +151,7 @@ test("远程连接：旧设备默认关闭附加权限，备注、上传和 Git 
   const app = await settings();
   await app.press("label:启用远程连接");
   await app.keyboard.press("mod+p");
-  await app.waitFor("0472");
+  await app.waitFor("047256");
   await app.press("label:允许");
   await app.waitFor("label:编辑 测试手机");
   expect(app.texts()).toContain("在线");
@@ -250,14 +298,14 @@ test("远程连接：离线设备的备注允许留空，按 Unicode 字符计�
 test("远程连接：过期后隐藏二维码、配对码和授权按钮", async () => {
   const app = await settings();
   await app.press("label:启用远程连接");
-  await app.waitFor("012345");
+  await app.waitFor("01234567");
   await app.keyboard.press("mod+e");
   await app.waitFor("配对码已失效，请刷新。");
-  expect(app.texts()).not.toContain("012345");
+  expect(app.texts()).not.toContain("01234567");
   expect(app.shows("label:配对二维码")).toBe(false);
   await app.press("label:刷新配对码");
   await app.keyboard.press("mod+p");
-  await app.waitFor("0472");
+  await app.waitFor("047256");
   await app.keyboard.press("mod+e");
   await app.waitFor("配对码已失效，请刷新。");
   expect(app.shows("label:允许")).toBe(false);

@@ -119,6 +119,61 @@ final class ConnectionTests: XCTestCase {
         }
     }
 
+    @MainActor func testNamesStayLocalToSavedOriginsAndSurviveReordering() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let recent = RecentComputers(defaults: defaults)
+        let first = try XCTUnwrap(Connection("http://10.0.0.1:7000/#pair=00123456"))
+        let second = try XCTUnwrap(Connection("http://10.0.0.1:7001"))
+        recent.rename(first.origin, to: "Unknown")
+        XCTAssertTrue(recent.names.isEmpty)
+        recent.remember(first)
+        recent.remember(second)
+        let session = recent.store(for: first)
+        recent.rename(first.origin, to: "  书房  ")
+        for invalid in ["00123456", "#pair=00123456", "line\nbreak", String(repeating: "a", count: 33)] {
+            recent.rename(first.origin, to: invalid)
+        }
+        XCTAssertEqual(recent.names, [first.origin: "书房"])
+        XCTAssertEqual(recent.origins, [second.origin, first.origin])
+        XCTAssertTrue(session === recent.store(for: first))
+        XCTAssertFalse(String(describing: defaults.persistentDomain(forName: suite)).contains("00123456"))
+        recent.remember(first)
+        let next = RecentComputers(defaults: defaults)
+        XCTAssertEqual(next.names, [first.origin: "书房"])
+        next.rename(first.origin, to: "Office")
+        XCTAssertEqual(next.names[first.origin], "Office")
+        next.rename(first.origin, to: "  ")
+        XCTAssertTrue(RecentComputers(defaults: defaults).names.isEmpty)
+        XCTAssertEqual(next.origins, [first.origin, second.origin])
+    }
+
+    @MainActor func testNamesAreForgottenOnRemovalAndEviction() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let recent = RecentComputers(defaults: defaults)
+        let link = try XCTUnwrap(Connection(secure))
+        recent.remember(link)
+        recent.rename(secure, to: "Office")
+        recent.remove(secure)
+        recent.remember(link)
+        XCTAssertTrue(RecentComputers(defaults: defaults).names.isEmpty)
+        recent.rename(secure, to: "Office")
+        for port in 1...10 {
+            let new = try XCTUnwrap(Connection("http://10.0.0.1:\(port)"))
+            recent.remember(new)
+            recent.rename(new.origin, to: "Desk \(port)")
+        }
+        XCTAssertNil(recent.names[secure])
+        XCTAssertEqual(recent.names.count, 10)
+        recent.remember(link)
+        let next = RecentComputers(defaults: defaults)
+        XCTAssertNil(next.names[secure])
+        XCTAssertEqual(next.names.count, 9)
+    }
+
     @MainActor func testRecentsDeduplicateAndPersistOnlyValidatedOrigins() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

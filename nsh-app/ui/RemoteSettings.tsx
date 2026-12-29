@@ -11,7 +11,7 @@ const guides = [
   [t.install, "https://tailscale.com/download"],
   [t.login, "https://login.tailscale.com/"],
   [t.https, "https://login.tailscale.com/admin/dns"],
-];
+] as const;
 
 function Action(props: {
   p: Palette;
@@ -198,7 +198,8 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
         address.set("");
         diagnostic.set("");
       }
-      if (action.op === "diagnose") diagnostic.set(next.diagnostic ?? "");
+      if (next.running !== running()) diagnostic.set("");
+      else if (action.op === "diagnose") diagnostic.set(next.diagnostic ?? "");
       if (action.op === "update" || !next.devices.some(device => device.id === editing())) editing.set("");
       if (!next.devices.some(device => device.id === confirm())) confirm.set("");
       now.set(Date.now());
@@ -271,7 +272,15 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
     borderWidth: 1, borderColor: p.hairline, backgroundColor: p.paper } as const;
   const number = { color: p.inkStrong, fontFamily: FONT_MONO, fontSize: TYPE.heading, fontWeight: 600, letterSpacing: 2 } as const;
   const modes: RemoteMode[] = ["tailscale", "lan"];
-  const feedback = () => failure() || pollFailure() || status()?.issue;
+  const setup = () => !!status() && !running() && mode() === "tailscale";
+  // 启用失败会留在后续状态里。切换网络或重新检测后，不再把旧错误当作当前结果。
+  const issue = () => {
+    if (status()?.mode !== mode()) return;
+    if (!running() && (diagnostic() || busy() === "diagnose" || busy() === "start")) return;
+    return status()?.issue;
+  };
+  const feedback = () => failure() || pollFailure() || (setup() ? "" : issue());
+  const stepText = { flex: 1, minWidth: 0, gap: GAP.tight } as const;
 
   return (
     <Scroll testID="remote-settings" style={{ flex: 1, minHeight: 0 }}>
@@ -305,21 +314,38 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               <View style={{ flex: 1 }} />
             </If>
             <Text style={{ ...text, color: running() ? p.success : p.graphite }}>{running() ? t.enabled : t.disabled}</Text>
-            <Action p={p} label={busy() === "start" ? t.starting : busy() === "stop" ? t.stopping : running() ? t.stop : t.start}
-              tone={running() ? "danger" : "primary"} disabled={!!busy() || (!running() && mode() === "lan" && !selected())} onPress={toggle} />
+            <If when={!setup()}>
+              <Action p={p} label={busy() === "start" ? t.starting : busy() === "stop" ? t.stopping : running() ? t.stop : t.start}
+                tone={running() ? "danger" : "primary"} disabled={!!busy() || (!running() && !selected())} onPress={toggle} />
+            </If>
           </View>
         </If>
         <If when={!!feedback()}><Text style={{ ...text, color: p.danger }}>{feedback() ?? ""}</Text></If>
-        <If when={!!status() && mode() === "tailscale" && !running()}>
-          <View style={card}>
-            <View style={{ gap: GAP.tight }}>
-              <Text style={{ ...text, color: p.charcoal }}>{t.setup}</Text>
-              <Text style={text}>{t.privacy}</Text>
+        <If when={setup()}>
+          <View style={{ ...card, paddingVertical: SPACE.md, gap: GAP.related }}>
+            {guides.map(([step, link]) => (
+              <View style={row}>
+                <View style={stepText}>
+                  <Text style={title}>{step.title}</Text>
+                  <Text style={text}>{step.hint}</Text>
+                  <If when={step === t.https}><Text style={{ ...text, color: p.warning }}>{t.privacy}</Text></If>
+                </View>
+                <Action p={p} label={step.action} disabled={!!busy()} onPress={() => void guide(link)} />
+              </View>
+            ))}
+            <View style={{ ...row, borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.sm }}>
+              <View style={stepText}>
+                <Text style={title}>{diagnostic() ? t.testResult : t.testComputer}</Text>
+                <Text style={{ ...text, color: diagnostic() ? p.charcoal : p.graphite }}>{diagnostic() || t.testHint}</Text>
+              </View>
+              <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose.tailscale} disabled={!!busy()} onPress={diagnose} />
             </View>
             <View style={row}>
-              {guides.map(([label, link]) => <Action p={p} label={label} onPress={() => void guide(link)} />)}
-              <View style={{ flex: 1 }} />
-              <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose.tailscale} disabled={!!busy()} onPress={diagnose} />
+              <View style={stepText}>
+                <Text style={title}>{issue() ? t.enableFailed : t.enable}</Text>
+                <Text style={{ ...text, color: issue() ? p.danger : p.graphite }}>{issue() || t.enableHint}</Text>
+              </View>
+              <Action p={p} label={busy() === "start" ? t.starting : t.start} tone="primary" disabled={!!busy()} onPress={toggle} />
             </View>
           </View>
         </If>
@@ -336,15 +362,13 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
             </If>
           </View>
         </If>
-        <If when={!!status() && (running() || mode() === "lan" || !!diagnostic())}>
+        <If when={!!status() && !setup()}>
           <View style={row}>
-            <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+            <View style={stepText}>
               <If when={!!diagnostic()}><Text style={{ ...text, color: p.charcoal }}>{diagnostic()}</Text></If>
               <Text style={text}>{t.steps[mode()]}</Text>
             </View>
-            <If when={running() || mode() === "lan"}>
-              <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose[mode()]} disabled={!!busy()} onPress={diagnose} />
-            </If>
+            <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose[mode()]} disabled={!!busy()} onPress={diagnose} />
           </View>
         </If>
         <If when={running()}>
@@ -385,7 +409,10 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
                   style={{ width: 148, height: 148, objectFit: "contain", flexShrink: 0 }} />
               </If>
               <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: GAP.group }}>
-                <Text style={text}>{seconds(status()?.expiresAt) && status()?.code ? validQr() ? t.scan : t.enter : t.expired}</Text>
+                <View style={{ gap: GAP.tight }}>
+                  <Text style={{ ...text, color: p.charcoal }}>{seconds(status()?.expiresAt) && status()?.code ? validQr() ? t.scan : t.enter : t.expired}</Text>
+                  <If when={!!seconds(status()?.expiresAt) && !!status()?.code}><Text style={text}>{t.afterScan}</Text></If>
+                </View>
                 <View style={row}>
                   <If when={!!seconds(status()?.expiresAt) && !!status()?.code}>
                     <Text style={number}>{status()?.code ?? ""}</Text>

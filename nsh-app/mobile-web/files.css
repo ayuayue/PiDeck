@@ -7,6 +7,31 @@
 .browser .file-match { display: grid; justify-content: stretch; gap: 4px; padding: 8px; text-align: left; }
 .browser .file-match code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .browser .file-preview { display: block; max-width: 100%; height: auto; margin: 12px auto; }
+.browser .file-recent { border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.browser .file-recent :is(summary, button) { min-height: var(--hit); padding-inline: 8px; font-size: var(--body); }
+.browser .file-recent button { justify-content: flex-start; text-align: left; padding-block: 8px; }
+.browser .file-recent:not([open]) summary svg { transform: rotate(-90deg); }
+.browser .rows:has(.file-code) { display: flex; flex-direction: column; }
+.browser .file-navigation { display: grid; gap: 4px; margin: 4px 8px 8px; }
+.browser .file-navigation button:not(.square) { min-width: var(--hit); padding-inline: 8px; }
+.browser .file-navigation [aria-pressed=true] { background: var(--ash); font-weight: 600; }
+.browser .file-navigation input + .square svg { transform: rotate(180deg); }
+.browser .file-jump .meta { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.browser .file-jump input:not([type=radio]) { width: 9ch; padding-inline: 8px; }
+.browser .file-code { display: flex; flex: 1; min-height: calc(var(--hit) * 2); border-top: 1px solid var(--line); }
+.browser .file-code pre { padding: 8px; line-height: 22px; }
+.browser .file-lines { flex: none; text-align: right; overflow: hidden; user-select: none; background: var(--rail); }
+.browser .file-lines span { display: block; }
+.browser .file-code .source { position: relative; flex: 1; overflow-anchor: none; }
+.browser .file-code .source::after { content: "\200b"; }
+.browser .file-code .source::before {
+	content: ""; position: absolute; pointer-events: none; top: var(--line-top, -1lh); left: 0; right: 0;
+	height: 1lh; background: color-mix(in srgb, var(--info) 9%, transparent);
+}
+.browser .source mark { background: var(--ink); color: var(--inverse); }
+@media (min-width: 660px) {
+	.browser .file-navigation { grid-template-columns: 1fr 1fr; gap: 12px; }
+}
 .browser .file-review { padding: 12px 8px; overflow-wrap: anywhere; }
 .browser .file-review ul { list-style: none; margin: 0; padding: 8px 12px; background: var(--ash); border-radius: var(--r); }
 .browser .file-review li { padding-block: 4px; font: var(--control)/1.7 var(--mono); white-space: pre-wrap; }
@@ -21,6 +46,6 @@
 .browser .git-commit { border-top: 1px solid var(--line); padding: 12px 8px; margin-top: 8px; }
 @media (max-height: 500px) {
 	.browser .tabs { margin-block: 4px 0; }
-	.browser:has(.file-review) :is(.tabs, .crumbs) { display: none; }
+	.browser:has(.file-review) :is(.tabs, .crumbs), .browser:has(.file-code) .tabs { display: none; }
 	.browser .file-review { padding-block: 4px; gap: 8px; }
 }
