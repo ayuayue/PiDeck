@@ -14,8 +14,10 @@
  *   5. 无新发现时首行只输出「无发现」；默认原子落盘状态，重跑不会重复告警。
  *
  * 用法：node scripts/checkPierreDiffsWatch.mjs [--all] [--no-save] [--json] [--state <path>]
- * 环境变量：GITHUB_TOKEN（可选，提高 API 配额）；PIERRE_WATCH_STATE（可选，覆盖状态路径）。
+ * 环境变量：GITHUB_TOKEN（可选，提高 API 配额；缺省时自动取本机 `gh auth token`）；
+ *           PIERRE_WATCH_STATE（可选，覆盖状态路径）。
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -168,9 +170,39 @@ function readInstalledVersion(root) {
 	});
 }
 
+/**
+ * GitHub API token：优先 GITHUB_TOKEN，缺省时回落到本机已登录的 `gh` CLI。
+ * 为什么：未认证配额只有 60 次/小时且与出口 IP 共享，实测会被别人用光导致整次巡检失败；
+ * 本机装过 gh 并登录时零配置即可拿到 5000 次/小时。取不到就安静退回未认证。
+ */
+let cachedGithubToken;
+
+function resolveGithubToken() {
+	if (cachedGithubToken !== undefined) return cachedGithubToken || undefined;
+	const fromEnv = process.env.GITHUB_TOKEN?.trim();
+	if (fromEnv) {
+		cachedGithubToken = fromEnv;
+		return fromEnv;
+	}
+	try {
+		const token = execFileSync("gh", ["auth", "token"], {
+			stdio: ["ignore", "pipe", "ignore"],
+			timeout: 5000,
+			encoding: "utf8",
+		}).trim();
+		cachedGithubToken = token;
+		return token || undefined;
+	} catch {
+		// 没装 gh / 未登录 / 超时：不影响巡检，按未认证请求继续（配额低但仍可用）。
+		cachedGithubToken = "";
+		return undefined;
+	}
+}
+
 function githubHeaders() {
 	const headers = { Accept: "application/vnd.github+json", "User-Agent": UA };
-	if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+	const token = resolveGithubToken();
+	if (token) headers.Authorization = `Bearer ${token}`;
 	return headers;
 }
 
@@ -607,7 +639,7 @@ function printHelp() {
   --state <path>   指定状态文件（默认 .pi/pierre-diffs-watch-state.json）
   --help, -h       显示帮助
 
-环境变量：GITHUB_TOKEN（可选，提高 GitHub API 配额）`);
+环境变量：GITHUB_TOKEN（可选，提高 GitHub API 配额；缺省时自动取本机 gh auth token）`);
 }
 
 async function main() {

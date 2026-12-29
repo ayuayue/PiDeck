@@ -80,7 +80,7 @@ node scripts/checkPierreDiffsWatch.mjs --json         # JSON 输出
 node --test tests/pierreDiffsWatch.test.mjs           # 巡检脚本单测（不联网）
 ```
 
-可选环境变量：`GITHUB_TOKEN`（提高 GitHub API 配额；未认证 60 次/小时，巡检约 7 次/天足够）、
+可选环境变量：`GITHUB_TOKEN`（提高 GitHub API 配额；未设置时脚本自动取本机 `gh auth token`，`gh` 未装/未登录则退回未认证 60 次/小时）、
 `PIERRE_WATCH_STATE`（覆盖状态路径）。
 
 ## 5. 命中后的处理约定（供定时任务执行）
