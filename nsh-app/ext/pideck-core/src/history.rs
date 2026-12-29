@@ -426,10 +426,12 @@ struct SessionBranch {
     session_id: String,
     cwd: String,
     messages: Vec<BranchEntry>,
+    branch_model: Option<Value>,
     todos: Option<Vec<Value>>,
 }
 
 struct History {
+    branch_model: Option<Value>,
     todos: Option<Vec<Value>>,
     session_id: String,
     cwd: String,
@@ -511,7 +513,10 @@ pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Op
         if let Some(history) = cached { return Ok(history.page(limit, before, turns)); }
     }
     let history = if archive { project_acp(path)? } else { project_session(path, true)? };
-    let page = history.page(limit, before, turns);
+    let mut page = history.page(limit, before, turns);
+    if before.is_none() && let Some(model) = &history.branch_model {
+        page["branchModel"] = model.clone();
+    }
     let key = key.filter(|k| history_key(path, archive).as_ref() == Some(k));
     if !archive && let Some(key) = &key && let Ok(mut last) = LAST_STATS.lock() {
         *last = Some((key.clone(), history.stats.clone()));
@@ -568,9 +573,25 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
     let mut messages = Vec::new();
     let mut edits = HashMap::new();
     let mut todo_state = None;
+    let mut branch_model = None;
     while let Some(mut record) = leaf.and_then(|id| entries.remove(&id)) {
         let entry = &mut record.value;
         leaf = entry["parentId"].as_str().map(str::to_owned);
+        // 从叶子向上取最后一次选模或回复，不能用其他分支或分页范围内的旧回复推测。
+        if branch_model.is_none() {
+            let source = match entry["type"].as_str() {
+                Some("model_change") => Some((&entry["modelId"], &entry["provider"])),
+                Some("message") if entry["message"]["role"] == "assistant" => {
+                    Some((&entry["message"]["model"], &entry["message"]["provider"]))
+                }
+                _ => None,
+            };
+            if let Some((id, provider)) = source
+                && let Some(id) = id.as_str().filter(|s| !s.trim().is_empty())
+            {
+                branch_model = Some(json!({"id": id, "provider": provider.as_str().unwrap_or_default()}));
+            }
+        }
         match entry["type"].as_str() {
             Some("context_edit") => {
                 let Some(target) = entry["targetId"].as_str().map(str::to_owned) else { continue };
@@ -607,7 +628,7 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
     }
     messages.reverse();
     let todos = todo_state.flatten();
-    Ok(SessionBranch { session_id, cwd, messages, todos })
+    Ok(SessionBranch { session_id, cwd, messages, todos, branch_model })
 }
 
 fn image_blocks(content: &Value) -> impl Iterator<Item = &Value> {
@@ -648,7 +669,7 @@ pub(crate) fn read_session_stats(file_path: &str) -> Option<Value> {
 }
 
 fn project_session(file_path: &str, with_items: bool) -> Result<History, String> {
-    let SessionBranch { session_id, cwd, messages, todos } = read_branch(file_path, None)?;
+    let SessionBranch { session_id, cwd, messages, todos, branch_model } = read_branch(file_path, None)?;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
     let mut stats = SessionStats::default();
@@ -757,7 +778,7 @@ fn project_session(file_path: &str, with_items: bool) -> Result<History, String>
         }
     }
 
-    Ok(History { session_id, cwd, items, stats, todos })
+    Ok(History { session_id, cwd, items, stats, todos, branch_model })
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
@@ -890,7 +911,7 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
         }
     }
 
-    Ok(History { session_id, cwd: String::new(), items, stats, todos: None })
+    Ok(History { session_id, cwd: String::new(), items, stats, todos: None, branch_model: None })
 }
 
 #[cfg(test)]
@@ -933,6 +954,26 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-{}", std::process::id(), name));
         fs::create_dir_all(&dir).unwrap();
         dir.join("session.jsonl")
+    }
+
+    #[test]
+    fn branch_model_follows_latest_selection_or_reply_even_outside_page() {
+        let file = temp_file("branch-model");
+        let path = file.to_str().unwrap();
+        let reply = json!({"type":"message","id":"a","message":{
+            "role":"assistant","provider":"old","model":"shared","content":"ok"}});
+        let change = json!({"type":"model_change","id":"b","parentId":"a","provider":"new","modelId":"shared"});
+        let sibling = json!({"type":"model_change","id":"c","parentId":"b","provider":"other","modelId":"wrong"});
+        let tail = json!({"type":"message","id":"d","parentId":"b","message":{"role":"user","content":"next"}});
+        fs::write(&file, format!("{reply}\n{change}\n{sibling}\n{tail}")).unwrap();
+        let page = read_timeline(path, false, Some(1), None, None).unwrap();
+        assert_eq!(page["branchModel"], json!({"provider":"new","id":"shared"}));
+        assert_eq!(page["total"], 2);
+        fs::write(&file, format!("{reply}\n{change}\n{}", json!({"type":"message","id":"e","parentId":"a",
+            "message":{"role":"user","content":"branch"}}))).unwrap();
+        let page = read_timeline(path, false, Some(1), None, None).unwrap();
+        assert_eq!(page["branchModel"], json!({"provider":"old","id":"shared"}));
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -1059,6 +1100,7 @@ mod tests {
         let mut items = vec![json!({"kind":"user", "id":"first", "imageCount":1})];
         items.extend((1..=1200).map(|i| json!({"kind":"assistant", "id":i})));
         let history = History {
+            branch_model: None,
             todos: None,
             session_id: String::new(),
             cwd: String::new(),

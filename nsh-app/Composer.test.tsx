@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { fileTrigger, referenceText, projectFilePath } from "./ui/fileReferences";
 
 const preview = () => open("./testing/ComposerPreview.tsx", { width: 640, height: 450, platform: "windows" });
+const field = "id:composer-input";
 const input = "text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）";
 
 test("粘贴文件只插入一次相对引用，保留中文与空格，不带出项目外路径", async () => {
@@ -10,7 +11,7 @@ test("粘贴文件只插入一次相对引用，保留中文与空格，不带�
     text: "C:\\work\\alpha\\文 档.md",
     uris: ["file:///c:/work/alpha/%E6%96%87%20%E6%A1%A3.md", "file:///C:/work/alpha/src/a.ts", "file:///C:/work/alpha2/key"],
   });
-  expect(app.shows('text:@"文 档.md" @src/a.ts ')).toBe(true);
+  expect(app.value(field)).toBe('@"文 档.md" @src/a.ts ');
   expect(app.texts("id:notice").join("")).toContain("跳过");
   expect(app.texts("id:count")).toContain("0");
 });
@@ -19,8 +20,8 @@ test("拖入本地文件替换选区，不触发发送", async () => {
   const app = await preview();
   await app.type(input, "替换我");
   await app.keyboard.press("mod+a");
-  await app.dropFiles("text:替换我", ["file:///C:/work/alpha/main.ts"]);
-  expect(app.shows("text:@main.ts ")).toBe(true);
+  await app.dropFiles(field, ["file:///C:/work/alpha/main.ts"]);
+  expect(app.value(field)).toBe("@main.ts ");
   expect(app.texts("id:count")).toContain("0");
 });
 
@@ -39,14 +40,14 @@ test("拖入图片可直接排队，不插入本地路径", async () => {
 test("粘贴截图可查看、移除，保留文字草稿", async () => {
   const app = await preview();
   await app.type(input, "原文");
-  await app.paste("text:原文", { files: [png] });
+  await app.paste(field, { files: [png] });
   await app.waitFor("label:查看图片 1");
   await app.press("label:查看图片 1");
   await app.waitFor("label:关闭图片预览");
   await app.keyboard.press("escape");
   await app.press("label:移除图片 1");
   expect(app.shows("label:查看图片 1")).toBe(false);
-  expect(app.shows("text:原文")).toBe(true);
+  expect(app.value(field)).toBe("原文");
 });
 
 test("句中 @ 补全只替换当前片段，保留前后文字和已有空格", () => {
@@ -73,7 +74,7 @@ test("Tab 确认含空格的文件名，并关闭建议菜单", async () => {
   await app.type(input, "看 @hell");
   await app.waitFor("label:引用文件 src/hello world.ts", { timeout: 1500 });
   await app.keyboard.press("tab");
-  expect(app.shows('text:看 @"src/hello world.ts" ')).toBe(true);
+  expect(app.value(field)).toBe('看 @"src/hello world.ts" ');
   expect(app.shows("引用文件")).toBe(false);
 });
 
@@ -85,7 +86,7 @@ test("文件搜索出错可以按 Esc 关闭，Enter 不会误排队", async () 
   expect(app.texts("id:count")).toContain("0");
   await app.keyboard.press("escape");
   expect(app.shows("引用文件")).toBe(false);
-  expect(app.shows("text:@bad")).toBe(true);
+  expect(app.value(field)).toBe("@bad");
 });
 
 test("文件抽屉可直接拖到对话输入框", async () => {
@@ -94,7 +95,7 @@ test("文件抽屉可直接拖到对话输入框", async () => {
   await app.press("文件");
   await app.waitUntil(() => app.shows("label:文件 README.md"));
   await app.drag("label:文件 README.md", "text:在 Alpha 里给 pi 发指令…（/ 命令 · @ 引用文件）");
-  expect(app.shows("text:@README.md ")).toBe(true);
+  expect(app.value(field)).toBe("@README.md ");
 });
 
 test("生成时 Enter 加入队列，可以单独取消，不影响新草稿", async () => {
@@ -105,7 +106,7 @@ test("生成时 Enter 加入队列，可以单独取消，不影响新草稿", a
   await app.type(input, "未写完");
   await app.press("label:取消排队 1");
   expect(app.texts("id:count")).toContain("0");
-  expect(app.shows("未写完")).toBe(true);
+  expect(app.value(field)).toBe("未写完");
 });
 
 test("Alt 上下键只浏览用户输入，回到底部还原草稿，普通方向键不接管多行编辑", async () => {
@@ -134,8 +135,6 @@ test("直接将历史消息排队，不覆盖原草稿", async () => {
   expect(app.texts("id:length")).toContain("3");
   expect(app.shows("原草稿")).toBe(true);
 });
-
-const field = "id:composer-input";
 
 test("选中后粘贴多行替换原文，继续输入接在粘贴末尾", async () => {
   const app = await preview();
@@ -191,7 +190,7 @@ test("Shift+Enter 连续换行时隐藏旧行的自绘光标，继续输入仍�
     expect(app.viewStyle("id:composer-caret-trail")?.opacity).toBe(0);
   }
   await app.keyboard.press("x");
-  expect(app.shows("text:第一行\n\nx")).toBe(true);
+  expect(app.value(field)).toBe("第一行\n\nx");
   expect(app.viewStyle("id:composer-caret")!.opacity > 0).toBe(true);
   expect(app.texts("id:count")).toContain("0");
 });

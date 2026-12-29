@@ -37,6 +37,11 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
     queues.set(next);
   }
 
+  function requeue(owner: string, item: QueuedMessage | Omit<QueuedMessage, "id">) {
+    const head = "id" in item ? item : { ...item, id: ++nextId };
+    setQueue(owner, [head, ...(queues().get(owner) ?? [])]);
+  }
+
   function write(owner: string, text: string) {
     const current = texts();
     if ((current.get(owner) ?? "") === text) return;
@@ -79,34 +84,35 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
     remove(id: number) {
       setQueue(key(), queued().filter((item) => item.id !== id));
     },
-    requeue(owner: string, item: QueuedMessage) {
-      setQueue(owner, [item, ...(queues().get(owner) ?? [])]);
-    },
+    requeue,
     // 发送失败时按发起位置还原，不覆盖用户在等待期间新写的内容。
     restore(owner: string, text: string, images: ChatImage[]) {
       if (!texts().has(owner) && !attachments().has(owner)) {
         write(owner, text);
         writeImages(owner, images);
-      } else if (images.length) {
-        // 新草稿已经存在，不能把上次失败的图片混到下一条里。
-        setQueue(owner, [{ id: ++nextId, text, images }, ...(queues().get(owner) ?? [])]);
+      } else if (!text.trimStart().startsWith("/")) {
+        requeue(owner, { text, images });
       }
     },
-    // 首轮结算时用户可能已经写好下一条，把它一起带到正式会话。
-    adopt(id: string) {
-      const items = queued();
-      if (items.length) {
-        setQueue(sessionKey(id), [...(queues().get(sessionKey(id)) ?? []), ...items]);
-        setQueue(key(), []);
+    // 首发完成时可能已在另一会话，不能从当前输入框取草稿。
+    adopt(projectId: string, id: string) {
+      const owner = `new:${projectId}`;
+      const target = sessionKey(id);
+      const items = queues().get(owner);
+      if (items?.length) {
+        setQueue(target, [...(queues().get(target) ?? []), ...items]);
+        setQueue(owner, []);
       }
-      if (images().length) {
-        writeImages(sessionKey(id), images());
-        writeImages(key(), []);
+      const text = texts().get(owner) ?? "";
+      const attached = attachments().get(owner) ?? [];
+      if (!text && !attached.length) return;
+      if (texts().has(target) || attachments().has(target)) requeue(target, { text, images: attached });
+      else {
+        write(target, text);
+        writeImages(target, attached);
       }
-      const text = read();
-      if (!text) return;
-      write(sessionKey(id), text);
-      draft.set("");
+      write(owner, "");
+      writeImages(owner, []);
     },
     forget(id: string) {
       write(sessionKey(id), "");

@@ -936,6 +936,8 @@ test("同一会话发送失败时，不覆盖等待期间新输入的草稿", as
   send.reject(new Error("失败"));
   await done;
   expect(wb.draft()).toBe("下一条");
+  expect(wb.queued().map((item) => item.text)).toEqual(["第一条"]);
+  expect(wb.queuePaused()).toBe(true);
   expect(wb.chat.sending()).toBe(false);
   expect(wb.timeline().length).toBe(0);
   wb.goHome();
@@ -1394,13 +1396,28 @@ test("新会话启动中切走，首发成功替换原草稿标签且不抢焦�
     await wb.startNewSession();
     wb.draft.set("新话题");
     const sending = wb.send();
+    wb.draft.set("第二条");
+    await wb.send();
+    wb.draft.set("还在写");
+    wb.setImages([screenshot]);
     wb.selectSession("b");
+    wb.draft.set("B 的输入");
     gate.resolve({ ...emptyPoll, reused: false, engineId: 5, state: { ...ready, sessionId: "first", sessionFile: "first.jsonl" } });
     await sending;
     expect(sent).toEqual(["5:新话题"]);
     expect(wb.sessionTabIds()).toEqual(["first", "b"]);
     expect(wb.sessionById("first")?.title).toBe("新话题");
     expect(wb.selectedSessionId()).toBe("b");
+    expect(wb.draft()).toBe("B 的输入");
+    wb.activateSessionTab("first");
+    expect(wb.draft()).toBe("还在写");
+    expect(wb.images()).toEqual([screenshot]);
+    expect(wb.queued().map((item) => item.text)).toEqual(["第二条"]);
+    expect(wb.queuePaused()).toBe(true);
+    await wb.startNewSession();
+    expect(wb.draft()).toBe("");
+    expect(wb.images()).toEqual([]);
+    expect(wb.queued()).toEqual([]);
   } finally { wb.goHome(); }
 });
 
@@ -1480,6 +1497,216 @@ test("历史末轮模型在启动前显示，目录刷新不覆盖，重名优�
     await wb.setModel(fallback.provider, fallback.id);
     wb.applyModelCatalog({ models: [picked, fallback], defaultModel: picked, thinkingLevels: [], syncedAt: 2 });
     expect(wb.chat.model()?.id).toBe(fallback.id);
+  } finally { wb.goHome(); }
+});
+
+test("冷启动后台已接收但运行时列表晚于切回，自动接回原会话实时消息", async () => {
+  const list = deferred<Awaited<ReturnType<PideckApi["chatRuntimes"]>>>();
+  const gate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const calls: string[] = [];
+  const { wb } = setup({
+    chatRuntimes: () => list.promise,
+    chatOpen: async (_, file) => {
+      calls.push(`open:${file}`);
+      if (calls.length === 1) return gate.promise;
+      return { ...emptyPoll, reused: true, engineId: 9, runtimeId: 9,
+        state: { status: "streaming", streaming: true, sessionFile: file },
+        liveMessages: [{ kind: "user", id: "sent", text: "首发" }] };
+    },
+    chatSend: async (text, _, id) => { calls.push(`send:${id}:${text}`); return { ok: true }; },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    wb.draft.set("首发");
+    const sent = wb.send();
+    wb.selectSession("b");
+    gate.resolve({ ...emptyPoll, reused: false, engineId: 9, runtimeId: 9, state: { ...ready, sessionFile: "a.jsonl" } });
+    await sent;
+    wb.activateSessionTab("a");
+    await Promise.resolve();
+    expect(wb.chat.runtimeId()).toBe(null);
+    list.resolve({ runtimes: [{ runtimeId: 9, backend: "pi", projectId: "p", sessionFile: "a.jsonl", status: "streaming", streaming: true }] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(["open:a.jsonl", "send:9:首发", "open:a.jsonl"]);
+    expect(wb.chat.runtimeId()).toBe(9);
+    expect(wb.timeline().map((m) => m.text)).toEqual(["首发"]);
+  } finally { wb.goHome(); }
+});
+
+test("新会话预热就绪但尚未首发，切回仍按预选模型发送，新草稿恢复默认", async () => {
+  const calls: string[] = [];
+  const { wb } = setup({
+    chatOpen: async () => ({ ...emptyPoll, reused: false, engineId: 9,
+      state: { ...ready, model: fallback, sessionFile: "first.jsonl", sessionId: "first" } }),
+    chatSetModel: async (_, id) => { calls.push(id); return { ok: true, state: { ...ready, model: picked } }; },
+    chatSend: async (text) => { calls.push(text); return { ok: true }; },
+    chatSync: async () => ({ state: ready }),
+    sessions: async () => ({ sessions: [session("a"), session("b")], total: 2 }),
+  });
+  try {
+    wb.applyModelCatalog({ models: [picked, fallback], defaultModel: fallback, thinkingLevels: [], syncedAt: 1 });
+    await wb.startNewSession();
+    await wb.setModel("p", picked.id);
+    wb.draft.set("新话题");
+    wb.warmupEngine();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(wb.chat.preparing()).toBe(false);
+    wb.selectSession("b");
+    await wb.startNewSession();
+    expect(wb.chat.model()?.id).toBe(picked.id);
+    await wb.send();
+    expect(calls).toEqual([picked.id, picked.id, "新话题"]);
+    await wb.startNewSession();
+    expect(wb.chat.model()?.id).toBe(fallback.id);
+  } finally { wb.goHome(); }
+});
+
+test("冷启动重连发现仍在生成，首条排在后续输入之前，切走后手动继续也定向发送", async () => {
+  const retry = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const sent: string[] = [];
+  let opens = 0;
+  const { wb } = setup({
+    chatOpen: async () => ++opens === 1
+      ? { ...emptyPoll, reused: true, engineId: 9, liveMessages: [], state: { status: "streaming", streaming: true } }
+      : retry.promise,
+    chatSend: async (text, _, id) => { sent.push(`${id}:${text}`); return { ok: true }; },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    wb.draft.set("先发");
+    const sending = wb.send();
+    wb.draft.set("后发");
+    await wb.send();
+    await sending;
+    expect(wb.queued().map((item) => item.text)).toEqual(["先发", "后发"]);
+    wb.selectSession("b");
+    wb.activateSessionTab("a");
+    await Promise.resolve();
+    const resumed = wb.resumeQueue();
+    wb.selectSession("b");
+    retry.resolve({ ...emptyPoll, reused: true, engineId: 9 });
+    await resumed;
+    expect(sent).toEqual(["9:先发"]);
+    wb.activateSessionTab("a");
+    expect(wb.queued().map((item) => item.text)).toEqual(["后发"]);
+    expect(wb.queuePaused()).toBe(true);
+  } finally { wb.goHome(); }
+});
+
+test("预选模型和思考强度跟随未启动的会话与项目草稿，不串到其他标签", async () => {
+  const { wb } = setup();
+  try {
+    wb.applyModelCatalog({ models: [picked, fallback], defaultModel: fallback, thinkingLevels: [], syncedAt: 1 });
+    for (const existing of [true, false]) {
+      if (existing) wb.selectSession("a");
+      else await wb.startNewSession();
+      await wb.setModel("p", picked.id);
+      await wb.setThinking("low");
+      wb.selectSession("b");
+      expect(wb.chat.model()?.id).toBe(fallback.id);
+      if (existing) wb.activateSessionTab("a");
+      else await wb.startNewSession();
+      await Promise.resolve();
+      expect(wb.chat.model()?.id).toBe(picked.id);
+      expect(wb.chat.thinkingLevel()).toBe("low");
+      expect(wb.chat.runtimeId()).toBe(null);
+    }
+  } finally { wb.goHome(); }
+});
+
+test("冷启动切走后重连仍在生成，首条图文回到原会话暂停队首，不冒充新草稿", async () => {
+  const gate = deferred<Awaited<ReturnType<PideckApi["chatOpen"]>>>();
+  const sent: string[] = [];
+  const { wb } = setup({
+    chatOpen: () => gate.promise,
+    chatSend: async (text) => { sent.push(text); return { ok: true }; },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    wb.draft.set("看图");
+    wb.setImages([screenshot]);
+    const sending = wb.send();
+    wb.draft.set("第二条");
+    await wb.send();
+    wb.selectSession("b");
+    gate.resolve({ ...emptyPoll, reused: true, engineId: 9, state: { status: "streaming", streaming: true } });
+    await sending;
+    expect(sent).toEqual([]);
+    expect(wb.queued()).toEqual([]);
+    wb.activateSessionTab("a");
+    expect(wb.draft()).toBe("");
+    expect(wb.queued().map((q) => q.text)).toEqual(["看图", "第二条"]);
+    expect(wb.queued()[0].images).toEqual([screenshot]);
+    expect(wb.queuePaused()).toBe(true);
+  } finally { wb.goHome(); }
+});
+
+test("思考强度切换失败不得用旧档位偷发，重试成功后只发一次", async () => {
+  const calls: string[] = [];
+  const { wb, select } = setup({
+    chatSetThinking: async (level) => {
+      calls.push(level);
+      return { ok: calls.length > 1, state: { ...ready, thinkingLevel: level } };
+    },
+    chatSend: async (text) => { calls.push(text); return { ok: true }; },
+  });
+  try {
+    await select("a");
+    const change = wb.setThinking("low");
+    wb.draft.set("发送");
+    await Promise.all([change, wb.send()]);
+    expect(calls).toEqual(["low"]);
+    expect(wb.draft()).toBe("发送");
+    expect(wb.chat.sending()).toBe(false);
+    await wb.send();
+    expect(calls).toEqual(["low", "low", "发送"]);
+  } finally { wb.goHome(); }
+});
+
+test("预热期间再次修改思考强度，旧应答不能覆盖新值或提前发送", async () => {
+  const change = deferred<Awaited<ReturnType<PideckApi["chatSetThinking"]>>>();
+  const calls: string[] = [];
+  const { wb } = setup({
+    chatSetThinking: async (level) => {
+      calls.push(level);
+      return level === "low" ? change.promise : { ok: true, state: { ...ready, thinkingLevel: level } };
+    },
+    chatSend: async (text) => { calls.push(text); return { ok: true }; },
+  });
+  try {
+    wb.selectSession("a");
+    await Promise.resolve();
+    await wb.setThinking("low");
+    wb.warmupEngine();
+    await Promise.resolve();
+    expect(calls).toEqual(["low"]);
+    await wb.setThinking("high");
+    wb.draft.set("发送");
+    const sending = wb.send();
+    change.resolve({ ok: true, state: { ...ready, thinkingLevel: "low" } });
+    await sending;
+    expect(calls).toEqual(["low", "high", "发送"]);
+    expect(wb.chat.thinkingLevel()).toBe("high");
+  } finally { wb.goHome(); }
+});
+
+test("历史分支最后换模型但未发言，预览与目录刷新优先精确供应商而非旧回复", async () => {
+  const { wb } = setup({ history: async (file) => ({
+    sessionId: file, cwd: "", total: 1, start: 0, hasMore: false,
+    items: [{ id: "1", kind: "assistant", model: fallback.id }],
+    branchModel: { provider: picked.provider, id: picked.id },
+  }) });
+  try {
+    wb.sessions.set([{ ...session("a"), provider: "other", model: fallback.id }]);
+    wb.selectSession("a");
+    await Promise.resolve();
+    expect(wb.chat.model()?.id).toBe(picked.id);
+    wb.applyModelCatalog({ models: [{ ...picked, provider: "other" }, picked, fallback], defaultModel: fallback, thinkingLevels: [], syncedAt: 1 });
+    expect(wb.chat.model()).toEqual(picked);
+    expect(wb.chat.runtimeId()).toBe(null);
   } finally { wb.goHome(); }
 });
 

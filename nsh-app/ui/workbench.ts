@@ -1535,8 +1535,10 @@ export function createWorkbench(
   let searchTimer: number | undefined;
   let indexTimer: number | undefined;
   let historySeq = 0;
+  let branchModel: HistoryResponse["branchModel"];
   function resetHistory() {
     historySeq++;
+    branchModel = undefined;
     timeline.set([]);
     todos.set(null);
     historyStart.set(0);
@@ -1600,6 +1602,7 @@ export function createWorkbench(
       historyStats.set(res.stats);
     }
     const session = selectedSession();
+    branchModel = res.branchModel;
     if (session && !modelChoice && chat.engineId() === null) previewSessionModel(session);
     if (session && placeholder(session.title) && !manualTitles.has(session.id)) {
       // 分页首屏只有最近几轮，不能把最近的追问当成第一条消息。
@@ -1624,8 +1627,9 @@ export function createWorkbench(
   // 当前挂载的显式选择和运行时快照分开保存；结算、轮询都可能带回旧模型。
   let modelChoice: ModelInfo | null = null;
   let runtimeModel: ModelInfo | null = null;
-  let modelChange: Promise<boolean> | null = null;
+  let selectionChange: Promise<boolean> | null = null;
   let pendingThinkingSelection: string | null = null;
+  const draftSelections = new Map<string, { model: ModelInfo | null; thinking: string | null }>();
   let catalogSyncPromise: Promise<void> | null = null;
   let catalogBootstrapDone = false;
   let catalogSyncDelayTimer: any = undefined;
@@ -2012,6 +2016,7 @@ export function createWorkbench(
     else draftTools.set(new Map(draftTools()).set(id, acpToolId));
     // 文字可能已触发预热。只释放未发首轮的空闲 pi，ACP 由下一次 chat.open 替换。
     const runtimeId = chat.runtimeId();
+    draftSelections.delete(drafts.key());
     detachEngine();
     if (runtimeId !== null) releaseIdleTabRuntimes([{ runtimeId, onlyIfIdle: true }]);
     if (draft().trim()) warmupEngine();
@@ -2326,17 +2331,17 @@ export function createWorkbench(
     if (persist) persistSidebarState();
   }
 
-  // 会话摘要可能只记录文件头的初始模型。最近回复仅用于预览，不能当作用户刚手选的模型发给后端。
+  // 分支选模和最近回复仅用于预览，不作为手选值下发给后端。
   function previewSessionModel(session: Session) {
-    const latest = timeline().findLast((row) => row.kind === "assistant" && row.model)?.model;
+    const latest = branchModel?.id || timeline().findLast((row) => row.kind === "assistant" && row.model)?.model;
     const id = latest || session.model;
     if (!id) return false;
     const models = catalogModels();
-    const provider = session.provider || "";
+    const provider = branchModel?.provider || session.provider || "";
     const matched = models.find((m) => m.provider === provider && m.id === id) ??
       models.find((m) => `${m.provider}/${m.id}` === id) ??
-      models.find((m) => m.id === id && (!provider || id !== session.model));
-    chat.model.set(matched ?? { provider, id, name: id, reasoning: false });
+      models.find((m) => m.id === id && (!provider || (!branchModel?.provider && id !== session.model)));
+    chat.model.set(matched ?? { provider, id, name: id });
     if (!usesAcp()) previewThinking(chat.model());
     return true;
   }
@@ -3626,7 +3631,7 @@ export function createWorkbench(
       runtimeModel = state.model;
       if (!modelChoice || sameModel(state.model, modelChoice)) chat.model.set(state.model);
     }
-    if (state.thinkingLevel) chat.thinkingLevel.set(state.thinkingLevel);
+    if (state.thinkingLevel && !pendingThinkingSelection) chat.thinkingLevel.set(state.thinkingLevel);
     if (state.sessionFile !== undefined && state.sessionFile !== null) chat.sessionFile.set(state.sessionFile);
     if (state.sessionId !== undefined && state.sessionId !== null) chat.sessionId.set(state.sessionId);
     if (state.retry !== undefined) {
@@ -3793,6 +3798,15 @@ export function createWorkbench(
           if (wasStreaming && rt.status === "ready" && rt.sessionFile) void recoverBackgroundGoal(sid, rt.sessionFile);
         }
       }
+      // 切回时历史可能先于运行时列表到达。只接回当前正在生成的 pi 会话，不启动闲置标签。
+      const active = selectedSession();
+      if (active?.filePath && active.backend === "pi" && selectedProjectReady() &&
+          historyStatus() === "ready" && chat.status() === "idle" && !busy() && chat.engineId() === null) {
+        const rt = runtimeForSession(active.id);
+        if (rt?.streaming && rt.alive !== false) {
+          void attachEngine(active.projectId, active.filePath, null, selectedHistoryLoadedAt);
+        }
+      }
       for (const id of [...prevRuntimeStreaming.keys()]) {
         if (!seen.has(id)) prevRuntimeStreaming.delete(id);
       }
@@ -3831,7 +3845,7 @@ export function createWorkbench(
     selectedHistoryLoadedAt = undefined;
     modelChoice = null;
     runtimeModel = null;
-    modelChange = null;
+    selectionChange = null;
     pendingThinkingSelection = null;
     reattachedStreaming = false;
     reattachedLive = false;
@@ -3913,7 +3927,7 @@ export function createWorkbench(
     const seq = ++openSeq;
     const job: EngineOpening = {};
     engineOpening = job;
-    modelChange = null;
+    selectionChange = null;
     runtimeModel = null;
     const targetSessionId = acpSession?.id ?? (view() === "session" ? selectedSessionId() : null);
     if (targetSessionId && failedSessionIds()[targetSessionId]) {
@@ -3948,23 +3962,10 @@ export function createWorkbench(
           return false;
         }
         bindEngine(res, useAcp);
-        const changing = syncSelectedModel();
+        const changing = syncSelection();
         const modelReady = !changing || await changing;
         if (seq !== openSeq) return false;
-        if (!useAcp && pendingThinkingSelection) {
-          const desired = pendingThinkingSelection;
-          pendingThinkingSelection = null;
-          if (changing || res.state.thinkingLevel !== desired) {
-            try {
-              const updated = await api.chatSetThinking(desired);
-              res.state = { ...res.state, ...updated.state };
-              if (seq === openSeq) applyChatState(updated.state);
-            } catch {
-              // 保留后端实际状态。
-            }
-          }
-        }
-        if (seq !== openSeq) return false;
+        if (modelReady && targetSessionId) draftSelections.delete(drafts.key());
         ensurePolling();
         attachedKey = key;
         attachedProject = projectId;
@@ -4366,7 +4367,7 @@ export function createWorkbench(
       }
       case "thinking_changed": {
         const level = String(ev.level ?? "");
-        if (level) chat.thinkingLevel.set(level);
+        if (level && !pendingThinkingSelection) chat.thinkingLevel.set(level);
         break;
       }
       case "session_renamed": {
@@ -4500,7 +4501,10 @@ export function createWorkbench(
     globalSessions.set(prepend(globalSessions()));
     globalSessionTotal.set(Math.max(globalSessionTotal(), globalSessions().length));
     if (seq === openSeq) renderNewSessionAdopt();
-    else if (draftOwners.get(projectId) === seq) replaceDraftTab(projectId, id);
+    else if (draftOwners.get(projectId) === seq) {
+      adoptDraft(id, projectId);
+      replaceDraftTab(projectId, id);
+    }
   }
 
   /** 引擎可能到首次同步时才给出会话路径。 */
@@ -4563,20 +4567,18 @@ export function createWorkbench(
     void refreshGit(true);
   }
 
-  function adoptDraft(id: string) {
-    drafts.adopt(id);
-    if (pendingSend) pendingSend.owner = "session:" + id;
-    const pid = selectedProjectId();
-    if (pid) {
-      const draftKey = `draft:${pid}`;
-      const existing = goals()[draftKey];
-      if (existing) {
-        const map = { ...goals() };
-        delete map[draftKey];
-        map[`session:${id}`] = existing;
-        goals.set(map);
-        void api.setSessionGoal?.(id, existing).catch(() => undefined);
-      }
+  function adoptDraft(id: string, pid = selectedProjectId()) {
+    if (!pid) return;
+    drafts.adopt(pid, id);
+    if (pendingSend?.owner === `new:${pid}`) pendingSend.owner = "session:" + id;
+    const draftKey = `draft:${pid}`;
+    const existing = goals()[draftKey];
+    if (existing) {
+      const map = { ...goals() };
+      delete map[draftKey];
+      map[`session:${id}`] = existing;
+      goals.set(map);
+      void api.setSessionGoal?.(id, existing).catch(() => undefined);
     }
   }
 
@@ -4881,6 +4883,7 @@ export function createWorkbench(
       delete nextKnown[session.id];
       knownSessions.set(nextKnown);
       drafts.forget(session.id);
+      draftSelections.delete(`session:${session.id}`);
       setGoalForKey(`session:${session.id}`, null, false);
       removeSessionTab(session.id);
       void refreshRuntimes();
@@ -5167,6 +5170,7 @@ export function createWorkbench(
     resetHistory();
     historyStatus.set("idle");
     detachEngine();
+    restoreDraftSelection();
     resetProjectPanels();
     void loadSessionsFor(id, !!cached);
     if (drawerOpen()) refreshProjectPanels();
@@ -5181,6 +5185,7 @@ export function createWorkbench(
     resetHistory();
     historyStatus.set("idle");
     detachEngine();
+    restoreDraftSelection();
   }
 
   function startNewSession(): Promise<boolean> {
@@ -5234,6 +5239,7 @@ export function createWorkbench(
     chatSearchOpen.set(false);
     liveSessionId.set(null);
     historyStatus.set("ready");
+    if (!alreadyWarmingSameProject) restoreDraftSelection();
     startupSends.get(drafts.key())?.();
     persistSidebarState();
     // 延迟启动：打开新会话界面时不拉起后端进程，等用户输入文本后再热加载启动。
@@ -5432,6 +5438,7 @@ export function createWorkbench(
     chat.error.set("");
     chat.stopping.set(false);
     previewSessionModel(session);
+    restoreDraftSelection();
 
     const startup = startupSends.get(drafts.key());
     if (startup) {
@@ -5836,7 +5843,8 @@ export function createWorkbench(
     // attachEngine 可能同步开启新一代挂载，必须在调用后、await 前记录它。
     const opening = attachEngine(projectId, targetFile, targetAcp, selectedHistoryLoadedAt);
     let seq = openSeq;
-    const job = !item && !compactMatch && !options?.internalGoal ? engineOpening : null;
+    const job = !compactMatch && !options?.internalGoal ? engineOpening : null;
+    const selectionAtSend = engineOpening ? null : selectionChange;
     const key = openKey;
     const acp = usesAcp();
     const first = view() === "new" && !compactMatch ? firstTurn(projectId) : null;
@@ -5901,17 +5909,45 @@ export function createWorkbench(
         chat.model.set(preview);
       });
     }
+    const resumeOrigin = () => {
+      if (!job?.result || seq === openSeq || pendingSend !== attempt) return;
+      // 切回发生在启动或写入期间：复用原游标，不重开、不漏首批事件。
+      seq = openSeq;
+      if (first) first.seq = seq;
+      bindEngine(job.result, acp);
+      attachedKey = key;
+      attachedProject = projectId;
+      chat.preparing.set(false);
+      ensurePolling();
+    };
     try {
       let opened = await opening;
+      // 已预热时，选择请求可能在上面一次 await 中刚好失败，不能自动重试后继续发送。
+      if (opened && selectionAtSend) opened = await selectionAtSend;
       while (opened && !cancelled && seq === openSeq && !chat.streaming()) {
-        const changing = syncSelectedModel();
+        const changing = syncSelection();
         if (!changing) break;
         opened = await changing;
       }
       if (cancelled) return;
       // openSeq 只决定能否写前台；已提交的冷启动消息仍归发起时的运行时。
       if (seq !== openSeq && job?.error) throw new Error(job.error);
-      const detached = seq !== openSeq ? job?.result : undefined;
+      let detached = seq !== openSeq ? job?.result : undefined;
+      if (detached?.state.streaming && !text.startsWith("/")) {
+        if (pendingSend !== attempt) {
+          drafts.requeue(attempt.owner, item ?? { text: original, images: attached });
+          void refreshRuntimes();
+          return;
+        }
+        resumeOrigin();
+        blockQueue();
+        if (detached.liveMessages) {
+          timeline.set(mergeLiveTurnMessages(timeline(), detached.liveMessages));
+          reattachedLive = true;
+        } else reattachedStreaming = !acp;
+        detached = undefined;
+        opened = true;
+      }
       if (detached) {
         if (detached.state.streaming || detached.state.status !== "ready") {
           throw new Error(detached.state.error || "原会话尚未就绪，消息已退回草稿");
@@ -5922,9 +5958,11 @@ export function createWorkbench(
         }
         if (!cancelled && thinking && detached.state.thinkingLevel !== thinking) {
           const changed = await api.chatSetThinking(thinking);
+          if (!changed.ok) throw new Error(changed.state.error || "切换思考强度失败");
           detached.state = { ...detached.state, ...changed.state };
         }
         if (cancelled) return;
+        if (!first) draftSelections.delete(owner);
       } else if (!opened || seq !== openSeq || chat.stopping()) {
         restore();
         return;
@@ -5934,11 +5972,8 @@ export function createWorkbench(
         if (!compactMatch && !text.startsWith("/") && !chat.permission()) {
           chat.sending.set(false);
           clearPendingBubble();
-          if (item) drafts.requeue(attempt.owner, item);
-          else {
-            if (!queued().length) queuePaused.set(turnBlocked);
-            drafts.enqueue(original, attached);
-          }
+          if (!item && !queued().length) queuePaused.set(turnBlocked);
+          drafts.requeue(attempt.owner, item ?? { text: original, images: attached });
           showToast("当前会话正在回复，消息已加入排队", "info");
           return;
         }
@@ -5970,16 +6005,8 @@ export function createWorkbench(
         submitted = true;
         const result = await api.chatSend(text, attached.length ? attached : undefined, targetRuntime);
         if (!result.ok) throw new Error("消息未发送");
-        if (job?.result && seq !== openSeq && pendingSend === attempt) {
-          // 切回发生在启动或写入期间：沿用发送前的游标，既不重开也不漏掉首批事件。
-          seq = openSeq;
-          if (first) first.seq = seq;
-          bindEngine(job.result, acp);
-          attachedKey = key;
-          attachedProject = projectId;
-          chat.preparing.set(false);
-          ensurePolling();
-        }
+        if (first && result.disposition !== "handled") draftSelections.delete(owner);
+        resumeOrigin();
         if (job && seq !== openSeq) void refreshRuntimes();
         if (result.disposition === "handled") {
           if (seq === openSeq && pendingSend === attempt) {
@@ -6314,11 +6341,28 @@ export function createWorkbench(
     return actual?.provider === desired.provider && actual.id === desired.id;
   }
 
-  function syncSelectedModel(): Promise<boolean> | null {
-    if (modelChange) return modelChange;
-    if (!modelChoice || sameModel(runtimeModel, modelChoice)) return null;
-    modelChange = applySelectedModel(openSeq);
-    return modelChange;
+  function rememberDraftSelection() {
+    if (!usesAcp() && (view() !== "session" || chat.engineId() === null || chat.preparing())) {
+      const owner = drafts.key();
+      const previous = draftSelections.get(owner);
+      draftSelections.set(owner, { model: modelChoice, thinking: pendingThinkingSelection ?? previous?.thinking ?? null });
+    }
+  }
+
+  function restoreDraftSelection() {
+    const saved = draftSelections.get(drafts.key());
+    if (!saved || usesAcp()) return;
+    modelChoice = saved.model;
+    pendingThinkingSelection = saved.thinking;
+    if (modelChoice) chat.model.set(modelChoice);
+    previewThinking(chat.model());
+  }
+
+  function syncSelection(): Promise<boolean> | null {
+    if (selectionChange) return selectionChange;
+    if (!pendingThinkingSelection && (!modelChoice || sameModel(runtimeModel, modelChoice))) return null;
+    selectionChange = applySelection(openSeq);
+    return selectionChange;
   }
 
   function checkedModelState(res: { ok: boolean; state: ChatState }, desired: ModelInfo) {
@@ -6328,32 +6372,45 @@ export function createWorkbench(
     return { ...res.state, model: res.state.model ?? desired };
   }
 
-  async function applySelectedModel(seq: number): Promise<boolean> {
+  async function applySelection(seq: number): Promise<boolean> {
     try {
-      // 只允许一个切换请求在途；等待期间如果又选了模型，只补发最后一次选择。
-      while (seq === openSeq && modelChoice && !sameModel(runtimeModel, modelChoice)) {
-        const desired = modelChoice;
+      // 切模型会重置思考档位。两个选择共用一条串行链，发送也等待最后一次选择生效。
+      while (seq === openSeq) {
+        const desired = modelChoice && !sameModel(runtimeModel, modelChoice) ? modelChoice : null;
+        const thinking = pendingThinkingSelection;
+        const job = engineOpening;
         try {
-          const job = engineOpening;
-          const res = await api.chatSetModel(desired.provider, desired.id);
-          const state = checkedModelState(res, desired);
+          let state: ChatState;
+          if (desired) {
+            state = checkedModelState(await api.chatSetModel(desired.provider, desired.id), desired);
+          } else if (thinking) {
+            const res = await api.chatSetThinking(thinking);
+            if (!res.ok) throw new Error(res.state.error || "运行时未切换到所选思考强度");
+            state = res.state;
+          } else {
+            if (view() === "session") draftSelections.delete(drafts.key());
+            return true;
+          }
           if (job?.result) job.result.state = { ...job.result.state, ...state };
           if (seq !== openSeq) return false;
-          runtimeModel = state.model;
-          if (modelChoice === desired) {
+          if (desired) {
+            runtimeModel = state.model ?? desired;
+            if (modelChoice !== desired) continue;
             chat.model.set(runtimeModel);
-            if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
+          } else if (pendingThinkingSelection === thinking) {
+            pendingThinkingSelection = null;
           }
+          if (!pendingThinkingSelection && state.thinkingLevel) chat.thinkingLevel.set(state.thinkingLevel);
         } catch (e) {
           if (seq !== openSeq) return false;
-          if (modelChoice !== desired) continue;
-          showToast(`切换模型失败：${errorMessage(e)}`, "danger");
+          if (desired ? modelChoice !== desired : pendingThinkingSelection !== thinking) continue;
+          showToast(`切换${desired ? "模型" : "思考强度"}失败：${errorMessage(e)}`, "danger");
           return false;
         }
       }
-      return seq === openSeq;
+      return false;
     } finally {
-      if (seq === openSeq) modelChange = null;
+      if (seq === openSeq) selectionChange = null;
     }
   }
 
@@ -6371,34 +6428,23 @@ export function createWorkbench(
     const choice = matched ?? { provider, id: modelId, name: modelId };
     modelChoice = choice;
     chat.model.set(choice);
-    if (chat.engineId() === null) {
+    if (chat.engineId() === null || chat.preparing()) {
       if (!usesAcp()) previewThinking(choice);
+      rememberDraftSelection();
       showToast("已选择模型", "success");
       return;
     }
-    const changing = syncSelectedModel();
+    rememberDraftSelection();
+    const changing = syncSelection();
     if ((!changing || await changing) && modelChoice === choice) showToast("已切换模型", "success");
   }
 
   async function setThinking(level: string): Promise<void> {
     if (!usesAcp()) level = clampLevel(level, supportedLevels(chat.model(), thinkingLevels()));
-    const previous = chat.thinkingLevel();
     chat.thinkingLevel.set(level);
     pendingThinkingSelection = level;
-    if (chat.engineId() === null || chat.preparing()) return;
-    const seq = openSeq;
-    try {
-      const res = await api.chatSetThinking(level);
-      if (seq !== openSeq || pendingThinkingSelection !== level) return;
-      pendingThinkingSelection = null;
-      if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
-    } catch (e) {
-      if (seq === openSeq && pendingThinkingSelection === level) {
-        pendingThinkingSelection = null;
-        chat.thinkingLevel.set(previous);
-        showToast(errorMessage(e), "danger");
-      }
-    }
+    rememberDraftSelection();
+    if (chat.engineId() !== null && !chat.preparing()) await syncSelection();
   }
 
   async function toggleFavoriteModel(provider: string, modelId: string): Promise<void> {

@@ -283,6 +283,8 @@ export interface TodoItem {
 }
 
 export interface HistoryResponse {
+  /** pi 当前分支的最后一次选模或回复，不受分页影响。 */
+  branchModel?: Pick<ModelInfo, "provider" | "id">;
   /** 未提供时按工具记录推算；空数组表示计划已清空。 */
   todos?: TodoItem[];
   /** 首屏之前的用户发言索引，不包含工具结果或原图。 */
