@@ -741,10 +741,7 @@ function normalizeUserCompareText(text?: string): string {
 /** 把后台运行中的实时快照合并到磁盘历史尾部，避免重复渲染已落盘的本轮消息。 */
 export function mergeLiveTurnMessages(existing: UiMessage[], live: HistoryItem[]): UiMessage[] {
   if (live.length === 0) return existing;
-  const converted = live.map((item) => {
-    const ui = toUiMessage(item);
-    return { ...ui, renderKey: ui.id };
-  });
+  const converted = live.map((item) => ({ ...toUiMessage(item), renderKey: item.id }));
   const first = converted[0];
   let cutIndex = -1;
   const searchStart = Math.max(0, existing.length - Math.max(live.length + 4, 8));
@@ -768,12 +765,15 @@ export function mergeLiveTurnMessages(existing: UiMessage[], live: HistoryItem[]
     }
   }
 
-  const prevImages = cutIndex >= 0 ? existing[cutIndex]?.images : undefined;
-  if (prevImages?.length && first.kind === "user" && !first.images?.length) {
+  const previous = cutIndex >= 0 ? existing[cutIndex] : undefined;
+  if (previous && first.kind === "user") {
+    // live-* 只标识运行时快照，按需读图必须继续使用已匹配的落盘消息 ID。
     converted[0] = {
       ...converted[0],
-      images: prevImages,
-      imageCount: converted[0].imageCount ?? prevImages.length,
+      id: first.id.startsWith("live-") ? previous.id : first.id,
+      renderKey: previous.renderKey ?? previous.id,
+      images: previous.images,
+      imageCount: first.imageCount ?? previous.images?.length,
     };
   }
   const base = cutIndex >= 0 ? existing.slice(0, cutIndex) : existing.slice();
