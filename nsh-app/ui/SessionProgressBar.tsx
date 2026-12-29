@@ -1,11 +1,19 @@
 import { computed, linkedSignal, List, Text, View } from "nsh";
-import { Bot, ChevronDown, ChevronUp, ListTodo } from "nsh-icon-lucide";
+import { Bot, ChevronDown, ChevronUp, CircleAlert, CircleCheck, ListTodo } from "nsh-icon-lucide";
 import { Icon } from "./icon";
-import { deriveSessionProgress, progressEvents, type ProgressStatus } from "./sessionProgress";
-import { GAP, CONTROL, LAYOUT, RADIUS, SPACE, TYPE, type Palette } from "./theme";
-import { tip } from "./widgets";
-import type { TodoItem } from "./api";
-import type { UiMessage } from "./workbench";
+import { type ProgressItem, type ProgressStatus } from "./sessionProgress";
+import {
+  CONTROL,
+  EASE_OUT,
+  FONT_SANS,
+  GAP,
+  RADIUS,
+  SPACE,
+  TABULAR_NUMS,
+  TYPE,
+  type Palette,
+} from "./theme";
+import { Dot, tip } from "./widgets";
 
 const labels = {
   expand: "展开会话进度", collapse: "收起会话进度",
@@ -16,10 +24,70 @@ const labels = {
   },
 };
 
+function ProgressRowIcon(props: {
+  p: Palette;
+  agent: () => boolean;
+  status: () => ProgressStatus;
+  color: (status: ProgressStatus) => string;
+}) {
+  const { p, agent, status, color } = props;
+  return (
+    <If
+      when={agent()}
+      else={
+        <If
+          when={status() === "completed"}
+          else={
+            <If
+              when={status() === "failed"}
+              else={
+                <If
+                  when={status() === "running"}
+                  else={
+                    <View
+                      style={{
+                        width: 11,
+                        height: 11,
+                        borderRadius: RADIUS.pill,
+                        borderWidth: 1.5,
+                        borderColor: p.hairlineBold,
+                      }}
+                    />
+                  }
+                >
+                  {() => (
+                    <View
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: RADIUS.pill,
+                        backgroundColor: p.brandSoft,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Dot color={p.brand} size={6} />
+                    </View>
+                  )}
+                </If>
+              }
+            >
+              {() => <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />}
+            </If>
+          }
+        >
+          {() => <Icon icon={CircleCheck} size={13} style={{ color: p.success }} />}
+        </If>
+      }
+    >
+      {() => <Icon icon={Bot} size={13} style={{ color: color(status()) }} />}
+    </If>
+  );
+}
+
 export function SessionProgressBar(props: {
   p: Palette;
-  messages: () => UiMessage[];
-  todos: () => TodoItem[] | null;
+  progress: () => { todos: ProgressItem[]; agents: ProgressItem[] };
   contextKey: () => string;
 }) {
   const p = props.p;
@@ -27,17 +95,17 @@ export function SessionProgressBar(props: {
     void props.contextKey();
     return false;
   });
-  const events = computed(() => progressEvents(props.messages()), {
-    equals: (a, b) => a.length === b.length && a.every((event, i) => event === b[i]),
-  });
-  const progress = computed(() => deriveSessionProgress(events(), props.todos()));
   const rows = computed(() => [
-    ...progress().todos.map((item) => ({ ...item, agent: false })),
-    ...progress().agents.map((item) => ({ ...item, agent: true })),
+    ...props.progress().todos.map((item) => ({ ...item, agent: false })),
+    ...props.progress().agents.map((item) => ({ ...item, agent: true })),
   ]);
+  const focusItem = computed(() =>
+    rows().find((item) => item.status === "running") ??
+    rows().find((item) => item.status === "failed" || item.status === "pending" || item.status === "dispatched") ??
+    null,
+  );
   const focus = computed(() => {
-    const current = rows().find((item) => item.status === "running") ??
-      rows().find((item) => item.status === "failed" || item.status === "pending" || item.status === "dispatched");
+    const current = focusItem();
     return current ? `${labels.status[current.status]} · ${current.text}` : "";
   });
   const color = (status: ProgressStatus) => {
@@ -47,66 +115,209 @@ export function SessionProgressBar(props: {
     return p.graphite;
   };
   const groups = computed(() => [
-    { label: labels.todos, items: progress().todos, icon: ListTodo },
-    { label: labels.agents, items: progress().agents, icon: Bot },
+    { label: labels.todos, items: props.progress().todos, icon: ListTodo },
+    { label: labels.agents, items: props.progress().agents, icon: Bot },
   ].filter((group) => group.items.length));
 
   return (
     <If when={rows().length > 0}>
       {() => (
-        <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xs }}>
-          <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center" }}>
-            <View
-              role="button"
-              accessible
-              accessibilityLabel={expanded() ? labels.collapse : labels.expand}
-              onPress={() => expanded.set(!expanded())}
-              style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, height: CONTROL.md,
-                paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}
-              hoverStyle={{ backgroundColor: p.ashHover }}
-              activeStyle={{ backgroundColor: p.ashActive }}
-            >
+        <View>
+          <View
+            role="button"
+            accessible
+            accessibilityLabel={expanded() ? labels.collapse : labels.expand}
+            onPress={() => expanded.set(!expanded())}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: GAP.related,
+              minHeight: 34,
+              paddingHorizontal: SPACE.md,
+              paddingVertical: SPACE.xs,
+              ...EASE_OUT,
+            }}
+            hoverStyle={{ backgroundColor: p.ash }}
+            activeStyle={{ backgroundColor: p.ashHover }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
               <Each of={groups()} key={(group) => group.label}>
-                {(group) => (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
-                    <Icon icon={group().icon} size={14} style={{ color: p.graphite }} />
-                    <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: p.inkStrong }}>
-                      {`${group().label} ${group().items.filter((item) => item.status === "completed").length}/${group().items.length}`}
-                    </Text>
-                  </View>
-                )}
-              </Each>
-              <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis",
-                fontSize: TYPE.caption, color: p.graphite }}>
-                {expanded() ? "" : focus()}
-              </Text>
-              <Icon icon={expanded() ? ChevronDown : ChevronUp} size={14} style={{ color: p.graphite }} />
-            </View>
-            <If when={expanded()}>
-              {() => (
-                <List each={rows()} keyExtractor={(item, index) => `${item.agent}:${item.id}:${index}`}
-                  estimatedItemSize={CONTROL.sm} style={{ height: Math.min(5, rows().length) * CONTROL.sm }}>
-                  {(item) => (
+                {(group) => {
+                  const done = () => group().items.filter((item) => item.status === "completed").length;
+                  const total = () => group().items.length;
+                  const iconColor = () => {
+                    const items = group().items;
+                    if (items.some((item) => item.status === "failed")) return p.danger;
+                    if (total() > 0 && done() === total()) return p.success;
+                    return p.graphite;
+                  };
+                  return (
                     <View
-                      style={{ flexDirection: "row", alignItems: "center", height: CONTROL.sm,
-                        paddingHorizontal: SPACE.sm, gap: GAP.related }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: GAP.tight,
+                        height: 22,
+                        paddingHorizontal: SPACE.sm,
+                        borderRadius: 6,
+                        borderCurve: "continuous",
+                        backgroundColor: p.accentSoft,
+                        flexShrink: 0,
+                      }}
                     >
-                      <View tooltip={tip(p, item().text)}>
-                        <Icon icon={item().agent ? Bot : ListTodo} size={13} style={{ color: p.graphite }} />
-                      </View>
-                      <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis",
-                        fontSize: TYPE.control, color: item().status === "completed" ? p.graphite : p.inkStrong }}>
-                        {item().text}
-                      </Text>
-                      <Text style={{ fontSize: TYPE.caption, color: color(item().status) }}>
-                        {labels.status[item().status]}
+                      <Icon icon={group().icon} size={12} style={{ color: iconColor() }} />
+                      <Text
+                        style={{
+                          fontSize: TYPE.micro,
+                          lineHeight: 14,
+                          fontWeight: 500,
+                          color: p.charcoal,
+                          fontFamily: FONT_SANS,
+                          fontVariant: TABULAR_NUMS,
+                        }}
+                      >
+                        {`${group().label} ${done()}/${total()}`}
                       </Text>
                     </View>
-                  )}
-                </List>
+                  );
+                }}
+              </Each>
+            </View>
+
+            <If when={!expanded() && !!focusItem()} else={<View style={{ flex: 1 }} />}>
+              {() => (
+                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related, overflow: "hidden" }}>
+                  <View style={{ width: 1, height: 12, backgroundColor: p.hairlineStrong, flexShrink: 0 }} />
+                  <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight, overflow: "hidden" }}>
+                    <Dot color={color(focusItem()!.status)} size={6} />
+                    <Text
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        numberOfLines: 1,
+                        textOverflow: "ellipsis",
+                        fontSize: TYPE.caption,
+                        lineHeight: 16,
+                        color: p.slate,
+                        fontFamily: FONT_SANS,
+                      }}
+                    >
+                      {focus()}
+                    </Text>
+                  </View>
+                </View>
               )}
             </If>
+
+            <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <Icon icon={expanded() ? ChevronDown : ChevronUp} size={13} style={{ color: p.graphite }} />
+            </View>
           </View>
+
+          <If when={expanded()}>
+            {() => (
+              <View
+                style={{
+                  borderTopWidth: 1,
+                  borderTopColor: p.hairline,
+                  backgroundColor: p.canvas,
+                  paddingVertical: SPACE.xs,
+                }}
+              >
+                <List
+                  each={rows()}
+                  keyExtractor={(item, index) => `${item.agent}:${item.id}:${index}`}
+                  estimatedItemSize={CONTROL.sm}
+                  style={{ height: Math.min(5, rows().length) * CONTROL.sm }}
+                >
+                  {(item) => {
+                    const status = () => item().status;
+                    const emphasized = () => status() === "running" || status() === "failed";
+                    return (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          height: CONTROL.sm,
+                          paddingHorizontal: SPACE.md,
+                          gap: GAP.related,
+                        }}
+                      >
+                        <View
+                          tooltip={tip(p, item().text)}
+                          style={{ width: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+                        >
+                          <ProgressRowIcon p={p} agent={() => item().agent} status={status} color={color} />
+                        </View>
+                        <Text
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            numberOfLines: 1,
+                            textOverflow: "ellipsis",
+                            fontSize: TYPE.caption,
+                            lineHeight: 18,
+                            fontWeight: status() === "running" ? 500 : 400,
+                            fontFamily: FONT_SANS,
+                            color:
+                              status() === "completed"
+                                ? p.graphite
+                                : status() === "running"
+                                  ? p.inkStrong
+                                  : p.charcoal,
+                          }}
+                        >
+                          {item().text}
+                        </Text>
+                        <If
+                          when={emphasized()}
+                          else={
+                            <Text
+                              style={{
+                                fontSize: TYPE.micro,
+                                lineHeight: 15,
+                                fontFamily: FONT_SANS,
+                                color: color(status()),
+                                flexShrink: 0,
+                              }}
+                            >
+                              {labels.status[status()]}
+                            </Text>
+                          }
+                        >
+                          {() => (
+                            <View
+                              style={{
+                                height: 18,
+                                paddingHorizontal: 6,
+                                justifyContent: "center",
+                                borderRadius: 5,
+                                borderCurve: "continuous",
+                                backgroundColor: status() === "running" ? p.brandSoft : p.dangerBg,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: TYPE.micro,
+                                  lineHeight: 14,
+                                  fontWeight: 500,
+                                  fontFamily: FONT_SANS,
+                                  color: color(status()),
+                                }}
+                              >
+                                {labels.status[status()]}
+                              </Text>
+                            </View>
+                          )}
+                        </If>
+                      </View>
+                    );
+                  }}
+                </List>
+              </View>
+            )}
+          </If>
         </View>
       )}
     </If>

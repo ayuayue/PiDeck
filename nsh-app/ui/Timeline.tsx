@@ -6,6 +6,7 @@ import { matchQuickReplies } from "./quickReplies";
 import { quickReplyRules } from "./quickReplyRules";
 import { TaskPanel } from "./TaskPanel";
 import { SessionProgressBar } from "./SessionProgressBar";
+import { deriveSessionProgress, progressEvents } from "./sessionProgress";
 import {
   extractMarkdownImages,
   isLocalImageSrc,
@@ -50,7 +51,7 @@ import {
 } from "nsh-icon-lucide";
 import type { ChatImage, ChatRetryState, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
-import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TYPE } from "./theme";
+import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TABULAR_NUMS, TYPE } from "./theme";
 import {
   buildTimelineEntries,
   buildTurnFileDiffLines,
@@ -3066,152 +3067,136 @@ function LiveActivityBar(props: {
 
   return (
     <View
+      testID="timeline-live-activity-bar"
       style={{
-        flexShrink: 0,
-        paddingHorizontal: LAYOUT.gutter,
-        paddingTop: SPACE.xs,
-        paddingBottom: SPACE.xs,
+        minHeight: 34,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: GAP.group,
+        paddingHorizontal: SPACE.md,
+        paddingVertical: SPACE.xs,
+        backgroundColor: isWarning() ? p.warningBg : "transparent",
       }}
     >
       <View
-        testID="timeline-live-activity-bar"
+        onPress={
+          jumpable()
+            ? () => {
+                props.onJumpToLatest();
+              }
+            : undefined
+        }
+        tooltip={detailText() ? tip(p, `${labelText()} · ${detailText()}`) : undefined}
         style={{
-          width: "100%",
-          maxWidth: LAYOUT.contentMax,
-          alignSelf: "center",
-          minHeight: 34,
+          flex: 1,
+          minWidth: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: GAP.group,
-          paddingHorizontal: SPACE.md,
-          paddingVertical: SPACE.xs,
-          borderRadius: 10,
-          borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: isWarning() ? p.warningBorder : p.hairlineStrong,
-          backgroundColor: isWarning() ? p.warningBg : p.canvasRaised,
+          gap: GAP.related,
+          overflow: "hidden",
         }}
       >
-        <View
-          onPress={
-            jumpable()
-              ? () => {
-                  props.onJumpToLatest();
-                }
-              : undefined
-          }
-          tooltip={detailText() ? tip(p, `${labelText()} · ${detailText()}`) : undefined}
+        <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Spinner p={p} color={spinnerColor()} size={12} />
+        </View>
+        <Text
           style={{
-            flex: 1,
+            flexShrink: detailText() ? 0 : 1,
             minWidth: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: GAP.related,
-            overflow: "hidden",
+            fontSize: TYPE.caption,
+            lineHeight: 16,
+            fontWeight: 500,
+            letterSpacing: -0.1,
+            color: p.inkStrong,
+            fontFamily: FONT_SANS,
+            fontVariant: TABULAR_NUMS,
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
           }}
         >
-          <View style={{ width: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-            <Spinner p={p} color={spinnerColor()} size={12} />
-          </View>
-          <Text
-            style={{
-              flexShrink: detailText() ? 0 : 1,
-              minWidth: 0,
-              fontSize: 12,
-              lineHeight: 16,
-              fontWeight: 500,
-              letterSpacing: -0.1,
-              color: p.inkStrong,
-              fontFamily: FONT_SANS,
-              fontVariant: ["tabular-nums"],
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-            }}
-          >
-            {labelText()}
-          </Text>
-          <If when={!!detailText()}>
-            {() => (
-              <View
+          {labelText()}
+        </Text>
+        <If when={!!detailText()}>
+          {() => (
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: GAP.tight,
+                overflow: "hidden",
+              }}
+            >
+              <Text style={{ fontSize: TYPE.micro, lineHeight: 16, color: p.mist, flexShrink: 0 }}>·</Text>
+              <Text
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: GAP.tight,
-                  overflow: "hidden",
+                  flexShrink: 1,
+                  fontSize: 11.5,
+                  lineHeight: 16,
+                  color: p.graphite,
+                  fontFamily: isMonoDetail() ? FONT_MONO : FONT_SANS,
+                  numberOfLines: 1,
+                  textOverflow: "ellipsis",
                 }}
               >
-                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, flexShrink: 0 }}>·</Text>
-                <Text
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    flexShrink: 1,
-                    fontSize: 11.5,
-                    lineHeight: 16,
-                    color: p.graphite,
-                    fontFamily: isMonoDetail() ? FONT_MONO : FONT_SANS,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {detailText()}
-                </Text>
-              </View>
-            )}
-          </If>
-        </View>
-
-        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
-          <If when={!!progressText()}>
-            {() => (
-              <Text
-                style={{
-                  fontSize: 11,
-                  lineHeight: 15,
-                  color: p.mist,
-                  fontFamily: FONT_SANS,
-                  fontVariant: ["tabular-nums"],
-                  flexShrink: 0,
-                }}
-              >
-                {progressText()}
+                {detailText()}
               </Text>
-            )}
-          </If>
-          <If when={jumpable()}>
-            {() => (
-              <View
-                role="button"
-                accessible
-                accessibilityLabel="回到最新消息"
-                tooltip={tip(p, "跳到最新运行步骤")}
-                onPress={props.onJumpToLatest}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: GAP.tight,
-                  paddingHorizontal: SPACE.sm,
-                  paddingVertical: SPACE.xs,
-                  borderRadius: 999,
-                  borderWidth: 1,
-                  borderColor: p.hairlineStrong,
-                  backgroundColor: p.paper,
-                  flexShrink: 0,
-                  ...EASE_OUT,
-                }}
-                hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.ashHover }}
-                activeStyle={{ backgroundColor: p.ash }}
-              >
-                <Icon icon={ArrowDown} size={11.5} style={{ color: p.ink }} />
-                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
-                  回到最新
-                </Text>
-              </View>
-            )}
-          </If>
-        </View>
+            </View>
+          )}
+        </If>
+      </View>
+
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
+        <If when={!!progressText()}>
+          {() => (
+            <Text
+              style={{
+                fontSize: TYPE.micro,
+                lineHeight: 15,
+                color: p.graphite,
+                fontFamily: FONT_SANS,
+                fontVariant: TABULAR_NUMS,
+                flexShrink: 0,
+              }}
+            >
+              {progressText()}
+            </Text>
+          )}
+        </If>
+        <If when={jumpable()}>
+          {() => (
+            <View
+              role="button"
+              accessible
+              accessibilityLabel="回到最新消息"
+              tooltip={tip(p, "跳到最新运行步骤")}
+              onPress={props.onJumpToLatest}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: GAP.tight,
+                height: 22,
+                paddingHorizontal: SPACE.sm,
+                borderRadius: RADIUS.pill,
+                borderWidth: 1,
+                borderColor: p.hairlineStrong,
+                backgroundColor: p.paper,
+                flexShrink: 0,
+                ...EASE_OUT,
+              }}
+              hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.ashHover }}
+              activeStyle={{ backgroundColor: p.ash }}
+            >
+              <Icon icon={ArrowDown} size={11.5} style={{ color: p.ink }} />
+              <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
+                回到最新
+              </Text>
+            </View>
+          )}
+        </If>
       </View>
     </View>
   );
@@ -3378,6 +3363,16 @@ export function Timeline(props: {
     const ch = containerHeight();
     return ch > 0 && naturalContentHeight() > ch + 24 && sendSpacerHeight() === 0;
   });
+
+  const progressEventList = computed(() => progressEvents(wb.timeline()), {
+    equals: (a, b) => a.length === b.length && a.every((event, i) => event === b[i]),
+  });
+  const sessionProgress = computed(() => deriveSessionProgress(progressEventList(), wb.todos()));
+  const showSessionProgress = computed(
+    () => !wb.chat.dialog() && (sessionProgress().todos.length > 0 || sessionProgress().agents.length > 0),
+  );
+  const showStatusDock = computed(() => showLiveBar() || showSessionProgress());
+  const statusDockWarning = computed(() => showLiveBar() && liveActivity()?.tone === "warning");
 
   const showPendingThinking = computed(() => {
     if (wb.chat.dialog()) return false;
@@ -3962,20 +3957,49 @@ export function Timeline(props: {
       </If>
       </View>
 
-      <If when={showLiveBar()}>
+      <If when={showStatusDock()}>
         {() => (
-          <LiveActivityBar
-            wb={wb}
-            p={p}
-            activity={() => liveActivity()!}
-            following={follow}
-            onJumpToLatest={jumpToLatest}
-          />
+          <View
+            style={{
+              flexShrink: 0,
+              paddingHorizontal: LAYOUT.gutter,
+              paddingTop: SPACE.xs,
+            }}
+          >
+            <View
+              testID="timeline-status-dock"
+              style={{
+                width: "100%",
+                maxWidth: LAYOUT.contentMax,
+                alignSelf: "center",
+                borderRadius: RADIUS.panel,
+                borderCurve: "continuous",
+                borderWidth: 1,
+                borderColor: statusDockWarning() ? p.warningBorder : p.hairline,
+                backgroundColor: p.canvasRaised,
+                overflow: "hidden",
+              }}
+            >
+              <If when={showLiveBar()}>
+                {() => (
+                  <LiveActivityBar
+                    wb={wb}
+                    p={p}
+                    activity={() => liveActivity()!}
+                    following={follow}
+                    onJumpToLatest={jumpToLatest}
+                  />
+                )}
+              </If>
+              <If when={showLiveBar() && showSessionProgress()}>
+                {() => <View style={{ height: 1, backgroundColor: p.hairline }} />}
+              </If>
+              <If when={showSessionProgress()}>
+                {() => <SessionProgressBar p={p} progress={sessionProgress} contextKey={contextKey} />}
+              </If>
+            </View>
+          </View>
         )}
-      </If>
-
-      <If when={!wb.chat.dialog()}>
-        {() => <SessionProgressBar p={p} messages={wb.timeline} todos={wb.todos} contextKey={contextKey} />}
       </If>
       <TaskPanel wb={wb} p={p} />
 

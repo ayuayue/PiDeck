@@ -35,15 +35,31 @@ COLOR_CLASS["#ffffff"] = "text-primary-foreground";
 COLOR_CLASS["#121212"] = "text-primary-foreground";
 COLOR_CLASS["#141413"] = "text-primary-foreground";
 
+function resolveIconClass(style: any, extra?: string): string | undefined {
+  const color = style?.color;
+  const colorClass = color ? COLOR_CLASS[String(color).toLowerCase()] ?? "text-foreground" : "";
+  const cls = `${colorClass} ${extra ?? ""}`.trim();
+  return cls || undefined;
+}
+
+function stripIconColor(style: any): any {
+  if (!style || !("color" in style)) return style;
+  const { color: _color, ...rest } = style;
+  return rest;
+}
+
 export function Icon(props: {
   icon: any;
   size?: number;
   style?: any;
   class?: string;
 }) {
-  const style = props.style ?? {};
-  const { color, ...rest } = style;
-  const colorClass = color ? COLOR_CLASS[String(color).toLowerCase()] ?? "text-foreground" : "";
-  const cls = `${colorClass} ${props.class ?? ""}`.trim();
-  return <NshIcon icon={props.icon} size={props.size} class={cls || undefined} style={rest} />;
+  return (
+    <NshIcon
+      icon={props.icon}
+      size={props.size}
+      class={resolveIconClass(props.style, props.class)}
+      style={stripIconColor(props.style)}
+    />
+  );
 }
