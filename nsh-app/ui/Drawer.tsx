@@ -29,9 +29,10 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { FileEntry } from "./api";
+import { ContextTab } from "./ContextPanel";
 import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, tailPath, themeOption } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, tailPath } from "./theme";
 import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
 import { IconButton, Pill, Spinner, tip } from "./widgets";
 
@@ -786,94 +787,6 @@ function ChevronRight_(props: { size: number; color: string }) {
   return <Icon icon={ChevronRight} size={props.size} style={{ color: props.color }} />;
 }
 
-function InfoRow(props: { p: Palette; label: string; value: string; mono?: boolean; lines?: number }) {
-  const p = props.p;
-  const text = props.value || "—";
-  return (
-    <View style={{ gap: GAP.tight, paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: p.hairline }}>
-      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.5, color: p.mist }}>
-        {props.label}
-      </Text>
-      <Text
-        tooltip={props.lines ? tip(p, text, { placement: "left", offset: SPACE.sm }) : undefined}
-        style={{
-          fontSize: 12,
-          lineHeight: 18,
-          color: p.charcoal,
-          fontFamily: props.mono ? FONT_MONO : FONT_SANS,
-          numberOfLines: props.lines,
-        }}
-      >
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-function ContextTab(props: { wb: Workbench; p: Palette }) {
-  const wb = props.wb;
-  const p = props.p;
-  const project = wb.selectedProject;
-  const session = wb.selectedSession;
-  const model = wb.chat.model;
-  const pi = wb.pi;
-  const engineState = wb.chat.status;
-  const engineSession = wb.chat.sessionFile;
-
-  return (
-    <Scroll style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.md, paddingBottom: SPACE.panel, gap: GAP.section }}>
-        <View style={{ gap: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginBottom: SPACE.sm }}>
-            <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.brand }} />
-            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-              当前上下文
-            </Text>
-          </View>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: SPACE.md, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
-            <InfoRow p={p} label="项目" value={project()?.name ?? ""} />
-            <InfoRow p={p} label="工作目录" value={project()?.path ?? ""} mono />
-            <InfoRow p={p} label="会话" lines={2} value={session()?.title ?? (wb.view() === "new" ? "新会话（尚未发送）" : "未选择会话")} />
-            <InfoRow p={p} label="会话文件" value={session()?.filePath ?? engineSession() ?? ""} mono />
-            <InfoRow p={p} label="模型" value={model() ? `${model()?.provider} / ${model()?.name}` : session()?.model ?? ""} />
-            <InfoRow p={p} label="思考强度" value={wb.chat.thinkingLevel() ?? ""} />
-            <InfoRow p={p} label="引擎状态" value={engineState() || "idle"} />
-          </View>
-        </View>
-
-        <View style={{ gap: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginBottom: SPACE.sm }}>
-            <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.thinking }} />
-            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-              pi 运行时
-            </Text>
-          </View>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: SPACE.md, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
-            <InfoRow p={p} label="状态" value={pi() ? (pi()?.available ? `可用 · ${pi()?.version}` : "未找到 pi CLI") : "检测中"} />
-            <InfoRow p={p} label="命令" value={pi()?.command ?? ""} mono />
-            <InfoRow p={p} label="Agent 目录" value={pi()?.agentDir ?? ""} mono />
-          </View>
-        </View>
-
-        <View style={{ gap: 0 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginBottom: SPACE.sm }}>
-            <View style={{ width: 3, height: 10, borderRadius: 2, backgroundColor: p.brand }} />
-            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-              应用
-            </Text>
-          </View>
-          <View style={{ backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline, borderRadius: 10, paddingHorizontal: SPACE.md, boxShadow: "0 1px 2px rgba(9,9,11,0.03)" }}>
-            <InfoRow p={p} label="应用" value={wb.info()?.name ? `${wb.info()?.name} ${wb.info()?.version ?? ""}` : "PiDeck"} />
-            <InfoRow p={p} label="外壳" value="NSH（Native Shell）· Ink Workbench" />
-            <InfoRow p={p} label="主题" value={themeOption(wb.theme()).label} />
-            <InfoRow p={p} label="数据目录" value={wb.info()?.dataDir ?? ""} mono />
-          </View>
-        </View>
-      </View>
-    </Scroll>
-  );
-}
-
 function terminalVisibleOutput(text: string): string {
   return text.length > 60_000 ? `…（仅显示末尾 60000 字符）\n${text.slice(-60_000)}` : text;
 }
@@ -1318,9 +1231,9 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
-          gap: GAP.related,
+          gap: GAP.tight,
           paddingLeft: SPACE.xs,
-          paddingRight: SPACE.sm,
+          paddingRight: SPACE.xs,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
@@ -1351,7 +1264,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                     <Icon
                       icon={item().icon}
-                      size={12}
+                      size={12.5}
                       style={{ color: selected() ? p.inkStrong : p.graphite, flexShrink: 0 }}
                     />
                     <Text
