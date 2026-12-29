@@ -7,6 +7,7 @@ import { preloadSource } from "./helpers/preloadSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
 const streamdownChrome = readFileSync("src/renderer/src/styles/streamdownChrome.css", "utf8");
@@ -18,7 +19,7 @@ const systemIpc = systemIpcSource;
 const preload = preloadSource;
 const brand = readFileSync("src/renderer/src/components/app/AppParts.tsx", "utf8");
 const sidebar = readFileSync("src/renderer/src/components/sidebar/AppSidebar.tsx", "utf8");
-const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+const tabs = sessionTabsBarSource;
 const shell = readFileSync("src/renderer/src/components/app/AppShell.tsx", "utf8");
 const quickTaskSurface = readFileSync("src/renderer/src/components/app/QuickTaskSurface.tsx", "utf8");
 
@@ -105,7 +106,7 @@ test("workbench content sits below shared tabs chrome (no double drag padding)",
 });
 
 test("session tabs bar keeps trailing inset for drawer toggle (no px-* override)", () => {
-	const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const tabs = sessionTabsBarSource;
 	// utility px-* 会冲掉 foundation 的右边距，导致开关钻进窗口控件下
 	assert.doesNotMatch(tabs, /session-tabs-bar[^"]*px-\d/);
 	assert.match(tabs, /session-tabs-bar[^\"]*pl-\[max\(var\(--space-2\),var\(--session-tabs-left-inset/);

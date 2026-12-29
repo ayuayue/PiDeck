@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 const load = createTsSandbox();
 const { sessionFromPath, sessionPath } = load(resolve(import.meta.dirname, "../src/renderer/src/web/webSessionRoute.ts"));
@@ -51,7 +52,7 @@ test("sessionPath ↔ sessionFromPath 往返一致（合法 id 集合）", () =>
 });
 
 test("源码契约：WebChatApp 接线了 boot 恢复 / pushState 同步 / popstate 三段路由逻辑", () => {
-	const src = readFileSync(resolve(import.meta.dirname, "../src/renderer/src/web/WebChatApp.tsx"), "utf8");
+	const src = webChatAppSource;
 	assert.match(src, /routeRestoredRef/);
 	assert.match(src, /window\.history\.pushState/);
 	assert.match(src, /window\.history\.replaceState/);

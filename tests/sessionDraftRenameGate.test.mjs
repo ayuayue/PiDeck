@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 function read(path) {
 	return readFileSync(path, "utf8");
@@ -19,7 +20,7 @@ test("tab ⋯ menu hides rename for draft sessions", () => {
 	assert.match(app, /onRename: canRename\s*\?\s*\(\) =>\s*\{[\s\S]*?: undefined,/);
 
 	// 菜单项只在回调存在时渲染，因此草稿态不会出现「重命名」。
-	const tabsBar = read("src/renderer/src/components/session/SessionTabsBar.tsx");
+	const tabsBar = sessionTabsBarSource;
 	assert.match(tabsBar, /props\.sessionActions\.onRename\s*&&\s*\(/);
 });
 

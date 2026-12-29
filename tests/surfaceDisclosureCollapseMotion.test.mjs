@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 /**
  * 高频面板折叠开合动画契约（2026-10 motion 体验优化，第六批）。
@@ -116,5 +117,5 @@ test("stack-trace / command-picker 刻意不迁折叠原语（cmdk 结构）", (
 });
 
 test("SessionTabsBar 分组展开刻意不迁折叠原语（Tab 位移范围限定）", () => {
-	assert.doesNotMatch(read("components/session/SessionTabsBar.tsx"), /ui-shadcn\/collapsible/, "Tab 栏动画范围刻意限定在「关闭收拢」（见 545161b35 取舍）");
+	assert.doesNotMatch(sessionTabsBarSource, /ui-shadcn\/collapsible/, "Tab 栏动画范围刻意限定在「关闭收拢」（见 545161b35 取舍）");
 });

@@ -13,7 +13,7 @@ import { Button } from "@/components/ui-shadcn/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { WebBackendMark } from "./WebBackendMark";
-import { DSH_PERMISSION_PRESETS } from "@/components/session/DshPermissionMenu";
+import { DSH_PERMISSION_PRESETS } from "@/utils/dshPermissionPresets";
 import { permissionStrengthIcon } from "@/utils/permissionLevelIcon";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui-shadcn/dropdown-menu";
 import { WebBottomSheet } from "./WebBottomSheet";
@@ -21,8 +21,8 @@ import { WebSecurityMenu } from "./WebSecurityMenu";
 import type { WebContextUsage, WebAcpTool } from "./webTypes";
 import { useWebProviderUsage } from "./useWebProviderUsage";
 import { formatPercent } from "../components/session/TimelineFormat";
-// 紧凑数字（K/M）复用桌面 composer 统计行同一份实现，保证两头口径一致
-import { formatTokens } from "../components/session/SessionContextMeter";
+// 紧凑数字（K/M）复用纯工具函数，与桌面 composer 统计行口径一致且不拉入桌面组件树
+import { formatTokens } from "@/utils/formatTokens";
 import { USAGE_TONE_BAR_CLASS, USAGE_TONE_TEXT_CLASS, formatAmount, formatBalance, relativeTimeParts, usageToneForPercent, usageWindowLabelText, usageWindowPercent, type UsageTone } from "../utils/providerUsageDisplay";
 
 /**

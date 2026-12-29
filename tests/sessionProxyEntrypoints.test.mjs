@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 // ===== 会话代理入口：Tab 栏 ⋯ 菜单与侧栏共用同一宿主 =====
 //
@@ -9,14 +10,13 @@ import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 // 代理入口原先只挂在侧栏会话右键菜单，Chat 视图的 Tab 栏 ⋯ 菜单里完全没有，
 // 用户切到 Chat 后找不到设置网络代理的地方。修复后两处入口同源，宿主统一在 App 层。
 
-const TABS_BAR = "src/renderer/src/components/session/SessionTabsBar.tsx";
 // ⋯ 菜单本体已拆到 SessionActionsMenu（2026-10 轨迹/运行控制条改造）；Tab 栏只负责传参。
 const ACTIONS_MENU = "src/renderer/src/components/session/SessionActionsMenu.tsx";
 const SIDEBAR_CONTENT = "src/renderer/src/components/sidebar/SidebarContent.tsx";
 const SIDEBAR_COMPONENTS = "src/renderer/src/components/sidebar/SidebarComponents.tsx";
 
 test("Tab 栏 ⋯ 菜单提供会话代理入口", () => {
-	const source = readFileSync(TABS_BAR, "utf8");
+	const source = sessionTabsBarSource;
 	const menu = readFileSync(ACTIONS_MENU, "utf8");
 	// props 暴露回调，由 App 装配（组件本身不持有弹窗状态）
 	assert.match(source, /onOpenProxySetting\?: \(\) => void;/);

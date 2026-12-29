@@ -5,6 +5,7 @@ import test from "node:test";
 import { previewApiSource } from "./helpers/previewApiSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 // 默认值「三处同源」契约：设置的实际默认值分布在渲染层 atom / 主进程 SettingsStore /
 // 预览 mock 三条独立通路里。任何一处漏改或写成相反值，都会出现「首屏/预览窗口与真实设置不一致」
 // 的闪变（最新过程组自动展开默认关：三处必须一致，否则首屏会先自己弹开再折回去）。
@@ -72,7 +73,7 @@ test("acpEnabled is opt-in: default false, migration and patch strictly coerce t
 	assert.match(mainIndex, /settingsStore\.get\(\)\.acpEnabled\s*===\s*true\b/, "index.ts 装配必须以 acpEnabled === true 为门");
 	// 渲染层菜单门控：关闭时隐藏 ACP 入口（acpEnabledAtom）。
 	// 真正挂载的新建会话菜单是 SessionTabsBar 内部 NewSessionMenu（sidebar/同名组件已删，历史孤儿）。
-	const menu = read("src/renderer/src/components/session/SessionTabsBar.tsx");
+	const menu = sessionTabsBarSource;
 	assert.match(menu, /acpEnabledAtom/, "SessionTabsBar 新建菜单必须读 acpEnabledAtom");
 	assert.match(menu, /acpVisible/, "SessionTabsBar 新建菜单必须以开关+工具表门控 ACP 组");
 });

@@ -21,6 +21,7 @@ function loadMeterHelpers() {
 			"../ui-shadcn/tooltip": {},
 			"../app/ProviderUsageDetails": {},
 			"./SurfaceComponents": {},
+			"../../utils/formatTokens": loadTsCommonJs("src/renderer/src/utils/formatTokens.ts"),
 		},
 	});
 }
@@ -137,10 +138,10 @@ test("meter panel shows the localized reading and ~used/window figures", () => {
 test("panel adds dsh-style segments legend when message estimate exists", () => {
 	const source = meterSource();
 	// 三段（host breakdown）与两段（估算）图例共用色：对话蓝、工具紫、系统蓝灰
-	assert.match(source, /COLOR_CONVERSATION = "var\(--color-context-conversation, #2563eb\)"/);
-	assert.match(source, /COLOR_SYSTEM_TOOLS = "var\(--color-context-system-tools, rgb\(167, 139, 250\)\)"/);
-	assert.match(source, /COLOR_TOOLS = "var\(--color-context-tools, rgb\(167, 139, 250\)\)"/);
-	assert.match(source, /COLOR_SYSTEM = "var\(--color-context-system, #94a3b8\)"/);
+	assert.match(source, /COLOR_CONVERSATION = "var\(--color-context-conversation\)"/);
+	assert.match(source, /COLOR_SYSTEM_TOOLS = "var\(--color-context-system-tools\)"/);
+	assert.match(source, /COLOR_TOOLS = "var\(--color-context-tools\)"/);
+	assert.match(source, /COLOR_SYSTEM = "var\(--color-context-system\)"/);
 	// host breakdown 三段条：宽度 = percent × 份额 / breakdownTotal（dsh-web 同宽算法）
 	assert.match(source, /breakdownSegments/);
 	assert.match(source, /percent \* part\.tokens\) \/ breakdownTotal/);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { readRendererStyles } from "./helpers/rendererStyles.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 /**
  * pure official P2-2：子行尺寸/hover 由组件 Tailwind 承担。
@@ -18,7 +19,7 @@ const dshSearchResults = readFileSync("src/renderer/src/components/sidebar/DshSe
 const projectTree = readFileSync("src/renderer/src/components/sidebar/ProjectTree.tsx", "utf8");
 const rowStyles = readFileSync("src/renderer/src/components/sidebar/sidebarRowStyles.ts", "utf8");
 const agentListDisplay = readFileSync("src/renderer/src/agentListDisplay.ts", "utf8");
-const tabBar = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+const tabBar = sessionTabsBarSource;
 const sessionView = readFileSync("src/renderer/src/components/session/SessionView.tsx", "utf8");
 const sourceBadge = readFileSync("src/renderer/src/components/session/SessionSourceBadge.tsx", "utf8");
 
@@ -92,7 +93,7 @@ test("session status indicators stay on the concrete session row", () => {
 	assert.match(sessionTree, /<SessionRuntimeStatusDot status=\{child\.agent\.status\} \/>/);
 	assert.match(sessionTree, /<SessionRuntimeStatusDot status=\{runtimeSnapshot\?\.status\} \/>/);
 	// Tab 同样未启动不显示徽章，已启动按状态映射渲染（beui AnimatedBadge 替换裸圆点）。
-	assert.match(tabBar, /import \{ sessionStatusBadge \} from "\.\.\/\.\.\/utils\/sessionStatusBadge"/);
+	assert.match(tabBar, /import \{ sessionStatusBadge \} from "(?:\.\.\/)+utils\/sessionStatusBadge"/);
 	assert.match(tabBar, /const badge = sessionStatusBadge\(status, \{/);
 	assert.match(tabBar, /AnimatedBadge/);
 	assert.match(tabBar, /badge &&/);

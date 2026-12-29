@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 // 内容宽度百分比重构契约：contentMaxWidth(px) → chatContentWidthPct(%)
 const settingsType = readFileSync("src/shared/types/settings.ts", "utf8");
 const store = readFileSync("src/main/settings/SettingsStore.ts", "utf8");
 const appShell = readFileSync("src/renderer/src/components/app/AppShell.tsx", "utf8");
 const splitStage = readFileSync("src/renderer/src/components/session/SessionSplitStage.tsx", "utf8");
-const modal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const modal = settingsModalSource;
 const appearanceTab = readFileSync("src/renderer/src/components/app/settings/AppearanceTab.tsx", "utf8");
 const chatLayoutSettings = readFileSync("src/renderer/src/components/app/settings/ChatLayoutSettings.tsx", "utf8");
 const tailwind = readFileSync("src/renderer/src/styles/tailwind.css", "utf8");

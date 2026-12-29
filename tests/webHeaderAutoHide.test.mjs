@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 const { resolveHeaderHidden, stepHeaderAutoHide, INITIAL_HEADER_AUTO_HIDE_STATE } = loadTsCommonJs("src/renderer/src/web/headerAutoHide.ts");
 const { WEB_MOBILE_MAX_WIDTH, isMobileViewport, readViewportWidth } = loadTsCommonJs("src/renderer/src/web/webViewport.ts");
@@ -62,7 +63,7 @@ test("接线契约：收起靠 grid-rows + inert，滚动回调来自时间线",
 	assert.match(header, /inert=\{\s*Boolean\(\s*props\.headerHidden\s*\)\s*\}/, "收起态必须 inert：overflow-hidden 只裁剪，看不见的按钮仍可被 Tab 命中");
 	assert.match(header, /aria-hidden=\{\s*props\.headerHidden\s*\|\|\s*undefined\s*\}/);
 
-	const app = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const app = webChatAppSource;
 	assert.match(app, /onScrollTopChange=\{handleTimelineScroll\}/);
 	assert.match(app, /data-header-hidden=\{\s*headerHidden\s*\?\s*"on"\s*:\s*undefined\s*\}/);
 
@@ -110,7 +111,7 @@ test("step：零位移不改状态", () => {
 });
 
 test("接线契约：状态机抽到 hook，WebChatApp 不再自己维护累计", () => {
-	const app = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const app = webChatAppSource;
 	assert.match(app, /useWebHeaderAutoHide\(\(\)\s*=>\s*overlayOpenRef\.current\)/);
 	assert.doesNotMatch(app, /headerScrollRef/, "累计/方向翻转必须在 hook 内，不能再散在 1100 行的组件里");
 	const hook = readFileSync("src/renderer/src/web/useWebHeaderAutoHide.ts", "utf8");
@@ -118,7 +119,7 @@ test("接线契约：状态机抽到 hook，WebChatApp 不再自己维护累计"
 });
 
 test("接线契约：窄屏下键盘/焦点能唤回收起的顶栏（inert 之后没有别的恢复路径）", () => {
-	const app = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const app = webChatAppSource;
 	assert.match(app, /addEventListener\("keydown",\s*onKeyDown,\s*true\)/);
 	assert.match(app, /addEventListener\("focusin",\s*onFocusIn,\s*true\)/);
 	assert.match(app, /removeEventListener\("keydown",\s*onKeyDown,\s*true\)/, "监听必须有配对清理");

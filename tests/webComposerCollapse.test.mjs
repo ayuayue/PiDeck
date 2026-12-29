@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 const { resolveComposerCollapsed } = loadTsCommonJs("src/renderer/src/web/composerCollapse.ts");
 
@@ -94,7 +95,7 @@ test("任一保护条件成立就不收起", () => {
 });
 
 test("接线契约：输入区收起复用顶栏 slot 范式，且由时间线的贴底状态驱动", () => {
-	const app = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const app = webChatAppSource;
 	assert.match(app, /resolveComposerHidden\(\{\s*headerHidden,\s*nearBottom,\s*streaming:\s*combinedStreaming,\s*engaged:\s*composerEngaged\s*\}\)/);
 	assert.match(app, /if\s*\(\s*nearBottom\s*\)\s*revealHeader\(\s*\)/, "回到最新消息必须同时露出顶栏（输入区随顶栏恢复）");
 

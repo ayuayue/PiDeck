@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const chip = readFileSync("src/renderer/src/components/session/composer/ComposerModeChip.tsx", "utf8");
 const composer = readFileSync("src/renderer/src/components/session/ComposerComponents.tsx", "utf8");
@@ -54,7 +55,7 @@ test("chip/菜单文案用短名：底栏不再出现「模式」二字", () => 
 	assert.match(composer, /title=\{t\(MODE_EXIT_LABEL\[chipMode\] \?\? MODE_LABEL\[chipMode\]\)\}/);
 });
 test("会话 Tab 的模式徽标与底栏 chip 统一：短名 + 图标，全名只留在 title/aria-label", () => {
-	const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const tabs = sessionTabsBarSource;
 	// 计划=清单、目标=靶心，与 modeGlyph 同一套图标语义
 	assert.match(tabs, /<ListChecks className="size-2\.5" aria-hidden="true" \/>\s*\{t\("app\.composerModePlanShort"\)\}/);
 	assert.match(tabs, /<Target className="size-2\.5" aria-hidden="true" \/>\s*\{t\("app\.composerModeGoalShort"\)\}/);

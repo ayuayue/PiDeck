@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const app = rendererAppSource;
 const stage = readFileSync("src/renderer/src/components/workspace/WorkbenchStage.tsx", "utf8");
@@ -10,7 +12,7 @@ const fileEditor = readFileSync("src/renderer/src/hooks/useFileEditor.ts", "utf8
 const drawer = readFileSync("src/renderer/src/components/workspace/DrawerSurface.tsx", "utf8");
 const settings = readFileSync("src/shared/types/settings.ts", "utf8");
 const store = readFileSync("src/main/settings/SettingsStore.ts", "utf8");
-const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const settingsModal = settingsModalSource;
 const commonTab = readFileSync("src/renderer/src/components/app/settings/CommonTab.tsx", "utf8");
 const zh = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
 const en = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8");
@@ -130,7 +132,7 @@ test("file tabs use preview/permanent strategy owned by useFileEditor", () => {
 	assert.doesNotMatch(viewBlock, /dismissWorkbenchContent/);
 
 	// 文件 Tab 并入 SessionTabsBar，内容区不再渲染第二套 Tab 栏或遗留 modal/drawer 分支
-	const tabsBar = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const tabsBar = sessionTabsBarSource;
 	assert.match(tabsBar, /editorTabs\?:/);
 	assert.match(tabsBar, /EditorWorkbenchTab/);
 	assert.match(app, /editorTabs=\{simpleMode \? \[\] : workbench\.editorTabs\}/);

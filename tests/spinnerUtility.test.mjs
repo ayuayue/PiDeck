@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer } from "vite";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const rendererRoot = "src/renderer/src";
 const tailwindStyles = readFileSync(`${rendererRoot}/styles/tailwind.css`, "utf8");
@@ -64,7 +65,7 @@ test("renderer spinner call sites do not bypass the shared utility", () => {
 
 test("title-tab loading badge delegates rotation to the shared utility", () => {
 	const badge = readFileSync("src/renderer/src/components/motion/animated-badge.tsx", "utf8");
-	const tabBar = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const tabBar = sessionTabsBarSource;
 
 	assert.match(tabBar, /<AnimatedBadge[\s\S]*?status=\{badge\.status\}/);
 	assert.match(badge, /status === "loading" && !icon[\s\S]*?className="inline-flex animate-pideck-spin"/, "the title-tab loading badge must keep the shared spinner active under reduced motion");

@@ -6,6 +6,7 @@ import { preloadSource } from "./helpers/preloadSources.mjs";
 import { systemIpcSource } from "./helpers/systemIpcSources.mjs";
 import { configModalSource } from "./helpers/configModalSources.mjs";
 import { remoteHostConnectionSource } from "./helpers/remoteHostConnectionSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 /**
  * 环境切换的渲染层契约（本次重构后）：
@@ -58,7 +59,7 @@ test("环境菜单自己会跟：分区重新可见时重读主机清单，连�
 	// 下拉不再「从挂载到关闭只读一次」：嵌入分区隐藏时不动，每次重新可见都重读（新增主机后不用关设置重开）。
 	assert.match(modal, /if \(!open \|\| !paneVisible\) return;/);
 	assert.match(modal, /\}, \[open, paneVisible\]\);/);
-	const settings = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+	const settings = settingsModalSource;
 	assert.match(settings, /active=\{pane === "config"\}/, "宿主必须告知分区可见性");
 	// 连接失败的推送在池化路径也要发（不建 manager 的那条分支）：否则另一视图停在旧的成功态。
 	const service = remoteHostConnectionSource;

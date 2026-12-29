@@ -68,12 +68,17 @@ export function getCustomPackByValue(value: string): ImportedFileIconThemeInfo |
 	return customPacks.get(value);
 }
 
+/** 递增版本号并通知所有 <FileTypeIcon> 重渲染（如内置主题包异步加载完成）。 */
+export function bumpFileIconRuntime(): void {
+	registryVersion++;
+	emit();
+}
+
 /** 同步替换已导入主题注册表并通知组件刷新（设置页导入/删除后立即生效）。 */
 export function registerCustomIconThemePacks(packs: ReadonlyArray<ImportedFileIconThemeInfo>): void {
 	customPacks.clear();
 	for (const p of packs) customPacks.set(p.value, p);
-	registryVersion++;
-	emit();
+	bumpFileIconRuntime();
 }
 
 export function ensureCustomIconThemesLoaded(force = false): Promise<void> {

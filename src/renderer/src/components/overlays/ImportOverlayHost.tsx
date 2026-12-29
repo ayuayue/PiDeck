@@ -1,6 +1,19 @@
-import type { ReactNode } from "react";
-import { ClaudeImportModal, CodeBuddyImportModal, CodexImportModal, CursorImportModal, DirectoryImportModal, KimiImportModal, KimiWorkImportModal, MinimaxImportModal, OpenCodeImportModal, QoderImportModal, WorkBuddyImportModal, ZCodeImportModal } from "../app/ImportModals";
-import { DoubaoWorkImportModal } from "../app/DoubaoWorkImportModal";
+import { lazy, Suspense, type ReactNode } from "react";
+
+const loadImportModals = () => import("../app/ImportModals");
+const ClaudeImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.ClaudeImportModal })));
+const CodeBuddyImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.CodeBuddyImportModal })));
+const CodexImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.CodexImportModal })));
+const CursorImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.CursorImportModal })));
+const DirectoryImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.DirectoryImportModal })));
+const KimiImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.KimiImportModal })));
+const KimiWorkImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.KimiWorkImportModal })));
+const MinimaxImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.MinimaxImportModal })));
+const OpenCodeImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.OpenCodeImportModal })));
+const QoderImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.QoderImportModal })));
+const WorkBuddyImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.WorkBuddyImportModal })));
+const ZCodeImportModal = lazy(() => loadImportModals().then((m) => ({ default: m.ZCodeImportModal })));
+const DoubaoWorkImportModal = lazy(() => import("../app/DoubaoWorkImportModal").then((m) => ({ default: m.DoubaoWorkImportModal })));
 import type {
 	CodexImportReport,
 	CodexSessionSummary,
@@ -80,6 +93,10 @@ export function renderImportError(error: string | null): ReactNode {
 
 /** A provider switch lives here so Sidebar only chooses a provider/project. */
 export function ImportOverlayHost(props: ImportOverlayHostProps) {
+	return <Suspense fallback={null}>{renderImportOverlay(props)}</Suspense>;
+}
+
+function renderImportOverlay(props: ImportOverlayHostProps) {
 	if (props.kind === "directory")
 		return (
 			<DirectoryImportModal

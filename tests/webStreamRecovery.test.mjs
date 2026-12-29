@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 const { decideStreamRecovery, WEB_RECOVERY_DEBOUNCE_MS } = loadTsCommonJs("src/renderer/src/web/webStreamRecovery.ts");
 
@@ -65,7 +66,7 @@ test(`防抖：${WEB_RECOVERY_DEBOUNCE_MS}ms 内不重复恢复`, () => {
 // 传输层断流只说明本端那条 SSE 断了，不代表这轮失败：磁盘追赶拿到权威内容后必须清掉，
 // 外部流接管同一轮期间也不能同时挂红条。
 test("回前台/断流恢复会清掉传输层错误条，且外部流接管期间不挂红条", () => {
-	const source = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const source = webChatAppSource;
 	// 磁盘追赶落地（setMessages(history)）之后必须紧跟 clearError：断流 ≠ 这轮失败
 	assert.match(source, /setMessages\(history\)[\s\S]{0,400}?clearError\(\)/, "落地权威内容后必须清掉 Network error");
 	assert.match(source, /const transportError = error && !externalStreaming && !liveMessage/, "外部流接管时抑制传输层错误条");

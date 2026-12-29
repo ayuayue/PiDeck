@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
-const tabsBar = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+const tabsBar = sessionTabsBarSource;
 const sessionHeader = readFileSync("src/renderer/src/components/session/SessionHeader.tsx", "utf8");
 
 function extractFunction(source, name, nextName) {

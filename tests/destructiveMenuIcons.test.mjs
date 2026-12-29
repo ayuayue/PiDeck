@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 test("DropdownMenuItem and ContextMenuItem support descendant SVG coloring for destructive variant", () => {
 	const dropdownMenuSrc = readFileSync("src/renderer/src/components/ui-shadcn/dropdown-menu.tsx", "utf8");
@@ -17,7 +18,7 @@ test("Session 操作菜单的破坏性动作配置 variant=destructive", () => {
 	// 「⋯」菜单已由 dev 从 Tab 栏整体迁到 SessionActionsMenu（Tab 栏经 SessionHeader 只传 menu）；
 	// destructive 语义归属与会话右键菜单仍在 SessionTabsBar，两处都要查。
 	const actionsSrc = readFileSync("src/renderer/src/components/session/SessionActionsMenu.tsx", "utf8");
-	const tabsSrc = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const tabsSrc = sessionTabsBarSource;
 
 	// 破坏性语义归属「关闭 Agent」（杀进程 + 解绑）：必须标记 destructive。
 	// 2026-09 语义拆分后「停止回答」= abort（只中断当前回合、进程保留）不再是破坏性操作，

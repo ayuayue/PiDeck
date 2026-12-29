@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 // ── 服务端源码契约 ──
 
@@ -116,7 +117,7 @@ test("401 response broadcasts auth-failed event exactly once until a success res
 });
 
 test("WebChatApp renders auth-expired banner wired to the broadcast event", () => {
-	const app = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const app = webChatAppSource;
 	assert.match(app, /addEventListener\("pideck-web-auth-failed"/);
 	assert.match(app, /web\.authExpired/);
 	assert.match(app, /web\.authExpiredRetry/);

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { lazy, Suspense, useCallback } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Activity } from "lucide-react";
 import { currentSessionIdAtom, sessionRecordsAtom, sessionTabIdsAtom } from "../../../atoms";
@@ -6,7 +6,8 @@ import { useSessionTrajectorySource } from "../../../hooks/useSessionTrajectoryS
 import { t } from "../../../i18n";
 import { openPermanentSessionTab } from "../../../utils/sessionTabs";
 import { deriveBranchFamily } from "../branchFamily";
-import { SessionTrajectoryView } from "./SessionTrajectoryView";
+
+const LazySessionTrajectoryView = lazy(() => import("./SessionTrajectoryView").then((m) => ({ default: m.SessionTrajectoryView })));
 
 /**
  * 右侧抽屉「轨迹」面板：跟随当前聚焦会话，不进中栏会话区。
@@ -50,20 +51,22 @@ export function SessionTrajectoryPanel() {
 		<div className="flex h-full min-h-0 flex-col" data-session-view="trajectory">
 			{coverageNotice ? <p className="shrink-0 border-b border-border/60 px-3 py-1 text-caption text-muted-foreground">{coverageNotice}</p> : null}
 			<div className="min-h-0 flex-1">
-				<SessionTrajectoryView
-					sessionId={sessionId}
-					messages={source.messages}
-					processEvents={source.processEvents}
-					coverage={source.processCoverage}
-					modelTraces={source.modelTraces}
-					sourceSession={sourceSession}
-					onOpenSourceSession={sourceSession ? openSourceSession : undefined}
-					isDsh={source.isDshSession}
-					hasMoreMessages={source.hasMoreMessages}
-					isLoadingMoreMessages={source.isLoadingMoreMessages}
-					onLoadMore={source.loadMore}
-					variant="drawer"
-				/>
+				<Suspense fallback={null}>
+					<LazySessionTrajectoryView
+						sessionId={sessionId}
+						messages={source.messages}
+						processEvents={source.processEvents}
+						coverage={source.processCoverage}
+						modelTraces={source.modelTraces}
+						sourceSession={sourceSession}
+						onOpenSourceSession={sourceSession ? openSourceSession : undefined}
+						isDsh={source.isDshSession}
+						hasMoreMessages={source.hasMoreMessages}
+						isLoadingMoreMessages={source.isLoadingMoreMessages}
+						onLoadMore={source.loadMore}
+						variant="drawer"
+					/>
+				</Suspense>
 			</div>
 		</div>
 	);

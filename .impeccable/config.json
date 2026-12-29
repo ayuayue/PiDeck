@@ -19,7 +19,17 @@
       "src/renderer/src/components/app/piTuiLogoData.ts",
       "src/renderer/src/components/app/LogoMark.tsx",
       "src/renderer/src/web/web.css",
-      "src/renderer/src/components/session/SessionStartSurface.tsx"
+      "src/renderer/src/components/session/SessionStartSurface.tsx",
+      "src/renderer/src/components/app/PiDeckGlyph.tsx",
+      "src/renderer/src/components/app/settings/CustomThemeSection.tsx",
+      "src/renderer/src/components/feishu/FeishuLinkIndicator.tsx",
+      "src/renderer/src/components/session/acpBrandLogos.tsx",
+      "src/renderer/src/components/session/SessionSourceBadge.tsx",
+      "src/renderer/src/components/session/sessionSourceLogos.tsx",
+      "src/renderer/src/components/sidebar/SessionGroupsSection.tsx",
+      "src/renderer/src/components/workspace/ExternalEditorOverlay.tsx",
+      "src/renderer/src/components/onboarding/OnboardingOverlay.tsx",
+      "src/renderer/src/components/onboarding/OnboardingReelScenesTop.tsx"
     ],
     "ignoreValues": []
   }

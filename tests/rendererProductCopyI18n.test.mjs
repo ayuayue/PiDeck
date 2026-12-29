@@ -5,6 +5,7 @@ import test from "node:test";
 import ts from "typescript";
 
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const i18n = loadTsCommonJs("src/renderer/src/i18n.ts");
 const { zhCN } = loadTsCommonJs("src/renderer/src/i18n/rendererCopy.zh-CN.ts");
@@ -74,7 +75,7 @@ test("settings error and unsaved-change copy matches the dev baseline", () => {
 
 const fileDiffViewer = read("src/renderer/src/components/app/FileDiffViewer.tsx");
 const timeline = read("src/renderer/src/components/session/SessionMessageTimeline.tsx");
-const settings = read("src/renderer/src/components/app/SettingsModal.tsx");
+const settings = settingsModalSource;
 const devTab = read("src/renderer/src/components/app/settings/DevTab.tsx");
 const settingRows = read("src/renderer/src/components/app/settings/SettingRows.tsx");
 const settingsStorage = read("src/renderer/src/components/app/settings/SettingsStorageTab.tsx");
@@ -146,8 +147,8 @@ test("reachable renderer surfaces use i18n without changing their UI structure",
 	assert.match(fileDiffViewer, /\{dirty && t\("editor\.unsavedMarker"\)\}/);
 	assert.match(timeline, /controller\.loadMoreError\.direction === "older" \? "timeline\.loadMoreFailed" : "timeline\.loadFailed"/);
 	assert.match(drawer, /className="drawer-content-frame[^"]*"[\s\S]*?\{t\("drawer\.lazyLoading"\)\}/);
-	// StorageTab 自 SettingsModal 拆分为 lazy 加载（tab 级按需下载 chunk）
-	assert.match(settings, /const StorageTab = lazy\(\(\) => import\("\.\/settings\/SettingsStorageTab"\)/);
+	// StorageTab 已随 SettingsTabPanels 自 SettingsModal 拆分为 lazy 加载（tab 级按需下载 chunk）
+	assert.match(settings, /const StorageTab = lazy\(\(\) => import\("\.\/SettingsStorageTab"\)/);
 	// DirtyMarker 已迁入 SettingRows 共享原语；运行分区位于 DevTab（自 SettingsModal 拆分）
 	assert.match(settingRows, /t\("settings\.dirtyTooltip"\)/);
 	assert.match(devTab, /t\("settings\.sectionRuntime"\)/);

@@ -4,6 +4,7 @@ import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../ui-shadcn/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { AddHostDialog } from "./AddHostDialog";
 import type { RemoteHostListItem, RemoteHostRebindPending, RemoteHostRebindStage } from "../../../../../shared/types/remoteHost";
 import { INITIAL_REBIND_WIZARD, reduceRebindWizard } from "../../../utils/rebindWizardState";
@@ -184,27 +185,35 @@ export function RebindPanel(props: { hosts: RemoteHostListItem[]; onChanged?: ()
 						<div className="flex flex-col gap-3">
 							<label className="flex flex-col gap-1 text-caption">
 								{t("settings.connections.rebind.source")}
-								<select className="h-9 rounded-md border border-input bg-transparent px-2 text-body" value={state.sourceHostId ?? ""} disabled={busy} onChange={(event) => dispatch({ type: "select-source", hostId: event.target.value })}>
-									<option value="">{t("settings.connections.rebind.selectPlaceholder")}</option>
-									{props.hosts
-										.filter((host) => host.verified && !host.disabled)
-										.map((host) => (
-											<option key={host.id} value={host.id}>
-												{host.label}
-											</option>
-										))}
-								</select>
+								<Select value={state.sourceHostId ?? ""} onValueChange={(hostId) => dispatch({ type: "select-source", hostId })} disabled={busy}>
+									<SelectTrigger className="w-full">
+										<SelectValue placeholder={t("settings.connections.rebind.selectPlaceholder")} />
+									</SelectTrigger>
+									<SelectContent>
+										{props.hosts
+											.filter((host) => host.verified && !host.disabled)
+											.map((host) => (
+												<SelectItem key={host.id} value={host.id}>
+													{host.label}
+												</SelectItem>
+											))}
+									</SelectContent>
+								</Select>
 							</label>
 							<label className="flex flex-col gap-1 text-caption">
 								{t("settings.connections.rebind.target")}
-								<select className="h-9 rounded-md border border-input bg-transparent px-2 text-body" value={state.targetHostId ?? ""} disabled={busy || targets.length === 0} onChange={(event) => dispatch({ type: "select-target", hostId: event.target.value })}>
-									<option value="">{t("settings.connections.rebind.selectPlaceholder")}</option>
-									{targets.map((host) => (
-										<option key={host.id} value={host.id}>
-											{host.label}
-										</option>
-									))}
-								</select>
+								<Select value={state.targetHostId ?? ""} onValueChange={(hostId) => dispatch({ type: "select-target", hostId })} disabled={busy || targets.length === 0}>
+									<SelectTrigger className="w-full">
+										<SelectValue placeholder={t("settings.connections.rebind.selectPlaceholder")} />
+									</SelectTrigger>
+									<SelectContent>
+										{targets.map((host) => (
+											<SelectItem key={host.id} value={host.id}>
+												{host.label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
 							</label>
 							{state.sourceHostId !== null && targets.length === 0 ? (
 								<div className="flex flex-wrap items-center gap-2">

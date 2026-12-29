@@ -1,6 +1,6 @@
 import { Button } from "./components/ui-shadcn/button";
 import { WorkbenchFileTabs } from "./components/workspace/WorkbenchFileTabs";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { useAcpToolDiscovery } from "./hooks/useAcpToolDiscovery";
 import { toggleThemeMode } from "./themeAppearance";
@@ -43,9 +43,9 @@ import { type SidebarActions } from "./components/sidebar/SidebarContent";
 import { AppSidebar } from "./components/sidebar/AppSidebar";
 import { SettingsFeatureRoot } from "./components/app/SettingsFeatureRoot";
 import { hostPluginPanelAtom } from "./atoms/host-plugin-atoms";
-import { AutomationPage } from "./components/automation/AutomationPage";
-import { AgentMarketPage } from "./components/agents/AgentMarketPage";
-import { FavoritesPage } from "./components/favorites/FavoritesPage";
+const AutomationPage = lazy(() => import("./components/automation/AutomationPage").then((m) => ({ default: m.AutomationPage })));
+const AgentMarketPage = lazy(() => import("./components/agents/AgentMarketPage").then((m) => ({ default: m.AgentMarketPage })));
+const FavoritesPage = lazy(() => import("./components/favorites/FavoritesPage").then((m) => ({ default: m.FavoritesPage })));
 import { useRename } from "./hooks/useRename";
 import { useProjectRuntimeCapabilities } from "./hooks/useRuntimeCapabilities";
 import { useSessionRuntimeBridge } from "./hooks/useSessionRuntimeBridge";
@@ -103,7 +103,6 @@ import { useProjectFileTreeController } from "./hooks/files/useProjectFileTreeCo
 import { useProjectServices } from "./hooks/useProjectServices";
 import { useSessionDurationTracking } from "./hooks/session/useSessionDurationTracking";
 import { useSessionPromptDispatch } from "./hooks/session/useSessionPromptDispatch";
-
 import { usePiUpdate } from "./hooks/usePiUpdate";
 import { useProviderUsageStartupWarmup } from "./hooks/useProviderUsage";
 
@@ -175,7 +174,7 @@ import { useSideTasks } from "./hooks/useSideTasks";
 import { useSideChat } from "./hooks/useSideChat";
 import { useRightSidebarSessionSync } from "./hooks/workspace/useRightSidebarSessionSync";
 import { RightSidebarQuickBar } from "./components/workspace/RightSidebarQuickBar";
-import { HostPluginPageOverlay } from "./components/plugins/HostPluginPageOverlay";
+const HostPluginPageOverlay = lazy(() => import("./components/plugins/HostPluginPageOverlay").then((m) => ({ default: m.HostPluginPageOverlay })));
 import { useHostPluginPageTab } from "./hooks/useHostPluginPageTab";
 import { TerminalDockPanel } from "./components/terminal/TerminalDockPanel";
 import { ResizablePanel, ResizablePanelGroup } from "./components/ui-shadcn/resizable";
@@ -186,7 +185,6 @@ import { WorkbenchAppOverlays } from "./components/workbench/WorkbenchAppOverlay
 import { WorkbenchDialogs } from "./components/workbench/WorkbenchDialogs";
 import { WorkbenchFileOverlays } from "./components/workbench/WorkbenchFileOverlays";
 import { WorkbenchShell } from "./components/workbench/WorkbenchShell";
-
 import { usePiEnvironmentGuide } from "./hooks/usePiEnvironmentGuide";
 import { navigateTo } from "./components/app/BrowserPanel";
 import { BrowserLinkContext } from "./components/app/BrowserLinkContext";
@@ -2019,18 +2017,22 @@ function AppWorkspace() {
 					    用 invisible 而非 display:none，保留滚动位置与终端/输入草稿内存态，
 					    同时彻底杜绝壁纸模式下会话正文穿透半透明页面层（如设置页透出聊天记录）。 */}
 					<div className={activeWorkspacePage || hostPluginPageTab ? "invisible pointer-events-none flex h-full min-h-0 min-w-0 flex-1 flex-col" : "flex h-full min-h-0 min-w-0 flex-1 flex-col"}>{chatPaneSessionNode}</div>
-					<HostPluginPageOverlay projectId={activeProject?.id} sessionId={currentSessionId} />
-					{/* 页面式工作区（定时任务 / 智能体）：会话 Tab 栏里的专属页面 Tab，覆盖会话列；
+					<Suspense fallback={null}>
+						{hostPluginPageTab ? <HostPluginPageOverlay projectId={activeProject?.id} sessionId={currentSessionId} /> : null}
+						{/* 页面式工作区（定时任务 / 智能体）：会话 Tab 栏里的专属页面 Tab，覆盖会话列；
 						    关闭 Tab 才卸载，失活时 hidden 保留页面内状态 */}
-					<AutomationPage
-						active={activeWorkspacePage === "automation"}
-						onViewSession={(projectId, sessionId) => {
-							void openSidebarSessionByIdWithTab(projectId, sessionId, "permanent");
-						}}
-					/>
-					<AgentMarketPage active={activeWorkspacePage === "agents"} onUseAgent={handleAgentUseAgent} />
-					{/* 收藏：整条回复 / 划选片段的本地快照，页面式 Tab（与智能体同一层级） */}
-					<FavoritesPage active={activeWorkspacePage === "favorites"} />
+						{openWorkspacePageIds.includes("automation") ? (
+							<AutomationPage
+								active={activeWorkspacePage === "automation"}
+								onViewSession={(projectId, sessionId) => {
+									void openSidebarSessionByIdWithTab(projectId, sessionId, "permanent");
+								}}
+							/>
+						) : null}
+						{openWorkspacePageIds.includes("agents") ? <AgentMarketPage active={activeWorkspacePage === "agents"} onUseAgent={handleAgentUseAgent} /> : null}
+						{/* 收藏：整条回复 / 划选片段的本地快照，页面式 Tab（与智能体同一层级） */}
+						{openWorkspacePageIds.includes("favorites") ? <FavoritesPage active={activeWorkspacePage === "favorites"} /> : null}
+					</Suspense>
 					{/* 设置：从 80vw×80vh 弹框迁成会话列页面（不再遮住工作区），失活只 hidden 保挂载，
 						    关闭 Tab 才卸载（内存草稿随之丢弃，所以关闭叉先走页面的未保存确认） */}
 					<SettingsFeatureRoot

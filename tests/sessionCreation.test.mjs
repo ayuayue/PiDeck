@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSources } from "./helpers/sessionTabsBarSources.mjs";
 
 const { createSessionOnce } = loadTsCommonJs("src/renderer/src/utils/sessionCreation.ts");
 
@@ -100,8 +101,8 @@ test("App 装配：新建会话与引导页首发共用同一份在途注册表"
 });
 
 test("新建会话菜单：一次打开只派发一次选择（#481 双建根因）", () => {
-	const source = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
-	const menu = between(source, "function NewSessionMenu(props:", "function RunControlContextItems(");
+	const menu = sessionTabsBarSources.find((entry) => entry.path.endsWith("/NewSessionMenu.tsx"))?.source ?? "";
+	assert.ok(menu.includes("function NewSessionMenu(props:"), "找不到 NewSessionMenu 组件");
 	assert.match(menu, /onOpenChange=\{\(next\) => \{[\s\S]*?if \(next\) pickedRef\.current = false;/, "每次打开菜单必须解锁（否则第二次新建被吞）");
 	const selects = [...menu.matchAll(/onSelect=\{\(\) => ([^}]*)\}/g)].map((match) => match[1]);
 	assert.ok(selects.length >= 3, `应覆盖聊天区/项目/ACP 三类目标，实际 ${selects.length}`);

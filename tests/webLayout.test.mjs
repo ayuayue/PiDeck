@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 const webCss = readFileSync("src/renderer/src/web/web.css", "utf8");
 const webSidebar = readFileSync("src/renderer/src/web/WebSidebar.tsx", "utf8");
 const webHeader = readFileSync("src/renderer/src/web/WebHeader.tsx", "utf8");
 const webModelSheet = readFileSync("src/renderer/src/web/WebModelSheet.tsx", "utf8");
-const webChatApp = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+const webChatApp = webChatAppSource;
 const webSessionStrips = readFileSync("src/renderer/src/web/WebSessionStrips.tsx", "utf8");
 const webTimeline = readFileSync("src/renderer/src/web/WebTimeline.tsx", "utf8");
 const webDshToolsPanel = readFileSync("src/renderer/src/web/WebDshToolsPanel.tsx", "utf8");
@@ -436,7 +437,7 @@ test("Web usage rows are never rendered on germline-less providers", () => {
 	assert.match(webHeader, /result\.balance\.value <= 0 \? USAGE_TONE_TEXT_CLASS\.empty : USAGE_TONE_TEXT_CLASS\.ok/);
 	// 紧凑 K/M 格式（q2 选型）：上下文数字不再用 toLocaleString 写满七位
 	assert.doesNotMatch(webHeader, /toLocaleString\(\)/);
-	assert.match(webHeader, /import \{ formatTokens \} from "..\/components\/session\/SessionContextMeter";/);
+	assert.match(webHeader, /import \{ formatTokens \} from "@\/utils\/formatTokens";/);
 	assert.match(webHeader, /\$\{formatTokens\(tokens\)\} \/ \$\{formatTokens\(window\)\}/);
 });
 

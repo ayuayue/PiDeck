@@ -15,11 +15,11 @@ const TONE_CLASSES: Record<TimelineMarkerTone, string> = {
 
 /** 借鉴 AI Elements Chain of Thought 的步骤节点：完成/失败不再是同色小圆点，
  *  轨道节点直接承载状态语义（✓/✗），扫一眼即可定位失败步骤。
- *  图标用显式白色 stroke：tone 类同时设置了 color 与 background（供圆点用），
+ *  图标用反色语义令牌：tone 类同时设置了 color 与 background（供圆点用），
  *  lucide 默认 currentColor 会和底色相同导致图标不可见，必须显式覆盖。 */
 const TONE_STATUS_ICONS: Partial<Record<TimelineMarkerTone, ReactNode>> = {
-	success: <Check size={9} strokeWidth={3.5} color="#fff" />,
-	error: <X size={9} strokeWidth={3.5} color="#fff" />,
+	success: <Check size={9} strokeWidth={3.5} color="var(--color-text-inverse)" />,
+	error: <X size={9} strokeWidth={3.5} color="var(--color-text-inverse)" />,
 };
 
 /** 状态图标是否显示：思考/工具过程行默认无轨，此函数只服务仍显示轨道的事件

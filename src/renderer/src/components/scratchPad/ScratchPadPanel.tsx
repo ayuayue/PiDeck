@@ -222,7 +222,7 @@ export const ScratchPadPanel = memo(function ScratchPadPanel(props: ScratchPadPa
 									if (inputProps.type === "checkbox") {
 										/* 任务项 checkbox 不能用共享 Input：h-9 w-full 会把方框
 													   撑成整行，文字被挤到下一行 */
-										return <input {...inputProps} className={className ? `scratch-pad-checkbox ${className}` : "scratch-pad-checkbox"} disabled={false} readOnly tabIndex={-1} />;
+										return <input type="checkbox" {...inputProps} className={className ? `scratch-pad-checkbox ${className}` : "scratch-pad-checkbox"} disabled={false} readOnly tabIndex={-1} />;
 									}
 									return <Input {...inputProps} className={className} />;
 								},

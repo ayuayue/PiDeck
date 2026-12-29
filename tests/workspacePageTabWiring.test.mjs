@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { stripCodeComments } from "./_sourceContract.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 /**
  * 页面式工作区（定时任务 / 智能体）的装配契约：
@@ -11,7 +13,7 @@ import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
  */
 const read = (path) => readFileSync(path, "utf8");
 const app = rendererAppSource;
-const tabsBar = read("src/renderer/src/components/session/SessionTabsBar.tsx");
+const tabsBar = sessionTabsBarSource;
 const automationPage = read("src/renderer/src/components/automation/AutomationPage.tsx");
 const automationWorkspace = read("src/renderer/src/components/automation/AutomationWorkspace.tsx");
 const agentPage = read("src/renderer/src/components/agents/AgentMarketPage.tsx");
@@ -80,7 +82,7 @@ test("定时任务页面化：复用原管理界面、不再有 Dialog 弹框", 
 test("设置页：会话列页面 Tab，关闭叉先走未保存确认，Esc 只由当前页面响应", () => {
 	// 用户反馈：设置弹框挡着后面的东西不好操作，改成会话列里的页面 Tab（m00001）。
 	const root = read("src/renderer/src/components/app/SettingsFeatureRoot.tsx");
-	const modal = read("src/renderer/src/components/app/SettingsModal.tsx");
+	const modal = settingsModalSource;
 	assert.match(root, /absolute inset-0 z-30 flex flex-col bg-background/, "用与其它工作区页面同构的页面壳");
 	assert.match(root, /!active && "hidden"/, "失活时保持挂载并隐藏（草稿/滚动位置不丢）");
 	assert.match(root, /closeRequestRef: props\.closeRequestRef/);

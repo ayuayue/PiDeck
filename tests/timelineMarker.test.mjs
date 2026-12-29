@@ -57,9 +57,9 @@ test("marker rail nodes carry status icons for success and error tones", () => {
 	assert.match(marker, /success: <Check size=\{9\}/);
 	assert.match(marker, /error: <X size=\{9\}/);
 	assert.doesNotMatch(marker, /active: </);
-	// 图标必须显式白色 stroke：tone 类把 color 设为底色，lucide 默认 currentColor
+	// 图标必须使用反色语义令牌：tone 类把 color 设为底色，lucide 默认 currentColor
 	// 会导致图标与底色同色不可见
-	assert.match(marker, /strokeWidth=\{3\.5\} color="#fff"/);
+	assert.match(marker, /strokeWidth=\{3\.5\} color="var\(--color-text-inverse\)"/);
 	// ✓/✗ 节点放大为 14px 并微调基线
 	assert.match(marker, /statusIcon && "mt-1 size-3\.5"/);
 });

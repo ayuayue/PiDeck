@@ -1,8 +1,8 @@
 import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeSeedProject, openConfigPane } from "./open-session";
+import { makeSeedProject, openConfigPane, openFirstSession } from "./open-session";
 
 test.use({ seedProjects: [makeSeedProject("VisualTour")] });
 
@@ -20,6 +20,26 @@ mkdirSync(OUT_DIR, { recursive: true });
 async function shot(window: Page, name: string) {
 	await expect(window.locator("html")).toHaveAttribute("data-theme", name.endsWith("-dark") ? "dark" : "light");
 	await window.screenshot({ path: join(OUT_DIR, `${name}.png`), animations: "disabled" });
+}
+
+async function assertNoHorizontalOverflow(window: Page, label: string) {
+	const result = await window.evaluate(() => {
+		const docOverflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+		const docInfo = { scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth };
+		const panels: Array<{ selector: string; scrollWidth: number; clientWidth: number }> = [];
+		for (const selector of [".settings-modal", '.detail-drawer[data-open="true"]']) {
+			const el = document.querySelector(selector) as HTMLElement | null;
+			if (!el) continue;
+			const rect = el.getBoundingClientRect();
+			if (rect.width <= 0 || rect.height <= 0) continue;
+			if (el.scrollWidth > el.clientWidth + 1) {
+				panels.push({ selector, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+			}
+		}
+		return { docOverflow, docInfo, panels };
+	});
+	expect(result.docOverflow, `${label}: document horizontal overflow (${result.docInfo.scrollWidth} > ${result.docInfo.innerWidth})`).toBe(false);
+	expect(result.panels, `${label}: panel horizontal overflow`).toEqual([]);
 }
 
 /** 关闭可能残留的 Radix 浮层 */
@@ -145,5 +165,122 @@ test.describe("dark", () => {
 		await openSettings(window);
 		await shot(window, "22-settings-common-dark");
 		await closeSettings(window);
+	});
+});
+
+test.describe("terminal + tui dark", () => {
+	test.use({ seedSettings: { theme: "dark", themeStyle: "terminal", themePalette: "tui", reduceMotion: true } });
+	test("visual tour: terminal + tui dark", async ({ window }) => {
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+		await expect(window.locator("html")).toHaveAttribute("data-appearance", "terminal");
+		await expect(window.locator("html")).toHaveAttribute("data-palette", "tui");
+		await window.waitForTimeout(400);
+		await assertNoHorizontalOverflow(window, "workbench-terminal-dark");
+		await shot(window, "workbench-terminal-dark");
+
+		await openSettings(window);
+		await assertNoHorizontalOverflow(window, "settings-terminal-dark");
+		await shot(window, "settings-terminal-dark");
+		await closeSettings(window);
+	});
+});
+
+test.describe("wallpaper light", () => {
+	test.use({ seedSettings: { theme: "light", reduceMotion: true } });
+	test("visual tour: wallpaper light", async ({ app, window }) => {
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+		const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath("userData"));
+		mkdirSync(join(userData, "backgrounds"), { recursive: true });
+		writeFileSync(join(userData, "backgrounds", "bg-tour.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+		await window.evaluate(async () => {
+			const current = await window.piDesktop.settings.get();
+			await window.piDesktop.settings.update({ ...current, backgroundImage: "bg-tour.png", backgroundImageOpacity: 0.8 });
+		});
+		await expect(window.locator("html")).toHaveAttribute("data-bg-image", "on");
+		await window.waitForTimeout(400);
+		await assertNoHorizontalOverflow(window, "workbench-wallpaper-light");
+		await shot(window, "workbench-wallpaper-light");
+
+		await openSettings(window);
+		await assertNoHorizontalOverflow(window, "settings-wallpaper-light");
+		await shot(window, "settings-wallpaper-light");
+		await closeSettings(window);
+	});
+});
+
+test.describe("narrow viewports", () => {
+	test.use({ seedSettings: { theme: "light", reduceMotion: true } });
+	test("visual tour: narrow settings and drawer", async ({ window }) => {
+		test.setTimeout(120_000);
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+
+		// 780x800: settings tabs horizontal row + config management
+		await window.setViewportSize({ width: 780, height: 800 });
+		const settings780 = await openSettings(window);
+		await window.waitForTimeout(300);
+		const flexDirection = await window
+			.locator(".settings-tabs")
+			.first()
+			.evaluate((el) => getComputedStyle(el).flexDirection);
+		expect(flexDirection).toBe("row");
+		await assertNoHorizontalOverflow(window, "settings-780");
+		await window.screenshot({ path: join(OUT_DIR, "settings-780.png"), animations: "disabled" });
+
+		await settings780.getByRole("tab", { name: /配置管理/ }).click();
+		await expect(window.locator(".config-pane, .config-modal").first()).toBeVisible({ timeout: 15_000 });
+		await window.waitForTimeout(300);
+		await assertNoHorizontalOverflow(window, "config-780");
+		await window.screenshot({ path: join(OUT_DIR, "config-780.png"), animations: "disabled" });
+		await closeSettings(window);
+
+		// 520x800: settings narrow
+		await window.setViewportSize({ width: 520, height: 800 });
+		await openSettings(window);
+		await window.waitForTimeout(300);
+		await assertNoHorizontalOverflow(window, "settings-520");
+		await window.screenshot({ path: join(OUT_DIR, "settings-520.png"), animations: "disabled" });
+		await closeSettings(window);
+
+		// 1280x800: drawer resized to 240px
+		await window.setViewportSize({ width: 1280, height: 800 });
+		await openFirstSession(window);
+		await window.locator(".header-drawer-toggle").first().click();
+		const drawer = window.locator(".detail-drawer").first();
+		await expect(drawer).toHaveAttribute("data-open", "true", { timeout: 5000 });
+		await window.waitForTimeout(300);
+		const splitter = window.locator(".splitter-right").first();
+		const splitterBox = await splitter.boundingBox();
+		const drawerBox = await drawer.boundingBox();
+		if (splitterBox && drawerBox && drawerBox.width > 245) {
+			const delta = drawerBox.width - 240;
+			const startX = splitterBox.x + splitterBox.width / 2;
+			const startY = splitterBox.y + splitterBox.height / 2;
+			await window.mouse.move(startX, startY);
+			await window.mouse.down();
+			await window.mouse.move(startX + delta, startY, { steps: 10 });
+			await window.mouse.up();
+			await window.waitForTimeout(300);
+		}
+		await assertNoHorizontalOverflow(window, "drawer-narrow-240");
+		await window.screenshot({ path: join(OUT_DIR, "drawer-narrow-240.png"), animations: "disabled" });
+	});
+});
+
+test.describe("ui gallery", () => {
+	test.use({ seedSettings: { theme: "light", reduceMotion: true } });
+	test("visual tour: ?ui-gallery=1 smoke", async ({ window }) => {
+		const baseUrl = window.url().split("?")[0];
+		await window.goto(`${baseUrl}?ui-gallery=1`);
+		await expect(window.locator('[data-testid="ui-gallery"]')).toBeVisible({ timeout: 20_000 });
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 10_000 });
+		await window.waitForTimeout(300);
+		await assertNoHorizontalOverflow(window, "ui-gallery-light");
+		await shot(window, "ui-gallery-light");
+
+		await window.getByTestId("gallery-theme-toggle").click();
+		await expect(window.locator("html")).toHaveAttribute("data-theme", "dark");
+		await window.waitForTimeout(300);
+		await assertNoHorizontalOverflow(window, "ui-gallery-dark");
+		await shot(window, "ui-gallery-dark");
 	});
 });

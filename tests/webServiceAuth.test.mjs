@@ -7,6 +7,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 import { systemIpcSource } from "./helpers/systemIpcSources.mjs";
 import { preloadSource } from "./helpers/preloadSources.mjs";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 function loadWebServiceModule() {
 	return loadTsCommonJs("src/main/web/WebServiceManager.ts", {
@@ -379,7 +380,7 @@ test("webApi captures ?token= URL parameter, persists it, and uses it as Bearer"
 });
 
 test("WebChatApp DefaultChatTransport carries token headers", () => {
-	const source = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const source = webChatAppSource;
 	assert.match(source, /new DefaultChatTransport\(\{[^}]*headers/);
 	assert.match(source, /getWebAuthHeaders/);
 });

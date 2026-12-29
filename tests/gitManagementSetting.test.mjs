@@ -5,10 +5,11 @@ import { GitBranch } from "lucide-react";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { previewApiSource } from "./helpers/previewApiSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const app = [rendererAppSource, readFileSync("src/renderer/src/components/workspace/DrawerSurface.tsx", "utf8"), readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8")].join("\n");
 const appParts = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
-const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const settingsModal = settingsModalSource;
 const commonTab = readFileSync("src/renderer/src/components/app/settings/CommonTab.tsx", "utf8");
 const gitTab = readFileSync("src/renderer/src/components/app/settings/GitTab.tsx", "utf8");
 const settingsStore = readFileSync("src/main/settings/SettingsStore.ts", "utf8");

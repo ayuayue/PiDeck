@@ -140,7 +140,7 @@ export function OnboardingReelScenesBottom({ refs }: { refs: ReelRefs }) {
 
 					<div className="flex flex-col gap-2 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-panel)] p-3 shadow-[var(--shadow-composer-lifted)]">
 						<div className="flex min-h-5 flex-wrap items-center gap-2 text-caption text-[var(--color-text-primary)]">
-							<span ref={refs.s4Chip} className="inline-flex items-center gap-1 rounded-md border border-[#ed5528]/30 bg-[#ed5528]/10 px-2 py-0.5 font-mono text-micro font-semibold text-[#ed5528] opacity-0">
+							<span ref={refs.s4Chip} className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-micro font-semibold text-primary opacity-0">
 								#1 button.cta
 							</span>
 							<span ref={refs.s4Typed} />
@@ -170,7 +170,7 @@ export function OnboardingReelScenesBottom({ refs }: { refs: ReelRefs }) {
 					<div className="flex flex-1 flex-col gap-2 p-2">
 						<div className="flex h-6 items-center justify-between rounded-sm border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2 font-mono text-micro text-[var(--color-text-secondary)]">
 							<span>localhost:5173</span>
-							<span className="font-semibold text-[#ed5528]">{t("onboarding.reel.browser.annotating")}</span>
+							<span className="font-semibold text-primary">{t("onboarding.reel.browser.annotating")}</span>
 						</div>
 						<div className="flex flex-1 flex-col gap-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] p-3">
 							<div className="text-caption font-semibold text-[var(--color-text-primary)]">{t("onboarding.reel.browser.cardTitle")}</div>
@@ -179,15 +179,15 @@ export function OnboardingReelScenesBottom({ refs }: { refs: ReelRefs }) {
 								<span className="text-caption font-medium text-[var(--color-text-primary)]">{t("onboarding.reel.browser.connectModel")}</span>
 								<div ref={refs.brBtn} className="relative grid h-7 place-items-center rounded-sm bg-[var(--color-accent)] text-micro font-medium text-[var(--color-text-inverse)]">
 									<span>{t("onboarding.reel.browser.cta")}</span>
-									<div ref={refs.annoOutline} className="pointer-events-none absolute -inset-[3px] rounded-md border border-[#ed5528] bg-[#ed5528]/10 opacity-0" />
-									<div ref={refs.annoPin} className="absolute -top-2 -right-2 grid size-[18px] place-items-center rounded-full bg-[#ed5528] font-mono text-micro font-bold text-white opacity-0 shadow-[0_2px_6px_rgba(237,85,40,0.42)]">
+									<div ref={refs.annoOutline} className="pointer-events-none absolute -inset-[3px] rounded-md border border-primary bg-primary/10 opacity-0" />
+									<div ref={refs.annoPin} className="absolute -top-2 -right-2 grid size-[18px] place-items-center rounded-full bg-primary font-mono text-micro font-bold text-primary-foreground opacity-0 shadow-sm">
 										1
 									</div>
 								</div>
 							</div>
-							<div ref={refs.annoCap} className="flex flex-col gap-1 rounded-sm border border-[#ed5528]/30 bg-[var(--color-bg-popover)] px-2 py-1 text-micro opacity-0 shadow-[var(--shadow-popover)]">
+							<div ref={refs.annoCap} className="flex flex-col gap-1 rounded-sm border border-primary/30 bg-[var(--color-bg-popover)] px-2 py-1 text-micro opacity-0 shadow-[var(--shadow-popover)]">
 								<div className="flex items-center justify-between">
-									<span className="font-mono font-semibold text-[#ed5528]">#1 button.cta</span>
+									<span className="font-mono font-semibold text-primary">#1 button.cta</span>
 									<span className="text-[var(--color-success)]">{t("onboarding.reel.browser.synced")}</span>
 								</div>
 								<span className="text-[var(--color-text-secondary)]">{t("onboarding.reel.browser.capNote")}</span>

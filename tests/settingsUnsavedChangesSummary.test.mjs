@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const { summarizeSettingsUnsavedChanges, formatSettingsUnsavedMessage, dirtySettingsTabIds } = loadTsCommonJs("src/renderer/src/components/app/settings/unsavedChangesSummary.ts");
 const i18n = loadTsCommonJs("src/renderer/src/i18n.ts");
-const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const settingsModal = settingsModalSource;
 
 test("关闭确认列出全部变更项（按设置页顺序），不再只点第一条", () => {
 	const summary = summarizeSettingsUnsavedChanges({

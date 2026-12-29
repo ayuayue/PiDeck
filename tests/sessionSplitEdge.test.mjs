@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const edgeSrc = readFileSync("src/renderer/src/utils/sessionSplitEdge.ts", "utf8");
 const stage = readFileSync("src/renderer/src/components/session/SessionSplitStage.tsx", "utf8");
-const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+const tabs = sessionTabsBarSource;
 const app = rendererAppSource;
 const zh = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
 const en = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8");

@@ -13,6 +13,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
 import { ProviderUsageDetails } from "../app/ProviderUsageDetails";
 import { buildSessionStatusDetail } from "./SurfaceComponents";
 import { formatPercent } from "./TimelineFormat";
+import { formatTokens } from "../../utils/formatTokens";
+export { formatTokens };
 
 /**
  * composer 发送按钮旁的上下文占用圆环（移植自 dsh-web ContextMeter）。
@@ -44,25 +46,16 @@ const RADIUS = 5.5;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /** 两段图例色：对话=蓝、系统+工具=紫（dsh ROWS 的 messages/tools 色系）。 */
-const COLOR_CONVERSATION = "var(--color-context-conversation, #2563eb)";
-const COLOR_SYSTEM_TOOLS = "var(--color-context-system-tools, rgb(167, 139, 250))";
+const COLOR_CONVERSATION = "var(--color-context-conversation)";
+const COLOR_SYSTEM_TOOLS = "var(--color-context-system-tools)";
 /** host contextBreakdown 三段图例色（dsh-web ROWS 色系）：系统=蓝灰、工具=紫、对话=蓝。 */
-const COLOR_SYSTEM = "var(--color-context-system, #94a3b8)";
-const COLOR_TOOLS = "var(--color-context-tools, rgb(167, 139, 250))";
+const COLOR_SYSTEM = "var(--color-context-system)";
+const COLOR_TOOLS = "var(--color-context-tools)";
 
 /** 弹出面板宽度：原 264px 对「输入/输出 tokens / 命中率快照」过窄会折行；
  *  320 仍贴 composer 不挡主栏。style.width 与定位回退必须用同一常量，
  *  避免首帧 offsetWidth=0 时按旧宽度错位。 */
 const PANEL_WIDTH = 320;
-
-/** token 数紧凑格式化（dsh StatsLine 同款）：<1K 原样，<1M 用 K，之后用 M；
- *  ≥100 取整，其余保留一位小数。 */
-export function formatTokens(n: number): string {
-	const scaled = (v: number): string => (v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
-	if (n < 1_000) return String(n);
-	if (n < 1_000_000) return `${scaled(n / 1_000)}K`;
-	return `${scaled(n / 1_000_000)}M`;
-}
 
 /** 币种代码 → 常用符号（未知代码原样展示，避免硬编码映射丢失币种）。 */
 function currencySymbol(code?: string): string {

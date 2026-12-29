@@ -26,11 +26,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { piLocatorSource } from "./helpers/piLocatorSources.mjs";
 import { systemIpcSource } from "./helpers/systemIpcSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const systemIpc = systemIpcSource;
 const modelListCache = readFileSync("src/main/pi/modelListCache.ts", "utf8");
 const devTab = readFileSync("src/renderer/src/components/app/settings/DevTab.tsx", "utf8");
-const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const settingsModal = settingsModalSource;
 const piSelfUpdateRunner = readFileSync("src/main/pi/piSelfUpdateRunner.ts", "utf8");
 const extensionManager = readFileSync("src/main/extensions/ExtensionManager.ts", "utf8");
 

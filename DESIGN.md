@@ -205,8 +205,9 @@ PiDeck 的界面像一张摊开的制图台：纸是白的，线是墨的，工�
 
 - **Token 定义与预设源**：`foundation.css`（语义 token 与皮肤/配色色板块）、`tailwind.css`（Tailwind v4 `@theme` 桥接与兼容层）、`themePresets.ts`（预设色块预览）。
 - **语法高亮与编辑器**：`codemirrorSetup.ts`（CodeMirror 主题色）、`components/session/markdown/piTuiShikiThemes.ts`（Shiki TUI 语法主题）—— 只在代码块 / 编辑器内生效，随主题切换。
-- **第三方品牌与文件图标**：`file-icons.css`、飞书 `#3370FF`、微信 `#2cb35c`、`config/mcpServiceBrandIcons.tsx` —— 品牌原色与文件类型色不得随意改写。
-- **二维码 / 画布 / 品牌图形**：`components/app/PiLogoCanvas.tsx`、`PiTuiLogo.tsx`、`piTuiLogoData.ts`、`LogoMark.tsx`、`pet/PetOverlay.tsx`、`components/app/settings/useQrDataUrl.ts`、`config/TokenDanceTopUpDialog.tsx`、`components/app/SupportPiDeckDialog.tsx`（黑白矩阵、Logo 渐变、宠物美术与赞助页资产）。
+- **第三方品牌与文件图标**：`file-icons.css`、飞书 `#3370FF`（含 `components/feishu/FeishuLinkIndicator.tsx`）、微信 `#2cb35c`、`config/mcpServiceBrandIcons.tsx`、`components/session/acpBrandLogos.tsx`、`components/session/SessionSourceBadge.tsx`、`components/session/sessionSourceLogos.tsx`、`components/workspace/ExternalEditorOverlay.tsx` —— 品牌原色与文件类型色不得随意改写。
+- **用户调色板与主题色块**：`components/app/settings/CustomThemeSection.tsx`（自定义主题色块预览/拾色默认值）、`components/sidebar/SessionGroupsSection.tsx`（用户可选分组色板）。
+- **二维码 / 画布 / 品牌图形 / 引导动画**：`components/app/PiLogoCanvas.tsx`、`PiTuiLogo.tsx`、`piTuiLogoData.ts`、`LogoMark.tsx`、`components/app/PiDeckGlyph.tsx`、`pet/PetOverlay.tsx`、`components/app/settings/useQrDataUrl.ts`、`config/TokenDanceTopUpDialog.tsx`、`components/app/SupportPiDeckDialog.tsx`、`components/onboarding/OnboardingOverlay.tsx`、`components/onboarding/OnboardingReelScenesTop.tsx`（黑白矩阵、Logo 渐变、宠物美术、赞助页与引导演示资产）。
 - **终端配色**：`terminalThemes.ts` 是终端 ANSI 调色板，与 UI 调色板无关。
 - **阴影与兜底**：`rgba(0,0,0,.08)` 这类阴影色、`var(--color-danger, #dc2626)` 里的兜底值不算调色板成员。
 - **Web 远端界面**：`web/web.css` 是独立的第二套语言——逐字取自官方 `@deepseek-ai/dsh-web-frontend` 的 alias token（含自己的亮/暗值），只作用于 Web 页面。它与桌面端调色板**故意不同**，不要为了"统一"把它并入 foundation。

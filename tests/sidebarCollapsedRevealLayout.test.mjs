@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { readRendererStyles } from "./helpers/rendererStyles.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const css = readRendererStyles();
-const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+const tabs = sessionTabsBarSource;
 const shell = readFileSync("src/renderer/src/components/app/AppShell.tsx", "utf8");
 
 test("collapsed sidebar reveal does not override the v3 conversation list layout", () => {

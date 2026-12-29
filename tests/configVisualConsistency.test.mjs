@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { configModalSource } from "./helpers/configModalSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const configModal = configModalSource;
 const skills = readFileSync("src/renderer/src/config/SkillsTab.tsx", "utf8");
@@ -9,7 +10,7 @@ const prompts = readFileSync("src/renderer/src/config/PromptsTab.tsx", "utf8");
 const surfaces = readFileSync("src/renderer/src/styles/surfaces.css", "utf8");
 const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
 const rendererStyles = readFileSync("src/renderer/src/styles.css", "utf8");
-const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const settingsModal = settingsModalSource;
 const commonTab = readFileSync("src/renderer/src/components/app/settings/CommonTab.tsx", "utf8");
 const projectResources = readFileSync("src/renderer/src/components/app/ProjectResourcesModal.tsx", "utf8");
 const zhCopy = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");

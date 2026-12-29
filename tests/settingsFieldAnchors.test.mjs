@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { settingsModalSources } from "./helpers/settingsModalSources.mjs";
 
 /**
  * 加载设置项锚点清单（真实依赖图：settingsFieldAnchors → settingsSectionAnchors）。
@@ -27,8 +28,14 @@ function settingsSources() {
 	const files = readdirSync(SETTINGS_DIR)
 		.filter((name) => name.endsWith(".tsx"))
 		.map((name) => path.join(SETTINGS_DIR, name));
-	files.push("src/renderer/src/components/app/SettingsModal.tsx");
-	return files.map((file) => ({ file, text: readFileSync(file, "utf8") }));
+	const seen = new Set(files.map((file) => path.normalize(file)));
+	const sources = files.map((file) => ({ file, text: readFileSync(file, "utf8") }));
+	for (const entry of settingsModalSources) {
+		if (!seen.has(path.normalize(entry.path))) {
+			sources.push({ file: entry.path, text: entry.source });
+		}
+	}
+	return sources;
 }
 
 test("锚点 slug 唯一", () => {

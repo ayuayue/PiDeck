@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 // 会话 Tab 栏字号可配置契约：shared 类型 → SettingsStore 默认+归一化 →
 // App data-tab-font-size → foundation.css token 四档 → Tailwind 字号 utility →
@@ -13,9 +15,9 @@ const store = readFileSync("src/main/settings/SettingsStore.ts", "utf8");
 const app = readFileSync("src/renderer/src/hooks/appearance/useAppAppearance.ts", "utf8");
 const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
 const tailwind = readFileSync("src/renderer/src/styles/tailwind.css", "utf8");
-const tabsBar = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+const tabsBar = sessionTabsBarSource;
 const appearance = readFileSync("src/renderer/src/components/app/settings/AppearanceTab.tsx", "utf8");
-const modal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const modal = settingsModalSource;
 const unsaved = readFileSync("src/renderer/src/components/app/settings/unsavedChangesSummary.ts", "utf8");
 const zh = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
 const en = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8");

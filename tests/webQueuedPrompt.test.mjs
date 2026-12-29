@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 const { shouldFlushQueuedPrompt } = loadTsCommonJs("src/renderer/src/web/webQueueFlush.ts");
 
@@ -56,7 +57,7 @@ test("接线契约：WebComposer 回合内提交走 onQueue 而不是直接丢�
 });
 
 test("接线契约：WebChatApp 用纯函数判定并支持暂停/恢复/撤回", () => {
-	const source = readFileSync("src/renderer/src/web/WebChatApp.tsx", "utf8");
+	const source = webChatAppSource;
 	assert.match(source, /shouldFlushQueuedPrompt\(\{/);
 	assert.match(source, /const handleQueue = /);
 	assert.match(source, /const handleRemoveQueued = /);

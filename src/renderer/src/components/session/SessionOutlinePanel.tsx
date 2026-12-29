@@ -170,6 +170,7 @@ export function SessionOutlinePanel(props: { sessionId?: string; items: readonly
 			<div className="flex items-center gap-1 border-b border-border px-2 py-1">
 				<input
 					ref={inputRef}
+					data-slot="input"
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}
 					onKeyDown={(event) => {

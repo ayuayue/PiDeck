@@ -7,6 +7,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const offerModule = loadTsCommonJs("src/main/web/mobileApkOffer.ts");
 const urlModule = loadTsCommonJs("src/renderer/src/components/app/settings/mobileApkUrl.ts");
@@ -201,7 +202,7 @@ test("opening phone settings does not fetch or download a package", async () => 
 	assert.match(source, /<WebTab \{\.\.\.webSettings\} \/>/);
 	const pairing = await readFile(new URL("../src/renderer/src/components/app/settings/MobilePairingSection.tsx", import.meta.url), "utf8");
 	assert.match(pairing, /<MobileApkInstall remoteBaseUrl=\{status\?\.baseURL\} webSettings=\{webSettings\} \/>/);
-	const modal = await readFile(new URL("../src/renderer/src/components/app/SettingsModal.tsx", import.meta.url), "utf8");
+	const modal = settingsModalSource;
 	assert.match(modal, /activeTab === "connections" && \([\s\S]*?<ConnectionsTab [^>]*phone=\{\{ draft: draftSettings, updateDraft,/);
 	const ipc = await readFile(new URL("../src/main/ipc/mobileHostIpc.ts", import.meta.url), "utf8");
 	assert.match(ipc, /input\.action === "catalog"/);

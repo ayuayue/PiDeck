@@ -1,13 +1,9 @@
 /**
  * 内置文件图标主题（A Material 默认 / B Catppuccin 双风味 / C Symbols）离线资源入口。
- * JSON 由 scripts/build-builtin-icon-themes.mjs 从上游官方包编译并提交；LICENSE 原文一并打包。
+ * JSON 由 scripts/build-builtin-icon-themes.mjs 从上游官方包编译并提交。
+ * 非默认主题包（catppuccin / symbols）改为按需动态导入，避免随首屏 bundle 加载 ~2.15 MB。
  */
 import materialRaw from "./material.json" with { type: "json" };
-import catppuccinRaw from "./catppuccin.json" with { type: "json" };
-import symbolsRaw from "./symbols.json" with { type: "json" };
-import materialLicense from "./material.LICENSE.txt?raw";
-import catppuccinLicense from "./catppuccin.LICENSE.txt?raw";
-import symbolsLicense from "./symbols.LICENSE.txt?raw";
 import type { BuiltinFileIconThemeId, BuiltinFileIconThemeBundle, IconThemeLightAssociations, IconThemeManifest } from "../../../../shared/types/fileIconTheme";
 
 const SCALAR_FIELDS = ["file", "folder", "folderExpanded", "rootFolder", "rootFolderExpanded"] as const;
@@ -66,15 +62,42 @@ function toBundle(id: BuiltinFileIconThemeId, raw: unknown): BuiltinFileIconThem
 	return bundle;
 }
 
-export const BUILTIN_ICON_THEME_BUNDLES: Record<BuiltinFileIconThemeId, BuiltinFileIconThemeBundle> = {
+export const BUILTIN_ICON_THEME_BUNDLES: Partial<Record<BuiltinFileIconThemeId, BuiltinFileIconThemeBundle>> = {
 	material: toBundle("material", materialRaw),
-	catppuccin: toBundle("catppuccin", catppuccinRaw),
-	symbols: toBundle("symbols", symbolsRaw),
 };
 
-/** 随包分发的上游许可证原文（MIT 合规），设置页「查看许可」弹窗展示。 */
-export const BUILTIN_ICON_THEME_LICENSES: Array<{ id: BuiltinFileIconThemeId; label: string; text: string }> = [
-	{ id: "material", label: "Material Icon Theme", text: materialLicense },
-	{ id: "catppuccin", label: "Catppuccin Icons", text: catppuccinLicense },
-	{ id: "symbols", label: "Symbols", text: symbolsLicense },
-];
+const pendingLoads = new Map<BuiltinFileIconThemeId, Promise<void>>();
+const loadCallbacks = new Map<BuiltinFileIconThemeId, Set<() => void>>();
+
+/** 按需动态加载非默认内置图标主题包（去重在途请求，加载完成后回调一次刷新订阅方）。 */
+export function ensureBuiltinIconTheme(id: BuiltinFileIconThemeId, onLoaded?: () => void): Promise<void> {
+	if (BUILTIN_ICON_THEME_BUNDLES[id]) return Promise.resolve();
+	if (onLoaded) {
+		let cbs = loadCallbacks.get(id);
+		if (!cbs) {
+			cbs = new Set();
+			loadCallbacks.set(id, cbs);
+		}
+		cbs.add(onLoaded);
+	}
+	const existing = pendingLoads.get(id);
+	if (existing) return existing;
+	const loader = id === "catppuccin" ? import("./catppuccin.json") : id === "symbols" ? import("./symbols.json") : null;
+	if (!loader) return Promise.resolve();
+	const task = loader
+		.then((mod) => {
+			const raw = "default" in mod ? mod.default : mod;
+			BUILTIN_ICON_THEME_BUNDLES[id] = toBundle(id, raw);
+			const cbs = loadCallbacks.get(id);
+			loadCallbacks.delete(id);
+			if (cbs) for (const cb of cbs) cb();
+		})
+		.catch(() => {
+			loadCallbacks.delete(id);
+		})
+		.finally(() => {
+			pendingLoads.delete(id);
+		});
+	pendingLoads.set(id, task);
+	return task;
+}

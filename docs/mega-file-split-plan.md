@@ -536,3 +536,12 @@ const selectTab = useCallback((id: string) => {
 | `shared/types/session.ts` | 将 `SessionHistoryUnavailableReason` 与 `SessionMessagePage` 移入 `sessionMessagePage.ts`，由原模块类型转发 | `shared/types` 和直接 session 模块导入保持兼容，typecheck 全绿 |
 
 完成条件：`check:file-size` 不再报这三项；不改 helper artifact hash；相关运行时测试、测试形状、格式与类型检查通过；Feishu SDK 压缩包与 manifest 的既有内容只按用户要求提交，不重写。
+
+## 增量拆分（2026-12-29）：SettingsModal / SessionTabsBar / WebChatApp
+
+| 目标文件 | 前 | 后（`check-file-size`） | 落地形态 | 契约面 |
+|---|---:|---:|---|---|
+| `src/renderer/src/components/app/SettingsModal.tsx` | 1141 | **588**（已出 hard 基线） | `components/app/settings/{SettingsModalHeader,SettingsModalShellParts,SettingsTabPanels,SettingsUnsavedCloseDialog}.tsx` | `tests/helpers/settingsModalSources.mjs` |
+| `src/renderer/src/components/session/SessionTabsBar.tsx` | 1480 | **465**（已出 hard 基线） | `components/session/tabs/{NewSessionMenu,SessionTab,SplitGroupTabCluster,WorkbenchAuxTabs,sessionTabsBarTypes}.ts(x)`（并完成重命名输入框迁移至 shadcn `<Input size="sm" />`） | `tests/helpers/sessionTabsBarSources.mjs` |
+| `src/renderer/src/web/WebChatApp.tsx` | 1828 | **1417**（基线已收紧） | `web/{WebChatDialogs.tsx,useNativeShellKeyboardInset.ts,useWebMessageActions.ts,useWebQueuedPrompts.ts,useWebSessionRoute.ts,useWebThemeAndPwa.ts}` | `tests/helpers/webChatAppSources.mjs` |
+

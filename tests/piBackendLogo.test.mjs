@@ -128,11 +128,11 @@ test("DSH logo 缺省即品牌蓝：回复行头与输入框不再渲染黑灰�
 });
 
 test("输入框与行头不各自持有鲸鱼配色：DSH logo 只有一处品牌蓝定义", () => {
-	const badge = readFileSync("src/renderer/src/components/session/SessionSourceBadge.tsx", "utf8");
+	const badgeSources = readFileSync("src/renderer/src/components/session/SessionSourceBadge.tsx", "utf8") + "\n" + readFileSync("src/renderer/src/components/session/sessionSourceLogos.tsx", "utf8");
 	const composer = readFileSync("src/renderer/src/components/session/ComposerComponents.tsx", "utf8");
 	const header = readFileSync("src/renderer/src/components/session/turn/TurnAuthorHeader.tsx", "utf8");
 	// 品牌蓝只定义一次（组件缺省），调用点不再手写色值——新增调用点不可能再漏
-	assert.equal((badge.match(/#4d6bfe/gu) ?? []).length, 1);
+	assert.equal((badgeSources.match(/#4d6bfe/gu) ?? []).length, 1);
 	assert.equal((composer.match(/#4d6bfe/gu) ?? []).length, 0);
 	assert.equal((header.match(/#4d6bfe/gu) ?? []).length, 0);
 	// 输入框三处（选择器触发、下拉项、锁定只读标）与行头都走同一个 DshLogo

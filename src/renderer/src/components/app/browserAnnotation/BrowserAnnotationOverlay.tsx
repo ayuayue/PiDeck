@@ -213,7 +213,7 @@ export function BrowserAnnotationOverlay(props: { annotation: UseBrowserAnnotati
 										type="button"
 										data-browser-annotation-pin={item.id}
 										title={item.comment}
-										className="group pointer-events-auto absolute z-30 flex h-[18px] min-w-[18px] cursor-pointer items-center justify-center rounded-full border-[1.5px] border-white bg-[#18181b] px-1 text-micro font-semibold leading-none text-white shadow-sm transition-transform hover:scale-110"
+										className="group pointer-events-auto absolute z-30 flex h-[18px] min-w-[18px] cursor-pointer items-center justify-center rounded-full border-[1.5px] border-[var(--color-text-inverse)] bg-primary px-1 text-micro font-semibold leading-none text-primary-foreground shadow-sm transition-transform hover:scale-110"
 										style={{ left, top }}
 										onPointerDown={(event) => event.stopPropagation()}
 										onPointerUp={(event) => event.stopPropagation()}
@@ -223,7 +223,7 @@ export function BrowserAnnotationOverlay(props: { annotation: UseBrowserAnnotati
 										}}
 									>
 										<span>{item.index}</span>
-										<span className="pointer-events-none absolute top-1/2 left-[22px] max-w-[200px] -translate-y-1/2 truncate rounded-md bg-[#18181b]/92 px-1.5 py-0.5 text-micro font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100">{item.comment}</span>
+										<span className="pointer-events-none absolute top-1/2 left-[22px] max-w-[200px] -translate-y-1/2 truncate rounded-md bg-primary/92 px-1.5 py-0.5 text-micro font-medium text-primary-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100">{item.comment}</span>
 									</button>
 								);
 							})

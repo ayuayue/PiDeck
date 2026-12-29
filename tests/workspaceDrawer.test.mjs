@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const require = createRequire(import.meta.url);
 const typescript = require("typescript");
@@ -216,7 +217,7 @@ test("drawer defaults closed on project load; pin restores per project", () => {
 	assert.match(hook, /setDrawer\(null\)/);
 	assert.match(hook, /saved\?\.drawerPinned === true/);
 	assert.match(hook, /toggleDrawerPinned/);
-	const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const tabs = sessionTabsBarSource;
 	assert.match(tabs, /header-drawer-toggle/);
 	assert.match(tabs, /PanelRight/);
 	// 抽屉开关：关闭态在会话 Tab 栏最右侧；打开后搬进抽屉活动栏左端，本栏隐藏

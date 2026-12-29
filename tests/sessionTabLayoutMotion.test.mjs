@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 /**
  * Tab 栏「关闭后收拢」的动画策略（P0-1）。
@@ -41,7 +42,7 @@ test("关掉再开回同一个 id 是两次结构变化", () => {
 });
 
 test("接线：Tab 用 motion 包装层按生成数播位移，reduced-motion 下归零", () => {
-	const source = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const source = sessionTabsBarSource;
 	assert.match(source, /import \{\s*motion,\s*useReducedMotion\s*\} from "motion\/react"/, "必须用仓库既有的 motion 库");
 	assert.match(source, /from "\.\.\/\.\.\/lib\/ease"/, "运动常量统一从 @/lib/ease 取");
 	assert.match(source, /resolveTabLayoutGeneration/, "生成数必须来自可单测的纯函数");
@@ -51,6 +52,6 @@ test("接线：Tab 用 motion 包装层按生成数播位移，reduced-motion �
 });
 
 test("接线：待渲染顺序复用 flattenSessionTabBarEntries，不另写展开逻辑", () => {
-	const source = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const source = sessionTabsBarSource;
 	assert.match(source, /flattenSessionTabBarEntries\(tabBarEntries\)/, "顺序必须与 Ctrl+Tab 循环同源（issue #346）");
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 // ===== beui AnimatedBadge 组件拷贝 =====
 
@@ -37,10 +38,10 @@ test("motion dependency and ease helpers available", () => {
 // ===== 会话 Tab 栏接入 =====
 
 test("session tab uses AnimatedBadge instead of raw pulse dot", () => {
-	const source = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const source = sessionTabsBarSource;
 	const statusSource = readFileSync("src/renderer/src/utils/sessionStatusBadge.ts", "utf8");
-	assert.match(source, /import \{ AnimatedBadge \} from "\.\.\/motion\/animated-badge";/);
-	assert.match(source, /import \{ sessionStatusBadge \} from "\.\.\/\.\.\/utils\/sessionStatusBadge";/);
+	assert.match(source, /import \{ AnimatedBadge \} from "(?:\.\.\/)+motion\/animated-badge";/);
+	assert.match(source, /import \{ sessionStatusBadge \} from "(?:\.\.\/)+utils\/sessionStatusBadge";/);
 	// 裸圆点仅用于草稿标记；会话状态必须走 AnimatedBadge，不能退回独立状态圆点。
 	const rawDotLines = source.split("\n").filter((line) => /size-1\.5 shrink-0 rounded-full/.test(line));
 	assert.ok(rawDotLines.length > 0, "草稿圆点仍应保留");
@@ -68,7 +69,7 @@ test("session tab uses AnimatedBadge instead of raw pulse dot", () => {
 });
 
 test("session tab active background is instant (no shared-layout slide between tabs)", () => {
-	const source = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const source = sessionTabsBarSource;
 	// 用户明确要求去掉切 Tab 时「选中底色从旧 Tab 滑到新 Tab」的移动动画：栏内不再引入
 	// motion 共享投影（layoutId/layoutRoot），底色改为激活 Tab 自身的普通 span，切换瞬时出现。
 	// 注意区分：单 Tab 自身的 layout="position"（关闭中间 Tab 后右侧 Tab 收拢，见
@@ -89,7 +90,7 @@ test("sidebar SessionTree still uses its own status dot (unchanged)", () => {
 });
 
 test("session menu (moved out of the tab bar) keeps state-based disable with visible gray", () => {
-	const source = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const source = sessionTabsBarSource;
 	const menu = readFileSync("src/renderer/src/components/session/SessionActionsMenu.tsx", "utf8");
 	const control = readFileSync("src/renderer/src/components/session/SessionActionsControl.tsx", "utf8");
 	// “切换到此会话”已移除（点击 Tab 本体即切换，菜单项冗余）

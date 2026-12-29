@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 /**
  * 批量/连发场景的 toast 聚合回归：
@@ -121,7 +122,7 @@ test("配置批量保存静默子页成功 toast，只弹一条汇总", async ()
 	assert.match(orchestration, /if \(keys\.length === 1\) return saveByKey\(keys\[0\]\)/, "单一脏来源保留该页原本的具体提示，不静默也不换成泛化汇总");
 	const modal = readFileSync("src/renderer/src/ConfigModal.tsx", "utf8");
 	assert.match(modal, /createGuardedShowToast\(showNotice\)/);
-	const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+	const settingsModal = settingsModalSource;
 	assert.match(settingsModal, /const coalesceToasts = settingsSources \+ independentSources > 1;/);
 	assert.match(settingsModal, /coalesceToasts \? await withConfigSaveToastsSuppressed\(saveIndependent\) : await saveIndependent\(\)/);
 	for (const file of ["src/renderer/src/components/app/settings/visionDraft.ts", "src/renderer/src/components/config/ImageGenSection.tsx", "src/renderer/src/components/config/VideoGenSection.tsx"]) {

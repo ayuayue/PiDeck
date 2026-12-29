@@ -657,9 +657,9 @@ export const McpTab = forwardRef<
 			{thirdPartyMcp !== null && thirdPartyMcp.length > 0 ? (
 				// 第三方接管型 MCP 扩展横幅：一句话后果 + 一句可复制卸载命令（计划 M5 文案口径）。
 				thirdPartyMcp.map((item) => (
-					<div key={item.source} className="rounded-md border border-[var(--color-warning,#d97706)]/40 bg-[color-mix(in_srgb,var(--color-warning,#d97706)_8%,var(--color-bg-panel))] px-3 py-2">
+					<div key={item.source} className="rounded-md border border-warning/40 bg-[color-mix(in_srgb,var(--color-warning)_8%,var(--color-bg-panel))] px-3 py-2">
 						<div className="flex items-center gap-1 text-control font-medium">
-							<TriangleAlert size={14} className="text-[var(--color-warning,#d97706)]" />
+							<TriangleAlert size={14} className="text-warning" />
 							{item.enabled ? t("config.mcp.thirdParty.title", { source: item.source }) : t("config.mcp.thirdParty.titleDisabled", { source: item.source })}
 						</div>
 						<p className="mt-1 text-micro text-muted-foreground">{item.enabled ? t("config.mcp.thirdParty.desc") : t("config.mcp.thirdParty.descDisabled")}</p>
@@ -798,10 +798,7 @@ export const McpTab = forwardRef<
 								{/* 选中 server 的状态行 */}
 								{selected && statusByName[selected] ? (
 									<div className="flex flex-wrap items-center gap-2 text-control">
-										<span
-											className={`size-1.5 shrink-0 rounded-full ${statusByName[selected].state === "connected" ? "bg-[var(--color-success)]" : statusByName[selected].state === "needs-auth" ? "bg-[var(--color-warning,#d97706)]" : statusByName[selected].state === "disabled" ? "bg-muted-foreground" : "bg-danger"}`}
-											aria-hidden="true"
-										/>
+										<span className={`size-1.5 shrink-0 rounded-full ${statusByName[selected].state === "connected" ? "bg-success" : statusByName[selected].state === "needs-auth" ? "bg-warning" : statusByName[selected].state === "disabled" ? "bg-muted-foreground" : "bg-danger"}`} aria-hidden="true" />
 										<span className="text-micro">
 											{statusByName[selected].state === "connected"
 												? t("config.mcp.status.connected", { count: statusByName[selected].tools.length })

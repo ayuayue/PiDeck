@@ -19,7 +19,7 @@ function withSampleRenderer(files, run) {
 	}
 }
 
-test("全仓 renderer UI 设计纪律零违例（死阴影变量 / 越界圆角 / 字面状态色 / 过淡正文 / contents+ref / web transition-all）", () => {
+test("全仓 renderer UI 设计纪律零违例（死阴影变量 / 越界圆角 / 字面状态色 / 过淡正文 / contents+ref / web transition-all / 裸 hex / 原生 select）", () => {
 	const { definedShadows, violations } = scanUiDesignDiscipline();
 	assert.ok(definedShadows.includes("--shadow-composer"), "必须能从 foundation.css 扫到既有阴影变量");
 	assert.deepEqual(violations, {
@@ -29,6 +29,8 @@ test("全仓 renderer UI 设计纪律零违例（死阴影变量 / 越界圆角 
 		fadedReadableText: [],
 		refOnDisplayContents: [],
 		webTransitionAll: [],
+		unregisteredHexLiterals: [],
+		rawNativeSelect: [],
 	});
 });
 
@@ -88,6 +90,40 @@ test("反例：display:contents 元素同时挂 ref（clientWidth 恒为 0）与
 			assert.equal(violations.refOnDisplayContents.length, 1);
 			assert.match(violations.refOnDisplayContents[0], /^components\/SettingsShell\.tsx:/);
 			assert.deepEqual(violations.webTransitionAll, ["web/WebHeader.tsx"]);
+		},
+	);
+});
+
+test("反例：未登记的裸 #hex 颜色报错，已登记豁免文件 / 注释 / URL 片段豁免", () => {
+	withSampleRenderer(
+		{
+			"styles/foundation.css": ":root {}",
+			"components/Brand.tsx": 'export const Brand = () => <div className="bg-[#3370FF]" />;',
+			"components/CommentOnly.tsx": ["// legacy #ff00aa color note", "/* block #123456 comment */", 'export const Ok = () => <a href="https://example.com/docs">ok</a>;'].join("\n"),
+			"components/BadHex.tsx": ['export const BadHex = () => <div className="text-[#ed5528]" />;', 'export const BadShort = () => <span style={{ color: "#abc" }} />;'].join("\n"),
+		},
+		(rendererRoot) => {
+			const { violations } = scanUiDesignDiscipline({
+				rendererRoot,
+				ignoreFiles: ["src/renderer/src/components/Brand.tsx"],
+			});
+			assert.deepEqual(violations.unregisteredHexLiterals, ["components/BadHex.tsx:1: #ed5528", "components/BadHex.tsx:2: #abc"]);
+		},
+	);
+});
+
+test("反例：桌面自研 TSX 的原生 <select> 报错，注释 / ui-shadcn / web 豁免", () => {
+	withSampleRenderer(
+		{
+			"styles/foundation.css": ":root {}",
+			"components/ui-shadcn/select.tsx": "export const S = () => <select />;",
+			"web/WebSelect.tsx": "export const W = () => <select />;",
+			"components/CommentSelect.tsx": "// replace <select> later\nexport const C = () => <div />;",
+			"components/BadSelect.tsx": 'export const B = () => <select className="h-9"><option value="a">A</option></select>;',
+		},
+		(rendererRoot) => {
+			const { violations } = scanUiDesignDiscipline({ rendererRoot });
+			assert.deepEqual(violations.rawNativeSelect, ["components/BadSelect.tsx:1: <select>"]);
 		},
 	);
 });

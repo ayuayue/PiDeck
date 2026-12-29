@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { readRendererStyles } from "./helpers/rendererStyles.mjs";
 import { configModalSource } from "./helpers/configModalSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const css = readRendererStyles();
 const shell = readFileSync("src/renderer/src/components/app/AppShell.tsx", "utf8");
@@ -43,7 +44,7 @@ test("wallpaper surfaces do not let bg-background utility hide the image", () =>
 });
 
 test("large settings dialogs inherit page wallpaper transparency", () => {
-	const settingsSource = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+	const settingsSource = settingsModalSource;
 	const projectResourcesSource = readFileSync("src/renderer/src/components/app/ProjectResourcesModal.tsx", "utf8");
 	const modelsSource = readFileSync("src/renderer/src/config/ModelsTab.tsx", "utf8");
 	const modelsTableSource = readFileSync("src/renderer/src/config/ModelsTable.tsx", "utf8");

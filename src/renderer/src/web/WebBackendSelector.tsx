@@ -16,7 +16,7 @@ import { Fragment, useState } from "react";
 import { Check, ChevronsUpDown, Image as ImageIcon, SquareTerminal } from "lucide-react";
 import type { AgentBackend } from "../../../shared/types";
 import { groupAcpTools } from "../../../shared/acpToolPresets";
-import { AcpToolLogo, AgentPresetLogo } from "@/components/session/SessionSourceBadge";
+import { AcpToolLogo, AgentPresetLogo } from "@/components/session/sessionSourceLogos";
 import { Button } from "@/components/ui-shadcn/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";

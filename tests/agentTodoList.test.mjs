@@ -148,8 +148,8 @@ test("widget popover follows wallpaper translucency, items use foreground text",
 	const src = todoListSource();
 	// pending 条目文字用前景色（黑）
 	assert.match(src, /status === "pending" && "text-foreground"/);
-	// 完成/取消保留淡色弱化（☑ 对勾已足够区分完成态）
-	assert.match(src, /status === "completed" && "text-muted-foreground\/60"/);
+	// 完成/取消保留弱化语义色（WCAG 可读升级后统一使用 text-text-tertiary，☑ 对勾已足够区分完成态）
+	assert.match(src, /status === "completed" && "text-text-tertiary"/);
 });
 
 test("official sibling helpers exist with required exports", () => {

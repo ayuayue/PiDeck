@@ -9,6 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const { SessionCatalog } = loadTsCommonJs("src/main/sessions/SessionCatalog.ts", {
 	stubs: { "../logging/sharedLogger": { getAppLogger: () => null } },
@@ -92,7 +93,7 @@ const drawer = readFileSync("src/renderer/src/components/workspace/DrawerSurface
 const tabAssembly = readFileSync("src/renderer/src/components/workspace/rightSidebarTabAssembly.tsx", "utf8");
 const tabsModel = readFileSync("src/renderer/src/utils/rightSidebarTabs.ts", "utf8");
 const workspaceHook = readFileSync("src/renderer/src/hooks/useWorkspacePanels.ts", "utf8");
-const tabsMenu = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+const tabsMenu = sessionTabsBarSource;
 const sidebarMenu = readFileSync("src/renderer/src/components/sidebar/SidebarContent.tsx", "utf8");
 const app = rendererAppSource;
 

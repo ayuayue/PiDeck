@@ -1355,6 +1355,16 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
+  .config-sidebar-group {
+    min-width: 0;
+  }
+  .config-sidebar-group + .config-sidebar-group {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    padding-left: var(--space-2);
+    border-left: 1px solid var(--color-border-subtle);
+  }
 }:root[data-theme="dark"] .search-box, :root[data-theme="dark"] .composer-box, :root[data-theme="dark"] .config-provider-card, :root[data-theme="dark"] .config-provider-form, :root[data-theme="dark"] .config-field input, :root[data-theme="dark"] .config-field select, :root[data-theme="dark"] .config-field textarea, :root[data-theme="dark"] .session-card, :root[data-theme="dark"] .codex-session-row, :root[data-theme="dark"] .codex-import-toolbar, :root[data-theme="dark"] .config-provider-body{
   background: var(--color-bg-muted);
   color: var(--color-text-primary);

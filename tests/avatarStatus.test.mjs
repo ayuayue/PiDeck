@@ -54,9 +54,10 @@ test("default theme is neutral while green remains an explicit option", () => {
 test("sidebar project groups and splitters use soft neutral boundaries", () => {
 	const projectGroupStyles = workspaceStyles.match(/\.chat-list-pane\.v3-braun \.sidebar-body \.project-group \{([\s\S]*?)\n\}/)?.[1] ?? "";
 	assert.doesNotMatch(projectGroupStyles, /border-bottom:/);
-	assert.match(foundation, /\.splitter::before \{[\s\S]*?box-shadow: 0 0 6px/);
-	assert.match(foundation, /\.splitter:hover::before,[\s\S]*?box-shadow: 0 0 6px/);
-	assert.doesNotMatch(foundation, /\.splitter:hover::before,[\s\S]*--color-accent\) 32%/);
+	assert.match(foundation, /\.splitter::before \{[\s\S]*?background: color-mix\(in srgb, var\(--color-border-subtle\) 50%, transparent\);/);
+	assert.match(foundation, /\.splitter:hover::before,[\s\S]*?background: color-mix\(in srgb, var\(--color-text-tertiary\) 55%, transparent\);/);
+	assert.doesNotMatch(foundation, /\.splitter(?::hover)?::before[^}]*box-shadow:/);
+	assert.doesNotMatch(foundation, /\.splitter:hover::before,[\s\S]*?--color-accent\) 32%/);
 });
 
 test("ProjectAvatar exposes status as an accessible, theme-aware indicator", () => {

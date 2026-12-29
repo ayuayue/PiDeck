@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const { parseAddFavoriteInput } = loadTsCommonJs("src/main/favorites/favoriteInput.ts");
 const { FavoritesStore } = loadTsCommonJs("src/main/favorites/FavoritesStore.ts");
@@ -93,7 +94,7 @@ test("收藏页筛选：会话 kind 可单独筛出，搜索命中标题", () =>
 
 test("入口接线：侧栏/标签页/收藏页共用 useFavorites 与会话导航 atom", () => {
 	const sidebar = readFileSync("src/renderer/src/components/sidebar/SidebarContent.tsx", "utf8");
-	const tabs = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const tabs = sessionTabsBarSource;
 	const workspace = readFileSync("src/renderer/src/components/favorites/FavoritesWorkspace.tsx", "utf8");
 	const hook = readFileSync("src/renderer/src/hooks/useFavorites.ts", "utf8");
 	assert.match(hook, /favoritedSessionIds: ReadonlySet<string>/);

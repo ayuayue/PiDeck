@@ -24,7 +24,7 @@ function RestoreIcon() {
 	return (
 		<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="none">
 			<rect x="3.25" y="1.75" width="6.5" height="6.5" stroke="currentColor" strokeWidth="1.35" />
-			<rect x="1.75" y="3.75" width="6.5" height="6.5" stroke="currentColor" strokeWidth="1.35" fill="var(--color-bg-sidebar, #fff)" />
+			<rect x="1.75" y="3.75" width="6.5" height="6.5" stroke="currentColor" strokeWidth="1.35" fill="var(--color-bg-sidebar)" />
 		</svg>
 	);
 }

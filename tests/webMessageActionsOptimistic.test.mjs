@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
 
 /**
  * Web 端消息编辑/删除乐观更新的两道闸：
@@ -58,7 +59,7 @@ test("removeMessageOptimistic 只摘目标一条，后续回复保留（墓碑 r
 });
 
 test("接线契约：WebChatApp 先乐观落地再 await 服务端，删除先播退场动画", () => {
-	const source = readFileSync(new URL("../src/renderer/src/web/WebChatApp.tsx", import.meta.url), "utf8");
+	const source = webChatAppSource;
 	const editApply = source.indexOf("replaceMessageTextOptimistic(messages, messageId, newText)");
 	const editAwait = source.indexOf("await editRuntimeMessage(");
 	assert.ok(editApply > 0 && editAwait > 0 && editApply < editAwait, "编辑必须先乐观替换文本，再 await editRuntimeMessage");

@@ -5,6 +5,7 @@ import { sessionComposerControllerSource } from "./helpers/sessionComposerContro
 
 import { preloadSource } from "./helpers/preloadSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 /**
  * 生图契约：独立 imagegen.json、IPC 三处同步、composer 不读会话 LLM、
  * extraParams 驱动底栏、i18n key 对齐。
@@ -129,7 +130,7 @@ test("生图模式「+」菜单提供参考图上传入口（生视频仍无附�
 test("composer 生图底栏用独立配置，不读会话 LLM", () => {
 	const options = readFileSync("src/renderer/src/components/session/ComposerImageGenOptions.tsx", "utf8");
 	const area = readFileSync("src/renderer/src/components/session/ComposerArea.tsx", "utf8");
-	const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+	const settingsModal = settingsModalSource;
 	const configUi = readFileSync("src/renderer/src/components/config/ImageGenSection.tsx", "utf8");
 	assert.match(composerComponents, /imageGenOptions\?:/);
 	assert.match(composerComponents, /ComposerImageGenOptions/);

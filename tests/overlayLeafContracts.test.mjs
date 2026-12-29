@@ -186,6 +186,7 @@ test("background updater UI is snapshot-driven and installation remains user-con
 test("Import error renders as a fixed high-z-index alert and disappears when cleared", () => {
 	const jsx = (type, props) => ({ type, props: props ?? {} });
 	const { renderImportError } = compile("components/overlays/ImportOverlayHost.tsx", {
+		react: { lazy: (loader) => loader, Suspense: "suspense" },
 		"react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
 		"../app/ImportModals": {},
 	});

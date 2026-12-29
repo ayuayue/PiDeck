@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { ChevronRight, Coffee, ExternalLink, FolderGit2, Globe, ScrollText, Tag } from "lucide-react";
 import type { AppInfo } from "../../../../shared/types";
 import { desktopApi } from "../../desktopApi";
@@ -9,7 +9,8 @@ import { LogoMark } from "./LogoMark";
 import { useAppDisplayName } from "./PiTuiLogo";
 import { Button } from "../ui-shadcn/button";
 import { ChangelogDialog } from "./settings/ChangelogDialog";
-import { SupportPiDeckDialog } from "./SupportPiDeckDialog";
+
+const LazySupportPiDeckDialog = lazy(() => import("./SupportPiDeckDialog").then((m) => ({ default: m.SupportPiDeckDialog })));
 
 /** 官网入口：站点自己的自定义域名（CNAME 即是它），不随仓库 owner / 改名漂移；点击强制系统浏览器打开。 */
 const WEBSITE_URL = "https://pideck.caoayu.top/";
@@ -140,7 +141,11 @@ export function AboutPopover(props: AboutPopoverProps) {
           动画不会卸载弹窗。打开弹窗时面板主动关闭（见 aboutOpen 注释），二者不再同时
           存活，无需再像旧实现那样用 dismissExemptOnOutside 豁免外点判定。 */}
 			<ChangelogDialog open={changelogOpen} onOpenChange={setChangelogOpen} />
-			<SupportPiDeckDialog open={supportOpen} onOpenChange={setSupportOpen} />
+			{supportOpen ? (
+				<Suspense fallback={null}>
+					<LazySupportPiDeckDialog open={supportOpen} onOpenChange={setSupportOpen} />
+				</Suspense>
+			) : null}
 		</MorphPopover>
 	);
 }

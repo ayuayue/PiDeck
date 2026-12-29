@@ -11,7 +11,7 @@ import { ImageIcon } from "lucide-react";
 import type { AgentBackend } from "../../../shared/types";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { AcpToolLogo, DshLogo } from "@/components/session/SessionSourceBadge";
+import { AcpToolLogo, DshLogo } from "@/components/session/sessionSourceLogos";
 import type { WebAcpTool } from "./webTypes";
 
 export function WebBackendMark(props: { backend?: AgentBackend; acpToolId?: string; acpTools?: WebAcpTool[]; className?: string }) {

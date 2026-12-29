@@ -117,5 +117,5 @@ function CellEditor(props: { value: string; onDraft: (value: string) => void; on
 	if (multiline) {
 		return <textarea rows={Math.min(6, props.value.split("\n").length)} className={className} value={props.value} autoFocus onChange={(e) => props.onDraft(e.target.value)} onBlur={props.onCommit} onKeyDown={stopKeys} />;
 	}
-	return <input type="text" className={className} value={props.value} autoFocus onChange={(e) => props.onDraft(e.target.value)} onBlur={props.onCommit} onKeyDown={stopKeys} />;
+	return <input type="text" data-slot="input" className={className} value={props.value} autoFocus onChange={(e) => props.onDraft(e.target.value)} onBlur={props.onCommit} onKeyDown={stopKeys} />;
 }

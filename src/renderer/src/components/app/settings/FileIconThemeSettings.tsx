@@ -11,7 +11,7 @@ import { t, type TranslationKey } from "../../../i18n";
 import { desktopApi } from "../../../desktopApi";
 import { showNotice } from "../../../utils/notice";
 import { registerCustomIconThemePacks } from "../../../fileIconTheme/runtimeState";
-import { BUILTIN_ICON_THEME_LICENSES } from "../../../assets/fileIconThemes";
+import { BUILTIN_ICON_THEME_LICENSES } from "../../../assets/fileIconThemes/licenses";
 import { Button } from "../../ui-shadcn/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui-shadcn/dialog";

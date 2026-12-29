@@ -10,7 +10,8 @@ test("shadcn Progress exposes value through aria semantics", () => {
 	assert.match(progress, /ProgressPrimitive\.Root/);
 	// value 必须传给 Radix Root，由 Radix 生成 aria-valuenow；同时驱动 Indicator 位移。
 	assert.match(progress, /value=\{value\}/);
-	assert.match(progress, /bg-primary h-full w-full flex-1 transition-all/);
+	assert.match(progress, /bg-primary h-full w-full flex-1 transition-transform/);
+	assert.doesNotMatch(progress, /transition-all/);
 	assert.match(progress, /`translateX\(-\$\{100 - \(value \|\| 0\)\}%\)`/);
 });
 

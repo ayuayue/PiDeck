@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { sessionTabsBarSource } from "./helpers/sessionTabsBarSources.mjs";
 
 const { buildProjectTabGroups, buildSessionTabBarEntries, flattenSessionTabBarEntries, projectGroupColor, GROUP_COLOR_VALUES } = loadTsCommonJs("src/renderer/src/utils/sessionTabGroups.ts");
 const { cycleSessionTab } = loadTsCommonJs("src/renderer/src/utils/sessionTabs.ts");
@@ -119,7 +120,7 @@ test("Ctrl+Tab 接线：循环顺序必须消费共享显示顺序（不得直�
 });
 
 test("标签栏渲染：显示单元来自共享 selector（与 Ctrl+Tab 同源）", () => {
-	const bar = readFileSync("src/renderer/src/components/session/SessionTabsBar.tsx", "utf8");
+	const bar = sessionTabsBarSource;
 	assert.match(bar, /buildSessionTabBarEntries\s*\(/);
 	// 渲染循环必须消费 selector 的结果，不得再自行 in-loop 聚拢（那是分叉的来源）
 	assert.match(bar, /for\s*\(\s*const entry of tabBarEntries\s*\)/);

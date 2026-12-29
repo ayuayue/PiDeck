@@ -8,6 +8,7 @@ import { TooltipProvider } from "./components/ui-shadcn/tooltip";
 import { Toaster } from "./components/ui-shadcn/sonner";
 import { ensureI18nLocale, resolveLocale, setI18nLocale, t } from "./i18n";
 import { dismissBootOverlay } from "./utils/bootOverlay";
+import { isUiGallerySearch } from "./utils/uiGalleryMode";
 import { installPerfProbe } from "./utils/perfProbe";
 import { showNotice } from "./utils/notice";
 import "./styles.css";
@@ -129,6 +130,9 @@ if (isMiniOverlayMode) {
 	document.body.classList.add("mini-overlay-mode");
 }
 
+const isUiGalleryMode = isUiGallerySearch(window.location.search);
+const UiGallery = React.lazy(() => import("./components/dev/UiGallery").then((m) => ({ default: m.UiGallery })));
+
 /**
  * 首屏词典按系统语言（navigator）预加载，加载完再挂载 React：
  * 三份词典不再静态进首屏 chunk（见 i18n.ts 的按需加载说明），只加载当前一份。
@@ -144,7 +148,13 @@ void ensureI18nLocale(initialLocale)
 				<AppErrorBoundary>
 					{/* shadcn Tooltip 必须在 Provider 树内使用（#115 U1） */}
 					<TooltipProvider>
-						<App />
+						{isUiGalleryMode ? (
+							<React.Suspense fallback={null}>
+								<UiGallery />
+							</React.Suspense>
+						) : (
+							<App />
+						)}
 						{/* 全局 toast 出口（#115）：showNotice 经 sonner 在此渲染 */}
 						<Toaster />
 					</TooltipProvider>

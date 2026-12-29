@@ -5,6 +5,7 @@ import test from "node:test";
 
 import { preloadSource } from "./helpers/preloadSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 /**
  * 生视频契约（对标 tests/imageGenContract.test.mjs）：
  * IPC 三处同步、pideck-video 协议装配、CSP 白名单、渲染层接线、i18n 三语对齐。
@@ -109,7 +110,7 @@ test("i18n 三语对齐：核心键在三个 locale 都存在", () => {
 });
 
 test("设置页渲染面：VideoGenSettingsTab 挂载在 SettingsModal", () => {
-	const settingsModal = read("src/renderer/src/components/app/SettingsModal.tsx");
+	const settingsModal = settingsModalSource;
 	assert.match(settingsModal, /VideoGenSettingsTab/);
 	assert.match(settingsModal, /videogen/);
 });

@@ -173,6 +173,11 @@
      真实文字用途不达标；amber-800 白底 6.85:1、15% 透明底 5.46:1（见 tests/themeContrast.test.mjs）。 */
   --color-warning: #854d0e;
   --color-info: #1d4ed8;
+  /* 上下文占用构成图例色（SessionContextMeter 三段 / 两段条）。 */
+  --color-context-conversation: #2563eb;
+  --color-context-system: #94a3b8;
+  --color-context-system-tools: rgb(167, 139, 250);
+  --color-context-tools: rgb(167, 139, 250);
   /* 工具身份色（工具行图标 / MCP 来源徽标 / ask 工具卡）：默认继承 --color-info，
      保持各主题现有观感不变；皮肤可在自身色板块覆盖（fresh-green 用青绿替换冷蓝），
      与 --color-thinking 同属「身份色」——状态色（info/警告/危险）与身份色解耦，
@@ -631,6 +636,8 @@
   --color-brand-rose: #9ca3af;
   --color-info: #60a5fa;
   --color-thinking: #818cf8;
+  --color-context-conversation: #60a5fa;
+  --color-context-system: #94a3b8;
   /* 引用 chip 身份色暗色档：比浅色提亮一档，保证在深灰底上有足够辨识度
      （实测文字/底色 5.2~7.7:1，均达 AA）。 */
   --color-identity-tool: #7dd3fc;

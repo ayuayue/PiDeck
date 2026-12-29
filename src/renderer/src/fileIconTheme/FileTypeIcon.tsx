@@ -9,8 +9,8 @@ import { useState, useSyncExternalStore } from "react";
 import { lookupFileIcon, lookupFolderIcon } from "../../../shared/fileIconThemeManifest";
 import { DEFAULT_FILE_ICON_THEME, isBuiltinFileIconTheme, type BuiltinFileIconThemeId } from "../../../shared/types/fileIconTheme";
 import { cn } from "../lib/utils";
-import { BUILTIN_ICON_THEME_BUNDLES } from "../assets/fileIconThemes";
-import { getActiveFileIconSize, getActiveFileIconThemeSetting, getCustomPackByValue, getFileIconRuntimeToken, getServerFileIconToken, isDarkAppearance, subscribeFileIconRuntime, useEnsureCustomIconThemes } from "./runtimeState";
+import { BUILTIN_ICON_THEME_BUNDLES, ensureBuiltinIconTheme } from "../assets/fileIconThemes";
+import { bumpFileIconRuntime, getActiveFileIconSize, getActiveFileIconThemeSetting, getCustomPackByValue, getFileIconRuntimeToken, getServerFileIconToken, isDarkAppearance, subscribeFileIconRuntime, useEnsureCustomIconThemes } from "./runtimeState";
 
 // SVG 字符串 → data URI 的轻量缓存（只缓存实际显示过的图标；超过上限整体清理防膨胀）
 const uriCache = new Map<string, string>();
@@ -28,6 +28,10 @@ const fallbackCache = new Map<string, string>();
 
 function builtinSvgUrl(bundleId: BuiltinFileIconThemeId, fileName: string, isDir: boolean, isExpanded: boolean, isDark: boolean): string | null {
 	const bundle = BUILTIN_ICON_THEME_BUNDLES[bundleId];
+	if (!bundle) {
+		void ensureBuiltinIconTheme?.(bundleId, bumpFileIconRuntime);
+		return null;
+	}
 	const manifest = isDark && bundle.darkManifest ? bundle.darkManifest : bundle.manifest;
 	const r = isDir ? lookupFolderIcon(manifest, fileName, isExpanded, false, isDark) : lookupFileIcon(manifest, fileName, isDark);
 	if (typeof r.id !== "number") return null;
@@ -40,6 +44,7 @@ function getFallbackSrc(isDir: boolean, isExpanded: boolean, isDark: boolean): s
 	const cached = fallbackCache.get(key);
 	if (cached) return cached;
 	const bundle = BUILTIN_ICON_THEME_BUNDLES[DEFAULT_FILE_ICON_THEME];
+	if (!bundle) return "";
 	const manifest = bundle.manifest;
 	const r = isDir ? lookupFolderIcon(manifest, "fallback", isExpanded, false, isDark) : lookupFileIcon(manifest, "fallback.zzzunknown", false);
 	const svg = typeof r.id === "number" ? bundle.icons[r.id] : undefined;

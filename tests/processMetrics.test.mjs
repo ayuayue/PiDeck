@@ -12,6 +12,7 @@ import { preloadSource } from "./helpers/preloadSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 import { agentManagerSource } from "./helpers/agentManagerSources.mjs";
 import { configModalSource } from "./helpers/configModalSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 import { readSessionRuntimeCoordinatorSources } from "./helpers/sessionRuntimeCoordinatorSources.mjs";
 // ===== 纯函数：批量采样的进程表解析 =====
 
@@ -263,7 +264,7 @@ test("ProcessMetricsTab wires table columns and refresh", () => {
 });
 
 test("SettingsModal registers process tab; ConfigModal no longer hosts it", () => {
-	const settings = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+	const settings = settingsModalSource;
 	const config = configModalSource;
 	// 进程监控已从 Pi 管理界面迁入设置：SettingsModal 以 TAB_META 注册 tab
 	//（labelKey 走 i18n）+ lazy ProcessMetricsTab 渲染；ConfigModal 移除。

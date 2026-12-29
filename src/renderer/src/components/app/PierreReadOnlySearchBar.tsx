@@ -294,6 +294,7 @@ export function PierreReadOnlySearchBar(props: { hostRef: RefObject<HTMLDivEleme
 			<input
 				ref={inputRef}
 				type="text"
+				data-slot="input"
 				value={query}
 				aria-label={t("editor.pierre.searchPlaceholder")}
 				placeholder={t("editor.pierre.searchPlaceholder")}

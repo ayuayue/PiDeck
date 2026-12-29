@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { configModalSource } from "./helpers/configModalSources.mjs";
 import { gitPanelSource } from "./helpers/gitPanelSources.mjs";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 const rendererRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer", "src");
 
@@ -25,7 +26,7 @@ const TIMELINE_CONTROLLER = sessionTimelineControllerSource;
 const CONFIG_MODAL = configModalSource;
 
 test("设置页在 ≤820px 恢复上下横排导航，窄内容列下 SettingRows 换行且搜索栏不重复放大镜", () => {
-	const source = read("components/app/SettingsModal.tsx"),
+	const source = settingsModalSource,
 		search = read("components/app/settings/SettingsSearchBox.tsx"),
 		rows = read("components/app/settings/SettingRows.tsx"),
 		surfaces = read("styles/surfaces.css");
@@ -76,8 +77,8 @@ test("Workbench Dialog 尺寸常量单源（Wave 2 §5.3）", () => {
 	// 单源规则只约束真正的 Workbench Dialog（ConfigModal 等）。
 	assert.match(CONFIG_MODAL, /WORKBENCH_DIALOG_SIZE_CLASS/, "ConfigModal 引用共享尺寸");
 	// 设置自 f66a4eec0 起是会话列里的页面 Tab（铺满整列），不再共用弹框尺寸。
-	assert.doesNotMatch(read("components/app/SettingsModal.tsx"), /WORKBENCH_DIALOG_SIZE_CLASS/, "设置页面不应再套弹框尺寸");
-	assert.match(read("components/app/SettingsModal.tsx"), /className="settings-modal flex min-h-0 flex-1 flex-col/, "设置页面铺满会话列");
+	assert.doesNotMatch(settingsModalSource, /WORKBENCH_DIALOG_SIZE_CLASS/, "设置页面不应再套弹框尺寸");
+	assert.match(settingsModalSource, /className="settings-modal flex min-h-0 flex-1 flex-col/, "设置页面铺满会话列");
 });
 
 test("Changelog 阅读壳单源：桌面/pi 两消费方不自带 markdown 载体", () => {

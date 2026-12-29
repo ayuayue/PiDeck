@@ -63,9 +63,11 @@ test("装配契约：保存并关闭汇总全部脏来源（不再只存当前 t
 	assert.match(configModal, /roots\.add\(key\.startsWith\("dsh:"\) \? "dsh" : key\)/);
 	// 保存顺序必须经 orderDirtyKeysForSave：settings 最后保存，否则它的 force 重载
 	// 会连带把 models/auth/raw 的未保存草稿冲成磁盘内容（保存并关闭路径同样适用）。
-	assert.match(configModal, /for \(const key of orderDirtyKeysForSave\(roots\)\)/);
+	assert.match(configModal, /const keys = orderDirtyKeysForSave\(roots\)\.filter\(isStillDirty\)/);
+	assert.match(configModal, /saveDirtyKeys\(roots,/);
 	assert.doesNotMatch(configModal, /for \(const key of roots\)/);
-	assert.match(configModal, /saveByKey\(key\)/);
+	assert.match(configModal, /saveByKey\(keys\[0\]\)/);
+	assert.match(configModal, /saveByKey\(key, \{ silentToast: true \}\)/);
 });
 
 test("DSH 子分区使用稳定脏 key，侧栏黄点才能归并到导航", () => {

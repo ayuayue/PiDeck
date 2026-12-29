@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 function read(path) {
 	return readFileSync(path, "utf8");
@@ -19,7 +20,7 @@ function block(source, selector) {
 test("settings shell keeps section gap above heading gap above row padding", () => {
 	const section = read("src/renderer/src/components/app/settings/SettingsStorageTab.tsx");
 	const rows = read("src/renderer/src/components/app/settings/SettingRows.tsx");
-	const modal = read("src/renderer/src/components/app/SettingsModal.tsx");
+	const modal = settingsModalSource;
 	const surfaces = read("src/renderer/src/styles/surfaces.css");
 	assert.match(section, /divided \? "mt-4 border-t border-border-subtle pt-4"/);
 	assert.match(section, /boxed === false \? <div className="pb-1">/);

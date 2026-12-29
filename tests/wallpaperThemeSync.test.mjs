@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as esbuild from "esbuild";
+import { settingsModalSource } from "./helpers/settingsModalSources.mjs";
 
 /**
  * issue #297 回归：主题「跟随系统」+ 图片背景时，系统深浅色切换后界面不同步。
@@ -22,7 +23,7 @@ import * as esbuild from "esbuild";
 
 // 外观域已从 App.tsx 迁到 hooks/appearance/useAppAppearance.ts（useAppAppearance）
 const app = readFileSync("src/renderer/src/hooks/appearance/useAppAppearance.ts", "utf8");
-const settingsModal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
+const settingsModal = settingsModalSource;
 const settingsPreview = readFileSync("src/renderer/src/components/app/settings/useSettingsAppearancePreview.ts", "utf8");
 const appTsx = readFileSync("src/renderer/src/App.tsx", "utf8");
 
