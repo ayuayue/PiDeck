@@ -325,6 +325,17 @@ export interface FileContent {
   binary: boolean;
   truncated: boolean;
   content: string;
+  absolutePath?: string;
+  relativePath?: string;
+  writable?: boolean;
+}
+
+export interface FileWriteResult {
+  ok: boolean;
+  path: string;
+  absolutePath: string;
+  relativePath?: string | null;
+  size: number;
 }
 
 export interface GitFile {
@@ -742,7 +753,7 @@ export interface AppSettings {
   acpToolCount: number;
 }
 
-export type EditorOpenMode = "default" | "ask";
+export type EditorOpenMode = "builtin" | "default" | "ask";
 
 export interface DetectedEditor {
   id: string;
@@ -943,6 +954,8 @@ export interface PideckApi {
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number, turnLimit?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
+  fileReadPath?(input: { projectId?: string; path: string }): Promise<FileContent>;
+  fileWritePath?(input: { projectId?: string; path: string; content: string }): Promise<FileWriteResult>;
   savePaste(text: string): Promise<string>;
   fileSearch(projectId: string, query: string, limit?: number): Promise<FileSearchResponse>;
   projectWatch(projectId: string): Promise<ProjectWatchSignature>;
@@ -1019,7 +1032,7 @@ export interface PideckApi {
   detectEditors?(): Promise<{ editors: DetectedEditor[] }>;
   openInEditor?(input: OpenInEditorInput): Promise<{ ok: boolean; editorId: string; editorName: string; path: string }>;
   openImageData?(input: { dataUrl: string; name?: string }): Promise<{ ok: boolean; path: string }>;
-  readLocalImage?(input: { projectId?: string; path: string }): Promise<LocalImageData>;
+  readLocalImage?(input: { projectId?: string; path: string; projectOnly?: boolean }): Promise<LocalImageData>;
   sessionGoals?(): Promise<{ goals: Record<string, SessionGoal> }>;
   setSessionGoal?(sessionId: string, goal: SessionGoal): Promise<{ ok: boolean }>;
   deleteSessionGoal?(sessionId: string): Promise<{ ok: boolean }>;
@@ -1084,6 +1097,8 @@ export const coreApi: PideckApi = {
     }),
   fileTree: (projectId, path = "") => request<FileTreeResponse>("files.tree", { projectId, path }),
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),
+  fileReadPath: (input) => request<FileContent>("files.readPath", input),
+  fileWritePath: (input) => request<FileWriteResult>("files.writePath", input),
   savePaste: (text) => request<string>("paste.save", { id: randomBytes(10).toString("hex"), text }),
   fileSearch: (projectId, query, limit = 12) =>
     request<FileSearchResponse>("files.search", { projectId, query, limit }),

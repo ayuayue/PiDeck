@@ -1094,27 +1094,16 @@ pub fn reveal_in_file_manager(target: &Path) -> Result<(), String> {
 
 fn resolve_target_path(project_root: Option<&Path>, raw_path: &str) -> Result<PathBuf, String> {
     let trimmed = raw_path.trim();
-    if trimmed.contains('\0') || trimmed.contains('\n') || trimmed.contains('\r') {
-        return Err("路径包含非法控制字符".to_owned());
-    }
-    let path = if trimmed.is_empty() {
-        project_root
+    if trimmed.is_empty() {
+        let path = project_root
             .map(Path::to_path_buf)
-            .ok_or_else(|| "缺少要打开的目标路径".to_owned())?
-    } else {
-        let candidate = PathBuf::from(trimmed);
-        if candidate.is_absolute() {
-            candidate
-        } else if let Some(root) = project_root {
-            root.join(trimmed.trim_start_matches(['/', '\\']))
-        } else {
-            return Err("相对路径缺少项目根目录".to_owned());
+            .ok_or_else(|| "缺少要打开的目标路径".to_owned())?;
+        if !path.exists() {
+            return Err(format!("目标路径不存在：{}", path.display()));
         }
-    };
-    if !path.exists() {
-        return Err(format!("目标路径不存在：{}", path.display()));
+        return Ok(path);
     }
-    Ok(path)
+    crate::files::resolve_readable_path(project_root, trimmed)
 }
 
 pub fn open_target(
@@ -1193,10 +1182,14 @@ fn ext_to_image_mime(ext: &str) -> Option<&'static str> {
 }
 
 /// 读取本地图片文件并编码为 base64 data URL（供 Markdown 本地图片与灯箱预览/复制使用）。
-pub fn read_local_image(project_root: Option<&Path>, raw_path: &str) -> Result<Value, String> {
-    let target = match project_root {
-        Some(root) => crate::files::resolve_inside(root, raw_path)?,
-        None => resolve_target_path(None, raw_path)?,
+pub fn read_local_image(project_root: Option<&Path>, raw_path: &str, project_only: bool) -> Result<Value, String> {
+    let target = if project_only {
+        match project_root {
+            Some(root) => crate::files::resolve_inside(root, raw_path)?,
+            None => resolve_target_path(None, raw_path)?,
+        }
+    } else {
+        resolve_target_path(project_root, raw_path)?
     };
     if !target.is_file() {
         return Err("目标不是图片文件".to_owned());
@@ -1218,11 +1211,16 @@ pub fn read_local_image(project_root: Option<&Path>, raw_path: &str) -> Result<V
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "image".to_owned());
+    let display_path = if project_only {
+        project_root.map(|root| root.join(raw_path)).unwrap_or(target)
+    } else {
+        target
+    };
     Ok(json!({
         "dataUrl": data_url,
         "mimeType": mime,
         // 对外保留项目路径，避免 Windows canonicalize 的扩展路径前缀污染 file URL。
-        "path": project_root.map(|root| root.join(raw_path)).unwrap_or(target).to_string_lossy(),
+        "path": display_path.to_string_lossy(),
         "name": name,
         "size": bytes.len(),
     }))

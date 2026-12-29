@@ -103,7 +103,7 @@ pub struct SettingsFile {
     /// 默认外部编辑器 ID（空字符串表示自动使用检测到的首个编辑器）。
     #[serde(default)]
     pub default_editor_id: String,
-    /// 打开文件/项目行为：`default`（直接用默认编辑器打开）| `ask`（每次打开时选择编辑器）。
+    /// 打开文件/项目行为：`builtin`（内置分屏编辑器，默认）| `default`（直接用默认外部编辑器打开）| `ask`（每次打开时选择）。
     #[serde(default = "default_editor_open_mode")]
     pub editor_open_mode: String,
     /// 自动回收闲置的后台 pi 运行时以节省内存。
@@ -118,7 +118,7 @@ pub struct SettingsFile {
 }
 
 fn default_version() -> u32 {
-    1
+    2
 }
 fn default_backend() -> String {
     "pi".to_owned()
@@ -130,7 +130,7 @@ fn default_theme() -> String {
     "bright-white".to_owned()
 }
 fn default_editor_open_mode() -> String {
-    "default".to_owned()
+    "builtin".to_owned()
 }
 fn default_pi_runtime_mode() -> String {
     "auto".to_owned()
@@ -153,7 +153,8 @@ pub fn normalize_idle_runtime_timeout_min(raw: u32) -> u32 {
 pub fn normalize_editor_open_mode(raw: &str) -> &'static str {
     match raw.trim() {
         "ask" => "ask",
-        _ => "default",
+        "default" => "default",
+        _ => "builtin",
     }
 }
 
@@ -213,7 +214,7 @@ pub fn normalize_favorite_models(items: Vec<String>) -> Vec<String> {
 impl Default for SettingsFile {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: default_version(),
             default_backend: "pi".to_owned(),
             default_acp_tool_id: String::new(),
             acp_enabled: true,
@@ -249,11 +250,16 @@ pub fn load(state_dir: &Path) -> SettingsFile {
         .ok()
         .and_then(|raw| serde_json::from_str::<SettingsFile>(&raw).ok())
         .map(|mut settings| {
-            settings.version = 1;
+            let prev_version = settings.version;
+            settings.version = default_version();
             settings.theme = normalize_theme(&settings.theme).to_owned();
             settings.favorite_models = normalize_favorite_models(settings.favorite_models);
             settings.default_editor_id = settings.default_editor_id.trim().to_owned();
             settings.editor_open_mode = normalize_editor_open_mode(&settings.editor_open_mode).to_owned();
+            // v1 未区分内置分屏与外部编辑器；未显式指定默认外部编辑器时升级为内置分屏编辑器。
+            if prev_version < 2 && settings.editor_open_mode == "default" && settings.default_editor_id.is_empty() {
+                settings.editor_open_mode = "builtin".to_owned();
+            }
             settings.pi_runtime_mode = normalize_pi_runtime_mode(&settings.pi_runtime_mode).unwrap_or("auto").to_owned();
             settings.pi_executable_path = settings.pi_executable_path.trim().to_owned();
             settings.pi_node_path = settings.pi_node_path.trim().to_owned();
@@ -669,7 +675,7 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     }
     if let Some(open_mode) = payload.get("editorOpenMode").and_then(Value::as_str) {
         let trimmed = open_mode.trim();
-        if !matches!(trimmed, "default" | "ask") {
+        if !matches!(trimmed, "builtin" | "default" | "ask") {
             return Err("未知外部编辑器打开模式".to_owned());
         }
         settings.editor_open_mode = trimmed.to_owned();
@@ -880,7 +886,7 @@ mod tests {
     fn external_editor_preferences_persist_and_validate() {
         let dir = temp_state();
         assert_eq!(load(&dir).default_editor_id, "");
-        assert_eq!(load(&dir).editor_open_mode, "default");
+        assert_eq!(load(&dir).editor_open_mode, "builtin");
 
         let updated = update_prefs(
             &dir,
@@ -897,6 +903,10 @@ mod tests {
         let view = settings_payload(&dir, &dir);
         assert_eq!(view["settings"]["defaultEditorId"], json!("cursor"));
         assert_eq!(view["settings"]["editorOpenMode"], json!("ask"));
+
+        let back_to_default = update_prefs(&dir, &json!({ "editorOpenMode": "default" })).unwrap();
+        assert_eq!(back_to_default["settings"]["editorOpenMode"], json!("default"));
+        assert_eq!(load(&dir).editor_open_mode, "default");
         let _ = fs::remove_dir_all(&dir);
     }
 

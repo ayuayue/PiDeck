@@ -171,3 +171,113 @@ test("消息内本地文件链接可按偏好打开或抽屉预览，Markdown �
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.texts().includes("2 / 2"));
 });
+
+const png = new URL("./assets/pideck-app-icon.png", import.meta.url).href;
+
+test("parseFileLinkTarget 与 linkifyLocalFilePaths 支持家目录、@ 引用、括号行列与紧邻中文路径", () => {
+  const homeTarget = parseFileLinkTarget("~/.pi/settings.json:4:2", "C:\\work\\alpha");
+  expect(homeTarget?.path).toBe("~/.pi/settings.json");
+  expect(homeTarget?.line).toBe(4);
+  expect(homeTarget?.column).toBe(2);
+  expect(homeTarget?.relativePath).toBeUndefined();
+
+  const atRef = parseFileLinkTarget("@src/main.ts:8", "C:\\work\\alpha");
+  expect(atRef?.relativePath).toBe("src/main.ts");
+  expect(atRef?.line).toBe(8);
+
+  const parenLoc = parseFileLinkTarget("src/app.ts(12,5)", "C:\\work\\alpha");
+  expect(parenLoc?.relativePath).toBe("src/app.ts");
+  expect(parenLoc?.line).toBe(12);
+  expect(parenLoc?.column).toBe(5);
+  expect(parenLoc?.displayName).toBe("app.ts:12:5");
+
+  const linked = linkifyLocalFilePaths("请检查src/app.ts(12,5)和~/.pi/settings.json以及@README.md。");
+  expect(linked).toContain(`[src/app.ts(12,5)](${encodePideckFileUrl("src/app.ts(12,5)")})`);
+  expect(linked).toContain(`[~/.pi/settings.json](${encodePideckFileUrl("~/.pi/settings.json")})`);
+  expect(linked).toContain(`[@README.md](${encodePideckFileUrl("@README.md")})`);
+});
+
+test("内置分屏编辑器支持从消息与文件抽屉打开、多标签切换、Markdown 预览与保存", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 860, platform: "windows" });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+
+  // 在设置中切换为「内置分屏编辑器」模式
+  await app.press("label:打开设置");
+  await app.waitUntil(() => app.texts().includes("外部编辑器"));
+  await app.press("label:外部编辑器打开方式：内置分屏编辑器");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("已设为在内置分屏编辑器中打开")), { timeout: 3000 });
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.texts().includes("外部编辑器"));
+
+  // 新建会话，在用户消息中发送本地路径，验证用户消息中的路径也可点击并在分屏编辑器中打开
+  await app.press("label:新建会话");
+  await app.waitUntil(() => app.texts().includes("开始一个新会话"));
+  await app.type("id:composer-input", "帮我看看 README.md");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("text:README.md"), { timeout: 4000 });
+
+  await app.press("text:README.md >> nth=0");
+  await app.waitUntil(() => app.layout("id:split-editor-pane") !== null, { timeout: 4000 });
+  // Markdown 默认打开渲染预览，支持一键切到源码编辑器再切回预览
+  await app.waitUntil(() => app.texts().some((t) => t.includes("PiDeck NSH 重构夹具项目")), { timeout: 4000 });
+  await app.press("label:切换到源码编辑");
+  await app.waitUntil(() => app.layout("label:代码编辑器 README.md") !== null, { timeout: 3000 });
+  await app.press("label:切换到文档预览");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("PiDeck NSH 重构夹具项目")), { timeout: 3000 });
+  await app.press("label:切换到源码编辑");
+  await app.waitUntil(() => app.layout("label:代码编辑器 README.md") !== null, { timeout: 3000 });
+
+  // 从文件抽屉再打开一个源码文件，验证多标签切换与关闭分屏
+  await app.press("文件");
+  await app.waitUntil(() => app.texts().includes("src"));
+  await app.press("src");
+  await app.waitUntil(() => app.texts().includes("main.ts"));
+  await app.press("main.ts");
+  await app.waitUntil(() => app.layout("label:代码编辑器 main.ts") !== null, { timeout: 4000 });
+
+  // 切回 README.md 标签并关闭 main.ts 标签
+  await app.press("label:切换编辑器标签 README.md");
+  await app.waitUntil(() => app.layout("label:代码编辑器 README.md") !== null, { timeout: 3000 });
+  await app.press("label:关闭编辑器标签 main.ts");
+  await app.waitUntil(() => app.layout("label:切换编辑器标签 main.ts") === null, { timeout: 3000 });
+
+  // 收起分屏编辑器
+  await app.press("label:收起分屏编辑器");
+  await app.waitUntil(() => app.layout("id:split-editor-pane") === null, { timeout: 3000 });
+});
+
+test("输入框粘贴图片发送后在时间线保留缩略图且支持点击大图预览", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows" });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+
+  await app.press("label:新建会话");
+  await app.waitUntil(() => app.texts().includes("开始一个新会话"));
+
+  // 切换到支持图片的模型（Claude Sonnet 4.6）
+  await app.press("DeepSeek V4 >> nth=0");
+  await app.waitUntil(() => app.texts().includes("Claude Sonnet 4.6"), { timeout: 3000 });
+  await app.press("Claude Sonnet 4.6");
+  await app.waitUntil(() => app.texts().includes("Claude Sonnet 4.6"), { timeout: 3000 });
+
+  await app.paste("id:composer-input", { files: [png] });
+  await app.waitFor("label:查看图片 1");
+
+  // 发送前可点击预览
+  await app.press("label:查看图片 1");
+  await app.waitFor("label:关闭图片预览");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:关闭图片预览"));
+
+  // 输入文字并发送
+  await app.type("id:composer-input", "看下这张图");
+  await app.keyboard.press("enter");
+
+  // 发送后输入框清空，但时间线用户气泡中仍保留可点击缩略图并能打开灯箱
+  await app.waitUntil(() => !app.shows("label:移除图片 1"), { timeout: 4000 });
+  await app.waitUntil(() => app.shows("label:查看图片 1"), { timeout: 4000 });
+  await app.press("label:查看图片 1");
+  await app.waitFor("label:关闭图片预览");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:关闭图片预览"));
+});
+

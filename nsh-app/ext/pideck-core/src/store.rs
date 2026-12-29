@@ -1498,6 +1498,27 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::read_file(&root_path, rel)?.to_string())
         }
+        "files.readPath" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let root_path = if project_id.trim().is_empty() {
+                None
+            } else {
+                project_root(root, state_dir, project_id).ok()
+            };
+            Ok(file_ops::read_path(root_path.as_deref(), path)?.to_string())
+        }
+        "files.writePath" => {
+            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let content = payload.get("content").and_then(Value::as_str).ok_or_else(|| "缺少文件内容".to_owned())?;
+            let root_path = if project_id.trim().is_empty() {
+                None
+            } else {
+                project_root(root, state_dir, project_id).ok()
+            };
+            Ok(file_ops::write_path(root_path.as_deref(), path, content)?.to_string())
+        }
         "paste.save" => {
             let id = payload["id"].as_str().unwrap_or_default();
             let text = payload["text"].as_str().unwrap_or_default();
@@ -1535,12 +1556,16 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "images.readLocal" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
             let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let project_only = payload
+                .get("projectOnly")
+                .and_then(Value::as_bool)
+                .unwrap_or(!project_id.trim().is_empty());
             let root_path = if project_id.trim().is_empty() {
                 None
             } else {
                 Some(project_root(root, state_dir, project_id)?)
             };
-            Ok(editors::read_local_image(root_path.as_deref(), path)?.to_string())
+            Ok(editors::read_local_image(root_path.as_deref(), path, project_only)?.to_string())
         }
         "projects.watch" => {
             let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();

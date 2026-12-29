@@ -12,6 +12,7 @@ import {
   ChevronRight,
   CircleAlert,
   Code,
+  Columns2,
   Copy,
   Eraser,
   ExternalLink,
@@ -150,7 +151,19 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
       accessibilityLabel={`文件 ${value.name}`}
       dragValue={{ projectId: wb.selectedProjectId(), filePath: value.path }}
       tooltip={tip(p, `${value.path} · 拖到输入框引用`)}
-      onPress={() => void wb.openFile(value.path)}
+      onPress={() => {
+        if (wb.editors.openMode() === "builtin") {
+          const root = wb.selectedProject()?.path ?? "";
+          void wb.openInEditorPane({
+            path: root ? joinProjectPath(root, value.path) : value.path,
+            rawPath: value.path,
+            relativePath: value.path,
+            label: value.name,
+          });
+        } else {
+          void wb.openFile(value.path);
+        }
+      }}
       style={{
         height: 29,
         flexDirection: "row",
@@ -429,6 +442,13 @@ function OpenWithEditorButton(props: {
         </Text>
         <OpenWithEditorMenuItem
           p={p}
+          icon={Columns2}
+          label="在内置分屏编辑器中打开"
+          checked={wb.editors.openMode() === "builtin"}
+          onSelect={() => void wb.setEditorOpenMode("builtin")}
+        />
+        <OpenWithEditorMenuItem
+          p={p}
           icon={ExternalLink}
           label="使用默认编辑器直接打开"
           checked={wb.editors.openMode() === "default"}
@@ -677,6 +697,28 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 <Pill p={p} tone="warning">
                   已截断
                 </Pill>
+              </If>
+              <If when={!!previewPath()}>
+                {() => (
+                  <IconButton
+                    p={p}
+                    icon={Columns2}
+                    size={24}
+                    iconSize={12.5}
+                    tooltip="在分屏编辑器中打开"
+                    accessibilityLabel="在分屏编辑器中打开当前预览文件"
+                    onPress={() => {
+                      const rel = previewPath();
+                      if (!rel) return;
+                      void wb.openInEditorPane({
+                        path: project()?.path ? joinProjectPath(project()?.path ?? "", rel) : rel,
+                        rawPath: rel,
+                        relativePath: rel,
+                        label: preview()?.name ?? tailPath(rel, 1),
+                      });
+                    }}
+                  />
+                )}
               </If>
               <If when={!!project()?.path && !!previewPath()}>
                 {() => (

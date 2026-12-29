@@ -1,6 +1,6 @@
 import { Clipboard, computed, openUrl, platform, setColorScheme, signal, type Signal } from "nsh";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
-import { isExternalWebUrl, parseFileLinkTarget } from "./fileLinks";
+import { isExternalWebUrl, isImageFilePath, parseFileLinkTarget } from "./fileLinks";
 import type { GitViewMode } from "./gitTree";
 import {
   defaultNativeUpdaterDriver,
@@ -113,12 +113,47 @@ export interface TerminalTabState extends TerminalTabInfo {
 export interface EditorOpenTarget {
   /** 要打开的绝对路径（目录或文件）。 */
   path: string;
+  /** 原始链接路径（如 `~/` 或裸文件名），供后端宽松解析使用。 */
+  rawPath?: string;
   /** 若位于当前项目内，保存以 `/` 分隔的相对路径，便于在右侧文件抽屉预览。 */
   relativePath?: string;
   line?: number;
   column?: number;
   label?: string;
   kind?: "file" | "directory";
+}
+
+export interface EditorPaneOpenTarget {
+  path: string;
+  rawPath?: string;
+  relativePath?: string;
+  label?: string;
+  line?: number;
+  column?: number;
+  previewMode?: boolean;
+}
+
+export interface EditorPaneTab {
+  id: string;
+  requestPath: string;
+  displayPath: string;
+  absolutePath: string;
+  relativePath?: string;
+  name: string;
+  size: number;
+  binary: boolean;
+  truncated: boolean;
+  writable: boolean;
+  savedContent: string;
+  content: string;
+  loading: boolean;
+  saving: boolean;
+  error: string;
+  imageData?: LocalImageData | null;
+  targetLine?: number;
+  targetColumn?: number;
+  jumpSeq: number;
+  previewMode: boolean;
 }
 
 export function fileManagerAction(kind: EditorOpenTarget["kind"], label?: string): string {
@@ -569,6 +604,23 @@ export interface Workbench {
   openFileInDrawer: (relativePath: string) => void;
   closeEditorPicker: () => void;
 
+  editorPane: {
+    open: Signal<boolean>;
+    tabs: Signal<EditorPaneTab[]>;
+    activeId: Signal<string | null>;
+    activeTab: () => EditorPaneTab | null;
+    wordWrap: Signal<boolean>;
+  };
+  openInEditorPane: (target: EditorPaneOpenTarget) => Promise<boolean>;
+  selectEditorTab: (id: string) => void;
+  closeEditorTab: (id: string) => void;
+  closeEditorPane: () => void;
+  toggleEditorPane: () => void;
+  updateEditorTabContent: (id: string, content: string) => void;
+  setEditorTabPreviewMode: (id: string, previewMode: boolean) => void;
+  saveEditorTab: (id?: string) => Promise<boolean>;
+  reloadEditorTab: (id?: string) => Promise<void>;
+
   lightbox: {
     images: Signal<LightboxImageItem[]>;
     index: Signal<number>;
@@ -716,6 +768,14 @@ export function mergeLiveTurnMessages(existing: UiMessage[], live: HistoryItem[]
     }
   }
 
+  const prevImages = cutIndex >= 0 ? existing[cutIndex]?.images : undefined;
+  if (prevImages?.length && first.kind === "user" && !first.images?.length) {
+    converted[0] = {
+      ...converted[0],
+      images: prevImages,
+      imageCount: converted[0].imageCount ?? prevImages.length,
+    };
+  }
   const base = cutIndex >= 0 ? existing.slice(0, cutIndex) : existing.slice();
   return [...base, ...converted];
 }
@@ -954,6 +1014,23 @@ export function createWorkbench(
   const lightboxImages = signal<LightboxImageItem[]>([]);
   const lightboxIndex = signal(0);
   const localImageCache = new Map<string, LocalImageData>();
+  const editorPaneOpen = signal(false);
+  const editorPaneTabs = signal<EditorPaneTab[]>([]);
+  const editorPaneActiveId = signal<string | null>(null);
+  const editorPaneWordWrap = signal(true);
+  const editorPaneActiveTab = (): EditorPaneTab | null => {
+    const id = editorPaneActiveId();
+    const tabs = editorPaneTabs();
+    if (!tabs.length) return null;
+    return tabs.find((tab) => tab.id === id) ?? tabs[0] ?? null;
+  };
+  const editorPane = {
+    open: editorPaneOpen,
+    tabs: editorPaneTabs,
+    activeId: editorPaneActiveId,
+    activeTab: editorPaneActiveTab,
+    wordWrap: editorPaneWordWrap,
+  };
 
   const preferredEditor = () => {
     const list = editorsList();
@@ -1075,7 +1152,10 @@ export function createWorkbench(
       settings.set(res);
       favoriteModels.set(Array.isArray(res.settings?.favoriteModels) ? res.settings.favoriteModels : []);
       defaultEditorIdSig.set(typeof res.settings?.defaultEditorId === "string" ? res.settings.defaultEditorId : "");
-      editorOpenModeSig.set(res.settings?.editorOpenMode === "ask" ? "ask" : "default");
+      const rawOpenMode = res.settings?.editorOpenMode;
+      editorOpenModeSig.set(
+        rawOpenMode === "ask" ? "ask" : rawOpenMode === "default" ? "default" : "builtin",
+      );
       if (!themeUserOverridden && res.settings?.theme) {
         const saved = normalizeThemeId(res.settings.theme);
         if (saved !== "dark") lastLightTheme = saved;
@@ -1556,16 +1636,27 @@ export function createWorkbench(
     todos.set(res.todos ?? null);
     const prev = timeline();
     const prevKeys = new Map<string, string>();
+    const prevImagesById = new Map<string, ChatImage[]>();
     for (const row of prev) {
       if (row.renderKey) prevKeys.set(row.id, row.renderKey);
+      if (row.kind === "user" && row.images?.length) prevImagesById.set(row.id, row.images);
     }
     const items = res.items.map((raw) => {
       const ui = toUiMessage(raw);
       const existingKey = prevKeys.get(ui.id);
-      return existingKey ? { ...ui, renderKey: existingKey } : ui;
+      const existingImages = ui.kind === "user" && !ui.images?.length && ui.imageCount
+        ? prevImagesById.get(ui.id)
+        : undefined;
+      if (!existingKey && !existingImages) return ui;
+      return {
+        ...ui,
+        ...(existingKey ? { renderKey: existingKey } : {}),
+        ...(existingImages ? { images: existingImages } : {}),
+      };
     });
     // 后台重挂载结算后磁盘历史会用正式 id 替换 live-*/assistant-* 临时行；
-    // 若尾轮属于同一条用户提问，保留首条 assistant 的 renderKey，避免过程卡片重挂丢失展开状态。
+    // 若尾轮属于同一条用户提问，保留首条 assistant 的 renderKey 与用户已附带的图片缩略图，
+    // 避免过程卡片重挂丢失展开状态或刚发出的图片缩略图闪退消失。
     if (prev.length > 0 && items.length > 0) {
       const lastUserIndex = (rows: readonly UiMessage[]) => {
         for (let i = rows.length - 1; i >= 0; i -= 1) {
@@ -1581,6 +1672,13 @@ export function createWorkbench(
         (prev[prevUserIdx].id === items[nextUserIdx].id ||
           normalizeUserCompareText(prev[prevUserIdx].text) === normalizeUserCompareText(items[nextUserIdx].text));
       if (sameTailUser) {
+        if (prev[prevUserIdx].images?.length && !items[nextUserIdx].images?.length && items[nextUserIdx].imageCount) {
+          items[nextUserIdx] = {
+            ...items[nextUserIdx],
+            renderKey: items[nextUserIdx].renderKey ?? prev[prevUserIdx].renderKey ?? prev[prevUserIdx].id,
+            images: prev[prevUserIdx].images,
+          };
+        }
         const prevFirstAssistant = prev.slice(prevUserIdx + 1).find((row) => row.kind === "assistant");
         const nextFirstAssistantIdx = items.findIndex((row, idx) => idx > nextUserIdx && row.kind === "assistant");
         if (prevFirstAssistant && nextFirstAssistantIdx >= 0 && !items[nextFirstAssistantIdx].renderKey) {
@@ -4153,23 +4251,46 @@ export function createWorkbench(
       }
       case "user_message": {
         const text = String(ev.text ?? "");
+        const evImageCount = typeof ev.imageCount === "number" && ev.imageCount > 0 ? ev.imageCount : undefined;
         const list = timeline();
         const last = list[list.length - 1];
         const pending = pendingSend;
         const index = pending ? list.findIndex((m) => m.id === pending.localId) : -1;
-        // pi 在正文后逐行追加图片占位符，不能仅凭数量确认另一条图文消息。
+        // pi 在正文后逐行追加图片占位符，不能仅凭数量确认另一条图文消息；兼容部分后端不追加占位符。
         const expected = pending && [pending.original.trim(), ...pending.images.map(() => "[图片]")].join("\n").trim();
-        if (pending && index >= 0 && expected === text.trim() && pending.images.length === (ev.imageCount ?? 0)) {
+        const stripImageMarkers = (raw: string) =>
+          raw
+            .split(/\r?\n/)
+            .filter((line) => line.trim() !== "[图片]")
+            .join("\n")
+            .trim();
+        const textMatched =
+          !!pending &&
+          (expected === text.trim() ||
+            (pending.images.length > 0 && stripImageMarkers(text) === pending.original.trim()));
+        if (pending && index >= 0 && textMatched && pending.images.length === (ev.imageCount ?? 0)) {
           const copy = list.slice();
           const nextId = String(ev.id || copy[index].id);
-          copy[index] = { ...copy[index], id: nextId, renderKey: copy[index].renderKey ?? copy[index].id };
+          copy[index] = {
+            ...copy[index],
+            id: nextId,
+            renderKey: copy[index].renderKey ?? copy[index].id,
+            imageCount: evImageCount ?? copy[index].imageCount,
+          };
           timeline.set(copy);
           pending.confirmed = true;
           pendingSend = null;
         } else if (!last || last.kind !== "user" || last.text !== text) {
+          const cleanText = evImageCount ? stripImageMarkers(text) : text;
           timeline.set([
             ...list,
-            { id: String(ev.id || `user-${Date.now()}`), kind: "user", text, timestamp: Date.now() },
+            {
+              id: String(ev.id || `user-${Date.now()}`),
+              kind: "user",
+              text: cleanText,
+              ...(evImageCount ? { imageCount: evImageCount } : {}),
+              timestamp: Date.now(),
+            },
           ]);
         }
         chat.sending.set(false);
@@ -5526,24 +5647,35 @@ export function createWorkbench(
     })();
   }
 
-  // 同一消息的预览、重新编辑可共用在途读取；收起缩略图后不在时间线常驻原图。
-  const imageReads = new WeakMap<UiMessage, Promise<ChatImage[] | null>>();
+  // 同一消息的预览、重新编辑可共用在途读取；按消息 id 匹配，避免流式/刷新替换数组引用后丢弃结果。
+  const imageReads = new Map<string, Promise<ChatImage[] | null>>();
   function readImages(message: UiMessage): Promise<ChatImage[] | null> {
-    const pending = imageReads.get(message);
-    if (pending) return pending;
+    if (message.images?.length) return Promise.resolve(message.images);
     const id = selectedSessionId();
     const seq = historySeq;
-    const current = () => seq === historySeq && selectedSessionId() === id && timeline().includes(message);
+    const messageId = message.id;
+    const key = `${id ?? ""}:${messageId}`;
+    const pending = imageReads.get(key);
+    if (pending) return pending;
+    const current = () => seq === historySeq && selectedSessionId() === id && timeline().some((row) => row.id === messageId);
     if (!id || !current() || !message.imageCount) return Promise.resolve(null);
-    const request = api.messageImages(id, message.id).then((items) => {
+    const request = api.messageImages(id, messageId).then((items) => {
       if (!current()) return null;
-      if (items.length !== message.imageCount) throw new Error("图片数量已变化，请重新打开会话");
+      if (!items.length) throw new Error("未找到对应的历史图片");
+      // 写回当前 timeline 对应消息，后续直接可点预览不再重复加载。
+      const rows = timeline();
+      const idx = rows.findIndex((row) => row.id === messageId);
+      if (idx >= 0 && !rows[idx].images?.length) {
+        const copy = rows.slice();
+        copy[idx] = { ...copy[idx], images: items, imageCount: items.length };
+        timeline.set(copy);
+      }
       return items;
     }).catch((error) => {
       if (current()) showToast(`读取图片失败：${errorMessage(error)}`, "danger");
       return null;
-    }).finally(() => imageReads.delete(message));
-    imageReads.set(message, request);
+    }).finally(() => imageReads.delete(key));
+    imageReads.set(key, request);
     return request;
   }
 
@@ -5850,7 +5982,15 @@ export function createWorkbench(
       chatSearchOpen.set(false);
       timeline.set([
         ...timeline(),
-        { id: localId, renderKey: localId, kind: "user", text, images: attached, timestamp: Date.now() },
+        {
+          id: localId,
+          renderKey: localId,
+          kind: "user",
+          text,
+          images: attached.length ? attached : undefined,
+          imageCount: attached.length || undefined,
+          timestamp: Date.now(),
+        },
       ]);
       chat.lastSend.set({ seq: sendSeq, key: localId });
     }
@@ -6542,7 +6682,7 @@ export function createWorkbench(
   }
 
   async function setEditorOpenMode(mode: EditorOpenMode): Promise<void> {
-    const normalized: EditorOpenMode = mode === "ask" ? "ask" : "default";
+    const normalized: EditorOpenMode = mode === "ask" ? "ask" : mode === "default" ? "default" : "builtin";
     const prev = editorOpenModeSig();
     editorOpenModeSig.set(normalized);
     const currentSettings = settings();
@@ -6554,7 +6694,13 @@ export function createWorkbench(
     }
     try {
       await api.settingsUpdate({ editorOpenMode: normalized });
-      showToast(normalized === "ask" ? "已设为每次打开时选择编辑器" : "已设为使用默认编辑器直接打开", "success");
+      const msg =
+        normalized === "builtin"
+          ? "已设为在内置分屏编辑器中打开"
+          : normalized === "ask"
+            ? "已设为每次打开时选择编辑器"
+            : "已设为使用默认编辑器直接打开";
+      showToast(msg, "success");
     } catch (e) {
       editorOpenModeSig.set(prev);
       if (currentSettings) {
@@ -6580,6 +6726,263 @@ export function createWorkbench(
     void openFile(clean);
   }
 
+  let editorJumpSeq = 0;
+
+  function normalizeEditorTabKey(path: string): string {
+    const normalized = path.trim().replace(/\\/g, "/");
+    return platform.os === "windows" ? normalized.toLowerCase() : normalized;
+  }
+
+  function patchEditorTab(id: string, updater: (tab: EditorPaneTab) => EditorPaneTab) {
+    editorPaneTabs.set(editorPaneTabs().map((tab) => (tab.id === id ? updater(tab) : tab)));
+  }
+
+  async function loadEditorTabData(tabId: string, requestPath: string, relativeHint?: string): Promise<boolean> {
+    const projectId = selectedProjectId() ?? undefined;
+    const isImg = isImageFilePath(requestPath);
+    if (isImg) {
+      const data = await readLocalImage(requestPath, false);
+      if (data) {
+        const resolvedAbs = data.path || requestPath;
+        patchEditorTab(tabId, (tab) => ({
+          ...tab,
+          absolutePath: resolvedAbs,
+          displayPath: tab.relativePath || resolvedAbs,
+          name: data.name || tab.name,
+          size: data.size,
+          binary: true,
+          truncated: false,
+          writable: false,
+          imageData: data,
+          loading: false,
+          error: "",
+        }));
+        return true;
+      }
+    }
+    try {
+      let file: FileContent;
+      if (api.fileReadPath) {
+        file = await api.fileReadPath({ ...(projectId ? { projectId } : {}), path: requestPath });
+      } else if (projectId && relativeHint) {
+        file = await api.fileRead(projectId, relativeHint);
+      } else {
+        throw new Error("当前环境不支持直接读取该文件路径");
+      }
+      const resolvedAbs = file.absolutePath || requestPath;
+      const resolvedRel = file.relativePath ?? relativeHint;
+      const isDoc = !file.binary && /\.(?:md|markdown|mdx|html?)$/i.test(file.name);
+      patchEditorTab(tabId, (tab) => ({
+        ...tab,
+        requestPath: resolvedAbs,
+        absolutePath: resolvedAbs,
+        relativePath: resolvedRel,
+        displayPath: resolvedRel || file.path || resolvedAbs,
+        name: file.name || tab.name,
+        size: file.size,
+        binary: file.binary,
+        truncated: file.truncated,
+        writable: file.writable ?? (!file.binary && !file.truncated && !!api.fileWritePath),
+        savedContent: file.content,
+        content: file.content,
+        loading: false,
+        error: "",
+        imageData: null,
+        previewMode: tab.targetLine !== undefined ? false : tab.previewMode && isDoc,
+      }));
+      return true;
+    } catch (e) {
+      const msg = errorMessage(e);
+      patchEditorTab(tabId, (tab) => ({
+        ...tab,
+        loading: false,
+        error: msg,
+      }));
+      return false;
+    }
+  }
+
+  async function openInEditorPane(target: EditorPaneOpenTarget): Promise<boolean> {
+    const raw = (target.rawPath || target.path || "").trim();
+    const absHint = (target.path || raw).trim();
+    if (!raw && !absHint) {
+      showToast("缺少目标文件路径", "danger");
+      return false;
+    }
+    // 优先把原始相对路径或 ~/ 路径传给后端，让后端 resolve_readable_path 支持 git a/b 前缀与索引唯一匹配；
+    // 否则传绝对路径。
+    const requestPath =
+      raw && (raw.startsWith("~") || (!/^[A-Za-z]:[\\/]/.test(raw) && !raw.startsWith("/") && !raw.startsWith("\\\\")))
+        ? raw
+        : absHint;
+    const key = normalizeEditorTabKey(absHint || raw);
+    const existing = editorPaneTabs().find(
+      (tab) =>
+        normalizeEditorTabKey(tab.absolutePath) === key ||
+        normalizeEditorTabKey(tab.requestPath) === normalizeEditorTabKey(requestPath) ||
+        (!!target.relativePath && tab.relativePath === target.relativePath),
+    );
+    editorPaneOpen.set(true);
+    editorJumpSeq += 1;
+    const seq = editorJumpSeq;
+    if (existing) {
+      editorPaneActiveId.set(existing.id);
+      if (target.line !== undefined || target.previewMode !== undefined) {
+        patchEditorTab(existing.id, (tab) => ({
+          ...tab,
+          targetLine: target.line ?? tab.targetLine,
+          targetColumn: target.column ?? tab.targetColumn,
+          jumpSeq: target.line !== undefined ? seq : tab.jumpSeq,
+          previewMode:
+            target.line !== undefined
+              ? false
+              : target.previewMode !== undefined
+                ? target.previewMode
+                : tab.previewMode,
+        }));
+      }
+      if (existing.error) {
+        patchEditorTab(existing.id, (tab) => ({ ...tab, loading: true, error: "" }));
+        return await loadEditorTabData(existing.id, requestPath, target.relativePath);
+      }
+      return true;
+    }
+    const baseName =
+      (target.label || absHint || raw)
+        .replace(/:\d+(?::\d+)?$/, "")
+        .split(/[\\/]/)
+        .pop() || raw;
+    const isDoc = /\.(?:md|markdown|mdx|html?)$/i.test(baseName);
+    const newId = `ed-${Date.now()}-${seq}`;
+    const placeholderTab: EditorPaneTab = {
+      id: newId,
+      requestPath,
+      displayPath: target.relativePath || absHint || raw,
+      absolutePath: absHint || raw,
+      relativePath: target.relativePath,
+      name: baseName,
+      size: 0,
+      binary: false,
+      truncated: false,
+      writable: false,
+      savedContent: "",
+      content: "",
+      loading: true,
+      saving: false,
+      error: "",
+      imageData: null,
+      targetLine: target.line,
+      targetColumn: target.column,
+      jumpSeq: target.line !== undefined ? seq : 0,
+      previewMode: target.previewMode ?? (isDoc && target.line === undefined),
+    };
+    editorPaneTabs.set([...editorPaneTabs(), placeholderTab]);
+    editorPaneActiveId.set(newId);
+    const ok = await loadEditorTabData(newId, requestPath, target.relativePath);
+    // 读取完成后按真实绝对路径去重（比如先通过裸文件名打开、后通过完整路径打开同一文件）。
+    if (ok) {
+      const loaded = editorPaneTabs().find((t) => t.id === newId);
+      if (loaded) {
+        const dup = editorPaneTabs().find(
+          (t) => t.id !== newId && normalizeEditorTabKey(t.absolutePath) === normalizeEditorTabKey(loaded.absolutePath),
+        );
+        if (dup) {
+          editorPaneTabs.set(editorPaneTabs().filter((t) => t.id !== newId));
+          editorPaneActiveId.set(dup.id);
+          if (target.line !== undefined) {
+            patchEditorTab(dup.id, (tab) => ({
+              ...tab,
+              targetLine: target.line,
+              targetColumn: target.column,
+              jumpSeq: seq,
+              previewMode: false,
+            }));
+          }
+        }
+      }
+    }
+    return ok;
+  }
+
+  function selectEditorTab(id: string) {
+    if (!editorPaneTabs().some((tab) => tab.id === id)) return;
+    editorPaneActiveId.set(id);
+    editorPaneOpen.set(true);
+  }
+
+  function closeEditorTab(id: string) {
+    const tabs = editorPaneTabs();
+    const idx = tabs.findIndex((tab) => tab.id === id);
+    if (idx < 0) return;
+    const next = tabs.filter((tab) => tab.id !== id);
+    editorPaneTabs.set(next);
+    if (editorPaneActiveId() === id) {
+      const fallback = next[Math.min(idx, next.length - 1)] ?? null;
+      editorPaneActiveId.set(fallback?.id ?? null);
+    }
+    if (next.length === 0) {
+      editorPaneOpen.set(false);
+    }
+  }
+
+  function closeEditorPane() {
+    editorPaneOpen.set(false);
+  }
+
+  function toggleEditorPane() {
+    editorPaneOpen.set(!editorPaneOpen());
+  }
+
+  function updateEditorTabContent(id: string, content: string) {
+    patchEditorTab(id, (tab) => (tab.content === content ? tab : { ...tab, content }));
+  }
+
+  function setEditorTabPreviewMode(id: string, previewMode: boolean) {
+    patchEditorTab(id, (tab) => (tab.previewMode === previewMode ? tab : { ...tab, previewMode }));
+  }
+
+  async function saveEditorTab(id?: string): Promise<boolean> {
+    const tab = id ? editorPaneTabs().find((t) => t.id === id) ?? null : editorPaneActiveTab();
+    if (!tab || tab.loading || tab.saving || tab.binary || !tab.writable) return false;
+    if (tab.content === tab.savedContent) {
+      showToast("文件无未保存修改", "info");
+      return true;
+    }
+    if (!api.fileWritePath) {
+      showToast("当前环境不支持保存文件", "danger");
+      return false;
+    }
+    const projectId = selectedProjectId() ?? undefined;
+    patchEditorTab(tab.id, (t) => ({ ...t, saving: true }));
+    try {
+      const res = await api.fileWritePath({
+        ...(projectId ? { projectId } : {}),
+        path: tab.absolutePath || tab.requestPath,
+        content: tab.content,
+      });
+      patchEditorTab(tab.id, (t) => ({
+        ...t,
+        saving: false,
+        savedContent: t.content,
+        size: res.size,
+      }));
+      showToast(`已保存 ${tab.name}`, "success");
+      if (drawerOpen() && drawerTab() === "git") void refreshGit();
+      return true;
+    } catch (e) {
+      patchEditorTab(tab.id, (t) => ({ ...t, saving: false }));
+      showToast(`保存失败：${errorMessage(e)}`, "danger");
+      return false;
+    }
+  }
+
+  async function reloadEditorTab(id?: string): Promise<void> {
+    const tab = id ? editorPaneTabs().find((t) => t.id === id) ?? null : editorPaneActiveTab();
+    if (!tab || tab.loading) return;
+    patchEditorTab(tab.id, (t) => ({ ...t, loading: true, error: "" }));
+    await loadEditorTabData(tab.id, tab.absolutePath || tab.requestPath, tab.relativePath);
+  }
+
   async function openTargetInEditor(
     target: EditorOpenTarget,
     options?: { editorId?: string; forceAsk?: boolean },
@@ -6595,7 +6998,7 @@ export function createWorkbench(
     if (!explicitId && (options?.forceAsk || editorOpenModeSig() === "ask")) {
       editorPickerRequest.set({
         target,
-        canPreviewInDrawer: !!target.relativePath && target.kind !== "directory",
+        canPreviewInDrawer: target.kind !== "directory",
       });
       return false;
     }
@@ -6651,8 +7054,20 @@ export function createWorkbench(
         return;
       }
     }
+    if (editorOpenModeSig() === "builtin") {
+      await openInEditorPane({
+        path: parsed.absolutePath,
+        rawPath: parsed.path,
+        relativePath: parsed.relativePath,
+        label: parsed.displayName,
+        line: parsed.line,
+        column: parsed.column,
+      });
+      return;
+    }
     await openTargetInEditor({
       path: parsed.absolutePath,
+      rawPath: parsed.path,
       relativePath: parsed.relativePath,
       line: parsed.line,
       column: parsed.column,
@@ -6698,11 +7113,19 @@ export function createWorkbench(
     const projectId = selectedProjectId();
     const scoped = projectId && parsed.relativePath ? { projectId, path: parsed.relativePath } : null;
     if (projectOnly && !scoped) return null;
-    const key = parsed.absolutePath;
+    const isRawRelativeOrHome =
+      parsed.path.startsWith("~") ||
+      (!/^[A-Za-z]:[\\/]/.test(parsed.path) && !parsed.path.startsWith("/") && !parsed.path.startsWith("\\\\"));
+    const key = isRawRelativeOrHome ? `${projectId ?? ""}:${parsed.path}` : parsed.absolutePath;
     const cached = localImageCache.get(key);
     if (cached) return cached;
     try {
-      const data = await api.readLocalImage(scoped ?? { path: parsed.absolutePath });
+      const payload = projectOnly
+        ? scoped!
+        : isRawRelativeOrHome && projectId
+          ? { projectId, path: parsed.path, projectOnly: false }
+          : scoped ?? { path: parsed.absolutePath, projectOnly: false };
+      const data = await api.readLocalImage(payload);
       if (localImageCache.size >= 8) localImageCache.clear();
       localImageCache.set(key, data);
       return data;
@@ -7024,6 +7447,16 @@ export function createWorkbench(
     openFileLink,
     openFileInDrawer,
     closeEditorPicker,
+    editorPane,
+    openInEditorPane,
+    selectEditorTab,
+    closeEditorTab,
+    closeEditorPane,
+    toggleEditorPane,
+    updateEditorTabContent,
+    setEditorTabPreviewMode,
+    saveEditorTab,
+    reloadEditorTab,
     lightbox,
     hasLightboxHost,
     registerLightboxHost,

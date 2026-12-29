@@ -4,6 +4,7 @@ import { Icon } from "./icon";
 import {
   Check,
   Code,
+  Columns2,
   ExternalLink,
   Eye,
   FolderOpen,
@@ -47,6 +48,20 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
     if (!req?.target.relativePath) return;
     close();
     wb.openFileInDrawer(req.target.relativePath);
+  };
+
+  const openInSplitEditor = () => {
+    const req = request();
+    if (!req || req.target.kind === "directory") return;
+    close();
+    void wb.openInEditorPane({
+      path: req.target.path,
+      rawPath: req.target.rawPath,
+      relativePath: req.target.relativePath,
+      label: req.target.label,
+      line: req.target.line,
+      column: req.target.column,
+    });
   };
 
   const targetSummary = (req: EditorPickerRequest) => {
@@ -163,6 +178,40 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
               {/* 编辑器列表 */}
               <Scroll style={{ maxHeight: 340 }}>
                 <View style={{ padding: SPACE.sm, gap: GAP.tight }}>
+                  <If when={req.target.kind !== "directory"}>
+                    <View
+                      role="button"
+                      focusable
+                      accessible
+                      accessibilityLabel="在内置分屏编辑器中打开"
+                      onPress={openInSplitEditor}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: GAP.group,
+                        paddingHorizontal: SPACE.md,
+                        paddingVertical: SPACE.sm,
+                        borderRadius: 9,
+                        backgroundColor: p.brandSoft,
+                        borderWidth: 1,
+                        borderColor: p.brandBorder,
+                        marginBottom: SPACE.xs,
+                        ...EASE_OUT,
+                      }}
+                      hoverStyle={{ backgroundColor: p.ash, borderColor: p.brand }}
+                    >
+                      <Icon icon={Columns2} size={14} style={{ color: p.brand, flexShrink: 0 }} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
+                          在内置分屏编辑器中打开
+                        </Text>
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                          {req.target.relativePath || req.target.path}
+                        </Text>
+                      </View>
+                    </View>
+                  </If>
+
                   <If when={req.canPreviewInDrawer && !!req.target.relativePath}>
                     <View
                       role="button"
@@ -327,7 +376,11 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                   <Icon icon={Check} size={12} style={{ color: p.graphite }} />
                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                    {wb.editors.openMode() === "ask" ? "当前：每次打开时选择" : "当前：默认编辑器直接打开"}
+                    {wb.editors.openMode() === "builtin"
+                      ? "当前：内置分屏编辑器"
+                      : wb.editors.openMode() === "ask"
+                        ? "当前：每次打开时选择"
+                        : "当前：默认编辑器直接打开"}
                   </Text>
                 </View>
                 <View
@@ -335,7 +388,15 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   focusable
                   accessible
                   accessibilityLabel="切换打开方式偏好"
-                  onPress={() => void wb.setEditorOpenMode(wb.editors.openMode() === "ask" ? "default" : "ask")}
+                  onPress={() =>
+                    void wb.setEditorOpenMode(
+                      wb.editors.openMode() === "ask"
+                        ? "builtin"
+                        : wb.editors.openMode() === "builtin"
+                          ? "default"
+                          : "ask",
+                    )
+                  }
                   style={{
                     paddingHorizontal: SPACE.sm,
                     paddingVertical: SPACE.xs,
@@ -345,7 +406,11 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   hoverStyle={{ backgroundColor: p.ash }}
                 >
                   <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.brand }}>
-                    {wb.editors.openMode() === "ask" ? "改为直接打开" : "改为每次询问"}
+                    {wb.editors.openMode() === "ask"
+                      ? "改为分屏打开"
+                      : wb.editors.openMode() === "builtin"
+                        ? "改为外部直开"
+                        : "改为每次询问"}
                   </Text>
                 </View>
               </View>

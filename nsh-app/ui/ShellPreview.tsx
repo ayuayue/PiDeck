@@ -1332,7 +1332,12 @@ const api: PideckApi = {
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
     if (typeof patch.editorOpenMode === "string") {
-      fixturePrefs.editorOpenMode = patch.editorOpenMode === "ask" ? "ask" : "default";
+      fixturePrefs.editorOpenMode =
+        patch.editorOpenMode === "ask"
+          ? "ask"
+          : patch.editorOpenMode === "builtin"
+            ? "builtin"
+            : "default";
     }
     if (typeof patch.idleRuntimeAutoRelease === "boolean") {
       fixturePrefs.idleRuntimeAutoRelease = patch.idleRuntimeAutoRelease;
@@ -1836,6 +1841,48 @@ const api: PideckApi = {
       binary: /\.(png|zip)$/.test(path),
       truncated: path === "archive.zip",
       content: text,
+    };
+  },
+  fileReadPath: async (input) => {
+    const raw = input.path.replace(/\\/g, "/");
+    const rootPrefix = "C:/work/alpha/";
+    let rel = raw.toLowerCase().startsWith(rootPrefix.toLowerCase()) ? raw.slice(rootPrefix.length) : raw;
+    rel = rel.replace(/^(?:\.\/|a\/|b\/)/, "");
+    let matchedKey = Object.keys(fileContents).find((k) => k.toLowerCase() === rel.toLowerCase());
+    if (!matchedKey) {
+      const suffix = `/${rel.toLowerCase()}`;
+      const hits = Object.keys(fileContents).filter((k) => k.toLowerCase().endsWith(suffix));
+      if (hits.length === 1) matchedKey = hits[0];
+    }
+    if (!matchedKey) throw new Error(`目标路径不存在：${input.path}`);
+    const text = fileContents[matchedKey];
+    const binary = /\.(png|zip)$/.test(matchedKey);
+    const truncated = matchedKey === "archive.zip";
+    return {
+      path: matchedKey,
+      absolutePath: `C:\\work\\alpha\\${matchedKey.replace(/\//g, "\\")}`,
+      relativePath: matchedKey,
+      name: matchedKey.split("/").pop() ?? matchedKey,
+      size: treeByDir[""]?.find((item) => item.path === matchedKey)?.size ?? text.length,
+      binary,
+      truncated,
+      writable: !binary && !truncated,
+      content: text,
+    };
+  },
+  fileWritePath: async (input) => {
+    const raw = input.path.replace(/\\/g, "/");
+    const rootPrefix = "C:/work/alpha/";
+    const rel = raw.toLowerCase().startsWith(rootPrefix.toLowerCase()) ? raw.slice(rootPrefix.length) : raw;
+    const matchedKey = Object.keys(fileContents).find((k) => k.toLowerCase() === rel.toLowerCase());
+    if (!matchedKey) throw new Error(`目标不是可写文件：${input.path}`);
+    fileContents[matchedKey] = input.content;
+    return {
+      ok: true,
+      path: matchedKey,
+      absolutePath: `C:\\work\\alpha\\${matchedKey.replace(/\//g, "\\")}`,
+      relativePath: matchedKey,
+      size: input.content.length,
     };
   },
   savePaste: async () => "paste-0123456789abcdef0123.txt",

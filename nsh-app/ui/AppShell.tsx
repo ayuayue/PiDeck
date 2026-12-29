@@ -6,11 +6,13 @@ import { Icon } from "./icon";
 import {
   Check,
   CircleAlert,
+  Columns2,
   Info,
   PanelRight,
   Search,
 } from "nsh-icon-lucide";
 import { ChatView } from "./ChatView";
+import { EditorPane } from "./EditorPane";
 import { EditorPickerModal } from "./EditorPickerModal";
 import { GoalDialog } from "./GoalPanel";
 import { ImageLightbox } from "./ImageLightbox";
@@ -96,6 +98,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
   const p = props.p;
   const scheme = props.scheme;
   const leftSize = signal(256);
+  const editorSize = signal(460);
   const rightSize = signal(320);
   const project = wb.selectedProject;
   const session = wb.selectedSession;
@@ -124,6 +127,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         }
       },
       "mod+b": () => wb.toggleDrawer(),
+      "mod+e": () => wb.toggleEditorPane(),
       "mod+n": () => {
         if (wb.selectedProjectId()) {
           wb.picker.set(null);
@@ -279,6 +283,37 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         <View
           role="button"
           accessible
+          accessibilityLabel={wb.editorPane.open() ? "关闭分屏编辑器" : "打开分屏编辑器"}
+          tooltip={tip(p, "分屏编辑器 (Ctrl+E)")}
+          onPress={() => wb.toggleEditorPane()}
+          style={{
+            height: CONTROL.sm,
+            minWidth: CONTROL.sm,
+            paddingHorizontal: wb.editorPane.tabs().length > 0 ? SPACE.xs : 0,
+            borderRadius: RADIUS.control,
+            borderCurve: "continuous",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: GAP.tight,
+            backgroundColor: wb.editorPane.open() ? p.ashHover : "transparent",
+            flexShrink: 0,
+            ...EASE_OUT,
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon icon={Columns2} size={14} style={{ color: wb.editorPane.open() ? p.inkStrong : p.graphite }} />
+          <If when={wb.editorPane.tabs().length > 0}>
+            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, color: wb.editorPane.open() ? p.inkStrong : p.slate, fontVariant: ["tabular-nums"] }}>
+              {wb.editorPane.tabs().length}
+            </Text>
+          </If>
+        </View>
+
+        <View
+          role="button"
+          accessible
           accessibilityLabel={wb.drawerOpen() ? "关闭右侧抽屉" : "打开右侧抽屉"}
           tooltip={tip(p, "上下文 / 文件 / Git / 终端 (Ctrl+B)")}
           onPress={() => wb.toggleDrawer()}
@@ -320,8 +355,19 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             <Sidebar wb={wb} p={p} scheme={scheme} />
           </ResizablePanel>
 
-          <ResizablePanel minSize={420} style={{ minHeight: 0, backgroundColor: p.canvas }}>
+          <ResizablePanel minSize={340} style={{ minHeight: 0, backgroundColor: p.canvas }}>
             <ChatView wb={wb} p={p} scheme={scheme} />
+          </ResizablePanel>
+
+          <ResizablePanel
+            size={editorSize()}
+            minSize={300}
+            maxSize={960}
+            visible={wb.editorPane.open()}
+            onResize={({ size }) => editorSize.set(size)}
+            style={{ minHeight: 0, backgroundColor: p.paper }}
+          >
+            <EditorPane wb={wb} p={p} />
           </ResizablePanel>
 
           <ResizablePanel

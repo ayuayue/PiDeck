@@ -1813,8 +1813,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <SectionTitle p={p} title="外部编辑器" desc="自动探测本机已安装的编辑器与 IDE，供文件抽屉与消息内本地文件链接打开使用" />
                   <Card p={p}>
                     <Row p={p} title="打开方式" desc="点击「打开」按钮或消息中的本地文件路径链接时的默认行为">
-                      <View style={{ flexDirection: "row", gap: GAP.related }}>
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                         {[
+                          { id: "builtin" as const, label: "内置分屏编辑器" },
                           { id: "default" as const, label: "默认编辑器" },
                           { id: "ask" as const, label: "每次打开时选择" },
                         ].map((modeOpt) => {

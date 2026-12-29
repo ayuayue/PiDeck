@@ -3808,6 +3808,31 @@ export function Timeline(props: {
                             {() => {
                               const userEntry = () => entry() as Extract<ReturnType<typeof entry>, { kind: "user" }>;
                               const message = () => userEntry().message;
+                              const userLinks = linkActions(wb);
+                              const userTextStyles = () => {
+                                const base = textViewStyles(p);
+                                return {
+                                  ...base,
+                                  root: {
+                                    ...base.root,
+                                    fontSize: 14.5,
+                                    lineHeight: 23,
+                                    color: p.charcoal,
+                                  },
+                                  paragraph: {
+                                    ...base.paragraph,
+                                    marginTop: 0,
+                                    marginBottom: 0,
+                                  },
+                                };
+                              };
+                              const openUserMarkdownImage = (img: TextViewImage) => {
+                                if (isLocalImageSrc(img.src)) {
+                                  void wb.openFileLink(img.src);
+                                } else {
+                                  wb.openImageLightbox([{ src: img.src, rawSrc: img.src, name: img.title || img.alt, alt: img.alt }]);
+                                }
+                              };
                               return (
                                 <View style={{ alignItems: "flex-end", gap: GAP.tight }}>
                                   <View
@@ -3821,6 +3846,7 @@ export function Timeline(props: {
                                       borderBottomRightRadius: 6,
                                       paddingHorizontal: SPACE.lg,
                                       paddingVertical: SPACE.md,
+                                      gap: GAP.related,
                                     }}
                                   >
                                     <If when={!!message().images?.length}>
@@ -3830,16 +3856,24 @@ export function Timeline(props: {
                                       {() => <HistoryImages wb={wb} p={p} message={message} />}
                                     </If>
                                     <If when={!!message().text}>
-                                      <Text
-                                        style={{
-                                          fontSize: 14.5,
-                                          lineHeight: 23,
-                                          color: p.charcoal,
-                                          fontFamily: FONT_SANS,
-                                        }}
-                                      >
-                                        {message().text}
-                                      </Text>
+                                      <TextView
+                                        selectable
+                                        markdown={linkifyLocalFilePaths(message().text ?? "")}
+                                        styles={userTextStyles()}
+                                        contextMenu={linkMenu}
+                                        onLinkPress={userLinks.press}
+                                        onContextMenuSelect={userLinks.select}
+                                        onImagePress={({ image }) => openUserMarkdownImage(image)}
+                                        renderImage={(image, context) => (
+                                          <MarkdownImageNode
+                                            wb={wb}
+                                            p={p}
+                                            image={image}
+                                            context={context}
+                                            onOpen={openUserMarkdownImage}
+                                          />
+                                        )}
+                                      />
                                     </If>
                                   </View>
                                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginRight: -SPACE.xs }}>

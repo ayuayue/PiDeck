@@ -2,9 +2,9 @@ import { Image, linkedSignal, View } from "nsh";
 import { X } from "nsh-icon-lucide";
 import type { ChatImage } from "./api";
 import { ImageLightboxView } from "./ImageLightbox";
-import { GAP, type Palette } from "./theme";
+import { GAP, EASE_OUT, type Palette } from "./theme";
 import type { LightboxImageItem, Workbench } from "./workbench";
-import { IconButton } from "./widgets";
+import { IconButton, tip } from "./widgets";
 
 function toLightboxItems(images: ChatImage[]): LightboxImageItem[] {
   return images.map((item, i) => ({
@@ -48,6 +48,7 @@ export function ChatImages(props: {
                 focusable
                 accessible
                 accessibilityLabel={"查看图片 " + (index() + 1)}
+                tooltip={tip(p, "点击预览大图")}
                 onPress={() => openPreview(index())}
                 style={{
                   borderRadius: 8,
@@ -55,8 +56,9 @@ export function ChatImages(props: {
                   backgroundColor: p.ash,
                   borderWidth: 1,
                   borderColor: p.hairline,
+                  ...EASE_OUT,
                 }}
-                hoverStyle={{ borderColor: p.hairlineBold }}
+                hoverStyle={{ borderColor: p.brandBorder }}
               >
                 <Image src={src()} style={{ width: 68, height: 56, objectFit: "cover" }} />
               </View>

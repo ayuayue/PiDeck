@@ -180,6 +180,20 @@ function isAbsolutePath(path: string): boolean {
   return isWindowsDrivePath(path) || isUncPath(path) || path.startsWith("/");
 }
 
+function isHomePath(path: string): boolean {
+  return path === "~" || /^~[\\/]/.test(path);
+}
+
+function stripAtReferencePrefix(value: string): string {
+  if (!value.startsWith("@") || value.startsWith("@@")) return value;
+  const rest = value.slice(1).trim();
+  if (!rest) return value;
+  if (rest.startsWith('"') && rest.endsWith('"') && rest.length >= 2) {
+    return rest.slice(1, -1).trim();
+  }
+  return rest;
+}
+
 function parseLineHash(hash: string): { line?: number; column?: number } {
   const clean = hash.replace(/^#/, "").trim();
   if (!clean) return {};
@@ -198,15 +212,29 @@ function stripLineColSuffix(path: string): { path: string; line?: number; column
   // 跳过开头的 Windows 盘符 `C:`
   const prefixLen = /^[A-Za-z]:/.test(path) ? 2 : 0;
   const rest = path.slice(prefixLen);
-  const match = rest.match(/^(.*?):(\d+)(?::(\d+))?(?:-\d+(?::\d+)?)?$/);
-  if (!match || !match[1]) return { path };
-  const line = Number.parseInt(match[2], 10);
-  const column = match[3] ? Number.parseInt(match[3], 10) : undefined;
-  return {
-    path: path.slice(0, prefixLen) + match[1],
-    line: Number.isFinite(line) && line > 0 ? line : undefined,
-    column: column && Number.isFinite(column) && column > 0 ? column : undefined,
-  };
+  const colonMatch = rest.match(/^(.*?):(\d+)(?::(\d+))?(?:-\d+(?::\d+)?)?$/);
+  if (colonMatch && colonMatch[1]) {
+    const line = Number.parseInt(colonMatch[2], 10);
+    const column = colonMatch[3] ? Number.parseInt(colonMatch[3], 10) : undefined;
+    return {
+      path: path.slice(0, prefixLen) + colonMatch[1],
+      line: Number.isFinite(line) && line > 0 ? line : undefined,
+      column: column && Number.isFinite(column) && column > 0 ? column : undefined,
+    };
+  }
+  // 兼容编译器 / 堆栈常见 `src/main.ts(42,8)`、`src/main.ts(42:8)`、`src/main.ts(42)` 格式；
+  // 要求括号紧跟在文件扩展名之后，避免误伤 `文件 (1).ts` 等带括号文件名。
+  const parenMatch = rest.match(/^(.*?\.[A-Za-z0-9_]+)\((\d+)(?:[,:](\d+))?\)$/);
+  if (parenMatch && parenMatch[1]) {
+    const line = Number.parseInt(parenMatch[2], 10);
+    const column = parenMatch[3] ? Number.parseInt(parenMatch[3], 10) : undefined;
+    return {
+      path: path.slice(0, prefixLen) + parenMatch[1],
+      line: Number.isFinite(line) && line > 0 ? line : undefined,
+      column: column && Number.isFinite(column) && column > 0 ? column : undefined,
+    };
+  }
+  return { path };
 }
 
 function normalizePosixSegments(segments: string[], absolute: boolean): string {
@@ -290,7 +318,7 @@ export function parseFileLinkTarget(rawUrl: string, projectRoot?: string | null)
   if (!initial || initial.startsWith("#")) return null;
 
   const unwrapped = decodePideckFileUrl(initial) ?? initial;
-  const trimmed = unwrapped.trim().replace(/^<(.+)>$/, "$1");
+  const trimmed = stripAtReferencePrefix(unwrapped.trim().replace(/^<(.+)>$/, "$1"));
   if (!trimmed || trimmed.startsWith("#") || /[\x00-\x1f]/.test(trimmed)) return null;
 
   let working = trimmed;
@@ -336,7 +364,9 @@ export function parseFileLinkTarget(rawUrl: string, projectRoot?: string | null)
   let absolutePath: string;
   let relativePath: string | undefined;
 
-  if (isAbsolutePath(working)) {
+  if (isHomePath(working)) {
+    absolutePath = working;
+  } else if (isAbsolutePath(working)) {
     absolutePath = normalizePathWithSep(working, preferBackslash);
     if (root) {
       const rel = computeRelativeToRoot(absolutePath, root);
@@ -392,7 +422,8 @@ function isFileCandidate(trimmed: string, allowFileUrl: boolean): boolean {
   if (FILE_URL.test(trimmed)) return isAbsolutePath(parsed.path) && (allowFileUrl || hasKnownFileExtension(parsed.path));
   if (!hasKnownFileExtension(parsed.path)) return false;
   // 相对路径允许目录后的空格，不把 `git diff src/a.ts` 或邮箱当作文件名。
-  if (/^[^\s\\/]+[\\/]/.test(trimmed) || isAbsolutePath(trimmed)) return true;
+  const normalizedTrimmed = stripAtReferencePrefix(trimmed);
+  if (/^[^\s\\/]+[\\/]/.test(normalizedTrimmed) || isAbsolutePath(normalizedTrimmed) || isHomePath(normalizedTrimmed)) return true;
   return /^[\p{L}\p{N}_.%()（）+-]+$/u.test(parsed.path);
 }
 
@@ -431,15 +462,34 @@ function plainTarget(text: string, start: number, first: string): string | null 
   return FILE_URL.test(core) && isLikelyInlineCodeFilePath(core) ? core : null;
 }
 
+/** 在紧邻中文说明之前截断已完整的本地文件路径（如 `src/app.ts(12,5)和...`、`说明.md中的`）。 */
+function trimBeforeTrailingCjk(token: string): string {
+  if (/^(?:https?|file):\/\//i.test(token)) return token;
+  const locAfterExt = /\.[A-Za-z0-9]{1,8}(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\)|#L\d+(?:C\d+)?)?(?=[\u3400-\u9fff])/g;
+  let match: RegExpExecArray | null;
+  while ((match = locAfterExt.exec(token))) {
+    const end = match.index + match[0].length;
+    const prefix = token.slice(0, end);
+    if (isFileCandidate(prefix, false)) return prefix;
+  }
+  return token;
+}
+
 /** 整个 token 一次消费，避免把 URL、邮箱或未知协议中的子串再解释成文件。 */
 function linkifyPlainSegment(text: string): string {
-  const tokens = /(?:javascript|vbscript|data):[^\s<>`]+|https?:\/\/[^\s<>[\]"'`|，。；：！？、（）【】《》「」『』“”‘’]+|(?:[^\s<>[\]"'`|，。；：！？、（）【】《》「」『』“”‘’,;]|（[^（）\s]*）(?=[.\\/]))+/gi;
+  const tokens = /(?:javascript|vbscript|data):[^\s<>`]+|https?:\/\/[^\s<>[\]"'`|，。；：！？、（）【】《》「」『』“”‘’]+|(?:\(\d+(?:,\d+)?\)|（[^（）\s]*）(?=[.\\/])|[^\s<>[\]"'`|，。；：！？、（）【】《》「」『』“”‘’,;])+/gi;
   let result = "";
   let from = 0;
   let match: RegExpExecArray | null;
   while ((match = tokens.exec(text))) {
-    const first = match[0].replace(/^[({]+/, "").replace(/^[\u3400-\u9fff]+(?=(?:https?|file):\/\/|[A-Za-z]:[\\/])/i, "");
-    const start = tokens.lastIndex - first.length;
+    const raw = match[0]
+      .replace(/^[({]+/, "")
+      .replace(
+        /^[\u3400-\u9fff]+(?=(?:https?|file):\/\/|[A-Za-z]:[\\/]|~[\\/]|@|\.\.?[\\/]|[A-Za-z0-9_.-]+[\\/]|[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}(?:$|[:#(]))/i,
+        "",
+      );
+    const start = tokens.lastIndex - raw.length;
+    const first = trimBeforeTrailingCjk(raw);
     const target = plainTarget(text, start, first);
     if (!target) continue;
     const href = webDestination(target) ?? encodePideckFileUrl(target);

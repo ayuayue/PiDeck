@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 const MAX_TREE_ENTRIES: usize = 400;
 const MAX_FILE_BYTES: usize = 512 * 1024;
+const MAX_EDITOR_FILE_BYTES: usize = 1024 * 1024;
 const BINARY_PROBE_BYTES: u64 = 8192;
 const MAX_BINARY_BYTES: usize = 1024;
 
@@ -160,19 +161,244 @@ fn hex_preview(bytes: &[u8], format: Option<&str>) -> String {
     out
 }
 
-pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
-    if !root.is_dir() {
-        return Err(format!("项目目录不存在：{}", root.display()));
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{unc}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
     }
-    let path = resolve_inside(root, rel)?;
+    path.to_path_buf()
+}
+
+fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("USERPROFILE")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                let drive = std::env::var_os("HOMEDRIVE")?;
+                let path = std::env::var_os("HOMEPATH")?;
+                let mut combined = PathBuf::from(drive);
+                combined.push(path);
+                Some(combined)
+            })
+            .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from))
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
+    }
+}
+
+fn percent_decode_simple(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| raw.to_owned())
+}
+
+fn clean_raw_path(raw_path: &str) -> Result<String, String> {
+    let mut s = raw_path.trim();
+    if (s.starts_with('<') && s.ends_with('>'))
+        || (s.starts_with('"') && s.ends_with('"'))
+        || (s.starts_with('\'') && s.ends_with('\''))
+    {
+        if s.len() >= 2 {
+            s = &s[1..s.len() - 1];
+        }
+    }
+    s = s.trim();
+    if let Some(rest) = s.strip_prefix('@') {
+        if !rest.is_empty() && !rest.starts_with('@') {
+            let rest = rest.trim();
+            if rest.starts_with('"') && rest.ends_with('"') && rest.len() >= 2 {
+                s = &rest[1..rest.len() - 1];
+            } else {
+                s = rest;
+            }
+        }
+    }
+    if s.contains('\0') || s.contains('\n') || s.contains('\r') {
+        return Err("路径包含非法控制字符".to_owned());
+    }
+    let mut working = s.to_owned();
+    if working.to_ascii_lowercase().starts_with("file://") {
+        let rest = &working[7..];
+        let rest = rest.strip_prefix("localhost/").map(|r| format!("/{r}")).unwrap_or_else(|| rest.to_owned());
+        working = percent_decode_simple(&rest);
+    }
+    if working.len() >= 3
+        && working.starts_with('/')
+        && working.as_bytes()[1].is_ascii_alphabetic()
+        && working.as_bytes()[2] == b':'
+    {
+        working = working[1..].to_owned();
+    }
+    if working.contains('\0') || working.contains('\n') || working.contains('\r') {
+        return Err("路径包含非法控制字符".to_owned());
+    }
+    Ok(working)
+}
+
+fn expand_tilde_path(cleaned: &str) -> Option<PathBuf> {
+    if cleaned == "~" {
+        return home_dir();
+    }
+    if let Some(rest) = cleaned.strip_prefix("~/").or_else(|| cleaned.strip_prefix("~\\")) {
+        let home = home_dir()?;
+        return Some(home.join(rest));
+    }
+    None
+}
+
+fn resolve_via_project_index(root: &Path, rel_query: &str) -> Result<Option<PathBuf>, String> {
+    let needle = rel_query
+        .trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_lowercase();
+    if needle.is_empty() || needle.contains("..") {
+        return Ok(None);
+    }
+    let suffix = format!("/{needle}");
+    let files = indexed_files(root);
+    let mut matches: Vec<&CachedFile> = files
+        .iter()
+        .filter(|file| file.rel_lower == needle || file.rel_lower.ends_with(&suffix))
+        .collect();
+    if matches.is_empty() {
+        return Ok(None);
+    }
+    if matches.len() == 1 {
+        let candidate = root.join(&matches[0].rel);
+        if candidate.exists() {
+            return Ok(Some(candidate));
+        }
+        return Ok(None);
+    }
+    matches.sort_by(|a, b| {
+        a.depth
+            .cmp(&b.depth)
+            .then_with(|| a.rel.len().cmp(&b.rel.len()))
+            .then_with(|| a.rel.cmp(&b.rel))
+    });
+    if needle.contains('/') && matches[0].depth < matches[1].depth {
+        let candidate = root.join(&matches[0].rel);
+        if candidate.exists() {
+            return Ok(Some(candidate));
+        }
+    }
+    let samples: Vec<&str> = matches.iter().take(4).map(|f| f.rel.as_str()).collect();
+    Err(format!("找到多个同名文件，请指定更完整路径：{}", samples.join("、")))
+}
+
+/// 宽松解析本地可读路径：支持绝对路径、`~/` 家目录、项目相对路径、`a/`/`b/` diff 前缀以及项目内唯一后缀匹配。
+/// 不用于需要严格限制在项目根内的只读沙箱接口（后者继续使用 `resolve_inside`）。
+pub fn resolve_readable_path(project_root: Option<&Path>, raw_path: &str) -> Result<PathBuf, String> {
+    let cleaned = clean_raw_path(raw_path)?;
+    if cleaned.is_empty() {
+        return project_root
+            .map(Path::to_path_buf)
+            .ok_or_else(|| "缺少目标路径".to_owned());
+    }
+    if let Some(expanded) = expand_tilde_path(&cleaned) {
+        if expanded.exists() {
+            return Ok(strip_windows_verbatim_prefix(&expanded));
+        }
+        return Err(format!("目标路径不存在：{}", expanded.display()));
+    }
+    let candidate = PathBuf::from(&cleaned);
+    if candidate.is_absolute() {
+        if candidate.exists() {
+            return Ok(strip_windows_verbatim_prefix(&candidate));
+        }
+        return Err(format!("目标路径不存在：{}", candidate.display()));
+    }
+    let Some(root) = project_root else {
+        return Err(format!("相对路径缺少项目根目录：{cleaned}"));
+    };
+    let trimmed_rel = cleaned.trim_start_matches(['/', '\\']);
+    let direct = root.join(trimmed_rel);
+    if direct.exists() {
+        return Ok(strip_windows_verbatim_prefix(&direct));
+    }
+    let norm_slash = trimmed_rel.replace('\\', "/");
+    let stripped_dot = norm_slash.trim_start_matches("./");
+    if stripped_dot != norm_slash {
+        let alt = root.join(stripped_dot);
+        if alt.exists() {
+            return Ok(strip_windows_verbatim_prefix(&alt));
+        }
+    }
+    // 兼容 git diff 常见的 `a/...` / `b/...` 前缀。
+    if let Some(after_git_prefix) = stripped_dot.strip_prefix("a/").or_else(|| stripped_dot.strip_prefix("b/")) {
+        let alt = root.join(after_git_prefix);
+        if alt.exists() {
+            return Ok(strip_windows_verbatim_prefix(&alt));
+        }
+    }
+    // 兼容路径开头重复带了当前项目目录名的情况（如根为 `.../nsh-app`，路径为 `nsh-app/ui/App.tsx`）。
+    if let Some(root_name) = root.file_name().and_then(|n| n.to_str()) {
+        if let Some((first, rest)) = stripped_dot.split_once('/') {
+            if first.eq_ignore_ascii_case(root_name) && !rest.is_empty() {
+                let alt = root.join(rest);
+                if alt.exists() {
+                    return Ok(strip_windows_verbatim_prefix(&alt));
+                }
+            }
+        }
+    }
+    // 兼容消息中只有文件名或子路径（如 `paths.rs` / `ui/Timeline.tsx`）时在项目索引里唯一命中。
+    if let Some(found) = resolve_via_project_index(root, stripped_dot)? {
+        return Ok(strip_windows_verbatim_prefix(&found));
+    }
+    Err(format!("目标路径不存在：{}", direct.display()))
+}
+
+fn optional_relative_to_root(root: Option<&Path>, path: &Path) -> Option<String> {
+    let root = root?;
+    let canonical_root = root.canonicalize().ok()?;
+    let canonical_path = path.canonicalize().ok()?;
+    let rel = canonical_path.strip_prefix(&canonical_root).ok()?;
+    let text = rel.to_string_lossy().replace('\\', "/");
+    if text.is_empty() { None } else { Some(text) }
+}
+
+fn read_file_payload(
+    path: &Path,
+    display_path: String,
+    absolute_path: Option<String>,
+    relative_path: Option<String>,
+    max_bytes: usize,
+) -> Result<Value, String> {
     if !path.is_file() {
         return Err("目标不是文件".to_owned());
     }
     let read_error = |e| format!("读取文件失败：{e}");
-    let file = std::fs::File::open(&path).map_err(read_error)?;
+    let file = std::fs::File::open(path).map_err(read_error)?;
     let size = file.metadata().map_err(|e| format!("读取文件信息失败：{e}"))?.len();
     // 保留原来的 8 KiB NUL 探测范围。只有文本继续读，多读一个字节判断是否截断。
-    let mut reader = file.take(MAX_FILE_BYTES as u64 + 1);
+    let mut reader = file.take(max_bytes as u64 + 1);
     let mut bytes = Vec::new();
     reader.by_ref().take(BINARY_PROBE_BYTES).read_to_end(&mut bytes).map_err(read_error)?;
     let format = binary_format(&bytes);
@@ -183,23 +409,78 @@ pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
         (hex_preview(&bytes, format), truncated)
     } else {
         reader.read_to_end(&mut bytes).map_err(read_error)?;
-        let truncated = bytes.len() > MAX_FILE_BYTES;
-        bytes.truncate(MAX_FILE_BYTES);
+        let truncated = bytes.len() > max_bytes;
+        bytes.truncate(max_bytes);
         let mut content = String::from_utf8_lossy(&bytes).into_owned();
         if truncated {
+            let kb = max_bytes / 1024;
             // 截断可能落在多字节字符中间；lossy 已经替换为 U+FFFD，直接保留即可。
-            content.push_str("\n\n…（文件过大，仅预览前 512 KB）");
+            content.push_str(&format!("\n\n…（文件过大，仅预览前 {kb} KB）"));
         }
         (content, truncated)
     };
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    Ok(json!({
-        "path": relative_string(root, &path),
+    let mut obj = json!({
+        "path": display_path,
         "name": name,
         "size": size,
         "binary": binary,
         "truncated": truncated,
         "content": content,
+    });
+    if let Some(abs) = absolute_path {
+        let writable = !binary
+            && !truncated
+            && !path.metadata().map(|m| m.permissions().readonly()).unwrap_or(true);
+        obj["absolutePath"] = json!(abs);
+        if let Some(rel) = relative_path {
+            obj["relativePath"] = json!(rel);
+        }
+        obj["writable"] = json!(writable);
+    }
+    Ok(obj)
+}
+
+pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let path = resolve_inside(root, rel)?;
+    read_file_payload(&path, relative_string(root, &path), None, None, MAX_FILE_BYTES)
+}
+
+/// 面向独立分屏编辑器的文件读取：支持绝对路径、`~/` 家目录、项目内相对路径与项目索引后缀解析。
+pub fn read_path(project_root: Option<&Path>, raw_path: &str) -> Result<Value, String> {
+    let resolved = resolve_readable_path(project_root, raw_path)?;
+    let canonical = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
+    let clean_abs = strip_windows_verbatim_prefix(&canonical);
+    let abs_str = clean_abs.to_string_lossy().into_owned();
+    let rel = optional_relative_to_root(project_root, &clean_abs);
+    let display = rel.clone().unwrap_or_else(|| abs_str.clone());
+    read_file_payload(&clean_abs, display, Some(abs_str), rel, MAX_EDITOR_FILE_BYTES)
+}
+
+/// 面向独立分屏编辑器的文本文件保存：只允许写回已存在的普通文件。
+pub fn write_path(project_root: Option<&Path>, raw_path: &str, content: &str) -> Result<Value, String> {
+    let resolved = resolve_readable_path(project_root, raw_path)?;
+    if !resolved.is_file() {
+        return Err("目标不是可写文件".to_owned());
+    }
+    let canonical = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
+    let clean_abs = strip_windows_verbatim_prefix(&canonical);
+    if clean_abs.metadata().map(|m| m.permissions().readonly()).unwrap_or(false) {
+        return Err("文件为只读，无法保存".to_owned());
+    }
+    std::fs::write(&clean_abs, content.as_bytes()).map_err(|e| format!("保存文件失败：{e}"))?;
+    let abs_str = clean_abs.to_string_lossy().into_owned();
+    let rel = optional_relative_to_root(project_root, &clean_abs);
+    let display = rel.clone().unwrap_or_else(|| abs_str.clone());
+    Ok(json!({
+        "ok": true,
+        "path": display,
+        "absolutePath": abs_str,
+        "relativePath": rel,
+        "size": content.len(),
     }))
 }
 
@@ -472,5 +753,38 @@ mod tests {
         let none = search_files(&root, "index.js", 10).unwrap();
         assert_eq!(none["items"].as_array().unwrap().len(), 0);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_read_and_write_path_supports_external_git_prefix_and_index_suffix() {
+        let base = std::env::temp_dir().join(format!("pideck-files-path-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("repo");
+        let outside = base.join("outside.txt");
+        fs::create_dir_all(root.join("nested/dir")).unwrap();
+        fs::write(root.join("nested/dir/unique_name.rs"), "fn hi() {}\n").unwrap();
+        fs::write(&outside, "outside text\n").unwrap();
+
+        // 1. 裸文件名在项目索引中唯一匹配
+        let by_name = read_path(Some(&root), "unique_name.rs").unwrap();
+        assert_eq!(by_name["relativePath"], json!("nested/dir/unique_name.rs"));
+        assert_eq!(by_name["content"], json!("fn hi() {}\n"));
+        assert_eq!(by_name["writable"], json!(true));
+
+        // 2. git diff a/ b/ 前缀与 @ 引用前缀
+        let by_git = read_path(Some(&root), "b/nested/dir/unique_name.rs").unwrap();
+        assert_eq!(by_git["relativePath"], json!("nested/dir/unique_name.rs"));
+        let by_at = read_path(Some(&root), "@nested/dir/unique_name.rs").unwrap();
+        assert_eq!(by_at["relativePath"], json!("nested/dir/unique_name.rs"));
+
+        // 3. 项目外合法绝对路径可读可写
+        let ext = read_path(Some(&root), outside.to_str().unwrap()).unwrap();
+        assert_eq!(ext["content"], json!("outside text\n"));
+        assert!(ext.get("relativePath").is_none());
+        let saved = write_path(Some(&root), outside.to_str().unwrap(), "updated text\n").unwrap();
+        assert_eq!(saved["ok"], json!(true));
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "updated text\n");
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

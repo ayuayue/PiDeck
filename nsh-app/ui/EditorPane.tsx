@@ -1,0 +1,689 @@
+import { cleanup, effect, Image, keymap, Scroll, Text, View } from "nsh";
+import { Editor, TextView, type EditorRef } from "nsh/base";
+import {
+  CircleAlert,
+  Code,
+  Copy,
+  ExternalLink,
+  Eye,
+  FileText,
+  RefreshCw,
+  Save,
+  WrapText,
+  X,
+} from "nsh-icon-lucide";
+import { FileIcon } from "./FileIcon";
+import { isLocalImageSrc } from "./fileLinks";
+import { Icon } from "./icon";
+import { documentUrl, fileUrl, linkActions, linkMenu, ResourceMenu } from "./LinkActions";
+import { MarkdownImageNode, textViewStyles } from "./Timeline";
+import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, type Palette } from "./theme";
+import type { EditorPaneTab, Workbench } from "./workbench";
+import { IconButton, Pill, Spinner, tip } from "./widgets";
+
+function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function isDocumentFile(name: string): boolean {
+  return /\.(?:md|markdown|mdx|html?)$/i.test(name);
+}
+
+function EditorCodeSurface(props: {
+  wb: Workbench;
+  p: Palette;
+  tab: () => EditorPaneTab;
+}) {
+  const { wb, p, tab } = props;
+  let editorRef: EditorRef | null = null;
+  let lastJumpSeq = 0;
+
+  effect(() => {
+    const current = tab();
+    if (!current || current.loading || current.error || current.previewMode) return;
+    if (current.targetLine !== undefined && current.jumpSeq > 0 && current.jumpSeq !== lastJumpSeq && editorRef) {
+      lastJumpSeq = current.jumpSeq;
+      editorRef.goToLine(Math.max(0, current.targetLine - 1));
+    }
+  });
+
+  return (
+    <Editor
+      ref={(node) => {
+        editorRef = node;
+        const current = tab();
+        if (node && current && !current.loading && current.targetLine !== undefined && current.jumpSeq > 0 && current.jumpSeq !== lastJumpSeq) {
+          lastJumpSeq = current.jumpSeq;
+          node.goToLine(Math.max(0, current.targetLine - 1));
+        }
+      }}
+      accessibilityLabel={`代码编辑器 ${tab().name}`}
+      value={tab().content}
+      language={tab().binary ? "text" : tab().name}
+      readOnly={!tab().writable}
+      lineNumbers={!tab().binary}
+      softWrap={tab().binary ? false : wb.editorPane.wordWrap()}
+      folding={!tab().binary}
+      activeLine={!tab().binary}
+      fontSize={tab().binary ? 11.5 : 13}
+      lineHeight={21}
+      fontFamily={FONT_MONO}
+      onChange={({ value }) => {
+        const current = tab();
+        if (current && current.writable && !current.loading) {
+          wb.updateEditorTabContent(current.id, value);
+        }
+      }}
+      style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}
+    />
+  );
+}
+
+function EditorDocumentPreview(props: {
+  wb: Workbench;
+  p: Palette;
+  tab: () => EditorPaneTab;
+}) {
+  const { wb, p, tab } = props;
+  const source = () => tab().relativePath || tab().absolutePath || tab().displayPath;
+  const html = () => /\.html?$/i.test(tab().name);
+  const links = linkActions(wb, source);
+  const styles = textViewStyles(p);
+
+  return (
+    <Scroll style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ paddingHorizontal: SPACE.xl, paddingVertical: SPACE.lg, minWidth: 0 }}>
+        <TextView
+          selectable
+          html={html() ? tab().content : undefined}
+          markdown={html() ? undefined : tab().content}
+          styles={{ ...styles, root: { ...styles.root, fontSize: 13.5, lineHeight: 22 } }}
+          contextMenu={linkMenu}
+          onLinkPress={links.press}
+          onContextMenuSelect={links.select}
+          renderImage={(image, context) => (
+            <MarkdownImageNode
+              wb={wb}
+              p={p}
+              context={context}
+              image={{ ...image, src: documentUrl(image.src, source()) }}
+              onOpen={(img) =>
+                isLocalImageSrc(img.src)
+                  ? void wb.openFileLink(img.src)
+                  : wb.openImageLightbox([{ src: img.src, name: img.alt }])
+              }
+            />
+          )}
+        />
+      </View>
+    </Scroll>
+  );
+}
+
+function EditorImageSurface(props: {
+  wb: Workbench;
+  p: Palette;
+  tab: () => EditorPaneTab;
+}) {
+  const { wb, p, tab } = props;
+  const openLightbox = () => {
+    const data = tab().imageData;
+    if (!data) return;
+    wb.openImageLightbox([{ src: data.dataUrl, path: data.path, name: data.name }]);
+  };
+
+  return (
+    <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", padding: SPACE.xl }}>
+      <If when={!!tab().imageData}>
+        {() => {
+          const data = tab().imageData!;
+          return (
+            <ResourceMenu
+              wb={wb}
+              p={p}
+              url={fileUrl(data.path || tab().absolutePath)}
+              trigger={
+                <View
+                  role="button"
+                  focusable
+                  accessible
+                  accessibilityLabel={`放大预览图片 ${tab().name}`}
+                  tooltip={tip(p, "点击全屏预览")}
+                  onPress={openLightbox}
+                  style={{
+                    maxWidth: "100%",
+                    maxHeight: "100%",
+                    width: 560,
+                    height: 420,
+                    padding: SPACE.md,
+                    borderRadius: RADIUS.card,
+                    borderWidth: 1,
+                    borderColor: p.hairline,
+                    backgroundColor: p.canvasRaised,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    ...EASE_OUT,
+                  }}
+                  hoverStyle={{ borderColor: p.brandBorder }}
+                >
+                  <Image
+                    src={data.dataUrl}
+                    style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                  />
+                </View>
+              }
+            />
+          );
+        }}
+      </If>
+    </View>
+  );
+}
+
+/** 独立分屏文件查看与编辑器面板（基于 nsh Editor）。 */
+export function EditorPane(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const tabs = wb.editorPane.tabs;
+  const activeTab = wb.editorPane.activeTab;
+
+  const unbind = keymap.bind(
+    {
+      "mod+s": () => {
+        if (wb.editorPane.open() && activeTab()?.writable) {
+          void wb.saveEditorTab();
+        }
+      },
+    },
+    { when: "always" },
+  );
+  cleanup(() => unbind());
+
+  const isDirty = (tab: EditorPaneTab) => tab.writable && !tab.loading && tab.content !== tab.savedContent;
+
+  return (
+    <View
+      testID="split-editor-pane"
+      style={{
+        flex: 1,
+        minHeight: 0,
+        minWidth: 0,
+        flexDirection: "column",
+        backgroundColor: p.paper,
+      }}
+    >
+      {/* 顶部标签栏 */}
+      <View
+        style={{
+          height: 38,
+          flexShrink: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: p.canvasRaised,
+          borderBottomWidth: 1,
+          borderBottomColor: p.hairline,
+          paddingLeft: SPACE.xs,
+          paddingRight: SPACE.sm,
+          gap: GAP.tight,
+        }}
+      >
+        <Scroll horizontal style={{ flex: 1, minWidth: 0, height: 38 }}>
+          <View
+            style={{
+              height: 38,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 2,
+              paddingRight: SPACE.sm,
+            }}
+          >
+            <Each of={tabs()} key={(tab) => tab.id}>
+              {(getTab) => {
+                const active = () => activeTab()?.id === getTab().id;
+                const dirty = () => isDirty(getTab());
+                return (
+                  <View
+                    style={{
+                      height: 30,
+                      maxWidth: 210,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: GAP.tight,
+                      paddingLeft: SPACE.sm,
+                      paddingRight: SPACE.xs,
+                      borderRadius: RADIUS.control,
+                      borderCurve: "continuous",
+                      backgroundColor: active() ? p.paper : "transparent",
+                      borderWidth: 1,
+                      borderColor: active() ? p.hairlineStrong : "transparent",
+                      ...EASE_OUT,
+                    }}
+                    hoverStyle={{ backgroundColor: active() ? p.paper : p.ash }}
+                  >
+                    <View
+                      role="button"
+                      focusable
+                      accessible
+                      accessibilityLabel={`切换编辑器标签 ${getTab().name}`}
+                      tooltip={tip(p, getTab().displayPath)}
+                      onPress={() => wb.selectEditorTab(getTab().id)}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: GAP.tight,
+                      }}
+                    >
+                      <FileIcon p={p} path={getTab().name} size={13} />
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          lineHeight: 16,
+                          fontWeight: active() ? 600 : 400,
+                          color: active() ? p.inkStrong : p.slate,
+                          fontFamily: FONT_SANS,
+                          numberOfLines: 1,
+                        }}
+                      >
+                        {getTab().name}
+                      </Text>
+                      <If when={dirty()}>
+                        <View
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: 3,
+                            backgroundColor: p.brand,
+                            flexShrink: 0,
+                          }}
+                        />
+                      </If>
+                    </View>
+                    <IconButton
+                      p={p}
+                      icon={X}
+                      size={18}
+                      iconSize={11}
+                      tooltip="关闭标签"
+                      accessibilityLabel={`关闭编辑器标签 ${getTab().name}`}
+                      onPress={() => wb.closeEditorTab(getTab().id)}
+                    />
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </Scroll>
+
+        <IconButton
+          p={p}
+          icon={X}
+          size={24}
+          iconSize={13}
+          tooltip="收起分屏编辑器"
+          accessibilityLabel="收起分屏编辑器"
+          onPress={() => wb.closeEditorPane()}
+        />
+      </View>
+
+      <If
+        when={activeTab() !== null}
+        else={
+          <View
+            style={{
+              flex: 1,
+              minHeight: 0,
+              alignItems: "center",
+              justifyContent: "center",
+              padding: SPACE.xl,
+              gap: GAP.related,
+            }}
+          >
+            <Icon icon={FileText} size={24} style={{ color: p.mist }} />
+            <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.slate }}>
+              分屏编辑器已就绪
+            </Text>
+            <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist, textAlign: "center" }}>
+              点击消息中的文件路径或右侧文件树里的文件，即可在此处直接查看与编辑。
+            </Text>
+          </View>
+        }
+      >
+        {() => {
+          const tab = () => activeTab()!;
+          const dirty = () => isDirty(tab());
+          const canTogglePreview = () => !tab().binary && !tab().imageData && isDocumentFile(tab().name);
+
+          return (
+            <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+              {/* 次级文件工具栏 */}
+              <View
+                style={{
+                  height: 36,
+                  flexShrink: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: GAP.related,
+                  paddingHorizontal: SPACE.md,
+                  borderBottomWidth: 1,
+                  borderBottomColor: p.hairline,
+                  backgroundColor: p.paper,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                  <Text
+                    style={{
+                      flexShrink: 1,
+                      fontSize: 11.5,
+                      lineHeight: 16,
+                      color: p.graphite,
+                      fontFamily: FONT_MONO,
+                      numberOfLines: 1,
+                    }}
+                  >
+                    {tab().displayPath}
+                  </Text>
+                  <If when={tab().targetLine !== undefined}>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 15,
+                        color: p.brand,
+                        fontFamily: FONT_MONO,
+                        fontVariant: ["tabular-nums"],
+                        flexShrink: 0,
+                      }}
+                    >
+                      {`:${tab().targetLine}${tab().targetColumn !== undefined ? `:${tab().targetColumn}` : ""}`}
+                    </Text>
+                  </If>
+                  <If when={tab().size > 0 && !tab().loading}>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 15,
+                        color: p.mist,
+                        fontVariant: ["tabular-nums"],
+                        flexShrink: 0,
+                      }}
+                    >
+                      {formatBytes(tab().size)}
+                    </Text>
+                  </If>
+                  <If when={tab().truncated && !tab().imageData}>
+                    <Pill p={p} tone="warning">
+                      已截断
+                    </Pill>
+                  </If>
+                  <If when={!tab().loading && !tab().error && !tab().writable && !tab().imageData && !tab().truncated}>
+                    <Pill p={p} tone="neutral">
+                      只读
+                    </Pill>
+                  </If>
+                </View>
+
+                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
+                  <If when={canTogglePreview()}>
+                    <View
+                      role="button"
+                      focusable
+                      accessible
+                      accessibilityLabel={tab().previewMode ? "切换到源码编辑" : "切换到文档预览"}
+                      tooltip={tip(p, tab().previewMode ? "切换到源码编辑" : "切换到文档预览")}
+                      onPress={() => wb.setEditorTabPreviewMode(tab().id, !tab().previewMode)}
+                      style={{
+                        height: 24,
+                        paddingHorizontal: SPACE.sm,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: p.hairline,
+                        backgroundColor: p.ash,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: GAP.tight,
+                        ...EASE_OUT,
+                      }}
+                      hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineStrong }}
+                    >
+                      <Icon icon={tab().previewMode ? Code : Eye} size={12} style={{ color: p.slate }} />
+                      <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.charcoal }}>
+                        {tab().previewMode ? "编辑源码" : "预览"}
+                      </Text>
+                    </View>
+                  </If>
+
+                  <If when={tab().writable && !tab().previewMode}>
+                    <View
+                      role="button"
+                      focusable
+                      accessible
+                      accessibilityLabel="保存文件"
+                      tooltip={tip(p, dirty() ? "保存修改 (Ctrl+S)" : "当前无未保存修改")}
+                      onPress={() => {
+                        if (dirty() && !tab().saving) void wb.saveEditorTab(tab().id);
+                      }}
+                      style={{
+                        height: 24,
+                        paddingHorizontal: SPACE.sm,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: dirty() ? p.brandBorder : p.hairline,
+                        backgroundColor: dirty() ? p.brandSoft : p.ash,
+                        opacity: dirty() ? 1 : 0.55,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: GAP.tight,
+                        ...EASE_OUT,
+                      }}
+                      hoverStyle={{ backgroundColor: dirty() ? p.brandSoft : p.ashHover }}
+                    >
+                      <Icon icon={Save} size={12} style={{ color: dirty() ? p.brand : p.slate }} />
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          lineHeight: 15,
+                          fontWeight: dirty() ? 600 : 500,
+                          color: dirty() ? p.inkStrong : p.charcoal,
+                        }}
+                      >
+                        {tab().saving ? "保存中…" : "保存"}
+                      </Text>
+                    </View>
+                  </If>
+
+                  <If when={!tab().binary && !tab().imageData && !tab().previewMode}>
+                    <IconButton
+                      p={p}
+                      icon={WrapText}
+                      size={24}
+                      iconSize={13}
+                      active={wb.editorPane.wordWrap()}
+                      tooltip={wb.editorPane.wordWrap() ? "关闭自动换行" : "开启自动换行"}
+                      accessibilityLabel="切换自动换行"
+                      onPress={() => wb.editorPane.wordWrap.set(!wb.editorPane.wordWrap())}
+                    />
+                  </If>
+
+                  <IconButton
+                    p={p}
+                    icon={RefreshCw}
+                    size={24}
+                    iconSize={12.5}
+                    tooltip="重新从磁盘加载"
+                    accessibilityLabel="重新加载文件"
+                    onPress={() => void wb.reloadEditorTab(tab().id)}
+                  />
+
+                  <IconButton
+                    p={p}
+                    icon={Copy}
+                    size={24}
+                    iconSize={12.5}
+                    tooltip="复制文件路径"
+                    accessibilityLabel="复制编辑器文件路径"
+                    onPress={() => void wb.copyText(tab().absolutePath || tab().displayPath, "已复制文件路径")}
+                  />
+
+                  <IconButton
+                    p={p}
+                    icon={ExternalLink}
+                    size={24}
+                    iconSize={12.5}
+                    tooltip="用外部编辑器打开"
+                    accessibilityLabel="用外部编辑器打开当前文件"
+                    onPress={() =>
+                      void wb.openTargetInEditor(
+                        {
+                          path: tab().absolutePath || tab().requestPath,
+                          rawPath: tab().requestPath,
+                          relativePath: tab().relativePath,
+                          line: tab().targetLine,
+                          column: tab().targetColumn,
+                          label: tab().name,
+                          kind: "file",
+                        },
+                        { forceAsk: wb.editors.openMode() === "ask" },
+                      )
+                    }
+                  />
+                </View>
+              </View>
+
+              {/* 主内容区 */}
+              <View style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}>
+                <If
+                  when={tab().loading}
+                  else={
+                    <If
+                      when={!!tab().error}
+                      else={
+                        <If
+                          when={!!tab().imageData}
+                          else={
+                            <If
+                              when={tab().previewMode && canTogglePreview()}
+                              else={<EditorCodeSurface wb={wb} p={p} tab={tab} />}
+                            >
+                              {() => <EditorDocumentPreview wb={wb} p={p} tab={tab} />}
+                            </If>
+                          }
+                        >
+                          {() => <EditorImageSurface wb={wb} p={p} tab={tab} />}
+                        </If>
+                      }
+                    >
+                      {() => (
+                        <View
+                          style={{
+                            flex: 1,
+                            minHeight: 0,
+                            padding: SPACE.xl,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: GAP.group,
+                          }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                            <Icon icon={CircleAlert} size={16} style={{ color: p.danger }} />
+                            <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.danger }}>
+                              无法打开文件
+                            </Text>
+                          </View>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              lineHeight: 18,
+                              color: p.graphite,
+                              textAlign: "center",
+                              fontFamily: FONT_MONO,
+                            }}
+                          >
+                            {tab().error}
+                          </Text>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel="重试打开文件"
+                              onPress={() => void wb.reloadEditorTab(tab().id)}
+                              style={{
+                                height: CONTROL.sm,
+                                paddingHorizontal: SPACE.md,
+                                borderRadius: RADIUS.control,
+                                borderWidth: 1,
+                                borderColor: p.hairlineStrong,
+                                backgroundColor: p.canvasRaised,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                ...EASE_OUT,
+                              }}
+                              hoverStyle={{ backgroundColor: p.ashHover }}
+                            >
+                              <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>重试</Text>
+                            </View>
+                            <View
+                              role="button"
+                              focusable
+                              accessible
+                              accessibilityLabel="用外部应用打开"
+                              onPress={() =>
+                                void wb.openTargetInEditor(
+                                  {
+                                    path: tab().absolutePath || tab().requestPath,
+                                    rawPath: tab().requestPath,
+                                    relativePath: tab().relativePath,
+                                    label: tab().name,
+                                    kind: "file",
+                                  },
+                                  { editorId: "system" },
+                                )
+                              }
+                              style={{
+                                height: CONTROL.sm,
+                                paddingHorizontal: SPACE.md,
+                                borderRadius: RADIUS.control,
+                                borderWidth: 1,
+                                borderColor: p.hairlineStrong,
+                                backgroundColor: p.paper,
+                                alignItems: "center",
+                                justifyContent: "center",
+                                ...EASE_OUT,
+                              }}
+                              hoverStyle={{ backgroundColor: p.ash }}
+                            >
+                              <Text style={{ fontSize: 12, lineHeight: 16, color: p.slate }}>用系统应用打开</Text>
+                            </View>
+                          </View>
+                        </View>
+                      )}
+                    </If>
+                  }
+                >
+                  {() => (
+                    <View
+                      style={{
+                        flex: 1,
+                        minHeight: 0,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexDirection: "row",
+                        gap: GAP.related,
+                      }}
+                    >
+                      <Spinner p={p} />
+                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取文件…</Text>
+                    </View>
+                  )}
+                </If>
+              </View>
+            </View>
+          );
+        }}
+      </If>
+    </View>
+  );
+}

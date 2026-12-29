@@ -322,24 +322,31 @@ export function ImageLightboxView(props: {
         <View style={{ flex: 1, minHeight: 0, position: "relative" }}>
           <Scroll style={{ flex: 1, minHeight: 0 }}>
             <View
-              onPress={props.onClose}
               style={{
                 flex: 1,
                 minHeight: 460,
                 padding: SPACE.gutter,
                 alignItems: "center",
                 justifyContent: "center",
+                position: "relative",
               }}
             >
+              {/* 独立背景遮罩层，避免点击图片本体因冒泡误触发关闭 */}
+              <View
+                onPress={props.onClose}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
+                }}
+              />
               <If when={!!current()}>
                 {() => {
                   const item = current() as LightboxImageItem;
                   return (
                     <View
-                      onPress={(e) => {
-                        // 阻止点击图片本体触发背景关闭
-                        (e as { stopPropagation?: () => void })?.stopPropagation?.();
-                      }}
                       style={{
                         alignItems: "center",
                         justifyContent: "center",
