@@ -1853,6 +1853,37 @@ export function createWorkbench(
     if (!key || !existing) return;
     setGoalForKey(key, removeGoalStepState(existing, stepId));
   }
+  // 后台结束后重新挂载会从最新游标开始，旧的 settled 不会重放。只补记明确完成，不从历史触发续发。
+  function recoverGoalCompletion(key: string, messages: HistoryItem[]) {
+    const goal = goals()[key];
+    if (goal?.status !== "active") return;
+    let reply: HistoryItem | undefined;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const row = messages[i];
+      if (row.kind === "assistant") reply ??= row;
+      if (row.kind !== "user") continue;
+      if (!reply || reply.streaming || reply.errorMessage || !["stop", "end_turn"].includes(reply.stopReason ?? "")) return;
+      // pi 历史是 ISO 时间，实时消息是毫秒时间戳。不要用之前的完成标记结束新建或重启的目标。
+      const sentAt = new Date(row.timestamp ?? 0).getTime();
+      if (!Number.isFinite(sentAt) || sentAt < (goal.resumedAt ?? goal.startedAt)) return;
+      const { goal: next } = transitionGoalOnTurnComplete(goal, extractLastAssistantText([reply]));
+      if (next.status === "completed") {
+        if (key === goalOwnerKey()) clearGoalContinueTimer();
+        setGoalForKey(key, next);
+      }
+      return;
+    }
+  }
+  async function recoverBackgroundGoal(sid: string, file: string) {
+    const goal = goalForSession(sid);
+    if (goal?.status !== "active" || selectedSessionId() === sid) return;
+    try {
+      const { items } = await api.history(file, HISTORY_PAGE_SIZE, undefined, undefined, 1);
+      if (goalForSession(sid) === goal && selectedSessionId() !== sid) recoverGoalCompletion(`session:${sid}`, items);
+    } catch {
+      // 切回会话时会再次读取历史。
+    }
+  }
   function handleGoalTurnSettled(seq: number, interruptedOrFailed: boolean) {
     if (seq !== openSeq) return;
     const key = goalOwnerKey();
@@ -3717,6 +3748,7 @@ export function createWorkbench(
           markSessionFailed(sid);
         } else if (!rt.streaming && (wasStreaming || (rt.alive !== false && rt.status === "ready"))) {
           markSessionCompleted(sid);
+          if (wasStreaming && rt.status === "ready" && rt.sessionFile) void recoverBackgroundGoal(sid, rt.sessionFile);
         }
       }
       for (const id of [...prevRuntimeStreaming.keys()]) {
@@ -3901,7 +3933,11 @@ export function createWorkbench(
             }
           } else if (res.staleHistory && !chat.sending()) {
             // 历史读取后后台恰好结束：补一次刷新，拿到最终输出。
-            void reloadSelectedHistory();
+            const reload = reloadSelectedHistory();
+            if (currentGoal()?.status === "active") {
+              await reload;
+              if (seq !== openSeq) return false;
+            }
           }
         }
         void refreshRuntimes();
@@ -4544,6 +4580,7 @@ export function createWorkbench(
       if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
       if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
       if (res.commands && res.commands.length > 0 && chat.commands().length === 0) chat.commands.set(res.commands);
+      const wasStreaming = chat.streaming();
       let settledReattached = false;
       const settled = res.events.some((ev) => ev.kind === "settled");
       if (res.skipped || res.state.error) blockQueue();
@@ -4613,6 +4650,12 @@ export function createWorkbench(
         void onSettled();
         if (!queuePaused() && queued().length) void resumeQueue();
         handleGoalTurnSettled(seq, turnBlocked);
+      } else if (
+        (settledReattached || (!turnBlocked && (wasStreaming || res.events.some((ev) => ev.kind === "assistant_end")))) &&
+        !busy() && chat.status() === "ready" && !chat.error() && !chat.retry()
+      ) {
+        const key = goalOwnerKey();
+        if (key) recoverGoalCompletion(key, timeline());
       }
     } catch {
       // 轮询失败不打断界面；下一次继续。
@@ -5385,6 +5428,9 @@ export function createWorkbench(
         } else if (acpResumable && ownerReady) {
           await attachEngine(session.projectId, null, session);
         }
+      }
+      if (seq === historySeq && !busy() && !chat.error() && !chat.retry()) {
+        recoverGoalCompletion(`session:${id}`, timeline());
       }
       if (seq === historySeq && drawerOpen()) {
         refreshFiles();

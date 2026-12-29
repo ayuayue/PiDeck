@@ -4,6 +4,7 @@ import {
   type ChatEvent,
   type ChatPollResponse,
   type ChatState,
+  type HistoryItem,
   type ModelCatalogResponse,
   type PideckApi,
   type Project,
@@ -122,6 +123,7 @@ async function bootWorkbench(wb: Workbench) {
 interface MockTurnPlan {
   reply?: string;
   hold?: boolean;
+  omitSettled?: boolean;
 }
 
 function createGoalTestHarness(options: {
@@ -133,6 +135,7 @@ function createGoalTestHarness(options: {
   const setCalls: Array<{ sessionId: string; status: SessionGoal["status"]; turns: number }> = [];
   const deleteCalls: string[] = [];
   const sentMessages: string[] = [];
+  const history: HistoryItem[] = [];
   let abortCalls = 0;
 
   let events: ChatEvent[] = [];
@@ -165,7 +168,7 @@ function createGoalTestHarness(options: {
     piStatus: async () => ({ available: true, command: "pi", version: "0.1.0", agentDir: "C:\\agent" }),
     projects: async () => projectsResponse,
     sessions: async () => ({ sessions: [makeSession("s1", "p1")], total: 1 }),
-    history: async (file) => ({ sessionId: file, cwd: "C:\\work\\p1", items: [], total: 0, start: 0, hasMore: false }),
+    history: async (file) => ({ sessionId: file, cwd: "C:\\work\\p1", items: history.slice(), total: history.length, start: 0, hasMore: false }),
     settingsGet: async () => baseSettings,
     saveSidebarState: async () => ({ ok: true }),
     indexStatus: async () => ({
@@ -251,8 +254,8 @@ function createGoalTestHarness(options: {
         { kind: "assistant_start", id: msgId },
         { kind: "text_delta", delta: reply },
         { kind: "assistant_end", id: msgId, blocks: [{ type: "text", text: reply }], stopReason: "stop" },
-        { kind: "settled", aborted: false },
       ];
+      if (!plan.omitSettled) events.push({ kind: "settled", aborted: false });
       return { ok: true };
     },
     chatAbort: async () => {
@@ -284,6 +287,7 @@ function createGoalTestHarness(options: {
     setCalls,
     deleteCalls,
     sentMessages,
+    history,
     getAbortCalls: () => abortCalls,
     completeHeldTurn: (reply: string) => heldTurn?.resolveComplete(reply),
   };
@@ -504,6 +508,93 @@ test("目标模式自动推进多轮，并在收到 GOAL_COMPLETE 时自动结�
     // 确认结束后不会再额外续发第 3 轮
     await new Promise((resolve) => setTimeout(resolve, 1100));
     expect(h.sentMessages.length).toBe(2);
+  } finally {
+    h.wb.goHome();
+  }
+});
+
+test("后台完成后切回，从历史补结算一次，忽略旧目标和未结束的回复", async () => {
+  const h = createGoalTestHarness({ turnPlans: [{ hold: true }] });
+  try {
+    await bootWorkbench(h.wb);
+    const reopen = async () => {
+      h.wb.goHome();
+      h.wb.selectSession("s1");
+      await waitUntil(() => h.wb.historyStatus() === "ready");
+    };
+    await reopen();
+    await h.wb.startGoal({ goal: "做一下快捷回复功能" });
+    await waitUntil(() => h.wb.chat.streaming());
+    h.wb.goHome();
+    const started = h.persisted.s1.startedAt;
+    const reply = "验证通过。\nGOAL_COMPLETE: 快捷回复已实现";
+    h.completeHeldTurn(reply);
+    h.history.push(
+      { kind: "user", id: "u1", text: h.sentMessages[0], timestamp: started - 5000 },
+      { kind: "assistant", id: "a1", blocks: [{ type: "text", text: reply }], stopReason: "stop" },
+    );
+    await reopen();
+    expect(h.wb.currentGoal()?.status).toBe("active");
+    h.history[0].timestamp = started + 1;
+    h.history[1].stopReason = "toolUse";
+    await reopen();
+    expect(h.wb.currentGoal()?.status).toBe("active");
+    h.history[1].stopReason = "stop";
+    await reopen();
+    expect(h.wb.currentGoal()?.status).toBe("completed");
+    expect(h.persisted.s1.completionSummary).toBe("快捷回复已实现");
+    await reopen();
+    expect(h.wb.currentGoal()?.turns).toBe(1);
+    expect(h.setCalls.filter((call) => call.status === "completed").length).toBe(1);
+    expect(h.sentMessages.length).toBe(1);
+  } finally {
+    h.wb.goHome();
+  }
+});
+
+test("后台运行时转为就绪时直接结束对应目标，不用切回或再次发送", async () => {
+  const h = createGoalTestHarness({ turnPlans: [{ hold: true }] });
+  try {
+    await bootWorkbench(h.wb);
+    h.wb.selectSession("s1");
+    await waitUntil(() => h.wb.historyStatus() === "ready");
+    let streaming = true;
+    h.wb.api.chatRuntimes = async () => ({ runtimes: [{
+      runtimeId: 1, backend: "pi", projectId: "p1", sessionId: "s1", sessionFile: "s1.jsonl",
+      status: streaming ? "streaming" : "ready", streaming,
+    }] });
+    await h.wb.startGoal({ goal: "做一下快捷回复功能" });
+    await waitUntil(() => h.wb.chat.streaming() && !!h.wb.runtimes()[0]?.streaming);
+    h.wb.goHome();
+    const reply = "GOAL_COMPLETE: 快捷回复已实现";
+    h.completeHeldTurn(reply);
+    h.history.push(
+      { kind: "user", id: "u1", text: h.sentMessages[0], timestamp: Date.now() },
+      { kind: "assistant", id: "a1", blocks: [{ type: "text", text: reply }], stopReason: "stop" },
+    );
+    streaming = false;
+    await waitUntil(() => h.wb.goalForSession("s1")?.status === "completed", 2200, "background completion");
+    expect(h.wb.view()).toBe("home");
+    expect(h.persisted.s1.turns).toBe(1);
+    expect(h.sentMessages.length).toBe(1);
+  } finally {
+    h.wb.api.chatRuntimes = async () => ({ runtimes: [] });
+    h.wb.goHome();
+  }
+});
+
+test("收到最终回复且运行时已就绪，缺少 settled 也停止目标，不续发", async () => {
+  const h = createGoalTestHarness({ turnPlans: [{ reply: "GOAL_COMPLETE: 快捷回复已实现", omitSettled: true }] });
+  try {
+    await bootWorkbench(h.wb);
+    h.wb.selectSession("s1");
+    await waitUntil(() => h.wb.historyStatus() === "ready");
+    await h.wb.startGoal({ goal: "做一下快捷回复功能" });
+    await waitUntil(() => h.wb.timeline().some((m) => m.kind === "assistant" && !m.streaming));
+    expect(h.wb.currentGoal()?.status).toBe("completed");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(h.sentMessages.length).toBe(1);
+    expect(h.persisted.s1.turns).toBe(1);
   } finally {
     h.wb.goHome();
   }
