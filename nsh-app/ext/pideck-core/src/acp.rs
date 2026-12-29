@@ -2,7 +2,7 @@
 //!
 //! 结构与旧版 `AcpAgentManager` 同源但收口为 NSH 工作台需要的核心闭环：
 //! initialize → session/new（或 session/load 恢复）→ session/prompt 流式更新 →
-//! 审批代答 → 回合结算归档。进程即会话，切换会话时关闭旧进程。
+//! 审批代答 → 回合结算归档。进程即会话，桌面指针与远程租约独立。
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
@@ -25,67 +25,18 @@ const ACP_PROTOCOL_VERSION: u64 = 1;
 const REGISTRY_FILE: &str = "nsh-acp-sessions.json";
 const ARCHIVE_DIR: &str = "acp-sessions";
 
-static ENGINE: OnceLock<Mutex<Option<Arc<AcpEngine>>>> = OnceLock::new();
+pub(crate) mod remote;
+use remote::desktop;
+
+static REGISTRY_WRITE: Mutex<()> = Mutex::new(());
 static NEXT_ENGINE_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_RID: AtomicU64 = AtomicU64::new(1);
 static NEXT_PERMISSION_ID: AtomicU64 = AtomicU64::new(1);
-static PENDING_PERMISSIONS: OnceLock<Mutex<HashMap<String, PendingPermission>>> = OnceLock::new();
 
+#[derive(Clone)]
 struct PendingPermission {
     request_id: Value,
-    title: String,
-    options: Vec<Value>,
-    stdin: Arc<Mutex<Option<ChildStdin>>>,
-    shared: Arc<Mutex<AcpShared>>,
-}
-
-fn pending_permissions() -> &'static Mutex<HashMap<String, PendingPermission>> {
-    PENDING_PERMISSIONS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn clear_pending_permissions(stdin: &Arc<Mutex<Option<ChildStdin>>>) {
-    pending_permissions().lock().unwrap().retain(|_, item| !Arc::ptr_eq(&item.stdin, stdin));
-}
-
-fn reject_pending_permissions(stdin: &Arc<Mutex<Option<ChildStdin>>>) {
-    let keys: Vec<String> = pending_permissions()
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(_, item)| Arc::ptr_eq(&item.stdin, stdin))
-        .map(|(key, _)| key.clone())
-        .collect();
-    for key in keys {
-        let pending = pending_permissions().lock().unwrap().remove(&key);
-        let Some(pending) = pending else { continue };
-        let option_id = choose_permission_option(&pending.options, "read-only").or_else(|| {
-            pending
-                .options
-                .iter()
-                .find_map(|opt| opt.get("optionId").and_then(Value::as_str).map(str::to_owned))
-        });
-        if let Some(option_id) = option_id {
-            let _ = write_line(
-                &pending.stdin,
-                &json!({
-                    "jsonrpc": "2.0",
-                    "id": pending.request_id,
-                    "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
-                }),
-            );
-            if let Ok(mut shared) = pending.shared.lock() {
-                shared.push(json!({
-                    "kind": "permission_resolved",
-                    "id": key,
-                    "optionId": option_id,
-                }));
-            }
-        }
-    }
-}
-
-fn engine_slot() -> &'static Mutex<Option<Arc<AcpEngine>>> {
-    ENGINE.get_or_init(|| Mutex::new(None))
+    event: Value,
 }
 
 fn now_ms() -> f64 {
@@ -160,9 +111,6 @@ fn registry_save(state_dir: &Path, registry: &RegistryFile) -> Result<(), String
     let raw = serde_json::to_string_pretty(registry).map_err(|e| format!("序列化 ACP 会话目录失败: {e}"))?;
     std::fs::write(&tmp, raw).map_err(|e| format!("写入 ACP 会话目录失败: {e}"))?;
     let target = registry_path(state_dir);
-    if target.exists() {
-        let _ = std::fs::remove_file(&target);
-    }
     std::fs::rename(&tmp, &target).map_err(|e| format!("保存 ACP 会话目录失败: {e}"))?;
     Ok(())
 }
@@ -193,6 +141,7 @@ pub fn archive_is_within_state(state_dir: &Path, archive_path: &str) -> bool {
 }
 
 fn upsert_registry(state_dir: &Path, meta: AcpSessionMeta) {
+    let _write = REGISTRY_WRITE.lock().unwrap();
     let mut registry = registry_load(state_dir);
     if let Some(existing) = registry.sessions.iter_mut().find(|item| item.id == meta.id) {
         *existing = meta;
@@ -229,9 +178,6 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
     let tmp = dir.join(format!("{session_id}.{}.tmp", std::process::id()));
     std::fs::write(&tmp, serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_owned()))
         .map_err(|e| format!("写入 ACP 归档失败: {e}"))?;
-    if path.exists() {
-        let _ = std::fs::remove_file(&path);
-    }
     std::fs::rename(&tmp, &path).map_err(|e| format!("保存 ACP 归档失败: {e}"))?;
     upsert_registry(
         &engine.state_dir,
@@ -320,6 +266,8 @@ struct ReplayState {
 
 #[derive(Clone)]
 struct AcpShared {
+    permissions: Vec<PendingPermission>,
+    cancelling: bool,
     cursor: u64,
     events: VecDeque<Value>,
     status: String,
@@ -329,6 +277,7 @@ struct AcpShared {
     acp_session_id: String,
     archive_path: String,
     model: Option<Value>,
+    thinking_level: Option<String>,
     updated_at: f64,
     messages: Vec<Value>,
     turn_blocks: Vec<Value>,
@@ -341,6 +290,8 @@ struct AcpShared {
 impl AcpShared {
     fn new() -> Self {
         Self {
+            permissions: Vec::new(),
+            cancelling: false,
             cursor: 0,
             events: VecDeque::new(),
             status: "starting".to_owned(),
@@ -350,6 +301,7 @@ impl AcpShared {
             acp_session_id: String::new(),
             archive_path: String::new(),
             model: None,
+            thinking_level: None,
             updated_at: now_ms(),
             messages: Vec::new(),
             turn_blocks: Vec::new(),
@@ -368,6 +320,7 @@ impl AcpShared {
                 self.error = None;
             }
             Some("settled") => {
+                self.permissions.clear();
                 self.streaming = false;
                 self.status = "ready".to_owned();
             }
@@ -381,6 +334,15 @@ impl AcpShared {
         self.updated_at = now_ms();
     }
 
+    fn permission(&self, id: &str, option: &str) -> Result<(usize, &Value), String> {
+        let index = self.permissions.iter().position(|p| p.event["id"] == id)
+            .ok_or("权限请求已结束或不存在")?;
+        let choice = self.permissions[index].event["options"].as_array()
+            .and_then(|choices| choices.iter().find(|item| item["optionId"] == option))
+            .ok_or("该 ACP 代理未提供这个审批选项")?;
+        Ok((index, choice))
+    }
+
     fn to_json(&self) -> Value {
         json!({
             "status": self.status,
@@ -389,7 +351,7 @@ impl AcpShared {
             "sessionFile": Value::Null,
             "sessionId": self.session_id,
             "model": self.model,
-            "thinkingLevel": Value::Null,
+            "thinkingLevel": self.thinking_level,
             "retry": Value::Null,
             "updatedAt": self.updated_at,
         })
@@ -457,14 +419,14 @@ impl AcpEngine {
     }
 
     fn stop(&self) {
-        self.closed.store(true, Ordering::SeqCst);
+        if self.closed.swap(true, Ordering::SeqCst) { return; }
         {
-            let shared = self.shared.lock().unwrap();
-            if !shared.turn_blocks.is_empty() || !shared.messages.is_empty() {
+            let mut shared = self.shared.lock().unwrap();
+            shared.permissions.clear();
+            if shared.streaming && !shared.messages.is_empty() {
                 let _ = persist_archive(self, &shared);
             }
         }
-        clear_pending_permissions(&self.stdin);
         let mut stdin_guard = self.stdin.lock().unwrap();
         stdin_guard.take();
         drop(stdin_guard);
@@ -846,6 +808,7 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
     let Some(update) = params.get("update") else { return };
     let kind = update.get("sessionUpdate").and_then(Value::as_str).unwrap_or_default();
     let mut s = shared.lock().unwrap();
+    if params["sessionId"].as_str().is_some_and(|id| id != s.acp_session_id) { return; }
     if s.replay.active {
         handle_replay_update(&mut s, update);
         return;
@@ -938,8 +901,7 @@ fn choose_permission_option(options: &[Value], level: &str) -> Option<String> {
         return options
             .iter()
             .find(|opt| kind_of(opt).contains("reject"))
-            .and_then(id_of)
-            .or_else(|| options.last().and_then(id_of));
+            .and_then(id_of);
     }
     let wanted: &[&str] = if level == "bypass" { &["allow_always", "allow_once"] } else { &["allow_once", "allow_always"] };
     for want in wanted {
@@ -968,6 +930,14 @@ fn handle_agent_request(engine_tool: &AcpToolConfig, shared: &Arc<Mutex<AcpShare
     match method {
         "session/request_permission" => {
             let options = params.get("options").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut state = shared.lock().unwrap();
+            if !state.streaming || state.cancelling || params["sessionId"] != state.acp_session_id
+                || state.permissions.len() >= 32 || state.permissions.iter().any(|p| p.request_id == id)
+            {
+                drop(state);
+                let _ = write_line(stdin, &json!({"jsonrpc":"2.0", "id":id, "result":{"outcome":{"outcome":"cancelled"}}}));
+                return;
+            }
             let level = engine_tool.permission_level.as_str();
             if level != "bypass" && level != "read-only" {
                 if options.is_empty() {
@@ -998,26 +968,18 @@ fn handle_agent_request(engine_tool: &AcpToolConfig, shared: &Arc<Mutex<AcpShare
                         })
                     })
                     .collect();
-                pending_permissions().lock().unwrap().insert(
-                    internal_id.clone(),
-                    PendingPermission {
-                        request_id: id.clone(),
-                        title: title.clone(),
-                        options: options.clone(),
-                        stdin: stdin.clone(),
-                        shared: shared.clone(),
-                    },
-                );
-                let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-                shared.lock().unwrap().push(json!({
+                let event = json!({
                     "kind": "permission_request",
                     "id": internal_id,
                     "title": title,
-                    "toolCall": tool_call,
+                    "toolCall": params["toolCall"],
                     "options": public_options,
-                }));
+                });
+                state.permissions.push(PendingPermission { request_id: id, event: event.clone() });
+                state.push(event);
                 return;
             }
+            drop(state);
             let chosen = choose_permission_option(&options, level);
             if let Some(option_id) = chosen {
                 let _ = write_line(
@@ -1109,7 +1071,7 @@ fn spawn_reader(
                 }
             }
         }
-        clear_pending_permissions(&stdin);
+        pending.lock().unwrap().clear();
         if !closed.load(Ordering::SeqCst) {
             let tail = stderr_tail_text(&stderr_tail);
             let mut s = shared.lock().unwrap();
@@ -1152,10 +1114,7 @@ fn new_session_id() -> String {
 // ---------------------------------------------------------------------------
 
 fn shutdown_current() {
-    let taken = engine_slot().lock().unwrap().take();
-    if let Some(engine) = taken {
-        engine.stop();
-    }
+    remote::set_desktop(None);
 }
 
 fn find_tool(state_dir: &Path, tool_id: &str) -> Result<AcpToolConfig, String> {
@@ -1245,6 +1204,7 @@ fn spawn_engine(
     tool: AcpToolConfig,
     resume: Option<AcpSessionMeta>,
     state_dir: &Path,
+    require_resume: bool,
 ) -> Result<Arc<AcpEngine>, String> {
     let cwd_path = Path::new(cwd);
     if !cwd_path.is_dir() {
@@ -1405,6 +1365,10 @@ fn spawn_engine(
             fallback_notice = true;
         }
     }
+    if fallback_notice && require_resume {
+        engine.stop();
+        return Err("ACP 工具无法恢复指定会话".into());
+    }
     if !resumed {
         let result = engine
             .request(
@@ -1475,41 +1439,11 @@ pub fn open(body: &Value) -> Result<Value, String> {
 }
 
 fn open_in(body: &Value, state_dir: &Path) -> Result<Value, String> {
-    let cwd = body.get("cwd").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-    let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
-    if cwd.is_empty() {
-        return Err("缺少项目工作目录".to_owned());
-    }
-    let session_id = body
-        .get("sessionId")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
+    remote::open_in(body, state_dir, false)
+}
 
-    // 无 ID 表示 session/new。只有显式续聊同一条会话时才复用运行中的工具。
-    if let Some(id) = session_id.as_deref() {
-        let guard = engine_slot().lock().unwrap();
-        if let Some(engine) = guard.as_ref().filter(|engine| {
-            engine.project_id == project_id && engine.cwd.eq_ignore_ascii_case(&cwd) && engine.alive()
-        }) {
-            let shared = engine.shared.lock().unwrap();
-            if shared.session_id.as_deref() == Some(id) {
-                return Ok(json!({
-                    "reused": true,
-                    "backend": "acp",
-                    "engineId": engine.id,
-                    "cursor": shared.cursor,
-                    "events": [],
-                    "state": shared.to_json(),
-                    "models": engine.models.lock().unwrap().clone(),
-                }));
-            }
-        }
-    }
-
-    let settings_file = settings::load(state_dir);
-    let resume = match session_id.as_deref() {
+fn prepare(body: &Value, state_dir: &Path, session_id: Option<&str>) -> Result<(AcpToolConfig, Option<AcpSessionMeta>), String> {
+    let resume = match session_id {
         Some(id) => Some(load_resume_meta(state_dir, id)?),
         None => None,
     };
@@ -1524,39 +1458,26 @@ fn open_in(body: &Value, state_dir: &Path) -> Result<Value, String> {
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| settings_file.default_acp_tool_id.clone())
+            .unwrap_or_else(|| settings::load(state_dir).default_acp_tool_id)
     };
     if tool_id.trim().is_empty() {
         return Err("还没有配置默认 ACP 工具，请到设置 → ACP 工具添加并设为默认".to_owned());
     }
     let tool = find_tool(state_dir, &tool_id)?;
 
-    shutdown_current();
-    let engine = spawn_engine(&project_id, &cwd, tool, resume, state_dir)?;
-    let (cursor, state) = {
-        let shared = engine.shared.lock().unwrap();
-        (shared.cursor, shared.to_json())
-    };
-    let models = engine.models.lock().unwrap().clone();
-    let engine_id = engine.id;
-    *engine_slot().lock().unwrap() = Some(engine);
-    Ok(json!({
-        "reused": false,
-        "backend": "acp",
-        "engineId": engine_id,
-        "cursor": cursor,
-        "events": [],
-        "state": state,
-        "models": models,
-    }))
+    Ok((tool, resume))
 }
 
 pub fn poll(body: &Value) -> Result<Value, String> {
-    let since = body.get("since").and_then(Value::as_u64).unwrap_or(0);
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let Some(engine) = desktop() else {
+        let since = body.get("since").and_then(Value::as_u64).unwrap_or(0);
         return Ok(json!({ "cursor": since, "events": [], "state": { "status": "idle", "streaming": false }, "models": [] }));
     };
+    poll_for(&engine, body)
+}
+
+fn poll_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
+    let since = body.get("since").and_then(Value::as_u64).unwrap_or(0);
     let shared = engine.shared.lock().unwrap();
     let first_cursor = shared.cursor.saturating_sub(shared.events.len() as u64);
     let skipped = since < first_cursor;
@@ -1579,8 +1500,7 @@ pub fn poll(body: &Value) -> Result<Value, String> {
 }
 
 pub fn state() -> Result<Value, String> {
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let Some(engine) = desktop() else {
         return Ok(json!({ "state": { "status": "idle", "streaming": false }, "models": [] }));
     };
     let shared = engine.shared.lock().unwrap();
@@ -1592,6 +1512,9 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
     if !shared.streaming && shared.turn_blocks.is_empty() && shared.events.iter().rev().take(3).all(|e| e.get("kind").and_then(Value::as_str) != Some("assistant_start")) {
         return;
     }
+    if engine.closed.load(Ordering::SeqCst) { return; }
+    shared.permissions.clear();
+    shared.cancelling = true;
     let assistant_id = shared.assistant_id.clone();
     let blocks = shared.turn_blocks.clone();
     let (stop_reason, error_text) = match response {
@@ -1607,28 +1530,7 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
     let arch_messages = archive_messages_from_blocks(&blocks, &assistant_id, ts, &stop_reason);
     shared.messages.extend(arch_messages);
     shared.turn_blocks.clear();
-    let snapshot = AcpShared {
-        cursor: shared.cursor,
-        events: VecDeque::new(),
-        status: "ready".to_owned(),
-        streaming: false,
-        error: error_text.clone(),
-        session_id: shared.session_id.clone(),
-        acp_session_id: shared.acp_session_id.clone(),
-        archive_path: shared.archive_path.clone(),
-        model: shared.model.clone(),
-        updated_at: ts,
-        messages: shared.messages.clone(),
-        turn_blocks: Vec::new(),
-        assistant_id: shared.assistant_id.clone(),
-        title: shared.title.clone(),
-        created_at: shared.created_at,
-        replay: ReplayState::default(),
-    };
-    drop(shared);
-    let _ = persist_archive(engine, &snapshot);
-
-    let mut shared = engine.shared.lock().unwrap();
+    let _ = persist_archive(engine, &shared);
     shared.push(json!({
         "kind": "assistant_end",
         "id": assistant_id,
@@ -1644,19 +1546,23 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
 }
 
 pub fn send(body: &Value) -> Result<Value, String> {
+    send_for(desktop().ok_or("还没有打开 ACP 会话")?, body)
+}
+
+fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
+    if body.get("images").is_some_and(|v| !v.as_array().is_some_and(Vec::is_empty)) {
+        return Err("当前 ACP 会话暂不支持图片".into());
+    }
     let message = body.get("message").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     if message.is_empty() {
         return Err("消息不能为空".to_owned());
     }
-    let engine = {
-        let guard = engine_slot().lock().unwrap();
-        guard.as_ref().cloned().ok_or_else(|| "还没有打开 ACP 会话".to_owned())?
-    };
     let acp_session_id = {
         let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
             return Err("当前回复尚未结束".to_owned());
         }
+        shared.cancelling = false;
         if shared.acp_session_id.is_empty() {
             return Err("ACP 会话尚未就绪".to_owned());
         }
@@ -1699,6 +1605,13 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.status = "ready".to_owned();
         return Err(err);
     }
+    {
+        // 首轮就可能等待审批；重连先按目录查历史，此时还没有 settled。
+        let shared = engine.shared.lock().unwrap();
+        if shared.messages.len() == 1 {
+            let _ = persist_archive(&engine, &shared);
+        }
+    }
     let waiter_engine = engine.clone();
     std::thread::spawn(move || {
         let response = match rx.recv_timeout(PROMPT_TIMEOUT) {
@@ -1714,6 +1627,7 @@ pub fn send(body: &Value) -> Result<Value, String> {
                 }
             }
             Err(_) => {
+                waiter_engine.pending.lock().unwrap().remove(&id);
                 let _ = write_line(
                     &waiter_engine.stdin,
                     &json!({
@@ -1731,6 +1645,10 @@ pub fn send(body: &Value) -> Result<Value, String> {
 }
 
 pub fn respond_permission(body: &Value) -> Result<Value, String> {
+    permission_for(desktop().ok_or("还没有打开 ACP 会话")?.as_ref(), body)
+}
+
+fn permission_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
     let id = body
         .get("id")
         .and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_u64().map(|n| n.to_string())))
@@ -1743,60 +1661,63 @@ pub fn respond_permission(body: &Value) -> Result<Value, String> {
     if option_id.is_empty() {
         return Err("缺少权限选项 optionId".to_owned());
     }
-    let pending = pending_permissions().lock().unwrap().remove(&id).ok_or_else(|| "权限请求已结束或不存在".to_owned())?;
-    let option = pending
-        .options
-        .iter()
-        .find(|opt| opt.get("optionId").and_then(Value::as_str) == Some(option_id.as_str()))
-        .cloned();
-    let Some(option) = option else {
-        pending_permissions().lock().unwrap().insert(id, pending);
-        return Err("该 ACP 代理未提供这个审批选项".to_owned());
-    };
-    if let Err(err) = write_line(
-        &pending.stdin,
+    let mut shared = engine.shared.lock().unwrap();
+    let (index, option) = shared.permission(&id, &option_id)?;
+    let kind = option["kind"].as_str().unwrap_or_default().to_ascii_lowercase();
+    let rejected = kind.contains("reject") || kind.contains("deny");
+    let pending = &shared.permissions[index];
+    write_line(
+        &engine.stdin,
         &json!({
             "jsonrpc": "2.0",
             "id": pending.request_id,
             "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
         }),
-    ) {
-        return Err(err);
-    }
-    let kind = option.get("kind").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
-    let rejected = kind.contains("reject") || kind.contains("deny");
-    if let Ok(mut shared) = pending.shared.lock() {
-        shared.push(json!({
-            "kind": "permission_resolved",
-            "id": id,
-            "optionId": option_id,
-        }));
-        shared.push(json!({
-            "kind": "notice",
-            "tone": if rejected { "warning" } else { "muted" },
-            "text": format!("{}：{}", if rejected { "已拒绝" } else { "已允许" }, pending.title),
-        }));
-    }
+    )?;
+    let pending = shared.permissions.remove(index);
+    shared.push(json!({ "kind": "permission_resolved", "id": id, "optionId": option_id }));
+    shared.push(json!({
+        "kind": "notice",
+        "tone": if rejected { "warning" } else { "muted" },
+        "text": format!("{}：{}", if rejected { "已拒绝" } else { "已允许" }, pending.event["title"].as_str().unwrap_or_default()),
+    }));
     Ok(json!({ "ok": true }))
 }
 
 pub fn abort() -> Result<Value, String> {
-    let engine = { engine_slot().lock().unwrap().as_ref().cloned() };
-    let Some(engine) = engine else { return Ok(json!({ "ok": true })) };
-    reject_pending_permissions(&engine.stdin);
-    let acp_session_id = engine.shared.lock().unwrap().acp_session_id.clone();
+    let Some(engine) = desktop() else { return Ok(json!({ "ok": true })) };
+    abort_for(&engine)
+}
+
+fn abort_for(engine: &AcpEngine) -> Result<Value, String> {
+    let (acp_session_id, requests) = {
+        let mut shared = engine.shared.lock().unwrap();
+        shared.cancelling = true;
+        let requests = std::mem::take(&mut shared.permissions);
+        for request in &requests {
+            shared.push(json!({"kind":"permission_resolved", "id":request.event["id"], "optionId":null}));
+        }
+        (shared.acp_session_id.clone(), requests)
+    };
+    for request in requests {
+        let _ = write_line(&engine.stdin, &json!({"jsonrpc":"2.0", "id":request.request_id,
+            "result":{"outcome":{"outcome":"cancelled"}}}));
+    }
     if !acp_session_id.is_empty() {
-        let _ = engine.notify("session/cancel", json!({ "sessionId": acp_session_id, "reason": "user_stop" }));
+        engine.notify("session/cancel", json!({ "sessionId": acp_session_id, "reason": "user_stop" }))?;
     }
     Ok(json!({ "ok": true }))
 }
 
 pub fn set_model(body: &Value) -> Result<Value, String> {
+    model_for(desktop().ok_or("还没有打开 ACP 会话")?.as_ref(), body)
+}
+
+fn model_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
     let model_id = body.get("modelId").and_then(Value::as_str).unwrap_or_default().to_owned();
     if model_id.is_empty() {
         return Err("缺少 modelId".to_owned());
     }
-    let engine = { engine_slot().lock().unwrap().as_ref().cloned() }.ok_or_else(|| "还没有打开 ACP 会话".to_owned())?;
     let acp_session_id = engine.shared.lock().unwrap().acp_session_id.clone();
     engine.request(
         "session/set_config_option",
@@ -1817,23 +1738,30 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
 }
 
 pub fn set_thinking(body: &Value) -> Result<Value, String> {
+    thinking_for(desktop().ok_or("还没有打开 ACP 会话")?.as_ref(), body)
+}
+
+fn thinking_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
     let level = body.get("level").and_then(Value::as_str).unwrap_or_default().to_owned();
     if level.is_empty() {
         return Err("缺少 thinking level".to_owned());
     }
-    let engine = { engine_slot().lock().unwrap().as_ref().cloned() }.ok_or_else(|| "还没有打开 ACP 会话".to_owned())?;
     let acp_session_id = engine.shared.lock().unwrap().acp_session_id.clone();
     engine.request(
         "session/set_config_option",
         json!({ "sessionId": acp_session_id, "configId": "thought_level", "value": level }),
         Duration::from_secs(10),
     )?;
+    {
+        let mut state = engine.shared.lock().unwrap();
+        state.thinking_level = Some(level);
+        state.updated_at = now_ms();
+    }
     Ok(json!({ "ok": true, "state": engine.state_json() }))
 }
 
 pub fn sync() -> Result<Value, String> {
-    let guard = engine_slot().lock().unwrap();
-    let Some(engine) = guard.as_ref() else {
+    let Some(engine) = desktop() else {
         return Ok(json!({ "state": { "status": "idle", "streaming": false } }));
     };
     Ok(json!({ "state": engine.state_json() }))
@@ -2236,6 +2164,7 @@ pub fn import_sessions(
         return Err(format!("目标项目目录不存在：{project_cwd}"));
     }
     let tool = find_tool(state_dir, tool_id)?;
+    let _write = REGISTRY_WRITE.lock().unwrap();
     let mut registry = registry_load(state_dir);
     let mut imported = 0usize;
     let mut skipped = 0usize;
@@ -2576,10 +2505,10 @@ rl.on('line', (line) => {
             homepage: None,
             created_at: now_ms(),
         };
-        let engine = spawn_engine("p1", &project.to_string_lossy(), tool.clone(), None, &state).expect("handshake");
+        let engine = spawn_engine("p1", &project.to_string_lossy(), tool.clone(), None, &state, false).expect("handshake");
         assert_eq!(engine.shared.lock().unwrap().to_json()["status"], "ready");
         assert_eq!(engine.models.lock().unwrap().len(), 1);
-        *engine_slot().lock().unwrap() = Some(engine);
+        remote::set_desktop(Some(engine));
         send(&json!({ "message": "你好" })).unwrap();
         let mut cursor = 0u64;
         let mut kinds: Vec<String> = Vec::new();
@@ -2643,7 +2572,7 @@ rl.on('line', (line) => {
             .find(|meta| meta.acp_session_id == "mock-ext-1")
             .expect("imported meta");
         assert!(ext_meta.archive_path.is_empty());
-        let engine2 = spawn_engine("p1", &project.to_string_lossy(), tool.clone(), Some(ext_meta), &state).expect("replay load");
+        let engine2 = spawn_engine("p1", &project.to_string_lossy(), tool.clone(), Some(ext_meta), &state, false).expect("replay load");
         {
             let shared = engine2.shared.lock().unwrap();
             assert_eq!(shared.status, "ready");

@@ -42,6 +42,9 @@ fn current_chat_backend() -> String {
 }
 
 const DEFAULT_SESSION_LIMIT: usize = 200;
+#[path = "remote/mod.rs"]
+mod remote;
+
 const MAX_SESSION_LIMIT: usize = 2000;
 
 #[derive(Debug, Default, Deserialize)]
@@ -1857,6 +1860,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::close(&payload)?.to_string())
             }
         }
+        name if name.starts_with("remote.") => remote::desktop(&name[7..], &payload, root, state_dir).map(|v| v.to_string()),
         "updater.status" => updater::status(state_dir).map(|value| value.to_string()),
         "updater.check" => updater::check(state_dir).map(|value| value.to_string()),
         "updater.download" => updater::download(state_dir).map(|value| value.to_string()),

@@ -1,0 +1,369 @@
+import { action, api, button, clip, close, display, el, failure, icon, input, panel, search, uid } from "./ui.js";
+import { files } from "./files.js";
+import { timeline } from "./timeline.js";
+
+const levels = { off: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最大" };
+
+function promptCard(request, send) {
+	const plan = request.kind === "plan";
+	const box = el("div", "stack", el("strong", "", plan ? request.title : "需要你的回答"));
+	const answers = [];
+	if (plan) box.append(el("ol", "", ...request.steps.map(step => el("li", "", step))));
+	else for (const q of request.questions) {
+		const group = el("fieldset", "", el("legend", "", q.question));
+		const name = uid();
+		const other = input("自定义回答");
+		other.maxLength = 500;
+		const choices = q.options.map(value => {
+			const control = Object.assign(el("input"), { name, type: q.multiple ? "checkbox" : "radio", value });
+			control.onchange = () => { if (!q.multiple) other.value = ""; };
+			group.append(el("label", "row", control, value));
+			return control;
+		});
+		other.oninput = () => { if (!q.multiple) for (const c of choices) c.checked = false; };
+		group.append(other);
+		answers.push(() => [...choices.filter(c => c.checked).map(c => c.value), other.value.trim()].filter(Boolean));
+		box.append(group);
+	}
+	const error = el("p", "danger");
+	const submit = button(plan ? "批准计划" : "提交回答", () => {
+		const answer = answers.map(read => read());
+		if (answer.some(values => !values.length)) { error.textContent = "请回答所有问题"; return; }
+		send(plan ? true : answer);
+	}, "primary");
+	box.append(error, el("div", "row", button("取消", () => send(null), "outline"), submit));
+	return box;
+}
+
+function encodeImage(file) {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve({ type: "image", mimeType: file.type, data: String(reader.result).split(",")[1] });
+		reader.onerror = () => reject(new Error("无法读取图片"));
+		reader.readAsDataURL(file);
+	});
+}
+
+export function chat(stage, project, session, readOnly, back, refresh) {
+	const projectId = project.id;
+	let id = session.id;
+	const { draftId, backend, acpToolId } = session;
+	const title = clip(session.title || "未命名会话");
+	const subtitle = clip("");
+	const header = el("header", "bar chat-head", action("back", "返回会话", back), el("div", "grow", title, subtitle),
+		action("git", "Git 变更", () => files(project, "git")), action("folder", "项目文件", () => files(project)));
+	const log = timeline();
+	const earlier = button("更早消息", () => loadEarlier(), "wide muted");
+	earlier.hidden = true;
+	const empty = el("div", "center empty", icon("chat"), el("h2", "", readOnly ? "暂无消息" : "开始对话"), el("p", "meta", project.name));
+	empty.hidden = true;
+	const steps = el("details", "steps");
+	const thread = el("div", "scroll thread grow", el("div", "column", earlier, empty, log.feed));
+	const warning = el("div", "feedback danger");
+	warning.role = "alert";
+	const prompt = el("div", "prompt scroll");
+	const status = el("div", "meta status");
+	status.role = "status";
+	const text = el("textarea");
+	text.setAttribute("aria-label", "消息");
+	Object.assign(text, { placeholder: "输入消息…", rows: 1 });
+	const images = input("选择图片", "file");
+	Object.assign(images, { hidden: true, accept: "image/png,image/jpeg,image/webp", multiple: true });
+	const add = action("image", "添加图片", () => images.click());
+	const previews = el("div", "previews row");
+	const modelLabel = clip("");
+	const model = button("选择模型", modelsPanel, "model", modelLabel, icon("down"));
+	const thinking = button("思考强度", thinkingPanel, "thinking");
+	const send = action("up", "发送", submit);
+	const stop = action("stop", "停止生成", () => command("abort", {}, () => { stopping = state.streaming; }));
+	stop.hidden = true;
+	send.classList.add("primary");
+	stop.classList.add("primary");
+	const controls = el("div", "row tools", add, model, thinking, send, stop);
+	const composer = el("div", "composer", previews, images, text, controls);
+	const dock = el("footer", "column dock", warning, steps, status, prompt, readOnly ? el("p", "meta empty", "只读 · 仅可查看历史消息") : composer);
+	stage.replaceChildren(header, thread, dock);
+
+	let generation = 0, mutation = 0, timer, cursor, handle, start, models = [], state = {}, todos = [], answered;
+	const permissions = new Map();
+	let opening = false, offline = false, sending = false, stopping = false, busy = false, reading = false;
+	let picked = [], request, retry, chosenLevel;
+	function bottom() { thread.scrollTop = thread.scrollHeight; }
+	// Keyboard/dock resize should keep the last reply in sight without pulling readers off older turns.
+	let following = true;
+	thread.onscroll = () => { following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80; };
+	const resizeObserver = new ResizeObserver(() => { if (following) bottom(); });
+	resizeObserver.observe(thread);
+	function resize() {
+		text.rows = 1;
+		if (text.value) text.rows = Math.min(5, Math.max(1, Math.ceil((text.scrollHeight - 8) / 24)));
+	}
+	text.oninput = () => { resize(); update(); };
+	text.onkeydown = event => {
+		if (event.key === "Enter" && !event.isComposing && !event.shiftKey && (event.ctrlKey || event.metaKey || matchMedia("(pointer:fine)").matches)) {
+			event.preventDefault(); submit();
+		}
+	};
+	images.onchange = () => {
+		const next = [...picked, ...images.files];
+		images.value = "";
+		if (next.length > 4 || next.some(f => f.size > 4194304) || next.reduce((sum, f) => sum + f.size, 0) > 8388608) {
+			warning.textContent = "最多 4 张图片，每张限 4 MiB，合计限 8 MiB"; return;
+		}
+		if (next.some(f => !images.accept.split(",").includes(f.type))) { warning.textContent = "仅支持 PNG、JPEG 和 WebP"; return; }
+		warning.replaceChildren();
+		setImages(next);
+	};
+	function release() {
+		for (const img of previews.querySelectorAll("img")) URL.revokeObjectURL(img.src);
+	}
+	function setImages(next) {
+		release();
+		picked = next;
+		previews.replaceChildren(...picked.map(file => button("移除图片", () => setImages(picked.filter(item => item !== file)), "square",
+			Object.assign(el("img"), { src: URL.createObjectURL(file), alt: "附图" }), icon("close"))));
+		update();
+	}
+	function modelsPanel() {
+		const list = el("div", "scroll rows");
+		function filter(query) {
+			list.replaceChildren();
+			for (const m of models) {
+				if (!`${m.provider} ${m.name} ${m.id}`.toLowerCase().includes(query.toLowerCase())) continue;
+				const active = m.id === state.model?.id && m.provider === state.model.provider;
+				list.append(button(m.name || m.id, () => {
+					close();
+					command("model", { provider: m.provider, modelId: m.id }, result => { state.model = result.state?.model || m; });
+				}, "row wide", clip(m.name || m.id), el("span", "meta", m.provider), active ? icon("check") : null));
+			}
+			if (!list.childElementCount) list.append(el("p", "empty", "没有匹配模型"));
+		}
+		filter("");
+		panel("选择模型", search("搜索模型", filter), list);
+	}
+	function thinkingPanel() {
+		panel("思考强度", el("div", "scroll rows", ...Object.entries(levels).map(([level, name]) => button(name, () => {
+			close();
+			command("thinking", { level }, result => { chosenLevel = state.thinkingLevel = result.state?.thinkingLevel || level; });
+		}, "row wide", clip(name), level === (state.thinkingLevel || chosenLevel) ? icon("check") : null))));
+	}
+	function progress(list) {
+		if (JSON.stringify(list) === JSON.stringify(todos)) return;
+		todos = list;
+		steps.replaceChildren();
+		if (!todos.length) return;
+		const done = todos.filter(item => item.status === "completed").length;
+		const active = todos.find(item => item.status === "running");
+		steps.append(el("summary", "row", icon("down"), clip(active?.text || "任务进度"), `${done}/${todos.length}`));
+		for (const task of todos) steps.append(el("p", "row", task.status === "completed" ? icon("check") : task.status === "running" ? "进行中" : "待办", el("span", "grow", task.text)));
+	}
+	function approval() {
+		const task = state.streaming && state.dialog?.id !== answered ? state.dialog : null;
+		const permission = permissions.values().next().value;
+		const key = task ? `task:${task.id}` : permission ? `permission:${permission.id}` : "";
+		if (prompt.key !== key) {
+			prompt.key = key;
+			prompt.replaceChildren();
+			if (task) prompt.append(promptCard(task, answer => command("answer", { id: task.id, answer }, () => { answered = task.id; })));
+			else if (permission) {
+				const { id, title, options, toolCall } = permission;
+				prompt.append(el("strong", "", title || toolCall?.title || "工具请求授权"));
+				const choices = el("div", "row choices");
+				for (const opt of options || []) {
+					if (!opt.optionId) continue;
+					choices.append(button(opt.name || opt.kind || opt.optionId, () => command("permission", { id, optionId: opt.optionId }, () => {
+						permissions.delete(id);
+					}), "outline"));
+				}
+				prompt.append(choices);
+			}
+		}
+		composer.classList.toggle("waiting", !!task);
+		for (const control of prompt.querySelectorAll("button")) control.disabled = busy || offline || !handle;
+	}
+	function update() {
+		approval();
+		const running = !!(state.streaming || sending || permissions.size || retry);
+		const locked = busy || !handle || offline || running || readOnly;
+		empty.hidden = opening || !!log.feed.childElementCount || !handle && !readOnly;
+		subtitle.textContent = display(`${project.name} · ${backend === "acp" ? "ACP" : backend}`);
+		modelLabel.textContent = display(state.model?.name || state.model?.id || "默认模型");
+		model.disabled = locked || !models.length;
+		thinking.replaceChildren(icon("think"), levels[state.thinkingLevel || chosenLevel] || "思考");
+		thinking.disabled = locked || backend === "pi" && state.model?.reasoning === false;
+		text.disabled = busy && !running;
+		add.disabled = busy || backend === "acp" || state.model?.supportsImages === false;
+		for (const btn of previews.children) btn.disabled = busy;
+		stop.hidden = !running;
+		send.hidden = running;
+		stop.disabled = busy || stopping || offline || !handle;
+		send.disabled = locked || (!text.value.trim() && !picked.length) || picked.length && add.disabled;
+		status.textContent = opening ? "正在连接…" : offline ? "连接中断，正在恢复…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
+			prompt.key ? "等待确认" : running ? state.planning ? "正在规划…" : "正在回复…" : display(state.error || "");
+	}
+	function historyPage(beforeIndex) { return api("history", { projectId, sessionId: id, beforeIndex }); }
+	async function loadEarlier() {
+		const key = generation;
+		earlier.disabled = true;
+		try {
+			const page = await historyPage(start);
+			if (key !== generation) return;
+			following = false;
+			const old = thread.scrollHeight;
+			log.prepend(page.items);
+			start = page.start;
+			earlier.hidden = !page.hasMore;
+			thread.scrollTop += thread.scrollHeight - old;
+		} catch (e) { if (key === generation) warning.textContent = display(e.message); }
+		finally { earlier.disabled = false; }
+	}
+	function snapshot(data) {
+		const events = data.events || [];
+		const following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+		const ended = state.streaming && !data.state.streaming || events.some(ev => ev.kind === "settled");
+		if (data.models?.length) models = data.models;
+		cursor = data.cursor;
+		state = data.state;
+		if (!id && state.sessionId && (sending || state.streaming || ended || log.feed.childElementCount)) id = state.sessionId;
+		if (state.todos) progress(state.todos);
+		if (state.retry !== undefined) retry = state.retry;
+		for (const ev of events) {
+			if (ev.kind === "permission_request") permissions.set(ev.id, ev);
+			if (ev.kind === "permission_resolved") permissions.delete(ev.id);
+			// A lost HTTP acknowledgement can be followed by a successful user echo.
+			if (ev.kind === "user_message" && request && !busy && request.message === text.value.trim() && request.files === picked &&
+				(ev.imageCount || 0) === picked.length && String(ev.text || "").replace(/(?:\s*\[图片\])+$/, "").trim() === request.message) {
+				clearDraft();
+				warning.replaceChildren();
+			}
+			if (ev.kind === "thinking_changed") chosenLevel = state.thinkingLevel = ev.level;
+			if (ev.kind === "session_renamed") title.title = title.textContent = display(ev.name);
+			if (ev.kind === "retry") retry = ev;
+			if (ev.kind === "retry_end") retry = null;
+		}
+		const exited = ["stopped", "idle", "error"].includes(state.status) && !state.streaming;
+		if (state.streaming || events.length || state.error || state.status === "ready") sending = false;
+		if (ended || exited) {
+			permissions.clear();
+			retry = null;
+			stopping = sending = false;
+			refresh();
+		}
+		if (exited) {
+			handle = null;
+			warning.replaceChildren(failure(new Error(state.error || "会话已断开"), attach));
+		}
+		log.apply(events, ended || exited);
+		update();
+		if (following) bottom();
+	}
+	// Only one poll per attachment. A stale handle or missing event window needs a fresh snapshot, never a replayed send.
+	function schedule() {
+		clearTimeout(timer);
+		timer = setTimeout(poll, offline ? 2000 : state.streaming || sending ? 650 : 1800);
+	}
+	async function poll() {
+		if (!handle || reading) return;
+		if (busy) { schedule(); return; }
+		const key = generation;
+		const before = mutation;
+		reading = true;
+		try {
+			const data = await api("poll", { handle, since: cursor });
+			// A poll started before a write can report stale model, dialog and stream state.
+			// Discard it without advancing the cursor; the next batch still contains its events.
+			if (generation !== key || before !== mutation) return;
+			if (data.skipped) { attach(); return; }
+			offline = false;
+			snapshot(data);
+		} catch (e) {
+			if (generation !== key || before !== mutation) return;
+			if (e.status === 410) { attach(); return; }
+			offline = true;
+			update();
+		} finally {
+			if (generation === key) { reading = false; schedule(); }
+		}
+	}
+	async function attach() {
+		const key = ++generation;
+		clearTimeout(timer);
+		handle = null;
+		permissions.clear();
+		retry = null;
+		busy = reading = sending = stopping = offline = false;
+		opening = true;
+		warning.replaceChildren();
+		update();
+		try {
+			let history;
+			if (id) {
+				history = await historyPage();
+				if (key !== generation) return;
+				start = history.start;
+				earlier.hidden = !history.hasMore;
+				log.reset(history.items);
+				progress(history.todos || []);
+				bottom();
+			}
+			if (readOnly) return;
+			const target = id ? { sessionId: id } : { draftId, backend, acpToolId };
+			const data = await api("open", { projectId, ...target });
+			if (key !== generation) return;
+			if (data.staleHistory && id) {
+				history = await historyPage();
+				if (key !== generation) return;
+				start = history.start;
+				earlier.hidden = !history.hasMore;
+			}
+			if (data.staleHistory || data.liveMessages?.length) log.reset(history?.items || [], data.liveMessages);
+			handle = data.handle;
+			snapshot(data);
+			bottom();
+			schedule();
+		} catch (e) { if (key === generation) warning.replaceChildren(failure(e, attach)); }
+		finally { if (key === generation) { opening = false; update(); } }
+	}
+	async function command(op, params, done) {
+		if (busy || !handle || readOnly || offline) return;
+		const key = generation;
+		mutation++;
+		busy = true;
+		warning.replaceChildren();
+		update();
+		try {
+			const payload = typeof params === "function" ? await params() : params;
+			if (key !== generation) return;
+			const result = await api(op, { handle, ...payload });
+			if (key !== generation) return;
+			if (result.state) state = result.state;
+			done(result, payload);
+		} catch (e) {
+			if (key !== generation) return;
+			if (e.status === 410) { attach(); return; }
+			warning.textContent = display(e.message);
+		} finally {
+			if (key === generation) { busy = false; update(); schedule(); }
+		}
+	}
+	function clearDraft() {
+		request = null;
+		text.value = "";
+		resize();
+		setImages([]);
+	}
+	function submit() {
+		if (send.disabled || send.hidden) return;
+		const message = text.value.trim();
+		if (!request || request.message !== message || request.files !== picked) request = { requestId: uid(), message, files: picked };
+		const { requestId } = request;
+		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => {
+			log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: picked.length, images: payload.images });
+			sending = true;
+			clearDraft();
+			bottom();
+		});
+	}
+	attach();
+	return { get id() { return id; }, dispose() { generation++; clearTimeout(timer); resizeObserver.disconnect(); release(); } };
+}

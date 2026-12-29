@@ -9,6 +9,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+pub(crate) mod remote;
+
 const MAX_EVENT_BUFFER: usize = 4000;
 const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RUNTIMES: usize = 8;
@@ -183,11 +185,12 @@ fn kill_process_tree_fallback(pid: u32) {
 struct RuntimeRegistry {
     active_id: Option<u64>,
     runtimes: Vec<Arc<Engine>>,
+    remote: HashMap<u64, remote::Lease>,
 }
 
 impl RuntimeRegistry {
     fn new() -> Self {
-        Self { active_id: None, runtimes: Vec::new() }
+        Self { active_id: None, runtimes: Vec::new(), remote: HashMap::new() }
     }
 
     fn get(&self, id: u64) -> Option<Arc<Engine>> {
@@ -208,6 +211,7 @@ impl RuntimeRegistry {
             return None;
         };
         let engine = self.runtimes.remove(pos);
+        self.remote.remove(&id);
         if self.active_id == Some(id) {
             self.active_id = None;
         }
@@ -222,7 +226,8 @@ impl RuntimeRegistry {
         }
         self.runtimes
             .iter()
-            .filter(|engine| Some(engine.id) != exclude && !engine.shared.lock().unwrap().streaming)
+            .filter(|engine| Some(engine.id) != exclude && !self.remote.contains_key(&engine.id)
+                && !engine.shared.lock().unwrap().streaming)
             .min_by(|a, b| {
                 let at = a.shared.lock().unwrap().updated_at;
                 let bt = b.shared.lock().unwrap().updated_at;
@@ -297,6 +302,8 @@ fn collect_reapable(reg: &mut RuntimeRegistry, policy: IdlePolicy, now: f64) -> 
     let active_id = reg.active_id;
     let mut remove_ids: Vec<u64> = Vec::new();
     let mut idle_bg: Vec<(u64, f64)> = Vec::new();
+    // 借用桌面会话时只释放远端租约；是否回收进程仍服从桌面策略。
+    reg.remote.retain(|_, lease| !lease.desktop || !lease.expired());
 
     for engine in &reg.runtimes {
         if Some(engine.id) == active_id {
@@ -308,6 +315,12 @@ fn collect_reapable(reg: &mut RuntimeRegistry, policy: IdlePolicy, now: f64) -> 
         }
         let shared = engine.shared.lock().unwrap();
         if shared.streaming {
+            continue;
+        }
+        if let Some(lease) = reg.remote.get(&engine.id) {
+            if lease.expired() {
+                remove_ids.push(engine.id);
+            }
             continue;
         }
         idle_bg.push((engine.id, shared.updated_at));
@@ -342,7 +355,11 @@ fn now_ms() -> f64 {
 }
 
 fn normalize_session_path(path: &str) -> String {
-    path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
+    if cfg!(windows) {
+        path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
+    } else {
+        path.trim_end_matches('/').to_owned()
+    }
 }
 
 pub(crate) fn configure_hidden(cmd: &mut Command) {
@@ -3574,7 +3591,8 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
         }
         if wanted_file.is_empty() {
             let shared = engine.shared.lock().unwrap();
-            let pristine_draft = engine.session_key.is_empty()
+            let pristine_draft = !reg.remote.contains_key(&engine.id)
+                && engine.session_key.is_empty()
                 && !shared.has_user_activity
                 && !shared.streaming
                 && shared.status == "ready";
@@ -3601,6 +3619,7 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
         reg.remove(id);
     }
     if let Some(engine) = &found {
+        if let Some(lease) = reg.remote.get_mut(&engine.id) { lease.desktop = true; }
         engine.shared.lock().unwrap().updated_at = now_ms();
         reg.active_id = Some(engine.id);
     }
@@ -4112,6 +4131,7 @@ pub fn close_all() -> Result<Value, String> {
     let removed: Vec<Arc<Engine>> = {
         let mut reg = runtime_slot().lock().unwrap();
         reg.active_id = None;
+        reg.remote.clear();
         std::mem::take(&mut reg.runtimes)
     };
     let closed: Vec<u64> = removed.iter().map(|engine| engine.id).collect();
