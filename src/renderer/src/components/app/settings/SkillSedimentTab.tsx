@@ -9,7 +9,7 @@ import { t } from "../../../i18n";
 import { Input } from "../../ui-shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { ModelPicker } from "../../session/ComposerComponents";
-import { SkillSedimentInboxPanel } from "../../skills/SkillSedimentInboxPanel";
+import { SkillSedimentInboxPanel, SkillSedimentMemoryAction } from "../../skills/SkillSedimentInboxPanel";
 import { SettingsSection } from "./SettingsStorageTab";
 import { SettingRow, SettingsModelPickerControl, SettingSwitchRow } from "./SettingRows";
 
@@ -69,7 +69,10 @@ export function SkillSedimentTab({ draft, updateDraft, isDirty, models = [], mod
 
 	return (
 		<div className="flex flex-col">
-			<SettingsSection id="settings-section-skillsediment-settings" title={t("skillSediment.settings.sectionTitle")} description={t("skillSediment.settings.sectionDesc")}>
+			<SettingsSection id="settings-section-skillsediment-inbox" title={t("skillSediment.inbox.sectionTitle")} action={<SkillSedimentMemoryAction />}>
+				<SkillSedimentInboxPanel />
+			</SettingsSection>
+			<SettingsSection id="settings-section-skillsediment-settings" title={t("skillSediment.settings.sectionTitle")} description={t("skillSediment.settings.sectionDesc")} divided>
 				<SettingSwitchRow
 					anchor="skillsediment-auto"
 					title={t("skillSediment.settings.autoTitle")}
@@ -142,10 +145,6 @@ export function SkillSedimentTab({ draft, updateDraft, isDirty, models = [], mod
 					})}
 				</SettingsSection>
 			)}
-
-			<SettingsSection id="settings-section-skillsediment-inbox" title={t("skillSediment.inbox.sectionTitle")} description={t("skillSediment.inbox.sectionDesc")} divided>
-				<SkillSedimentInboxPanel />
-			</SettingsSection>
 		</div>
 	);
 }

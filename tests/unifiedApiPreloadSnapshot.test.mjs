@@ -89,7 +89,7 @@ const NS_LIST_SHA256 = "1b8de9e7e9ac0c6d041807a15938938ee3bf3a608228fbec3cb4e19f
 // 2026-12-24 browser.annotation 新增 inspect / setPins / scrollAt / capture（内置浏览器批注，命名空间数不变）。
 // 2026-12-27 技能沉淀项目级覆盖：projects 新增 setSkillSedimentAuto（项目三态覆盖），命名空间数与数量锚点不变。
 // 2026-12-28 自动任务重构：automation 新增 markRunsRead / generateDraft / rewritePrompt，命名空间数与数量锚点不变。
-const FULL_METHODS_SHA256 = "1dffb5a178451c6acfc9c70f1829aaedd97726c98afc907f4cdfffd0d9727c7e";
+const FULL_METHODS_SHA256 = "3c1dbd65aaa498bed8f12cef76ba1ac44b1134cfbf02ab0e0dc77ce5920a968d";
 const NAMESPACE_COUNT = 88;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -175,9 +175,10 @@ test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => 
 	assert.equal(typeof api.browser?.annotation?.scrollAt, "function");
 	assert.equal(typeof api.browser?.annotation?.capture, "function");
 	assert.equal(typeof api.sessions.treeRewindRuntimeSession, "function");
-	for (const method of ["status", "list", "trigger", "materialize", "approve", "dismiss", "cancel", "resetCooldown", "listManaged", "archive", "restore", "proposeFromMemory", "onChanged"]) {
+	for (const method of ["status", "list", "trigger", "materialize", "approve", "dismiss", "deleteProposal", "unmuteAll", "cancel", "resetCooldown", "listManaged", "archive", "restore", "proposeFromMemory", "onChanged"]) {
 		assert.equal(typeof api.skillSediment[method], "function", `skillSediment.${method}`);
 	}
+	assert.equal(sha256(snapshotLines(namespaces, ["skillSediment.deleteProposal", "skillSediment.unmuteAll"]).join(";")), "1dffb5a178451c6acfc9c70f1829aaedd97726c98afc907f4cdfffd0d9727c7e");
 	const touch = "sessions.touchUiRequest";
 	assert.equal(sha256(snapshotLines(priorAllNamespaces, [...annotationMethods.slice(1), ...postDevMethods]).join(";")), "30a4d5483c771da97f1fbdae4cafd2e38a52247d931470d6eab37689d250d8b3", "仅剔除 skillSediment、treeRewind 与并行分叉/安装进度后必须回到上一快照");
 	assert.equal(sha256(snapshotLines(priorAllNamespaces, [touch, ...annotationMethods, ...postDevMethods]).join(";")), "20da39c2804b34e31af6a04e6e5a013933c3c534fc409caf4aeab6b8604e09f2", "仅剔除 touch 后必须回到 dev 暴露面");

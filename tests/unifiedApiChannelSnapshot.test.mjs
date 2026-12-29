@@ -107,9 +107,10 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // 文件图标主题导入包（+3：listIconThemePacks / importIconThemePacks / removeIconThemePack，themes 前缀已存在 → 913，前缀仍 99）。
 // 2026-12-27 技能沉淀项目级覆盖：projects:set-skill-sediment-auto 入场（913→914，projects 前缀已存在，前缀仍 99）。
 // 2026-12-28 自动任务重构：automationMarkRunsRead / automationGenerateDraft / automationRewritePrompt 入场（914→917，automation 前缀已存在，前缀仍 99）。
-const CHANNEL_TOTAL = 917;
+// 2026-12-29 技能沉淀：删除单条历史记录与解除会话静音，前缀不变。
+const CHANNEL_TOTAL = 919;
 const PREFIX_COUNT = 99;
-const CHANNEL_DIGEST = "6af25ea5f8ee1815f7431c43ab939eeaf9bc4d766f86d1a111a4d6481be68292";
+const CHANNEL_DIGEST = "28dbef5309076e656a1c5088f99324ac491f3a2ddf8bef645030b5330afd0214";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -157,6 +158,8 @@ test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => 
 	assert.equal(ipcChannels.browserAnnotationScroll, "browser:annotation-scroll");
 	assert.equal(ipcChannels.browserAnnotationCapture, "browser:annotation-capture");
 	assert.equal(ipcChannels.sessionsRuntimeTreeRewind, "sessions:runtime-tree-rewind");
+	const lifecycle = new Set(["skillSedimentDeleteProposal", "skillSedimentUnmuteAll"]);
+	assert.equal(sortedDigest(entries.filter(([key]) => !lifecycle.has(key))), "6af25ea5f8ee1815f7431c43ab939eeaf9bc4d766f86d1a111a4d6481be68292");
 	const skillSedimentKeys = new Set([
 		"skillSedimentStatus",
 		"skillSedimentList",
@@ -164,6 +167,7 @@ test("F3-8 逐批剔除新增通道后恢复 dev、#748 与历史快照", () => 
 		"skillSedimentMaterialize",
 		"skillSedimentApprove",
 		"skillSedimentDismiss",
+		...lifecycle,
 		"skillSedimentCancel",
 		"skillSedimentResetCooldown",
 		"skillSedimentListManaged",

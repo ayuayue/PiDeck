@@ -268,7 +268,10 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	const settings = await openSettings(window);
 	await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
 	await expect(settings.getByText("second-skill")).toBeVisible({ timeout: 10_000 });
-	await expect(settings.getByRole("button", { name: "从长期记忆聚类提炼" })).toHaveAccessibleDescription(/全局、本机和所有项目.*分析模型/);
+	await settings.getByRole("button", { name: "从记忆提炼" }).click();
+	const memoryConfirm = window.getByRole("alertdialog");
+	await expect(memoryConfirm).toContainText(/全局、本机和所有项目.*分析模型/);
+	await memoryConfirm.getByRole("button", { name: "取消", exact: true }).click();
 	await capture(window, "05-inbox");
 	await settings.locator("article", { hasText: "second-skill" }).getByRole("button", { name: "忽略" }).click();
 	const resetBtn = settings.getByRole("button", { name: "重置冷却" });
@@ -278,7 +281,7 @@ test("timeline strip, unified diff, secret scan block, references write, and coo
 	await expect(settings.getByText(/冷却至/)).toHaveCount(0, { timeout: 10_000 });
 
 	// Expand managed skills -> archive demo-skill -> verify moved off disk -> restore -> verify back on disk.
-	await settings.getByRole("button", { name: /已沉淀的受管技能/ }).click();
+	await settings.getByRole("tab", { name: /受管技能/ }).click();
 	const managedRow = settings.getByTestId("skill-sediment-managed-demo-skill");
 	await expect(managedRow).toBeVisible({ timeout: 10_000 });
 	await managedRow.getByRole("button", { name: "归档" }).click();
@@ -431,7 +434,7 @@ test.describe("readable skill review", () => {
 			expect(readFileSync(path, "utf8")).toBe(outside);
 			await capture(window, "14-handwritten");
 			await dialog.getByRole("button", { name: "取消", exact: true }).click();
-			await window.getByRole("button", { name: /已沉淀的受管技能/ }).click();
+			await window.getByRole("tab", { name: /受管技能/ }).click();
 			const row = window.getByTestId("skill-sediment-managed-release-check");
 			await row.getByRole("button", { name: "归档" }).click();
 			await expect(window.getByText(/技能与受管记录不符/).first()).toBeVisible();
@@ -446,7 +449,7 @@ test.describe("readable skill review", () => {
 			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
 			const settings = await openSettings(window);
 			await settings.getByRole("tab", { name: "技能沉淀", exact: true }).click();
-			await settings.getByRole("button", { name: /已沉淀的受管技能/ }).click();
+			await settings.getByRole("tab", { name: /受管技能/ }).click();
 			const row = settings.getByTestId("skill-sediment-managed-release-check");
 			await row.getByRole("button", { name: "归档" }).click();
 			await expect(row.getByText("已归档")).toBeVisible();

@@ -4,7 +4,7 @@
 
 import { ipcRenderer } from "electron";
 import { ipcChannels } from "../../shared/ipc";
-import type { SkillSedimentApproveInput, SkillSedimentApproveOutcome, SkillSedimentChangedEvent, SkillSedimentListFilter, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentProposeFromMemoryInput, SkillSedimentResult, SkillSedimentStatus } from "../../shared/types/skillSediment";
+import type { SkillSedimentApproveInput, SkillSedimentApproveOutcome, SkillSedimentChangedEvent, SkillSedimentHistoryStatus, SkillSedimentListFilter, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentProposeFromMemoryInput, SkillSedimentResult, SkillSedimentStatus } from "../../shared/types/skillSediment";
 import { subscribe } from "./ipcHelpers";
 
 export const skillSedimentApi = {
@@ -15,6 +15,8 @@ export const skillSedimentApi = {
 		materialize: (proposalId: string) => ipcRenderer.invoke(ipcChannels.skillSedimentMaterialize, proposalId) as Promise<SkillSedimentResult<SkillSedimentProposal>>,
 		approve: (input: SkillSedimentApproveInput) => ipcRenderer.invoke(ipcChannels.skillSedimentApprove, input) as Promise<SkillSedimentResult<SkillSedimentApproveOutcome>>,
 		dismiss: (proposalId: string) => ipcRenderer.invoke(ipcChannels.skillSedimentDismiss, proposalId) as Promise<SkillSedimentResult<SkillSedimentProposal>>,
+		deleteProposal: (proposalId: string, expectedStatus: SkillSedimentHistoryStatus): Promise<SkillSedimentResult<null>> => ipcRenderer.invoke(ipcChannels.skillSedimentDeleteProposal, proposalId, expectedStatus),
+		unmuteAll: (): Promise<SkillSedimentResult<SkillSedimentStatus>> => ipcRenderer.invoke(ipcChannels.skillSedimentUnmuteAll),
 		cancel: () => ipcRenderer.invoke(ipcChannels.skillSedimentCancel) as Promise<SkillSedimentResult<null>>,
 		resetCooldown: (sessionId?: string) => ipcRenderer.invoke(ipcChannels.skillSedimentResetCooldown, sessionId) as Promise<SkillSedimentResult<SkillSedimentStatus>>,
 		listManaged: () => ipcRenderer.invoke(ipcChannels.skillSedimentListManaged) as Promise<SkillSedimentResult<SkillSedimentManagedEntry[]>>,

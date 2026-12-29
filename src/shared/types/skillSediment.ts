@@ -55,6 +55,13 @@ export function createDefaultSkillSedimentSettings(): SkillSedimentSettings {
 
 export type SkillSedimentProposalAction = "create" | "update";
 export type SkillSedimentProposalStatus = "pending-brief" | "materializing" | "ready" | "approved" | "dismissed" | "expired";
+export type SkillSedimentHistoryStatus = Extract<SkillSedimentProposalStatus, "dismissed" | "expired" | "approved">;
+export function isSkillSedimentHistory(status: unknown): status is SkillSedimentHistoryStatus {
+	return status === "dismissed" || status === "expired" || status === "approved";
+}
+export function isActiveProposal(p: SkillSedimentProposal): boolean {
+	return p.status === "pending-brief" || p.status === "materializing" || p.status === "ready";
+}
 export type SkillSedimentConfidence = "high" | "medium" | "low";
 
 export type SkillSedimentEvidenceQuote = {
@@ -180,7 +187,7 @@ export type SkillSedimentProposeFromMemoryInput = {
 };
 
 export type SkillSedimentChangedEvent = {
-	reason: "proposal-created" | "proposal-updated" | "proposal-approved" | "proposal-dismissed" | "managed-archived" | "managed-restored" | "status-changed" | "cooldown-reset";
+	reason: "proposal-created" | "proposal-updated" | "proposal-approved" | "proposal-dismissed" | "proposal-deleted" | "sessions-unmuted" | "managed-archived" | "managed-restored" | "status-changed" | "cooldown-reset";
 	proposalId?: string;
 	sessionId?: string;
 };

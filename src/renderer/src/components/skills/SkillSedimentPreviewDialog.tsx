@@ -153,7 +153,7 @@ function SkillSedimentPreview({ dialog }: { dialog: SkillSedimentPreviewDialogSt
 				setInlineError(res);
 				return;
 			}
-			showNotice(t("skillSediment.notice.dismissed"), 3500);
+			showNotice(t(proposal.sourceKind === "memory" || proposal.sourceKind === "mcp" ? "skillSediment.notice.dismissedHistory" : "skillSediment.notice.dismissed"), 3500);
 			close();
 		} finally {
 			setSubmitting(false);

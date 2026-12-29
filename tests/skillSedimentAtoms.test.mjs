@@ -3,6 +3,31 @@ import test from "node:test";
 import { createStore } from "jotai/vanilla";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
+test("late snapshot does not resurrect history after a delete event, and listeners are released", async () => {
+	const stale = Promise.withResolvers();
+	let notify;
+	let calls = 0;
+	const api = {
+		list: async () => (++calls === 1 ? stale.promise : { ok: true, value: [{ id: "kept", status: "ready" }] }),
+		onChanged: (fn) => {
+			notify = fn;
+			return () => {
+				notify = undefined;
+			};
+		},
+	};
+	const atoms = loadTsCommonJs("src/renderer/src/atoms/skill-sediment-atoms.ts", { stubs: { "../desktopApi": { desktopApi: { skillSediment: api } } } });
+	const store = createStore();
+	const stop = store.sub(atoms.skillSedimentProposalsAtom, () => {});
+	notify({ reason: "proposal-deleted", proposalId: "dropped" });
+	await new Promise(setImmediate);
+	assert.equal(store.get(atoms.skillSedimentPendingCountAtom), 1);
+	stale.resolve({ ok: true, value: [{ id: "dropped", status: "dismissed" }] });
+	await new Promise(setImmediate);
+	assert.equal(store.get(atoms.skillSedimentProposalsAtom)[0].id, "kept");
+	stop();
+	assert.equal(notify, undefined);
+});
 function dialogFixture() {
 	const completion = Promise.withResolvers();
 	const run = () => completion.promise;

@@ -49,6 +49,7 @@ export function mergeRegistration(registry: SkillSedimentManagedEntry[], managed
 export class SedimentJournal {
 	private records = new Map<string, Receipt>();
 	private invalid = new Set<string>();
+	private readonly deferredCleanup = new Set<string>();
 	constructor(
 		private readonly deps: SkillSedimentServiceDeps,
 		private readonly store: SedimentStore,
@@ -128,6 +129,7 @@ export class SedimentJournal {
 		const records = [...this.records.values()].filter((item) => (file === LOCAL) === (item.phase === "local"));
 		if (records.length) writeJsonAtomic(this.deps.root, file, { version: 2, records });
 		else rmSync(join(this.deps.root, file), { force: true });
+		this.deferredCleanup.delete(file);
 	}
 	prepare(item: Receipt) {
 		const id = item.proposal.id;
@@ -163,8 +165,15 @@ export class SedimentJournal {
 		try {
 			this.flush(item.phase === "local" ? LOCAL : REMOTE);
 		} catch {
+			this.deferredCleanup.add(item.phase === "local" ? LOCAL : REMOTE);
 			this.deps.logger?.warn("skill-sediment receipt cleanup deferred");
 		}
+	}
+	/** 未清理的磁盘回执可能在下次启动时重新插入已删除的审批记录。 */
+	canForget(id: string) {
+		if (this.records.has(id) || this.invalid.size) return false;
+		for (const file of this.deferredCleanup) this.flush(file);
+		return true;
 	}
 	/** 只在用户重试同一操作时查询确切远端文件。响应不明不能当成文件缺失。 */
 	async reconcileRemote(id: string) {

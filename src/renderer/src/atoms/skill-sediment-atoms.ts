@@ -3,6 +3,7 @@
  */
 
 import { atom, type Getter, type Setter } from "jotai";
+import { isActiveProposal } from "../../../shared/types/skillSediment";
 import type { SkillSedimentApproveOutcome, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentResult, SkillSedimentStatus } from "../../../shared/types/skillSediment";
 import { desktopApi } from "../desktopApi";
 
@@ -23,62 +24,29 @@ export const skillSedimentStatusAtom = atom<SkillSedimentStatus>(DEFAULT_STATUS)
 export const skillSedimentProposalsAtom = atom<SkillSedimentProposal[]>([]);
 export const skillSedimentManagedAtom = atom<SkillSedimentManagedEntry[]>([]);
 
-skillSedimentStatusAtom.onMount = (set) => {
-	let disposed = false;
+/** 只接受最近一次读取，避免删除或归档之后，旧列表延迟返回把记录重新显示出来。 */
+function subscribeSnapshot<T>(read: () => Promise<SkillSedimentResult<T>>, set: (value: T) => void) {
+	let generation = 0;
 	const refresh = () => {
-		void desktopApi.skillSediment
-			.status()
+		const current = ++generation;
+		void read()
 			.then((res) => {
-				if (!disposed && res.ok) set(res.value);
+				if (current === generation && res.ok) set(res.value);
 			})
 			.catch(() => undefined);
 	};
-	refresh();
 	const off = desktopApi.skillSediment.onChanged(refresh);
+	refresh();
 	return () => {
-		disposed = true;
+		generation++;
 		off();
 	};
-};
+}
+skillSedimentStatusAtom.onMount = (set) => subscribeSnapshot(() => desktopApi.skillSediment.status(), set);
+skillSedimentProposalsAtom.onMount = (set) => subscribeSnapshot(() => desktopApi.skillSediment.list({ status: "all" }), set);
+skillSedimentManagedAtom.onMount = (set) => subscribeSnapshot(() => desktopApi.skillSediment.listManaged(), set);
 
-skillSedimentProposalsAtom.onMount = (set) => {
-	let disposed = false;
-	const refresh = () => {
-		void desktopApi.skillSediment
-			.list({ status: "all" })
-			.then((res) => {
-				if (!disposed && res.ok) set(res.value);
-			})
-			.catch(() => undefined);
-	};
-	refresh();
-	const off = desktopApi.skillSediment.onChanged(refresh);
-	return () => {
-		disposed = true;
-		off();
-	};
-};
-
-skillSedimentManagedAtom.onMount = (set) => {
-	let disposed = false;
-	const refresh = () => {
-		void desktopApi.skillSediment
-			.listManaged()
-			.then((res) => {
-				if (!disposed && res.ok) set(res.value);
-			})
-			.catch(() => undefined);
-	};
-	refresh();
-	const off = desktopApi.skillSediment.onChanged(refresh);
-	return () => {
-		disposed = true;
-		off();
-	};
-};
-
-/** 活跃待审提案数量。 */
-export const skillSedimentPendingCountAtom = atom((get) => get(skillSedimentProposalsAtom).filter((item) => item.status === "pending-brief" || item.status === "materializing" || item.status === "ready").length);
+export const skillSedimentPendingCountAtom = atom((get) => get(skillSedimentProposalsAtom).filter(isActiveProposal).length);
 
 export type SkillSedimentPreviewDialogState = {
 	open: boolean;

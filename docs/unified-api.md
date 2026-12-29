@@ -21,6 +21,8 @@ PiDeck 桌面能力面统一门面 `piDeckApi` 的契约文档。三层结构：
 - 2026-11-08 关联会话（子对话，host-boundaries 例外九）：新增 linked-sessions 域，通道 816→820、前缀 93→94、命名空间 82→83，目录现为 69 域 + 11 导入器。
 - 2026-12-27 技能沉淀（host-boundaries 例外四独立补全侧车）：新增 `skill-sediment` 域，通道 894→904、前缀 98→99、命名空间 87→88，目录现为 71 域 + 11 导入器。
 
+- 2026-12-29 桌面端 `skillSediment` 聚合域新增 `deleteProposal(proposalId, expectedStatus)` 和 `unmuteAll()`，IPC 917→919，不新增前缀或命名空间。删除只清理单条已结束提案，不删除技能。
+
 ## 按域调用面
 
 域表（69 行，按 core / workspace / content / config / integration / shell 分组）：

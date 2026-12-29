@@ -12,6 +12,7 @@ import {
 	type SkillSedimentApproveInput,
 	type SkillSedimentApproveOutcome,
 	type SkillSedimentChangedEvent,
+	type SkillSedimentHistoryStatus,
 	type SkillSedimentListFilter,
 	type SkillSedimentManagedEntry,
 	type SkillSedimentProposal,
@@ -22,13 +23,13 @@ import {
 	type SkillSedimentStatus,
 	type SkillTargetKind,
 } from "../../shared/types/skillSediment";
-import { resolveSkillSedimentAutoEnabled } from "../../shared/types/skillSediment";
+import { resolveSkillSedimentAutoEnabled, isActiveProposal } from "../../shared/types/skillSediment";
 import { buildMemoryStage1UserPrompt, collectMemoryClusterDigest, SKILL_SEDIMENT_MEMORY_STAGE1_SYSTEM_PROMPT } from "./memoryCluster";
 import type { RemoteExistingSkill } from "./remoteSkillSediment";
-import { describeError, isActiveProposal, targetFileForKind } from "./sedimentHelpers";
+import { describeError, targetFileForKind } from "./sedimentHelpers";
 import { buildMcpSkillProposal, buildPendingBriefProposal, buildReadyProposalFromStages, validateModelProposal } from "./sedimentProposals";
 import { buildSedimentDraft, buildStage1UserPrompt, buildStage2UserPrompt, parseStage1Output, parseStage2Output, SKILL_SEDIMENT_STAGE1_SYSTEM_PROMPT, SKILL_SEDIMENT_STAGE2_SYSTEM_PROMPT, type ExistingSkillSummary } from "./sedimentPrompts";
-import { computeProposalFingerprint, evaluateAutoTriggerGate, isFingerprintDismissed, nextCooldownUntil } from "./sedimentRules";
+import { computeProposalFingerprint, evaluateAutoTriggerGate, isFingerprintDismissed } from "./sedimentRules";
 import { SedimentStore, type SedimentStoreLogger } from "./sedimentStore";
 import type { SessionTranscriptSnapshot } from "./sessionTranscriptReader";
 import { SedimentSources, type AnalysisSource, projectVersion } from "./sedimentSources";
@@ -439,26 +440,19 @@ export class SkillSedimentService {
 		return this.persistence.move(id, true);
 	}
 
-	/** 忽略提案（幂等）：仅活跃提案首次 dismiss 时写墓碑、静音会话并推进冷却。 */
-	dismiss(proposalId: string): SkillSedimentResult<SkillSedimentProposal> {
-		const proposals = this.store.readProposals();
-		const target = proposals.find((item) => item.id === proposalId);
-		if (!target) return { ok: false, code: "proposal-not-found" };
-		if (this.persistence.isSaving(proposalId)) return { ok: false, code: "busy" };
-		if (!isActiveProposal(target)) return { ok: true, value: target };
-		const now = this.now();
-		const updated: SkillSedimentProposal = { ...target, status: "dismissed", updatedAt: now };
-		this.store.writeProposals(proposals.map((item) => (item.id === updated.id ? updated : item)));
+	dismiss(proposalId: string) {
+		return this.persistence.dismiss(proposalId);
+	}
+	deleteProposal(proposalId: string, expectedStatus: SkillSedimentHistoryStatus) {
+		return this.persistence.deleteProposal(proposalId, expectedStatus);
+	}
+	unmuteAll() {
 		const state = this.store.readState();
-		if (!state.mutedSessions.includes(target.sessionId)) state.mutedSessions.push(target.sessionId);
-		if (target.discovery || (!target.manual && target.sourceKind !== "mcp" && target.sourceKind !== "memory")) {
-			state.dismissedFingerprints.push({ fingerprint: target.fingerprint, dismissedAt: now });
-			state.consecutiveDismisses += 1;
-			state.cooldownUntil = nextCooldownUntil(state.consecutiveDismisses, now);
+		if (state.mutedSessions.length) {
+			this.store.writeState({ ...state, mutedSessions: [] });
+			this.deps.emitChanged({ reason: "sessions-unmuted" });
 		}
-		this.store.writeState(state);
-		this.deps.emitChanged({ reason: "proposal-dismissed", proposalId: updated.id, sessionId: updated.sessionId });
-		return { ok: true, value: updated };
+		return this.status();
 	}
 
 	/** 自动提案的生效策略：全局默认 + 项目（含 worktree 父项目）覆盖，liteMode 优先关闭。 */

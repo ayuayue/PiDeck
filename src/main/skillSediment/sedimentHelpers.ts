@@ -4,7 +4,7 @@
 
 import { realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import type { SkillSedimentProposal, SkillTargetKind } from "../../shared/types/skillSediment";
+import type { SkillTargetKind } from "../../shared/types/skillSediment";
 import type { SkillWriterRoots } from "./skillWriter";
 
 export function normalizePathKey(p: string): string {
@@ -25,10 +25,6 @@ export function normalizePathKey(p: string): string {
 export function defaultTargetKind(scope: "project" | "global", hasLocalProject: boolean): SkillTargetKind {
 	if (scope === "project" && hasLocalProject) return "project-agents";
 	return "global-agents";
-}
-
-export function isActiveProposal(p: SkillSedimentProposal): boolean {
-	return p.status === "pending-brief" || p.status === "materializing" || p.status === "ready";
 }
 
 export function describeError(error: unknown): string {

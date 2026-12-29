@@ -9,7 +9,7 @@
 
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { ipcChannels } from "../../shared/ipc";
-import { SKILL_SEDIMENT_MAX_REFERENCES, SKILL_TARGET_KINDS, type SkillSedimentApproveInput, type SkillSedimentListFilter, type SkillSedimentProposalStatus, type SkillSedimentReferenceFile, type SkillSedimentResult, type SkillTargetKind } from "../../shared/types/skillSediment";
+import { isSkillSedimentHistory, SKILL_SEDIMENT_MAX_REFERENCES, SKILL_TARGET_KINDS, type SkillSedimentApproveInput, type SkillSedimentListFilter, type SkillSedimentProposalStatus, type SkillSedimentReferenceFile, type SkillSedimentResult, type SkillTargetKind } from "../../shared/types/skillSediment";
 import type { SkillSedimentService } from "../skillSediment/SkillSedimentService";
 
 const VALID_LIST_STATUSES = new Set<string>(["all", "active", "pending-brief", "materializing", "ready", "approved", "dismissed", "expired"]);
@@ -94,6 +94,8 @@ export function registerSkillSedimentIpc(deps: SkillSedimentIpcDeps): () => void
 		ipcChannels.skillSedimentMaterialize,
 		ipcChannels.skillSedimentApprove,
 		ipcChannels.skillSedimentDismiss,
+		ipcChannels.skillSedimentDeleteProposal,
+		ipcChannels.skillSedimentUnmuteAll,
 		ipcChannels.skillSedimentCancel,
 		ipcChannels.skillSedimentResetCooldown,
 		ipcChannels.skillSedimentListManaged,
@@ -131,6 +133,13 @@ export function registerSkillSedimentIpc(deps: SkillSedimentIpcDeps): () => void
 	ipcMain.handle(ipcChannels.skillSedimentMaterialize, (event, proposalId: unknown) => wrap(event, () => deps.service.materialize(assertNonEmptyId(proposalId, "invalid-input"))));
 	ipcMain.handle(ipcChannels.skillSedimentApprove, (event, rawInput: unknown) => wrap(event, () => deps.service.approve(parseApproveInput(rawInput))));
 	ipcMain.handle(ipcChannels.skillSedimentDismiss, (event, proposalId: unknown) => wrap(event, () => deps.service.dismiss(assertNonEmptyId(proposalId, "invalid-input"))));
+	ipcMain.handle(ipcChannels.skillSedimentDeleteProposal, (event, proposalId: unknown, expectedStatus: unknown) =>
+		wrap(event, () => {
+			if (!isSkillSedimentHistory(expectedStatus)) throw new Error("invalid-input");
+			return deps.service.deleteProposal(assertNonEmptyId(proposalId, "invalid-input"), expectedStatus);
+		}),
+	);
+	ipcMain.handle(ipcChannels.skillSedimentUnmuteAll, (event) => wrap(event, () => ({ ok: true, value: deps.service.unmuteAll() })));
 	ipcMain.handle(ipcChannels.skillSedimentCancel, (event) =>
 		wrap(event, () => {
 			deps.service.cancel();

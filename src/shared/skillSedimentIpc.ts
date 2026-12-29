@@ -9,6 +9,8 @@ export const skillSedimentIpc = {
 	skillSedimentMaterialize: "skill-sediment:materialize",
 	skillSedimentApprove: "skill-sediment:approve",
 	skillSedimentDismiss: "skill-sediment:dismiss",
+	skillSedimentDeleteProposal: "skill-sediment:delete-proposal",
+	skillSedimentUnmuteAll: "skill-sediment:unmute-all",
 	skillSedimentCancel: "skill-sediment:cancel",
 	skillSedimentResetCooldown: "skill-sediment:reset-cooldown",
 	skillSedimentListManaged: "skill-sediment:list-managed",

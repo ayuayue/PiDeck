@@ -3,13 +3,14 @@ import { join } from "node:path";
 import { SedimentJournal, mergeRegistration, type Receipt } from "./sedimentJournal";
 import { validateRenderedSkillMarkdown, parseSimpleFrontmatter } from "./sedimentPrompts";
 import { isLocalProject } from "../../shared/projectLocation";
+import { isActiveProposal, isSkillSedimentHistory, type SkillSedimentHistoryStatus } from "../../shared/types/skillSediment";
 import type { SkillSedimentApproveInput, SkillSedimentApproveOutcome, SkillSedimentManagedEntry, SkillSedimentProposal, SkillSedimentResult } from "../../shared/types/skillSediment";
 import type { SkillSedimentServiceDeps } from "./SkillSedimentService";
 import { remoteSkillCanonicalPath } from "./remoteSkillSediment";
 import { sameLocation } from "./skillIdentity";
 import { projectVersion } from "./sedimentSources";
 import { buildManagedEntryRecord, incrementMentionedUsage } from "./sedimentProposals";
-import { computeApprovalHash, computeSha256, type TranscriptMessage } from "./sedimentRules";
+import { computeApprovalHash, computeSha256, nextCooldownUntil, type TranscriptMessage } from "./sedimentRules";
 import type { SedimentStore } from "./sedimentStore";
 import { archiveManagedSkill, restoreManagedSkill } from "./skillArchive";
 import { writeSedimentSkill, type SkillWriteResult } from "./skillWriter";
@@ -52,6 +53,42 @@ export class SedimentPersistence {
 	}
 	isSaving(id: string) {
 		return this.saving.has(id) || !!this.journal.pending(id);
+	}
+
+	/** 忽略提案（幂等）：只静音实际会话；只有自动提案推进冷却。 */
+	dismiss(proposalId: string): SkillSedimentResult<SkillSedimentProposal> {
+		const proposals = this.store.readProposals();
+		const target = proposals.find((item) => item.id === proposalId);
+		if (!target) return { ok: false, code: "proposal-not-found" };
+		if (this.isSaving(proposalId)) return { ok: false, code: "busy" };
+		if (!isActiveProposal(target)) return { ok: true, value: target };
+		const now = this.now();
+		const updated: SkillSedimentProposal = { ...target, status: "dismissed", updatedAt: now };
+		this.store.writeProposals(proposals.map((item) => (item.id === updated.id ? updated : item)));
+		const state = this.store.readState();
+		const session = target.sourceKind !== "mcp" && target.sourceKind !== "memory";
+		if (session && !state.mutedSessions.includes(target.sessionId)) state.mutedSessions.push(target.sessionId);
+		if (target.discovery || (!target.manual && session)) {
+			state.dismissedFingerprints.push({ fingerprint: target.fingerprint, dismissedAt: now });
+			state.consecutiveDismisses += 1;
+			state.cooldownUntil = nextCooldownUntil(state.consecutiveDismisses, now);
+		}
+		this.store.writeState(state);
+		this.deps.emitChanged({ reason: "proposal-dismissed", proposalId: updated.id, sessionId: updated.sessionId });
+		return { ok: true, value: updated };
+	}
+
+	/** ID 与用户确认时的终态必须同时匹配。同步读改写，不能跨 await 复用快照。 */
+	deleteProposal(proposalId: string, expectedStatus: SkillSedimentHistoryStatus): SkillSedimentResult<null> {
+		if (this.saving.has(proposalId)) return { ok: false, code: "busy" };
+		const proposals = this.store.readProposals();
+		const target = proposals.find((p) => p.id === proposalId);
+		if (!target) return { ok: true, value: null };
+		if (!isSkillSedimentHistory(target.status) || target.status !== expectedStatus) return { ok: false, code: "proposal-not-active" };
+		if (!this.journal.canForget(proposalId)) return { ok: false, code: "write-recovery-required" };
+		this.store.writeProposals(proposals.filter((p) => p.id !== proposalId));
+		this.deps.emitChanged({ reason: "proposal-deleted", proposalId, sessionId: target.sessionId });
+		return { ok: true, value: null };
 	}
 
 	/** 从收件箱主动重开未确认的远端更新时，与批准操作共用同一顺序队列。 */

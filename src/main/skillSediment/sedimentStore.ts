@@ -10,7 +10,17 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS, SKILL_SEDIMENT_MAX_DISMISSED_FINGERPRINTS, SKILL_SEDIMENT_MAX_PROPOSALS, SKILL_SEDIMENT_PROPOSAL_TTL_MS, SKILL_TARGET_KINDS, type SkillSedimentManagedEntry, type SkillSedimentProposal, type SkillTargetKind } from "../../shared/types/skillSediment";
+import {
+	isSkillSedimentHistory,
+	SKILL_SEDIMENT_DISMISS_FINGERPRINT_TTL_MS,
+	SKILL_SEDIMENT_MAX_DISMISSED_FINGERPRINTS,
+	SKILL_SEDIMENT_MAX_PROPOSALS,
+	SKILL_SEDIMENT_PROPOSAL_TTL_MS,
+	SKILL_TARGET_KINDS,
+	type SkillSedimentManagedEntry,
+	type SkillSedimentProposal,
+	type SkillTargetKind,
+} from "../../shared/types/skillSediment";
 import type { DismissedFingerprintRecord } from "./sedimentRules";
 
 export const SEDIMENT_STATE_FILENAME = "state.json";
@@ -133,10 +143,9 @@ export function normalizeProposalsList(proposals: readonly SkillSedimentProposal
 	if (mapped.length <= SKILL_SEDIMENT_MAX_PROPOSALS) {
 		return { proposals: mapped, changed };
 	}
-	const isTerminal = (p: SkillSedimentProposal) => p.status === "approved" || p.status === "dismissed" || p.status === "expired";
 	const sorted = [...mapped].sort((a, b) => {
-		const ta = isTerminal(a) ? 1 : 0;
-		const tb = isTerminal(b) ? 1 : 0;
+		const ta = isSkillSedimentHistory(a.status) ? 1 : 0;
+		const tb = isSkillSedimentHistory(b.status) ? 1 : 0;
 		if (ta !== tb) return ta - tb;
 		return b.updatedAt - a.updatedAt;
 	});

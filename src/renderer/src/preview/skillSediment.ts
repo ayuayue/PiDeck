@@ -25,6 +25,8 @@ export function createSkillSedimentPreview(): Pick<PiDesktopApi, "skillSediment"
 			materialize: async () => ({ ok: false as const, code: "unsupported" }),
 			approve: async () => ({ ok: false as const, code: "unsupported" }),
 			dismiss: async () => ({ ok: false as const, code: "unsupported" }),
+			deleteProposal: async () => ({ ok: false as const, code: "unsupported" }),
+			unmuteAll: async () => ({ ok: false as const, code: "unsupported" }),
 			cancel: async () => ({ ok: true as const, value: null }),
 			resetCooldown: async () => ({
 				ok: true as const,
