@@ -135,14 +135,46 @@ public class WorkspaceTest {
     }
 
     private boolean choose(boolean camera) {
+        return choose(camera, false);
+    }
+
+    private boolean choose(boolean camera, boolean document) {
         return web.getWebChromeClient().onShowFileChooser(web, results::add, new FileChooserParams() {
-            @Override public int getMode() { return camera ? MODE_OPEN : MODE_OPEN_MULTIPLE; }
-            @Override public String[] getAcceptTypes() { return new String[]{"image/*"}; }
+            @Override public int getMode() { return camera || document ? MODE_OPEN : MODE_OPEN_MULTIPLE; }
+            @Override public String[] getAcceptTypes() { return new String[]{document ? "" : "image/*"}; }
             @Override public boolean isCaptureEnabled() { return camera; }
             @Override public CharSequence getTitle() { return null; }
             @Override public String getFilenameHint() { return null; }
             @Override public Intent createIntent() { throw new AssertionError(); }
         });
+    }
+
+    private void returnFile(Intent data) {
+        controller.pause().stop();
+        activity.onActivityResult(Workspace.PICK, MainActivity.RESULT_OK, data);
+        controller.restart().start().resume();
+    }
+
+    @Test public void projectUploadAllowsOneDocumentAndDoesNotChangeChatPicker() {
+        open();
+        Uri file = Uri.parse("content://documents/file.txt");
+        assertTrue(choose(false, true));
+        Intent picker = shadowOf(activity).getNextStartedActivityForResult().intent;
+        assertEquals("*/*", picker.getType());
+        assertFalse(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, true));
+        assertFalse(picker.hasExtra(Intent.EXTRA_MIME_TYPES));
+        returnFile(new Intent().setData(file));
+        assertArrayEquals(new Uri[]{file}, results.get(0));
+        assertTrue(choose(false, true));
+        var clip = android.content.ClipData.newRawUri("a", file);
+        clip.addItem(new android.content.ClipData.Item(file));
+        Intent multiple = new Intent();
+        multiple.setClipData(clip);
+        returnFile(multiple);
+        assertNull(results.get(1));
+        assertTrue(choose(false));
+        returnFile(new Intent().setData(file));
+        assertNull(results.get(2));
     }
 
     private Uri capture() {

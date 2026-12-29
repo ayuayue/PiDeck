@@ -100,7 +100,7 @@ function guide() {
 		el("h3", "", "1. 在电脑上启用远程连接"),
 		el("p", "", "在 PiDeck 打开「设置 → 远程连接」，保持电脑开机和 PiDeck 运行。"),
 		el("h3", "", secure ? "2. 连接同一个 Tailscale 网络" : "2. 检查局域网"),
-		el("p", "", secure ? "两台设备都要登录并连接同一个 Tailscale 网络。首次启用时，按电脑上的提示开启 HTTPS 和 Serve。" : "手机和电脑需接入同一可信局域网。当前连接使用明文 HTTP，请勿在公共 Wi-Fi 上使用。外出访问建议改用 Tailscale。"),
+		el("p", "", secure ? "两台设备都要登录并连接同一个 Tailscale 网络。首次启用时，按电脑上的提示开启 HTTPS 和 Serve。检查网络策略是否允许 TCP 18443，授权到期后需重新扫码。" : "手机和电脑需接入同一可信局域网。当前连接使用明文 HTTP，请勿在公共 Wi-Fi 上使用。检查专用网络防火墙和 Wi-Fi 设备隔离。服务重启后地址可能改变，请重新扫码。"),
 		el("h3", "", "3. 配对并核对数字"),
 		el("p", "", "用手机相机扫描电脑上的二维码，或在本页输入 8 位配对码。配对码 2 分钟内有效。核对两端 6 位数字一致后，在电脑上选择「允许」或「仅查看」。"),
 		el("h3", "", "添加到主屏幕"),
@@ -161,7 +161,7 @@ function reset() {
 	app.replaceChildren();
 	app.className = "";
 }
-function pairing(scanned = "") {
+function pairing(scanned = "", issue = "") {
 	reset();
 	if (!scanned) clearLibrary();
 	let timer;
@@ -170,7 +170,7 @@ function pairing(scanned = "") {
 	Object.assign(code, { inputMode: "numeric", maxLength: 8, pattern: "[0-9]{8}", placeholder: "8 位配对码", required: true });
 	const name = input("设备名称");
 	Object.assign(name, { maxLength: 40, value: "我的手机" });
-	const error = el("p", "danger");
+	const error = el("p", "danger", issue);
 	error.role = "alert";
 	const submit = button("请求配对", null, "primary");
 	submit.type = "submit";
@@ -240,9 +240,10 @@ function workbench(host) {
 	let scope = "";
 	let lastAlert, taskSheet, queued = false;
 	let project, current, query = "", seq = 0, debounce;
-	const notices = host.readOnly ? null : alerts();
+	let notices = host.readOnly ? null : alerts();
+	const access = el("p", "meta");
 	const health = el("span");
-	const manager = action("computer", "管理电脑", () => computers(true, notices?.settings, health));
+	const manager = action("computer", "管理电脑", () => computers(true, el("div", "stack", access, notices?.settings), health));
 	const top = el("header", "bar", brand(), appearance(), manager);
 	const projects = button("切换项目", () => chooseProject(host.projects, select), "row grow");
 	const browse = action("folder", "项目文件", () => files(project));
@@ -273,6 +274,24 @@ function workbench(host) {
 	reminder.hidden = true;
 	const rail = el("aside", "rail", top, el("div", "row project", projects, browse), filter, heading, list,
 		el("footer", "stack", reminder, host.readOnly ? null : start, el("div", "row meta", dot, clip(host.name), status)));
+	function applyRights(rights) {
+		if (!rights) return;
+		const readOnly = rights.readOnly === true;
+		const upload = !readOnly && rights.upload === true, gitWrite = !readOnly && rights.gitWrite === true;
+		const expires = rights.expiresAt ? " · 授权至 " + new Date(rights.expiresAt).toLocaleString() : "";
+		access.textContent = [readOnly ? "仅查看" : "允许对话", upload && "上传文件", gitWrite && "Git 写入"].filter(Boolean).join(" · ") + expires;
+		if (host.projects.some(p => !!p.upload !== upload || !!p.gitWrite !== gitWrite)) {
+			if (document.querySelector("dialog .browser")) close();
+			for (const p of host.projects) Object.assign(p, { upload, gitWrite });
+		}
+		if (readOnly === !!host.readOnly) return;
+		close();
+		host.readOnly = readOnly;
+		if (readOnly) { start.remove(); notices?.dispose(); notices = null; }
+		else { reminder.after(start); notices = alerts(); }
+		for (const task of tasks) task.chat.setReadOnly(readOnly || !!task.session.readOnly);
+	}
+	applyRights(host.rights);
 	let stage = el("section", "stage");
 	app.append(rail, stage);
 	app.className = "workspace";
@@ -288,8 +307,11 @@ function workbench(host) {
 		status.textContent = health.textContent = ok ? host.readOnly ? "只读 · 已连接" : "已连接" : "连接中断，正在恢复…";
 		dot.hidden = !ok;
 		status.classList.toggle("danger", !ok);
-		clearTimeout(heartbeat);
-		heartbeat = setTimeout(check, ok ? 15000 : 4000);
+		// Successful chat polls must not postpone the permission and expiry check indefinitely.
+		if (!ok || recovered || !heartbeat) {
+			clearTimeout(heartbeat);
+			heartbeat = setTimeout(check, ok ? 15000 : 4000);
+		}
 		if (recovered && listFailed) sessions();
 	}
 	function disconnected() { report(false); for (const task of tasks) task.chat.disconnect(); }
@@ -297,12 +319,14 @@ function workbench(host) {
 		if (document.hidden || !rail.isConnected) return;
 		if (checking) return;
 		clearTimeout(heartbeat);
+		heartbeat = null;
 		const key = healthSeq, version = snapshot;
 		checking = true;
 		try {
 			const result = await api("ping");
 			if (!rail.isConnected || version !== snapshot) return;
 			if (result.scope !== host.scope) { connect(); return; }
+			applyRights(result.rights);
 			if (restore.isConnected) {
 				reveal();
 				resumeTasks();
@@ -457,6 +481,7 @@ function workbench(host) {
 	window.addEventListener("offline", disconnected, options);
 	window.addEventListener("unreachable", disconnected, options);
 	window.addEventListener("online", resume, options);
+	window.addEventListener("permissionchange", check, options);
 	document.addEventListener("visibilitychange", resume, options);
 	navigator.serviceWorker?.addEventListener("message", onMessage, options);
 	report(true);
@@ -589,7 +614,7 @@ async function connect(attempt = 0) {
 		workbench(host);
 	} catch (error) {
 		if (!pending.isConnected) return;
-		pending.replaceWith(el("div", "pair", failure(error, () => connect()), button("切换电脑", () => computers(false), "outline")));
+		pending.replaceWith(el("div", "pair", failure(error, () => connect()), button("连接与安装指南", guide, "outline"), button("切换电脑", () => computers(false), "outline")));
 		if (error.disconnected) {
 			const retry = () => { if (!document.hidden && !document.querySelector("dialog").open) connect(attempt + 1); };
 			const timer = setTimeout(retry, Math.min(15000, 2000 * 2 ** attempt));
@@ -609,7 +634,7 @@ function boot() {
 	if (code) pairing(code);
 	else connect();
 }
-window.addEventListener("unauthorized", () => pairing());
+window.addEventListener("unauthorized", () => pairing("", "当前浏览器尚未配对，或授权已到期、被撤销。请在电脑上刷新配对码。"));
 window.addEventListener("hashchange", boot);
 window.addEventListener("pageshow", e => { if (e.persisted && !app.classList.contains("workspace")) boot(); });
 // visualViewport also shrinks on iOS, which ignores interactive-widget=resizes-content.

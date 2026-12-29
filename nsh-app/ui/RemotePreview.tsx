@@ -29,9 +29,25 @@ function Preview() {
     const body = JSON.parse(raw);
     switch (route) {
       case "remote.status": reads.set(reads() + 1); break;
-      case "remote.diagnose": state.diagnostic = "已登录，HTTPS 可用"; break;
+      case "remote.diagnose":
+        if (body.mode === "tailscale" && !("address" in body)) state.diagnostic = "已登录，HTTPS 可用";
+        else if (body.mode === "lan") state.diagnostic = body.address ? `已检测地址 ${body.address}` : "请选择本机地址";
+        else throw new Error("诊断模式或地址错误");
+        break;
+      case "remote.update": {
+        const device = state.devices.find(d => d.id === body.id);
+        if (!device || Object.keys(body).length !== 5 || typeof body.note !== "string" ||
+            [body.readOnly, body.upload, body.gitWrite].some(value => typeof value !== "boolean") ||
+            (body.readOnly && (body.upload || body.gitWrite))) throw new Error("设备更新参数错误");
+        device.note = body.note;
+        device.readOnly = body.readOnly;
+        device.upload = body.upload;
+        device.gitWrite = body.gitWrite;
+        break;
+      }
       case "remote.start":
         if (body.mode === "lan" && body.address !== "192.168.1.24") throw new Error("所选地址不可用");
+        state.diagnostic = undefined;
         state.mode = body.mode;
         state.running = true;
         state.url = body.mode === "lan" ? `http://${body.address}:8090/` : "https://desk.example.test/?code=012345#pair=012345";
@@ -47,7 +63,7 @@ function Preview() {
       case "remote.decide": {
         const pending = state.pending;
         if (!pending || body.id !== pending.id || typeof body.allow !== "boolean" || typeof body.readOnly !== "boolean") throw new Error("配对请求已失效");
-        if (body.allow) state.devices.push({ id: "test-device", name: pending.name, mode: state.mode, readOnly: body.readOnly, online: true, lastSeen: Date.now() });
+        if (body.allow) state.devices.push({ id: "test-device", name: pending.name, mode: state.mode, readOnly: body.readOnly, online: true, lastSeen: Date.now(), expiresAt: Date.now() + (state.mode === "lan" ? 3600000 : 2592000000) });
         state.pending = undefined;
         break;
       }

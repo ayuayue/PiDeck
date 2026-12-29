@@ -7,7 +7,7 @@ const lines = createInterface({ input: process.stdin });
 const input = lines[Symbol.asyncIterator]();
 const { origin, code } = JSON.parse((await input.next()).value);
 const browser = await chromium.launch({ args: ["--no-proxy-server"] });
-const deadline = setTimeout(() => void browser.close(), 30000);
+const deadline = setTimeout(() => void browser.close(), 45000);
 try {
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "zh-CN" });
 	page.setDefaultTimeout(5500);
@@ -97,7 +97,43 @@ try {
 	await button("返回会话").tap();
 	await button("Sample session").tap();
 	await expect(draft).toHaveValue("Unsent pi draft");
+	async function permissions(event) {
+		console.log(event);
+		assert.equal((await input.next()).value, "ready");
+		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	}
+	await permissions("downgrade");
+	await expect(button("发送")).toBeHidden();
+	await permissions("enable");
+	await expect(draft).toHaveValue("Unsent pi draft");
+	await expect(button("发送")).toBeEnabled();
 	assert.deepEqual(sent, ["/api/permission"]);
+	await button("项目文件").tap();
+	const buffer = Buffer.from("手机上传\nmobile fixture");
+	await page.getByLabel("选择上传文件").setInputFiles({ name: "phone.txt", mimeType: "text/plain", buffer });
+	await button("确认上传").tap();
+	await expect(button("phone.txt")).toBeVisible();
+	await page.getByLabel("搜索当前目录代码").fill("手机上传");
+	await button("搜索").tap();
+	await button("phone.txt:1").tap();
+	const pendingDownload = page.waitForEvent("download");
+	await button("下载").tap();
+	const download = await pendingDownload;
+	assert.equal(download.suggestedFilename(), "phone.txt");
+	assert.deepEqual(await (await import("node:fs/promises")).readFile(await download.path()), buffer);
+	await button("Git").tap();
+	for (const op of ["暂存", "取消暂存", "暂存"]) {
+		await button(op + " phone.txt").tap();
+		await button("确认" + op).tap();
+	}
+	await page.getByLabel("提交信息").fill("LAN fixture");
+	await button("提交").tap();
+	await expect(page.locator(".file-review li")).toHaveText(["phone.txt"]);
+	await page.screenshot({ path: "../../mobile-web/test-results/lan-git.png" });
+	await button("确认提交").tap();
+	await expect(page.locator(".branch")).toContainText("1 个文件");
+	await expect(button("暂存 note.txt")).toBeVisible();
+	await button("关闭").tap();
 	await page.reload();
 	await button("最近会话").tap();
 	await expect(page.locator(".session")).toHaveCount(2);

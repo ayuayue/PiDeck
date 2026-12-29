@@ -2,10 +2,12 @@
 mod access;
 mod engine;
 mod gateway;
+mod git_write;
 mod http;
 mod tailscale;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 use access::Access;
 use serde_json::{Value, json};
@@ -49,13 +51,19 @@ struct Host {
 }
 impl Host {
     fn access(&self) -> Result<std::sync::MutexGuard<'_, Access>, String> {
-        self.access.lock().map_err(|_| "授权状态异常，请停止服务".into())
+        self.access
+            .lock()
+            .map_err(|_| "授权状态异常，请停止服务".into())
     }
     fn online(&self) -> ApiResult<()> {
         if self.paused.load(std::sync::atomic::Ordering::Acquire) {
             return Err(ApiError(503, "正在等待 Tailscale 恢复连接".into()));
         }
         Ok(())
+    }
+    fn authorize(&self, token: &str, op: &str) -> ApiResult<()> {
+        self.online()?;
+        self.access()?.identify(token)?.1.check(op)
     }
     fn fail(&self, reason: String) {
         if let Ok(mut auth) = self.access() {
@@ -88,9 +96,12 @@ struct Service {
 impl Service {
     fn start(root: &Path, state: &Path, lan: Option<Ipv4Addr>) -> Result<Self, String> {
         let mut access = Access::load(state.join("remote-devices.json"))?;
-        let listener = TcpListener::bind((lan.unwrap_or(Ipv4Addr::LOCALHOST), 0)).map_err(|_| "无法监听本机地址")?;
+        let listener = TcpListener::bind((lan.unwrap_or(Ipv4Addr::LOCALHOST), 0))
+            .map_err(|_| "无法监听本机地址")?;
         let addr = listener.local_addr().map_err(|_| "无法读取监听地址")?;
-        listener.set_nonblocking(true).map_err(|_| "初始化远程监听失败")?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|_| "初始化远程监听失败")?;
         let mut serve = if lan.is_none() {
             Some(Serve::start(addr.port())?)
         } else {
@@ -117,13 +128,19 @@ impl Service {
         let supervisor = thread::Builder::new()
             .name("remote-health".into())
             .spawn(move || {
-                while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_secs(10)) {
+                while let Err(mpsc::RecvTimeoutError::Timeout) =
+                    rx.recv_timeout(Duration::from_secs(10))
+                {
                     let health = if server.is_finished() {
                         Err("远程监听已结束".into())
                     } else if let Some(s) = serve.as_mut() {
-                        s.check()
-                            .map(|online| monitor.paused.store(!online, std::sync::atomic::Ordering::Release))
-                    } else if lan.is_some_and(|ip| !ip.is_loopback() && !addresses().contains(&ip)) {
+                        s.check().map(|online| {
+                            monitor
+                                .paused
+                                .store(!online, std::sync::atomic::Ordering::Release)
+                        })
+                    } else if lan.is_some_and(|ip| !ip.is_loopback() && !addresses().contains(&ip))
+                    {
                         Err("局域网地址已改变，请重新连接".into())
                     } else {
                         Ok(())
@@ -167,7 +184,13 @@ struct Manager {
 }
 
 impl Manager {
-    fn command(&mut self, op: &str, data: &Value, root: &Path, state: &Path) -> Result<Value, String> {
+    fn command(
+        &mut self,
+        op: &str,
+        data: &Value,
+        root: &Path,
+        state: &Path,
+    ) -> Result<Value, String> {
         if let Some(s) = &self.service {
             let failure = s.host.issue.lock().unwrap().take();
             if failure.is_some() || s.supervisor.as_ref().is_some_and(|t| t.is_finished()) {
@@ -179,7 +202,30 @@ impl Manager {
         match op {
             "status" => (),
             "diagnose" => {
-                self.diagnostic = Some(tailscale::diagnose().unwrap_or_else(|e| e));
+                self.diagnostic = Some(match data["mode"].as_str() {
+                    Some("lan") => {
+                        let selected = data["address"]
+                            .as_str()
+                            .and_then(|s| s.parse::<Ipv4Addr>().ok());
+                        if available.is_empty() {
+                            "未检测到私网 IPv4 地址。请先连接可信 Wi-Fi 或有线网络，再重新检测。"
+                                .into()
+                        } else if !selected.is_some_and(|ip| available.contains(&ip)) {
+                            "请选择当前网卡的私网 IPv4 地址。若刚切换网络，请停用后重新启用并扫码。"
+                                .into()
+                        } else {
+                            "所选地址在本机可用。请确认手机与电脑在同一可信局域网，路由器未隔离设备，防火墙允许 PiDeck 在专用网络接收连接。局域网授权一小时后失效。".into()
+                        }
+                    }
+                    _ if self.service.is_some() && !self.lan => {
+                        let host = &self.service.as_ref().unwrap().host;
+                        match host.online() {
+                            Err(e) => e.1,
+                            Ok(()) => "私网服务正在运行。若手机无法打开，请确认两端均已连接同一 Tailscale 网络，且访问策略允许 TCP 18443。".into(),
+                        }
+                    }
+                    _ => tailscale::diagnose().unwrap_or_else(|e| e),
+                });
             }
             "start" => {
                 if self.service.is_some() {
@@ -207,18 +253,31 @@ impl Manager {
             "stop" => {
                 self.service = None;
                 self.issue = None;
+                self.diagnostic = None;
             }
-            "refresh" | "decide" | "revoke" => {
+            "update" | "revoke" => {
+                let id = data["id"].as_str().ok_or("缺少设备标识")?;
+                let change = |auth: &mut Access| {
+                    if op == "update" {
+                        auth.update(id, data)
+                    } else {
+                        auth.revoke(id)
+                    }
+                };
+                if let Some(s) = &self.service {
+                    change(&mut *s.host.access()?)?;
+                } else {
+                    change(&mut Access::load(state.join("remote-devices.json"))?)?;
+                }
+            }
+            "refresh" | "decide" => {
                 let id = data["id"].as_str().unwrap_or_default();
                 if let Some(s) = &self.service {
                     let mut auth = s.host.access()?;
                     match op {
                         "refresh" => auth.refresh()?,
-                        "decide" => auth.decide(id, data["allow"] == true, data["readOnly"] != false)?,
-                        _ => auth.revoke(id)?,
+                        _ => auth.decide(id, data["allow"] == true, data["readOnly"] != false)?,
                     }
-                } else if op == "revoke" {
-                    Access::load(state.join("remote-devices.json"))?.revoke(id)?;
                 } else {
                     return Err("请先启动远程连接".into());
                 }

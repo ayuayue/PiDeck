@@ -6,8 +6,8 @@ import { runInNewContext } from "node:vm";
 import { chromium, expect } from "@playwright/test";
 
 const files = {
-	"/": "text/html", "/ink.css": "text/css", "/timeline.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
-	...Object.fromEntries(["app", "ui", "chat", "timeline", "images", "files"].map(key => [`/${key}.js`, "text/javascript"])),
+	"/": "text/html", "/ink.css": "text/css", "/timeline.css": "text/css", "/files.css": "text/css", "/composer.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
+	...Object.fromEntries(["app", "ui", "chat", "timeline", "images", "files", "composer"].map(key => [`/${key}.js`, "text/javascript"])),
 };
 const base = "https://workbench.invalid";
 const model = { provider: "Demo", name: "Atlas", id: "atlas", reasoning: true };

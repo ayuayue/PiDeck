@@ -1,4 +1,5 @@
 import { action, api, button, clip, close, display, el, failure, icon, input, panel, search, uid } from "./ui.js";
+import { composerTools } from "./composer.js";
 import { files } from "./files.js";
 import { prepareImages, previewImage } from "./images.js";
 import { timeline } from "./timeline.js";
@@ -51,10 +52,10 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const { draftId, backend, acpToolId } = session;
 	const title = clip(session.title || "未命名会话");
 	const subtitle = clip("");
-	const header = el("header", "bar chat-head", action("back", "返回会话", back), el("div", "grow", title, subtitle),
+	const header = el("header", "bar chat-head", action("back", "返回会话", () => { tools.reset(); back(); }), el("div", "grow", title, subtitle),
 		action("git", "Git 变更", () => files(project, "git")), action("folder", "项目文件", () => files(project)));
-	const log = timeline(readOnly ? undefined : value => {
-		if (text.disabled || composer.classList.contains("waiting")) {
+	function reuse(value) {
+		if (readOnly || text.disabled || composer.classList.contains("waiting")) {
 			warning.textContent = "当前暂时无法编辑，请稍后重试";
 			return;
 		}
@@ -62,10 +63,12 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		text.oninput();
 		text.focus();
 		text.setSelectionRange(text.value.length, text.value.length);
-	});
+	}
+	let log = timeline(readOnly ? undefined : reuse);
 	const earlier = button("更早消息", () => loadEarlier(), "wide muted");
 	earlier.hidden = true;
-	const empty = el("div", "center empty", icon("chat"), el("h2", "", readOnly ? "暂无消息" : "开始对话"), el("p", "meta", project.name));
+	const emptyTitle = el("h2", "", readOnly ? "暂无消息" : "开始对话");
+	const empty = el("div", "center empty", icon("chat"), emptyTitle, el("p", "meta", project.name));
 	empty.hidden = true;
 	const steps = el("details", "steps");
 	const thread = el("div", "scroll thread grow", el("div", "column", earlier, empty, log.feed));
@@ -102,9 +105,11 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	stop.hidden = true;
 	send.classList.add("primary");
 	stop.classList.add("primary");
-	const controls = el("div", "row tools", add, model, thinking, send, stop);
+	const tools = composerTools(text);
+	const controls = el("div", "row tools", add, tools.quick, model, thinking, tools.voice, send, stop);
 	const composer = el("div", "composer", previews, images, text, controls);
-	const dock = el("footer", "column dock", warning, steps, status, prompt, readOnly ? el("p", "meta empty", "只读 · 仅可查看历史消息") : composer);
+	const viewer = el("p", "meta empty", "只读 · 仅可查看历史消息");
+	const dock = el("footer", "column dock", warning, steps, status, prompt, readOnly ? viewer : composer);
 	stage.replaceChildren(header, thread, dock);
 
 	let preparing = false, disposed = false, background = false, savedScroll = 0;
@@ -222,8 +227,9 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		model.disabled = locked || !models.length;
 		thinking.replaceChildren(icon("think"), levels[state.thinkingLevel || chosenLevel] || "思考");
 		thinking.disabled = locked || backend === "pi" && state.model?.reasoning === false;
-		text.disabled = busy && !running;
-		add.disabled = preparing || busy || backend === "acp" || state.model?.supportsImages === false;
+		text.disabled = readOnly || busy && !running;
+		tools.disable(text.disabled || composer.classList.contains("waiting"));
+		add.disabled = readOnly || preparing || busy || backend === "acp" || state.model?.supportsImages === false;
 		for (const btn of previews.querySelectorAll("button")) btn.disabled = busy || preparing;
 		stop.hidden = !running;
 		send.hidden = running;
@@ -264,7 +270,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			if (ev.kind === "permission_request") permissions.set(ev.id, ev);
 			if (ev.kind === "permission_resolved") permissions.delete(ev.id);
 			// A lost HTTP acknowledgement can be followed by a successful user echo.
-			if (ev.kind === "user_message" && request && !busy && request.message === text.value.trim() && request.files === picked &&
+			if (ev.kind === "user_message" && request?.awaitEcho && !busy && request.message === text.value.trim() && request.files === picked &&
 				(ev.imageCount || 0) === picked.length && String(ev.text || "").replace(/(?:\s*\[图片\])+$/, "").trim() === request.message) {
 				clearDraft();
 				warning.replaceChildren();
@@ -422,6 +428,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		}
 	}
 	function clearDraft() {
+		tools.reset();
 		request = null;
 		text.value = "";
 		resize();
@@ -431,6 +438,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		if (send.disabled || send.hidden) return;
 		const message = text.value.trim();
 		if (!request || request.message !== message || request.files !== picked) request = { requestId: uid(), message, files: picked };
+		request.awaitEcho = true;
 		const { requestId } = request;
 		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => {
 			log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: picked.length, images: payload.images });
@@ -439,6 +447,26 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			clearDraft();
 			bottom();
 		});
+	}
+	// attach invalidates in-flight reads and writes. Keep local draft data and the request ID for manual retries only.
+	function setReadOnly(next) {
+		if (disposed || !!readOnly === next) return;
+		readOnly = next;
+		tools.reset();
+		if (request) request.awaitEcho = false;
+		pendingSend = false;
+		state = {};
+		answered = lastPrompt = uncertainPrompt = undefined;
+		progress([]);
+		log.reset([]);
+		const previous = log.feed;
+		log = timeline(readOnly ? undefined : reuse);
+		previous.replaceWith(log.feed);
+		earlier.hidden = true;
+		emptyTitle.textContent = readOnly ? "暂无消息" : "开始对话";
+		if (readOnly) composer.replaceWith(viewer);
+		else { viewer.replaceWith(composer); resize(); }
+		attach();
 	}
 	function active() { return !!(state.streaming || sending || permissions.size || retry || stopping || pendingSend); }
 	attach();
@@ -452,6 +480,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		get activity() { return prompt.key ? "等待确认" : active() ? "正在回复" : opening ? "正在连接" : busy ? "处理中" : ""; },
 		get offline() { return offline; },
 		hide() {
+			tools.reset();
 			savedScroll = thread.scrollTop;
 			background = true;
 			resizeObserver.disconnect();
@@ -466,7 +495,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			resume();
 		},
 		resume,
+		setReadOnly,
 		disconnect() { offline = true; update(); },
-		dispose() { disposed = true; generation++; clearTimeout(timer); resizeObserver.disconnect(); release(); },
+		dispose() { disposed = true; generation++; tools.reset(); clearTimeout(timer); resizeObserver.disconnect(); release(); },
 	};
 }

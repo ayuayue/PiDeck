@@ -2,6 +2,19 @@ import { Core } from "pideck-core";
 
 export type RemoteMode = "tailscale" | "lan";
 
+export interface RemoteDevice {
+  id: string;
+  name: string;
+  mode: RemoteMode;
+  online: boolean;
+  lastSeen: number;
+  readOnly: boolean;
+  note?: string;
+  upload?: boolean;
+  gitWrite?: boolean;
+  expiresAt?: number;
+}
+
 export interface RemoteStatus {
   running: boolean;
   mode: RemoteMode;
@@ -13,11 +26,13 @@ export interface RemoteStatus {
   expiresAt?: number;
   qr?: string;
   pending?: { id: string; name: string; number: string; expiresAt: number };
-  devices: { id: string; name: string; readOnly: boolean; online: boolean; lastSeen: number; mode: RemoteMode }[];
+  devices: RemoteDevice[];
 }
 
 export type RemoteAction =
-  | { op: "status" | "diagnose" | "stop" | "refresh" }
+  | { op: "status" | "stop" | "refresh" }
+  | { op: "diagnose"; mode: RemoteMode; address?: string }
+  | { op: "update"; id: string; note: string; readOnly: boolean; upload: boolean; gitWrite: boolean }
   | { op: "start"; mode: "tailscale" }
   | { op: "start"; mode: "lan"; address: string }
   | { op: "decide"; id: string; allow: boolean; readOnly: boolean }

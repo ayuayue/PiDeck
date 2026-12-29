@@ -1,0 +1,26 @@
+.browser :is(.tabs, .crumbs) { flex: none; }
+.browser button.grow { min-height: var(--hit); }
+.browser .file-tools { margin: 4px 8px 12px; gap: 4px; }
+.browser .file-tools button { padding-inline: 8px; min-width: var(--hit); }
+.browser .file-notice { padding: 8px; overflow-wrap: anywhere; }
+.browser .file-notice:empty { display: none; }
+.browser .file-match { display: grid; justify-content: stretch; gap: 4px; padding: 8px; text-align: left; }
+.browser .file-match code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser .file-preview { display: block; max-width: 100%; height: auto; margin: 12px auto; }
+.browser .file-review { padding: 12px 8px; overflow-wrap: anywhere; }
+.browser .file-review ul { list-style: none; margin: 0; padding: 8px 12px; background: var(--ash); border-radius: var(--r); }
+.browser .file-review li { padding-block: 4px; font: var(--control)/1.7 var(--mono); white-space: pre-wrap; }
+.browser .file-review li + li { border-top: 1px solid var(--line); }
+.browser .file-review p { white-space: pre-wrap; }
+.browser .file-review .row { justify-content: flex-end; }
+.browser .git-change { gap: 4px; }
+.browser .git-change button { padding: 0 8px; min-width: var(--hit); }
+.browser .git-change .grow { padding-left: 0; font-size: var(--body); }
+.browser .git-change code { color: var(--muted); }
+.browser .branch { min-height: var(--hit); }
+.browser .git-commit { border-top: 1px solid var(--line); padding: 12px 8px; margin-top: 8px; }
+@media (max-height: 500px) {
+	.browser .tabs { margin-block: 4px 0; }
+	.browser:has(.file-review) :is(.tabs, .crumbs) { display: none; }
+	.browser .file-review { padding-block: 4px; gap: 8px; }
+}

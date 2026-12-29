@@ -34,6 +34,7 @@ final class Workspace {
     private final ArrayList<CameraPhoto.Output> photos = new ArrayList<>();
     private CameraPhoto.Output photo;
     private int requestCode;
+    private boolean document;
     private ValueCallback<Uri[]> picker;
     private boolean closed;
 
@@ -119,9 +120,12 @@ final class Workspace {
                     return true;
                 }
                 requestCode = PICK;
+                document = params.getMode() == FileChooserParams.MODE_OPEN && Arrays.stream(params.getAcceptTypes())
+                        .allMatch(type -> type.isEmpty() || type.equals("*/*"));
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES, TYPES)
+                        .setType(document ? "*/*" : "image/*")
                         .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                if (!document) intent.putExtra(Intent.EXTRA_MIME_TYPES, TYPES);
                 try {
                     activity.startActivityForResult(intent, PICK);
                 } catch (ActivityNotFoundException | SecurityException e) {
@@ -184,28 +188,29 @@ final class Workspace {
         ClipData clip = data.getClipData();
         int count = clip == null ? 1 : clip.getItemCount();
         try {
-            if (count < 1 || count > 4) throw new IllegalArgumentException();
-            Uri[] images = new Uri[count];
+            if (count < 1 || count > (document ? 1 : 4)) throw new IllegalArgumentException();
+            Uri[] files = new Uri[count];
             for (int i = 0; i < count; ++i) {
                 Uri uri = clip == null ? data.getData() : clip.getItemAt(i).getUri();
                 if (uri == null || !"content".equals(uri.getScheme()) || (activity.getPackageName() + ".photos").equals(uri.getAuthority())
-                        || !Arrays.asList(TYPES).contains(activity.getContentResolver().getType(uri))) throw new IllegalArgumentException();
-                images[i] = uri;
+                        || (!document && !Arrays.asList(TYPES).contains(activity.getContentResolver().getType(uri)))) throw new IllegalArgumentException();
+                files[i] = uri;
             }
-            finishPick(images);
+            finishPick(files);
         } catch (SecurityException | IllegalArgumentException e) {
             finishPick(null);
             Toast.makeText(view.getContext(), R.string.choose_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void finishPick(Uri[] images) {
+    private void finishPick(Uri[] files) {
+        document = false;
         if (photo != null) photo.discard(activity);
         photo = null;
         requestCode = 0;
         ValueCallback<Uri[]> callback = picker;
         picker = null;
-        if (callback != null) callback.onReceiveValue(images);
+        if (callback != null) callback.onReceiveValue(files);
     }
 
     private void clearImages() {

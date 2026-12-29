@@ -1,0 +1,16 @@
+/* Keep the last visible line intact when the virtual keyboard shrinks the viewport. */
+.composer textarea { max-height: calc(max(1lh, round(down, var(--view) * .18 - 8px, 1lh)) + 8px); }
+.tools .compose-action { padding: 0; }
+.tools .thinking { min-width: var(--hit); }
+.compose-list { padding: 12px 8px var(--safe); }
+.compose-list h3 { padding: 0 8px 4px; font-size: var(--body); }
+.compose-list h3 + .row { gap: 4px; flex-wrap: wrap; padding: 0 8px; margin-bottom: 16px; }
+.compose-list .row button { background: var(--ash); padding-inline: 8px; }
+.compose-list > button { padding: 8px; align-items: flex-start; text-align: left; }
+.compose-list > button .meta { font-weight: 400; }
+.compose-list > p { padding: 8px; }
+@media (max-width: 359px) {
+	.tools .model { padding-inline: 4px; }
+	.tools .model svg, .tools .thinking svg { display: none; }
+	.tools .thinking { padding-inline: 4px; }
+}

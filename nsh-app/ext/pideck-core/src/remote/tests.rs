@@ -9,7 +9,8 @@ use std::{
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("pideck-remote-{}", access::secret().unwrap()));
+        let root =
+            std::env::temp_dir().join(format!("pideck-remote-{}", access::secret().unwrap()));
         let project = root.join("project");
         let history = root.join("imported-sessions/one.jsonl");
         fs::create_dir_all(&project).unwrap();
@@ -27,7 +28,8 @@ impl Fixture {
         .unwrap();
         fs::write(
             root.join("projects.json"),
-            json!({"projects":[{"id":"p","name":"Mobile lab","locator":{"localPath":project}}]}).to_string(),
+            json!({"projects":[{"id":"p","name":"Mobile lab","locator":{"localPath":project}}]})
+                .to_string(),
         )
         .unwrap();
         fs::write(root.join("session-catalog.json"),json!({"sessions":[{"id":"one","projectId":"p","title":"Sample session","backend":"pi","filePath":history}]}).to_string()).unwrap();
@@ -78,10 +80,31 @@ fn one_use_approval_and_origin_scoped_persistence() {
     auth.start("https://other.example.ts.net:18443").unwrap();
     assert!(auth.identify(&token).is_err());
     auth.start(origin).unwrap();
-    assert_eq!(auth.identify(&token).unwrap(), (id.to_owned(), false));
+    let (device, rights) = auth.identify(&token).unwrap();
+    assert_eq!(device, id);
+    assert!(!rights.read_only && !rights.upload && !rights.git_write);
+    let change = json!({"note":"手机", "readOnly":false, "upload":true, "gitWrite":true});
+    auth.update(id, &change).unwrap();
+    let mut auth = Access::load(file.clone()).unwrap();
+    auth.start(origin).unwrap();
+    let rights = auth.identify(&token).unwrap().1;
+    assert!(rights.upload && rights.git_write);
+    assert_eq!(status(&mut auth)["devices"][0]["note"], "手机");
+    let mut saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    saved[0]["lastSeen"] = json!(1);
+    fs::write(&file, saved.to_string()).unwrap();
+    auth.stop();
+    let mut auth = Access::load(file.clone()).unwrap();
+    let restored = status(&mut auth);
+    assert!(restored["devices"][0]["lastSeen"].as_u64().unwrap() > 1);
+    assert_eq!(restored["devices"][0]["online"], false);
+    auth.start(origin).unwrap();
     auth.revoke(id).unwrap();
     assert!(auth.identify(&token).is_err());
-    assert_eq!(status(&mut Access::load(file).unwrap())["devices"], json!([]));
+    assert_eq!(
+        status(&mut Access::load(file).unwrap())["devices"],
+        json!([])
+    );
 }
 
 #[test]
@@ -111,7 +134,13 @@ fn reject_rotate_and_throttle() {
     assert_eq!(auth.pair(&json!({})).unwrap_err().0, 429);
 }
 
-fn request(host: &Host, origin: &str, op: &str, body: &Value, cookie: &str) -> (u16, String, Value) {
+fn request(
+    host: &Host,
+    origin: &str,
+    op: &str,
+    body: &Value,
+    cookie: &str,
+) -> (u16, String, Value) {
     let addr = host.origin.strip_prefix("http://").unwrap();
     let mut sock = TcpStream::connect(addr).unwrap();
     sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -135,7 +164,10 @@ fn http_enforces_read_only_and_revocation() {
     let h = &service.host;
     let req = |op: &str, data: &Value, cookie: &str| request(h, &h.origin, op, data, cookie);
     let invite = status(&mut h.access().unwrap());
-    assert_eq!(request(h, "https://other.invalid", "pair", &invite, "").0, 403);
+    assert_eq!(
+        request(h, "https://other.invalid", "pair", &invite, "").0,
+        403
+    );
     assert_eq!(req("projects", &json!({}), "").0, 401);
     let pair = req("pair", &invite, "").2;
     let pending = status(&mut h.access().unwrap());
@@ -149,7 +181,10 @@ fn http_enforces_read_only_and_revocation() {
     let data = json!({"projectId":"p","sessionId":"one","path":"note.txt"});
     let projects = req("projects", &data, cookie).2;
     assert_eq!(projects["readOnly"], true);
-    assert_eq!(projects["projects"], json!([{"id":"p","name":"Mobile lab"}]));
+    assert_eq!(
+        projects["projects"],
+        json!([{"id":"p","name":"Mobile lab"}])
+    );
     assert_eq!(projects["scope"], req("ping", &data, cookie).2["scope"]);
     let page = req("sessions", &data, cookie).2;
     assert_eq!(page["sessions"][0]["id"], "one");
@@ -175,7 +210,10 @@ fn http_enforces_read_only_and_revocation() {
         req("history", &data, cookie).2["items"][0]["text"],
         "Message from the fixture"
     );
-    assert_eq!(req("read", &data, cookie).2["content"], "LAN fixture content");
+    assert_eq!(
+        req("read", &data, cookie).2["content"],
+        "LAN fixture content"
+    );
     for op in [
         "open",
         "poll",
@@ -185,15 +223,50 @@ fn http_enforces_read_only_and_revocation() {
         "permission",
         "model",
         "thinking",
+        "upload",
+        "stage",
+        "unstage",
+        "commit",
+        "remote.update",
         "remote.decide",
         "terminal.open",
     ] {
         assert_eq!(req(op, &data, cookie).0, 403, "{op}");
     }
-    for path in ["../projects.json", ".git/config", "/note.txt", "C:/note.txt"] {
+    for path in [
+        "../projects.json",
+        ".git/config",
+        "/note.txt",
+        "C:/note.txt",
+    ] {
         let bad = json!({"projectId":"p","path":path});
         assert_eq!(req("read", &bad, cookie).0, 400);
     }
+    let change = |read_only: bool, upload: bool, git_write: bool| {
+        h.access().unwrap().update(id, &json!({"note":"移动设备", "readOnly":read_only,"upload":upload,"gitWrite":git_write})).unwrap();
+        req("ping", &data, cookie).2["rights"].clone()
+    };
+    let upload = json!({"projectId":"p","path":"upload.txt","data":"SGVsbG8="});
+    assert_eq!(change(false, false, false)["readOnly"], false);
+    assert_eq!(req("upload", &upload, cookie).0, 403);
+    assert_eq!(change(false, true, false)["upload"], true);
+    for op in ["stage", "unstage", "commit"] {
+        assert_eq!(req(op, &data, cookie).0, 403);
+    }
+    assert_eq!(req("upload", &upload, cookie).0, 200);
+    assert_eq!(req("upload", &upload, cookie).0, 409);
+    assert_eq!(req("download", &upload, cookie).2["data"], upload["data"]);
+    assert_eq!(
+        req("search", &json!({"projectId":"p","query":"Hello"}), cookie).2["matches"][0]["path"],
+        "upload.txt"
+    );
+    assert_eq!(change(false, false, true)["gitWrite"], true);
+    assert_eq!(req("upload", &upload, cookie).0, 403);
+    let rights = change(true, true, true);
+    assert_eq!(rights["gitWrite"], false);
+    assert_eq!(rights["upload"], false);
+    assert_eq!(req("open", &data, cookie).0, 403);
+    assert!(!f.0.join("remote-devices.json").exists());
     fs::write(crate::workspace::state_file(&f.0), b"{").unwrap();
     assert_eq!(req("projects", &data, cookie).0, 410);
     assert_eq!(req("history", &data, cookie).0, 410);
@@ -202,6 +275,50 @@ fn http_enforces_read_only_and_revocation() {
     let addr = h.origin[7..].to_owned();
     drop(service);
     assert!(TcpListener::bind(addr).is_ok());
+}
+
+#[test]
+fn transfer_limits_and_project_boundaries() {
+    let f = Fixture::new();
+    let root = f.0.join("project");
+    let read = |path: &str| transfer::read(&root, "download", &json!({"path":path}));
+    let put = |path: &str| transfer::upload(&root, &json!({"path":path,"data":"YQ=="}), || Ok(()));
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".git/config"), "private").unwrap();
+    fs::hard_link(root.join(".git/config"), root.join("alias")).unwrap();
+    for path in [
+        "alias",
+        "../projects.json",
+        ".Git/config",
+        "git~1/config",
+        "note.txt:stream",
+        "a//b",
+        "./c",
+    ] {
+        assert!(read(path).is_err(), "{path}");
+        assert!(put(path).is_err(), "{path}");
+    }
+    let found = transfer::read(&root, "search", &json!({"query":"private"})).unwrap();
+    assert_eq!(found["matches"], json!([]));
+    let data = json!({"path":"blocked.txt","data":"YQ=="});
+    let denied = transfer::upload(&root, &data, || Err(ApiError::unauthorized()));
+    assert_eq!(denied.unwrap_err().0, 401);
+    assert!(!root.join("blocked.txt").exists());
+    assert!(transfer::upload(&root, &json!({"path":"invalid","data":"!"}), || Ok(())).is_err());
+    let big = fs::File::create_new(root.join("large.bin")).unwrap();
+    big.set_len(8 * 1024 * 1024 + 1).unwrap();
+    assert_eq!(read("large.bin").unwrap_err().0, 413);
+    fs::write(root.join("test.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    assert_eq!(read("test.png").unwrap()["mime"], "image/png");
+    assert_eq!(put("note.txt").unwrap_err().0, 409);
+    assert_eq!(
+        fs::read_to_string(root.join("note.txt")).unwrap(),
+        "LAN fixture content"
+    );
+    fs::write(root.join("lines"), "match\n".repeat(101)).unwrap();
+    let results = transfer::read(&root, "search", &json!({"query":"match"})).unwrap();
+    assert_eq!(results["matches"].as_array().unwrap().len(), 100);
+    assert_eq!(results["truncated"], true);
 }
 
 #[test]
@@ -220,7 +337,10 @@ fn subproject_git_lists_and_reads_only_local_changes() {
         gateway::dispatch(
             &service.host,
             "test",
-            true,
+            access::Rights {
+                read_only: true,
+                ..Default::default()
+            },
             op,
             &json!({"projectId":"p","path":path}),
             "",
@@ -247,7 +367,7 @@ fn lan_browser() {
     assert!(
         Command::new("git")
             .args(["init", "-q"])
-            .current_dir(project)
+            .current_dir(&project)
             .status()
             .unwrap()
             .success()
@@ -304,11 +424,19 @@ lines.on('line', raw => {
         .unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
-    writeln!(input, "{}", json!({"origin":view["url"],"code":view["code"]})).unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({"origin":view["url"],"code":view["code"]})
+    )
+    .unwrap();
     let number = output.next().unwrap().unwrap();
     let pending = call("status", json!({}))["pending"].clone();
     assert!(pending["number"] == number && number.len() == 6);
-    call("decide", json!({"id":pending["id"],"allow":true,"readOnly":true}));
+    call(
+        "decide",
+        json!({"id":pending["id"],"allow":true,"readOnly":true}),
+    );
     assert_eq!(output.next().unwrap().unwrap(), "revoke");
     call("revoke", json!({"id":pending["id"]}));
     let next = call("refresh", json!({}));
@@ -316,7 +444,29 @@ lines.on('line', raw => {
     let number = output.next().unwrap().unwrap();
     let pending = call("status", json!({}))["pending"].clone();
     assert!(pending["number"] == number && number.len() == 6);
-    call("decide", json!({"id":pending["id"],"allow":true,"readOnly":false}));
+    call(
+        "decide",
+        json!({"id":pending["id"],"allow":true,"readOnly":false}),
+    );
+    for (event, read_only) in [("downgrade", true), ("enable", false)] {
+        assert_eq!(output.next().unwrap().unwrap(), event);
+        let view = call(
+            "update",
+            json!({"id":pending["id"],"note":"Lab phone","readOnly":read_only,"upload":!read_only,"gitWrite":!read_only}),
+        );
+        assert_eq!(view["devices"][0]["readOnly"], read_only);
+        writeln!(input, "ready").unwrap();
+    }
     assert!(child.wait().unwrap().success());
+    let committed = Command::new("git")
+        .args(["ls-tree", "--name-only", "HEAD"])
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(committed.status.success());
+    assert_eq!(
+        String::from_utf8(committed.stdout).unwrap().trim(),
+        "phone.txt"
+    );
     assert_eq!(call("stop", json!({}))["running"], false);
 }

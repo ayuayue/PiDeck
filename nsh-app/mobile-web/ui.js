@@ -99,7 +99,7 @@ export async function api(op, body = {}) {
 	const session = epoch.signal;
 	const cancel = () => controller.abort();
 	session.addEventListener("abort", cancel);
-	const timer = setTimeout(cancel, op === "open" ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
+	const timer = setTimeout(cancel, ["open", "commit", "stage", "unstage"].includes(op) ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
 	try {
 		const response = await fetch(`/api/${op}`, {
 			method: "POST", mode: "same-origin", referrerPolicy: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
@@ -109,6 +109,7 @@ export async function api(op, body = {}) {
 		if (session.aborted) throw new Error("连接已关闭");
 		if (!response.ok) {
 			if (response.status === 503) throw new TypeError();
+			if (response.status === 403 && op !== "pair" && op !== "confirm" && op !== "ping") window.dispatchEvent(new Event("permissionchange"));
 			if (response.status === 401 && op !== "pair" && op !== "confirm") window.dispatchEvent(new Event("unauthorized"));
 			throw Object.assign(new Error(display(data?.error || `请求失败 (${response.status})`)), { status: response.status });
 		}
