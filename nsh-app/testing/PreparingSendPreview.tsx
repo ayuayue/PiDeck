@@ -109,6 +109,11 @@ function Preview() {
         >
           <Text style={{ fontSize: 12, color: p().ink }}>加载回复</Text>
         </View>
+        <View role="button" accessible accessibilityLabel="加载待办" onPress={() => wb.todos.set([
+          { id: "check", text: "核查上下文压缩", status: "running" },
+        ])}>
+          <Text style={{ fontSize: 12, color: p().ink }}>加载待办</Text>
+        </View>
         <View role="button" accessible accessibilityLabel="完成压缩" onPress={() => finishCompact?.(true)}>
           <Text style={{ fontSize: 12, color: p().ink }}>完成压缩</Text>
         </View>

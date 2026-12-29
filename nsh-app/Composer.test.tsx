@@ -202,13 +202,27 @@ test("输入框渲染自定义打字机平滑光标与拖影层", async () => {
   expect(app.layout("id:composer-caret-trail")).not.toBeNull();
 });
 
-test("/compact 只显示一次临时压缩状态，完成后继续排队的普通消息", async () => {
-  const app = await open("./testing/PreparingSendPreview.tsx", { width: 820, height: 520, platform: "windows" });
+test("/compact 状态位于待办上方且只显示一次，完成后继续排队的普通消息", async () => {
+  const app = await open("./testing/PreparingSendPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.press("label:加载回复");
+  await app.press("label:加载待办");
   await app.type(input, "/compact 聚焦接口");
   await app.keyboard.press("enter");
+  const starting = app.layout("text:正在启动 Agent，准备压缩上下文…")!;
+  expect(starting).not.toBeNull();
+  expect(starting.y + starting.height).toBeLessThan(app.layout("id:timeline-status-dock")!.y);
   await app.press("label:完成启动");
   await app.waitUntil(() => app.shows("正在压缩上下文…"));
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark") await app.press("label:切换暗色");
+    const status = app.layout("text:正在压缩上下文…")!;
+    const progress = app.layout("id:timeline-status-dock")!;
+    expect(status).not.toBeNull();
+    expect(progress).not.toBeNull();
+    expect(status.y + status.height).toBeLessThan(progress.y);
+    expect(status.x).toBeGreaterThanOrEqual(progress.x);
+    expect(progress.y + progress.height).toBeLessThan(app.layout("id:composer-input")!.y);
+  }
   expect(app.shows("正在思考…")).toBe(false);
   expect(app.layout("label:停止生成")).toBeNull();
   expect(app.texts().filter((text) => text === "正在压缩上下文…").length).toBe(1);

@@ -602,16 +602,6 @@ export function Composer(props: {
           )}
         </If>
 
-        <If when={wb.chat.compacting()}>
-          {() => (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-              <Spinner p={p} color={p.graphite} size={TYPE.control} pendingSend />
-              <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: p.graphite, fontFamily: FONT_SANS }}>
-                {wb.chat.stopping() ? "正在取消压缩…" : wb.chat.preparing() ? "正在启动 Agent，准备压缩上下文…" : "正在压缩上下文…"}
-              </Text>
-            </View>
-          )}
-        </If>
         <If when={wb.queued().length > 0}>
           {() => (
             <View style={{ gap: GAP.tight, paddingHorizontal: SPACE.md }}>

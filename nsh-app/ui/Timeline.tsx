@@ -3975,29 +3975,27 @@ export function Timeline(props: {
       </If>
       </View>
 
+      <If when={wb.chat.compacting()}>
+        {() => (
+          <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.sm, paddingBottom: SPACE.sm }}>
+            <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+              <Spinner p={p} color={p.graphite} size={TYPE.control} pendingSend />
+              <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: p.graphite, fontFamily: FONT_SANS }}>
+                {wb.chat.stopping() ? "正在取消压缩…" : wb.chat.preparing() ? "正在启动 Agent，准备压缩上下文…" : "正在压缩上下文…"}
+              </Text>
+            </View>
+          </View>
+        )}
+      </If>
       <If when={showStatusDock()}>
         {() => (
-          <View
-            style={{
-              flexShrink: 0,
-              paddingHorizontal: LAYOUT.gutter,
-              paddingTop: SPACE.xs,
-            }}
-          >
-            <View
-              testID="timeline-status-dock"
-              style={{
-                width: "100%",
-                maxWidth: LAYOUT.contentMax,
-                alignSelf: "center",
-                borderRadius: RADIUS.card,
-                borderCurve: "continuous",
-                borderWidth: 1,
+          <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xs }}>
+            <View testID="timeline-status-dock" style={{
+                width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center",
+                borderRadius: RADIUS.card, borderCurve: "continuous", borderWidth: 1,
                 borderColor: statusDockWarning() ? p.warningBorder : p.hairlineStrong,
-                backgroundColor: p.canvasRaised,
-                overflow: "hidden",
-              }}
-            >
+                backgroundColor: p.canvasRaised, overflow: "hidden",
+              }}>
               <If when={showLiveBar()}>
                 {() => (
                   <LiveActivityBar
