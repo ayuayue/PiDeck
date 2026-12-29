@@ -888,3 +888,36 @@ test("打开带归档快照的 ACP 会话直接恢复自身模型/思考/预设�
     wb.goHome();
   }
 });
+
+test("项目行运行状态点紧跟项目名称右侧，长名称截断时仍可见且不遮挡操作按钮", async () => {
+  const app = await open("./testing/SidebarProjectStatusPreview.tsx", {
+    width: 380,
+    height: 520,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitFor("id:project-live-dot-p-short");
+  await app.waitFor("id:project-live-dot-p-local-pinned");
+  await app.waitFor("id:project-live-dot-p-long");
+
+  const shortName = app.layout("pideck-nsh")!;
+  const shortDot = app.layout("id:project-live-dot-p-short")!;
+  const shortPlus = app.layout("label:在 pideck-nsh 新建会话")!;
+  expect(shortDot.x).toBeGreaterThanOrEqual(shortName.x + shortName.width);
+  expect(shortDot.x - (shortName.x + shortName.width)).toBeLessThanOrEqual(10);
+  expect(shortPlus.x - (shortDot.x + shortDot.width)).toBeGreaterThan(24);
+
+  const localName = app.layout("alpha-local")!;
+  const localDot = app.layout("id:project-live-dot-p-local-pinned")!;
+  const localPlus = app.layout("label:在 alpha-local 新建会话")!;
+  expect(localDot.x).toBeGreaterThanOrEqual(localName.x + localName.width);
+  expect(localDot.x - (localName.x + localName.width)).toBeLessThanOrEqual(10);
+  expect(localDot.x + localDot.width).toBeLessThan(localPlus.x);
+
+  const longName = app.layout("very-long-workspace-repository-name-overflow-check")!;
+  const longDot = app.layout("id:project-live-dot-p-long")!;
+  const longPlus = app.layout("label:在 very-long-workspace-repository-name-overflow-check 新建会话")!;
+  expect(longDot.width).toBeGreaterThanOrEqual(5);
+  expect(longDot.x).toBeGreaterThanOrEqual(longName.x + longName.width - 1);
+  expect(longDot.x + longDot.width).toBeLessThan(longPlus.x);
+});

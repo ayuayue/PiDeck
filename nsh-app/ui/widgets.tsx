@@ -229,10 +229,11 @@ export function Pill(props: {
   );
 }
 
-export function Dot(props: { color: string; size?: number; pulse?: boolean }) {
+export function Dot(props: { color: string; size?: number; pulse?: boolean; testID?: string }) {
   const s = props.size ?? 6;
   return (
     <View
+      testID={props.testID}
       class={props.pulse ? "animate-pulse" : undefined}
       style={{ width: s, height: s, borderRadius: s, backgroundColor: props.color, flexShrink: 0 }}
     />

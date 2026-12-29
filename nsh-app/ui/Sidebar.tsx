@@ -1417,23 +1417,26 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
           />
           <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-              <Text
-                style={{
-                  flex: 1,
-                  fontSize: 13,
-                  lineHeight: 18,
-                  fontWeight: activeProject() || expanded() ? 600 : 500,
-                  letterSpacing: -0.1,
-                  color: activeProject() || expanded() ? p.inkStrong : p.charcoal,
-                  fontFamily: FONT_SANS,
-                  numberOfLines: 1,
-                }}
-              >
-                {project().name}
-              </Text>
-              <If when={liveCount() > 0}>
-                <Dot color={p.statusRunning} size={6} pulse />
-              </If>
+              <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                <Text
+                  style={{
+                    flexShrink: 1,
+                    minWidth: 0,
+                    fontSize: 13,
+                    lineHeight: 18,
+                    fontWeight: activeProject() || expanded() ? 600 : 500,
+                    letterSpacing: -0.1,
+                    color: activeProject() || expanded() ? p.inkStrong : p.charcoal,
+                    fontFamily: FONT_SANS,
+                    numberOfLines: 1,
+                  }}
+                >
+                  {project().name}
+                </Text>
+                <If when={liveCount() > 0}>
+                  <Dot testID={`project-live-dot-${projectId}`} color={p.statusRunning} size={6} pulse />
+                </If>
+              </View>
               <If when={project().origin === "local"}>
                 <View
                   style={{
@@ -1441,6 +1444,7 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
                     borderRadius: 4,
                     borderCurve: "continuous",
                     backgroundColor: p.ash,
+                    flexShrink: 0,
                   }}
                 >
                   <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
@@ -1449,10 +1453,10 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
                 </View>
               </If>
               <If when={missing()}>
-                <Icon icon={CircleAlert} size={11} style={{ color: p.warning }} />
+                <Icon icon={CircleAlert} size={11} style={{ color: p.warning, flexShrink: 0 }} />
               </If>
               <If when={project().pinned}>
-                <Icon icon={Pin} size={10} style={{ color: p.warning }} />
+                <Icon icon={Pin} size={10} style={{ color: p.warning, flexShrink: 0 }} />
               </If>
             </View>
             <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, fontVariant: ["tabular-nums"], numberOfLines: 1 }}>
