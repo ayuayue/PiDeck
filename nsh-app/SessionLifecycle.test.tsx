@@ -60,7 +60,8 @@ const emptyPoll: ChatPollResponse = { events: [], cursor: 0, skipped: false, sta
 const sampleCatalog: ModelCatalogResponse = {
   models: [
     { id: "deepseek-v4", provider: "deepseek", name: "DeepSeek V4", reasoning: true, supportsImages: true },
-    { id: "gpt-5.4", provider: "openai", name: "GPT-5.4", reasoning: true, supportsImages: true },
+    { id: "gpt-5.4", provider: "openai", name: "GPT-5.4", reasoning: true, supportsImages: true,
+      thinkingLevelMap: { medium: null, xhigh: "xhigh" }, defaultThinkingLevel: "low" },
   ],
   thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
   defaultModel: { id: "deepseek-v4", provider: "deepseek", name: "DeepSeek V4", reasoning: true, supportsImages: true },
@@ -481,6 +482,9 @@ test("启动预加载模型与思考级别：未启动后端即可筛选，预�
     // 启动前在未启动的新会话里预选模型和思考级别，不触发 chatSetModel/chatSetThinking
     await wb.startNewSession();
     await wb.setModel("openai", "gpt-5.4");
+    expect(wb.chat.thinkingLevel()).toBe("low");
+    await wb.setThinking("medium");
+    expect(wb.chat.thinkingLevel()).toBe("high");
     await wb.setThinking("xhigh");
     expect(wb.chat.model()?.id).toBe("gpt-5.4");
     expect(wb.chat.thinkingLevel()).toBe("xhigh");

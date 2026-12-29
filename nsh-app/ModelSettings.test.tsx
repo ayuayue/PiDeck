@@ -1,4 +1,57 @@
 import { expect, open, test } from "nsh/test";
+import { completeModel, mergeFetchedModels, parseModelsEndpointResponse } from "./ui/modelPresets";
+import { clampLevel, editLevel, supportedLevels } from "./ui/modelThinking";
+import { serializeModel } from "./ui/ModelCapabilityEditor";
+
+const flash = { id: "deepseek-v4.1-flash-1214", type: "chat", api: "", name: "", input: [] };
+const rates = { input: 0.25, output: 1.1, cacheRead: 0.02, cacheWrite: 0 };
+
+test("按模型补全四档思考，显式映射、禁用推理与手动价格优先", () => {
+  const result = completeModel(flash, "relay", []);
+  expect(result.input).toEqual(["text", "image"]);
+  expect(result.thinkingLevelMap?.off).toBe("none");
+  expect(supportedLevels(result)).toEqual(["off", "low", "high", "max"]);
+  expect(clampLevel("medium", supportedLevels(result))).toBe("high");
+  expect(clampLevel("xhigh", supportedLevels(result))).toBe("max");
+  expect(supportedLevels({ reasoning: true })).toEqual(["off", "minimal", "low", "medium", "high"]);
+  expect(supportedLevels({ ...result, reasoning: false })).toEqual(["off"]);
+  const changed = editLevel({ ...result, defaultThinkingLevel: "max" }, "max", null);
+  expect(changed.defaultThinkingLevel).toBe(null);
+  expect(supportedLevels(changed)).toEqual(["off", "low", "high"]);
+  const [manual] = mergeFetchedModels([{ ...flash, reasoning: false, input: ["text"], cost: rates,
+    contextWindow: 32000, thinkingLevelMap: { high: "custom" } }], [result]);
+  expect(manual.reasoning).toBe(false);
+  expect(manual.input).toEqual(["text"]);
+  expect(manual.cost).toEqual(rates);
+  expect(manual.thinkingLevelMap).toEqual({ high: "custom" });
+  expect(manual.contextWindow).toBe(32000);
+});
+
+test("自动补全不跨供应商套价、不混用日期版容量；同 ID 可用确定值，远端显式值优先", () => {
+  const reference = { ...flash, provider: "source", reasoning: true, cost: rates, contextWindow: 1000000, maxTokens: 384000 };
+  const series = completeModel(flash, "relay", [{ ...reference, id: "deepseek-v4.1-flash-1017" }]);
+  expect(series.contextWindow).toBe(null);
+  expect(series.maxTokens).toBe(null);
+  expect(series.cost).toBe(null);
+  const exact = completeModel(flash, "relay", [reference]);
+  expect(exact.contextWindow).toBe(1000000);
+  expect(exact.maxTokens).toBe(384000);
+  expect(exact.cost).toBe(null);
+  expect(completeModel(flash, "source", [reference]).cost).toEqual(rates);
+  expect(completeModel(flash, "relay", [reference, { ...reference, provider: "other", maxTokens: 32768 }]).maxTokens).toBe(null);
+  const cost = { ...rates, tiers: [{ ...rates, inputTokensAbove: 200000, input: 0.5 }] };
+  const [remote] = parseModelsEndpointResponse({ data: [{ id: flash.id, context_length: 512000, max_output_tokens: 50000,
+    input: ["text"], thinking_level_map: { medium: null, max: "deep" }, cost }] }, "openai-completions", "source", [reference]);
+  expect(remote.contextWindow).toBe(512000);
+  expect(remote.maxTokens).toBe(50000);
+  expect(remote.input).toEqual(["text"]);
+  expect(remote.thinkingLevelMap).toEqual({ medium: null, max: "deep" });
+  expect(remote.cost).toEqual(cost);
+  const saved = serializeModel({ ...remote, optionText: { inputLimits: '{"maxRequestBytes":8000}', compat: "" } });
+  expect(saved.inputLimits).toEqual({ maxRequestBytes: 8000 });
+  expect(saved.compat).toBe(null);
+  expect(saved.cost).toEqual(cost);
+});
 
 test("模型设置：默认偏好切换、预设添加供应商、模型能力编辑与连通性测试", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
@@ -39,8 +92,20 @@ test("模型设置：默认偏好切换、预设添加供应商、模型能力�
   await app.waitUntil(() => app.texts().includes("保存"));
   await app.press("label:编辑模型 deepseek-v4");
   await app.waitUntil(() => app.shows("label:模型显示名称"));
+  await app.press("label:思考档位 max");
+  await app.press("label:模型默认 max");
+  await app.press("label:添加阶梯");
+  await app.waitUntil(() => app.shows("label:阶梯 1 阈值"));
+  await app.type("label:阶梯 1 阈值", "200000");
+  await app.press("label:高级参数 · JSON");
+  await app.type("label:缓存有效期", '{"short":300}');
   await app.press("label:保存供应商配置");
   await app.waitUntil(() => app.texts().includes("已保存"), { timeout: 4000 });
+
+  expect(app.shows("label:模型默认 max")).toBe(true);
+  expect(app.shows("label:阶梯 1 阈值")).toBe(true);
+  await app.press("label:编辑模型 deepseek-v4");
+  await app.waitUntil(() => !app.shows("label:模型显示名称"));
 
   // 手动添加模型并设为默认
   await app.press("label:手动添加模型");
@@ -69,6 +134,27 @@ test("模型设置：默认偏好切换、预设添加供应商、模型能力�
   await app.waitUntil(() => app.texts().includes("确认删除"));
   await app.press("确认删除");
   await app.waitUntil(() => !app.shows("label:供应商 Ollama"), { timeout: 4000 });
+});
+
+test("新增日期版只补全能力，选择同系列容量不覆盖手填的输出上限", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 900, platform: "windows" });
+  await app.waitUntil(() => app.shows("label:新建会话"));
+  await app.keyboard.press("mod+,");
+  await app.waitUntil(() => app.shows("label:关闭设置"));
+  await app.press("设置分类 模型与供应商");
+  await app.waitUntil(() => app.shows("label:手动添加模型"));
+  await app.press("label:手动添加模型");
+  await app.type("label:新模型 ID", flash.id);
+  await app.press("添加");
+  await app.waitUntil(() => app.shows("label:编辑模型 " + flash.id));
+  await app.press("label:编辑模型 " + flash.id);
+  await app.waitUntil(() => app.shows("label:模型默认 max"));
+  expect(app.shows("label:模型默认 medium")).toBe(false);
+  await app.type("label:最大输出", "64000");
+  await app.press("label:参考同系列容量");
+  await app.press("label:参考同系列容量 radius/deepseek-v4.1-flash");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("1M 上下文 · 64K 输出")));
+  expect(app.shows("label:参考同系列容量")).toBe(false);
 });
 
 test("命令面板可直接跳转到模型与供应商设置", async () => {

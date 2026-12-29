@@ -27,6 +27,7 @@ import cursorLogo from "../assets/brands/cursor.svg";
 import piLogo from "../assets/brands/pi.svg";
 import qwenLogo from "../assets/brands/qwen.svg";
 import type { ModelInfo } from "./api";
+import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
 import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
@@ -139,9 +140,15 @@ export function providerMark(provider: string, modelId = "", name = ""): Provide
   };
 }
 
+export function thinkingOptions(wb: Workbench) {
+  const all = wb.thinkingLevels();
+  const levels = supportedLevels(wb.usesAcp() ? null : wb.chat.model(), all.length ? all : undefined);
+  return THINKING_LEVELS.filter((item) => levels.includes(item.level));
+}
+
 export function thinkingSliderIndex(level: string, levels: { level: string }[]): number {
-  const index = levels.findIndex((item) => item.level === level);
-  return index >= 0 ? index : Math.min(3, Math.max(0, levels.length - 1));
+  const active = clampLevel(PI_LEVELS.includes(level) ? level : "medium", levels.map((item) => item.level));
+  return Math.max(0, levels.findIndex((item) => item.level === active));
 }
 
 interface ModelSection {
@@ -758,14 +765,7 @@ export function ThinkingPanel(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
   const current = wb.chat.thinkingLevel;
-  const items = () => {
-    const activeLevels = wb.thinkingLevels();
-    const visible =
-      activeLevels.length > 0
-        ? THINKING_LEVELS.filter((item) => activeLevels.includes(item.level))
-        : THINKING_LEVELS;
-    return visible.length > 0 ? visible : THINKING_LEVELS;
-  };
+  const items = computed(() => thinkingOptions(wb));
   const index = () => thinkingSliderIndex(current() || "high", items());
   const active = () => items()[index()] ?? items()[0];
   const progress = () => index() / Math.max(1, items().length - 1);
@@ -791,7 +791,7 @@ export function ThinkingPanel(props: { wb: Workbench; p: Palette }) {
         <Slider
           accessibilityLabel="思考强度"
           min={0}
-          max={Math.max(0, items().length - 1)}
+          max={Math.max(1, items().length - 1)}
           step={1}
           value={index()}
           disabled={items().length < 2}
@@ -854,14 +854,7 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
   const open = signal(false);
   const current = wb.chat.thinkingLevel;
 
-  const levels = computed(() => {
-    const activeLevels = wb.thinkingLevels();
-    const visible =
-      activeLevels.length > 0
-        ? THINKING_LEVELS.filter((item) => activeLevels.includes(item.level))
-        : THINKING_LEVELS;
-    return visible.length > 0 ? visible : THINKING_LEVELS;
-  });
+  const levels = computed(() => thinkingOptions(wb));
 
   return (
     <Popover

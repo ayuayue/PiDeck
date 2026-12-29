@@ -26,7 +26,6 @@ import type {
   ModelConfigItem,
   ModelConfigProvider,
   ModelConfigResponse,
-  ModelCostConfig,
   ModelInfo,
   SaveProviderInput,
   TestModelResponse,
@@ -40,13 +39,15 @@ import {
   fetchProviderRemoteModels,
   findProviderPreset,
   formatTokensCompact,
-  inferModelCapabilities,
+  completeModel,
   mergeFetchedModels,
   providerDisplayName,
   suggestedSpecToModel,
   type ProviderCategory,
   type ProviderPreset,
 } from "./modelPresets";
+import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
+import { clampLevel, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
 import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
@@ -70,7 +71,7 @@ interface ProviderDraft {
   authType: string;
   authHeader: boolean | null;
   headers: HeaderDraftRow[];
-  models: ModelConfigItem[];
+  models: ModelDraft[];
   discoveredModels: ModelInfo[];
   localPlaceholderKey: string;
 }
@@ -295,13 +296,6 @@ function parseOptionalInt(text: string): number | null {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 }
 
-function parseOptionalFloat(text: string): number | null {
-  const clean = text.trim();
-  if (!clean) return null;
-  const n = Number(clean);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
-
 export function ModelSettingsSection(props: {
   wb: Workbench;
   p: Palette;
@@ -351,6 +345,18 @@ export function ModelSettingsSection(props: {
   let newModelInputRef: InputRef | null = null;
 
   const providers = computed(() => config()?.providers ?? []);
+  const references = computed(() => {
+    const known = [...(config()?.capabilityReferences ?? [])];
+    for (const prov of providers()) {
+      for (const item of prov.models) {
+        if (item.type !== "chat") continue;
+        known.push({ provider: prov.id, id: item.id, name: item.name, reasoning: item.reasoning ?? undefined,
+          supportsImages: item.input.length ? item.input.includes("image") : null,
+          thinkingLevelMap: item.thinkingLevelMap, contextWindow: item.contextWindow, maxTokens: item.maxTokens });
+      }
+    }
+    return known;
+  });
   const isDirty = computed(() => {
     const cur = draft();
     if (!cur) return false;
@@ -400,27 +406,27 @@ export function ModelSettingsSection(props: {
   });
 
   const allSelectableDefaultModels = computed(() => {
-    const out: Array<{ provider: string; id: string; name: string; reasoning: boolean }> = [];
+    const out: ModelInfo[] = [];
     const seen = new Set<string>();
     for (const prov of providers()) {
       for (const m of prov.models ?? []) {
         const key = `${prov.id}/${m.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: Boolean(m.reasoning) });
+        out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: Boolean(m.reasoning), thinkingLevelMap: m.thinkingLevelMap });
       }
       for (const m of prov.discoveredModels ?? []) {
         const key = `${prov.id}/${m.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ provider: prov.id, id: m.id, name: m.name || m.id, reasoning: Boolean(m.reasoning) });
+        out.push(m);
       }
     }
     for (const m of wb.chat.models()) {
       const key = `${m.provider}/${m.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ provider: m.provider, id: m.id, name: m.name || m.id, reasoning: Boolean(m.reasoning) });
+      out.push(m);
     }
     return out;
   });
@@ -475,6 +481,7 @@ export function ModelSettingsSection(props: {
       return;
     }
     const next = presetToNewDraft(preset, existingProviderIds());
+    next.models = next.models.map((m) => completeModel(m, next.id, references()));
     selectedId.set("");
     addingMode.set(false);
     draft.set(next);
@@ -540,7 +547,7 @@ export function ModelSettingsSection(props: {
       syncAuthOnly: Boolean(preset?.builtinVendor && !cur.baseUrl.trim() && cur.models.length === 0 && cur.apiKeyMode !== "env"),
       authHeader: cur.authHeader,
       headers,
-      models: cur.models,
+      models: cur.models.map(serializeModel),
     };
   }
 
@@ -649,18 +656,10 @@ export function ModelSettingsSection(props: {
       props.onNotice(`模型「${id}」已在列表中`, "info");
       return;
     }
-    const inferred = inferModelCapabilities(id);
-    const nextModel: ModelConfigItem = {
-      id,
-      name: newModelName().trim(),
-      type: "chat",
-      api: "",
-      reasoning: inferred.reasoning,
-      input: inferred.vision ? ["text", "image"] : ["text"],
-      contextWindow: null,
-      maxTokens: null,
-      cost: null,
-    };
+    const nextModel = completeModel({
+      id, name: newModelName().trim(), type: "chat", api: "", input: [],
+    }, cur.id, references());
+    editingModelId.set(null);
     updateDraft((prev) => ({ ...prev, models: [...prev.models, nextModel] }));
     newModelId.set("");
     newModelName.set("");
@@ -670,12 +669,12 @@ export function ModelSettingsSection(props: {
   function addSuggestedModels() {
     const missing = missingPresetModels();
     if (missing.length === 0) return;
-    const toAdd = missing.map(suggestedSpecToModel);
+    const toAdd = missing.map((spec) => completeModel(suggestedSpecToModel(spec), draft()?.id ?? "", references()));
     updateDraft((prev) => ({ ...prev, models: mergeFetchedModels(prev.models, toAdd) }));
     props.onNotice(`已添加 ${toAdd.length} 个推荐模型（记得保存）`, "info");
   }
 
-  function updateModel(modelId: string, updater: (item: ModelConfigItem) => ModelConfigItem) {
+  function updateModel(modelId: string, updater: (item: ModelDraft) => ModelDraft) {
     updateDraft((prev) => ({
       ...prev,
       models: prev.models.map((item) => (item.id === modelId ? updater(item) : item)),
@@ -697,18 +696,13 @@ export function ModelSettingsSection(props: {
       editingModelId.set(model.id);
       return;
     }
-    const inferred = inferModelCapabilities(model.id);
-    const item: ModelConfigItem = {
-      id: model.id,
-      name: model.name && model.name !== model.id ? model.name : "",
-      type: "chat",
-      api: "",
-      reasoning: model.reasoning ?? inferred.reasoning,
-      input: inferred.vision ? ["text", "image"] : ["text"],
-      contextWindow: null,
-      maxTokens: null,
-      cost: null,
-    };
+    const item = completeModel({
+      id: model.id, name: model.name !== model.id ? model.name : "", type: "chat", api: "",
+      reasoning: model.reasoning, thinkingLevelMap: model.thinkingLevelMap,
+      input: model.supportsImages == null ? [] : model.supportsImages ? ["text", "image"] : ["text"],
+      contextWindow: model.contextWindow, maxTokens: model.maxTokens, cost: model.cost,
+      defaultThinkingLevel: model.defaultThinkingLevel,
+    }, cur.id, references());
     updateDraft((prev) => ({ ...prev, models: [...prev.models, item] }));
     editingModelId.set(model.id);
   }
@@ -732,6 +726,8 @@ export function ModelSettingsSection(props: {
     fetchSuggestedBaseUrl.set(undefined);
     try {
       const result = await fetchProviderRemoteModels({
+        provider: cur.id,
+        references: references(),
         baseUrl: effectiveBaseUrl,
         api: effectiveApi,
         apiKey: cur.apiKey,
@@ -794,7 +790,7 @@ export function ModelSettingsSection(props: {
         apiKeyMode: cur.apiKeyMode,
         localPlaceholderKey: cur.localPlaceholderKey || preset?.localPlaceholderKey || "",
         headers: headersToRecord(cur.headers),
-        ...(modelItem ? { model: modelItem } : {}),
+        ...(modelItem ? { model: serializeModel(modelItem) } : {}),
       });
       if (res.success) {
         testStates.set({
@@ -815,31 +811,13 @@ export function ModelSettingsSection(props: {
     }
   }
 
-  function updateModelCost(modelId: string, field: keyof ModelCostConfig, text: string) {
-    updateModel(modelId, (m) => {
-      const val = parseOptionalFloat(text);
-      const next: ModelCostConfig = {
-        input: m.cost?.input ?? 0,
-        output: m.cost?.output ?? 0,
-        cacheRead: m.cost?.cacheRead ?? 0,
-        cacheWrite: m.cost?.cacheWrite ?? 0,
-        ...(m.cost?.imageOutput !== undefined ? { imageOutput: m.cost.imageOutput } : {}),
-      };
-      if (val === null) {
-        next[field] = 0;
-      } else {
-        next[field] = val;
-      }
-      const allZero = next.input === 0 && next.output === 0 && next.cacheRead === 0 && next.cacheWrite === 0 && !next.imageOutput;
-      return { ...m, cost: allZero ? null : next };
-    });
-  }
-
   void loadConfig();
 
   const defaultProviderId = () => config()?.defaultProvider || "";
   const defaultModelId = () => config()?.defaultModel || "";
-  const defaultThinking = () => config()?.defaultThinkingLevel || "high";
+  const defaultLevels = computed(() => supportedLevels(allSelectableDefaultModels().find((item) =>
+    item.provider === defaultProviderId() && item.id === defaultModelId())));
+  const defaultThinking = () => clampLevel(config()?.defaultThinkingLevel || "high", defaultLevels());
   const defaultThinkingLabel = () => THINKING_LEVELS.find((t) => t.level === defaultThinking())?.label ?? defaultThinking();
 
   const filteredFetchedModels = computed(() => {
@@ -1099,7 +1077,7 @@ export function ModelSettingsSection(props: {
           <If when={defaultThinkingPopoverOpen()}>
             {() => (
               <View style={{ padding: SPACE.xs }}>
-                {THINKING_LEVELS.map((lvl) => {
+                {THINKING_LEVELS.filter((lvl) => defaultLevels().includes(lvl.level)).map((lvl) => {
                   const active = () => defaultThinking() === lvl.level;
                   return (
                     <View
@@ -2658,7 +2636,8 @@ export function ModelSettingsSection(props: {
                                             accessibilityLabel={`切换推理能力 ${m().id}`}
                                             tooltip={tip(p, m().reasoning ? "支持思考推理（点击关闭）" : "不支持推理（点击开启）")}
                                             onPress={() =>
-                                              updateModel(m().id, (prev) => ({ ...prev, reasoning: !prev.reasoning }))
+                                              updateModel(m().id, (prev) => ({ ...prev, reasoning: !prev.reasoning,
+                                                defaultThinkingLevel: prev.reasoning && prev.defaultThinkingLevel ? null : prev.defaultThinkingLevel }))
                                             }
                                             style={{
                                               height: 22,
@@ -2877,36 +2856,11 @@ export function ModelSettingsSection(props: {
                                             </View>
                                           </View>
 
-                                          <View style={{ gap: GAP.tight }}>
-                                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
-                                              单价参考（$/1M tokens，可选）
-                                            </Text>
-                                            <View style={{ flexDirection: "row", gap: GAP.tight }}>
-                                              {(
-                                                [
-                                                  { field: "input" as const, label: "输入" },
-                                                  { field: "output" as const, label: "输出" },
-                                                  { field: "cacheRead" as const, label: "缓存读" },
-                                                  { field: "cacheWrite" as const, label: "缓存写" },
-                                                ] as const
-                                              ).map((costCol) => (
-                                                <View style={{ flex: 1, gap: GAP.tight }}>
-                                                  <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist }}>{costCol.label}</Text>
-                                                  <Input
-                                                    accessibilityLabel={`费率 ${costCol.label}`}
-                                                    value={
-                                                      m().cost && m().cost![costCol.field]
-                                                        ? String(m().cost![costCol.field])
-                                                        : ""
-                                                    }
-                                                    placeholder="0"
-                                                    onChange={({ value }) => updateModelCost(m().id, costCol.field, value)}
-                                                    style={inputStyle(p, true, 26)}
-                                                  />
-                                                </View>
-                                              ))}
-                                            </View>
-                                          </View>
+                                          <ModelCapabilityEditor
+                                            p={p} model={m} provider={() => cur().id}
+                                            references={references}
+                                            update={(change) => updateModel(m().id, change)}
+                                          />
 
                                           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>

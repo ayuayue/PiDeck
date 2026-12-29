@@ -446,8 +446,12 @@ export interface ModelInfo {
   provider: string;
   id: string;
   name: string;
-  reasoning: boolean;
+  reasoning?: boolean;
   contextWindow?: number | null;
+  maxTokens?: number | null;
+  thinkingLevelMap?: ThinkingLevelMap | null;
+  defaultThinkingLevel?: string | null;
+  cost?: ModelCostConfig | null;
 }
 
 export interface ChatRetryState {
@@ -602,11 +606,17 @@ export interface ModelCatalogResponse {
   source?: string;
 }
 
-export interface ModelCostConfig {
+export type ThinkingLevelMap = Record<string, string | null>;
+
+export interface ModelRates {
   input: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
+}
+
+export interface ModelCostConfig extends ModelRates {
+  tiers?: (ModelRates & { inputTokensAbove: number })[];
   imageOutput?: number;
 }
 
@@ -615,7 +625,14 @@ export interface ModelConfigItem {
   name: string;
   type: "chat" | "image" | "classifier" | string;
   api: string;
-  reasoning: boolean;
+  reasoning?: boolean | null;
+  thinkingLevelMap?: ThinkingLevelMap | null;
+  defaultThinkingLevel?: string | null;
+  promptCache?: Record<string, unknown> | null;
+  inputLimits?: Record<string, unknown> | null;
+  samplingParams?: Record<string, unknown> | null;
+  samplingParamsByThinkingLevel?: Record<string, unknown> | null;
+  compat?: Record<string, unknown> | null;
   input: Array<"text" | "image">;
   contextWindow?: number | null;
   maxTokens?: number | null;
@@ -647,6 +664,7 @@ export interface ModelConfigResponse {
   defaultProvider: string;
   defaultModel: string;
   defaultThinkingLevel: string;
+  capabilityReferences?: ModelInfo[];
   providers: ModelConfigProvider[];
   diagnostics: ModelConfigDiagnostic[];
 }

@@ -3548,6 +3548,8 @@ fn normalize_model(value: Option<&Value>) -> Option<Value> {
         "id": id,
         "name": model.get("name").and_then(Value::as_str).unwrap_or(id),
         "reasoning": model.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
+        "thinkingLevelMap": model.get("thinkingLevelMap").filter(|v| v.is_object()),
+        "maxTokens": model.get("maxTokens").and_then(Value::as_u64),
         "supportsImages": model.get("input").and_then(Value::as_array).map(|inputs| inputs.iter().any(|v| v == "image")),
         "contextWindow": model.get("contextWindow").or_else(|| model.get("context_window")).and_then(Value::as_u64).filter(|&n| n > 0),
     }))
@@ -3955,6 +3957,13 @@ pub fn compact(body: &Value) -> Result<Value, String> {
     Ok(json!({ "ok": true, "compaction": data, "state": engine.state_json() }))
 }
 
+// set_model 只返回模型，set_thinking_level 不返回最终档位。以 Pi 调整后的状态为准。
+fn read_thinking_level(engine: &Engine) -> Result<String, String> {
+    let state = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
+    state.get("thinkingLevel").and_then(Value::as_str).map(str::to_owned)
+        .ok_or_else(|| "Pi 未返回实际思考强度".to_owned())
+}
+
 pub fn set_model(body: &Value) -> Result<Value, String> {
     let provider = body.get("provider").and_then(Value::as_str).unwrap_or_default().to_owned();
     let model_id = body.get("modelId").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -3966,8 +3975,10 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
     };
     let data = engine.request(json!({ "type": "set_model", "provider": provider, "modelId": model_id }), Duration::from_secs(15))?;
     let model = normalize_model(Some(&data)).or_else(|| Some(json!({ "provider": provider, "id": model_id, "name": model_id, "reasoning": false })));
+    let level = read_thinking_level(&engine)?;
     {
         let mut shared = engine.shared.lock().unwrap();
+        shared.thinking_level = Some(level);
         shared.model = model.clone();
         shared.stats.set_context_window_from_model(model.as_ref());
         shared.updated_at = now_ms();
@@ -3984,6 +3995,7 @@ pub fn set_thinking(body: &Value) -> Result<Value, String> {
         return Err("还没有打开会话".to_owned());
     };
     engine.request(json!({ "type": "set_thinking_level", "level": level }), Duration::from_secs(10))?;
+    let level = read_thinking_level(&engine)?;
     {
         let mut shared = engine.shared.lock().unwrap();
         shared.thinking_level = Some(level);

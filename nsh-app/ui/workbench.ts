@@ -9,6 +9,7 @@ import {
   type NativeUpdaterDriver,
 } from "./nativeUpdater";
 import { DEFAULT_THEME, normalizeThemeId, type ThemeId } from "./theme";
+import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import {
   buildSessionTabEntries,
   draftTabId,
@@ -726,7 +727,7 @@ const CHAT_SESSION_INITIAL_LIMIT = 15;
 const ARCHIVED_SESSION_INITIAL_LIMIT = 15;
 const SESSION_LOAD_MORE_STEP = 20;
 const MAX_SESSION_LIMIT = 2000;
-const DEFAULT_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
 const CATALOG_SYNC_INTERVAL_MS = 10 * 60_000;
 
 /** 按主会话数量统计（忽略已有父会话在列表内的子代理），与后端 sessions.list 分页口径保持一致。 */
@@ -846,7 +847,7 @@ export function createWorkbench(
   const newSessionCompleted = signal(false);
   const catalogModels = signal<ModelInfo[]>([]);
   const favoriteModels = signal<string[]>([]);
-  const thinkingLevels = signal<string[]>(DEFAULT_THINKING_LEVELS);
+  const thinkingLevels = signal<string[]>(PI_LEVELS);
   const catalogDefaultModel = signal<ModelInfo | null>(null);
   const catalogDefaultThinking = signal<string>("high");
   const catalogSyncing = signal(false);
@@ -2327,10 +2328,14 @@ export function createWorkbench(
     }
     if (res.defaultThinkingLevel) {
       catalogDefaultThinking.set(res.defaultThinkingLevel);
-      if (force && chat.engineId() === null) {
-        chat.thinkingLevel.set(res.defaultThinkingLevel);
-      } else if (!pendingThinkingSelection && chat.engineId() === null) {
-        chat.thinkingLevel.set(res.defaultThinkingLevel);
+      if (chat.engineId() === null && !usesAcp()) {
+        const choice = modelChoice;
+        const selected = choice && res.models.find((m) => sameModel(m, choice));
+        if (selected) {
+          modelChoice = selected;
+          chat.model.set(selected);
+        }
+        previewThinking(chat.model());
       }
     }
     if (typeof res.syncedAt === "number" && res.syncedAt > 0) {
@@ -3808,7 +3813,7 @@ export function createWorkbench(
     chat.sessionId.set(null);
     chat.model.set(catalogDefaultModel());
     chat.models.set(catalogModels());
-    chat.thinkingLevel.set(catalogDefaultThinking() || "high");
+    previewThinking(chat.model());
     chat.commands.set([]);
     chat.permission.set(null);
     chat.permissionSending.set(false);
@@ -3903,7 +3908,7 @@ export function createWorkbench(
         if (!useAcp && pendingThinkingSelection) {
           const desired = pendingThinkingSelection;
           pendingThinkingSelection = null;
-          if (res.state.thinkingLevel !== desired) {
+          if (changing || res.state.thinkingLevel !== desired) {
             try {
               const updated = await api.chatSetThinking(desired);
               if (seq === openSeq) applyChatState(updated.state);
@@ -6214,7 +6219,10 @@ export function createWorkbench(
             throw new Error(res.state.error || "运行时未切换到所选模型");
           }
           runtimeModel = res.state.model ?? desired;
-          if (modelChoice === desired) chat.model.set(runtimeModel);
+          if (modelChoice === desired) {
+            chat.model.set(runtimeModel);
+            if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
+          }
         } catch (e) {
           if (seq !== openSeq) return false;
           if (modelChoice !== desired) continue;
@@ -6228,14 +6236,22 @@ export function createWorkbench(
     }
   }
 
+  function previewThinking(model: ModelInfo | null) {
+    const preferred = pendingThinkingSelection ?? model?.defaultThinkingLevel ?? catalogDefaultThinking();
+    const level = clampLevel(preferred, supportedLevels(model, thinkingLevels()));
+    if (pendingThinkingSelection) pendingThinkingSelection = level;
+    chat.thinkingLevel.set(level);
+  }
+
   async function setModel(provider: string, modelId: string): Promise<void> {
     const matched =
       chat.models().find((m) => m.provider === provider && m.id === modelId) ??
       catalogModels().find((m) => m.provider === provider && m.id === modelId);
-    const choice = matched ?? { provider, id: modelId, name: modelId, reasoning: false };
+    const choice = matched ?? { provider, id: modelId, name: modelId };
     modelChoice = choice;
     chat.model.set(choice);
     if (chat.engineId() === null) {
+      if (!usesAcp()) previewThinking(choice);
       showToast("已选择模型", "success");
       return;
     }
@@ -6244,6 +6260,8 @@ export function createWorkbench(
   }
 
   async function setThinking(level: string): Promise<void> {
+    if (!usesAcp()) level = clampLevel(level, supportedLevels(chat.model(), thinkingLevels()));
+    const previous = chat.thinkingLevel();
     chat.thinkingLevel.set(level);
     pendingThinkingSelection = level;
     if (chat.engineId() === null || chat.preparing()) return;
@@ -6254,7 +6272,11 @@ export function createWorkbench(
       pendingThinkingSelection = null;
       if (res.state.thinkingLevel) chat.thinkingLevel.set(res.state.thinkingLevel);
     } catch (e) {
-      if (seq === openSeq) showToast(errorMessage(e), "danger");
+      if (seq === openSeq && pendingThinkingSelection === level) {
+        pendingThinkingSelection = null;
+        chat.thinkingLevel.set(previous);
+        showToast(errorMessage(e), "danger");
+      }
     }
   }
 
