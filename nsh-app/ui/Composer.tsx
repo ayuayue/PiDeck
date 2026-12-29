@@ -3,7 +3,7 @@ import { Input, Popover } from "nsh/base";
 import type { InputRef } from "nsh";
 import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fileReferences";
 import { ChatImages } from "./ImageStrip";
-import { addImages, IMAGE_LIMIT, pickImages, type ImageSource } from "./chatImages";
+import { addImages, IMAGE_LIMIT, imageReadMessage, pickImages, type ImageSource } from "./chatImages";
 import { Icon } from "./icon";
 import { FileIcon } from "./FileIcon";
 import {
@@ -674,19 +674,17 @@ export function Composer(props: {
       const next = await addImages(request.current, files);
       if (activeRead() && !props.disabled) request.apply(next);
     } catch (e) {
-      if (activeRead()) {
-        const message = e instanceof Error && /^(单张图片|每条消息|图片格式)/.test(e.message) ? e.message : "图片读取失败，请点击添加图片重新选择";
-        wb.showToast(message, "danger");
-      }
+      if (activeRead()) wb.showToast(imageReadMessage(e, sources), "danger");
     } finally {
       if (activeRead()) reading.set(null);
     }
   }
 
-  function insertLocalFiles(uris: string[]) {
+  function insertLocalFiles(uris: string[], pasted: File[] = []) {
     if (props.disabled) return;
     const pictures = uris.filter((uri) => /^file:\/\/\/.*\.(png|jpe?g|webp)$/i.test(uri));
-    if (pictures.length) void attach(pictures);
+    // 截图工具的临时路径可能已失效。数量一致时用随事件交付的图片，避免重复添加或遗漏多选文件。
+    if (pictures.length) void attach(pasted.length === pictures.length ? pasted : pictures);
     uris = uris.filter((uri) => !pictures.includes(uri));
     const root = project()?.path ?? "";
     const paths = uris.map((uri) => projectFilePath(root, uri)).filter((path): path is string => !!path);
@@ -1063,7 +1061,7 @@ export function Composer(props: {
               pasteMaxSize={IMAGE_LIMIT}
               onPaste={({ text, uris, files, tooLarge }) => {
                 if (props.disabled) return;
-                if (uris.length) return insertLocalFiles(uris);
+                if (uris.length) return insertLocalFiles(uris, tooLarge.length ? [] : files);
                 if (text) void pasteText(text);
                 if (tooLarge.length) wb.showToast("单张图片不能超过 4 MiB，本次图片未添加");
                 else if (files.length) void attach(files);

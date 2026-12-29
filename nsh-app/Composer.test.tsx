@@ -37,6 +37,41 @@ test("拖入图片可直接排队，不插入本地路径", async () => {
   expect(app.shows("1 张图片")).toBe(true);
 });
 
+test("截图同时带有失效的临时路径时只添加一次图片，保留同批项目文件引用", async () => {
+  const app = await preview();
+  await app.paste(field, {
+    files: [png],
+    text: "C:\\work\\alpha\\expired-screenshot.png",
+    uris: ["file:///C:/work/alpha/expired-screenshot.png", "file:///C:/work/alpha/src/a.ts"],
+  });
+  await app.waitUntil(() => app.shows("label:查看图片 1") || !!app.texts("id:notice").join(""));
+  expect(app.texts("id:notice").join("")).toBe("");
+  expect(app.shows("label:查看图片 1")).toBe(true);
+  expect(app.shows("label:查看图片 2")).toBe(false);
+  expect(app.value(field)).toBe("@src/a.ts ");
+});
+
+test("拖入失效图片路径时提示文件不可读，保留原草稿和附件", async () => {
+  const app = await preview();
+  await app.type(input, "原文");
+  await app.paste(field, { files: [png] });
+  await app.waitFor("label:查看图片 1");
+  await app.dropFiles(field, ["file:///C:/work/alpha/expired-screenshot.png"]);
+  await app.waitUntil(() => !!app.texts("id:notice").join(""));
+  expect(app.texts("id:notice").join("")).toContain("无法读取图片文件");
+  expect(app.shows("label:查看图片 1")).toBe(true);
+  expect(app.value(field)).toBe("原文");
+});
+
+test("粘贴单张预览和多张图片路径时保留多选，超过张数显示原校验提示", async () => {
+  const app = await preview();
+  await app.paste(field, { files: [png], uris: [png, png] });
+  await app.waitFor("label:查看图片 2");
+  await app.paste(field, { files: [png, png, png] });
+  await app.waitFor("每条消息最多添加 4 张图片");
+  expect(app.shows("label:查看图片 3")).toBe(false);
+});
+
 test("粘贴截图可查看、移除，保留文字草稿", async () => {
   const app = await preview();
   await app.type(input, "原文");
