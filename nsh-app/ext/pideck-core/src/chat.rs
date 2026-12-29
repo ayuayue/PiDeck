@@ -9,6 +9,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+mod content;
+use content::content_text;
 pub(crate) mod remote;
 
 const MAX_EVENT_BUFFER: usize = 4000;
@@ -1821,22 +1823,6 @@ pub fn pi_detect_for(settings: &crate::settings::SettingsFile, payload: &Value) 
 #[cfg(test)]
 pub fn pi_detect(payload: &Value) -> Result<Value, String> {
     pi_detect_for(&crate::settings::SettingsFile::default(), payload)
-}
-
-fn content_text(content: &Value) -> String {
-    match content {
-        Value::String(text) => text.clone(),
-        Value::Array(blocks) => blocks
-            .iter()
-            .filter_map(|block| match block.get("type").and_then(Value::as_str) {
-                Some("text") => block.get("text").and_then(Value::as_str).map(str::to_owned),
-                Some("image") => Some("[图片]".to_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => String::new(),
-    }
 }
 
 fn truncate_chars(text: &str, max: usize) -> String {
